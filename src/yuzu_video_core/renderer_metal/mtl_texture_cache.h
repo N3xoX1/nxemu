@@ -80,6 +80,11 @@ public:
     void CopyImage(Image& dst, Image& src, std::span<const VideoCommon::ImageCopy> copies);
     void CopyImageMSAA(Image& dst, Image& src, std::span<const VideoCommon::ImageCopy> copies);
 
+    /// Copies a 1x depth (and stencil, when supported) image into an MSAA depth image of the
+    /// same guest memory. Each sample takes the 1x pixel at its place in Maxwell's spatial
+    /// sample grid. Returns false when it can't.
+    [[nodiscard]] bool CopyDepthToMSAAAlias(Image& dst, Image& src);
+
     [[nodiscard]] bool ShouldReinterpret(Image& dst, Image& src);
     void ReinterpretImage(Image& dst, Image& src, std::span<const VideoCommon::ImageCopy> copies);
 
@@ -271,6 +276,10 @@ public:
         has_gpu_history = true;
     }
 
+    /// Cached 2D X*_Stencil8 view over Handle() for packed depth/stencil images,
+    /// registered in the Metal 4 residency set once and retired on destruction.
+    [[nodiscard]] MTL::Texture* StencilReadView();
+
 private:
     void UploadMemoryImpl(MTL::Buffer* buffer, u64 offset,
                           std::span<const VideoCommon::BufferImageCopy> copies,
@@ -284,6 +293,8 @@ private:
     /// Allocated on the first ScaleUp and kept. Scaling toggles with whatever
     /// the guest is drawing, reallocating each way would churn.
     Owned<MTL::Texture> scaled_texture;
+    Owned<MTL::Texture> stencil_read_view;
+    Owned<MTL::Texture> scaled_stencil_read_view;
     MTL::TextureUsage texture_usage{};
     MTL::PixelFormat pixel_format{MTL::PixelFormatInvalid};
     u32 samples{1};
@@ -495,6 +506,7 @@ private:
     /// Backing 1x1 zero-filled textures for NULL_IMAGE_VIEW_ID (2DArray[6] + 3D + 2DMS).
     std::array<Owned<MTL::Texture>, 3> null_backing_textures;
     MTL::PixelFormat pixel_format{MTL::PixelFormatInvalid};
+    PixelFormat typeless_storage_format{PixelFormat::Invalid};
     u32 samples{1};
 };
 

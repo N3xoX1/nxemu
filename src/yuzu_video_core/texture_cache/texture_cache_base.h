@@ -578,6 +578,9 @@ private:
     /// Syncs, now, the aliases of the bound targets that draws sampled after them.
     void SyncEagerAliases();
 
+    /// Bring newer 1x depth contents into an MSAA depth image mapped on the same memory
+    void SynchronizeMsaaDepthAliases(ImageId image_id);
+
     /// Records the first frame in which the image of the view is drawn to
     void MarkRenderTarget(ImageViewId view_id);
 

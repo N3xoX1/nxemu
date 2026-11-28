@@ -48,7 +48,12 @@ public:
     /// Writes every sample of a multisampled image from a single-sample one.
     /// Supports both 1:1 broadcast expand and Maxwell's spatial sample-grid pack
     /// (e.g. 3840x2160 1x -> 1920x1080 4x via [[sample_id]]).
-    void ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src);
+    /// When @p dst is a combined depth/stencil texture and @p src_stencil is a
+    /// matching X*_Stencil8 view on a device with shader stencil export, both
+    /// depth and stencil are copied in a single pass. Returns false if no copy
+    /// could be encoded.
+    bool ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src,
+                             MTL::Texture* src_stencil = nullptr);
 
     /// Unpacks every sample of a multisampled image into a larger single-sample
     /// image laid out in Maxwell's spatial sample grid (e.g. 1920x1080 4x -> 3840x2160 1x).
@@ -127,8 +132,8 @@ private:
     [[nodiscard]] MTL::RenderPipelineState* GetPipeline(MTL::PixelFormat format);
 
     /// Pipeline for an expand draw into a @p samples-sample @p format target.
-    [[nodiscard]] MTL::RenderPipelineState* GetExpandPipeline(MTL::PixelFormat format,
-                                                              u32 samples);
+    [[nodiscard]] MTL::RenderPipelineState* GetExpandPipeline(MTL::PixelFormat format, u32 samples,
+                                                              bool copy_stencil = false);
 
     /// Pipeline for an unpack draw from an MSAA texture into a 1x @p format target.
     [[nodiscard]] MTL::RenderPipelineState* GetUnpackPipeline(MTL::PixelFormat format);

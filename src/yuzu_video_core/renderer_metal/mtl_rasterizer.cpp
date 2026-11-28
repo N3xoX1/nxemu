@@ -103,6 +103,20 @@ void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, 
                 }
             }
         }
+        u32 extra_or = 0;
+        if constexpr (requires { d.extra_terms; }) {
+            if (!d.extra_terms.empty()) [[unlikely]] {
+                for (const auto& term : d.extra_terms) {
+                    if (term.shift_left >= 32) {
+                        continue;
+                    }
+                    if (const auto buffer = bind(term.cbuf_index, 1)) {
+                        extra_or |= (buffer->Read(term.cbuf_offset) << term.shift_left) &
+                                    term.mask;
+                    }
+                }
+            }
+        }
         for (u32 index = 0; index < d.count; ++index) {
             const u32 offset = d.cbuf_offset + index * d.stride + uniform_offset;
             if (checked && (invalid || primary->size < sizeof(u32) ||
@@ -110,9 +124,9 @@ void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, 
                 sink(TexturePair(0u, via_header_index));
                 continue;
             }
-            sink(TexturePair(
-                Tegra::Texture::ComposeTextureHandle(d, primary->Read(offset), secondary),
-                via_header_index));
+            sink(TexturePair(Tegra::Texture::ComposeTextureHandle(d, primary->Read(offset),
+                                                                  secondary, extra_or),
+                             via_header_index));
         }
     };
     if constexpr (requires { desc.sources; }) {
@@ -3445,11 +3459,24 @@ void RasterizerMetal::ConfigureGraphicsResources(
                             secondary = sec_buf->Read(desc.secondary_cbuf_offset);
                         }
                     }
+                    u32 extra_or = 0;
+                    if (!desc.extra_terms.empty()) [[unlikely]] {
+                        for (const auto& term : desc.extra_terms) {
+                            if (term.shift_left >= 32) {
+                                continue;
+                            }
+                            if (const auto extra_buf = bind(term.cbuf_index, 1)) {
+                                extra_or |=
+                                    (extra_buf->Read(term.cbuf_offset) << term.shift_left) &
+                                    term.mask;
+                            }
+                        }
+                    }
                     const u32 handle_or_const =
                         (desc.has_secondary
                              ? ((secondary << desc.secondary_shift_left) & desc.secondary_mask)
                              : 0u) |
-                        desc.handle_or_bits;
+                        desc.handle_or_bits | extra_or;
                     const u8* const raw_ptr = primary->span + desc.cbuf_offset;
 
                     LargeSet0ArrayCacheEntry* hit = nullptr;

@@ -172,11 +172,26 @@ fragment DepthOut depth_to_depth(VertexOut in [[stage_in]],
     return DepthOut{src.sample(src_sampler, in.uv)};
 }
 
+struct DepthStencilOut {
+    float depth [[depth(any)]];
+    uint stencil [[stencil]];
+};
+
 fragment DepthOut expand_depth_fragment(VertexOut in [[stage_in]],
                                         uint sample_id [[sample_id]],
                                         depth2d<float> src [[texture(0)]],
                                         constant int4& info [[buffer(0)]]) {
     return DepthOut{src.read(msaa_pack_coord(in.position.xy, sample_id, info, src.get_width(), src.get_height()))};
+}
+
+fragment DepthStencilOut expand_depth_stencil_fragment(VertexOut in [[stage_in]],
+                                                       uint sample_id [[sample_id]],
+                                                       depth2d<float> src_depth [[texture(0)]],
+                                                       texture2d<uint> src_stencil [[texture(1)]],
+                                                       constant int4& info [[buffer(0)]]) {
+    const uint2 coord = msaa_pack_coord(in.position.xy, sample_id, info, src_depth.get_width(),
+                                        src_depth.get_height());
+    return DepthStencilOut{src_depth.read(coord), src_stencil.read(coord).r};
 }
 
 fragment DepthOut unpack_msaa_depth_fragment(VertexOut in [[stage_in]],
@@ -440,13 +455,16 @@ MTL::RenderPipelineState* BlitImageHelper::GetPipeline(MTL::PixelFormat format) 
 }
 
 
-MTL::RenderPipelineState* BlitImageHelper::GetExpandPipeline(MTL::PixelFormat format,
-                                                            u32 samples) {
+MTL::RenderPipelineState* BlitImageHelper::GetExpandPipeline(MTL::PixelFormat format, u32 samples,
+                                                             bool copy_stencil) {
     if (IsStencilOnlyFormat(format)) {
-        // Metal fragment shaders have no stencil export.
         return nullptr;
     }
-    const u32 key = static_cast<u32>(format) | (samples << 16);
+    const bool use_stencil_export = copy_stencil && IsDepthFormat(format) &&
+                                    HasStencilAspect(format) &&
+                                    device.SupportsShaderStencilExport();
+    const u32 key = static_cast<u32>(format) | (samples << 16) |
+                    (use_stencil_export ? (1u << 24) : 0u);
     if (const auto it = expand_pipelines.find(key); it != expand_pipelines.end()) {
         return it->second.get();
     }
@@ -460,8 +478,9 @@ MTL::RenderPipelineState* BlitImageHelper::GetExpandPipeline(MTL::PixelFormat fo
     if (IsDepthFormat(format)) {
         // Metal 4 depth-only render pipelines declare no color attachments; the render
         // pass supplies the depth/stencil format.
-        descriptor->setFragmentFunctionDescriptor(
-            MakeFunctionDescriptor(library.get(), "expand_depth_fragment"));
+        descriptor->setFragmentFunctionDescriptor(MakeFunctionDescriptor(
+            library.get(),
+            use_stencil_export ? "expand_depth_stencil_fragment" : "expand_depth_fragment"));
     } else {
         const ColorFormatKind kind = ClassifyColorFormat(format);
         const char* const frag_name = kind == ColorFormatKind::Uint   ? "expand_fragment_u"
@@ -607,30 +626,47 @@ void BlitImageHelper::UnpackFromMultisample(MTL::Texture* dst, MTL::Texture* src
     scheduler.RequestOutsideRenderPassOperationContext();
 }
 
-void BlitImageHelper::ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src) {
+bool BlitImageHelper::ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src,
+                                          MTL::Texture* src_stencil) {
     if (dst == nullptr || src == nullptr) {
-        return;
+        return false;
     }
     const MTL::PixelFormat format = dst->pixelFormat();
     const bool is_depth = IsDepthFormat(format);
+    const bool has_stencil = is_depth && HasStencilAspect(format);
+    const bool copy_stencil =
+        has_stencil && src_stencil != nullptr && device.SupportsShaderStencilExport();
     const u32 samples = static_cast<u32>(dst->sampleCount());
-    MTL::RenderPipelineState* pipeline = GetExpandPipeline(format, samples);
+    MTL::RenderPipelineState* pipeline = GetExpandPipeline(format, samples, copy_stencil);
     if (pipeline == nullptr) {
-        return;
+        return false;
     }
 
     MTL::DepthStencilState* depth_state = nullptr;
     if (is_depth) {
-        auto ds_it = convert_depth_states.find(1u);
+        const u32 ds_key = copy_stencil ? 2u : 1u;
+        auto ds_it = convert_depth_states.find(ds_key);
         if (ds_it == convert_depth_states.end()) {
             ScopedAutoreleasePool ds_pool;
             MTL::DepthStencilDescriptor* ds = MTL::DepthStencilDescriptor::alloc()->init();
             ds->setDepthCompareFunction(MTL::CompareFunctionAlways);
             ds->setDepthWriteEnabled(true);
+            if (copy_stencil) {
+                MTL::StencilDescriptor* stencil_desc = MTL::StencilDescriptor::alloc()->init();
+                stencil_desc->setStencilCompareFunction(MTL::CompareFunctionAlways);
+                stencil_desc->setStencilFailureOperation(MTL::StencilOperationReplace);
+                stencil_desc->setDepthFailureOperation(MTL::StencilOperationReplace);
+                stencil_desc->setDepthStencilPassOperation(MTL::StencilOperationReplace);
+                stencil_desc->setReadMask(0xFFu);
+                stencil_desc->setWriteMask(0xFFu);
+                ds->setFrontFaceStencil(stencil_desc);
+                ds->setBackFaceStencil(stencil_desc);
+                stencil_desc->release();
+            }
             Owned<MTL::DepthStencilState> state =
                 Adopt(device.GetDevice()->newDepthStencilState(ds));
             ds->release();
-            ds_it = convert_depth_states.emplace(1u, std::move(state)).first;
+            ds_it = convert_depth_states.emplace(ds_key, std::move(state)).first;
         }
         depth_state = ds_it->second.get();
     }
@@ -644,11 +680,13 @@ void BlitImageHelper::ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src) 
     RenderPassState pass{};
     if (is_depth) {
         pass.depth_stencil.texture = dst;
-        pass.depth_stencil.has_stencil = HasStencilAspect(format);
+        pass.depth_stencil.has_stencil = has_stencil;
         pass.depth_stencil.depth_load = LoadAction::DontCare;
         pass.depth_stencil.depth_store = StoreAction::Store;
-        pass.depth_stencil.stencil_load = LoadAction::Load;
-        pass.depth_stencil.stencil_store = StoreAction::Store;
+        pass.depth_stencil.stencil_load =
+            copy_stencil ? LoadAction::DontCare
+                         : (has_stencil ? LoadAction::Load : LoadAction::DontCare);
+        pass.depth_stencil.stencil_store = has_stencil ? StoreAction::Store : StoreAction::DontCare;
     } else {
         pass.num_color = 1;
         pass.color[0].texture = dst;
@@ -660,14 +698,22 @@ void BlitImageHelper::ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src) 
     pass.render_area_height = dst_h;
     pass.sample_count = samples;
 
+    MTL::Texture* const stencil_tex = copy_stencil ? src_stencil : nullptr;
     scheduler.RequestRenderPass(pass);
     const std::array<f32, 4> rect{0.0f, 0.0f, 1.0f, 1.0f};
     src->retain();
-    scheduler.Record([pipeline, depth_state, src, rect, info, width = pass.render_area_width,
+    if (stencil_tex != nullptr) {
+        stencil_tex->retain();
+    }
+    scheduler.Record([pipeline, depth_state, src, stencil_tex, rect, info,
+                      width = pass.render_area_width,
                       height = pass.render_area_height](CommandContext& context) {
         RenderEncoder encoder = context.CurrentRender();
         if (encoder == nullptr) {
             src->release();
+            if (stencil_tex != nullptr) {
+                stencil_tex->release();
+            }
             return;
         }
         // Binds straight onto the open encoder, bypassing RenderCache(), so the
@@ -686,10 +732,17 @@ void BlitImageHelper::ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src) 
         encoder->setVertexBytes(rect.data(), rect.size() * sizeof(f32), 1);
         encoder->setFragmentBytes(info.data(), info.size() * sizeof(s32), 0);
         encoder->setFragmentTexture(src, 0);
+        if (stencil_tex != nullptr) {
+            encoder->setFragmentTexture(stencil_tex, 1);
+        }
         encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3));
         src->release();
+        if (stencil_tex != nullptr) {
+            stencil_tex->release();
+        }
     });
     scheduler.RequestOutsideRenderPassOperationContext();
+    return true;
 }
 
 void BlitImageHelper::ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src,
