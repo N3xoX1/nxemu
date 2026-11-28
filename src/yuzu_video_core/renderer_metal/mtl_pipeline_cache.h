@@ -251,10 +251,12 @@ private:
     // 8: direct bindless separate-sampler tables enabled (Set 1).
     // 9: cbuf_sizes and texture_pool/texture_table_size added to pipeline keys
     //    (matching Vulkan's CbufSizeDependencies).
+    // 10: multi-word texture handles and loop-invariant predicate phis change
+    //     translated descriptors.
     /// Byte size of the on-disk graphics key. A literal on purpose, see the
     /// static_assert below.
     static constexpr size_t GRAPHICS_KEY_SIZE = 1188;
-    static constexpr u32 CACHE_VERSION = 9;
+    static constexpr u32 CACHE_VERSION = 10;
 
     /// Tripwire for the above, and it's a LITERAL on purpose. It used to be
     /// `48 + sizeof(FixedPipelineState)`, which is tautological, it tracked the

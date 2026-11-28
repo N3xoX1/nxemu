@@ -523,6 +523,8 @@ void Device::DetectCapabilities() {
     argument_buffers_tier2 = device->argumentBuffersSupport() == MTL::ArgumentBuffersTier2;
     float32_filtering = device->supports32BitFloatFiltering();
     raster_order_groups = device->areRasterOrderGroupsSupported();
+    shader_stencil_export =
+        device->supportsFamily(MTL::GPUFamilyApple5) || device->supportsFamily(MTL::GPUFamilyMac2);
 
     // Off until there is a way to ask. Metal publishes no query for min/max
     // sampler reduction and this machine (M1, Apple7) rejects it: "Use of minimum

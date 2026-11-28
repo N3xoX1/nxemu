@@ -1449,6 +1449,44 @@ void TextureCacheRuntime::CopyImageMSAA(Image& dst, Image& src,
     }
 }
 
+bool TextureCacheRuntime::CopyDepthToMSAAAlias(Image& dst, Image& src) {
+    if (!dst.IsValid() || !src.IsValid()) {
+        return false;
+    }
+    if (src.info.num_samples != 1 || dst.info.num_samples == 1 || src.Samples() != 1 ||
+        dst.Samples() <= 1) {
+        return false;
+    }
+    if (dst.IsRescaled() != src.IsRescaled()) {
+        return false;
+    }
+    const SurfaceType dst_type = VideoCore::Surface::GetFormatType(dst.info.format);
+    if (dst_type != SurfaceType::Depth && dst_type != SurfaceType::DepthStencil) {
+        return false;
+    }
+    if (VideoCore::Surface::GetFormatType(src.info.format) != dst_type) {
+        return false;
+    }
+    MTL::Texture* const dst_texture = dst.Handle();
+    MTL::Texture* const src_texture = src.Handle();
+    if (dst_texture == nullptr || src_texture == nullptr ||
+        dst_texture->pixelFormat() != src_texture->pixelFormat() ||
+        dst_texture->textureType() != MTL::TextureType2DMultisample ||
+        src_texture->textureType() != MTL::TextureType2D) {
+        return false;
+    }
+    MTL::Texture* src_stencil = nullptr;
+    if (dst_type == SurfaceType::DepthStencil && device.SupportsShaderStencilExport()) {
+        src_stencil = src.StencilReadView();
+    }
+    if (!blit_image_helper.ExpandToMultisample(dst_texture, src_texture, src_stencil)) {
+        return false;
+    }
+    dst.MarkGpuHistory();
+    src.MarkGpuHistory();
+    return true;
+}
+
 bool TextureCacheRuntime::ShouldReinterpret(Image& dst, Image& src) {
     // Metal texture views can reinterpret between formats of the same bit width
     // if the texture was created with PixelFormatView usage, which ours are.
@@ -2012,9 +2050,40 @@ Image::~Image() {
     if (runtime != nullptr) {
         runtime->ReleaseTirColorScratch(texture.get());
         runtime->ReleaseTirColorScratch(scaled_texture.get());
+        runtime->scheduler.KeepAlive(stencil_read_view.get(), stencil_read_view.get());
+        runtime->scheduler.KeepAlive(scaled_stencil_read_view.get(),
+                                     scaled_stencil_read_view.get());
         runtime->scheduler.KeepAlive(texture.get(), texture.get());
         runtime->scheduler.KeepAlive(scaled_texture.get(), scaled_texture.get());
     }
+}
+
+MTL::Texture* Image::StencilReadView() {
+    MTL::Texture* const base = Handle();
+    if (base == nullptr || runtime == nullptr) {
+        return nullptr;
+    }
+    MTL::PixelFormat stencil_format = MTL::PixelFormatInvalid;
+    switch (base->pixelFormat()) {
+    case MTL::PixelFormatDepth32Float_Stencil8:
+        stencil_format = MTL::PixelFormatX32_Stencil8;
+        break;
+    case MTL::PixelFormatDepth24Unorm_Stencil8:
+        stencil_format = MTL::PixelFormatX24_Stencil8;
+        break;
+    default:
+        return nullptr;
+    }
+    Owned<MTL::Texture>& slot =
+        (IsRescaled() && scaled_texture) ? scaled_stencil_read_view : stencil_read_view;
+    if (!slot) {
+        slot = Adopt(base->newTextureView(stencil_format, MTL::TextureType2D,
+                                          NS::Range::Make(0, 1), NS::Range::Make(0, 1)));
+        if (slot) {
+            runtime->device.AddResidentAllocation(slot.get());
+        }
+    }
+    return slot.get();
 }
 
 namespace {
@@ -2727,6 +2796,26 @@ ImageView::ImageView(TextureCacheRuntime& runtime_, const VideoCommon::ImageView
     view_swizzle = swizzle;
     view_swizzle_identity = identity;
     reads_like_identity = ReadsLikeIdentity(swizzle, sampled_format_value);
+
+    // Maxwell TICs encode BGRA8/BGRX8 as A8B8G8R8_UNORM with a B/G/R/* swizzle. Metal rejects
+    // ShaderWrite on swizzled texture views, so preserve the R/B swap through B8G8R8A8_UNORM for
+    // typeless formatted image loads/stores when the backing image is view-compatible.
+    typeless_storage_format = format;
+    if (!info_.IsRenderTarget() && format == PixelFormat::A8B8G8R8_UNORM) {
+        const auto swizzle_sources = info_.Swizzle();
+        if (swizzle_sources[0] == Tegra::Texture::SwizzleSource::B &&
+            swizzle_sources[1] == Tegra::Texture::SwizzleSource::G &&
+            swizzle_sources[2] == Tegra::Texture::SwizzleSource::R &&
+            (swizzle_sources[3] == Tegra::Texture::SwizzleSource::A ||
+             swizzle_sources[3] == Tegra::Texture::SwizzleSource::OneFloat ||
+             swizzle_sources[3] == Tegra::Texture::SwizzleSource::Zero) &&
+            VideoCore::Surface::IsViewCompatible(image.info.format, PixelFormat::B8G8R8A8_UNORM,
+                                                 false, true) &&
+            AreMetalPixelFormatsViewCompatible(image_handle->pixelFormat(),
+                                               MTL::PixelFormatBGRA8Unorm)) {
+            typeless_storage_format = PixelFormat::B8G8R8A8_UNORM;
+        }
+    }
 
     const auto create = [&](Shader::TextureType shader_type, u32 num_layers) {
         views[static_cast<size_t>(shader_type)] =
@@ -3469,7 +3558,9 @@ MTL::Texture* ImageView::StorageView(Shader::TextureType texture_type,
     const MTL::PixelFormat base_format = image_handle->pixelFormat();
     MTL::PixelFormat target_format = StripSrgbFormat(base_format);
     const PixelFormat desired_format =
-        image_format == Shader::ImageFormat::Typeless ? format : StorageFormatOf(image_format);
+        image_format == Shader::ImageFormat::Typeless
+            ? (typeless_storage_format != PixelFormat::Invalid ? typeless_storage_format : format)
+            : StorageFormatOf(image_format);
     if (desired_format != PixelFormat::Invalid) {
         const FormatInfo info = SurfaceFormat(runtime->device, desired_format);
         if (info.support != FormatSupport::Unsupported &&

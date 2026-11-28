@@ -223,6 +223,11 @@ public:
         return raster_order_groups;
     }
 
+    /// Fragment `[[stencil]]` export, supported on Apple5+ and Mac2 GPU families.
+    [[nodiscard]] bool SupportsShaderStencilExport() const noexcept {
+        return shader_stencil_export;
+    }
+
     /// Min/max sampler reduction. Where it is absent `setReductionMode` does not
     /// degrade to an average, newSamplerState returns nothing at all. A null
     /// sampler is never bound, so the shader keeps sampling through the stale
@@ -321,6 +326,7 @@ private:
     bool float32_filtering{};
     bool stage_boundary_counters{};
     bool raster_order_groups{};
+    bool shader_stencil_export{};
     bool sampler_reduction{};
 
     u32 max_sample_count{1};
