@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "yuzu_common/yuzu_assert.h"
+#include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"
 #include "yuzu_shader_recompiler/object_pool.h"
 #include "yuzu_video_core/control/channel_state.h"
@@ -93,6 +94,10 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
             const u32 start_address{shader_config.offset};
             GraphicsEnvironment env{*maxwell3d, *gpu_memory, program, base_addr, start_address};
             shader_info = MakeShaderInfo(env, *cpu_shader_addr);
+            if (!shader_info) {
+                last_shaders_valid = false;
+                return false;
+            }
         }
         shader_infos[index] = shader_info;
         unique_hashes[index] = shader_info->unique_hash;
@@ -277,7 +282,7 @@ ShaderCache::Entry* ShaderCache::NewEntry(VAddr addr, VAddr addr_end, ShaderInfo
     return entry_pointer;
 }
 
-const ShaderInfo* ShaderCache::MakeShaderInfo(GenericEnvironment& env, VAddr cpu_addr) {
+const ShaderInfo* ShaderCache::MakeShaderInfo(GenericEnvironment& env, VAddr cpu_addr) try {
     auto info = std::make_unique<ShaderInfo>();
     if (const std::optional<u64> cached_hash{env.Analyze()}) {
         info->unique_hash = *cached_hash;
@@ -298,6 +303,9 @@ const ShaderInfo* ShaderCache::MakeShaderInfo(GenericEnvironment& env, VAddr cpu
     }
     Register(std::move(info), cpu_addr, size_bytes);
     return result;
+} catch (const Shader::Exception& exception) {
+    LOG_DEBUG(HW_GPU, "Could not analyze shader at 0x{:x}: {}", cpu_addr, exception.what());
+    return nullptr;
 }
 
 } // namespace VideoCommon

@@ -4513,3 +4513,36 @@ msgstr "Stéréo forcée. Cliquez pour autoriser le surround."
 #: src/nxemu/ui/views/main_window.cpp
 msgid "This game sends stereo sound."
 msgstr "Ce jeu envoie un son stéréo."
+
+msgid "Folders"
+msgstr "Dossiers"
+
+msgid "Shader cache"
+msgstr "Cache des shaders"
+
+msgid "Open game and shader profile folders"
+msgstr "Ouvrir les dossiers du jeu et des profils de shaders"
+
+msgid "No game directory configured yet."
+msgstr "Aucun dossier de jeux configuré."
+
+msgid "Add a game directory"
+msgstr "Ajouter un dossier de jeux"
+
+msgid "Fit to width"
+msgstr "Adapter à la largeur"
+
+msgid "Performance, Balanced, or your custom filter settings."
+msgstr "Performance, Équilibré ou vos filtres personnalisés."
+
+msgid "Uses your custom upscaling, downscaling, and anti-aliasing filters."
+msgstr "Utilise vos filtres personnalisés d'upscaling, de downscaling et d'anticrénelage."
+
+msgid "Fast approximation"
+msgstr "Approximation rapide"
+
+msgid "Async shader compilation"
+msgstr "Compilation asynchrone des shaders"
+
+msgid "Compiles shaders in the background to reduce stutter; some objects may pop in late."
+msgstr "Compile les shaders en arrière-plan pour réduire les saccades ; certains objets peuvent apparaître avec un léger retard."

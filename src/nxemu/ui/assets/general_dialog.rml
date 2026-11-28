@@ -60,29 +60,48 @@
               </div>
               <div class="row">
                 <div class="row-texts">
-                  <div class="row-label">Window filter</div>
-                  <div class="row-text">How the picture is fitted to the window.</div>
+                  <div class="row-label">Graphics profile</div>
+                  <div class="row-text">Performance, Balanced, or your custom filter settings.</div>
                 </div>
-                <div id="sharpness" class="row-range beside-list" title="Makes the picture sharper when using FSR. Set to 0% to turn it off.">
+                <div id="profile-cas" class="row-range beside-list absent" title="Makes details stand out. Set to 0% to turn it off.">
+                  <span>Contrast (CAS)</span>
+                  <input id="profile-cas-range" class="range" type="range" min="0" max="100" step="1" value="0" />
+                  <div id="profile-cas-text" class="row-value" />
+                </div>
+                <div id="sharpness" class="row-range beside-list absent" title="Makes the picture sharper when using FSR. Set to 0% to turn it off.">
                   <span>Contrast (RCAS)</span>
                   <input id="sharpness-range" class="range" type="range" min="0" max="100" step="1" value="88" />
                   <div id="sharpness-text" class="row-value" />
                 </div>
                 <select id="filter" class="short" />
               </div>
-              <div class="row">
-                <div class="row-texts"><div class="row-label">Downscaling filter</div></div>
-                <select id="downscale-filter" class="short" />
-              </div>
-              <div class="row" id="cas-setting">
+              <div id="custom-upscale-row" class="row absent">
                 <div class="row-texts">
-                  <div class="row-label">Contrast (CAS)</div>
-                  <div class="row-text">Optional sharpening at 1:1 and when downscaling; also with Nearest, Bilinear or Catmull-Rom upscaling. Off at 0%.</div>
+                  <div class="row-label">Upscaling filter</div>
                 </div>
-                <div class="row-range">
-                  <input id="cas-sharpness-range" class="range" type="range" min="0" max="100" step="1" value="0" />
-                  <div id="cas-sharpness-text" class="row-value" />
+                <div id="custom-cas" class="row-range beside-list absent" title="Makes details stand out with supported filters. Set to 0% to turn it off.">
+                  <span>Contrast (CAS)</span>
+                  <input id="custom-cas-range" class="range" type="range" min="0" max="100" step="1" value="0" />
+                  <div id="custom-cas-text" class="row-value" />
                 </div>
+                <div id="custom-sharpness" class="row-range beside-list absent" title="Makes the picture sharper when using FSR. Set to 0% to turn it off.">
+                  <span>Contrast (RCAS)</span>
+                  <input id="custom-sharpness-range" class="range" type="range" min="0" max="100" step="1" value="88" />
+                  <div id="custom-sharpness-text" class="row-value" />
+                </div>
+                <select id="custom-upscale" class="short" />
+              </div>
+              <div id="custom-downscale-row" class="row absent">
+                <div class="row-texts">
+                  <div class="row-label">Downscaling filter</div>
+                </div>
+                <select id="custom-downscale" class="short" />
+              </div>
+              <div id="custom-aa-row" class="row absent">
+                <div class="row-texts">
+                  <div class="row-label">Anti-aliasing</div>
+                </div>
+                <select id="custom-aa" class="short" />
               </div>
               <div class="row">
                 <div class="row-texts">

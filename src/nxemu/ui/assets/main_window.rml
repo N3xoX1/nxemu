@@ -71,6 +71,10 @@
                   <div>Icon size</div>
                   <input id="icon-size-slider" type="range" min="96" max="240" step="1" value="146" />
                   <div class="option-row">
+                    <div>Fit to width</div>
+                    <div id="fit-to-width" class="switch"><div class="switch-knob" /></div>
+                  </div>
+                  <div class="option-row">
                     <div>Title</div>
                     <div id="card-title" class="switch"><div class="switch-knob" /></div>
                   </div>
@@ -104,8 +108,6 @@
               <div class="col-version">Version</div>
               <div class="col-last sortable" data-sort="2">Last played</div>
               <div class="col-time sortable" data-sort="3">Play time</div>
-              <div class="col-last sortable" data-sort="2">Last played</div>
-              <div class="col-time sortable" data-sort="3">Play time</div>
               <div class="col-format">Format</div>
               <div class="col-size sortable" data-sort="4">Size</div>
               <div class="col-actions">Actions</div>
@@ -130,23 +132,14 @@
                   <img class="select-icon" src="images/gear.png" />
                   <div>Configure</div>
                 </div>
+                <div id="details-folders" class="select locked">
+                  <img class="select-icon" src="images/folder.png" />
+                  <div>Folders</div>
+                  <img class="select-arrow" src="images/chevron-down.png" />
+                </div>
                 <div id="details-play" class="select primary">
                   <img class="select-icon" src="images/play.png" />
                   <div>Play</div>
-                </div>
-              </div>
-              <div class="details-buttons">
-                <div id="details-save" class="select">
-                  <img class="select-icon" src="images/folder.png" />
-                  <div>Saves</div>
-                </div>
-                <div id="details-cache" class="select">
-                  <img class="select-icon" src="images/folder.png" />
-                  <div>Cache</div>
-                </div>
-                <div id="details-mods" class="select">
-                  <img class="select-icon" src="images/folder.png" />
-                  <div>Mods</div>
                 </div>
               </div>
               <div id="details-addons" />

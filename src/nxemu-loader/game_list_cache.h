@@ -131,7 +131,7 @@ private:
     bool ScanGameFiles(const std::vector<DirFile> & files, IGameListScanCallback & callback);
     void ParseGameFile(const std::string & path, GameFileRecord & record) const;
     AddOnEntries ReadAddOnEntries(const std::string & path) const;
-    bool RefreshUpdate(ProgramRecord & program, const UpdateIndex & updateIndex) const;
+    bool RefreshUpdate(const std::string & path, ProgramRecord & program, const UpdateIndex & updateIndex) const;
     void ReadUpdateMetadata(const UpdateCandidate & candidate, uint64_t updateTitleId, ProgramRecord & program) const;
     void ReportGame(const std::string & path, GameFileRecord & record, bool changed, IGameListScanCallback & callback);
     void ReportProgram(const std::string & path, ProgramRecord & program, bool changed, IGameListScanCallback & callback);

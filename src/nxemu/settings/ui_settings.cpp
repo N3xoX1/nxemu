@@ -82,6 +82,7 @@ namespace
         {nullptr, "InterfaceLanguage", &uiSettings.interfaceLanguage, ""},
         {nullptr, "ConsoleLanguageSet", &uiSettings.consoleLanguageSet, false},
         {nullptr, "GameBrowser\\IconSize", &uiSettings.gameIconSize, 146},
+        {nullptr, "GameBrowser\\FitToWidth", &uiSettings.fitCardsToWidth, true},
         {nullptr, "GameBrowser\\Sort", &uiSettings.gameSort, 0},
         {nullptr, "GameBrowser\\ListView", &uiSettings.gameListView, false},
         {nullptr, "GameBrowser\\ShowCardInformation", &uiSettings.showCardInformation, false},

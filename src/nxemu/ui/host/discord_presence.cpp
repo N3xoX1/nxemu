@@ -5,6 +5,9 @@
 namespace
 {
 constexpr const char * kApplicationId = "1525639969828376796";
+// The current logo, by address: Discord shows an image given by URL as it is, without
+// the application having to upload it again.
+constexpr const char * kLogoUrl = "https://raw.githubusercontent.com/N3xoX1/nxemu/master/src/nxemu/ui/assets/images/nxemu-logo.png";
 }
 
 DiscordPresence::DiscordPresence() :
@@ -81,6 +84,8 @@ void DiscordPresence::Update(bool emulationRunning, const std::string & gameName
     }
 
     DiscordRichPresence presence{};
+    presence.largeImageKey = kLogoUrl;
+    presence.largeImageText = "NXEmu";
     if (emulationRunning)
     {
         if (m_startTimestamp == 0)
