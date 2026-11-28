@@ -89,6 +89,8 @@
     <ClCompile Include="ui\i18n\translation.cpp" />
     <ClCompile Include="ui\host\system_fonts.cpp" />
     <ClCompile Include="ui\host\shell.cpp" />
+    <ClCompile Include="ui\library\game_directory_notifications.cpp" />
+    <ClCompile Include="ui\library\game_directory_watcher.cpp" />
     <ClCompile Include="ui\library\game_library.cpp" />
     <ClCompile Include="ui\library\play_time.cpp" />
     <ClCompile Include="ui\library\firmware_installer.cpp" />
@@ -155,6 +157,8 @@
     <ClInclude Include="ui\host\system_fonts.h" />
     <ClInclude Include="ui\host\shell.h" />
     <ClInclude Include="ui\platform\native_window.h" />
+    <ClInclude Include="ui\library\game_directory_notifications.h" />
+    <ClInclude Include="ui\library\game_directory_watcher.h" />
     <ClInclude Include="ui\library\game_library.h" />
     <ClInclude Include="ui\library\play_time.h" />
     <ClInclude Include="ui\library\firmware_installer.h" />
@@ -167,7 +171,6 @@
     <ClInclude Include="ui\host\system_language.h" />
     <ClInclude Include="ui\host\ui_pack.h" />
     <ClInclude Include="ui\library\interface_language.h" />
-    <ClInclude Include="user_interface\resource.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\external\freetype.vcxproj">
@@ -252,11 +255,12 @@
     </CustomBuild>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="user_interface\nxemu.rc" />
+    <ResourceCompile Include="windows\nxemu.rc">
+      <AdditionalIncludeDirectories>$(ProjectDir)..;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <Image Include="icons\nxemu.ico" />
-    <Image Include="user_interface\icons\nxemu.ico" />
+    <Image Include="windows\icons\nxemu.ico" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

@@ -4537,3 +4537,36 @@ msgstr ""
 #: src/nxemu/ui/views/main_window.cpp
 msgid "This game sends stereo sound."
 msgstr ""
+
+msgid "Folders"
+msgstr ""
+
+msgid "Shader cache"
+msgstr ""
+
+msgid "Open game and shader profile folders"
+msgstr ""
+
+msgid "No game directory configured yet."
+msgstr ""
+
+msgid "Add a game directory"
+msgstr ""
+
+msgid "Fit to width"
+msgstr ""
+
+msgid "Performance, Balanced, or your custom filter settings."
+msgstr ""
+
+msgid "Uses your custom upscaling, downscaling, and anti-aliasing filters."
+msgstr ""
+
+msgid "Fast approximation"
+msgstr ""
+
+msgid "Async shader compilation"
+msgstr ""
+
+msgid "Compiles shaders in the background to reduce stutter; some objects may pop in late."
+msgstr ""

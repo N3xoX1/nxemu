@@ -21,6 +21,7 @@ struct UISettings
     std::string interfaceLanguage;
     bool consoleLanguageSet;
     int32_t gameIconSize;
+    bool fitCardsToWidth;
     int32_t gameSort;
     bool gameListView;
     bool showCardInformation;

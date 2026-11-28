@@ -214,8 +214,23 @@ u64 GenericEnvironment::ReadInstruction(u32 address) {
         throw Shader::LogicError("Frozen shader environment requested uncached instruction 0x{:x}",
                                  address);
     }
+    const GPUVAddr guest_address = program_base + address;
+    const u8* instruction = gpu_memory->GetPointer(guest_address);
+    if (!instruction) {
+        // A queued draw may still be analyzing a shader when its guest mappings are removed.
+        // Returning zero here would let the control-flow walk keep looking for a branch.
+        throw Shader::RuntimeError("Shader instruction is no longer mapped at 0x{:x}", guest_address);
+    }
     has_unbound_instructions = true;
-    return gpu_memory->Read<u64>(program_base + address);
+    if (gpu_memory->IsGranularRange(guest_address, sizeof(u64))) {
+        u64 value;
+        std::memcpy(&value, instruction, sizeof(value));
+        return value;
+    }
+    if (!gpu_memory->GetPointer(guest_address + sizeof(u64) - 1)) {
+        throw Shader::RuntimeError("Shader instruction is no longer mapped at 0x{:x}", guest_address);
+    }
+    return gpu_memory->Read<u64>(guest_address);
 }
 
 std::optional<u64> GenericEnvironment::Analyze() {

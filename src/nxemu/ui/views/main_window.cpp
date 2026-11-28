@@ -35,6 +35,7 @@
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <yuzu_common/fs/path_util.h>
 #include <yuzu_common/fs/fs.h>
+#include <yuzu_video_core/shader_profile_location.h>
 
 namespace
 {
@@ -179,10 +180,75 @@ int GameIconStep(int size)
     return step;
 }
 
+// The Latin letter a character is written with, in lower case, or null to keep it: é, É and
+// e search alike. U+00C0 to U+017F.
+const char * BaseLetter(uint32_t code)
+{
+    static const char * const kLatin1[64] = {
+        "a", "a", "a", "a", "a", "a", "ae", "c", "e", "e", "e", "e", "i", "i", "i", "i",
+        "d", "n", "o", "o", "o", "o", "o", nullptr, "o", "u", "u", "u", "u", "y", "th", "ss",
+        "a", "a", "a", "a", "a", "a", "ae", "c", "e", "e", "e", "e", "i", "i", "i", "i",
+        "d", "n", "o", "o", "o", "o", "o", nullptr, "o", "u", "u", "u", "u", "y", "th", "y",
+    };
+    static const struct
+    {
+        uint32_t last;
+        const char * letter;
+    } kExtendedA[] = {
+        {0x105, "a"}, {0x10D, "c"}, {0x111, "d"}, {0x11B, "e"}, {0x123, "g"}, {0x127, "h"}, {0x131, "i"}, {0x133, "ij"},
+        {0x135, "j"}, {0x138, "k"}, {0x142, "l"}, {0x14B, "n"}, {0x151, "o"}, {0x153, "oe"}, {0x159, "r"}, {0x161, "s"},
+        {0x167, "t"}, {0x173, "u"}, {0x175, "w"}, {0x178, "y"}, {0x17E, "z"}, {0x17F, "s"},
+    };
+    if (code >= 0xC0 && code < 0x100)
+    {
+        return kLatin1[code - 0xC0];
+    }
+    if (code >= 0x100 && code <= 0x17F)
+    {
+        for (const auto & range : kExtendedA)
+        {
+            if (code <= range.last)
+            {
+                return range.letter;
+            }
+        }
+    }
+    return nullptr;
+}
+
+// Lower case without accents, to compare names as a reader does.
 std::string Folded(const std::string & text)
 {
-    std::string result = text;
-    std::transform(result.begin(), result.end(), result.begin(), [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+    std::string result;
+    result.reserve(text.size());
+    for (size_t i = 0; i < text.size();)
+    {
+        const unsigned char lead = static_cast<unsigned char>(text[i]);
+        if (lead < 0x80)
+        {
+            result += static_cast<char>(std::tolower(lead));
+            i++;
+            continue;
+        }
+        // Two-byte UTF-8 holds every letter folded here; anything else is kept as it is.
+        if ((lead & 0xE0) == 0xC0 && i + 1 < text.size() && (static_cast<unsigned char>(text[i + 1]) & 0xC0) == 0x80)
+        {
+            const uint32_t code = ((lead & 0x1Fu) << 6) | (static_cast<unsigned char>(text[i + 1]) & 0x3Fu);
+            if (code >= 0x0300 && code <= 0x036F)
+            {
+                i += 2;
+                continue;
+            }
+            if (const char * letter = BaseLetter(code))
+            {
+                result += letter;
+                i += 2;
+                continue;
+            }
+        }
+        result += text[i];
+        i++;
+    }
     return result;
 }
 
@@ -326,6 +392,7 @@ bool MainWindow::Create()
     ApplyLibraryOptions();
     ApplyIconSize();
     m_library.StartScan(m_session.Modules());
+    WatchGameDirectories();
     RenderGames();
     m_document->Show(Rml::ModalFlag::None, Rml::FocusFlag::Document);
     return true;
@@ -465,19 +532,22 @@ void MainWindow::Update()
     m_directoriesDialog->Update();
     m_profilesDialog->Update();
     SyncInterfaceLanguage();
+    // Once the worker reports completion all results are ready, even if the
+    // entire scan happened between two UI updates.
+    const bool scanning = m_library.Scanning();
     std::vector<FoundGame> found;
     if (m_library.TakeFound(found))
     {
         AddGames(std::move(found));
     }
-    if (m_library.Scanning() != m_gamesScanning)
+    if (!scanning && m_rescanning)
     {
-        m_gamesScanning = !m_gamesScanning;
+        FinishRescan();
+    }
+    if (scanning != m_gamesScanning)
+    {
+        m_gamesScanning = scanning;
         m_gamesDirty = true;
-        if (!m_gamesScanning && m_rescanning)
-        {
-            FinishRescan();
-        }
     }
     UpdateScanIndicator();
     if (m_gamesDirty)
@@ -485,14 +555,28 @@ void MainWindow::Update()
         RenderGames();
     }
     GameDetails details;
-    if (m_library.TakeDetails(details) && details.path == m_selectedPath)
+    if (m_library.TakeDetails(details))
     {
-        m_details = std::move(details);
-        m_detailsDirty = true;
+        // An update switched on or off changes the version the list shows: read it again.
+        if (m_addOnsChanged)
+        {
+            m_addOnsChanged = false;
+            m_rescanGames = true;
+        }
+        if (details.path == m_selectedPath)
+        {
+            m_details = std::move(details);
+            m_detailsDirty = true;
+        }
     }
     if (m_detailsDirty)
     {
         RenderDetails();
+    }
+    if (!uiSettings.gameListView && EffectiveIconSize() != m_appliedIconSize)
+    {
+        ApplyIconSize();
+        m_shownDirty = true;
     }
     RenderVisibleGames();
     LoadPendingIcons();
@@ -516,7 +600,16 @@ void MainWindow::Update()
     SyncPhase();
     m_playTime.SetPlaying(m_phase == EmulatorSession::Phase::Running ? m_playingProgram : 0);
     UpdateShaderProgress();
-    if (m_rescanGames && m_phase == EmulatorSession::Phase::Idle && m_pendingGame.empty() && !m_firmwareDialog->Installing())
+    // Games copied into or removed from the game directories show up without a click; nothing
+    // is looked at while a game plays.
+    const bool canScan = m_phase == EmulatorSession::Phase::Idle && !m_session.ReleasePending() &&
+                         m_pendingGame.empty() && !m_firmwareDialog->Installing();
+    m_watcher.SetPaused(!canScan || m_library.Scanning());
+    if (canScan && !m_library.Scanning() && m_watcher.TakeChange())
+    {
+        m_rescanGames = true;
+    }
+    if (m_rescanGames && canScan && !m_library.Scanning())
     {
         m_rescanGames = false;
         RescanGames();
@@ -687,22 +780,23 @@ void MainWindow::RunPendingWork()
     }
     if (!m_pendingGame.empty() && !m_firmwareDialog->IsVisible())
     {
-        if (!m_launchReady && m_firmwareOfferedFor != m_pendingGame && !m_session.IsRunning())
+        if (!m_launchReady)
+        {
+            m_launchReady = true;
+            AnnounceGame(m_pendingGame);
+            // Render the library artwork before opening the game card to check its firmware.
+            if (!m_session.IsRunning())
+            {
+                return;
+            }
+        }
+        if (m_firmwareOfferedFor != m_pendingGame && !m_session.IsRunning())
         {
             m_firmwareOfferedFor = m_pendingGame;
             char version[64]{};
             if (m_session.Modules().Systemloader().GetGameCardFirmwareUpdate(m_pendingGame.c_str(), version, sizeof(version)) != 0)
             {
                 m_firmwareDialog->OfferFromGame(m_pendingGame, version);
-                return;
-            }
-        }
-        if (!m_launchReady)
-        {
-            m_launchReady = true;
-            AnnounceGame(m_pendingGame);
-            if (!m_session.IsRunning())
-            {
                 return;
             }
         }
@@ -848,11 +942,7 @@ void MainWindow::Run(Action action)
         }
         else if (action == Action::OpenMenuGameSaves)
         {
-            const std::string directory = GameDetailsReader::SaveDirectory(game->programId);
-            if (!directory.empty())
-            {
-                OpenDirectory(directory);
-            }
+            OpenGameFolder(Action::OpenSelectedSaveDirectory, game->programId);
         }
         else if (!m_session.IsRunning())
         {
@@ -883,18 +973,11 @@ void MainWindow::Run(Action action)
         break;
     case Action::OpenSelectedSaveDirectory:
     case Action::OpenSelectedCacheDirectory:
+    case Action::OpenShaderProfilesDirectory:
     case Action::OpenSelectedModDirectory:
-        if (m_details.path == m_selectedPath)
+        if (const GameEntry * game = SelectedGame())
         {
-            const std::string & directory = action == Action::OpenSelectedSaveDirectory    ? m_details.saveDirectory
-                                            : action == Action::OpenSelectedCacheDirectory ? m_details.cacheDirectory
-                                                                                           : m_details.modDirectory;
-            if (!directory.empty())
-            {
-                std::error_code error;
-                std::filesystem::create_directories(std::filesystem::path{Common::FS::ToU8String(directory)}, error);
-                OpenDirectory(directory);
-            }
+            OpenGameFolder(action, game->programId);
         }
         break;
     case Action::PlaySelectedGame:
@@ -927,6 +1010,13 @@ void MainWindow::Run(Action action)
         uiSettings.showCardTitle = !uiSettings.showCardTitle;
         SaveUISetting();
         ApplyLibraryOptions();
+        break;
+    case Action::ToggleFitToWidth:
+        uiSettings.fitCardsToWidth = !uiSettings.fitCardsToWidth;
+        SaveUISetting();
+        ApplyLibraryOptions();
+        ApplyIconSize();
+        m_shownDirty = true;
         break;
     case Action::ToggleSpeedLimit:
     case Action::SpeedLimited:
@@ -1069,8 +1159,7 @@ void MainWindow::BindEvents()
         UiEvents::Listen(m_document->GetElementById(id), "click", [this, action](Rml::Event &) { Post(action); });
     };
     onClick("games-details-toggle", Action::ToggleGameDetails);
-    for (const auto & [id, action] : {std::pair{"details-configure", Action::ConfigureSelectedGame}, std::pair{"details-play", Action::PlaySelectedGame}, std::pair{"details-save", Action::OpenSelectedSaveDirectory},
-                                      std::pair{"details-cache", Action::OpenSelectedCacheDirectory}, std::pair{"details-mods", Action::OpenSelectedModDirectory}})
+    for (const auto & [id, action] : {std::pair{"details-configure", Action::ConfigureSelectedGame}, std::pair{"details-play", Action::PlaySelectedGame}})
     {
         Rml::Element * button = m_document->GetElementById(id);
         UiEvents::Listen(button, "click", [this, button, action = action](Rml::Event &) {
@@ -1085,10 +1174,11 @@ void MainWindow::BindEvents()
     onClick("view-list", Action::ShowListView);
     onClick("play-time", Action::TogglePlayTime);
     onClick("card-title", Action::ToggleCardTitle);
+    onClick("fit-to-width", Action::ToggleFitToWidth);
     UiEvents::Listen(m_document->GetElementById("icon-size-slider"), "change", [this](Rml::Event & event) {
         m_pendingIconSize = std::clamp(static_cast<int>(std::lround(event.GetParameter<float>("value", 0.0f))), kGameIconMin, kGameIconMax);
     });
-    for (const char * id : {"games-sort", "docked-mode", "resolution-scale", "scaling-filter", "profile"})
+    for (const char * id : {"games-sort", "docked-mode", "resolution-scale", "scaling-filter", "profile", "details-folders"})
     {
         Rml::Element * select = m_document->GetElementById(id);
         UiEvents::Listen(select, "click", [this, select](Rml::Event &) {
@@ -1147,6 +1237,11 @@ void MainWindow::BindEvents()
         m_gamesDirty = true;
     });
     UiEvents::Listen(m_document->GetElementById("games-grid"), "click", [this](Rml::Event & event) {
+        if (UiEvents::ClosestWithClass(event.GetTargetElement(), "games-empty-add-dir") != nullptr)
+        {
+            Post(Action::OpenGameDirectories);
+            return;
+        }
         SelectGame(UiEvents::ClosestWithClass(event.GetTargetElement(), "rom-game"));
         if (m_selectedGame != nullptr && UiEvents::ClosestWithClass(event.GetTargetElement(), "row-play") != nullptr)
         {
@@ -1324,6 +1419,7 @@ void MainWindow::AddGames(std::vector<FoundGame> found)
     });
     m_selectedGame = nullptr;
     m_gamesDirty = true;
+    m_detailsDirty = true;
 }
 
 void MainWindow::RescanGames()
@@ -1332,7 +1428,18 @@ void MainWindow::RescanGames()
     m_nextGames.clear();
     m_rescanning = !m_games.empty();
     m_library.StartScan(m_session.Modules());
+    WatchGameDirectories();
     m_gamesDirty = true;
+}
+
+void MainWindow::WatchGameDirectories()
+{
+    std::vector<GameDirectoryWatcher::Directory> directories;
+    for (const std::string & directory : m_library.Directories())
+    {
+        directories.push_back({directory, m_library.ScanSubfolders(directory)});
+    }
+    m_watcher.SetDirectories(std::move(directories));
 }
 
 void MainWindow::FinishRescan()
@@ -1361,6 +1468,7 @@ void MainWindow::FinishRescan()
         m_games.swap(m_nextGames);
         m_selectedGame = nullptr;
         m_gamesDirty = true;
+        m_detailsDirty = true;
     }
     m_nextGames.clear();
 }
@@ -1372,7 +1480,10 @@ void MainWindow::ReleaseIcons(const std::vector<GameEntry> & games)
         if (!game.icon.empty())
         {
             m_loadedIcons.erase(game.icon);
-            m_window.Renderer().RemoveMemoryImage(game.icon);
+            if (!m_loadingScreen->KeepLibraryIcon(game.icon))
+            {
+                m_window.Renderer().RemoveMemoryImage(game.icon);
+            }
         }
     }
 }
@@ -1472,12 +1583,18 @@ void MainWindow::RenderGames()
     }
     if (m_shownGames.empty())
     {
-        const auto message = [](const std::string & text) {
-            return "<div class=\"games-empty\"><img class=\"empty-state-icon\" src=\"images/gamepad.png\" /><div>" + Rml::StringUtilities::EncodeRml(text) +
-                   "</div></div>";
+        const auto message = [](const std::string & text, const std::string & action = {}) {
+            std::string rml = "<div class=\"games-empty\"><img class=\"empty-state-icon\" src=\"images/gamepad.png\" /><div>" +
+                              Rml::StringUtilities::EncodeRml(text) + "</div>";
+            if (!action.empty())
+            {
+                rml += "<div class=\"games-empty-action\"><span class=\"link games-empty-add-dir\">" +
+                       Rml::StringUtilities::EncodeRml(action) + "</span></div>";
+            }
+            return rml + "</div>";
         };
         grid->SetInnerRML(!m_games.empty()                  ? message(Tr("No game matches your search."))
-                          : m_library.Directories().empty() ? message(Tr("No game directory yet."))
+                          : m_library.Directories().empty() ? message(Tr("No game directory configured yet."), Tr("Add a game directory"))
                                                             : message(Tr("No games found in your game directories.")));
         return;
     }
@@ -1516,12 +1633,15 @@ void MainWindow::RenderVisibleGames()
         return;
     }
     const size_t count = m_shownGames.size();
-    const auto itemsRml = [this, list, columns, count](size_t fromRow, size_t toRow) {
+    const auto itemsRml = [this, list, columns, count, firstInSight, lastInSight](size_t fromRow, size_t toRow) {
         std::string rml;
         for (size_t position = fromRow * columns; position < std::min(toRow * columns, count); position++)
         {
+            // A cover in sight is shown at once, never as an empty frame first.
+            m_iconNow = position >= firstInSight * columns && position < lastInSight * columns;
             rml += list ? ListRowRml(m_shownGames[position], position + 1) : CardRml(m_shownGames[position]);
         }
+        m_iconNow = false;
         return rml;
     };
     const auto spacerHeight = [rowHeight](size_t spacerRows) { return Rml::Property(static_cast<float>(spacerRows) * rowHeight, Rml::Unit::PX); };
@@ -1589,9 +1709,9 @@ std::string MainWindow::IconRml(const std::string & icon)
     {
         return {};
     }
-    if (const auto loaded = m_loadedIcons.find(icon); loaded != m_loadedIcons.end())
+    if (const auto loaded = m_loadedIcons.find(icon); loaded != m_loadedIcons.end() || m_iconNow)
     {
-        loaded->second = ++m_iconUse;
+        m_loadedIcons[icon] = ++m_iconUse;
         return "<img src=\"" + Rml::StringUtilities::EncodeRml(icon) + "\"/>";
     }
     m_iconsPending = true;
@@ -1607,14 +1727,17 @@ void MainWindow::LoadPendingIcons()
     }
     Rml::ElementList pending;
     grid->QuerySelectorAll(pending, "img[data-icon]");
-    m_iconsPending = pending.size() > kIconsPerFrame;
     const float top = grid->GetAbsoluteOffset(Rml::BoxArea::Border).y;
     const float bottom = top + grid->GetClientHeight();
-    std::stable_partition(pending.begin(), pending.end(), [top, bottom](Rml::Element * image) {
+    const auto inSight = std::stable_partition(pending.begin(), pending.end(), [top, bottom](Rml::Element * image) {
         const float y = image->GetAbsoluteOffset(Rml::BoxArea::Border).y;
         return y + image->GetOffsetHeight() > top && y < bottom;
     });
-    for (size_t i = 0; i < pending.size() && i < kIconsPerFrame; i++)
+    // The covers in sight all come in this frame, so none shows empty first; the
+    // ones kept ready out of sight come a few at a time.
+    const size_t load = static_cast<size_t>(inSight - pending.begin()) + kIconsPerFrame;
+    m_iconsPending = pending.size() > load;
+    for (size_t i = 0; i < pending.size() && i < load; i++)
     {
         const std::string icon = pending[i]->GetAttribute<Rml::String>("data-icon", "");
         pending[i]->RemoveAttribute("data-icon");
@@ -1729,6 +1852,7 @@ void MainWindow::ApplyLibraryOptions()
             element->SetClass(name, set);
         }
     };
+    setClass("fit-to-width", "on", uiSettings.fitCardsToWidth);
     setClass("card-title", "on", title);
     setClass("card-information", "on", information);
     setClass("play-time", "on", playTime);
@@ -1854,12 +1978,17 @@ void MainWindow::UpdateStatusWidgets()
         selected == ScalingFilter::AutoQuality ? Tr("Balanced") : Tr("Custom"));
     m_presentationState = m_session.IsValid() && m_session.IsRunning()
         ? m_session.Modules().Video().GetPresentationState() : VideoPresentationState{};
-    SetText("scaling-mode", PresentationFilterBadge(m_presentationState));
+    // Only the arrow, to keep the bar short: the filter is in the hint and in the menu.
+    SetText("scaling-mode", PresentationModeSymbol(m_presentationState.mode));
     if (auto* mode = m_document->GetElementById("scaling-mode")) {
         mode->SetClass("absent", m_presentationState.mode == VideoPresentationMode::Unknown);
         std::string detail;
         if (m_presentationState.mode != VideoPresentationMode::Unknown) {
-            detail = Tr(PresentationModeLabel(m_presentationState.mode)) + " · " +
+            std::string label = Tr(PresentationModeLabel(m_presentationState.mode));
+            if (m_presentationState.mode == VideoPresentationMode::Upscaling || m_presentationState.mode == VideoPresentationMode::Downscaling) {
+                if (const auto filter = ShortScalingFilterLabel(m_presentationState.filter); !filter.empty()) label += " " + filter;
+            }
+            detail = label + " · " +
                 std::to_string(m_presentationState.input_width) + " × " + std::to_string(m_presentationState.input_height) +
                 " → " + std::to_string(m_presentationState.output_width) + " × " + std::to_string(m_presentationState.output_height);
             if (m_presentationState.layers > 1) detail += " (" + Tr("First layer") + ")";
@@ -1975,7 +2104,7 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
             MenuItem::Action(static_cast<int>(Action::ClearMenuGameCache),Tr("Reset..."),{},cacheExists && !m_session.IsRunning() && !m_shaderProfileDialog->Busy()),
         }),
         MenuItem::Separator(),
-        MenuItem::Action(static_cast<int>(Action::OpenMenuGameSaves), Tr("Open saves"), {}, !GameDetailsReader::SaveDirectory(id).empty()),
+        MenuItem::Action(static_cast<int>(Action::OpenMenuGameSaves), Tr("Open saves"), {}, id != 0),
         MenuItem::Action(static_cast<int>(Action::OpenMenuGameDirectory), Tr("Open Containing Folder")),
         MenuItem::Action(static_cast<int>(Action::CopyMenuGamePath), Tr("Copy File Path")),
     };
@@ -2010,6 +2139,13 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
         }
         items.push_back(MenuItem::Separator());
         items.push_back(MenuItem::Action(static_cast<int>(Action::OpenProfiles), Tr("Manage profiles")));
+    }
+    else if (origin->GetId() == "details-folders")
+    {
+        items.push_back(MenuItem::Action(static_cast<int>(Action::OpenSelectedSaveDirectory), Tr("Saves")));
+        items.push_back(MenuItem::Action(static_cast<int>(Action::OpenSelectedCacheDirectory), Tr("Shader cache")));
+        items.push_back(MenuItem::Action(static_cast<int>(Action::OpenShaderProfilesDirectory), "NXShader"));
+        items.push_back(MenuItem::Action(static_cast<int>(Action::OpenSelectedModDirectory), Tr("Mods")));
     }
     else if (origin->GetId() == "docked-mode")
     {
@@ -2127,6 +2263,31 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
     }
 }
 
+int MainWindow::EffectiveIconSize() const
+{
+    if (!uiSettings.fitCardsToWidth || uiSettings.gameListView)
+    {
+        return m_iconSize;
+    }
+    Rml::Element * grid = m_document != nullptr ? m_document->GetElementById("games-grid") : nullptr;
+    if (grid == nullptr || grid->GetClientWidth() <= 0.0f)
+    {
+        return m_iconSize;
+    }
+    const float ratio = m_document->GetContext()->GetDensityIndependentPixelRatio();
+    const float avail = grid->GetClientWidth() / ratio;
+    const int baseGap = GameIconStep(m_iconSize) == 1 ? kSmallCardGap : kCardGap;
+    const int baseStep = m_iconSize + 2 * kCardBorder + baseGap;
+    const int columns = std::max(1, static_cast<int>(std::floor(avail / static_cast<float>(baseStep))));
+    const int perColumn = static_cast<int>(std::floor((avail - 1.0f) / static_cast<float>(columns)));
+    int fitted = perColumn - 2 * kCardBorder - kCardGap;
+    if (GameIconStep(fitted) == 1)
+    {
+        fitted = perColumn - 2 * kCardBorder - kSmallCardGap;
+    }
+    return std::clamp(fitted, kGameIconMin, kGameIconMax + 120);
+}
+
 void MainWindow::ApplyIconSize()
 {
     Rml::Element * grid = m_document->GetElementById("games-grid");
@@ -2134,7 +2295,9 @@ void MainWindow::ApplyIconSize()
     {
         return;
     }
-    const int step = GameIconStep(m_iconSize);
+    const int size = EffectiveIconSize();
+    m_appliedIconSize = size;
+    const int step = GameIconStep(size);
     for (int other = 1; other <= kGameIconStepCount; other++)
     {
         grid->SetClass("size-" + std::to_string(other), other == step);
@@ -2150,15 +2313,17 @@ void MainWindow::SizeCard(Rml::Element * card) const
     Rml::Element * art = card->IsClassSet("rom-card") ? card->GetFirstChild() : nullptr;
     if (art != nullptr)
     {
-        card->SetProperty(Rml::PropertyId::Width, Rml::Property(static_cast<float>(m_iconSize + 2 * kCardBorder), Rml::Unit::DP));
-        art->SetProperty(Rml::PropertyId::Height, Rml::Property(static_cast<float>(m_iconSize), Rml::Unit::DP));
+        const int size = EffectiveIconSize();
+        card->SetProperty(Rml::PropertyId::Width, Rml::Property(static_cast<float>(size + 2 * kCardBorder), Rml::Unit::DP));
+        art->SetProperty(Rml::PropertyId::Height, Rml::Property(static_cast<float>(size), Rml::Unit::DP));
     }
 }
 
 float MainWindow::CardStep() const
 {
     const float ratio = m_document->GetContext()->GetDensityIndependentPixelRatio();
-    return static_cast<float>(m_iconSize + 2 * kCardBorder + (GameIconStep(m_iconSize) == 1 ? kSmallCardGap : kCardGap)) * ratio;
+    const int size = EffectiveIconSize();
+    return static_cast<float>(size + 2 * kCardBorder + (GameIconStep(size) == 1 ? kSmallCardGap : kCardGap)) * ratio;
 }
 
 const GameEntry * MainWindow::SelectedGame() const
@@ -2199,18 +2364,55 @@ void MainWindow::RenderDetails()
                                 m_settingsContext.CanConfigure(m_details.programId));
 }
 
+void MainWindow::OpenGameFolder(Action action, uint64_t programId)
+{
+    std::string directory;
+    switch (action)
+    {
+    case Action::OpenSelectedSaveDirectory:
+    {
+        const uint8_t * user = m_profiles.empty() ? nullptr : m_profiles[UserProfiles::Active(m_profiles.size())].info.uuid;
+        directory = GameDetailsReader::SaveDirectory(programId, user);
+        break;
+    }
+    case Action::OpenSelectedCacheDirectory:
+        directory = GameDetailsReader::CacheDirectory(programId);
+        break;
+    case Action::OpenShaderProfilesDirectory:
+        directory = Common::FS::PathToUTF8String(VideoCommon::ShaderProfile::ProfileDirectory(Common::FS::GetYuzuPath(Common::FS::YuzuPath::YuzuDir)));
+        break;
+    case Action::OpenSelectedModDirectory:
+        directory = GameDetailsReader::ModDirectory(programId);
+        break;
+    default:
+        return;
+    }
+    if (directory.empty())
+    {
+        return;
+    }
+    std::error_code error;
+    std::filesystem::create_directories(std::filesystem::path{Common::FS::ToU8String(directory)}, error);
+    if (!error)
+    {
+        OpenDirectory(directory);
+    }
+}
+
 void MainWindow::ToggleAddOn(size_t index)
 {
     if (m_details.path != m_selectedPath || index >= m_details.addOns.size() || m_session.IsRunning())
     {
         return;
     }
+    const bool updateToggled = m_details.addOns[index].kind == GameAddOn::Kind::Update;
     const std::vector<std::string> disabled = GameDetailsReader::DisabledAfterToggle(m_details, index);
     for (GameAddOn & addOn : m_details.addOns)
     {
         addOn.enabled = std::find(disabled.begin(), disabled.end(), addOn.key) == disabled.end();
     }
     m_detailsDirty = true;
+    m_addOnsChanged |= updateToggled;
     m_library.RequestDetails(m_session.Modules(), m_selectedPath, m_details.programId, disabled);
 }
 
@@ -2738,8 +2940,7 @@ void MainWindow::MeasureGame()
         }
         if (std::isfinite(stats.average_game_fps) && stats.average_game_fps != 0)
         {
-            const double frametime = std::isfinite(stats.frametime) ? stats.frametime * 1000.0 : 0.0;
-            m_speedText = stdstr_f("%.0f FPS (%.2f ms)", std::round(stats.average_game_fps), frametime);
+            m_speedText = stdstr_f("%.0f", std::round(stats.average_game_fps));
         }
     }
     if (!machine)
@@ -2771,35 +2972,37 @@ void MainWindow::UpdateStatusText()
     SetText("title-cpu-backend", cpu_backend);
     m_document->SetClass("show-cpu-backend", !cpu_backend.empty());
 
-    std::vector<std::string> parts;
+    // RML: the shaders being built in a small pill, then the speed, its number as wide for 1 as
+    // for 999 frames a second so that nothing beside it moves.
+    std::string status;
+    const auto encode = [](const std::string & text) { return Rml::StringUtilities::EncodeRml(text); };
     if (m_session.IsValid() && m_session.IsRunning())
     {
         if (m_session.Modules().OperatingSystem().IsEmulationPaused())
         {
-            parts.push_back(Tr("Paused"));
+            status += "<span class=\"status-paused\">" + encode(Tr("Paused")) + "</span>";
         }
         // The background shaders show their own count, which includes these builds.
         const uint32_t shaders = m_shaderProgressText.empty() ? m_session.Modules().Video().ShadersBuilding() : 0;
         if (shaders > 0)
         {
-            parts.push_back(TrCount("Building: %n shader", "Building: %n shaders", shaders));
+            status += "<span class=\"status-building\">" + encode(TrCount("Building: %n shader", "Building: %n shaders", shaders)) + "</span>";
         }
         if (!m_speedText.empty())
         {
-            parts.push_back(m_speedText);
+            status += "<span class=\"status-metric-value status-fps-number\">" + encode(m_speedText) +
+                      "</span><span class=\"status-metric-label\">FPS</span>";
         }
     }
     else if (!m_firmwareVersion.empty())
     {
-        parts.push_back(Tr("Firmware: %1", {m_firmwareVersion}));
+        status = "<span class=\"status-metric-label status-firmware-label\">" + encode(Tr("Firmware")) +
+                 "</span><span class=\"status-metric-value\">" + encode(m_firmwareVersion) + "</span>";
     }
-
-    std::string status;
-    for (const std::string & part : parts)
+    if (Rml::Element * text = m_document->GetElementById("status-text"); text != nullptr && text->GetInnerRML() != status)
     {
-        status += (status.empty() ? "" : " | ") + part;
+        text->SetInnerRML(status);
     }
-    SetText("status-text", status);
     const SpeedMode speedMode = CurrentSpeedMode();
     const bool unlocked = m_session.IsRunning() && !m_speedText.empty() && speedMode != SpeedMode::Limited;
     m_document->SetClass("speed-unlocked", unlocked);

@@ -61,6 +61,10 @@ add_library(nxemu_ui STATIC
     library/game_cache.h
     library/game_details.cpp
     library/game_details.h
+    library/game_directory_notifications.cpp
+    library/game_directory_notifications.h
+    library/game_directory_watcher.cpp
+    library/game_directory_watcher.h
     library/game_library.cpp
     library/game_library.h
     library/play_time.cpp
@@ -170,10 +174,12 @@ target_link_libraries(nxemu_ui
 
 if(APPLE)
     find_library(CORETEXT_FRAMEWORK CoreText REQUIRED)
+    find_library(CORESERVICES_FRAMEWORK CoreServices REQUIRED)
+    find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
     find_library(APPKIT_FRAMEWORK AppKit REQUIRED)
     find_library(UNIFORMTYPEIDENTIFIERS_FRAMEWORK UniformTypeIdentifiers REQUIRED)
     target_sources(nxemu_ui PRIVATE platform/file_dialogs_macos.mm platform/platform_macos.mm)
-    target_link_libraries(nxemu_ui PRIVATE "${CORETEXT_FRAMEWORK}" "${APPKIT_FRAMEWORK}" "${UNIFORMTYPEIDENTIFIERS_FRAMEWORK}")
+    target_link_libraries(nxemu_ui PRIVATE "${CORETEXT_FRAMEWORK}" "${CORESERVICES_FRAMEWORK}" "${COREFOUNDATION_FRAMEWORK}" "${APPKIT_FRAMEWORK}" "${UNIFORMTYPEIDENTIFIERS_FRAMEWORK}")
 elseif(WIN32)
     target_link_libraries(nxemu_ui PRIVATE comdlg32 ole32 shell32 advapi32)
 elseif(UNIX)

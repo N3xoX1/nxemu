@@ -127,31 +127,6 @@ struct List
     bool interface = false; // saved with the settings of the interface
 };
 
-Choices AntiAliasings()
-{
-    return {
-        Numbered(Tr("None"), static_cast<int>(AntiAliasing::None), Tr("The picture as the game draws it.")),
-        Numbered("FXAA", static_cast<int>(AntiAliasing::Fxaa), Tr("Light work, a little blur. The steadier picture at low resolutions.")),
-#ifdef NXEMU_ENABLE_INTEL_CMAA2
-        Numbered("Intel CMAA2 (Vulkan, experimental)", static_cast<int>(AntiAliasing::Cmaa2Intel), Tr("Intel CMAA2 compute anti-aliasing. Vulkan only.")),
-#endif
-        Numbered("SMAA High", static_cast<int>(AntiAliasing::SmaaHigh), Tr("Morphological anti-aliasing with three graphics passes.")),
-        Numbered("SMAA Ultra", static_cast<int>(AntiAliasing::Smaa), Tr("The best picture, for more work.")),
-    };
-}
-
-Choices Anisotropies()
-{
-    return {
-        Numbered(Tr("Automatic"), static_cast<int>(AnisotropyMode::Automatic), Tr("Follows the resolution chosen.")),
-        Numbered(Tr("As the game asks"), static_cast<int>(AnisotropyMode::Default), Tr("What the console would do.")),
-        Numbered("2x", static_cast<int>(AnisotropyMode::X2), {}),
-        Numbered("4x", static_cast<int>(AnisotropyMode::X4), {}),
-        Numbered("8x", static_cast<int>(AnisotropyMode::X8), {}),
-        Numbered("16x", static_cast<int>(AnisotropyMode::X16), Tr("The sharpest. Light work for most graphics devices.")),
-    };
-}
-
 Choices Accuracies()
 {
     return {
@@ -235,8 +210,7 @@ Choices ProcessorAccuracies()
     return {
         Numbered(Tr("Automatic"), static_cast<int>(CpuAccuracy::Auto), Tr("The usual choice.")),
         Numbered(Tr("Accurate"), static_cast<int>(CpuAccuracy::Accurate), Tr("Slower: for a game that misbehaves.")),
-        Numbered(Tr("Unsafe"), static_cast<int>(CpuAccuracy::Unsafe), Tr("Faster, and some games break.")),
-        Numbered(Tr("Paranoid"), static_cast<int>(CpuAccuracy::Paranoid), Tr("Very slow: to look for a fault.")),
+        Numbered(Tr("Fast approximation"), static_cast<int>(CpuAccuracy::Unsafe), Tr("Faster, and some games break.")),
     };
 }
 
@@ -285,8 +259,6 @@ Choices OverlayLengths()
 }
 
 constexpr List kLists[] = {
-    {"antialiasing", NXVideoSetting::SystemAntiAliasing, true, AntiAliasings},
-    {"anisotropy", NXVideoSetting::SystemAnisotropicFiltering, false, Anisotropies},
     {"accuracy", NXVideoSetting::SystemAccuracyLevel, true, Accuracies},
     {"dma", NXVideoSetting::SystemDMAAccuracy, true, MemoryReads},
     {"astc", NXVideoSetting::SystemAstcDecodeMode, false, AstcDecodings},

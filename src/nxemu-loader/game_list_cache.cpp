@@ -854,7 +854,7 @@ bool GameListCache::FinishScan(bool complete, IGameListScanCallback & callback)
             }
             for (ProgramRecord & program : game.second.programs)
             {
-                if (RefreshUpdate(program, gameDirIndex))
+                if (RefreshUpdate(game.first, program, gameDirIndex))
                 {
                     m_dirty = true;
                     ReportProgram(game.first, program, true, callback);
@@ -1209,7 +1209,7 @@ GameListCache::AddOnEntries GameListCache::ReadAddOnEntries(const std::string & 
     return entries;
 }
 
-bool GameListCache::RefreshUpdate(ProgramRecord & program, const UpdateIndex & updateIndex) const
+bool GameListCache::RefreshUpdate(const std::string & path, ProgramRecord & program, const UpdateIndex & updateIndex) const
 {
     const uint64_t programId = program.base.programIdStatus == LoaderResultStatus::Success ? program.base.programId : 0;
     const uint64_t updateTitleId = FileSys::GetUpdateTitleID(programId);
@@ -1218,8 +1218,9 @@ bool GameListCache::RefreshUpdate(ProgramRecord & program, const UpdateIndex & u
     const std::vector<std::string> & disabled = disabledItr != m_disabledAddOns.end() ? disabledItr->second : noneDisabled;
 
     const UpdateCandidate * best = nullptr;
-    // An NX already carries its own display metadata and update selection.
-    if (program.base.fileType != LoaderFileType::NX && programId != 0)
+    // An NX chooses between the updates inside the archive.
+    const bool isNx = program.base.fileType == LoaderFileType::NX && programId != 0;
+    if (!isNx && programId != 0)
     {
         const auto range = updateIndex.equal_range(updateTitleId);
         for (UpdateIndex::const_iterator itr = range.first; itr != range.second; ++itr)
@@ -1243,6 +1244,20 @@ bool GameListCache::RefreshUpdate(ProgramRecord & program, const UpdateIndex & u
         fingerprint.Add((uint64_t)best->stamp.modifiedTime);
         fingerprint.Add(best->version);
     }
+    // The catalog of an NX gives the version of its latest update. When the player turned
+    // updates off, the version shown must be the one the game starts with.
+    bool nxUpdateDisabled = false;
+    if (isNx)
+    {
+        for (const std::string & name : disabled)
+        {
+            if (name == "Update" || name.rfind("Update@", 0) == 0)
+            {
+                fingerprint.Add(name);
+                nxUpdateDisabled = true;
+            }
+        }
+    }
     if (program.updateValid && program.updateFingerprint == fingerprint.Value())
     {
         return false;
@@ -1254,6 +1269,20 @@ bool GameListCache::RefreshUpdate(ProgramRecord & program, const UpdateIndex & u
     if (best != nullptr)
     {
         ReadUpdateMetadata(*best, updateTitleId, program);
+    }
+    else if (isNx && (nxUpdateDisabled || program.updateValid))
+    {
+        FileSys::VirtualFile file = m_systemloader.GetFilesystem()->OpenFile(path, VirtualFileOpenMode::Read);
+        std::shared_ptr<Loader::AppLoader> loader = file ? Loader::GetLoader(m_systemloader, file, programId, 0) : nullptr;
+        if (loader && loader->GetFileType() == LoaderFileType::NX)
+        {
+            CachedGameMetadata selected;
+            ReadLoaderMetadata(*loader, selected);
+            if (selected.versionStatus == LoaderResultStatus::Success)
+            {
+                program.updateVersion = selected.displayVersion;
+            }
+        }
     }
     program.updateValid = true;
     program.updateFingerprint = fingerprint.Value();

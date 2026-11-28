@@ -60,7 +60,7 @@ static CpuSetting settings[] = {
 #else
     {NXCpuSetting::SystemCpuBackend, "cpu", "cpu_backend", &cpuSettings.global_cpu_backend, CpuBackend::Dynarmic, true},
 #endif
-    {NXCpuSetting::SystemCpuAccuracy, "cpu", "cpu_accuracy", &cpuSettings.global_cpu_accuracy, CpuAccuracy::Auto, true},
+    {NXCpuSetting::SystemCpuAccuracy, "cpu", "cpu_accuracy", &cpuSettings.global_cpu_accuracy, CpuAccuracy::Auto, false},
     {NXCpuSetting::CpuDebugMode, "cpu", "cpu_debug_mode", &cpuSettings.cpu_debug_mode, false},
     {NXCpuSetting::CpuoptPageTables, "cpu", "cpuopt_page_tables", &cpuSettings.cpuopt_page_tables, true},
     {NXCpuSetting::CpuoptBlockLinking, "cpu", "cpuopt_block_linking", &cpuSettings.cpuopt_block_linking, true},

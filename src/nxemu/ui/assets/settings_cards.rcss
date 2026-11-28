@@ -259,6 +259,7 @@ select:disabled
 }
 
 /* One that only some choice of the list beside it has a use for. */
+.row.absent,
 .row-range.absent
 {
     display: none;

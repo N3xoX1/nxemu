@@ -70,6 +70,18 @@ void LoadingScreen::Announce(const std::string & title, const std::string & icon
     SetProgress(kIndeterminate);
 }
 
+bool LoadingScreen::KeepLibraryIcon(const std::string & iconSource)
+{
+    const Rml::Element * icon = m_panel->GetElementById("loading-icon");
+    if (icon == nullptr || icon->GetAttribute<Rml::String>("src", "") != iconSource)
+    {
+        return false;
+    }
+    // The scan replaced its copy of the artwork. Release this one when the loading screen resets.
+    m_images.push_back(iconSource);
+    return true;
+}
+
 void LoadingScreen::SetGame(IRomInfo & info)
 {
     if (m_title.empty())
@@ -94,7 +106,7 @@ void LoadingScreen::Update()
     const LoadStage stage = reported ? static_cast<LoadStage>(settings.GetInt(NXCoreSetting::DiskCacheLoadStage)) : LoadStage::Game;
     const int current = settings.GetInt(NXCoreSetting::DiskCacheLoadCurrent);
     const int total = settings.GetInt(NXCoreSetting::DiskCacheLoadTotal);
-    const bool compiling = stage == LoadStage::Shaders || stage == LoadStage::BuildProfile;
+    const bool compiling = (stage == LoadStage::Shaders || stage == LoadStage::BuildProfile) && total > 0 && current < total;
     SetText("loading-hint", settings.GetBool(NXCoreSetting::ShaderRecordingOff) ? Tr("Shaders are not recorded while mods or cheats are active.") : "");
     std::string remaining;
     std::optional<long long> secondsLeft;
@@ -110,10 +122,8 @@ void LoadingScreen::Update()
             else
                 remaining = Tr("About %1 min remaining", {std::to_string((seconds + 59) / 60)});
         }
-        else if (total > 0 && current < total)
+        else
             remaining = Tr("Estimating time remaining...");
-        else if (total > 0 && current >= total)
-            remaining = Tr("Finishing shader preparation...");
     }
     else m_timeEstimate.Reset();
     SetText("loading-eta", remaining.empty() ? remaining : "·  " + remaining);
@@ -122,6 +132,12 @@ void LoadingScreen::Update()
     if (Rml::Element * button = m_panel->GetElementById("loading-continue"))
     {
         button->SetClass("enabled", m_canContinue && !m_continueRequested);
+    }
+    // The button only means something while the shaders of an NX shader cache are built: it
+    // keeps its place the rest of the time, out of sight, so the box does not move.
+    if (Rml::Element * actions = m_panel->QuerySelector(".loading-actions"))
+    {
+        actions->SetClass("shown", m_continueRequested || (stage == LoadStage::Shaders && total > 0 && current < total));
     }
     std::string action = Tr("Play now, finish in the background");
     if (m_continueRequested)

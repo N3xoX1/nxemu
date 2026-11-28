@@ -128,9 +128,6 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="user_interface\resource.h">
-      <Filter>Header Files\user_interface</Filter>
-    </ClInclude>
     <ClInclude Include="settings\ui_settings.h">
       <Filter>Header Files\settings</Filter>
     </ClInclude>
@@ -184,15 +181,12 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="user_interface\nxemu.rc">
+    <ResourceCompile Include="windows\nxemu.rc">
       <Filter>Resource Files</Filter>
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <Image Include="icons\nxemu.ico">
-      <Filter>Resource Files</Filter>
-    </Image>
-    <Image Include="user_interface\icons\nxemu.ico">
+    <Image Include="windows\icons\nxemu.ico">
       <Filter>Resource Files</Filter>
     </Image>
   </ItemGroup>
@@ -334,6 +328,12 @@
     <ClCompile Include="ui\host\shell.cpp">
       <Filter>Source Files\ui\host</Filter>
     </ClCompile>
+    <ClCompile Include="ui\library\game_directory_notifications.cpp">
+      <Filter>Source Files\ui\library</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\library\game_directory_watcher.cpp">
+      <Filter>Source Files\ui\library</Filter>
+    </ClCompile>
     <ClCompile Include="ui\library\game_library.cpp">
       <Filter>Source Files\ui\library</Filter>
     </ClCompile>
@@ -352,6 +352,12 @@
     <ClCompile Include="ui\library\rom_properties.cpp">
       <Filter>Source Files\ui\library</Filter>
     </ClCompile>
+    <ClInclude Include="ui\library\game_directory_notifications.h">
+      <Filter>Header Files\ui\library</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\library\game_directory_watcher.h">
+      <Filter>Header Files\ui\library</Filter>
+    </ClInclude>
     <ClInclude Include="ui\library\game_library.h">
       <Filter>Header Files\ui\library</Filter>
     </ClInclude>

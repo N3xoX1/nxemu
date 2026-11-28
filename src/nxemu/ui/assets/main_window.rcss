@@ -1420,6 +1420,12 @@ img[data-icon]
     text-align: center;
 }
 
+.games-empty-action
+{
+    margin-top: 10dp;
+    font-size: 14dp;
+}
+
 .empty-state-icon
 {
     flex-shrink: 0;
@@ -1890,10 +1896,29 @@ img[data-icon]
     background-color: transparent;
 }
 
-/* A fixed width: longer texts must not move the icon. */
+/* A fixed width: longer texts must not move the icon. They are cut, never wider. */
 .loading-box
 {
+    flex: 0 1 520dp;
     width: 520dp;
+    min-width: 0;
+    max-width: 520dp;
+    margin-right: 16dp;
+    overflow: hidden;
+}
+
+body.narrow #loading-panel #loading-icon
+{
+    width: 160dp;
+    height: 160dp;
+    margin-right: 20dp;
+}
+
+body.compact #loading-panel #loading-icon
+{
+    width: 96dp;
+    height: 96dp;
+    margin-right: 12dp;
 }
 
 /* The game's name: it stays while what is under the bar says what is being done. */
@@ -1984,17 +2009,28 @@ img[data-icon]
     to { opacity: 1; transform: translateX(138%); }
 }
 
-/* Always in place, so nothing moves; it can be pressed once the shaders the game uses first are ready. */
+/* Always in place, so nothing moves, but only seen while an NX shader cache is built; it can be
+   pressed once the shaders the game uses first are ready. */
 .loading-actions
 {
     margin-top: 16dp;
     text-align: center;
+    visibility: hidden;
+}
+
+.loading-actions.shown
+{
+    visibility: visible;
 }
 
 .loading-continue
 {
     display: inline-block;
-    min-width: 240dp;
+    min-width: 0;
+    max-width: 85%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     height: 32dp;
     padding: 0 20dp;
     border-radius: 16dp;
@@ -2106,6 +2142,25 @@ img[data-icon]
     image-color: var(--text-muted);
 }
 
+#resolution-scale
+{
+    padding: 0 5dp 0 7dp;
+}
+
+#resolution-scale .select-icon
+{
+    width: 13dp;
+    height: 13dp;
+    margin-right: 5dp;
+}
+
+#resolution-scale .select-arrow
+{
+    width: 10dp;
+    height: 10dp;
+    margin-left: 4dp;
+}
+
 /* Who plays: shown when there is more than one profile. */
 #profile,
 #profile-separator
@@ -2146,8 +2201,13 @@ body.compact #profile .select-icon
 {
     width: 1dp;
     height: 16dp;
-    margin: 0 8dp 0 5dp;
+    margin: 0 8dp 0 0;
     background-color: var(--border);
+}
+
+#status-shaders .status-separator
+{
+    margin: 0 8dp;
 }
 
 /* Text needs a block of its own inside a flex container. */
@@ -2221,7 +2281,7 @@ body.shaders-background #status-text
 
 #status-shaders-text
 {
-    font-size: 12dp;
+    font-size: 11dp;
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
@@ -2240,11 +2300,64 @@ body.shaders-background #status-text
 
 #resolution
 {
-    margin-left: 5dp;
+    margin-left: 0;
+    margin-right: 8dp;
+    padding: 1dp 4dp;
     border-color: var(--border);
+    border-radius: 3dp;
     background-color: var(--surface);
-    font-size: 11dp;
+    color: var(--text-muted);
+    font-size: 10dp;
     white-space: nowrap;
+}
+
+.status-paused
+{
+    margin-right: 10dp;
+}
+
+/* The shaders being built: a small pill before the speed. */
+.status-building
+{
+    display: inline-block;
+    height: 16dp;
+    margin-right: 10dp;
+    padding: 0 7dp;
+    border-radius: 8dp;
+    background-color: rgba(0, 180, 216, 36);
+    color: #00b4d8;
+    font-size: 10dp;
+    font-weight: bold;
+    line-height: 16dp;
+}
+
+.status-metric-value
+{
+    color: var(--accent-text);
+    font-weight: bold;
+}
+
+/* Leave room for three digits even when only one is visible. */
+.status-fps-number
+{
+    display: inline-block;
+    min-width: 28dp;
+    margin-right: 5dp;
+    text-align: right;
+}
+
+.status-firmware-label
+{
+    margin-right: 5dp;
+    text-transform: uppercase;
+}
+
+.status-metric-label
+{
+    color: var(--text-muted);
+    font-size: 9dp;
+    font-weight: bold;
+    letter-spacing: 0.4dp;
 }
 
 /* Beside the volume, what the game is heard in: "5.1" green when the output
@@ -2252,9 +2365,15 @@ body.shaders-background #status-text
    the output device cannot play, "Stereo" grey for a stereo game, "Stereo" red
    when the player forced stereo. "5.1" and the red "Stereo" take a click, to
    force stereo or give 5.1 back. */
+#status-bar .volume-control
+{
+    margin-right: 8dp;
+}
+
 .surround-badge
 {
-    margin-left: 5dp;
+    margin-left: 0;
+    margin-right: 8dp;
     padding: 0dp 3dp;
     border: 1dp var(--success);
     border-radius: 2dp;
@@ -2723,8 +2842,9 @@ body.compact .volume-range
 
 .scaling-mode
 {
-    margin-left: 6dp;
+    margin-left: 5dp;
     font-size: 11dp;
+    font-weight: bold;
     color: var(--text-muted);
 }
 .scaling-mode.absent { display: none; }

@@ -194,23 +194,46 @@ void GeneralDialog::FillLists()
     }
     Fill(Select(Document(), "resolution"), choices, std::to_string(settings.GetInt(NXVideoSetting::SystemResolutionSetup)));
     choices.clear();
+    const ScalingFilterChoice * perf = FindScalingFilter(static_cast<int>(ScalingFilter::AutoPerformance));
+    const ScalingFilterChoice * balanced = FindScalingFilter(static_cast<int>(ScalingFilter::AutoQuality));
+    choices.push_back(Numbered(Tr(perf->label), static_cast<int>(ScalingFilter::AutoPerformance), Tr(perf->hint)));
+    choices.push_back(Numbered(Tr(balanced->label), static_cast<int>(ScalingFilter::AutoQuality), Tr(balanced->hint)));
+    choices.push_back(Numbered(Tr("Custom"), -1, Tr("Uses your custom upscaling, downscaling, and anti-aliasing filters.")));
+    const int chosen_filter = settings.GetInt(NXVideoSetting::SystemScalingFilter);
+    const int profile_value = IsAutomaticScalingFilter(static_cast<ScalingFilter>(chosen_filter)) ? chosen_filter : -1;
+    Fill(Select(Document(), "filter"), choices, std::to_string(profile_value));
+
+    choices.clear();
     for (const ScalingFilterChoice & filter : kScalingFilters)
     {
-        choices.push_back(Numbered(Tr(filter.label), static_cast<int>(filter.value), Tr(filter.hint)));
+        if (IsManualScalingFilter(filter.value))
+        {
+            choices.push_back(Numbered(Tr(filter.label), static_cast<int>(filter.value), Tr(filter.hint)));
+        }
     }
-    if (FindScalingFilter(settings.GetInt(NXVideoSetting::SystemScalingFilter)) == nullptr)
+    const ScalingFilter custom_filter = CustomScalingFilter(settings);
+    if (custom_filter == ScalingFilter::Gaussian)
     {
-        choices.push_back(Numbered(Tr("Gaussian"), settings.GetInt(NXVideoSetting::SystemScalingFilter), {}));
+        choices.push_back(Numbered(Tr("Gaussian"), static_cast<int>(ScalingFilter::Gaussian), {}));
     }
-    const int chosen_filter = settings.GetInt(NXVideoSetting::SystemScalingFilter);
-    Fill(Select(Document(), "filter"), choices,
-         std::to_string(chosen_filter == static_cast<int>(ScalingFilter::FsrEasu)
-                            ? static_cast<int>(ScalingFilter::Fsr) : chosen_filter));
-    Fill(Select(Document(), "downscale-filter"),
-         {Numbered(Tr("Bilinear"), 0, {}), Numbered("Area", 1, {})},
-         std::to_string(chosen_filter == static_cast<int>(ScalingFilter::AutoPerformance) ||
-                        chosen_filter == static_cast<int>(ScalingFilter::AutoQuality) ? 1
-                            : settings.GetInt(NXVideoSetting::DownscalingFilter)));
+    const ScalingFilter displayed_custom = custom_filter == ScalingFilter::FsrEasu ? ScalingFilter::Fsr : custom_filter;
+    Fill(Select(Document(), "custom-upscale"), choices, std::to_string(static_cast<int>(displayed_custom)));
+    Fill(Select(Document(), "custom-downscale"),
+         {Numbered(Tr("Bilinear"), 0, Tr("Makes a large picture smaller with very little graphics work.")),
+          Numbered("Area", 1, Tr("Smooths jagged edges when making a large picture smaller."))},
+         std::to_string(settings.GetInt(NXVideoSetting::DownscalingFilter)));
+    choices.clear();
+    choices.push_back(Numbered(Tr("None"), static_cast<int>(AntiAliasing::None), {}));
+    choices.push_back(Numbered("FXAA", static_cast<int>(AntiAliasing::Fxaa), {}));
+#ifdef NXEMU_ENABLE_INTEL_CMAA2
+    if (settings.GetInt(NXVideoSetting::GraphicsAPI) == static_cast<int>(RendererBackend::Vulkan))
+    {
+        choices.push_back(Numbered("CMAA2", static_cast<int>(AntiAliasing::Cmaa2Intel), {}));
+    }
+#endif
+    choices.push_back(Numbered("SMAA High", static_cast<int>(AntiAliasing::SmaaHigh), {}));
+    choices.push_back(Numbered("SMAA Ultra", static_cast<int>(AntiAliasing::Smaa), {}));
+    Fill(Select(Document(), "custom-aa"), choices, std::to_string(settings.GetInt(NXVideoSetting::SystemAntiAliasing)));
     Fill(Select(Document(), "aspect"), Aspects(), std::to_string(settings.GetInt(NXVideoSetting::SystemAspectRatio)));
     Fill(Select(Document(), "vsync"), VSyncs(), std::to_string(settings.GetInt(NXVideoSetting::SystemVSyncMode)));
 
@@ -259,32 +282,48 @@ void GeneralDialog::ShowValues()
     SetClass(Document(), "interface-language-chosen", "on", interfaceChosen);
     SetText("interface-language-text", interfaceChosen ? Tr("Chosen here, whatever the language.") : Tr("Follows the console language."));
 
-    // Only FSR has a sharpness.
     const int sharpness = FsrSharpness::ToDisplay(settings.GetInt(NXVideoSetting::SystemFSPSharpness));
-    const bool legacy_easu = settings.GetInt(NXVideoSetting::SystemScalingFilter) == static_cast<int>(ScalingFilter::FsrEasu);
-    SetClass(Document(), "sharpness", "absent",
-             settings.GetInt(NXVideoSetting::SystemScalingFilter) != static_cast<int>(ScalingFilter::Fsr) &&
-             settings.GetInt(NXVideoSetting::SystemScalingFilter) != static_cast<int>(ScalingFilter::AutoQuality) &&
-             !legacy_easu);
-    SetRange(Document(), "sharpness-range", legacy_easu ? 0 : sharpness);
-    SetText("sharpness-text", legacy_easu || sharpness == 0 ? Tr("Off") : std::to_string(sharpness) + "%");
     const int selected = settings.GetInt(NXVideoSetting::SystemScalingFilter);
-    const bool supports_cas = selected == static_cast<int>(ScalingFilter::NearestNeighbor) ||
-        selected == static_cast<int>(ScalingFilter::Bilinear) || selected == static_cast<int>(ScalingFilter::CatmullRom) ||
-        selected == static_cast<int>(ScalingFilter::CatmullRomFast) ||
-        (settings.GetInt(NXVideoSetting::GraphicsAPI) == static_cast<int>(RendererBackend::Vulkan) &&
-         !IsAutomaticScalingFilter(static_cast<ScalingFilter>(selected)) &&
-         selected != static_cast<int>(ScalingFilter::Fsr) && selected != static_cast<int>(ScalingFilter::FsrEasu));
-    const int cas_strength = supports_cas ? std::clamp(settings.GetInt(NXVideoSetting::CASSharpness), 0, 100) : 0;
-    SetRange(Document(), "cas-sharpness-range", cas_strength);
-    SetDisabled(Document(), "cas-sharpness-range", !supports_cas);
-    SetText("cas-sharpness-text", cas_strength == 0 ? Tr("Off") : std::to_string(cas_strength) + "%");
+    const auto selected_filter = static_cast<ScalingFilter>(selected);
+    const bool is_perf = selected_filter == ScalingFilter::AutoPerformance;
+    const bool is_balanced = selected_filter == ScalingFilter::AutoQuality;
+    const bool is_custom = !IsAutomaticScalingFilter(selected_filter);
+    const bool legacy_easu = selected_filter == ScalingFilter::FsrEasu;
+    const int cas_strength = std::clamp(settings.GetInt(NXVideoSetting::CASSharpness), 0, 100);
+    const bool custom_fsr = is_custom && (selected_filter == ScalingFilter::Fsr || legacy_easu);
+    const bool custom_cas = is_custom &&
+        (selected_filter == ScalingFilter::NearestNeighbor || selected_filter == ScalingFilter::Bilinear ||
+         selected_filter == ScalingFilter::CatmullRom || selected_filter == ScalingFilter::CatmullRomFast);
+
+    Choose(Select(Document(), "filter"), std::to_string(is_custom ? -1 : selected));
+    SetClass(Document(), "profile-cas", "absent", !is_perf);
+    SetRange(Document(), "profile-cas-range", cas_strength);
+    SetText("profile-cas-text", cas_strength == 0 ? Tr("Off") : std::to_string(cas_strength) + "%");
+
+    SetClass(Document(), "sharpness", "absent", !is_balanced);
+    SetRange(Document(), "sharpness-range", sharpness);
+    SetText("sharpness-text", sharpness == 0 ? Tr("Off") : std::to_string(sharpness) + "%");
+
+    SetClass(Document(), "custom-upscale-row", "absent", !is_custom);
+    SetClass(Document(), "custom-downscale-row", "absent", !is_custom);
+    SetClass(Document(), "custom-aa-row", "absent", !is_custom);
+    if (is_custom)
+    {
+        const ScalingFilter displayed_custom = legacy_easu ? ScalingFilter::Fsr : selected_filter;
+        Choose(Select(Document(), "custom-upscale"), std::to_string(static_cast<int>(displayed_custom)));
+        Choose(Select(Document(), "custom-downscale"), std::to_string(settings.GetInt(NXVideoSetting::DownscalingFilter)));
+        Choose(Select(Document(), "custom-aa"), std::to_string(settings.GetInt(NXVideoSetting::SystemAntiAliasing)));
+    }
+    SetClass(Document(), "custom-sharpness", "absent", !custom_fsr);
+    SetRange(Document(), "custom-sharpness-range", legacy_easu ? 0 : sharpness);
+    SetText("custom-sharpness-text", legacy_easu || sharpness == 0 ? Tr("Off") : std::to_string(sharpness) + "%");
+
+    SetClass(Document(), "custom-cas", "absent", !custom_cas);
+    SetRange(Document(), "custom-cas-range", cas_strength);
+    SetText("custom-cas-text", cas_strength == 0 ? Tr("Off") : std::to_string(cas_strength) + "%");
 
     ShowDevice();
     m_settings.Decorate(Document(), [this](const char * setting) { return CanChange(setting); });
-    Choose(Select(Document(), "downscale-filter"), std::to_string(ProfileDownscalingFilter(
-        static_cast<ScalingFilter>(selected), settings.GetInt(NXVideoSetting::DownscalingFilter))));
-    SetDisabled(Document(), "downscale-filter", IsAutomaticScalingFilter(static_cast<ScalingFilter>(selected)));
 }
 
 void GeneralDialog::ShowDevice()
@@ -381,23 +420,37 @@ void GeneralDialog::ApplyChange(const std::string & id)
         }
         setting = id == "device" ? NXVideoSetting::VulkanDevice : NXVideoSetting::SystemResolutionSetup;
     }
-    else if (id == "downscale-filter")
-    {
-        setting = NXVideoSetting::DownscalingFilter;
-    }
     else if (id == "filter")
+    {
+        if (value == -1)
+        {
+            if (IsAutomaticScalingFilter(static_cast<ScalingFilter>(settings.GetInt(NXVideoSetting::SystemScalingFilter))))
+            {
+                ActivateCustomPresentation(settings);
+                Changed();
+            }
+            return;
+        }
+        setting = NXVideoSetting::SystemScalingFilter;
+    }
+    else if (id == "custom-upscale")
     {
         setting = NXVideoSetting::SystemScalingFilter;
     }
-    else if (id == "sharpness-range")
+    else if (id == "custom-downscale")
+    {
+        setting = NXVideoSetting::DownscalingFilter;
+    }
+    else if (id == "custom-aa")
+    {
+        setting = NXVideoSetting::SystemAntiAliasing;
+    }
+    else if (id == "sharpness-range" || id == "custom-sharpness-range")
     {
         setting = NXVideoSetting::SystemFSPSharpness;
     }
-    else if (id == "cas-sharpness-range") {
-        const int filter = settings.GetInt(NXVideoSetting::SystemScalingFilter);
-        if (filter != static_cast<int>(ScalingFilter::NearestNeighbor) &&
-            filter != static_cast<int>(ScalingFilter::Bilinear) &&
-            filter != static_cast<int>(ScalingFilter::CatmullRom) && filter != static_cast<int>(ScalingFilter::CatmullRomFast)) return;
+    else if (id == "profile-cas-range" || id == "custom-cas-range")
+    {
         setting = NXVideoSetting::CASSharpness;
         value = std::clamp(value, 0, 100);
     }
@@ -432,25 +485,12 @@ void GeneralDialog::ApplyChange(const std::string & id)
         }
         value = FsrSharpness::ToStored(value);
     }
-    if (setting != nullptr && std::string_view{setting} == NXVideoSetting::DownscalingFilter &&
-        IsAutomaticScalingFilter(static_cast<ScalingFilter>(settings.GetInt(NXVideoSetting::SystemScalingFilter))) && value == 1)
-        return; // A programmatic update of the Area selection, not a manual override.
     if (setting != nullptr && (migrate_easu_slider || settings.GetInt(setting) != value))
     {
-        if (std::string_view{setting} == NXVideoSetting::DownscalingFilter && value == 0)
-        {
-            const auto profile = static_cast<ScalingFilter>(settings.GetInt(NXVideoSetting::SystemScalingFilter));
-            if (IsAutomaticScalingFilter(profile))
-                ActivateCustomPresentation(settings);
-        }
-        const bool migrate_easu_filter = setting == NXVideoSetting::SystemScalingFilter &&
-            value == static_cast<int>(ScalingFilter::Fsr) &&
-            settings.GetInt(setting) == static_cast<int>(ScalingFilter::FsrEasu);
         if (std::string_view{setting} == NXVideoSetting::SystemScalingFilter)
             SelectPresentationFilter(settings, static_cast<ScalingFilter>(value));
         else
             settings.SetInt(setting, value);
-        if (migrate_easu_filter) settings.SetInt(NXVideoSetting::SystemFSPSharpness, FsrSharpness::StoredMaximum);
         Changed();
     }
 }

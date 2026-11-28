@@ -26,6 +26,7 @@
 #include <nxemu/ui/emulation/emulator_session.h>
 #include <nxemu/ui/host/ui_window.h>
 #include <nxemu/ui/library/game_library.h>
+#include <nxemu/ui/library/game_directory_watcher.h>
 #include <nxemu/ui/host/discord_presence.h>
 #include <nxemu/ui/library/play_time.h>
 #include <string>
@@ -109,9 +110,11 @@ private:
         ShowListView,
         TogglePlayTime,
         ToggleCardTitle,
+        ToggleFitToWidth,
         PlaySelectedGame,
         OpenSelectedSaveDirectory,
         OpenSelectedCacheDirectory,
+        OpenShaderProfilesDirectory,
         OpenSelectedModDirectory,
         CopyVersion,
         FsrBenchmarkLegacy,
@@ -160,6 +163,7 @@ private:
     void RebuildMenu();
     void AddGames(std::vector<FoundGame> found);
     void RescanGames();
+    void WatchGameDirectories();
     void FinishRescan();
     void ReleaseIcons(const std::vector<GameEntry> & games);
     void UpdateScanIndicator();
@@ -181,6 +185,7 @@ private:
     void RefreshProfiles();
     void UpdateStatusWidgets();
     void UpdateSurroundBadge();
+    int EffectiveIconSize() const;
     void ApplyIconSize();
     void SizeCard(Rml::Element * card) const;
     float CardStep() const;
@@ -189,6 +194,7 @@ private:
     void RequestSelectedDetails();
     void RenderDetails();
     void ToggleAddOn(size_t index);
+    void OpenGameFolder(Action action, uint64_t programId);
     void SyncPhase();
     void SyncInterfaceLanguage();
     void UpdateDiscord();
@@ -232,6 +238,7 @@ private:
     GameDetails m_details;
     bool m_detailsDirty = false;
     bool m_detailsReload = false;
+    bool m_addOnsChanged = false;
     bool m_longestMeasured = false;
     bool m_gpuTimeMeasured = false;
     uint64_t m_gpuTimeNs = 0;
@@ -271,7 +278,9 @@ private:
     std::unordered_map<std::string, uint64_t> m_loadedIcons;
     uint64_t m_iconUse = 0;
     bool m_iconsPending = false;
+    bool m_iconNow = false;
     int m_iconSize = 0;
+    int m_appliedIconSize = 0;
     int m_pendingIconSize = 0;
     uint64_t m_iconSizeChanged = 0;
     uint64_t m_shaderProgressFinished = 0;
@@ -291,6 +300,7 @@ private:
     bool m_rescanGames = false;
     PixelRect m_gameArea{};
     PlayTime m_playTime;
+    GameDirectoryWatcher m_watcher;
     DiscordPresence m_discord;
     uint64_t m_playingProgram = 0;
     EmulatorSession::Phase m_phase = EmulatorSession::Phase::Idle;

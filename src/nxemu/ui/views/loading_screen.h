@@ -20,6 +20,7 @@ public:
     void Reset();
     bool HasGame() const { return m_hasGame; }
     void Announce(const std::string & title, const std::string & iconSource);
+    bool KeepLibraryIcon(const std::string & iconSource);
     void SetGame(IRomInfo & info);
     void Update();
     // The player chose to start the game now; false when the button was not offered.

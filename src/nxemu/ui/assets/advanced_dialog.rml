@@ -74,25 +74,6 @@
             <div class="cards-page">
               <div class="cards-column">
                 <div class="card">
-                  <div class="card-title" data-upper=""><img src="images/picture.png" />
-                    <div>Picture</div>
-                  </div>
-                  <div class="row">
-                    <div class="row-texts">
-                      <div class="row-label">Anti-aliasing</div>
-                      <div class="row-text">Smooths jagged edges.</div>
-                    </div>
-                    <select id="antialiasing" />
-                  </div>
-                  <div class="row">
-                    <div class="row-texts">
-                      <div class="row-label">Anisotropic filtering</div>
-                      <div class="row-text">Keeps textures sharp seen at a slant.</div>
-                    </div>
-                    <select id="anisotropy" />
-                  </div>
-                </div>
-                <div class="card">
                   <div class="card-title" data-upper=""><img src="images/target.png" />
                     <div>Accuracy</div>
                   </div>
@@ -102,6 +83,13 @@
                       <div class="row-text">How closely the graphics chip is imitated.</div>
                     </div>
                     <select id="accuracy" />
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">Processor accuracy</div>
+                      <div class="row-text">For the engine that translates the code.</div>
+                    </div>
+                    <select id="cpu-accuracy" />
                   </div>
                   <div class="row">
                     <div class="row-texts">
@@ -118,6 +106,29 @@
                       <div class="row-text">Even when the speed is not limited.</div>
                     </div>
                     <div id="video-framerate" class="switch" data-command="toggle:video-framerate">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
+                </div>
+                <div class="card">
+                  <div class="card-title" data-upper=""><img src="images/bolt.png" />
+                    <div>Performance</div>
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">Keep the graphics device busy</div>
+                      <div class="row-text">So that it does not slow its clock. Uses more power.</div>
+                    </div>
+                    <div id="max-clocks" class="switch" data-command="toggle:max-clocks">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">Fast GPU time</div>
+                      <div class="row-text">Most games then draw their highest resolution.</div>
+                    </div>
+                    <div id="fast-gpu-time" class="switch" data-command="toggle:fast-gpu-time" title="Games that lower their resolution when the chip is slow are told it is fast.">
                       <div class="switch-knob" />
                     </div>
                   </div>
@@ -181,33 +192,10 @@
                   </div>
                   <div class="row">
                     <div class="row-texts">
-                      <div class="row-label">Build shaders in the background</div>
-                      <div class="row-text">Less stutter; things can show late. A hack.</div>
+                      <div class="row-label">Async shader compilation</div>
+                      <div class="row-text">Compiles shaders in the background to reduce stutter; some objects may pop in late.</div>
                     </div>
                     <div id="async-shaders" class="switch" data-command="toggle:async-shaders">
-                      <div class="switch-knob" />
-                    </div>
-                  </div>
-                </div>
-                <div class="card">
-                  <div class="card-title" data-upper=""><img src="images/bolt.png" />
-                    <div>Performance</div>
-                  </div>
-                  <div class="row">
-                    <div class="row-texts">
-                      <div class="row-label">Keep the graphics device busy</div>
-                      <div class="row-text">So that it does not slow its clock. Uses more power.</div>
-                    </div>
-                    <div id="max-clocks" class="switch" data-command="toggle:max-clocks">
-                      <div class="switch-knob" />
-                    </div>
-                  </div>
-                  <div class="row">
-                    <div class="row-texts">
-                      <div class="row-label">Fast GPU time</div>
-                      <div class="row-text">Most games then draw their highest resolution.</div>
-                    </div>
-                    <div id="fast-gpu-time" class="switch" data-command="toggle:fast-gpu-time" title="Games that lower their resolution when the chip is slow are told it is fast.">
                       <div class="switch-knob" />
                     </div>
                   </div>
@@ -456,13 +444,6 @@
                       <div class="row-text">How the game's code is run.</div>
                     </div>
                     <select id="cpu-backend" />
-                  </div>
-                  <div class="row">
-                    <div class="row-texts">
-                      <div class="row-label">Processor accuracy</div>
-                      <div class="row-text">For the engine that translates the code.</div>
-                    </div>
-                    <select id="cpu-accuracy" />
                   </div>
                 </div>
               </div>

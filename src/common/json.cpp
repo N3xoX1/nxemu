@@ -979,6 +979,13 @@ bool JsonReader::Parse(const char * beginDoc, const char * endDoc, JsonValue & r
 {
     m_begin = beginDoc;
     m_end = endDoc;
+    if (m_end - m_begin >= 3 &&
+        static_cast<unsigned char>(m_begin[0]) == 0xEF &&
+        static_cast<unsigned char>(m_begin[1]) == 0xBB &&
+        static_cast<unsigned char>(m_begin[2]) == 0xBF)
+    {
+        m_begin += 3;
+    }
     m_current = m_begin;
     m_errors.clear();
     while (!m_nodes.empty())
