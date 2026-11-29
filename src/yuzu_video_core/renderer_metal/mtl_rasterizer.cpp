@@ -5738,7 +5738,7 @@ void RasterizerMetal::Query(GPUVAddr gpu_addr, VideoCommon::QueryType type,
                 break;
             }
             const bool protect_result =
-                device_addr != 0 && m_device_memory.ProtectsReadCachedPages();
+                device_addr != 0 && m_device_memory.ProtectsQueryResults();
             // Serialize with ResolveOcclusionQueries (same lock order: resolve_mutex ->
             // occlusion_mutex -> ProtectResult) so a fast GPU completion cannot retire the
             // query and call ProtectResult(-1) before ProtectResult(+1) runs.
@@ -5924,7 +5924,8 @@ u64 RasterizerMetal::ComputeWriteEpoch() {
 }
 
 bool RasterizerMetal::AwaitsProtectedDownload(DAddr addr, u64 size) {
-    return m_buffer_cache.AwaitsProtectedDownload(addr, size) ||
+    return (!Settings::IsReadbackWaitSkipped() &&
+            m_buffer_cache.AwaitsProtectedDownload(addr, size)) ||
            m_protected_result_pages.Any(addr, size);
 }
 
@@ -5942,7 +5943,7 @@ u64 RasterizerMetal::PendingOcclusionTickAt(DAddr addr, u64 size) {
     if (m_pending_occlusion_count.load(std::memory_order_acquire) == 0) {
         return 0;
     }
-    if (m_device_memory.ProtectsReadCachedPages() && !m_protected_result_pages.Any(addr, size)) {
+    if (m_device_memory.ProtectsQueryResults() && !m_protected_result_pages.Any(addr, size)) {
         return 0;
     }
     u64 tick = 0;
@@ -6022,7 +6023,9 @@ VideoCore::SharedPageAccess RasterizerMetal::ObserveSharedPage(DAddr addr, u64 s
             if (!m_buffer_cache.IsGpuModifiedRegionProtected(addr, size)) {
                 return VideoCore::SharedPageAccess::Flush;
             }
-            deferred = true;
+            if (!Settings::IsReadbackWaitSkipped()) {
+                deferred = true;
+            }
         }
     }
     std::scoped_lock lock{m_texture_cache.mutex};

@@ -987,7 +987,8 @@ u64 RasterizerVulkan::ComputeWriteEpoch() {
 }
 
 bool RasterizerVulkan::AwaitsProtectedDownload(DAddr addr, u64 size) {
-    return buffer_cache.AwaitsProtectedDownload(addr, size) ||
+    return (!Settings::IsReadbackWaitSkipped() &&
+            buffer_cache.AwaitsProtectedDownload(addr, size)) ||
            query_cache.AwaitsProtectedResult(addr, size);
 }
 
@@ -1041,7 +1042,9 @@ VideoCore::SharedPageAccess RasterizerVulkan::ObserveSharedPage(DAddr addr, u64 
             if (!buffer_cache.IsGpuModifiedRegionProtected(addr, size)) {
                 return VideoCore::SharedPageAccess::Flush;
             }
-            deferred = true;
+            if (!Settings::IsReadbackWaitSkipped()) {
+                deferred = true;
+            }
         }
     }
     std::scoped_lock lock{texture_cache.mutex};

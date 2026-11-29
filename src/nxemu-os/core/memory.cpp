@@ -2517,7 +2517,7 @@ struct Memory::Impl
             {
                 system.GetVideo().HandleRasterizerWrite(
                     p, size, &rasterizer_write_areas[core].last_address, collect_exact,
-                    &context);
+                    &context, /*wait_protected_downloads=*/!defer_release);
             }
         }
     }
@@ -3156,7 +3156,9 @@ bool Memory::ProtectsReadCachedRegions()
 bool Memory::ProtectsQueryResults()
 {
 #if defined(__APPLE__)
-    return ProtectsReadCachedRegions();
+    // Not tied to background readbacks: that setting only lets fences skip download waits.
+    // Protected results are exact and cheap, and unprotected ones can be read stale.
+    return impl->buffer->UsesNce() && osSettings.use_reactive_flushing;
 #elif defined(_M_X64) || defined(__x86_64__)
     // Not tied to background readbacks: that setting only lets fences skip download waits.
     // Protected results are exact and cheap, and unprotected ones can be read stale.
