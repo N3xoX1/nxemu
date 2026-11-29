@@ -16,8 +16,12 @@
 #include <vector>
 
 #include <pthread.h>
+#if defined(__APPLE__)
+#include <pthread/qos.h>
+#endif
 
 #include "yuzu_common/common_types.h"
+#include "yuzu_common/thread.h"
 #include "yuzu_common/unique_function.h"
 #include "yuzu_shader_recompiler/backend/bindings.h"
 #include "yuzu_shader_recompiler/shader_info.h"
@@ -241,6 +245,9 @@ public:
     /// background shader bursts while leaving CPU headroom for emulation and audio.
     void SetMaxBackgroundWorkers(size_t max_workers);
 
+    /// Priority background tasks run at (Low during gameplay, raised while preloading).
+    void SetBackgroundPriority(Common::ThreadPriority priority);
+
     /// True when no task is queued or actively running on any worker.
     [[nodiscard]] bool IsIdle() const noexcept {
         return active_or_queued.load(std::memory_order_acquire) == 0;
@@ -264,7 +271,25 @@ private:
     size_t workers_total{};
     size_t active_background_workers{};
     size_t max_background_workers{};
+    Common::ThreadPriority background_priority{Common::ThreadPriority::Low};
     bool stop_requested{false};
+};
+
+/// Raises another thread to User-Initiated QoS while this object lives, so a thread
+/// blocked on its work is not held back by a background (Utility) class. macOS has no
+/// priority inheritance for condition variables. A no-op for a null or the calling thread.
+class ScopedQosBoost {
+public:
+    explicit ScopedQosBoost(pthread_t thread);
+    ~ScopedQosBoost();
+
+    ScopedQosBoost(const ScopedQosBoost&) = delete;
+    ScopedQosBoost& operator=(const ScopedQosBoost&) = delete;
+
+private:
+#if defined(__APPLE__)
+    pthread_override_t override_{};
+#endif
 };
 
 } // namespace Metal

@@ -264,14 +264,14 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
             if (!queue.try_dequeue(playing_buffer))
             {
                 // If no buffer was available we've underrun. Decay last_frame smoothly toward
-                // silence (~2 ms) instead of holding a flat DC offset so playback resumes
-                // without an audible pop.
+                // silence (time constant ~5 ms at 48 kHz) instead of holding a flat DC offset.
+                // A faster fall is itself a click; resumption cross-fades from this level.
                 for (size_t i = frames_written; i < num_frames; i++)
                 {
                     for (size_t ch = 0; ch < frame_size; ch++)
                     {
                         const s32 s = last_frame[ch];
-                        last_frame[ch] = static_cast<s16>((s * 61) / 64);
+                        last_frame[ch] = static_cast<s16>((s * 255) / 256);
                         output_buffer[i * frame_size + ch] = last_frame[ch];
                     }
                 }

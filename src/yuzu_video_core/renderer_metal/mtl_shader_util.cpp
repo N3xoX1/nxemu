@@ -21,6 +21,9 @@
 #include <vector>
 
 #include <pthread.h>
+#if defined(__APPLE__)
+#include <pthread/qos.h>
+#endif
 
 #include <spirv_msl.hpp>
 
@@ -1351,6 +1354,12 @@ ShaderWorkerPool::~ShaderWorkerPool() {
     }
 }
 
+void ShaderWorkerPool::SetBackgroundPriority(Common::ThreadPriority priority) {
+    // Picked up by each worker when it takes its next background task.
+    std::scoped_lock lock{queue_mutex};
+    background_priority = priority;
+}
+
 void ShaderWorkerPool::SetMaxBackgroundWorkers(size_t max_workers) {
     {
         std::scoped_lock lock{queue_mutex};
@@ -1396,13 +1405,15 @@ void* ShaderWorkerPool::WorkerEntry(void* raw) {
 
 void ShaderWorkerPool::WorkerLoop() {
     Common::SetCurrentThreadName(thread_name.c_str());
-    // Run shader compilation at Utility QoS on macOS so both these threads and the
-    // MTLCompilerService XPC helpers they invoke yield cleanly to guest CPU, GPU,
-    // and real-time audio DSP threads.
-    Common::SetCurrentThreadPriority(Common::ThreadPriority::Low);
+    // Background builds run at Utility QoS on macOS so both these threads and the
+    // MTLCompilerService XPC helpers they invoke yield to guest CPU, GPU and audio threads.
+    // The class is applied per task and only changed when it differs from the current one.
+    Common::ThreadPriority applied = Common::ThreadPriority::Low;
+    Common::SetCurrentThreadPriority(applied);
     for (;;) {
         Common::UniqueFunction<void> task;
         bool is_background = false;
+        Common::ThreadPriority wanted{};
         {
             std::unique_lock lock{queue_mutex};
             if (high_priority_requests.empty() && requests.empty()) {
@@ -1420,31 +1431,29 @@ void ShaderWorkerPool::WorkerLoop() {
             if (!high_priority_requests.empty()) {
                 task = std::move(high_priority_requests.front());
                 high_priority_requests.pop_front();
+                // High-priority tasks (compute and required pipelines) block MetalWorker:
+                // User-Initiated runs them and their XPC compile on Performance cores while
+                // staying below the User-Interactive audio, CPU and GPU threads.
+                wanted = Common::ThreadPriority::High;
             } else {
                 task = std::move(requests.front());
                 requests.pop_front();
                 ++active_background_workers;
                 is_background = true;
+                wanted = background_priority;
             }
+        }
+        if (wanted != applied) {
+            Common::SetCurrentThreadPriority(wanted);
+            applied = wanted;
         }
         {
             struct TaskGuard {
                 std::atomic<size_t>& counter;
-                bool restore_low_priority;
                 ~TaskGuard() {
-                    if (restore_low_priority) {
-                        Common::SetCurrentThreadPriority(Common::ThreadPriority::Low);
-                    }
                     counter.fetch_sub(1, std::memory_order_acq_rel);
                 }
-            } task_guard{active_or_queued, !is_background};
-            if (!is_background) {
-                // High-priority tasks (compute & required sync pipelines) block MetalWorker,
-                // so promote temporarily to User-Initiated QoS so macOS runs both the worker
-                // and its MTLCompilerService XPC compile on fast Performance cores while still
-                // staying below User-Interactive audio/CPU/GPU threads.
-                Common::SetCurrentThreadPriority(Common::ThreadPriority::High);
-            }
+            } task_guard{active_or_queued};
             task();
         }
         {
@@ -1467,6 +1476,24 @@ void ShaderWorkerPool::WorkerLoop() {
         ++workers_stopped;
     }
     wait_cv.notify_all();
+}
+
+ScopedQosBoost::ScopedQosBoost(pthread_t thread) {
+#if defined(__APPLE__)
+    if (thread != nullptr && !pthread_equal(thread, pthread_self())) {
+        override_ = pthread_override_qos_class_start_np(thread, QOS_CLASS_USER_INITIATED, 0);
+    }
+#else
+    static_cast<void>(thread);
+#endif
+}
+
+ScopedQosBoost::~ScopedQosBoost() {
+#if defined(__APPLE__)
+    if (override_ != nullptr) {
+        pthread_override_qos_class_end_np(override_);
+    }
+#endif
 }
 
 Owned<MTL::Function> GetFunction(MTL::Library* library, const std::string& entry_point) {

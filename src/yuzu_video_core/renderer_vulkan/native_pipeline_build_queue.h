@@ -31,7 +31,9 @@ public:
 
     explicit NativePipelineBuildQueue(size_t num_workers)
         : execution_slots(static_cast<std::ptrdiff_t>(num_workers)),
-          workers(num_workers, "VkRuntimeNative", {}, Common::ThreadPriority::Low) {}
+          // Normal priority: critical requests here are draws the GPU thread waits for,
+          // and a running build cannot be raised once Linux has lowered its nice value.
+          workers(num_workers, "VkRuntimeNative") {}
 
     ~NativePipelineBuildQueue() {
         WaitForRequests();

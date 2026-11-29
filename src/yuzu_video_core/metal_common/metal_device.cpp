@@ -538,7 +538,12 @@ void Device::CreateMetal4Objects() {
 
 Device::~Device() {
     if (residency_release_thread.joinable()) {
-        residency_release_thread.request_stop();
+        {
+            // Under the mutex: between the predicate check and the wait, a stop request
+            // made without it would be missed and join() would never return.
+            std::scoped_lock lock{residency_release_mutex};
+            residency_release_thread.request_stop();
+        }
         residency_release_cv.notify_all();
         residency_release_thread.join();
     }

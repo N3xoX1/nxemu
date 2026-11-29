@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <array>
 #include <filesystem>
@@ -10,6 +11,8 @@
 #include <cstring>
 #include <unordered_map>
 #include <vector>
+
+#include <pthread.h>
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
@@ -195,6 +198,8 @@ private:
         std::mutex mutex;
         std::condition_variable cv;
         std::atomic<bool> claimed{false};
+        /// Worker that claimed the build, set before its claim.
+        std::atomic<pthread_t> builder{};
         bool done{false};
     };
 

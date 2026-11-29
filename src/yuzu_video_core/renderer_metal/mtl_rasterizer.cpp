@@ -1111,11 +1111,17 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
         const auto& draw_state = self->maxwell3d->draw_manager->GetDrawState();
         const u32 count = draw_state.draw_indexed ? draw_state.index_buffer.count
                                                   : draw_state.vertex_buffer.count;
+        // A handful of vertices without depth is almost always a full-screen pass building a
+        // texture later draws sample: skipping it corrupts them instead of delaying an object
+        // by a frame. Same rule as Vulkan's ShouldWaitForAsyncPipeline.
         const bool is_3d_or_large_draw =
             regs.zeta_enable != 0 || ctx->indirect != nullptr || count > 6;
+        if (!is_3d_or_large_draw) {
+            return false;
+        }
         std::scoped_lock lock{self->m_texture_cache.mutex};
         return self->m_texture_cache.RenderTargetsDrawnBefore() ||
-               (is_3d_or_large_draw && self->m_texture_cache.RenderTargetsAreWidescreenScene());
+               self->m_texture_cache.RenderTargetsAreWidescreenScene();
     };
     GraphicsPipeline* pipeline = m_pipeline_cache.CurrentGraphicsPipeline(can_skip_draw, &skip_ctx);
     if (pipeline == nullptr && m_pipeline_cache.SkippedUnfinished()) {

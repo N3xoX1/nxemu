@@ -9,7 +9,6 @@
 #include <fstream>
 #include <list>
 #include <memory>
-#include <shared_mutex>
 #include <unordered_set>
 
 #include <fmt/format.h>
@@ -1049,64 +1048,104 @@ size_t ComputePipelineCacheKey::Hash() const noexcept {
     return static_cast<size_t>(hash);
 }
 
+namespace {
+
+template <typename T>
+size_t VectorBytes(const std::vector<T>& vector) {
+    return vector.capacity() * sizeof(T);
+}
+
+size_t QueryBytes(const RecordedEnvQueries& queries) {
+    return VectorBytes(queries.cbuf_values) + VectorBytes(queries.cbuf_sizes) +
+           VectorBytes(queries.texture_types) + VectorBytes(queries.texture_pixel_formats) +
+           VectorBytes(queries.texture_is_integer) + VectorBytes(queries.cbuf_replacements);
+}
+
+size_t EntryBytes(const CachedGraphicsStage& entry) {
+    // Shader::Info alone is ~15 KiB; the MSL source is usually the larger part.
+    return sizeof(entry) + entry.msl.source.capacity() + entry.msl.entry_point.capacity() +
+           QueryBytes(entry.queries);
+}
+
+size_t EntryBytes(const CachedComputeStage& entry) {
+    return sizeof(entry) + VectorBytes(entry.spirv) + QueryBytes(entry.queries);
+}
+
+/// Least recently used translations, bounded by their host memory as well as their count.
+template <typename Entry>
+class StageLru {
+public:
+    StageLru(size_t max_entries_, size_t max_bytes_)
+        : max_entries{max_entries_}, max_bytes{max_bytes_} {}
+
+    [[nodiscard]] std::shared_ptr<const Entry> Find(const StageCacheKey& key) {
+        std::scoped_lock lock{mutex};
+        const auto it = slots.find(key);
+        if (it == slots.end()) {
+            return {};
+        }
+        order.splice(order.end(), order, it->second.position);
+        return it->second.entry;
+    }
+
+    void Store(const StageCacheKey& key, std::shared_ptr<const Entry> entry) {
+        const size_t bytes = EntryBytes(*entry);
+        std::scoped_lock lock{mutex};
+        if (const auto it = slots.find(key); it != slots.end()) {
+            used_bytes = used_bytes - it->second.bytes + bytes;
+            it->second.entry = std::move(entry);
+            it->second.bytes = bytes;
+            order.splice(order.end(), order, it->second.position);
+        } else {
+            order.push_back(key);
+            slots.emplace(key, Slot{std::move(entry), std::prev(order.end()), bytes});
+            used_bytes += bytes;
+        }
+        // The entry just stored stays even when it alone is over the budget.
+        while ((used_bytes > max_bytes || slots.size() > max_entries) && order.size() > 1) {
+            const auto victim = slots.find(order.front());
+            used_bytes -= victim->second.bytes;
+            slots.erase(victim);
+            order.pop_front();
+        }
+    }
+
+private:
+    struct Slot {
+        std::shared_ptr<const Entry> entry;
+        std::list<StageCacheKey>::iterator position;
+        size_t bytes;
+    };
+
+    std::mutex mutex;
+    std::unordered_map<StageCacheKey, Slot, StageCacheKeyHash> slots;
+    std::list<StageCacheKey> order;
+    size_t used_bytes{};
+    const size_t max_entries;
+    const size_t max_bytes;
+};
+
+} // Anonymous namespace
+
 struct PipelineCache::StageTranslationCache {
-    static constexpr size_t MAX_GRAPHICS_ENTRIES = 4096;
-    static constexpr size_t MAX_COMPUTE_ENTRIES = 1024;
-
-    mutable std::shared_mutex graphics_mutex;
-    std::unordered_map<StageCacheKey, std::shared_ptr<const CachedGraphicsStage>, StageCacheKeyHash>
-        graphics;
-    std::list<StageCacheKey> graphics_fifo;
-
-    mutable std::shared_mutex compute_mutex;
-    std::unordered_map<StageCacheKey, std::shared_ptr<const CachedComputeStage>, StageCacheKeyHash>
-        compute;
-    std::list<StageCacheKey> compute_fifo;
+    StageLru<CachedGraphicsStage> graphics{4096, 64ULL << 20};
+    StageLru<CachedComputeStage> compute{1024, 16ULL << 20};
 
     [[nodiscard]] std::shared_ptr<const CachedGraphicsStage> FindGraphics(
-        const StageCacheKey& key) const {
-        std::shared_lock lock{graphics_mutex};
-        if (const auto it = graphics.find(key); it != graphics.end()) {
-            return it->second;
-        }
-        return {};
+        const StageCacheKey& key) {
+        return graphics.Find(key);
     }
 
     void StoreGraphics(const StageCacheKey& key, std::shared_ptr<const CachedGraphicsStage> entry) {
-        std::unique_lock lock{graphics_mutex};
-        if (const auto it = graphics.find(key); it != graphics.end()) {
-            it->second = std::move(entry);
-            return;
-        }
-        while (graphics.size() >= MAX_GRAPHICS_ENTRIES && !graphics_fifo.empty()) {
-            graphics.erase(graphics_fifo.front());
-            graphics_fifo.pop_front();
-        }
-        graphics_fifo.push_back(key);
-        graphics.emplace(key, std::move(entry));
+        graphics.Store(key, std::move(entry));
     }
 
-    [[nodiscard]] std::shared_ptr<const CachedComputeStage> FindCompute(
-        const StageCacheKey& key) const {
-        std::shared_lock lock{compute_mutex};
-        if (const auto it = compute.find(key); it != compute.end()) {
-            return it->second;
-        }
-        return {};
+    [[nodiscard]] std::shared_ptr<const CachedComputeStage> FindCompute(const StageCacheKey& key) {
+        return compute.Find(key);
     }
 
     void StoreCompute(const StageCacheKey& key, std::shared_ptr<const CachedComputeStage> entry) {
-        std::unique_lock lock{compute_mutex};
-        if (const auto it = compute.find(key); it != compute.end()) {
-            it->second = std::move(entry);
-            return;
-        }
-        while (compute.size() >= MAX_COMPUTE_ENTRIES && !compute_fifo.empty()) {
-            compute.erase(compute_fifo.front());
-            compute_fifo.pop_front();
-        }
-        compute_fifo.push_back(key);
-        compute.emplace(key, std::move(entry));
+        compute.Store(key, std::move(entry));
     }
 };
 
@@ -1195,11 +1234,15 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
     // Return temporary warmup heap pages (SPIR-V/IR/MSL) to the OS once loading finishes,
     // matching Vulkan's PipelineCache::LoadDiskResources without running on live gameplay frames.
     if (workers) {
+        // Preload runs before gameplay: all workers, at the default class (Utility would keep
+        // most of it on efficiency cores and lengthen loading).
         workers->SetMaxBackgroundWorkers(
             std::max<size_t>(1, std::thread::hardware_concurrency()));
+        workers->SetBackgroundPriority(Common::ThreadPriority::Normal);
     }
     SCOPE_EXIT {
         if (workers) {
+            workers->SetBackgroundPriority(Common::ThreadPriority::Low);
             workers->SetMaxBackgroundWorkers(live_background_workers);
         }
         Common::PurgeHostHeap();
@@ -1557,6 +1600,9 @@ bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key) {
     pending_graphics.emplace(key, job);
     shader_notify.MarkShaderBuilding();
     workers->QueueWork([this, key, job]() mutable {
+        // Published before the claim, so a draw that finds the job claimed can boost this
+        // worker while it waits for it.
+        job->builder.store(pthread_self(), std::memory_order_relaxed);
         if (job->claimed.exchange(true, std::memory_order_acq_rel)) {
             return;
         }
@@ -1736,6 +1782,9 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
             job->cv.notify_all();
             shader_notify.MarkShaderComplete();
         } else {
+            // A background worker claimed it first: it runs at Utility QoS, which a draw that
+            // cannot be skipped must not wait behind.
+            const ScopedQosBoost boost{job->builder.load(std::memory_order_relaxed)};
             std::unique_lock lock{job->mutex};
             job->cv.wait(lock, [&job] { return job->done; });
         }
