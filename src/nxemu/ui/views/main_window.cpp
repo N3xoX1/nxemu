@@ -2336,7 +2336,17 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
         items.push_back(MenuItem::Heading("Hacks"));
         for (size_t i = 1; i < std::size(kSpeedSettings); i++)
         {
-            items.push_back(check(kSpeedSettings[i]));
+            auto item = check(kSpeedSettings[i]);
+            // Skipping readback waits only works on top of background readbacks: it shows as their option,
+            // off and locked without them
+            if (kSpeedSettings[i].action == Action::ToggleSkipReadbackWait)
+            {
+                const bool background = store.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
+                item.indented = true;
+                item.enabled = background;
+                item.checked = item.checked && background;
+            }
+            items.push_back(std::move(item));
         }
     }
     if (items.empty())
