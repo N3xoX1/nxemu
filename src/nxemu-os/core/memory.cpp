@@ -3286,15 +3286,18 @@ bool Memory::NceTrackReads(uint64_t vaddr)
     bool host_ready = impl->buffer->NceHostAccessAllowed(vaddr, false);
     // Fast readback publishes GPU signals before the results of earlier queries are written,
     // and an emulated load reads guest memory directly. Wait for a result the load reads.
-    if (!host_ready && impl->AwaitPendingResult(vaddr, sizeof(u64), true))
+    if (!host_ready)
     {
-        const auto started = std::chrono::steady_clock::now();
-        while (impl->AwaitPendingResult(vaddr, sizeof(u64), false) &&
-               std::chrono::steady_clock::now() - started < std::chrono::milliseconds(100))
+        if (impl->AwaitPendingResult(vaddr, sizeof(u64), true))
         {
-            std::this_thread::yield();
+            const auto started = std::chrono::steady_clock::now();
+            while (impl->AwaitPendingResult(vaddr, sizeof(u64), false) &&
+                   std::chrono::steady_clock::now() - started < std::chrono::milliseconds(100))
+            {
+                std::this_thread::yield();
+            }
+            impl->DownloadNceHostPage(vaddr);
         }
-        impl->DownloadNceHostPage(vaddr);
         host_ready = impl->buffer->NceHostAccessAllowed(vaddr, false);
     }
     if (profile)

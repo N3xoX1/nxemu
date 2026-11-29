@@ -5965,6 +5965,15 @@ bool RasterizerMetal::HasPendingResult(DAddr addr, u64 size) {
     if (!m_protected_result_pages.Any(addr, size)) {
         return false;
     }
+    const u64 tick = PendingOcclusionTickAt(addr, size);
+    if (tick == 0) {
+        return false;
+    }
+    // Wait directly on Metal's completion semaphore (flushing only if this tick is still
+    // unsubmitted) and resolve immediately, avoiding a GPU-thread RequestSyncOperation +
+    // fence-thread round-trip and CPU yield spin.
+    m_scheduler.Wait(tick);
+    ResolveOcclusionQueries(false);
     return PendingOcclusionTickAt(addr, size) != 0;
 }
 
@@ -5977,6 +5986,8 @@ void RasterizerMetal::ProtectResult(DAddr addr, u64 size, s32 delta) {
     // For delta > 0, set m_protected_result_pages BEFORE applying PROT_NONE so a faulting
     // guest CPU never observes PROT_NONE while HasPendingResult/PendingOcclusionTickAt is false.
     // For delta < 0, clear m_protected_result_pages before releasing PROT_NONE.
+    // Only update host page protections on 0 <-> 1 count transitions per 4 KiB page.
+    boost::container::small_vector<u64, 4> transitioned_pages;
     {
         std::scoped_lock lock{m_protected_result_mutex};
         const u64 end = Common::AlignUp(addr + size, PageBits::PAGE_SIZE);
@@ -5985,6 +5996,7 @@ void RasterizerMetal::ProtectResult(DAddr addr, u64 size, s32 delta) {
             if (delta > 0) {
                 if (m_protected_result_counts[page]++ == 0) {
                     m_protected_result_pages.Set(page, PageBits::PAGE_SIZE);
+                    transitioned_pages.push_back(page);
                 }
                 continue;
             }
@@ -5992,10 +6004,14 @@ void RasterizerMetal::ProtectResult(DAddr addr, u64 size, s32 delta) {
             if (it != m_protected_result_counts.end() && --it->second == 0) {
                 m_protected_result_counts.erase(it);
                 m_protected_result_pages.Clear(page, PageBits::PAGE_SIZE);
+                transitioned_pages.push_back(page);
             }
         }
     }
-    m_device_memory.UpdatePagesReadCachedCount(addr, size, delta > 0 ? 1 : -1);
+    const s32 page_delta = delta > 0 ? 1 : -1;
+    for (const u64 page : transitioned_pages) {
+        m_device_memory.UpdatePagesReadCachedCount(page, PageBits::PAGE_SIZE, page_delta);
+    }
 }
 
 bool RasterizerMetal::CommitReadbacksForEarlySignal() {
