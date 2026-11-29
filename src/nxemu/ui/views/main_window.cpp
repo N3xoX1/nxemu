@@ -2093,11 +2093,7 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
     m_document->GetElementById("popup-menu")->SetClass("graphics-popup", false);
     const uint64_t id = m_games[index].programId;
     std::error_code error;
-    const std::filesystem::path shaderDir = Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir);
-    const std::filesystem::path gameCacheDir = GameCache::Directory(shaderDir, id);
-    const bool cacheExists = id != 0 && std::filesystem::is_directory(gameCacheDir, error);
-    const bool metal4CacheExists =
-        id != 0 && std::filesystem::is_directory(shaderDir / "metal4" / gameCacheDir.filename(), error);
+    const bool cacheExists = id != 0 && std::filesystem::is_directory(GameCache::Directory(Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir), id), error);
     const std::vector<MenuItem> items = {
         MenuItem::Action(static_cast<int>(Action::StartMenuGame), Tr("Start Game"),{},!m_shaderProfileDialog->Busy()),
         MenuItem::Action(static_cast<int>(Action::ConfigureMenuGame), Tr("Configure"), {}, m_settingsContext.CanConfigure(id)),
@@ -2105,7 +2101,7 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
         MenuItem::Submenu(Tr("Shaders"),{
             MenuItem::Action(static_cast<int>(Action::ImportMenuGameShaders),Tr("Import..."),{},!m_session.IsRunning() && m_pendingGame.empty() && !m_shaderProfileDialog->Busy()),
             MenuItem::Action(static_cast<int>(Action::ExportMenuGameShaders),Tr("Export..."),{},cacheExists && !m_session.IsRunning() && !m_shaderProfileDialog->Busy()),
-            MenuItem::Action(static_cast<int>(Action::ClearMenuGameCache),Tr("Reset..."),{},(cacheExists || metal4CacheExists) && !m_session.IsRunning() && !m_shaderProfileDialog->Busy()),
+            MenuItem::Action(static_cast<int>(Action::ClearMenuGameCache),Tr("Reset..."),{},cacheExists && !m_session.IsRunning() && !m_shaderProfileDialog->Busy()),
         }),
         MenuItem::Separator(),
         MenuItem::Action(static_cast<int>(Action::OpenMenuGameSaves), Tr("Open saves"), {}, id != 0),
