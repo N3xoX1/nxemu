@@ -573,10 +573,17 @@ void MainWindow::Update()
     {
         RenderDetails();
     }
+    if (!uiSettings.gameListView && uiSettings.fitCardsToWidth)
+    {
+        // The grid's width comes from the last layout: while the window is being resized it is the
+        // width before this step, and the cards fitted to it overflow into fewer columns for a frame
+        m_document->UpdateDocument();
+    }
+    // The cards in place are resized; the rows in sight are worked out again below, without rebuilding them
+    // all (a rebuild at each step of a window resize made the covers blink)
     if (!uiSettings.gameListView && EffectiveIconSize() != m_appliedIconSize)
     {
         ApplyIconSize();
-        m_shownDirty = true;
     }
     RenderVisibleGames();
     LoadPendingIcons();
@@ -1646,7 +1653,9 @@ void MainWindow::RenderVisibleGames()
     const size_t margin = std::max<size_t>((lastInSight - firstInSight) / 2, kMinMarginRows);
     const size_t firstRow = firstInSight > margin ? firstInSight - margin : 0;
     const size_t lastRow = std::min(lastInSight + margin, rows);
-    const bool sameLayout = !m_shownDirty && columns == m_gameColumns && rowHeight == m_gameRowHeight;
+    // Same games in the same columns: the rows kept stay, only those coming into or out of sight change
+    const bool sameColumns = !m_shownDirty && columns == m_gameColumns;
+    const bool sameLayout = sameColumns && rowHeight == m_gameRowHeight;
     if (sameLayout && firstRow == m_firstGameRow && lastRow == m_lastGameRow)
     {
         return;
@@ -1670,7 +1679,7 @@ void MainWindow::RenderVisibleGames()
 
     Rml::Element * above = grid->GetFirstChild();
     Rml::Element * below = grid->GetLastChild();
-    if (sameLayout && firstRow < m_lastGameRow && lastRow > m_firstGameRow && above != below && above->IsClassSet("games-spacer") &&
+    if (sameColumns && firstRow < m_lastGameRow && lastRow > m_firstGameRow && above != below && above->IsClassSet("games-spacer") &&
         below->IsClassSet("games-spacer"))
     {
         const auto drop = [grid, columns, count](size_t fromRow, size_t toRow, bool atStart) {
@@ -2342,12 +2351,14 @@ int MainWindow::EffectiveIconSize() const
         return m_iconSize;
     }
     Rml::Element * grid = m_document != nullptr ? m_document->GetElementById("games-grid") : nullptr;
-    if (grid == nullptr || grid->GetClientWidth() <= 0.0f)
+    if (grid == nullptr || grid->GetOffsetWidth() <= 0.0f)
     {
         return m_iconSize;
     }
+    // The room of the scrollbar is always left out: measured with or without it, the size would flip
+    // between two values, the cards' height showing then hiding the scrollbar each frame
     const float ratio = m_document->GetContext()->GetDensityIndependentPixelRatio();
-    const float avail = grid->GetClientWidth() / ratio;
+    const float avail = grid->GetOffsetWidth() / ratio - static_cast<float>(kScrollbarWidth);
     const int baseGap = GameIconStep(m_iconSize) == 1 ? kSmallCardGap : kCardGap;
     const int baseStep = m_iconSize + 2 * kCardBorder + baseGap;
     const int columns = std::max(1, static_cast<int>(std::floor(avail / static_cast<float>(baseStep))));
@@ -2355,7 +2366,10 @@ int MainWindow::EffectiveIconSize() const
     int fitted = perColumn - 2 * kCardBorder - kCardGap;
     if (GameIconStep(fitted) == 1)
     {
-        fitted = perColumn - 2 * kCardBorder - kSmallCardGap;
+        // The smallest cards have a smaller gap; with it the size must stay among them, or the style
+        // gives it the wider gap, the card no longer fits its column and a column drops, then comes back
+        const int smallestMax = (kGameIconSteps[0] + kGameIconSteps[1]) / 2 - 1;
+        fitted = std::min(perColumn - 2 * kCardBorder - kSmallCardGap, smallestMax);
     }
     return std::clamp(fitted, kGameIconMin, kGameIconMax + 120);
 }
