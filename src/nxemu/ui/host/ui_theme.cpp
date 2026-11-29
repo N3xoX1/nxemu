@@ -12,6 +12,8 @@ namespace
 constexpr struct { const char * name; const char * dark; const char * light; } kColours[] = {
     {"canvas", "#070b14", "#f3f5f9"},
     {"chrome", "#0a0f1a", "#e9edf4"},
+    {"chrome-clear", "#0a0f1a33", "#e9edf433"},
+    {"chrome-veil", "#0a0f1af2", "#e9edf4f2"},
     {"surface", "#0f1a2b", "#ffffff"},
     {"veil", "#070b14e1", "#f3f5f9e6"},
     {"badge", "#0f1a2be1", "#fffffff2"},

@@ -2,6 +2,7 @@
 #include "rml_events.h"
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/StringUtilities.h>
+#include <SDL3/SDL.h>
 #include <algorithm>
 #include <nxemu/ui/i18n/translation.h>
 
@@ -31,8 +32,19 @@ size_t AddOnContentCount(const GameAddOn & addOn)
 GameDetailsPanel::GameDetailsPanel(Rml::Element * panel, std::function<void(size_t)> onToggleAddOn) :
     m_panel(panel)
 {
+    UiEvents::Listen(m_panel->GetElementById("details-id"), "click", [this](Rml::Event & event) {
+        if (m_titleId.empty())
+        {
+            return;
+        }
+        constexpr uint64_t kCopiedMs = 1500;
+        SDL_SetClipboardText(m_titleId.c_str());
+        m_idCopiedUntil = SDL_GetTicks() + kCopiedMs;
+        event.GetCurrentElement()->SetClass("copied", true);
+    });
     UiEvents::Listen(m_panel->GetElementById("details-addons"), "click", [onToggleAddOn = std::move(onToggleAddOn)](Rml::Event & event) {
         Rml::Element * toggle = UiEvents::ClosestWithClass(event.GetTargetElement(), "switch");
+        toggle = toggle != nullptr ? toggle : UiEvents::ClosestWithClass(event.GetTargetElement(), "update-chip");
         const int index = toggle != nullptr && !toggle->IsClassSet("locked") ? toggle->GetAttribute<int>("data-addon", -1) : -1;
         if (index >= 0)
         {
@@ -46,10 +58,27 @@ void GameDetailsPanel::Clear()
     m_panel->SetClass("has-game", false);
 }
 
-void GameDetailsPanel::ShowGame(const std::string & title, const std::string & iconSource, const std::vector<Fact> & facts)
+void GameDetailsPanel::Update()
+{
+    if (m_idCopiedUntil == 0 || SDL_GetTicks() < m_idCopiedUntil)
+    {
+        return;
+    }
+    m_idCopiedUntil = 0;
+    if (Rml::Element * id = m_panel->GetElementById("details-id"))
+    {
+        id->SetClass("copied", false);
+    }
+}
+
+void GameDetailsPanel::ShowGame(const std::string & title, const std::string & iconSource, const GameHeader & header)
 {
     m_panel->SetClass("has-game", true);
     SetRml("details-title", Encoded(title));
+    if (Rml::Element * titleElement = m_panel->GetElementById("details-title"))
+    {
+        titleElement->SetAttribute("title", title); // one line in the header, the whole title on hover
+    }
     if (Rml::Element * icon = m_panel->GetElementById("details-icon"))
     {
         if (iconSource.empty())
@@ -62,16 +91,38 @@ void GameDetailsPanel::ShowGame(const std::string & title, const std::string & i
         }
         icon->SetClass("shown", !iconSource.empty());
     }
-    std::string rml;
-    for (const Fact & fact : facts)
+    // The header's banner: the same picture, zoomed to cover the header, blurred and veiled from the left
+    if (Rml::Element * banner = m_panel->GetElementById("details-banner"); banner != nullptr && iconSource != m_bannerSource)
     {
-        if (!fact.second.empty())
+        m_bannerSource = iconSource;
+        if (iconSource.empty())
         {
-            rml += "<div class=\"details-fact\"><div class=\"details-fact-name\">" + Encoded(fact.first) + "</div><div class=\"details-fact-value\">" +
-                   Encoded(fact.second) + "</div></div>";
+            banner->RemoveProperty("decorator");
+        }
+        else
+        {
+            banner->SetProperty("decorator", "image(nxblur:" + iconSource + " cover center center)"); // blurred at load (UiRenderer)
+        }
+        m_panel->SetClass("has-banner", !iconSource.empty());
+    }
+    SetRml("details-publisher", Encoded(header.publisher));
+    std::string rml;
+    for (const auto & [text, hint] : header.badges)
+    {
+        if (!text.empty())
+        {
+            rml += "<div class=\"details-badge\" title=\"" + Encoded(hint) + "\">" + Encoded(text) + "</div>";
         }
     }
-    SetRml("details-facts", rml);
+    SetRml("details-badges", rml);
+    m_titleId = header.titleId;
+    if (Rml::Element * id = m_panel->GetElementById("details-id"))
+    {
+        id->SetClass("shown", !m_titleId.empty());
+        // Copied: the check takes the place of "ID", so the chip keeps its width
+        SetRml("details-id", "<div class=\"id-label\">ID</div><img class=\"id-check\" src=\"images/check.png\"/><div class=\"id-value\">" +
+                                 Encoded(m_titleId) + "</div>");
+    }
 }
 
 void GameDetailsPanel::ShowDetails(const GameDetails * details, bool locked, bool canConfigure)
@@ -86,40 +137,59 @@ void GameDetailsPanel::ShowDetails(const GameDetails * details, bool locked, boo
     }
 
     const std::string switchLock = locked ? " locked\" title=\"" + Encoded(Tr("Add-ons cannot change while a game is running")) : std::string();
-    std::string rml;
-    for (const GameAddOn::Kind kind : {GameAddOn::Kind::Update, GameAddOn::Kind::AddOnContent, GameAddOn::Kind::Mod})
+    auto chip = [locked](const GameAddOn & addOn, size_t index, const std::string & text) {
+        const std::string hint = locked ? Tr("Add-ons cannot change while a game is running") : addOn.enabled ? Tr("On: click to turn it off") : Tr("Off: click to turn it on");
+        return "<div class=\"update-chip" + std::string(addOn.enabled ? " on" : "") + (locked ? " locked" : "") + "\" title=\"" + Encoded(hint) +
+               "\" data-addon=\"" + std::to_string(index) + "\">" + Encoded(text) + "</div>";
+    };
+    // Updates and DLC share one line: each title with its chips, a chip per version or per add-on content entry
+    std::string updates, dlc;
+    for (size_t i = 0; i < details->addOns.size(); i++)
     {
-        std::string rows;
-        size_t count = 0;
-        for (size_t i = 0; i < details->addOns.size(); i++)
+        const GameAddOn & addOn = details->addOns[i];
+        if (addOn.kind == GameAddOn::Kind::Update)
         {
-            const GameAddOn & addOn = details->addOns[i];
-            if (addOn.kind != kind)
-            {
-                continue;
-            }
-            std::string name = addOn.name;
-            std::string version = addOn.version;
-            if (kind == GameAddOn::Kind::AddOnContent)
-            {
-                const size_t pieces = AddOnContentCount(addOn);
-                count += pieces;
-                name = Tr("Add-on content");
-                version = TrCount("%n item", "%n items", pieces);
-            }
-            else
-            {
-                count++;
-            }
-            rows += "<div class=\"addon-row\"><div class=\"addon-name\">" + Encoded(name) + "</div><div class=\"addon-version\">" + Encoded(version) +
-                    "</div><div class=\"switch" + (addOn.enabled ? " on" : "") + switchLock + "\" data-addon=\"" + std::to_string(i) +
-                    "\"><div class=\"switch-knob\"/></div></div>";
+            updates += chip(addOn, i, addOn.version.empty() ? addOn.name : addOn.version);
         }
-        if (!rows.empty())
+        else if (addOn.kind == GameAddOn::Kind::AddOnContent)
         {
-            rml += "<div class=\"details-section\"><div class=\"details-section-title\">" + Encoded(SectionTitle(kind)) + " (" + std::to_string(count) +
-                   ")</div><div class=\"details-section-line\"/></div>" + rows;
+            dlc += chip(addOn, i, TrCount("%n item", "%n items", AddOnContentCount(addOn)));
         }
+    }
+    std::string line;
+    if (!updates.empty())
+    {
+        line += "<div class=\"details-section-title\">" + Encoded(SectionTitle(GameAddOn::Kind::Update)) + "</div><div class=\"update-chips\">" + updates + "</div>";
+    }
+    if (!dlc.empty())
+    {
+        line += "<div class=\"details-section-title" + std::string(line.empty() ? "" : " next") + "\">" + Encoded(SectionTitle(GameAddOn::Kind::AddOnContent)) +
+                "</div><div class=\"update-chips\">" + dlc + "</div>";
+    }
+    std::string rml;
+    if (!line.empty())
+    {
+        rml += "<div class=\"details-section updates\">" + line + "</div>";
+    }
+
+    std::string rows;
+    size_t count = 0;
+    for (size_t i = 0; i < details->addOns.size(); i++)
+    {
+        const GameAddOn & addOn = details->addOns[i];
+        if (addOn.kind != GameAddOn::Kind::Mod)
+        {
+            continue;
+        }
+        count++;
+        rows += "<div class=\"addon-row\"><div class=\"addon-name\">" + Encoded(addOn.name) + "</div><div class=\"addon-version\">" + Encoded(addOn.version) +
+                "</div><div class=\"switch" + (addOn.enabled ? " on" : "") + switchLock + "\" data-addon=\"" + std::to_string(i) +
+                "\"><div class=\"switch-knob\"/></div></div>";
+    }
+    if (!rows.empty())
+    {
+        rml += "<div class=\"details-section\"><div class=\"details-section-title\">" + Encoded(SectionTitle(GameAddOn::Kind::Mod)) + " (" + std::to_string(count) +
+               ")</div><div class=\"details-section-line\"/></div>" + rows;
     }
     if (rml.empty())
     {

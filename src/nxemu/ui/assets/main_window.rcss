@@ -1064,17 +1064,60 @@ body.compact .games-toolbar .select-icon
     flex: 0 0 auto;
 }
 
+/* The header: the game's picture, zoomed, blurred and veiled from the left, behind its cover, title and facts */
+/* A block, not a flex box: RmlUi sizes the absolute banner and veil before a flex box knows its height */
 .details-header
 {
+    display: block;
+    position: relative;
+    margin: -16dp -16dp 0 -16dp;
+    padding: 16dp;
+    border-radius: 10dp 10dp 0 0;
+    overflow: hidden;
+}
+
+.details-header-row
+{
     display: flex;
-    align-items: flex-start;
+    position: relative;
+    align-items: center;
+    height: 96dp;
+}
+
+/* The picture is blurred once when loaded (nxblur: source), edges included */
+#details-banner
+{
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    opacity: 0.9;
+}
+
+/* From the left (under the cover and the title) to the right, the picture showing through all along */
+.details-banner-fade
+{
+    display: none;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    decorator: horizontal-gradient(var(--chrome-veil) var(--chrome-clear)); /* vertex colours: UiRenderer has no linear-gradient shader */
+}
+
+#games-details.has-banner .details-banner-fade
+{
+    display: block;
 }
 
 .details-art
 {
+    position: relative;
     flex-shrink: 0;
-    width: 112dp;
-    height: 112dp;
+    width: 96dp;
+    height: 96dp;
     margin-right: 14dp;
     border-radius: 8dp;
     background-color: var(--canvas);
@@ -1095,39 +1138,113 @@ body.compact .games-toolbar .select-icon
 
 .details-heading
 {
+    position: relative;
     flex: 1;
     min-width: 0;
 }
 
-#details-title
+.details-meta
 {
-    margin-bottom: 8dp;
-    line-height: 1.25em;
-    font-size: 16dp;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+/* The title ID: a chip copied by a click; once copied a check takes the place of "ID" and the chip turns green */
+#details-id
+{
+    display: none;
+    margin: 0 4dp 4dp 0;
+    padding: 1dp 7dp;
+    border-radius: 5dp;
+    background-color: var(--badge);
+    color: var(--text-secondary);
+    font-size: 11dp;
+    cursor: pointer;
+}
+
+#details-id.shown
+{
+    display: flex;
+    align-items: center;
+}
+
+.id-label
+{
+    width: 14dp;
+    margin-right: 4dp;
+    color: var(--text-muted);
     font-weight: bold;
 }
 
-.details-fact
+.id-check
 {
-    display: flex;
-    margin-top: 3dp;
-    font-size: 12dp;
+    display: none;
+    width: 11dp;
+    height: 11dp;
+    margin: 0 7dp 0 3dp;
+    image-color: #5cc493;
 }
 
-.details-fact-name
+#details-id:hover .id-label
 {
-    flex-shrink: 0;
-    width: 72dp;
-    color: var(--text-muted);
+    color: var(--accent-text);
 }
 
-.details-fact-value
+#details-id.copied .id-label
 {
-    flex: 1;
-    min-width: 0;
+    display: none;
+}
+
+#details-id.copied .id-check
+{
+    display: block;
+}
+
+#details-id.copied .id-value
+{
+    color: #5cc493;
+}
+
+/* One line, so a long title never changes the header's height */
+#details-title
+{
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+    line-height: 1.2em;
+    font-size: 17dp;
+    font-weight: bold;
+    font-effect: shadow(0dp 1dp var(--chrome));
+}
+
+#details-publisher
+{
+    margin-top: 2dp;
+    overflow: hidden;
+    color: var(--text-secondary);
+    font-size: 13dp;
+    font-effect: shadow(0dp 1dp var(--chrome));
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Version, format, size and play time */
+#details-badges
+{
+    display: flex;
+    flex-wrap: wrap;
+    margin-top: 8dp;
+}
+
+.details-badge
+{
+    margin: 0 4dp 4dp 0;
+    padding: 1dp 7dp;
+    border-radius: 5dp;
+    background-color: var(--badge);
+    color: var(--text-secondary);
+    font-size: 11dp;
 }
 
 .details-buttons
@@ -1179,6 +1296,55 @@ body.compact .games-toolbar .select-icon
 {
     font-size: 14dp;
     font-weight: bold;
+}
+
+/* DLC after the updates on the same line */
+.details-section.updates .update-chips
+{
+    flex: 0 1 auto;
+}
+
+.details-section-title.next
+{
+    margin-left: 10dp;
+}
+
+/* Updates: the versions on the title's line, one chip each, on when filled */
+.update-chips
+{
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    margin-left: 10dp;
+}
+
+.update-chip
+{
+    margin: 2dp 6dp 2dp 0;
+    padding: 2dp 9dp;
+    border-radius: 10dp;
+    border: 1dp var(--border);
+    color: var(--text-muted);
+    font-size: 12dp;
+    cursor: pointer;
+}
+
+.update-chip:hover
+{
+    color: var(--text-secondary);
+}
+
+.update-chip.on
+{
+    border-color: var(--accent);
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.update-chip.locked
+{
+    opacity: 0.6;
+    cursor: arrow;
 }
 
 .details-section-line
@@ -2159,9 +2325,11 @@ body.compact #loading-panel #loading-icon
     image-color: var(--text-muted);
 }
 
-#resolution-scale
+/* The resolution scale beside the console mode, in the same select */
+#docked-scale
 {
-    padding: 0 5dp 0 7dp;
+    margin-left: 5dp;
+    color: var(--text-muted);
 }
 
 /* The speed settings: the bolt lights up once one of them is changed from its default */
@@ -2188,20 +2356,6 @@ body.compact #loading-panel #loading-icon
     width: 10dp;
     height: 10dp;
     margin-left: 5dp;
-}
-
-#resolution-scale .select-icon
-{
-    width: 13dp;
-    height: 13dp;
-    margin-right: 5dp;
-}
-
-#resolution-scale .select-arrow
-{
-    width: 10dp;
-    height: 10dp;
-    margin-left: 4dp;
 }
 
 /* Who plays: shown when there is more than one profile. */

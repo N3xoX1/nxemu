@@ -531,6 +531,7 @@ void MainWindow::Update()
     }
     m_directoriesDialog->Update();
     m_profilesDialog->Update();
+    m_detailsPanel->Update();
     SyncInterfaceLanguage();
     // Once the worker reports completion all results are ready, even if the
     // entire scan happened between two UI updates.
@@ -1204,7 +1205,7 @@ void MainWindow::BindEvents()
     UiEvents::Listen(m_document->GetElementById("icon-size-slider"), "change", [this](Rml::Event & event) {
         m_pendingIconSize = std::clamp(static_cast<int>(std::lround(event.GetParameter<float>("value", 0.0f))), kGameIconMin, kGameIconMax);
     });
-    for (const char * id : {"games-sort", "docked-mode", "resolution-scale", "scaling-filter", "speed-settings", "profile", "details-folders"})
+    for (const char * id : {"games-sort", "docked-mode", "scaling-filter", "speed-settings", "profile", "details-folders"})
     {
         Rml::Element * select = m_document->GetElementById(id);
         UiEvents::Listen(select, "click", [this, select](Rml::Event &) {
@@ -2047,16 +2048,16 @@ void MainWindow::UpdateStatusWidgets()
         mode->SetAttribute("title", detail);
     }
 
-    SetText("resolution-scale-text", scale.label);
+    SetText("docked-scale", "· " + std::string(scale.label));
     const bool hasResolution = m_presentationState.input_width && m_presentationState.input_height;
     SetText("resolution", hasResolution ? std::to_string(m_presentationState.input_width) + " × " +
         std::to_string(m_presentationState.input_height) : "");
     m_document->GetElementById("resolution")->SetClass("absent", !hasResolution);
-    if (Rml::Element * select = m_document->GetElementById("resolution-scale"))
+    if (Rml::Element * select = m_document->GetElementById("docked-mode"))
     {
         const bool locked = m_session.IsRunning();
-        select->SetClass("locked", locked);
-        const std::string hint = Tr("Resolution scale: higher values give a sharper picture but need more graphics power.") +
+        const std::string hint = Tr("Console mode and resolution scale") + "\n" + Tr("Docked: on the television (1080p). Handheld: 720p.") + "\n" +
+                                 Tr("Scale: higher values give a sharper picture but need more graphics power.") +
                                  (locked ? "\n" + Tr("The resolution scale cannot change while a game is running") : "");
         if (select->GetAttribute<Rml::String>("title", "") != hint)
         {
@@ -2203,6 +2204,22 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
         const bool docked = IsDocked();
         items.push_back(MenuItem::Choice(static_cast<int>(Action::SetDockedMode), Tr("Docked"), docked));
         items.push_back(MenuItem::Choice(static_cast<int>(Action::SetHandheldMode), Tr("Handheld"), !docked));
+        // The resolution scale, in the same menu: one line with the current value, the scales in its submenu.
+        // It cannot change while a game is running.
+        const int current = ResolutionScale();
+        const bool running = m_session.IsRunning();
+        std::vector<MenuItem> scales;
+        for (int scale = 0; scale < kResolutionScaleCount; scale++)
+        {
+            scales.push_back(MenuItem::Choice(static_cast<int>(Action::ResolutionScaleFirst) + scale, kResolutionScales[scale].label, scale == current));
+        }
+        MenuItem resolution = MenuItem::Submenu(Tr("Resolution scale"), std::move(scales));
+        resolution.tag = kResolutionScales[current].label;
+        resolution.enabled = !running;
+        resolution.hint = running ? Tr("The resolution scale cannot change while a game is running")
+                                  : Tr("Resolution scale: higher values give a sharper picture but need more graphics power.");
+        items.push_back(MenuItem::Separator());
+        items.push_back(std::move(resolution));
     }
     else if (origin->GetId() == "scaling-filter")
     {
@@ -2322,14 +2339,6 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
             items.push_back(check(kSpeedSettings[i]));
         }
     }
-    else if (origin->GetId() == "resolution-scale")
-    {
-        const int current = ResolutionScale();
-        for (int scale = 0; scale < kResolutionScaleCount; scale++)
-        {
-            items.push_back(MenuItem::Choice(static_cast<int>(Action::ResolutionScaleFirst) + scale, kResolutionScales[scale].label, scale == current));
-        }
-    }
     if (items.empty())
     {
         m_gameMenu->Close();
@@ -2436,16 +2445,17 @@ void MainWindow::RenderDetails()
         return;
     }
     const PlayTime::Record played = m_playTime.Of(game->programId);
-    m_detailsPanel->ShowGame(game->title, game->icon,
-                             {
-                                 {Tr("Version"), game->version.empty() ? std::string() : "v" + game->version},
-                                 {Tr("Publisher"), game->publisher},
-                                 {Tr("Format"), FileFormat(game->path)},
-                                 {Tr("Size"), FileSize(game->size)},
-                                 {Tr("Last played"), PlayTime::Date(played.lastPlayed)},
-                                 {Tr("Play time"), PlayTime::Duration(played.seconds)},
-                                 {Tr("Title ID"), game->programId != 0 ? std::string(stdstr_f("%016llX", static_cast<unsigned long long>(game->programId))) : std::string()},
-                             });
+    const std::string lastPlayed = PlayTime::Date(played.lastPlayed);
+    GameHeader header;
+    header.publisher = game->publisher;
+    header.badges = {
+        {game->version.empty() ? std::string() : "v" + game->version, Tr("Version")},
+        {FileFormat(game->path), Tr("Format")},
+        {FileSize(game->size), Tr("Size")},
+        {PlayTime::Duration(played.seconds), Tr("Play time") + (lastPlayed.empty() ? std::string() : " · " + Tr("Last played") + " " + lastPlayed)},
+    };
+    header.titleId = game->programId != 0 ? std::string(stdstr_f("%016llX", static_cast<unsigned long long>(game->programId))) : std::string();
+    m_detailsPanel->ShowGame(game->title, game->icon, header);
     m_detailsPanel->ShowDetails(m_details.path == m_selectedPath && m_details.programId != 0 ? &m_details : nullptr, m_session.IsRunning(),
                                 m_settingsContext.CanConfigure(m_details.programId));
 }

@@ -121,10 +121,18 @@
             </div>
             <div id="details-content">
               <div class="details-header">
-                <div class="details-art"><img id="details-icon" /></div>
-                <div class="details-heading">
-                  <div id="details-title" />
-                  <div id="details-facts" />
+                <div id="details-banner" />
+                <div class="details-banner-fade" />
+                <div class="details-header-row">
+                  <div class="details-art"><img id="details-icon" /></div>
+                  <div class="details-heading">
+                    <div id="details-title" />
+                    <div id="details-publisher" />
+                    <div id="details-badges" />
+                    <div class="details-meta">
+                      <div id="details-id" title="Copy the title ID" />
+                    </div>
+                  </div>
                 </div>
               </div>
               <div class="details-buttons">
@@ -166,14 +174,10 @@
       <div id="performance" />
     </div>
     <div id="status-bar">
-      <div id="docked-mode" class="select" title="Console mode: on the television (1080p), or handheld (720p)">
+      <div id="docked-mode" class="select" title="Console mode and resolution scale">
         <img id="docked-icon" class="select-icon" src="images/docked.png" />
         <div id="docked-text" />
-        <img class="select-arrow" src="images/chevron-down.png" />
-      </div>
-      <div id="resolution-scale" class="select">
-        <img class="select-icon" src="images/move-diagonal.png" />
-        <div id="resolution-scale-text" />
+        <div id="docked-scale" />
         <img class="select-arrow" src="images/chevron-down.png" />
       </div>
       <div id="resolution" class="status-item absent" title="Game image resolution before display scaling" />

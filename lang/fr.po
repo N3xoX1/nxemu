@@ -4587,3 +4587,32 @@ msgstr "Précision normale"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "High accuracy"
 msgstr "Précision élevée"
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Copy the title ID"
+msgstr "Copier l'identifiant du titre"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "On: click to turn it off"
+msgstr "Activée : clic pour la désactiver"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Off: click to turn it on"
+msgstr "Désactivée : clic pour l'activer"
+
+#: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Console mode and resolution scale"
+msgstr "Mode de la console et échelle de résolution"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Docked: on the television (1080p). Handheld: 720p."
+msgstr "Docked : sur la TV (1080p). Portable : 720p."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Scale: higher values give a sharper picture but need more graphics power."
+msgstr "Échelle : une valeur plus élevée rend l’image plus nette, mais demande plus de puissance graphique."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Resolution scale"
+msgstr "Échelle de résolution"

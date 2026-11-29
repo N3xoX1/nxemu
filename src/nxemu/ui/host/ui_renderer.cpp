@@ -6,6 +6,7 @@
 #include <RmlUi/Core/Log.h>
 #include <algorithm>
 #include <cstring>
+#include <string_view>
 #include <stb_image.h>
 
 namespace
@@ -14,6 +15,46 @@ constexpr VkFormat kColorFormat = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr uint32_t kSetsPerPool = 256;
 constexpr VkDeviceSize kMemoryBlockBytes = 16 * 1024 * 1024;
 constexpr const char * kMemoryScheme = "nxmem:";
+constexpr std::string_view kBlurScheme = "nxblur:"; // "nxblur:<source>" = <source> blurred once at load, edges clamped
+
+// Three box blur passes (close to a gaussian) along one axis, the pixels past the edges taken as the edge pixel
+void BoxBlurAxis(stbi_uc * pixels, int width, int height, int radius, bool vertical)
+{
+    const int length = vertical ? height : width;
+    const int lines = vertical ? width : height;
+    const size_t step = vertical ? static_cast<size_t>(width) * 4 : 4;
+    const size_t lineStep = vertical ? 4 : static_cast<size_t>(width) * 4;
+    std::vector<uint32_t> line(static_cast<size_t>(length) * 4);
+    const uint32_t window = static_cast<uint32_t>(radius * 2 + 1);
+    for (int l = 0; l < lines; l++)
+    {
+        stbi_uc * base = pixels + l * lineStep;
+        for (int pass = 0; pass < 3; pass++)
+        {
+            for (int i = 0; i < length; i++)
+            {
+                for (int c = 0; c < 4; c++)
+                {
+                    line[i * 4 + c] = base[i * step + c];
+                }
+            }
+            for (int c = 0; c < 4; c++)
+            {
+                uint32_t sum = 0;
+                for (int k = -radius; k <= radius; k++)
+                {
+                    sum += line[std::clamp(k, 0, length - 1) * 4 + c];
+                }
+                for (int i = 0; i < length; i++)
+                {
+                    base[i * step + c] = static_cast<stbi_uc>((sum + window / 2) / window);
+                    sum += line[std::min(i + radius + 1, length - 1) * 4 + c];
+                    sum -= line[std::max(i - radius, 0) * 4 + c];
+                }
+            }
+        }
+    }
+}
 
 std::vector<uint8_t> ReadFile(const Rml::String & source)
 {
@@ -724,6 +765,7 @@ void UiRenderer::RemoveMemoryImage(const std::string & source)
     if (m_memoryImages.erase(source) != 0)
     {
         Rml::ReleaseTexture(source);
+        Rml::ReleaseTexture(std::string(kBlurScheme) + source);
     }
 }
 
@@ -827,8 +869,10 @@ std::string UiRenderer::FileImageSource(const std::string & utf8Path)
     return utf8Path.starts_with('/') ? "/" + utf8Path : utf8Path;
 }
 
-Rml::TextureHandle UiRenderer::LoadTexture(Rml::Vector2i & dimensions, const Rml::String & source)
+Rml::TextureHandle UiRenderer::LoadTexture(Rml::Vector2i & dimensions, const Rml::String & requested)
 {
+    const bool blur = requested.starts_with(kBlurScheme);
+    const Rml::String source = blur ? requested.substr(kBlurScheme.size()) : requested;
     std::vector<uint8_t> file;
     const std::vector<uint8_t> * encoded = &file;
     if (const auto itr = m_memoryImages.find(source); itr != m_memoryImages.end())
@@ -849,6 +893,13 @@ Rml::TextureHandle UiRenderer::LoadTexture(Rml::Vector2i & dimensions, const Rml
     if (pixels == nullptr)
     {
         return {};
+    }
+
+    if (blur)
+    {
+        const int radius = std::max(2, std::max(width, height) / 200);
+        BoxBlurAxis(pixels, width, height, radius, false);
+        BoxBlurAxis(pixels, width, height, radius, true);
     }
 
     const size_t size = static_cast<size_t>(width) * static_cast<size_t>(height) * 4;
