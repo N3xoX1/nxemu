@@ -400,7 +400,7 @@ msgstr "Nur mit der Genauigkeit Hoch. In manchen Spielen viel schneller, mit dem
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Speed hacks"
-msgstr "Geschwindigkeits-Hacks"
+msgstr "Performance-Hacks"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "On, these settings can gain FPS, but can cause halos or corruption in some games. Turn one off in the settings of a game that shows it; some games have it off already."
@@ -416,7 +416,7 @@ msgstr "Kann FPS bringen, aber in manchen Spielen Halos oder Bildfehler verursac
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needs Vulkan and reactive flushing. Off is exact: games wait for the GPU copies they will read. On, they go on while the GPU copies; some games read too early and see an old value. Query results stay protected either way."
-msgstr "Benötigt Vulkan und reaktives Leeren. Aus ist exakt: Spiele warten auf die GPU-Kopien, die sie lesen werden. An laufen sie weiter, während die GPU kopiert; manche Spiele lesen zu früh und sehen einen alten Wert. Abfrageergebnisse bleiben in beiden Fällen geschützt."
+msgstr "Benötigt Vulkan und reaktives Flushen. Aus ist exakt: Spiele warten auf die GPU-Kopien, die sie lesen werden. An laufen sie weiter, während die GPU kopiert; manche Spiele lesen zu früh und sehen einen alten Wert. Abfrageergebnisse bleiben in beiden Fällen geschützt."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Untracked shader writes"
@@ -429,7 +429,7 @@ msgstr "Überspringt das Zurücklesen von Puffern, die ein Shader nur möglicher
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Reactive flushing"
-msgstr "Reaktives Leeren"
+msgstr "Reaktives Flushen"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Brings memory up to date when it is read."
@@ -4433,7 +4433,7 @@ msgstr "Kann die FPS erhöhen, wenn ein Spiel in jedem Frame GPU-Puffer zurückl
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needs Vulkan, reactive flushing, and background readbacks on x64. On, skips CPU read-fault waits on pending buffer and image downloads without delaying fences, while keeping store ordering, query results, and exact GPU readback synchronized."
-msgstr "Erfordert Vulkan, reaktives Leeren und Zurücklesen im Hintergrund auf x64. Überspringt bei CPU-Lesefehlern das Warten auf laufende Puffer- und Bildübertragungen, ohne Fences zu verzögern. Schreibreihenfolge, Abfrageergebnisse und exaktes GPU-Zurücklesen bleiben synchronisiert."
+msgstr "Erfordert Vulkan, reaktives Flushen und Zurücklesen im Hintergrund auf x64. Überspringt bei CPU-Lesefehlern das Warten auf laufende Puffer- und Bildübertragungen, ohne Fences zu verzögern. Schreibreihenfolge, Abfrageergebnisse und exaktes GPU-Zurücklesen bleiben synchronisiert."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp

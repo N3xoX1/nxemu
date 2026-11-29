@@ -388,7 +388,7 @@ msgstr "Медленнее, но стабильнее. Без этой функ�
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Fast readback"
-msgstr "Быстрое обратное чтение"
+msgstr "Быстрое чтение с GPU"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Lets games read what the chip drew without waiting for it."
@@ -400,7 +400,7 @@ msgstr "Только при точности «Высокая». В некото
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Speed hacks"
-msgstr "Ускоряющие хаки"
+msgstr "Хаки для ускорения"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "On, these settings can gain FPS, but can cause halos or corruption in some games. Turn one off in the settings of a game that shows it; some games have it off already."
@@ -408,7 +408,7 @@ msgstr "Во включённом состоянии эти настройки �
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Readbacks in the background"
-msgstr "Обратное чтение в фоне"
+msgstr "Фоновое чтение с GPU"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Can gain FPS, but can cause halos or corruption in some games."
@@ -4450,7 +4450,7 @@ msgstr "Может повысить FPS, если игра считывает б
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needs Vulkan, reactive flushing, and background readbacks on x64. On, skips CPU read-fault waits on pending buffer and image downloads without delaying fences, while keeping store ordering, query results, and exact GPU readback synchronized."
-msgstr "Требует Vulkan, реактивного сброса и фонового чтения данных на x64. Пропускает ожидание при сбоях чтения CPU, пока передаются буферы и изображения, без задержки объектов синхронизации. Порядок записи, результаты запросов и точное чтение с GPU остаются синхронизированными."
+msgstr "Требует Vulkan, реактивного сброса и фонового чтения с GPU на x64. Пропускает ожидание при сбоях чтения CPU, пока передаются буферы и изображения, без задержки объектов синхронизации. Порядок записи, результаты запросов и точное чтение с GPU остаются синхронизированными."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp

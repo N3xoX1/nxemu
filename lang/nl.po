@@ -4302,7 +4302,7 @@ msgstr "Een snellere versie van Catmull-Rom. Diagonale lijnen kunnen er iets and
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Downscaling filter"
-msgstr "Verkleiningsfilter"
+msgstr "Filter voor terugschalen"
 
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
@@ -4424,7 +4424,7 @@ msgstr "Trager. Als de optie uitstaat, wacht NXEmu alleen op shaders die mogelij
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Skip pending readback waits"
-msgstr "Niet wachten op openstaande terugleesacties"
+msgstr "Niet wachten tot het teruglezen klaar is"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
@@ -4575,7 +4575,7 @@ msgstr "Uit: klik om in te schakelen"
 
 #: src/nxemu/ui/views/general_dialog.cpp
 msgid "Uses your custom upscaling, downscaling, and anti-aliasing filters."
-msgstr "Gebruikt je aangepaste filters voor opschalen, neerschalen en anti-aliasing."
+msgstr "Gebruikt je aangepaste filters voor opschalen, terugschalen en anti-aliasing."
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "No game directory configured yet."

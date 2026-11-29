@@ -420,7 +420,7 @@ msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Speed hacks"
-msgstr "Hastighetshack"
+msgstr "Prestandahack"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid ""

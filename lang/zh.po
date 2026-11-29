@@ -388,7 +388,7 @@ msgstr "速度较慢，但更稳定。关闭后，某些游戏会出现显示错
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Fast readback"
-msgstr "快速回读"
+msgstr "快速读回"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Lets games read what the chip drew without waiting for it."
@@ -400,7 +400,7 @@ msgstr "仅在“高”准确度下可用。在保持“高”级绘制的同时
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Speed hacks"
-msgstr "加速技巧"
+msgstr "加速选项"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "On, these settings can gain FPS, but can cause halos or corruption in some games. Turn one off in the settings of a game that shows it; some games have it off already."
@@ -408,7 +408,7 @@ msgstr "开启后，这些设置可以提高 FPS，但在某些游戏中可能�
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Readbacks in the background"
-msgstr "后台回读"
+msgstr "后台读回"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Can gain FPS, but can cause halos or corruption in some games."
@@ -424,7 +424,7 @@ msgstr "未跟踪的着色器写入"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Skips reading back buffers a shader only might write."
-msgstr "跳过回读着色器只是可能写入的缓冲区。"
+msgstr "跳过对仅可能被着色器写入的缓冲区的读回。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
@@ -4416,7 +4416,7 @@ msgstr "游戏每帧读回 GPU 缓冲区时可能提高帧率，但也可能读�
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needs Vulkan, reactive flushing, and background readbacks on x64. On, skips CPU read-fault waits on pending buffer and image downloads without delaying fences, while keeping store ordering, query results, and exact GPU readback synchronized."
-msgstr "需要 Vulkan、响应式刷新，并且在 x64 上需要后台读回。启用后，在缓冲区和图像尚未传回时跳过 CPU 读取故障引发的等待，同时不延迟同步栅栏，并保持写入顺序、查询结果及精确 GPU 读回同步。"
+msgstr "需要 Vulkan、按需刷新，并且在 x64 上需要后台读回。启用后，在缓冲区和图像尚未传回时跳过 CPU 读取故障引发的等待，同时不延迟同步栅栏，并保持写入顺序、查询结果及精确 GPU 读回同步。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
