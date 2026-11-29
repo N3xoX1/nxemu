@@ -18,6 +18,11 @@ constexpr const char * kOpening = TrMark("Opening the game...");
 // The game starts with the shaders it uses first, in the order it first used them: the button
 // comes once that many are ready (a quarter of a smaller cache), so the start does not stutter.
 constexpr int kContinueAfter = 512;
+// Shaders compiled before reload in a second or two: the button only comes for a build that takes longer.
+// After a short look at its pace, the build's whole time is projected; a long one shows the button at once,
+// grey until the first shaders are ready.
+constexpr auto kPaceLook = std::chrono::milliseconds(500);
+constexpr auto kOfferFrom = std::chrono::seconds(5);
 } // namespace
 
 LoadingScreen::LoadingScreen(Rml::Element * panel, UiRenderer & renderer) :
@@ -50,6 +55,8 @@ void LoadingScreen::Reset()
     m_hasGame = false;
     m_canContinue = false;
     m_continueRequested = false;
+    m_buildStart.reset();
+    m_offerContinue = false;
     m_timeEstimate.Reset();
     SetText("loading-hint", "");
     SetText("loading-eta", "");
@@ -127,22 +134,48 @@ void LoadingScreen::Update()
     }
     else m_timeEstimate.Reset();
     SetText("loading-eta", remaining.empty() ? remaining : "·  " + remaining);
+    // The button sends the rest of a long shader build to the background. Shaders already compiled reload
+    // in a second or two: then it never shows. Once offered it stays until the build ends.
+    const bool building = stage == LoadStage::Shaders && total > 0 && current < total;
+    if (!building)
+    {
+        m_buildStart.reset();
+        m_offerContinue = false;
+    }
+    else if (!m_buildStart)
+    {
+        m_buildStart = std::chrono::steady_clock::now();
+        m_buildStartCount = current;
+    }
+    else if (!m_offerContinue)
+    {
+        const auto elapsed = std::chrono::steady_clock::now() - *m_buildStart;
+        const int built = current - m_buildStartCount;
+        if (elapsed >= kOfferFrom)
+        {
+            m_offerContinue = true;
+        }
+        else if (elapsed >= kPaceLook)
+        {
+            // Nothing built yet in that time is slow enough too
+            m_offerContinue = built <= 0 || elapsed * (total - m_buildStartCount) / built >= kOfferFrom;
+        }
+    }
     const int continueAfter = std::min(kContinueAfter, total / 4);
-    m_canContinue = stage == LoadStage::Shaders && total > 0 && current < total && current >= continueAfter;
+    m_canContinue = building && m_offerContinue && current >= continueAfter;
     if (Rml::Element * button = m_panel->GetElementById("loading-continue"))
     {
         button->SetClass("enabled", m_canContinue && !m_continueRequested);
     }
-    // The button only means something while the shaders of an NX shader cache are built: it
-    // keeps its place the rest of the time, out of sight, so the box does not move.
+    // Out of sight the button keeps its place, so the box does not move
     if (Rml::Element * actions = m_panel->QuerySelector(".loading-actions"))
     {
-        actions->SetClass("shown", m_continueRequested || (stage == LoadStage::Shaders && total > 0 && current < total));
+        actions->SetClass("shown", m_continueRequested || (building && m_offerContinue));
     }
     std::string action = Tr("Play now, finish in the background");
     if (m_continueRequested)
         action = Tr("Starting the game...");
-    else if (stage == LoadStage::Shaders && total > 0 && current < continueAfter)
+    else if (building && current < continueAfter)
     {
         // The time to the button, at the pace of the whole estimate.
         if (secondsLeft && total > current)

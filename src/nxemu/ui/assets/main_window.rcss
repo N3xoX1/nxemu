@@ -2037,11 +2037,14 @@ body.compact #loading-panel #loading-icon
     visibility: visible;
 }
 
+/* A fixed width: RmlUi sizes a shrink-to-fit box with an ellipsis to almost nothing when its text changes,
+   and the box does not move between "Wait..." and "Play now..." */
 .loading-continue
 {
     display: inline-block;
-    min-width: 0;
+    width: 380dp;
     max-width: 85%;
+    text-align: center;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2361,7 +2364,7 @@ body.shaders-background #status-text
 {
     display: inline-block;
     height: 16dp;
-    margin-right: 10dp;
+    margin-right: 6dp;
     padding: 0 7dp;
     border-radius: 8dp;
     background-color: rgba(0, 180, 216, 36);
@@ -2381,7 +2384,7 @@ body.shaders-background #status-text
 .status-fps-number
 {
     display: inline-block;
-    min-width: 28dp;
+    min-width: 20dp;
     margin-right: 5dp;
     text-align: right;
 }
