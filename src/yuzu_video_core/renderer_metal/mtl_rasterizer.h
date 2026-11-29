@@ -325,6 +325,7 @@ private:
         const void* framebuffer{};
         u64 rt_dirty_generation{};
         u32 topology{};
+        bool has_geometry_stage{};
         std::array<u32, 32> stream_words{};
         std::array<u32, 8> rt_formats{};
 

@@ -4481,26 +4481,33 @@ void RasterizerMetal::UpdatePipelineState() {
     const auto& regs = maxwell3d->regs;
     auto& dirty = maxwell3d->dirty.flags;
     const u32 topology = static_cast<u32>(maxwell3d->draw_manager->GetDrawState().topology);
+    const bool has_geometry_stage =
+        regs.IsShaderConfigEnabled(static_cast<size_t>(Maxwell::ShaderType::Geometry));
 
     // Fast path: when neither pipeline_key_changed nor PIPELINE_STATE_DIRTY is set (or
-    // Dirty::VertexBuffers is clear), and engine/framebuffer/topology/RT dirty generation are
-    // unchanged, neither stream_words nor rt_formats can have changed.
+    // Dirty::VertexBuffers is clear), and engine/framebuffer/topology/geometry-stage/RT dirty
+    // generation are unchanged, neither stream_words nor rt_formats can have changed.
+    // regs.pipelines is ignored by PIPELINE_STATE_DIRTY, so has_geometry_stage must be
+    // checked explicitly here because state.topology, state.point_size, and
+    // state.rasterizer_discard depend on it.
     if (!dirty[PIPELINE_STATE_DIRTY] &&
         (!maxwell3d->dirty.pipeline_key_changed || !dirty[VideoCommon::Dirty::VertexBuffers]) &&
         m_pipeline_state_inputs.engine == maxwell3d &&
         m_pipeline_state_inputs.framebuffer == m_current_framebuffer &&
         m_pipeline_state_inputs.topology == topology &&
+        m_pipeline_state_inputs.has_geometry_stage == has_geometry_stage &&
         m_pipeline_state_inputs.rt_dirty_generation == m_rt_dirty_generation) {
         return;
     }
 
-    // Everything the state reads outside the dirty flag: the draw's topology, the
-    // attachments, and the registers whose dirty entries other flags hold.
+    // Everything the state reads outside the dirty flag: the draw's topology, geometry stage
+    // enable, the attachments, and the registers whose dirty entries other flags hold.
     PipelineStateInputs inputs{};
     inputs.engine = maxwell3d;
     inputs.framebuffer = m_current_framebuffer;
     inputs.rt_dirty_generation = m_rt_dirty_generation;
     inputs.topology = topology;
+    inputs.has_geometry_stage = has_geometry_stage;
     for (size_t index = 0; index < Maxwell::NumVertexArrays; ++index) {
         inputs.stream_words[index] = regs.reg_array[MAXWELL3D_REG_INDEX(vertex_streams) +
                                                     index * (sizeof(Maxwell::VertexStream) /
@@ -4513,6 +4520,7 @@ void RasterizerMetal::UpdatePipelineState() {
         m_pipeline_state_inputs.engine == inputs.engine &&
         m_pipeline_state_inputs.framebuffer == inputs.framebuffer &&
         m_pipeline_state_inputs.topology == inputs.topology &&
+        m_pipeline_state_inputs.has_geometry_stage == inputs.has_geometry_stage &&
         m_pipeline_state_inputs.stream_words == inputs.stream_words &&
         m_pipeline_state_inputs.rt_formats == inputs.rt_formats) {
         m_pipeline_state_inputs.rt_dirty_generation = m_rt_dirty_generation;
@@ -4526,8 +4534,6 @@ void RasterizerMetal::UpdatePipelineState() {
     // when the index pass expands it. Metal validates the pairing: a point-class
     // pipeline used with a non-point primitive is a hard error.
     const auto draw_topology = maxwell3d->draw_manager->GetDrawState().topology;
-    const bool has_geometry_stage =
-        regs.IsShaderConfigEnabled(static_cast<size_t>(Maxwell::ShaderType::Geometry));
     state.topology_class = NeedsIndexConversion(draw_topology)
                                ? (draw_topology == Maxwell::PrimitiveTopology::LineLoop
                                       ? MTL::PrimitiveTopologyClassLine
