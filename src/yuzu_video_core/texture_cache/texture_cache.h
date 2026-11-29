@@ -1281,12 +1281,37 @@ bool TextureCache<P>::RenderTargetsDrawnBefore() const
             const u64 age = frame_tick - image.last_render_frame;
             bits = age < 32 ? bits << age : 0;
         }
-        constexpr u32 RecentFrames = 0x1FEU; // the 8 frames before this one
-        constexpr int MinRecentDraws = 4;
+        constexpr u32 RecentFrames = 0x1FFFEU; // the 16 frames before this one
+        constexpr int MinRecentDraws = 2;
         return std::popcount(bits & RecentFrames) >= MinRecentDraws;
     };
     return std::ranges::all_of(render_targets.color_buffer_ids, drawn_before) &&
            drawn_before(render_targets.depth_buffer_id);
+}
+
+template <class P>
+bool TextureCache<P>::RenderTargetsAreWidescreenScene() const
+{
+    bool has_any = false;
+    const auto is_scene_target = [this, &has_any](ImageViewId view_id) {
+        if (!view_id)
+        {
+            return true;
+        }
+        const ImageViewBase & view = slot_image_views[view_id];
+        if (view.IsBuffer())
+        {
+            return false;
+        }
+        has_any = true;
+        const Image & image = slot_images[view.image_id];
+        const auto & info = image.info;
+        return info.type == ImageType::e2D && info.resources.layers == 1 &&
+               info.size.width >= 640 && info.size.height >= 360 &&
+               info.size.width > info.size.height;
+    };
+    return std::ranges::all_of(render_targets.color_buffer_ids, is_scene_target) &&
+           is_scene_target(render_targets.depth_buffer_id) && has_any;
 }
 
 template <class P>

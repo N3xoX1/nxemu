@@ -236,6 +236,11 @@ public:
     void QueueWork(Common::UniqueFunction<void> work, bool high_priority = false);
     void WaitForRequests(std::stop_token stop_token = {});
 
+    /// Caps how many workers may run normal (background) tasks concurrently.
+    /// High-priority tasks bypass this cap so synchronous draws never stall behind
+    /// background shader bursts while leaving CPU headroom for emulation and audio.
+    void SetMaxBackgroundWorkers(size_t max_workers);
+
     /// True when no task is queued or actively running on any worker.
     [[nodiscard]] bool IsIdle() const noexcept {
         return active_or_queued.load(std::memory_order_acquire) == 0;
@@ -249,6 +254,7 @@ private:
     std::mutex queue_mutex;
     std::condition_variable queue_cv;
     std::condition_variable wait_cv;
+    std::deque<Common::UniqueFunction<void>> high_priority_requests;
     std::deque<Common::UniqueFunction<void>> requests;
     std::vector<pthread_t> threads;
     std::atomic<size_t> active_or_queued{0};
@@ -256,6 +262,8 @@ private:
     size_t work_done{};
     size_t workers_stopped{};
     size_t workers_total{};
+    size_t active_background_workers{};
+    size_t max_background_workers{};
     bool stop_requested{false};
 };
 

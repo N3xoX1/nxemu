@@ -12,7 +12,10 @@ struct GraphicsPipelineCacheKey {
 #include "yuzu_video_core/renderer_vulkan/guest_pipeline_recorder.h"
 #include <iostream>
 VideoSettings videoSettings{};
-namespace Common { void SetCurrentThreadName(const char*) {} }
+namespace Common {
+void SetCurrentThreadName(const char*) {}
+void SetCurrentThreadPriority(ThreadPriority) {}
+}
 namespace Common::Log {
 LogLevel g_classLevel[static_cast<uint8_t>(LogClass::Count)]{};
 void FmtLogMessageImpl(LogClass,LogLevel,const char*,unsigned,const char*,const char*,const fmt::format_args&) {}

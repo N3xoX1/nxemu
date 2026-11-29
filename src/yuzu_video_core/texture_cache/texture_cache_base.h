@@ -251,6 +251,7 @@ public:
     /// True when every bound render target was drawn to in most of the recent frames, so that a
     /// draw skipped now is redrawn by a later frame. UpdateRenderTargets should be called before this
     [[nodiscard]] bool RenderTargetsDrawnBefore() const;
+    [[nodiscard]] bool RenderTargetsAreWidescreenScene() const;
 
     /// True when an image was drawn to for the first time since the previous call
     [[nodiscard]] bool TakeNewRenderTargets() {

@@ -75,17 +75,30 @@ MTL::LanguageVersion ToLanguageVersion(u32 msl_version) {
 void ReportUnsupportedFeatures(const Device& device, Shader::Stage stage,
                                const Shader::Info& info) {
     if (stage == Shader::Stage::Geometry) {
-        LOG_WARNING(Shader_MSL, "Geometry shaders have no Metal equivalent");
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true, std::memory_order_relaxed)) {
+            LOG_WARNING(Shader_MSL,
+                        "Geometry shaders have no Metal equivalent (suppressing further logs)");
+        }
     }
     if (info.stores_tess_level_outer || info.stores_tess_level_inner) {
-        LOG_WARNING(Shader_MSL, "Tessellation uses a different model in Metal");
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true, std::memory_order_relaxed)) {
+            LOG_WARNING(Shader_MSL,
+                        "Tessellation uses a different model in Metal (suppressing further logs)");
+        }
     }
     const bool supports_typeless_reads =
         device.GetDevice() != nullptr &&
         device.GetDevice()->readWriteTextureSupport() >= MTL::ReadWriteTextureTier2;
     if ((!supports_typeless_reads && info.uses_typeless_image_reads) ||
         info.uses_typeless_image_writes) {
-        LOG_WARNING(Shader_MSL, "Typeless image access is not expressible in MSL");
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true, std::memory_order_relaxed)) {
+            LOG_WARNING(Shader_MSL,
+                        "Typeless image access is not expressible in MSL (suppressing further "
+                        "logs)");
+        }
     }
 }
 
@@ -1324,6 +1337,7 @@ ShaderWorkerPool::ShaderWorkerPool(size_t num_workers, std::string name)
         pthread_attr_destroy(&attr);
     }
     workers_total = threads.size();
+    max_background_workers = workers_total;
 }
 
 ShaderWorkerPool::~ShaderWorkerPool() {
@@ -1337,12 +1351,21 @@ ShaderWorkerPool::~ShaderWorkerPool() {
     }
 }
 
+void ShaderWorkerPool::SetMaxBackgroundWorkers(size_t max_workers) {
+    {
+        std::scoped_lock lock{queue_mutex};
+        max_background_workers =
+            std::clamp<size_t>(max_workers, 1, std::max<size_t>(1, workers_total));
+    }
+    queue_cv.notify_all();
+}
+
 void ShaderWorkerPool::QueueWork(Common::UniqueFunction<void> work, bool high_priority) {
     active_or_queued.fetch_add(1, std::memory_order_acq_rel);
     {
         std::scoped_lock lock{queue_mutex};
         if (high_priority) {
-            requests.emplace_front(std::move(work));
+            high_priority_requests.emplace_back(std::move(work));
         } else {
             requests.emplace_back(std::move(work));
         }
@@ -1373,35 +1396,70 @@ void* ShaderWorkerPool::WorkerEntry(void* raw) {
 
 void ShaderWorkerPool::WorkerLoop() {
     Common::SetCurrentThreadName(thread_name.c_str());
+    // Run shader compilation at Utility QoS on macOS so both these threads and the
+    // MTLCompilerService XPC helpers they invoke yield cleanly to guest CPU, GPU,
+    // and real-time audio DSP threads.
+    Common::SetCurrentThreadPriority(Common::ThreadPriority::Low);
     for (;;) {
         Common::UniqueFunction<void> task;
+        bool is_background = false;
         {
             std::unique_lock lock{queue_mutex};
-            if (requests.empty()) {
+            if (high_priority_requests.empty() && requests.empty()) {
                 wait_cv.notify_all();
             }
-            queue_cv.wait(lock, [this] { return stop_requested || !requests.empty(); });
+            queue_cv.wait(lock, [this] {
+                if (stop_requested || !high_priority_requests.empty()) {
+                    return true;
+                }
+                return !requests.empty() && active_background_workers < max_background_workers;
+            });
             if (stop_requested) {
                 break;
             }
-            task = std::move(requests.front());
-            requests.pop_front();
+            if (!high_priority_requests.empty()) {
+                task = std::move(high_priority_requests.front());
+                high_priority_requests.pop_front();
+            } else {
+                task = std::move(requests.front());
+                requests.pop_front();
+                ++active_background_workers;
+                is_background = true;
+            }
         }
         {
-            struct ActiveGuard {
+            struct TaskGuard {
                 std::atomic<size_t>& counter;
-                ~ActiveGuard() {
+                bool restore_low_priority;
+                ~TaskGuard() {
+                    if (restore_low_priority) {
+                        Common::SetCurrentThreadPriority(Common::ThreadPriority::Low);
+                    }
                     counter.fetch_sub(1, std::memory_order_acq_rel);
                 }
-            } active_guard{active_or_queued};
+            } task_guard{active_or_queued, !is_background};
+            if (!is_background) {
+                // High-priority tasks (compute & required sync pipelines) block MetalWorker,
+                // so promote temporarily to User-Initiated QoS so macOS runs both the worker
+                // and its MTLCompilerService XPC compile on fast Performance cores while still
+                // staying below User-Interactive audio/CPU/GPU threads.
+                Common::SetCurrentThreadPriority(Common::ThreadPriority::High);
+            }
             task();
         }
         {
             std::scoped_lock lock{queue_mutex};
+            if (is_background) {
+                --active_background_workers;
+            }
             ++work_done;
             if (work_done >= work_scheduled) {
                 wait_cv.notify_all();
             }
+        }
+        if (is_background) {
+            // Wake another worker if background tasks remain under the cap.
+            queue_cv.notify_one();
         }
     }
     {

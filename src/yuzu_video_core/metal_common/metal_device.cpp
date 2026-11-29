@@ -17,6 +17,7 @@
 #include <cstdlib>
 
 #include "yuzu_common/settings.h"
+#include "yuzu_common/thread.h"
 #include "video_settings.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
@@ -218,6 +219,29 @@ Device::Device(u32 device_index) : device{CreateDeviceByIndex(device_index)} {
     }
 
     CreateMetal4Objects();
+
+    residency_release_thread = std::jthread([this](std::stop_token stop_token) {
+        Common::SetCurrentThreadName("MetalDealloc");
+        Common::SetCurrentThreadPriority(Common::ThreadPriority::Low);
+        std::vector<MTL::Allocation*> batch;
+        while (true) {
+            {
+                std::unique_lock lock{residency_release_mutex};
+                residency_release_cv.wait(lock, [this, &stop_token] {
+                    return !residency_release_queue.empty() || stop_token.stop_requested();
+                });
+                if (residency_release_queue.empty()) {
+                    break;
+                }
+                batch.swap(residency_release_queue);
+            }
+            ScopedAutoreleasePool release_pool;
+            for (MTL::Allocation* alloc : batch) {
+                alloc->release();
+            }
+            batch.clear();
+        }
+    });
 }
 
 void Device::LoadMetal4Archive(u64 title_id) const {
@@ -386,10 +410,20 @@ void Device::CommitResidency() const {
     }
     mtl4_residency_set->commit();
     residency_dirty = false;
-    for (MTL::Allocation* alloc : deferred_residency_releases) {
-        alloc->release();
+    if (!deferred_residency_releases.empty()) {
+        // Offload Objective-C dealloc (IOGPUMetalTexture teardown) to MetalDealloc
+        // so MetalWorker stays focused on GPU command encoding and submission.
+        std::scoped_lock release_lock{residency_release_mutex};
+        if (residency_release_queue.empty()) {
+            residency_release_queue.swap(deferred_residency_releases);
+        } else {
+            residency_release_queue.insert(residency_release_queue.end(),
+                                           deferred_residency_releases.begin(),
+                                           deferred_residency_releases.end());
+            deferred_residency_releases.clear();
+        }
+        residency_release_cv.notify_one();
     }
-    deferred_residency_releases.clear();
 
     // NEVER rate limit this. requestResidency() is what actually makes the set's
     // allocations resident, commit() only publishes its contents. It used to fire
@@ -503,6 +537,11 @@ void Device::CreateMetal4Objects() {
 }
 
 Device::~Device() {
+    if (residency_release_thread.joinable()) {
+        residency_release_thread.request_stop();
+        residency_release_cv.notify_all();
+        residency_release_thread.join();
+    }
     for (const PendingResidencyOp& op : pending_residency_ops) {
         op.allocation->release();
     }

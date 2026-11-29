@@ -31,7 +31,7 @@ public:
 
     explicit NativePipelineBuildQueue(size_t num_workers)
         : execution_slots(static_cast<std::ptrdiff_t>(num_workers)),
-          workers(num_workers, "VkRuntimeNative") {}
+          workers(num_workers, "VkRuntimeNative", {}, Common::ThreadPriority::Low) {}
 
     ~NativePipelineBuildQueue() {
         WaitForRequests();

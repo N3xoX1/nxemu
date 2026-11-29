@@ -145,10 +145,13 @@ GraphicsPipeline::GraphicsPipeline(
         Build(std::move(owned_shaders), present);
         return;
     }
+    // Non-null worker_thread is only passed for synchronous draw paths that
+    // MetalWorker will WaitBuilt() on; prioritize ahead of background async builds.
     worker_thread->QueueWork(
         [this, shaders = std::move(owned_shaders), present]() mutable {
             Build(std::move(shaders), present);
-        });
+        },
+        /*high_priority=*/true);
 }
 
 bool GraphicsPipeline::StoresColor(const FixedPipelineState& key,

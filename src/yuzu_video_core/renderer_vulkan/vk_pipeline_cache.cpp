@@ -787,7 +787,7 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
       use_vulkan_pipeline_cache{videoSettings.use_vulkan_driver_pipeline_cache},
       workers(device.HasBrokenParallelShaderCompiling() ? 1ULL : GetTotalPipelineWorkers(),
               "VkPipelineBuilder"),
-      serialization_thread(1, "VkPipelineSerialization"),
+      serialization_thread(1, "VkPipelineSerialization", {}, Common::ThreadPriority::Low),
       runtime_builds(device.HasBrokenParallelShaderCompiling() ? 1ULL : GetTotalPipelineWorkers()) {
     // This pass prepares GPU-driven indirect draws only when geometry shaders are emulated
     // in compute. Native geometry shaders never use it, so avoid compiling an unused shader.
@@ -1000,7 +1000,8 @@ void PipelineCache::RecordDiagnosticFrame() {
     if(runtime_report && runtime_report->active)runtime_report->Frame();
 }
 
-GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline() {
+GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(bool is_indirect) {
+    current_draw_indirect = is_indirect;
     FinalizeReadyGraphicsPipelines();
     if (progressive_warmup) progressive_warmup->PublishReady();
     skipped_unfinished = false;
@@ -2415,7 +2416,7 @@ bool PipelineCache::ShouldWaitForAsyncPipeline() const noexcept {
     if (maxwell3d->regs.transform_feedback_enabled != 0) {
         return true;
     }
-    if (maxwell3d->regs.zeta_enable) {
+    if (maxwell3d->regs.zeta_enable || current_draw_indirect) {
         return false;
     }
     const auto& draw = maxwell3d->draw_manager->GetDrawState();

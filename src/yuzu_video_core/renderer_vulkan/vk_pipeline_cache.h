@@ -125,7 +125,7 @@ public:
     void WaitForBuilds();
     void RecordDiagnosticFrame();
 
-    [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipeline();
+    [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipeline(bool is_indirect = false);
 
     void SetBeforeBlockingLookup(std::function<void()>&& callback) {
         before_blocking_lookup = std::move(callback);
@@ -244,6 +244,7 @@ private:
     bool skipped_unfinished{};
     std::function<void()> before_blocking_lookup = [] {};
     bool wait_for_current_draw{};
+    bool current_draw_indirect{};
     bool use_vulkan_pipeline_cache{};
 
     GraphicsPipelineCacheKey graphics_key{};

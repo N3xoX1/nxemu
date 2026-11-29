@@ -130,9 +130,13 @@ public:
                            Scheduler& scheduler, VideoCore::ShaderNotify& shader_notify);
     ~PipelineCache();
 
+    using CanSkipDrawFn = bool (*)(void*);
+
     /// Pipeline for the current graphics state, null while it's still compiling
-    /// or if the compile failed.
-    [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipeline();
+    /// or if the compile failed. @p can_skip_fn is invoked only on a cache miss
+    /// (or unbuilt pipeline) to decide whether the current draw may be skipped.
+    [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipeline(CanSkipDrawFn can_skip_fn = nullptr,
+                                                            void* can_skip_ctx = nullptr);
 
     /// Waits for the pipeline of the current draw when CurrentGraphicsPipeline skipped it
     /// only because its build had not finished. Returns null otherwise.
@@ -146,7 +150,9 @@ public:
 
     /// Null when @p pipeline is still compiling and we can skip the draw instead
     /// of waiting on it. See use_asynchronous_shaders.
-    [[nodiscard]] GraphicsPipeline* BuiltPipeline(GraphicsPipeline* pipeline) const noexcept;
+    [[nodiscard]] GraphicsPipeline* BuiltPipeline(GraphicsPipeline* pipeline,
+                                                  CanSkipDrawFn can_skip_fn = nullptr,
+                                                  void* can_skip_ctx = nullptr) const noexcept;
 
     /// Returns the pipeline for the current compute state, or null.
     [[nodiscard]] ComputePipeline* CurrentComputePipeline();
@@ -160,6 +166,9 @@ public:
 
     /// State the rasterizer fills in before asking for a pipeline.
     void SetGraphicsState(const FixedPipelineState& state) {
+        if (graphics_state == state) {
+            return;
+        }
         graphics_state = state;
         ++graphics_state_generation;
     }
@@ -185,6 +194,7 @@ private:
         std::unique_ptr<GraphicsPipeline> pipeline;
         std::mutex mutex;
         std::condition_variable cv;
+        std::atomic<bool> claimed{false};
         bool done{false};
     };
 
@@ -199,7 +209,11 @@ private:
                                    GraphicsEnvironments& environments);
     void NormalizeGraphicsCbufSizes(GraphicsPipelineCacheKey& key) const;
     void ObserveGraphicsEnvironments(const GraphicsPipelineCacheKey& key,
-                                     const GraphicsEnvironments& environments);
+                                     const GraphicsEnvironments& environments,
+                                     const GraphicsPipeline* pipeline);
+    [[nodiscard]] bool HasUnknownDependencies(const GraphicsPipelineCacheKey& key) const;
+    [[nodiscard]] static GraphicsPipelineCacheKey WithoutUnknownDependencies(
+        GraphicsPipelineCacheKey key);
 
     /// build_in_parallel hands the MSL compile to the worker pool. False for the
     /// disk loader, it's already on a worker and needs the pipeline finished
@@ -228,6 +242,7 @@ private:
     const bool use_asynchronous_shaders;
     mutable bool skipped_unfinished{false};
     bool wait_for_current_draw{false};
+    size_t live_background_workers{1};
 
     // Version stamped into the shader cache file. MUST be bumped whenever the
     // pipeline key layout or the translation changes. Entries are [env...][key]
@@ -311,6 +326,10 @@ private:
         graphics_cache;
     std::unordered_map<GraphicsPipelineCacheKey, std::shared_ptr<PendingGraphicsPipeline>>
         pending_graphics;
+    std::unordered_map<GraphicsPipelineCacheKey, std::shared_ptr<PendingGraphicsPipeline>>
+        pending_unknown_sizes;
+    struct StageTranslationCache;
+    std::unique_ptr<StageTranslationCache> stage_cache;
     std::mutex completed_graphics_mutex;
     std::vector<GraphicsPipelineCacheKey> completed_graphics;
     std::atomic<bool> has_completed_graphics{false};
