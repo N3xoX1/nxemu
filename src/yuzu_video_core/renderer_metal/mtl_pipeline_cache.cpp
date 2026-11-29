@@ -1470,13 +1470,15 @@ void PipelineCache::NormalizeGraphicsCbufSizes(GraphicsPipelineCacheKey& key) co
             key.state.point_size = 0;
         }
     }
-    const u32 frag_mask = cbuf_size_dependencies.Mask(key.unique_hashes[5]);
-    if ((frag_mask & FRAG_STORES_DEPTH_BIT) == 0) {
-        key.state.guest_depth_d24 = false;
-        key.state.d24_frag_depth_equal = false;
-    }
-    if ((frag_mask & FRAG_STORAGE_IMAGE_WRITE_BIT) == 0) {
-        key.state.depth_equal_readonly = false;
+    if (cbuf_size_dependencies.IsKnown(key.unique_hashes[5])) {
+        const u32 frag_mask = cbuf_size_dependencies.Mask(key.unique_hashes[5]);
+        if ((frag_mask & FRAG_STORES_DEPTH_BIT) == 0) {
+            key.state.guest_depth_d24 = false;
+            key.state.d24_frag_depth_equal = false;
+        }
+        if ((frag_mask & FRAG_STORAGE_IMAGE_WRITE_BIT) == 0) {
+            key.state.depth_equal_readonly = false;
+        }
     }
 }
 

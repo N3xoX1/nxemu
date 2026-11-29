@@ -1120,8 +1120,7 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
             return false;
         }
         std::scoped_lock lock{self->m_texture_cache.mutex};
-        return self->m_texture_cache.RenderTargetsDrawnBefore() ||
-               self->m_texture_cache.RenderTargetsAreWidescreenScene();
+        return self->m_texture_cache.RenderTargetsDrawnBefore();
     };
     GraphicsPipeline* pipeline = m_pipeline_cache.CurrentGraphicsPipeline(can_skip_draw, &skip_ctx);
     if (pipeline == nullptr && m_pipeline_cache.SkippedUnfinished()) {

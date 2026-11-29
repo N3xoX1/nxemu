@@ -71,7 +71,9 @@ Shader::TexturePoolInfo ComputeTexturePoolInfo(
 }
 
 static u32 CbufSizeQueryMask(const std::unordered_map<u64, u32>& values) {
-    u32 mask{values.contains(POOL_TEXTURES_KEY) ? TEXTURE_POOL_SIZE_BIT : 0U};
+    const bool uses_texture_pool = values.contains(POOL_TEXTURES_KEY) ||
+                                   values.contains(MakeCbufKey(UINT32_MAX, UINT32_MAX));
+    u32 mask{uses_texture_pool ? TEXTURE_POOL_SIZE_BIT : 0U};
     for (const auto& [key, value] : values) {
         const u32 bank = static_cast<u32>(key >> 32);
         if (static_cast<u32>(key) == UINT32_MAX && bank < 32) {

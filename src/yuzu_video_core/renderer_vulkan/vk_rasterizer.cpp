@@ -270,18 +270,15 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
         // Skipping a draw whose pipeline is still compiling only hides it until a later frame
         // draws it again. A target not drawn in most recent frames may be drawn only this once
         // (a texture the game renders once and keeps), so the draw waits for its pipeline.
-        // Widescreen 3D scene targets are redrawn every frame, so skipping Frame 0 draws lets
-        // shaders compile in parallel without stalling gameplay or audio.
         const auto& draw = maxwell3d->draw_manager->GetDrawState();
         const u32 count = draw.draw_indexed ? draw.index_buffer.count : draw.vertex_buffer.count;
         const bool is_3d_or_large_draw =
             maxwell3d->regs.zeta_enable != 0 || is_indirect_draw || count > 6;
         bool can_skip{};
-        {
+        if (is_3d_or_large_draw) {
             std::scoped_lock lock{texture_cache.mutex};
             texture_cache.UpdateRenderTargets(false);
-            can_skip = texture_cache.RenderTargetsDrawnBefore() ||
-                       (is_3d_or_large_draw && texture_cache.RenderTargetsAreWidescreenScene());
+            can_skip = texture_cache.RenderTargetsDrawnBefore();
         }
         if (can_skip) {
             ++frame_skipped_draws;

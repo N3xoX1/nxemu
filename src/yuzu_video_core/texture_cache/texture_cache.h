@@ -1293,31 +1293,6 @@ bool TextureCache<P>::RenderTargetsDrawnBefore() const
 }
 
 template <class P>
-bool TextureCache<P>::RenderTargetsAreWidescreenScene() const
-{
-    bool has_any = false;
-    const auto is_scene_target = [this, &has_any](ImageViewId view_id) {
-        if (!view_id)
-        {
-            return true;
-        }
-        const ImageViewBase & view = slot_image_views[view_id];
-        if (view.IsBuffer())
-        {
-            return false;
-        }
-        has_any = true;
-        const Image & image = slot_images[view.image_id];
-        const auto & info = image.info;
-        return info.type == ImageType::e2D && info.resources.layers == 1 &&
-               info.size.width >= 640 && info.size.height >= 360 &&
-               info.size.width > info.size.height;
-    };
-    return std::ranges::all_of(render_targets.color_buffer_ids, is_scene_target) &&
-           is_scene_target(render_targets.depth_buffer_id) && has_any;
-}
-
-template <class P>
 typename P::Framebuffer * TextureCache<P>::GetFramebuffer()
 {
     // Asked several times per draw with the same targets: skip hashing the key again.
