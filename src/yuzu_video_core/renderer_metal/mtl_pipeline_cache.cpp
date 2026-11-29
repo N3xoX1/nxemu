@@ -1529,7 +1529,7 @@ GraphicsPipelineCacheKey PipelineCache::WithoutUnknownDependencies(GraphicsPipel
     return key;
 }
 
-void PipelineCache::FinishPendingGraphics(const GraphicsPipelineCacheKey& key) {
+void PipelineCache::FinishPendingGraphics(GraphicsPipelineCacheKey key) {
     const auto it = pending_graphics.find(key);
     if (it == pending_graphics.end()) {
         return;

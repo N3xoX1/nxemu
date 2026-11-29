@@ -209,7 +209,9 @@ private:
         u32 hle_replacements) const noexcept;
     [[nodiscard]] bool QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key);
     void DrainCompletedGraphicsPipelines();
-    void FinishPendingGraphics(const GraphicsPipelineCacheKey& key);
+    /// @p key is taken by value: callers may pass the key stored in the pending_graphics node
+    /// this erases.
+    void FinishPendingGraphics(GraphicsPipelineCacheKey key);
     void SerializeGraphicsPipeline(const GraphicsPipelineCacheKey& key,
                                    GraphicsEnvironments& environments);
     void NormalizeGraphicsCbufSizes(GraphicsPipelineCacheKey& key) const;
