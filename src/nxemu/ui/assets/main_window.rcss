@@ -642,6 +642,20 @@ body.maximised .glyph-restore
     background-color: var(--border);
 }
 
+.menu-heading
+{
+    padding: 6dp 16dp 3dp 16dp;
+    font-size: 11dp;
+    font-weight: bold;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.menu-item.indented
+{
+    margin-left: 26dp;
+}
+
 /* Narrow windows show submenus inline so every action remains reachable. */
 body.narrow #title-bar
 {
@@ -2145,6 +2159,32 @@ body.compact #loading-panel #loading-icon
 #resolution-scale
 {
     padding: 0 5dp 0 7dp;
+}
+
+/* The speed settings: the bolt lights up once one of them is changed from its default */
+#speed-settings
+{
+    padding: 0 6dp 0 7dp;
+}
+
+#speed-settings .select-icon
+{
+    width: 14dp;
+    height: 14dp;
+    margin-right: 5dp;
+    image-color: var(--text-muted);
+}
+
+#speed-settings.tuned .select-icon
+{
+    image-color: #f5b83d;
+}
+
+#speed-settings .select-arrow
+{
+    width: 10dp;
+    height: 10dp;
+    margin-left: 5dp;
 }
 
 #resolution-scale .select-icon

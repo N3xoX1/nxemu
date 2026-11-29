@@ -808,6 +808,15 @@ void MainWindow::RunPendingWork()
     }
 }
 
+const MainWindow::SpeedSetting MainWindow::kSpeedSettings[3] = {
+    {Action::ToggleFastGpuReadback, NXVideoSetting::SystemFastGpuReadback, NXVideoSetting::GameFastGpuReadback, "Fast readback",
+     "Only with High accuracy. Much faster in some games, keeping High drawing. What games read can be a frame late."},
+    {Action::ToggleBackgroundReadbacks, NXVideoSetting::SystemBackgroundGpuReadbacks, NXVideoSetting::GameBackgroundGpuReadbacks,
+     "Readbacks in the background", "Can gain FPS, but can cause halos or corruption in some games."},
+    {Action::ToggleSkipReadbackWait, NXVideoSetting::SystemSkipReadbackWait, NXVideoSetting::GameSkipReadbackWait,
+     "Skip pending readback waits", "Can gain FPS when games read GPU buffers every frame, but may read 1-frame-old data."},
+};
+
 void MainWindow::Run(Action action)
 {
     RunningGameSettings settings;
@@ -818,6 +827,16 @@ void MainWindow::Run(Action action)
         m_session.FlushSettings();
         UpdateStatusWidgets();
         break;
+    case Action::SpeedAccuracyNormal:
+    case Action::SpeedAccuracyHigh:
+        settings.SetInt(NXVideoSetting::GameAccuracyLevel,
+                        static_cast<int32_t>(action == Action::SpeedAccuracyHigh ? GpuAccuracy::High : GpuAccuracy::Normal));
+        m_session.FlushSettings();
+        UpdateStatusWidgets();
+        break;
+    case Action::ToggleFastGpuReadback: ToggleSpeedSetting(NXVideoSetting::GameFastGpuReadback); break;
+    case Action::ToggleBackgroundReadbacks: ToggleSpeedSetting(NXVideoSetting::GameBackgroundGpuReadbacks); break;
+    case Action::ToggleSkipReadbackWait: ToggleSpeedSetting(NXVideoSetting::GameSkipReadbackWait); break;
     case Action::DownscaleBilinear:
     case Action::DownscaleArea:
         ActivateCustomPresentation(settings);
@@ -1178,7 +1197,7 @@ void MainWindow::BindEvents()
     UiEvents::Listen(m_document->GetElementById("icon-size-slider"), "change", [this](Rml::Event & event) {
         m_pendingIconSize = std::clamp(static_cast<int>(std::lround(event.GetParameter<float>("value", 0.0f))), kGameIconMin, kGameIconMax);
     });
-    for (const char * id : {"games-sort", "docked-mode", "resolution-scale", "scaling-filter", "profile", "details-folders"})
+    for (const char * id : {"games-sort", "docked-mode", "resolution-scale", "scaling-filter", "speed-settings", "profile", "details-folders"})
     {
         Rml::Element * select = m_document->GetElementById(id);
         UiEvents::Listen(select, "click", [this, select](Rml::Event &) {
@@ -1946,6 +1965,14 @@ void MainWindow::SetMenuRange(int id, int value)
     }
 }
 
+void MainWindow::ToggleSpeedSetting(const char * key)
+{
+    RunningGameSettings settings;
+    settings.SetBool(key, !settings.GetBool(key));
+    m_session.FlushSettings();
+    UpdateStatusWidgets();
+}
+
 void MainWindow::SetDockedMode(bool docked)
 {
     RunningGameSettings().SetInt(NXOsSetting::GameDockedMode, static_cast<int32_t>(docked ? DockedMode::Docked : DockedMode::Handheld));
@@ -1976,6 +2003,21 @@ void MainWindow::UpdateStatusWidgets()
     const auto selected = static_cast<ScalingFilter>(settings.GetInt(NXVideoSetting::GameScalingFilter));
     SetText("scaling-filter-text", selected == ScalingFilter::AutoPerformance ? Tr("Performance") :
         selected == ScalingFilter::AutoQuality ? Tr("Balanced") : Tr("Custom"));
+    {
+        const auto accuracy = static_cast<GpuAccuracy>(settings.GetInt(NXVideoSetting::GameAccuracyLevel));
+        SetText("speed-settings-text", accuracy == GpuAccuracy::Normal ? Tr("Normal accuracy") : Tr("High accuracy"));
+        bool tuned = settings.GetInt(NXVideoSetting::GameAccuracyLevel) != SettingsStore::GetInstance().GetDefaultInt(NXVideoSetting::SystemAccuracyLevel);
+        for (const auto & speed : kSpeedSettings)
+        {
+            tuned = tuned || settings.GetBool(speed.game) != SettingsStore::GetInstance().GetDefaultBool(speed.system);
+        }
+        if (Rml::Element * button = m_document->GetElementById("speed-settings"))
+        {
+            button->SetClass("tuned", tuned);
+            button->SetAttribute("title", Tr("Speed settings") + "\n" + Tr("They apply at once while a game runs: change them to compare the speed.") +
+                                              (tuned ? "\n" + Tr("Changed from the defaults.") : std::string()));
+        }
+    }
     m_presentationState = m_session.IsValid() && m_session.IsRunning()
         ? m_session.Modules().Video().GetPresentationState() : VideoPresentationState{};
     // Only the arrow, to keep the bar short: the filter is in the hint and in the menu.
@@ -2240,6 +2282,36 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
         if (custom.checked) custom.tag = PresentationFilterBadge(m_presentationState);
         items.push_back(MenuItem::Separator());
         items.push_back(std::move(custom));
+    }
+    else if (origin->GetId() == "speed-settings")
+    {
+        const RunningGameSettings store;
+        const bool high = static_cast<GpuAccuracy>(store.GetInt(NXVideoSetting::GameAccuracyLevel)) != GpuAccuracy::Normal;
+        const auto choose = [](Action id, std::string label, bool checked, std::string hint) {
+            auto item = MenuItem::Choice(static_cast<int>(id), std::move(label), checked);
+            item.hint = std::move(hint);
+            item.stays = true;
+            return item;
+        };
+        const auto check = [&store](const SpeedSetting & speed) {
+            auto item = MenuItem::Check(static_cast<int>(speed.action), Tr(speed.label), store.GetBool(speed.game));
+            item.hint = Tr(speed.hint);
+            return item;
+        };
+        items.push_back(MenuItem::Heading(Tr("Accuracy")));
+        items.push_back(choose(Action::SpeedAccuracyNormal, Tr("Normal"), !high, Tr("Faster. Some effects can be missing or flicker.")));
+        items.push_back(choose(Action::SpeedAccuracyHigh, Tr("High"), high, Tr("Closer to the console, slower in some games.")));
+        // Fast readback only changes High: it shows as its option
+        auto fastReadback = check(kSpeedSettings[0]);
+        fastReadback.enabled = high;
+        fastReadback.indented = true;
+        items.push_back(std::move(fastReadback));
+        items.push_back(MenuItem::Separator());
+        items.push_back(MenuItem::Heading("Hacks"));
+        for (size_t i = 1; i < std::size(kSpeedSettings); i++)
+        {
+            items.push_back(check(kSpeedSettings[i]));
+        }
     }
     else if (origin->GetId() == "resolution-scale")
     {

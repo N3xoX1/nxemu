@@ -35,10 +35,16 @@ void AppendItem(std::string & rml, const MenuItem & item)
         rml += "<div class=\"menu-separator\"/>";
         return;
     }
+    if (item.kind == MenuItem::Kind::Heading)
+    {
+        rml += "<div class=\"menu-heading\">" + Rml::StringUtilities::EncodeRml(item.label) + "</div>";
+        return;
+    }
 
     const bool submenu = item.kind == MenuItem::Kind::Submenu;
     rml += "<div class=\"menu-item";
     rml += submenu ? " has-submenu" : "";
+    rml += item.indented ? " indented" : "";
     rml += item.enabled ? "\"" : " disabled\"";
     if (item.enabled && item.id != 0)
     {
@@ -168,6 +174,14 @@ MenuItem MenuItem::Slider(std::string label, Range range)
     MenuItem item;
     item.label = std::move(label);
     item.range = std::move(range);
+    return item;
+}
+
+MenuItem MenuItem::Heading(std::string label)
+{
+    MenuItem item;
+    item.kind = Kind::Heading;
+    item.label = std::move(label);
     return item;
 }
 

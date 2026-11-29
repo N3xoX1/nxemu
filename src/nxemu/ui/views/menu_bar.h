@@ -19,12 +19,14 @@ struct MenuItem
         Choice, // one of options excluding each other: choosing it closes the menu, unless it stays
         Separator,
         Submenu,
+        Heading, // the title of the items below it, not chosen
     };
 
     static MenuItem Action(int id, std::string label, std::string shortcut = {}, bool enabled = true);
     static MenuItem Check(int id, std::string label, bool checked, std::string shortcut = {});
     static MenuItem Choice(int id, std::string label, bool chosen);
     static MenuItem Separator();
+    static MenuItem Heading(std::string label);
     static MenuItem Submenu(std::string label, std::vector<MenuItem> children);
 
     struct Range
@@ -49,6 +51,7 @@ struct MenuItem
     bool checked = false;
     bool enabled = true;
     bool stays = false; // a popup stays open once it is chosen, to compare it with the others
+    bool indented = false; // an option of the item above it
     std::optional<Range> range;
     std::vector<MenuItem> children;
 };

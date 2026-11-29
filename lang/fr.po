@@ -4546,3 +4546,44 @@ msgstr "Compilation asynchrone des shaders"
 
 msgid "Compiles shaders in the background to reduce stutter; some objects may pop in late."
 msgstr "Compile les shaders en arrière-plan pour réduire les saccades ; certains objets peuvent apparaître avec un léger retard."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Speed settings"
+msgstr "Réglages de vitesse"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "They apply at once while a game runs: change them to compare the speed."
+msgstr "Ils s’appliquent tout de suite en jeu : changez-les pour comparer la vitesse."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Changed from the defaults."
+msgstr "Modifiés par rapport aux réglages par défaut."
+
+
+
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Faster. Some effects can be missing or flicker."
+msgstr "Plus rapide. Certains effets peuvent manquer ou scintiller."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Closer to the console, slower in some games."
+msgstr "Plus proche de la console, plus lent dans certains jeux."
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Skip pending readback waits"
+msgstr "Ne pas attendre les relectures en cours"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Can gain FPS when games read GPU buffers every frame, but may read 1-frame-old data."
+msgstr "Peut faire gagner des FPS quand les jeux relisent des tampons GPU à chaque image, mais ils peuvent lire des données d’une image en retard."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Normal accuracy"
+msgstr "Précision normale"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "High accuracy"
+msgstr "Précision élevée"
