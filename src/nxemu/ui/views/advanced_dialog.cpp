@@ -34,16 +34,6 @@ constexpr const char * kTabs[] = {"graphics", "system", "hacks", "application", 
 constexpr const char * kDebugTabs[] = {"debug-graphics", "debug-system", "debug-applets", "debug-overlay", "debug-log"};
 constexpr const char * kHotkeyPrefix = "hotkey:";
 constexpr const char * kTogglePrefix = "toggle:";
-#if defined(__APPLE__) || defined(_M_X64) || defined(__x86_64__)
-constexpr bool kPlatformProtectsReadbacks = true;
-#else
-constexpr bool kPlatformProtectsReadbacks = false;
-#endif
-#if defined(__APPLE__) || defined(_M_X64) || defined(__x86_64__)
-constexpr bool kPlatformSupportsSkipReadbackWait = true;
-#else
-constexpr bool kPlatformSupportsSkipReadbackWait = false;
-#endif
 constexpr const char * kTabPrefix = "tab:";
 constexpr const char * kDefaultAudioDevice = "auto";
 constexpr int kSpeedMin = 25; // of the limit, in percent of the console's speed
@@ -314,16 +304,16 @@ bool Inapplicable(const Toggle & toggle, const SettingsContext & settings)
     }
     if (id == "background-readbacks")
     {
-        const int api = settings.GetInt(NXVideoSetting::GraphicsAPI);
-        return !kPlatformProtectsReadbacks || !settings.GetBool(NXVideoSetting::SystemEnableReactiveFlushing) ||
-               (api != static_cast<int>(RendererBackend::Vulkan) && api != static_cast<int>(RendererBackend::Metal));
+        const auto api = static_cast<RendererBackend>(settings.GetInt(NXVideoSetting::GraphicsAPI));
+        return !BackgroundGpuReadbacksSupported(api, settings.GetBool(NXVideoSetting::SystemEnableReactiveFlushing));
     }
     if (id == "skip-readback-wait")
     {
-        const int api = settings.GetInt(NXVideoSetting::GraphicsAPI);
-        return !kPlatformSupportsSkipReadbackWait || !settings.GetBool(NXVideoSetting::SystemBackgroundGpuReadbacks) ||
-               !settings.GetBool(NXVideoSetting::SystemEnableReactiveFlushing) ||
-               (api != static_cast<int>(RendererBackend::Vulkan) && api != static_cast<int>(RendererBackend::Metal));
+        const auto api = static_cast<RendererBackend>(settings.GetInt(NXVideoSetting::GraphicsAPI));
+        const auto accuracy = static_cast<GpuAccuracy>(settings.GetInt(NXVideoSetting::SystemAccuracyLevel));
+        return !SkipReadbackWaitSupported(api, settings.GetBool(NXVideoSetting::SystemEnableReactiveFlushing),
+                                          settings.GetBool(NXVideoSetting::SystemBackgroundGpuReadbacks), accuracy,
+                                          settings.GetBool(NXVideoSetting::SystemFastGpuReadback));
     }
     if (id == "fast-readback")
     {

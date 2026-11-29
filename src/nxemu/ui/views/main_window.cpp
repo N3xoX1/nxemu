@@ -1999,9 +1999,14 @@ void MainWindow::ToggleSpeedSetting(const char * key)
 {
     RunningGameSettings settings;
     const std::string_view setting = key;
-    if ((setting == NXVideoSetting::GameFastGpuReadback &&
-         settings.GetInt(NXVideoSetting::GameAccuracyLevel) != static_cast<int>(GpuAccuracy::High)) ||
-        (setting == NXVideoSetting::GameSkipReadbackWait && !settings.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks)))
+    const auto api = static_cast<RendererBackend>(SettingsStore::GetInstance().GetInt(NXVideoSetting::GraphicsAPI));
+    const auto accuracy = static_cast<GpuAccuracy>(settings.GetInt(NXVideoSetting::GameAccuracyLevel));
+    const bool reactive = settings.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
+    const bool background = settings.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
+    const bool fastReadback = settings.GetBool(NXVideoSetting::GameFastGpuReadback);
+    if ((setting == NXVideoSetting::GameFastGpuReadback && accuracy != GpuAccuracy::High) ||
+        (setting == NXVideoSetting::GameBackgroundGpuReadbacks && !BackgroundGpuReadbacksSupported(api, reactive)) ||
+        (setting == NXVideoSetting::GameSkipReadbackWait && !SkipReadbackWaitSupported(api, reactive, background, accuracy, fastReadback)))
     {
         return;
     }
@@ -2046,12 +2051,20 @@ void MainWindow::UpdateStatusWidgets()
         const bool extreme = accuracy == static_cast<int>(GpuAccuracy::Extreme);
         const std::string label = extreme ? Tr("Extreme") : high ? Tr("High") : Tr("Normal");
         SetText("speed-settings-text", label);
+        const auto accuracyValue = static_cast<GpuAccuracy>(accuracy);
+        const auto api = static_cast<RendererBackend>(SettingsStore::GetInstance().GetInt(NXVideoSetting::GraphicsAPI));
+        const bool reactive = settings.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
         const bool background = settings.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
+        const bool fastReadback = settings.GetBool(NXVideoSetting::GameFastGpuReadback);
+        const bool backgroundSupported = BackgroundGpuReadbacksSupported(api, reactive);
+        const bool skipSupported = SkipReadbackWaitSupported(api, reactive, background, accuracyValue, fastReadback);
         bool tuned = accuracy != SettingsStore::GetInstance().GetDefaultInt(NXVideoSetting::SystemAccuracyLevel);
         for (const auto & speed : kSpeedSettings)
         {
-            const bool active = (speed.action != Action::ToggleFastGpuReadback || high) &&
-                                (speed.action != Action::ToggleSkipReadbackWait || background);
+            const bool active = speed.action == Action::ToggleFastGpuReadback     ? high
+                                : speed.action == Action::ToggleBackgroundReadbacks ? backgroundSupported
+                                : speed.action == Action::ToggleSkipReadbackWait    ? skipSupported
+                                                                                    : true;
             tuned = tuned || (active && settings.GetBool(speed.game) != SettingsStore::GetInstance().GetDefaultBool(speed.system));
         }
         if (Rml::Element * button = m_document->GetElementById("speed-settings"))
@@ -2374,17 +2387,25 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
         items.push_back(std::move(fastReadback));
         items.push_back(MenuItem::Separator());
         items.push_back(MenuItem::Heading(Tr("Speed hacks")));
+        const auto api = static_cast<RendererBackend>(SettingsStore::GetInstance().GetInt(NXVideoSetting::GraphicsAPI));
+        const bool reactive = store.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
+        const bool background = store.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
+        const bool fastReadbackOn = store.GetBool(NXVideoSetting::GameFastGpuReadback);
+        const bool backgroundSupported = BackgroundGpuReadbacksSupported(api, reactive);
+        const bool skipSupported = SkipReadbackWaitSupported(api, reactive, background, accuracy, fastReadbackOn);
         for (size_t i = 1; i < std::size(kSpeedSettings); i++)
         {
             auto item = check(kSpeedSettings[i]);
-            // Skipping readback waits only works on top of background readbacks: it shows as their option,
-            // off and locked without them
-            if (kSpeedSettings[i].action == Action::ToggleSkipReadbackWait)
+            if (kSpeedSettings[i].action == Action::ToggleBackgroundReadbacks)
             {
-                const bool background = store.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
+                item.enabled = backgroundSupported;
+                item.checked = item.checked && backgroundSupported;
+            }
+            else if (kSpeedSettings[i].action == Action::ToggleSkipReadbackWait)
+            {
                 item.indented = true;
-                item.enabled = background;
-                item.checked = item.checked && background;
+                item.enabled = skipSupported;
+                item.checked = item.checked && skipSupported;
             }
             items.push_back(std::move(item));
         }
