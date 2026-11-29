@@ -400,7 +400,7 @@ msgstr "Uniquement avec la précision Élevée. Bien plus rapide dans certains j
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Speed hacks"
-msgstr "Astuces de vitesse"
+msgstr "Hacks de vitesse"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "On, these settings can gain FPS, but can cause halos or corruption in some games. Turn one off in the settings of a game that shows it; some games have it off already."
@@ -416,7 +416,7 @@ msgstr "Peut faire gagner des FPS, mais peut causer des halos ou des corruptions
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needs Vulkan and reactive flushing. Off is exact: games wait for the GPU copies they will read. On, they go on while the GPU copies; some games read too early and see an old value. Query results stay protected either way."
-msgstr "Nécessite Vulkan et le vidage réactif. Désactivé, c'est exact : les jeux attendent les copies du GPU qu'ils liront. Activé, ils continuent pendant que le GPU copie ; certains jeux lisent trop tôt et voient une ancienne valeur. Les résultats de requêtes restent protégés dans les deux cas."
+msgstr "Nécessite Vulkan et le flush réactif. Désactivé, c'est exact : les jeux attendent les copies du GPU qu'ils liront. Activé, ils continuent pendant que le GPU copie ; certains jeux lisent trop tôt et voient une ancienne valeur. Les résultats de requêtes restent protégés dans les deux cas."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Untracked shader writes"
@@ -429,7 +429,7 @@ msgstr "Ne relit pas les tampons qu’un shader pourrait seulement écrire."
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Reactive flushing"
-msgstr "Vidage réactif"
+msgstr "Flush réactif"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Brings memory up to date when it is read."
@@ -3172,11 +3172,11 @@ msgstr "Très lisse et doux"
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Sharp upscaling, good for low resolutions"
-msgstr "Agrandissement net, idéal pour les basses résolutions"
+msgstr "Upscaling net, idéal pour les basses résolutions"
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "AMD FidelityFX upscaling. Sharpest, costs a little performance"
-msgstr "Agrandissement AMD FidelityFX. Le plus net, coûte un peu de performances"
+msgstr "Upscaling AMD FidelityFX. Le rendu le plus net, au prix d’un léger coût en performances"
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Fastest"
@@ -4105,7 +4105,7 @@ msgstr "ScaleForce rapide"
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Downscaling filter"
-msgstr "Filtre de réduction"
+msgstr "Filtre de downscaling"
 
 #: src/nxemu/ui/views/main_window.cpp
 #: src/nxemu/ui/views/scaling_filters.h
@@ -4120,7 +4120,7 @@ msgstr "Personnalisé"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Upscaling filter"
-msgstr "Filtre d’agrandissement"
+msgstr "Filtre d’upscaling"
 
 #: src/nxemu/ui/assets/main_window.rml
 msgid "Graphics profile"
@@ -4128,11 +4128,11 @@ msgstr "Profil graphique"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Upscaling"
-msgstr "Agrandissement"
+msgstr "Upscaling"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Downscaling"
-msgstr "Réduction"
+msgstr "Downscaling"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "First layer"
@@ -4521,7 +4521,7 @@ msgstr "Ralentit l’émulation. Si l’option est désactivée, NXEmu attend un
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needs Vulkan, reactive flushing, and background readbacks on x64. On, skips CPU read-fault waits on pending buffer and image downloads without delaying fences, while keeping store ordering, query results, and exact GPU readback synchronized."
-msgstr "Nécessite Vulkan, le vidage réactif et les relectures en arrière-plan sur x64. Une fois activé, ignore les attentes dues aux défauts de lecture du CPU lors de transferts de tampons ou d’images en cours, sans retarder les barrières de synchronisation. L’ordre des écritures, les résultats des requêtes et les relectures exactes du GPU restent synchronisés."
+msgstr "Nécessite Vulkan, le flush réactif et les relectures en arrière-plan sur x64. Une fois activé, ignore les attentes dues aux défauts de lecture du CPU lors de transferts de tampons ou d’images en cours, sans retarder les barrières de synchronisation. L’ordre des écritures, les résultats des requêtes et les relectures exactes du GPU restent synchronisés."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp

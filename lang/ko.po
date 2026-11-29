@@ -400,7 +400,7 @@ msgstr "정확도가 높음일 때만 사용할 수 있습니다. 높음의 그�
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Speed hacks"
-msgstr "속도 핵"
+msgstr "성능 튜닝"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "On, these settings can gain FPS, but can cause halos or corruption in some games. Turn one off in the settings of a game that shows it; some games have it off already."
@@ -4285,7 +4285,7 @@ msgstr "Catmull-Rom의 더 빠른 버전입니다. 대각선이 약간 다르게
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Downscaling filter"
-msgstr "축소 필터"
+msgstr "다운스케일링 필터"
 
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
@@ -4407,7 +4407,7 @@ msgstr "속도가 느려집니다. 끄면 NXEmu는 명령을 쓸 수 있는 셰�
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Skip pending readback waits"
-msgstr "대기 중인 GPU 읽기 완료를 기다리지 않기"
+msgstr "리드백이 끝날 때까지 기다리지 않기"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
@@ -4416,7 +4416,7 @@ msgstr "게임이 매 프레임 GPU 버퍼를 읽을 때 FPS가 높아질 수 �
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needs Vulkan, reactive flushing, and background readbacks on x64. On, skips CPU read-fault waits on pending buffer and image downloads without delaying fences, while keeping store ordering, query results, and exact GPU readback synchronized."
-msgstr "Vulkan, 반응형 플러시, x64에서의 백그라운드 GPU 읽기가 필요합니다. 켜면 펜스를 지연시키지 않고 처리 중인 버퍼와 이미지 다운로드에 대한 CPU 읽기 폴트 대기를 건너뜁니다. 쓰기 순서, 쿼리 결과 및 정확한 GPU 읽기의 동기화는 유지됩니다."
+msgstr "Vulkan, 반응형 플러시, x64에서의 백그라운드 리드백이 필요합니다. 켜면 펜스를 지연시키지 않고 처리 중인 버퍼와 이미지 다운로드에 대한 CPU 읽기 폴트 대기를 건너뜁니다. 쓰기 순서, 쿼리 결과 및 정확한 GPU 리드백의 동기화는 유지됩니다."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp

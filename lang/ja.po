@@ -4407,7 +4407,7 @@ msgstr "処理が遅くなります。オフの場合、NXEmu はコマンドを
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Skip pending readback waits"
-msgstr "保留中の読み戻しを待たない"
+msgstr "リードバックの完了を待たない"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
@@ -4416,7 +4416,7 @@ msgstr "ゲームが毎フレーム GPU バッファーを読み戻す場合に 
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needs Vulkan, reactive flushing, and background readbacks on x64. On, skips CPU read-fault waits on pending buffer and image downloads without delaying fences, while keeping store ordering, query results, and exact GPU readback synchronized."
-msgstr "Vulkan とリアクティブフラッシュが必要です。x64 ではバックグラウンド読み戻しも必要です。オンにすると、バッファーや画像の転送中に CPU の読み取りフォールトによる待ちを省略します。フェンスは遅延せず、書き込み順序、クエリー結果、正確な GPU 読み戻しの同期は維持されます。"
+msgstr "Vulkan とリアクティブフラッシュが必要です。x64 ではバックグラウンドでのリードバックも必要です。オンにすると、バッファーや画像の転送中に CPU の読み取りフォールトによる待ちを省略します。フェンスは遅延せず、書き込み順序、クエリー結果、正確な GPU リードバックの同期は維持されます。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp

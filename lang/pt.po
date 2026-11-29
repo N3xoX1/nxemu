@@ -400,7 +400,7 @@ msgstr "Só com precisão Alta. Muito mais rápido em alguns jogos, mantendo o d
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Speed hacks"
-msgstr "Truques de velocidade"
+msgstr "Hacks de desempenho"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "On, these settings can gain FPS, but can cause halos or corruption in some games. Turn one off in the settings of a game that shows it; some games have it off already."
