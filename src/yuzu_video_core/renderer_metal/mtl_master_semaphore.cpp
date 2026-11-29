@@ -169,6 +169,21 @@ void MasterSemaphore::Wait(u64 tick) {
     AdvanceGpuTick(tick);
 }
 
+bool MasterSemaphore::WaitFor(u64 tick, std::chrono::milliseconds timeout) {
+    if (IsFree(tick)) {
+        return true;
+    }
+    const u64 timeout_ms = timeout.count() > 0 ? static_cast<u64>(timeout.count()) : 0ULL;
+    if (timeout_ms == 0 || !event->waitUntilSignaledValue(tick, timeout_ms)) {
+        Refresh();
+        if (!IsFree(tick)) {
+            return false;
+        }
+    }
+    AdvanceGpuTick(tick);
+    return true;
+}
+
 void MasterSemaphore::SignalAndCommitMTL4(MTL4::CommandQueue* queue,
                                           MTL4::CommandBuffer* command_buffer, u64 host_tick,
                                           u64 carried_tick, SubmissionContents contents,

@@ -650,8 +650,12 @@ RasterizerDownloadArea VideoManager::HandleRasterizerDownload(const uint8_t * po
         if (area.startAddress <= address && end_address <= area.endAddress) [[likely]] {
             return;
         }
-        // Only query results keep the page read-cached: the wait above is enough
-        if (query_only || impl->m_gpuCore->IsReadCachedOnlyForQueryResults(address, size)) {
+        // Only query results kept the page read-cached: once the wait above resolves them
+        // (read-cached count drops to 0) or if only query results still hold it, no buffer/texture
+        // download is needed. Re-checking IsRegionReadCached closes the race where another cache
+        // adds a read-cached region while waiting.
+        if ((query_only && !impl->m_host1x->MemoryManager().IsRegionReadCached(address, size)) ||
+            impl->m_gpuCore->IsReadCachedOnlyForQueryResults(address, size)) {
             return;
         }
         area = impl->m_gpuCore->OnCPURead(address, size);

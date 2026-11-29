@@ -1030,14 +1030,15 @@ bool GPU::AwaitPendingResult(DAddr addr, u64 size, bool kick)
 
 void GPU::WaitPendingResults(DAddr addr, u64 size)
 {
+    // Bounded: the GPU thread can be blocked on a semaphore this CPU core releases,
+    // or a backend's inline wait may hit its timeout if the host GPU stalls.
+    constexpr std::chrono::milliseconds max_wait{100};
+    const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
     if (!impl->AwaitPendingResult(addr, size, true))
     {
         return;
     }
-    // Bounded: the GPU thread can be blocked on a semaphore this CPU core releases
-    constexpr std::chrono::milliseconds max_wait{100};
-    const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
-    while (impl->AwaitPendingResult(addr, size, false))
+    while (true)
     {
         if (std::chrono::steady_clock::now() - started >= max_wait)
         {
@@ -1045,6 +1046,10 @@ void GPU::WaitPendingResults(DAddr addr, u64 size)
             return;
         }
         std::this_thread::yield();
+        if (!impl->AwaitPendingResult(addr, size, false))
+        {
+            return;
+        }
     }
 }
 

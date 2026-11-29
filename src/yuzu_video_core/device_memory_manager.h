@@ -152,6 +152,17 @@ public:
         }
         return true;
     }
+    /// Lock-free: true when any page of the region is read-cached by at least one cache
+    [[nodiscard]] bool IsRegionReadCached(DAddr addr, size_t size) const {
+        const size_t page_end = (addr + size + page_size - 1) >> page_bits;
+        for (size_t page = addr >> page_bits; page < page_end; ++page) {
+            if (read_cached_pages->at(page >> subentries_shift).Count(page).load(
+                    std::memory_order_acquire) != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
     void UpdatePagesWriteProtectedCount(DAddr addr, uint64_t size, s32 delta);
     // Pages holding bytes the GPU wrote stay cached and write protected, even once a CPU write
     // untracked them: every later CPU write there is reported exactly, never as a coarse write.

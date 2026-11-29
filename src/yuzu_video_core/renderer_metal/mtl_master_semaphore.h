@@ -117,6 +117,10 @@ public:
     /// Blocks until the GPU reaches @p tick.
     void Wait(u64 tick);
 
+    /// Blocks up to @p timeout until the GPU reaches @p tick. Returns true if @p tick
+    /// has completed, false on timeout.
+    [[nodiscard]] bool WaitFor(u64 tick, std::chrono::milliseconds timeout);
+
     /// Closes @p command_buffer, commits it (optionally preceded by @p upload_buffer
     /// in the same queue commit), and signals @p host_tick after it.
     /// @p carried_tick is a tick that never got a command buffer of its own and

@@ -5969,10 +5969,14 @@ bool RasterizerMetal::HasPendingResult(DAddr addr, u64 size) {
     if (tick == 0) {
         return false;
     }
-    // Wait directly on Metal's completion semaphore (flushing only if this tick is still
-    // unsubmitted) and resolve immediately, avoiding a GPU-thread RequestSyncOperation +
-    // fence-thread round-trip and CPU yield spin.
-    m_scheduler.Wait(tick);
+    // Only wait inline when the query's tick is already submitted (never flush from a CPU
+    // thread mid-render-pass, which could split a counting pass and overwrite visibility slots).
+    // When unsubmitted, return true so AwaitPendingResult kicks SignalReference() at a clean
+    // GPU command boundary; the subsequent poll then waits directly on Metal's semaphore.
+    constexpr std::chrono::milliseconds MAX_INLINE_WAIT{100};
+    if (!m_scheduler.TryWaitSubmitted(tick, MAX_INLINE_WAIT)) {
+        return true;
+    }
     ResolveOcclusionQueries(false);
     return PendingOcclusionTickAt(addr, size) != 0;
 }

@@ -3288,13 +3288,16 @@ bool Memory::NceTrackReads(uint64_t vaddr)
     // and an emulated load reads guest memory directly. Wait for a result the load reads.
     if (!host_ready)
     {
+        const auto started = std::chrono::steady_clock::now();
         if (impl->AwaitPendingResult(vaddr, sizeof(u64), true))
         {
-            const auto started = std::chrono::steady_clock::now();
-            while (impl->AwaitPendingResult(vaddr, sizeof(u64), false) &&
-                   std::chrono::steady_clock::now() - started < std::chrono::milliseconds(100))
+            while (std::chrono::steady_clock::now() - started < std::chrono::milliseconds(100))
             {
                 std::this_thread::yield();
+                if (!impl->AwaitPendingResult(vaddr, sizeof(u64), false))
+                {
+                    break;
+                }
             }
             impl->DownloadNceHostPage(vaddr);
         }

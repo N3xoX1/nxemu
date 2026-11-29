@@ -161,6 +161,8 @@ public:
     virtual bool CommitReadbacksForEarlySignal() { return true; }
 
     /// True when a query result in the region is not written to guest memory yet.
+    /// Backends (such as Metal) may perform a bounded wait on already-submitted GPU work
+    /// and resolve ready results inline before returning.
     virtual bool HasPendingResult(DAddr addr, u64 size) { return false; }
 
     /// Append the ranges of a region holding pending query results that the GPU already
