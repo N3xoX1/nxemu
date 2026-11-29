@@ -5738,7 +5738,7 @@ void RasterizerMetal::Query(GPUVAddr gpu_addr, VideoCommon::QueryType type,
                 break;
             }
             const bool protect_result =
-                device_addr != 0 && m_device_memory.ProtectsReadCachedPages();
+                device_addr != 0 && m_device_memory.ProtectsQueryResults();
             // Serialize with ResolveOcclusionQueries (same lock order: resolve_mutex ->
             // occlusion_mutex -> ProtectResult) so a fast GPU completion cannot retire the
             // query and call ProtectResult(-1) before ProtectResult(+1) runs.
@@ -5924,7 +5924,8 @@ u64 RasterizerMetal::ComputeWriteEpoch() {
 }
 
 bool RasterizerMetal::AwaitsProtectedDownload(DAddr addr, u64 size) {
-    return m_buffer_cache.AwaitsProtectedDownload(addr, size) ||
+    return (!Settings::IsReadbackWaitSkipped() &&
+            m_buffer_cache.AwaitsProtectedDownload(addr, size)) ||
            m_protected_result_pages.Any(addr, size);
 }
 
@@ -5942,7 +5943,7 @@ u64 RasterizerMetal::PendingOcclusionTickAt(DAddr addr, u64 size) {
     if (m_pending_occlusion_count.load(std::memory_order_acquire) == 0) {
         return 0;
     }
-    if (m_device_memory.ProtectsReadCachedPages() && !m_protected_result_pages.Any(addr, size)) {
+    if (m_device_memory.ProtectsQueryResults() && !m_protected_result_pages.Any(addr, size)) {
         return 0;
     }
     u64 tick = 0;
@@ -5964,6 +5965,19 @@ bool RasterizerMetal::HasPendingResult(DAddr addr, u64 size) {
     if (!m_protected_result_pages.Any(addr, size)) {
         return false;
     }
+    const u64 tick = PendingOcclusionTickAt(addr, size);
+    if (tick == 0) {
+        return false;
+    }
+    // Only wait inline when the query's tick is already submitted (never flush from a CPU
+    // thread mid-render-pass, which could split a counting pass and overwrite visibility slots).
+    // When unsubmitted, return true so AwaitPendingResult kicks SignalReference() at a clean
+    // GPU command boundary; the subsequent poll then waits directly on Metal's semaphore.
+    constexpr std::chrono::milliseconds MAX_INLINE_WAIT{100};
+    if (!m_scheduler.TryWaitSubmitted(tick, MAX_INLINE_WAIT)) {
+        return true;
+    }
+    ResolveOcclusionQueries(false);
     return PendingOcclusionTickAt(addr, size) != 0;
 }
 
@@ -5976,6 +5990,8 @@ void RasterizerMetal::ProtectResult(DAddr addr, u64 size, s32 delta) {
     // For delta > 0, set m_protected_result_pages BEFORE applying PROT_NONE so a faulting
     // guest CPU never observes PROT_NONE while HasPendingResult/PendingOcclusionTickAt is false.
     // For delta < 0, clear m_protected_result_pages before releasing PROT_NONE.
+    // Only update host page protections on 0 <-> 1 count transitions per 4 KiB page.
+    boost::container::small_vector<u64, 4> transitioned_pages;
     {
         std::scoped_lock lock{m_protected_result_mutex};
         const u64 end = Common::AlignUp(addr + size, PageBits::PAGE_SIZE);
@@ -5984,6 +6000,7 @@ void RasterizerMetal::ProtectResult(DAddr addr, u64 size, s32 delta) {
             if (delta > 0) {
                 if (m_protected_result_counts[page]++ == 0) {
                     m_protected_result_pages.Set(page, PageBits::PAGE_SIZE);
+                    transitioned_pages.push_back(page);
                 }
                 continue;
             }
@@ -5991,10 +6008,14 @@ void RasterizerMetal::ProtectResult(DAddr addr, u64 size, s32 delta) {
             if (it != m_protected_result_counts.end() && --it->second == 0) {
                 m_protected_result_counts.erase(it);
                 m_protected_result_pages.Clear(page, PageBits::PAGE_SIZE);
+                transitioned_pages.push_back(page);
             }
         }
     }
-    m_device_memory.UpdatePagesReadCachedCount(addr, size, delta > 0 ? 1 : -1);
+    const s32 page_delta = delta > 0 ? 1 : -1;
+    for (const u64 page : transitioned_pages) {
+        m_device_memory.UpdatePagesReadCachedCount(page, PageBits::PAGE_SIZE, page_delta);
+    }
 }
 
 bool RasterizerMetal::CommitReadbacksForEarlySignal() {
@@ -6022,7 +6043,9 @@ VideoCore::SharedPageAccess RasterizerMetal::ObserveSharedPage(DAddr addr, u64 s
             if (!m_buffer_cache.IsGpuModifiedRegionProtected(addr, size)) {
                 return VideoCore::SharedPageAccess::Flush;
             }
-            deferred = true;
+            if (!Settings::IsReadbackWaitSkipped()) {
+                deferred = true;
+            }
         }
     }
     std::scoped_lock lock{m_texture_cache.mutex};

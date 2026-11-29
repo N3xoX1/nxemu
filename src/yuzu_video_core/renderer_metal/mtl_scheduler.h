@@ -341,6 +341,11 @@ public:
     /// Blocks until the GPU reaches @p tick, flushing first if it hasn't been submitted yet.
     void Wait(u64 tick);
 
+    /// Waits up to @p timeout for @p tick ONLY if it has already been submitted (never calls
+    /// Flush()). Safe to call from guest CPU threads without splitting an in-flight render pass.
+    /// Returns true once @p tick is free, or false if @p tick is unsubmitted or timed out.
+    [[nodiscard]] bool TryWaitSubmitted(u64 tick, std::chrono::milliseconds timeout);
+
     /// Metal 4 command buffers do NOT retain the resources their commands touch, so anything
     /// transient a recorded command refers to is a UAF without this.
     void KeepAlive(NS::Object* object, const MTL::Allocation* allocation = nullptr);

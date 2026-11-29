@@ -676,9 +676,13 @@ u64 Scheduler::FlushLocked(std::unique_lock<std::mutex>& lock,
         } else {
             // We claimed a tick with nothing to attach it to. Leaving it strands
             // every later Wait on a value nothing signals.
-            pending_signal_tick.store(
-                std::max(pending_signal_tick.load(std::memory_order_relaxed), signal_tick),
-                std::memory_order_release);
+            {
+                std::scoped_lock commit_lock{commit_mutex};
+                pending_signal_tick.store(
+                    std::max(pending_signal_tick.load(std::memory_order_relaxed), signal_tick),
+                    std::memory_order_release);
+            }
+            commit_cv.notify_all();
             LOG_WARNING(Render_Metal,
                         "No Metal 4 command buffer for tick {}; folding it into the next",
                         signal_tick);
@@ -786,6 +790,39 @@ void Scheduler::Wait(u64 tick) {
     }
     WaitCommitted(tick);
     master_semaphore->Wait(tick);
+}
+
+bool Scheduler::TryWaitSubmitted(u64 tick, std::chrono::milliseconds timeout) {
+    if (tick == 0 || master_semaphore->IsFree(tick)) {
+        return true;
+    }
+    // Never call Flush() from here: callers may run on a guest CPU thread while the
+    // GPU thread is recording a render pass (splitting it would overwrite occlusion slots
+    // and force TBDR attachment store/reload).
+    if (tick >= master_semaphore->CurrentTick()) {
+        return false;
+    }
+    if (committed_tick.load(std::memory_order_acquire) < tick) {
+        if (pending_signal_tick.load(std::memory_order_acquire) >= tick) {
+            return false;
+        }
+        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        std::unique_lock lock{commit_mutex};
+        const bool ready = commit_cv.wait_until(lock, deadline, [this, tick] {
+            return committed_tick.load(std::memory_order_acquire) >= tick ||
+                   pending_signal_tick.load(std::memory_order_acquire) >= tick ||
+                   worker_thread.get_stop_token().stop_requested();
+        });
+        if (!ready || committed_tick.load(std::memory_order_acquire) < tick) {
+            return false;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            return master_semaphore->IsFree(tick);
+        }
+        timeout = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
+    }
+    return master_semaphore->WaitFor(tick, timeout);
 }
 
 void Scheduler::KeepAlive(NS::Object* object, const MTL::Allocation* allocation) {

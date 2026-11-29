@@ -639,6 +639,8 @@ RasterizerDownloadArea VideoManager::HandleRasterizerDownload(const uint8_t * po
                     area.deferred || deferred};
             return;
         }
+        // Check before WaitPendingResults clears the query-only protection bit
+        const bool query_only = impl->m_gpuCore->IsReadCachedOnlyForQueryResults(address, size);
         // Fast readback publishes a query payload before the earlier results are written
         impl->m_gpuCore->WaitPendingResults(address, size);
         // Buffer flush areas are preemptive: OnCPURead below won't wait for their downloads
@@ -648,8 +650,12 @@ RasterizerDownloadArea VideoManager::HandleRasterizerDownload(const uint8_t * po
         if (area.startAddress <= address && end_address <= area.endAddress) [[likely]] {
             return;
         }
-        // Only query results keep the page read-cached: the wait above is enough
-        if (impl->m_gpuCore->IsReadCachedOnlyForQueryResults(address, size)) {
+        // Only query results kept the page read-cached: once the wait above resolves them
+        // (read-cached count drops to 0) or if only query results still hold it, no buffer/texture
+        // download is needed. Re-checking IsRegionReadCached closes the race where another cache
+        // adds a read-cached region while waiting.
+        if ((query_only && !impl->m_host1x->MemoryManager().IsRegionReadCached(address, size)) ||
+            impl->m_gpuCore->IsReadCachedOnlyForQueryResults(address, size)) {
             return;
         }
         area = impl->m_gpuCore->OnCPURead(address, size);
@@ -657,7 +663,7 @@ RasterizerDownloadArea VideoManager::HandleRasterizerDownload(const uint8_t * po
     return area;
 }
 
-void VideoManager::HandleRasterizerWrite(const uint8_t * pointer, uint64_t size, uint64_t * last_page, RasterizerDirtyCollect collect, void * user_data)
+void VideoManager::HandleRasterizerWrite(const uint8_t * pointer, uint64_t size, uint64_t * last_page, RasterizerDirtyCollect collect, void * user_data, bool wait_protected_downloads)
 {
     if (impl == nullptr || impl->m_gpuCore == nullptr || impl->m_host1x == nullptr || pointer == nullptr || size == 0)
     {
@@ -668,8 +674,13 @@ void VideoManager::HandleRasterizerWrite(const uint8_t * pointer, uint64_t size,
     impl->m_host1x->MemoryManager().ApplyOpOnPointer(pointer, scratch, [&](DAddr address) {
         const uint64_t subaddress = address >> page_bits;
         // A fence may signal before a download it protects is published: a store must land
-        // after the publication, which would otherwise copy the older GPU data over it
-        impl->m_gpuCore->WaitProtectedBufferDownloads(address, size);
+        // after the publication, which would otherwise copy the older GPU data over it.
+        // Deferred NCE write flushes already keep the CPU store protected by nce_flushing
+        // snapshots until GatherGPUDirtyMemory cancels overlapping downloads under cache mutexes.
+        if (wait_protected_downloads)
+        {
+            impl->m_gpuCore->WaitProtectedBufferDownloads(address, size);
+        }
         impl->m_gpuCore->WaitInPlaceReads(address, size);
         // Only query results keep the page cached: no cache tracks the write
         if (impl->m_gpuCore->IsCachedOnlyForQueryResults(address, size))
