@@ -1783,10 +1783,13 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
             shader_notify.MarkShaderComplete();
         } else {
             // A background worker claimed it first: it runs at Utility QoS, which a draw that
-            // cannot be skipped must not wait behind.
-            const ScopedQosBoost boost{job->builder.load(std::memory_order_relaxed)};
+            // cannot be skipped must not wait behind. Check job->done first so a completed
+            // worker is not boosted unnecessarily while running a later background task.
             std::unique_lock lock{job->mutex};
-            job->cv.wait(lock, [&job] { return job->done; });
+            if (!job->done) {
+                const ScopedQosBoost boost{job->builder.load(std::memory_order_relaxed)};
+                job->cv.wait(lock, [&job] { return job->done; });
+            }
         }
         FinishPendingGraphics(pending_key);
         GraphicsPipelineCacheKey normalized = graphics_key;
