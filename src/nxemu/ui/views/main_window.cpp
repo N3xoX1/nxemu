@@ -2046,10 +2046,13 @@ void MainWindow::UpdateStatusWidgets()
         const bool extreme = accuracy == static_cast<int>(GpuAccuracy::Extreme);
         const std::string label = extreme ? Tr("Extreme") : high ? Tr("High") : Tr("Normal");
         SetText("speed-settings-text", label);
+        const bool background = settings.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
         bool tuned = accuracy != SettingsStore::GetInstance().GetDefaultInt(NXVideoSetting::SystemAccuracyLevel);
         for (const auto & speed : kSpeedSettings)
         {
-            tuned = tuned || settings.GetBool(speed.game) != SettingsStore::GetInstance().GetDefaultBool(speed.system);
+            const bool active = (speed.action != Action::ToggleFastGpuReadback || high) &&
+                                (speed.action != Action::ToggleSkipReadbackWait || background);
+            tuned = tuned || (active && settings.GetBool(speed.game) != SettingsStore::GetInstance().GetDefaultBool(speed.system));
         }
         if (Rml::Element * button = m_document->GetElementById("speed-settings"))
         {
