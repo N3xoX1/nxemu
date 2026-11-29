@@ -639,6 +639,8 @@ RasterizerDownloadArea VideoManager::HandleRasterizerDownload(const uint8_t * po
                     area.deferred || deferred};
             return;
         }
+        // Check before WaitPendingResults clears the query-only protection bit
+        const bool query_only = impl->m_gpuCore->IsReadCachedOnlyForQueryResults(address, size);
         // Fast readback publishes a query payload before the earlier results are written
         impl->m_gpuCore->WaitPendingResults(address, size);
         // Buffer flush areas are preemptive: OnCPURead below won't wait for their downloads
@@ -649,7 +651,7 @@ RasterizerDownloadArea VideoManager::HandleRasterizerDownload(const uint8_t * po
             return;
         }
         // Only query results keep the page read-cached: the wait above is enough
-        if (impl->m_gpuCore->IsReadCachedOnlyForQueryResults(address, size)) {
+        if (query_only || impl->m_gpuCore->IsReadCachedOnlyForQueryResults(address, size)) {
             return;
         }
         area = impl->m_gpuCore->OnCPURead(address, size);
