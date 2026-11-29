@@ -14,6 +14,7 @@ public:
 
     ISystemloader * CreateSystemLoader(ISystemModules & modules) const;
     void DestroySystemLoader(ISystemloader * loader) const;
+    IRomInfo * CachedGameInfo(const char * path) const;
 
 protected:
     void UnloadModule(void);
@@ -30,4 +31,5 @@ private:
 
     tyCreateSystemLoader m_createSystemLoader;
     tyDestroySystemLoader m_destroySystemLoader;
+    decltype(&::CachedGameInfo) m_cachedGameInfo = nullptr;
 };

@@ -731,6 +731,57 @@ GameListCache::~GameListCache()
 {
 }
 
+IRomInfo * GameListCache::Lookup(const std::string & path)
+{
+    // A full scan holds its cache lock while reading games. In that case use
+    // the last snapshot on disk so the launch can proceed independently.
+    std::unique_lock<std::mutex> lock(m_scanMutex, std::try_to_lock);
+    GameListCache snapshot(m_systemloader);
+    GameListCache & cache = lock.owns_lock() ? *this : snapshot;
+    if (!cache.m_loaded)
+    {
+        cache.Load();
+        cache.m_loaded = true;
+    }
+
+    const std::string normalized = Common::FS::NormalizeLocalPath(path);
+    auto game = cache.m_gameFiles.find(path);
+    if (game == cache.m_gameFiles.end())
+    {
+        game = std::find_if(cache.m_gameFiles.begin(), cache.m_gameFiles.end(), [&normalized](const auto & entry) {
+            return Common::FS::NormalizeLocalPath(entry.first) == normalized;
+        });
+    }
+    if (game == cache.m_gameFiles.end() || game->second.programs.empty())
+    {
+        return nullptr;
+    }
+
+    const std::filesystem::path file{Common::FS::ToU8String(normalized)};
+    std::error_code error;
+    FileStamp stamp;
+    stamp.size = std::filesystem::file_size(file, error);
+    if (error)
+    {
+        return nullptr;
+    }
+    stamp.modifiedTime = std::filesystem::last_write_time(file, error).time_since_epoch().count();
+    if (error)
+    {
+        return nullptr;
+    }
+    if (Loader::LooseFS::IsExeFSMain(file))
+    {
+        stamp.modifiedTime ^= static_cast<int64_t>(LooseSidecarFingerprint(file));
+    }
+    if (!(game->second.stamp == stamp))
+    {
+        return nullptr;
+    }
+
+    return new CachedRomInfo(m_systemloader, path, EffectiveMetadata(game->second.programs.front()));
+}
+
 bool GameListCache::Scan(const std::vector<GameDirectory> & gameDirs, IGameListScanCallback & callback)
 {
     std::lock_guard<std::mutex> lock(m_scanMutex);
@@ -1342,7 +1393,7 @@ void GameListCache::ReportGame(const std::string & path, GameFileRecord & record
     }
 }
 
-void GameListCache::ReportProgram(const std::string & path, ProgramRecord & program, bool changed, IGameListScanCallback & callback)
+const std::shared_ptr<const CachedGameMetadata> & GameListCache::EffectiveMetadata(ProgramRecord & program)
 {
     if (!program.effective)
     {
@@ -1364,17 +1415,28 @@ void GameListCache::ReportProgram(const std::string & path, ProgramRecord & prog
         }
         program.effective = std::move(effective);
     }
-    callback.GameFound(path.c_str(), new CachedRomInfo(m_systemloader, path, program.effective), changed);
+    return program.effective;
+}
+
+void GameListCache::ReportProgram(const std::string & path, ProgramRecord & program, bool changed, IGameListScanCallback & callback)
+{
+    callback.GameFound(path.c_str(), new CachedRomInfo(m_systemloader, path, EffectiveMetadata(program)), changed);
 }
 
 void GameListCache::Load()
 {
-    std::ifstream stream(CacheFilePath(), std::ios::binary);
-    if (!stream)
+    std::ifstream stream(CacheFilePath(), std::ios::binary | std::ios::ate);
+    const std::streamoff size = stream.tellg();
+    if (size <= 0)
     {
         return;
     }
-    const std::vector<uint8_t> data((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+    std::vector<uint8_t> data(static_cast<size_t>(size));
+    stream.seekg(0);
+    if (!stream.read(reinterpret_cast<char *>(data.data()), size))
+    {
+        return;
+    }
 
     CacheReader reader(data);
     if (reader.U32() != CacheMagic || reader.U32() != CacheVersion)

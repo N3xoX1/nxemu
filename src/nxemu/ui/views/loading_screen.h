@@ -21,7 +21,7 @@ public:
 
     void Reset();
     bool HasGame() const { return m_hasGame; }
-    void Announce(const std::string & title, const std::string & iconSource);
+    void Announce(const std::string & title, const std::string & iconSource, std::vector<uint8_t> cachedIcon = {});
     bool KeepLibraryIcon(const std::string & iconSource);
     void SetGame(IRomInfo & info);
     void Update();

@@ -419,6 +419,11 @@ IRomInfo * Systemloader::LoadedRomInfo()
     return info.release();
 }
 
+IRomInfo * Systemloader::CachedGameInfo(const char * path)
+{
+    return path != nullptr && *path != '\0' ? impl->m_gameListCache.Lookup(path) : nullptr;
+}
+
 bool Systemloader::ScanGameList(const char * const * gameDirs, const bool * scanSubfolders, uint32_t gameDirCount, IGameListScanCallback & callback)
 {
     std::vector<GameDirectory> dirs;

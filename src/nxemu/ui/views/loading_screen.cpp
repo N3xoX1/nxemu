@@ -62,12 +62,16 @@ void LoadingScreen::Reset()
     SetText("loading-eta", "");
 }
 
-void LoadingScreen::Announce(const std::string & title, const std::string & iconSource)
+void LoadingScreen::Announce(const std::string & title, const std::string & iconSource, std::vector<uint8_t> cachedIcon)
 {
     Reset();
     m_title = title;
     m_announcedTick = SettingsStore::GetInstance().GetInt(NXCoreSetting::DiskCacheLoadTick);
-    if (Rml::Element * image = m_panel->GetElementById("loading-icon"); image != nullptr && !iconSource.empty())
+    if (iconSource.empty())
+    {
+        SetImage("loading-icon", std::move(cachedIcon));
+    }
+    else if (Rml::Element * image = m_panel->GetElementById("loading-icon"))
     {
         image->SetAttribute("src", iconSource);
         image->SetClass("shown", true);
@@ -155,13 +159,13 @@ void LoadingScreen::Update()
         {
             m_offerContinue = true;
         }
-        else if (elapsed >= kPaceLook)
+        else if (elapsed >= kPaceLook && built > 0 && total > m_buildStartCount)
         {
-            // Nothing built yet in that time is slow enough too
-            m_offerContinue = built <= 0 || elapsed * (total - m_buildStartCount) / built >= kOfferFrom;
+            const double completed = static_cast<double>(built) / (total - m_buildStartCount);
+            m_offerContinue = elapsed >= kOfferFrom * completed;
         }
     }
-    const int continueAfter = std::min(kContinueAfter, total / 4);
+    const int continueAfter = std::clamp(total / 4, 1, kContinueAfter);
     m_canContinue = building && m_offerContinue && current >= continueAfter;
     if (Rml::Element * button = m_panel->GetElementById("loading-continue"))
     {

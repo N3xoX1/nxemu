@@ -2012,9 +2012,14 @@ img[data-icon]
 }
 
 /* Game-provided logos expect a black background in either interface theme. */
+#program-transition-panel,
 #loading-panel
 {
     background-color: #000000;
+}
+
+#loading-panel
+{
     color: #e6ebf2;
 }
 
@@ -2059,7 +2064,7 @@ img[data-icon]
     bottom: 16dp;
 }
 
-/* The icon keeps its place, an empty frame until it is known, so the box beside it never moves. */
+/* Hide the icon until it has a source while keeping its space in the layout. */
 #loading-panel #loading-icon
 {
     display: block;
@@ -2068,12 +2073,12 @@ img[data-icon]
     height: 256dp;
     margin-right: 28dp;
     border-radius: 8dp;
-    background-color: #0e1524;
+    visibility: hidden;
 }
 
 #loading-panel #loading-icon.shown
 {
-    background-color: transparent;
+    visibility: visible;
 }
 
 /* A fixed width: longer texts must not move the icon. They are cut, never wider. */

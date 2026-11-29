@@ -444,3 +444,5 @@ nxinterface ISystemloader
 
 EXPORT ISystemloader * CALL CreateSystemLoader(ISystemModules & modules);
 EXPORT void CALL DestroySystemLoader(ISystemloader * systemloader);
+// Optional loader export. Returns only cached metadata and never opens the game.
+EXPORT IRomInfo * CALL CachedGameInfo(const char * utf8Path);

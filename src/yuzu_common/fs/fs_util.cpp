@@ -36,4 +36,19 @@ std::string PathToUTF8String(const std::filesystem::path& path) {
     return ToUTF8String(path.u8string());
 }
 
+std::string NormalizeLocalPath(std::string_view utf8_path) {
+    if (utf8_path.empty()) {
+        return {};
+    }
+    std::filesystem::path path{ToU8String(utf8_path)};
+    if (!path.is_absolute()) {
+        std::error_code error;
+        const std::filesystem::path absolute = std::filesystem::absolute(path, error);
+        if (!error) {
+            path = absolute;
+        }
+    }
+    return ToUTF8String(path.lexically_normal().generic_u8string());
+}
+
 } // namespace Common::FS

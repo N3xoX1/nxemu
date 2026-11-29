@@ -27,7 +27,7 @@ public:
 
     void Clear();
     void ShowGame(const std::string & title, const std::string & iconSource, const GameHeader & header);
-    // Puts the title ID back once "Copied" has been shown long enough
+    // Clears the clipboard confirmation after its display interval.
     void Update();
     void ShowDetails(const GameDetails * details, bool locked, bool canConfigure);
 

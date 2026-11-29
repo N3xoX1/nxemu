@@ -33,12 +33,11 @@ GameDetailsPanel::GameDetailsPanel(Rml::Element * panel, std::function<void(size
     m_panel(panel)
 {
     UiEvents::Listen(m_panel->GetElementById("details-id"), "click", [this](Rml::Event & event) {
-        if (m_titleId.empty())
+        if (m_titleId.empty() || !SDL_SetClipboardText(m_titleId.c_str()))
         {
             return;
         }
         constexpr uint64_t kCopiedMs = 1500;
-        SDL_SetClipboardText(m_titleId.c_str());
         m_idCopiedUntil = SDL_GetTicks() + kCopiedMs;
         event.GetCurrentElement()->SetClass("copied", true);
     });
@@ -115,9 +114,14 @@ void GameDetailsPanel::ShowGame(const std::string & title, const std::string & i
         }
     }
     SetRml("details-badges", rml);
-    m_titleId = header.titleId;
     if (Rml::Element * id = m_panel->GetElementById("details-id"))
     {
+        if (m_titleId != header.titleId)
+        {
+            m_titleId = header.titleId;
+            m_idCopiedUntil = 0;
+            id->SetClass("copied", false);
+        }
         id->SetClass("shown", !m_titleId.empty());
         // Copied: the check takes the place of "ID", so the chip keeps its width
         SetRml("details-id", "<div class=\"id-label\">ID</div><img class=\"id-check\" src=\"images/check.png\"/><div class=\"id-value\">" +

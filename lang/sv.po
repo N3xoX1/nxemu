@@ -143,27 +143,15 @@ msgid "Applets"
 msgstr "Appletar"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Picture"
-msgstr "Bild"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Anti-aliasing"
 msgstr "Kantutjämning"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Smooths jagged edges."
-msgstr "Jämnar ut taggiga kanter."
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Anisotropic filtering"
 msgstr "Anisotropisk filtrering"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Keeps textures sharp seen at a slant."
-msgstr "Håller texturer skarpa när de ses från sned vinkel."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
@@ -231,14 +219,6 @@ msgstr "Spela in shaderrecept"
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needed to export a shader profile of what you played. Off saves a little work."
 msgstr "Behövs för att exportera en shaderprofil av det du har spelat. Av sparar lite arbete."
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Build shaders in the background"
-msgstr "Bygg shaderprogram i bakgrunden"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Less stutter; things can show late. A hack."
-msgstr "Mindre hackande, men saker kan visas för sent. En tillfällig lösning."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
@@ -473,10 +453,6 @@ msgid "Skips reading back buffers a shader only might write."
 msgstr "Hoppar över återläsning av buffertar som en shader bara kanske skriver."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Fixes games that fill such buffers while the chip uses them. A game that reads one back can see an old value."
-msgstr "Rättar spel som fyller sådana buffertar medan kretsen använder dem. Ett spel som läser tillbaka en kan se ett gammalt värde."
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Reactive flushing"
 msgstr "Reaktiv tömning"
@@ -488,14 +464,6 @@ msgstr "Uppdaterar minnet när det läses."
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "More exact than guessing ahead when it will be read."
 msgstr "Mer exakt än att i förväg gissa när det kommer att läsas."
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Barrier feedback loops"
-msgstr "Återkopplingsloopar för barriärer"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Draws transparent things right in some games."
-msgstr "Ritar genomskinliga föremål korrekt i vissa spel."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Fast GPU time"
@@ -962,14 +930,6 @@ msgid "Resolution"
 msgstr "Upplösning"
 
 #: src/nxemu/ui/assets/general_dialog.rml
-msgid "Window filter"
-msgstr "Fönsterfilter"
-
-#: src/nxemu/ui/assets/general_dialog.rml
-msgid "How the picture is fitted to the window."
-msgstr "Hur bilden anpassas till fönstret."
-
-#: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Makes the picture sharper when using FSR. Set to 0% to turn it off."
 msgstr "Gör bilden skarpare med FSR. Ställ in på 0 % för att stänga av."
@@ -1189,10 +1149,6 @@ msgid "Saves"
 msgstr "Sparfiler"
 
 #: src/nxemu/ui/assets/main_window.rml
-msgid "Cache"
-msgstr "Cache"
-
-#: src/nxemu/ui/assets/main_window.rml
 #: src/nxemu/ui/views/game_details_panel.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Mods"
@@ -1212,10 +1168,6 @@ msgstr "Läser in"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Paused"
 msgstr "Pausad"
-
-#: src/nxemu/ui/assets/main_window.rml
-msgid "Console mode: on the television (1080p), or handheld (720p)"
-msgstr "Konsolläge: på tv:n (1080p) eller handhållet (720p)"
 
 #: src/nxemu/ui/assets/main_window.rml
 msgid "Game image resolution before display scaling"
@@ -1642,39 +1594,9 @@ msgid "None"
 msgstr "Ingen"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "The picture as the game draws it."
-msgstr "Bilden som spelet ritar den."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Light work, a little blur. The steadier picture at low resolutions."
-msgstr ""
-"Lätt belastning och lite oskärpa. Ger en stabilare bild vid låga "
-"upplösningar."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "The best picture, for more work."
-msgstr "Bäst bild med högre belastning."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Automatic"
 msgstr "Automatiskt"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Follows the resolution chosen."
-msgstr "Följer den valda upplösningen."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "As the game asks"
-msgstr "Enligt spelets begäran"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "What the console would do."
-msgstr "Det som konsolen skulle göra."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "The sharpest. Light work for most graphics devices."
-msgstr "Skarpast. Lätt belastning för de flesta grafikenheter."
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
@@ -1836,14 +1758,6 @@ msgid "Faster, and some games break."
 msgstr "Snabbare, men vissa spel fungerar inte."
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Paranoid"
-msgstr "Paranoid"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Very slow: to look for a fault."
-msgstr "Mycket långsamt: för felsökning."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "4 GB"
 msgstr "4 GB"
 
@@ -1918,10 +1832,6 @@ msgid "Games play on the default of the computer until it is back."
 msgstr ""
 "Spel använder datorns standardenhet för uppspelning tills den åter är "
 "ansluten."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Stereo"
-msgstr "Stereo"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "A shortcut is a function key, or a key with %1 or Alt."
@@ -2303,26 +2213,6 @@ msgid "Settings for this game only"
 msgstr "Inställningar endast för det här spelet"
 
 #: src/nxemu/ui/views/game_details_panel.cpp
-msgid "This game has not saved anything yet"
-msgstr "Det här spelet har inte sparat något ännu"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
-msgid "Opens the folder this game saves in"
-msgstr "Öppnar mappen där spelet sparar"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
-msgid "This game has no shader cache yet"
-msgstr "Det här spelet har ännu ingen shadercache"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
-msgid "Opens the folder of this game's shader cache"
-msgstr "Öppnar mappen med spelets shadercache"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
-msgid "Opens the folder this game's mods go in"
-msgstr "Öppnar mappen för spelets moddar"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
 msgid "Add-ons cannot change while a game is running"
 msgstr "Tillägg kan inte ändras medan ett spel körs"
 
@@ -2610,10 +2500,6 @@ msgid "Shaders ready"
 msgstr "Shaderprogram klara"
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Finishing shader preparation..."
-msgstr "Slutför förberedelsen av shaderprogram…"
-
-#: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
 msgid "Reading and verifying shaders"
 msgstr "Läser och verifierar shaderprogram"
@@ -2850,10 +2736,6 @@ msgid "No game matches your search."
 msgstr "Inget spel matchar din sökning."
 
 #: src/nxemu/ui/views/main_window.cpp
-msgid "No game directory yet."
-msgstr "Ingen spelmapp har lagts till ännu."
-
-#: src/nxemu/ui/views/main_window.cpp
 msgid "No games found in your game directories."
 msgstr "Inga spel hittades i dina spelmappar."
 
@@ -2969,10 +2851,6 @@ msgid "Building: %n shader"
 msgid_plural "Building: %n shaders"
 msgstr[0] "Bygger: %n shaderprogram"
 msgstr[1] "Bygger: %n shaderprogram"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Firmware: %1"
-msgstr "Fast programvara: %1"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Unlocked, shown at the VSync setting"
@@ -4666,18 +4544,6 @@ msgstr "Nedskalningsfilter"
 msgid "Contrast (CAS)"
 msgstr "Kontrast (CAS)"
 
-#: src/nxemu/ui/assets/general_dialog.rml
-msgid "Optional sharpening at 1:1 and when downscaling; also with Nearest, Bilinear or Catmull-Rom upscaling. Off at 0%."
-msgstr "Valfri skärpning vid 1:1 och nedskalning, samt vid uppskalning med Nearest, Bilinear eller Catmull-Rom. Av vid 0 %."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Morphological anti-aliasing with three graphics passes."
-msgstr "Morfologisk kantutjämning med tre grafikpass."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Intel CMAA2 compute anti-aliasing. Vulkan only."
-msgstr "Intel CMAA2-kantutjämning med beräkningsshader. Endast Vulkan."
-
 #: src/nxemu/ui/views/scaling_filters.h
 msgid "Catmull-Rom fast"
 msgstr "Catmull-Rom snabb"
@@ -4889,3 +4755,271 @@ msgstr "Stereo är påtvingat. Klicka för att tillåta surround."
 #: src/nxemu/ui/views/main_window.cpp
 msgid "This game sends stereo sound."
 msgstr "Det här spelet skickar stereoljud."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Graphics API"
+msgstr "Grafik-API"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Takes effect at the next game start."
+msgstr "Börjar gälla nästa gång ett spel startas."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Async shader compilation"
+msgstr "Asynkron shaderkompilering"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Compiles shaders in the background to reduce stutter; some objects may pop in late."
+msgstr "Kompilerar shaders i bakgrunden för att minska hack. Vissa objekt kan dyka upp med fördröjning."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Direct keyboard access"
+msgstr "Direkt åtkomst till tangentbordet"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games and mods that read a keyboard see your keys."
+msgstr "Spel och moddar som läser tangentbordet får dina tangenttryckningar."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Split GPU thread"
+msgstr "Dela upp GPU-arbetet i två trådar"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Reads the game commands on one thread and draws on another."
+msgstr "Läser spelkommandon i en tråd och ritar i en annan."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Faster. Off, one thread does both, as older versions did. Takes effect when a game starts."
+msgstr "Snabbare. När alternativet är av gör en tråd båda uppgifterna, som i äldre versioner. Börjar gälla när ett spel startas."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Strict compute ordering"
+msgstr "Strikt ordning för beräkningsarbete"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Waits for every compute shader before reading the next commands."
+msgstr "Väntar på varje beräkningsshader innan nästa kommandon läses."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Slower. Off, NXEmu waits only for the shaders that may write the commands, and turns this on by itself when a game needs it."
+msgstr "Långsammare. När alternativet är av väntar NXEmu bara på shaders som kan skriva kommandona och slår på alternativet automatiskt när ett spel behöver det."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Skip pending readback waits"
+msgstr "Hoppa över väntan på pågående återläsningar"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Can gain FPS when games read GPU buffers every frame, but may read 1-frame-old data."
+msgstr "Kan höja FPS om spelet läser tillbaka GPU-buffertar varje bildruta, men kan ge data från den föregående bildrutan."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Needs Vulkan, reactive flushing, and background readbacks on x64. On, skips CPU read-fault waits on pending buffer and image downloads without delaying fences, while keeping store ordering, query results, and exact GPU readback synchronized."
+msgstr "Kräver Vulkan, reaktiv tömning och återläsning i bakgrunden på x64. På hoppar alternativet över väntan vid CPU-läsfel under pågående överföring av buffertar och bilder utan att fördröja synkroniseringsobjekt. Skrivordning, frågeresultat och exakt GPU-återläsning hålls synkroniserade."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Fast shader math"
+msgstr "Snabbare shaderberäkningar"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Allows faster floating-point math in Vulkan fragment and compute shaders."
+msgstr "Möjliggör snabbare flyttalsberäkningar i Vulkans fragment- och beräkningsshaders."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Needs Vulkan. On, relaxes strict IEEE float controls and allows FMA contraction in fragment and compute shaders while keeping vertex depth invariant. Can speed up mobile, integrated, and Apple GPUs. Takes effect when a game starts."
+msgstr "Kräver Vulkan. På lättas strikta IEEE-flyttalsregler och FMA-kontraktion tillåts i fragment- och beräkningsshaders, samtidigt som hörnpunkternas djup förblir invariant. Kan ge bättre prestanda på mobila, integrerade och Apple-GPU:er. Börjar gälla när ett spel startas."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Skip occlusion waits"
+msgstr "Hoppa över väntan på ocklusionsresultat"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Draws instead of waiting for the GPU's occlusion result. Can draw hidden objects."
+msgstr "Ritar utan att vänta på GPU:ns ocklusionsresultat. Dolda objekt kan ritas."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Needs Vulkan. Only matters on GPUs without conditional rendering, such as Adreno and Apple GPUs: a conditional draw whose result the GPU has not written yet is drawn instead of stalling the frame. Takes effect when a game starts."
+msgstr "Kräver Vulkan. Påverkar bara GPU:er utan villkorlig rendering, som Adreno- och Apple-GPU:er. Om GPU:n ännu inte har skrivit villkorets resultat körs ritkommandot utan att bildrutan blockeras. Börjar gälla när ett spel startas."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Fixes games that fill such buffers while the chip uses them. A game that reads one back can see an old value. Takes effect when a game starts."
+msgstr "Åtgärdar problem i spel som fyller sådana buffertar medan GPU:n använder dem. Spelet kan få ett gammalt värde vid återläsning. Börjar gälla när ett spel startas."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Skip feedback loop barriers"
+msgstr "Hoppa över barriärer för återkopplingsslingor"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Can gain FPS on mobile and Apple GPUs, but can break transparent effects in some games."
+msgstr "Kan höja FPS på mobila GPU:er och Apple-GPU:er, men störa genomskinliga effekter i vissa spel."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Off by default for accurate blending. On skips self-dependency barriers that can stall tiled GPUs. Takes effect when a game starts."
+msgstr "Av som standard för korrekt färgblandning. På hoppas självberoendebarriärer över som kan blockera GPU:er med plattbaserad rendering. Börjar gälla när ett spel startas."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Native Zstd decompression"
+msgstr "Inbyggd Zstd-dekomprimering"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Decodes Zstd game data on the host CPU instead of emulating it."
+msgstr "Dekomprimerar spelets Zstd-data direkt på värddatorns CPU utan att emulera åtgärden."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Applies to JIT emulation when a game starts. Faster loading and fewer streaming stutters; falls back to the game's decoder on errors."
+msgstr "Gäller när ett spel startas med JIT-emulering. Ger snabbare inläsning och mindre hack vid strömning. Vid fel används spelets avkodare."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Layout"
+msgstr "Layout"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Compact uses the original performance bar"
+msgstr "Kompakt använder det ursprungliga prestandafältet"
+
+#: src/nxemu/ui/assets/general_dialog.rml
+msgid "Performance, Balanced, or your custom filter settings."
+msgstr "Prestanda, Balanserad eller dina egna filterinställningar."
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Fit to width"
+msgstr "Anpassa till bredden"
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Copy the title ID"
+msgstr "Kopiera titel-ID"
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Folders"
+msgstr "Mappar"
+
+#: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Console mode and resolution scale"
+msgstr "Konsolläge och upplösningsskala"
+
+#: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Speed settings"
+msgstr "Hastighetsinställningar"
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid ""
+"A game content file has an invalid or unreadable NCA header or filesystem. Check the base game and update files.\n"
+"\n"
+"Game: %1"
+msgstr ""
+"En spelfil har ett ogiltigt eller oläsbart NCA-huvud eller filsystem. Kontrollera filerna för grundspelet och uppdateringarna.\n"
+"\n"
+"Spel: %1"
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid ""
+"This package has no usable base program. Select the base game, and keep its required update enabled.\n"
+"\n"
+"Game: %1"
+msgstr ""
+"Paketet saknar ett användbart grundprogram. Välj grundspelet och låt den nödvändiga uppdateringen vara aktiverad.\n"
+"\n"
+"Spel: %1"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The default on macOS. Draws with Metal directly."
+msgstr "Standard på macOS. Renderar direkt med Metal."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Compatibility fallback through MoltenVK."
+msgstr "Kompatibilitetsalternativ via MoltenVK."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Fast approximation"
+msgstr "Snabb approximation"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Compact"
+msgstr "Kompakt"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Open game and shader profile folders"
+msgstr "Öppna mapparna för spelet och shaderprofilerna"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "On: click to turn it off"
+msgstr "På: klicka för att stänga av"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Off: click to turn it on"
+msgstr "Av: klicka för att slå på"
+
+#: src/nxemu/ui/views/general_dialog.cpp
+msgid "Uses your custom upscaling, downscaling, and anti-aliasing filters."
+msgstr "Använder dina anpassade filter för uppskalning, nedskalning och kantutjämning."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No game directory configured yet."
+msgstr "Ingen spelmapp har konfigurerats än."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Add a game directory"
+msgstr "Lägg till en spelmapp"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Normal accuracy"
+msgstr "Normal noggrannhet"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "High accuracy"
+msgstr "Hög noggrannhet"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "They apply at once while a game runs: change them to compare the speed."
+msgstr "Inställningarna gäller direkt medan spelet körs. Ändra dem för att jämföra hastigheten."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Changed from the defaults."
+msgstr "Ändrat från standardinställningarna."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Docked: on the television (1080p). Handheld: 720p."
+msgstr "Tv-läge: 1080p. Handhållet läge: 720p."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Scale: higher values give a sharper picture but need more graphics power."
+msgstr "Skala: högre värden ger en skarpare bild men kräver mer grafikprestanda."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Shader cache"
+msgstr "Shadercache"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Resolution scale"
+msgstr "Upplösningsskala"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Faster. Some effects can be missing or flicker."
+msgstr "Snabbare. Vissa effekter kan saknas eller flimra."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Closer to the console, slower in some games."
+msgstr "Närmare konsolen, men långsammare i vissa spel."
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Faster loading on JIT; skipped under NCE"
+msgstr "Snabbare inläsning med JIT, används inte med NCE"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Faster Vulkan shader math; can cause glitches"
+msgstr "Snabbare Vulkan-shaderberäkningar, kan ge bildfel"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Draws instead of waiting for the GPU; can draw hidden objects"
+msgstr "Ritar utan att vänta på GPU:n, även dolda objekt kan ritas"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Can gain FPS on mobile GPUs, but can break transparency"
+msgstr "Kan höja FPS på mobila GPU:er, men störa genomskinligheten"

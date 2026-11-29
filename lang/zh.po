@@ -131,27 +131,15 @@ msgid "Applets"
 msgstr "小程序"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Picture"
-msgstr "图像"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Anti-aliasing"
 msgstr "抗锯齿"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Smooths jagged edges."
-msgstr "平滑锯齿状边缘。"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Anisotropic filtering"
 msgstr "各向异性过滤"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Keeps textures sharp seen at a slant."
-msgstr "保留从某个角度观看的纹理的清晰度。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
@@ -219,14 +207,6 @@ msgstr "记录着色器配方"
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needed to export a shader profile of what you played. Off saves a little work."
 msgstr "导出你所游玩内容的着色器配置文件时需要。关闭可略微减少工作量。"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Build shaders in the background"
-msgstr "在后台编译着色器"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Less stutter; things can show late. A hack."
-msgstr "减少抖动；有些项目可能会晚出现。一个近似值。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
@@ -447,10 +427,6 @@ msgid "Skips reading back buffers a shader only might write."
 msgstr "跳过回读着色器只是可能写入的缓冲区。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Fixes games that fill such buffers while the chip uses them. A game that reads one back can see an old value."
-msgstr "修复在芯片使用此类缓冲区时向其填充数据的游戏。回读此类缓冲区的游戏可能看到旧值。"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Reactive flushing"
 msgstr "按需刷新"
@@ -462,14 +438,6 @@ msgstr "在读取时更新内存。"
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "More exact than guessing ahead when it will be read."
 msgstr "比预测何时读取内存更准确。"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Barrier feedback loops"
-msgstr "屏障反馈循环"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Draws transparent things right in some games."
-msgstr "在某些游戏中正确显示透明元素。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Fast GPU time"
@@ -886,7 +854,7 @@ msgstr "就像在电视上一样：游戏的显示分辨率高达 1080p。"
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Docked"
-msgstr "Docked"
+msgstr "底座模式"
 
 #: src/nxemu/ui/assets/general_dialog.rml
 msgid "As on the console's own screen: games draw 720p, which asks less of the computer."
@@ -903,14 +871,6 @@ msgstr "掌机"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Resolution"
 msgstr "分辨率"
-
-#: src/nxemu/ui/assets/general_dialog.rml
-msgid "Window filter"
-msgstr "缩放滤镜"
-
-#: src/nxemu/ui/assets/general_dialog.rml
-msgid "How the picture is fitted to the window."
-msgstr "图像如何适合窗口。"
 
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
@@ -1125,10 +1085,6 @@ msgid "Saves"
 msgstr "存档"
 
 #: src/nxemu/ui/assets/main_window.rml
-msgid "Cache"
-msgstr "缓存"
-
-#: src/nxemu/ui/assets/main_window.rml
 #: src/nxemu/ui/views/game_details_panel.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Mods"
@@ -1148,10 +1104,6 @@ msgstr "加载中"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Paused"
 msgstr "已暂停"
-
-#: src/nxemu/ui/assets/main_window.rml
-msgid "Console mode: on the television (1080p), or handheld (720p)"
-msgstr "主机模式：电视（1080p）或掌机（720p）"
 
 #: src/nxemu/ui/assets/main_window.rml
 msgid "Game image resolution before display scaling"
@@ -1537,42 +1489,14 @@ msgid "None"
 msgstr "无"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "The picture as the game draws it."
-msgstr "游戏产生的图像。"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Light work, a little blur. The steadier picture at low resolutions."
-msgstr "要求不高，有点模糊。低分辨率下更稳定的图像。"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "The best picture, for more work."
-msgstr "最好的图像，但要求更高。"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Automatic"
 msgstr "自动"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Follows the resolution chosen."
-msgstr "遵循所选的分辨率。"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "As the game asks"
-msgstr "取决于游戏"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "What the console would do."
-msgstr "正如主机所做的那样。"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "The sharpest. Light work for most graphics devices."
-msgstr "最清晰。对大多数图形设备的负担较小。"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Normal"
-msgstr "正常"
+msgstr "标准"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "The fastest. Most games look right; particles often do not."
@@ -1718,14 +1642,6 @@ msgid "Faster, and some games break."
 msgstr "更快，但有些游戏不再运行。"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Paranoid"
-msgstr "偏执"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Very slow: to look for a fault."
-msgstr "非常慢：检查问题。"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "4 GB"
 msgstr "4 GB"
 
@@ -1797,10 +1713,6 @@ msgstr "计算机用来广播其声音的一种。"
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "Games play on the default of the computer until it is back."
 msgstr "游戏使用计算机的默认输出，直到重新连接。"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Stereo"
-msgstr "立体声"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "A shortcut is a function key, or a key with %1 or Alt."
@@ -2147,26 +2059,6 @@ msgid "Settings for this game only"
 msgstr "仅适用于此游戏的设置"
 
 #: src/nxemu/ui/views/game_details_panel.cpp
-msgid "This game has not saved anything yet"
-msgstr "此游戏尚无存档"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
-msgid "Opens the folder this game saves in"
-msgstr "打开此游戏的存档文件夹"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
-msgid "This game has no shader cache yet"
-msgstr "该游戏还没有着色器缓存"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
-msgid "Opens the folder of this game's shader cache"
-msgstr "打开该游戏的着色器缓存文件夹"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
-msgid "Opens the folder this game's mods go in"
-msgstr "打开该游戏的 mods 文件夹"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
 msgid "Add-ons cannot change while a game is running"
 msgstr "游戏运行时无法更改附加内容"
 
@@ -2431,10 +2323,6 @@ msgid "Shaders ready"
 msgstr "着色器已就绪"
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Finishing shader preparation..."
-msgstr "正在完成着色器准备..."
-
-#: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
 msgid "Reading and verifying shaders"
 msgstr "读取并验证着色器"
@@ -2670,10 +2558,6 @@ msgid "No game matches your search."
 msgstr "没有游戏符合您的搜索。"
 
 #: src/nxemu/ui/views/main_window.cpp
-msgid "No game directory yet."
-msgstr "没有游戏文件夹。"
-
-#: src/nxemu/ui/views/main_window.cpp
 msgid "No games found in your game directories."
 msgstr "在您的游戏文件夹中找不到游戏。"
 
@@ -2784,10 +2668,6 @@ msgstr "按 %1 显示界面"
 msgid "Building: %n shader"
 msgid_plural "Building: %n shaders"
 msgstr[0] "正在编译：%n 个着色器"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Firmware: %1"
-msgstr "固件：%1"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Unlocked, shown at the VSync setting"
@@ -4252,10 +4132,6 @@ msgstr "GitHub 返回 %1"
 msgid "Couldn't reach GitHub"
 msgstr "无法连接 GitHub"
 
-#: src/nxemu/ui/assets/general_dialog.rml
-msgid "Optional sharpening at 1:1 and when downscaling; also with Nearest, Bilinear or Catmull-Rom upscaling. Off at 0%."
-msgstr "可选锐化，适用于 1:1 显示和缩小；也适用于最近邻、双线性或 Catmull-Rom 放大。设为 0% 时关闭。"
-
 #: src/nxemu/ui/views/scaling_filters.h
 msgid "ScaleForce fast"
 msgstr "ScaleForce 快速"
@@ -4416,14 +4292,6 @@ msgstr "缩小滤镜"
 msgid "Contrast (CAS)"
 msgstr "对比度 (CAS)"
 
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Intel CMAA2 compute anti-aliasing. Vulkan only."
-msgstr "使用 GPU 计算的 Intel CMAA2 抗锯齿。仅限 Vulkan。"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Morphological anti-aliasing with three graphics passes."
-msgstr "使用三个图形通道的形态抗锯齿。"
-
 
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4487,3 +4355,271 @@ msgstr "已强制使用立体声。点击允许环绕声。"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "This game sends stereo sound."
 msgstr "此游戏输出立体声。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Graphics API"
+msgstr "图形 API"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Takes effect at the next game start."
+msgstr "下次启动游戏时生效。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Async shader compilation"
+msgstr "异步编译着色器"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Compiles shaders in the background to reduce stutter; some objects may pop in late."
+msgstr "在后台编译着色器以减少卡顿。部分物体可能延迟出现。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Direct keyboard access"
+msgstr "直接访问键盘"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games and mods that read a keyboard see your keys."
+msgstr "支持键盘输入的游戏和模组会收到你的按键操作。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Split GPU thread"
+msgstr "拆分 GPU 线程"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Reads the game commands on one thread and draws on another."
+msgstr "在一个线程中读取游戏指令，在另一个线程中绘制。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Faster. Off, one thread does both, as older versions did. Takes effect when a game starts."
+msgstr "可提高速度。关闭后，像旧版本一样由一个线程执行两项任务。启动游戏时生效。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Strict compute ordering"
+msgstr "严格计算顺序"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Waits for every compute shader before reading the next commands."
+msgstr "等待每个计算着色器执行完毕，再读取后续指令。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Slower. Off, NXEmu waits only for the shaders that may write the commands, and turns this on by itself when a game needs it."
+msgstr "速度较慢。关闭时，NXEmu 只等待可能写入指令的着色器，并在游戏需要时自动启用此选项。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Skip pending readback waits"
+msgstr "跳过等待读回完成"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Can gain FPS when games read GPU buffers every frame, but may read 1-frame-old data."
+msgstr "游戏每帧读回 GPU 缓冲区时可能提高帧率，但也可能读到上一帧的数据。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Needs Vulkan, reactive flushing, and background readbacks on x64. On, skips CPU read-fault waits on pending buffer and image downloads without delaying fences, while keeping store ordering, query results, and exact GPU readback synchronized."
+msgstr "需要 Vulkan、响应式刷新，并且在 x64 上需要后台读回。启用后，在缓冲区和图像尚未传回时跳过 CPU 读取故障引发的等待，同时不延迟同步栅栏，并保持写入顺序、查询结果及精确 GPU 读回同步。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Fast shader math"
+msgstr "快速着色器运算"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Allows faster floating-point math in Vulkan fragment and compute shaders."
+msgstr "允许 Vulkan 片段着色器和计算着色器更快地执行浮点运算。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Needs Vulkan. On, relaxes strict IEEE float controls and allows FMA contraction in fragment and compute shaders while keeping vertex depth invariant. Can speed up mobile, integrated, and Apple GPUs. Takes effect when a game starts."
+msgstr "需要 Vulkan。启用后会放宽严格的 IEEE 浮点规则，允许片段着色器和计算着色器将运算合并为 FMA，同时保持顶点深度不变。可能加快移动、集成和 Apple GPU 的运行速度。启动游戏时生效。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Skip occlusion waits"
+msgstr "跳过遮挡结果等待"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Draws instead of waiting for the GPU's occlusion result. Can draw hidden objects."
+msgstr "不等待 GPU 的遮挡测试结果就绘制，可能会绘制被遮挡的物体。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Needs Vulkan. Only matters on GPUs without conditional rendering, such as Adreno and Apple GPUs: a conditional draw whose result the GPU has not written yet is drawn instead of stalling the frame. Takes effect when a game starts."
+msgstr "需要 Vulkan。仅影响不支持条件渲染的 GPU，例如 Adreno 和 Apple GPU。如果 GPU 尚未写入条件结果，则直接执行绘制，无需阻塞当前帧。启动游戏时生效。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Fixes games that fill such buffers while the chip uses them. A game that reads one back can see an old value. Takes effect when a game starts."
+msgstr "修复游戏在 GPU 使用这类缓冲区时填充缓冲区导致的问题。游戏读回缓冲区时可能获得旧值。启动游戏时生效。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Skip feedback loop barriers"
+msgstr "跳过反馈循环屏障"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Can gain FPS on mobile and Apple GPUs, but can break transparent effects in some games."
+msgstr "可能提高移动 GPU 和 Apple GPU 上的帧率，但部分游戏的透明效果可能异常。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Off by default for accurate blending. On skips self-dependency barriers that can stall tiled GPUs. Takes effect when a game starts."
+msgstr "默认关闭，以确保混合准确。启用后会跳过可能导致分块渲染 GPU 停顿的自依赖屏障。启动游戏时生效。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Native Zstd decompression"
+msgstr "原生 Zstd 解压"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Decodes Zstd game data on the host CPU instead of emulating it."
+msgstr "在主机 CPU 上直接解压游戏的 Zstd 数据，无需模拟解压过程。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Applies to JIT emulation when a game starts. Faster loading and fewer streaming stutters; falls back to the game's decoder on errors."
+msgstr "在使用 JIT 模拟启动游戏时生效。可加快加载并减少流式读取时的卡顿，出错时改用游戏自带的解码器。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Layout"
+msgstr "布局"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Compact uses the original performance bar"
+msgstr "紧凑布局使用原有的性能栏"
+
+#: src/nxemu/ui/assets/general_dialog.rml
+msgid "Performance, Balanced, or your custom filter settings."
+msgstr "性能、平衡或自定义滤镜设置。"
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Fit to width"
+msgstr "适应宽度"
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Copy the title ID"
+msgstr "复制标题 ID"
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Folders"
+msgstr "文件夹"
+
+#: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Console mode and resolution scale"
+msgstr "主机模式与分辨率缩放"
+
+#: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Speed settings"
+msgstr "速度设置"
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid ""
+"A game content file has an invalid or unreadable NCA header or filesystem. Check the base game and update files.\n"
+"\n"
+"Game: %1"
+msgstr ""
+"游戏内容文件的 NCA 头或文件系统无效或无法读取。请检查本体和更新文件。\n"
+"\n"
+"游戏：%1"
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid ""
+"This package has no usable base program. Select the base game, and keep its required update enabled.\n"
+"\n"
+"Game: %1"
+msgstr ""
+"此软件包没有可用的本体程序。请选择游戏本体，并保持所需的更新已启用。\n"
+"\n"
+"游戏：%1"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The default on macOS. Draws with Metal directly."
+msgstr "macOS 上的默认选项。直接使用 Metal 渲染。"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Compatibility fallback through MoltenVK."
+msgstr "通过 MoltenVK 提供兼容方案。"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Fast approximation"
+msgstr "快速近似"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Compact"
+msgstr "紧凑"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Open game and shader profile folders"
+msgstr "打开游戏和着色器配置文件夹"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "On: click to turn it off"
+msgstr "已开启：点击禁用"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Off: click to turn it on"
+msgstr "已关闭：点击启用"
+
+#: src/nxemu/ui/views/general_dialog.cpp
+msgid "Uses your custom upscaling, downscaling, and anti-aliasing filters."
+msgstr "使用自定义的放大、缩小和抗锯齿滤镜。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No game directory configured yet."
+msgstr "尚未设置游戏文件夹。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Add a game directory"
+msgstr "添加游戏文件夹"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Normal accuracy"
+msgstr "标准精度"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "High accuracy"
+msgstr "高精度"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "They apply at once while a game runs: change them to compare the speed."
+msgstr "这些设置会在游戏运行时立即生效，调整后即可比较速度。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Changed from the defaults."
+msgstr "已偏离默认设置。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Docked: on the television (1080p). Handheld: 720p."
+msgstr "底座模式：电视上为 1080p。掌机模式：720p。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Scale: higher values give a sharper picture but need more graphics power."
+msgstr "缩放：数值越高，画面越清晰，但需要更强的图形性能。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Shader cache"
+msgstr "着色器缓存"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Resolution scale"
+msgstr "分辨率缩放"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Faster. Some effects can be missing or flicker."
+msgstr "速度更快，但部分效果可能缺失或闪烁。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Closer to the console, slower in some games."
+msgstr "更接近实机，部分游戏中速度较慢。"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Faster loading on JIT; skipped under NCE"
+msgstr "加快 JIT 加载速度，NCE 模式下不启用"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Faster Vulkan shader math; can cause glitches"
+msgstr "加快 Vulkan 着色器运算，但可能导致画面异常"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Draws instead of waiting for the GPU; can draw hidden objects"
+msgstr "不等待 GPU 就绘制，可能会绘制被遮挡的物体"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Can gain FPS on mobile GPUs, but can break transparency"
+msgstr "可能提高移动 GPU 上的帧率，但会导致透明效果异常"

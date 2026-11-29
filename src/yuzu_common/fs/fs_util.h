@@ -82,4 +82,7 @@ concept IsChar = std::same_as<T, char>;
  */
 [[nodiscard]] std::string PathToUTF8String(const std::filesystem::path& path);
 
+// An absolute, lexically normalized UTF-8 path for comparing local filenames.
+[[nodiscard]] std::string NormalizeLocalPath(std::string_view utf8_path);
+
 } // namespace Common::FS

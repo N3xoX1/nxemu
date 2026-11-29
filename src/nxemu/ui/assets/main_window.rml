@@ -168,6 +168,7 @@
         </div>
         <img id="loading-banner" />
       </div>
+      <div id="program-transition-panel" class="panel" />
       <div id="pause-panel" class="panel">
         <div class="pause-title">Paused</div>
       </div>

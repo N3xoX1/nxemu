@@ -16,16 +16,23 @@ void LoaderModule::DestroySystemLoader(ISystemloader * loader) const
     m_destroySystemLoader(loader);
 }
 
+IRomInfo * LoaderModule::CachedGameInfo(const char * path) const
+{
+    return m_cachedGameInfo != nullptr ? m_cachedGameInfo(path) : nullptr;
+}
+
 void LoaderModule::UnloadModule(void)
 {
     m_createSystemLoader = dummyCreateSystemLoader;
     m_destroySystemLoader = dummyDestroySystemLoader;
+    m_cachedGameInfo = nullptr;
 }
 
 bool LoaderModule::LoadFunctions(void)
 {
     m_createSystemLoader = (tyCreateSystemLoader)DynamicLibraryGetProc(m_lib, "CreateSystemLoader");
     m_destroySystemLoader = (tyDestroySystemLoader)DynamicLibraryGetProc(m_lib, "DestroySystemLoader");
+    m_cachedGameInfo = reinterpret_cast<decltype(m_cachedGameInfo)>(DynamicLibraryGetProc(m_lib, "CachedGameInfo"));
 
     bool res = true;
     if (m_createSystemLoader == nullptr)

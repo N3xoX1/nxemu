@@ -46,6 +46,7 @@ public:
         int64_t modifiedTime = 0;
     };
 
+    IRomInfo * Lookup(const std::string & path);
     bool Scan(const std::vector<GameDirectory> & gameDirs, IGameListScanCallback & callback);
     bool ScanFiles(const std::vector<ScanFile> & files, IGameListScanCallback & callback);
     std::vector<GameDirectory> Directories();
@@ -134,6 +135,7 @@ private:
     bool RefreshUpdate(const std::string & path, ProgramRecord & program, const UpdateIndex & updateIndex) const;
     void ReadUpdateMetadata(const UpdateCandidate & candidate, uint64_t updateTitleId, ProgramRecord & program) const;
     void ReportGame(const std::string & path, GameFileRecord & record, bool changed, IGameListScanCallback & callback);
+    static const std::shared_ptr<const CachedGameMetadata> & EffectiveMetadata(ProgramRecord & program);
     void ReportProgram(const std::string & path, ProgramRecord & program, bool changed, IGameListScanCallback & callback);
 
     void Load();

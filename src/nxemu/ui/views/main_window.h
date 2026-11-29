@@ -140,6 +140,7 @@ private:
     {
         RomBrowser,
         Loading,
+        ProgramTransition,
         Pause,
         Renderer,
     };
@@ -204,7 +205,7 @@ private:
     void UpdateSurroundBadge();
     int EffectiveIconSize() const;
     void ApplyIconSize();
-    void SizeCard(Rml::Element * card) const;
+    static void SizeCard(Rml::Element * card, int size);
     float CardStep() const;
     void SelectGame(Rml::Element * card);
     const GameEntry * SelectedGame() const;
@@ -298,6 +299,7 @@ private:
     bool m_iconNow = false;
     int m_iconSize = 0;
     int m_appliedIconSize = 0;
+    Rml::Vector2i m_fitGridViewport{};
     int m_pendingIconSize = 0;
     uint64_t m_iconSizeChanged = 0;
     uint64_t m_shaderProgressFinished = 0;

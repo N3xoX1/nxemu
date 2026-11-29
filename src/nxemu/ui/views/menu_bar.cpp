@@ -43,7 +43,7 @@ void AppendItem(std::string & rml, const MenuItem & item)
 
     const bool submenu = item.kind == MenuItem::Kind::Submenu;
     rml += "<div class=\"menu-item";
-    rml += submenu ? " has-submenu" : "";
+    rml += submenu && item.enabled ? " has-submenu" : "";
     rml += item.indented ? " indented" : "";
     rml += item.enabled ? "\"" : " disabled\"";
     if (item.enabled && item.id != 0)
@@ -68,7 +68,10 @@ void AppendItem(std::string & rml, const MenuItem & item)
     if (submenu)
     {
         rml += "<div class=\"menu-arrow\">&gt;</div>";
-        AppendPopup(rml, item.children);
+        if (item.enabled)
+        {
+            AppendPopup(rml, item.children);
+        }
     }
     else if (item.range)
     {
