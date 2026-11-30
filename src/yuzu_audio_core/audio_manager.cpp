@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_audio_core/audio_manager.h"
+#include "yuzu_common/thread.h"
 #include "core/core.h"
 #include "core/hle/service/audio/errors.h"
 
@@ -72,6 +73,9 @@ void AudioManager::SetEvent(const Event::Type type, const bool signalled) {
 }
 
 void AudioManager::ThreadFunc() {
+    Common::SetCurrentThreadName("AudioManager");
+    Common::SetCurrentThreadPriority(Common::ThreadPriority::VeryHigh);
+
     std::unique_lock l{events.GetAudioEventLock()};
     events.ClearEvents();
 

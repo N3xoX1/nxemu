@@ -251,6 +251,8 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
         {
             std::memset(&output_buffer[i * frame_size], 0, frame_size_bytes);
         }
+        last_frame.fill(0);
+        had_underrun = false;
         return;
     }
 
@@ -261,12 +263,19 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
         {
             if (!queue.try_dequeue(playing_buffer))
             {
-                // If no buffer was available we've underrun, fill the remaining buffer with
-                // the last written frame and continue.
+                // If no buffer was available we've underrun. Decay last_frame smoothly toward
+                // silence (time constant ~5 ms at 48 kHz) instead of holding a flat DC offset.
+                // A faster fall is itself a click; resumption cross-fades from this level.
                 for (size_t i = frames_written; i < num_frames; i++)
                 {
-                    std::memcpy(&output_buffer[i * frame_size], &last_frame[0], frame_size_bytes);
+                    for (size_t ch = 0; ch < frame_size; ch++)
+                    {
+                        const s32 s = last_frame[ch];
+                        last_frame[ch] = static_cast<s16>((s * 255) / 256);
+                        output_buffer[i * frame_size + ch] = last_frame[ch];
+                    }
                 }
+                had_underrun = true;
                 frames_written = num_frames;
                 continue;
             }
@@ -314,6 +323,27 @@ void SinkStream::ProcessAudioOutAndRender(std::span<s16> output_buffer, std::siz
                 ConvertFrames(convert_buffer.data(), channels, out + done * frame_size,
                               static_cast<u32>(frame_size), frames);
             }
+        }
+
+        if (had_underrun && frames_available > 0)
+        {
+            // Short ~2 ms linear cross-fade from the decayed underrun level into the
+            // resumed signal to eliminate step-discontinuity pops.
+            constexpr size_t FADE_FRAMES = 96;
+            const size_t ramp = std::min(frames_available, FADE_FRAMES);
+            const s32 denom = static_cast<s32>(ramp + 1);
+            for (size_t f = 0; f < ramp; ++f)
+            {
+                const s32 alpha = static_cast<s32>(f + 1);
+                for (size_t ch = 0; ch < frame_size; ++ch)
+                {
+                    const s32 prev = last_frame[ch];
+                    const s32 curr = out[f * frame_size + ch];
+                    out[f * frame_size + ch] =
+                        static_cast<s16>(prev + ((curr - prev) * alpha) / denom);
+                }
+            }
+            had_underrun = false;
         }
 
         frames_written += frames_available;

@@ -261,7 +261,8 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
     query_cache.NotifySegment(true);
 
     ++frame_draws;
-    GraphicsPipeline* pipeline{pipeline_cache.CurrentGraphicsPipeline()};
+    const bool is_indirect_draw = arguments == DrawArguments::Indirect;
+    GraphicsPipeline* pipeline{pipeline_cache.CurrentGraphicsPipeline(is_indirect_draw)};
     if (!pipeline) {
         if (!pipeline_cache.SkippedUnfinished()) {
             return;
@@ -269,13 +270,17 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
         // Skipping a draw whose pipeline is still compiling only hides it until a later frame
         // draws it again. A target not drawn in most recent frames may be drawn only this once
         // (a texture the game renders once and keeps), so the draw waits for its pipeline.
-        bool drawn_before{};
-        {
+        const auto& draw = maxwell3d->draw_manager->GetDrawState();
+        const u32 count = draw.draw_indexed ? draw.index_buffer.count : draw.vertex_buffer.count;
+        const bool is_3d_or_large_draw =
+            maxwell3d->regs.zeta_enable != 0 || is_indirect_draw || count > 6;
+        bool can_skip{};
+        if (is_3d_or_large_draw) {
             std::scoped_lock lock{texture_cache.mutex};
             texture_cache.UpdateRenderTargets(false);
-            drawn_before = texture_cache.RenderTargetsDrawnBefore();
+            can_skip = texture_cache.RenderTargetsDrawnBefore();
         }
-        if (drawn_before) {
+        if (can_skip) {
             ++frame_skipped_draws;
             return;
         }
@@ -484,7 +489,8 @@ bool RasterizerVulkan::DrawIndirect() {
         (!device.IsGeometryShaderSupported() || !device.IsExtTransformFeedbackSupported())) {
         // The stages running as compute need the parameters of the draw on the CPU
         gpu_memory->FlushCaching();
-        const GraphicsPipeline* const pipeline{pipeline_cache.CurrentGraphicsPipeline()};
+        const GraphicsPipeline* const pipeline{
+            pipeline_cache.CurrentGraphicsPipeline(/*is_indirect=*/true)};
         if (pipeline && (pipeline->IsVtgAsCompute() || pipeline->IsTransformFeedbackEmulated())) {
             // A single non-indexed draw keeps its arguments on the GPU when only its vertex and
             // geometry stages run as compute. Draws counted by transform feedback have no

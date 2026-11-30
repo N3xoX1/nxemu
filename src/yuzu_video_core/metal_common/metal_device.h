@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <condition_variable>
 #include <cstddef>
 #include <functional>
 #include <mutex>
 #include <shared_mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
@@ -309,6 +311,11 @@ private:
     /// Allocations removed from mtl4_residency_set whose commit() is deferred
     /// until the next addition or batch threshold, kept retained until commit().
     mutable std::vector<MTL::Allocation*> deferred_residency_releases;
+    /// Offloads Objective-C allocation dealloc (texture/buffer teardown) off MetalWorker.
+    mutable std::mutex residency_release_mutex;
+    mutable std::condition_variable residency_release_cv;
+    mutable std::vector<MTL::Allocation*> residency_release_queue;
+    std::jthread residency_release_thread;
     mutable bool residency_dirty{false};
     /// Only additions need wiring, a removal never does. See CommitResidency.
     mutable bool residency_needs_request{false};

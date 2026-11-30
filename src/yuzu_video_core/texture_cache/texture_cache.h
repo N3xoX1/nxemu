@@ -1281,7 +1281,10 @@ bool TextureCache<P>::RenderTargetsDrawnBefore() const
             const u64 age = frame_tick - image.last_render_frame;
             bits = age < 32 ? bits << age : 0;
         }
-        constexpr u32 RecentFrames = 0x1FEU; // the 8 frames before this one
+        // The 16 frames before this one. Four draws, as when the window was 8 frames: a target
+        // refreshed every few frames qualifies, one drawn on just two frames (a bake during a
+        // load) does not and keeps its draws.
+        constexpr u32 RecentFrames = 0x1FFFEU;
         constexpr int MinRecentDraws = 4;
         return std::popcount(bits & RecentFrames) >= MinRecentDraws;
     };

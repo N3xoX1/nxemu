@@ -273,6 +273,8 @@ private:
     SinkBuffer playing_buffer{};
     /// The last played (or received) frame of audio, used when the callback underruns
     std::array<s16, MaxChannels> last_frame{};
+    /// Tracks whether the previous callback underran so resumption ramps smoothly without popping
+    bool had_underrun{false};
     /// Queued samples read before conversion to the device layout, used only by the callback
     std::array<s16, TargetSampleCount * MaxChannels> convert_buffer{};
     /// Number of buffers waiting to be played

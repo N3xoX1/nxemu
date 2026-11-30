@@ -1502,9 +1502,15 @@ void EmitContext::DefineWriteTrackingFunction(const Info& info) {
     if (info.write_tracking_slots == 0) {
         return;
     }
-    // (slot, offset in texels, size in texels): sets the bits of the first and last page written
+    // (slot, offset in texels, size in texels): sets the bits of the first and last page written.
+    // Called after every tracked write: inlined at each call site it multiplies the work of the
+    // Metal compiler, and compute pipelines block the GPU queue while they compile.
+    const auto function_control = profile.avoid_global_memory_helper_inlining &&
+                                          stage == Stage::Compute
+                                      ? spv::FunctionControlMask::DontInline
+                                      : spv::FunctionControlMask::MaskNone;
     const Id func_type{TypeFunction(void_id, U32[1], U32[1], U32[1])};
-    const Id func{OpFunction(void_id, spv::FunctionControlMask::MaskNone, func_type)};
+    const Id func{OpFunction(void_id, function_control, func_type)};
     const Id slot{OpFunctionParameter(U32[1])};
     const Id offset{OpFunctionParameter(U32[1])};
     const Id size{OpFunctionParameter(U32[1])};

@@ -151,6 +151,16 @@ public:
         return is_built.load(std::memory_order::acquire);
     }
 
+    /// Marks this pipeline as required by a non-skippable draw so subsequent draws
+    /// reuse it directly while Build() finishes without re-evaluating skip predicates.
+    void MarkRequiredForDraw() noexcept {
+        required_for_draw = true;
+    }
+
+    [[nodiscard]] bool IsRequiredForDraw() const noexcept {
+        return required_for_draw;
+    }
+
     /// Blocks until the asynchronous build finishes. Call from the scheduler's
     /// worker thread, never from the thread recording draws.
     void WaitBuilt() const;
@@ -331,6 +341,7 @@ private:
     std::unique_ptr<GeometryEmulation> geometry;
     std::unique_ptr<VtgEmulation> vtg;
     bool dropped_geometry{};
+    bool required_for_draw{};
     Owned<MTL::ComputePipelineState> capture_pipeline;
     Owned<MTL::ComputePipelineState> vtg_vertex_pipeline;
     Owned<MTL::ComputePipelineState> vtg_geometry_pipeline;

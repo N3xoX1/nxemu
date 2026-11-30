@@ -7,8 +7,11 @@
 #include <semaphore>
 #include <stdexcept>
 
-// Only OS thread naming is stubbed; scheduling and synchronization are real.
-namespace Common { void SetCurrentThreadName(const char*) {} }
+// Only OS thread naming/priority are stubbed; scheduling and synchronization are real.
+namespace Common {
+void SetCurrentThreadName(const char*) {}
+void SetCurrentThreadPriority(ThreadPriority) {}
+}
 using Vulkan::ProgressivePipelineWarmup;
 using Result = ProgressivePipelineWarmup::DemandResult;
 using namespace std::chrono_literals;

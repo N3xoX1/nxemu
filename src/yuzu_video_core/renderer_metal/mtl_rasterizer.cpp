@@ -1094,26 +1094,38 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
     }
 
     ++m_frame_draws;
-    GraphicsPipeline* pipeline = m_pipeline_cache.CurrentGraphicsPipeline();
+    struct SkipCheckCtx {
+        RasterizerMetal* self;
+        const IndirectDraw* indirect;
+    } skip_ctx{this, indirect};
+    // Evaluated only on a pipeline cache miss (or unbuilt pipeline), never on cache hits.
+    // Checking before QueueGraphicsPipeline avoids the work-steal race where a worker claims
+    // a non-skippable draw and forces the GPU thread to wait for its PSO compile.
+    const auto can_skip_draw = [](void* raw) -> bool {
+        const auto* ctx = static_cast<const SkipCheckCtx*>(raw);
+        auto* self = ctx->self;
+        const auto& regs = self->maxwell3d->regs;
+        if (regs.transform_feedback_enabled != 0 || regs.rasterize_enable == 0) {
+            return false;
+        }
+        const auto& draw_state = self->maxwell3d->draw_manager->GetDrawState();
+        const u32 count = draw_state.draw_indexed ? draw_state.index_buffer.count
+                                                  : draw_state.vertex_buffer.count;
+        // A handful of vertices without depth is almost always a full-screen pass building a
+        // texture later draws sample: skipping it corrupts them instead of delaying an object
+        // by a frame. Same rule as Vulkan's ShouldWaitForAsyncPipeline.
+        const bool is_3d_or_large_draw =
+            regs.zeta_enable != 0 || ctx->indirect != nullptr || count > 6;
+        if (!is_3d_or_large_draw) {
+            return false;
+        }
+        std::scoped_lock lock{self->m_texture_cache.mutex};
+        return self->m_texture_cache.RenderTargetsDrawnBefore();
+    };
+    GraphicsPipeline* pipeline = m_pipeline_cache.CurrentGraphicsPipeline(can_skip_draw, &skip_ctx);
     if (pipeline == nullptr && m_pipeline_cache.SkippedUnfinished()) {
-        // Skipping a draw whose pipeline is still compiling only hides it until a later frame
-        // draws it again. A target never drawn in an earlier frame may be drawn only this once
-        // (e.g. a reflection probe cubemap or lightmap baked once on scene load), so wait for
-        // its pipeline instead of leaving the surface blank/black for the entire scene.
-        // Likewise, transform-feedback and rasterizer-discard (vertex-write) draws may populate
-        // buffers read for many subsequent frames and must not be skipped.
-        const bool must_wait = maxwell3d->regs.transform_feedback_enabled != 0 ||
-                               maxwell3d->regs.rasterize_enable == 0;
-        bool drawn_before = false;
-        if (!must_wait) {
-            std::scoped_lock lock{m_texture_cache.mutex};
-            drawn_before = m_texture_cache.RenderTargetsDrawnBefore();
-        }
-        if (drawn_before) {
-            ++m_frame_skipped_draws;
-            return;
-        }
-        pipeline = m_pipeline_cache.WaitForCurrentGraphicsPipeline();
+        ++m_frame_skipped_draws;
+        return;
     }
     if (pipeline == nullptr) {
         static std::atomic<u64> skipped{0};
@@ -1122,6 +1134,11 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
             LOG_WARNING(Render_Metal, "Skipped {} draw(s): no usable pipeline", count);
         }
         return;
+    }
+    // Same as DispatchCompute(): flush prior encoded work before queuing a required draw
+    // whose pipeline is still compiling so earlier occlusion queries/fences don't stall behind it.
+    if (!pipeline->IsBuilt()) {
+        m_scheduler.Flush();
     }
     // Non-null when the guest's geometry stage is emulated: the vertex program
     // runs as a compute kernel, a second expands its output into primitives, and
@@ -4464,26 +4481,33 @@ void RasterizerMetal::UpdatePipelineState() {
     const auto& regs = maxwell3d->regs;
     auto& dirty = maxwell3d->dirty.flags;
     const u32 topology = static_cast<u32>(maxwell3d->draw_manager->GetDrawState().topology);
+    const bool has_geometry_stage =
+        regs.IsShaderConfigEnabled(static_cast<size_t>(Maxwell::ShaderType::Geometry));
 
     // Fast path: when neither pipeline_key_changed nor PIPELINE_STATE_DIRTY is set (or
-    // Dirty::VertexBuffers is clear), and engine/framebuffer/topology/RT dirty generation are
-    // unchanged, neither stream_words nor rt_formats can have changed.
+    // Dirty::VertexBuffers is clear), and engine/framebuffer/topology/geometry-stage/RT dirty
+    // generation are unchanged, neither stream_words nor rt_formats can have changed.
+    // regs.pipelines is ignored by PIPELINE_STATE_DIRTY, so has_geometry_stage must be
+    // checked explicitly here because state.topology, state.point_size, and
+    // state.rasterizer_discard depend on it.
     if (!dirty[PIPELINE_STATE_DIRTY] &&
         (!maxwell3d->dirty.pipeline_key_changed || !dirty[VideoCommon::Dirty::VertexBuffers]) &&
         m_pipeline_state_inputs.engine == maxwell3d &&
         m_pipeline_state_inputs.framebuffer == m_current_framebuffer &&
         m_pipeline_state_inputs.topology == topology &&
+        m_pipeline_state_inputs.has_geometry_stage == has_geometry_stage &&
         m_pipeline_state_inputs.rt_dirty_generation == m_rt_dirty_generation) {
         return;
     }
 
-    // Everything the state reads outside the dirty flag: the draw's topology, the
-    // attachments, and the registers whose dirty entries other flags hold.
+    // Everything the state reads outside the dirty flag: the draw's topology, geometry stage
+    // enable, the attachments, and the registers whose dirty entries other flags hold.
     PipelineStateInputs inputs{};
     inputs.engine = maxwell3d;
     inputs.framebuffer = m_current_framebuffer;
     inputs.rt_dirty_generation = m_rt_dirty_generation;
     inputs.topology = topology;
+    inputs.has_geometry_stage = has_geometry_stage;
     for (size_t index = 0; index < Maxwell::NumVertexArrays; ++index) {
         inputs.stream_words[index] = regs.reg_array[MAXWELL3D_REG_INDEX(vertex_streams) +
                                                     index * (sizeof(Maxwell::VertexStream) /
@@ -4496,6 +4520,7 @@ void RasterizerMetal::UpdatePipelineState() {
         m_pipeline_state_inputs.engine == inputs.engine &&
         m_pipeline_state_inputs.framebuffer == inputs.framebuffer &&
         m_pipeline_state_inputs.topology == inputs.topology &&
+        m_pipeline_state_inputs.has_geometry_stage == inputs.has_geometry_stage &&
         m_pipeline_state_inputs.stream_words == inputs.stream_words &&
         m_pipeline_state_inputs.rt_formats == inputs.rt_formats) {
         m_pipeline_state_inputs.rt_dirty_generation = m_rt_dirty_generation;
@@ -4514,9 +4539,9 @@ void RasterizerMetal::UpdatePipelineState() {
                                       ? MTL::PrimitiveTopologyClassLine
                                       : MTL::PrimitiveTopologyClassTriangle)
                                : TopologyClass(draw_topology);
-    // The unclassified topology too: a geometry shader's input topology is
-    // derived from it and the class throws away Triangles vs TrianglesAdjacency.
-    state.topology = static_cast<u8>(draw_topology);
+    // Without a geometry stage, Metal only depends on topology_class, not the exact Maxwell
+    // primitive mode (e.g. Triangles vs TriangleStrip vs Quads share one Metal pipeline).
+    state.topology = has_geometry_stage ? static_cast<u8>(draw_topology) : 0u;
     // What the guest's shaders read as YDirection. Left off - setting it from
     // the register correlates with flicker, and the viewport code already
     // handles orientation.
@@ -4572,9 +4597,11 @@ void RasterizerMetal::UpdatePipelineState() {
         m_render_pass.depth_stencil.texture->textureType() == MTL::TextureType2D &&
         m_render_pass.depth_stencil.texture->sampleCount() == 1 &&
         (m_render_pass.depth_stencil.texture->usage() & MTL::TextureUsageShaderRead) != 0;
-    // Unconditional: gating on a point topology would miss a geometry shader
-    // emitting points from triangle input, only known after translation.
-    state.point_size = std::bit_cast<u32>(regs.point_size);
+    // Point size is only read when rasterizing points or when a geometry stage may emit points.
+    state.point_size =
+        (has_geometry_stage || state.topology_class == MTL::PrimitiveTopologyClassPoint)
+            ? std::bit_cast<u32>(regs.point_size)
+            : 0u;
     state.alpha_to_coverage = regs.anti_alias_alpha_control.alpha_to_coverage != 0;
     state.alpha_to_coverage_dither =
         state.alpha_to_coverage &&
@@ -4583,8 +4610,6 @@ void RasterizerMetal::UpdatePipelineState() {
     // Two ways the guest asks for no rasterization: rasterize_enable, and a
     // front-and-back cull, which Metal has no cull mode for. Face culling only
     // applies to polygons/triangles, never points or lines.
-    const bool has_geometry_stage =
-        regs.IsShaderConfigEnabled(static_cast<size_t>(Maxwell::ShaderType::Geometry));
     const bool cull_applies =
         has_geometry_stage || state.topology_class == MTL::PrimitiveTopologyClassTriangle;
     state.rasterizer_discard =
@@ -5076,6 +5101,15 @@ void RasterizerMetal::DispatchCompute() {
     }
     if (kepler_compute == nullptr) {
         return;
+    }
+
+    // If this compute pipeline is still compiling on a worker thread, flush any
+    // previously encoded draws, occlusion queries, readbacks, and fences before
+    // queuing the command that will block MetalWorker in WaitBuilt(). Otherwise
+    // prior ticks stay trapped behind the compile and freeze faulting guest CPUs
+    // in HasPendingResult -> Scheduler::Wait (starving guest audio).
+    if (!pipeline->IsBuilt()) {
+        m_scheduler.Flush();
     }
 
     const auto& qmd = kepler_compute->launch_description;

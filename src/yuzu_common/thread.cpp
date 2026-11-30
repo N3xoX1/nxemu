@@ -20,6 +20,9 @@
 #include <pthread.h>
 #endif
 #include <sched.h>
+#ifdef __linux__
+#include <sys/resource.h>
+#endif
 #endif
 #ifndef _WIN32
 #include <unistd.h>
@@ -82,6 +85,34 @@ void SetCurrentThreadPriority(ThreadPriority new_priority) {
     if (const int result = pthread_set_qos_class_self_np(qos_class, 0); result != 0) {
         LOG_ERROR(Common, "Failed to set thread QoS class: {}", result);
     }
+}
+
+#elif defined(__linux__)
+
+void SetCurrentThreadPriority(ThreadPriority new_priority) {
+    // Under Linux/Android SCHED_OTHER, pthread_setschedparam has min==max==0 (a no-op).
+    // On Linux (NPTL), setpriority(PRIO_PROCESS, 0, nice) adjusts only the calling thread's
+    // nice value; lowering priority (nice > 0) always works unprivileged, and raising fails
+    // harmlessly when CAP_SYS_NICE / RLIMIT_NICE does not permit it.
+    int nice_value = 0;
+    switch (new_priority) {
+    case ThreadPriority::Low:
+        nice_value = 10;
+        break;
+    case ThreadPriority::Normal:
+        nice_value = 0;
+        break;
+    case ThreadPriority::High:
+        nice_value = -4;
+        break;
+    case ThreadPriority::VeryHigh:
+        nice_value = -8;
+        break;
+    case ThreadPriority::Critical:
+        nice_value = -12;
+        break;
+    }
+    setpriority(PRIO_PROCESS, 0, nice_value);
 }
 
 #else
