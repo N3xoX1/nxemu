@@ -100,7 +100,13 @@ void Tooltip::Update(bool suppressed)
     const bool follows = ownRest == 0 && m_hiddenAt != 0 && now - m_hiddenAt < kFollowMs;
     if (follows || now - m_restingSince >= (ownRest != 0 ? static_cast<uint64_t>(ownRest) : kRestMs))
     {
-        m_tip->SetInnerRML(Rml::StringUtilities::EncodeRml(m_text));
+        // A title may hold several lines
+        std::string rml = Rml::StringUtilities::EncodeRml(m_text);
+        for (size_t at = rml.find('\n'); at != std::string::npos; at = rml.find('\n', at))
+        {
+            rml.replace(at, 1, "<br/>");
+        }
+        m_tip->SetInnerRML(rml);
         m_tip->SetClass("shown", true);
         Place(target);
         m_shown = true;

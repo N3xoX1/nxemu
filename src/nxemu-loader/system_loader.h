@@ -29,6 +29,7 @@ public:
     std::vector<std::string> GameDirectoryAddOnFiles(uint64_t baseProgramId);
     void RegisterContentProvider(FileSys::ContentProviderUnionSlot slot, FileSys::ContentProvider* provider);
 
+    IRomInfo * CachedGameInfo(const char * path);
     void SetProcessID(uint64_t processID);
     void SetTitleID(uint64_t titleID);
     

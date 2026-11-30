@@ -131,27 +131,15 @@ msgid "Applets"
 msgstr "Апплеты"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Picture"
-msgstr "Изображение"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Anti-aliasing"
 msgstr "Сглаживание"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Smooths jagged edges."
-msgstr "Сглаживает неровные края."
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Anisotropic filtering"
 msgstr "Анизотропная фильтрация"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Keeps textures sharp seen at a slant."
-msgstr "Сохраняет резкость текстур, просмотренных под углом."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
@@ -219,14 +207,6 @@ msgstr "Записывать рецепты шейдеров"
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needed to export a shader profile of what you played. Off saves a little work."
 msgstr "Нужно для экспорта профиля шейдеров по пройденному вами. Если выключено, это немного снижает нагрузку."
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Build shaders in the background"
-msgstr "Компилировать шейдеры в фоне"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Less stutter; things can show late. A hack."
-msgstr "Меньше дерганий; некоторые предметы могут появиться с опозданием. Приближение."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
@@ -408,7 +388,7 @@ msgstr "Медленнее, но стабильнее. Без этой функ�
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Fast readback"
-msgstr "Быстрое обратное чтение"
+msgstr "Быстрое чтение с GPU"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Lets games read what the chip drew without waiting for it."
@@ -420,7 +400,7 @@ msgstr "Только при точности «Высокая». В некото
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Speed hacks"
-msgstr "Ускоряющие хаки"
+msgstr "Хаки для ускорения"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "On, these settings can gain FPS, but can cause halos or corruption in some games. Turn one off in the settings of a game that shows it; some games have it off already."
@@ -428,7 +408,7 @@ msgstr "Во включённом состоянии эти настройки �
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Readbacks in the background"
-msgstr "Обратное чтение в фоне"
+msgstr "Фоновое чтение с GPU"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Can gain FPS, but can cause halos or corruption in some games."
@@ -447,10 +427,6 @@ msgid "Skips reading back buffers a shader only might write."
 msgstr "Не считывает обратно буферы, в которые шейдер лишь может писать."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Fixes games that fill such buffers while the chip uses them. A game that reads one back can see an old value."
-msgstr "Исправляет игры, которые заполняют такие буферы, пока чип их использует. Игра, считывающая такой буфер, может увидеть старое значение."
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Reactive flushing"
 msgstr "Реактивный сброс"
@@ -462,14 +438,6 @@ msgstr "Обновляет память по мере ее чтения."
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "More exact than guessing ahead when it will be read."
 msgstr "Точнее, чем предсказывать момент чтения памяти."
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Barrier feedback loops"
-msgstr "Циклы обратной связи барьеров"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Draws transparent things right in some games."
-msgstr "Правильное отображение прозрачных элементов в некоторых играх."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Fast GPU time"
@@ -886,7 +854,7 @@ msgstr "Как на телевизоре: игры отображаются до
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Docked"
-msgstr "Docked"
+msgstr "Режим ТВ"
 
 #: src/nxemu/ui/assets/general_dialog.rml
 msgid "As on the console's own screen: games draw 720p, which asks less of the computer."
@@ -903,14 +871,6 @@ msgstr "Портативный"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Resolution"
 msgstr "Разрешение"
-
-#: src/nxemu/ui/assets/general_dialog.rml
-msgid "Window filter"
-msgstr "Фильтр масштабирования"
-
-#: src/nxemu/ui/assets/general_dialog.rml
-msgid "How the picture is fitted to the window."
-msgstr "Как изображение вписывается в окно."
 
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/views/main_window.cpp
@@ -1125,10 +1085,6 @@ msgid "Saves"
 msgstr "Сохранения"
 
 #: src/nxemu/ui/assets/main_window.rml
-msgid "Cache"
-msgstr "Кэш"
-
-#: src/nxemu/ui/assets/main_window.rml
 #: src/nxemu/ui/views/game_details_panel.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Mods"
@@ -1148,10 +1104,6 @@ msgstr "Загрузка"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Paused"
 msgstr "Приостановлено"
-
-#: src/nxemu/ui/assets/main_window.rml
-msgid "Console mode: on the television (1080p), or handheld (720p)"
-msgstr "Режим консоли: на телевизоре (1080p) или в портативном режиме (720p)"
 
 #: src/nxemu/ui/assets/main_window.rml
 msgid "Game image resolution before display scaling"
@@ -1551,37 +1503,9 @@ msgid "None"
 msgstr "Нет"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "The picture as the game draws it."
-msgstr "Изображение в том виде, в котором его создает игра."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Light work, a little blur. The steadier picture at low resolutions."
-msgstr "Нетребовательный, немного размытый. Более стабильное изображение при низком разрешении."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "The best picture, for more work."
-msgstr "Лучшее изображение, но более требовательное."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Automatic"
 msgstr "Автоматически"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Follows the resolution chosen."
-msgstr "Следует выбранному разрешению."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "As the game asks"
-msgstr "В зависимости от игры"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "What the console would do."
-msgstr "Как это было бы в консоли."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "The sharpest. Light work for most graphics devices."
-msgstr "Максимальная чёткость. Низкая нагрузка на большинство графических устройств."
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
@@ -1595,7 +1519,7 @@ msgstr "Самый быстрый. Большинство игр отображ�
 #: src/nxemu/ui/views/advanced_dialog.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "High"
-msgstr "Высокий"
+msgstr "Высокая"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "What some games need to look right. Some need it from their start."
@@ -1732,14 +1656,6 @@ msgid "Faster, and some games break."
 msgstr "Быстрее, но некоторые игры перестали работать."
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Paranoid"
-msgstr "Параноик"
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Very slow: to look for a fault."
-msgstr "Очень медленно: проверка на наличие проблемы."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "4 GB"
 msgstr "4 ГБ"
 
@@ -1811,10 +1727,6 @@ msgstr "Тот, который компьютер использует для т
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "Games play on the default of the computer until it is back."
 msgstr "Игры используют выход компьютера по умолчанию до повторного подключения."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Stereo"
-msgstr "Стерео"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "A shortcut is a function key, or a key with %1 or Alt."
@@ -2161,26 +2073,6 @@ msgid "Settings for this game only"
 msgstr "Настройки только для этой игры"
 
 #: src/nxemu/ui/views/game_details_panel.cpp
-msgid "This game has not saved anything yet"
-msgstr "У этой игры пока нет сохранений"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
-msgid "Opens the folder this game saves in"
-msgstr "Открывает папку сохранений этой игры"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
-msgid "This game has no shader cache yet"
-msgstr "В этой игре еще нет кэша шейдеров"
-
-#: src/nxemu/ui/views/game_details_panel.cpp
-msgid "Opens the folder of this game's shader cache"
-msgstr "Открывает папку кэша шейдеров для этой игры."
-
-#: src/nxemu/ui/views/game_details_panel.cpp
-msgid "Opens the folder this game's mods go in"
-msgstr "Открывает папку модов для этой игры."
-
-#: src/nxemu/ui/views/game_details_panel.cpp
 msgid "Add-ons cannot change while a game is running"
 msgstr "Дополнения нельзя изменить, пока игра запущена"
 
@@ -2447,10 +2339,6 @@ msgid "Shaders ready"
 msgstr "Шейдеры готовы"
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Finishing shader preparation..."
-msgstr "Завершение подготовки шейдеров..."
-
-#: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
 msgid "Reading and verifying shaders"
 msgstr "Чтение и проверка шейдеров"
@@ -2688,10 +2576,6 @@ msgid "No game matches your search."
 msgstr "По вашему запросу нет игр."
 
 #: src/nxemu/ui/views/main_window.cpp
-msgid "No game directory yet."
-msgstr "Нет папки с играми."
-
-#: src/nxemu/ui/views/main_window.cpp
 msgid "No games found in your game directories."
 msgstr "В папках с играми не найдено игр."
 
@@ -2804,10 +2688,6 @@ msgid_plural "Building: %n shaders"
 msgstr[0] "Компиляция: %n шейдер"
 msgstr[1] "Компиляция: %n шейдера"
 msgstr[2] "Компиляция: %n шейдеров"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Firmware: %1"
-msgstr "Прошивка: %1"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Unlocked, shown at the VSync setting"
@@ -4286,10 +4166,6 @@ msgstr "GitHub вернул %1"
 msgid "Couldn't reach GitHub"
 msgstr "Не удалось связаться с GitHub"
 
-#: src/nxemu/ui/assets/general_dialog.rml
-msgid "Optional sharpening at 1:1 and when downscaling; also with Nearest, Bilinear or Catmull-Rom upscaling. Off at 0%."
-msgstr "Повышение резкости при 1:1 и уменьшении; также при увеличении методами ближайшего соседа, билинейным или Catmull-Rom. При 0% отключено."
-
 #: src/nxemu/ui/views/scaling_filters.h
 msgid "ScaleForce fast"
 msgstr "Быстрый ScaleForce"
@@ -4450,14 +4326,6 @@ msgstr "Фильтр уменьшения"
 msgid "Contrast (CAS)"
 msgstr "Контраст (CAS)"
 
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Intel CMAA2 compute anti-aliasing. Vulkan only."
-msgstr "Сглаживание Intel CMAA2 вычислительными шейдерами. Только Vulkan."
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
-msgid "Morphological anti-aliasing with three graphics passes."
-msgstr "Морфологическое сглаживание в три графических прохода."
-
 
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4521,3 +4389,271 @@ msgstr "Включено стерео. Нажмите, чтобы разреши
 #: src/nxemu/ui/views/main_window.cpp
 msgid "This game sends stereo sound."
 msgstr "Эта игра выдает стереозвук."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Graphics API"
+msgstr "Графический API"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Takes effect at the next game start."
+msgstr "Вступает в силу при следующем запуске игры."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Async shader compilation"
+msgstr "Асинхронная компиляция шейдеров"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Compiles shaders in the background to reduce stutter; some objects may pop in late."
+msgstr "Компилирует шейдеры в фоновом режиме, чтобы уменьшить рывки. Некоторые объекты могут появляться с задержкой."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Direct keyboard access"
+msgstr "Прямой доступ к клавиатуре"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games and mods that read a keyboard see your keys."
+msgstr "Игры и моды с поддержкой клавиатуры получают ваши нажатия клавиш."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Split GPU thread"
+msgstr "Разделение потоков GPU"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Reads the game commands on one thread and draws on another."
+msgstr "Читает команды игры в одном потоке, а отрисовывает в другом."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Faster. Off, one thread does both, as older versions did. Takes effect when a game starts."
+msgstr "Ускоряет работу. Если выключено, обе задачи выполняются в одном потоке, как в прежних версиях. Вступает в силу при запуске игры."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Strict compute ordering"
+msgstr "Строгий порядок вычислений"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Waits for every compute shader before reading the next commands."
+msgstr "Ждёт завершения каждого вычислительного шейдера перед чтением следующих команд."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Slower. Off, NXEmu waits only for the shaders that may write the commands, and turns this on by itself when a game needs it."
+msgstr "Замедляет работу. Если параметр выключен, NXEmu ждёт только шейдеры, которые могут записывать команды, и автоматически включает параметр, когда он нужен игре."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Skip pending readback waits"
+msgstr "Не ждать завершения чтения данных с GPU"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Can gain FPS when games read GPU buffers every frame, but may read 1-frame-old data."
+msgstr "Может повысить FPS, если игра считывает буферы GPU в каждом кадре, но данные могут оказаться из предыдущего кадра."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Needs Vulkan, reactive flushing, and background readbacks on x64. On, skips CPU read-fault waits on pending buffer and image downloads without delaying fences, while keeping store ordering, query results, and exact GPU readback synchronized."
+msgstr "Требует Vulkan, реактивного сброса и фонового чтения с GPU на x64. Пропускает ожидание при сбоях чтения CPU, пока передаются буферы и изображения, без задержки объектов синхронизации. Порядок записи, результаты запросов и точное чтение с GPU остаются синхронизированными."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Fast shader math"
+msgstr "Ускоренные вычисления в шейдерах"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Allows faster floating-point math in Vulkan fragment and compute shaders."
+msgstr "Ускоряет вычисления с плавающей точкой во фрагментных и вычислительных шейдерах Vulkan."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Needs Vulkan. On, relaxes strict IEEE float controls and allows FMA contraction in fragment and compute shaders while keeping vertex depth invariant. Can speed up mobile, integrated, and Apple GPUs. Takes effect when a game starts."
+msgstr "Требует Vulkan. Ослабляет строгие правила IEEE для вычислений с плавающей точкой и разрешает объединение операций в FMA во фрагментных и вычислительных шейдерах, сохраняя неизменность глубины вершин. Может ускорить мобильные, встроенные и Apple GPU. Вступает в силу при запуске игры."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Skip occlusion waits"
+msgstr "Не ждать результатов проверки видимости"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Draws instead of waiting for the GPU's occlusion result. Can draw hidden objects."
+msgstr "Выполняет отрисовку без ожидания результата проверки видимости от GPU. Могут отрисовываться скрытые объекты."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Needs Vulkan. Only matters on GPUs without conditional rendering, such as Adreno and Apple GPUs: a conditional draw whose result the GPU has not written yet is drawn instead of stalling the frame. Takes effect when a game starts."
+msgstr "Требует Vulkan. Влияет только на GPU без условного рендеринга, такие как Adreno и GPU Apple. Если GPU ещё не записал результат проверки условия, команда отрисовки выполняется без задержки кадра. Вступает в силу при запуске игры."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Fixes games that fill such buffers while the chip uses them. A game that reads one back can see an old value. Takes effect when a game starts."
+msgstr "Исправляет игры, которые заполняют такие буферы, пока их использует GPU. При чтении обратно игра может получить старое значение. Вступает в силу при запуске игры."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Skip feedback loop barriers"
+msgstr "Пропускать барьеры циклов обратной связи"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Can gain FPS on mobile and Apple GPUs, but can break transparent effects in some games."
+msgstr "Может повысить FPS на мобильных GPU и GPU Apple, но нарушить эффекты прозрачности в некоторых играх."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Off by default for accurate blending. On skips self-dependency barriers that can stall tiled GPUs. Takes effect when a game starts."
+msgstr "По умолчанию выключено для точного смешивания цветов. Если включено, пропускает барьеры самозависимости, которые могут задерживать GPU с тайловым рендерингом. Вступает в силу при запуске игры."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Native Zstd decompression"
+msgstr "Нативная распаковка Zstd"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Decodes Zstd game data on the host CPU instead of emulating it."
+msgstr "Распаковывает данные игры в формате Zstd непосредственно на CPU компьютера, без эмуляции этой операции."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Applies to JIT emulation when a game starts. Faster loading and fewer streaming stutters; falls back to the game's decoder on errors."
+msgstr "Применяется при запуске игры с эмуляцией JIT. Ускоряет загрузку и уменьшает рывки при потоковом чтении. При ошибках используется декодер игры."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Layout"
+msgstr "Компоновка"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Compact uses the original performance bar"
+msgstr "В компактном режиме используется прежняя панель производительности"
+
+#: src/nxemu/ui/assets/general_dialog.rml
+msgid "Performance, Balanced, or your custom filter settings."
+msgstr "Производительность, Баланс или собственные настройки фильтров."
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Fit to width"
+msgstr "Подогнать по ширине"
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Copy the title ID"
+msgstr "Скопировать ID игры"
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Folders"
+msgstr "Папки"
+
+#: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Console mode and resolution scale"
+msgstr "Режим консоли и масштаб разрешения"
+
+#: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Speed settings"
+msgstr "Настройки скорости"
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid ""
+"A game content file has an invalid or unreadable NCA header or filesystem. Check the base game and update files.\n"
+"\n"
+"Game: %1"
+msgstr ""
+"В файле игры недопустимый или нечитаемый заголовок NCA либо файловая система. Проверьте файлы базовой игры и обновлений.\n"
+"\n"
+"Игра: %1"
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid ""
+"This package has no usable base program. Select the base game, and keep its required update enabled.\n"
+"\n"
+"Game: %1"
+msgstr ""
+"В этом пакете нет пригодной базовой программы. Выберите базовую игру и оставьте необходимое обновление включённым.\n"
+"\n"
+"Игра: %1"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "The default on macOS. Draws with Metal directly."
+msgstr "По умолчанию в macOS. Отрисовывает напрямую через Metal."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Compatibility fallback through MoltenVK."
+msgstr "Режим совместимости через MoltenVK."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Fast approximation"
+msgstr "Быстрое приближение"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "Compact"
+msgstr "Компактный"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Open game and shader profile folders"
+msgstr "Открыть папки игры и профилей шейдеров"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "On: click to turn it off"
+msgstr "Включено: нажмите, чтобы выключить"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Off: click to turn it on"
+msgstr "Выключено: нажмите, чтобы включить"
+
+#: src/nxemu/ui/views/general_dialog.cpp
+msgid "Uses your custom upscaling, downscaling, and anti-aliasing filters."
+msgstr "Использует ваши фильтры для увеличения и уменьшения разрешения и сглаживания."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No game directory configured yet."
+msgstr "Папки с играми ещё не настроены."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Add a game directory"
+msgstr "Добавить папку с играми"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Normal accuracy"
+msgstr "Обычная точность"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "High accuracy"
+msgstr "Высокая точность"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "They apply at once while a game runs: change them to compare the speed."
+msgstr "Применяются сразу во время игры. Изменяйте их, чтобы сравнить скорость."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Changed from the defaults."
+msgstr "Настройки отличаются от значений по умолчанию."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Docked: on the television (1080p). Handheld: 720p."
+msgstr "Режим ТВ: 1080p. Портативный режим: 720p."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Scale: higher values give a sharper picture but need more graphics power."
+msgstr "Масштаб: более высокие значения делают изображение чётче, но требуют больше ресурсов GPU."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Shader cache"
+msgstr "Кэш шейдеров"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Resolution scale"
+msgstr "Масштаб разрешения"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Faster. Some effects can be missing or flicker."
+msgstr "Быстрее. Некоторые эффекты могут пропадать или мерцать."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Closer to the console, slower in some games."
+msgstr "Ближе к работе консоли, но в некоторых играх медленнее."
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Faster loading on JIT; skipped under NCE"
+msgstr "Ускоряет загрузку с JIT, не используется с NCE"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Faster Vulkan shader math; can cause glitches"
+msgstr "Ускоряет вычисления в шейдерах Vulkan, но может вызывать графические сбои"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Draws instead of waiting for the GPU; can draw hidden objects"
+msgstr "Выполняет отрисовку без ожидания GPU, иногда отрисовывая скрытые объекты"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Can gain FPS on mobile GPUs, but can break transparency"
+msgstr "Может повысить FPS на мобильных GPU, но нарушить прозрачность"

@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <functional>
 #include <nxemu/ui/library/game_details.h>
 #include <string>
@@ -10,15 +11,24 @@ namespace Rml
 class Element;
 } // namespace Rml
 
+// The header under the game's title: its publisher, small badges (text, hint shown on hover) and its title ID,
+// copied by a click
+struct GameHeader
+{
+    std::string publisher;
+    std::vector<std::pair<std::string, std::string>> badges;
+    std::string titleId;
+};
+
 class GameDetailsPanel
 {
 public:
-    using Fact = std::pair<std::string, std::string>;
-
     GameDetailsPanel(Rml::Element * panel, std::function<void(size_t)> onToggleAddOn);
 
     void Clear();
-    void ShowGame(const std::string & title, const std::string & iconSource, const std::vector<Fact> & facts);
+    void ShowGame(const std::string & title, const std::string & iconSource, const GameHeader & header);
+    // Clears the clipboard confirmation after its display interval.
+    void Update();
     void ShowDetails(const GameDetails * details, bool locked, bool canConfigure);
 
 private:
@@ -29,4 +39,7 @@ private:
     void SetLocked(const char * id, bool locked, const std::string & lockedHint, const std::string & hint);
 
     Rml::Element * m_panel;
+    std::string m_titleId;
+    std::string m_bannerSource; // the picture the header banner shows
+    uint64_t m_idCopiedUntil = 0;
 };

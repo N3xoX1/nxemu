@@ -47,6 +47,7 @@ public:
     bool IsValid() const { return m_modules.IsValid(); }
     ISystemModules & Modules() { return m_modules.Modules(); }
     void FlushSettings();
+    IRomInfo * CachedGameInfo(const std::string & path) const { return m_modules.CachedGameInfo(path.c_str()); }
 
     bool LoadGame(const std::string & path);
     // Loads the game only to import a shader file into its cache and build it, then stops.

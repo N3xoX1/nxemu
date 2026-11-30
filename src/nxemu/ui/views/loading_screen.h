@@ -1,6 +1,8 @@
 #pragma once
 #include "loading_time_estimate.h"
+#include <chrono>
 #include <nxemu-module-spec/base.h>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,7 +21,7 @@ public:
 
     void Reset();
     bool HasGame() const { return m_hasGame; }
-    void Announce(const std::string & title, const std::string & iconSource);
+    void Announce(const std::string & title, const std::string & iconSource, std::vector<uint8_t> cachedIcon = {});
     bool KeepLibraryIcon(const std::string & iconSource);
     void SetGame(IRomInfo & info);
     void Update();
@@ -43,5 +45,9 @@ private:
     bool m_hasGame = false;
     bool m_canContinue = false;
     bool m_continueRequested = false;
+    // When the shaders started building, and whether the build is long enough to offer the button
+    std::optional<std::chrono::steady_clock::time_point> m_buildStart;
+    int m_buildStartCount = 0;
+    bool m_offerContinue = false;
     LoadingTimeEstimate m_timeEstimate;
 };

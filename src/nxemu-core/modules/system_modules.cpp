@@ -381,6 +381,11 @@ bool SystemModules::IsValid() const
     return impl.get() != nullptr && !impl->launching && impl->IsValid();
 }
 
+IRomInfo * SystemModules::CachedGameInfo(const char * path) const
+{
+    return IsValid() ? impl->loaderModule->CachedGameInfo(path) : nullptr;
+}
+
 ISystemModules & SystemModules::Modules()
 {
     return *(impl.get());

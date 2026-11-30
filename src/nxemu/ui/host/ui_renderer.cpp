@@ -5,8 +5,11 @@
 #include <RmlUi/Core/FileInterface.h>
 #include <RmlUi/Core/Log.h>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
-#include <stb_image.h>
+#include <memory>
+#include <string_view>
+#include <yuzu_common/stb.h>
 
 namespace
 {
@@ -14,6 +17,47 @@ constexpr VkFormat kColorFormat = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr uint32_t kSetsPerPool = 256;
 constexpr VkDeviceSize kMemoryBlockBytes = 16 * 1024 * 1024;
 constexpr const char * kMemoryScheme = "nxmem:";
+constexpr int kBlurBannerMaxSize = 512;
+constexpr std::string_view kBlurScheme = "nxblur:"; // "nxblur:<source>" = <source> blurred once at load, edges clamped
+
+// Three box blur passes (close to a gaussian) along one axis, the pixels past the edges taken as the edge pixel
+void BoxBlurAxis(stbi_uc * pixels, int width, int height, int radius, bool vertical)
+{
+    const int length = vertical ? height : width;
+    const int lines = vertical ? width : height;
+    const size_t step = vertical ? static_cast<size_t>(width) * 4 : 4;
+    const size_t lineStep = vertical ? 4 : static_cast<size_t>(width) * 4;
+    std::vector<uint32_t> line(static_cast<size_t>(length) * 4);
+    const uint32_t window = static_cast<uint32_t>(radius * 2 + 1);
+    for (int l = 0; l < lines; l++)
+    {
+        stbi_uc * base = pixels + l * lineStep;
+        for (int pass = 0; pass < 3; pass++)
+        {
+            for (int i = 0; i < length; i++)
+            {
+                for (int c = 0; c < 4; c++)
+                {
+                    line[i * 4 + c] = base[i * step + c];
+                }
+            }
+            for (int c = 0; c < 4; c++)
+            {
+                uint32_t sum = 0;
+                for (int k = -radius; k <= radius; k++)
+                {
+                    sum += line[std::clamp(k, 0, length - 1) * 4 + c];
+                }
+                for (int i = 0; i < length; i++)
+                {
+                    base[i * step + c] = static_cast<stbi_uc>((sum + window / 2) / window);
+                    sum += line[std::min(i + radius + 1, length - 1) * 4 + c];
+                    sum -= line[std::max(i - radius, 0) * 4 + c];
+                }
+            }
+        }
+    }
+}
 
 std::vector<uint8_t> ReadFile(const Rml::String & source)
 {
@@ -724,6 +768,7 @@ void UiRenderer::RemoveMemoryImage(const std::string & source)
     if (m_memoryImages.erase(source) != 0)
     {
         Rml::ReleaseTexture(source);
+        Rml::ReleaseTexture(std::string(kBlurScheme) + source);
     }
 }
 
@@ -827,8 +872,10 @@ std::string UiRenderer::FileImageSource(const std::string & utf8Path)
     return utf8Path.starts_with('/') ? "/" + utf8Path : utf8Path;
 }
 
-Rml::TextureHandle UiRenderer::LoadTexture(Rml::Vector2i & dimensions, const Rml::String & source)
+Rml::TextureHandle UiRenderer::LoadTexture(Rml::Vector2i & dimensions, const Rml::String & requested)
 {
+    const bool blur = requested.starts_with(kBlurScheme);
+    const Rml::String source = blur ? requested.substr(kBlurScheme.size()) : requested;
     std::vector<uint8_t> file;
     const std::vector<uint8_t> * encoded = &file;
     if (const auto itr = m_memoryImages.find(source); itr != m_memoryImages.end())
@@ -845,13 +892,15 @@ Rml::TextureHandle UiRenderer::LoadTexture(Rml::Vector2i & dimensions, const Rml
     }
 
     int width = 0, height = 0, channels = 0;
-    stbi_uc * pixels = stbi_load_from_memory(encoded->data(), static_cast<int>(encoded->size()), &width, &height, &channels, 4);
-    if (pixels == nullptr)
+    std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> image(
+        stbi_load_from_memory(encoded->data(), static_cast<int>(encoded->size()), &width, &height, &channels, 4), stbi_image_free);
+    if (!image)
     {
         return {};
     }
 
-    const size_t size = static_cast<size_t>(width) * static_cast<size_t>(height) * 4;
+    stbi_uc * pixels = image.get();
+    const size_t size = static_cast<size_t>(width) * height * 4;
     for (size_t i = 0; i < size; i += 4)
     {
         const uint32_t alpha = pixels[i + 3];
@@ -860,10 +909,31 @@ Rml::TextureHandle UiRenderer::LoadTexture(Rml::Vector2i & dimensions, const Rml
         pixels[i + 2] = static_cast<stbi_uc>(pixels[i + 2] * alpha / 255);
     }
 
+    std::vector<stbi_uc> banner;
+    if (blur)
+    {
+        const int largest = std::max(width, height);
+        if (largest > kBlurBannerMaxSize)
+        {
+            const double scale = static_cast<double>(kBlurBannerMaxSize) / largest;
+            const int bannerWidth = std::max(1, static_cast<int>(std::lround(width * scale)));
+            const int bannerHeight = std::max(1, static_cast<int>(std::lround(height * scale)));
+            banner.resize(static_cast<size_t>(bannerWidth) * bannerHeight * 4);
+            if (!stbir_resize_uint8(pixels, width, height, 0, banner.data(), bannerWidth, bannerHeight, 0, 4))
+            {
+                return {};
+            }
+            pixels = banner.data();
+            width = bannerWidth;
+            height = bannerHeight;
+        }
+        const int radius = std::max(2, std::max(width, height) / 200);
+        BoxBlurAxis(pixels, width, height, radius, false);
+        BoxBlurAxis(pixels, width, height, radius, true);
+    }
+
     dimensions = {width, height};
-    const Rml::TextureHandle texture = GenerateTexture({pixels, size}, dimensions);
-    stbi_image_free(pixels);
-    return texture;
+    return GenerateTexture({pixels, static_cast<size_t>(width) * height * 4}, dimensions);
 }
 
 Rml::TextureHandle UiRenderer::GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i dimensions)

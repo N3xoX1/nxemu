@@ -1,12 +1,31 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <nxemu-module-spec/video.h>
 #include <string>
 
 namespace Rml { class ElementDocument; }
 class EmulatorSession;
 
 const char * GameSettingId(const char * key);
+
+// Renderer conditions for GPU readback hacks, matching nxemu-video/video_settings.cpp.
+inline bool BackgroundGpuReadbacksSupported(RendererBackend backend, bool reactiveFlushing)
+{
+#if defined(__APPLE__) || defined(_M_X64) || defined(__x86_64__)
+    return reactiveFlushing && (backend == RendererBackend::Vulkan || backend == RendererBackend::Metal);
+#else
+    (void)backend;
+    (void)reactiveFlushing;
+    return false;
+#endif
+}
+
+inline bool SkipReadbackWaitSupported(RendererBackend backend, bool reactiveFlushing, bool backgroundReadbacks, GpuAccuracy accuracy, bool fastReadback)
+{
+    const bool exact = accuracy == GpuAccuracy::Extreme || (accuracy == GpuAccuracy::High && !fastReadback);
+    return BackgroundGpuReadbacksSupported(backend, reactiveFlushing) && backgroundReadbacks && !exact;
+}
 
 using SettingChangeable = std::function<bool(const char * setting)>;
 

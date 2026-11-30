@@ -4,6 +4,7 @@
 
 nxinterface ISystemModules;
 nxinterface IRenderWindow;
+nxinterface IRomInfo;
 
 typedef bool (*LaunchPrepareCallback)(void * userData);
 
@@ -23,6 +24,7 @@ public:
     void FlushSettings();
     bool IsValid() const;
     ISystemModules & Modules();
+    IRomInfo * CachedGameInfo(const char * path) const;
 
 private:
     SystemModules(const SystemModules &) = delete;

@@ -122,6 +122,11 @@ private:
         DownscaleBilinear,
         DownscaleArea,
         SelectCustomPresentation,
+        SpeedAccuracyNormal,
+        SpeedAccuracyHigh,
+        ToggleFastGpuReadback,
+        ToggleBackgroundReadbacks,
+        ToggleSkipReadbackWait,
         AntiAliasingFirst = 860,    // one per AntiAliasing value
         ProfileFirst = 880,         // one per profile, to play as it
         ResolutionScaleFirst = 900, // one per ResolutionSetup value
@@ -135,6 +140,7 @@ private:
     {
         RomBrowser,
         Loading,
+        ProgramTransition,
         Pause,
         Renderer,
     };
@@ -182,12 +188,24 @@ private:
     void ShowGameMenu(Rml::Element * origin);
     void SetMenuRange(int id, int value);
     void SetDockedMode(bool docked);
+    void ToggleSpeedSetting(const char * key);
+
+    // The speed settings that apply at once while a game runs, as the bolt menu shows them
+    struct SpeedSetting
+    {
+        Action action;
+        const char * system;
+        const char * game;
+        const char * label;
+        const char * hint;
+    };
+    static const SpeedSetting kSpeedSettings[3];
     void RefreshProfiles();
     void UpdateStatusWidgets();
     void UpdateSurroundBadge();
     int EffectiveIconSize() const;
     void ApplyIconSize();
-    void SizeCard(Rml::Element * card) const;
+    static void SizeCard(Rml::Element * card, int size);
     float CardStep() const;
     void SelectGame(Rml::Element * card);
     const GameEntry * SelectedGame() const;
@@ -281,6 +299,7 @@ private:
     bool m_iconNow = false;
     int m_iconSize = 0;
     int m_appliedIconSize = 0;
+    Rml::Vector2i m_fitGridViewport{};
     int m_pendingIconSize = 0;
     uint64_t m_iconSizeChanged = 0;
     uint64_t m_shaderProgressFinished = 0;

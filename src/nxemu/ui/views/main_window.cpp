@@ -30,15 +30,31 @@
 #include <nxemu/ui/library/firmware_avatars.h>
 #include <nxemu/ui/library/game_details.h>
 #include <nxemu/ui/library/interface_language.h>
+#include <nxemu/ui/library/rom_properties.h>
 #include <nxemu/ui/platform/file_dialogs.h>
+#include <string_view>
 #include <tuple>
 #include <yuzu_common/fs/filesystem_interfaces.h>
+#include <yuzu_common/fs/fs_util.h>
 #include <yuzu_common/fs/path_util.h>
 #include <yuzu_common/fs/fs.h>
 #include <yuzu_video_core/shader_profile_location.h>
 
 namespace
 {
+const GameEntry * FindLibraryGame(const std::vector<GameEntry> & games, const std::string & path)
+{
+    auto game = std::find_if(games.begin(), games.end(), [&path](const GameEntry & entry) { return entry.path == path; });
+    if (game == games.end())
+    {
+        const std::string normalized = Common::FS::NormalizeLocalPath(path);
+        game = std::find_if(games.begin(), games.end(), [&normalized](const GameEntry & entry) {
+            return Common::FS::NormalizeLocalPath(entry.path) == normalized;
+        });
+    }
+    return game != games.end() ? &*game : nullptr;
+}
+
 const char* PresentationModeLabel(VideoPresentationMode mode) {
     switch (mode) {
     case VideoPresentationMode::Upscaling: return TrMark("Upscaling");
@@ -531,6 +547,7 @@ void MainWindow::Update()
     }
     m_directoriesDialog->Update();
     m_profilesDialog->Update();
+    m_detailsPanel->Update();
     SyncInterfaceLanguage();
     // Once the worker reports completion all results are ready, even if the
     // entire scan happened between two UI updates.
@@ -573,10 +590,21 @@ void MainWindow::Update()
     {
         RenderDetails();
     }
+    if (m_panel == Panel::RomBrowser && !uiSettings.gameListView && uiSettings.fitCardsToWidth)
+    {
+        const Rml::Vector2i viewport = m_window.Context()->GetDimensions();
+        if (viewport != m_fitGridViewport)
+        {
+            // Measure the new width before sizing the cards to avoid a frame with fewer columns.
+            m_document->UpdateDocument();
+            m_fitGridViewport = viewport;
+        }
+    }
+    // The cards in place are resized; the rows in sight are worked out again below, without rebuilding them
+    // all (a rebuild at each step of a window resize made the covers blink)
     if (!uiSettings.gameListView && EffectiveIconSize() != m_appliedIconSize)
     {
         ApplyIconSize();
-        m_shownDirty = true;
     }
     RenderVisibleGames();
     LoadPendingIcons();
@@ -716,8 +744,8 @@ void MainWindow::OnGameStarted(const std::string & path)
     {
         return;
     }
-    const auto game = std::find_if(m_games.begin(), m_games.end(), [&path](const GameEntry & entry) { return entry.path == path; });
-    const bool hasIcon = game != m_games.end() && !game->icon.empty();
+    const GameEntry * game = FindLibraryGame(m_games, path);
+    const bool hasIcon = game != nullptr && !game->icon.empty();
     m_document->SetClass("has-game-icon", hasIcon);
     if (Rml::Element * icon = m_document->GetElementById("title-game-icon"))
     {
@@ -730,7 +758,7 @@ void MainWindow::OnGameStarted(const std::string & path)
             icon->RemoveAttribute("src");
         }
     }
-    SetTitle(game != m_games.end() ? game->title : SettingsStore::GetInstance().GetString(NXCoreSetting::GameName));
+    SetTitle(game != nullptr ? game->title : SettingsStore::GetInstance().GetString(NXCoreSetting::GameName));
     m_menuDirty = true;
     m_library.AddRecentFile(path);
     m_gamesDirty = true;
@@ -808,6 +836,15 @@ void MainWindow::RunPendingWork()
     }
 }
 
+const MainWindow::SpeedSetting MainWindow::kSpeedSettings[3] = {
+    {Action::ToggleFastGpuReadback, NXVideoSetting::SystemFastGpuReadback, NXVideoSetting::GameFastGpuReadback, TrMark("Fast readback"),
+     TrMark("Only with High accuracy. Much faster in some games, keeping High drawing. What games read can be a frame late.")},
+    {Action::ToggleBackgroundReadbacks, NXVideoSetting::SystemBackgroundGpuReadbacks, NXVideoSetting::GameBackgroundGpuReadbacks,
+     TrMark("Readbacks in the background"), TrMark("Can gain FPS, but can cause halos or corruption in some games.")},
+    {Action::ToggleSkipReadbackWait, NXVideoSetting::SystemSkipReadbackWait, NXVideoSetting::GameSkipReadbackWait,
+     TrMark("Skip pending readback waits"), TrMark("Can gain FPS when games read GPU buffers every frame, but may read 1-frame-old data.")},
+};
+
 void MainWindow::Run(Action action)
 {
     RunningGameSettings settings;
@@ -818,6 +855,16 @@ void MainWindow::Run(Action action)
         m_session.FlushSettings();
         UpdateStatusWidgets();
         break;
+    case Action::SpeedAccuracyNormal:
+    case Action::SpeedAccuracyHigh:
+        settings.SetInt(NXVideoSetting::GameAccuracyLevel,
+                        static_cast<int32_t>(action == Action::SpeedAccuracyHigh ? GpuAccuracy::High : GpuAccuracy::Normal));
+        m_session.FlushSettings();
+        UpdateStatusWidgets();
+        break;
+    case Action::ToggleFastGpuReadback: ToggleSpeedSetting(NXVideoSetting::GameFastGpuReadback); break;
+    case Action::ToggleBackgroundReadbacks: ToggleSpeedSetting(NXVideoSetting::GameBackgroundGpuReadbacks); break;
+    case Action::ToggleSkipReadbackWait: ToggleSpeedSetting(NXVideoSetting::GameSkipReadbackWait); break;
     case Action::DownscaleBilinear:
     case Action::DownscaleArea:
         ActivateCustomPresentation(settings);
@@ -1178,7 +1225,7 @@ void MainWindow::BindEvents()
     UiEvents::Listen(m_document->GetElementById("icon-size-slider"), "change", [this](Rml::Event & event) {
         m_pendingIconSize = std::clamp(static_cast<int>(std::lround(event.GetParameter<float>("value", 0.0f))), kGameIconMin, kGameIconMax);
     });
-    for (const char * id : {"games-sort", "docked-mode", "resolution-scale", "scaling-filter", "profile", "details-folders"})
+    for (const char * id : {"games-sort", "docked-mode", "scaling-filter", "speed-settings", "profile", "details-folders"})
     {
         Rml::Element * select = m_document->GetElementById(id);
         UiEvents::Listen(select, "click", [this, select](Rml::Event &) {
@@ -1627,7 +1674,9 @@ void MainWindow::RenderVisibleGames()
     const size_t margin = std::max<size_t>((lastInSight - firstInSight) / 2, kMinMarginRows);
     const size_t firstRow = firstInSight > margin ? firstInSight - margin : 0;
     const size_t lastRow = std::min(lastInSight + margin, rows);
-    const bool sameLayout = !m_shownDirty && columns == m_gameColumns && rowHeight == m_gameRowHeight;
+    // Same games in the same columns: the rows kept stay, only those coming into or out of sight change
+    const bool sameColumns = !m_shownDirty && columns == m_gameColumns;
+    const bool sameLayout = sameColumns && rowHeight == m_gameRowHeight;
     if (sameLayout && firstRow == m_firstGameRow && lastRow == m_lastGameRow)
     {
         return;
@@ -1651,7 +1700,7 @@ void MainWindow::RenderVisibleGames()
 
     Rml::Element * above = grid->GetFirstChild();
     Rml::Element * below = grid->GetLastChild();
-    if (sameLayout && firstRow < m_lastGameRow && lastRow > m_firstGameRow && above != below && above->IsClassSet("games-spacer") &&
+    if (sameColumns && firstRow < m_lastGameRow && lastRow > m_firstGameRow && above != below && above->IsClassSet("games-spacer") &&
         below->IsClassSet("games-spacer"))
     {
         const auto drop = [grid, columns, count](size_t fromRow, size_t toRow, bool atStart) {
@@ -1665,7 +1714,7 @@ void MainWindow::RenderVisibleGames()
             holder->SetInnerRML(rml);
             while (holder->GetNumChildren() > 0)
             {
-                SizeCard(grid->InsertBefore(holder->RemoveChild(holder->GetFirstChild()), before));
+                SizeCard(grid->InsertBefore(holder->RemoveChild(holder->GetFirstChild()), before), m_appliedIconSize);
             }
         };
         if (firstRow > m_firstGameRow)
@@ -1946,6 +1995,26 @@ void MainWindow::SetMenuRange(int id, int value)
     }
 }
 
+void MainWindow::ToggleSpeedSetting(const char * key)
+{
+    RunningGameSettings settings;
+    const std::string_view setting = key;
+    const auto api = static_cast<RendererBackend>(SettingsStore::GetInstance().GetInt(NXVideoSetting::GraphicsAPI));
+    const auto accuracy = static_cast<GpuAccuracy>(settings.GetInt(NXVideoSetting::GameAccuracyLevel));
+    const bool reactive = settings.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
+    const bool background = settings.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
+    const bool fastReadback = settings.GetBool(NXVideoSetting::GameFastGpuReadback);
+    if ((setting == NXVideoSetting::GameFastGpuReadback && accuracy != GpuAccuracy::High) ||
+        (setting == NXVideoSetting::GameBackgroundGpuReadbacks && !BackgroundGpuReadbacksSupported(api, reactive)) ||
+        (setting == NXVideoSetting::GameSkipReadbackWait && !SkipReadbackWaitSupported(api, reactive, background, accuracy, fastReadback)))
+    {
+        return;
+    }
+    settings.SetBool(key, !settings.GetBool(key));
+    m_session.FlushSettings();
+    UpdateStatusWidgets();
+}
+
 void MainWindow::SetDockedMode(bool docked)
 {
     RunningGameSettings().SetInt(NXOsSetting::GameDockedMode, static_cast<int32_t>(docked ? DockedMode::Docked : DockedMode::Handheld));
@@ -1976,6 +2045,40 @@ void MainWindow::UpdateStatusWidgets()
     const auto selected = static_cast<ScalingFilter>(settings.GetInt(NXVideoSetting::GameScalingFilter));
     SetText("scaling-filter-text", selected == ScalingFilter::AutoPerformance ? Tr("Performance") :
         selected == ScalingFilter::AutoQuality ? Tr("Balanced") : Tr("Custom"));
+    {
+        const int accuracy = settings.GetInt(NXVideoSetting::GameAccuracyLevel);
+        const bool high = accuracy == static_cast<int>(GpuAccuracy::High);
+        const bool extreme = accuracy == static_cast<int>(GpuAccuracy::Extreme);
+        const std::string label = extreme ? Tr("Extreme") : high ? Tr("High") : Tr("Normal");
+        SetText("speed-settings-text", label);
+        const auto accuracyValue = static_cast<GpuAccuracy>(accuracy);
+        const auto api = static_cast<RendererBackend>(SettingsStore::GetInstance().GetInt(NXVideoSetting::GraphicsAPI));
+        const bool reactive = settings.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
+        const bool background = settings.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
+        const bool fastReadback = settings.GetBool(NXVideoSetting::GameFastGpuReadback);
+        const bool backgroundSupported = BackgroundGpuReadbacksSupported(api, reactive);
+        const bool skipSupported = SkipReadbackWaitSupported(api, reactive, background, accuracyValue, fastReadback);
+        bool tuned = accuracy != SettingsStore::GetInstance().GetDefaultInt(NXVideoSetting::SystemAccuracyLevel);
+        for (const auto & speed : kSpeedSettings)
+        {
+            const bool active = speed.action == Action::ToggleFastGpuReadback     ? high
+                                : speed.action == Action::ToggleBackgroundReadbacks ? backgroundSupported
+                                : speed.action == Action::ToggleSkipReadbackWait    ? skipSupported
+                                                                                    : true;
+            tuned = tuned || (active && settings.GetBool(speed.game) != SettingsStore::GetInstance().GetDefaultBool(speed.system));
+        }
+        if (Rml::Element * button = m_document->GetElementById("speed-settings"))
+        {
+            button->SetClass("tuned", tuned);
+            const std::string tooltip = (extreme ? Tr("Accuracy") + " · " + label : high ? Tr("High accuracy") : Tr("Normal accuracy")) + "\n" +
+                                        Tr("They apply at once while a game runs: change them to compare the speed.") +
+                                        (tuned ? "\n" + Tr("Changed from the defaults.") : std::string());
+            if (button->GetAttribute<Rml::String>("title", "") != tooltip)
+            {
+                button->SetAttribute("title", tooltip);
+            }
+        }
+    }
     m_presentationState = m_session.IsValid() && m_session.IsRunning()
         ? m_session.Modules().Video().GetPresentationState() : VideoPresentationState{};
     // Only the arrow, to keep the bar short: the filter is in the hint and in the menu.
@@ -1996,16 +2099,16 @@ void MainWindow::UpdateStatusWidgets()
         mode->SetAttribute("title", detail);
     }
 
-    SetText("resolution-scale-text", scale.label);
+    SetText("docked-scale", "· " + std::string(scale.label));
     const bool hasResolution = m_presentationState.input_width && m_presentationState.input_height;
     SetText("resolution", hasResolution ? std::to_string(m_presentationState.input_width) + " × " +
         std::to_string(m_presentationState.input_height) : "");
     m_document->GetElementById("resolution")->SetClass("absent", !hasResolution);
-    if (Rml::Element * select = m_document->GetElementById("resolution-scale"))
+    if (Rml::Element * select = m_document->GetElementById("docked-mode"))
     {
         const bool locked = m_session.IsRunning();
-        select->SetClass("locked", locked);
-        const std::string hint = Tr("Resolution scale: higher values give a sharper picture but need more graphics power.") +
+        const std::string hint = Tr("Console mode and resolution scale") + "\n" + Tr("Docked: on the television (1080p). Handheld: 720p.") + "\n" +
+                                 Tr("Scale: higher values give a sharper picture but need more graphics power.") +
                                  (locked ? "\n" + Tr("The resolution scale cannot change while a game is running") : "");
         if (select->GetAttribute<Rml::String>("title", "") != hint)
         {
@@ -2062,7 +2165,7 @@ void MainWindow::UpdateSurroundBadge()
         return;
     }
     // A game's 5.1 that the output mixes down reads "5.1 > Stereo", the stereo heard in green.
-    Rml::String label = surround ? Rml::String("5.1") : Tr("Stereo");
+    Rml::String label = surround ? "5.1" : "STEREO";
     if (gameSurround && !surround)
     {
         label = "<span class=\"surround-source\">5.1 &#8250;</span> " + label;
@@ -2152,6 +2255,22 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
         const bool docked = IsDocked();
         items.push_back(MenuItem::Choice(static_cast<int>(Action::SetDockedMode), Tr("Docked"), docked));
         items.push_back(MenuItem::Choice(static_cast<int>(Action::SetHandheldMode), Tr("Handheld"), !docked));
+        // The resolution scale, in the same menu: one line with the current value, the scales in its submenu.
+        // It cannot change while a game is running.
+        const int current = ResolutionScale();
+        const bool running = m_session.IsRunning();
+        std::vector<MenuItem> scales;
+        for (int scale = 0; scale < kResolutionScaleCount; scale++)
+        {
+            scales.push_back(MenuItem::Choice(static_cast<int>(Action::ResolutionScaleFirst) + scale, kResolutionScales[scale].label, scale == current));
+        }
+        MenuItem resolution = MenuItem::Submenu(Tr("Resolution scale"), std::move(scales));
+        resolution.tag = kResolutionScales[current].label;
+        resolution.enabled = !running;
+        resolution.hint = running ? Tr("The resolution scale cannot change while a game is running")
+                                  : Tr("Resolution scale: higher values give a sharper picture but need more graphics power.");
+        items.push_back(MenuItem::Separator());
+        items.push_back(std::move(resolution));
     }
     else if (origin->GetId() == "scaling-filter")
     {
@@ -2241,12 +2360,54 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
         items.push_back(MenuItem::Separator());
         items.push_back(std::move(custom));
     }
-    else if (origin->GetId() == "resolution-scale")
+    else if (origin->GetId() == "speed-settings")
     {
-        const int current = ResolutionScale();
-        for (int scale = 0; scale < kResolutionScaleCount; scale++)
+        const RunningGameSettings store;
+        const auto accuracy = static_cast<GpuAccuracy>(store.GetInt(NXVideoSetting::GameAccuracyLevel));
+        const bool high = accuracy == GpuAccuracy::High;
+        const auto choose = [](Action id, std::string label, bool checked, std::string hint) {
+            auto item = MenuItem::Choice(static_cast<int>(id), std::move(label), checked);
+            item.hint = std::move(hint);
+            item.stays = true;
+            return item;
+        };
+        const auto check = [&store](const SpeedSetting & speed) {
+            auto item = MenuItem::Check(static_cast<int>(speed.action), Tr(speed.label), store.GetBool(speed.game));
+            item.hint = Tr(speed.hint);
+            return item;
+        };
+        items.push_back(MenuItem::Heading(Tr("Accuracy")));
+        items.push_back(choose(Action::SpeedAccuracyNormal, Tr("Normal"), accuracy == GpuAccuracy::Normal, Tr("Faster. Some effects can be missing or flicker.")));
+        items.push_back(choose(Action::SpeedAccuracyHigh, Tr("High"), high, Tr("Closer to the console, slower in some games.")));
+        // Fast readback only changes High: it shows as its option
+        auto fastReadback = check(kSpeedSettings[0]);
+        fastReadback.enabled = high;
+        fastReadback.checked = fastReadback.checked && high;
+        fastReadback.indented = true;
+        items.push_back(std::move(fastReadback));
+        items.push_back(MenuItem::Separator());
+        items.push_back(MenuItem::Heading(Tr("Speed hacks")));
+        const auto api = static_cast<RendererBackend>(SettingsStore::GetInstance().GetInt(NXVideoSetting::GraphicsAPI));
+        const bool reactive = store.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
+        const bool background = store.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
+        const bool fastReadbackOn = store.GetBool(NXVideoSetting::GameFastGpuReadback);
+        const bool backgroundSupported = BackgroundGpuReadbacksSupported(api, reactive);
+        const bool skipSupported = SkipReadbackWaitSupported(api, reactive, background, accuracy, fastReadbackOn);
+        for (size_t i = 1; i < std::size(kSpeedSettings); i++)
         {
-            items.push_back(MenuItem::Choice(static_cast<int>(Action::ResolutionScaleFirst) + scale, kResolutionScales[scale].label, scale == current));
+            auto item = check(kSpeedSettings[i]);
+            if (kSpeedSettings[i].action == Action::ToggleBackgroundReadbacks)
+            {
+                item.enabled = backgroundSupported;
+                item.checked = item.checked && backgroundSupported;
+            }
+            else if (kSpeedSettings[i].action == Action::ToggleSkipReadbackWait)
+            {
+                item.indented = true;
+                item.enabled = skipSupported;
+                item.checked = item.checked && skipSupported;
+            }
+            items.push_back(std::move(item));
         }
     }
     if (items.empty())
@@ -2270,12 +2431,14 @@ int MainWindow::EffectiveIconSize() const
         return m_iconSize;
     }
     Rml::Element * grid = m_document != nullptr ? m_document->GetElementById("games-grid") : nullptr;
-    if (grid == nullptr || grid->GetClientWidth() <= 0.0f)
+    if (grid == nullptr || grid->GetOffsetWidth() <= 0.0f)
     {
         return m_iconSize;
     }
+    // The room of the scrollbar is always left out: measured with or without it, the size would flip
+    // between two values, the cards' height showing then hiding the scrollbar each frame
     const float ratio = m_document->GetContext()->GetDensityIndependentPixelRatio();
-    const float avail = grid->GetClientWidth() / ratio;
+    const float avail = grid->GetOffsetWidth() / ratio - static_cast<float>(kScrollbarWidth);
     const int baseGap = GameIconStep(m_iconSize) == 1 ? kSmallCardGap : kCardGap;
     const int baseStep = m_iconSize + 2 * kCardBorder + baseGap;
     const int columns = std::max(1, static_cast<int>(std::floor(avail / static_cast<float>(baseStep))));
@@ -2283,7 +2446,10 @@ int MainWindow::EffectiveIconSize() const
     int fitted = perColumn - 2 * kCardBorder - kCardGap;
     if (GameIconStep(fitted) == 1)
     {
-        fitted = perColumn - 2 * kCardBorder - kSmallCardGap;
+        // The smallest cards have a smaller gap; with it the size must stay among them, or the style
+        // gives it the wider gap, the card no longer fits its column and a column drops, then comes back
+        const int smallestMax = (kGameIconSteps[0] + kGameIconSteps[1]) / 2 - 1;
+        fitted = std::min(perColumn - 2 * kCardBorder - kSmallCardGap, smallestMax);
     }
     return std::clamp(fitted, kGameIconMin, kGameIconMax + 120);
 }
@@ -2304,16 +2470,15 @@ void MainWindow::ApplyIconSize()
     }
     for (int i = 0; i < grid->GetNumChildren(); i++)
     {
-        SizeCard(grid->GetChild(i));
+        SizeCard(grid->GetChild(i), size);
     }
 }
 
-void MainWindow::SizeCard(Rml::Element * card) const
+void MainWindow::SizeCard(Rml::Element * card, int size)
 {
     Rml::Element * art = card->IsClassSet("rom-card") ? card->GetFirstChild() : nullptr;
     if (art != nullptr)
     {
-        const int size = EffectiveIconSize();
         card->SetProperty(Rml::PropertyId::Width, Rml::Property(static_cast<float>(size + 2 * kCardBorder), Rml::Unit::DP));
         art->SetProperty(Rml::PropertyId::Height, Rml::Property(static_cast<float>(size), Rml::Unit::DP));
     }
@@ -2350,16 +2515,17 @@ void MainWindow::RenderDetails()
         return;
     }
     const PlayTime::Record played = m_playTime.Of(game->programId);
-    m_detailsPanel->ShowGame(game->title, game->icon,
-                             {
-                                 {Tr("Version"), game->version.empty() ? std::string() : "v" + game->version},
-                                 {Tr("Publisher"), game->publisher},
-                                 {Tr("Format"), FileFormat(game->path)},
-                                 {Tr("Size"), FileSize(game->size)},
-                                 {Tr("Last played"), PlayTime::Date(played.lastPlayed)},
-                                 {Tr("Play time"), PlayTime::Duration(played.seconds)},
-                                 {Tr("Title ID"), game->programId != 0 ? std::string(stdstr_f("%016llX", static_cast<unsigned long long>(game->programId))) : std::string()},
-                             });
+    const std::string lastPlayed = PlayTime::Date(played.lastPlayed);
+    GameHeader header;
+    header.publisher = game->publisher;
+    header.badges = {
+        {game->version.empty() ? std::string() : "v" + game->version, Tr("Version")},
+        {FileFormat(game->path), Tr("Format")},
+        {FileSize(game->size), Tr("Size")},
+        {PlayTime::Duration(played.seconds), Tr("Play time") + (lastPlayed.empty() ? std::string() : " · " + Tr("Last played") + " " + lastPlayed)},
+    };
+    header.titleId = game->programId != 0 ? std::string(stdstr_f("%016llX", static_cast<unsigned long long>(game->programId))) : std::string();
+    m_detailsPanel->ShowGame(game->title, game->icon, header);
     m_detailsPanel->ShowDetails(m_details.path == m_selectedPath && m_details.programId != 0 ? &m_details : nullptr, m_session.IsRunning(),
                                 m_settingsContext.CanConfigure(m_details.programId));
 }
@@ -2477,6 +2643,7 @@ void MainWindow::ShowPanel(Panel panel)
     } panels[] = {
         {Panel::RomBrowser, "rom-browser-panel"},
         {Panel::Loading, "loading-panel"},
+        {Panel::ProgramTransition, "program-transition-panel"},
         {Panel::Pause, "pause-panel"},
     };
     if (panel != m_panel)
@@ -2575,6 +2742,7 @@ void MainWindow::SyncPhase()
         UpdateDiscord();
         if (phase == EmulatorSession::Phase::Idle)
         {
+            m_gameShown = false;
             m_playingProgram = 0;
             m_details = {};
             RequestSelectedDetails();
@@ -2590,10 +2758,13 @@ void MainWindow::SyncPhase()
             {
                 info->ReadProgramId(m_playingProgram);
             }
-            m_hideUi = uiSettings.startGamesWithUiHidden;
-            if (uiSettings.startGamesInFullscreen)
+            if (!m_gameShown)
             {
-                m_window.SetFullscreen(true);
+                m_hideUi = uiSettings.startGamesWithUiHidden;
+                if (uiSettings.startGamesInFullscreen)
+                {
+                    m_window.SetFullscreen(true);
+                }
             }
         }
     }
@@ -2604,7 +2775,7 @@ void MainWindow::SyncPhase()
     case EmulatorSession::Phase::Loading:
         if (m_gameShown)
         {
-            ShowPanel(Panel::RomBrowser);
+            ShowPanel(Panel::ProgramTransition);
             break;
         }
         UpdateLoadingScreen();
@@ -2621,7 +2792,7 @@ void MainWindow::SyncPhase()
         ShowPanel(Panel::Loading);
     }
     SetUiHidden(m_phase != EmulatorSession::Phase::Idle && (m_hideUi || m_window.IsFullscreen()));
-    m_performance->Show(uiSettings.showPerformance && m_gameShown && m_phase != EmulatorSession::Phase::Idle);
+    m_performance->Show(uiSettings.showPerformance && m_gameShown && emulating);
 }
 
 void MainWindow::UpdateDiscord()
@@ -2665,15 +2836,24 @@ void MainWindow::AnnounceGame(const std::string & path)
     {
         search->Blur();
     }
-    const auto game = std::find_if(m_games.begin(), m_games.end(), [&path](const GameEntry & entry) { return entry.path == path; });
-    if (game != m_games.end())
+    const GameEntry * game = FindLibraryGame(m_games, path);
+    std::string title = game != nullptr ? game->title : std::string();
+    if (game != nullptr && !game->icon.empty())
     {
-        m_loadingScreen->Announce(game->title, game->icon);
+        m_loadingScreen->Announce(title, game->icon);
+        return;
     }
-    else
+
+    std::vector<uint8_t> icon;
+    if (IRomInfoPtr cached(m_session.CachedGameInfo(path)); cached)
     {
-        m_loadingScreen->Announce({}, {});
+        if (title.empty())
+        {
+            title = RomProperties::Title(*cached);
+        }
+        icon = RomProperties::Icon(*cached);
     }
+    m_loadingScreen->Announce(title, {}, std::move(icon));
 }
 
 void MainWindow::UpdateLoadingScreen()
@@ -2878,7 +3058,7 @@ void MainWindow::SyncWindowState()
 
 const PixelRect * MainWindow::GameArea() const
 {
-    const bool playing = m_phase == EmulatorSession::Phase::Running || m_phase == EmulatorSession::Phase::Paused;
+    const bool playing = m_panel == Panel::Renderer || m_panel == Panel::Pause;
     return playing && m_gameArea.width > 0 ? &m_gameArea : nullptr;
 }
 

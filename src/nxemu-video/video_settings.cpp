@@ -28,7 +28,8 @@ std::atomic<bool> runtime_strict_compute_ordering{false};
 std::atomic<bool> runtime_skip_untracked_store_readback{false};
 std::atomic<bool> runtime_use_reactive_flushing{false};
 std::atomic<bool> runtime_background_gpu_readbacks{true};
-std::atomic<bool> runtime_skip_readback_wait{false};
+constexpr bool kDefaultSkipReadbackWait = true;
+std::atomic<bool> runtime_skip_readback_wait{kDefaultSkipReadbackWait};
 #ifdef __APPLE__
 constexpr RendererBackend DefaultRendererBackend = RendererBackend::Metal;
 #else
@@ -329,7 +330,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::SystemStrictComputeOrdering, "video", "strict_compute_ordering", &videoSettings.global_strict_compute_ordering, false, true},
     {NXVideoSetting::SystemSkipUntrackedStoreReadback, "video", "skip_untracked_store_readback", &videoSettings.global_skip_untracked_store_readback, false},
     {NXVideoSetting::SystemBackgroundGpuReadbacks, "video", "background_gpu_readbacks", &videoSettings.global_background_gpu_readbacks, true},
-    {NXVideoSetting::SystemSkipReadbackWait, "video", "skip_readback_wait", &videoSettings.global_skip_readback_wait, false},
+    {NXVideoSetting::SystemSkipReadbackWait, "video", "skip_readback_wait", &videoSettings.global_skip_readback_wait, kDefaultSkipReadbackWait},
     {NXVideoSetting::SystemFastGpuReadback, "video", "fast_gpu_readback", &videoSettings.global_fast_gpu_readback, true},
     {NXVideoSetting::SystemVSyncMode, "video", "vsync_mode", &videoSettings.global_vsync_mode, VSyncMode::Fifo},
     {NXVideoSetting::SystemNvdecEmulation, "video", "nvdec_emulation", &videoSettings.global_nvdec_emulation, NvdecEmulation::Gpu, true},
