@@ -27,6 +27,20 @@ struct EntryHash {
         return Common::CityHash64(reinterpret_cast<const char*>(entry.data()), sizeof(entry));
     }
 };
+// A 128-bit identity of an entry, so a recorder can tell recorded recipes apart
+// without keeping them: 16 bytes instead of 1532. Among the 262144 entries a
+// journal may hold, the odds of a collision are about 2^-93.
+struct Digest {
+    u64 low{}, high{};
+    bool operator==(const Digest&) const = default;
+};
+struct DigestHash {
+    size_t operator()(const Digest& digest) const noexcept { return digest.low; }
+};
+inline Digest EntryDigest(const Entry& entry) noexcept {
+    const auto hash = Common::CityHash128(reinterpret_cast<const char*>(entry.data()), sizeof(entry));
+    return {hash[0], hash[1]};
+}
 // Each frame holds one written batch: u32 entry count, u32 stored size, the
 // entries (compressed when it saves space) and a SHA-256 of all of it.
 inline constexpr std::string_view Magic = "NXREC003";
@@ -99,9 +113,18 @@ inline std::string EncodeBatch(std::span<const Entry> entries)
     frame.append(reinterpret_cast<const char*>(digest.data()), digest.size());
     return frame;
 }
-inline Contents Read(const std::filesystem::path & path)
+// Where the committed prefix of a journal ends.
+struct ScanResult
 {
-    Contents result;
+    size_t valid_bytes{Magic.size()};
+    bool incomplete_tail{};
+};
+// Calls visit(entry) for every committed entry, repeats included, in file order,
+// without keeping them: the recorder only needs their digests.
+template <class Visit>
+ScanResult Scan(const std::filesystem::path & path, Visit && visit)
+{
+    ScanResult result;
     if (!std::filesystem::exists(path)) return result;
     const auto size = std::filesystem::file_size(path);
     if (size > Magic.size() + MaxEntries * (BatchHeader + EntryBytes + BatchDigest))
@@ -117,7 +140,6 @@ inline Contents Read(const std::filesystem::path & path)
     }
     if (!in.read(magic.data(), magic.size()) || magic != Magic)
         throw std::runtime_error("Invalid guest recipe journal header");
-    Detail::FirstUseIndex seen(result.entries);
     const auto add = [&](const char* bytes) {
         Entry entry{};
         for (size_t i = 0; i < entry.size(); ++i)
@@ -127,8 +149,7 @@ inline Contents Read(const std::filesystem::path & path)
             ? std::all_of(entry.begin() + 1 + ComputeWords, entry.end(), [](u32 word) { return word == 0; })
             : entry[0] <= 127 && entry[1] == 1;
         if (!valid) throw std::runtime_error("Unsupported guest recipe journal ABI");
-        // Deduplicate exactly; keep chronological order of the first frame.
-        seen.Insert(entry,EntryHash{}(entry));
+        visit(entry);
     };
     // A frame that fails its digest ends the committed prefix, like a torn
     // append; the recorder truncates it instead of disabling recording.
@@ -159,6 +180,16 @@ inline Contents Read(const std::filesystem::path & path)
         result.valid_bytes += frame.size();
     }
     result.incomplete_tail = size != result.valid_bytes;
+    return result;
+}
+inline Contents Read(const std::filesystem::path & path)
+{
+    Contents result;
+    Detail::FirstUseIndex seen(result.entries);
+    // Deduplicate exactly; keep chronological order of the first frame.
+    const auto scanned = Scan(path, [&](const Entry & entry) { seen.Insert(entry, EntryHash{}(entry)); });
+    result.valid_bytes = scanned.valid_bytes;
+    result.incomplete_tail = scanned.incomplete_tail;
     return result;
 }
 struct WriteMetrics

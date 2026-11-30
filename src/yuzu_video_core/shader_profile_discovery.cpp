@@ -14,6 +14,7 @@
 #include "yuzu_video_core/shader_profile_hash.h"
 #include "yuzu_video_core/shader_profile_resources.h"
 #include "yuzu_video_core/shader_profile_search.h"
+#include <chrono>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -532,22 +533,92 @@ std::vector<std::pair<u64, u64>> SarcMembers(std::string_view data)
     }
     return members;
 }
-void ReplaceIndex(const std::filesystem::path & path, const JsonValue & value)
+// The index is saved as zstd-compressed JSON next to the path it is named by
+// (export-index.json.zst). The list of searched resources is long for a large game:
+// TotK's holds ~470k paths, 62 MiB of JSON, which compress to about 3 MiB.
+// The plain JSON of older versions is still read, and removed once replaced.
+constexpr size_t MaxDiscoveryIndexBytes = 64 * 1024 * 1024;
+constexpr size_t MaxDiscoveryIndexJsonBytes = 256 * 1024 * 1024;
+
+std::filesystem::path CompressedIndex(std::filesystem::path path)
 {
-    auto temp = path;
+    path += ".zst";
+    return path;
+}
+
+JsonValue ReadIndexFile(const std::filesystem::path & path)
+{
+    // This is a disposable cache: a file that is oversized, damaged or not
+    // readable is ignored, and the next scan rebuilds it.
+    try
+    {
+        std::ifstream in(path, std::ios::binary | std::ios::ate);
+        const std::streamoff size = in.tellg();
+        if (size < 0 || size > static_cast<std::streamoff>(MaxDiscoveryIndexBytes)) return {};
+        std::string bytes(static_cast<size_t>(size), '\0');
+        if (!in.seekg(0).read(bytes.data(), size)) return {};
+        if (IsZstd(bytes))
+        {
+            std::string json;
+            if (!UnpackFrame(bytes, MaxDiscoveryIndexJsonBytes, json)) return {};
+            bytes = std::move(json);
+        }
+        auto index = ParseMetadata(bytes, MaxDiscoveryIndexJsonBytes);
+        if (!index.isObject() || Num(index["version"]) != 1 || !index["references"].isObject()) return {};
+        if (!index["checksum"].isNull())
+        {
+            const auto checksum = index["checksum"].asString();
+            index.removeMember("checksum");
+            if (checksum != ResourceSha256(Canonical(index))) return {};
+            index["checksum"] = checksum;
+        }
+        return index;
+    }
+    catch (const std::exception &)
+    {
+        return {};
+    }
+}
+
+JsonValue ReadDiscoveryIndex(const std::filesystem::path & path)
+{
+    if (path.empty()) return {};
+    auto index = ReadIndexFile(CompressedIndex(path));
+    return index.isNull() ? ReadIndexFile(path) : index;
+}
+
+bool SaveDiscoveryIndex(const std::filesystem::path & path, JsonValue & index)
+{
+    index.removeMember("checksum");
+    // One serialization: "checksum" is spliced in front of the payload's members,
+    // which is the JSON a reader verifies after removing it.
+    const auto payload = Canonical(index);
+    if (payload.size() > MaxDiscoveryIndexJsonBytes || payload.size() < 2 || payload.front() != '{') return false;
+    const auto checksum = ResourceSha256(payload);
+    index["checksum"] = checksum;
+    std::string json = "{\"checksum\":\"" + checksum + (payload.size() > 2 ? "\"," : "\"");
+    json.append(payload, 1);
+    auto bytes = PackFrame(json, 3);
+    if (bytes.empty()) bytes = std::move(json);
+    // Keep the last usable checkpoint if this one cannot be read back.
+    if (bytes.size() > MaxDiscoveryIndexBytes) return false;
+    const auto target = CompressedIndex(path);
+    auto temp = target;
     temp += ".tmp";
-    const auto bytes = Canonical(value);
-    Check(bytes.size() <= 64 * 1024 * 1024, "Discovery index size limit");
     std::ofstream out(temp, std::ios::binary | std::ios::trunc);
     out.write(bytes.data(), bytes.size());
     out.flush();
     Check(bool(out), "Cannot save discovery index");
     out.close();
 #ifdef _WIN32
-    Check(MoveFileExW(std::filesystem::path(temp).c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0, "Cannot publish discovery index");
+    Check(MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0, "Cannot publish discovery index");
 #else
-    std::filesystem::rename(temp, path);
+    std::filesystem::rename(temp, target);
 #endif
+    // The plain JSON of an older version is replaced by the compressed index.
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    return true;
 }
 } // namespace
 
@@ -609,19 +680,9 @@ void ResolveRecordedSources(ExportOptions & options)
 void SeedDiscoveryIndex(const std::filesystem::path & path, const std::map<std::string, JsonValue> & references)
 {
     if (references.empty()) return;
-    JsonValue index;
-    if (std::filesystem::exists(path))
-    {
-        Check(std::filesystem::file_size(path) <= 64 * 1024 * 1024, "Discovery index size limit");
-        std::ifstream in(path, std::ios::binary);
-        std::string bytes((std::istreambuf_iterator<char>(in)), {});
-        const auto saved = ParseMetadata(bytes, 64 * 1024 * 1024);
-        auto payload = saved;
-        payload.removeMember("checksum");
-        // A damaged index starts again, as Discover would.
-        if (saved["checksum"].isNull() || saved["checksum"].asString() == ResourceSha256(Canonical(payload))) index = saved;
-    }
-    if (Num(index["version"]) != 1 || !index["references"].isObject())
+    IndexLock index_lock(path);
+    auto index = ReadDiscoveryIndex(path);
+    if (index.isNull())
     {
         index = JsonValue(JsonValueType::Object);
         index["version"] = 1U;
@@ -630,9 +691,7 @@ void SeedDiscoveryIndex(const std::filesystem::path & path, const std::map<std::
     for (const auto & [digest, locator] : references)
         if (!index["references"].isMember(digest)) index["references"][digest] = locator;
     // Only locators were added: scans an earlier export completed still hold.
-    index.removeMember("checksum");
-    index["checksum"] = ResourceSha256(Canonical(index));
-    ReplaceIndex(path, index);
+    SaveDiscoveryIndex(path, index);
 }
 
 void Discover(const ExportOptions & options, JsonValue & profile, const std::map<std::string, std::string> & codes, ExportReport & report)
@@ -695,25 +754,29 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
     index["completed"] = Array();
     std::set<std::string> completed;
     // A changed capture reuses verified locators but invalidates scan completion.
-    if (!options.index.empty() && std::filesystem::exists(options.index))
+    if (const auto saved = ReadDiscoveryIndex(options.index); !saved.isNull())
     {
-        Check(std::filesystem::file_size(options.index) <= 64 * 1024 * 1024, "Discovery index size limit");
-        std::ifstream in(options.index, std::ios::binary);
-        std::string bytes((std::istreambuf_iterator<char>(in)), {});
-        const auto saved = ParseMetadata(bytes, 64 * 1024 * 1024);
-        auto payload = saved;
-        payload.removeMember("checksum");
-        const bool integrity = saved["checksum"].isNull() || saved["checksum"].asString() == ResourceSha256(Canonical(payload));
-        if (integrity && Num(saved["version"]) == 1 && saved["references"].isObject())
-        {
-            index["references"] = saved["references"];
-            if (!saved["checksum"].isNull() && Canonical(saved["identity"]) == Canonical(identity) && saved["target_hash"].asString() == target_hash)
-                for (const auto & id : saved["completed"])
-                    completed.insert(id.asString());
-        }
+        index["references"] = saved["references"];
+        if (!saved["checksum"].isNull() && Canonical(saved["identity"]) == Canonical(identity) && saved["target_hash"].asString() == target_hash)
+            for (const auto & id : saved["completed"])
+                completed.insert(id.asString());
     }
     const auto progress = [&](const char * phase, u64 done, u64 total) {if(options.progress && !options.progress(phase,done,total))throw std::runtime_error("Shader profile operation cancelled"); };
-    auto save = [&] {if(options.index.empty())return;index["completed"]=Array();for(const auto& id:completed)index["completed"].Append(id);index.removeMember("checksum");index["checksum"]=ResourceSha256(Canonical(index));ReplaceIndex(options.index,index); };
+    bool save_checkpoints = !options.index.empty();
+    auto last_save = std::chrono::steady_clock::now();
+    const auto save = [&] {
+        if (!save_checkpoints) return;
+        index["completed"] = Array();
+        for (const auto & id : completed) index["completed"].Append(id);
+        // The scan keeps its progress in memory when a checkpoint exceeds the disk limit.
+        save_checkpoints = SaveDiscoveryIndex(options.index, index);
+        last_save = std::chrono::steady_clock::now();
+    };
+    // Progress checkpoints during the scan. Writing a large index takes a while, so
+    // they are spaced in time; the end of the scan, a cancel and an error always save.
+    const auto checkpoint = [&] {
+        if (std::chrono::steady_clock::now() - last_save >= std::chrono::seconds(15)) save();
+    };
     std::map<std::string, std::shared_ptr<const ZstdDictionary>> index_dictionaries;
     std::function<std::string(const JsonValue &, size_t)> read_reference;
     // A dictionary locator names bytes of a decoded zstd resource that has none of its own.
@@ -919,7 +982,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
                         save();
                         return;
                     }
-                    if (off % (256 * 1024 * 1024) == 0) save();
+                    if (off % (256 * 1024 * 1024) == 0) checkpoint();
                 }
             }
         std::map<std::string, std::vector<Section>> sections;
@@ -1027,7 +1090,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
             ++report.searched_resources;
             locate(decoded, locator);
             completed.insert(id);
-            if (report.searched_resources % 25 == 0) save();
+            checkpoint();
         };
         // Uncompressed SARC archives can hold Yaz0-compressed entries (menu.sarc and
         // race.sarc in Mario Kart 8 Deluxe). Each such entry is searched like a

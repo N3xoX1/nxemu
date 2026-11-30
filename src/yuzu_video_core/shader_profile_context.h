@@ -48,7 +48,7 @@ inline std::string FilenamePart(std::string name) {
 // Local cache layout of one title:
 //   vulkan.nxc                    pipelines shared by every version
 //   versions/<label> (<id>)/      one recorded game version, <id> = 12 hex of its context
-//     version.json  recipes.nxr  imported.nxr  vulkan.idx  export-index.json
+//     version.json  recipes.nxr  imported.nxr  vulkan.idx  export-index.json.zst
 //   imported/                     state of the selected shared profile
 //   warmup.json                   startup warmup failure backoff
 // The folder name is for people only. Each file inside carries or is bound to

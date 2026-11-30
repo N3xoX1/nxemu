@@ -47,11 +47,80 @@ void Save(const std::filesystem::path & path, std::string_view bytes) {
     std::ofstream out(path,std::ios::binary); out.write(bytes.data(),bytes.size()); Check(bool(out));
 }
 template<class F> void Reject(F f) { bool rejected=false; try {f();}catch(const std::exception&){rejected=true;} Check(rejected); }
+
+void CheckDiscoveryIndexLimit(const std::filesystem::path & root) {
+    constexpr auto limit = 64 * 1024 * 1024;
+    const std::string shader = "synthetic shader bytes";
+    const auto digest = ResourceSha256(shader);
+    Save(root / "discovery.dnsp", Partition({{"shader.nca", shader}}));
+    ExportOptions options;
+    options.title_id = 0x1000;
+    options.game_root = root;
+    options.base = "discovery.dnsp";
+    options.index = root / "export-index.json";
+    const auto discover = [&](u64 reused) {
+        JsonValue profile;
+        profile["shaders"][digest]["references"] = JsonValue(JsonValueType::Array);
+        ExportReport report;
+        Discover(options, profile, {{digest, shader}}, report);
+        const auto & references = profile["shaders"][digest]["references"];
+        Check(references.size() == 1 && report.reused == reused);
+        return references[0U];
+    };
+
+    // Checkpoints are saved compressed next to the index path; the plain JSON of
+    // older versions is still read, then removed once replaced.
+    const auto compressed = root / "export-index.json.zst";
+    const auto compressed_checkpoint = [&] {
+        std::ifstream in(compressed, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(in)), {});
+        return bytes.starts_with("\x28\xb5\x2f\xfd") &&!std::filesystem::exists(options.index);
+    };
+
+    // An oversized checkpoint on disk is replaced after rediscovery.
+    Save(options.index, "");
+    std::filesystem::resize_file(options.index, limit + 1);
+    const auto locator = discover(0);
+    Check(compressed_checkpoint() && std::filesystem::file_size(compressed) < limit);
+    discover(1);
+
+    // Import can also seed a fresh checkpoint over an oversized one.
+    std::filesystem::resize_file(compressed, limit + 1);
+    SeedDiscoveryIndex(options.index, {{digest, locator}});
+    Check(compressed_checkpoint());
+    discover(1);
+
+    // A damaged checkpoint is ignored instead of failing the export.
+    Save(compressed, R"({"version":1,"references":{"x":)");
+    discover(0);
+    discover(1);
+    Save(compressed, "\x28\xb5\x2f\xfd damaged zstd frame");
+    discover(0);
+
+    // A plain JSON index of an older version, near the 64 MiB file limit: its
+    // locator is reused and the index is saved compressed in its place.
+    std::filesystem::remove(compressed);
+    {
+        JsonValue references(JsonValueType::Object);
+        references[digest] = locator;
+        auto text = Canonical(references);
+        text.pop_back();
+        std::ofstream out(options.index, std::ios::binary | std::ios::trunc);
+        out << R"({"version":1,"references":)" << text << R"(,"padding":")"
+            << std::string(limit - 1024, 'x') << R"("}})";
+        Check(bool(out));
+    }
+    discover(1);
+    Check(compressed_checkpoint() && std::filesystem::file_size(compressed) < 1024 * 1024);
+    discover(1);
+    Check(!std::filesystem::exists(root / "export-index.json.zst.tmp"));
+}
 }
 int main(int argc,char** argv) try {
     Check(argc==2); const auto root=std::filesystem::u8path(argv[1]) /
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     std::filesystem::create_directories(root);
+    CheckDiscoveryIndexLimit(root);
     const auto base=Nca(0x1000,'b'), update=Nca(0x1800,'u'), other=Nca(0x1800,'x');
     const auto base_part=ContentPart(base.size(),base), update_part=ContentPart(update.size(),update);
     Save(root/"base.dnsp",Partition({{"base.nca",base}}));
@@ -140,5 +209,5 @@ int main(int argc,char** argv) try {
     ReplaceCompletedExport(root/"complete.partial",root/"published.nxshader");
     Check(!std::filesystem::exists(root/"complete.partial"));
     { std::ifstream file(root/"published.nxshader",std::ios::binary); Check(std::string((std::istreambuf_iterator<char>(file)),{})=="new complete profile"); }
-    std::cout<<"PASS: exact base/update selection, embedded DXCI, cancellation and invalid inputs\n";
+    std::cout<<"PASS: recorded source selection, discovery index limits, cancellation and invalid inputs\n";
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
