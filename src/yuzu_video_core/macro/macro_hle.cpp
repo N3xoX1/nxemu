@@ -367,6 +367,14 @@ public:
         return registers;
     }
 
+    bool FrontKeepsEffectRegisters(const std::vector<u32>& parameters) const override {
+        // The indirect draw of a safe topology leaves them, only the fallback changes them. A
+        // backend that can reject the draw falls back even for a safe topology.
+        return parameters.size() > 2 &&
+               IsTopologySafe(static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[2])) &&
+               maxwell3d.Rasterizer().SupportsNativeIndexedIndirect();
+    }
+
     void Execute(const std::vector<u32>& parameters, [[maybe_unused]] u32 method) override {
         const auto topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(parameters[2]);
         if (!IsTopologySafe(topology)) {

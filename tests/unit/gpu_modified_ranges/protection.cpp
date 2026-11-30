@@ -3,7 +3,10 @@
 #include "nxemu-video/video_settings.h"
 #include "yuzu_common/range_sets.inc"
 #include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
+#include <chrono>
 #include <cstdio>
+#include <future>
+#include <latch>
 #include <map>
 #include <stdexcept>
 
@@ -90,12 +93,60 @@ void TestGpuWriteOnUntrackedPage() {
     Check(f.Cached() && f.WriteProtected() == 0, "the buffer tracker keeps the page cached");
 }
 
+void TestRemapDuringReleaseBatch() {
+    struct Memory : TestMemory {
+        std::latch applying{1}, resume{1};
+        std::map<VAddr, int> holds;
+        void RasterizerMarkRegionReadCached(VAddr addr, u64, s32 delta) override {
+            if (addr == CpuBase && delta < 0) {
+                applying.count_down();
+                resume.wait();
+            }
+            holds[addr] += delta;
+        }
+    } memory;
+    struct Raster : TestRasterizer {
+        std::latch unmapping{1};
+        void WaitInPlaceReads(DAddr, u64) override {
+            if (watch_unmap) {
+                watch_unmap = false;
+                unmapping.count_down();
+            }
+        }
+        bool watch_unmap{};
+    } raster;
+    Tegra::MaxwellDeviceMemoryManager device{memory};
+    const auto asid = device.RegisterProcess(&memory);
+    device.BindInterface(&raster);
+    device.Map(Base, CpuBase, 2 * Page, asid, true);
+    for (const auto addr : {Base, Base + Page}) {
+        device.UpdatePagesReadCachedCount(addr, Page, 1);
+        device.QueueReadCachedRelease(addr, Page);
+    }
+    auto apply = std::async(std::launch::async, [&] { device.ApplyQueuedReleases(); });
+    memory.applying.wait();
+    raster.watch_unmap = true;
+    auto remap = std::async(std::launch::async, [&] {
+        device.Unmap(Base + Page, Page);
+        device.Map(Base + Page, CpuBase + 2 * Page, Page, asid, true);
+    });
+    raster.unmapping.wait();
+    const auto remap_status = remap.wait_for(std::chrono::milliseconds{50});
+    memory.resume.count_down();
+    apply.get();
+    remap.get();
+    Check(remap_status == std::future_status::timeout, "remap waits for in-flight page releases");
+    Check(memory.holds[CpuBase + Page] == 0 && memory.holds[CpuBase + 2 * Page] == 0,
+          "the queued release reaches the original CPU mapping");
+}
+
 } // namespace
 
 int main() {
     try {
         TestCpuWriteNextToGpuBytes();
         TestGpuWriteOnUntrackedPage();
+        TestRemapDuringReleaseBatch();
     } catch (const std::exception& e) {
         std::printf("FAILED: %s\n", e.what());
         return 1;

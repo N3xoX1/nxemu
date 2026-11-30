@@ -397,6 +397,8 @@ private:
             std::scoped_lock lock{buffer_cache.mutex};
             buffer_cache.PopAsyncFlushes();
         }
+        // Page protection changes, out of the mutex the CPU threads wait for
+        buffer_cache.ApplyQueuedReleases();
         query_cache.PopAsyncFlushes();
     }
 

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -17,7 +18,17 @@ public:
         std::array<std::uint32_t, NUM_REGS> reg_array{};
     };
     Regs front_regs{};
+    std::uint32_t stale_count{};
     std::vector<std::pair<std::uint32_t, std::uint32_t>> calls;
+    std::vector<std::uint32_t> stale_reads;
+
+    static std::size_t StaleCountOffset() {
+        return offsetof(Maxwell3D, stale_count);
+    }
+
+    void FrontReadStale(std::uint32_t method) {
+        stale_reads.push_back(method);
+    }
 
     void CallMethod(std::uint32_t method, std::uint32_t value, bool) {
         calls.emplace_back(method, value);

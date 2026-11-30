@@ -94,6 +94,7 @@ struct Fixture {
  void FrontWrite(u32 method,u32 value){ front_regs.reg_array[method]=value; }
  void StreamHeader(u32,u32){}
  void FrontMethodCall(u32,u32,u32){}
+ u32 stale_count{}; void FrontStaleMethod(u32){}
  void Publish(){
   for(size_t i=0;i+3<=stream.size();i+=3){
    ProcessDirtyRegisters(stream[i],stream[i+1]);

@@ -479,14 +479,18 @@ void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
     });
 }
 
+bool RasterizerVulkan::SupportsNativeIndexedIndirect() const {
+    // Without them some stages can run as compute and need the draw parameters on the CPU
+    return device.IsGeometryShaderSupported() && device.IsExtTransformFeedbackSupported();
+}
+
 bool RasterizerVulkan::DrawIndirect() {
     const auto& params = maxwell3d->draw_manager->GetIndirectParams();
     if (params.is_byte_count && !device.IsExtTransformFeedbackSupported()) {
         // The macro draws the vertices counted by the byte count it reads on the CPU
         return false;
     }
-    if (!params.is_byte_count &&
-        (!device.IsGeometryShaderSupported() || !device.IsExtTransformFeedbackSupported())) {
+    if (!params.is_byte_count && !SupportsNativeIndexedIndirect()) {
         // The stages running as compute need the parameters of the draw on the CPU
         gpu_memory->FlushCaching();
         const GraphicsPipeline* const pipeline{

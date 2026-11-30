@@ -1250,6 +1250,83 @@ struct Memory::Impl
         }
     };
 
+    // Two-level page counter table (4096 pages = 16 MiB per leaf chunk).
+    // Avoids per-page heap allocations and hashing on hot GPU protection paths.
+    struct FlatPageCounters
+    {
+        static constexpr u64 ChunkBits = 12;
+        static constexpr u64 ChunkSize = u64{1} << ChunkBits;
+        static constexpr u64 ChunkMask = ChunkSize - 1;
+
+        struct Chunk
+        {
+            std::array<u32, ChunkSize> counts{};
+        };
+
+        std::vector<std::unique_ptr<Chunk>> chunks;
+        u64 active_pages{};
+
+        bool Empty() const noexcept
+        {
+            return active_pages == 0;
+        }
+
+        bool Contains(u64 index) const noexcept
+        {
+            const u64 chunk_idx = index >> ChunkBits;
+            if (chunk_idx >= chunks.size())
+            {
+                return false;
+            }
+            const Chunk * const chunk = chunks[chunk_idx].get();
+            return chunk != nullptr && chunk->counts[index & ChunkMask] != 0;
+        }
+
+        // Returns {was_nonzero, now_nonzero}.
+        std::pair<bool, bool> Add(u64 index, s32 delta)
+        {
+            const u64 chunk_idx = index >> ChunkBits;
+            if (delta > 0)
+            {
+                if (chunk_idx >= chunks.size())
+                {
+                    chunks.resize(chunk_idx + 1);
+                }
+                auto & chunk = chunks[chunk_idx];
+                if (!chunk)
+                {
+                    chunk = std::make_unique<Chunk>();
+                }
+                u32 & count = chunk->counts[index & ChunkMask];
+                const bool was = count != 0;
+                count += static_cast<u32>(delta);
+                if (!was)
+                {
+                    ++active_pages;
+                }
+                return {was, true};
+            }
+            if (chunk_idx >= chunks.size() || !chunks[chunk_idx])
+            {
+                return {false, false};
+            }
+            u32 & count = chunks[chunk_idx]->counts[index & ChunkMask];
+            if (count == 0)
+            {
+                return {false, false};
+            }
+            const u32 dec = static_cast<u32>(-delta);
+            if (count <= dec)
+            {
+                count = 0;
+                --active_pages;
+                return {true, false};
+            }
+            count -= dec;
+            return {true, true};
+        }
+    };
+
     u64 * ReadCachedBits()
     {
         u64 * bits = read_cached_bits.load(std::memory_order_relaxed);
@@ -1323,7 +1400,7 @@ struct Memory::Impl
     // Caller holds read_cached_mutex
     void ProtectTrackedPages(u64 vaddr, u64 size, bool cached)
     {
-        if (read_cached_bits.load(std::memory_order_acquire) == nullptr && write_protected_counts.empty())
+        if (read_cached_bits.load(std::memory_order_acquire) == nullptr && write_protected_counts.Empty())
         {
             return;
         }
@@ -1341,7 +1418,7 @@ struct Memory::Impl
         {
             const u64 index = page >> YUZU_PAGEBITS;
             const bool read_cached = IsReadCachedPage(index);
-            if (!read_cached && !write_protected_counts.contains(index))
+            if (!read_cached && !write_protected_counts.Contains(index))
             {
                 flush();
                 continue;
@@ -1472,32 +1549,7 @@ struct Memory::Impl
         for (u64 page = Common::AlignDown(vaddr, YUZU_PAGESIZE); page < end; page += YUZU_PAGESIZE)
         {
             const u64 index = page >> YUZU_PAGEBITS;
-            bool was_cached{};
-            bool now_cached{};
-            std::unordered_map<u64, u32>::iterator it = read_cached_counts.find(index);
-            if (delta > 0)
-            {
-                was_cached = it != read_cached_counts.end();
-                if (!was_cached)
-                {
-                    it = read_cached_counts.emplace(index, 0).first;
-                }
-                it->second += static_cast<u32>(delta);
-                now_cached = true;
-            }
-            else if (it != read_cached_counts.end())
-            {
-                was_cached = true;
-                if (it->second <= static_cast<u32>(-delta))
-                {
-                    read_cached_counts.erase(it);
-                }
-                else
-                {
-                    it->second -= static_cast<u32>(-delta);
-                    now_cached = true;
-                }
-            }
+            const auto [was_cached, now_cached] = read_cached_counts.Add(index, delta);
             if (was_cached == now_cached || index >= read_cached_page_count)
             {
                 flush();
@@ -1516,7 +1568,7 @@ struct Memory::Impl
             if (protect && current_page_table->pointers[index].Type() == Common::PageType::RasterizerCachedMemory)
             {
                 const Common::MemoryPermission perm = now_cached ? Common::MemoryPermission{}
-                                                      : WriteTracking() && !write_protected_counts.contains(index)
+                                                      : WriteTracking() && !write_protected_counts.Contains(index)
                                                           ? Common::MemoryPermission::ReadWrite
                                                           : Common::MemoryPermission::Read;
                 if (run_begin != run_end && (run_end != page || run_perm != perm))
@@ -1560,32 +1612,7 @@ struct Memory::Impl
         for (u64 page = Common::AlignDown(vaddr, YUZU_PAGESIZE); page < end; page += YUZU_PAGESIZE)
         {
             const u64 index = page >> YUZU_PAGEBITS;
-            bool was_protected{};
-            bool now_protected{};
-            auto it = write_protected_counts.find(index);
-            if (delta > 0)
-            {
-                was_protected = it != write_protected_counts.end();
-                if (!was_protected)
-                {
-                    it = write_protected_counts.emplace(index, 0).first;
-                }
-                it->second += static_cast<u32>(delta);
-                now_protected = true;
-            }
-            else if (it != write_protected_counts.end())
-            {
-                was_protected = true;
-                if (it->second <= static_cast<u32>(-delta))
-                {
-                    write_protected_counts.erase(it);
-                }
-                else
-                {
-                    it->second -= static_cast<u32>(-delta);
-                    now_protected = true;
-                }
-            }
+            const auto [was_protected, now_protected] = write_protected_counts.Add(index, delta);
             // Read-cached pages deny every access already. Uncached pages are protected when they become cached.
             if (was_protected == now_protected || IsReadCachedPage(index) ||
                 current_page_table->pointers[index].Type() != Common::PageType::RasterizerCachedMemory)
@@ -2717,8 +2744,8 @@ struct Memory::Impl
 
 #if !defined(__APPLE__)
     std::mutex read_cached_mutex;
-    std::unordered_map<u64, u32> read_cached_counts;
-    std::unordered_map<u64, u32> write_protected_counts;
+    FlatPageCounters read_cached_counts;
+    FlatPageCounters write_protected_counts;
     std::unique_ptr<u64[], FreeBits> read_cached_storage;
     std::atomic<u64 *> read_cached_bits{};
     uint64_t read_cached_page_count{};

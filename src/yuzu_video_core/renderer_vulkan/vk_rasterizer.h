@@ -106,6 +106,7 @@ public:
 
     void Draw(bool is_indexed, u32 instance_count) override;
     bool DrawIndirect() override;
+    bool SupportsNativeIndexedIndirect() const override;
     void DrawTexture() override;
     void Clear(u32 layer_count) override;
     void DispatchCompute() override;

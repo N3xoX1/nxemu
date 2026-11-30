@@ -186,7 +186,8 @@ bool DmaPusher::Step()
     dma_state.dma_get = header.Address();
 
     // Guest memory read below may be written by the queued Maxwell3D methods
-    DrainMaxwell3DMemoryWrites(dma_state.dma_get, header.size * sizeof(u32));
+    const bool payload_entry = IsPayloadEntry(header.size);
+    DrainMaxwell3DMemoryWrites(dma_state.dma_get, header.size * sizeof(u32), payload_entry);
 
     // SYNC_WAIT applies to the current GP entry, including zero-length entries.
     if (header.sync)
@@ -310,9 +311,12 @@ bool DmaPusher::Step()
             {
                 // Compute payload words at the start of the entry are re-read on the GPU thread,
                 // so only the remaining command words were consumed before queued dispatches ran.
+                // Macro parameters of a payload entry are read again too.
                 const std::size_t reread_words =
-                    compute_payload_entry ? std::min<std::size_t>(dma_state.method_count, header.size)
-                                          : 0;
+                    payload_entry ? std::size_t{header.size}
+                    : compute_payload_entry
+                        ? std::min<std::size_t>(dma_state.method_count, header.size)
+                        : 0;
                 if (header.size > reread_words)
                 {
                     RecordUnwaitedEntry(dma_state.dma_get + reread_words * sizeof(u32),
@@ -677,7 +681,26 @@ void DmaPusher::DispatchRan(u64 id) const
     completed_dispatches.store(id, std::memory_order_release);
 }
 
-void DmaPusher::DrainMaxwell3DMemoryWrites(GPUVAddr address, size_t size) const
+bool DmaPusher::IsPayloadEntry(size_t words) const
+{
+    // Words a parameter command still takes are data, never command headers
+    if (words == 0 || !dma_state.non_incrementing || dma_state.method_count < words ||
+        subchannels[dma_state.subchannel] == nullptr)
+    {
+        return false;
+    }
+    switch (subchannel_type[dma_state.subchannel])
+    {
+    case Engines::EngineTypes::Maxwell3D:
+        return dma_state.method >= MacroRegistersStart;
+    case Engines::EngineTypes::KeplerCompute:
+        return dma_state.method == ComputeInline;
+    default:
+        return false;
+    }
+}
+
+void DmaPusher::DrainMaxwell3DMemoryWrites(GPUVAddr address, size_t size, bool payload) const
 {
     if (IsThreaded())
     {
@@ -691,6 +714,13 @@ void DmaPusher::DrainMaxwell3DMemoryWrites(GPUVAddr address, size_t size) const
         }
         decltype(memory_manager.GetSubmappedDeviceRange(address, size)) ranges;
         bool have_ranges = false;
+        if (payload)
+        {
+            // Parameters the queued work writes are read again on the GPU thread after it ran:
+            // macro calls refresh them (HLECall::recheck, FrontRefreshParameters), inline
+            // compute data is read again in CallMultiMethod.
+            return;
+        }
         if (!IsKnownPushbuffer(address, size))
         {
             ranges = memory_manager.GetSubmappedDeviceRange(address, size);

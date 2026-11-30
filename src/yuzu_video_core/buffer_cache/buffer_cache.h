@@ -31,6 +31,10 @@ BufferCache<P>::BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, R
     // Ensure the first slot is used for the null buffer
     void(slot_buffers.insert(runtime, NullBufferParams{}));
     gpu_modified_ranges.SetOnPages([this](DAddr addr, u64 size, s32 delta) {
+        if (delta < 0 && queue_count_releases) {
+            device_memory.QueueGpuModifiedRelease(addr, size);
+            return;
+        }
         device_memory.UpdatePagesGpuModifiedCount(addr, size, delta);
     });
     inline_buffer_id = NULL_BUFFER_ID;
@@ -1095,6 +1099,11 @@ void BufferCache<P>::PopAsyncBuffers() {
         async_buffers.pop_front();
         return;
     }
+    // The fence manager applies the page releases once the cache mutex is released
+    queue_count_releases = true;
+    SCOPE_EXIT {
+        queue_count_releases = false;
+    };
     auto& downloads = pending_downloads.front();
     const Common::RangeSet<DAddr>& ranges = pending_download_ranges.front();
     auto& async_buffer = async_buffers.front();
@@ -1204,7 +1213,7 @@ void BufferCache<P>::PopAsyncBuffers() {
     const auto& released_ranges = pending_protected_ranges.front();
     if (release_read_cached) {
         for (const auto& [addr, size] : released_ranges) {
-            device_memory.UpdatePagesReadCachedCount(addr, size, -1);
+            device_memory.QueueReadCachedRelease(addr, size);
         }
     }
     if (!released_ranges.empty()) {
