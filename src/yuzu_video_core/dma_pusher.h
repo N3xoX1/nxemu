@@ -230,6 +230,8 @@ private:
     mutable std::array<std::vector<std::pair<u32, u32>>, max_subchannels> front_sinks;
     /// Puller methods that only write a register, sent with the next puller method that acts
     mutable std::vector<Engines::Puller::MethodCall> pending_puller;
+    /// The current GP entry continues a compute parameter payload, see Step
+    bool compute_payload_entry{};
     mutable std::array<u32, static_cast<u32>(BufferMethods::NonPullerMethods)> front_puller_regs{};
     mutable bool unmet_acquire_seen{};
     /// A compute dispatch may still be queued for the GPU thread

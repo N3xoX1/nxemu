@@ -212,6 +212,11 @@ struct Dma {
   } puller;
   mutable std::array<std::vector<std::pair<u32, u32>>, 8> front_sinks;
   mutable std::vector<Engines::Puller::MethodCall> pending_puller;
+  static constexpr u32 ComputeInline = 0x6D;
+  bool compute_payload_entry{};
+  struct MemoryManager {
+    void ReadBlockUnsafe(GPUVAddr, void *, std::size_t) const {}
+  } memory_manager;
   mutable std::array<u32, non_puller_methods> front_puller_regs{};
   mutable std::vector<std::string> *events{};
   mutable std::vector<std::pair<u32, u32>> acquire_checks;

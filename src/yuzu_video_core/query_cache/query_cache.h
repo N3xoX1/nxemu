@@ -236,6 +236,13 @@ void QueryCacheBase<Traits>::BindToChannel(s32 id) {
 }
 
 template <typename Traits>
+void QueryCacheBase<Traits>::EraseChannel(s32 id) {
+    VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo>::EraseChannel(id);
+    // The final scheduler flush at shutdown closes the counters, which read the 3D registers.
+    impl->runtime.Bind3DEngine(maxwell3d);
+}
+
+template <typename Traits>
 void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type,
                                            QueryPropertiesFlags flags, u32 payload, u32 subreport) {
     const bool has_timestamp = True(flags & QueryPropertiesFlags::HasTimeout);

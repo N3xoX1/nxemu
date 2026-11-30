@@ -149,6 +149,9 @@ public:
 
     void BindToChannel(s32 id) override;
 
+    /// Also unbinds the runtime from the erased channel's 3D engine, which is destroyed next.
+    void EraseChannel(s32 id);
+
 protected:
     template <bool remove_from_cache, typename Func>
     void IterateCache(VAddr addr, std::size_t size, Func&& func) {
