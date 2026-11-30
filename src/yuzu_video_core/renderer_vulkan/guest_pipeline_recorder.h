@@ -11,7 +11,9 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <unordered_set>
+#include <utility>
 
 namespace Vulkan
 {
@@ -38,10 +40,12 @@ public:
     GuestPipelineRecorder(std::filesystem::path path_, Common::ThreadWorker & writer_) :
         path(std::move(path_)), writer(writer_)
     {
-        auto saved = VideoCommon::ShaderProfile::Journal::Read(path);
-        entries.reserve(VideoCommon::ShaderProfile::Journal::MaxEntries);
-        entries.insert(saved.entries.begin(), saved.entries.end());
-        loaded_recipes = entries.size();
+        // Only digests are kept: the journal on disk holds the recipes themselves.
+        const auto saved = VideoCommon::ShaderProfile::Journal::Scan(path, [&](const Entry & entry) {
+            recorded.insert(VideoCommon::ShaderProfile::Journal::EntryDigest(entry));
+        });
+        loaded_recipes = recorded.size();
+        state_entries = std::make_unique<std::array<Entry, GuestRecipeInputCache<>::StateSlots>>();
         pending_writes.reserve(BatchEntries);
         if (const char* trace=std::getenv("NXEMU_RECIPE_INPUT_TRACE"); trace && *trace) {
             input_trace_path=std::filesystem::u8path(trace);
@@ -110,8 +114,9 @@ public:
             Entry entry{};
             entry[0] = VideoCommon::ShaderProfile::Journal::ComputeFlag;
             std::copy(key.begin(), key.end(), entry.begin() + 1);
-            if (entries.contains(entry)) return;
-            Record(entry);
+            const auto digest = VideoCommon::ShaderProfile::Journal::EntryDigest(entry);
+            if (recorded.contains(digest)) return;
+            Record(entry, digest);
         }
         catch (const std::exception & e)
         {
@@ -328,12 +333,17 @@ private:
             }
             static_assert(GuestPipelineState::WordCount == 278);
             std::memcpy(candidate_entry.data()+279, &key, sizeof(last_prefix));
-            const auto duplicate = [&] {
+            const auto [digest, duplicate] = [&] {
                 StageSample measured(timing, dedup_wall_ns);
-                return entries.find(candidate_entry);
+                const auto digest = VideoCommon::ShaderProfile::Journal::EntryDigest(candidate_entry);
+                return std::pair{digest, recorded.contains(digest)};
             }();
-            if (duplicate!=entries.end()) { current_state->entry=&*duplicate; if (timing) ++duplicate_entries; RememberSeen(dirty, topology, hint, feature_bits); return; }
-            current_state->entry = Record(candidate_entry);
+            // The state keeps its own copy: the next prefix-only miss starts from it.
+            auto& kept = (*state_entries)[input_cache.SlotOf(current_state)];
+            kept = candidate_entry;
+            current_state->entry = &kept;
+            if (duplicate) { if (timing) ++duplicate_entries; RememberSeen(dirty, topology, hint, feature_bits); return; }
+            Record(candidate_entry, digest);
             Discovery();
             if (!failed) RememberSeen(dirty, topology, hint, feature_bits);
         }
@@ -344,24 +354,22 @@ private:
             LOG_ERROR(Render_Vulkan, "Automatic guest recipe recorder stopped: {}", e.what());
         }
     }
-    // Keeps a new entry and queues its frame. Throws when the journal is full.
-    const Entry* Record(const Entry& entry)
+    // Keeps a new entry's digest and queues its frame. Throws when the journal is full.
+    void Record(const Entry& entry, const VideoCommon::ShaderProfile::Journal::Digest& digest)
     {
-        if (entries.size() >= VideoCommon::ShaderProfile::Journal::MaxEntries)
+        if (recorded.size() >= VideoCommon::ShaderProfile::Journal::MaxEntries)
             throw std::runtime_error("Automatic guest recipe journal is full");
-        const Entry* kept;
         {
             StageSample measured(timing, dedup_wall_ns);
-            kept = &*entries.insert(entry).first;
+            recorded.insert(digest);
         }
         StageSample measured(timing, enqueue_wall_ns);
         if (writer_failed->load(std::memory_order_relaxed)) {
             failed = true;
-            return kept;
+            return;
         }
         pending_writes.push_back(entry);
         if (pending_writes.size() == BatchEntries) Flush();
-        return kept;
     }
     void Discovery() noexcept {
         if (quiet_frames >= quiet_limit) ++wakes;
@@ -436,15 +444,15 @@ public:
             trace.flush();
             if(!trace)LOG_WARNING(Render_Vulkan,"Cannot write bounded input-cache diagnostic trace");
         } catch(const std::exception&) { LOG_WARNING(Render_Vulkan,"Cannot save input-cache diagnostic trace"); }
-        LOG_INFO(Render_Vulkan, "Automatic guest recipes: total_unique={} loaded={} new={} captures={} failed={} measured_observations={} observer_wall_ns={} frames={} skipped_frames={} wakes={} new_transitions={}", entries.size(), loaded_recipes, entries.size()-loaded_recipes, captures, failed, calls, elapsed_ns, frames, skipped_frames, wakes, new_transitions);
+        LOG_INFO(Render_Vulkan, "Automatic guest recipes: total_unique={} loaded={} new={} captures={} failed={} measured_observations={} observer_wall_ns={} frames={} skipped_frames={} wakes={} new_transitions={}", recorded.size(), loaded_recipes, recorded.size()-loaded_recipes, captures, failed, calls, elapsed_ns, frames, skipped_frames, wakes, new_transitions);
         // All writer work is drained before this recorder is destroyed. Observer
         // time is elapsed steady-clock time, not per-thread CPU accounting.
         if (!report_path.empty() && write_metrics) try
             {
                 const auto & m = *write_metrics;
                 std::ofstream out(report_path, std::ios::binary | std::ios::trunc);
-                out << "{\"schema\":3,\"observer_timing_enabled\":true,\"observer_scope\":\"Observe only; excludes register revision tracking\",\"unique_recipes\":" << entries.size()
-                    << ",\"loaded_recipes\":" << loaded_recipes << ",\"new_recipes\":" << entries.size()-loaded_recipes << ",\"captures\":" << captures
+                out << "{\"schema\":3,\"observer_timing_enabled\":true,\"observer_scope\":\"Observe only; excludes register revision tracking\",\"unique_recipes\":" << recorded.size()
+                    << ",\"loaded_recipes\":" << loaded_recipes << ",\"new_recipes\":" << recorded.size()-loaded_recipes << ",\"captures\":" << captures
                     << ",\"prefix_capture_reuses\":" << prefix_capture_reuses
                     << ",\"capture_candidates\":" << capture_candidates << ",\"cached_state_hits\":" << cached_state_hits << ",\"cached_recipe_hits\":" << cached_recipe_hits << ",\"input_lookup_wall_ns\":" << input_lookup_wall_ns << ",\"canonical_updates\":" << canonical_updates << ",\"duplicate_entries\":" << duplicate_entries
                     << ",\"capture_wall_ns\":" << capture_wall_ns << ",\"canonical_wall_ns\":" << canonical_wall_ns
@@ -474,7 +482,10 @@ private:
     std::shared_ptr<std::atomic_bool> writer_failed{std::make_shared<std::atomic_bool>(false)};
     std::filesystem::path path;
     Common::ThreadWorker & writer;
-    std::unordered_set<Entry, VideoCommon::ShaderProfile::Journal::EntryHash> entries;
+    // Digests of every recorded recipe, and full copies only for the input cache's
+    // states (about 3 MB), instead of every recipe in full (about 220 MB for 140k).
+    std::unordered_set<VideoCommon::ShaderProfile::Journal::Digest, VideoCommon::ShaderProfile::Journal::DigestHash> recorded;
+    std::unique_ptr<std::array<Entry, GuestRecipeInputCache<>::StateSlots>> state_entries;
     GuestRecipeInputCache<> input_cache;
     GuestRecipeInputCache<>::State* current_state{};
     Entry candidate_entry{};

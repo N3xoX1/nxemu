@@ -32,9 +32,11 @@ class GuestRecipeInputCache {
 public:
     void EnableDiagnosticKeys() noexcept { diagnostic_keys = true; }
     const Key& DiagnosticKey() const noexcept { return diagnostic_key; }
+    static constexpr size_t StateSlots = Slots;
     struct State {
         Key key{};
-        // Non-owning: recorder journal nodes stay stable until recorder teardown.
+        // Non-owning: the recorder's copy for this slot (see SlotOf), null until
+        // the state's recipe is known. A slot reused for other inputs resets it.
         const VideoCommon::ShaderProfile::Journal::Entry* entry{};
         FixedPipelineState projected{};
         bool valid{};
@@ -141,6 +143,10 @@ private:
         return {&state,false};
     }
 public:
+    // Index of a state returned by Find, below StateSlots.
+    size_t SlotOf(const State* state) const noexcept {
+        return static_cast<size_t>(state - storage->states.data());
+    }
     // Recomputes the incremental group hashes the engine keeps in its dirty state.
     void RefreshHashes(const Maxwell& regs, Tegra::Engines::Maxwell3D::DirtyState& dirty, u64 groups) const noexcept {
         groups &= GuestPipelineState::All;

@@ -4,9 +4,11 @@
 
 namespace VideoCommon::ShaderProfile {
 // Sized for large titles with several updates. Mario Kart 8 Deluxe with two
-// updates records about 19k observations per version and 7k guest programs.
+// updates records about 19k observations per version and 7k guest programs;
+// Tears of the Kingdom reaches about 140k recipes.
 // Recipes recorded for one game version, and recipes in one shared profile.
-inline constexpr size_t MaxRecipes = 131072;
+// A full journal stops recording and marks the version failed, so keep margin.
+inline constexpr size_t MaxRecipes = 262144;
 // A shared .nxshader file, and its decompressed payload.
 inline constexpr size_t MaxProfilePayloadBytes = 128 * 1024 * 1024;
 inline constexpr size_t MaxProfileFileBytes = MaxProfilePayloadBytes + 1024 * 1024;

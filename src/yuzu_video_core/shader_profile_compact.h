@@ -11,7 +11,8 @@ inline constexpr size_t MaxProgramLocators = 8;
 // What one profile may hold. Export drops the oldest game versions to fit.
 struct ProfileLimits
 {
-    size_t recipes = MaxRecipes, unresolved = 65536, programs = 65536, environments = 262144, map_entries = 8000000;
+    // A TotK capture of 20k recipes holds 6k programs; a full game can pass 65536.
+    size_t recipes = MaxRecipes, unresolved = 65536, programs = 262144, environments = 262144, map_entries = 8000000;
     u64 code_bytes = 512 * 1024 * 1024;
 };
 // The NXShader payload (docs/nxshader-format.md): tagged sections of bounded
