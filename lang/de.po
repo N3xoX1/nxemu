@@ -2341,12 +2341,11 @@ msgid "Importing shaders"
 msgstr "Shader werden importiert"
 
 #: src/nxemu/ui/views/loading_screen.cpp
-#: src/nxemu/ui/views/shader_import_dialog.cpp
 msgid "Compiling imported shaders"
 msgstr "Importierte Shader werden kompiliert"
 
 #: src/nxemu/ui/views/loading_screen.cpp
-#: src/nxemu/ui/views/shader_import_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Preparing shaders"
 msgstr "Shader werden vorbereitet"
 
@@ -2389,8 +2388,8 @@ msgid "The import window could not be opened, so the shaders were not imported."
 msgstr "Das Importfenster konnte nicht geöffnet werden, daher wurden die Shader nicht importiert."
 
 #: src/nxemu/ui/views/shader_import_dialog.cpp
-msgid "The shaders are checked against your copy of the game, then built. The game does not start."
-msgstr "Die Shader werden mit deiner Kopie des Spiels abgeglichen und dann erstellt. Das Spiel startet nicht."
+msgid "The shaders are checked against your copy of the game, then saved. The game does not start."
+msgstr "Die Shader werden mit deiner Kopie des Spiels abgeglichen und dann gespeichert. Das Spiel startet nicht."
 
 #: src/nxemu/ui/views/shader_import_dialog.cpp
 msgid "The shaders could not be imported."
@@ -4271,8 +4270,8 @@ msgid "This can take a few minutes."
 msgstr "Das kann einige Minuten dauern."
 
 #: src/nxemu/ui/views/shader_import_dialog.cpp
-msgid "The shaders were imported and built. The game uses them the next time it starts."
-msgstr "Die Shader wurden importiert und erstellt. Das Spiel verwendet sie beim nächsten Start."
+msgid "The shaders were imported. They are built the next time the game starts."
+msgstr "Die Shader wurden importiert. Sie werden beim nächsten Start des Spiels erstellt."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "%1 of %2 shaders found (%3 %)"

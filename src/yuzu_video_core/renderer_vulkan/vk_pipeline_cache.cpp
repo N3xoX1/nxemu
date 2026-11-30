@@ -1132,11 +1132,12 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                                       const VideoCore::DiskResourceLoadCallback& callback, std::string_view content_identity, [[maybe_unused]] std::string_view game_path, std::string_view game_context, VideoCore::ShaderImportRequest* import) {
     namespace Timing = VideoCommon::ShaderProfile::Timing;
     // The default retains the existing complete, blocking prewarm on every OS.
-    // An import session builds everything before it stops: the game never runs.
+    // An import session only stores the recipes and stops: the game never runs, and its next
+    // start builds them with the loading screen.
     const bool importing = import && !import->file.empty();
     std::vector<ProgressiveWarmup::Job> progressive_jobs;
     // The player can start the game before the warmup ends (loading screen): queued builds then go to the
-    // background warmup instead. An import session builds everything, so it ignores the request.
+    // background warmup instead. An import session builds nothing, so it ignores the request.
     shader_notify.ResetBackgroundWarmup();
     std::vector<ProgressiveWarmup::Job> background_jobs;
     const auto continue_in_background = [&] { return !importing && shader_notify.BackgroundWarmupRequested(); };
@@ -1807,7 +1808,9 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                 if(!recipe.synthetic)recorded_ids.insert(id);
                 if(recipe.synthetic && !recorded_ids.contains(id))synthetic_ids.insert(id);
                 else synthetic_ids.erase(id);
-                if(recipe.requires_validation) {
+                // An import stores the record only: the next start of the game builds it.
+                if(importing) {
+                } else if(recipe.requires_validation) {
                     record.id=id;stage_candidate(std::move(record));
                 } else {
                     std::istringstream stream(record.key,std::ios::binary);
@@ -1888,6 +1891,9 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
             callback(VideoCore::LoadCallbackStage::Prepare,0,0);
         }
     }
+    // Building here would only fill the driver's cache, which is slow without one like NVIDIA's.
+    // The records are in the store, so the game's next start builds them with its loading screen.
+    if (importing) return;
     // Other-version records from this selected profile remain guarded candidates.
     std::set<std::string> selected_ids=imported_record_ids;
     if(!integration_stamp.empty() && integrated["stamp"].asString()==integration_stamp && integrated["record_ids"].isArray())

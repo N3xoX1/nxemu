@@ -2333,12 +2333,11 @@ msgid "Importing shaders"
 msgstr "导入着色器"
 
 #: src/nxemu/ui/views/loading_screen.cpp
-#: src/nxemu/ui/views/shader_import_dialog.cpp
 msgid "Compiling imported shaders"
 msgstr "编译导入的着色器"
 
 #: src/nxemu/ui/views/loading_screen.cpp
-#: src/nxemu/ui/views/shader_import_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Preparing shaders"
 msgstr "准备着色器"
 
@@ -2381,8 +2380,8 @@ msgid "The import window could not be opened, so the shaders were not imported."
 msgstr "无法打开导入窗口，因此着色器未导入。"
 
 #: src/nxemu/ui/views/shader_import_dialog.cpp
-msgid "The shaders are checked against your copy of the game, then built. The game does not start."
-msgstr "着色器会先与你的游戏副本核对，然后再编译。游戏不会启动。"
+msgid "The shaders are checked against your copy of the game, then saved. The game does not start."
+msgstr "着色器会先与你的游戏副本核对，然后保存。游戏不会启动。"
 
 #: src/nxemu/ui/views/shader_import_dialog.cpp
 msgid "The shaders could not be imported."
@@ -4254,8 +4253,8 @@ msgid "This can take a few minutes."
 msgstr "这可能需要几分钟。"
 
 #: src/nxemu/ui/views/shader_import_dialog.cpp
-msgid "The shaders were imported and built. The game uses them the next time it starts."
-msgstr "着色器已导入并编译。游戏下次启动时会使用它们。"
+msgid "The shaders were imported. They are built the next time the game starts."
+msgstr "着色器已导入。游戏下次启动时会编译它们。"
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "%1 of %2 shaders found (%3 %)"
