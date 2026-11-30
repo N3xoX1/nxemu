@@ -237,9 +237,15 @@ bool DmaPusher::Step()
             }
             else if (compute_payload)
             {
-                // The queued work can still write the parameters: CallMultiMethod checks dirty
-                // state and reads them again on the GPU thread
+                // The queued work can still write the parameters: CallMultiMethod reads them
+                // again on the GPU thread
                 compute_payload_entry = true;
+                // The compute engine runs on the GPU thread, check there after the queued work.
+                // Every payload call of the entry needs it, not only the re-read one.
+                PostBack([this, subchannel, address = dma_state.dma_get, words]() {
+                    subchannel->current_dirty =
+                        memory_manager.IsMemoryDirty(address, words * sizeof(u32));
+                }, {BackWrites::Kind::Nothing});
             }
             else
             {
