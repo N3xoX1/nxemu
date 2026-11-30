@@ -337,6 +337,8 @@ struct CachedComputeStage {
 
 template <typename T>
 void HashBytes(u64& h, const T& value) {
+    static_assert(std::is_trivially_copyable_v<T>,
+                  "HashBytes requires a trivially copyable value");
     const u64 chunk = Common::CityHash64(reinterpret_cast<const char*>(&value), sizeof(T));
     h ^= chunk + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
 }
@@ -365,7 +367,12 @@ u64 HashFragmentStageRuntime(const FixedPipelineState& state, const Bindings& bi
     HashBytes(h, has_prev);
     if (prev_info != nullptr) {
         HashBytes(h, prev_info->stores.mask);
-        HashBytes(h, prev_info->legacy_stores_mapping);
+        const u64 mapping_count = static_cast<u64>(prev_info->legacy_stores_mapping.size());
+        HashBytes(h, mapping_count);
+        for (const auto& [src_attr, dst_attr] : prev_info->legacy_stores_mapping) {
+            HashBytes(h, src_attr);
+            HashBytes(h, dst_attr);
+        }
     }
     HashBytes(h, state.alpha_test_func);
     HashBytes(h, state.alpha_test_ref);
