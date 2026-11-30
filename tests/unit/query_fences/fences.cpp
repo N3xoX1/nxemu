@@ -63,6 +63,7 @@ struct Cache {
         slots.pop_front();
         ++retired;
     }
+    void ApplyQueuedReleases() {}
 };
 struct Fence : VideoCommon::FenceBase {
     explicit Fence(bool stub) : FenceBase{stub} {}

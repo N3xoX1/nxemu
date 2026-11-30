@@ -248,6 +248,7 @@ void Maxwell3D::InitializeRegisterDefaults()
 
     shadow_state = regs;
     front_regs = regs;
+    stale_count = 0;
 }
 
 bool Maxwell3D::IsMethodExecutable(u32 method)
@@ -689,6 +690,10 @@ void Maxwell3D::CallMethod(u32 method, u32 method_argument, bool is_last_call)
         FrontWrite(method, argument);
         return;
     }
+    if (stale_count != 0) [[unlikely]]
+    {
+        FrontStaleMethod(method);
+    }
     front_regs.reg_array[method] = argument;
     StreamHeader(StreamCall, is_last_call ? 1 : 0);
     stream.push_back(method);
@@ -890,23 +895,25 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<u32> & pa
     const auto effect_registers = program->FrontEffectRegisters();
     if (!effect_registers.empty())
     {
-        // Only execution knows whether an indirect draw falls back. Preserve its actual
-        // register effects rather than overwriting them with the decoder's prediction.
-        Publish(false);
-        auto copy_effects = [&] {
+        if (!current_macro_dirty && !current_macro_payload &&
+            program->FrontKeepsEffectRegisters(parameters))
+        {
+            // Execute leaves them as they are for these parameters on this backend
+            return;
+        }
+        // Only execution knows whether an indirect draw falls back, it keeps the register
+        // effects it actually had
+        if (!IsThreaded())
+        {
+            Publish(false);
             for (const u32 reg : effect_registers)
             {
                 front_regs.reg_array[reg] = regs.reg_array[reg];
             }
-        };
-        if (IsThreaded())
-        {
-            back_queue->RunExclusive(copy_effects);
+            return;
         }
-        else
-        {
-            copy_effects();
-        }
+        // Decode reads them back only when it needs them
+        MarkStale(effect_registers);
         return;
     }
 
@@ -926,10 +933,118 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<u32> & pa
             }
             RefreshParametersImpl(macro_segments, refreshed);
         });
-        program->FrontEffects(refreshed, dirty);
+        FrontEffectsKnown(program, refreshed, dirty);
         return;
     }
-    program->FrontEffects(parameters, current_macro_dirty);
+    FrontEffectsKnown(program, parameters, current_macro_dirty);
+}
+
+void Maxwell3D::FrontEffectsKnown(CachedMacro * program, const std::vector<u32> & parameters,
+                                  bool dirty)
+{
+    if (stale_count == 0) [[likely]]
+    {
+        program->FrontEffects(parameters, dirty);
+        return;
+    }
+    // A stale register these effects set is known from then on. One set to the value decode
+    // already holds stays stale: the execute side may hold another one.
+    std::array<u32, 8> before{};
+    for (u32 i = 0; i < stale_count; ++i)
+    {
+        before[i] = front_regs.reg_array[stale_regs[i]];
+    }
+    program->FrontEffects(parameters, dirty);
+    for (u32 i = stale_count; i-- > 0;)
+    {
+        if (front_regs.reg_array[stale_regs[i]] != before[i])
+        {
+            --stale_count;
+            stale_regs[i] = stale_regs[stale_count];
+            before[i] = before[stale_count];
+        }
+    }
+}
+
+bool Maxwell3D::IsStale(u32 method) const
+{
+    for (u32 i = 0; i < stale_count; ++i)
+    {
+        if (stale_regs[i] == method)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Maxwell3D::ClearStale(u32 method)
+{
+    for (u32 i = 0; i < stale_count; ++i)
+    {
+        if (stale_regs[i] == method)
+        {
+            stale_regs[i] = stale_regs[--stale_count];
+            return true;
+        }
+    }
+    return false;
+}
+
+void Maxwell3D::MarkStale(std::span<const u32> registers)
+{
+    for (const u32 reg : registers)
+    {
+        if (IsStale(reg))
+        {
+            continue;
+        }
+        if (stale_count == stale_regs.size()) [[unlikely]]
+        {
+            SyncStaleRegisters();
+        }
+        stale_regs[stale_count++] = reg;
+    }
+}
+
+void Maxwell3D::SyncStaleRegisters()
+{
+    // The macros that left them stale run first
+    Publish(false);
+    back_queue->RunExclusive([this]() {
+        for (u32 i = 0; i < stale_count; ++i)
+        {
+            front_regs.reg_array[stale_regs[i]] = regs.reg_array[stale_regs[i]];
+        }
+    });
+    stale_count = 0;
+}
+
+void Maxwell3D::FrontStaleMethod(u32 method)
+{
+    constexpr u32 cb_offset = MAXWELL3D_REG_INDEX(const_buffer.offset);
+    constexpr u32 cb_first = MAXWELL3D_REG_INDEX(const_buffer.buffer);
+    if (method >= cb_first && method < cb_first + 16 && IsStale(cb_offset))
+    {
+        // The upload goes where the execute side left the offset. Read it back before this
+        // method is queued, its execution moves the offset again.
+        SyncStaleRegisters();
+        return;
+    }
+    ClearStale(method);
+}
+
+void Maxwell3D::FrontReadStale(u32 method)
+{
+    if (IsStale(method))
+    {
+        SyncStaleRegisters();
+    }
+}
+
+size_t Maxwell3D::StaleCountOffset()
+{
+    return offsetof(Maxwell3D, stale_count);
 }
 
 bool Maxwell3D::AnySegmentDirty(const std::vector<std::pair<GPUVAddr, size_t>> & segments) const
@@ -983,6 +1098,12 @@ void Maxwell3D::SyncBack()
     }
     Publish();
     back_queue->WaitIdle();
+    // The GPU thread is idle: the stale registers can be read back without waiting
+    for (u32 i = 0; i < stale_count; ++i)
+    {
+        front_regs.reg_array[stale_regs[i]] = regs.reg_array[stale_regs[i]];
+    }
+    stale_count = 0;
 }
 
 void Maxwell3D::Publish(bool verify)
@@ -1035,6 +1156,8 @@ void Maxwell3D::Publish(bool verify)
             block->front = std::make_unique<Regs>();
         }
         *block->front = front_regs;
+        block->front_stale = stale_regs;
+        block->front_stale_count = stale_count;
     }
     else if (block->front)
     {
@@ -1113,7 +1236,8 @@ void Maxwell3D::RunBlock(StreamBlock * block)
     ++stream_drains;
     if (block->front) [[unlikely]]
     {
-        VerifyAgainst(*block->front);
+        VerifyAgainst(*block->front,
+                      std::span{block->front_stale.data(), block->front_stale_count});
     }
     std::scoped_lock lock{block_mutex};
     free_blocks.push_back(block);
@@ -1265,7 +1389,7 @@ void Maxwell3D::VerifyRegisters()
     VerifyAgainst(front_regs);
 }
 
-void Maxwell3D::VerifyAgainst(const Regs & front_file)
+void Maxwell3D::VerifyAgainst(const Regs & front_file, std::span<const u32> stale)
 {
     // Reports each register the first time the two sides differ after a drain
     static std::bitset<Regs::NUM_REGS> reported;
@@ -1275,7 +1399,8 @@ void Maxwell3D::VerifyAgainst(const Regs & front_file)
     {
         const u32 front = front_file.reg_array[method];
         const u32 back = regs.reg_array[method];
-        if (front == back || reported[method] || total >= 4096)
+        if (front == back || reported[method] || total >= 4096 ||
+            std::find(stale.begin(), stale.end(), method) != stale.end())
         {
             continue;
         }
@@ -1315,6 +1440,10 @@ void Maxwell3D::CallMultiMethod(u32 method, const u32 * base_start, u32 amount,
     case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 13:
     case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 14:
     case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 15:
+        if (stale_count != 0) [[unlikely]]
+        {
+            FrontStaleMethod(method);
+        }
         FrontMemoryWrite(front_regs.const_buffer.Address() + front_regs.const_buffer.offset,
                          amount * sizeof(u32));
         front_regs.const_buffer.offset += amount * static_cast<u32>(sizeof(u32));

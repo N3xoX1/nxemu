@@ -324,6 +324,9 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
         }
         ForEachPage(address, size, [this](uint64_t page) { ClearPageBit(excluded_pages, page); });
     }
+    // Queued releases, and a batch another thread is applying, must reach the pages they were
+    // queued for: no batch is applied until the new backing is in place
+    auto release_lk = LockReleasesForMappingChange();
     std::unique_lock lk(mapping_guard);
     for (size_t i = 0; i < num_pages; i++)
     {
@@ -360,6 +363,7 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
         UpdateContinuityBoundary(start_page_d + num_pages);
     }
     lk.unlock();
+    release_lk.unlock();
     if (device_inter != nullptr)
     {
         // The caches may have synchronized these pages while nothing backed them. Their contents
@@ -375,6 +379,10 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
     size_t num_pages = Common::AlignUp(size, DEVICE_PAGESIZE) >> DEVICE_PAGEBITS;
     device_inter->InvalidateRegion(address, size);
     device_inter->WaitInPlaceReads(address, size);
+    // After the invalidation: the caches queue nothing more for the region, and what they
+    // queued before, even a batch another thread is applying, must reach the pages it was
+    // queued for
+    auto release_lk = LockReleasesForMappingChange();
     std::scoped_lock lk(mapping_guard);
     for (size_t i = 0; i < num_pages; i++)
     {

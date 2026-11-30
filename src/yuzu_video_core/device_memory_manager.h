@@ -170,6 +170,32 @@ public:
         UpdatePagesCachedCount(addr, size, delta);
         UpdatePagesWriteProtectedCount(addr, size, delta);
     }
+    // Count releases queued under a cache mutex and applied once it is released: the page
+    // protection calls then don't block the threads waiting for that mutex. A page staying
+    // protected a little longer is what another cache holding it does already. A mapping
+    // change applies the queue first, so a release always reaches the page it was queued for.
+    void QueueGpuModifiedRelease(DAddr addr, uint64_t size) {
+        QueueRelease(addr, size, true);
+    }
+    void QueueReadCachedRelease(DAddr addr, uint64_t size) {
+        QueueRelease(addr, size, false);
+    }
+    void ApplyQueuedReleases() {
+        if (!has_queued_releases.load(std::memory_order_acquire)) {
+            return;
+        }
+        // Held while applying: a mapping change waits until the releases reached their pages
+        std::scoped_lock apply_lk{release_apply_mutex};
+        ApplyReleaseBatch();
+    }
+    // Held by a mapping change: waits for a batch another thread is applying, even when the
+    // queue looks empty, applies what is queued, and keeps other batches out until the new
+    // backing is in place. Producers only take the queue mutex: they never wait on it.
+    [[nodiscard]] std::unique_lock<std::mutex> LockReleasesForMappingChange() {
+        std::unique_lock apply_lk{release_apply_mutex};
+        ApplyReleaseBatch();
+        return apply_lk;
+    }
     // Append the ranges of pending query results the GPU already copied into its buffers.
     void GpuWrittenResults(DAddr address, size_t size, std::vector<std::pair<DAddr, u64>>& ranges);
     // Whether read-cached pages fault on CPU access in every registered process.
@@ -463,6 +489,42 @@ private:
     std::atomic<bool> has_native_read_pages{false};
     Common::RangeMutex counter_guard;
     std::mutex mapping_guard;
+
+    struct QueuedRelease {
+        DAddr addr;
+        uint64_t size;
+        bool gpu_modified;
+    };
+    void QueueRelease(DAddr addr, uint64_t size, bool gpu_modified) {
+        if (size == 0) {
+            return;
+        }
+        std::scoped_lock lk{release_queue_mutex};
+        queued_releases.push_back({addr, size, gpu_modified});
+        has_queued_releases.store(true, std::memory_order_release);
+    }
+    // Caller holds release_apply_mutex
+    void ApplyReleaseBatch() {
+        {
+            std::scoped_lock queue_lk{release_queue_mutex};
+            applying_releases.swap(queued_releases);
+            has_queued_releases.store(false, std::memory_order_relaxed);
+        }
+        for (const QueuedRelease& release : applying_releases) {
+            if (release.gpu_modified) {
+                UpdatePagesGpuModifiedCount(release.addr, release.size, -1);
+            } else {
+                UpdatePagesReadCachedCount(release.addr, release.size, -1);
+            }
+        }
+        applying_releases.clear();
+    }
+    // Only guards the queue: it is taken under cache mutexes, never while applying
+    std::mutex release_queue_mutex;
+    std::mutex release_apply_mutex;
+    std::vector<QueuedRelease> queued_releases;
+    std::vector<QueuedRelease> applying_releases;
+    std::atomic<bool> has_queued_releases{false};
 };
 
 } // namespace Core

@@ -267,6 +267,10 @@ void MacroJITx64Impl::Compile_ExtractShiftLeftRegister(Macro::Opcode opcode) {
     Compile_ProcessResult(opcode.result_operation, opcode.dst);
 }
 
+void ReadStale(Engines::Maxwell3D* maxwell3d, u32 method) {
+    maxwell3d->FrontReadStale(method);
+}
+
 void MacroJITx64Impl::Compile_Read(Macro::Opcode opcode) {
     if (optimizer.zero_reg_skip && opcode.src_a == 0) {
         if (opcode.immediate == 0) {
@@ -294,6 +298,17 @@ void MacroJITx64Impl::Compile_Read(Macro::Opcode opcode) {
         L(pass_range_check);
     }
     mov(rax, qword[STATE]);
+    Xbyak::Label read;
+    // Registers an HLE macro left stale are copied back first when this read needs one
+    cmp(dword[rax + Engines::Maxwell3D::StaleCountOffset()], 0);
+    je(read);
+    Common::X64::ABI_PushRegistersAndAdjustStack(*this, PersistentCallerSavedRegs(), 0);
+    mov(Common::X64::ABI_PARAM1, qword[STATE]);
+    mov(Common::X64::ABI_PARAM2.cvt32(), RESULT);
+    Common::X64::CallFarFunction(*this, &ReadStale);
+    Common::X64::ABI_PopRegistersAndAdjustStack(*this, PersistentCallerSavedRegs(), 0);
+    mov(rax, qword[STATE]);
+    L(read);
     mov(RESULT,
         dword[rax + offsetof(Engines::Maxwell3D, front_regs) +
               offsetof(Engines::Maxwell3D::Regs, reg_array) + RESULT.cvt64() * sizeof(u32)]);

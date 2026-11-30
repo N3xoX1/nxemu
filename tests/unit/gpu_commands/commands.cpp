@@ -126,6 +126,14 @@ struct Fixture : Engines::EngineInterface {
   } back;
   Back* back_queue = &back;
   void FrontHLEMacro(CachedMacro*, const std::vector<u32>&, u32);
+  std::array<u32, 8> stale_regs{};
+  u32 stale_count{};
+  bool IsStale(u32) const;
+  bool ClearStale(u32);
+  void MarkStale(std::span<const u32>);
+  void SyncStaleRegisters();
+  void FrontStaleMethod(u32);
+  void FrontEffectsKnown(CachedMacro*, const std::vector<u32>&, bool);
 
   Fixture() {
     draw.on_method = [this](u32 m, u32 a) {
@@ -173,7 +181,9 @@ struct Fixture : Engines::EngineInterface {
   void StreamHeader(StreamKind, u32);
   void FrontMethodCall(u32, u32, u32);
   void RunWords(const u32 *, size_t, std::vector<HLECall> &);
-  bool IsThreaded() const { return false; }
+  // Threaded: the stream runs at Publish, RunExclusive runs at once
+  bool threaded{};
+  bool IsThreaded() const { return threaded; }
   void DrainStream() {
     stream_run_open = false;
     RunWords(stream.data(), stream.size(), hle_calls);
@@ -423,6 +433,67 @@ void MacroStreamTests() {
   Check(g.hle_count == 1, "payload parameters were lowered before the GPU wrote them");
   g.DrainStream();
   Check(g.regs.reg_array[0x701] == 6, "kept macro call did not run");
+
+  // With a decode thread the fallback effects are not waited for: decode marks the registers
+  // stale and the execute side keeps what Execute did
+  constexpr u32 cb_offset = 0x8e3, cb_data = 0x8e4;
+  struct IndirectFallback : CachedMacro {
+    Fixture& f;
+    bool keeps;
+    IndirectFallback(Fixture& f_, bool keeps_) : f(f_), keeps(keeps_) {}
+    void Execute(const std::vector<u32>&, u32) override {
+      // A backend that rejects the draw of a safe topology: the fallback writes the draw index
+      // through the constant buffer and clears the vertex base
+      f.regs.reg_array[cb_offset] = 0x64c;
+      f.regs.reg_array[0x700] = 0;
+    }
+    std::span<const u32> FrontEffectRegisters() const override {
+      static constexpr std::array<u32, 2> registers{0x700, cb_offset};
+      return registers;
+    }
+    bool FrontKeepsEffectRegisters(const std::vector<u32>&) const override {
+      return keeps;
+    }
+  };
+  {
+    Fixture t;
+    t.threaded = true;
+    IndirectFallback rejected(t, false);
+    t.FrontWrite(0x700, 7);
+    t.FrontWrite(cb_offset, 0x10);
+    t.DrainStream();
+    t.FrontHLEMacro(&rejected, {}, 0);
+    Check(t.stale_count == 2 && t.hle_count == 1, "fallback registers were not left stale");
+    // The guest sets the vertex base again to the value decode holds: the write must stay
+    t.FrontWrite(0x700, 7);
+    Check(t.stale_count == 1, "a guest write did not make the register known");
+    // A constant buffer upload uses the offset the fallback left
+    t.stream_write_ranges.clear();
+    t.CallMethod(cb_data, 1, true);
+    Check(t.stale_count == 0 && t.front_regs.reg_array[cb_offset] == 0x64c + 4,
+          "constant buffer upload did not read back the fallback offset");
+    Check(t.stream_write_ranges.size() == 1 && t.stream_write_ranges[0].first == 0x64c,
+          "constant buffer upload was tracked at the old offset");
+    t.DrainStream();
+    Check(t.regs.reg_array[0x700] == 7, "guest write after the fallback was elided");
+    // ProcessCBData is a stub here, it does not move the offset
+    Check(t.regs.reg_array[cb_offset] == 0x64c, "fallback offset was overwritten");
+  }
+  {
+    // A backend that never rejects keeps them known with final parameters
+    Fixture t;
+    t.threaded = true;
+    IndirectFallback native(t, true);
+    t.FrontHLEMacro(&native, {}, 0);
+    Check(t.stale_count == 0, "registers left stale on a backend that never falls back");
+    // Parameters the GPU may write can still fall back
+    t.current_macro_payload = true;
+    t.FrontHLEMacro(&native, {}, 0);
+    Check(t.stale_count == 2, "payload parameters kept the registers known");
+    t.SyncStaleRegisters();
+    Check(t.stale_count == 0 && t.front_regs.reg_array[cb_offset] == 0x64c,
+          "stale registers were not read back");
+  }
 }
 
 struct PrefetchEngine : Engines::EngineInterface {

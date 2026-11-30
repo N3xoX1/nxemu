@@ -380,6 +380,12 @@ public:
     /// Pop asynchronous downloads
     void PopAsyncFlushes();
     void PopAsyncBuffers();
+
+    /// Applies the page releases PopAsyncFlushes queued, without the cache mutex
+    void ApplyQueuedReleases() {
+        device_memory.ApplyQueuedReleases();
+    }
+
     void InvalidateReadbackReferences(DAddr device_addr, u64 size);
 
     bool DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount);
@@ -808,6 +814,8 @@ private:
     ComputeWriteHistory compute_writes;
     bool binding_compute{};
     AtomicPageBits<> gpu_modified_pages;
+    /// Page releases are queued while PopAsyncBuffers runs under the cache mutex
+    bool queue_count_releases = false;
 
     std::deque<Common::RangeSet<DAddr>> committed_gpu_modified_ranges;
 

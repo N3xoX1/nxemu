@@ -3260,6 +3260,9 @@ public:
         size_t hle_count{};
         /// Decode side registers at the end of the block, for the verify mode
         std::unique_ptr<Regs> front;
+        /// Registers whose decode side value was unknown at the end of the block
+        std::array<u32, 8> front_stale{};
+        u32 front_stale_count{};
     };
 
     // The three functions below are for HLE macros, they run on the execute side.
@@ -3290,9 +3293,17 @@ public:
     void Publish(bool verify = true);
 
     /// Decode side: register value read by the macro engine.
-    u32 GetFrontRegisterValue(u32 method) const {
+    u32 GetFrontRegisterValue(u32 method) {
+        if (stale_count != 0) [[unlikely]] {
+            FrontReadStale(method);
+        }
         return front_regs.reg_array[method];
     }
+
+    /// Decode side: a macro reads this register, copies the stale ones back if it is one.
+    void FrontReadStale(u32 method);
+    /// For the macro JIT: it calls FrontReadStale before a read while this count is not zero.
+    static size_t StaleCountOffset();
 
     /// Decode side: queues a plain register write, for HLE macros lowered to writes.
     void FrontWriteRegister(u32 method, u32 value) {
@@ -3430,8 +3441,10 @@ private:
 
     /// Decode side: writes a plain register.
     void FrontWrite(u32 method, u32 value) {
+        // A stale register is known again once the guest sets it, even to the value decode has
+        const bool was_stale = stale_count != 0 && ClearStale(method);
         // The execute side holds the same value here, and ProcessDirtyRegisters ignores it
-        if (front_regs.reg_array[method] == value) {
+        if (front_regs.reg_array[method] == value && !was_stale) {
             return;
         }
         front_regs.reg_array[method] = value;
@@ -3448,6 +3461,23 @@ private:
         stream_run_open = true;
         stream_run_next = method + 1;
     }
+
+    /// Decode side: registers an HLE macro may have changed on the execute side, the fallback
+    /// of an indirect draw for example. Their decode value is unknown until decode reads them
+    /// back (SyncStaleRegisters) or the guest sets them again, so decode does not wait for the
+    /// GPU thread at the macro call.
+    std::array<u32, 8> stale_regs{};
+    u32 stale_count{};
+    bool IsStale(u32 method) const;
+    /// Returns true when the register was stale
+    bool ClearStale(u32 method);
+    void MarkStale(std::span<const u32> registers);
+    /// Decode side: waits for the GPU thread and copies the stale registers back.
+    void SyncStaleRegisters();
+    /// Decode side: an executable method is about to use or set front registers.
+    void FrontStaleMethod(u32 method);
+    /// Decode side: FrontEffects of an HLE macro, the stale registers it sets become known.
+    void FrontEffectsKnown(CachedMacro* program, const std::vector<u32>& parameters, bool dirty);
 
     void StreamHeader(StreamKind kind, u32 count) {
         stream_run_open = false;
@@ -3486,7 +3516,8 @@ private:
     /// Execute side: runs stream words
     void RunWords(const u32* words, size_t size, std::vector<HLECall>& calls);
     void RunBlock(StreamBlock* block);
-    void VerifyAgainst(const Regs& front);
+    /// stale: registers the decode side did not know, they are not compared
+    void VerifyAgainst(const Regs& front, std::span<const u32> stale = {});
 
     VideoCommon::GPUThread::BackQueue* back_queue{};
     bool current_macro_payload{};

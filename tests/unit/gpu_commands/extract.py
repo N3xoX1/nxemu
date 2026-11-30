@@ -18,7 +18,8 @@ kinds = h.index('enum StreamKind')
 s = (root / 'src/yuzu_video_core/engines/maxwell_3d.cpp').read_text()
 names = ['IsMethodExecutable', 'ProcessShadowRam', 'ProcessDirtyRegisters',
          'PushMethod', 'PushMethodRun', 'ConsumeSinkImpl', 'CallMethod', 'ProcessMethodCall',
-         'FrontMethodCall', 'RunWords', 'FrontHLEMacro']
+         'FrontMethodCall', 'RunWords', 'FrontHLEMacro', 'FrontEffectsKnown', 'IsStale',
+         'ClearStale', 'MarkStale', 'SyncStaleRegisters', 'FrontStaleMethod']
 engine = [method(s, 'Maxwell3D::'+n).replace('Maxwell3D::','Fixture::') for n in names]
 engine += [method(h, 'void ' + n).replace('void '+n+'(', 'void Fixture::'+n+'(', 1) for n in ['FrontWrite', 'StreamHeader']]
 (output / 'engine.inc').write_text('\n\n'.join(engine))

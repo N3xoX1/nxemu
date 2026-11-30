@@ -133,6 +133,13 @@ public:
         return {};
     }
 
+    /// HLE macros only. True when, for these final parameters, Execute never changes the
+    /// FrontEffectRegisters on this backend. Otherwise decode marks them stale and reads them
+    /// back from the execute side when it needs them.
+    virtual bool FrontKeepsEffectRegisters([[maybe_unused]] const std::vector<u32>& parameters) const {
+        return false;
+    }
+
     /// HLE macros only. Decode side: when Execute only writes plain registers, queues them as
     /// register writes instead of a macro call and returns true. The parameters are final.
     /// Returning false must leave nothing queued, so decide before the first write.

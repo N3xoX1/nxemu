@@ -71,6 +71,12 @@ public:
         return true;
     }
 
+    /// True when DrawIndirect never returns false for an indexed draw, whatever the pipeline.
+    /// Fixed for the device, the decode thread reads it.
+    virtual bool SupportsNativeIndexedIndirect() const {
+        return false;
+    }
+
     /// Dispatches an draw texture invocation
     virtual void DrawTexture() = 0;
 

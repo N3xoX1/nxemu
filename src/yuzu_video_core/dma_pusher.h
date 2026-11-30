@@ -150,7 +150,10 @@ private:
 
     /// Hands the queued Maxwell3D methods to the GPU thread
     void DrainMaxwell3D() const;
-    void DrainMaxwell3DMemoryWrites(GPUVAddr address, size_t size) const;
+    /// payload: the entry only holds parameters the GPU thread reads again after the queued work
+    void DrainMaxwell3DMemoryWrites(GPUVAddr address, size_t size, bool payload) const;
+    /// The whole entry continues a macro or inline compute parameter command
+    bool IsPayloadEntry(size_t words) const;
     bool IsAcquireMet(u32 method, u32 argument) const;
     void UpdateUniformPrefetchAtAcquire(u32 method, u32 argument) const;
     void ResumeUniformPrefetch() const;
@@ -238,6 +241,7 @@ private:
     mutable bool unmet_acquire_seen{};
     /// A compute dispatch may still be queued for the GPU thread
     mutable bool queued_dispatch{};
+
     /// Dispatches launched by the decode thread without a wait, numbered from 1
     mutable u64 launched_dispatches{};
     /// The dispatch the method being posted launches, 0 for none
