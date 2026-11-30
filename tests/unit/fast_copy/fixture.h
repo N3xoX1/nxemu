@@ -171,6 +171,16 @@ struct TestMemory : IDeviceMemory, IMemory {
                            uint64_t expectedLow) override {
         return {};
     }
+    bool WriteGpuReadback(uint64_t vaddr, uint8_t* dst, const uint8_t* src, uint64_t size,
+                          void (*copy)(uint8_t*, const uint8_t*, uint64_t, void*),
+                          void* user) override {
+        return false;
+    }
+    bool TryRunInPlaceGpuReadback(uint64_t vaddr, uint8_t* dst, uint64_t size,
+                                  void (*fn)(uint8_t*, uint64_t, void*), void* user) override {
+        fn(dst, size, user);
+        return true;
+    }
 };
 
 struct CopyFixture {
