@@ -349,16 +349,15 @@ select selectbox option:checked
 {
     display: flex;
     align-items: center;
-    padding: 3dp 5dp;
-    margin-right: 0;
-    border: 1dp transparent;
-    border-radius: 4dp;
+    height: 22dp;
+    padding: 0 6dp;
+    border-radius: 6dp;
     cursor: pointer;
 }
 
 .volume-toggle:hover
 {
-    border-color: var(--border-strong);
+    background-color: var(--hover);
 }
 
 .volume-icon
@@ -374,12 +373,14 @@ select selectbox option:checked
     width: 36dp;
 }
 
+/* Odd sizes on purpose: at 100% the 13dp handle starts 38dp in, so its middle
+   is the 1dp column at 44dp, where the mark is. */
 .volume-range
 {
     position: relative;
-    width: 90dp;
+    width: 89dp;
     height: 16dp;
-    margin-left: 8dp;
+    margin-left: 6dp;
 }
 
 /* Where 100% is on the slider, which goes up to 200%. Taller than the
@@ -387,12 +388,11 @@ select selectbox option:checked
 .volume-normal-mark
 {
     position: absolute;
-    left: 50%;
-    margin-left: -1dp;
+    left: 44dp;
     top: -3dp;
-    width: 2dp;
-    height: 22dp;
-    background-color: var(--border-strong);
+    width: 1dp;
+    height: 21dp;
+    background-color: var(--border);
 }
 
 .volume-slider
@@ -402,6 +402,19 @@ select selectbox option:checked
     top: 0;
     width: 100%;
     height: 16dp;
+}
+
+.volume-slider slidertrack,
+.volume-slider sliderprogress
+{
+    height: 3dp;
+}
+
+.volume-slider sliderbar
+{
+    width: 13dp;
+    height: 13dp;
+    border-radius: 6.5dp;
 }
 
 /* A button that removes or undoes what cannot be had back. */
