@@ -181,7 +181,7 @@
         <div id="docked-scale" />
         <img class="select-arrow" src="images/chevron-down.png" />
       </div>
-      <div id="resolution" class="status-item absent" title="Game image resolution before display scaling" />
+      <div id="resolution" class="absent" title="Game image resolution before display scaling" />
       <div class="status-separator" />
       <div id="scaling-filter" class="select" title="Graphics profile">
         <img class="select-icon" src="images/picture.png" />
@@ -204,6 +204,7 @@
       <div id="volume" class="volume-control" />
       <div id="audio-surround" class="surround-badge absent" translate="no" />
       <div id="status-shaders">
+        <img class="status-loader" src="images/loader.png" />
         <div class="status-shaders-track"><div id="status-shaders-fill" /></div>
         <div id="status-shaders-text" />
         <div class="status-separator" />

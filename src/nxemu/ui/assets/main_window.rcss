@@ -237,7 +237,7 @@ body.game-controls-visible #emulation-controls
     align-items: center;
     flex-shrink: 0;
     border: 1dp var(--border);
-    border-radius: 5dp;
+    border-radius: 10dp;
     background-color: var(--surface);
     overflow: hidden;
 }
@@ -273,12 +273,12 @@ body.game-controls-visible #emulation-controls
 .title-button-group .emulation-button:first-child
 {
     border-left-width: 0;
-    border-radius: 4dp 0 0 4dp;
+    border-radius: 9dp 0 0 9dp;
 }
 
 .title-button-group .emulation-button:last-child
 {
-    border-radius: 0 4dp 4dp 0;
+    border-radius: 0 9dp 9dp 0;
 }
 
 #title-settings-group img,
@@ -337,7 +337,7 @@ body.ui-hidden #title-controls-gap
 body.title-minimal #title-settings
 {
     border-left-width: 0;
-    border-radius: 4dp;
+    border-radius: 9dp;
 }
 
 #title-pause.active
@@ -478,8 +478,8 @@ body.maximised .glyph-restore
 .menu-title
 {
     padding: 5dp 10dp;
-    border-radius: 5dp;
-    color: var(--text-muted);
+    border-radius: 6dp;
+    color: var(--text-secondary);
 }
 
 .menu-title:hover,
@@ -506,7 +506,7 @@ body.maximised .glyph-restore
     min-width: 200dp;
     padding: 5dp 0;
     border: 1dp var(--border);
-    border-radius: 5dp;
+    border-radius: 14dp;
     background-color: var(--surface);
 }
 
@@ -524,7 +524,7 @@ body.maximised .glyph-restore
     align-items: center;
     margin: 0 4dp;
     padding: 6dp 12dp;
-    border-radius: 4dp;
+    border-radius: 8dp;
     white-space: nowrap;
 }
 
@@ -794,11 +794,71 @@ body.video-visible #main-contents
     font-size: 14dp;
 }
 
+/* Framed controls, in the library toolbar and the details panel: one frame,
+   one radius, lit under the pointer, soft blue while on. */
+.games-toolbar .select,
+.search-field,
+.view-switch,
+.details-buttons .select
+{
+    box-sizing: border-box;
+    border: 1dp var(--border);
+    border-radius: 12dp;
+    background-color: var(--surface);
+}
+
+.games-toolbar .select,
+.details-buttons .select
+{
+    padding: 0 12dp;
+}
+
+.games-toolbar .select:hover,
+.games-toolbar .select.open,
+.details-buttons .select:hover,
+.details-buttons .select.open
+{
+    border-color: var(--border-strong);
+    background-color: var(--hover);
+}
+
+.games-toolbar .select.active
+{
+    border-color: var(--accent-soft);
+    background-color: var(--accent-soft);
+    color: var(--accent-text);
+}
+
+.games-toolbar .select.active .select-icon
+{
+    image-color: var(--accent-text);
+}
+
+.details-buttons .select.locked:hover
+{
+    border-color: var(--border);
+    background-color: var(--surface);
+}
+
+.games-toolbar .select-icon,
+.details-buttons .select-icon
+{
+    margin-right: 8dp;
+}
+
+.games-toolbar .select-arrow,
+.details-buttons .select-arrow
+{
+    margin-left: 8dp;
+}
+
+/* The tools of the library: all 36dp tall and 8dp apart. */
 .games-toolbar .select,
 .search-field,
 .view-switch
 {
     height: 36dp;
+    margin-left: 8dp;
     font-size: 14dp;
 }
 
@@ -806,7 +866,6 @@ body.video-visible #main-contents
    neighbours; a longer one would be cut short. */
 #games-sort
 {
-    box-sizing: border-box;
     width: 150dp;
 }
 
@@ -818,22 +877,12 @@ body.video-visible #main-contents
     text-overflow: ellipsis;
 }
 
-.games-toolbar .select:last-child
-{
-    margin-right: 0;
-}
-
 .search-field
 {
     display: flex;
     align-items: center;
-    box-sizing: border-box;
     width: 230dp;
-    padding: 0 10dp;
-    margin-right: 8dp;
-    border: 1dp var(--border);
-    border-radius: 6dp;
-    background-color: var(--surface);
+    padding: 0 12dp;
 }
 
 .search-field img
@@ -865,7 +914,7 @@ body.compact #games-details-toggle div
 
 body.narrow .games-toolbar h1
 {
-    margin-right: 14dp;
+    margin-right: 6dp;
 }
 
 body.narrow .search-field
@@ -892,20 +941,21 @@ body.compact .games-toolbar .select-icon
     margin-right: 0;
 }
 
+body.compact .games-toolbar .select
+{
+    padding: 0 10dp;
+}
+
 .search-field input.text:placeholder-shown
 {
     color: var(--text-muted);
 }
 
 /* The ways of showing the games, side by side; the current one is lit. */
+/* A segmented control: the current view fills its half of the frame in soft blue. */
 .view-switch
 {
     display: flex;
-    box-sizing: border-box;
-    margin-right: 8dp;
-    border: 1dp var(--border);
-    border-radius: 6dp;
-    background-color: var(--surface);
 }
 
 .view-button
@@ -917,42 +967,50 @@ body.compact .games-toolbar .select-icon
     box-sizing: border-box;
     width: 36dp;
     height: 34dp;
-    border-radius: 0;
     cursor: pointer;
 }
 
 .view-button:first-child
 {
-    border-radius: 5dp 0 0 5dp;
+    border-radius: 11dp 0 0 11dp;
 }
 
 .view-button:last-child
 {
-    border-left: 1dp var(--border);
-    border-radius: 0 5dp 5dp 0;
+    border-radius: 0 11dp 11dp 0;
+}
+
+.view-button:hover
+{
+    background-color: var(--hover);
 }
 
 .view-button > img
 {
-    width: 18dp;
-    height: 18dp;
-    image-color: var(--text);
+    width: 16dp;
+    height: 16dp;
+    image-color: var(--text-secondary);
 }
 
 .view-button.active
 {
-    background-color: var(--accent);
+    background-color: var(--accent-soft);
 }
 
 .view-button.active > img
 {
-    image-color: var(--on-accent);
+    image-color: var(--accent-text);
 }
 
 .view-button.locked
 {
     cursor: default;
     opacity: 0.4;
+}
+
+.view-button.locked:hover
+{
+    background-color: transparent;
 }
 
 /* The options of a view open under its button while the pointer is on
@@ -985,7 +1043,7 @@ body.compact .games-toolbar .select-icon
     box-sizing: border-box;
     padding: 14dp 16dp 16dp 16dp;
     border: 1dp var(--border);
-    border-radius: 8dp;
+    border-radius: 16dp;
     background-color: var(--surface);
 }
 
@@ -1022,7 +1080,7 @@ body.compact .games-toolbar .select-icon
     margin: 0 0 16dp 8dp;
     padding: 16dp;
     border: 1dp var(--raised);
-    border-radius: 10dp;
+    border-radius: 24dp;
     background-color: var(--chrome);
     font-size: 13dp;
     overflow-y: auto;
@@ -1072,7 +1130,7 @@ body.compact .games-toolbar .select-icon
     position: relative;
     margin: -16dp -16dp 0 -16dp;
     padding: 16dp;
-    border-radius: 10dp 10dp 0 0;
+    border-radius: 24dp 24dp 0 0;
     overflow: hidden;
 }
 
@@ -1119,7 +1177,7 @@ body.compact .games-toolbar .select-icon
     width: 96dp;
     height: 96dp;
     margin-right: 14dp;
-    border-radius: 8dp;
+    border-radius: 16dp;
     background-color: var(--canvas);
     overflow: hidden;
 }
@@ -1257,13 +1315,13 @@ body.compact .games-toolbar .select-icon
 {
     flex: 1;
     justify-content: center;
-    height: 32dp;
-    padding: 0 8dp;
+    height: 34dp;
+    margin-left: 8dp;
 }
 
-.details-buttons .select:last-child
+.details-buttons .select:first-child
 {
-    margin-right: 0;
+    margin-left: 0;
 }
 
 .details-buttons + .details-buttons
@@ -1271,6 +1329,7 @@ body.compact .games-toolbar .select-icon
     margin-top: 8dp;
 }
 
+.details-buttons .select.primary,
 .select.primary
 {
     border-color: var(--accent);
@@ -1279,6 +1338,7 @@ body.compact .games-toolbar .select-icon
     font-weight: bold;
 }
 
+.details-buttons .select.primary:hover,
 .select.primary:hover
 {
     border-color: var(--accent-hover);
@@ -1558,6 +1618,8 @@ body.compact .games-toolbar .select-icon
     min-height: 0;
 }
 
+/* 6dp of room around the cards for the ring of the selected one, taken back
+   by the margin so that the cards stay where they were. */
 #games-grid
 {
     flex: 1;
@@ -1565,6 +1627,8 @@ body.compact .games-toolbar .select-icon
     flex-wrap: wrap;
     align-content: flex-start;
     min-height: 0;
+    margin: -6dp 0 0 -6dp;
+    padding: 6dp 0 0 6dp;
     overflow-y: auto;
 }
 
@@ -1630,7 +1694,7 @@ img[data-icon]
     box-sizing: border-box;
     margin: 0 16dp 16dp 0;
     border: 2dp var(--raised);
-    border-radius: 10dp;
+    border-radius: 24dp;
     background-color: var(--surface);
     overflow: hidden;
     cursor: pointer;
@@ -1642,9 +1706,12 @@ img[data-icon]
     background-color: var(--hover);
 }
 
+/* The selected card: a white frame with a light blue ring around it, fading out
+   in steps (the renderer draws no blurred shadows). */
 .rom-card.selected
 {
-    border-color: var(--accent);
+    border-color: #ffffff;
+    box-shadow: 0 0 0 2dp rgba(47, 125, 246, 220), 0 0 0 4dp rgba(47, 125, 246, 90), 0 0 0 6dp rgba(47, 125, 246, 35);
 }
 
 .rom-art
@@ -1834,6 +1901,8 @@ img[data-icon]
 #games-grid.list
 {
     display: block;
+    margin: 0;
+    padding: 0;
 }
 
 #games-list-header
@@ -2245,54 +2314,37 @@ body.compact #loading-panel #loading-icon
 
 /* ---- Status bar ---- */
 
+/* One line of controls on the chrome, without frames: what can be clicked
+   only lights up under the pointer. Every control is 22dp tall with 6dp of
+   padding, and groups are split by a separator with 8dp on both sides. */
 #status-bar
 {
     display: flex;
     align-items: center;
-    height: 34dp;
-    padding: 0 16dp;
+    height: 30dp;
+    padding: 0 12dp;
     border-top: 1dp var(--raised);
     background-color: var(--chrome);
     font-size: 13dp;
+    line-height: 16dp;
 }
 
-.status-item
+.status-separator
 {
-    padding: 3dp 5dp;
-    margin-right: 3dp;
-    border: 1dp transparent;
-    border-radius: 4dp;
+    flex-shrink: 0;
+    width: 1dp;
+    height: 14dp;
+    margin: 0 8dp;
+    background-color: var(--border);
 }
 
-.status-item.interactive
-{
-    cursor: pointer;
-}
-
-.status-item.interactive:hover
-{
-    border-color: var(--border-strong);
-}
-
-/* A setting chosen from a menu that opens above the bar. */
+/* A setting chosen from a menu: an icon, its value and an arrow. The status
+   bar and the library toolbar each give it their own frame. */
 .select
 {
     display: flex;
     align-items: center;
-    height: 24dp;
-    padding: 0 8dp 0 10dp;
-    margin-right: 8dp;
-    border: 1dp var(--border);
-    border-radius: 6dp;
-    background-color: var(--surface);
     cursor: pointer;
-}
-
-.select:hover,
-.select.open
-{
-    border-color: var(--border-strong);
-    background-color: var(--hover);
 }
 
 /* What cannot change while a game runs. */
@@ -2302,65 +2354,94 @@ body.compact #loading-panel #loading-icon
     opacity: 0.5;
 }
 
-.select.active
-{
-    border-color: var(--accent);
-    background-color: var(--selection);
-}
-
-.select.locked:hover
-{
-    border-color: var(--border);
-    background-color: var(--surface);
-}
-
 .select-icon
 {
     width: 16dp;
     height: 16dp;
-    margin-right: 8dp;
+    margin-right: 6dp;
     image-color: var(--text);
 }
 
 .select-arrow
 {
-    width: 12dp;
-    height: 12dp;
-    margin-left: 8dp;
+    width: 10dp;
+    height: 10dp;
+    margin-left: 6dp;
     image-color: var(--text-muted);
 }
 
-/* The resolution scale beside the console mode, in the same select */
+/* In the status bar, a select has no frame: it only lights up under the pointer. */
+#status-bar .select
+{
+    height: 22dp;
+    padding: 0 6dp;
+    border-radius: 6dp;
+}
+
+#status-bar .select:hover,
+#status-bar .select.open
+{
+    background-color: var(--hover);
+}
+
+#status-bar .select.active
+{
+    background-color: var(--selection);
+}
+
+#status-bar .select.locked:hover
+{
+    background-color: transparent;
+}
+
+/* The resolution scale beside the console mode, in the same select: blue once
+   changed from 1x. */
 #docked-scale
 {
-    margin-left: 5dp;
-    color: var(--text-muted);
+    margin-left: 4dp;
 }
 
-/* The speed settings: the bolt lights up once one of them is changed from its default */
-#speed-settings
+#docked-scale.tuned
 {
-    padding: 0 6dp 0 7dp;
+    color: var(--accent-text);
 }
 
+/* The size of the game image before display scaling, beside the console mode. */
+#resolution
+{
+    margin-left: 4dp;
+    color: var(--text-muted);
+    font-size: 11dp;
+    white-space: nowrap;
+}
+
+#scaling-filter-text
+{
+    max-width: 220dp;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.scaling-mode
+{
+    margin-left: 4dp;
+    color: var(--text-muted);
+    font-size: 11dp;
+    font-weight: bold;
+}
+
+/* The speed settings: the bolt lights up once one of them is changed from its default. */
 #speed-settings .select-icon
 {
     width: 14dp;
     height: 14dp;
-    margin-right: 5dp;
     image-color: var(--text-muted);
 }
 
 #speed-settings.tuned .select-icon
 {
     image-color: #f5b83d;
-}
-
-#speed-settings .select-arrow
-{
-    width: 10dp;
-    height: 10dp;
-    margin-left: 5dp;
 }
 
 /* Who plays: shown when there is more than one profile. */
@@ -2370,69 +2451,64 @@ body.compact #loading-panel #loading-icon
     display: none;
 }
 
-body.several-profiles #profile-separator
-{
-    display: block;
-}
-
 body.several-profiles #profile
 {
     display: flex;
+}
+
+body.several-profiles #profile-separator
+{
+    display: block;
 }
 
 #profile-text
 {
     max-width: 140dp;
     overflow: hidden;
+    white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+/* Beside the volume, what the game is heard in: "5.1" green when the output
+   plays it, "5.1 > Stereo" with the stereo in green when the game offers 5.1
+   the output device cannot play, "Stereo" grey for a stereo game, "Stereo" red
+   when the player forced stereo. "5.1" and the red "Stereo" take a click, to
+   force stereo or give 5.1 back. */
+.surround-badge
+{
+    margin-left: 6dp;
+    color: var(--success);
+    font-size: 10dp;
+    font-weight: bold;
+    letter-spacing: 0.3dp;
+    text-transform: uppercase;
     white-space: nowrap;
 }
 
-body.compact #profile-text,
-body.compact #profile .select-arrow
+.surround-badge.plain
 {
-    display: none;
+    color: var(--text-muted);
 }
 
-body.compact #profile .select-icon
+.surround-badge.forced
 {
-    margin-right: 0;
+    color: var(--danger);
 }
 
-.status-separator
+.surround-badge.switchable
 {
-    width: 1dp;
-    height: 16dp;
-    margin: 0 8dp 0 0;
-    background-color: var(--border);
+    cursor: pointer;
 }
 
-#status-shaders .status-separator
+/* Keeps the colour of the state while pointed at. */
+.surround-badge.switchable:hover
 {
-    margin: 0 8dp;
+    opacity: 0.8;
 }
 
-/* Text needs a block of its own inside a flex container. */
-/* The sign of a speed that is not held to that of the console, after it: green while
-   VSync still paces the picture, the warning colour when nothing does. */
-#status-unlocked
+.surround-source
 {
-    display: none;
-    margin-left: 6dp;
-    color: var(--success);
-    font-size: 22dp;
-    font-weight: bold;
-    line-height: 16dp;
-}
-
-body.speed-unlocked #status-unlocked
-{
-    display: block;
-}
-
-body.speed-uncapped #status-unlocked
-{
-    color: var(--warning);
+    color: var(--text-muted);
 }
 
 /* Shaders the game left to the background, just before the speed: a small bar and the count.
@@ -2452,18 +2528,35 @@ body.shaders-background #status-shaders
     display: flex;
 }
 
-body.shaders-background #status-text
+/* The sign of shaders being compiled, before their count: it turns until they are done. */
+.status-loader
 {
-    flex: 0 1 auto;
+    flex-shrink: 0;
+    width: 12dp;
+    height: 12dp;
+    margin-right: 6dp;
+    image-color: var(--text-muted);
+    animation: 1s linear infinite status-spin;
+}
+
+#status-shaders.finished .status-loader
+{
+    animation: none;
+}
+
+@keyframes status-spin
+{
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
 }
 
 .status-shaders-track
 {
     flex-shrink: 0;
     width: 56dp;
-    height: 5dp;
+    height: 4dp;
     margin-right: 8dp;
-    border-radius: 3dp;
+    border-radius: 2dp;
     background-color: rgba(120, 135, 160, 80);
     overflow: hidden;
 }
@@ -2472,7 +2565,7 @@ body.shaders-background #status-text
 {
     width: 0%;
     height: 100%;
-    border-radius: 3dp;
+    border-radius: 2dp;
     background-color: #00b4d8;
 }
 
@@ -2483,13 +2576,14 @@ body.shaders-background #status-text
 
 #status-shaders-text
 {
-    font-size: 11dp;
-    color: var(--text-muted);
-    white-space: nowrap;
     overflow: hidden;
+    color: var(--text-muted);
+    font-size: 11dp;
+    white-space: nowrap;
     text-overflow: ellipsis;
 }
 
+/* The speed, at the right, after what the emulation is doing. */
 #status-text
 {
     flex: 1;
@@ -2500,17 +2594,9 @@ body.shaders-background #status-text
     text-overflow: ellipsis;
 }
 
-#resolution
+body.shaders-background #status-text
 {
-    margin-left: 0;
-    margin-right: 8dp;
-    padding: 1dp 4dp;
-    border-color: var(--border);
-    border-radius: 3dp;
-    background-color: var(--surface);
-    color: var(--text-muted);
-    font-size: 10dp;
-    white-space: nowrap;
+    flex: 0 1 auto;
 }
 
 .status-paused
@@ -2518,19 +2604,20 @@ body.shaders-background #status-text
     margin-right: 10dp;
 }
 
-/* The shaders being built: a small pill before the speed. */
+/* The shaders being built: the loader and the count, in one colour. Inline,
+   not flex: text needs a block of its own inside a flex container. */
 .status-building
 {
-    display: inline-block;
-    height: 16dp;
-    margin-right: 6dp;
-    padding: 0 7dp;
-    border-radius: 8dp;
-    background-color: rgba(0, 180, 216, 36);
+    margin-right: 10dp;
     color: #00b4d8;
-    font-size: 10dp;
-    font-weight: bold;
-    line-height: 16dp;
+    font-size: 11dp;
+}
+
+.status-building .status-loader
+{
+    display: inline-block;
+    vertical-align: middle;
+    image-color: #00b4d8;
 }
 
 .status-metric-value
@@ -2544,96 +2631,66 @@ body.shaders-background #status-text
 {
     display: inline-block;
     min-width: 20dp;
-    margin-right: 5dp;
+    margin-right: 4dp;
     text-align: right;
 }
 
 .status-firmware-label
 {
-    margin-right: 5dp;
+    margin-right: 4dp;
     text-transform: uppercase;
+}
+
+.status-firmware-label + .status-metric-value
+{
+    font-size: 11dp;
 }
 
 .status-metric-label
 {
     color: var(--text-muted);
-    font-size: 9dp;
+    font-size: 10dp;
     font-weight: bold;
     letter-spacing: 0.4dp;
 }
 
-/* Beside the volume, what the game is heard in: "5.1" green when the output
-   plays it, "5.1 > Stereo" with the stereo in green when the game offers 5.1
-   the output device cannot play, "Stereo" grey for a stereo game, "Stereo" red
-   when the player forced stereo. "5.1" and the red "Stereo" take a click, to
-   force stereo or give 5.1 back. */
-#status-bar .volume-control
-{
-    margin-right: 8dp;
-}
-
-.surround-badge
-{
-    margin-left: 0;
-    margin-right: 8dp;
-    padding: 0dp 3dp;
-    border: 1dp var(--success);
-    border-radius: 2dp;
-    color: var(--success);
-    font-size: 8dp;
-    font-weight: bold;
-    letter-spacing: 0.3dp;
-    text-transform: uppercase;
-    white-space: nowrap;
-}
-
-.surround-badge.plain
-{
-    border-color: var(--border);
-    color: var(--text-muted);
-}
-
-.surround-badge.forced
-{
-    border-color: var(--danger);
-    color: var(--danger);
-}
-
-.surround-badge.switchable
-{
-    cursor: pointer;
-}
-
-/* Keeps the colour of the state while pointed at. */
-.surround-badge.switchable:hover
-{
-    opacity: 0.8;
-}
-
-.surround-badge.downmix
-{
-    border-color: var(--border);
-}
-
-.surround-source
-{
-    color: var(--text-muted);
-}
-
-.surround-badge.absent
+/* The sign of a speed that is not held to that of the console, after it: green while
+   VSync still paces the picture, the warning colour when nothing does. */
+#status-unlocked
 {
     display: none;
+    margin-left: 6dp;
+    color: var(--success);
+    font-size: 20dp;
+    font-weight: bold;
+    line-height: 16dp;
 }
 
-#resolution.absent,
+body.speed-unlocked #status-unlocked
+{
+    display: block;
+}
+
+body.speed-uncapped #status-unlocked
+{
+    color: var(--warning);
+}
+
+/* What has no room in a narrow window. */
+#status-bar .absent,
 body.compact #resolution,
 body.compact #status-bar .status-separator,
-body.compact .volume-range
+body.compact .volume-range,
+body.compact #profile-text,
+body.compact #profile .select-arrow
 {
     display: none;
 }
 
-#scaling-filter-text { max-width: 220dp; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+body.compact #profile .select-icon
+{
+    margin-right: 0;
+}
 
 /* What hides the interface says how to get it back, over the game for a
    moment. */
@@ -3032,6 +3089,36 @@ body.compact .volume-range
     display: inline-block;
     pointer-events: auto;
 }
+
+/* Menus opened from the status bar: a little smaller than the menu bar's. */
+#popup-menu.status-popup .menu-popup
+{
+    min-width: 180dp;
+    padding: 4dp 0;
+    font-size: 13dp;
+}
+
+#popup-menu.status-popup .menu-item
+{
+    padding: 5dp 10dp;
+}
+
+#popup-menu.status-popup .menu-heading
+{
+    padding: 5dp 14dp 2dp 14dp;
+    font-size: 10dp;
+}
+
+#popup-menu.status-popup .menu-separator
+{
+    margin: 4dp 10dp;
+}
+
+#popup-menu.status-popup .menu-range input.range
+{
+    width: 80dp;
+}
+
 /* Status-bar graphics controls expand upward so nested filter lists stay in the window. */
 #popup-menu.graphics-popup .menu-item > .menu-anchor
 {
@@ -3042,11 +3129,3 @@ body.compact .volume-range
     z-index: 1;
 }
 
-.scaling-mode
-{
-    margin-left: 5dp;
-    font-size: 11dp;
-    font-weight: bold;
-    color: var(--text-muted);
-}
-.scaling-mode.absent { display: none; }

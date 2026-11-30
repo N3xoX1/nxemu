@@ -298,6 +298,13 @@ void SetSpeedMode(SpeedMode mode)
     settings.SetBool(NXOsSetting::UncappedPresent, mode == SpeedMode::Uncapped);
     settings.SetBool(NXOsSetting::UseSpeedLimit, mode == SpeedMode::Limited);
 }
+
+// The grid keeps padding on its left for the ring of the selected card: the cards only have
+// what is left of its width.
+float GridPadding(Rml::Element * grid)
+{
+    return grid->GetBox().GetEdge(Rml::BoxArea::Padding, Rml::BoxEdge::Left);
+}
 } // namespace
 
 const MainWindow::HotkeyAction MainWindow::kHotkeyActions[] = {
@@ -1662,7 +1669,8 @@ void MainWindow::RenderVisibleGames()
         const float height = item->GetOffsetHeight() + item->GetBox().GetEdge(Rml::BoxArea::Margin, Rml::BoxEdge::Bottom);
         rowHeight = height > 0.0f ? height : rowHeight;
     }
-    const size_t columns = list ? 1 : static_cast<size_t>(std::max(grid->GetClientWidth() / CardStep(), 1.0f));
+    const float cardsWidth = grid->GetClientWidth() - GridPadding(grid);
+    const size_t columns = list ? 1 : static_cast<size_t>(std::max(cardsWidth / CardStep(), 1.0f));
     const size_t rows = (m_shownGames.size() + columns - 1) / columns;
     size_t firstInSight = 0;
     size_t lastInSight = std::min<size_t>(rows, kUnmeasuredRows);
@@ -1961,8 +1969,9 @@ void MainWindow::FitWindowToCards()
     if (m_phase == EmulatorSession::Phase::Idle && grid != nullptr && !grid->IsClassSet("list") && grid->GetOffsetWidth() > 0.0f)
     {
         const float scrollbar = static_cast<float>(kScrollbarWidth) * m_document->GetContext()->GetDensityIndependentPixelRatio();
-        const float around = static_cast<float>(width) * m_window.PixelScale() - grid->GetOffsetWidth();
-        const float columns = std::max(std::round((grid->GetOffsetWidth() - scrollbar) / CardStep()), 1.0f);
+        const float cardsWidth = grid->GetOffsetWidth() - GridPadding(grid);
+        const float around = static_cast<float>(width) * m_window.PixelScale() - cardsWidth;
+        const float columns = std::max(std::round((cardsWidth - scrollbar) / CardStep()), 1.0f);
         width = static_cast<int>(std::ceil((around + columns * CardStep() + scrollbar + 1.0f) / m_window.PixelScale()));
     }
     m_window.SetClientSize(width, height);
@@ -2100,6 +2109,10 @@ void MainWindow::UpdateStatusWidgets()
     }
 
     SetText("docked-scale", "· " + std::string(scale.label));
+    if (Rml::Element * scaleText = m_document->GetElementById("docked-scale"))
+    {
+        scaleText->SetClass("tuned", ResolutionScale() != static_cast<int>(ResolutionSetup::Res1X));
+    }
     const bool hasResolution = m_presentationState.input_width && m_presentationState.input_height;
     SetText("resolution", hasResolution ? std::to_string(m_presentationState.input_width) + " × " +
         std::to_string(m_presentationState.input_height) : "");
@@ -2193,7 +2206,9 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
         return;
     }
     m_menuGame = m_games[index].path;
-    m_document->GetElementById("popup-menu")->SetClass("graphics-popup", false);
+    Rml::Element * popup = m_document->GetElementById("popup-menu");
+    popup->SetClass("graphics-popup", false);
+    popup->SetClass("status-popup", false);
     const uint64_t id = m_games[index].programId;
     std::error_code error;
     const bool cacheExists = id != 0 && std::filesystem::is_directory(GameCache::Directory(Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir), id), error);
@@ -2224,7 +2239,10 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
 void MainWindow::ShowSelectMenu(Rml::Element * origin)
 {
     std::vector<MenuItem> items;
-    m_document->GetElementById("popup-menu")->SetClass("graphics-popup", origin->GetId() == "scaling-filter");
+    Rml::Element * popup = m_document->GetElementById("popup-menu");
+    const Rml::Element * parent = origin->GetParentNode();
+    popup->SetClass("graphics-popup", origin->GetId() == "scaling-filter");
+    popup->SetClass("status-popup", parent != nullptr && parent->GetId() == "status-bar");
     if (origin->GetId() == "games-sort")
     {
         const int current = GameSort();
@@ -2438,7 +2456,7 @@ int MainWindow::EffectiveIconSize() const
     // The room of the scrollbar is always left out: measured with or without it, the size would flip
     // between two values, the cards' height showing then hiding the scrollbar each frame
     const float ratio = m_document->GetContext()->GetDensityIndependentPixelRatio();
-    const float avail = grid->GetOffsetWidth() / ratio - static_cast<float>(kScrollbarWidth);
+    const float avail = (grid->GetOffsetWidth() - GridPadding(grid)) / ratio - static_cast<float>(kScrollbarWidth);
     const int baseGap = GameIconStep(m_iconSize) == 1 ? kSmallCardGap : kCardGap;
     const int baseStep = m_iconSize + 2 * kCardBorder + baseGap;
     const int columns = std::max(1, static_cast<int>(std::floor(avail / static_cast<float>(baseStep))));
@@ -3152,7 +3170,7 @@ void MainWindow::UpdateStatusText()
     SetText("title-cpu-backend", cpu_backend);
     m_document->SetClass("show-cpu-backend", !cpu_backend.empty());
 
-    // RML: the shaders being built in a small pill, then the speed, its number as wide for 1 as
+    // RML: the shaders being built, then the speed, its number as wide for 1 as
     // for 999 frames a second so that nothing beside it moves.
     std::string status;
     const auto encode = [](const std::string & text) { return Rml::StringUtilities::EncodeRml(text); };
@@ -3166,7 +3184,7 @@ void MainWindow::UpdateStatusText()
         const uint32_t shaders = m_shaderProgressText.empty() ? m_session.Modules().Video().ShadersBuilding() : 0;
         if (shaders > 0)
         {
-            status += "<span class=\"status-building\">" + encode(TrCount("Building: %n shader", "Building: %n shaders", shaders)) + "</span>";
+            status += "<span class=\"status-building\"><img class=\"status-loader\" src=\"images/loader.png\" />" + encode(TrCount("Building: %n shader", "Building: %n shaders", shaders)) + "</span>";
         }
         if (!m_speedText.empty())
         {

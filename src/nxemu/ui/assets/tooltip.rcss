@@ -15,12 +15,13 @@ body
     position: absolute;
     box-sizing: border-box;
     max-width: 290dp;
-    padding: 7dp 10dp;
-    border: 1dp var(--border-strong);
-    border-radius: 6dp;
-    background-color: var(--raised);
-    color: var(--text);
-    font-size: 13dp;
+    padding: 6dp 10dp;
+    border-radius: 10dp;
+    background-color: rgba(0, 0, 0, 235);
+    box-shadow: 0 4dp 14dp rgba(0, 0, 0, 110);
+    color: #ffffff;
+    font-size: 12dp;
+    line-height: 16dp;
     pointer-events: none;
 }
 

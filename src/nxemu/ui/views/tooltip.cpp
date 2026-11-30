@@ -16,6 +16,8 @@ constexpr uint64_t kRestMs = 450;
 constexpr uint64_t kFollowMs = 400;
 constexpr float kGap = 8.0f;
 constexpr float kEdge = 6.0f;
+// Below the pointer, clear of the arrow, which is about 20dp tall.
+constexpr float kBelowPointer = 22.0f;
 
 std::string ClippedText(Rml::Element * element)
 {
@@ -136,12 +138,19 @@ void Tooltip::Place(Rml::Element * target)
     }
     else
     {
-        const Rml::Vector2f offset = target->GetAbsoluteOffset(Rml::BoxArea::Border);
-        position.x = offset.x;
-        position.y = offset.y + target->GetOffsetHeight() + gap;
+        // Where the pointer rests, in the pixels of the context: under it, or above it when
+        // there is no room below.
+        float mouseX = 0.0f;
+        float mouseY = 0.0f;
+        SDL_GetMouseState(&mouseX, &mouseY);
+        SDL_Window * focus = SDL_GetMouseFocus();
+        const float density = focus != nullptr ? SDL_GetWindowPixelDensity(focus) : 1.0f;
+        const Rml::Vector2f pointer(mouseX * density, mouseY * density);
+        position.x = pointer.x;
+        position.y = pointer.y + kBelowPointer * ratio;
         if (position.y + size.y > window.y - edge)
         {
-            position.y = offset.y - size.y - gap;
+            position.y = pointer.y - size.y - gap;
         }
     }
     position.x = std::max(edge, std::min(position.x, window.x - size.x - edge));
