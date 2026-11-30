@@ -232,6 +232,8 @@ private:
     mutable std::vector<Engines::Puller::MethodCall> pending_puller;
     /// The current GP entry continues a compute parameter payload, see Step
     bool compute_payload_entry{};
+    /// GPU-thread scratch buffer for compute parameter payloads re-read after queued work
+    mutable Common::ScratchBuffer<u32> reread_payload;
     mutable std::array<u32, static_cast<u32>(BufferMethods::NonPullerMethods)> front_puller_regs{};
     mutable bool unmet_acquire_seen{};
     /// A compute dispatch may still be queued for the GPU thread

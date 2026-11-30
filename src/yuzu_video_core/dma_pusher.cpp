@@ -237,14 +237,9 @@ bool DmaPusher::Step()
             }
             else if (compute_payload)
             {
-                // The queued work can still write the parameters, CallMultiMethod reads them
-                // again on the GPU thread
+                // The queued work can still write the parameters: CallMultiMethod checks dirty
+                // state and reads them again on the GPU thread
                 compute_payload_entry = true;
-                // The compute engine runs on the GPU thread, check there after the queued work
-                PostBack([this, subchannel, address = dma_state.dma_get, words]() {
-                    subchannel->current_dirty =
-                        memory_manager.IsMemoryDirty(address, words * sizeof(u32));
-                }, {BackWrites::Kind::Nothing});
             }
             else
             {
@@ -313,7 +308,16 @@ bool DmaPusher::Step()
                 memory_manager, dma_state.dma_get, header.size, &command_headers);
             if (IsThreaded())
             {
-                RecordUnwaitedEntry(dma_state.dma_get, header.size * sizeof(u32));
+                // Compute payload words at the start of the entry are re-read on the GPU thread,
+                // so only the remaining command words were consumed before queued dispatches ran.
+                const std::size_t reread_words =
+                    compute_payload_entry ? std::min<std::size_t>(dma_state.method_count, header.size)
+                                          : 0;
+                if (header.size > reread_words)
+                {
+                    RecordUnwaitedEntry(dma_state.dma_get + reread_words * sizeof(u32),
+                                        (header.size - reread_words) * sizeof(u32));
+                }
             }
             ProcessCommands(headers);
         }
@@ -1248,22 +1252,27 @@ void DmaPusher::CallMultiMethod(const u32 * base_start, u32 num_methods) const
                                     dma_state.method == ComputeInline;
                 PostBack([this, subchannel, sink = std::move(front_sinks[dma_state.subchannel]),
                           segment = dma_state.dma_get + dma_state.dma_word_offset,
-                          payload = std::vector<u32>(base_start, base_start + num_methods),
-                          method = dma_state.method, pending = dma_state.method_count,
-                          dispatch = posted_dispatch, reread]() mutable {
+                          payload = reread ? std::vector<u32>{}
+                                           : std::vector<u32>(base_start, base_start + num_methods),
+                          count = num_methods, method = dma_state.method,
+                          pending = dma_state.method_count, dispatch = posted_dispatch,
+                          reread]() mutable {
                     if (!sink.empty())
                     {
                         subchannel->method_sink = std::move(sink);
                         subchannel->ConsumeSink();
                     }
+                    const u32 * data = payload.data();
                     if (reread)
                     {
-                        memory_manager.ReadBlockUnsafe(segment, payload.data(),
-                                                       payload.size() * sizeof(u32));
+                        const std::size_t bytes = std::size_t{count} * sizeof(u32);
+                        subchannel->current_dirty = memory_manager.IsMemoryDirty(segment, bytes);
+                        reread_payload.resize_destructive(count);
+                        memory_manager.ReadBlockUnsafe(segment, reread_payload.data(), bytes);
+                        data = reread_payload.data();
                     }
                     subchannel->current_dma_segment = segment;
-                    subchannel->CallMultiMethod(method, payload.data(),
-                                                static_cast<u32>(payload.size()), pending);
+                    subchannel->CallMultiMethod(method, data, count, pending);
                     if (dispatch != 0)
                     {
                         DispatchRan(dispatch);

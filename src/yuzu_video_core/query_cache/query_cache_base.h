@@ -150,7 +150,7 @@ public:
     void BindToChannel(s32 id) override;
 
     /// Also unbinds the runtime from the erased channel's 3D engine, which is destroyed next.
-    void EraseChannel(s32 id);
+    void EraseChannel(s32 id) override;
 
 protected:
     template <bool remove_from_cache, typename Func>

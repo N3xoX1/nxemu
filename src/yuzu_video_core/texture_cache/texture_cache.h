@@ -4081,7 +4081,8 @@ template <class P>
 ImageViewId TextureCache<P>::FindRenderTargetView(const ImageInfo & info, GPUVAddr gpu_addr,
                                                   bool discard_contents)
 {
-    if (info.size.width == 0 || info.size.height == 0 || info.size.depth == 0)
+    if (info.size.width == 0 || info.size.height == 0 || info.size.depth == 0 ||
+        info.resources.layers == 0)
     {
         // A render target of no size (a pitch smaller than one pixel, or a game that sets 0x0
         // while it changes resolution) has nothing to draw to, and Vulkan cannot create it.

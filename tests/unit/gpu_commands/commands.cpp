@@ -214,8 +214,20 @@ struct Dma {
   mutable std::vector<Engines::Puller::MethodCall> pending_puller;
   static constexpr u32 ComputeInline = 0x6D;
   bool compute_payload_entry{};
+  mutable Common::ScratchBuffer<u32> reread_payload;
   struct MemoryManager {
-    void ReadBlockUnsafe(GPUVAddr, void *, std::size_t) const {}
+    std::map<GPUVAddr, std::vector<u32>> words;
+    bool dirty{};
+    mutable unsigned rereads{};
+    bool IsMemoryDirty(GPUVAddr, std::size_t) const { return dirty; }
+    void ReadBlockUnsafe(GPUVAddr address, void *dst, std::size_t size) const {
+      ++rereads;
+      const auto it = words.find(address);
+      if (it != words.end()) {
+        Check(size == it->second.size() * sizeof(u32), "reread size");
+        std::memcpy(dst, it->second.data(), size);
+      }
+    }
   } memory_manager;
   mutable std::array<u32, non_puller_methods> front_puller_regs{};
   mutable std::vector<std::string> *events{};
@@ -1165,6 +1177,87 @@ template <class Engine> double DirtyBench(u8 first, u8 second) {
   return std::chrono::duration<double, std::nano>(end - start).count() /
          2000000;
 }
+void ComputePayloadRereadTests() {
+  struct ComputePayloadEngine : Engines::EngineInterface {
+    std::vector<std::vector<u32>> payloads;
+    std::vector<bool> dirty_states;
+    std::vector<GPUVAddr> segments;
+    void CallMethod(u32, u32, bool) override {}
+    void CallMultiMethod(u32, const u32 *data, u32 amount, u32) override {
+      payloads.emplace_back(data, data + amount);
+      dirty_states.push_back(current_dirty);
+      segments.push_back(current_dma_segment);
+      current_dirty = false;
+    }
+  };
+  ComputePayloadEngine engine;
+  engine.execution_mask[0x6D] = true;
+  Dma d;
+  d.threaded = true;
+  d.defer = true;
+  d.subchannels[1] = &engine;
+  d.subchannel_type[1] = Engines::EngineTypes::KeplerCompute;
+
+  // A compute parameter payload from its own GP entry is re-read and dirty-checked on the GPU
+  // thread once queued work has run.
+  d.dma_state = {.method = 0x6D,
+                 .subchannel = 1,
+                 .method_count = 3,
+                 .dma_get = 0x5000,
+                 .dma_word_offset = 0,
+                 .non_incrementing = true,
+                 .is_last_call = true};
+  d.compute_payload_entry = true;
+  std::vector<CommandHeader> entry{CommandHeader{1}, CommandHeader{2}, CommandHeader{3}};
+  d.ProcessCommands(entry);
+  Check(d.memory_manager.rereads == 0 && engine.payloads.empty(),
+        "compute payload ran before the GPU thread");
+  d.memory_manager.words[0x5000] = {10, 20, 30};
+  d.memory_manager.dirty = true;
+  d.RunQueued();
+  Check(d.memory_manager.rereads == 1 && engine.payloads.size() == 1 &&
+            engine.payloads[0] == std::vector<u32>{10, 20, 30} &&
+            engine.dirty_states == std::vector<bool>{true} &&
+            engine.segments == std::vector<GPUVAddr>{0x5000},
+        "compute payload was not re-read on the GPU thread");
+
+  // A second ComputeInline later in the same GP entry (non-zero offset) keeps its decoded data.
+  engine.payloads.clear();
+  engine.dirty_states.clear();
+  engine.segments.clear();
+  d.memory_manager.rereads = 0;
+  d.memory_manager.dirty = false;
+  d.dma_state = {.method = 0x6D,
+                 .subchannel = 1,
+                 .method_count = 2,
+                 .dma_get = 0x6000,
+                 .dma_word_offset = 0,
+                 .non_incrementing = true,
+                 .is_last_call = true};
+  d.compute_payload_entry = true;
+  entry = {CommandHeader{1}, CommandHeader{2},
+           Header(0x6D, 2, SubmissionMode::NonIncreasing, 1), CommandHeader{7}, CommandHeader{8}};
+  d.ProcessCommands(entry);
+  d.memory_manager.words[0x6000] = {70, 80};
+  d.RunQueued();
+  Check(d.memory_manager.rereads == 1 && engine.payloads.size() == 2 &&
+            engine.payloads[0] == std::vector<u32>{70, 80} &&
+            engine.payloads[1] == std::vector<u32>{7, 8} &&
+            engine.dirty_states == std::vector<bool>{false, false},
+        "a later ComputeInline in the same GP entry was re-read");
+
+  // Inline compute payload in a normal GP entry is not re-read.
+  engine.payloads.clear();
+  d.memory_manager.rereads = 0;
+  d.compute_payload_entry = false;
+  entry = {Header(0x6D, 2, SubmissionMode::NonIncreasing, 1), CommandHeader{4}, CommandHeader{5}};
+  d.ProcessCommands(entry);
+  d.RunQueued();
+  Check(d.memory_manager.rereads == 0 && engine.payloads.size() == 1 &&
+            engine.payloads[0] == std::vector<u32>{4, 5},
+        "normal inline compute payload was unexpectedly re-read");
+}
+
 void QueueTests();
 int main(int argc, char **) {
   Tests();
@@ -1172,6 +1265,7 @@ int main(int argc, char **) {
   UniformPrefetchStopTests();
   QueuedWritesTests();
   QueuedDispatchTests();
+  ComputePayloadRereadTests();
   SharedEngineTests();
   UnpublishedWritesTests();
   QueueTests();

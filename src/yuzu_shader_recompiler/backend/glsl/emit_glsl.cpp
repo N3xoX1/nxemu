@@ -234,8 +234,9 @@ std::string EmitGLSL(const Profile& profile, const RuntimeInfo& runtime_info, IR
         ctx.header += fmt::format("shared uint smem[{}];", Common::DivCeil(smem_size, 4U));
     }
     ctx.header += "void main(){\n";
-    if (program.local_memory_size > 0) {
-        ctx.header += fmt::format("uint lmem[{}];", Common::DivCeil(program.local_memory_size, 4U));
+    if (program.info.uses_local_memory) {
+        const u32 num_elements{std::max(Common::DivCeil(program.local_memory_size, 4U), 1U)};
+        ctx.header += fmt::format("uint lmem[{}];", num_elements);
     }
     DefineVariables(ctx, ctx.header);
     if (ctx.uses_cc_carry) {

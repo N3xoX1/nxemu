@@ -461,8 +461,9 @@ std::string EmitGLASM(const Profile& profile, const RuntimeInfo& runtime_info, I
     for (size_t index = 0; index < ctx.reg_alloc.NumUsedRegisters(); ++index) {
         header += fmt::format("R{},", index);
     }
-    if (program.local_memory_size > 0) {
-        header += fmt::format("lmem[{}],", Common::DivCeil(program.local_memory_size, 4U));
+    if (program.info.uses_local_memory) {
+        const u32 num_elements{std::max(Common::DivCeil(program.local_memory_size, 4U), 1U)};
+        header += fmt::format("lmem[{}],", num_elements);
     }
     if (program.info.uses_fswzadd) {
         header += "FSWZA[4],FSWZB[4],";

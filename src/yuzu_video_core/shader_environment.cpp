@@ -80,7 +80,7 @@ static u32 ClampLocalMemorySize(u64 size) {
         return static_cast<u32>(size);
     }
     static std::atomic_bool warned{};
-    if (!warned.exchange(true)) {
+    if (!warned.exchange(true, std::memory_order_relaxed)) {
         LOG_WARNING(HW_GPU, "Shader local memory size 0x{:x} is too large, using 0x{:x}", size,
                     MAX_LOCAL_MEMORY_SIZE);
     }
