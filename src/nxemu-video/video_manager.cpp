@@ -215,7 +215,7 @@ struct VideoManager::Impl
             return;
         }
         m_initStop = std::stop_source{};
-        // An import session loads the game only to import and build its shaders.
+        // An import session loads the game only to import its shaders.
         std::string import_file = g_settings->GetString(NXCoreSetting::ShaderImportFile);
         g_settings->SetString(NXCoreSetting::ShaderImportError, "");
         g_settings->SetBool(NXCoreSetting::ShaderRecordingOff, false);

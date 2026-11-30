@@ -84,7 +84,7 @@ void ShaderImportDialog::Finished(const std::string & error)
 void ShaderImportDialog::OnOpen()
 {
     SetText("import-game", Escaped(m_title));
-    SetText("import-detail", Tr("The shaders are checked against your copy of the game, then built. The game does not start."));
+    SetText("import-detail", Tr("The shaders are checked against your copy of the game, then saved. The game does not start."));
     SetText("import-status", "");
     SetText("import-close", Tr("Cancel"));
     ShowProgress();
@@ -154,14 +154,13 @@ void ShaderImportDialog::ShowProgress()
     SettingsStore & settings = SettingsStore::GetInstance();
     const bool reported = settings.GetInt(NXCoreSetting::DiskCacheLoadTick) != m_startTick;
     const LoadStage stage = reported ? static_cast<LoadStage>(settings.GetInt(NXCoreSetting::DiskCacheLoadStage)) : LoadStage::Game;
-    const bool counted = stage == LoadStage::Shaders || stage == LoadStage::ReadProfile || stage == LoadStage::ImportProfile || stage == LoadStage::BuildProfile;
+    // An import builds nothing: the game's next start builds the shaders.
+    const bool counted = stage == LoadStage::ReadProfile || stage == LoadStage::ImportProfile;
     const int total = counted ? settings.GetInt(NXCoreSetting::DiskCacheLoadTotal) : 0;
     const int current = std::clamp(settings.GetInt(NXCoreSetting::DiskCacheLoadCurrent), 0, std::max(total, 0));
 
     const char * label = stage == LoadStage::ReadProfile ? TrMark("Reading and verifying shaders")
         : stage == LoadStage::ImportProfile ? TrMark("Importing shaders")
-        : stage == LoadStage::BuildProfile ? TrMark("Compiling imported shaders")
-        : stage == LoadStage::Shaders ? TrMark("Preparing shaders")
         : stage == LoadStage::Launch ? TrMark("Finishing...")
                                      : TrMark("Reading the game files");
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - m_started).count();
@@ -200,7 +199,7 @@ void ShaderImportDialog::ShowResult()
     SetText("import-close", Tr("Close"));
     if (m_error.empty())
     {
-        SetText("import-detail", Tr("The shaders were imported and built. The game uses them the next time it starts."));
+        SetText("import-detail", Tr("The shaders were imported. They are built the next time the game starts."));
         SetText("import-status", "");
         return;
     }
