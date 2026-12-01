@@ -1297,14 +1297,19 @@ fragment float4 present_scaleforce(VertexOut in [[stage_in]],
 // exactly as it would have treated the source, and the user's scaling filter
 // still applies on top.
 //
-// The shader applies no decode of its own and the round trip is exact either
-// way, so the space it weighs luma in follows the source format: linear for an
-// sRGB source, gamma-encoded otherwise. Edge detection therefore differs
-// slightly between the two.
+// --------------------------------------------------------------------------
+// FXAA 3.11 Quality (Timothy Lottes).
+//
+// Runs at source resolution before scaling. Samples at ±1 texel for the 3x3
+// neighbourhood, detects edge orientation, walks along the edge until its
+// endpoints, and applies a single bounded bilinear shift (<= 0.5 texel) along
+// the edge normal. Preserves thin UI text and strokes cleanly without the
+// multi-texel smear of the legacy 4-tap console variant.
 // --------------------------------------------------------------------------
 
-inline float fxaa_luma(float3 c) {
-    return dot(c, float3(0.299f, 0.587f, 0.114f));
+inline float fxaa_luma(float3 c, uint linear_input) {
+    const float l = dot(c, float3(0.299f, 0.587f, 0.114f));
+    return linear_input != 0u ? sqrt(max(l, 0.0f)) : l;
 }
 
 fragment float4 present_fxaa(VertexOut in [[stage_in]],
@@ -1312,56 +1317,161 @@ fragment float4 present_fxaa(VertexOut in [[stage_in]],
                              sampler source_sampler [[sampler(0)]],
                              constant uint& source_is_linear [[buffer(1)]],
                              constant float4& params [[buffer(2)]]) {
-    const float EDGE_THRESHOLD_MIN = 1.0f / 128.0f;
-    const float EDGE_THRESHOLD_MUL = 1.0f / 8.0f;
-    const float SPAN_MAX = 8.0f;
+    constexpr float EDGE_THRESHOLD_MIN = 0.0312f;
+    constexpr float EDGE_THRESHOLD_MAX = 0.125f;
+    constexpr float SUBPIX_QUALITY = 0.50f;
 
     const float2 inv = 1.0f / float2(source.get_width(), source.get_height());
 
-    const float3 rgbM = source.sample(source_sampler, in.uv).rgb;
-    const float3 rgbNW = source.sample(source_sampler, in.uv + float2(-1.0f, -1.0f) * inv).rgb;
-    const float3 rgbNE = source.sample(source_sampler, in.uv + float2( 1.0f, -1.0f) * inv).rgb;
-    const float3 rgbSW = source.sample(source_sampler, in.uv + float2(-1.0f,  1.0f) * inv).rgb;
-    const float3 rgbSE = source.sample(source_sampler, in.uv + float2( 1.0f,  1.0f) * inv).rgb;
+    const float4 rgbaM = source.sample(source_sampler, in.uv, level(0.0f));
+    const float lumaM = fxaa_luma(rgbaM.rgb, source_is_linear);
+    const float lumaN =
+        fxaa_luma(source.sample(source_sampler, in.uv + float2(0.0f, -1.0f) * inv, level(0.0f)).rgb,
+                  source_is_linear);
+    const float lumaS =
+        fxaa_luma(source.sample(source_sampler, in.uv + float2(0.0f, 1.0f) * inv, level(0.0f)).rgb,
+                  source_is_linear);
+    const float lumaW =
+        fxaa_luma(source.sample(source_sampler, in.uv + float2(-1.0f, 0.0f) * inv, level(0.0f)).rgb,
+                  source_is_linear);
+    const float lumaE =
+        fxaa_luma(source.sample(source_sampler, in.uv + float2(1.0f, 0.0f) * inv, level(0.0f)).rgb,
+                  source_is_linear);
 
-    const float lumaM = fxaa_luma(rgbM);
-    const float lumaNW = fxaa_luma(rgbNW);
-    const float lumaNE = fxaa_luma(rgbNE);
-    const float lumaSW = fxaa_luma(rgbSW);
-    const float lumaSE = fxaa_luma(rgbSE);
+    const float lumaMin = min(lumaM, min(min(lumaN, lumaS), min(lumaW, lumaE)));
+    const float lumaMax = max(lumaM, max(max(lumaN, lumaS), max(lumaW, lumaE)));
+    const float lumaRange = lumaMax - lumaMin;
 
-    const float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
-    const float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
-
-    // A flat neighbourhood has no edge to soften, and blurring it is the
-    // artefact FXAA is most often blamed for.
-    if ((lumaMax - lumaMin) < max(EDGE_THRESHOLD_MIN, lumaMax * EDGE_THRESHOLD_MUL)) {
-        return float4(rgbM, 1.0f);
+    if (lumaRange < max(EDGE_THRESHOLD_MIN, lumaMax * EDGE_THRESHOLD_MAX)) {
+        return rgbaM;
     }
 
-    // Edge normal, from the luma gradient across the four diagonals.
-    float2 dir;
-    dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
-    dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+    const float lumaNW = fxaa_luma(
+        source.sample(source_sampler, in.uv + float2(-1.0f, -1.0f) * inv, level(0.0f)).rgb,
+        source_is_linear);
+    const float lumaNE = fxaa_luma(
+        source.sample(source_sampler, in.uv + float2(1.0f, -1.0f) * inv, level(0.0f)).rgb,
+        source_is_linear);
+    const float lumaSW = fxaa_luma(
+        source.sample(source_sampler, in.uv + float2(-1.0f, 1.0f) * inv, level(0.0f)).rgb,
+        source_is_linear);
+    const float lumaSE = fxaa_luma(
+        source.sample(source_sampler, in.uv + float2(1.0f, 1.0f) * inv, level(0.0f)).rgb,
+        source_is_linear);
 
-    // Bias short gradients away from zero so a near-axis-aligned edge does not
-    // produce an enormous step.
-    const float reduce =
-        max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.25f * EDGE_THRESHOLD_MUL, EDGE_THRESHOLD_MIN);
-    const float rcp_min = 1.0f / (min(abs(dir.x), abs(dir.y)) + reduce);
-    dir = clamp(dir * rcp_min, float2(-SPAN_MAX), float2(SPAN_MAX)) * inv;
+    const float lumaNS = lumaN + lumaS;
+    const float lumaWE = lumaW + lumaE;
+    const float lumaNWSW = lumaNW + lumaSW;
+    const float lumaNESE = lumaNE + lumaSE;
+    const float lumaNWNE = lumaNW + lumaNE;
+    const float lumaSWSE = lumaSW + lumaSE;
 
-    // Two taps across the edge, then two wider ones. The wide pair is used only
-    // when it stays within the neighbourhood's luma range; outside it, it has
-    // reached past the edge and would smear.
-    const float3 rgbA = 0.5f * (source.sample(source_sampler, in.uv + dir * (1.0f / 3.0f - 0.5f)).rgb +
-                                source.sample(source_sampler, in.uv + dir * (2.0f / 3.0f - 0.5f)).rgb);
-    const float3 rgbB = rgbA * 0.5f +
-                        0.25f * (source.sample(source_sampler, in.uv - dir * 0.5f).rgb +
-                                 source.sample(source_sampler, in.uv + dir * 0.5f).rgb);
+    const float edgeHorz = abs(-2.0f * lumaW + lumaNWSW) +
+                           abs(-2.0f * lumaM + lumaNS) * 2.0f +
+                           abs(-2.0f * lumaE + lumaNESE);
+    const float edgeVert = abs(-2.0f * lumaN + lumaNWNE) +
+                           abs(-2.0f * lumaM + lumaWE) * 2.0f +
+                           abs(-2.0f * lumaS + lumaSWSE);
+    const bool isHorizontal = edgeHorz >= edgeVert;
 
-    const float lumaB = fxaa_luma(rgbB);
-    return float4((lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB, 1.0f);
+    const float luma1 = isHorizontal ? lumaN : lumaW;
+    const float luma2 = isHorizontal ? lumaS : lumaE;
+    const float gradient1 = abs(luma1 - lumaM);
+    const float gradient2 = abs(luma2 - lumaM);
+    const bool is1Steepest = gradient1 >= gradient2;
+    const float gradientScaled = 0.25f * max(gradient1, gradient2);
+
+    float stepLength = isHorizontal ? inv.y : inv.x;
+    float lumaLocalAvg = 0.0f;
+    if (is1Steepest) {
+        stepLength = -stepLength;
+        lumaLocalAvg = 0.5f * (luma1 + lumaM);
+    } else {
+        lumaLocalAvg = 0.5f * (luma2 + lumaM);
+    }
+
+    float2 currentUv = in.uv;
+    if (isHorizontal) {
+        currentUv.y += stepLength * 0.5f;
+    } else {
+        currentUv.x += stepLength * 0.5f;
+    }
+
+    const float2 offset = isHorizontal ? float2(inv.x, 0.0f) : float2(0.0f, inv.y);
+    float2 uv1 = currentUv - offset;
+    float2 uv2 = currentUv + offset;
+
+    float lumaEnd1 =
+        fxaa_luma(source.sample(source_sampler, uv1, level(0.0f)).rgb, source_is_linear) -
+        lumaLocalAvg;
+    float lumaEnd2 =
+        fxaa_luma(source.sample(source_sampler, uv2, level(0.0f)).rgb, source_is_linear) -
+        lumaLocalAvg;
+
+    bool reached1 = abs(lumaEnd1) >= gradientScaled;
+    bool reached2 = abs(lumaEnd2) >= gradientScaled;
+    bool reachedBoth = reached1 && reached2;
+
+    if (!reached1) {
+        uv1 -= offset;
+    }
+    if (!reached2) {
+        uv2 += offset;
+    }
+
+    if (!reachedBoth) {
+        constexpr float kQuality[5] = {1.5f, 2.0f, 2.0f, 2.0f, 4.0f};
+        for (int i = 0; i < 5; ++i) {
+            if (!reached1) {
+                lumaEnd1 = fxaa_luma(source.sample(source_sampler, uv1, level(0.0f)).rgb,
+                                     source_is_linear) -
+                           lumaLocalAvg;
+                reached1 = abs(lumaEnd1) >= gradientScaled;
+            }
+            if (!reached2) {
+                lumaEnd2 = fxaa_luma(source.sample(source_sampler, uv2, level(0.0f)).rgb,
+                                     source_is_linear) -
+                           lumaLocalAvg;
+                reached2 = abs(lumaEnd2) >= gradientScaled;
+            }
+            reachedBoth = reached1 && reached2;
+            if (reachedBoth) {
+                break;
+            }
+            if (!reached1) {
+                uv1 -= offset * kQuality[i];
+            }
+            if (!reached2) {
+                uv2 += offset * kQuality[i];
+            }
+        }
+    }
+
+    const float dist1 = isHorizontal ? (in.uv.x - uv1.x) : (in.uv.y - uv1.y);
+    const float dist2 = isHorizontal ? (uv2.x - in.uv.x) : (uv2.y - in.uv.y);
+    const bool isDirection1 = dist1 < dist2;
+    const float distFinal = min(dist1, dist2);
+    const float edgeThickness = dist1 + dist2;
+    const float pixelOffset = -distFinal / edgeThickness + 0.5f;
+
+    const bool isLumaCenterSmaller = lumaM < lumaLocalAvg;
+    const bool correctVariation =
+        ((isDirection1 ? lumaEnd1 : lumaEnd2) < 0.0f) != isLumaCenterSmaller;
+    const float edgeOffset = correctVariation ? pixelOffset : 0.0f;
+
+    const float lumaAvg = (1.0f / 12.0f) * (2.0f * (lumaNS + lumaWE) + lumaNWSW + lumaNESE);
+    const float subpixOffset1 = clamp(abs(lumaAvg - lumaM) / lumaRange, 0.0f, 1.0f);
+    const float subpixOffset2 = (-2.0f * subpixOffset1 + 3.0f) * subpixOffset1 * subpixOffset1;
+    const float subpixOffset = subpixOffset2 * subpixOffset2 * SUBPIX_QUALITY;
+
+    const float finalOffset = max(edgeOffset, subpixOffset);
+    float2 finalUv = in.uv;
+    if (isHorizontal) {
+        finalUv.y += finalOffset * stepLength;
+    } else {
+        finalUv.x += finalOffset * stepLength;
+    }
+    return float4(source.sample(source_sampler, finalUv, level(0.0f)).rgb, rgbaM.a);
 }
 
 fragment float4 present_area(VertexOut in [[stage_in]],
@@ -2083,8 +2193,9 @@ MTL::Texture* BlitScreen::AntiAlias(MTL::Texture* source) {
     // here would anti-alias one region and then crop a different one.
     const std::array<f32, 4> crop{0.0f, 0.0f, 1.0f, 1.0f};
     const std::array<f32, 4> filter_params{0.0f, 0.0f, 1.0f, 1.0f};
-    // No decode, see the shader. Bound because the entry point declares it.
-    const u32 source_is_linear = 0u;
+    // sRGB sources are hardware-decoded to linear on sample; pass that so FXAA
+    // weighs luma in perceptual space consistently across sRGB and UNORM targets.
+    const u32 source_is_linear = IsSrgbFormat(format) ? 1u : 0u;
     MTL::SamplerState* sampler = sampler_linear.get();
     MTL::Texture* const result = aa_texture.get();
 
