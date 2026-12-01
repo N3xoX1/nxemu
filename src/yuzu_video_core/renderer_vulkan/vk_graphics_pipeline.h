@@ -274,6 +274,7 @@ private:
 
     void RequestRenderPass();
 
+    void UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextureTable& table);
     void ConfigureDraw(const RescalingPushConstant& rescaling,
                        const RenderAreaPushConstant& render_are);
 
@@ -327,6 +328,52 @@ private:
         boost::container::small_vector<VideoCommon::ImageViewId, 8> cached_view_ids;
         boost::container::small_vector<u32, 8> cached_sampler_handles;
         boost::container::small_vector<VideoCommon::SamplerId, 8> cached_samplers;
+
+        /// Guest bytes holding the texture handles of a pipeline with large descriptor arrays
+        struct HandleRange {
+            u8 stage{};
+            u8 bank{};
+            u32 offset{};
+            u32 size{};
+            size_t snapshot_offset{};
+        };
+        /// Descriptors pushed by an earlier draw, with the state they were resolved from
+        struct LargeCacheEntry {
+            bool valid{};
+            bool via_header{};
+            bool rescaling_active{};
+            u64 lru_use{};
+            u64 cbuf_hash{};
+            u64 runtime_table_epoch{};
+            u64 image_view_epoch{};
+            u64 frame_tick{};
+            u64 cpu_modified_epoch{};
+            u64 structure_epoch{};
+            u64 alias_dirty_epoch{};
+            u64 runtime_table_version{};
+            u32 max_tic{};
+            u32 max_tsc{};
+            boost::container::small_vector<VideoCommon::ImageViewInOut, 8> rt_views;
+            /// Sampled images that need a sync when one of their aliases is written
+            boost::container::small_vector<VideoCommon::ImageId, 4> aliased_images;
+            std::vector<u8> cbuf_bytes;
+            std::array<std::vector<DescriptorUpdateEntry>, NUM_STAGES> stage_entries;
+            std::vector<VkDescriptorImageInfo> texture_table;
+            std::array<u32, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>
+                rescaling{};
+            VideoCommon::RenderTargets render_targets{};
+        };
+        struct LargeCache {
+            static constexpr size_t SLOTS = 16;
+            static constexpr size_t MAX_BYTES = 128 * 1024;
+            bool supported{};
+            boost::container::small_vector<HandleRange, 8> ranges;
+            size_t total_bytes{};
+            u64 lru_clock{};
+            std::array<LargeCacheEntry, SLOTS> entries;
+        };
+        /// Allocated only by pipelines that use it
+        std::unique_ptr<LargeCache> large_cache;
     };
 
     static constexpr u8 INVALID_STAGE_SLOT = 0xFF;
@@ -340,7 +387,7 @@ private:
     DrawCache& EnsureDrawCache() {
         if (!draw_cache) [[unlikely]] {
             draw_cache = std::make_unique<DrawCache>();
-            draw_cache->descriptor_views.resize(num_image_elements);
+            draw_cache->descriptor_views.resize(num_image_elements - num_runtime_image_elements);
             draw_cache->descriptor_samplers.resize(num_textures);
             draw_cache->sampler_handles.resize(num_textures);
         }
@@ -393,8 +440,13 @@ private:
     DescriptorAllocator descriptor_allocator;
 
     // Texture and sampler tables indexed by runtime handles, bound as descriptor set 1.
-    // The set is only written again when its contents change or a new tick starts.
+    // Runtime-only tables retain an immutable descriptor set across submissions.
     bool uses_texture_table{};
+    u32 runtime_image_count{};
+    u32 runtime_sampler_count{};
+    u32 num_runtime_image_elements{};
+    std::vector<u8> runtime_table_scales;
+    u64 runtime_table_version{};
     vk::DescriptorSetLayout texture_table_set_layout;
     DescriptorAllocator texture_table_allocator;
     boost::container::small_vector<VkDescriptorSetLayoutBinding, 4> texture_table_bindings;
@@ -405,6 +457,7 @@ private:
     u64 texture_table_version{};
     // Used only by the scheduler worker
     VkDescriptorSet texture_table_set{};
+    size_t texture_table_set_index{};
     u64 texture_table_set_version{};
     VkDescriptorSet texture_table_bound_set{};
 

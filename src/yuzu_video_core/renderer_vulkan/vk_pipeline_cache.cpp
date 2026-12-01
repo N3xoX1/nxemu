@@ -937,6 +937,7 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
                      device.DescriptorSetLimits().maxDescriptorSetStorageImages),
         .support_null_descriptor = device.HasNullDescriptor(),
         .support_separate_sampler = true,
+        .support_compute_direct_textures = true,
     };
 
     if (device.GetMaxVertexInputAttributes() < Maxwell::NumVertexAttributes ||

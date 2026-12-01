@@ -15,23 +15,31 @@
 #include <vector>
 
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
+#include "yuzu_video_core/texture_cache/descriptor_snapshot.h"
 #include "yuzu_video_core/texture_cache/image_view_descriptor_index.h"
 
 namespace {
 
 struct Memory {
     std::array<u8, 8192> bytes{};
-    u32 reads{};
+    mutable u32 reads{};
+    bool contiguous{};
 
-    void ReadBlockUnsafe(u64 address, void* dst, size_t size) {
+    bool MatchesBlockUnsafe(u64 address, std::span<const u8> expected) const {
+        assert(address <= bytes.size() && expected.size() <= bytes.size() - address);
+        return std::memcmp(bytes.data() + address, expected.data(), expected.size()) == 0;
+    }
+
+    void ReadBlockUnsafe(u64 address, void* dst, size_t size) const {
         assert(address <= bytes.size() && size <= bytes.size() - address);
         ++reads;
         std::memcpy(dst, bytes.data() + address, size);
     }
 
     // Keeps the reuse path on ReadBlockUnsafe, which counts reads
-    const u8* GetSpan(u64, size_t) const {
-        return nullptr;
+    const u8* GetSpan(u64 address, size_t size) const {
+        assert(address <= bytes.size() && size <= bytes.size() - address);
+        return contiguous ? bytes.data() + address : nullptr;
     }
 };
 
@@ -63,6 +71,32 @@ struct UnsupportedRuntime {};
 
 static_assert(sizeof(VideoCommon::UniformStreamReuse<Runtime>) < 512 * 1024);
 static_assert(sizeof(VideoCommon::UniformStreamReuse<UnsupportedRuntime>) == 1);
+
+void TestDescriptorSnapshot() {
+    using VideoCommon::RefreshDescriptorSnapshot;
+    for (const bool contiguous : {false, true}) {
+        Memory memory;
+        memory.contiguous = contiguous;
+        std::vector<u32> snapshot;
+        std::vector<u32> scratch;
+        assert(RefreshDescriptorSnapshot(memory, 0, 1024, snapshot, scratch));
+        assert(!RefreshDescriptorSnapshot(memory, 0, 1024, snapshot, scratch));
+
+        // Guest memory can change without raising an invalidation on this draw.
+        memory.bytes[4095] = 0xff;
+        assert(RefreshDescriptorSnapshot(memory, 0, 1024, snapshot, scratch));
+        assert(snapshot.back() == 0xff000000);
+        assert(!RefreshDescriptorSnapshot(memory, 0, 1024, snapshot, scratch));
+        assert(memory.reads == (contiguous ? 0u : 2u));
+
+        // Moving the table, resizing it and switching to an empty prefix.
+        assert(RefreshDescriptorSnapshot(memory, 4096, 1024, snapshot, scratch));
+        assert(snapshot.back() == 0);
+        assert(RefreshDescriptorSnapshot(memory, 4096, 512, snapshot, scratch));
+        assert(RefreshDescriptorSnapshot(memory, 4096, 0, snapshot, scratch));
+        assert(!RefreshDescriptorSnapshot(memory, 4096, 0, snapshot, scratch));
+    }
+}
 
 void TestUniformReuse() {
     using VideoCommon::UniformStreamReuse;
@@ -227,6 +261,7 @@ void TestDescriptorReverseIndex() {
 } // namespace
 
 int main() {
+    TestDescriptorSnapshot();
     TestUniformReuse();
     TestDescriptorReverseIndex();
 }

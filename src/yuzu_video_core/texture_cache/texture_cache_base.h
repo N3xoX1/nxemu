@@ -65,6 +65,19 @@ struct ImageViewInOut {
     ImageViewId id{};
 };
 
+struct RuntimeTextureTable {
+    struct Entry {
+        u32 index;
+        ImageViewId view;
+
+        bool operator==(const Entry&) const = default;
+    };
+    // Empty and invalid TIC entries are represented by the null view at the backend.
+    std::vector<Entry> images;
+    std::vector<SamplerId> samplers;
+    u64 version{};
+};
+
 struct AsyncDecodeContext {
     ImageId image_id{};
     Common::ScratchBuffer<u8> decoded_data;
@@ -173,6 +186,152 @@ public:
     /// Fill image_view_ids with the graphics images in indices
     template <bool has_blacklists>
     void FillGraphicsImageViews(std::span<ImageViewInOut> views);
+
+    /// Refresh the shader-indexed TIC/TSC prefixes and prepare the live image views.
+    const RuntimeTextureTable& PrepareGraphicsTextureTable(u32 images, u32 samplers);
+
+    /// Same for the compute TIC/TSC tables. Views are prepared on every call.
+    const RuntimeTextureTable& PrepareComputeTextureTable(u32 images, u32 samplers);
+
+    [[nodiscard]] u64 ImageViewEpoch() const noexcept {
+        return image_view_epoch;
+    }
+
+    [[nodiscard]] u64 RuntimeTableEpoch() const noexcept {
+        return runtime_table_epoch;
+    }
+
+    [[nodiscard]] u64 FrameTick() const noexcept {
+        return frame_tick;
+    }
+
+    [[nodiscard]] u64 CpuModifiedEpoch() const noexcept {
+        return cpu_modified_epoch;
+    }
+
+    [[nodiscard]] u64 ImageStructureEpoch() const noexcept {
+        return image_structure_epoch;
+    }
+
+    [[nodiscard]] u64 AliasDirtyEpoch() const noexcept {
+        return alias_dirty_epoch;
+    }
+
+    [[nodiscard]] bool RuntimeTablesTracked() const noexcept {
+        return runtime_tables_tracked;
+    }
+
+    [[nodiscard]] size_t RuntimeTrackedTicCount() const noexcept {
+        return runtime_tracked_tic_count;
+    }
+
+    [[nodiscard]] size_t RuntimeTrackedTscCount() const noexcept {
+        return runtime_tracked_tsc_count;
+    }
+
+    void EnsureRuntimeDescriptorTracking(size_t min_tics, size_t min_tscs) {
+        const size_t tic_entries =
+            static_cast<size_t>(channel_state->graphics_image_table.Limit()) + 1;
+        const size_t tsc_entries =
+            static_cast<size_t>(channel_state->graphics_sampler_table.Limit()) + 1;
+        if (runtime_tracked_tic_count > tic_entries || runtime_tracked_tsc_count > tsc_entries)
+            [[unlikely]] {
+            // Entries past a lowered limit resolve to null now
+            UntrackRuntimeDescriptorTables();
+        }
+        const size_t tic_count =
+            std::min<size_t>(std::max(min_tics, runtime_tracked_tic_count), tic_entries);
+        const size_t tsc_count =
+            std::min<size_t>(std::max(min_tscs, runtime_tracked_tsc_count), tsc_entries);
+        TrackRuntimeDescriptorTables(maxwell3d->regs.tex_header.Address(), tic_count,
+                                     maxwell3d->regs.tex_sampler.Address(), tsc_count,
+                                     gpu_memory->MappingGeneration());
+    }
+
+    [[nodiscard]] const RenderTargets& CurrentRenderTargets() const noexcept {
+        return render_targets;
+    }
+
+    /// Images of the views that an alias can make stale without a new epoch, for example
+    /// when the alias is the bound render target and its sync is deferred
+    template <typename OutVec>
+    void CollectAliasedViewImages(std::span<const ImageViewInOut> views, OutVec& out) const {
+        out.clear();
+        for (const ImageViewInOut& view : views) {
+            if (!view.id || view.id == NULL_IMAGE_VIEW_ID) {
+                continue;
+            }
+            const ImageId image_id = slot_image_views[view.id].image_id;
+            if (!image_id) {
+                continue;
+            }
+            const ImageBase& image = slot_images[image_id];
+            const bool can_be_stale =
+                !image.aliased_images.empty() ||
+                (image.info.num_samples != 1 && !image.overlapping_images.empty());
+            if (can_be_stale && std::ranges::find(out, image_id) == out.end()) {
+                out.push_back(image_id);
+            }
+        }
+    }
+
+    [[nodiscard]] bool AnyAliasesDirty(std::span<const ImageId> images) const noexcept {
+        return std::ranges::any_of(images,
+                                   [this](ImageId id) { return slot_images[id].aliases_dirty; });
+    }
+
+    template <typename OutVec>
+    void CollectBoundRenderTargetViews(std::span<const ImageViewInOut> views,
+                                       OutVec& out_rt_views, u32& out_max_tic) const {
+        out_rt_views.clear();
+        boost::container::small_vector<ImageId, 16> rt_images;
+        const auto add_rt_and_aliases = [&](ImageViewId target_id) {
+            if (!target_id) {
+                return;
+            }
+            const ImageId img_id = slot_image_views[target_id].image_id;
+            if (std::ranges::find(rt_images, img_id) == rt_images.end()) {
+                rt_images.push_back(img_id);
+            }
+            for (const AliasedImage& alias : slot_images[img_id].aliased_images) {
+                if (std::ranges::find(rt_images, alias.id) == rt_images.end()) {
+                    rt_images.push_back(alias.id);
+                }
+            }
+        };
+        for (const ImageViewId ct_id : render_targets.color_buffer_ids) {
+            add_rt_and_aliases(ct_id);
+        }
+        add_rt_and_aliases(render_targets.depth_buffer_id);
+        u32 max_tic = 0;
+        if (rt_images.empty()) {
+            for (const auto& v : views) {
+                max_tic = std::max(max_tic, v.index);
+            }
+            out_max_tic = max_tic;
+            return;
+        }
+        const ImageId* const rt_data = rt_images.data();
+        const size_t num_rts = rt_images.size();
+        for (const auto& v : views) {
+            max_tic = std::max(max_tic, v.index);
+            if (!v.id) {
+                continue;
+            }
+            const auto& view = slot_image_views[v.id];
+            if (view.IsBuffer()) {
+                continue;
+            }
+            const ImageId img_id = view.image_id;
+            for (size_t i = 0; i < num_rts; ++i) {
+                if (rt_data[i] == img_id) {
+                    out_rt_views.push_back(v);
+                    break;
+                }
+            }
+        }
+        out_max_tic = max_tic;
+    }
 
     /// Keeps blacklisted images from scaling up while a draw reuses its resolved views
     void ResetBlacklistedScaleRatings(std::span<const ImageViewInOut> views);
@@ -455,7 +614,8 @@ private:
 
     /// Find or create an image view in the guest descriptor table
     ImageViewId VisitImageView(DescriptorTable<TICEntry>& table,
-                               std::span<ImageViewId> cached_image_view_ids, u32 index);
+                               std::span<ImageViewId> cached_image_view_ids, u32 index,
+                               const TICEntry* snapshot = nullptr, bool revalidate_null = false);
 
     /// Find or create a framebuffer with the given render target parameters
     FramebufferId GetFramebufferId(const RenderTargets& key);
@@ -561,7 +721,10 @@ private:
     /// Remove framebuffers using the given image views from the cache
     void RemoveFramebuffers(std::span<const ImageViewId> removed_views);
 
+    /// True when preparing another image can copy from this one
+    [[nodiscard]] bool HasAliasReaders(const ImageBase& image) const;
     /// Mark an image as modified from the GPU
+    void SetImageModificationTick(ImageBase& image, u64 tick, bool is_bound_rt = false);
     void MarkModification(ImageBase& image, ImageId image_id);
     /// Queue a preemptive readback once per batch for CPU-observed images.
     void QueuePreemptiveDownload(ImageBase& image, ImageId image_id);
@@ -782,9 +945,44 @@ private:
     void UntrackGraphicsDescriptorTables();
     [[nodiscard]] bool OverlapsDescriptorTables(DAddr addr, size_t size) const noexcept;
     [[nodiscard]] bool OverlapsDescriptorTablesGPU(GPUVAddr gpu_addr, size_t size) const noexcept;
+    void TrackRuntimeDescriptorTables(GPUVAddr tic_addr, size_t tic_count, GPUVAddr tsc_addr,
+                                      size_t tsc_count, u64 mapping_generation);
+    void UntrackRuntimeDescriptorTables();
+    [[nodiscard]] bool OverlapsRuntimeDescriptorTables(DAddr addr, size_t size) const noexcept;
+    [[nodiscard]] bool OverlapsRuntimeDescriptorTablesGPU(GPUVAddr gpu_addr,
+                                                          size_t size) const noexcept;
 
     // The descriptor table pages are counted as cached so that writes to them reach WriteMemory
     u64 descriptor_epoch = 1;
+    u64 runtime_table_epoch = 1;
+    u64 cpu_modified_epoch = 1;
+    u64 image_structure_epoch = 1;
+    u64 alias_dirty_epoch = 1;
+    u64 image_view_epoch = 1;
+    RuntimeTextureTable graphics_texture_table;
+    std::vector<RuntimeTextureTable::Entry> runtime_resolved_images;
+    std::vector<ImageId> runtime_prepare_images;
+    std::vector<ImageId> runtime_aliased_prepare_images;
+    std::vector<TICEntry> runtime_tics, runtime_tic_scratch;
+    std::vector<TSCEntry> runtime_tscs, runtime_tsc_scratch;
+    u64 runtime_view_epoch{};
+    u64 runtime_snapshot_epoch{};
+    u64 runtime_prepared_frame = std::numeric_limits<u64>::max();
+    u64 runtime_cpu_modified_epoch{};
+    u64 runtime_structure_epoch{};
+    u64 runtime_alias_dirty_epoch{};
+    u64 runtime_mapping_generation{};
+    const void* runtime_table_channel{};
+    RuntimeTextureTable compute_texture_table;
+    std::vector<RuntimeTextureTable::Entry> compute_resolved_images;
+    std::vector<TICEntry> compute_tics, compute_tic_scratch;
+    std::vector<TSCEntry> compute_tscs, compute_tsc_scratch;
+    const void* compute_table_channel{};
+    GPUVAddr compute_table_tic_addr{};
+    GPUVAddr compute_table_tsc_addr{};
+    u64 compute_snapshot_epoch{};
+    u64 compute_view_epoch{};
+    u64 compute_mapping_generation{};
     const void* tracked_channel{};
     GPUVAddr tracked_tic_addr{};
     GPUVAddr tracked_tsc_addr{};
@@ -792,7 +990,17 @@ private:
     u32 tracked_tsc_limit{};
     bool tables_tracked{};
     bool tables_checked{};
+    const void* runtime_tracked_channel{};
+    GPUVAddr runtime_tracked_tic_addr{};
+    GPUVAddr runtime_tracked_tsc_addr{};
+    size_t runtime_tracked_tic_count{};
+    size_t runtime_tracked_tsc_count{};
+    u64 runtime_tracked_mapping_generation{};
+    bool runtime_tables_tracked{};
+    bool defer_bound_rt_aliases{};
+    bool runtime_has_deferred_rt_aliases{};
     std::vector<std::pair<DAddr, size_t>> table_ranges;
+    std::vector<std::pair<DAddr, size_t>> runtime_table_ranges;
     std::vector<ImageViewId> gc_removed_views;
     bool gc_descriptor_tables_dirty = false;
     struct GCReadback {

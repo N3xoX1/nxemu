@@ -13,6 +13,7 @@
 
 #include <boost/container/small_vector.hpp>
 
+#include "video_settings.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/exception.h"
@@ -382,14 +383,21 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
                                  const StageInfo& info, RescalingPushConstant& rescaling,
                                  const VideoCommon::SamplerId*& samplers,
                                  const VideoCommon::ImageViewInOut*& views,
-                                 std::vector<VkDescriptorImageInfo>* texture_table = nullptr) {
+                                 std::vector<VkDescriptorImageInfo>* texture_table = nullptr,
+                                 std::span<const u8>* cached_table_scales = nullptr) {
     const u32 num_texture_buffers = Shader::NumDescriptors(info.texture_buffer_descriptors);
     const u32 num_image_buffers = Shader::NumDescriptors(info.image_buffer_descriptors);
     views += num_texture_buffers;
     views += num_image_buffers;
+    const bool rescaling_active = videoSettings.resolution_info.active;
     for (const auto& desc : info.texture_descriptors) {
         bool is_rescaled{};
         if (desc.is_direct) {
+            if (cached_table_scales) {
+                rescaling.PushTexture(cached_table_scales->front() != 0);
+                *cached_table_scales = cached_table_scales->subspan(1);
+                continue;
+            }
             // Every table entry is bound, whatever it holds. Entries that the image type of
             // the shader cannot view are replaced by the null image view.
             ImageView& null_view{texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID)};
@@ -399,8 +407,8 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
                 if (vk_image_view == VK_NULL_HANDLE ||
                     VideoCore::Surface::IsPixelFormatInteger(image_view.format)) {
                     vk_image_view = null_view.Handle(desc.type);
-                } else {
-                    is_rescaled |= texture_cache.IsRescaling(image_view);
+                } else if (rescaling_active && !is_rescaled) {
+                    is_rescaled = texture_cache.IsRescaling(image_view);
                 }
                 texture_table->push_back({
                     .sampler = VK_NULL_HANDLE,
@@ -411,26 +419,43 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
             rescaling.PushTexture(is_rescaled);
             continue;
         }
-        for (u32 index = 0; index < desc.count; ++index) {
-            const VideoCommon::ImageViewId image_view_id{(views++)->id};
-            const VideoCommon::SamplerId sampler_id{*(samplers++)};
-            ImageView& image_view{texture_cache.GetImageView(image_view_id)};
-            const VkImageView vk_image_view{image_view.Handle(desc.type)};
-            const Sampler& sampler{texture_cache.GetSampler(sampler_id)};
-            const bool use_fallback_sampler{sampler.HasAddedAnisotropy() &&
-                                            !image_view.SupportsAnisotropy()};
-            const VkSampler vk_sampler{use_fallback_sampler ? sampler.HandleWithDefaultAnisotropy()
-                                                            : sampler.Handle()};
-            if (desc.in_table_set) {
+        bool has_prev{};
+        VideoCommon::ImageViewId prev_view_id{};
+        VideoCommon::SamplerId prev_sampler_id{};
+        VkImageView prev_vk_image_view{};
+        VkSampler prev_vk_sampler{};
+        const auto resolve_combined = [&](VideoCommon::ImageViewId image_view_id,
+                                          VideoCommon::SamplerId sampler_id) {
+            if (!has_prev || image_view_id != prev_view_id || sampler_id != prev_sampler_id) {
+                ImageView& image_view{texture_cache.GetImageView(image_view_id)};
+                prev_vk_image_view = image_view.Handle(desc.type);
+                const Sampler& sampler{texture_cache.GetSampler(sampler_id)};
+                const bool use_fallback_sampler{sampler.HasAddedAnisotropy() &&
+                                                !image_view.SupportsAnisotropy()};
+                prev_vk_sampler = use_fallback_sampler ? sampler.HandleWithDefaultAnisotropy()
+                                                       : sampler.Handle();
+                if (rescaling_active && !is_rescaled) {
+                    is_rescaled = texture_cache.IsRescaling(image_view);
+                }
+                prev_view_id = image_view_id;
+                prev_sampler_id = sampler_id;
+                has_prev = true;
+            }
+        };
+        if (desc.in_table_set) {
+            for (u32 index = 0; index < desc.count; ++index) {
+                resolve_combined((views++)->id, *(samplers++));
                 texture_table->push_back({
-                    .sampler = vk_sampler,
-                    .imageView = vk_image_view,
+                    .sampler = prev_vk_sampler,
+                    .imageView = prev_vk_image_view,
                     .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
                 });
-            } else {
-                guest_descriptor_queue.AddSampledImage(vk_image_view, vk_sampler);
             }
-            is_rescaled |= texture_cache.IsRescaling(image_view);
+        } else {
+            for (u32 index = 0; index < desc.count; ++index) {
+                resolve_combined((views++)->id, *(samplers++));
+                guest_descriptor_queue.AddSampledImage(prev_vk_image_view, prev_vk_sampler);
+            }
         }
         // SPIR-V allocates one scaling bit per descriptor, including array descriptors.
         rescaling.PushTexture(is_rescaled);
@@ -448,7 +473,10 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
         }
         rescaling.PushImage(is_rescaled);
     }
-    // Only graphics shaders index the sampler table with runtime handles.
+    if (cached_table_scales) {
+        return;
+    }
+    // Only graphics shaders without a cached table come here. They bind the whole sampler table.
     for (u32 index = 0; index < info.runtime_sampler_count; ++index) {
         const Sampler& sampler{texture_cache.GetSampler(texture_cache.GetGraphicsSamplerId(index))};
         // The sampled image is unknown here, so the guest anisotropy is kept as is.

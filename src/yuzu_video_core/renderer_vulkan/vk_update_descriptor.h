@@ -85,6 +85,10 @@ public:
         payload.Append(entry);
     }
 
+    void AddEntries(std::span<const DescriptorUpdateEntry> entries) {
+        payload.AppendSpan(entries);
+    }
+
 private:
     const Device& device;
     Scheduler& scheduler;

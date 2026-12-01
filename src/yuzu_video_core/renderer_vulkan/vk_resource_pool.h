@@ -31,6 +31,12 @@ public:
 protected:
     size_t CommitResource();
 
+    void MarkResourceUsed(size_t index, u64 tick) noexcept {
+        if (ticks[index] < tick) {
+            ticks[index] = tick;
+        }
+    }
+
     /// Called when a chunk of resources have to be allocated.
     virtual void Allocate(size_t begin, size_t end) = 0;
 

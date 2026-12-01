@@ -459,11 +459,13 @@ public:
                     add(inst->Arg(2));
                 }
                 break;
+            case IR::Opcode::IAdd32:
             case IR::Opcode::BitwiseOr32:
             case IR::Opcode::BitwiseAnd32:
                 add(inst->Arg(0));
                 add(inst->Arg(1));
                 break;
+            case IR::Opcode::BitFieldUExtract:
             case IR::Opcode::ShiftLeftLogical32:
                 add(inst->Arg(0));
                 break;
@@ -666,6 +668,7 @@ public:
                 }
                 break;
             }
+            case IR::Opcode::BitFieldUExtract:
             case IR::Opcode::BitwiseAnd32: {
                 IR::Value target;
                 const auto mask = TryGetMaskOperand(inst, env, target);
@@ -1181,6 +1184,17 @@ std::optional<ConstBufferAddr> ApplyHandleShiftLeft(ConstBufferAddr addr, u32 sh
 }
 
 std::optional<u32> TryGetMaskOperand(const IR::Inst* inst, Environment& env, IR::Value& target) {
+    if (inst->GetOpcode() == IR::Opcode::BitFieldUExtract) {
+        const auto offset = inst->Arg(1).Resolve();
+        const auto width = inst->Arg(2).Resolve();
+        // An unsigned extraction from bit zero only masks the source word.
+        if (offset != IR::Value{0U} || !width.IsImmediate() || width.U32() == 0 ||
+            width.U32() > 32) {
+            return std::nullopt;
+        }
+        target = inst->Arg(0);
+        return ~u32{0} >> (32 - width.U32());
+    }
     IR::Value op1{inst->Arg(0)};
     IR::Value op2{inst->Arg(1)};
     if (op1.IsImmediate()) {
@@ -1230,6 +1244,28 @@ std::optional<ConstBufferAddr> TryGetConstBuffer(const IR::Inst* inst, Environme
     switch (inst->GetOpcode()) {
     default:
         return std::nullopt;
+    case IR::Opcode::IAdd32: {
+        const auto lhs = tracker.Track(inst->Arg(0));
+        const auto rhs = tracker.Track(inst->Arg(1));
+        if (!lhs || !rhs) {
+            return std::nullopt;
+        }
+        const auto possible_bits = [](const ConstBufferAddr& addr) {
+            u32 mask = addr.mask | addr.handle_or_bits;
+            if (addr.has_secondary) {
+                mask |= addr.secondary_mask;
+            }
+            for (const auto& term : addr.extra_terms) {
+                mask |= term.mask;
+            }
+            return mask;
+        };
+        // Packed TIC and TSC fields can be added when their bits cannot carry.
+        if ((possible_bits(*lhs) & possible_bits(*rhs)) == 0) {
+            return CombineHandles(*lhs, *rhs);
+        }
+        return std::nullopt;
+    }
     case IR::Opcode::BitwiseOr32: {
         // TEX.B can combine a cbuf TIC handle with an immediate TSC index in bits 20..31.
         // Keep the constant in the descriptor instead of finding only the cbuf below the OR.
@@ -1264,6 +1300,7 @@ std::optional<ConstBufferAddr> TryGetConstBuffer(const IR::Inst* inst, Environme
         }
         return std::nullopt;
     }
+    case IR::Opcode::BitFieldUExtract:
     case IR::Opcode::BitwiseAnd32: {
         IR::Value target;
         const auto mask = TryGetMaskOperand(inst, env, target);

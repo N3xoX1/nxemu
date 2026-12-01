@@ -46,6 +46,9 @@ public:
 
     void ResumeHostConditionalRendering();
 
+    /// Begins or ends the recorded predicate with the scheduler's render pass.
+    void NotifyHostConditionalRenderPass(bool begin);
+
     bool HostConditionalRenderingCompareValue(VideoCommon::LookupData object_1, bool qc_dirty);
 
     bool HostConditionalRenderingCompareValues(VideoCommon::LookupData object_1,

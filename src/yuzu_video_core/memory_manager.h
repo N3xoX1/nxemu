@@ -8,6 +8,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <optional>
+#include <span>
 #include <vector>
 #include <boost/container/small_vector.hpp>
 
@@ -103,6 +104,8 @@ public:
      * being flushed.
      */
     void ReadBlockUnsafe(GPUVAddr gpu_src_addr, void* dest_buffer, std::size_t size) const;
+    // Compare the same bytes as ReadBlockUnsafe, with no flush and no full-range copy.
+    [[nodiscard]] bool MatchesBlockUnsafe(GPUVAddr gpu_addr, std::span<const u8> expected) const;
     void WriteBlockUnsafe(GPUVAddr gpu_dest_addr, const void* src_buffer, std::size_t size);
     void WriteBlockForGpuReadback(GPUVAddr gpu_dest_addr, const void* src_buffer, std::size_t size);
     bool TryRunInPlaceGpuReadback(GPUVAddr gpu_dest_addr, std::size_t size,
