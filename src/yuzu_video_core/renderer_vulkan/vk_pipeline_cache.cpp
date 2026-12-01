@@ -1503,6 +1503,9 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                 cached_records=VideoCommon::CacheStore::Read(pipeline_cache_filename,CACHE_VERSION,{},&cached_record_ids);
                 cached_store_valid=true;
             }
+        } catch(const VideoCommon::CacheStore::OutdatedStore& error) {
+            LOG_WARNING(Render_Vulkan,"Local shader cache is outdated ({}): shaders are built again and the old file "
+                        "is kept with the .old extension",error.what());
         } catch(const std::exception& error) {
             LOG_ERROR(Render_Vulkan,"Local shader cache rejected without modifying source: {}",error.what());
         }
