@@ -96,6 +96,23 @@ std::string PresentationFilterBadge(const VideoPresentationState& state) {
     return badge;
 }
 
+VideoPresentationState CurrentPresentationState(EmulatorSession & session, const RunningGameSettings & settings)
+{
+    VideoPresentationState state = session.IsValid() && session.IsRunning()
+        ? session.Modules().Video().GetPresentationState() : VideoPresentationState{};
+    if (state.mode != VideoPresentationMode::Unknown)
+    {
+        // GetPresentationState() reflects the last presented frame, so immediately after
+        // switching profiles or filters in the menu its filter can still be the previous one.
+        // Resolve the active filter for the reported scaling mode directly from settings.
+        state.filter = PresentationFilterForMode(
+            state.mode,
+            static_cast<ScalingFilter>(settings.GetInt(NXVideoSetting::GameScalingFilter)),
+            settings.GetInt(NXVideoSetting::DownscalingFilter));
+    }
+    return state;
+}
+
 constexpr const char * kDiscordUrl = "https://discord.gg/hEa4hNyFWU";
 constexpr const char * kReportUrl = "https://report.nxemu.com/";
 constexpr float kNarrowWidth = 800.0f;
@@ -2088,8 +2105,13 @@ void MainWindow::UpdateStatusWidgets()
             }
         }
     }
-    m_presentationState = m_session.IsValid() && m_session.IsRunning()
-        ? m_session.Modules().Video().GetPresentationState() : VideoPresentationState{};
+    const VideoPresentationMode previousMode = m_presentationState.mode;
+    m_presentationState = CurrentPresentationState(m_session, settings);
+    if (m_presentationState.mode != previousMode && m_gameMenu->IsOpen() && m_gameMenu->Origin() != nullptr &&
+        m_gameMenu->Origin()->GetId() == "scaling-filter" && m_pendingSelectMenu == nullptr)
+    {
+        m_pendingSelectMenu = m_gameMenu->Origin();
+    }
     // Only the arrow, to keep the bar short: the filter is in the hint and in the menu.
     SetText("scaling-mode", PresentationModeSymbol(m_presentationState.mode));
     if (auto* mode = m_document->GetElementById("scaling-mode")) {
@@ -2293,6 +2315,7 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
     else if (origin->GetId() == "scaling-filter")
     {
         const RunningGameSettings store;
+        m_presentationState = CurrentPresentationState(m_session, store);
         const auto active = static_cast<ScalingFilter>(store.GetInt(NXVideoSetting::GameScalingFilter));
         const auto custom_filter = CustomScalingFilter(store);
         const auto displayed = custom_filter == ScalingFilter::FsrEasu ? ScalingFilter::Fsr : custom_filter;

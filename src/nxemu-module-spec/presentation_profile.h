@@ -79,3 +79,19 @@ inline constexpr AntiAliasing EffectiveProfileAntiAliasing(ScalingFilter filter,
 inline constexpr int ProfileDownscalingFilter(ScalingFilter filter, int manual) {
     return IsAutomaticScalingFilter(filter) ? 1 : manual;
 }
+
+inline constexpr ScalingFilter PresentationFilterForMode(VideoPresentationMode mode,
+                                                         ScalingFilter selected,
+                                                         int downscaling_filter) {
+    switch (mode) {
+    case VideoPresentationMode::Upscaling:
+        return ManualFilterForProfile(selected);
+    case VideoPresentationMode::Downscaling:
+        return ProfileDownscalingFilter(selected, downscaling_filter) != 0 ? ScalingFilter::Area
+                                                                           : ScalingFilter::Bilinear;
+    case VideoPresentationMode::Native:
+        return ScalingFilter::Bilinear;
+    default:
+        return ScalingFilter::MaxEnum;
+    }
+}
