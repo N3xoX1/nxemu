@@ -22,6 +22,7 @@
         <button id="title-controllers" class="emulation-button" title="Controllers">
           <img src="images/gamepad.png" />
         </button>
+        <div class="title-button-separator" />
         <button id="title-settings" class="emulation-button" title="Settings">
           <img src="images/gear.png" />
         </button>
@@ -31,9 +32,11 @@
         <button id="title-restart" class="emulation-button" title="Restart">
           <img src="images/restart.png" />
         </button>
+        <div class="title-button-separator" />
         <button id="title-pause" class="emulation-button" title="Pause emulation (F2)">
           <img src="images/pause.png" />
         </button>
+        <div class="title-button-separator" />
         <button id="title-stop" class="emulation-button" title="Stop emulation (F5)">
           <img src="images/stop.png" />
         </button>
@@ -56,6 +59,7 @@
           <div class="search-field">
             <img src="images/search.png" />
             <input id="games-search" type="text" placeholder="Search games..." />
+            <img id="games-search-clear" class="search-clear" src="images/window-close.png" title="Clear search" />
           </div>
           <div id="games-sort" class="select" title="Sort games">
             <img class="select-icon" src="images/sort.png" />

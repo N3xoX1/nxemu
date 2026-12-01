@@ -23,7 +23,7 @@ button
 {
     display: inline-block;
     padding: 7dp 18dp;
-    border: 1dp var(--border);
+    border: 1dp var(--frame-border);
     border-radius: 5dp;
     background-color: var(--surface);
     color: var(--text);
@@ -33,6 +33,7 @@ button
 
 button:hover
 {
+    border-color: var(--frame-border-hover);
     background-color: var(--hover);
 }
 
