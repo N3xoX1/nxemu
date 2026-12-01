@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  Application manifest of the NxEmu executable.
+
+  activeCodePage=UTF-8 makes the ANSI code page of the process UTF-8, so the
+  command line (__argv), the "A" Windows APIs and the C runtime all handle
+  non-ASCII paths the way the rest of the application does: as UTF-8. It needs
+  Windows 10 1903 or newer; older versions ignore it, and WinMain then converts
+  the command line itself (see main.cpp).
+-->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

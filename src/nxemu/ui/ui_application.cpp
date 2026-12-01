@@ -1,4 +1,5 @@
 #include "ui_application.h"
+#include "cli_options.h"
 #include "settings/ui_settings.h"
 #include "ui/emulation/emulator_session.h"
 #include "ui/host/ui_dialog_window.h"
@@ -12,14 +13,20 @@
 #include "ui/views/message_dialog.h"
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
-#include <iostream>
+#include <algorithm>
+#include <chrono>
+#include <common/json.h>
+#include <cstdio>
 #include <cstdlib>
+#include <iostream>
 #include <nxemu-core/app_init.h>
+#include <nxemu-core/modules/system_modules.h>
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-core/version.h>
 #include <nxemu-os/os_settings_identifiers.h>
 #include <nxemu-video/video_settings_identifiers.h>
 #include <string>
+#include <thread>
 #include <yuzu_common/fs/path_util.h>
 #include <yuzu_common/logging/log.h>
 
@@ -98,7 +105,101 @@ bool SDLCALL DrawWhileResizing(void * userdata, SDL_Event * event)
     return true;
 }
 
-int Run(UiNotification & notification, const std::string & gamePath)
+class NullRenderWindow final : public IRenderWindow
+{
+public:
+    void * RenderSurface() const override { return nullptr; }
+    void * DisplayConnection() const override { return nullptr; }
+    RenderWindowSystem WindowSystem() const override { return RenderWindowSystem::Default; }
+    float PixelRatio() const override { return 1.0f; }
+    void OnFramePresented(void *, uint32_t) override {}
+};
+
+void SetEnvVar(const char * name, const std::string & value)
+{
+    if (value.empty())
+    {
+        return;
+    }
+#ifdef _WIN32
+    _putenv_s(name, value.c_str());
+#else
+    setenv(name, value.c_str(), 1);
+#endif
+}
+
+int RunListGames()
+{
+    NullRenderWindow renderWindow;
+    SystemModules modules;
+    modules.Setup(renderWindow);
+    if (!modules.IsValid())
+    {
+        std::cerr << "NXEmu: required modules failed to load.\n";
+        return 1;
+    }
+
+    GameLibrary library;
+    library.StartScan(modules.Modules());
+    std::vector<GameEntry> games;
+    const auto collectBatch = [&games](std::vector<FoundGame> & batch) {
+        for (FoundGame & found : batch)
+        {
+            const auto existing = std::find_if(games.begin(), games.end(), [&found](const GameEntry & game) {
+                return game.path == found.game.path && game.programId == found.game.programId;
+            });
+            if (existing == games.end())
+            {
+                games.push_back(std::move(found.game));
+            }
+            else
+            {
+                *existing = std::move(found.game);
+            }
+        }
+    };
+    while (library.Scanning() || !library.ScanCompleted())
+    {
+        std::vector<FoundGame> batch;
+        if (library.TakeFound(batch))
+        {
+            collectBatch(batch);
+        }
+        if (library.ScanCompleted())
+        {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    library.StopScan();
+    {
+        std::vector<FoundGame> batch;
+        if (library.TakeFound(batch))
+        {
+            collectBatch(batch);
+        }
+    }
+
+    JsonValue output(JsonValueType::Array);
+    for (const GameEntry & game : games)
+    {
+        JsonValue entry(JsonValueType::Object);
+        entry["path"] = game.path;
+        char programId[17];
+        std::snprintf(programId, sizeof(programId), "%016llX", static_cast<unsigned long long>(game.programId));
+        entry["program_id"] = std::string(programId);
+        entry["title"] = game.title;
+        entry["version"] = game.version;
+        entry["publisher"] = game.publisher;
+        entry["size"] = static_cast<uint64_t>(game.size);
+        output.Append(std::move(entry));
+    }
+    std::cout << JsonStyledWriter().write(output);
+    modules.ShutDown();
+    return 0;
+}
+
+int Run(UiNotification & notification, const CliOptions & options)
 {
     const std::filesystem::path assetDir = FindAssetDirectory();
     if (assetDir.empty())
@@ -109,10 +210,14 @@ int Run(UiNotification & notification, const std::string & gamePath)
 
     UiWindow window;
     const std::string title = std::string("NXEmu ") + VER_FILE_VERSION_STR;
-    if (!window.Create(title.c_str(), kInitialWidth, kInitialHeight, assetDir, SettingsStore::GetInstance().GetInt(NXVideoSetting::VulkanDevice)))
+    if (!window.Create(title.c_str(), kInitialWidth, kInitialHeight, assetDir,
+                       SettingsStore::GetInstance().GetInt(NXVideoSetting::VulkanDevice), options.headless))
     {
         std::cerr << "NXEmu: " << window.Error() << '\n';
-        notification.DisplayError(window.Error().c_str(), "NXEmu");
+        if (!options.exitOnError)
+        {
+            notification.DisplayError(window.Error().c_str(), "NXEmu");
+        }
         return 1;
     }
     LOG_INFO(Frontend, "Startup: window created");
@@ -120,7 +225,7 @@ int Run(UiNotification & notification, const std::string & gamePath)
     InterfaceLanguage::AdoptSystemLanguage();
     InterfaceLanguage::Use(InterfaceLanguage::Code(), assetDir);
 
-    Rml::ElementDocument * startup = Translation::LoadDocument(*window.Context(), assetDir / "startup.rml");
+    Rml::ElementDocument * startup = options.headless ? nullptr : Translation::LoadDocument(*window.Context(), assetDir / "startup.rml");
     if (startup != nullptr)
     {
         startup->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
@@ -132,7 +237,11 @@ int Run(UiNotification & notification, const std::string & gamePath)
     EmulatorSession session(window, notification, window.Handle());
     if (!session.Initialise())
     {
-        notification.DisplayError("Required modules failed to load.", "NXEmu");
+        std::cerr << "NXEmu: required modules failed to load.\n";
+        if (!options.exitOnError)
+        {
+            notification.DisplayError("Required modules failed to load.", "NXEmu");
+        }
         return 1;
     }
     LOG_INFO(Frontend, "Startup: modules ready");
@@ -145,6 +254,13 @@ int Run(UiNotification & notification, const std::string & gamePath)
     };
     GameLibrary library;
     MainWindow mainWindow(window, session, library, assetDir);
+    MainWindow::LaunchOptions launchOptions;
+    launchOptions.fullscreenOverride = options.fullscreen;
+    launchOptions.exitOnStop = options.exitOnStop;
+    launchOptions.exitOnError = options.exitOnError;
+    launchOptions.noConfirmStop = options.noConfirmStop;
+    launchOptions.headless = options.headless;
+    mainWindow.SetLaunchOptions(launchOptions);
     if (!mainWindow.Create())
     {
         std::cerr << "NXEmu: unable to load the main window document\n";
@@ -152,13 +268,13 @@ int Run(UiNotification & notification, const std::string & gamePath)
     }
     LOG_INFO(Frontend, "Startup: main window created");
 
-    if (!gamePath.empty())
-    {
-        mainWindow.OpenGame(gamePath);
-    }
-
     LiveResize liveResize{window, mainWindow};
     notification.SetPresenter([&](bool question, const std::string & title, const std::string & text) {
+        if (options.headless || (!question && options.exitOnError))
+        {
+            std::cerr << "NXEmu: " << text << '\n';
+            return NotificationResponse::No;
+        }
         const bool wasBusy = liveResize.busy;
         liveResize.busy = true;
         mainWindow.RevealMouseCursor();
@@ -212,9 +328,9 @@ int Run(UiNotification & notification, const std::string & gamePath)
     });
     SDL_AddEventWatch(&DrawWhileResizing, &liveResize);
 
-    if (!gamePath.empty())
+    if (!options.gamePath.empty())
     {
-        mainWindow.OpenGame(gamePath);
+        mainWindow.OpenGame(options.gamePath, options.programIndex.value_or(0));
     }
 
     uint64_t lastChange = SDL_GetTicks();
@@ -261,7 +377,7 @@ int Run(UiNotification & notification, const std::string & gamePath)
     }
     SDL_RemoveEventWatch(&DrawWhileResizing, &liveResize);
     notification.SetPresenter({});
-    return 0;
+    return mainWindow.HadSessionError() ? 1 : 0;
 }
 } // namespace
 
@@ -274,52 +390,37 @@ bool probeGraphics(const char * executable)
     return !brokenVulkan;
 }
 
-int RunUiApplication(int argc, char ** argv)
+int RunUiApplication(int argc, char ** argv, const CliOptions & options)
 {
     UiNotification notification;
     SetNotification(&notification);
 
-    std::string gamePath;
-    for (int i = 1; i < argc; ++i)
+    SetEnvVar("NXEMU_IMPORT_NXSHADER", options.nxshaderImport);
+    SetEnvVar("NXEMU_SHADER_GAME_ROOT", options.nxshaderGameRoot);
+    SetEnvVar("NXEMU_NXSHADER_RECORD", options.nxshaderRecord);
+
+    if (options.listGames)
     {
-        const std::string argument = argv[i];
-        const char * environment = nullptr;
-        if (argument == "--nxshader-import") environment = "NXEMU_IMPORT_NXSHADER";
-        else if (argument == "--nxshader-game-root") environment = "NXEMU_SHADER_GAME_ROOT";
-        else if (argument == "--nxshader-record") environment = "NXEMU_NXSHADER_RECORD";
-        if (environment)
-        {
-            if (++i >= argc)
-            {
-                notification.DisplayError("Missing value for NXShader argument.", "NXEmu");
-                SetNotification(nullptr);
-                return 1;
-            }
-#ifdef _WIN32
-            _putenv_s(environment, argv[i]);
-#else
-            setenv(environment, argv[i], 1);
-#endif
-        }
-        else if (!argument.empty() && argument[0] != '-' && gamePath.empty()) gamePath = argument;
-        else
-        {
-            notification.DisplayError("Unknown command-line argument.", "NXEmu");
-            SetNotification(nullptr);
-            return 1;
-        }
+        const int result = RunListGames();
+        SetNotification(nullptr);
+        return result;
     }
 
     int result = 1;
     LOG_INFO(Frontend, "Startup: checking Vulkan");
     if (argc > 0 && uiSettings.performVulkanCheck && !probeGraphics(argv[0]))
     {
-        notification.DisplayError("Vulkan could not be initialised. Update the graphics driver and try again.", "NXEmu");
+        const char * message = "Vulkan could not be initialised. Update the graphics driver and try again.";
+        std::cerr << "NXEmu: " << message << '\n';
+        if (!options.exitOnError)
+        {
+            notification.DisplayError(message, "NXEmu");
+        }
     }
     else
     {
         LOG_INFO(Frontend, "Startup: Vulkan checked");
-        result = Run(notification, gamePath);
+        result = Run(notification, options);
     }
     SetNotification(nullptr);
     return result;

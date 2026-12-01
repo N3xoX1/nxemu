@@ -1,3 +1,5 @@
 #pragma once
 
-int RunUiApplication(int argc, char ** argv);
+struct CliOptions;
+
+int RunUiApplication(int argc, char ** argv, const CliOptions & options);

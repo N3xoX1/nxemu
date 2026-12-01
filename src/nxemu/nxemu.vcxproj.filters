@@ -75,6 +75,9 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="cli_options.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="main.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -134,6 +137,9 @@
     <ClInclude Include="settings\ui_settings_identifiers.h">
       <Filter>Header Files\user_interface\settings</Filter>
     </ClInclude>
+    <ClInclude Include="cli_options.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="startup_checks.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -189,6 +195,9 @@
     <Image Include="windows\icons\nxemu.ico">
       <Filter>Resource Files</Filter>
     </Image>
+    <Manifest Include="windows\nxemu.manifest">
+      <Filter>Resource Files</Filter>
+    </Manifest>
   </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="ui\host\shaders\blend_mask.frag">

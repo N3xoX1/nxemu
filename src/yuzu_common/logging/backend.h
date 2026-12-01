@@ -11,7 +11,7 @@ namespace Common::Log {
 class Filter;
 
 /// Initializes the logging system. This should be the first thing called in main.
-void Initialize(IModuleLogger * logger, const char * filterType);
+void Initialize(IModuleLogger * logger, const char * filterType, const char * logFile = nullptr);
 
 void Start();
 

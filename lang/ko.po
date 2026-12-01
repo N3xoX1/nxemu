@@ -1214,6 +1214,10 @@ msgid "Required modules failed to reload after stopping the game."
 msgstr "게임을 중지한 후 필수 모듈을 다시 로드할 수 없습니다."
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game path contains characters that cannot be read. Check the file name and its encoding."
+msgstr "게임 경로에 읽을 수 없는 문자가 포함되어 있습니다. 파일 이름과 인코딩을 확인하세요."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
 msgid ""
 "The game file does not exist:\n"
 "%1"

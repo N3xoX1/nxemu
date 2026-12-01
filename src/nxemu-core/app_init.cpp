@@ -8,7 +8,7 @@
 #include <yuzu_common/fs/fs_util.h>
 #include <yuzu_common/fs/path_util.h>
 
-bool AppInit(const char * baseDirectory, const char * appDirectory)
+bool AppInit(const char * baseDirectory, const char * appDirectory, const char * configFile, const char * logFile, const char * logFilter)
 {
     if (baseDirectory == nullptr || baseDirectory[0] == '\0' ||
         appDirectory == nullptr || appDirectory[0] == '\0')
@@ -22,8 +22,16 @@ bool AppInit(const char * baseDirectory, const char * appDirectory)
         return false;
     }
 
-    Path config_path(appDirectory, "NxEmu.config");
-    config_path.AppendDirectory("config");
+    Path config_path;
+    if (configFile != nullptr && configFile[0] != '\0')
+    {
+        config_path = Path(configFile);
+    }
+    else
+    {
+        config_path = Path(appDirectory, "NxEmu.config");
+        config_path.AppendDirectory("config");
+    }
 
     SettingsStore & settings_store = SettingsStore::GetInstance();
     if (!settings_store.Initialize(config_path, baseDirectory))
@@ -36,7 +44,7 @@ bool AppInit(const char * baseDirectory, const char * appDirectory)
     settings_store.SetString(NXCoreSetting::AppBaseDirectory, app_base.GetDriveDirectory().c_str());
     settings_store.SetString(NXCoreSetting::AppDirectory, appDirectory);
     Common::FS::SetAppDirectory(std::string(appDirectory));
-    LoggingSetup();
+    LoggingSetup(logFile, logFilter);
     return true;
 }
 
