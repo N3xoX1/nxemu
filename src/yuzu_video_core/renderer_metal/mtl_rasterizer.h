@@ -5,6 +5,7 @@
 
 #include <array>
 #include <atomic>
+#include <bitset>
 #include <chrono>
 #include <deque>
 #include <memory>
@@ -423,7 +424,7 @@ private:
         std::vector<VideoCommon::ImageViewId> views;
     };
 
-    void ConfigureComputeResources(
+    [[nodiscard]] bool ConfigureComputeResources(
         const ComputePipeline& pipeline, StagingBufferRef& out_argument_buffer,
         StagingBufferRef& out_table_argument_buffer, std::array<u32, 6>& out_rescaling_masks,
         std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2>& out_write_tracking,
@@ -587,21 +588,34 @@ private:
     /// Per-tick cache for Set 1 bindless texture/sampler tables so draws sharing
     /// the same guest TIC/TSC table skip rebuilding and re-hashing thousands of
     /// entries on every draw.
+    struct DirectTableBinding {
+        u32 count;
+        Shader::TextureType type;
+        bool is_multisample;
+
+        bool operator==(const DirectTableBinding&) const = default;
+    };
+    struct DirectTable {
+        StagingBufferRef buffer{};
+        u32 slot_count{};
+        std::bitset<128> rescaled{};
+    };
     struct DirectTableCacheEntry {
+        boost::container::small_vector<DirectTableBinding, 4> bindings;
         u64 tick{};
         u64 view_generation{};
-        u64 signature{};
-        u32 total_views{};
+        u64 table_version{};
         u32 runtime_sampler_count{};
-        u32 rescaled_mask{};
         bool is_rescaling{};
         bool is_compute{};
-        StagingBufferRef table_buffer{};
-        std::vector<VideoCommon::ImageViewId> view_ids;
-        std::vector<VideoCommon::SamplerId> sampler_ids;
+        DirectTable table{};
     };
+    DirectTable BuildDirectTextureTable(const CompactStageInfo& info,
+                                        const VideoCommon::RuntimeTextureTable& table,
+                                        bool track_rescaling, bool is_compute);
     std::array<DirectTableCacheEntry, 8> m_direct_table_cache{};
     u32 m_direct_table_cache_next{};
+    u64 m_direct_table_rt_generation{};
     /// Per-tick cbuf-level cache for large Set 0 combined texture+sampler arrays
     /// (e.g. RE Engine's 256-928 element probe/decal arrays). Matching raw cbuf bytes
     /// lets Phase 1 push only the deduplicated unique TIC/TSC handles through

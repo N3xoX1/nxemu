@@ -188,7 +188,8 @@ public:
     void FillGraphicsImageViews(std::span<ImageViewInOut> views);
 
     /// Refresh the shader-indexed TIC/TSC prefixes and prepare the live image views.
-    const RuntimeTextureTable& PrepareGraphicsTextureTable(u32 images, u32 samplers);
+    const RuntimeTextureTable& PrepareGraphicsTextureTable(u32 images, u32 samplers,
+                                                           bool render_targets_changed = false);
 
     /// Same for the compute TIC/TSC tables. Views are prepared on every call.
     const RuntimeTextureTable& PrepareComputeTextureTable(u32 images, u32 samplers);

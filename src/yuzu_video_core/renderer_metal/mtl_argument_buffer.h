@@ -65,6 +65,11 @@ public:
     void AddSlot(u64 value) {
         slots.push_back(value);
     }
+    std::span<u64> AppendSlots(size_t count, u64 value) {
+        const size_t start = slots.size();
+        slots.resize(start + count, value);
+        return std::span{slots}.subspan(start);
+    }
     void AddRawSlots(std::span<const u64> raw) {
         if (!raw.empty()) {
             const size_t old_size = slots.size();

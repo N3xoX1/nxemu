@@ -619,7 +619,8 @@ void TextureCache<P>::ResetBlacklistedScaleRatings(std::span<const ImageViewInOu
 }
 
 template <class P>
-const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(u32 images, u32 samplers)
+const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
+    u32 images, u32 samplers, bool render_targets_changed)
 {
     const bool new_channel = runtime_table_channel != channel_state;
     runtime_table_channel = channel_state;
@@ -663,7 +664,8 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(u32 imag
 
     const u64 previous_view_epoch = runtime_view_epoch;
     bool resolve = mapping_changed || tics_changed || runtime_view_epoch != image_view_epoch;
-    const bool targets_dirty = maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets];
+    const bool targets_dirty = render_targets_changed ||
+                               maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets];
     const bool structure_changed = runtime_structure_epoch != image_structure_epoch;
     const bool new_frame = runtime_prepared_frame != frame_tick;
     const bool need_full_prepare = new_frame ||
