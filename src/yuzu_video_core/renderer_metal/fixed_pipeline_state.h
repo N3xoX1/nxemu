@@ -124,6 +124,21 @@ static_assert(sizeof(FixedPipelineState) < 800, "Keep the pipeline key small, it
 static_assert(std::has_unique_object_representations_v<FixedPipelineState>,
               "FixedPipelineState must be flat so it can be hashed and compared bytewise");
 
+class Device;
+
+struct PipelineAttachments {
+    std::array<MTL::PixelFormat, MAX_COLOR_ATTACHMENTS> formats{};
+    u32 num_color{};
+    u32 sample_count{1};
+    MTL::Texture* depth_texture{};
+    bool assume_readable_depth_2d{};
+};
+
+[[nodiscard]] FixedPipelineState BuildFixedPipelineState(
+    const Device& device, const Tegra::Engines::Maxwell3D::Regs& regs,
+    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology draw_topology, bool has_geometry_stage,
+    const PipelineAttachments& attachments);
+
 struct DepthStencilState {
     struct StencilFace {
         MTL::CompareFunction compare{MTL::CompareFunctionAlways};

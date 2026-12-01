@@ -12,6 +12,7 @@
 #include <cctype>
 #include "yuzu_video_core/shader_profile_file_stamp.h"
 #include "yuzu_video_core/shader_profile_hash.h"
+#include "yuzu_video_core/shader_profile_identity.h"
 #include "yuzu_video_core/shader_profile_resources.h"
 #include "yuzu_video_core/shader_profile_search.h"
 #include <chrono>
@@ -675,6 +676,158 @@ void ResolveRecordedSources(ExportOptions & options)
         catch (const std::exception &) { /* Unrelated/encrypted containers are not export sources. */ }
     }
     throw std::runtime_error("The update used for this capture was not found beside the game. Place that update there and export again.");
+}
+
+ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, u64 title_id,
+                                   const std::set<std::string>& missing,
+                                   const ResourceProgress& progress)
+{
+    ActiveProgramContent content;
+    const bool identified = loader.GetActiveProgramContent(title_id, content);
+    InterfacePtr<IFileSysNCA> base(content.base_program), update(content.update_program);
+    ProgramMap result;
+    if (!identified || missing.empty()) return result;
+
+    // Look in the game's own shader archives first, then in general resource
+    // archives. Only the requested identities are retained.
+    constexpr u64 MaxSearchBytes = 4ULL * 1024 * 1024 * 1024;
+    constexpr size_t MaxDirectories = 65536;
+    constexpr size_t MaxFiles = 262144;
+    size_t matched_bytes{};
+    u64 scanned_bytes{};
+    const auto check_progress = [&](size_t done, size_t total) {
+        Check(!progress || progress(done, total), "Shader profile operation cancelled");
+    };
+    const auto read = [](IVirtualFile& file) {
+        const auto size = file.GetSize();
+        Check(size <= MaxDecodedResource, "Shader resource size limit");
+        std::string bytes(static_cast<size_t>(size), '\0');
+        Check(file.ReadBytes(reinterpret_cast<u8*>(bytes.data()), size, 0) == size,
+              "Cannot read shader resource");
+        return bytes;
+    };
+    for (auto* nca : {update.get(), base.get()}) {
+        if (!nca || result.size() == missing.size() || scanned_bytes >= MaxSearchBytes) continue;
+        InterfacePtr<IVirtualFile> image(nca->GetRomFS());
+        const auto root = InterfacePtr<IVirtualDirectory>(image && image->GetSize() ? image->ExtractRomFS() : nullptr);
+        if (!root) continue;
+
+        std::map<unsigned, std::shared_ptr<const ZstdDictionary>> dictionaries;
+        InterfacePtr<IVirtualFile> dictionary_pack(root->GetFileRelative("Pack/ZsDic.pack.zs"));
+        if (dictionary_pack) {
+            try {
+                const auto raw = read(*dictionary_pack);
+                const auto decoded = DecodeZstd(raw, ZstdFrameSize(raw, MaxDecodedResource));
+                for (const auto& [offset, size] : SarcMembers(decoded)) {
+                    const auto member = std::string_view(decoded).substr(offset, size);
+                    if (member.size() < 4 || member.substr(0, 4) != std::string_view("\x37\xa4\x30\xec", 4))
+                        continue;
+                    auto dictionary = std::make_shared<const ZstdDictionary>(member);
+                    dictionaries.try_emplace(dictionary->Id(), std::move(dictionary));
+                }
+            } catch (const std::runtime_error&) { /* Some games use no dictionary pack. */ }
+        }
+
+        struct Directory {
+            InterfacePtr<IVirtualDirectory> dir;
+            bool shader{};
+        };
+        std::vector<Directory> dirs;
+        dirs.push_back({InterfacePtr<IVirtualDirectory>(root->Duplicate())});
+        std::vector<InterfacePtr<IVirtualFile>> shader_files, archives;
+        size_t visited_files{};
+        for (size_t index = 0; index < dirs.size() && visited_files < MaxFiles; ++index) {
+            check_progress(0, 0);
+            auto& current = dirs[index];
+            if (!current.dir) continue;
+            const bool shader = current.shader;
+            InterfacePtr<IVirtualFileList> files(current.dir->GetFiles());
+            InterfacePtr<IVirtualDirectoryList> children(current.dir->GetSubdirectories());
+            for (u32 j = 0; files && j < files->GetSize() && visited_files < MaxFiles; ++j, ++visited_files) {
+                InterfacePtr<IVirtualFile> file(files->GetItem(j));
+                if (!file || file->GetSize() < 8 || file->GetSize() > MaxDecodedResource) continue;
+                std::string name(file->GetName());
+                std::ranges::transform(name, name.begin(), [](unsigned char ch) {
+                    return static_cast<char>(std::tolower(ch));
+                });
+                if (shader || name.find("shader") != std::string::npos ||
+                    name.find(".bfsha") != std::string::npos || name.find(".bnsh") != std::string::npos) {
+                    shader_files.push_back(std::move(file));
+                } else if (name.find(".pack") != std::string::npos || name.find(".sarc") != std::string::npos ||
+                           name.ends_with(".szs") || name.find(".bfres") != std::string::npos) {
+                    archives.push_back(std::move(file));
+                }
+            }
+            for (u32 j = 0; children && j < children->GetSize() && dirs.size() < MaxDirectories; ++j) {
+                InterfacePtr<IVirtualDirectory> child(children->GetItem(j));
+                if (!child) continue;
+                std::string name(child->GetName());
+                std::ranges::transform(name, name.begin(), [](unsigned char ch) {
+                    return static_cast<char>(std::tolower(ch));
+                });
+                dirs.push_back({std::move(child), shader || name.find("shader") != std::string::npos});
+            }
+            dirs[index].dir.reset();
+        }
+
+        const auto add = [&](std::string_view data) {
+            Harvest::Scan scan;
+            Harvest::ScanBytes(data, scan);
+            for (const auto& program : scan.programs) {
+                if (program.platform != Harvest::Switch1 || program.code.size() > ProfileLimits{}.code_bytes - matched_bytes)
+                    continue;
+                auto id = ProgramIdentity(program.code);
+                if (missing.contains(id) && !result.contains(id)) {
+                    result.emplace(std::move(id), std::make_shared<const std::string>(program.code));
+                    matched_bytes += program.code.size();
+                }
+            }
+        };
+        size_t expanded_bytes{};
+        const auto scan = [&](auto&& recurse, std::string_view bytes, unsigned depth) -> void {
+            if (depth > 4 || bytes.size() < 8) return;
+            if (IsZstd(bytes) || bytes.starts_with("Yaz0")) {
+                std::string decoded;
+                if (IsZstd(bytes)) {
+                    const auto id = ZstdFrameDictionary(bytes);
+                    const auto dictionary = dictionaries.find(id);
+                    if (id && dictionary == dictionaries.end()) return;
+                    const auto size = ZstdFrameSize(bytes, MaxDecodedResource);
+                    if (depth && size > MaxDecodedResource - expanded_bytes) return;
+                    decoded = DecodeZstd(bytes, size, id ? dictionary->second.get() : nullptr);
+                } else {
+                    if (depth) return;
+                    decoded = DecodeYaz0(bytes);
+                }
+                expanded_bytes += decoded.size();
+                recurse(recurse, decoded, depth + 1);
+                return;
+            }
+            add(bytes);
+            // The raw pass sees BNSH files already stored verbatim in a SARC.
+            // Recurse only into members whose bytes still need decoding.
+            for (const auto& [offset, size] : SarcMembers(bytes)) {
+                const auto member = bytes.substr(offset, size);
+                if (IsZstd(member)) recurse(recurse, member, depth + 1);
+            }
+        };
+        size_t done{};
+        const size_t total = shader_files.size() + archives.size();
+        for (const auto* group : {&shader_files, &archives}) {
+            for (const auto& file : *group) {
+                if (result.size() == missing.size() || scanned_bytes >= MaxSearchBytes) break;
+                check_progress(done++, total);
+                scanned_bytes += file->GetSize();
+                expanded_bytes = 0;
+                try {
+                    const auto bytes = read(*file);
+                    scan(scan, bytes, 0);
+                } catch (const std::runtime_error&) { /* Skip unreadable or unsupported resources. */ }
+            }
+        }
+        check_progress(done, total);
+    }
+    return result;
 }
 
 void SeedDiscoveryIndex(const std::filesystem::path & path, const std::map<std::string, JsonValue> & references)

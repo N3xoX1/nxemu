@@ -74,7 +74,7 @@ std::filesystem::path FindProfileForContext(const std::vector<std::filesystem::p
 }
 
 std::vector<Recipe> Read(const std::filesystem::path& path,const std::filesystem::path& root,u64 title_id,
-                         size_t* unresolved_count, Timing::Metrics* timings,const ResourceProgress& progress, ImportReport* report, std::string_view target_context, const std::set<std::string>* existing_recipes, const ProgramMap* existing_programs, bool allow_cross_version) {
+                         size_t* unresolved_count, Timing::Metrics* timings,const ResourceProgress& progress, ImportReport* report, std::string_view target_context, const std::set<std::string>* existing_recipes, const ProgramMap* existing_programs, bool allow_cross_version, const MissingProgramResolver& find_missing, bool retain_guest_registers) {
     Timing::Timer total(timings,Phase::ReaderTotal);
     const auto packed=Measure(timings,Phase::ProfileIO,[&] {
         return Bytes(path,0,std::filesystem::file_size(path),MaxProfileFileBytes);
@@ -82,6 +82,6 @@ std::vector<Recipe> Read(const std::filesystem::path& path,const std::filesystem
     Check(packed.starts_with(ProfileMagic),"Expected a compressed NXShader profile");
     const auto payload=Measure(timings,Phase::ProfileDecompression,[&] { return Unpack(packed); });
     if(timings) timings->Add(Counter::ProfileBytes,packed.size());
-    return ReadCompact(payload, root, title_id, unresolved_count, timings, progress, report, target_context, existing_recipes, existing_programs, allow_cross_version);
+    return ReadCompact(payload, root, title_id, unresolved_count, timings, progress, report, target_context, existing_recipes, existing_programs, allow_cross_version, find_missing, retain_guest_registers);
 }
 } // namespace VideoCommon::ShaderProfile

@@ -9,6 +9,7 @@
 #include <fstream>
 #include <list>
 #include <memory>
+#include <sstream>
 #include <unordered_set>
 
 #include <fmt/format.h>
@@ -36,6 +37,21 @@
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/shader_environment.h"
+#include "yuzu_video_core/pipeline_cache_store.h"
+#include "yuzu_video_core/renderer_metal/maxwell_to_mtl.h"
+#include "yuzu_video_core/renderer_vulkan/guest_pipeline_recorder.h"
+#include "yuzu_video_core/shader_profile.h"
+#include "yuzu_video_core/shader_profile_codec.h"
+#include "yuzu_video_core/shader_profile_compact.h"
+#include "yuzu_video_core/shader_profile_context.h"
+#include "yuzu_video_core/shader_profile_discovery.h"
+#include "yuzu_video_core/shader_profile_guest_state.h"
+#include "yuzu_video_core/shader_profile_journal.h"
+#include "yuzu_video_core/shader_profile_provenance.h"
+#include "yuzu_video_core/shader_profile_runtime.h"
+#include "yuzu_video_core/shader_profile_synthetic_budget.h"
+#include "yuzu_video_core/shader_profile_versions.h"
+#include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
 
@@ -55,6 +71,7 @@ constexpr u32 FRAG_STORAGE_IMAGE_WRITE_BIT = 1U << 30;
 
 struct RecordedEnvQueries {
     Shader::ProgramHeader sph{};
+    std::array<u32, 8> gp_passthrough{};
     Shader::Stage stage{};
     u32 start_address{};
     bool is_proprietary_driver{};
@@ -67,6 +84,12 @@ struct RecordedEnvQueries {
     std::optional<u32> texture_table_size;
     bool queried_texture_pool{};
     std::optional<Shader::TexturePoolInfo> texture_pool;
+    struct RecordedTextureQuery {
+        Shader::TextureHandleSource source;
+        Shader::TextureQueryKind kind{};
+        u32 answer{};
+    };
+    std::vector<RecordedTextureQuery> texture_queries;
     std::vector<std::pair<u64, u32>> cbuf_values;
     std::vector<std::pair<u32, u32>> cbuf_sizes;
     std::vector<std::pair<u32, Shader::TextureType>> texture_types;
@@ -76,6 +99,7 @@ struct RecordedEnvQueries {
 
     [[nodiscard]] bool MatchesAndReplay(Shader::Environment& env) const {
         if (env.ShaderStage() != stage || env.StartAddress() != start_address ||
+            env.GpPassthroughMask() != gp_passthrough ||
             env.IsProprietaryDriver() != is_proprietary_driver ||
             std::memcmp(&env.SPH(), &sph, sizeof(sph)) != 0) {
             return false;
@@ -98,6 +122,11 @@ struct RecordedEnvQueries {
         if (viewport_transform_state &&
             env.ReadViewportTransformState() != *viewport_transform_state) {
             return false;
+        }
+        for (const auto& q : texture_queries) {
+            if (env.ReadTextureQuery(q.source, q.kind) != q.answer) {
+                return false;
+            }
         }
         for (const auto& [key, expected] : cbuf_values) {
             const u32 bank = static_cast<u32>(key >> 32);
@@ -160,6 +189,7 @@ public:
         start_address = inner.StartAddress();
         is_proprietary_driver = inner.IsProprietaryDriver();
         recorded.sph = sph;
+        recorded.gp_passthrough = gp_passthrough_mask;
         recorded.stage = stage;
         recorded.start_address = start_address;
         recorded.is_proprietary_driver = is_proprietary_driver;
@@ -167,6 +197,18 @@ public:
 
     u64 ReadInstruction(u32 address) override {
         return inner.ReadInstruction(address);
+    }
+
+    u32 ReadTextureQuery(const Shader::TextureHandleSource& source,
+                         Shader::TextureQueryKind kind) override {
+        const u32 val = inner.ReadTextureQuery(source, kind);
+        const bool seen = std::ranges::any_of(recorded.texture_queries, [&](const auto& q) {
+            return q.source == source && q.kind == kind;
+        });
+        if (!seen) {
+            recorded.texture_queries.push_back({source, kind, val});
+        }
+        return val;
     }
 
     u32 ReadCbufValue(u32 cbuf_index, u32 cbuf_offset) override {
@@ -1063,9 +1105,10 @@ size_t VectorBytes(const std::vector<T>& vector) {
 }
 
 size_t QueryBytes(const RecordedEnvQueries& queries) {
-    return VectorBytes(queries.cbuf_values) + VectorBytes(queries.cbuf_sizes) +
-           VectorBytes(queries.texture_types) + VectorBytes(queries.texture_pixel_formats) +
-           VectorBytes(queries.texture_is_integer) + VectorBytes(queries.cbuf_replacements);
+    return VectorBytes(queries.texture_queries) + VectorBytes(queries.cbuf_values) +
+           VectorBytes(queries.cbuf_sizes) + VectorBytes(queries.texture_types) +
+           VectorBytes(queries.texture_pixel_formats) + VectorBytes(queries.texture_is_integer) +
+           VectorBytes(queries.cbuf_replacements);
 }
 
 size_t EntryBytes(const CachedGraphicsStage& entry) {
@@ -1132,6 +1175,139 @@ private:
     const size_t max_bytes;
 };
 
+namespace Profile = VideoCommon::ShaderProfile;
+
+// Dynamic-state projection matching Metal's baked vs dynamic pipeline state.
+// Recipes in recipes.nxr still keep all 278 full guest words; these bits only
+// select which dynamic fields are masked when pairing recipes with vulkan.nxc.
+constexpr Vulkan::DynamicFeatures METAL_RECORDING_FEATURES{
+    .has_extended_dynamic_state = true,
+    .has_extended_dynamic_state_2 = true,
+    .has_extended_dynamic_state_2_extra = true,
+    .has_extended_dynamic_state_3_blend = false,
+    .has_extended_dynamic_state_3_enables = true,
+    .has_dynamic_vertex_input = false,
+    .has_vertex_stride_workaround = true,
+};
+
+struct PortableGraphicsPrefix {
+    std::array<u64, 6> unique_hashes{};
+    std::array<std::array<u32, 18>, 5> cbuf_sizes{};
+    std::array<u32, 2> texture_pool{};
+};
+static_assert(sizeof(PortableGraphicsPrefix) == 104 * sizeof(u32));
+
+struct PortableGraphicsKey {
+    std::array<u64, 6> unique_hashes{};
+    std::array<std::array<u32, 18>, 5> cbuf_sizes{};
+    std::array<u32, 2> texture_pool{};
+    Vulkan::FixedPipelineState state{};
+};
+static_assert(sizeof(PortableGraphicsKey) == 1400);
+static_assert(std::has_unique_object_representations_v<PortableGraphicsKey>);
+
+struct PortableComputeKey {
+    u64 unique_hash{};
+    u32 shared_memory_size{};
+    std::array<u32, 3> workgroup_size{};
+    std::array<u32, 8> cbuf_sizes{};
+    u32 texture_table_size{};
+    u32 reserved{};
+};
+static_assert(sizeof(PortableComputeKey) == Profile::Journal::ComputeWords * sizeof(u32));
+static_assert(std::has_unique_object_representations_v<PortableComputeKey>);
+
+constexpr size_t PORTABLE_RECORD_ID_BYTES = 32;
+
+std::string ReadSmallFile(const std::filesystem::path& path, size_t max_bytes) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) {
+        throw std::runtime_error("Cannot open NXShader file");
+    }
+    const auto size = static_cast<size_t>(in.tellg());
+    if (size > max_bytes) {
+        throw std::runtime_error("NXShader file exceeds size limit");
+    }
+    in.seekg(0, std::ios::beg);
+    std::string out(size, '\0');
+    if (size > 0 && !in.read(out.data(), static_cast<std::streamsize>(size))) {
+        throw std::runtime_error("Cannot read NXShader file");
+    }
+    return out;
+}
+
+GraphicsPipelineCacheKey ProjectImportedGraphics(const Device& device, const Profile::Recipe& recipe) {
+    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
+    using EngineHint = Tegra::Engines::Maxwell3D::EngineHint;
+    using namespace Profile::GuestState;
+
+    std::array<u32, RegisterCount> words{};
+    Maxwell::PrimitiveTopology topology{};
+    EngineHint engine_hint{};
+    for (const auto& [address, value] : *recipe.guest_registers) {
+        if (address < words.size()) {
+            words[address] = value;
+        } else if (address == TopologyKey) {
+            topology = static_cast<Maxwell::PrimitiveTopology>(value);
+        } else if (address == EngineHintKey) {
+            engine_hint = static_cast<EngineHint>(value);
+        }
+    }
+    Maxwell regs;
+    static_assert(sizeof(regs) == sizeof(words));
+    std::memcpy(&regs, words.data(), sizeof(regs));
+
+    PipelineAttachments attachments;
+    for (u32 index = 0; index < regs.rt.size(); ++index) {
+        const auto format = regs.rt[index].format;
+        if (format != Tegra::RenderTargetFormat::NONE) {
+            const auto guest = VideoCore::Surface::PixelFormatFromRenderTargetFormat(format);
+            attachments.formats[index] = SurfaceFormat(device, guest).format;
+            attachments.num_color = index + 1;
+        }
+    }
+    const auto samples = regs.tir_mode == Maxwell::TIRMode::RasterNTargetM
+                             ? static_cast<Tegra::Texture::MsaaMode>(regs.anti_alias_raster)
+                             : regs.anti_alias_samples_mode;
+    attachments.sample_count = std::min(static_cast<u32>(VideoCommon::NumSamples(samples)),
+                                        device.GetMaxSampleCount());
+    attachments.assume_readable_depth_2d = regs.zeta_enable && attachments.sample_count == 1;
+    return {
+        .unique_hashes = recipe.shader_hashes,
+        .state = BuildFixedPipelineState(device, regs, topology, recipe.shader_hashes[4] != 0,
+                                         attachments),
+        .hle_replacements = engine_hint == EngineHint::OnHLEMacro ? 1u : 0u,
+        .cbuf_sizes = recipe.cbuf_sizes,
+        .texture_pool = recipe.texture_pool,
+    };
+}
+
+// A portable recipe describes the guest programs and recorded values. Framebuffer
+// details and environment reads must agree with the live draw before its PSO can
+// enter the native cache.
+GraphicsPipelineCacheKey ImportedLookupKey(GraphicsPipelineCacheKey key) {
+    // The mask names every replacement in a live draw. The compilation proof
+    // checks which replacements the translated shader actually queried.
+    key.hle_replacements = 0;
+    key.cbuf_sizes = {};
+    key.texture_pool = {};
+    if (key.unique_hashes[4] == 0) {
+        key.state.topology = 0;
+        if (key.state.topology_class != MTL::PrimitiveTopologyClassPoint) {
+            key.state.point_size = 0;
+        }
+    }
+    key.state.guest_depth_d24 = false;
+    key.state.d24_frag_depth_equal = false;
+    key.state.depth_equal_readonly = false;
+    return key;
+}
+
+ComputePipelineCacheKey ImportedLookupKey(ComputePipelineCacheKey key) {
+    key.cbuf_sizes = {};
+    key.texture_table_size = 0;
+    return key;
+}
 } // Anonymous namespace
 
 struct PipelineCache::StageTranslationCache {
@@ -1154,6 +1330,27 @@ struct PipelineCache::StageTranslationCache {
     void StoreCompute(const StageCacheKey& key, std::shared_ptr<const CachedComputeStage> entry) {
         compute.Store(key, std::move(entry));
     }
+};
+
+struct PipelineCache::ImportedPipelines {
+    struct Graphics {
+        std::unique_ptr<GraphicsPipeline> pipeline;
+        std::vector<VideoCommon::FileEnvironment> environments;
+        std::string portable_record_id;
+        bool guest_depth_d24{};
+        bool d24_frag_depth_equal{};
+        bool depth_equal_readonly{};
+        bool needs_frag_depth{};
+        bool needs_storage_image_write{};
+    };
+    struct Compute {
+        std::unique_ptr<ComputePipeline> pipeline;
+        VideoCommon::FileEnvironment environment;
+        std::string portable_record_id;
+    };
+    std::unordered_map<GraphicsPipelineCacheKey, std::vector<Graphics>> graphics;
+    std::unordered_map<ComputePipelineCacheKey, std::vector<Compute>> compute;
+    Profile::ProgramEquivalence programs;
 };
 
 PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
@@ -1220,6 +1417,9 @@ void PipelineCache::MaybeFlushMetal4Archive(bool graphics_added, bool compute_ad
 }
 
 PipelineCache::~PipelineCache() {
+    // Destroy the recorder before draining serialization_thread so its final flush
+    // finishes while the worker and its mutex are still alive.
+    guest_recipe_recorder.reset();
     // Drain the pool before any pipeline is destroyed. The workers abandon queued
     // work on stop_requested(), so an unbuilt pipeline never signals completion
     // and ~GraphicsPipeline waits for exactly that signal.
@@ -1233,10 +1433,386 @@ PipelineCache::~PipelineCache() {
     ClearLibraryCache(device.GetDevice() ? device.GetDevice()->registryID() : 0);
 }
 
+void PipelineCache::EndFrame() noexcept {
+    if (guest_recipe_recorder) {
+        guest_recipe_recorder->EndFrame();
+    }
+}
+
+std::string PipelineCache::CapturePortableGraphicsKey(
+    const GraphicsPipelineCacheKey& key,
+    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) const {
+    if (!recording_enabled || maxwell3d == nullptr) {
+        return {};
+    }
+    const auto guest = Vulkan::GuestPipelineState::Capture(maxwell3d->regs, topology,
+                                                           maxwell3d->engine_state);
+    PortableGraphicsKey portable{
+        .unique_hashes = key.unique_hashes,
+        .cbuf_sizes = key.cbuf_sizes,
+        .texture_pool = key.texture_pool,
+        .state = guest.Project(METAL_RECORDING_FEATURES),
+    };
+    return std::string(reinterpret_cast<const char*>(&portable), sizeof(portable));
+}
+
+void PipelineCache::AssociatePortableRecord(const std::string& record_id) {
+    if (!recording_enabled || record_id.size() != PORTABLE_RECORD_ID_BYTES ||
+        portable_cache_filename.empty() || capture_context.empty()) {
+        return;
+    }
+    serialization_thread.QueueWork(
+        [path = portable_cache_filename, context = capture_context, record_id]() {
+            try {
+                VideoCommon::CacheStore::AssociateContext(
+                    path, VideoCommon::CacheStore::VulkanShaderAbi, record_id, context);
+            } catch (const std::exception& error) {
+                LOG_DEBUG(Render_Metal, "Could not associate portable shader record: {}",
+                          error.what());
+            }
+        });
+}
+
+void PipelineCache::AliasPortableRecord(std::shared_ptr<std::string> source_id,
+                                        std::string new_key) {
+    if (!recording_enabled || !source_id || new_key.size() != sizeof(PortableGraphicsKey) ||
+        portable_cache_filename.empty() || capture_context.empty()) {
+        return;
+    }
+    serialization_thread.QueueWork([path = portable_cache_filename, context = capture_context,
+                                    source_id = std::move(source_id),
+                                    new_key = std::move(new_key)]() {
+        if (source_id->size() != PORTABLE_RECORD_ID_BYTES) {
+            return;
+        }
+        try {
+            VideoCommon::CacheStore::AliasRecord(path, VideoCommon::CacheStore::VulkanShaderAbi,
+                                                 *source_id, new_key, context);
+        } catch (const std::exception& error) {
+            LOG_DEBUG(Render_Metal, "Could not alias portable shader record: {}", error.what());
+        }
+    });
+}
+
+void PipelineCache::ImportProfile(const std::filesystem::path& store,
+                                  const std::filesystem::path& base_dir, u64 title_id,
+                                  std::string_view content_identity, std::string_view game_path,
+                                  std::string_view game_context, std::stop_token stop_loading,
+                                  const VideoCore::DiskResourceLoadCallback& callback,
+                                  VideoCore::ShaderImportRequest& request) try {
+    using namespace VideoCore;
+    if (stop_loading.stop_requested()) {
+        return;
+    }
+    if (game_path.empty()) {
+        throw std::runtime_error("Local game resource directory is required");
+    }
+    auto root = std::filesystem::path(Common::FS::ToU8String(game_path)).parent_path();
+    if (root.empty()) {
+        root = std::filesystem::current_path();
+    }
+    if (const char* override_root = std::getenv("NXEMU_SHADER_GAME_ROOT"); override_root && *override_root) {
+        root = std::filesystem::path(Common::FS::ToU8String(override_root));
+    }
+    const auto context = Profile::ValidContext(content_identity) ? std::string(content_identity)
+                                                                  : Profile::UnidentifiedContext(title_id);
+    const std::string import_context =
+        Profile::ValidContext(content_identity) && Profile::ValidContext(game_context)
+            ? std::string(game_context)
+            : context;
+    const bool keep_export_metadata = Profile::ValidContext(content_identity);
+    Profile::MissingProgramResolver find_missing;
+    if (request.loader) {
+        find_missing = [&](const std::set<std::string>& missing, const Profile::ResourceProgress& progress) {
+            return Profile::FindActiveRomfsPrograms(*request.loader, title_id, missing, progress);
+        };
+    }
+    Profile::ImportReport report;
+    callback(LoadCallbackStage::ReadProfile, 0, 0);
+    auto recipes = Profile::Read(std::filesystem::path(Common::FS::ToU8String(request.file)), root, title_id, nullptr,
+                                 nullptr, [&](size_t done, size_t total) {
+                                     if (stop_loading.stop_requested()) {
+                                         return false;
+                                     }
+                                     callback(LoadCallbackStage::ReadProfile, done, total);
+                                     return true;
+                                 }, &report, context, nullptr, nullptr, true, find_missing, true);
+
+    using JournalEntry = Profile::Journal::Entry;
+    const u32 feature_bits = Vulkan::GuestPipelineRecorder::FeatureBits(METAL_RECORDING_FEATURES);
+    std::map<std::string, std::vector<JournalEntry>> imported_entries;
+
+    struct PendingImport {
+        VideoCommon::CacheStore::Record metal_record;
+        VideoCommon::CacheStore::Record portable_record;
+        std::string target_context;
+        bool generated{};
+        bool compute{};
+    };
+    std::vector<PendingImport> pending;
+    pending.reserve(recipes.size());
+
+    size_t saved{}, saved_compute{};
+    callback(LoadCallbackStage::ImportProfile, 0, recipes.size());
+    Profile::SyntheticSetBudget synthetic_budget;
+    for (size_t index = 0; index < recipes.size(); ++index) {
+        if (stop_loading.stop_requested()) {
+            return;
+        }
+        auto& recipe = recipes[index];
+        PendingImport item;
+        item.compute = recipe.compute;
+        item.target_context = recipe.requires_validation ? recipe.source_context : import_context;
+        item.generated = !recipe.requires_validation && recipe.synthetic;
+        JournalEntry journal_entry{};
+        bool have_journal_entry{};
+        if (recipe.compute) {
+            const ComputePipelineCacheKey key{
+                .unique_hash = recipe.shader_hashes[0],
+                .shared_memory_size = recipe.shared_memory_size,
+                .workgroup_size = recipe.workgroup_size,
+                .cbuf_sizes = recipe.compute_cbuf_sizes,
+                // Vulkan records a TIC count. Metal's native key folds the whole
+                // pool, which is checked against the live environment at dispatch.
+            };
+            item.metal_record.key.assign(reinterpret_cast<const char*>(&key), sizeof(key));
+            const PortableComputeKey portable_key{
+                .unique_hash = recipe.shader_hashes[0],
+                .shared_memory_size = recipe.shared_memory_size,
+                .workgroup_size = recipe.workgroup_size,
+                .cbuf_sizes = recipe.compute_cbuf_sizes,
+                .texture_table_size = recipe.texture_table_size,
+            };
+            item.portable_record.key.assign(reinterpret_cast<const char*>(&portable_key),
+                                            sizeof(portable_key));
+            journal_entry[0] = Profile::Journal::ComputeFlag;
+            std::memcpy(journal_entry.data() + 1, &portable_key, sizeof(portable_key));
+            have_journal_entry = true;
+        } else if (recipe.guest_registers && recipe.shader_hashes[1] != 0) {
+            const auto key = ProjectImportedGraphics(device, recipe);
+            // The native transform-feedback path reads live guest registers.
+            if (!key.state.xfb_enabled) {
+                item.metal_record.key.assign(reinterpret_cast<const char*>(&key), sizeof(key));
+                const std::string_view shaders(reinterpret_cast<const char*>(key.unique_hashes.data()),
+                                               sizeof(key.unique_hashes));
+                if (!synthetic_budget.Admit(shaders, item.metal_record.key,
+                                            recipe.synthetic && !recipe.played)) {
+                    item.metal_record.key.clear();
+                }
+            }
+            if ((!item.metal_record.key.empty() || key.state.xfb_enabled) &&
+                !recipe.guest_words.empty()) {
+                if (const auto guest = Vulkan::GuestPipelineState::FromWords(recipe.guest_words)) {
+                    const PortableGraphicsKey portable_key{
+                        .unique_hashes = recipe.shader_hashes,
+                        .cbuf_sizes = recipe.cbuf_sizes,
+                        .texture_pool = recipe.texture_pool,
+                        .state = guest->Project(METAL_RECORDING_FEATURES),
+                    };
+                    item.portable_record.key.assign(reinterpret_cast<const char*>(&portable_key),
+                                                    sizeof(portable_key));
+                    const auto words = guest->Words();
+                    journal_entry[0] = feature_bits;
+                    std::copy_n(words.begin(), Vulkan::GuestPipelineState::WordCount,
+                                journal_entry.begin() + 1);
+                    std::memcpy(journal_entry.data() + 1 + Vulkan::GuestPipelineState::WordCount,
+                                &portable_key, sizeof(PortableGraphicsPrefix));
+                    have_journal_entry = true;
+                }
+            }
+        }
+        if (!item.metal_record.key.empty() || !item.portable_record.key.empty()) {
+            if (!item.portable_record.key.empty() && !portable_cache_filename.empty()) {
+                item.portable_record.environments = recipe.environments;
+                if (keep_export_metadata && have_journal_entry) {
+                    imported_entries[item.target_context].push_back(journal_entry);
+                }
+            }
+            if (!item.metal_record.key.empty()) {
+                item.metal_record.environments = recipe.environments;
+            }
+            pending.push_back(std::move(item));
+        }
+    }
+    // Two separate passes so CacheStore's single writer never alternates between
+    // vulkan.nxc and metal-imported.nxc (which would re-parse each store per recipe).
+    VideoCommon::CacheStore::AppendSession append_session;
+    const size_t total_steps = pending.size() * 2;
+    size_t completed_steps{};
+    for (auto& item : pending) {
+        if (stop_loading.stop_requested()) {
+            return;
+        }
+        if (!item.portable_record.key.empty() && !portable_cache_filename.empty()) {
+            std::string portable_id;
+            VideoCommon::CacheStore::Append(portable_cache_filename,
+                                            VideoCommon::CacheStore::VulkanShaderAbi,
+                                            item.portable_record, &portable_id, item.target_context,
+                                            item.generated);
+            if (!item.metal_record.key.empty() && portable_id.size() == PORTABLE_RECORD_ID_BYTES) {
+                item.metal_record.key.append(portable_id);
+            }
+            item.portable_record.environments.clear();
+        }
+        ++completed_steps;
+        if (completed_steps % 64 == 0 || completed_steps == total_steps) {
+            callback(LoadCallbackStage::ImportProfile, completed_steps / 2, pending.size());
+        }
+    }
+    std::unordered_set<std::string> seen_metal_records;
+    for (auto& item : pending) {
+        if (stop_loading.stop_requested()) {
+            return;
+        }
+        if (!item.metal_record.key.empty()) {
+            // Deduplicate on the Metal key + environment identities (ignoring portable_id,
+            // which varies across Vulkan-only dynamic/topology states that share one Metal PSO).
+            const size_t base_key_size =
+                item.compute ? sizeof(ComputePipelineCacheKey) : sizeof(GraphicsPipelineCacheKey);
+            std::string dedup(item.metal_record.key.data(),
+                              std::min(item.metal_record.key.size(), base_key_size));
+            for (const auto& env : item.metal_record.environments) {
+                const auto env_bytes = env.String();
+                const auto digest = Profile::ResourceDigest(env_bytes);
+                dedup.append(reinterpret_cast<const char*>(digest.data()), digest.size());
+            }
+            if (seen_metal_records.insert(std::move(dedup)).second) {
+                VideoCommon::CacheStore::Append(store, CACHE_VERSION, item.metal_record);
+                ++saved;
+                saved_compute += item.compute;
+            }
+            item.metal_record.environments.clear();
+        }
+        ++completed_steps;
+        if (completed_steps % 64 == 0 || completed_steps == total_steps) {
+            callback(LoadCallbackStage::ImportProfile, completed_steps / 2, pending.size());
+        }
+    }
+    if (saved == 0) {
+        throw std::runtime_error("No recipes can be used by the Metal renderer");
+    }
+    for (const auto& [entry_context, entries] : imported_entries) {
+        try {
+            const auto path = Profile::ImportedRecordingPath(
+                Profile::VersionDirectory(base_dir, entry_context));
+            auto saved_journal = Profile::Journal::Read(path);
+            if (saved_journal.incomplete_tail) {
+                std::filesystem::resize_file(path, saved_journal.valid_bytes);
+            }
+            std::unordered_set<JournalEntry, Profile::Journal::EntryHash> known(
+                saved_journal.entries.begin(), saved_journal.entries.end());
+            std::vector<JournalEntry> added;
+            for (const auto& entry : entries) {
+                if (known.size() < Profile::Journal::MaxEntries && known.insert(entry).second) {
+                    added.push_back(entry);
+                }
+            }
+            Profile::Journal::AppendBatch(path, added);
+        } catch (const std::exception& error) {
+            LOG_WARNING(Render_Metal, "Imported recipes cannot be exported again: {}", error.what());
+        }
+    }
+    if (!imported_entries.empty()) {
+        try {
+            const auto decoded = Profile::DecodeCompact(
+                Profile::Unpack(ReadSmallFile(std::filesystem::u8path(request.file),
+                                              Profile::MaxProfileFileBytes)),
+                title_id);
+            for (const auto& [entry_context, entries] : imported_entries) {
+                if (entry_context == game_context || !decoded["versions"].isMember(entry_context)) {
+                    continue;
+                }
+                const auto& numbers = decoded["versions"][entry_context];
+                try {
+                    if (const auto version = Profile::ImportedVersion(
+                            title_id, entry_context, numbers["base"].asString(),
+                            numbers["update"].asString());
+                        !version.isNull()) {
+                        Profile::SaveImportedVersion(base_dir, version);
+                    }
+                } catch (const std::exception& error) {
+                    LOG_WARNING(Render_Metal, "Imported version not named: {}", error.what());
+                }
+            }
+            const auto& shaders = decoded["shaders"];
+            std::map<std::string, JsonValue> references;
+            std::unordered_set<const void*> seen_programs;
+            for (const auto& recipe : recipes) {
+                for (const auto& env : recipe.environments) {
+                    if (!env.ProgramIdentity() ||
+                        !seen_programs.insert(env.ProgramIdentity()).second) {
+                        continue;
+                    }
+                    const auto& code = env.ProgramBytes();
+                    const auto prog_key = Profile::ProgramKey(code);
+                    if (shaders.isMember(prog_key) && !shaders[prog_key]["references"].empty()) {
+                        references.emplace(Profile::ResourceSha256(code),
+                                           shaders[prog_key]["references"][int32_t{0}]);
+                    }
+                }
+            }
+            for (const auto& [entry_context, entries] : imported_entries) {
+                Profile::SeedDiscoveryIndex(
+                    Profile::VersionDirectory(base_dir, entry_context) / "export-index.json",
+                    references);
+            }
+        } catch (const std::exception& error) {
+            LOG_WARNING(Render_Metal,
+                        "Shader locations of the import not kept; export will search the game: {}",
+                        error.what());
+        }
+    }
+    request.imported = !stop_loading.stop_requested();
+    LOG_INFO(Render_Metal, "NXShader imported {} recipes ({} graphics, {} compute); skipped={} missing_resources={} incompatible_resources={}",
+             saved, saved - saved_compute, saved_compute, recipes.size() - saved + report.skipped, report.missing_resources,
+             report.incompatible_resources);
+} catch (const std::exception& error) {
+    if (!stop_loading.stop_requested()) {
+        request.error = error.what();
+        LOG_ERROR(Render_Metal, "NXShader import failed: {}", error.what());
+    }
+}
+
 void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading,
-                                      const VideoCore::DiskResourceLoadCallback& callback) {
+                                      const VideoCore::DiskResourceLoadCallback& callback,
+                                      std::string_view content_identity, std::string_view game_path,
+                                      std::string_view game_context,
+                                      VideoCore::ShaderImportRequest* import) {
     if (title_id == 0) {
         return;
+    }
+    const auto shader_dir = Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir);
+    const auto base_dir = shader_dir / fmt::format("{:016x}", title_id);
+    if (!Common::FS::CreateDir(shader_dir) || !Common::FS::CreateDir(base_dir)) {
+        LOG_ERROR(Common_Filesystem, "Failed to create the pipeline cache directories");
+        if (import) {
+            import->error = "Failed to create the pipeline cache directories";
+        }
+        return;
+    }
+    portable_cache_filename = base_dir / "vulkan.nxc";
+    capture_context = Profile::ValidContext(content_identity) ? std::string(content_identity)
+                                                            : std::string{};
+    const bool modded = content_identity != game_context;
+    recording_enabled = !capture_context.empty() && !modded && videoSettings.record_shader_recipes;
+    const auto imported_store = base_dir / "metal-imported.nxc";
+    if (import) {
+        ImportProfile(imported_store, base_dir, title_id, content_identity, game_path, game_context,
+                      stop_loading, callback, *import);
+        if (import->import_only) {
+            return;
+        }
+    }
+    if (recording_enabled) {
+        try {
+            guest_recipe_recorder = std::make_unique<Vulkan::GuestPipelineRecorder>(
+                Profile::RecordingPath(base_dir, capture_context), serialization_thread);
+        } catch (const std::exception& error) {
+            Vulkan::GuestPipelineRecorder::MarkFailed(
+                Profile::RecordingPath(base_dir, capture_context));
+            LOG_WARNING(Render_Metal, "Automatic guest recipe recorder disabled: {}", error.what());
+            recording_enabled = false;
+        }
     }
     // Return temporary warmup heap pages (SPIR-V/IR/MSL) to the OS once loading finishes,
     // matching Vulkan's PipelineCache::LoadDiskResources without running on live gameplay frames.
@@ -1260,12 +1836,6 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
     // bytecode, so we can rebuild them before the game asks.
     device.LoadMetal4Archive(title_id);
 
-    const auto shader_dir = Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir);
-    const auto base_dir = shader_dir / fmt::format("{:016x}", title_id);
-    if (!Common::FS::CreateDir(shader_dir) || !Common::FS::CreateDir(base_dir)) {
-        LOG_ERROR(Common_Filesystem, "Failed to create the pipeline cache directories");
-        return;
-    }
     pipeline_cache_filename = base_dir / "metal.bin";
 
     struct {
@@ -1275,6 +1845,8 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
         size_t total{};
         std::atomic<size_t> built{0};
         std::atomic<bool> has_loaded{false};
+        size_t imported_count{};
+        size_t retained_proof_bytes{};
     } state;
 
     const auto report_progress = [&state, &callback]() {
@@ -1401,6 +1973,141 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
 
     VideoCommon::LoadPipelines(stop_loading, pipeline_cache_filename, CACHE_VERSION, load_compute,
                                load_graphics);
+    if (std::filesystem::exists(imported_store) && !stop_loading.stop_requested()) {
+        try {
+            auto records = VideoCommon::CacheStore::Read(imported_store, CACHE_VERSION);
+            if (!records.empty()) {
+                imported_pipelines = std::make_unique<ImportedPipelines>();
+            }
+            for (auto& record : records) {
+                if (stop_loading.stop_requested()) {
+                    break;
+                }
+                workers->QueueWork([this, record = std::move(record), &state, &report_progress]() mutable {
+                    SCOPE_EXIT { report_progress(); };
+                    try {
+                        thread_local ShaderPools pools;
+                        thread_local Profile::ProgramEquivalence programs;
+                        const auto decode = [](const VideoCommon::SharedShaderBytes& bytes) {
+                            VideoCommon::FileEnvironment environment;
+                            std::istringstream input(bytes.String(), std::ios::binary);
+                            environment.Deserialize(input);
+                            return environment;
+                        };
+                        if ((record.key.size() == sizeof(ComputePipelineCacheKey) ||
+                             record.key.size() ==
+                                 sizeof(ComputePipelineCacheKey) + PORTABLE_RECORD_ID_BYTES) &&
+                            record.environments.size() == 1) {
+                            ComputePipelineCacheKey key{};
+                            std::memcpy(&key, record.key.data(), sizeof(key));
+                            std::string portable_id;
+                            if (record.key.size() ==
+                                sizeof(ComputePipelineCacheKey) + PORTABLE_RECORD_ID_BYTES) {
+                                portable_id = record.key.substr(sizeof(ComputePipelineCacheKey),
+                                                                PORTABLE_RECORD_ID_BYTES);
+                            }
+                            auto env = decode(record.environments.front());
+                            env.BeginReuseProof(false);
+                            auto pipeline = CreateComputePipeline(pools, key, env, false);
+                            if (pipeline && pipeline->IsValid() && env.HasReusableProgramLayout()) {
+                                env.SealReuseProof(programs.CanRebase(env.ProgramStorage(),
+                                                                      env.ShaderStage(),
+                                                                      env.StartAddress(),
+                                                                      env.StartAddress()));
+                                const size_t bytes = env.ReuseProofBytes();
+                                std::scoped_lock lock{state.cache_mutex};
+                                if (bytes <= Profile::CandidateWarmupBudget::MaxBytes -
+                                                 state.retained_proof_bytes) {
+                                    imported_pipelines->compute[ImportedLookupKey(key)].push_back(
+                                        {std::move(pipeline), std::move(env),
+                                         std::move(portable_id)});
+                                    state.retained_proof_bytes += bytes;
+                                    ++state.imported_count;
+                                }
+                            }
+                            return;
+                        }
+                        if (record.key.size() != sizeof(GraphicsPipelineCacheKey) &&
+                            record.key.size() !=
+                                sizeof(GraphicsPipelineCacheKey) + PORTABLE_RECORD_ID_BYTES) {
+                            return;
+                        }
+                        GraphicsPipelineCacheKey key{};
+                        std::memcpy(&key, record.key.data(), sizeof(key));
+                        std::string portable_id;
+                        if (record.key.size() ==
+                            sizeof(GraphicsPipelineCacheKey) + PORTABLE_RECORD_ID_BYTES) {
+                            portable_id = record.key.substr(sizeof(GraphicsPipelineCacheKey),
+                                                            PORTABLE_RECORD_ID_BYTES);
+                        }
+                        const auto stages = std::ranges::count_if(key.unique_hashes, [](u64 hash) { return hash != 0; });
+                        if (static_cast<size_t>(stages) != record.environments.size() ||
+                            !key.unique_hashes[1] || key.state.xfb_enabled) {
+                            return;
+                        }
+                        GraphicsEnvironments environments;
+                        std::vector<VideoCommon::FileEnvironment> files;
+                        files.reserve(record.environments.size());
+                        bool is_hle = key.hle_replacements != 0;
+                        for (size_t index = 0; index < record.environments.size(); ++index) {
+                            files.push_back(decode(record.environments[index]));
+                            is_hle = is_hle || files.back().HasHLEMacroState();
+                        }
+                        for (size_t index = 0; index < files.size(); ++index) {
+                            files[index].BeginReuseProof(is_hle);
+                            environments.env_ptrs[index] = &files[index];
+                        }
+                        auto pipeline = CreateGraphicsPipeline(pools, key, environments, false);
+                        if (!pipeline || !pipeline->IsValid()) {
+                            return;
+                        }
+                        size_t bytes{};
+                        for (auto& env : files) {
+                            if (!env.HasReusableProgramLayout()) {
+                                return;
+                            }
+                            env.SealReuseProof(programs.CanRebase(env.ProgramStorage(),
+                                                                  env.ShaderStage(),
+                                                                  env.StartAddress(),
+                                                                  env.StartAddress()));
+                            bytes += env.ReuseProofBytes();
+                        }
+                        bool needs_frag_depth{};
+                        bool needs_storage_image_write{};
+                        if (const auto* fs_info = pipeline->StageInfo(PipelineStage::Fragment)) {
+                            needs_frag_depth = fs_info->stores_frag_depth;
+                            needs_storage_image_write =
+                                fs_info->runtime_image_write_mask_words != 0 ||
+                                std::ranges::any_of(fs_info->image_descriptors,
+                                                    [](const auto& d) { return d.is_written; }) ||
+                                std::ranges::any_of(fs_info->image_buffer_descriptors,
+                                                    [](const auto& d) { return d.is_written; });
+                        }
+                        std::scoped_lock lock{state.cache_mutex};
+                        if (bytes <= Profile::CandidateWarmupBudget::MaxBytes - state.retained_proof_bytes) {
+                            imported_pipelines->graphics[ImportedLookupKey(key)].push_back({
+                                .pipeline = std::move(pipeline),
+                                .environments = std::move(files),
+                                .portable_record_id = std::move(portable_id),
+                                .guest_depth_d24 = key.state.guest_depth_d24,
+                                .d24_frag_depth_equal = key.state.d24_frag_depth_equal,
+                                .depth_equal_readonly = key.state.depth_equal_readonly,
+                                .needs_frag_depth = needs_frag_depth,
+                                .needs_storage_image_write = needs_storage_image_write,
+                            });
+                            state.retained_proof_bytes += bytes;
+                            ++state.imported_count;
+                        }
+                    } catch (const std::exception& error) {
+                        LOG_DEBUG(Render_Metal, "Could not prepare an imported NXShader recipe: {}", error.what());
+                    }
+                });
+                ++state.total;
+            }
+        } catch (const std::exception& error) {
+            LOG_WARNING(Render_Metal, "Could not load imported NXShader recipes: {}", error.what());
+        }
+    }
     LOG_INFO(Render_Metal, "Preloading {} pipelines from the shader cache", state.total);
     const auto preload_started = std::chrono::steady_clock::now();
     {
@@ -1423,6 +2130,10 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                              std::chrono::steady_clock::now() - preload_started)
                              .count();
     LOG_INFO(Render_Metal, "Preloaded {} pipelines in {} ms", state.total, elapsed);
+    if (imported_pipelines) {
+        LOG_INFO(Render_Metal, "Prepared {} NXShader pipelines for validation against live draws",
+                 state.imported_count);
+    }
 }
 
 bool PipelineCache::CanSkipCurrentDraw() const noexcept {
@@ -1441,22 +2152,58 @@ bool PipelineCache::CanSkipCurrentDraw() const noexcept {
 }
 
 void PipelineCache::SerializeGraphicsPipeline(const GraphicsPipelineCacheKey& key,
-                                              GraphicsEnvironments& environments) {
-    if (pipeline_cache_filename.empty() || key.state.xfb_enabled) {
+                                              GraphicsEnvironments& environments,
+                                              std::string portable_key,
+                                              std::shared_ptr<std::string> portable_id) {
+    const bool write_metal = !pipeline_cache_filename.empty() && !key.state.xfb_enabled;
+    const bool write_portable = recording_enabled && portable_key.size() == sizeof(PortableGraphicsKey) &&
+                                !portable_cache_filename.empty() && !capture_context.empty();
+    if (!write_metal && !write_portable) {
         return;
+    }
+    if (write_portable) {
+        PortableGraphicsPrefix prefix{
+            .unique_hashes = key.unique_hashes,
+            .cbuf_sizes = key.cbuf_sizes,
+            .texture_pool = key.texture_pool,
+        };
+        std::memcpy(portable_key.data(), &prefix, sizeof(prefix));
     }
     for (auto& env : environments.envs) {
         env.ReleaseSnapshot();
     }
-    serialization_thread.QueueWork([this, key, envs = std::move(environments.envs)]() mutable {
+    serialization_thread.QueueWork([this, key, envs = std::move(environments.envs),
+                                    portable_key = std::move(portable_key),
+                                    portable_id = std::move(portable_id), write_metal,
+                                    write_portable, portable_path = portable_cache_filename,
+                                    context = capture_context]() mutable {
         boost::container::static_vector<const VideoCommon::GenericEnvironment*, 5> env_ptrs;
         for (size_t index = 0; index < envs.size(); ++index) {
             if (key.unique_hashes[index] != 0) {
                 env_ptrs.push_back(&envs[index]);
             }
         }
-        VideoCommon::SerializePipeline(key, env_ptrs, pipeline_cache_filename, CACHE_VERSION);
-        MaybeFlushMetal4Archive(/*graphics_added=*/true, /*compute_added=*/false);
+        if (write_metal) {
+            VideoCommon::SerializePipeline(key, env_ptrs, pipeline_cache_filename, CACHE_VERSION);
+            MaybeFlushMetal4Archive(/*graphics_added=*/true, /*compute_added=*/false);
+        }
+        if (write_portable &&
+            std::ranges::all_of(env_ptrs, &VideoCommon::GenericEnvironment::CanBeSerialized)) {
+            VideoCommon::CacheStore::Record record;
+            record.key = std::move(portable_key);
+            for (const auto* env : env_ptrs) {
+                std::ostringstream bytes(std::ios::binary);
+                env->Serialize(bytes);
+                record.environments.push_back(bytes.str());
+            }
+            try {
+                VideoCommon::CacheStore::Append(portable_path,
+                                                VideoCommon::CacheStore::VulkanShaderAbi, record,
+                                                portable_id.get(), context);
+            } catch (const std::exception& error) {
+                LOG_ERROR(Common_Filesystem, "Cannot append local shader cache: {}", error.what());
+            }
+        }
     });
 }
 
@@ -1558,7 +2305,13 @@ void PipelineCache::FinishPendingGraphics(GraphicsPipelineCacheKey key) {
     if (!entry) {
         entry = std::move(job->pipeline);
         if (entry) {
-            SerializeGraphicsPipeline(normalized, job->environments);
+            std::shared_ptr<std::string> portable_id;
+            if (recording_enabled && job->portable_key.size() == sizeof(PortableGraphicsKey)) {
+                portable_id = std::make_shared<std::string>();
+                entry->SetPortableRecordId(portable_id);
+            }
+            SerializeGraphicsPipeline(normalized, job->environments, std::move(job->portable_key),
+                                      std::move(portable_id));
         }
     }
 }
@@ -1578,7 +2331,8 @@ void PipelineCache::DrainCompletedGraphicsPipelines() {
     }
 }
 
-bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key) {
+bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key,
+                                          std::string portable_key) {
     constexpr size_t MAX_PENDING_GRAPHICS = 512;
     if (pending_graphics.size() >= MAX_PENDING_GRAPHICS || maxwell3d == nullptr ||
         gpu_memory == nullptr) {
@@ -1597,6 +2351,7 @@ bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key) {
     }
     auto job = std::make_shared<PendingGraphicsPipeline>();
     job->key = key;
+    job->portable_key = std::move(portable_key);
     GetGraphicsEnvironments(job->environments, key.unique_hashes);
     for (size_t index = 0; index < key.unique_hashes.size(); ++index) {
         if (key.unique_hashes[index] != 0) {
@@ -1660,6 +2415,141 @@ bool PipelineCache::CanReuseLastLookup(
            fast_lookup_revision == cbuf_size_dependencies.Revision();
 }
 
+bool PipelineCache::TryImportedGraphics(const GraphicsPipelineCacheKey& key) {
+    if (!imported_pipelines || imported_pipelines->graphics.empty()) {
+        return false;
+    }
+    auto lookup = key;
+    lookup.state = graphics_state;
+    const auto found = imported_pipelines->graphics.find(ImportedLookupKey(lookup));
+    if (found == imported_pipelines->graphics.end()) {
+        return false;
+    }
+    GraphicsEnvironments live;
+    GetGraphicsEnvironments(live, key.unique_hashes);
+    for (auto cand_it = found->second.begin(); cand_it != found->second.end(); ++cand_it) {
+        auto& candidate = *cand_it;
+        if (candidate.needs_frag_depth &&
+            (candidate.guest_depth_d24 != graphics_state.guest_depth_d24 ||
+             candidate.d24_frag_depth_equal != graphics_state.d24_frag_depth_equal)) {
+            continue;
+        }
+        if (candidate.needs_storage_image_write &&
+            candidate.depth_equal_readonly != graphics_state.depth_equal_readonly) {
+            continue;
+        }
+        size_t index{};
+        bool matches = true;
+        try {
+            for (size_t slot = 0; slot < key.unique_hashes.size(); ++slot) {
+                if (!key.unique_hashes[slot]) {
+                    continue;
+                }
+                const auto& source = candidate.environments.at(index++);
+                auto& target = live.envs[slot];
+                target.SetQueryRecording(false);
+                if (!source.HasReusableProgramLayout() ||
+                    !imported_pipelines->programs.MatchDigest(
+                        source.ProgramDigest(), source.ProgramBytes(), target.CachedProgram()) ||
+                    !source.ReuseProof().Matches(target,
+                                                 source.StartAddress() != target.StartAddress() &&
+                                                     source.ReusableAt(target.StartAddress()))) {
+                    matches = false;
+                    break;
+                }
+            }
+            matches = matches && index == candidate.environments.size();
+        } catch (const std::exception&) {
+            matches = false;
+        }
+        if (!matches) {
+            continue;
+        }
+        size_t env_idx{};
+        for (size_t slot = 0; slot < key.unique_hashes.size(); ++slot) {
+            if (key.unique_hashes[slot] != 0) {
+                u32 mask = candidate.environments[env_idx++].CbufSizeMask();
+                if (slot == 5) {
+                    if (candidate.needs_frag_depth) {
+                        mask |= FRAG_STORES_DEPTH_BIT;
+                    }
+                    if (candidate.needs_storage_image_write) {
+                        mask |= FRAG_STORAGE_IMAGE_WRITE_BIT;
+                    }
+                }
+                cbuf_size_dependencies.Observe(key.unique_hashes[slot], mask);
+            }
+        }
+        NormalizeGraphicsCbufSizes(graphics_key);
+        if (candidate.portable_record_id.size() == PORTABLE_RECORD_ID_BYTES) {
+            candidate.pipeline->SetPortableRecordId(
+                std::make_shared<std::string>(candidate.portable_record_id));
+        }
+        graphics_cache.try_emplace(graphics_key, std::move(candidate.pipeline));
+        AssociatePortableRecord(candidate.portable_record_id);
+        found->second.erase(cand_it);
+        if (found->second.empty()) {
+            imported_pipelines->graphics.erase(found);
+        }
+        LOG_DEBUG(Render_Metal, "Reused imported NXShader graphics pipeline {:016x}",
+                  graphics_key.Hash());
+        return true;
+    }
+    return false;
+}
+
+ComputePipeline* PipelineCache::TryImportedCompute(const ComputePipelineCacheKey& key,
+                                                   const VideoCommon::ShaderInfo& shader) {
+    if (!imported_pipelines || imported_pipelines->compute.empty()) {
+        return nullptr;
+    }
+    const auto found = imported_pipelines->compute.find(ImportedLookupKey(key));
+    if (found == imported_pipelines->compute.end()) {
+        return nullptr;
+    }
+    const auto& qmd = kepler_compute->launch_description;
+    VideoCommon::ComputeEnvironment live{*kepler_compute, *gpu_memory,
+                                         kepler_compute->regs.code_loc.Address(), qmd.program_start};
+    live.SetCachedCode(shader.code, shader.size_bytes);
+    live.SetQueryRecording(false);
+    for (auto cand_it = found->second.begin(); cand_it != found->second.end(); ++cand_it) {
+        auto& candidate = *cand_it;
+        bool matches{};
+        try {
+            const auto& source = candidate.environment;
+            matches =
+                source.HasReusableProgramLayout() &&
+                imported_pipelines->programs.MatchDigest(source.ProgramDigest(),
+                                                         source.ProgramBytes(),
+                                                         live.CachedProgram()) &&
+                source.ReuseProof().Matches(live, source.StartAddress() != live.StartAddress() &&
+                                                      source.ReusableAt(live.StartAddress()));
+        } catch (const std::exception&) {
+            matches = false;
+        }
+        if (!matches) {
+            continue;
+        }
+        cbuf_size_dependencies.Observe(key.unique_hash, candidate.environment.CbufSizeMask());
+        ComputePipelineCacheKey normalized = key;
+        const u32 observed_mask = cbuf_size_dependencies.Mask(key.unique_hash);
+        Vulkan::CbufSizeDependencies::Normalize(normalized.cbuf_sizes, observed_mask);
+        if ((observed_mask & VideoCommon::TEXTURE_POOL_SIZE_BIT) == 0) {
+            normalized.texture_table_size = 0;
+        }
+        const auto it = compute_cache.try_emplace(normalized, std::move(candidate.pipeline)).first;
+        AssociatePortableRecord(candidate.portable_record_id);
+        found->second.erase(cand_it);
+        if (found->second.empty()) {
+            imported_pipelines->compute.erase(found);
+        }
+        LOG_DEBUG(Render_Metal, "Reused imported NXShader compute pipeline {:016x}",
+                  normalized.Hash());
+        return it->second.get();
+    }
+    return nullptr;
+}
+
 GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_fn,
                                                          void* can_skip_ctx) {
     skipped_unfinished = false;
@@ -1674,8 +2564,42 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         }
     }
 
+    const auto observe_recipe = [&](GraphicsPipeline* pipeline) {
+        if (!guest_recipe_recorder) {
+            return;
+        }
+        Vulkan::FixedPipelineState recorded_state{};
+        const bool recorded = guest_recipe_recorder->ObservePrefix(
+            *maxwell3d,
+            [&](std::array<u32, 104>& out) {
+                const PortableGraphicsPrefix prefix{
+                    .unique_hashes = graphics_key.unique_hashes,
+                    .cbuf_sizes = graphics_key.cbuf_sizes,
+                    .texture_pool = graphics_key.texture_pool,
+                };
+                static_assert(sizeof(prefix) == sizeof(out));
+                std::memcpy(out.data(), &prefix, sizeof(out));
+            },
+            METAL_RECORDING_FEATURES, pipeline != nullptr ? pipeline->RecipePrefixPtr() : nullptr,
+            &recorded_state);
+        if (recorded && pipeline != nullptr) {
+            if (const auto& source_id = pipeline->PortableRecordId()) {
+                PortableGraphicsKey alias_key{
+                    .unique_hashes = graphics_key.unique_hashes,
+                    .cbuf_sizes = graphics_key.cbuf_sizes,
+                    .texture_pool = graphics_key.texture_pool,
+                    .state = recorded_state,
+                };
+                AliasPortableRecord(source_id,
+                                    std::string(reinterpret_cast<const char*>(&alias_key),
+                                                sizeof(alias_key)));
+            }
+        }
+    };
+
     const auto topology = maxwell3d->draw_manager->GetDrawState().topology;
     if (CanReuseLastLookup(topology, hle_replacements)) {
+        observe_recipe(current_graphics_pipeline);
         return BuiltPipeline(current_graphics_pipeline, can_skip_fn, can_skip_ctx);
     }
     fast_lookup_pipeline = nullptr;
@@ -1720,6 +2644,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         const auto& entry =
             *static_cast<const std::unique_ptr<GraphicsPipeline>*>(last_graphics_entry);
         current_graphics_pipeline = entry && entry->IsValid() ? entry.get() : nullptr;
+        observe_recipe(current_graphics_pipeline);
         return finish_lookup(BuiltPipeline(current_graphics_pipeline, can_skip_fn, can_skip_ctx));
     }
     looked_up_generation = graphics_state_generation;
@@ -1741,6 +2666,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
     if (cached != nullptr) {
         last_graphics_entry = cached;
         current_graphics_pipeline = *cached && (*cached)->IsValid() ? cached->get() : nullptr;
+        observe_recipe(current_graphics_pipeline);
         return finish_lookup(BuiltPipeline(current_graphics_pipeline, can_skip_fn, can_skip_ctx));
     }
 
@@ -1756,10 +2682,15 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         last_graphics_entry = pipe_ptr;
     };
 
-    if (const auto it = graphics_cache.find(graphics_key); it != graphics_cache.end()) {
+    auto cached_entry = graphics_cache.find(graphics_key);
+    if (cached_entry == graphics_cache.end() && TryImportedGraphics(graphics_key)) {
+        cached_entry = graphics_cache.find(graphics_key);
+    }
+    if (const auto it = cached_entry; it != graphics_cache.end()) {
         record_transition(&it->first, &it->second);
         current_graphics_pipeline =
             it->second && it->second->IsValid() ? it->second.get() : nullptr;
+        observe_recipe(current_graphics_pipeline);
         return finish_lookup(BuiltPipeline(current_graphics_pipeline, can_skip_fn, can_skip_ctx));
     }
 
@@ -1804,12 +2735,14 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         GraphicsPipelineCacheKey normalized = graphics_key;
         NormalizeGraphicsCbufSizes(normalized);
         if (const auto it = graphics_cache.find(normalized); it != graphics_cache.end()) {
+            graphics_key = normalized;
             record_transition(&it->first, &it->second);
             current_graphics_pipeline =
                 it->second && it->second->IsValid() ? it->second.get() : nullptr;
             if (current_graphics_pipeline != nullptr) {
                 current_graphics_pipeline->MarkRequiredForDraw();
             }
+            observe_recipe(current_graphics_pipeline);
             return finish_lookup(current_graphics_pipeline);
         }
         if (exact_match) {
@@ -1840,13 +2773,16 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         }
     }
 
-    if (!graphics_key.state.xfb_enabled && can_skip_now() && QueueGraphicsPipeline(graphics_key)) {
+    if (!graphics_key.state.xfb_enabled && can_skip_now() &&
+        QueueGraphicsPipeline(graphics_key, CapturePortableGraphicsKey(graphics_key, topology))) {
+        observe_recipe(nullptr);
         skipped_unfinished = true;
         last_graphics_entry = nullptr;
         current_graphics_pipeline = nullptr;
         return nullptr;
     }
 
+    auto portable_key = CapturePortableGraphicsKey(graphics_key, topology);
     GraphicsEnvironments environments;
     GetGraphicsEnvironments(environments, graphics_key.unique_hashes);
     auto built = CreateGraphicsPipeline(main_pools, graphics_key, environments);
@@ -1856,17 +2792,25 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
     }
     GraphicsPipelineCacheKey normalized = graphics_key;
     NormalizeGraphicsCbufSizes(normalized);
+    graphics_key = normalized;
     const auto [pair, is_new] = graphics_cache.try_emplace(normalized);
     auto& pipeline = pair->second;
     if (is_new || !pipeline) {
         pipeline = std::move(built);
         if (pipeline) {
-            SerializeGraphicsPipeline(normalized, environments);
+            std::shared_ptr<std::string> portable_id;
+            if (recording_enabled && portable_key.size() == sizeof(PortableGraphicsKey)) {
+                portable_id = std::make_shared<std::string>();
+                pipeline->SetPortableRecordId(portable_id);
+            }
+            SerializeGraphicsPipeline(normalized, environments, std::move(portable_key),
+                                      std::move(portable_id));
         }
     }
     record_transition(&pair->first, &pipeline);
 
     current_graphics_pipeline = pipeline && pipeline->IsValid() ? pipeline.get() : nullptr;
+    observe_recipe(current_graphics_pipeline);
     return finish_lookup(current_graphics_pipeline);
 }
 
@@ -1945,16 +2889,53 @@ ComputePipeline* PipelineCache::CurrentComputePipeline() {
                 (observed_mask & VideoCommon::TEXTURE_POOL_SIZE_BIT) != 0 ? compute_pool_key() : 0U;
         }
         // Recorded so the next run preloads it instead of compiling it again.
-        if (built && !pipeline_cache_filename.empty()) {
+        if (built && (!pipeline_cache_filename.empty() ||
+                      (recording_enabled && !portable_cache_filename.empty() &&
+                       !capture_context.empty()))) {
+            const bool write_metal = !pipeline_cache_filename.empty();
+            const bool write_portable = recording_enabled && !portable_cache_filename.empty() &&
+                                        !capture_context.empty();
+            const PortableComputeKey portable_key{
+                .unique_hash = out_key.unique_hash,
+                .shared_memory_size = out_key.shared_memory_size,
+                .workgroup_size = out_key.workgroup_size,
+                .cbuf_sizes = out_key.cbuf_sizes,
+                .texture_table_size = out_key.texture_table_size,
+            };
             serialization_thread.QueueWork(
-                [this, key = out_key, env_ = std::move(env)]() mutable {
-                    VideoCommon::SerializePipeline(
-                        key, std::array<const VideoCommon::GenericEnvironment*, 1>{&env_},
-                        pipeline_cache_filename, CACHE_VERSION);
-                    MaybeFlushMetal4Archive(/*graphics_added=*/false, /*compute_added=*/true);
+                [this, key = out_key, portable_key, env_ = std::move(env), write_metal,
+                 write_portable, portable_path = portable_cache_filename,
+                 context = capture_context]() mutable {
+                    const std::array<const VideoCommon::GenericEnvironment*, 1> env_ptrs{&env_};
+                    if (write_metal) {
+                        VideoCommon::SerializePipeline(key, env_ptrs, pipeline_cache_filename,
+                                                       CACHE_VERSION);
+                        MaybeFlushMetal4Archive(/*graphics_added=*/false, /*compute_added=*/true);
+                    }
+                    if (write_portable) {
+                        VideoCommon::SerializePipeline(portable_key, env_ptrs, portable_path,
+                                                       VideoCommon::CacheStore::VulkanShaderAbi,
+                                                       context);
+                    }
                 });
         }
         return built;
+    };
+
+    const auto record_compute = [&](ComputePipeline* pipeline) -> ComputePipeline* {
+        if (pipeline && guest_recipe_recorder && recorded_compute_keys.insert(compute_key).second) {
+            const PortableComputeKey portable_key{
+                .unique_hash = compute_key.unique_hash,
+                .shared_memory_size = compute_key.shared_memory_size,
+                .workgroup_size = compute_key.workgroup_size,
+                .cbuf_sizes = compute_key.cbuf_sizes,
+                .texture_table_size = compute_key.texture_table_size,
+            };
+            std::array<u32, Profile::Journal::ComputeWords> words{};
+            std::memcpy(words.data(), &portable_key, sizeof(portable_key));
+            guest_recipe_recorder->ObserveCompute(words);
+        }
+        return pipeline;
     };
 
     if (const auto it = compute_cache.find(compute_key); it != compute_cache.end()) {
@@ -1971,11 +2952,15 @@ ComputePipeline* PipelineCache::CurrentComputePipeline() {
                     if (!target) {
                         target = std::move(built);
                     }
-                    return target && target->IsValid() ? target.get() : nullptr;
+                    return record_compute(target && target->IsValid() ? target.get() : nullptr);
                 }
             }
         }
-        return pipeline && pipeline->IsValid() ? pipeline.get() : nullptr;
+        return record_compute(pipeline && pipeline->IsValid() ? pipeline.get() : nullptr);
+    }
+
+    if (auto* imported = TryImportedCompute(compute_key, *shader)) {
+        return record_compute(imported);
     }
 
     ComputePipelineCacheKey normalized = compute_key;
@@ -1984,7 +2969,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline() {
     if (!target) {
         target = std::move(built);
     }
-    return target && target->IsValid() ? target.get() : nullptr;
+    return record_compute(target && target->IsValid() ? target.get() : nullptr);
 }
 
 std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(

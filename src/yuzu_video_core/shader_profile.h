@@ -10,6 +10,7 @@
 #include <map>
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/shared_shader_bytes.h"
+#include "yuzu_video_core/shader_profile_guest_state.h"
 
 namespace VideoCommon::ShaderProfile {
 namespace Timing { struct Metrics; }
@@ -25,6 +26,7 @@ struct Recipe {
     std::string source_context, identity;
     std::vector<std::string> source_contexts;
     std::vector<u32> guest_words;
+    std::shared_ptr<const GuestState::Registers> guest_registers;
     std::array<u64,6> shader_hashes{};
     std::array<std::array<u32,18>,5> cbuf_sizes{};
     std::array<u32,2> texture_pool{};
@@ -36,6 +38,9 @@ struct Recipe {
 };
 // Local program bytes keyed by ProgramIdentity (the first 8 bytes of their SHA-256).
 using ProgramMap = std::map<std::string,std::shared_ptr<const std::string>>;
+// Optional search of the active game for programs whose stored locations no longer work.
+using MissingProgramResolver = std::function<ProgramMap(const std::set<std::string>&,
+                                                        const ResourceProgress&)>;
 struct ImportReport {
     size_t candidates{}, accepted{}, reused{}, skipped{}, missing_resources{}, incompatible_resources{}, incompatible_contexts{};
     std::vector<std::string> reused_ids;
@@ -72,5 +77,5 @@ std::vector<Recipe> Read(const std::filesystem::path& path,
                          const std::filesystem::path& game_root, u64 title_id,
                          size_t* unresolved_count = nullptr, Timing::Metrics* timings = nullptr,
                          const ResourceProgress& progress = {}, ImportReport* report = nullptr, std::string_view target_context = {}, const std::set<std::string>* existing_recipes = nullptr,
-                         const ProgramMap* existing_programs = nullptr, bool allow_cross_version = false);
+                         const ProgramMap* existing_programs = nullptr, bool allow_cross_version = false, const MissingProgramResolver& find_missing = {}, bool retain_guest_registers = false);
 } // namespace VideoCommon::ShaderProfile

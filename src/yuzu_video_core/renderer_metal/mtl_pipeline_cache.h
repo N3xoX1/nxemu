@@ -10,6 +10,7 @@
 #include <memory>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <pthread.h>
@@ -32,6 +33,10 @@
 
 namespace VideoCore {
 class ShaderNotify;
+}
+
+namespace Vulkan {
+class GuestPipelineRecorder;
 }
 
 namespace Metal {
@@ -161,7 +166,11 @@ public:
     [[nodiscard]] ComputePipeline* CurrentComputePipeline();
 
     void LoadDiskResources(u64 title_id, std::stop_token stop_loading,
-                           const VideoCore::DiskResourceLoadCallback& callback);
+                           const VideoCore::DiskResourceLoadCallback& callback,
+                           std::string_view content_identity, std::string_view game_path,
+                           std::string_view game_context, VideoCore::ShaderImportRequest* import);
+
+    void EndFrame() noexcept;
 
     [[nodiscard]] DepthStencilCache& GetDepthStencilCache() noexcept {
         return depth_stencil_cache;
@@ -193,6 +202,7 @@ private:
     /// Full off-thread graphics translation + compilation job (IR -> SPIR-V -> MSL -> PSO).
     struct PendingGraphicsPipeline {
         GraphicsPipelineCacheKey key;
+        std::string portable_key;
         GraphicsEnvironments environments;
         std::unique_ptr<GraphicsPipeline> pipeline;
         std::mutex mutex;
@@ -207,13 +217,36 @@ private:
     [[nodiscard]] bool CanReuseLastLookup(
         Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology,
         u32 hle_replacements) const noexcept;
-    [[nodiscard]] bool QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key);
+    [[nodiscard]] bool QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key,
+                                             std::string portable_key);
     void DrainCompletedGraphicsPipelines();
     /// @p key is taken by value: callers may pass the key stored in the pending_graphics node
     /// this erases.
     void FinishPendingGraphics(GraphicsPipelineCacheKey key);
     void SerializeGraphicsPipeline(const GraphicsPipelineCacheKey& key,
-                                   GraphicsEnvironments& environments);
+                                   GraphicsEnvironments& environments,
+                                   std::string portable_key = {},
+                                   std::shared_ptr<std::string> portable_id = {});
+    [[nodiscard]] std::string CapturePortableGraphicsKey(
+        const GraphicsPipelineCacheKey& key,
+        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) const;
+    void AssociatePortableRecord(const std::string& record_id);
+    void AliasPortableRecord(std::shared_ptr<std::string> source_id, std::string new_key);
+    void ImportProfile(const std::filesystem::path& store, const std::filesystem::path& base_dir,
+                       u64 title_id, std::string_view content_identity, std::string_view game_path,
+                       std::string_view game_context, std::stop_token stop_loading,
+                       const VideoCore::DiskResourceLoadCallback& callback,
+                       VideoCore::ShaderImportRequest& request);
+    bool TryImportedGraphics(const GraphicsPipelineCacheKey& key);
+    ComputePipeline* TryImportedCompute(const ComputePipelineCacheKey& key,
+                                        const VideoCommon::ShaderInfo& shader);
+    struct ImportedPipelines;
+    std::unique_ptr<ImportedPipelines> imported_pipelines;
+    std::filesystem::path portable_cache_filename;
+    std::string capture_context;
+    bool recording_enabled{false};
+    std::unordered_set<ComputePipelineCacheKey> recorded_compute_keys;
+
     void NormalizeGraphicsCbufSizes(GraphicsPipelineCacheKey& key) const;
     void ObserveGraphicsEnvironments(const GraphicsPipelineCacheKey& key,
                                      const GraphicsEnvironments& environments,
@@ -366,6 +399,8 @@ private:
     u32 graphics_pipelines_since_archive_flush{};
     u32 compute_pipelines_since_archive_flush{};
     std::chrono::steady_clock::time_point last_archive_flush{};
+    /// Declared after serialization_thread so its destructor flushes before the worker exits.
+    std::unique_ptr<Vulkan::GuestPipelineRecorder> guest_recipe_recorder;
 };
 
 } // namespace Metal

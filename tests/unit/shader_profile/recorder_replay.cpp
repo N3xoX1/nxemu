@@ -72,6 +72,43 @@ int main(int argc,char** argv)try {
               saved.entries[0][1]==11 && saved.entries[1][1]==22 && saved.entries[1][16]==7);
         std::filesystem::remove(path);
     }
+    {
+        // Backend-agnostic observation (Metal path): records full guest state without a Vulkan
+        // FixedPipelineState, populates prefix_memo, and reports projected state only on new entries.
+        auto path=std::filesystem::path(argv[1]);path+="prefix-only.nxr";
+        Check(!std::filesystem::exists(path));
+        auto regs=RecorderRegisters();
+        auto dirty=std::make_unique<Tegra::Engines::Maxwell3D::DirtyState>();
+        const DynamicFeatures metal_features{true,true,true,false,true,false,true};
+        std::array<u32,104> prefix{};
+        prefix[0]=0x12345678U;prefix[2]=0x9abcdef0U;
+        u64 memo{};
+        Common::ThreadWorker writer(1,"prefix test");
+        {
+            GuestPipelineRecorder recorder(path,writer);
+            FixedPipelineState recorded_state{};
+            Check(recorder.ObserveStateBytes(*dirty,*regs,Maxwell::PrimitiveTopology::Triangles,
+                                             Tegra::Engines::Maxwell3D::EngineHint::None,regs.get(),
+                                             prefix.data(),nullptr,metal_features,&memo,~0ULL,
+                                             &recorded_state));
+            Check(memo!=0);
+            Check(recorded_state.topology.Value()==Maxwell::PrimitiveTopology::Triangles);
+            // Repeated identical draw hits the fast path and does not report a new recipe.
+            Check(!recorder.ObserveStateBytes(*dirty,*regs,Maxwell::PrimitiveTopology::Triangles,
+                                              Tegra::Engines::Maxwell3D::EngineHint::None,regs.get(),
+                                              prefix.data(),nullptr,metal_features,&memo,~0ULL,
+                                              &recorded_state));
+            // Same Metal PSO (Triangles vs TriangleStrip) records a new recipe and returns projected state.
+            Check(recorder.ObserveStateBytes(*dirty,*regs,Maxwell::PrimitiveTopology::TriangleStrip,
+                                             Tegra::Engines::Maxwell3D::EngineHint::None,regs.get(),
+                                             prefix.data(),nullptr,metal_features,&memo,~0ULL,
+                                             &recorded_state));
+            Check(recorded_state.topology.Value()==Maxwell::PrimitiveTopology::TriangleStrip);
+        }
+        const auto saved=Journal::Read(path);
+        Check(saved.entries.size()==2 && saved.entries[0][0]==GuestPipelineRecorder::FeatureBits(metal_features));
+        std::filesystem::remove(path);
+    }
     // A partial batch is drained on destruction; an asynchronous write failure
     // must leave an incomplete marker rather than silently authorizing export.
     auto path=std::filesystem::path(argv[1]);path+="flush-failure.nxr";

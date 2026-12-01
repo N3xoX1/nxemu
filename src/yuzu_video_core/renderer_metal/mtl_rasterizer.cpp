@@ -4529,11 +4529,67 @@ void RasterizerMetal::UpdatePipelineState() {
     dirty[PIPELINE_STATE_DIRTY] = false;
     m_pipeline_state_inputs = inputs;
 
+    {
+        using ProvokingVertex = Tegra::Engines::Maxwell3D::Regs::ProvokingVertex;
+        static std::atomic<u32> reported{0};
+        const auto report = [&](const char* what) {
+            if ((reported.fetch_or(1u, std::memory_order_relaxed) & 1u) == 0) {
+                LOG_WARNING(Render_Metal, "{}", what);
+            }
+        };
+        static std::atomic<bool> said_logic{false};
+        static std::atomic<bool> said_provoking{false};
+        static std::atomic<bool> said_bounds{false};
+        static std::atomic<bool> said_line{false};
+        (void)report;
+        if (regs.logic_op.enable != 0 && !said_logic.exchange(true)) {
+            // Apple GPUs can read the attachment in a fragment shader, so this
+            // is emulatable - but only in the shared recompiler.
+            LOG_WARNING(Render_Metal, "Logic op {} is ignored; Metal has no equivalent",
+                        static_cast<u32>(regs.logic_op.op));
+        }
+        if (regs.provoking_vertex == ProvokingVertex::Last && !said_provoking.exchange(true)) {
+            LOG_WARNING(Render_Metal, "Last-vertex flat shading is ignored; Metal provokes first");
+        }
+        if (regs.depth_bounds_enable != 0 && !said_bounds.exchange(true)) {
+            LOG_WARNING(Render_Metal, "Depth bounds test is ignored; Metal has no equivalent");
+        }
+        if (regs.line_width_aliased > 1.0f && !said_line.exchange(true)) {
+            LOG_WARNING(Render_Metal, "Line width {} is ignored; Metal draws one pixel wide",
+                        regs.line_width_aliased);
+        }
+    }
+
+    PipelineAttachments attachments;
+    attachments.depth_texture = m_render_pass.depth_stencil.texture;
+    const auto set_attachments = [&](const Framebuffer& framebuffer) {
+        const auto& pass = framebuffer.GetRenderPassState();
+        attachments.formats = framebuffer.ColorFormats();
+        attachments.num_color = pass.num_color;
+        attachments.sample_count = pass.sample_count;
+    };
+    if (m_current_framebuffer) {
+        set_attachments(*m_current_framebuffer);
+    } else {
+        std::scoped_lock lock{m_texture_cache.mutex};
+        if (const auto* framebuffer = m_texture_cache.GetFramebuffer()) {
+            set_attachments(*framebuffer);
+        }
+    }
+    m_pipeline_cache.SetGraphicsState(BuildFixedPipelineState(
+        m_device, regs, static_cast<Maxwell::PrimitiveTopology>(topology), has_geometry_stage,
+        attachments));
+}
+
+FixedPipelineState BuildFixedPipelineState(
+    const Device& device, const Tegra::Engines::Maxwell3D::Regs& regs,
+    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology draw_topology, bool has_geometry_stage,
+    const PipelineAttachments& attachments) {
+    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
     FixedPipelineState state{};
     // The draw manager's topology, not regs.draw's, re-classed to triangles
     // when the index pass expands it. Metal validates the pairing: a point-class
     // pipeline used with a non-point primitive is a hard error.
-    const auto draw_topology = maxwell3d->draw_manager->GetDrawState().topology;
     state.topology_class = NeedsIndexConversion(draw_topology)
                                ? (draw_topology == Maxwell::PrimitiveTopology::LineLoop
                                       ? MTL::PrimitiveTopologyClassLine
@@ -4581,7 +4637,7 @@ void RasterizerMetal::UpdatePipelineState() {
     state.alpha_test_ref = alpha_uses_ref ? std::bit_cast<u32>(regs.alpha_test_ref) : 0u;
     state.dual_source_blend = ComputeAttachment0DualSourceBlend(regs) ? 1u : 0u;
     state.guest_depth_d24 =
-        !m_device.SupportsDepth24Stencil8() && regs.zeta_enable != 0 &&
+        !device.SupportsDepth24Stencil8() && regs.zeta_enable != 0 &&
         (regs.zeta.format == Tegra::DepthFormat::Z24_UNORM_S8_UINT ||
          regs.zeta.format == Tegra::DepthFormat::X8Z24_UNORM ||
          regs.zeta.format == Tegra::DepthFormat::S8Z24_UNORM ||
@@ -4591,12 +4647,13 @@ void RasterizerMetal::UpdatePipelineState() {
         (regs.depth_test_func == Maxwell::ComparisonOp::Equal_D3D ||
          regs.depth_test_func == Maxwell::ComparisonOp::Equal_GL);
     state.depth_equal_readonly = depth_equal_readonly;
-    state.d24_frag_depth_equal =
-        state.guest_depth_d24 && depth_equal_readonly &&
-        m_render_pass.depth_stencil.texture != nullptr &&
-        m_render_pass.depth_stencil.texture->textureType() == MTL::TextureType2D &&
-        m_render_pass.depth_stencil.texture->sampleCount() == 1 &&
-        (m_render_pass.depth_stencil.texture->usage() & MTL::TextureUsageShaderRead) != 0;
+    if (state.guest_depth_d24 && depth_equal_readonly) {
+        const auto* depth = attachments.depth_texture;
+        state.d24_frag_depth_equal = depth ? depth->textureType() == MTL::TextureType2D &&
+                                                depth->sampleCount() == 1 &&
+                                                (depth->usage() & MTL::TextureUsageShaderRead) != 0
+                                          : attachments.assume_readable_depth_2d;
+    }
     // Point size is only read when rasterizing points or when a geometry stage may emit points.
     state.point_size =
         (has_geometry_stage || state.topology_class == MTL::PrimitiveTopologyClassPoint)
@@ -4616,37 +4673,6 @@ void RasterizerMetal::UpdatePipelineState() {
         regs.rasterize_enable == 0 ||
         (cull_applies && regs.gl_cull_test_enabled != 0 &&
          regs.gl_cull_face == Tegra::Engines::Maxwell3D::Regs::CullFace::FrontAndBack);
-
-    {
-        using ProvokingVertex = Tegra::Engines::Maxwell3D::Regs::ProvokingVertex;
-        static std::atomic<u32> reported{0};
-        const auto report = [&](const char* what) {
-            if ((reported.fetch_or(1u, std::memory_order_relaxed) & 1u) == 0) {
-                LOG_WARNING(Render_Metal, "{}", what);
-            }
-        };
-        static std::atomic<bool> said_logic{false};
-        static std::atomic<bool> said_provoking{false};
-        static std::atomic<bool> said_bounds{false};
-        static std::atomic<bool> said_line{false};
-        (void)report;
-        if (regs.logic_op.enable != 0 && !said_logic.exchange(true)) {
-            // Apple GPUs can read the attachment in a fragment shader, so this
-            // is emulatable - but only in the shared recompiler.
-            LOG_WARNING(Render_Metal, "Logic op {} is ignored; Metal has no equivalent",
-                        static_cast<u32>(regs.logic_op.op));
-        }
-        if (regs.provoking_vertex == ProvokingVertex::Last && !said_provoking.exchange(true)) {
-            LOG_WARNING(Render_Metal, "Last-vertex flat shading is ignored; Metal provokes first");
-        }
-        if (regs.depth_bounds_enable != 0 && !said_bounds.exchange(true)) {
-            LOG_WARNING(Render_Metal, "Depth bounds test is ignored; Metal has no equivalent");
-        }
-        if (regs.line_width_aliased > 1.0f && !said_line.exchange(true)) {
-            LOG_WARNING(Render_Metal, "Line width {} is ignored; Metal draws one pixel wide",
-                        regs.line_width_aliased);
-        }
-    }
 
     // Where the constant attributes will live - a slot no real stream wants.
     // CONSTANT_ATTRIBUTE_BINDING is only the preferred one.
@@ -4741,27 +4767,10 @@ void RasterizerMetal::UpdatePipelineState() {
         state.bindings[index].divisor = state.bindings[index].instanced ? stream.frequency : 0;
     }
 
-    // Use the framebuffer already resolved by UpdateRenderTargets (with cached pixel formats)
-    // to avoid re-locking m_texture_cache.mutex and calling ObjC pixelFormat() per draw.
-    if (m_current_framebuffer != nullptr) {
-        const RenderPassState& pass = m_current_framebuffer->GetRenderPassState();
-        const auto& formats = m_current_framebuffer->ColorFormats();
-        state.num_color_attachments = pass.num_color;
-        state.sample_count = pass.sample_count;
-        for (u32 index = 0; index < pass.num_color; ++index) {
-            state.color_attachments[index].format = formats[index];
-        }
-    } else {
-        std::scoped_lock lock{m_texture_cache.mutex};
-        if (const Framebuffer* framebuffer = m_texture_cache.GetFramebuffer()) {
-            const RenderPassState& pass = framebuffer->GetRenderPassState();
-            const auto& formats = framebuffer->ColorFormats();
-            state.num_color_attachments = pass.num_color;
-            state.sample_count = pass.sample_count;
-            for (u32 index = 0; index < pass.num_color; ++index) {
-                state.color_attachments[index].format = formats[index];
-            }
-        }
+    state.num_color_attachments = attachments.num_color;
+    state.sample_count = attachments.sample_count;
+    for (u32 index = 0; index < attachments.num_color; ++index) {
+        state.color_attachments[index].format = attachments.formats[index];
     }
 
     // MSL will not compile a float4 written to an integer attachment, so the
@@ -4834,7 +4843,7 @@ void RasterizerMetal::UpdatePipelineState() {
         target.write_mask = write_mask;
     }
 
-    m_pipeline_cache.SetGraphicsState(state);
+    return state;
 }
 
 void RasterizerMetal::DrawTexture() {
@@ -6590,6 +6599,7 @@ void RasterizerMetal::TickFrame() {
         std::scoped_lock lock{m_buffer_cache.mutex};
         m_buffer_cache.TickFrame();
     }
+    m_pipeline_cache.EndFrame();
 }
 
 bool RasterizerMetal::HasDrawTransformFeedback() {
@@ -6819,9 +6829,11 @@ void RasterizerMetal::AccelerateInlineToMemory(GPUVAddr address, size_t copy_siz
 
 void RasterizerMetal::LoadDiskResources(u64 title_id, std::stop_token stop_loading,
                                         const VideoCore::DiskResourceLoadCallback& callback,
-                                        std::string_view, std::string_view, std::string_view,
-                                        VideoCore::ShaderImportRequest*) {
-    m_pipeline_cache.LoadDiskResources(title_id, stop_loading, callback);
+                                        std::string_view content_identity, std::string_view game_path,
+                                        std::string_view game_context,
+                                        VideoCore::ShaderImportRequest* import) {
+    m_pipeline_cache.LoadDiskResources(title_id, stop_loading, callback, content_identity, game_path,
+                                       game_context, import);
 }
 
 MTL::Texture* RasterizerMetal::GetFramebufferTexture(const Tegra::FramebufferConfig& config,

@@ -1,14 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "nxemu-module-spec/base.h"
 #include "yuzu_video_core/shader_profile_export.h"
+#include "yuzu_video_core/shader_profile.h"
 #include <map>
 #include <functional>
 #include <set>
+nxinterface ISystemloader;
+
 namespace VideoCommon::ShaderProfile
 {
 // Offline only: select the local base/update whose program headers match the
 // recorded context. Never guess from a display version or the newest filename.
 void ResolveRecordedSources(ExportOptions & options);
+// Searches shader archives in the active game and update for unresolved program identities.
+ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, u64 title_id,
+                                   const std::set<std::string>& missing,
+                                   const ResourceProgress& progress);
 // Offline plaintext-container backend. Virtual BKTR ranges are resolved to
 // verified physical spans; GPU addresses are never used as file offsets.
 void Discover(const ExportOptions & options, JsonValue & profile,

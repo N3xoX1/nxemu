@@ -27,6 +27,7 @@
 #include "nxemu-video/video_settings.h"
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <cstring>
 #include <algorithm>
@@ -221,7 +222,17 @@ struct VideoManager::Impl
         g_settings->SetBool(NXCoreSetting::ShaderRecordingOff, false);
         m_init = std::async(std::launch::async, [this, stop_token = m_initStop.get_token(), import_file = std::move(import_file)]() {
             const bool importing = !import_file.empty();
-            VideoCore::ShaderImportRequest import_request{import_file};
+            VideoCore::ShaderImportRequest import_request{
+                .file = import_file,
+                .loader = &m_modules.Systemloader(),
+                .import_only = importing,
+            };
+            if (!importing && (videoSettings.renderer_backend == RendererBackend::Metal ||
+                               videoSettings.renderer_backend == RendererBackend::Vulkan))
+            {
+                if (const char* path = std::getenv("NXEMU_IMPORT_NXSHADER"); path && *path)
+                    import_request.file = path;
+            }
             const auto notify_disk_cache_progress = [](VideoCore::LoadCallbackStage stage, std::size_t value, std::size_t total) {
                 if (g_settings == nullptr)
                 {
@@ -287,7 +298,7 @@ struct VideoManager::Impl
                             content.context,
                             g_settings->GetString(NXCoreSetting::GameFile),
                             content.game_context,
-                            importing ? &import_request : nullptr);
+                            import_request.file.empty() ? nullptr : &import_request);
                     } catch (const std::exception& exception) {
                         // std::async stores exceptions in its future. If one escapes here,
                         // Start is never called and guest GPU requests wait indefinitely.
