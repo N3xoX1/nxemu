@@ -287,6 +287,7 @@ private:
     uint64_t m_scanIndicatorTime = 0;
     uint64_t m_scanReadingSince = 0;
     float m_scanIndicatorShown = 0.0f;
+    float m_cpuBackendWidth = 0.0f;
     std::vector<size_t> m_shownGames;
     bool m_shownDirty = false;
     size_t m_gameColumns = 0;
