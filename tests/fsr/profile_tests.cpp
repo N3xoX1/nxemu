@@ -102,4 +102,15 @@ int main() {
     // Applet captures remain independent of display profiles.
     Require(PresentFiltersForAppletCapture.get_scaling_filter() == ScalingFilter::Bilinear);
     Require(PresentFiltersForAppletCapture.get_anti_aliasing() == AntiAliasing::None);
+
+    // Effective presentation filter for each display scaling mode matches active settings immediately.
+    Require(PresentationFilterForMode(VideoPresentationMode::Upscaling, ScalingFilter::AutoPerformance, 0) == ScalingFilter::Bilinear);
+    Require(PresentationFilterForMode(VideoPresentationMode::Upscaling, ScalingFilter::AutoQuality, 0) == ScalingFilter::Fsr);
+    Require(PresentationFilterForMode(VideoPresentationMode::Upscaling, ScalingFilter::ScaleForce, 0) == ScalingFilter::ScaleForce);
+    Require(PresentationFilterForMode(VideoPresentationMode::Downscaling, ScalingFilter::AutoPerformance, 0) == ScalingFilter::Area);
+    Require(PresentationFilterForMode(VideoPresentationMode::Downscaling, ScalingFilter::AutoQuality, 0) == ScalingFilter::Area);
+    Require(PresentationFilterForMode(VideoPresentationMode::Downscaling, ScalingFilter::Fsr, 0) == ScalingFilter::Bilinear);
+    Require(PresentationFilterForMode(VideoPresentationMode::Downscaling, ScalingFilter::Fsr, 1) == ScalingFilter::Area);
+    Require(PresentationFilterForMode(VideoPresentationMode::Native, ScalingFilter::AutoQuality, 0) == ScalingFilter::Bilinear);
+    Require(PresentationFilterForMode(VideoPresentationMode::Unknown, ScalingFilter::AutoQuality, 0) == ScalingFilter::MaxEnum);
 }
