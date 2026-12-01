@@ -679,10 +679,19 @@ void MainWindow::Update()
     const float menuWidth = m_document->GetElementById("menu-bar")->GetOffsetWidth() / density;
     const float windowSpace = m_window.DrawsWindowControls() ? 150.0f : 82.0f;
     const float titleSpace = width - menuWidth - windowSpace;
-    const bool gameInTitle = m_document->IsClassSet("has-game") || m_document->IsClassSet("game-controls-visible");
-    m_document->SetClass("title-hide-settings", titleSpace < (gameInTitle ? 720.0f : 230.0f));
-    m_document->SetClass("title-hide-text", titleSpace < 520.0f);
-    m_document->SetClass("title-hide-secondary", titleSpace < 400.0f);
+    const bool showsSecondary = titleSpace >= 400.0f;
+    const bool showsEmulationControls = m_document->IsClassSet("game-controls-visible") && showsSecondary;
+    // Remembered while hidden, so the frame it reappears in already makes room for it.
+    if (const float cpuBackendWidth = m_document->GetElementById("title-cpu-backend")->GetOffsetWidth() / density; cpuBackendWidth > 0.0f)
+    {
+        m_cpuBackendWidth = cpuBackendWidth;
+    }
+    const bool showsCpuBackend = m_document->IsClassSet("show-cpu-backend") && showsSecondary;
+    const float buttonsSpace = 230.0f + (showsEmulationControls ? 150.0f : 0.0f) + (showsCpuBackend ? m_cpuBackendWidth + 12.0f : 0.0f);
+    m_document->SetClass("title-hide-settings", titleSpace < buttonsSpace);
+    // The game name shrinks into what the buttons leave, then goes once too little of it would show.
+    m_document->SetClass("title-hide-text", titleSpace < buttonsSpace + 140.0f);
+    m_document->SetClass("title-hide-secondary", !showsSecondary);
     m_document->SetClass("title-minimal", titleSpace < 260.0f);
     m_tooltip->Update(m_menuBar->IsOpen() || (m_gameMenu->IsOpen() && !m_gameMenu->Hovered()));
     m_window.Context()->Update();
