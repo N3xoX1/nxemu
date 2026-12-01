@@ -513,6 +513,18 @@ void MainWindow::HandleEvent(const SDL_Event & event)
             }
             return;
         }
+        // Ctrl+F (Cmd+F on macOS) goes to the library search, unless a hotkey took it.
+        if (Shortcut{SDLK_F, true}.Matches(event.key) && !m_session.IsRunning() && !m_session.IsLaunching())
+        {
+            if (event.type == SDL_EVENT_KEY_DOWN)
+            {
+                if (Rml::Element * search = m_document->GetElementById("games-search"))
+                {
+                    search->Focus();
+                }
+            }
+            return;
+        }
         m_session.HandleKey(event.key);
     }
     if (event.type == SDL_EVENT_WINDOW_HIT_TEST)
@@ -1289,6 +1301,28 @@ void MainWindow::BindEvents()
     UiEvents::Listen(m_document->GetElementById("games-search"), "change", [this](Rml::Event & event) {
         m_gameSearch = event.GetParameter<Rml::String>("value", "");
         m_gamesDirty = true;
+        if (Rml::Element * field = event.GetCurrentElement()->GetParentNode())
+        {
+            field->SetClass("filled", !m_gameSearch.empty());
+        }
+    });
+    // The cross, or Escape in the field, empties the search and keeps the field focused.
+    auto clearSearch = [this] {
+        if (Rml::Element * search = m_document->GetElementById("games-search"))
+        {
+            search->SetAttribute("value", Rml::String());
+            search->GetParentNode()->SetClass("filled", false);
+            search->Focus();
+        }
+        m_gameSearch.clear();
+        m_gamesDirty = true;
+    };
+    UiEvents::Listen(m_document->GetElementById("games-search-clear"), "click", [clearSearch](Rml::Event &) { clearSearch(); });
+    UiEvents::Listen(m_document->GetElementById("games-search"), "keydown", [clearSearch](Rml::Event & event) {
+        if (event.GetParameter<int>("key_identifier", Rml::Input::KI_UNKNOWN) == Rml::Input::KI_ESCAPE)
+        {
+            clearSearch();
+        }
     });
     UiEvents::Listen(m_document->GetElementById("games-grid"), "click", [this](Rml::Event & event) {
         if (UiEvents::ClosestWithClass(event.GetTargetElement(), "games-empty-add-dir") != nullptr)

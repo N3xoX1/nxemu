@@ -88,7 +88,7 @@ private:
     uint64_t m_cpuAt = 0;
     double m_cpuShare = -1.0;
     uint64_t m_memory = 0;
-    static constexpr size_t kFrameBars = 100, kFramesKept = 1000;
+    static constexpr size_t kFrameBars = 80, kFramesKept = 1000;
     std::array<float, kFramesKept> m_frames{};
     size_t m_frameCount = 0;
     size_t m_framePos = 0;

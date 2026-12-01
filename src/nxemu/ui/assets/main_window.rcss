@@ -236,9 +236,9 @@ body.game-controls-visible #emulation-controls
     display: flex;
     align-items: center;
     flex-shrink: 0;
-    border: 1dp var(--border);
+    border: 1dp var(--control-border);
     border-radius: 10dp;
-    background-color: var(--surface);
+    background-color: var(--control);
     overflow: hidden;
 }
 
@@ -253,16 +253,15 @@ body.game-controls-visible #emulation-controls
     height: 28dp;
     padding: 0;
     margin: 0;
-    border: 0dp var(--border);
-    border-left: 1dp var(--border);
+    border-width: 0;
     border-radius: 0;
-    background-color: var(--surface);
+    background-color: var(--control);
     cursor: pointer;
 }
 
 .emulation-button:hover
 {
-    background-color: var(--hover);
+    background-color: var(--control-hover);
 }
 
 #title-settings-group
@@ -270,9 +269,17 @@ body.game-controls-visible #emulation-controls
     margin-right: 10dp;
 }
 
+/* Between two buttons, a short bar in the middle of the height, softer than the frame. */
+.title-button-separator
+{
+    flex-shrink: 0;
+    width: 1dp;
+    height: 14dp;
+    background-color: var(--control-separator);
+}
+
 .title-button-group .emulation-button:first-child
 {
-    border-left-width: 0;
     border-radius: 9dp 0 0 9dp;
 }
 
@@ -281,11 +288,18 @@ body.game-controls-visible #emulation-controls
     border-radius: 0 9dp 9dp 0;
 }
 
-#title-settings-group img,
-#emulation-controls img
+#title-settings-group img
 {
     width: 16dp;
     height: 16dp;
+}
+
+/* Restart, pause and stop fill their square more than the gamepad and the gear:
+   a little smaller, they look the same size. */
+#emulation-controls img
+{
+    width: 14dp;
+    height: 14dp;
 }
 
 body.game-controls-visible #title-settings-group
@@ -317,8 +331,7 @@ body.game-controls-visible #title-controls-gap
 {
     opacity: 0.35;
     cursor: default;
-    background-color: var(--surface);
-    border-color: var(--border);
+    background-color: var(--control);
 }
 
 body.title-hide-settings #title-settings-group,
@@ -336,18 +349,22 @@ body.ui-hidden #title-controls-gap
 
 body.title-minimal #title-settings
 {
-    border-left-width: 0;
     border-radius: 9dp;
+}
+
+body.title-minimal #title-settings-group .title-button-separator
+{
+    display: none;
 }
 
 #title-pause.active
 {
-    background-color: var(--accent-pressed);
+    background-color: var(--accent);
 }
 
 #title-pause.active:hover
 {
-    background-color: var(--accent-pressed-hover);
+    background-color: var(--accent-hover);
 }
 
 #title-stop:hover
@@ -373,7 +390,7 @@ body.title-minimal #title-settings
     width: 1dp;
     height: 18dp;
     margin: 0 12dp;
-    background-color: var(--border);
+    background-color: var(--control-border);
 }
 
 .window-button
@@ -794,15 +811,15 @@ body.video-visible #main-contents
     font-size: 14dp;
 }
 
-/* Framed controls, in the library toolbar and the details panel: one frame,
-   one radius, lit under the pointer, soft blue while on. */
+/* Framed controls, in the library toolbar and the details panel: one faint frame,
+   one radius, lit under the pointer, in the blue of Play while on. */
 .games-toolbar .select,
 .search-field,
 .view-switch,
 .details-buttons .select
 {
     box-sizing: border-box;
-    border: 1dp var(--border);
+    border: 1dp var(--frame-border);
     border-radius: 12dp;
     background-color: var(--surface);
 }
@@ -818,25 +835,31 @@ body.video-visible #main-contents
 .details-buttons .select:hover,
 .details-buttons .select.open
 {
-    border-color: var(--border-strong);
+    border-color: var(--frame-border-hover);
     background-color: var(--hover);
 }
 
 .games-toolbar .select.active
 {
-    border-color: var(--accent-soft);
-    background-color: var(--accent-soft);
-    color: var(--accent-text);
+    border-color: var(--accent);
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.games-toolbar .select.active:hover
+{
+    border-color: var(--accent-hover);
+    background-color: var(--accent-hover);
 }
 
 .games-toolbar .select.active .select-icon
 {
-    image-color: var(--accent-text);
+    image-color: var(--on-accent);
 }
 
 .details-buttons .select.locked:hover
 {
-    border-color: var(--border);
+    border-color: var(--frame-border);
     background-color: var(--surface);
 }
 
@@ -895,7 +918,8 @@ body.video-visible #main-contents
 
 .search-field input.text
 {
-    width: 180dp;
+    flex: 1;
+    min-width: 0;
     height: 20dp;
     line-height: 20dp;
     color: var(--text);
@@ -924,13 +948,6 @@ body.narrow .search-field
     min-width: 0;
 }
 
-body.narrow .search-field input.text
-{
-    flex: 1;
-    width: auto;
-    min-width: 0;
-}
-
 body.compact #games-sort
 {
     width: auto;
@@ -951,8 +968,29 @@ body.compact .games-toolbar .select
     color: var(--text-muted);
 }
 
-/* The ways of showing the games, side by side; the current one is lit. */
-/* A segmented control: the current view fills its half of the frame in soft blue. */
+/* The cross at the end of the field empties it; it only shows when there is text. */
+.search-field .search-clear
+{
+    display: none;
+    flex-shrink: 0;
+    width: 12dp;
+    height: 12dp;
+    margin: 0 0 0 8dp;
+    cursor: pointer;
+}
+
+.search-field.filled .search-clear
+{
+    display: block;
+}
+
+.search-field .search-clear:hover
+{
+    image-color: var(--text);
+}
+
+/* The ways of showing the games, side by side: the current one fills its half of
+   the frame in the blue of Play, like every button that is on. */
 .view-switch
 {
     display: flex;
@@ -994,12 +1032,17 @@ body.compact .games-toolbar .select
 
 .view-button.active
 {
-    background-color: var(--accent-soft);
+    background-color: var(--accent);
+}
+
+.view-button.active:hover
+{
+    background-color: var(--accent-hover);
 }
 
 .view-button.active > img
 {
-    image-color: var(--accent-text);
+    image-color: var(--on-accent);
 }
 
 .view-button.locked
@@ -1700,10 +1743,12 @@ img[data-icon]
     cursor: pointer;
 }
 
+/* Under the pointer, a card gets the frame and ring of the selected one, only fainter. */
 .rom-card:hover
 {
-    border-color: var(--border-strong);
+    border-color: #ffffff;
     background-color: var(--hover);
+    box-shadow: 0 0 0 2dp rgba(47, 125, 246, 130), 0 0 0 4dp rgba(47, 125, 246, 50), 0 0 0 6dp rgba(47, 125, 246, 20);
 }
 
 /* The selected card: a white frame with a light blue ring around it, fading out
@@ -2409,7 +2454,9 @@ body.compact #loading-panel #loading-icon
 /* The size of the game image before display scaling, beside the console mode. */
 #resolution
 {
+    /* Lowered 1dp, near the baseline of the larger text. */
     margin-left: 4dp;
+    padding-top: 2dp;
     color: var(--text-muted);
     font-size: 11dp;
     white-space: nowrap;
@@ -2478,9 +2525,9 @@ body.several-profiles #profile-separator
 {
     margin-left: 6dp;
     color: var(--success);
-    font-size: 10dp;
+    font-size: 8dp;
     font-weight: bold;
-    letter-spacing: 0.3dp;
+    letter-spacing: 0.4dp;
     text-transform: uppercase;
     white-space: nowrap;
 }
@@ -2539,9 +2586,16 @@ body.shaders-background #status-shaders
     animation: 1s linear infinite status-spin;
 }
 
+/* In the background compilation, the loader takes the colour of the bar beside it. */
+#status-shaders .status-loader
+{
+    image-color: #00b4d8;
+}
+
 #status-shaders.finished .status-loader
 {
     animation: none;
+    image-color: var(--success);
 }
 
 @keyframes status-spin
