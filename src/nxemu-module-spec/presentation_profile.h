@@ -63,7 +63,9 @@ inline constexpr AntiAliasing ProfileAntiAliasing(ScalingFilter filter, Renderer
                                                   AntiAliasing manual, bool cmaa2) {
     if (filter == ScalingFilter::AutoPerformance) return AntiAliasing::None;
     if (filter == ScalingFilter::AutoQuality)
-        return cmaa2 && backend == RendererBackend::Vulkan ? AntiAliasing::Cmaa2Intel : AntiAliasing::Fxaa;
+        return cmaa2 && (backend == RendererBackend::Vulkan || backend == RendererBackend::Metal)
+                   ? AntiAliasing::Cmaa2Intel
+                   : AntiAliasing::Fxaa;
     return manual;
 }
 

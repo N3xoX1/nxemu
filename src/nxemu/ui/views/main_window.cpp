@@ -2350,7 +2350,9 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
         add_aa(AntiAliasing::None, Tr("None"));
         add_aa(AntiAliasing::Fxaa, "FXAA");
 #ifdef NXEMU_ENABLE_INTEL_CMAA2
-        if (store.GetInt(NXVideoSetting::GraphicsAPI) == static_cast<int>(RendererBackend::Vulkan))
+        const int api = store.GetInt(NXVideoSetting::GraphicsAPI);
+        if (api == static_cast<int>(RendererBackend::Vulkan) ||
+            api == static_cast<int>(RendererBackend::Metal))
             add_aa(AntiAliasing::Cmaa2Intel, "CMAA2");
 #endif
         add_aa(AntiAliasing::SmaaHigh, "SMAA High");

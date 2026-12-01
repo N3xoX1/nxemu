@@ -73,6 +73,12 @@ public:
         SmaaWeights,
         SmaaBlend,
         Fxaa,
+        /// FidelityFX CAS sharpening over sampled (Nearest/Bilinear/Native) or
+        /// cubic (Catmull-Rom) reconstruction.
+        Cas,
+        CasCubic,
+        /// Fullscreen resolve for Intel CMAA2's deferred blend linked lists.
+        Cmaa2Apply,
     };
 
 private:
@@ -80,7 +86,14 @@ private:
     /// untouched if the LUTs or targets can't be allocated. Runs at source
     /// resolution before any scaling filter, SMAA rebuilds edges from the
     /// geometry that made them.
-    [[nodiscard]] MTL::Texture* SmaaAntiAlias(MTL::Texture* source);
+    [[nodiscard]] MTL::Texture* SmaaAntiAlias(MTL::Texture* source, bool ultra);
+
+#ifdef NXEMU_ENABLE_INTEL_CMAA2
+    /// Runs Intel CMAA2's compute passes and fullscreen resolve pass, returning
+    /// the antialiased texture or @p source untouched if unavailable.
+    [[nodiscard]] MTL::Texture* Cmaa2AntiAlias(MTL::Texture* source);
+    bool EnsureCmaa2Pipelines();
+#endif
 
     /// Uploads the SMAA area and search lookup textures. Both are compile-time
     /// constant data so this only runs once.
@@ -157,6 +170,26 @@ private:
     u32 aa_width{};
     u32 aa_height{};
     MTL::PixelFormat aa_format{MTL::PixelFormatInvalid};
+
+#ifdef NXEMU_ENABLE_INTEL_CMAA2
+    Owned<MTL::ComputePipelineState> cmaa2_edges_pipeline;
+    Owned<MTL::ComputePipelineState> cmaa2_args_pipeline;
+    Owned<MTL::ComputePipelineState> cmaa2_candidates_pipeline;
+    bool cmaa2_pipelines_attempted{};
+    Owned<MTL::Texture> cmaa2_edges;
+    Owned<MTL::Texture> cmaa2_heads;
+    Owned<MTL::Texture> cmaa2_output;
+    Owned<MTL::Buffer> cmaa2_candidates;
+    Owned<MTL::Buffer> cmaa2_locations;
+    Owned<MTL::Buffer> cmaa2_items;
+    Owned<MTL::Buffer> cmaa2_control;
+    Owned<MTL::Buffer> cmaa2_indirect;
+    u32 cmaa2_width{};
+    u32 cmaa2_height{};
+    u32 cmaa2_candidate_bytes{};
+    u32 cmaa2_item_bytes{};
+    MTL::PixelFormat cmaa2_format{MTL::PixelFormatInvalid};
+#endif
 };
 
 } // namespace Metal
