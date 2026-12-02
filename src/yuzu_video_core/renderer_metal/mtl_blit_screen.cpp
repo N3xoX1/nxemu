@@ -8,18 +8,27 @@
 #include <set>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
+#include "nxemu-module-spec/sharpening_strength.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/settings.h"
 #include "video_settings.h"
 #include "yuzu_video_core/present.h"
+#include "yuzu_video_core/present_sharpening.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_blit_screen.h"
 #include "yuzu_video_core/smaa_area_tex.h"
 #include "yuzu_video_core/smaa_search_tex.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
+#ifdef NXEMU_ENABLE_INTEL_CMAA2
+#include <spirv_msl.hpp>
+#include "3rd_party/intel_cmaa2/spirv/intel_cmaa2_args_spv.h"
+#include "3rd_party/intel_cmaa2/spirv/intel_cmaa2_candidates_spv.h"
+#include "3rd_party/intel_cmaa2/spirv/intel_cmaa2_edges_spv.h"
+#endif
 
 namespace Metal {
 namespace {
@@ -746,14 +755,15 @@ inline void smaa_movc4(bool4 cond, thread float4& variable, float4 value) {
 /// its target and clears it to zero anyway.
 fragment float2 present_smaa_edges(VertexOut in [[stage_in]],
                                    texture2d<float> source [[texture(0)]],
-                                   sampler source_sampler [[sampler(0)]]) {
+                                   sampler source_sampler [[sampler(0)]],
+                                   constant float4& params [[buffer(2)]]) {
     const float2 rt = 1.0f / float2(source.get_width(), source.get_height());
     const float2 uv = in.uv;
     const float4 offset0 = fma(rt.xyxy, float4(-1.0f, 0.0f, 0.0f, -1.0f), uv.xyxy);
     const float4 offset1 = fma(rt.xyxy, float4(1.0f, 0.0f, 0.0f, 1.0f), uv.xyxy);
     const float4 offset2 = fma(rt.xyxy, float4(-2.0f, 0.0f, 0.0f, -2.0f), uv.xyxy);
 
-    const float2 threshold = float2(SMAA_THRESHOLD);
+    const float2 threshold = float2(params.x > 0.0f ? params.x : SMAA_THRESHOLD);
     float4 delta;
     const float3 C = source.sample(source_sampler, uv, level(0.0f)).rgb;
 
@@ -797,10 +807,10 @@ inline float4 smaa_decode_diag4(float4 e) {
 }
 
 inline float2 smaa_search_diag1(texture2d<float> edges, sampler s, float2 rt, float2 uv,
-                                float2 dir, thread float2& e) {
+                                float2 dir, float max_diag_steps, thread float2& e) {
     float4 coord = float4(uv, -1.0f, 1.0f);
     const float3 t = float3(rt, 1.0f);
-    while (coord.z < float(SMAA_MAX_SEARCH_STEPS_DIAG - 1) && coord.w > 0.9f) {
+    while (coord.z < (max_diag_steps - 1.0f) && coord.w > 0.9f) {
         coord.xyz = fma(t, float3(dir, 1.0f), coord.xyz);
         e = edges.sample(s, coord.xy, level(0.0f)).rg;
         coord.w = dot(e, float2(0.5f));
@@ -809,11 +819,11 @@ inline float2 smaa_search_diag1(texture2d<float> edges, sampler s, float2 rt, fl
 }
 
 inline float2 smaa_search_diag2(texture2d<float> edges, sampler s, float2 rt, float2 uv,
-                                float2 dir, thread float2& e) {
+                                float2 dir, float max_diag_steps, thread float2& e) {
     float4 coord = float4(uv, -1.0f, 1.0f);
     coord.x += 0.25f * rt.x;
     const float3 t = float3(rt, 1.0f);
-    while (coord.z < float(SMAA_MAX_SEARCH_STEPS_DIAG - 1) && coord.w > 0.9f) {
+    while (coord.z < (max_diag_steps - 1.0f) && coord.w > 0.9f) {
         coord.xyz = fma(t, float3(dir, 1.0f), coord.xyz);
         e = edges.sample(s, coord.xy, level(0.0f)).rg;
         e = smaa_decode_diag2(e);
@@ -833,18 +843,18 @@ inline float2 smaa_area_diag(texture2d<float> area_tex, sampler s, float2 dist, 
 
 inline float2 smaa_calculate_diag_weights(texture2d<float> edges, texture2d<float> area_tex,
                                           sampler s, float2 rt, float2 uv, float2 e,
-                                          float4 subsample) {
+                                          float4 subsample, float max_diag_steps) {
     float2 weights = float2(0.0f);
     float4 d;
     float2 end;
 
     if (e.r > 0.0f) {
-        d.xz = smaa_search_diag1(edges, s, rt, uv, float2(-1.0f, 1.0f), end);
+        d.xz = smaa_search_diag1(edges, s, rt, uv, float2(-1.0f, 1.0f), max_diag_steps, end);
         d.x += float(end.y > 0.9f);
     } else {
         d.xz = float2(0.0f);
     }
-    d.yw = smaa_search_diag1(edges, s, rt, uv, float2(1.0f, -1.0f), end);
+    d.yw = smaa_search_diag1(edges, s, rt, uv, float2(1.0f, -1.0f), max_diag_steps, end);
 
     if (d.x + d.y > 2.0f) {
         const float4 coords = fma(float4(-d.x + 0.25f, d.x, d.y, -d.y - 0.25f), rt.xyxy, uv.xyxy);
@@ -858,9 +868,9 @@ inline float2 smaa_calculate_diag_weights(texture2d<float> edges, texture2d<floa
         weights += smaa_area_diag(area_tex, s, d.xy, cc, subsample.z);
     }
 
-    d.xz = smaa_search_diag2(edges, s, rt, uv, float2(-1.0f, -1.0f), end);
+    d.xz = smaa_search_diag2(edges, s, rt, uv, float2(-1.0f, -1.0f), max_diag_steps, end);
     if (edges.sample(s, uv, level(0.0f), int2(1, 0)).r > 0.0f) {
-        d.yw = smaa_search_diag2(edges, s, rt, uv, float2(1.0f, 1.0f), end);
+        d.yw = smaa_search_diag2(edges, s, rt, uv, float2(1.0f, 1.0f), max_diag_steps, end);
         d.y += float(end.y > 0.9f);
     } else {
         d.yw = float2(0.0f);
@@ -975,25 +985,29 @@ fragment float4 present_smaa_weights(VertexOut in [[stage_in]],
                                      texture2d<float> edges [[texture(0)]],
                                      texture2d<float> area_tex [[texture(1)]],
                                      texture2d<float> search_tex [[texture(2)]],
-                                     sampler s [[sampler(0)]]) {
+                                     sampler s [[sampler(0)]],
+                                     constant float4& params [[buffer(2)]]) {
     const float2 size = float2(edges.get_width(), edges.get_height());
     const float2 rt = 1.0f / size;
     const float2 uv = in.uv;
     const float2 pixcoord = uv * size;
     const float4 subsample = float4(0.0f); // SMAA 1x
+    const float max_steps = params.x > 0.0f ? params.x : float(SMAA_MAX_SEARCH_STEPS);
+    const float max_diag_steps = params.y > 0.0f ? params.y : float(SMAA_MAX_SEARCH_STEPS_DIAG);
 
     const float4 offset0 = fma(rt.xyxy, float4(-0.25f, -0.125f, 1.25f, -0.125f), uv.xyxy);
     const float4 offset1 = fma(rt.xyxy, float4(-0.125f, -0.25f, -0.125f, 1.25f), uv.xyxy);
     const float4 offset2 =
         fma(float4(rt.x, rt.x, rt.y, rt.y),
-            float4(-2.0f, 2.0f, -2.0f, 2.0f) * float(SMAA_MAX_SEARCH_STEPS),
+            float4(-2.0f, 2.0f, -2.0f, 2.0f) * max_steps,
             float4(offset0.x, offset0.z, offset1.y, offset1.w));
 
     float4 weights = float4(0.0f);
     float2 e = edges.sample(s, uv).rg;
 
     if (e.g > 0.0f) {
-        weights.rg = smaa_calculate_diag_weights(edges, area_tex, s, rt, uv, e, subsample);
+        weights.rg = smaa_calculate_diag_weights(edges, area_tex, s, rt, uv, e, subsample,
+                                                 max_diag_steps);
         if (weights.r == -weights.g) {
             float2 d;
             float3 coords;
@@ -1121,22 +1135,19 @@ inline float cubic_weight(float x, float B, float C) {
     return 0.0f;
 }
 
-fragment float4 present_cubic(VertexOut in [[stage_in]],
-                              texture2d<float> source [[texture(0)]],
-                              sampler source_sampler [[sampler(0)]],
-                              constant uint& source_is_linear [[buffer(1)]],
-                              constant float4& params [[buffer(2)]]) {
+inline float4 sample_cubic(texture2d<float> source, sampler source_sampler, float2 in_uv,
+                           uint source_is_linear, float B, float C) {
     const float2 size = float2(source.get_width(), source.get_height());
-    const float2 coord = in.uv * size - 0.5f;
+    const float2 coord = in_uv * size - 0.5f;
     const float2 base = floor(coord);
     const float2 frac = coord - base;
 
     float4 sum = float4(0.0f);
     float total = 0.0f;
     for (int j = -1; j <= 2; ++j) {
-        const float wy = cubic_weight(float(j) - frac.y, params.x, params.y);
+        const float wy = cubic_weight(float(j) - frac.y, B, C);
         for (int i = -1; i <= 2; ++i) {
-            const float w = cubic_weight(float(i) - frac.x, params.x, params.y) * wy;
+            const float w = cubic_weight(float(i) - frac.x, B, C) * wy;
             const float2 uv = (base + float2(float(i), float(j)) + 0.5f) / size;
             sum += fetch_texel(source, source_sampler, uv, source_is_linear) * w;
             total += w;
@@ -1145,7 +1156,151 @@ fragment float4 present_cubic(VertexOut in [[stage_in]],
     // A cubic kernel can sum to zero at the edge of its support; fall back
     // rather than divide by it.
     return total != 0.0f ? sum / total
-                         : fetch_texel(source, source_sampler, in.uv, source_is_linear);
+                         : fetch_texel(source, source_sampler, in_uv, source_is_linear);
+}
+
+fragment float4 present_cubic(VertexOut in [[stage_in]],
+                              texture2d<float> source [[texture(0)]],
+                              sampler source_sampler [[sampler(0)]],
+                              constant uint& source_is_linear [[buffer(1)]],
+                              constant float4& params [[buffer(2)]]) {
+    return sample_cubic(source, source_sampler, in.uv, source_is_linear, params.x, params.y);
+}
+
+// Five-tap Catmull-Rom reconstruction (matches host_shaders/catmull_rom.glsl:34).
+// Relies on hardware bilinear filtering to combine the two positive inner
+// weights into a single tap, omitting the four corner products and normalizing.
+inline float4 catmull_rom_weights(float t) {
+    return float4(t * (-0.5f + t * (1.0f - 0.5f * t)),
+                  1.0f + t * t * (-2.5f + 1.5f * t),
+                  t * (0.5f + t * (2.0f - 1.5f * t)),
+                  t * t * (-0.5f + 0.5f * t));
+}
+
+inline float4 sample_catmull_rom_fast(texture2d<float> source, sampler source_sampler, float2 in_uv,
+                                      uint source_is_linear) {
+    const float2 size = float2(source.get_width(), source.get_height());
+    const float2 inv_size = 1.0f / size;
+    const float2 position = in_uv * size - 0.5f;
+    const float2 base = floor(position);
+    const float2 fraction = position - base;
+    const float4 wx = catmull_rom_weights(fraction.x);
+    const float4 wy = catmull_rom_weights(fraction.y);
+    const float3 weights_x = float3(wx.x, wx.y + wx.z, wx.w);
+    const float3 weights_y = float3(wy.x, wy.y + wy.z, wy.w);
+    const float3 x = (base.x + float3(-0.5f, 0.5f + wx.z / weights_x.y, 2.5f)) * inv_size.x;
+    const float3 y = (base.y + float3(-0.5f, 0.5f + wy.z / weights_y.y, 2.5f)) * inv_size.y;
+    const float4 cross_sum =
+        fetch_texel(source, source_sampler, float2(x.y, y.x), source_is_linear) * weights_x.y * weights_y.x +
+        fetch_texel(source, source_sampler, float2(x.x, y.y), source_is_linear) * weights_x.x * weights_y.y +
+        fetch_texel(source, source_sampler, float2(x.y, y.y), source_is_linear) * weights_x.y * weights_y.y +
+        fetch_texel(source, source_sampler, float2(x.z, y.y), source_is_linear) * weights_x.z * weights_y.y +
+        fetch_texel(source, source_sampler, float2(x.y, y.z), source_is_linear) * weights_x.y * weights_y.z;
+    const float normalization = weights_x.y + weights_y.y - weights_x.y * weights_y.y;
+    return clamp(cross_sum / normalization, 0.0f, 1.0f);
+}
+
+fragment float4 present_catmull_rom_fast(VertexOut in [[stage_in]],
+                                         texture2d<float> source [[texture(0)]],
+                                         sampler source_sampler [[sampler(0)]],
+                                         constant uint& source_is_linear [[buffer(1)]],
+                                         constant float4& params [[buffer(2)]]) {
+    (void)params;
+    return sample_catmull_rom_fast(source, source_sampler, in.uv, source_is_linear);
+}
+
+// FidelityFX CAS cross kernel operating on linear samples, matching
+// opengl_present_cas.frag. Output is linear for the sRGB drawable.
+inline float3 apply_cas_linear(float3 center, float3 n, float3 s, float3 w, float3 e,
+                               float strength) {
+    const float3 mn = min(min(min(n, s), min(w, e)), center);
+    const float3 mx = max(max(max(n, s), max(w, e)), center);
+    const float3 amp =
+        sqrt(clamp(min(mn, float3(1.0f) - mx) / max(mx, float3(1.0e-6f)), 0.0f, 1.0f));
+    const float k = clamp(strength, 0.0f, 1.0f);
+    const float weight = -amp.g / mix(8.0f, 5.0f, k);
+    const float3 sharp =
+        clamp((center + weight * (n + s + w + e)) / (1.0f + 4.0f * weight), 0.0f, 1.0f);
+    return mix(center, sharp, k);
+}
+
+fragment float4 present_cas(VertexOut in [[stage_in]],
+                            texture2d<float> source [[texture(0)]],
+                            sampler source_sampler [[sampler(0)]],
+                            constant uint& source_is_linear [[buffer(1)]],
+                            constant float4& params [[buffer(2)]]) {
+    const float2 dx = dfdx(in.uv);
+    const float2 dy = dfdy(in.uv);
+    const float4 c = fetch_texel(source, source_sampler, in.uv, source_is_linear);
+    const float3 n = fetch_texel(source, source_sampler, in.uv + dy, source_is_linear).rgb;
+    const float3 s = fetch_texel(source, source_sampler, in.uv - dy, source_is_linear).rgb;
+    const float3 w = fetch_texel(source, source_sampler, in.uv - dx, source_is_linear).rgb;
+    const float3 e = fetch_texel(source, source_sampler, in.uv + dx, source_is_linear).rgb;
+    return float4(apply_cas_linear(c.rgb, n, s, w, e, params.x), c.a);
+}
+
+fragment float4 present_cas_cubic(VertexOut in [[stage_in]],
+                                  texture2d<float> source [[texture(0)]],
+                                  sampler source_sampler [[sampler(0)]],
+                                  constant uint& source_is_linear [[buffer(1)]],
+                                  constant float4& params [[buffer(2)]]) {
+    const float2 dx = dfdx(in.uv);
+    const float2 dy = dfdy(in.uv);
+    const float4 c = sample_cubic(source, source_sampler, in.uv, source_is_linear, params.x, params.y);
+    const float3 n = sample_cubic(source, source_sampler, in.uv + dy, source_is_linear, params.x, params.y).rgb;
+    const float3 s = sample_cubic(source, source_sampler, in.uv - dy, source_is_linear, params.x, params.y).rgb;
+    const float3 w = sample_cubic(source, source_sampler, in.uv - dx, source_is_linear, params.x, params.y).rgb;
+    const float3 e = sample_cubic(source, source_sampler, in.uv + dx, source_is_linear, params.x, params.y).rgb;
+    return float4(apply_cas_linear(c.rgb, n, s, w, e, params.z), c.a);
+}
+
+fragment float4 present_cas_catmull_rom_fast(VertexOut in [[stage_in]],
+                                             texture2d<float> source [[texture(0)]],
+                                             sampler source_sampler [[sampler(0)]],
+                                             constant uint& source_is_linear [[buffer(1)]],
+                                             constant float4& params [[buffer(2)]]) {
+    const float2 dx = dfdx(in.uv);
+    const float2 dy = dfdy(in.uv);
+    const float4 c = sample_catmull_rom_fast(source, source_sampler, in.uv, source_is_linear);
+    const float3 n = sample_catmull_rom_fast(source, source_sampler, in.uv + dy, source_is_linear).rgb;
+    const float3 s = sample_catmull_rom_fast(source, source_sampler, in.uv - dy, source_is_linear).rgb;
+    const float3 w = sample_catmull_rom_fast(source, source_sampler, in.uv - dx, source_is_linear).rgb;
+    const float3 e = sample_catmull_rom_fast(source, source_sampler, in.uv + dx, source_is_linear).rgb;
+    return float4(apply_cas_linear(c.rgb, n, s, w, e, params.x), c.a);
+}
+
+// Intel CMAA2 fullscreen deferred-blend resolve (matches intel_cmaa2_apply.frag).
+inline float3 unpack_intel_hdr(uint value) {
+    const float red   = float(as_type<half>(ushort((value << 4u) & 0x7FF0u)));
+    const float green = float(as_type<half>(ushort((value >> 7u) & 0x7FF0u)));
+    const float blue  = float(as_type<half>(ushort((value >> 17u) & 0x7FE0u)));
+    return float3(red, green, blue);
+}
+
+fragment float4 present_cmaa2_apply(VertexOut in [[stage_in]],
+                                    texture2d<float> source [[texture(0)]],
+                                    texture2d<uint> list_heads [[texture(1)]],
+                                    device const uint2* blend_items [[buffer(3)]],
+                                    constant uint& item_count [[buffer(4)]]) {
+    const uint2 pixel = uint2(in.position.xy);
+    const float4 src = source.read(pixel, 0);
+    uint header = list_heads.read(pixel / 2u, 0).r;
+    const uint quad_offset = (pixel.y & 1u) * 2u + (pixel.x & 1u);
+    float4 total = float4(0.0f);
+    for (int i = 0; i < 32 && header != 0xFFFFFFFFu; ++i) {
+        const uint index = header & ((1u << 26u) - 1u);
+        if (index >= item_count) {
+            break;
+        }
+        const uint2 item = blend_items[index];
+        const uint next_header = item.x;
+        if (((header >> 30u) & 3u) == quad_offset) {
+            const float weight = 0.8f + float((header >> 26u) & 1u);
+            total += float4(unpack_intel_hdr(item.y) * weight, weight);
+        }
+        header = next_header;
+    }
+    return total.a > 0.0f ? float4(total.rgb / total.a, src.a) : src;
 }
 
 inline float lanczos_weight(float x, float a) {
@@ -1537,6 +1692,8 @@ const char* FragmentNameOf(BlitScreen::Filter filter) {
     switch (filter) {
     case BlitScreen::Filter::Cubic:
         return "present_cubic";
+    case BlitScreen::Filter::CatmullRomFast:
+        return "present_catmull_rom_fast";
     case BlitScreen::Filter::Gaussian:
         return "present_gaussian";
     case BlitScreen::Filter::Lanczos:
@@ -1565,6 +1722,14 @@ const char* FragmentNameOf(BlitScreen::Filter filter) {
         return "present_smaa_weights";
     case BlitScreen::Filter::SmaaBlend:
         return "present_smaa_blend";
+    case BlitScreen::Filter::Cas:
+        return "present_cas";
+    case BlitScreen::Filter::CasCubic:
+        return "present_cas_cubic";
+    case BlitScreen::Filter::CasCatmullRomFast:
+        return "present_cas_catmull_rom_fast";
+    case BlitScreen::Filter::Cmaa2Apply:
+        return "present_cmaa2_apply";
     case BlitScreen::Filter::Standard:
         break;
     }
@@ -1581,17 +1746,23 @@ struct FilterChoice {
     f32 c;
 };
 
-FilterChoice ChooseFilter(ScalingFilter setting) {
+FilterChoice ChooseFilter(ScalingFilter setting, f32 cas_strength) {
     using Setting = ScalingFilter;
     using Filter = BlitScreen::Filter;
     switch (setting) {
     case Setting::Bicubic:
     case Setting::CatmullRom:
-    case Setting::CatmullRomFast:
-    case Setting::CasCatmullRom:
-    case Setting::CasCatmullRomFast:
         // Catmull-Rom, the interpolating one, and what "bicubic" means here.
         return {Filter::Cubic, 0.0f, 0.5f};
+    case Setting::CatmullRomFast:
+        return {Filter::CatmullRomFast, 0.0f, 0.0f};
+    case Setting::CasNearest:
+    case Setting::CasBilinear:
+        return {Filter::Cas, cas_strength, 0.0f};
+    case Setting::CasCatmullRom:
+        return {Filter::CasCubic, 0.0f, 0.5f};
+    case Setting::CasCatmullRomFast:
+        return {Filter::CasCatmullRomFast, cas_strength, 0.0f};
     case Setting::Gaussian:
         return {Filter::Gaussian, 0.0f, 0.0f};
     case Setting::Area:
@@ -1730,7 +1901,7 @@ void BlitScreen::EnsureSmaaLuts() {
     }
 }
 
-MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source) {
+MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
     if (source == nullptr) {
         return source;
     }
@@ -1822,7 +1993,8 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source) {
 
     const auto run_pass = [&](MTL::Texture* target, MTL::RenderPipelineState* pipeline,
                               MTL::Texture* tex0, MTL::Texture* tex1, MTL::Texture* tex2,
-                              bool clear, const u32* is_linear) {
+                              bool clear, const u32* is_linear,
+                              const std::array<f32, 4>* params) {
         RenderPassState pass{};
         pass.num_color = 1;
         pass.color[0].texture = target;
@@ -1837,10 +2009,12 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source) {
 
         const u32 linear_value = is_linear != nullptr ? *is_linear : 0u;
         const bool has_linear = is_linear != nullptr;
+        const std::array<f32, 4> params_value = params != nullptr ? *params : std::array<f32, 4>{};
+        const bool has_params = params != nullptr;
 
         scheduler.RequestRenderPass(pass);
         scheduler.Record([pipeline, tex0, tex1, tex2, sampler, crop, width, height, linear_value,
-                          has_linear](CommandContext& context) {
+                          has_linear, params_value, has_params](CommandContext& context) {
             RenderEncoder encoder = context.CurrentRender();
             if (encoder == nullptr) {
                 return;
@@ -1867,6 +2041,10 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source) {
             if (has_linear) {
                 encoder->setFragmentBytes(&linear_value, sizeof(linear_value), 1);
             }
+            if (has_params) {
+                encoder->setFragmentBytes(params_value.data(), params_value.size() * sizeof(f32),
+                                          FILTER_PARAMS_INDEX);
+            }
             encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger{0}, NS::UInteger{3});
         });
         scheduler.RequestOutsideRenderPassOperationContext();
@@ -1875,15 +2053,299 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source) {
     // No decode anywhere in the chain. SMAA runs at source resolution into a
     // target of the source's own format, so the present pass still sees the
     // encoding it would have seen without SMAA and does the decode.
+    const std::array<f32, 4> edge_params{ultra ? 0.05f : 0.1f, 0.0f, 0.0f, 0.0f};
+    const std::array<f32, 4> weight_params{ultra ? 32.0f : 16.0f, ultra ? 16.0f : 8.0f, 0.0f, 0.0f};
     const u32 blend_is_linear = 0u;
-    run_pass(smaa_edges.get(), edge_pipeline, source, nullptr, nullptr, true, nullptr);
+    run_pass(smaa_edges.get(), edge_pipeline, source, nullptr, nullptr, true, nullptr,
+             &edge_params);
     run_pass(smaa_weights.get(), weight_pipeline, smaa_edges.get(), smaa_area_lut.get(),
-             smaa_search_lut.get(), true, nullptr);
+             smaa_search_lut.get(), true, nullptr, &weight_params);
     run_pass(smaa_output.get(), blend_pipeline, source, smaa_weights.get(), nullptr, false,
-             &blend_is_linear);
+             &blend_is_linear, nullptr);
 
     return smaa_output.get();
 }
+
+#ifdef NXEMU_ENABLE_INTEL_CMAA2
+bool BlitScreen::EnsureCmaa2Pipelines() {
+    if (cmaa2_edges_pipeline && cmaa2_args_pipeline && cmaa2_candidates_pipeline) {
+        return true;
+    }
+    if (cmaa2_pipelines_attempted) {
+        return false;
+    }
+    cmaa2_pipelines_attempted = true;
+
+    const auto compile_spv = [this](const char* name, const u32* words,
+                                    size_t word_count) -> Owned<MTL::ComputePipelineState> {
+        try {
+            spirv_cross::CompilerMSL compiler(words, word_count);
+            auto opts = compiler.get_msl_options();
+            opts.platform = device.IsMobile() ? spirv_cross::CompilerMSL::Options::iOS
+                                              : spirv_cross::CompilerMSL::Options::macOS;
+            opts.set_msl_version(3, 1);
+            opts.argument_buffers = false;
+            opts.enable_decoration_binding = true;
+            opts.buffer_size_buffer_index = 8;
+            compiler.set_msl_options(opts);
+
+            const auto bind = [&](u32 binding, u32 msl_buf, u32 msl_tex, u32 msl_samp) {
+                spirv_cross::MSLResourceBinding rb{};
+                rb.stage = spv::ExecutionModelGLCompute;
+                rb.desc_set = 0;
+                rb.binding = binding;
+                rb.msl_buffer = msl_buf;
+                rb.msl_texture = msl_tex;
+                rb.msl_sampler = msl_samp;
+                compiler.add_msl_resource_binding(rb);
+            };
+            bind(1, 0, 1, 0);  // u1: edges R8Uint -> texture(1)
+            bind(2, 2, 0, 0);  // u2: candidates -> buffer(2)
+            bind(3, 3, 0, 0);  // u3: locations -> buffer(3)
+            bind(4, 4, 0, 0);  // u4: blend items -> buffer(4)
+            bind(5, 0, 2, 0);  // u5: heads R32Uint -> texture(2)
+            bind(6, 6, 0, 0);  // u6: control -> buffer(6)
+            bind(7, 7, 0, 0);  // u7: indirect -> buffer(7)
+            bind(8, 0, 0, 0);  // t0: source -> texture(0)
+            bind(12, 0, 0, 0); // s0: point sampler -> sampler(0)
+
+            const std::string msl = compiler.compile();
+            ScopedAutoreleasePool pool;
+            NS::Error* error = nullptr;
+            MTL::CompileOptions* compile_opts = MTL::CompileOptions::alloc()->init();
+            compile_opts->setLanguageVersion(MTL::LanguageVersion3_1);
+            Owned<MTL::Library> lib =
+                Adopt(device.GetDevice()->newLibrary(ToNSString(msl), compile_opts, &error));
+            compile_opts->release();
+            if (!lib) {
+                LOG_ERROR(Render_Metal, "CMAA2 {} MSL library compilation failed: {}", name,
+                          DescribeError(error));
+                return {};
+            }
+            MTL4::ComputePipelineDescriptor* desc =
+                MTL4::ComputePipelineDescriptor::alloc()->init();
+            desc->setComputeFunctionDescriptor(MakeFunctionDescriptor(lib.get(), "main0"));
+            Owned<MTL::ComputePipelineState> pipeline =
+                device.NewComputePipelineState(desc, &error);
+            desc->release();
+            if (!pipeline) {
+                LOG_ERROR(Render_Metal, "CMAA2 {} compute pipeline failed: {}", name,
+                          DescribeError(error));
+            }
+            return pipeline;
+        } catch (const std::exception& e) {
+            LOG_ERROR(Render_Metal, "CMAA2 {} SPIR-V translation failed: {}", name, e.what());
+            return {};
+        }
+    };
+
+    cmaa2_edges_pipeline =
+        compile_spv("edges", INTEL_CMAA2_EDGES_SPV, std::size(INTEL_CMAA2_EDGES_SPV));
+    cmaa2_args_pipeline =
+        compile_spv("args", INTEL_CMAA2_ARGS_SPV, std::size(INTEL_CMAA2_ARGS_SPV));
+    cmaa2_candidates_pipeline = compile_spv("candidates", INTEL_CMAA2_CANDIDATES_SPV,
+                                            std::size(INTEL_CMAA2_CANDIDATES_SPV));
+    if (cmaa2_edges_pipeline && cmaa2_args_pipeline && cmaa2_candidates_pipeline) {
+        LOG_INFO(Render_Metal, "Intel CMAA2 Metal compute pipelines ready");
+        return true;
+    }
+    return false;
+}
+
+MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
+    if (source == nullptr) {
+        return source;
+    }
+    const u32 width = static_cast<u32>(source->width());
+    const u32 height = static_cast<u32>(source->height());
+    const MTL::PixelFormat format = source->pixelFormat();
+    // Intel packs candidate coordinates as (x << 18) | y, with 14 bits for y.
+    if (width == 0 || height == 0 || width > 16384 || height > 16384) {
+        return source;
+    }
+    if (!EnsureCmaa2Pipelines()) {
+        return source;
+    }
+    MTL::RenderPipelineState* apply_pipeline = GetPipeline(format, Filter::Cmaa2Apply);
+    if (apply_pipeline == nullptr) {
+        return source;
+    }
+
+    const auto ceil_div = [](u32 a, u32 b) { return (a + b - 1u) / b; };
+    const u64 pixels = static_cast<u64>(width) * height;
+    const u32 candidate_bytes = static_cast<u32>(std::max<u64>(1, pixels / 4) * sizeof(u32));
+    constexpr u32 location_bytes = 16u;
+    const u32 item_bytes = static_cast<u32>(std::max<u64>(1, pixels / 2) * 2 * sizeof(u32));
+
+    if (!cmaa2_output || !cmaa2_edges || !cmaa2_heads || cmaa2_width != width ||
+        cmaa2_height != height || cmaa2_format != format) {
+        ScopedAutoreleasePool pool;
+        const auto keep_tex = [this](Owned<MTL::Texture>& tex) {
+            if (tex) {
+                scheduler.KeepAlive(tex.get(), tex.get());
+                tex = {};
+            }
+        };
+        const auto keep_buf = [this](Owned<MTL::Buffer>& buf) {
+            if (buf) {
+                scheduler.KeepAlive(buf.get(), buf.get());
+                buf = {};
+            }
+        };
+        keep_tex(cmaa2_edges);
+        keep_tex(cmaa2_heads);
+        keep_tex(cmaa2_output);
+        keep_buf(cmaa2_candidates);
+        keep_buf(cmaa2_locations);
+        keep_buf(cmaa2_items);
+        keep_buf(cmaa2_control);
+        keep_buf(cmaa2_indirect);
+
+        const auto make_tex = [this](u32 w, u32 h, MTL::PixelFormat fmt, MTL::TextureUsage usage,
+                                     const char* label) -> Owned<MTL::Texture> {
+            MTL::TextureDescriptor* desc = MTL::TextureDescriptor::alloc()->init();
+            desc->setTextureType(MTL::TextureType2D);
+            desc->setPixelFormat(fmt);
+            desc->setWidth(w);
+            desc->setHeight(h);
+            desc->setMipmapLevelCount(1);
+            desc->setUsage(usage);
+            desc->setStorageMode(MTL::StorageModePrivate);
+            Owned<MTL::Texture> tex = Adopt(device.GetDevice()->newTexture(desc));
+            desc->release();
+            if (tex) {
+                tex->setLabel(ToNSString(label));
+                device.AddResidentAllocation(tex.get());
+            }
+            return tex;
+        };
+        const auto make_buf = [this](u32 size, MTL::ResourceOptions opts,
+                                     const char* label) -> Owned<MTL::Buffer> {
+            Owned<MTL::Buffer> buf = Adopt(device.GetDevice()->newBuffer(size, opts));
+            if (buf) {
+                buf->setLabel(ToNSString(label));
+                device.AddResidentAllocation(buf.get());
+            }
+            return buf;
+        };
+
+        cmaa2_edges = make_tex(ceil_div(width, 2u), height, MTL::PixelFormatR8Uint,
+                               MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite,
+                               "nxemu CMAA2 edges");
+        cmaa2_heads = make_tex(ceil_div(width, 2u), ceil_div(height, 2u), MTL::PixelFormatR32Uint,
+                               MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite |
+                                   MTL::TextureUsageShaderAtomic,
+                               "nxemu CMAA2 heads");
+        cmaa2_output = make_tex(width, height, format,
+                                MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead,
+                                "nxemu CMAA2 output");
+        cmaa2_candidates = make_buf(candidate_bytes, MTL::ResourceStorageModePrivate,
+                                    "nxemu CMAA2 candidates");
+        cmaa2_locations = make_buf(location_bytes, MTL::ResourceStorageModePrivate,
+                                   "nxemu CMAA2 locations");
+        cmaa2_items = make_buf(item_bytes, MTL::ResourceStorageModePrivate, "nxemu CMAA2 items");
+        cmaa2_control = make_buf(64u, MTL::ResourceStorageModeShared, "nxemu CMAA2 control");
+        cmaa2_indirect = make_buf(16u, MTL::ResourceStorageModePrivate, "nxemu CMAA2 indirect");
+        device.CommitResidency();
+
+        if (!cmaa2_edges || !cmaa2_heads || !cmaa2_output || !cmaa2_candidates ||
+            !cmaa2_locations || !cmaa2_items || !cmaa2_control || !cmaa2_indirect) {
+            LOG_ERROR(Render_Metal, "Failed to allocate {}x{} CMAA2 intermediates", width, height);
+            cmaa2_width = cmaa2_height = 0;
+            cmaa2_format = MTL::PixelFormatInvalid;
+            return source;
+        }
+        std::memset(cmaa2_control->contents(), 0, 64u);
+        cmaa2_width = width;
+        cmaa2_height = height;
+        cmaa2_format = format;
+        cmaa2_candidate_bytes = candidate_bytes;
+        cmaa2_item_bytes = item_bytes;
+    }
+
+    MTL::ComputePipelineState* const edges_pso = cmaa2_edges_pipeline.get();
+    MTL::ComputePipelineState* const args_pso = cmaa2_args_pipeline.get();
+    MTL::ComputePipelineState* const candidates_pso = cmaa2_candidates_pipeline.get();
+    MTL::Texture* const edges_tex = cmaa2_edges.get();
+    MTL::Texture* const heads_tex = cmaa2_heads.get();
+    MTL::Texture* const output_tex = cmaa2_output.get();
+    MTL::Buffer* const candidates_buf = cmaa2_candidates.get();
+    MTL::Buffer* const locations_buf = cmaa2_locations.get();
+    MTL::Buffer* const items_buf = cmaa2_items.get();
+    MTL::Buffer* const control_buf = cmaa2_control.get();
+    MTL::Buffer* const indirect_buf = cmaa2_indirect.get();
+    MTL::SamplerState* const nearest_samp = sampler_nearest.get();
+    const std::array<u32, 9> buffer_sizes{
+        0u, 0u, cmaa2_candidate_bytes, location_bytes, cmaa2_item_bytes, 0u, 64u, 16u, 0u};
+    const u32 edge_groups_x = ceil_div(width, 28u);
+    const u32 edge_groups_y = ceil_div(height, 28u);
+
+    scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.Record([=](CommandContext& context) {
+        ComputeEncoder encoder = context.RequestCompute();
+        if (encoder == nullptr) {
+            return;
+        }
+        encoder->setBytes(buffer_sizes.data(), buffer_sizes.size() * sizeof(u32), 8);
+        encoder->setBuffer(candidates_buf, 0, 2);
+        encoder->setBuffer(locations_buf, 0, 3);
+        encoder->setBuffer(items_buf, 0, 4);
+        encoder->setBuffer(control_buf, 0, 6);
+        encoder->setBuffer(indirect_buf, 0, 7);
+        encoder->setTexture(source, 0);
+        encoder->setTexture(edges_tex, 1);
+        encoder->setTexture(heads_tex, 2);
+        encoder->setSamplerState(nearest_samp, 0);
+
+        encoder->setComputePipelineState(edges_pso);
+        encoder->dispatchThreadgroups(MTL::Size::Make(edge_groups_x, edge_groups_y, 1),
+                                      MTL::Size::Make(16, 16, 1));
+        encoder->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch);
+
+        encoder->setComputePipelineState(args_pso);
+        encoder->dispatchThreadgroups(MTL::Size::Make(2, 1, 1), MTL::Size::Make(1, 1, 1));
+        encoder->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch);
+
+        encoder->setComputePipelineState(candidates_pso);
+        encoder->dispatchThreadgroups(indirect_buf, 0, MTL::Size::Make(128, 1, 1));
+    });
+
+    RenderPassState pass{};
+    pass.num_color = 1;
+    pass.color[0].texture = output_tex;
+    pass.color[0].load_action = LoadAction::DontCare;
+    pass.color[0].store_action = StoreAction::Store;
+    pass.render_area_width = width;
+    pass.render_area_height = height;
+
+    const std::array<f32, 4> crop{0.0f, 0.0f, 1.0f, 1.0f};
+    const u32 item_count = cmaa2_item_bytes / (2u * sizeof(u32));
+
+    scheduler.NotifyRenderPassOpened(pass);
+    scheduler.Record([=](CommandContext& context) {
+        RenderEncoder encoder = context.RequestRender(pass);
+        if (encoder == nullptr) {
+            return;
+        }
+        MTL::Viewport viewport{};
+        viewport.width = static_cast<double>(width);
+        viewport.height = static_cast<double>(height);
+        viewport.znear = 0.0;
+        viewport.zfar = 1.0;
+        encoder->setViewport(viewport);
+        encoder->setRenderPipelineState(apply_pipeline);
+        encoder->setCullMode(MTL::CullModeNone);
+        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(f32), CROP_BUFFER_INDEX);
+        encoder->setFragmentTexture(source, 0);
+        encoder->setFragmentTexture(heads_tex, 1);
+        encoder->setFragmentBuffer(items_buf, 0, 3);
+        encoder->setFragmentBytes(&item_count, sizeof(item_count), 4);
+        encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger{0}, NS::UInteger{3});
+    });
+
+    return output_tex;
+}
+#endif
 
 MTL::Texture* BlitScreen::MetalFxUpscale(MTL::Texture* source, u32 target_width,
                                          u32 target_height, f32 crop_left, f32 crop_top,
@@ -2121,8 +2583,104 @@ MTL::Texture* BlitScreen::FsrUpscale(MTL::Texture* source, u32 target_width, u32
     return fsr_texture.get();
 }
 
-MTL::Texture* BlitScreen::AntiAlias(MTL::Texture* source) {
-    if (GetAntiAliasing() != AntiAliasing::Fxaa) {
+MTL::Texture* BlitScreen::AreaDownscale(MTL::Texture* source, u32 target_width, u32 target_height,
+                                        f32 crop_left, f32 crop_top, f32 crop_right,
+                                        f32 crop_bottom) {
+    if (source == nullptr || target_width == 0 || target_height == 0) {
+        return source;
+    }
+
+    constexpr MTL::PixelFormat DOWNSCALE_FORMAT = MTL::PixelFormatRGB10A2Unorm;
+    if (!downscale_texture || downscale_width != target_width ||
+        downscale_height != target_height) {
+        ScopedAutoreleasePool pool;
+        MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::alloc()->init();
+        descriptor->setTextureType(MTL::TextureType2D);
+        descriptor->setPixelFormat(DOWNSCALE_FORMAT);
+        descriptor->setWidth(target_width);
+        descriptor->setHeight(target_height);
+        descriptor->setMipmapLevelCount(1);
+        descriptor->setUsage(MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead);
+        descriptor->setStorageMode(MTL::StorageModePrivate);
+        if (downscale_texture) {
+            scheduler.KeepAlive(downscale_texture.get(), downscale_texture.get());
+        }
+        downscale_texture = Adopt(device.GetDevice()->newTexture(descriptor));
+        descriptor->release();
+        if (downscale_texture) {
+            device.AddResidentAllocation(downscale_texture.get());
+            device.CommitResidency();
+        }
+        if (!downscale_texture) {
+            LOG_ERROR(Render_Metal, "Failed to allocate the {}x{} Area downscale target",
+                      target_width, target_height);
+            downscale_width = downscale_height = 0;
+            return source;
+        }
+        downscale_texture->setLabel(MTLSTR("nxemu Area downscale"));
+        downscale_width = target_width;
+        downscale_height = target_height;
+    }
+
+    MTL::RenderPipelineState* pipeline = GetPipeline(DOWNSCALE_FORMAT, Filter::Area);
+    if (pipeline == nullptr) {
+        return source;
+    }
+
+    RenderPassState pass{};
+    pass.num_color = 1;
+    pass.color[0].texture = downscale_texture.get();
+    pass.color[0].load_action = LoadAction::DontCare;
+    pass.color[0].store_action = StoreAction::Store;
+    pass.render_area_width = target_width;
+    pass.render_area_height = target_height;
+
+    const std::array<f32, 4> crop{crop_left, crop_top, crop_right, crop_bottom};
+    const u32 source_is_linear = IsSrgbFormat(source->pixelFormat()) ? 0u : 1u;
+    const f32 cropped_width =
+        std::abs(crop_right - crop_left) * static_cast<f32>(source->width());
+    const f32 cropped_height =
+        std::abs(crop_bottom - crop_top) * static_cast<f32>(source->height());
+    const std::array<f32, 4> params{
+        0.0f,
+        0.0f,
+        cropped_width / static_cast<f32>(target_width),
+        cropped_height / static_cast<f32>(target_height),
+    };
+    MTL::SamplerState* sampler = sampler_linear.get();
+    MTL::Texture* const input = source;
+
+    scheduler.RequestRenderPass(pass);
+    scheduler.Record([pipeline, input, sampler, crop, params, source_is_linear, target_width,
+                      target_height](CommandContext& context) {
+        RenderEncoder encoder = context.CurrentRender();
+        if (encoder == nullptr) {
+            return;
+        }
+        context.InvalidateRenderCache();
+        MTL::Viewport viewport{};
+        viewport.width = static_cast<double>(target_width);
+        viewport.height = static_cast<double>(target_height);
+        viewport.znear = 0.0;
+        viewport.zfar = 1.0;
+        encoder->setViewport(viewport);
+        encoder->setRenderPipelineState(pipeline);
+        encoder->setCullMode(MTL::CullModeNone);
+        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(f32), CROP_BUFFER_INDEX);
+        encoder->setFragmentTexture(input, SOURCE_TEXTURE_INDEX);
+        encoder->setFragmentSamplerState(sampler, SOURCE_SAMPLER_INDEX);
+        encoder->setFragmentBytes(&source_is_linear, sizeof(source_is_linear),
+                                  SOURCE_IS_LINEAR_INDEX);
+        encoder->setFragmentBytes(params.data(), params.size() * sizeof(f32), FILTER_PARAMS_INDEX);
+        encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger{0}, NS::UInteger{3});
+    });
+    scheduler.RequestOutsideRenderPassOperationContext();
+
+    return downscale_texture.get();
+}
+
+MTL::Texture* BlitScreen::FxaaAntiAlias(MTL::Texture* source) {
+    if (source == nullptr) {
         return source;
     }
 
@@ -2270,15 +2828,46 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
     // Overlay layers and applet captures use a plain bilinear blit.
     FilterChoice choice{Filter::Standard, 0.0f, 0.0f};
     bool already_linear = false;
+    const f32 cas_strength =
+        SharpeningStrength::FromPercent(videoSettings.cas_sharpening_slider).CasUniform();
 
     if (run_post) {
         // Before scaling and at source resolution, that's where an edge filter
         // still has the geometry it's trying to reconstruct.
-        source = AntiAlias(source);
-        if (GetAntiAliasing() == AntiAliasing::Smaa) {
-            source = SmaaAntiAlias(source);
+        const AntiAliasing aa = GetAntiAliasing();
+#ifdef NXEMU_ENABLE_INTEL_CMAA2
+        if (aa == AntiAliasing::Cmaa2Intel) {
+            MTL::Texture* const cmaa2_out = Cmaa2AntiAlias(source);
+            // Fall back to FXAA if CMAA2 fails (matching Vulkan's Layer::ConfigureAntiAliasing).
+            source = cmaa2_out != source ? cmaa2_out : FxaaAntiAlias(source);
+        } else
+#endif
+        if (aa == AntiAliasing::Fxaa) {
+            source = FxaaAntiAlias(source);
+        } else if (aa == AntiAliasing::Smaa || aa == AntiAliasing::SmaaHigh) {
+            source = SmaaAntiAlias(source, aa == AntiAliasing::Smaa);
         }
-        choice = ChooseFilter(setting);
+        choice = ChooseFilter(setting, cas_strength);
+        if (resolved_scale.mode != PresentScaleMode::Upscale &&
+            GetPresentSharpening(videoSettings.scaling_filter, videoSettings.cas_sharpening_slider,
+                                 videoSettings.fsr_sharpening_slider) == PresentSharpening::Cas) {
+            if (resolved_scale.mode == PresentScaleMode::Downscale &&
+                setting == ScalingFilter::Area) {
+                MTL::Texture* const reduced = AreaDownscale(
+                    source, draw_width, draw_height, crop_left, crop_top, crop_right, crop_bottom);
+                if (reduced != source) {
+                    source = reduced;
+                    already_linear = true;
+                    crop_left = 0.0f;
+                    crop_top = 0.0f;
+                    crop_right = 1.0f;
+                    crop_bottom = 1.0f;
+                    choice = {Filter::Cas, cas_strength, 0.0f};
+                }
+            } else {
+                choice = {Filter::Cas, cas_strength, 0.0f};
+            }
+        }
     }
 
     // MetalFx is a scaling filter like any other and not a separate toggle, so
@@ -2299,7 +2888,7 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
         // Already at display resolution either way. After a successful upscale
         // there's nothing left to resample, and after a declined one there's no
         // MetalFX pass to run.
-        choice = ChooseFilter(ScalingFilter::Bilinear);
+        choice = ChooseFilter(ScalingFilter::Bilinear, 0.0f);
     }
 
     // FSR:
@@ -2352,8 +2941,9 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
     // wants its centre tap filtered.
     const bool nearest = setting == ScalingFilter::NearestNeighbor ||
                          setting == ScalingFilter::CasNearest ||
-                         choice.filter == Filter::Cubic || choice.filter == Filter::Lanczos ||
-                         choice.filter == Filter::Gaussian || choice.filter == Filter::Mmpx;
+                         choice.filter == Filter::Cubic || choice.filter == Filter::CasCubic ||
+                         choice.filter == Filter::Lanczos || choice.filter == Filter::Gaussian ||
+                         choice.filter == Filter::Mmpx;
     MTL::SamplerState* sampler =
         nearest ? sampler_nearest.get() : sampler_linear.get();
 
@@ -2367,7 +2957,9 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
     const std::array<f32, 4> filter_params{
         choice.b,
         choice.c,
-        draw_width > 0 ? cropped_width / static_cast<f32>(draw_width) : 1.0f,
+        choice.filter == Filter::CasCubic
+            ? cas_strength
+            : (draw_width > 0 ? cropped_width / static_cast<f32>(draw_width) : 1.0f),
         draw_height > 0 ? cropped_height / static_cast<f32>(draw_height) : 1.0f,
     };
 

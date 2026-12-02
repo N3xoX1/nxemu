@@ -226,7 +226,9 @@ void GeneralDialog::FillLists()
     choices.push_back(Numbered(Tr("None"), static_cast<int>(AntiAliasing::None), {}));
     choices.push_back(Numbered("FXAA", static_cast<int>(AntiAliasing::Fxaa), {}));
 #ifdef NXEMU_ENABLE_INTEL_CMAA2
-    if (settings.GetInt(NXVideoSetting::GraphicsAPI) == static_cast<int>(RendererBackend::Vulkan))
+    const int graphics_api = settings.GetInt(NXVideoSetting::GraphicsAPI);
+    if (graphics_api == static_cast<int>(RendererBackend::Vulkan) ||
+        graphics_api == static_cast<int>(RendererBackend::Metal))
     {
         choices.push_back(Numbered("CMAA2", static_cast<int>(AntiAliasing::Cmaa2Intel), {}));
     }

@@ -58,11 +58,12 @@ int main() {
         Require(ScalingFilterFromString(ScalingFilterToString(profile)) == profile);
         Require(ManualFilterForProfile(profile) == (profile == ScalingFilter::AutoQuality
             ? ScalingFilter::Fsr : ScalingFilter::Bilinear));
-        for (const auto backend : {RendererBackend::OpenGL, RendererBackend::Vulkan}) {
+        for (const auto backend : {RendererBackend::OpenGL, RendererBackend::Vulkan, RendererBackend::Metal}) {
             for (const bool compiled : {false, true}) {
                 for (const auto saved_aa : {AntiAliasing::None, AntiAliasing::Smaa, AntiAliasing::Fxaa}) {
+                    const bool supports_cmaa2 = backend == RendererBackend::Vulkan || backend == RendererBackend::Metal;
                     const auto expected = profile == ScalingFilter::AutoPerformance ? AntiAliasing::None :
-                        compiled && backend == RendererBackend::Vulkan ? AntiAliasing::Cmaa2Intel : AntiAliasing::Fxaa;
+                        compiled && supports_cmaa2 ? AntiAliasing::Cmaa2Intel : AntiAliasing::Fxaa;
                     Require(ProfileAntiAliasing(profile, backend, saved_aa, compiled) == expected);
                     videoSettings.scaling_filter = profile;
                     videoSettings.renderer_backend = backend;

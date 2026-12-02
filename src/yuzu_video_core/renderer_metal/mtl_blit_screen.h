@@ -73,6 +73,14 @@ public:
         SmaaWeights,
         SmaaBlend,
         Fxaa,
+        /// FidelityFX CAS sharpening over sampled (Nearest/Bilinear/Native) or
+        /// cubic (Catmull-Rom) reconstruction, plus 5-tap Catmull-Rom Fast.
+        Cas,
+        CasCubic,
+        CatmullRomFast,
+        CasCatmullRomFast,
+        /// Fullscreen resolve for Intel CMAA2's deferred blend linked lists.
+        Cmaa2Apply,
     };
 
 private:
@@ -80,7 +88,14 @@ private:
     /// untouched if the LUTs or targets can't be allocated. Runs at source
     /// resolution before any scaling filter, SMAA rebuilds edges from the
     /// geometry that made them.
-    [[nodiscard]] MTL::Texture* SmaaAntiAlias(MTL::Texture* source);
+    [[nodiscard]] MTL::Texture* SmaaAntiAlias(MTL::Texture* source, bool ultra);
+
+#ifdef NXEMU_ENABLE_INTEL_CMAA2
+    /// Runs Intel CMAA2's compute passes and fullscreen resolve pass, returning
+    /// the antialiased texture or @p source untouched if unavailable.
+    [[nodiscard]] MTL::Texture* Cmaa2AntiAlias(MTL::Texture* source);
+    bool EnsureCmaa2Pipelines();
+#endif
 
     /// Uploads the SMAA area and search lookup textures. Both are compile-time
     /// constant data so this only runs once.
@@ -103,10 +118,16 @@ private:
                                            u32 target_height, f32 crop_left, f32 crop_top,
                                            f32 crop_right, f32 crop_bottom);
 
-    /// Runs the FXAA pass and returns what the present pass should sample. That
-    /// is the source itself when FXAA is off or its target can't be allocated,
-    /// so the caller needs no branch. SMAA has its own entry point.
-    [[nodiscard]] MTL::Texture* AntiAlias(MTL::Texture* source);
+    /// Runs Area downscaling into a linear output-sized intermediate so CAS can
+    /// sharpen the reduced image rather than the high-resolution source texels.
+    [[nodiscard]] MTL::Texture* AreaDownscale(MTL::Texture* source, u32 target_width,
+                                              u32 target_height, f32 crop_left, f32 crop_top,
+                                              f32 crop_right, f32 crop_bottom);
+
+    /// Runs the FXAA pass unconditionally and returns the antialiased texture,
+    /// or @p source untouched if its target can't be allocated. Used both when
+    /// FXAA is selected and as fallback when CMAA2 is unavailable.
+    [[nodiscard]] MTL::Texture* FxaaAntiAlias(MTL::Texture* source);
 
     /// Builds (or returns) the pipeline for a target format, filter and blend
     /// mode. Null if it couldn't be created, and the caller falls back rather
@@ -133,6 +154,11 @@ private:
     u32 fsr_width{};
     u32 fsr_height{};
 
+    /// Output-sized linear intermediate for Area downscale followed by CAS.
+    Owned<MTL::Texture> downscale_texture;
+    u32 downscale_width{};
+    u32 downscale_height{};
+
     /// MetalFX spatial upscale, built through the Metal 4 compiler.
     Owned<MTL4FX::SpatialScaler> metalfx_scaler_mtl4;
     Owned<MTL::Texture> metalfx_output;
@@ -157,6 +183,26 @@ private:
     u32 aa_width{};
     u32 aa_height{};
     MTL::PixelFormat aa_format{MTL::PixelFormatInvalid};
+
+#ifdef NXEMU_ENABLE_INTEL_CMAA2
+    Owned<MTL::ComputePipelineState> cmaa2_edges_pipeline;
+    Owned<MTL::ComputePipelineState> cmaa2_args_pipeline;
+    Owned<MTL::ComputePipelineState> cmaa2_candidates_pipeline;
+    bool cmaa2_pipelines_attempted{};
+    Owned<MTL::Texture> cmaa2_edges;
+    Owned<MTL::Texture> cmaa2_heads;
+    Owned<MTL::Texture> cmaa2_output;
+    Owned<MTL::Buffer> cmaa2_candidates;
+    Owned<MTL::Buffer> cmaa2_locations;
+    Owned<MTL::Buffer> cmaa2_items;
+    Owned<MTL::Buffer> cmaa2_control;
+    Owned<MTL::Buffer> cmaa2_indirect;
+    u32 cmaa2_width{};
+    u32 cmaa2_height{};
+    u32 cmaa2_candidate_bytes{};
+    u32 cmaa2_item_bytes{};
+    MTL::PixelFormat cmaa2_format{MTL::PixelFormatInvalid};
+#endif
 };
 
 } // namespace Metal

@@ -38,6 +38,12 @@ int main() {
     Require(ProfileAntiAliasing(ScalingFilter::AutoQuality, RendererBackend::Vulkan,
                                 AntiAliasing::None, true) == AntiAliasing::Cmaa2Intel,
             "AutoQuality on Vulkan with CMAA2 must use CMAA2");
+    Require(ProfileAntiAliasing(ScalingFilter::AutoQuality, RendererBackend::Metal,
+                                AntiAliasing::None, true) == AntiAliasing::Cmaa2Intel,
+            "AutoQuality on Metal with CMAA2 must use CMAA2");
+    Require(ProfileAntiAliasing(ScalingFilter::AutoQuality, RendererBackend::Metal,
+                                AntiAliasing::None, false) == AntiAliasing::Fxaa,
+            "AutoQuality on Metal without CMAA2 must fall back to FXAA");
 
     // Default profile heuristic: desktop + capable discrete GPU -> Balanced.
     Require(DefaultPresentationProfile(CapableDesktopDiscrete()) == ScalingFilter::AutoQuality,
