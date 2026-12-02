@@ -181,6 +181,10 @@ struct Esr
     {
         return raw >> 26;
     }
+    bool IsInstructionAbort() const
+    {
+        return Ec() == 0x20 || Ec() == 0x21 || Ec() == 0x22;
+    }
     bool IsDataAbort() const
     {
         return Ec() == 0x24 || Ec() == 0x25;
@@ -539,7 +543,12 @@ void ArmNce::ExitGuestSignalHandler(int sig, siginfo_t * info, void * raw_contex
     GuestContext * guest_ctx = params != nullptr ? static_cast<GuestContext *>(params->native_context) : nullptr;
     ArmNce * nce = guest_ctx != nullptr ? guest_ctx->parent : nullptr;
 
-    if (nce == nullptr || !nce->IsGuestAddress(mc->__ss.__pc))
+    const bool pc_in_guest = nce != nullptr && nce->IsGuestAddress(mc->__ss.__pc);
+    const bool guest_insn_abort = !pc_in_guest && nce != nullptr &&
+                                  (sig == SIGSEGV || sig == SIGBUS) &&
+                                  Esr{mc->__es.__esr}.IsInstructionAbort() &&
+                                  nce->IsGuestAddress(mc->__ss.__sp);
+    if (!pc_in_guest && !guest_insn_abort)
     {
         // Host code.
         switch (sig)
@@ -553,7 +562,8 @@ void ArmNce::ExitGuestSignalHandler(int sig, siginfo_t * info, void * raw_contex
         }
     }
 
-    if ((sig == SIGBUS || sig == SIGSEGV || sig == SIGTRAP) && HandleGuestFault(*nce, sig, info, raw_context))
+    if (pc_in_guest && (sig == SIGBUS || sig == SIGSEGV || sig == SIGTRAP) &&
+        HandleGuestFault(*nce, sig, info, raw_context))
     {
         // Runtime atomic fallback instructions must redo translation after protection changes.
         mc->__ss.__pc = nce->m_running_thread->GetOwnerProcess()->GetNceRestartPc(mc->__ss.__pc);
