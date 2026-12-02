@@ -21,6 +21,7 @@
 #include "yuzu_video_core/renderer_vulkan/descriptor_limits.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
+#include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/texture_cache/types.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 
@@ -429,6 +430,10 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
             if (!has_prev || image_view_id != prev_view_id || sampler_id != prev_sampler_id) {
                 ImageView& image_view{texture_cache.GetImageView(image_view_id)};
                 prev_vk_image_view = image_view.Handle(desc.type);
+                if (desc.samples_from_binding) [[unlikely]] {
+                    VideoCommon::CheckQueriedTextureSamples(
+                        desc.is_multisample, static_cast<u32>(image_view.Samples()));
+                }
                 const Sampler& sampler{texture_cache.GetSampler(sampler_id)};
                 const bool use_fallback_sampler{sampler.HasAddedAnisotropy() &&
                                                 !image_view.SupportsAnisotropy()};

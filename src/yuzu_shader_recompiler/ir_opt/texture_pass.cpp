@@ -1568,6 +1568,31 @@ std::optional<TextureType> AgreedSiblingTextureType(const TextureInstVector& ins
     return sibling_type;
 }
 
+// True when the shader only asks the size or sample count of this texture, through a handle
+// fixed at compile time. Any other access, including a LOD query, would be invalid on a
+// multisampled descriptor.
+bool OnlyQueried(const TextureInstVector& instructions, const TextureInst& query) {
+    // An indexed handle selects its texture at run time; the base entry tells nothing.
+    if (!SameStaticHandle(query.cbuf, query.cbuf) || !query.cbuf.array_index.IsEmpty()) {
+        return false;
+    }
+    for (const TextureInst& other : instructions) {
+        if (other.inst == query.inst || !SameStaticHandle(query.cbuf, other.cbuf)) {
+            continue;
+        }
+        const IR::Opcode bound{IndexedInstruction(*other.inst)};
+        const IR::Opcode opcode{bound != IR::Opcode::Void ? bound : other.inst->GetOpcode()};
+        if (opcode != IR::Opcode::ImageQueryDimensions && opcode != IR::Opcode::ImageQuerySamples) {
+            return false;
+        }
+    }
+    return true;
+}
+
+u32 ReadTextureSamples(Environment& env, const ConstBufferAddr& cbuf) {
+    return env.ReadTextureQuery(TextureQuerySource(cbuf), TextureQueryKind::Samples);
+}
+
 TexturePixelFormat ReadTexturePixelFormat(Environment& env, const ConstBufferAddr& cbuf) {
     return static_cast<TexturePixelFormat>(env.ReadTextureQuery(TextureQuerySource(cbuf), TextureQueryKind::Format));
 }
@@ -1664,6 +1689,7 @@ public:
         })};
         // TODO: Read this from TIC
         texture_descriptors[index].is_multisample |= desc.is_multisample;
+        texture_descriptors[index].samples_from_binding |= desc.samples_from_binding;
         return index;
     }
 
@@ -1869,6 +1895,7 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
         const u32 stride{cbuf.stride != 0 ? cbuf.stride : DESCRIPTOR_SIZE};
         auto flags{inst->Flags<IR::TextureInstInfo>()};
         bool is_multisample{false};
+        bool samples_from_binding{false};
         switch (inst->GetOpcode()) {
         case IR::Opcode::ImageQueryDimensions:
         case IR::Opcode::ImageQuerySamples:
@@ -1880,6 +1907,14 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
                 flags.type.Assign(ReadTextureType(env, cbuf));
             }
             inst->SetFlags(flags);
+            // A sample count query alone (no fetch to tell) asks the bound texture whether
+            // it is multisampled, so the query does not always answer one.
+            if (inst->GetOpcode() == IR::Opcode::ImageQuerySamples &&
+                (flags.type == TextureType::Color2D || flags.type == TextureType::ColorArray2D) &&
+                OnlyQueried(to_replace, texture_inst)) {
+                is_multisample = ReadTextureSamples(env, cbuf) > 1;
+                samples_from_binding = true;
+            }
             break;
         case IR::Opcode::ImageSampleImplicitLod:
             if (flags.type != TextureType::Color2D || cbuf.is_direct) {
@@ -2008,6 +2043,7 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
                     .secondary_mask = cbuf.secondary_mask,
                     .extra_terms = cbuf.extra_terms,
                     .sources = texture_inst.sources,
+                    .samples_from_binding = samples_from_binding,
                 });
             }
             break;

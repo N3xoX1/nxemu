@@ -823,8 +823,13 @@ Id EmitImageQueryDimensions(EmitContext& ctx, IR::Inst* inst, const IR::Value& i
     const Id image{TextureImage(ctx, info, index)};
     const Id zero{ctx.u32_zero_value};
     const bool skip_mips{skip_mips_val.U1()};
-    const auto mips{[&] { return skip_mips ? zero : ctx.OpImageQueryLevels(ctx.U32[1], image); }};
     const bool is_msaa{IsTextureMsaa(ctx, info)};
+    // A multisampled image has one level, and SPIR-V does not allow querying it.
+    const auto mips{[&] {
+        return skip_mips ? zero
+               : is_msaa ? ctx.Const(1U)
+                         : ctx.OpImageQueryLevels(ctx.U32[1], image);
+    }};
     const bool uses_lod{!is_msaa && info.type != TextureType::Buffer};
     const auto query{[&](Id type) {
         return uses_lod ? ctx.OpImageQuerySizeLod(type, image, lod)

@@ -33,6 +33,7 @@
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/settings.h"
 #include "video_settings.h"
+#include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
@@ -3122,6 +3123,9 @@ bool RasterizerMetal::ConfigureComputeResources(
                     desc_rescaled |= m_texture_cache.IsRescaling(view);
                 }
                 texture_id = view.ResourceId(desc.type, desc.is_multisample);
+                if (desc.samples_from_binding) [[unlikely]] {
+                    VideoCommon::CheckQueriedTextureSamples(desc.is_multisample, view.Samples());
+                }
                 sampler = sampler_state.ResourceId(SamplerFor(sampler_state, view));
             }
             if (texture_id == 0) {
@@ -4035,6 +4039,9 @@ void RasterizerMetal::ConfigureGraphicsResources(
                         }
                         any_volume_copy |= view.HasVolumeCopy();
                         const u64 resolved_id = view.ResourceId(desc.type, desc.is_multisample);
+                        if (desc.samples_from_binding) [[unlikely]] {
+                            VideoCommon::CheckQueriedTextureSamples(desc.is_multisample, view.Samples());
+                        }
                         if (resolved_id != 0) {
                             texture_id = resolved_id;
                             sampler_id_value =
@@ -4122,6 +4129,9 @@ void RasterizerMetal::ConfigureGraphicsResources(
                         any_volume_copy |= view.HasVolumeCopy();
                     }
                     const u64 resolved_id = view.ResourceId(desc.type, desc.is_multisample);
+                    if (desc.samples_from_binding) [[unlikely]] {
+                        VideoCommon::CheckQueriedTextureSamples(desc.is_multisample, view.Samples());
+                    }
                     if (resolved_id != 0) {
                         texture_id = resolved_id;
                         sampler_id_value =

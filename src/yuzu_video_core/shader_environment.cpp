@@ -108,6 +108,31 @@ u32 FileEnvironment::CbufSizeMask() const noexcept {
     return CbufSizeQueryMask(cbuf_values);
 }
 
+// Unlike NumSamples, an unknown mode is not fatal: the shader then sees one sample.
+static u32 ConvertTextureSamples(const std::optional<Tegra::Texture::TICEntry>& entry) {
+    if (!entry) {
+        return 1;
+    }
+    switch (entry->msaa_mode) {
+    case Tegra::Texture::MsaaMode::Msaa2x1:
+    case Tegra::Texture::MsaaMode::Msaa2x1_D3D:
+        return 2;
+    case Tegra::Texture::MsaaMode::Msaa2x2:
+    case Tegra::Texture::MsaaMode::Msaa2x2_VC4:
+    case Tegra::Texture::MsaaMode::Msaa2x2_VC12:
+        return 4;
+    case Tegra::Texture::MsaaMode::Msaa4x2:
+    case Tegra::Texture::MsaaMode::Msaa4x2_D3D:
+    case Tegra::Texture::MsaaMode::Msaa4x2_VC8:
+    case Tegra::Texture::MsaaMode::Msaa4x2_VC24:
+        return 8;
+    case Tegra::Texture::MsaaMode::Msaa4x4:
+        return 16;
+    default:
+        return 1;
+    }
+}
+
 static Shader::TextureType ConvertTextureType(
     const std::optional<Tegra::Texture::TICEntry>& optional_entry) {
     if (!optional_entry) {
@@ -771,6 +796,17 @@ bool GraphicsEnvironment::IsTexturePixelFormatInteger(u32 handle) {
         static_cast<VideoCore::Surface::PixelFormat>(ReadTexturePixelFormat(handle)));
 }
 
+u32 GraphicsEnvironment::ReadTextureSamples(u32 handle) {
+    const auto entry = snapshot
+        ? ReadSnapshotTextureInfo(handle)
+        : ReadTextureInfo(maxwell3d->regs.tex_header.Address(), maxwell3d->regs.tex_header.limit,
+                          maxwell3d->regs.sampler_binding == Maxwell::SamplerBinding::ViaHeaderBinding,
+                          handle);
+    const u32 result = ConvertTextureSamples(entry);
+    if (recording_queries) cbuf_values.emplace(ShaderProfile::TextureSamplesKey(handle), result);
+    return result;
+}
+
 u32 GraphicsEnvironment::ReadViewportTransformState() {
     viewport_transform_state =
         snapshot ? snapshot->viewport_transform_state : maxwell3d->regs.viewport_scale_offset_enabled;
@@ -870,6 +906,15 @@ Shader::TexturePixelFormat ComputeEnvironment::ReadTexturePixelFormat(u32 handle
 bool ComputeEnvironment::IsTexturePixelFormatInteger(u32 handle) {
     return VideoCore::Surface::IsPixelFormatInteger(
         static_cast<VideoCore::Surface::PixelFormat>(ReadTexturePixelFormat(handle)));
+}
+
+u32 ComputeEnvironment::ReadTextureSamples(u32 handle) {
+    const auto& regs{kepler_compute->regs};
+    const auto& qmd{kepler_compute->launch_description};
+    const auto entry = ReadTextureInfo(regs.tic.Address(), regs.tic.limit, qmd.linked_tsc != 0, handle);
+    const u32 result = ConvertTextureSamples(entry);
+    if (recording_queries) cbuf_values.emplace(ShaderProfile::TextureSamplesKey(handle), result);
+    return result;
 }
 
 u32 ComputeEnvironment::ReadViewportTransformState() {
@@ -1199,6 +1244,15 @@ Shader::TexturePixelFormat FileEnvironment::ReadTexturePixelFormat(u32 handle) {
 bool FileEnvironment::IsTexturePixelFormatInteger(u32 handle) {
     return VideoCore::Surface::IsPixelFormatInteger(
         static_cast<VideoCore::Surface::PixelFormat>(ReadTexturePixelFormat(handle)));
+}
+
+u32 FileEnvironment::ReadTextureSamples(u32 handle) {
+    // Caches written before this query hold no answer: those shaders were built with one sample.
+    const u64 key = ShaderProfile::TextureSamplesKey(handle);
+    if(asked && !asking_texture)asked->constants.insert(key);
+    if(reuse_hle.has_value())semantic_textures.Strict(0,key);
+    const auto it{cbuf_values.find(key)};
+    return it != cbuf_values.end() ? it->second : 1;
 }
 
 u32 FileEnvironment::ReadViewportTransformState() {

@@ -12,6 +12,12 @@
 #include <vector>
 
 namespace VideoCommon::ShaderProfile {
+// Reserved constant buffer bank of an environment's cbuf_values: the sample count of the
+// texture whose handle is the offset. Older readers never ask for it, so they ignore it.
+inline constexpr u32 TEXTURE_SAMPLES_BANK = UINT32_MAX - 1;
+[[nodiscard]] constexpr u64 TextureSamplesKey(u32 handle) {
+    return (u64{TEXTURE_SAMPLES_BANK} << 32) | handle;
+}
 // Runtime proof only. Hash each immutable target program once, independently
 // of pipeline count. Candidate guest code can be released after preparation.
 class ProgramEquivalence {
@@ -91,6 +97,8 @@ struct SemanticTextureProof {
                (source.has_secondary && key==((u64{source.secondary_cbuf_index}<<32)|source.secondary_cbuf_offset)))return true;
             for(const auto& term:source.extra_terms)
                 if(key==((u64{term.cbuf_index}<<32)|term.cbuf_offset))return true;
+            // The sample count of a queried texture is proven by the query on the live handle.
+            if(query.kind==Shader::TextureQueryKind::Samples && key==TextureSamplesKey(query.old_handle))return true;
         }
         return false;
     }
@@ -98,7 +106,8 @@ struct SemanticTextureProof {
         if(!complete || StrictlyRead(kind,handle))return false;
         for(const auto& query:queries)if(query.old_handle==handle &&
             ((kind==1 && query.kind==Shader::TextureQueryKind::Type) ||
-             (kind==2 && query.kind!=Shader::TextureQueryKind::Type)))return true;
+             (kind==2 && (query.kind==Shader::TextureQueryKind::Format ||
+                          query.kind==Shader::TextureQueryKind::Integer))))return true;
         return false;
     }
     bool Matches(Shader::Environment& live) const {
@@ -168,6 +177,8 @@ struct DependencyProof {
                 const auto expected=key==UINT64_MAX-1?pool->num_textures:
                     pool->num_samplers|(pool->linked_samplers?1U<<31:0U);
                 if(expected!=value)return false;
+            } else if(bank==TEXTURE_SAMPLES_BANK) {
+                if(live.ReadTextureSamples(offset)!=value)return false;
             } else {
                 if(bank >= (stage==Shader::Stage::Compute?8U:18U))return false;
                 if(offset==UINT32_MAX) {
@@ -258,6 +269,8 @@ inline std::optional<SyntheticAnswers> AnswerSynthetic(const DependencyProof& q,
             const u32 expected = key == UINT64_MAX - 1 ? pool->num_textures
                                                        : pool->num_samplers | (pool->linked_samplers ? 1U << 31 : 0U);
             if (expected != value) return differ("texture pool");
+        } else if (bank == TEXTURE_SAMPLES_BANK) {
+            if (live.ReadTextureSamples(offset) != value) return differ("texture samples");
         } else if (bank >= banks) {
             return differ("constant buffer");
         } else if (offset == UINT32_MAX) {
@@ -305,6 +318,12 @@ inline std::optional<SyntheticAnswers> AnswerSynthetic(const DependencyProof& q,
             if (live.IsTexturePixelFormatInteger(handle) != (query.answer != 0)) return differ("texture format");
             answers.pixel_formats.emplace(handle, live.ReadTexturePixelFormat(handle));
             break;
+        case Shader::TextureQueryKind::Samples: {
+            const u32 answer = live.ReadTextureSamples(handle);
+            if (answer != query.answer) return differ("texture samples");
+            answers.constants.emplace(TextureSamplesKey(handle), answer);
+            break;
+        }
         }
     }
     // Asked by handle, outside a query: a generated handle means nothing to the live draw.
