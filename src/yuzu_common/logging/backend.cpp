@@ -222,7 +222,7 @@ public:
         return *instance;
     }
 
-    static void Initialize(IModuleLogger * logger, const char * filterType)
+    static void Initialize(IModuleLogger * logger, const char * filterType, const char * logFile = nullptr)
     {
         if (instance)
         {
@@ -234,6 +234,16 @@ public:
         if (logger)
         {
             instance = std::unique_ptr<Impl, decltype(&Deleter)>(new Impl(logger, filter), Deleter);
+        }
+        else if (logFile != nullptr && logFile[0] != '\0')
+        {
+            using namespace Common::FS;
+            const std::filesystem::path log_path{ToU8String(logFile)};
+            if (log_path.has_parent_path())
+            {
+                void(CreateDirs(log_path.parent_path()));
+            }
+            instance = std::unique_ptr<Impl, decltype(&Deleter)>(new Impl(log_path, filter), Deleter);
         }
         else
         {
@@ -417,9 +427,9 @@ private:
 };
 } // namespace
 
-void Initialize(IModuleLogger * logger, const char * filterType)
+void Initialize(IModuleLogger * logger, const char * filterType, const char * logFile)
 {
-    Impl::Initialize(logger, filterType);
+    Impl::Initialize(logger, filterType, logFile);
 }
 
 void Start()

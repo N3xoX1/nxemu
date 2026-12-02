@@ -38,6 +38,7 @@
     </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="cli_options.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="settings\ui_settings.cpp" />
     <ClCompile Include="startup_checks.cpp" />
@@ -108,6 +109,7 @@
     <ClInclude Include="settings\ui_identifiers.h" />
     <ClInclude Include="settings\ui_settings.h" />
     <ClInclude Include="settings\ui_settings_identifiers.h" />
+    <ClInclude Include="cli_options.h" />
     <ClInclude Include="startup_checks.h" />
     <ClInclude Include="ui\emulation\emulator_session.h" />
     <ClInclude Include="ui\host\ui_notification.h" />
@@ -261,6 +263,9 @@
   </ItemGroup>
   <ItemGroup>
     <Image Include="windows\icons\nxemu.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <Manifest Include="windows\nxemu.manifest" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

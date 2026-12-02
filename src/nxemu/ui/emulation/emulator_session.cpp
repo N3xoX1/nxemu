@@ -1,6 +1,7 @@
 #include "emulator_session.h"
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
@@ -53,14 +54,14 @@ void EmulatorSession::FlushSettings()
     }
 }
 
-bool EmulatorSession::LoadGame(const std::string & path)
+bool EmulatorSession::LoadGame(const std::string & path, int32_t programIndex)
 {
     if (IsRunning())
     {
         ReportError(Tr("Stop the current game before opening another one."));
         return false;
     }
-    return LoadProgram(path, 0, -1, ApplicationLaunchType::FrontendInitiated, {});
+    return LoadProgram(path, programIndex, -1, ApplicationLaunchType::FrontendInitiated, {});
 }
 
 bool EmulatorSession::ImportShaders(const std::string & path, const std::string & file)
@@ -225,7 +226,18 @@ bool EmulatorSession::LoadProgram(const std::string & path, int32_t programIndex
 {
     const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
     std::error_code error;
-    if (!std::filesystem::is_regular_file(std::filesystem::path{Common::FS::ToU8String(path)}, error))
+    bool isFile = false;
+    try
+    {
+        isFile = std::filesystem::is_regular_file(std::filesystem::path{Common::FS::ToU8String(path)}, error);
+    }
+    catch (const std::exception &)
+    {
+        // A path that is not valid UTF-8 cannot be converted, e.g. one received in the wrong encoding.
+        ReportError(Tr("The game path contains characters that cannot be read. Check the file name and its encoding."));
+        return false;
+    }
+    if (!isFile)
     {
         ReportError(Tr("The game file does not exist:\n%1", {path}));
         return false;

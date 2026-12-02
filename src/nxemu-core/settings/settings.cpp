@@ -81,27 +81,138 @@ void SettingsStore::SetChanged(const char * setting, bool changed)
     m_settingsChanged[setting] = changed;
 }
 
+namespace
+{
+void MergeJsonObjects(JsonValue & target, const JsonValue & overlay)
+{
+    if (!overlay.isObject())
+    {
+        target = overlay;
+        return;
+    }
+    if (!target.isObject())
+    {
+        target = JsonValue(JsonValueType::Object);
+    }
+    for (const std::string & name : overlay.GetMemberNames())
+    {
+        const JsonValue * child = overlay.Find(name.c_str());
+        if (child == nullptr)
+        {
+            continue;
+        }
+        if (child->isObject() && target.isMember(name) && target[name].isObject())
+        {
+            MergeJsonObjects(target[name], *child);
+        }
+        else
+        {
+            target[name] = *child;
+        }
+    }
+}
+
+void RestoreOverriddenKeys(JsonValue & target, const JsonValue * previous, const JsonValue & overrides)
+{
+    if (!overrides.isObject())
+    {
+        if (previous != nullptr)
+        {
+            target = *previous;
+        }
+        else
+        {
+            target = JsonValue();
+        }
+        return;
+    }
+
+    for (const std::string & name : overrides.GetMemberNames())
+    {
+        const JsonValue * ovChild = overrides.Find(name.c_str());
+        if (ovChild == nullptr)
+        {
+            continue;
+        }
+        const JsonValue * prevChild = (previous != nullptr && previous->isObject()) ? previous->Find(name.c_str()) : nullptr;
+        if (ovChild->isObject())
+        {
+            if (target.isObject() && target.isMember(name))
+            {
+                RestoreOverriddenKeys(target[name], prevChild, *ovChild);
+                if (target[name].isObject() && target[name].empty() &&
+                    (prevChild == nullptr || !prevChild->isObject() || !prevChild->empty()))
+                {
+                    target.removeMember(name.c_str());
+                }
+            }
+            else if (prevChild != nullptr && prevChild->isObject())
+            {
+                JsonValue branch(JsonValueType::Object);
+                RestoreOverriddenKeys(branch, prevChild, *ovChild);
+                if (!branch.empty())
+                {
+                    if (!target.isObject())
+                    {
+                        target = JsonValue(JsonValueType::Object);
+                    }
+                    target[name] = std::move(branch);
+                }
+            }
+        }
+        else if (prevChild != nullptr)
+        {
+            if (!target.isObject())
+            {
+                target = JsonValue(JsonValueType::Object);
+            }
+            target[name] = *prevChild;
+        }
+        else if (target.isObject() && target.isMember(name))
+        {
+            target.removeMember(name.c_str());
+        }
+    }
+}
+} // namespace
+
 JsonValue SettingsStore::GetSettings(const char * section) const
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     const JsonValue * value = m_details.Find(section);
-    if (value != nullptr)
+    JsonValue result = value != nullptr ? *value : JsonValue();
+    const JsonValue * overrideSection = m_cliOverrides.Find(section);
+    if (overrideSection != nullptr)
     {
-        return *value;
+        if (result.isNull())
+        {
+            result = *overrideSection;
+        }
+        else
+        {
+            MergeJsonObjects(result, *overrideSection);
+        }
     }
-    return JsonValue();
+    return result;
 }
 
 void SettingsStore::SetSettings(const char * section, JsonValue & json)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (json.isNull())
+    JsonValue sanitized = json;
+    const JsonValue * overrideSection = m_cliOverrides.Find(section);
+    if (overrideSection != nullptr)
+    {
+        const JsonValue * previous = m_details.Find(section);
+        RestoreOverriddenKeys(sanitized, previous, *overrideSection);
+    }
+    if (sanitized.isNull() || (sanitized.isObject() && sanitized.empty()))
     {
         m_details.removeMember(section);
     }
     else
     {
-        m_details[section] = json;
+        m_details[section] = std::move(sanitized);
     }
 }
 
@@ -109,11 +220,74 @@ JsonValue SettingsStore::GetGameSettings(const char * section) const
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     const JsonValue * value = m_gameDetails.Find(section);
-    if (value != nullptr)
+    JsonValue result = value != nullptr ? *value : JsonValue();
+    const JsonValue * overrideSection = m_cliOverrides.Find(section);
+    if (overrideSection != nullptr)
     {
-        return *value;
+        if (result.isNull())
+        {
+            result = *overrideSection;
+        }
+        else
+        {
+            MergeJsonObjects(result, *overrideSection);
+        }
     }
-    return JsonValue();
+    return result;
+}
+
+void SettingsStore::SetCliOverride(const char * section, const char * keyPath, const JsonValue & value)
+{
+    if (section == nullptr || section[0] == '\0' || keyPath == nullptr || keyPath[0] == '\0')
+    {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_cliOverrides.isObject())
+    {
+        m_cliOverrides = JsonValue(JsonValueType::Object);
+    }
+    JsonValue * current = &m_cliOverrides[section];
+    if (!current->isObject())
+    {
+        *current = JsonValue(JsonValueType::Object);
+    }
+
+    const std::string path(keyPath);
+    size_t start = 0;
+    while (start < path.size())
+    {
+        size_t end = path.find_first_of(".\\", start);
+        const std::string segment = end == std::string::npos ? path.substr(start) : path.substr(start, end - start);
+        if (segment.empty())
+        {
+            return;
+        }
+        if (end == std::string::npos)
+        {
+            (*current)[segment] = value;
+            return;
+        }
+        JsonValue & next = (*current)[segment];
+        if (!next.isObject())
+        {
+            next = JsonValue(JsonValueType::Object);
+        }
+        current = &next;
+        start = end + 1;
+    }
+}
+
+void SettingsStore::ClearCliOverrides(void)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_cliOverrides = JsonValue();
+}
+
+bool SettingsStore::HasCliOverrides(void) const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_cliOverrides.isObject() && !m_cliOverrides.empty();
 }
 
 JsonValue SettingsStore::GetGameDefaults(const char * section) const
@@ -139,13 +313,20 @@ void SettingsStore::SetGameSettings(const char * section, JsonValue & json)
         {
             return;
         }
-        if (json.empty())
+        JsonValue sanitized = json;
+        const JsonValue * overrideSection = m_cliOverrides.Find(section);
+        if (overrideSection != nullptr)
+        {
+            const JsonValue * previous = m_gameDetails.Find(section);
+            RestoreOverriddenKeys(sanitized, previous, *overrideSection);
+        }
+        if (sanitized.isNull() || sanitized.empty())
         {
             m_gameDetails.removeMember(section);
         }
         else
         {
-            m_gameDetails[section] = json;
+            m_gameDetails[section] = std::move(sanitized);
         }
         gameFile = m_gameFile;
         if (!m_gameDetails.empty())

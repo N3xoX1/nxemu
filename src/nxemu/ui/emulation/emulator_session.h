@@ -49,7 +49,7 @@ public:
     void FlushSettings();
     IRomInfo * CachedGameInfo(const std::string & path) const { return m_modules.CachedGameInfo(path.c_str()); }
 
-    bool LoadGame(const std::string & path);
+    bool LoadGame(const std::string & path, int32_t programIndex = 0);
     // Loads the game only to import a shader file into its cache and build it, then stops.
     bool ImportShaders(const std::string & path, const std::string & file);
     bool ImportingShaders() const { return m_importingShaders; }

@@ -9,6 +9,11 @@
 extern "C" __declspec(dllimport) int __stdcall AllocConsole(void);
 extern "C" __declspec(dllimport) void * __stdcall GetConsoleWindow(void);
 extern "C" __declspec(dllimport) int __stdcall ShowWindow(void*, int);
+
+namespace
+{
+bool g_ownedLogConsole = false;
+}
 #endif
 
 void UpdateLogConsole()
@@ -20,17 +25,21 @@ void UpdateLogConsole()
     {
         if (consoleWindow != nullptr)
         {
-            ShowWindow(GetConsoleWindow(), 5);
+            if (g_ownedLogConsole)
+            {
+                ShowWindow(consoleWindow, 5);
+            }
         }
         else if (AllocConsole())
         {
+            g_ownedLogConsole = true;
             FILE* fp;
             freopen_s(&fp, "CONOUT$", "w", stdout);
             freopen_s(&fp, "CONOUT$", "w", stderr);
             freopen_s(&fp, "CONIN$", "r", stdin);
         }
     }
-    else if(consoleWindow != nullptr)
+    else if (g_ownedLogConsole && consoleWindow != nullptr)
     {
         ShowWindow(consoleWindow, 0);
     }
@@ -50,13 +59,16 @@ void LoggingSettingChanged(const char * setting, void * /*userData*/)
     }
 }
 
-void LoggingSetup(void)
+void LoggingSetup(const char * logFile, const char * logFilter)
 {
     SettingsStore & settingsStore = SettingsStore::GetInstance();
     settingsStore.RegisterCallback(NXCoreSetting::LogFilter, LoggingSettingChanged, nullptr);
     settingsStore.RegisterCallback(NXCoreSetting::ShowLogConsole, LoggingSettingChanged, nullptr);
 
-    Common::Log::Initialize(nullptr, settingsStore.GetString(NXCoreSetting::LogFilter));
+    const char * effectiveFilter = (logFilter != nullptr && logFilter[0] != '\0')
+                                       ? logFilter
+                                       : settingsStore.GetString(NXCoreSetting::LogFilter);
+    Common::Log::Initialize(nullptr, effectiveFilter, logFile);
     Common::Log::Start();
     UpdateLogConsole();
 }

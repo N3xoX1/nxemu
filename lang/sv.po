@@ -1291,6 +1291,10 @@ msgstr ""
 "Nödvändiga moduler kunde inte läsas in på nytt efter att spelet stoppades."
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game path contains characters that cannot be read. Check the file name and its encoding."
+msgstr "Spelsökvägen innehåller tecken som inte kan läsas. Kontrollera filnamnet och dess teckenkodning."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
 msgid ""
 "The game file does not exist:\n"
 "%1"

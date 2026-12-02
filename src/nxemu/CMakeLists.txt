@@ -14,10 +14,22 @@ if(NXEMU_BUILD_UI_SETTINGS_TESTS)
     target_link_libraries(nxemu_ui_settings_tests PRIVATE nxemu_core common yuzu_common)
     add_test(NAME nxemu_ui_settings COMMAND nxemu_ui_settings_tests)
     set_property(TEST nxemu_ui_settings APPEND PROPERTY LABELS linux_ci)
+
+    add_executable(nxemu_cli_options_tests
+        cli_options_tests.cpp
+        cli_options.cpp
+        cli_options.h)
+    target_include_directories(nxemu_cli_options_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
+    target_link_libraries(nxemu_cli_options_tests PRIVATE nxemu_core common yuzu_common)
+    add_dependencies(nxemu_ui_settings_tests nxemu_cli_options_tests)
+    add_test(NAME nxemu_cli_options COMMAND nxemu_cli_options_tests)
+    set_property(TEST nxemu_cli_options APPEND PROPERTY LABELS linux_ci)
 endif()
 
 
 add_executable(nxemu
+    cli_options.cpp
+    cli_options.h
     main.cpp
     startup_checks.cpp
     startup_checks.h
@@ -43,7 +55,9 @@ if(WIN32)
     # A windowed application: no console, and the icon and version details
     # Explorer shows.
     set_target_properties(nxemu PROPERTIES WIN32_EXECUTABLE TRUE)
-    target_sources(nxemu PRIVATE windows/nxemu.rc)
+    # The manifest switches the process to the UTF-8 ANSI code page, so paths
+    # with non-ASCII characters work on the command line (Windows 10 1903+).
+    target_sources(nxemu PRIVATE windows/nxemu.rc windows/nxemu.manifest)
 endif()
 
 target_link_libraries(nxemu PRIVATE

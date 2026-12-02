@@ -4,5 +4,5 @@
 nxinterface INotification;
 
 void SetNotification(INotification * notification);
-bool AppInit(const char * baseDirectory, const char * appDirectory);
+bool AppInit(const char * baseDirectory, const char * appDirectory, const char * configFile = nullptr, const char * logFile = nullptr, const char * logFilter = nullptr);
 void AppCleanup();

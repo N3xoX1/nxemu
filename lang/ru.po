@@ -1218,6 +1218,10 @@ msgid "Required modules failed to reload after stopping the game."
 msgstr "Не удалось перезагрузить необходимые модули после остановки игры."
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game path contains characters that cannot be read. Check the file name and its encoding."
+msgstr "Путь к игре содержит символы, которые невозможно прочитать. Проверьте имя файла и его кодировку."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
 msgid ""
 "The game file does not exist:\n"
 "%1"

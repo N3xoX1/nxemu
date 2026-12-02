@@ -42,14 +42,25 @@ class ElementDocument;
 class MainWindow final : private EmulatorSession::Listener
 {
 public:
+    struct LaunchOptions
+    {
+        std::optional<bool> fullscreenOverride;
+        bool exitOnStop = false;
+        bool exitOnError = false;
+        bool noConfirmStop = false;
+        bool headless = false;
+    };
+
     MainWindow(UiWindow & window, EmulatorSession & session, GameLibrary & library, std::filesystem::path assetDir);
     ~MainWindow();
 
+    void SetLaunchOptions(const LaunchOptions & options) { m_launchOptions = options; }
     bool Create();
-    void OpenGame(const std::string & path);
+    void OpenGame(const std::string & path, int32_t programIndex = 0);
     void RequestQuit();
     void RevealMouseCursor();
     bool QuitRequested() const { return m_quit; }
+    bool HadSessionError() const { return m_hadSessionError; }
 
     void HandleEvent(const SDL_Event & event);
     void Update();
@@ -315,6 +326,9 @@ private:
     std::string m_menuGame;
     Rml::Element * m_pendingSelectMenu = nullptr;
     std::string m_pendingGame;
+    int32_t m_pendingProgramIndex = 0;
+    LaunchOptions m_launchOptions;
+    bool m_hadSessionError = false;
     bool m_launchReady = false;
     bool m_gameShown = false;
     bool m_rescanGames = false;

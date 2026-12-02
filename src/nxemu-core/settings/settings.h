@@ -37,6 +37,10 @@ public:
     JsonValue GetGameDefaults(const char * section) const;
     void SetTitleDefaults(JsonValue titleDefaults);
 
+    void SetCliOverride(const char * section, const char * keyPath, const JsonValue & value);
+    void ClearCliOverrides(void);
+    bool HasCliOverrides(void) const;
+
     const char * GetDefaultString(const char * setting) const;
     bool GetDefaultBool(const char * setting) const;
     int GetDefaultInt(const char * setting) const;
@@ -104,5 +108,6 @@ private:
     JsonValue m_gameDetails;
     JsonValue m_titleDefaults;
     JsonValue m_gameDefaults;
+    JsonValue m_cliOverrides;
     bool m_gameReadable = true;
 };

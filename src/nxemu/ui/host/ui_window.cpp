@@ -212,7 +212,7 @@ UiWindow::~UiWindow()
     }
 }
 
-bool UiWindow::Create(const char * title, int width, int height, const std::filesystem::path & assetDir, int32_t deviceIndex)
+bool UiWindow::Create(const char * title, int width, int height, const std::filesystem::path & assetDir, int32_t deviceIndex, bool hidden)
 {
     SDL_SetMainReady();
 #if defined(__linux__)
@@ -247,6 +247,10 @@ bool UiWindow::Create(const char * title, int width, int height, const std::file
 #endif
 
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    if (hidden)
+    {
+        flags |= SDL_WINDOW_HIDDEN;
+    }
 #if defined(__APPLE__)
     flags |= SDL_WINDOW_METAL;
 #else

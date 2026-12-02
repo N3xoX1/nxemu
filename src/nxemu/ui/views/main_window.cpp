@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <iostream>
 #include <common/path.h>
 #include <common/std_string.h>
 #include <nxemu-core/notification.h>
@@ -438,7 +439,7 @@ bool MainWindow::Create()
     return true;
 }
 
-void MainWindow::OpenGame(const std::string & path)
+void MainWindow::OpenGame(const std::string & path, int32_t programIndex)
 {
     if(m_shaderProfileDialog && m_shaderProfileDialog->Busy())return;
     if (m_shaderImportDialog && m_shaderImportDialog->Busy())
@@ -446,6 +447,7 @@ void MainWindow::OpenGame(const std::string & path)
         return;
     }
     m_pendingGame = path;
+    m_pendingProgramIndex = programIndex;
     m_launchReady = false;
     m_menuDirty = true;
 }
@@ -812,6 +814,13 @@ void MainWindow::OnGameStarted(const std::string & path)
 
 void MainWindow::OnSessionError(const std::string & message)
 {
+    if (m_launchOptions.exitOnError)
+    {
+        std::cerr << "NXEmu: " << message << '\n';
+        m_hadSessionError = true;
+        m_quit = true;
+        return;
+    }
     g_notify->DisplayError(message.c_str(), "NXEmu");
 }
 
@@ -863,7 +872,7 @@ void MainWindow::RunPendingWork()
                 return;
             }
         }
-        if (m_firmwareOfferedFor != m_pendingGame && !m_session.IsRunning())
+        if (!m_launchOptions.headless && !m_launchOptions.exitOnError && m_firmwareOfferedFor != m_pendingGame && !m_session.IsRunning())
         {
             m_firmwareOfferedFor = m_pendingGame;
             char version[64]{};
@@ -876,8 +885,10 @@ void MainWindow::RunPendingWork()
         m_launchReady = false;
         std::string path;
         path.swap(m_pendingGame);
+        const int32_t programIndex = m_pendingProgramIndex;
+        m_pendingProgramIndex = 0;
         m_firmwareOfferedFor.clear();
-        m_session.LoadGame(path);
+        m_session.LoadGame(path, programIndex);
     }
 }
 
@@ -2826,6 +2837,7 @@ void MainWindow::SyncPhase()
         UpdateDiscord();
         if (phase == EmulatorSession::Phase::Idle)
         {
+            const bool wasGameShown = m_gameShown;
             m_gameShown = false;
             m_playingProgram = 0;
             m_details = {};
@@ -2834,6 +2846,10 @@ void MainWindow::SyncPhase()
             m_hideUi = false;
             m_window.SetFullscreen(false);
             SetTitle({});
+            if (wasGameShown && m_launchOptions.exitOnStop)
+            {
+                m_quit = true;
+            }
         }
         else if (phase == EmulatorSession::Phase::Running && m_applyStartOptions)
         {
@@ -2845,7 +2861,8 @@ void MainWindow::SyncPhase()
             if (!m_gameShown)
             {
                 m_hideUi = uiSettings.startGamesWithUiHidden;
-                if (uiSettings.startGamesInFullscreen)
+                const bool startFullscreen = m_launchOptions.fullscreenOverride.value_or(uiSettings.startGamesInFullscreen);
+                if (startFullscreen && !m_launchOptions.headless)
                 {
                     m_window.SetFullscreen(true);
                 }
@@ -3312,7 +3329,7 @@ void MainWindow::StopGame()
 
 bool MainWindow::ConfirmStop(const std::string & title)
 {
-    if (!uiSettings.confirmBeforeStopping)
+    if (m_launchOptions.noConfirmStop || !uiSettings.confirmBeforeStopping)
     {
         return true;
     }
