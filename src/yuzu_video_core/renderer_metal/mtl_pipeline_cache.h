@@ -246,6 +246,12 @@ private:
     std::string capture_context;
     bool recording_enabled{false};
     std::unordered_set<ComputePipelineCacheKey> recorded_compute_keys;
+    // Retained only for metal.bin-preloaded pipelines while portable recording is active,
+    // and moved out on first observed use to seed missing vulkan.nxc records.
+    std::unordered_map<const GraphicsPipeline*, std::vector<VideoCommon::FileEnvironment>>
+        preloaded_graphics_envs;
+    std::unordered_map<const ComputePipeline*, VideoCommon::FileEnvironment>
+        preloaded_compute_envs;
 
     void NormalizeGraphicsCbufSizes(GraphicsPipelineCacheKey& key) const;
     void ObserveGraphicsEnvironments(const GraphicsPipelineCacheKey& key,

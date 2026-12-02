@@ -1846,7 +1846,7 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
         std::atomic<size_t> built{0};
         std::atomic<bool> has_loaded{false};
         size_t imported_count{};
-        size_t retained_proof_bytes{};
+        std::atomic<size_t> retained_proof_bytes{0};
     } state;
 
     const auto report_progress = [&state, &callback]() {
@@ -1892,7 +1892,11 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                     if ((observed_mask & VideoCommon::TEXTURE_POOL_SIZE_BIT) == 0) {
                         key.texture_table_size = 0;
                     }
-                    compute_cache.emplace(key, std::move(pipeline));
+                    const auto [it, inserted] = compute_cache.emplace(key, std::move(pipeline));
+                    if (inserted && it->second && recording_enabled &&
+                        !portable_cache_filename.empty() && !capture_context.empty()) {
+                        preloaded_compute_envs.emplace(it->second.get(), std::move(env_));
+                    }
                 }
                 report_progress();
             });
@@ -1963,7 +1967,11 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                         }
                     }
                     NormalizeGraphicsCbufSizes(key);
-                    graphics_cache.emplace(key, std::move(pipeline));
+                    const auto [it, inserted] = graphics_cache.emplace(key, std::move(pipeline));
+                    if (inserted && it->second && recording_enabled &&
+                        !portable_cache_filename.empty() && !capture_context.empty()) {
+                        preloaded_graphics_envs.emplace(it->second.get(), std::move(envs_));
+                    }
                 }
                 report_progress();
             });
@@ -1979,19 +1987,61 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
             if (!records.empty()) {
                 imported_pipelines = std::make_unique<ImportedPipelines>();
             }
+            std::unordered_map<const void*, std::shared_ptr<const std::vector<u64>>>
+                decoded_programs;
+            const auto shared_program_for =
+                [&decoded_programs](const VideoCommon::SharedShaderBytes& bytes)
+                -> std::shared_ptr<const std::vector<u64>> {
+                const void* const identity = bytes.ProgramIdentity();
+                if (identity == nullptr) {
+                    return {};
+                }
+                if (const auto it = decoded_programs.find(identity); it != decoded_programs.end()) {
+                    return it->second;
+                }
+                const std::string& raw = bytes.ProgramBytes();
+                if (raw.empty() || raw.size() % sizeof(u64) != 0) {
+                    return {};
+                }
+                auto instructions = std::make_shared<std::vector<u64>>(raw.size() / sizeof(u64));
+                std::memcpy(instructions->data(), raw.data(), raw.size());
+                decoded_programs.emplace(identity, instructions);
+                return instructions;
+            };
             for (auto& record : records) {
                 if (stop_loading.stop_requested()) {
                     break;
                 }
-                workers->QueueWork([this, record = std::move(record), &state, &report_progress]() mutable {
+                const size_t min_proof_bytes =
+                    record.environments.size() *
+                    Profile::CandidateWarmupBudget::BaseProofUnits *
+                    Profile::CandidateWarmupBudget::ProofUnitBytes;
+                if (state.retained_proof_bytes.load(std::memory_order_relaxed) + min_proof_bytes >
+                    Profile::CandidateWarmupBudget::MaxBytes) {
+                    break;
+                }
+                std::vector<std::shared_ptr<const std::vector<u64>>> shared_programs;
+                shared_programs.reserve(record.environments.size());
+                for (const auto& env_bytes : record.environments) {
+                    shared_programs.push_back(shared_program_for(env_bytes));
+                }
+                workers->QueueWork([this, record = std::move(record),
+                                    shared_programs = std::move(shared_programs), min_proof_bytes,
+                                    &state, &report_progress]() mutable {
                     SCOPE_EXIT { report_progress(); };
+                    if (state.retained_proof_bytes.load(std::memory_order_relaxed) +
+                            min_proof_bytes >
+                        Profile::CandidateWarmupBudget::MaxBytes) {
+                        return;
+                    }
                     try {
                         thread_local ShaderPools pools;
                         thread_local Profile::ProgramEquivalence programs;
-                        const auto decode = [](const VideoCommon::SharedShaderBytes& bytes) {
+                        const auto decode = [](const VideoCommon::SharedShaderBytes& bytes,
+                                               std::shared_ptr<const std::vector<u64>> shared) {
                             VideoCommon::FileEnvironment environment;
                             std::istringstream input(bytes.String(), std::ios::binary);
-                            environment.Deserialize(input);
+                            environment.Deserialize(input, std::move(shared));
                             return environment;
                         };
                         if ((record.key.size() == sizeof(ComputePipelineCacheKey) ||
@@ -2006,7 +2056,8 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                                 portable_id = record.key.substr(sizeof(ComputePipelineCacheKey),
                                                                 PORTABLE_RECORD_ID_BYTES);
                             }
-                            auto env = decode(record.environments.front());
+                            auto env =
+                                decode(record.environments.front(), std::move(shared_programs[0]));
                             env.BeginReuseProof(false);
                             auto pipeline = CreateComputePipeline(pools, key, env, false);
                             if (pipeline && pipeline->IsValid() && env.HasReusableProgramLayout()) {
@@ -2016,12 +2067,14 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                                                                       env.StartAddress()));
                                 const size_t bytes = env.ReuseProofBytes();
                                 std::scoped_lock lock{state.cache_mutex};
-                                if (bytes <= Profile::CandidateWarmupBudget::MaxBytes -
-                                                 state.retained_proof_bytes) {
+                                const size_t used =
+                                    state.retained_proof_bytes.load(std::memory_order_relaxed);
+                                if (bytes <= Profile::CandidateWarmupBudget::MaxBytes - used) {
                                     imported_pipelines->compute[ImportedLookupKey(key)].push_back(
                                         {std::move(pipeline), std::move(env),
                                          std::move(portable_id)});
-                                    state.retained_proof_bytes += bytes;
+                                    state.retained_proof_bytes.store(used + bytes,
+                                                                     std::memory_order_relaxed);
                                     ++state.imported_count;
                                 }
                             }
@@ -2050,7 +2103,8 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                         files.reserve(record.environments.size());
                         bool is_hle = key.hle_replacements != 0;
                         for (size_t index = 0; index < record.environments.size(); ++index) {
-                            files.push_back(decode(record.environments[index]));
+                            files.push_back(decode(record.environments[index],
+                                                   std::move(shared_programs[index])));
                             is_hle = is_hle || files.back().HasHLEMacroState();
                         }
                         for (size_t index = 0; index < files.size(); ++index) {
@@ -2084,7 +2138,9 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                                                     [](const auto& d) { return d.is_written; });
                         }
                         std::scoped_lock lock{state.cache_mutex};
-                        if (bytes <= Profile::CandidateWarmupBudget::MaxBytes - state.retained_proof_bytes) {
+                        const size_t used =
+                            state.retained_proof_bytes.load(std::memory_order_relaxed);
+                        if (bytes <= Profile::CandidateWarmupBudget::MaxBytes - used) {
                             imported_pipelines->graphics[ImportedLookupKey(key)].push_back({
                                 .pipeline = std::move(pipeline),
                                 .environments = std::move(files),
@@ -2095,7 +2151,8 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                                 .needs_frag_depth = needs_frag_depth,
                                 .needs_storage_image_write = needs_storage_image_write,
                             });
-                            state.retained_proof_bytes += bytes;
+                            state.retained_proof_bytes.store(used + bytes,
+                                                             std::memory_order_relaxed);
                             ++state.imported_count;
                         }
                     } catch (const std::exception& error) {
@@ -2583,16 +2640,44 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
             METAL_RECORDING_FEATURES, pipeline != nullptr ? pipeline->RecipePrefixPtr() : nullptr,
             &recorded_state);
         if (recorded && pipeline != nullptr) {
+            PortableGraphicsKey portable_key{
+                .unique_hashes = graphics_key.unique_hashes,
+                .cbuf_sizes = graphics_key.cbuf_sizes,
+                .texture_pool = graphics_key.texture_pool,
+                .state = recorded_state,
+            };
             if (const auto& source_id = pipeline->PortableRecordId()) {
-                PortableGraphicsKey alias_key{
-                    .unique_hashes = graphics_key.unique_hashes,
-                    .cbuf_sizes = graphics_key.cbuf_sizes,
-                    .texture_pool = graphics_key.texture_pool,
-                    .state = recorded_state,
-                };
                 AliasPortableRecord(source_id,
-                                    std::string(reinterpret_cast<const char*>(&alias_key),
-                                                sizeof(alias_key)));
+                                    std::string(reinterpret_cast<const char*>(&portable_key),
+                                                sizeof(portable_key)));
+            } else if (recording_enabled && !portable_cache_filename.empty() &&
+                       !capture_context.empty()) {
+                if (auto node = preloaded_graphics_envs.extract(pipeline); !node.empty()) {
+                    auto portable_id = std::make_shared<std::string>();
+                    pipeline->SetPortableRecordId(portable_id);
+                    serialization_thread.QueueWork(
+                        [portable_key, envs = std::move(node.mapped()),
+                         portable_path = portable_cache_filename, context = capture_context,
+                         portable_id = std::move(portable_id)]() mutable {
+                            VideoCommon::CacheStore::Record record;
+                            record.key.assign(reinterpret_cast<const char*>(&portable_key),
+                                              sizeof(portable_key));
+                            record.environments.reserve(envs.size());
+                            for (const auto& env : envs) {
+                                std::ostringstream bytes(std::ios::binary);
+                                env.Serialize(bytes);
+                                record.environments.push_back(bytes.str());
+                            }
+                            try {
+                                VideoCommon::CacheStore::Append(
+                                    portable_path, VideoCommon::CacheStore::VulkanShaderAbi, record,
+                                    portable_id.get(), context);
+                            } catch (const std::exception& error) {
+                                LOG_ERROR(Common_Filesystem, "Cannot append local shader cache: {}",
+                                          error.what());
+                            }
+                        });
+                }
             }
         }
     };
@@ -2875,6 +2960,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline() {
         }
     }
 
+    const u32 portable_texture_table_size = std::min(kepler_compute->regs.tic.limit + 1U, 1U << 20);
     const auto MakeLive = [&](ComputePipelineCacheKey& out_key) -> std::unique_ptr<ComputePipeline> {
         const GPUVAddr program_base{kepler_compute->regs.code_loc.Address()};
         VideoCommon::ComputeEnvironment env{*kepler_compute, *gpu_memory, program_base,
@@ -2900,7 +2986,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline() {
                 .shared_memory_size = out_key.shared_memory_size,
                 .workgroup_size = out_key.workgroup_size,
                 .cbuf_sizes = out_key.cbuf_sizes,
-                .texture_table_size = out_key.texture_table_size,
+                .texture_table_size = portable_texture_table_size,
             };
             serialization_thread.QueueWork(
                 [this, key = out_key, portable_key, env_ = std::move(env), write_metal,
@@ -2922,18 +3008,47 @@ ComputePipeline* PipelineCache::CurrentComputePipeline() {
         return built;
     };
 
-    const auto record_compute = [&](ComputePipeline* pipeline) -> ComputePipeline* {
-        if (pipeline && guest_recipe_recorder && recorded_compute_keys.insert(compute_key).second) {
-            const PortableComputeKey portable_key{
-                .unique_hash = compute_key.unique_hash,
-                .shared_memory_size = compute_key.shared_memory_size,
-                .workgroup_size = compute_key.workgroup_size,
-                .cbuf_sizes = compute_key.cbuf_sizes,
-                .texture_table_size = compute_key.texture_table_size,
-            };
-            std::array<u32, Profile::Journal::ComputeWords> words{};
-            std::memcpy(words.data(), &portable_key, sizeof(portable_key));
-            guest_recipe_recorder->ObserveCompute(words);
+    const auto record_compute = [&](ComputePipeline* pipeline,
+                                    const ComputePipelineCacheKey& key) -> ComputePipeline* {
+        if (pipeline && guest_recipe_recorder) {
+            ComputePipelineCacheKey recorded_key = key;
+            recorded_key.texture_table_size = portable_texture_table_size;
+            if (recorded_compute_keys.insert(recorded_key).second) {
+                const PortableComputeKey portable_key{
+                    .unique_hash = key.unique_hash,
+                    .shared_memory_size = key.shared_memory_size,
+                    .workgroup_size = key.workgroup_size,
+                    .cbuf_sizes = key.cbuf_sizes,
+                    .texture_table_size = portable_texture_table_size,
+                };
+                std::array<u32, Profile::Journal::ComputeWords> words{};
+                std::memcpy(words.data(), &portable_key, sizeof(portable_key));
+                guest_recipe_recorder->ObserveCompute(words);
+                if (recording_enabled && !portable_cache_filename.empty() &&
+                    !capture_context.empty()) {
+                    if (auto node = preloaded_compute_envs.extract(pipeline); !node.empty()) {
+                        serialization_thread.QueueWork(
+                            [portable_key, env_ = std::move(node.mapped()),
+                             portable_path = portable_cache_filename,
+                             context = capture_context]() mutable {
+                                VideoCommon::CacheStore::Record record;
+                                record.key.assign(reinterpret_cast<const char*>(&portable_key),
+                                                  sizeof(portable_key));
+                                std::ostringstream bytes(std::ios::binary);
+                                env_.Serialize(bytes);
+                                record.environments.push_back(bytes.str());
+                                try {
+                                    VideoCommon::CacheStore::Append(
+                                        portable_path, VideoCommon::CacheStore::VulkanShaderAbi,
+                                        record, nullptr, context);
+                                } catch (const std::exception& error) {
+                                    LOG_ERROR(Common_Filesystem,
+                                              "Cannot append local shader cache: {}", error.what());
+                                }
+                            });
+                    }
+                }
+            }
         }
         return pipeline;
     };
@@ -2952,15 +3067,17 @@ ComputePipeline* PipelineCache::CurrentComputePipeline() {
                     if (!target) {
                         target = std::move(built);
                     }
-                    return record_compute(target && target->IsValid() ? target.get() : nullptr);
+                    return record_compute(target && target->IsValid() ? target.get() : nullptr,
+                                          normalized);
                 }
             }
         }
-        return record_compute(pipeline && pipeline->IsValid() ? pipeline.get() : nullptr);
+        return record_compute(pipeline && pipeline->IsValid() ? pipeline.get() : nullptr,
+                              compute_key);
     }
 
     if (auto* imported = TryImportedCompute(compute_key, *shader)) {
-        return record_compute(imported);
+        return record_compute(imported, compute_key);
     }
 
     ComputePipelineCacheKey normalized = compute_key;
@@ -2969,7 +3086,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline() {
     if (!target) {
         target = std::move(built);
     }
-    return record_compute(target && target->IsValid() ? target.get() : nullptr);
+    return record_compute(target && target->IsValid() ? target.get() : nullptr, normalized);
 }
 
 std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
