@@ -91,9 +91,11 @@ public:
     // zero until the recorder fills it; or null when there is none.
     // vertex_inputs: the mask the key's vertex attribute types went through
     // (FixedPipelineState::MaskUnusedState), all bits when no attribute was masked.
-    void Observe(Engine & engine, const GraphicsPipelineCacheKey & key, const DynamicFeatures & features,
+    template <typename Key>
+    void Observe(Engine & engine, const Key & key, const DynamicFeatures & features,
                  u64* prefix_memo = nullptr, u64 vertex_inputs = ~0ULL) noexcept
     {
+        static_assert(offsetof(Key, state) == 104 * sizeof(u32));
         // Once no recipe has been new for a while, only one random frame in sample_period
         // is observed. Draws through a transition seen for the first time are always
         // observed, with the rest of their frame. Skipped frames leave the register
@@ -102,8 +104,57 @@ public:
             engine.dirty.shader_profile_stale = 0xffU;
             return;
         }
-        ObserveState(engine.dirty, engine.regs, engine.draw_manager->GetDrawState().topology,
-                     engine.engine_state, &engine, key, features, prefix_memo, vertex_inputs);
+        ObserveStateBytes(engine.dirty, engine.regs, engine.draw_manager->GetDrawState().topology,
+                          engine.engine_state, &engine, &key, &key.state, features, prefix_memo,
+                          vertex_inputs);
+    }
+    // Backend-agnostic graphics observation using a lazy 104-word portable prefix
+    // (unique_hashes + cbuf_sizes + texture_pool) without a Vulkan FixedPipelineState.
+    // On the fast path (skip_frame, unchanged draw, or seen[] hit with a populated
+    // prefix_memo), fill_prefix is never invoked. Returns true only when a new recipe
+    // was recorded, optionally writing its projected state to recorded_state.
+    template <typename FillPrefix>
+    bool ObservePrefix(Engine & engine, FillPrefix && fill_prefix, const DynamicFeatures & features,
+                       u64* prefix_memo = nullptr, FixedPipelineState* recorded_state = nullptr) noexcept
+    {
+        if (skip_frame && prefix_memo && *prefix_memo && channel == &engine) {
+            engine.dirty.shader_profile_stale = 0xffU;
+            return false;
+        }
+        const auto topology = engine.draw_manager->GetDrawState().topology;
+        const auto hint = engine.engine_state;
+        auto& dirty = engine.dirty;
+        if (!timing) {
+            if (failed) return false;
+            if (channel == &engine && prefix_memo && *prefix_memo) {
+                if (dirty.shader_profile_changes == 0 &&
+                    dirty.shader_profile_registers[offsetof(Engine::Regs, alpha_test_enabled) / 4] != 0 &&
+                    topology == last_topology && hint == last_hint && *prefix_memo == last_prefix_id) {
+                    return false;
+                }
+                if (!trace_inputs && !resync_hashes && dirty.shader_profile_stale == 0 &&
+                    dirty.shader_profile_registers[offsetof(Engine::Regs, alpha_test_enabled) / 4] != 0) {
+                    const u64 fingerprint = Fingerprint(dirty.shader_profile_hashes, topology, hint,
+                                                        FeatureBits(features), *prefix_memo);
+                    const size_t slot = SeenSlot(fingerprint);
+                    if (seen[slot] == fingerprint || seen[slot ^ 1] == fingerprint) {
+                        if (*prefix_memo != last_prefix_id) {
+                            last_prefix_id = *prefix_memo;
+                            last_prefix_valid = false;
+                        }
+                        dirty.shader_profile_changes = 0;
+                        last_topology = topology;
+                        last_hint = hint;
+                        current_state = nullptr;
+                        return false;
+                    }
+                }
+            }
+        }
+        std::array<u32, 104> prefix_words;
+        fill_prefix(prefix_words);
+        return ObserveStateBytes(dirty, engine.regs, topology, hint, &engine, prefix_words.data(),
+                                 nullptr, features, prefix_memo, ~0ULL, recorded_state);
     }
     // Called once per compute pipeline and session; the journal keeps first use.
     void ObserveCompute(std::span<const u32, VideoCommon::ShaderProfile::Journal::ComputeWords> key) noexcept
@@ -127,21 +178,34 @@ public:
     }
     // Explicit engine inputs allow deterministic replay tests without constructing
     // an emulated GPU. The live path above supplies exactly these same values.
+    template <typename Key>
     void ObserveState(Engine::DirtyState& dirty, const Engine::Regs& regs,
                       Engine::Regs::PrimitiveTopology topology, Engine::EngineHint hint,
-                      const void* source, const GraphicsPipelineCacheKey& key,
+                      const void* source, const Key& key,
                       const DynamicFeatures& features, u64* prefix_memo = nullptr,
                       u64 vertex_inputs = ~0ULL) noexcept
+    {
+        static_assert(offsetof(Key, state) == 104 * sizeof(u32));
+        ObserveStateBytes(dirty, regs, topology, hint, source, &key, &key.state, features,
+                          prefix_memo, vertex_inputs);
+    }
+    bool ObserveStateBytes(Engine::DirtyState& dirty, const Engine::Regs& regs,
+                           Engine::Regs::PrimitiveTopology topology, Engine::EngineHint hint,
+                           const void* source, const void* prefix_bytes,
+                           const FixedPipelineState* expected_state,
+                           const DynamicFeatures& features, u64* prefix_memo = nullptr,
+                           u64 vertex_inputs = ~0ULL,
+                           FixedPipelineState* recorded_state = nullptr) noexcept
     {
         // Keep the frequent unchanged draw path small enough to inline. The
         // complete measured observer remains available when diagnostics are on.
         if (!timing) {
-            if (failed) return;
+            if (failed) return false;
             if (channel == source && dirty.shader_profile_changes == 0 &&
                 dirty.shader_profile_registers[offsetof(Engine::Regs, alpha_test_enabled) / 4] != 0 &&
                 topology == last_topology && hint == last_hint &&
                 (prefix_memo && *prefix_memo ? *prefix_memo == last_prefix_id
-                                             : last_prefix_valid && std::memcmp(last_prefix.data(), &key, sizeof(last_prefix)) == 0)) return;
+                                             : last_prefix_valid && std::memcmp(last_prefix.data(), prefix_bytes, sizeof(last_prefix)) == 0)) return false;
             // Most changed draws switch between already recorded recipes. Their exact
             // inputs (register group hashes, program prefix id, topology, hint and
             // features) are fingerprinted and checked against recently seen ones,
@@ -162,11 +226,12 @@ public:
                     last_hint = hint;
                     // The previous state is unknown now; a later prefix-only miss captures again.
                     current_state = nullptr;
-                    return;
+                    return false;
                 }
             }
         }
-        ObserveChangedState(dirty,regs,topology,hint,source,key,features,prefix_memo,vertex_inputs);
+        return ObserveChangedState(dirty, regs, topology, hint, source, prefix_bytes, expected_state,
+                                   features, prefix_memo, vertex_inputs, recorded_state);
     }
     // Word 0 of a graphics entry: the dynamic features its key was projected with.
     static u32 FeatureBits(const DynamicFeatures& features) noexcept {
@@ -203,12 +268,13 @@ private:
         seen[slot ^ 1] = seen[slot];
         seen[slot] = fingerprint;
     }
-    void ObserveChangedState(Engine::DirtyState& dirty, const Engine::Regs& regs,
+    bool ObserveChangedState(Engine::DirtyState& dirty, const Engine::Regs& regs,
                       Engine::Regs::PrimitiveTopology topology, Engine::EngineHint hint,
-                      const void* source, const GraphicsPipelineCacheKey& key,
-                      const DynamicFeatures& features, u64* prefix_memo, u64 vertex_inputs) noexcept
+                      const void* source, const void* prefix_bytes,
+                      const FixedPipelineState* expected_state,
+                      const DynamicFeatures& features, u64* prefix_memo, u64 vertex_inputs,
+                      FixedPipelineState* recorded_state) noexcept
     {
-        static_assert(offsetof(GraphicsPipelineCacheKey, state) == 104 * sizeof(u32));
         struct Sample
         {
             GuestPipelineRecorder & owner;
@@ -227,7 +293,7 @@ private:
                 }
             }
         } sample(*this);
-        if (failed) return;
+        if (failed) return false;
         try
         {
             const bool untracked = dirty.shader_profile_registers[offsetof(Engine::Regs, alpha_test_enabled) / 4] == 0;
@@ -246,8 +312,8 @@ private:
                 skip_frame = false;
             }
             const bool prefix_changed = known_prefix ? known_prefix != last_prefix_id
-                                                     : !last_prefix_valid || std::memcmp(last_prefix.data(), &key, sizeof(last_prefix)) != 0;
-            if (!changed && !prefix_changed) return;
+                                                     : !last_prefix_valid || std::memcmp(last_prefix.data(), prefix_bytes, sizeof(last_prefix)) != 0;
+            if (!changed && !prefix_changed) return false;
             const u32 feature_bits = FeatureBits(features);
             bool hit = false;
             {
@@ -259,7 +325,7 @@ private:
                     // Input traces keep the exact word hashing so their keys stay comparable.
                     if (trace_inputs)
                         return input_cache.Find(regs, dirty.shader_profile_changes, full_capture,
-                                                topology, hint, feature_bits, &key, prefix_changed, known_prefix);
+                                                topology, hint, feature_bits, prefix_bytes, prefix_changed, known_prefix);
                     // Writes that bypass the engine's register path are caught by the
                     // per-frame resync; a stale hash only costs a capture or one recording.
                     u64 refresh = dirty.shader_profile_stale;
@@ -268,7 +334,7 @@ private:
                     dirty.shader_profile_stale = 0;
                     resync_hashes = false;
                     return input_cache.FindHashed(dirty.shader_profile_hashes, topology, hint, feature_bits,
-                                                  &key, full_capture || prefix_changed, known_prefix);
+                                                  prefix_bytes, full_capture || prefix_changed, known_prefix);
                 }();
                 hit = cached.hit;
                 current_state = cached.state;
@@ -309,7 +375,7 @@ private:
                 if (known_prefix && !full_capture) {
                     last_prefix_valid = false;
                 } else {
-                    std::memcpy(last_prefix.data(), &key, sizeof(last_prefix));
+                    std::memcpy(last_prefix.data(), prefix_bytes, sizeof(last_prefix));
                     last_prefix_valid = true;
                 }
             }
@@ -318,21 +384,21 @@ private:
             if (hit && current_state->entry) {
                 if (timing) ++cached_recipe_hits;
                 RememberSeen(dirty, topology, hint, feature_bits);
-                return;
+                return false;
             }
-            if ([&] {
+            if (expected_state && [&] {
                     FixedPipelineState expected{current_state->projected};
                     expected.MaskUnusedState(vertex_inputs);
-                    return expected != key.state;
+                    return expected != *expected_state;
                 }())
                 throw std::runtime_error("Automatic guest recipe projection mismatch");
             if (current_state->entry) {
                 if (timing) ++cached_recipe_hits;
                 RememberSeen(dirty, topology, hint, feature_bits);
-                return;
+                return false;
             }
             static_assert(GuestPipelineState::WordCount == 278);
-            std::memcpy(candidate_entry.data()+279, &key, sizeof(last_prefix));
+            std::memcpy(candidate_entry.data()+279, prefix_bytes, sizeof(last_prefix));
             const auto [digest, duplicate] = [&] {
                 StageSample measured(timing, dedup_wall_ns);
                 const auto digest = VideoCommon::ShaderProfile::Journal::EntryDigest(candidate_entry);
@@ -342,16 +408,22 @@ private:
             auto& kept = (*state_entries)[input_cache.SlotOf(current_state)];
             kept = candidate_entry;
             current_state->entry = &kept;
-            if (duplicate) { if (timing) ++duplicate_entries; RememberSeen(dirty, topology, hint, feature_bits); return; }
+            if (duplicate) { if (timing) ++duplicate_entries; RememberSeen(dirty, topology, hint, feature_bits); return false; }
             Record(candidate_entry, digest);
             Discovery();
-            if (!failed) RememberSeen(dirty, topology, hint, feature_bits);
+            if (!failed) {
+                RememberSeen(dirty, topology, hint, feature_bits);
+                if (recorded_state) *recorded_state = current_state->projected;
+                return true;
+            }
+            return false;
         }
         catch (const std::exception & e)
         {
             failed = true;
             writer.QueueWork([target = path] { MarkFailed(target); });
             LOG_ERROR(Render_Vulkan, "Automatic guest recipe recorder stopped: {}", e.what());
+            return false;
         }
     }
     // Keeps a new entry's digest and queues its frame. Throws when the journal is full.

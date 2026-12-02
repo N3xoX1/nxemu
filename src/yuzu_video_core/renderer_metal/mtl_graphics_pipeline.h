@@ -161,6 +161,18 @@ public:
         return required_for_draw;
     }
 
+    [[nodiscard]] u64* RecipePrefixPtr() noexcept {
+        return &recipe_prefix;
+    }
+
+    void SetPortableRecordId(std::shared_ptr<std::string> id) noexcept {
+        portable_record_id = std::move(id);
+    }
+
+    [[nodiscard]] const std::shared_ptr<std::string>& PortableRecordId() const noexcept {
+        return portable_record_id;
+    }
+
     /// Blocks until the asynchronous build finishes. Call from the scheduler's
     /// worker thread, never from the thread recording draws.
     void WaitBuilt() const;
@@ -342,6 +354,8 @@ private:
     std::unique_ptr<VtgEmulation> vtg;
     bool dropped_geometry{};
     bool required_for_draw{};
+    u64 recipe_prefix{};
+    std::shared_ptr<std::string> portable_record_id;
     Owned<MTL::ComputePipelineState> capture_pipeline;
     Owned<MTL::ComputePipelineState> vtg_vertex_pipeline;
     Owned<MTL::ComputePipelineState> vtg_geometry_pipeline;

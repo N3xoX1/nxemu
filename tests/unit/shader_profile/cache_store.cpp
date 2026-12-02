@@ -378,6 +378,18 @@ int main(int argc,char** argv) try {
         std::filesystem::remove(index_of(context_b));
         std::filesystem::remove(held);
     }
+    {
+        // AliasRecord reuses verified environments under a new key and associates with context.
+        const std::string alias_key = "aliased-graphics-key";
+        require(!CacheStore::AliasRecord(path, 20, std::string(32, '\xee'), alias_key, context_b));
+        require(CacheStore::AliasRecord(path, 20, first_id, alias_key, context_b));
+        require(CacheStore::AliasRecord(path, 20, first_id, alias_key, context_b)); // deduplicated
+        const auto after_alias = CacheStore::Read(path, 20);
+        require(after_alias.size() == 3);
+        require(after_alias[2].key == alias_key && after_alias[2].environments == first.environments);
+        const auto ctx_b_ids = CacheStore::ReadContext(path, context_b);
+        require(ctx_b_ids.contains(after_alias[2].id));
+    }
     std::filesystem::remove(dense);
     std::filesystem::remove(context_path);
     context_path=CacheStore::ContextIndexPath(path,context_b);std::filesystem::remove(context_path);

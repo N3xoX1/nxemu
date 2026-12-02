@@ -79,6 +79,27 @@ int main() try {
     Require(recipes.size()==1 && recipes[0].environments[0].ProgramBytes()==code,"Exact program coverage lost");
     Require(recipes[0].shader_hashes[0]==hash,"Recipe hash not derived from its program");
     {
+        const auto id = Profile::ProgramIdentity(code);
+        const auto different = std::string(code.size(), 'X');
+        const auto resolve = [&](const std::string& bytes) -> Profile::MissingProgramResolver {
+            return [&, bytes](const std::set<std::string>& missing, const Profile::ResourceProgress&) {
+                Require(missing == std::set<std::string>{id}, "Incorrect unresolved program set");
+                return Profile::ProgramMap{{id, std::make_shared<const std::string>(bytes)}};
+            };
+        };
+        Write(scratch.root / "game.dnsp", Game(different));
+        auto imported = Profile::ReadCompact(payload, scratch.root, title, nullptr, nullptr, {},
+                                             nullptr, {}, nullptr, nullptr, false, resolve(code));
+        Require(imported.size() == 1 && imported[0].environments[0].ProgramBytes() == code,
+                "A matching program moved in the game could not be imported");
+        Reject([&] {
+            Profile::ReadCompact(payload, scratch.root, title, nullptr, nullptr, {},
+                                 nullptr, {}, nullptr, nullptr, false, resolve(different));
+        });
+        Write(scratch.root / "game.dnsp", Game(code));
+    }
+
+    {
         // A game the user keeps elsewhere and links into the directory is read.
         const auto library=scratch.root/"library",linked=scratch.root/"linked";
         std::filesystem::create_directories(library);std::filesystem::create_directories(linked);

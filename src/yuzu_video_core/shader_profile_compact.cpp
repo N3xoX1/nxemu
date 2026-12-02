@@ -1647,7 +1647,7 @@ void Identify(Parsed & parsed)
     }
 }
 // A directory of tagged sections, then their bodies.
-Parsed Parse(std::string_view payload, u64 title_id)
+Parsed Parse(std::string_view payload, u64 title_id, bool retain_guest_registers = false)
 {
     Parsed parsed;
     Reader in{payload};
@@ -1775,6 +1775,8 @@ Parsed Parse(std::string_view payload, u64 title_id)
         }
     });
     std::vector<std::vector<u32>> states;
+    std::vector<std::shared_ptr<const GuestState::Registers>> register_states;
+    size_t register_bytes{};
     section(StateSection, [&](Reader & in) {
         const auto read = [&] {
             GuestState::Registers registers(in.Count(GuestState::RegisterCount + 2));
@@ -1810,6 +1812,11 @@ Parsed Parse(std::string_view payload, u64 title_id)
             auto words = GuestState::ToWords(state);
             Check(words.has_value(), "Invalid guest state");
             states.push_back(std::move(*words));
+            if (retain_guest_registers) {
+                register_bytes += state.size() * sizeof(GuestState::Registers::value_type);
+                Check(register_bytes <= MaxProfilePayloadBytes, "Compact guest register budget");
+                register_states.push_back(std::make_shared<const GuestState::Registers>(state));
+            }
         }
     });
     struct GraphicsBindings
@@ -1881,6 +1888,7 @@ Parsed Parse(std::string_view payload, u64 title_id)
                 const auto state = in.Var();
                 Check(state < states.size(), "Compact state reference");
                 r.guest_words = states[static_cast<size_t>(state)];
+                if (retain_guest_registers) r.guest_registers = register_states[static_cast<size_t>(state)];
                 mask = in.Var();
                 Check(mask && mask < (u64{1} << PortableCompute), "Compact recipe stages");
             }
@@ -2297,10 +2305,11 @@ LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_pro
 static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::filesystem::path & root, u64 title_id, size_t * unresolved_count,
                                            Timing::Metrics * timings, const ResourceProgress & progress, ImportReport * report,
                                            std::string_view target_context, const std::set<std::string> * existing_recipes,
-                                           const ProgramMap * existing_programs, bool allow_cross_version)
+                                           const ProgramMap * existing_programs, bool allow_cross_version,
+                                           const MissingProgramResolver& find_missing, bool retain_guest_registers)
 {
     Timing::Timer schema_timer(timings, Timing::Phase::SchemaAndLocators);
-    auto parsed = Parse(payload, title_id);
+    auto parsed = Parse(payload, title_id, retain_guest_registers);
     auto & programs = parsed.programs;
     const auto & envs = parsed.envs;
     auto & pending = parsed.pending;
@@ -2362,7 +2371,21 @@ static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::
         throw std::runtime_error("No recipes match the installed base/update identity; export a profile from an identified capture");
     }
     auto loaded = LoadPrograms(parsed, needed_programs, root, title_id, timings, progress, existing_programs);
-    const auto & codes = loaded.codes;
+    auto & codes = loaded.codes;
+    if (find_missing) {
+        std::set<std::string> missing;
+        for (const auto id : needed_programs)
+            if (!codes[id]) missing.insert(programs[id].sha);
+        if (!missing.empty()) {
+            const auto recovered = find_missing(missing, progress);
+            for (const auto id : needed_programs) {
+                if (codes[id]) continue;
+                const auto found = recovered.find(programs[id].sha);
+                if (found != recovered.end() && found->second && Verify(*found->second, programs[id], timings))
+                    codes[id] = found->second;
+            }
+        }
+    }
     outcome.missing_resources = loaded.missing_resources;
     outcome.incompatible_resources = loaded.incompatible_resources;
     // Recipes name programs as the shader cache does, by the hash of the bytes it reads.
@@ -2423,10 +2446,11 @@ static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::
 }
 std::vector<Recipe> ReadCompact(std::string_view payload, const std::filesystem::path & root, u64 title_id, size_t * unresolved_count,
                                 Timing::Metrics * timings, const ResourceProgress & progress, ImportReport * report, std::string_view target_context,
-                                const std::set<std::string> * existing_recipes, const ProgramMap * existing_programs, bool allow_cross_version)
+                                const std::set<std::string> * existing_recipes, const ProgramMap * existing_programs, bool allow_cross_version,
+                                const MissingProgramResolver& find_missing, bool retain_guest_registers)
 {
     return ReadCompactImpl(payload, root, title_id, unresolved_count, timings, progress, report, target_context, existing_recipes,
-                           existing_programs, allow_cross_version);
+                           existing_programs, allow_cross_version, find_missing, retain_guest_registers);
 }
 std::string ProgramIdentity(std::string_view code)
 {

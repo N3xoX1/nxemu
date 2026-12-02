@@ -36,5 +36,5 @@ u64 ProgramKeyHash(std::string_view key);
 std::vector<Recipe> ReadCompact(std::string_view payload, const std::filesystem::path & root,
                                 u64 title_id, size_t * unresolved_count, Timing::Metrics * timings,
                                 const ResourceProgress & progress = {}, ImportReport* report = nullptr, std::string_view target_context = {}, const std::set<std::string>* existing_recipes = nullptr,
-                         const ProgramMap* existing_programs = nullptr, bool allow_cross_version = false);
+                         const ProgramMap* existing_programs = nullptr, bool allow_cross_version = false, const MissingProgramResolver& find_missing = {}, bool retain_guest_registers = false);
 } // namespace VideoCommon::ShaderProfile

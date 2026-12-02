@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
+#include "nxemu-module-spec/base.h"
 
 #include <string>
 #include <string_view>
@@ -28,6 +29,8 @@ struct ChannelState;
 }
 } // namespace Tegra
 
+nxinterface ISystemloader;
+
 namespace VideoCore {
 
 /// Draw records the host GPU work. Decode runs DmaPusher ahead of it when the GPU work is split.
@@ -49,6 +52,8 @@ struct ShaderImportRequest {
     std::string file;
     bool imported{};
     std::string error;
+    ISystemloader* loader{};
+    bool import_only{true};
 };
 
 /// How guest memory sharing a host page with a CPU access can be exposed.

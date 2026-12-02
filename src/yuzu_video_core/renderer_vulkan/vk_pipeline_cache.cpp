@@ -1135,7 +1135,7 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
     // The default retains the existing complete, blocking prewarm on every OS.
     // An import session only stores the recipes and stops: the game never runs, and its next
     // start builds them with the loading screen.
-    const bool importing = import && !import->file.empty();
+    const bool importing = import && import->import_only && !import->file.empty();
     std::vector<ProgressiveWarmup::Job> progressive_jobs;
     // The player can start the game before the warmup ends (loading screen): queued builds then go to the
     // background warmup instead. An import session builds nothing, so it ignores the request.
@@ -1535,7 +1535,7 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
     JsonValue integrated;
     std::map<std::string,std::string> reusable_recipes;
     const bool explicit_profile_request=importing || [] {const char* p=std::getenv("NXEMU_IMPORT_NXSHADER");return p && *p;}();
-    if(importing)import_path=import->file;
+    if(import)import_path=import->file;
     else if(const char* option=std::getenv("NXEMU_IMPORT_NXSHADER");option && *option)import_path=option;
     if(const char* option=std::getenv("NXEMU_SHADER_GAME_ROOT");option && *option)import_root=option;
     try {
@@ -1685,9 +1685,19 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                 if(env.ProgramIdentity() && indexed_programs.insert(env.ProgramIdentity()).second)
                     available_programs.emplace(VideoCommon::ShaderProfile::ProgramIdentity(env.ProgramBytes()),env.ProgramStorage());
             }
+            VideoCommon::ShaderProfile::MissingProgramResolver find_missing;
+            if (import && import->loader) {
+                find_missing = [&](const std::set<std::string>& missing,
+                                   const VideoCommon::ShaderProfile::ResourceProgress& progress) {
+                    return VideoCommon::ShaderProfile::FindActiveRomfsPrograms(*import->loader, title_id,
+                                                                               missing, progress);
+                };
+            }
             const auto recipes = VideoCommon::ShaderProfile::Read(
                 std::filesystem::u8path(path), std::filesystem::u8path(root), title_id, &unresolved_count,
-                state.timings.get(),[&](size_t done,size_t total){return profile_progress(VideoCore::LoadCallbackStage::ReadProfile,done,total);}, &import_report, capture_context, &existing_recipes, &available_programs, true);
+                state.timings.get(), [&](size_t done, size_t total) {
+                    return profile_progress(VideoCore::LoadCallbackStage::ReadProfile, done, total);
+                }, &import_report, capture_context, &existing_recipes, &available_programs, true, find_missing);
             state.build_stage=VideoCore::LoadCallbackStage::BuildProfile;
             profile_progress(VideoCore::LoadCallbackStage::ImportProfile,0,recipes.size());
             // Validate every guest projection before queueing work or appending local records.
@@ -3314,6 +3324,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         }
     }
     NativePipelineBuildQueue* const thread_worker{build_in_parallel ? &runtime_builds : nullptr};
+    LOG_DEBUG(Render_Vulkan, "Queued graphics pipeline {:016x}", key.Hash());
     return std::make_unique<GraphicsPipeline>(
         scheduler, buffer_cache, texture_cache, vulkan_pipeline_cache, &shader_notify, device,
         descriptor_pool, guest_descriptor_queue, thread_worker, statistics, render_pass_cache, key,
@@ -3478,6 +3489,7 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
         spv_module.SetObjectNameEXT(name.c_str());
     }
     NativePipelineBuildQueue* const thread_worker{build_in_parallel ? &runtime_builds : nullptr};
+    LOG_DEBUG(Render_Vulkan, "Queued compute pipeline {:016x}", key.Hash());
     return std::make_unique<ComputePipeline>(device, vulkan_pipeline_cache, descriptor_pool,
                                              guest_descriptor_queue, thread_worker, statistics,
                                              &shader_notify, program.info, std::move(spv_module), staging_pool);

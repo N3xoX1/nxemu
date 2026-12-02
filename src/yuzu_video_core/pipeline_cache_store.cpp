@@ -177,6 +177,7 @@ struct Index
     std::map<std::string, SharedShaderBytes> environments;
     std::map<std::string, size_t> code_sizes;
     std::set<std::string> pipelines;
+    std::map<std::string, std::string> pipeline_envs;
     std::vector<Record> records;
 };
 std::string Header(u32 abi)
@@ -282,6 +283,7 @@ Index Parse(const std::filesystem::path & path, u32 abi, bool records, const Rea
             for (size_t i = 0; i < count; ++i)
                 if (!index.environments.contains(data.substr(4 + 32 * i, 32))) return false;
             const bool fresh = index.pipelines.emplace(id).second;
+            if (fresh) index.pipeline_envs.emplace(id, data.substr(0, 4 + 32 * count));
             if (collect && layout && fresh) layout->loose.push_back({type, cursor});
             if (records && fresh)
             {
@@ -480,6 +482,7 @@ void Append(const std::filesystem::path & path, u32 shader_abi, const Record & r
             }
             pipeline += env_id;
         }
+        const auto env_prefix_size = pipeline.size();
         Put(pipeline, record.key.size(), 4);
         pipeline += record.key;
         const auto pipeline_id = frame(3, pipeline, writer.index.pipelines);
@@ -506,6 +509,7 @@ void Append(const std::filesystem::path & path, u32 shader_abi, const Record & r
             writer.modified = std::filesystem::last_write_time(path);
         }
         writer.index.pipelines.insert(pipeline_id);
+        writer.index.pipeline_envs.try_emplace(pipeline_id, pipeline.substr(0, env_prefix_size));
         writer.index.valid_bytes += pending.size();
         writer.disk_size = writer.index.valid_bytes;
         KeepTail(writer.tail, pending);
@@ -531,6 +535,68 @@ bool AssociateContext(const std::filesystem::path& path,u32 shader_abi,
     if(!writer.index.pipelines.contains(record_id))return false;
     AppendContext(path,context,record_id,generated);
     return true;
+}
+
+bool AliasRecord(const std::filesystem::path& path, u32 shader_abi,
+                 const std::string& source_record_id, std::string_view new_key,
+                 std::string_view context, bool generated) {
+    std::scoped_lock lock(writer_mutex);
+    Check(source_record_id.size() == 32 && !new_key.empty() && new_key.size() <= 65536);
+    SyncWriter(path, shader_abi);
+    const auto found = writer.index.pipeline_envs.find(source_record_id);
+    if (found == writer.index.pipeline_envs.end()) {
+        return false;
+    }
+    try {
+        const std::string& env_prefix = found->second;
+        std::string pipeline = env_prefix;
+        Put(pipeline, new_key.size(), 4);
+        pipeline.append(new_key.data(), new_key.size());
+        Check(pipeline.size() <= MaxFrame);
+        const auto pipeline_id = Digest(std::string(1, static_cast<char>(3)) + pipeline);
+        if (!writer.index.pipelines.contains(pipeline_id)) {
+            std::string pending;
+            PutFrame(pending, 3, pipeline_id, pipeline);
+            if (writer.index.code.size() + writer.index.environments.size() +
+                        writer.index.pipelines.size() + 1 >
+                    ShaderProfile::MaxLocalCacheObjects ||
+                writer.index.valid_bytes + pending.size() > MaxFile) {
+                throw std::runtime_error(
+                    "Local shader cache reached its 1 GiB limit; new entries were not written");
+            }
+            if (session_open) {
+                if (held_store_path != path) {
+                    OpenHeld(held_store, path);
+                    held_store_path = path;
+                }
+                held_store.write(pending.data(), static_cast<std::streamsize>(pending.size()));
+                held_store.flush();
+                Check(bool(held_store));
+            } else {
+                std::ofstream out(path, std::ios::binary | std::ios::app);
+                out.write(pending.data(), static_cast<std::streamsize>(pending.size()));
+                out.flush();
+                Check(bool(out));
+                writer.modified = std::filesystem::last_write_time(path);
+            }
+            writer.index.pipelines.insert(pipeline_id);
+            writer.index.pipeline_envs.try_emplace(pipeline_id, env_prefix);
+            writer.index.valid_bytes += pending.size();
+            writer.disk_size = writer.index.valid_bytes;
+            KeepTail(writer.tail, pending);
+        }
+        if (!context.empty()) {
+            AppendContext(path, context, pipeline_id, generated);
+        }
+        return true;
+    } catch (...) {
+        held_store.close();
+        held_store.clear();
+        held_store_path.clear();
+        writer = Writer{};
+        writer_path.clear();
+        throw;
+    }
 }
 
 bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose_bytes) {
