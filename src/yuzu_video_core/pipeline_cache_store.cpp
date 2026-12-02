@@ -228,7 +228,14 @@ Index Parse(const std::filesystem::path & path, u32 abi, bool records, const Rea
     Check(bool(file));
     if (header != Header(abi))
     {
-        if (!foreign_header) Check(false);
+        if (!foreign_header)
+        {
+            // A store from another revision or ABI is not damaged, only outdated: say which.
+            Check(std::string_view(header).starts_with(Magic));
+            throw OutdatedStore("written for storage revision " + std::to_string(Get(header, 8, 4)) +
+                                " and shader ABI " + std::to_string(Get(header, 12, 4)) + ", this build uses " +
+                                std::to_string(Revision) + " and " + std::to_string(abi));
+        }
         *foreign_header = true;
         return index;
     }

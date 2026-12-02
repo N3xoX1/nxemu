@@ -148,7 +148,7 @@ int main(int argc,char** argv) try {
     // A torn header or another ABI never blocks later appends.
     std::filesystem::resize_file(bad,5);require(CacheStore::Read(bad,20).empty());
     CacheStore::Append(bad,20,first);require(CacheStore::Read(bad,20).size()==1);
-    bool rejected=false;try{CacheStore::Read(bad,21);}catch(const std::exception&){rejected=true;}require(rejected);
+    bool rejected=false;try{CacheStore::Read(bad,21);}catch(const CacheStore::OutdatedStore&){rejected=true;}require(rejected);
     CacheStore::Append(bad,21,first);require(CacheStore::Read(bad,21).size()==1);
     auto moved=bad;moved+=".old";require(CacheStore::Read(moved,20).size()==1);std::filesystem::remove(moved);
     {

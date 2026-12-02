@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <set>
+#include <stdexcept>
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/shared_shader_bytes.h"
 
@@ -14,6 +15,11 @@ namespace VideoCommon::CacheStore {
 inline constexpr u32 VulkanShaderAbi = 31;
 // Local cache only: code, environments and pipeline combinations have separate identities.
 // All lengths are explicit little endian; shader ABI is independent of the storage revision.
+// Read throws it when the store was written by another storage revision or shader ABI.
+// This is expected after an update: the next append keeps the file as .old and starts a new store.
+struct OutdatedStore : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
 struct Record {
     std::vector<SharedShaderBytes> environments;
     std::string key;
