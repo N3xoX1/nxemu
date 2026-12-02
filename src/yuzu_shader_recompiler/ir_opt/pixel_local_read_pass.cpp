@@ -187,6 +187,7 @@ bool IsTextureInst(Opcode opcode) {
     case Opcode::ImageFetch:
     case Opcode::ImageQueryDimensions:
     case Opcode::ImageQueryLod:
+    case Opcode::ImageQuerySamples:
     case Opcode::ImageGradient:
         return true;
     default:

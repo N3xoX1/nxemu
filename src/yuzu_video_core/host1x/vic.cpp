@@ -91,11 +91,20 @@ void Vic::Execute() {
     }
     const u64 surface_width = config.surface_width_minus1 + 1;
     const u64 surface_height = config.surface_height_minus1 + 1;
-    if (static_cast<u64>(frame->GetWidth()) != surface_width ||
-        static_cast<u64>(frame->GetHeight()) != surface_height) {
+    const u64 frame_width = static_cast<u64>(frame->GetWidth());
+    const u64 frame_height = static_cast<u64>(frame->GetHeight());
+    if ((frame_width != surface_width || frame_height != surface_height) &&
+        (frame_width != mismatch_frame_width || frame_height != mismatch_frame_height ||
+         surface_width != mismatch_surface_width || surface_height != mismatch_surface_height)) {
+        // Decoders pad frames to whole macroblocks (1920x1080 decodes as 1920x1088), so this
+        // repeats for every frame of a video. Log it once per size change.
         // TODO: Properly support multiple video streams with differing frame dimensions
         LOG_WARNING(Service_NVDRV, "Frame dimensions {}x{} don't match surface dimensions {}x{}",
-                    frame->GetWidth(), frame->GetHeight(), surface_width, surface_height);
+                    frame_width, frame_height, surface_width, surface_height);
+        mismatch_frame_width = frame_width;
+        mismatch_frame_height = frame_height;
+        mismatch_surface_width = surface_width;
+        mismatch_surface_height = surface_height;
     }
     switch (config.pixel_format) {
     case VideoPixelFormat::RGBA8:

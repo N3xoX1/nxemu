@@ -520,6 +520,7 @@ Id EmitBindlessImageGatherDref(EmitContext&);
 Id EmitBindlessImageFetch(EmitContext&);
 Id EmitBindlessImageQueryDimensions(EmitContext&);
 Id EmitBindlessImageQueryLod(EmitContext&);
+Id EmitBindlessImageQuerySamples(EmitContext&);
 Id EmitBindlessImageGradient(EmitContext&);
 Id EmitBindlessImageRead(EmitContext&);
 Id EmitBindlessImageWrite(EmitContext&);
@@ -532,6 +533,7 @@ Id EmitBoundImageGatherDref(EmitContext&);
 Id EmitBoundImageFetch(EmitContext&);
 Id EmitBoundImageQueryDimensions(EmitContext&);
 Id EmitBoundImageQueryLod(EmitContext&);
+Id EmitBoundImageQuerySamples(EmitContext&);
 Id EmitBoundImageGradient(EmitContext&);
 Id EmitBoundImageRead(EmitContext&);
 Id EmitBoundImageWrite(EmitContext&);
@@ -552,6 +554,7 @@ Id EmitImageFetch(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id c
 Id EmitImageQueryDimensions(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id lod,
                             const IR::Value& skip_mips);
 Id EmitImageQueryLod(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords);
+Id EmitImageQuerySamples(EmitContext& ctx, IR::Inst* inst, const IR::Value& index);
 Id EmitImageGradient(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords,
                      Id derivatives, const IR::Value& offset, Id lod_clamp);
 Id EmitImageRead(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords);

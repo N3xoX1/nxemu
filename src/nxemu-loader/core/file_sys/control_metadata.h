@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <string>
 #include <vector>
 #include "yuzu_common/common_funcs.h"
@@ -66,9 +67,12 @@ struct RawNACP {
     u64_le cache_storage_journal_size;
     u64_le cache_storage_data_and_journal_max_size;
     u16_le cache_storage_max_index;
-    INSERT_PADDING_BYTES(0xE76);
+    INSERT_PADDING_BYTES(0x8B);
+    u8 titles_data_format; // 1: language_entries holds a u16 size + raw deflate stream (firmware 17+)
+    INSERT_PADDING_BYTES(0xDEA);
 };
 static_assert(sizeof(RawNACP) == 0x4000, "RawNACP has incorrect size.");
+static_assert(offsetof(RawNACP, titles_data_format) == 0x3215, "RawNACP titles_data_format has incorrect offset.");
 
 // A language on the NX. These are for names and icons.
 enum class Language : u8 {
@@ -131,6 +135,7 @@ private:
     std::string version;
     mutable std::string developer;
     RawNACP raw{};
+    std::vector<LanguageEntry> titles;
     bool valid{};
 };
 

@@ -157,8 +157,14 @@ public:
     void SetTimerResolutionNs(std::chrono::nanoseconds ns);
 #endif
 
-    u64 ReserveStorageRead(StorageReadDomain domain, u64 now, u64 bytes) {
-        return storage_read_buses.at(static_cast<size_t>(domain)).Reserve(now, bytes);
+    // While a video is decoding, game content reads get game card pacing so a
+    // streaming movie player reads at console speed (see StorageReadBus).
+    u64 ReserveStorageRead(StorageReadDomain domain, u64 now, u64 bytes, bool video_decoding = false) {
+        auto& bus = storage_read_buses.at(static_cast<size_t>(domain));
+        if (video_decoding && domain == StorageReadDomain::Content) {
+            return bus.Reserve(now, bytes, StorageReadBus::Profile::GameContent);
+        }
+        return bus.Reserve(now, bytes);
     }
 
 private:

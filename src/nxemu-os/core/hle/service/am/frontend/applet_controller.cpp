@@ -247,6 +247,11 @@ void Controller::Execute()
         break;
     }
     case ControllerSupportMode::ShowControllerStrapGuide:
+        // The strap guide only shows how to attach the Joy-Con straps; there is
+        // nothing to show or choose here, so close it as if the user did.
+        LOG_INFO(Service_HID, "Skipping the controller strap guide");
+        ConfigurationComplete(true);
+        break;
     case ControllerSupportMode::ShowControllerFirmwareUpdate:
     case ControllerSupportMode::ShowControllerKeyRemappingForSystem:
         UNIMPLEMENTED_MSG("ControllerSupportMode={} is not implemented",

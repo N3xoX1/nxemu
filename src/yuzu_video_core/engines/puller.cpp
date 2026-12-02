@@ -182,6 +182,10 @@ void Puller::CallPullerMethod(const MethodCall& method_call) {
     case BufferMethods::SyncpointPayload:
     case BufferMethods::WrcacheFlush:
         break;
+    case BufferMethods::NonStallInterrupt:
+        // Games push it right after a semaphore release so the host wakes CPU waiters.
+        // That release already wrote memory, and HOS exposes no event for the interrupt.
+        break;
     case BufferMethods::RefCnt:
         rasterizer->SignalReference();
         break;
@@ -193,10 +197,6 @@ void Puller::CallPullerMethod(const MethodCall& method_call) {
         break;
     case BufferMethods::SemaphoreOperation: {
         ProcessSemaphoreTriggerMethod();
-        break;
-    }
-    case BufferMethods::NonStallInterrupt: {
-        LOG_ERROR(HW_GPU, "Special puller engine method NonStallInterrupt not implemented");
         break;
     }
     case BufferMethods::MemOpA: {

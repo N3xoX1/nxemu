@@ -55,7 +55,6 @@ NCA::NCA(VirtualFile file_, const NCA * base_nca) :
         const Result rc = fs.OpenStorage(&filesystems[i], &header_reader, i);
         if (R_FAILED(rc))
         {
-            LOG_ERROR(Loader, "File reader errored out during read of section {}: {:#x}", i, rc.GetInnerValue());
             status = LoaderResultStatus::ErrorBadNCAHeader;
             // Incomplete sparse/compressed bases may have missing bucket-tree
             // nodes until the BKTR update is applied. Header/schema errors and
@@ -70,6 +69,15 @@ NCA::NCA(VirtualFile file_, const NCA * base_nca) :
             romfs_section_read_failure = missing_bucket_data && header_reader.IsInitialized() &&
                 header_reader.GetFsType() == NcaFsHeader::FsType::RomFs &&
                 (header_reader.ExistsSparseLayer() || header_reader.ExistsCompressionLayer());
+            if (romfs_section_read_failure)
+            {
+                // Expected for a sparse base: the update's BKTR supplies the data.
+                LOG_DEBUG(Loader, "Sparse base RomFS section {} needs its update: {:#x}", i, rc.GetInnerValue());
+            }
+            else
+            {
+                LOG_ERROR(Loader, "File reader errored out during read of section {}: {:#x}", i, rc.GetInnerValue());
+            }
             return;
         }
 

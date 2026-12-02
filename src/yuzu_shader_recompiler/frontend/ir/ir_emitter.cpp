@@ -1870,6 +1870,12 @@ Value IREmitter::ImageQueryDimension(const Value& handle, const IR::U32& lod,
     return Inst(Opcode::ImageQueryDimensions, Flags{info}, handle, lod, skip_mips);
 }
 
+U32 IREmitter::ImageQuerySamples(const Value& handle) {
+    const Opcode op{handle.IsImmediate() ? Opcode::BoundImageQuerySamples
+                                         : Opcode::BindlessImageQuerySamples};
+    return Inst<U32>(op, handle);
+}
+
 Value IREmitter::ImageQueryLod(const Value& handle, const Value& coords, TextureInstInfo info) {
     const Opcode op{handle.IsImmediate() ? Opcode::BoundImageQueryLod
                                          : Opcode::BindlessImageQueryLod};

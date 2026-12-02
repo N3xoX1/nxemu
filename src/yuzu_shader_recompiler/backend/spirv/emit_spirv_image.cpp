@@ -586,6 +586,10 @@ Id EmitBindlessImageQueryLod(EmitContext&) {
     throw LogicError("Unreachable instruction");
 }
 
+Id EmitBindlessImageQuerySamples(EmitContext&) {
+    throw LogicError("Unreachable instruction");
+}
+
 Id EmitBindlessImageGradient(EmitContext&) {
     throw LogicError("Unreachable instruction");
 }
@@ -631,6 +635,10 @@ Id EmitBoundImageQueryDimensions(EmitContext&) {
 }
 
 Id EmitBoundImageQueryLod(EmitContext&) {
+    throw LogicError("Unreachable instruction");
+}
+
+Id EmitBoundImageQuerySamples(EmitContext&) {
     throw LogicError("Unreachable instruction");
 }
 
@@ -850,6 +858,15 @@ Id EmitImageQueryLod(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, I
     const Id sampler{Texture(ctx, info, index)};
     return ctx.OpCompositeConstruct(ctx.F32[4], ctx.OpImageQueryLod(ctx.F32[2], sampler, coords),
                                     zero, zero);
+}
+
+Id EmitImageQuerySamples(EmitContext& ctx, IR::Inst* inst, const IR::Value& index) {
+    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    // A texture only seen through single-sample accesses is bound without samples.
+    if (!IsTextureMsaa(ctx, info)) {
+        return ctx.Const(1U);
+    }
+    return ctx.OpImageQuerySamples(ctx.U32[1], TextureImage(ctx, info, index));
 }
 
 Id EmitImageGradient(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords,

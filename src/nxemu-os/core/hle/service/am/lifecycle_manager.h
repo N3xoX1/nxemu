@@ -52,6 +52,9 @@ public:
     void SetFocusHandlingMode(bool suspend);
     void SetOutOfFocusSuspendingEnabled(bool enabled);
     void SetFocusStateChangedNotificationEnabled(bool enabled);
+    bool GetFocusStateChangedNotificationEnabled() const {
+        return m_focus_state_changed_notification_enabled;
+    }
     void SetOperationModeChangedNotificationEnabled(bool enabled);
     void SetPerformanceModeChangedNotificationEnabled(bool enabled);
     void SetResumeNotificationEnabled(bool enabled) { m_resume_notification_enabled = enabled; }

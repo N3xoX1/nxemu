@@ -196,19 +196,19 @@ u64 KSystemControl::GenerateRandomRange(u64 min, u64 max) {
     return GenerateUniformRange(min, max, GenerateRandomU64);
 }
 
-size_t KSystemControl::CalculateRequiredSecureMemorySize(size_t size, u32 pool) {
-    if (pool == static_cast<u32>(KMemoryManager::Pool::Applet)) {
-        return 0;
-    } else {
-        // return KSystemControlBase::CalculateRequiredSecureMemorySize(size, pool);
-        return size;
-    }
+size_t KSystemControl::CalculateRequiredSecureMemorySize(size_t size,
+                                                         [[maybe_unused]] u32 pool) {
+    // The real kernel charges nothing for applets: their secure memory is a region reserved
+    // at boot. Here it comes from the applet pool, so it counts against the process limit
+    // like the secure memory of the other pools.
+    return size;
 }
 
 Result KSystemControl::AllocateSecureMemory(KernelCore& kernel, KVirtualAddress* out, size_t size,
                                             u32 pool) {
-    // Applet secure memory is handled separately.
-    UNIMPLEMENTED_IF(pool == static_cast<u32>(KMemoryManager::Pool::Applet));
+    // The real kernel hands applets a region reserved at boot. Here the applet's
+    // secure memory comes from the applet pool instead; it is freed when the
+    // applet exits, so applets can be launched again.
 
     // Ensure the size is aligned.
     const size_t alignment =
@@ -235,8 +235,7 @@ Result KSystemControl::AllocateSecureMemory(KernelCore& kernel, KVirtualAddress*
 
 void KSystemControl::FreeSecureMemory(KernelCore& kernel, KVirtualAddress address, size_t size,
                                       u32 pool) {
-    // Applet secure memory is handled separately.
-    UNIMPLEMENTED_IF(pool == static_cast<u32>(KMemoryManager::Pool::Applet));
+    // Applet secure memory comes from the applet pool, see AllocateSecureMemory.
 
     // Ensure the size is aligned.
     const size_t alignment =

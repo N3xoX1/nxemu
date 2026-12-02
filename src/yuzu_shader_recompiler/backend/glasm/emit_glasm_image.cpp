@@ -554,6 +554,10 @@ void EmitImageQueryLod(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
     ctx.Add("LOD.F {},{},{},{};", inst, coord, texture, type);
 }
 
+void EmitImageQuerySamples(EmitContext&, IR::Inst&, const IR::Value&) {
+    throw NotImplementedException("GLASM image sample count query");
+}
+
 void EmitImageGradient(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                        const IR::Value& coord, const IR::Value& derivatives,
                        const IR::Value& offset, const IR::Value& lod_clamp) {
@@ -742,6 +746,10 @@ void EmitBindlessImageQueryLod(EmitContext&) {
     throw LogicError("Unreachable instruction");
 }
 
+void EmitBindlessImageQuerySamples(EmitContext&) {
+    throw LogicError("Unreachable instruction");
+}
+
 void EmitBindlessImageGradient(EmitContext&) {
     throw LogicError("Unreachable instruction");
 }
@@ -787,6 +795,10 @@ void EmitBoundImageQueryDimensions(EmitContext&) {
 }
 
 void EmitBoundImageQueryLod(EmitContext&) {
+    throw LogicError("Unreachable instruction");
+}
+
+void EmitBoundImageQuerySamples(EmitContext&) {
     throw LogicError("Unreachable instruction");
 }
 

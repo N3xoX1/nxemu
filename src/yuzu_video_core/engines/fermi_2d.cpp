@@ -62,11 +62,12 @@ void Fermi2D::Blit() {
 
     UNIMPLEMENTED_IF_MSG(regs.operation != Operation::SrcCopy, "Operation is not copy");
     UNIMPLEMENTED_IF_MSG(regs.dst.layer != 0, "Destination layer is not zero");
-    UNIMPLEMENTED_IF_MSG(regs.src.depth != 1, "Source depth is not one");
     UNIMPLEMENTED_IF_MSG(regs.clip_enable != 0, "Clipped blit enabled");
 
     const auto& args = regs.pixels_from_memory;
     constexpr s64 null_derivative = 1ULL << 32;
+    // The source has no layer register: a 3D source is read from its first slice,
+    // which is what the texture cache and the software blitter do.
     Surface src = regs.src;
     // This slot of the source block is TWOD_INVALIDATE_TEXTURE_DATA_CACHE, not a layer.
     src.layer = 0;

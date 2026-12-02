@@ -253,6 +253,9 @@ IR::Opcode IndexedInstruction(const IR::Inst& inst) {
     case IR::Opcode::BoundImageQueryLod:
     case IR::Opcode::BindlessImageQueryLod:
         return IR::Opcode::ImageQueryLod;
+    case IR::Opcode::BoundImageQuerySamples:
+    case IR::Opcode::BindlessImageQuerySamples:
+        return IR::Opcode::ImageQuerySamples;
     case IR::Opcode::BoundImageGradient:
     case IR::Opcode::BindlessImageGradient:
         return IR::Opcode::ImageGradient;
@@ -311,6 +314,7 @@ bool IsBindless(const IR::Inst& inst) {
     case IR::Opcode::BindlessImageFetch:
     case IR::Opcode::BindlessImageQueryDimensions:
     case IR::Opcode::BindlessImageQueryLod:
+    case IR::Opcode::BindlessImageQuerySamples:
     case IR::Opcode::BindlessImageGradient:
     case IR::Opcode::BindlessImageRead:
     case IR::Opcode::BindlessImageWrite:
@@ -335,6 +339,7 @@ bool IsBindless(const IR::Inst& inst) {
     case IR::Opcode::BoundImageFetch:
     case IR::Opcode::BoundImageQueryDimensions:
     case IR::Opcode::BoundImageQueryLod:
+    case IR::Opcode::BoundImageQuerySamples:
     case IR::Opcode::BoundImageGradient:
     case IR::Opcode::BoundImageRead:
     case IR::Opcode::BoundImageWrite:
@@ -1544,7 +1549,8 @@ std::optional<TextureType> AgreedSiblingTextureType(const TextureInstVector& ins
         }
         const IR::Opcode bound{IndexedInstruction(*other.inst)};
         const IR::Opcode opcode{bound != IR::Opcode::Void ? bound : other.inst->GetOpcode()};
-        if (opcode == IR::Opcode::ImageQueryDimensions || opcode == IR::Opcode::ImageQueryLod) {
+        if (opcode == IR::Opcode::ImageQueryDimensions || opcode == IR::Opcode::ImageQueryLod ||
+            opcode == IR::Opcode::ImageQuerySamples) {
             continue;
         }
         const TextureType type{other.inst->Flags<IR::TextureInstInfo>().type};
@@ -1865,6 +1871,9 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
         bool is_multisample{false};
         switch (inst->GetOpcode()) {
         case IR::Opcode::ImageQueryDimensions:
+        case IR::Opcode::ImageQuerySamples:
+            // Use the type of the other accesses so the query shares their descriptor.
+            // A multisampled fetch there makes it multisampled for the query too.
             if (const auto sibling{AgreedSiblingTextureType(to_replace, texture_inst)}) {
                 flags.type.Assign(*sibling);
             } else {
