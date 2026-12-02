@@ -546,7 +546,9 @@ void ArmNce::ExitGuestSignalHandler(int sig, siginfo_t * info, void * raw_contex
     const bool pc_in_guest = nce != nullptr && nce->IsGuestAddress(mc->__ss.__pc);
     const bool guest_insn_abort = !pc_in_guest && nce != nullptr &&
                                   (sig == SIGSEGV || sig == SIGBUS) &&
-                                  info != nullptr && info->si_code > 0 &&
+                                  // Darwin's SI_USER/SI_QUEUE codes are positive: keep only kernel fault codes.
+                                  info != nullptr && info->si_code > 0 && info->si_code < SI_USER &&
+                                  reinterpret_cast<u64>(info->si_addr) == mc->__ss.__pc &&
                                   Esr{mc->__es.__esr}.IsInstructionAbort() &&
                                   nce->IsGuestAddress(mc->__ss.__sp);
     if (!pc_in_guest && !guest_insn_abort)
