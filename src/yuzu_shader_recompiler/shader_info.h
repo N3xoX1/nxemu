@@ -287,6 +287,10 @@ struct TextureDescriptor {
 
     PixelLocalRead pixel_local_read{};
 
+    /// is_multisample comes from the texture bound at translation, not from the shader: the
+    /// shader only queries it. Pipelines are not keyed on it, so a later binding may differ.
+    bool samples_from_binding{};
+
     auto operator<=>(const TextureDescriptor&) const = default;
 };
 using TextureDescriptors = boost::container::small_vector<TextureDescriptor, 12>;

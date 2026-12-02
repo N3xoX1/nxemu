@@ -11,6 +11,7 @@ struct Live final : Shader::Environment {
     std::unordered_map<u64,u32> constants{{(u64{2}<<32)|32,42},{(u64{3}<<32)|UINT32_MAX,64}};
     std::unordered_map<u32,Shader::TextureType> types{{9,static_cast<Shader::TextureType>(0)}};
     std::unordered_map<u32,Shader::TexturePixelFormat> formats{{9,static_cast<Shader::TexturePixelFormat>(1)}};
+    std::unordered_map<u32,u32> samples;
     Shader::TexturePoolInfo pool{10,12,false};unsigned reads{};
     std::unordered_map<u64,Shader::ReplaceConstant> live_replacements;
     Live(){stage=Shader::Stage::Compute;}
@@ -26,6 +27,7 @@ struct Live final : Shader::Environment {
     Shader::TextureType ReadTextureType(u32 h) override {++reads;return types.at(h);}
     Shader::TexturePixelFormat ReadTexturePixelFormat(u32 h) override {++reads;return formats.at(h);}
     bool IsTexturePixelFormatInteger(u32) override {throw std::runtime_error("Unexpected format query");}
+    u32 ReadTextureSamples(u32 h) override {++reads;const auto it=samples.find(h);return it==samples.end()?1:it->second;}
     u32 ReadViewportTransformState() override {return viewport;}
     u32 TextureBoundBuffer() const override {return bound;}
     u32 LocalMemorySize() const override {return local;}
@@ -119,6 +121,15 @@ int main()try {
     bad_constants[(u64{1000}<<32)|UINT32_MAX]=1;
     DependencyProof bad{proof.stage,proof.start,proof.local_memory,proof.shared_memory,proof.texture_bound,proof.viewport,proof.workgroup,proof.header,proof.passthrough,proof.texture_types,proof.pixel_formats,bad_constants,replacements};
     Check(!bad.Matches(changed));++cases;
+    {
+        // The sample count of a texture only queried, never read, is part of the proof.
+        auto multisampled=source.constants;
+        multisampled[TextureSamplesKey(9)]=4;
+        DependencyProof samples{proof.stage,proof.start,proof.local_memory,proof.shared_memory,proof.texture_bound,proof.viewport,proof.workgroup,proof.header,proof.passthrough,proof.texture_types,proof.pixel_formats,multisampled,replacements};
+        auto live=Live{};live.samples[9]=4;Check(samples.Matches(live));++cases;
+        live.samples[9]=1;Check(!samples.Matches(live));++cases;
+        live.samples.clear();Check(!samples.Matches(live));++cases;
+    }
     auto geometry=proof;geometry.stage=Shader::Stage::Geometry;
     auto geometric=Live{};geometric.Stage(Shader::Stage::Geometry);
     Check(geometry.Matches(geometric));++cases;

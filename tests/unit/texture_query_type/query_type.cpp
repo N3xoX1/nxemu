@@ -17,6 +17,12 @@ public:
     stage = Stage::Fragment;
   }
   TextureType bound_type;
+  u32 bound_samples{1};
+  unsigned sample_reads{};
+  u32 ReadTextureSamples(u32) override {
+    ++sample_reads;
+    return bound_samples;
+  }
   u64 ReadInstruction(u32) override { return 0; }
   u32 ReadCbufValue(u32, u32) override { return 0; }
   u32 ReadCbufSize(u32) override { return 0x1000; }
@@ -105,8 +111,79 @@ void Check(const char *name, const std::vector<Use> &uses,
   }
 }
 
+enum class SamplesUse { QueryOnly, QueryAndSize, QueryAndFetch, Indexed };
+
+// Whether the texture of a sample count query gets a multisampled descriptor.
+bool QueryMultisampled(SamplesUse use, u32 bound_samples, unsigned &reads) {
+  ObjectPool<IR::Inst> pool;
+  IR::Block block{pool};
+  IR::IREmitter ir{block};
+  ir.Prologue();
+  // Bindless handles read from c1[0x40]; the indexed one adds a runtime offset.
+  const IR::U32 offset{
+      use == SamplesUse::Indexed
+          ? IR::U32{ir.IAdd(ir.Imm32(0x40),
+                            ir.ShiftLeftLogical(ir.GetCbuf(ir.Imm32(2), ir.Imm32(0)),
+                                                ir.Imm32(2)))}
+          : ir.Imm32(0x40)};
+  const IR::Value handle{ir.GetCbuf(ir.Imm32(1), offset)};
+  IR::TextureInstInfo flags{};
+  flags.type.Assign(TextureType::Color2D);
+  const IR::U32 samples{ir.ImageQuerySamples(handle)};
+  if (use == SamplesUse::QueryAndSize)
+    (void)ir.ImageQueryDimension(handle, ir.Imm32(0), ir.Imm1(false));
+  if (use == SamplesUse::QueryAndFetch) {
+    const IR::Value coords{ir.CompositeConstruct(ir.Imm32(0), ir.Imm32(0))};
+    (void)ir.ImageFetch(handle, coords, {}, ir.Imm32(0), {}, flags);
+  }
+  (void)samples;
+  ir.Epilogue();
+  IR::Program program{};
+  program.stage = Stage::Fragment;
+  program.blocks = {&block};
+  program.post_order_blocks = {&block};
+  program.syntax_list = {
+      {.data = {.block = &block}, .type = IR::AbstractSyntaxNode::Type::Block},
+      {.type = IR::AbstractSyntaxNode::Type::Return},
+  };
+  ::Environment env{TextureType::Color2D};
+  env.bound_samples = bound_samples;
+  HostTranslateInfo host{};
+  host.support_separate_sampler = true;
+  Optimization::TexturePass(env, program, host);
+  reads = env.sample_reads;
+  bool multisampled{}, from_binding{};
+  for (const auto &desc : program.info.texture_descriptors) {
+    multisampled |= desc.is_multisample;
+    from_binding |= desc.samples_from_binding;
+  }
+  // Marked exactly when the bound texture decided, so a later binding can be checked.
+  if (from_binding != (reads != 0))
+    reads = 1000;
+  return multisampled;
+}
+
+void CheckSamples(const char *name, SamplesUse use, u32 bound_samples,
+                  bool expected, bool expect_read) {
+  unsigned reads{};
+  const bool multisampled{QueryMultisampled(use, bound_samples, reads)};
+  if (multisampled != expected || (reads != 0) != expect_read) {
+    ++failures;
+    std::fprintf(stderr, "FAIL: %s: multisampled %d (expected %d), reads %u\n",
+                 name, multisampled, expected, reads);
+  }
+}
+
 int main() {
   using enum TextureType;
+  CheckSamples("query only, 1x texture", SamplesUse::QueryOnly, 1, false, true);
+  CheckSamples("query only, 4x texture", SamplesUse::QueryOnly, 4, true, true);
+  CheckSamples("query and size, 4x texture", SamplesUse::QueryAndSize, 4, true,
+               true);
+  // A fetch of the texture decides on its own; the bound texture is not asked.
+  CheckSamples("query and fetch", SamplesUse::QueryAndFetch, 4, false, false);
+  // The base entry of an indexed handle is not the texture read at run time.
+  CheckSamples("indexed handle", SamplesUse::Indexed, 4, false, false);
   Check("matching siblings override a stale descriptor (Pokemon Z-A)",
         {{Op::Sample, Color2D}, {Op::Query}, {Op::Sample, Color2D}}, Color1D,
         Color2D);

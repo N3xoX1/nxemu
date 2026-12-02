@@ -3,8 +3,10 @@
 
 #pragma once
 
+#include <atomic>
 #include <utility>
 
+#include "yuzu_common/logging/log.h"
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_video_core/textures/texture.h"
 
@@ -93,6 +95,22 @@ namespace VideoCommon {
     }
     ASSERT_MSG(false, "Invalid MSAA mode={}", static_cast<int>(msaa_mode));
     return 1;
+}
+
+// A shader that only queries a texture is translated for the sample count of the texture bound
+// then (TextureDescriptor::samples_from_binding). Pipelines are not keyed on it: report, once,
+// a later binding that differs, so a game that needs it is known.
+inline void CheckQueriedTextureSamples(bool translated_multisample, u32 bound_samples) {
+    if (translated_multisample == (bound_samples > 1)) {
+        return;
+    }
+    static std::atomic_bool reported{false};
+    if (!reported.exchange(true, std::memory_order_relaxed)) {
+        LOG_WARNING(HW_GPU,
+                    "A shader translated for a {} texture queries one with {} samples; its sample "
+                    "count query is wrong until the pipeline is rebuilt",
+                    translated_multisample ? "multisampled" : "single sample", bound_samples);
+    }
 }
 
 } // namespace VideoCommon

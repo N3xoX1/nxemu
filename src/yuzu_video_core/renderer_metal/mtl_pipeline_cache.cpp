@@ -269,6 +269,11 @@ public:
         return val;
     }
 
+    // Asked through ReadTextureQuery, which records the answer.
+    u32 ReadTextureSamples(u32 raw_handle) override {
+        return inner.ReadTextureSamples(raw_handle);
+    }
+
     u32 ReadViewportTransformState() override {
         const u32 val = inner.ReadViewportTransformState();
         if (!recorded.viewport_transform_state) {

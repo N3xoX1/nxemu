@@ -129,6 +129,27 @@ int main() try {
         Require(rejected, "Duplicate map key accepted");
     }
     {
+        // A texture sample count is an optional fact (older readers skip it) and survives a round trip.
+        auto profile=base.profile;
+        auto env=profile["environments"][base.context+"-"+Profile::ResourceSha256(x)+"-"+std::to_string(Version::Workgroup(x))];
+        // Bank UINT32_MAX - 1, handle 9: four samples.
+        env["cbuf_values"]=Profile::ParseMetadata(R"([["18446744065119617033",4]])");
+        profile["environments"]["custom"]=env;
+        auto recipe=profile["recipes"][0u];recipe["environments"]=JsonValue(JsonValueType::Array);
+        recipe["environments"].Append("custom");profile["recipes"].Append(recipe);
+        const auto payload=Profile::Unpack(Profile::PackCompact(profile));
+        const auto decoded=Profile::DecodeCompact(payload,Title);
+        bool found{};
+        for (const auto& id : decoded["environments"].GetMemberNames())
+            for (const auto& entry : decoded["environments"][id.c_str()]["cbuf_values"])
+                found|=Number(entry[0u])==0xFFFFFFFE00000009ULL && Number(entry[1u])==4;
+        Require(found, "Texture samples fact lost");
+        Require(Profile::Unpack(Profile::PackCompact(decoded))==payload, "Texture samples round trip changed bytes");
+        auto bad=profile;bad["environments"]["custom"]["cbuf_values"]=Profile::ParseMetadata(R"([["18446744065119617033",0]])");
+        bool rejected{};try{Profile::DecodeCompact(Profile::Unpack(Profile::PackCompact(bad)),Title);}catch(const std::exception&){rejected=true;}
+        Require(rejected, "Zero texture samples accepted");
+    }
+    {
         // Decoding is the inverse of packing.
         const auto payload=base.Payload();
         Require(Profile::Unpack(Profile::PackCompact(Profile::DecodeCompact(payload,Title)))==payload, "Decode round trip changed bytes");

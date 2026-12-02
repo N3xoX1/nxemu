@@ -13,7 +13,7 @@
 
 namespace Shader {
 
-enum class TextureQueryKind { Type, Format, Integer };
+enum class TextureQueryKind { Type, Format, Integer, Samples };
 
 /// Sizes of the bound texture (TIC) and sampler (TSC) tables.
 struct TexturePoolInfo {
@@ -56,6 +56,7 @@ public:
         case TextureQueryKind::Type: return static_cast<u32>(ReadTextureType(handle));
         case TextureQueryKind::Format: return static_cast<u32>(ReadTexturePixelFormat(handle));
         case TextureQueryKind::Integer: return IsTexturePixelFormatInteger(handle);
+        case TextureQueryKind::Samples: return ReadTextureSamples(handle);
         }
         return 0;
     }
@@ -77,6 +78,10 @@ public:
     [[nodiscard]] virtual TexturePixelFormat ReadTexturePixelFormat(u32 raw_handle) = 0;
 
     [[nodiscard]] virtual bool IsTexturePixelFormatInteger(u32 raw_handle) = 0;
+
+    // Samples per texel of the bound texture. Asked only for a texture the shader queries
+    // without accessing it otherwise. One when the environment cannot tell (old caches).
+    [[nodiscard]] virtual u32 ReadTextureSamples([[maybe_unused]] u32 raw_handle) { return 1; }
 
     [[nodiscard]] virtual u32 ReadViewportTransformState() = 0;
 

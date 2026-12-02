@@ -32,6 +32,7 @@ public:
     Shader::TextureType ReadTextureType(u32 handle) override {return source.ReadTextureType(handle);}
     Shader::TexturePixelFormat ReadTexturePixelFormat(u32 handle) override {return source.ReadTexturePixelFormat(handle);}
     bool IsTexturePixelFormatInteger(u32 handle) override {return source.IsTexturePixelFormatInteger(handle);}
+    u32 ReadTextureSamples(u32 handle) override {return source.ReadTextureSamples(handle);}
     u32 ReadViewportTransformState() override {return source.ReadViewportTransformState();}
     u32 TextureBoundBuffer() const override {return source.TextureBoundBuffer();}
     u32 LocalMemorySize() const override {return source.LocalMemorySize();}
