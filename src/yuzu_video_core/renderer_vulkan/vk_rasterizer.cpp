@@ -852,6 +852,12 @@ void RasterizerVulkan::DispatchCompute() {
     if (!pipeline) {
         return;
     }
+    if (!pipeline->IsBuilt()) {
+        // Flush prior GPU work before recording the wait command on VulkanWorker so
+        // earlier draws, queries, readbacks, and fences are not trapped behind compilation.
+        ReleaseDrawLocks();
+        scheduler.Flush();
+    }
     std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
     pipeline->Configure(*kepler_compute, *gpu_memory, scheduler, buffer_cache, texture_cache);
     if (pipeline->WritesImages()) {
