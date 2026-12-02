@@ -606,6 +606,7 @@ Tegra::ExecutionLock ThreadManager::LockExecution()
     // Queued work still uses the current mappings
     state->back.WaitIdle();
     lock.execution = std::unique_lock{state->execution_mutex};
+    lock.mark = Tegra::ExecutionLockMark::Acquire();
     return lock;
 }
 
@@ -651,8 +652,16 @@ void ThreadManager::FlushRegion(DAddr addr, u64 size)
         PushCommand(FlushRegionCommand(addr, size));
         return;
     }
-    if (!Settings::IsGPULevelExtreme())
+    const bool has_deferred_read =
+        rasterizer != nullptr && rasterizer->HasDeferredComputeReadHazard(addr, size);
+    if (!Settings::IsGPULevelExtreme() && !has_deferred_read)
     {
+        return;
+    }
+    if (has_deferred_read && Tegra::ExecutionLockMark::Held())
+    {
+        // The GPU thread is held idle by this thread: waiting for it would never end
+        rasterizer->FlushRegion(addr, size);
         return;
     }
     u64 fence = gpu.RequestFlush(addr, size);
@@ -673,11 +682,31 @@ bool ThreadManager::IsIdle() const
 
 void ThreadManager::InvalidateRegion(DAddr addr, u64 size)
 {
+    // A thread holding the execution keeps the GPU thread idle: it runs the computes itself
+    if (VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::None &&
+        !Tegra::ExecutionLockMark::Held() &&
+        rasterizer != nullptr && rasterizer->HasDeferredComputeHazard(addr, size))
+    {
+        PushCommand(InvalidateRegionCommand(addr, size), true);
+        return;
+    }
     rasterizer->OnCacheInvalidation(addr, size);
+}
+
+void ThreadManager::PostInvalidateRegion(DAddr addr, u64 size)
+{
+    PushCommand(InvalidateRegionCommand(addr, size), false);
 }
 
 void ThreadManager::FlushAndInvalidateRegion(DAddr addr, u64 size)
 {
+    if (VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::None &&
+        !Tegra::ExecutionLockMark::Held() &&
+        rasterizer != nullptr && rasterizer->HasDeferredComputeHazard(addr, size))
+    {
+        PushCommand(InvalidateRegionCommand(addr, size), true);
+        return;
+    }
     // Skip flush on asynch mode, as FlushAndInvalidateRegion is not used for anything too important
     rasterizer->OnCacheInvalidation(addr, size);
 }

@@ -69,6 +69,7 @@ add_library(video_core STATIC
     shared_shader_bytes.h
     shader_profile_text.h
     shader_profile_validation.h
+    deferred_compute_tracker.h
     renderer_vulkan/startup_pipeline_variants.h
     shader_profile.cpp
     shader_profile.h

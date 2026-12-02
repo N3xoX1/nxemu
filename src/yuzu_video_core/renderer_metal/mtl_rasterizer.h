@@ -18,6 +18,7 @@
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
+#include "yuzu_video_core/deferred_compute_tracker.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
@@ -32,6 +33,7 @@
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
 #include "yuzu_video_core/renderer_metal/mtl_texture_cache.h"
 #include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
+#include "yuzu_video_core/textures/texture.h"
 
 namespace Core {
 class System;
@@ -39,12 +41,13 @@ class System;
 
 namespace Metal {
 class Device;
+class RasterizerMetal;
 class Scheduler;
 
 class AccelerateDMA final : public Tegra::Engines::AccelerateDMAInterface {
 public:
     explicit AccelerateDMA(BufferCache& buffer_cache, TextureCache& texture_cache,
-                           Scheduler& scheduler);
+                           Scheduler& scheduler, RasterizerMetal& rasterizer);
 
     bool BufferCopy(GPUVAddr start_address, GPUVAddr end_address, u64 amount) override;
     bool BufferClear(GPUVAddr src_address, u64 amount, u32 value) override;
@@ -64,6 +67,7 @@ private:
     BufferCache& buffer_cache;
     TextureCache& texture_cache;
     Scheduler& scheduler;
+    RasterizerMetal& rasterizer;
 };
 
 /// Metal rasterizer. A draw whose pipeline fails to build is skipped rather
@@ -114,6 +118,12 @@ public:
     void OnCacheInvalidation(PAddr addr, u64 size) override;
     u64 OnCacheInvalidationAhead(PAddr addr, u64 size) override;
     void OnCoarseCacheInvalidation(PAddr addr, u64 size) override;
+    bool HasDeferredComputeHazard(DAddr addr, u64 size) const override {
+        return m_deferred_computes.OverlapsAny(addr, size);
+    }
+    bool HasDeferredComputeReadHazard(DAddr addr, u64 size) const override {
+        return m_deferred_computes.OverlapsWritten(addr, size);
+    }
     bool OnCPUWrite(PAddr addr, u64 size) override;
     bool IsReadCachedOnlyForQueryResults(DAddr addr, u64 size) const override;
     RasterizerDownloadArea GetFlushArea(DAddr addr, u64 size) override;
@@ -156,6 +166,11 @@ public:
     /// Hands recorded work to the worker and commits mid-frame. Without this a
     /// guest thread waiting on a fence waits out the whole frame's command list.
     void FlushWork();
+
+    void FlushDeferredComputesForGpuRead(GPUVAddr gpu_addr, u64 size);
+    /// @p allow_cancel only for a write that has not happened yet and writes every byte of
+    /// the range, see DeferredComputeTracker::TakeForWriteHazard
+    void HandleDeferredComputesForGpuWrite(GPUVAddr gpu_addr, u64 size, bool allow_cancel = false);
 
     /// Null when @p config has not been rendered yet. Optionally reports the
     /// view's UNSCALED guest extent, what a guest-space crop is normalised to.
@@ -424,11 +439,65 @@ private:
         std::vector<VideoCommon::ImageViewId> views;
     };
 
+    struct DeferredComputePayload {
+        struct ResolvedSSBO {
+            DAddr device_addr{};
+            u32 size{};
+            bool is_written{};
+            bool untracked_writes_only{};
+        };
+        struct ResolvedTexelBuffer {
+            DAddr device_addr{};
+            u32 size{};
+            VideoCore::Surface::PixelFormat format{};
+        };
+        struct ResolvedTexture {
+            bool valid_tic{};
+            Tegra::Texture::TICEntry tic{};
+            bool valid_tsc{};
+            Tegra::Texture::TSCEntry tsc{};
+        };
+
+        ComputePipeline* pipeline{};
+        MTL::Size grid{1, 1, 1};
+        std::vector<std::vector<u8>> ubo_snapshots;
+        std::vector<ResolvedSSBO> ssbos;
+        std::vector<ResolvedTexelBuffer> texel_buffers;
+        std::vector<ResolvedTexture> textures;
+    };
+
     [[nodiscard]] bool ConfigureComputeResources(
         const ComputePipeline& pipeline, StagingBufferRef& out_argument_buffer,
         StagingBufferRef& out_table_argument_buffer, std::array<u32, 6>& out_rescaling_masks,
         std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2>& out_write_tracking,
         u32& out_write_tracking_bytes, RuntimeImageWriteState& out_runtime_image_writes);
+
+    [[nodiscard]] bool TryPrepareDeferredCompute(
+        ComputePipeline& pipeline, DeferredComputePayload& out_payload,
+        std::vector<VideoCommon::DeferredRange>& out_written,
+        std::vector<VideoCommon::DeferredRange>& out_read_only);
+    [[nodiscard]] bool ConfigureDeferredComputeResources(
+        const DeferredComputePayload& deferred, StagingBufferRef& out_argument_buffer,
+        std::array<u32, 6>& out_rescaling_masks,
+        std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2>& out_write_tracking,
+        u32& out_write_tracking_bytes);
+    void ExecuteDeferredComputes(
+        std::vector<VideoCommon::DeferredComputeTracker<DeferredComputePayload>::Entry>& entries);
+    void DrainReadyDeferredComputes();
+    void FlushAllDeferredComputes();
+    void FlushDeferredComputesForRead(DAddr addr, u64 size);
+    void HandleDeferredComputesForWrite(DAddr addr, u64 size, bool allow_cancel = false);
+    void HandleDeferredComputesForUnmap(DAddr addr, u64 size);
+    /// Deferred computes record commands, so only the draw thread (or a thread holding
+    /// GPU::LockExecution) may run them. On another thread, when a pending compute touches
+    /// the range, hands the work to the draw thread and returns true: the decode thread runs
+    /// @p call there and waits, other threads queue an invalidation (or wait for a flush when
+    /// @p is_read). Returns false when the caller can go on.
+    template <typename Func>
+    bool ForwardDeferredHazard(DAddr addr, u64 size, bool is_read, Func&& call);
+    void FlushDeferredComputesForSyncCompute(ComputePipeline& pipeline);
+    void FlushDeferredComputesForGraphicsDraw(const GraphicsPipeline* pipeline, bool is_indexed);
+    void FlushDeferredComputesForActiveRenderTargets();
 
     Tegra::GPU& m_gpu;
     Tegra::MaxwellDeviceMemoryManager& m_device_memory;
@@ -575,6 +644,10 @@ private:
     const Framebuffer* m_alias_framebuffer{};
 
     AccelerateDMA m_accelerate_dma;
+    /// Declared after m_pipeline_cache so deferred entries referencing ComputePipeline*
+    /// are destroyed before the pipeline cache tears down its pipelines.
+    VideoCommon::DeferredComputeTracker<DeferredComputePayload> m_deferred_computes;
+    s32 m_active_channel_id{-1};
     /// Payloads waiting behind a fence, see Query.
     std::atomic<u32> m_payloads_held{0};
     /// Submission whose draws had their vertex buffer usage marked.

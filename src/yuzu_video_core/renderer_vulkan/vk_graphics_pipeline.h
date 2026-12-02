@@ -260,6 +260,27 @@ public:
         gpu_memory = gpu_memory_;
     }
 
+    [[nodiscard]] u32 EnabledStageMask() const noexcept {
+        return enabled_stage_mask;
+    }
+
+    [[nodiscard]] const std::array<u32, 5>& EnabledUniformBufferMasks() const noexcept {
+        return enabled_uniform_buffer_masks;
+    }
+
+    [[nodiscard]] const CompactStageInfo& GetStageInfo(size_t stage) const noexcept {
+        return StageInfo(stage);
+    }
+
+    [[nodiscard]] bool UsesTextureTable() const noexcept {
+        return uses_texture_table;
+    }
+
+    /// Reads the TIC indices of the textures the next draw samples, from the live guest
+    /// constant buffers, without touching the draw descriptor cache.
+    /// Returns false when they can not be listed (texture tables, VTG as compute).
+    [[nodiscard]] bool CollectSampledTextureHandles(std::vector<u32>& tic_indices) const;
+
 private:
     template <typename Spec>
     void ConfigureImpl(bool is_indexed);

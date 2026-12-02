@@ -9,6 +9,7 @@
 #endif
 #include <memory>
 #include <mutex>
+#include <utility>
 
 #include "yuzu_common/bit_field.h"
 #include "yuzu_common/common_types.h"
@@ -142,10 +143,52 @@ class Host1x;
 
 class MemoryManager;
 
+/// Marks the calling thread as holding GPU::LockExecution while it is alive
+class ExecutionLockMark {
+public:
+    ExecutionLockMark() = default;
+    ExecutionLockMark(const ExecutionLockMark&) = delete;
+    ExecutionLockMark& operator=(const ExecutionLockMark&) = delete;
+    ExecutionLockMark(ExecutionLockMark&& other) noexcept
+        : active{std::exchange(other.active, false)} {}
+    ExecutionLockMark& operator=(ExecutionLockMark&& other) noexcept {
+        Release();
+        active = std::exchange(other.active, false);
+        return *this;
+    }
+    ~ExecutionLockMark() {
+        Release();
+    }
+
+    [[nodiscard]] static ExecutionLockMark Acquire() {
+        ExecutionLockMark mark;
+        mark.active = true;
+        ++depth;
+        return mark;
+    }
+
+    /// True when this thread holds the execution: the GPU thread is idle until it is released
+    [[nodiscard]] static bool Held() noexcept {
+        return depth != 0;
+    }
+
+private:
+    void Release() noexcept {
+        if (std::exchange(active, false)) {
+            --depth;
+        }
+    }
+
+    bool active{};
+    static inline thread_local u32 depth{};
+};
+
 /// Locks of the decode thread and of the GPU thread, see GPU::LockExecution
 struct ExecutionLock {
     std::unique_lock<std::recursive_mutex> decode;
     std::unique_lock<std::recursive_mutex> execution;
+    /// Last: released before the locks
+    ExecutionLockMark mark;
 };
 
 class GPU final {
@@ -297,6 +340,9 @@ public:
 
     /// Notify rasterizer that any caches of the specified region should be invalidated
     void InvalidateRegion(DAddr addr, u64 size);
+
+    /// Queues the invalidation of the region on the GPU thread without waiting for it
+    void PostInvalidateRegion(DAddr addr, u64 size);
     /// The CPU will likely write the region next: invalidates its buffer cache copy from the
     /// start up to the first page the GPU wrote. Returns the bytes invalidated
     u64 InvalidateRegionAhead(DAddr addr, u64 size);

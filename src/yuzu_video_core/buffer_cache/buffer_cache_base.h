@@ -270,6 +270,8 @@ public:
 
     void UpdateComputeBuffers();
 
+    void UpdateComputeStorageAndTextureBuffers();
+
     /// Brings what the GPU wrote in assembled buffers back to the buffers of their parts, once the
     /// draw or dispatch writing them is recorded
     [[nodiscard]] bool HasSparseWrites() const noexcept {
@@ -301,6 +303,59 @@ public:
     static constexpr u32 WRITE_TRACK_DISABLED = ~0U;
 
     void BindHostComputeBuffers();
+
+    void BindHostComputeStorageAndTextureBuffers();
+
+    /// Marks currently resolved, contiguous written compute storage buffers as GPU-modified
+    /// so CPU readbacks fault into FlushRegion while a deferred compute pipeline compiles.
+    void MarkComputeStorageOutputsPending();
+
+    template <typename Func>
+    void ForEachBoundComputeStorageBuffer(Func&& func) const {
+        ForEachEnabledBit(channel_state->enabled_compute_storage_buffers, [&](u32 index) {
+            const Binding& binding = channel_state->compute_storage_buffers[index];
+            const bool is_written =
+                ((channel_state->written_compute_storage_buffers >> index) & 1) != 0;
+            const bool untracked =
+                ((channel_state->untracked_compute_storage_buffers >> index) & 1) != 0;
+            func(index, binding, is_written, untracked);
+        });
+    }
+
+    template <typename Func>
+    void ForEachBoundComputeTextureBuffer(Func&& func) const {
+        ForEachEnabledBit(channel_state->enabled_compute_texture_buffers, [&](u32 index) {
+            const TextureBufferBinding& binding = channel_state->compute_texture_buffers[index];
+            const bool is_written =
+                ((channel_state->written_compute_texture_buffers >> index) & 1) != 0;
+            func(index, binding, is_written);
+        });
+    }
+
+    void BindComputeStorageBufferBinding(size_t ssbo_index, DAddr device_addr, u32 size,
+                                         bool is_written, bool untracked_writes_only);
+
+    void BindComputeTextureBufferBinding(size_t tbo_index, DAddr device_addr, u32 size,
+                                         PixelFormat format, bool is_written, bool is_image);
+
+    template <typename Func>
+    void ForEachBoundGraphicsUniformBuffer(const std::array<u32, NUM_STAGES>& masks,
+                                           Func&& func) const {
+        for (size_t stage = 0; stage < NUM_STAGES; ++stage) {
+            ForEachEnabledBit(masks[stage], [&](u32 index) {
+                const Binding& binding = channel_state->uniform_buffers[stage][index];
+                if (binding.device_addr != 0 && binding.size != 0) {
+                    func(binding.device_addr, binding.size);
+                }
+            });
+        }
+    }
+
+    [[nodiscard]] Binding InspectGraphicsStorageBuffer(size_t stage, u32 cbuf_index,
+                                                       u32 cbuf_offset, bool is_written) const;
+
+    [[nodiscard]] Binding InspectComputeStorageBuffer(u32 cbuf_index, u32 cbuf_offset,
+                                                      bool is_written) const;
 
     /// Next compute buffers are bound for a shader with this many write tracking slots
     void SetComputeWriteTracking(u32 slots);
@@ -552,6 +607,8 @@ private:
     void DoUpdateGraphicsBuffers(bool is_indexed);
 
     void DoUpdateComputeBuffers();
+
+    void DoUpdateComputeStorageAndTextureBuffers();
 
     void UpdateIndexBuffer();
 

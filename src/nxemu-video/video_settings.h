@@ -44,6 +44,7 @@ bool UseSafeDMAReads();
 bool IsGpuCommandSynchronizationEnabled();
 bool IsGpuThreadSplit();
 bool IsStrictComputeOrderingEnabled();
+bool IsAsyncComputeDeferralEnabled();
 bool IsUntrackedStoreReadbackSkipped();
 bool IsGpuReadbackExact();
 bool IsReadbackWaitSkipped();
@@ -127,6 +128,8 @@ struct VideoSettings
 
     bool use_asynchronous_shaders;
     bool global_use_asynchronous_shaders;
+    bool use_asynchronous_compute_shaders;
+    bool global_use_asynchronous_compute_shaders;
     bool use_fast_gpu_time;
     bool global_use_fast_gpu_time;
     bool use_vulkan_driver_pipeline_cache;

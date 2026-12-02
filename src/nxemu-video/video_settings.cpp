@@ -25,6 +25,7 @@ std::atomic<int32_t> runtime_dma_accuracy{0};
 std::atomic<bool> runtime_gpu_command_synchronization{false};
 std::atomic<bool> runtime_split_gpu_thread{true};
 std::atomic<bool> runtime_strict_compute_ordering{false};
+std::atomic<bool> runtime_use_asynchronous_compute_shaders{false};
 std::atomic<bool> runtime_skip_untracked_store_readback{false};
 std::atomic<bool> runtime_use_reactive_flushing{false};
 std::atomic<bool> runtime_background_gpu_readbacks{true};
@@ -93,6 +94,12 @@ bool IsGpuThreadSplit()
 bool IsStrictComputeOrderingEnabled()
 {
     return runtime_strict_compute_ordering.load(std::memory_order_relaxed);
+}
+
+bool IsAsyncComputeDeferralEnabled()
+{
+    return runtime_use_asynchronous_compute_shaders.load(std::memory_order_relaxed) &&
+           !IsStrictComputeOrderingEnabled();
 }
 
 bool IsUntrackedStoreReadbackSkipped()
@@ -350,6 +357,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::FsrLegacyBenchmark, "video", "fsr_legacy_benchmark", &videoSettings.fsr_legacy_benchmark, false},
     {NXVideoSetting::SystemForceMaximumClocks, "video", "renderer_force_max_clock", &videoSettings.global_renderer_force_max_clock, false},
     {NXVideoSetting::SystemUseAsynchronousShaderBuilding, "video", "use_asynchronous_shaders", &videoSettings.global_use_asynchronous_shaders, true},
+    {NXVideoSetting::SystemUseAsynchronousComputeShaders, "video", "use_asynchronous_compute_shaders", &videoSettings.global_use_asynchronous_compute_shaders, false},
     {NXVideoSetting::SystemFastGPUTime, "video", "use_fast_gpu_time", &videoSettings.global_use_fast_gpu_time, true},
     {NXVideoSetting::SystemUseVulkanPipelineCache, "video", "use_vulkan_driver_pipeline_cache", &videoSettings.global_use_vulkan_driver_pipeline_cache, true, true},
     {NXVideoSetting::SystemSyncToFramerateOfVideoPlayback, "video", "use_video_framerate", &videoSettings.global_use_video_framerate, false},
@@ -380,6 +388,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::GameFSPSharpness, "video", "fsr_sharpening_slider", &videoSettings.fsr_sharpening_slider, NXVideoSetting::SystemFSPSharpness},
     {NXVideoSetting::GameForceMaximumClocks, "video", "renderer_force_max_clock", &videoSettings.renderer_force_max_clock, NXVideoSetting::SystemForceMaximumClocks},
     {NXVideoSetting::GameUseAsynchronousShaderBuilding, "video", "use_asynchronous_shaders", &videoSettings.use_asynchronous_shaders, NXVideoSetting::SystemUseAsynchronousShaderBuilding},
+    {NXVideoSetting::GameUseAsynchronousComputeShaders, "video", "use_asynchronous_compute_shaders", &videoSettings.use_asynchronous_compute_shaders, NXVideoSetting::SystemUseAsynchronousComputeShaders},
     {NXVideoSetting::GameFastGPUTime, "video", "use_fast_gpu_time", &videoSettings.use_fast_gpu_time, NXVideoSetting::SystemFastGPUTime},
     {NXVideoSetting::GameUseVulkanPipelineCache, "video", "use_vulkan_driver_pipeline_cache", &videoSettings.use_vulkan_driver_pipeline_cache, NXVideoSetting::SystemUseVulkanPipelineCache},
     {NXVideoSetting::GameSyncToFramerateOfVideoPlayback, "video", "use_video_framerate", &videoSettings.use_video_framerate, NXVideoSetting::SystemSyncToFramerateOfVideoPlayback},
@@ -520,6 +529,11 @@ void VideoSettingChanged(const char * setting, void * /*userData*/)
     if (strcmp(setting, NXVideoSetting::GameStrictComputeOrdering) == 0)
     {
         runtime_strict_compute_ordering.store(videoSettings.strict_compute_ordering, std::memory_order_relaxed);
+        return;
+    }
+    if (strcmp(setting, NXVideoSetting::GameUseAsynchronousComputeShaders) == 0)
+    {
+        runtime_use_asynchronous_compute_shaders.store(videoSettings.use_asynchronous_compute_shaders, std::memory_order_relaxed);
         return;
     }
     if (strcmp(setting, NXVideoSetting::GameSkipUntrackedStoreReadback) == 0)
@@ -950,6 +964,7 @@ void SetupVideoSetting(void)
     runtime_gpu_command_synchronization.store(videoSettings.gpu_command_synchronization, std::memory_order_relaxed);
     runtime_split_gpu_thread.store(videoSettings.split_gpu_thread, std::memory_order_relaxed);
     runtime_strict_compute_ordering.store(videoSettings.strict_compute_ordering, std::memory_order_relaxed);
+    runtime_use_asynchronous_compute_shaders.store(videoSettings.use_asynchronous_compute_shaders, std::memory_order_relaxed);
     runtime_skip_untracked_store_readback.store(videoSettings.skip_untracked_store_readback, std::memory_order_relaxed);
     runtime_use_reactive_flushing.store(videoSettings.use_reactive_flushing, std::memory_order_relaxed);
     runtime_background_gpu_readbacks.store(videoSettings.background_gpu_readbacks, std::memory_order_relaxed);

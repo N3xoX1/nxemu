@@ -340,6 +340,56 @@ public:
     /// Fill image_view_ids with the compute images in indices
     void FillComputeImageViews(std::span<ImageViewInOut> views);
 
+    /// Reads a compute TIC entry directly from the guest descriptor table for snapshotting.
+    [[nodiscard]] std::optional<Tegra::Texture::TICEntry> ReadComputeTICEntry(u32 index);
+
+    /// Reads a compute TSC entry directly from the guest descriptor table for snapshotting.
+    [[nodiscard]] std::optional<Tegra::Texture::TSCEntry> ReadComputeTSCEntry(u32 index);
+
+    /// Guest GPU range [gpu_addr, gpu_addr + size) of the image that graphics TIC entry
+    /// @p index describes, or {0, 0}. Reads the guest table directly: the descriptor cache
+    /// of the next draw is not touched.
+    [[nodiscard]] std::pair<GPUVAddr, u64> GraphicsTextureGpuRange(u32 index);
+
+    /// Resolves and prepares an image view directly from a snapshotted TIC entry without
+    /// consulting the live guest descriptor table.
+    [[nodiscard]] ImageViewId ResolveImageViewFromTIC(const Tegra::Texture::TICEntry& config);
+
+    /// Resolves a sampler directly from a snapshotted TSC entry without consulting the live
+    /// guest descriptor table.
+    [[nodiscard]] SamplerId ResolveSamplerFromTSC(const Tegra::Texture::TSCEntry& config);
+
+    /// Returns the guest device-memory range [cpu_addr, size) backing @p id, or {0, 0}.
+    [[nodiscard]] std::pair<DAddr, u64> GetImageGuestRange(ImageViewId id) const noexcept {
+        if (!id) {
+            return {0, 0};
+        }
+        const ImageId image_id = slot_image_views[id].image_id;
+        if (!image_id) {
+            return {0, 0};
+        }
+        const Image& image = slot_images[image_id];
+        if (image.cpu_addr == 0 || image.cpu_addr_end <= image.cpu_addr) {
+            return {0, 0};
+        }
+        return {image.cpu_addr, image.cpu_addr_end - image.cpu_addr};
+    }
+
+    /// Invokes @p func(DAddr, u64) for every currently bound color and depth render target.
+    template <typename Func>
+    void ForEachActiveRenderTargetRange(Func&& func) const {
+        const auto emit = [&](ImageViewId id) {
+            const auto [addr, size] = GetImageGuestRange(id);
+            if (addr != 0 && size != 0) {
+                func(addr, size);
+            }
+        };
+        for (const ImageViewId ct_id : render_targets.color_buffer_ids) {
+            emit(ct_id);
+        }
+        emit(render_targets.depth_buffer_id);
+    }
+
     // Filter a direct TIC entry before creating/uploading an unrelated image.
     bool IsCompute3DImage(u32 index, bool is_integer, bool is_signed);
 

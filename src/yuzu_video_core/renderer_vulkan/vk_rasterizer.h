@@ -16,6 +16,7 @@
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
+#include "yuzu_video_core/deferred_compute_tracker.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_fence_manager.h"
@@ -49,6 +50,7 @@ namespace Vulkan {
 struct FramebufferTextureInfo;
 
 class Device;
+class RasterizerVulkan;
 class StateTracker;
 
 /// Host viewport of a guest viewport, with its coordinates multiplied by scale
@@ -59,7 +61,7 @@ class StateTracker;
 class AccelerateDMA : public Tegra::Engines::AccelerateDMAInterface {
 public:
     explicit AccelerateDMA(BufferCache& buffer_cache, TextureCache& texture_cache,
-                           Scheduler& scheduler);
+                           Scheduler& scheduler, RasterizerVulkan& rasterizer);
 
     bool BufferCopy(GPUVAddr start_address, GPUVAddr end_address, u64 amount) override;
 
@@ -84,6 +86,7 @@ private:
     BufferCache& buffer_cache;
     TextureCache& texture_cache;
     Scheduler& scheduler;
+    RasterizerVulkan& rasterizer;
 };
 
 class RasterizerVulkan final : public VideoCore::RasterizerInterface,
@@ -148,6 +151,12 @@ public:
     void OnCacheInvalidation(DAddr addr, u64 size) override;
     void OnCoarseCacheInvalidation(DAddr addr, u64 size) override;
     u64 OnCacheInvalidationAhead(DAddr addr, u64 size) override;
+    bool HasDeferredComputeHazard(DAddr addr, u64 size) const override {
+        return deferred_computes.OverlapsAny(addr, size);
+    }
+    bool HasDeferredComputeReadHazard(DAddr addr, u64 size) const override {
+        return deferred_computes.OverlapsWritten(addr, size);
+    }
     bool OnCPUWrite(DAddr addr, u64 size) override;
     bool IsCachedOnlyForQueryResults(DAddr addr, u64 size) const override;
     bool IsReadCachedOnlyForQueryResults(DAddr addr, u64 size) const override;
@@ -189,6 +198,11 @@ public:
     void BindChannel(Tegra::Control::ChannelState& channel) override;
 
     void ReleaseChannel(s32 channel_id) override;
+
+    void FlushDeferredComputesForGpuRead(GPUVAddr gpu_addr, u64 size);
+    /// @p allow_cancel only for a write that has not happened yet and writes every byte of
+    /// the range, see DeferredComputeTracker::TakeForWriteHazard
+    void HandleDeferredComputesForGpuWrite(GPUVAddr gpu_addr, u64 size, bool allow_cancel = false);
 
     std::optional<FramebufferTextureInfo> AccelerateDisplay(const Tegra::FramebufferConfig& config,
                                                             VAddr framebuffer_addr,
@@ -319,6 +333,27 @@ private:
     void WaitInPlaceTick(u64 tick);
     /// Has the GPU thread submit `tick`, false when it stopped
     bool RequestInPlaceSubmit(u64 tick);
+
+    void ExecuteDeferredComputes(
+        std::vector<VideoCommon::DeferredComputeTracker<DeferredComputePayload>::Entry>& entries);
+    void DrainReadyDeferredComputes();
+    void FlushAllDeferredComputes();
+    void FlushDeferredComputesForRead(DAddr addr, u64 size);
+    void HandleDeferredComputesForWrite(DAddr addr, u64 size, bool allow_cancel = false);
+    void HandleDeferredComputesForUnmap(DAddr addr, u64 size);
+    /// Deferred computes record commands, so only the draw thread (or a thread holding
+    /// GPU::LockExecution) may run them. On another thread, when a pending compute touches
+    /// the range, hands the work to the draw thread and returns true: the decode thread runs
+    /// @p call there and waits, other threads queue an invalidation (or wait for a flush when
+    /// @p is_read). Returns false when the caller can go on.
+    template <typename Func>
+    bool ForwardDeferredHazard(DAddr addr, u64 size, bool is_read, Func&& call);
+    void FlushDeferredComputesForSyncCompute(ComputePipeline& pipeline);
+    void FlushDeferredComputesForGraphicsDraw(const GraphicsPipeline* pipeline, bool is_indexed);
+    void FlushDeferredComputesForActiveRenderTargets();
+
+    VideoCommon::DeferredComputeTracker<DeferredComputePayload> deferred_computes;
+    s32 active_channel_id{-1};
 
     std::mutex in_place_wait_mutex;
     std::condition_variable in_place_wait_cv;

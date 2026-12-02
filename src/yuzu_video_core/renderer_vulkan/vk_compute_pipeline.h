@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <memory>
@@ -12,6 +13,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/deferred_compute_tracker.h"
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
@@ -19,6 +21,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
+#include "yuzu_video_core/textures/texture.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace VideoCore {
@@ -29,6 +32,43 @@ namespace Vulkan {
 class Device;
 class PipelineStatistics;
 class Scheduler;
+
+class ComputePipeline;
+
+struct DeferredComputePayload {
+    struct ResolvedSSBO {
+        DAddr device_addr{};
+        u32 size{};
+        bool is_written{};
+        bool untracked_writes_only{};
+    };
+    struct ResolvedTexelBuffer {
+        DAddr device_addr{};
+        u32 size{};
+        VideoCore::Surface::PixelFormat format{};
+    };
+    struct ResolvedTexture {
+        bool valid_tic{};
+        Tegra::Texture::TICEntry tic{};
+        bool valid_tsc{};
+        Tegra::Texture::TSCEntry tsc{};
+    };
+
+    ComputePipeline* pipeline{};
+    std::array<u32, 3> grid_dim{};
+    std::vector<std::vector<u8>> ubo_snapshots;
+    std::vector<ResolvedSSBO> ssbos;
+    std::vector<ResolvedTexelBuffer> texel_buffers;
+    std::vector<ResolvedTexture> textures;
+};
+
+struct ComputeSyncHazardRanges {
+    bool flush_all{};
+    std::vector<VideoCommon::DeferredRange> device_reads;
+    std::vector<VideoCommon::DeferredRange> device_writes;
+    std::vector<VideoCommon::DeferredRange> gpu_reads;
+    std::vector<VideoCommon::DeferredRange> gpu_writes;
+};
 
 class ComputePipeline {
 public:
@@ -48,10 +88,26 @@ public:
 
     void Configure(Tegra::Engines::KeplerCompute& kepler_compute, Tegra::MemoryManager& gpu_memory,
                    Scheduler& scheduler, BufferCache& buffer_cache, TextureCache& texture_cache);
+    void ConfigureDeferred(const DeferredComputePayload& deferred, Scheduler& scheduler,
+                           BufferCache& buffer_cache, TextureCache& texture_cache);
+    bool TryPrepareDeferred(Tegra::Engines::KeplerCompute& kepler_compute,
+                            Tegra::MemoryManager& gpu_memory, BufferCache& buffer_cache,
+                            TextureCache& texture_cache, DeferredComputePayload& out_payload,
+                            std::vector<VideoCommon::DeferredRange>& out_written,
+                            std::vector<VideoCommon::DeferredRange>& out_read_only);
+    void CollectSyncHazardRanges(Tegra::Engines::KeplerCompute& kepler_compute,
+                                 Tegra::MemoryManager& gpu_memory, BufferCache& buffer_cache,
+                                 TextureCache& texture_cache,
+                                 ComputeSyncHazardRanges& out_ranges) const;
+    void WaitBuilt();
     void FinishRuntimeImageWrites(Scheduler& scheduler, TextureCache& texture_cache);
 
     /// Set once the recipe recorder has seen this pipeline's key in this session.
     bool recipe_recorded{};
+
+    [[nodiscard]] bool IsBuilt() const noexcept {
+        return is_built.load(std::memory_order::acquire);
+    }
 
     /// Returns true when the host rejected the pipeline. Only valid once the build has finished.
     [[nodiscard]] bool HasBuildFailed() const noexcept {
@@ -60,6 +116,14 @@ public:
 
     [[nodiscard]] bool WritesImages() const noexcept {
         return writes_images;
+    }
+
+    [[nodiscard]] bool HasRuntimeImageWrites() const noexcept {
+        return info.runtime_image_write_mask_words != 0;
+    }
+
+    [[nodiscard]] bool UsesDirectTextures() const noexcept {
+        return num_direct_textures != 0;
     }
 
 private:

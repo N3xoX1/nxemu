@@ -58,6 +58,7 @@
     <ClInclude Include="shared_shader_bytes.h" />
     <ClInclude Include="shader_profile_text.h" />
     <ClInclude Include="shader_profile_validation.h" />
+    <ClInclude Include="deferred_compute_tracker.h" />
     <ClInclude Include="renderer_vulkan\startup_pipeline_variants.h" />
     <ClInclude Include="shader_profile.h" />
     <ClInclude Include="area_sampling.h" />

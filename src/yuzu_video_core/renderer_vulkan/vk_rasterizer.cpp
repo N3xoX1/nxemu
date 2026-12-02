@@ -24,6 +24,7 @@
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/gpu_thread.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
@@ -231,13 +232,14 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
       pipeline_cache(device_memory, device, scheduler, descriptor_pool, guest_descriptor_queue,
                      render_pass_cache, buffer_cache, texture_cache, gpu.ShaderNotify(),
                      staging_pool),
-      accelerate_dma(buffer_cache, texture_cache, scheduler),
+      accelerate_dma(buffer_cache, texture_cache, scheduler, *this),
       fence_manager(*this, gpu, texture_cache, buffer_cache, query_cache, device, scheduler) {
     scheduler.SetQueryCache(query_cache);
     pipeline_cache.SetBeforeBlockingLookup([this] { ReleaseDrawLocks(); });
 }
 
 RasterizerVulkan::~RasterizerVulkan() {
+    deferred_computes.Clear();
     // Query and buffer caches are destroyed before texture_cache. Drain while
     // all scheduler callbacks and resources are still alive.
     texture_cache.DrainGCReadbacks();
@@ -288,6 +290,9 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
         if (!pipeline) {
             return;
         }
+    }
+    if (!deferred_computes.Empty()) {
+        FlushDeferredComputesForGraphicsDraw(pipeline, is_indexed);
     }
     // Other threads share the cache locks, so taking and releasing them costs a draw ~400 ns
     if (!std::exchange(draw_locks_kept, false)) {
@@ -486,6 +491,12 @@ bool RasterizerVulkan::SupportsNativeIndexedIndirect() const {
 
 bool RasterizerVulkan::DrawIndirect() {
     const auto& params = maxwell3d->draw_manager->GetIndirectParams();
+    if (!deferred_computes.Empty()) {
+        FlushDeferredComputesForGpuRead(params.indirect_start_address, params.buffer_size);
+        if (params.include_count) {
+            FlushDeferredComputesForGpuRead(params.count_start_address, sizeof(u32));
+        }
+    }
     if (params.is_byte_count && !device.IsExtTransformFeedbackSupported()) {
         // The macro draws the vertices counted by the byte count it reads on the CPU
         return false;
@@ -610,6 +621,9 @@ void RasterizerVulkan::DrawTexture() {
         gpu.TickWork();
     };
     FlushWork();
+    if (!deferred_computes.Empty()) {
+        FlushAllDeferredComputes();
+    }
 
     query_cache.NotifySegment(true);
 
@@ -688,6 +702,9 @@ void RasterizerVulkan::Clear(u32 layer_count) {
     const bool use_stencil = regs.clear_surface.S;
     if (!use_color && !use_depth && !use_stencil) {
         return;
+    }
+    if (!deferred_computes.Empty()) {
+        FlushDeferredComputesForActiveRenderTargets();
     }
 
     std::scoped_lock lock{texture_cache.mutex};
@@ -844,14 +861,408 @@ void RasterizerVulkan::Clear(u32 layer_count) {
     }
 }
 
+void RasterizerVulkan::ExecuteDeferredComputes(
+    std::vector<VideoCommon::DeferredComputeTracker<DeferredComputePayload>::Entry>& entries) {
+    if (entries.empty()) {
+        return;
+    }
+    ReleaseDrawLocks();
+    for (auto& entry : entries) {
+        ComputePipeline* const pipeline = entry.payload.pipeline;
+        if (!pipeline) {
+            continue;
+        }
+        if (!pipeline->IsBuilt()) {
+            // Submit prior GPU work before blocking on native compilation so earlier
+            // draws, queries, and fences are not trapped behind the compile wait.
+            scheduler.Flush();
+            pipeline->WaitBuilt();
+        }
+        if (pipeline->HasBuildFailed()) {
+            continue;
+        }
+        std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
+        const bool switch_channel =
+            active_channel_id >= 0 && entry.channel_id >= 0 && entry.channel_id != active_channel_id;
+        if (switch_channel) {
+            texture_cache.BindToChannel(entry.channel_id);
+            buffer_cache.BindToChannel(entry.channel_id);
+        }
+        SCOPE_EXIT {
+            if (switch_channel) {
+                texture_cache.BindToChannel(active_channel_id);
+                buffer_cache.BindToChannel(active_channel_id);
+            }
+        };
+        scheduler.RequestOutsideRenderPassOperationContext();
+        pipeline->ConfigureDeferred(entry.payload, scheduler, buffer_cache, texture_cache);
+        SCOPE_EXIT {
+            buffer_cache.CopySparseWrites();
+        };
+        const auto dim = entry.payload.grid_dim;
+        scheduler.Record([pipeline, dim](vk::CommandBuffer cmdbuf) {
+            if (pipeline->HasBuildFailed()) {
+                return;
+            }
+            cmdbuf.Dispatch(dim[0], dim[1], dim[2]);
+            Scheduler::ComputeMemoryBarrier(cmdbuf);
+        });
+        buffer_cache.ForEachWrittenComputeStorageBuffer(
+            [this](auto& buffer, u32 offset, DAddr address, u32 size) {
+                texture_cache.UpdateImagesFromBuffer(address, size, buffer.Handle(), offset);
+            });
+    }
+}
+
+void RasterizerVulkan::DrainReadyDeferredComputes() {
+    if (deferred_computes.Empty()) {
+        return;
+    }
+    auto ready = deferred_computes.TakeReady(
+        [](const DeferredComputePayload& payload) {
+            return !payload.pipeline || payload.pipeline->IsBuilt();
+        });
+    ExecuteDeferredComputes(ready);
+}
+
+void RasterizerVulkan::FlushAllDeferredComputes() {
+    if (deferred_computes.Empty()) {
+        return;
+    }
+    auto all = deferred_computes.TakeAll();
+    ExecuteDeferredComputes(all);
+}
+
+void RasterizerVulkan::FlushDeferredComputesForRead(DAddr addr, u64 size) {
+    if (addr == 0 || size == 0 || deferred_computes.Empty()) {
+        return;
+    }
+    auto entries = deferred_computes.TakeForReadHazard(addr, size);
+    ExecuteDeferredComputes(entries);
+}
+
+void RasterizerVulkan::FlushDeferredComputesForGpuRead(GPUVAddr gpu_addr, u64 size) {
+    if (size == 0 || deferred_computes.Empty() || !gpu_memory) {
+        return;
+    }
+    GPUVAddr cur = gpu_addr;
+    u64 remaining = size;
+    while (remaining > 0 && !deferred_computes.Empty()) {
+        const u64 cont = gpu_memory->MaxContinuousRange(cur, remaining);
+        const u64 chunk =
+            cont > 0 ? std::min<u64>(remaining, cont)
+                     : std::min<u64>(remaining,
+                                     Core::DEVICE_PAGESIZE - (cur & (Core::DEVICE_PAGESIZE - 1)));
+        if (cont > 0) {
+            if (const auto cpu_addr = gpu_memory->GpuToCpuAddress(cur)) {
+                FlushDeferredComputesForRead(*cpu_addr, chunk);
+            }
+        }
+        cur += chunk;
+        remaining -= chunk;
+    }
+}
+
+void RasterizerVulkan::HandleDeferredComputesForWrite(DAddr addr, u64 size, bool allow_cancel) {
+    if (addr == 0 || size == 0 || deferred_computes.Empty()) {
+        return;
+    }
+    auto entries = deferred_computes.TakeForWriteHazard(addr, size, allow_cancel);
+    ExecuteDeferredComputes(entries);
+}
+
+void RasterizerVulkan::HandleDeferredComputesForGpuWrite(GPUVAddr gpu_addr, u64 size,
+                                                         bool allow_cancel) {
+    if (size == 0 || deferred_computes.Empty() || !gpu_memory) {
+        return;
+    }
+    GPUVAddr cur = gpu_addr;
+    u64 remaining = size;
+    while (remaining > 0 && !deferred_computes.Empty()) {
+        const u64 cont = gpu_memory->MaxContinuousRange(cur, remaining);
+        const u64 chunk =
+            cont > 0 ? std::min<u64>(remaining, cont)
+                     : std::min<u64>(remaining,
+                                     Core::DEVICE_PAGESIZE - (cur & (Core::DEVICE_PAGESIZE - 1)));
+        if (cont > 0) {
+            if (const auto cpu_addr = gpu_memory->GpuToCpuAddress(cur)) {
+                HandleDeferredComputesForWrite(*cpu_addr, chunk, allow_cancel);
+            }
+        }
+        cur += chunk;
+        remaining -= chunk;
+    }
+}
+
+void RasterizerVulkan::HandleDeferredComputesForUnmap(DAddr addr, u64 size) {
+    if (addr == 0 || size == 0 || deferred_computes.Empty()) {
+        return;
+    }
+    auto entries = deferred_computes.TakeForUnmap(addr, size);
+    ExecuteDeferredComputes(entries);
+}
+
+/// Deferred computes record commands: the draw thread runs them, or a thread holding
+/// GPU::LockExecution, which keeps the draw thread idle (unmaps)
+static bool CanRunDeferredComputesHere() {
+    return VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw ||
+           Tegra::ExecutionLockMark::Held();
+}
+
+template <typename Func>
+bool RasterizerVulkan::ForwardDeferredHazard(DAddr addr, u64 size, bool is_read, Func&& call) {
+    if (CanRunDeferredComputesHere() || deferred_computes.Empty()) {
+        return false;
+    }
+    const bool hazard = is_read ? deferred_computes.OverlapsWritten(addr, size)
+                                : deferred_computes.OverlapsAny(addr, size);
+    if (!hazard) {
+        // A compute queued after this check raced with the write: as if it was queued after
+        return false;
+    }
+    if (VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Decode) {
+        // In order with the work the decode thread already posted
+        gpu.BackQueue().RunExclusive(call);
+    } else if (is_read) {
+        // The GPU thread runs the computes and flushes the range, this thread waits
+        gpu.FlushRegion(addr, size);
+    } else {
+        // CPU, service or video decode thread: the write is already in guest memory. The GPU
+        // thread runs the pending computes on the data they were queued with, then
+        // invalidates. Waiting here could block on a thread the GPU thread waits for.
+        gpu.PostInvalidateRegion(addr, size);
+    }
+    return true;
+}
+
+void RasterizerVulkan::FlushDeferredComputesForSyncCompute(ComputePipeline& pipeline) {
+    if (deferred_computes.Empty() || !kepler_compute || !gpu_memory) {
+        return;
+    }
+    ReleaseDrawLocks();
+    ComputeSyncHazardRanges ranges;
+    {
+        std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
+        pipeline.CollectSyncHazardRanges(*kepler_compute, *gpu_memory, buffer_cache, texture_cache,
+                                         ranges);
+    }
+    if (ranges.flush_all) {
+        FlushAllDeferredComputes();
+        return;
+    }
+    for (const auto& r : ranges.device_reads) {
+        FlushDeferredComputesForRead(r.addr, r.size);
+    }
+    for (const auto& r : ranges.gpu_reads) {
+        FlushDeferredComputesForGpuRead(r.addr, r.size);
+    }
+    for (const auto& w : ranges.device_writes) {
+        HandleDeferredComputesForWrite(w.addr, w.size);
+    }
+    for (const auto& w : ranges.gpu_writes) {
+        HandleDeferredComputesForGpuWrite(w.addr, w.size);
+    }
+}
+
+void RasterizerVulkan::FlushDeferredComputesForActiveRenderTargets() {
+    if (deferred_computes.Empty()) {
+        return;
+    }
+    ReleaseDrawLocks();
+    boost::container::small_vector<VideoCommon::DeferredRange, 10> rt_ranges;
+    {
+        std::scoped_lock lock{texture_cache.mutex};
+        texture_cache.UpdateRenderTargets(false);
+        texture_cache.ForEachActiveRenderTargetRange([&](DAddr addr, u64 size) {
+            rt_ranges.push_back({addr, size});
+        });
+    }
+    for (const auto& range : rt_ranges) {
+        HandleDeferredComputesForWrite(range.addr, range.size);
+    }
+}
+
+void RasterizerVulkan::FlushDeferredComputesForGraphicsDraw(const GraphicsPipeline* pipeline,
+                                                            bool is_indexed) {
+    if (deferred_computes.Empty() || !maxwell3d || !gpu_memory || !pipeline) {
+        return;
+    }
+    ReleaseDrawLocks();
+
+    const auto& regs = maxwell3d->regs;
+
+    // 1. Vertex buffers (reads).
+    for (size_t i = 0; i < Maxwell::NumVertexArrays && !deferred_computes.Empty(); ++i) {
+        const auto& stream = regs.vertex_streams[i];
+        if (!stream.IsEnabled()) {
+            continue;
+        }
+        const GPUVAddr start = stream.Address();
+        const GPUVAddr limit = regs.vertex_stream_limits[i].Address();
+        if (limit >= start) {
+            FlushDeferredComputesForGpuRead(start, limit - start + 1);
+        }
+    }
+
+    // 2. Index buffer (read).
+    if (is_indexed && !deferred_computes.Empty()) {
+        const GPUVAddr start = regs.index_buffer.StartAddress();
+        const GPUVAddr limit = regs.index_buffer.EndAddress();
+        if (start != 0 && limit >= start) {
+            FlushDeferredComputesForGpuRead(start, limit - start + 1);
+        }
+    }
+
+    // 3. Transform feedback buffers (writes).
+    if (regs.transform_feedback_enabled != 0 && !deferred_computes.Empty()) {
+        for (const auto& tfb : regs.transform_feedback.buffers) {
+            if (tfb.enable != 0 && tfb.size != 0) {
+                HandleDeferredComputesForGpuWrite(tfb.Address() + tfb.start_offset, tfb.size);
+            }
+        }
+    }
+
+    if (deferred_computes.Empty()) {
+        return;
+    }
+
+    // The stages of VTG pipelines run as compute with their own bindings: not listed here
+    if (pipeline->IsVtgAsCompute()) {
+        FlushAllDeferredComputes();
+        return;
+    }
+
+    // 4. Graphics UBOs, SSBOs, sampled textures, TBOs/IBOs/storage images, and render targets.
+    bool flush_all = false;
+    boost::container::small_vector<VideoCommon::DeferredRange, 32> device_reads;
+    boost::container::small_vector<VideoCommon::DeferredRange, 16> device_writes;
+    boost::container::small_vector<VideoCommon::DeferredRange, 8> gpu_reads;
+    boost::container::small_vector<VideoCommon::DeferredRange, 8> gpu_writes;
+    {
+        std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
+        buffer_cache.ForEachBoundGraphicsUniformBuffer(
+            pipeline->EnabledUniformBufferMasks(),
+            [&](DAddr addr, u32 size) { device_reads.push_back({addr, size}); });
+
+        const u32 stage_mask = pipeline->EnabledStageMask();
+        for (size_t stage = 0; stage < Maxwell::MaxShaderStage; ++stage) {
+            if (((stage_mask >> stage) & 1U) == 0) {
+                continue;
+            }
+            const auto& info = pipeline->GetStageInfo(stage);
+            if (!info.texture_buffer_descriptors.empty() ||
+                !info.image_buffer_descriptors.empty() || !info.image_descriptors.empty()) {
+                flush_all = true;
+                break;
+            }
+            for (const auto& desc : info.storage_buffers_descriptors) {
+                const VideoCommon::Binding binding = buffer_cache.InspectGraphicsStorageBuffer(
+                    stage, desc.cbuf_index, desc.cbuf_offset, desc.is_written);
+                if (binding.size == 0) {
+                    continue;
+                }
+                if (binding.is_sparse) {
+                    if (desc.is_written) {
+                        gpu_writes.push_back({binding.sparse_gpu_addr, binding.size});
+                    } else {
+                        gpu_reads.push_back({binding.sparse_gpu_addr, binding.size});
+                    }
+                } else if (binding.device_addr != 0) {
+                    if (desc.is_written) {
+                        device_writes.push_back({binding.device_addr, binding.size});
+                    } else {
+                        device_reads.push_back({binding.device_addr, binding.size});
+                    }
+                }
+            }
+        }
+
+        // Sampled textures: a compute storage write can back the memory of an image, which
+        // the draw would sample before the replay updates it. Covers images not created yet.
+        if (!flush_all) {
+            thread_local std::vector<u32> tic_indices;
+            if (!pipeline->CollectSampledTextureHandles(tic_indices)) {
+                flush_all = true;
+            } else {
+                std::ranges::sort(tic_indices);
+                const auto unique_end = std::ranges::unique(tic_indices).begin();
+                for (auto it = tic_indices.begin(); it != unique_end; ++it) {
+                    const auto [gpu_addr, size] = texture_cache.GraphicsTextureGpuRange(*it);
+                    if (gpu_addr != 0 && size != 0) {
+                        gpu_reads.push_back({gpu_addr, size});
+                    }
+                }
+            }
+        }
+
+        if (!flush_all) {
+            texture_cache.UpdateRenderTargets(false);
+            texture_cache.ForEachActiveRenderTargetRange([&](DAddr addr, u64 size) {
+                device_writes.push_back({addr, size});
+            });
+        }
+    }
+
+    if (flush_all) {
+        FlushAllDeferredComputes();
+        return;
+    }
+    for (const auto& r : device_reads) {
+        FlushDeferredComputesForRead(r.addr, r.size);
+    }
+    for (const auto& r : gpu_reads) {
+        FlushDeferredComputesForGpuRead(r.addr, r.size);
+    }
+    for (const auto& w : device_writes) {
+        HandleDeferredComputesForWrite(w.addr, w.size);
+    }
+    for (const auto& w : gpu_writes) {
+        HandleDeferredComputesForGpuWrite(w.addr, w.size);
+    }
+}
+
 void RasterizerVulkan::DispatchCompute() {
     FlushWork();
     gpu_memory->FlushCaching();
+    DrainReadyDeferredComputes();
 
     ComputePipeline* const pipeline{pipeline_cache.CurrentComputePipeline()};
     if (!pipeline) {
         return;
     }
+    auto indirect_address = kepler_compute->GetIndirectComputeAddress();
+    if (indirect_address && !deferred_computes.Empty()) {
+        FlushDeferredComputesForGpuRead(*indirect_address, 12);
+    }
+
+    if (!pipeline->IsBuilt()) {
+        if (videoSettings.use_asynchronous_shaders && Settings::IsAsyncComputeDeferralEnabled() &&
+            !indirect_address) {
+            VideoCommon::DeferredComputeTracker<DeferredComputePayload>::Entry entry;
+            entry.pipeline_tag = pipeline;
+            entry.channel_id = active_channel_id;
+            bool prepared = false;
+            {
+                std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
+                prepared = pipeline->TryPrepareDeferred(*kepler_compute, *gpu_memory, buffer_cache,
+                                                        texture_cache, entry.payload,
+                                                        entry.written_ranges,
+                                                        entry.read_only_ranges);
+            }
+            if (prepared && deferred_computes.TryEnqueue(std::move(entry))) {
+                return;
+            }
+        }
+        // Flush prior GPU work before recording the wait command on VulkanWorker so
+        // earlier draws, queries, readbacks, and fences are not trapped behind compilation.
+        ReleaseDrawLocks();
+        scheduler.Flush();
+    }
+
+    if (!deferred_computes.Empty()) {
+        FlushDeferredComputesForSyncCompute(*pipeline);
+    }
+
     std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
     pipeline->Configure(*kepler_compute, *gpu_memory, scheduler, buffer_cache, texture_cache);
     if (pipeline->WritesImages()) {
@@ -869,7 +1280,6 @@ void RasterizerVulkan::DispatchCompute() {
     };
 
     const auto& qmd{kepler_compute->launch_description};
-    auto indirect_address = kepler_compute->GetIndirectComputeAddress();
     if (indirect_address) {
         // DispatchIndirect
         static constexpr auto sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
@@ -961,6 +1371,15 @@ void RasterizerVulkan::FlushRegionImpl(DAddr addr, u64 size, VideoCommon::CacheT
     if (addr == 0 || size == 0) {
         return;
     }
+    if (!deferred_computes.Empty()) {
+        if (ForwardDeferredHazard(addr, size, true,
+                                  [&] { FlushRegionImpl(addr, size, which, native_read); })) {
+            return;
+        }
+        if (CanRunDeferredComputesHere()) {
+            FlushDeferredComputesForRead(addr, size);
+        }
+    }
     // Registered pages retain the existing lock/download/fence path.
     which = device_memory.FilterFlushCaches(addr, size, which);
     if (False(which & (VideoCommon::CacheType::TextureCache |
@@ -982,12 +1401,14 @@ void RasterizerVulkan::FlushRegionImpl(DAddr addr, u64 size, VideoCommon::CacheT
 }
 
 bool RasterizerVulkan::MayFlushSharedPage(DAddr addr, u64 size) {
-    return buffer_cache.MayHaveGpuWrites(addr, size) ||
+    return deferred_computes.OverlapsWritten(addr, size) ||
+           buffer_cache.MayHaveGpuWrites(addr, size) ||
            texture_cache.MayHaveUnpublishedReadImage(addr, size);
 }
 
 bool RasterizerVulkan::MayHaveComputeWrites(DAddr addr, u64 size) {
-    return buffer_cache.MayHaveComputeWrites(addr, size) ||
+    return deferred_computes.OverlapsWritten(addr, size) ||
+           buffer_cache.MayHaveComputeWrites(addr, size) ||
            texture_cache.MayHaveComputeWrites(addr, size);
 }
 
@@ -1045,6 +1466,9 @@ bool RasterizerVulkan::CommitReadbacksForEarlySignal() {
 }
 
 VideoCore::SharedPageAccess RasterizerVulkan::ObserveSharedPage(DAddr addr, u64 size) {
+    if (deferred_computes.OverlapsWritten(addr, size)) {
+        return VideoCore::SharedPageAccess::Flush;
+    }
     bool deferred = false;
     {
         std::scoped_lock lock{buffer_cache.mutex};
@@ -1065,6 +1489,9 @@ VideoCore::SharedPageAccess RasterizerVulkan::ObserveSharedPage(DAddr addr, u64 
 }
 
 bool RasterizerVulkan::MustFlushRegion(DAddr addr, u64 size, VideoCommon::CacheType which) {
+    if (deferred_computes.OverlapsWritten(addr, size)) {
+        return true;
+    }
     which = device_memory.FilterFlushCaches(addr, size, which);
     if ((True(which & VideoCommon::CacheType::BufferCache))) {
         if (buffer_cache.MayHaveGpuWrites(addr, size)) {
@@ -1112,6 +1539,18 @@ void RasterizerVulkan::InvalidateRegion(DAddr addr, u64 size, VideoCommon::Cache
     if (addr == 0 || size == 0) {
         return;
     }
+    if (!deferred_computes.Empty()) {
+        if (ForwardDeferredHazard(addr, size, false,
+                                  [&] { InvalidateRegion(addr, size, which); })) {
+            if (VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Decode) {
+                return;
+            }
+            // The queued invalidation covers the texture, buffer and shader caches
+            which &= VideoCommon::CacheType::QueryCache;
+        } else if (CanRunDeferredComputesHere()) {
+            HandleDeferredComputesForWrite(addr, size);
+        }
+    }
     SCOPE_EXIT {
         ChangeMemoryEpoch();
     };
@@ -1142,6 +1581,29 @@ void RasterizerVulkan::InnerConstBufferInvalidation(
 
 void RasterizerVulkan::InvalidateInner(std::span<const std::pair<DAddr, std::size_t>> sequences,
                                        bool const_buffer_uploads) {
+    if (!deferred_computes.Empty()) {
+        if (!CanRunDeferredComputesHere()) {
+            const bool hazard = std::ranges::any_of(sequences, [&](const auto& sequence) {
+                return deferred_computes.OverlapsAny(sequence.first, sequence.second);
+            });
+            if (hazard) {
+                if (VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Decode) {
+                    gpu.BackQueue().RunExclusive(
+                        [&] { InvalidateInner(sequences, const_buffer_uploads); });
+                } else {
+                    // Each queued invalidation runs the pending computes first
+                    for (const auto& [addr, size] : sequences) {
+                        gpu.PostInvalidateRegion(addr, size);
+                    }
+                }
+                return;
+            }
+        } else {
+            for (const auto& [addr, size] : sequences) {
+                HandleDeferredComputesForWrite(addr, size);
+            }
+        }
+    }
     // Mostly constant buffer data written before a draw: skip the caches with nothing in those pages
     VideoCommon::CacheType caches = VideoCommon::CacheType::None;
     for (const auto& [addr, size] : sequences) {
@@ -1272,6 +1734,11 @@ bool RasterizerVulkan::OnCPUWrite(DAddr addr, u64 size) {
     if (addr == 0 || size == 0) {
         return false;
     }
+    if (deferred_computes.OverlapsAny(addr, size)) {
+        // Route overlapping CPU writes through the GPU thread so pending computes
+        // touching this range are flushed or cancelled in exact order.
+        return true;
+    }
     SCOPE_EXIT {
         ChangeMemoryEpoch();
     };
@@ -1331,6 +1798,14 @@ void RasterizerVulkan::OnCacheInvalidation(DAddr addr, u64 size) {
     if (addr == 0 || size == 0) {
         return;
     }
+    if (!deferred_computes.Empty()) {
+        if (ForwardDeferredHazard(addr, size, false, [&] { OnCacheInvalidation(addr, size); })) {
+            return;
+        }
+        if (CanRunDeferredComputesHere()) {
+            HandleDeferredComputesForWrite(addr, size);
+        }
+    }
     {
         std::scoped_lock lock{texture_cache.mutex};
         texture_cache.WriteMemory(addr, size);
@@ -1345,6 +1820,9 @@ void RasterizerVulkan::OnCacheInvalidation(DAddr addr, u64 size) {
 
 u64 RasterizerVulkan::OnCacheInvalidationAhead(DAddr addr, u64 size) {
     if (addr == 0 || size == 0) {
+        return 0;
+    }
+    if (deferred_computes.OverlapsAny(addr, size)) {
         return 0;
     }
     u64 invalidated = 0;
@@ -1364,6 +1842,15 @@ void RasterizerVulkan::OnCoarseCacheInvalidation(DAddr addr, u64 size) {
     if (addr == 0 || size == 0) {
         return;
     }
+    if (!deferred_computes.Empty()) {
+        if (ForwardDeferredHazard(addr, size, false,
+                                  [&] { OnCoarseCacheInvalidation(addr, size); })) {
+            return;
+        }
+        if (CanRunDeferredComputesHere()) {
+            HandleDeferredComputesForWrite(addr, size);
+        }
+    }
     const auto caches = device_memory.FilterFlushCaches(
         addr, size, VideoCommon::CacheType::BufferCache | VideoCommon::CacheType::TextureCache);
     if (True(caches & VideoCommon::CacheType::TextureCache)) {
@@ -1382,6 +1869,19 @@ void RasterizerVulkan::InvalidateGPUCache() {
 }
 
 void RasterizerVulkan::UnmapMemory(DAddr addr, u64 size) {
+    if (!deferred_computes.Empty()) {
+        if (CanRunDeferredComputesHere()) {
+            HandleDeferredComputesForUnmap(addr, size);
+        } else if (deferred_computes.OverlapsAny(addr, size)) {
+            // Without the execution lock (Host1x GMMU unmap): the computes reading the range
+            // must run before it goes away, on the draw thread
+            if (VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Decode) {
+                gpu.BackQueue().RunExclusive([&] { HandleDeferredComputesForUnmap(addr, size); });
+            } else {
+                gpu.InvalidateRegion(addr, size);
+            }
+        }
+    }
     {
         std::scoped_lock lock{texture_cache.mutex};
         texture_cache.UnmapMemory(addr, size);
@@ -1541,6 +2041,7 @@ RasterizerVulkan::FrameDraws RasterizerVulkan::TakeFrameDraws() {
 }
 
 void RasterizerVulkan::TickFrame() {
+    DrainReadyDeferredComputes();
     pipeline_cache.RecordDiagnosticFrame();
     draw_counter = 0;
     fence_manager.TickFrame();
@@ -1573,6 +2074,9 @@ bool RasterizerVulkan::TryFlushQueryResults(DAddr addr, u64 size) {
 bool RasterizerVulkan::AccelerateSurfaceCopy(const Tegra::Engines::Fermi2D::Surface& src,
                                              const Tegra::Engines::Fermi2D::Surface& dst,
                                              const Tegra::Engines::Fermi2D::Config& copy_config) {
+    if (!deferred_computes.Empty()) {
+        FlushAllDeferredComputes();
+    }
     std::scoped_lock lock{texture_cache.mutex};
     return texture_cache.BlitImage(dst, src, copy_config);
 }
@@ -1583,6 +2087,9 @@ Tegra::Engines::AccelerateDMAInterface& RasterizerVulkan::AccessAccelerateDMA() 
 
 void RasterizerVulkan::AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
                                                 std::span<const u8> memory) {
+    if (!deferred_computes.Empty()) {
+        HandleDeferredComputesForGpuWrite(address, copy_size, true);
+    }
     auto cpu_addr = gpu_memory->GpuToCpuAddress(address);
     if (!cpu_addr) [[unlikely]] {
         gpu_memory->WriteBlock(address, memory.data(), copy_size);
@@ -1686,10 +2193,13 @@ void RasterizerVulkan::FlushWork() {
 }
 
 AccelerateDMA::AccelerateDMA(BufferCache& buffer_cache_, TextureCache& texture_cache_,
-                             Scheduler& scheduler_)
-    : buffer_cache{buffer_cache_}, texture_cache{texture_cache_}, scheduler{scheduler_} {}
+                             Scheduler& scheduler_, RasterizerVulkan& rasterizer_)
+    : buffer_cache{buffer_cache_}, texture_cache{texture_cache_}, scheduler{scheduler_},
+      rasterizer{rasterizer_} {}
 
 bool AccelerateDMA::BufferClear(GPUVAddr src_address, u64 amount, u32 value) {
+    // Writes every word of the range after this point: a fully covered compute can be dropped
+    rasterizer.HandleDeferredComputesForGpuWrite(src_address, amount * sizeof(u32), true);
     {
         // MaxwellDMA writes the cleared words with WriteBlockUnsafe either way
         std::scoped_lock lock{texture_cache.mutex};
@@ -1700,6 +2210,8 @@ bool AccelerateDMA::BufferClear(GPUVAddr src_address, u64 amount, u32 value) {
 }
 
 bool AccelerateDMA::BufferCopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount) {
+    rasterizer.FlushDeferredComputesForGpuRead(src_address, amount);
+    rasterizer.HandleDeferredComputesForGpuWrite(dest_address, amount, true);
     {
         std::scoped_lock lock{buffer_cache.mutex};
         if (!buffer_cache.DMACopy(src_address, dest_address, amount)) {
@@ -1715,12 +2227,17 @@ template <bool IS_IMAGE_UPLOAD>
 bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
                                        const Tegra::DMA::BufferOperand& buffer_operand,
                                        const Tegra::DMA::ImageOperand& image_operand) {
+    const u32 buffer_size = static_cast<u32>(buffer_operand.pitch * buffer_operand.height);
+    if constexpr (IS_IMAGE_UPLOAD) {
+        rasterizer.FlushDeferredComputesForGpuRead(buffer_operand.address, buffer_size);
+    } else {
+        rasterizer.HandleDeferredComputesForGpuWrite(buffer_operand.address, buffer_size);
+    }
     std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
     const auto image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
     }
-    const u32 buffer_size = static_cast<u32>(buffer_operand.pitch * buffer_operand.height);
     static constexpr auto sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
     const auto post_op = IS_IMAGE_UPLOAD ? VideoCommon::ObtainBufferOperation::DoNothing
                                          : VideoCommon::ObtainBufferOperation::MarkAsWritten;
@@ -2448,6 +2965,7 @@ void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) 
 
 void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
     const s32 channel_id = channel.bind_id;
+    active_channel_id = channel_id;
     BindToChannel(channel_id);
     {
         std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
@@ -2458,11 +2976,16 @@ void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
     query_cache.BindToChannel(channel_id);
     state_tracker.ChangeChannel(channel);
     state_tracker.InvalidateState();
+    DrainReadyDeferredComputes();
     // The buffer changes of another channel are not recorded in this one
     ChangeMemoryEpoch();
 }
 
 void RasterizerVulkan::ReleaseChannel(s32 channel_id) {
+    deferred_computes.CancelChannel(channel_id);
+    if (active_channel_id == channel_id) {
+        active_channel_id = -1;
+    }
     EraseChannel(channel_id);
     {
         std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};

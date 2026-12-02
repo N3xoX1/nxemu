@@ -583,6 +583,11 @@ struct GPU::Impl :
         gpu_thread.InvalidateRegion(addr, size);
     }
 
+    void PostInvalidateRegion(DAddr addr, uint64_t size)
+    {
+        gpu_thread.PostInvalidateRegion(addr, size);
+    }
+
     bool OnCPUWrite(DAddr addr, uint64_t size)
     {
         return rasterizer->OnCPUWrite(addr, size);
@@ -1078,6 +1083,11 @@ void GPU::FlushRegion(DAddr addr, uint64_t size)
 void GPU::InvalidateRegion(DAddr addr, uint64_t size)
 {
     impl->InvalidateRegion(addr, size);
+}
+
+void GPU::PostInvalidateRegion(DAddr addr, uint64_t size)
+{
+    impl->PostInvalidateRegion(addr, size);
 }
 
 uint64_t GPU::InvalidateRegionAhead(DAddr addr, uint64_t size)

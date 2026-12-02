@@ -1783,6 +1783,43 @@ bool GraphicsPipeline::ReadTextureHandles() {
     return view_index == views.size() && sampler_index == cache.descriptor_samplers.size();
 }
 
+bool GraphicsPipeline::CollectSampledTextureHandles(std::vector<u32>& tic_indices) const {
+    tic_indices.clear();
+    if (vtg || uses_texture_table) {
+        return false;
+    }
+    const bool via_header_index{maxwell3d->regs.sampler_binding ==
+                                Maxwell::SamplerBinding::ViaHeaderBinding};
+    for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
+        const size_t stage = static_cast<size_t>(std::countr_zero(mask));
+        const CompactStageInfo& info{StageInfo(stage)};
+        if (info.texture_descriptors.empty()) {
+            continue;
+        }
+        StageHandleReader handles{*gpu_memory, maxwell3d->state.shader_stages[stage].const_buffers,
+                                  via_header_index};
+        const auto read_textures = [&](const auto& desc) {
+            const auto read_handle = handles.Prepare(desc);
+            for (u32 index = 0; index < desc.count; ++index) {
+                tic_indices.push_back(read_handle(index).first);
+            }
+        };
+        for (const auto& desc : info.texture_descriptors) {
+            if (desc.is_direct) {
+                return false;
+            }
+            if (desc.sources.empty()) {
+                read_textures(desc);
+            } else {
+                for (const auto& source : desc.sources) {
+                    read_textures(source);
+                }
+            }
+        }
+    }
+    return true;
+}
+
 void GraphicsPipeline::AddKeptEntries(size_t& entry, size_t end) {
     for (; entry < end; ++entry) {
         guest_descriptor_queue.AddEntry(kept_entries[entry]);
