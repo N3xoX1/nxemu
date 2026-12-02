@@ -854,10 +854,50 @@ bool MemoryManager::IsMemoryDirty(GPUVAddr gpu_addr, size_t size,
     return result;
 }
 
+std::optional<DAddr> MemoryManager::GpuToCpuAddressClamped(GPUVAddr gpu_addr, u32& size) const
+{
+    // Bind fast path: a range inside one mapped big page is linear, so the translation
+    // already read is the whole answer.
+    if (size != 0 && IsWithinGPUAddressRange(gpu_addr) &&
+        size <= big_page_size - (gpu_addr & big_page_mask) &&
+        GetEntry<true>(gpu_addr) == EntryType::Mapped) [[likely]]
+    {
+        return (static_cast<DAddr>(big_page_table_dev[PageEntryIndex<true>(gpu_addr)])
+                << cpu_page_bits) + (gpu_addr & big_page_mask);
+    }
+    const std::optional<DAddr> device_addr = GpuToCpuAddress(gpu_addr);
+    size = device_addr ? static_cast<u32>(MaxContinuousRange(gpu_addr, size)) : 0;
+    return device_addr;
+}
+
 size_t MemoryManager::MaxContinuousRange(GPUVAddr gpu_addr, size_t size) const
 {
     if (size <= page_size - (gpu_addr & page_mask)) {
         return IsContinuousRange(gpu_addr, size) ? size : 0;
+    }
+    // Uniform and vertex buffers are checked on every bind and rarely span more than two big
+    // pages. When the first one is mapped, read the answer from the big page table: the same
+    // result as the walk below, without the walk or its cache.
+    const GPUVAddr last_addr = gpu_addr + size - 1;
+    const size_t first_big = gpu_addr >> big_page_bits;
+    if ((last_addr >> big_page_bits) - first_big <= 1 && IsWithinGPUAddressRange(last_addr) &&
+        GetEntry<true>(gpu_addr) == EntryType::Mapped) {
+        const size_t head = big_page_size - (gpu_addr & big_page_mask);
+        if (size <= head) {
+            return size;
+        }
+        const GPUVAddr next = gpu_addr + head;
+        const EntryType next_entry = GetEntry<true>(next);
+        if (next_entry == EntryType::Mapped) {
+            const u32 linear_next = big_page_table_dev[first_big] +
+                                    static_cast<u32>(big_page_size >> cpu_page_bits);
+            return big_page_table_dev[first_big + 1] == linear_next ? size : head;
+        }
+        // A buffer bound past the end of its mapping: stop at the big page boundary,
+        // unless small pages continue it there, which the walk handles.
+        if (next_entry == EntryType::Reserved || GetEntry<false>(next) != EntryType::Mapped) {
+            return head;
+        }
     }
     thread_local ContinuousRangeCache cache;
     const u64 generation = mapping_generation.load(std::memory_order_acquire);

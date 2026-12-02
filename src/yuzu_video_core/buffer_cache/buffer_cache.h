@@ -448,14 +448,17 @@ void BufferCache<P>::BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr
             binding.buffer_id = BufferId{};
         } else if (source.address == gpu_addr &&
                    source.mapping_generation == mapping_generation && binding.size == size) {
+            // A clamped or disabled binding never matches the requested size: it is rebuilt
             return;
         }
         source = {.address = gpu_addr,
                   .mapping_generation = mapping_generation,
                   .deleted_buffers_epoch = deleted_buffers_epoch};
     }
-    const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr);
-    if (!device_addr) {
+    // Games often bind 64 KiB at the end of a smaller allocation. Past the mapped range the
+    // device addresses belong to nothing, and uploading them read unmapped memory.
+    const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddressClamped(gpu_addr, size);
+    if (!device_addr || size == 0) {
         binding = NULL_BINDING;
         return;
     }
@@ -2108,10 +2111,12 @@ void BufferCache<P>::UpdateComputeUniformBuffers() {
         const auto& launch_desc = kepler_compute->launch_description;
         if (((launch_desc.const_buffer_enable_mask >> index) & 1) != 0) {
             const auto& cbuf = launch_desc.const_buffer_config[index];
-            const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(cbuf.Address());
-            if (device_addr) {
+            u32 size = cbuf.size;
+            const std::optional<DAddr> device_addr =
+                gpu_memory->GpuToCpuAddressClamped(cbuf.Address(), size);
+            if (device_addr && size != 0) {
                 binding.device_addr = *device_addr;
-                binding.size = cbuf.size;
+                binding.size = size;
             }
         }
         binding.buffer_id = FindBuffer(binding.device_addr, binding.size);

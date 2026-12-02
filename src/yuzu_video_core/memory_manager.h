@@ -156,6 +156,10 @@ public:
 
     size_t MaxContinuousRange(GPUVAddr gpu_addr, size_t size) const;
 
+    /// Translates gpu_addr and clamps size to the range mapped linearly from it, in one pass
+    /// when the range stays in a mapped big page. Size 0 means nothing usable is mapped.
+    std::optional<DAddr> GpuToCpuAddressClamped(GPUVAddr gpu_addr, u32& size) const;
+
     bool IsWithinGPUAddressRange(GPUVAddr gpu_addr) const {
         return gpu_addr < address_space_size;
     }

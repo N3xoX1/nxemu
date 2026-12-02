@@ -799,10 +799,14 @@ void Maxwell3D::FrontPrefetchUniform(size_t stage, u32 index)
     {
         return;
     }
-    const std::optional<DAddr> device_addr = memory_manager.GpuToCpuAddress(uniform.address);
+    // Copy no more than the bind will use: it clamps the buffer to the mapped range, and the
+    // size learned from earlier draws may run past the end of the mapping of this one.
+    u32 mapped_size = uniform.size;
+    const std::optional<DAddr> device_addr =
+        memory_manager.GpuToCpuAddressClamped(uniform.address, mapped_size);
     VideoCommon::UniformPrefetch prefetch{};
-    if (!device_addr ||
-        !rasterizer->PrefetchUniform(stage, index, *device_addr, uniform.size, prefetch))
+    if (mapped_size == 0 || !device_addr ||
+        !rasterizer->PrefetchUniform(stage, index, *device_addr, mapped_size, prefetch))
     {
         return;
     }
