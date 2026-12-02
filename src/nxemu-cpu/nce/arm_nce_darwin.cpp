@@ -546,6 +546,7 @@ void ArmNce::ExitGuestSignalHandler(int sig, siginfo_t * info, void * raw_contex
     const bool pc_in_guest = nce != nullptr && nce->IsGuestAddress(mc->__ss.__pc);
     const bool guest_insn_abort = !pc_in_guest && nce != nullptr &&
                                   (sig == SIGSEGV || sig == SIGBUS) &&
+                                  info != nullptr && info->si_code > 0 &&
                                   Esr{mc->__es.__esr}.IsInstructionAbort() &&
                                   nce->IsGuestAddress(mc->__ss.__sp);
     if (!pc_in_guest && !guest_insn_abort)
