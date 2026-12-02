@@ -1167,6 +1167,48 @@ fragment float4 present_cubic(VertexOut in [[stage_in]],
     return sample_cubic(source, source_sampler, in.uv, source_is_linear, params.x, params.y);
 }
 
+// Five-tap Catmull-Rom reconstruction (matches host_shaders/catmull_rom.glsl:34).
+// Relies on hardware bilinear filtering to combine the two positive inner
+// weights into a single tap, omitting the four corner products and normalizing.
+inline float4 catmull_rom_weights(float t) {
+    return float4(t * (-0.5f + t * (1.0f - 0.5f * t)),
+                  1.0f + t * t * (-2.5f + 1.5f * t),
+                  t * (0.5f + t * (2.0f - 1.5f * t)),
+                  t * t * (-0.5f + 0.5f * t));
+}
+
+inline float4 sample_catmull_rom_fast(texture2d<float> source, sampler source_sampler, float2 in_uv,
+                                      uint source_is_linear) {
+    const float2 size = float2(source.get_width(), source.get_height());
+    const float2 inv_size = 1.0f / size;
+    const float2 position = in_uv * size - 0.5f;
+    const float2 base = floor(position);
+    const float2 fraction = position - base;
+    const float4 wx = catmull_rom_weights(fraction.x);
+    const float4 wy = catmull_rom_weights(fraction.y);
+    const float3 weights_x = float3(wx.x, wx.y + wx.z, wx.w);
+    const float3 weights_y = float3(wy.x, wy.y + wy.z, wy.w);
+    const float3 x = (base.x + float3(-0.5f, 0.5f + wx.z / weights_x.y, 2.5f)) * inv_size.x;
+    const float3 y = (base.y + float3(-0.5f, 0.5f + wy.z / weights_y.y, 2.5f)) * inv_size.y;
+    const float4 cross_sum =
+        fetch_texel(source, source_sampler, float2(x.y, y.x), source_is_linear) * weights_x.y * weights_y.x +
+        fetch_texel(source, source_sampler, float2(x.x, y.y), source_is_linear) * weights_x.x * weights_y.y +
+        fetch_texel(source, source_sampler, float2(x.y, y.y), source_is_linear) * weights_x.y * weights_y.y +
+        fetch_texel(source, source_sampler, float2(x.z, y.y), source_is_linear) * weights_x.z * weights_y.y +
+        fetch_texel(source, source_sampler, float2(x.y, y.z), source_is_linear) * weights_x.y * weights_y.z;
+    const float normalization = weights_x.y + weights_y.y - weights_x.y * weights_y.y;
+    return clamp(cross_sum / normalization, 0.0f, 1.0f);
+}
+
+fragment float4 present_catmull_rom_fast(VertexOut in [[stage_in]],
+                                         texture2d<float> source [[texture(0)]],
+                                         sampler source_sampler [[sampler(0)]],
+                                         constant uint& source_is_linear [[buffer(1)]],
+                                         constant float4& params [[buffer(2)]]) {
+    (void)params;
+    return sample_catmull_rom_fast(source, source_sampler, in.uv, source_is_linear);
+}
+
 // FidelityFX CAS cross kernel operating on linear samples, matching
 // opengl_present_cas.frag. Output is linear for the sRGB drawable.
 inline float3 apply_cas_linear(float3 center, float3 n, float3 s, float3 w, float3 e,
@@ -1210,6 +1252,21 @@ fragment float4 present_cas_cubic(VertexOut in [[stage_in]],
     const float3 w = sample_cubic(source, source_sampler, in.uv - dx, source_is_linear, params.x, params.y).rgb;
     const float3 e = sample_cubic(source, source_sampler, in.uv + dx, source_is_linear, params.x, params.y).rgb;
     return float4(apply_cas_linear(c.rgb, n, s, w, e, params.z), c.a);
+}
+
+fragment float4 present_cas_catmull_rom_fast(VertexOut in [[stage_in]],
+                                             texture2d<float> source [[texture(0)]],
+                                             sampler source_sampler [[sampler(0)]],
+                                             constant uint& source_is_linear [[buffer(1)]],
+                                             constant float4& params [[buffer(2)]]) {
+    const float2 dx = dfdx(in.uv);
+    const float2 dy = dfdy(in.uv);
+    const float4 c = sample_catmull_rom_fast(source, source_sampler, in.uv, source_is_linear);
+    const float3 n = sample_catmull_rom_fast(source, source_sampler, in.uv + dy, source_is_linear).rgb;
+    const float3 s = sample_catmull_rom_fast(source, source_sampler, in.uv - dy, source_is_linear).rgb;
+    const float3 w = sample_catmull_rom_fast(source, source_sampler, in.uv - dx, source_is_linear).rgb;
+    const float3 e = sample_catmull_rom_fast(source, source_sampler, in.uv + dx, source_is_linear).rgb;
+    return float4(apply_cas_linear(c.rgb, n, s, w, e, params.x), c.a);
 }
 
 // Intel CMAA2 fullscreen deferred-blend resolve (matches intel_cmaa2_apply.frag).
@@ -1525,6 +1582,8 @@ const char* FragmentNameOf(BlitScreen::Filter filter) {
     switch (filter) {
     case BlitScreen::Filter::Cubic:
         return "present_cubic";
+    case BlitScreen::Filter::CatmullRomFast:
+        return "present_catmull_rom_fast";
     case BlitScreen::Filter::Gaussian:
         return "present_gaussian";
     case BlitScreen::Filter::Lanczos:
@@ -1557,6 +1616,8 @@ const char* FragmentNameOf(BlitScreen::Filter filter) {
         return "present_cas";
     case BlitScreen::Filter::CasCubic:
         return "present_cas_cubic";
+    case BlitScreen::Filter::CasCatmullRomFast:
+        return "present_cas_catmull_rom_fast";
     case BlitScreen::Filter::Cmaa2Apply:
         return "present_cmaa2_apply";
     case BlitScreen::Filter::Standard:
@@ -1581,15 +1642,17 @@ FilterChoice ChooseFilter(ScalingFilter setting, f32 cas_strength) {
     switch (setting) {
     case Setting::Bicubic:
     case Setting::CatmullRom:
-    case Setting::CatmullRomFast:
         // Catmull-Rom, the interpolating one, and what "bicubic" means here.
         return {Filter::Cubic, 0.0f, 0.5f};
+    case Setting::CatmullRomFast:
+        return {Filter::CatmullRomFast, 0.0f, 0.0f};
     case Setting::CasNearest:
     case Setting::CasBilinear:
         return {Filter::Cas, cas_strength, 0.0f};
     case Setting::CasCatmullRom:
-    case Setting::CasCatmullRomFast:
         return {Filter::CasCubic, 0.0f, 0.5f};
+    case Setting::CasCatmullRomFast:
+        return {Filter::CasCatmullRomFast, cas_strength, 0.0f};
     case Setting::Gaussian:
         return {Filter::Gaussian, 0.0f, 0.0f};
     case Setting::Area:
@@ -2410,8 +2473,104 @@ MTL::Texture* BlitScreen::FsrUpscale(MTL::Texture* source, u32 target_width, u32
     return fsr_texture.get();
 }
 
-MTL::Texture* BlitScreen::AntiAlias(MTL::Texture* source) {
-    if (GetAntiAliasing() != AntiAliasing::Fxaa) {
+MTL::Texture* BlitScreen::AreaDownscale(MTL::Texture* source, u32 target_width, u32 target_height,
+                                        f32 crop_left, f32 crop_top, f32 crop_right,
+                                        f32 crop_bottom) {
+    if (source == nullptr || target_width == 0 || target_height == 0) {
+        return source;
+    }
+
+    constexpr MTL::PixelFormat DOWNSCALE_FORMAT = MTL::PixelFormatRGB10A2Unorm;
+    if (!downscale_texture || downscale_width != target_width ||
+        downscale_height != target_height) {
+        ScopedAutoreleasePool pool;
+        MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::alloc()->init();
+        descriptor->setTextureType(MTL::TextureType2D);
+        descriptor->setPixelFormat(DOWNSCALE_FORMAT);
+        descriptor->setWidth(target_width);
+        descriptor->setHeight(target_height);
+        descriptor->setMipmapLevelCount(1);
+        descriptor->setUsage(MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead);
+        descriptor->setStorageMode(MTL::StorageModePrivate);
+        if (downscale_texture) {
+            scheduler.KeepAlive(downscale_texture.get(), downscale_texture.get());
+        }
+        downscale_texture = Adopt(device.GetDevice()->newTexture(descriptor));
+        descriptor->release();
+        if (downscale_texture) {
+            device.AddResidentAllocation(downscale_texture.get());
+            device.CommitResidency();
+        }
+        if (!downscale_texture) {
+            LOG_ERROR(Render_Metal, "Failed to allocate the {}x{} Area downscale target",
+                      target_width, target_height);
+            downscale_width = downscale_height = 0;
+            return source;
+        }
+        downscale_texture->setLabel(MTLSTR("nxemu Area downscale"));
+        downscale_width = target_width;
+        downscale_height = target_height;
+    }
+
+    MTL::RenderPipelineState* pipeline = GetPipeline(DOWNSCALE_FORMAT, Filter::Area);
+    if (pipeline == nullptr) {
+        return source;
+    }
+
+    RenderPassState pass{};
+    pass.num_color = 1;
+    pass.color[0].texture = downscale_texture.get();
+    pass.color[0].load_action = LoadAction::DontCare;
+    pass.color[0].store_action = StoreAction::Store;
+    pass.render_area_width = target_width;
+    pass.render_area_height = target_height;
+
+    const std::array<f32, 4> crop{crop_left, crop_top, crop_right, crop_bottom};
+    const u32 source_is_linear = IsSrgbFormat(source->pixelFormat()) ? 0u : 1u;
+    const f32 cropped_width =
+        std::abs(crop_right - crop_left) * static_cast<f32>(source->width());
+    const f32 cropped_height =
+        std::abs(crop_bottom - crop_top) * static_cast<f32>(source->height());
+    const std::array<f32, 4> params{
+        0.0f,
+        0.0f,
+        cropped_width / static_cast<f32>(target_width),
+        cropped_height / static_cast<f32>(target_height),
+    };
+    MTL::SamplerState* sampler = sampler_linear.get();
+    MTL::Texture* const input = source;
+
+    scheduler.RequestRenderPass(pass);
+    scheduler.Record([pipeline, input, sampler, crop, params, source_is_linear, target_width,
+                      target_height](CommandContext& context) {
+        RenderEncoder encoder = context.CurrentRender();
+        if (encoder == nullptr) {
+            return;
+        }
+        context.InvalidateRenderCache();
+        MTL::Viewport viewport{};
+        viewport.width = static_cast<double>(target_width);
+        viewport.height = static_cast<double>(target_height);
+        viewport.znear = 0.0;
+        viewport.zfar = 1.0;
+        encoder->setViewport(viewport);
+        encoder->setRenderPipelineState(pipeline);
+        encoder->setCullMode(MTL::CullModeNone);
+        encoder->setVertexBytes(crop.data(), crop.size() * sizeof(f32), CROP_BUFFER_INDEX);
+        encoder->setFragmentTexture(input, SOURCE_TEXTURE_INDEX);
+        encoder->setFragmentSamplerState(sampler, SOURCE_SAMPLER_INDEX);
+        encoder->setFragmentBytes(&source_is_linear, sizeof(source_is_linear),
+                                  SOURCE_IS_LINEAR_INDEX);
+        encoder->setFragmentBytes(params.data(), params.size() * sizeof(f32), FILTER_PARAMS_INDEX);
+        encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger{0}, NS::UInteger{3});
+    });
+    scheduler.RequestOutsideRenderPassOperationContext();
+
+    return downscale_texture.get();
+}
+
+MTL::Texture* BlitScreen::FxaaAntiAlias(MTL::Texture* source) {
+    if (source == nullptr) {
         return source;
     }
 
@@ -2567,19 +2726,36 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
         const AntiAliasing aa = GetAntiAliasing();
 #ifdef NXEMU_ENABLE_INTEL_CMAA2
         if (aa == AntiAliasing::Cmaa2Intel) {
-            source = Cmaa2AntiAlias(source);
+            MTL::Texture* const cmaa2_out = Cmaa2AntiAlias(source);
+            // Fall back to FXAA if CMAA2 fails (matching Vulkan's Layer::ConfigureAntiAliasing).
+            source = cmaa2_out != source ? cmaa2_out : FxaaAntiAlias(source);
         } else
 #endif
         if (aa == AntiAliasing::Fxaa) {
-            source = AntiAlias(source);
+            source = FxaaAntiAlias(source);
         } else if (aa == AntiAliasing::Smaa || aa == AntiAliasing::SmaaHigh) {
             source = SmaaAntiAlias(source, aa == AntiAliasing::Smaa);
         }
         choice = ChooseFilter(setting, cas_strength);
-        if (resolved_scale.mode == PresentScaleMode::Native &&
+        if (resolved_scale.mode != PresentScaleMode::Upscale &&
             GetPresentSharpening(videoSettings.scaling_filter, videoSettings.cas_sharpening_slider,
                                  videoSettings.fsr_sharpening_slider) == PresentSharpening::Cas) {
-            choice = {Filter::Cas, cas_strength, 0.0f};
+            if (resolved_scale.mode == PresentScaleMode::Downscale &&
+                setting == ScalingFilter::Area) {
+                MTL::Texture* const reduced = AreaDownscale(
+                    source, draw_width, draw_height, crop_left, crop_top, crop_right, crop_bottom);
+                if (reduced != source) {
+                    source = reduced;
+                    already_linear = true;
+                    crop_left = 0.0f;
+                    crop_top = 0.0f;
+                    crop_right = 1.0f;
+                    crop_bottom = 1.0f;
+                    choice = {Filter::Cas, cas_strength, 0.0f};
+                }
+            } else {
+                choice = {Filter::Cas, cas_strength, 0.0f};
+            }
         }
     }
 

@@ -74,9 +74,11 @@ public:
         SmaaBlend,
         Fxaa,
         /// FidelityFX CAS sharpening over sampled (Nearest/Bilinear/Native) or
-        /// cubic (Catmull-Rom) reconstruction.
+        /// cubic (Catmull-Rom) reconstruction, plus 5-tap Catmull-Rom Fast.
         Cas,
         CasCubic,
+        CatmullRomFast,
+        CasCatmullRomFast,
         /// Fullscreen resolve for Intel CMAA2's deferred blend linked lists.
         Cmaa2Apply,
     };
@@ -116,10 +118,16 @@ private:
                                            u32 target_height, f32 crop_left, f32 crop_top,
                                            f32 crop_right, f32 crop_bottom);
 
-    /// Runs the FXAA pass and returns what the present pass should sample. That
-    /// is the source itself when FXAA is off or its target can't be allocated,
-    /// so the caller needs no branch. SMAA has its own entry point.
-    [[nodiscard]] MTL::Texture* AntiAlias(MTL::Texture* source);
+    /// Runs Area downscaling into a linear output-sized intermediate so CAS can
+    /// sharpen the reduced image rather than the high-resolution source texels.
+    [[nodiscard]] MTL::Texture* AreaDownscale(MTL::Texture* source, u32 target_width,
+                                              u32 target_height, f32 crop_left, f32 crop_top,
+                                              f32 crop_right, f32 crop_bottom);
+
+    /// Runs the FXAA pass unconditionally and returns the antialiased texture,
+    /// or @p source untouched if its target can't be allocated. Used both when
+    /// FXAA is selected and as fallback when CMAA2 is unavailable.
+    [[nodiscard]] MTL::Texture* FxaaAntiAlias(MTL::Texture* source);
 
     /// Builds (or returns) the pipeline for a target format, filter and blend
     /// mode. Null if it couldn't be created, and the caller falls back rather
@@ -145,6 +153,11 @@ private:
     Owned<MTL::Texture> fsr_texture;
     u32 fsr_width{};
     u32 fsr_height{};
+
+    /// Output-sized linear intermediate for Area downscale followed by CAS.
+    Owned<MTL::Texture> downscale_texture;
+    u32 downscale_width{};
+    u32 downscale_height{};
 
     /// MetalFX spatial upscale, built through the Metal 4 compiler.
     Owned<MTL4FX::SpatialScaler> metalfx_scaler_mtl4;
