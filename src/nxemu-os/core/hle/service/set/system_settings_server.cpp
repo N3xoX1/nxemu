@@ -657,7 +657,7 @@ Result ISystemSettingsServer::SetAccountNotificationSettings(InArray<AccountNoti
 
 Result ISystemSettingsServer::GetVibrationMasterVolume(Out<f32> vibration_master_volume)
 {
-    LOG_INFO(Service_SET, "called, vibration_master_volume={}", m_system_settings.vibration_master_volume);
+    LOG_DEBUG(Service_SET, "called, vibration_master_volume={}", m_system_settings.vibration_master_volume);
 
     *vibration_master_volume = m_system_settings.vibration_master_volume;
     R_SUCCEED();

@@ -537,6 +537,15 @@ void EmitImageQueryLod(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
     return ctx.AddF32x4("{}=vec4(textureQueryLod({},{}),0.0,0.0);", inst, texture, coords);
 }
 
+void EmitImageQuerySamples(EmitContext& ctx, IR::Inst& inst, const IR::Value& index) {
+    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    if (!IsTextureMsaa(ctx, info)) {
+        ctx.AddU32("{}=1u;", inst);
+        return;
+    }
+    ctx.AddU32("{}=uint(textureSamples({}));", inst, Texture(ctx, info, index));
+}
+
 void EmitImageGradient(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                        std::string_view coords, const IR::Value& derivatives,
                        const IR::Value& offset, [[maybe_unused]] const IR::Value& lod_clamp) {
@@ -718,6 +727,10 @@ void EmitBindlessImageQueryLod(EmitContext&) {
     NotImplemented();
 }
 
+void EmitBindlessImageQuerySamples(EmitContext&) {
+    NotImplemented();
+}
+
 void EmitBindlessImageGradient(EmitContext&) {
     NotImplemented();
 }
@@ -763,6 +776,10 @@ void EmitBoundImageQueryDimensions(EmitContext&) {
 }
 
 void EmitBoundImageQueryLod(EmitContext&) {
+    NotImplemented();
+}
+
+void EmitBoundImageQuerySamples(EmitContext&) {
     NotImplemented();
 }
 

@@ -492,7 +492,8 @@ Result IApplicationFunctions::GetFriendInvitationStorageChannelEvent(OutCopyHand
 
 Result IApplicationFunctions::TryPopFromFriendInvitationStorageChannel(Out<SharedPointer<IStorage>> out_storage)
 {
-    LOG_INFO(Service_AM, "(STUBBED) called");
+    // Games poll this every frame; there are never friend invitations to deliver.
+    LOG_DEBUG(Service_AM, "(STUBBED) called");
     R_THROW(AM::ResultNoDataInChannel);
 }
 

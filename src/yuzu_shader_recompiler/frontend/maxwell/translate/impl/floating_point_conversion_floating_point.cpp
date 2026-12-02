@@ -53,8 +53,8 @@ void F2F(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a, bool abs) {
         }
     } const f2f{insn};
 
-    if (f2f.cc != 0) {
-        throw NotImplementedException("F2F CC");
+    if (f2f.cc != 0 && f2f.dst_size != FloatFormat::F32) {
+        throw NotImplementedException("F2F CC with {}-bit result", WidthSize(f2f.dst_size));
     }
 
     IR::F16F32F64 input{v.ir.FPAbsNeg(src_a, abs, f2f.neg != 0)};
@@ -113,6 +113,16 @@ void F2F(TranslatorVisitor& v, u64 insn, const IR::F16F32F64& src_a, bool abs) {
     }
     case FloatFormat::F32:
         v.F(f2f.dest_reg, input);
+        if (f2f.cc != 0) {
+            // Float flags, as the flow tests read them: zero sets Z, negative sets S,
+            // NaN sets both. C and O are cleared.
+            const IR::F32 result{input};
+            const IR::F32 zero{v.ir.Imm32(0.0f)};
+            v.SetZFlag(v.ir.FPEqual(result, zero, {}, false));
+            v.SetSFlag(v.ir.FPLessThan(result, zero, {}, false));
+            v.ResetCFlag();
+            v.ResetOFlag();
+        }
         break;
     case FloatFormat::F64:
         v.D(f2f.dest_reg, input);

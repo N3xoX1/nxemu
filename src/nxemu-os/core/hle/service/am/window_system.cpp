@@ -150,6 +150,11 @@ bool WindowSystem::OnApplicationBackgrounded() {
         return false;
     }
     std::scoped_lock applet_lk{m_application->lock};
+    // Only a title that asked for focus notifications gets this message on hardware. Others,
+    // such as Super Mario Galaxy, expect to be suspended without it and abort if they run on.
+    if (!m_application->lifecycle_manager.GetFocusStateChangedNotificationEnabled()) {
+        return false;
+    }
     m_application->lifecycle_manager.SetShutdownFocusState(FocusState::NotInFocus);
     m_application->UpdateSuspensionStateLocked(true);
     return true;

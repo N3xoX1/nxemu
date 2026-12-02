@@ -140,7 +140,14 @@ void MaxwellDMA::Launch() {
     // TODO(Subv): Perform more research and implement all features of this engine.
     const LaunchDMA& launch = regs.launch_dma;
     ASSERT(launch.interrupt_type == LaunchDMA::InterruptType::NONE);
-    ASSERT(launch.data_transfer_type == LaunchDMA::DataTransferType::NON_PIPELINED);
+    // A launch without a data transfer only releases the semaphore. The copy
+    // registers still hold the values of an older launch, so do not copy.
+    if (launch.data_transfer_type == LaunchDMA::DataTransferType::NONE) {
+        ReleaseSemaphore();
+        return;
+    }
+    // Copies run in order and complete before the next method is processed, so a
+    // pipelined transfer behaves the same as a non-pipelined one here.
 
     // Identity remaps run as the plain byte copies they are; any other remap
     // takes the component-wise path.
@@ -274,8 +281,10 @@ void MaxwellDMA::CopyBlockLinearToPitch() {
     }
 
     UNIMPLEMENTED_IF(regs.src_params.block_size.width != 0);
-    UNIMPLEMENTED_IF(regs.src_params.block_size.depth != 0);
-    UNIMPLEMENTED_IF(regs.src_params.block_size.depth == 0 && regs.src_params.depth != 1);
+    // 3D sources are read from the slice at the source address: the swizzle below
+    // walks the block-linear layout with the block depth. Only a layer offset is
+    // not handled.
+    UNIMPLEMENTED_IF(regs.src_params.layer != 0);
 
     // Deswizzle the input and copy it over.
     const DMA::Parameters& src_params = regs.src_params;

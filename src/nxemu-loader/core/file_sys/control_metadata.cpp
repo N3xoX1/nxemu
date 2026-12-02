@@ -3,6 +3,7 @@
 
 #include <cstring>
 #include <algorithm>
+#include <zlib.h>
 
 #include "core/file_sys/control_metadata.h"
 #include "core/file_sys/vfs/vfs.h"
@@ -68,22 +69,74 @@ constexpr std::array<Language, 18> language_to_codes = {{
     Language::BrazilianPortuguese,
 }};
 
+namespace
+{
+constexpr u8 TitleDataCompressed = 1;
+
+// Since firmware 17 a NACP may store the titles of up to 32 languages as a
+// u16 size followed by a raw deflate stream, in place of 16 plain entries.
+bool InflateTitles(const RawNACP & raw, std::vector<LanguageEntry> & titles)
+{
+    const auto * data = reinterpret_cast<const u8 *>(raw.language_entries.data());
+    u16 size;
+    std::memcpy(&size, data, sizeof(size));
+    if (size == 0 || size > sizeof(raw.language_entries) - sizeof(size))
+    {
+        return false;
+    }
+    titles.resize(32);
+    z_stream stream{};
+    if (inflateInit2(&stream, -MAX_WBITS) != Z_OK)
+    {
+        return false;
+    }
+    stream.next_in = const_cast<Bytef *>(data + sizeof(size));
+    stream.avail_in = size;
+    stream.next_out = reinterpret_cast<Bytef *>(titles.data());
+    stream.avail_out = static_cast<uInt>(titles.size() * sizeof(LanguageEntry));
+    const int result = inflate(&stream, Z_FINISH);
+    const uLong total = stream.total_out;
+    inflateEnd(&stream);
+    if (result != Z_STREAM_END || total == 0 || total % sizeof(LanguageEntry) != 0)
+    {
+        return false;
+    }
+    titles.resize(total / sizeof(LanguageEntry));
+    return true;
+}
+} // namespace
+
 NACP::NACP() = default;
 
 NACP::NACP(VirtualFile file)
 {
     valid = file != nullptr && file->GetSize() == sizeof(raw) &&
             file->ReadObject(&raw) == sizeof(raw);
+    if (valid)
+    {
+        if (raw.titles_data_format == TitleDataCompressed)
+        {
+            valid = InflateTitles(raw, titles);
+        }
+        else
+        {
+            titles.assign(raw.language_entries.begin(), raw.language_entries.end());
+        }
+    }
     const auto valid_string = [](const auto& buffer) {
         const auto end = std::find(buffer.begin(), buffer.end(), '\0');
         return end != buffer.end() && Common::IsValidUTF8(
             std::string_view(buffer.data(), static_cast<size_t>(end - buffer.begin())));
     };
-    valid = valid && std::all_of(raw.language_entries.begin(), raw.language_entries.end(),
+    valid = valid && std::all_of(titles.begin(), titles.end(),
         [&](const auto& entry) {
             return valid_string(entry.application_name) && valid_string(entry.developer_name);
         }) && valid_string(raw.version_string);
-    if (!valid) raw = {};
+    if (!valid)
+    {
+        raw = {};
+        titles.clear();
+    }
     version = Common::StringFromFixedZeroTerminatedBuffer(raw.version_string.data(), raw.version_string.size());
 }
 
@@ -94,6 +147,7 @@ NACP & NACP::operator=(const NACP & other)
     if (this != &other)
     {
         raw = other.raw;
+        titles = other.titles;
         valid = other.valid;
         version = other.version;
         developer = other.developer;
@@ -103,23 +157,20 @@ NACP & NACP::operator=(const NACP & other)
 
 const LanguageEntry & NACP::GetLanguageEntry() const
 {
-    Language language = language_to_codes[loaderSettings.languageIndex];
-
+    static const LanguageEntry empty_entry{};
+    const size_t language = static_cast<size_t>(language_to_codes[loaderSettings.languageIndex]);
+    if (language < titles.size() && !titles[language].GetApplicationName().empty())
     {
-        const auto & language_entry = raw.language_entries.at(static_cast<u8>(language));
-        if (!language_entry.GetApplicationName().empty())
-        {
-            return language_entry;
-        }
+        return titles[language];
     }
 
-    for (const auto & language_entry : raw.language_entries)
+    for (const auto & language_entry : titles)
     {
         if (!language_entry.GetApplicationName().empty())
             return language_entry;
     }
 
-    return raw.language_entries.at(static_cast<u8>(Language::AmericanEnglish));
+    return titles.empty() ? empty_entry : titles.front();
 }
 
 std::string NACP::GetApplicationName() const

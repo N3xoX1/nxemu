@@ -235,7 +235,12 @@ add_executable(test_loader_metadata loader_metadata/nacp.cpp
     "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/vfs/vfs_vector.cpp")
 target_include_directories(test_loader_metadata PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/nxemu-loader" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_link_libraries(test_loader_metadata PRIVATE nxemu_test_support yuzu_common common fmt::fmt)
+# The NACP reader inflates compressed titles. On Apple, external/ finds the SDK zlib, and
+# that imported target is only visible in its own directory.
+if(NOT TARGET ZLIB::ZLIB)
+    find_package(ZLIB REQUIRED)
+endif()
+target_link_libraries(test_loader_metadata PRIVATE nxemu_test_support yuzu_common common fmt::fmt ZLIB::ZLIB)
 nxemu_unit_test(test_loader_metadata)
 
 # Patch sets (.nxpatch): in-place and cave sites, relocation of PC-relative cave words, whole-set rejection.

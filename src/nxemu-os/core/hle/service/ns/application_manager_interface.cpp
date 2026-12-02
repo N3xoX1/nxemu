@@ -70,6 +70,7 @@ IApplicationManagerInterface::IApplicationManagerInterface(Core::System& system_
         {68, nullptr, "ResumeApplicationApplyDelta"},
         {69, nullptr, "CalculateApplicationApplyDeltaRequiredSize"},
         {70, D<&IApplicationManagerInterface::ResumeAll>, "ResumeAll"},
+        {71, D<&IApplicationManagerInterface::GetStorageSize>, "GetStorageSize"},
         {80, nullptr, "RequestDownloadApplication"},
         {81, nullptr, "RequestDownloadAddOnContent"},
         {82, nullptr, "DownloadApplication"},
@@ -435,6 +436,15 @@ Result IApplicationManagerInterface::GetFreeSpaceSize(Out<s64> out_free_space_si
                                                       u64 storage_id) {
     LOG_DEBUG(Service_NS, "called");
     R_RETURN(IContentManagementInterface(system).GetFreeSpaceSize(out_free_space_size, storage_id));
+}
+
+Result IApplicationManagerInterface::GetStorageSize(Out<s64> out_total_space_size,
+                                                    Out<s64> out_free_space_size,
+                                                    u8 storage_id) {
+    LOG_DEBUG(Service_NS, "called, storage_id={}", storage_id);
+    IContentManagementInterface content_management(system);
+    R_TRY(content_management.GetTotalSpaceSize(out_total_space_size, storage_id));
+    R_RETURN(content_management.GetFreeSpaceSize(out_free_space_size, storage_id));
 }
 
 Result IApplicationManagerInterface::GetSdCardMountStatusChangedEvent(

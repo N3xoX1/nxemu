@@ -60,6 +60,10 @@ private:
     SwsContext* scaler_ctx{};
     s32 scaler_width{};
     s32 scaler_height{};
+    u64 mismatch_frame_width{};
+    u64 mismatch_frame_height{};
+    u64 mismatch_surface_width{};
+    u64 mismatch_surface_height{};
 };
 
 } // namespace Host1x

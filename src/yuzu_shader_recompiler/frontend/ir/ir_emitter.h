@@ -326,6 +326,7 @@ public:
                                             const IR::U1& skip_mips);
     [[nodiscard]] Value ImageQueryDimension(const Value& handle, const IR::U32& lod,
                                             const IR::U1& skip_mips, TextureInstInfo info);
+    [[nodiscard]] U32 ImageQuerySamples(const Value& handle);
 
     [[nodiscard]] Value ImageQueryLod(const Value& handle, const Value& coords,
                                       TextureInstInfo info);

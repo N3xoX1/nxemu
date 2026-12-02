@@ -23,7 +23,15 @@ IR::Value Query(TranslatorVisitor& v, const IR::U32& handle, Mode mode, IR::Reg 
         const IR::U32 lod{v.X(src_reg)};
         return v.ir.ImageQueryDimension(handle, lod, skip_mips);
     }
-    case Mode::TextureType:
+    case Mode::TextureType: {
+        // Only the sample count (third component) is supported. The other
+        // components hold the texture type, which shaders rarely read.
+        if ((mask & 0b1011) != 0) {
+            throw NotImplementedException("Texture type query mask {:#x}", mask);
+        }
+        const IR::U32 zero{v.ir.Imm32(0)};
+        return v.ir.CompositeConstruct(zero, zero, v.ir.ImageQuerySamples(handle), zero);
+    }
     case Mode::SamplePos:
     default:
         throw NotImplementedException("Mode {}", mode);

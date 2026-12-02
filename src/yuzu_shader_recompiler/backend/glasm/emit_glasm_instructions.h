@@ -558,6 +558,7 @@ void EmitBindlessImageGatherDref(EmitContext&);
 void EmitBindlessImageFetch(EmitContext&);
 void EmitBindlessImageQueryDimensions(EmitContext&);
 void EmitBindlessImageQueryLod(EmitContext&);
+void EmitBindlessImageQuerySamples(EmitContext&);
 void EmitBindlessImageGradient(EmitContext&);
 void EmitBindlessImageRead(EmitContext&);
 void EmitBindlessImageWrite(EmitContext&);
@@ -570,6 +571,7 @@ void EmitBoundImageGatherDref(EmitContext&);
 void EmitBoundImageFetch(EmitContext&);
 void EmitBoundImageQueryDimensions(EmitContext&);
 void EmitBoundImageQueryLod(EmitContext&);
+void EmitBoundImageQuerySamples(EmitContext&);
 void EmitBoundImageGradient(EmitContext&);
 void EmitBoundImageRead(EmitContext&);
 void EmitBoundImageWrite(EmitContext&);
@@ -593,6 +595,7 @@ void EmitImageFetch(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
 void EmitImageQueryDimensions(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                               ScalarS32 lod, const IR::Value& skip_mips);
 void EmitImageQueryLod(EmitContext& ctx, IR::Inst& inst, const IR::Value& index, Register coord);
+void EmitImageQuerySamples(EmitContext& ctx, IR::Inst& inst, const IR::Value& index);
 void EmitImageGradient(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                        const IR::Value& coord, const IR::Value& derivatives,
                        const IR::Value& offset, const IR::Value& lod_clamp);

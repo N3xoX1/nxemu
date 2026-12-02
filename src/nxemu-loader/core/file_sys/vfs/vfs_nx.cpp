@@ -1,4 +1,5 @@
 #include "vfs_nx.h"
+#include "core/file_sys/vfs/backing_read_traffic.h"
 #include "nxformat/nx_disk_source.hpp"
 #include "yuzu_common/fs/fs_util.h"
 #include <zstd.h>
@@ -113,7 +114,12 @@ public:
     bool read_at(uint64_t offset,uint8_t* output,size_t length) override {
         if (offset>size_ || length>size_-offset || offset>std::numeric_limits<size_t>::max()) return false;
         std::lock_guard<std::mutex> lock(mutex_);
-        return file_->Read(output,length,static_cast<size_t>(offset))==length;
+        // NxFile::Read charges the bytes the game asked for; the packed bytes
+        // behind them are not a second console read.
+        const auto traffic=backing_read_traffic;
+        const bool ok=file_->Read(output,length,static_cast<size_t>(offset))==length;
+        backing_read_traffic=traffic;
+        return ok;
     }
 private:
     VirtualFile file_; uint64_t size_; std::mutex mutex_;
@@ -145,6 +151,9 @@ public:
             done+=result.bytes;
             if (!result) break;
         }
+        // An .nx archive is host-side packing: charge the bytes the console
+        // would read from its game content, whatever the packed size or cache.
+        backing_read_traffic.bytes[static_cast<uint32_t>(StorageReadDomain::Content)]+=done;
         return done;
     }
 private:
