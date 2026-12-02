@@ -11,6 +11,7 @@
 #include "yuzu_common/div_ceil.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
+#include "yuzu_video_core/texture_cache/descriptor_snapshot.h"
 
 namespace VideoCommon {
 
@@ -44,16 +45,24 @@ public:
         } else {
             gpu_memory.ReadBlockUnsafe(gpu_addr, &result.first, sizeof(Descriptor));
         }
-        if (IsDescriptorRead(index)) {
-            result.second = result.first != descriptors[index];
-        } else {
-            MarkDescriptorAsRead(index);
-            result.second = true;
-        }
-        if (result.second) {
-            descriptors[index] = result.first;
-        }
+        result.second = UpdateCachedDescriptor(index, result.first);
         return result;
+    }
+
+    [[nodiscard]] bool UpdateCachedDescriptor(u32 index, const Descriptor& descriptor) {
+        if (IsDescriptorRead(index) && descriptors[index] == descriptor) {
+            return false;
+        }
+        MarkDescriptorAsRead(index);
+        descriptors[index] = descriptor;
+        return true;
+    }
+
+    // Compare the actual guest bytes even when no CPU/GPU write notification was received.
+    [[nodiscard]] bool UpdateSnapshot(size_t count, std::vector<Descriptor>& snapshot,
+                                      std::vector<Descriptor>& scratch) const {
+        count = std::min(count, static_cast<size_t>(current_limit) + 1);
+        return RefreshDescriptorSnapshot(gpu_memory, current_gpu_addr, count, snapshot, scratch);
     }
 
     [[nodiscard]] u32 Limit() const noexcept {

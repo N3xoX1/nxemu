@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../fast_copy/fixture.h"
 #include "nxemu-video/video_settings.h"
+#include "yuzu_video_core/memory_manager.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -60,7 +61,35 @@ struct Fixture {
         }
     }
 };
+void TestGpuBlockComparison() {
+    Fixture f;
+    f.Map(0, 16, 0, true);
+    f.Map(5, 1, 100, false);
+    f.Unmap(6, 1);
+    Tegra::MemoryManager gpu{f.device, 32, 1ULL << 32};
+    gpu.BindRasterizer(&f.rasterizer);
+    constexpr GPUVAddr Small = 0x200000;
+    constexpr GPUVAddr Big = 0x300000;
+    gpu.Map(Small, Base, Page, Tegra::PTEKind::INVALID, false);
+    gpu.Map(Small + 2 * Page, Base + 7 * Page, Page, Tegra::PTEKind::INVALID, false);
+    gpu.Map(Big, Base, 16 * Page);
+    const auto compare = [&](GPUVAddr start, size_t count) {
+        std::vector<u8> expected(count);
+        gpu.ReadBlockUnsafe(start, expected.data(), count);
+        Check(gpu.MatchesBlockUnsafe(start, expected), "GPU comparison differs from unsafe read");
+        for (const size_t index : {size_t{0}, count / 2, count - 1}) {
+            expected[index] ^= 0x80;
+            Check(!gpu.MatchesBlockUnsafe(start, expected), "GPU comparison misses a changed byte");
+            expected[index] ^= 0x80;
+        }
+    };
+    compare(Small + 7, 3 * Page - 11);
+    compare(Big + 13, 16 * Page - 19);
+    Check(gpu.MatchesBlockUnsafe(Big, {}), "empty GPU comparison must match");
+}
+
 void Tests() {
+    TestGpuBlockComparison();
     Fixture f;
     f.Map(Count, 0, 0, true);
     f.Unmap(Count, 0);

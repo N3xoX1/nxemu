@@ -1333,7 +1333,7 @@ struct QueryCacheRuntimeImpl {
               device_memory_),
           primitives_needed_minus_succeeded_streamer(
               static_cast<size_t>(QueryType::StreamingPrimitivesNeededMinusSucceeded), runtime, 0u),
-          hcr_setup{}, hcr_is_set{}, is_hcr_running{}, maxwell3d{} {
+          hcr_setup{}, hcr_is_set{}, is_hcr_running{}, is_hcr_recorded{}, maxwell3d{} {
 
         hcr_setup.sType = VK_STRUCTURE_TYPE_CONDITIONAL_RENDERING_BEGIN_INFO_EXT;
         hcr_setup.pNext = nullptr;
@@ -1355,6 +1355,8 @@ struct QueryCacheRuntimeImpl {
         };
         hcr_resolve_buffer = memory_allocator.CreateBuffer(buffer_ci, MemoryUsage::DeviceLocal);
     }
+
+    void RecordHostConditionalRendering(bool begin);
 
     VideoCore::RasterizerInterface* rasterizer;
     Tegra::MaxwellDeviceMemoryManager& device_memory;
@@ -1385,6 +1387,8 @@ struct QueryCacheRuntimeImpl {
     size_t hcr_offset;
     bool hcr_is_set;
     bool is_hcr_running;
+    // A recorded predicate always begins and ends in one render pass instance.
+    bool is_hcr_recorded;
 
     // maxwell3d
     Maxwell3D* maxwell3d;
@@ -1421,27 +1425,41 @@ void QueryCacheRuntime::EndHostConditionalRendering() {
     impl->hcr_offset = 0;
 }
 
+void QueryCacheRuntimeImpl::RecordHostConditionalRendering(bool begin) {
+    // Only draws and attachment clears inside passes are predicated. Beginning and ending in
+    // the same pass is valid and never splits it; outside passes the predicate is not needed.
+    if (begin) {
+        if (!is_hcr_running || is_hcr_recorded || !scheduler.IsInsideRenderPass()) {
+            return;
+        }
+        scheduler.Record([setup = hcr_setup](vk::CommandBuffer cmdbuf) {
+            cmdbuf.BeginConditionalRenderingEXT(setup);
+        });
+        is_hcr_recorded = true;
+    } else if (is_hcr_recorded) {
+        scheduler.Record([](vk::CommandBuffer cmdbuf) { cmdbuf.EndConditionalRenderingEXT(); });
+        is_hcr_recorded = false;
+    }
+}
+
+void QueryCacheRuntime::NotifyHostConditionalRenderPass(bool begin) {
+    impl->RecordHostConditionalRendering(begin);
+}
+
 void QueryCacheRuntime::PauseHostConditionalRendering() {
-    if (!impl->hcr_is_set) {
+    if (!impl->is_hcr_running) {
         return;
     }
-    if (impl->is_hcr_running) {
-        impl->scheduler.Record(
-            [](vk::CommandBuffer cmdbuf) { cmdbuf.EndConditionalRenderingEXT(); });
-    }
+    impl->RecordHostConditionalRendering(false);
     impl->is_hcr_running = false;
 }
 
 void QueryCacheRuntime::ResumeHostConditionalRendering() {
-    if (!impl->hcr_is_set) {
+    if (!impl->hcr_is_set || impl->is_hcr_running) {
         return;
     }
-    if (!impl->is_hcr_running) {
-        impl->scheduler.Record([hcr_setup = impl->hcr_setup](vk::CommandBuffer cmdbuf) {
-            cmdbuf.BeginConditionalRenderingEXT(hcr_setup);
-        });
-    }
     impl->is_hcr_running = true;
+    impl->RecordHostConditionalRendering(true);
 }
 
 void QueryCacheRuntime::HostConditionalRenderingCompareValueImpl(VideoCommon::LookupData object,

@@ -97,6 +97,8 @@ struct ImageBase {
     u32 scale_rating = 0;
     u64 scale_tick = 0;
     bool has_scaled = false;
+    // A linked image has been added or had its contents updated since the last alias scan.
+    bool aliases_dirty = false;
 
     size_t channel = 0;
     // Page-table storage owning this image; garbage collection can run on another channel.
@@ -139,6 +141,8 @@ struct ImageBase {
 
     std::vector<AliasedImage> aliased_images;
     std::vector<ImageId> overlapping_images;
+    /// Overlapping images with several samples, kept to avoid walking the list on each draw
+    u32 msaa_overlap_count = 0;
     ImageMapId map_view_id{};
 };
 

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <utility>
 
 #include "yuzu_common/alignment.h"
@@ -629,6 +631,54 @@ void MemoryManager::ReadBlock(GPUVAddr gpu_src_addr, void * dest_buffer, std::si
 void MemoryManager::ReadBlockUnsafe(GPUVAddr gpu_src_addr, void * dest_buffer, const std::size_t size) const
 {
     ReadBlockImpl<false>(gpu_src_addr, dest_buffer, size, VideoCommon::CacheType::None);
+}
+
+bool MemoryManager::MatchesBlockUnsafe(GPUVAddr gpu_addr, std::span<const u8> expected) const
+{
+    bool mismatch = false;
+    const auto compare = [&](const u8* bytes, size_t count) {
+        mismatch = std::memcmp(expected.data(), bytes, count) != 0;
+        expected = expected.subspan(count);
+        return mismatch;
+    };
+    const auto compare_device = [&](DAddr address, size_t count, bool contiguous) {
+        if (const u8* bytes = contiguous ? memory.GetPointer<u8>(address) : nullptr) {
+            return compare(bytes, count);
+        }
+        // A single GPU page may still span fragmented or unmapped device pages.
+        thread_local std::vector<u8> scratch;
+        scratch.resize(count);
+        memory.ReadBlockUnsafe(address, scratch.data(), count);
+        return compare(scratch.data(), count);
+    };
+    const auto compare_zeroes = [&](size_t, size_t, size_t count) {
+        static constexpr std::array<u8, 4096> zeroes{};
+        while (count != 0) {
+            const size_t chunk = std::min(count, zeroes.size());
+            if (compare(zeroes.data(), chunk)) {
+                return true;
+            }
+            count -= chunk;
+        }
+        return false;
+    };
+    const auto compare_small = [&](size_t page, size_t offset, size_t count) {
+        const DAddr address = (static_cast<DAddr>(page_table[page]) << cpu_page_bits) + offset;
+        return compare_device(address, count, true);
+    };
+    const auto compare_big = [&](size_t page, size_t offset, size_t count) {
+        const DAddr address =
+            (static_cast<DAddr>(big_page_table_dev[page]) << cpu_page_bits) + offset;
+        return compare_device(address, count, IsBigPageContinuous(page));
+    };
+    const auto compare_small_pages = [&](size_t page, size_t offset, size_t count) {
+        MemoryOperation<false>((page << big_page_bits) + offset, count, compare_small,
+                               compare_zeroes, compare_zeroes);
+        return mismatch;
+    };
+    MemoryOperation<true>(gpu_addr, expected.size(), compare_big, compare_zeroes,
+                          compare_small_pages);
+    return !mismatch;
 }
 
 template <bool is_safe, bool record_range>

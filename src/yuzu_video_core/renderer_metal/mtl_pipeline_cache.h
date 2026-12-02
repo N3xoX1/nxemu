@@ -275,10 +275,11 @@ private:
     //    (matching Vulkan's CbufSizeDependencies).
     // 10: multi-word texture handles and loop-invariant predicate phis change
     //     translated descriptors.
+    // 11: packed texture handles traced through addition and bit extraction.
     /// Byte size of the on-disk graphics key. A literal on purpose, see the
     /// static_assert below.
     static constexpr size_t GRAPHICS_KEY_SIZE = 1188;
-    static constexpr u32 CACHE_VERSION = 10;
+    static constexpr u32 CACHE_VERSION = 11;
 
     /// Tripwire for the above, and it's a LITERAL on purpose. It used to be
     /// `48 + sizeof(FixedPipelineState)`, which is tautological, it tracked the

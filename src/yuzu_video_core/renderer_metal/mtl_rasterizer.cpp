@@ -2797,10 +2797,93 @@ bool RasterizerMetal::RecordXfbCapture(
     return true;
 }
 
+RasterizerMetal::DirectTable RasterizerMetal::BuildDirectTextureTable(
+    const CompactStageInfo& info, const VideoCommon::RuntimeTextureTable& table,
+    bool track_rescaling, bool is_compute) {
+    boost::container::small_vector<DirectTableBinding, 4> bindings;
+    for (const auto& desc : info.texture_descriptors) {
+        if (desc.is_direct) {
+            bindings.push_back({desc.count, desc.type, desc.is_multisample});
+        }
+    }
+    if (bindings.empty() && info.runtime_sampler_count == 0) {
+        return {};
+    }
+
+    const u64 tick = m_scheduler.CurrentTick();
+    const u64 view_generation = m_texture_cache_runtime.ViewGeneration();
+    for (const DirectTableCacheEntry& entry : m_direct_table_cache) {
+        if (entry.table.buffer.buffer != nullptr && entry.tick == tick &&
+            entry.view_generation == view_generation && entry.table_version == table.version &&
+            entry.is_compute == is_compute && entry.is_rescaling == track_rescaling &&
+            entry.runtime_sampler_count == info.runtime_sampler_count &&
+            entry.bindings == bindings) {
+            return entry.table;
+        }
+    }
+
+    // SPIRV-Cross puts the sampled-image arrays first and then the separate samplers.
+    // Fill each array with its typed null texture and patch only the live TIC entries.
+    m_argument_buffer.Reset();
+    const auto& null_view = m_texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID);
+    bool has_copy_view = false;
+    DirectTable result;
+    for (size_t binding_index = 0; binding_index < bindings.size(); ++binding_index) {
+        const auto& [count, type, is_multisample] = bindings[binding_index];
+        const u64 null_texture = null_view.ResourceId(type, is_multisample);
+        const auto slots = m_argument_buffer.AppendSlots(count, null_texture);
+        bool is_rescaled = false;
+        for (const auto& [index, id] : table.images) {
+            if (index >= count) {
+                break;
+            }
+            const auto& view = m_texture_cache.GetImageView(id);
+            if (view.IsIntegerFormat()) {
+                continue;
+            }
+            const u64 texture = view.ResourceId(type, is_multisample);
+            has_copy_view |= view.HasVolumeCopy();
+            if (texture != 0) {
+                slots[index] = texture;
+                if (track_rescaling && !is_rescaled) {
+                    is_rescaled = m_texture_cache.IsRescaling(view);
+                }
+            }
+        }
+        if (is_rescaled && binding_index < result.rescaled.size()) {
+            result.rescaled.set(binding_index);
+        }
+    }
+    for (u32 index = 0; index < info.runtime_sampler_count; ++index) {
+        const auto id = index < table.samplers.size() ? table.samplers[index]
+                                                      : VideoCommon::NULL_SAMPLER_ID;
+        const auto& state = m_texture_cache.GetSampler(id);
+        const auto handle = state.HasAddedAnisotropy() ? state.HandleWithDefaultAnisotropy()
+                                                       : state.Handle();
+        m_argument_buffer.AddBufferAddress(state.ResourceId(handle));
+    }
+    result.slot_count = m_argument_buffer.SlotCount();
+    result.buffer = m_argument_buffer.Build();
+    // Sliced volumes and resolved MSAA views require a fresh content check on each bind.
+    if (!has_copy_view && result.buffer.buffer != nullptr) {
+        auto& entry = m_direct_table_cache[m_direct_table_cache_next++ &
+                                           (m_direct_table_cache.size() - 1)];
+        entry.bindings = std::move(bindings);
+        entry.tick = m_scheduler.CurrentTick();
+        entry.view_generation = m_texture_cache_runtime.ViewGeneration();
+        entry.table_version = table.version;
+        entry.runtime_sampler_count = info.runtime_sampler_count;
+        entry.is_rescaling = track_rescaling;
+        entry.is_compute = is_compute;
+        entry.table = result;
+    }
+    return result;
+}
+
 // Handles come from the launch descriptor's constant buffers instead of
 // Maxwell's shader stages, and header indexing from linked_tsc. Otherwise the
 // same walk in declaration order, which is what SPIRV-Cross numbers by.
-void RasterizerMetal::ConfigureComputeResources(
+bool RasterizerMetal::ConfigureComputeResources(
     const ComputePipeline& pipeline, StagingBufferRef& out_argument_buffer,
     StagingBufferRef& out_table_argument_buffer, std::array<u32, 6>& out_rescaling_masks,
     std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2>& out_write_tracking,
@@ -2875,11 +2958,10 @@ void RasterizerMetal::ConfigureComputeResources(
 
     add_views(info.texture_buffer_descriptors, false);
     add_views(info.image_buffer_descriptors, false);
+    u32 direct_image_count = 0;
     for (const auto& desc : info.texture_descriptors) {
         if (desc.is_direct) {
-            for (u32 index = 0; index < desc.count; ++index) {
-                views.push_back({.index = index, .is_table = true});
-            }
+            direct_image_count = std::max(direct_image_count, desc.count);
             continue;
         }
         ForEachTextureHandle(desc, bind, via_header_index, [&](auto handle) {
@@ -2890,6 +2972,24 @@ void RasterizerMetal::ConfigureComputeResources(
     add_views(info.image_descriptors, true);
 
     m_texture_cache.FillComputeImageViews(std::span(views.data(), views.size()));
+    const bool track_rescaling = m_texture_cache.IsRescaling() && info.uses_rescaling_uniform;
+    DirectTable direct_table;
+    if (direct_image_count != 0 || info.runtime_sampler_count != 0) {
+        for (;;) {
+            const u64 epoch = m_texture_cache.ImageViewEpoch();
+            const auto& table = m_texture_cache.PrepareComputeTextureTable(
+                direct_image_count, info.runtime_sampler_count);
+            if (views.empty() || epoch == m_texture_cache.ImageViewEpoch()) {
+                direct_table = BuildDirectTextureTable(info, table, track_rescaling, true);
+                break;
+            }
+            m_texture_cache.FillComputeImageViews(std::span(views.data(), views.size()));
+        }
+        if (direct_table.buffer.buffer == nullptr) {
+            return false;
+        }
+        out_table_argument_buffer = direct_table.buffer;
+    }
 
     // Texel buffers are linear textures the *buffer* cache builds. The texture
     // cache resolved them only to recover each one's address and size.
@@ -2969,7 +3069,6 @@ void RasterizerMetal::ConfigureComputeResources(
         return view != nullptr ? view : null_texel;
     };
 
-    const bool track_rescaling = m_texture_cache.IsRescaling() && info.uses_rescaling_uniform;
     RescalingMaskBuilder rescaling{};
 
     size_t view_it = 0;
@@ -2990,100 +3089,16 @@ void RasterizerMetal::ConfigureComputeResources(
         }
     }
     const ImageView& null_view = m_texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID);
-    const u64 current_tick = m_scheduler.CurrentTick();
-    struct DirectTextureEntry {
-        const Shader::TextureDescriptor* desc;
-        size_t start_view;
-    };
-    boost::container::small_vector<DirectTextureEntry, 8> direct_textures;
-    u64 table_signature = 0x517CC1B727220A95ull ^ info.runtime_sampler_count;
-    u32 total_direct_views = 0;
-    {
-        size_t scan_view = view_it;
-        for (const auto& desc : info.texture_descriptors) {
-            if (desc.is_direct) {
-                direct_textures.push_back(DirectTextureEntry{&desc, scan_view});
-                total_direct_views += desc.count;
-                table_signature ^= (static_cast<u64>(desc.is_multisample) << 40) |
-                                   (static_cast<u64>(desc.type) << 32) |
-                                   static_cast<u64>(desc.count);
-                table_signature *= 0xBF58476D1CE4E5B9ull;
-            }
-            scan_view += desc.count;
-        }
-    }
-    const DirectTableCacheEntry* cached_table = nullptr;
-    const u64 view_gen = m_texture_cache_runtime.ViewGeneration();
-    if (!direct_textures.empty() || info.runtime_sampler_count != 0) {
-        for (const DirectTableCacheEntry& entry : m_direct_table_cache) {
-            if (!entry.is_compute || entry.tick != current_tick ||
-                entry.view_generation != view_gen || entry.signature != table_signature ||
-                entry.is_rescaling != track_rescaling ||
-                entry.total_views != total_direct_views ||
-                entry.runtime_sampler_count != info.runtime_sampler_count ||
-                entry.table_buffer.buffer == nullptr) {
-                continue;
-            }
-            bool match = true;
-            size_t check_idx = 0;
-            for (const auto& [desc_ptr, start_view] : direct_textures) {
-                const u32 count = desc_ptr->count;
-                for (u32 e = 0; e < count; ++e) {
-                    if (entry.view_ids[check_idx++] != views[start_view + e].id) {
-                        match = false;
-                        break;
-                    }
-                }
-                if (!match) {
-                    break;
-                }
-            }
-            if (match) {
-                for (u32 s = 0; s < info.runtime_sampler_count; ++s) {
-                    if (entry.sampler_ids[s] != m_texture_cache.GetComputeSamplerId(s)) {
-                        match = false;
-                        break;
-                    }
-                }
-            }
-            if (match) {
-                cached_table = &entry;
-                break;
-            }
-        }
-    }
-    u32 direct_rescaled_mask = 0;
-    u32 direct_idx = 0;
+    size_t direct_index = 0;
     boost::container::small_vector<u64, 64> array_samplers;
     for (const auto& desc : info.texture_descriptors) {
         bool desc_rescaled = false;
         if (desc.is_direct) {
-            if (cached_table != nullptr) {
-                view_it += desc.count;
-                if (track_rescaling) {
-                    const bool bit =
-                        direct_idx < 32 && ((cached_table->rescaled_mask >> direct_idx) & 1u) != 0;
-                    rescaling.PushTexture(bit);
-                }
-                ++direct_idx;
-                continue;
-            }
-            for (u32 element = 0; element < desc.count; ++element) {
-                const VideoCommon::ImageViewId view_id = views[view_it++].id;
-                if (view_id && track_rescaling) {
-                    const ImageView& view = m_texture_cache.GetImageView(view_id);
-                    if (!view.IsIntegerFormat()) {
-                        desc_rescaled |= m_texture_cache.IsRescaling(view);
-                    }
-                }
-            }
-            if (desc_rescaled && direct_idx < 32) {
-                direct_rescaled_mask |= 1u << direct_idx;
-            }
-            ++direct_idx;
             if (track_rescaling) {
-                rescaling.PushTexture(desc_rescaled);
+                rescaling.PushTexture(direct_index < direct_table.rescaled.size() &&
+                                      direct_table.rescaled[direct_index]);
             }
+            ++direct_index;
             continue;
         }
         const u64 null_tex_id = null_view.ResourceId(desc.type, desc.is_multisample);
@@ -3189,73 +3204,7 @@ void RasterizerMetal::ConfigureComputeResources(
     const u32 written = m_argument_buffer.SlotCount();
     out_argument_buffer = m_argument_buffer.Build();
 
-    u32 written_table = 0;
-    if (!direct_textures.empty() || info.runtime_sampler_count != 0) {
-        if (cached_table != nullptr) {
-            out_table_argument_buffer = cached_table->table_buffer;
-            written_table = pipeline.IsBuilt() ? pipeline.ExpectedTableArgumentSlots() : 0u;
-        } else {
-            m_argument_buffer.Reset();
-            if (pipeline.IsBuilt()) {
-                m_argument_buffer.Reserve(pipeline.ExpectedTableArgumentSlots());
-            }
-            bool any_volume_copy = false;
-            for (const auto& [desc_ptr, start_view] : direct_textures) {
-                const Shader::TextureDescriptor& desc = *desc_ptr;
-                const u64 null_tex_id = null_view.ResourceId(desc.type, desc.is_multisample);
-                for (u32 element = 0; element < desc.count; ++element) {
-                    const VideoCommon::ImageViewId view_id = views[start_view + element].id;
-                    u64 texture_id = 0;
-                    if (view_id) {
-                        const ImageView& view = m_texture_cache.GetImageView(view_id);
-                        any_volume_copy |= view.HasVolumeCopy();
-                        if (!view.IsIntegerFormat()) {
-                            texture_id = view.ResourceId(desc.type, desc.is_multisample);
-                        }
-                    }
-                    m_argument_buffer.AddBufferAddress(texture_id != 0 ? texture_id : null_tex_id);
-                }
-            }
-            for (u32 index = 0; index < info.runtime_sampler_count; ++index) {
-                const VideoCommon::SamplerId sampler_id = m_texture_cache.GetComputeSamplerId(index);
-                const Sampler& state = m_texture_cache.GetSampler(sampler_id);
-                MTL::SamplerState* const handle = state.HasAddedAnisotropy()
-                                                      ? state.HandleWithDefaultAnisotropy()
-                                                      : state.Handle();
-                m_argument_buffer.AddBufferAddress(state.ResourceId(handle));
-            }
-            written_table = m_argument_buffer.SlotCount();
-            out_table_argument_buffer = m_argument_buffer.Build();
-            if (!any_volume_copy && out_table_argument_buffer.buffer != nullptr &&
-                direct_textures.size() <= 32) {
-                DirectTableCacheEntry& slot =
-                    m_direct_table_cache[m_direct_table_cache_next++ &
-                                         (m_direct_table_cache.size() - 1)];
-                slot.tick = current_tick;
-                slot.view_generation = m_texture_cache_runtime.ViewGeneration();
-                slot.signature = table_signature;
-                slot.total_views = total_direct_views;
-                slot.runtime_sampler_count = info.runtime_sampler_count;
-                slot.rescaled_mask = direct_rescaled_mask;
-                slot.is_rescaling = track_rescaling;
-                slot.is_compute = true;
-                slot.table_buffer = out_table_argument_buffer;
-                slot.view_ids.clear();
-                slot.view_ids.reserve(total_direct_views);
-                for (const auto& [desc_ptr, start_view] : direct_textures) {
-                    const u32 count = desc_ptr->count;
-                    for (u32 e = 0; e < count; ++e) {
-                        slot.view_ids.push_back(views[start_view + e].id);
-                    }
-                }
-                slot.sampler_ids.clear();
-                slot.sampler_ids.reserve(info.runtime_sampler_count);
-                for (u32 s = 0; s < info.runtime_sampler_count; ++s) {
-                    slot.sampler_ids.push_back(m_texture_cache.GetComputeSamplerId(s));
-                }
-            }
-        }
-    }
+    const u32 written_table = direct_table.slot_count;
     if (pipeline.IsBuilt()) {
         const u32 expected = pipeline.ExpectedArgumentSlots();
         const u32 expected_table = pipeline.ExpectedTableArgumentSlots();
@@ -3268,8 +3217,10 @@ void RasterizerMetal::ConfigureComputeResources(
                             expected, written, expected_table, written_table,
                             info.runtime_image_write_mask_words, info.uses_typeless_image_writes);
             }
+            return false;
         }
     }
+    return written == 0 || out_argument_buffer.buffer != nullptr;
 }
 
 template <typename Reads>
@@ -3412,6 +3363,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
     };
     boost::container::small_vector<LargeDescRecord, 32> large_desc_records;
     std::array<size_t, NUM_PIPELINE_STAGES> stage_view_end{};
+    u32 direct_image_count = 0;
+    u32 runtime_sampler_count = 0;
 
     for_each_stage([&](size_t metal_index, size_t stage, const CompactStageInfo& info) {
         m_buffer_cache.UnbindGraphicsStorageBuffers(stage);
@@ -3450,12 +3403,10 @@ void RasterizerMetal::ConfigureGraphicsResources(
         add_views(info.image_buffer_descriptors, false);
         const bool track_stage_rescaling =
             global_rescaling && (!has_vtg || info.uses_rescaling_uniform);
+        runtime_sampler_count = std::max(runtime_sampler_count, info.runtime_sampler_count);
         for (const auto& desc : info.texture_descriptors) {
             if (desc.is_direct) {
-                for (u32 index = 0; index < desc.count; ++index) {
-                    views.push_back({.index = index, .is_table = true});
-                }
-                large_desc_records.push_back(LargeDescRecord{.pushed_views = desc.count});
+                direct_image_count = std::max(direct_image_count, desc.count);
                 continue;
             }
             if (metal_index == FRAGMENT_STAGE && info.input_attachment_mask != 0 &&
@@ -3594,6 +3545,23 @@ void RasterizerMetal::ConfigureGraphicsResources(
     });
 
     m_texture_cache.FillGraphicsImageViews<true>(std::span(views.data(), views.size()));
+    const VideoCommon::RuntimeTextureTable* runtime_table = nullptr;
+    if (direct_image_count != 0 || runtime_sampler_count != 0) {
+        // Metal prepares its framebuffer before binding textures, which consumes the dirty flag.
+        bool targets_changed = m_direct_table_rt_generation != m_rt_dirty_generation;
+        m_direct_table_rt_generation = m_rt_dirty_generation;
+        for (;;) {
+            const u64 epoch = m_texture_cache.ImageViewEpoch();
+            runtime_table = &m_texture_cache.PrepareGraphicsTextureTable(
+                direct_image_count, runtime_sampler_count, targets_changed);
+            if (views.empty() || epoch == m_texture_cache.ImageViewEpoch()) {
+                break;
+            }
+            targets_changed = false;
+            m_texture_cache.FillGraphicsImageViews<true>(std::span(views.data(), views.size()));
+        }
+    }
+
 
     if (!attachment_reads.empty()) {
         out[FRAGMENT_STAGE].reads_attachments = true;
@@ -3901,6 +3869,13 @@ void RasterizerMetal::ConfigureGraphicsResources(
             any_non_vtg_rescaling = true;
         }
 
+        DirectTable direct_table;
+        if (runtime_table != nullptr) {
+            direct_table = BuildDirectTextureTable(info, *runtime_table, track_stage_rescaling,
+                                                    false);
+            out[metal_index].table_argument_buffer = direct_table.buffer;
+        }
+
         m_argument_buffer.Reset();
         m_argument_buffer.Reserve(
             pipeline.ExpectedArgumentSlots(static_cast<PipelineStage>(metal_index)));
@@ -3965,113 +3940,37 @@ void RasterizerMetal::ConfigureGraphicsResources(
             }
         }
         const ImageView& null_view = m_texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID);
-        struct DirectTextureEntry {
-            const Shader::TextureDescriptor* desc;
-            size_t start_view;
-        };
-        boost::container::small_vector<DirectTextureEntry, 4> direct_textures;
-        // Pre-scan direct table descriptors so a cache hit skips both the
-        // rescaling loop and the Set 1 argument buffer build/hash.
-        const DirectTableCacheEntry* cached_table = nullptr;
-        u64 table_signature = 0x9E3779B97F4A7C15ull ^ info.runtime_sampler_count;
-        u32 total_direct_views = 0;
-        {
-            size_t scan_view = view_it;
-            size_t scan_rec = large_rec_it;
-            for (const auto& desc : info.texture_descriptors) {
-                if (desc.is_direct) {
-                    direct_textures.push_back(DirectTextureEntry{&desc, scan_view});
-                    total_direct_views += desc.count;
-                    table_signature ^=
-                        (static_cast<u64>(desc.is_multisample) << 40) |
-                        (static_cast<u64>(desc.type) << 32) | static_cast<u64>(desc.count);
-                    table_signature *= 0xBF58476D1CE4E5B9ull;
-                }
-                scan_view += large_desc_records[scan_rec++].pushed_views;
-            }
-        }
         const u64 view_gen = m_texture_cache_runtime.ViewGeneration();
-        if (!direct_textures.empty() || info.runtime_sampler_count != 0) {
-            for (const DirectTableCacheEntry& entry : m_direct_table_cache) {
-                if (entry.is_compute || entry.tick != current_tick ||
-                    entry.view_generation != view_gen ||
-                    entry.signature != table_signature ||
-                    entry.is_rescaling != track_stage_rescaling ||
-                    entry.total_views != total_direct_views ||
-                    entry.runtime_sampler_count != info.runtime_sampler_count ||
-                    entry.table_buffer.buffer == nullptr) {
-                    continue;
-                }
-                bool match = true;
-                size_t check_idx = 0;
-                for (const auto& [desc_ptr, start_view] : direct_textures) {
-                    const u32 count = desc_ptr->count;
-                    for (u32 e = 0; e < count; ++e) {
-                        if (entry.view_ids[check_idx++] != views[start_view + e].id) {
-                            match = false;
-                            break;
-                        }
-                    }
-                    if (!match) {
-                        break;
-                    }
-                }
-                if (match) {
-                    for (u32 s = 0; s < info.runtime_sampler_count; ++s) {
-                        if (entry.sampler_ids[s] != m_texture_cache.GetGraphicsSamplerId(s)) {
-                            match = false;
-                            break;
-                        }
-                    }
-                }
-                if (match) {
-                    cached_table = &entry;
-                    break;
-                }
-            }
-        }
-
-        u32 direct_rescaled_mask = 0;
-        u32 direct_idx = 0;
+        size_t direct_index = 0;
         VideoCommon::SamplerId last_sampler_id{UINT32_MAX};
         const Sampler* last_sampler_ptr = nullptr;
         u64 last_default_sampler_res_id = 0;
         boost::container::small_vector<u64, 64> array_samplers;
         for (const auto& desc : info.texture_descriptors) {
-            const LargeDescRecord& large_rec = large_desc_records[large_rec_it++];
             bool desc_rescaled = false;
             if (desc.is_direct) {
-                if (cached_table != nullptr && !is_vertex_stage) {
-                    view_it += desc.count;
-                    if (track_stage_rescaling) {
-                        const bool bit =
-                            direct_idx < 32 && ((cached_table->rescaled_mask >> direct_idx) & 1u) != 0;
-                        active_rescaling.PushTexture(bit);
-                    }
-                    ++direct_idx;
-                    continue;
-                }
-                for (u32 element = 0; element < desc.count; ++element) {
-                    const VideoCommon::ImageViewId view_id = views[view_it++].id;
-                    if (view_id) {
-                        const ImageView& view = m_texture_cache.GetImageView(view_id);
-                        if (is_vertex_stage && m_texture_cache.IsImageGpuModified(view.image_id)) {
+                if (is_vertex_stage && !out[metal_index].reads_gpu_texture &&
+                    runtime_table != nullptr) {
+                    // GPU writes can change the vertex barrier without replacing any view.
+                    for (const auto& [index, id] : runtime_table->images) {
+                        if (index >= desc.count) {
+                            break;
+                        }
+                        if (m_texture_cache.IsImageGpuModified(
+                                m_texture_cache.GetImageView(id).image_id)) {
                             out[metal_index].reads_gpu_texture = true;
-                        }
-                        if (track_stage_rescaling && !view.IsIntegerFormat()) {
-                            desc_rescaled |= m_texture_cache.IsRescaling(view);
+                            break;
                         }
                     }
                 }
-                if (desc_rescaled && direct_idx < 32) {
-                    direct_rescaled_mask |= 1u << direct_idx;
-                }
-                ++direct_idx;
                 if (track_stage_rescaling) {
-                    active_rescaling.PushTexture(desc_rescaled);
+                    active_rescaling.PushTexture(direct_index < direct_table.rescaled.size() &&
+                                                 direct_table.rescaled[direct_index]);
                 }
+                ++direct_index;
                 continue;
             }
+            const LargeDescRecord& large_rec = large_desc_records[large_rec_it++];
             if (large_rec.hit_entry != nullptr) {
                 LargeSet0ArrayCacheEntry& entry = *large_rec.hit_entry;
                 const size_t u_tic = entry.unique_tic_indices.size();
@@ -4367,92 +4266,19 @@ void RasterizerMetal::ConfigureGraphicsResources(
             out[metal_index].resources_failed = true;
         }
 
-        if (!direct_textures.empty() || info.runtime_sampler_count != 0) {
-            if (cached_table != nullptr) {
-                out[metal_index].table_argument_buffer = cached_table->table_buffer;
-            } else {
-                m_argument_buffer.Reset();
-                m_argument_buffer.Reserve(
-                    pipeline.ExpectedTableArgumentSlots(static_cast<PipelineStage>(metal_index)));
-                bool any_volume_copy = false;
-                for (const auto& [desc_ptr, start_view] : direct_textures) {
-                    const Shader::TextureDescriptor& desc = *desc_ptr;
-                    const u64 null_tex_id = null_view.ResourceId(desc.type, desc.is_multisample);
-                    for (u32 element = 0; element < desc.count; ++element) {
-                        const VideoCommon::ImageViewId view_id = views[start_view + element].id;
-                        u64 texture_id = 0;
-                        if (view_id) {
-                            const ImageView& view = m_texture_cache.GetImageView(view_id);
-                            any_volume_copy |= view.HasVolumeCopy();
-                            if (!view.IsIntegerFormat()) {
-                                texture_id = view.ResourceId(desc.type, desc.is_multisample);
-                            }
-                        }
-                        m_argument_buffer.AddBufferAddress(texture_id != 0 ? texture_id
-                                                                           : null_tex_id);
-                    }
-                }
-                for (u32 index = 0; index < info.runtime_sampler_count; ++index) {
-                    const VideoCommon::SamplerId sampler_id =
-                        m_texture_cache.GetGraphicsSamplerId(index);
-                    // NULL_SAMPLER_ID (slot 0) is a valid default sampler; always resolve it
-                    // so a shader indexing an unused sampler slot never dereferences ID 0.
-                    const Sampler& state = m_texture_cache.GetSampler(sampler_id);
-                    MTL::SamplerState* const handle = state.HasAddedAnisotropy()
-                                                          ? state.HandleWithDefaultAnisotropy()
-                                                          : state.Handle();
-                    m_argument_buffer.AddBufferAddress(state.ResourceId(handle));
-                }
-                const u32 expected_table =
-                    pipeline.ExpectedTableArgumentSlots(static_cast<PipelineStage>(metal_index));
-                const u32 written_table = m_argument_buffer.SlotCount();
-                if (expected_table != written_table) {
-                    static std::atomic<u32> warned_table{0};
-                    if (warned_table++ < 8) {
-                        static constexpr std::array<const char*, NUM_PIPELINE_STAGES> NAMES{
-                            "vertex", "fragment", "geometry"};
-                        LOG_WARNING(
-                            Render_Metal,
-                            "Table argument buffer slot mismatch on {} stage: shader declares "
-                            "{}, wrote {}",
-                            NAMES[metal_index], expected_table, written_table);
-                    }
-                }
-                out[metal_index].table_argument_buffer = m_argument_buffer.Build();
-                if (written_table != 0 &&
-                    out[metal_index].table_argument_buffer.buffer == nullptr) {
-                    out[metal_index].resources_failed = true;
-                } else if (!any_volume_copy &&
-                           out[metal_index].table_argument_buffer.buffer != nullptr &&
-                           direct_textures.size() <= 32) {
-                    DirectTableCacheEntry& slot =
-                        m_direct_table_cache[m_direct_table_cache_next++ &
-                                             (m_direct_table_cache.size() - 1)];
-                    slot.tick = current_tick;
-                    slot.view_generation = m_texture_cache_runtime.ViewGeneration();
-                    slot.signature = table_signature;
-                    slot.total_views = total_direct_views;
-                    slot.runtime_sampler_count = info.runtime_sampler_count;
-                    slot.rescaled_mask = direct_rescaled_mask;
-                    slot.is_rescaling = track_stage_rescaling;
-                    slot.is_compute = false;
-                    slot.table_buffer = out[metal_index].table_argument_buffer;
-                    slot.view_ids.clear();
-                    slot.view_ids.reserve(total_direct_views);
-                    for (const auto& [desc_ptr, start_view] : direct_textures) {
-                        const u32 count = desc_ptr->count;
-                        for (u32 e = 0; e < count; ++e) {
-                            slot.view_ids.push_back(views[start_view + e].id);
-                        }
-                    }
-                    slot.sampler_ids.clear();
-                    slot.sampler_ids.reserve(info.runtime_sampler_count);
-                    for (u32 s = 0; s < info.runtime_sampler_count; ++s) {
-                        slot.sampler_ids.push_back(m_texture_cache.GetGraphicsSamplerId(s));
-                    }
-                }
+        const u32 expected_table =
+            pipeline.ExpectedTableArgumentSlots(static_cast<PipelineStage>(metal_index));
+        if (pipeline.IsBuilt() && expected_table != direct_table.slot_count) {
+            static std::atomic<u32> warned{0};
+            if (warned++ < 8) {
+                LOG_WARNING(Render_Metal,
+                            "Table argument buffer mismatch on stage {}: expected={}, wrote={}",
+                            metal_index, expected_table, direct_table.slot_count);
             }
+            out[metal_index].resources_failed = true;
         }
+        out[metal_index].resources_failed |=
+            direct_table.slot_count != 0 && direct_table.buffer.buffer == nullptr;
     });
 
     if (vtg == nullptr && is_rescaling && any_non_vtg_rescaling) {
@@ -5130,9 +4956,17 @@ void RasterizerMetal::DispatchCompute() {
     std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2> compute_write_tracking{};
     u32 compute_write_tracking_bytes = 0;
     RuntimeImageWriteState runtime_image_writes{};
-    ConfigureComputeResources(*pipeline, argument_buffer, table_argument_buffer,
-                              compute_rescaling_masks, compute_write_tracking,
-                              compute_write_tracking_bytes, runtime_image_writes);
+    if (!ConfigureComputeResources(*pipeline, argument_buffer, table_argument_buffer,
+                                   compute_rescaling_masks, compute_write_tracking,
+                                   compute_write_tracking_bytes, runtime_image_writes)) {
+        static std::atomic<u32> skipped{0};
+        const u32 count = ++skipped;
+        if (std::has_single_bit(count)) {
+            LOG_WARNING(Render_Metal, "Skipped {} compute dispatch(es): invalid argument buffers",
+                        count);
+        }
+        return;
+    }
 
     const auto finish_runtime_image_writes = [&]() {
         if (runtime_image_writes.mask_words == 0 || !runtime_image_writes.has_candidates ||

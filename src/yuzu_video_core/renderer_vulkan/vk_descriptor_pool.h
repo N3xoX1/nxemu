@@ -47,6 +47,12 @@ public:
     DescriptorAllocator(const DescriptorAllocator&) = delete;
 
     VkDescriptorSet Commit();
+    VkDescriptorSet Commit(size_t& index);
+
+    // Keep an immutable descriptor set alive across submissions.
+    void MarkUsed(size_t index, u64 tick) noexcept {
+        MarkResourceUsed(index, tick);
+    }
 
 private:
     explicit DescriptorAllocator(const Device& device_, MasterSemaphore& master_semaphore_,

@@ -604,6 +604,9 @@ void QueryCacheBase<Traits>::NotifyRenderPass(bool begin) {
     if (streamer) {
         streamer->NotifyRenderPass(begin);
     }
+    if constexpr (requires { impl->runtime.NotifyHostConditionalRenderPass(begin); }) {
+        impl->runtime.NotifyHostConditionalRenderPass(begin);
+    }
 }
 
 template <typename Traits>

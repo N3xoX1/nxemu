@@ -106,7 +106,12 @@ DescriptorAllocator::DescriptorAllocator(const Device& device_, MasterSemaphore&
       layout{layout_} {}
 
 VkDescriptorSet DescriptorAllocator::Commit() {
-    const size_t index = CommitResource();
+    size_t index;
+    return Commit(index);
+}
+
+VkDescriptorSet DescriptorAllocator::Commit(size_t& index) {
+    index = CommitResource();
     return sets[index / SETS_GROW_RATE][index % SETS_GROW_RATE];
 }
 

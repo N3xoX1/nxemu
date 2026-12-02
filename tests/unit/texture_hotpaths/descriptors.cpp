@@ -61,10 +61,13 @@ struct Tables {
   bool tables_tracked{};
   bool tables_checked{};
   std::vector<std::pair<DAddr, size_t>> table_ranges;
+  u64 runtime_table_epoch = 1;
+  std::vector<std::pair<DAddr, size_t>> runtime_table_ranges;
 #include "descriptor_members.inc"
   void TrackGraphicsDescriptorTables(GPUVAddr, u32, GPUVAddr, u32);
   void UntrackGraphicsDescriptorTables();
   bool OverlapsDescriptorTables(DAddr, size_t) const noexcept;
+  bool OverlapsRuntimeDescriptorTables(DAddr, size_t) const noexcept;
   bool OverlapsDescriptorTablesGPU(GPUVAddr, size_t) const noexcept;
   void NotifyUnsafeWrite(GPUVAddr, size_t);
 };
@@ -118,6 +121,15 @@ void Tests() {
           "untracking left the table pages cached");
     t.NotifyUnsafeWrite(TSC, 4);
     Check(Draw(t) != 0, "tables were not tracked again");
+  }
+  {
+    // Runtime (bindless) tables have their own epoch; a graphics table write must not move it
+    Tables t = Mapped();
+    t.runtime_table_ranges = {{0x900000, 0x1000}};
+    t.NotifyUnsafeWrite(0x30010, 4);
+    Check(t.runtime_table_epoch == 2, "a DMA write to a runtime table was reused");
+    t.NotifyUnsafeWrite(TIC, 4);
+    Check(t.runtime_table_epoch == 2, "a DMA write elsewhere moved the runtime table epoch");
   }
   {
     Tables t = Mapped();

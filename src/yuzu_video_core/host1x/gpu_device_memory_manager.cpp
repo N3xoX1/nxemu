@@ -23,6 +23,16 @@
 #include "rasterizer_interface.h"
 #include "device_memory_manager.h"
 
+namespace {
+// Readbacks can write to the same unmapped range on every frame. Returns the occurrence number
+// when it should be logged: the first 32, then one in 1024. Returns 0 otherwise.
+u64 CountUnmappedReadbackWrite() {
+    static std::atomic<u64> count{0};
+    const u64 occurrence = count.fetch_add(1, std::memory_order_relaxed) + 1;
+    return occurrence <= 32 || (occurrence - 1) % 1024 == 0 ? occurrence : 0;
+}
+} // Anonymous namespace
+
 namespace Core
 {
 namespace
@@ -716,7 +726,9 @@ void DeviceMemoryManager<Traits>::WriteBlockForGpuReadback(DAddr address,
     WalkBlock(address, size, [&](size_t, DAddr current_vaddr)
         {
             copies.Flush();
-            LOG_ERROR(HW_Memory, "Unmapped Device WriteBlock @ 0x{:016X} (start address = 0x{:016X}, size = {})", current_vaddr, address, size);
+            if (const u64 count = CountUnmappedReadbackWrite(); count != 0) {
+                LOG_ERROR(HW_Memory, "Unmapped Device WriteBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, occurrences = {})", current_vaddr, address, size, count);
+            }
         },
         [&](size_t copy_amount, u8* const dst_ptr)
         {
@@ -762,7 +774,9 @@ void DeviceMemoryManager<Traits>::WriteBlockForGpuReadback(DAddr address,
     WalkBlock(address, size, [&](size_t, DAddr current_vaddr)
         {
             copies.Flush();
-            LOG_ERROR(HW_Memory, "Unmapped Device WriteBlock @ 0x{:016X} (start address = 0x{:016X}, size = {})", current_vaddr, address, size);
+            if (const u64 count = CountUnmappedReadbackWrite(); count != 0) {
+                LOG_ERROR(HW_Memory, "Unmapped Device WriteBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, occurrences = {})", current_vaddr, address, size, count);
+            }
         },
         [&](size_t copy_amount, u8* const dst_ptr)
         {

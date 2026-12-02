@@ -28,9 +28,11 @@ source = (root / 'src/yuzu_video_core/dma_pusher.cpp').read_text()
 engine.append(method(source, 'DmaPusher::CallMethod').replace('DmaPusher::', 'Dma::'))
 (output / 'engine.inc').write_text('\n\n'.join(engine))
 source = (root / 'src/yuzu_video_core/renderer_vulkan/vk_query_cache.cpp').read_text()
-names = ['EndHostConditionalRendering', 'PauseHostConditionalRendering',
+names = ['NotifyHostConditionalRenderPass', 'EndHostConditionalRendering', 'PauseHostConditionalRendering',
          'ResumeHostConditionalRendering', 'HostConditionalRenderingCompareValueImpl',
          'HostConditionalRenderingCompareBCImpl', 'HostConditionalRenderingCompareValue',
          'HostConditionalRenderingCompareValues']
-(output / 'runtime.inc').write_text('\n\n'.join(method(source, 'QueryCacheRuntime::' + n)
-                                             for n in names))
+runtime = [method(source, 'QueryCacheRuntimeImpl::RecordHostConditionalRendering')
+           .replace('QueryCacheRuntimeImpl::', 'Impl::')]
+runtime.extend(method(source, 'QueryCacheRuntime::' + n) for n in names)
+(output / 'runtime.inc').write_text('\n\n'.join(runtime))

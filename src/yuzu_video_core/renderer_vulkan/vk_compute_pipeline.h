@@ -63,6 +63,9 @@ public:
     }
 
 private:
+    void UpdateRuntimeTextureTable(TextureCache& texture_cache,
+                                   const VideoCommon::RuntimeTextureTable& table);
+
     const Device& device;
     vk::PipelineCache& pipeline_cache;
     GuestDescriptorQueue& guest_descriptor_queue;
@@ -75,6 +78,7 @@ private:
     bool has_runtime_image_candidates{};
 
     u32 num_textures{};
+    u32 num_combined_samplers{};
     u32 num_image_elements{};
     size_t num_descriptor_entries{};
 
@@ -88,6 +92,24 @@ private:
     vk::PipelineLayout pipeline_layout;
     vk::DescriptorUpdateTemplate descriptor_update_template;
     vk::Pipeline pipeline;
+
+    /// Set 1: the TIC/TSC tables indexed by direct textures and runtime samplers
+    vk::DescriptorSetLayout texture_table_set_layout;
+    DescriptorAllocator texture_table_allocator;
+    std::vector<VkDescriptorSetLayoutBinding> texture_table_bindings;
+    std::shared_ptr<const std::vector<VkDescriptorImageInfo>> texture_table_data;
+    u64 texture_table_version{};
+    /// Entries of the direct texture descriptors, and the largest one
+    u32 num_direct_textures{};
+    u32 max_direct_textures{};
+    /// Version of the texture cache table the set 1 data was built from
+    u64 runtime_table_version{};
+    /// Rescaling flag of each direct texture descriptor
+    std::vector<u8> runtime_table_scales;
+    // Only used by the worker thread
+    VkDescriptorSet texture_table_set{};
+    size_t texture_table_set_index{};
+    u64 texture_table_set_version{};
 
     std::condition_variable build_condvar;
     std::mutex build_mutex;

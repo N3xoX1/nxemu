@@ -57,11 +57,31 @@ public:
         GPUVAddr address;
         u32 size;
         const u8* span;
+        mutable GPUVAddr cached_page_gpu = ~GPUVAddr{0};
+        mutable const u8* cached_page_ptr{};
         u32 Read(u32 offset) const {
             if (span && offset <= size - sizeof(u32)) {
                 u32 value;
                 std::memcpy(&value, span + offset, sizeof(value));
                 return value;
+            }
+            if constexpr (requires(const Memory& m, GPUVAddr a) {
+                              { m.GetPointer(a) } -> std::convertible_to<const u8*>;
+                          }) {
+                const GPUVAddr gpu_addr = address + offset;
+                const u32 page_offset = static_cast<u32>(gpu_addr & 0xFFFU);
+                if (page_offset <= 4096U - sizeof(u32)) {
+                    const GPUVAddr page_addr = gpu_addr & ~GPUVAddr{0xFFFU};
+                    if (page_addr != cached_page_gpu) {
+                        cached_page_gpu = page_addr;
+                        cached_page_ptr = memory->GetPointer(page_addr);
+                    }
+                    if (cached_page_ptr) {
+                        u32 value;
+                        std::memcpy(&value, cached_page_ptr + page_offset, sizeof(value));
+                        return value;
+                    }
+                }
             }
             return memory->template Read<u32>(address + offset);
         }
@@ -72,7 +92,7 @@ public:
     template <typename Memory>
     BoundBuffer<Memory> Bind(Memory& memory, u32 bank, GPUVAddr address, u32 size, u32 count) {
         const u8* span{};
-        if (count > 64 && bank < NumBanks && size >= sizeof(u32)) {
+        if (count >= 4 && bank < NumBanks && size >= sizeof(u32)) {
             const u32 bit = 1U << bank;
             if ((queried_banks & bit) == 0) {
                 spans[bank] = memory.GetSpan(address, size);
