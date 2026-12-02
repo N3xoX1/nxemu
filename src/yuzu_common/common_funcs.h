@@ -43,7 +43,9 @@
 
 #else // _MSC_VER
 
-#define LTO_NOINLINE
+// Thread-local reads must stay out of line: with /GL the linker would inline
+// them and reuse the TLS address after a fiber moved to another host thread.
+#define LTO_NOINLINE __declspec(noinline)
 
 // Locale Cross-Compatibility
 #define locale_t _locale_t
