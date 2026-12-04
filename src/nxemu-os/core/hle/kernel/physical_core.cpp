@@ -136,7 +136,11 @@ void PhysicalCore::RunThread(Kernel::KThread * thread)
             }
             else
             {
-                UNIMPLEMENTED();
+                CpuThreadContext ctx{};
+                interface->GetContext(ctx);
+                LOG_CRITICAL(Core_ARM, "Guest {} at pc={:#018x}, suspending thread",
+                             prefetch_abort ? "prefetch abort" : "breakpoint", ctx.pc);
+                LogBacktrace();
             }
             thread->RequestSuspend(SuspendType::Debug);
             return;
