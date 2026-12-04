@@ -512,7 +512,7 @@ bool RasterizerOpenGL::MustFlushRegion(DAddr addr, u64 size, VideoCommon::CacheT
         query_cache.IsRegionGpuModified(addr, size)) {
         return true;
     }
-    if (!Settings::IsGPULevelHigh()) {
+    if (!videoSettings.check_modified_textures) {
         return false;
     }
     if (True(which & VideoCommon::CacheType::TextureCache)) {
@@ -652,14 +652,6 @@ void RasterizerOpenGL::ReleaseFences(bool force) {
     fence_manager.WaitPendingFences(force);
 }
 
-void RasterizerOpenGL::FlushAndInvalidateRegion(DAddr addr, u64 size,
-                                                VideoCommon::CacheType which) {
-    if (Settings::IsGPULevelExtreme()) {
-        FlushRegion(addr, size, which);
-    }
-    InvalidateRegion(addr, size, which);
-}
-
 void RasterizerOpenGL::WaitForIdle() {
     glMemoryBarrier(GL_ALL_BARRIER_BITS);
     SignalReference();
@@ -707,7 +699,7 @@ void RasterizerOpenGL::TickFrame() {
 
 bool RasterizerOpenGL::AccelerateConditionalRendering() {
     gpu_memory->FlushCaching();
-    if (Settings::IsGPULevelHigh()) {
+    if (videoSettings.accurate_conditional_rendering) {
         // Reimplement Host conditional rendering.
         return false;
     }

@@ -386,15 +386,8 @@ void Scheduler::AllocateNewContext() {
     written_buffers.clear();
     all_buffers_written = false;
     // Enable counters once again. These are disabled when a command buffer is finished.
-    if (query_cache) {
-#if ANDROID
-        if (Settings::IsGPULevelHigh()) {
-            // This is problematic on Android, disable on GPU Normal.
-            query_cache->NotifySegment(true);
-        }
-#else
+    if (query_cache && videoSettings.resume_query_counters) {
         query_cache->NotifySegment(true);
-#endif
     }
 }
 
@@ -406,14 +399,6 @@ void Scheduler::InvalidateState() {
 }
 
 void Scheduler::EndPendingOperations() {
-#if ANDROID
-    if (Settings::IsGPULevelHigh()) {
-        // This is problematic on Android, disable on GPU Normal.
-        // query_cache->DisableStreams();
-    }
-#else
-    // query_cache->DisableStreams();
-#endif
     if (query_cache) {
         query_cache->NotifySegment(false);
     }

@@ -11,6 +11,7 @@
 #include <common/path.h>
 #include <common/std_string.h>
 #include <nxemu-core/notification.h>
+#include <nxemu-core/settings/accuracy_settings.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-core/version.h>
@@ -892,18 +893,45 @@ void MainWindow::RunPendingWork()
     }
 }
 
-const MainWindow::SpeedSetting MainWindow::kSpeedSettings[3] = {
-    {Action::ToggleFastGpuReadback, NXVideoSetting::SystemFastGpuReadback, NXVideoSetting::GameFastGpuReadback, TrMark("Fast readback"),
-     TrMark("Only with High accuracy. Much faster in some games, keeping High drawing. What games read can be a frame late.")},
+const MainWindow::SpeedSetting MainWindow::kSpeedSettings[2] = {
     {Action::ToggleBackgroundReadbacks, NXVideoSetting::SystemBackgroundGpuReadbacks, NXVideoSetting::GameBackgroundGpuReadbacks,
      TrMark("Readbacks in the background"), TrMark("Can gain FPS, but can cause halos or corruption in some games.")},
     {Action::ToggleSkipReadbackWait, NXVideoSetting::SystemSkipReadbackWait, NXVideoSetting::GameSkipReadbackWait,
      TrMark("Skip pending readback waits"), TrMark("Can gain FPS when games read GPU buffers every frame, but may read 1-frame-old data.")},
 };
 
+const MainWindow::AccuracyChoice MainWindow::kAccuracyChoices[] = {
+    {Action::SpeedAccuracyUseSystem, UseSystemSetting, TrMark("Use system setting"), TrMark("Follows the accuracy chosen in the settings.")},
+    {Action::SpeedAccuracyAutomatic, static_cast<int32_t>(GpuAccuracy::Automatic), TrMark("Automatic"), TrMark("Use the recommended settings for this game.")},
+    {Action::SpeedAccuracyNormal, static_cast<int32_t>(GpuAccuracy::Normal), TrMark("Normal"), TrMark("Faster. Some effects can be missing or flicker.")},
+    {Action::SpeedAccuracyHigh, static_cast<int32_t>(GpuAccuracy::High), TrMark("High"), TrMark("Closer to the console, slower in some games.")},
+    {Action::SpeedAccuracyExtreme, static_cast<int32_t>(GpuAccuracy::Extreme), TrMark("Extreme"), TrMark("Use stricter synchronization for troubleshooting.")},
+    {Action::SpeedAccuracyCustom, static_cast<int32_t>(GpuAccuracy::Custom), TrMark("Custom"), TrMark("The behaviors chosen in the debug settings.")},
+};
+
+static bool TesterSettingsShown()
+{
+    return SettingsStore::GetInstance().DebugSettingsEnabled();
+}
+
+static bool AccuracyChoiceOffered(int32_t value)
+{
+    return value != UseSystemSetting || SettingsStore::GetInstance().GetBool(NXCoreSetting::EmulationRunning);
+}
+
 void MainWindow::Run(Action action)
 {
     RunningGameSettings settings;
+    for (const auto & choice : kAccuracyChoices)
+    {
+        if (choice.action == action)
+        {
+            settings.SetInt(NXCoreSetting::GameGpuAccuracy, choice.value);
+            m_session.FlushSettings();
+            UpdateStatusWidgets();
+            return;
+        }
+    }
     switch (action)
     {
     case Action::SelectCustomPresentation:
@@ -911,14 +939,6 @@ void MainWindow::Run(Action action)
         m_session.FlushSettings();
         UpdateStatusWidgets();
         break;
-    case Action::SpeedAccuracyNormal:
-    case Action::SpeedAccuracyHigh:
-        settings.SetInt(NXVideoSetting::GameAccuracyLevel,
-                        static_cast<int32_t>(action == Action::SpeedAccuracyHigh ? GpuAccuracy::High : GpuAccuracy::Normal));
-        m_session.FlushSettings();
-        UpdateStatusWidgets();
-        break;
-    case Action::ToggleFastGpuReadback: ToggleSpeedSetting(NXVideoSetting::GameFastGpuReadback); break;
     case Action::ToggleBackgroundReadbacks: ToggleSpeedSetting(NXVideoSetting::GameBackgroundGpuReadbacks); break;
     case Action::ToggleSkipReadbackWait: ToggleSpeedSetting(NXVideoSetting::GameSkipReadbackWait); break;
     case Action::DownscaleBilinear:
@@ -2080,13 +2100,10 @@ void MainWindow::ToggleSpeedSetting(const char * key)
     RunningGameSettings settings;
     const std::string_view setting = key;
     const auto api = static_cast<RendererBackend>(SettingsStore::GetInstance().GetInt(NXVideoSetting::GraphicsAPI));
-    const auto accuracy = static_cast<GpuAccuracy>(settings.GetInt(NXVideoSetting::GameAccuracyLevel));
     const bool reactive = settings.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
     const bool background = settings.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
-    const bool fastReadback = settings.GetBool(NXVideoSetting::GameFastGpuReadback);
-    if ((setting == NXVideoSetting::GameFastGpuReadback && accuracy != GpuAccuracy::High) ||
-        (setting == NXVideoSetting::GameBackgroundGpuReadbacks && !BackgroundGpuReadbacksSupported(api, reactive)) ||
-        (setting == NXVideoSetting::GameSkipReadbackWait && !SkipReadbackWaitSupported(api, reactive, background, accuracy, fastReadback)))
+    if ((setting == NXVideoSetting::GameBackgroundGpuReadbacks && !BackgroundGpuReadbacksSupported(api, reactive)) ||
+        (setting == NXVideoSetting::GameSkipReadbackWait && !SkipReadbackWaitSupported(api, reactive, background, IsGpuReadbackExact(true))))
     {
         return;
     }
@@ -2126,31 +2143,29 @@ void MainWindow::UpdateStatusWidgets()
     SetText("scaling-filter-text", selected == ScalingFilter::AutoPerformance ? Tr("Performance") :
         selected == ScalingFilter::AutoQuality ? Tr("Balanced") : Tr("Custom"));
     {
-        const int accuracy = settings.GetInt(NXVideoSetting::GameAccuracyLevel);
-        const bool high = accuracy == static_cast<int>(GpuAccuracy::High);
-        const bool extreme = accuracy == static_cast<int>(GpuAccuracy::Extreme);
-        const std::string label = extreme ? Tr("Extreme") : high ? Tr("High") : Tr("Normal");
+        const auto accuracy = static_cast<int32_t>(EffectiveGpuAccuracy(true));
+        const auto choice = std::find_if(std::begin(kAccuracyChoices), std::end(kAccuracyChoices),
+            [accuracy](const AccuracyChoice & item) { return item.value == accuracy; });
+        const std::string label = choice == std::end(kAccuracyChoices) ? Tr("Automatic") : Tr(choice->label);
         SetText("speed-settings-text", label);
-        const auto accuracyValue = static_cast<GpuAccuracy>(accuracy);
         const auto api = static_cast<RendererBackend>(SettingsStore::GetInstance().GetInt(NXVideoSetting::GraphicsAPI));
         const bool reactive = settings.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
         const bool background = settings.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
-        const bool fastReadback = settings.GetBool(NXVideoSetting::GameFastGpuReadback);
         const bool backgroundSupported = BackgroundGpuReadbacksSupported(api, reactive);
-        const bool skipSupported = SkipReadbackWaitSupported(api, reactive, background, accuracyValue, fastReadback);
-        bool tuned = accuracy != SettingsStore::GetInstance().GetDefaultInt(NXVideoSetting::SystemAccuracyLevel);
+        const bool skipSupported = SkipReadbackWaitSupported(api, reactive, background, IsGpuReadbackExact(true));
+        bool tuned = accuracy != static_cast<int32_t>(GpuAccuracy::Automatic);
         for (const auto & speed : kSpeedSettings)
         {
-            const bool active = speed.action == Action::ToggleFastGpuReadback     ? high
-                                : speed.action == Action::ToggleBackgroundReadbacks ? backgroundSupported
-                                : speed.action == Action::ToggleSkipReadbackWait    ? skipSupported
-                                                                                    : true;
+            const bool active = speed.action == Action::ToggleBackgroundReadbacks ? backgroundSupported
+                                : speed.action == Action::ToggleSkipReadbackWait  ? skipSupported
+                                                                                  : true;
             tuned = tuned || (active && settings.GetBool(speed.game) != SettingsStore::GetInstance().GetDefaultBool(speed.system));
         }
         if (Rml::Element * button = m_document->GetElementById("speed-settings"))
         {
+            button->SetClass("absent", !TesterSettingsShown());
             button->SetClass("tuned", tuned);
-            const std::string tooltip = (extreme ? Tr("Accuracy") + " · " + label : high ? Tr("High accuracy") : Tr("Normal accuracy")) + "\n" +
+            const std::string tooltip = (Tr("Accuracy") + " · " + label) + "\n" +
                                         Tr("They apply at once while a game runs: change them to compare the speed.") +
                                         (tuned ? "\n" + Tr("Changed from the defaults.") : std::string());
             if (button->GetAttribute<Rml::String>("title", "") != tooltip)
@@ -2460,8 +2475,7 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
     else if (origin->GetId() == "speed-settings")
     {
         const RunningGameSettings store;
-        const auto accuracy = static_cast<GpuAccuracy>(store.GetInt(NXVideoSetting::GameAccuracyLevel));
-        const bool high = accuracy == GpuAccuracy::High;
+        const int32_t accuracy = store.GetInt(NXCoreSetting::GameGpuAccuracy);
         const auto choose = [](Action id, std::string label, bool checked, std::string hint) {
             auto item = MenuItem::Choice(static_cast<int>(id), std::move(label), checked);
             item.hint = std::move(hint);
@@ -2474,31 +2488,29 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
             return item;
         };
         items.push_back(MenuItem::Heading(Tr("Accuracy")));
-        items.push_back(choose(Action::SpeedAccuracyNormal, Tr("Normal"), accuracy == GpuAccuracy::Normal, Tr("Faster. Some effects can be missing or flicker.")));
-        items.push_back(choose(Action::SpeedAccuracyHigh, Tr("High"), high, Tr("Closer to the console, slower in some games.")));
-        // Fast readback only changes High: it shows as its option
-        auto fastReadback = check(kSpeedSettings[0]);
-        fastReadback.enabled = high;
-        fastReadback.checked = fastReadback.checked && high;
-        fastReadback.indented = true;
-        items.push_back(std::move(fastReadback));
+        for (const auto & choice : kAccuracyChoices)
+        {
+            if (AccuracyChoiceOffered(choice.value))
+            {
+                items.push_back(choose(choice.action, Tr(choice.label), accuracy == choice.value, Tr(choice.hint)));
+            }
+        }
         items.push_back(MenuItem::Separator());
         items.push_back(MenuItem::Heading(Tr("Speed hacks")));
         const auto api = static_cast<RendererBackend>(SettingsStore::GetInstance().GetInt(NXVideoSetting::GraphicsAPI));
         const bool reactive = store.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
         const bool background = store.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
-        const bool fastReadbackOn = store.GetBool(NXVideoSetting::GameFastGpuReadback);
         const bool backgroundSupported = BackgroundGpuReadbacksSupported(api, reactive);
-        const bool skipSupported = SkipReadbackWaitSupported(api, reactive, background, accuracy, fastReadbackOn);
-        for (size_t i = 1; i < std::size(kSpeedSettings); i++)
+        const bool skipSupported = SkipReadbackWaitSupported(api, reactive, background, IsGpuReadbackExact(true));
+        for (const SpeedSetting & speed : kSpeedSettings)
         {
-            auto item = check(kSpeedSettings[i]);
-            if (kSpeedSettings[i].action == Action::ToggleBackgroundReadbacks)
+            auto item = check(speed);
+            if (speed.action == Action::ToggleBackgroundReadbacks)
             {
                 item.enabled = backgroundSupported;
                 item.checked = item.checked && backgroundSupported;
             }
-            else if (kSpeedSettings[i].action == Action::ToggleSkipReadbackWait)
+            else if (speed.action == Action::ToggleSkipReadbackWait)
             {
                 item.indented = true;
                 item.enabled = skipSupported;

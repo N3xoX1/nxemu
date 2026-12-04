@@ -651,7 +651,7 @@ void ThreadManager::FlushRegion(DAddr addr, u64 size)
         PushCommand(FlushRegionCommand(addr, size));
         return;
     }
-    if (!Settings::IsGPULevelExtreme())
+    if (!videoSettings.wait_for_async_flush)
     {
         return;
     }

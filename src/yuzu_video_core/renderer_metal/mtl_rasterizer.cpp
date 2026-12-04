@@ -5957,7 +5957,7 @@ bool RasterizerMetal::MustFlushRegion(DAddr addr, u64 size, CacheType which) {
     // Below High accuracy the texture cache is not consulted at all, matching
     // Vulkan. Answering yes makes the engine read a render target back through
     // guest memory, a full drain plus a download.
-    if (!Settings::IsGPULevelHigh()) {
+    if (!videoSettings.check_modified_textures) {
         return false;
     }
     if (True(which & CacheType::TextureCache)) {
@@ -6183,13 +6183,6 @@ void RasterizerMetal::SignalReference() {
 
 void RasterizerMetal::ReleaseFences(bool force) {
     m_fence_manager.WaitPendingFences(force);
-}
-
-void RasterizerMetal::FlushAndInvalidateRegion(DAddr addr, u64 size, CacheType which) {
-    if (Settings::IsGPULevelHigh()) {
-        FlushRegion(addr, size, which);
-    }
-    InvalidateRegion(addr, size, which);
 }
 
 void RasterizerMetal::WaitForIdle() {

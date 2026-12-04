@@ -1,4 +1,5 @@
 #include "core_settings.h"
+#include "accuracy_settings.h"
 #include "identifiers.h"
 #include "settings.h"
 #include <common/file.h>
@@ -306,6 +307,7 @@ void SetupCoreSetting()
         }
     }
     settingsStore.SetTitleDefaults(LoadGameDefaults());
+    SetupAccuracySettings();
 }
 
 void SaveCoreSetting(void)
@@ -395,6 +397,7 @@ void SaveCoreSetting(void)
     }
 
     settingsStore.SetSettings("Core", json);
+    SaveAccuracySettings();
     settingsStore.Save();
 }
 

@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <nxemu/ui/i18n/translation.h>
 #include <string_view>
+#include <nxemu-core/settings/accuracy_settings.h>
 #include <nxemu-core/settings/core_settings.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
@@ -30,8 +31,8 @@ using namespace SettingsControls;
 
 namespace
 {
-constexpr const char * kTabs[] = {"graphics", "system", "hacks", "application", "shortcuts"};
-constexpr const char * kDebugTabs[] = {"debug-graphics", "debug-system", "debug-applets", "debug-overlay", "debug-log"};
+constexpr const char * kTabs[] = {"graphics", "system", "application", "shortcuts"};
+constexpr const char * kDebugTabs[] = {"debug-accuracy", "debug-graphics", "debug-system", "debug-applets", "debug-overlay", "debug-log"};
 constexpr const char * kHotkeyPrefix = "hotkey:";
 constexpr const char * kTogglePrefix = "toggle:";
 constexpr const char * kTabPrefix = "tab:";
@@ -61,7 +62,6 @@ constexpr Toggle kToggles[] = {
     {"gpu-sync", NXVideoSetting::SystemGpuCommandSynchronization, Store::Module, true},
     {"split-gpu-thread", NXVideoSetting::SystemSplitGpuThread, Store::Module, false},
     {"strict-compute", NXVideoSetting::SystemStrictComputeOrdering, Store::Module, true},
-    {"fast-readback", NXVideoSetting::SystemFastGpuReadback, Store::Module, true},
     {"untracked-writes", NXVideoSetting::SystemSkipUntrackedStoreReadback, Store::Module, false},
     {"reactive-flushing", NXVideoSetting::SystemEnableReactiveFlushing, Store::Module, false},
     {"background-readbacks", NXVideoSetting::SystemBackgroundGpuReadbacks, Store::Module, true},
@@ -107,6 +107,23 @@ constexpr Toggle kToggles[] = {
     {"perf-hardware", NXUISetting::PerformanceHardware, Store::Interface, true},
 };
 
+struct GpuBehavior
+{
+    const char * id;
+    GpuAccuracyFeature feature;
+};
+
+constexpr GpuBehavior kGpuBehaviors[] = {
+    {"custom-check-modified-textures", GpuAccuracyFeature::CheckModifiedTextures},
+    {"custom-wait-for-async-flush", GpuAccuracyFeature::WaitForAsyncFlush},
+    {"custom-precise-occlusion-queries", GpuAccuracyFeature::PreciseOcclusionQueries},
+    {"custom-accurate-conditional-rendering", GpuAccuracyFeature::AccurateConditionalRendering},
+    {"custom-resume-query-counters", GpuAccuracyFeature::ResumeQueryCounters},
+    {"custom-use-calculated-index-bounds", GpuAccuracyFeature::UseCalculatedIndexBounds},
+    {"custom-safe-dma-reads", GpuAccuracyFeature::SafeDmaReads},
+    {"custom-exact-readback", GpuAccuracyFeature::ExactReadback},
+};
+
 // A list of the page whose setting is a number.
 struct List
 {
@@ -115,24 +132,31 @@ struct List
     bool live;
     Choices (*choices)();
     bool interface = false; // saved with the settings of the interface
+    bool offersUseSystemSetting = false;
 };
 
 Choices Accuracies()
 {
-    return {
+    Choices choices = {
+        Numbered(Tr("Automatic"), static_cast<int>(GpuAccuracy::Automatic), Tr("Use the recommended settings for this game.")),
         Numbered(Tr("Normal"), static_cast<int>(GpuAccuracy::Normal), Tr("The fastest. Most games look right; particles often do not.")),
         Numbered(Tr("High"), static_cast<int>(GpuAccuracy::High), Tr("What some games need to look right. Some need it from their start.")),
         Numbered(Tr("Extreme"), static_cast<int>(GpuAccuracy::Extreme), Tr("Slow: to look for a fault.")),
     };
+    if (SettingsStore::GetInstance().DebugSettingsEnabled())
+    {
+        choices.push_back(Numbered(Tr("Custom"), static_cast<int>(GpuAccuracy::Custom), Tr("The behaviors chosen in the debug settings.")));
+    }
+    return choices;
 }
 
 // In the order the video module numbers them.
 Choices MemoryReads()
 {
     return {
-        Numbered(Tr("As the accuracy level"), 0, Tr("Safe when the accuracy level is High or Extreme.")),
-        Numbered(Tr("Unsafe"), 1, Tr("Faster.")),
-        Numbered(Tr("Safe"), 2, Tr("Steadier: it fixes some games.")),
+        Numbered(Tr("As the accuracy level"), static_cast<int>(DmaAccuracy::Default), Tr("Safe when the accuracy level is High or Extreme.")),
+        Numbered(Tr("Unsafe"), static_cast<int>(DmaAccuracy::Unsafe), Tr("Faster.")),
+        Numbered(Tr("Safe"), static_cast<int>(DmaAccuracy::Safe), Tr("Steadier: it fixes some games.")),
     };
 }
 
@@ -249,8 +273,9 @@ Choices OverlayLengths()
 }
 
 constexpr List kLists[] = {
-    {"accuracy", NXVideoSetting::SystemAccuracyLevel, true, Accuracies},
-    {"dma", NXVideoSetting::SystemDMAAccuracy, true, MemoryReads},
+    {"accuracy", NXCoreSetting::SystemGpuAccuracy, true, Accuracies, false, true},
+    {"debug-accuracy", NXCoreSetting::SystemGpuAccuracy, true, Accuracies, false, true},
+    {"dma", NXCoreSetting::SystemDmaAccuracy, true, MemoryReads, false, true},
     {"astc", NXVideoSetting::SystemAstcDecodeMode, false, AstcDecodings},
     {"astc-recompression", NXVideoSetting::SystemASTCRecompressionMethod, false, AstcRecompressions},
     {"vram", NXVideoSetting::SystemVRAMUsageMode, false, VramUsages},
@@ -294,6 +319,28 @@ bool Get(const Toggle & toggle, const SettingsContext & settings)
     return settings.GetBool(toggle.setting);
 }
 
+const GpuBehavior * FindGpuBehavior(std::string_view id)
+{
+    const auto behavior = std::find_if(std::begin(kGpuBehaviors), std::end(kGpuBehaviors),
+                                       [id](const GpuBehavior & candidate) { return candidate.id == id; });
+    return behavior != std::end(kGpuBehaviors) ? behavior : nullptr;
+}
+
+// Custom is the accuracy level of this page itself, not one a game takes from the system.
+bool CustomGpuBehaviorsEditable(const SettingsContext & settings)
+{
+    return settings.GetInt(NXCoreSetting::SystemGpuAccuracy) == static_cast<int>(GpuAccuracy::Custom) &&
+           SettingsStore::GetInstance().DebugSettingsEnabled();
+}
+
+int ShownListValue(const List & list, const SettingsContext & settings)
+{
+    const int value = settings.GetInt(list.setting);
+    const bool hiddenCustom = std::string_view(list.setting) == NXCoreSetting::SystemGpuAccuracy &&
+                              value == static_cast<int>(GpuAccuracy::Custom) && !SettingsStore::GetInstance().DebugSettingsEnabled();
+    return hiddenCustom ? static_cast<int>(GpuAccuracy::Automatic) : value;
+}
+
 // A switch that does nothing with the current value of another setting: shown off and locked.
 bool Inapplicable(const Toggle & toggle, const SettingsContext & settings)
 {
@@ -310,14 +357,8 @@ bool Inapplicable(const Toggle & toggle, const SettingsContext & settings)
     if (id == "skip-readback-wait")
     {
         const auto api = static_cast<RendererBackend>(settings.GetInt(NXVideoSetting::GraphicsAPI));
-        const auto accuracy = static_cast<GpuAccuracy>(settings.GetInt(NXVideoSetting::SystemAccuracyLevel));
         return !SkipReadbackWaitSupported(api, settings.GetBool(NXVideoSetting::SystemEnableReactiveFlushing),
-                                          settings.GetBool(NXVideoSetting::SystemBackgroundGpuReadbacks), accuracy,
-                                          settings.GetBool(NXVideoSetting::SystemFastGpuReadback));
-    }
-    if (id == "fast-readback")
-    {
-        return settings.GetInt(NXVideoSetting::SystemAccuracyLevel) != static_cast<int>(GpuAccuracy::High);
+                                          settings.GetBool(NXVideoSetting::SystemBackgroundGpuReadbacks), IsGpuReadbackExact(settings.IsGame()));
     }
     if (id == "fast-shader-math" || id == "skip-conditional-render-wait")
     {
@@ -516,6 +557,16 @@ void AdvancedDialog::OnCommand(const std::string & command)
     else if (command.rfind(kTogglePrefix, 0) == 0)
     {
         const std::string id = command.substr(std::string(kTogglePrefix).size());
+        if (const GpuBehavior * behavior = FindGpuBehavior(id))
+        {
+            if (CustomGpuBehaviorsEditable(m_settings))
+            {
+                ToggleCustomGpuBehavior(behavior->feature, m_settings.IsGame());
+                m_unsaved = true;
+                ShowValues();
+            }
+            return;
+        }
         const auto toggle = std::find_if(std::begin(kToggles), std::end(kToggles), [&id](const Toggle & candidate) { return id == candidate.id; });
         if (toggle != std::end(kToggles) && (!m_settings.IsGame() || toggle->store == Store::Module) && (toggle->live || !m_running) &&
             !Inapplicable(*toggle, m_settings) && !IsDisabledDebugSetting(toggle->setting))
@@ -530,6 +581,12 @@ void AdvancedDialog::OnCommand(const std::string & command)
             Set(*toggle, !Get(*toggle, m_settings), m_settings);
             Document()->SetClass("debug-settings-enabled", coreSettings.debugSettingsEnabled);
             m_unsaved = m_unsaved || toggle->store == Store::Module;
+            if (std::string_view(toggle->setting) == NXCoreSetting::DebugSettingsEnabled)
+            {
+                // Custom is offered only with the debug settings.
+                FillLists();
+                m_changes.clear();
+            }
             ShowValues();
         }
     }
@@ -568,9 +625,13 @@ void AdvancedDialog::FillLists()
 #endif
     for (const List & list : kLists)
     {
-        const Choices choices = list.choices();
+        Choices choices = list.choices();
+        if (list.offersUseSystemSetting && m_settings.IsGame())
+        {
+            choices.insert(choices.begin(), Numbered(Tr("Use system setting"), UseSystemSetting, Tr("As chosen in the settings of NXEmu.")));
+        }
         // A value that is no longer offered gives way to the usual one.
-        const std::string value = std::to_string(settings.GetInt(list.setting));
+        const std::string value = std::to_string(ShownListValue(list, settings));
         if (!m_settings.IsGame() && !IsDisabledDebugSetting(list.setting) &&
             std::none_of(choices.begin(), choices.end(), [&value](const Choice & choice) { return choice.value == value; }))
         {
@@ -581,7 +642,7 @@ void AdvancedDialog::FillLists()
                 SaveUISetting();
             }
         }
-        Fill(Select(Document(), list.id), choices, std::to_string(settings.GetInt(list.setting)));
+        Fill(Select(Document(), list.id), choices, std::to_string(ShownListValue(list, settings)));
     }
 
     // The engines this computer has, and the microphones of the one chosen.
@@ -801,6 +862,13 @@ void AdvancedDialog::ShowValues()
 {
     SettingsContext & settings = m_settings;
     Document()->SetClass("game-running", m_running);
+    const uint32_t gpuFeatures = ResolvedGpuFeatures(m_settings.IsGame());
+    const bool customEditable = CustomGpuBehaviorsEditable(m_settings);
+    for (const GpuBehavior & behavior : kGpuBehaviors)
+    {
+        SetClass(Document(), behavior.id, "on", (gpuFeatures & FeatureBit(behavior.feature)) != 0);
+        SetClass(Document(), behavior.id, "locked", !customEditable);
+    }
     for (const Toggle & toggle : kToggles)
     {
         const bool inapplicable = Inapplicable(toggle, m_settings);
@@ -815,7 +883,7 @@ void AdvancedDialog::ShowValues()
                 static_cast<ScalingFilter>(settings.GetInt(NXVideoSetting::SystemScalingFilter)),
                 static_cast<RendererBackend>(settings.GetInt(NXVideoSetting::GraphicsAPI)),
                 static_cast<AntiAliasing>(settings.GetInt(list.setting))))
-            : settings.GetInt(list.setting);
+            : ShownListValue(list, settings);
         Choose(Select(Document(), list.id), std::to_string(selected));
         SetDisabled(Document(), list.id, m_running && !list.live);
     }
@@ -1018,6 +1086,10 @@ void AdvancedDialog::RestoreDefaults()
     if (!IsDisabledDebugSetting(NXCoreSetting::LogFilter))
     {
         settings.SetString(NXCoreSetting::LogFilter, settings.GetDefaultString(NXCoreSetting::LogFilter));
+    }
+    if (SettingsStore::GetInstance().DebugSettingsEnabled())
+    {
+        ResetCustomGpuBehaviors(false);
     }
     Hotkeys::RestoreDefaults();
     m_hotkeyAsked = -1;

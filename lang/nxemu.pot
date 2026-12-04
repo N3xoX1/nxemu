@@ -121,11 +121,6 @@ msgid "System"
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Speed hacks"
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Application"
 msgstr ""
 
@@ -135,6 +130,10 @@ msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "A game is running: what is greyed out cannot change until it stops."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Accuracy and speed"
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
@@ -161,28 +160,6 @@ msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "How closely the graphics chip is imitated."
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Processor accuracy"
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "For the engine that translates the code."
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Fast readback"
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Lets games read what the chip drew without waiting for it."
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Only with High accuracy. Much faster in some games, keeping High drawing. What games read can be a frame late."
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
@@ -439,67 +416,6 @@ msgid "Shaders load faster with some drivers."
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Rendering"
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Memory reads"
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "How carefully the chip reads what games write."
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Command synchronization"
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Keeps the order games give their commands in."
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Slower, and steadier. Off, some games show faults, hang or crash."
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Split GPU thread"
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Reads the game commands on one thread and draws on another."
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Faster. Off, one thread does both, as older versions did. Takes effect when a game starts."
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Strict compute ordering"
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Waits for every compute shader before reading the next commands."
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Slower. Off, NXEmu waits only for the shaders that may write the commands, and turns this on by itself when a game needs it."
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-msgid "Reactive flushing"
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Brings memory up to date when it is read."
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "More exact than guessing ahead when it will be read."
-msgstr ""
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "Processor"
 msgstr ""
@@ -554,6 +470,95 @@ msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needs multicore."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "On Custom, choose each behavior below; the other levels show what they turn on."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Check GPU-modified textures"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Asks the texture cache before reading memory the chip may have drawn to."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Wait for asynchronous flushes"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Waits until the chip has written back the memory a game asks for."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Precise occlusion queries"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Counts the samples drawn instead of only whether any were."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Accurate conditional rendering"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Waits for the result a conditional draw depends on."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Resume query counters"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Keeps counting queries across command buffers."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Use calculated index bounds"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Works out which vertices an indexed draw uses."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Safe memory reads"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Brings memory up to date before the chip reads commands from it."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Exact readback"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games read what the chip drew only once it is done. Off is faster, but can be a frame late."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Memory reads"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "How carefully the chip reads what games write."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Processor accuracy"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "For the engine that translates the code."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Speed hacks"
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
@@ -652,6 +657,59 @@ msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Applies to JIT emulation when a game starts. Faster loading and fewer streaming stutters; falls back to the game's decoder on errors."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Synchronization"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Command synchronization"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Keeps the order games give their commands in."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Slower, and steadier. Off, some games show faults, hang or crash."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Split GPU thread"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Reads the game commands on one thread and draws on another."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Faster. Off, one thread does both, as older versions did. Takes effect when a game starts."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Strict compute ordering"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Waits for every compute shader before reading the next commands."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Slower. Off, NXEmu waits only for the shaders that may write the commands, and turns this on by itself when a game needs it."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Reactive flushing"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Brings memory up to date when it is read."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "More exact than guessing ahead when it will be read."
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
@@ -1243,6 +1301,10 @@ msgid "Search games..."
 msgstr ""
 
 #: src/nxemu/ui/assets/main_window.rml
+msgid "Clear search"
+msgstr ""
+
+#: src/nxemu/ui/assets/main_window.rml
 msgid "Sort games"
 msgstr ""
 
@@ -1786,6 +1848,17 @@ msgstr ""
 #: src/nxemu/ui/views/advanced_dialog.cpp
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Automatic"
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Use the recommended settings for this game."
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Normal"
 msgstr ""
 
@@ -1811,6 +1884,17 @@ msgstr ""
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "Slow: to look for a fault."
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/nxemu/ui/views/general_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Custom"
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The behaviors chosen in the debug settings."
 msgstr ""
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
@@ -1933,11 +2017,6 @@ msgid "The code runs as it is on this computer's processor. The fastest; the gam
 msgstr ""
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-msgid "Automatic"
-msgstr ""
-
-#: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "Accurate"
 msgstr ""
 
@@ -1999,6 +2078,16 @@ msgstr ""
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "None (no sound)"
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Use system setting"
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "As chosen in the settings of NXEmu."
 msgstr ""
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
@@ -2524,11 +2613,6 @@ msgid "%1 (native)"
 msgstr ""
 
 #: src/nxemu/ui/views/general_dialog.cpp
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Custom"
-msgstr ""
-
-#: src/nxemu/ui/views/general_dialog.cpp
 msgid "Uses your custom upscaling, downscaling, and anti-aliasing filters."
 msgstr ""
 
@@ -2733,6 +2817,22 @@ msgid "NXEmu - Exit"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid "Follows the accuracy chosen in the settings."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Faster. Some effects can be missing or flicker."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Closer to the console, slower in some games."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Use stricter synchronization for troubleshooting."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "NXEmu shaders"
 msgstr ""
@@ -2905,14 +3005,6 @@ msgid "Balanced"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
-msgid "High accuracy"
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Normal accuracy"
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
 msgid "They apply at once while a game runs: change them to compare the speed."
 msgstr ""
 
@@ -3018,14 +3110,6 @@ msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Resolution scale: higher values give a sharper picture but need more graphics power."
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Faster. Some effects can be missing or flicker."
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Closer to the console, slower in some games."
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -3638,6 +3722,14 @@ msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Double speed"
+msgstr ""
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "As chosen in the system settings"
+msgstr ""
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Use the recommended settings for this game"
 msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp

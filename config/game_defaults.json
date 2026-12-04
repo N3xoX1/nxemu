@@ -2,9 +2,16 @@
    "0100B7C00933A000" : {
       "name" : "Pikmin 4",
       "reason" : "Reads its exposure from a GPU readback as soon as it sees the fence; with background readbacks the lights stay overexposed",
+      "accuracy" : {
+         "check_modified_textures" : true,
+         "precise_occlusion_queries" : true,
+         "accurate_conditional_rendering" : true,
+         "use_calculated_index_bounds" : true,
+         "safe_dma_reads" : true,
+         "resume_query_counters" : true
+      },
       "nxemu-video" : {
          "video" : {
-            "accuracy_level" : "High",
             "background_gpu_readbacks" : false
          }
       }

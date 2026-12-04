@@ -56,13 +56,6 @@ enum class ShaderBackend : uint32_t
     SpirV,
 };
 
-enum class GpuAccuracy : uint32_t
-{
-    Normal = 0,
-    High,
-    Extreme,
-};
-
 enum class FullscreenMode : uint32_t
 {
     Borderless = 0,

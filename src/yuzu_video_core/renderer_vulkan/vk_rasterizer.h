@@ -166,8 +166,6 @@ public:
     void SignalReference() override;
     void ReleaseFences(bool force = true) override;
     void ReleaseDrawLocks() override;
-    void FlushAndInvalidateRegion(
-        DAddr addr, u64 size, VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
     void WaitForIdle() override;
     void FragmentBarrier() override;
     void TiledCacheBarrier() override;

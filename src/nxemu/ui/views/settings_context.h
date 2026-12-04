@@ -21,10 +21,9 @@ inline bool BackgroundGpuReadbacksSupported(RendererBackend backend, bool reacti
 #endif
 }
 
-inline bool SkipReadbackWaitSupported(RendererBackend backend, bool reactiveFlushing, bool backgroundReadbacks, GpuAccuracy accuracy, bool fastReadback)
+inline bool SkipReadbackWaitSupported(RendererBackend backend, bool reactiveFlushing, bool backgroundReadbacks, bool exactReadback)
 {
-    const bool exact = accuracy == GpuAccuracy::Extreme || (accuracy == GpuAccuracy::High && !fastReadback);
-    return BackgroundGpuReadbacksSupported(backend, reactiveFlushing) && backgroundReadbacks && !exact;
+    return BackgroundGpuReadbacksSupported(backend, reactiveFlushing) && backgroundReadbacks && !exactReadback;
 }
 
 using SettingChangeable = std::function<bool(const char * setting)>;

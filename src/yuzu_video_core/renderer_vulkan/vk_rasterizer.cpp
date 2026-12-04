@@ -1087,7 +1087,7 @@ bool RasterizerVulkan::MustFlushRegion(DAddr addr, u64 size, VideoCommon::CacheT
         query_cache.IsRegionGpuModified(addr, size)) {
         return true;
     }
-    if (!Settings::IsGPULevelHigh()) {
+    if (!videoSettings.check_modified_textures) {
         return false;
     }
     if (True(which & VideoCommon::CacheType::TextureCache)) {
@@ -1450,14 +1450,6 @@ void RasterizerVulkan::ReleaseDrawLocks() {
     draws_under_locks = 0;
     texture_cache.mutex.unlock();
     buffer_cache.mutex.unlock();
-}
-
-void RasterizerVulkan::FlushAndInvalidateRegion(DAddr addr, u64 size,
-                                                VideoCommon::CacheType which) {
-    if (Settings::IsGPULevelExtreme()) {
-        FlushRegion(addr, size, which);
-    }
-    InvalidateRegion(addr, size, which);
 }
 
 void RasterizerVulkan::WaitForIdle() {

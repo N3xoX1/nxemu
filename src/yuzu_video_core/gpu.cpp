@@ -216,7 +216,6 @@ struct GPU::Impl :
     {
         rasterizer->ReleaseFences(false);
         rasterizer->OnGuestSynchronization();
-        Settings::UpdateGPUAccuracy();
     }
 
     /// Request a host GPU memory flush from the CPU.
@@ -377,7 +376,6 @@ struct GPU::Impl :
     /// core timing events.
     void Start()
     {
-        Settings::UpdateGPUAccuracy();
         gpu_thread.StartThread(*renderer, renderer->Context(), *scheduler);
     }
 

@@ -14,6 +14,7 @@
 #include "popup_menu.h"
 #include "profiles_dialog.h"
 #include "settings_context.h"
+#include <nxemu-core/settings/gpu_accuracy.h>
 #include "performance_overlay.h"
 #include "settings_page.h"
 #include "tooltip.h"
@@ -133,9 +134,12 @@ private:
         DownscaleBilinear,
         DownscaleArea,
         SelectCustomPresentation,
+        SpeedAccuracyUseSystem,
+        SpeedAccuracyAutomatic,
+        SpeedAccuracyExtreme,
+        SpeedAccuracyCustom,
         SpeedAccuracyNormal,
         SpeedAccuracyHigh,
-        ToggleFastGpuReadback,
         ToggleBackgroundReadbacks,
         ToggleSkipReadbackWait,
         AntiAliasingFirst = 860,    // one per AntiAliasing value
@@ -210,7 +214,16 @@ private:
         const char * label;
         const char * hint;
     };
-    static const SpeedSetting kSpeedSettings[3];
+    static const SpeedSetting kSpeedSettings[2];
+
+    struct AccuracyChoice
+    {
+        Action action;
+        int32_t value;
+        const char * label;
+        const char * hint;
+    };
+    static const AccuracyChoice kAccuracyChoices[6];
     void RefreshProfiles();
     void UpdateStatusWidgets();
     void UpdateSurroundBadge();
