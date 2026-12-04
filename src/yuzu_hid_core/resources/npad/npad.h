@@ -209,6 +209,7 @@ private:
     NpadVibration vibration_handler{};
 
     std::atomic<u64> press_state{};
+    bool callbacks_registered{};
     std::array<std::array<NpadControllerData, MaxSupportedNpadIdTypes>, AruidIndexMax>
         controller_data{};
 };
