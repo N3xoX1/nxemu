@@ -258,12 +258,12 @@ bool DmaPusher::Step()
         // command. A completed command leaves its method behind, and a partial continuation can
         // be followed by new headers that the CPU must fetch safely.
         const bool is_gpu_consumed =
-            Settings::IsDMALevelDefault() && dma_state.non_incrementing &&
+            videoSettings.dma_accuracy == DmaAccuracy::Default && dma_state.non_incrementing &&
             dma_state.method_count >= header.size &&
             (dma_state.method >= MacroRegistersStart ||
              (subchannel_type[dma_state.subchannel] == Engines::EngineTypes::KeplerCompute &&
               dma_state.method == ComputeInline));
-        bool use_safe = Settings::UseSafeDMAReads() && !is_gpu_consumed;
+        bool use_safe = videoSettings.safe_dma_reads && !is_gpu_consumed;
         if (!use_safe && !is_gpu_consumed)
         {
             // Query results can overlap command headers even in fast DMA mode.
@@ -285,7 +285,7 @@ bool DmaPusher::Step()
             const size_t size = header.size * sizeof(u32);
             // Queued draws mark their shader writes GPU modified only when they run. Waiting for them
             // at High, the desktop default, would undo the decode overlap, so only Safe does.
-            if (Settings::IsDMALevelSafe())
+            if (videoSettings.dma_accuracy == DmaAccuracy::Safe)
             {
                 DrainMaxwell3D();
                 gpu.BackQueue().WaitIdle();
@@ -396,7 +396,7 @@ void DmaPusher::WaitForArmedMemoryOperationSync()
 bool DmaPusher::CanSkipCleanMemoryOperationSync(const CommandListHeader & header) const
 {
     // The actual fetch must still resolve writes that can appear after this look-ahead probe.
-    if (!Settings::UseSafeDMAReads() || header.size == 0 || header.conditional_fetch)
+    if (!videoSettings.safe_dma_reads || header.size == 0 || header.conditional_fetch)
     {
         return false;
     }

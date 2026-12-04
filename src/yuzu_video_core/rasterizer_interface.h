@@ -250,11 +250,6 @@ public:
     virtual void ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size,
                                  bool preserve_contents = false) = 0;
 
-    /// Notify rasterizer that any caches of the specified region should be flushed to Switch memory
-    /// and invalidated
-    virtual void FlushAndInvalidateRegion(
-        DAddr addr, u64 size, VideoCommon::CacheType which = VideoCommon::CacheType::All) = 0;
-
     /// Notify the host renderer to wait for previous primitive and compute operations.
     virtual void WaitForIdle() = 0;
 

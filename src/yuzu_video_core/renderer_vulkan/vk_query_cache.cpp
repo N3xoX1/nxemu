@@ -187,7 +187,7 @@ public:
         ReserveHostQuery();
         scheduler.Record([query_pool = current_query_pool,
                           query_index = current_bank_slot](vk::CommandBuffer cmdbuf) {
-            const bool use_precise = Settings::IsGPULevelHigh();
+            const bool use_precise = videoSettings.precise_occlusion_queries;
             cmdbuf.BeginQuery(query_pool, static_cast<u32>(query_index),
                               use_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
         });
@@ -1567,9 +1567,9 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
         return false;
     }
 
-    const bool is_gpu_high = Settings::IsGPULevelHigh();
+    const bool accurate_conditionals = videoSettings.accurate_conditional_rendering;
     const auto driver_id = impl->device.GetDriverID();
-    if ((!is_gpu_high && driver_id == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS) ||
+    if ((!accurate_conditionals && driver_id == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS) ||
         driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
         driver_id == VK_DRIVER_ID_ARM_PROPRIETARY || driver_id == VK_DRIVER_ID_MESA_TURNIP) {
         // Do not let an earlier host condition leak into the guest's fast path.
@@ -1589,7 +1589,7 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
         }
     }
 
-    if (!is_gpu_high) {
+    if (!accurate_conditionals) {
         EndHostConditionalRendering();
         return true;
     }

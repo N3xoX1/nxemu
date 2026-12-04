@@ -449,7 +449,7 @@ private:
         }
         const u64 limit = maxwell3d.IndexBufferLayoutSize();
         const u64 clamped = std::min(exact, limit);
-        if (is_complete && Settings::IsGPULevelHigh() && !maxwell3d.AnyParametersDirty()) {
+        if (is_complete && videoSettings.use_calculated_index_bounds && !maxwell3d.AnyParametersDirty()) {
             return static_cast<u32>(clamped);
         }
         // The draws may have been written by the GPU, the parameters can't be trusted

@@ -24,8 +24,6 @@ RendererBackend RendererBackendFromString(std::string_view str);
 const char* ShaderBackendToString(ShaderBackend value);
 ShaderBackend ShaderBackendFromString(std::string_view str);
 
-const char* GpuAccuracyToString(GpuAccuracy value);
-GpuAccuracy GpuAccuracyFromString(std::string_view str);
 
 const char* FullscreenModeToString(FullscreenMode value);
 FullscreenMode FullscreenModeFromString(std::string_view str);

@@ -134,24 +134,6 @@ ShaderBackend ShaderBackendFromString(std::string_view str)
     return ShaderBackend::Glsl;
 }
 
-const char* GpuAccuracyToString(GpuAccuracy value)
-{
-    switch (value) {
-    case GpuAccuracy::Normal: return "Normal";
-    case GpuAccuracy::High: return "High";
-    case GpuAccuracy::Extreme: return "Extreme";
-    }
-    return "Normal";
-}
-
-GpuAccuracy GpuAccuracyFromString(std::string_view str)
-{
-    if (str == "Normal") return GpuAccuracy::Normal;
-    if (str == "High") return GpuAccuracy::High;
-    if (str == "Extreme") return GpuAccuracy::Extreme;
-    return GpuAccuracy::Normal;
-}
-
 const char* FullscreenModeToString(FullscreenMode value)
 {
     switch (value) {

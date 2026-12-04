@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <nxemu-core/settings/accuracy_settings.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-os/os_settings_identifiers.h>
@@ -17,6 +18,7 @@ namespace
         const char * system;
         const char * game;
         bool isBool;
+        bool storesUseSystemSetting = false;
     };
 
     constexpr GameSetting kGameSettings[] = {
@@ -26,7 +28,7 @@ namespace
         {NXOsSetting::SystemSpeedLimit, NXOsSetting::GameSpeedLimit, false},
         {NXVideoSetting::SystemUseDiskPipelineCache, NXVideoSetting::GameUseDiskPipelineCache, true},
         {NXVideoSetting::SystemEnableReactiveFlushing, NXVideoSetting::GameEnableReactiveFlushing, true},
-        {NXVideoSetting::SystemAccuracyLevel, NXVideoSetting::GameAccuracyLevel, false},
+        {NXCoreSetting::SystemGpuAccuracy, NXCoreSetting::GameGpuAccuracy, false, true},
         {NXVideoSetting::SystemAnisotropicFiltering, NXVideoSetting::GameAnisotropicFiltering, false},
         {NXVideoSetting::SystemVSyncMode, NXVideoSetting::GameVSyncMode, false},
         {NXVideoSetting::SystemAspectRatio, NXVideoSetting::GameAspectRatio, false},
@@ -64,6 +66,10 @@ namespace
 
     bool IsOverridden(const GameSetting & setting)
     {
+        if (setting.storesUseSystemSetting)
+        {
+            return Store().GetStoredInt(setting.game) != UseSystemSetting;
+        }
         return setting.isBool ? Store().GetStoredBool(setting.game) != Store().GetStoredBool(setting.system)
                               : Store().GetStoredInt(setting.game) != Store().GetStoredInt(setting.system);
     }
@@ -76,7 +82,7 @@ namespace
     const char * ReadKey(const char * key)
     {
         const GameSetting * setting = Find(key);
-        return setting != nullptr && (s_programId != 0 || GameRunning()) ? setting->game : key;
+        return setting != nullptr && (s_programId != 0 || (GameRunning() && (!setting->storesUseSystemSetting || IsOverridden(*setting)))) ? setting->game : key;
     }
 
     const char * WriteKey(const char * key)
@@ -189,7 +195,11 @@ void InheritAll()
 {
     for (const GameSetting & setting : kGameSettings)
     {
-        if (setting.isBool)
+        if (setting.storesUseSystemSetting)
+        {
+            Store().SetInt(setting.game, UseSystemSetting);
+        }
+        else if (setting.isBool)
         {
             Store().SetBool(setting.game, Store().GetStoredBool(setting.system));
         }

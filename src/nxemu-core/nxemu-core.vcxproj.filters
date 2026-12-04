@@ -66,6 +66,12 @@
     <ClInclude Include="settings\core_settings.h">
       <Filter>Header Files\settings</Filter>
     </ClInclude>
+    <ClInclude Include="settings\accuracy_settings.h">
+      <Filter>Header Files\settings</Filter>
+    </ClInclude>
+    <ClInclude Include="settings\gpu_accuracy.h">
+      <Filter>Header Files\settings</Filter>
+    </ClInclude>
     <ClInclude Include="..\nxemu-module-spec\operating_system.h">
       <Filter>Module Spec</Filter>
     </ClInclude>
@@ -132,6 +138,9 @@
       <Filter>Source Files\modules</Filter>
     </ClCompile>
     <ClCompile Include="settings\core_settings.cpp">
+      <Filter>Source Files\settings</Filter>
+    </ClCompile>
+    <ClCompile Include="settings\accuracy_settings.cpp">
       <Filter>Source Files\settings</Filter>
     </ClCompile>
     <ClCompile Include="modules\module_base.cpp">

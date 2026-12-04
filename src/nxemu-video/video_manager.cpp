@@ -215,6 +215,7 @@ struct VideoManager::Impl
             g_settings->SetInt(NXCoreSetting::GpuInitializationState, (int32_t)GpuInitializationState::Failed);
             return;
         }
+        LOG_INFO(Render, "GPU accuracy features: {}", Settings::DescribeGpuAccuracy());
         m_initStop = std::stop_source{};
         // An import session loads the game only to import its shaders.
         std::string import_file = g_settings->GetString(NXCoreSetting::ShaderImportFile);
