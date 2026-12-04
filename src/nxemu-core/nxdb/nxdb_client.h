@@ -84,6 +84,7 @@ private:
                  const std::vector<std::pair<std::string, std::filesystem::path>> & looseFiles,
                  const std::string & root, bool onlyModFolders, std::string & error);
     bool LocallyModified(const std::filesystem::path & folder, const std::string & key) const;
+    void RestoreInterruptedUpdates();
     void LoadRegistry();
     void SaveRegistry() const;
     std::string PayloadUrl(const Sha256 & sha256) const;

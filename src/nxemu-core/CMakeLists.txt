@@ -28,6 +28,9 @@ target_include_directories(nxemu_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+if(NOT TARGET ZLIB::ZLIB)
+    find_package(ZLIB REQUIRED)
+endif()
 target_link_libraries(nxemu_core PRIVATE common yuzu_common ZLIB::ZLIB)
 if(WIN32)
     target_link_libraries(nxemu_core PRIVATE winhttp)

@@ -401,7 +401,41 @@ bool MainWindow::Create()
             m_pendingAddOnParams.push_back({index, name, value});
             Post(Action::SetAddOnParams);
         },
-        [this](size_t index) { InstallFromNxdb(index); });
+        [this](size_t index) { InstallFromNxdb(index); },
+        [this] {
+            if (const GameEntry * game = SelectedGame(); game != nullptr && game->programId != 0)
+            {
+                m_modsDialog->OpenForGame(game->programId, game->title);
+            }
+            else
+            {
+                m_modsDialog->OpenCollection();
+            }
+        });
+    m_modsDialog = std::make_unique<ModsDialog>(
+        m_window, m_assetDir,
+        ModsDialog::Host{
+            [this](uint64_t filterProgramId) { return BuildModsSnapshot(filterProgramId); },
+            [this](uint64_t programId, const std::string & name, bool external) {
+                if (!m_session.IsRunning())
+                {
+                    m_nxdb.Install(programId, name, external);
+                }
+            },
+            [this](uint64_t programId, const std::string & name) { m_nxdb.Cancel(programId, name); },
+            [this](uint64_t programId, const std::string & name) {
+                if (!m_session.IsRunning())
+                {
+                    m_nxdb.Uninstall(programId, name);
+                }
+            },
+            [this](size_t index) { Post(static_cast<Action>(static_cast<int>(Action::AddOnFirst) + static_cast<int>(index))); },
+            [this](size_t index, const std::string & name, const std::string & value) {
+                m_pendingAddOnParams.push_back({index, name, value});
+                Post(Action::SetAddOnParams);
+            },
+            [this] { m_nxdb.CheckNow(); },
+        });
     m_generalDialog = std::make_unique<GeneralDialog>(m_window, m_session, m_settingsContext, m_assetDir, GeneralDialog::Host{[this] { UpdateStatusWidgets(); }, openPage});
     m_advancedDialog = std::make_unique<AdvancedDialog>(m_window, m_session, m_settingsContext, m_assetDir, openPage);
     m_controllerDialog = std::make_unique<ControllerDialog>(m_window, m_session, m_assetDir);
@@ -590,6 +624,7 @@ void MainWindow::Update()
     }
     m_directoriesDialog->Update();
     m_profilesDialog->Update();
+    m_modsDialog->Update();
     m_detailsPanel->Update();
     SyncInterfaceLanguage();
     // Once the worker reports completion all results are ready, even if the
@@ -625,12 +660,17 @@ void MainWindow::Update()
     if (m_nxdb.TakeChanged())
     {
         m_detailsDirty = true;
+        m_modsDialog->Refresh();
     }
-    if (const uint64_t installed = m_nxdb.TakeInstalledTitle(); installed != 0 && installed == m_details.programId)
+    if (const uint64_t installed = m_nxdb.TakeInstalledTitle(); installed != 0)
     {
-        // The new mod joins the add-ons list
-        m_details.path.clear();
-        m_detailsReload = true;
+        m_modsDialog->Refresh();
+        if (installed == m_details.programId)
+        {
+            // The new or removed mod updates the add-ons list
+            m_details.path.clear();
+            m_detailsReload = true;
+        }
     }
     UpdateScanIndicator();
     if (m_gamesDirty)
@@ -655,6 +695,7 @@ void MainWindow::Update()
     if (m_detailsDirty)
     {
         RenderDetails();
+        m_modsDialog->Refresh();
     }
     if (m_panel == Panel::RomBrowser && !uiSettings.gameListView && uiSettings.fitCardsToWidth)
     {
@@ -778,7 +819,7 @@ bool MainWindow::Still() const
 bool MainWindow::DialogOpen() const
 {
     return m_shaderProfileDialog->IsVisible() || m_shaderImportDialog->IsVisible() || m_aboutDialog->IsVisible() || m_firmwareDialog->IsVisible() || m_controllerDialog->IsVisible() || m_generalDialog->IsVisible() || m_advancedDialog->IsVisible() || m_directoriesDialog->IsVisible() ||
-           m_profilesDialog->IsVisible();
+           m_profilesDialog->IsVisible() || m_modsDialog->IsVisible();
 }
 
 void MainWindow::OnModulesReleasing()
@@ -2852,6 +2893,236 @@ NxdbView MainWindow::BuildNxdbView(const GameEntry & game)
     return view;
 }
 
+ModsDialog::Snapshot MainWindow::BuildModsSnapshot(uint64_t filterProgramId) const
+{
+    ModsDialog::Snapshot snap;
+    snap.status = m_nxdb.Status();
+    snap.revision = m_nxdb.Revision();
+    snap.checking = m_nxdb.Checking();
+    snap.locked = m_session.IsRunning();
+
+    const auto database = m_nxdb.Database();
+    const std::string language = m_interfaceLanguage.substr(0, 2);
+    auto lower = [](const std::string & s) {
+        std::string out = s;
+        std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return out;
+    };
+    auto compatFor = [](const std::vector<std::string> & versions, const std::string & gameVersion) {
+        if (versions.empty() || gameVersion.empty())
+        {
+            return ModsDialog::Compat::Unknown;
+        }
+        return std::find(versions.begin(), versions.end(), gameVersion) != versions.end() ? ModsDialog::Compat::Match : ModsDialog::Compat::Mismatch;
+    };
+
+    std::vector<uint64_t> seenTitles;
+    for (const GameEntry & game : m_games)
+    {
+        if (game.programId == 0)
+        {
+            continue;
+        }
+        if (std::find(seenTitles.begin(), seenTitles.end(), game.programId) != seenTitles.end())
+        {
+            continue;
+        }
+        seenTitles.push_back(game.programId);
+
+        const bool isSelected = (m_details.programId == game.programId && m_details.path == m_selectedPath);
+        const Nxdb::Game * dbGame = database ? database->Find(game.programId) : nullptr;
+        const bool hasLocalMods = isSelected && std::any_of(m_details.addOns.begin(), m_details.addOns.end(),
+                                                            [](const GameAddOn & a) { return a.kind == GameAddOn::Kind::Mod; });
+        const bool hasNxdbMods = dbGame != nullptr && (!dbGame->mods.empty() || !dbGame->external.empty());
+        if (hasLocalMods || hasNxdbMods || game.programId == filterProgramId)
+        {
+            snap.games.emplace_back(game.programId, game.title);
+        }
+        if (filterProgramId != 0 && game.programId != filterProgramId)
+        {
+            continue;
+        }
+        std::string gameVersion = game.version;
+        if (isSelected)
+        {
+            bool hasUpdates = false;
+            bool anyEnabled = false;
+            for (const GameAddOn & addOn : m_details.addOns)
+            {
+                if (addOn.kind == GameAddOn::Kind::Update)
+                {
+                    hasUpdates = true;
+                    if (addOn.enabled)
+                    {
+                        gameVersion = addOn.version;
+                        anyEnabled = true;
+                    }
+                }
+            }
+            if (hasUpdates && !anyEnabled)
+            {
+                gameVersion.clear();
+            }
+        }
+
+        const size_t gameStart = snap.entries.size();
+        if (dbGame != nullptr)
+        {
+            auto addNxdb = [&](ModsDialog::Entry item, const std::string & name, bool external, const Nxdb::Sha256 & sha, const std::vector<std::string> & versions) {
+                item.programId = game.programId;
+                item.gameTitle = game.title;
+                item.gameVersion = gameVersion;
+                item.gameIcon = game.icon;
+                item.name = name;
+                item.versions = Joined(versions, ", ");
+                item.compat = compatFor(versions, gameVersion);
+                item.inNxdb = true;
+                item.external = external;
+                NxdbService::Progress progress;
+                if (m_nxdb.Installing(game.programId, name, progress))
+                {
+                    item.action = NxdbRow::Action::Installing;
+                    item.percent = progress.total != 0 ? static_cast<int>(progress.done * 100 / progress.total) : -1;
+                }
+                else
+                {
+                    switch (m_nxdb.StateOf(game.programId, name, sha))
+                    {
+                    case Nxdb::InstallState::Installed:
+                        item.action = NxdbRow::Action::Installed;
+                        item.managedByNxdb = true;
+                        break;
+                    case Nxdb::InstallState::UpdateAvailable:
+                        item.action = NxdbRow::Action::Update;
+                        item.managedByNxdb = true;
+                        break;
+                    case Nxdb::InstallState::Foreign:
+                        item.action = NxdbRow::Action::Blocked;
+                        break;
+                    default:
+                        item.action = NxdbRow::Action::Install;
+                        break;
+                    }
+                }
+                item.error = m_nxdb.Error(game.programId, name);
+                snap.entries.push_back(std::move(item));
+            };
+
+            std::vector<const Nxdb::External *> externals;
+            for (const Nxdb::External & ex : dbGame->external)
+            {
+                externals.push_back(&ex);
+            }
+            std::stable_sort(externals.begin(), externals.end(), [&](const Nxdb::External * a, const Nxdb::External * b) {
+                const auto speaks = [&](const Nxdb::External * e) { return std::find(e->languages.begin(), e->languages.end(), language) != e->languages.end(); };
+                return speaks(a) && !speaks(b);
+            });
+            for (const Nxdb::External * ex : externals)
+            {
+                ModsDialog::Entry item;
+                item.category = KindName(ex->kind);
+                item.description = ex->description;
+                item.languages = ex->languages;
+                item.highlight = ex->kind == Nxdb::Kind::Translation && std::find(ex->languages.begin(), ex->languages.end(), language) != ex->languages.end();
+                uint64_t size = ex->url.empty() ? 0 : ex->size;
+                for (const Nxdb::ExternalFile & file : ex->files)
+                {
+                    size += file.size;
+                }
+                item.sizeText = Megabytes(size);
+                item.author = ex->author;
+                item.license = ex->license == "permission" ? Tr("Author's permission")
+                               : ex->license == "none" || ex->license.empty() ? std::string()
+                                                                              : ex->license;
+                item.homepage = ex->homepage;
+                addNxdb(std::move(item), ex->name, true, Nxdb::Client::ExternalId(*ex), NamedVersions(ex->versions, ex->builds));
+            }
+            for (const Nxdb::Mod & mod : dbGame->mods)
+            {
+                ModsDialog::Entry item;
+                item.category = KindName(mod.kind);
+                item.fix = mod.fix;
+                item.description = mod.description;
+                item.sizeText = Megabytes(mod.payloadSize);
+                item.author = mod.author;
+                item.license = mod.license == "permission" ? Tr("Author's permission")
+                               : mod.license == "none" || mod.license.empty() ? std::string()
+                                                                              : mod.license;
+                addNxdb(std::move(item), mod.name, false, mod.payload, NamedVersions({}, mod.builds));
+            }
+        }
+
+        // Merge local add-ons for the currently selected game so installed mods show their toggle & live params
+        if (isSelected)
+        {
+            for (size_t i = 0; i < m_details.addOns.size(); i++)
+            {
+                const GameAddOn & addOn = m_details.addOns[i];
+                if (addOn.kind != GameAddOn::Kind::Mod)
+                {
+                    continue;
+                }
+                const std::string lowName = lower(addOn.name);
+                bool merged = false;
+                for (size_t j = gameStart; j < snap.entries.size(); j++)
+                {
+                    if (lower(snap.entries[j].name) == lowName)
+                    {
+                        snap.entries[j].installedLocally = true;
+                        snap.entries[j].enabled = addOn.enabled;
+                        snap.entries[j].addOnIndex = i;
+                        snap.entries[j].params = addOn.params;
+                        if (addOn.fix)
+                        {
+                            snap.entries[j].fix = true;
+                        }
+                        if (!addOn.versionWarning.empty())
+                        {
+                            snap.entries[j].compat = ModsDialog::Compat::Mismatch;
+                        }
+                        merged = true;
+                        break;
+                    }
+                }
+                if (!merged)
+                {
+                    ModsDialog::Entry item;
+                    item.programId = game.programId;
+                    item.gameTitle = game.title;
+                    item.gameVersion = gameVersion;
+                    item.gameIcon = game.icon;
+                    item.name = addOn.name;
+                    item.category = addOn.category.empty() ? "mod" : addOn.category;
+                    item.fix = addOn.fix;
+                    item.versions = Joined(addOn.versions, ", ");
+                    item.compat = !addOn.versionWarning.empty() ? ModsDialog::Compat::Mismatch : compatFor(addOn.versions, gameVersion);
+                    item.installedLocally = true;
+                    item.enabled = addOn.enabled;
+                    item.addOnIndex = i;
+                    item.params = addOn.params;
+                    snap.entries.push_back(std::move(item));
+                }
+            }
+        }
+    }
+
+    // Order: enabled/installed first, then highlighted translations, then alphabetical by game + name
+    std::stable_sort(snap.entries.begin(), snap.entries.end(), [&](const ModsDialog::Entry & a, const ModsDialog::Entry & b) {
+        const auto rank = [](const ModsDialog::Entry & e) {
+            if (e.enabled) return 0;
+            if (e.installedLocally || e.action == NxdbRow::Action::Installed || e.action == NxdbRow::Action::Update) return 1;
+            if (e.highlight) return 2;
+            return 3;
+        };
+        const int ra = rank(a), rb = rank(b);
+        if (ra != rb) return ra < rb;
+        if (filterProgramId == 0 && a.gameTitle != b.gameTitle) return a.gameTitle < b.gameTitle;
+        return a.name < b.name;
+    });
+
+    return snap;
+}
+
 void MainWindow::MarkOtherVersionMods(const GameEntry & game)
 {
     // The version that runs: the update that is on; none on with updates installed is the base game, whose version
@@ -3084,6 +3355,8 @@ void MainWindow::SyncInterfaceLanguage()
     m_advancedDialog->RefreshLanguage();
     m_directoriesDialog->RefreshTranslation();
     m_profilesDialog->RefreshTranslation();
+    m_modsDialog->RefreshTranslation();
+    m_modsDialog->Refresh();
     m_generalDialog->RefreshLanguage();
 
     m_menuBar->Close();

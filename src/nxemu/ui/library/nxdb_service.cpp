@@ -155,6 +155,17 @@ std::shared_ptr<const Nxdb::Database> NxdbService::Database() const
     return m_client.Current();
 }
 
+uint32_t NxdbService::Revision() const
+{
+    return m_client.Revision();
+}
+
+bool NxdbService::Checking() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_checking;
+}
+
 Nxdb::InstallState NxdbService::StateOf(uint64_t title, const std::string & name, const Nxdb::Sha256 & sha256) const
 {
     return m_client.StateOf(title, name, sha256);
@@ -264,6 +275,15 @@ void NxdbService::SyncFixes(const std::vector<std::pair<uint64_t, std::string>> 
 
 void NxdbService::CheckNow()
 {
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_checking)
+        {
+            return;
+        }
+        m_checking = true;
+        m_changed = true;
+    }
     Queue([this] {
         std::string error;
         const Nxdb::UpdateResult result = m_client.Update(error);
@@ -272,13 +292,56 @@ void NxdbService::CheckNow()
             SyncShaders();
         }
         std::lock_guard lock(m_mutex);
+        m_checking = false;
         m_status = result == Nxdb::UpdateResult::Offline || result == Nxdb::UpdateResult::Refused ? error : std::string();
+        m_changed = true;
+    });
+}
+
+void NxdbService::Cancel(uint64_t title, const std::string & name)
+{
+    std::lock_guard lock(m_mutex);
+    const bool active = std::any_of(m_installing.begin(), m_installing.end(), [&](const Progress & p) { return p.title == title && p.name == name; });
+    if (active)
+    {
+        m_cancelled.insert(Key(title, name));
+        m_changed = true;
+    }
+}
+
+void NxdbService::Uninstall(uint64_t title, const std::string & name)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        m_errors.erase(Key(title, name));
+    }
+    Queue([this, title, name] {
+        std::string error;
+        const bool ok = m_client.Uninstall(title, name, error);
+        if (ok)
+        {
+            LOG_INFO(Frontend, "NXDB: uninstalled {} for {:016X}", name, title);
+        }
+        else
+        {
+            LOG_WARNING(Frontend, "NXDB: {} not uninstalled: {}", name, error);
+        }
+        std::lock_guard lock(m_mutex);
+        if (!ok)
+        {
+            m_errors[Key(title, name)] = error;
+        }
+        else
+        {
+            m_installedTitle = title;
+        }
         m_changed = true;
     });
 }
 
 void NxdbService::Install(uint64_t title, const std::string & name, bool external)
 {
+    const std::string key = Key(title, name);
     {
         std::lock_guard lock(m_mutex);
         if (std::any_of(m_installing.begin(), m_installing.end(), [&](const Progress & p) { return p.title == title && p.name == name; }))
@@ -286,16 +349,33 @@ void NxdbService::Install(uint64_t title, const std::string & name, bool externa
             return;
         }
         m_installing.push_back(Progress{title, name, 0, 0});
-        m_errors.erase(Key(title, name));
+        m_cancelled.erase(key);
+        m_errors.erase(key);
         m_changed = true;
     }
-    Queue([this, title, name, external] {
+    Queue([this, title, name, external, key] {
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_cancelled.erase(key) != 0)
+            {
+                m_installing.erase(std::remove_if(m_installing.begin(), m_installing.end(), [&](const Progress & p) { return p.title == title && p.name == name; }),
+                                   m_installing.end());
+                m_changed = true;
+                return;
+            }
+        }
         std::string error;
         bool ok = false;
+        bool cancelled = false;
         const auto database = m_client.Current();
         const Nxdb::Game * game = database ? database->Find(title) : nullptr;
         const auto progress = [&](uint64_t done, uint64_t total) {
             std::lock_guard lock(m_mutex);
+            if (m_cancelled.count(key) != 0)
+            {
+                cancelled = true;
+                return false;
+            }
             for (Progress & p : m_installing)
             {
                 if (p.title == title && p.name == name)
@@ -321,7 +401,7 @@ void NxdbService::Install(uint64_t title, const std::string & name, bool externa
             const auto it = std::find_if(game->mods.begin(), game->mods.end(), [&](const Nxdb::Mod & m) { return m.name == name; });
             ok = it != game->mods.end() && m_client.InstallMod(title, *it, progress, error);
         }
-        if (!ok && error.empty())
+        if (!ok && !cancelled && error.empty())
         {
             error = "no longer listed in NXDB";
         }
@@ -329,16 +409,21 @@ void NxdbService::Install(uint64_t title, const std::string & name, bool externa
         {
             LOG_INFO(Frontend, "NXDB: installed {} for {:016X}", name, title);
         }
+        else if (cancelled)
+        {
+            LOG_INFO(Frontend, "NXDB: install of {} for {:016X} cancelled", name, title);
+        }
         else
         {
             LOG_WARNING(Frontend, "NXDB: {} not installed: {}", name, error);
         }
         std::lock_guard lock(m_mutex);
+        m_cancelled.erase(key);
         m_installing.erase(std::remove_if(m_installing.begin(), m_installing.end(), [&](const Progress & p) { return p.title == title && p.name == name; }),
                            m_installing.end());
-        if (!ok)
+        if (!ok && !cancelled)
         {
-            m_errors[Key(title, name)] = error;
+            m_errors[key] = error;
         }
         m_installedTitle = ok ? title : m_installedTitle;
         m_changed = true;

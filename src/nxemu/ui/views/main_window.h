@@ -9,6 +9,7 @@
 #include "shader_profile_dialog.h"
 #include "general_dialog.h"
 #include "game_details_panel.h"
+#include "mods_dialog.h"
 #include "hotkeys.h"
 #include "loading_screen.h"
 #include "menu_bar.h"
@@ -233,6 +234,7 @@ private:
     void RequestSelectedDetails();
     void RenderDetails();
     NxdbView BuildNxdbView(const GameEntry & game);
+    ModsDialog::Snapshot BuildModsSnapshot(uint64_t filterProgramId) const;
     // Marks the mods made for other game versions than the one that runs (their files, or NXDB, name the versions)
     void MarkOtherVersionMods(const GameEntry & game);
     void InstallFromNxdb(size_t index);
@@ -280,6 +282,7 @@ private:
     std::unique_ptr<Tooltip> m_dialogTooltip;
     std::unique_ptr<PerformanceOverlay> m_performance;
     std::unique_ptr<GameDetailsPanel> m_detailsPanel;
+    std::unique_ptr<ModsDialog> m_modsDialog;
     GameDetails m_details;
     bool m_detailsDirty = false;
     bool m_detailsReload = false;

@@ -1,6 +1,8 @@
 #include "nxdb_zip.h"
 #include <algorithm>
+#include <cctype>
 #include <cstring>
+#include <unordered_set>
 #include <zlib.h>
 
 namespace Nxdb
@@ -13,6 +15,8 @@ constexpr uint32_t kLocalSignature = 0x04034b50;
 constexpr size_t kEndSize = 22;
 constexpr size_t kCentralSize = 46;
 constexpr size_t kLocalSize = 30;
+constexpr uint16_t kMaxEntries = 8192;
+constexpr uint64_t kMaxExpandedBytes = 4ull << 30; // 4 GiB cap against zip bombs
 
 uint16_t U16(const uint8_t * p)
 {
@@ -22,6 +26,32 @@ uint16_t U16(const uint8_t * p)
 uint32_t U32(const uint8_t * p)
 {
     return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
+}
+
+std::string AsciiLower(const std::string & text)
+{
+    std::string out = text;
+    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+bool IsWindowsReservedName(const std::string & component)
+{
+    const size_t dot = component.find('.');
+    std::string stem = AsciiLower(dot == std::string::npos ? component : component.substr(0, dot));
+    while (!stem.empty() && stem.back() == ' ')
+    {
+        stem.pop_back();
+    }
+    if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul" || stem == "clock$" || stem == "conin$" || stem == "conout$")
+    {
+        return true;
+    }
+    if (stem.size() == 4 && (stem.compare(0, 3, "com") == 0 || stem.compare(0, 3, "lpt") == 0) && stem[3] >= '0' && stem[3] <= '9')
+    {
+        return true;
+    }
+    return false;
 }
 
 FILE * OpenFile(const std::filesystem::path & path, bool write)
@@ -36,10 +66,16 @@ FILE * OpenFile(const std::filesystem::path & path, bool write)
 
 bool SafeEntryName(const std::string & name)
 {
-    if (name.empty() || name.front() == '/' || name.find('\\') != std::string::npos || name.find(':') != std::string::npos ||
-        name.find('\0') != std::string::npos)
+    if (name.empty() || name.front() == '/' || name.find_first_of("\\:*?\"<>|") != std::string::npos)
     {
         return false;
+    }
+    for (unsigned char c : name)
+    {
+        if (c < 0x20 || c == 0x7F)
+        {
+            return false;
+        }
     }
     size_t start = 0;
     while (start <= name.size())
@@ -50,7 +86,7 @@ bool SafeEntryName(const std::string & name)
             end = name.size();
         }
         const std::string part = name.substr(start, end - start);
-        if (part == ".." || part == ".")
+        if (part.empty() || part == ".." || part == "." || part.back() == ' ' || part.back() == '.' || IsWindowsReservedName(part))
         {
             return false;
         }
@@ -115,12 +151,20 @@ bool ZipReader::Open(const std::filesystem::path & path, std::string & error)
         error = "zip64 archives are not supported";
         return false;
     }
+    if (count > kMaxEntries)
+    {
+        error = "zip archive has too many entries";
+        return false;
+    }
     std::vector<uint8_t> directory(directorySize);
     if (!Seek(directoryOffset) || std::fread(directory.data(), 1, directory.size(), m_file) != directory.size())
     {
         error = "cannot read the archive";
         return false;
     }
+    std::unordered_set<uint32_t> localOffsets;
+    std::unordered_set<std::string> seenPaths;
+    uint64_t totalExpanded = 0;
     size_t at = 0;
     for (uint16_t i = 0; i < count; i++)
     {
@@ -131,6 +175,7 @@ bool ZipReader::Open(const std::filesystem::path & path, std::string & error)
         }
         const uint8_t * h = &directory[at];
         const uint16_t flags = U16(h + 8), nameLength = U16(h + 28), extraLength = U16(h + 30), commentLength = U16(h + 32);
+        const uint32_t externalAttr = U32(h + 38);
         if (at + kCentralSize + nameLength > directory.size())
         {
             error = "zip directory damaged";
@@ -158,9 +203,41 @@ bool ZipReader::Open(const std::filesystem::path & path, std::string & error)
         {
             entry.name.pop_back();
         }
+        const uint32_t modeType = (externalAttr >> 16) & 0170000u;
+        if (modeType != 0 && modeType != (entry.directory ? 0040000u : 0100000u))
+        {
+            error = "unsupported file type in the archive: " + entry.name;
+            return false;
+        }
+        if (entry.directory && entry.size != 0)
+        {
+            error = "zip directory entry has data: " + entry.name;
+            return false;
+        }
+        if (!entry.directory && entry.method == 0 && entry.compressedSize != entry.size)
+        {
+            error = "stored zip entry size mismatch: " + entry.name;
+            return false;
+        }
+        if (!localOffsets.insert(static_cast<uint32_t>(entry.localHeader)).second)
+        {
+            error = "duplicate zip entry offset";
+            return false;
+        }
+        if (entry.size > kMaxExpandedBytes - totalExpanded)
+        {
+            error = "zip archive expands beyond the size limit";
+            return false;
+        }
+        totalExpanded += entry.size;
         if (!entry.name.empty() && !SafeEntryName(entry.name))
         {
             error = "unsafe path in the archive: " + entry.name;
+            return false;
+        }
+        if (!entry.name.empty() && !seenPaths.insert(AsciiLower(entry.name)).second)
+        {
+            error = "conflicting path in the archive: " + entry.name;
             return false;
         }
         if (!entry.directory && entry.method != 0 && entry.method != 8)

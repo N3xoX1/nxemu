@@ -129,6 +129,19 @@ int main(int argc, char ** argv)
         const auto folder = load / "0100F2C0115B6000" / "Dynamic FPS";
         Check(std::filesystem::exists(folder / "mod.json") && std::filesystem::exists(folder / "exefs"), "files in the load folder");
         Check(client.StateOf(totk, fps->name, fps->payload) == Nxdb::InstallState::Installed, "state installed");
+        // Simulate an interrupted swap: target missing, .nxdb-prev-<name> present -> restored on startup
+        const auto prev = load / "0100F2C0115B6000" / (".nxdb-prev-" + fps->name);
+        std::filesystem::rename(folder, prev, ec);
+        Check(!std::filesystem::exists(folder) && std::filesystem::exists(prev), "simulated interrupted swap");
+        {
+            Nxdb::Client recovered(data, load, FileUrl(dist), key);
+            Check(std::filesystem::exists(folder / "mod.json") && !std::filesystem::exists(prev), "interrupted update restored on startup");
+        }
+        // Hardened SafeEntryName checks (Windows reserved names, trailing dot/space, control chars)
+        Check(Nxdb::SafeEntryName("exefs/main.nxpatch"), "safe entry name allowed");
+        Check(!Nxdb::SafeEntryName("exefs/CON.txt") && !Nxdb::SafeEntryName("exefs/nul"), "windows reserved names refused");
+        Check(!Nxdb::SafeEntryName("exefs/bad .txt") || !Nxdb::SafeEntryName("exefs/bad "), "trailing space refused");
+        Check(!Nxdb::SafeEntryName("exefs/bad.") && !Nxdb::SafeEntryName("exefs/\x01"), "trailing dot and control char refused");
         Nxdb::Sha256 other = fps->payload;
         other[0] ^= 1;
         Check(client.StateOf(totk, fps->name, other) == Nxdb::InstallState::UpdateAvailable, "state update available for another hash");

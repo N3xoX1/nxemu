@@ -117,7 +117,7 @@ std::string RowTail(const std::string & category, bool incompatible, const std::
 } // namespace
 
 GameDetailsPanel::GameDetailsPanel(Rml::Element * panel, std::function<void(size_t)> onToggleAddOn, SetParamCallback onSetParam,
-                                   std::function<void(size_t)> onNxdbInstall) :
+                                   std::function<void(size_t)> onNxdbInstall, std::function<void()> onOpenMods) :
     m_panel(panel)
 {
     UiEvents::Listen(m_panel->GetElementById("details-id"), "click", [this](Rml::Event & event) {
@@ -129,29 +129,14 @@ GameDetailsPanel::GameDetailsPanel(Rml::Element * panel, std::function<void(size
         m_idCopiedUntil = SDL_GetTicks() + kCopiedMs;
         event.GetCurrentElement()->SetClass("copied", true);
     });
-    // The main page and the mods page hold the same rows: one handler for both
-    auto click = [this, onToggleAddOn = std::move(onToggleAddOn), onSetParam, onNxdbInstall = std::move(onNxdbInstall)](Rml::Event & event) {
+    auto click = [onToggleAddOn = std::move(onToggleAddOn), onSetParam, onNxdbInstall = std::move(onNxdbInstall), onOpenMods = std::move(onOpenMods)](Rml::Event & event) {
         Rml::Element * target = event.GetTargetElement();
         if (UiEvents::ClosestWithClass(target, "all-mods") != nullptr)
         {
-            ShowModsPage(true);
-            return;
-        }
-        if (UiEvents::ClosestWithClass(target, "mods-page-back") != nullptr)
-        {
-            ShowModsPage(false);
-            return;
-        }
-        if (UiEvents::ClosestWithClass(target, "compat-chip") != nullptr)
-        {
-            m_compatOnly = !m_compatOnly;
-            ApplyFilter();
-            return;
-        }
-        if (Rml::Element * chip = UiEvents::ClosestWithClass(target, "kind-chip"); chip != nullptr)
-        {
-            m_kindFilter = chip->GetAttribute<Rml::String>("data-kind", "");
-            ApplyFilter();
+            if (onOpenMods)
+            {
+                onOpenMods();
+            }
             return;
         }
         if (Rml::Element * button = UiEvents::ClosestWithClass(target, "nxdb-install"); button != nullptr)
@@ -172,13 +157,6 @@ GameDetailsPanel::GameDetailsPanel(Rml::Element * panel, std::function<void(size
             }
             return;
         }
-        if (Rml::Element * group = UiEvents::ClosestWithClass(target, "mod-group"); group != nullptr && group->IsClassSet("collapsible"))
-        {
-            // Only the class changes: the rows stay as they are while this event runs
-            m_fixesOpen = !m_fixesOpen;
-            group->SetClass("open", m_fixesOpen);
-            return;
-        }
         if (Rml::Element * choice = UiEvents::ClosestWithClass(target, "param-choice"); choice != nullptr)
         {
             const int index = !choice->IsClassSet("locked") && !choice->IsClassSet("selected") ? choice->GetAttribute<int>("data-addon", -1) : -1;
@@ -196,14 +174,8 @@ GameDetailsPanel::GameDetailsPanel(Rml::Element * panel, std::function<void(size
             onToggleAddOn(static_cast<size_t>(index));
         }
     };
-    auto change = [this, onSetParam](Rml::Event & event) {
+    auto change = [onSetParam](Rml::Event & event) {
         Rml::Element * select = event.GetTargetElement();
-        if (select != nullptr && select->IsClassSet("mods-search"))
-        {
-            m_search = Lowered(event.GetParameter<Rml::String>("value", ""));
-            ApplyFilter();
-            return;
-        }
         if (select == nullptr || !select->IsClassSet("param-select"))
         {
             return;
@@ -215,29 +187,9 @@ GameDetailsPanel::GameDetailsPanel(Rml::Element * panel, std::function<void(size
             onSetParam(static_cast<size_t>(index), select->GetAttribute<Rml::String>("data-param", ""), value);
         }
     };
-    for (const char * id : {"details-addons", "details-mods-page"})
-    {
-        Rml::Element * page = m_panel->GetElementById(id);
-        UiEvents::Listen(page, "click", click);
-        UiEvents::Listen(page, "change", change);
-    }
-}
-
-void GameDetailsPanel::ShowModsPage(bool shown)
-{
-    if (shown == m_modsPage)
-    {
-        return;
-    }
-    // The main page comes back where it was left; the mods page always opens at its top
-    if (shown)
-    {
-        m_mainScrollTop = m_panel->GetScrollTop();
-    }
-    m_modsPage = shown;
-    m_panel->SetClass("back", !shown);
-    m_panel->SetClass("mods-page", shown);
-    m_panel->SetScrollTop(shown ? 0.0f : m_mainScrollTop);
+    Rml::Element * addons = m_panel->GetElementById("details-addons");
+    UiEvents::Listen(addons, "click", click);
+    UiEvents::Listen(addons, "change", change);
 }
 
 std::string GameDetailsPanel::ModRow(const GameAddOn & addOn, size_t index, bool locked, const NxdbRow * update, size_t updateIndex) const
@@ -331,7 +283,6 @@ void GameDetailsPanel::ShowGame(const std::string & title, const std::string & i
     {
         titleElement->SetAttribute("title", title); // one line in the header, the whole title on hover
     }
-    SetRml("mods-page-game", Encoded(title));
     if (Rml::Element * icon = m_panel->GetElementById("details-icon"))
     {
         if (iconSource.empty())
@@ -388,30 +339,6 @@ void GameDetailsPanel::ShowGame(const std::string & title, const std::string & i
     }
 }
 
-std::string GameDetailsPanel::NxdbRowRml(const NxdbRow & row, size_t i, bool locked) const
-{
-    const bool incompatible = !row.versions.empty() && !row.compatible;
-    const std::string madeFor = row.versions.empty() ? Tr("Game version not stated by the author")
-                                : row.compatible     ? Tr("Made for your version") + " (" + row.versions + ")"
-                                                     : Tr("Made for") + " " + row.versions;
-    std::string rml = "<div class=\"nxdb-row" + std::string(row.highlight ? " highlight" : "") + (incompatible ? " incompatible" : "") + "\"" + FilterData(row.category, row.name, incompatible) +
-                      "><div class=\"mod-main\"><div class=\"mod-line\"><div class=\"addon-name\">" + Encoded(row.name) + "</div>";
-    if (!row.languages.empty())
-    {
-        rml += "<div class=\"mod-badge lang\">" + Encoded(row.languages) + "</div>";
-    }
-    rml += RowTail(row.category, incompatible, madeFor, {row.description, madeFor, row.facts}, row.homepage) + "</div>";
-    if (!row.description.empty())
-    {
-        rml += "<div class=\"mod-short\">" + Encoded(row.description) + "</div>";
-    }
-    if (!row.error.empty())
-    {
-        rml += "<div class=\"nxdb-error\">" + Encoded(row.error) + "</div>";
-    }
-    return rml + "</div>" + NxdbAction(row, i, locked) + "</div>";
-}
-
 std::string GameDetailsPanel::NxdbAction(const NxdbRow & row, size_t i, bool locked) const
 {
     std::string rml;
@@ -436,56 +363,6 @@ std::string GameDetailsPanel::NxdbAction(const NxdbRow & row, size_t i, bool loc
     return rml;
 }
 
-void GameDetailsPanel::ApplyFilter()
-{
-    Rml::Element * addons = m_panel->GetElementById("details-mods-list");
-    if (addons == nullptr)
-    {
-        return;
-    }
-    addons->SetClass("filtering", !m_kindFilter.empty() || !m_search.empty() || m_compatOnly);
-    Rml::ElementList elements;
-    addons->GetElementsByClassName(elements, "kind-chip");
-    for (Rml::Element * chip : elements)
-    {
-        chip->SetClass("selected", chip->GetAttribute<Rml::String>("data-kind", "") == m_kindFilter);
-    }
-    elements.clear();
-    addons->GetElementsByClassName(elements, "compat-chip");
-    for (Rml::Element * chip : elements)
-    {
-        chip->SetClass("selected", m_compatOnly);
-    }
-    // Each group counts the rows left shown, and goes away with none
-    elements.clear();
-    addons->GetElementsByClassName(elements, "mod-group");
-    for (Rml::Element * group : elements)
-    {
-        Rml::Element * items = group->GetNextSibling();
-        if (items == nullptr || !items->IsClassSet("mod-group-items"))
-        {
-            continue;
-        }
-        int shown = 0;
-        for (int index = 0; index < items->GetNumChildren(); index++)
-        {
-            Rml::Element * row = items->GetChild(index);
-            const bool kind = m_kindFilter.empty() || row->GetAttribute<Rml::String>("data-kind", "") == m_kindFilter;
-            const bool text = m_search.empty() || row->GetAttribute<Rml::String>("data-name", "").find(m_search) != Rml::String::npos;
-            const bool compat = !m_compatOnly || !row->HasAttribute("data-incompatible");
-            row->SetClass("filtered", !(kind && text && compat));
-            shown += kind && text && compat ? 1 : 0;
-        }
-        group->SetClass("empty", shown == 0);
-        Rml::ElementList counts;
-        group->GetElementsByClassName(counts, "mod-group-count");
-        if (!counts.empty())
-        {
-            counts.front()->SetInnerRML(std::to_string(shown));
-        }
-    }
-}
-
 void GameDetailsPanel::ShowDetails(const GameDetails * details, bool locked, bool canConfigure, const NxdbView & nxdb)
 {
     m_details = details;
@@ -497,10 +374,7 @@ void GameDetailsPanel::ShowDetails(const GameDetails * details, bool locked, boo
     if (!known)
     {
         m_addonsRml.clear();
-        m_pageRml.clear();
         SetRml("details-addons", {});
-        SetRml("details-mods-list", {});
-        ShowModsPage(false);
         SetRml("details-extra-badges", {});
         return;
     }
@@ -512,11 +386,6 @@ void GameDetailsPanel::ShowDetails(const GameDetails * details, bool locked, boo
     if (!sameGame)
     {
         m_shownPath = details->path;
-        ShowModsPage(false);
-        m_fixesOpen = false;
-        m_kindFilter.clear();
-        m_search.clear();
-        m_compatOnly = false;
         m_panel->SetScrollTop(0.0f);
     }
     std::string rml;
@@ -587,14 +456,8 @@ void GameDetailsPanel::ShowDetails(const GameDetails * details, bool locked, boo
         const int update = updateOf[i];
         return ModRow(details->addOns[i], i, locked, update >= 0 ? &nxdb.rows[update] : nullptr, update >= 0 ? static_cast<size_t>(update) : 0);
     };
-    std::string active, available, fixes;
+    std::string active;
     size_t activeCount = 0, availableCount = 0, fixCount = 0;
-    size_t kindCount[3] = {}; // mod, cheat, patch
-    size_t incompatibleCount = 0;
-    auto countKind = [&kindCount](const std::string & category) {
-        const std::string kind = FilterKind(category);
-        kindCount[kind == "cheat" ? 1 : kind == "patch" ? 2 : 0]++;
-    };
     for (size_t i = 0; i < details->addOns.size(); i++)
     {
         const GameAddOn & addOn = details->addOns[i];
@@ -602,28 +465,25 @@ void GameDetailsPanel::ShowDetails(const GameDetails * details, bool locked, boo
         {
             continue;
         }
-        countKind(addOn.category);
-        incompatibleCount += addOn.versionWarning.empty() ? 0 : 1;
         if (addOn.fix)
         {
-            fixes += modRow(i);
             fixCount++;
+        }
+        else if (addOn.enabled)
+        {
+            active += modRow(i);
+            activeCount++;
         }
         else
         {
-            (addOn.enabled ? active : available) += modRow(i);
-            (addOn.enabled ? activeCount : availableCount)++;
+            availableCount++;
         }
     }
-    // The catalog's entries not installed yet sit with the mods that are off; the installed ones are already listed
     for (size_t i = 0; i < nxdb.rows.size(); i++)
     {
         if (nxdb.rows[i].action != NxdbRow::Action::Installed && !onModRow[i])
         {
-            available += NxdbRowRml(nxdb.rows[i], i, locked);
             availableCount++;
-            countKind(nxdb.rows[i].category);
-            incompatibleCount += !nxdb.rows[i].versions.empty() && !nxdb.rows[i].compatible ? 1 : 0;
         }
     }
     const size_t total = activeCount + availableCount + fixCount;
@@ -637,117 +497,26 @@ void GameDetailsPanel::ShowDetails(const GameDetails * details, bool locked, boo
     {
         summary += "<div class=\"mods-pill\"><div>" + Encoded(TrCount("%n available", "%n available", availableCount)) + "</div></div>";
     }
-    std::string page;
-    if (total != 0)
+    rml += "<div class=\"mods-head\"><div class=\"mods-head-icon\"><img src=\"images/layers.png\"/></div><div class=\"mods-head-title\">" +
+           Encoded(Tr("Mods & cheats")) + "</div>" + summary + "</div>";
+    if (activeCount != 0)
     {
-        rml += "<div class=\"mods-head\"><div class=\"mods-head-icon\"><img src=\"images/layers.png\"/></div><div class=\"mods-head-title\">" +
-               Encoded(Tr("Mods & cheats")) + "</div>" + summary + "</div>";
-        if (activeCount != 0)
-        {
-            rml += "<div class=\"mod-group-items shown\">" + active + "</div>";
-        }
-        rml += "<div class=\"all-mods\"><img class=\"all-mods-icon\" src=\"images/view-list.png\"/><div class=\"all-mods-label\">" +
-               Encoded(Tr("Show all mods")) + " <span>(" + std::to_string(total) + ")</span></div><img class=\"all-mods-arrow\" src=\"images/chevron-down.png\"/></div>";
+        rml += "<div class=\"mod-group-items shown\">" + active + "</div>";
+    }
+    rml += "<div class=\"all-mods\"><img class=\"all-mods-icon\" src=\"images/view-list.png\"/><div class=\"all-mods-label\">" +
+           Encoded(total != 0 ? Tr("Mods & cheats") : Tr("Browse mods & cheats")) +
+           (total != 0 ? " <span>(" + std::to_string(total) + ")</span>" : std::string()) +
+           "</div><img class=\"all-mods-arrow\" src=\"images/chevron-down.png\"/></div>";
 
-        const size_t kinds = (kindCount[0] != 0) + (kindCount[1] != 0) + (kindCount[2] != 0);
-        if (kinds > 1 || total >= SearchShownFrom || incompatibleCount != 0)
-        {
-            page += "<div class=\"mods-tools\">";
-            if (kinds > 1)
-            {
-                page += "<div class=\"kind-chip\" data-kind=\"\">" + Encoded(Tr("All")) + " <span>" + std::to_string(total) + "</span></div>";
-                const char * kindNames[3] = {"mod", "cheat", "patch"};
-                const std::string kindLabels[3] = {Tr("Mods"), Tr("Cheats"), Tr("Patches")};
-                for (size_t k = 0; k < 3; k++)
-                {
-                    if (kindCount[k] != 0)
-                    {
-                        page += "<div class=\"kind-chip\" data-kind=\"" + std::string(kindNames[k]) + "\">" + Encoded(kindLabels[k]) + " <span>" +
-                                std::to_string(kindCount[k]) + "</span></div>";
-                    }
-                }
-            }
-            if (incompatibleCount != 0)
-            {
-                page += "<div class=\"compat-chip\" title=\"" + Encoded(Tr("Hide what is made for other versions of the game")) + "\">" +
-                        Encoded(Tr("My version")) + "</div>";
-            }
-            if (total >= SearchShownFrom)
-            {
-                page += "<div class=\"mods-search-field\"><img src=\"images/search.png\"/><input type=\"text\" class=\"mods-search\" placeholder=\"" +
-                        Encoded(Tr("Search")) + "\"/></div>";
-            }
-            page += "</div>";
-        }
-        if (activeCount != 0)
-        {
-            page += "<div class=\"mod-group\"><div class=\"mod-group-title\">" + Encoded(Tr("Active")) + "</div><div class=\"mod-group-count\">" +
-                    std::to_string(activeCount) + "</div></div><div class=\"mod-group-items shown\">" + active + "</div>";
-        }
-        if (availableCount != 0)
-        {
-            page += "<div class=\"mod-group\"><div class=\"mod-group-title\">" + Encoded(Tr("Available")) + "</div><div class=\"mod-group-count\">" +
-                    std::to_string(availableCount) + "</div></div><div class=\"mod-group-items shown\">" + available + "</div>";
-        }
-        if (fixCount != 0)
-        {
-            page += "<div class=\"mod-group collapsible fixes\" title=\"" + Encoded(Tr("Patches for bugs of the game, installed and turned on by NXEmu")) +
-                    "\"><img class=\"mod-group-arrow\" src=\"images/chevron-down.png\"/><div class=\"mod-group-title\">" + Encoded(Tr("Game fixes")) +
-                    "</div><div class=\"mod-group-count\">" + std::to_string(fixCount) + "</div></div>";
-            page += "<div class=\"mod-group-items\">" + fixes + "</div>";
-        }
-    }
-    else if (m_modsPage)
-    {
-        ShowModsPage(false); // nothing left to list
-    }
     if (!nxdb.status.empty())
     {
         rml += "<div class=\"nxdb-error\">" + Encoded(nxdb.status) + "</div>";
-        page += "<div class=\"nxdb-error\">" + Encoded(nxdb.status) + "</div>";
     }
-    if (rml.empty())
-    {
-        rml = "<div class=\"details-note\">" + Encoded(Tr("No update, DLC or mod found for this game.")) + "</div>";
-    }
-    SetRml("mods-page-summary", summary);
-    // Compared without UI-only state (folded groups, search input value) so toggling a group or typing never triggers
-    // a full DOM rebuild; when a real rebuild happens for the same game, the scroll position stays
     const float scrollTop = sameGame ? m_panel->GetScrollTop() : 0.0f;
-    bool rebuilt = false;
     if (rml != m_addonsRml)
     {
         m_addonsRml = rml;
         SetRml("details-addons", rml);
-        rebuilt = true;
-    }
-    if (page != m_pageRml)
-    {
-        m_pageRml = page;
-        if (Rml::Element * list = m_panel->GetElementById("details-mods-list"))
-        {
-            list->SetInnerRML(page);
-            Rml::ElementList groups;
-            list->GetElementsByClassName(groups, "collapsible");
-            for (Rml::Element * group : groups)
-            {
-                group->SetClass("open", m_fixesOpen);
-            }
-            if (!m_search.empty())
-            {
-                Rml::ElementList inputs;
-                list->GetElementsByClassName(inputs, "mods-search");
-                if (!inputs.empty())
-                {
-                    inputs.front()->SetAttribute("value", m_search);
-                }
-            }
-        }
-        ApplyFilter();
-        rebuilt = true;
-    }
-    if (rebuilt)
-    {
         m_panel->SetScrollTop(scrollTop);
     }
 }

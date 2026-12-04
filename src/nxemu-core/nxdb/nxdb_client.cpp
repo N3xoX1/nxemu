@@ -101,8 +101,7 @@ HttpResponse Fetch(const std::string & url, const std::string & etag, uint64_t l
 
 bool SafeName(const std::string & name)
 {
-    return !name.empty() && name.size() < 128 && name.find_first_of("/\\:*?\"<>|") == std::string::npos && name != "." && name != ".." &&
-           name.back() != ' ' && name.back() != '.';
+    return !name.empty() && name.size() < 128 && name.find('/') == std::string::npos && SafeEntryName(name);
 }
 
 bool IsModFolder(const std::string & top)
@@ -152,6 +151,7 @@ Client::Client(std::filesystem::path dataDir, std::filesystem::path loadDir, std
     m_publicKey(publicKey)
 {
     LoadRegistry();
+    RestoreInterruptedUpdates();
 }
 
 std::string Client::ShaderPackFileName(uint64_t title, const ShaderPack & pack)
@@ -613,9 +613,11 @@ bool Client::Install(uint64_t title, const std::string & name, const Sha256 & sh
 {
     const std::string key = TitleText(title) + "/" + name;
     const std::filesystem::path target = ModDir(title, name);
-    std::filesystem::path staging = target.parent_path() / Utf8Path(".nxdb-" + name);
+    const std::filesystem::path staging = target.parent_path() / Utf8Path(".nxdb-stage-" + name);
+    const std::filesystem::path backup = target.parent_path() / Utf8Path(".nxdb-prev-" + name);
     std::error_code ec;
-    if (std::filesystem::exists(target, ec) && LocallyModified(target, key))
+    const bool hadTarget = std::filesystem::exists(target, ec);
+    if (hadTarget && LocallyModified(target, key))
     {
         error = "a mod folder named \"" + name + "\" exists and was not installed by NXDB, or was changed: remove it first";
         return false;
@@ -626,6 +628,7 @@ bool Client::Install(uint64_t title, const std::string & name, const Sha256 & sh
         return false;
     }
     std::filesystem::remove_all(staging, ec);
+    std::filesystem::create_directories(target.parent_path(), ec);
     const std::string prefix = root.empty() ? std::string() : root + "/";
     size_t extracted = 0;
     for (const ZipEntry & entry : archive.empty() ? std::vector<ZipEntry>{} : zip.Entries())
@@ -667,13 +670,35 @@ bool Client::Install(uint64_t title, const std::string & name, const Sha256 & sh
         error = "the archive holds no mod files under \"" + root + "\"";
         return false;
     }
-    std::filesystem::remove_all(target, ec);
+    // Transactional swap: move the previous copy aside before placing the new one, and roll back if the swap fails.
+    std::filesystem::remove_all(backup, ec);
+    bool backedUp = false;
+    if (hadTarget)
+    {
+        std::filesystem::rename(target, backup, ec);
+        if (ec)
+        {
+            std::filesystem::remove_all(staging, ec);
+            error = "cannot replace the existing mod folder";
+            return false;
+        }
+        backedUp = true;
+    }
     std::filesystem::rename(staging, target, ec);
     if (ec)
     {
+        if (backedUp)
+        {
+            std::error_code rollbackEc;
+            std::filesystem::rename(backup, target, rollbackEc);
+        }
         std::filesystem::remove_all(staging, ec);
         error = "cannot move the mod into place";
         return false;
+    }
+    if (backedUp)
+    {
+        std::filesystem::remove_all(backup, ec);
     }
     std::lock_guard lock(m_mutex);
     m_installed[key] = Installed{ToHex(sha256), source, ListFiles(target)};
@@ -786,6 +811,33 @@ bool Client::Uninstall(uint64_t title, const std::string & name, std::string & e
     m_installed.erase(key);
     SaveRegistry();
     return true;
+}
+
+void Client::RestoreInterruptedUpdates()
+{
+    std::lock_guard lock(m_mutex);
+    std::error_code ec;
+    for (const auto & [key, _] : m_installed)
+    {
+        const size_t slash = key.find('/');
+        if (slash == std::string::npos)
+        {
+            continue;
+        }
+        const std::filesystem::path titleDir = m_loadDir / Utf8Path(key.substr(0, slash));
+        const std::string name = key.substr(slash + 1);
+        const std::filesystem::path target = titleDir / Utf8Path(name);
+        const std::filesystem::path backup = titleDir / Utf8Path(".nxdb-prev-" + name);
+        const std::filesystem::path staging = titleDir / Utf8Path(".nxdb-stage-" + name);
+        if (!std::filesystem::exists(target, ec) && std::filesystem::exists(backup, ec))
+        {
+            std::filesystem::rename(backup, target, ec);
+        }
+        if (std::filesystem::exists(staging, ec))
+        {
+            std::filesystem::remove_all(staging, ec);
+        }
+    }
 }
 
 void Client::LoadRegistry()
