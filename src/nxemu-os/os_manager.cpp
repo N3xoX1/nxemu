@@ -897,3 +897,13 @@ void OSManager::SetFrameStepAddress(uint64_t address)
 {
     m_coreSystem.FrameStep().AddAddress(m_coreSystem.ApplicationMemory(), address);
 }
+
+void OSManager::SetPatchPresentRate(uint32_t hz)
+{
+    m_coreSystem.FrameStep().SetPresentRate(hz);
+}
+
+void OSManager::SetPatchPageValue(uint32_t offset, uint32_t value)
+{
+    m_coreSystem.FrameStep().SetPageValue(m_coreSystem.ApplicationMemory(), offset, value);
+}

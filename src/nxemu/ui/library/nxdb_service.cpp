@@ -1,0 +1,346 @@
+#include "nxdb_service.h"
+#include <algorithm>
+#include <ctime>
+#include <yuzu_common/fs/path_util.h>
+#include <yuzu_common/logging/log.h>
+
+namespace
+{
+constexpr int64_t kCheckInterval = 24 * 60 * 60;
+constexpr uint64_t kShaderBudget = 200ull * 1024 * 1024;
+
+std::string Key(uint64_t title, const std::string & name)
+{
+    return std::to_string(title) + "/" + name;
+}
+}
+
+NxdbService::NxdbService() :
+    m_client(Common::FS::GetYuzuPath(Common::FS::YuzuPath::YuzuDir), Common::FS::GetYuzuPath(Common::FS::YuzuPath::LoadDir), Nxdb::DefaultUrl(),
+             Nxdb::PublicKey())
+{
+    m_thread = std::thread([this] { Run(); });
+    Queue([this] {
+        std::string error;
+        if (m_client.LoadLocal(error))
+        {
+            Changed();
+        }
+        if (std::time(nullptr) - m_client.LastCheck() < kCheckInterval)
+        {
+            return;
+        }
+        const Nxdb::UpdateResult result = m_client.Update(error);
+        if (result == Nxdb::UpdateResult::Updated)
+        {
+            LOG_INFO(Frontend, "NXDB updated to revision {}", m_client.Revision());
+            SyncShaders();
+        }
+        else if (result != Nxdb::UpdateResult::UpToDate)
+        {
+            LOG_WARNING(Frontend, "NXDB update: {}", error);
+        }
+        std::lock_guard lock(m_mutex);
+        m_status = result == Nxdb::UpdateResult::Offline ? error : result == Nxdb::UpdateResult::Refused ? error : std::string();
+        m_changed = true;
+    });
+}
+
+NxdbService::~NxdbService()
+{
+    {
+        std::lock_guard lock(m_mutex);
+        m_stop = true;
+        m_jobs.clear();
+    }
+    m_wake.notify_all();
+    if (m_thread.joinable())
+    {
+        m_thread.join();
+    }
+    if (m_launchFetch.joinable())
+    {
+        m_launchFetch.join();
+    }
+}
+
+bool NxdbService::FetchShaderPackNow(uint64_t title, const std::string & version)
+{
+    if (!m_client.ShaderPackMissing(title, version))
+    {
+        return false;
+    }
+    std::lock_guard lock(m_mutex);
+    if (m_launchFetching)
+    {
+        return true;
+    }
+    if (m_launchFetch.joinable())
+    {
+        m_launchFetch.join(); // the previous one has finished
+    }
+    m_launchFetching = true;
+    m_launchFetch = std::thread([this, title, version] {
+        std::string error;
+        const int written = m_client.SyncShaderPacks({{title, version}}, kShaderBudget, error);
+        if (written > 0)
+        {
+            LOG_INFO(Frontend, "NXDB: shader pack of {:016X} downloaded before the game started", title);
+        }
+        else if (!error.empty())
+        {
+            LOG_WARNING(Frontend, "NXDB: shader pack of {:016X}: {}", title, error);
+        }
+        std::lock_guard done(m_mutex);
+        m_launchFetching = false;
+        m_changed = true;
+    });
+    return true;
+}
+
+bool NxdbService::FetchingShaderPack() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_launchFetching;
+}
+
+void NxdbService::Queue(std::function<void()> job)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        m_jobs.push_back(std::move(job));
+    }
+    m_wake.notify_one();
+}
+
+void NxdbService::Run()
+{
+    for (;;)
+    {
+        std::function<void()> job;
+        {
+            std::unique_lock lock(m_mutex);
+            m_wake.wait(lock, [this] { return m_stop || !m_jobs.empty(); });
+            if (m_stop)
+            {
+                return;
+            }
+            job = std::move(m_jobs.front());
+            m_jobs.pop_front();
+        }
+        job();
+    }
+}
+
+void NxdbService::Changed()
+{
+    std::lock_guard lock(m_mutex);
+    m_changed = true;
+}
+
+bool NxdbService::TakeChanged()
+{
+    std::lock_guard lock(m_mutex);
+    return std::exchange(m_changed, false);
+}
+
+uint64_t NxdbService::TakeInstalledTitle()
+{
+    std::lock_guard lock(m_mutex);
+    return std::exchange(m_installedTitle, 0);
+}
+
+std::shared_ptr<const Nxdb::Database> NxdbService::Database() const
+{
+    return m_client.Current();
+}
+
+Nxdb::InstallState NxdbService::StateOf(uint64_t title, const std::string & name, const Nxdb::Sha256 & sha256) const
+{
+    return m_client.StateOf(title, name, sha256);
+}
+
+bool NxdbService::Installing(uint64_t title, const std::string & name, Progress & progress) const
+{
+    std::lock_guard lock(m_mutex);
+    const auto it = std::find_if(m_installing.begin(), m_installing.end(), [&](const Progress & p) { return p.title == title && p.name == name; });
+    if (it == m_installing.end())
+    {
+        return false;
+    }
+    progress = *it;
+    return true;
+}
+
+std::string NxdbService::Error(uint64_t title, const std::string & name) const
+{
+    std::lock_guard lock(m_mutex);
+    const auto it = m_errors.find(Key(title, name));
+    return it == m_errors.end() ? std::string() : it->second;
+}
+
+std::string NxdbService::Status() const
+{
+    std::lock_guard lock(m_mutex);
+    return m_status;
+}
+
+void NxdbService::SetLibrary(std::vector<std::pair<uint64_t, std::string>> games)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        if (games == m_library)
+        {
+            return;
+        }
+        m_library = std::move(games);
+    }
+    Queue([this] { SyncShaders(); });
+}
+
+void NxdbService::SyncShaders()
+{
+    std::vector<std::pair<uint64_t, std::string>> games;
+    {
+        std::lock_guard lock(m_mutex);
+        games = m_library;
+    }
+    if (games.empty() || !m_client.Current())
+    {
+        return;
+    }
+    SyncFixes(games);
+    std::string error;
+    const int written = m_client.SyncShaderPacks(games, kShaderBudget, error);
+    if (written > 0)
+    {
+        LOG_INFO(Frontend, "NXDB: {} shader pack(s) downloaded", written);
+    }
+    if (!error.empty())
+    {
+        LOG_WARNING(Frontend, "NXDB shader packs: {}", error);
+    }
+}
+
+// The fixes (mod.json "category": "fix") for the version of each game: installed, and updated, without asking. They
+// are on by default; the user can still turn one off in the add-ons list. A folder of that name NXDB did not install
+// is left alone.
+void NxdbService::SyncFixes(const std::vector<std::pair<uint64_t, std::string>> & games)
+{
+    const auto database = m_client.Current();
+    for (const auto & [title, version] : games)
+    {
+        const Nxdb::Game * game = database ? database->Find(title) : nullptr;
+        if (game == nullptr)
+        {
+            continue;
+        }
+        for (const Nxdb::Mod & mod : game->mods)
+        {
+            const bool forVersion = std::any_of(mod.builds.begin(), mod.builds.end(), [&](const Nxdb::Build & b) { return b.version == version; });
+            const Nxdb::InstallState state = m_client.StateOf(title, mod.name, mod.payload);
+            if (!mod.fix || !forVersion || (state != Nxdb::InstallState::None && state != Nxdb::InstallState::UpdateAvailable))
+            {
+                continue;
+            }
+            std::string error;
+            if (m_client.InstallMod(title, mod, [this](uint64_t, uint64_t) {
+                    std::lock_guard lock(m_mutex);
+                    return !m_stop;
+                }, error))
+            {
+                LOG_INFO(Frontend, "NXDB: fix {} installed for {:016X}", mod.name, title);
+                std::lock_guard lock(m_mutex);
+                m_installedTitle = title;
+                m_changed = true;
+            }
+            else
+            {
+                LOG_WARNING(Frontend, "NXDB: fix {} for {:016X} not installed: {}", mod.name, title, error);
+            }
+        }
+    }
+}
+
+void NxdbService::CheckNow()
+{
+    Queue([this] {
+        std::string error;
+        const Nxdb::UpdateResult result = m_client.Update(error);
+        if (result == Nxdb::UpdateResult::Updated)
+        {
+            SyncShaders();
+        }
+        std::lock_guard lock(m_mutex);
+        m_status = result == Nxdb::UpdateResult::Offline || result == Nxdb::UpdateResult::Refused ? error : std::string();
+        m_changed = true;
+    });
+}
+
+void NxdbService::Install(uint64_t title, const std::string & name, bool external)
+{
+    {
+        std::lock_guard lock(m_mutex);
+        if (std::any_of(m_installing.begin(), m_installing.end(), [&](const Progress & p) { return p.title == title && p.name == name; }))
+        {
+            return;
+        }
+        m_installing.push_back(Progress{title, name, 0, 0});
+        m_errors.erase(Key(title, name));
+        m_changed = true;
+    }
+    Queue([this, title, name, external] {
+        std::string error;
+        bool ok = false;
+        const auto database = m_client.Current();
+        const Nxdb::Game * game = database ? database->Find(title) : nullptr;
+        const auto progress = [&](uint64_t done, uint64_t total) {
+            std::lock_guard lock(m_mutex);
+            for (Progress & p : m_installing)
+            {
+                if (p.title == title && p.name == name)
+                {
+                    // Redraw every percent, not every packet
+                    if (total == 0 || p.done * 100 / total != done * 100 / total)
+                    {
+                        m_changed = true;
+                    }
+                    p.done = done;
+                    p.total = total;
+                }
+            }
+            return !m_stop;
+        };
+        if (game != nullptr && external)
+        {
+            const auto it = std::find_if(game->external.begin(), game->external.end(), [&](const Nxdb::External & e) { return e.name == name; });
+            ok = it != game->external.end() && m_client.InstallExternal(title, *it, progress, error);
+        }
+        else if (game != nullptr)
+        {
+            const auto it = std::find_if(game->mods.begin(), game->mods.end(), [&](const Nxdb::Mod & m) { return m.name == name; });
+            ok = it != game->mods.end() && m_client.InstallMod(title, *it, progress, error);
+        }
+        if (!ok && error.empty())
+        {
+            error = "no longer listed in NXDB";
+        }
+        if (ok)
+        {
+            LOG_INFO(Frontend, "NXDB: installed {} for {:016X}", name, title);
+        }
+        else
+        {
+            LOG_WARNING(Frontend, "NXDB: {} not installed: {}", name, error);
+        }
+        std::lock_guard lock(m_mutex);
+        m_installing.erase(std::remove_if(m_installing.begin(), m_installing.end(), [&](const Progress & p) { return p.title == title && p.name == name; }),
+                           m_installing.end());
+        if (!ok)
+        {
+            m_errors[Key(title, name)] = error;
+        }
+        m_installedTitle = ok ? title : m_installedTitle;
+        m_changed = true;
+    });
+}

@@ -28,6 +28,8 @@
 #include "rom_info.h"
 #include <algorithm>
 #include <atomic>
+#include <mutex>
+#include <optional>
 #include <cctype>
 #include <common/path.h>
 #include <cstdint>
@@ -160,6 +162,10 @@ struct Systemloader::Impl
     GameListCache m_gameListCache;
     uint64_t m_processID;
     uint64_t m_titleID;
+    // The running application's applied patch set bindings, cleared at each start
+    std::mutex m_bindingsMutex;
+    uint64_t m_bindingsProgramId = 0;
+    std::vector<FileSys::PatchSets::Binding> m_bindings;
 };
 
 Systemloader::Systemloader(ISystemModules & modules) :
@@ -281,6 +287,11 @@ bool Systemloader::PrepareRom(const char * fileName, uint64_t program_id, int32_
 
     IOperatingSystem & operatingSystem = impl->m_modules.OperatingSystem();
     operatingSystem.SetApplicationLaunchParameters(program_index, previous_program_index, launch_type);
+    {
+        std::scoped_lock lock{impl->m_bindingsMutex};
+        impl->m_bindingsProgramId = 0;
+        impl->m_bindings.clear();
+    }
 
     const auto [load_result, load_parameters] = app_loader->Load(*this, impl->m_modules);
     if (load_result != LoaderResultStatus::Success)
@@ -707,6 +718,61 @@ void Systemloader::SetDisabledAddons(uint64_t program_id, const char * const * n
         }
     }
     FileSys::SetDisabledAddOns(program_id, impl->m_fsController, std::move(disabled));
+}
+
+namespace
+{
+void ApplyBinding(IOperatingSystem & operatingSystem, const FileSys::PatchSets::Binding & binding, const std::string & value)
+{
+    const std::optional<uint32_t> number = FileSys::PatchSets::BindingValue(binding, value);
+    if (!number)
+    {
+        return;
+    }
+    LOG_INFO(Loader, "Mod {}: {} = {}", binding.mod, binding.param, value);
+    if (binding.kind == FileSys::PatchSets::Binding::Kind::PresentRate)
+    {
+        operatingSystem.SetPatchPresentRate(*number);
+    }
+    else
+    {
+        operatingSystem.SetPatchPageValue(binding.offset, *number);
+    }
+}
+} // namespace
+
+void Systemloader::ApplyPatchBindings(uint64_t program_id, const std::vector<FileSys::PatchSets::Binding> & bindings)
+{
+    std::scoped_lock lock{impl->m_bindingsMutex};
+    impl->m_bindingsProgramId = program_id;
+    for (const FileSys::PatchSets::Binding & binding : bindings)
+    {
+        ApplyBinding(impl->m_modules.OperatingSystem(), binding, binding.value);
+        impl->m_bindings.push_back(binding);
+    }
+}
+
+void Systemloader::SetAddonParameter(uint64_t program_id, const char * mod, const char * param, const char * value)
+{
+    if (mod == nullptr || param == nullptr || value == nullptr || mod[0] == '\0' || param[0] == '\0')
+    {
+        return;
+    }
+    FileSys::SetAddOnParam(program_id, mod, param, value);
+    std::scoped_lock lock{impl->m_bindingsMutex};
+    if (impl->m_bindingsProgramId != program_id)
+    {
+        return;
+    }
+    for (FileSys::PatchSets::Binding & binding : impl->m_bindings)
+    {
+        if (binding.live && binding.mod == mod && binding.param == param && binding.value != value &&
+            FileSys::PatchSets::BindingValue(binding, value).has_value())
+        {
+            binding.value = value;
+            ApplyBinding(impl->m_modules.OperatingSystem(), binding, value);
+        }
+    }
 }
 
 bool Systemloader::IsAddonDisabled(uint64_t program_id, const char * name) const

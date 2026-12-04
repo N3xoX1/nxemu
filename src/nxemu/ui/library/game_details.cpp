@@ -1,6 +1,8 @@
 #include "game_details.h"
+#include "interface_language.h"
 #include "rom_properties.h"
 #include <algorithm>
+#include <common/json.h>
 #include <common/std_string.h>
 #include <filesystem>
 #include <nxemu-module-spec/system_loader.h>
@@ -118,12 +120,112 @@ GameDetails GameDetailsReader::Read(ISystemloader & loader, const std::string & 
     // The details view only needs the copied patch metadata. NX entries hold
     // the archive session and its shared lock until the provider releases them.
     loader.ManualContentProvider().ClearAllEntries();
+    const std::string language = InterfaceLanguage::Code();
     for (const GamePatchInfo & patch : patches)
     {
-        details.addOns.push_back({KindOf(patch.type), patch.key[0] != '\0' ? patch.key : patch.name, patch.name, patch.version, patch.enabled});
+        std::vector<GameAddOnParam> params = GameDetailsReader::ParseParams(patch.params);
+        GameDetailsReader::ApplyParamLabels(params, patch.param_labels, language);
+        GameAddOn addOn{KindOf(patch.type), patch.key[0] != '\0' ? patch.key : patch.name, patch.name, patch.version, patch.enabled, patch.category,
+                        std::move(params), patch.fix};
+        std::string versions(patch.versions, strnlen(patch.versions, sizeof(patch.versions)));
+        for (size_t start = 0; !versions.empty();)
+        {
+            const size_t comma = versions.find(',', start);
+            std::string version = versions.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+            version.erase(0, version.find_first_not_of(' '));
+            if (!version.empty())
+            {
+                addOn.versions.push_back(version);
+            }
+            if (comma == std::string::npos)
+            {
+                break;
+            }
+            start = comma + 1;
+        }
+        details.addOns.push_back(std::move(addOn));
     }
 
     return details;
+}
+
+std::vector<GameAddOnParam> GameDetailsReader::ParseParams(const std::string & text)
+{
+    // "<name>=<value>|<value>,<value>...|<live>;" each
+    std::vector<GameAddOnParam> params;
+    size_t start = 0;
+    for (size_t end; (end = text.find(';', start)) != std::string::npos; start = end + 1)
+    {
+        const std::string entry = text.substr(start, end - start);
+        const size_t equals = entry.find('='), bar = entry.find('|'), last = entry.rfind('|');
+        if (equals == std::string::npos || bar == std::string::npos || last == bar || equals > bar)
+        {
+            continue;
+        }
+        GameAddOnParam param{entry.substr(0, equals), entry.substr(equals + 1, bar - equals - 1), {}, entry.substr(last + 1) == "1"};
+        const std::string list = entry.substr(bar + 1, last - bar - 1);
+        size_t from = 0;
+        for (size_t comma; (comma = list.find(',', from)) != std::string::npos; from = comma + 1)
+        {
+            param.values.push_back(list.substr(from, comma - from));
+        }
+        param.values.push_back(list.substr(from));
+        params.push_back(std::move(param));
+    }
+    return params;
+}
+
+namespace
+{
+// A label: a string, or an object of strings by language code. The language itself ("pt_BR"), its base language
+// ("pt"), then English, then any.
+std::string LabelText(const JsonValue & label, const std::string & language)
+{
+    if (label.isString())
+    {
+        return label.asString();
+    }
+    if (!label.isObject())
+    {
+        return {};
+    }
+    const std::string base = language.substr(0, language.find_first_of("_-"));
+    for (const std::string & code : {language, base, std::string("en")})
+    {
+        if (!code.empty() && label.isMember(code) && label[code].isString())
+        {
+            return label[code].asString();
+        }
+    }
+    for (const std::string & code : label.GetMemberNames())
+    {
+        if (label[code].isString())
+        {
+            return label[code].asString();
+        }
+    }
+    return {};
+}
+} // namespace
+
+void GameDetailsReader::ApplyParamLabels(std::vector<GameAddOnParam> & params, const std::string & json, const std::string & language)
+{
+    JsonValue root;
+    JsonReader reader;
+    if (json.empty() || !reader.Parse(json.data(), json.data() + json.size(), root) || !root.isObject())
+    {
+        return;
+    }
+    for (GameAddOnParam & param : params)
+    {
+        if (!root.isMember(param.name) || !root[param.name].isObject())
+        {
+            continue;
+        }
+        const JsonValue & entry = root[param.name];
+        param.label = LabelText(entry["label"], language);
+        param.unit = entry["unit"].isString() ? entry["unit"].asString() : std::string();
+    }
 }
 
 std::vector<std::string> GameDetailsReader::DisabledAfterToggle(const GameDetails & details, size_t index)

@@ -1119,7 +1119,7 @@ body.compact .games-toolbar .select
 {
     display: none;
     box-sizing: border-box;
-    width: 380dp;
+    width: 410dp;
     margin: 0 0 16dp 8dp;
     padding: 16dp;
     border: 1dp var(--raised);
@@ -1127,6 +1127,7 @@ body.compact .games-toolbar .select
     background-color: var(--chrome);
     font-size: 13dp;
     overflow-y: auto;
+    overflow-x: hidden;
 }
 
 #rom-browser-panel.details-open #games-details
@@ -1348,6 +1349,20 @@ body.compact .games-toolbar .select
     font-size: 11dp;
 }
 
+/* Under the other badges: what NXDB brought for this game (a shader pack) */
+#details-extra-badges
+{
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.details-badge.shader
+{
+    background-color: var(--accent);
+    color: var(--on-accent);
+    font-weight: bold;
+}
+
 .details-buttons
 {
     display: flex;
@@ -1559,6 +1574,406 @@ body.compact .games-toolbar .select
 {
     flex-shrink: 0;
     color: var(--text-muted);
+}
+
+/* Mods, patches and cheats: those that are on, then those that are off, folded under their title. */
+.mod-group
+{
+    display: flex;
+    align-items: center;
+    margin-top: 12dp;
+    color: var(--text-secondary);
+    font-size: 12dp;
+    font-weight: bold;
+}
+
+.mod-group.collapsible
+{
+    cursor: pointer;
+}
+
+.mod-group.collapsible:hover
+{
+    color: var(--text);
+}
+
+.mod-group-arrow
+{
+    width: 12dp;
+    height: 12dp;
+    margin-right: 6dp;
+    image-color: var(--text-muted);
+    transform: rotate(-90deg);
+}
+
+.mod-group.open .mod-group-arrow
+{
+    transform: rotate(0deg);
+}
+
+.mod-group-items
+{
+    display: none;
+}
+
+.mod-group.open + .mod-group-items,
+.mod-group-items.shown
+{
+    display: block;
+}
+
+.mod-group-count
+{
+    margin-left: 6dp;
+    padding: 0 6dp;
+    border-radius: 8dp;
+    background-color: var(--border);
+    color: var(--text-muted);
+    font-size: 10dp;
+    font-weight: normal;
+}
+
+.mod-group.empty,
+.mod-group.empty + .mod-group-items
+{
+    display: none;
+}
+
+/* One line for a mod: its name, a mark when made for another version, its kind and an "i" holding the rest */
+.mod-line .mod-badge
+{
+    margin-left: 6dp;
+}
+
+.mod-flag
+{
+    flex-shrink: 0;
+    width: 14dp;
+    height: 14dp;
+    margin-left: 6dp;
+    border-radius: 7dp;
+    background-color: #e5484d;
+    color: #ffffff;
+    font-size: 10dp;
+    font-weight: bold;
+    line-height: 14dp;
+    text-align: center;
+}
+
+.mod-info
+{
+    flex-shrink: 0;
+    width: 14dp;
+    height: 14dp;
+    margin-left: 6dp;
+    border-radius: 7dp;
+    border: 1dp var(--border-strong);
+    color: var(--text-muted);
+    font-size: 9dp;
+    font-weight: bold;
+    line-height: 13dp;
+    text-align: center;
+}
+
+.mod-info:hover
+{
+    border-color: var(--text-secondary);
+    color: var(--text);
+}
+
+.mod-info.nxdb-link
+{
+    color: var(--accent-text);
+}
+
+.mod-short
+{
+    margin-top: 1dp;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 11dp;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.mod-row
+{
+    display: flex;
+    align-items: flex-start;
+    margin-top: 8dp;
+}
+
+/* Small switches in the details: the rows hold more than a setting does */
+#games-details .switch
+{
+    width: 26dp;
+    height: 14dp;
+    padding: 2dp;
+    border-radius: 7dp;
+}
+
+#games-details .switch-knob
+{
+    width: 10dp;
+    height: 10dp;
+    border-radius: 5dp;
+}
+
+#games-details .switch.on .switch-knob
+{
+    margin-left: 12dp;
+}
+
+.mod-row .switch
+{
+    flex-shrink: 0;
+    margin: 2dp 10dp 0 0;
+}
+
+/* Rows the kind chips or the search leave out; the folded groups open while filtering */
+.mod-row.filtered,
+.nxdb-row.filtered
+{
+    display: none;
+}
+
+#details-mods-list.filtering .mod-group-items
+{
+    display: block;
+}
+
+.mods-summary
+{
+    flex-shrink: 0;
+    margin-left: 8dp;
+    color: var(--text-muted);
+    font-size: 11dp;
+}
+
+.mods-tools
+{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-top: 8dp;
+}
+
+.kind-chip
+{
+    margin: 0 4dp 4dp 0;
+    padding: 2dp 8dp;
+    border-radius: 10dp;
+    border: 1dp var(--border);
+    color: var(--text-secondary);
+    font-size: 11dp;
+    cursor: pointer;
+}
+
+.kind-chip span
+{
+    color: var(--text-muted);
+}
+
+.kind-chip:hover
+{
+    color: var(--text);
+}
+
+.kind-chip.selected
+{
+    border-color: var(--accent);
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.kind-chip.selected span
+{
+    color: var(--on-accent);
+}
+
+/* Only what is made for the version that runs */
+.compat-chip
+{
+    margin: 0 4dp 4dp 4dp;
+    padding: 2dp 8dp;
+    border-radius: 10dp;
+    border: 1dp var(--border);
+    color: var(--text-secondary);
+    font-size: 11dp;
+    cursor: pointer;
+}
+
+.compat-chip:hover
+{
+    color: var(--text);
+}
+
+.compat-chip.selected
+{
+    border-color: #5cc493;
+    background-color: rgba(92, 196, 147, 40);
+    color: #5cc493;
+}
+
+/* On a line of its own, so that a scrollbar coming or going does not move it */
+.mods-search-field
+{
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    width: 100%;
+    height: 24dp;
+    margin: 2dp 0 4dp 0;
+    padding: 0 8dp;
+    border: 1dp var(--border);
+    border-radius: 6dp;
+    background-color: var(--surface);
+}
+
+.mods-search-field img
+{
+    width: 12dp;
+    height: 12dp;
+    margin-right: 6dp;
+    image-color: var(--text-muted);
+}
+
+.mods-search-field input.text
+{
+    flex: 1;
+    min-width: 0;
+    height: 16dp;
+    line-height: 16dp;
+    color: var(--text);
+    font-size: 12dp;
+}
+
+.mods-search-field input.text:placeholder-shown
+{
+    color: var(--text-muted);
+}
+
+.mod-row .switch.locked
+{
+    opacity: 0.4;
+    cursor: default;
+}
+
+.mod-main
+{
+    flex: 1;
+    min-width: 0;
+}
+
+.mod-line
+{
+    display: flex;
+    align-items: center;
+}
+
+.mod-badge
+{
+    flex-shrink: 0;
+    margin-left: 8dp;
+    padding: 1dp 7dp;
+    border-radius: 5dp;
+    background-color: var(--border);
+    color: var(--text-secondary);
+    font-size: 11dp;
+}
+
+.mod-badge.patch
+{
+    background-color: rgba(70, 130, 220, 40);
+    color: #6fa3ec;
+}
+
+.mod-badge.mod
+{
+    background-color: rgba(150, 100, 220, 40);
+    color: #ad86e6;
+}
+
+.mod-badge.cheat
+{
+    background-color: rgba(220, 150, 60, 40);
+    color: #e3a453;
+}
+
+.mod-detail
+{
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 11dp;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.mod-param
+{
+    display: flex;
+    align-items: center;
+    margin-top: 6dp;
+}
+
+.mod-param-name
+{
+    flex-shrink: 0;
+    margin-right: 8dp;
+    color: var(--text-secondary);
+    font-size: 12dp;
+}
+
+.mod-segments
+{
+    flex: 1;
+    display: flex;
+    box-sizing: border-box;
+    max-width: 220dp;
+    padding: 2dp;
+    border: 1dp var(--border);
+    border-radius: 6dp;
+    background-color: var(--surface);
+}
+
+.mod-segments .segment
+{
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 20dp;
+    border-radius: 4dp;
+    color: var(--text-secondary);
+    font-size: 12dp;
+    cursor: pointer;
+}
+
+.mod-segments .segment:hover
+{
+    color: var(--text);
+}
+
+.mod-segments .segment.selected
+{
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.mod-segments.locked
+{
+    opacity: 0.4;
+}
+
+.mod-param .segment.locked
+{
+    cursor: default;
+}
+
+.mod-param select
+{
+    flex: 1;
+    max-width: 220dp;
 }
 
 #games-grid.no-title .rom-title,
@@ -2343,6 +2758,11 @@ body.compact #loading-panel #loading-icon
     line-height: 32dp;
     white-space: nowrap;
     cursor: default;
+}
+
+.loading-continue.shown
+{
+    display: inline-block;
 }
 
 .loading-continue.enabled
@@ -3183,3 +3603,324 @@ body.compact #profile .select-icon
     z-index: 1;
 }
 
+/* NXDB: mods offered for the shown game, installed in one click */
+.mod-badge.translation
+{
+    background-color: rgba(60, 170, 120, 40);
+    color: #5cc493;
+}
+
+.mod-badge.lang
+{
+    background-color: transparent;
+    border: 1dp var(--border);
+    text-transform: uppercase;
+}
+
+/* A catalog entry: no switch until installed, its name lined up with the mods' names */
+.nxdb-row
+{
+    display: flex;
+    align-items: center;
+    margin-top: 8dp;
+}
+
+.nxdb-row.highlight
+{
+    background-color: var(--selection);
+}
+
+.nxdb-compat
+{
+    color: var(--text-muted);
+    font-size: 11dp;
+}
+
+.nxdb-compat.ok
+{
+    color: var(--success);
+}
+
+.nxdb-error
+{
+    color: var(--danger);
+    font-size: 11dp;
+}
+
+.nxdb-link
+{
+    color: var(--accent-text);
+    cursor: pointer;
+}
+
+.nxdb-link:hover
+{
+    text-decoration: underline;
+}
+
+.nxdb-install
+{
+    flex-shrink: 0;
+    margin-left: 10dp;
+    padding: 2dp 10dp;
+    border-radius: 5dp;
+    border: 1dp var(--accent);
+    color: var(--accent-text);
+    font-size: 11dp;
+    cursor: pointer;
+}
+
+.nxdb-install:hover
+{
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.nxdb-install.locked
+{
+    opacity: 0.4;
+    cursor: default;
+}
+
+.nxdb-state
+{
+    flex-shrink: 0;
+    margin-left: 10dp;
+    padding: 3dp 0;
+    color: var(--text-muted);
+    font-size: 12dp;
+}
+
+/* The mods page: slides over the game's page from the right, and back */
+#details-mods-page
+{
+    display: none;
+}
+
+#games-details.has-game.mods-page #details-content
+{
+    display: none;
+}
+
+#games-details.has-game.mods-page #details-mods-page
+{
+    display: block;
+    flex: 0 0 auto;
+    animation: 0.25s cubic-out mods-slide-in;
+}
+
+#games-details.has-game.back #details-content
+{
+    animation: 0.25s cubic-out mods-slide-back;
+}
+
+/* In dp: the page was not laid out yet when its slide starts, so a percentage would be of nothing */
+@keyframes mods-slide-in
+{
+    from { transform: translateX(400dp); }
+    to { transform: translateX(0dp); }
+}
+
+@keyframes mods-slide-back
+{
+    from { transform: translateX(-400dp); }
+    to { transform: translateX(0dp); }
+}
+
+.mods-page-header
+{
+    display: flex;
+    align-items: center;
+    padding-bottom: 12dp;
+    border-bottom: 1dp var(--border);
+}
+
+.mods-page-back
+{
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 28dp;
+    height: 28dp;
+    margin-right: 10dp;
+    border: 1dp var(--border);
+    border-radius: 6dp;
+    background-color: var(--surface);
+    cursor: pointer;
+}
+
+.mods-page-back:hover
+{
+    background-color: var(--hover);
+}
+
+.mods-page-back img
+{
+    width: 14dp;
+    height: 14dp;
+    image-color: var(--text-secondary);
+    transform: rotate(90deg);
+}
+
+.mods-page-titles
+{
+    flex: 1;
+    min-width: 0;
+}
+
+.mods-page-title
+{
+    font-size: 15dp;
+    font-weight: bold;
+}
+
+#mods-page-game
+{
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 11dp;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* Under the mods that are on: the way to the mods page */
+.all-mods
+{
+    display: flex;
+    align-items: center;
+    height: 34dp;
+    margin-top: 12dp;
+    padding: 0 12dp;
+    border: 1dp var(--border);
+    border-radius: 8dp;
+    background-color: var(--surface);
+    cursor: pointer;
+}
+
+.all-mods:hover
+{
+    background-color: var(--hover);
+}
+
+.all-mods-icon
+{
+    width: 15dp;
+    height: 15dp;
+    image-color: var(--text-secondary);
+}
+
+.all-mods-label
+{
+    flex: 1;
+    margin-left: 10dp;
+}
+
+.all-mods-label span
+{
+    color: var(--text-muted);
+}
+
+.all-mods-arrow
+{
+    width: 12dp;
+    height: 12dp;
+    image-color: var(--text-muted);
+    transform: rotate(-90deg);
+}
+
+/* Made for another version of the game: the name in red, the switch greyed */
+.mod-row.incompatible .addon-name,
+.nxdb-row.incompatible .addon-name
+{
+    color: #e5484d;
+}
+
+#games-details .mod-row.incompatible .switch,
+#games-details .mod-row.incompatible .switch.on
+{
+    background-color: var(--border-strong);
+    border-color: var(--border-strong);
+}
+
+#games-details .mod-row.incompatible .switch.on .switch-knob
+{
+    background-color: var(--text-muted);
+}
+
+/* The head of the mods: an icon in a soft accent square, the title, then the counts as pills */
+.mods-head
+{
+    display: flex;
+    align-items: center;
+    margin-top: 20dp;
+    padding-bottom: 8dp;
+    border-bottom: 1dp var(--border);
+}
+
+.mods-head-icon
+{
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 24dp;
+    height: 24dp;
+    margin-right: 9dp;
+    border-radius: 7dp;
+    background-color: var(--accent-soft);
+}
+
+.mods-head-icon img
+{
+    width: 14dp;
+    height: 14dp;
+    image-color: var(--accent-text);
+}
+
+.mods-head-title
+{
+    flex: 1;
+    font-size: 15dp;
+    font-weight: bold;
+}
+
+.mods-pills
+{
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+}
+
+.mods-pill
+{
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    margin-left: 5dp;
+    padding: 1dp 8dp;
+    border-radius: 9dp;
+    background-color: var(--border);
+    color: var(--text-muted);
+    font-size: 10dp;
+}
+
+.mods-pill.active
+{
+    background-color: var(--accent-soft);
+    color: var(--accent-text);
+}
+
+.mods-pill-dot
+{
+    width: 6dp;
+    height: 6dp;
+    margin-right: 5dp;
+    border-radius: 3dp;
+    background-color: var(--accent);
+}
+
+.mods-head + .mod-group-items
+{
+    margin-top: 2dp;
+}

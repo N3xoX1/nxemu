@@ -169,6 +169,18 @@ struct GamePatchInfo
     char version[128];
     char key[128];
     GamePatchType type;
+    // Mods: "patch" (code), "cheat" or "mod" (files)
+    char category[16];
+    // Mods: a fix for a bug of the game (mod.json "category": "fix"), kept folded away in the add-ons list
+    bool fix;
+    // Mods: the game versions its patch set files name, comma-separated ("1.0.0,1.4.3"), empty when unknown
+    char versions[64];
+    // Mods: the parameters of its patch sets, each "<name>=<value>|<value>,<value>...|<live 0 or 1>;", where live
+    // ones can change while the game runs (SetAddonParameter)
+    char params[512];
+    // Mods with parameters: mod.json "parameters" (JSON), how to name them: per parameter a "label", a string or an
+    // object of strings by interface language code ("en", "fr", "ja"...), and a "unit". Empty without, or when too long.
+    char param_labels[1024];
 };
 
 struct SaveDataAttribute 
@@ -436,6 +448,9 @@ nxinterface ISystemloader
     virtual FirmwareInstallStatus InstallFirmwarePackage(const char * utf8_path, IFirmwareInstallObserver * observer, char * versionBuffer, uint32_t versionBufferSize) = 0;
     virtual void SetDisabledAddons(uint64_t program_id, const char * const * names, uint32_t count) = 0;
     virtual bool IsAddonDisabled(uint64_t program_id, const char * name) const = 0;
+    // Stores the value chosen for a mod's parameter (GamePatchInfo params). A live parameter of the running game
+    // takes effect at once; others at the next start.
+    virtual void SetAddonParameter(uint64_t program_id, const char * mod, const char * param, const char * value) = 0;
     virtual LoaderResultStatus GetPMControlData(uint64_t program_id, uint8_t * buffer, uint32_t buffer_size, uint32_t & actual_size) = 0;
     // Backing-file traffic on this thread; internal cache hits perform no backing I/O.
     virtual void GetBackingReadTraffic(StorageReadTraffic* out) const = 0;

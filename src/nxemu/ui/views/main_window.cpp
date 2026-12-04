@@ -394,9 +394,14 @@ bool MainWindow::Create()
                                                         });
     m_tooltip = std::make_unique<Tooltip>(m_window.Context(), m_assetDir);
     m_performance = std::make_unique<PerformanceOverlay>(m_document->GetElementById("performance"));
-    m_detailsPanel = std::make_unique<GameDetailsPanel>(m_document->GetElementById("games-details"), [this](size_t index) {
-        Post(static_cast<Action>(static_cast<int>(Action::AddOnFirst) + static_cast<int>(index)));
-    });
+    m_detailsPanel = std::make_unique<GameDetailsPanel>(
+        m_document->GetElementById("games-details"),
+        [this](size_t index) { Post(static_cast<Action>(static_cast<int>(Action::AddOnFirst) + static_cast<int>(index))); },
+        [this](size_t index, const std::string & name, const std::string & value) {
+            m_pendingAddOnParams.push_back({index, name, value});
+            Post(Action::SetAddOnParams);
+        },
+        [this](size_t index) { InstallFromNxdb(index); });
     m_generalDialog = std::make_unique<GeneralDialog>(m_window, m_session, m_settingsContext, m_assetDir, GeneralDialog::Host{[this] { UpdateStatusWidgets(); }, openPage});
     m_advancedDialog = std::make_unique<AdvancedDialog>(m_window, m_session, m_settingsContext, m_assetDir, openPage);
     m_controllerDialog = std::make_unique<ControllerDialog>(m_window, m_session, m_assetDir);
@@ -603,6 +608,29 @@ void MainWindow::Update()
     {
         m_gamesScanning = scanning;
         m_gamesDirty = true;
+        if (!m_gamesScanning)
+        {
+            // NXDB downloads the shader pack of each installed game version
+            std::vector<std::pair<uint64_t, std::string>> library;
+            for (const GameEntry & game : m_games)
+            {
+                if (game.programId != 0)
+                {
+                    library.emplace_back(game.programId, game.version);
+                }
+            }
+            m_nxdb.SetLibrary(std::move(library));
+        }
+    }
+    if (m_nxdb.TakeChanged())
+    {
+        m_detailsDirty = true;
+    }
+    if (const uint64_t installed = m_nxdb.TakeInstalledTitle(); installed != 0 && installed == m_details.programId)
+    {
+        // The new mod joins the add-ons list
+        m_details.path.clear();
+        m_detailsReload = true;
     }
     UpdateScanIndicator();
     if (m_gamesDirty)
@@ -882,6 +910,10 @@ void MainWindow::RunPendingWork()
                 return;
             }
         }
+        if (WaitForShaderPack())
+        {
+            return;
+        }
         m_launchReady = false;
         std::string path;
         path.swap(m_pendingGame);
@@ -900,6 +932,37 @@ const MainWindow::SpeedSetting MainWindow::kSpeedSettings[3] = {
     {Action::ToggleSkipReadbackWait, NXVideoSetting::SystemSkipReadbackWait, NXVideoSetting::GameSkipReadbackWait,
      TrMark("Skip pending readback waits"), TrMark("Can gain FPS when games read GPU buffers every frame, but may read 1-frame-old data.")},
 };
+// The game's NXDB shader pack is fetched before it starts when the background download has not got to it yet. The
+// loading screen waits for it, for at most kShaderPackWait: a slow or offline download never holds the game back.
+bool MainWindow::WaitForShaderPack()
+{
+    constexpr auto kShaderPackWait = std::chrono::seconds(20);
+    if (!m_shaderWaitFor.empty() && m_shaderWaitFor != m_pendingGame)
+    {
+        m_shaderWaitFor.clear();
+    }
+    if (m_shaderWaitFor.empty())
+    {
+        const auto game = std::find_if(m_games.begin(), m_games.end(), [this](const GameEntry & entry) { return entry.path == m_pendingGame; });
+        if (game == m_games.end() || game->programId == 0 || !m_nxdb.FetchShaderPackNow(game->programId, game->version))
+        {
+            return false;
+        }
+        m_shaderWaitFor = m_pendingGame;
+        m_shaderWaitEnd = std::chrono::steady_clock::now() + kShaderPackWait;
+        m_loadingScreen->SetNote(Tr("Downloading the shader pack from NXDB..."));
+        m_loadingScreen->Update(); // the session has not started: nothing else refreshes the loading screen yet
+        return true;
+    }
+    if (m_nxdb.FetchingShaderPack() && std::chrono::steady_clock::now() < m_shaderWaitEnd)
+    {
+        m_loadingScreen->Update();
+        return true;
+    }
+    m_shaderWaitFor.clear();
+    m_loadingScreen->SetNote({});
+    return false;
+}
 
 void MainWindow::Run(Action action)
 {
@@ -1226,6 +1289,16 @@ void MainWindow::Run(Action action)
             SaveUISetting();
             ApplyLibraryOptions();
             m_gamesDirty = true;
+            break;
+        }
+        if (action == Action::SetAddOnParams)
+        {
+            std::vector<PendingAddOnParam> params;
+            params.swap(m_pendingAddOnParams);
+            for (const PendingAddOnParam & param : params)
+            {
+                SetAddOnParam(param.index, param.name, param.value);
+            }
             break;
         }
         const int addOn = static_cast<int>(action) - static_cast<int>(Action::AddOnFirst);
@@ -2623,8 +2696,226 @@ void MainWindow::RenderDetails()
     };
     header.titleId = game->programId != 0 ? std::string(stdstr_f("%016llX", static_cast<unsigned long long>(game->programId))) : std::string();
     m_detailsPanel->ShowGame(game->title, game->icon, header);
+    if (m_details.path == m_selectedPath && m_details.programId != 0)
+    {
+        MarkOtherVersionMods(*game);
+    }
     m_detailsPanel->ShowDetails(m_details.path == m_selectedPath && m_details.programId != 0 ? &m_details : nullptr, m_session.IsRunning(),
-                                m_settingsContext.CanConfigure(m_details.programId));
+                                m_settingsContext.CanConfigure(m_details.programId), BuildNxdbView(*game));
+}
+
+namespace
+{
+std::string Megabytes(uint64_t size)
+{
+    return size >= 1024 * 1024 ? Tr("%1 MB", {stdstr_f("%.1f", static_cast<double>(size) / (1024.0 * 1024.0))})
+                               : Tr("%1 KB", {stdstr_f("%llu", static_cast<unsigned long long>((size + 1023) / 1024))});
+}
+
+const char * KindName(Nxdb::Kind kind)
+{
+    switch (kind)
+    {
+    case Nxdb::Kind::Patch: return "patch";
+    case Nxdb::Kind::Cheat: return "cheat";
+    case Nxdb::Kind::Translation: return "translation";
+    default: return "mod";
+    }
+}
+
+// The game versions an entry names: the author's list, then the versions of its patches
+std::vector<std::string> NamedVersions(const std::vector<std::string> & stated, const std::vector<Nxdb::Build> & builds)
+{
+    std::vector<std::string> versions = stated;
+    for (const Nxdb::Build & build : builds)
+    {
+        if (!build.version.empty() && std::find(versions.begin(), versions.end(), build.version) == versions.end())
+        {
+            versions.push_back(build.version);
+        }
+    }
+    std::sort(versions.begin(), versions.end());
+    return versions;
+}
+
+std::string Joined(const std::vector<std::string> & parts, const char * separator)
+{
+    std::string text;
+    for (const std::string & part : parts)
+    {
+        text += (text.empty() ? "" : separator) + part;
+    }
+    return text;
+}
+
+// Size, then who made it and under which license: "permission" when the author agreed to NXDB, "none" when they
+// state no license (NXDB only links to their file)
+std::string Facts(uint64_t size, const std::string & author, const std::string & license)
+{
+    std::string facts = Megabytes(size);
+    if (!author.empty())
+    {
+        facts += " · " + Tr("by %1", {author});
+    }
+    facts += " · " + (license == "permission" ? Tr("with the author's permission")
+                      : license == "none" || license.empty() ? Tr("no license stated by the author")
+                                                             : Tr("license %1", {license}));
+    return facts;
+}
+}
+
+NxdbView MainWindow::BuildNxdbView(const GameEntry & game)
+{
+    NxdbView view;
+    m_nxdbRows.clear();
+    view.status = m_nxdb.Status();
+    const auto database = m_nxdb.Database();
+    const Nxdb::Game * entry = database && game.programId != 0 ? database->Find(game.programId) : nullptr;
+    if (entry == nullptr)
+    {
+        return view;
+    }
+    if (const Nxdb::ShaderPack * pack = Nxdb::Client::PickShaderPack(*entry, game.version); pack != nullptr)
+    {
+        const bool exact = std::find(pack->versions.begin(), pack->versions.end(), game.version) != pack->versions.end();
+        const std::filesystem::path file = Common::FS::GetYuzuPath(Common::FS::YuzuPath::YuzuDir) / "nxshader" / Nxdb::Client::ShaderPackFileName(game.programId, *pack);
+        std::error_code ec;
+        if (std::filesystem::exists(file, ec))
+        {
+            view.shaderPack = exact ? Tr("Shader pack downloaded for this version") : Tr("Shader pack of a nearby version downloaded") + " (" + Joined(pack->versions, ", ") + ")";
+        }
+    }
+    const std::string language = m_interfaceLanguage.substr(0, 2);
+    auto add = [&](NxdbRow row, const std::string & name, bool external, uint64_t title, const Nxdb::Sha256 & sha, const std::vector<std::string> & versions) {
+        row.versions = Joined(versions, ", ");
+        row.compatible = std::find(versions.begin(), versions.end(), game.version) != versions.end();
+        NxdbService::Progress progress;
+        if (m_nxdb.Installing(title, name, progress))
+        {
+            row.action = NxdbRow::Action::Installing;
+            row.percent = progress.total != 0 ? static_cast<int>(progress.done * 100 / progress.total) : -1;
+        }
+        else
+        {
+            switch (m_nxdb.StateOf(title, name, sha))
+            {
+            case Nxdb::InstallState::Installed: row.action = NxdbRow::Action::Installed; break;
+            case Nxdb::InstallState::UpdateAvailable: row.action = NxdbRow::Action::Update; break;
+            case Nxdb::InstallState::Foreign: row.action = NxdbRow::Action::Blocked; break;
+            default: row.action = NxdbRow::Action::Install; break;
+            }
+        }
+        row.error = m_nxdb.Error(title, name);
+        view.rows.push_back(std::move(row));
+        m_nxdbRows.emplace_back(name, external);
+    };
+    // Translations into the interface language first
+    std::vector<const Nxdb::External *> externals;
+    for (const Nxdb::External & ex : entry->external)
+    {
+        externals.push_back(&ex);
+    }
+    std::stable_sort(externals.begin(), externals.end(), [&](const Nxdb::External * a, const Nxdb::External * b) {
+        const auto speaks = [&](const Nxdb::External * e) { return std::find(e->languages.begin(), e->languages.end(), language) != e->languages.end(); };
+        return speaks(a) && !speaks(b);
+    });
+    for (const Nxdb::External * ex : externals)
+    {
+        NxdbRow row;
+        row.name = ex->name;
+        row.category = KindName(ex->kind);
+        row.description = ex->description;
+        row.languages = Joined(ex->languages, " ");
+        row.highlight = ex->kind == Nxdb::Kind::Translation && std::find(ex->languages.begin(), ex->languages.end(), language) != ex->languages.end();
+        uint64_t size = ex->url.empty() ? 0 : ex->size;
+        for (const Nxdb::ExternalFile & file : ex->files)
+        {
+            size += file.size;
+        }
+        row.facts = Facts(size, ex->author, ex->license);
+        row.homepage = ex->homepage;
+        add(std::move(row), ex->name, true, entry->title, Nxdb::Client::ExternalId(*ex), NamedVersions(ex->versions, ex->builds));
+    }
+    for (const Nxdb::Mod & mod : entry->mods)
+    {
+        if (mod.fix)
+        {
+            continue; // installed by itself for the library's games (NxdbService), listed with the add-ons
+        }
+        NxdbRow row;
+        row.name = mod.name;
+        row.category = KindName(mod.kind);
+        row.description = mod.description;
+        row.facts = Facts(mod.payloadSize, mod.author, mod.license);
+        add(std::move(row), mod.name, false, entry->title, mod.payload, NamedVersions({}, mod.builds));
+    }
+    return view;
+}
+
+void MainWindow::MarkOtherVersionMods(const GameEntry & game)
+{
+    // The version that runs: the update that is on; none on with updates installed is the base game, whose version
+    // the list does not know
+    std::string running = game.version;
+    bool hasUpdates = false;
+    for (const GameAddOn & addOn : m_details.addOns)
+    {
+        if (addOn.kind == GameAddOn::Kind::Update)
+        {
+            hasUpdates = true;
+            if (addOn.enabled)
+            {
+                running = addOn.version;
+            }
+        }
+    }
+    if (hasUpdates && std::none_of(m_details.addOns.begin(), m_details.addOns.end(),
+                                   [](const GameAddOn & a) { return a.kind == GameAddOn::Kind::Update && a.enabled; }))
+    {
+        running.clear();
+    }
+    const auto database = m_nxdb.Database();
+    const Nxdb::Game * entry = database ? database->Find(game.programId) : nullptr;
+    for (GameAddOn & addOn : m_details.addOns)
+    {
+        addOn.versionWarning.clear();
+        if (addOn.kind != GameAddOn::Kind::Mod || running.empty())
+        {
+            continue;
+        }
+        std::vector<std::string> versions = addOn.versions;
+        if (versions.empty() && entry != nullptr)
+        {
+            // Installed from NXDB under its name: the versions NXDB states
+            for (const Nxdb::External & ex : entry->external)
+            {
+                if (ex.name == addOn.name)
+                {
+                    versions = NamedVersions(ex.versions, ex.builds);
+                }
+            }
+            for (const Nxdb::Mod & mod : entry->mods)
+            {
+                if (mod.name == addOn.name)
+                {
+                    versions = NamedVersions({}, mod.builds);
+                }
+            }
+        }
+        if (!versions.empty() && std::find(versions.begin(), versions.end(), running) == versions.end())
+        {
+            addOn.versionWarning = Tr("Made for") + " " + Joined(versions, ", ");
+        }
+    }
+}
+
+void MainWindow::InstallFromNxdb(size_t index)
+{
+    if (index >= m_nxdbRows.size() || m_details.programId == 0 || m_session.IsRunning())
+    {
+        return;
+    }
+    m_nxdb.Install(m_details.programId, m_nxdbRows[index].first, m_nxdbRows[index].second);
 }
 
 void MainWindow::OpenGameFolder(Action action, uint64_t programId)
@@ -2677,6 +2968,24 @@ void MainWindow::ToggleAddOn(size_t index)
     m_detailsDirty = true;
     m_addOnsChanged |= updateToggled;
     m_library.RequestDetails(m_session.Modules(), m_selectedPath, m_details.programId, disabled);
+}
+
+void MainWindow::SetAddOnParam(size_t index, const std::string & name, const std::string & value)
+{
+    if (m_details.path != m_selectedPath || index >= m_details.addOns.size())
+    {
+        return;
+    }
+    GameAddOn & addOn = m_details.addOns[index];
+    const auto param = std::find_if(addOn.params.begin(), addOn.params.end(), [&](const GameAddOnParam & p) { return p.name == name; });
+    if (param == addOn.params.end() || param->value == value || std::find(param->values.begin(), param->values.end(), value) == param->values.end() ||
+        (m_session.IsRunning() && !param->live))
+    {
+        return;
+    }
+    param->value = value;
+    m_detailsDirty = true;
+    m_library.SetAddOnParam(m_session.Modules(), m_details.programId, addOn.key, name, value);
 }
 
 void MainWindow::SelectGame(Rml::Element * card)

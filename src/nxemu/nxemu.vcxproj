@@ -93,6 +93,7 @@
     <ClCompile Include="ui\library\game_directory_notifications.cpp" />
     <ClCompile Include="ui\library\game_directory_watcher.cpp" />
     <ClCompile Include="ui\library\game_library.cpp" />
+    <ClCompile Include="ui\library\nxdb_service.cpp" />
     <ClCompile Include="ui\library\play_time.cpp" />
     <ClCompile Include="ui\library\firmware_installer.cpp" />
     <ClCompile Include="ui\library\game_cache.cpp" />
@@ -162,6 +163,7 @@
     <ClInclude Include="ui\library\game_directory_notifications.h" />
     <ClInclude Include="ui\library\game_directory_watcher.h" />
     <ClInclude Include="ui\library\game_library.h" />
+    <ClInclude Include="ui\library\nxdb_service.h" />
     <ClInclude Include="ui\library\play_time.h" />
     <ClInclude Include="ui\library\firmware_installer.h" />
     <ClInclude Include="ui\library\game_cache.h" />

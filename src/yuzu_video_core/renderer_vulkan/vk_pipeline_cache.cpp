@@ -1539,9 +1539,9 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
     else if(const char* option=std::getenv("NXEMU_IMPORT_NXSHADER");option && *option)import_path=option;
     if(const char* option=std::getenv("NXEMU_SHADER_GAME_ROOT");option && *option)import_root=option;
     try {
-#ifdef ANDROID
-        // Android has no import yet: it still finds profiles dropped in the profile
-        // folder or next to the game, and the one an import selected.
+        // Every platform finds a profile dropped in the profile folder (where NXDB downloads
+        // one) for the launched game version. Its receipt keeps it from being read again
+        // until the file changes.
         const auto profile_directory=VideoCommon::ShaderProfile::ProfileDirectory(
             Common::FS::GetYuzuPath(Common::FS::YuzuPath::YuzuDir));
         // A failure to create the drop folder must not prevent normal startup.
@@ -1556,6 +1556,9 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
                 selection_request=dropped.filename().string();
             }
         }
+#ifdef ANDROID
+        // Android has no import yet: it also finds profiles next to the game, and the one
+        // an import selected.
         if(import_path.empty() && std::filesystem::exists(VideoCommon::ShaderProfile::ImportSelectionPath(base_dir))) {
             const auto selection=VideoCommon::ShaderProfile::ParseMetadata(read_small(VideoCommon::ShaderProfile::ImportSelectionPath(base_dir),16384));
             const auto file=selection["file"].asString();

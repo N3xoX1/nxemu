@@ -76,6 +76,8 @@ public:
     void ExportUserChannel(UserChannelEntryCallback callback, void * userData) override;
     void PushUserChannelEntry(const uint8_t * data, uint32_t size) override;
     void SetFrameStepAddress(uint64_t address) override;
+    void SetPatchPresentRate(uint32_t hz) override;
+    void SetPatchPageValue(uint32_t offset, uint32_t value) override;
 
 private:
     OSManager() = delete;

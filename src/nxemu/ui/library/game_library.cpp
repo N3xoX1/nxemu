@@ -162,6 +162,12 @@ void GameLibrary::RequestDetails(ISystemModules & modules, const std::string & p
     QueueDetails(modules, {path, true, programId, std::move(disabledAddOns)});
 }
 
+void GameLibrary::SetAddOnParam(ISystemModules & modules, uint64_t programId, const std::string & mod, const std::string & param, const std::string & value)
+{
+    std::lock_guard<std::mutex> loaderLock(m_loaderMutex);
+    modules.Systemloader().SetAddonParameter(programId, mod.c_str(), param.c_str(), value.c_str());
+}
+
 bool GameLibrary::TakeDetails(GameDetails & details)
 {
     std::lock_guard<std::mutex> lock(m_detailsMutex);

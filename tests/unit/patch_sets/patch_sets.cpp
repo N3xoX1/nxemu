@@ -98,10 +98,11 @@ FileSys::VirtualFile File(const std::string & text)
     return std::make_shared<FileSys::VectorVfsFile>(std::vector<uint8_t>(text.begin(), text.end()), "test.nxpatch");
 }
 
-PatchSets Make(const std::string & text, bool page_written = true, bool native_code = false)
+PatchSets Make(const std::string & text, bool page_written = true, bool native_code = false, uint32_t features = PatchSets::FrameStep | PatchSets::GpuListCounts)
 {
     return PatchSets({File(text)}, "AB12", "main",
-                     {.page_written = page_written, .native_code = native_code, .cave_alignment = native_code ? 0x4000U : PatchSets::PageSize});
+                     {.page_written = page_written, .native_code = native_code, .cave_alignment = native_code ? 0x4000U : PatchSets::PageSize,
+                      .features = features});
 }
 
 std::string Hex(uint32_t value)
@@ -353,7 +354,153 @@ void Rejected()
     std::puts("PASS: malformed sets");
 }
 
+PatchSets MakeWith(const std::string & text, PatchSets::ParamValues values)
+{
+    return PatchSets(std::vector<PatchSets::File>{{.file = File(text), .mod = "Mod", .values = std::move(values)}}, "AB12", "main",
+                     {.page_written = true, .cave_alignment = PatchSets::PageSize});
+}
+
+void Params()
+{
+    const std::string text = "@nsobid-ab12\n"
+                             "param fps 60 30 40 60 120\n"
+                             "param mode off off low high\n"
+                             "bind fps present_rate\n"
+                             "bind mode page 40\n"
+                             "set base ENV_UNUSED 1\nsite base main 100 d503201f 52800041\n"
+                             "set high ENV_UNUSED 1 mode=low,high\nsite high main 200 d503201f 91000400\n";
+
+    // Defaults: the conditioned set is off, both bindings carry their default
+    PatchSets defaults = MakeWith(text, {});
+    Module module(0x10000, defaults.ReservedSize());
+    defaults.Apply(module.image, module.page);
+    Check(module.At(0x100) == MovW1 && module.At(0x200) == Nop, "a set named by a parameter is off for other values");
+    Check(defaults.AppliedBindings().size() == 2, "both bindings apply once every set that is on applied");
+    const PatchSets::Binding & rate = defaults.AppliedBindings()[0];
+    Check(rate.kind == PatchSets::Binding::Kind::PresentRate && rate.value == "60" && rate.mod == "Mod" && rate.live, "fps: present rate 60, live");
+    const PatchSets::Binding & mode = defaults.AppliedBindings()[1];
+    Check(mode.kind == PatchSets::Binding::Kind::Page && mode.offset == 0x40 && !mode.live, "mode: page +0x40, not live (a set names it)");
+    Check(PatchSets::BindingValue(rate, "120") == 120u && PatchSets::BindingValue(mode, "high") == 2u && !PatchSets::BindingValue(rate, "50"),
+          "a number binds as itself, a name as its index, another value not at all");
+
+    // Chosen values turn the set on; an unknown value keeps the default
+    PatchSets chosen = MakeWith(text, {{"mode", "high"}, {"fps", "999"}});
+    Module chosen_module(0x10000, chosen.ReservedSize());
+    chosen.Apply(chosen_module.image, chosen_module.page);
+    Check(chosen_module.At(0x200) == AddX0, "the chosen value turns the set on");
+    Check(chosen.AppliedBindings()[0].value == "60" && chosen.AppliedBindings()[1].value == "high", "an unknown value keeps the default");
+
+    // Another game version: no set applies, so neither does a binding
+    std::string other = text;
+    other.replace(other.find("site base main 100 d503201f"), 27, "site base main 100 d65f03c0");
+    PatchSets mismatch = MakeWith(other, {});
+    Module mismatch_module(0x10000, mismatch.ReservedSize());
+    mismatch.Apply(mismatch_module.image, mismatch_module.page);
+    Check(mismatch.AppliedBindings().empty(), "a set that does not apply drops the file's bindings");
+    Check(MakeWith("@nsobid-cd34\nparam fps 60 30 60\nbind fps present_rate\nset s ENV_UNUSED 1\nsite s main 100 d503201f 52800041\n", {})
+              .AppliedBindings()
+              .empty(),
+          "another build id binds nothing");
+
+    // Parameters as the add-ons list reads them, for any build id
+    const std::vector<PatchSets::Param> params = PatchSets::FileParams(File(other));
+    Check(params.size() == 2 && params[0].name == "fps" && params[0].live && params[0].values.size() == 4 && !params[1].live,
+          "FileParams lists the parameters and which are live");
+    Check(PatchSets::FileSetSwitches(File(text), {{"mode", "low"}}) == "base=1\nhigh=1\n" &&
+              PatchSets::FileSetSwitches(File(text)) == "base=1\nhigh=0\n",
+          "the chosen values change the switches the code mods hash");
+
+    // Malformed lines and a later format
+    Check(PatchSets::FileParams(File("@nxpatch 3\nparam fps 60 30 60\n")).empty(), "a later format is not read");
+    Check(MakeWith("@nxpatch 3\n@nsobid-ab12\nset s ENV_UNUSED 1\nsite s main 100 d503201f 52800041\n", {}).Empty(), "a later format applies nothing");
+    Check(PatchSets::FileParams(File("param fps 50 30 60\nparam one 1 1\nparam bad! a a b\n")).empty(),
+          "a default not among the values, one value or a bad name is refused");
+    PatchSets bad_rate = MakeWith("@nsobid-ab12\nparam fps 60 10 60\nbind fps present_rate\nbind fps page 3c\nset s ENV_UNUSED 1\nsite s main 100 d503201f 52800041\n", {});
+    Module bad_module(0x10000, bad_rate.ReservedSize());
+    bad_rate.Apply(bad_module.image, bad_module.page);
+    Check(bad_rate.AppliedBindings().empty(), "a rate under MinPresentRate and a page offset under FirstParamOffset are refused");
+    Check(MakeWith("@nsobid-ab12\nset s ENV_UNUSED 1 nope=1\nsite s main 100 d503201f 52800041\n", {}).Empty(),
+          "a set naming an unknown parameter is left out");
+    std::puts("PASS: parameters");
+}
+
 } // namespace
+
+void Requires()
+{
+    const std::string body = "set s ENV_UNUSED 1\nsite s main 100 d503201f 52800041\n";
+    Check(!Make("@nsobid-ab12\n@requires frame_step gpu_list_counts\n" + body).Empty(), "provided features: the file applies");
+    Check(!Make("@nsobid-ab12\n@requires frame_step\n@requires gpu_list_counts\n" + body).Empty(), "several @requires lines");
+    Check(Make("@nsobid-ab12\n@requires gpu_list_counts\n" + body, true, false, PatchSets::FrameStep).Empty(),
+          "a feature this build lacks: the file is ignored");
+    Check(Make("@nsobid-ab12\n@requires frame_step hdr_output\n" + body).Empty(), "an unknown feature: the file is ignored");
+    Check(Make("@nsobid-ab12\n@requires\n" + body).Empty(), "@requires naming nothing: the file is ignored");
+    Check(Make("@nsobid-ab12\n" + body + "@requires frame_step\n").Empty(), "@requires after the sets: the file is ignored");
+    const PatchSets two({File("@nsobid-ab12\n@requires hdr_output\n" + body), File("@nsobid-ab12\nset t ENV_UNUSED 1\nsite t main 200 d503201f 52800041\n")},
+                        "AB12", "main", {.page_written = true, .features = PatchSets::FrameStep | PatchSets::GpuListCounts});
+    Check(!two.Empty(), "an ignored file leaves the other files");
+    Check(PatchSets::FeatureBit("frame_step") == PatchSets::FrameStep && PatchSets::FeatureBit("gpu_list_counts") == PatchSets::GpuListCounts &&
+              PatchSets::FeatureBit("x") == 0,
+          "feature names");
+    std::puts("PASS: @requires");
+}
+
+void KeepsShaders()
+{
+    Check(PatchSets::FileKeepsShaders(File("@nsobid-ab12\n@version 1.0.0\n@keeps_shaders\nset s - 1\n")), "@keeps_shaders in the header");
+    Check(!PatchSets::FileKeepsShaders(File("@nsobid-ab12\nset s - 1\n")), "without it");
+    Check(!PatchSets::FileKeepsShaders(File("@nsobid-ab12\nset s - 1\n@keeps_shaders\n")), "after the header it does not count");
+    Check(!Make("@nsobid-ab12\n@keeps_shaders\nset s - 1\nsite s main 100 d503201f 52800041\n").Empty(), "the file still applies");
+    Check(Make("@nsobid-ab12\nset s - 1\nsite s main 100 d503201f 52800041\n@keeps_shaders\n").Empty(), "after the body: the file is ignored");
+    std::puts("PASS: @keeps_shaders");
+}
+
+void RecompLines()
+{
+    // The env "-", ordered, spin and hook lines of totk-pc-recomp's files read as they are
+    const PatchSets recomp = Make("@nsobid-ab12\n@version 1.2.1 (US)\nset s - 1 ordered\nspin main 100 104\nhook main 200\n"
+                                  "site s main 100 d503201f 52800041\n");
+    Check(!recomp.Empty(), "env -, ordered, spin and hook lines");
+    Check(Make("@nsobid-ab12\nset s ENV_UNUSED 1\nsite s main 100 d503201f 52800041\nplugin s main 00 x.img\n").Empty(),
+          "a plugin line leaves its set out");
+    Check(Make("@nsobid-ab12\nset s ENV_UNUSED 1\nsite s main 100 d503201f 52800041\nfrobnicate 1\n").Empty(), "an unknown line: the file is ignored");
+    Check(Make("@nsobid-ab12\n@frobnicate\nset s ENV_UNUSED 1\nsite s main 100 d503201f 52800041\n").Empty(), "an unknown directive: the file is ignored");
+    std::puts("PASS: recomp lines and unknown lines");
+}
+
+void LocalBranches()
+{
+    // b.ne to word 3, over the add
+    PatchSets sets = Make("@nsobid-ab12\nset s - 1\nsite s main 200 d503201f 52800041 54000001@3 91000400 52800041\n"
+                          "site s main 300 d503201f 52800041 14000000@3 91000400\n");
+    Check(!sets.Empty(), "local branches parse");
+    Module module(0x10000, sets.ReservedSize());
+    sets.Apply(module.image, module.page);
+    const uint32_t cave = CaveOf(module, 0x200);
+    Check(module.At(cave) == MovW1, "the first word");
+    Check((module.At(cave + 4) & 0xFF00001F) == 0x54000001 && TargetImm19(module.At(cave + 4), cave + 4) == cave + 12, "b.ne reaches word 3");
+    Check(module.At(cave + 8) == AddX0, "the skipped word");
+    Check(TargetB(module.At(cave + 16), cave + 16) == 0x204, "then the branch back");
+    const uint32_t cave2 = CaveOf(module, 0x300);
+    Check(TargetB(module.At(cave2 + 4), cave2 + 4) == cave2 + 12, "@<word count> is the branch back");
+    Check(TargetB(module.At(cave2 + 12), cave2 + 12) == 0x304, "the branch back after the site");
+    Check(Make("@nsobid-ab12\nset s - 1\nsite s main 200 d503201f 54000001@0\n").Empty(), "no local branch in a one-word site");
+    Check(Make("@nsobid-ab12\nset s - 1\nsite s main 200 d503201f 52800041 54000001@5\n").Empty(), "no target past the branch back");
+    Check(Make("@nsobid-ab12\nset s - 1\nsite s main 200 d503201f 52800041 94000000@0\n").Empty(), "bl cannot be a local branch");
+    std::puts("PASS: branches inside a cave");
+}
+
+void BindingValues()
+{
+    PatchSets::Binding numbers;
+    numbers.values = {"30", "40", "60"};
+    Check(PatchSets::BindingValue(numbers, "40") == 40U, "whole numbers: the value");
+    PatchSets::Binding mixed;
+    mixed.values = {"30", "40", "high"};
+    Check(PatchSets::BindingValue(mixed, "40") == 1U && PatchSets::BindingValue(mixed, "high") == 2U, "mixed: the index for every value");
+    Check(!PatchSets::BindingValue(mixed, "50"), "a value the parameter does not have");
+    std::puts("PASS: binding values");
+}
 
 int main()
 {
@@ -367,5 +514,11 @@ int main()
     Limits();
     Version();
     Rejected();
+    Params();
+    Requires();
+    KeepsShaders();
+    RecompLines();
+    LocalBranches();
+    BindingValues();
     return 0;
 }

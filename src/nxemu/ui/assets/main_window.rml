@@ -135,6 +135,7 @@
                     <div id="details-badges" />
                     <div class="details-meta">
                       <div id="details-id" title="Copy the title ID" />
+                      <div id="details-extra-badges" />
                     </div>
                   </div>
                 </div>
@@ -155,6 +156,17 @@
                 </div>
               </div>
               <div id="details-addons" />
+            </div>
+            <div id="details-mods-page">
+              <div class="mods-page-header">
+                <div class="mods-page-back" title="Back to the game"><img src="images/chevron-down.png" /></div>
+                <div class="mods-page-titles">
+                  <div class="mods-page-title">Mods &amp; cheats</div>
+                  <div id="mods-page-game" />
+                </div>
+                <div id="mods-page-summary" class="mods-pills" />
+              </div>
+              <div id="details-mods-list" />
             </div>
           </div>
         </div>

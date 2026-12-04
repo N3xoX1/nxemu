@@ -486,6 +486,15 @@ uint32_t RomInfo::GetGamePatches(GamePatchInfo * patches, uint32_t maxCount)
                                                                      : GamePatchType::Mod;
         std::snprintf(patches[i].name, sizeof(patches[i].name), "%s", list[i].name.c_str());
         std::snprintf(patches[i].version, sizeof(patches[i].version), "%s", list[i].version.c_str());
+        std::snprintf(patches[i].category, sizeof(patches[i].category), "%s", list[i].category.c_str());
+        patches[i].fix = list[i].fix;
+        // Cut, the list would name versions wrongly: none rather than part
+        std::snprintf(patches[i].versions, sizeof(patches[i].versions), "%s",
+                      list[i].versions.size() < sizeof(patches[i].versions) ? list[i].versions.c_str() : "");
+        std::snprintf(patches[i].params, sizeof(patches[i].params), "%s", list[i].params.c_str());
+        // Cut JSON would not parse: none rather than part
+        std::snprintf(patches[i].param_labels, sizeof(patches[i].param_labels), "%s",
+                      list[i].param_labels.size() < sizeof(patches[i].param_labels) ? list[i].param_labels.c_str() : "");
         if (list[i].type == FileSys::PatchType::Update && list[i].title_id != list[i].program_id)
         {
             std::snprintf(patches[i].key, sizeof(patches[i].key), "Update@%u", list[i].numeric_version);

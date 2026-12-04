@@ -27,6 +27,8 @@ public:
     void Update();
     // The player chose to start the game now; false when the button was not offered.
     bool RequestContinue();
+    // What the launch waits for before the game opens (a download), shown instead of "Opening"; empty for none.
+    void SetNote(std::string note) { m_note = std::move(note); }
 
 private:
     LoadingScreen(const LoadingScreen &) = delete;
@@ -41,6 +43,7 @@ private:
     UiRenderer & m_renderer;
     std::vector<std::string> m_images;
     std::string m_title;
+    std::string m_note;
     int m_announcedTick = 0;
     bool m_hasGame = false;
     bool m_canContinue = false;

@@ -56,6 +56,8 @@ add_library(nxemu_ui STATIC
     library/firmware_installer.cpp
     library/firmware_installer.h
     library/interface_language.cpp
+    library/nxdb_service.cpp
+    library/nxdb_service.h
     library/interface_language.h
     library/game_cache.cpp
     library/game_cache.h

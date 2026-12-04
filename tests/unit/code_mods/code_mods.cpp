@@ -105,5 +105,11 @@ int main()
     const auto ips_dir = Dir("exefs", {File("a.ips", "1")});
     Check(HashCodeMods({ips_dir}, true) == HashCodeMods({ips_dir}, false), "Native code without patch sets");
     Check(HashCodeMods({}, true).empty(), "Native code without mods");
+    // A file that keeps the shaders leaves the capture context as the game's own: recording stays on
+    const std::string keeps = "@nsobid-ab12\n@keeps_shaders\nset s - 1\n";
+    Check(HashCodeMods({Dir("exefs", {File("fps.nxpatch", keeps)})}).empty(), "@keeps_shaders alone: no code mod");
+    Check(HashCodeMods({Dir("exefs", {File("fps.nxpatch", keeps), File("60fps.nxpatch", "a")})}) == patch, "@keeps_shaders next to another patch");
+    Check(!HashCodeMods({Dir("exefs", {File("fps.nxpatch", "@nsobid-ab12\nset s - 1\n@keeps_shaders\n")})}).empty(),
+          "@keeps_shaders after the header does not count");
     return 0;
 }

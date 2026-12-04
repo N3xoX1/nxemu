@@ -10,6 +10,7 @@
 #include <string>
 #include "yuzu_common/common_types.h"
 #include "core/file_sys/nca_metadata.h"
+#include "core/file_sys/patch_sets.h"
 #include "core/file_sys/vfs/vfs_types.h"
 
 namespace Core {
@@ -35,6 +36,17 @@ struct Patch {
     uint64_t title_id;
     uint32_t numeric_version = 0;
     bool replaces_romfs = false; // a mod that layers files over the game's RomFS
+    // Mods: what the mod holds, for the add-ons list: "patch" (code), "cheat" or "mod" (files)
+    std::string category;
+    // Mods: mod.json "category": "fix", a patch for a bug of the game, which the add-ons list keeps folded away
+    bool fix = false;
+    // Mods: the game versions its patch set files name (@version), comma-separated, empty when they name none
+    std::string versions;
+    // Mods: the parameters of its patch sets (core/file_sys/patch_sets.h), each "<name>=<value>|<value>,<value>...|<live 0 or 1>;"
+    std::string params;
+    // Mods with parameters: mod.json "parameters", how the add-ons list names them (JSON: per parameter a "label",
+    // a string or an object of strings by language code, and a "unit")
+    std::string param_labels;
 };
 
 // A centralized class to manage patches to games.
@@ -66,7 +78,7 @@ public:
 
     // The patch set files (exefs/*.nxpatch, core/file_sys/patch_sets.h) of the enabled mods, in mod order.
     // Each names the build id it is for; PatchSets keeps those of the module it patches.
-    [[nodiscard]] std::vector<VirtualFile> CollectPatchSetFiles() const;
+    [[nodiscard]] std::vector<PatchSets::File> CollectPatchSetFiles() const;
 
     // Hash of the ExeFS patches and cheats of the enabled mods, empty without any (core/file_sys/code_mods.h).
     [[nodiscard]] std::string HashEnabledCodeMods() const;
@@ -122,6 +134,10 @@ private:
 [[nodiscard]] bool IsAddOnDisabled(uint64_t title_id, const FileSystemController& fs_controller, const std::string& name);
 // Stores the add-ons that are off, as GetDisabledAddOns gives them
 void SetDisabledAddOns(uint64_t title_id, const FileSystemController& fs_controller, std::vector<std::string> names);
+// The values chosen for a mod's parameters
+[[nodiscard]] PatchSets::ParamValues GetAddOnParams(uint64_t title_id, const std::string& mod);
+// Stores the value chosen for a mod's parameter
+void SetAddOnParam(uint64_t title_id, const std::string& mod, const std::string& param, const std::string& value);
 /// Native NACP language names, ordered by the configured system language.
 [[nodiscard]] std::array<const char*, 16> GetApplicationLanguagePriorityNames();
 

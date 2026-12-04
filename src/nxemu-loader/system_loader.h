@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include "core/file_sys/vfs/vfs_types.h"
+#include "core/file_sys/patch_sets.h"
 #include "core/file_sys/registered_cache.h"
 
 class FileSystemController;
@@ -64,6 +65,11 @@ public:
                                                  uint32_t versionBufferSize) override;
     void SetDisabledAddons(uint64_t program_id, const char * const * names, uint32_t count) override;
     bool IsAddonDisabled(uint64_t program_id, const char * name) const override;
+    void SetAddonParameter(uint64_t program_id, const char * mod, const char * param, const char * value) override;
+
+    // The bindings of the patch sets a loaded module of the application applied: applied to the operating system
+    // now, and again when the user changes a live parameter of the running game
+    void ApplyPatchBindings(uint64_t program_id, const std::vector<FileSys::PatchSets::Binding> & bindings);
     LoaderResultStatus GetPMControlData(uint64_t program_id, uint8_t * buffer,
                                        uint32_t buffer_size, uint32_t & actual_size) override;
 

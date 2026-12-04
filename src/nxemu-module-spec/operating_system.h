@@ -743,6 +743,11 @@ nxinterface IOperatingSystem
     virtual void ExportUserChannel(UserChannelEntryCallback callback, void * userData) = 0;
     virtual void PushUserChannelEntry(const uint8_t * data, uint32_t size) = 0;
     virtual void SetFrameStepAddress(uint64_t address) = 0;
+    // Patch set parameters (nxemu-loader core/file_sys/patch_sets.h bind lines) of the running application, cleared
+    // when it starts. The present rate (Hz, 0 for the console's 60) paces composition; a page value is written at
+    // that offset of every patch page.
+    virtual void SetPatchPresentRate(uint32_t hz) = 0;
+    virtual void SetPatchPageValue(uint32_t offset, uint32_t value) = 0;
     // Publish CPU writes without announcing a new GPU submission.
     virtual void GatherGPUDirtyMemoryForReadback(ICacheInvalidator * invalidator)
     {
