@@ -32,6 +32,7 @@ namespace NXVideoSetting
     constexpr const char * SystemSkipUntrackedStoreReadback = "nxvideo:SystemSkipUntrackedStoreReadback";
     constexpr const char * SystemFastGpuReadback = "nxvideo:SystemFastGpuReadback";
     constexpr const char * SystemUseAsynchronousShaderBuilding = "nxvideo:SystemUseAsynchronousShaderBuilding";
+    constexpr const char * SystemUseAsynchronousComputeShaders = "nxvideo:SystemUseAsynchronousComputeShaders";
     constexpr const char * SystemFastGPUTime = "nxvideo:SystemFastGPUTime";
     constexpr const char * SystemUseVulkanPipelineCache = "nxvideo:SystemUseVulkanPipelineCache";
     constexpr const char * SystemSyncToFramerateOfVideoPlayback = "nxvideo:SystemSyncToFramerateOfVideoPlayback";
@@ -68,6 +69,7 @@ namespace NXVideoSetting
     constexpr const char * GameFSPSharpness = "nxvideo:GameFSPSharpness";
     constexpr const char * GameForceMaximumClocks = "nxvideo:GameForceMaximumClocks";
     constexpr const char * GameUseAsynchronousShaderBuilding = "nxvideo:GameUseAsynchronousShaderBuilding";
+    constexpr const char * GameUseAsynchronousComputeShaders = "nxvideo:GameUseAsynchronousComputeShaders";
     constexpr const char * GameFastGPUTime = "nxvideo:GameFastGPUTime";
     constexpr const char * GameUseVulkanPipelineCache = "nxvideo:GameUseVulkanPipelineCache";
     constexpr const char * GameSyncToFramerateOfVideoPlayback = "nxvideo:GameSyncToFramerateOfVideoPlayback";

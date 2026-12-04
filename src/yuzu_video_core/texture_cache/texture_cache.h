@@ -878,6 +878,63 @@ void TextureCache<P>::FillComputeImageViews(std::span<ImageViewInOut> views)
 }
 
 template <class P>
+std::optional<Tegra::Texture::TICEntry> TextureCache<P>::ReadComputeTICEntry(u32 index)
+{
+    if (index > channel_state->compute_image_table.Limit())
+    {
+        return std::nullopt;
+    }
+    return channel_state->compute_image_table.Read(index).first;
+}
+
+template <class P>
+std::optional<Tegra::Texture::TSCEntry> TextureCache<P>::ReadComputeTSCEntry(u32 index)
+{
+    if (index > channel_state->compute_sampler_table.Limit())
+    {
+        return std::nullopt;
+    }
+    return channel_state->compute_sampler_table.Read(index).first;
+}
+
+template <class P>
+std::pair<GPUVAddr, u64> TextureCache<P>::GraphicsTextureGpuRange(u32 index)
+{
+    const GPUVAddr table = maxwell3d->regs.tex_header.Address();
+    if (table == 0 || index > maxwell3d->regs.tex_header.limit)
+    {
+        return {0, 0};
+    }
+    TICEntry config{};
+    gpu_memory->ReadBlockUnsafe(table + static_cast<GPUVAddr>(index) * sizeof(TICEntry), &config,
+                                sizeof(TICEntry));
+    const GPUVAddr gpu_addr = config.Address();
+    if (gpu_addr == 0)
+    {
+        return {0, 0};
+    }
+    const ImageInfo info{config};
+    return {gpu_addr, CalculateGuestSizeInBytes(info)};
+}
+
+template <class P>
+ImageViewId TextureCache<P>::ResolveImageViewFromTIC(const Tegra::Texture::TICEntry& config)
+{
+    const ImageViewId id = FindImageView(config);
+    if (id != NULL_IMAGE_VIEW_ID)
+    {
+        PrepareImageView(id, false, false);
+    }
+    return id;
+}
+
+template <class P>
+SamplerId TextureCache<P>::ResolveSamplerFromTSC(const Tegra::Texture::TSCEntry& config)
+{
+    return FindSampler(config);
+}
+
+template <class P>
 void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
 {
     if (!videoSettings.barrier_feedback_loops)

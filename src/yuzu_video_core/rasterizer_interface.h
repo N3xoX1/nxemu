@@ -202,6 +202,17 @@ public:
         InnerInvalidation(sequences);
     }
 
+    /// Lock-free fast check: true when a pending deferred compute dispatch reads or writes
+    /// [addr, addr + size). Used by non-Draw threads to route invalidations through the GPU queue.
+    [[nodiscard]] virtual bool HasDeferredComputeHazard(DAddr /*addr*/, u64 /*size*/) const {
+        return false;
+    }
+
+    /// Lock-free fast check: true when a pending deferred compute dispatch writes [addr, addr + size).
+    [[nodiscard]] virtual bool HasDeferredComputeReadHazard(DAddr /*addr*/, u64 /*size*/) const {
+        return false;
+    }
+
     /// Notify rasterizer that any caches of the specified region are desync with guest
     virtual void OnCacheInvalidation(PAddr addr, u64 size) = 0;
 

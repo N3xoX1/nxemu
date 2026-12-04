@@ -47,6 +47,7 @@ endfunction()
 nxemu_shader_profile_test(cache_store "${CMAKE_CURRENT_BINARY_DIR}/regression.nxc")
 nxemu_shader_profile_test(candidate_warmup_budget)
 nxemu_shader_profile_test(cross_version_reuse)
+nxemu_shader_profile_test(deferred_compute)
 nxemu_shader_profile_test(driver_cache_probe)
 nxemu_shader_profile_test(guest_pipeline_state)
 nxemu_shader_profile_test(profile_codec_regression)
@@ -71,7 +72,7 @@ target_link_libraries(test_shader_profile_synthetic_robustness PRIVATE zstd::zst
 
 nxemu_shader_profile_test(alpha_legacy_export "${CMAKE_CURRENT_BINARY_DIR}/alpha-legacy.json")
 
-foreach(target test_shader_profile_guest_pipeline_state test_shader_profile_alpha_legacy_export)
+foreach(target test_shader_profile_guest_pipeline_state test_shader_profile_alpha_legacy_export test_shader_profile_deferred_compute)
     add_dependencies(nxemu_linux_unit_tests ${target})
     set_property(TEST ${target} APPEND PROPERTY LABELS linux_ci)
 endforeach()

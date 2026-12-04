@@ -250,6 +250,10 @@ public:
     /// Notify rasterizer that any caches of the specified region should be invalidated
     void InvalidateRegion(DAddr addr, u64 size);
 
+    /// Queues the invalidation of the region on the GPU thread without waiting for it.
+    /// For threads that must not run rasterizer work nor block on the GPU thread.
+    void PostInvalidateRegion(DAddr addr, u64 size);
+
     /// Notify rasterizer that any caches of the specified region should be flushed and invalidated
     void FlushAndInvalidateRegion(DAddr addr, u64 size);
 

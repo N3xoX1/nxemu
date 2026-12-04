@@ -32,6 +32,7 @@
     <ClInclude Include="shared_shader_bytes.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="shader_profile_text.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="shader_profile_validation.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="deferred_compute_tracker.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="renderer_vulkan\startup_pipeline_variants.h"><Filter>Header Files\renderer_vulkan</Filter></ClInclude>
     <ClInclude Include="shader_profile.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="area_sampling.h"><Filter>Header Files</Filter></ClInclude>

@@ -559,6 +559,14 @@ void BufferCache<P>::UpdateComputeBuffers() {
 }
 
 template <class P>
+void BufferCache<P>::UpdateComputeStorageAndTextureBuffers() {
+    do {
+        channel_state->has_deleted_buffers = false;
+        DoUpdateComputeStorageAndTextureBuffers();
+    } while (channel_state->has_deleted_buffers);
+}
+
+template <class P>
 void BufferCache<P>::BindHostGeometryBuffers(bool is_indexed) {
     if (is_indexed) {
         BindHostIndexBuffer();
@@ -686,10 +694,28 @@ std::tuple<typename P::Buffer*, u32, u32> BufferCache<P>::IndexBufferBinding() {
 template <class P>
 void BufferCache<P>::BindHostComputeBuffers() {
     BindHostComputeUniformBuffers();
+    BindHostComputeStorageAndTextureBuffers();
+}
+
+template <class P>
+void BufferCache<P>::BindHostComputeStorageAndTextureBuffers() {
     binding_compute = true;
     BindHostComputeStorageBuffers();
     BindHostComputeTextureBuffers();
     binding_compute = false;
+}
+
+template <class P>
+void BufferCache<P>::MarkComputeStorageOutputsPending() {
+    const u32 written = channel_state->enabled_compute_storage_buffers &
+                        channel_state->written_compute_storage_buffers;
+    ForEachEnabledBit(written, [&](u32 index) {
+        const Binding& binding = channel_state->compute_storage_buffers[index];
+        if (binding.buffer_id == NULL_BUFFER_ID || binding.is_sparse || binding.size == 0) {
+            return;
+        }
+        MarkWrittenBuffer(binding.buffer_id, binding.device_addr, binding.size, false);
+    });
 }
 
 template <class P>
@@ -785,6 +811,63 @@ void BufferCache<P>::BindComputeStorageBuffer(size_t ssbo_index, u32 cbuf_index,
     const GPUVAddr ssbo_addr = cbufs[cbuf_index].Address() + cbuf_offset;
     channel_state->compute_storage_buffers[ssbo_index] =
         StorageBufferBinding(ssbo_addr, cbuf_index, cbuf_offset, is_written);
+}
+
+template <class P>
+void BufferCache<P>::BindComputeStorageBufferBinding(size_t ssbo_index, DAddr device_addr, u32 size,
+                                                     bool is_written, bool untracked_writes_only) {
+    if (ssbo_index >= channel_state->compute_storage_buffers.size()) [[unlikely]] {
+        LOG_ERROR(HW_GPU, "Storage buffer index {} exceeds maximum storage buffer count",
+                  ssbo_index);
+        return;
+    }
+    channel_state->enabled_compute_storage_buffers |= 1U << ssbo_index;
+    channel_state->written_compute_storage_buffers |= (is_written ? 1U : 0U) << ssbo_index;
+    channel_state->untracked_compute_storage_buffers |=
+        (SkipsWriteTracking(untracked_writes_only) ? 1U : 0U) << ssbo_index;
+    channel_state->compute_storage_buffers[ssbo_index] = Binding{
+        .device_addr = device_addr,
+        .size = size,
+        .buffer_id = BufferId{},
+    };
+}
+
+template <class P>
+void BufferCache<P>::BindComputeTextureBufferBinding(size_t tbo_index, DAddr device_addr, u32 size,
+                                                     PixelFormat format, bool is_written,
+                                                     bool is_image) {
+    if (tbo_index >= channel_state->compute_texture_buffers.size()) [[unlikely]] {
+        LOG_ERROR(HW_GPU, "Texture buffer index {} exceeds maximum texture buffer count",
+                  tbo_index);
+        return;
+    }
+    channel_state->enabled_compute_texture_buffers |= 1U << tbo_index;
+    channel_state->written_compute_texture_buffers |= (is_written ? 1U : 0U) << tbo_index;
+    if constexpr (SEPARATE_IMAGE_BUFFERS_BINDINGS) {
+        channel_state->image_compute_texture_buffers |= (is_image ? 1U : 0U) << tbo_index;
+    }
+    TextureBufferBinding binding{};
+    binding.device_addr = device_addr;
+    binding.size = size;
+    binding.buffer_id = BufferId{};
+    binding.format = format;
+    channel_state->compute_texture_buffers[tbo_index] = binding;
+}
+
+template <class P>
+Binding BufferCache<P>::InspectGraphicsStorageBuffer(size_t stage, u32 cbuf_index, u32 cbuf_offset,
+                                                     bool is_written) const {
+    const auto& cbufs = maxwell3d->state.shader_stages[stage];
+    const GPUVAddr ssbo_addr = cbufs.const_buffers[cbuf_index].address + cbuf_offset;
+    return StorageBufferBinding(ssbo_addr, cbuf_index, cbuf_offset, is_written);
+}
+
+template <class P>
+Binding BufferCache<P>::InspectComputeStorageBuffer(u32 cbuf_index, u32 cbuf_offset,
+                                                    bool is_written) const {
+    const auto& launch_desc = kepler_compute->launch_description;
+    const GPUVAddr ssbo_addr = launch_desc.const_buffer_config[cbuf_index].Address() + cbuf_offset;
+    return StorageBufferBinding(ssbo_addr, cbuf_index, cbuf_offset, is_written);
 }
 
 template <class P>
@@ -1892,6 +1975,17 @@ void BufferCache<P>::DoUpdateComputeBuffers() {
     has_written_sparse = false;
     BufferOperations([&]() {
         UpdateComputeUniformBuffers();
+        UpdateComputeStorageBuffers();
+        UpdateComputeTextureBuffers();
+    });
+}
+
+template <class P>
+void BufferCache<P>::DoUpdateComputeStorageAndTextureBuffers() {
+    ++sparse_bind_tick;
+    has_bound_sparse = false;
+    has_written_sparse = false;
+    BufferOperations([&]() {
         UpdateComputeStorageBuffers();
         UpdateComputeTextureBuffers();
     });
