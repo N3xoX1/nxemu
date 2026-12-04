@@ -75,7 +75,11 @@ public:
             if (candidate.ambiguous)
             {
                 ++rejected;
-                reject(key);
+                // A rejecter taking the inputs may still build the first one, checked on its first use.
+                if constexpr (std::is_invocable_v<Rejected &, const Key &, Inputs &&, bool>)
+                    reject(key, std::move(candidate.inputs), candidate.withheld);
+                else
+                    reject(key);
             }
             else if (!candidate.withheld)
             {

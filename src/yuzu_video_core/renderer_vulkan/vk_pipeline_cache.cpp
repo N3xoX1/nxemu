@@ -2261,8 +2261,14 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
     // before the game draws. Deferred progressive jobs register when published, on the drawing thread.
     const auto ambiguous_compute = compute_variants.ConsumeSafe([&](const auto& key, auto env, bool generated) {
         schedule_compute(key, std::move(env), generated);
-    },[&](const auto& key){if(runtime_report)quarantined_compute.Reject(key);});
-    const auto ambiguous_graphics = graphics_variants.ConsumeSafe([&](const auto& key, auto envs, bool generated) {
+    },[&](const auto& key, StoredEnvironment env, bool withheld) {
+        if(runtime_report)quarantined_compute.Reject(key);
+        // Records that differ only in texture handles are common: the first dispatch checks the
+        // answers like a synthetic recipe, and rebuilds the pipeline when they differ. Without it
+        // the dispatch compiles there and the game waits seconds for large compute shaders.
+        if(!withheld)schedule_compute(key, std::move(env), true);
+    });
+    const auto consume_graphics = [&](const GraphicsPipelineCacheKey& key, std::vector<StoredEnvironment> envs, bool generated) {
         using EngineHint = Tegra::Engines::Maxwell3D::EngineHint;
         if (key.state.app_stage != EngineHint::OnHLEMacro) plain_keys.insert(key);
         else if (generated || std::ranges::none_of(envs, [](const auto& env) { return env.HasHLEMacroState(); })) {
@@ -2272,9 +2278,15 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
             return;
         }
         schedule_graphics(key, std::move(envs), generated);
-    },[&](const auto& key){if(runtime_report)quarantined_graphics.Reject(key);});
+    };
+    const auto ambiguous_graphics = graphics_variants.ConsumeSafe(consume_graphics,
+        [&](const auto& key, std::vector<StoredEnvironment> envs, bool withheld) {
+        if(runtime_report)quarantined_graphics.Reject(key);
+        // Same as compute: built as a synthetic recipe, its first draw checks it.
+        if(!withheld)consume_graphics(key, std::move(envs), true);
+    });
     if(ambiguous_compute || ambiguous_graphics)
-        LOG_WARNING(Render_Vulkan, "Skipped ambiguous startup keys: graphics={} compute={}; keeping every disk variant for investigation and normal runtime compilation", ambiguous_graphics, ambiguous_compute);
+        LOG_INFO(Render_Vulkan, "Ambiguous startup keys: graphics={} compute={}, built and checked on first use; keeping every disk variant", ambiguous_graphics, ambiguous_compute);
 
     const auto non_hle_twin{[](GraphicsPipelineCacheKey key) {
         key.state.app_stage.Assign(Tegra::Engines::Maxwell3D::EngineHint::None);
