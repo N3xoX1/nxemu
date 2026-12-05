@@ -23,6 +23,7 @@ enum class GpuAccuracyFeature : uint32_t
     ExactReadback = 1u << 7,
     ForcedDmaSafe = 1u << 8,
     ForcedDmaUnsafe = 1u << 9,
+    FencesWaitForGpuThread = 1u << 10,
 };
 
 constexpr uint32_t FeatureBit(GpuAccuracyFeature feature)
@@ -38,21 +39,22 @@ constexpr bool HasGpuFeature(uint32_t features, GpuAccuracyFeature feature)
 constexpr uint32_t PresetGpuFeatures(GpuAccuracy preset)
 {
     using F = GpuAccuracyFeature;
+    uint32_t flags = FeatureBit(F::FencesWaitForGpuThread);
     if (preset == GpuAccuracy::Normal)
     {
 #ifdef ANDROID
         // Resuming query counters in each new command buffer is problematic on Android drivers.
-        return 0;
+        return flags;
 #else
-        return FeatureBit(F::ResumeQueryCounters);
+        return flags | FeatureBit(F::ResumeQueryCounters);
 #endif
     }
-    uint32_t flags = FeatureBit(F::CheckModifiedTextures) |
-                     FeatureBit(F::PreciseOcclusionQueries) |
-                     FeatureBit(F::AccurateConditionalRendering) |
-                     FeatureBit(F::ResumeQueryCounters) |
-                     FeatureBit(F::UseCalculatedIndexBounds) |
-                     FeatureBit(F::SafeDmaReads);
+    flags |= FeatureBit(F::CheckModifiedTextures) |
+             FeatureBit(F::PreciseOcclusionQueries) |
+             FeatureBit(F::AccurateConditionalRendering) |
+             FeatureBit(F::ResumeQueryCounters) |
+             FeatureBit(F::UseCalculatedIndexBounds) |
+             FeatureBit(F::SafeDmaReads);
     if (preset == GpuAccuracy::Extreme)
     {
         flags |= FeatureBit(F::WaitForAsyncFlush) | FeatureBit(F::ExactReadback);

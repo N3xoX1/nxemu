@@ -568,6 +568,14 @@ msgid "Games read what the chip drew only once it is done. Off is faster, but ca
 msgstr "Os jogos leem o que o chip desenhou só quando ele termina. Desativado é mais rápido, mas pode chegar um quadro atrasado."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Fences wait for GPU thread"
+msgstr "As barreiras de sincronização esperam pela linha de execução da GPU"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games see their work as done only once the GPU thread reaches it. Off is faster, but a game can read results or reuse memory too soon."
+msgstr "Os jogos só veem o seu trabalho concluído quando a linha de execução da GPU o alcança. Desativado é mais rápido, mas um jogo pode ler resultados ou reutilizar memória cedo demais."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Amiibo editor"
 msgstr "Editor de amiibo"
 

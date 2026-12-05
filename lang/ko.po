@@ -568,6 +568,14 @@ msgid "Games read what the chip drew only once it is done. Off is faster, but ca
 msgstr "칩이 그리기를 마친 뒤에만 게임이 결과를 읽습니다. 끄면 더 빠르지만 한 프레임 늦을 수 있습니다."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Fences wait for GPU thread"
+msgstr "펜스가 GPU 스레드를 기다림"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games see their work as done only once the GPU thread reaches it. Off is faster, but a game can read results or reuse memory too soon."
+msgstr "GPU 스레드가 작업에 도달해야 게임이 작업 완료를 확인합니다. 끄면 더 빠르지만 게임이 결과를 너무 일찍 읽거나 메모리를 너무 일찍 재사용할 수 있습니다."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Amiibo editor"
 msgstr "amiibo 편집기"
 

@@ -42,7 +42,7 @@ struct ChannelState {
     ChannelState(ChannelState&& other) noexcept = default;
     ChannelState& operator=(ChannelState&& other) noexcept = default;
 
-    void Init(GPU& gpu, u64 program_id);
+    void Init(GPU& gpu, u64 program_id, bool signal_fences_at_decode);
 
     void BindRasterizer(VideoCore::RasterizerInterface* rasterizer);
 

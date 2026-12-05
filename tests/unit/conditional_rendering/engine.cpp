@@ -115,6 +115,7 @@ struct Dma {
  bool IsThreaded() const { return false; }
  void DrainMaxwell3D() const {}
  void UpdateUniformPrefetchAtAcquire(u32,u32) const {}
+ void FrontSyncpointIncrement(u32,u32) const {}
  bool IsPullerRegisterOnly(u32) const { return false; }
  bool IsPullerWait(u32,u32) const { return false; }
  struct BackWrites {};

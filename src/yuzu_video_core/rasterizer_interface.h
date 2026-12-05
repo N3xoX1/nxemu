@@ -130,6 +130,9 @@ public:
     /// Signal a GPU based syncpoint as a fence
     virtual void SignalSyncPoint(u32 value) = 0;
 
+    /// SignalSyncPoint for a syncpoint whose host value the decode thread raised already
+    virtual void SignalSyncPointPassedAtDecode(u32 value) = 0;
+
     /// Signal a GPU based reference as point
     virtual void SignalReference() = 0;
 

@@ -568,6 +568,14 @@ msgid "Games read what the chip drew only once it is done. Off is faster, but ca
 msgstr "Игры читают нарисованное чипом только после его завершения. Выкл. быстрее, но данные могут отставать на кадр."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Fences wait for GPU thread"
+msgstr "Объекты синхронизации ждут поток GPU"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games see their work as done only once the GPU thread reaches it. Off is faster, but a game can read results or reuse memory too soon."
+msgstr "Игры видят завершение работы, только когда до неё доходит поток GPU. Выключено быстрее, но игра может слишком рано прочитать результаты или повторно использовать память."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Amiibo editor"
 msgstr "Редактор amiibo"
 

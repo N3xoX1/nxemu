@@ -757,6 +757,18 @@ uint32_t VideoManager::HostSyncpointRegisterAction(uint32_t fence_id, uint32_t t
     });
 }
 
+void VideoManager::SyncpointRegisterCompletionAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData)
+{
+    impl->m_host1x->GetSyncpointManager().RegisterCompletionAction(fence_id, target_value, [operation, userData, slot]() {
+        operation(slot, userData);
+    });
+}
+
+bool VideoManager::IsSyncpointCompleted(uint32_t fence_id, uint32_t target_value)
+{
+    return impl->m_host1x->GetSyncpointManager().IsCompleted(fence_id, target_value);
+}
+
 bool VideoManager::WaitHost(uint32_t syncpoint_id, uint32_t expected_value, std::stop_token stop)
 {
     return impl->m_host1x->GetSyncpointManager().WaitHost(syncpoint_id, expected_value, stop);

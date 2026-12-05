@@ -324,6 +324,9 @@ nxinterface IVideo
     virtual uint64_t GpuTimeNs() = 0;
     // The running renderer, not the setting; a setting change waits for the next launch.
     virtual const char * RendererName() = 0;
+    // Runs where a host action would without fences passed at decode, which raise the host value earlier
+    virtual void SyncpointRegisterCompletionAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) = 0;
+    virtual bool IsSyncpointCompleted(uint32_t fence_id, uint32_t target_value) = 0;
 };
 
 EXPORT IVideo * CALL CreateVideo(IRenderWindow & renderWindow, ISystemModules & modules);

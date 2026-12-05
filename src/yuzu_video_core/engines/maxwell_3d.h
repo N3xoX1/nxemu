@@ -33,6 +33,9 @@ class System;
 
 namespace Tegra {
 class MemoryManager;
+namespace Host1x {
+class SyncpointManager;
+}
 }
 
 namespace VideoCore {
@@ -3288,6 +3291,10 @@ public:
         back_queue = queue;
     }
 
+    void SignalFencesAtDecode(Host1x::SyncpointManager& syncpoints) {
+        decode_syncpoints = &syncpoints;
+    }
+
     /// Decode side: hands the queued methods to the GPU thread, or runs them at once without
     /// a decode thread.
     void Publish(bool verify = true);
@@ -3520,6 +3527,7 @@ private:
     void VerifyAgainst(const Regs& front, std::span<const u32> stale = {});
 
     VideoCommon::GPUThread::BackQueue* back_queue{};
+    Host1x::SyncpointManager* decode_syncpoints{};
     bool current_macro_payload{};
     std::vector<std::unique_ptr<StreamBlock>> block_storage;
     std::mutex block_mutex;

@@ -644,6 +644,10 @@ void RasterizerOpenGL::SignalSyncPoint(u32 value) {
     fence_manager.SignalSyncPoint(value);
 }
 
+void RasterizerOpenGL::SignalSyncPointPassedAtDecode(u32 value) {
+    fence_manager.SignalSyncPointPassedAtDecode(value);
+}
+
 void RasterizerOpenGL::SignalReference() {
     fence_manager.SignalOrdering();
 }

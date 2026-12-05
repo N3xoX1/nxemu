@@ -6168,6 +6168,11 @@ void RasterizerMetal::SignalSyncPoint(u32 value) {
     m_fence_manager.SignalSyncPoint(value);
 }
 
+void RasterizerMetal::SignalSyncPointPassedAtDecode(u32 value) {
+    DrainPendingXfb(XfbDrain::ForGuestRead);
+    m_fence_manager.SignalSyncPointPassedAtDecode(value);
+}
+
 void RasterizerMetal::SignalReference() {
     if (m_pending_occlusion_count.load(std::memory_order_acquire) != 0) {
         // Retire any occlusion results whose submission already completed so a guest CPU

@@ -79,7 +79,28 @@ void DmaPusher::DispatchCalls()
     PostBack([this]() {
         gpu.FlushCommands();
         gpu.OnCommandListEnd();
+        if (signals_fences_at_decode)
+        {
+            lists_done.fetch_add(1, std::memory_order_release);
+            lists_done.notify_one();
+        }
     }, {BackWrites::Kind::Nothing});
+    if (signals_fences_at_decode)
+    {
+        ++lists_posted;
+        WaitForGpuThreadToCatchUp();
+    }
+}
+
+void DmaPusher::WaitForGpuThreadToCatchUp()
+{
+    // With the fences passed at decode, only this bound keeps the guest from queuing more work
+    u64 done = lists_done.load(std::memory_order_acquire);
+    while (lists_posted - done > MaxListsAheadOfGpuThread)
+    {
+        lists_done.wait(done, std::memory_order_acquire);
+        done = lists_done.load(std::memory_order_acquire);
+    }
 }
 
 bool DmaPusher::IsThreaded() const
@@ -845,7 +866,7 @@ bool DmaPusher::IsAcquireMet(u32 method, u32 argument) const
     case BufferMethods::SemaphoreAcquire:
         return semaphore_word(word) && word == argument;
     case BufferMethods::SyncpointOperation:
-        return gpu.Host1x().GetSyncpointManager().IsReadyHost((argument >> 8) & 0xFFFFFF,
+        return gpu.Host1x().GetSyncpointManager().IsCompleted((argument >> 8) & 0xFFFFFF,
                                                               reg(BufferMethods::SyncpointPayload));
     default:
         return false;
@@ -1152,6 +1173,18 @@ void DmaPusher::ResumeUniformPrefetch() const
     maxwell3d_engine->StartUniformPrefetch();
 }
 
+void DmaPusher::FrontSyncpointIncrement(u32 method, u32 argument) const
+{
+    Engines::Puller::FenceAction action{};
+    action.raw = argument;
+    if (!signals_fences_at_decode || method != static_cast<u32>(BufferMethods::SyncpointOperation) ||
+        action.op != Engines::Puller::FenceOperation::Increment)
+    {
+        return;
+    }
+    gpu.Host1x().GetSyncpointManager().IncrementHostAtDecode(action.syncpoint_id);
+}
+
 void DmaPusher::CallMethod(u32 argument) const
 {
     if (dma_state.method < non_puller_methods)
@@ -1167,6 +1200,7 @@ void DmaPusher::CallMethod(u32 argument) const
         }
         front_puller_regs[dma_state.method] = argument;
         UpdateUniformPrefetchAtAcquire(dma_state.method, argument);
+        FrontSyncpointIncrement(dma_state.method, argument);
         if (IsPullerRegisterOnly(dma_state.method))
         {
             // Order against Maxwell3D does not matter, only the puller triggers read these
@@ -1249,6 +1283,7 @@ void DmaPusher::CallMultiMethod(const u32 * base_start, u32 num_methods) const
         {
             front_puller_regs[dma_state.method] = base_start[i];
             UpdateUniformPrefetchAtAcquire(dma_state.method, base_start[i]);
+            FrontSyncpointIncrement(dma_state.method, base_start[i]);
         }
         PostBack([this, payload = std::vector<u32>(base_start, base_start + num_methods),
                   method = dma_state.method, subchannel_id = dma_state.subchannel,

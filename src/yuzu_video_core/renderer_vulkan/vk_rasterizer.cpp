@@ -1430,6 +1430,10 @@ void RasterizerVulkan::SignalSyncPoint(u32 value) {
     fence_manager.SignalSyncPoint(value);
 }
 
+void RasterizerVulkan::SignalSyncPointPassedAtDecode(u32 value) {
+    fence_manager.SignalSyncPointPassedAtDecode(value);
+}
+
 void RasterizerVulkan::SignalReference() {
     fence_manager.SignalReference();
 }

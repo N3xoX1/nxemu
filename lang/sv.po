@@ -594,6 +594,14 @@ msgid "Games read what the chip drew only once it is done. Off is faster, but ca
 msgstr "Spel läser det chippet ritat först när det är klart. Av är snabbare, men kan ligga en bildruta efter."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Fences wait for GPU thread"
+msgstr "Synkroniseringsobjekt väntar på GPU-tråden"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games see their work as done only once the GPU thread reaches it. Off is faster, but a game can read results or reuse memory too soon."
+msgstr "Spel ser sitt arbete som klart först när GPU-tråden når det. Av är snabbare, men ett spel kan läsa resultat eller återanvända minne för tidigt."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Amiibo editor"
 msgstr "Amiibo-redigerare"
 

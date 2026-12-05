@@ -67,12 +67,12 @@ void Puller::ProcessFenceActionMethod() {
         // UNIMPLEMENTED_MSG("Channel Scheduling pending.");
         // A syncpoint the host has already reached needs no wait. Otherwise, without channel
         // scheduling, the pending fences are released as before.
-        const auto& syncpoints = gpu.Host1x().GetSyncpointManager();
-        if (syncpoints.IsReadyHost(regs.fence_action.syncpoint_id, regs.fence_value)) {
+        const Host1x::SyncpointManager& syncpoints = gpu.Host1x().GetSyncpointManager();
+        // Not IsReadyHost, which fences passed at decode raise before the producing work is encoded
+        if (syncpoints.IsCompleted(regs.fence_action.syncpoint_id, regs.fence_value)) {
             break;
         }
-        // Only FenceManager::SignalSyncPoint advances syncpoints_guest ahead of
-        // syncpoints_host, meaning the producing GPU work is already encoded earlier on
+        // The guest value is raised once the producing GPU work is encoded earlier on
         // the same in-order host GPU queue. A GPU-side ordering barrier suffices without
         // stalling the GPU thread in WaitForFence(). Skip under Exact accuracy so strict
         // synchronous readback/fence semantics remain intact.
@@ -85,6 +85,11 @@ void Puller::ProcessFenceActionMethod() {
         break;
     }
     case Puller::FenceOperation::Increment:
+        if (dma_pusher.SignalsFencesAtDecode())
+        {
+            rasterizer->SignalSyncPointPassedAtDecode(regs.fence_action.syncpoint_id);
+            break;
+        }
         rasterizer->SignalSyncPoint(regs.fence_action.syncpoint_id);
         break;
     default:
