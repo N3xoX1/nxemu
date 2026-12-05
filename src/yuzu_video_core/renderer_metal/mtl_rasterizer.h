@@ -126,6 +126,7 @@ public:
     void WaitForFence() override;
     void SyncOperation(std::function<void()>&& func) override;
     void SignalSyncPoint(u32 value) override;
+    void SignalSyncPointPassedAtDecode(u32 value) override;
     void SignalReference() override;
     void ReleaseFences(bool force) override;
     void WaitForIdle() override;

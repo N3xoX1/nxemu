@@ -82,6 +82,7 @@ constexpr const char * SystemGpuCustomResumeQueryCounters = "nxcore:SystemGpuCus
 constexpr const char * SystemGpuCustomUseCalculatedIndexBounds = "nxcore:SystemGpuCustomUseCalculatedIndexBounds";
 constexpr const char * SystemGpuCustomSafeDmaReads = "nxcore:SystemGpuCustomSafeDmaReads";
 constexpr const char * SystemGpuCustomExactReadback = "nxcore:SystemGpuCustomExactReadback";
+constexpr const char * SystemGpuCustomFencesWaitForGpuThread = "nxcore:SystemGpuCustomFencesWaitForGpuThread";
 constexpr const char * GameGpuCustomCheckModifiedTextures = "nxcore:GameGpuCustomCheckModifiedTextures";
 constexpr const char * GameGpuCustomWaitForAsyncFlush = "nxcore:GameGpuCustomWaitForAsyncFlush";
 constexpr const char * GameGpuCustomPreciseOcclusionQueries = "nxcore:GameGpuCustomPreciseOcclusionQueries";
@@ -90,6 +91,7 @@ constexpr const char * GameGpuCustomResumeQueryCounters = "nxcore:GameGpuCustomR
 constexpr const char * GameGpuCustomUseCalculatedIndexBounds = "nxcore:GameGpuCustomUseCalculatedIndexBounds";
 constexpr const char * GameGpuCustomSafeDmaReads = "nxcore:GameGpuCustomSafeDmaReads";
 constexpr const char * GameGpuCustomExactReadback = "nxcore:GameGpuCustomExactReadback";
+constexpr const char * GameGpuCustomFencesWaitForGpuThread = "nxcore:GameGpuCustomFencesWaitForGpuThread";
 // Runtime-only: the GPU behaviors the accuracy settings resolve to for the current game.
 constexpr const char * GpuCheckModifiedTextures = "nxcore:GpuCheckModifiedTextures";
 constexpr const char * GpuWaitForAsyncFlush = "nxcore:GpuWaitForAsyncFlush";
@@ -100,5 +102,6 @@ constexpr const char * GpuUseCalculatedIndexBounds = "nxcore:GpuUseCalculatedInd
 constexpr const char * GpuSafeDmaReads = "nxcore:GpuSafeDmaReads";
 constexpr const char * GpuDmaAccuracy = "nxcore:GpuDmaAccuracy";
 constexpr const char * GpuExactReadback = "nxcore:GpuExactReadback";
+constexpr const char * GpuFencesWaitForGpuThread = "nxcore:GpuFencesWaitForGpuThread";
 
 } // namespace NXCoreSetting

@@ -124,6 +124,7 @@ struct VideoSettings
     bool safe_dma_reads;
     DmaAccuracy dma_accuracy;
     bool exact_gpu_readback;
+    bool fences_wait_for_gpu_thread;
 
     bool use_asynchronous_shaders;
     bool global_use_asynchronous_shaders;

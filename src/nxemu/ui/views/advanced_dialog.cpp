@@ -122,6 +122,7 @@ constexpr GpuBehavior kGpuBehaviors[] = {
     {"custom-use-calculated-index-bounds", GpuAccuracyFeature::UseCalculatedIndexBounds},
     {"custom-safe-dma-reads", GpuAccuracyFeature::SafeDmaReads},
     {"custom-exact-readback", GpuAccuracyFeature::ExactReadback},
+    {"custom-fences-wait-for-gpu-thread", GpuAccuracyFeature::FencesWaitForGpuThread},
 };
 
 // A list of the page whose setting is a number.

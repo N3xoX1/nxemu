@@ -541,6 +541,14 @@ msgid "Games read what the chip drew only once it is done. Off is faster, but ca
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Fences wait for GPU thread"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games see their work as done only once the GPU thread reaches it. Off is faster, but a game can read results or reuse memory too soon."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Memory reads"
 msgstr ""
 

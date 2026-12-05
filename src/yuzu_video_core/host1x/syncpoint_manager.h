@@ -47,6 +47,9 @@ public:
                               expected_value, std::move(action));
     }
 
+    /// Runs once the completed value reaches expected_value, see IncrementCompleted
+    void RegisterCompletionAction(u32 syncpoint_id, u32 expected_value, std::function<void()>&& action);
+
     void DeregisterGuestAction(u32 syncpoint_id, uint32_t handle);
 
     void DeregisterHostAction(u32 syncpoint_id, uint32_t handle);
@@ -55,10 +58,18 @@ public:
 
     void IncrementHost(u32 syncpoint_id);
 
+    /// IncrementHost without IncrementCompleted, which follows when the GPU thread signals the work's fence
+    void IncrementHostAtDecode(u32 syncpoint_id);
+
+    /// Where IncrementHost would be without fences passed at decode: once the fence is signalled, or later when
+    /// the fence waits for readbacks
+    void IncrementCompleted(u32 syncpoint_id);
+
     void WaitGuest(u32 syncpoint_id, u32 expected_value);
 
     void WaitHost(u32 syncpoint_id, u32 expected_value);
     bool WaitHost(u32 syncpoint_id, u32 expected_value, std::stop_token stop);
+    bool WaitCompleted(u32 syncpoint_id, u32 expected_value, std::stop_token stop);
 
     bool IsReadyGuest(u32 syncpoint_id, u32 expected_value) const {
         return HasReached(syncpoints_guest[syncpoint_id].load(std::memory_order_acquire), expected_value);
@@ -66,6 +77,10 @@ public:
 
     bool IsReadyHost(u32 syncpoint_id, u32 expected_value) const {
         return HasReached(syncpoints_host[syncpoint_id].load(std::memory_order_acquire), expected_value);
+    }
+
+    bool IsCompleted(u32 syncpoint_id, u32 expected_value) const {
+        return HasReached(syncpoints_completed[syncpoint_id].load(std::memory_order_acquire), expected_value);
     }
 
 private:
@@ -85,18 +100,24 @@ private:
 
     void Wait(std::atomic<u32>& syncpoint, std::condition_variable& wait_cv, u32 expected_value);
 
+    bool WaitOrStop(std::atomic<u32>& syncpoint, std::list<RegisteredAction>& action_storage,
+                    u32 expected_value, std::stop_token stop);
+
     static constexpr size_t NUM_MAX_SYNCPOINTS = 192;
 
     std::array<std::atomic<u32>, NUM_MAX_SYNCPOINTS> syncpoints_guest{};
     std::array<std::atomic<u32>, NUM_MAX_SYNCPOINTS> syncpoints_host{};
+    std::array<std::atomic<u32>, NUM_MAX_SYNCPOINTS> syncpoints_completed{};
 
     std::atomic<uint32_t> next_action_id{ 1 };
     std::array<std::list<RegisteredAction>, NUM_MAX_SYNCPOINTS> guest_action_storage;
     std::array<std::list<RegisteredAction>, NUM_MAX_SYNCPOINTS> host_action_storage;
+    std::array<std::list<RegisteredAction>, NUM_MAX_SYNCPOINTS> completion_action_storage;
 
     std::mutex guard;
     std::condition_variable wait_guest_cv;
     std::condition_variable wait_host_cv;
+    std::condition_variable wait_completed_cv;
 };
 
 } // namespace Host1x
