@@ -286,6 +286,16 @@ public:
         });
     }
 
+    void MarkCpuModifiedKeepTracking(u64 dirty_addr, u64 size) noexcept {
+        std::span<u64> state_words = words.template Span<Type::CPU>();
+        std::span<u64> cached_words = words.template Span<Type::CachedCPU>();
+        IterateWords(dirty_addr - cpu_addr, size, [&](size_t index, u64 mask) {
+            state_words[index] |= mask;
+            cached_words[index] &= ~mask;
+            UpdateCpuWorkWord(index);
+        });
+    }
+
     /**
      * Loop over each page in the given range, turn off those bits and notify the tracker if
      * needed. Call the given function on each turned off range.

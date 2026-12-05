@@ -1165,7 +1165,7 @@ void RasterizerVulkan::InvalidateInner(std::span<const std::pair<DAddr, std::siz
     {
         std::scoped_lock lock{buffer_cache.mutex};
         for (const auto& [addr, size] : sequences) {
-            buffer_cache.WriteMemory(addr, size);
+            buffer_cache.EngineWriteMemory(addr, size);
         }
     }
     if (True(caches & VideoCommon::CacheType::QueryCache)) {
@@ -1590,7 +1590,7 @@ void RasterizerVulkan::AccelerateInlineToMemory(GPUVAddr address, size_t copy_si
     {
         std::unique_lock<Common::RecursiveMutex> lock{buffer_cache.mutex};
         if (!buffer_cache.InlineMemory(*cpu_addr, copy_size, memory)) {
-            buffer_cache.WriteMemory(*cpu_addr, copy_size);
+            buffer_cache.EngineWriteMemory(*cpu_addr, copy_size);
         }
     }
     {
