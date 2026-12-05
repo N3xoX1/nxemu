@@ -1164,32 +1164,63 @@ bool TextureCache<P>::OverlapsDescriptorTablesGPU(GPUVAddr gpu_addr, size_t size
 }
 
 template <class P>
-void TextureCache<P>::NotifyUnsafeWrite(GPUVAddr gpu_addr, size_t size) {
-    if (table_ranges.empty() && runtime_table_ranges.empty()) {
+void TextureCache<P>::NotifyUnsafeWrite(GPUVAddr gpu_addr, size_t size, ImageId exclude_id) {
+    if (size == 0) {
         return;
     }
-    constexpr GPUVAddr PAGE = 4096;
-    const GPUVAddr end = gpu_addr + size;
+    const bool has_tables = !table_ranges.empty() || !runtime_table_ranges.empty();
     bool bumped_tables = false;
     bool bumped_runtime = false;
+    const auto check_tables = [&](DAddr addr, size_t range_size) {
+        if (!has_tables) {
+            return;
+        }
+        if (!bumped_tables && OverlapsDescriptorTables(addr, range_size)) {
+            BumpDescriptorEpoch();
+            bumped_tables = true;
+        }
+        if (!bumped_runtime && OverlapsRuntimeDescriptorTables(addr, range_size)) {
+            ++runtime_table_epoch;
+            bumped_runtime = true;
+        }
+    };
+    // Fast path: most DMA writes target a single contiguous device memory range.
+    if (gpu_memory->MaxContinuousRange(gpu_addr, size) == size) {
+        if (const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr)) {
+            MarkImagesCpuModified(*device_addr, size, true, exclude_id);
+            check_tables(*device_addr, size);
+            return;
+        }
+    }
+    // Fallback for non-contiguous GPU mappings: coalesce adjacent device-memory runs.
+    constexpr GPUVAddr PAGE = 4096;
+    const GPUVAddr end = gpu_addr + size;
+    DAddr run_begin{};
+    DAddr run_end{};
+    const auto flush_run = [&] {
+        if (run_end != run_begin) {
+            MarkImagesCpuModified(run_begin, run_end - run_begin, true, exclude_id);
+            check_tables(run_begin, run_end - run_begin);
+        }
+        run_begin = run_end = 0;
+    };
     for (GPUVAddr addr = gpu_addr; addr < end;) {
         const GPUVAddr next = std::min<GPUVAddr>((addr & ~(PAGE - 1)) + PAGE, end);
         const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(addr);
         if (device_addr) {
-            if (!bumped_tables && OverlapsDescriptorTables(*device_addr, next - addr)) {
-                BumpDescriptorEpoch();
-                bumped_tables = true;
+            if (run_end != run_begin && *device_addr != run_end) {
+                flush_run();
             }
-            if (!bumped_runtime && OverlapsRuntimeDescriptorTables(*device_addr, next - addr)) {
-                ++runtime_table_epoch;
-                bumped_runtime = true;
+            if (run_end == run_begin) {
+                run_begin = *device_addr;
             }
-            if (bumped_tables && bumped_runtime) {
-                return;
-            }
+            run_end = *device_addr + (next - addr);
+        } else {
+            flush_run();
         }
         addr = next;
     }
+    flush_run();
 }
 
 template <class P>
@@ -1829,7 +1860,25 @@ void TextureCache<P>::WriteMemory(DAddr cpu_addr, size_t size)
     {
         UntrackRuntimeDescriptorTables();
     }
-    ForEachImageInRegion(cpu_addr, size, [this](ImageId image_id, Image & image) {
+    MarkImagesCpuModified(cpu_addr, size, false);
+}
+
+template <class P>
+void TextureCache<P>::MarkImagesCpuModified(DAddr cpu_addr, size_t size, bool drop_downloads,
+                                            ImageId exclude_id)
+{
+    ForEachImageInRegion(cpu_addr, size, [&](ImageId image_id, Image & image) {
+        if (image_id == exclude_id)
+        {
+            return;
+        }
+        if (drop_downloads && True(image.flags & ImageFlagBits::GpuModified))
+        {
+            // Cancel any already-queued preemptive or GC readback so PopAsyncFlushes cannot
+            // overwrite the newer bytes with an older VRAM snapshot.
+            CancelPendingDownloads(image_id);
+            CancelGCReadback(image_id);
+        }
         if (True(image.flags & ImageFlagBits::CpuModified))
         {
             return;
@@ -1978,7 +2027,8 @@ std::optional<RasterizerDownloadArea> TextureCache<P>::GetFlushArea(DAddr cpu_ad
     }
     std::optional<RasterizerDownloadArea> area{};
     ForEachImageInRegion(cpu_addr, size, [&](ImageId, ImageBase & image) {
-        if (False(image.flags & ImageFlagBits::GpuModified))
+        if (False(image.flags & ImageFlagBits::GpuModified) ||
+            True(image.flags & ImageFlagBits::CpuModified))
         {
             return;
         }

@@ -1433,6 +1433,7 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
         }
         texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span,
                                               buffer_operand.address, buffer_size);
+        texture_cache.NotifyUnsafeWrite(buffer_operand.address, buffer_size, image_id);
     }
     return true;
 }
