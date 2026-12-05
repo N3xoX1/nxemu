@@ -365,7 +365,7 @@ std::unique_ptr<Core::Frontend::GraphicsContext> RenderWindow::CreateSharedConte
     {
         AndroidVulkanDriverCache() = LoadAndroidVulkanDriverFromSettings();
     }
-    if (const auto & library = AndroidVulkanDriverCache(); library && library->IsOpen())
+    if (const std::shared_ptr<Common::DynamicLibrary> & library = AndroidVulkanDriverCache(); library && library->IsOpen())
     {
         return std::make_unique<GraphicsContext_Android>(library);
     }
