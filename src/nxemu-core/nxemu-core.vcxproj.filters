@@ -31,11 +31,23 @@
     <Filter Include="Source Files\i18n">
       <UniqueIdentifier>{09e521f8-bcc1-46f2-a793-469999e3f03d}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Header Files\video">
+      <UniqueIdentifier>{2974a413-adbd-4c0c-9bfb-3e3a1a321436}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Module Spec">
       <UniqueIdentifier>{6d196b5d-acca-4a87-8558-e71395ac5fb1}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="video\fsr_sharpness.h">
+      <Filter>Header Files\video</Filter>
+    </ClInclude>
+    <ClInclude Include="video\presentation_profile.h">
+      <Filter>Header Files\video</Filter>
+    </ClInclude>
+    <ClInclude Include="video\sharpening_strength.h">
+      <Filter>Header Files\video</Filter>
+    </ClInclude>
     <ClInclude Include="settings\settings.h">
       <Filter>Header Files\settings</Filter>
     </ClInclude>

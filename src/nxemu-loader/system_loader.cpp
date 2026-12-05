@@ -1,7 +1,7 @@
 #include "system_loader.h"
 #include "core/loader/nx.h"
 #include "core/file_sys/vfs/backing_read_traffic.h"
-#include <nxemu-module-spec/application_control_data.h>
+#include <nxemu-module-spec/system_loader.h>
 #include "core/core.h"
 #include "core/file_sys/card_image.h"
 #include "core/file_sys/common_funcs.h"
@@ -34,6 +34,7 @@
 #include <cstring>
 #include <cstdio>
 #include <filesystem>
+#include <span>
 #include <nxemu-core/settings/identifiers.h>
 #include <yuzu_common/fs/fs.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
@@ -658,6 +659,39 @@ IFileSysNACP * Systemloader::GetPMControlMetadata(uint64_t programID)
     return metadata.first.release();
 }
 
+namespace {
+
+// A null, zero-sized buffer queries the size. Other calls copy the complete payload.
+// The reader must report the number of bytes actually read, never its requested size.
+template <typename IconReader>
+LoaderResultStatus ReadApplicationControlData(std::span<const uint8_t> nacp, uint64_t icon_size,
+                                              IconReader&& read_icon, uint8_t* buffer, uint32_t buffer_size,
+                                              uint32_t& actual_size) {
+    actual_size = 0;
+    if (nacp.size() != ApplicationControlData::NacpSize) {
+        return LoaderResultStatus::ErrorNoControl;
+    }
+    if (icon_size > ApplicationControlData::MaxIconSize) {
+        return LoaderResultStatus::ErrorNoIcon;
+    }
+    const uint32_t size = ApplicationControlData::NacpSize + static_cast<uint32_t>(icon_size);
+    if (buffer == nullptr && buffer_size == 0) {
+        actual_size = size;
+        return LoaderResultStatus::Success;
+    }
+    if (buffer == nullptr || buffer_size < size) {
+        return LoaderResultStatus::ErrorBufferTooSmall;
+    }
+    if (icon_size != 0 && read_icon(buffer + ApplicationControlData::NacpSize, icon_size) != icon_size) {
+        return LoaderResultStatus::ErrorNoIcon;
+    }
+    std::memcpy(buffer, nacp.data(), ApplicationControlData::NacpSize);
+    actual_size = size;
+    return LoaderResultStatus::Success;
+}
+
+} // namespace
+
 LoaderResultStatus Systemloader::GetPMControlData(uint64_t program_id, uint8_t * buffer,
                                                  uint32_t buffer_size, uint32_t & actual_size)
 {
@@ -668,7 +702,7 @@ LoaderResultStatus Systemloader::GetPMControlData(uint64_t program_id, uint8_t *
             impl->m_appLoader->ReadControlData(nacp)!=LoaderResultStatus::Success) return LoaderResultStatus::ErrorNoControl;
         uint32_t icon_size=0;
         impl->m_appLoader->ReadIcon(nullptr,&icon_size);
-        return ApplicationControlData::Read(nacp.GetRawBytes(),icon_size,
+        return ReadApplicationControlData(nacp.GetRawBytes(),icon_size,
             [&](uint8_t* output,uint64_t size) { uint32_t capacity=static_cast<uint32_t>(size); return impl->m_appLoader->ReadIcon(output,&capacity)==LoaderResultStatus::Success ? uint64_t(capacity) : uint64_t(0); },
             buffer,buffer_size,actual_size);
     }
@@ -681,7 +715,7 @@ LoaderResultStatus Systemloader::GetPMControlData(uint64_t program_id, uint8_t *
     static_assert(sizeof(FileSys::RawNACP) == ApplicationControlData::NacpSize);
     const auto nacp = metadata.first->GetRawBytes();
     const auto & icon = metadata.second;
-    return ApplicationControlData::Read(nacp, icon != nullptr ? icon->GetSize() : 0,
+    return ReadApplicationControlData(nacp, icon != nullptr ? icon->GetSize() : 0,
         [&icon](uint8_t * destination, uint64_t size) {
             return icon->Read(destination, static_cast<size_t>(size), 0);
         }, buffer, buffer_size, actual_size);

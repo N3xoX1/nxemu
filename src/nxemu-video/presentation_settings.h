@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include "nxemu-module-spec/presentation_profile.h"
+#include "nxemu-core/video/presentation_profile.h"
 #include "nxemu-video/video_settings_identifiers.h"
 
 inline constexpr bool IsManualScalingFilter(ScalingFilter filter) {

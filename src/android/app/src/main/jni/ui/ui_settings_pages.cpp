@@ -10,7 +10,7 @@
 #include <nxemu-core/settings/core_settings.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/version.h>
-#include <nxemu-module-spec/presentation_profile.h>
+#include <nxemu-core/video/presentation_profile.h>
 #include <nxemu-module-spec/video.h>
 #include <nxemu-os/os_settings_identifiers.h>
 #include <nxemu-video/video_settings_identifiers.h>

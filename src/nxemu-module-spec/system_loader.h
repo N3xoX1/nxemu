@@ -146,7 +146,7 @@ enum class LoaderFileType {
     NAX,
     KIP,
     DeconstructedRomDirectory,
-    NX, // Appended: existing module ABI numeric values remain unchanged.
+    NX,
 };
 
 struct ContentProviderEntry
@@ -405,6 +405,14 @@ struct ActiveProgramContent
     char update_version[128]{};
     char code_mods[65]{}; // hash of the enabled ExeFS patches and cheats, empty without any
 };
+
+namespace ApplicationControlData {
+
+inline constexpr uint32_t NacpSize = 0x4000;
+inline constexpr uint32_t MaxIconSize = 0x20000;
+inline constexpr uint32_t MaxSize = NacpSize + MaxIconSize;
+
+} // namespace ApplicationControlData
 
 nxinterface ISystemloader
 {
