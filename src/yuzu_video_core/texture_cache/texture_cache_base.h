@@ -389,9 +389,10 @@ public:
         return tables_tracked ? descriptor_epoch : 0;
     }
 
-    /// Guest memory written without WriteMemory: bumps the descriptor epoch when the write
-    /// reaches the descriptor tables
-    void NotifyUnsafeWrite(GPUVAddr gpu_addr, size_t size);
+    /// Guest memory written without WriteMemory (e.g. accelerated DMA buffer writes): marks
+    /// overlapping images CPU-modified so stale VRAM contents cannot overwrite the new bytes,
+    /// and bumps descriptor epochs when the write reaches descriptor tables.
+    void NotifyUnsafeWrite(GPUVAddr gpu_addr, size_t size, ImageId exclude_id = NULL_IMAGE_ID);
 
     /// Counts the images brought up to date from newer aliases.
     [[nodiscard]] u64 AliasSyncCount() const noexcept {
@@ -781,6 +782,10 @@ private:
     void KeepNativeIfLevelIsMissing(ImageId image_id, s32 level);
     void ResyncMissingLevels(const Image& image);
     u64 GetScaledImageSizeBytes(const ImageBase& image);
+
+    /// drop_downloads also cancels the queued downloads of GPU-modified images (DMA writes)
+    void MarkImagesCpuModified(DAddr cpu_addr, size_t size, bool drop_downloads,
+                               ImageId exclude_id = NULL_IMAGE_ID);
 
     void QueueAsyncDecode(Image& image, ImageId image_id);
     void CancelAsyncDecode(ImageId image_id);
