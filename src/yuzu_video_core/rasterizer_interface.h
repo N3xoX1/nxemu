@@ -165,6 +165,7 @@ public:
     /// asynchronous copy that keeps it inaccessible until it is published.
     virtual bool AwaitsProtectedDownload(DAddr addr, u64 size) { return false; }
     virtual bool AwaitsProtectedBufferDownload(DAddr addr, u64 size) { return false; }
+    virtual bool HasReadCachedProtectedDownloads() const { return false; }
     virtual void WaitProtectedBufferDownloads(DAddr addr, u64 size) {}
 
     /// Commit the pending readbacks. Return true when the CPU cannot see any readback in

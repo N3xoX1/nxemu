@@ -420,6 +420,12 @@ public:
         }
     }
 
+    /// Lock-free: true when at least one committed batch marked its pages read-cached.
+    /// Keeps hot-toggling skip_readback_wait on mid-game from bypassing already-committed batches.
+    [[nodiscard]] bool HasReadCachedProtectedDownloads() const noexcept {
+        return full_read_cached_batches.load(std::memory_order_acquire) != 0;
+    }
+
     /// Return true when every GPU write in the region waits in a download that keeps it
     /// unreadable by the CPU until it is published.
     [[nodiscard]] bool IsGpuModifiedRegionProtected(DAddr addr, size_t size);
@@ -839,7 +845,9 @@ private:
     // Pages kept unreadable by the CPU (or tracked for store ordering) until their
     // asynchronous download is published.
     std::deque<boost::container::small_vector<std::pair<DAddr, u64>, 4>> pending_protected_ranges;
-    std::deque<bool> pending_read_cached_protected;
+    // Coalesced 4 KiB page runs whose read_cached_counts were incremented on commit.
+    std::deque<boost::container::small_vector<std::pair<DAddr, u64>, 4>> pending_read_cached_ranges;
+    std::atomic<u32> full_read_cached_batches{0};
     std::deque<bool> pending_unprotected_downloads;
     size_t unprotected_downloads = 0;
     bool pending_downloads_protected = true;
