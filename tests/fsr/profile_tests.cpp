@@ -2,7 +2,7 @@
 #ifdef NXEMU_TEST_DISABLE_CMAA2
 #undef NXEMU_ENABLE_INTEL_CMAA2
 #endif
-#include "nxemu-module-spec/presentation_profile.h"
+#include "nxemu-core/video/presentation_profile.h"
 #include "nxemu-video/video_enum_strings.h"
 #include "nxemu-video/presentation_settings.h"
 #include <string_view>

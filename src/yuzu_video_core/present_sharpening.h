@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "nxemu-module-spec/fsr_sharpness.h"
+#include "nxemu-core/video/fsr_sharpness.h"
 #include "nxemu-module-spec/video.h"
 
 enum class PresentSharpening

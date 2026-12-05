@@ -45,9 +45,7 @@ enum class NotificationResponse : uint32_t
     Yes = 1,
 };
 
-// Native files under the configured NAND/SD mounts retain their emulated
-// device identity. Files mounted directly as game content use a separate
-// virtual-content device rather than their host PC's drive identity.
+// Files mounted directly as game content are Content, not the host drive they sit on.
 enum class StorageReadDomain : uint32_t
 {
     Content,
@@ -100,28 +98,19 @@ nxinterface IModuleSettings
     virtual const char * GetGameSectionDefaults(const char * section) const = 0;
 };
 
-/// Specifies the severity or level of detail of the log message.
 enum class LogLevel : uint8_t 
 {
-    Trace,    ///< Extremely detailed and repetitive debugging information that is likely to
-    ///< pollute logs.
-    Debug,    ///< Less detailed debugging information.
-    Info,     ///< Status information from important points during execution.
-    Warning,  ///< Minor or potential problems found during execution of a task.
-    Error,    ///< Major problems found during execution of a task that prevent it from being
-    ///< completed.
-    Critical, ///< Major problems during execution that threaten the stability of the entire
-    ///< application.
+    Trace,
+    Debug,
+    Info,
+    Warning,
+    Error,
+    Critical,
 
-    Count ///< Total number of logging levels
+    Count
 };
 
-/**
- * Specifies the sub-system that generated the log message.
- *
- * @note If you add a new entry here, also add a corresponding one to `ALL_LOG_CLASSES` in
- * filter.cpp.
- */
+// Every entry needs a matching one in ALL_LOG_CLASSES (yuzu_common/logging/filter.cpp).
 enum class LogClass : uint8_t
 {
     Log,                ///< Messages about the log system itself

@@ -59,6 +59,9 @@
     <ClInclude Include="settings\identifiers.h" />
     <ClInclude Include="settings\module_setting_table.h" />
     <ClInclude Include="settings\settings.h" />
+    <ClInclude Include="video\fsr_sharpness.h" />
+    <ClInclude Include="video\presentation_profile.h" />
+    <ClInclude Include="video\sharpening_strength.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="app_init.cpp" />

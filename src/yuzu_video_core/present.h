@@ -8,8 +8,8 @@
 #include "yuzu_common/math_util.h"
 #include "yuzu_common/settings.h"
 #include "nxemu-video/video_settings.h"
-#include "nxemu-module-spec/fsr_sharpness.h"
-#include "nxemu-module-spec/presentation_profile.h"
+#include "nxemu-core/video/fsr_sharpness.h"
+#include "nxemu-core/video/presentation_profile.h"
 #include "yuzu_video_core/fsr_diagnostics.h"
 
 static inline ScalingFilter GetScalingFilter() {

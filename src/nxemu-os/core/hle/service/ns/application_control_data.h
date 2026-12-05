@@ -4,7 +4,7 @@
 #pragma once
 
 #include <span>
-#include <nxemu-module-spec/application_control_data.h>
+#include <nxemu-module-spec/system_loader.h>
 
 namespace Service::NS {
 
