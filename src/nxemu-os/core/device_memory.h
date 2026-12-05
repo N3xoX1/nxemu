@@ -102,9 +102,11 @@ public:
 
 private:
     void MaintainGuestMemory(std::stop_token stop);
+    void NotifyTrimActivity();
 
     std::mutex trim_wake_mutex;
     std::condition_variable_any trim_wake_cv;
+    std::atomic<bool> trim_requested{false};
     // Destroyed before buffer, stopping all reclamation before its mappings go away.
     std::jthread memory_maintenance_thread;
 };

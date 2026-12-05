@@ -117,6 +117,14 @@ public:
     /// on other configurations it is a no-op.
     void CommitBackingRegion(size_t physical_offset, size_t length);
 
+    /// Lichii #961: removes resident all-zero guest pages from the working set (Windows), so
+    /// they stop costing RAM until touched again. Returns {resident bytes scanned, zero bytes}.
+    [[nodiscard]] std::pair<size_t, size_t> TrimZeroPages() const;
+    /// Bytes mapped, unmapped or reprotected so far, to wait for bulk changes to settle.
+    [[nodiscard]] u64 MappedBytes() const noexcept;
+    /// Called after every 64 MiB of guest memory changes.
+    void SetTrimActivityCallback(std::function<void()> callback);
+
     [[nodiscard]] u8* BackingBasePointer() noexcept {
         return backing_base;
     }
