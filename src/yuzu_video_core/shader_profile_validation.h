@@ -22,8 +22,8 @@ inline bool ValidResourceName(std::string_view name) {
 // followed. A missing file throws no_such_file_or_directory.
 inline std::filesystem::path LocalResourcePath(const std::filesystem::path& root, std::string_view name) {
     if (!ValidResourceName(name)) throw std::runtime_error("Invalid local resource name");
-    auto path = root / std::filesystem::u8path(name);
-    const auto status = std::filesystem::status(path);
+    std::filesystem::path path = root / std::filesystem::u8path(name);
+    const std::filesystem::file_status status = std::filesystem::status(path);
     if (!std::filesystem::exists(status))
         throw std::filesystem::filesystem_error("Local resource not found", path,
             std::make_error_code(std::errc::no_such_file_or_directory));
@@ -44,7 +44,7 @@ inline std::array<u64, 2> ProgramHashCandidates(std::string_view code) {
 }
 inline bool MatchesProgramHash(std::string_view code, u64 hash) {
     if (!hash) return false;
-    const auto candidates = ProgramHashCandidates(code);
+    const std::array<u64, 2> candidates = ProgramHashCandidates(code);
     return candidates[0] == hash || candidates[1] == hash;
 }
 inline bool ValidEnvironmentMapValue(size_t map, u32 value)

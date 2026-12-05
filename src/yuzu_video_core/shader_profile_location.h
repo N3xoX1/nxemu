@@ -10,7 +10,7 @@ inline std::string ProfileFilename(uint64_t title) {
 }
 inline std::filesystem::path FindGameProfile(const std::filesystem::path& game,uint64_t title) {
     if(game.empty() || !title)return {};
-    const auto candidate=game.parent_path()/ProfileFilename(title);
+    const std::filesystem::path candidate=game.parent_path()/ProfileFilename(title);
     std::error_code error;
     return std::filesystem::is_regular_file(candidate,error) ? candidate : std::filesystem::path{};
 }
@@ -21,12 +21,12 @@ inline std::filesystem::path FindStartupProfile(const std::filesystem::path& cac
                                                const std::filesystem::path& game,uint64_t title,
                                                const std::filesystem::path& profiles={}) {
     if(!title)return {};
-    const auto name=ProfileFilename(title);
+    const std::string name=ProfileFilename(title);
     // Shared profiles live outside disposable caches. Keep existing drop locations.
-    for(const auto& directory:{profiles,cache,cache.empty()?std::filesystem::path{}:cache.parent_path()}) {
+    for(const std::filesystem::path& directory:{profiles,cache,cache.empty()?std::filesystem::path{}:cache.parent_path()}) {
         if(directory.empty())continue;
         std::error_code error;
-        const auto candidate=directory/name;
+        const std::filesystem::path candidate=directory/name;
         if(std::filesystem::is_regular_file(candidate,error))return candidate;
     }
     return FindGameProfile(game,title);

@@ -14,7 +14,7 @@ inline std::array<unsigned char,SHA256::DIGEST_SIZE> ResourceDigest(std::string_
     return digest;
 }
 inline std::string ResourceSha256(std::string_view bytes) {
-    const auto digest=ResourceDigest(bytes);
+    const std::array<unsigned char,SHA256::DIGEST_SIZE> digest=ResourceDigest(bytes);
     constexpr char hex[]="0123456789abcdef";
     std::string out(64,'\0');
     for(size_t i=0;i<digest.size();++i) {
