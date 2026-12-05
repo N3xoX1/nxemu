@@ -49,11 +49,11 @@ inline LoadedContentDescription DescribeLoadedContent(ISystemloader & loader, u6
         };
         if (!append(base.get(), base_part)) return {};
         if (content.update_enabled && !append(update.get(), update_part)) return {};
-        const auto provenance = ContentProvenance(title, base_part, update_part,
+        const JsonValue provenance = ContentProvenance(title, base_part, update_part,
             std::string(content.base_version, std::find(content.base_version, content.base_version + sizeof(content.base_version), '\0')),
             std::string(content.update_version, std::find(content.update_version, content.update_version + sizeof(content.update_version), '\0')),
             content.update_available, content.update_enabled);
-        const auto game_context = ContentContext(title, base_part, update_part);
+        const std::string game_context = ContentContext(title, base_part, update_part);
         return {ModdedContext(game_context, content.code_mods), game_context, provenance};
     }
     catch (...)

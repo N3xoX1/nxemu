@@ -19,7 +19,7 @@ inline void CopyMatch(std::span<char> out,size_t& output,size_t distance,size_t 
     // Copy only initialized bytes, doubling the available repeated pattern each step.
     // Every memcpy is non-overlapping, including distance-one repetitions.
     while(length) {
-        const auto count=std::min(length,output-source);
+        const size_t count=std::min(length,output-source);
         std::memcpy(out.data()+output,out.data()+source,count);
         output+=count;length-=count;
     }
@@ -29,13 +29,13 @@ inline void DecodeYaz0Into(std::string_view raw,std::span<char> out,size_t* cons
     const auto byte=[&](size_t pos){ ResourceCheck(pos<raw.size(),"Truncated Yaz0"); return static_cast<unsigned char>(raw[pos]); };
     const size_t full_size=(size_t{byte(4)}<<24)|(size_t{byte(5)}<<16)|(size_t{byte(6)}<<8)|byte(7);
     ResourceCheck(full_size<=MaxDecodedResource,"Yaz0 output too large");
-    const auto size=out.size();
+    const size_t size=out.size();
     ResourceCheck(size<=full_size,"Yaz0 prefix outside resource");
     size_t cursor=16,output{};
     while (output<size) {
-        const auto flags=byte(cursor++);
+        const unsigned char flags=byte(cursor++);
         if(flags==0xff) {
-            const auto count=std::min(size_t{8},size-output);
+            const size_t count=std::min(size_t{8},size-output);
             ResourceCheck(count<=raw.size()-cursor,"Truncated Yaz0 literals");
             std::memcpy(out.data()+output,raw.data()+cursor,count);
             output+=count;cursor+=count;
@@ -44,9 +44,9 @@ inline void DecodeYaz0Into(std::string_view raw,std::span<char> out,size_t* cons
         for (unsigned bit=0;bit<8 && output<size;++bit) {
             if (flags & (128U>>bit)) out[output++]=static_cast<char>(byte(cursor++));
             else {
-                const auto a=byte(cursor);
+                const unsigned char a=byte(cursor);
                 ++cursor;
-                const auto b=byte(cursor);
+                const unsigned char b=byte(cursor);
                 ++cursor;
                 const size_t distance=((a&15U)<<8)+b+1;
                 size_t length=a>>4;
@@ -60,9 +60,9 @@ inline void DecodeYaz0Into(std::string_view raw,std::span<char> out,size_t* cons
 }
 inline std::string DecodeYaz0(std::string_view raw,size_t prefix=MaxDecodedResource+1) {
     ResourceCheck(raw.size()>=16 && raw.substr(0,4)=="Yaz0","Invalid Yaz0 resource");
-    const auto* bytes=reinterpret_cast<const unsigned char*>(raw.data());
+    const unsigned char* bytes=reinterpret_cast<const unsigned char*>(raw.data());
     const size_t full_size=(size_t{bytes[4]}<<24)|(size_t{bytes[5]}<<16)|(size_t{bytes[6]}<<8)|bytes[7];
-    const auto size=prefix==MaxDecodedResource+1?full_size:prefix;
+    const size_t size=prefix==MaxDecodedResource+1?full_size:prefix;
     ResourceCheck(full_size<=MaxDecodedResource && size<=full_size,"Yaz0 output bounds");
     std::string out(size,'\0'); DecodeYaz0Into(raw,out); return out;
 }
@@ -74,12 +74,12 @@ inline std::string DecodeLz4(std::string_view raw, size_t size) {
         return n;
     };
     while(cursor<raw.size()) {
-        const auto token=byte(); const auto literals=length(token>>4);
+        const unsigned char token=byte(); const size_t literals=length(token>>4);
         ResourceCheck(literals<=raw.size()-cursor && literals<=size-output,"LZ4 literal bounds");
         std::memcpy(out.data()+output,raw.data()+cursor,literals);cursor+=literals;output+=literals;
         if(cursor==raw.size()) break;
-        const auto low=byte(); const size_t distance=low+(size_t{byte()}<<8);
-        const auto count=length(token&15U)+4;
+        const unsigned char low=byte(); const size_t distance=low+(size_t{byte()}<<8);
+        const size_t count=length(token&15U)+4;
         CopyMatch(out,output,distance,count);
     }
     ResourceCheck(output==size,"LZ4 output size mismatch"); return out;

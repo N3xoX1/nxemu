@@ -19,7 +19,7 @@ public:
     // set: the programs the recipe draws with; key: the device's pipeline key, set included.
     bool Admit(std::string_view set, std::string_view key, bool synthetic) {
         if (!keys.emplace(key).second || !synthetic) return true;
-        auto& used = admitted[std::string(set)];
+        size_t& used = admitted[std::string(set)];
         if (used >= per_set) {
             keys.erase(std::string(key));
             ++rejected;

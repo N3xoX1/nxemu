@@ -43,7 +43,7 @@ private:
 
 inline bool IsNxName(std::string_view name) {
     if (name.size() < 3) return false;
-    const auto tail = name.substr(name.size() - 3);
+    const std::string_view tail = name.substr(name.size() - 3);
     return tail[0] == '.' && (tail[1] | 0x20) == 'n' && (tail[2] | 0x20) == 'x';
 }
 } // namespace VideoCommon::ShaderProfile

@@ -23,10 +23,10 @@ public:
     using Prefix = std::array<unsigned char, Width>;
     explicit PrefixSearch(std::span<const Prefix> patterns) : shifts(TableSize, MaxShift) {
         if (patterns.empty()) throw std::invalid_argument("Empty shader prefix index");
-        for (const auto& pattern : patterns) {
+        for (const Prefix& pattern : patterns) {
             first_bytes[pattern[0]] = true;
             for (size_t end = Block; end <= Width; ++end) {
-                auto& shift = shifts[Hash(pattern.data() + end - Block)];
+                unsigned char& shift = shifts[Hash(pattern.data() + end - Block)];
                 shift = std::min(shift, static_cast<unsigned char>(Width - end));
             }
             sorted.push_back(pattern);
@@ -50,11 +50,11 @@ public:
                 std::memcpy(&word, data.data() + resume, sizeof(word));
                 if (word == 0) { resume += sizeof(word); continue; }
             }
-            if (const auto shift = shifts[Hash(data.data() + resume + Width - Block)]) {
+            if (const unsigned char shift = shifts[Hash(data.data() + resume + Width - Block)]) {
                 resume += shift;
                 continue;
             }
-            const auto* at = data.data() + resume;
+            const unsigned char* at = data.data() + resume;
             const bool found = first_bytes[*at] && std::binary_search(sorted.begin(), sorted.end(), at, Less{});
             if (found) {
                 positions[count++] = resume;
