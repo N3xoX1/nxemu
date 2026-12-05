@@ -104,9 +104,9 @@ jobs:
             windows-x64-release-v1-${{ steps.toolchain.outputs.fingerprint }}-
       - name: Unpack trained profiles
         if: ${{ env.PGO_MODE == 'USE' }}
+        timeout-minutes: 5
         run: |
-          New-Item -ItemType Directory -Force build/windows-x64-ninja/pgo | Out-Null
-          & "$env:SystemRoot/System32/tar.exe" -xf config/pgo/windows-x64.tar.xz -C build/windows-x64-ninja/pgo
+          python -m tarfile --extract config/pgo/windows-x64.tar.xz build/windows-x64-ninja/pgo --filter data
           if ($LASTEXITCODE -ne 0) { throw 'Could not unpack config/pgo/windows-x64.tar.xz' }
       - name: Build
         run: ./src/script/build_windows.ps1 Release -CMakeArguments @('-DCMAKE_CONFIGURATION_TYPES=Release', '-DNXEMU_USE_SCCACHE=ON', '-DNXEMU_USE_CCACHE=OFF', "-DNXEMU_PGO=$env:PGO_MODE")
@@ -118,7 +118,8 @@ jobs:
             if (-not (Test-Path $pgd -PathType Leaf)) { throw "The instrumented build has no $pgd" }
           }
       - name: Compiler cache statistics
-        if: ${{ always() && steps.compiler-cache.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' }}
+        continue-on-error: true
         run: |
           sccache --show-stats
           sccache --stop-server
