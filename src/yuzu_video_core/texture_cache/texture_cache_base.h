@@ -479,6 +479,12 @@ public:
         return unprotected_downloads != 0;
     }
 
+    /// Lock-free: true when at least one committed batch marked its pages read-cached.
+    /// Keeps hot-toggling skip_readback_wait on mid-game from bypassing already-committed batches.
+    [[nodiscard]] bool HasReadCachedProtectedDownloads() const noexcept {
+        return full_read_cached_batches.load(std::memory_order_acquire) != 0;
+    }
+
     /// Lock-free: true when the region may hold a committed download that keeps it unreadable
     /// by the CPU until it is published
     [[nodiscard]] bool AwaitsProtectedDownload(DAddr addr, size_t size) const noexcept {
@@ -896,7 +902,9 @@ private:
     // Per committed download list: the pages kept unreadable (or tracked for store ordering)
     // until publication, or whether the CPU may read them before it
     std::deque<boost::container::small_vector<std::pair<DAddr, u64>, 4>> pending_protected_ranges;
-    std::deque<bool> pending_read_cached_protected;
+    // Coalesced 4 KiB page runs whose read_cached_counts were incremented on commit.
+    std::deque<boost::container::small_vector<std::pair<DAddr, u64>, 4>> pending_read_cached_ranges;
+    std::atomic<u32> full_read_cached_batches{0};
     std::deque<bool> pending_unprotected_downloads;
     size_t unprotected_downloads = 0;
     /// Committed downloads above this size keep the fence waiting, as the buffer cache does
