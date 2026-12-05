@@ -213,14 +213,13 @@ void PublishGpuBehaviors()
 {
     SettingsStore & store = Store();
     const uint32_t flags = ResolvedGpuFeatures(true);
-    const auto enabled = [flags](GpuAccuracyFeature feature) { return (flags & FeatureBit(feature)) != 0; };
     for (const GpuFeatureKey & key : gpu_feature_keys)
     {
-        store.SetBool(key.runtime, enabled(key.feature));
+        store.SetBool(key.runtime, HasGpuFeature(flags, key.feature));
     }
-    const DmaAccuracy dma = enabled(GpuAccuracyFeature::ForcedDmaSafe)     ? DmaAccuracy::Safe
-                            : enabled(GpuAccuracyFeature::ForcedDmaUnsafe) ? DmaAccuracy::Unsafe
-                                                                           : DmaAccuracy::Default;
+    const DmaAccuracy dma = HasGpuFeature(flags, GpuAccuracyFeature::ForcedDmaSafe)     ? DmaAccuracy::Safe
+                            : HasGpuFeature(flags, GpuAccuracyFeature::ForcedDmaUnsafe) ? DmaAccuracy::Unsafe
+                                                                                        : DmaAccuracy::Default;
     store.SetInt(NXCoreSetting::GpuDmaAccuracy, static_cast<int32_t>(dma));
 }
 
@@ -287,14 +286,14 @@ void SaveAccuracySettings(void)
 
 GpuAccuracy EffectiveGpuAccuracy(bool forGame)
 {
-    const auto level = static_cast<GpuAccuracy>(ChosenValue(level_setting, forGame));
+    const GpuAccuracy level = static_cast<GpuAccuracy>(ChosenValue(level_setting, forGame));
     return level == GpuAccuracy::Custom && !Store().DebugSettingsEnabled() ? GpuAccuracy::Automatic : level;
 }
 
 uint32_t ResolvedGpuFeatures(bool forGame)
 {
     const GpuAccuracy level = EffectiveGpuAccuracy(forGame);
-    const auto memoryReads = static_cast<DmaAccuracy>(ChosenValue(memory_reads_setting, forGame));
+    const DmaAccuracy memoryReads = static_cast<DmaAccuracy>(ChosenValue(memory_reads_setting, forGame));
     if (!forGame)
     {
         return ResolveGpuFeatures(level, GpuAccuracyOverrides{}, CustomChanges(false), memoryReads);
@@ -305,7 +304,7 @@ uint32_t ResolvedGpuFeatures(bool forGame)
 
 bool IsGpuReadbackExact(bool forGame)
 {
-    return (ResolvedGpuFeatures(forGame) & FeatureBit(GpuAccuracyFeature::ExactReadback)) != 0;
+    return HasGpuFeature(ResolvedGpuFeatures(forGame), GpuAccuracyFeature::ExactReadback);
 }
 
 void ToggleCustomGpuBehavior(GpuAccuracyFeature feature, bool forGame)
@@ -316,7 +315,7 @@ void ToggleCustomGpuBehavior(GpuAccuracyFeature feature, bool forGame)
         return;
     }
     const char * id = forGame ? key->gameCustom : key->systemCustom;
-    const bool automatic = (AutomaticGpuFeatures(forGame) & FeatureBit(feature)) != 0;
+    const bool automatic = HasGpuFeature(AutomaticGpuFeatures(forGame), feature);
     const int32_t stored = Store().GetInt(id);
     const bool current = stored == FollowsAutomatic ? automatic : stored != 0;
     const bool next = !current;

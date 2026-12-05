@@ -11,8 +11,11 @@ namespace
 {
 struct Catalogue
 {
-    std::unordered_map<std::string, std::string> texts;                // by English text
-    std::unordered_map<std::string, std::vector<std::string>> counted; // by English text for one, the forms for a count
+    typedef std::unordered_map<std::string, std::string> TextMap;
+    typedef std::unordered_map<std::string, std::vector<std::string>> CountedMap;
+
+    TextMap texts;      // by English text
+    CountedMap counted; // by English text for one, the forms for a count
     PluralRule rule;
 };
 
@@ -143,6 +146,18 @@ char32_t UpperLetter(char32_t letter)
     if (letter >= 0x450 && letter <= 0x45F) return letter - 0x50;
     return letter;
 }
+
+bool IsCountryOneOf(const std::string & country, std::initializer_list<const char *> countries)
+{
+    for (const char * candidate : countries)
+    {
+        if (country == candidate)
+        {
+            return true;
+        }
+    }
+    return false;
+}
 } // namespace
 
 std::string TrUpper(const std::string & text)
@@ -176,7 +191,7 @@ std::string TrUpper(const std::string & text)
 std::string Tr(const char * text)
 {
     const std::shared_ptr<const Catalogue> catalogue = Current();
-    const auto found = catalogue->texts.find(text);
+    const Catalogue::TextMap::const_iterator found = catalogue->texts.find(text);
     return found != catalogue->texts.end() ? found->second : std::string(text);
 }
 
@@ -199,7 +214,7 @@ std::string Tr(const char * text, std::span<const std::string> values)
 std::string TrCount(const char * one, const char * other, uint64_t count)
 {
     const std::shared_ptr<const Catalogue> catalogue = Current();
-    const auto found = catalogue->counted.find(one);
+    const Catalogue::CountedMap::const_iterator found = catalogue->counted.find(one);
     std::string result;
     if (found != catalogue->counted.end())
     {
@@ -266,16 +281,6 @@ const char * LanguageName(const std::string & code)
 
 bool ConsoleLanguageOfLocale(const std::string & code, const std::string & country, int32_t & language)
 {
-    const auto isOneOf = [&country](std::initializer_list<const char *> countries) {
-        for (const char * candidate : countries)
-        {
-            if (country == candidate)
-            {
-                return true;
-            }
-        }
-        return false;
-    };
     Language console;
     if (code == "ja")
     {
@@ -283,7 +288,7 @@ bool ConsoleLanguageOfLocale(const std::string & code, const std::string & count
     }
     else if (code == "en")
     {
-        console = isOneOf({"GB", "IE", "AU", "NZ"}) ? Language::EnglishBritish : Language::EnglishAmerican;
+        console = IsCountryOneOf(country, {"GB", "IE", "AU", "NZ"}) ? Language::EnglishBritish : Language::EnglishAmerican;
     }
     else if (code == "fr")
     {
@@ -303,7 +308,7 @@ bool ConsoleLanguageOfLocale(const std::string & code, const std::string & count
     }
     else if (code == "zh")
     {
-        console = isOneOf({"TW", "HK", "MO"}) ? Language::ChineseTraditional : Language::ChineseSimplified;
+        console = IsCountryOneOf(country, {"TW", "HK", "MO"}) ? Language::ChineseTraditional : Language::ChineseSimplified;
     }
     else if (code == "ko")
     {
@@ -332,7 +337,7 @@ bool ConsoleLanguageOfLocale(const std::string & code, const std::string & count
 void LoadCatalogue(const std::string & poText)
 {
     std::istringstream stream(poText);
-    auto catalogue = std::make_shared<Catalogue>();
+    std::shared_ptr<Catalogue> catalogue = std::make_shared<Catalogue>();
     Entry entry;
     std::string * continued = nullptr; // what a line of quoted text alone adds to
     std::string line;
@@ -390,7 +395,7 @@ bool Find(const std::string & text, std::string & translated)
     {
         return false;
     }
-    const auto found = catalogue->texts.find(Normalised(text));
+    const Catalogue::TextMap::const_iterator found = catalogue->texts.find(Normalised(text));
     if (found == catalogue->texts.end())
     {
         return false;
