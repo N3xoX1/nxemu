@@ -27,6 +27,23 @@ On macOS with Xcode installed, use `sh src/script/build_macos.sh Release`.
 For Android, use `sh src/script/build_android.sh Release` with JDK 17, Android SDK 36 and NDK 30.0.16248370.
 Each script accepts a build directory after the configuration; the desktop scripts also accept extra CMake options.
 
+### Profile guided optimization (Windows)
+
+The CMake build can optimize the CPU, video and OS modules with MSVC profile guided optimization (PGO):
+
+```powershell
+./src/script/build_windows.ps1 Release build/windows-x64-ninja -DNXEMU_PGO=GENERATE
+./src/script/pgo_train.ps1 -Game <game file> -Seconds 900
+./src/script/build_windows.ps1 Release build/windows-x64-ninja -DNXEMU_PGO=USE
+```
+
+The first build links instrumented modules and empty profiles in `<build-directory>/pgo`.
+The training script plays a game with them and merges the counters into these profiles; run it once per game.
+The instrumented build is slow, so give it time to reach real gameplay. The last build only links the modules again, using the profiles.
+`-DNXEMU_PGO_DIR=<folder>` uses profiles from another folder. Linking GENERATE again resets the profiles, so keep a copy of trained ones.
+`config/pgo/windows-x64.tar.xz` holds trained profiles: unpack it into `<build-directory>/pgo` to build with them directly.
+The Windows PGO workflow builds the optimized package with the trained profiles; run it by hand with mode `GENERATE` for the instrumented package and its empty profiles.
+
 To generate a separate Visual Studio 2022 solution manually, run:
 
 ```powershell
