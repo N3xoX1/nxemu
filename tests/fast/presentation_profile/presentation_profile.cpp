@@ -2,7 +2,8 @@
 #include <cstdint>
 #include <stdexcept>
 
-#include "nxemu-module-spec/presentation_profile.h"
+#include "nxemu-core/video/presentation_profile.h"
+#include "yuzu_video_core/default_presentation_profile.h"
 
 namespace {
 

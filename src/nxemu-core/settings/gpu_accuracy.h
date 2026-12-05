@@ -31,6 +31,11 @@ constexpr uint32_t FeatureBit(GpuAccuracyFeature feature)
     return static_cast<uint32_t>(feature);
 }
 
+constexpr bool HasGpuFeature(uint32_t features, GpuAccuracyFeature feature)
+{
+    return (features & FeatureBit(feature)) != 0;
+}
+
 constexpr uint32_t PresetGpuFeatures(GpuAccuracy preset)
 {
     using F = GpuAccuracyFeature;
@@ -70,7 +75,7 @@ struct GpuAccuracyOverrides
 
     void Set(GpuAccuracyFeature feature, bool enabled)
     {
-        const auto bit = FeatureBit(feature);
+        const uint32_t bit = FeatureBit(feature);
         mask |= bit;
         values = (values & ~bit) | (enabled ? bit : 0);
     }
@@ -79,8 +84,8 @@ struct GpuAccuracyOverrides
     {
         if (mode == DmaAccuracy::Default)
         {
-            const auto dma = FeatureBit(GpuAccuracyFeature::SafeDmaReads) |
-                             FeatureBit(GpuAccuracyFeature::ForcedDmaSafe) | FeatureBit(GpuAccuracyFeature::ForcedDmaUnsafe);
+            const uint32_t dma = FeatureBit(GpuAccuracyFeature::SafeDmaReads) |
+                                 FeatureBit(GpuAccuracyFeature::ForcedDmaSafe) | FeatureBit(GpuAccuracyFeature::ForcedDmaUnsafe);
             mask &= ~dma;
             values &= ~dma;
         }

@@ -230,6 +230,8 @@ public:
 
     void WriteMemory(DAddr device_addr, u64 size);
 
+    void EngineWriteMemory(DAddr device_addr, u64 size);
+
     /// The CPU will likely write the range but has not yet: marks it CPU-modified from its
     /// start up to the first page holding GPU-written data, and returns the bytes marked
     [[nodiscard]] u64 WriteMemoryAhead(DAddr device_addr, u64 size);
@@ -654,6 +656,8 @@ private:
     [[nodiscard]] bool HasFastUniformBufferBound(size_t stage, u32 binding_index) const noexcept;
 
     void ClearDownload(DAddr base_addr, u64 size);
+
+    void DiscardOverwrittenGpuData(DAddr device_addr, u64 size);
 
     void InlineMemoryImplementation(DAddr dest_address, size_t copy_size,
                                     std::span<const u8> inlined_buffer);

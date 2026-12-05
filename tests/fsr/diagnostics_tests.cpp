@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "nxemu-module-spec/fsr_sharpness.h"
+#include "nxemu-core/video/fsr_sharpness.h"
 #include "yuzu_video_core/fsr_diagnostics.h"
 #include <stdexcept>
 #include <cmath>

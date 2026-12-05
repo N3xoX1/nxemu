@@ -296,7 +296,7 @@ bool JsonValue::asBool() const
     case JsonValueType::Real:
     {
         // According to JavaScript language zero or NaN is regarded as false
-        const auto value_classification = std::fpclassify(m_value.Real);
+        const int value_classification = std::fpclassify(m_value.Real);
         return value_classification != FP_ZERO && value_classification != FP_NAN;
     }
     default:
@@ -686,7 +686,7 @@ JsonValue & JsonValue::ResolveReference(const char * key)
         *this = JsonValue(JsonValueType::Object);
     }
     CZString actualKey(key, static_cast<unsigned>(strlen(key)), CZString::NoDuplication);
-    auto it = m_value.Map->lower_bound(actualKey);
+    ObjectValues::iterator it = m_value.Map->lower_bound(actualKey);
     if (it != m_value.Map->end() && (*it).first == actualKey)
     {
         return (*it).second;
@@ -706,7 +706,7 @@ JsonValue & JsonValue::ResolveReference(char const * key, char const * end)
         *this = JsonValue(JsonValueType::Object);
     }
     CZString actualKey(key, static_cast<unsigned>(end - key), CZString::DuplicateOnCopy);
-    auto it = m_value.Map->lower_bound(actualKey);
+    ObjectValues::iterator it = m_value.Map->lower_bound(actualKey);
     if (it != m_value.Map->end() && (*it).first == actualKey)
     {
         return (*it).second;
@@ -1649,7 +1649,7 @@ void JsonStyledWriter::WriteValue(const JsonValue & value)
         {
             WriteWithIndent("{");
             Indent();
-            auto it = members.begin();
+            JsonMembers::iterator it = members.begin();
             for (;;)
             {
                 const std::string & name = *it;

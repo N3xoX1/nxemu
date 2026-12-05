@@ -19,7 +19,7 @@
 #include "core/hle/kernel/physical_core.h"
 #include "core/memory.h"
 #include <nxemu-module-spec/cpu.h>
-#include <nxemu-module-spec/hle_zstd.h>
+#include <nxemu-module-spec/operating_system.h>
 #include <yuzu_common/logging/log.h>
 #include <yuzu_common/make_unique_for_overwrite.h>
 #include <yuzu_common/scope_exit.h>
@@ -571,11 +571,16 @@ uint64_t DecompressImpl(Core::System & system,
     RecordCallerSuccess(system);
     return static_cast<uint64_t>(result);
 }
+
+bool IsZstdSvc(uint32_t imm)
+{
+    return imm >= ::HleZstd::kSvcDecompressUsingDDict && imm <= ::HleZstd::kSvcDecompress;
+}
 } // namespace
 
 bool HandleSvc(Core::System & system, uint32_t imm, std::span<uint64_t, 8> args)
 {
-    if (!::HleZstd::IsZstdSvc(imm))
+    if (!IsZstdSvc(imm))
     {
         return false;
     }

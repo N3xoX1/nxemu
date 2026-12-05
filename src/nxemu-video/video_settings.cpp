@@ -10,7 +10,7 @@
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/module_setting_table.h>
 #include <nxemu-module-spec/base.h>
-#include <nxemu-module-spec/fsr_sharpness.h>
+#include <nxemu-core/video/fsr_sharpness.h>
 #include <yuzu_common/yuzu_assert.h>
 #include <yuzu_video_core/default_presentation_profile.h>
 
@@ -58,7 +58,7 @@ constexpr GpuBehavior gpu_behaviors[] = {
 
 void LoadGpuBehaviors()
 {
-    for (const auto & behavior : gpu_behaviors)
+    for (const GpuBehavior & behavior : gpu_behaviors)
     {
         videoSettings.*behavior.active = g_settings->GetBool(behavior.id);
     }
@@ -78,7 +78,7 @@ namespace Settings
 std::string DescribeGpuAccuracy()
 {
     std::string result;
-    for (const auto & behavior : gpu_behaviors)
+    for (const GpuBehavior & behavior : gpu_behaviors)
     {
         result += behavior.name;
         result += videoSettings.*behavior.active ? "=on " : "=off ";
@@ -197,8 +197,8 @@ void TranslateResolutionInfo(ResolutionSetup setup, ResolutionScalingInfo & info
 
 void UpdateRescalingInfo()
 {
-    const auto setup = videoSettings.resolution_setup;
-    auto & info = videoSettings.resolution_info;
+    const ResolutionSetup setup = videoSettings.resolution_setup;
+    Settings::ResolutionScalingInfo & info = videoSettings.resolution_info;
     TranslateResolutionInfo(setup, info);
 
     g_settings->SetDefaultFloat(NXVideoSetting::ResolutionUpFactor, 1.0f);
@@ -914,7 +914,7 @@ void SetupVideoSetting(void)
         }
     }
     ModuleSettingTable::SetupSettings(settings, "nxemu-video", VideoSettingChanged, GameSettingsChanged);
-    for (const auto & behavior : gpu_behaviors)
+    for (const GpuBehavior & behavior : gpu_behaviors)
     {
         g_settings->RegisterCallback(behavior.id, GpuBehaviorChanged, nullptr);
     }
@@ -933,7 +933,7 @@ void SetupVideoSetting(void)
 
 void CleanupVideoSetting(void)
 {
-    for (const auto & behavior : gpu_behaviors)
+    for (const GpuBehavior & behavior : gpu_behaviors)
     {
         g_settings->UnregisterCallback(behavior.id, GpuBehaviorChanged, nullptr);
     }

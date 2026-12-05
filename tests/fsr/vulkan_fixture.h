@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Shared offscreen Vulkan test fixture.
 #pragma once
-#include "nxemu-module-spec/fsr_sharpness.h"
+#include "nxemu-core/video/fsr_sharpness.h"
 #include "yuzu_video_core/fsr.h"
 #include "yuzu_video_core/host_shaders/vulkan_fidelityfx_fsr_easu_fp16_frag_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_fidelityfx_fsr_easu_fp32_frag_spv.h"

@@ -28,12 +28,14 @@ private:
     PlayTimeRecords(const PlayTimeRecords &) = delete;
     PlayTimeRecords & operator=(const PlayTimeRecords &) = delete;
 
+    typedef std::unordered_map<uint64_t, Record> RecordMap;
+
     void Load();
     void Save();
 
     const std::filesystem::path m_file;
     mutable std::mutex m_mutex;
-    std::unordered_map<uint64_t, Record> m_records;
+    RecordMap m_records;
     uint64_t m_playing = 0;
     std::chrono::steady_clock::time_point m_since;
     std::chrono::steady_clock::time_point m_lastSaved;

@@ -867,7 +867,7 @@ void AdvancedDialog::ShowValues()
     const bool customEditable = CustomGpuBehaviorsEditable(m_settings);
     for (const GpuBehavior & behavior : kGpuBehaviors)
     {
-        SetClass(Document(), behavior.id, "on", (gpuFeatures & FeatureBit(behavior.feature)) != 0);
+        SetClass(Document(), behavior.id, "on", HasGpuFeature(gpuFeatures, behavior.feature));
         SetClass(Document(), behavior.id, "locked", !customEditable);
     }
     for (const Toggle & toggle : kToggles)

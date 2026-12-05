@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include <nxemu-module-spec/hle_zstd.h>
+#include <nxemu-module-spec/operating_system.h>
 #include <yuzu_common/hex_util.h>
 #include <yuzu_common/logging/log.h>
 

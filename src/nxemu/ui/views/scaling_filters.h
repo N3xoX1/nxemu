@@ -1,9 +1,9 @@
 #pragma once
 #include <nxemu/ui/i18n/translation.h>
 #include <nxemu-module-spec/video.h>
-#include <nxemu-module-spec/presentation_profile.h>
+#include <nxemu-core/video/presentation_profile.h>
 #include <nxemu-video/presentation_settings.h>
-#include <nxemu-module-spec/fsr_sharpness.h>
+#include <nxemu-core/video/fsr_sharpness.h>
 
 struct ScalingFilterChoice
 {
