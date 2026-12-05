@@ -140,6 +140,19 @@ void BufferCache<P>::TickFrame() {
 
 template <class P>
 void BufferCache<P>::WriteMemory(DAddr device_addr, u64 size) {
+    DiscardOverwrittenGpuData(device_addr, size);
+    memory_tracker.MarkRegionAsCpuModified(device_addr, size);
+}
+
+template <class P>
+void BufferCache<P>::EngineWriteMemory(DAddr device_addr, u64 size) {
+    DiscardOverwrittenGpuData(device_addr, size);
+    // Guest stores still fault here: untracking would only be undone by the next upload
+    memory_tracker.MarkRegionAsCpuModifiedKeepTracking(device_addr, size);
+}
+
+template <class P>
+void BufferCache<P>::DiscardOverwrittenGpuData(DAddr device_addr, u64 size) {
     // A preceding CPU write can untrack this whole page while other byte ranges
     // still belong to an older GPU download. Cancel those ranges independently
     // of the coarse page predicate before marking another CPU write.
@@ -151,7 +164,6 @@ void BufferCache<P>::WriteMemory(DAddr device_addr, u64 size) {
     } else {
         InvalidateReadbackReferences(device_addr, size);
     }
-    memory_tracker.MarkRegionAsCpuModified(device_addr, size);
 }
 
 template <class P>
