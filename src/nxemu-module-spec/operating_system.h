@@ -750,6 +750,8 @@ nxinterface IOperatingSystem
     virtual void SetFrameStepAddress(uint64_t address) = 0;
     // Publish CPU writes without announcing a new GPU submission.
     virtual void GatherGPUDirtyMemoryForReadback(ICacheInvalidator * invalidator) = 0;
+    // Guest memory the process working set counts more than once (mapped at several addresses)
+    virtual uint64_t DuplicateResidentMemory() = 0;
 };
 
 EXPORT IOperatingSystem * CALL CreateOperatingSystem(ISystemModules & modules);

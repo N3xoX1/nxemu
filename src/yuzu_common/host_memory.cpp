@@ -6,7 +6,9 @@
 #include <iterator>
 #include <unordered_map>
 #include <boost/icl/separate_interval_set.hpp>
+#include <vector>
 #include <windows.h>
+#include <psapi.h>
 #include "yuzu_common/dynamic_library.h"
 
 #elif defined(__linux__) || defined(__FreeBSD__) || defined(__APPLE__) // ^^^ Windows ^^^ vvv POSIX vvv
@@ -318,6 +320,91 @@ public:
         UNREACHABLE();
     }
 
+    /// The working set counts a guest page once per address it is resident at: in the backing
+    /// view and in every fastmem view of it. Returns the bytes counted more than once.
+    /// Only one guest page in SampleStride is checked, so a pass stays cheap enough to run while
+    /// the game plays; the result is scaled up. The sampled pages rotate between passes.
+    size_t DuplicateResidentBytes() {
+        constexpr size_t PageSize = 4096;
+        constexpr size_t SampleStride = 32;
+        constexpr size_t SampleBytes = PageSize * SampleStride;
+        struct View {
+            size_t virtual_offset;
+            size_t host_offset;
+            size_t length;
+        };
+        std::vector<View> views;
+        {
+            std::scoped_lock lock{placeholder_mutex};
+            views.reserve(placeholder_host_pointers.size());
+            for (const auto& interval : placeholders) {
+                const auto it = placeholder_host_pointers.find(interval.lower());
+                if (it != placeholder_host_pointers.end()) {
+                    views.push_back(
+                        {interval.lower(), it->second, interval.upper() - interval.lower()});
+                }
+            }
+        }
+        const size_t phase = (duplicate_sample_phase++ % SampleStride) * PageSize;
+
+        constexpr size_t Batch = 16 * 1024;
+        std::vector<u64> seen((backing_size / SampleBytes + 63) / 64);
+        std::vector<PSAPI_WORKING_SET_EX_INFORMATION> info(Batch);
+        std::vector<size_t> samples(Batch);
+        size_t count = 0;
+        size_t resident = 0;
+        size_t unique = 0;
+        const auto flush = [&] {
+            if (count != 0 &&
+                K32QueryWorkingSetEx(process, info.data(),
+                                     static_cast<DWORD>(count * sizeof(info[0])))) {
+                for (size_t i = 0; i < count; ++i) {
+                    if (!info[i].VirtualAttributes.Valid) {
+                        continue;
+                    }
+                    ++resident;
+                    u64& word = seen[samples[i] / 64];
+                    const u64 bit = u64{1} << (samples[i] % 64);
+                    if ((word & bit) == 0) {
+                        word |= bit;
+                        ++unique;
+                    }
+                }
+            }
+            count = 0;
+        };
+        const auto add = [&](u8* address, size_t host_offset) {
+            info[count].VirtualAddress = address;
+            samples[count] = host_offset / SampleBytes;
+            if (++count == Batch) {
+                flush();
+            }
+        };
+        // First sampled host offset at or after host_offset.
+        const auto first_sample = [phase](size_t host_offset) {
+            const size_t base = host_offset - host_offset % SampleBytes + phase;
+            return base >= host_offset ? base : base + SampleBytes;
+        };
+        for (size_t offset = 0; offset < backing_size; offset += CommitGranule) {
+            if (!IsBackingCommitted(offset)) {
+                continue;
+            }
+            const size_t end = std::min(offset + CommitGranule, backing_size);
+            for (size_t host = first_sample(offset); host < end; host += SampleBytes) {
+                add(backing_base + host, host);
+            }
+        }
+        for (const View& view : views) {
+            const size_t host_end = std::min(view.host_offset + view.length, backing_size);
+            for (size_t host = first_sample(view.host_offset); host < host_end;
+                 host += SampleBytes) {
+                add(virtual_base + view.virtual_offset + (host - view.host_offset), host);
+            }
+        }
+        flush();
+        return (resident - unique) * SampleBytes;
+    }
+
     const size_t backing_size; ///< Size of the backing memory in bytes
     const size_t virtual_size; ///< Size of the virtual address placeholder in bytes
 
@@ -327,6 +414,7 @@ public:
 
 private:
     static constexpr size_t CommitGranule = 64 * 1024;
+    size_t duplicate_sample_phase{}; ///< Rotates the pages DuplicateResidentBytes samples
 
     static bool LazyCommitEnabled() {
         const char* const flag = std::getenv("NXEMU_WIN_LAZY_GUEST_COMMIT");
@@ -1043,6 +1131,15 @@ HostMemory::~HostMemory() = default;
 HostMemory::HostMemory(HostMemory&&) noexcept = default;
 
 HostMemory& HostMemory::operator=(HostMemory&&) noexcept = default;
+
+size_t HostMemory::DuplicateResidentBytes() {
+#ifdef _WIN32
+    return impl ? impl->DuplicateResidentBytes() : 0;
+#else
+    // Not measured: macOS reports a physical footprint that counts each page once.
+    return 0;
+#endif
+}
 
 void HostMemory::Map(size_t virtual_offset, size_t host_offset, size_t length,
                      MemoryPermission perms, bool separate_heap) {

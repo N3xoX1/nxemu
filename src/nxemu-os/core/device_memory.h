@@ -98,15 +98,27 @@ public:
         return reinterpret_cast<T*>(buffer.BackingBasePointer() + addr);
     }
 
+    /// Guest memory the process working set counts more than once (see
+    /// HostMemory::DuplicateResidentBytes). Measured every 10 s on a background thread while
+    /// callers keep asking; the first calls return 0.
+    [[nodiscard]] u64 DuplicateResidentBytes();
+
     Common::HostMemory buffer;
 
 private:
     void MaintainGuestMemory(std::stop_token stop);
+    void MeasureDuplicates(std::stop_token stop);
 
     std::mutex trim_wake_mutex;
     std::condition_variable_any trim_wake_cv;
+    std::atomic<u64> duplicate_bytes{0};
+    std::atomic<s64> duplicate_asked_ms{0};
+    std::once_flag duplicate_start;
+    std::mutex duplicate_wake_mutex;
+    std::condition_variable_any duplicate_wake_cv;
     // Destroyed before buffer, stopping all reclamation before its mappings go away.
     std::jthread memory_maintenance_thread;
+    std::jthread duplicate_thread;
 };
 
 } // namespace Core
