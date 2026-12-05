@@ -28,7 +28,7 @@ class ProgramEquivalence {
 public:
     bool MatchDigest(std::string_view expected,size_t bytes,const Program& target) {
         if(!target || expected.size()!=64 || target->size()*sizeof(u64)!=bytes)return false;
-        auto found=digests.find(Owner(target));
+        std::map<Owner,std::string,std::owner_less<>>::iterator found=digests.find(Owner(target));
         if(found==digests.end()) {
             if(digests.size()>=16384)digests.clear();
             found=digests.emplace(Owner(target),ResourceSha256(
@@ -40,7 +40,7 @@ public:
         if(!program || program->empty() || (stage!=Shader::Stage::Compute && program->size()<10) || source%8 || source%32!=target%32 ||
            program->size()*8>UINT32_MAX-source || program->size()*8>UINT32_MAX-target)return false;
         if(relocation.size()>=16384)relocation.clear();
-        auto& facts=relocation[Owner(program)];
+        std::array<u8,8>& facts=relocation[Owner(program)];
         const size_t key=(stage==Shader::Stage::Compute?0:4)+(source%32)/8;
         if(!facts[key]) {
             bool safe=true;
@@ -49,7 +49,7 @@ public:
             // remaining supported control flow is relative to the instruction.
             for(size_t i=stage==Shader::Stage::Compute?0:10;i<program->size();++i) {
                 if((u64{source}+i*8)%32==0)continue;
-                const auto opcode=(*program)[i]>>52;
+                const u64 opcode=(*program)[i]>>52;
                 if(opcode==0xe20 || opcode==0xe21 || opcode==0xe22 || opcode==0x50d){safe=false;break;}
             }
             facts[key]=safe?1:2;
@@ -71,14 +71,14 @@ struct SemanticTextureProof {
     bool complete{true}, in_query{};
     void Strict(unsigned kind,u64 key) {
         if(in_query || !complete)return;
-        const auto value=std::pair{kind,key};
+        const std::pair<unsigned,u64> value=std::pair{kind,key};
         if(std::find(strict_reads.begin(),strict_reads.end(),value)!=strict_reads.end())return;
         if(strict_reads.size()>=CandidateWarmupBudget::MaxStrictTextureReads){complete=false;return;}
         strict_reads.push_back(value);
     }
     void Add(Query query) {
         if(!complete)return;
-        for(const auto& previous:queries)
+        for(const Query& previous:queries)
             if(previous.source==query.source && previous.kind==query.kind) {
                 if(previous.old_handle!=query.old_handle || previous.answer!=query.answer)complete=false;
                 return;
@@ -91,11 +91,11 @@ struct SemanticTextureProof {
     }
     bool OnlyTextureConstant(u64 key) const {
         if(!complete || StrictlyRead(0,key))return false;
-        for(const auto& query:queries) {
-            const auto& source=query.source;
+        for(const Query& query:queries) {
+            const Shader::TextureHandleSource& source=query.source;
             if(key==((u64{source.cbuf_index}<<32)|source.cbuf_offset) ||
                (source.has_secondary && key==((u64{source.secondary_cbuf_index}<<32)|source.secondary_cbuf_offset)))return true;
-            for(const auto& term:source.extra_terms)
+            for(const Shader::TextureHandleTerm& term:source.extra_terms)
                 if(key==((u64{term.cbuf_index}<<32)|term.cbuf_offset))return true;
             // The sample count of a queried texture is proven by the query on the live handle.
             if(query.kind==Shader::TextureQueryKind::Samples && key==TextureSamplesKey(query.old_handle))return true;
@@ -104,7 +104,7 @@ struct SemanticTextureProof {
     }
     bool OnlyTextureHandle(unsigned kind,u32 handle) const {
         if(!complete || StrictlyRead(kind,handle))return false;
-        for(const auto& query:queries)if(query.old_handle==handle &&
+        for(const Query& query:queries)if(query.old_handle==handle &&
             ((kind==1 && query.kind==Shader::TextureQueryKind::Type) ||
              (kind==2 && (query.kind==Shader::TextureQueryKind::Format ||
                           query.kind==Shader::TextureQueryKind::Integer))))return true;
@@ -113,13 +113,13 @@ struct SemanticTextureProof {
     bool Matches(Shader::Environment& live) const {
         if(!complete)return false;
         const u32 banks=live.ShaderStage()==Shader::Stage::Compute?8U:18U;
-        for(const auto& query:queries) {
-            const auto& source=query.source;
+        for(const Query& query:queries) {
+            const Shader::TextureHandleSource& source=query.source;
             if(source.count!=1 || source.shift_left>=32 || source.secondary_shift_left>=32)return false;
             const auto valid=[&](u32 bank,u32 offset){return bank<banks && offset%4==0 && live.ReadCbufSize(bank)!=0;};
             if(!valid(source.cbuf_index,source.cbuf_offset) ||
                (source.has_secondary && !valid(source.secondary_cbuf_index,source.secondary_cbuf_offset)))return false;
-            for(const auto& term:source.extra_terms)
+            for(const Shader::TextureHandleTerm& term:source.extra_terms)
                 if(term.shift_left>=32 || !valid(term.cbuf_index,term.cbuf_offset))return false;
             if(live.ReadTextureQuery(source,query.kind)!=query.answer)return false;
         }
@@ -158,7 +158,7 @@ struct DependencyProof {
            ((!complete || viewport_queried) && viewport!=live.ReadViewportTransformState()))return false;
         if(stage!=Shader::Stage::Compute && CanonicalGuestHeader(header)!=CanonicalGuestHeader(live.SPH()))return false;
         if(stage==Shader::Stage::Geometry && passthrough!=live.GpPassthroughMask())return false;
-        const auto* semantic=complete && semantic_textures && semantic_textures->complete &&
+        const SemanticTextureProof* semantic=complete && semantic_textures && semantic_textures->complete &&
             !semantic_textures->queries.empty() ? semantic_textures : nullptr;
         if(semantic && !semantic->Matches(live))return false;
         for(const auto& [handle,type]:texture_types)
@@ -174,7 +174,7 @@ struct DependencyProof {
             } else if(key==UINT64_MAX-1 || key==UINT64_MAX-2) {
                 if(!pool)pool=live.ReadTexturePoolInfo();
                 if(!pool)return false;
-                const auto expected=key==UINT64_MAX-1?pool->num_textures:
+                const u32 expected=key==UINT64_MAX-1?pool->num_textures:
                     pool->num_samplers|(pool->linked_samplers?1U<<31:0U);
                 if(expected!=value)return false;
             } else if(bank==TEXTURE_SAMPLES_BANK) {
@@ -209,7 +209,7 @@ struct AskedQuestions {
     bool hle{};
     std::unordered_map<u64, std::optional<Shader::ReplaceConstant>> replacements;
     void Texture(const SemanticTextureProof::Query& query) {
-        for (const auto& previous : textures)
+        for (const SemanticTextureProof::Query& previous : textures)
             if (previous.source == query.source && previous.kind == query.kind) return;
         textures.push_back(query);
     }
@@ -257,14 +257,14 @@ inline std::optional<SyntheticAnswers> AnswerSynthetic(const DependencyProof& q,
         if (bank >= banks || offset % 4 || live.GetReplaceConstBuffer(bank, offset) != answer) return differ("HLE replacement");
     }
     SyntheticAnswers answers;
-    for (const auto key : asked.constants) {
-        const auto found = q.constants.find(key);
+    for (const u64 key : asked.constants) {
+        const std::unordered_map<u64, u32>::const_iterator found = q.constants.find(key);
         if (found == q.constants.end()) return differ("constant buffer");
         const u32 value = found->second, bank = static_cast<u32>(key >> 32), offset = static_cast<u32>(key);
         if (key == UINT64_MAX) {
             if (live.ReadTextureTableSize() != value) return differ("texture table size");
         } else if (key == UINT64_MAX - 1 || key == UINT64_MAX - 2) {
-            const auto pool = live.ReadTexturePoolInfo();
+            const std::optional<Shader::TexturePoolInfo> pool = live.ReadTexturePoolInfo();
             if (!pool) return differ("texture pool");
             const u32 expected = key == UINT64_MAX - 1 ? pool->num_textures
                                                        : pool->num_samplers | (pool->linked_samplers ? 1U << 31 : 0U);
@@ -282,15 +282,15 @@ inline std::optional<SyntheticAnswers> AnswerSynthetic(const DependencyProof& q,
         }
         answers.constants.emplace(key, value);
     }
-    for (const auto& query : asked.textures) {
-        const auto& source = query.source;
+    for (const SemanticTextureProof::Query& query : asked.textures) {
+        const Shader::TextureHandleSource& source = query.source;
         if (source.count != 1 || source.shift_left >= 32 || source.secondary_shift_left >= 32 ||
             !readable(source.cbuf_index, source.cbuf_offset) ||
             (source.has_secondary && !readable(source.secondary_cbuf_index, source.secondary_cbuf_offset)))
             return differ("texture handle");
         std::vector<std::pair<u32, u32>> reads{{source.cbuf_index, source.cbuf_offset}};
         if (source.has_secondary) reads.emplace_back(source.secondary_cbuf_index, source.secondary_cbuf_offset);
-        for (const auto& term : source.extra_terms) {
+        for (const Shader::TextureHandleTerm& term : source.extra_terms) {
             if (term.shift_left >= 32 || !readable(term.cbuf_index, term.cbuf_offset))
                 return differ("texture handle");
             reads.emplace_back(term.cbuf_index, term.cbuf_offset);
@@ -302,13 +302,13 @@ inline std::optional<SyntheticAnswers> AnswerSynthetic(const DependencyProof& q,
         const u32 handle = live.ResolveTextureHandle(source);
         switch (query.kind) {
         case Shader::TextureQueryKind::Type: {
-            const auto answer = live.ReadTextureType(handle);
+            const Shader::TextureType answer = live.ReadTextureType(handle);
             if (static_cast<u32>(answer) != query.answer) return differ("texture type");
             answers.texture_types.emplace(handle, answer);
             break;
         }
         case Shader::TextureQueryKind::Format: {
-            const auto answer = live.ReadTexturePixelFormat(handle);
+            const Shader::TexturePixelFormat answer = live.ReadTexturePixelFormat(handle);
             // Raw image loads specialize on the exact format (RawImageReadFormat).
             if (static_cast<u32>(answer) != query.answer) return differ("texture format");
             answers.pixel_formats.emplace(handle, answer);
@@ -327,13 +327,13 @@ inline std::optional<SyntheticAnswers> AnswerSynthetic(const DependencyProof& q,
         }
     }
     // Asked by handle, outside a query: a generated handle means nothing to the live draw.
-    for (const auto handle : asked.texture_types) {
-        const auto found = q.texture_types.find(handle);
+    for (const u32 handle : asked.texture_types) {
+        const std::unordered_map<u32, Shader::TextureType>::const_iterator found = q.texture_types.find(handle);
         if (found == q.texture_types.end() || live.ReadTextureType(handle) != found->second) return differ("texture type");
         answers.texture_types.emplace(handle, found->second);
     }
-    for (const auto handle : asked.pixel_formats) {
-        const auto found = q.pixel_formats.find(handle);
+    for (const u32 handle : asked.pixel_formats) {
+        const std::unordered_map<u32, Shader::TexturePixelFormat>::const_iterator found = q.pixel_formats.find(handle);
         if (found == q.pixel_formats.end() || live.ReadTexturePixelFormat(handle) != found->second) return differ("texture format");
         answers.pixel_formats.emplace(handle, found->second);
     }

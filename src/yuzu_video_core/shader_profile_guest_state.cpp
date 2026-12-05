@@ -30,7 +30,7 @@ u32 & Word(Maxwell & regs, size_t index) { return regs.reg_array[index]; }
 // packing derives from several registers take the simplest such combination.
 bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32 & hint)
 {
-    const auto & s = state.complete;
+    const FixedPipelineState & s = state.complete;
     using Fixed = FixedPipelineState;
     regs.transform_feedback_enabled = s.xfb_enabled;
     regs.depth_mode = s.ndc_minus_one_to_one ? Maxwell::DepthMode::MinusOneToOne : Maxwell::DepthMode::ZeroToOne;
@@ -41,7 +41,7 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
                                                                                : Maxwell::Tessellation::OutputPrimitives::Points);
     regs.patch_vertices = s.patch_control_points_minus_one + 1;
     topology = static_cast<u32>(s.topology.Value());
-    const auto msaa = s.msaa_mode.Value();
+    const Tegra::Texture::MsaaMode msaa = s.msaa_mode.Value();
     if (s.tir_resolve_color)
     {
         // Only depth takes the raster sample count: target-independent raster with depth, single-sample colors.
@@ -51,7 +51,7 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
     }
     else
         regs.anti_alias_samples_mode = msaa;
-    const auto func = s.alpha_test_func.Value();
+    const u32 func = s.alpha_test_func.Value();
     if (func != Fixed::PackComparisonOp(Maxwell::ComparisonOp::Always_GL))
     {
         regs.alpha_test_enabled = 1;
@@ -75,8 +75,8 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
     // Vertex input: attributes not read are constant ones.
     for (size_t i = 0; i < Maxwell::NumVertexAttributes; ++i)
     {
-        const auto & attribute = s.attributes[i];
-        auto & input = regs.vertex_attrib_format[i];
+        const FixedPipelineState::VertexAttribute & attribute = s.attributes[i];
+        Maxwell::VertexAttribute & input = regs.vertex_attrib_format[i];
         if (!attribute.enabled)
         {
             if (attribute.raw != 0) return false;
@@ -91,7 +91,7 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
     if (s.enabled_divisors >> Maxwell::NumVertexArrays) return false;
     for (size_t i = 0; i < Maxwell::NumVertexArrays; ++i)
     {
-        auto & stream = regs.vertex_streams[i];
+        Maxwell::VertexStream & stream = regs.vertex_streams[i];
         stream.stride.Assign(s.vertex_strides[i]);
         stream.enable.Assign((state.enabled_vertex_streams >> i) & 1);
         if ((s.enabled_divisors >> i) & 1)
@@ -104,7 +104,7 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
         regs.viewport_transform[i].swizzle.raw = s.viewport_swizzles[i];
     // Fixed-function state; the front face is never flipped and the back stencil
     // face is separate only when it differs.
-    const auto & d = s.dynamic_state;
+    const FixedPipelineState::DynamicState & d = s.dynamic_state;
     if (d.cull_face > 2) return false;
     regs.stencil_front_op.fail = Fixed::UnpackStencilOp(d.front.action_stencil_fail);
     regs.stencil_front_op.zfail = Fixed::UnpackStencilOp(d.front.action_depth_fail);
@@ -141,8 +141,8 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
     regs.blend_per_target_enabled = 1;
     for (size_t i = 0; i < Maxwell::NumRenderTargets; ++i)
     {
-        const auto & attachment = s.attachments[i];
-        auto & mask = regs.color_mask[i];
+        const FixedPipelineState::BlendingAttachment & attachment = s.attachments[i];
+        Maxwell::ColorMask & mask = regs.color_mask[i];
         mask.R.Assign(attachment.mask_r);
         mask.G.Assign(attachment.mask_g);
         mask.B.Assign(attachment.mask_b);
@@ -152,7 +152,7 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
             attachment.factor_dest_rgb > 18 || attachment.factor_source_a > 18 || attachment.factor_dest_a > 18)
             return false;
         regs.blend.enable[i] = 1;
-        auto & blend = regs.blend_per_target[i];
+        Maxwell::BlendPerTarget & blend = regs.blend_per_target[i];
         blend.color_op = Fixed::UnpackBlendEquation(attachment.equation_rgb);
         blend.alpha_op = Fixed::UnpackBlendEquation(attachment.equation_a);
         blend.color_source = Fixed::UnpackBlendFactor(attachment.factor_source_rgb);
@@ -164,7 +164,7 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, u32 & topology, u32
     {
         for (size_t i = 0; i < s.xfb_state.layouts.size(); ++i)
         {
-            auto & control = regs.transform_feedback.controls[i];
+            Maxwell::TransformFeedback::Control & control = regs.transform_feedback.controls[i];
             control.stream = s.xfb_state.layouts[i].stream;
             control.varying_count = s.xfb_state.layouts[i].varying_count;
             control.stride = s.xfb_state.layouts[i].stride;
@@ -182,15 +182,15 @@ std::vector<u32> Capture(const Maxwell & regs, u32 topology, u32 hint)
 
 std::optional<Registers> FromWords(std::span<const u32> words)
 {
-    const auto state = GuestPipelineState::FromWords(words);
+    const std::optional<GuestPipelineState> state = GuestPipelineState::FromWords(words);
     if (!state || state->complete.topology.Value() > Maxwell::PrimitiveTopology::Patches) return std::nullopt;
-    const auto canonical = state->Words();
+    const std::vector<u32> canonical = state->Words();
     ZeroedRegisters zeroed;
     u32 topology{}, hint{};
     if (!Write(*state, *zeroed.regs, topology, hint) || Capture(*zeroed.regs, topology, hint) != canonical) return std::nullopt;
     Registers result;
     for (u32 i = 0; i < RegisterCount; ++i)
-        if (const auto value = Word(*zeroed.regs, i)) result.emplace_back(i, value);
+        if (const u32 value = Word(*zeroed.regs, i)) result.emplace_back(i, value);
     if (topology) result.emplace_back(TopologyKey, topology);
     if (hint) result.emplace_back(EngineHintKey, hint);
     return result;
@@ -217,8 +217,8 @@ std::optional<std::vector<u32>> ToWords(const Registers & registers)
     }
     // Registers outside the capture are ignored. Field values the capture
     // cannot represent leave words that FromWords refuses.
-    auto words = Capture(*zeroed.regs, topology, hint);
-    const auto state = GuestPipelineState::FromWords(words);
+    std::vector<u32> words = Capture(*zeroed.regs, topology, hint);
+    const std::optional<GuestPipelineState> state = GuestPipelineState::FromWords(words);
     if (!state) return std::nullopt;
     return state->Words();
 }
@@ -266,7 +266,7 @@ std::optional<u32> ShaderTextureType(u32 code)
 
 std::optional<u32> TextureFormatCode(u32 pixel_format)
 {
-    const auto entry = TextureDescriptorFromPixelFormat(static_cast<VideoCore::Surface::PixelFormat>(pixel_format));
+    const std::optional<TextureDescriptorFormat> entry = TextureDescriptorFromPixelFormat(static_cast<VideoCore::Surface::PixelFormat>(pixel_format));
     if (!entry) return std::nullopt;
     return static_cast<u32>(entry->format) | static_cast<u32>(entry->red) << 7 | static_cast<u32>(entry->green) << 10 |
            static_cast<u32>(entry->blue) << 13 | static_cast<u32>(entry->alpha) << 16 | (entry->srgb ? 1U << 19 : 0U);
@@ -277,7 +277,7 @@ std::optional<u32> PixelFormat(u32 code)
     if (code >> 20) return std::nullopt;
     using Tegra::Texture::ComponentType;
     const auto component = [&](unsigned shift) { return static_cast<ComponentType>((code >> shift) & 7); };
-    const auto format = FindPixelFormat(static_cast<Tegra::Texture::TextureFormat>(code & 127), component(7), component(10),
+    const std::optional<VideoCore::Surface::PixelFormat> format = FindPixelFormat(static_cast<Tegra::Texture::TextureFormat>(code & 127), component(7), component(10),
                                         component(13), component(16), (code >> 19) & 1);
     if (!format) return std::nullopt;
     return static_cast<u32>(*format);
