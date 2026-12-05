@@ -2,6 +2,7 @@
 #include "profile_image_writer.h"
 #include "core/core_timing.h"
 #include "core/cpu_manager.h"
+#include "core/device_memory.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/service/acc/profile_manager.h"
 #include "core/hle/service/am/applet_manager.h"
@@ -630,6 +631,11 @@ void OSManager::PumpInputEvents() const
 PerfStatsResults OSManager::GetAndResetPerfStats()
 {
     return m_coreSystem.GetAndResetPerfStats();
+}
+
+uint64_t OSManager::DuplicateResidentMemory()
+{
+    return m_coreSystem.DeviceMemory().DuplicateResidentBytes();
 }
 
 void OSManager::MeasureGameFrames(bool measure)

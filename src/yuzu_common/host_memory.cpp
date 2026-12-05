@@ -6,7 +6,9 @@
 #include <iterator>
 #include <unordered_map>
 #include <boost/icl/separate_interval_set.hpp>
+#include <vector>
 #include <windows.h>
+#include <psapi.h>
 #include "yuzu_common/dynamic_library.h"
 
 #elif defined(__linux__) || defined(__FreeBSD__) || defined(__APPLE__) // ^^^ Windows ^^^ vvv POSIX vvv
@@ -318,6 +320,110 @@ public:
         UNREACHABLE();
     }
 
+    /// The working set counts a guest page once per address it is resident at: in the backing
+    /// view and in every fastmem view of it. Returns the bytes counted more than once.
+    /// Only one guest page in SampleStride is checked, so a pass stays cheap enough to run while
+    /// the game plays; the result is scaled up. Each 128 KiB block samples one page, picked by a
+    /// hash of the block and the pass, so the sampled pages change between passes.
+    size_t DuplicateResidentBytes() {
+        constexpr size_t PageSize = 4096;
+        constexpr size_t SampleStride = 32;
+        constexpr size_t SampleBytes = PageSize * SampleStride;
+        struct View {
+            size_t virtual_offset;
+            size_t host_offset;
+            size_t length;
+        };
+        std::vector<View> views;
+        {
+            std::scoped_lock lock{placeholder_mutex};
+            views.reserve(placeholder_host_pointers.size());
+            for (const boost::icl::separate_interval_set<size_t>::interval_type& interval :
+                 placeholders) {
+                const std::unordered_map<size_t, size_t>::const_iterator it =
+                    placeholder_host_pointers.find(interval.lower());
+                if (it != placeholder_host_pointers.end()) {
+                    views.push_back(
+                        {interval.lower(), it->second, interval.upper() - interval.lower()});
+                }
+            }
+        }
+        const u64 seed = (u64{duplicate_sample_phase++} + 1) * 0xD1B54A32D192ED03ULL;
+
+        constexpr size_t Batch = 16 * 1024;
+        std::vector<u64> seen((backing_size / SampleBytes + 63) / 64);
+        std::vector<PSAPI_WORKING_SET_EX_INFORMATION> info(Batch);
+        std::vector<size_t> samples(Batch);
+        size_t count = 0;
+        size_t resident = 0;
+        size_t unique = 0;
+        const auto flush = [&] {
+            if (count != 0 &&
+                K32QueryWorkingSetEx(process, info.data(),
+                                     static_cast<DWORD>(count * sizeof(info[0])))) {
+                for (size_t i = 0; i < count; ++i) {
+                    if (!info[i].VirtualAttributes.Valid) {
+                        continue;
+                    }
+                    ++resident;
+                    u64& word = seen[samples[i] / 64];
+                    const u64 bit = u64{1} << (samples[i] % 64);
+                    if ((word & bit) == 0) {
+                        word |= bit;
+                        ++unique;
+                    }
+                }
+            }
+            count = 0;
+        };
+        const auto add = [&](u8* address, size_t host_offset) {
+            info[count].VirtualAddress = address;
+            samples[count] = host_offset / SampleBytes;
+            if (++count == Batch) {
+                flush();
+            }
+        };
+        // Sampled host offset of a block. Each block picks its own page, so a residency pattern
+        // that repeats every block (only its first page, say) can't make one pass see all of
+        // it and the next none of it.
+        const auto block_sample = [seed](size_t block) {
+            u64 x = (u64{block} ^ seed) * 0x9E3779B97F4A7C15ULL;
+            x ^= x >> 32;
+            return block * SampleBytes + (x % SampleStride) * PageSize;
+        };
+        // Calls visit(host) for each sampled host offset in [begin, end).
+        const auto for_samples = [&block_sample](size_t begin, size_t end, const auto& visit) {
+            for (size_t block = begin / SampleBytes; block * SampleBytes < end; ++block) {
+                const size_t host = block_sample(block);
+                if (host >= begin && host < end) {
+                    visit(host);
+                }
+            }
+        };
+        // A sampled page no view maps is resident at one address at most, so its backing
+        // address is only queried when a view covers it.
+        std::vector<u64> covered(seen.size());
+        for (const View& view : views) {
+            const size_t host_end = std::min(view.host_offset + view.length, backing_size);
+            for_samples(view.host_offset, host_end, [&](size_t host) {
+                add(virtual_base + view.virtual_offset + (host - view.host_offset), host);
+                const size_t block = host / SampleBytes;
+                covered[block / 64] |= u64{1} << (block % 64);
+            });
+        }
+        for (size_t block = 0; block * SampleBytes < backing_size; ++block) {
+            if ((covered[block / 64] & (u64{1} << (block % 64))) == 0) {
+                continue;
+            }
+            const size_t host = block_sample(block);
+            if (IsBackingCommitted(host)) {
+                add(backing_base + host, host);
+            }
+        }
+        flush();
+        return (resident - unique) * SampleBytes;
+    }
+
     const size_t backing_size; ///< Size of the backing memory in bytes
     const size_t virtual_size; ///< Size of the virtual address placeholder in bytes
 
@@ -327,6 +433,7 @@ public:
 
 private:
     static constexpr size_t CommitGranule = 64 * 1024;
+    size_t duplicate_sample_phase{}; ///< Rotates the pages DuplicateResidentBytes samples
 
     static bool LazyCommitEnabled() {
         const char* const flag = std::getenv("NXEMU_WIN_LAZY_GUEST_COMMIT");
@@ -1043,6 +1150,17 @@ HostMemory::~HostMemory() = default;
 HostMemory::HostMemory(HostMemory&&) noexcept = default;
 
 HostMemory& HostMemory::operator=(HostMemory&&) noexcept = default;
+
+size_t HostMemory::DuplicateResidentBytes() {
+#ifdef _WIN32
+    return impl ? impl->DuplicateResidentBytes() : 0;
+#else
+    // Not measured: macOS reports a physical footprint that counts each page once.
+    // Linux and Android read RSS, which still counts a page mapped at both the backing
+    // and the fastmem base twice.
+    return 0;
+#endif
+}
 
 void HostMemory::Map(size_t virtual_offset, size_t host_offset, size_t length,
                      MemoryPermission perms, bool separate_heap) {
