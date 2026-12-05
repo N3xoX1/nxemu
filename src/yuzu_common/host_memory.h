@@ -117,6 +117,11 @@ public:
     /// on other configurations it is a no-op.
     void CommitBackingRegion(size_t physical_offset, size_t length);
 
+    /// Bytes of guest memory the process working set counts more than once, because they are
+    /// resident at several addresses (backing view and fastmem views). Scans every guest page:
+    /// call it from a background thread. 0 where it is not measured.
+    [[nodiscard]] size_t DuplicateResidentBytes();
+
     [[nodiscard]] u8* BackingBasePointer() noexcept {
         return backing_base;
     }

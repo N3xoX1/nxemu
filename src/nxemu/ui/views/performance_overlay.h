@@ -37,6 +37,8 @@ public:
         uint32_t frameCount = 0;
         double gpuTime = -1.0;
         MachineUsage machine;
+        // Guest memory the working set counts more than once, removed from the shown RAM
+        uint64_t duplicateMemory = 0;
     };
 
     explicit PerformanceOverlay(Rml::Element * root);

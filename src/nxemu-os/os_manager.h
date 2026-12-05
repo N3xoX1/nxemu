@@ -56,6 +56,7 @@ public:
     IParamPackage * GetNextInput() const override;
     void PumpInputEvents() const override;
     PerfStatsResults GetAndResetPerfStats() override;
+    uint64_t DuplicateResidentMemory() override;
     void MeasureGameFrames(bool measure) override;
     uint32_t GameFrameTimes(float * times, uint32_t maxCount) override;
     void SetEmulationPaused(bool paused) override;
