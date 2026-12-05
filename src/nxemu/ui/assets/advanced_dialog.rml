@@ -514,6 +514,15 @@
                   </div>
                   <div class="row">
                     <div class="row-texts">
+                      <div class="row-label">Fences wait for GPU thread</div>
+                      <div class="row-text">Games see their work as done only once the GPU thread reaches it. Off is faster, but a game can read results or reuse memory too soon.</div>
+                    </div>
+                    <div id="custom-fences-wait-for-gpu-thread" class="switch" data-command="toggle:custom-fences-wait-for-gpu-thread">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
                       <div class="row-label">Memory reads</div>
                       <div class="row-text">How carefully the chip reads what games write.</div>
                     </div>

@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <optional>
 #include <array>
 #include <atomic>
 #include <condition_variable>
@@ -174,7 +175,13 @@ struct GPU::Impl :
 
     void InitChannel(Control::ChannelState & to_init, uint64_t program_id)
     {
-        to_init.Init(gpu, program_id);
+        // Fixed by the first channel: a setting change between decode and execute would signal a fence twice or
+        // never, and an acquire across channels in different modes would skip its barrier
+        if (!signal_fences_at_decode)
+        {
+            signal_fences_at_decode = !videoSettings.fences_wait_for_gpu_thread && gpu.BackQueue().IsThreaded();
+        }
+        to_init.Init(gpu, program_id, *signal_fences_at_decode);
         to_init.BindRasterizer(rasterizer);
         rasterizer->InitializeChannel(to_init);
     }
@@ -745,6 +752,7 @@ struct GPU::Impl :
     bool sync_requests_dropped{};
 
     const bool is_async;
+    std::optional<bool> signal_fences_at_decode;
 
     std::unique_ptr<Core::Frontend::GraphicsContext> cpu_context;
 

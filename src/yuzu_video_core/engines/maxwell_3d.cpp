@@ -12,6 +12,7 @@
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/gpu_thread.h"
+#include "yuzu_video_core/host1x/syncpoint_manager.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/textures/texture.h"
@@ -754,6 +755,12 @@ void Maxwell3D::FrontMethodCall(u32 method, u32 argument, u32 nonshadow_argument
         stream_writes_memory = true;
         return;
     }
+    case MAXWELL3D_REG_INDEX(sync_info):
+        if (decode_syncpoints != nullptr)
+        {
+            decode_syncpoints->IncrementHostAtDecode(front_regs.sync_info.sync_point.Value());
+        }
+        return;
     case MAXWELL3D_REG_INDEX(launch_dma):
     case MAXWELL3D_REG_INDEX(inline_data):
         stream_writes_anywhere = true;
@@ -1651,6 +1658,11 @@ void Maxwell3D::ProcessSyncPoint()
 {
     const u32 sync_point = regs.sync_info.sync_point.Value();
     [[maybe_unused]] const u32 cache_flush = regs.sync_info.clean_l2.Value();
+    if (decode_syncpoints != nullptr)
+    {
+        rasterizer->SignalSyncPointPassedAtDecode(sync_point);
+        return;
+    }
     rasterizer->SignalSyncPoint(sync_point);
 }
 

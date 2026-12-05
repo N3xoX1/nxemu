@@ -92,6 +92,9 @@ struct Fixture : Engines::EngineInterface {
   Draw *draw_manager = &draw;
   Raster raster;
   Raster *rasterizer = &raster;
+  struct DecodeSyncpoints {
+    void IncrementHostAtDecode(u32) {}
+  } *decode_syncpoints{};
   Macro macro;
   Macro *macro_engine = &macro;
   Upload upload_state;
@@ -266,6 +269,7 @@ struct Dma {
   };
   mutable Gpu gpu{{&events}};
   void UpdateUniformPrefetchAtAcquire(u32, u32) const;
+  void FrontSyncpointIncrement(u32, u32) const {}
   void ResumeUniformPrefetch() const;
   bool threaded{};
   bool IsThreaded() const { return threaded; }

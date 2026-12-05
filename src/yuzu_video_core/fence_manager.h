@@ -115,6 +115,12 @@ public:
         SignalFence(std::move(func));
     }
 
+    void SignalSyncPointPassedAtDecode(u32 value) {
+        syncpoint_manager.IncrementGuest(value);
+        std::function<void()> func([this, value] { syncpoint_manager.IncrementCompleted(value); });
+        SignalFence(std::move(func));
+    }
+
     // Explicit synchronization remains blocking at every GPU accuracy level.
     void WaitForFence() {
         // Fence submission has one GPU-thread producer; keep its waiter alive through notify_one.
