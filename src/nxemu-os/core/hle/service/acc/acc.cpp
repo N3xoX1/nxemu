@@ -103,9 +103,11 @@ public:
             {133, nullptr, "GetNintendoAccountVerificationUrlCache"}, // 9.0.0+
             {134, nullptr, "RefreshNintendoAccountVerificationUrlCache"}, // 9.0.0+
             {135, nullptr, "RefreshNintendoAccountVerificationUrlCacheAsyncIfSecondsElapsed"}, // 9.0.0+
+            {136, &IManagerForSystemService::GetNintendoAccountUserResourceCacheWithBuffer, "GetNintendoAccountUserResourceCacheWithBuffer"},
             {140, nullptr, "GetNetworkServiceLicenseCache"}, // 5.0.0+
             {141, nullptr, "RefreshNetworkServiceLicenseCacheAsync"}, // 5.0.0+
             {142, nullptr, "RefreshNetworkServiceLicenseCacheAsyncIfSecondsElapsed"}, // 5.0.0+
+            {143, &IManagerForSystemService::GetNetworkServiceLicenseCacheEx, "GetNetworkServiceLicenseCacheEx"},
             {150, nullptr, "CreateAuthorizationRequest"},
             {160, nullptr, "RequiresUpdateNetworkServiceAccountIdTokenCache"},
             {161, nullptr, "RequireReauthenticationOfNetworkServiceAccount"},
@@ -116,10 +118,35 @@ public:
     }
 
 private:
-    Result CheckAvailability()
+    // The web applet asks for the Nintendo Account resource cache. NXEmu has no Nintendo
+    // Account: reply without data, as before, the applet then goes on without it.
+    void GetNintendoAccountUserResourceCacheWithBuffer(HLERequestContext & ctx)
     {
         LOG_WARNING(Service_ACC, "(STUBBED) called");
-        R_SUCCEED();
+
+        IPC::ResponseBuilder rb{ctx, 2};
+        rb.Push(ResultSuccess);
+    }
+
+    // NXEmu has no Nintendo Account: report no online license. An active license makes the
+    // web applet require the account resource cache, which NXEmu cannot provide.
+    void GetNetworkServiceLicenseCacheEx(HLERequestContext & ctx)
+    {
+        LOG_WARNING(Service_ACC, "(STUBBED) called");
+
+        IPC::ResponseBuilder rb{ctx, 6};
+        rb.Push(ResultSuccess);
+        rb.Push<u32>(0); // NetworkServiceLicenseKind::NoSubscription
+        rb.Push<u32>(0);
+        rb.Push<s64>(0); // expiration time
+    }
+
+    // NXEmu has no Nintendo Account: system applets (web browser) must see the network
+    // service account as unavailable, else they ask for account caches NXEmu cannot fill.
+    Result CheckAvailability()
+    {
+        LOG_WARNING(Service_ACC, "(STUBBED) called, no network service account");
+        R_THROW(ResultNetworkServiceAccountUnavailable);
     }
 
     Result GetAccountId(Out<u64> out_account_id)

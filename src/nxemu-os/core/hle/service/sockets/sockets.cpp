@@ -16,6 +16,8 @@
 #include "core/hle/service/sockets/nsd.h"
 #include "core/hle/service/sockets/sfdnsres.h"
 #include "core/hle/service/sockets/sockets.h"
+#include "os_settings.h"
+#include "yuzu_common/settings.h"
 
 namespace Service::Sockets {
 
@@ -28,6 +30,11 @@ std::condition_variable g_bsd_deferral_cv;
 std::map<const void*, DeferralClock::time_point> g_bsd_poll_deadlines;
 u64 g_bsd_deadline_generation{};
 } // namespace
+
+bool IsInternetAccessEnabled() {
+    return !osSettings.airplane_mode.load(std::memory_order_relaxed) &&
+           !Settings::values.airplane_mode.GetValue();
+}
 
 bool IsBsdDeferralEnabled() {
     return g_bsd_deferral_event != nullptr;

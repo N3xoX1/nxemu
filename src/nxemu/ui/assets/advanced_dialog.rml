@@ -220,6 +220,15 @@
                       <div class="switch-knob" />
                     </div>
                   </div>
+                  <div class="row global-only">
+                    <div class="row-texts">
+                      <div class="row-label">Airplane mode</div>
+                      <div class="row-text">Off: games and applets can use the internet.</div>
+                    </div>
+                    <div id="airplane-mode" class="switch" data-command="toggle:airplane-mode">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
                 </div>
               </div>
               <div class="cards-column">

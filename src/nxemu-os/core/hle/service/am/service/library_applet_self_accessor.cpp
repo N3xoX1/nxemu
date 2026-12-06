@@ -138,11 +138,19 @@ Result ILibraryAppletSelfAccessor::GetLibraryAppletInfo(
 
 Result ILibraryAppletSelfAccessor::GetMainAppletIdentityInfo(
     Out<AppletIdentityInfo> out_identity_info) {
-    LOG_WARNING(Service_AM, "(STUBBED) called");
-    *out_identity_info = {
-        .applet_id = AppletId::QLaunch,
-        .application_id = 0x0100000000001000ull,
-    };
+    if (const auto application = system.GetAppletManager().GetApplicationApplet(); application) {
+        *out_identity_info = {
+            .applet_id = application->applet_id,
+            .application_id = application->program_id,
+        };
+    } else {
+        *out_identity_info = {
+            .applet_id = AppletId::QLaunch,
+            .application_id = 0x0100000000001000ull,
+        };
+    }
+    LOG_INFO(Service_AM, "Main applet identity: applet={}, application={:016x}",
+             static_cast<u32>(out_identity_info->applet_id), out_identity_info->application_id);
     R_SUCCEED();
 }
 
