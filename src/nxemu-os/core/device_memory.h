@@ -108,6 +108,7 @@ public:
 private:
     void MaintainGuestMemory(std::stop_token stop);
     void MeasureDuplicates(std::stop_token stop);
+    void NotifyTrimActivity();
 
     std::mutex trim_wake_mutex;
     std::condition_variable_any trim_wake_cv;
@@ -116,6 +117,7 @@ private:
     std::once_flag duplicate_start;
     std::mutex duplicate_wake_mutex;
     std::condition_variable_any duplicate_wake_cv;
+    std::atomic<bool> trim_requested{false};
     // Destroyed before buffer, stopping all reclamation before its mappings go away.
     std::jthread memory_maintenance_thread;
     std::jthread duplicate_thread;
