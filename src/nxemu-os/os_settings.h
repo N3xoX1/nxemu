@@ -77,6 +77,7 @@ struct OSSettings
     /// global_sound_index == Surround, for the audio output monitor thread
     std::atomic<bool> surround_allowed;
     bool use_video_framerate;
+    std::atomic<bool> patches_wait_for_gpu_fences;
 
     // Linux
     bool enable_gamemode;

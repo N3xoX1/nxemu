@@ -24,8 +24,10 @@ namespace Core {
 // intervals, at most 1/15 s (a slower frame slows the game down, as on the console) and at least 1/240 s. A set
 // that lets a game run faster than it was made for can use +12 to step back while a video plays, for a game that
 // shows one movie frame per game frame.
-// The same pages count the command lists that signal a fence, for sets that wait for the GPU: +16 those the host GPU
-// has finished, +20 those submitted (32-bit integers that wrap; completed - submitted < 0 while some are in flight).
+// The same pages count the command lists that signal a fence, for sets that wait for the GPU: +16 those whose fence
+// has signalled, which waits only for the readbacks a list needs (with patches_wait_for_gpu_fences off, those the GPU
+// thread has recorded), +20 those submitted (32-bit integers that wrap; completed - submitted < 0 while some are in
+// flight).
 class FrameStep
 {
 public:

@@ -523,6 +523,15 @@
                   </div>
                   <div class="row">
                     <div class="row-texts">
+                      <div class="row-label">Patches wait for GPU fences</div>
+                      <div class="row-text">Game patches that wait for GPU work see it as done only once its fence signals, after any readback it needs. Off is faster, but a patch can read results too soon.</div>
+                    </div>
+                    <div id="custom-patches-wait-for-gpu-fences" class="switch" data-command="toggle:custom-patches-wait-for-gpu-fences">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
                       <div class="row-label">Memory reads</div>
                       <div class="row-text">How carefully the chip reads what games write.</div>
                     </div>

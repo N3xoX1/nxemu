@@ -61,6 +61,7 @@ constexpr GameSetting kGameSettings[] = {
     {NXCoreSetting::SystemGpuCustomSafeDmaReads, NXCoreSetting::GameGpuCustomSafeDmaReads, "custom-safe-dma-reads", false, Inheritance::GameOnly},
     {NXCoreSetting::SystemGpuCustomExactReadback, NXCoreSetting::GameGpuCustomExactReadback, "custom-exact-readback", false, Inheritance::GameOnly},
     {NXCoreSetting::SystemGpuCustomFencesWaitForGpuThread, NXCoreSetting::GameGpuCustomFencesWaitForGpuThread, "custom-fences-wait-for-gpu-thread", false, Inheritance::GameOnly},
+    {NXCoreSetting::SystemGpuCustomPatchesWaitForGpuFences, NXCoreSetting::GameGpuCustomPatchesWaitForGpuFences, "custom-patches-wait-for-gpu-fences", false, Inheritance::GameOnly},
     {NXVideoSetting::SystemAnisotropicFiltering, NXVideoSetting::GameAnisotropicFiltering, "anisotropy", false},
     {NXCoreSetting::SystemDmaAccuracy, NXCoreSetting::GameDmaAccuracy, "dma", false, Inheritance::UseSystemSettingOrOwnChoice},
     {NXVideoSetting::SystemGpuCommandSynchronization, NXVideoSetting::GameGpuCommandSynchronization, "gpu-sync", true},

@@ -12,12 +12,12 @@ int main()
 #else
     constexpr uint32_t normalCounters = FeatureBit(F::ResumeQueryCounters);
 #endif
-    constexpr uint32_t fences = FeatureBit(F::FencesWaitForGpuThread);
-    if (!(normal & fences) || !(high & fences) || !(extreme & fences))
+    constexpr uint32_t waits = FeatureBit(F::FencesWaitForGpuThread) | FeatureBit(F::PatchesWaitForGpuFences);
+    if ((normal & waits) != waits || (high & waits) != waits || (extreme & waits) != waits)
     {
         return 7;
     }
-    if (normal != (normalCounters | fences) || !(high & FeatureBit(F::PreciseOcclusionQueries)) ||
+    if (normal != (normalCounters | waits) || !(high & FeatureBit(F::PreciseOcclusionQueries)) ||
         (high & FeatureBit(F::WaitForAsyncFlush)) || (high & FeatureBit(F::ExactReadback)) ||
         !(extreme & FeatureBit(F::ExactReadback)) || !(extreme & FeatureBit(F::WaitForAsyncFlush)))
     {

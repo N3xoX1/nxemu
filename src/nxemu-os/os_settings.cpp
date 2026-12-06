@@ -569,6 +569,11 @@ void BackgroundGpuReadbacksChanged(const char * /*setting*/, void * /*userData*/
     osSettings.background_gpu_readbacks.store(g_settings->GetBool(NXVideoSetting::GameBackgroundGpuReadbacks), std::memory_order_relaxed);
 }
 
+void PatchesWaitForGpuFencesChanged(const char * /*setting*/, void * /*userData*/)
+{
+    osSettings.patches_wait_for_gpu_fences.store(g_settings->GetBool(NXCoreSetting::GpuPatchesWaitForGpuFences), std::memory_order_relaxed);
+}
+
 void AudioModeChanged(const char * /*setting*/, void * /*userData*/)
 {
     osSettings.surround_allowed.store(g_settings->GetInt(NXOsSetting::SystemAudioMode) == static_cast<int>(AudioMode::Surround), std::memory_order_relaxed);
@@ -1074,6 +1079,8 @@ void SetupOsSetting(void)
     BackgroundGpuReadbacksChanged(nullptr, nullptr);
     g_settings->RegisterCallback(NXVideoSetting::GameBackgroundGpuReadbacks, BackgroundGpuReadbacksChanged, nullptr);
     g_settings->RegisterCallback(NXVideoSetting::GameSyncToFramerateOfVideoPlayback, VideoSettingsChanged, nullptr);
+    PatchesWaitForGpuFencesChanged(nullptr, nullptr);
+    g_settings->RegisterCallback(NXCoreSetting::GpuPatchesWaitForGpuFences, PatchesWaitForGpuFencesChanged, nullptr);
     AudioModeChanged(nullptr, nullptr);
     g_settings->RegisterCallback(NXOsSetting::SystemAudioMode, AudioModeChanged, nullptr);
 }
@@ -1083,6 +1090,7 @@ void CleanupOsSetting(void)
     g_settings->UnregisterCallback(NXVideoSetting::GameEnableReactiveFlushing, VideoSettingsChanged, nullptr);
     g_settings->UnregisterCallback(NXVideoSetting::GameBackgroundGpuReadbacks, BackgroundGpuReadbacksChanged, nullptr);
     g_settings->UnregisterCallback(NXVideoSetting::GameSyncToFramerateOfVideoPlayback, VideoSettingsChanged, nullptr);
+    g_settings->UnregisterCallback(NXCoreSetting::GpuPatchesWaitForGpuFences, PatchesWaitForGpuFencesChanged, nullptr);
     g_settings->UnregisterCallback(NXOsSetting::SystemAudioMode, AudioModeChanged, nullptr);
     ModuleSettingTable::CleanupSettings(settings, OsSettingChanged, GameSettingsChanged);
 }
