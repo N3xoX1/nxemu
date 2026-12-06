@@ -357,7 +357,15 @@ void PerformanceOverlay::Add(const PerfStatsResults & stats, uint32_t shaders, b
         m_cpuAt = 0;
         m_cpuShare = -1.0;
     }
-    m_memory = Has(PerformanceItem::Memory) ? ProcessMemory() : 0;
+    if (Has(PerformanceItem::Memory))
+    {
+        const uint64_t memory = ProcessMemory();
+        m_memory = memory - std::min(memory, details.duplicateMemory);
+    }
+    else
+    {
+        m_memory = 0;
+    }
     for (uint32_t i = 0; i < details.frameCount; i++)
     {
         m_frames[m_framePos] = details.frames[i];

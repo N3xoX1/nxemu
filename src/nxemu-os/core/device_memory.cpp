@@ -45,9 +45,41 @@ DeviceMemory::DeviceMemory()
 }
 
 DeviceMemory::~DeviceMemory() {
+    if (duplicate_thread.joinable()) {
+        duplicate_thread.request_stop();
+        duplicate_thread.join();
+    }
     if (memory_maintenance_thread.joinable()) {
         memory_maintenance_thread.request_stop();
         memory_maintenance_thread.join();
+    }
+}
+
+static s64 SteadyMilliseconds() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+u64 DeviceMemory::DuplicateResidentBytes() {
+    duplicate_asked_ms.store(SteadyMilliseconds(), std::memory_order_relaxed);
+    std::call_once(duplicate_start, [this] {
+        duplicate_thread = std::jthread([this](std::stop_token stop) { MeasureDuplicates(stop); });
+    });
+    return duplicate_bytes.load(std::memory_order_relaxed);
+}
+
+void DeviceMemory::MeasureDuplicates(std::stop_token stop) {
+    using namespace std::chrono_literals;
+    Common::SetCurrentThreadName("GuestMemoryUsage");
+    Common::SetCurrentThreadPriority(Common::ThreadPriority::Low);
+    while (!stop.stop_requested()) {
+        // Only while the frontend still shows it: a scan reads the residency of every guest page.
+        if (SteadyMilliseconds() - duplicate_asked_ms.load(std::memory_order_relaxed) < 15000) {
+            duplicate_bytes.store(buffer.DuplicateResidentBytes(), std::memory_order_relaxed);
+        }
+        std::unique_lock lock{duplicate_wake_mutex};
+        duplicate_wake_cv.wait_for(lock, stop, 10s, [] { return false; });
     }
 }
 
