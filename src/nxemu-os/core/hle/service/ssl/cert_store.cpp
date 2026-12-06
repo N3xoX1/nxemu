@@ -11,6 +11,13 @@
 
 namespace Service::SSL {
 
+namespace {
+bool IsAllCertificates(std::span<const CaCertificateId> ids) {
+    return ids.size() == 1 &&
+           (ids.front() == CaCertificateId::All || ids.front() == CaCertificateId::AllV2);
+}
+} // namespace
+
 // https://switchbrew.org/wiki/SSL_services#CertStore
 
 CertStore::CertStore(Core::System& system) {
@@ -110,7 +117,7 @@ CertStore::~CertStore() = default;
 
 template <typename F>
 void CertStore::ForEachCertificate(std::span<const CaCertificateId> certificate_ids, F&& f) {
-    if (certificate_ids.size() == 1 && certificate_ids.front() == CaCertificateId::All) {
+    if (IsAllCertificates(certificate_ids)) {
         for (const auto& entry : m_certs) {
             f(entry);
         }
@@ -133,7 +140,7 @@ Result CertStore::GetCertificates(u32* out_num_entries, std::span<u8> out_data,
     R_UNLESS(out_data.size_bytes() >= required_size, ResultInvalidCertBufSize);
 
     const bool include_terminator =
-        certificate_ids.size() == 1 && certificate_ids.front() == CaCertificateId::All;
+        IsAllCertificates(certificate_ids);
     const u32 info_count = *out_num_entries + (include_terminator ? 1U : 0U);
     u32 cur_der_offset = info_count * sizeof(BuiltInCertificateInfo);
 
@@ -179,7 +186,7 @@ Result CertStore::GetCertificates(u32* out_num_entries, std::span<u8> out_data,
 Result CertStore::GetCertificateBufSize(u32* out_size, u32* out_num_entries,
                                         std::span<const CaCertificateId> certificate_ids) {
     const bool include_terminator =
-        certificate_ids.size() == 1 && certificate_ids.front() == CaCertificateId::All;
+        IsAllCertificates(certificate_ids);
 
     *out_size = include_terminator ? sizeof(BuiltInCertificateInfo) : 0;
     *out_num_entries = 0;

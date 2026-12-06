@@ -82,6 +82,8 @@ IParentalControlService::IParentalControlService(Core::System& system_, Capabili
         {1456, D<&IParentalControlService::GetPlayTimerSettings>, "GetPlayTimerSettings"},
         {1457, D<&IParentalControlService::GetPlayTimerEventToRequestSuspension>, "GetPlayTimerEventToRequestSuspension"},
         {1458, D<&IParentalControlService::IsPlayTimerAlarmDisabled>, "IsPlayTimerAlarmDisabled"},
+        {1459, D<&IParentalControlService::GetPlayTimerRemainingTimeDisplayInfo>, "GetPlayTimerRemainingTimeDisplayInfo"},
+        {1460, D<&IParentalControlService::Unknown1460>, "Unknown1460"},
         {1471, nullptr, "NotifyWrongPinCodeInputManyTimes"},
         {1472, nullptr, "CancelNetworkRequest"},
         {1473, D<&IParentalControlService::GetUnlinkedEvent>, "GetUnlinkedEvent"},
@@ -117,6 +119,7 @@ IParentalControlService::IParentalControlService(Core::System& system_, Capabili
         {2014, nullptr, "FinishSynchronizeParentalControlSettings"},
         {2015, nullptr, "FinishSynchronizeParentalControlSettingsWithLastUpdated"},
         {2016, nullptr, "RequestUpdateExemptionListAsync"},
+        {145601, D<&IParentalControlService::GetPlayTimerSettingsModern>, "GetPlayTimerSettings"},
     };
     // clang-format on
     RegisterHandlers(functions);
@@ -388,6 +391,29 @@ Result IParentalControlService::IsPlayTimerAlarmDisabled(Out<bool> out_play_time
     *out_play_timer_alarm_disabled = false;
     LOG_INFO(Service_PCTL, "called, is_play_timer_alarm_disabled={}",
              *out_play_timer_alarm_disabled);
+    R_SUCCEED();
+}
+
+Result IParentalControlService::GetPlayTimerSettingsModern(
+    Out<PlayTimerSettingsModern> out_play_timer_settings) {
+    LOG_DEBUG(Service_PCTL, "(STUBBED) modern play timer settings");
+    *out_play_timer_settings = {};
+    R_SUCCEED();
+}
+
+Result IParentalControlService::GetPlayTimerRemainingTimeDisplayInfo(
+    Out<PlayTimerRemainingTimeDisplayInfo> out_info) {
+    LOG_DEBUG(Service_PCTL, "(STUBBED) play timer not configured");
+    *out_info = {};
+    out_info->state = PlayTimerNotConfigured;
+    R_SUCCEED();
+}
+
+Result IParentalControlService::Unknown1460(u8 mode,
+                                           Out<PlayTimerRemainingTimeDisplayInfo> out_info) {
+    LOG_DEBUG(Service_PCTL, "(STUBBED) command 1460, mode={}", mode);
+    *out_info = {};
+    out_info->state = PlayTimerNotConfigured;
     R_SUCCEED();
 }
 

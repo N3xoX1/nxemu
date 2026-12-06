@@ -23,7 +23,9 @@ void KWorkerTask::DoWorkerTask() {
     }
 }
 
-KWorkerTaskManager::KWorkerTaskManager() : m_waiting_thread(1, "KWorkerTaskManager") {}
+KWorkerTaskManager::KWorkerTaskManager()
+    : m_waiting_thread(1, "KWorkerTaskManager"),
+      m_process_waiting_thread(1, "KProcessWorkerTaskManager") {}
 
 void KWorkerTaskManager::AddTask(KernelCore& kernel, WorkerType type, KWorkerTask* task) {
     ASSERT(type <= WorkerType::Count);
@@ -32,7 +34,11 @@ void KWorkerTaskManager::AddTask(KernelCore& kernel, WorkerType type, KWorkerTas
 
 void KWorkerTaskManager::AddTask(KernelCore& kernel, KWorkerTask* task) {
     KScopedSchedulerLock sl(kernel);
-    m_waiting_thread.QueueWork([task]() {
+    // Process termination waits for thread termination. Keep those tasks off the
+    // thread worker so a process cannot block the thread cleanup queued behind it.
+    auto& worker = task->DynamicCast<KProcess*>() != nullptr ? m_process_waiting_thread
+                                                           : m_waiting_thread;
+    worker.QueueWork([task]() {
         // Do the task.
         task->DoWorkerTask();
     });
