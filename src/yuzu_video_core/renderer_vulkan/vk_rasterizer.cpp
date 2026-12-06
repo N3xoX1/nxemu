@@ -1074,9 +1074,7 @@ bool RasterizerVulkan::MustFlushRegion(DAddr addr, u64 size, VideoCommon::CacheT
     which = device_memory.FilterFlushCaches(addr, size, which);
     if ((True(which & VideoCommon::CacheType::BufferCache))) {
         if (buffer_cache.MayHaveGpuWrites(addr, size)) {
-            // The decode thread asks this while the GPU thread keeps the lock across draws
-            buffer_cache.mutex.lock_spin();
-            std::scoped_lock lock{std::adopt_lock, buffer_cache.mutex};
+            std::scoped_lock lock{buffer_cache.mutex};
             if (buffer_cache.IsRegionGpuModified(addr, size)) {
                 return true;
             }
@@ -1091,8 +1089,7 @@ bool RasterizerVulkan::MustFlushRegion(DAddr addr, u64 size, VideoCommon::CacheT
         return false;
     }
     if (True(which & VideoCommon::CacheType::TextureCache)) {
-        texture_cache.mutex.lock_spin();
-        std::scoped_lock lock{std::adopt_lock, texture_cache.mutex};
+        std::scoped_lock lock{texture_cache.mutex};
         return texture_cache.IsRegionGpuModified(addr, size);
     }
     return false;
