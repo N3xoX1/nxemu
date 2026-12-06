@@ -1,0 +1,136 @@
+name: Windows PGO
+# Pull requests: NXEMU_PGO=USE Release build with the trained profiles of
+# config/pgo/windows-x64.tar.xz.
+# Manual run with mode GENERATE: instrumented build whose package holds the
+# empty profiles to train with src/script/pgo_train.ps1.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-pgo.yml
+      - CMakeLists.txt
+      - src/cmake/**
+      - src/nxemu-cpu/CMakeLists.txt
+      - src/nxemu-video/CMakeLists.txt
+      - src/nxemu-os/CMakeLists.txt
+      - src/yuzu_audio_core/CMakeLists.txt
+      - config/pgo/**
+      - src/yuzu_video_core/CMakeLists.txt
+      - src/yuzu_shader_recompiler/CMakeLists.txt
+      - src/script/build_windows.ps1
+      - src/script/pgo_train.ps1
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: USE builds with the trained profiles, GENERATE builds the instrumented package
+        type: choice
+        options: [USE, GENERATE]
+        default: USE
+permissions:
+  contents: read
+concurrency:
+  group: windows-pgo-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: ${{ inputs.mode == 'GENERATE' && 'NxEmu-windows-x64-pgo-instrumented' || 'NxEmu-windows-x64-pgo' }}
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PGO_MODE: ${{ inputs.mode || 'USE' }}
+      PGO_PACKAGE: ${{ inputs.mode == 'GENERATE' && 'NxEmu-windows-x64-pgo-instrumented' || 'NxEmu-windows-x64-pgo' }}
+      SCCACHE_CACHE_SIZE: 2G
+      SCCACHE_IDLE_TIMEOUT: '0'
+      NXEMU_BUILD_JOBS: '4'
+      GLSLANG_VERSION: '16.6.0'
+      GLSLANG_SHA256: '82bf434e69b9bb4829de7e2b4bc2c5e7a7861e53d66cf75e5cc70f5f694a8d9b'
+    steps:
+      - name: Fetch dependencies in parallel
+        run: git config --global submodule.fetchJobs 4
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Restore verified Windows tool archives
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/sccache-tools/*.zip
+            ${{ runner.temp }}/glslang.zip
+          key: windows-tools-v1-${{ env.GLSLANG_VERSION }}-${{ env.GLSLANG_SHA256 }}-${{ hashFiles('src/script/setup_sccache_windows.ps1') }}
+      - name: Install compiler cache
+        id: compiler-cache
+        run: |
+          ./src/script/setup_sccache_windows.ps1
+          (Join-Path $PWD 'build/sccache-tools') >> $env:GITHUB_PATH
+          "SCCACHE_DIR=$(Join-Path $PWD 'build/sccache')" >> $env:GITHUB_ENV
+          sccache --version
+          if ($LASTEXITCODE -ne 0) { throw 'sccache installation failed' }
+      - name: Install shader compiler
+        run: |
+          $version = $env:GLSLANG_VERSION
+          $archive = Join-Path $env:RUNNER_TEMP glslang.zip
+          $toolDir = Join-Path $env:RUNNER_TEMP glslang
+          $expectedHash = $env:GLSLANG_SHA256
+          if (!(Test-Path $archive -PathType Leaf) -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne $expectedHash) {
+            Invoke-WebRequest -Uri "https://github.com/KhronosGroup/glslang/releases/download/$version/glslang-$version-windows-x86_64-release.zip" -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+          }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expectedHash) {
+            throw 'The downloaded glslang archive failed its SHA256 check.'
+          }
+          Expand-Archive -Path $archive -DestinationPath $toolDir -Force
+          $binDir = Join-Path $toolDir bin
+          Copy-Item (Join-Path $binDir glslang.exe) (Join-Path $binDir glslangValidator.exe)
+          $binDir >> $env:GITHUB_PATH
+      - name: Identify cache toolchain
+        id: toolchain
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $versionFile = Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt'
+          $identity = (Get-Content $versionFile -Raw) + (& cmake --version | Out-String) + (& ninja --version | Out-String) + (& sccache --version | Out-String)
+          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identity))).ToLowerInvariant()
+          "fingerprint=$hash" >> $env:GITHUB_OUTPUT
+      # Read only: the objects outside the PGO modules come from the master cache.
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: windows-x64-release-v1-${{ steps.toolchain.outputs.fingerprint }}-daily-
+          restore-keys: |
+            windows-x64-release-v1-${{ steps.toolchain.outputs.fingerprint }}-daily-
+            windows-x64-release-v1-${{ steps.toolchain.outputs.fingerprint }}-
+      - name: Unpack trained profiles
+        if: ${{ env.PGO_MODE == 'USE' }}
+        timeout-minutes: 5
+        run: |
+          python -m tarfile --extract config/pgo/windows-x64.tar.xz build/windows-x64-ninja/pgo --filter data
+          if ($LASTEXITCODE -ne 0) { throw 'Could not unpack config/pgo/windows-x64.tar.xz' }
+      - name: Build
+        run: ./src/script/build_windows.ps1 Release -CMakeArguments @('-DCMAKE_CONFIGURATION_TYPES=Release', '-DNXEMU_USE_SCCACHE=ON', '-DNXEMU_USE_CCACHE=OFF', "-DNXEMU_PGO=$env:PGO_MODE")
+      - name: Check profiles
+        if: ${{ env.PGO_MODE == 'GENERATE' }}
+        run: |
+          foreach ($module in 'nxemu-cpu', 'nxemu-video', 'nxemu-os') {
+            $pgd = "build/windows-x64-ninja/pgo/$module.pgd"
+            if (-not (Test-Path $pgd -PathType Leaf)) { throw "The instrumented build has no $pgd" }
+          }
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          sccache --show-stats
+          sccache --stop-server
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          $files = @('bin/x64/Release/nxemu.exe', 'bin/x64/Release/SDL3.dll', 'bin/x64/Release/nxemu.lang', 'config/game_defaults.json', 'bin/x64/Release/modules', 'bin/x64/Release/ui')
+          if ($env:PGO_MODE -eq 'GENERATE') { $files += 'build/windows-x64-ninja/pgo' }
+          Compress-Archive -Path $files -DestinationPath package/${{ env.PGO_PACKAGE }}.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PGO_PACKAGE }}
+          path: package/${{ env.PGO_PACKAGE }}.zip
+          if-no-files-found: error
