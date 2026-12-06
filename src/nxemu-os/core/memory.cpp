@@ -38,6 +38,7 @@
 #include "yuzu_common/atomic_ops.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/hardware_properties.h"
+#include "yuzu_common/spin_then_block_mutex.h"
 #include "yuzu_common/heap_tracker.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/make_unique_for_overwrite.h"
@@ -2865,7 +2866,7 @@ struct Memory::Impl
     std::mutex sys_core_guard;
 
 #if !defined(__APPLE__)
-    std::mutex read_cached_mutex;
+    Common::SpinThenBlockMutex read_cached_mutex;
     FlatPageCounters read_cached_counts;
     FlatPageCounters write_protected_counts;
     // Pages whose GPU cached count dropped to 0 while read_cached_counts > 0 (or that became
