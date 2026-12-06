@@ -1691,22 +1691,22 @@ bool AccelerateDMA::BufferClear(GPUVAddr src_address, u64 amount, u32 value) {
     {
         // MaxwellDMA writes the cleared words with WriteBlockUnsafe either way
         std::scoped_lock lock{texture_cache.mutex};
-        texture_cache.NotifyUnsafeWrite(src_address, amount * sizeof(u32));
+        texture_cache.NotifyUnsafeWrite(src_address, amount * sizeof(u32),
+                                        VideoCommon::NULL_IMAGE_ID, true);
     }
     std::scoped_lock lock{buffer_cache.mutex};
     return buffer_cache.DMAClear(src_address, amount, value);
 }
 
 bool AccelerateDMA::BufferCopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount) {
-    {
-        std::scoped_lock lock{buffer_cache.mutex};
-        if (!buffer_cache.DMACopy(src_address, dest_address, amount)) {
-            return false;
-        }
+    std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
+    if (!buffer_cache.AcceptsDMACopy(src_address, dest_address, amount)) {
+        // MaxwellDMA copies it through tracked writes, which notify the texture cache
+        return false;
     }
-    std::scoped_lock lock{texture_cache.mutex};
-    texture_cache.NotifyUnsafeWrite(dest_address, amount);
-    return true;
+    // Before the copy writes guest memory: images it covers in part publish their other bytes
+    texture_cache.NotifyUnsafeWrite(dest_address, amount, VideoCommon::NULL_IMAGE_ID, true);
+    return buffer_cache.DMACopy(src_address, dest_address, amount);
 }
 
 template <bool IS_IMAGE_UPLOAD>
@@ -1719,6 +1719,11 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
         return false;
     }
     const u32 buffer_size = static_cast<u32>(buffer_operand.pitch * buffer_operand.height);
+    if constexpr (!IS_IMAGE_UPLOAD) {
+        // Before ObtainBuffer reads guest memory into the buffer: the copy writes rows with
+        // padding between them, and the buffer writes all of it back.
+        texture_cache.NotifyUnsafeWrite(buffer_operand.address, buffer_size, image_id, false);
+    }
     static constexpr auto sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
     const auto post_op = IS_IMAGE_UPLOAD ? VideoCommon::ObtainBufferOperation::DoNothing
                                          : VideoCommon::ObtainBufferOperation::MarkAsWritten;

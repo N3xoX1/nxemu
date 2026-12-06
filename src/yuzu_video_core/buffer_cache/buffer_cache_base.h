@@ -390,6 +390,10 @@ public:
 
     void InvalidateReadbackReferences(DAddr device_addr, u64 size);
 
+    /// Whether DMACopy accelerates this copy; otherwise MaxwellDMA copies it through tracked
+    /// guest memory writes. Caller holds the mutex.
+    [[nodiscard]] bool AcceptsDMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount);
+
     bool DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount);
 
     bool DMAClear(GPUVAddr src_address, u64 amount, u32 value);

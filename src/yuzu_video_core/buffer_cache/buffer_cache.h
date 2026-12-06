@@ -292,7 +292,7 @@ void BufferCache<P>::ClearDownload(DAddr device_addr, u64 size) {
 }
 
 template <class P>
-bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount) {
+bool BufferCache<P>::AcceptsDMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount) {
     // This path binds one linear device-memory range on each side. A GPU allocation can
     // span unrelated physical pages, so translating only its first byte is insufficient.
     // Leave these transfers to the page-aware guest-memory path before changing cache state.
@@ -317,11 +317,18 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
     if (distance < amount) {
         return false;
     }
-    const bool source_dirty = IsRegionRegistered(*cpu_src_address, amount);
-    const bool dest_dirty = IsRegionRegistered(*cpu_dest_address, amount);
-    if (!source_dirty && !dest_dirty) {
+    return IsRegionRegistered(*cpu_src_address, amount) ||
+           IsRegionRegistered(*cpu_dest_address, amount);
+}
+
+template <class P>
+bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount) {
+    if (!AcceptsDMACopy(src_address, dest_address, amount)) {
         return false;
     }
+    // Both translate: AcceptsDMACopy checked them
+    const std::optional<DAddr> cpu_src_address = gpu_memory->GpuToCpuAddress(src_address);
+    const std::optional<DAddr> cpu_dest_address = gpu_memory->GpuToCpuAddress(dest_address);
 
     ClearDownload(*cpu_dest_address, amount);
 
