@@ -327,6 +327,8 @@ nxinterface IVideo
     // Runs where a host action would without fences passed at decode, which raise the host value earlier
     virtual void SyncpointRegisterCompletionAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) = 0;
     virtual bool IsSyncpointCompleted(uint32_t fence_id, uint32_t target_value) = 0;
+    // Runs once the GPU thread has recorded the work up to target_value, which the host GPU may still be running
+    virtual void SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) = 0;
 };
 
 EXPORT IVideo * CALL CreateVideo(IRenderWindow & renderWindow, ISystemModules & modules);
