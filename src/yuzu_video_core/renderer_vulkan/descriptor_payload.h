@@ -36,10 +36,10 @@ public:
                 wait_worker();
                 current = 0;
             }
-            auto& block = blocks[current];
+            Block& block = blocks[current];
             if (count > block.capacity) {
                 const size_t capacity = count > BlockCapacity ? count : BlockCapacity;
-                auto entries = std::make_unique<Entry[]>(capacity);
+                std::unique_ptr<Entry[]> entries = std::make_unique<Entry[]>(capacity);
                 block.entries = std::move(entries);
                 block.capacity = capacity;
             }

@@ -90,7 +90,7 @@ void NsightAftermathTracker::SaveShader(std::span<const u32> spirv) const {
         return;
     }
 
-    const auto shader_file = dump_dir / fmt::format("source_{:016x}.spv", hash.hash);
+    const std::filesystem::path shader_file = dump_dir / fmt::format("source_{:016x}.spv", hash.hash);
 
     Common::FS::IOFile file{shader_file, Common::FS::FileAccessMode::Write,
                             Common::FS::FileType::BinaryFile};
@@ -169,7 +169,7 @@ void NsightAftermathTracker::OnShaderDebugInfoCallback(const void* shader_debug_
         return;
     }
 
-    const auto path =
+    const std::filesystem::path path =
         dump_dir / fmt::format("shader_{:016x}{:016x}.nvdbg", identifier.id[0], identifier.id[1]);
     Common::FS::IOFile file{path, Common::FS::FileAccessMode::Write,
                             Common::FS::FileType::BinaryFile};

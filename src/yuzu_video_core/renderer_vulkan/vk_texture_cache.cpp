@@ -134,7 +134,7 @@ constexpr VkBorderColor ConvertBorderColor(const std::array<float, 4>& color) {
 }
 
 [[nodiscard]] VkImageCreateInfo MakeImageCreateInfo(const Device& device, const ImageInfo& info) {
-    const auto format_info =
+    const MaxwellToVK::FormatInfo format_info =
         MaxwellToVK::SurfaceFormat(device, FormatType::Optimal, false, info.format);
     VkImageCreateFlags flags{};
     if (info.type == ImageType::e2D && info.resources.layers >= 6 &&
@@ -761,7 +761,7 @@ void BlitScale(Scheduler& scheduler, VkImage src_image, VkImage dst_image, const
                VkImageAspectFlags aspect_mask, const Settings::ResolutionScalingInfo& resolution,
                bool up_scaling = true) {
     const bool is_2d = info.type == ImageType::e2D;
-    const auto resources = info.resources;
+    const VideoCommon::SubresourceExtent resources = info.resources;
     const s32 num_levels = VideoCommon::ScaledImageInfo(info, resolution).resources.levels;
     const VkExtent2D extent{
         .width = info.size.width,
@@ -949,6 +949,20 @@ void RecordInitialLayout(Scheduler& scheduler, VkImage image, VkImageAspectFlags
     });
 }
 
+bool ValidSubresource(const VideoCommon::SubresourceLayers& sub, const ImageInfo& info) {
+    return sub.base_level >= 0 && sub.base_level < info.resources.levels &&
+           sub.base_level < 32 && sub.base_layer >= 0 &&
+           sub.base_layer < info.resources.layers && sub.num_layers > 0;
+}
+
+Region2D LevelRegion(VideoCommon::Extent2D size, s32 level) {
+    return Region2D{
+        .start = {0, 0},
+        .end = {static_cast<s32>(std::max(1U, size.width >> level)),
+                static_cast<s32>(std::max(1U, size.height >> level))},
+    };
+}
+
 } // Anonymous namespace
 
 TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& scheduler_,
@@ -975,15 +989,15 @@ TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& sched
         return;
     }
     for (size_t index_a = 0; index_a < VideoCore::Surface::MaxPixelFormat; index_a++) {
-        const auto image_format = static_cast<PixelFormat>(index_a);
+        const VideoCore::Surface::PixelFormat image_format = static_cast<PixelFormat>(index_a);
         if (IsPixelFormatASTC(image_format) && !device.IsOptimalAstcSupported() &&
             videoSettings.astc_recompression == AstcRecompression::Uncompressed) {
             view_formats[index_a].push_back(VK_FORMAT_R8G8B8A8_UNORM);
         }
         for (size_t index_b = 0; index_b < VideoCore::Surface::MaxPixelFormat; index_b++) {
-            const auto view_format = static_cast<PixelFormat>(index_b);
+            const VideoCore::Surface::PixelFormat view_format = static_cast<PixelFormat>(index_b);
             if (VideoCore::Surface::IsViewCompatible(image_format, view_format, false, true)) {
-                const auto view_info =
+                const MaxwellToVK::FormatInfo view_info =
                     MaxwellToVK::SurfaceFormat(device, FormatType::Optimal, true, view_format);
                 view_formats[index_a].push_back(view_info.format);
             }
@@ -1037,13 +1051,13 @@ bool TextureCacheRuntime::ShouldReinterpret(Image& dst, Image& src) {
 }
 
 VkBuffer TextureCacheRuntime::GetTemporaryBuffer(size_t needed_size) {
-    const auto level = (8 * sizeof(size_t)) - std::countl_zero(needed_size - 1ULL);
+    const size_t level = (8 * sizeof(size_t)) - std::countl_zero(needed_size - 1ULL);
     buffer_ticks[level] = scheduler.CurrentTick();
     buffer_frames[level] = frame_counter;
     if (buffers[level]) {
         return *buffers[level];
     }
-    const auto new_size = Common::NextPow2(needed_size);
+    const size_t new_size = Common::NextPow2(needed_size);
     static constexpr VkBufferUsageFlags flags =
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
         VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT;
@@ -1105,12 +1119,12 @@ void TextureCacheRuntime::ReinterpretImage(Image& dst, Image& src,
     const u32 bpp_out = dst_block_size / DefaultBlockWidth(dst.info.format);
     const size_t alignment = std::max({4U, src_block_size, dst_block_size});
     size_t total_size = 0;
-    for (const auto& copy : copies) {
-        auto source = copy;
+    for (const VideoCommon::ImageCopy& copy : copies) {
+        VideoCommon::ImageCopy source = copy;
         source.src_offset.x = (bpp_out * copy.src_offset.x) / bpp_in;
         source.extent.width = (bpp_out * copy.extent.width) / bpp_in;
-        auto& in = vk_in_copies.emplace_back(MakeBufferImageCopy(source, true, src_aspect_mask));
-        auto& out = vk_out_copies.emplace_back(MakeBufferImageCopy(copy, false, dst_aspect_mask));
+        VkBufferImageCopy& in = vk_in_copies.emplace_back(MakeBufferImageCopy(source, true, src_aspect_mask));
+        VkBufferImageCopy& out = vk_out_copies.emplace_back(MakeBufferImageCopy(copy, false, dst_aspect_mask));
         // Keep scratch ranges separate for each copy region.
         total_size = Common::AlignUp(total_size, alignment);
         in.bufferOffset = total_size;
@@ -1273,8 +1287,8 @@ void TextureCacheRuntime::BlitImage(Framebuffer* dst_framebuffer, ImageView& dst
     }
     if (!direct_msaa_copy &&
         aspect_mask == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
-        const auto format = src.format;
-        const auto can_blit_depth_stencil = [this, format] {
+        const VideoCore::Surface::PixelFormat format = src.format;
+        const bool can_blit_depth_stencil = [this, format] {
             switch (format) {
             case VideoCore::Surface::PixelFormat::D24_UNORM_S8_UINT:
             case VideoCore::Surface::PixelFormat::S8_UINT_D24_UNORM:
@@ -1478,7 +1492,7 @@ void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
         }
         const u32 dst_granularity = src_unit / std::gcd(src_unit, dst_unit);
         const auto host_size = [this](const Image& image) {
-            auto size = image.info.size;
+            VideoCommon::Extent3D size = image.info.size;
             if (True(image.flags & ImageFlagBits::Rescaled)) {
                 size.width = resolution.ScaleUp(size.width);
                 if (image.info.type == ImageType::e2D) {
@@ -1487,22 +1501,17 @@ void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
             }
             return size;
         };
-        const auto src_size = host_size(src);
-        const auto dst_size = host_size(dst);
+        const VideoCommon::Extent3D src_size = host_size(src);
+        const VideoCommon::Extent3D dst_size = host_size(dst);
         boost::container::small_vector<VideoCommon::ImageCopy, 16> reinterpret_copies;
         reinterpret_copies.reserve(copies.size());
-        for (auto copy : copies) {
-            const auto valid_subresource = [](const auto& sub, const auto& info) {
-                return sub.base_level >= 0 && sub.base_level < info.resources.levels &&
-                       sub.base_level < 32 && sub.base_layer >= 0 &&
-                       sub.base_layer < info.resources.layers && sub.num_layers > 0;
-            };
-            if (!valid_subresource(copy.src_subresource, src.info) ||
-                !valid_subresource(copy.dst_subresource, dst.info)) {
+        for (VideoCommon::ImageCopy copy : copies) {
+            if (!ValidSubresource(copy.src_subresource, src.info) ||
+                !ValidSubresource(copy.dst_subresource, dst.info)) {
                 continue;
             }
-            const auto src_mip = VideoCommon::MipSize(src_size, copy.src_subresource.base_level);
-            const auto dst_mip = VideoCommon::MipSize(dst_size, copy.dst_subresource.base_level);
+            const VideoCommon::Extent3D src_mip = VideoCommon::MipSize(src_size, copy.src_subresource.base_level);
+            const VideoCommon::Extent3D dst_mip = VideoCommon::MipSize(dst_size, copy.dst_subresource.base_level);
             if (copy.src_offset.x < 0 || copy.dst_offset.x < 0 ||
                 copy.src_offset.y < 0 || copy.dst_offset.y < 0 ||
                 copy.src_offset.z < 0 || copy.dst_offset.z < 0 ||
@@ -1760,7 +1769,7 @@ VkImage TextureCacheRuntime::AcquireMsaaScratchImage(const VkImageCreateInfo& im
     };
     for (size_t index = 0; index < msaa_scratch_images.size(); ++index)
     {
-        auto & scratch = msaa_scratch_images[index];
+        MsaaScratchImage & scratch = msaa_scratch_images[index];
         if (scratch.key != key || !scheduler.IsFree(scratch.tick)) {
             continue;
         }
@@ -1956,7 +1965,7 @@ Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu
     storage_image_views.resize(info.resources.levels);
     if (IsPixelFormatASTC(info.format) && !runtime->device.IsOptimalAstcSupported() &&
         videoSettings.astc_recompression == AstcRecompression::Uncompressed) {
-        const auto& device = runtime->device.GetLogical();
+        const vk::Device& device = runtime->device.GetLogical();
         for (s32 level = 0; level < info.resources.levels; ++level) {
             storage_image_views[level] =
                 MakeStorageView(device, level, *original_image, VK_FORMAT_R8G8B8A8_UNORM);
@@ -2015,7 +2024,7 @@ void Image::UploadMemory(VkBuffer buffer, VkDeviceSize offset,
 
         const VkImage scratch_image = runtime->AcquireMsaaScratchImage(scratch_ci);
         scheduler->RequestOutsideRenderPassOperationContext();
-        auto vk_copies = TransformBufferImageCopies(copies, offset, scratch_aspect);
+        boost::container::small_vector<VkBufferImageCopy, 16> vk_copies = TransformBufferImageCopies(copies, offset, scratch_aspect);
         scheduler->Record([src_buffer = buffer, scratch_image, scratch_aspect,
                            vk_copies = std::move(vk_copies)](vk::CommandBuffer cmdbuf) {
             CopyBufferToImage(cmdbuf, src_buffer, scratch_image, scratch_aspect, false, vk_copies);
@@ -2028,7 +2037,7 @@ void Image::UploadMemory(VkBuffer buffer, VkDeviceSize offset,
         const auto [samples_x, samples_y] = VideoCommon::SamplesLog2(info.num_samples);
         boost::container::small_vector<VideoCommon::ImageCopy, 16> image_copies;
         image_copies.reserve(copies.size());
-        for (const auto& copy : copies) {
+        for (const VideoCommon::BufferImageCopy& copy : copies) {
             image_copies.push_back(VideoCommon::ImageCopy{
                 .src_subresource = copy.image_subresource,
                 .dst_subresource = copy.image_subresource,
@@ -2068,7 +2077,7 @@ void Image::UploadMemory(VkBuffer buffer, VkDeviceSize offset,
     }
 
     scheduler->RequestOutsideRenderPassOperationContext();
-    auto vk_copies = TransformBufferImageCopies(copies, offset, aspect_mask);
+    boost::container::small_vector<VkBufferImageCopy, 16> vk_copies = TransformBufferImageCopies(copies, offset, aspect_mask);
     const VkBuffer src_buffer = buffer;
     const VkImage vk_image = *original_image;
     const VkImageAspectFlags vk_aspect_mask = aspect_mask;
@@ -2205,9 +2214,9 @@ void Image::DownloadMemory(const StagingBufferRef& map, std::span<const BufferIm
 }
 
 VkImageView Image::StorageImageView(s32 level) noexcept {
-    auto& view = storage_image_views[level];
+    vk::ImageView& view = storage_image_views[level];
     if (!view) {
-        const auto format_info =
+        const MaxwellToVK::FormatInfo format_info =
             MaxwellToVK::SurfaceFormat(runtime->device, FormatType::Optimal, true, info.format);
         view =
             MakeStorageView(runtime->device.GetLogical(), level, current_image, format_info.format);
@@ -2220,7 +2229,7 @@ bool Image::IsRescaled() const noexcept {
 }
 
 bool Image::ScaleUp(bool ignore) {
-    const auto& resolution = runtime->resolution;
+    const Settings::ResolutionScalingInfo& resolution = runtime->resolution;
     if (!resolution.active) {
         return false;
     }
@@ -2256,7 +2265,7 @@ bool Image::ScaleUp(bool ignore) {
 }
 
 bool Image::ScaleDown(bool ignore) {
-    const auto& resolution = runtime->resolution;
+    const Settings::ResolutionScalingInfo& resolution = runtime->resolution;
     if (!resolution.active) {
         return false;
     }
@@ -2291,7 +2300,7 @@ s32 Image::CurrentLevels() const {
 
 bool Image::BlitScaleHelper(bool scale_up) {
     using namespace VideoCommon;
-    static constexpr auto BLIT_OPERATION = Tegra::Engines::Fermi2D::Operation::SrcCopy;
+    static constexpr Tegra::Engines::Fermi2D::Operation BLIT_OPERATION = Tegra::Engines::Fermi2D::Operation::SrcCopy;
     const bool is_color{aspect_mask == VK_IMAGE_ASPECT_COLOR_BIT};
     const bool has_depth{(aspect_mask & VK_IMAGE_ASPECT_DEPTH_BIT) != 0};
     if (!is_color && !has_depth) {
@@ -2301,11 +2310,11 @@ bool Image::BlitScaleHelper(bool scale_up) {
         return false;
     }
     const bool is_bilinear{is_color && !IsPixelFormatInteger(info.format)};
-    const auto filter = is_bilinear ? Tegra::Engines::Fermi2D::Filter::Bilinear
+    const Tegra::Engines::Fermi2D::Filter filter = is_bilinear ? Tegra::Engines::Fermi2D::Filter::Bilinear
                                     : Tegra::Engines::Fermi2D::Filter::Point;
 
     const bool is_2d = info.type == ImageType::e2D;
-    const auto& resolution = runtime->resolution;
+    const Settings::ResolutionScalingInfo& resolution = runtime->resolution;
     const Extent2D native_size{info.size.width, info.size.height};
     const Extent2D scaled_size{
         .width = resolution.ScaleUp(info.size.width),
@@ -2315,21 +2324,14 @@ bool Image::BlitScaleHelper(bool scale_up) {
     const Extent2D dst_size = scale_up ? scaled_size : native_size;
     const VkImage src_image = scale_up ? *original_image : *scaled_image;
     const VkImage dst_image = scale_up ? *scaled_image : *original_image;
-    auto& src_targets = scale_up ? original_helper_targets : scaled_helper_targets;
-    auto& dst_targets = scale_up ? scaled_helper_targets : original_helper_targets;
-    const auto level_region = [](Extent2D size, s32 level) {
-        return Region2D{
-            .start = {0, 0},
-            .end = {static_cast<s32>(std::max(1U, size.width >> level)),
-                    static_cast<s32>(std::max(1U, size.height >> level))},
-        };
-    };
+    std::vector<ScaleHelperTarget>& src_targets = scale_up ? original_helper_targets : scaled_helper_targets;
+    std::vector<ScaleHelperTarget>& dst_targets = scale_up ? scaled_helper_targets : original_helper_targets;
 
     const s32 num_levels = ScaledImageInfo(info, resolution).resources.levels;
     for (s32 layer = 0; layer < info.resources.layers; ++layer) {
         for (s32 level = 0; level < num_levels; ++level) {
-            const Region2D src_region = level_region(src_size, level);
-            const Region2D dst_region = level_region(dst_size, level);
+            const Region2D src_region = LevelRegion(src_size, level);
+            const Region2D dst_region = LevelRegion(dst_size, level);
             ImageView& src_view = *HelperTarget(src_targets, src_image, layer, level).view;
             ScaleHelperTarget& dst = HelperTarget(dst_targets, dst_image, layer, level);
             if (!dst.framebuffer) {
@@ -2378,15 +2380,15 @@ Image::ScaleHelperTarget& Image::HelperTarget(std::vector<ScaleHelperTarget>& ta
 }
 
 bool Image::NeedsScaleHelper() const {
-    const auto& device = runtime->device;
+    const Device& device = runtime->device;
     const bool needs_msaa_helper = info.num_samples > 1 && device.CantBlitMSAA();
     if (needs_msaa_helper) {
         return true;
     }
-    static constexpr auto OPTIMAL_FORMAT = FormatType::Optimal;
-    const auto vk_format =
+    static constexpr FormatType OPTIMAL_FORMAT = FormatType::Optimal;
+    const VkFormat vk_format =
         MaxwellToVK::SurfaceFormat(device, OPTIMAL_FORMAT, false, info.format).format;
-    const auto blit_usage = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
+    const VkFormatFeatureFlags blit_usage = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
     const bool needs_blit_helper = !device.IsFormatSupported(vk_format, blit_usage, OPTIMAL_FORMAT);
     return needs_blit_helper;
 }
@@ -2418,13 +2420,13 @@ ImageView::ImageView(TextureCacheRuntime& runtime, const VideoCommon::ImageViewI
             std::ranges::transform(swizzle, swizzle.begin(), ConvertGreenRed);
         }
     }
-    const auto format_info = MaxwellToVK::SurfaceFormat(*device, FormatType::Optimal, true, format);
+    const MaxwellToVK::FormatInfo format_info = MaxwellToVK::SurfaceFormat(*device, FormatType::Optimal, true, format);
     // A swizzle naming the values of the channels the format lacks reads like the identity
     const size_t num_channels = NumColorChannels(format_info.format);
     identity_swizzle = true;
     for (size_t component = 0; component < swizzle.size(); ++component) {
-        const auto own = static_cast<SwizzleSource>(static_cast<u32>(SwizzleSource::R) + component);
-        const auto lacked = component == 3 ? SwizzleSource::OneFloat : SwizzleSource::Zero;
+        const Tegra::Texture::SwizzleSource own = static_cast<SwizzleSource>(static_cast<u32>(SwizzleSource::R) + component);
+        const Tegra::Texture::SwizzleSource lacked = component == 3 ? SwizzleSource::OneFloat : SwizzleSource::Zero;
         identity_swizzle &= swizzle[component] == own ||
                             (component >= num_channels && swizzle[component] == lacked);
     }
@@ -2533,7 +2535,7 @@ ImageView::ImageView(TextureCacheRuntime& runtime, const VideoCommon::NullImageV
     for (size_t i = 0; i < NullImage::Count; ++i)
         null_images[i] = runtime.memory_allocator.CreateImage(NullImage::ImageInfo(i));
     for (size_t i = 0; i < Shader::NUM_TEXTURE_TYPES; ++i) {
-        const auto type = static_cast<Shader::TextureType>(i);
+        const Shader::TextureType type = static_cast<Shader::TextureType>(i);
         if (type == Shader::TextureType::Buffer) continue;
         image_views[i] = device->GetLogical().CreateImageView(
             NullImage::ViewInfo(type, *null_images[NullImage::Index(type)]));
@@ -2567,7 +2569,7 @@ VkImageView ImageView::DepthView() {
     if (depth_view) {
         return *depth_view;
     }
-    const auto& info = MaxwellToVK::SurfaceFormat(*device, FormatType::Optimal, true, format);
+    const MaxwellToVK::FormatInfo& info = MaxwellToVK::SurfaceFormat(*device, FormatType::Optimal, true, format);
     depth_view = MakeView(info.format, VK_IMAGE_ASPECT_DEPTH_BIT);
     return *depth_view;
 }
@@ -2579,7 +2581,7 @@ VkImageView ImageView::StencilView() {
     if (stencil_view) {
         return *stencil_view;
     }
-    const auto& info = MaxwellToVK::SurfaceFormat(*device, FormatType::Optimal, true, format);
+    const MaxwellToVK::FormatInfo& info = MaxwellToVK::SurfaceFormat(*device, FormatType::Optimal, true, format);
     stencil_view = MakeView(info.format, VK_IMAGE_ASPECT_STENCIL_BIT);
     return *stencil_view;
 }
@@ -2601,15 +2603,15 @@ VkImageView ImageView::StorageView(Shader::TextureType texture_type,
         const VkFormat vk_format = image_format == Shader::ImageFormat::Typeless
                                        ? NullImage::Format : Format(image_format);
         const u64 key = (static_cast<u64>(vk_format) << 32) | static_cast<u32>(texture_type);
-        auto& resource = null_storage_images[key];
+        NullStorageImage& resource = null_storage_images[key];
         if (!resource.view) {
             const size_t index = NullImage::Index(texture_type);
-            auto ci = NullImage::ImageInfo(index);
+            VkImageCreateInfo ci = NullImage::ImageInfo(index);
             ci.format = vk_format;
             ci.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
             NullStorageImage candidate;
             candidate.image = null_runtime->memory_allocator.CreateImage(ci);
-            auto view_ci = NullImage::ViewInfo(texture_type, *candidate.image);
+            VkImageViewCreateInfo view_ci = NullImage::ViewInfo(texture_type, *candidate.image);
             view_ci.format = vk_format;
             candidate.view = device->GetLogical().CreateImageView(view_ci);
             const VkImage image = *candidate.image;
@@ -2635,7 +2637,7 @@ VkImageView ImageView::StorageView(Shader::TextureType texture_type,
     }
     // Cache views by format and texture type.
     const u64 key = (static_cast<u64>(view_format) << 32) | static_cast<u32>(texture_type);
-    auto& view = storage_views->by_format[key];
+    vk::ImageView& view = storage_views->by_format[key];
     if (!view) {
         view = MakeView(view_format, VK_IMAGE_ASPECT_COLOR_BIT, texture_type,
                         VK_IMAGE_USAGE_STORAGE_BIT);
@@ -2647,15 +2649,15 @@ bool ImageView::IsRescaled() const noexcept {
     if (!slot_images) {
         return false;
     }
-    const auto& slots = *slot_images;
-    const auto& src_image = slots[image_id];
+    const Common::SlotVector<Image>& slots = *slot_images;
+    const Image& src_image = slots[image_id];
     return src_image.IsRescaled();
 }
 
 vk::ImageView ImageView::MakeView(VkFormat vk_format, VkImageAspectFlags aspect_mask,
                                 std::optional<Shader::TextureType> texture_type,
                                 VkImageUsageFlags usage) {
-    auto subresource_range = MakeSubresourceRange(aspect_mask, range);
+    VkImageSubresourceRange subresource_range = MakeSubresourceRange(aspect_mask, range);
     if (texture_type == Shader::TextureType::Color1D ||
         texture_type == Shader::TextureType::Color2D) {
         subresource_range.layerCount = 1;
@@ -2685,9 +2687,9 @@ vk::ImageView ImageView::MakeView(VkFormat vk_format, VkImageAspectFlags aspect_
 }
 
 Sampler::Sampler(TextureCacheRuntime& runtime, const Tegra::Texture::TSCEntry& tsc) {
-    const auto& device = runtime.device;
+    const Device& device = runtime.device;
     const bool arbitrary_borders = runtime.device.IsExtCustomBorderColorSupported();
-    const auto color = tsc.BorderColor();
+    const std::array<f32, 4> color = tsc.BorderColor();
 
     const VkSamplerCustomBorderColorCreateInfoEXT border_ci{
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT,
@@ -2784,7 +2786,7 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
     s32 num_layers = 1;
 
     is_rescaled = is_rescaled_;
-    const auto& resolution = runtime.resolution;
+    const Settings::ResolutionScalingInfo& resolution = runtime.resolution;
 
     u32 width = std::numeric_limits<u32>::max();
     u32 height = std::numeric_limits<u32>::max();
@@ -2994,7 +2996,7 @@ VkFramebuffer Framebuffer::HandleVariant(u32 color_scratch_mask) const {
         }
     }
 
-    auto attachments = framebuffer_attachments;
+    std::array<VkImageView, NUM_RT * 2 + 1> attachments = framebuffer_attachments;
     for (size_t slot = 0; slot < NUM_RT; ++slot) {
         if ((color_scratch_mask & (1u << slot)) == 0) {
             continue;
@@ -3042,7 +3044,7 @@ VkRenderPass Framebuffer::RenderPassVariant(u32 color_scratch_mask) const {
 }
 
 std::array<VkImage, 9> Framebuffer::Images(u32 color_scratch_mask) const noexcept {
-    auto result = images;
+    std::array<VkImage, 9> result = images;
     color_scratch_mask &= duplicate_color_attachment_mask;
     if (color_scratch_mask == 0) {
         return result;
@@ -3057,7 +3059,7 @@ std::array<VkImage, 9> Framebuffer::Images(u32 color_scratch_mask) const noexcep
 
 std::array<VkImageSubresourceRange, 9> Framebuffer::ImageRanges(
     u32 color_scratch_mask) const noexcept {
-    auto result = image_ranges;
+    std::array<VkImageSubresourceRange, 9> result = image_ranges;
     color_scratch_mask &= duplicate_color_attachment_mask;
     if (color_scratch_mask == 0) {
         return result;

@@ -13,8 +13,8 @@
 
 namespace Vulkan {
 
-inline auto BuildGraphicsDynamicStates(const FixedPipelineState& state, bool depth_bounds_supported,
-                                      bool dynamic_topology) {
+inline boost::container::static_vector<VkDynamicState, 29> BuildGraphicsDynamicStates(
+    const FixedPipelineState& state, bool depth_bounds_supported, bool dynamic_topology) {
     boost::container::static_vector<VkDynamicState, 29> dynamic_states{
         VK_DYNAMIC_STATE_VIEWPORT,           VK_DYNAMIC_STATE_SCISSOR,
         VK_DYNAMIC_STATE_DEPTH_BIAS,         VK_DYNAMIC_STATE_BLEND_CONSTANTS,

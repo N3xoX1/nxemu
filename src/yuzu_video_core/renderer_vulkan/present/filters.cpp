@@ -38,7 +38,7 @@ std::unique_ptr<WindowAdaptPass> MakeCas(const Device& device, VkFormat format, 
     const bool quad = device.IsSubgroupStageSupported(VK_SHADER_STAGE_FRAGMENT_BIT) &&
         device.IsSubgroupFeatureSupported(VK_SUBGROUP_FEATURE_BASIC_BIT) &&
         device.IsSubgroupFeatureSupported(VK_SUBGROUP_FEATURE_QUAD_BIT);
-    auto shader = catmull
+    vk::ShaderModule shader = catmull
         ? (quad ? BuildShader(device, VULKAN_PRESENT_CAS_CATMULL_QUAD_FRAG_SPV)
                 : BuildShader(device, VULKAN_PRESENT_CAS_CATMULL_FRAG_SPV))
         : (quad ? BuildShader(device, VULKAN_PRESENT_CAS_QUAD_FRAG_SPV)
@@ -80,7 +80,7 @@ std::unique_ptr<WindowAdaptPass> MakeBilinear(const Device& device, VkFormat fra
 }
 
 std::unique_ptr<WindowAdaptPass> MakeFsrEasu(const Device& device, VkFormat frame_format) {
-    auto shader = device.IsFloat16Supported() && device.IsShaderInt16Supported()
+    vk::ShaderModule shader = device.IsFloat16Supported() && device.IsShaderInt16Supported()
         ? BuildShader(device, VULKAN_PRESENT_EASU_FP16_FRAG_SPV)
         : BuildShader(device, VULKAN_PRESENT_EASU_FP32_FRAG_SPV);
     return std::make_unique<WindowAdaptPass>(device, frame_format, CreateBilinearSampler(device),
@@ -88,7 +88,7 @@ std::unique_ptr<WindowAdaptPass> MakeFsrEasu(const Device& device, VkFormat fram
 }
 
 std::unique_ptr<WindowAdaptPass> MakeFsrRcas(const Device& device, VkFormat frame_format) {
-    auto shader = device.IsFloat16Supported() && device.IsShaderInt16Supported()
+    vk::ShaderModule shader = device.IsFloat16Supported() && device.IsShaderInt16Supported()
         ? BuildShader(device, VULKAN_PRESENT_RCAS_FP16_FRAG_SPV)
         : BuildShader(device, VULKAN_PRESENT_RCAS_FP32_FRAG_SPV);
     return std::make_unique<WindowAdaptPass>(device, frame_format, CreateBilinearSampler(device),
@@ -111,7 +111,7 @@ std::unique_ptr<WindowAdaptPass> MakeScaleForce(const Device& device, VkFormat f
 }
 
 std::unique_ptr<WindowAdaptPass> MakeScaleForceFast(const Device& device, VkFormat frame_format) {
-    auto shader = device.IsFloat16Supported()
+    vk::ShaderModule shader = device.IsFloat16Supported()
         ? BuildShader(device, VULKAN_PRESENT_SCALEFORCE_FAST_FP16_FRAG_SPV)
         : BuildShader(device, VULKAN_PRESENT_SCALEFORCE_FAST_FP32_FRAG_SPV);
     return std::make_unique<WindowAdaptPass>(device, frame_format, CreateBilinearSampler(device),

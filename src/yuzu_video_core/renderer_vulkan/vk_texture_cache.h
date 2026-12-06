@@ -168,7 +168,7 @@ public:
         VkImageUsageFlags usage{};
         VkImageCreateFlags flags{};
 
-        auto operator<=>(const MsaaScratchKey&) const = default;
+        std::strong_ordering operator<=>(const MsaaScratchKey&) const = default;
     };
 
     struct MsaaScratchImage {

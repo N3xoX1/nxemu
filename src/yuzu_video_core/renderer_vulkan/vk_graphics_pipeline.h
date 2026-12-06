@@ -181,11 +181,11 @@ public:
             recipe_prefix = &shared_recipe_prefix;
             return this;
         }
-        const auto it{std::find(transition_keys.begin(), transition_keys.end(), current_key)};
+        const std::vector<GraphicsPipelineCacheKey>::iterator it{std::find(transition_keys.begin(), transition_keys.end(), current_key)};
         if (it == transition_keys.end()) {
             return nullptr;
         }
-        const auto index{std::distance(transition_keys.begin(), it)};
+        const std::ptrdiff_t index{std::distance(transition_keys.begin(), it)};
         recipe_prefix = &transition_recipe_prefixes[index];
         return transitions[index];
     }
@@ -206,8 +206,8 @@ public:
     }
 
     template <typename Spec>
-    static auto MakeConfigureSpecFunc() {
-        return [](GraphicsPipeline* pl, bool is_indexed) { pl->ConfigureImpl<Spec>(is_indexed); };
+    static void ConfigureSpec(GraphicsPipeline* pl, bool is_indexed) {
+        pl->ConfigureImpl<Spec>(is_indexed);
     }
 
     /// Whether a pipeline of this key takes its topology from the draw: list and strip topologies

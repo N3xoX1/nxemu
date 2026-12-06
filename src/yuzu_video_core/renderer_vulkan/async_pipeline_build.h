@@ -16,7 +16,7 @@ class AsyncPipelineBuild {
 public:
     template <class Build>
     bool TryBuild(Build&& build) noexcept {
-        auto expected = State::Queued;
+        State expected = State::Queued;
         if (!state.compare_exchange_strong(expected, State::Building,
                                            std::memory_order_acq_rel)) {
             return false;
@@ -36,7 +36,7 @@ public:
     }
 
     void Wait() const noexcept {
-        for (auto current = state.load(std::memory_order_acquire); current != State::Complete;
+        for (State current = state.load(std::memory_order_acquire); current != State::Complete;
              current = state.load(std::memory_order_acquire)) {
             state.wait(current, std::memory_order_acquire);
         }

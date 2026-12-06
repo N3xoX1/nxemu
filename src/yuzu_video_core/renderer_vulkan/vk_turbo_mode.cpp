@@ -38,7 +38,7 @@ void TurboMode::QueueSubmitted() {
 
 void TurboMode::Run(std::stop_token stop_token) {
 #ifndef ANDROID
-    auto& dld = m_device.GetLogical();
+    const vk::Device& dld = m_device.GetLogical();
 
     // Allocate buffer. 2MiB should be sufficient.
     const VkBufferCreateInfo buffer_ci = {
@@ -59,7 +59,7 @@ void TurboMode::Run(std::stop_token stop_token) {
         .descriptorCount = 1,
     };
 
-    auto descriptor_pool = dld.CreateDescriptorPool(VkDescriptorPoolCreateInfo{
+    vk::DescriptorPool descriptor_pool = dld.CreateDescriptorPool(VkDescriptorPoolCreateInfo{
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
@@ -77,7 +77,7 @@ void TurboMode::Run(std::stop_token stop_token) {
         .pImmutableSamplers = nullptr,
     };
 
-    auto descriptor_set_layout = dld.CreateDescriptorSetLayout(VkDescriptorSetLayoutCreateInfo{
+    vk::DescriptorSetLayout descriptor_set_layout = dld.CreateDescriptorSetLayout(VkDescriptorSetLayoutCreateInfo{
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
@@ -85,8 +85,7 @@ void TurboMode::Run(std::stop_token stop_token) {
         .pBindings = &layout_binding,
     });
 
-    // Actually create the descriptor set.
-    auto descriptor_set = descriptor_pool.Allocate(VkDescriptorSetAllocateInfo{
+    vk::DescriptorSets descriptor_set = descriptor_pool.Allocate(VkDescriptorSetAllocateInfo{
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
         .pNext = nullptr,
         .descriptorPool = *descriptor_pool,
@@ -94,11 +93,9 @@ void TurboMode::Run(std::stop_token stop_token) {
         .pSetLayouts = descriptor_set_layout.address(),
     });
 
-    // Create the shader.
-    auto shader = BuildShader(m_device, VULKAN_TURBO_MODE_COMP_SPV);
+    vk::ShaderModule shader = BuildShader(m_device, VULKAN_TURBO_MODE_COMP_SPV);
 
-    // Create the pipeline layout.
-    auto pipeline_layout = dld.CreatePipelineLayout(VkPipelineLayoutCreateInfo{
+    vk::PipelineLayout pipeline_layout = dld.CreatePipelineLayout(VkPipelineLayoutCreateInfo{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
@@ -119,7 +116,7 @@ void TurboMode::Run(std::stop_token stop_token) {
         .pSpecializationInfo = nullptr,
     };
 
-    auto pipeline = dld.CreateComputePipeline(VkComputePipelineCreateInfo{
+    vk::Pipeline pipeline = dld.CreateComputePipeline(VkComputePipelineCreateInfo{
         .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
@@ -129,15 +126,13 @@ void TurboMode::Run(std::stop_token stop_token) {
         .basePipelineIndex = 0,
     });
 
-    // Create a fence to wait on.
-    auto fence = dld.CreateFence(VkFenceCreateInfo{
+    vk::Fence fence = dld.CreateFence(VkFenceCreateInfo{
         .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
     });
 
-    // Create a command pool to allocate a command buffer from.
-    auto command_pool = dld.CreateCommandPool(VkCommandPoolCreateInfo{
+    vk::CommandPool command_pool = dld.CreateCommandPool(VkCommandPoolCreateInfo{
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .pNext = nullptr,
         .flags =
@@ -145,9 +140,8 @@ void TurboMode::Run(std::stop_token stop_token) {
         .queueFamilyIndex = m_device.GetGraphicsFamily(),
     });
 
-    // Create a single command buffer.
-    auto cmdbufs = command_pool.Allocate(1, VK_COMMAND_BUFFER_LEVEL_PRIMARY);
-    auto cmdbuf = vk::CommandBuffer{cmdbufs[0], m_device.GetDispatchLoader()};
+    vk::CommandBuffers cmdbufs = command_pool.Allocate(1, VK_COMMAND_BUFFER_LEVEL_PRIMARY);
+    vk::CommandBuffer cmdbuf = vk::CommandBuffer{cmdbufs[0], m_device.GetDispatchLoader()};
 #endif
 
     while (!stop_token.stop_requested()) {

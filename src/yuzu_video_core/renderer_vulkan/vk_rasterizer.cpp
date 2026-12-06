@@ -92,7 +92,7 @@ float EmulatedDepthCompareOffset(const Device& device, const Maxwell& regs) {
 
 VkViewport GetViewportState(const Device& device, const Maxwell& regs, size_t index, float scale,
                             float depth_offset) {
-    const auto& src = regs.viewport_transform[index];
+    const Maxwell::ViewportTransform& src = regs.viewport_transform[index];
     const auto conv = [scale](float value) {
         float new_value = value * scale;
         if (scale < 1.0f) {
@@ -140,7 +140,7 @@ VkViewport GetViewportState(const Device& device, const Maxwell& regs, size_t in
 namespace {
 
 VkRect2D GetScissorState(const Maxwell& regs, size_t index, u32 up_scale = 1, u32 down_shift = 0) {
-    const auto& src = regs.scissor_test[index];
+    const Maxwell::ScissorTest& src = regs.scissor_test[index];
     VkRect2D scissor;
     const auto scale_up = [&](s32 value) -> s32 {
         if (value == 0) {
@@ -270,7 +270,7 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
         // Skipping a draw whose pipeline is still compiling only hides it until a later frame
         // draws it again. A target not drawn in most recent frames may be drawn only this once
         // (a texture the game renders once and keeps), so the draw waits for its pipeline.
-        const auto& draw = maxwell3d->draw_manager->GetDrawState();
+        const Tegra::Engines::DrawManager::State& draw = maxwell3d->draw_manager->GetDrawState();
         const u32 count = draw.draw_indexed ? draw.index_buffer.count : draw.vertex_buffer.count;
         const bool is_3d_or_large_draw =
             maxwell3d->regs.zeta_enable != 0 || is_indirect_draw || count > 6;
@@ -325,10 +325,10 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
     last_draw_buffer_generation = maxwell3d->BufferGeneration();
     maxwell3d->ClearBufferChanges();
 
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     u32 color_mask = 0;
     for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
-        const auto& mask = regs.color_mask[regs.color_mask_common ? 0 : index];
+        const Maxwell::ColorMask& mask = regs.color_mask[regs.color_mask_common ? 0 : index];
         if (mask.R || mask.G || mask.B || mask.A) {
             color_mask |= 1U << index;
         }
@@ -339,37 +339,37 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
         // Keep one matching draw per request. Sampled inputs that alias a render target
         // cannot be read after the draw without confusing them with the output.
         ScaleTrace::capture_fragment = 0;
-        const auto prefix = ScaleTrace::trace_prefix.string() + "-draw-" +
+        const std::string prefix = ScaleTrace::trace_prefix.string() + "-draw-" +
                             std::to_string(ScaleTrace::draw);
         const auto save = [&](VkImageView view, const char* kind, unsigned slot) {
-            const auto capture = ScaleCapture::ReadColor(device, memory_allocator, scheduler, view);
+            const ScaleCapture::ColorReadback capture = ScaleCapture::ReadColor(device, memory_allocator, scheduler, view);
             if (capture.pixels.empty()) {
                 return;
             }
-            const auto filename = prefix + "-" + kind + "-" + std::to_string(slot) + "-" +
+            const std::string filename = prefix + "-" + kind + "-" + std::to_string(slot) + "-" +
                                   std::to_string(capture.width) + "x" +
                                   std::to_string(capture.height) + ".rgba";
             std::ofstream file(filename, std::ios::binary);
             file.write(reinterpret_cast<const char*>(capture.pixels.data()),
                        static_cast<std::streamsize>(capture.pixels.size()));
         };
-        const auto* framebuffer = texture_cache.GetFramebuffer();
-        const auto images = framebuffer->Images();
-        const auto targets = std::span{images.data(), framebuffer->NumImages()};
-        for (const auto& input : ScaleTrace::capture_inputs) {
+        const Framebuffer* framebuffer = texture_cache.GetFramebuffer();
+        const std::array<VkImage, 9> images = framebuffer->Images();
+        const std::span<const VkImage> targets = std::span{images.data(), framebuffer->NumImages()};
+        for (const ScaleTrace::CaptureInput& input : ScaleTrace::capture_inputs) {
             if (std::ranges::find(targets, input.image) == targets.end()) {
                 save(input.view, "input", input.slot);
             }
         }
         for (unsigned slot = 0; slot < Maxwell::NumRenderTargets; ++slot) {
-            const auto id = texture_cache.ColorBufferViewId(slot);
+            const VideoCommon::ImageViewId id = texture_cache.ColorBufferViewId(slot);
             if (!id || !(color_mask & (1U << slot))) {
                 continue;
             }
-            const auto& view = texture_cache.GetImageView(id);
+            const ImageView& view = texture_cache.GetImageView(id);
             if (view.Samples() == VK_SAMPLE_COUNT_1_BIT &&
                 !VideoCore::Surface::IsPixelFormatInteger(view.format)) {
-                if (const auto handle = view.Handle(Shader::TextureType::Color2D)) {
+                if (const VkImageView handle = view.Handle(Shader::TextureType::Color2D)) {
                     save(handle, "output", slot);
                 }
             }
@@ -431,7 +431,7 @@ RasterizerVulkan::DrawBindings RasterizerVulkan::CurrentDrawBindings(
 
 bool RasterizerVulkan::CanKeepBindingsOf(const GraphicsPipeline* pipeline) const {
     // Quads draw through an index buffer made from the draw range, inline indices are data
-    const auto& draw_state = maxwell3d->draw_manager->GetDrawState();
+    const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
     const bool is_quads = draw_state.topology == Maxwell::PrimitiveTopology::Quads ||
                           draw_state.topology == Maxwell::PrimitiveTopology::QuadStrip;
     return pipeline->HasReusableBindings() && !buffer_cache.HasSparseBindings() &&
@@ -460,7 +460,7 @@ void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
             DrawVtgAsCompute(pipeline);
             return;
         }
-        const auto& draw_state = maxwell3d->draw_manager->GetDrawState();
+        const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
         const u32 num_instances{instance_count};
         const DrawParams draw_params{MakeDrawParams(draw_state, num_instances, is_indexed)};
         scheduler.Record([pipeline, draw_params](vk::CommandBuffer cmdbuf) {
@@ -485,7 +485,7 @@ bool RasterizerVulkan::SupportsNativeIndexedIndirect() const {
 }
 
 bool RasterizerVulkan::DrawIndirect() {
-    const auto& params = maxwell3d->draw_manager->GetIndirectParams();
+    const Tegra::Engines::DrawManager::IndirectParams& params = maxwell3d->draw_manager->GetIndirectParams();
     if (params.is_byte_count && !device.IsExtTransformFeedbackSupported()) {
         // The macro draws the vertices counted by the byte count it reads on the CPU
         return false;
@@ -521,9 +521,9 @@ bool RasterizerVulkan::DrawIndirect() {
             }
             return;
         }
-        const auto indirect_buffer = buffer_cache.GetDrawIndirectBuffer();
-        const auto& buffer = indirect_buffer.first;
-        const auto& offset = indirect_buffer.second;
+        const std::pair<Buffer*, u32> indirect_buffer = buffer_cache.GetDrawIndirectBuffer();
+        Buffer* const buffer = indirect_buffer.first;
+        const u32 offset = indirect_buffer.second;
         if (params.is_byte_count) {
             scheduler.Record([pipeline, buffer_obj = buffer->Handle(), offset,
                               stride = params.stride](vk::CommandBuffer cmdbuf) {
@@ -536,9 +536,9 @@ bool RasterizerVulkan::DrawIndirect() {
             return;
         }
         if (params.include_count) {
-            const auto count = buffer_cache.GetDrawIndirectCount();
-            const auto& draw_buffer = count.first;
-            const auto& offset_base = count.second;
+            const std::pair<Buffer*, u32> count = buffer_cache.GetDrawIndirectCount();
+            Buffer* const draw_buffer = count.first;
+            const u32 offset_base = count.second;
             const bool can_preconvert = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK &&
                 !videoSettings.disable_buffer_reorder && params.is_indexed &&
                 params.max_draw_counts > 0 && params.max_draw_counts <= (1U << 20) &&
@@ -621,21 +621,21 @@ void RasterizerVulkan::DrawTexture() {
 
     query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64,
                               maxwell3d->regs.zpass_pixel_count_enable);
-    const auto& draw_texture_state = maxwell3d->draw_manager->GetDrawTextureState();
-    const auto& sampler = texture_cache.GetGraphicsSampler(draw_texture_state.src_sampler);
-    const auto& texture = texture_cache.GetImageView(draw_texture_state.src_texture);
-    const auto* framebuffer = texture_cache.GetFramebuffer();
+    const Tegra::Engines::DrawManager::DrawTextureState& draw_texture_state = maxwell3d->draw_manager->GetDrawTextureState();
+    Sampler* const sampler = texture_cache.GetGraphicsSampler(draw_texture_state.src_sampler);
+    const ImageView& texture = texture_cache.GetImageView(draw_texture_state.src_texture);
+    const Framebuffer* framebuffer = texture_cache.GetFramebuffer();
 
     const bool src_rescaling = texture_cache.IsRescaling() && texture.IsRescaled();
     const bool dst_rescaling = texture_cache.IsRescaling() && framebuffer->IsRescaled();
 
     const auto ScaleSrc = [&](auto dim_f) -> s32 {
-        auto dim = static_cast<s32>(dim_f);
+        s32 dim = static_cast<s32>(dim_f);
         return src_rescaling ? videoSettings.resolution_info.ScaleUp(dim) : dim;
     };
 
     const auto ScaleDst = [&](auto dim_f) -> s32 {
-        auto dim = static_cast<s32>(dim_f);
+        s32 dim = static_cast<s32>(dim_f);
         return dst_rescaling ? videoSettings.resolution_info.ScaleUp(dim) : dim;
     };
 
@@ -650,7 +650,7 @@ void RasterizerVulkan::DrawTexture() {
     Extent3D src_size = {static_cast<u32>(ScaleSrc(texture.size.width)),
                          static_cast<u32>(ScaleSrc(texture.size.height)), texture.size.depth};
     // DrawTexture follows the same scissor selection and scaling as a regular draw.
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     const u32 up_scale = dst_rescaling ? videoSettings.resolution_info.up_scale : 1U;
     const u32 down_shift = dst_rescaling ? videoSettings.resolution_info.down_shift : 0U;
     std::optional<VkRect2D> scissor;
@@ -659,7 +659,7 @@ void RasterizerVulkan::DrawTexture() {
                                      regs.surface_clip.width, regs.surface_clip.height,
                                      up_scale, down_shift);
     } else if (regs.scissor_test[0].enable) {
-        const auto& guest_scissor = regs.scissor_test[0];
+        const Maxwell::ScissorTest& guest_scissor = regs.scissor_test[0];
         // Reject empty or reversed bounds before GetScissorState converts the extent to u32.
         if (guest_scissor.max_x <= guest_scissor.min_x ||
             guest_scissor.max_y <= guest_scissor.min_y) {
@@ -681,7 +681,7 @@ void RasterizerVulkan::Clear(u32 layer_count) {
     query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64,
                               maxwell3d->regs.zpass_pixel_count_enable);
 
-    auto& regs = maxwell3d->regs;
+    Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     const bool use_color = regs.clear_surface.R || regs.clear_surface.G || regs.clear_surface.B ||
                            regs.clear_surface.A;
     const bool use_depth = regs.clear_surface.Z;
@@ -730,7 +730,7 @@ void RasterizerVulkan::Clear(u32 layer_count) {
 
     const u32 color_attachment = regs.clear_surface.RT;
     if (use_color && framebuffer->HasAspectColorBit(color_attachment)) {
-        const auto format =
+        const VideoCore::Surface::PixelFormat format =
             VideoCore::Surface::PixelFormatFromRenderTargetFormat(regs.rt[color_attachment].format);
         bool is_integer = IsPixelFormatInteger(format);
         bool is_signed = IsPixelFormatSignedInteger(format);
@@ -874,13 +874,12 @@ void RasterizerVulkan::DispatchCompute() {
             });
     };
 
-    const auto& qmd{kepler_compute->launch_description};
-    auto indirect_address = kepler_compute->GetIndirectComputeAddress();
+    const Tegra::Engines::KeplerCompute::LaunchParams& qmd{kepler_compute->launch_description};
+    std::optional<GPUVAddr> indirect_address = kepler_compute->GetIndirectComputeAddress();
     if (indirect_address) {
-        // DispatchIndirect
-        static constexpr auto sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
+        static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
         // The parameters are only read, what the GPU wrote there still has to reach the guest
-        const auto post_op = VideoCommon::ObtainBufferOperation::DoNothing;
+        const VideoCommon::ObtainBufferOperation post_op = VideoCommon::ObtainBufferOperation::DoNothing;
         const auto [buffer, offset] =
             buffer_cache.ObtainBuffer(*indirect_address, 12, sync_info, post_op);
         // The dispatch reads its parameters later in this command buffer. An upload reordered
@@ -1101,7 +1100,7 @@ bool RasterizerVulkan::MustFlushRegion(DAddr addr, u64 size, VideoCommon::CacheT
 RasterizerDownloadArea RasterizerVulkan::GetFlushArea(DAddr addr, u64 size) {
     if (True(device_memory.FilterFlushCaches(addr, size, VideoCommon::CacheType::TextureCache))) {
         std::scoped_lock lock{texture_cache.mutex};
-        auto area = texture_cache.GetFlushArea(addr, size);
+        std::optional<RasterizerDownloadArea> area = texture_cache.GetFlushArea(addr, size);
         if (area) {
             return *area;
         }
@@ -1180,7 +1179,7 @@ void RasterizerVulkan::InvalidateInner(std::span<const std::pair<DAddr, std::siz
         pipeline_cache.SyncGuestHost();
     }
     // Kept draws bind the uploaded constant buffers again, but read the other caches as they were
-    const auto kept_caches = VideoCommon::CacheType::TextureCache | VideoCommon::CacheType::QueryCache;
+    const VideoCommon::CacheType kept_caches = VideoCommon::CacheType::TextureCache | VideoCommon::CacheType::QueryCache;
     if (!const_buffer_uploads || True(caches & kept_caches)) {
         ChangeMemoryEpoch();
     }
@@ -1282,8 +1281,8 @@ bool RasterizerVulkan::OnCPUWrite(DAddr addr, u64 size) {
         ChangeMemoryEpoch();
     };
 
-    const auto requested = VideoCommon::CacheType::BufferCache | VideoCommon::CacheType::TextureCache;
-    const auto caches = device_memory.FilterFlushCaches(addr, size, requested);
+    const VideoCommon::CacheType requested = VideoCommon::CacheType::BufferCache | VideoCommon::CacheType::TextureCache;
+    const VideoCommon::CacheType caches = device_memory.FilterFlushCaches(addr, size, requested);
 
     if (True(caches & VideoCommon::CacheType::BufferCache)) {
         std::scoped_lock lock{buffer_cache.mutex};
@@ -1370,7 +1369,7 @@ void RasterizerVulkan::OnCoarseCacheInvalidation(DAddr addr, u64 size) {
     if (addr == 0 || size == 0) {
         return;
     }
-    const auto caches = device_memory.FilterFlushCaches(
+    const VideoCommon::CacheType caches = device_memory.FilterFlushCaches(
         addr, size, VideoCommon::CacheType::BufferCache | VideoCommon::CacheType::TextureCache);
     if (True(caches & VideoCommon::CacheType::TextureCache)) {
         std::scoped_lock lock{texture_cache.mutex};
@@ -1585,7 +1584,7 @@ Tegra::Engines::AccelerateDMAInterface& RasterizerVulkan::AccessAccelerateDMA() 
 
 void RasterizerVulkan::AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
                                                 std::span<const u8> memory) {
-    auto cpu_addr = gpu_memory->GpuToCpuAddress(address);
+    std::optional<DAddr> cpu_addr = gpu_memory->GpuToCpuAddress(address);
     if (!cpu_addr) [[unlikely]] {
         gpu_memory->WriteBlock(address, memory.data(), copy_size);
         return;
@@ -1619,7 +1618,7 @@ std::optional<FramebufferTextureInfo> RasterizerVulkan::AccelerateDisplay(
     }
     query_cache.NotifySegment(false);
 
-    const auto& resolution = videoSettings.resolution_info;
+    const Settings::ResolutionScalingInfo& resolution = videoSettings.resolution_info;
 
     FramebufferTextureInfo info{};
     info.image = image_view->ImageHandle();
@@ -1718,13 +1717,13 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
                                        const Tegra::DMA::BufferOperand& buffer_operand,
                                        const Tegra::DMA::ImageOperand& image_operand) {
     std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
-    const auto image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
+    const VideoCommon::ImageId image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
     }
     const u32 buffer_size = static_cast<u32>(buffer_operand.pitch * buffer_operand.height);
-    static constexpr auto sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
-    const auto post_op = IS_IMAGE_UPLOAD ? VideoCommon::ObtainBufferOperation::DoNothing
+    static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
+    const VideoCommon::ObtainBufferOperation post_op = IS_IMAGE_UPLOAD ? VideoCommon::ObtainBufferOperation::DoNothing
                                          : VideoCommon::ObtainBufferOperation::MarkAsWritten;
     const auto [buffer, offset] =
         buffer_cache.ObtainBuffer(buffer_operand.address, buffer_size, sync_info, post_op);
@@ -1767,8 +1766,8 @@ bool AccelerateDMA::ImageToImage(Tegra::MemoryManager& gpu_memory,
         return false;
     }
     std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
-    const auto cpu_src = gpu_memory.GpuToCpuAddress(src.address);
-    const auto cpu_dst = gpu_memory.GpuToCpuAddress(dst.address);
+    const std::optional<DAddr> cpu_src = gpu_memory.GpuToCpuAddress(src.address);
+    const std::optional<DAddr> cpu_dst = gpu_memory.GpuToCpuAddress(dst.address);
     if (!cpu_src || !cpu_dst || gpu_memory.MaxContinuousRange(src.address, size) != size ||
         gpu_memory.MaxContinuousRange(dst.address, size) != size ||
         buffer_cache.IsRegionRegistered(*cpu_src, size) ||
@@ -1779,7 +1778,7 @@ bool AccelerateDMA::ImageToImage(Tegra::MemoryManager& gpu_memory,
 }
 
 void RasterizerVulkan::UpdateDynamicStates() {
-    auto& regs = maxwell3d->regs;
+    Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     UpdateViewportsState(regs);
     UpdateScissorsState(regs);
     UpdateDepthBias(regs);
@@ -1825,7 +1824,7 @@ void RasterizerVulkan::UpdateDynamicStates() {
 }
 
 void RasterizerVulkan::HandleTransformFeedback() {
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     if (!device.IsExtTransformFeedbackSupported()) {
         // The pipelines write what transform feedback captures themselves
         buffer_cache.runtime.SetEmulatedTransformFeedbackEnabled(
@@ -2157,7 +2156,7 @@ void RasterizerVulkan::UpdateRasterizerDiscardEnable(Tegra::Engines::Maxwell3D::
 void RasterizerVulkan::UpdateDepthBiasEnable(Tegra::Engines::Maxwell3D::Regs& regs) {
     // The guest has separate point, line and polygon enables. Changing topology
     // selects a different enable even when none of those registers were written.
-    const auto topology = maxwell3d->draw_manager->GetDrawState().topology;
+    const Tegra::Engines::PrimitiveTopology topology = maxwell3d->draw_manager->GetDrawState().topology;
     const bool topology_changed = state_tracker.ChangePrimitiveTopology(topology);
     if (!state_tracker.TouchDepthBiasEnable() && !topology_changed) {
         return;
@@ -2277,8 +2276,8 @@ void RasterizerVulkan::UpdateLogicOp(Tegra::Engines::Maxwell3D::Regs& regs) {
     if (!state_tracker.TouchLogicOp()) {
         return;
     }
-    const auto op_value = static_cast<u32>(regs.logic_op.op);
-    auto op = op_value >= 0x1500 && op_value < 0x1510 ? static_cast<VkLogicOp>(op_value - 0x1500)
+    const u32 op_value = static_cast<u32>(regs.logic_op.op);
+    VkLogicOp op = op_value >= 0x1500 && op_value < 0x1510 ? static_cast<VkLogicOp>(op_value - 0x1500)
                                                       : VK_LOGIC_OP_NO_OP;
     scheduler.Record([op](vk::CommandBuffer cmdbuf) { cmdbuf.SetLogicOpEXT(op); });
 }
@@ -2291,8 +2290,8 @@ void RasterizerVulkan::UpdateBlending(Tegra::Engines::Maxwell3D::Regs& regs) {
     if (state_tracker.TouchColorMask()) {
         std::array<VkColorComponentFlags, Maxwell::NumRenderTargets> setup_masks{};
         for (size_t index = 0; index < Maxwell::NumRenderTargets; index++) {
-            const auto& mask = regs.color_mask[regs.color_mask_common ? 0 : index];
-            auto& current = setup_masks[index];
+            const Maxwell::ColorMask& mask = regs.color_mask[regs.color_mask_common ? 0 : index];
+            VkColorComponentFlags& current = setup_masks[index];
             if (mask.R) {
                 current |= VK_COLOR_COMPONENT_R_BIT;
             }
@@ -2315,10 +2314,10 @@ void RasterizerVulkan::UpdateBlending(Tegra::Engines::Maxwell3D::Regs& regs) {
         std::array<VkBool32, Maxwell::NumRenderTargets> setup_enables{};
         for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
             bool enable = regs.blend.enable[index] != 0;
-            const auto rt_format = regs.rt[index].format;
+            const Tegra::RenderTargetFormat rt_format = regs.rt[index].format;
             // Blending is not defined for integer formats.
             if (enable && rt_format != Tegra::RenderTargetFormat::NONE) {
-                const auto format =
+                const VideoCore::Surface::PixelFormat format =
                     VideoCore::Surface::PixelFormatFromRenderTargetFormat(rt_format);
                 enable = !IsPixelFormatInteger(format);
             }
@@ -2333,7 +2332,7 @@ void RasterizerVulkan::UpdateBlending(Tegra::Engines::Maxwell3D::Regs& regs) {
         std::array<VkColorBlendEquationEXT, Maxwell::NumRenderTargets> setup_blends{};
         for (size_t index = 0; index < Maxwell::NumRenderTargets; index++) {
             const auto blend_setup = [&]<typename T>(const T& guest_blend) {
-                auto& host_blend = setup_blends[index];
+                VkColorBlendEquationEXT& host_blend = setup_blends[index];
                 host_blend.srcColorBlendFactor = MaxwellToVK::BlendFactor(guest_blend.color_source);
                 host_blend.dstColorBlendFactor = MaxwellToVK::BlendFactor(guest_blend.color_dest);
                 host_blend.colorBlendOp = MaxwellToVK::BlendEquation(guest_blend.color_op);
@@ -2370,7 +2369,7 @@ void RasterizerVulkan::UpdateVertexInput(Tegra::Engines::Maxwell3D::Regs& regs) 
 }
 
 void RasterizerVulkan::RefreshVertexInput(Tegra::Engines::Maxwell3D::Regs& regs) {
-    auto& dirty{maxwell3d->dirty.flags};
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& dirty{maxwell3d->dirty.flags};
     dirty[Dirty::VertexInput] = false;
 
     boost::container::static_vector<VkVertexInputBindingDescription2EXT, 32> bindings;
@@ -2407,7 +2406,7 @@ void RasterizerVulkan::RefreshVertexInput(Tegra::Engines::Maxwell3D::Regs& regs)
     while (used_bindings != 0) {
         const u32 binding = static_cast<u32>(std::countr_zero(used_bindings));
         used_bindings &= used_bindings - 1;
-        const auto& input_binding{regs.vertex_streams[binding]};
+        const Maxwell::VertexStream& input_binding{regs.vertex_streams[binding]};
         const bool is_instanced{regs.vertex_stream_instances.IsInstancingEnabled(binding)};
         bindings.push_back({
             .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_BINDING_DESCRIPTION_2_EXT,
@@ -2419,7 +2418,7 @@ void RasterizerVulkan::RefreshVertexInput(Tegra::Engines::Maxwell3D::Regs& regs)
         });
     }
     // Clear the per-slot flags together instead of 64 read/modify/write operations.
-    static const auto clean_mask = [] {
+    static const Tegra::Engines::Maxwell3D::DirtyState::Flags clean_mask = [] {
         Tegra::Engines::Maxwell3D::DirtyState::Flags mask;
         mask.set();
         for (size_t index = 0; index < Maxwell::NumVertexAttributes; ++index) {
