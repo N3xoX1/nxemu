@@ -61,7 +61,7 @@ private:
     void Run();
     void Changed();
     void SyncShaders();
-    void SyncFixes(const std::vector<std::pair<uint64_t, std::string>> & games);
+    void SyncMods(const std::vector<std::pair<uint64_t, std::string>> & games);
 
     Nxdb::Client m_client;
     mutable std::mutex m_mutex;

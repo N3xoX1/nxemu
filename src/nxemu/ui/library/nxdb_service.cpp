@@ -220,7 +220,7 @@ void NxdbService::SyncShaders()
     {
         return;
     }
-    SyncFixes(games);
+    SyncMods(games);
     std::string error;
     const int written = m_client.SyncShaderPacks(games, kShaderBudget, error);
     if (written > 0)
@@ -233,10 +233,11 @@ void NxdbService::SyncShaders()
     }
 }
 
-// The fixes (mod.json "category": "fix") for the version of each game: installed, and updated, without asking. They
-// are on by default; the user can still turn one off in the add-ons list. A folder of that name NXDB did not install
-// is left alone.
-void NxdbService::SyncFixes(const std::vector<std::pair<uint64_t, std::string>> & games)
+// Internal NXDB mods, patches, cheats and fixes (everything except external archives) are small and signed:
+// installed and kept up to date automatically for each library game. Fixes stay enabled by default;
+// enhancements and cheats with mod.json "enabled_by_default": false stay off until the user enables them.
+// A local folder of the same name that NXDB did not install is left alone.
+void NxdbService::SyncMods(const std::vector<std::pair<uint64_t, std::string>> & games)
 {
     const auto database = m_client.Current();
     for (const auto & [title, version] : games)
@@ -248,9 +249,11 @@ void NxdbService::SyncFixes(const std::vector<std::pair<uint64_t, std::string>> 
         }
         for (const Nxdb::Mod & mod : game->mods)
         {
-            const bool forVersion = std::any_of(mod.builds.begin(), mod.builds.end(), [&](const Nxdb::Build & b) { return b.version == version; });
+            const bool applies = mod.builds.empty() ||
+                                 std::any_of(mod.builds.begin(), mod.builds.end(),
+                                             [&](const Nxdb::Build & b) { return b.version.empty() || b.version == version; });
             const Nxdb::InstallState state = m_client.StateOf(title, mod.name, mod.payload);
-            if (!mod.fix || !forVersion || (state != Nxdb::InstallState::None && state != Nxdb::InstallState::UpdateAvailable))
+            if (!applies || (state != Nxdb::InstallState::None && state != Nxdb::InstallState::UpdateAvailable))
             {
                 continue;
             }
@@ -260,14 +263,14 @@ void NxdbService::SyncFixes(const std::vector<std::pair<uint64_t, std::string>> 
                     return !m_stop;
                 }, error))
             {
-                LOG_INFO(Frontend, "NXDB: fix {} installed for {:016X}", mod.name, title);
+                LOG_INFO(Frontend, "NXDB: {} synced for {:016X}", mod.name, title);
                 std::lock_guard lock(m_mutex);
                 m_installedTitle = title;
                 m_changed = true;
             }
             else
             {
-                LOG_WARNING(Frontend, "NXDB: fix {} for {:016X} not installed: {}", mod.name, title, error);
+                LOG_WARNING(Frontend, "NXDB: {} for {:016X} not synced: {}", mod.name, title, error);
             }
         }
     }

@@ -504,7 +504,7 @@ std::string ModsDialog::CardRml(const Entry & entry, size_t index, bool showGame
             {
                 rml += "<div class=\"mod-btn primary mod-install-btn" + std::string(locked ? " locked" : "") + "\" data-entry=\"" +
                        std::to_string(index) + "\"><div>" + Encoded(Tr("Update")) + "</div></div>";
-                if (entry.managedByNxdb)
+                if (entry.managedByNxdb && entry.external)
                 {
                     rml += "<div class=\"mod-btn danger mod-uninstall-btn" + std::string(locked ? " locked" : "") + "\" data-entry=\"" +
                            std::to_string(index) + "\"><div>" + Encoded(Tr("Uninstall")) + "</div></div>";
@@ -512,12 +512,12 @@ std::string ModsDialog::CardRml(const Entry & entry, size_t index, bool showGame
             }
             else if (entry.action == NxdbRow::Action::Installed)
             {
-                if (entry.managedByNxdb)
+                if (entry.managedByNxdb && entry.external)
                 {
                     rml += "<div class=\"mod-btn danger mod-uninstall-btn" + std::string(locked ? " locked" : "") + "\" data-entry=\"" +
                            std::to_string(index) + "\"><div>" + Encoded(Tr("Uninstall")) + "</div></div>";
                 }
-                else
+                else if (!entry.installedLocally)
                 {
                     rml += "<div class=\"mod-state-text\">" + Encoded(Tr("Installed")) + "</div>";
                 }

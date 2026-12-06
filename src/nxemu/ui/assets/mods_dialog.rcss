@@ -777,62 +777,128 @@ body.narrow .mod-card
     flex-shrink: 0;
 }
 
-/* Compact List View */
+/* Compact List View: flat, no background image, single-row header + actions */
 .mods-body.list-view .mods-grid
 {
     flex-direction: column;
-    gap: 8dp;
+    gap: 6dp;
 }
 
 .mods-body.list-view .mod-card
 {
     width: 100%;
-    border-radius: 8dp;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 8dp 12dp;
+    gap: 4dp 12dp;
+    border-radius: 7dp;
 }
 
 .mods-body.list-view .mod-card-banner
 {
-    height: 54dp;
-    padding: 0 12dp;
+    flex: 1;
+    min-width: 260dp;
+    height: auto;
+    padding: 0;
     gap: 10dp;
+    border-bottom-width: 0;
+    decorator: none;
+    background-color: transparent;
+}
+
+.mods-body.list-view .mod-card-banner-bg,
+.mods-body.list-view .mod-card-banner-scrim
+{
+    display: none;
 }
 
 .mods-body.list-view .mod-card-thumb-wrap
 {
-    width: 34dp;
-    height: 34dp;
-    border-radius: 6dp;
+    width: 28dp;
+    height: 28dp;
+    border-radius: 5dp;
 }
 
 .mods-body.list-view .mod-card-thumb
 {
-    width: 34dp;
-    height: 34dp;
+    width: 28dp;
+    height: 28dp;
+}
+
+.mods-body.list-view .mod-card-thumb-fallback
+{
+    width: 15dp;
+    height: 15dp;
+}
+
+.mods-body.list-view .mod-card-header-info
+{
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8dp;
+}
+
+.mods-body.list-view .mod-card-name
+{
+    font-size: 14dp;
+    flex-shrink: 0;
+    max-width: 260dp;
+}
+
+.mods-body.list-view .mod-card-game
+{
+    font-size: 12dp;
+    color: var(--text-secondary);
 }
 
 .mods-body.list-view .mod-card-badges
 {
     flex-direction: row;
     align-items: center;
+    gap: 5dp;
+}
+
+.mods-body.list-view .mod-card-footer
+{
+    padding: 0;
+    border-top-width: 0;
+    background-color: transparent;
+    flex-shrink: 0;
+    gap: 8dp;
+}
+
+.mods-body.list-view .mod-footer-meta
+{
+    flex: 0 0 auto;
+    gap: 8dp;
+}
+
+.mods-body.list-view .meta-item
+{
+    max-width: 120dp;
 }
 
 .mods-body.list-view .mod-card-content
 {
-    padding: 7dp 12dp;
-    gap: 4dp;
+    flex-basis: 100%;
+    padding: 0 0 0 38dp;
+    gap: 3dp;
 }
 
 .mods-body.list-view .mod-card-desc
 {
     font-size: 12dp;
+    color: var(--text-secondary);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
 
-.mods-body.list-view .mod-card-footer
+.mods-body.list-view .mod-card-params
 {
-    padding: 7dp 12dp;
+    padding-top: 4dp;
+    border-top-width: 0;
 }
 
 /* Switch & buttons */

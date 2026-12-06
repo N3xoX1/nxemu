@@ -456,8 +456,8 @@ void GameDetailsPanel::ShowDetails(const GameDetails * details, bool locked, boo
         const int update = updateOf[i];
         return ModRow(details->addOns[i], i, locked, update >= 0 ? &nxdb.rows[update] : nullptr, update >= 0 ? static_cast<size_t>(update) : 0);
     };
-    std::string active;
-    size_t activeCount = 0, availableCount = 0, fixCount = 0;
+    std::string active, inactive;
+    size_t activeCount = 0, inactiveCount = 0, catalogAvailable = 0, fixCount = 0;
     for (size_t i = 0; i < details->addOns.size(); i++)
     {
         const GameAddOn & addOn = details->addOns[i];
@@ -476,32 +476,33 @@ void GameDetailsPanel::ShowDetails(const GameDetails * details, bool locked, boo
         }
         else
         {
-            availableCount++;
+            inactive += modRow(i);
+            inactiveCount++;
         }
     }
     for (size_t i = 0; i < nxdb.rows.size(); i++)
     {
         if (nxdb.rows[i].action != NxdbRow::Action::Installed && !onModRow[i])
         {
-            availableCount++;
+            catalogAvailable++;
         }
     }
-    const size_t total = activeCount + availableCount + fixCount;
-    // How many are on and how many could be: two small pills, the first with a dot in the accent color
+    const size_t total = activeCount + inactiveCount + catalogAvailable + fixCount;
+    // How many are on and how many extra catalog mods are available to install
     std::string summary;
     if (activeCount != 0)
     {
         summary += "<div class=\"mods-pill active\"><div class=\"mods-pill-dot\"/><div>" + Encoded(TrCount("%n active", "%n active", activeCount)) + "</div></div>";
     }
-    if (availableCount != 0)
+    if (catalogAvailable != 0)
     {
-        summary += "<div class=\"mods-pill\"><div>" + Encoded(TrCount("%n available", "%n available", availableCount)) + "</div></div>";
+        summary += "<div class=\"mods-pill\"><div>" + Encoded(TrCount("%n available", "%n available", catalogAvailable)) + "</div></div>";
     }
     rml += "<div class=\"mods-head\"><div class=\"mods-head-icon\"><img src=\"images/layers.png\"/></div><div class=\"mods-head-title\">" +
            Encoded(Tr("Mods & cheats")) + "</div>" + summary + "</div>";
-    if (activeCount != 0)
+    if (activeCount != 0 || inactiveCount != 0)
     {
-        rml += "<div class=\"mod-group-items shown\">" + active + "</div>";
+        rml += "<div class=\"mod-group-items shown\">" + active + inactive + "</div>";
     }
     rml += "<div class=\"all-mods\"><img class=\"all-mods-icon\" src=\"images/view-list.png\"/><div class=\"all-mods-label\">" +
            Encoded(total != 0 ? Tr("Mods & cheats") : Tr("Browse mods & cheats")) +

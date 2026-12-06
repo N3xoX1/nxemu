@@ -302,32 +302,32 @@ std::string ParamLabels(const VirtualDir & mod)
     return JsonStyledWriter().write(root["parameters"]);
 }
 
-// The bundled mods of the title that are off until the user turns them on (mod.json "enabled_by_default": false),
-// leaving out those the user's own mod of the same name replaces
-std::vector<std::string> BundledModsOffByDefault(uint64_t title_id, const FileSystemController & fs_controller)
+// Mods of the title (user/NXDB load folder and bundled) that are off until the user turns them on
+// (mod.json "enabled_by_default": false). A user mod of the same name overrides a bundled one.
+std::vector<std::string> ModsOffByDefault(uint64_t title_id, const FileSystemController & fs_controller)
 {
     std::vector<std::string> names;
-    const VirtualDir root = fs_controller.GetBundledModificationLoadRoot(title_id);
-    if (root == nullptr)
-    {
-        return names;
-    }
-    for (const VirtualDir & mod : root->GetSubdirectories())
+    std::vector<VirtualDir> user_dirs;
+    std::unordered_set<std::string> user_names;
+    AddUserModPatchDirs(title_id, fs_controller, user_dirs, user_names);
+    for (const VirtualDir & mod : user_dirs)
     {
         if (mod != nullptr && IsOffByDefault(mod))
         {
             names.push_back(mod->GetName());
         }
     }
-    if (names.empty())
+    const VirtualDir bundled = fs_controller.GetBundledModificationLoadRoot(title_id);
+    if (bundled != nullptr)
     {
-        return names;
+        for (const VirtualDir & mod : bundled->GetSubdirectories())
+        {
+            if (mod != nullptr && user_names.count(mod->GetName()) == 0 && IsOffByDefault(mod))
+            {
+                names.push_back(mod->GetName());
+            }
+        }
     }
-    // Only then walk the user's mod folders, which can be many
-    std::vector<VirtualDir> user_dirs;
-    std::unordered_set<std::string> user_names;
-    AddUserModPatchDirs(title_id, fs_controller, user_dirs, user_names);
-    names.erase(std::remove_if(names.begin(), names.end(), [&](const std::string & name) { return user_names.count(name) != 0; }), names.end());
     return names;
 }
 
@@ -349,7 +349,7 @@ std::vector<std::string> GetDisabledAddOns(uint64_t title_id, const FileSystemCo
 {
     std::vector<std::string> disabled = AddOnNames(loaderSettings.disabled_addons, title_id);
     const std::vector<std::string> & enabled = AddOnNames(loaderSettings.enabled_addons, title_id);
-    for (std::string & name : BundledModsOffByDefault(title_id, fs_controller))
+    for (std::string & name : ModsOffByDefault(title_id, fs_controller))
     {
         if (!Contains(enabled, name) && !Contains(disabled, name))
         {
@@ -361,8 +361,7 @@ std::vector<std::string> GetDisabledAddOns(uint64_t title_id, const FileSystemCo
 
 bool IsAddOnDisabled(uint64_t title_id, const FileSystemController & fs_controller, const std::string & name)
 {
-    // Answered from the settings unless the name is a bundled mod's, which may be off by default: "DLC", called by the
-    // game while it runs, never looks at the mod folders
+    // Answered from the settings unless a mod folder of that name declares "enabled_by_default": false.
     if (Contains(AddOnNames(loaderSettings.disabled_addons, title_id), name))
     {
         return true;
@@ -371,12 +370,21 @@ bool IsAddOnDisabled(uint64_t title_id, const FileSystemController & fs_controll
     {
         return false;
     }
-    const VirtualDir root = fs_controller.GetBundledModificationLoadRoot(title_id);
-    if (root == nullptr || root->GetSubdirectory(name) == nullptr)
+    if (const VirtualDir user_root = fs_controller.GetModificationLoadRoot(title_id); user_root != nullptr)
     {
-        return false;
+        if (const VirtualDir mod = user_root->GetSubdirectory(name); mod != nullptr)
+        {
+            return IsOffByDefault(mod);
+        }
     }
-    return Contains(BundledModsOffByDefault(title_id, fs_controller), name);
+    if (const VirtualDir bundled = fs_controller.GetBundledModificationLoadRoot(title_id); bundled != nullptr)
+    {
+        if (const VirtualDir mod = bundled->GetSubdirectory(name); mod != nullptr)
+        {
+            return IsOffByDefault(mod);
+        }
+    }
+    return false;
 }
 
 PatchSets::ParamValues GetAddOnParams(uint64_t title_id, const std::string & mod)
@@ -411,7 +419,7 @@ void SetDisabledAddOns(uint64_t title_id, const FileSystemController & fs_contro
     // Only what differs from the default is kept: a bundled mod that is off by default is stored when turned on
     std::vector<std::string> disabled;
     std::vector<std::string> enabled;
-    const std::vector<std::string> off_by_default = BundledModsOffByDefault(title_id, fs_controller);
+    const std::vector<std::string> off_by_default = ModsOffByDefault(title_id, fs_controller);
     for (std::string & name : names)
     {
         if (!Contains(off_by_default, name))
