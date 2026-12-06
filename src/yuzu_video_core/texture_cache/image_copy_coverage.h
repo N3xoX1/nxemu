@@ -23,9 +23,9 @@ public:
             destination.size.depth != 1 || source.size.depth != 1) {
             return;
         }
-        for (const auto& copy : copies) {
-            const auto level = copy.dst_subresource.base_level;
-            const auto src_level = copy.src_subresource.base_level;
+        for (const ImageCopy& copy : copies) {
+            const s32 level = copy.dst_subresource.base_level;
+            const s32 src_level = copy.src_subresource.base_level;
             if (level < 0 || level >= destination.resources.levels || level >= MAX_MIP_LEVELS ||
                 src_level < 0 || src_level >= source.resources.levels ||
                 src_level >= MAX_MIP_LEVELS || copy.dst_subresource.base_layer != 0 ||
@@ -52,7 +52,7 @@ public:
     }
 
     [[nodiscard]] bool Complete() const {
-        const auto levels = destination.resources.levels;
+        const s32 levels = destination.resources.levels;
         return levels > 0 && levels <= MAX_MIP_LEVELS && covered_levels == (1U << levels) - 1;
     }
 

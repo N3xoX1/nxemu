@@ -79,7 +79,7 @@ public:
 
     static u64 BuildMask(std::span<const QueryType> types) {
         u64 mask = 0;
-        for (auto query_type : types) {
+        for (QueryType query_type : types) {
             mask |= 1ULL << (static_cast<u64>(query_type));
         }
         return mask;
@@ -169,13 +169,13 @@ protected:
                 const u64 cache_end = cache_begin + sizeof(u32);
                 return cache_begin < addr_end && addr_begin < cache_end;
             };
-            const auto& it = cached_queries.find(page);
+            const typename ContentCache::iterator& it = cached_queries.find(page);
             if (it == std::end(cached_queries)) {
                 continue;
             }
-            auto& contents = it->second;
+            ContentPage& contents = it->second;
             bool matched = false;
-            for (auto& query : contents) {
+            for (std::pair<const u32, QueryLocation>& query : contents) {
                 if (!in_range(query.first)) {
                     continue;
                 }
@@ -201,7 +201,8 @@ protected:
         }
     }
 
-    using ContentCache = std::unordered_map<u64, std::unordered_map<u32, QueryLocation>>;
+    using ContentPage = std::unordered_map<u32, QueryLocation>;
+    using ContentCache = std::unordered_map<u64, ContentPage>;
 
     void InvalidateQuery(QueryLocation location);
     /// Marks the older query cached at `address` as replaced by `new_query`
@@ -214,7 +215,7 @@ protected:
     /// Closes a held page again where a CPU read could have opened it
     void RearmHeldResultPage(VAddr page);
 
-    std::unordered_map<u64, std::unordered_map<u32, QueryLocation>> cached_queries;
+    ContentCache cached_queries;
     std::mutex cache_mutex;
 
     PendingResults pending_results;

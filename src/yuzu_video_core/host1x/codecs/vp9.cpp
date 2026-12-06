@@ -366,7 +366,7 @@ void VP9::WriteSegmentation(VpxBitStreamWriter & writer)
     {
         last_segmentation = {};
     }
-    const auto & segmentation = current_frame_info.segmentation;
+    const Segmentation & segmentation = current_frame_info.segmentation;
     writer.WriteBit(segmentation.enabled != 0);
     if (!segmentation.enabled)
     {
@@ -383,14 +383,14 @@ void VP9::WriteSegmentation(VpxBitStreamWriter & writer)
                 writer.WriteU(probability, 8);
             }
         };
-        for (const auto probability : current_frame_info.segmentation_tree_probs)
+        for (const u8 probability : current_frame_info.segmentation_tree_probs)
         {
             write_prob(probability);
         }
         writer.WriteBit(segmentation.temporal_update != 0);
         if (segmentation.temporal_update)
         {
-            for (const auto probability : current_frame_info.segmentation_pred_probs)
+            for (const u8 probability : current_frame_info.segmentation_pred_probs)
             {
                 write_prob(probability);
             }
@@ -427,7 +427,7 @@ void VP9::WriteSegmentation(VpxBitStreamWriter & writer)
             {
                 continue;
             }
-            const auto value = segmentation.feature_data[segment][feature];
+            const s16 value = segmentation.feature_data[segment][feature];
             if (feature < 2)
             {
                 writer.WriteS(value, feature_bits[feature]);
@@ -704,8 +704,8 @@ VpxBitStreamWriter VP9::ComposeUncompressedHeader() {
         if (!current_frame_info.error_resilient_mode) {
             uncomp_writer.WriteU(0, 2); // Reset frame context.
         }
-        const auto& curr_offsets = current_frame_info.frame_offsets;
-        const auto& next_offsets = next_frame.info.frame_offsets;
+        const std::array<u64, 4>& curr_offsets = current_frame_info.frame_offsets;
+        const std::array<u64, 4>& next_offsets = next_frame.info.frame_offsets;
         const bool ref_frames_different = curr_offsets[1] != curr_offsets[2];
         const bool next_references_swap =
             (next_offsets[1] == curr_offsets[2]) || (next_offsets[2] == curr_offsets[1]);
@@ -740,7 +740,7 @@ VpxBitStreamWriter VP9::ComposeUncompressedHeader() {
             uncomp_writer.WriteBit(false); // Render and frame size different.
         } else {
             const bool swap_indices = needs_ref_swap ^ swap_ref_indices;
-            const auto ref_frame_index = swap_indices ? std::array{0, 2, 1} : std::array{0, 1, 2};
+            const std::array<int, 3> ref_frame_index = swap_indices ? std::array{0, 2, 1} : std::array{0, 1, 2};
             uncomp_writer.WriteU(refresh_frame_flags.raw, 8);
             for (size_t index = 1; index < 4; index++) {
                 uncomp_writer.WriteU(ref_frame_index[index - 1], 3);
@@ -865,7 +865,7 @@ void VP9::ComposeFrame(const Host1x::NvdecCommon::NvdecRegisters& state) {
         bitstream = std::move(curr_frame.bit_stream);
     }
     // The uncompressed header routine sets PrevProb parameters needed for the compressed header
-    auto uncomp_writer = ComposeUncompressedHeader();
+    VpxBitStreamWriter uncomp_writer = ComposeUncompressedHeader();
     std::vector<u8> compressed_header = ComposeCompressedHeader();
 
     uncomp_writer.WriteU(static_cast<s32>(compressed_header.size()), 16);

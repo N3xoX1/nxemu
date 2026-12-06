@@ -119,7 +119,7 @@ class PresentDiagnostics {
 
     static Sample Begin(unsigned width, unsigned height, unsigned layers, unsigned filter) {
         static std::atomic<unsigned long long> next{};
-        static const auto origin = Clock::now();
+        static const Clock::time_point origin = Clock::now();
         return {next.fetch_add(1), width, height, layers, fsr_frame_state.selection_noted ? fsr_frame_state.effective_filter : filter, 0.0,
                 LegacyFsr(), fsr_frame_state.segment, fsr_frame_state.input_width,
                 fsr_frame_state.input_height, fsr_frame_state.offscreen_passes,

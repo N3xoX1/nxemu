@@ -122,8 +122,8 @@ void MacroJITx64Impl::Compile_ALU(Macro::Opcode opcode) {
          (optimizer.can_skip_carry &&
           (opcode.alu_operation == Macro::ALUOperation::Add ||
            opcode.alu_operation == Macro::ALUOperation::Subtract)));
-    const auto src_a = Compile_GetRegister(opcode.src_a, RESULT);
-    const auto src_b = eax;
+    const Xbyak::Reg32 src_a = Compile_GetRegister(opcode.src_a, RESULT);
+    const Xbyak::Reg32 src_b = eax;
     if (!skip_operation) {
         Compile_GetRegister(opcode.src_b, src_b);
     }
@@ -197,7 +197,7 @@ void MacroJITx64Impl::Compile_AddImmediate(Macro::Opcode opcode) {
     if (optimizer.optimize_for_method_move &&
         opcode.result_operation == Macro::ResultOperation::MoveAndSetMethod) {
         if (next_opcode.has_value()) {
-            const auto next = *next_opcode;
+            const Macro::Opcode next = *next_opcode;
             const Macro::Opcode previous{pc > 0 ? code[pc - 1] : 0};
             const bool in_delay_slot = pc > 0 &&
                 ((previous.operation == Macro::Operation::Branch && !previous.branch_annul) ||
@@ -219,7 +219,7 @@ void MacroJITx64Impl::Compile_AddImmediate(Macro::Opcode opcode) {
             mov(RESULT, opcode.immediate);
         }
     } else {
-        auto result = Compile_GetRegister(opcode.src_a, RESULT);
+        Xbyak::Reg32 result = Compile_GetRegister(opcode.src_a, RESULT);
         if (opcode.immediate > 1) {
             add(result, opcode.immediate);
         } else if (opcode.immediate == 1) {
@@ -232,8 +232,8 @@ void MacroJITx64Impl::Compile_AddImmediate(Macro::Opcode opcode) {
 }
 
 void MacroJITx64Impl::Compile_ExtractInsert(Macro::Opcode opcode) {
-    auto dst = Compile_GetRegister(opcode.src_a, RESULT);
-    auto src = Compile_GetRegister(opcode.src_b, eax);
+    Xbyak::Reg32 dst = Compile_GetRegister(opcode.src_a, RESULT);
+    Xbyak::Reg32 src = Compile_GetRegister(opcode.src_b, eax);
 
     const u32 mask = ~(opcode.GetBitfieldMask() << opcode.bf_dst_bit);
     and_(dst, mask);
@@ -246,8 +246,8 @@ void MacroJITx64Impl::Compile_ExtractInsert(Macro::Opcode opcode) {
 }
 
 void MacroJITx64Impl::Compile_ExtractShiftLeftImmediate(Macro::Opcode opcode) {
-    const auto dst = Compile_GetRegister(opcode.src_a, ecx);
-    const auto src = Compile_GetRegister(opcode.src_b, RESULT);
+    const Xbyak::Reg32 dst = Compile_GetRegister(opcode.src_a, ecx);
+    const Xbyak::Reg32 src = Compile_GetRegister(opcode.src_b, RESULT);
 
     shr(src, dst.cvt8());
     and_(src, opcode.GetBitfieldMask());
@@ -257,8 +257,8 @@ void MacroJITx64Impl::Compile_ExtractShiftLeftImmediate(Macro::Opcode opcode) {
 }
 
 void MacroJITx64Impl::Compile_ExtractShiftLeftRegister(Macro::Opcode opcode) {
-    const auto dst = Compile_GetRegister(opcode.src_a, ecx);
-    const auto src = Compile_GetRegister(opcode.src_b, RESULT);
+    const Xbyak::Reg32 dst = Compile_GetRegister(opcode.src_a, ecx);
+    const Xbyak::Reg32 src = Compile_GetRegister(opcode.src_b, RESULT);
 
     shr(src, opcode.bf_src_bit);
     and_(src, opcode.GetBitfieldMask());
@@ -279,7 +279,7 @@ void MacroJITx64Impl::Compile_Read(Macro::Opcode opcode) {
             mov(RESULT, opcode.immediate);
         }
     } else {
-        auto result = Compile_GetRegister(opcode.src_a, RESULT);
+        Xbyak::Reg32 result = Compile_GetRegister(opcode.src_a, RESULT);
         if (opcode.immediate > 1) {
             add(result, opcode.immediate);
         } else if (opcode.immediate == 1) {
@@ -355,7 +355,7 @@ void MacroJITx64Impl::Compile_Branch(Macro::Opcode opcode) {
         ? static_cast<size_t>(target) : code.size();
 
     Xbyak::Label end;
-    auto value = Compile_GetRegister(opcode.src_a, eax);
+    Xbyak::Reg32 value = Compile_GetRegister(opcode.src_a, eax);
     cmp(value, 0); // test(value, value);
     if (optimizer.has_delayed_pc) {
         switch (opcode.branch_condition) {
@@ -400,7 +400,7 @@ void MacroJITx64Impl::Compile_Branch(Macro::Opcode opcode) {
 void MacroJITx64Impl::Optimizer_ScanFlags() {
     optimizer.can_skip_carry = true;
     optimizer.has_delayed_pc = false;
-    for (auto raw_op : code) {
+    for (u32 raw_op : code) {
         Macro::Opcode op{};
         op.raw = raw_op;
 
@@ -472,7 +472,7 @@ void MacroJITx64Impl::Compile() {
 }
 
 bool MacroJITx64Impl::Compile_NextInstruction() {
-    const auto opcode = GetOpCode();
+    const Macro::Opcode opcode = GetOpCode();
     if (labels[pc].getAddress()) {
         return false;
     }

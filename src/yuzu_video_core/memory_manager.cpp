@@ -134,11 +134,11 @@ void MemoryManager::NotifyMappingChanged(GPUVAddr gpu_addr, DAddr dev_addr, size
     };
     for (u64 offset{}; offset < size;) {
         const GPUVAddr current_gpu_addr = gpu_addr + offset;
-        const auto big_entry = GetEntry<true>(current_gpu_addr);
+        const EntryType big_entry = GetEntry<true>(current_gpu_addr);
         const bool has_small_pages = big_entry == EntryType::Free ||
                                      big_entry == EntryType::SmallPages;
         const bool use_big_page = is_big_pages && !has_small_pages;
-        const auto old_entry = has_small_pages
+        const EntryType old_entry = has_small_pages
                                    ? GetEntry<false>(current_gpu_addr)
                                    : big_entry;
         const size_t range_size = use_big_page ? big_page_size : page_size;
@@ -180,7 +180,7 @@ GPUVAddr MemoryManager::PageTableOp(GPUVAddr gpu_addr, [[maybe_unused]] DAddr de
         const GPUVAddr current_gpu_addr = gpu_addr + offset;
         SetEntry<false>(current_gpu_addr, entry_type);
         if constexpr (entry_type == EntryType::Mapped) {
-            const auto index = PageEntryIndex<false>(current_gpu_addr);
+            const std::size_t index = PageEntryIndex<false>(current_gpu_addr);
             page_table[index] = static_cast<u32>((dev_addr + offset) >> cpu_page_bits);
         }
     }
@@ -195,7 +195,7 @@ void MemoryManager::PrepareSmallPageMapping(GPUVAddr gpu_addr, size_t size) {
     }
     const GPUVAddr last = (gpu_addr + size - 1) & ~big_page_mask;
     for (GPUVAddr base = gpu_addr & ~big_page_mask; base <= last; base += big_page_size) {
-        const auto old_entry = GetEntry<true>(base);
+        const EntryType old_entry = GetEntry<true>(base);
         if (old_entry == EntryType::SmallPages) {
             continue;
         }
@@ -229,7 +229,7 @@ GPUVAddr MemoryManager::BigPageTableOp(GPUVAddr gpu_addr, [[maybe_unused]] DAddr
         if constexpr (entry_type == EntryType::Mapped)
         {
             const DAddr current_dev_addr = dev_addr + offset;
-            const auto index = PageEntryIndex<true>(current_gpu_addr);
+            const std::size_t index = PageEntryIndex<true>(current_gpu_addr);
             big_page_table_dev[index] = static_cast<u32>(current_dev_addr >> cpu_page_bits);
             const bool is_continuous = ([&] {
                 uintptr_t base_ptr{
@@ -242,7 +242,7 @@ GPUVAddr MemoryManager::BigPageTableOp(GPUVAddr gpu_addr, [[maybe_unused]] DAddr
                      start_cpu < current_dev_addr + big_page_size; start_cpu += page_size)
                 {
                     base_ptr += page_size;
-                    auto next_ptr = reinterpret_cast<uintptr_t>(memory.GetPointer<u8>(start_cpu));
+                    uintptr_t next_ptr = reinterpret_cast<uintptr_t>(memory.GetPointer<u8>(start_cpu));
                     if (next_ptr == 0 || base_ptr != next_ptr)
                     {
                         return false;
@@ -286,7 +286,7 @@ std::optional<std::pair<GPUVAddr, std::size_t>> MemoryManager::GetSparseRegion(
         return std::nullopt;
     }
     std::unique_lock<std::mutex> lock(guard);
-    auto it = sparse_regions.upper_bound(gpu_addr);
+    std::map<GPUVAddr, GPUVAddr>::const_iterator it = sparse_regions.upper_bound(gpu_addr);
     if (it == sparse_regions.begin()) {
         return std::nullopt;
     }
@@ -304,7 +304,7 @@ GPUVAddr MemoryManager::MapSparse(GPUVAddr gpu_addr, std::size_t size, bool is_b
         GPUVAddr begin = gpu_addr;
         GPUVAddr end = gpu_addr + size;
         // Merge with the allocations this one overlaps
-        auto it = sparse_regions.upper_bound(begin);
+        std::map<GPUVAddr, GPUVAddr>::iterator it = sparse_regions.upper_bound(begin);
         if (it != sparse_regions.begin() && std::prev(it)->second > begin) {
             --it;
         }
@@ -335,7 +335,7 @@ void MemoryManager::Unmap(GPUVAddr gpu_addr, std::size_t size)
     {
         std::unique_lock<std::mutex> lock(guard);
         const GPUVAddr unmap_end = gpu_addr + size;
-        auto it = sparse_regions.upper_bound(gpu_addr);
+        std::map<GPUVAddr, GPUVAddr>::iterator it = sparse_regions.upper_bound(gpu_addr);
         if (it != sparse_regions.begin() && std::prev(it)->second > gpu_addr) {
             --it;
         }
@@ -409,7 +409,7 @@ std::optional<DAddr> MemoryManager::GpuToCpuAddress(GPUVAddr addr, std::size_t s
     const size_t page_last{(addr + size + page_size - 1) >> page_bits};
     while (page_index < page_last)
     {
-        const auto page_addr{GpuToCpuAddress(page_index << page_bits)};
+        const std::optional<DAddr> page_addr{GpuToCpuAddress(page_index << page_bits)};
         if (page_addr)
         {
             return page_addr;
@@ -422,7 +422,7 @@ std::optional<DAddr> MemoryManager::GpuToCpuAddress(GPUVAddr addr, std::size_t s
 template <typename T>
 T MemoryManager::Read(GPUVAddr addr) const
 {
-    if (auto page_pointer{GetPointer(addr)}; page_pointer)
+    if (const u8* page_pointer{GetPointer(addr)}; page_pointer)
     {
         // NOTE: Avoid adding any extra logic to this fast-path block
         T value;
@@ -438,7 +438,7 @@ T MemoryManager::Read(GPUVAddr addr) const
 template <typename T>
 void MemoryManager::Write(GPUVAddr addr, T data)
 {
-    if (auto page_pointer{GetPointer(addr)}; page_pointer)
+    if (u8* page_pointer{GetPointer(addr)}; page_pointer)
     {
         // NOTE: Avoid adding any extra logic to this fast-path block
         std::memcpy(page_pointer, &data, sizeof(T));
@@ -459,7 +459,7 @@ template void MemoryManager::Write<u64>(GPUVAddr addr, u64 data);
 
 u8 * MemoryManager::GetPointer(GPUVAddr gpu_addr)
 {
-    const auto address{GpuToCpuAddress(gpu_addr)};
+    const std::optional<DAddr> address{GpuToCpuAddress(gpu_addr)};
     if (!address)
     {
         return {};
@@ -470,7 +470,7 @@ u8 * MemoryManager::GetPointer(GPUVAddr gpu_addr)
 
 const u8 * MemoryManager::GetPointer(GPUVAddr gpu_addr) const
 {
-    const auto address{GpuToCpuAddress(gpu_addr)};
+    const std::optional<DAddr> address{GpuToCpuAddress(gpu_addr)};
     if (!address)
     {
         return {};
@@ -519,7 +519,7 @@ inline void MemoryManager::MemoryOperation(GPUVAddr gpu_src_addr, std::size_t si
     {
         const std::size_t copy_amount{
             std::min(static_cast<std::size_t>(used_page_size) - page_offset, remaining_size)};
-        auto entry = GetEntry<is_big_pages>(current_address);
+        EntryType entry = GetEntry<is_big_pages>(current_address);
         if (entry == EntryType::Mapped) [[likely]]
         {
             if constexpr (BOOL_BREAK_MAPPED)
@@ -785,7 +785,7 @@ bool MemoryManager::TryRunInPlaceGpuReadback(GPUVAddr gpu_dest_addr, std::size_t
     {
         return false;
     }
-    const auto dev_addr = GpuToCpuAddress(gpu_dest_addr);
+    const std::optional<DAddr> dev_addr = GpuToCpuAddress(gpu_dest_addr);
     if (!dev_addr)
     {
         return false;
@@ -1065,7 +1065,7 @@ bool MemoryManager::IsContinuousRange(GPUVAddr gpu_addr, std::size_t size) const
     // A range contained in one small page cannot have a discontinuity. Read its
     // mapping directly instead of consulting the multi-page result cache.
     if (size <= page_size - (gpu_addr & page_mask)) {
-        const auto big_entry = GetEntry<true>(gpu_addr);
+        const EntryType big_entry = GetEntry<true>(gpu_addr);
         return big_entry == EntryType::Mapped ||
                (big_entry != EntryType::Reserved &&
                 GetEntry<false>(gpu_addr) == EntryType::Mapped);
@@ -1268,7 +1268,7 @@ const u8 * MemoryManager::GetSpan(const GPUVAddr src_addr, const std::size_t siz
     {
         return nullptr;
     }
-    auto dev_addr = GpuToCpuAddress(src_addr);
+    std::optional<DAddr> dev_addr = GpuToCpuAddress(src_addr);
     if (dev_addr)
     {
         return memory.GetSpan(*dev_addr, size);
@@ -1282,7 +1282,7 @@ u8 * MemoryManager::GetSpan(const GPUVAddr src_addr, const std::size_t size)
     {
         return nullptr;
     }
-    auto dev_addr = GpuToCpuAddress(src_addr);
+    std::optional<DAddr> dev_addr = GpuToCpuAddress(src_addr);
     if (dev_addr)
     {
         return memory.GetSpan(*dev_addr, size);

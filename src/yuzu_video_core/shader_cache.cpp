@@ -60,7 +60,7 @@ ShaderCache::ShaderCache(Tegra::MaxwellDeviceMemoryManager& device_memory_)
     : device_memory{device_memory_} {}
 
 bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
-    auto& dirty{maxwell3d->dirty.flags};
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& dirty{maxwell3d->dirty.flags};
     // Removed shaders are freed: the stages that used them must be looked up again
     const bool stale = shader_infos_stale.load(std::memory_order_relaxed) &&
                        shader_infos_stale.exchange(false, std::memory_order_acquire);
@@ -75,8 +75,8 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
             unique_hashes[index] = 0;
             continue;
         }
-        const auto& shader_config{maxwell3d->regs.pipelines[index]};
-        const auto program{static_cast<Tegra::Engines::Maxwell3D::Regs::ShaderType>(index)};
+        const Tegra::Engines::Maxwell3D::Regs::Pipeline& shader_config{maxwell3d->regs.pipelines[index]};
+        const Tegra::Engines::Maxwell3D::Regs::ShaderType program{static_cast<Tegra::Engines::Maxwell3D::Regs::ShaderType>(index)};
         if (program == Tegra::Engines::Maxwell3D::Regs::ShaderType::Pixel &&
             !maxwell3d->regs.rasterize_enable) {
             unique_hashes[index] = 0;
@@ -108,7 +108,7 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
 
 const ShaderInfo* ShaderCache::ComputeShader() {
     const GPUVAddr program_base{kepler_compute->regs.code_loc.Address()};
-    const auto& qmd{kepler_compute->launch_description};
+    const Tegra::Engines::KeplerCompute::LaunchParams& qmd{kepler_compute->launch_description};
     const GPUVAddr shader_addr{program_base + qmd.program_start};
     const std::optional<VAddr> cpu_shader_addr{gpu_memory->GpuToCpuAddress(shader_addr)};
     if (!cpu_shader_addr) {
@@ -130,8 +130,8 @@ void ShaderCache::GetGraphicsEnvironments(GraphicsEnvironments& result,
         if (unique_hashes[index] == 0) {
             continue;
         }
-        const auto program{static_cast<Tegra::Engines::Maxwell3D::Regs::ShaderType>(index)};
-        auto& env{result.envs[index]};
+        const Tegra::Engines::Maxwell3D::Regs::ShaderType program{static_cast<Tegra::Engines::Maxwell3D::Regs::ShaderType>(index)};
+        GraphicsEnvironment& env{result.envs[index]};
         const u32 start_address{maxwell3d->regs.pipelines[index].offset};
         env = GraphicsEnvironment{*maxwell3d, *gpu_memory, program, base_addr, start_address,
                                   shader_infos[index]->code, shader_infos[index]->size_bytes};
@@ -142,7 +142,7 @@ void ShaderCache::GetGraphicsEnvironments(GraphicsEnvironments& result,
 ShaderInfo* ShaderCache::TryGet(VAddr addr) const {
     std::scoped_lock lock{lookup_mutex};
 
-    const auto it = lookup_cache.find(addr);
+    const std::unordered_map<u64, std::unique_ptr<Entry>>::const_iterator it = lookup_cache.find(addr);
     if (it == lookup_cache.end()) {
         return nullptr;
     }
@@ -182,7 +182,7 @@ void ShaderCache::InvalidatePagesInRegion(VAddr addr, size_t size) {
     const VAddr addr_end = addr + size;
     const u64 page_end = (addr_end + YUZU_PAGESIZE - 1) >> YUZU_PAGEBITS;
     for (u64 page = addr >> YUZU_PAGEBITS; page < page_end; ++page) {
-        auto it = invalidation_cache.find(page);
+        std::unordered_map<u64, std::vector<Entry*>>::iterator it = invalidation_cache.find(page);
         if (it == invalidation_cache.end()) {
             continue;
         }
@@ -205,7 +205,7 @@ void ShaderCache::RemovePendingShaders() {
     for (Entry* const entry : marked_for_removal) {
         removed_shaders.push_back(entry->data);
 
-        const auto it = lookup_cache.find(entry->addr_start);
+        const std::unordered_map<u64, std::unique_ptr<Entry>>::iterator it = lookup_cache.find(entry->addr_start);
         ASSERT(it != lookup_cache.end());
         lookup_cache.erase(it);
     }
@@ -235,11 +235,11 @@ void ShaderCache::InvalidatePageEntries(std::vector<Entry*>& entries, VAddr addr
 void ShaderCache::RemoveEntryFromInvalidationCache(const Entry* entry) {
     const u64 page_end = (entry->addr_end + YUZU_PAGESIZE - 1) >> YUZU_PAGEBITS;
     for (u64 page = entry->addr_start >> YUZU_PAGEBITS; page < page_end; ++page) {
-        const auto entries_it = invalidation_cache.find(page);
+        const std::unordered_map<u64, std::vector<Entry*>>::iterator entries_it = invalidation_cache.find(page);
         ASSERT(entries_it != invalidation_cache.end());
         std::vector<Entry*>& entries = entries_it->second;
 
-        const auto entry_it = std::ranges::find(entries, entry);
+        const std::vector<Entry*>::iterator entry_it = std::ranges::find(entries, entry);
         ASSERT(entry_it != entries.end());
         entries.erase(entry_it);
     }
@@ -266,7 +266,7 @@ void ShaderCache::RemoveShadersFromStorage(std::span<ShaderInfo*> removed_shader
             return std::ranges::find(removed_shaders, shader.get()) != removed_shaders.end();
         });
     } else {
-        const auto less = std::less<ShaderInfo*>{};
+        const std::less<ShaderInfo *> less = std::less<ShaderInfo*>{};
         std::ranges::sort(removed_shaders, less);
         std::erase_if(storage, [&removed_shaders, less](const std::unique_ptr<ShaderInfo>& shader) {
             return std::ranges::binary_search(removed_shaders, shader.get(), less);
@@ -275,7 +275,7 @@ void ShaderCache::RemoveShadersFromStorage(std::span<ShaderInfo*> removed_shader
 }
 
 ShaderCache::Entry* ShaderCache::NewEntry(VAddr addr, VAddr addr_end, ShaderInfo* data) {
-    auto entry = std::make_unique<Entry>(Entry{addr, addr_end, data});
+    std::unique_ptr<Entry> entry = std::make_unique<Entry>(Entry{addr, addr_end, data});
     Entry* const entry_pointer = entry.get();
 
     lookup_cache.emplace(addr, std::move(entry));
@@ -283,7 +283,7 @@ ShaderCache::Entry* ShaderCache::NewEntry(VAddr addr, VAddr addr_end, ShaderInfo
 }
 
 const ShaderInfo* ShaderCache::MakeShaderInfo(GenericEnvironment& env, VAddr cpu_addr) try {
-    auto info = std::make_unique<ShaderInfo>();
+    std::unique_ptr<ShaderInfo> info = std::make_unique<ShaderInfo>();
     if (const std::optional<u64> cached_hash{env.Analyze()}) {
         info->unique_hash = *cached_hash;
         info->size_bytes = env.CachedSizeBytes();

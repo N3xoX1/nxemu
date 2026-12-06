@@ -57,7 +57,7 @@ void SetupDirtyRenderTargets(Maxwell3D::DirtyState::Tables& tables) {
     static constexpr std::array zeta_flags{ZetaBuffer, RenderTargets};
     for (std::size_t i = 0; i < std::size(zeta_flags); ++i) {
         const u8 flag = zeta_flags[i];
-        auto& table = tables[i];
+        Maxwell3D::DirtyState::Table& table = tables[i];
         table[OFF(zeta_enable)] = flag;
         table[OFF(zeta_size.width)] = flag;
         table[OFF(zeta_size.height)] = flag;

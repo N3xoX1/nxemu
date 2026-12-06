@@ -16,9 +16,9 @@ Scheduler::~Scheduler() = default;
 
 void Scheduler::Push(s32 channel, CommandList&& entries) {
     std::unique_lock lk(scheduling_guard);
-    auto it = channels.find(channel);
+    std::unordered_map<s32, std::shared_ptr<ChannelState>>::iterator it = channels.find(channel);
     ASSERT(it != channels.end());
-    auto channel_state = it->second;
+    std::shared_ptr<ChannelState> channel_state = it->second;
     gpu.BackQueue().Push([this, bind_id = channel_state->bind_id] { gpu.BindChannel(bind_id); },
                          VideoCommon::GPUThread::BackQueue::Writes::Nothing);
     channel_state->dma_pusher->Push(std::move(entries));

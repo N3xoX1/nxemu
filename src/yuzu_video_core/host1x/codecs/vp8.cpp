@@ -17,7 +17,7 @@ std::span<const u8> VP8::ComposeFrame(const Host1x::NvdecCommon::NvdecRegisters&
     host1x.GMMU().ReadBlock(state.picture_info_offset, &info, sizeof(VP8PictureInfo));
 
     const bool is_key_frame = info.key_frame == 1u;
-    const auto bitstream_size = static_cast<size_t>(info.vld_buffer_size);
+    const size_t bitstream_size = static_cast<size_t>(info.vld_buffer_size);
     const size_t header_size = is_key_frame ? 10u : 3u;
     frame.resize(header_size + bitstream_size);
 

@@ -43,11 +43,12 @@ struct ImageMapView {
 struct Region {
   Common::SlotVector<Image> slot_images;
   Common::SlotVector<ImageMapView> slot_map_views;
-  std::unordered_map<u64, std::vector<ImageMapId>, Common::IdentityHash<u64>>
-      page_table;
-  using GpuTable =
+  using TextureCacheCPUMap =
+      std::unordered_map<u64, std::vector<ImageMapId>, Common::IdentityHash<u64>>;
+  using TextureCacheGPUMap =
       std::unordered_map<u64, std::vector<ImageId>, Common::IdentityHash<u64>>;
-  std::array<GpuTable, 2> gpu_page_table_storage;
+  TextureCacheCPUMap page_table;
+  std::array<TextureCacheGPUMap, 2> gpu_page_table_storage;
   std::vector<ImageId> images;
   std::vector<ImageMapId> maps;
   std::optional<size_t> getStorageID(size_t as_id) {

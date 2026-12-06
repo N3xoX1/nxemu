@@ -50,7 +50,7 @@ class AsyncCdma
 public:
     AsyncCdma(Host1x::Host1x & host, std::function<void()> register_thread) :
         thread{[this, &host, register_thread = std::move(register_thread)] {
-            const auto stop = cancellation.get_token();
+            const std::stop_token stop = cancellation.get_token();
             register_thread();
             CDmaPusher pusher{host, stop};
             for (;;)
@@ -148,7 +148,7 @@ struct GPU::Impl :
 
     std::shared_ptr<Control::ChannelState> CreateChannel(s32 channel_id)
     {
-        auto channel_state = std::make_shared<Tegra::Control::ChannelState>(channel_id);
+        std::shared_ptr<Tegra::Control::ChannelState> channel_state = std::make_shared<Tegra::Control::ChannelState>(channel_id);
         channels.emplace(channel_id, channel_state);
         scheduler->DeclareChannel(channel_state);
         return channel_state;
@@ -160,7 +160,7 @@ struct GPU::Impl :
         {
             return;
         }
-        auto it = channels.find(channel_id);
+        std::unordered_map<s32, std::shared_ptr<Tegra::Control::ChannelState>>::iterator it = channels.find(channel_id);
         ASSERT(it != channels.end());
         bound_channel = channel_id;
         current_channel = it->second.get();
@@ -270,7 +270,7 @@ struct GPU::Impl :
         std::unique_lock lck{sync_request_mutex};
         while (!sync_requests.empty())
         {
-            auto request = std::move(sync_requests.front());
+            std::function<void()> request = std::move(sync_requests.front());
             sync_requests.pop_front();
             lck.unlock();
             request();
@@ -399,7 +399,7 @@ struct GPU::Impl :
             for (auto & [id, worker] : cdma_pushers)
                 workers.push_back(worker);
         }
-        for (auto & worker : workers)
+        for (std::shared_ptr<AsyncCdma> & worker : workers)
             worker->Stop();
         composite_requests.RequestCancel();
     }
@@ -456,7 +456,7 @@ struct GPU::Impl :
         std::shared_ptr<AsyncCdma> worker;
         {
             std::scoped_lock lock{cdma_mutex};
-            auto found = cdma_pushers.find(id);
+            std::map<u32, std::shared_ptr<AsyncCdma>>::iterator found = cdma_pushers.find(id);
             if (found == cdma_pushers.end()) return;
             worker = std::move(found->second);
             cdma_pushers.erase(found);
@@ -471,7 +471,7 @@ struct GPU::Impl :
 
     RasterizerDownloadArea OnCPURead(DAddr addr, uint64_t size)
     {
-        auto raster_area = rasterizer->GetFlushArea(addr, size);
+        RasterizerDownloadArea raster_area = rasterizer->GetFlushArea(addr, size);
         if (raster_area.preemtive)
         {
             return raster_area;
@@ -507,7 +507,7 @@ struct GPU::Impl :
         }
         if (gpu_thread.IsIdle())
         {
-            const auto access = rasterizer->ObserveSharedPage(addr, size);
+            const VideoCore::SharedPageAccess access = rasterizer->ObserveSharedPage(addr, size);
             if (access != VideoCore::SharedPageAccess::Flush)
             {
                 return access == VideoCore::SharedPageAccess::Deferred;
@@ -515,7 +515,7 @@ struct GPU::Impl :
         }
         bool deferred = false;
         const uint64_t fence = RequestSyncOperation([this, addr, size, &deferred]() {
-            const auto access = rasterizer->ObserveSharedPage(addr, size);
+            const VideoCore::SharedPageAccess access = rasterizer->ObserveSharedPage(addr, size);
             deferred = access == VideoCore::SharedPageAccess::Deferred;
             if (access != VideoCore::SharedPageAccess::Flush)
             {
@@ -550,7 +550,7 @@ struct GPU::Impl :
     {
         static const bool profile = std::getenv("NXEMU_NCE_READBACK_PROFILE") != nullptr;
         using Clock = std::chrono::steady_clock;
-        const auto started = profile ? Clock::now() : Clock::time_point{};
+        const Clock::time_point started = profile ? Clock::now() : Clock::time_point{};
         // Native access requires current data, without enabling permanent preemptive copies.
         const uint64_t fence = RequestSyncOperation([this, addr, size]() {
             // Publish CPU stores before reading back, without pretending that the GPU
@@ -566,8 +566,8 @@ struct GPU::Impl :
         if (profile) {
             static thread_local u64 calls{}, bytes{};
             static thread_local double wait_ms{};
-            static thread_local auto reported = Clock::now();
-            const auto now = Clock::now();
+            static thread_local Clock::time_point reported = Clock::now();
+            const Clock::time_point now = Clock::now();
             ++calls;
             bytes += size;
             wait_ms += std::chrono::duration<double, std::milli>(now - started).count();
@@ -622,7 +622,7 @@ struct GPU::Impl :
                     {
                         if (request->Signal())
                         {
-                            if (const auto event = gpu_thread.Wakeup().lock())
+                            if (const std::shared_ptr<VideoCommon::GPUThread::SynchState> event = gpu_thread.Wakeup().lock())
                             {
                                 event->NotifyComposite();
                             }
@@ -635,19 +635,19 @@ struct GPU::Impl :
                     }
                     // Fence callbacks run under the syncpoint guard; only mark readiness and wake.
                     const auto executer = [weak_request = std::weak_ptr{request}, wakeup = gpu_thread.Wakeup()] {
-                        if (const auto pending = weak_request.lock())
+                        if (const std::shared_ptr<VideoCommon::CompositeRequest> pending = weak_request.lock())
                         {
                             if (pending->Signal())
                             {
-                                if (const auto event = wakeup.lock())
+                                if (const std::shared_ptr<VideoCommon::GPUThread::SynchState> event = wakeup.lock())
                                 {
                                     event->NotifyComposite();
                                 }
                             }
                         }
                     };
-                    auto & syncpoint_manager = host1x.GetSyncpointManager();
-                    for (const auto & fence : composite_fences)
+                    Host1x::SyncpointManager & syncpoint_manager = host1x.GetSyncpointManager();
+                    for (const Service::Nvidia::NvFence & fence : composite_fences)
                     {
                         syncpoint_manager.RegisterGuestAction(fence.id, fence.value, executer);
                     }
@@ -698,7 +698,7 @@ struct GPU::Impl :
     {
         std::vector<u8> out;
 
-        const auto wait_fence = RequestSyncOperation([&] { out = renderer->GetAppletCaptureBuffer(); });
+        const uint64_t wait_fence = RequestSyncOperation([&] { out = renderer->GetAppletCaptureBuffer(); });
         gpu_thread.TickGPU();
         WaitForSyncOperation(wait_fence);
 

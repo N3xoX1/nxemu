@@ -32,6 +32,11 @@ namespace VideoCommon {
 
 using Maxwell = Tegra::Engines::Maxwell3D;
 
+inline std::pair<u64, u32> CachingIndex(VAddr address) {
+    return std::make_pair<u64, u32>(address >> Core::DEVICE_PAGEBITS,
+                                    static_cast<u32>(address & Core::DEVICE_PAGEMASK));
+}
+
 struct SyncValuesStruct {
     VAddr address;
     u64 value;
@@ -52,7 +57,7 @@ public:
 
     size_t WriteCounter(VAddr address, bool has_timestamp, u32 value,
                         std::optional<u32> subreport = std::nullopt) override {
-        auto new_id = BuildQuery(has_timestamp, address, static_cast<u64>(value));
+        size_t new_id = BuildQuery(has_timestamp, address, static_cast<u64>(value));
         pending_sync.push_back(new_id);
         return new_id;
     }
@@ -68,7 +73,7 @@ public:
         std::vector<SyncValuesStruct> sync_values;
         sync_values.reserve(pending_sync.size());
         for (size_t pending_id : pending_sync) {
-            auto& query = slot_queries[pending_id];
+            GuestQuery& query = slot_queries[pending_id];
             if (True(query.flags & QueryFlagBits::IsRewritten) ||
                 True(query.flags & QueryFlagBits::IsInvalidated)) {
                 continue;
@@ -153,7 +158,7 @@ struct QueryCacheBase<Traits>::QueryCacheBaseImpl {
 
     QueryBase* ObtainQuery(QueryCacheBase<Traits>::QueryLocation location) {
         size_t which_stream = location.stream_id.Value();
-        auto* streamer = streamers[which_stream];
+        StreamerInterface* streamer = streamers[which_stream];
         if (!streamer) {
             return nullptr;
         }
@@ -248,14 +253,14 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     const bool has_timestamp = True(flags & QueryPropertiesFlags::HasTimeout);
     const bool is_fence = True(flags & QueryPropertiesFlags::IsAFence);
     size_t streamer_id = static_cast<size_t>(counter_type);
-    auto* streamer = impl->streamers[streamer_id];
+    StreamerInterface* streamer = impl->streamers[streamer_id];
     if (streamer == nullptr) [[unlikely]] {
         counter_type = QueryType::Payload;
         payload = 1U;
         streamer_id = static_cast<size_t>(counter_type);
         streamer = impl->streamers[streamer_id];
     }
-    auto cpu_addr_opt = gpu_memory->GpuToCpuAddress(addr);
+    std::optional<DAddr> cpu_addr_opt = gpu_memory->GpuToCpuAddress(addr);
     if (!cpu_addr_opt) [[unlikely]] {
         return;
     }
@@ -274,17 +279,13 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     impl->device_memory.InvalidateNativeReadRegion(cpu_addr, report_size);
     impl->device_memory.RegisterFlushCacheRegion(cpu_addr, report_size, CacheType::QueryCache);
     const size_t new_query_id = streamer->WriteCounter(cpu_addr, has_timestamp, payload, subreport);
-    auto* query = streamer->GetQuery(new_query_id);
+    QueryBase* query = streamer->GetQuery(new_query_id);
     if (is_fence) {
         query->flags |= QueryFlagBits::IsFence;
     }
     QueryLocation query_location{};
     query_location.stream_id.Assign(static_cast<u32>(streamer_id));
     query_location.query_id.Assign(static_cast<u32>(new_query_id));
-    const auto gen_caching_indexing = [](VAddr cur_addr) {
-        return std::make_pair<u64, u32>(cur_addr >> Core::DEVICE_PAGEBITS,
-                                        static_cast<u32>(cur_addr & Core::DEVICE_PAGEMASK));
-    };
     u8* pointer = impl->device_memory.template GetPointer<u8>(cpu_addr);
     u8* pointer_timestamp = impl->device_memory.template GetPointer<u8>(cpu_addr + 8);
     std::function<void()> operation([this, streamer, query_base = query, query_location,
@@ -336,10 +337,10 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
             publish();
         } else {
             // An older payload kept behind a readback must not overwrite this one
-            const auto [cont_addr, base] = gen_caching_indexing(cpu_addr);
+            const auto [cont_addr, base] = CachingIndex(cpu_addr);
             std::scoped_lock lock(cache_mutex);
-            if (const auto it1 = cached_queries.find(cont_addr); it1 != cached_queries.end()) {
-                if (const auto it = it1->second.find(base); it != it1->second.end()) {
+            if (const typename ContentCache::iterator it1 = cached_queries.find(cont_addr); it1 != cached_queries.end()) {
+                if (const typename ContentPage::iterator it = it1->second.find(base); it != it1->second.end()) {
                     MarkRewritten(it->second, query, cpu_addr);
                 }
             }
@@ -416,12 +417,12 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
             impl->rasterizer.SignalReference();
         }
     }
-    auto [cont_addr, base] = gen_caching_indexing(cpu_addr);
+    auto [cont_addr, base] = CachingIndex(cpu_addr);
     {
         std::scoped_lock lock(cache_mutex);
-        auto it1 = cached_queries.try_emplace(cont_addr);
-        auto& sub_container = it1.first->second;
-        auto it_current = sub_container.find(base);
+        std::pair<typename ContentCache::iterator, bool> it1 = cached_queries.try_emplace(cont_addr);
+        ContentPage& sub_container = it1.first->second;
+        typename ContentPage::iterator it_current = sub_container.find(base);
         if (it_current == sub_container.end()) {
             sub_container.insert_or_assign(base, query_location);
             return;
@@ -445,13 +446,13 @@ void QueryCacheBase<Traits>::RearmHeldResultPage([[maybe_unused]] VAddr page) {
 template <typename Traits>
 void QueryCacheBase<Traits>::ReleaseIdleResultPages() {
     using PageBits = decltype(held_result_pages);
-    constexpr auto idle_time = std::chrono::milliseconds(250);
+    constexpr std::chrono::milliseconds idle_time = std::chrono::milliseconds(250);
     std::scoped_lock lock{protected_result_mutex};
     if (idle_result_pages.empty()) {
         return;
     }
-    const auto now = std::chrono::steady_clock::now();
-    for (auto it = idle_result_pages.begin(); it != idle_result_pages.end();) {
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    for (std::unordered_map<u64, std::chrono::steady_clock::time_point>::iterator it = idle_result_pages.begin(); it != idle_result_pages.end();) {
         if (now - it->second < idle_time) {
             ++it;
             continue;
@@ -504,7 +505,7 @@ void QueryCacheBase<Traits>::UpdateProtectedResult(VAddr addr, u64 size, s32 del
             }
             continue;
         }
-        const auto it = protected_result_counts.find(page);
+        const std::unordered_map<u64, u32>::iterator it = protected_result_counts.find(page);
         ASSERT(it != protected_result_counts.end());
         if (--it->second == 0) {
             protected_result_counts.erase(it);
@@ -516,22 +517,18 @@ void QueryCacheBase<Traits>::UpdateProtectedResult(VAddr addr, u64 size, s32 del
 
 template <typename Traits>
 void QueryCacheBase<Traits>::UnregisterPending() {
-    const auto gen_caching_indexing = [](VAddr cur_addr) {
-        return std::make_pair<u64, u32>(cur_addr >> Core::DEVICE_PAGEBITS,
-                                        static_cast<u32>(cur_addr & Core::DEVICE_PAGEMASK));
-    };
     std::scoped_lock lock(cache_mutex);
     for (QueryLocation loc : impl->pending_unregister) {
         const auto [streamer_id, query_id] = loc.unpack();
-        auto* streamer = impl->streamers[streamer_id];
+        StreamerInterface* streamer = impl->streamers[streamer_id];
         if (!streamer) [[unlikely]] {
             continue;
         }
-        auto* query = streamer->GetQuery(query_id);
-        auto [cont_addr, base] = gen_caching_indexing(query->guest_address);
-        auto it1 = cached_queries.find(cont_addr);
+        QueryBase* query = streamer->GetQuery(query_id);
+        auto [cont_addr, base] = CachingIndex(query->guest_address);
+        typename ContentCache::iterator it1 = cached_queries.find(cont_addr);
         if (it1 != cached_queries.end()) {
-            auto it2 = it1->second.find(base);
+            typename ContentPage::iterator it2 = it1->second.find(base);
             if (it2 != it1->second.end()) {
                 if (it2->second.raw == loc.raw) {
                     it1->second.erase(it2);
@@ -555,12 +552,12 @@ void QueryCacheBase<Traits>::HostSyncedResults(VAddr addr, size_t size,
                                                std::vector<std::pair<VAddr, u64>>& ranges) {
     IterateCache<false>(addr, size, [&](QueryLocation location) {
         const auto [streamer_id, query_id] = location.unpack();
-        auto* streamer = impl->streamers[streamer_id];
+        StreamerInterface* streamer = impl->streamers[streamer_id];
         if (!streamer) [[unlikely]] {
             return;
         }
-        const auto* query = streamer->GetQuery(query_id);
-        constexpr auto skipped = QueryFlagBits::IsRewritten | QueryFlagBits::IsInvalidated;
+        const QueryBase* query = streamer->GetQuery(query_id);
+        constexpr QueryFlagBits skipped = QueryFlagBits::IsRewritten | QueryFlagBits::IsInvalidated;
         if (query->guest_address >= addr + size || query->guest_address + sizeof(u32) <= addr) {
             return;
         }
@@ -600,7 +597,7 @@ void QueryCacheBase<Traits>::NotifySegment(bool resume) {
 
 template <typename Traits>
 void QueryCacheBase<Traits>::NotifyRenderPass(bool begin) {
-    auto* streamer = impl->streamers[static_cast<size_t>(QueryType::ZPassPixelCount64)];
+    StreamerInterface* streamer = impl->streamers[static_cast<size_t>(QueryType::ZPassPixelCount64)];
     if (streamer) {
         streamer->NotifyRenderPass(begin);
     }
@@ -613,7 +610,7 @@ template <typename Traits>
 bool QueryCacheBase<Traits>::AccelerateHostConditionalRendering() {
     bool qc_dirty = false;
     const auto gen_lookup = [this, &qc_dirty](GPUVAddr address) -> VideoCommon::LookupData {
-        auto cpu_addr_opt = gpu_memory->GpuToCpuAddress(address);
+        std::optional<DAddr> cpu_addr_opt = gpu_memory->GpuToCpuAddress(address);
         if (!cpu_addr_opt) [[unlikely]] {
             return VideoCommon::LookupData{
                 .address = 0,
@@ -623,19 +620,19 @@ bool QueryCacheBase<Traits>::AccelerateHostConditionalRendering() {
         const VAddr cpu_addr = *cpu_addr_opt;
         std::scoped_lock lock(cache_mutex);
         const auto find_query = [this](VAddr query_addr) -> QueryBase* {
-            const auto page = cached_queries.find(query_addr >> Core::DEVICE_PAGEBITS);
+            const typename ContentCache::iterator page = cached_queries.find(query_addr >> Core::DEVICE_PAGEBITS);
             if (page == cached_queries.end()) {
                 return nullptr;
             }
-            const auto entry = page->second.find(query_addr & Core::DEVICE_PAGEMASK);
+            const typename ContentPage::iterator entry = page->second.find(query_addr & Core::DEVICE_PAGEMASK);
             return entry == page->second.end() ? nullptr : impl->ObtainQuery(entry->second);
         };
 
-        auto* query = find_query(cpu_addr);
+        QueryBase* query = find_query(cpu_addr);
         if (!query) {
             // The report can start at the second word of the comparison value.
             // Translate it independently in case it lies on another GPU page.
-            if (const auto second_word = gpu_memory->GpuToCpuAddress(address + sizeof(u32))) {
+            if (const std::optional<DAddr> second_word = gpu_memory->GpuToCpuAddress(address + sizeof(u32))) {
                 query = find_query(*second_word);
             }
         }
@@ -650,7 +647,7 @@ bool QueryCacheBase<Traits>::AccelerateHostConditionalRendering() {
         };
     };
 
-    auto& regs = maxwell3d->regs;
+    Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     if (regs.render_enable_override != Maxwell::Regs::RenderEnable::Override::UseRenderEnable) {
         impl->runtime.EndHostConditionalRendering();
         return false;
@@ -774,7 +771,7 @@ void QueryCacheBase<Traits>::PopAsyncFlushes() {
 
 template <typename Traits>
 void QueryCacheBase<Traits>::InvalidateQuery(QueryCacheBase<Traits>::QueryLocation location) {
-    auto* query_base = impl->ObtainQuery(location);
+    QueryBase* query_base = impl->ObtainQuery(location);
     if (!query_base) {
         return;
     }
@@ -784,7 +781,7 @@ void QueryCacheBase<Traits>::InvalidateQuery(QueryCacheBase<Traits>::QueryLocati
 
 template <typename Traits>
 bool QueryCacheBase<Traits>::IsQueryDirty(QueryCacheBase<Traits>::QueryLocation location) {
-    auto* query_base = impl->ObtainQuery(location);
+    QueryBase* query_base = impl->ObtainQuery(location);
     if (!query_base) {
         return false;
     }
@@ -794,13 +791,13 @@ bool QueryCacheBase<Traits>::IsQueryDirty(QueryCacheBase<Traits>::QueryLocation 
 
 template <typename Traits>
 bool QueryCacheBase<Traits>::SemiFlushQueryDirty(QueryCacheBase<Traits>::QueryLocation location) {
-    auto* query_base = impl->ObtainQuery(location);
+    QueryBase* query_base = impl->ObtainQuery(location);
     if (!query_base) {
         return false;
     }
     if (True(query_base->flags & QueryFlagBits::IsFinalValueSynced) &&
         False(query_base->flags & QueryFlagBits::IsGuestSynced)) {
-        auto* ptr = impl->device_memory.template GetPointer<u8>(query_base->guest_address);
+        u8* ptr = impl->device_memory.template GetPointer<u8>(query_base->guest_address);
         if (True(query_base->flags & QueryFlagBits::HasTimestamp)) {
             std::memcpy(ptr, &query_base->value, sizeof(query_base->value));
             return false;

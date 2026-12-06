@@ -484,7 +484,7 @@ static void RunThread(std::stop_token stop_token, Tegra::GPU & gpu, VideoCore::R
     gpu.RegisterHostThread();
     VideoCore::gpu_thread_role = VideoCore::GpuThreadRole::Draw;
 
-    auto current_context = context.Acquire();
+    Core::Frontend::GraphicsContext::Scoped current_context = context.Acquire();
     VideoCore::RasterizerInterface* const rasterizer = renderer.ReadRasterizer();
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
     GpuAdpfTracker adpf{gpu, state};
@@ -531,7 +531,7 @@ static void RunThread(std::stop_token stop_token, Tegra::GPU & gpu, VideoCore::R
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
             const GpuAdpfTracker::ScopedWork tracked_work{adpf};
 #endif
-            if (auto * submit_list = std::get_if<SubmitListCommand>(&next.data))
+            if (SubmitListCommand * submit_list = std::get_if<SubmitListCommand>(&next.data))
             {
                 scheduler.Push(submit_list->channel, std::move(submit_list->entries));
             }
@@ -539,11 +539,11 @@ static void RunThread(std::stop_token stop_token, Tegra::GPU & gpu, VideoCore::R
             {
                 gpu.TickWork();
             }
-            else if (const auto * flush = std::get_if<FlushRegionCommand>(&next.data))
+            else if (const FlushRegionCommand * flush = std::get_if<FlushRegionCommand>(&next.data))
             {
                 rasterizer->FlushRegion(flush->addr, flush->size);
             }
-            else if (const auto * invalidate = std::get_if<InvalidateRegionCommand>(&next.data))
+            else if (const InvalidateRegionCommand * invalidate = std::get_if<InvalidateRegionCommand>(&next.data))
             {
                 rasterizer->OnCacheInvalidation(invalidate->addr, invalidate->size);
             }

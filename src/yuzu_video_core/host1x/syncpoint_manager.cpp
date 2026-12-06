@@ -21,7 +21,7 @@ uint32_t SyncpointManager::RegisterAction(
         action();
         return {};
     }
-    auto it = action_storage.begin();
+    std::list<RegisteredAction>::iterator it = action_storage.begin();
     while (it != action_storage.end()) {
         if (HasReached(it->expected_value, expected_value)) {
             break;
@@ -42,7 +42,7 @@ void SyncpointManager::RegisterCompletionAction(u32 syncpoint_id, u32 expected_v
 void SyncpointManager::DeregisterAction(std::list<RegisteredAction>& action_storage,
                                         uint32_t handle) {
     std::unique_lock lk(guard);
-    for (auto it = action_storage.begin(); it != action_storage.end(); it++) {
+    for (std::list<RegisteredAction>::iterator it = action_storage.begin(); it != action_storage.end(); it++) {
         if (it->action_id == handle) {
             action_storage.erase(it);
             return;
@@ -115,8 +115,8 @@ void SyncpointManager::Increment(std::atomic<u32> & syncpoint, std::condition_va
 {
     // CPU ioctl increments can race GPU increments; order values with callback dispatch.
     std::unique_lock lk(guard);
-    const auto new_value{syncpoint.fetch_add(1, std::memory_order_acq_rel) + 1};
-    auto it = action_storage.begin();
+    const u32 new_value{syncpoint.fetch_add(1, std::memory_order_acq_rel) + 1};
+    std::list<RegisteredAction>::iterator it = action_storage.begin();
     while (it != action_storage.end()) {
         if (!HasReached(new_value, it->expected_value)) {
             break;

@@ -34,17 +34,17 @@ inline std::string CombinedProfileFilename(std::string_view game,const std::vect
     } else list=versions.front()->short_label+" to "+versions.back()->short_label;
     return FilenamePart(std::string(game))+" - "+FilenamePart(list)+" ["+ProfileTitleId(title)+"].nxshader";
 }
+inline std::optional<u64> TakeNumber(std::string_view& text) {
+    u64 value{};size_t digits{};
+    while(!text.empty() && text.front()>='0' && text.front()<='9' && digits<18) {
+        value=value*10+static_cast<u64>(text.front()-'0');text.remove_prefix(1);++digits;
+    }
+    return digits?std::optional<u64>(value):std::nullopt;
+}
 // Orders "1.10.0" after "1.9.0".
 inline bool VersionLess(std::string_view a,std::string_view b) {
-    const auto number=[](std::string_view& text) {
-        u64 value{};size_t digits{};
-        while(!text.empty() && text.front()>='0' && text.front()<='9' && digits<18) {
-            value=value*10+static_cast<u64>(text.front()-'0');text.remove_prefix(1);++digits;
-        }
-        return digits?std::optional<u64>(value):std::nullopt;
-    };
     while(!a.empty() && !b.empty()) {
-        const std::optional<u64> x=number(a),y=number(b);
+        const std::optional<u64> x=TakeNumber(a),y=TakeNumber(b);
         if(x && y) { if(*x!=*y)return *x<*y; continue; }
         if(x || y)return bool(x);
         if(a.front()!=b.front())return a.front()<b.front();

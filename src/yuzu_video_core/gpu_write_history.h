@@ -47,9 +47,9 @@ public:
 
 private:
     template<class F> static bool VisitWords(std::uint64_t address,std::uint64_t size,F&& visit) {
-        const auto first=address>>PageBits, last=(address+size-1)>>PageBits;
-        for (auto page=first;page<=last;) {
-            const auto word=page>>6;
+        const std::uint64_t first=address>>PageBits, last=(address+size-1)>>PageBits;
+        for (std::uint64_t page=first;page<=last;) {
+            const std::uint64_t word=page>>6;
             const unsigned begin=static_cast<unsigned>(page&63);
             const unsigned end=static_cast<unsigned>((last>>6)==word ? (last&63)+1 : 64);
             const std::uint64_t mask=(~std::uint64_t{0}<<begin)&
@@ -106,9 +106,9 @@ public:
 
 private:
     template<class F> static bool Visit(std::uint64_t address, std::uint64_t size, F&& visit) {
-        const auto first = address >> PageBits, last = (address + size - 1) >> PageBits;
-        for (auto page = first; page <= last;) {
-            const auto word = page >> 6;
+        const std::uint64_t first = address >> PageBits, last = (address + size - 1) >> PageBits;
+        for (std::uint64_t page = first; page <= last;) {
+            const std::uint64_t word = page >> 6;
             const unsigned begin = static_cast<unsigned>(page & 63);
             const unsigned end = static_cast<unsigned>((last >> 6) == word ? (last & 63) + 1 : 64);
             const std::uint64_t mask = (~std::uint64_t{0} << begin) &

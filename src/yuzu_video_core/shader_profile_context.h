@@ -115,23 +115,23 @@ inline std::filesystem::path VersionDirectory(const std::filesystem::path& cache
     state.known[cache.string() + "|" + std::string(context)] = existing;
     return existing;
 }
+inline std::string ReadSmallFile(const std::filesystem::path& path, size_t limit) {
+    std::error_code error;
+    const uintmax_t size = std::filesystem::file_size(path, error);
+    if (error || size > limit) return std::string{};
+    std::ifstream in(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), {});
+}
 // The full context of a version folder, from its own files: version.json
 // (identified versions), imported-version.json (versions of an import) or
 // the pipeline index header (every version).
 inline std::string VersionContext(const std::filesystem::path& directory) {
     const std::string id = VersionId(directory);
     if (id.empty()) return {};
-    const auto read = [](const std::filesystem::path& path, size_t limit) {
-        std::error_code error;
-        const uintmax_t size = std::filesystem::file_size(path, error);
-        if (error || size > limit) return std::string{};
-        std::ifstream in(path, std::ios::binary);
-        return std::string((std::istreambuf_iterator<char>(in)), {});
-    };
     std::string context;
     constexpr std::string_view field = "\"context\":\"";
     for (const char* name : {"version.json", "imported-version.json"}) {
-        const std::string json = read(directory / name, 16384);
+        const std::string json = ReadSmallFile(directory / name, 16384);
         if (const size_t at = json.find(field); at != std::string::npos) context = json.substr(at + field.size(), 64);
         if (ValidContext(context)) break;
     }

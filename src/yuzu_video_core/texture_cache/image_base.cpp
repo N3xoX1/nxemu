@@ -86,8 +86,8 @@ std::optional<SubresourceBase> ImageBase::TryFindBase(GPUVAddr other_addr) const
     }
     if (info.type != ImageType::e3D) {
         const auto [layer, mip_offset] = LayerMipOffset(diff, info.layer_stride);
-        const auto end = mip_level_offsets.begin() + info.resources.levels;
-        const auto it = std::find(mip_level_offsets.begin(), end, static_cast<u32>(mip_offset));
+        const std::array<u32, MAX_MIP_LEVELS>::const_iterator end = mip_level_offsets.begin() + info.resources.levels;
+        const std::array<u32, MAX_MIP_LEVELS>::const_iterator it = std::find(mip_level_offsets.begin(), end, static_cast<u32>(mip_offset));
         if (layer > info.resources.layers || it == end) {
             return std::nullopt;
         }
@@ -97,7 +97,7 @@ std::optional<SubresourceBase> ImageBase::TryFindBase(GPUVAddr other_addr) const
         };
     } else {
         // TODO: Consider using binary_search after a threshold
-        const auto it = std::ranges::find(slice_offsets, diff);
+        const boost::container::small_vector<u32, 16>::const_iterator it = std::ranges::find(slice_offsets, diff);
         if (it == slice_offsets.cend()) {
             return std::nullopt;
         }
@@ -106,7 +106,7 @@ std::optional<SubresourceBase> ImageBase::TryFindBase(GPUVAddr other_addr) const
 }
 
 ImageViewId ImageBase::FindView(const ImageViewInfo& view_info) const noexcept {
-    const auto it = std::ranges::find(image_view_infos, view_info);
+    const std::vector<ImageViewInfo>::const_iterator it = std::ranges::find(image_view_infos, view_info);
     if (it == image_view_infos.end()) {
         return ImageViewId{};
     }
@@ -156,7 +156,7 @@ void ImageBase::CheckAliasState() {
 }
 
 bool AddImageAlias(ImageBase& lhs, ImageBase& rhs, ImageId lhs_id, ImageId rhs_id) {
-    static constexpr auto OPTIONS = RelaxedOptions::Size | RelaxedOptions::Format;
+    static constexpr RelaxedOptions OPTIONS = RelaxedOptions::Size | RelaxedOptions::Format;
     ASSERT(lhs.info.type == rhs.info.type);
     std::optional<SubresourceBase> base;
     if (lhs.info.type == ImageType::Linear) {

@@ -54,7 +54,7 @@ public:
         if (addr >= AddressLimit || size > AddressLimit - addr) {
             return requested;
         }
-        const auto fallback = static_cast<CacheType>(unbounded.load(std::memory_order_acquire));
+        const CacheType fallback = static_cast<CacheType>(unbounded.load(std::memory_order_acquire));
         const u64 first = addr >> PageBits;
         const u64 last = (addr + size - 1) >> PageBits;
         for (size_t cache = 0; cache < Types.size(); ++cache) {

@@ -64,19 +64,20 @@ void NearestNeighborFast(std::span<const f32> input, std::span<f32> output, u32 
     }
 }
 
+std::array<f32, ir_components> BilinearSample(std::span<const f32> x0_y0, std::span<const f32> x1_y0,
+                                              std::span<const f32> x0_y1, std::span<const f32> x1_y1,
+                                              f32 weight_x, f32 weight_y) {
+    std::array<f32, ir_components> result{};
+    for (size_t i = 0; i < ir_components; i++) {
+        const f32 a = std::lerp(x0_y0[i], x1_y0[i], weight_x);
+        const f32 b = std::lerp(x0_y1[i], x1_y1[i], weight_x);
+        result[i] = std::lerp(a, b, weight_y);
+    }
+    return result;
+}
+
 void Bilinear(std::span<const f32> input, std::span<f32> output, size_t src_width,
               size_t src_height, size_t dst_width, size_t dst_height) {
-    const auto bilinear_sample = [](std::span<const f32> x0_y0, std::span<const f32> x1_y0,
-                                    std::span<const f32> x0_y1, std::span<const f32> x1_y1,
-                                    f32 weight_x, f32 weight_y) {
-        std::array<f32, ir_components> result{};
-        for (size_t i = 0; i < ir_components; i++) {
-            const f32 a = std::lerp(x0_y0[i], x1_y0[i], weight_x);
-            const f32 b = std::lerp(x0_y1[i], x1_y1[i], weight_x);
-            result[i] = std::lerp(a, b, weight_y);
-        }
-        return result;
-    };
     const f32 dx_du =
         dst_width > 1 ? static_cast<f32>(src_width - 1) / static_cast<f32>(dst_width - 1) : 0.f;
     const f32 dy_dv =
@@ -97,12 +98,12 @@ void Bilinear(std::span<const f32> input, std::span<f32> output, size_t src_widt
                 return std::span<const f32>(&input[read_from], ir_components);
             };
 
-            auto x0_y0 = read_src(x_low, y_low);
-            auto x1_y0 = read_src(x_high, y_low);
-            auto x0_y1 = read_src(x_low, y_high);
-            auto x1_y1 = read_src(x_high, y_high);
+            std::span<const f32> x0_y0 = read_src(x_low, y_low);
+            std::span<const f32> x1_y0 = read_src(x_high, y_low);
+            std::span<const f32> x0_y1 = read_src(x_low, y_high);
+            std::span<const f32> x1_y1 = read_src(x_high, y_high);
 
-            const auto result = bilinear_sample(x0_y0, x1_y0, x0_y1, x1_y1, weight_x, weight_y);
+            const std::array<f32, ir_components> result = BilinearSample(x0_y0, x1_y0, x0_y1, x1_y1, weight_x, weight_y);
 
             const size_t write_to = (y * dst_width + x) * ir_components;
 
@@ -125,6 +126,14 @@ void ProcessPitchLinear(std::span<const u8> input, std::span<u8> output, size_t 
     }
 }
 
+size_t SurfaceSize(const Fermi2D::Surface& surface, u32 bytes_per_pixel) {
+    if (surface.linear == Fermi2D::MemoryLayout::BlockLinear) {
+        return CalculateSize(true, bytes_per_pixel, surface.width, surface.height, surface.depth,
+                             surface.block_height, surface.block_depth);
+    }
+    return static_cast<size_t>(surface.pitch * surface.height);
+}
+
 } // namespace
 
 struct SoftwareBlitEngine::BlitEngineImpl {
@@ -145,22 +154,14 @@ SoftwareBlitEngine::~SoftwareBlitEngine() = default;
 
 bool SoftwareBlitEngine::Blit(Fermi2D::Surface& src, Fermi2D::Surface& dst,
                               Fermi2D::Config& config) {
-    const auto get_surface_size = [](Fermi2D::Surface& surface, u32 bytes_per_pixel) {
-        if (surface.linear == Fermi2D::MemoryLayout::BlockLinear) {
-            return CalculateSize(true, bytes_per_pixel, surface.width, surface.height,
-                                 surface.depth, surface.block_height, surface.block_depth);
-        }
-        return static_cast<size_t>(surface.pitch * surface.height);
-    };
-
     const u32 src_extent_x = config.src_x1 - config.src_x0;
     const u32 src_extent_y = config.src_y1 - config.src_y0;
 
     const u32 dst_extent_x = config.dst_x1 - config.dst_x0;
     const u32 dst_extent_y = config.dst_y1 - config.dst_y0;
-    const auto src_bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(src.format));
-    const auto dst_bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(dst.format));
-    const size_t src_size = get_surface_size(src, src_bytes_per_pixel);
+    const u32 src_bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(src.format));
+    const u32 dst_bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(dst.format));
+    const size_t src_size = SurfaceSize(src, src_bytes_per_pixel);
 
     Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::SafeRead> tmp_buffer(
         memory_manager, src.Address(), src_size, &impl->tmp_buffer);
@@ -179,7 +180,7 @@ bool SoftwareBlitEngine::Blit(Fermi2D::Surface& src, Fermi2D::Surface& dst,
     };
 
     const auto conversion_phase_ir = [&]() {
-        auto* input_converter = impl->converter_factory.GetFormatConverter(src.format);
+        Converter* input_converter = impl->converter_factory.GetFormatConverter(src.format);
         impl->intermediate_src.resize_destructive((src_copy_size / src_bytes_per_pixel) *
                                                   ir_components);
         impl->intermediate_dst.resize_destructive((dst_copy_size / dst_bytes_per_pixel) *
@@ -194,7 +195,7 @@ bool SoftwareBlitEngine::Blit(Fermi2D::Surface& src, Fermi2D::Surface& dst,
                      dst_extent_x, dst_extent_y);
         }
 
-        auto* output_converter = impl->converter_factory.GetFormatConverter(dst.format);
+        Converter* output_converter = impl->converter_factory.GetFormatConverter(dst.format);
         output_converter->ConvertFrom(impl->intermediate_dst, impl->dst_buffer);
     };
 
@@ -221,7 +222,7 @@ bool SoftwareBlitEngine::Blit(Fermi2D::Surface& src, Fermi2D::Surface& dst,
         impl->dst_buffer.swap(impl->src_buffer);
     }
 
-    const size_t dst_size = get_surface_size(dst, dst_bytes_per_pixel);
+    const size_t dst_size = SurfaceSize(dst, dst_bytes_per_pixel);
     Tegra::Memory::GpuGuestMemoryScoped<u8, 
         GuestMemoryFlags::SafeReadWrite>
         tmp_buffer2(memory_manager, dst.Address(), dst_size, &impl->tmp_buffer);

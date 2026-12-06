@@ -71,7 +71,7 @@ float TSCEntry::MaxAnisotropy() const noexcept {
                                 !is_bilinear_filter || depth_compare_enabled)) {
         return 1.0f;
     }
-    const auto anisotropic_settings = videoSettings.max_anisotropy;
+    const AnisotropyMode anisotropic_settings = videoSettings.max_anisotropy;
     s32 added_anisotropic{};
     if (anisotropic_settings == AnisotropyMode::Automatic) {
         added_anisotropic = videoSettings.resolution_info.up_scale >>
