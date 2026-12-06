@@ -15,16 +15,16 @@ constexpr u32 BlockHeight = 4;
 constexpr u32 BlockDepth = 0;
 constexpr u32 BppLog2 = 2;
 
-constexpr auto PixelFormat = Surface::PixelFormat::B8G8R8A8_UNORM;
+constexpr Surface::PixelFormat PixelFormat = Surface::PixelFormat::B8G8R8A8_UNORM;
 
-constexpr auto LinearWidth = Layout::ScreenUndocked::Width;
-constexpr auto LinearHeight = Layout::ScreenUndocked::Height;
-constexpr auto LinearDepth = 1U;
-constexpr auto BytesPerPixel = 4U;
+constexpr u32 LinearWidth = Layout::ScreenUndocked::Width;
+constexpr u32 LinearHeight = Layout::ScreenUndocked::Height;
+constexpr u32 LinearDepth = 1U;
+constexpr u32 BytesPerPixel = 4U;
 
-constexpr auto TiledWidth = LinearWidth;
-constexpr auto TiledHeight = Common::AlignUpLog2(LinearHeight, BlockHeight + BlockDepth + BppLog2);
-constexpr auto TiledSize = TiledWidth * TiledHeight * (1 << BppLog2);
+constexpr u32 TiledWidth = LinearWidth;
+constexpr u32 TiledHeight = Common::AlignUpLog2(LinearHeight, BlockHeight + BlockDepth + BppLog2);
+constexpr u32 TiledSize = TiledWidth * TiledHeight * (1 << BppLog2);
 
 constexpr Layout::FramebufferLayout Layout{
     .width = LinearWidth,

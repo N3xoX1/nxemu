@@ -43,7 +43,7 @@ void State::ProcessData(const u32* data, size_t num_data) {
     if (size == 0) {
         return;
     }
-    const auto* bytes = reinterpret_cast<const u8*>(data);
+    const u8* bytes = reinterpret_cast<const u8*>(data);
     if (write_offset == 0 && size == copy_size) {
         write_offset = copy_size;
         ProcessData(std::span{bytes, size});

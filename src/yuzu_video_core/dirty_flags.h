@@ -48,7 +48,7 @@ enum : u8 {
 template <typename Integer>
 void FillBlock(Tegra::Engines::Maxwell3D::DirtyState::Table& table, std::size_t begin,
                std::size_t num, Integer dirty_index) {
-    const auto it = std::begin(table) + begin;
+    const Tegra::Engines::Maxwell3D::DirtyState::Table::iterator it = std::begin(table) + begin;
     std::fill(it, it + num, static_cast<u8>(dirty_index));
 }
 

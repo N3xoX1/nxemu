@@ -155,7 +155,7 @@ public:
     }
 
     void FlushCachedWrites() noexcept {
-        for (auto id : cached_pages) {
+        for (u32 id : cached_pages) {
             top_tier[id]->FlushCachedWrites();
         }
         cached_pages.clear();
@@ -206,7 +206,7 @@ private:
         while (remaining_size > 0) {
             const std::size_t copy_amount{
                 std::min<std::size_t>(HIGHER_PAGE_SIZE - page_offset, remaining_size)};
-            auto* manager{top_tier[page_index]};
+            Manager* manager{top_tier[page_index]};
             if (manager) {
                 if constexpr (BOOL_BREAK) {
                     if (func(manager, page_offset, copy_amount)) {
@@ -243,7 +243,7 @@ private:
         while (remaining_size > 0) {
             const std::size_t copy_amount{
                 std::min<std::size_t>(HIGHER_PAGE_SIZE - page_offset, remaining_size)};
-            auto* manager{top_tier[page_index]};
+            Manager* manager{top_tier[page_index]};
             const auto execute = [&] {
                 auto [new_begin, new_end] = func(manager, page_offset, copy_amount);
                 if (new_begin != 0 || new_end != 0) {
@@ -277,7 +277,7 @@ private:
 
     Manager* GetNewManager(VAddr base_cpu_address) {
         const auto on_return = [&] {
-            auto* new_manager = free_managers.front();
+            Manager* new_manager = free_managers.front();
             new_manager->SetCpuAddress(base_cpu_address);
             free_managers.pop_front();
             return new_manager;
@@ -286,7 +286,7 @@ private:
             return on_return();
         }
         manager_pool.emplace_back();
-        auto& last_pool = manager_pool.back();
+        std::array<Manager, MANAGER_POOL_SIZE>& last_pool = manager_pool.back();
         for (size_t i = 0; i < MANAGER_POOL_SIZE; i++) {
             new (&last_pool[i]) Manager(0, *device_tracker, HIGHER_PAGE_SIZE);
             free_managers.push_back(&last_pool[i]);

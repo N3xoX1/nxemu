@@ -26,12 +26,12 @@ CDmaPusher::~CDmaPusher() = default;
 
 void CDmaPusher::ProcessEntries(ChCommandHeaderList&& entries)
 {
-    for (const auto& value : entries) 
+    for (const ChCommandHeader& value : entries) 
     {
         if (stop.stop_requested()) return;
         if (mask != 0)
         {
-            const auto lbs = static_cast<u32>(std::countr_zero(mask));
+            const u32 lbs = static_cast<u32>(std::countr_zero(mask));
             mask &= ~(1U << lbs);
             ExecuteCommand(offset + lbs, value.raw);
             continue;
@@ -43,7 +43,7 @@ void CDmaPusher::ProcessEntries(ChCommandHeaderList&& entries)
             }
             continue;
         }
-        const auto mode = value.submission_mode.Value();
+        const ChSubmissionMode mode = value.submission_mode.Value();
         switch (mode) {
         case ChSubmissionMode::SetClass: {
             mask = value.value & 0x3f;
@@ -84,8 +84,8 @@ void CDmaPusher::ExecuteCommand(u32 state_offset, u32 data)
         {
         case ThiMethod::IncSyncpt: {
             LOG_DEBUG(Service_NVDRV, "NVDEC Class IncSyncpt Method");
-            const auto syncpoint_id = static_cast<u32>(data & 0xFF);
-            const auto cond = static_cast<u32>((data >> 8) & 0xFF);
+            const u32 syncpoint_id = static_cast<u32>(data & 0xFF);
+            const u32 cond = static_cast<u32>((data >> 8) & 0xFF);
             if (cond == 0)
             {
                 sync_manager->Increment(syncpoint_id);
@@ -112,8 +112,8 @@ void CDmaPusher::ExecuteCommand(u32 state_offset, u32 data)
         switch (static_cast<ThiMethod>(state_offset)) {
         case ThiMethod::IncSyncpt: {
             LOG_DEBUG(Service_NVDRV, "VIC Class IncSyncpt Method");
-            const auto syncpoint_id = static_cast<u32>(data & 0xFF);
-            const auto cond = static_cast<u32>((data >> 8) & 0xFF);
+            const u32 syncpoint_id = static_cast<u32>(data & 0xFF);
+            const u32 cond = static_cast<u32>((data >> 8) & 0xFF);
             if (cond == 0)
             {
                 sync_manager->Increment(syncpoint_id);

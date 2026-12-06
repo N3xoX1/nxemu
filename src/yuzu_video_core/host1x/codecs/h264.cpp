@@ -38,7 +38,7 @@ std::span<const u8> H264::ComposeFrame(const Host1x::NvdecCommon::NvdecRegisters
     // Reject oversized metadata before multiplication, so guest values cannot
     // wrap into an apparently valid MediaCodec dimension.
     constexpr u32 MaxMacroblocks = 16384 / 16;
-    const auto& parameters = context.h264_parameter_set;
+    const H264::H264ParameterSet& parameters = context.h264_parameter_set;
     frame_width = parameters.pic_width_in_mbs <= MaxMacroblocks ? parameters.pic_width_in_mbs * 16 : 0;
     frame_height = parameters.frame_height_in_map_units <= MaxMacroblocks
                        ? parameters.frame_height_in_map_units * 16 : 0;
@@ -75,7 +75,7 @@ std::span<const u8> H264::ComposeFrame(const Host1x::NvdecCommon::NvdecRegisters
 
     writer.WriteUe(static_cast<u32>(context.h264_parameter_set.log2_max_frame_num_minus4.Value()));
 
-    const auto order_cnt_type =
+    const u32 order_cnt_type =
         static_cast<u32>(context.h264_parameter_set.pic_order_cnt_type.Value());
     writer.WriteUe(order_cnt_type);
     if (order_cnt_type == 0) {
@@ -92,7 +92,7 @@ std::span<const u8> H264::ComposeFrame(const Host1x::NvdecCommon::NvdecRegisters
                            (context.h264_parameter_set.frame_mbs_only_flag ? 1 : 2);
 
     // TODO (ameerj): Where do we get this number, it seems to be particular for each stream
-    const auto nvdec_decoding = videoSettings.nvdec_emulation;
+    const NvdecEmulation nvdec_decoding = videoSettings.nvdec_emulation;
     const bool uses_gpu_decoding = nvdec_decoding == NvdecEmulation::Gpu;
     const u32 max_num_ref_frames = uses_gpu_decoding ? 6u : 16u;
     writer.WriteUe(max_num_ref_frames);
@@ -162,7 +162,7 @@ std::span<const u8> H264::ComposeFrame(const Host1x::NvdecCommon::NvdecRegisters
 
     writer.End();
 
-    const auto& encoded_header = writer.GetByteArray();
+    const std::vector<u8>& encoded_header = writer.GetByteArray();
     frame.resize(encoded_header.size() + context.stream_len);
     std::memcpy(frame.data(), encoded_header.data(), encoded_header.size());
 

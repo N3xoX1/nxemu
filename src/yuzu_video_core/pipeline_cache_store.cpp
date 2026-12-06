@@ -56,7 +56,7 @@ u64 Get(std::string_view bytes, size_t offset, size_t size)
 }
 std::string Digest(std::string_view bytes)
 {
-    const auto digest = ShaderProfile::ResourceDigest(bytes);
+    const std::array<unsigned char, SHA256::DIGEST_SIZE> digest = ShaderProfile::ResourceDigest(bytes);
     return {reinterpret_cast<const char*>(digest.data()), digest.size()};
 }
 // A same-size rewrite can keep the old write time, which only moves once per
@@ -65,7 +65,7 @@ std::string Digest(std::string_view bytes)
 // parse still only happens when something changed.
 constexpr size_t TailBytes = 64 * 1024;
 std::string ReadTail(const std::filesystem::path& path, size_t size) {
-    const auto length = std::min(size, TailBytes);
+    const size_t length = std::min(size, TailBytes);
     if (!length) return {};
     std::string tail(length, '\0');
     std::ifstream in(path, std::ios::binary);
@@ -87,7 +87,7 @@ constexpr size_t ContextHeader = 8 + 64;
 std::filesystem::path ContextPath(const std::filesystem::path& cache, std::string_view context, bool create,
                                   bool generated = false) {
     Check(ShaderProfile::ValidContext(context));
-    const auto directory = create ? ShaderProfile::VersionDirectory(cache.parent_path(), context)
+    const std::filesystem::path directory = create ? ShaderProfile::VersionDirectory(cache.parent_path(), context)
                                   : ShaderProfile::FindVersionDirectory(cache.parent_path(), context);
     return directory.empty() ? std::filesystem::path{}
                              : directory / (cache.stem().string() + (generated ? ".generated.idx" : ".idx"));
@@ -97,7 +97,7 @@ std::filesystem::path ContextPath(const std::filesystem::path& cache, std::strin
 ContextIndex ParseContext(const std::filesystem::path& path, std::string_view context) {
     ContextIndex index;
     if (path.empty() || !std::filesystem::exists(path)) return index;
-    const auto size=std::filesystem::file_size(path);
+    const std::uintmax_t size=std::filesystem::file_size(path);
     index.modified=std::filesystem::last_write_time(path);
     Check(size<=ContextHeader+ShaderProfile::MaxVersionPipelines*64ULL);
     std::ifstream in(path,std::ios::binary);
@@ -106,7 +106,7 @@ ContextIndex ParseContext(const std::filesystem::path& path, std::string_view co
     index.valid_bytes=ContextHeader;
     std::string frame(64,'\0');
     while(in.read(frame.data(),64)) {
-        const auto id=frame.substr(0,32);
+        const std::string id=frame.substr(0,32);
         if(Digest(std::string(context)+id)!=frame.substr(32)) return index;
         index.ids.insert(id); index.valid_bytes+=64;
     }
@@ -129,7 +129,7 @@ std::map<std::filesystem::path, HeldContext> held_contexts;
 void AppendHeldContext(const std::filesystem::path& path, std::string_view context, const std::string& id) {
     const auto [held, fresh]=held_contexts.try_emplace(path);
     try {
-        auto& index=held->second.index;
+        ContextIndex& index=held->second.index;
         if(fresh) {
             index=ParseContext(path,context);
             // Before opening: the open denies writing to this process too.
@@ -139,7 +139,7 @@ void AppendHeldContext(const std::filesystem::path& path, std::string_view conte
         if(index.ids.contains(id)) return;
         Check(index.ids.size()<ShaderProfile::MaxVersionPipelines);
         if(!held->second.file.is_open()) OpenHeld(held->second.file,path);
-        const auto frame=(index.valid_bytes?std::string{}:"NXCTX002"+std::string(context))+id+Digest(std::string(context)+id);
+        const std::string frame=(index.valid_bytes?std::string{}:"NXCTX002"+std::string(context))+id+Digest(std::string(context)+id);
         held->second.file.write(frame.data(),frame.size());held->second.file.flush();Check(bool(held->second.file));
         index.valid_bytes+=frame.size();
         index.ids.insert(id);
@@ -147,12 +147,12 @@ void AppendHeldContext(const std::filesystem::path& path, std::string_view conte
 }
 void AppendContext(const std::filesystem::path& cache, std::string_view context, const std::string& id,
                    bool generated = false) {
-    const auto path=ContextPath(cache,context,true,generated);
+    const std::filesystem::path path=ContextPath(cache,context,true,generated);
     if(session_open) return AppendHeldContext(path,context,id);
     static std::filesystem::path active;
     static ContextIndex index;
-    const auto size=std::filesystem::exists(path)?std::filesystem::file_size(path):0;
-    const auto modified=size ? std::filesystem::last_write_time(path) : std::filesystem::file_time_type{};
+    const std::uintmax_t size=std::filesystem::exists(path)?std::filesystem::file_size(path):0;
+    const std::filesystem::file_time_type modified=size ? std::filesystem::last_write_time(path) : std::filesystem::file_time_type{};
     if(active!=path || index.valid_bytes!=size || index.modified!=modified || ReadTail(path,size)!=index.tail) {
         index=ParseContext(path,context); active=path;
         if(index.valid_bytes!=size) std::filesystem::resize_file(path,index.valid_bytes);
@@ -162,7 +162,7 @@ void AppendContext(const std::filesystem::path& cache, std::string_view context,
     Check(index.ids.size()<ShaderProfile::MaxVersionPipelines);
     try {
         std::ofstream out(path,std::ios::binary|std::ios::app);
-        const auto frame=(index.valid_bytes?std::string{}:"NXCTX002"+std::string(context))+id+Digest(std::string(context)+id);
+        const std::string frame=(index.valid_bytes?std::string{}:"NXCTX002"+std::string(context))+id+Digest(std::string(context)+id);
         out.write(frame.data(),frame.size());out.flush();out.close();Check(bool(out));
         index.valid_bytes+=frame.size();
         index.ids.insert(id);
@@ -195,7 +195,7 @@ void PutFrameHeader(std::string& out, unsigned char type, size_t length, std::st
 }
 void PutFrame(std::string& out, unsigned char type, std::string_view id, std::string_view data)
 {
-    const auto packed = ShaderProfile::PackFrame(data, type == BlockType ? BlockLevel : 1);
+    const std::string packed = ShaderProfile::PackFrame(data, type == BlockType ? BlockLevel : 1);
     const std::string_view stored = packed.empty() ? data : std::string_view(packed);
     PutFrameHeader(out, packed.empty() ? type : type | Packed, stored.size(), id);
     out += stored;
@@ -220,7 +220,7 @@ Index Parse(const std::filesystem::path & path, u32 abi, bool records, const Rea
 {
     Index index;
     if (!std::filesystem::exists(path)) return index;
-    const auto size = std::filesystem::file_size(path);
+    const std::uintmax_t size = std::filesystem::file_size(path);
     Check(size <= MaxFile);
     std::ifstream file(path, std::ios::binary);
     std::string header(16, '\0');
@@ -261,24 +261,24 @@ Index Parse(const std::filesystem::path & path, u32 abi, bool records, const Rea
         else if (type == 2)
         {
             if (data.size() < EnvHeader + 32) return false;
-            const auto found = index.code.find(data.substr(EnvHeader, 32));
+            const std::map<std::string, std::shared_ptr<const std::string>>::iterator found = index.code.find(data.substr(EnvHeader, 32));
             if (found == index.code.end() || Get(data, 0, 8) != index.code_sizes.at(found->first)) return false;
             if (!index.environments.contains(std::string(id)))
             {
-                const auto expanded = data.size() - 32;
+                const size_t expanded = data.size() - 32;
                 Check(expanded <= limits.index_bytes - table_bytes);
                 table_bytes += expanded;
                 if (collect && layout) layout->loose.push_back({type, cursor});
-                auto env = records ? SharedShaderBytes::FromStore(data,found->second) : SharedShaderBytes{};
+                SharedShaderBytes env = records ? SharedShaderBytes::FromStore(data,found->second) : SharedShaderBytes{};
                 index.environments.emplace(id, std::move(env));
             }
         }
         else
         {
             if (data.size() < 8) return false;
-            const auto count = static_cast<size_t>(Get(data, 0, 4));
+            const size_t count = static_cast<size_t>(Get(data, 0, 4));
             if (count < 1 || count > 6 || data.size() < 8 + 32 * count) return false;
-            const auto key_size = static_cast<size_t>(Get(data, 4 + 32 * count, 4));
+            const size_t key_size = static_cast<size_t>(Get(data, 4 + 32 * count, 4));
             if (key_size == 0 || key_size > 65536 || data.size() != 8 + 32 * count + key_size) return false;
             for (size_t i = 0; i < count; ++i)
                 if (!index.environments.contains(data.substr(4 + 32 * i, 32))) return false;
@@ -311,11 +311,11 @@ Index Parse(const std::filesystem::path & path, u32 abi, bool records, const Rea
         if (size - cursor < 37) break;
         file.read(frame_header.data(), frame_header.size());
         Check(bool(file));
-        const auto stored_type = static_cast<unsigned char>(frame_header[0]);
+        const unsigned char stored_type = static_cast<unsigned char>(frame_header[0]);
         const bool packed = (stored_type & Packed) != 0;
-        const auto type = static_cast<unsigned char>(stored_type & ~Packed);
-        const auto length = static_cast<size_t>(Get(frame_header, 1, 4));
-        const auto limit = type == BlockType ? MaxBlock : MaxFrame;
+        const unsigned char type = static_cast<unsigned char>(stored_type & ~Packed);
+        const size_t length = static_cast<size_t>(Get(frame_header, 1, 4));
+        const size_t limit = type == BlockType ? MaxBlock : MaxFrame;
         if (length > limit || type < 1 || type > BlockType || length > size - cursor - 37) break;
         const std::string_view id = std::string_view(frame_header).substr(5, 32);
         stored.resize(length);
@@ -342,8 +342,8 @@ Index Parse(const std::filesystem::path & path, u32 abi, bool records, const Rea
             bool whole = true;
             for (size_t at = 0; whole && at < data.size();)
             {
-                const auto inner = static_cast<unsigned char>(data[at]);
-                const auto inner_length = data.size() - at >= 37 ? static_cast<size_t>(Get(data, at + 1, 4)) : 0;
+                const unsigned char inner = static_cast<unsigned char>(data[at]);
+                const size_t inner_length = data.size() - at >= 37 ? static_cast<size_t>(Get(data, at + 1, 4)) : 0;
                 whole = data.size() - at >= 37 && inner >= 1 && inner <= 3 && inner_length <= MaxFrame &&
                         inner_length <= data.size() - at - 37;
                 frames.emplace_back(at, inner_length);
@@ -387,7 +387,7 @@ void CloseHeldStore() {
     held_store.clear();
     // Without the new write time the next append parses the whole store again.
     std::error_code error;
-    const auto modified = std::filesystem::last_write_time(held_store_path, error);
+    const std::filesystem::file_time_type modified = std::filesystem::last_write_time(held_store_path, error);
     if (!error && writer_path == held_store_path && writer.disk_size) writer.modified = modified;
     held_store_path.clear();
 }
@@ -401,8 +401,8 @@ void SyncWriter(const std::filesystem::path& path,u32 shader_abi) {
         writer = Writer{};
         writer_path = path;
     }
-    const auto size = std::filesystem::exists(path) ? std::filesystem::file_size(path) : 0;
-    const auto modified = size ? std::filesystem::last_write_time(path) : std::filesystem::file_time_type{};
+    const std::uintmax_t size = std::filesystem::exists(path) ? std::filesystem::file_size(path) : 0;
+    const std::filesystem::file_time_type modified = size ? std::filesystem::last_write_time(path) : std::filesystem::file_time_type{};
     if (!writer.disk_size || writer.disk_size != size || writer.modified != modified || writer.abi != shader_abi ||
         ReadTail(path, size) != writer.tail)
     {
@@ -414,7 +414,7 @@ void SyncWriter(const std::filesystem::path& path,u32 shader_abi) {
         {
             // Another storage or shader ABI: keep it aside once and start a new store,
             // as the legacy cache did, instead of failing every later append.
-            auto previous = path;
+            std::filesystem::path previous = path;
             previous += ".old";
             std::filesystem::rename(path, previous);
         }
@@ -429,7 +429,7 @@ void SyncWriter(const std::filesystem::path& path,u32 shader_abi) {
 std::vector<Record> Read(const std::filesystem::path & path, u32 shader_abi, const ReadLimits& limits,
                          std::set<std::string>* record_ids)
 {
-    auto parsed=Parse(path, shader_abi, true, limits);
+    Index parsed=Parse(path, shader_abi, true, limits);
     if(record_ids)*record_ids=std::move(parsed.pipelines);
     return std::move(parsed.records);
 }
@@ -446,23 +446,23 @@ void Append(const std::filesystem::path & path, u32 shader_abi, const Record & r
         if (!writer.index.valid_bytes) pending = Header(shader_abi);
         const auto frame = [&](unsigned char type, const std::string & data, auto & table) {
             Check(data.size() <= MaxFrame);
-            const auto id = Digest(std::string(1, static_cast<char>(type)) + data);
+            const std::string id = Digest(std::string(1, static_cast<char>(type)) + data);
             if (!table.contains(id)) PutFrame(pending, type, id, data);
             return id;
         };
         // Build all frames before touching the file; validate the complete environment layout first.
         std::string pipeline;
         Put(pipeline, record.environments.size(), 4);
-        for (const auto & env : record.environments)
+        for (const SharedShaderBytes & env : record.environments)
         {
             Check(env.size() >= EnvHeader);
-            const auto code_size = static_cast<size_t>(Get(env.substr(0,8), 0, 8));
+            const size_t code_size = static_cast<size_t>(Get(env.substr(0,8), 0, 8));
             Check(code_size && code_size % 8 == 0 && code_size <= 1024 * 1024 && code_size <= env.size() - EnvHeader);
-            const auto program=env.ProgramStorage();
+            const std::shared_ptr<const std::string> program=env.ProgramStorage();
             Check(!program || program->size()==code_size);
             const std::weak_ptr<const std::string> owner(program);
-            const auto known=program ? writer.shared_code_ids.find(owner) : writer.shared_code_ids.end();
-            const auto code_id = known!=writer.shared_code_ids.end() ? known->second :
+            const std::map<std::weak_ptr<const std::string>, std::string, std::owner_less<>>::iterator known=program ? writer.shared_code_ids.find(owner) : writer.shared_code_ids.end();
+            const std::string code_id = known!=writer.shared_code_ids.end() ? known->second :
                 frame(1, env.substr(EnvHeader, code_size), writer.index.code);
             if(program && known==writer.shared_code_ids.end()) {
                 if(writer.shared_code_ids.size()>=16384)writer.shared_code_ids.clear();
@@ -474,18 +474,18 @@ void Append(const std::filesystem::path & path, u32 shader_abi, const Record & r
                 writer.index.code.emplace(code_id, nullptr);
                 writer.index.code_sizes.emplace(code_id, code_size);
             }
-            const auto metadata = env.substr(0, EnvHeader) + code_id + env.substr(EnvHeader + code_size);
-            const auto env_id = frame(2, metadata, writer.index.environments);
+            const std::string metadata = env.substr(0, EnvHeader) + code_id + env.substr(EnvHeader + code_size);
+            const std::string env_id = frame(2, metadata, writer.index.environments);
             if (!writer.index.environments.contains(env_id))
             {
                 writer.index.environments.emplace(env_id, SharedShaderBytes{});
             }
             pipeline += env_id;
         }
-        const auto env_prefix_size = pipeline.size();
+        const size_t env_prefix_size = pipeline.size();
         Put(pipeline, record.key.size(), 4);
         pipeline += record.key;
-        const auto pipeline_id = frame(3, pipeline, writer.index.pipelines);
+        const std::string pipeline_id = frame(3, pipeline, writer.index.pipelines);
         if (writer.index.code.size()+writer.index.environments.size()+writer.index.pipelines.size()+1>ShaderProfile::MaxLocalCacheObjects ||
             writer.index.valid_bytes + pending.size() > MaxFile)
             throw std::runtime_error("Local shader cache reached its 1 GiB limit; new entries were not written");
@@ -543,7 +543,7 @@ bool AliasRecord(const std::filesystem::path& path, u32 shader_abi,
     std::scoped_lock lock(writer_mutex);
     Check(source_record_id.size() == 32 && !new_key.empty() && new_key.size() <= 65536);
     SyncWriter(path, shader_abi);
-    const auto found = writer.index.pipeline_envs.find(source_record_id);
+    const std::map<std::string, std::string>::iterator found = writer.index.pipeline_envs.find(source_record_id);
     if (found == writer.index.pipeline_envs.end()) {
         return false;
     }
@@ -553,7 +553,7 @@ bool AliasRecord(const std::filesystem::path& path, u32 shader_abi,
         Put(pipeline, new_key.size(), 4);
         pipeline.append(new_key.data(), new_key.size());
         Check(pipeline.size() <= MaxFrame);
-        const auto pipeline_id = Digest(std::string(1, static_cast<char>(3)) + pipeline);
+        const std::string pipeline_id = Digest(std::string(1, static_cast<char>(3)) + pipeline);
         if (!writer.index.pipelines.contains(pipeline_id)) {
             std::string pending;
             PutFrame(pending, 3, pipeline_id, pipeline);
@@ -606,7 +606,7 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
     // Most loads have nothing to regroup: frame headers alone tell, without
     // decompressing or digesting anything.
     const auto worth = [&] {
-        const auto size = std::filesystem::file_size(path);
+        const std::uintmax_t size = std::filesystem::file_size(path);
         std::ifstream in(path, std::ios::binary);
         std::string header(16, '\0');
         if (size < header.size() || !in.read(header.data(), header.size()) || header != Header(shader_abi)) return false;
@@ -614,7 +614,7 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
         std::string frame(37, '\0');
         for (u64 at = header.size(); size - at >= 37 && in.read(frame.data(), frame.size());)
         {
-            const auto length = Get(frame, 1, 4);
+            const u64 length = Get(frame, 1, 4);
             if (length > size - at - 37) break;
             if ((static_cast<unsigned char>(frame[0]) & ~Packed) != BlockType) loose += 37 + length;
             at += 37 + length;
@@ -626,13 +626,13 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
     Layout layout;
     bool foreign{};
     {
-        const auto index = Parse(path, shader_abi, false, {}, &foreign, &layout);
+        const Index index = Parse(path, shader_abi, false, {}, &foreign, &layout);
         if (foreign || !index.valid_bytes || layout.loose_bytes < min_loose_bytes) return false;
     } // Release the validation index before rewriting the cache.
     // Blocks are copied as they are. The other frames become new blocks, each
     // kind together (code, then environments, then pipelines: every frame still
     // follows what it names), which compresses about twice as well.
-    auto staging = path;
+    std::filesystem::path staging = path;
     staging += ".tmp";
     try
     {
@@ -650,7 +650,7 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
             in.seekg(static_cast<std::streamoff>(offset));
             for (size_t remaining = size; remaining;)
             {
-                const auto count = std::min(remaining, bytes.size());
+                const size_t count = std::min(remaining, bytes.size());
                 in.read(bytes.data(), static_cast<std::streamsize>(count));
                 Check(bool(in));
                 write(std::string_view(bytes).substr(0, count));
@@ -667,15 +667,15 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
             block.clear();
         };
         std::string header(37, '\0'), stored, data;
-        for (const auto & frame : layout.loose)
+        for (const Frame & frame : layout.loose)
         {
             // The first pass verified references and removed duplicates. Reread
             // only the selected frame and verify it again before writing it.
             in.seekg(static_cast<std::streamoff>(frame.offset));
             in.read(header.data(), header.size());
             Check(bool(in));
-            const auto type = static_cast<unsigned char>(header[0]);
-            const auto length = static_cast<size_t>(Get(header, 1, 4));
+            const unsigned char type = static_cast<unsigned char>(header[0]);
+            const size_t length = static_cast<size_t>(Get(header, 1, 4));
             Check((type & ~Packed) == frame.type && length <= MaxFrame);
             stored.resize(length);
             in.read(stored.data(), static_cast<std::streamsize>(length));
@@ -684,7 +684,7 @@ bool Compact(const std::filesystem::path& path, u32 shader_abi, size_t min_loose
                 Check(ShaderProfile::UnpackFrame(stored, MaxFrame, data));
             else
                 data = stored;
-            const auto id = std::string_view(header).substr(5, 32);
+            const std::string_view id = std::string_view(header).substr(5, 32);
             Check(Digest(std::string(1, static_cast<char>(frame.type)) + data) == id);
             PutFrameHeader(block, frame.type, data.size(), id);
             block += data;

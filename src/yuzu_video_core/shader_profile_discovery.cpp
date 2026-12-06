@@ -39,7 +39,7 @@ public:
     explicit IndexLock(const std::filesystem::path & index)
     {
         if (index.empty()) return;
-        auto path = index;
+        std::filesystem::path path = index;
         path += ".lock";
 #ifdef _WIN32
         handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -115,6 +115,7 @@ struct Storage
     virtual JsonValue Spans(u64 off, u64 length) = 0;
 };
 using Store = std::shared_ptr<Storage>;
+typedef std::map<unsigned, std::shared_ptr<const ZstdDictionary>> ZstdDictionaries;
 struct Physical final : Storage
 {
     std::string name;
@@ -165,29 +166,30 @@ struct NxView final : Storage
     {
         Check(!files.empty(), "The NX file does not hold this game");
         std::string strings;
-        for (const auto & file : files)
+        for (const NxGame::Nca & file : files)
             strings += file.name + '\0';
         while (strings.size() % 16) strings += '\0';
-        const auto put = [this](u64 value, size_t count) {
-            for (size_t i = 0; i < count; ++i) header += static_cast<char>((value >> (8 * i)) & 0xff);
-        };
         header = "PFS0";
-        put(files.size(), 4);
-        put(strings.size(), 4);
-        put(0, 4);
+        AppendHeader(files.size(), 4);
+        AppendHeader(strings.size(), 4);
+        AppendHeader(0, 4);
         u64 data{}, name_offset{};
-        for (const auto & file : files)
+        for (const NxGame::Nca & file : files)
         {
             starts.push_back(data);
-            put(data, 8);
-            put(file.size, 8);
-            put(name_offset, 4);
-            put(0, 4);
+            AppendHeader(data, 8);
+            AppendHeader(file.size, 8);
+            AppendHeader(name_offset, 4);
+            AppendHeader(0, 4);
             data += file.size;
             name_offset += file.name.size() + 1;
         }
         header += strings;
         size = header.size() + data;
+    }
+    void AppendHeader(u64 value, size_t count)
+    {
+        for (size_t i = 0; i < count; ++i) header += static_cast<char>((value >> (8 * i)) & 0xff);
     }
     std::string Read(u64 off, u64 length) override
     {
@@ -202,10 +204,10 @@ struct NxView final : Storage
         }
         while (done < length)
         {
-            const auto at = off + done - header.size();
-            const auto index = static_cast<size_t>(std::upper_bound(starts.begin(), starts.end(), at) - starts.begin() - 1);
-            const auto within = at - starts[index];
-            const auto count = std::min<u64>(length - done, files[index].size - within);
+            const u64 at = off + done - header.size();
+            const size_t index = static_cast<size_t>(std::upper_bound(starts.begin(), starts.end(), at) - starts.begin() - 1);
+            const u64 within = at - starts[index];
+            const u64 count = std::min<u64>(length - done, files[index].size - within);
             game->Read(files[index].file, within, std::span(bytes).subspan(static_cast<size_t>(done), static_cast<size_t>(count)));
             done += count;
         }
@@ -301,8 +303,8 @@ struct Indirect final : Storage
         Check(!entries.empty() && entries.front().virtual_offset == 0 && end > 0, "BKTR coverage");
         for (size_t i = 0; i < entries.size(); ++i)
         {
-            const auto & e = entries[i];
-            const auto stop = i + 1 < entries.size() ? entries[i + 1].virtual_offset : end;
+            const Entry & e = entries[i];
+            const u64 stop = i + 1 < entries.size() ? entries[i + 1].virtual_offset : end;
             Check(e.index < 2 && stop > e.virtual_offset, "BKTR entry order");
             Bounds(e.physical_offset, stop - e.virtual_offset, sources[e.index]->size);
         }
@@ -311,13 +313,13 @@ struct Indirect final : Storage
     void Chunks(u64 off, u64 length, F fn)
     {
         Bounds(off, length, size);
-        const auto stop = off + length;
+        const u64 stop = off + length;
         while (off < stop)
         {
-            auto it = std::upper_bound(entries.begin(), entries.end(), off, [](u64 n, const Entry & e) { return n < e.virtual_offset; });
+            std::vector<Entry>::iterator it = std::upper_bound(entries.begin(), entries.end(), off, [](u64 n, const Entry & e) { return n < e.virtual_offset; });
             Check(it != entries.begin(), "BKTR hole");
             --it;
-            const auto end = std::min(stop, it + 1 == entries.end() ? size : (it + 1)->virtual_offset);
+            const u64 end = std::min(stop, it + 1 == entries.end() ? size : (it + 1)->virtual_offset);
             fn(sources[it->index], it->physical_offset + off - it->virtual_offset, end - off);
             off = end;
         }
@@ -333,7 +335,7 @@ struct Indirect final : Storage
     JsonValue Spans(u64 off, u64 length) override
     {
         JsonValue result = Array();
-        Chunks(off, length, [&](Store s, u64 p, u64 n) {const auto spans=s->Spans(p,n);for(const auto& span:spans)result.Append(span); });
+        Chunks(off, length, [&](Store s, u64 p, u64 n) {const JsonValue spans=s->Spans(p,n);for(const JsonValue& span:spans)result.Append(span); });
         Check(result.size() <= 65536, "BKTR span limit");
         return result;
     }
@@ -346,7 +348,7 @@ struct File
 std::vector<File> Files(const std::vector<ContainerEntry>& entries)
 {
     std::vector<File> files;
-    for (const auto & entry : entries) files.push_back({entry.name, entry.offset, entry.size});
+    for (const ContainerEntry & entry : entries) files.push_back({entry.name, entry.offset, entry.size});
     return files;
 }
 std::vector<File> PartitionFiles(Store source)
@@ -360,11 +362,11 @@ std::vector<File> Pfs(Store source)
 std::string ProgramPart(Store source, u64 title)
 {
     std::string part;
-    for (const auto & nca : Pfs(source))
+    for (const File & nca : Pfs(source))
     {
         if (!nca.name.ends_with(".nca") || nca.size < 0xc00) continue;
-        const auto header = source->Read(nca.offset, 0xc00);
-        const auto program_title = Get(header, 0x210, 8);
+        const std::string header = source->Read(nca.offset, 0xc00);
+        const u64 program_title = Get(header, 0x210, 8);
         if (header.substr(0x200, 4) != "DNCA" || static_cast<unsigned char>(header[0x205]) != 0 ||
             (program_title & ~u64{0x800}) != (title & ~u64{0x800}) || Get(header, 0x218, 4) != 0) continue;
         // Patch NCAs can carry the base title ID. The indirect RomFS table,
@@ -391,11 +393,11 @@ std::vector<Section> Sections(const std::string & name, Store nca)
 {
     std::vector<Section> result;
     Bounds(0, 0xc00, nca->size);
-    const auto h = nca->Read(0x200, 0x200);
+    const std::string h = nca->Read(0x200, 0x200);
     Check(h.substr(0, 4) == "DNCA", "Offline export currently requires plaintext DNCA containers");
     for (u32 i = 0; i < 4; ++i)
     {
-        const auto first = Get(h, 0x40 + i * 16, 4), last = Get(h, 0x44 + i * 16, 4);
+        const u64 first = Get(h, 0x40 + i * 16, 4), last = Get(h, 0x44 + i * 16, 4);
         if (first == last) continue;
         Check(last > first, "NCA section order");
         Bounds(first * 512, (last - first) * 512, nca->size);
@@ -405,18 +407,18 @@ std::vector<Section> Sections(const std::string & name, Store nca)
 }
 Store DataLayer(const Section & s)
 {
-    const auto & h = s.header;
+    const std::string & h = s.header;
     u64 offset{}, size{};
     if (h[3] == 3)
     {
-        const auto layers = Get(h, 20, 4);
+        const u64 layers = Get(h, 20, 4);
         Check(layers >= 2 && layers <= 7, "IVFC levels");
         offset = Get(h, 24 + (layers - 2) * 24, 8);
         size = Get(h, 32 + (layers - 2) * 24, 8);
     }
     else if (h[3] == 2)
     {
-        const auto layers = Get(h, 44, 4);
+        const u64 layers = Get(h, 44, 4);
         Check(layers >= 1 && layers <= 5, "Hash levels");
         offset = Get(h, 48 + (layers - 1) * 16, 8);
         size = Get(h, 56 + (layers - 1) * 16, 8);
@@ -427,35 +429,35 @@ Store DataLayer(const Section & s)
 }
 Store Patched(const Section & base, const Section & patch)
 {
-    const auto & h = patch.header;
+    const std::string & h = patch.header;
     // Newer updates set a metadata hash (type 1) over the BKTR tables. The tables
     // and data are unchanged, and every program found is still verified.
     Check(h[2] == 0 && h[3] == 3 && h[5] <= 1 && Get(h, 0x150, 8) == 0 && Get(h, 0x180, 8) == 0, "Unsupported plaintext BKTR layer");
-    const auto off = Get(h, 0x100, 8), size = Get(h, 0x108, 8), count = Get(h, 0x118, 4);
+    const u64 off = Get(h, 0x100, 8), size = Get(h, 0x108, 8), count = Get(h, 0x118, 4);
     Check(h.substr(0x110, 4) == "BKTR" && Get(h, 0x114, 4) == 1 && count && count <= 10000000 && Get(h, 0x11c, 4) == 0, "BKTR header");
     constexpr u64 Node = 0x4000, Capacity = (Node - 16) / 20, PerNode = (Node - 16) / 8;
-    const auto sets = (count + Capacity - 1) / Capacity;
+    const u64 sets = (count + Capacity - 1) / Capacity;
     u64 l2{};
     if (sets > PerNode)
     {
-        const auto upper = (sets + PerNode - 1) / PerNode;
+        const u64 upper = (sets + PerNode - 1) / PerNode;
         Check(upper <= PerNode, "BKTR depth");
         l2 = (sets - (PerNode - (upper - 1)) + PerNode - 1) / PerNode;
     }
-    const auto nodes = (1 + l2) * Node;
+    const u64 nodes = (1 + l2) * Node;
     Check(nodes + sets * Node <= size, "BKTR table size");
-    const auto table = patch.storage->Read(off, nodes + sets * Node);
-    const auto end = Get(table, 8, 8);
+    const std::string table = patch.storage->Read(off, nodes + sets * Node);
+    const u64 end = Get(table, 8, 8);
     Check(Get(table, 0, 4) == 0 && Get(table, 4, 4) > 0 && Get(table, 4, 4) <= PerNode && end > 0, "BKTR root");
     std::vector<Entry> entries;
     u64 previous_end{};
     for (u64 leaf = 0; leaf < sets; ++leaf)
     {
-        const auto pos = nodes + leaf * Node, n = Get(table, pos + 4, 4), leaf_end = Get(table, pos + 8, 8);
+        const u64 pos = nodes + leaf * Node, n = Get(table, pos + 4, 4), leaf_end = Get(table, pos + 8, 8);
         Check(Get(table, pos, 4) == leaf && n > 0 && n <= Capacity && entries.size() + n <= count, "BKTR leaf");
         for (u64 j = 0; j < n; ++j)
         {
-            const auto at = pos + 16 + j * 20;
+            const u64 at = pos + 16 + j * 20;
             Entry entry{Get(table, at, 8), Get(table, at + 8, 8), static_cast<u32>(Get(table, at + 16, 4))};
             if (j == 0 && leaf) Check(entry.virtual_offset == previous_end, "BKTR leaf continuity");
             entries.push_back(entry);
@@ -464,14 +466,14 @@ Store Patched(const Section & base, const Section & patch)
         previous_end = leaf_end;
     }
     Check(entries.size() == count && previous_end == end, "BKTR count/end");
-    auto logical = std::make_shared<Indirect>(base.storage, std::make_shared<Slice>(patch.storage, 0, off), std::move(entries), end);
-    const auto layers = Get(h, 20, 4);
+    std::shared_ptr<Indirect> logical = std::make_shared<Indirect>(base.storage, std::make_shared<Slice>(patch.storage, 0, off), std::move(entries), end);
+    const u64 layers = Get(h, 20, 4);
     Check(layers >= 2 && layers <= 7, "BKTR IVFC levels");
     return std::make_shared<Slice>(logical, Get(h, 24 + (layers - 2) * 24, 8), Get(h, 32 + (layers - 2) * 24, 8));
 }
 std::vector<File> Romfs(Store storage)
 {
-    const auto header = storage->Read(0, 80);
+    const std::string header = storage->Read(0, 80);
     std::array<u64, 10> h;
     for (size_t i = 0; i < 10; ++i)
         h[i] = Get(header, i * 8, 8);
@@ -479,7 +481,7 @@ std::vector<File> Romfs(Store storage)
     for (size_t i : {1U, 3U, 5U, 7U})
         Bounds(h[i], h[i + 1], storage->size);
     Check(h[4] <= 128 * 1024 * 1024 && h[8] <= 128 * 1024 * 1024 && h[9] <= storage->size, "RomFS metadata limit");
-    const auto dirs = storage->Read(h[3], h[4]), files = storage->Read(h[7], h[8]);
+    const std::string dirs = storage->Read(h[3], h[4]), files = storage->Read(h[7], h[8]);
     std::set<u64> seen_dirs, seen_files;
     std::vector<std::pair<u64, std::string>> pending{{0, ""}};
     std::vector<File> result;
@@ -490,18 +492,18 @@ std::vector<File> Romfs(Store storage)
         if (offset == UINT32_MAX) continue;
         Check(seen_dirs.insert(offset).second, "RomFS directory cycle");
         Bounds(offset, 24, dirs.size());
-        const auto sibling = Get(dirs, offset + 4, 4), child = Get(dirs, offset + 8, 4), length = Get(dirs, offset + 20, 4);
+        const u64 sibling = Get(dirs, offset + 4, 4), child = Get(dirs, offset + 8, 4), length = Get(dirs, offset + 20, 4);
         Bounds(offset + 24, length, dirs.size());
-        const auto name = dirs.substr(offset + 24, length);
-        const auto path = parent + (parent.empty() || name.empty() ? "" : "/") + name;
+        const std::string name = dirs.substr(offset + 24, length);
+        const std::string path = parent + (parent.empty() || name.empty() ? "" : "/") + name;
         pending.emplace_back(sibling, parent);
         pending.emplace_back(child, path);
-        auto file = Get(dirs, offset + 12, 4);
+        u64 file = Get(dirs, offset + 12, 4);
         while (file != UINT32_MAX)
         {
             Check(seen_files.insert(file).second, "RomFS file cycle");
             Bounds(file, 32, files.size());
-            const auto following = Get(files, file + 4, 4), data = Get(files, file + 8, 8), size = Get(files, file + 16, 8), n = Get(files, file + 28, 4);
+            const u64 following = Get(files, file + 4, 4), data = Get(files, file + 8, 8), size = Get(files, file + 16, 8), n = Get(files, file + 28, 4);
             Bounds(file + 32, n, files.size());
             Check(data <= storage->size - h[9], "RomFS payload overflow");
             Bounds(h[9] + data, size, storage->size);
@@ -512,24 +514,25 @@ std::vector<File> Romfs(Store storage)
     }
     return result;
 }
+u64 SarcNumber(std::string_view bytes, bool little, size_t pos, size_t n)
+{
+    u64 value = Get(bytes, pos, n);
+    if (little) return value;
+    u64 swapped{};
+    for (size_t i = 0; i < n; ++i) swapped = (swapped << 8) | ((value >> (8 * i)) & 0xff);
+    return swapped;
+}
 // Member ranges of a SARC held in memory; empty when the bytes are not one.
 std::vector<std::pair<u64, u64>> SarcMembers(std::string_view data)
 {
     std::vector<std::pair<u64, u64>> members;
     if (data.size() < 0x20 || !data.starts_with("SARC") || data.substr(0x14, 4) != "SFAT") return members;
     const bool little = static_cast<unsigned char>(data[6]) == 0xff;
-    const auto number = [&](size_t pos, size_t n) {
-        u64 value = Get(data, pos, n);
-        if (little) return value;
-        u64 swapped{};
-        for (size_t i = 0; i < n; ++i) swapped = (swapped << 8) | ((value >> (8 * i)) & 0xff);
-        return swapped;
-    };
-    const auto start = number(12, 4), count = number(0x1a, 2);
+    const u64 start = SarcNumber(data, little, 12, 4), count = SarcNumber(data, little, 0x1a, 2);
     if (start > data.size() || 0x20 + count * 16 > data.size()) return members;
     for (u64 i = 0; i < count; ++i)
     {
-        const auto begin = number(0x20 + i * 16 + 8, 4), end = number(0x20 + i * 16 + 12, 4);
+        const u64 begin = SarcNumber(data, little, 0x20 + i * 16 + 8, 4), end = SarcNumber(data, little, 0x20 + i * 16 + 12, 4);
         if (begin <= end && end <= data.size() - start) members.emplace_back(start + begin, end - begin);
     }
     return members;
@@ -564,11 +567,11 @@ JsonValue ReadIndexFile(const std::filesystem::path & path)
             if (!UnpackFrame(bytes, MaxDiscoveryIndexJsonBytes, json)) return {};
             bytes = std::move(json);
         }
-        auto index = ParseMetadata(bytes, MaxDiscoveryIndexJsonBytes);
+        JsonValue index = ParseMetadata(bytes, MaxDiscoveryIndexJsonBytes);
         if (!index.isObject() || Num(index["version"]) != 1 || !index["references"].isObject()) return {};
         if (!index["checksum"].isNull())
         {
-            const auto checksum = index["checksum"].asString();
+            const std::string checksum = index["checksum"].asString();
             index.removeMember("checksum");
             if (checksum != ResourceSha256(Canonical(index))) return {};
             index["checksum"] = checksum;
@@ -584,7 +587,7 @@ JsonValue ReadIndexFile(const std::filesystem::path & path)
 JsonValue ReadDiscoveryIndex(const std::filesystem::path & path)
 {
     if (path.empty()) return {};
-    auto index = ReadIndexFile(CompressedIndex(path));
+    JsonValue index = ReadIndexFile(CompressedIndex(path));
     return index.isNull() ? ReadIndexFile(path) : index;
 }
 
@@ -593,18 +596,18 @@ bool SaveDiscoveryIndex(const std::filesystem::path & path, JsonValue & index)
     index.removeMember("checksum");
     // One serialization: "checksum" is spliced in front of the payload's members,
     // which is the JSON a reader verifies after removing it.
-    const auto payload = Canonical(index);
+    const std::string payload = Canonical(index);
     if (payload.size() > MaxDiscoveryIndexJsonBytes || payload.size() < 2 || payload.front() != '{') return false;
-    const auto checksum = ResourceSha256(payload);
+    const std::string checksum = ResourceSha256(payload);
     index["checksum"] = checksum;
     std::string json = "{\"checksum\":\"" + checksum + (payload.size() > 2 ? "\"," : "\"");
     json.append(payload, 1);
-    auto bytes = PackFrame(json, 3);
+    std::string bytes = PackFrame(json, 3);
     if (bytes.empty()) bytes = std::move(json);
     // Keep the last usable checkpoint if this one cannot be read back.
     if (bytes.size() > MaxDiscoveryIndexBytes) return false;
-    const auto target = CompressedIndex(path);
-    auto temp = target;
+    const std::filesystem::path target = CompressedIndex(path);
+    std::filesystem::path temp = target;
     temp += ".tmp";
     std::ofstream out(temp, std::ios::binary | std::ios::trunc);
     out.write(bytes.data(), bytes.size());
@@ -621,48 +624,98 @@ bool SaveDiscoveryIndex(const std::filesystem::path & path, JsonValue & index)
     std::filesystem::remove(path, ignored);
     return true;
 }
+// An .nx keeps several updates: the capture may have used an older one.
+bool SelectRecordedUpdate(ExportOptions & options, const std::string & base_part, const std::string & name)
+{
+    const std::filesystem::path path = Local(options.game_root, name);
+    std::vector<u32> versions{0};
+    if (IsNxName(name)) versions = NxGame(path).UpdateVersions(options.title_id);
+    for (const u32 version : versions)
+    {
+        const std::string part = ProgramPart(OpenContainer(path, name, options.title_id, version), options.title_id | 0x800);
+        if (!part.empty() && ContentContext(options.title_id, base_part, part) == options.context)
+        {
+            options.update = name;
+            options.nx_update_version = version;
+            return true;
+        }
+    }
+    return false;
+}
+std::string ReadVirtualFile(IVirtualFile & file)
+{
+    const uint64_t size = file.GetSize();
+    Check(size <= MaxDecodedResource, "Shader resource size limit");
+    std::string bytes(static_cast<size_t>(size), '\0');
+    Check(file.ReadBytes(reinterpret_cast<u8 *>(bytes.data()), size, 0) == size, "Cannot read shader resource");
+    return bytes;
+}
+// Where a resource's stored bytes are: one range of an NCA, or the
+// physical spans of a patched (logical) file with their digest.
+JsonValue StoredLocator(Store storage, u64 offset, u64 size, const std::string & raw, bool logical, const char * encoding)
+{
+    JsonValue locator;
+    const JsonValue spans = storage->Spans(offset, size);
+    if (!logical)
+    {
+        Check(spans.size() == 1, "Physical resource span count");
+        locator["encoding"] = encoding;
+        locator["file"] = spans[0]["file"];
+        locator["container_offset"] = spans[0]["offset"];
+        locator["container_size"] = Jnum(size);
+    }
+    else
+    {
+        locator["encoding"] = std::string("bktr-") + encoding;
+        locator["physical_spans"] = spans;
+        locator["resource_size"] = Jnum(raw.size());
+        locator["resource_sha256"] = ResourceSha256(raw);
+    }
+    return locator;
+}
+// Physical RomFS files searched as one resource: Yaz0 and zstd files.
+bool IsCompressedFile(Store layer, const File & file)
+{
+    if (file.size < 4) return false;
+    const std::string magic = layer->Read(file.offset, 4);
+    return magic == "Yaz0" || IsZstd(magic);
+}
+std::string HexBytes(std::string_view bytes)
+{
+    constexpr char hex[] = "0123456789abcdef";
+    std::string text;
+    for (const unsigned char b : bytes)
+    {
+        text += hex[b >> 4];
+        text += hex[b & 15];
+    }
+    return text;
+}
 } // namespace
 
 void ResolveRecordedSources(ExportOptions & options)
 {
     Check(ValidContext(options.context), "No identified shader capture. Play and stop this version before exporting.");
     Check(options.title_id && !options.base.empty(), "Missing game identity");
-    const auto base = OpenContainer(Local(options.game_root, options.base), options.base, options.title_id);
-    const auto base_part = ProgramPart(base, options.title_id);
+    const Store base = OpenContainer(Local(options.game_root, options.base), options.base, options.title_id);
+    const std::string base_part = ProgramPart(base, options.title_id);
     Check(!base_part.empty(), "Recorded base game is unavailable");
     options.update.clear();
     options.nx_update_version = 0;
     if (ContentContext(options.title_id, base_part, {}) == options.context) return;
-    // An .nx keeps several updates: the capture may have used an older one.
-    const auto matches_update = [&](const std::string & name) {
-        const auto path = Local(options.game_root, name);
-        std::vector<u32> versions{0};
-        if (IsNxName(name)) versions = NxGame(path).UpdateVersions(options.title_id);
-        for (const auto version : versions)
-        {
-            const auto part = ProgramPart(OpenContainer(path, name, options.title_id, version), options.title_id | 0x800);
-            if (!part.empty() && ContentContext(options.title_id, base_part, part) == options.context)
-            {
-                options.update = name;
-                options.nx_update_version = version;
-                return true;
-            }
-        }
-        return false;
-    };
-    if (matches_update(options.base)) return;
+    if (SelectRecordedUpdate(options, base_part, options.base)) return;
 
     std::vector<std::string> candidates;
     size_t entries{};
-    for (const auto & entry : std::filesystem::directory_iterator(options.game_root))
+    for (const std::filesystem::directory_entry & entry : std::filesystem::directory_iterator(options.game_root))
     {
         Check(++entries <= 65536, "Too many files in game resource directory");
         if (!entry.is_regular_file()) continue;
-        auto extension = entry.path().extension().string();
+        std::string extension = entry.path().extension().string();
         std::transform(extension.begin(), extension.end(), extension.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (extension != ".dnsp" && extension != ".nsp" && extension != ".dxci" && extension != ".xci" && extension != ".nx") continue;
-        const auto filename = entry.path().filename().u8string();
+        const std::u8string filename = entry.path().filename().u8string();
         candidates.emplace_back(filename.begin(), filename.end());
     }
     std::sort(candidates.begin(), candidates.end());
@@ -671,7 +724,7 @@ void ResolveRecordedSources(ExportOptions & options)
         if (options.progress) Check(options.progress("identify-content", i, candidates.size()), "Shader profile operation cancelled");
         try
         {
-            if (matches_update(candidates[i])) return;
+            if (SelectRecordedUpdate(options, base_part, candidates[i])) return;
         }
         catch (const std::exception &) { /* Unrelated/encrypted containers are not export sources. */ }
     }
@@ -698,31 +751,23 @@ ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, u64 title_id,
     const auto check_progress = [&](size_t done, size_t total) {
         Check(!progress || progress(done, total), "Shader profile operation cancelled");
     };
-    const auto read = [](IVirtualFile& file) {
-        const auto size = file.GetSize();
-        Check(size <= MaxDecodedResource, "Shader resource size limit");
-        std::string bytes(static_cast<size_t>(size), '\0');
-        Check(file.ReadBytes(reinterpret_cast<u8*>(bytes.data()), size, 0) == size,
-              "Cannot read shader resource");
-        return bytes;
-    };
-    for (auto* nca : {update.get(), base.get()}) {
+    for (IFileSysNCA* nca : {update.get(), base.get()}) {
         if (!nca || result.size() == missing.size() || scanned_bytes >= MaxSearchBytes) continue;
         InterfacePtr<IVirtualFile> image(nca->GetRomFS());
-        const auto root = InterfacePtr<IVirtualDirectory>(image && image->GetSize() ? image->ExtractRomFS() : nullptr);
+        const InterfacePtr<IVirtualDirectory> root(image && image->GetSize() ? image->ExtractRomFS() : nullptr);
         if (!root) continue;
 
-        std::map<unsigned, std::shared_ptr<const ZstdDictionary>> dictionaries;
+        ZstdDictionaries dictionaries;
         InterfacePtr<IVirtualFile> dictionary_pack(root->GetFileRelative("Pack/ZsDic.pack.zs"));
         if (dictionary_pack) {
             try {
-                const auto raw = read(*dictionary_pack);
-                const auto decoded = DecodeZstd(raw, ZstdFrameSize(raw, MaxDecodedResource));
+                const std::string raw = ReadVirtualFile(*dictionary_pack);
+                const std::string decoded = DecodeZstd(raw, ZstdFrameSize(raw, MaxDecodedResource));
                 for (const auto& [offset, size] : SarcMembers(decoded)) {
-                    const auto member = std::string_view(decoded).substr(offset, size);
+                    const std::string_view member = std::string_view(decoded).substr(offset, size);
                     if (member.size() < 4 || member.substr(0, 4) != std::string_view("\x37\xa4\x30\xec", 4))
                         continue;
-                    auto dictionary = std::make_shared<const ZstdDictionary>(member);
+                    std::shared_ptr<const ZstdDictionary> dictionary = std::make_shared<const ZstdDictionary>(member);
                     dictionaries.try_emplace(dictionary->Id(), std::move(dictionary));
                 }
             } catch (const std::runtime_error&) { /* Some games use no dictionary pack. */ }
@@ -738,7 +783,7 @@ ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, u64 title_id,
         size_t visited_files{};
         for (size_t index = 0; index < dirs.size() && visited_files < MaxFiles; ++index) {
             check_progress(0, 0);
-            auto& current = dirs[index];
+            Directory& current = dirs[index];
             if (!current.dir) continue;
             const bool shader = current.shader;
             InterfacePtr<IVirtualFileList> files(current.dir->GetFiles());
@@ -773,10 +818,10 @@ ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, u64 title_id,
         const auto add = [&](std::string_view data) {
             Harvest::Scan scan;
             Harvest::ScanBytes(data, scan);
-            for (const auto& program : scan.programs) {
+            for (const Harvest::Program& program : scan.programs) {
                 if (program.platform != Harvest::Switch1 || program.code.size() > ProfileLimits{}.code_bytes - matched_bytes)
                     continue;
-                auto id = ProgramIdentity(program.code);
+                std::string id = ProgramIdentity(program.code);
                 if (missing.contains(id) && !result.contains(id)) {
                     result.emplace(std::move(id), std::make_shared<const std::string>(program.code));
                     matched_bytes += program.code.size();
@@ -789,10 +834,10 @@ ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, u64 title_id,
             if (IsZstd(bytes) || bytes.starts_with("Yaz0")) {
                 std::string decoded;
                 if (IsZstd(bytes)) {
-                    const auto id = ZstdFrameDictionary(bytes);
-                    const auto dictionary = dictionaries.find(id);
+                    const unsigned id = ZstdFrameDictionary(bytes);
+                    const ZstdDictionaries::iterator dictionary = dictionaries.find(id);
                     if (id && dictionary == dictionaries.end()) return;
-                    const auto size = ZstdFrameSize(bytes, MaxDecodedResource);
+                    const size_t size = ZstdFrameSize(bytes, MaxDecodedResource);
                     if (depth && size > MaxDecodedResource - expanded_bytes) return;
                     decoded = DecodeZstd(bytes, size, id ? dictionary->second.get() : nullptr);
                 } else {
@@ -807,20 +852,20 @@ ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, u64 title_id,
             // The raw pass sees BNSH files already stored verbatim in a SARC.
             // Recurse only into members whose bytes still need decoding.
             for (const auto& [offset, size] : SarcMembers(bytes)) {
-                const auto member = bytes.substr(offset, size);
+                const std::string_view member = bytes.substr(offset, size);
                 if (IsZstd(member)) recurse(recurse, member, depth + 1);
             }
         };
         size_t done{};
         const size_t total = shader_files.size() + archives.size();
-        for (const auto* group : {&shader_files, &archives}) {
-            for (const auto& file : *group) {
+        for (const std::vector<InterfacePtr<IVirtualFile>>* group : {&shader_files, &archives}) {
+            for (const InterfacePtr<IVirtualFile>& file : *group) {
                 if (result.size() == missing.size() || scanned_bytes >= MaxSearchBytes) break;
                 check_progress(done++, total);
                 scanned_bytes += file->GetSize();
                 expanded_bytes = 0;
                 try {
-                    const auto bytes = read(*file);
+                    const std::string bytes = ReadVirtualFile(*file);
                     scan(scan, bytes, 0);
                 } catch (const std::runtime_error&) { /* Skip unreadable or unsupported resources. */ }
             }
@@ -834,7 +879,7 @@ void SeedDiscoveryIndex(const std::filesystem::path & path, const std::map<std::
 {
     if (references.empty()) return;
     IndexLock index_lock(path);
-    auto index = ReadDiscoveryIndex(path);
+    JsonValue index = ReadDiscoveryIndex(path);
     if (index.isNull())
     {
         index = JsonValue(JsonValueType::Object);
@@ -857,22 +902,22 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
     identity["title"] = Jnum(options.title_id);
     identity["containers"] = Array();
     identity["files"] = Array();
-    for (const auto & name : {options.base, options.update})
+    for (const std::string & name : {options.base, options.update})
         if (!name.empty() && !containers.contains(name))
         {
-            const auto path = Local(options.game_root, name);
-            const auto container = containers[name] = OpenContainer(path, name, options.title_id, options.nx_update_version);
+            const std::filesystem::path path = Local(options.game_root, name);
+            const Store container = containers[name] = OpenContainer(path, name, options.title_id, options.nx_update_version);
             JsonValue c;
             c["name"] = name;
             c["size"] = Jnum(container->size);
             c["mtime"] = FileTimestamp(std::filesystem::last_write_time(path));
             identity["containers"].Append(std::move(c));
-            for (const auto & file : Pfs(container))
+            for (const File & file : Pfs(container))
             {
                 if (!file.name.ends_with(".nca") || !ValidResourceName(file.name)) continue;
                 contents[name].push_back(file.name);
                 if (physical.contains(file.name)) continue;
-                const auto nca = physical[file.name] = std::make_shared<Content>(container, file.offset, file.size, file.name);
+                const Store nca = physical[file.name] = std::make_shared<Content>(container, file.offset, file.size, file.name);
                 JsonValue f;
                 f["name"] = file.name;
                 f["size"] = Jnum(nca->size);
@@ -886,7 +931,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
         std::array<std::string,2> parts;
         const std::array<std::string,2> names{options.base,options.update};
         for (size_t role=0;role<2;++role) if (!names[role].empty()) {
-            const auto storage=containers.at(names[role]);
+            const Store storage=containers.at(names[role]);
             parts[role]=ProgramPart(storage,options.title_id | (role?0x800:0));
             Check(!parts[role].empty(),"Selected source program content missing");
         }
@@ -898,7 +943,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
         targets.Append(digest);
     // The suffix is the scan revision: changing it rescans resources an older scan
     // completed (zstd files were searched compressed before -2), keeping verified locators.
-    const auto target_hash = ResourceSha256(Canonical(targets) + ":exact-2");
+    const std::string target_hash = ResourceSha256(Canonical(targets) + ":exact-2");
     JsonValue index;
     index["version"] = 1U;
     index["identity"] = identity;
@@ -907,20 +952,20 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
     index["completed"] = Array();
     std::set<std::string> completed;
     // A changed capture reuses verified locators but invalidates scan completion.
-    if (const auto saved = ReadDiscoveryIndex(options.index); !saved.isNull())
+    if (const JsonValue saved = ReadDiscoveryIndex(options.index); !saved.isNull())
     {
         index["references"] = saved["references"];
         if (!saved["checksum"].isNull() && Canonical(saved["identity"]) == Canonical(identity) && saved["target_hash"].asString() == target_hash)
-            for (const auto & id : saved["completed"])
+            for (const JsonValue & id : saved["completed"])
                 completed.insert(id.asString());
     }
     const auto progress = [&](const char * phase, u64 done, u64 total) {if(options.progress && !options.progress(phase,done,total))throw std::runtime_error("Shader profile operation cancelled"); };
     bool save_checkpoints = !options.index.empty();
-    auto last_save = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point last_save = std::chrono::steady_clock::now();
     const auto save = [&] {
         if (!save_checkpoints) return;
         index["completed"] = Array();
-        for (const auto & id : completed) index["completed"].Append(id);
+        for (const std::string & id : completed) index["completed"].Append(id);
         // The scan keeps its progress in memory when a checkpoint exceeds the disk limit.
         save_checkpoints = SaveDiscoveryIndex(options.index, index);
         last_save = std::chrono::steady_clock::now();
@@ -934,28 +979,28 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
     std::function<std::string(const JsonValue &, size_t)> read_reference;
     // A dictionary locator names bytes of a decoded zstd resource that has none of its own.
     const auto index_dictionary = [&](const JsonValue & d) -> const ZstdDictionary * {
-        auto & loaded = index_dictionaries[Canonical(d)];
+        std::shared_ptr<const ZstdDictionary> & loaded = index_dictionaries[Canonical(d)];
         if (!loaded)
         {
             Check(d.isObject() && !d.isMember("dictionary") && d["encoding"].asString().ends_with("zstd"), "Index dictionary");
-            const auto source = read_reference(d, 0);
-            const auto offset = Num(d["offset"]), size = Num(d["size"]);
+            const std::string source = read_reference(d, 0);
+            const u64 offset = Num(d["offset"]), size = Num(d["size"]);
             Bounds(offset, size, source.size());
-            const auto bytes = std::string_view(source).substr(offset, size);
+            const std::string_view bytes = std::string_view(source).substr(offset, size);
             Check(ResourceSha256(bytes) == d["sha256"].asString(), "Index dictionary changed");
             loaded = std::make_shared<const ZstdDictionary>(bytes);
         }
         return loaded.get();
     };
     read_reference = [&](const JsonValue & ref, size_t prefix) {
-        const auto kind = ref["encoding"].asString();
+        const std::string kind = ref["encoding"].asString();
         std::string raw;
         if (kind == "raw") return physical.at(ref["file"].asString())->Read(Num(ref["offset"]), Num(ref["size"]));
         if (kind == "bktr-raw" || kind == "bktr-yaz0" || kind == "bktr-zstd")
         {
-            const auto expected = Num(ref["resource_size"]);
+            const u64 expected = Num(ref["resource_size"]);
             Check(expected <= MaxDecodedResource && ref["physical_spans"].size() <= 65536, "Index resource bounds");
-            for (const auto & span : ref["physical_spans"])
+            for (const JsonValue & span : ref["physical_spans"])
             {
                 Check(Num(span["size"]) <= expected - raw.size(), "Index span bounds");
                 raw += physical.at(span["file"].asString())->Read(Num(span["offset"]), Num(span["size"]));
@@ -970,7 +1015,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
         if (kind == "nso-lz4")
         {
             Check(ResourceSha256(raw) == ref["container_sha256"].asString(), "Index NSO changed");
-            auto decoded = DecodeLz4(raw, Num(ref["decoded_size"]));
+            std::string decoded = DecodeLz4(raw, Num(ref["decoded_size"]));
             Check(ResourceSha256(decoded) == ref["segment_sha256"].asString(), "Index NSO segment changed");
             return decoded;
         }
@@ -982,10 +1027,10 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
     for (const auto & [h, code] : codes)
         if (index["references"].isMember(h.c_str()))
         {
-            auto descriptor = index["references"][h];
+            JsonValue descriptor = index["references"][h];
             const std::set<std::string> allowed{"encoding", "file", "offset", "size", "container_offset", "container_size", "decoded_size", "container_sha256", "segment_sha256", "physical_spans", "resource_size", "resource_sha256", "dictionary"};
             bool valid = descriptor.isObject();
-            for (const auto & field : descriptor.GetMemberNames())
+            for (const std::string & field : descriptor.GetMemberNames())
                 valid &= allowed.contains(field);
             if (!valid)
             {
@@ -1006,21 +1051,21 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
         try
         {
             size_t prefix{};
-            for (const auto & h : hashes)
+            for (const std::string & h : hashes)
             {
-                const auto & r = index["references"][h];
+                const JsonValue & r = index["references"][h];
                 if (r["encoding"].asString() == "raw") continue;
-                const auto offset = Num(r["offset"]), size = Num(r["size"]);
+                const u64 offset = Num(r["offset"]), size = Num(r["size"]);
                 Bounds(offset, size, MaxDecodedResource);
                 prefix = std::max(prefix, static_cast<size_t>(offset + size));
             }
-            const auto & first = index["references"][hashes.front()];
-            const auto decoded = read_reference(first, prefix);
-            for (const auto & h : hashes)
+            const JsonValue & first = index["references"][hashes.front()];
+            const std::string decoded = read_reference(first, prefix);
+            for (const std::string & h : hashes)
             {
-                const auto & ref = index["references"][h];
-                const auto offset = ref["encoding"].asString() == "raw" ? 0 : Num(ref["offset"]);
-                const auto size = Num(ref["size"]);
+                const JsonValue & ref = index["references"][h];
+                const u64 offset = ref["encoding"].asString() == "raw" ? 0 : Num(ref["offset"]);
+                const u64 size = Num(ref["size"]);
                 Check(size == codes.at(h).size(), "Index shader size");
                 Bounds(offset, size, decoded.size());
                 if (std::string_view(decoded).substr(offset, size) == std::string_view(codes.at(h)).substr(0, size))
@@ -1037,7 +1082,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
         }
         catch (const std::exception &)
         {
-            for (const auto & h : hashes)
+            for (const std::string & h : hashes)
                 index["references"].removeMember(h.c_str());
             completed.clear();
         }
@@ -1077,24 +1122,24 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
             std::array<size_t, 1024> hits;
             while (resume < data.size())
             {
-                const auto count = search->Scan({reinterpret_cast<const unsigned char *>(data.data()), data.size()}, resume, hits);
+                const size_t count = search->Scan({reinterpret_cast<const unsigned char *>(data.data()), data.size()}, resume, hits);
                 for (size_t i = 0; i < count; ++i)
                 {
-                    const auto pos = hits[i];
-                    for (const auto & h : by_prefix.at(data.substr(pos, 16)))
+                    const size_t pos = hits[i];
+                    for (const std::string & h : by_prefix.at(data.substr(pos, 16)))
                         if (profile["shaders"][h]["references"].empty())
                         {
-                            const auto & code = codes.at(h);
+                            const std::string & code = codes.at(h);
                             if (code.size() <= data.size() - pos && data.compare(pos, code.size(), code) == 0)
                                 bind(h, pos + base, locator, code.size());
                         }
                 }
             }
         }
-        for (const auto & h : short_codes)
+        for (const std::string & h : short_codes)
             if (profile["shaders"][h]["references"].empty())
             {
-                const auto pos = data.find(codes.at(h));
+                const size_t pos = data.find(codes.at(h));
                 if (pos != std::string::npos) bind(h, pos + base, locator, codes.at(h).size());
             }
     };
@@ -1105,25 +1150,25 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
         for (const auto & [h, code] : codes)
             overlap = std::max(overlap, code.size() - 1);
         std::vector<std::string> scanned;
-        for (const auto & container : {options.base, options.update})
-            for (const auto & name : contents[container])
+        for (const std::string & container : {options.base, options.update})
+            for (const std::string & name : contents[container])
             {
                 if (std::find(scanned.begin(), scanned.end(), name) != scanned.end()) continue;
                 scanned.push_back(name);
-                auto storage = physical.at(name);
+                Store storage = physical.at(name);
                 std::string tail;
                 constexpr u64 Chunk = 32 * 1024 * 1024;
                 for (u64 off = 0; off < storage->size; off += Chunk)
                 {
                     progress("raw", off, storage->size);
-                    const auto n = std::min(Chunk, storage->size - off);
-                    const auto id = "raw:" + name + ":" + std::to_string(off) + ":" + std::to_string(n);
+                    const u64 n = std::min(Chunk, storage->size - off);
+                    const std::string id = "raw:" + name + ":" + std::to_string(off) + ":" + std::to_string(n);
                     if (completed.contains(id))
                     {
                         tail = storage->Read(off + n - std::min<u64>(overlap, n), std::min<u64>(overlap, n));
                         continue;
                     }
-                    auto data = tail + storage->Read(off, n);
+                    std::string data = tail + storage->Read(off, n);
                     JsonValue locator;
                     locator["encoding"] = "raw";
                     locator["file"] = name;
@@ -1140,31 +1185,9 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
             }
         std::map<std::string, std::vector<Section>> sections;
         for (const auto & [container, names] : contents)
-            for (const auto & name : names)
-                for (auto & section : Sections(name, physical.at(name)))
+            for (const std::string & name : names)
+                for (Section & section : Sections(name, physical.at(name)))
                     sections[container].push_back(std::move(section));
-        // Where a resource's stored bytes are: one range of an NCA, or the
-        // physical spans of a patched (logical) file with their digest.
-        const auto stored = [&](Store storage, u64 offset, u64 size, const std::string & raw, bool logical, const char * encoding) {
-            JsonValue locator;
-            const auto spans = storage->Spans(offset, size);
-            if (!logical)
-            {
-                Check(spans.size() == 1, "Physical resource span count");
-                locator["encoding"] = encoding;
-                locator["file"] = spans[0]["file"];
-                locator["container_offset"] = spans[0]["offset"];
-                locator["container_size"] = Jnum(size);
-            }
-            else
-            {
-                locator["encoding"] = std::string("bktr-") + encoding;
-                locator["physical_spans"] = spans;
-                locator["resource_size"] = Jnum(raw.size());
-                locator["resource_sha256"] = ResourceSha256(raw);
-            }
-            return locator;
-        };
         // Zstd dictionaries of the RomFS being searched, by ID: the members of its
         // dictionary packs (TotK's Pack/ZsDic.pack.zs), with locators to them.
         struct Dictionary
@@ -1175,28 +1198,28 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
         std::map<unsigned, Dictionary> dictionaries;
         const auto load_dictionaries = [&](Store storage, const std::vector<File> & files, bool logical) {
             dictionaries.clear();
-            for (const auto & file : files)
+            for (const File & file : files)
             {
                 if (!file.name.ends_with("ZsDic.pack.zs") || file.size > MaxDecodedResource) continue;
                 try
                 {
-                    const auto raw = storage->Read(file.offset, file.size);
+                    const std::string raw = storage->Read(file.offset, file.size);
                     if (!IsZstd(raw) || ZstdFrameDictionary(raw)) continue;
-                    const auto size = ZstdFrameSize(raw, MaxDecodedResource);
-                    const auto pack = DecodeZstd(raw, size);
-                    auto source = stored(storage, file.offset, file.size, raw, logical, "zstd");
+                    const size_t size = ZstdFrameSize(raw, MaxDecodedResource);
+                    const std::string pack = DecodeZstd(raw, size);
+                    JsonValue source = StoredLocator(storage, file.offset, file.size, raw, logical, "zstd");
                     source["decoded_size"] = Jnum(size);
                     for (const auto & [offset, length] : SarcMembers(pack))
                     {
-                        const auto bytes = std::string_view(pack).substr(offset, length);
+                        const std::string_view bytes = std::string_view(pack).substr(offset, length);
                         std::shared_ptr<const ZstdDictionary> value;
                         try { value = std::make_shared<const ZstdDictionary>(bytes); }
                         catch (const std::exception &) { continue; }
-                        auto locator = source;
+                        JsonValue locator = source;
                         locator["offset"] = Jnum(offset);
                         locator["size"] = Jnum(length);
                         locator["sha256"] = ResourceSha256(bytes);
-                        const auto id = value->Id();
+                        const unsigned id = value->Id();
                         dictionaries.try_emplace(id, Dictionary{std::move(locator), std::move(value)});
                     }
                 }
@@ -1208,7 +1231,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
             if (completed.contains(id)) return;
             progress("resources", report.searched_resources, 0);
             Check(size <= MaxDecodedResource, "Resource decode limit");
-            auto raw = storage->Read(offset, size);
+            std::string raw = storage->Read(offset, size);
             const bool compressed = raw.starts_with("Yaz0");
             std::string decoded;
             JsonValue locator;
@@ -1217,12 +1240,12 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
                 // Not one frame, or a dictionary this RomFS lacks: the file cannot be located.
                 try
                 {
-                    const auto dictionary = ZstdFrameDictionary(raw);
-                    const auto found = dictionaries.find(dictionary);
+                    const unsigned dictionary = ZstdFrameDictionary(raw);
+                    const std::map<unsigned, Dictionary>::iterator found = dictionaries.find(dictionary);
                     if (dictionary && found == dictionaries.end()) throw std::runtime_error("Unknown zstd dictionary");
-                    const auto decoded_size = ZstdFrameSize(raw, MaxDecodedResource);
+                    const size_t decoded_size = ZstdFrameSize(raw, MaxDecodedResource);
                     decoded = DecodeZstd(raw, decoded_size, dictionary ? found->second.value.get() : nullptr);
-                    locator = stored(storage, offset, size, raw, logical, "zstd");
+                    locator = StoredLocator(storage, offset, size, raw, logical, "zstd");
                     locator["decoded_size"] = Jnum(decoded_size);
                     if (dictionary) locator["dictionary"] = found->second.locator;
                 }
@@ -1237,7 +1260,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
                 // A physical raw file is searched in place, never as a resource.
                 Check(compressed || logical, "Physical raw resource");
                 decoded = compressed ? DecodeYaz0(raw) : raw;
-                locator = stored(storage, offset, size, raw, logical, compressed ? "yaz0" : "raw");
+                locator = StoredLocator(storage, offset, size, raw, logical, compressed ? "yaz0" : "raw");
             }
             report.decoded_bytes += decoded.size();
             ++report.searched_resources;
@@ -1253,22 +1276,15 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
             try
             {
                 if (file.size < 0x20) return;
-                const auto header = storage->Read(file.offset, 0x20);
+                const std::string header = storage->Read(file.offset, 0x20);
                 if (!header.starts_with("SARC") || header.substr(0x14, 4) != "SFAT") return;
                 const bool little = static_cast<unsigned char>(header[6]) == 0xff;
-                const auto number = [&](std::string_view bytes, size_t pos, size_t n) {
-                    u64 value = Get(bytes, pos, n);
-                    if (little) return value;
-                    u64 swapped{};
-                    for (size_t i = 0; i < n; ++i) swapped = (swapped << 8) | ((value >> (8 * i)) & 0xff);
-                    return swapped;
-                };
-                const auto data = number(header, 12, 4), count = number(header, 0x1a, 2);
+                const u64 data = SarcNumber(header, little, 12, 4), count = SarcNumber(header, little, 0x1a, 2);
                 if (data > file.size || 0x20 + count * 16 > file.size) return;
-                const auto nodes = storage->Read(file.offset + 0x20, count * 16);
+                const std::string nodes = storage->Read(file.offset + 0x20, count * 16);
                 for (u64 i = 0; i < count; ++i)
                 {
-                    const auto start = number(nodes, i * 16 + 8, 4), end = number(nodes, i * 16 + 12, 4);
+                    const u64 start = SarcNumber(nodes, little, i * 16 + 8, 4), end = SarcNumber(nodes, little, i * 16 + 12, 4);
                     if (start > end || end > file.size - data || end - start < 16) continue;
                     if (storage->Read(file.offset + data + start, 4) == "Yaz0") entries.emplace_back(file.offset + data + start, end - start);
                 }
@@ -1280,41 +1296,35 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
             for (size_t i = 0; i < entries.size() && !done(); ++i)
                 resource(storage, entries[i].first, entries[i].second, id + ":" + std::to_string(i), logical);
         };
-        // Physical RomFS files searched as one resource: Yaz0 and zstd files.
-        const auto compressed = [](Store layer, const File & file) {
-            if (file.size < 4) return false;
-            const auto magic = layer->Read(file.offset, 4);
-            return magic == "Yaz0" || IsZstd(magic);
-        };
-        for (const auto & name : {options.base, options.update})
+        for (const std::string & name : {options.base, options.update})
             if (!name.empty())
-                for (const auto & section : sections[name])
+                for (const Section & section : sections[name])
                 {
                     if (Get(section.header, 0x108, 8)) continue;
-                    auto layer = DataLayer(section);
+                    Store layer = DataLayer(section);
                     if (!layer) continue;
                     if (section.header[2] == 1)
-                        for (const auto & file : Pfs(layer))
+                        for (const File & file : Pfs(layer))
                         {
                             if (file.size < 256) continue;
-                            const auto header = layer->Read(file.offset, 256);
+                            const std::string header = layer->Read(file.offset, 256);
                             if (!header.starts_with("NSO0")) continue;
-                            const auto flags = Get(header, 12, 4);
+                            const u64 flags = Get(header, 12, 4);
                             Check(!(flags & 128), "ZBIC NSO not supported");
                             for (unsigned segment = 0; segment < 3; ++segment)
                             {
-                                const auto source = Get(header, 16 + segment * 16, 4), size = Get(header, 24 + segment * 16, 4);
+                                const u64 source = Get(header, 16 + segment * 16, 4), size = Get(header, 24 + segment * 16, 4);
                                 const bool compressed = (flags & (1 << segment)) != 0;
-                                const auto stored = compressed ? Get(header, 96 + segment * 4, 4) : size;
+                                const u64 stored = compressed ? Get(header, 96 + segment * 4, 4) : size;
                                 Bounds(source, stored, file.size);
                                 Check(size <= MaxDecodedResource, "NSO segment size");
-                                const auto raw = layer->Read(file.offset + source, stored);
-                                auto decoded = compressed ? DecodeLz4(raw, size) : raw;
-                                const auto hash = ResourceSha256(decoded);
-                                if (flags & (1 << (segment + 3))) Check(hash == [&] {std::string s;constexpr char hex[]="0123456789abcdef";for(unsigned i=0;i<32;++i){const auto b=static_cast<unsigned char>(header[160+segment*32+i]);s+=hex[b>>4];s+=hex[b&15];}return s; }(), "NSO segment hash");
+                                const std::string raw = layer->Read(file.offset + source, stored);
+                                std::string decoded = compressed ? DecodeLz4(raw, size) : raw;
+                                const std::string hash = ResourceSha256(decoded);
+                                if (flags & (1 << (segment + 3))) Check(hash == HexBytes(std::string_view(header).substr(160 + segment * 32, 32)), "NSO segment hash");
                                 if (compressed)
                                 {
-                                    const auto spans = layer->Spans(file.offset + source, stored);
+                                    const JsonValue spans = layer->Spans(file.offset + source, stored);
                                     Check(spans.size() == 1, "NSO physical span count");
                                     JsonValue locator;
                                     locator["encoding"] = "nso-lz4";
@@ -1335,12 +1345,12 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
                         }
                     else if (options.update.empty() && section.header[2] == 0)
                     {
-                        const auto files = Romfs(layer);
+                        const std::vector<File> files = Romfs(layer);
                         load_dictionaries(layer, files, false);
-                        for (const auto & file : files)
+                        for (const File & file : files)
                         {
-                            const auto id = "physical:" + name + ":" + section.name + ":" + file.name;
-                            if (compressed(layer, file)) resource(layer, file.offset, file.size, id, false);
+                            const std::string id = "physical:" + name + ":" + section.name + ":" + file.name;
+                            if (IsCompressedFile(layer, file)) resource(layer, file.offset, file.size, id, false);
                             else archive(layer, file, id, false);
                             if (done())
                             {
@@ -1351,23 +1361,23 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
                     }
                 }
         if (!options.update.empty())
-            for (const auto & patch : sections[options.update])
+            for (const Section & patch : sections[options.update])
                 if (patch.type == 0 && patch.header[2] == 0 && Get(patch.header, 0x108, 8))
                 {
                     const Section * base = nullptr;
-                    for (const auto & candidate : sections[options.base])
+                    for (const Section & candidate : sections[options.base])
                         if (candidate.type == patch.type && candidate.index == patch.index && candidate.content_index == patch.content_index && candidate.title == (patch.title & ~u64{0x800}) && !Get(candidate.header, 0x108, 8))
                         {
                             Check(!base, "Ambiguous BKTR base");
                             base = &candidate;
                         }
                     Check(base, "BKTR base content missing");
-                    auto storage = Patched(*base, patch);
-                    const auto files = Romfs(storage);
+                    Store storage = Patched(*base, patch);
+                    const std::vector<File> files = Romfs(storage);
                     load_dictionaries(storage, files, true);
-                    for (const auto & file : files)
+                    for (const File & file : files)
                     {
-                        const auto id = "logical:" + patch.name + ":" + std::to_string(patch.index) + ":" + file.name;
+                        const std::string id = "logical:" + patch.name + ":" + std::to_string(patch.index) + ":" + file.name;
                         resource(storage, file.offset, file.size, id, true);
                         if (!done()) archive(storage, file, id, true);
                         if (done())
@@ -1379,17 +1389,17 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
                 }
         // Exact-match fallback for obsolete physical resources retained in a capture.
         if (!options.update.empty())
-            for (const auto & name : {options.base, options.update})
-                for (const auto & section : sections[name])
+            for (const std::string & name : {options.base, options.update})
+                for (const Section & section : sections[name])
                     if (section.header[2] == 0 && !Get(section.header, 0x108, 8))
-                        if (auto layer = DataLayer(section))
+                        if (Store layer = DataLayer(section))
                         {
-                            const auto files = Romfs(layer);
+                            const std::vector<File> files = Romfs(layer);
                             load_dictionaries(layer, files, false);
-                            for (const auto & file : files)
+                            for (const File & file : files)
                             {
-                                const auto id = "physical:" + name + ":" + section.name + ":" + file.name;
-                                if (compressed(layer, file)) resource(layer, file.offset, file.size, id, false);
+                                const std::string id = "physical:" + name + ":" + section.name + ":" + file.name;
+                                if (IsCompressedFile(layer, file)) resource(layer, file.offset, file.size, id, false);
                                 else archive(layer, file, id, false);
                                 if (done())
                                 {
@@ -1411,7 +1421,7 @@ void Discover(const ExportOptions & options, JsonValue & profile, const std::map
         }
         throw;
     }
-    for (const auto & h : profile["shaders"].GetMemberNames())
+    for (const std::string & h : profile["shaders"].GetMemberNames())
         report.missing += profile["shaders"][h]["references"].empty();
 }
 HarvestReport HarvestPrograms(const ExportOptions & options, const std::function<void(std::string_view, const std::string &)> & leaf)
@@ -1419,11 +1429,11 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
     HarvestReport report;
     std::map<std::string, Store> containers, physical;
     std::map<std::string, std::vector<std::string>> contents;
-    for (const auto & name : {options.base, options.update})
+    for (const std::string & name : {options.base, options.update})
         if (!name.empty() && !containers.contains(name))
         {
-            const auto container = containers[name] = OpenContainer(Local(options.game_root, name), name, options.title_id, options.nx_update_version);
-            for (const auto & file : Pfs(container))
+            const Store container = containers[name] = OpenContainer(Local(options.game_root, name), name, options.title_id, options.nx_update_version);
+            for (const File & file : Pfs(container))
             {
                 if (!file.name.ends_with(".nca") || !ValidResourceName(file.name)) continue;
                 contents[name].push_back(file.name);
@@ -1432,8 +1442,8 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
         }
     std::map<std::string, std::vector<Section>> sections;
     for (const auto & [container, names] : contents)
-        for (const auto & name : names)
-            for (auto & section : Sections(name, physical.at(name)))
+        for (const std::string & name : names)
+            for (Section & section : Sections(name, physical.at(name)))
                 sections[container].push_back(std::move(section));
 
     const auto note = [&](const std::string & error) {
@@ -1446,39 +1456,39 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
         report.containers += scan.containers;
         report.occurrences += scan.programs.size();
         report.by_content += scan.by_content;
-        for (const auto & error : scan.errors) note(origin + ": " + error);
+        for (const std::string & error : scan.errors) note(origin + ": " + error);
         std::vector<std::string> keys;
-        for (const auto & program : scan.programs)
+        for (const Harvest::Program & program : scan.programs)
         {
             const std::string code(program.code), control(program.control);
-            auto key = program.platform == Harvest::Switch1 ? ProgramKey(code) : "nx2:" + ResourceSha256(control + code);
+            std::string key = program.platform == Harvest::Switch1 ? ProgramKey(code) : "nx2:" + ResourceSha256(control + code);
             report.programs.try_emplace(key, HarvestedProgram{code, control, origin, std::string(program.constants), program.platform,
                                                               program.stage});
             keys.push_back(std::move(key));
         }
-        for (const auto & group : scan.groups)
+        for (const std::vector<u32> & group : scan.groups)
         {
             std::vector<std::string> members;
-            for (const auto index : group) members.push_back(keys[index]);
+            for (const u32 index : group) members.push_back(keys[index]);
             report.groups.insert(std::move(members));
         }
     };
     // The game's zstd dictionaries (Pack/ZsDic.pack.zs members), by ID.
-    std::map<unsigned, std::shared_ptr<const ZstdDictionary>> dictionaries;
+    ZstdDictionaries dictionaries;
     const auto load_dictionaries = [&](Store storage, const std::vector<File> & files) {
         dictionaries.clear();
-        for (const auto & file : files)
+        for (const File & file : files)
         {
             if (!file.name.ends_with("ZsDic.pack.zs") || file.size > MaxDecodedResource) continue;
             try
             {
-                const auto raw = storage->Read(file.offset, file.size);
-                const auto pack = DecodeZstd(raw, ZstdFrameSize(raw, MaxDecodedResource));
+                const std::string raw = storage->Read(file.offset, file.size);
+                const std::string pack = DecodeZstd(raw, ZstdFrameSize(raw, MaxDecodedResource));
                 for (const auto & [offset, length] : SarcMembers(pack))
                     try
                     {
-                        auto value = std::make_shared<const ZstdDictionary>(std::string_view(pack).substr(offset, length));
-                        const auto id = value->Id();
+                        std::shared_ptr<const ZstdDictionary> value = std::make_shared<const ZstdDictionary>(std::string_view(pack).substr(offset, length));
+                        const unsigned id = value->Id();
                         dictionaries.try_emplace(id, std::move(value));
                     }
                     catch (const std::exception &) {}
@@ -1497,8 +1507,8 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
                 inner = DecodeYaz0(data);
             else if (IsZstd(data))
             {
-                const auto id = ZstdFrameDictionary(data);
-                const auto found = dictionaries.find(id);
+                const unsigned id = ZstdFrameDictionary(data);
+                const ZstdDictionaries::iterator found = dictionaries.find(id);
                 if (id && found == dictionaries.end()) throw std::runtime_error("unknown zstd dictionary");
                 inner = DecodeZstd(data, ZstdFrameSize(data, MaxDecodedResource), id ? found->second.get() : nullptr);
             }
@@ -1514,7 +1524,7 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
             walk(inner, origin, depth + 1);
             return;
         }
-        const auto members = SarcMembers(data);
+        const std::vector<std::pair<u64, u64>> members = SarcMembers(data);
         if (!members.empty())
         {
             for (size_t i = 0; i < members.size(); ++i)
@@ -1524,15 +1534,15 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
         add(data, origin);
     };
     const auto romfs = [&](Store storage, const std::string & label) {
-        const auto files = Romfs(storage);
+        const std::vector<File> files = Romfs(storage);
         load_dictionaries(storage, files);
         for (size_t i = 0; i < files.size(); ++i)
         {
-            const auto & file = files[i];
+            const File & file = files[i];
             if (options.progress) options.progress("harvest", i, files.size());
             ++report.files;
             report.read_bytes += file.size;
-            const auto origin = label + ":" + file.name;
+            const std::string origin = label + ":" + file.name;
             if (file.size <= MaxDecodedResource)
             {
                 walk(storage->Read(file.offset, file.size), origin, 0);
@@ -1545,21 +1555,21 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
         }
     };
     const auto executables = [&](const Section & section) {
-        auto layer = DataLayer(section);
+        Store layer = DataLayer(section);
         if (!layer) return;
-        for (const auto & file : Pfs(layer))
+        for (const File & file : Pfs(layer))
         {
             if (file.size < 256) continue;
-            const auto header = layer->Read(file.offset, 256);
+            const std::string header = layer->Read(file.offset, 256);
             if (!header.starts_with("NSO0")) continue;
-            const auto flags = Get(header, 12, 4);
+            const u64 flags = Get(header, 12, 4);
             for (unsigned segment = 0; segment < 3; ++segment)
             {
-                const auto source = Get(header, 16 + segment * 16, 4), size = Get(header, 24 + segment * 16, 4);
+                const u64 source = Get(header, 16 + segment * 16, 4), size = Get(header, 24 + segment * 16, 4);
                 const bool compressed = ((flags >> segment) & 1) != 0;
-                const auto stored = compressed ? Get(header, 96 + segment * 4, 4) : size;
+                const u64 stored = compressed ? Get(header, 96 + segment * 4, 4) : size;
                 if (source > file.size || stored > file.size - source || size > MaxDecodedResource) continue;
-                const auto raw = layer->Read(file.offset + source, stored);
+                const std::string raw = layer->Read(file.offset + source, stored);
                 add(compressed ? DecodeLz4(raw, size) : raw, section.name + ":" + file.name);
             }
         }
@@ -1568,14 +1578,14 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
     const auto has_executables = [&](const std::string & name) {
         return std::ranges::any_of(sections[name], [](const Section & s) { return s.header[2] == 1 && !Get(s.header, 0x108, 8); });
     };
-    const auto & running = !options.update.empty() && has_executables(options.update) ? options.update : options.base;
-    for (const auto & section : sections[running])
+    const std::string & running = !options.update.empty() && has_executables(options.update) ? options.update : options.base;
+    for (const Section & section : sections[running])
         if (section.header[2] == 1 && !Get(section.header, 0x108, 8)) executables(section);
     // Its RomFS (program content only, not icons or manuals): each base RomFS through the update's
     // BKTR patch of it, as it is when the update does not patch it, and any full RomFS the update brings.
     const auto patch_of = [&](const Section & base) -> const Section * {
         if (options.update.empty()) return nullptr;
-        for (const auto & patch : sections[options.update])
+        for (const Section & patch : sections[options.update])
             if (patch.type == 0 && patch.header[2] == 0 && Get(patch.header, 0x108, 8) && base.type == patch.type &&
                 base.index == patch.index && base.content_index == patch.content_index && base.title == (patch.title & ~u64{0x800}))
                 return &patch;
@@ -1588,24 +1598,24 @@ HarvestReport HarvestPrograms(const ExportOptions & options, const std::function
                });
     };
     std::set<const Section *> patched;
-    for (const auto & section : sections[options.base])
+    for (const Section & section : sections[options.base])
         if (section.type == 0 && section.header[2] == 0 && !Get(section.header, 0x108, 8))
         {
-            if (const auto patch = patch_of(section))
+            if (const Section * patch = patch_of(section))
             {
                 patched.insert(patch);
                 romfs(Patched(section, *patch), patch->name);
             }
             else if (!replaced(section))
-                if (auto layer = DataLayer(section)) romfs(layer, section.name);
+                if (Store layer = DataLayer(section)) romfs(layer, section.name);
         }
     if (!options.update.empty())
-        for (const auto & section : sections[options.update])
+        for (const Section & section : sections[options.update])
         {
             if (section.type != 0 || section.header[2] != 0) continue;
             if (!Get(section.header, 0x108, 8))
             {
-                if (auto layer = DataLayer(section)) romfs(layer, section.name);
+                if (Store layer = DataLayer(section)) romfs(layer, section.name);
             }
             else if (!patched.contains(&section))
                 note(section.name + ": BKTR base content missing");

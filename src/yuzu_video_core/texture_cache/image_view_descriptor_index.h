@@ -38,7 +38,7 @@ public:
 
     [[nodiscard]] bool HasDenseViews(std::span<const ViewId> views) const {
         for (const ViewId view : views) {
-            if (const auto it = refs.find(view); it != refs.end() && it->second.dense) {
+            if (const typename std::unordered_map<ViewId, Entry>::const_iterator it = refs.find(view); it != refs.end() && it->second.dense) {
                 return true;
             }
         }
@@ -48,7 +48,7 @@ public:
     [[nodiscard]] size_t CountReferences(std::span<const ViewId> views) const {
         size_t count = 0;
         for (const ViewId view : views) {
-            if (const auto it = refs.find(view); it != refs.end()) {
+            if (const typename std::unordered_map<ViewId, Entry>::const_iterator it = refs.find(view); it != refs.end()) {
                 count += it->second.references.size();
             }
         }
@@ -64,7 +64,7 @@ public:
     template <class RemoveEntry>
     void Invalidate(std::span<const ViewId> removed, RemoveEntry&& remove_entry) {
         for (const ViewId view : removed) {
-            const auto it = refs.find(view);
+            const typename std::unordered_map<ViewId, Entry>::iterator it = refs.find(view);
             if (it == refs.end()) {
                 continue;
             }
@@ -78,14 +78,14 @@ public:
     template <class ChannelEntries>
     void ForgetChannel(size_t channel, const ChannelEntries& entries) {
         for (const auto& [descriptor, view] : entries) {
-            const auto it = refs.find(view);
+            const typename std::unordered_map<ViewId, Entry>::iterator it = refs.find(view);
             if (it == refs.end()) {
                 continue;
             }
             if (it->second.dense) {
                 continue;
             }
-            auto& values = it->second.references;
+            boost::container::small_vector<std::pair<size_t, Descriptor>, 2>& values = it->second.references;
             values.erase(std::remove_if(values.begin(), values.end(), [&](const auto& value) {
                              return value.first == channel && value.second == descriptor;
                          }), values.end());

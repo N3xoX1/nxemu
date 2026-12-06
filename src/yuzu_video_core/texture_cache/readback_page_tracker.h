@@ -45,20 +45,20 @@ public:
     void MarkSynchronized(u64 address, u64 size) {
         if (size == 0) return;
         const u64 stamp = ++serial;
-        for (auto it = pages.lower_bound(address & ~(PAGE_SIZE - 1));
+        for (std::map<u64, Page>::iterator it = pages.lower_bound(address & ~(PAGE_SIZE - 1));
              it != pages.end() && it->first < address + size; ++it) {
             const u64 lo = std::max(address, it->first) - it->first;
             const u64 hi = std::min(address + size, it->first + PAGE_SIZE) - it->first;
             std::vector<Version> next;
-            for (const auto& span : it->second.versions) {
+            for (const Version& span : it->second.versions) {
                 if (span.end <= lo || span.begin >= hi) { next.push_back(span); continue; }
                 if (span.begin < lo) next.push_back({span.begin, lo, span.serial});
                 next.push_back({std::max(span.begin, lo), std::min(span.end, hi), stamp});
                 if (span.end > hi) next.push_back({hi, span.end, span.serial});
             }
             // Bound metadata to actual byte boundaries, not the number of readbacks.
-            auto out = next.begin();
-            for (auto in = next.begin(); in != next.end(); ++in) {
+            std::vector<Version>::iterator out = next.begin();
+            for (std::vector<Version>::iterator in = next.begin(); in != next.end(); ++in) {
                 if (out != next.begin() && (out - 1)->serial == in->serial) {
                     (out - 1)->end = in->end;
                 } else *out++ = *in;
@@ -70,8 +70,8 @@ public:
 
     void Forget(u64 address, u64 size) {
         if (size == 0) return;
-        auto first = pages.lower_bound(address & ~(PAGE_SIZE - 1));
-        auto last = pages.lower_bound(address + size);
+        std::map<u64, Page>::iterator first = pages.lower_bound(address & ~(PAGE_SIZE - 1));
+        std::map<u64, Page>::iterator last = pages.lower_bound(address + size);
         pages.erase(first, last);
     }
 
@@ -84,12 +84,12 @@ public:
             if (begin < run_end) publish(begin - address, run_end - begin);
             begin = run_end = 0;
         };
-        for (auto it = pages.lower_bound(address & ~(PAGE_SIZE - 1));
+        for (std::map<u64, Page>::const_iterator it = pages.lower_bound(address & ~(PAGE_SIZE - 1));
              it != pages.end() && it->first < end; ++it) {
             // An old copy cannot initialize a new observation or overwrite bytes
             // updated by a later synchronous copy, even through a partial-page alias.
             if (it->second.observed > snapshot_serial) { flush(); continue; }
-            for (const auto& span : it->second.versions) {
+            for (const Version& span : it->second.versions) {
                 if (span.serial > snapshot_serial) { flush(); continue; }
                 const u64 lo = std::max(address, it->first + span.begin);
                 const u64 hi = std::min(end, it->first + span.end);

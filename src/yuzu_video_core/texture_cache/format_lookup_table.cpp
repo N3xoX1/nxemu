@@ -16,11 +16,11 @@ using VideoCore::Surface::PixelFormat;
 
 namespace {
 
-constexpr auto SNORM = ComponentType::SNORM;
-constexpr auto UNORM = ComponentType::UNORM;
-constexpr auto SINT = ComponentType::SINT;
-constexpr auto UINT = ComponentType::UINT;
-constexpr auto FLOAT = ComponentType::FLOAT;
+constexpr ComponentType SNORM = ComponentType::SNORM;
+constexpr ComponentType UNORM = ComponentType::UNORM;
+constexpr ComponentType SINT = ComponentType::SINT;
+constexpr ComponentType UINT = ComponentType::UINT;
+constexpr ComponentType FLOAT = ComponentType::FLOAT;
 constexpr bool LINEAR = false;
 constexpr bool SRGB = true;
 
@@ -45,8 +45,9 @@ struct Entry {
     bool srgb;
     PixelFormat pixel_format;
 };
+using EntryTable = std::array<Entry, 101>;
 // Every texture descriptor format the renderer supports and its pixel format.
-constexpr std::array<Entry, 101> Table{{
+constexpr EntryTable Table{{
     {TextureFormat::A8B8G8R8, UNORM, UNORM, UNORM, UNORM, LINEAR, PixelFormat::A8B8G8R8_UNORM},
     {TextureFormat::A8B8G8R8, SNORM, SNORM, SNORM, SNORM, LINEAR, PixelFormat::A8B8G8R8_SNORM},
     {TextureFormat::A8B8G8R8, UINT, UINT, UINT, UINT, LINEAR, PixelFormat::A8B8G8R8_UINT},
@@ -154,8 +155,8 @@ constexpr u32 Hash(const Entry& entry) {
     return Hash(entry.format, entry.red, entry.green, entry.blue, entry.alpha, entry.srgb);
 }
 
-constexpr auto SortedTable = [] {
-    auto sorted = Table;
+constexpr EntryTable SortedTable = [] {
+    EntryTable sorted = Table;
     std::ranges::sort(sorted, {}, [](const Entry& entry) { return Hash(entry); });
     return sorted;
 }();
@@ -167,7 +168,7 @@ static_assert(std::ranges::adjacent_find(SortedTable, {}, [](const Entry& entry)
 std::optional<PixelFormat> FindPixelFormat(TextureFormat format, ComponentType red, ComponentType green,
                                            ComponentType blue, ComponentType alpha, bool is_srgb) noexcept {
     const u32 hash = Hash(format, red, green, blue, alpha, is_srgb);
-    const auto it = std::ranges::lower_bound(SortedTable, hash, {}, [](const Entry& entry) { return Hash(entry); });
+    const EntryTable::const_iterator it = std::ranges::lower_bound(SortedTable, hash, {}, [](const Entry& entry) { return Hash(entry); });
     if (it != SortedTable.end() && Hash(*it) == hash) {
         return it->pixel_format;
     }
@@ -177,7 +178,7 @@ std::optional<PixelFormat> FindPixelFormat(TextureFormat format, ComponentType r
 PixelFormat PixelFormatFromTextureInfo(TextureFormat format, ComponentType red, ComponentType green,
                                        ComponentType blue, ComponentType alpha,
                                        bool is_srgb) noexcept {
-    if (const auto pixel_format = FindPixelFormat(format, red, green, blue, alpha, is_srgb)) {
+    if (const std::optional<PixelFormat> pixel_format = FindPixelFormat(format, red, green, blue, alpha, is_srgb)) {
         return *pixel_format;
     }
     UNIMPLEMENTED_MSG("texture format={} srgb={} components={{{} {} {} {}}}",
@@ -188,7 +189,7 @@ PixelFormat PixelFormatFromTextureInfo(TextureFormat format, ComponentType red, 
 
 std::optional<TextureDescriptorFormat> TextureDescriptorFromPixelFormat(PixelFormat pixel_format) noexcept {
     // Table order: the first descriptor of a pixel format is its canonical one.
-    for (const auto& entry : Table) {
+    for (const Entry& entry : Table) {
         if (entry.pixel_format == pixel_format) {
             return TextureDescriptorFormat{entry.format, entry.red, entry.green, entry.blue, entry.alpha,
                                            entry.srgb};

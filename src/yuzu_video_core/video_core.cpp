@@ -41,7 +41,7 @@ const char * RendererName(RendererBackend backend)
 
 std::unique_ptr<VideoCore::RendererBase> CreateRenderer(Tegra::Host1x::Host1x & host1x, Core::Frontend::EmuWindow & emu_window, Tegra::GPU & gpu, std::unique_ptr<Core::Frontend::GraphicsContext> context, Vulkan::Display * display)
 {
-    auto & device_memory = host1x.MemoryManager();
+    Tegra::MaxwellDeviceMemoryManager & device_memory = host1x.MemoryManager();
     const RendererBackend backend = videoSettings.renderer_backend;
     active_renderer_name.store(RendererName(backend));
 
@@ -88,14 +88,14 @@ std::unique_ptr<Tegra::GPU> CreateGPU(ISystemModules & modules, Core::Frontend::
 {
     Settings::UpdateRescalingInfo();
 
-    const auto nvdec_value = videoSettings.nvdec_emulation;
+    const NvdecEmulation nvdec_value = videoSettings.nvdec_emulation;
     const bool use_nvdec = nvdec_value != NvdecEmulation::Off;
     const bool use_async = videoSettings.use_asynchronous_gpu_emulation;
-    auto gpu = std::make_unique<Tegra::GPU>(modules, host1x, use_async, use_nvdec);
-    auto context = emu_window.CreateSharedContext();
-    auto scope = context->Acquire();
+    std::unique_ptr<Tegra::GPU> gpu = std::make_unique<Tegra::GPU>(modules, host1x, use_async, use_nvdec);
+    std::unique_ptr<Core::Frontend::GraphicsContext> context = emu_window.CreateSharedContext();
+    Core::Frontend::GraphicsContext::Scoped scope = context->Acquire();
     try {
-        auto renderer = CreateRenderer(host1x, emu_window, *gpu, std::move(context), display);
+        std::unique_ptr<RendererBase> renderer = CreateRenderer(host1x, emu_window, *gpu, std::move(context), display);
         gpu->BindRenderer(std::move(renderer));
         return gpu;
     } catch (const std::runtime_error& exception) {
@@ -113,8 +113,8 @@ void DisplayDeleter::operator()(Vulkan::Display * display) const
 DisplayPtr CreateDisplay(Core::Frontend::EmuWindow & emu_window)
 {
     try {
-        const auto context = emu_window.CreateSharedContext();
-        const auto & layout = emu_window.GetFramebufferLayout();
+        const std::unique_ptr<Core::Frontend::GraphicsContext> context = emu_window.CreateSharedContext();
+        const Layout::FramebufferLayout & layout = emu_window.GetFramebufferLayout();
         return DisplayPtr{new Vulkan::Display(emu_window.GetWindowInfo(), context.get(), layout.width, layout.height)};
     } catch (const std::exception & exception) {
         LOG_ERROR(Render_Vulkan, "Vulkan initialization failed with error: {}", exception.what());

@@ -59,13 +59,13 @@ public:
 
     Tegra::MemoryManager* GetFromID(size_t id) const {
         std::unique_lock<std::mutex> lk(config_mutex);
-        const auto ref = address_spaces.find(id);
+        const typename AddressSpaceMap::const_iterator ref = address_spaces.find(id);
         return ref->second.gpu_memory;
     }
 
     std::optional<size_t> getStorageID(size_t id) const {
         std::unique_lock<std::mutex> lk(config_mutex);
-        const auto ref = address_spaces.find(id);
+        const typename AddressSpaceMap::const_iterator ref = address_spaces.find(id);
         if (ref == address_spaces.end()) {
             return std::nullopt;
         }
@@ -92,7 +92,8 @@ protected:
         size_t storage_id;
         Tegra::MemoryManager* gpu_memory;
     };
-    std::unordered_map<size_t, AddressSpaceRef> address_spaces;
+    using AddressSpaceMap = std::unordered_map<size_t, AddressSpaceRef>;
+    AddressSpaceMap address_spaces;
     mutable std::mutex config_mutex;
 
     virtual void OnGPUASRegister([[maybe_unused]] size_t map_id) {}

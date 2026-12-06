@@ -20,7 +20,7 @@ void ChannelSetupCaches<P>::CreateChannel(struct Tegra::Control::ChannelState& c
     ASSERT(channel_map.find(channel.bind_id) == channel_map.end() && channel.bind_id >= 0);
     auto new_id = [this, &channel]() {
         if (!free_channel_ids.empty()) {
-            auto id = free_channel_ids.front();
+            size_t id = free_channel_ids.front();
             free_channel_ids.pop_front();
             new (&channel_storage[id]) P(channel);
             return id;
@@ -33,7 +33,7 @@ void ChannelSetupCaches<P>::CreateChannel(struct Tegra::Control::ChannelState& c
         channel_state = &channel_storage[current_channel_id];
     }
     active_channel_ids.push_back(new_id);
-    auto as_it = address_spaces.find(channel.memory_manager->GetID());
+    typename AddressSpaceMap::iterator as_it = address_spaces.find(channel.memory_manager->GetID());
     if (as_it != address_spaces.end()) {
         as_it->second.ref_count++;
         return;
@@ -51,7 +51,7 @@ void ChannelSetupCaches<P>::CreateChannel(struct Tegra::Control::ChannelState& c
 template <class P>
 void ChannelSetupCaches<P>::BindToChannel(s32 id) {
     std::unique_lock<std::mutex> lk(config_mutex);
-    auto it = channel_map.find(id);
+    std::unordered_map<s32, size_t>::iterator it = channel_map.find(id);
     ASSERT(it != channel_map.end() && id >= 0);
     current_channel_id = it->second;
     channel_state = &channel_storage[current_channel_id];
@@ -66,9 +66,9 @@ void ChannelSetupCaches<P>::BindToChannel(s32 id) {
 template <class P>
 void ChannelSetupCaches<P>::EraseChannel(s32 id) {
     std::unique_lock<std::mutex> lk(config_mutex);
-    const auto it = channel_map.find(id);
+    const std::unordered_map<s32, size_t>::iterator it = channel_map.find(id);
     ASSERT(it != channel_map.end() && id >= 0);
-    const auto this_id = it->second;
+    const size_t this_id = it->second;
     OnChannelErase(this_id);
     free_channel_ids.push_back(this_id);
     channel_map.erase(it);

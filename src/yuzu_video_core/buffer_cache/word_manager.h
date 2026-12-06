@@ -168,7 +168,7 @@ class WordManager {
 public:
     explicit WordManager(VAddr cpu_addr_, DeviceTracker& tracker_, u64 size_bytes)
         : cpu_addr{cpu_addr_}, tracker{&tracker_}, words{size_bytes} {
-        const auto count = NumWords();
+        const size_t count = NumWords();
         if (count && count <= 64) {
             cpu_work_words = count == 64 ? ~u64{0} : (u64{1} << count) - 1;
         }

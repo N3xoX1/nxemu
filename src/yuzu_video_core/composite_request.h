@@ -116,7 +116,7 @@ public:
 
     template <typename Func>
     void Composite(Func&& composite) {
-        const auto request = Pending();
+        const std::shared_ptr<CompositeRequest> request = Pending();
         if (!request) {
             return;
         }
@@ -136,7 +136,7 @@ public:
             return;
         }
 
-        if (const auto request = Pending()) {
+        if (const std::shared_ptr<CompositeRequest> request = Pending()) {
             request->Wait();
             ClearPending(request);
         }
@@ -144,11 +144,11 @@ public:
 
     void CancelPending() {
         // Unblock a waiting producer, then cancel its current request under submission_mutex.
-        if (auto request = Pending()) {
+        if (std::shared_ptr<CompositeRequest> request = Pending()) {
             request->RequestCancel();
         }
         std::scoped_lock submission_lock{submission_mutex};
-        if (auto request = Pending()) {
+        if (std::shared_ptr<CompositeRequest> request = Pending()) {
             request->Cancel();
             ClearPending(request);
         }

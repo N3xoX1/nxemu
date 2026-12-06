@@ -7,6 +7,12 @@
 #include <algorithm>
 namespace VideoCommon::ShaderProfile
 {
+inline bool IsUnsignedInteger(const JsonValue& value) {
+    return value.Type()==JsonValueType::UnsignedInt || (value.Type()==JsonValueType::Int && value.asInt64()>=0);
+}
+inline int HexNibble(char c) {
+    return c>='0' && c<='9'?c-'0':c>='a' && c<='f'?c-'a'+10:-1;
+}
 // Startup-only failure backoff. The caller scopes this ledger to the GPU,
 // driver and renderer build; each key also identifies its verified compilation
 // inputs. Runtime remains free to
@@ -28,13 +34,9 @@ public:
             const std::string id = value["id"].asString();
             const uint64_t count = value["failures"].asUInt64();
             const uint64_t remaining = value["remaining"].asUInt64();
-            const auto integer=[](const JsonValue& n) {
-                return n.Type()==JsonValueType::UnsignedInt ||
-                    (n.Type()==JsonValueType::Int && n.asInt64()>=0);
-            };
             if (id.size()!=64 || !std::ranges::all_of(id, [](char c) {
                     return (c>='0' && c<='9') || (c>='a' && c<='f');
-                }) || !integer(value["failures"]) || !integer(value["remaining"]) ||
+                }) || !IsUnsignedInteger(value["failures"]) || !IsUnsignedInteger(value["remaining"]) ||
                 count==0 || count>4 || remaining>8 ||
                 !loaded.emplace(id,Entry{static_cast<unsigned>(count),static_cast<unsigned>(remaining)}).second)
                 return;
@@ -80,9 +82,8 @@ inline std::string LocalRecordHex(std::string_view id) {
 inline std::string LocalRecordBinary(std::string_view hex) {
     if (hex.size()!=64) return {};
     std::string binary;
-    const auto nibble=[](char c)->int{return c>='0' && c<='9'?c-'0':c>='a' && c<='f'?c-'a'+10:-1;};
     for(size_t i=0;i<hex.size();i+=2) {
-        const int a=nibble(hex[i]),b=nibble(hex[i+1]);
+        const int a=HexNibble(hex[i]),b=HexNibble(hex[i+1]);
         if(a<0 || b<0)return {};
         binary+=static_cast<char>((a<<4)|b);
     }
@@ -105,9 +106,7 @@ inline std::map<std::string,std::string> ReusableRecipeRecords(const JsonValue& 
 }
 inline bool IntegratedRecordsPresent(const JsonValue& receipt, std::string_view stamp,
                                       std::string_view selection, const std::set<std::string>& present) {
-    const auto integer=[](const JsonValue& value){return value.Type()==JsonValueType::UnsignedInt ||
-        (value.Type()==JsonValueType::Int && value.asInt64()>=0);};
-    if(!receipt["complete"].isBool() || !receipt["complete"].asBool() || !receipt.isObject() || !integer(receipt["schema"]) || !integer(receipt["record_count"]) ||
+    if(!receipt["complete"].isBool() || !receipt["complete"].asBool() || !receipt.isObject() || !IsUnsignedInteger(receipt["schema"]) || !IsUnsignedInteger(receipt["record_count"]) ||
        receipt["schema"].asUInt64()!=1 || receipt["stamp"].asString()!=stamp ||
        stamp.empty() || (!selection.empty() && receipt["selection"].asString()!=selection))return false;
     const JsonValue& ids=receipt["record_ids"];
@@ -115,10 +114,8 @@ inline bool IntegratedRecordsPresent(const JsonValue& receipt, std::string_view 
     std::set<std::string> unique;
     for(const JsonValue& value:ids) {
         if(!value.isString() || value.asString().size()!=64)return false;
-        const std::string hex=value.asString();std::string binary;
-        const auto nibble=[](char c)->int{return c>='0' && c<='9'?c-'0':c>='a' && c<='f'?c-'a'+10:-1;};
-        for(size_t i=0;i<hex.size();i+=2){int a=nibble(hex[i]),b=nibble(hex[i+1]);if(a<0 || b<0)return false;binary+=char((a<<4)|b);}
-        if(!unique.insert(binary).second || !present.contains(binary))return false;
+        const std::string binary=LocalRecordBinary(value.asString());
+        if(binary.empty() || !unique.insert(binary).second || !present.contains(binary))return false;
     }
     return true;
 }
