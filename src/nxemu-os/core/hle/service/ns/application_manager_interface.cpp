@@ -297,6 +297,7 @@ IApplicationManagerInterface::IApplicationManagerInterface(Core::System& system_
         {3013, nullptr, "IsGameCardEnabled"},
         {3014, nullptr, "IsLocalContentShareEnabled"},
         {3050, nullptr, "ListAssignELicenseTaskResult"},
+        {4105, D<&IApplicationManagerInterface::Unknown4105>, "Unknown4105"},
         {9999, nullptr, "GetApplicationCertificate"},
     };
     // clang-format on
@@ -305,6 +306,12 @@ IApplicationManagerInterface::IApplicationManagerInterface(Core::System& system_
 }
 
 IApplicationManagerInterface::~IApplicationManagerInterface() = default;
+
+// Firmware 23 HOME compatibility, Eden #4427 (semantics remain unknown).
+Result IApplicationManagerInterface::Unknown4105() {
+    LOG_DEBUG(Service_NS, "(STUBBED) command 4105");
+    R_SUCCEED();
+}
 
 void IApplicationManagerInterface::GetApplicationControlDataRequest(HLERequestContext& ctx) {
     IReadOnlyApplicationControlDataInterface(system).GetApplicationControlDataRequest(ctx);
