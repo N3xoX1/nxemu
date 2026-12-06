@@ -5816,7 +5816,7 @@ u64 RasterizerMetal::ComputeWriteEpoch() {
 }
 
 bool RasterizerMetal::AwaitsProtectedDownload(DAddr addr, u64 size) {
-    return (!Settings::IsReadbackWaitSkipped() &&
+    return ((!Settings::IsReadbackWaitSkipped() || m_buffer_cache.HasReadCachedProtectedDownloads()) &&
             m_buffer_cache.AwaitsProtectedDownload(addr, size)) ||
            m_protected_result_pages.Any(addr, size);
 }
@@ -5824,6 +5824,11 @@ bool RasterizerMetal::AwaitsProtectedDownload(DAddr addr, u64 size) {
 bool RasterizerMetal::AwaitsProtectedBufferDownload(DAddr addr, u64 size) {
     return m_buffer_cache.AwaitsProtectedDownload(addr, size) ||
            m_texture_cache.AwaitsProtectedDownload(addr, size);
+}
+
+bool RasterizerMetal::HasReadCachedProtectedDownloads() const {
+    return m_buffer_cache.HasReadCachedProtectedDownloads() ||
+           m_texture_cache.HasReadCachedProtectedDownloads();
 }
 
 void RasterizerMetal::WaitProtectedBufferDownloads(DAddr addr, u64 size) {
@@ -5935,7 +5940,8 @@ VideoCore::SharedPageAccess RasterizerMetal::ObserveSharedPage(DAddr addr, u64 s
             if (!m_buffer_cache.IsGpuModifiedRegionProtected(addr, size)) {
                 return VideoCore::SharedPageAccess::Flush;
             }
-            if (!Settings::IsReadbackWaitSkipped()) {
+            if (!Settings::IsReadbackWaitSkipped() ||
+                m_buffer_cache.HasReadCachedProtectedDownloads()) {
                 deferred = true;
             }
         }
