@@ -22,7 +22,7 @@ bool GpuTimer::Create() {
         return false;
     }
     unsupported = true;
-    const auto families = device.GetPhysical().GetQueueFamilyProperties();
+    const std::vector<VkQueueFamilyProperties> families = device.GetPhysical().GetQueueFamilyProperties();
     const u32 bits = device.GetGraphicsFamily() < families.size()
                          ? families[device.GetGraphicsFamily()].timestampValidBits
                          : 0;

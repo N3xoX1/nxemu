@@ -53,7 +53,7 @@ static DescriptorBankInfo MakeBankInfo(std::span<const Shader::Info> infos,
         bank.storage_buffers += info.write_tracking_slots != 0 ? 1U : 0U;
         bank.texture_buffers += Accumulate(info.texture_buffer_descriptors) * texel_buffer_views;
         bank.image_buffers += Accumulate(info.image_buffer_descriptors) * texel_buffer_views;
-        for (const auto& desc : info.texture_descriptors) {
+        for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
             // Texture tables are allocated from their own set
             bank.textures += desc.is_direct || desc.in_table_set ? 0U : desc.count;
         }
@@ -78,7 +78,7 @@ static void AllocatePool(const Device& device, DescriptorBank& bank) {
             };
         }
     };
-    const auto& info{bank.info};
+    const DescriptorBankInfo& info{bank.info};
     add(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, info.uniform_buffers);
     add(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, info.storage_buffers);
     add(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, info.texture_buffers);
@@ -165,7 +165,7 @@ DescriptorAllocator DescriptorPool::Allocator(VkDescriptorSetLayout layout,
 
 DescriptorBank& DescriptorPool::Bank(const DescriptorBankInfo& reqs) {
     std::shared_lock read_lock{banks_mutex};
-    const auto it = std::ranges::find_if(bank_infos, [&reqs](const DescriptorBankInfo& bank) {
+    const std::vector<DescriptorBankInfo>::iterator it = std::ranges::find_if(bank_infos, [&reqs](const DescriptorBankInfo& bank) {
         return std::abs(bank.score - reqs.score) < SCORE_THRESHOLD && bank.IsSuperset(reqs);
     });
     if (it != bank_infos.end()) {
@@ -175,7 +175,7 @@ DescriptorBank& DescriptorPool::Bank(const DescriptorBankInfo& reqs) {
 
     std::unique_lock write_lock{banks_mutex};
     // A compiler can have created the bank while this thread upgraded its lock.
-    const auto existing = std::ranges::find_if(bank_infos, [&reqs](const DescriptorBankInfo& bank) {
+    const std::vector<DescriptorBankInfo>::iterator existing = std::ranges::find_if(bank_infos, [&reqs](const DescriptorBankInfo& bank) {
         return std::abs(bank.score - reqs.score) < SCORE_THRESHOLD && bank.IsSuperset(reqs);
     });
     if (existing != bank_infos.end()) {
@@ -183,7 +183,7 @@ DescriptorBank& DescriptorPool::Bank(const DescriptorBankInfo& reqs) {
     }
     bank_infos.push_back(reqs);
 
-    auto& bank = *banks.emplace_back(std::make_unique<DescriptorBank>());
+    DescriptorBank& bank = *banks.emplace_back(std::make_unique<DescriptorBank>());
     bank.info = reqs;
     AllocatePool(device, bank);
     return bank;

@@ -27,7 +27,7 @@ public:
                  const GraphicsPipelineCacheKey& key, const DynamicFeatures& features,
                  u64 vertex_inputs = ~0ULL) noexcept {
         if (failed) return;
-        const auto start = std::chrono::steady_clock::now();
+        const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
         try {
             feature_bits = (features.has_extended_dynamic_state ? 1U : 0U) |
                 (features.has_extended_dynamic_state_2 ? 2U : 0U) |
@@ -36,32 +36,32 @@ public:
                 (features.has_extended_dynamic_state_3_enables ? 16U : 0U) |
                 (features.has_dynamic_vertex_input ? 32U : 0U) |
                 (features.has_vertex_stride_workaround ? 64U : 0U);
-            const auto guest = GuestPipelineState::Capture(regs, topology, hint);
-            auto projected = guest.Project(features);
+            const GuestPipelineState guest = GuestPipelineState::Capture(regs, topology, hint);
+            FixedPipelineState projected = guest.Project(features);
             projected.MaskUnusedState(vertex_inputs);
             ++observations;
             if (projected != key.state) {
                 ++mismatches;
                 if (first_mismatch_byte < 0) {
-                    const auto* a = reinterpret_cast<const unsigned char*>(&projected);
-                    const auto* b = reinterpret_cast<const unsigned char*>(&key.state);
+                    const unsigned char* a = reinterpret_cast<const unsigned char*>(&projected);
+                    const unsigned char* b = reinterpret_cast<const unsigned char*>(&key.state);
                     for (size_t i = 0; i < key.state.Size(); ++i) {
                         if (a[i] != b[i]) { first_mismatch_byte = static_cast<int>(i); break; }
                     }
                 }
             }
-            auto words = guest.Words();
+            std::vector<u32> words = guest.Words();
             state_words = words.size();
             for (const u64 hash : key.unique_hashes) {
                 words.push_back(static_cast<u32>(hash));
                 words.push_back(static_cast<u32>(hash >> 32));
             }
-            for (const auto& stage : key.cbuf_sizes) {
+            for (const std::array<u32, 18>& stage : key.cbuf_sizes) {
                 words.insert(words.end(), stage.begin(), stage.end());
             }
             words.insert(words.end(), key.texture_pool.begin(), key.texture_pool.end());
             // Compare complete values, never use a hash alone to merge recipes.
-            auto found = recipes.find(words);
+            std::map<std::vector<u32>, u64>::iterator found = recipes.find(words);
             if (found != recipes.end()) ++found->second;
             else if (recipes.size() < MaxRecipes) recipes.emplace(std::move(words), 1);
             else ++dropped;

@@ -31,16 +31,16 @@ static u64 GetUint64(const VkPipelineExecutableStatisticKHR& statistic) {
 PipelineStatistics::PipelineStatistics(const Device& device_) : device{device_} {}
 
 void PipelineStatistics::Collect(VkPipeline pipeline) {
-    const auto& dev{device.GetLogical()};
+    const vk::Device& dev{device.GetLogical()};
     const std::vector properties{dev.GetPipelineExecutablePropertiesKHR(pipeline)};
     const u32 num_executables{static_cast<u32>(properties.size())};
     for (u32 executable = 0; executable < num_executables; ++executable) {
-        const auto statistics{dev.GetPipelineExecutableStatisticsKHR(pipeline, executable)};
+        const std::vector<VkPipelineExecutableStatisticKHR> statistics{dev.GetPipelineExecutableStatisticsKHR(pipeline, executable)};
         if (statistics.empty()) {
             continue;
         }
         Stats stage_stats;
-        for (const auto& statistic : statistics) {
+        for (const VkPipelineExecutableStatisticKHR& statistic : statistics) {
             const char* const name{statistic.name};
             if (name == "Binary Size"sv || name == "Code size"sv || name == "Instruction Count"sv) {
                 stage_stats.code_size = GetUint64(statistic);

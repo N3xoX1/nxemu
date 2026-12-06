@@ -31,7 +31,7 @@ struct VertexInputMapping {
                 continue;
             }
             locations[index] = num_attributes++;
-            auto& binding = bindings.at(streams[index]);
+            uint32_t& binding = bindings.at(streams[index]);
             if (binding == UNUSED) {
                 binding = num_bindings++;
             }

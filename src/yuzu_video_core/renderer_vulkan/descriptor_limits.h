@@ -67,7 +67,7 @@ inline const char* DescriptorLimitViolation(
     };
     DescriptorLimitsDetail::DescriptorUsage total;
     std::array<DescriptorLimitsDetail::DescriptorUsage, stages.size()> usage{};
-    for (const auto& binding : bindings) {
+    for (const VkDescriptorSetLayoutBinding& binding : bindings) {
         if (!total.Add(binding.descriptorType, binding.descriptorCount)) {
             return "Unsupported descriptor type in pipeline layout";
         }
@@ -86,7 +86,7 @@ inline const char* DescriptorLimitViolation(
         return "Pipeline exceeds descriptor set resource limits";
     }
     for (std::size_t stage = 0; stage < stages.size(); ++stage) {
-        const auto& count = usage[stage];
+        const DescriptorLimitsDetail::DescriptorUsage& count = usage[stage];
         const uint64_t attachments = stages[stage] == VK_SHADER_STAGE_FRAGMENT_BIT
                                          ? color_attachments : 0;
         if (count.samplers > limits.maxPerStageDescriptorSamplers ||

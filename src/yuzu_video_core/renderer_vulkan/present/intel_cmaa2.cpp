@@ -100,7 +100,7 @@ IntelCMAA2::IntelCMAA2(const Device& device_, MemoryAllocator& allocator_, size_
     if (pixels > std::numeric_limits<u32>::max() / 8) {
         throw std::invalid_argument("Intel CMAA2 source dimensions exceed intermediate-buffer limits");
     }
-    const auto limits = device.GetPhysical().GetProperties().limits;
+    const VkPhysicalDeviceLimits limits = device.GetPhysical().GetProperties().limits;
     if (std::max<u64>(1, pixels / 2) * 8 > limits.maxStorageBufferRange ||
         (std::max<u64>(1, pixels / 4) + 127) / 128 > limits.maxComputeWorkGroupCount[0]) {
         throw std::invalid_argument("Intel CMAA2 intermediates exceed this device's buffer/dispatch limits");

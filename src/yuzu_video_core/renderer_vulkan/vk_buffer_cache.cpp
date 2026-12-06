@@ -153,7 +153,7 @@ const Buffer::BufferView* Buffer::FindOrCreateView(u32 offset, u32 size,
         offset = 0;
         size = 0;
     }
-    const auto it{std::ranges::find_if(views, [offset, size, format](const BufferView& view) {
+    const std::vector<BufferView>::iterator it{std::ranges::find_if(views, [offset, size, format](const BufferView& view) {
         return offset == view.offset && size == view.size && format == view.format;
     })};
     if (it != views.end()) {
@@ -519,8 +519,8 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
             }
             has_readback_references = true;
         }
-        auto& reference = buffer.readback_shadow->reference;
-        const auto valid = reference.ValidMask(copy.src_offset, copy.size);
+        Common::ReadbackReference& reference = buffer.readback_shadow->reference;
+        const Common::ReadbackReference::Mask valid = reference.ValidMask(copy.src_offset, copy.size);
         readback_delta_pass->Copy(buffer.Handle(), *buffer.readback_shadow->buffer,
                                  data.buffer, flags.buffer, copy.src_offset, copy.dst_offset,
                                  copy.size, flags.offset + flag_offset,
@@ -543,7 +543,7 @@ void BufferCacheRuntime::FreeDeferredStagingBuffer(StagingBufferRef& ref) {
 }
 
 BufferCacheRuntime::~BufferCacheRuntime() {
-    const auto& dld = device.GetDispatchLoader();
+    const vk::DeviceDispatch& dld = device.GetDispatchLoader();
     const VkDevice handle = *device.GetLogical();
     if (host_mapped_imported_chunks > 0) {
         LOG_INFO(Render_Vulkan, "Releasing {} on-demand guest RAM chunks ({} MiB imported)",
@@ -634,11 +634,11 @@ bool BufferCacheRuntime::InitHostMappedGuestMemory(
         !device.IsExtExternalMemoryHostSupported() || base == nullptr || size == 0) {
         return false;
     }
-    const auto& dld = device.GetDispatchLoader();
+    const vk::DeviceDispatch& dld = device.GetDispatchLoader();
     const VkDevice handle = *device.GetLogical();
-    const auto get_properties = reinterpret_cast<PFN_vkGetMemoryHostPointerPropertiesEXT>(
+    const PFN_vkGetMemoryHostPointerPropertiesEXT get_properties = reinterpret_cast<PFN_vkGetMemoryHostPointerPropertiesEXT>(
         dld.vkGetDeviceProcAddr(handle, "vkGetMemoryHostPointerPropertiesEXT"));
-    const auto get_requirements = reinterpret_cast<PFN_vkGetBufferMemoryRequirements>(
+    const PFN_vkGetBufferMemoryRequirements get_requirements = reinterpret_cast<PFN_vkGetBufferMemoryRequirements>(
         dld.vkGetDeviceProcAddr(handle, "vkGetBufferMemoryRequirements"));
     if (!get_properties || !get_requirements) {
         return false;
@@ -723,7 +723,7 @@ VkBuffer BufferCacheRuntime::ImportHostMappedChunk(size_t chunk_index) {
         return VK_NULL_HANDLE;
     }
 
-    const auto& dld = device.GetDispatchLoader();
+    const vk::DeviceDispatch& dld = device.GetDispatchLoader();
     const VkDevice handle = *device.GetLogical();
     void* const pointer = const_cast<u8*>(host_mapped_base + chunk_offset);
 
@@ -838,7 +838,7 @@ bool BufferCacheRuntime::ShouldStreamUniformBuffer(const Buffer& buffer, u32 off
     // Updating constants already used by this frame otherwise ends the render pass
     // for an ordered upload. Stream a snapshot on drivers that benefit from it.
     // The caller requires CPU-modified data and excludes GPU-modified ranges.
-    const auto driver = device.GetDriverID();
+    const VkDriverIdKHR driver = device.GetDriverID();
     return driver == VK_DRIVER_ID_MOLTENVK && buffer.IsRegionUsed(offset, size);
 }
 
@@ -1087,7 +1087,7 @@ void BufferCacheRuntime::BindHostUint8IndexBuffer(std::span<const u8> indices, u
     // The staging pool keeps the allocation until the submission using it retires. The draw
     // reads from skip on, so bind before the widened indices rather than staging the prefix.
     const size_t prefix = size_t{skip} * sizeof(u16);
-    auto staging = staging_pool.Request(indices.size() * sizeof(u16), MemoryUsage::Upload);
+    StagingBufferRef staging = staging_pool.Request(indices.size() * sizeof(u16), MemoryUsage::Upload);
     u16* widened = reinterpret_cast<u16*>(staging.mapped_span.data());
     if (staging.offset >= prefix) {
         staging.offset -= prefix;
@@ -1129,7 +1129,7 @@ void BufferCacheRuntime::BindHostQuadIndexBuffer(std::span<const u8> indices,
         return;
     }
     const size_t num_tri_vertices = primitives * 6;
-    auto staging = staging_pool.Request(num_tri_vertices * sizeof(u32), MemoryUsage::Upload);
+    StagingBufferRef staging = staging_pool.Request(num_tri_vertices * sizeof(u32), MemoryUsage::Upload);
     u32* const out = reinterpret_cast<u32*>(staging.mapped_span.data());
     const u8* const src = indices.data();
     const auto read = [src, index_size](size_t at) -> u32 {
@@ -1148,7 +1148,7 @@ void BufferCacheRuntime::BindHostQuadIndexBuffer(std::span<const u8> indices,
         }
         }
     };
-    const auto& corners = is_strip ? STRIP_CORNERS : QUAD_CORNERS;
+    const std::array<u32, 6>& corners = is_strip ? STRIP_CORNERS : QUAD_CORNERS;
     const size_t stride = is_strip ? 2 : 4;
     if (!is_strip && index_size == 4) {
         for (size_t id = 0; id < primitives; ++id) {
@@ -1280,7 +1280,7 @@ void BufferCacheRuntime::BindVertexBuffers(VideoCommon::HostBindings<Buffer>& bi
     }
     boost::container::small_vector<VkBuffer, 32> buffer_handles;
     for (u32 index = 0; index < bindings.buffers.size(); ++index) {
-        auto handle = bindings.buffers[index]->Handle();
+        VkBuffer handle = bindings.buffers[index]->Handle();
         if (handle == VK_NULL_HANDLE) {
             bindings.offsets[index] = 0;
             bindings.sizes[index] = VK_WHOLE_SIZE;

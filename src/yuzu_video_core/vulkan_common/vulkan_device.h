@@ -301,7 +301,7 @@ public:
 
     bool SupportsDepthStencilResolve(VkImageAspectFlags aspect) const
     {
-        const auto & caps = properties.depth_stencil_resolve;
+        const VkPhysicalDeviceDepthStencilResolveProperties & caps = properties.depth_stencil_resolve;
         return instance_version >= VK_API_VERSION_1_2 && dld.vkCreateRenderPass2 &&
                ((aspect & VK_IMAGE_ASPECT_DEPTH_BIT) == 0 ||
                 (caps.supportedDepthResolveModes & VK_RESOLVE_MODE_SAMPLE_ZERO_BIT)) &&
@@ -491,7 +491,7 @@ public:
 
     /// Single-stage upper bound; the complete pipeline layout checks actual resource usage.
     u32 MaxBindlessDescriptorsPerStage() const {
-        const auto& limits = DescriptorSetLimits();
+        const VkPhysicalDeviceLimits& limits = DescriptorSetLimits();
         return std::min({limits.maxPerStageDescriptorSampledImages,
                          limits.maxPerStageDescriptorSamplers, limits.maxDescriptorSetSampledImages,
                          limits.maxDescriptorSetSamplers, limits.maxPerStageResources});

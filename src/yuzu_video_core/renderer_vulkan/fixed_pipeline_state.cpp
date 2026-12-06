@@ -46,34 +46,36 @@ void RefreshXfbState(VideoCommon::TransformFeedbackState& state, const Maxwell& 
                            });
     state.varyings = regs.stream_out_layout;
 }
+
+bool IsSecondSourceFactor(Maxwell::Blend::Factor factor) {
+    using Factor = Maxwell::Blend::Factor;
+    switch (factor) {
+    case Factor::Source1Color_D3D:
+    case Factor::OneMinusSource1Color_D3D:
+    case Factor::Source1Alpha_D3D:
+    case Factor::OneMinusSource1Alpha_D3D:
+    case Factor::Source1Color_GL:
+    case Factor::OneMinusSource1Color_GL:
+    case Factor::Source1Alpha_GL:
+    case Factor::OneMinusSource1Alpha_GL:
+        return true;
+    default:
+        return false;
+    }
+}
+
 } // Anonymous namespace
 
 bool FixedPipelineState::UsesDualSourceBlend(const Maxwell& regs) noexcept {
-    const auto format = regs.rt[0].format;
+    const Tegra::RenderTargetFormat format = regs.rt[0].format;
     if (!regs.blend.enable[0] || format == Tegra::RenderTargetFormat::NONE ||
         VideoCore::Surface::IsPixelFormatInteger(
             VideoCore::Surface::PixelFormatFromRenderTargetFormat(format))) {
         return false;
     }
-    const auto is_second_source = [](Maxwell::Blend::Factor factor) {
-        using Factor = Maxwell::Blend::Factor;
-        switch (factor) {
-        case Factor::Source1Color_D3D:
-        case Factor::OneMinusSource1Color_D3D:
-        case Factor::Source1Alpha_D3D:
-        case Factor::OneMinusSource1Alpha_D3D:
-        case Factor::Source1Color_GL:
-        case Factor::OneMinusSource1Color_GL:
-        case Factor::Source1Alpha_GL:
-        case Factor::OneMinusSource1Alpha_GL:
-            return true;
-        default:
-            return false;
-        }
-    };
     const auto uses_second_source = [&](const auto& blend) {
-        return is_second_source(blend.color_source) || is_second_source(blend.color_dest) ||
-               is_second_source(blend.alpha_source) || is_second_source(blend.alpha_dest);
+        return IsSecondSourceFactor(blend.color_source) || IsSecondSourceFactor(blend.color_dest) ||
+               IsSecondSourceFactor(blend.alpha_source) || IsSecondSourceFactor(blend.alpha_dest);
     };
     return regs.blend_per_target_enabled ? uses_second_source(regs.blend_per_target[0])
                                          : uses_second_source(regs.blend);
@@ -132,7 +134,7 @@ void FixedPipelineState::RefreshFromRegisters(const Maxwell& regs,
     vertex_stride_workaround.Assign(features.has_vertex_stride_workaround &&
                                     !features.has_dynamic_vertex_input ? 1 : 0);
 
-    const auto test_func =
+    const Tegra::Engines::Maxwell3D::Regs::ComparisonOp test_func =
         regs.alpha_test_enabled != 0 ? regs.alpha_test_func : Maxwell::ComparisonOp::Always_GL;
     alpha_test_func.Assign(PackComparisonOp(test_func));
     early_z.Assign(regs.mandated_early_z != 0 ? 1 : 0);
@@ -179,7 +181,7 @@ void FixedPipelineState::RefreshFromRegisters(const Maxwell& regs,
                 1u, // SignedScaled
                 1u, // Float
             };
-            const auto& attrs = regs.vertex_attrib_format;
+            const std::array<Maxwell::VertexAttribute, Maxwell::NumVertexAttributes>& attrs = regs.vertex_attrib_format;
             attribute_types = 0;
             for (size_t i = 0; i < Maxwell::NumVertexAttributes; ++i) {
                 const u32 mask = attrs[i].constant != 0 ? 0 : 3;
@@ -190,8 +192,8 @@ void FixedPipelineState::RefreshFromRegisters(const Maxwell& regs,
             dirty.vertex_input = false;
             u32 read_streams = 0;
             for (size_t index = 0; index < Maxwell::NumVertexAttributes; ++index) {
-                const auto& input = regs.vertex_attrib_format[index];
-                auto& attribute = attributes[index];
+                const Maxwell::VertexAttribute& input = regs.vertex_attrib_format[index];
+                VertexAttribute& attribute = attributes[index];
                 attribute.raw = 0;
                 // Constant attributes are delivered through current attribute values,
                 // not through a VkVertexInputAttributeDescription. Their stale format,
@@ -219,7 +221,7 @@ void FixedPipelineState::RefreshFromRegisters(const Maxwell& regs,
     }
     if (dirty.viewport_swizzles) {
         dirty.viewport_swizzles = false;
-        const auto& transform = regs.viewport_transform;
+        const std::array<Maxwell::ViewportTransform, Maxwell::NumViewports>& transform = regs.viewport_transform;
         std::ranges::transform(transform, viewport_swizzles.begin(), [](const auto& viewport) {
             return static_cast<u16>(viewport.swizzle.raw);
         });
@@ -277,7 +279,7 @@ void FixedPipelineState::MaskUnusedState(u64 type_mask) noexcept {
     }
     u32 read_streams = 0;
     for (size_t index = 0; index < attributes.size(); ++index) {
-        auto& attribute = attributes[index];
+        VertexAttribute& attribute = attributes[index];
         if (((type_mask >> (index * 2)) & 3) == 0) {
             attribute.raw = 0;
         }
@@ -319,7 +321,7 @@ void FixedPipelineState::SaveMaskedFields(MaskedFields& fields) const noexcept {
 void GuestPipelineState::Track(Tegra::Engines::Maxwell3D::DirtyState & dirty)
 {
     using Regs = Tegra::Engines::Maxwell3D::Regs;
-    auto & mask = dirty.shader_profile_registers;
+    Tegra::Engines::Maxwell3D::DirtyState::Table & mask = dirty.shader_profile_registers;
 #define TRACK(field) std::fill_n(mask.begin() + offsetof(Regs, field) / 4, sizeof(Regs{}.field) / 4, u8{1})
 #define TRACK_GROUP(field, group) std::fill_n(mask.begin() + offsetof(Regs, field) / 4, sizeof(Regs{}.field) / 4, u8{group})
     TRACK_GROUP(transform_feedback.controls, Xfb);
@@ -436,7 +438,7 @@ FixedPipelineState GuestPipelineState::Project(const DynamicFeatures& features) 
         static constexpr std::array types{0U, 1U, 1U, 2U, 3U, 1U, 1U, 1U};
         result.attribute_types = 0;
         for (size_t i = 0; i < complete.attributes.size(); ++i) {
-            const auto& attr = complete.attributes[i];
+            const FixedPipelineState::VertexAttribute& attr = complete.attributes[i];
             if (attr.enabled) {
                 result.attribute_types |= u64{types[static_cast<size_t>(attr.Type())]} << (i * 2);
             }
@@ -463,25 +465,25 @@ std::vector<u32> GuestPipelineState::Words() const {
 void GuestPipelineState::WriteWords(std::span<u32, WordCount> words) const {
     size_t cursor{};
     const auto push = [&](u32 value) { words[cursor++] = value; };
-    const auto& s = complete;
+    const FixedPipelineState& s = complete;
     push(1U); push(s.raw1); push(s.raw2); push(enabled_vertex_streams);
-    for (auto x : s.color_formats) push(x);
+    for (u8 x : s.color_formats) push(x);
     push(s.alpha_test_ref);
     push(s.point_size);
-    for (auto x : s.viewport_swizzles) push(x);
+    for (u16 x : s.viewport_swizzles) push(x);
     push(static_cast<u32>(s.enabled_divisors));
     push(static_cast<u32>(s.enabled_divisors >> 32));
     push(s.dynamic_state.raw1);
     push(s.dynamic_state.raw2);
-    for (auto x : s.attachments) push(x.raw);
-    for (auto x : s.attributes) push(x.raw);
-    for (auto x : s.binding_divisors) push(x);
-    for (auto x : s.vertex_strides) push(x);
-    for (auto x : s.xfb_state.layouts) {
+    for (FixedPipelineState::BlendingAttachment x : s.attachments) push(x.raw);
+    for (FixedPipelineState::VertexAttribute x : s.attributes) push(x.raw);
+    for (u32 x : s.binding_divisors) push(x);
+    for (u16 x : s.vertex_strides) push(x);
+    for (VideoCommon::TransformFeedbackState::Layout x : s.xfb_state.layouts) {
         push(x.stream); push(x.varying_count); push(x.stride);
     }
-    for (const auto& stream : s.xfb_state.varyings) {
-        for (const auto& x : stream) {
+    for (const std::array<Maxwell::StreamOutLayout, 32>& stream : s.xfb_state.varyings) {
+        for (const Maxwell::StreamOutLayout& x : stream) {
             push(x.attribute0.Value() | (x.attribute1.Value() << 8) |
                             (x.attribute2.Value() << 16) | (x.attribute3.Value() << 24));
         }
@@ -494,28 +496,28 @@ std::optional<GuestPipelineState> GuestPipelineState::FromWords(std::span<const 
     if (words.size() != WordCount || words[0] != 1) return std::nullopt;
     size_t cursor = 1;
     const auto next = [&]() { return words[cursor++]; };
-    auto& s = result.complete;
+    FixedPipelineState& s = result.complete;
     s.raw1 = next();
     s.raw2 = next();
     result.enabled_vertex_streams = next();
     if ((s.raw1 & 63U) != 0 || s.vertex_stride_workaround != 0) return std::nullopt;
-    for (auto& x : s.color_formats) x = static_cast<u8>(next());
+    for (u8& x : s.color_formats) x = static_cast<u8>(next());
     s.alpha_test_ref = next();
     s.point_size = next();
-    for (auto& x : s.viewport_swizzles) x = static_cast<u16>(next());
+    for (u16& x : s.viewport_swizzles) x = static_cast<u16>(next());
     const u64 low = next();
     s.enabled_divisors = low | (u64{next()} << 32);
     s.dynamic_state.raw1 = next();
     s.dynamic_state.raw2 = next();
-    for (auto& x : s.attachments) x.raw = next();
-    for (auto& x : s.attributes) x.raw = next();
-    for (auto& x : s.binding_divisors) x = next();
-    for (auto& x : s.vertex_strides) x = static_cast<u16>(next());
-    for (auto& x : s.xfb_state.layouts) {
+    for (FixedPipelineState::BlendingAttachment& x : s.attachments) x.raw = next();
+    for (FixedPipelineState::VertexAttribute& x : s.attributes) x.raw = next();
+    for (u32& x : s.binding_divisors) x = next();
+    for (u16& x : s.vertex_strides) x = static_cast<u16>(next());
+    for (VideoCommon::TransformFeedbackState::Layout& x : s.xfb_state.layouts) {
         x.stream = next(); x.varying_count = next(); x.stride = next();
     }
-    for (auto& stream : s.xfb_state.varyings) {
-        for (auto& x : stream) {
+    for (std::array<Maxwell::StreamOutLayout, 32>& stream : s.xfb_state.varyings) {
+        for (Maxwell::StreamOutLayout& x : stream) {
             const u32 packed = next();
             x.attribute0.Assign(packed & 255U);
             x.attribute1.Assign((packed >> 8) & 255U);
@@ -534,7 +536,7 @@ std::optional<GuestPipelineState> GuestPipelineState::FromWords(std::span<const 
 }
 
 void FixedPipelineState::BlendingAttachment::Refresh(const Maxwell& regs, size_t index) {
-    const auto& mask = regs.color_mask[regs.color_mask_common ? 0 : index];
+    const Maxwell::ColorMask& mask = regs.color_mask[regs.color_mask_common ? 0 : index];
 
     raw = 0;
     mask_r.Assign(mask.R);

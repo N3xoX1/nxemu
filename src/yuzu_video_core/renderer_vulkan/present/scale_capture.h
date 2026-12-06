@@ -37,7 +37,7 @@ inline void Poll(bool applet)
     // A single random frame cannot establish stability. This remains diagnostic only.
     static unsigned remaining_captures{};
     const auto arm = [&] {
-        const auto id = std::chrono::duration_cast<std::chrono::milliseconds>(
+        const std::chrono::milliseconds::rep id = std::chrono::duration_cast<std::chrono::milliseconds>(
                             std::chrono::system_clock::now().time_since_epoch())
                             .count();
         prefix = directory / ("capture-" + std::to_string(id));
@@ -50,15 +50,15 @@ inline void Poll(bool applet)
         arm();
         return;
     }
-    static auto next = std::chrono::steady_clock::time_point{};
-    const auto now = std::chrono::steady_clock::now();
+    static std::chrono::steady_clock::time_point next = std::chrono::steady_clock::time_point{};
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
     if (now < next)
         return;
     next = now + std::chrono::milliseconds(250);
     directory = std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t *>(path)));
     std::error_code error;
-    const auto stamp = std::filesystem::last_write_time(directory / "capture.request", error);
-    static auto previous = std::filesystem::file_time_type::min();
+    const std::filesystem::file_time_type stamp = std::filesystem::last_write_time(directory / "capture.request", error);
+    static std::filesystem::file_time_type previous = std::filesystem::file_time_type::min();
     if (error || stamp == previous)
         return;
     previous = stamp;
@@ -71,7 +71,7 @@ inline void Poll(bool applet)
 }
 inline void Write(const char * suffix, std::span<const u8> bytes)
 {
-    auto path = prefix;
+    std::filesystem::path path = prefix;
     path += suffix;
     std::ofstream file(path, std::ios::binary);
     file.write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
@@ -87,20 +87,20 @@ inline ColorReadback ReadColor(const Device & device, MemoryAllocator & allocato
                                Scheduler & scheduler, VkImageView source)
 {
     scheduler.RequestOutsideRenderPassOperationContext();
-    auto descriptor_layout =
+    vk::DescriptorSetLayout descriptor_layout =
         CreateWrappedDescriptorSetLayout(device, {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER});
-    auto pool = CreateWrappedDescriptorPool(device, 1, 1);
+    vk::DescriptorPool pool = CreateWrappedDescriptorPool(device, 1, 1);
     std::array<VkDescriptorSetLayout, 1> layouts{*descriptor_layout};
-    auto sets = CreateWrappedDescriptorSets(pool, layouts);
+    vk::DescriptorSets sets = CreateWrappedDescriptorSets(pool, layouts);
     const VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                     sizeof(PresentPushConstants)};
-    auto layout = device.GetLogical().CreatePipelineLayout(
+    vk::PipelineLayout layout = device.GetLogical().CreatePipelineLayout(
         VkPipelineLayoutCreateInfo{.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
                                    .setLayoutCount = 1,
                                    .pSetLayouts = descriptor_layout.address(),
                                    .pushConstantRangeCount = 1,
                                    .pPushConstantRanges = &range});
-    auto sampler = CreateWrappedSampler(device, VK_FILTER_NEAREST);
+    vk::Sampler sampler = CreateWrappedSampler(device, VK_FILTER_NEAREST);
     VkDescriptorImageInfo info{*sampler, source, VK_IMAGE_LAYOUT_GENERAL};
     const VkWriteDescriptorSet descriptor{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                                           .dstSet = sets[0],
@@ -110,13 +110,13 @@ inline ColorReadback ReadColor(const Device & device, MemoryAllocator & allocato
                                               VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                           .pImageInfo = &info};
     device.GetLogical().UpdateDescriptorSets({descriptor}, {});
-    auto vert = BuildShader(device, VULKAN_PRESENT_VERT_SPV);
-    auto frag = BuildShader(device, VULKAN_PRESENT_CAPTURE_FRAG_SPV);
-    auto pass =
+    vk::ShaderModule vert = BuildShader(device, VULKAN_PRESENT_VERT_SPV);
+    vk::ShaderModule frag = BuildShader(device, VULKAN_PRESENT_CAPTURE_FRAG_SPV);
+    vk::RenderPass pass =
         CreateWrappedRenderPass(device, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_LAYOUT_UNDEFINED);
-    auto pipeline = CreateWrappedPipeline(device, pass, layout, std::tie(vert, frag));
+    vk::Pipeline pipeline = CreateWrappedPipeline(device, pass, layout, std::tie(vert, frag));
     const auto read = [&](u32 width, u32 height, bool size_only) {
-        auto image = allocator.CreateImage(VkImageCreateInfo{
+        vk::Image image = allocator.CreateImage(VkImageCreateInfo{
             .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
             .imageType = VK_IMAGE_TYPE_2D,
             .format = VK_FORMAT_R8G8B8A8_UNORM,
@@ -128,9 +128,9 @@ inline ColorReadback ReadColor(const Device & device, MemoryAllocator & allocato
             .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
             .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
             .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED});
-        auto view = CreateWrappedImageView(device, image, VK_FORMAT_R8G8B8A8_UNORM);
-        auto framebuffer = CreateWrappedFramebuffer(device, pass, view, {width, height});
-        auto buffer =
+        vk::ImageView view = CreateWrappedImageView(device, image, VK_FORMAT_R8G8B8A8_UNORM);
+        vk::Framebuffer framebuffer = CreateWrappedFramebuffer(device, pass, view, {width, height});
+        vk::Buffer buffer =
             CreateWrappedBuffer(allocator, u64(width) * height * 4, MemoryUsage::Download);
         PresentPushConstants pc{};
         pc.transform = MakeOrthographicTransform(float(width), float(height));
@@ -155,10 +155,10 @@ inline ColorReadback ReadColor(const Device & device, MemoryAllocator & allocato
         });
         scheduler.Finish();
         buffer.Invalidate();
-        auto mapped = buffer.Mapped();
+        std::span<u8> mapped = buffer.Mapped();
         return std::vector<u8>(mapped.begin(), mapped.begin() + u64(width) * height * 4);
     };
-    const auto size = read(1, 1, true);
+    const std::vector<u8> size = read(1, 1, true);
     const u32 width = size[0] | u32(size[1]) << 8;
     const u32 height = size[2] | u32(size[3]) << 8;
     if (!width || !height ||
@@ -185,7 +185,7 @@ inline void Source(const Device & device, MemoryAllocator & allocator, Scheduler
         return;
     }
     Write("-source.rgba", pixels);
-    auto metadata = prefix;
+    std::filesystem::path metadata = prefix;
     metadata += ".json";
     std::ofstream json(metadata);
     json << "{\n\"source_width\":" << width << ",\n\"source_height\":" << height
@@ -203,13 +203,13 @@ inline void Output(MemoryAllocator & allocator, Scheduler & scheduler, VkImage i
     if (!active || !source_written)
         return;
     scheduler.RequestOutsideRenderPassOperationContext();
-    auto buffer = CreateWrappedBuffer(allocator, u64(width) * height * 4, MemoryUsage::Download);
+    vk::Buffer buffer = CreateWrappedBuffer(allocator, u64(width) * height * 4, MemoryUsage::Download);
     scheduler.Record([&](vk::CommandBuffer cmd) {
         DownloadColorImage(cmd, image, *buffer, {width, height, 1});
     });
     scheduler.Finish();
     buffer.Invalidate();
-    auto bytes = buffer.Mapped();
+    std::span<u8> bytes = buffer.Mapped();
     // Presentation images use BGRA or RGBA8. Store canonical RGBA, preserving alpha.
     std::vector<u8> rgba(bytes.begin(), bytes.begin() + u64(width) * height * 4);
     if (format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_B8G8R8A8_SRGB)

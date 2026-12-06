@@ -40,10 +40,10 @@ public:
     }
 
     Handle QueueWork(Common::UniqueFunction<void> work, bool critical = true) {
-        auto request = std::make_shared<Request>(std::move(work));
+        std::shared_ptr<Request> request = std::make_shared<Request>(std::move(work));
         slots.acquire();
         std::scoped_lock lock{requests_mutex};
-        auto& requests = critical ? critical_requests : background_requests;
+        std::list<Handle>& requests = critical ? critical_requests : background_requests;
         try {
             requests.push_back(request);
             try {
@@ -54,7 +54,7 @@ public:
                     Handle next;
                     {
                         std::scoped_lock lock{requests_mutex};
-                        auto& ready = critical_requests.empty() ? background_requests : critical_requests;
+                        std::list<Handle>& ready = critical_requests.empty() ? background_requests : critical_requests;
                         if (ready.empty()) {
                             // Its request was already run by RunNow().
                             return;
@@ -79,7 +79,7 @@ public:
 
     void Promote(const Handle& request) noexcept {
         std::scoped_lock lock{requests_mutex};
-        for (auto it = background_requests.begin(); it != background_requests.end(); ++it) {
+        for (std::list<Handle>::iterator it = background_requests.begin(); it != background_requests.end(); ++it) {
             if (*it == request) {
                 // Splicing does not allocate. Running/completed builds need no
                 // promotion, and repeated promotion cannot duplicate a build.
@@ -135,7 +135,7 @@ public:
 
 private:
     static bool Remove(std::list<Handle>& requests, const Handle& request) {
-        for (auto it = requests.begin(); it != requests.end(); ++it) {
+        for (std::list<Handle>::iterator it = requests.begin(); it != requests.end(); ++it) {
             if (*it == request) {
                 requests.erase(it);
                 return true;

@@ -25,14 +25,14 @@ public:
             return;
         }
         tick = tick_;
-        for (auto& entry : entries) {
+        for (Entry& entry : entries) {
             entry.size = 0;
         }
         next = 0;
     }
 
     std::optional<Source> Find(uint32_t type, std::span<const std::byte> bytes) const {
-        for (const auto& entry : entries) {
+        for (const Entry& entry : entries) {
             if (!bytes.empty() && entry.size == bytes.size() && entry.type == type &&
                 std::memcmp(entry.data.get(), bytes.data(), bytes.size()) == 0) {
                 return entry.source;
@@ -45,7 +45,7 @@ public:
         if (bytes.empty() || bytes.size() > MaxEntryBytes) {
             return;
         }
-        auto& entry = entries[next];
+        Entry& entry = entries[next];
         if (entry.capacity < bytes.size()) {
             entry.data = std::make_unique<std::byte[]>(bytes.size());
             entry.capacity = bytes.size();

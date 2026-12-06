@@ -41,7 +41,7 @@ public:
         path(std::move(path_)), writer(writer_)
     {
         // Only digests are kept: the journal on disk holds the recipes themselves.
-        const auto saved = VideoCommon::ShaderProfile::Journal::Scan(path, [&](const Entry & entry) {
+        const VideoCommon::ShaderProfile::Journal::ScanResult saved = VideoCommon::ShaderProfile::Journal::Scan(path, [&](const Entry & entry) {
             recorded.insert(VideoCommon::ShaderProfile::Journal::EntryDigest(entry));
         });
         loaded_recipes = recorded.size();
@@ -78,7 +78,7 @@ public:
     {
         try
         {
-            auto marker = target;
+            std::filesystem::path marker = target;
             marker += ".failed";
             std::ofstream out(marker, std::ios::binary | std::ios::trunc);
             out << "Incomplete recording; see renderer log. Clear the local cache to start again.\n";
@@ -121,9 +121,9 @@ public:
             engine.dirty.shader_profile_stale = 0xffU;
             return false;
         }
-        const auto topology = engine.draw_manager->GetDrawState().topology;
-        const auto hint = engine.engine_state;
-        auto& dirty = engine.dirty;
+        const Engine::Regs::PrimitiveTopology topology = engine.draw_manager->GetDrawState().topology;
+        const Engine::EngineHint hint = engine.engine_state;
+        Engine::DirtyState& dirty = engine.dirty;
         if (!timing) {
             if (failed) return false;
             if (channel == &engine && prefix_memo && *prefix_memo) {
@@ -165,7 +165,7 @@ public:
             Entry entry{};
             entry[0] = VideoCommon::ShaderProfile::Journal::ComputeFlag;
             std::copy(key.begin(), key.end(), entry.begin() + 1);
-            const auto digest = VideoCommon::ShaderProfile::Journal::EntryDigest(entry);
+            const VideoCommon::ShaderProfile::Journal::Digest digest = VideoCommon::ShaderProfile::Journal::EntryDigest(entry);
             if (recorded.contains(digest)) return;
             Record(entry, digest);
         }
@@ -318,9 +318,9 @@ private:
             bool hit = false;
             {
                 if (untracked) GuestPipelineState::Track(dirty);
-                const auto* previous_state=current_state;
+                const GuestRecipeInputCache<>::State* previous_state=current_state;
                 const Entry* previous_entry=previous_state ? previous_state->entry : nullptr;
-                const auto cached = [&] {
+                const GuestRecipeInputCache<>::Result cached = [&] {
                     StageSample measured(timing, input_lookup_wall_ns);
                     // Input traces keep the exact word hashing so their keys stay comparable.
                     if (trace_inputs)
@@ -352,7 +352,7 @@ private:
                         candidate_entry=*previous_entry;
                         ++prefix_capture_reuses;
                     } else {
-                        const auto captured = [&] {
+                        const GuestPipelineState captured = [&] {
                             StageSample measured(timing, capture_wall_ns);
                             return GuestPipelineState::Capture(regs, topology, hint);
                         }();
@@ -401,11 +401,11 @@ private:
             std::memcpy(candidate_entry.data()+279, prefix_bytes, sizeof(last_prefix));
             const auto [digest, duplicate] = [&] {
                 StageSample measured(timing, dedup_wall_ns);
-                const auto digest = VideoCommon::ShaderProfile::Journal::EntryDigest(candidate_entry);
+                const VideoCommon::ShaderProfile::Journal::Digest digest = VideoCommon::ShaderProfile::Journal::EntryDigest(candidate_entry);
                 return std::pair{digest, recorded.contains(digest)};
             }();
             // The state keeps its own copy: the next prefix-only miss starts from it.
-            auto& kept = (*state_entries)[input_cache.SlotOf(current_state)];
+            Entry& kept = (*state_entries)[input_cache.SlotOf(current_state)];
             kept = candidate_entry;
             current_state->entry = &kept;
             if (duplicate) { if (timing) ++duplicate_entries; RememberSeen(dirty, topology, hint, feature_bits); return false; }
@@ -468,17 +468,17 @@ public:
         if (++flushes % 16 == 0) resync_hashes = true;
         if (pending_writes.empty()) return;
         try {
-            auto batch = std::move(pending_writes);
+            std::vector<VideoCommon::ShaderProfile::Journal::Entry> batch = std::move(pending_writes);
             pending_writes = {};
             pending_writes.reserve(BatchEntries);
             writer.QueueWork([target = path, batch = std::move(batch), metrics = write_metrics, write_failed = writer_failed] {
                 try
                 {
-                    const auto before = metrics ? VideoCommon::ShaderProfile::Runtime::ThreadCpu() : VideoCommon::ShaderProfile::Runtime::CpuSample{};
+                    const VideoCommon::ShaderProfile::Runtime::CpuSample before = metrics ? VideoCommon::ShaderProfile::Runtime::ThreadCpu() : VideoCommon::ShaderProfile::Runtime::CpuSample{};
                     VideoCommon::ShaderProfile::Journal::AppendBatch(target, batch, metrics.get());
                     if (metrics)
                     {
-                        const auto after = VideoCommon::ShaderProfile::Runtime::ThreadCpu();
+                        const VideoCommon::ShaderProfile::Runtime::CpuSample after = VideoCommon::ShaderProfile::Runtime::ThreadCpu();
                         if (before.time_available && after.time_available && after.ns >= before.ns)
                         {
                             metrics->cpu_ns += after.ns - before.ns;
@@ -521,7 +521,7 @@ public:
         // time is elapsed steady-clock time, not per-thread CPU accounting.
         if (!report_path.empty() && write_metrics) try
             {
-                const auto & m = *write_metrics;
+                const VideoCommon::ShaderProfile::Journal::WriteMetrics & m = *write_metrics;
                 std::ofstream out(report_path, std::ios::binary | std::ios::trunc);
                 out << "{\"schema\":3,\"observer_timing_enabled\":true,\"observer_scope\":\"Observe only; excludes register revision tracking\",\"unique_recipes\":" << recorded.size()
                     << ",\"loaded_recipes\":" << loaded_recipes << ",\"new_recipes\":" << recorded.size()-loaded_recipes << ",\"captures\":" << captures

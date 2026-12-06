@@ -83,7 +83,7 @@ void UploadImage(const Device& device, MemoryAllocator& allocator, Scheduler& sc
         .queueFamilyIndexCount = 0,
         .pQueueFamilyIndices = nullptr,
     };
-    auto upload_buffer = allocator.CreateBuffer(upload_ci, MemoryUsage::Upload);
+    vk::Buffer upload_buffer = allocator.CreateBuffer(upload_ci, MemoryUsage::Upload);
     std::ranges::copy(initial_contents, upload_buffer.Mapped().begin());
     upload_buffer.Flush();
 
@@ -553,7 +553,7 @@ VkWriteDescriptorSet CreateWriteDescriptorSet(std::vector<VkDescriptorImageInfo>
                                               VkSampler sampler, VkImageView view,
                                               VkDescriptorSet set, u32 binding) {
     ASSERT(images.capacity() > images.size());
-    auto& image_info = images.emplace_back(VkDescriptorImageInfo{
+    VkDescriptorImageInfo& image_info = images.emplace_back(VkDescriptorImageInfo{
         .sampler = sampler,
         .imageView = view,
         .imageLayout = VK_IMAGE_LAYOUT_GENERAL,

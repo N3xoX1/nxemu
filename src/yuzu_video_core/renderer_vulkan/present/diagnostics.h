@@ -13,7 +13,7 @@ class PresentTimer {
   public:
     PresentTimer(const Device &device_, Scheduler &scheduler_)
         : device(device_), scheduler(scheduler_) {
-        const auto families = device.GetPhysical().GetQueueFamilyProperties();
+        const std::vector<VkQueueFamilyProperties> families = device.GetPhysical().GetQueueFamilyProperties();
         bits = families[device.GetGraphicsFamily()].timestampValidBits;
         period = device.GetPhysical().GetProperties().limits.timestampPeriod;
         if (bits != 0) {
@@ -51,7 +51,7 @@ class PresentTimer {
     }
 
     void End(VideoCore::PresentDiagnostics::Sample sample) {
-        const auto now = VideoCore::PresentDiagnostics::Clock::now();
+        const std::chrono::steady_clock::time_point now = VideoCore::PresentDiagnostics::Clock::now();
         sample.frame_interval_ms = previous_frame.time_since_epoch().count() == 0 ? 0.0 :
             std::chrono::duration<double, std::milli>(now - previous_frame).count();
         previous_frame = now;
@@ -60,7 +60,7 @@ class PresentTimer {
                                                  std::numeric_limits<double>::quiet_NaN());
             return;
         }
-        auto &slot = slots[active];
+        Slot &slot = slots[active];
         slot.sample = sample;
         slot.tick = scheduler.CurrentTick();
         slot.pending = true;
@@ -74,11 +74,11 @@ class PresentTimer {
     void Collect() {
         scheduler.GetMasterSemaphore().Refresh();
         for (size_t i = 0; i < slots.size(); ++i) {
-            auto &slot = slots[i];
+            Slot &slot = slots[i];
             if (!slot.pending || !scheduler.IsFree(slot.tick))
                 continue;
             std::array<u64, 2> times{};
-            const auto result = device.GetLogical().GetQueryResults(
+            const VkResult result = device.GetLogical().GetQueryResults(
                 *pool, static_cast<u32>(i * 2), 2, sizeof(times), times.data(), sizeof(u64),
                 VK_QUERY_RESULT_64_BIT);
             if (result != VK_SUCCESS)

@@ -92,11 +92,11 @@ StagingBufferRef StagingBufferPool::Request(size_t size, MemoryUsage usage, bool
 }
 
 void StagingBufferPool::FreeDeferred(StagingBufferRef& ref) {
-    auto& entries = GetCache(ref.usage)[ref.log2_level].entries;
+    std::vector<StagingBuffer>& entries = GetCache(ref.usage)[ref.log2_level].entries;
     const auto is_this_one = [&ref](const StagingBuffer& entry) {
         return entry.index == ref.index;
     };
-    auto it = std::find_if(entries.begin(), entries.end(), is_this_one);
+    std::vector<StagingBuffer>::iterator it = std::find_if(entries.begin(), entries.end(), is_this_one);
     ASSERT(it != entries.end());
     ASSERT(it->deferred);
     it->tick = scheduler.CurrentTick();
@@ -117,8 +117,8 @@ void StagingBufferPool::TickFrame() {
     if (profile_memory && frame % 300 == 0) {
         const auto held_bytes = [](const StagingBuffersCache& cache) {
             size_t bytes = 0;
-            for (const auto& level : cache) {
-                for (const auto& entry : level.entries) {
+            for (const StagingBuffers& level : cache) {
+                for (const StagingBuffer& entry : level.entries) {
                     // Device-local staging buffers may not be mapped at all.
                     bytes += size_t{1} << entry.log2_level;
                 }
@@ -204,15 +204,15 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
             level.scan_index = 0;
             level.scan_tick = gpu_tick;
         }
-        const auto it = std::find_if(level.entries.begin() + level.scan_index,
+        const std::vector<StagingBuffer>::iterator it = std::find_if(level.entries.begin() + level.scan_index,
                                      level.entries.end(), is_free);
         level.scan_index = std::distance(level.entries.begin(), it);
         return it;
     };
-    auto& cache = GetCache(usage);
+    StagingBuffersCache& cache = GetCache(usage);
     const size_t log2 = Common::Log2Ceil64(size);
     StagingBuffers* level = &cache[log2];
-    auto it = find_free(*level);
+    std::vector<StagingBuffer>::iterator it = find_free(*level);
     if (it == level->entries.end() && log2 + 1 < NUM_LEVELS) {
         level = &cache[log2 + 1];
         it = find_free(*level);
@@ -303,7 +303,7 @@ StagingBufferPool::StagingBuffersCache& StagingBufferPool::GetCache(MemoryUsage 
 }
 
 void StagingBufferPool::ReleaseCache(MemoryUsage usage) {
-    auto& cache = GetCache(usage);
+    StagingBuffersCache& cache = GetCache(usage);
     for (size_t log2 = 0; log2 < NUM_LEVELS; ++log2) {
         ReleaseLevel(cache, log2);
     }
@@ -347,7 +347,7 @@ void StagingBufferPool::ReleaseMemory() {
 
 void StagingBufferPool::ReleaseLevel(StagingBuffersCache& cache, size_t log2) {
     const auto is_deletable = [this](const StagingBuffer& entry) {
-        const auto idle_frames = (size_t{1} << entry.log2_level) > LARGE_BUFFER_BYTES
+        const u64 idle_frames = (size_t{1} << entry.log2_level) > LARGE_BUFFER_BYTES
                                      ? LARGE_IDLE_FRAMES
                                      : IDLE_FRAMES;
         return !entry.deferred && frame - entry.frame >= idle_frames &&
