@@ -264,6 +264,38 @@ void TextureCache<P>::CancelPendingDownloads(ImageId id)
 }
 
 template <class P>
+void TextureCache<P>::CancelPendingDownloads(std::span<const ImageId> ids)
+{
+    if (ids.empty())
+    {
+        return;
+    }
+    const auto listed = [ids](Common::SlotId id) {
+        return std::ranges::find(ids, ImageId{id}) != ids.end();
+    };
+    if (!uncommitted_downloads.empty())
+    {
+        for (const ImageId id : ids)
+        {
+            slot_images[id].flags &= ~ImageFlagBits::DownloadQueued;
+        }
+        std::erase_if(uncommitted_downloads, [&listed](const PendingDownload & download) {
+            return download.is_swizzle && listed(download.object_id);
+        });
+    }
+    for (auto & downloads : committed_downloads)
+    {
+        for (PendingDownload & download : downloads)
+        {
+            if (download.is_swizzle && !download.discarded && listed(download.object_id))
+            {
+                download.discarded = true;
+            }
+        }
+    }
+}
+
+template <class P>
 void TextureCache<P>::CancelGCReadback(ImageId id)
 {
     if constexpr (SUPPORTS_ASYNC_GC)
@@ -1164,31 +1196,110 @@ bool TextureCache<P>::OverlapsDescriptorTablesGPU(GPUVAddr gpu_addr, size_t size
 }
 
 template <class P>
-void TextureCache<P>::NotifyUnsafeWrite(GPUVAddr gpu_addr, size_t size) {
-    if (table_ranges.empty() && runtime_table_ranges.empty()) {
+void TextureCache<P>::NotifyUnsafeWrite(GPUVAddr gpu_addr, size_t size, ImageId exclude_id,
+                                        bool dense_write) {
+    if (size == 0) {
         return;
     }
-    constexpr GPUVAddr PAGE = 4096;
-    const GPUVAddr end = gpu_addr + size;
+    const bool has_tables = !table_ranges.empty() || !runtime_table_ranges.empty();
     bool bumped_tables = false;
     bool bumped_runtime = false;
+    UnsafeWriteImages images;
+    const auto visit_run = [&](DAddr addr, size_t range_size) {
+        CollectUnsafeWriteImages(addr, range_size, exclude_id, dense_write, images);
+        if (!has_tables) {
+            return;
+        }
+        if (!bumped_tables && OverlapsDescriptorTables(addr, range_size)) {
+            BumpDescriptorEpoch();
+            bumped_tables = true;
+        }
+        if (!bumped_runtime && OverlapsRuntimeDescriptorTables(addr, range_size)) {
+            ++runtime_table_epoch;
+            bumped_runtime = true;
+        }
+    };
+    // Fast path: most DMA writes target a single contiguous device memory range.
+    if (gpu_memory->MaxContinuousRange(gpu_addr, size) == size) {
+        if (const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr)) {
+            visit_run(*device_addr, size);
+            ApplyUnsafeWrite(images);
+            return;
+        }
+    }
+    // Fallback for non-contiguous GPU mappings: coalesce adjacent device-memory runs.
+    constexpr GPUVAddr PAGE = 4096;
+    const GPUVAddr end = gpu_addr + size;
+    DAddr run_begin{};
+    DAddr run_end{};
+    const auto flush_run = [&] {
+        if (run_end != run_begin) {
+            visit_run(run_begin, run_end - run_begin);
+        }
+        run_begin = run_end = 0;
+    };
     for (GPUVAddr addr = gpu_addr; addr < end;) {
         const GPUVAddr next = std::min<GPUVAddr>((addr & ~(PAGE - 1)) + PAGE, end);
         const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(addr);
         if (device_addr) {
-            if (!bumped_tables && OverlapsDescriptorTables(*device_addr, next - addr)) {
-                BumpDescriptorEpoch();
-                bumped_tables = true;
+            if (run_end != run_begin && *device_addr != run_end) {
+                flush_run();
             }
-            if (!bumped_runtime && OverlapsRuntimeDescriptorTables(*device_addr, next - addr)) {
-                ++runtime_table_epoch;
-                bumped_runtime = true;
+            if (run_end == run_begin) {
+                run_begin = *device_addr;
             }
-            if (bumped_tables && bumped_runtime) {
-                return;
-            }
+            run_end = *device_addr + (next - addr);
+        } else {
+            flush_run();
         }
         addr = next;
+    }
+    flush_run();
+    ApplyUnsafeWrite(images);
+}
+
+template <class P>
+void TextureCache<P>::CollectUnsafeWriteImages(DAddr begin, size_t size, ImageId exclude_id,
+                                               bool dense_write, UnsafeWriteImages& images) {
+    const DAddr end = begin + size;
+    ForEachImageInRegion(begin, size, [&](ImageId image_id, Image& image) {
+        if (image_id == exclude_id ||
+            std::ranges::find(images.overwritten, image_id) != images.overwritten.end()) {
+            return;
+        }
+        images.overwritten.push_back(image_id);
+        // A synchronous download clears GpuModified while an older async snapshot of the image
+        // can still be queued: ApplyUnsafeWrite cancels those of every overwritten image.
+        if (False(image.flags & ImageFlagBits::GpuModified) ||
+            True(image.flags & ImageFlagBits::CpuModified)) {
+            return;
+        }
+        // Guest memory holds the bytes of a written-over image only once it is published. When
+        // the write replaces all of them, nothing else needs to reach guest memory.
+        const bool replaced = dense_write && False(image.flags & ImageFlagBits::Sparse) &&
+                              image.cpu_addr >= begin && image.cpu_addr_end <= end;
+        if (!replaced && image.IsSafeDownload()) {
+            images.publish.push_back(image_id);
+        }
+    });
+}
+
+template <class P>
+void TextureCache<P>::ApplyUnsafeWrite(const UnsafeWriteImages& images) {
+    for (const ImageId image_id : images.publish) {
+        Image& image = slot_images[image_id];
+        if (image.IsSafeDownload()) {
+            // Unless the download of an earlier one published it already
+            DownloadMemory(image.cpu_addr, image.guest_size_bytes);
+        }
+    }
+    // Queued downloads publish without checking the image again: cancel those that would
+    // overwrite the newer bytes with an older VRAM snapshot, whatever the image flags say now.
+    // PollGCReadbacks drops a GC readback of a CPU-modified image on its own, without waiting
+    // for the GPU here.
+    CancelPendingDownloads(std::span<const ImageId>(images.overwritten));
+    for (const ImageId image_id : images.overwritten) {
+        MarkImageCpuModified(image_id, slot_images[image_id]);
     }
 }
 
@@ -1830,18 +1941,24 @@ void TextureCache<P>::WriteMemory(DAddr cpu_addr, size_t size)
         UntrackRuntimeDescriptorTables();
     }
     ForEachImageInRegion(cpu_addr, size, [this](ImageId image_id, Image & image) {
-        if (True(image.flags & ImageFlagBits::CpuModified))
-        {
-            return;
-        }
-        image.flags |= ImageFlagBits::CpuModified;
-        BumpDescriptorEpoch();
-        ++cpu_modified_epoch;
-        if (True(image.flags & ImageFlagBits::Tracked))
-        {
-            UntrackImage(image, image_id);
-        }
+        MarkImageCpuModified(image_id, image);
     });
+}
+
+template <class P>
+void TextureCache<P>::MarkImageCpuModified(ImageId image_id, Image& image)
+{
+    if (True(image.flags & ImageFlagBits::CpuModified))
+    {
+        return;
+    }
+    image.flags |= ImageFlagBits::CpuModified;
+    BumpDescriptorEpoch();
+    ++cpu_modified_epoch;
+    if (True(image.flags & ImageFlagBits::Tracked))
+    {
+        UntrackImage(image, image_id);
+    }
 }
 
 template <class P>
@@ -1978,7 +2095,8 @@ std::optional<RasterizerDownloadArea> TextureCache<P>::GetFlushArea(DAddr cpu_ad
     }
     std::optional<RasterizerDownloadArea> area{};
     ForEachImageInRegion(cpu_addr, size, [&](ImageId, ImageBase & image) {
-        if (False(image.flags & ImageFlagBits::GpuModified))
+        if (False(image.flags & ImageFlagBits::GpuModified) ||
+            True(image.flags & ImageFlagBits::CpuModified))
         {
             return;
         }
