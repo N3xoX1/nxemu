@@ -1051,6 +1051,11 @@ void GPU::WaitPendingResults(DAddr addr, u64 size)
     }
 }
 
+bool GPU::HasReadCachedProtectedDownloads() const
+{
+    return impl->rasterizer->HasReadCachedProtectedDownloads();
+}
+
 void GPU::WaitProtectedBufferDownloads(DAddr addr, u64 size)
 {
     // Unbounded: the fencing thread publishes a committed download once the host GPU reaches its

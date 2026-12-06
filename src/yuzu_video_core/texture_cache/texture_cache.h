@@ -19,6 +19,7 @@
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
+#include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
@@ -2376,8 +2377,9 @@ void TextureCache<P>::ProtectCommittedDownloads() {
     pending_unprotected_downloads.push_back(!is_protected);
     unprotected_downloads += is_protected ? 0 : 1;
 #if !defined(__APPLE__)
+    boost::container::small_vector<std::pair<DAddr, u64>, 4>& read_cached_ranges =
+        pending_read_cached_ranges.emplace_back();
     const bool mark_read_cached = is_protected && !Settings::IsReadbackWaitSkipped();
-    pending_read_cached_protected.push_back(mark_read_cached);
     if (!is_protected) {
         return;
     }
@@ -2393,8 +2395,12 @@ void TextureCache<P>::ProtectCommittedDownloads() {
         }
     }
     if (mark_read_cached) {
-        for (const auto& [addr, size] : protected_ranges) {
-            device_memory.UpdatePagesReadCachedCount(addr, size, 1);
+        VideoCommon::CoalescePageRanges(read_cached_ranges, protected_ranges);
+        if (!read_cached_ranges.empty()) {
+            full_read_cached_batches.fetch_add(1, std::memory_order_release);
+            for (const auto& [addr, size] : read_cached_ranges) {
+                device_memory.UpdatePagesReadCachedCount(addr, size, 1);
+            }
         }
     }
 #endif
@@ -2406,16 +2412,15 @@ void TextureCache<P>::ReleaseDownloadProtection() {
     pending_unprotected_downloads.pop_front();
     const auto& released_ranges = pending_protected_ranges.front();
 #if !defined(__APPLE__)
-    const bool release_read_cached = pending_read_cached_protected.front();
-    pending_read_cached_protected.pop_front();
-    if (release_read_cached) {
-        for (const auto& [addr, size] : released_ranges) {
-            device_memory.UpdatePagesReadCachedCount(addr, size, -1);
-        }
+    const boost::container::small_vector<std::pair<DAddr, u64>, 4>& read_cached_ranges =
+        pending_read_cached_ranges.front();
+    const bool release_read_cached = !read_cached_ranges.empty();
+    for (const auto& [addr, size] : read_cached_ranges) {
+        device_memory.QueueReadCachedRelease(addr, size);
     }
 #else
     for (const auto& [addr, size] : released_ranges) {
-        device_memory.UpdatePagesReadCachedCount(addr, size, -1);
+        device_memory.QueueReadCachedRelease(addr, size);
     }
 #endif
     if (!released_ranges.empty()) {
@@ -2441,9 +2446,20 @@ void TextureCache<P>::ReleaseDownloadProtection() {
                 }
             }
         }
+#if !defined(__APPLE__)
+        if (release_read_cached) {
+            full_read_cached_batches.fetch_sub(1, std::memory_order_release);
+        }
+#endif
         protected_download_epoch.fetch_add(1, std::memory_order_release);
         protected_download_epoch.notify_all();
     }
+#if !defined(__APPLE__)
+    else if (release_read_cached) {
+        full_read_cached_batches.fetch_sub(1, std::memory_order_release);
+    }
+    pending_read_cached_ranges.pop_front();
+#endif
     pending_protected_ranges.pop_front();
 }
 

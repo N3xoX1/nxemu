@@ -337,6 +337,7 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
     // Queued releases, and a batch another thread is applying, must reach the pages they were
     // queued for: no batch is applied until the new backing is in place
     auto release_lk = LockReleasesForMappingChange();
+    DetachReadCachedHolds(address, size);
     std::unique_lock lk(mapping_guard);
     for (size_t i = 0; i < num_pages; i++)
     {
@@ -393,6 +394,7 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
     // queued before, even a batch another thread is applying, must reach the pages it was
     // queued for
     auto release_lk = LockReleasesForMappingChange();
+    DetachReadCachedHolds(address, size);
     std::scoped_lock lk(mapping_guard);
     for (size_t i = 0; i < num_pages; i++)
     {
@@ -1060,8 +1062,84 @@ void DeviceMemoryManager<Traits>::InvalidateNativeReadRegion(DAddr addr, size_t 
 }
 
 template <typename Traits>
-void DeviceMemoryManager<Traits>::UpdatePagesReadCachedCount(DAddr addr, size_t size, s32 delta)
+void DeviceMemoryManager<Traits>::DetachReadCachedHolds(DAddr address, size_t size)
 {
+    const size_t page_end = Common::DivCeil(address + size, DEVICE_PAGESIZE);
+    for (size_t page = address >> DEVICE_PAGEBITS; page < page_end; ++page)
+    {
+        CounterAtomicType& counter = read_cached_pages->at(page >> subentries_shift).Count(page);
+        if (counter.load(std::memory_order_acquire) == 0) [[likely]]
+        {
+            continue;
+        }
+        const CounterType held = counter.exchange(0, std::memory_order_acq_rel);
+        if (held == 0)
+        {
+            continue;
+        }
+        const s32 release = -static_cast<s32>(held);
+        ForEachProcessRange(static_cast<DAddr>(page) << DEVICE_PAGEBITS, DEVICE_PAGESIZE,
+                            [release](IMemory& memory, VAddr begin, uint64_t bytes) {
+            memory.RasterizerMarkRegionReadCached(begin, bytes, release);
+        });
+        std::scoped_lock lk{detached_holds_mutex};
+        detached_read_cached_holds[page] += held;
+        has_detached_holds.store(true, std::memory_order_release);
+    }
+}
+
+template <typename Traits>
+bool DeviceMemoryManager<Traits>::ReleaseDetachedHolds(DAddr addr, size_t size, s32 delta)
+{
+    const size_t page_begin = addr >> DEVICE_PAGEBITS;
+    const size_t page_end = Common::DivCeil(addr + size, DEVICE_PAGESIZE);
+    std::scoped_lock lk{detached_holds_mutex};
+    bool detached = false;
+    for (size_t page = page_begin; page < page_end && !detached; ++page)
+    {
+        detached = detached_read_cached_holds.contains(page);
+    }
+    if (!detached)
+    {
+        return false;
+    }
+    for (size_t page = page_begin; page < page_end; ++page)
+    {
+        const std::unordered_map<size_t, s32>::iterator it = detached_read_cached_holds.find(page);
+        if (it != detached_read_cached_holds.end())
+        {
+            // Released when its backing changed
+            it->second += delta;
+            if (it->second <= 0)
+            {
+                detached_read_cached_holds.erase(it);
+            }
+            continue;
+        }
+        const DAddr page_addr = static_cast<DAddr>(page) << DEVICE_PAGEBITS;
+        const DAddr begin = std::max<DAddr>(addr, page_addr);
+        const DAddr end = std::min<DAddr>(addr + size, page_addr + DEVICE_PAGESIZE);
+        read_cached_pages->at(page >> subentries_shift).Count(page).fetch_add(static_cast<CounterType>(delta), std::memory_order_release);
+        ForEachProcessRange(begin, end - begin, [delta](IMemory& memory, VAddr range_begin, uint64_t bytes) {
+            memory.RasterizerMarkRegionReadCached(range_begin, bytes, delta);
+        });
+    }
+    if (detached_read_cached_holds.empty())
+    {
+        has_detached_holds.store(false, std::memory_order_release);
+    }
+    return true;
+}
+
+template <typename Traits>
+void DeviceMemoryManager<Traits>::UpdatePagesReadCachedCountLocked(DAddr addr, size_t size,
+                                                                  s32 delta)
+{
+    if (delta < 0 && has_detached_holds.load(std::memory_order_acquire) &&
+        ReleaseDetachedHolds(addr, size, delta))
+    {
+        return;
+    }
     const size_t page_end = Common::DivCeil(addr + size, DEVICE_PAGESIZE);
     for (size_t page = addr >> DEVICE_PAGEBITS; page < page_end; ++page)
     {
