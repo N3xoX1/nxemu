@@ -76,7 +76,7 @@ void BlitScreen::DrawScreen(std::span<const Tegra::FramebufferConfig> framebuffe
     VideoCore::PublishPresentationStatus(filters.is_applet_capture, layout.screen.GetWidth(), layout.screen.GetHeight(),
                                         static_cast<unsigned>(framebuffers.size()));
     if (measure) {
-        auto sample = VideoCore::PresentDiagnostics::Begin(layout.screen.GetWidth(), layout.screen.GetHeight(),
+        VideoCore::PresentDiagnostics::Sample sample = VideoCore::PresentDiagnostics::Begin(layout.screen.GetWidth(), layout.screen.GetHeight(),
             static_cast<unsigned>(framebuffers.size()), static_cast<unsigned>(current_window_adapt));
         sample.is_applet = filters.is_applet_capture;
         sample.cpu_ms = std::chrono::duration<double, std::milli>(VideoCore::PresentDiagnostics::Clock::now() - start).count();

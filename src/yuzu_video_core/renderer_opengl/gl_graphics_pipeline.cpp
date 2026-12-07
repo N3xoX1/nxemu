@@ -75,7 +75,7 @@ GLenum AssemblyStage(size_t stage_index) {
 /// @return Pair of ARB_transform_feedback3 token stream first and third arguments
 /// @note Read https://www.khronos.org/registry/OpenGL/extensions/ARB/ARB_transform_feedback3.txt
 std::pair<GLint, GLint> TransformFeedbackEnum(u32 location) {
-    const auto index = location / 4;
+    const u32 index = location / 4;
     if (index >= 8 && index <= 39) {
         return {GL_GENERIC_ATTRIB_NV, index - 8};
     }
@@ -104,7 +104,7 @@ bool Passes(const std::array<Shader::Info, 5>& stage_infos, u32 enabled_mask) {
         if (!Spec::enabled_stages[stage] && ((enabled_mask >> stage) & 1) != 0) {
             return false;
         }
-        const auto& info{stage_infos[stage]};
+        const Shader::Info& info{stage_infos[stage]};
         if constexpr (!Spec::has_storage_buffers) {
             if (!info.storage_buffers_descriptors.empty()) {
                 return false;
@@ -138,7 +138,7 @@ ConfigureFuncPtr FindSpec(const std::array<Shader::Info, 5>& stage_infos, u32 en
             return FindSpec<Specs...>(stage_infos, enabled_mask);
         }
     }
-    return GraphicsPipeline::MakeConfigureSpecFunc<Spec>();
+    return &GraphicsPipeline::ConfigureSpec<Spec>;
 }
 
 struct SimpleVertexFragmentSpec {
@@ -168,6 +168,22 @@ struct DefaultSpec {
 ConfigureFuncPtr ConfigureFunc(const std::array<Shader::Info, 5>& infos, u32 enabled_mask) {
     return FindSpec<SimpleVertexSpec, SimpleVertexFragmentSpec, DefaultSpec>(infos, enabled_mask);
 }
+
+u32 VaryingAttribute(const std::array<Maxwell::StreamOutLayout, 32>& locations, u32 index) {
+    switch (index % 4) {
+    case 0:
+        return locations[index / 4].attribute0.Value();
+    case 1:
+        return locations[index / 4].attribute1.Value();
+    case 2:
+        return locations[index / 4].attribute2.Value();
+    case 3:
+        return locations[index / 4].attribute3.Value();
+    }
+    UNREACHABLE();
+    return 0;
+}
+
 } // Anonymous namespace
 
 GraphicsPipeline::GraphicsPipeline(const Device& device, TextureCache& texture_cache_,
@@ -187,7 +203,7 @@ GraphicsPipeline::GraphicsPipeline(const Device& device, TextureCache& texture_c
     u32 num_images{};
     u32 num_storage_buffers{};
     for (size_t stage = 0; stage < base_uniform_bindings.size(); ++stage) {
-        auto& info{stage_infos[stage]};
+        Shader::Info& info{stage_infos[stage]};
         if (infos[stage]) {
             info = *infos[stage];
             enabled_stages_mask |= 1u << stage;
@@ -221,7 +237,7 @@ GraphicsPipeline::GraphicsPipeline(const Device& device, TextureCache& texture_c
     ASSERT(num_textures <= MAX_TEXTURES);
     ASSERT(num_images <= MAX_IMAGES);
 
-    const auto backend = device.GetShaderBackend();
+    const ShaderBackend backend = device.GetShaderBackend();
     const bool assembly_shaders{backend == ShaderBackend::Glasm};
     use_storage_buffers =
         !assembly_shaders || num_storage_buffers <= device.GetMaxGLASMStorageBufferBlocks();
@@ -289,14 +305,14 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     buffer_cache.runtime.SetBaseStorageBindings(base_storage_bindings);
     buffer_cache.runtime.SetEnableStorageBuffers(use_storage_buffers);
 
-    const auto& regs{maxwell3d->regs};
+    const Tegra::Engines::Maxwell3D::Regs& regs{maxwell3d->regs};
     const bool via_header_index{regs.sampler_binding == Maxwell::SamplerBinding::ViaHeaderBinding};
     const auto config_stage{[&](size_t stage) LAMBDA_FORCEINLINE {
         const Shader::Info& info{stage_infos[stage]};
         buffer_cache.UnbindGraphicsStorageBuffers(stage);
         if constexpr (Spec::has_storage_buffers) {
             size_t ssbo_index{};
-            for (const auto& desc : info.storage_buffers_descriptors) {
+            for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
                 ASSERT(desc.count == 1);
                 buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
                                                        desc.cbuf_offset, desc.is_written,
@@ -304,7 +320,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                 ++ssbo_index;
             }
         }
-        const auto& cbufs{maxwell3d->state.shader_stages[stage].const_buffers};
+        const std::array<Tegra::Engines::ConstBufferInfo, Maxwell::MaxConstBuffers>& cbufs{maxwell3d->state.shader_stages[stage].const_buffers};
         const auto read_handle{[&](const auto& desc, u32 index) {
             ASSERT(cbufs[desc.cbuf_index].enabled);
             const u32 index_offset{index * desc.stride};
@@ -330,7 +346,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                           std::is_same_v<decltype(desc), const TextureBufferDescriptor&>) {
                 u32 extra_or{};
                 if (!desc.extra_terms.empty()) [[unlikely]] {
-                    for (const auto& term : desc.extra_terms) {
+                    for (const Shader::TextureHandleTerm& term : desc.extra_terms) {
                         ASSERT(cbufs[term.cbuf_index].enabled);
                         const u32 word = gpu_memory->Read<u32>(cbufs[term.cbuf_index].address +
                                                                term.cbuf_offset);
@@ -355,7 +371,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         }};
         const auto add_image{[&](const auto& desc, bool blacklist) LAMBDA_FORCEINLINE {
             for (u32 index = 0; index < desc.count; ++index) {
-                const auto handle{read_handle(desc, index)};
+                const std::pair<u32, u32> handle{read_handle(desc, index)};
                 views[views_index++] = {
                     .index = handle.first,
                     .blacklist = blacklist,
@@ -364,21 +380,21 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             }
         }};
         if constexpr (Spec::has_texture_buffers) {
-            for (const auto& desc : info.texture_buffer_descriptors) {
+            for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
                 for (u32 index = 0; index < desc.count; ++index) {
-                    const auto handle{read_handle(desc, index)};
+                    const std::pair<u32, u32> handle{read_handle(desc, index)};
                     views[views_index++] = {handle.first};
                 }
             }
         }
         if constexpr (Spec::has_image_buffers) {
-            for (const auto& desc : info.image_buffer_descriptors) {
+            for (const Shader::ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
                 add_image(desc, false);
             }
         }
-        for (const auto& desc : info.texture_descriptors) {
+        for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
             for (u32 index = 0; index < desc.count; ++index) {
-                const auto handle{read_handle(desc, index)};
+                const std::pair<u32, u32> handle{read_handle(desc, index)};
                 views[views_index++] = {handle.first};
 
                 VideoCommon::SamplerId sampler{texture_cache.GetGraphicsSamplerId(handle.second)};
@@ -386,7 +402,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             }
         }
         if constexpr (Spec::has_images) {
-            for (const auto& desc : info.image_descriptors) {
+            for (const Shader::ImageDescriptor& desc : info.image_descriptors) {
                 add_image(desc, desc.is_written);
             }
         }
@@ -433,12 +449,12 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         buffer_cache.UnbindGraphicsTextureBuffers(stage);
 
         if constexpr (Spec::has_texture_buffers) {
-            for (const auto& desc : info.texture_buffer_descriptors) {
+            for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
                 add_buffer(desc);
             }
         }
         if constexpr (Spec::has_image_buffers) {
-            for (const auto& desc : info.image_buffer_descriptors) {
+            for (const Shader::ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
                 add_buffer(desc);
             }
         }
@@ -497,15 +513,15 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         u32 stage_texture_binding{};
         u32 stage_image_binding{};
 
-        const auto& info{stage_infos[stage]};
+        const Shader::Info& info{stage_infos[stage]};
         if constexpr (Spec::has_texture_buffers) {
-            for (const auto& desc : info.texture_buffer_descriptors) {
+            for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
                 for (u32 index = 0; index < desc.count; ++index) {
                     gl_samplers[sampler_binding++] = 0;
                 }
             }
         }
-        for (const auto& desc : info.texture_descriptors) {
+        for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
             for (u32 index = 0; index < desc.count; ++index) {
                 ImageView& image_view{texture_cache.GetImageView((views_it++)->id)};
                 textures[texture_binding] = image_view.Handle(desc.type);
@@ -522,7 +538,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                     use_fallback_sampler ? sampler.HandleWithDefaultAnisotropy() : sampler.Handle();
             }
         }
-        for (const auto& desc : info.image_descriptors) {
+        for (const Shader::ImageDescriptor& desc : info.image_descriptors) {
             for (u32 index = 0; index < desc.count; ++index) {
                 ImageView& image_view{texture_cache.GetImageView((views_it++)->id)};
                 if (desc.is_written) {
@@ -551,8 +567,8 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             }
         }
         if (info.uses_render_area) {
-            const auto render_area_width(static_cast<GLfloat>(regs.surface_clip.width));
-            const auto render_area_height(static_cast<GLfloat>(regs.surface_clip.height));
+            const GLfloat render_area_width(static_cast<GLfloat>(regs.surface_clip.width));
+            const GLfloat render_area_height(static_cast<GLfloat>(regs.surface_clip.height));
             if (use_assembly) {
                 glProgramLocalParameter4fARB(AssemblyStage(stage), 1, render_area_width,
                                              render_area_height, 0.0f, 0.0f);
@@ -600,33 +616,18 @@ void GraphicsPipeline::GenerateTransformFeedbackState() {
 
     num_xfb_buffers_active = 0;
     for (size_t feedback = 0; feedback < Maxwell::NumTransformFeedbackBuffers; ++feedback) {
-        const auto& layout = key.xfb_state.layouts[feedback];
+        const VideoCommon::TransformFeedbackState::Layout& layout = key.xfb_state.layouts[feedback];
         UNIMPLEMENTED_IF_MSG(layout.stride != layout.varying_count * 4, "Stride padding");
         if (layout.varying_count == 0) {
             continue;
         }
         num_xfb_buffers_active++;
 
-        const auto& locations = key.xfb_state.varyings[feedback];
+        const std::array<Maxwell::StreamOutLayout, 32>& locations = key.xfb_state.varyings[feedback];
         std::optional<u32> current_index;
         for (u32 offset = 0; offset < layout.varying_count; ++offset) {
-            const auto get_attribute = [&locations](u32 index) -> u32 {
-                switch (index % 4) {
-                case 0:
-                    return locations[index / 4].attribute0.Value();
-                case 1:
-                    return locations[index / 4].attribute1.Value();
-                case 2:
-                    return locations[index / 4].attribute2.Value();
-                case 3:
-                    return locations[index / 4].attribute3.Value();
-                }
-                UNREACHABLE();
-                return 0;
-            };
-
-            const auto attribute{get_attribute(offset)};
-            const auto index = attribute / 4U;
+            const u32 attribute{VaryingAttribute(locations, offset)};
+            const u32 index = attribute / 4U;
 
             if (current_index == index) {
                 // Increase number of components of the previous attachment
