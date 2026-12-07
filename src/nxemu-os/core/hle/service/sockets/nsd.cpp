@@ -60,12 +60,24 @@ NSD::NSD(Core::System& system_, const char* name) : ServiceFramework{system_, na
     RegisterHandlers(functions);
 }
 
+std::string ResolveNsdFqdn(const std::string& fqdn) {
+    // Nintendo host names hold '%' where the console puts its environment, "lp1" on retail.
+    std::string result;
+    result.reserve(fqdn.size() + 2);
+    for (const char c : fqdn) {
+        if (c == '%') {
+            result += "lp1";
+        } else {
+            result += c;
+        }
+    }
+    return result;
+}
+
 static std::string ResolveImpl(const std::string& fqdn_in) {
-    // The real implementation makes various substitutions.
-    // For now we just return the string as-is, which is good enough when not
-    // connecting to real Nintendo servers.
-    LOG_WARNING(Service, "(STUBBED) called, fqdn_in={}", fqdn_in);
-    return fqdn_in;
+    std::string fqdn_out = ResolveNsdFqdn(fqdn_in);
+    LOG_DEBUG(Service, "called, fqdn_in={}, fqdn_out={}", fqdn_in, fqdn_out);
+    return fqdn_out;
 }
 
 static Result ResolveCommon(const std::string& fqdn_in, std::array<char, 0x100>& fqdn_out) {

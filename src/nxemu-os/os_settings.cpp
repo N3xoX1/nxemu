@@ -511,6 +511,7 @@ static OsSetting settings[] = {
         {NXOsSetting::RngSeed, "system\\rng_seed", &osSettings.rng_seed, 0u},
         {NXOsSetting::CustomRtcEnabled, "system\\custom_rtc_enabled", &osSettings.custom_rtc_enabled, false},
         {NXOsSetting::CustomRtcOffset, "system\\custom_rtc_offset", &osSettings.custom_rtc_offset, 0, INT_MIN, INT_MAX},
+        {NXOsSetting::AirplaneMode, "network\\airplane_mode", &osSettings.airplane_mode_setting, true},
         {NXOsSetting::CabinetAppletMode, "applet\\cabinet_applet_mode", &osSettings.cabinet_applet_mode, AppletMode::LLE, true},
         {NXOsSetting::ControllerAppletMode, "applet\\controller_applet_mode", &osSettings.controller_applet_mode, AppletMode::HLE, true},
         {NXOsSetting::DataEraseAppletMode, "applet\\data_erase_applet_mode", &osSettings.data_erase_applet_mode, AppletMode::LLE, true},
@@ -577,6 +578,11 @@ void PatchesWaitForGpuFencesChanged(const char * /*setting*/, void * /*userData*
 void AudioModeChanged(const char * /*setting*/, void * /*userData*/)
 {
     osSettings.surround_allowed.store(g_settings->GetInt(NXOsSetting::SystemAudioMode) == static_cast<int>(AudioMode::Surround), std::memory_order_relaxed);
+}
+
+void AirplaneModeChanged(const char * /*setting*/, void * /*userData*/)
+{
+    osSettings.airplane_mode.store(g_settings->GetBool(NXOsSetting::AirplaneMode), std::memory_order_relaxed);
 }
 
 void VideoSettingsChanged(const char * /*setting*/, void * /*userData*/)
@@ -1083,6 +1089,8 @@ void SetupOsSetting(void)
     g_settings->RegisterCallback(NXCoreSetting::GpuPatchesWaitForGpuFences, PatchesWaitForGpuFencesChanged, nullptr);
     AudioModeChanged(nullptr, nullptr);
     g_settings->RegisterCallback(NXOsSetting::SystemAudioMode, AudioModeChanged, nullptr);
+    AirplaneModeChanged(nullptr, nullptr);
+    g_settings->RegisterCallback(NXOsSetting::AirplaneMode, AirplaneModeChanged, nullptr);
 }
 
 void CleanupOsSetting(void)
@@ -1092,6 +1100,7 @@ void CleanupOsSetting(void)
     g_settings->UnregisterCallback(NXVideoSetting::GameSyncToFramerateOfVideoPlayback, VideoSettingsChanged, nullptr);
     g_settings->UnregisterCallback(NXCoreSetting::GpuPatchesWaitForGpuFences, PatchesWaitForGpuFencesChanged, nullptr);
     g_settings->UnregisterCallback(NXOsSetting::SystemAudioMode, AudioModeChanged, nullptr);
+    g_settings->UnregisterCallback(NXOsSetting::AirplaneMode, AirplaneModeChanged, nullptr);
     ModuleSettingTable::CleanupSettings(settings, OsSettingChanged, GameSettingsChanged);
 }
 

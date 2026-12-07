@@ -30,7 +30,7 @@ IAppletCommonFunctions::IAppletCommonFunctions(Core::System& system_,
         {81, nullptr, "SetHandlingCaptureButtonLongPressedMessageEnabledForApplet"},
         {90, nullptr, "OpenNamedChannelAsParent"},
         {91, nullptr, "OpenNamedChannelAsChild"},
-        {100, nullptr, "SetApplicationCoreUsageMode"},
+        {100, D<&IAppletCommonFunctions::SetApplicationCoreUsageMode>, "SetApplicationCoreUsageMode"},
         {300, D<&IAppletCommonFunctions::GetCurrentApplicationId>, "GetCurrentApplicationId"},
         {320, D<&IAppletCommonFunctions::SetGpuTimeSliceBoost>, "SetGpuTimeSliceBoost"},
         {350, D<&IAppletCommonFunctions::Unknown350>, "Unknown350"},
@@ -75,6 +75,13 @@ Result IAppletCommonFunctions::SetCpuBoostRequestPriority(s32 priority) {
 Result IAppletCommonFunctions::GetCurrentApplicationId(Out<u64> out_application_id) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     *out_application_id = system.GetApplicationProcessProgramID() & ~0xFFFULL;
+    R_SUCCEED();
+}
+
+Result IAppletCommonFunctions::SetApplicationCoreUsageMode(u32 mode) {
+    LOG_WARNING(Service_AM, "(STUBBED) application core usage mode={}", mode);
+    std::scoped_lock lk{applet->lock};
+    applet->application_core_usage_mode = mode;
     R_SUCCEED();
 }
 

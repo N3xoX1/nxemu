@@ -52,6 +52,7 @@ namespace NXOsSetting
     constexpr const char * Player6VibrationStrength = "nxos:Player6VibrationStrength";
     constexpr const char * Player7VibrationEnabled = "nxos:Player7VibrationEnabled";
     constexpr const char * Player7VibrationStrength = "nxos:Player7VibrationStrength";
+    constexpr const char * AirplaneMode = "nxos:AirplaneMode";
     constexpr const char * CabinetAppletMode = "nxos:CabinetAppletMode";
     constexpr const char * ControllerAppletMode = "nxos:ControllerAppletMode";
     constexpr const char * DataEraseAppletMode = "nxos:DataEraseAppletMode";

@@ -8,6 +8,7 @@
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/nifm/nifm.h"
 #include "core/hle/service/server_manager.h"
+#include "core/hle/service/sockets/sockets.h"
 #include "network/network.h"
 #include "yuzu_common/settings.h"
 
@@ -159,10 +160,7 @@ static_assert(sizeof(NifmNetworkProfileData) == 0x18E,
 constexpr Result ResultPendingConnection{ErrorModule::NIFM, 111};
 constexpr Result ResultNetworkCommunicationDisabled{ErrorModule::NIFM, 1111};
 
-bool IsInternetAccessEnabled() {
-    return Settings::values.network_access_enabled.GetValue() &&
-           !Settings::values.airplane_mode.GetValue();
-}
+using Service::Sockets::IsInternetAccessEnabled;
 
 class IScanRequest final : public ServiceFramework<IScanRequest> {
 public:
@@ -226,18 +224,20 @@ public:
 
 private:
     void Submit(HLERequestContext& ctx) {
-        LOG_DEBUG(Service_NIFM, "(STUBBED) called");
-
+        // The host link is known at once: the request is settled when it is submitted.
         if (state == RequestState::NotSubmitted) {
-            UpdateState(RequestState::OnHold);
+            const bool has_connection =
+                IsInternetAccessEnabled() && Network::GetHostIPv4Address().has_value();
+            UpdateState(has_connection ? RequestState::Accepted : RequestState::Invalid);
         }
+        LOG_DEBUG(Service_NIFM, "called, preset={}, state={}", preset, static_cast<u32>(state));
 
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(ResultSuccess);
     }
 
     void GetRequestState(HLERequestContext& ctx) {
-        LOG_DEBUG(Service_NIFM, "(STUBBED) called");
+        LOG_DEBUG(Service_NIFM, "called, preset={}, state={}", preset, static_cast<u32>(state));
 
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(ResultSuccess);
@@ -249,13 +249,13 @@ private:
         const auto param_1 = rp.Pop<u32>();
 
         LOG_WARNING(Service_NIFM, "(STUBBED) called, param_1={}", param_1);
+        preset = param_1;
 
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(ResultSuccess);
     }
 
     void GetResult(HLERequestContext& ctx) {
-        LOG_DEBUG(Service_NIFM, "(STUBBED) called");
 
         const auto result = [this] {
             const auto has_connection =
@@ -266,16 +266,18 @@ private:
             case RequestState::OnHold:
                 if (has_connection) {
                     UpdateState(RequestState::Accepted);
-                } else {
-                    UpdateState(RequestState::Invalid);
+                    return ResultSuccess;
                 }
-                return ResultPendingConnection;
+                UpdateState(RequestState::Invalid);
+                return ResultNetworkCommunicationDisabled;
             case RequestState::Accepted:
             default:
                 return ResultSuccess;
             }
         }();
 
+        LOG_DEBUG(Service_NIFM, "called, preset={}, state={}, result={:#x}", preset,
+                  static_cast<u32>(state), result.raw);
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(result);
     }
@@ -326,14 +328,18 @@ private:
         rb.Push<u32>(sizeof(arguments));
     }
 
+    // The client library reads the request state on the first event and refreshes its
+    // network-available status on the second one (the web applet waits on it), so signal both.
     void UpdateState(RequestState new_state) {
         state = new_state;
         event1->Signal();
+        event2->Signal();
     }
 
     KernelHelpers::ServiceContext service_context;
 
     RequestState state;
+    u32 preset{};
 
     Kernel::KEvent* event1;
     Kernel::KEvent* event2;
@@ -534,7 +540,7 @@ void IGeneralService::SetWirelessCommunicationEnabled(HLERequestContext& ctx) {
 void IGeneralService::IsWirelessCommunicationEnabled(HLERequestContext& ctx) {
     IPC::ResponseBuilder rb{ctx, 3};
     rb.Push(ResultSuccess);
-    rb.Push<u8>(!Settings::values.airplane_mode.GetValue());
+    rb.Push<u8>(IsInternetAccessEnabled());
 }
 
 void IGeneralService::GetInternetConnectionStatus(HLERequestContext& ctx) {
