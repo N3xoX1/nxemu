@@ -3131,6 +3131,26 @@ msgid "Copy File Path"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable all"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Disable all"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Manage profiles"
 msgstr ""
 
@@ -3148,22 +3168,6 @@ msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Resolution scale: higher values give a sharper picture but need more graphics power."
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "No cheats for this game build"
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Enable all"
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Disable all"
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Reload cheat files"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp

@@ -5157,3 +5157,7 @@ msgstr "Läs in fusk igen"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "The cheat files could not be reloaded. Check the log for details."
 msgstr "Fuskfilerna kunde inte läsas in igen. Se loggen för detaljer."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "Visa i statusfältet"

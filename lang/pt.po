@@ -4779,3 +4779,7 @@ msgstr "Recarregar batotas"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "The cheat files could not be reloaded. Check the log for details."
 msgstr "Não foi possível recarregar os ficheiros de batotas. Consulte o registo para mais detalhes."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "Mostrar na barra de estado"

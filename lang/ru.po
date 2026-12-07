@@ -4796,3 +4796,7 @@ msgstr "Перезагрузить читы"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "The cheat files could not be reloaded. Check the log for details."
 msgstr "Не удалось перезагрузить файлы читов. Подробности смотрите в журнале."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "Показывать в строке состояния"

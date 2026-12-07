@@ -4779,3 +4779,7 @@ msgstr "Cheats neu laden"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "The cheat files could not be reloaded. Check the log for details."
 msgstr "Die Cheat-Dateien konnten nicht neu geladen werden. Details stehen im Protokoll."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "In der Statusleiste anzeigen"

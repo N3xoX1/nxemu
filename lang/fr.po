@@ -4761,3 +4761,7 @@ msgstr "Recharger les cheats"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "The cheat files could not be reloaded. Check the log for details."
 msgstr "Impossible de recharger les fichiers de cheats. Consultez le journal pour plus de détails."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "Afficher dans la barre d’état"

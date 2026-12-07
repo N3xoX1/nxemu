@@ -4762,3 +4762,7 @@ msgstr "重新加载金手指"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "The cheat files could not be reloaded. Check the log for details."
 msgstr "无法重新加载金手指文件。详情请查看日志。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "在状态栏中显示"

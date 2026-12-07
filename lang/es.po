@@ -4779,3 +4779,7 @@ msgstr "Recargar trucos"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "The cheat files could not be reloaded. Check the log for details."
 msgstr "No se pudieron recargar los archivos de trucos. Consulta el registro para más detalles."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "Mostrar en la barra de estado"

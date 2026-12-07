@@ -4762,3 +4762,7 @@ msgstr "チートを再読み込み"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "The cheat files could not be reloaded. Check the log for details."
 msgstr "チートファイルを再読み込みできませんでした。詳しくはログを確認してください。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "ステータスバーに表示"

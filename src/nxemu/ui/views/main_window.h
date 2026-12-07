@@ -84,7 +84,7 @@ private:
         ReloadCheats,
         EnableAllCheats,
         DisableAllCheats,
-        OpenCheats,
+        ToggleCheatsButton,
         ToggleEmulationControls,
         ToggleSpeedLimit,
         SpeedLimited,
@@ -206,6 +206,7 @@ private:
     void SaveIconSize();
     void FitWindowToCards();
     void ShowSelectMenu(Rml::Element * origin);
+    std::vector<MenuItem> CheatMenuItems();
     void ShowGameMenu(Rml::Element * origin);
     void SetMenuRange(int id, int value);
     void SetDockedMode(bool docked);
