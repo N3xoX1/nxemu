@@ -85,6 +85,7 @@ constexpr Toggle kToggles[] = {
     {"vibration", NXOsSetting::SystemVibrationEnabled, Store::Module, true},
     {"accurate-vibration", NXOsSetting::SystemEnableAccurateVibrations, Store::Module, true},
     {"direct-keyboard", NXOsSetting::SystemKeyboardEnabled, Store::Module, true},
+    {"airplane-mode", NXOsSetting::AirplaneMode, Store::Module, true},
     {"start-fullscreen", NXUISetting::StartGamesInFullscreen, Store::Interface, true},
     {"start-ui-hidden", NXUISetting::StartGamesWithUiHidden, Store::Interface, true},
     {"confirm-stop", NXUISetting::ConfirmBeforeStopping, Store::Interface, true},
@@ -123,6 +124,7 @@ constexpr GpuBehavior kGpuBehaviors[] = {
     {"custom-safe-dma-reads", GpuAccuracyFeature::SafeDmaReads},
     {"custom-exact-readback", GpuAccuracyFeature::ExactReadback},
     {"custom-fences-wait-for-gpu-thread", GpuAccuracyFeature::FencesWaitForGpuThread},
+    {"custom-patches-wait-for-gpu-fences", GpuAccuracyFeature::PatchesWaitForGpuFences},
 };
 
 // A list of the page whose setting is a number.

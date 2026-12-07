@@ -14,6 +14,7 @@
 #include "yuzu_common/range_sets.inc"
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
+#include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "video_settings.h"
@@ -292,7 +293,7 @@ void BufferCache<P>::ClearDownload(DAddr device_addr, u64 size) {
 }
 
 template <class P>
-bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount) {
+bool BufferCache<P>::AcceptsDMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount) {
     // This path binds one linear device-memory range on each side. A GPU allocation can
     // span unrelated physical pages, so translating only its first byte is insufficient.
     // Leave these transfers to the page-aware guest-memory path before changing cache state.
@@ -317,11 +318,18 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
     if (distance < amount) {
         return false;
     }
-    const bool source_dirty = IsRegionRegistered(*cpu_src_address, amount);
-    const bool dest_dirty = IsRegionRegistered(*cpu_dest_address, amount);
-    if (!source_dirty && !dest_dirty) {
+    return IsRegionRegistered(*cpu_src_address, amount) ||
+           IsRegionRegistered(*cpu_dest_address, amount);
+}
+
+template <class P>
+bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount) {
+    if (!AcceptsDMACopy(src_address, dest_address, amount)) {
         return false;
     }
+    // Both translate: AcceptsDMACopy checked them
+    const std::optional<DAddr> cpu_src_address = gpu_memory->GpuToCpuAddress(src_address);
+    const std::optional<DAddr> cpu_dest_address = gpu_memory->GpuToCpuAddress(dest_address);
 
     ClearDownload(*cpu_dest_address, amount);
 
@@ -1066,13 +1074,14 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
         // When readback waits are skipped, keep the byte ranges registered so CPU stores still
         // wait for publication and cannot be overwritten by an older GPU snapshot.
         boost::container::small_vector<std::pair<DAddr, u64>, 4>& protected_ranges = pending_protected_ranges.emplace_back();
+        boost::container::small_vector<std::pair<DAddr, u64>, 4>& read_cached_ranges =
+            pending_read_cached_ranges.emplace_back();
         const bool protects_read_cached = device_memory.ProtectsReadCachedPages();
         const bool skip_wait = Settings::IsReadbackWaitSkipped() && protects_read_cached;
         pending_downloads_protected =
             skip_wait || (total_size_bytes <= MAX_PROTECTED_DOWNLOAD_BYTES &&
                           protects_read_cached);
         const bool mark_read_cached = pending_downloads_protected && !skip_wait;
-        pending_read_cached_protected.push_back(mark_read_cached);
         if (pending_downloads_protected) {
             {
                 std::scoped_lock lk{protected_downloads_mutex};
@@ -1084,8 +1093,12 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
                 }
             }
             if (mark_read_cached) {
-                for (const auto& [addr, size] : protected_ranges) {
-                    device_memory.UpdatePagesReadCachedCount(addr, size, 1);
+                VideoCommon::CoalescePageRanges(read_cached_ranges, protected_ranges);
+                if (!read_cached_ranges.empty()) {
+                    full_read_cached_batches.fetch_add(1, std::memory_order_release);
+                    for (const auto& [addr, size] : read_cached_ranges) {
+                        device_memory.UpdatePagesReadCachedCount(addr, size, 1);
+                    }
                 }
             }
         }
@@ -1223,13 +1236,12 @@ void BufferCache<P>::PopAsyncBuffers() {
     pending_download_ranges.pop_front();
     unprotected_downloads -= pending_unprotected_downloads.front() ? 1 : 0;
     pending_unprotected_downloads.pop_front();
-    const bool release_read_cached = pending_read_cached_protected.front();
-    pending_read_cached_protected.pop_front();
     const boost::container::small_vector<std::pair<DAddr, u64>, 4>& released_ranges = pending_protected_ranges.front();
-    if (release_read_cached) {
-        for (const auto& [addr, size] : released_ranges) {
-            device_memory.QueueReadCachedRelease(addr, size);
-        }
+    const boost::container::small_vector<std::pair<DAddr, u64>, 4>& read_cached_ranges =
+        pending_read_cached_ranges.front();
+    const bool release_read_cached = !read_cached_ranges.empty();
+    for (const auto& [addr, size] : read_cached_ranges) {
+        device_memory.QueueReadCachedRelease(addr, size);
     }
     if (!released_ranges.empty()) {
         {
@@ -1253,10 +1265,16 @@ void BufferCache<P>::PopAsyncBuffers() {
                 }
             }
         }
+        if (release_read_cached) {
+            full_read_cached_batches.fetch_sub(1, std::memory_order_release);
+        }
         protected_download_epoch.fetch_add(1, std::memory_order_release);
         protected_download_epoch.notify_all();
+    } else if (release_read_cached) {
+        full_read_cached_batches.fetch_sub(1, std::memory_order_release);
     }
     pending_protected_ranges.pop_front();
+    pending_read_cached_ranges.pop_front();
 }
 
 template <class P>

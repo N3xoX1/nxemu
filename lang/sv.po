@@ -602,6 +602,14 @@ msgid "Games see their work as done only once the GPU thread reaches it. Off is 
 msgstr "Spel ser sitt arbete som klart först när GPU-tråden når det. Av är snabbare, men ett spel kan läsa resultat eller återanvända minne för tidigt."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Patches wait for GPU fences"
+msgstr "Patchar väntar på GPU:ns synkroniseringsobjekt"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Game patches that wait for GPU work see it as done only once its fence signals, after any readback it needs. Off is faster, but a patch can read results too soon."
+msgstr "Spelpatchar som väntar på GPU-arbete ser det som klart först när dess synkroniseringsobjekt signalerar, efter varje tillbakaläsning som behövs. Av är snabbare, men en patch kan läsa resultat för tidigt."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Amiibo editor"
 msgstr "Amiibo-redigerare"
 

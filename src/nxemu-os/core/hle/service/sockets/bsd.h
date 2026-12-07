@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <map>
 #include <memory>
@@ -52,6 +53,8 @@ private:
         std::shared_ptr<EventFdEntry> event_fd;
         s32 flags = 0;
         bool is_connection_based = false;
+        /// Socket of a multiplayer room (LAN emulation), not a host socket.
+        bool is_room_proxy = false;
     };
 
     struct PollWork {
@@ -164,8 +167,11 @@ private:
                                    s32 nfds, s32 timeout);
     std::pair<s32, Errno> PollEventFdImpl(std::vector<u8>& write_buffer,
                                           std::span<const u8> read_buffer, s32 nfds);
+    static bool IsBlockedByAirplaneMode(const FileDescriptor& descriptor, const SockAddrIn& addr);
     bool PollSetContainsEventFd(std::span<const u8> read_buffer, s32 nfds) const;
     bool PollSetContainsHostSocket(std::span<const u8> read_buffer, s32 nfds) const;
+    std::pair<s32, Errno> SelectImpl(std::array<std::vector<u8>, 3>& sets, s32 nfds, s32 timeout,
+                                     bool& wait_for_event_fd);
 
     struct DeferredPollState {
         std::vector<u8> read_buffer;
@@ -174,6 +180,12 @@ private:
 
     std::mutex deferred_poll_mutex;
     std::map<const HLERequestContext*, DeferredPollState> deferred_polls;
+
+    struct DeferredSelectState {
+        std::array<std::vector<u8>, 3> sets;
+        std::optional<std::chrono::steady_clock::time_point> deadline;
+    };
+    std::map<const HLERequestContext*, DeferredSelectState> deferred_selects;
     std::pair<s32, Errno> AcceptImpl(s32 fd, std::vector<u8>& write_buffer);
     Errno BindImpl(s32 fd, std::span<const u8> addr);
     Errno ConnectImpl(s32 fd, std::span<const u8> addr);
