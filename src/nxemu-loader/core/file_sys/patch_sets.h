@@ -29,10 +29,14 @@ namespace FileSys {
 //                                                       one or does not know its name. A file that reads the patch
 //                                                       page names what it reads: frame_step (+0 to +12 and +24),
 //                                                       gpu_list_counts (+16 and +20).
-//   @keeps_shaders                                      optional: the sets change no shader, render state or draw of
-//                                                       the game (a frame rate, a timing fix), so the shader recipes
-//                                                       recorded while they apply are the game's own and recording
-//                                                       stays on. Without it, an enabled file stops the recording.
+//   @changes_shaders                                    optional: the sets change shaders, render states or draws of
+//                                                       the game (a resolution, a graphics change), so the shader
+//                                                       recipes recorded while they apply are not the game's own and
+//                                                       recording stops while the file is enabled. Without it the
+//                                                       file keeps recording on (a frame rate, a timing fix), unless
+//                                                       its mod.json says otherwise (core/file_sys/code_mods.h).
+//   @keeps_shaders                                      optional: says the default out loud (files of older builds,
+//                                                       where recording stopped without it).
 //
 // The body:
 //
@@ -188,9 +192,9 @@ public:
     // The @version of a patch set file, or empty when it has none (the add-ons list)
     [[nodiscard]] static std::string FileVersion(const VirtualFile & file);
 
-    // Whether a patch set file says @keeps_shaders: its sets leave the game's shaders as they are, so shader recording
-    // stays on while it applies (core/file_sys/code_mods.h)
-    [[nodiscard]] static bool FileKeepsShaders(const VirtualFile & file);
+    // Whether a patch set file says @changes_shaders: its sets change the game's shaders, render states or draws, so
+    // shader recording stops while it applies (core/file_sys/code_mods.h)
+    [[nodiscard]] static bool FileChangesShaders(const VirtualFile & file);
 
     // Each set a patch set file names and whether its default and environment variable leave it on, a line of
     // "<name>=<0|1>" each, for any build id. Empty when the file has none.

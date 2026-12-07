@@ -2285,8 +2285,8 @@ msgid "Opening the game..."
 msgstr "正在打开游戏..."
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Shaders are not recorded while mods or cheats are active."
-msgstr "启用 Mod 或作弊码时不会记录着色器。"
+msgid "Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "启用会改变画面的 Mod 时不会记录着色器。"
 
 #: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
@@ -4164,8 +4164,8 @@ msgid "These shaders cannot be exported: the game version they belong to is unkn
 msgstr "无法导出这些着色器：无法确定它们所属的游戏版本。"
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
-msgid "Nothing has been recorded for this game yet. Shaders are not recorded while mods or cheats are active."
-msgstr "此游戏尚未记录任何内容。启用 Mod 或作弊码时不会记录着色器。"
+msgid "Nothing has been recorded for this game yet. Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "此游戏尚未记录任何内容。启用会改变画面的 Mod 时不会记录着色器。"
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "Saved in %1"

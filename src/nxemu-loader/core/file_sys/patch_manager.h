@@ -36,6 +36,9 @@ struct Patch {
     uint64_t title_id;
     uint32_t numeric_version = 0;
     bool replaces_romfs = false; // a mod that layers files over the game's RomFS
+    // Mods: mod.json "shader_capture": "keep", nothing in the mod changes a shader, not even its RomFS files (a
+    // translation): the game's content stays identified and its shaders recorded (core/file_sys/code_mods.h)
+    bool keeps_shaders = false;
     // Mods: what the mod holds, for the add-ons list: "patch" (code), "cheat" or "mod" (files)
     std::string category;
     // Mods: mod.json "category": "fix", a patch for a bug of the game, which the add-ons list keeps folded away

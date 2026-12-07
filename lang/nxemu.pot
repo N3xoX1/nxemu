@@ -2638,7 +2638,7 @@ msgid "Opening the game..."
 msgstr ""
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Shaders are not recorded while mods or cheats are active."
+msgid "Shaders are not recorded while a mod that changes the graphics is active."
 msgstr ""
 
 #: src/nxemu/ui/views/loading_screen.cpp
@@ -3255,7 +3255,7 @@ msgid "These shaders cannot be exported: the game version they belong to is unkn
 msgstr ""
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
-msgid "Nothing has been recorded for this game yet. Shaders are not recorded while mods or cheats are active."
+msgid "Nothing has been recorded for this game yet. Shaders are not recorded while a mod that changes the graphics is active."
 msgstr ""
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp

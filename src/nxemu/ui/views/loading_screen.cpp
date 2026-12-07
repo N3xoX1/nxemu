@@ -124,7 +124,7 @@ void LoadingScreen::Update()
     const int current = settings.GetInt(NXCoreSetting::DiskCacheLoadCurrent);
     const int total = settings.GetInt(NXCoreSetting::DiskCacheLoadTotal);
     const bool compiling = (stage == LoadStage::Shaders || stage == LoadStage::BuildProfile) && total > 0 && current < total;
-    SetText("loading-hint", settings.GetBool(NXCoreSetting::ShaderRecordingOff) ? Tr("Shaders are not recorded while mods or cheats are active.") : "");
+    SetText("loading-hint", settings.GetBool(NXCoreSetting::ShaderRecordingOff) ? Tr("Shaders are not recorded while a mod that changes the graphics is active.") : "");
     std::string remaining;
     std::optional<long long> secondsLeft;
     if (compiling)

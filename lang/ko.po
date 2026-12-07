@@ -2285,8 +2285,8 @@ msgid "Opening the game..."
 msgstr "게임을 여는 중..."
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Shaders are not recorded while mods or cheats are active."
-msgstr "모드나 치트가 활성화된 동안에는 셰이더가 기록되지 않습니다."
+msgid "Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "그래픽을 바꾸는 모드가 활성화된 동안에는 셰이더가 기록되지 않습니다."
 
 #: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
@@ -4164,8 +4164,8 @@ msgid "These shaders cannot be exported: the game version they belong to is unkn
 msgstr "이 셰이더는 내보낼 수 없습니다. 해당 게임 버전을 알 수 없습니다."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
-msgid "Nothing has been recorded for this game yet. Shaders are not recorded while mods or cheats are active."
-msgstr "이 게임은 아직 기록된 것이 없습니다. 모드나 치트가 활성화된 동안에는 셰이더가 기록되지 않습니다."
+msgid "Nothing has been recorded for this game yet. Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "이 게임은 아직 기록된 것이 없습니다. 그래픽을 바꾸는 모드가 활성화된 동안에는 셰이더가 기록되지 않습니다."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "Saved in %1"

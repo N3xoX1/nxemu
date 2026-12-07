@@ -284,6 +284,27 @@ bool IsOffByDefault(const VirtualDir & mod)
     return enabled.isBool() && !enabled.asBool();
 }
 
+// mod.json "shader_capture": "keep" or "off", ShaderCapture::Default without it or for another value
+ShaderCapture ModShaderCapture(const VirtualDir & mod)
+{
+    const JsonValue root = ModJson(mod);
+    const JsonValue capture = root.isObject() ? root["shader_capture"] : JsonValue();
+    if (!capture.isString())
+    {
+        return ShaderCapture::Default;
+    }
+    if (capture.asString() == "keep")
+    {
+        return ShaderCapture::Keep;
+    }
+    if (capture.asString() == "off")
+    {
+        return ShaderCapture::Off;
+    }
+    LOG_WARNING(Loader, "{}/mod.json: unknown shader_capture {}", mod->GetName(), capture.asString());
+    return ShaderCapture::Default;
+}
+
 bool IsFix(const VirtualDir & mod)
 {
     const JsonValue root = ModJson(mod);
@@ -749,7 +770,9 @@ std::string PatchManager::HashEnabledCodeMods() const
     const std::vector<std::string> disabled = GetDisabledAddOns(title_id, fs_controller);
     std::vector<VirtualDir> code_dirs;
     std::vector<PatchSets::ParamValues> code_values;
+    std::vector<ShaderCapture> code_captures;
     const auto add_mod = [&](const VirtualDir & mod) {
+        const ShaderCapture capture = ModShaderCapture(mod);
         for (const char * name : {"exefs", "cheats"})
         {
             const VirtualDir dir = FindSubdirectoryCaseless(mod, name);
@@ -757,6 +780,7 @@ std::string PatchManager::HashEnabledCodeMods() const
             {
                 code_dirs.push_back(dir);
                 code_values.push_back(GetAddOnParams(title_id, mod->GetName()));
+                code_captures.push_back(capture);
             }
         }
     };
@@ -772,7 +796,7 @@ std::string PatchManager::HashEnabledCodeMods() const
     {
         add_mod(sdmc_mod_dir);
     }
-    return HashCodeMods(code_dirs, g_settings->GetBool(NXCpuSetting::NceEnabled), code_values);
+    return HashCodeMods(code_dirs, g_settings->GetBool(NXCpuSetting::NceEnabled), code_values, code_captures);
 }
 
 static void ApplyLayeredFS(VirtualFile & romfs, uint64_t title_id, LoaderContentRecordType type, const FileSystemController & fs_controller)
@@ -1097,6 +1121,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
                     .replaces_romfs = replaces_romfs};
         patch.category = replaces_romfs ? "mod" : IsDirValidAndNonEmpty(exefs_dir) ? "patch" : has_cheats ? "cheat" : "mod";
         patch.fix = IsFix(mod);
+        patch.keeps_shaders = ModShaderCapture(mod) == ShaderCapture::Keep;
         patch.versions = mod_versions;
         if (IsDirValidAndNonEmpty(exefs_dir))
         {

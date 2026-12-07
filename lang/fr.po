@@ -2283,8 +2283,8 @@ msgid "Opening the game..."
 msgstr "Ouverture du jeu..."
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Shaders are not recorded while mods or cheats are active."
-msgstr "Les shaders ne sont pas enregistrés quand des mods ou des codes de triche sont actifs."
+msgid "Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "Les shaders ne sont pas enregistrés quand un mod qui modifie les graphismes est actif."
 
 #: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
@@ -4214,8 +4214,8 @@ msgid "These shaders cannot be exported: the game version they belong to is unkn
 msgstr "Ces shaders ne peuvent pas être exportés : la version du jeu à laquelle ils appartiennent est inconnue."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
-msgid "Nothing has been recorded for this game yet. Shaders are not recorded while mods or cheats are active."
-msgstr "Rien n'a encore été enregistré pour ce jeu. Les shaders ne sont pas enregistrés quand des mods ou des codes de triche sont actifs."
+msgid "Nothing has been recorded for this game yet. Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "Rien n'a encore été enregistré pour ce jeu. Les shaders ne sont pas enregistrés quand un mod qui modifie les graphismes est actif."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "Saved in %1"

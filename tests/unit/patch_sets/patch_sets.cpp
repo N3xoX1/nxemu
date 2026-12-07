@@ -447,9 +447,12 @@ void Requires()
 
 void KeepsShaders()
 {
-    Check(PatchSets::FileKeepsShaders(File("@nsobid-ab12\n@version 1.0.0\n@keeps_shaders\nset s - 1\n")), "@keeps_shaders in the header");
-    Check(!PatchSets::FileKeepsShaders(File("@nsobid-ab12\nset s - 1\n")), "without it");
-    Check(!PatchSets::FileKeepsShaders(File("@nsobid-ab12\nset s - 1\n@keeps_shaders\n")), "after the header it does not count");
+    Check(PatchSets::FileChangesShaders(File("@nsobid-ab12\n@version 1.0.0\n@changes_shaders\nset s - 1\n")), "@changes_shaders in the header");
+    Check(!PatchSets::FileChangesShaders(File("@nsobid-ab12\nset s - 1\n")), "without it");
+    Check(!PatchSets::FileChangesShaders(File("@nsobid-ab12\n@keeps_shaders\nset s - 1\n")), "@keeps_shaders");
+    Check(!PatchSets::FileChangesShaders(File("@nsobid-ab12\nset s - 1\n@changes_shaders\n")), "after the header it does not count");
+    Check(!Make("@nsobid-ab12\n@changes_shaders\nset s - 1\nsite s main 100 d503201f 52800041\n").Empty(), "@changes_shaders: the file still applies");
+    Check(Make("@nsobid-ab12\nset s - 1\nsite s main 100 d503201f 52800041\n@changes_shaders\n").Empty(), "@changes_shaders after the body: the file is ignored");
     Check(!Make("@nsobid-ab12\n@keeps_shaders\nset s - 1\nsite s main 100 d503201f 52800041\n").Empty(), "the file still applies");
     Check(Make("@nsobid-ab12\nset s - 1\nsite s main 100 d503201f 52800041\n@keeps_shaders\n").Empty(), "after the body: the file is ignored");
     std::puts("PASS: @keeps_shaders");

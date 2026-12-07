@@ -596,9 +596,10 @@ bool Systemloader::GetActiveProgramContent(uint64_t program_id, ActiveProgramCon
     const FileSys::Patch * active_update = nullptr;
     for (const auto & patch : patches)
     {
-        // A mod layering files over the RomFS leaves the content unidentified. ExeFS patches and cheats
-        // (60 FPS and the like) keep it identified, and are reported in code_mods.
-        if (patch.type == FileSys::PatchType::Mod && patch.enabled && patch.replaces_romfs) return false;
+        // A mod layering files over the RomFS leaves the content unidentified, unless its mod.json says it changes
+        // no shader (a translation). ExeFS patches and cheats keep it identified; the ones that change shaders are
+        // reported in code_mods (core/file_sys/code_mods.h).
+        if (patch.type == FileSys::PatchType::Mod && patch.enabled && patch.replaces_romfs && !patch.keeps_shaders) return false;
         if (patch.type != FileSys::PatchType::Update) continue;
         out.update_available = true;
         if (!patch.enabled) continue;

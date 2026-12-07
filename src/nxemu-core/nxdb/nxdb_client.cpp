@@ -609,7 +609,7 @@ Sha256 Client::ExternalId(const External & mod)
 
 bool Client::Install(uint64_t title, const std::string & name, const Sha256 & sha256, const std::string & source, const std::filesystem::path & archive,
                      const std::vector<std::pair<std::string, std::filesystem::path>> & looseFiles, const std::string & root,
-                     bool onlyModFolders, std::string & error)
+                     bool onlyModFolders, const std::string & modJson, std::string & error)
 {
     const std::string key = TitleText(title) + "/" + name;
     const std::filesystem::path target = ModDir(title, name);
@@ -670,6 +670,12 @@ bool Client::Install(uint64_t title, const std::string & name, const Sha256 & sh
         error = "the archive holds no mod files under \"" + root + "\"";
         return false;
     }
+    if (!modJson.empty() && !WriteAtomic(staging / "mod.json", modJson))
+    {
+        std::filesystem::remove_all(staging, ec);
+        error = "cannot write the mod's mod.json";
+        return false;
+    }
     // Transactional swap: move the previous copy aside before placing the new one, and roll back if the swap fails.
     std::filesystem::remove_all(backup, ec);
     bool backedUp = false;
@@ -720,7 +726,7 @@ bool Client::InstallMod(uint64_t title, const Mod & mod, const Progress & progre
         return false;
     }
     // The payload holds the mod's folder, named like the mod.
-    const bool ok = Install(title, mod.name, mod.payload, "nxdb", archive, {}, mod.name, false, error);
+    const bool ok = Install(title, mod.name, mod.payload, "nxdb", archive, {}, mod.name, false, {}, error);
     std::error_code ec;
     std::filesystem::remove(archive, ec);
     return ok;
@@ -783,7 +789,10 @@ bool Client::InstallExternal(uint64_t title, const External & mod, const Progres
         looseFiles.emplace_back(file.path, to);
         offset += file.size;
     }
-    const bool ok = Install(title, mod.name, ExternalId(mod), "external", archive, looseFiles, mod.root, true, error);
+    // A translation changes text and fonts, never a shader: its RomFS files keep the game's shaders recorded
+    // (nxemu-loader core/file_sys/code_mods.h ShaderCapture)
+    const std::string modJson = mod.kind == Kind::Translation ? "{\"shader_capture\": \"keep\"}\n" : "";
+    const bool ok = Install(title, mod.name, ExternalId(mod), "external", archive, looseFiles, mod.root, true, modJson, error);
     removeDownloads();
     return ok;
 }

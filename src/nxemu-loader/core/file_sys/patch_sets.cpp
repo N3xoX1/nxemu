@@ -455,7 +455,7 @@ bool PatchSets::LongLastBranch(const Site & site)
     return last.label < 0 && last.page_reg < 0 && IsConditional(last.value);
 }
 
-bool PatchSets::FileKeepsShaders(const VirtualFile & file)
+bool PatchSets::FileChangesShaders(const VirtualFile & file)
 {
     if (file == nullptr || file->GetSize() > MaxFileSize)
     {
@@ -474,7 +474,7 @@ bool PatchSets::FileKeepsShaders(const VirtualFile & file)
         {
             return false;
         }
-        if (parts[0] == "@keeps_shaders")
+        if (parts[0] == "@changes_shaders")
         {
             return parts.size() == 1;
         }
@@ -683,11 +683,12 @@ void PatchSets::Parse(const File & input, const std::string & build_id, const st
             }
             continue;
         }
-        if (parts[0] == "@keeps_shaders")
+        if (parts[0] == "@keeps_shaders" || parts[0] == "@changes_shaders")
         {
             if (body || parts.size() != 1)
             {
-                reject(line_number, body ? "@keeps_shaders must come before the param, set and site lines" : "@keeps_shaders takes nothing");
+                reject(line_number, body ? fmt::format("{} must come before the param, set and site lines", parts[0])
+                                         : fmt::format("{} takes nothing", parts[0]));
                 return;
             }
             continue;

@@ -82,7 +82,7 @@ private:
     bool Download(const std::string & url, const Sha256 & sha256, uint64_t size, const std::filesystem::path & to, const Progress & progress, std::string & error);
     bool Install(uint64_t title, const std::string & name, const Sha256 & sha256, const std::string & source, const std::filesystem::path & archive,
                  const std::vector<std::pair<std::string, std::filesystem::path>> & looseFiles,
-                 const std::string & root, bool onlyModFolders, std::string & error);
+                 const std::string & root, bool onlyModFolders, const std::string & modJson, std::string & error);
     bool LocallyModified(const std::filesystem::path & folder, const std::string & key) const;
     void RestoreInterruptedUpdates();
     void LoadRegistry();
