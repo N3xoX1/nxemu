@@ -17,7 +17,7 @@ namespace {
 
 std::filesystem::path AppleVulkanLibraryPath()
 {
-    const auto exe_dir = Common::FS::GetExeDirectory();
+    const std::filesystem::path exe_dir = Common::FS::GetExeDirectory();
     if (exe_dir.filename() == "MacOS" && exe_dir.parent_path().filename() == "Contents") {
         return exe_dir.parent_path() / "Frameworks/libMoltenVK.dylib";
     }
@@ -46,7 +46,7 @@ std::shared_ptr<Common::DynamicLibrary> OpenLibrary([[maybe_unused]] Core::Front
 #else
     std::shared_ptr<Common::DynamicLibrary> library = std::make_shared<Common::DynamicLibrary>();
 #ifdef __APPLE__
-    const auto library_path = AppleVulkanLibraryPath();
+    const std::filesystem::path library_path = AppleVulkanLibraryPath();
     if (!library_path.empty())
     {
         const std::string path = library_path.string();

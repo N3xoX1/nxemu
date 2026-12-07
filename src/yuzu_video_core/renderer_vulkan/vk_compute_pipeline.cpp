@@ -40,7 +40,7 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
     num_descriptor_entries = NumDescriptorUpdateEntries(device, *build_info);
     num_textures = Shader::NumDescriptors(info.texture_descriptors);
     num_combined_samplers = NumCombinedSamplers(info);
-    for (const auto& desc : info.texture_descriptors) {
+    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
         if (desc.is_direct) {
             num_direct_textures += desc.count;
             max_direct_textures = std::max(max_direct_textures, desc.count);
@@ -72,10 +72,10 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
 
             descriptor_set_layout = builder.CreateDescriptorSetLayout(false);
             if (builder.HasTextureTable()) {
-                const auto table_bindings{builder.TextureTableBindings()};
+                const std::span<const VkDescriptorSetLayoutBinding> table_bindings{builder.TextureTableBindings()};
                 texture_table_bindings.assign(table_bindings.begin(), table_bindings.end());
                 DescriptorBankInfo bank{};
-                for (const auto& binding : table_bindings) {
+                for (const VkDescriptorSetLayoutBinding& binding : table_bindings) {
                     switch (binding.descriptorType) {
                     case VK_DESCRIPTOR_TYPE_SAMPLER:
                         bank.samplers += binding.descriptorCount;
@@ -167,7 +167,7 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
     buffer_cache.SetComputeUniformBufferState(info.constant_buffer_mask, &uniform_buffer_sizes);
     buffer_cache.UnbindComputeStorageBuffers();
     size_t ssbo_index{};
-    for (const auto& desc : info.storage_buffers_descriptors) {
+    for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         ASSERT(desc.count == 1);
         buffer_cache.BindComputeStorageBuffer(ssbo_index, desc.cbuf_index, desc.cbuf_offset,
                                               desc.is_written, desc.untracked_writes_only);
@@ -180,8 +180,8 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
     thread_local std::vector<VideoCommon::SamplerId> scratch_samplers;
     scratch_views.resize(num_image_elements);
     scratch_samplers.resize(num_combined_samplers);
-    auto& views = scratch_views;
-    auto& samplers = scratch_samplers;
+    std::vector<VideoCommon::ImageViewInOut>& views = scratch_views;
+    std::vector<VideoCommon::SamplerId>& samplers = scratch_samplers;
     size_t view_index{};
     size_t sampler_index{};
     if (num_textures > 64) {
@@ -195,8 +195,8 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
         return texture_cache.GetComputeSamplerId(index);
     };
 
-    const auto& qmd{kepler_compute.launch_description};
-    const auto& cbufs{qmd.const_buffer_config};
+    const Tegra::Engines::KeplerCompute::LaunchParams& qmd{kepler_compute.launch_description};
+    const std::array<Tegra::Engines::KeplerCompute::LaunchParams::ConstBufferConfig, Tegra::Engines::KeplerCompute::NumConstBuffers>& cbufs{qmd.const_buffer_config};
     DescriptorCbufReader<8> cbuf_reader;
     const auto bind_cbuf = [&](u32 bank, u32 count) {
         return cbuf_reader.Bind(gpu_memory, bank, cbufs[bank].Address(), cbufs[bank].size.Value(), count);
@@ -204,13 +204,13 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
     const bool via_header_index{qmd.linked_tsc != 0};
     const auto prepare_handle{[&](const auto& desc) {
         ASSERT(((qmd.const_buffer_enable_mask >> desc.cbuf_index) & 1) != 0);
-        const auto primary = bind_cbuf(desc.cbuf_index, desc.count);
+        const DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> primary = bind_cbuf(desc.cbuf_index, desc.count);
         u32 uniform_offset{};
         bool invalid_uniform_index{};
         if constexpr (requires { desc.has_index_cbuf; }) {
             if (desc.has_index_cbuf) {
                 ASSERT(((qmd.const_buffer_enable_mask >> desc.index_cbuf_index) & 1) != 0);
-                const auto index_buffer = bind_cbuf(desc.index_cbuf_index, 1);
+                const DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> index_buffer = bind_cbuf(desc.index_cbuf_index, 1);
                 invalid_uniform_index = index_buffer.size < sizeof(u32) ||
                     desc.index_cbuf_offset > index_buffer.size - sizeof(u32);
                 if (!invalid_uniform_index) {
@@ -218,7 +218,7 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
                 }
             }
         }
-        auto secondary = primary;
+        DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> secondary = primary;
         bool has_secondary{};
         u32 secondary_offset{};
         if constexpr (requires { desc.has_secondary; }) {
@@ -232,7 +232,7 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
         u32 extra_or{};
         if constexpr (requires { desc.extra_terms; }) {
             if (!desc.extra_terms.empty()) [[unlikely]] {
-                for (const auto& term : desc.extra_terms) {
+                for (const Shader::TextureHandleTerm& term : desc.extra_terms) {
                     ASSERT(((qmd.const_buffer_enable_mask >> term.cbuf_index) & 1) != 0);
                     const u32 word = bind_cbuf(term.cbuf_index, 1).Read(term.cbuf_offset);
                     extra_or |= (word << term.shift_left) & term.mask;
@@ -272,7 +272,7 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
         }
         const auto read_handle = prepare_handle(desc);
         for (u32 index = 0; index < desc.count; ++index) {
-            const auto handle{read_handle(index)};
+            const std::pair<u32, u32> handle{read_handle(index)};
             views[view_index++] = {
                 .index = handle.first,
                 .blacklist = blacklist,
@@ -280,17 +280,17 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
             };
         }
     }};
-    for (const auto& desc : info.texture_buffer_descriptors) {
+    for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
         if (desc.sources.empty())
             add_image(desc, false);
         else
-            for (const auto & source : desc.sources)
+            for (const Shader::TextureHandleSource & source : desc.sources)
                 add_image(source, false);
     }
-    for (const auto& desc : info.image_buffer_descriptors) {
+    for (const Shader::ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
         add_image(desc, false);
     }
-    for (const auto& desc : info.texture_descriptors) {
+    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
         if (desc.is_direct) {
             // The shader indexes the texture table itself. It comes from the texture cache.
             continue;
@@ -299,7 +299,7 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
             const auto read_handle = prepare_handle(source);
             for (u32 index = 0; index < source.count; ++index)
             {
-                const auto handle{read_handle(index)};
+                const std::pair<u32, u32> handle{read_handle(index)};
                 views[view_index++] = {handle.first};
 
                 const VideoCommon::SamplerId sampler = memoize_samplers
@@ -311,10 +311,10 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
         if (desc.sources.empty())
             add_texture(desc);
         else
-            for (const auto & source : desc.sources)
+            for (const Shader::TextureHandleSource & source : desc.sources)
                 add_texture(source);
     }
-    for (const auto & desc : info.image_descriptors)
+    for (const Shader::ImageDescriptor & desc : info.image_descriptors)
     {
         add_image(desc, desc.is_written);
     }
@@ -324,7 +324,7 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
     if (num_direct_textures != 0) {
         for (;;) {
             const u64 view_epoch = texture_cache.ImageViewEpoch();
-            const auto& table = texture_cache.PrepareComputeTextureTable(
+            const VideoCommon::RuntimeTextureTable& table = texture_cache.PrepareComputeTextureTable(
                 max_direct_textures, info.runtime_sampler_count);
             if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
                 UpdateRuntimeTextureTable(texture_cache, table);
@@ -382,9 +382,9 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
         size_t image_index = num_textures - num_direct_textures +
                              Shader::NumDescriptors(info.texture_buffer_descriptors) +
                              Shader::NumDescriptors(info.image_buffer_descriptors);
-        for (const auto& desc : info.image_descriptors) {
+        for (const Shader::ImageDescriptor& desc : info.image_descriptors) {
             for (u32 handle = 0; handle < desc.count; ++handle) {
-                const auto id = views[image_index++].id;
+                const VideoCommon::ImageViewId id = views[image_index++].id;
                 if (desc.is_direct && id != VideoCommon::NULL_IMAGE_VIEW_ID) {
                     runtime_image_views[handle] = id;
                     has_runtime_image_candidates = true;
@@ -461,7 +461,7 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
                 texture_table_set = texture_table_allocator.Commit(texture_table_set_index);
                 boost::container::small_vector<VkWriteDescriptorSet, 4> writes;
                 const VkDescriptorImageInfo* entries{table_data->data()};
-                for (const auto& binding : texture_table_bindings) {
+                for (const VkDescriptorSetLayoutBinding& binding : texture_table_bindings) {
                     writes.push_back({
                         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                         .pNext = nullptr,
@@ -492,12 +492,12 @@ void ComputePipeline::UpdateRuntimeTextureTable(TextureCache& texture_cache,
     if (texture_table_data && runtime_table_version == table.version) {
         return;
     }
-    auto entries = std::make_shared<std::vector<VkDescriptorImageInfo>>();
+    std::shared_ptr<std::vector<VkDescriptorImageInfo>> entries = std::make_shared<std::vector<VkDescriptorImageInfo>>();
     entries->reserve(num_direct_textures + static_cast<size_t>(info.runtime_sampler_count));
     runtime_table_scales.clear();
-    auto& null_view = texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID);
+    ImageView& null_view = texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID);
     // Same layout as the shader: direct textures in order, then the runtime samplers
-    for (const auto& desc : info.texture_descriptors) {
+    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
         if (!desc.is_direct) {
             continue;
         }
@@ -511,8 +511,8 @@ void ComputePipeline::UpdateRuntimeTextureTable(TextureCache& texture_cache,
             if (index >= desc.count) {
                 break;
             }
-            const auto& view = texture_cache.GetImageView(id);
-            const auto handle = view.Handle(desc.type);
+            const ImageView& view = texture_cache.GetImageView(id);
+            const VkImageView handle = view.Handle(desc.type);
             // Entries that the image type of the shader cannot view keep the null view
             if (handle != VK_NULL_HANDLE &&
                 !VideoCore::Surface::IsPixelFormatInteger(view.format)) {
@@ -523,9 +523,9 @@ void ComputePipeline::UpdateRuntimeTextureTable(TextureCache& texture_cache,
         runtime_table_scales.push_back(is_rescaled);
     }
     for (u32 index = 0; index < info.runtime_sampler_count; ++index) {
-        const auto id = index < table.samplers.size() ? table.samplers[index]
+        const VideoCommon::SamplerId id = index < table.samplers.size() ? table.samplers[index]
                                                       : VideoCommon::NULL_SAMPLER_ID;
-        const auto& sampler = texture_cache.GetSampler(id);
+        const Sampler& sampler = texture_cache.GetSampler(id);
         // The sampled image is unknown here, so the guest anisotropy is kept as is
         entries->push_back({
             .sampler = sampler.HasAddedAnisotropy() ? sampler.HandleWithDefaultAnisotropy()
@@ -563,7 +563,7 @@ void ComputePipeline::FinishRuntimeImageWrites(Scheduler& scheduler, TextureCach
         std::memcpy(&bits, runtime_image_write_mask.mapped_span.data() + word * sizeof(u32), sizeof(bits));
         for (u32 bit = 0; bit < 32; ++bit) {
             if ((bits & (1U << bit)) == 0) continue;
-            const auto id = runtime_image_views[word * 32U + bit];
+            const VideoCommon::ImageViewId id = runtime_image_views[word * 32U + bit];
             if (id == VideoCommon::NULL_IMAGE_VIEW_ID) continue;
             texture_cache.SetComputeBinding(true);
             texture_cache.MarkModification(texture_cache.GetImageView(id).image_id);

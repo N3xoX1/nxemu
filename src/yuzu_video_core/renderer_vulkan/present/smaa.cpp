@@ -84,7 +84,7 @@ void SMAA::CreateRenderPasses() {
     m_renderpasses[NeighborhoodBlending] =
         CreateWrappedRenderPass(m_device, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_LAYOUT_UNDEFINED);
 
-    for (auto& images : m_dynamic_images) {
+    for (Images& images : m_dynamic_images) {
         images.framebuffers[EdgeDetection] = CreateWrappedFramebuffer(
             m_device, m_renderpasses[EdgeDetection], images.image_views[Edges], m_extent);
 
@@ -146,7 +146,7 @@ void SMAA::CreateDescriptorSets() {
     std::ranges::transform(m_descriptor_set_layouts, layouts.begin(),
                            [](auto& layout) { return *layout; });
 
-    for (auto& images : m_dynamic_images) {
+    for (Images& images : m_dynamic_images) {
         images.descriptor_sets = CreateWrappedDescriptorSets(m_descriptor_pool, layouts);
     }
 }
@@ -206,7 +206,7 @@ void SMAA::UploadImages(Scheduler& scheduler) {
                 VK_FORMAT_R8_UNORM, ARRAY_TO_SPAN(searchTexBytes));
 
     scheduler.Record([&](vk::CommandBuffer cmdbuf) {
-        for (auto& images : m_dynamic_images) {
+        for (Images& images : m_dynamic_images) {
             for (size_t i = 0; i < MaxDynamicImage; i++) {
                 ClearColorImage(cmdbuf, *images.images[i]);
             }

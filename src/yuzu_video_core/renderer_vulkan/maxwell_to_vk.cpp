@@ -732,9 +732,9 @@ VkFormat VertexFormat(const Device& device, Maxwell::VertexAttribute::Type type,
         return original;
     }
 
-    auto reduced_size = size;
+    Tegra::Engines::Maxwell3D::Regs::VertexAttribute::Size reduced_size = size;
     while (true) {
-        const auto next_size = DropLastVertexComponent(reduced_size);
+        const Tegra::Engines::Maxwell3D::Regs::VertexAttribute::Size next_size = DropLastVertexComponent(reduced_size);
         if (next_size == reduced_size) {
             return original;
         }

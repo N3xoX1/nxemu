@@ -37,8 +37,8 @@ void CommandPool::Allocate(size_t begin, size_t end) {
 
 VkCommandBuffer CommandPool::Commit() {
     const size_t index = CommitResource();
-    const auto pool_index = index / COMMAND_BUFFER_POOL_SIZE;
-    const auto sub_index = index % COMMAND_BUFFER_POOL_SIZE;
+    const size_t pool_index = index / COMMAND_BUFFER_POOL_SIZE;
+    const size_t sub_index = index % COMMAND_BUFFER_POOL_SIZE;
     return pools[pool_index].cmdbufs[sub_index];
 }
 

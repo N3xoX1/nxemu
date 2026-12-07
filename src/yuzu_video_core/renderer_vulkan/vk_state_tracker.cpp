@@ -87,7 +87,7 @@ void SetupDirtyScissors(Tables& tables) {
 }
 
 void SetupDirtyDepthBias(Tables& tables) {
-    auto& table = tables[0];
+    Table& table = tables[0];
     table[OFF(depth_bias)] = DepthBias;
     table[OFF(depth_bias_clamp)] = DepthBias;
     table[OFF(slope_scale_depth_bias)] = DepthBias;
@@ -121,7 +121,7 @@ void SetupDirtyLineWidth(Tables& tables) {
 }
 
 void SetupDirtyCullMode(Tables& tables) {
-    auto& table = tables[0];
+    Table& table = tables[0];
     table[OFF(gl_cull_face)] = CullMode;
     table[OFF(gl_cull_test_enabled)] = CullMode;
 }
@@ -149,13 +149,13 @@ void SetupDirtyDepthCompareOp(Tables& tables) {
 }
 
 void SetupDirtyFrontFace(Tables& tables) {
-    auto& table = tables[0];
+    Table& table = tables[0];
     table[OFF(gl_front_face)] = FrontFace;
     table[OFF(window_origin)] = FrontFace;
 }
 
 void SetupDirtyStencilOp(Tables& tables) {
-    auto& table = tables[0];
+    Table& table = tables[0];
     table[OFF(stencil_front_op.fail)] = StencilOp;
     table[OFF(stencil_front_op.zfail)] = StencilOp;
     table[OFF(stencil_front_op.zpass)] = StencilOp;
@@ -217,7 +217,7 @@ void SetupDirtyVertexBindings(Tables& tables) {
 } // Anonymous namespace
 
 void StateTracker::SetupTables(Tegra::Control::ChannelState& channel_state) {
-    auto& tables{channel_state.maxwell_3d->dirty.tables};
+    Tegra::Engines::Maxwell3D::DirtyState::Tables& tables{channel_state.maxwell_3d->dirty.tables};
     SetupDirtyFlags(tables);
     SetupDirtyViewports(tables);
     SetupDirtyScissors(tables);

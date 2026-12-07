@@ -42,7 +42,7 @@ void FXAA::CreateImages() {
 void FXAA::CreateRenderPasses() {
     m_renderpass = CreateWrappedRenderPass(m_device, VK_FORMAT_R16G16B16A16_SFLOAT);
 
-    for (auto& image : m_dynamic_images) {
+    for (Image& image : m_dynamic_images) {
         image.framebuffer =
             CreateWrappedFramebuffer(m_device, m_renderpass, image.image_view, m_extent);
     }
@@ -71,7 +71,7 @@ void FXAA::CreateDescriptorSetLayouts() {
 void FXAA::CreateDescriptorSets() {
     VkDescriptorSetLayout layout = *m_descriptor_set_layout;
 
-    for (auto& images : m_dynamic_images) {
+    for (Image& images : m_dynamic_images) {
         images.descriptor_sets = CreateWrappedDescriptorSets(m_descriptor_pool, {layout});
     }
 }
@@ -105,7 +105,7 @@ void FXAA::UploadImages(Scheduler& scheduler) {
     }
 
     scheduler.Record([&](vk::CommandBuffer cmdbuf) {
-        for (auto& image : m_dynamic_images) {
+        for (Image& image : m_dynamic_images) {
             ClearColorImage(cmdbuf, *image.image);
         }
     });

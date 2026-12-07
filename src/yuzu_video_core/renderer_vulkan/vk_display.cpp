@@ -98,7 +98,7 @@ Display::Display(const WindowSystemInfo& window, Core::Frontend::GraphicsContext
       memory_allocator(device), swapchain(*surface, device, width, height), window_info(window),
       presented_window(window.render_surface),
       blit_supported(CanBlitToSwapchain(device.GetPhysical(), swapchain.GetImageViewFormat())) {
-    const auto& logical = device.GetLogical();
+    const vk::Device& logical = device.GetLogical();
     cmdpool = logical.CreateCommandPool({
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .pNext = nullptr,
@@ -106,7 +106,7 @@ Display::Display(const WindowSystemInfo& window, Core::Frontend::GraphicsContext
             VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
         .queueFamilyIndex = device.GetGraphicsFamily(),
     });
-    const auto cmdbufs = cmdpool.Allocate(slots.size());
+    const vk::CommandBuffers cmdbufs = cmdpool.Allocate(slots.size());
     for (std::size_t i = 0; i < slots.size(); ++i) {
         slots[i].cmdbuf = vk::CommandBuffer{cmdbufs[i], device.GetDispatchLoader()};
         slots[i].done = logical.CreateFence({
@@ -305,7 +305,7 @@ bool Display::PresentLocked(Frame* frame, bool fresh, bool* submitted) {
         if (window != presented_window) {
             // Keep the old surface alive until its swapchain and in-flight
             // presentations have been retired.
-            auto replacement = CreateSurface(instance, window_info);
+            vk::SurfaceKHR replacement = CreateSurface(instance, window_info);
             RecreateSwapchain(swapchain.GetWidth(), swapchain.GetHeight(), *replacement);
             surface = std::move(replacement);
             presented_window = window;
@@ -531,7 +531,7 @@ bool Display::RecordComposite(vk::CommandBuffer cmdbuf, Frame* frame, VkImage im
         swapchain_framebuffers.resize(swapchain.GetImageCount());
     }
     if (!swapchain_framebuffers[index]) {
-        const auto& logical = device.GetLogical();
+        const vk::Device& logical = device.GetLogical();
         swapchain_views[index] = logical.CreateImageView({
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
             .pNext = nullptr,
@@ -621,7 +621,7 @@ void Display::RecreateSwapchain(u32 width, u32 height, VkSurfaceKHR replacement_
 }
 
 void Display::CreateInterfaceObjects() {
-    const auto& logical = device.GetLogical();
+    const vk::Device& logical = device.GetLogical();
     interface_cmdpool = logical.CreateCommandPool({
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .pNext = nullptr,
@@ -699,7 +699,7 @@ void Display::PrepareFrame(Frame& frame, VkFormat format) {
 }
 
 void Display::CreateInterfaceTargets(u32 width, u32 height) {
-    const auto& logical = device.GetLogical();
+    const vk::Device& logical = device.GetLogical();
     {
         // Presents still running may read the targets being replaced.
         std::scoped_lock lock{device.QueueMutex()};

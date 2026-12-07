@@ -29,7 +29,7 @@ PresentManager::PresentManager(Core::Frontend::EmuWindow& render_window_, const 
       use_present_thread{videoSettings.async_presentation} {
     SetImageCount();
 
-    auto& dld = device.GetLogical();
+    const vk::Device& dld = device.GetLogical();
     cmdpool = dld.CreateCommandPool({
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .pNext = nullptr,
@@ -37,7 +37,7 @@ PresentManager::PresentManager(Core::Frontend::EmuWindow& render_window_, const 
             VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
         .queueFamilyIndex = device.GetGraphicsFamily(),
     });
-    auto cmdbuffers = cmdpool.Allocate(image_count);
+    vk::CommandBuffers cmdbuffers = cmdpool.Allocate(image_count);
 
     frames.resize(image_count);
     for (u32 i = 0; i < frames.size(); i++) {
@@ -142,7 +142,7 @@ void PresentManager::Present(Frame* frame) {
 
 void PresentManager::RecreateFrame(Frame* frame, u32 width, u32 height, VkFormat image_view_format,
                                    VkRenderPass rd) {
-    auto& dld = device.GetLogical();
+    const vk::Device& dld = device.GetLogical();
 
     frame->width = width;
     frame->height = height;
@@ -285,7 +285,7 @@ void PresentManager::SetImageCount() {
 }
 
 void PresentManager::CopyToSwapchain(Frame* frame) {
-    const auto window = render_window.GetWindowInfo();
+    const Core::Frontend::EmuWindow::WindowSystemInfo window = render_window.GetWindowInfo();
     bool presented = false;
     Frame* const reusable = display.Present(frame, window, &presented);
     if (presented) {

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <compare>
 #include <deque>
 #include <optional>
 #include <span>
@@ -27,7 +28,7 @@ class StateTracker;
 class Scheduler;
 
 struct BlitImagePipelineKey {
-    constexpr auto operator<=>(const BlitImagePipelineKey&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const BlitImagePipelineKey&) const noexcept = default;
 
     VkRenderPass renderpass;
     Tegra::Engines::Fermi2D::Operation operation;
@@ -40,7 +41,7 @@ struct BlitImagePipelineKey {
 };
 
 struct BlitDepthStencilPipelineKey {
-    constexpr auto operator<=>(const BlitDepthStencilPipelineKey&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const BlitDepthStencilPipelineKey&) const noexcept = default;
 
     VkRenderPass renderpass;
     bool depth_clear;
@@ -57,7 +58,7 @@ enum class MSAACopyFormatClass : u32 {
 };
 
 struct MSAACopyPipelineKey {
-    constexpr auto operator<=>(const MSAACopyPipelineKey&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const MSAACopyPipelineKey&) const noexcept = default;
 
     VkRenderPass renderpass;
     VkSampleCountFlagBits samples;
@@ -66,7 +67,7 @@ struct MSAACopyPipelineKey {
 };
 
 struct BlitMSAAPipelineKey {
-    constexpr auto operator<=>(const BlitMSAAPipelineKey&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const BlitMSAAPipelineKey&) const noexcept = default;
 
     VkRenderPass renderpass;
     VkSampleCountFlagBits samples;

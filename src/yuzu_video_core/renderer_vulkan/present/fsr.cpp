@@ -42,7 +42,7 @@ FSR::FSR(const Device& device, MemoryAllocator& memory_allocator, size_t image_c
 
 void FSR::CreateImages() {
     m_dynamic_images.resize(m_image_count);
-    for (auto& images : m_dynamic_images) {
+    for (Images& images : m_dynamic_images) {
         images.images[Easu] =
             CreateWrappedImage(m_memory_allocator, m_extent, VK_FORMAT_R16G16B16A16_SFLOAT);
         images.image_views[Easu] =
@@ -59,7 +59,7 @@ void FSR::CreateImages() {
 void FSR::CreateRenderPasses() {
     m_renderpass = CreateWrappedRenderPass(m_device, VK_FORMAT_R16G16B16A16_SFLOAT);
 
-    for (auto& images : m_dynamic_images) {
+    for (Images& images : m_dynamic_images) {
         images.framebuffers[Easu] =
             CreateWrappedFramebuffer(m_device, m_renderpass, images.image_views[Easu], m_extent);
         if (!m_easu_only) {
@@ -103,7 +103,7 @@ void FSR::CreateDescriptorSets() {
     std::vector<VkDescriptorSetLayout> layouts(m_easu_only ? 1 : MaxFsrStage,
                                                *m_descriptor_set_layout);
 
-    for (auto& images : m_dynamic_images) {
+    for (Images& images : m_dynamic_images) {
         images.descriptor_sets = CreateWrappedDescriptorSets(m_descriptor_pool, layouts);
     }
 }
@@ -161,7 +161,7 @@ void FSR::UploadImages(Scheduler& scheduler) {
     }
 
     scheduler.Record([&](vk::CommandBuffer cmdbuf) {
-        for (auto& image : m_dynamic_images) {
+        for (Images& image : m_dynamic_images) {
             ClearColorImage(cmdbuf, *image.images[Easu]);
             if (!m_easu_only) {
                 ClearColorImage(cmdbuf, *image.images[Rcas]);
@@ -215,7 +215,7 @@ VkImageView FSR::Draw(Scheduler& scheduler, size_t image_index, VkImage source_i
     }
 
     if (!m_easu_only) {
-        const auto strength = SharpeningStrength::FromLegacyRcas(
+        const SharpeningStrength strength = SharpeningStrength::FromLegacyRcas(
             videoSettings.scaling_filter == ScalingFilter::FsrEasu
                 ? FsrSharpness::StoredMaximum : videoSettings.fsr_sharpening_slider);
         FsrRcasConFromStrength(rcas_con.data(), strength);

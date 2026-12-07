@@ -16,7 +16,7 @@ public:
         : kind(kind_), tick(tick_), started(Enabled() ? Clock::now() : Clock::time_point{}) {}
     ~StallProfile() {
         if (!Enabled()) return;
-        const auto end = Clock::now();
+        const std::chrono::steady_clock::time_point end = Clock::now();
         const double ms = std::chrono::duration<double, std::milli>(end - started).count();
         if (SummaryEnabled()) RecordSummary(kind, ms, end);
         if (ms >= 12.0)
@@ -50,7 +50,7 @@ private:
         };
         static std::atomic<std::uint64_t> next_thread{1};
         static thread_local Summary summary{{}, end, next_thread.fetch_add(1, std::memory_order_relaxed)};
-        for (auto& bucket : summary.buckets) {
+        for (Bucket& bucket : summary.buckets) {
             if (bucket.name && std::strcmp(bucket.name, name) != 0) continue;
             bucket.name = name;
             ++bucket.calls;
@@ -63,9 +63,9 @@ private:
         }
         const double interval = std::chrono::duration<double>(end - summary.reported).count();
         if (interval < 5.0) return;
-        for (auto& bucket : summary.buckets) {
+        for (Bucket& bucket : summary.buckets) {
             if (!bucket.calls) continue;
-            const auto rank = bucket.calls - bucket.calls / 20;
+            const std::uint64_t rank = bucket.calls - bucket.calls / 20;
             std::uint64_t accumulated = 0;
             unsigned percentile = 0;
             for (; percentile < 31; ++percentile) {

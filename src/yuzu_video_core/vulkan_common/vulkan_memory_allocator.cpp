@@ -29,14 +29,14 @@ struct Range {
 };
 
 [[nodiscard]] u64 AllocationChunkSize(u64 required_size) {
-    static constexpr std::array sizes{
+    static constexpr std::array<u64, 13> sizes{
         0x1000ULL << 10,  0x1400ULL << 10,  0x1800ULL << 10,  0x1c00ULL << 10, 0x2000ULL << 10,
         0x3200ULL << 10,  0x4000ULL << 10,  0x6000ULL << 10,  0x8000ULL << 10, 0xA000ULL << 10,
         0x10000ULL << 10, 0x18000ULL << 10, 0x20000ULL << 10,
     };
     static_assert(std::is_sorted(sizes.begin(), sizes.end()));
 
-    const auto it = std::ranges::lower_bound(sizes, required_size);
+    const std::array<u64, 13>::const_iterator it = std::ranges::lower_bound(sizes, required_size);
     return it != sizes.end() ? *it : Common::AlignUp(required_size, 4ULL << 20);
 }
 
@@ -118,7 +118,7 @@ public:
     }
 
     void Free(u64 begin) {
-        const auto it = std::ranges::find(commits, begin, &Range::begin);
+        const std::vector<Range>::iterator it = std::ranges::find(commits, begin, &Range::begin);
         ASSERT_MSG(it != commits.end(), "Invalid commit");
         commits.erase(it);
         if (commits.empty()) {
@@ -150,7 +150,7 @@ private:
         const u64 alignment_log2 = std::countr_zero(alignment);
         std::optional<u64> candidate;
         u64 iterator = 0;
-        auto commit = commits.begin();
+        std::vector<Range>::iterator commit = commits.begin();
         while (iterator + size <= allocation_size) {
             candidate = candidate.value_or(iterator);
             if (commit == commits.end()) {
@@ -231,7 +231,7 @@ MemoryAllocator::MemoryAllocator(const Device& device_)
 MemoryAllocator::~MemoryAllocator() = default;
 
 vk::Image MemoryAllocator::CreateImage(const VkImageCreateInfo& ci, bool dedicated) const {
-    const auto image_allocator = device.GetImageAllocator();
+    const VmaAllocator image_allocator = device.GetImageAllocator();
     const VmaAllocationCreateInfo alloc_ci = {
         .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT |
                  (dedicated ? VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT : 0U),
@@ -251,7 +251,7 @@ vk::Image MemoryAllocator::CreateImage(const VkImageCreateInfo& ci, bool dedicat
         // Prefer free space in existing blocks before VMA considers a driver-
         // preferred dedicated allocation. Required dedicated allocations and
         // exhausted blocks still use the normal budget-aware fallback below.
-        auto reuse_ci = alloc_ci;
+        VmaAllocationCreateInfo reuse_ci = alloc_ci;
         reuse_ci.flags |= VMA_ALLOCATION_CREATE_NEVER_ALLOCATE_BIT;
         // Do not prefer spare host-memory upload blocks over fresh device memory.
         reuse_ci.requiredFlags |= VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
@@ -272,7 +272,7 @@ vk::Image MemoryAllocator::CreateImage(const VkImageCreateInfo& ci, bool dedicat
 }
 
 vk::Image MemoryAllocator::CreateTransientImage(const VkImageCreateInfo& ci) const {
-    const auto image_allocator = device.GetImageAllocator();
+    const VmaAllocator image_allocator = device.GetImageAllocator();
     const VmaAllocationCreateInfo alloc_ci = {
         .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT,
         .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
@@ -384,18 +384,18 @@ bool MemoryAllocator::TryAllocMemory(VkMemoryPropertyFlags flags, u32 type_mask,
 }
 
 void MemoryAllocator::ReleaseMemory(MemoryAllocation* alloc) {
-    const auto it = std::ranges::find(allocations, alloc, &std::unique_ptr<MemoryAllocation>::get);
+    const std::vector<std::unique_ptr<MemoryAllocation>>::iterator it = std::ranges::find(allocations, alloc, &std::unique_ptr<MemoryAllocation>::get);
     ASSERT(it != allocations.end());
     allocations.erase(it);
 }
 
 std::optional<MemoryCommit> MemoryAllocator::TryCommit(const VkMemoryRequirements& requirements,
                                                        VkMemoryPropertyFlags flags) {
-    for (auto& allocation : allocations) {
+    for (std::unique_ptr<MemoryAllocation>& allocation : allocations) {
         if (!allocation->IsCompatible(flags, requirements.memoryTypeBits)) {
             continue;
         }
-        if (auto commit = allocation->Commit(requirements.size, requirements.alignment)) {
+        if (std::optional<MemoryCommit> commit = allocation->Commit(requirements.size, requirements.alignment)) {
             return commit;
         }
     }

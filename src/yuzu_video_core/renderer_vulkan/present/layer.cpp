@@ -85,7 +85,7 @@ PresentScaleSelection Layer::ConfigureDraw(PresentPushConstants* out_push_consta
                           VkSampler sampler, VkSampler bilinear_sampler, VkSampler area_sampler, ScalingFilter requested_filter, PresentSharpening sharpening, size_t image_index,
                           const Tegra::FramebufferConfig& framebuffer,
                           const Layout::FramebufferLayout& layout) {
-    const auto texture_info = rasterizer.AccelerateDisplay(
+    const std::optional<FramebufferTextureInfo> texture_info = rasterizer.AccelerateDisplay(
         framebuffer, framebuffer.address + framebuffer.offset, framebuffer.stride);
     const u32 texture_width = texture_info ? texture_info->width : framebuffer.width;
     const u32 texture_height = texture_info ? texture_info->height : framebuffer.height;
@@ -119,7 +119,7 @@ PresentScaleSelection Layer::ConfigureDraw(PresentPushConstants* out_push_consta
     }
     anti_alias->Draw(scheduler, image_index, &source_image, &source_image_view);
 
-    auto crop_rect = Tegra::NormalizeCrop(framebuffer, texture_width, texture_height);
+    Common::Rectangle<float> crop_rect = Tegra::NormalizeCrop(framebuffer, texture_width, texture_height);
     VideoCore::NotePresentInput(scaled_width, scaled_height,
         static_cast<unsigned>(std::lround(std::abs(crop_rect.right - crop_rect.left) * static_cast<float>(scaled_width))),
         static_cast<unsigned>(std::lround(std::abs(crop_rect.bottom - crop_rect.top) * static_cast<float>(scaled_height))));
@@ -128,7 +128,7 @@ PresentScaleSelection Layer::ConfigureDraw(PresentPushConstants* out_push_consta
         .height = scaled_height,
     };
 
-    const auto selection = ResolvePresentScale(requested_filter,
+    const PresentScaleSelection selection = ResolvePresentScale(requested_filter,
         !filters.is_applet_capture && VideoCore::fsr_frame_state.downscale_filter == 1,
         scaled_width, scaled_height, crop_rect, layout.screen.GetWidth(), layout.screen.GetHeight());
     const ScalingFilter scaling_filter = selection.filter;
@@ -159,7 +159,7 @@ PresentScaleSelection Layer::ConfigureDraw(PresentPushConstants* out_push_consta
         sharpening != PresentSharpening::None &&
         (scaling_filter == ScalingFilter::Area || sharpening == PresentSharpening::Rcas));
     if (precompute_downscale) {
-        auto& pass = downscale_passes[scaling_filter == ScalingFilter::Area ? 1 : 0];
+        std::unique_ptr<CatmullPass>& pass = downscale_passes[scaling_filter == ScalingFilter::Area ? 1 : 0];
         if (!pass) {
             pass = std::make_unique<CatmullPass>(device, memory_allocator, image_count,
                 VkExtent2D{layout.screen.GetWidth(), layout.screen.GetHeight()}, scaling_filter);
@@ -266,7 +266,7 @@ void Layer::CreateStagingBuffer(const Tegra::FramebufferConfig& framebuffer) {
 }
 
 void Layer::CreateRawImages(const Tegra::FramebufferConfig& framebuffer) {
-    const auto format = GetFormat(framebuffer);
+    const VkFormat format = GetFormat(framebuffer);
     resource_ticks.resize(image_count);
     raw_images.resize(image_count);
     raw_image_views.resize(image_count);
@@ -301,7 +301,7 @@ void Layer::RefreshResources(const Tegra::FramebufferConfig& framebuffer) {
 }
 
 void Layer::SetAntiAliasPass(VkExtent2D source_extent) {
-    const auto setting = filters.get_anti_aliasing();
+    const AntiAliasing setting = filters.get_anti_aliasing();
     if (anti_alias && anti_alias_setting == setting &&
         (setting == AntiAliasing::None ||
          (anti_alias_extent.width == source_extent.width &&
@@ -367,12 +367,11 @@ void Layer::SetMatrixData(PresentPushConstants& data,
 
 void Layer::SetVertexData(PresentPushConstants& data, const Layout::FramebufferLayout& layout,
                           const Common::Rectangle<f32>& crop) const {
-    // Map the coordinates to the screen.
-    const auto& screen = layout.screen;
-    const auto x = static_cast<f32>(screen.left);
-    const auto y = static_cast<f32>(screen.top);
-    const auto w = static_cast<f32>(screen.GetWidth());
-    const auto h = static_cast<f32>(screen.GetHeight());
+    const Common::Rectangle<u32>& screen = layout.screen;
+    const f32 x = static_cast<f32>(screen.left);
+    const f32 y = static_cast<f32>(screen.top);
+    const f32 w = static_cast<f32>(screen.GetWidth());
+    const f32 h = static_cast<f32>(screen.GetHeight());
 
     data.vertices[0] = ScreenRectVertex(x, y, crop.left, crop.top);
     data.vertices[1] = ScreenRectVertex(x + w, y, crop.right, crop.top);

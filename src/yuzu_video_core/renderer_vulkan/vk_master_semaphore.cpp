@@ -213,8 +213,8 @@ VkResult MasterSemaphore::SubmitQueueFence(vk::CommandBuffer& cmdbuf,
         .pSignalSemaphores = &signal_semaphore,
     };
 
-    auto fence = GetFreeFence();
-    auto result = device.GetGraphicsQueue().Submit(submit_info, *fence);
+    vk::Fence fence = GetFreeFence();
+    VkResult result = device.GetGraphicsQueue().Submit(submit_info, *fence);
 
     if (result == VK_SUCCESS) {
         std::scoped_lock lock{wait_mutex};
@@ -259,7 +259,7 @@ vk::Fence MasterSemaphore::GetFreeFence() {
         return device.GetLogical().CreateFence(fence_ci);
     }
 
-    auto fence = std::move(free_queue.back());
+    vk::Fence fence = std::move(free_queue.back());
     free_queue.pop_back();
     return fence;
 }

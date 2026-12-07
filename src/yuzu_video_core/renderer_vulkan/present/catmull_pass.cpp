@@ -39,7 +39,7 @@ CatmullPass::CatmullPass(const Device &device_, MemoryAllocator &allocator, size
     // FP32 arithmetic; UNORM16 storage preserves SDR precision at eight bytes per pixel.
     constexpr VkFormatFeatureFlags required = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
         VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-    const auto format =
+    const VkFormat format =
         (device.GetPhysical().GetFormatProperties(VK_FORMAT_R16G16B16A16_UNORM).optimalTilingFeatures & required) == required
             ? VK_FORMAT_R16G16B16A16_UNORM : VK_FORMAT_R8G8B8A8_UNORM;
     renderpass = CreateWrappedRenderPass(device, format);
@@ -47,7 +47,7 @@ CatmullPass::CatmullPass(const Device &device_, MemoryAllocator &allocator, size
         CreateWrappedPipeline(device, renderpass, pipeline_layout, std::tie(vertex, fragment));
     images.reserve(image_count);
     for (size_t i = 0; i < image_count; ++i) {
-        auto &image = images.emplace_back();
+        Image &image = images.emplace_back();
         image.image = CreateWrappedImage(allocator, extent, format);
         image.view = CreateWrappedImageView(device, image.image, format);
         image.framebuffer = CreateWrappedFramebuffer(device, renderpass, image.view, extent);
@@ -64,7 +64,7 @@ Common::Rectangle<f32> CatmullPass::OutputCrop() const {
 VkImageView CatmullPass::Draw(Scheduler &scheduler, size_t image_index, VkImage source,
                               VkImageView source_view, const Common::Rectangle<f32> &crop,
                               bool fast, const PresentPushConstants* constants) {
-    auto &image = images[image_index];
+    Image &image = images[image_index];
     const VkDescriptorImageInfo info{*sampler, source_view, VK_IMAGE_LAYOUT_GENERAL};
     const VkWriteDescriptorSet write{
         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
