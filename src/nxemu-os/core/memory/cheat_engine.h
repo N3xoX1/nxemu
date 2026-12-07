@@ -51,12 +51,19 @@ public:
     void RestoreCode(std::optional<std::span<const u32>> disabled = std::nullopt);
     void DiscardCode();
     void ReleaseOwnedPause();
+    // With native code execution, a code write other than a NOP or branch swap is made with the game's threads
+    // stopped: StopGuest suspends them and waits until none runs, ResumeGuest lets them go at the end of the pass.
+    bool StopGuest();
+    void ResumeGuest();
 
 private:
     bool IsAddressInRange(VAddr address, u64 size) const;
 
     bool IsMainCodeWord(const Kernel::KProcess& process, VAddr address) const;
     bool WriteCodeWord(Kernel::KProcess& process, VAddr address, u32 expected, u32 replacement);
+    // False when the write needs the game stopped first (nothing written)
+    bool WriteLocked(Kernel::KProcess& process, VAddr address, const void* data, u64 size);
+    bool NeedsGuestStop(Kernel::KProcess& process, VAddr address, const void* data, u64 size) const;
     std::optional<CheatCodeJournal::Word> ReadCodeWord(Kernel::KProcess& process, VAddr address) const;
 
     const CheatProcessMetadata& metadata;
@@ -67,6 +74,10 @@ private:
     bool warned_unsupported_code{};
     bool warned_restore_failure{};
     bool owns_process_pause{};
+    bool guest_stopped{};
+    bool stop_failed{};
+    bool restoring_code{};
+    std::chrono::steady_clock::time_point stopped_at;
     CheatCodeJournal code_journal;
 };
 

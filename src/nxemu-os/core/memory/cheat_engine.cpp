@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstring>
 #include <limits>
+#include <thread>
 #include <nxemu-module-spec/base.h>
 #include "yuzu_common/hex_util.h"
 #include "yuzu_common/logging/log.h"
@@ -12,6 +13,9 @@
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/hle/kernel/k_page_table.h"
+#include "core/hle/kernel/k_scheduler.h"
+#include "core/hle/kernel/k_thread.h"
+#include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/kernel/k_process_page_table.h"
 #include "core/hle/kernel/svc_types.h"
@@ -145,8 +149,15 @@ bool StandardVmCallbacks::WriteCodeWord(Kernel::KProcess& process, VAddr address
     const std::optional<VAddr> after = NceCheatBranchTarget(address, replacement);
     // NXEmu installs trampolines outside guest text. Checking both destinations prevents
     // modifying an existing trampoline branch or publishing a branch to emulator code.
-    return before && after && IsMainCodeWord(process, *before) && IsMainCodeWord(process, *after) &&
-           process.ExchangeNceCheatInstruction(address, expected, replacement);
+    if ((before && !IsMainCodeWord(process, *before)) || (after && !IsMainCodeWord(process, *after))) {
+        return false;
+    }
+    // A NOP or branch swapped for another can change while the game runs. Any other word waits for the game to
+    // stop, and must be one the host runs as it is (a restored word ran before).
+    if (!(before && after) && (!guest_stopped || (!restoring_code && !NceCheatWordRunsNatively(replacement)))) {
+        return false;
+    }
+    return process.ExchangeNceCheatInstruction(address, expected, replacement);
 #else
     return false;
 #endif
@@ -178,6 +189,9 @@ void StandardVmCallbacks::RestoreCode(std::optional<std::span<const u32>> disabl
         code_journal.Discard();
         return;
     }
+    // Restored words may be any instruction: the game stops first (see WriteCodeWord)
+    StopGuest();
+    restoring_code = true;
     CheatCodeJournal::RestoreResult result{};
     {
         const auto mapping_lock = process->GetKPageTable().GetBasePageTable().AcquireMappingLock();
@@ -207,6 +221,7 @@ void StandardVmCallbacks::RestoreCode(std::optional<std::span<const u32>> disabl
             InvalidateCode(*process, start, end - start);
         }
     }
+    restoring_code = false;
     if (result.skipped != 0) {
         LOG_WARNING(CheatEngine, "Skipped restoration of {} code words; restart may be needed",
                     result.skipped);
@@ -232,38 +247,149 @@ void StandardVmCallbacks::MemoryWriteUnsafe(VAddr address, const void* data, u64
     if (!process || !IsAddressInRange(address, size)) {
         return;
     }
-    auto& memory = process->GetCoreMemory();
-    const auto& table = process->GetKPageTable().GetBasePageTable();
+    // A code write native code execution cannot make while the game runs stops it first, outside the mapping lock
+    // a stopping thread may be waiting for, then the write starts over.
+    if (!WriteLocked(*process, address, data, size)) {
+        if (StopGuest()) {
+            WriteLocked(*process, address, data, size);
+        } else if (!warned_unsupported_code) {
+            LOG_WARNING(CheatEngine, "Cheat code write of {} bytes at 0x{:X} skipped: the game could not be stopped", size,
+                        address);
+            warned_unsupported_code = true;
+        }
+    }
+}
+
+bool StandardVmCallbacks::WriteLocked(Kernel::KProcess& process, VAddr address, const void* data, u64 size) {
+    auto& memory = process.GetCoreMemory();
+    const auto& table = process.GetKPageTable().GetBasePageTable();
     const auto mapping_lock = table.AcquireMappingLock();
     if (!memory.IsValidVirtualAddressRange(address, size)) {
-        return;
+        return true;
     }
     const WriteTarget target = ClassifyWrite(table, address, size);
     if (target == WriteTarget::Data) {
         // Even a plain virtual page can alias GPU-owned physical memory.
         memory.WriteBlock(address, data, size);
-        return;
+        return true;
     }
+    if (target == WriteTarget::Code && native_code && !guest_stopped && NeedsGuestStop(process, address, data, size)) {
+        return false;
+    }
+    // Past this point a native code write either has the game stopped or changes at most one NOP or branch word
     bool wrote_code = false;
-    const bool native_word = size == sizeof(u32) && (address & 3) == 0;
-    const bool success = target == WriteTarget::Code && (!native_code || native_word) &&
-        !warned_restore_failure &&
+    const bool success = target == WriteTarget::Code && !warned_restore_failure &&
         code_journal.Apply(address, data, size,
-            [&](VAddr word) { return ReadCodeWord(*process, word); },
+            [&](VAddr word) { return ReadCodeWord(process, word); },
             [&](VAddr word, u32 expected, u32 replacement) {
-                const bool changed = WriteCodeWord(*process, word, expected, replacement);
+                const bool changed = WriteCodeWord(process, word, expected, replacement);
                 wrote_code |= changed;
                 return changed;
             }, cheat_owner);
     if (wrote_code && !native_code) {
         const VAddr first_word = address & ~u64{3};
         const VAddr last_word = (address + size - 1) & ~u64{3};
-        InvalidateCode(*process, first_word, last_word - first_word + sizeof(u32));
+        InvalidateCode(process, first_word, last_word - first_word + sizeof(u32));
     }
     if (!success && !warned_unsupported_code) {
-        LOG_WARNING(CheatEngine, "Cheat write rejected: incompatible permission, mapping, backend or code conflict");
+        LOG_WARNING(CheatEngine, "Cheat write of {} bytes at 0x{:X} rejected: incompatible permission, mapping, backend or code conflict", size, address);
         warned_unsupported_code = true;
     }
+    return true;
+}
+
+bool StandardVmCallbacks::NeedsGuestStop(Kernel::KProcess& process, VAddr address, const void* data, u64 size) const {
+    // Words that would change to something other than a NOP or branch swapped for another, or more than one
+    // changing word, which the running game could see half written
+    const auto* bytes = static_cast<const u8*>(data);
+    bool changed = false;
+    for (u64 consumed = 0; consumed < size;) {
+        const VAddr current = address + consumed;
+        const VAddr aligned = current & ~u64{3};
+        const std::optional<CheatCodeJournal::Word> before = ReadCodeWord(process, aligned);
+        if (!before) {
+            return false; // refused whatever the game does
+        }
+        u32 after = before->value;
+        const u64 offset = current - aligned;
+        const u64 step = std::min<u64>(sizeof(u32) - offset, size - consumed);
+        std::memcpy(reinterpret_cast<u8*>(&after) + offset, bytes + consumed, step);
+        if (after != before->value) {
+            if (changed || !NceCheatBranchTarget(aligned, before->value) || !NceCheatBranchTarget(aligned, after)) {
+                return true;
+            }
+            changed = true;
+        }
+        consumed += step;
+    }
+    return false;
+}
+
+bool StandardVmCallbacks::StopGuest() {
+    if (guest_stopped) {
+        return true;
+    }
+    auto* process = LiveProcess();
+    if (!native_code || stop_failed || process == nullptr) {
+        return false;
+    }
+    auto& kernel = system.Kernel();
+    {
+        Kernel::KScopedLightLock list_lock{process->GetListLock()};
+        for (auto& thread : process->GetThreadList()) {
+            thread.RequestSuspend(Kernel::SuspendType::CheatCode);
+        }
+    }
+    guest_stopped = true;
+    stopped_at = std::chrono::steady_clock::now();
+    // Single core: the timing callback runs between the game's slices, so the game is not running now.
+    if (!kernel.IsMulticore()) {
+        return true;
+    }
+    // A suspended thread leaves its core at the next interrupt; one waiting in the kernel stays suspended.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{250};
+    for (;;) {
+        bool running = false;
+        {
+            Kernel::KScopedSchedulerLock scheduler_lock{kernel};
+            for (u32 core = 0; core < Hardware::NUM_CPU_CORES && !running; ++core) {
+                const Kernel::KThread* const thread = kernel.Scheduler(core).GetSchedulerCurrentThread();
+                running = thread != nullptr && thread->GetOwnerKProcess() == process;
+            }
+        }
+        if (!running) {
+            return true;
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            break;
+        }
+        std::this_thread::yield();
+    }
+    ResumeGuest();
+    stop_failed = true;
+    LOG_WARNING(CheatEngine, "The game did not stop for a code write; code cheats wait for the next change");
+    return false;
+}
+
+void StandardVmCallbacks::ResumeGuest() {
+    stop_failed = false;
+    if (!guest_stopped) {
+        return;
+    }
+    guest_stopped = false;
+    auto* process = bound_process;
+    if (process == nullptr) {
+        return;
+    }
+    {
+        Kernel::KScopedLightLock list_lock{process->GetListLock()};
+        for (auto& thread : process->GetThreadList()) {
+            thread.Resume(Kernel::SuspendType::CheatCode);
+        }
+    }
+    // Only when code cheats change (switched on or off), not every pass
+    LOG_INFO(CheatEngine, "Code cheats written with the game stopped for {} us",
+             std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - stopped_at).count());
 }
 
 u64 StandardVmCallbacks::HidKeysDown() {
@@ -512,6 +638,8 @@ void CheatEngine::FrameCallback(std::chrono::nanoseconds ns_late) {
         callbacks->RestoreCode();
         callbacks->ReleaseOwnedPause();
     }
+    // The game stopped only for the code writes of this pass
+    callbacks->ResumeGuest();
     std::scoped_lock lock{cheats_mutex};
     scheduled = false;
     if (!stopped && callbacks->LiveProcess() && (pending_reload || vm.GetProgramSize() != 0)) {
