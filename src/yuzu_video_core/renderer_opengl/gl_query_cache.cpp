@@ -43,7 +43,7 @@ QueryCache::QueryCache(RasterizerOpenGL& rasterizer_,
 QueryCache::~QueryCache() = default;
 
 OGLQuery QueryCache::AllocateQuery(VideoCore::QueryType type) {
-    auto& reserve = query_pools[static_cast<std::size_t>(type)];
+    std::vector<OGLQuery>& reserve = query_pools[static_cast<std::size_t>(type)];
     OGLQuery query;
     if (reserve.empty()) {
         query.Create(GetTarget(type));
@@ -111,13 +111,13 @@ u64 CachedQuery::Flush([[maybe_unused]] bool async) {
     // Waiting for a query while another query of the same target is enabled locks Nvidia's driver.
     // To avoid this disable and re-enable keeping the dependency stream.
     // But we only have to do this if we have pending waits to be done.
-    auto& stream = cache->Stream(type);
+    CounterStream& stream = cache->Stream(type);
     const bool slice_counter = WaitPending() && stream.IsEnabled();
     if (slice_counter) {
         stream.Disable();
     }
 
-    auto result = VideoCommon::CachedQueryBase<HostCounter>::Flush();
+    u64 result = VideoCommon::CachedQueryBase<HostCounter>::Flush();
 
     if (slice_counter) {
         stream.Enable();

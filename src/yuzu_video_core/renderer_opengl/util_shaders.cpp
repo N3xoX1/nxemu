@@ -57,7 +57,7 @@ UtilShaders::UtilShaders(ProgramManager& program_manager_)
       convert_s8d24_program(MakeProgram(OPENGL_CONVERT_S8D24_COMP)),
       convert_ms_to_nonms_program(MakeProgram(CONVERT_MSAA_TO_NON_MSAA_COMP)),
       convert_nonms_to_ms_program(MakeProgram(CONVERT_NON_MSAA_TO_MSAA_COMP)) {
-    const auto swizzle_table = Tegra::Texture::MakeSwizzleTable();
+    const Tegra::Texture::SwizzleTable swizzle_table = Tegra::Texture::MakeSwizzleTable();
     swizzle_table_buffer.Create();
     glNamedBufferStorage(swizzle_table_buffer.handle, sizeof(swizzle_table), &swizzle_table, 0);
 }
@@ -85,7 +85,7 @@ void UtilShaders::ASTCDecode(Image& image, const StagingBufferMap& map,
         const u32 num_dispatches_x = Common::DivCeil(swizzle.num_tiles.width, 8U);
         const u32 num_dispatches_y = Common::DivCeil(swizzle.num_tiles.height, 8U);
 
-        const auto params = MakeBlockLinearSwizzle2DParams(swizzle, image.info);
+        const VideoCommon::Accelerated::BlockLinearSwizzle2DParams params = MakeBlockLinearSwizzle2DParams(swizzle, image.info);
         ASSERT(params.origin == (std::array<u32, 3>{0, 0, 0}));
         ASSERT(params.destination == (std::array<s32, 3>{0, 0, 0}));
         ASSERT(params.bytes_per_block_log2 == 4);
@@ -132,7 +132,7 @@ void UtilShaders::BlockLinearUpload2D(Image& image, const StagingBufferMap& map,
         const u32 num_dispatches_x = Common::DivCeil(num_tiles.width, WORKGROUP_SIZE.width);
         const u32 num_dispatches_y = Common::DivCeil(num_tiles.height, WORKGROUP_SIZE.height);
 
-        const auto params = MakeBlockLinearSwizzle2DParams(swizzle, image.info);
+        const VideoCommon::Accelerated::BlockLinearSwizzle2DParams params = MakeBlockLinearSwizzle2DParams(swizzle, image.info);
         glUniform3uiv(0, 1, params.origin.data());
         glUniform3iv(1, 1, params.destination.data());
         glUniform1ui(2, params.bytes_per_block_log2);
@@ -171,7 +171,7 @@ void UtilShaders::BlockLinearUpload3D(Image& image, const StagingBufferMap& map,
         const u32 num_dispatches_y = Common::DivCeil(num_tiles.height, WORKGROUP_SIZE.height);
         const u32 num_dispatches_z = Common::DivCeil(num_tiles.depth, WORKGROUP_SIZE.depth);
 
-        const auto params = MakeBlockLinearSwizzle3DParams(swizzle, image.info);
+        const VideoCommon::Accelerated::BlockLinearSwizzle3DParams params = MakeBlockLinearSwizzle3DParams(swizzle, image.info);
         glUniform3uiv(0, 1, params.origin.data());
         glUniform3iv(1, 1, params.destination.data());
         glUniform1ui(2, params.bytes_per_block_log2);
@@ -278,7 +278,7 @@ void UtilShaders::ConvertS8D24(Image& dst_image, std::span<const ImageCopy> copi
 void UtilShaders::CopyMSAA(Image& dst_image, Image& src_image,
                            std::span<const VideoCommon::ImageCopy> copies) {
     const bool is_ms_to_non_ms = src_image.info.num_samples > 1 && dst_image.info.num_samples == 1;
-    const auto program_handle =
+    const GLuint program_handle =
         is_ms_to_non_ms ? convert_ms_to_nonms_program.handle : convert_nonms_to_ms_program.handle;
     program_manager.BindComputeProgram(program_handle);
 

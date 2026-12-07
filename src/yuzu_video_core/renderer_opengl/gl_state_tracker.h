@@ -210,7 +210,7 @@ public:
     }
 
     void NotifyRange(u8 start, u8 end) {
-        for (auto flag = start; flag <= end; flag++) {
+        for (u8 flag = start; flag <= end; flag++) {
             (*flags)[flag] = true;
         }
     }

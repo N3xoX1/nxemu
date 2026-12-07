@@ -79,7 +79,7 @@ void ComputePipeline::Configure() {
     buffer_cache.SetComputeUniformBufferState(info.constant_buffer_mask, &uniform_buffer_sizes);
     buffer_cache.UnbindComputeStorageBuffers();
     size_t ssbo_index{};
-    for (const auto& desc : info.storage_buffers_descriptors) {
+    for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         ASSERT(desc.count == 1);
         buffer_cache.BindComputeStorageBuffer(ssbo_index, desc.cbuf_index, desc.cbuf_offset,
                                               desc.is_written, desc.untracked_writes_only);
@@ -96,8 +96,8 @@ void ComputePipeline::Configure() {
     GLsizei texture_binding{};
     GLsizei image_binding{};
 
-    const auto& qmd{kepler_compute->launch_description};
-    const auto& cbufs{qmd.const_buffer_config};
+    const Tegra::Engines::KeplerCompute::LaunchParams& qmd{kepler_compute->launch_description};
+    const std::array<Tegra::Engines::KeplerCompute::LaunchParams::ConstBufferConfig, Tegra::Engines::KeplerCompute::NumConstBuffers>& cbufs{qmd.const_buffer_config};
     const bool via_header_index{qmd.linked_tsc != 0};
     const auto read_handle{[&](const auto& desc, u32 index) {
         ASSERT(((qmd.const_buffer_enable_mask >> desc.cbuf_index) & 1) != 0);
@@ -124,7 +124,7 @@ void ComputePipeline::Configure() {
                       std::is_same_v<decltype(desc), const Shader::TextureBufferDescriptor&>) {
             u32 extra_or{};
             if (!desc.extra_terms.empty()) [[unlikely]] {
-                for (const auto& term : desc.extra_terms) {
+                for (const Shader::TextureHandleTerm& term : desc.extra_terms) {
                     ASSERT(((qmd.const_buffer_enable_mask >> term.cbuf_index) & 1) != 0);
                     const u32 word = gpu_memory->Read<u32>(cbufs[term.cbuf_index].Address() +
                                                            term.cbuf_offset);
@@ -149,7 +149,7 @@ void ComputePipeline::Configure() {
     }};
     const auto add_image{[&](const auto& desc, bool blacklist) {
         for (u32 index = 0; index < desc.count; ++index) {
-            const auto handle{read_handle(desc, index)};
+            const std::pair<u32, u32> handle{read_handle(desc, index)};
             views.push_back({
                 .index = handle.first,
                 .blacklist = blacklist,
@@ -157,25 +157,25 @@ void ComputePipeline::Configure() {
             });
         }
     }};
-    for (const auto& desc : info.texture_buffer_descriptors) {
+    for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
         for (u32 index = 0; index < desc.count; ++index) {
-            const auto handle{read_handle(desc, index)};
+            const std::pair<u32, u32> handle{read_handle(desc, index)};
             views.push_back({handle.first});
         }
     }
-    for (const auto& desc : info.image_buffer_descriptors) {
+    for (const Shader::ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
         add_image(desc, false);
     }
-    for (const auto& desc : info.texture_descriptors) {
+    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
         for (u32 index = 0; index < desc.count; ++index) {
-            const auto handle{read_handle(desc, index)};
+            const std::pair<u32, u32> handle{read_handle(desc, index)};
             views.push_back({handle.first});
 
             VideoCommon::SamplerId sampler = texture_cache.GetComputeSamplerId(handle.second);
             samplers.push_back(sampler);
         }
     }
-    for (const auto& desc : info.image_descriptors) {
+    for (const Shader::ImageDescriptor& desc : info.image_descriptors) {
         add_image(desc, desc.is_written);
     }
     texture_cache.FillComputeImageViews(std::span(views.data(), views.size()));
@@ -221,12 +221,12 @@ void ComputePipeline::Configure() {
 
     u32 texture_scaling_mask{};
 
-    for (const auto& desc : info.texture_buffer_descriptors) {
+    for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
         for (u32 index = 0; index < desc.count; ++index) {
             gl_samplers[sampler_binding++] = 0;
         }
     }
-    for (const auto& desc : info.texture_descriptors) {
+    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
         for (u32 index = 0; index < desc.count; ++index) {
             ImageView& image_view{texture_cache.GetImageView((views_it++)->id)};
             textures[texture_binding] = image_view.Handle(desc.type);
@@ -243,7 +243,7 @@ void ComputePipeline::Configure() {
         }
     }
     u32 image_scaling_mask{};
-    for (const auto& desc : info.image_descriptors) {
+    for (const Shader::ImageDescriptor& desc : info.image_descriptors) {
         for (u32 index = 0; index < desc.count; ++index) {
             ImageView& image_view{texture_cache.GetImageView((views_it++)->id)};
             if (desc.is_written) {

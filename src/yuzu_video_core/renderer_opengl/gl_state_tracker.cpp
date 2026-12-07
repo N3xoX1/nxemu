@@ -91,7 +91,7 @@ void SetupDirtyPolygonModes(Tables& tables) {
 }
 
 void SetupDirtyDepthTest(Tables& tables) {
-    auto& table = tables[0];
+    Table& table = tables[0];
     table[OFF(depth_test_enable)] = DepthTest;
     table[OFF(depth_write_enabled)] = DepthMask;
     table[OFF(depth_test_func)] = DepthTest;
@@ -105,13 +105,13 @@ void SetupDirtyStencilTest(Tables& tables) {
         OFF(stencil_back_op.func),    OFF(stencil_back_ref),      OFF(stencil_back_func_mask),
         OFF(stencil_back_op.fail),    OFF(stencil_back_op.zfail), OFF(stencil_back_op.zpass),
         OFF(stencil_back_mask)};
-    for (const auto offset : offsets) {
+    for (const size_t offset : offsets) {
         tables[0][offset] = StencilTest;
     }
 }
 
 void SetupDirtyAlphaTest(Tables& tables) {
-    auto& table = tables[0];
+    Table& table = tables[0];
     table[OFF(alpha_test_ref)] = AlphaTest;
     table[OFF(alpha_test_func)] = AlphaTest;
     table[OFF(alpha_test_enabled)] = AlphaTest;
@@ -137,7 +137,7 @@ void SetupDirtyPrimitiveRestart(Tables& tables) {
 }
 
 void SetupDirtyPolygonOffset(Tables& tables) {
-    auto& table = tables[0];
+    Table& table = tables[0];
     table[OFF(polygon_offset_fill_enable)] = PolygonOffset;
     table[OFF(polygon_offset_line_enable)] = PolygonOffset;
     table[OFF(polygon_offset_point_enable)] = PolygonOffset;
@@ -180,7 +180,7 @@ void SetupDirtyLineWidth(Tables& tables) {
 }
 
 void SetupDirtyClipControl(Tables& tables) {
-    auto& table = tables[0];
+    Table& table = tables[0];
     table[OFF(window_origin)] = ClipControl;
     table[OFF(depth_mode)] = ClipControl;
 }
@@ -190,7 +190,7 @@ void SetupDirtyDepthClampEnabled(Tables& tables) {
 }
 
 void SetupDirtyMisc(Tables& tables) {
-    auto& table = tables[0];
+    Table& table = tables[0];
 
     table[OFF(user_clip_enable)] = ClipDistances;
 
@@ -203,7 +203,7 @@ void SetupDirtyMisc(Tables& tables) {
 } // Anonymous namespace
 
 void StateTracker::SetupTables(Tegra::Control::ChannelState& channel_state) {
-    auto& tables{channel_state.maxwell_3d->dirty.tables};
+    Tegra::Engines::Maxwell3D::DirtyState::Tables& tables{channel_state.maxwell_3d->dirty.tables};
     SetupDirtyFlags(tables);
     SetupDirtyColorMasks(tables);
     SetupDirtyViewports(tables);

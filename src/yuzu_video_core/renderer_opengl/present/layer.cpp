@@ -44,17 +44,17 @@ GLuint Layer::ConfigureDraw(std::array<GLfloat, 3 * 2>& out_matrix,
                             std::array<u32, 16>& easu_constants, ScalingFilter& effective_filter, ScalingFilter requested_filter) {
     easu_constants.fill(0);
     FramebufferTextureInfo info = PrepareRenderTarget(framebuffer);
-    auto crop = Tegra::NormalizeCrop(framebuffer, info.width, info.height);
+    Common::Rectangle<f32> crop = Tegra::NormalizeCrop(framebuffer, info.width, info.height);
     VideoCore::NotePresentInput(info.scaled_width, info.scaled_height,
         static_cast<unsigned>(std::lround(std::abs(crop.right - crop.left) * static_cast<float>(info.scaled_width))),
         static_cast<unsigned>(std::lround(std::abs(crop.bottom - crop.top) * static_cast<float>(info.scaled_height))));
     GLuint texture = info.display_texture;
 
-    auto anti_aliasing = filters.get_anti_aliasing();
+    AntiAliasing anti_aliasing = filters.get_anti_aliasing();
     if (anti_aliasing != AntiAliasing::None) {
         glEnablei(GL_SCISSOR_TEST, 0);
-        auto viewport_width = videoSettings.resolution_info.ScaleUp(framebuffer_texture.width);
-        auto viewport_height = videoSettings.resolution_info.ScaleUp(framebuffer_texture.height);
+        s32 viewport_width = videoSettings.resolution_info.ScaleUp(framebuffer_texture.width);
+        s32 viewport_height = videoSettings.resolution_info.ScaleUp(framebuffer_texture.height);
 
         glScissorIndexed(0, 0, 0, viewport_width, viewport_height);
         glViewportIndexedf(0, 0.0f, 0.0f, static_cast<GLfloat>(viewport_width),
@@ -79,7 +79,7 @@ GLuint Layer::ConfigureDraw(std::array<GLfloat, 3 * 2>& out_matrix,
 
     glDisablei(GL_SCISSOR_TEST, 0);
 
-    const auto selection = ResolvePresentScale(requested_filter,
+    const PresentScaleSelection selection = ResolvePresentScale(requested_filter,
         !filters.is_applet_capture && VideoCore::fsr_frame_state.downscale_filter == 1,
         info.scaled_width, info.scaled_height, crop, layout.screen.GetWidth(), layout.screen.GetHeight());
     const ScalingFilter scaling_filter = effective_filter = selection.filter;
@@ -133,17 +133,16 @@ GLuint Layer::ConfigureDraw(std::array<GLfloat, 3 * 2>& out_matrix,
     out_matrix =
         MakeOrthographicMatrix(static_cast<float>(layout.width), static_cast<float>(layout.height));
 
-    // Map the coordinates to the screen.
-    const auto& screen = layout.screen;
-    const auto x = screen.left;
-    const auto y = screen.top;
-    const auto w = screen.GetWidth();
-    const auto h = screen.GetHeight();
+    const Common::Rectangle<u32>& screen = layout.screen;
+    const u32 x = screen.left;
+    const u32 y = screen.top;
+    const u32 w = screen.GetWidth();
+    const u32 h = screen.GetHeight();
 
-    const auto left = crop.left;
-    const auto right = crop.right;
-    const auto top = invert_y ? crop.bottom : crop.top;
-    const auto bottom = invert_y ? crop.top : crop.bottom;
+    const f32 left = crop.left;
+    const f32 right = crop.right;
+    const f32 top = invert_y ? crop.bottom : crop.top;
+    const f32 bottom = invert_y ? crop.top : crop.bottom;
 
     out_vertices[0] = ScreenRectVertex(x, y, left, top);
     out_vertices[1] = ScreenRectVertex(x + w, y, right, top);
@@ -171,7 +170,7 @@ FramebufferTextureInfo Layer::PrepareRenderTarget(const Tegra::FramebufferConfig
 
 FramebufferTextureInfo Layer::LoadFBToScreenInfo(const Tegra::FramebufferConfig& framebuffer) {
     const VAddr framebuffer_addr{framebuffer.address + framebuffer.offset};
-    const auto accelerated_info =
+    const std::optional<FramebufferTextureInfo> accelerated_info =
         rasterizer.AccelerateDisplay(framebuffer, framebuffer_addr, framebuffer.stride);
     if (accelerated_info) {
         return *accelerated_info;
@@ -187,7 +186,7 @@ FramebufferTextureInfo Layer::LoadFBToScreenInfo(const Tegra::FramebufferConfig&
 
     // TODO(Rodrigo): Read this from HLE
     constexpr u32 block_height_log2 = 4;
-    const auto pixel_format{
+    const VideoCore::Surface::PixelFormat pixel_format{
         VideoCore::Surface::PixelFormatFromGPUPixelFormat(framebuffer.pixel_format)};
     const u32 bytes_per_pixel{VideoCore::Surface::BytesPerBlock(pixel_format)};
     const u64 size_in_bytes{Tegra::Texture::CalculateSize(
@@ -222,7 +221,7 @@ void Layer::ConfigureFramebufferTexture(const Tegra::FramebufferConfig& framebuf
     framebuffer_texture.height = framebuffer.height;
     framebuffer_texture.pixel_format = framebuffer.pixel_format;
 
-    const auto pixel_format{
+    const VideoCore::Surface::PixelFormat pixel_format{
         VideoCore::Surface::PixelFormatFromGPUPixelFormat(framebuffer.pixel_format)};
     const u32 bytes_per_pixel{VideoCore::Surface::BytesPerBlock(pixel_format)};
     gl_framebuffer_data.resize(framebuffer_texture.width * framebuffer_texture.height *

@@ -105,10 +105,8 @@ public:
     [[nodiscard]] bool IsBuilt() noexcept;
 
     template <typename Spec>
-    static auto MakeConfigureSpecFunc() {
-        return [](GraphicsPipeline* pipeline, bool is_indexed) {
-            pipeline->ConfigureImpl<Spec>(is_indexed);
-        };
+    static void ConfigureSpec(GraphicsPipeline* pipeline, bool is_indexed) {
+        pipeline->ConfigureImpl<Spec>(is_indexed);
     }
 
     void SetEngine(Tegra::Engines::Maxwell3D* maxwell3d_, Tegra::MemoryManager* gpu_memory_) {

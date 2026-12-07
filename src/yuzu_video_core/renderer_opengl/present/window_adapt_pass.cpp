@@ -63,7 +63,7 @@ void WindowAdaptPass::DrawToFramebuffer(ProgramManager& program_manager, std::li
     std::vector<std::array<GLfloat, 3 * 2>> matrices(layer_count);
     std::vector<std::array<ScreenRectVertex, 4>> vertices(layer_count);
 
-    auto layer_it = layers.begin();
+    std::list<Layer>::iterator layer_it = layers.begin();
     for (size_t i = 0; i < layer_count; i++) {
         textures[i] = layer_it->ConfigureDraw(matrices[i], vertices[i], program_manager,
                                               framebuffers[i], layout, invert_y, easu_constants[i], effective_filters[i], requested_filter);
@@ -128,7 +128,7 @@ void WindowAdaptPass::DrawToFramebuffer(ProgramManager& program_manager, std::li
             break;
         }
 
-        const auto effective = effective_filters[i];
+        const ScalingFilter effective = effective_filters[i];
         const bool fallback = effective == ScalingFilter::Bilinear || effective == ScalingFilter::Area;
         const GLuint active_frag = effective == ScalingFilter::Area ? area_frag.handle
             : fallback ? bilinear_frag.handle : frag.handle;
@@ -141,7 +141,7 @@ void WindowAdaptPass::DrawToFramebuffer(ProgramManager& program_manager, std::li
             glProgramUniform1ui(active_frag, 1, easu_constants[i][4]);
         }
         if (use_easu && !fallback) {
-            const auto& screen = layout.screen;
+            const Common::Rectangle<u32>& screen = layout.screen;
             glProgramUniform4uiv(frag.handle, 0, 4, easu_constants[i].data());
             glProgramUniform4f(frag.handle, 4, static_cast<float>(screen.left),
                                static_cast<float>(layout.height - screen.bottom),
