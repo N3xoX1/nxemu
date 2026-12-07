@@ -17,6 +17,7 @@ add_library(nxemu_core STATIC
     play_time.cpp
     nxdb/nxdb_client.cpp
     nxdb/nxdb_database.cpp
+    nxdb/nxdb_7z.cpp
     nxdb/nxdb_http.cpp
     nxdb/nxdb_zip.cpp
     ../3rd_party/monocypher/monocypher.c
@@ -31,7 +32,7 @@ target_include_directories(nxemu_core PUBLIC
 if(NOT TARGET ZLIB::ZLIB)
     find_package(ZLIB REQUIRED)
 endif()
-target_link_libraries(nxemu_core PRIVATE common yuzu_common ZLIB::ZLIB)
+target_link_libraries(nxemu_core PRIVATE common yuzu_common ZLIB::ZLIB lzma_7z)
 if(WIN32)
     target_link_libraries(nxemu_core PRIVATE winhttp)
 elseif(NOT ANDROID)

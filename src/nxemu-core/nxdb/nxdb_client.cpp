@@ -622,8 +622,8 @@ bool Client::Install(uint64_t title, const std::string & name, const Sha256 & sh
         error = "a mod folder named \"" + name + "\" exists and was not installed by NXDB, or was changed: remove it first";
         return false;
     }
-    ZipReader zip;
-    if (!archive.empty() && !zip.Open(archive, error))
+    std::unique_ptr<ArchiveReader> reader;
+    if (!archive.empty() && (reader = OpenArchive(archive, error)) == nullptr)
     {
         return false;
     }
@@ -631,7 +631,7 @@ bool Client::Install(uint64_t title, const std::string & name, const Sha256 & sh
     std::filesystem::create_directories(target.parent_path(), ec);
     const std::string prefix = root.empty() ? std::string() : root + "/";
     size_t extracted = 0;
-    for (const ZipEntry & entry : archive.empty() ? std::vector<ZipEntry>{} : zip.Entries())
+    for (const ZipEntry & entry : reader == nullptr ? std::vector<ZipEntry>{} : reader->Entries())
     {
         if (entry.directory || entry.name.compare(0, prefix.size(), prefix) != 0)
         {
@@ -643,7 +643,7 @@ bool Client::Install(uint64_t title, const std::string & name, const Sha256 & sh
         {
             continue; // an external archive's readme or console metadata: only the mod's folders are installed
         }
-        if (!zip.Extract(entry, staging / Utf8Path(relative), error))
+        if (!reader->Extract(entry, staging / Utf8Path(relative), error))
         {
             std::filesystem::remove_all(staging, ec);
             return false;
@@ -765,7 +765,7 @@ bool Client::InstallExternal(uint64_t title, const External & mod, const Progres
     std::filesystem::path archive;
     if (!mod.url.empty())
     {
-        archive = Dir() / "downloads" / (ToHex(mod.sha256) + ".zip");
+        archive = Dir() / "downloads" / (ToHex(mod.sha256) + ".archive");
         downloads.push_back(archive);
         if (!Download(mod.url, mod.sha256, mod.size, archive, overall, error))
         {

@@ -1,4 +1,5 @@
 #include "nxdb_zip.h"
+#include "nxdb_7z.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -336,5 +337,23 @@ bool ZipReader::Extract(const ZipEntry & entry, const std::filesystem::path & de
         return false;
     }
     return true;
+}
+
+std::unique_ptr<ArchiveReader> OpenArchive(const std::filesystem::path & path, std::string & error)
+{
+    uint8_t header[8] = {};
+    size_t read = 0;
+    if (FILE * file = OpenFile(path, false); file != nullptr)
+    {
+        read = std::fread(header, 1, sizeof(header), file);
+        std::fclose(file);
+    }
+    if (Is7z(header, read))
+    {
+        auto reader = std::make_unique<SevenZipReader>();
+        return reader->Open(path, error) ? std::move(reader) : nullptr;
+    }
+    auto reader = std::make_unique<ZipReader>();
+    return reader->Open(path, error) ? std::move(reader) : nullptr;
 }
 }

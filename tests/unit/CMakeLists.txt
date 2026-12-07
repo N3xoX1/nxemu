@@ -646,3 +646,14 @@ if(UNIX)
     target_link_libraries(test_sparse_loader PRIVATE nxemu-loader fmt::fmt)
     nxemu_unit_test(test_sparse_loader)
 endif()
+
+# NXDB installs mods shipped as 7z: listing, extraction (LZMA2, PPMd, ARM64 filter), links and damage refused.
+add_executable(test_nxdb_archives nxdb_archives/archives.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-core/nxdb/nxdb_7z.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-core/nxdb/nxdb_zip.cpp")
+target_include_directories(test_nxdb_archives PRIVATE "${CMAKE_SOURCE_DIR}/src")
+if(NOT TARGET ZLIB::ZLIB)
+    find_package(ZLIB REQUIRED)
+endif()
+target_link_libraries(test_nxdb_archives PRIVATE lzma_7z ZLIB::ZLIB)
+nxemu_unit_test(test_nxdb_archives LINUX)
