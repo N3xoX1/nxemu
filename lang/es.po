@@ -4751,3 +4751,31 @@ msgstr "Dibuja sin esperar a la GPU, con el riesgo de dibujar objetos ocultos"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "Puede aumentar los FPS en GPU móviles, pero afectar a la transparencia"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "Trucos"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable all"
+msgstr "Activar todos"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Disable all"
+msgstr "Desactivar todos"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "No hay trucos para esta versión del juego"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "Recargar archivos de trucos"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "Recargar trucos"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "No se pudieron recargar los archivos de trucos. Consulta el registro para más detalles."

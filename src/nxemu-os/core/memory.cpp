@@ -258,6 +258,14 @@ struct Memory::Impl
     void ProtectRegion(Common::PageTable & page_table, VAddr vaddr, u64 size,
                        Common::MemoryPermission perms)
     {
+        const u64 first_page = vaddr >> YUZU_PAGEBITS;
+        if (cheat_code_end_page != 0 && size != 0 &&
+            first_page < cheat_code_end_page &&
+            cheat_code_begin_page <= ((vaddr + size - 1) >> YUZU_PAGEBITS))
+        {
+            ++cheat_code_mapping_generation;
+        }
+
         ASSERT_MSG((size & YUZU_PAGEMASK) == 0, "non-page aligned size: {:016X}", size);
         ASSERT_MSG((vaddr & YUZU_PAGEMASK) == 0, "non-page aligned base: {:016X}", vaddr);
 
@@ -1052,6 +1060,10 @@ struct Memory::Impl
         }
     }
 
+    u64 cheat_code_begin_page{};
+    u64 cheat_code_end_page{};
+    u64 cheat_code_mapping_generation{};
+
     /**
      * Maps a region of pages as a specific type.
      *
@@ -1070,6 +1082,10 @@ struct Memory::Impl
                   base * YUZU_PAGESIZE, (base + size) * YUZU_PAGESIZE);
 
         const auto end = base + size;
+        if (cheat_code_end_page != 0 && size != 0 && base < cheat_code_end_page && cheat_code_begin_page < end)
+        {
+            ++cheat_code_mapping_generation;
+        }
         ASSERT_MSG(end <= page_table.pointers.size(), "out of range mapping at {:016X}",
                    base + page_table.pointers.size());
 
@@ -3097,6 +3113,18 @@ bool Memory::IsValidVirtualAddressRange(uint64_t base, uint64_t size) const
             return true;
         }
     }
+}
+
+void Memory::WatchCheatCodeMappings(VAddr base, u64 size)
+{
+    impl->cheat_code_begin_page = base >> YUZU_PAGEBITS;
+    impl->cheat_code_end_page = size == 0 ? 0 : ((base + size - 1) >> YUZU_PAGEBITS) + 1;
+    ++impl->cheat_code_mapping_generation;
+}
+
+u64 Memory::GetCheatCodeMappingGeneration() const
+{
+    return impl->cheat_code_mapping_generation;
 }
 
 u8 * Memory::TryGetPlainContiguousSpan(uint64_t base, uint64_t size)

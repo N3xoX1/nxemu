@@ -4733,3 +4733,31 @@ msgstr "Lance le rendu sans attendre le GPU, au risque d’afficher des objets m
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "Peut augmenter les FPS sur les GPU mobiles, au risque d’altérer la transparence"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "Cheats"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable all"
+msgstr "Tout activer"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Disable all"
+msgstr "Tout désactiver"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "Aucun cheat pour cette version du jeu"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "Recharger les fichiers de cheats"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "Recharger les cheats"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "Impossible de recharger les fichiers de cheats. Consultez le journal pour plus de détails."

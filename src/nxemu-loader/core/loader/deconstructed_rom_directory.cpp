@@ -381,6 +381,17 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
         }
 
         next_load_addr = *tentative_next_load_addr;
+        if (is_application && std::strcmp(module, "main") == 0)
+        {
+            NSOHeader main_header{};
+            if (module_file->ReadObject(&main_header) == sizeof(main_header))
+            {
+                const VAddr main_address = load_addr +
+                    (patch_ctx && patch_index >= 0 ? patch_ctx->GetPreTextSize(patch_index) : 0);
+                loader.SetCheatTarget(metadata.GetTitleID(), processID, main_header.build_id,
+                                      main_address, next_load_addr - main_address);
+            }
+        }
         modules.insert_or_assign(load_addr, module);
         LOG_DEBUG(Loader, "loaded module {} @ {:#X}", module, load_addr);
     }

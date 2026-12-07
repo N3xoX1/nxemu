@@ -299,6 +299,8 @@ public:
 
     Result Terminate();
 
+    bool IsTerminatingOrTerminated();
+
     bool IsTerminated() const
     {
         return m_state == State::Terminated;
@@ -682,6 +684,10 @@ public:
         m_nce_read_handlers.insert_or_assign(pc, handler);
     }
     uint64_t InstallNceReadHandler(uint64_t pc) override;
+#if defined(__APPLE__) && (defined(ARCHITECTURE_arm64) || defined(__aarch64__))
+    // The caller holds the page-table lock and has validated the source and both instructions.
+    bool ExchangeNceCheatInstruction(VAddr pc, u32 expected, u32 replacement);
+#endif
     void RegisterNceThunkArena(uint64_t base, uint64_t size) override {
         if (size == 0) return;
         std::scoped_lock lk{m_nce_thunk_mutex};

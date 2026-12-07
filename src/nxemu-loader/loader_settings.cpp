@@ -1,6 +1,7 @@
 #include "loader_settings.h"
 #include "loader_settings_identifiers.h"
 #include <common/json_util.h>
+#include <algorithm>
 #include <cstring>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-module-spec/base.h>
@@ -58,6 +59,7 @@ namespace
         {NXLoaderSetting::BundledModsDirectory, "BundledModsDirectory", &loaderSettings.bundledModsDirectory, ""},
         {"DisabledAddOns", &loaderSettings.disabled_addons},
         {"EnabledAddOns", &loaderSettings.enabled_addons},
+        {"DisabledCheats", &loaderSettings.disabled_cheats},
     };
 
     std::string FormatTitleId(uint64_t program_id)
@@ -422,6 +424,33 @@ void SetLoaderAddOns(uint64_t program_id, std::vector<std::string> disabled, std
         else
         {
             (*addons)[program_id] = std::move(*names);
+        }
+    }
+    SaveLoaderSettings();
+}
+
+void SetLoaderCheatDisabled(uint64_t program_id, const std::string & key, bool disabled)
+{
+    std::vector<std::string> & names = loaderSettings.disabled_cheats[program_id];
+    const std::vector<std::string>::iterator itr = std::find(names.begin(), names.end(), key);
+    if (disabled == (itr != names.end()))
+    {
+        if (names.empty())
+        {
+            loaderSettings.disabled_cheats.erase(program_id);
+        }
+        return;
+    }
+    if (disabled)
+    {
+        names.push_back(key);
+    }
+    else
+    {
+        names.erase(itr);
+        if (names.empty())
+        {
+            loaderSettings.disabled_cheats.erase(program_id);
         }
     }
     SaveLoaderSettings();

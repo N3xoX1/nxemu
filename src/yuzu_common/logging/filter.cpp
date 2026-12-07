@@ -209,11 +209,13 @@ Filter::Filter(LogLevel default_level) {
 }
 
 void Filter::ResetAll(LogLevel level) {
-    std::fill(g_classLevel, g_classLevel + static_cast<size_t>(LogClass::Count), level);
+    for (LogLevel& class_level : g_classLevel) {
+        std::atomic_ref(class_level).store(level, std::memory_order_relaxed);
+    }
 }
 
 void Filter::SetClassLevel(LogClass log_class, LogLevel level) {
-    g_classLevel[static_cast<std::size_t>(log_class)] = level;
+    std::atomic_ref(g_classLevel[static_cast<std::size_t>(log_class)]).store(level, std::memory_order_relaxed);
 }
 
 void Filter::ParseFilterString(std::string_view filter_view) {
@@ -236,12 +238,12 @@ void Filter::ParseFilterString(std::string_view filter_view) {
 
 bool Filter::CheckMessage(LogClass log_class, LogLevel level) const {
     return static_cast<u8>(level) >=
-           static_cast<u8>(g_classLevel[static_cast<std::size_t>(log_class)]);
+           static_cast<u8>(GetClassLevel(log_class));
 }
 
 bool Filter::IsDebug() const {
     for (size_t i = 0; i < static_cast<size_t>(LogClass::Count); ++i) {
-        if (static_cast<u8>(g_classLevel[i]) <= static_cast<u8>(LogLevel::Debug)) {
+        if (static_cast<u8>(GetClassLevel(static_cast<LogClass>(i))) <= static_cast<u8>(LogLevel::Debug)) {
             return true;
         }
     }

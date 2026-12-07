@@ -32,6 +32,8 @@ public:
     IRomInfo * CachedGameInfo(const char * path);
     void SetProcessID(uint64_t processID);
     void SetTitleID(uint64_t titleID);
+    void SetCheatTarget(uint64_t title_id, uint64_t process_id, const std::array<uint8_t, 32> & build_id,
+                        uint64_t main_address, uint64_t main_size);
     
     //ISystemloader
     bool Initialize() override;
@@ -69,8 +71,11 @@ public:
 
     void GetBackingReadTraffic(StorageReadTraffic* out) const override;
     bool GetActiveProgramContent(uint64_t program_id, ActiveProgramContent & out) override;
+    bool ReloadCheats() override;
+    bool SetCheatEnabled(uint32_t id, bool enabled) override;
 
 private:
+    bool LoadCheats(bool reload);
     Systemloader() = delete;
     Systemloader(const Systemloader &) = delete;
     Systemloader & operator=(const Systemloader &) = delete;

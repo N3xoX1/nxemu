@@ -4734,3 +4734,31 @@ msgstr "不等待 GPU 就绘制，可能会绘制被遮挡的物体"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "可能提高移动 GPU 上的帧率，但会导致透明效果异常"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "金手指"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable all"
+msgstr "全部启用"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Disable all"
+msgstr "全部禁用"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "此游戏版本没有金手指"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "重新加载金手指文件"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "重新加载金手指"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "无法重新加载金手指文件。详情请查看日志。"

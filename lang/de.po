@@ -4751,3 +4751,31 @@ msgstr "Zeichnet ohne Wartezeit auf die GPU, möglicherweise auch verdeckte Obje
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "Kann die FPS auf Mobil-GPUs erhöhen, aber Transparenz fehlerhaft darstellen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "Cheats"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable all"
+msgstr "Alle aktivieren"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Disable all"
+msgstr "Alle deaktivieren"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "Keine Cheats für diese Spielversion"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "Cheat-Dateien neu laden"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "Cheats neu laden"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "Die Cheat-Dateien konnten nicht neu geladen werden. Details stehen im Protokoll."

@@ -11,6 +11,7 @@
 #include <common/path.h>
 #include <common/std_string.h>
 #include <nxemu-core/notification.h>
+#include "yuzu_common/logging/log.h"
 #include <nxemu-core/settings/accuracy_settings.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
@@ -921,6 +922,15 @@ static bool AccuracyChoiceOffered(int32_t value)
 
 void MainWindow::Run(Action action)
 {
+    if (action >= Action::CheatFirst)
+    {
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            const uint32_t selection = static_cast<uint32_t>(static_cast<int>(action) - static_cast<int>(Action::CheatFirst));
+            m_session.Modules().Systemloader().SetCheatEnabled(selection / 2, (selection & 1) != 0);
+        }
+        return;
+    }
     RunningGameSettings settings;
     for (const auto & choice : kAccuracyChoices)
     {
@@ -977,6 +987,47 @@ void MainWindow::Run(Action action)
             {
                 m_session.Stop();
                 OpenGame(path);
+            }
+        }
+        break;
+    case Action::OpenCheats:
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            m_pendingSelectMenu = m_document->GetElementById("cheats-menu");
+        }
+        break;
+    case Action::EnableAllCheats:
+    case Action::DisableAllCheats:
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            const bool enable = action == Action::EnableAllCheats;
+            std::vector<uint32_t> ids;
+            std::pair<std::vector<uint32_t> *, bool> search{&ids, enable};
+            m_session.Modules().OperatingSystem().VisitCheats(
+                [](uint32_t id, const char *, const char *, bool enabled, void * context) {
+                    std::pair<std::vector<uint32_t> *, bool> & search = *static_cast<std::pair<std::vector<uint32_t> *, bool> *>(context);
+                    if (enabled != search.second)
+                    {
+                        search.first->push_back(id);
+                    }
+                }, &search);
+            for (uint32_t id : ids)
+            {
+                m_session.Modules().Systemloader().SetCheatEnabled(id, enable);
+            }
+        }
+        break;
+    case Action::ReloadCheats:
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            if (m_session.Modules().Systemloader().ReloadCheats())
+            {
+                LOG_INFO(Frontend, "Cheat reload queued");
+            }
+            else
+            {
+                g_notify->DisplayError(Tr("The cheat files could not be reloaded. Check the log for details.").c_str(),
+                                       Tr("Reload cheats").c_str());
             }
         }
         break;
@@ -1308,7 +1359,7 @@ void MainWindow::BindEvents()
     UiEvents::Listen(m_document->GetElementById("icon-size-slider"), "change", [this](Rml::Event & event) {
         m_pendingIconSize = std::clamp(static_cast<int>(std::lround(event.GetParameter<float>("value", 0.0f))), kGameIconMin, kGameIconMax);
     });
-    for (const char * id : {"games-sort", "docked-mode", "scaling-filter", "speed-settings", "profile", "details-folders"})
+    for (const char * id : {"games-sort", "docked-mode", "scaling-filter", "speed-settings", "profile", "details-folders", "cheats-menu"})
     {
         Rml::Element * select = m_document->GetElementById(id);
         UiEvents::Listen(select, "click", [this, select](Rml::Event &) {
@@ -1493,6 +1544,7 @@ void MainWindow::RebuildMenu()
         action(Action::PauseOrContinue, m_session.IsPaused() ? Tr("Continue") : Tr("Pause")),
         action(Action::Stop, Tr("&Stop")),
         action(Action::Restart, Tr("Restart")),
+        action(Action::OpenCheats, Tr("Cheats")),
     };
     for (MenuItem & item : emulation)
     {
@@ -2479,6 +2531,29 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
         if (custom.checked) custom.tag = PresentationFilterBadge(m_presentationState);
         items.push_back(MenuItem::Separator());
         items.push_back(std::move(custom));
+    }
+    else if (origin->GetId() == "cheats-menu")
+    {
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            m_session.Modules().OperatingSystem().VisitCheats(
+                [](uint32_t id, const char *, const char * name, bool enabled, void * context) {
+                    const int action = static_cast<int>(Action::CheatFirst) + static_cast<int>(2 * id + !enabled);
+                    static_cast<std::vector<MenuItem> *>(context)->push_back(MenuItem::Check(action, name, enabled));
+                }, &items);
+        }
+        if (items.empty())
+        {
+            items.push_back(MenuItem::Heading(Tr("No cheats for this game build")));
+        }
+        else
+        {
+            items.push_back(MenuItem::Separator());
+            items.push_back(MenuItem::Action(static_cast<int>(Action::EnableAllCheats), Tr("Enable all")));
+            items.push_back(MenuItem::Action(static_cast<int>(Action::DisableAllCheats), Tr("Disable all")));
+        }
+        items.push_back(MenuItem::Separator());
+        items.push_back(MenuItem::Action(static_cast<int>(Action::ReloadCheats), Tr("Reload cheat files")));
     }
     else if (origin->GetId() == "speed-settings")
     {

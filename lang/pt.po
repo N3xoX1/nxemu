@@ -4751,3 +4751,31 @@ msgstr "Desenha sem esperar pela GPU, podendo desenhar objetos ocultos"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "Pode aumentar os FPS em GPU móveis, mas causar falhas na transparência"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "Batotas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable all"
+msgstr "Ativar todas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Disable all"
+msgstr "Desativar todas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "Não há batotas para esta versão do jogo"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "Recarregar ficheiros de batotas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "Recarregar batotas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "Não foi possível recarregar os ficheiros de batotas. Consulte o registo para mais detalhes."

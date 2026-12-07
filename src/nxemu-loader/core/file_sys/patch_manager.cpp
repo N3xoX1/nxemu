@@ -684,6 +684,43 @@ std::vector<VirtualFile> PatchManager::CollectPatchSetFiles() const
     return out;
 }
 
+std::vector<VirtualFile> PatchManager::CollectCheatFiles(const BuildID & build_id) const
+{
+    if (std::all_of(build_id.begin(), build_id.end(), [](u8 byte) { return byte == 0; }))
+    {
+        return {};
+    }
+    const std::string filename = Common::HexToString(std::span{build_id}.first<8>()) + ".txt";
+    const std::vector<std::string> disabled = GetDisabledAddOns(title_id, fs_controller);
+    std::vector<VirtualFile> files;
+    for (const VirtualDir & mod : CollectModPatchDirs(title_id, fs_controller, false))
+    {
+        if (std::find(disabled.begin(), disabled.end(), mod->GetName()) != disabled.end())
+        {
+            continue;
+        }
+        const VirtualDir directory = FindSubdirectoryCaseless(mod, "cheats");
+        if (directory == nullptr)
+        {
+            continue;
+        }
+        VirtualFile match;
+        for (const VirtualFile & file : directory->GetFiles())
+        {
+            if (EqualsIgnoreCase(file->GetName(), filename) &&
+                (match == nullptr || file->GetName() < match->GetName()))
+            {
+                match = file;
+            }
+        }
+        if (match != nullptr)
+        {
+            files.push_back(std::move(match));
+        }
+    }
+    return files;
+}
+
 std::string PatchManager::HashEnabledCodeMods() const
 {
     const std::vector<std::string> disabled = GetDisabledAddOns(title_id, fs_controller);

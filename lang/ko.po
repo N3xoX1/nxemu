@@ -4734,3 +4734,31 @@ msgstr "GPU를 기다리지 않고 그리므로 가려진 물체가 그려질 �
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "모바일 GPU에서 FPS가 높아질 수 있지만 투명 효과가 깨질 수 있습니다"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "치트"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable all"
+msgstr "모두 켜기"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Disable all"
+msgstr "모두 끄기"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "이 게임 버전용 치트가 없습니다"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "치트 파일 다시 불러오기"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "치트 다시 불러오기"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "치트 파일을 다시 불러올 수 없습니다. 자세한 내용은 로그를 확인하세요."

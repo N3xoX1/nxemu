@@ -17,6 +17,8 @@ struct LoaderSettings
     TitleIdStringListMap disabled_addons;
     // The bundled mods that are off by default (mod.json "enabled_by_default": false) the user turned on
     TitleIdStringListMap enabled_addons;
+    // Cheats switched off in game, as "<main NSO build ID>/<mod folder>/<cheat name>"
+    TitleIdStringListMap disabled_cheats;
     // Where the mods that ship with NXEmu are, relative to the executable; empty for where the package puts them
     std::string bundledModsDirectory;
 };
@@ -28,3 +30,4 @@ void CleanupLoaderSetting(void);
 void SaveLoaderSettings(void);
 
 void SetLoaderAddOns(uint64_t program_id, std::vector<std::string> disabled, std::vector<std::string> enabled);
+void SetLoaderCheatDisabled(uint64_t program_id, const std::string & key, bool disabled);

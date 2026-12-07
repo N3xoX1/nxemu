@@ -448,6 +448,9 @@ nxinterface ISystemloader
     // Backing-file traffic on this thread; internal cache hits perform no backing I/O.
     virtual void GetBackingReadTraffic(StorageReadTraffic* out) const = 0;
     virtual bool GetActiveProgramContent(uint64_t program_id, ActiveProgramContent & out) = 0;
+    virtual bool ReloadCheats() = 0;
+    // Switches one cheat of the running game and saves the choice for its build
+    virtual bool SetCheatEnabled(uint32_t id, bool enabled) = 0;
 };
 
 EXPORT ISystemloader * CALL CreateSystemLoader(ISystemModules & modules);

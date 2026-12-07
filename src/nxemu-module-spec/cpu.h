@@ -241,6 +241,8 @@ nxinterface ICpuCore
     virtual void SignalInterrupt(IKernelThread * thread) = 0;
     
     virtual void Release() = 0;
+    virtual CpuBackend GetBackend() const { return CpuBackend::Dynarmic; }
+    virtual const void * InstructionCacheIdentity() const { return this; }
 };
 
 struct NativeCodeWordPatch {
