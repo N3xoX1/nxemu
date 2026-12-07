@@ -6,7 +6,10 @@
 #include <iterator>
 #include <unordered_map>
 #include <boost/icl/separate_interval_set.hpp>
+#include <functional>
+#include <vector>
 #include <windows.h>
+#include <psapi.h>
 #include "yuzu_common/dynamic_library.h"
 
 #elif defined(__linux__) || defined(__FreeBSD__) || defined(__APPLE__) // ^^^ Windows ^^^ vvv POSIX vvv
@@ -195,6 +198,7 @@ public:
     }
 
     void Map(size_t virtual_offset, size_t host_offset, size_t length, MemoryPermission perms) {
+        NoteTrimActivity(length);
         std::unique_lock lock{placeholder_mutex};
         if (!IsNiechePlaceholder(virtual_offset, length)) {
             Split(virtual_offset, length);
@@ -206,6 +210,7 @@ public:
     }
 
     void Unmap(size_t virtual_offset, size_t length) {
+        NoteTrimActivity(length);
         std::scoped_lock lock{placeholder_mutex};
 
         // Unmap until there are no more placeholders
@@ -214,6 +219,7 @@ public:
     }
 
     void Protect(size_t virtual_offset, size_t length, bool read, bool write, bool execute) {
+        NoteTrimActivity(length);
         DWORD new_flags{};
         if (read && write) {
             new_flags = PAGE_READWRITE;
@@ -302,6 +308,24 @@ public:
         return true;
     }
 
+    /// Find the physical offset for a resident guest alias. The lock is not held
+    /// while reading the backing page or trimming a view from the working set.
+    std::optional<std::pair<size_t, size_t>> BackingRange(size_t virtual_offset) {
+        std::scoped_lock lock{placeholder_mutex};
+        const boost::icl::separate_interval_set<size_t>::const_iterator it =
+            placeholders.find(virtual_offset);
+        if (it == placeholders.end() || virtual_offset < it->lower() ||
+            virtual_offset >= it->upper()) {
+            return std::nullopt;
+        }
+        const std::unordered_map<size_t, size_t>::const_iterator backing =
+            placeholder_host_pointers.find(it->lower());
+        if (backing == placeholder_host_pointers.end()) {
+            return std::nullopt;
+        }
+        return std::pair{backing->second + virtual_offset - it->lower(), it->upper()};
+    }
+
     /// With lazy commitment a stale alias lookup can name a reserved, never
     /// committed backing page; reading it would raise an access violation.
     [[nodiscard]] bool IsBackingCommitted(size_t physical_offset) const noexcept {
@@ -313,9 +337,142 @@ public:
                 (u64{1} << (index % 64))) != 0;
     }
 
+    [[nodiscard]] u64 MappedBytes() const noexcept {
+        return mapped_bytes.load(std::memory_order_relaxed);
+    }
+
+    /// DeviceMemory decides whether trimming runs; activity is only tracked while it does.
+    void SetTrimActivityCallback(std::function<void()> callback) {
+        std::scoped_lock lock{trim_callback_mutex};
+        track_trim_activity.store(static_cast<bool>(callback), std::memory_order_relaxed);
+        trim_activity_callback = std::move(callback);
+    }
+
+    /// Bulk guest memory changes wake the zero-page trim thread.
+    void NoteTrimActivity(size_t length) {
+        if (length == 0 || !track_trim_activity.load(std::memory_order_relaxed)) {
+            return;
+        }
+        mapped_bytes.fetch_add(length, std::memory_order_relaxed);
+        constexpr u64 NotifyThreshold = u64{64} << 20;
+        if (trim_pending_bytes.fetch_add(length, std::memory_order_relaxed) + length >=
+            NotifyThreshold) {
+            if (trim_pending_bytes.exchange(0, std::memory_order_relaxed) >= NotifyThreshold) {
+                std::scoped_lock lock{trim_callback_mutex};
+                if (trim_activity_callback) {
+                    trim_activity_callback();
+                }
+            }
+        }
+    }
+
     void EnableDirectMappedAddress() {
         // TODO
         UNREACHABLE();
+    }
+
+    /// The working set counts a guest page once per address it is resident at: in the backing
+    /// view and in every fastmem view of it. Returns the bytes counted more than once.
+    /// Only one guest page in SampleStride is checked, so a pass stays cheap enough to run while
+    /// the game plays; the result is scaled up. Each 128 KiB block samples one page, picked by a
+    /// hash of the block and the pass, so the sampled pages change between passes.
+    size_t DuplicateResidentBytes() {
+        constexpr size_t PageSize = 4096;
+        constexpr size_t SampleStride = 32;
+        constexpr size_t SampleBytes = PageSize * SampleStride;
+        struct View {
+            size_t virtual_offset;
+            size_t host_offset;
+            size_t length;
+        };
+        std::vector<View> views;
+        {
+            std::scoped_lock lock{placeholder_mutex};
+            views.reserve(placeholder_host_pointers.size());
+            for (const boost::icl::separate_interval_set<size_t>::interval_type& interval :
+                 placeholders) {
+                const std::unordered_map<size_t, size_t>::const_iterator it =
+                    placeholder_host_pointers.find(interval.lower());
+                if (it != placeholder_host_pointers.end()) {
+                    views.push_back(
+                        {interval.lower(), it->second, interval.upper() - interval.lower()});
+                }
+            }
+        }
+        const u64 seed = (u64{duplicate_sample_phase++} + 1) * 0xD1B54A32D192ED03ULL;
+
+        constexpr size_t Batch = 16 * 1024;
+        std::vector<u64> seen((backing_size / SampleBytes + 63) / 64);
+        std::vector<PSAPI_WORKING_SET_EX_INFORMATION> info(Batch);
+        std::vector<size_t> samples(Batch);
+        size_t count = 0;
+        size_t resident = 0;
+        size_t unique = 0;
+        const auto flush = [&] {
+            if (count != 0 &&
+                K32QueryWorkingSetEx(process, info.data(),
+                                     static_cast<DWORD>(count * sizeof(info[0])))) {
+                for (size_t i = 0; i < count; ++i) {
+                    if (!info[i].VirtualAttributes.Valid) {
+                        continue;
+                    }
+                    ++resident;
+                    u64& word = seen[samples[i] / 64];
+                    const u64 bit = u64{1} << (samples[i] % 64);
+                    if ((word & bit) == 0) {
+                        word |= bit;
+                        ++unique;
+                    }
+                }
+            }
+            count = 0;
+        };
+        const auto add = [&](u8* address, size_t host_offset) {
+            info[count].VirtualAddress = address;
+            samples[count] = host_offset / SampleBytes;
+            if (++count == Batch) {
+                flush();
+            }
+        };
+        // Sampled host offset of a block. Each block picks its own page, so a residency pattern
+        // that repeats every block (only its first page, say) can't make one pass see all of
+        // it and the next none of it.
+        const auto block_sample = [seed](size_t block) {
+            u64 x = (u64{block} ^ seed) * 0x9E3779B97F4A7C15ULL;
+            x ^= x >> 32;
+            return block * SampleBytes + (x % SampleStride) * PageSize;
+        };
+        // Calls visit(host) for each sampled host offset in [begin, end).
+        const auto for_samples = [&block_sample](size_t begin, size_t end, const auto& visit) {
+            for (size_t block = begin / SampleBytes; block * SampleBytes < end; ++block) {
+                const size_t host = block_sample(block);
+                if (host >= begin && host < end) {
+                    visit(host);
+                }
+            }
+        };
+        // A sampled page no view maps is resident at one address at most, so its backing
+        // address is only queried when a view covers it.
+        std::vector<u64> covered(seen.size());
+        for (const View& view : views) {
+            const size_t host_end = std::min(view.host_offset + view.length, backing_size);
+            for_samples(view.host_offset, host_end, [&](size_t host) {
+                add(virtual_base + view.virtual_offset + (host - view.host_offset), host);
+                const size_t block = host / SampleBytes;
+                covered[block / 64] |= u64{1} << (block % 64);
+            });
+        }
+        for (size_t block = 0; block * SampleBytes < backing_size; ++block) {
+            if ((covered[block / 64] & (u64{1} << (block % 64))) == 0) {
+                continue;
+            }
+            const size_t host = block_sample(block);
+            if (IsBackingCommitted(host)) {
+                add(backing_base + host, host);
+            }
+        }
+        flush();
+        return (resident - unique) * SampleBytes;
     }
 
     const size_t backing_size; ///< Size of the backing memory in bytes
@@ -327,6 +484,7 @@ public:
 
 private:
     static constexpr size_t CommitGranule = 64 * 1024;
+    size_t duplicate_sample_phase{}; ///< Rotates the pages DuplicateResidentBytes samples
 
     static bool LazyCommitEnabled() {
         const char* const flag = std::getenv("NXEMU_WIN_LAZY_GUEST_COMMIT");
@@ -481,6 +639,11 @@ private:
     HANDLE backing_handle{}; ///< File based backing memory
 
     const bool lazy_commit{LazyCommitEnabled()};
+    std::atomic<bool> track_trim_activity{false};
+    std::atomic<u64> mapped_bytes{0};
+    std::atomic<u64> trim_pending_bytes{0};
+    std::mutex trim_callback_mutex;
+    std::function<void()> trim_activity_callback;
     std::mutex commit_mutex;
     std::unique_ptr<std::atomic<u64>[]> committed_granules;
 
@@ -1044,6 +1207,255 @@ HostMemory::HostMemory(HostMemory&&) noexcept = default;
 
 HostMemory& HostMemory::operator=(HostMemory&&) noexcept = default;
 
+size_t HostMemory::DuplicateResidentBytes() {
+#ifdef _WIN32
+    return impl ? impl->DuplicateResidentBytes() : 0;
+#else
+    // Not measured: macOS reports a physical footprint that counts each page once.
+    // Linux and Android read RSS, which still counts a page mapped at both the backing
+    // and the fastmem base twice.
+    return 0;
+#endif
+}
+
+#ifdef _WIN32
+namespace {
+/// Scratch memory for the trim pass. VirtualAlloc reports failure instead of throwing, and the
+/// pages are zero-filled on first touch, so large buffers cost only what the pass uses.
+template <typename T>
+class TrimScratch {
+public:
+    explicit TrimScratch(size_t count)
+        : data{static_cast<T*>(VirtualAlloc(nullptr, count * sizeof(T), MEM_RESERVE | MEM_COMMIT,
+                                            PAGE_READWRITE))},
+          size{data != nullptr ? count : 0} {}
+    ~TrimScratch() {
+        if (data != nullptr) {
+            VirtualFree(data, 0, MEM_RELEASE);
+        }
+    }
+    TrimScratch(const TrimScratch&) = delete;
+    TrimScratch& operator=(const TrimScratch&) = delete;
+
+    T* data;
+    size_t size;
+};
+
+/// Reads guest bytes that the game may write at the same time. Relaxed atomic loads keep the
+/// read well defined; a stale answer only costs one soft fault later, never guest data.
+bool IsZeroGuestPage(const u8* data) {
+    u64* const words = reinterpret_cast<u64*>(const_cast<u8*>(data));
+    // Lichii #1580: exit after the first non-zero cache line, which avoids
+    // reading the remaining 4 KiB for almost every non-zero guest page.
+    constexpr size_t WordsPerCacheLine = 64 / sizeof(u64);
+    for (size_t i = 0; i < GuestPageSize / sizeof(u64); i += WordsPerCacheLine) {
+        u64 nonzero = 0;
+        for (size_t j = 0; j < WordsPerCacheLine; ++j) {
+            nonzero |= std::atomic_ref<u64>(words[i + j]).load(std::memory_order_relaxed);
+        }
+        if (nonzero != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Checks a guest alias page through the kernel copy, which fails cleanly when the view was
+/// unmapped or protected meanwhile and leaves the backing address untouched: reading the
+/// backing address instead would fault it in and need one more working-set eviction.
+/// Unreadable pages count as non-zero.
+bool IsZeroAliasPage(const void* page) {
+    alignas(64) u64 words[GuestPageSize / sizeof(u64)];
+    SIZE_T read = 0;
+    // First cache line alone: almost every non-zero page ends here.
+    constexpr size_t FirstLine = 64;
+    if (!ReadProcessMemory(GetCurrentProcess(), page, words, FirstLine, &read) ||
+        read != FirstLine) {
+        return false;
+    }
+    u64 nonzero = 0;
+    for (size_t i = 0; i < FirstLine / sizeof(u64); ++i) {
+        nonzero |= words[i];
+    }
+    if (nonzero != 0) {
+        return false;
+    }
+    if (!ReadProcessMemory(GetCurrentProcess(), page, words, GuestPageSize, &read) ||
+        read != GuestPageSize) {
+        return false;
+    }
+    for (size_t i = 0; i < GuestPageSize / sizeof(u64); ++i) {
+        nonzero |= words[i];
+    }
+    return nonzero == 0;
+}
+} // namespace
+#endif
+
+std::optional<std::pair<size_t, size_t>> HostMemory::TrimZeroPages() const {
+#ifdef _WIN32
+    if (backing_base == nullptr || impl == nullptr) {
+        return std::pair<size_t, size_t>{0, 0};
+    }
+
+    // Query resident pages only: scanning the entire 4-12 GiB reservation would
+    // page cold memory back in and negate the benefit. The working-set API can
+    // report a larger required buffer when the process grows during the query.
+    constexpr size_t MaxEntries = size_t{1} << 23;
+    size_t capacity = size_t{1} << 17;
+    std::optional<TrimScratch<ULONG_PTR>> entries;
+    while (true) {
+        entries.emplace(capacity);
+        if (entries->data == nullptr) {
+            return std::nullopt;
+        }
+        if (K32QueryWorkingSet(GetCurrentProcess(), entries->data,
+                               static_cast<DWORD>(capacity * sizeof(ULONG_PTR)))) {
+            break;
+        }
+        if (GetLastError() != ERROR_BAD_LENGTH || capacity >= MaxEntries) {
+            return std::pair<size_t, size_t>{0, 0};
+        }
+        capacity = std::min(capacity * 2, MaxEntries);
+    }
+
+    constexpr uintptr_t page_size = GuestPageSize;
+    const uintptr_t backing_begin = reinterpret_cast<uintptr_t>(backing_base);
+    const uintptr_t view_begin = reinterpret_cast<uintptr_t>(impl->virtual_base);
+    const size_t count = std::min(size_t{entries->data[0]}, capacity - 1);
+    // Backing pages fill the list from the front, alias pages from the back.
+    TrimScratch<uintptr_t> pages(std::max<size_t>(count, 1));
+    const size_t total_backing_pages = backing_size / page_size;
+    // Physical page checks, so a page resident at several addresses is read once per pass.
+    TrimScratch<u8> page_state(total_backing_pages);
+    if (pages.data == nullptr || page_state.data == nullptr) {
+        return std::nullopt;
+    }
+    size_t backing_count = 0;
+    size_t view_first = pages.size;
+    for (size_t i = 1; i <= count; ++i) {
+        const uintptr_t page = entries->data[i] & ~(page_size - 1);
+        if (page - backing_begin < backing_size) {
+            pages.data[backing_count++] = page;
+        } else if (view_begin != 0 && page - view_begin < impl->virtual_size) {
+            pages.data[--view_first] = page;
+        }
+    }
+    std::sort(pages.data + view_first, pages.data + pages.size);
+
+    // The working-set snapshot is no longer needed. Reuse it for trim candidates.
+    ULONG_PTR* const trim = entries->data;
+    size_t trim_count = 0;
+    const auto flush_trim = [trim, &trim_count, page_size] {
+        if (trim_count == 0) {
+            return;
+        }
+        std::sort(trim, trim + trim_count);
+        trim_count = static_cast<size_t>(std::unique(trim, trim + trim_count) - trim);
+        for (size_t first = 0; first < trim_count;) {
+            size_t last = first + 1;
+            // At most 1 MiB per unlock, so no single call holds the working set long (Lichii
+            // 2b37c841fa, from Fritchii)
+            constexpr size_t MaxUnlockBytes = size_t{1} << 20;
+            while (last < trim_count && trim[last] == trim[last - 1] + page_size &&
+                   (last - first) * page_size < MaxUnlockBytes) {
+                ++last;
+            }
+            const uintptr_t begin = trim[first];
+            const size_t length = trim[last - 1] + page_size - begin;
+            if (!VirtualUnlock(reinterpret_cast<void*>(begin), length) &&
+                GetLastError() != ERROR_NOT_LOCKED) {
+                // A run may span two separate mapped views. Retry per page rather
+                // than assuming that VirtualUnlock accepts it as one region.
+                for (size_t i = first; i < last; ++i) {
+                    VirtualUnlock(reinterpret_cast<void*>(trim[i]), page_size);
+                }
+            }
+            first = last;
+        }
+        trim_count = 0;
+    };
+    // Evict in 16 MiB batches, so the working set never holds a long list of pending pages.
+    constexpr size_t FlushBatchPages = 4096;
+    constexpr u8 PageChecked = 1;
+    constexpr u8 PageZero = 2;
+    size_t zero_bytes = 0;
+    for (size_t i = 0; i < backing_count; ++i) {
+        const uintptr_t page = pages.data[i];
+        const size_t pfn = (page - backing_begin) / page_size;
+        if (IsZeroGuestPage(reinterpret_cast<const u8*>(page))) {
+            page_state.data[pfn] = PageChecked | PageZero;
+            trim[trim_count++] = page;
+            zero_bytes += page_size;
+            if (trim_count >= FlushBatchPages) {
+                flush_trim();
+            }
+        } else {
+            page_state.data[pfn] = PageChecked;
+        }
+    }
+    flush_trim();
+    size_t covered_begin = 0;
+    size_t covered_end = 0;
+    size_t covered_physical = 0;
+    for (size_t i = view_first; i < pages.size; ++i) {
+        const uintptr_t page = pages.data[i];
+        const size_t view_offset = page - view_begin;
+        if (view_offset < covered_begin || view_offset >= covered_end) {
+            const std::optional<std::pair<size_t, size_t>> range =
+                impl->BackingRange(view_offset);
+            if (!range) {
+                covered_end = 0;
+                continue;
+            }
+            covered_begin = view_offset;
+            // Limit stale mapping snapshots to 2 MiB before checking again.
+            covered_end = std::min(range->second, view_offset + (size_t{2} << 20));
+            covered_physical = range->first;
+        }
+        const size_t physical = covered_physical + view_offset - covered_begin;
+        if (physical >= backing_size || backing_size - physical < page_size) {
+            continue;
+        }
+        const size_t pfn = physical / page_size;
+        u8 state = page_state.data[pfn];
+        if ((state & PageChecked) == 0) {
+            state = static_cast<u8>(
+                PageChecked | (IsZeroAliasPage(reinterpret_cast<const void*>(page)) ? PageZero : 0));
+            page_state.data[pfn] = state;
+        }
+        if ((state & PageZero) != 0) {
+            trim[trim_count++] = page;
+            zero_bytes += page_size;
+            if (trim_count >= FlushBatchPages) {
+                flush_trim();
+            }
+        }
+    }
+    flush_trim();
+    return std::pair<size_t, size_t>{(backing_count + pages.size - view_first) * page_size,
+                                     zero_bytes};
+#else
+    return std::pair<size_t, size_t>{0, 0};
+#endif
+}
+
+u64 HostMemory::MappedBytes() const noexcept {
+#ifdef _WIN32
+    return impl ? impl->MappedBytes() : 0;
+#else
+    return 0;
+#endif
+}
+
+void HostMemory::SetTrimActivityCallback([[maybe_unused]] std::function<void()> callback) {
+#ifdef _WIN32
+    if (impl) {
+        impl->SetTrimActivityCallback(std::move(callback));
+    }
+#endif
+}
+
 void HostMemory::Map(size_t virtual_offset, size_t host_offset, size_t length,
                      MemoryPermission perms, bool separate_heap) {
     ASSERT(virtual_offset % GuestPageSize == 0);
@@ -1179,6 +1591,11 @@ void HostMemory::MarkBackingDirty(size_t physical_offset, size_t length) {
             granules[index].fetch_or(GranuleUsed | GranuleDirty, std::memory_order_release);
         }
     }
+#ifdef _WIN32
+    if (impl) {
+        impl->NoteTrimActivity(length);
+    }
+#endif
 }
 
 bool HostMemory::IsBackingDirty(size_t physical_offset) const {

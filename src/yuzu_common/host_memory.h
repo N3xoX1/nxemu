@@ -4,6 +4,7 @@
 #pragma once
 
 #include <atomic>
+#include <optional>
 #include <functional>
 #include <memory>
 #include <span>
@@ -116,6 +117,19 @@ public:
     /// On Windows with lazy guest commitment this commits the corresponding section pages;
     /// on other configurations it is a no-op.
     void CommitBackingRegion(size_t physical_offset, size_t length);
+
+    /// Bytes of guest memory the process working set counts more than once, because they are
+    /// resident at several addresses (backing view and fastmem views). Scans every guest page:
+    /// call it from a background thread. 0 where it is not measured.
+    [[nodiscard]] size_t DuplicateResidentBytes();
+    /// Lichii #961: removes resident all-zero guest pages from the working set (Windows), so
+    /// they stop costing RAM until touched again. Returns {resident bytes scanned, zero bytes},
+    /// or nothing when its scratch memory could not be allocated.
+    [[nodiscard]] std::optional<std::pair<size_t, size_t>> TrimZeroPages() const;
+    /// Bytes mapped, unmapped or reprotected so far, to wait for bulk changes to settle.
+    [[nodiscard]] u64 MappedBytes() const noexcept;
+    /// Called after every 64 MiB of guest memory changes.
+    void SetTrimActivityCallback(std::function<void()> callback);
 
     [[nodiscard]] u8* BackingBasePointer() noexcept {
         return backing_base;

@@ -18,6 +18,7 @@ public:
     RecursiveMutex(const RecursiveMutex&) = delete;
     RecursiveMutex& operator=(const RecursiveMutex&) = delete;
 
+    /// Spins before it sleeps: the holder's unlock doesn't have to wake a spinning thread
     void lock() {
         const u64 self = ThisThreadId();
         if (IsOwnedBy(self)) {
@@ -26,23 +27,12 @@ public:
         }
         if (!plain_lock.try_lock()) {
             waiters.fetch_add(1, std::memory_order_relaxed);
-            plain_lock.lock();
+            if (!TrySpinLock()) {
+                plain_lock.lock();
+            }
             waiters.fetch_sub(1, std::memory_order_relaxed);
         }
         TakeOwnership(self);
-    }
-
-    /// The holder's unlock doesn't have to wake a spinning thread
-    void lock_spin() {
-        if (try_lock()) {
-            return;
-        }
-        waiters.fetch_add(1, std::memory_order_relaxed);
-        if (!TrySpinLock()) {
-            plain_lock.lock();
-        }
-        waiters.fetch_sub(1, std::memory_order_relaxed);
-        TakeOwnership(ThisThreadId());
     }
 
     [[nodiscard]] bool HasWaiters() const noexcept {

@@ -23,6 +23,7 @@ enum class Errno : u32 {
     MFILE = 24,
     PIPE = 32,
     MSGSIZE = 90,
+    NETUNREACH = 101,
     CONNABORTED = 103,
     CONNRESET = 104,
     NOTCONN = 107,
@@ -133,6 +134,10 @@ struct Linger {
 };
 
 void LoopProcess(Core::System& system);
+
+/// False in airplane mode (NXEmu setting or the guest's own switch): the guest sees no
+/// internet in NIFM, DNS and new socket connections. Safe to call from any thread.
+bool IsInternetAccessEnabled();
 
 // Wake deferred BSD requests without blocking a BSD host worker.
 bool IsBsdDeferralEnabled();

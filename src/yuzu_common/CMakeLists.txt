@@ -93,6 +93,7 @@ add_library(yuzu_common STATIC
     socket_types.h
     spin_lock.cpp
     spin_lock.h
+    spin_then_block_mutex.h
     stb.cpp
     stb.h
     steady_clock.cpp

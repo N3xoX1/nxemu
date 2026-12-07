@@ -15,6 +15,7 @@ public:
 
 private:
     Result GetNativeHandleHolder(Out<SharedPointer<INativeHandleHolder>> out_holder);
+    Result GetTransferTaskProgress();
 };
 
 } // namespace Service::OLSC

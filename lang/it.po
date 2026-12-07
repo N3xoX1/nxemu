@@ -576,6 +576,14 @@ msgid "Games see their work as done only once the GPU thread reaches it. Off is 
 msgstr "I giochi vedono il lavoro concluso solo quando il thread della GPU lo raggiunge. Disattivato è più veloce, ma un gioco può leggere i risultati o riutilizzare la memoria troppo presto."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Patches wait for GPU fences"
+msgstr "Le patch attendono le fence della GPU"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Game patches that wait for GPU work see it as done only once its fence signals, after any readback it needs. Off is faster, but a patch can read results too soon."
+msgstr "Le patch di gioco che attendono il lavoro della GPU lo vedono concluso solo quando la sua fence viene segnalata, dopo ogni rilettura necessaria. Disattivato è più veloce, ma una patch può leggere i risultati troppo presto."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Amiibo editor"
 msgstr "Editor amiibo"
 

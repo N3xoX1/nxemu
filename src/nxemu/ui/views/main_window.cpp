@@ -996,6 +996,13 @@ void MainWindow::Run(Action action)
         SaveUISetting();
         m_menuDirty = true;
         break;
+    case Action::ToggleAirplaneMode:
+    {
+        SettingsStore & settings = SettingsStore::GetInstance();
+        settings.SetBool(NXOsSetting::AirplaneMode, !settings.GetBool(NXOsSetting::AirplaneMode));
+        m_menuDirty = true;
+        break;
+    }
     case Action::TogglePerformance:
         uiSettings.showPerformance = !uiSettings.showPerformance;
         SaveUISetting();
@@ -1508,6 +1515,7 @@ void MainWindow::RebuildMenu()
     });
     speed.tag = ShortcutLabel(Action::ToggleSpeedLimit); // the shortcut steps through them
     emulation.push_back(std::move(speed));
+    emulation.push_back(check(Action::ToggleAirplaneMode, Tr("Airplane mode"), SettingsStore::GetInstance().GetBool(NXOsSetting::AirplaneMode)));
 
     // Fullscreen and the hidden interface are for a game: without one, the
     // menu says how the next starts.
@@ -3215,6 +3223,7 @@ void MainWindow::MeasureGame()
         PerformanceOverlay::Details details;
         details.frames = m_frameTimes.data();
         details.frameCount = m_longestMeasured ? os.GameFrameTimes(m_frameTimes.data(), static_cast<uint32_t>(m_frameTimes.size())) : 0;
+        details.duplicateMemory = m_longestMeasured && PerformanceOverlay::Has(PerformanceItem::Memory) ? os.DuplicateResidentMemory() : 0;
         const uint64_t gpuTime = m_gpuTimeMeasured ? video.GpuTimeNs() : 0;
         if (gpuTimeMeasured && m_gpuTimeMeasured && details.frameCount != 0 && gpuTime > m_gpuTimeNs)
         {

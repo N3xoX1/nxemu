@@ -12,6 +12,7 @@
 #include "core/hle/service/am/window_system.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/hle/service/set/system_settings_server.h"
 #include "os_settings.h"
 #include "os_types.h"
 
@@ -93,9 +94,26 @@ AppletProgramId AppletIdToProgramId(AppletId applet_id)
     }
 }
 
+AppletProgramId GetGuestAppletProgramId(Core::System& system, AppletId applet_id)
+{
+    auto program_id = AppletIdToProgramId(applet_id);
+    if (applet_id == AppletId::Web)
+    {
+        Set::FirmwareVersionFormat firmware{};
+        if (R_SUCCEEDED(Set::GetFirmwareVersionImpl(firmware, system, Set::GetFirmwareVersionType::Version2)) &&
+            firmware.major >= 22)
+        {
+            // Since 22.0 LibAppletWeb is a stub whose main immediately returns.
+            // Keep the caller's Web identity, but run the replacement browser.
+            program_id = AppletProgramId::OpenWeb;
+        }
+    }
+    return program_id;
+}
+
 std::shared_ptr<ILibraryAppletAccessor> CreateGuestApplet(Core::System & system, std::shared_ptr<Applet> caller_applet, AppletId applet_id, LibraryAppletMode mode)
 {
-    const auto program_id = static_cast<u64>(AppletIdToProgramId(applet_id));
+    const auto program_id = static_cast<u64>(GetGuestAppletProgramId(system, applet_id));
     if (program_id == 0) 
     {
         // Unknown applet

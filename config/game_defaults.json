@@ -27,9 +27,10 @@
    },
    "0100F43008C44000" : {
       "name" : "Pokemon Legends: Z-A",
-      "reason" : "Refills its culling job list on the CPU while the GPU uses it; the station roof vanishes. Waits for each frame's fence before building the next",
+      "reason" : "Refills its culling job list on the CPU while the GPU uses it; the station roof vanishes. Waits for each frame's fence before building the next, and its culling patch for each frame's GPU work",
       "accuracy" : {
-         "fences_wait_for_gpu_thread" : false
+         "fences_wait_for_gpu_thread" : false,
+         "patches_wait_for_gpu_fences" : false
       },
       "nxemu-video" : {
          "video" : {

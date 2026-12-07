@@ -11,6 +11,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -140,7 +141,12 @@ public:
         }
         return true;
     }
-    void UpdatePagesReadCachedCount(DAddr addr, size_t size, s32 delta);
+    /// Serialized with device mapping changes: a hold is never released, or taken, while
+    /// DetachReadCachedHolds moves the holds of a remapped page to its debt
+    void UpdatePagesReadCachedCount(DAddr addr, size_t size, s32 delta) {
+        std::scoped_lock apply_lk{release_apply_mutex};
+        UpdatePagesReadCachedCountLocked(addr, size, delta);
+    }
     /// Lock-free: true when one cache alone keeps every page of the region read-cached
     [[nodiscard]] bool IsReadCachedOnce(DAddr addr, size_t size) const {
         const size_t page_end = (addr + size + page_size - 1) >> page_bits;
@@ -514,7 +520,7 @@ private:
             if (release.gpu_modified) {
                 UpdatePagesGpuModifiedCount(release.addr, release.size, -1);
             } else {
-                UpdatePagesReadCachedCount(release.addr, release.size, -1);
+                UpdatePagesReadCachedCountLocked(release.addr, release.size, -1);
             }
         }
         applying_releases.clear();
@@ -525,6 +531,18 @@ private:
     std::vector<QueuedRelease> queued_releases;
     std::vector<QueuedRelease> applying_releases;
     std::atomic<bool> has_queued_releases{false};
+
+    // Caller holds release_apply_mutex
+    void UpdatePagesReadCachedCountLocked(DAddr addr, size_t size, s32 delta);
+    // A read-cached hold reaches its CPU pages through the backing of its device pages. A
+    // mapping change releases the holds still in flight on the pages they hold, then swallows
+    // their releases: those would reach whatever backs the device pages by then.
+    void DetachReadCachedHolds(DAddr address, size_t size);
+    // Returns false when no page of the range has a detached hold
+    bool ReleaseDetachedHolds(DAddr addr, size_t size, s32 delta);
+    std::mutex detached_holds_mutex;
+    std::unordered_map<size_t, s32> detached_read_cached_holds;
+    std::atomic<bool> has_detached_holds{false};
 };
 
 } // namespace Core

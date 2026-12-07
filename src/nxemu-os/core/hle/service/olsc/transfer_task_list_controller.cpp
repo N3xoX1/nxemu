@@ -32,7 +32,7 @@ ITransferTaskListController::ITransferTaskListController(Core::System& system_)
         {18, nullptr, "Unknown18"},
         {19, nullptr, "Unknown19"},
         {20, nullptr, "Unknown20"},
-        {21, nullptr, "Unknown21"},
+        {21, D<&ITransferTaskListController::GetTransferTaskProgress>, "GetTransferTaskProgress"},
         {22, nullptr, "Unknown22"},
         {23, nullptr, "Unknown23"},
         {24, nullptr, "Unknown24"},
@@ -44,6 +44,12 @@ ITransferTaskListController::ITransferTaskListController(Core::System& system_)
 }
 
 ITransferTaskListController::~ITransferTaskListController() = default;
+
+// Eden #4427: compatibility reply only; no cloud transfer is performed.
+Result ITransferTaskListController::GetTransferTaskProgress() {
+    LOG_DEBUG(Service_OLSC, "(STUBBED) transfer task progress");
+    R_SUCCEED();
+}
 
 Result ITransferTaskListController::GetNativeHandleHolder(
     Out<SharedPointer<INativeHandleHolder>> out_holder) {

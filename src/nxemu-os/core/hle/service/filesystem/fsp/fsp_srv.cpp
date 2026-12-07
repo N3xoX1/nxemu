@@ -50,7 +50,7 @@ FSP_SRV::FSP_SRV(Core::System & system_) :
     static const FunctionInfo functions[] = {
         {0, nullptr, "OpenFileSystem"},
         {1, D<&FSP_SRV::SetCurrentProcess>, "SetCurrentProcess"},
-        {2, nullptr, "OpenDataFileSystemByCurrentProcess"},
+        {2, D<&FSP_SRV::OpenDataFileSystemByCurrentProcess>, "OpenDataFileSystemByCurrentProcess"},
         {7, D<&FSP_SRV::OpenFileSystemWithPatch>, "OpenFileSystemWithPatch"},
         {8, nullptr, "OpenFileSystemWithId"},
         {9, nullptr, "OpenDataFileSystemByApplicationId"},
@@ -113,6 +113,7 @@ FSP_SRV::FSP_SRV(Core::System & system_) :
         {204, nullptr, "OpenDataFileSystemByProgramIndex"},
         {205, D<&FSP_SRV::OpenDataStorageWithProgramIndex>, "OpenDataStorageWithProgramIndex"},
         {206, nullptr, "OpenDataStorageByPath"},
+        {210, D<&FSP_SRV::SetCurrentProcess>, "SetCurrentProcess"},
         {400, nullptr, "OpenDeviceOperator"},
         {500, nullptr, "OpenSdCardDetectionEventNotifier"},
         {501, nullptr, "OpenGameCardDetectionEventNotifier"},
@@ -185,13 +186,27 @@ FSP_SRV::~FSP_SRV() = default;
 
 Result FSP_SRV::SetCurrentProcess(ClientProcessId pid)
 {
-    current_process_id = *pid;
-    LOG_DEBUG(Service_FS, "called. current_process_id=0x{:016X}", current_process_id);
+    const u64 next_process_id = *pid;
+    LOG_DEBUG(Service_FS, "called. current_process_id=0x{:016X}", next_process_id);
 
-    if (!fsc.OpenProcess(&program_id, save_data_controller.GetAddressForSet(), romfs_controller.GetAddressForSet(), current_process_id))
+    u64 next_program_id{};
+    SaveDataFactoryPtr next_save_data_controller;
+    RomFsControllerPtr next_romfs_controller;
+    if (!fsc.OpenProcess(&next_program_id, next_save_data_controller.GetAddressForSet(),
+                         next_romfs_controller.GetAddressForSet(), next_process_id))
     {
         return FileSys::ResultTargetNotFound;
     }
+
+    // Command 210 can bind this session again. Do not retain another process's RomFS.
+    if (current_process_id != next_process_id || program_id != next_program_id)
+    {
+        romfs = IVirtualFilePtr{};
+    }
+    current_process_id = next_process_id;
+    program_id = next_program_id;
+    save_data_controller = std::move(next_save_data_controller);
+    romfs_controller = std::move(next_romfs_controller);
     R_SUCCEED();
 }
 
@@ -383,6 +398,26 @@ Result FSP_SRV::OpenSaveDataTransferProhibiter(OutInterface<ISaveDataTransferPro
 {
     LOG_WARNING(Service_FS, "(STUBBED) called, id={:016X}", id);
     *out_prohibiter = std::make_shared<ISaveDataTransferProhibiter>(system);
+    R_SUCCEED();
+}
+
+// Firmware 23 compatibility, adapted from Eden PR #4390 for the NXEmu loader ABI.
+Result FSP_SRV::OpenDataFileSystemByCurrentProcess(OutInterface<IFileSystem> out_interface)
+{
+    LOG_DEBUG(Service_FS, "called");
+
+    R_UNLESS(romfs_controller, FileSys::ResultTargetNotFound);
+    if (!romfs)
+    {
+        IVirtualFilePtr current_romfs(romfs_controller->OpenRomFSCurrentProcess());
+        R_UNLESS(current_romfs, FileSys::ResultTargetNotFound);
+        romfs = std::move(current_romfs);
+    }
+
+    IVirtualDirectoryPtr extracted_romfs(romfs->ExtractRomFS());
+    R_UNLESS(extracted_romfs, FileSys::ResultTargetNotFound);
+    *out_interface = std::make_shared<IFileSystem>(system, std::move(extracted_romfs),
+                                                   SizeGetter::FromStorageId(fsc, StorageId::NandUser));
     R_SUCCEED();
 }
 

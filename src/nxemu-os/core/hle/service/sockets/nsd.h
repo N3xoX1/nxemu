@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <string>
+
 #include "core/hle/service/service.h"
 
 namespace Core {
@@ -10,6 +12,9 @@ class System;
 }
 
 namespace Service::Sockets {
+
+/// Applies the NSD substitutions to a host name: '%' becomes the environment ("lp1").
+std::string ResolveNsdFqdn(const std::string& fqdn);
 
 class NSD final : public ServiceFramework<NSD> {
 public:

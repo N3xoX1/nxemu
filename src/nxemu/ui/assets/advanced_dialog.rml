@@ -220,6 +220,15 @@
                       <div class="switch-knob" />
                     </div>
                   </div>
+                  <div class="row global-only">
+                    <div class="row-texts">
+                      <div class="row-label">Airplane mode</div>
+                      <div class="row-text">Off: games and applets can use the internet.</div>
+                    </div>
+                    <div id="airplane-mode" class="switch" data-command="toggle:airplane-mode">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
                 </div>
               </div>
               <div class="cards-column">
@@ -518,6 +527,15 @@
                       <div class="row-text">Games see their work as done only once the GPU thread reaches it. Off is faster, but a game can read results or reuse memory too soon.</div>
                     </div>
                     <div id="custom-fences-wait-for-gpu-thread" class="switch" data-command="toggle:custom-fences-wait-for-gpu-thread">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">Patches wait for GPU fences</div>
+                      <div class="row-text">Game patches that wait for GPU work see it as done only once its fence signals, after any readback it needs. Off is faster, but a patch can read results too soon.</div>
+                    </div>
+                    <div id="custom-patches-wait-for-gpu-fences" class="switch" data-command="toggle:custom-patches-wait-for-gpu-fences">
                       <div class="switch-knob" />
                     </div>
                   </div>

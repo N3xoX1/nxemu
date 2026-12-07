@@ -156,7 +156,8 @@ bool PerformanceOverlay::Compact()
 
 bool PerformanceOverlay::Has(PerformanceItem item)
 {
-    return (!Compact() || item <= PerformanceItem::Lows) && Setting(item);
+    // Compact keeps one short line: of the machine details, only the GPU usage
+    return (!Compact() || item <= PerformanceItem::Lows || item == PerformanceItem::Graphics) && Setting(item);
 }
 
 bool PerformanceOverlay::WantsMachine()
@@ -272,7 +273,7 @@ void PerformanceOverlay::Build()
         if (!m_compact) rows.Add(Tr("Lowest, average and highest"), "game", range);
     }
     if (Has(PerformanceItem::FrameTime)) rows.Add(Tr("Frame time"), "game", Value("perf-time", "ms"));
-    const std::string longest = m_compact ? Plain("perf-longest") + "<div class=\"perf-unit perf-stacked-unit\">ms<br />max</div>" : Value("perf-longest", "ms");
+    const std::string longest = m_compact ? Plain("perf-longest") + "<div class=\"perf-stack\"><div>ms</div><div>max</div></div>" : Value("perf-longest", "ms");
     if (!m_compact && Has(PerformanceItem::Longest)) rows.Add(Tr("Longest frame"), "game", longest);
     if (Has(PerformanceItem::Speed)) rows.Add(Tr("Emulation speed"), "game", Value("perf-speed", "%"));
     if (Has(PerformanceItem::FrameGraph))
@@ -293,12 +294,22 @@ void PerformanceOverlay::Build()
     }
     if (Has(PerformanceItem::GpuTime)) rows.Add(Tr("GPU time"), "time", Value("perf-gpu-time", "ms"));
     if (Has(PerformanceItem::Processor)) rows.Add(Tr("Emulator CPU"), "process", Value("perf-cpu", m_compact ? "% CPU" : "%"));
-    if (Has(PerformanceItem::Memory)) rows.Add(Tr("Emulator RAM"), "process", m_compact ? Value("perf-memory", "RAM") : Plain("perf-memory"));
+    // Compact puts the RAM after the GPU usage, so the two usages sit side by side
+    if (!m_compact && Has(PerformanceItem::Memory)) rows.Add(Tr("Emulator RAM"), "process", Plain("perf-memory"));
     if (Has(PerformanceItem::Graphics))
     {
-        rows.Add("GPU", "gpu", Plain("perf-gpu"));
-        rows.Add("VRAM", "gpu", Plain("perf-vram"));
+        if (m_compact)
+        {
+            // VRAM in use stacked on the right: same sample, no extra cost
+            rows.Add("GPU", "gpu", Value("perf-gpu", "% GPU") + "<div class=\"perf-stack perf-vram-stack\"><div class=\"perf-vram\">" + kUnknown + "</div><div>VRAM</div></div>");
+        }
+        else
+        {
+            rows.Add("GPU", "gpu", Plain("perf-gpu"));
+            rows.Add("VRAM", "gpu", Plain("perf-vram"));
+        }
     }
+    if (m_compact && Has(PerformanceItem::Memory)) rows.Add(Tr("Emulator RAM"), "process", Value("perf-memory", "RAM"));
     if (Has(PerformanceItem::System))
     {
         rows.Add(Tr("System CPU"), "system", Plain("perf-system-cpu"));
@@ -357,7 +368,15 @@ void PerformanceOverlay::Add(const PerfStatsResults & stats, uint32_t shaders, b
         m_cpuAt = 0;
         m_cpuShare = -1.0;
     }
-    m_memory = Has(PerformanceItem::Memory) ? ProcessMemory() : 0;
+    if (Has(PerformanceItem::Memory))
+    {
+        const uint64_t memory = ProcessMemory();
+        m_memory = memory - std::min(memory, details.duplicateMemory);
+    }
+    else
+    {
+        m_memory = 0;
+    }
     for (uint32_t i = 0; i < details.frameCount; i++)
     {
         m_frames[m_framePos] = details.frames[i];
@@ -441,8 +460,16 @@ void PerformanceOverlay::RenderDetails()
     }
     if (Has(PerformanceItem::Graphics))
     {
-        SetText(m_root, "perf-gpu", Join({Measure("%.0f%%", m_machine.gpu), Measure("%.0f \xC2\xB0" "C", m_machine.gpuTemperature), Measure("%.0f W", m_machine.gpuPower), Measure("%.0f MHz", m_machine.gpuClock)}));
-        SetText(m_root, "perf-vram", Share(m_machine.videoMemoryUsed, m_machine.videoMemoryTotal));
+        if (m_compact)
+        {
+            SetText(m_root, "perf-gpu", m_machine.gpu < 0.0 ? kUnknown : Number("%.0f", m_machine.gpu));
+            SetText(m_root, "perf-vram", Bytes(m_machine.videoMemoryUsed));
+        }
+        else
+        {
+            SetText(m_root, "perf-gpu", Join({Measure("%.0f%%", m_machine.gpu), Measure("%.0f \xC2\xB0" "C", m_machine.gpuTemperature), Measure("%.0f W", m_machine.gpuPower), Measure("%.0f MHz", m_machine.gpuClock)}));
+            SetText(m_root, "perf-vram", Share(m_machine.videoMemoryUsed, m_machine.videoMemoryTotal));
+        }
     }
     if (Has(PerformanceItem::System))
     {

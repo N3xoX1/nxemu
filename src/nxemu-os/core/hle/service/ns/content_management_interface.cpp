@@ -17,6 +17,7 @@ IContentManagementInterface::IContentManagementInterface(Core::System& system_)
         {43, D<&IContentManagementInterface::CheckSdCardMountStatus>, "CheckSdCardMountStatus"},
         {47, D<&IContentManagementInterface::GetTotalSpaceSize>, "GetTotalSpaceSize"},
         {48, D<&IContentManagementInterface::GetFreeSpaceSize>, "GetFreeSpaceSize"},
+        {71, D<&IContentManagementInterface::Unknown71>, "Unknown71"}, // 20.1.0+
         {600, nullptr, "CountApplicationContentMeta"},
         {601, nullptr, "ListApplicationContentMetaStatus"},
         {605, nullptr, "ListApplicationContentMetaStatusWithRightsCheck"},
@@ -61,6 +62,15 @@ Result IContentManagementInterface::GetFreeSpaceSize(Out<s64> out_free_space_siz
     *out_free_space_size = static_cast<s64>(system.GetSystemloader()
                                                 .FileSystemController()
                                                 .GetFreeSpaceSize(static_cast<StorageId>(storage_id)));
+    R_SUCCEED();
+}
+
+// Called by the firmware 23 error applet for each storage. Eden returns zeros too.
+Result IContentManagementInterface::Unknown71(Out<u64> out_value_a, Out<u64> out_value_b,
+                                              u8 flag) {
+    LOG_DEBUG(Service_NS, "(STUBBED) called, flag={:02X}", flag);
+    *out_value_a = 0;
+    *out_value_b = 0;
     R_SUCCEED();
 }
 
