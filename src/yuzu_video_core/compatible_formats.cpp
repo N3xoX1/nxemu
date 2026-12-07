@@ -194,8 +194,8 @@ constexpr void Enable(Table& table, PixelFormat format_a, PixelFormat format_b) 
 
 template <typename Range>
 constexpr void EnableRange(Table& table, const Range& range) {
-    for (auto it_a = range.begin(); it_a != range.end(); ++it_a) {
-        for (auto it_b = it_a; it_b != range.end(); ++it_b) {
+    for (typename Range::const_iterator it_a = range.begin(); it_a != range.end(); ++it_a) {
+        for (typename Range::const_iterator it_b = it_a; it_b != range.end(); ++it_b) {
             Enable(table, *it_a, *it_b);
         }
     }

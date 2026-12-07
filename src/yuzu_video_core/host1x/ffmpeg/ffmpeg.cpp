@@ -39,10 +39,10 @@ std::map<AVHWDeviceType, AVBufferRef *> device_cache;
 int GetCachedDevice(AVBufferRef ** output, AVHWDeviceType type)
 {
     std::scoped_lock lock{device_cache_mutex};
-    auto & device = device_cache[type];
+    AVBufferRef *& device = device_cache[type];
     if (!device)
     {
-        const auto ret = av_hwdevice_ctx_create(&device, type, nullptr, nullptr, 0);
+        const int ret = av_hwdevice_ctx_create(&device, type, nullptr, nullptr, 0);
         if (ret < 0)
         {
             device_cache.erase(type);
@@ -73,7 +73,7 @@ constexpr std::array PreferredGpuDecoders = {
 AVPixelFormat GetGpuFormat(AVCodecContext * codec_context, const AVPixelFormat * pix_fmts)
 {
     // FFmpeg can change pix_fmt before invoking get_format; retain our selection separately.
-    auto & hw_pix_fmt = *static_cast<AVPixelFormat *>(codec_context->opaque);
+    AVPixelFormat & hw_pix_fmt = *static_cast<AVPixelFormat *>(codec_context->opaque);
     for (const AVPixelFormat * p = pix_fmts; *p != AV_PIX_FMT_NONE; ++p)
     {
         if (*p == hw_pix_fmt)
@@ -244,8 +244,8 @@ bool HardwareContext::InitializeForDecoder(DecoderContext & decoder_context, con
 {
     if (!decoder_context.GetCodecContext())
         return false;
-    const auto supported_types = GetSupportedDeviceTypes();
-    for (const auto type : PreferredGpuDecoders)
+    const std::vector<AVHWDeviceType> supported_types = GetSupportedDeviceTypes();
+    for (const AVHWDeviceType type : PreferredGpuDecoders)
     {
         AVPixelFormat hw_pix_fmt;
 
@@ -284,8 +284,8 @@ bool HardwareContext::InitializeWithType(AVHWDeviceType type)
     if (type == AV_HWDEVICE_TYPE_VAAPI)
     {
         // We need to determine if this is an impersonated VAAPI driver.
-        auto * hwctx = reinterpret_cast<AVHWDeviceContext *>(m_gpu_decoder->data);
-        auto * vactx = static_cast<AVVAAPIDeviceContext *>(hwctx->hwctx);
+        AVHWDeviceContext * hwctx = reinterpret_cast<AVHWDeviceContext *>(m_gpu_decoder->data);
+        AVVAAPIDeviceContext * vactx = static_cast<AVVAAPIDeviceContext *>(hwctx->hwctx);
         const char * vendor_name = vaQueryVendorString(vactx->display);
         if (strstr(vendor_name, "VDPAU backend"))
         {
@@ -351,7 +351,7 @@ bool DecoderContext::OpenContext(const Decoder & decoder, std::span<const u8> ex
             LOG_ERROR(HW_GPU, "FFmpeg extradata is too large");
             return false;
         }
-        auto *buffer = static_cast<u8 *>(av_mallocz(extradata.size() + AV_INPUT_BUFFER_PADDING_SIZE));
+        u8 *buffer = static_cast<u8 *>(av_mallocz(extradata.size() + AV_INPUT_BUFFER_PADDING_SIZE));
         if (!buffer)
         {
             LOG_ERROR(HW_GPU, "FFmpeg extradata allocation failed");
@@ -390,7 +390,7 @@ std::unique_ptr<Frame> DecoderContext::ReceiveFrame(bool * out_is_interlaced, bo
 {
     if (out_decode_error)
         *out_decode_error = false;
-    auto dst_frame = std::make_unique<Frame>();
+    std::unique_ptr<Frame> dst_frame = std::make_unique<Frame>();
 
     const auto ReceiveImpl = [&](AVFrame * frame) {
         if (const int ret = avcodec_receive_frame(m_codec_context, frame); ret < 0)
@@ -422,7 +422,7 @@ std::unique_ptr<Frame> DecoderContext::ReceiveFrame(bool * out_is_interlaced, bo
     // Transfer only frames that actually own a hardware surface.
     if (dst_frame->GetFrame()->hw_frames_ctx)
     {
-        auto hardware_frame = std::move(dst_frame);
+        std::unique_ptr<Frame> hardware_frame = std::move(dst_frame);
         dst_frame = std::make_unique<Frame>();
         dst_frame->SetFormat(PreferredGpuFormat);
         const int ret = av_hwframe_transfer_data(dst_frame->GetFrame(), hardware_frame->GetFrame(), 0);
@@ -520,7 +520,7 @@ std::unique_ptr<Frame> DeinterlaceFilter::DrainSinkFrame()
 {
     if (!m_initialized)
         return {};
-    auto dst_frame = std::make_unique<Frame>();
+    std::unique_ptr<Frame> dst_frame = std::make_unique<Frame>();
     const int ret = av_buffersink_get_frame(m_sink_context, dst_frame->GetFrame());
     if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
     {
@@ -575,7 +575,7 @@ bool DecodeApi::SwitchToSoftwareDecoder(std::queue<std::unique_ptr<Frame>>& fram
     if (!m_decoder->GetCodec())
         return false;
     m_decoder_context.emplace(*m_decoder);
-    auto* context = m_decoder_context->GetCodecContext();
+    AVCodecContext* context = m_decoder_context->GetCodecContext();
     if (!context)
         return false;
     context->width = static_cast<int>(m_frame_info.width);
@@ -692,7 +692,7 @@ bool DecodeApi::SendPacket(std::span<const u8> packet_data, size_t configuration
             m_frame_info = info;
         if (m_android_mediacodec && !m_opened)
         {
-            auto* context = m_decoder_context->GetCodecContext();
+            AVCodecContext* context = m_decoder_context->GetCodecContext();
             const bool has_configuration =
                 m_codec != Tegra::Host1x::NvdecCommon::VideoCodec::H264 ||
                 !m_h264_parameter_sets.empty();
@@ -776,7 +776,7 @@ void DecodeApi::QueueFrame(std::unique_ptr<Frame> frame,
         if (!conversion)
             return;
         SCOPE_EXIT { sws_freeContext(conversion); };
-        auto converted = std::make_unique<Frame>();
+        std::unique_ptr<Frame> converted = std::make_unique<Frame>();
         AVFrame* output = converted->GetFrame();
         output->width = frame->GetWidth();
         output->height = frame->GetHeight();
@@ -804,7 +804,7 @@ bool DecodeApi::ReceiveFrames(std::queue<std::unique_ptr<Frame>>& frame_queue)
     {
         bool is_interlaced = false;
         bool decode_error = false;
-        auto frame = m_decoder_context->ReceiveFrame(&is_interlaced, &decode_error);
+        std::unique_ptr<Frame> frame = m_decoder_context->ReceiveFrame(&is_interlaced, &decode_error);
         if (!frame)
         {
             if (m_android_mediacodec && decode_error)
@@ -839,7 +839,7 @@ bool DecodeApi::ReceiveFrames(std::queue<std::unique_ptr<Frame>>& frame_queue)
         }
         if (!m_deinterlace_filter->AddSourceFrame(*frame))
             return received;
-        while (auto output = m_deinterlace_filter->DrainSinkFrame())
+        while (std::unique_ptr<Frame> output = m_deinterlace_filter->DrainSinkFrame())
             QueueFrame(std::move(output), frame_queue);
     }
 }

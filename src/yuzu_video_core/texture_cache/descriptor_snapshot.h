@@ -20,7 +20,7 @@ bool RefreshDescriptorSnapshot(const Memory& memory, GPUVAddr address, size_t co
         return changed;
     }
     const size_t bytes = count * sizeof(Descriptor);
-    auto* guest = memory.GetSpan(address, bytes);
+    const u8* guest = memory.GetSpan(address, bytes);
     if (!guest) {
         if (snapshot.size() == count &&
             memory.MatchesBlockUnsafe(address,

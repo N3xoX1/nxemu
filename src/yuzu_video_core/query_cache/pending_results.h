@@ -15,14 +15,14 @@ public:
     }
 
     void Completed(VAddr addr, u32 location) {
-        if (const auto it = Find(addr, location); it != results.end()) {
+        if (const Map::iterator it = Find(addr, location); it != results.end()) {
             results.erase(it);
         }
     }
 
     void Replaced(VAddr addr, u32 location) {
         // An ordinary report still writes when its fence signals, possibly past a shorter one
-        if (const auto it = Find(addr, location);
+        if (const Map::iterator it = Find(addr, location);
             it != results.end() && it->second.skips_write_when_replaced) {
             results.erase(it);
         }
@@ -32,7 +32,7 @@ public:
         const VAddr begin = addr >= TIMESTAMPED_RESULT_SIZE - 1
                                 ? addr - (TIMESTAMPED_RESULT_SIZE - 1)
                                 : 0;
-        for (auto it = results.lower_bound(begin); it != results.end() && it->first < addr + size;
+        for (Map::const_iterator it = results.lower_bound(begin); it != results.end() && it->first < addr + size;
              ++it) {
             if (it->first + it->second.size > addr) {
                 return true;
@@ -53,7 +53,7 @@ private:
 
     Map::iterator Find(VAddr addr, u32 location) {
         const auto [begin, end] = results.equal_range(addr);
-        for (auto it = begin; it != end; ++it) {
+        for (Map::iterator it = begin; it != end; ++it) {
             if (it->second.location == location) {
                 return it;
             }

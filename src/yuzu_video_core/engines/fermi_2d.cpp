@@ -71,12 +71,12 @@ void Fermi2D::Blit() {
     Surface src = regs.src;
     // This slot of the source block is TWOD_INVALIDATE_TEXTURE_DATA_CACHE, not a layer.
     src.layer = 0;
-    const auto bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(src.format));
+    const u32 bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(src.format));
     const bool delegate_to_gpu = src.width > 512 && src.height > 512 && bytes_per_pixel <= 8 &&
                                  src.format != regs.dst.format;
 
-    auto srcX = args.src_x0;
-    auto srcY = args.src_y0;
+    s64 srcX = args.src_x0;
+    s64 srcY = args.src_y0;
     if (args.sample_mode.origin == Origin::Corner) {
         srcX -= (args.du_dx >> 33) << 32;
         srcY -= (args.dv_dy >> 33) << 32;
@@ -97,12 +97,12 @@ void Fermi2D::Blit() {
         .src_y1 = static_cast<s32>((srcY + args.dv_dy * args.dst_height) >> 32),
     };
 
-    const auto need_align_to_pitch =
+    const bool need_align_to_pitch =
         src.linear == Tegra::Engines::Fermi2D::MemoryLayout::Pitch &&
         static_cast<s32>(src.width) == config.src_x1 &&
         config.src_x1 > static_cast<s32>(src.pitch / bytes_per_pixel) && config.src_x0 > 0;
     if (need_align_to_pitch) {
-        auto address = src.Address() + config.src_x0 * bytes_per_pixel;
+        GPUVAddr address = src.Address() + config.src_x0 * bytes_per_pixel;
         src.addr_upper = static_cast<u32>(address >> 32);
         src.addr_lower = static_cast<u32>(address);
         src.width -= config.src_x0;

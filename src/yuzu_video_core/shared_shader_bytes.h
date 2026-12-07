@@ -25,7 +25,7 @@ public:
     }
     static SharedShaderBytes FromEnvironment(std::string_view environment, std::shared_ptr<const std::string> program) {
         if (!program || environment.size()<68+program->size()) throw std::runtime_error("Invalid shared shader program");
-        const auto offset=68+program->size();
+        const size_t offset=68+program->size();
         return Split(std::string(environment.substr(0,68))+std::string(environment.substr(offset)),std::move(program));
     }
     const void* Identity() const noexcept { return parts.get(); }
@@ -42,7 +42,7 @@ public:
         std::string result;result.reserve(count);
         const auto append=[&](std::string_view piece) {
             if(offset>=piece.size()){offset-=piece.size();return;}
-            const auto n=std::min(count,piece.size()-offset);
+            const size_t n=std::min(count,piece.size()-offset);
             result.append(piece.substr(offset,n));count-=n;offset=0;
         };
         append(std::string_view(parts->metadata).substr(0,68));

@@ -89,7 +89,7 @@ public:
     // Only for single slot queries: sample queries span banks in reservation order
     template <typename Func>
     size_t ReserveAnyDeadBank(Func&& builder) {
-        const auto dead = std::ranges::find_if(
+        const std::deque<size_t>::iterator dead = std::ranges::find_if(
             bank_indices, [this](size_t index) { return bank_pool[index].IsDead(); });
         if (dead != bank_indices.end()) {
             return Recycle(dead);

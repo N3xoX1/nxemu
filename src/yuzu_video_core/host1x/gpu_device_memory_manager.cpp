@@ -72,7 +72,7 @@ public:
 
     void Register(u32 value, u32 start_entry)
     {
-        auto entry_id = RegisterImplementation(value);
+        u32 entry_id = RegisterImplementation(value);
         u32 iter_entry = start_entry;
         Entry* current = &storage[iter_entry - 1];
         while (current->next_entry != 0)
@@ -128,8 +128,8 @@ public:
 private:
     u32 RegisterImplementation(u32 value)
     {
-        auto entry_id = GetNewEntry();
-        auto& entry = storage[entry_id - 1];
+        u32 entry_id = GetNewEntry();
+        Entry& entry = storage[entry_id - 1];
         entry.next_entry = 0;
         entry.value = value;
         return entry_id;
@@ -217,7 +217,7 @@ DeviceMemoryManager<Traits>::DeviceMemoryManager(const IDeviceMemory & device_me
     // Fresh VirtualBuffer pages are zero-filled: the initial address space is
     // one unmapped run. Only nonempty boundary words need a summary bit.
     size_t entries = device_as_size >> page_bits;
-    for (auto& level : continuity_boundaries)
+    for (Common::VirtualBuffer<u64>& level : continuity_boundaries)
     {
         entries = (entries + 63) / 64;
         level.resize(entries);
@@ -254,7 +254,7 @@ void DeviceMemoryManager<Traits>::Free(DAddr start, size_t size)
 template <typename Traits>
 void DeviceMemoryManager<Traits>::SetContinuityBoundary(size_t page, bool boundary)
 {
-    for (auto& level : continuity_boundaries)
+    for (Common::VirtualBuffer<u64>& level : continuity_boundaries)
     {
         const size_t index = page >> 6;
         const u64 mask = u64{1} << (page & 63);
@@ -336,13 +336,13 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
     }
     // Queued releases, and a batch another thread is applying, must reach the pages they were
     // queued for: no batch is applied until the new backing is in place
-    auto release_lk = LockReleasesForMappingChange();
+    std::unique_lock<std::mutex> release_lk = LockReleasesForMappingChange();
     DetachReadCachedHolds(address, size);
     std::unique_lock lk(mapping_guard);
     for (size_t i = 0; i < num_pages; i++)
     {
         const VAddr new_vaddress = virtual_address + i * DEVICE_PAGESIZE;
-        auto* ptr = process_memory->GetPointerSilent(new_vaddress);
+        u8* ptr = process_memory->GetPointerSilent(new_vaddress);
         if (ptr == nullptr) [[unlikely]]
         {
             compressed_physical_ptr[start_page_d + i] = 0;
@@ -350,7 +350,7 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
             UpdateContinuityBoundary(start_page_d + i);
             continue;
         }
-        auto phys_addr = static_cast<u32>(GetRawPhysicalAddr(ptr) >> DEVICE_PAGEBITS) + 1U;
+        u32 phys_addr = static_cast<u32>(GetRawPhysicalAddr(ptr) >> DEVICE_PAGEBITS) + 1U;
         compressed_physical_ptr[start_page_d + i] = phys_addr;
         UpdateContinuityBoundary(start_page_d + i);
         InsertCPUBacking(start_page_d + i, new_vaddress, asid);
@@ -393,12 +393,12 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
     // After the invalidation: the caches queue nothing more for the region, and what they
     // queued before, even a batch another thread is applying, must reach the pages it was
     // queued for
-    auto release_lk = LockReleasesForMappingChange();
+    std::unique_lock<std::mutex> release_lk = LockReleasesForMappingChange();
     DetachReadCachedHolds(address, size);
     std::scoped_lock lk(mapping_guard);
     for (size_t i = 0; i < num_pages; i++)
     {
-        auto phys_addr = compressed_physical_ptr[start_page_d + i];
+        u32 phys_addr = compressed_physical_ptr[start_page_d + i];
         compressed_physical_ptr[start_page_d + i] = 0;
         cpu_backing_address[start_page_d + i] = 0;
         UpdateContinuityBoundary(start_page_d + i);
@@ -546,7 +546,7 @@ T * DeviceMemoryManager<Traits>::GetPointer(DAddr address)
 {
     const size_t index = address >> DEVICE_PAGEBITS;
     const size_t offset = address & DEVICE_PAGEMASK;
-    auto phys_addr = compressed_physical_ptr[index];
+    u32 phys_addr = compressed_physical_ptr[index];
     if (phys_addr == 0) [[unlikely]]
     {
         return nullptr;
@@ -560,7 +560,7 @@ const T * DeviceMemoryManager<Traits>::GetPointer(DAddr address) const
 {
     const size_t index = address >> DEVICE_PAGEBITS;
     const size_t offset = address & DEVICE_PAGEMASK;
-    auto phys_addr = compressed_physical_ptr[index];
+    u32 phys_addr = compressed_physical_ptr[index];
     if (phys_addr == 0) [[unlikely]] 
     {
         return nullptr;
@@ -607,7 +607,7 @@ void DeviceMemoryManager<Traits>::WalkBlock(DAddr addr, std::size_t size, auto o
     {
         const size_t next_pages = NextContinuityBoundary(page_index + 1, end_page) - page_index;
         const std::size_t copy_amount = std::min((next_pages << DEVICE_PAGEBITS) - page_offset, remaining_size);
-        const auto current_vaddr = static_cast<u64>((page_index << DEVICE_PAGEBITS) + page_offset);
+        const u64 current_vaddr = static_cast<u64>((page_index << DEVICE_PAGEBITS) + page_offset);
         SCOPE_EXIT{
             page_index += next_pages;
             page_offset = 0;
@@ -615,13 +615,13 @@ void DeviceMemoryManager<Traits>::WalkBlock(DAddr addr, std::size_t size, auto o
             remaining_size -= copy_amount;
         };
 
-        auto phys_addr = compressed_physical_ptr[page_index];
+        u32 phys_addr = compressed_physical_ptr[page_index];
         if (phys_addr == 0)
         {
             on_unmapped(copy_amount, current_vaddr);
             continue;
         }
-        auto * mem_ptr = GetPointerFromRaw<u8>((static_cast<PAddr>(phys_addr - 1) << DEVICE_PAGEBITS) + page_offset);
+        u8 * mem_ptr = GetPointerFromRaw<u8>((static_cast<PAddr>(phys_addr - 1) << DEVICE_PAGEBITS) + page_offset);
         on_memory(copy_amount, mem_ptr);
     }
 }
@@ -858,7 +858,7 @@ bool DeviceMemoryManager<Traits>::TryRunInPlaceGpuReadback(DAddr address, size_t
     };
     RunCtx run_ctx{this, address, size, fn, user};
     const auto run_cb = [](u8* dst, u64 bytes, void* ctx_ptr) {
-        const auto& c = *static_cast<const RunCtx*>(ctx_ptr);
+        const RunCtx& c = *static_cast<const RunCtx*>(ctx_ptr);
         c.self->MarkEngineWrittenAliases(c.address, c.size);
         c.fn(dst, bytes, c.user);
     };
@@ -1010,7 +1010,7 @@ void DeviceMemoryManager<Traits>::InvalidateNativeReadRegion(DAddr addr, size_t 
     std::vector<size_t> pages;
     {
         std::scoped_lock set_lock{native_read_pages_mutex};
-        auto it = native_read_pages.lower_bound(begin);
+        std::set<size_t>::iterator it = native_read_pages.lower_bound(begin);
         if (it == native_read_pages.end() || *it >= end) return;
         while (it != native_read_pages.end() && *it < end)
         {
@@ -1210,7 +1210,7 @@ void DeviceMemoryManager<Traits>::UpdatePagesCachedCount(DAddr addr, size_t size
     const size_t page_end = Common::DivCeil(addr + size, DEVICE_PAGESIZE);
     size_t page = addr >> DEVICE_PAGEBITS;
     auto [asid, base_vaddress] = ExtractCPUBacking(page);
-    auto* memory_device_inter = GetRegisteredProcess(asid);
+    IMemory* memory_device_inter = GetRegisteredProcess(asid);
     const auto release_pending = [&]
     {
         if (uncache_bytes > 0)

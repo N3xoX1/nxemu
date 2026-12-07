@@ -48,7 +48,7 @@ inline u32 IdentityRemapBytesPerPixel(const MaxwellDMA::RemapConst& remap) {
     if (remap.num_src_components_minus_one + 1 != components) {
         return 0;
     }
-    const auto swizzle = RemapSwizzle(remap);
+    const std::array<MaxwellDMA::RemapConst::Swizzle, 4> swizzle = RemapSwizzle(remap);
     for (u32 i = 0; i < components; ++i) {
         if (swizzle[i] != static_cast<Swizzle>(static_cast<u32>(Swizzle::SRC_X) + i)) {
             return 0;
@@ -58,7 +58,7 @@ inline u32 IdentityRemapBytesPerPixel(const MaxwellDMA::RemapConst& remap) {
 }
 
 inline bool RemapReadsSource(const MaxwellDMA::RemapConst& remap) {
-    const auto swizzle = RemapSwizzle(remap);
+    const std::array<MaxwellDMA::RemapConst::Swizzle, 4> swizzle = RemapSwizzle(remap);
     for (u32 i = 0; i <= remap.num_dst_components_minus_one; ++i) {
         if (swizzle[i] <= MaxwellDMA::RemapConst::Swizzle::SRC_W) {
             return true;
@@ -68,7 +68,7 @@ inline bool RemapReadsSource(const MaxwellDMA::RemapConst& remap) {
 }
 
 inline bool RemapKeepsDestination(const MaxwellDMA::RemapConst& remap) {
-    const auto swizzle = RemapSwizzle(remap);
+    const std::array<MaxwellDMA::RemapConst::Swizzle, 4> swizzle = RemapSwizzle(remap);
     for (u32 i = 0; i <= remap.num_dst_components_minus_one; ++i) {
         // Values 6 and 7 both leave the component untouched.
         if (swizzle[i] >= MaxwellDMA::RemapConst::Swizzle::NO_WRITE) {
@@ -86,7 +86,7 @@ void ApplyRemapSized(const MaxwellDMA::RemapConst& remap, std::span<const u8> sr
     using Swizzle = MaxwellDMA::RemapConst::Swizzle;
     using Component = std::array<u8, Size>;
     const u32 src_components = remap.num_src_components_minus_one + 1;
-    const auto swizzle = RemapSwizzle(remap);
+    const std::array<MaxwellDMA::RemapConst::Swizzle, 4> swizzle = RemapSwizzle(remap);
     // Per destination component: source index, or -1 for a constant, -2 to keep.
     std::array<int, 4> source{};
     std::array<Component, 4> constant{};
@@ -165,7 +165,7 @@ inline std::optional<RemapShuffle> MakeRemapShuffle(const MaxwellDMA::RemapConst
                          .constant{},
                          .keep{},
                          .keeps = false};
-    const auto swizzle = RemapSwizzle(remap);
+    const std::array<MaxwellDMA::RemapConst::Swizzle, 4> swizzle = RemapSwizzle(remap);
     for (u32 byte = 0; byte < 16; ++byte) {
         const u32 element = byte / dst_bpp;
         const u32 component = byte % dst_bpp / size;
@@ -245,7 +245,7 @@ inline void ApplyRemapShuffle(const RemapShuffle& shuffle, const u8* src, u8* ds
 // reads as zero.
 inline void ApplyRemap(const MaxwellDMA::RemapConst& remap, std::span<const u8> src,
                        std::span<u8> dst, size_t count) {
-    if (const auto shuffle = MakeRemapShuffle(remap)) {
+    if (const std::optional<RemapShuffle> shuffle = MakeRemapShuffle(remap)) {
         return ApplyRemapShuffle(*shuffle, src.data(), dst.data(), count);
     }
     switch (RemapComponentSize(remap)) {

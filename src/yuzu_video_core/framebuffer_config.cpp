@@ -25,7 +25,7 @@ Common::Rectangle<f32> NormalizeCrop(const FramebufferConfig& framebuffer, u32 t
     }
 
     // Apply transformation flags.
-    auto framebuffer_transform_flags = framebuffer.transform_flags;
+    Service::android::BufferTransformFlags framebuffer_transform_flags = framebuffer.transform_flags;
 
     if (True(framebuffer_transform_flags & Service::android::BufferTransformFlags::FlipH)) {
         // Switch left and right.

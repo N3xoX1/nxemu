@@ -178,6 +178,10 @@ std::vector<u32> Capture(const Maxwell & regs, u32 topology, u32 hint)
     return GuestPipelineState::Capture(regs, static_cast<Maxwell::PrimitiveTopology>(topology), static_cast<EngineHint>(hint))
         .Words();
 }
+u32 TicCode(Tegra::Texture::TextureType tic, bool normalized = true)
+{
+    return static_cast<u32>(tic) | (normalized ? 16U : 0U);
+}
 } // namespace
 
 std::optional<Registers> FromWords(std::span<const u32> words)
@@ -227,20 +231,19 @@ u32 TextureTypeCode(u32 type)
 {
     using T = Shader::TextureType;
     using Tic = Tegra::Texture::TextureType;
-    const auto code = [](Tic tic, bool normalized = true) { return static_cast<u32>(tic) | (normalized ? 16U : 0U); };
     switch (static_cast<T>(type))
     {
-    case T::Color1D: return code(Tic::Texture1D);
-    case T::ColorArray1D: return code(Tic::Texture1DArray);
-    case T::Color2D: return code(Tic::Texture2D);
-    case T::ColorArray2D: return code(Tic::Texture2DArray);
-    case T::Color3D: return code(Tic::Texture3D);
-    case T::ColorCube: return code(Tic::TextureCubemap);
-    case T::ColorArrayCube: return code(Tic::TextureCubeArray);
-    case T::Buffer: return code(Tic::Texture1DBuffer);
-    case T::Color2DRect: return code(Tic::Texture2D, false);
+    case T::Color1D: return TicCode(Tic::Texture1D);
+    case T::ColorArray1D: return TicCode(Tic::Texture1DArray);
+    case T::Color2D: return TicCode(Tic::Texture2D);
+    case T::ColorArray2D: return TicCode(Tic::Texture2DArray);
+    case T::Color3D: return TicCode(Tic::Texture3D);
+    case T::ColorCube: return TicCode(Tic::TextureCubemap);
+    case T::ColorArrayCube: return TicCode(Tic::TextureCubeArray);
+    case T::Buffer: return TicCode(Tic::Texture1DBuffer);
+    case T::Color2DRect: return TicCode(Tic::Texture2D, false);
     }
-    return code(Tic::Texture2D);
+    return TicCode(Tic::Texture2D);
 }
 
 std::optional<u32> ShaderTextureType(u32 code)

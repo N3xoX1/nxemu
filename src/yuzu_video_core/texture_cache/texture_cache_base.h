@@ -88,6 +88,8 @@ struct AsyncDecodeContext {
 };
 
 using TextureCacheGPUMap = std::unordered_map<u64, std::vector<ImageId>, Common::IdentityHash<u64>>;
+using TextureCacheCPUMap = std::unordered_map<u64, std::vector<ImageMapId>, Common::IdentityHash<u64>>;
+using SparseViews = std::unordered_map<ImageId, boost::container::small_vector<ImageViewId, 16>>;
 
 class TextureCacheChannelInfo : public ChannelInfo {
 public:
@@ -306,7 +308,7 @@ public:
         add_rt_and_aliases(render_targets.depth_buffer_id);
         u32 max_tic = 0;
         if (rt_images.empty()) {
-            for (const auto& v : views) {
+            for (const ImageViewInOut& v : views) {
                 max_tic = std::max(max_tic, v.index);
             }
             out_max_tic = max_tic;
@@ -314,12 +316,12 @@ public:
         }
         const ImageId* const rt_data = rt_images.data();
         const size_t num_rts = rt_images.size();
-        for (const auto& v : views) {
+        for (const ImageViewInOut& v : views) {
             max_tic = std::max(max_tic, v.index);
             if (!v.id) {
                 continue;
             }
-            const auto& view = slot_image_views[v.id];
+            const ImageView& view = slot_image_views[v.id];
             if (view.IsBuffer()) {
                 continue;
             }
@@ -834,8 +836,8 @@ private:
     std::unordered_map<RenderTargets, FramebufferId> framebuffers;
     std::unordered_map<ImageViewId, boost::container::small_vector<RenderTargets, 4>> view_framebuffers;
 
-    std::unordered_map<u64, std::vector<ImageMapId>, Common::IdentityHash<u64>> page_table;
-    std::unordered_map<ImageId, boost::container::small_vector<ImageViewId, 16>> sparse_views;
+    TextureCacheCPUMap page_table;
+    SparseViews sparse_views;
 
     DAddr virtual_invalid_space{};
 

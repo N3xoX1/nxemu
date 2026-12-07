@@ -47,7 +47,7 @@ public:
 
     /// The caller must stop the run before any executable method.
     virtual void PushMethodRun(u32 method, std::span<const CommandHeader> arguments) {
-        for (const auto& argument : arguments) {
+        for (const CommandHeader& argument : arguments) {
             method_sink.emplace_back(method++, argument.argument);
         }
     }

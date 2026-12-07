@@ -31,7 +31,7 @@ void Puller::ProcessBindMethod(const MethodCall& method_call) {
     // Bind the current subchannel to the desired engine id.
     LOG_DEBUG(HW_GPU, "Binding subchannel {} to engine {}", method_call.subchannel,
               method_call.argument);
-    const auto engine_id = static_cast<EngineID>(method_call.argument);
+    const EngineID engine_id = static_cast<EngineID>(method_call.argument);
     bound_engines[method_call.subchannel] = engine_id;
     switch (engine_id) {
     case EngineID::FERMI_TWOD_A:
@@ -99,8 +99,8 @@ void Puller::ProcessFenceActionMethod() {
 }
 
 void Puller::ProcessSemaphoreTriggerMethod() {
-    const auto semaphoreOperationMask = 0xF;
-    const auto op =
+    const int semaphoreOperationMask = 0xF;
+    const Puller::GpuSemaphoreOperation op =
         static_cast<GpuSemaphoreOperation>(regs.semaphore_trigger & semaphoreOperationMask);
     if (op == GpuSemaphoreOperation::WriteLong) {
         const GPUVAddr sequence_address{regs.semaphore_address.SemaphoreAddress()};
@@ -149,7 +149,7 @@ void Puller::ProcessSemaphoreRelease() {
 void Puller::ProcessSemaphoreAcquire() {
     rasterizer->OnGuestSynchronization();
     u32 word = memory_manager.Read<u32>(regs.semaphore_address.SemaphoreAddress());
-    const auto value = regs.semaphore_acquire;
+    const u32 value = regs.semaphore_acquire;
     while (word != value) {
         if (memory_manager.GetPointer(regs.semaphore_address.SemaphoreAddress()) == nullptr)
             [[unlikely]] {
@@ -173,7 +173,7 @@ void Puller::ProcessSemaphoreAcquire() {
 /// Calls a GPU puller method.
 void Puller::CallPullerMethod(const MethodCall& method_call) {
     regs.reg_array[method_call.method] = method_call.argument;
-    const auto method = static_cast<BufferMethods>(method_call.method);
+    const BufferMethods method = static_cast<BufferMethods>(method_call.method);
 
     switch (method) {
     case BufferMethods::BindObject: {
@@ -336,7 +336,7 @@ void Puller::BindRasterizer(VideoCore::RasterizerInterface* rasterizer_) {
 
 /// Determines where the method should be executed.
 [[nodiscard]] bool Puller::ExecuteMethodOnEngine(u32 method) {
-    const auto buffer_method = static_cast<BufferMethods>(method);
+    const BufferMethods buffer_method = static_cast<BufferMethods>(method);
     return buffer_method >= BufferMethods::NonPullerMethods;
 }
 

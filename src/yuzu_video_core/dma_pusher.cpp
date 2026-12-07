@@ -238,7 +238,7 @@ bool DmaPusher::Step()
 
     if (header.size > 0 && dma_state.method_count && subchannels[dma_state.subchannel])
     {
-        const auto engine = subchannel_type[dma_state.subchannel];
+        const Engines::EngineTypes engine = subchannel_type[dma_state.subchannel];
         const bool compute_payload = engine == Engines::EngineTypes::KeplerCompute &&
                                      dma_state.method == ComputeInline && dma_state.non_incrementing;
         const bool macro_payload = engine == Engines::EngineTypes::Maxwell3D &&
@@ -290,7 +290,7 @@ bool DmaPusher::Step()
             // Query results can overlap command headers even in fast DMA mode.
             const GPUVAddr address = dma_state.dma_get;
             const size_t size = header.size * sizeof(u32);
-            constexpr auto query_cache = VideoCommon::CacheType::QueryCache;
+            constexpr VideoCommon::CacheType query_cache = VideoCommon::CacheType::QueryCache;
             if (memory_manager.IsMemoryDirty(address, size, query_cache))
             {
                 DrainMaxwell3D();
@@ -446,7 +446,7 @@ void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
             }
             if (dma_state.method >= non_puller_methods)
             {
-                auto * const subchannel = subchannels[dma_state.subchannel];
+                Engines::EngineInterface * const subchannel = subchannels[dma_state.subchannel];
                 if (subchannel_type[dma_state.subchannel] == Engines::EngineTypes::Maxwell3D &&
                     !subchannel->execution_mask[dma_state.method])
                 {
@@ -728,7 +728,7 @@ void DmaPusher::DrainMaxwell3DMemoryWrites(GPUVAddr address, size_t size, bool p
         // Inline uploads don't show in the GPU dirty ranges, so queued work that may write this
         // entry must run before its commands are fetched or its parameters classified. The
         // Maxwell3D methods not handed over yet stay on this side unless they may write it.
-        auto * const maxwell3d = static_cast<Engines::Maxwell3D *>(maxwell3d_engine);
+        Engines::Maxwell3D * const maxwell3d = static_cast<Engines::Maxwell3D *>(maxwell3d_engine);
         if (queued_dispatch && gpu.BackQueue().IsIdle())
         {
             queued_dispatch = false;
@@ -776,7 +776,7 @@ void DmaPusher::DrainMaxwell3DMemoryWrites(GPUVAddr address, size_t size, bool p
     }
     else if (maxwell3d_engine != nullptr)
     {
-        auto* maxwell3d = static_cast<Engines::Maxwell3D*>(maxwell3d_engine);
+        Engines::Maxwell3D* maxwell3d = static_cast<Engines::Maxwell3D*>(maxwell3d_engine);
         if (maxwell3d->HasPendingMemoryWrites())
         {
             maxwell3d->DrainStream();
@@ -1218,7 +1218,7 @@ void DmaPusher::CallMethod(u32 argument) const
     }
     else
     {
-        auto subchannel = subchannels[dma_state.subchannel];
+        Engines::EngineInterface* subchannel = subchannels[dma_state.subchannel];
         if (!subchannel->execution_mask[dma_state.method]) [[likely]]
         {
             if (subchannel_type[dma_state.subchannel] == Engines::EngineTypes::Maxwell3D)
@@ -1299,7 +1299,7 @@ void DmaPusher::CallMultiMethod(const u32 * base_start, u32 num_methods) const
     }
     else
     {
-        auto subchannel = subchannels[dma_state.subchannel];
+        Engines::EngineInterface* subchannel = subchannels[dma_state.subchannel];
         if (subchannel_type[dma_state.subchannel] != Engines::EngineTypes::Maxwell3D)
         {
             if (IsThreaded())

@@ -85,7 +85,7 @@ std::string Name(const ImageViewBase& image_view, GPUVAddr addr) {
 
 std::string Name(const RenderTargets& render_targets) {
     std::string_view debug_prefix;
-    const auto num_color = std::ranges::count_if(
+    const std::ptrdiff_t num_color = std::ranges::count_if(
         render_targets.color_buffer_ids, [](ImageViewId id) { return static_cast<bool>(id); });
     if (render_targets.depth_buffer_id) {
         debug_prefix = num_color > 0 ? "R" : "Z";
