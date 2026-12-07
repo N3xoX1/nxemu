@@ -39,6 +39,9 @@ Result GetInfo(Core::System& system, u64* result, InfoType info_id_type, Handle 
     case InfoType::IsApplication:
     case InfoType::FreeThreadCount:
     case InfoType::AliasRegionExtraSize:
+    case InfoType::AddressSpaceSize:
+    case InfoType::ShadowStackRegionAddress:
+    case InfoType::ShadowStackRegionSize:
     {
         R_UNLESS(info_sub_id == 0, ResultInvalidEnumValue);
 
@@ -136,6 +139,17 @@ Result GetInfo(Core::System& system, u64* result, InfoType info_id_type, Handle 
             }
             R_SUCCEED();
         case InfoType::AliasRegionExtraSize:
+            *result = 0;
+            R_SUCCEED();
+
+        // Firmware 23.0.0+ (applets built with the 23 SDK query these).
+        case InfoType::AddressSpaceSize:
+            *result = process->GetKPageTable().GetAddressSpaceSize();
+            R_SUCCEED();
+
+        // No shadow stack is emulated, so report an empty region.
+        case InfoType::ShadowStackRegionAddress:
+        case InfoType::ShadowStackRegionSize:
             *result = 0;
             R_SUCCEED();
 

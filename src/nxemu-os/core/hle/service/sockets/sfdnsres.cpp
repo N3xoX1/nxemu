@@ -5,11 +5,11 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/settings.h"
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/swap.h"
 #include "core/core.h"
 #include "core/hle/service/ipc_helpers.h"
+#include "core/hle/service/sockets/nsd.h"
 #include "core/hle/service/sockets/sfdnsres.h"
 #include "core/hle/service/sockets/sockets.h"
 #include "core/hle/service/sockets/sockets_translate.h"
@@ -17,15 +17,6 @@
 #include "core/memory.h"
 
 namespace Service::Sockets {
-
-namespace {
-
-bool IsInternetAccessEnabled() {
-    return Settings::values.network_access_enabled.GetValue() &&
-           !Settings::values.airplane_mode.GetValue();
-}
-
-} // namespace
 
 SFDNSRES::SFDNSRES(Core::System& system_) : ServiceFramework{system_, "sfdnsres"} {
     static const FunctionInfo functions[] = {
@@ -153,11 +144,14 @@ static std::pair<u32, GetAddrInfoError> GetHostByNameRequestImpl(HLERequestConte
 
     LOG_WARNING(
         Service,
-        "called with ignored parameters: use_nsd_resolve={}, cancel_handle={}, process_id={}",
+        "called, use_nsd_resolve={}, ignored: cancel_handle={}, process_id={}",
         parameters.use_nsd_resolve, parameters.cancel_handle, parameters.process_id);
 
     const auto host_buffer = ctx.ReadBuffer(0);
-    const std::string host = Common::StringFromBuffer(host_buffer);
+    std::string host = Common::StringFromBuffer(host_buffer);
+    if (parameters.use_nsd_resolve) {
+        host = ResolveNsdFqdn(host);
+    }
     // For now, ignore options, which are in input buffer 1 for GetHostByNameRequestWithOptions.
 
     if (!IsInternetAccessEnabled() && host != "localhost") {
@@ -273,14 +267,14 @@ static std::pair<u32, GetAddrInfoError> GetAddrInfoRequestImpl(HLERequestContext
 
     LOG_WARNING(
         Service,
-        "called with ignored parameters: use_nsd_resolve={}, cancel_handle={}, process_id={}",
+        "called, use_nsd_resolve={}, ignored: cancel_handle={}, process_id={}",
         parameters.use_nsd_resolve, parameters.cancel_handle, parameters.process_id);
 
-    // TODO: If use_nsd_resolve is true, pass the name through NSD::Resolve
-    // before looking up.
-
     const auto host_buffer = ctx.ReadBuffer(0);
-    const std::string host = Common::StringFromBuffer(host_buffer);
+    std::string host = Common::StringFromBuffer(host_buffer);
+    if (parameters.use_nsd_resolve) {
+        host = ResolveNsdFqdn(host);
+    }
 
     if (!IsInternetAccessEnabled() && host != "localhost") {
         LOG_DEBUG(Network, "Guest Internet access is disabled, refusing DNS lookup for {}", host);

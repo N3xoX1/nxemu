@@ -389,9 +389,13 @@ public:
         return tables_tracked ? descriptor_epoch : 0;
     }
 
-    /// Guest memory written without WriteMemory: bumps the descriptor epoch when the write
-    /// reaches the descriptor tables
-    void NotifyUnsafeWrite(GPUVAddr gpu_addr, size_t size);
+    /// Call before guest memory is written without WriteMemory (accelerated DMA buffer writes).
+    /// Marks overlapping images CPU-modified so stale VRAM contents cannot overwrite the new
+    /// bytes, and bumps descriptor epochs when the write reaches descriptor tables. A
+    /// GPU-modified image the write covers only in part, or that a write with gaps (dense_write
+    /// false: rows with padding) overlaps, is published to guest memory first, so its bytes
+    /// outside the write stay current.
+    void NotifyUnsafeWrite(GPUVAddr gpu_addr, size_t size, ImageId exclude_id, bool dense_write);
 
     /// Counts the images brought up to date from newer aliases.
     [[nodiscard]] u64 AliasSyncCount() const noexcept {
@@ -477,6 +481,12 @@ public:
     /// still in flight
     [[nodiscard]] bool HasUnprotectedDownloads() const noexcept {
         return unprotected_downloads != 0;
+    }
+
+    /// Lock-free: true when at least one committed batch marked its pages read-cached.
+    /// Keeps hot-toggling skip_readback_wait on mid-game from bypassing already-committed batches.
+    [[nodiscard]] bool HasReadCachedProtectedDownloads() const noexcept {
+        return full_read_cached_batches.load(std::memory_order_acquire) != 0;
     }
 
     /// Lock-free: true when the region may hold a committed download that keeps it unreadable
@@ -782,12 +792,27 @@ private:
     void ResyncMissingLevels(const Image& image);
     u64 GetScaledImageSizeBytes(const ImageBase& image);
 
+    /// Images under one unsafe write
+    struct UnsafeWriteImages {
+        /// Their queued downloads hold older bytes than the write, GPU-modified or not
+        boost::container::small_vector<ImageId, 16> overwritten;
+        /// GPU-current images whose bytes outside the write must reach guest memory first
+        boost::container::small_vector<ImageId, 4> publish;
+    };
+    void CollectUnsafeWriteImages(DAddr begin, size_t size, ImageId exclude_id, bool dense_write,
+                                  UnsafeWriteImages& images);
+    void ApplyUnsafeWrite(const UnsafeWriteImages& images);
+
+    void MarkImageCpuModified(ImageId image_id, Image& image);
+
     void QueueAsyncDecode(Image& image, ImageId image_id);
     void CancelAsyncDecode(ImageId image_id);
     void TickAsyncDecode();
     bool QueueGCReadback(ImageId id);
     void PollGCReadbacks();
     void CancelPendingDownloads(ImageId id);
+    /// CancelPendingDownloads for several images, in one walk of the queued downloads
+    void CancelPendingDownloads(std::span<const ImageId> ids);
     void CancelGCReadback(ImageId id);
 
     /// Id of the address space an image was created in, or nullopt if it is gone
@@ -896,7 +921,9 @@ private:
     // Per committed download list: the pages kept unreadable (or tracked for store ordering)
     // until publication, or whether the CPU may read them before it
     std::deque<boost::container::small_vector<std::pair<DAddr, u64>, 4>> pending_protected_ranges;
-    std::deque<bool> pending_read_cached_protected;
+    // Coalesced 4 KiB page runs whose read_cached_counts were incremented on commit.
+    std::deque<boost::container::small_vector<std::pair<DAddr, u64>, 4>> pending_read_cached_ranges;
+    std::atomic<u32> full_read_cached_batches{0};
     std::deque<bool> pending_unprotected_downloads;
     size_t unprotected_downloads = 0;
     /// Committed downloads above this size keep the fence waiting, as the buffer cache does

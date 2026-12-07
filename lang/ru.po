@@ -576,6 +576,14 @@ msgid "Games see their work as done only once the GPU thread reaches it. Off is 
 msgstr "Игры видят завершение работы, только когда до неё доходит поток GPU. Выключено быстрее, но игра может слишком рано прочитать результаты или повторно использовать память."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Patches wait for GPU fences"
+msgstr "Патчи ждут объекты синхронизации GPU"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Game patches that wait for GPU work see it as done only once its fence signals, after any readback it needs. Off is faster, but a patch can read results too soon."
+msgstr "Патчи игр, которые ждут работу GPU, считают её завершённой, только когда сработает её объект синхронизации, после всех нужных обратных чтений. Выключено быстрее, но патч может слишком рано прочитать результаты."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Amiibo editor"
 msgstr "Редактор amiibo"
 

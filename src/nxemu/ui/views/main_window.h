@@ -88,6 +88,7 @@ private:
         SpeedUncapped,
         ToggleStartGamesInFullscreen,
         ToggleStartGamesWithUiHidden,
+        ToggleAirplaneMode,
         ToggleFullscreen,
         ExitFullscreen,
         ToggleHideUi,

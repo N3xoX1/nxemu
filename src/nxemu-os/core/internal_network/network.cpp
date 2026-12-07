@@ -493,6 +493,11 @@ short TranslatePollEvents(PollEvents events) {
     translate(PollEvents::WrBand, POLLWRBAND);
 
 #ifdef _WIN32
+    // WSAPoll has no POLLPRI: it reports out-of-band (urgent) data as POLLRDBAND. Poll maps it
+    // back to Pri for callers that asked for it.
+    if ((result & POLLPRI) != 0) {
+        result = static_cast<short>((result & ~POLLPRI) | POLLRDBAND);
+    }
     short allowed_events = POLLRDBAND | POLLRDNORM | POLLWRNORM;
     // Unlike poll on other OSes, WSAPoll will complain if any other flags are set on input.
     if (result & ~allowed_events) {
@@ -636,6 +641,12 @@ std::pair<s32, Errno> Poll(std::vector<PollFD>& pollfds, s32 timeout) {
 
     for (size_t i = 0; i < num; ++i) {
         pollfds[i].revents = TranslatePollRevents(host_pollfds[i].revents);
+#ifdef _WIN32
+        if (True(pollfds[i].events & PollEvents::Pri) &&
+            (host_pollfds[i].revents & POLLRDBAND) != 0) {
+            pollfds[i].revents |= PollEvents::Pri;
+        }
+#endif
     }
 
     if (result > 0) {

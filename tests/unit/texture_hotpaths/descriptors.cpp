@@ -44,6 +44,20 @@ struct GpuMemory {
       return std::nullopt;
     return it->second + (addr & 0xFFF);
   }
+  // Bytes from addr that map to one linear device range
+  u64 MaxContinuousRange(GPUVAddr addr, u64 size) const {
+    const std::optional<DAddr> first = GpuToCpuAddress(addr);
+    if (!first)
+      return 0;
+    u64 bytes = 0x1000 - (addr & 0xFFF);
+    while (bytes < size) {
+      const std::optional<DAddr> next = GpuToCpuAddress(addr + bytes);
+      if (!next || *next != *first + bytes)
+        return bytes;
+      bytes += 0x1000;
+    }
+    return size;
+  }
 };
 // Fixture for the descriptor table tracking of TextureCache; only memory is replaced
 struct Tables {
@@ -69,7 +83,12 @@ struct Tables {
   bool OverlapsDescriptorTables(DAddr, size_t) const noexcept;
   bool OverlapsRuntimeDescriptorTables(DAddr, size_t) const noexcept;
   bool OverlapsDescriptorTablesGPU(GPUVAddr, size_t) const noexcept;
-  void NotifyUnsafeWrite(GPUVAddr, size_t);
+  // Images are outside this fixture: only the descriptor table side of a write is checked
+  using ImageId = u32;
+  struct UnsafeWriteImages {};
+  void CollectUnsafeWriteImages(DAddr, size_t, ImageId, bool, UnsafeWriteImages &) {}
+  void ApplyUnsafeWrite(const UnsafeWriteImages &) {}
+  void NotifyUnsafeWrite(GPUVAddr, size_t, ImageId = 0, bool = true);
 };
 #include "descriptors.inc"
 

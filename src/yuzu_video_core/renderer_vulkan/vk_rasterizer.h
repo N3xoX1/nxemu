@@ -131,6 +131,7 @@ public:
     VideoCore::SharedPageAccess ObserveSharedPage(DAddr addr, u64 size) override;
     bool AwaitsProtectedDownload(DAddr addr, u64 size) override;
     bool AwaitsProtectedBufferDownload(DAddr addr, u64 size) override;
+    bool HasReadCachedProtectedDownloads() const override;
     void WaitProtectedBufferDownloads(DAddr addr, u64 size) override;
     bool CommitReadbacksForEarlySignal() override;
     bool HasPendingResult(DAddr addr, u64 size) override;

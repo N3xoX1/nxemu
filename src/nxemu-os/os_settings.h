@@ -77,6 +77,14 @@ struct OSSettings
     /// global_sound_index == Surround, for the audio output monitor thread
     std::atomic<bool> surround_allowed;
     bool use_video_framerate;
+    std::atomic<bool> patches_wait_for_gpu_fences;
+
+    // Network
+    /// Hides the host connection from the guest (nifm, DNS, sockets). On by default: games stay
+    /// offline. Stored by the setting table; services read the live copy below.
+    bool airplane_mode_setting;
+    /// Live copy of airplane_mode_setting, read by service threads while the UI toggles it.
+    std::atomic<bool> airplane_mode;
 
     // Linux
     bool enable_gamemode;

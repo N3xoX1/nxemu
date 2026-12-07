@@ -668,7 +668,8 @@ RasterizerDownloadArea VideoManager::HandleRasterizerDownload(const uint8_t * po
         // Fast readback publishes a query payload before the earlier results are written
         impl->m_gpuCore->WaitPendingResults(address, size);
         // Buffer flush areas are preemptive: OnCPURead below won't wait for their downloads
-        if (!Settings::IsReadbackWaitSkipped()) {
+        if (!Settings::IsReadbackWaitSkipped() ||
+            impl->m_gpuCore->HasReadCachedProtectedDownloads()) {
             impl->m_gpuCore->WaitProtectedBufferDownloads(address, size);
         }
         if (area.startAddress <= address && end_address <= area.endAddress) [[likely]] {
@@ -767,6 +768,13 @@ void VideoManager::SyncpointRegisterCompletionAction(uint32_t fence_id, uint32_t
 bool VideoManager::IsSyncpointCompleted(uint32_t fence_id, uint32_t target_value)
 {
     return impl->m_host1x->GetSyncpointManager().IsCompleted(fence_id, target_value);
+}
+
+void VideoManager::SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData)
+{
+    impl->m_host1x->GetSyncpointManager().RegisterGuestAction(fence_id, target_value, [operation, userData, slot]() {
+        operation(slot, userData);
+    });
 }
 
 bool VideoManager::WaitHost(uint32_t syncpoint_id, uint32_t expected_value, std::stop_token stop)

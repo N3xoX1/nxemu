@@ -576,6 +576,14 @@ msgid "Games see their work as done only once the GPU thread reaches it. Off is 
 msgstr "只有在 GPU 线程处理到该工作后，游戏才会认为其已完成。关闭会更快，但游戏可能会过早读取结果或重用内存。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Patches wait for GPU fences"
+msgstr "补丁等待 GPU 同步栅栏"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Game patches that wait for GPU work see it as done only once its fence signals, after any readback it needs. Off is faster, but a patch can read results too soon."
+msgstr "等待 GPU 工作的游戏补丁只有在其同步栅栏发出信号（完成所需的回读）后才认为其已完成。关闭会更快，但补丁可能会过早读取结果。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Amiibo editor"
 msgstr "amiibo 编辑器"
 
