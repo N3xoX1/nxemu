@@ -39,14 +39,14 @@ MTL::StoreAction ToMtl(StoreAction action) {
 MTL::RenderPassDescriptor* BuildRenderPassDescriptor(const RenderPassState& state) {
     MTL::RenderPassDescriptor* descriptor = MTL::RenderPassDescriptor::renderPassDescriptor();
 
-    auto* color_attachments = descriptor->colorAttachments();
+    MTL::RenderPassColorAttachmentDescriptorArray* color_attachments = descriptor->colorAttachments();
     for (u32 i = 0; i < state.num_color; ++i) {
         const ColorAttachment& attachment = state.color[i];
         if (attachment.texture == nullptr) {
             continue;
         }
 
-        auto* descriptor_attachment = color_attachments->object(i);
+        MTL::RenderPassColorAttachmentDescriptor* descriptor_attachment = color_attachments->object(i);
         descriptor_attachment->setTexture(attachment.texture);
         descriptor_attachment->setLevel(attachment.level);
         if (attachment.texture->textureType() == MTL::TextureType3D) {
@@ -79,7 +79,7 @@ MTL::RenderPassDescriptor* BuildRenderPassDescriptor(const RenderPassState& stat
 
     const DepthStencilAttachment& ds = state.depth_stencil;
     if (ds.texture != nullptr) {
-        auto* depth = descriptor->depthAttachment();
+        MTL::RenderPassDepthAttachmentDescriptor* depth = descriptor->depthAttachment();
         depth->setTexture(ds.texture);
         depth->setLevel(ds.level);
         depth->setSlice(ds.slice);
@@ -94,7 +94,7 @@ MTL::RenderPassDescriptor* BuildRenderPassDescriptor(const RenderPassState& stat
         if (ds.has_stencil) {
             // Metal keeps depth and stencil as separate attachment slots even
             // when they share one packed texture, so both have to be bound.
-            auto* stencil = descriptor->stencilAttachment();
+            MTL::RenderPassStencilAttachmentDescriptor* stencil = descriptor->stencilAttachment();
             stencil->setTexture(ds.texture);
             stencil->setLevel(ds.level);
             stencil->setSlice(ds.slice);
@@ -135,14 +135,14 @@ MTL4::RenderPassDescriptor* BuildMTL4RenderPassDescriptor(const RenderPassState&
     MTL4::RenderPassDescriptor* descriptor =
         MTL4::RenderPassDescriptor::alloc()->init()->autorelease();
 
-    auto* color_attachments = descriptor->colorAttachments();
+    MTL::RenderPassColorAttachmentDescriptorArray* color_attachments = descriptor->colorAttachments();
     for (u32 i = 0; i < state.num_color; ++i) {
         const ColorAttachment& attachment = state.color[i];
         if (attachment.texture == nullptr) {
             continue;
         }
 
-        auto* descriptor_attachment = color_attachments->object(i);
+        MTL::RenderPassColorAttachmentDescriptor* descriptor_attachment = color_attachments->object(i);
         descriptor_attachment->setTexture(attachment.texture);
         descriptor_attachment->setLevel(attachment.level);
         if (attachment.texture->textureType() == MTL::TextureType3D) {

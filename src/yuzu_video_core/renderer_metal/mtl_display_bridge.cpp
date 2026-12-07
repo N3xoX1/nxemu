@@ -87,7 +87,7 @@ DisplayBridge::DisplayBridge(Vulkan::Display& display_, const Device& device_,
             VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
         .queueFamilyIndex = vk_device.GetGraphicsFamily(),
     });
-    auto cmdbuffers = cmdpool.Allocate(slots.size());
+    Vulkan::vk::CommandBuffers cmdbuffers = cmdpool.Allocate(slots.size());
     for (std::size_t i = 0; i < slots.size(); ++i) {
         Vulkan::Frame& frame = slots[i].frame;
         frame.cmdbuf = vk::CommandBuffer{cmdbuffers[i], vk_device.GetDispatchLoader()};

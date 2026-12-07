@@ -53,7 +53,7 @@ MTL::Texture* RendererMetal::UploadFramebuffer(const Tegra::FramebufferConfig& c
         return nullptr;
     }
 
-    const auto pixel_format = VideoCore::Surface::PixelFormatFromGPUPixelFormat(config.pixel_format);
+    const VideoCore::Surface::PixelFormat pixel_format = VideoCore::Surface::PixelFormatFromGPUPixelFormat(config.pixel_format);
     const FormatInfo format_info = SurfaceFormat(m_device, pixel_format);
     if (format_info.support == FormatSupport::Unsupported) {
         LOG_DEBUG(Render_Metal, "Unsupported framebuffer format {}",
@@ -167,7 +167,7 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
     }
     m_presented_once = true;
 
-    const auto& layout = render_window.GetFramebufferLayout();
+    const Layout::FramebufferLayout& layout = render_window.GetFramebufferLayout();
     if (layout.width == 0 || layout.height == 0) {
         return;
     }
@@ -201,7 +201,7 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
         // The guest's crop_rect is the authority on what is on screen (it narrows
         // rather than shrinking the buffer across a docked/handheld switch) and it
         // carries the transform flags. Pass the guest extent, not the texture's.
-        const auto crop = Tegra::NormalizeCrop(
+        const Common::Rectangle<f32> crop = Tegra::NormalizeCrop(
             config, guest_width != 0 ? guest_width : static_cast<u32>(source->width()),
             guest_height != 0 ? guest_height : static_cast<u32>(source->height()));
 
@@ -215,7 +215,7 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
             VideoCore::NotePresentInput(source_width, source_height,
                 static_cast<unsigned>(std::lround(std::abs(crop.right - crop.left) * static_cast<f32>(source_width))),
                 static_cast<unsigned>(std::lround(std::abs(crop.bottom - crop.top) * static_cast<f32>(source_height))));
-            const auto selection =
+            const PresentScaleSelection selection =
                 ResolvePresentScale(GetScalingFilter(), GetDownscalingFilter() != 0, source_width,
                                     source_height, crop, screen_width, screen_height);
             VideoCore::NotePresentSelection(static_cast<unsigned>(selection.filter),
@@ -244,7 +244,7 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
     frame->frame_interval_ns = framebuffers.front().frame_interval_ns;
     const u64 tick = m_scheduler.Flush();
 
-    const auto window = render_window.GetWindowInfo();
+    const Core::Frontend::EmuWindow::WindowSystemInfo window = render_window.GetWindowInfo();
     m_bridge.Present(frame, tick, window);
 
     // Save the last composited framebuffer configs so the very first applet
@@ -269,8 +269,8 @@ bool RendererMetal::HoldIncompleteFrame() {
     constexpr std::chrono::milliseconds scene_change_window{1000};
     constexpr std::chrono::milliseconds max_hold{1500};
     constexpr u32 incomplete_percent = 10;
-    const auto draws = m_rasterizer.TakeFrameDraws();
-    const auto now = std::chrono::steady_clock::now();
+    const RasterizerMetal::FrameDraws draws = m_rasterizer.TakeFrameDraws();
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
     if (draws.new_render_targets) {
         m_last_new_render_target = now;
     }
@@ -291,7 +291,7 @@ void RendererMetal::RenderScreenshot(std::span<const Tegra::FramebufferConfig> f
     if (!renderer_settings.screenshot_requested) {
         return;
     }
-    const auto& layout = renderer_settings.screenshot_framebuffer_layout;
+    const Layout::FramebufferLayout& layout = renderer_settings.screenshot_framebuffer_layout;
     const u32 width = layout.width;
     const u32 height = layout.height;
     // The callback's argument is invert_y, not success, so a failed capture is dropped.
@@ -352,7 +352,7 @@ void RendererMetal::RenderScreenshot(std::span<const Tegra::FramebufferConfig> f
         if (source == nullptr) {
             continue;
         }
-        const auto crop = Tegra::NormalizeCrop(
+        const Common::Rectangle<f32> crop = Tegra::NormalizeCrop(
             config, guest_width != 0 ? guest_width : static_cast<u32>(source->width()),
             guest_height != 0 ? guest_height : static_cast<u32>(source->height()));
         m_blit_screen.Draw(source, m_screenshot_texture.get(), width, height, crop.left, crop.top,
@@ -423,7 +423,7 @@ void RendererMetal::RenderCaptureLayerLocked(
         if (source == nullptr || !m_blit_screen.IsValid()) {
             continue;
         }
-        const auto crop = Tegra::NormalizeCrop(
+        const Common::Rectangle<f32> crop = Tegra::NormalizeCrop(
             config, guest_width != 0 ? guest_width : static_cast<u32>(source->width()),
             guest_height != 0 ? guest_height : static_cast<u32>(source->height()));
         m_blit_screen.Draw(source, m_capture_texture.get(), LinearWidth, LinearHeight, crop.left,

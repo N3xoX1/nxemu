@@ -163,22 +163,22 @@ ArgumentBufferSlotCounts CountArgumentBufferSlots(const spirv_cross::CompilerMSL
                 compiler.get_automatic_msl_resource_binding_secondary(resource.id) + extra);
         }
     };
-    for (const auto& resource : resources.uniform_buffers) {
+    for (const spirv_cross::Resource& resource : resources.uniform_buffers) {
         note(resource, false);
     }
-    for (const auto& resource : resources.storage_buffers) {
+    for (const spirv_cross::Resource& resource : resources.storage_buffers) {
         note(resource, false);
     }
-    for (const auto& resource : resources.sampled_images) {
+    for (const spirv_cross::Resource& resource : resources.sampled_images) {
         note(resource, true);
     }
-    for (const auto& resource : resources.separate_images) {
+    for (const spirv_cross::Resource& resource : resources.separate_images) {
         note(resource, false);
     }
-    for (const auto& resource : resources.separate_samplers) {
+    for (const spirv_cross::Resource& resource : resources.separate_samplers) {
         note(resource, false);
     }
-    for (const auto& resource : resources.storage_images) {
+    for (const spirv_cross::Resource& resource : resources.storage_images) {
         note(resource, false);
     }
     return {any[0] ? highest[0] + 1 : 0, any[1] ? highest[1] + 1 : 0};
@@ -250,11 +250,11 @@ MslShader TranslateSpirvToMsl(const Device& device, std::span<const u32> spirv,
     std::shared_ptr<PendingMsl> own_pending;
     {
         std::scoped_lock lock{msl_cache_mutex};
-        if (const auto it = msl_cache.find(cache_key); it != msl_cache.end()) {
+        if (const std::unordered_map<MslCacheKey, MslCacheEntry, MslCacheKeyHash>::iterator it = msl_cache.find(cache_key); it != msl_cache.end()) {
             msl_cache_lru.splice(msl_cache_lru.begin(), msl_cache_lru, it->second.lru_it);
             return it->second.shader;
         }
-        if (const auto pit = pending_msl_translations.find(cache_key);
+        if (const std::unordered_map<MslCacheKey, std::shared_ptr<PendingMsl>, MslCacheKeyHash>::iterator pit = pending_msl_translations.find(cache_key);
             pit != pending_msl_translations.end()) {
             wait_target = pit->second;
         } else {
@@ -375,7 +375,7 @@ MslShader TranslateSpirvToMsl(const Device& device, std::span<const u32> spirv,
 
         compiler.set_msl_options(options);
 
-        const auto exec_model = ToExecutionModel(stage);
+        const spv::ExecutionModel exec_model = ToExecutionModel(stage);
         if (exec_model == spv::ExecutionModelFragment || exec_model == spv::ExecutionModelVertex ||
             exec_model == spv::ExecutionModelGLCompute) {
             // Pin DescriptorSet 0 to ARGUMENT_BUFFER_INDEX (0).
@@ -768,7 +768,7 @@ bool InjectManualVertexFetch(std::string& source, const FixedPipelineState& stat
         if (member.location >= MAX_VERTEX_ATTRIBUTES) {
             return false;
         }
-        const auto& attribute = state.attributes[member.location];
+        const FixedPipelineState::VertexAttribute& attribute = state.attributes[member.location];
         if (attribute.format == MTL::VertexFormatInvalid) {
             // Declared by the shader, not supplied by the guest.
             body += fmt::format("    in.{} = {}(0, 0, 0, 1);\n", member.name, member.type);
@@ -777,7 +777,7 @@ bool InjectManualVertexFetch(std::string& source, const FixedPipelineState& stat
         if (attribute.buffer_index >= MAX_VERTEX_BUFFERS) {
             return false;
         }
-        const auto& binding = state.bindings[attribute.buffer_index];
+        const FixedPipelineState::VertexBinding& binding = state.bindings[attribute.buffer_index];
         const u32 slot = BindingMap::VERTEX_BUFFER_BASE + attribute.buffer_index;
         if (!binding.enabled || slot > BindingMap::MAX_VERTEX_BUFFER_SLOT ||
             IsCaptureReservedBufferSlot(slot)) {
@@ -1060,7 +1060,7 @@ void ClearLibraryCache(u64 device_registry_id) {
     }
     if (!evicted.empty()) {
         std::unique_lock lock{library_constants_mutex};
-        for (const auto& lib : evicted) {
+        for (const Owned<MTL::Library>& lib : evicted) {
             library_has_constants.erase(lib.get());
         }
     }
@@ -1075,12 +1075,12 @@ Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader) 
     std::shared_ptr<PendingLibrary> own_pending;
     {
         std::scoped_lock lock{library_cache_mutex};
-        if (const auto it = library_cache.find(key); it != library_cache.end()) {
+        if (const std::unordered_map<LibraryKey, LibraryCacheEntry, LibraryKeyHash>::iterator it = library_cache.find(key); it != library_cache.end()) {
             library_cache_lru.splice(library_cache_lru.begin(), library_cache_lru,
                                      it->second.lru_it);
             return it->second.library;
         }
-        if (const auto pit = pending_libraries.find(key); pit != pending_libraries.end()) {
+        if (const std::unordered_map<LibraryKey, std::shared_ptr<PendingLibrary>, LibraryKeyHash>::iterator pit = pending_libraries.find(key); pit != pending_libraries.end()) {
             wait_target = pit->second;
         } else {
             own_pending = std::make_shared<PendingLibrary>();
@@ -1161,7 +1161,7 @@ Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader) 
         std::scoped_lock lock{library_cache_mutex};
         pending_libraries.erase(key);
         pending_guard.active = false;
-        if (const auto it = library_cache.find(key); it != library_cache.end()) {
+        if (const std::unordered_map<LibraryKey, LibraryCacheEntry, LibraryKeyHash>::iterator it = library_cache.find(key); it != library_cache.end()) {
             library_cache_lru.splice(library_cache_lru.begin(), library_cache_lru,
                                      it->second.lru_it);
             result = it->second.library;
@@ -1169,7 +1169,7 @@ Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader) 
             while (library_cache.size() >= MAX_LIBRARY_CACHE_ENTRIES &&
                    !library_cache_lru.empty()) {
                 const LibraryKey& oldest = library_cache_lru.back();
-                if (const auto old_it = library_cache.find(oldest);
+                if (const std::unordered_map<LibraryKey, LibraryCacheEntry, LibraryKeyHash>::iterator old_it = library_cache.find(oldest);
                     old_it != library_cache.end()) {
                     evicted.push_back(std::move(old_it->second.library));
                     library_cache.erase(old_it);
@@ -1185,7 +1185,7 @@ Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader) 
     }
     if (!evicted.empty()) {
         std::unique_lock lock{library_constants_mutex};
-        for (const auto& lib : evicted) {
+        for (const Owned<MTL::Library>& lib : evicted) {
             library_has_constants.erase(lib.get());
         }
     }
@@ -1265,14 +1265,14 @@ private:
     }
 
     static void* Entry(void* raw) {
-        auto* self = static_cast<LargeStackWorker*>(raw);
+        LargeStackWorker* self = static_cast<LargeStackWorker*>(raw);
         std::unique_lock lock{self->mutex};
         while (true) {
             self->cv.wait(lock, [self] { return self->has_task; });
             if (self->stop) {
                 break;
             }
-            auto* fn = self->current_translate;
+            std::function<MslShader()>* fn = self->current_translate;
             self->has_task = false;
             lock.unlock();
 
@@ -1525,7 +1525,7 @@ Owned<MTL::Function> GetFunction(MTL::Library* library, const std::string& entry
 
     NS::Enumerator<NS::String>* keys = declared->keyEnumerator<NS::String>();
     for (NS::String* key = keys->nextObject(); key != nullptr; key = keys->nextObject()) {
-        auto* constant = declared->object<MTL::FunctionConstant>(key);
+        MTL::FunctionConstant* constant = declared->object<MTL::FunctionConstant>(key);
         if (constant == nullptr) {
             continue;
         }
@@ -1575,7 +1575,7 @@ MTL4::FunctionDescriptor* MakeFunctionDescriptor(MTL::Library* library,
     // each other or with BuildLibrary().
     {
         std::shared_lock lock{library_constants_mutex};
-        if (const auto it = library_has_constants.find(library);
+        if (const std::unordered_map<const MTL::Library*, bool>::iterator it = library_has_constants.find(library);
             it != library_has_constants.end() && !it->second) {
             return base;
         }
@@ -1611,7 +1611,7 @@ MTL4::FunctionDescriptor* MakeFunctionDescriptor(MTL::Library* library,
 
     NS::Enumerator<NS::String>* keys = declared->keyEnumerator<NS::String>();
     for (NS::String* key = keys->nextObject(); key != nullptr; key = keys->nextObject()) {
-        auto* constant = declared->object<MTL::FunctionConstant>(key);
+        MTL::FunctionConstant* constant = declared->object<MTL::FunctionConstant>(key);
         if (constant == nullptr || !constant->required()) {
             continue;
         }

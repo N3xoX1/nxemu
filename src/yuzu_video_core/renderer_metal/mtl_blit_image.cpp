@@ -422,7 +422,7 @@ BlitImageHelper::~BlitImageHelper() = default;
 
 MTL::RenderPipelineState* BlitImageHelper::GetPipeline(MTL::PixelFormat format) {
     const u32 key = static_cast<u32>(format);
-    if (const auto it = pipelines.find(key); it != pipelines.end()) {
+    if (const std::unordered_map<u32, Owned<MTL::RenderPipelineState>>::iterator it = pipelines.find(key); it != pipelines.end()) {
         return it->second.get();
     }
     if (!library) {
@@ -465,7 +465,7 @@ MTL::RenderPipelineState* BlitImageHelper::GetExpandPipeline(MTL::PixelFormat fo
                                     device.SupportsShaderStencilExport();
     const u32 key = static_cast<u32>(format) | (samples << 16) |
                     (use_stencil_export ? (1u << 24) : 0u);
-    if (const auto it = expand_pipelines.find(key); it != expand_pipelines.end()) {
+    if (const std::unordered_map<u32, Owned<MTL::RenderPipelineState>>::iterator it = expand_pipelines.find(key); it != expand_pipelines.end()) {
         return it->second.get();
     }
     if (!library) {
@@ -508,7 +508,7 @@ MTL::RenderPipelineState* BlitImageHelper::GetUnpackPipeline(MTL::PixelFormat fo
         return nullptr;
     }
     const u32 key = static_cast<u32>(format);
-    if (const auto it = unpack_pipelines.find(key); it != unpack_pipelines.end()) {
+    if (const std::unordered_map<u32, Owned<MTL::RenderPipelineState>>::iterator it = unpack_pipelines.find(key); it != unpack_pipelines.end()) {
         return it->second.get();
     }
     if (!library) {
@@ -556,7 +556,7 @@ void BlitImageHelper::UnpackFromMultisample(MTL::Texture* dst, MTL::Texture* src
 
     MTL::DepthStencilState* depth_state = nullptr;
     if (is_depth) {
-        auto ds_it = convert_depth_states.find(1u);
+        std::unordered_map<u32, Owned<MTL::DepthStencilState>>::iterator ds_it = convert_depth_states.find(1u);
         if (ds_it == convert_depth_states.end()) {
             ScopedAutoreleasePool ds_pool;
             MTL::DepthStencilDescriptor* ds = MTL::DepthStencilDescriptor::alloc()->init();
@@ -645,7 +645,7 @@ bool BlitImageHelper::ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src,
     MTL::DepthStencilState* depth_state = nullptr;
     if (is_depth) {
         const u32 ds_key = copy_stencil ? 2u : 1u;
-        auto ds_it = convert_depth_states.find(ds_key);
+        std::unordered_map<u32, Owned<MTL::DepthStencilState>>::iterator ds_it = convert_depth_states.find(ds_key);
         if (ds_it == convert_depth_states.end()) {
             ScopedAutoreleasePool ds_pool;
             MTL::DepthStencilDescriptor* ds = MTL::DepthStencilDescriptor::alloc()->init();
@@ -766,7 +766,7 @@ void BlitImageHelper::ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src,
 
     MTL::DepthStencilState* depth_state = nullptr;
     if (is_depth) {
-        auto ds_it = convert_depth_states.find(1u);
+        std::unordered_map<u32, Owned<MTL::DepthStencilState>>::iterator ds_it = convert_depth_states.find(1u);
         if (ds_it == convert_depth_states.end()) {
             ScopedAutoreleasePool ds_pool;
             MTL::DepthStencilDescriptor* ds = MTL::DepthStencilDescriptor::alloc()->init();
@@ -947,7 +947,7 @@ MTL::RenderPipelineState* BlitImageHelper::GetClearPipeline(const RenderPassStat
                                              : MTL::PixelFormatInvalid;
         mix(static_cast<u64>(format));
     }
-    if (const auto it = clear_pipelines.find(key); it != clear_pipelines.end()) {
+    if (const std::unordered_map<u64, Owned<MTL::RenderPipelineState>>::iterator it = clear_pipelines.find(key); it != clear_pipelines.end()) {
         return it->second.get();
     }
     if (!library) {
@@ -1028,7 +1028,7 @@ void BlitImageHelper::ClearAttachments(const RenderPassState& pass, u32 color_ta
     // writes on is what makes it a clear instead of a test.
     const u32 ds_key =
         (clear_depth ? 1u : 0u) | (clear_stencil ? 2u : 0u) | ((stencil_mask & 0xffu) << 2);
-    auto ds_it = clear_depth_states.find(ds_key);
+    std::unordered_map<u32, Owned<MTL::DepthStencilState>>::iterator ds_it = clear_depth_states.find(ds_key);
     if (ds_it == clear_depth_states.end()) {
         ScopedAutoreleasePool pool;
         MTL::DepthStencilDescriptor* ds = MTL::DepthStencilDescriptor::alloc()->init();
@@ -1114,7 +1114,7 @@ MTL::RenderPipelineState* BlitImageHelper::GetConvertPipeline(const RenderPassSt
                                               : MTL::PixelFormatInvalid;
     const u64 key = (static_cast<u64>(kind) << 48) ^ (static_cast<u64>(pass.sample_count) << 40) ^
                     (static_cast<u64>(color_format) << 20) ^ static_cast<u64>(depth_format);
-    if (const auto it = convert_pipelines.find(key); it != convert_pipelines.end()) {
+    if (const std::unordered_map<u64, Owned<MTL::RenderPipelineState>>::iterator it = convert_pipelines.find(key); it != convert_pipelines.end()) {
         return it->second.get();
     }
     if (!library) {
@@ -1188,7 +1188,7 @@ void BlitImageHelper::Convert(const RenderPassState& pass, MTL::Texture* src, Co
     // for the reason given in ClearAttachments.
     const bool writes_depth = kind != ConvertKind::DepthToColor;
     const u32 ds_key = writes_depth ? 1u : 0u;
-    auto ds_it = convert_depth_states.find(ds_key);
+    std::unordered_map<u32, Owned<MTL::DepthStencilState>>::iterator ds_it = convert_depth_states.find(ds_key);
     if (ds_it == convert_depth_states.end()) {
         ScopedAutoreleasePool ds_pool;
         MTL::DepthStencilDescriptor* ds = MTL::DepthStencilDescriptor::alloc()->init();

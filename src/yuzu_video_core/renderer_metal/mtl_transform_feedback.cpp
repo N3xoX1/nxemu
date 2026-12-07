@@ -469,7 +469,7 @@ void TransformFeedback::StampReleasedSegments() {
     // enough warm segments for XFB-heavy titles (e.g. 64-128 captures/frame).
     constexpr size_t MAX_POOLED_SEGMENTS = 256;
     if (segment_pool.size() > MAX_POOLED_SEGMENTS) {
-        for (auto it = segment_pool.begin();
+        for (std::vector<PooledSegment>::iterator it = segment_pool.begin();
              it != segment_pool.end() && segment_pool.size() > MAX_POOLED_SEGMENTS;) {
             if (!it->held && it->free_after != UNSTAMPED && semaphore.IsFree(it->free_after)) {
                 if (it->buffer) {
@@ -621,16 +621,16 @@ bool TransformFeedback::GatherVtg(StagingBufferPool& staging_pool,
         if (bindings[buffer_index].buffer == nullptr || bindings[buffer_index].size == 0) {
             continue;
         }
-        const auto& layout = xfb_state.layouts[buffer_index];
+        const VideoCommon::TransformFeedbackState::Layout& layout = xfb_state.layouts[buffer_index];
         if (layout.stream != 0 || layout.stride == 0 || layout.varying_count == 0) {
             continue;
         }
-        const auto& locations = xfb_state.varyings[buffer_index];
+        const std::array<Tegra::Engines::Maxwell3D::Regs::StreamOutLayout, 32>& locations = xfb_state.varyings[buffer_index];
         const u32 word_count = std::min<u32>({layout.varying_count, layout.stride / 4u,
                                               static_cast<u32>(locations.size() * 4u)});
-        auto& entries = per_buffer_entries[buffer_index];
+        boost::container::small_vector<GatherEntry, 32>& entries = per_buffer_entries[buffer_index];
         for (u32 word = 0; word < word_count; ++word) {
-            const auto& loc = locations[word / 4u];
+            const Tegra::Engines::Maxwell3D::Regs::StreamOutLayout& loc = locations[word / 4u];
             u32 attribute = 0;
             switch (word % 4u) {
             case 0:
@@ -774,7 +774,7 @@ bool TransformFeedback::GatherVtg(StagingBufferPool& staging_pool,
         static_cast<u32>(std::min<u64>(src_limit_u64, std::numeric_limits<u32>::max()));
 
     for (size_t buffer_index = 0; buffer_index < num_buffers; ++buffer_index) {
-        auto& entries = per_buffer_entries[buffer_index];
+        boost::container::small_vector<GatherEntry, 32>& entries = per_buffer_entries[buffer_index];
         if (entries.empty()) {
             continue;
         }

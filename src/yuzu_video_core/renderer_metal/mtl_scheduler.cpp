@@ -806,7 +806,7 @@ bool Scheduler::TryWaitSubmitted(u64 tick, std::chrono::milliseconds timeout) {
         if (pending_signal_tick.load(std::memory_order_acquire) >= tick) {
             return false;
         }
-        const auto deadline = std::chrono::steady_clock::now() + timeout;
+        const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + timeout;
         std::unique_lock lock{commit_mutex};
         const bool ready = commit_cv.wait_until(lock, deadline, [this, tick] {
             return committed_tick.load(std::memory_order_acquire) >= tick ||
@@ -816,7 +816,7 @@ bool Scheduler::TryWaitSubmitted(u64 tick, std::chrono::milliseconds timeout) {
         if (!ready || committed_tick.load(std::memory_order_acquire) < tick) {
             return false;
         }
-        const auto now = std::chrono::steady_clock::now();
+        const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
         if (now >= deadline) {
             return master_semaphore->IsFree(tick);
         }
@@ -846,7 +846,7 @@ void Scheduler::SweepKeepAlive() {
 
     // Partition in O(N): collect allocations still in flight first, then remove
     // residency only for retired allocations not present in the in-flight set.
-    const auto first_free = std::stable_partition(
+    const std::vector<PendingRelease>::iterator first_free = std::stable_partition(
         keep_alive.begin(), keep_alive.end(),
         [this](const PendingRelease& pending) { return !master_semaphore->IsFree(pending.tick); });
     if (first_free == keep_alive.end()) {
@@ -858,12 +858,12 @@ void Scheduler::SweepKeepAlive() {
     if (sweep_in_flight.bucket_count() < needed) {
         sweep_in_flight.reserve(needed);
     }
-    for (auto it = keep_alive.begin(); it != first_free; ++it) {
+    for (std::vector<PendingRelease>::iterator it = keep_alive.begin(); it != first_free; ++it) {
         if (it->allocation != nullptr) {
             sweep_in_flight.insert(it->allocation);
         }
     }
-    for (auto it = first_free; it != keep_alive.end(); ++it) {
+    for (std::vector<PendingRelease>::iterator it = first_free; it != keep_alive.end(); ++it) {
         if (it->allocation != nullptr && sweep_in_flight.insert(it->allocation).second) {
             device.RemoveResidentAllocation(it->allocation);
         }
@@ -877,7 +877,7 @@ void Scheduler::SweepKeepAlive() {
 namespace {
 /// Adaptive spin window before sleeping (matches Vulkan #721): uses Common::ThreadPause
 /// instead of std::this_thread::yield() to avoid hundreds of swtch_pri kernel traps.
-constexpr auto WORKER_SPIN_WINDOW = std::chrono::microseconds{50};
+constexpr std::chrono::microseconds WORKER_SPIN_WINDOW = std::chrono::microseconds{50};
 } // Anonymous namespace
 
 void Scheduler::WorkerThread(std::stop_token stop_token) {
@@ -907,9 +907,9 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
         // between makes each hand-off a wake-up system call on that thread, so spin
         // briefly with ThreadPause (no syscall) while recent chunks arrived that fast.
         if (queued_chunks.load(std::memory_order_acquire) == 0) {
-            const auto idle_start = std::chrono::steady_clock::now();
+            const std::chrono::steady_clock::time_point idle_start = std::chrono::steady_clock::now();
             if (std::popcount(quick_idles & 0xFU) >= 3) {
-                const auto deadline = idle_start + WORKER_SPIN_WINDOW;
+                const std::chrono::steady_clock::time_point deadline = idle_start + WORKER_SPIN_WINDOW;
                 while (queued_chunks.load(std::memory_order_acquire) == 0 &&
                        !stop_token.stop_requested()) {
                     for (u32 i = 0; i < 16; ++i) {

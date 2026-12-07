@@ -228,7 +228,7 @@ public:
     }
 
     [[nodiscard]] const CompactStageInfo* StageInfo(PipelineStage stage) const noexcept {
-        const auto& info = stage_infos[static_cast<size_t>(stage)];
+        const std::optional<CompactStageInfo>& info = stage_infos[static_cast<size_t>(stage)];
         return info ? &*info : nullptr;
     }
 
@@ -279,7 +279,7 @@ public:
         if (!vtg->feedback_buffer) {
             return true;
         }
-        auto* const words = static_cast<u32*>(vtg->feedback_buffer->contents());
+        u32* const words = static_cast<u32*>(vtg->feedback_buffer->contents());
         if (words == nullptr) {
             return false;
         }

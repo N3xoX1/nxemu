@@ -315,7 +315,7 @@ void TextureCache<P>::CancelPendingDownloads(std::span<const ImageId> ids)
             return download.is_swizzle && listed(download.object_id);
         });
     }
-    for (auto & downloads : committed_downloads)
+    for (std::vector<PendingDownload> & downloads : committed_downloads)
     {
         for (PendingDownload & download : downloads)
         {

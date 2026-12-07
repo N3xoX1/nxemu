@@ -80,10 +80,10 @@ StagingBufferRef StagingBufferPool::Request(size_t size, MemoryUsage usage, bool
 
 void StagingBufferPool::FreeDeferred(StagingBufferRef& ref) {
     std::scoped_lock lock{pool_mutex};
-    auto& cache = GetCache(ref.usage);
-    auto& entries = cache[ref.log2_level].entries;
+    StagingBuffersCache& cache = GetCache(ref.usage);
+    std::vector<StagingBuffer>& entries = cache[ref.log2_level].entries;
 
-    const auto it = std::find_if(entries.begin(), entries.end(),
+    const std::vector<StagingBuffer>::iterator it = std::find_if(entries.begin(), entries.end(),
                                  [&ref](const StagingBuffer& entry) {
                                      return entry.index == ref.index;
                                  });
@@ -114,8 +114,8 @@ void StagingBufferPool::TickFrame() {
     if (profile_memory && (++frame % 300) == 0) {
         const auto held_bytes = [](const StagingBuffersCache& cache) {
             size_t bytes = 0;
-            for (const auto& level : cache) {
-                for (const auto& entry : level.entries) {
+            for (const StagingBuffers& level : cache) {
+                for (const StagingBuffer& entry : level.entries) {
                     bytes += size_t{1} << entry.log2_level;
                 }
             }
@@ -189,7 +189,7 @@ StagingBufferRef StagingBufferPool::GetStreamBuffer(size_t size) {
 
 StagingBufferRef StagingBufferPool::GetStagingBuffer(size_t size, MemoryUsage usage,
                                                      bool deferred) {
-    if (const auto ref = TryGetReservedBuffer(size, usage, deferred)) {
+    if (const std::optional<StagingBufferRef> ref = TryGetReservedBuffer(size, usage, deferred)) {
         return *ref;
     }
     return CreateStagingBuffer(size, usage, deferred);
@@ -205,7 +205,7 @@ std::optional<StagingBufferRef> StagingBufferPool::TryGetReservedBuffer(size_t s
         return !entry.deferred && scheduler.IsFree(entry.tick);
     };
 
-    auto it = std::find_if(cache_level.entries.begin(), cache_level.entries.end(), is_free);
+    std::vector<StagingBuffer>::iterator it = std::find_if(cache_level.entries.begin(), cache_level.entries.end(), is_free);
     if (it == cache_level.entries.end()) {
         return std::nullopt;
     }
@@ -299,8 +299,8 @@ void StagingBufferPool::ReleaseLevel(StagingBuffersCache& cache, size_t log2) {
     const size_t begin = staging.delete_index;
     const size_t end = std::min(begin + deletions_per_tick, old_size);
 
-    const auto begin_it = entries.begin() + static_cast<std::ptrdiff_t>(begin);
-    const auto end_it = entries.begin() + static_cast<std::ptrdiff_t>(end);
+    const std::vector<StagingBuffer>::iterator begin_it = entries.begin() + static_cast<std::ptrdiff_t>(begin);
+    const std::vector<StagingBuffer>::iterator end_it = entries.begin() + static_cast<std::ptrdiff_t>(end);
 
     // Reclaimed from the residency set before anything moves, or the set grows
     // for the whole session and pins every staging buffer we ever churned against
@@ -313,13 +313,13 @@ void StagingBufferPool::ReleaseLevel(StagingBuffersCache& cache, size_t log2) {
     // overwrite. Reading buffers out of it missed an arbitrary subset, and the
     // erase below then destroyed those buffers with the residency set still
     // pointing at them. Republishing a set in that state faults the GPU.
-    for (auto it = begin_it; it != end_it; ++it) {
+    for (std::vector<StagingBuffer>::iterator it = begin_it; it != end_it; ++it) {
         if (is_deletable(*it)) {
             device.RemoveResidentAllocation(it->buffer.get());
         }
     }
 
-    const auto new_end = std::remove_if(begin_it, end_it, is_deletable);
+    const std::vector<StagingBuffer>::iterator new_end = std::remove_if(begin_it, end_it, is_deletable);
     entries.erase(new_end, end_it);
     staging.delete_index += (end - begin) - (static_cast<size_t>(end_it - new_end));
     if (staging.delete_index >= entries.size()) {
@@ -333,7 +333,7 @@ void StagingBufferPool::ReleaseIdleBuffers() {
     };
     for (StagingBuffersCache* const cache : {&device_local_cache, &upload_cache, &download_cache}) {
         for (StagingBuffers& staging : *cache) {
-            auto& entries = staging.entries;
+            std::vector<StagingBuffer>& entries = staging.entries;
             if (entries.empty()) {
                 continue;
             }

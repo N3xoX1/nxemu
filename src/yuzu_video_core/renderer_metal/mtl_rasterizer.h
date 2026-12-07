@@ -269,7 +269,7 @@ private:
     /// milliseconds.
     std::chrono::steady_clock::time_point m_last_watchdog_event{};
     u64 m_watchdog_gpu_tick{};
-    static constexpr auto WATCHDOG_GROW_COOLDOWN = std::chrono::seconds{10};
+    static constexpr std::chrono::seconds WATCHDOG_GROW_COOLDOWN{10};
     static constexpr u64 WATCHDOG_GROW_MIN_GPU_TICKS = 64;
     /// Encoded GPU work beyond the draws themselves (capture kernels, index
     /// expansions, gathers), so the cadence follows the command buffer.
