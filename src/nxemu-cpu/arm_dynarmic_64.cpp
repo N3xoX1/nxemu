@@ -642,6 +642,13 @@ void ArmDynarmic64::ClearInstructionCache()
     m_jit->ClearCache();
 }
 
+#if defined(ARCHITECTURE_x86_64) || defined(_M_X64)
+const void * ArmDynarmic64::InstructionCacheIdentity() const
+{
+    return m_jit->GetSharedCacheIdentity();
+}
+#endif
+
 void ArmDynarmic64::InvalidateCacheRange(uint64_t addr, uint64_t size)
 {
     DynarmicCallbacks64::InvalidateAllCodePageCaches();

@@ -2374,8 +2374,8 @@ msgid "Opening the game..."
 msgstr "Ouverture du jeu..."
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Shaders are not recorded while mods or cheats are active."
-msgstr "Les shaders ne sont pas enregistrés quand des mods ou des codes de triche sont actifs."
+msgid "Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "Les shaders ne sont pas enregistrés quand un mod qui modifie les graphismes est actif."
 
 #: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
@@ -2868,7 +2868,11 @@ msgstr "Noms du matériel"
 
 #: src/nxemu/ui/views/profiles_dialog.cpp
 msgid "Active"
-msgstr "Actif"
+msgstr "Actifs"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Available"
+msgstr "Disponibles"
 
 #: src/nxemu/ui/views/profiles_dialog.cpp
 msgid "A new player, with saves of their own"
@@ -4318,8 +4322,8 @@ msgid "These shaders cannot be exported: the game version they belong to is unkn
 msgstr "Ces shaders ne peuvent pas être exportés : la version du jeu à laquelle ils appartiennent est inconnue."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
-msgid "Nothing has been recorded for this game yet. Shaders are not recorded while mods or cheats are active."
-msgstr "Rien n'a encore été enregistré pour ce jeu. Les shaders ne sont pas enregistrés quand des mods ou des codes de triche sont actifs."
+msgid "Nothing has been recorded for this game yet. Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "Rien n'a encore été enregistré pour ce jeu. Les shaders ne sont pas enregistrés quand un mod qui modifie les graphismes est actif."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "Saved in %1"
@@ -4548,7 +4552,6 @@ msgstr "Plus proche de la console, plus lent dans certains jeux."
 msgid "Use stricter synchronization for troubleshooting."
 msgstr "Utiliser une synchronisation plus stricte pour le dépannage."
 
-
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Skip pending readback waits"
 msgstr "Ne pas attendre les relectures en cours"
@@ -4560,6 +4563,98 @@ msgstr "Peut faire gagner des FPS quand les jeux relisent des tampons GPU à cha
 #: src/nxemu/ui/assets/main_window.rml
 msgid "Copy the title ID"
 msgstr "Copier l'identifiant du titre"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Patch"
+msgstr "Patch"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Cheat"
+msgstr "Triche"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Mod"
+msgstr "Mod"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Translation"
+msgstr "Traduction"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "From NXDB"
+msgstr "Depuis NXDB"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Update"
+msgstr "Mettre à jour"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Installing"
+msgstr "Installation"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Name taken"
+msgstr "Nom déjà pris"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "A mod folder with this name exists: remove it to install this one"
+msgstr "Un dossier de mod porte déjà ce nom : supprimez-le pour installer celui-ci"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Game version not stated by the author"
+msgstr "Version du jeu non précisée par l'auteur"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Made for your version"
+msgstr "Conçu pour votre version"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Made for"
+msgstr "Conçu pour"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Homepage"
+msgstr "Site de l'auteur"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Shader pack downloaded for this version"
+msgstr "Pack de shaders téléchargé pour cette version"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Shader pack of a nearby version downloaded"
+msgstr "Pack de shaders d'une version proche téléchargé"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "with the author's permission"
+msgstr "avec l'accord de l'auteur"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "by %1"
+msgstr "par %1"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "license %1"
+msgstr "licence %1"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "no license stated by the author"
+msgstr "aucune licence indiquée par l'auteur"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Downloading the shader pack from NXDB..."
+msgstr "Téléchargement du pack de shaders depuis NXDB..."
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Game fixes"
+msgstr "Correctifs du jeu"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Patches for bugs of the game, installed and turned on by NXEmu"
+msgstr "Correctifs de bugs du jeu, installés et activés par NXEmu"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Copied"
+msgstr "Copié"
 
 #: src/nxemu/ui/views/game_details_panel.cpp
 msgid "On: click to turn it off"
@@ -4733,3 +4828,80 @@ msgstr "Lance le rendu sans attendre le GPU, au risque d’afficher des objets m
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "Peut augmenter les FPS sur les GPU mobiles, au risque d’altérer la transparence"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "All"
+msgstr "Tous"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Cheats"
+msgstr "Cheats"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Patches"
+msgstr "Patchs"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Search"
+msgstr "Rechercher"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "%n active"
+msgid_plural "%n active"
+msgstr[0] "%n actif"
+msgstr[1] "%n actifs"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "%n available"
+msgid_plural "%n available"
+msgstr[0] "%n disponible"
+msgstr[1] "%n disponibles"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Not made for your version of the game"
+msgstr "Pas conçu pour votre version du jeu"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Show all mods"
+msgstr "Voir tous les mods"
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Back to the game"
+msgstr "Retour au jeu"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Click: open the homepage"
+msgstr "Clic : ouvrir la page du projet"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "My version"
+msgstr "Ma version"
+
+#: src/nxemu/ui/views/game_details_panel.cpp
+msgid "Hide what is made for other versions of the game"
+msgstr "Masquer ce qui est fait pour d'autres versions du jeu"
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "Aucun cheat pour cette version du jeu"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "Recharger les fichiers de cheats"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "Recharger les cheats"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "Impossible de recharger les fichiers de cheats. Consultez le journal pour plus de détails."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "Afficher dans la barre d’état"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Tout activer / désactiver"

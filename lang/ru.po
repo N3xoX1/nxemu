@@ -2392,8 +2392,8 @@ msgid "Opening the game..."
 msgstr "Открываю игру..."
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Shaders are not recorded while mods or cheats are active."
-msgstr "Шейдеры не записываются, пока включены моды или читы."
+msgid "Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "Шейдеры не записываются, пока включён мод, меняющий графику."
 
 #: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
@@ -4301,8 +4301,8 @@ msgid "These shaders cannot be exported: the game version they belong to is unkn
 msgstr "Эти шейдеры нельзя экспортировать: неизвестна версия игры, к которой они относятся."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
-msgid "Nothing has been recorded for this game yet. Shaders are not recorded while mods or cheats are active."
-msgstr "Для этой игры пока ничего не записано. Шейдеры не записываются, пока включены моды или читы."
+msgid "Nothing has been recorded for this game yet. Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "Для этой игры пока ничего не записано. Шейдеры не записываются, пока включён мод, меняющий графику."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "Saved in %1"
@@ -4431,7 +4431,6 @@ msgstr "Фильтр уменьшения"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Contrast (CAS)"
 msgstr "Контраст (CAS)"
-
 
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4768,3 +4767,32 @@ msgstr "Выполняет отрисовку без ожидания GPU, ин�
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "Может повысить FPS на мобильных GPU, но нарушить прозрачность"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "Читы"
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "Нет читов для этой версии игры"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "Перезагрузить файлы читов"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "Перезагрузить читы"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "Не удалось перезагрузить файлы читов. Подробности смотрите в журнале."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "Показывать в строке состояния"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Включить / отключить все"

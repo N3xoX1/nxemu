@@ -26,14 +26,19 @@
 #include "loader_settings.h"
 #include "loader_settings_identifiers.h"
 #include "rom_info.h"
+#include "yuzu_common/hex_util.h"
 #include <algorithm>
 #include <atomic>
+#include <mutex>
+#include <optional>
 #include <cctype>
 #include <common/path.h>
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
 #include <filesystem>
+#include <mutex>
+#include <optional>
 #include <span>
 #include <nxemu-core/settings/identifiers.h>
 #include <yuzu_common/fs/fs.h>
@@ -115,6 +120,18 @@ private:
 
 struct Systemloader::Impl
 {
+    struct CheatTarget
+    {
+        uint64_t title_id;
+        uint64_t process_id;
+        std::array<uint8_t, 32> build_id;
+        uint64_t main_address;
+        uint64_t main_size;
+    };
+    std::optional<CheatTarget> cheat_target;
+    // Taken by the loading thread and by the UI thread (reload and switches)
+    std::mutex cheat_mutex;
+
     struct PreparedRom
     {
         std::string fileName;
@@ -161,6 +178,10 @@ struct Systemloader::Impl
     GameListCache m_gameListCache;
     uint64_t m_processID;
     uint64_t m_titleID;
+    // The running application's applied patch set bindings, cleared at each start
+    std::mutex m_bindingsMutex;
+    uint64_t m_bindingsProgramId = 0;
+    std::vector<FileSys::PatchSets::Binding> m_bindings;
 };
 
 Systemloader::Systemloader(ISystemModules & modules) :
@@ -211,9 +232,154 @@ bool Systemloader::LoadRom(const char * fileName, uint64_t program_id, int32_t p
     return PrepareRom(fileName, program_id, program_index, previous_program_index, launch_type) && StartPreparedRom();
 }
 
+void Systemloader::SetCheatTarget(uint64_t title_id, uint64_t process_id,
+                                  const std::array<uint8_t, 32> & build_id,
+                                  uint64_t main_address, uint64_t main_size)
+{
+    {
+        std::scoped_lock lock{impl->cheat_mutex};
+        impl->cheat_target = Impl::CheatTarget{title_id, process_id, build_id, main_address, main_size};
+    }
+    LoadCheats(false);
+}
+
+bool Systemloader::ReloadCheats()
+{
+    LOG_INFO(Loader, "Reloading the cheat files");
+    return LoadCheats(true);
+}
+
+namespace
+{
+std::string CheatKeyPrefix(const std::array<uint8_t, 32> & build_id, std::string_view source)
+{
+    return Common::HexToString(std::span{build_id}.first<8>()) + "/" + std::string(source) + "/";
+}
+
+std::string CheatSourceName(const FileSys::VirtualFile & file)
+{
+    // <mod>/cheats/<build id>.txt: the mod folder names the file in the saved state
+    const FileSys::VirtualDir cheats = file->GetContainingDirectory();
+    const FileSys::VirtualDir mod = cheats != nullptr ? cheats->GetParentDirectory() : nullptr;
+    return mod != nullptr ? mod->GetName() : file->GetName();
+}
+} // namespace
+
+bool Systemloader::SetCheatEnabled(uint32_t id, bool enabled)
+{
+    std::scoped_lock lock{impl->cheat_mutex};
+    if (!impl->cheat_target)
+    {
+        return false;
+    }
+    struct Found
+    {
+        uint32_t id;
+        std::optional<std::pair<std::string, std::string>> cheat;
+    } found{id, std::nullopt};
+    impl->m_modules.OperatingSystem().VisitCheats(
+        [](uint32_t cheat_id, const char * source, const char * name, bool, void * context) {
+            Found & search = *static_cast<Found *>(context);
+            if (cheat_id == search.id)
+            {
+                search.cheat.emplace(source, name);
+            }
+        }, &found);
+    if (!found.cheat || !impl->m_modules.OperatingSystem().SetCheatEnabled(id, enabled))
+    {
+        return false;
+    }
+    LOG_INFO(Loader, "Cheat [{}] from {} switched {}", found.cheat->second, found.cheat->first, enabled ? "on" : "off");
+    const Impl::CheatTarget & target = *impl->cheat_target;
+    SetLoaderCheatDisabled(target.title_id, CheatKeyPrefix(target.build_id, found.cheat->first) + found.cheat->second, !enabled);
+    return true;
+}
+
+bool Systemloader::LoadCheats(bool reload)
+{
+    std::scoped_lock lock{impl->cheat_mutex};
+    if (!impl->cheat_target)
+    {
+        return false;
+    }
+    const Impl::CheatTarget & target = *impl->cheat_target;
+    const FileSys::PatchManager manager{target.title_id, GetFileSystemController(), GetContentProvider()};
+    const std::vector<FileSys::VirtualFile> files = manager.CollectCheatFiles(target.build_id);
+    struct CheatSource
+    {
+        std::string name;
+        std::string text;
+        std::string source;
+        std::string disabled;
+    };
+    const std::vector<std::string> * saved = nullptr;
+    if (const TitleIdStringListMap::const_iterator itr = loaderSettings.disabled_cheats.find(target.title_id);
+        itr != loaderSettings.disabled_cheats.end())
+    {
+        saved = &itr->second;
+    }
+    std::vector<CheatSource> sources;
+    size_t remaining = CheatFileText::MaxBatchBytes;
+    for (const FileSys::VirtualFile & file : files)
+    {
+        const size_t size = file->GetSize();
+        if (size == 0)
+        {
+            continue;
+        }
+        if (size > remaining)
+        {
+            LOG_WARNING(Loader, "Oversized cheat file {}", file->GetFullPath());
+            if (reload)
+            {
+                return false;
+            }
+            continue;
+        }
+        std::string text(size, '\0');
+        if (file->Read(reinterpret_cast<u8 *>(text.data()), size) != size)
+        {
+            LOG_WARNING(Loader, "Could not read cheat file {}", file->GetFullPath());
+            if (reload)
+            {
+                return false;
+            }
+            continue;
+        }
+        remaining -= size;
+        std::string source = CheatSourceName(file);
+        std::string disabled;
+        if (saved != nullptr)
+        {
+            const std::string prefix = CheatKeyPrefix(target.build_id, source);
+            for (const std::string & key : *saved)
+            {
+                if (key.size() > prefix.size() && key.starts_with(prefix))
+                {
+                    disabled.append(key, prefix.size()).push_back('\n');
+                }
+            }
+        }
+        sources.push_back({file->GetFullPath(), std::move(text), std::move(source), std::move(disabled)});
+    }
+    std::vector<CheatFileText> texts;
+    texts.reserve(sources.size());
+    for (const CheatSource & source : sources)
+    {
+        texts.push_back({source.name.c_str(), source.text.data(), static_cast<uint32_t>(source.text.size()),
+                         source.source.c_str(), source.disabled.c_str()});
+    }
+    return impl->m_modules.OperatingSystem().LoadCheats(target.process_id, target.build_id.data(),
+        target.main_address, target.main_size, texts.data(), static_cast<uint32_t>(texts.size()), reload);
+}
+
 bool Systemloader::PrepareRom(const char * fileName, uint64_t program_id, int32_t program_index, int32_t previous_program_index, ApplicationLaunchType launch_type)
 {
     impl->m_preparedRom.reset();
+    {
+        std::scoped_lock lock{impl->cheat_mutex};
+        impl->cheat_target.reset();
+    }
     g_settings->SetInt(NXCoreSetting::GameLoadResult, (int32_t)LoaderResultStatus::ErrorNotInitialized);
     if (fileName == nullptr || fileName[0] == '\0')
     {
@@ -282,6 +448,11 @@ bool Systemloader::PrepareRom(const char * fileName, uint64_t program_id, int32_
 
     IOperatingSystem & operatingSystem = impl->m_modules.OperatingSystem();
     operatingSystem.SetApplicationLaunchParameters(program_index, previous_program_index, launch_type);
+    {
+        std::scoped_lock lock{impl->m_bindingsMutex};
+        impl->m_bindingsProgramId = 0;
+        impl->m_bindings.clear();
+    }
 
     const auto [load_result, load_parameters] = app_loader->Load(*this, impl->m_modules);
     if (load_result != LoaderResultStatus::Success)
@@ -586,9 +757,10 @@ bool Systemloader::GetActiveProgramContent(uint64_t program_id, ActiveProgramCon
     const FileSys::Patch * active_update = nullptr;
     for (const auto & patch : patches)
     {
-        // A mod layering files over the RomFS leaves the content unidentified. ExeFS patches and cheats
-        // (60 FPS and the like) keep it identified, and are reported in code_mods.
-        if (patch.type == FileSys::PatchType::Mod && patch.enabled && patch.replaces_romfs) return false;
+        // A mod layering files over the RomFS leaves the content unidentified, unless its mod.json says it changes
+        // no shader (a translation). ExeFS patches and cheats keep it identified; the ones that change shaders are
+        // reported in code_mods (core/file_sys/code_mods.h).
+        if (patch.type == FileSys::PatchType::Mod && patch.enabled && patch.replaces_romfs && !patch.keeps_shaders) return false;
         if (patch.type != FileSys::PatchType::Update) continue;
         out.update_available = true;
         if (!patch.enabled) continue;
@@ -741,6 +913,61 @@ void Systemloader::SetDisabledAddons(uint64_t program_id, const char * const * n
         }
     }
     FileSys::SetDisabledAddOns(program_id, impl->m_fsController, std::move(disabled));
+}
+
+namespace
+{
+void ApplyBinding(IOperatingSystem & operatingSystem, const FileSys::PatchSets::Binding & binding, const std::string & value)
+{
+    const std::optional<uint32_t> number = FileSys::PatchSets::BindingValue(binding, value);
+    if (!number)
+    {
+        return;
+    }
+    LOG_INFO(Loader, "Mod {}: {} = {}", binding.mod, binding.param, value);
+    if (binding.kind == FileSys::PatchSets::Binding::Kind::PresentRate)
+    {
+        operatingSystem.SetPatchPresentRate(*number);
+    }
+    else
+    {
+        operatingSystem.SetPatchPageValue(binding.offset, *number);
+    }
+}
+} // namespace
+
+void Systemloader::ApplyPatchBindings(uint64_t program_id, const std::vector<FileSys::PatchSets::Binding> & bindings)
+{
+    std::scoped_lock lock{impl->m_bindingsMutex};
+    impl->m_bindingsProgramId = program_id;
+    for (const FileSys::PatchSets::Binding & binding : bindings)
+    {
+        ApplyBinding(impl->m_modules.OperatingSystem(), binding, binding.value);
+        impl->m_bindings.push_back(binding);
+    }
+}
+
+void Systemloader::SetAddonParameter(uint64_t program_id, const char * mod, const char * param, const char * value)
+{
+    if (mod == nullptr || param == nullptr || value == nullptr || mod[0] == '\0' || param[0] == '\0')
+    {
+        return;
+    }
+    FileSys::SetAddOnParam(program_id, mod, param, value);
+    std::scoped_lock lock{impl->m_bindingsMutex};
+    if (impl->m_bindingsProgramId != program_id)
+    {
+        return;
+    }
+    for (FileSys::PatchSets::Binding & binding : impl->m_bindings)
+    {
+        if (binding.live && binding.mod == mod && binding.param == param && binding.value != value &&
+            FileSys::PatchSets::BindingValue(binding, value).has_value())
+        {
+            binding.value = value;
+            ApplyBinding(impl->m_modules.OperatingSystem(), binding, value);
+        }
+    }
 }
 
 bool Systemloader::IsAddonDisabled(uint64_t program_id, const char * name) const

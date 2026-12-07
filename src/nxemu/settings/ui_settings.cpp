@@ -90,6 +90,7 @@ namespace
         {nullptr, "GameBrowser\\ShowPlayTime", &uiSettings.showPlayTime, true},
         {nullptr, "GameBrowser\\ShowDetails", &uiSettings.showGameDetails, false},
         {nullptr, "ShowEmulationControls", &uiSettings.showEmulationControls, kShowEmulationControlsDefault},
+        {nullptr, "ShowCheatsButton", &uiSettings.showCheatsButton, false},
         {NXUISetting::ShowCpuBackend, "Debug\\ShowCpuBackend", &uiSettings.showCpuBackend, false, true},
         {nullptr, "Shortcuts", &uiSettings.shortcuts},
         {nullptr, "Controllers\\InputDevices", &uiSettings.controllerInputDevices},

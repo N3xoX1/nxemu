@@ -25,7 +25,7 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <UseStandardPreprocessor>true</UseStandardPreprocessor>
-      <AdditionalIncludeDirectories>$(SolutionDir)external\fmt\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)external\fmt\include;$(SolutionDir)external\zlib;$(SolutionDir)external\lzma\C;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <PreBuildEvent>
       <Command>"$(SolutionDir)src\script\update_version.cmd" "$(Configuration)" "$(Platform)" "$(SolutionDir)src\nxemu-core\version.h.in" "$(SolutionDir)src\nxemu-core\version.h"</Command>
@@ -41,6 +41,11 @@
     <ClInclude Include="app_init.h" />
     <ClInclude Include="i18n\plural_rule.h" />
     <ClInclude Include="i18n\translation.h" />
+    <ClInclude Include="nxdb\nxdb_client.h" />
+    <ClInclude Include="nxdb\nxdb_database.h" />
+    <ClInclude Include="nxdb\nxdb_http.h" />
+    <ClInclude Include="nxdb\nxdb_7z.h" />
+    <ClInclude Include="nxdb\nxdb_zip.h" />
     <ClInclude Include="play_time.h" />
     <ClInclude Include="logging.h" />
     <ClInclude Include="modules\cpu_module.h" />
@@ -67,6 +72,13 @@
     <ClCompile Include="app_init.cpp" />
     <ClCompile Include="i18n\plural_rule.cpp" />
     <ClCompile Include="i18n\translation.cpp" />
+    <ClCompile Include="..\3rd_party\monocypher\monocypher-ed25519.c" />
+    <ClCompile Include="..\3rd_party\monocypher\monocypher.c" />
+    <ClCompile Include="nxdb\nxdb_client.cpp" />
+    <ClCompile Include="nxdb\nxdb_database.cpp" />
+    <ClCompile Include="nxdb\nxdb_http.cpp" />
+    <ClCompile Include="nxdb\nxdb_7z.cpp" />
+    <ClCompile Include="nxdb\nxdb_zip.cpp" />
     <ClCompile Include="play_time.cpp" />
     <ClCompile Include="logging.cpp" />
     <ClCompile Include="modules\cpu_module.cpp" />
@@ -86,6 +98,15 @@
   <ItemGroup>
     <ProjectReference Include="..\..\external\fmt.vcxproj">
       <Project>{d58bdfc6-1f1e-4c55-9296-1c2411b0fda7}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\external\lzma.vcxproj">
+      <Project>{9b41021f-e1a7-42b1-bfb1-241c9ca8f5ce}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\external\zlib.vcxproj">
+      <Project>{7a8b5c3d-4e5f-4012-9a3b-8c7d6e5f4a3b}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\external\zstd.vcxproj">
+      <Project>{808d773c-086c-4e17-a195-b4af30eee86e}</Project>
     </ProjectReference>
     <ProjectReference Include="..\yuzu_common\yuzu_common.vcxproj">
       <Project>{250224f2-2e89-410e-8bdb-875959daba2c}</Project>

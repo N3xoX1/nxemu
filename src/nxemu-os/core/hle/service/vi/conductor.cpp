@@ -4,6 +4,7 @@
 #include "core/hle/service/vi/conductor.h"
 #include "core/core.h"
 #include "core/core_timing.h"
+#include "core/frame_step.h"
 #include "core/perf_stats.h"
 #include "core/hle/service/vi/container.h"
 #include "core/hle/service/vi/display_list.h"
@@ -132,14 +133,23 @@ s64 Conductor::GetNextTicks() const
     // Adjust by speed limit determined during composition.
     speed_scale /= m_compose_speed_scale.load(std::memory_order_relaxed);
 
+    // A patch set that makes the game step by the measured frame time may set the rate the game is shown at
+    // (core/frame_step.h): it then runs at that frame rate
+    f32 display_rate = 60.f;
+    if (const u32 present_rate = m_system.FrameStep().PresentRate(); present_rate != 0)
+    {
+        display_rate = static_cast<f32>(present_rate);
+    }
+
     if (m_system.GetNVDECActive() && osSettings.use_video_framerate)
     {
         // Run at intended presentation rate during video playback.
         speed_scale = 1.f;
+        display_rate = 60.f;
     }
 
     const f32 effective_fps =
-        60.f / static_cast<f32>(m_swap_interval.load(std::memory_order_relaxed));
+        display_rate / static_cast<f32>(m_swap_interval.load(std::memory_order_relaxed));
     return static_cast<s64>(speed_scale * (1000000000.f / effective_fps));
 }
 

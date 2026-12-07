@@ -2384,8 +2384,8 @@ msgid "Opening the game..."
 msgstr "Het spel openen..."
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Shaders are not recorded while mods or cheats are active."
-msgstr "Shaders worden niet opgenomen terwijl mods of cheats actief zijn."
+msgid "Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "Shaders worden niet opgenomen terwijl een mod actief is die de graphics verandert."
 
 #: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
@@ -4284,8 +4284,8 @@ msgid "These shaders cannot be exported: the game version they belong to is unkn
 msgstr "Deze shaders kunnen niet worden geëxporteerd: de gameversie waar ze bij horen is onbekend."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
-msgid "Nothing has been recorded for this game yet. Shaders are not recorded while mods or cheats are active."
-msgstr "Er is nog niets opgenomen voor deze game. Shaders worden niet opgenomen terwijl mods of cheats actief zijn."
+msgid "Nothing has been recorded for this game yet. Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "Er is nog niets opgenomen voor deze game. Shaders worden niet opgenomen terwijl een mod actief is die de graphics verandert."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "Saved in %1"
@@ -4414,7 +4414,6 @@ msgstr "Filter voor terugschalen"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Contrast (CAS)"
 msgstr "Contrast (CAS)"
-
 
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4751,3 +4750,32 @@ msgstr "Tekent zonder op de GPU te wachten, mogelijk ook verborgen objecten"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "Kan de FPS verhogen op mobiele GPU’s, maar transparantie verstoren"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "Cheats"
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "Geen cheats voor deze spelversie"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "Cheatbestanden opnieuw laden"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "Cheats opnieuw laden"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "De cheatbestanden konden niet opnieuw worden geladen. Zie het logboek voor details."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "Tonen in de statusbalk"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Alles in- / uitschakelen"

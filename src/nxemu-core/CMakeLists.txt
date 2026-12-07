@@ -16,6 +16,13 @@ add_library(nxemu_core STATIC
     logging.cpp
     notification.cpp
     play_time.cpp
+    nxdb/nxdb_client.cpp
+    nxdb/nxdb_database.cpp
+    nxdb/nxdb_7z.cpp
+    nxdb/nxdb_http.cpp
+    nxdb/nxdb_zip.cpp
+    ../3rd_party/monocypher/monocypher.c
+    ../3rd_party/monocypher/monocypher-ed25519.c
 )
 
 target_include_directories(nxemu_core PUBLIC
@@ -23,4 +30,12 @@ target_include_directories(nxemu_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(nxemu_core PRIVATE common yuzu_common)
+if(NOT TARGET ZLIB::ZLIB)
+    find_package(ZLIB REQUIRED)
+endif()
+target_link_libraries(nxemu_core PRIVATE common yuzu_common ZLIB::ZLIB lzma_7z)
+if(WIN32)
+    target_link_libraries(nxemu_core PRIVATE winhttp)
+elseif(NOT ANDROID)
+    target_link_libraries(nxemu_core PRIVATE ${CMAKE_DL_LIBS})
+endif()

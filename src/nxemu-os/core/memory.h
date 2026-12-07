@@ -135,6 +135,9 @@ public:
      */
     [[nodiscard]] bool IsValidVirtualAddressRange(uint64_t base, uint64_t size) const override;
     [[nodiscard]] u8 * TryGetPlainContiguousSpan(uint64_t base, uint64_t size);
+    // The process page-table lock serializes registration, mapping changes and journal access.
+    void WatchCheatCodeMappings(VAddr base, u64 size);
+    u64 GetCheatCodeMappingGeneration() const;
 
     /**
      * Gets a pointer to the given address.

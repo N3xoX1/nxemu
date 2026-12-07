@@ -687,6 +687,20 @@ constexpr uint32_t kSvcDecompress = 0x4E5E;           // (dst, dstCap, src, srcS
 constexpr uint64_t kFallbackReturn = ~uint64_t{0};
 } // namespace HleZstd
 
+// source is the cheat file's owner (its mod folder); master codes are not listed.
+using CheatEntryVisitor = void (*)(uint32_t id, const char * source, const char * name, bool enabled, void * context);
+
+struct CheatFileText
+{
+    static constexpr uint32_t MaxBatchBytes = 8 * 1024 * 1024;
+
+    const char * name;
+    const char * text;
+    uint32_t size;
+    const char * source;   // mod folder that owns the file
+    const char * disabled; // names of the cheats saved as off, one per line
+};
+
 nxinterface IOperatingSystem
 {
     virtual bool Initialize() = 0;
@@ -748,10 +762,20 @@ nxinterface IOperatingSystem
     virtual void ExportUserChannel(UserChannelEntryCallback callback, void * userData) = 0;
     virtual void PushUserChannelEntry(const uint8_t * data, uint32_t size) = 0;
     virtual void SetFrameStepAddress(uint64_t address) = 0;
+    // Patch set parameters (nxemu-loader core/file_sys/patch_sets.h bind lines) of the running application, cleared
+    // when it starts. The present rate (Hz, 0 for the console's 60) paces composition; a page value is written at
+    // that offset of every patch page.
+    virtual void SetPatchPresentRate(uint32_t hz) = 0;
+    virtual void SetPatchPageValue(uint32_t offset, uint32_t value) = 0;
     // Publish CPU writes without announcing a new GPU submission.
     virtual void GatherGPUDirtyMemoryForReadback(ICacheInvalidator * invalidator) = 0;
     // Guest memory the process working set counts more than once (mapped at several addresses)
     virtual uint64_t DuplicateResidentMemory() = 0;
+    virtual bool LoadCheats(uint64_t process_id, const uint8_t build_id[32],
+                            uint64_t main_address, uint64_t main_size,
+                            const CheatFileText * files, uint32_t count, bool reload) = 0;
+    virtual void VisitCheats(CheatEntryVisitor visitor, void * context) = 0;
+    virtual bool SetCheatEnabled(uint32_t id, bool enabled) = 0;
 };
 
 EXPORT IOperatingSystem * CALL CreateOperatingSystem(ISystemModules & modules);

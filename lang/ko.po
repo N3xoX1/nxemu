@@ -2376,8 +2376,8 @@ msgid "Opening the game..."
 msgstr "게임을 여는 중..."
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Shaders are not recorded while mods or cheats are active."
-msgstr "모드나 치트가 활성화된 동안에는 셰이더가 기록되지 않습니다."
+msgid "Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "그래픽을 바꾸는 모드가 활성화된 동안에는 셰이더가 기록되지 않습니다."
 
 #: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
@@ -4267,8 +4267,8 @@ msgid "These shaders cannot be exported: the game version they belong to is unkn
 msgstr "이 셰이더는 내보낼 수 없습니다. 해당 게임 버전을 알 수 없습니다."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
-msgid "Nothing has been recorded for this game yet. Shaders are not recorded while mods or cheats are active."
-msgstr "이 게임은 아직 기록된 것이 없습니다. 모드나 치트가 활성화된 동안에는 셰이더가 기록되지 않습니다."
+msgid "Nothing has been recorded for this game yet. Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "이 게임은 아직 기록된 것이 없습니다. 그래픽을 바꾸는 모드가 활성화된 동안에는 셰이더가 기록되지 않습니다."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "Saved in %1"
@@ -4397,7 +4397,6 @@ msgstr "다운스케일링 필터"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Contrast (CAS)"
 msgstr "대비(CAS)"
-
 
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4734,3 +4733,32 @@ msgstr "GPU를 기다리지 않고 그리므로 가려진 물체가 그려질 �
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "모바일 GPU에서 FPS가 높아질 수 있지만 투명 효과가 깨질 수 있습니다"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "치트"
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "이 게임 버전용 치트가 없습니다"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "치트 파일 다시 불러오기"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "치트 다시 불러오기"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "치트 파일을 다시 불러올 수 없습니다. 자세한 내용은 로그를 확인하세요."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "상태 표시줄에 표시"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "모두 켜기 / 끄기"

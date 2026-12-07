@@ -258,12 +258,13 @@ std::vector<VirtualDir> CollectModPatchDirs(uint64_t title_id, const FileSystemC
     return patch_dirs;
 }
 
-bool IsOffByDefault(const VirtualDir & mod)
+// The mod's mod.json, null without one or when it is not a JSON object
+JsonValue ModJson(const VirtualDir & mod)
 {
     const VirtualFile file = mod->GetFile("mod.json");
     if (file == nullptr)
     {
-        return false;
+        return {};
     }
     const std::vector<u8> json = file->ReadAllBytes();
     JsonValue root;
@@ -271,38 +272,109 @@ bool IsOffByDefault(const VirtualDir & mod)
     if (!reader.Parse(reinterpret_cast<const char *>(json.data()), reinterpret_cast<const char *>(json.data() + json.size()), root) || !root.isObject())
     {
         LOG_WARNING(Loader, "{}/mod.json could not be read", mod->GetName());
-        return false;
+        return {};
     }
-    const JsonValue enabled = root["enabled_by_default"];
+    return root;
+}
+
+bool IsOffByDefault(const VirtualDir & mod)
+{
+    const JsonValue root = ModJson(mod);
+    const JsonValue enabled = root.isObject() ? root["enabled_by_default"] : JsonValue();
     return enabled.isBool() && !enabled.asBool();
 }
 
-// The bundled mods of the title that are off until the user turns them on (mod.json "enabled_by_default": false),
-// leaving out those the user's own mod of the same name replaces
-std::vector<std::string> BundledModsOffByDefault(uint64_t title_id, const FileSystemController & fs_controller)
+// mod.json "shader_capture": "keep" or "off", ShaderCapture::Default without it or for another value
+ShaderCapture ModShaderCapture(const VirtualDir & mod)
+{
+    const JsonValue root = ModJson(mod);
+    const JsonValue capture = root.isObject() ? root["shader_capture"] : JsonValue();
+    if (!capture.isString())
+    {
+        return ShaderCapture::Default;
+    }
+    if (capture.asString() == "keep")
+    {
+        return ShaderCapture::Keep;
+    }
+    if (capture.asString() == "off")
+    {
+        return ShaderCapture::Off;
+    }
+    LOG_WARNING(Loader, "{}/mod.json: unknown shader_capture {}", mod->GetName(), capture.asString());
+    return ShaderCapture::Default;
+}
+
+// A string list of mod.json, comma-separated, empty without it
+std::string ModList(const VirtualDir & mod, const char * key)
+{
+    const JsonValue root = ModJson(mod);
+    const JsonValue list = root.isObject() ? root[key] : JsonValue();
+    std::string text;
+    if (list.isArray())
+    {
+        for (const JsonValue & value : list)
+        {
+            if (value.isString())
+            {
+                text += (text.empty() ? "" : ",") + value.asString();
+            }
+        }
+    }
+    return text;
+}
+
+// mod.json "kind": "translation", a mod whose files translate the game
+bool IsTranslation(const VirtualDir & mod)
+{
+    const JsonValue root = ModJson(mod);
+    return root.isObject() && root["kind"].isString() && root["kind"].asString() == "translation";
+}
+
+bool IsFix(const VirtualDir & mod)
+{
+    const JsonValue root = ModJson(mod);
+    const JsonValue category = root.isObject() ? root["category"] : JsonValue();
+    return category.isString() && category.asString() == "fix";
+}
+
+// mod.json "parameters": how the add-ons list names the mod's parameters, as JSON (Patch::param_labels)
+std::string ParamLabels(const VirtualDir & mod)
+{
+    const JsonValue root = ModJson(mod);
+    if (!root.isObject() || !root["parameters"].isObject())
+    {
+        return {};
+    }
+    return JsonStyledWriter().write(root["parameters"]);
+}
+
+// Mods of the title (user/NXDB load folder and bundled) that are off until the user turns them on
+// (mod.json "enabled_by_default": false). A user mod of the same name overrides a bundled one.
+std::vector<std::string> ModsOffByDefault(uint64_t title_id, const FileSystemController & fs_controller)
 {
     std::vector<std::string> names;
-    const VirtualDir root = fs_controller.GetBundledModificationLoadRoot(title_id);
-    if (root == nullptr)
-    {
-        return names;
-    }
-    for (const VirtualDir & mod : root->GetSubdirectories())
+    std::vector<VirtualDir> user_dirs;
+    std::unordered_set<std::string> user_names;
+    AddUserModPatchDirs(title_id, fs_controller, user_dirs, user_names);
+    for (const VirtualDir & mod : user_dirs)
     {
         if (mod != nullptr && IsOffByDefault(mod))
         {
             names.push_back(mod->GetName());
         }
     }
-    if (names.empty())
+    const VirtualDir bundled = fs_controller.GetBundledModificationLoadRoot(title_id);
+    if (bundled != nullptr)
     {
-        return names;
+        for (const VirtualDir & mod : bundled->GetSubdirectories())
+        {
+            if (mod != nullptr && user_names.count(mod->GetName()) == 0 && IsOffByDefault(mod))
+            {
+                names.push_back(mod->GetName());
+            }
+        }
     }
-    // Only then walk the user's mod folders, which can be many
-    std::vector<VirtualDir> user_dirs;
-    std::unordered_set<std::string> user_names;
-    AddUserModPatchDirs(title_id, fs_controller, user_dirs, user_names);
-    names.erase(std::remove_if(names.begin(), names.end(), [&](const std::string & name) { return user_names.count(name) != 0; }), names.end());
     return names;
 }
 
@@ -324,7 +396,7 @@ std::vector<std::string> GetDisabledAddOns(uint64_t title_id, const FileSystemCo
 {
     std::vector<std::string> disabled = AddOnNames(loaderSettings.disabled_addons, title_id);
     const std::vector<std::string> & enabled = AddOnNames(loaderSettings.enabled_addons, title_id);
-    for (std::string & name : BundledModsOffByDefault(title_id, fs_controller))
+    for (std::string & name : ModsOffByDefault(title_id, fs_controller))
     {
         if (!Contains(enabled, name) && !Contains(disabled, name))
         {
@@ -336,8 +408,7 @@ std::vector<std::string> GetDisabledAddOns(uint64_t title_id, const FileSystemCo
 
 bool IsAddOnDisabled(uint64_t title_id, const FileSystemController & fs_controller, const std::string & name)
 {
-    // Answered from the settings unless the name is a bundled mod's, which may be off by default: "DLC", called by the
-    // game while it runs, never looks at the mod folders
+    // Answered from the settings unless a mod folder of that name declares "enabled_by_default": false.
     if (Contains(AddOnNames(loaderSettings.disabled_addons, title_id), name))
     {
         return true;
@@ -346,12 +417,48 @@ bool IsAddOnDisabled(uint64_t title_id, const FileSystemController & fs_controll
     {
         return false;
     }
-    const VirtualDir root = fs_controller.GetBundledModificationLoadRoot(title_id);
-    if (root == nullptr || root->GetSubdirectory(name) == nullptr)
+    if (const VirtualDir user_root = fs_controller.GetModificationLoadRoot(title_id); user_root != nullptr)
     {
-        return false;
+        if (const VirtualDir mod = user_root->GetSubdirectory(name); mod != nullptr)
+        {
+            return IsOffByDefault(mod);
+        }
     }
-    return Contains(BundledModsOffByDefault(title_id, fs_controller), name);
+    if (const VirtualDir bundled = fs_controller.GetBundledModificationLoadRoot(title_id); bundled != nullptr)
+    {
+        if (const VirtualDir mod = bundled->GetSubdirectory(name); mod != nullptr)
+        {
+            return IsOffByDefault(mod);
+        }
+    }
+    return false;
+}
+
+PatchSets::ParamValues GetAddOnParams(uint64_t title_id, const std::string & mod)
+{
+    PatchSets::ParamValues values;
+    const std::string prefix = mod + "/";
+    for (const std::string & entry : AddOnNames(loaderSettings.addon_params, title_id))
+    {
+        const size_t equals = entry.find('=', prefix.size());
+        if (entry.starts_with(prefix) && equals != std::string::npos)
+        {
+            values.emplace_back(entry.substr(prefix.size(), equals - prefix.size()), entry.substr(equals + 1));
+        }
+    }
+    return values;
+}
+
+void SetAddOnParam(uint64_t title_id, const std::string & mod, const std::string & param, const std::string & value)
+{
+    const std::string key = mod + "/" + param + "=";
+    std::vector<std::string> entries = AddOnNames(loaderSettings.addon_params, title_id);
+    entries.erase(std::remove_if(entries.begin(), entries.end(), [&](const std::string & entry) { return entry.starts_with(key); }), entries.end());
+    if (!value.empty())
+    {
+        entries.push_back(key + value);
+    }
+    SetLoaderAddOnParams(title_id, std::move(entries));
 }
 
 void SetDisabledAddOns(uint64_t title_id, const FileSystemController & fs_controller, std::vector<std::string> names)
@@ -359,7 +466,7 @@ void SetDisabledAddOns(uint64_t title_id, const FileSystemController & fs_contro
     // Only what differs from the default is kept: a bundled mod that is off by default is stored when turned on
     std::vector<std::string> disabled;
     std::vector<std::string> enabled;
-    const std::vector<std::string> off_by_default = BundledModsOffByDefault(title_id, fs_controller);
+    const std::vector<std::string> off_by_default = ModsOffByDefault(title_id, fs_controller);
     for (std::string & name : names)
     {
         if (!Contains(off_by_default, name))
@@ -656,10 +763,10 @@ bool PatchManager::HasNSOPatch(const BuildID & build_id_, std::string_view name)
     return !CollectPatches(patch_dirs, build_id).empty();
 }
 
-std::vector<VirtualFile> PatchManager::CollectPatchSetFiles() const
+std::vector<PatchSets::File> PatchManager::CollectPatchSetFiles() const
 {
     const std::vector<std::string> disabled = GetDisabledAddOns(title_id, fs_controller);
-    std::vector<VirtualFile> out;
+    std::vector<PatchSets::File> out;
     for (const VirtualDir & subdir : CollectModPatchDirs(title_id, fs_controller, false))
     {
         if (std::find(disabled.cbegin(), disabled.cend(), subdir->GetName()) != disabled.cend())
@@ -677,24 +784,66 @@ std::vector<VirtualFile> PatchManager::CollectPatchSetFiles() const
         {
             if (file->GetExtension() == "nxpatch")
             {
-                out.push_back(file);
+                out.push_back({.file = file, .mod = subdir->GetName(), .values = GetAddOnParams(title_id, subdir->GetName())});
             }
         }
     }
     return out;
 }
 
+std::vector<VirtualFile> PatchManager::CollectCheatFiles(const BuildID & build_id) const
+{
+    if (std::all_of(build_id.begin(), build_id.end(), [](u8 byte) { return byte == 0; }))
+    {
+        return {};
+    }
+    const std::string filename = Common::HexToString(std::span{build_id}.first<8>()) + ".txt";
+    const std::vector<std::string> disabled = GetDisabledAddOns(title_id, fs_controller);
+    std::vector<VirtualFile> files;
+    for (const VirtualDir & mod : CollectModPatchDirs(title_id, fs_controller, false))
+    {
+        if (std::find(disabled.begin(), disabled.end(), mod->GetName()) != disabled.end())
+        {
+            continue;
+        }
+        const VirtualDir directory = FindSubdirectoryCaseless(mod, "cheats");
+        if (directory == nullptr)
+        {
+            continue;
+        }
+        VirtualFile match;
+        for (const VirtualFile & file : directory->GetFiles())
+        {
+            if (EqualsIgnoreCase(file->GetName(), filename) &&
+                (match == nullptr || file->GetName() < match->GetName()))
+            {
+                match = file;
+            }
+        }
+        if (match != nullptr)
+        {
+            files.push_back(std::move(match));
+        }
+    }
+    return files;
+}
+
 std::string PatchManager::HashEnabledCodeMods() const
 {
     const std::vector<std::string> disabled = GetDisabledAddOns(title_id, fs_controller);
     std::vector<VirtualDir> code_dirs;
+    std::vector<PatchSets::ParamValues> code_values;
+    std::vector<ShaderCapture> code_captures;
     const auto add_mod = [&](const VirtualDir & mod) {
+        const ShaderCapture capture = ModShaderCapture(mod);
         for (const char * name : {"exefs", "cheats"})
         {
             const VirtualDir dir = FindSubdirectoryCaseless(mod, name);
             if (IsDirValidAndNonEmpty(dir))
             {
                 code_dirs.push_back(dir);
+                code_values.push_back(GetAddOnParams(title_id, mod->GetName()));
+                code_captures.push_back(capture);
             }
         }
     };
@@ -710,7 +859,7 @@ std::string PatchManager::HashEnabledCodeMods() const
     {
         add_mod(sdmc_mod_dir);
     }
-    return HashCodeMods(code_dirs, g_settings->GetBool(NXCpuSetting::NceEnabled));
+    return HashCodeMods(code_dirs, g_settings->GetBool(NXCpuSetting::NceEnabled), code_values, code_captures);
 }
 
 static void ApplyLayeredFS(VirtualFile & romfs, uint64_t title_id, LoaderContentRecordType type, const FileSystemController & fs_controller)
@@ -947,7 +1096,9 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
         std::string types;
         bool replaces_romfs = false;
 
+        std::vector<PatchSets::Param> patch_set_params;
         const auto exefs_dir = FindSubdirectoryCaseless(mod, "exefs");
+        std::string mod_versions;
         if (IsDirValidAndNonEmpty(exefs_dir))
         {
             bool ips = false;
@@ -965,6 +1116,11 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
                 else if (file->GetExtension() == "nxpatch")
                 {
                     patch_sets = true;
+                    if (patch_set_params.empty())
+                    {
+                        // Every file of a mod declares the same parameters, one per game version
+                        patch_set_params = PatchSets::FileParams(file);
+                    }
                     if (const std::string version = PatchSets::FileVersion(file); !version.empty())
                     {
                         AppendCommaIfNotEmpty(patch_set_versions, version);
@@ -991,6 +1147,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
             }
             if (patch_sets)
             {
+                mod_versions = patch_set_versions;
                 // The game versions its files name, e.g. "Patch sets 1.0.0, 1.4.3"
                 AppendCommaIfNotEmpty(types, patch_set_versions.empty() ? "Patch sets" : "Patch sets " + patch_set_versions);
             }
@@ -1005,7 +1162,8 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
             AppendCommaIfNotEmpty(types, "LayeredFS");
             replaces_romfs = true;
         }
-        if (IsDirValidAndNonEmpty(FindSubdirectoryCaseless(mod, "cheats")))
+        const bool has_cheats = IsDirValidAndNonEmpty(FindSubdirectoryCaseless(mod, "cheats"));
+        if (has_cheats)
         {
             AppendCommaIfNotEmpty(types, "Cheats");
         }
@@ -1017,13 +1175,49 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
 
         const bool mod_disabled =
             std::find(disabled.begin(), disabled.end(), mod->GetName()) != disabled.end();
-        out.push_back({.enabled = !mod_disabled,
-                       .name = mod->GetName(),
-                       .version = std::move(types),
-                       .type = PatchType::Mod,
-                       .program_id = title_id,
-                       .title_id = title_id,
-                       .replaces_romfs = replaces_romfs});
+        Patch patch{.enabled = !mod_disabled,
+                    .name = mod->GetName(),
+                    .version = std::move(types),
+                    .type = PatchType::Mod,
+                    .program_id = title_id,
+                    .title_id = title_id,
+                    .replaces_romfs = replaces_romfs};
+        patch.category = replaces_romfs ? "mod" : IsDirValidAndNonEmpty(exefs_dir) ? "patch" : has_cheats ? "cheat" : "mod";
+        patch.fix = IsFix(mod);
+        patch.keeps_shaders = ModShaderCapture(mod) == ShaderCapture::Keep;
+        patch.tags = ModList(mod, "tags");
+        patch.languages = ModList(mod, "languages");
+        if (replaces_romfs && IsTranslation(mod))
+        {
+            patch.category = "translation";
+        }
+        patch.versions = mod_versions;
+        if (IsDirValidAndNonEmpty(exefs_dir))
+        {
+            const PatchSets::ParamValues values = GetAddOnParams(title_id, mod->GetName());
+            for (const PatchSets::Param & param : patch_set_params)
+            {
+                std::string chosen = param.default_value;
+                for (const auto & [name, value] : values)
+                {
+                    if (name == param.name && std::find(param.values.begin(), param.values.end(), value) != param.values.end())
+                    {
+                        chosen = value;
+                    }
+                }
+                std::string list;
+                for (const std::string & value : param.values)
+                {
+                    list += (list.empty() ? "" : ",") + value;
+                }
+                patch.params += param.name + "=" + chosen + "|" + list + "|" + (param.live ? "1" : "0") + ";";
+            }
+            if (!patch.params.empty())
+            {
+                patch.param_labels = ParamLabels(mod);
+            }
+        }
+        out.push_back(std::move(patch));
     }
 
     // SDMC mod directory (RomFS LayeredFS)

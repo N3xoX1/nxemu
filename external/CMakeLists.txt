@@ -177,6 +177,34 @@ if(TARGET libzstd_static AND NOT TARGET zstd::zstd)
     add_library(zstd::zstd ALIAS libzstd_static)
 endif()
 
+# LZMA SDK 7z decoder (NXDB installs mods shipped as .7z)
+if(NOT TARGET lzma_7z)
+    set(_nxemu_lzma "${CMAKE_SOURCE_DIR}/external/lzma/C")
+    add_library(lzma_7z STATIC
+        ${_nxemu_lzma}/7zAlloc.c
+        ${_nxemu_lzma}/7zArcIn.c
+        ${_nxemu_lzma}/7zBuf.c
+        ${_nxemu_lzma}/7zCrc.c
+        ${_nxemu_lzma}/7zCrcOpt.c
+        ${_nxemu_lzma}/7zDec.c
+        ${_nxemu_lzma}/7zStream.c
+        ${_nxemu_lzma}/Bcj2.c
+        ${_nxemu_lzma}/Bra.c
+        ${_nxemu_lzma}/Bra86.c
+        ${_nxemu_lzma}/BraIA64.c
+        ${_nxemu_lzma}/CpuArch.c
+        ${_nxemu_lzma}/Delta.c
+        ${_nxemu_lzma}/Lzma2Dec.c
+        ${_nxemu_lzma}/LzmaDec.c
+        ${_nxemu_lzma}/Ppmd7.c
+        ${_nxemu_lzma}/Ppmd7Dec.c
+    )
+    target_compile_definitions(lzma_7z PRIVATE Z7_PPMD_SUPPORT)
+    target_include_directories(lzma_7z PUBLIC "${_nxemu_lzma}")
+    set_property(TARGET lzma_7z PROPERTY POSITION_INDEPENDENT_CODE ON)
+    unset(_nxemu_lzma)
+endif()
+
 # zlib + minizip (nxemu-loader firmware zip extraction)
 # The bundled zlib 1.3.1 CMake temporarily renames its source zconf.h during
 # out-of-source configuration. Restoring that file immediately makes quoted

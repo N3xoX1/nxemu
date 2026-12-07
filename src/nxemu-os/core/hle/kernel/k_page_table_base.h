@@ -532,6 +532,16 @@ public:
                               KMemoryAttribute attr);
     Result SetHeapSize(KProcessAddress* out, size_t size);
     Result SetMaxHeapSize(size_t size);
+    // Keeps a mapping and its permissions stable across a checked host write.
+    KScopedLightLock AcquireMappingLock() const {
+        return KScopedLightLock(m_general_lock);
+    }
+
+    bool QueryInfoLocked(KMemoryInfo& info, KProcessAddress address) const {
+        Svc::PageInfo page{};
+        return this->Contains(address, 1) && this->QueryInfoImpl(&info, &page, address).IsSuccess();
+    }
+
     Result QueryInfo(KMemoryInfo* out_info, Svc::PageInfo* out_page_info,
                      KProcessAddress addr) const;
     Result QueryPhysicalAddress(Svc::lp64::PhysicalMemoryInfo* out, KProcessAddress address) const;

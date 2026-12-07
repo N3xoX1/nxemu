@@ -304,7 +304,7 @@ struct VideoManager::Impl
                             }
                             LOG_INFO(Render, "Shader capture version: {}{} (context {})",
                                 VideoCommon::ShaderProfile::RecordedVersionLabel(content.provenance),
-                                modded ? " with ExeFS patches or cheats, not recorded" : "", content.context);
+                                modded ? " with a mod that changes shaders, not recorded" : "", content.context);
                         }
                         m_gpuCore->Renderer().ReadRasterizer()->LoadDiskResources(
                             program_id, stop_token, NotifyDiskCacheProgress,

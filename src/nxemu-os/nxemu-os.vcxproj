@@ -1051,6 +1051,9 @@
     <ClInclude Include="core\loader\nso.h" />
     <ClInclude Include="core\memory.h" />
     <ClInclude Include="core\memory\cheat_engine.h" />
+    <ClInclude Include="core\memory\cheat_code_journal.h" />
+    <ClInclude Include="core\memory\nce_cheat_instruction.h" />
+    <ClInclude Include="core\memory\cheat_text_parser.h" />
     <ClInclude Include="core\memory\dmnt_cheat_types.h" />
     <ClInclude Include="core\frame_step.h" />
     <ClInclude Include="core\perf_stats.h" />

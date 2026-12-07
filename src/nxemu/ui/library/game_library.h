@@ -53,6 +53,8 @@ public:
 
     void RequestDetails(ISystemModules & modules, const std::string & path);
     void RequestDetails(ISystemModules & modules, const std::string & path, uint64_t programId, std::vector<std::string> disabledAddOns);
+    // Stores the value chosen for a mod's parameter; a live one changes the running game at once
+    void SetAddOnParam(ISystemModules & modules, uint64_t programId, const std::string & mod, const std::string & param, const std::string & value);
     bool TakeDetails(GameDetails & details);
     void StopDetails();
 

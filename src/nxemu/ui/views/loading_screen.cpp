@@ -38,6 +38,7 @@ LoadingScreen::~LoadingScreen()
 
 void LoadingScreen::Reset()
 {
+    m_note.clear();
     for (const char * id : {"loading-logo", "loading-icon", "loading-banner"})
     {
         if (Rml::Element * image = m_panel->GetElementById(id))
@@ -58,6 +59,11 @@ void LoadingScreen::Reset()
     m_buildStart.reset();
     m_offerContinue = false;
     m_timeEstimate.Reset();
+    if (Rml::Element * button = m_panel->GetElementById("loading-continue"))
+    {
+        button->SetClass("shown", false);
+        button->SetClass("enabled", false);
+    }
     SetText("loading-hint", "");
     SetText("loading-eta", "");
 }
@@ -118,7 +124,7 @@ void LoadingScreen::Update()
     const int current = settings.GetInt(NXCoreSetting::DiskCacheLoadCurrent);
     const int total = settings.GetInt(NXCoreSetting::DiskCacheLoadTotal);
     const bool compiling = (stage == LoadStage::Shaders || stage == LoadStage::BuildProfile) && total > 0 && current < total;
-    SetText("loading-hint", settings.GetBool(NXCoreSetting::ShaderRecordingOff) ? Tr("Shaders are not recorded while mods or cheats are active.") : "");
+    SetText("loading-hint", settings.GetBool(NXCoreSetting::ShaderRecordingOff) ? Tr("Shaders are not recorded while a mod that changes the graphics is active.") : "");
     std::string remaining;
     std::optional<long long> secondsLeft;
     if (compiling)
@@ -169,6 +175,7 @@ void LoadingScreen::Update()
     m_canContinue = building && m_offerContinue && current >= continueAfter;
     if (Rml::Element * button = m_panel->GetElementById("loading-continue"))
     {
+        button->SetClass("shown", building || m_continueRequested);
         button->SetClass("enabled", m_canContinue && !m_continueRequested);
     }
     // Out of sight the button keeps its place, so the box does not move
@@ -208,7 +215,7 @@ void LoadingScreen::Update()
     }
     else
     {
-        SetStatus(Tr(kOpening));
+        SetStatus(m_note.empty() ? Tr(kOpening) : m_note);
         SetProgress(kIndeterminate);
     }
 }

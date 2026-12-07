@@ -210,11 +210,12 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
         constexpr u32 NativeCodeBranchRange = 128 * 1024 * 1024;
         const bool caves_reach_patch_section = static_cast<u64>(image_size - module_start) + FileSys::PatchSets::MaxCaveBytes +
                                                    2 * NativeCodePageSize <= NativeCodeBranchRange;
-        // The frame step (nxemu-os core/frame_step.h) writes the patch page
+        // The frame step (nxemu-os core/frame_step.h) writes the patch page: the frame step and the GPU list counts
         const FileSys::PatchSets::Support support{.page_written = true,
                                                   .native_code = native_code,
                                                   .native_svc = native_code && is_application && patch_collection && patch_index >= 0 && caves_reach_patch_section,
-                                                  .cave_alignment = native_code ? NativeCodePageSize : FileSys::PatchSets::PageSize};
+                                                  .cave_alignment = native_code ? NativeCodePageSize : FileSys::PatchSets::PageSize,
+                                                  .features = FileSys::PatchSets::FrameStep | FileSys::PatchSets::GpuListCounts};
         patch_sets.emplace(pm->CollectPatchSetFiles(), build_id_raw.substr(0, build_id_raw.find_last_not_of('0') + 1), nso_file.GetName(), support);
         if (load_into_process)
         {
@@ -411,6 +412,10 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     if (reads_patch_page)
     {
         operatingSystem.SetFrameStepAddress(load_base + patch_page);
+    }
+    if (patch_sets && is_application && !patch_sets->AppliedBindings().empty())
+    {
+        loader.ApplyPatchBindings(pm->GetTitleID(), patch_sets->AppliedBindings());
     }
     return load_base + image_size;
 }

@@ -24,6 +24,7 @@ constexpr f64 StepMinS = 1.0 / 240.0;
 constexpr f64 ReportS = 10.0;
 constexpr u32 GpuCompletedOffset = 16;
 constexpr u32 GpuSubmittedOffset = 20;
+constexpr u32 TicksOffset = 24;
 
 } // namespace
 
@@ -34,10 +35,13 @@ void FrameStep::Reset()
     m_pages.clear();
     // Not the GPU counts: a list submitted before the reset can still complete after it
     m_active.store(false, std::memory_order_relaxed);
+    m_present_rate.store(0, std::memory_order_relaxed);
+    m_page_values.clear();
     m_step = static_cast<f32>(StepFirstS);
     m_video_playing = false;
     m_has_last = false;
     m_count = m_next = 0;
+    m_ticks_rest = 0;
     m_report_frames = 0;
 }
 
@@ -54,7 +58,12 @@ void FrameStep::AddAddress(Memory::Memory & memory, u64 address)
         LOG_ERROR(Core, "Frame step: {:#x} is not mapped; nothing is written there", address);
         return;
     }
+    memory.Write32(address + TicksOffset, 1);
     m_addresses.push_back(address);
+    for (const auto & [offset, value] : m_page_values)
+    {
+        memory.Write32(address + offset, value);
+    }
     if (u8 * const page = memory.GetPointer(address))
     {
         m_pages.push_back(page);
@@ -65,6 +74,33 @@ void FrameStep::AddAddress(Memory::Memory & memory, u64 address)
     }
     m_active.store(true, std::memory_order_relaxed);
     LOG_INFO(Core, "Frame step at {:#x}", address);
+}
+
+void FrameStep::SetPresentRate(u32 hz)
+{
+    if (m_present_rate.exchange(hz, std::memory_order_relaxed) != hz)
+    {
+        LOG_INFO(Core, "Patch sets: present rate {}", hz != 0 ? fmt::format("{} Hz", hz) : std::string("60 Hz (the game's own)"));
+    }
+}
+
+void FrameStep::SetPageValue(Memory::Memory & memory, u32 offset, u32 value)
+{
+    std::scoped_lock lock{m_mutex};
+    const auto found = std::find_if(m_page_values.begin(), m_page_values.end(), [offset](const auto & entry) { return entry.first == offset; });
+    if (found != m_page_values.end())
+    {
+        found->second = value;
+    }
+    else
+    {
+        m_page_values.emplace_back(offset, value);
+    }
+    for (const u64 address : m_addresses)
+    {
+        memory.Write32(address + offset, value);
+    }
+    LOG_INFO(Core, "Patch sets: page +{:#x} = {}", offset, value);
 }
 
 bool FrameStep::Active() const
@@ -127,6 +163,17 @@ void FrameStep::OnPresent(Memory::Memory & memory, bool video_playing)
     }
     m_last = now;
     m_has_last = true;
+
+    // Whole 60 Hz ticks for this frame, the remainder carried to the next: a counter that adds them advances 60 times
+    // a second at any frame rate (1 then 2 in turn at 40 fps). The margin keeps a measured step a hair short of a
+    // whole number of ticks from giving 0 then 2.
+    m_ticks_rest += m_step * 60.0;
+    const u32 ticks = static_cast<u32>(m_ticks_rest + 0.01);
+    m_ticks_rest -= ticks;
+    for (const u64 address : m_addresses)
+    {
+        memory.Write32(address + TicksOffset, ticks);
+    }
 
     if (m_report_frames == 0)
     {

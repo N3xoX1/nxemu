@@ -33,6 +33,9 @@ public:
     void UnlockThread(IKernelThread * thread) override;
     void ClearInstructionCache() override;
     void InvalidateCacheRange(uint64_t addr, uint64_t size) override;
+#if defined(ARCHITECTURE_x86_64) || defined(_M_X64)
+    const void * InstructionCacheIdentity() const override;
+#endif
     const CpuDebugWatchpoint * HaltedWatchpoint() const override;
     void RewindBreakpointInstruction() override;
     void SetWatchpointArray(const CpuDebugWatchpoint * watchpoints, uint32_t count) override;

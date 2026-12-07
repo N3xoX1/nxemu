@@ -2376,8 +2376,8 @@ msgid "Opening the game..."
 msgstr "正在打开游戏..."
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Shaders are not recorded while mods or cheats are active."
-msgstr "启用 Mod 或作弊码时不会记录着色器。"
+msgid "Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "启用会改变画面的 Mod 时不会记录着色器。"
 
 #: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
@@ -4267,8 +4267,8 @@ msgid "These shaders cannot be exported: the game version they belong to is unkn
 msgstr "无法导出这些着色器：无法确定它们所属的游戏版本。"
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
-msgid "Nothing has been recorded for this game yet. Shaders are not recorded while mods or cheats are active."
-msgstr "此游戏尚未记录任何内容。启用 Mod 或作弊码时不会记录着色器。"
+msgid "Nothing has been recorded for this game yet. Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "此游戏尚未记录任何内容。启用会改变画面的 Mod 时不会记录着色器。"
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "Saved in %1"
@@ -4397,7 +4397,6 @@ msgstr "缩小滤镜"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Contrast (CAS)"
 msgstr "对比度 (CAS)"
-
 
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4734,3 +4733,32 @@ msgstr "不等待 GPU 就绘制，可能会绘制被遮挡的物体"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "可能提高移动 GPU 上的帧率，但会导致透明效果异常"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "金手指"
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "此游戏版本没有金手指"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "重新加载金手指文件"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "重新加载金手指"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "无法重新加载金手指文件。详情请查看日志。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "在状态栏中显示"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "全部启用 / 禁用"

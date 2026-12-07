@@ -2384,8 +2384,8 @@ msgid "Opening the game..."
 msgstr "A abrir o jogo..."
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Shaders are not recorded while mods or cheats are active."
-msgstr "Os shaders não são gravados enquanto houver modificações ou batotas ativas."
+msgid "Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "Os shaders não são gravados enquanto estiver ativa uma modificação que altera os gráficos."
 
 #: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
@@ -4284,8 +4284,8 @@ msgid "These shaders cannot be exported: the game version they belong to is unkn
 msgstr "Estes shaders não podem ser exportados: a versão do jogo a que pertencem é desconhecida."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
-msgid "Nothing has been recorded for this game yet. Shaders are not recorded while mods or cheats are active."
-msgstr "Ainda não foi gravado nada para este jogo. Os shaders não são gravados enquanto houver modificações ou batotas ativas."
+msgid "Nothing has been recorded for this game yet. Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "Ainda não foi gravado nada para este jogo. Os shaders não são gravados enquanto estiver ativa uma modificação que altera os gráficos."
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "Saved in %1"
@@ -4414,7 +4414,6 @@ msgstr "Filtro de redução"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Contrast (CAS)"
 msgstr "Contraste (CAS)"
-
 
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4751,3 +4750,32 @@ msgstr "Desenha sem esperar pela GPU, podendo desenhar objetos ocultos"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "Pode aumentar os FPS em GPU móveis, mas causar falhas na transparência"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "Batotas"
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "Não há batotas para esta versão do jogo"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "Recarregar ficheiros de batotas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "Recarregar batotas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "Não foi possível recarregar os ficheiros de batotas. Consulte o registo para mais detalhes."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "Mostrar na barra de estado"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Ativar / desativar todas"

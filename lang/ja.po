@@ -2376,8 +2376,8 @@ msgid "Opening the game..."
 msgstr "ゲームを開いています..."
 
 #: src/nxemu/ui/views/loading_screen.cpp
-msgid "Shaders are not recorded while mods or cheats are active."
-msgstr "改造やチートが有効な間は、シェーダーは記録されません。"
+msgid "Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "グラフィックを変更する改造が有効な間は、シェーダーは記録されません。"
 
 #: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
@@ -4267,8 +4267,8 @@ msgid "These shaders cannot be exported: the game version they belong to is unkn
 msgstr "これらのシェーダーはエクスポートできません。対応するゲームのバージョンが不明です。"
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
-msgid "Nothing has been recorded for this game yet. Shaders are not recorded while mods or cheats are active."
-msgstr "このゲームではまだ何も記録されていません。改造やチートが有効な間は、シェーダーは記録されません。"
+msgid "Nothing has been recorded for this game yet. Shaders are not recorded while a mod that changes the graphics is active."
+msgstr "このゲームではまだ何も記録されていません。グラフィックを変更する改造が有効な間は、シェーダーは記録されません。"
 
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "Saved in %1"
@@ -4397,7 +4397,6 @@ msgstr "縮小フィルター"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Contrast (CAS)"
 msgstr "コントラスト (CAS)"
-
 
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4734,3 +4733,32 @@ msgstr "GPU を待たずに描画するため、隠れたオブジェクトが�
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "モバイル GPU で FPS が上がる場合がありますが、透明表示が崩れることがあります"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "チート"
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "このゲームのバージョン用のチートはありません"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "チートファイルを再読み込み"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "チートを再読み込み"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "チートファイルを再読み込みできませんでした。詳しくはログを確認してください。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "ステータスバーに表示"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "すべて有効 / 無効にする"
