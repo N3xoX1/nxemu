@@ -24,12 +24,12 @@ void InitializeOutputVaryings(EmitContext& ctx) {
         if (!ctx.info.stores.Generic(index)) {
             continue;
         }
-        const auto& info_array{ctx.output_generics.at(index)};
-        const auto output_decorator{OutputVertexIndex(ctx)};
+        const std::array<GenericElementInfo, 4>& info_array{ctx.output_generics.at(index)};
+        const std::string_view output_decorator{OutputVertexIndex(ctx)};
         size_t element{};
         while (element < info_array.size()) {
-            const auto& info{info_array.at(element)};
-            const auto varying_name{fmt::format("{}{}", info.name, output_decorator)};
+            const GenericElementInfo& info{info_array.at(element)};
+            const std::string varying_name{fmt::format("{}{}", info.name, output_decorator)};
             switch (info.num_components) {
             case 1: {
                 const char value{element == 3 ? '1' : '0'};
@@ -42,7 +42,7 @@ void InitializeOutputVaryings(EmitContext& ctx) {
                     ctx.Add("{}=vec{}(0);", varying_name, info.num_components);
                 } else {
                     // last element is the w component, must be initialized to 1
-                    const auto zeros{info.num_components == 3 ? "0,0," : "0,"};
+                    const char* const zeros{info.num_components == 3 ? "0,0," : "0,"};
                     ctx.Add("{}=vec{}({}1);", varying_name, info.num_components, zeros);
                 }
                 break;
@@ -77,18 +77,18 @@ void EmitReference(EmitContext& ctx, const IR::Value& value) {
 
 void EmitPhiMove(EmitContext& ctx, const IR::Value& phi_value, const IR::Value& value) {
     IR::Inst& phi{*phi_value.InstRecursive()};
-    const auto phi_type{phi.Type()};
+    const IR::Type phi_type{phi.Type()};
     if (!phi.Definition<Id>().is_valid) {
         // The phi node wasn't forward defined
         ctx.var_alloc.PhiDefine(phi, phi_type);
     }
-    const auto phi_reg{ctx.var_alloc.Consume(IR::Value{&phi})};
-    const auto val_reg{ctx.var_alloc.Consume(value)};
+    const std::string phi_reg{ctx.var_alloc.Consume(IR::Value{&phi})};
+    const std::string val_reg{ctx.var_alloc.Consume(value)};
     if (phi_reg == val_reg) {
         return;
     }
     const bool needs_workaround{ctx.profile.has_gl_bool_ref_bug && phi_type == IR::Type::U1};
-    const auto suffix{needs_workaround ? "?true:false" : ""};
+    const char* const suffix{needs_workaround ? "?true:false" : ""};
     ctx.Add("{}={}{};", phi_reg, val_reg, suffix);
 }
 

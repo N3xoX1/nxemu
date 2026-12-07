@@ -66,7 +66,7 @@ void AlphaTest(EmitContext& ctx) {
     if (!ctx.runtime_info.alpha_test_func) {
         return;
     }
-    const auto comparison{*ctx.runtime_info.alpha_test_func};
+    const CompareFunction comparison{*ctx.runtime_info.alpha_test_func};
     if (comparison == CompareFunction::Always) {
         return;
     }
@@ -167,13 +167,13 @@ void EmitPrologue(EmitContext& ctx) {
         const Id one{ctx.Const(1.0f)};
         const Id default_vector{ctx.ConstantComposite(ctx.F32[4], zero, zero, zero, one)};
         ctx.OpStore(ctx.output_position, default_vector);
-        for (const auto& info : ctx.output_generics) {
+        for (const std::array<GenericElementInfo, 4>& info : ctx.output_generics) {
             if (info[0].num_components == 0) {
                 continue;
             }
             u32 element{0};
             while (element < 4) {
-                const auto& element_info{info[element]};
+                const GenericElementInfo& element_info{info[element]};
                 const u32 num{element_info.num_components};
                 const Id value{DefaultVarying(ctx, num, element, zero, one, default_vector)};
                 ctx.OpStore(element_info.id, value);

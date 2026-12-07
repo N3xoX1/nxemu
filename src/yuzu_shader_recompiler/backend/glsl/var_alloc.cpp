@@ -64,12 +64,12 @@ std::string FormatFloat(std::string_view value, IR::Type type) {
     }
     if (value.find_first_of('e') != std::string_view::npos) {
         // scientific notation
-        const auto cast{type == IR::Type::F32 ? "float" : "double"};
+        const char* const cast{type == IR::Type::F32 ? "float" : "double"};
         return fmt::format("{}({})", cast, value);
     }
     const bool needs_dot{value.find_first_of('.') == std::string_view::npos};
     const bool needs_suffix{!value.ends_with('f')};
-    const auto suffix{type == IR::Type::F32 ? "f" : "lf"};
+    const char* const suffix{type == IR::Type::F32 ? "f" : "lf"};
     return fmt::format("{}{}{}", value, needs_dot ? "." : "", needs_suffix ? suffix : "");
 }
 
@@ -94,7 +94,7 @@ std::string MakeImm(const IR::Value& value) {
 } // Anonymous namespace
 
 std::string VarAlloc::Representation(u32 index, GlslVarType type) const {
-    const auto prefix{TypePrefix(type)};
+    const std::string prefix{TypePrefix(type)};
     return fmt::format("{}{}", prefix, index);
 }
 
@@ -149,8 +149,8 @@ std::string VarAlloc::GetGlslType(IR::Type type) const {
 }
 
 Id VarAlloc::Alloc(GlslVarType type) {
-    auto& use_tracker{GetUseTracker(type)};
-    const auto num_vars{use_tracker.var_use.size()};
+    VarAlloc::UseTracker& use_tracker{GetUseTracker(type)};
+    const size_t num_vars{use_tracker.var_use.size()};
     for (size_t var = 0; var < num_vars; ++var) {
         if (use_tracker.var_use[var]) {
             continue;
@@ -177,7 +177,7 @@ void VarAlloc::Free(Id id) {
     if (id.is_valid == 0) {
         throw LogicError("Freeing invalid variable");
     }
-    auto& use_tracker{GetUseTracker(id.type)};
+    VarAlloc::UseTracker& use_tracker{GetUseTracker(id.type)};
     use_tracker.var_use[id.index] = false;
 }
 

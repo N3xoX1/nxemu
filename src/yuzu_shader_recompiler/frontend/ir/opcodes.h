@@ -65,7 +65,7 @@ constexpr OpcodeMeta META_TABLE[]{
 #undef OPCODE
 };
 constexpr size_t CalculateNumArgsOf(Opcode op) {
-    const auto& arg_types{META_TABLE[static_cast<size_t>(op)].arg_types};
+    const std::array<Type, 5>& arg_types{META_TABLE[static_cast<size_t>(op)].arg_types};
     return static_cast<size_t>(
         std::distance(arg_types.begin(), std::ranges::find(arg_types, Type::Void)));
 }
@@ -99,11 +99,11 @@ constexpr u8 NUM_ARGS[]{
 
 template <>
 struct fmt::formatter<Shader::IR::Opcode> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(const Shader::IR::Opcode& op, FormatContext& ctx) const {
+    typename FormatContext::iterator format(const Shader::IR::Opcode& op, FormatContext& ctx) const {
         return fmt::format_to(ctx.out(), "{}", Shader::IR::NameOf(op));
     }
 };

@@ -99,7 +99,7 @@ void EmitShuffleButterfly(EmitContext& ctx, IR::Inst& inst, ScalarU32 value, Sca
 
 void EmitFSwizzleAdd(EmitContext& ctx, IR::Inst& inst, ScalarF32 op_a, ScalarF32 op_b,
                      ScalarU32 swizzle) {
-    const auto ret{ctx.reg_alloc.Define(inst)};
+    const Register ret{ctx.reg_alloc.Define(inst)};
     ctx.Add("AND.U RC.z,{}.threadid,3;"
             "SHL.U RC.z,RC.z,1;"
             "SHR.U RC.z,{},RC.z;"

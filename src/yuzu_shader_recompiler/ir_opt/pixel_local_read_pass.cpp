@@ -116,30 +116,31 @@ bool IsScreenPositionCoordinate(const IR::Program& program, const IR::Value& coo
 }
 
 /// Integer coordinate of the fragment's own pixel, as ivec2(gl_FragCoord.xy)
+bool IsTexel(const IR::Value& value, IR::Attribute attribute) {
+    const IR::Inst* convert{InstOf(value, Opcode::ConvertS32F32)};
+    if (!convert) {
+        convert = InstOf(value, Opcode::ConvertU32F32);
+    }
+    if (!convert) {
+        return false;
+    }
+    // Pixel centers are at .5, so truncating and flooring both give the pixel
+    IR::Value coord{convert->Arg(0)};
+    if (const IR::Inst* const round{InstOf(coord, Opcode::FPFloor32)}) {
+        coord = round->Arg(0);
+    } else if (const IR::Inst* const trunc{InstOf(coord, Opcode::FPTrunc32)}) {
+        coord = trunc->Arg(0);
+    }
+    return IsGet(coord, attribute);
+}
+
 bool IsFragCoordTexel(const IR::Value& coords) {
     const IR::Inst* const vector{InstOf(coords, Opcode::CompositeConstructU32x2)};
     if (!vector) {
         return false;
     }
-    const auto is_texel{[](const IR::Value& value, IR::Attribute attribute) {
-        const IR::Inst* convert{InstOf(value, Opcode::ConvertS32F32)};
-        if (!convert) {
-            convert = InstOf(value, Opcode::ConvertU32F32);
-        }
-        if (!convert) {
-            return false;
-        }
-        // Pixel centers are at .5, so truncating and flooring both give the pixel
-        IR::Value coord{convert->Arg(0)};
-        if (const IR::Inst* const round{InstOf(coord, Opcode::FPFloor32)}) {
-            coord = round->Arg(0);
-        } else if (const IR::Inst* const trunc{InstOf(coord, Opcode::FPTrunc32)}) {
-            coord = trunc->Arg(0);
-        }
-        return IsGet(coord, attribute);
-    }};
-    return is_texel(vector->Arg(0), IR::Attribute::PositionX) &&
-           is_texel(vector->Arg(1), IR::Attribute::PositionY);
+    return IsTexel(vector->Arg(0), IR::Attribute::PositionX) &&
+           IsTexel(vector->Arg(1), IR::Attribute::PositionY);
 }
 
 bool IsZeroOrEmpty(const IR::Value& value) {
@@ -283,7 +284,7 @@ bool FindPixelLocalTextureReads(IR::Program& program, u32 screen_position_generi
     if (program.stage != Stage::Fragment) {
         return false;
     }
-    auto& descriptors{program.info.texture_descriptors};
+    TextureDescriptors& descriptors{program.info.texture_descriptors};
     std::vector<PixelLocalRead> reads(descriptors.size(), PixelLocalRead::None);
     std::vector<bool> rejected(descriptors.size(), false);
     for (IR::Block* const block : program.blocks) {
@@ -291,7 +292,7 @@ bool FindPixelLocalTextureReads(IR::Program& program, u32 screen_position_generi
             if (!IsTextureInst(inst.GetOpcode())) {
                 continue;
             }
-            const auto info{inst.Flags<IR::TextureInstInfo>()};
+            const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
             if (info.type == TextureType::Buffer) {
                 continue;
             }

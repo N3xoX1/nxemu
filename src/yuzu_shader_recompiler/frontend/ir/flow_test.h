@@ -51,11 +51,11 @@ enum class FlowTest : u64 {
 
 template <>
 struct fmt::formatter<Shader::IR::FlowTest> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(const Shader::IR::FlowTest& flow_test, FormatContext& ctx) const {
+    typename FormatContext::iterator format(const Shader::IR::FlowTest& flow_test, FormatContext& ctx) const {
         return fmt::format_to(ctx.out(), "{}", Shader::IR::NameOf(flow_test));
     }
 };

@@ -67,7 +67,7 @@ void VisitMark(IR::Block& block, IR::Inst& inst) {
             }
         }
         if (must_patch_outside) {
-            const auto it{IR::Block::InstructionList::s_iterator_to(inst)};
+            const IR::Block::iterator it{IR::Block::InstructionList::s_iterator_to(inst)};
             IR::IREmitter ir{block, IR::Block::InstructionList::s_iterator_to(inst)};
             const IR::F32 new_inst{&*block.PrependNewInst(it, inst)};
             const IR::F32 up_factor{ir.FPRecip(ir.ResolutionDownFactor())};
@@ -136,9 +136,9 @@ void PatchPointSize(IR::Block& block, IR::Inst& inst) {
 }
 
 void PatchImageQueryDimensions(IR::Block& block, IR::Inst& inst) {
-    const auto it{IR::Block::InstructionList::s_iterator_to(inst)};
+    const IR::Block::iterator it{IR::Block::InstructionList::s_iterator_to(inst)};
     IR::IREmitter ir{block, IR::Block::InstructionList::s_iterator_to(inst)};
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     const IR::U1 is_scaled{ir.IsTextureScaled(ir.Imm32(info.descriptor_index))};
     switch (info.type) {
     case TextureType::Color2D:
@@ -169,7 +169,7 @@ void ScaleIntegerComposite(IR::IREmitter& ir, IR::Inst& inst, const IR::U1& is_s
     if (composite.IsEmpty()) {
         return;
     }
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     const IR::U32 x{Scale(ir, is_scaled, IR::U32{ir.CompositeExtract(composite, 0)})};
     const IR::U32 y{Scale(ir, is_scaled, IR::U32{ir.CompositeExtract(composite, 1)})};
     switch (info.type) {
@@ -199,7 +199,7 @@ void ScaleIntegerOffsetComposite(IR::IREmitter& ir, IR::Inst& inst, const IR::U1
     if (composite.IsEmpty()) {
         return;
     }
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     const IR::U32 x{Scale(ir, is_scaled, IR::U32{ir.CompositeExtract(composite, 0)})};
     const IR::U32 y{Scale(ir, is_scaled, IR::U32{ir.CompositeExtract(composite, 1)})};
     switch (info.type) {
@@ -220,7 +220,7 @@ void ScaleIntegerOffsetComposite(IR::IREmitter& ir, IR::Inst& inst, const IR::U1
 }
 
 void SubScaleCoord(IR::IREmitter& ir, IR::Inst& inst, const IR::U1& is_scaled) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     const IR::Value coord{inst.Arg(1)};
     const IR::U32 coord_x{ir.CompositeExtract(coord, 0)};
     const IR::U32 coord_y{ir.CompositeExtract(coord, 1)};
@@ -250,7 +250,7 @@ void SubScaleCoord(IR::IREmitter& ir, IR::Inst& inst, const IR::U1& is_scaled) {
 
 void SubScaleImageFetch(IR::Block& block, IR::Inst& inst) {
     IR::IREmitter ir{block, IR::Block::InstructionList::s_iterator_to(inst)};
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     if (!IsTextureTypeRescalable(info.type)) {
         return;
     }
@@ -262,7 +262,7 @@ void SubScaleImageFetch(IR::Block& block, IR::Inst& inst) {
 
 void SubScaleImageRead(IR::Block& block, IR::Inst& inst) {
     IR::IREmitter ir{block, IR::Block::InstructionList::s_iterator_to(inst)};
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     if (!IsTextureTypeRescalable(info.type)) {
         return;
     }
@@ -272,7 +272,7 @@ void SubScaleImageRead(IR::Block& block, IR::Inst& inst) {
 
 void PatchImageFetch(IR::Block& block, IR::Inst& inst) {
     IR::IREmitter ir{block, IR::Block::InstructionList::s_iterator_to(inst)};
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     if (!IsTextureTypeRescalable(info.type)) {
         return;
     }
@@ -284,7 +284,7 @@ void PatchImageFetch(IR::Block& block, IR::Inst& inst) {
 
 void PatchImageRead(IR::Block& block, IR::Inst& inst) {
     IR::IREmitter ir{block, IR::Block::InstructionList::s_iterator_to(inst)};
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     if (!IsTextureTypeRescalable(info.type)) {
         return;
     }

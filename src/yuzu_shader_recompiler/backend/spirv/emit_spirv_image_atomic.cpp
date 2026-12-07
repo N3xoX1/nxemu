@@ -34,7 +34,7 @@ Id ImageAtomicU32(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id c
         // TODO: handle layers
         throw NotImplementedException("Image indexing");
     }
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     const Id image{Image(ctx, info)};
     if (info.type == TextureType::Buffer && ctx.profile.texel_buffer_size_view) {
         const ImageBufferDefinition def{ctx.image_buffers.at(info.descriptor_index)};

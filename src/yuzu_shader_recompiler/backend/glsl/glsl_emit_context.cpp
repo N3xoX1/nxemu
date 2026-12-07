@@ -328,7 +328,7 @@ EmitContext::EmitContext(IR::Program& program, Bindings& bindings, const Profile
         if (!info.loads.Generic(index) || !runtime_info.previous_stage_stores.Generic(index)) {
             continue;
         }
-        const auto qualifier{uses_geometry_passthrough ? "passthrough"
+        const std::string qualifier{uses_geometry_passthrough ? "passthrough"
                                                        : fmt::format("location={}", index)};
         header += fmt::format("layout({}){}in vec4 in_attr{}{};", qualifier,
                               InterpDecorator(info.interpolation[index]), index,
@@ -338,7 +338,7 @@ EmitContext::EmitContext(IR::Program& program, Bindings& bindings, const Profile
         if (!info.uses_patches[index]) {
             continue;
         }
-        const auto qualifier{stage == Stage::TessellationControl ? "out" : "in"};
+        const char* const qualifier{stage == Stage::TessellationControl ? "out" : "in"};
         header += fmt::format("layout(location={})patch {} vec4 patch{};", index, qualifier, index);
     }
     if (stage == Stage::Fragment) {
@@ -430,8 +430,8 @@ void EmitContext::DefineConstantBuffers(Bindings& bindings) {
     if (info.constant_buffer_descriptors.empty()) {
         return;
     }
-    for (const auto& desc : info.constant_buffer_descriptors) {
-        const auto cbuf_type{profile.has_gl_cbuf_ftou_bug ? "uvec4" : "vec4"};
+    for (const ConstantBufferDescriptor& desc : info.constant_buffer_descriptors) {
+        const char* const cbuf_type{profile.has_gl_cbuf_ftou_bug ? "uvec4" : "vec4"};
         const u32 cbuf_used_size{Common::DivCeil(info.constant_buffer_used_sizes[desc.index], 16U)};
         const u32 cbuf_binding_size{info.uses_global_memory ? 0x1000U : cbuf_used_size};
         header += fmt::format("layout(std140,binding={}) uniform {}_cbuf_{}{{{} {}_cbuf{}[{}];}};",
@@ -451,7 +451,7 @@ void EmitContext::DefineConstantBufferIndirect() {
               "switch(binding){"
               "default:";
 
-    for (const auto& desc : info.constant_buffer_descriptors) {
+    for (const ConstantBufferDescriptor& desc : info.constant_buffer_descriptors) {
         header +=
             fmt::format("case {}:return {}_cbuf{}[offset];", desc.index, stage_name, desc.index);
     }
@@ -464,7 +464,7 @@ void EmitContext::DefineStorageBuffers(Bindings& bindings) {
         return;
     }
     u32 index{};
-    for (const auto& desc : info.storage_buffers_descriptors) {
+    for (const StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         header += fmt::format("layout(std430,binding={}) buffer {}_ssbo_{}{{uint {}_ssbo{}[];}};",
                               bindings.storage_buffer, stage_name, bindings.storage_buffer,
                               stage_name, index);
@@ -499,7 +499,7 @@ void EmitContext::DefineGenericOutput(size_t index, u32 invocations) {
         if (num_components < 4 || element > 0) {
             name += fmt::format("_{}", swizzle.substr(element, num_components));
         }
-        const auto type{num_components == 1 ? "float" : fmt::format("vec{}", num_components)};
+        const std::string type{num_components == 1 ? "float" : fmt::format("vec{}", num_components)};
         definition += fmt::format(")out {} {}{};", type, name, OutputDecorator(stage, invocations));
         header += definition;
 
@@ -562,13 +562,13 @@ void EmitContext::DefineHelperFunctions() {
     }
     if (info.loads_indexed_attributes) {
         const bool is_array{stage == Stage::Geometry};
-        const auto vertex_arg{is_array ? ",uint vertex" : ""};
+        const char* const vertex_arg{is_array ? ",uint vertex" : ""};
         std::string func{
             fmt::format("float IndexedAttrLoad(int offset{}){{int base_index=offset>>2;uint "
                         "masked_index=uint(base_index)&3u;switch(base_index>>2){{",
                         vertex_arg)};
         if (info.loads.AnyComponent(IR::Attribute::PositionX)) {
-            const auto position_idx{is_array ? "gl_in[vertex]." : ""};
+            const char* const position_idx{is_array ? "gl_in[vertex]." : ""};
             func += fmt::format("case {}:return {}{}[masked_index];",
                                 static_cast<u32>(IR::Attribute::PositionX) >> 2, position_idx,
                                 position_name);
@@ -578,7 +578,7 @@ void EmitContext::DefineHelperFunctions() {
             if (!info.loads.Generic(index)) {
                 continue;
             }
-            const auto vertex_idx{is_array ? "[vertex]" : ""};
+            const char* const vertex_idx{is_array ? "[vertex]" : ""};
             func += fmt::format("case {}:return in_attr{}{}[masked_index];",
                                 base_attribute_value + index, index, vertex_idx);
         }
@@ -592,32 +592,32 @@ void EmitContext::DefineHelperFunctions() {
 
 std::string EmitContext::DefineGlobalMemoryFunctions() {
     const auto define_body{[&](std::string& func, size_t index, std::string_view return_statement) {
-        const auto& ssbo{info.storage_buffers_descriptors[index]};
+        const StorageBufferDescriptor& ssbo{info.storage_buffers_descriptors[index]};
         const u32 size_cbuf_offset{ssbo.cbuf_offset + 8};
-        const auto ssbo_addr{fmt::format("ssbo_addr{}", index)};
-        const auto cbuf{fmt::format("{}_cbuf{}", stage_name, ssbo.cbuf_index)};
+        const std::string ssbo_addr{fmt::format("ssbo_addr{}", index)};
+        const std::string cbuf{fmt::format("{}_cbuf{}", stage_name, ssbo.cbuf_index)};
         std::array<std::string, 2> addr_xy;
         std::array<std::string, 2> size_xy;
         for (size_t i = 0; i < addr_xy.size(); ++i) {
-            const auto addr_loc{ssbo.cbuf_offset + 4 * i};
-            const auto size_loc{size_cbuf_offset + 4 * i};
+            const size_t addr_loc{ssbo.cbuf_offset + 4 * i};
+            const size_t size_loc{size_cbuf_offset + 4 * i};
             addr_xy[i] = fmt::format("ftou({}[{}].{})", cbuf, addr_loc / 16, Swizzle(addr_loc));
             size_xy[i] = fmt::format("ftou({}[{}].{})", cbuf, size_loc / 16, Swizzle(size_loc));
         }
         const u32 ssbo_align_mask{~(static_cast<u32>(profile.min_ssbo_alignment) - 1U)};
-        const auto aligned_low_addr{fmt::format("{}&{}", addr_xy[0], ssbo_align_mask)};
-        const auto aligned_addr{fmt::format("uvec2({},{})", aligned_low_addr, addr_xy[1])};
-        const auto addr_pack{fmt::format("packUint2x32({})", aligned_addr)};
-        const auto addr_statement{fmt::format("uint64_t {}={};", ssbo_addr, addr_pack)};
+        const std::string aligned_low_addr{fmt::format("{}&{}", addr_xy[0], ssbo_align_mask)};
+        const std::string aligned_addr{fmt::format("uvec2({},{})", aligned_low_addr, addr_xy[1])};
+        const std::string addr_pack{fmt::format("packUint2x32({})", aligned_addr)};
+        const std::string addr_statement{fmt::format("uint64_t {}={};", ssbo_addr, addr_pack)};
         func += addr_statement;
 
-        const auto size_vec{fmt::format("uvec2({},{})", size_xy[0], size_xy[1])};
-        const auto comp_lhs{fmt::format("(addr>={})", ssbo_addr)};
-        const auto comp_rhs{fmt::format("(addr<({}+uint64_t({})))", ssbo_addr, size_vec)};
-        const auto comparison{fmt::format("if({}&&{}){{", comp_lhs, comp_rhs)};
+        const std::string size_vec{fmt::format("uvec2({},{})", size_xy[0], size_xy[1])};
+        const std::string comp_lhs{fmt::format("(addr>={})", ssbo_addr)};
+        const std::string comp_rhs{fmt::format("(addr<({}+uint64_t({})))", ssbo_addr, size_vec)};
+        const std::string comparison{fmt::format("if({}&&{}){{", comp_lhs, comp_rhs)};
         func += comparison;
 
-        const auto ssbo_name{fmt::format("{}_ssbo{}", stage_name, index)};
+        const std::string ssbo_name{fmt::format("{}_ssbo{}", stage_name, index)};
         func += fmt::format(fmt::runtime(return_statement), ssbo_name, ssbo_addr);
     }};
     std::string write_func{"void WriteGlobal32(uint64_t addr,uint data){"};
@@ -656,22 +656,22 @@ std::string EmitContext::DefineGlobalMemoryFunctions() {
 
 void EmitContext::SetupImages(Bindings& bindings) {
     image_buffers.reserve(info.image_buffer_descriptors.size());
-    for (const auto& desc : info.image_buffer_descriptors) {
+    for (const ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
         image_buffers.push_back({bindings.image, desc.count});
-        const auto format{ImageFormatString(desc.format)};
-        const auto qualifier{ImageAccessQualifier(desc.is_written, desc.is_read)};
-        const auto array_decorator{desc.count > 1 ? fmt::format("[{}]", desc.count) : ""};
+        const std::string_view format{ImageFormatString(desc.format)};
+        const std::string_view qualifier{ImageAccessQualifier(desc.is_written, desc.is_read)};
+        const std::string array_decorator{desc.count > 1 ? fmt::format("[{}]", desc.count) : ""};
         header += fmt::format("layout(binding={}{}) uniform {}uimageBuffer img{}{};",
                               bindings.image, format, qualifier, bindings.image, array_decorator);
         bindings.image += desc.count;
     }
     images.reserve(info.image_descriptors.size());
-    for (const auto& desc : info.image_descriptors) {
+    for (const ImageDescriptor& desc : info.image_descriptors) {
         images.push_back({bindings.image, desc.count});
-        const auto format{ImageFormatString(desc.format)};
-        const auto image_type{ImageType(desc.type)};
-        const auto qualifier{ImageAccessQualifier(desc.is_written, desc.is_read)};
-        const auto array_decorator{desc.count > 1 ? fmt::format("[{}]", desc.count) : ""};
+        const std::string_view format{ImageFormatString(desc.format)};
+        const std::string_view image_type{ImageType(desc.type)};
+        const std::string_view qualifier{ImageAccessQualifier(desc.is_written, desc.is_read)};
+        const std::string array_decorator{desc.count > 1 ? fmt::format("[{}]", desc.count) : ""};
         header += fmt::format("layout(binding={}{})uniform {}{} img{}{};", bindings.image, format,
                               qualifier, image_type, bindings.image, array_decorator);
         bindings.image += desc.count;
@@ -680,20 +680,20 @@ void EmitContext::SetupImages(Bindings& bindings) {
 
 void EmitContext::SetupTextures(Bindings& bindings) {
     texture_buffers.reserve(info.texture_buffer_descriptors.size());
-    for (const auto& desc : info.texture_buffer_descriptors) {
+    for (const TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
         texture_buffers.push_back({bindings.texture, desc.count});
-        const auto sampler_type{ColorSamplerType(TextureType::Buffer)};
-        const auto array_decorator{desc.count > 1 ? fmt::format("[{}]", desc.count) : ""};
+        const std::string_view sampler_type{ColorSamplerType(TextureType::Buffer)};
+        const std::string array_decorator{desc.count > 1 ? fmt::format("[{}]", desc.count) : ""};
         header += fmt::format("layout(binding={}) uniform {} tex{}{};", bindings.texture,
                               sampler_type, bindings.texture, array_decorator);
         bindings.texture += desc.count;
     }
     textures.reserve(info.texture_descriptors.size());
-    for (const auto& desc : info.texture_descriptors) {
+    for (const TextureDescriptor& desc : info.texture_descriptors) {
         textures.push_back({bindings.texture, desc.count});
-        const auto sampler_type{desc.is_depth ? DepthSamplerType(desc.type)
+        const std::string_view sampler_type{desc.is_depth ? DepthSamplerType(desc.type)
                                               : ColorSamplerType(desc.type, desc.is_multisample)};
-        const auto array_decorator{desc.count > 1 ? fmt::format("[{}]", desc.count) : ""};
+        const std::string array_decorator{desc.count > 1 ? fmt::format("[{}]", desc.count) : ""};
         header += fmt::format("layout(binding={}) uniform {} tex{}{};", bindings.texture,
                               sampler_type, bindings.texture, array_decorator);
         bindings.texture += desc.count;

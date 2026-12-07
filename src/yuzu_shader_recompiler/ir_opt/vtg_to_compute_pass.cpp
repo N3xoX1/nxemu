@@ -40,7 +40,7 @@ public:
     }
 
     IR::U32 LoadStorage(u32 binding, const IR::U32& byte_offset) {
-        const auto it{block->PrependNewInst(point, IR::Opcode::LoadStorage32,
+        const IR::Block::iterator it{block->PrependNewInst(point, IR::Opcode::LoadStorage32,
                                             {IR::Value{binding}, IR::Value{byte_offset}})};
         return IR::U32{IR::Value{&*it}};
     }

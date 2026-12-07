@@ -352,7 +352,7 @@ void Inst::Invalidate() {
 
 void Inst::ClearArgs() {
     if (op == Opcode::Phi) {
-        for (auto& pair : phi_args) {
+        for (std::pair<Block *, Value>& pair : phi_args) {
             IR::Value& value{pair.second};
             if (!value.IsImmediate()) {
                 UndoUse(value);
@@ -360,7 +360,7 @@ void Inst::ClearArgs() {
         }
         phi_args.clear();
     } else {
-        for (auto& value : args) {
+        for (Value& value : args) {
             if (!value.IsImmediate()) {
                 UndoUse(value);
             }

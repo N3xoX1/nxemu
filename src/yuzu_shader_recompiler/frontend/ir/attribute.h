@@ -246,11 +246,11 @@ constexpr size_t NUM_FIXEDFNCTEXTURE = 10;
 
 template <>
 struct fmt::formatter<Shader::IR::Attribute> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(const Shader::IR::Attribute& attribute, FormatContext& ctx) const {
+    typename FormatContext::iterator format(const Shader::IR::Attribute& attribute, FormatContext& ctx) const {
         return fmt::format_to(ctx.out(), "{}", Shader::IR::NameOf(attribute));
     }
 };

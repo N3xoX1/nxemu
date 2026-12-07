@@ -9,8 +9,8 @@ namespace Shader::Backend::GLASM {
 namespace {
 void BitwiseLogicalOp(EmitContext& ctx, IR::Inst& inst, ScalarS32 a, ScalarS32 b,
                       std::string_view lop) {
-    const auto zero = inst.GetAssociatedPseudoOperation(IR::Opcode::GetZeroFromOp);
-    const auto sign = inst.GetAssociatedPseudoOperation(IR::Opcode::GetSignFromOp);
+    IR::Inst* const zero = inst.GetAssociatedPseudoOperation(IR::Opcode::GetZeroFromOp);
+    IR::Inst* const sign = inst.GetAssociatedPseudoOperation(IR::Opcode::GetSignFromOp);
     if (zero) {
         zero->Invalidate();
     }
@@ -20,7 +20,7 @@ void BitwiseLogicalOp(EmitContext& ctx, IR::Inst& inst, ScalarS32 a, ScalarS32 b
     if (zero || sign) {
         ctx.reg_alloc.InvalidateConditionCodes();
     }
-    const auto ret{ctx.reg_alloc.Define(inst)};
+    const Register ret{ctx.reg_alloc.Define(inst)};
     ctx.Add("{}.S {}.x,{},{};", lop, ret, a, b);
     if (zero) {
         ctx.Add("SEQ.S {},{},0;", *zero, ret);
@@ -48,7 +48,7 @@ void EmitIAdd32(EmitContext& ctx, IR::Inst& inst, ScalarS32 a, ScalarS32 b) {
     if (cc) {
         ctx.reg_alloc.InvalidateConditionCodes();
     }
-    const auto ret{ctx.reg_alloc.Define(inst)};
+    const Register ret{ctx.reg_alloc.Define(inst)};
     ctx.Add("ADD.S{} {}.x,{},{};", cc_mod, ret, a, b);
     if (!cc) {
         return;
@@ -58,7 +58,7 @@ void EmitIAdd32(EmitContext& ctx, IR::Inst& inst, ScalarS32 a, ScalarS32 b) {
         if (!flags[flag_index]) {
             continue;
         }
-        const auto flag_ret{ctx.reg_alloc.Define(*flags[flag_index])};
+        const Register flag_ret{ctx.reg_alloc.Define(*flags[flag_index])};
         if (flag_index == 0) {
             ctx.Add("SEQ.S {}.x,{}.x,0;", flag_ret, ret);
         } else {
@@ -180,8 +180,8 @@ void EmitBitFieldSExtract(EmitContext& ctx, IR::Inst& inst, ScalarS32 base, Scal
 
 void EmitBitFieldUExtract(EmitContext& ctx, IR::Inst& inst, ScalarU32 base, ScalarU32 offset,
                           ScalarU32 count) {
-    const auto zero = inst.GetAssociatedPseudoOperation(IR::Opcode::GetZeroFromOp);
-    const auto sign = inst.GetAssociatedPseudoOperation(IR::Opcode::GetSignFromOp);
+    IR::Inst* const zero = inst.GetAssociatedPseudoOperation(IR::Opcode::GetZeroFromOp);
+    IR::Inst* const sign = inst.GetAssociatedPseudoOperation(IR::Opcode::GetSignFromOp);
     if (zero) {
         zero->Invalidate();
     }

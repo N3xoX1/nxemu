@@ -5,6 +5,7 @@
 
 #include <array>
 #include <bitset>
+#include <compare>
 #include <map>
 #include <vector>
 
@@ -174,7 +175,7 @@ struct ConstantBufferDescriptor {
     u32 index;
     u32 count;
 
-    auto operator<=>(const ConstantBufferDescriptor&) const = default;
+    std::strong_ordering operator<=>(const ConstantBufferDescriptor&) const = default;
 };
 
 struct StorageBufferDescriptor {
@@ -185,7 +186,7 @@ struct StorageBufferDescriptor {
     // Only global stores whose address is unknown at compile time may write it
     bool untracked_writes_only;
 
-    auto operator<=>(const StorageBufferDescriptor&) const = default;
+    std::strong_ordering operator<=>(const StorageBufferDescriptor&) const = default;
 };
 
 struct TextureHandleTerm {
@@ -194,7 +195,7 @@ struct TextureHandleTerm {
     u32 shift_left{};
     u32 mask{~0U};
 
-    auto operator<=>(const TextureHandleTerm&) const = default;
+    std::strong_ordering operator<=>(const TextureHandleTerm&) const = default;
 };
 
 struct TextureHandleSource {
@@ -213,7 +214,7 @@ struct TextureHandleSource {
     /// Additional constant-buffer words ORed into the handle beyond primary and secondary.
     std::vector<TextureHandleTerm> extra_terms;
 
-    auto operator<=>(const TextureHandleSource&) const = default;
+    std::strong_ordering operator<=>(const TextureHandleSource&) const = default;
 };
 
 struct TextureBufferDescriptor {
@@ -235,7 +236,7 @@ struct TextureBufferDescriptor {
     /// Compact alternatives for a handle selected by a Phi or Select.
     std::vector<TextureHandleSource> sources;
 
-    auto operator<=>(const TextureBufferDescriptor&) const = default;
+    std::strong_ordering operator<=>(const TextureBufferDescriptor&) const = default;
 };
 using TextureBufferDescriptors = boost::container::small_vector<TextureBufferDescriptor, 6>;
 
@@ -249,7 +250,7 @@ struct ImageBufferDescriptor {
     u32 count;
     u32 stride; ///< Byte stride of the handle field
 
-    auto operator<=>(const ImageBufferDescriptor&) const = default;
+    std::strong_ordering operator<=>(const ImageBufferDescriptor&) const = default;
 };
 using ImageBufferDescriptors = boost::container::small_vector<ImageBufferDescriptor, 2>;
 
@@ -291,7 +292,7 @@ struct TextureDescriptor {
     /// shader only queries it. Pipelines are not keyed on it, so a later binding may differ.
     bool samples_from_binding{};
 
-    auto operator<=>(const TextureDescriptor&) const = default;
+    std::strong_ordering operator<=>(const TextureDescriptor&) const = default;
 };
 using TextureDescriptors = boost::container::small_vector<TextureDescriptor, 12>;
 
@@ -308,7 +309,7 @@ struct ImageDescriptor {
     bool is_direct;
     bool is_signed{};
 
-    auto operator<=>(const ImageDescriptor&) const = default;
+    std::strong_ordering operator<=>(const ImageDescriptor&) const = default;
 };
 using ImageDescriptors = boost::container::small_vector<ImageDescriptor, 4>;
 

@@ -61,14 +61,14 @@ constexpr std::array UNORDERED_ENCODINGS{
 #undef INST
 };
 
-constexpr auto SortedEncodings() {
+constexpr std::array<InstEncoding, UNORDERED_ENCODINGS.size()> SortedEncodings() {
     std::array encodings{UNORDERED_ENCODINGS};
     std::ranges::sort(encodings, [](const InstEncoding& lhs, const InstEncoding& rhs) {
         return std::popcount(lhs.mask_value.mask) > std::popcount(rhs.mask_value.mask);
     });
     return encodings;
 }
-constexpr auto ENCODINGS{SortedEncodings()};
+constexpr std::array<InstEncoding, UNORDERED_ENCODINGS.size()> ENCODINGS{SortedEncodings()};
 
 constexpr int WidestLeftBits() {
     int bits{64};
@@ -107,10 +107,10 @@ struct InstInfo {
     Opcode opcode;
 };
 
-constexpr auto MakeFastLookupTableIndex(size_t index) {
+constexpr std::array<InstInfo, 2> MakeFastLookupTableIndex(size_t index) {
     std::array<InstInfo, 2> encodings{};
     size_t element{};
-    for (const auto& encoding : ENCODINGS) {
+    for (const InstEncoding& encoding : ENCODINGS) {
         const size_t mask{ToFastLookupIndex(encoding.mask_value.mask)};
         const size_t value{ToFastLookupIndex(encoding.mask_value.value)};
         if ((index & mask) == value) {
@@ -125,19 +125,19 @@ constexpr auto MakeFastLookupTableIndex(size_t index) {
     return encodings;
 }
 
-/*constexpr*/ auto MakeFastLookupTable() {
-    auto encodings{std::make_unique<std::array<std::array<InstInfo, 2>, FAST_LOOKUP_SIZE>>()};
+/*constexpr*/ std::unique_ptr<std::array<std::array<InstInfo, 2>, FAST_LOOKUP_SIZE>> MakeFastLookupTable() {
+    std::unique_ptr<std::array<std::array<InstInfo, 2>, FAST_LOOKUP_SIZE>> encodings{std::make_unique<std::array<std::array<InstInfo, 2>, FAST_LOOKUP_SIZE>>()};
     for (size_t index = 0; index < FAST_LOOKUP_SIZE; ++index) {
         (*encodings)[index] = MakeFastLookupTableIndex(index);
     }
     return encodings;
 }
-const auto FAST_LOOKUP_TABLE{MakeFastLookupTable()};
+const std::unique_ptr<std::array<std::array<InstInfo, 2>, FAST_LOOKUP_SIZE>> FAST_LOOKUP_TABLE{MakeFastLookupTable()};
 } // Anonymous namespace
 
 Opcode Decode(u64 insn) {
-    const auto& table{(*FAST_LOOKUP_TABLE)[ToFastLookupIndex(insn)]};
-    const auto it{std::ranges::find_if(
+    const std::array<InstInfo, 2>& table{(*FAST_LOOKUP_TABLE)[ToFastLookupIndex(insn)]};
+    const std::array<InstInfo, 2>::const_iterator it{std::ranges::find_if(
         table, [insn](const InstInfo& info) { return (insn & info.Mask()) == info.Value(); })};
     if (it == table.end()) {
         throw NotImplementedException("Instruction 0x{:016x} is unknown / unimplemented", insn);

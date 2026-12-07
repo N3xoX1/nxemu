@@ -67,7 +67,7 @@ public:
         }
     }
 
-    auto Extract() {
+    std::conditional_t<scalar, ScalarRegister, Register> Extract() {
         if (inst) {
             reg_alloc.Unref(*inst);
         } else {
@@ -180,7 +180,7 @@ void PrecolorInst(IR::Inst& phi) {
     const size_t num_args{phi.NumArgs()};
     for (size_t i = 0; i < num_args; ++i) {
         IR::Block& phi_block{*phi.PhiBlock(i)};
-        auto it{std::find_if_not(phi_block.rbegin(), phi_block.rend(), IsReference).base()};
+        IR::Block::iterator it{std::find_if_not(phi_block.rbegin(), phi_block.rend(), IsReference).base()};
         IR::IREmitter ir{phi_block, it};
         const IR::Value arg{phi.Arg(i)};
         if (arg.IsImmediate()) {

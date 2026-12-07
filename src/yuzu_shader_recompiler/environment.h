@@ -42,7 +42,7 @@ public:
                        << source.secondary_shift_left) &
                       source.secondary_mask;
         }
-        for (const auto& term : source.extra_terms) {
+        for (const TextureHandleTerm& term : source.extra_terms) {
             handle |= (ReadCbufValue(term.cbuf_index, term.cbuf_offset) << term.shift_left) &
                       term.mask;
         }

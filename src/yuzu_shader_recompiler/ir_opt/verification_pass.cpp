@@ -12,7 +12,7 @@
 namespace Shader::Optimization {
 
 static void ValidateTypes(const IR::Program& program) {
-    for (const auto& block : program.blocks) {
+    for (IR::Block* const block : program.blocks) {
         for (const IR::Inst& inst : *block) {
             if (inst.GetOpcode() == IR::Opcode::Phi) {
                 // Skip validation on phi nodes
@@ -32,7 +32,7 @@ static void ValidateTypes(const IR::Program& program) {
 
 static void ValidateUses(const IR::Program& program) {
     std::map<IR::Inst*, int> actual_uses;
-    for (const auto& block : program.blocks) {
+    for (IR::Block* const block : program.blocks) {
         for (const IR::Inst& inst : *block) {
             const size_t num_args{inst.NumArgs()};
             for (size_t i = 0; i < num_args; ++i) {

@@ -43,11 +43,11 @@ void LayerPass(IR::Program& program, const HostTranslateInfo& host_info) {
         return;
     }
 
-    const auto end{program.post_order_blocks.end()};
-    const auto layer_attribute = EmulatedLayerAttribute(program.info.stores);
+    const IR::BlockList::iterator end{program.post_order_blocks.end()};
+    const IR::Attribute layer_attribute = EmulatedLayerAttribute(program.info.stores);
     bool requires_layer_emulation = false;
 
-    for (auto block = program.post_order_blocks.begin(); block != end; ++block) {
+    for (IR::BlockList::iterator block = program.post_order_blocks.begin(); block != end; ++block) {
         for (IR::Inst& inst : (*block)->Instructions()) {
             if (inst.GetOpcode() == IR::Opcode::SetAttribute &&
                 inst.Arg(0).Attribute() == IR::Attribute::Layer) {

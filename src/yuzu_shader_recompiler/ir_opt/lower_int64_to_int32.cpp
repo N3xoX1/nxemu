@@ -227,8 +227,8 @@ void Lower(IR::Block& block, IR::Inst& inst) {
 } // Anonymous namespace
 
 void LowerInt64ToInt32(IR::Program& program) {
-    const auto end{program.post_order_blocks.rend()};
-    for (auto it = program.post_order_blocks.rbegin(); it != end; ++it) {
+    const IR::BlockList::reverse_iterator end{program.post_order_blocks.rend()};
+    for (IR::BlockList::reverse_iterator it = program.post_order_blocks.rbegin(); it != end; ++it) {
         IR::Block* const block{*it};
         for (IR::Inst& inst : block->Instructions()) {
             Lower(*block, inst);

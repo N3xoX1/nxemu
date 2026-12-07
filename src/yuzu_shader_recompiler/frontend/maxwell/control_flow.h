@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <compare>
 #include <optional>
 #include <span>
 #include <string>
@@ -44,7 +45,7 @@ enum class Token {
 };
 
 struct StackEntry {
-    auto operator<=>(const StackEntry&) const noexcept = default;
+    std::strong_ordering operator<=>(const StackEntry&) const noexcept = default;
 
     Token token;
     Location target;

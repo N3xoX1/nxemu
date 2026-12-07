@@ -13,6 +13,7 @@
 //      https://link.springer.com/chapter/10.1007/978-3-642-37051-9_6
 //
 
+#include <compare>
 #include <deque>
 #include <map>
 #include <span>
@@ -31,7 +32,7 @@
 namespace Shader::Optimization {
 namespace {
 struct FlagTag {
-    auto operator<=>(const FlagTag&) const noexcept = default;
+    std::strong_ordering operator<=>(const FlagTag&) const noexcept = default;
 };
 struct ZeroFlagTag : FlagTag {};
 struct SignFlagTag : FlagTag {};
@@ -42,13 +43,13 @@ struct GotoVariable : FlagTag {
     GotoVariable() = default;
     explicit GotoVariable(u32 index_) : index{index_} {}
 
-    auto operator<=>(const GotoVariable&) const noexcept = default;
+    std::strong_ordering operator<=>(const GotoVariable&) const noexcept = default;
 
     u32 index;
 };
 
 struct IndirectBranchVariable {
-    auto operator<=>(const IndirectBranchVariable&) const noexcept = default;
+    std::strong_ordering operator<=>(const IndirectBranchVariable&) const noexcept = default;
 };
 
 using Variant = std::variant<IR::Reg, IR::Pred, ZeroFlagTag, SignFlagTag, CarryFlagTag,
@@ -171,7 +172,7 @@ public:
     IR::Value ReadVariable(Type variable, IR::Block* root_block) {
         // Reads walk back through every block until they find a definition, often dozens deep:
         // reuse one stack instead of growing a new vector on every read.
-        auto& stack{read_stack};
+        std::vector<ReadState>& stack{read_stack};
         stack.clear();
         stack.emplace_back(nullptr);
         stack.emplace_back(root_block);
@@ -262,11 +263,11 @@ public:
     }
 
     void SealBlock(IR::Block* block) {
-        const auto it{incomplete_phis.find(block)};
+        const std::unordered_map<IR::Block*, std::map<Variant, IR::Inst*>>::iterator it{incomplete_phis.find(block)};
         if (it != incomplete_phis.end()) {
-            for (auto& pair : it->second) {
-                auto& variant{pair.first};
-                auto& phi{pair.second};
+            for (std::pair<const Variant, IR::Inst*>& pair : it->second) {
+                const Variant& variant{pair.first};
+                IR::Inst*& phi{pair.second};
                 std::visit([&](auto& variable) { AddPhiOperands(variable, *phi, block); }, variant);
             }
         }
@@ -275,7 +276,7 @@ public:
 
 private:
     ReadState& PendingFrame(IR::Block* block) {
-        for (auto it = read_stack.rbegin(); it != read_stack.rend(); ++it) {
+        for (std::vector<ReadState>::reverse_iterator it = read_stack.rbegin(); it != read_stack.rend(); ++it) {
             if (it->block == block && it->pc == Status::PushPhiArgument && !it->phi) {
                 return *it;
             }
@@ -313,7 +314,7 @@ private:
         if (same.IsEmpty()) {
             // Unreachable, or the start block: same insertion point as in TryRemoveTrivialPhi
             IR::Block* const block{state.block};
-            const auto insert_point{std::ranges::find_if_not(block->Instructions(), IR::IsPhi)};
+            const IR::Block::iterator insert_point{std::ranges::find_if_not(block->Instructions(), IR::IsPhi)};
             same = IR::Value{&*block->PrependNewInst(insert_point, undef_opcode)};
         }
         return same;
@@ -450,7 +451,7 @@ IR::Type GetConcreteType(IR::Inst* inst) {
         queue.pop_front();
         const size_t num_args{current->NumArgs()};
         for (size_t i = 0; i < num_args; ++i) {
-            const auto set_type = current->Arg(i).Type();
+            const IR::Type set_type = current->Arg(i).Type();
             if (set_type != IR::Type::Opaque) {
                 return set_type;
             }
@@ -465,11 +466,11 @@ IR::Type GetConcreteType(IR::Inst* inst) {
 
 void SsaRewritePass(IR::Program& program) {
     Pass pass;
-    const auto end{program.post_order_blocks.rend()};
-    for (auto block = program.post_order_blocks.rbegin(); block != end; ++block) {
+    const IR::BlockList::reverse_iterator end{program.post_order_blocks.rend()};
+    for (IR::BlockList::reverse_iterator block = program.post_order_blocks.rbegin(); block != end; ++block) {
         VisitBlock(pass, *block);
     }
-    for (auto block = program.post_order_blocks.rbegin(); block != end; ++block) {
+    for (IR::BlockList::reverse_iterator block = program.post_order_blocks.rbegin(); block != end; ++block) {
         for (IR::Inst& inst : (*block)->Instructions()) {
             if (inst.GetOpcode() == IR::Opcode::Phi) {
                 if (inst.Type() == IR::Type::Opaque) {
@@ -484,7 +485,7 @@ void SsaRewritePass(IR::Program& program) {
     // tables are gone: drop them here, as dead code elimination would later (same order), instead
     // of letting every pass until then walk them.
     for (IR::Block* const block : program.post_order_blocks) {
-        auto it{block->end()};
+        IR::Block::iterator it{block->end()};
         while (it != block->begin()) {
             --it;
             if (it->GetOpcode() == IR::Opcode::Identity && !it->HasUses()) {

@@ -35,8 +35,8 @@ public:
     {
         value = value.Resolve();
         if (value.IsImmediate()) return {};
-        auto * inst = value.Inst();
-        if (auto it = cache.find(inst); it != cache.end()) return it->second;
+        IR::Inst * inst = value.Inst();
+        if (std::unordered_map<const IR::Inst *, Pixel>::iterator it = cache.find(inst); it != cache.end()) return it->second;
         if (depth >= 64) return {};
         cache.emplace(inst, Pixel{}); // Cycles/unsupported expressions are not inferred.
         ++depth;
@@ -68,14 +68,14 @@ private:
         case Op::FPTrunc32:
         case Op::FPFloor32:
         {
-            auto pixel = Get(inst.Arg(0));
+            Pixel pixel = Get(inst.Arg(0));
             pixel.integer = true;
             return pixel;
         }
         case Op::FPMul32:
             for (unsigned i = 0; i < 2; ++i)
             {
-                auto pixel = Get(inst.Arg(i));
+                Pixel pixel = Get(inst.Arg(i));
                 if (pixel.axis && FloatConstant(inst.Arg(1 - i), 0.5f))
                 {
                     pixel.half = true;
@@ -89,8 +89,8 @@ private:
         case Op::FPAdd32:
             for (unsigned i = 0; i < 2; ++i)
             {
-                const auto offset = inst.Arg(1 - i).Resolve();
-                const auto pixel = Get(inst.Arg(i));
+                const IR::Value offset = inst.Arg(1 - i).Resolve();
+                const Pixel pixel = Get(inst.Arg(i));
                 if (pixel.axis && offset.IsImmediate() && offset.Type() == IR::Type::F32 &&
                     std::isfinite(offset.F32())) return pixel;
             }
@@ -98,12 +98,12 @@ private:
         case Op::SelectU32:
         {
             // Maxwell's float->integer conversion protects NaN with select(0, value).
-            const auto condition = inst.Arg(0).Resolve();
-            const auto zero = inst.Arg(1).Resolve();
+            const IR::Value condition = inst.Arg(0).Resolve();
+            const IR::Value zero = inst.Arg(1).Resolve();
             if (condition.IsImmediate() || zero.Type() != IR::Type::U32 ||
                 !zero.IsImmediate() || zero.U32() != 0 ||
                 condition.Inst()->GetOpcode() != Op::FPIsNan32) return {};
-            const auto converted = Get(inst.Arg(2));
+            const Pixel converted = Get(inst.Arg(2));
             return Get(condition.Inst()->Arg(0)).axis == converted.axis ? converted : Pixel{};
         }
         default: return {};
@@ -117,7 +117,7 @@ std::optional<Key> ConstantBuffer(IR::Value value)
 {
     value = value.Resolve();
     if (value.IsImmediate()) return {};
-    const auto & inst = *value.Inst();
+    const IR::Inst & inst = *value.Inst();
     if (inst.GetOpcode() != Op::GetCbufF32 || !inst.Arg(0).IsImmediate() ||
         !inst.Arg(1).IsImmediate()) return {};
     return Key{inst.Arg(0).U32(), inst.Arg(1).U32()};
@@ -130,7 +130,7 @@ bool CoordinateSlice(IR::Value value, std::unordered_set<const IR::Inst *> & sli
 {
     value = value.Resolve();
     if (value.IsImmediate()) return true;
-    const auto * inst = value.Inst();
+    const IR::Inst * inst = value.Inst();
     if (inst->GetOpcode() == Op::ImageSampleImplicitLod || !slice.insert(inst).second) return true;
     if (depth >= 128) return false;
     for (size_t i = 0; i < inst->NumArgs(); ++i)
@@ -151,11 +151,11 @@ ReconstructionSteps FindReconstructionSteps(const IR::Program & program)
     std::set<u32> textures, outputs;
     bool half_x{}, y_step{};
     unsigned samples{};
-    for (auto * block : program.blocks)
+    for (IR::Block * block : program.blocks)
     {
-        for (auto & inst : *block)
+        for (IR::Inst & inst : *block)
         {
-            const auto op = inst.GetOpcode();
+            const IR::Opcode op = inst.GetOpcode();
             if (op == Op::GetAttribute && inst.Arg(0).Attribute() != IR::Attribute::PositionX &&
                 inst.Arg(0).Attribute() != IR::Attribute::PositionY) return {};
             // This recognizer deliberately excludes geometry/material shaders,
@@ -169,7 +169,7 @@ ReconstructionSteps FindReconstructionSteps(const IR::Program & program)
                 IR::NameOf(op).find("Image") != std::string_view::npos) return {};
             if (op == Op::ImageSampleImplicitLod)
             {
-                const auto info = inst.Flags<IR::TextureInstInfo>();
+                const IR::TextureInstInfo info = inst.Flags<IR::TextureInstInfo>();
                 if (info.type != TextureType::Color2D || info.is_depth ||
                     !inst.Arg(2).IsEmpty() || !inst.Arg(3).IsEmpty()) return {};
                 textures.insert(info.descriptor_index);
@@ -180,8 +180,8 @@ ReconstructionSteps FindReconstructionSteps(const IR::Program & program)
             {
                 for (unsigned i = 0; i < 2; ++i)
                 {
-                    const auto mask = inst.Arg(1 - i).Resolve();
-                    const auto pixel = coordinates.Get(inst.Arg(i));
+                    const IR::Value mask = inst.Arg(1 - i).Resolve();
+                    const Pixel pixel = coordinates.Get(inst.Arg(i));
                     if (mask.IsImmediate() && mask.Type() == IR::Type::U32 && mask.U32() == 1 &&
                         pixel.axis == 1 && pixel.integer && !pixel.half) parity.insert(&inst);
                 }
@@ -189,8 +189,8 @@ ReconstructionSteps FindReconstructionSteps(const IR::Program & program)
             if (op != Op::FPMul32 && op != Op::FPFma32) continue;
             for (unsigned i = 0; i < 2; ++i)
             {
-                const auto pixel = coordinates.Get(inst.Arg(i));
-                const auto coefficient = ConstantBuffer(inst.Arg(1 - i));
+                const Pixel pixel = coordinates.Get(inst.Arg(i));
+                const std::optional<Key> coefficient = ConstantBuffer(inst.Arg(1 - i));
                 if (!pixel.axis || !coefficient) continue;
                 // Only products that really feed normalized image coordinates count.
                 coefficients[*coefficient] |= pixel.axis;
@@ -206,28 +206,28 @@ ReconstructionSteps FindReconstructionSteps(const IR::Program & program)
         outputs.size() < 2 || samples < 2 || coefficients.empty()) return {};
 
     std::unordered_set<const IR::Inst *> comparisons;
-    for (auto * block : program.blocks)
+    for (IR::Block * block : program.blocks)
     {
-        for (auto & inst : *block)
+        for (IR::Inst & inst : *block)
         {
             if (inst.GetOpcode() != Op::IEqual && inst.GetOpcode() != Op::INotEqual) continue;
             for (size_t i = 0; i < 2; ++i)
             {
-                const auto arg = inst.Arg(i).Resolve();
+                const IR::Value arg = inst.Arg(i).Resolve();
                 if (!arg.IsImmediate() && parity.contains(arg.Inst())) comparisons.insert(&inst);
             }
         }
     }
     if (comparisons.empty()) return {};
     std::unordered_map<const IR::Inst *, std::vector<const IR::Inst *>> users;
-    for (auto * block : program.blocks)
+    for (IR::Block * block : program.blocks)
     {
-        for (auto & inst : *block)
+        for (IR::Inst & inst : *block)
         {
             if (inst.GetOpcode() == Op::Identity) continue;
             for (size_t i = 0; i < inst.NumArgs(); ++i)
             {
-                const auto arg = inst.Arg(i).Resolve();
+                const IR::Value arg = inst.Arg(i).Resolve();
                 if (!arg.IsImmediate()) users[arg.Inst()].push_back(&inst);
             }
         }
@@ -237,10 +237,10 @@ ReconstructionSteps FindReconstructionSteps(const IR::Program & program)
     bool controls_branch{};
     while (!pending.empty())
     {
-        const auto * predicate = pending.back();
+        const IR::Inst * predicate = pending.back();
         pending.pop_back();
         if (!visited.insert(predicate).second) continue;
-        for (const auto * user : users[predicate])
+        for (const IR::Inst * user : users[predicate])
         {
             switch (user->GetOpcode())
             {
@@ -262,22 +262,22 @@ ReconstructionSteps FindReconstructionSteps(const IR::Program & program)
     if (!controls_branch) return {};
     ReconstructionSteps result;
     result.textures.assign(textures.begin(), textures.end());
-    for (auto * block : program.blocks)
+    for (IR::Block * block : program.blocks)
     {
-        for (auto & inst : *block)
+        for (IR::Inst & inst : *block)
         {
             if (inst.GetOpcode() == Op::Identity) continue;
             // A parity bit must be used as a branch predicate, not as a color or
             // dither weight. A coefficient reused as a color weight is ambiguous.
             for (size_t i = 0; i < inst.NumArgs(); ++i)
             {
-                const auto arg = inst.Arg(i).Resolve();
+                const IR::Value arg = inst.Arg(i).Resolve();
                 if (arg.IsImmediate()) continue;
                 if (parity.contains(arg.Inst()) && !comparisons.contains(&inst)) return {};
-                if (const auto cb = ConstantBuffer(arg); cb && coefficients.contains(*cb) &&
+                if (const std::optional<Key> cb = ConstantBuffer(arg); cb && coefficients.contains(*cb) &&
                                                          !slice.contains(&inst)) return {};
             }
-            if (const auto cb = ConstantBuffer(IR::Value{&inst}); cb && coefficients.contains(*cb))
+            if (const std::optional<Key> cb = ConstantBuffer(IR::Value{&inst}); cb && coefficients.contains(*cb))
             {
                 result.loads.push_back(&inst);
             }
@@ -289,7 +289,7 @@ ReconstructionSteps FindReconstructionSteps(const IR::Program & program)
 IR::U1 ScaleReconstructionSteps(IR::Program & program, const ReconstructionSteps & steps)
 {
     IR::Block & entry = *program.blocks.front();
-    auto insertion = std::find_if(entry.begin(), entry.end(),
+    IR::Block::iterator insertion = std::find_if(entry.begin(), entry.end(),
                                   [](const auto & inst) { return inst.GetOpcode() == Op::Prologue; });
     if (insertion != entry.end()) ++insertion;
     IR::IREmitter ir{entry, insertion};
@@ -302,7 +302,7 @@ IR::U1 ScaleReconstructionSteps(IR::Program & program, const ReconstructionSteps
     // Lift the entire reconstruction only when all its input images are scaled.
     const IR::F32 factor{ir.Select(all_scaled, ir.ResolutionDownFactor(), ir.Imm32(1.0f))};
     std::map<Key, IR::F32> scaled;
-    for (auto * load : steps.loads)
+    for (IR::Inst * load : steps.loads)
     {
         const Key key{load->Arg(0).U32(), load->Arg(1).U32()};
         if (!scaled.contains(key))

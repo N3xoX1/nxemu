@@ -141,13 +141,13 @@ u32 WriteTrackingSlots(const Profile& profile, const IR::Program& program) {
     }
     // One slot per written descriptor: the host binds the elements of an array one by one
     u32 slots{};
-    for (const auto& desc : info.storage_buffers_descriptors) {
+    for (const StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         if (desc.is_written && desc.count != 1) {
             return 0;
         }
         slots += desc.is_written ? 1U : 0U;
     }
-    for (const auto& desc : info.image_buffer_descriptors) {
+    for (const ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
         if (desc.is_written && desc.count != 1) {
             return 0;
         }
@@ -170,7 +170,7 @@ u32 WriteTrackingSlots(const Profile& profile, const IR::Program& program) {
                     return 0;
                 }
             } else if (IsImageWrite(opcode)) {
-                const auto flags{inst.Flags<IR::TextureInstInfo>()};
+                const IR::TextureInstInfo flags{inst.Flags<IR::TextureInstInfo>()};
                 if (flags.type == TextureType::Buffer &&
                     (flags.descriptor_index >= info.image_buffer_descriptors.size() ||
                      !info.image_buffer_descriptors[flags.descriptor_index].is_written)) {
@@ -189,7 +189,7 @@ void TrackWrite(EmitContext& ctx, IR::Inst* inst) {
         ctx.OpFunctionCall(ctx.void_id, ctx.track_write_func, ctx.Const(slot),
                            ctx.Def(inst->Arg(1)), ctx.Const(size));
     } else if (IsImageWrite(opcode)) {
-        const auto flags{inst->Flags<IR::TextureInstInfo>()};
+        const IR::TextureInstInfo flags{inst->Flags<IR::TextureInstInfo>()};
         if (flags.type != TextureType::Buffer) {
             return;
         }
@@ -687,7 +687,7 @@ void SetupCapabilities(const Profile& profile, const Info& info, EmitContext& ct
 }
 
 void PatchPhiNodes(IR::Program& program, EmitContext& ctx) {
-    auto inst{program.blocks.front()->begin()};
+    IR::Block::iterator inst{program.blocks.front()->begin()};
     size_t block_index{0};
     ctx.PatchDeferredPhi([&](size_t phi_arg) {
         if (phi_arg == 0) {

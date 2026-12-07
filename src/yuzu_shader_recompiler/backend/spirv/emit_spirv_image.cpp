@@ -292,7 +292,7 @@ Id TextureImage(EmitContext& ctx, IR::TextureInstInfo info, const IR::Value& ind
         if (!ctx.profile.support_uniform_texel_buffer_array_nonuniform_indexing) {
             throw NotImplementedException("Nonuniform texel buffer indexing is unsupported by the host");
         }
-        const auto& def = ctx.texture_buffers.at(info.descriptor_index);
+        const TextureBufferDefinition& def = ctx.texture_buffers.at(info.descriptor_index);
         const Id array_index{ctx.Def(index)};
         Id element{array_index};
         if (ctx.profile.texel_buffer_size_view) {
@@ -312,7 +312,7 @@ Id TextureImage(EmitContext& ctx, IR::TextureInstInfo info, const IR::Value& ind
         return image;
     }
     if (info.type != TextureType::Buffer && ctx.textures.at(info.descriptor_index).count > 1) {
-        const auto& def = ctx.textures.at(info.descriptor_index);
+        const TextureDefinition& def = ctx.textures.at(info.descriptor_index);
         const Id image{ctx.OpImage(def.image_type, Texture(ctx, info, index))};
         if (!index.IsImmediate() && ctx.nonuniform_sampled_ids.insert(image.value).second) {
             ctx.Decorate(image, spv::Decoration::NonUniform);
@@ -389,7 +389,7 @@ bool IsTextureMsaa(EmitContext& ctx, const IR::TextureInstInfo& info) {
 }
 
 Id Decorate(EmitContext& ctx, IR::Inst* inst, Id sample) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     if (info.relaxed_precision != 0) {
         ctx.Decorate(sample, spv::Decoration::RelaxedPrecision);
     }
@@ -656,7 +656,7 @@ Id EmitBoundImageWrite(EmitContext&) {
 
 Id EmitImageSampleImplicitLod(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords,
                               Id bias_lc, const IR::Value& offset) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     if (ctx.stage == Stage::Fragment) {
         const ImageOperands operands(ctx, info.has_bias != 0, false, info.has_lod_clamp != 0,
                                      bias_lc, offset);
@@ -679,7 +679,7 @@ Id EmitImageSampleImplicitLod(EmitContext& ctx, IR::Inst* inst, const IR::Value&
 
 Id EmitImageSampleExplicitLod(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords,
                               Id lod, const IR::Value& offset) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     const ImageOperands operands(ctx, false, true, false, lod, offset);
     const Id texel{Emit(&EmitContext::OpImageSparseSampleExplicitLod,
                         &EmitContext::OpImageSampleExplicitLod, ctx, inst, ctx.F32[4],
@@ -689,7 +689,7 @@ Id EmitImageSampleExplicitLod(EmitContext& ctx, IR::Inst* inst, const IR::Value&
 
 Id EmitImageSampleDrefImplicitLod(EmitContext& ctx, IR::Inst* inst, const IR::Value& index,
                                   Id coords, Id dref, Id bias_lc, const IR::Value& offset) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     if (ctx.stage == Stage::Fragment) {
         const ImageOperands operands(ctx, info.has_bias != 0, false, info.has_lod_clamp != 0,
                                      bias_lc, offset);
@@ -710,7 +710,7 @@ Id EmitImageSampleDrefImplicitLod(EmitContext& ctx, IR::Inst* inst, const IR::Va
 
 Id EmitImageSampleDrefExplicitLod(EmitContext& ctx, IR::Inst* inst, const IR::Value& index,
                                   Id coords, Id dref, Id lod, const IR::Value& offset) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     const ImageOperands operands(ctx, false, true, false, lod, offset);
     return Emit(&EmitContext::OpImageSparseSampleDrefExplicitLod,
                 &EmitContext::OpImageSampleDrefExplicitLod, ctx, inst, ctx.F32[1],
@@ -748,7 +748,7 @@ Id GatherDynamicPtp(EmitContext& ctx, const IR::Value& offset, const IR::Value& 
 
 Id EmitImageGather(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords,
                    const IR::Value& offset, const IR::Value& offset2) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     if (ctx.profile.need_gather_subpixel_offset) {
         coords = ImageGatherSubpixelOffset(ctx, info, TextureImage(ctx, info, index), coords);
     }
@@ -770,7 +770,7 @@ Id EmitImageGather(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id 
 
 Id EmitImageGatherDref(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords,
                        const IR::Value& offset, const IR::Value& offset2, Id dref) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     if (ctx.profile.need_gather_subpixel_offset) {
         coords = ImageGatherSubpixelOffset(ctx, info, TextureImage(ctx, info, index), coords);
     }
@@ -791,7 +791,7 @@ Id EmitImageGatherDref(EmitContext& ctx, IR::Inst* inst, const IR::Value& index,
 
 Id EmitImageFetch(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords, Id offset,
                   Id lod, Id ms) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     AddOffsetToCoordinates(ctx, info, coords, offset);
     if (info.type == TextureType::Buffer) {
         lod = Id{};
@@ -819,7 +819,7 @@ Id EmitImageFetch(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id c
 
 Id EmitImageQueryDimensions(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id lod,
                             const IR::Value& skip_mips_val) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     const Id image{TextureImage(ctx, info, index)};
     const Id zero{ctx.u32_zero_value};
     const bool skip_mips{skip_mips_val.U1()};
@@ -858,7 +858,7 @@ Id EmitImageQueryDimensions(EmitContext& ctx, IR::Inst* inst, const IR::Value& i
 }
 
 Id EmitImageQueryLod(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     const Id zero{ctx.f32_zero_value};
     const Id sampler{Texture(ctx, info, index)};
     return ctx.OpCompositeConstruct(ctx.F32[4], ctx.OpImageQueryLod(ctx.F32[2], sampler, coords),
@@ -866,7 +866,7 @@ Id EmitImageQueryLod(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, I
 }
 
 Id EmitImageQuerySamples(EmitContext& ctx, IR::Inst* inst, const IR::Value& index) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     // A texture only seen through single-sample accesses is bound without samples.
     if (!IsTextureMsaa(ctx, info)) {
         return ctx.Const(1U);
@@ -876,8 +876,8 @@ Id EmitImageQuerySamples(EmitContext& ctx, IR::Inst* inst, const IR::Value& inde
 
 Id EmitImageGradient(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords,
                      Id derivatives, const IR::Value& offset, Id lod_clamp) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
-    const auto operands = info.num_derivatives == 3
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
+    const ImageOperands operands = info.num_derivatives == 3
                               ? ImageOperands(ctx, info.has_lod_clamp != 0, derivatives,
                                               ctx.Def(offset), {}, lod_clamp)
                               : ImageOperands(ctx, info.has_lod_clamp != 0, derivatives,
@@ -889,7 +889,7 @@ Id EmitImageGradient(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, I
 }
 
 Id EmitImageRead(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     if (info.image_format == ImageFormat::Typeless && !ctx.profile.support_typeless_image_loads) {
         LOG_WARNING(Shader_SPIRV, "Typeless image read not supported by host");
         return ctx.ConstantNull(ctx.U32[4]);
@@ -908,7 +908,7 @@ Id EmitImageRead(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id co
 }
 
 void EmitImageWrite(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords, Id color) {
-    const auto info{inst->Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst->Flags<IR::TextureInstInfo>()};
     const auto [image, is_integer] = Image(ctx, index, info);
     if (info.type == TextureType::Buffer && ctx.profile.texel_buffer_size_view) {
         coords = ctx.TexelBufferCoord(coords, image, Image(ctx, index, info, true).first);
