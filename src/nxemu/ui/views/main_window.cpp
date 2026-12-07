@@ -1553,7 +1553,7 @@ void MainWindow::RebuildMenu()
         item.enabled = item.id == static_cast<int>(Action::Stop) ? canStop : playing;
     }
 
-    MenuItem cheats = MenuItem::Submenu(Tr("Cheats"), CheatMenuItems());
+    MenuItem cheats = MenuItem::Submenu(Tr("Cheats"), CheatMenuItems(true));
     cheats.enabled = playing;
     emulation.push_back(std::move(cheats));
     emulation.push_back(check(Action::ToggleEmulationControls, Tr("Show emulation controls"), uiSettings.showEmulationControls));
@@ -2392,31 +2392,37 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
     }
 }
 
-std::vector<MenuItem> MainWindow::CheatMenuItems()
+std::vector<MenuItem> MainWindow::CheatMenuItems(bool menuBar)
 {
     // The same list for the status bar button and the Emulation menu
-    std::vector<MenuItem> items;
+    std::vector<MenuItem> cheats;
     if (m_session.IsValid() && m_session.IsRunning())
     {
         m_session.Modules().OperatingSystem().VisitCheats(
             [](uint32_t id, const char *, const char * name, bool enabled, void * context) {
                 const int action = static_cast<int>(Action::CheatFirst) + static_cast<int>(2 * id + !enabled);
                 static_cast<std::vector<MenuItem> *>(context)->push_back(MenuItem::Check(action, name, enabled));
-            }, &items);
+            }, &cheats);
     }
-    if (items.empty())
+    std::vector<MenuItem> items;
+    if (cheats.empty())
     {
         items.push_back(MenuItem::Heading(Tr("No cheats for this game build")));
     }
     else
     {
+        // One line switches them all: on unless every cheat already is
+        const bool all = std::all_of(cheats.begin(), cheats.end(), [](const MenuItem & item) { return item.checked; });
+        items.push_back(MenuItem::Check(static_cast<int>(all ? Action::DisableAllCheats : Action::EnableAllCheats), Tr("Enable / disable all"), all));
         items.push_back(MenuItem::Separator());
-        items.push_back(MenuItem::Action(static_cast<int>(Action::EnableAllCheats), Tr("Enable all")));
-        items.push_back(MenuItem::Action(static_cast<int>(Action::DisableAllCheats), Tr("Disable all")));
+        items.insert(items.end(), std::make_move_iterator(cheats.begin()), std::make_move_iterator(cheats.end()));
     }
     items.push_back(MenuItem::Separator());
     items.push_back(MenuItem::Action(static_cast<int>(Action::ReloadCheats), Tr("Reload cheat files")));
-    items.push_back(MenuItem::Check(static_cast<int>(Action::ToggleCheatsButton), Tr("Show in the status bar"), uiSettings.showCheatsButton));
+    if (menuBar)
+    {
+        items.push_back(MenuItem::Check(static_cast<int>(Action::ToggleCheatsButton), Tr("Show in the status bar"), uiSettings.showCheatsButton));
+    }
     return items;
 }
 
@@ -2567,7 +2573,7 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
     }
     else if (origin->GetId() == "cheats-menu")
     {
-        items = CheatMenuItems();
+        items = CheatMenuItems(false);
     }
     else if (origin->GetId() == "speed-settings")
     {

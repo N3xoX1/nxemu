@@ -5134,13 +5134,6 @@ msgstr "Kan höja FPS på mobila GPU:er, men störa genomskinligheten"
 msgid "Cheats"
 msgstr "Fusk"
 
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Enable all"
-msgstr "Aktivera alla"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Disable all"
-msgstr "Inaktivera alla"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "No cheats for this game build"
@@ -5161,3 +5154,7 @@ msgstr "Fuskfilerna kunde inte läsas in igen. Se loggen för detaljer."
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Show in the status bar"
 msgstr "Visa i statusfältet"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Aktivera / inaktivera alla"

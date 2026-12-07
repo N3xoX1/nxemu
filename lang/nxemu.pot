@@ -3135,11 +3135,7 @@ msgid "No cheats for this game build"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
-msgid "Enable all"
-msgstr ""
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Disable all"
+msgid "Enable / disable all"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp

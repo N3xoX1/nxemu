@@ -206,7 +206,7 @@ private:
     void SaveIconSize();
     void FitWindowToCards();
     void ShowSelectMenu(Rml::Element * origin);
-    std::vector<MenuItem> CheatMenuItems();
+    std::vector<MenuItem> CheatMenuItems(bool menuBar);
     void ShowGameMenu(Rml::Element * origin);
     void SetMenuRange(int id, int value);
     void SetDockedMode(bool docked);

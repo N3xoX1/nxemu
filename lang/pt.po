@@ -4416,7 +4416,6 @@ msgid "Contrast (CAS)"
 msgstr "Contraste (CAS)"
 
 
-
 #: src/nxemu/ui/views/main_window.cpp
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4756,13 +4755,6 @@ msgstr "Pode aumentar os FPS em GPU móveis, mas causar falhas na transparência
 msgid "Cheats"
 msgstr "Batotas"
 
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Enable all"
-msgstr "Ativar todas"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Disable all"
-msgstr "Desativar todas"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "No cheats for this game build"
@@ -4783,3 +4775,7 @@ msgstr "Não foi possível recarregar os ficheiros de batotas. Consulte o regist
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Show in the status bar"
 msgstr "Mostrar na barra de estado"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Ativar / desativar todas"

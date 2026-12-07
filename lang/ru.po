@@ -4433,7 +4433,6 @@ msgid "Contrast (CAS)"
 msgstr "Контраст (CAS)"
 
 
-
 #: src/nxemu/ui/views/main_window.cpp
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4773,13 +4772,6 @@ msgstr "Может повысить FPS на мобильных GPU, но нар
 msgid "Cheats"
 msgstr "Читы"
 
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Enable all"
-msgstr "Включить все"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Disable all"
-msgstr "Отключить все"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "No cheats for this game build"
@@ -4800,3 +4792,7 @@ msgstr "Не удалось перезагрузить файлы читов. П
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Show in the status bar"
 msgstr "Показывать в строке состояния"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Включить / отключить все"

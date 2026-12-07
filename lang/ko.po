@@ -4399,7 +4399,6 @@ msgid "Contrast (CAS)"
 msgstr "대비(CAS)"
 
 
-
 #: src/nxemu/ui/views/main_window.cpp
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4739,13 +4738,6 @@ msgstr "모바일 GPU에서 FPS가 높아질 수 있지만 투명 효과가 깨�
 msgid "Cheats"
 msgstr "치트"
 
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Enable all"
-msgstr "모두 켜기"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Disable all"
-msgstr "모두 끄기"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "No cheats for this game build"
@@ -4766,3 +4758,7 @@ msgstr "치트 파일을 다시 불러올 수 없습니다. 자세한 내용은 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Show in the status bar"
 msgstr "상태 표시줄에 표시"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "모두 켜기 / 끄기"

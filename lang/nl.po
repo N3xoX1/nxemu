@@ -4416,7 +4416,6 @@ msgid "Contrast (CAS)"
 msgstr "Contrast (CAS)"
 
 
-
 #: src/nxemu/ui/views/main_window.cpp
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4756,13 +4755,6 @@ msgstr "Kan de FPS verhogen op mobiele GPU’s, maar transparantie verstoren"
 msgid "Cheats"
 msgstr "Cheats"
 
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Enable all"
-msgstr "Alles inschakelen"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Disable all"
-msgstr "Alles uitschakelen"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "No cheats for this game build"
@@ -4783,3 +4775,7 @@ msgstr "De cheatbestanden konden niet opnieuw worden geladen. Zie het logboek vo
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Show in the status bar"
 msgstr "Tonen in de statusbalk"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Alles in- / uitschakelen"

@@ -4399,7 +4399,6 @@ msgid "Contrast (CAS)"
 msgstr "对比度 (CAS)"
 
 
-
 #: src/nxemu/ui/views/main_window.cpp
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4739,13 +4738,6 @@ msgstr "可能提高移动 GPU 上的帧率，但会导致透明效果异常"
 msgid "Cheats"
 msgstr "金手指"
 
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Enable all"
-msgstr "全部启用"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Disable all"
-msgstr "全部禁用"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "No cheats for this game build"
@@ -4766,3 +4758,7 @@ msgstr "无法重新加载金手指文件。详情请查看日志。"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Show in the status bar"
 msgstr "在状态栏中显示"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "全部启用 / 禁用"

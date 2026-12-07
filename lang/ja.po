@@ -4399,7 +4399,6 @@ msgid "Contrast (CAS)"
 msgstr "コントラスト (CAS)"
 
 
-
 #: src/nxemu/ui/views/main_window.cpp
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4739,13 +4738,6 @@ msgstr "モバイル GPU で FPS が上がる場合がありますが、透明�
 msgid "Cheats"
 msgstr "チート"
 
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Enable all"
-msgstr "すべて有効にする"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Disable all"
-msgstr "すべて無効にする"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "No cheats for this game build"
@@ -4766,3 +4758,7 @@ msgstr "チートファイルを再読み込みできませんでした。詳し
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Show in the status bar"
 msgstr "ステータスバーに表示"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "すべて有効 / 無効にする"

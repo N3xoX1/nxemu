@@ -4416,7 +4416,6 @@ msgid "Contrast (CAS)"
 msgstr "Kontrast (CAS)"
 
 
-
 #: src/nxemu/ui/views/main_window.cpp
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4756,13 +4755,6 @@ msgstr "Kann die FPS auf Mobil-GPUs erhöhen, aber Transparenz fehlerhaft darste
 msgid "Cheats"
 msgstr "Cheats"
 
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Enable all"
-msgstr "Alle aktivieren"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Disable all"
-msgstr "Alle deaktivieren"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "No cheats for this game build"
@@ -4783,3 +4775,7 @@ msgstr "Die Cheat-Dateien konnten nicht neu geladen werden. Details stehen im Pr
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Show in the status bar"
 msgstr "In der Statusleiste anzeigen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Alle aktivieren / deaktivieren"

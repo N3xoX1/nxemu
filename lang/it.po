@@ -4416,7 +4416,6 @@ msgid "Contrast (CAS)"
 msgstr "Contrasto (CAS)"
 
 
-
 #: src/nxemu/ui/views/main_window.cpp
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4756,13 +4755,6 @@ msgstr "Può aumentare gli FPS sulle GPU mobili, ma compromettere la trasparenza
 msgid "Cheats"
 msgstr "Trucchi"
 
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Enable all"
-msgstr "Attiva tutti"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "Disable all"
-msgstr "Disattiva tutti"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "No cheats for this game build"
@@ -4783,3 +4775,7 @@ msgstr "Impossibile ricaricare i file dei trucchi. Consulta il registro per i de
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Show in the status bar"
 msgstr "Mostra nella barra di stato"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Attiva / disattiva tutti"
