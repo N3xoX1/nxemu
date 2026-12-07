@@ -1,4 +1,5 @@
 #include "nxdb_service.h"
+#include "interface_language.h"
 #include <algorithm>
 #include <ctime>
 #include <yuzu_common/fs/path_util.h>
@@ -12,6 +13,18 @@ constexpr uint64_t kShaderBudget = 200ull * 1024 * 1024;
 std::string Key(uint64_t title, const std::string & name)
 {
     return std::to_string(title) + "/" + name;
+}
+
+// Whether NXDB installs an entry by itself for a library game: everything but mods (files that replace the game's,
+// often large, which the user picks), and translations only into the interface language
+bool InstalledByItself(Nxdb::Kind kind, const std::vector<std::string> & languages, const std::string & language)
+{
+    return kind != Nxdb::Kind::Mod && (kind != Nxdb::Kind::Translation || std::find(languages.begin(), languages.end(), language) != languages.end());
+}
+
+bool MadeFor(const std::vector<Nxdb::Build> & builds, const std::string & version)
+{
+    return builds.empty() || std::any_of(builds.begin(), builds.end(), [&](const Nxdb::Build & b) { return b.version.empty() || b.version == version; });
 }
 }
 
@@ -233,13 +246,18 @@ void NxdbService::SyncShaders()
     }
 }
 
-// Internal NXDB mods, patches, cheats and fixes (everything except external archives) are small and signed:
-// installed and kept up to date automatically for each library game. Fixes stay enabled by default;
-// enhancements and cheats with mod.json "enabled_by_default": false stay off until the user enables them.
-// A local folder of the same name that NXDB did not install is left alone.
+// Fixes, patches, cheats and translations into the interface language, NXDB's own or hosted by their authors, are
+// installed and kept up to date by themselves for each library game, so the add-ons list shows them at once. Fixes
+// are on; the rest stays off until the user turns it on (mod.json "enabled_by_default": false). Mods wait for the
+// user. A local folder of the same name that NXDB did not install is left alone.
 void NxdbService::SyncMods(const std::vector<std::pair<uint64_t, std::string>> & games)
 {
     const auto database = m_client.Current();
+    const std::string language = InterfaceLanguage::Code().substr(0, 2);
+    const auto stopped = [this](uint64_t, uint64_t) {
+        std::lock_guard lock(m_mutex);
+        return !m_stop;
+    };
     for (const auto & [title, version] : games)
     {
         const Nxdb::Game * game = database ? database->Find(title) : nullptr;
@@ -247,21 +265,37 @@ void NxdbService::SyncMods(const std::vector<std::pair<uint64_t, std::string>> &
         {
             continue;
         }
-        for (const Nxdb::Mod & mod : game->mods)
+        for (const Nxdb::External & ex : game->external)
         {
-            const bool applies = mod.builds.empty() ||
-                                 std::any_of(mod.builds.begin(), mod.builds.end(),
-                                             [&](const Nxdb::Build & b) { return b.version.empty() || b.version == version; });
-            const Nxdb::InstallState state = m_client.StateOf(title, mod.name, mod.payload);
-            if (!applies || (state != Nxdb::InstallState::None && state != Nxdb::InstallState::UpdateAvailable))
+            const Nxdb::InstallState state = m_client.StateOf(title, ex.name, Nxdb::Client::ExternalId(ex));
+            if (!InstalledByItself(ex.kind, ex.languages, language) || !MadeFor(ex.builds, version) ||
+                (state != Nxdb::InstallState::None && state != Nxdb::InstallState::UpdateAvailable))
             {
                 continue;
             }
             std::string error;
-            if (m_client.InstallMod(title, mod, [this](uint64_t, uint64_t) {
-                    std::lock_guard lock(m_mutex);
-                    return !m_stop;
-                }, error))
+            if (m_client.InstallExternal(title, ex, stopped, error))
+            {
+                LOG_INFO(Frontend, "NXDB: {} synced for {:016X}", ex.name, title);
+                std::lock_guard lock(m_mutex);
+                m_installedTitle = title;
+                m_changed = true;
+            }
+            else
+            {
+                LOG_WARNING(Frontend, "NXDB: {} for {:016X} not synced: {}", ex.name, title, error);
+            }
+        }
+        for (const Nxdb::Mod & mod : game->mods)
+        {
+            const Nxdb::InstallState state = m_client.StateOf(title, mod.name, mod.payload);
+            if (!InstalledByItself(mod.kind, mod.languages, language) || !MadeFor(mod.builds, version) ||
+                (state != Nxdb::InstallState::None && state != Nxdb::InstallState::UpdateAvailable))
+            {
+                continue;
+            }
+            std::string error;
+            if (m_client.InstallMod(title, mod, stopped, error))
             {
                 LOG_INFO(Frontend, "NXDB: {} synced for {:016X}", mod.name, title);
                 std::lock_guard lock(m_mutex);

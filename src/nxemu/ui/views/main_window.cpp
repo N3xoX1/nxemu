@@ -2779,6 +2779,21 @@ std::vector<std::string> NamedVersions(const std::vector<std::string> & stated, 
     return versions;
 }
 
+std::vector<std::string> SplitList(const std::string & text)
+{
+    std::vector<std::string> items;
+    for (size_t start = 0; start <= text.size();)
+    {
+        const size_t comma = std::min(text.find(',', start), text.size());
+        if (comma > start)
+        {
+            items.push_back(text.substr(start, comma - start));
+        }
+        start = comma + 1;
+    }
+    return items;
+}
+
 std::string Joined(const std::vector<std::string> & parts, const char * separator)
 {
     std::string text;
@@ -3021,6 +3036,7 @@ ModsDialog::Snapshot MainWindow::BuildModsSnapshot(uint64_t filterProgramId) con
             {
                 ModsDialog::Entry item;
                 item.category = KindName(ex->kind);
+                item.tags = Joined(ex->tags, ",");
                 item.description = ex->description;
                 item.languages = ex->languages;
                 item.highlight = ex->kind == Nxdb::Kind::Translation && std::find(ex->languages.begin(), ex->languages.end(), language) != ex->languages.end();
@@ -3042,6 +3058,11 @@ ModsDialog::Snapshot MainWindow::BuildModsSnapshot(uint64_t filterProgramId) con
                 ModsDialog::Entry item;
                 item.category = KindName(mod.kind);
                 item.fix = mod.fix;
+                item.tags = Joined(mod.tags, ",");
+                if (mod.kind == Nxdb::Kind::Translation)
+                {
+                    item.languages = mod.languages;
+                }
                 item.description = mod.description;
                 item.sizeText = Megabytes(mod.payloadSize);
                 item.author = mod.author;
@@ -3094,6 +3115,11 @@ ModsDialog::Snapshot MainWindow::BuildModsSnapshot(uint64_t filterProgramId) con
                     item.name = addOn.name;
                     item.category = addOn.category.empty() ? "mod" : addOn.category;
                     item.fix = addOn.fix;
+                    item.tags = addOn.tags;
+                    if (!addOn.languages.empty())
+                    {
+                        item.languages = SplitList(addOn.languages);
+                    }
                     item.versions = Joined(addOn.versions, ", ");
                     item.compat = !addOn.versionWarning.empty() ? ModsDialog::Compat::Mismatch : compatFor(addOn.versions, gameVersion);
                     item.installedLocally = true;

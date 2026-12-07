@@ -127,6 +127,8 @@ GameDetails GameDetailsReader::Read(ISystemloader & loader, const std::string & 
         GameDetailsReader::ApplyParamLabels(params, patch.param_labels, language);
         GameAddOn addOn{KindOf(patch.type), patch.key[0] != '\0' ? patch.key : patch.name, patch.name, patch.version, patch.enabled, patch.category,
                         std::move(params), patch.fix};
+        addOn.tags.assign(patch.tags, strnlen(patch.tags, sizeof(patch.tags)));
+        addOn.languages.assign(patch.languages, strnlen(patch.languages, sizeof(patch.languages)));
         std::string versions(patch.versions, strnlen(patch.versions, sizeof(patch.versions)));
         for (size_t start = 0; !versions.empty();)
         {

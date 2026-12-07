@@ -8,6 +8,7 @@
 #include <common/shell_open.h>
 #include <map>
 #include <nxemu/ui/i18n/translation.h>
+#include <nxemu/ui/library/addon_kind.h>
 
 namespace
 {
@@ -392,7 +393,7 @@ std::string ModsDialog::CardRml(const Entry & entry, size_t index, bool showGame
 
     // Compact badges on the right
     rml += "<div class=\"mod-card-badges\">";
-    std::string catText = CategoryLabel(kind, entry.fix);
+    std::string catText = AddOnKindLabel(kind, entry.fix, entry.tags, "");
     if (kind == "translation" && !entry.languages.empty())
     {
         catText += " · " + Uppered(entry.languages.front());

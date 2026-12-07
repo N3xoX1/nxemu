@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// The NXDB core file (nxdb.bin, ABI 1), written by tools/nxdb_build.py in the nxdb repository: a header, an index
+// The NXDB core file (nxdb.bin, ABI 2), written by tools/nxdb_build.py in the nxdb repository: a header, an index
 // sorted by title id, a string table, then one record per game. Read whole: it is small (a few hundred KB at most).
 namespace Nxdb
 {
@@ -50,6 +50,8 @@ struct Mod
     std::string author;
     std::vector<Build> builds;
     std::vector<Param> params;
+    std::vector<std::string> tags;      // what it does: fps, resolution, aa, graphics, camera, ui, gameplay, performance
+    std::vector<std::string> languages; // a translation's languages
 };
 
 struct RemoteFile
@@ -96,6 +98,7 @@ struct External
     std::vector<std::string> versions;
     std::vector<Build> builds;
     std::vector<ExternalFile> files;
+    std::vector<std::string> tags; // what it does (Mod::tags)
 };
 
 struct Game
@@ -110,7 +113,7 @@ struct Game
 class Database
 {
 public:
-    static constexpr uint16_t Abi = 1;
+    static constexpr uint16_t Abi = 2;
 
     // Parses the decompressed core file; false (with the reason) when it is not a valid file of this ABI.
     bool Load(std::span<const uint8_t> data, std::string & error);

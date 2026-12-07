@@ -169,7 +169,7 @@ struct GamePatchInfo
     char version[128];
     char key[128];
     GamePatchType type;
-    // Mods: "patch" (code), "cheat" or "mod" (files)
+    // Mods: "patch" (code), "cheat", "translation" or "mod" (files)
     char category[16];
     // Mods: a fix for a bug of the game (mod.json "category": "fix"), kept folded away in the add-ons list
     bool fix;
@@ -181,6 +181,10 @@ struct GamePatchInfo
     // Mods with parameters: mod.json "parameters" (JSON), how to name them: per parameter a "label", a string or an
     // object of strings by interface language code ("en", "fr", "ja"...), and a "unit". Empty without, or when too long.
     char param_labels[1024];
+    // Mods: what it does (mod.json "tags", comma-separated: fps, resolution, aa, graphics, camera, ui, gameplay,
+    // performance), and for a translation (mod.json "kind": "translation") its languages ("fr,de")
+    char tags[96];
+    char languages[48];
 };
 
 struct SaveDataAttribute 

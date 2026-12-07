@@ -183,6 +183,8 @@ bool Database::Load(std::span<const uint8_t> data, std::string & error)
                         value = c.Text();
                     }
                 }
+                mod.tags = c.Texts();
+                mod.languages = c.Texts();
             }
             for (ShaderPack & pack : game.shaders)
             {
@@ -205,6 +207,7 @@ bool Database::Load(std::span<const uint8_t> data, std::string & error)
                 ex.license = c.Text();
                 ex.languages = c.Texts();
                 ex.versions = c.Texts();
+                ex.tags = c.Texts();
                 ex.builds = c.Builds();
                 ex.files.resize(c.Take<uint8_t>());
                 for (ExternalFile & file : ex.files)

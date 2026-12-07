@@ -30,6 +30,7 @@ public:
         std::string name;
         std::string category; // "mod", "patch", "cheat", "translation"
         bool fix = false;
+        std::string tags; // what it does, comma-separated (NXDB "tags"; AddOnKindLabel)
         std::string description;
         std::string author;
         std::string license;

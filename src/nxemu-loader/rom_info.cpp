@@ -488,6 +488,8 @@ uint32_t RomInfo::GetGamePatches(GamePatchInfo * patches, uint32_t maxCount)
         std::snprintf(patches[i].version, sizeof(patches[i].version), "%s", list[i].version.c_str());
         std::snprintf(patches[i].category, sizeof(patches[i].category), "%s", list[i].category.c_str());
         patches[i].fix = list[i].fix;
+        std::snprintf(patches[i].tags, sizeof(patches[i].tags), "%s", list[i].tags.c_str());
+        std::snprintf(patches[i].languages, sizeof(patches[i].languages), "%s", list[i].languages.c_str());
         // Cut, the list would name versions wrongly: none rather than part
         std::snprintf(patches[i].versions, sizeof(patches[i].versions), "%s",
                       list[i].versions.size() < sizeof(patches[i].versions) ? list[i].versions.c_str() : "");

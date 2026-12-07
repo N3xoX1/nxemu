@@ -305,6 +305,32 @@ ShaderCapture ModShaderCapture(const VirtualDir & mod)
     return ShaderCapture::Default;
 }
 
+// A string list of mod.json, comma-separated, empty without it
+std::string ModList(const VirtualDir & mod, const char * key)
+{
+    const JsonValue root = ModJson(mod);
+    const JsonValue list = root.isObject() ? root[key] : JsonValue();
+    std::string text;
+    if (list.isArray())
+    {
+        for (const JsonValue & value : list)
+        {
+            if (value.isString())
+            {
+                text += (text.empty() ? "" : ",") + value.asString();
+            }
+        }
+    }
+    return text;
+}
+
+// mod.json "kind": "translation", a mod whose files translate the game
+bool IsTranslation(const VirtualDir & mod)
+{
+    const JsonValue root = ModJson(mod);
+    return root.isObject() && root["kind"].isString() && root["kind"].asString() == "translation";
+}
+
 bool IsFix(const VirtualDir & mod)
 {
     const JsonValue root = ModJson(mod);
@@ -1122,6 +1148,12 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
         patch.category = replaces_romfs ? "mod" : IsDirValidAndNonEmpty(exefs_dir) ? "patch" : has_cheats ? "cheat" : "mod";
         patch.fix = IsFix(mod);
         patch.keeps_shaders = ModShaderCapture(mod) == ShaderCapture::Keep;
+        patch.tags = ModList(mod, "tags");
+        patch.languages = ModList(mod, "languages");
+        if (replaces_romfs && IsTranslation(mod))
+        {
+            patch.category = "translation";
+        }
         patch.versions = mod_versions;
         if (IsDirValidAndNonEmpty(exefs_dir))
         {

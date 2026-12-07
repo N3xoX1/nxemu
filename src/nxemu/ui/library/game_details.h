@@ -37,6 +37,9 @@ struct GameAddOn
     std::vector<GameAddOnParam> params;
     // Mods: a fix for a bug of the game (mod.json "category": "fix")
     bool fix = false;
+    // Mods: what it does (mod.json "tags", comma-separated) and a translation's languages (AddOnKindLabel)
+    std::string tags;
+    std::string languages;
     // Mods: the game versions it is made for, from its patch set files (or NXDB), empty when unknown
     std::vector<std::string> versions;
     // Mods: set by the window when the game version that runs is not one of them: "Made for <versions>"

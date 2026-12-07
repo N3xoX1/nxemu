@@ -789,9 +789,28 @@ bool Client::InstallExternal(uint64_t title, const External & mod, const Progres
         looseFiles.emplace_back(file.path, to);
         offset += file.size;
     }
-    // A translation changes text and fonts, never a shader: its RomFS files keep the game's shaders recorded
-    // (nxemu-loader core/file_sys/code_mods.h ShaderCapture)
-    const std::string modJson = mod.kind == Kind::Translation ? "{\"shader_capture\": \"keep\"}\n" : "";
+    // What the loader reads from mod.json: off until the user turns it on, what it does, and for a translation its
+    // languages and that it changes text and fonts, never a shader, so its RomFS files keep the game's shaders
+    // recorded (nxemu-loader core/file_sys/code_mods.h ShaderCapture)
+    JsonValue meta(JsonValueType::Object);
+    meta["name"] = mod.name;
+    meta["enabled_by_default"] = false;
+    const auto list = [](const std::vector<std::string> & items) {
+        JsonValue array(JsonValueType::Array);
+        for (uint32_t i = 0; i < items.size(); i++)
+        {
+            array[i] = items[i];
+        }
+        return array;
+    };
+    meta["tags"] = list(mod.tags);
+    if (mod.kind == Kind::Translation)
+    {
+        meta["kind"] = "translation";
+        meta["shader_capture"] = "keep";
+        meta["languages"] = list(mod.languages);
+    }
+    const std::string modJson = JsonStyledWriter().write(meta);
     const bool ok = Install(title, mod.name, ExternalId(mod), "external", archive, looseFiles, mod.root, true, modJson, error);
     removeDownloads();
     return ok;

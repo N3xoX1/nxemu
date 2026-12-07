@@ -8,6 +8,7 @@
 #include <cctype>
 #include <common/shell_open.h>
 #include <nxemu/ui/i18n/translation.h>
+#include <nxemu/ui/library/addon_kind.h>
 
 namespace
 {
@@ -86,7 +87,8 @@ std::string FilterData(const std::string & category, const std::string & name, b
 
 // The end of a row's first line: a mark when it is made for other versions, its kind, and an "i" whose bubble holds the
 // rest (one line each); with a homepage, a click on the "i" opens it
-std::string RowTail(const std::string & category, bool incompatible, const std::string & madeFor, std::vector<std::string> info, const std::string & homepage)
+std::string RowTail(const std::string & category, bool incompatible, const std::string & madeFor, std::vector<std::string> info, const std::string & homepage,
+                    const std::string & label = {})
 {
     std::string rml;
     if (incompatible)
@@ -94,7 +96,7 @@ std::string RowTail(const std::string & category, bool incompatible, const std::
         // A red error mark; its bubble says which versions of the game the entry is made for
         rml += "<div class=\"mod-flag\" title=\"" + Encoded(Tr("Not made for your version of the game") + (madeFor.empty() ? "" : "\n" + madeFor)) + "\">!</div>";
     }
-    rml += "<div class=\"mod-badge " + Encoded(category) + "\">" + Encoded(CategoryLabel(category)) + "</div>";
+    rml += "<div class=\"mod-badge " + Encoded(category) + "\">" + Encoded(label.empty() ? CategoryLabel(category) : label) + "</div>";
     if (!homepage.empty())
     {
         info.push_back(Tr("Click: open the homepage"));
@@ -207,7 +209,8 @@ std::string GameDetailsPanel::ModRow(const GameAddOn & addOn, size_t index, bool
     }
     const std::string madeFor = incompatible ? addOn.versionWarning : versions.empty() ? std::string() : Tr("Made for your version") + " (" + versions + ")";
     rml += "<div class=\"mod-main\"><div class=\"mod-line\"><div class=\"addon-name\">" + Encoded(addOn.name) + "</div>" +
-           RowTail(addOn.category, incompatible, addOn.versionWarning, {addOn.version, madeFor}, {}) + "</div>";
+           RowTail(addOn.category, incompatible, addOn.versionWarning, {addOn.version, madeFor}, {},
+                   AddOnKindLabel(addOn.category, addOn.fix, addOn.tags, addOn.languages)) + "</div>";
     if (update != nullptr && !update->error.empty())
     {
         rml += "<div class=\"nxdb-error\">" + Encoded(update->error) + "</div>";
