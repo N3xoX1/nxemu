@@ -2818,7 +2818,7 @@ body.compact #profile .select-icon
 #performance.compact .perf-graph,
 #performance.compact .perf-frames
 {
-    margin-left: 0.77em;
+    margin-left: 0.55em;
 }
 
 #performance.compact .perf-frames
@@ -2835,7 +2835,30 @@ body.compact #profile .select-icon
 {
     font-size: 1.15em;
     min-width: 0;
-    margin-left: 0.28em;
+    margin-left: 0.2em;
+}
+
+/* Fixed widths, right-aligned: the bar does not move as the values change. FPS and the
+   longest frame keep room for three figures, CPU and GPU for two. */
+#performance.compact .perf-fps,
+#performance.compact .perf-longest,
+#performance.compact .perf-cpu,
+#performance.compact .perf-gpu
+{
+    min-width: 1.2em;
+    text-align: right;
+}
+
+#performance.compact .perf-fps
+{
+    min-width: 1.6em;
+}
+
+#performance.compact .perf-longest
+{
+    min-width: 1.6em;
+    margin-left: 0.3em;
+    font-size: 0.85em;
 }
 
 #performance.compact .perf-shaders
@@ -2843,11 +2866,24 @@ body.compact #profile .select-icon
     margin-left: 0.91em; /* Same spacing as 0.77em at the base font size. */
 }
 
-.perf-stacked-unit
+/* Two small lines in the compact bar (ms over max, the VRAM over its label), the size of
+   the min/avg/max labels. Not a .perf-unit: it has its own size, colour and spacing. */
+.perf-stack
 {
+    margin-left: 0.3em;
+    color: #8fb8ff;
+    font-size: 0.66em;
+    line-height: 1.2em;
     text-align: center;
-    line-height: 1em;
 }
+
+.perf-stack.perf-vram-stack
+{
+    margin-left: 0.45em;
+    color: #ff8c1a;
+    font-size: 0.65em;
+}
+
 
 .perf-fps-group
 {
@@ -2872,7 +2908,7 @@ body.compact #profile .select-icon
 .perf-fps-label
 {
     color: #8fb8ff;
-    font-size: 0.6em;
+    font-size: 0.66em;
     line-height: 1.2em;
 }
 
