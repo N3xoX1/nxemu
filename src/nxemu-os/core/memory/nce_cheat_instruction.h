@@ -8,8 +8,9 @@
 
 namespace Core::Memory {
 
-// Limit concurrent instruction exchanges to NOP and PC-relative branches from the
-// AArch64 exchangeable set. A caller must also check that the target stays in guest text.
+// The AArch64 instructions that may replace one another while other cores run them: NOP and PC-relative
+// branches. Returns where the instruction goes. A caller must also check that the target stays in guest text.
+// Other words are written while the application is stopped (StandardVmCallbacks::StopGuest).
 inline std::optional<VAddr> NceCheatBranchTarget(VAddr pc, u32 instruction) {
     if (instruction == 0xd503201f) { // NOP
         return pc;
@@ -42,6 +43,23 @@ inline std::optional<VAddr> NceCheatBranchTarget(VAddr pc, u32 instruction) {
         return pc - distance;
     }
     return std::nullopt;
+}
+
+// Whether the host can run this word in place of a guest instruction. The native code patcher rewrote the
+// exceptions, system registers and exclusives of the text at load (nxemu-cpu nce/patcher.cpp), so a cheat must not
+// bring new ones; hints, barriers and the NZCV, FPCR and FPSR registers run as they are. Same rule as for the code
+// caves of patch sets (nxemu-loader core/file_sys/patch_sets.cpp NativeCodeProblem).
+inline bool NceCheatWordRunsNatively(u32 w) {
+    if ((w & 0xFF000000) == 0xD4000000) { // svc, hvc, smc, brk, hlt, dcps
+        return false;
+    }
+    if ((w & 0xFFC00000) == 0xD5000000) { // system instructions
+        const u32 reg = (w >> 5) & 0xFFFF;
+        const bool move = (w & 0xFFD00000) == 0xD5100000; // mrs, msr (register)
+        return (w & 0xFFFFF01F) == 0xD503201F || (w & 0xFFFFF01F) == 0xD503301F ||
+               (move && (reg == 0xDA10 || reg == 0xDA20 || reg == 0xDA21));
+    }
+    return (w & 0x3F800000) != 0x08000000; // exclusive loads and stores
 }
 
 } // namespace Core::Memory

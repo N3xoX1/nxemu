@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <common/path.h>
 #include <common/std_string.h>
 #include <nxemu-core/notification.h>
@@ -926,8 +927,20 @@ void MainWindow::Run(Action action)
     {
         if (m_session.IsValid() && m_session.IsRunning())
         {
-            const uint32_t selection = static_cast<uint32_t>(static_cast<int>(action) - static_cast<int>(Action::CheatFirst));
-            m_session.Modules().Systemloader().SetCheatEnabled(selection / 2, (selection & 1) != 0);
+            // The menu may be older than the cheat state: switch what the cheat is now
+            std::pair<uint32_t, std::optional<bool>> search{static_cast<uint32_t>(static_cast<int>(action) - static_cast<int>(Action::CheatFirst)), std::nullopt};
+            m_session.Modules().OperatingSystem().VisitCheats(
+                [](uint32_t id, const char *, const char *, bool enabled, void * context) {
+                    std::pair<uint32_t, std::optional<bool>> & search = *static_cast<std::pair<uint32_t, std::optional<bool>> *>(context);
+                    if (id == search.first)
+                    {
+                        search.second = enabled;
+                    }
+                }, &search);
+            if (search.second)
+            {
+                m_session.Modules().Systemloader().SetCheatEnabled(search.first, !*search.second);
+            }
         }
         m_menuDirty = true;
         return;
@@ -997,24 +1010,22 @@ void MainWindow::Run(Action action)
         SyncPhase();
         m_menuDirty = true;
         break;
-    case Action::EnableAllCheats:
-    case Action::DisableAllCheats:
+    case Action::ToggleAllCheats:
         if (m_session.IsValid() && m_session.IsRunning())
         {
-            const bool enable = action == Action::EnableAllCheats;
-            std::vector<uint32_t> ids;
-            std::pair<std::vector<uint32_t> *, bool> search{&ids, enable};
+            // On unless every cheat already is, decided from the state now and not from the menu
+            std::vector<std::pair<uint32_t, bool>> states;
             m_session.Modules().OperatingSystem().VisitCheats(
                 [](uint32_t id, const char *, const char *, bool enabled, void * context) {
-                    std::pair<std::vector<uint32_t> *, bool> & search = *static_cast<std::pair<std::vector<uint32_t> *, bool> *>(context);
-                    if (enabled != search.second)
-                    {
-                        search.first->push_back(id);
-                    }
-                }, &search);
-            for (uint32_t id : ids)
+                    static_cast<std::vector<std::pair<uint32_t, bool>> *>(context)->emplace_back(id, enabled);
+                }, &states);
+            const bool enable = !std::all_of(states.begin(), states.end(), [](const std::pair<uint32_t, bool> & state) { return state.second; });
+            for (const std::pair<uint32_t, bool> & state : states)
             {
-                m_session.Modules().Systemloader().SetCheatEnabled(id, enable);
+                if (state.second != enable)
+                {
+                    m_session.Modules().Systemloader().SetCheatEnabled(state.first, enable);
+                }
             }
         }
         m_menuDirty = true;
@@ -2400,7 +2411,7 @@ std::vector<MenuItem> MainWindow::CheatMenuItems(bool menuBar)
     {
         m_session.Modules().OperatingSystem().VisitCheats(
             [](uint32_t id, const char *, const char * name, bool enabled, void * context) {
-                const int action = static_cast<int>(Action::CheatFirst) + static_cast<int>(2 * id + !enabled);
+                const int action = static_cast<int>(Action::CheatFirst) + static_cast<int>(id);
                 static_cast<std::vector<MenuItem> *>(context)->push_back(MenuItem::Check(action, name, enabled));
             }, &cheats);
     }
@@ -2413,7 +2424,7 @@ std::vector<MenuItem> MainWindow::CheatMenuItems(bool menuBar)
     {
         // One line switches them all: on unless every cheat already is
         const bool all = std::all_of(cheats.begin(), cheats.end(), [](const MenuItem & item) { return item.checked; });
-        items.push_back(MenuItem::Check(static_cast<int>(all ? Action::DisableAllCheats : Action::EnableAllCheats), Tr("Enable / disable all"), all));
+        items.push_back(MenuItem::Check(static_cast<int>(Action::ToggleAllCheats), Tr("Enable / disable all"), all));
         items.push_back(MenuItem::Separator());
         items.insert(items.end(), std::make_move_iterator(cheats.begin()), std::make_move_iterator(cheats.end()));
     }

@@ -24,6 +24,21 @@ int main() {
     assert(!NceCheatBranchTarget(pc, 0xd65f03c0)); // RET
     assert(!NceCheatBranchTarget(pc, 0xd40000e1)); // SVC
 
+    // Words written with the game stopped run natively unless the patcher would have rewritten them.
+    assert(NceCheatWordRunsNatively(0x52800023)); // MOV
+    assert(NceCheatWordRunsNatively(0xb9000020)); // STR
+    assert(NceCheatWordRunsNatively(0x1e2703e0)); // FMOV
+    assert(NceCheatWordRunsNatively(0xd65f03c0)); // RET
+    assert(NceCheatWordRunsNatively(0xd503201f)); // NOP
+    assert(NceCheatWordRunsNatively(0xd5033bbf)); // DMB ISH
+    assert(NceCheatWordRunsNatively(0xd53b4200)); // MRS X0, NZCV
+    assert(!NceCheatWordRunsNatively(0xd40000e1)); // SVC
+    assert(!NceCheatWordRunsNatively(0xd4200000)); // BRK
+    assert(!NceCheatWordRunsNatively(0xd53bd060)); // MRS X0, TPIDRRO_EL0
+    assert(!NceCheatWordRunsNatively(0xd53be040)); // MRS X0, CNTPCT_EL0
+    assert(!NceCheatWordRunsNatively(0xc85ffc20)); // LDAXR
+    assert(!NceCheatWordRunsNatively(0x885f7c20)); // LDXR W0
+
     CheatCodeJournal journal;
     std::vector<u32> mem(CheatCodeJournal::MaxWords + 2, 0x11223344);
     std::uintptr_t mapping = 1;
