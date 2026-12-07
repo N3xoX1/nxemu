@@ -74,13 +74,17 @@ void RasterizerNull::SyncOperation(std::function<void()>&& func) {
     func();
 }
 void RasterizerNull::SignalSyncPoint(u32 value) {
-    auto& syncpoint_manager = m_gpu.Host1x().GetSyncpointManager();
+    Tegra::Host1x::SyncpointManager& syncpoint_manager = m_gpu.Host1x().GetSyncpointManager();
     syncpoint_manager.IncrementGuest(value);
     syncpoint_manager.IncrementHost(value);
 }
+void RasterizerNull::SignalSyncPointPassedAtDecode(u32 value) {
+    Tegra::Host1x::SyncpointManager& syncpoint_manager = m_gpu.Host1x().GetSyncpointManager();
+    syncpoint_manager.IncrementGuest(value);
+    syncpoint_manager.IncrementCompleted(value);
+}
 void RasterizerNull::SignalReference() {}
 void RasterizerNull::ReleaseFences(bool) {}
-void RasterizerNull::FlushAndInvalidateRegion(DAddr addr, u64 size, VideoCommon::CacheType) {}
 void RasterizerNull::WaitForIdle() {}
 void RasterizerNull::FragmentBarrier() {}
 void RasterizerNull::TiledCacheBarrier() {}

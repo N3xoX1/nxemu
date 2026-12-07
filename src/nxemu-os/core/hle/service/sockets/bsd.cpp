@@ -3,11 +3,13 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -273,13 +275,225 @@ void BSD::Socket(HLERequestContext& ctx) {
 }
 
 void BSD::Select(HLERequestContext& ctx) {
-    LOG_DEBUG(Service, "(STUBBED) called");
+    struct SelectParameters {
+        s32 nfds;
+        u32 padding;
+        s64 timeout_sec;
+        s64 timeout_usec;
+        bool null_timeout;
+    };
+    IPC::RequestParser rp{ctx};
+    const auto params = rp.PopRaw<SelectParameters>();
 
-    IPC::ResponseBuilder rb{ctx, 4};
+    const auto respond = [&ctx](s32 ret, Errno bsd_errno) {
+        IPC::ResponseBuilder rb{ctx, 4};
+        rb.Push(ResultSuccess);
+        rb.Push<s32>(ret);
+        rb.PushEnum(bsd_errno);
+    };
 
-    rb.Push(ResultSuccess);
-    rb.Push<u32>(0); // ret
-    rb.Push<u32>(0); // bsd errno
+    // -1 waits forever. Partial milliseconds round up: select() used as a short sleep must not
+    // turn into a busy loop.
+    s32 timeout_ms = -1;
+    if (!params.null_timeout) {
+        if (params.timeout_sec < 0 || params.timeout_usec < 0 || params.timeout_usec >= 1'000'000) {
+            respond(-1, Errno::INVAL);
+            return;
+        }
+        const s64 max_sec = std::numeric_limits<s32>::max() / 1000;
+        const s64 ms = params.timeout_sec >= max_sec
+                           ? std::numeric_limits<s32>::max()
+                           : params.timeout_sec * 1000 + (params.timeout_usec + 999) / 1000;
+        timeout_ms = static_cast<s32>(std::min<s64>(ms, std::numeric_limits<s32>::max()));
+    }
+
+    // readfds, writefds and exceptfds come as three input buffers and go back as three output
+    // buffers. A missing set has a zero-size buffer. A deferred request replays its first snapshot.
+    std::array<std::vector<u8>, 3> requested_sets;
+    std::optional<std::chrono::steady_clock::time_point> deadline;
+    bool was_deferred = false;
+    {
+        std::scoped_lock lock{deferred_poll_mutex};
+        if (const auto it = deferred_selects.find(&ctx); it != deferred_selects.end()) {
+            requested_sets = it->second.sets;
+            deadline = it->second.deadline;
+            was_deferred = true;
+        }
+    }
+    if (!was_deferred) {
+        for (size_t i = 0; i < requested_sets.size(); ++i) {
+            if (ctx.CanReadBuffer(i)) {
+                const auto buffer = ctx.ReadBuffer(i);
+                requested_sets[i].assign(buffer.begin(), buffer.end());
+            }
+        }
+    }
+
+    auto sets = requested_sets;
+    bool wait_for_event_fd = false;
+    auto [ret, bsd_errno] = SelectImpl(sets, params.nfds, timeout_ms, wait_for_event_fd);
+    LOG_DEBUG(Service, "called. nfds={} timeout={} ret={} errno={} deferred={}", params.nfds,
+              timeout_ms, ret, bsd_errno, was_deferred);
+
+    // Nothing ready and only EventFds (or nothing) to wait on: park the request like Poll does.
+    // EventFd changes replay it; a finite timeout also arms the deferral timer.
+    if (wait_for_event_fd && IsBsdDeferralEnabled()) {
+        const auto now = std::chrono::steady_clock::now();
+        if (!deadline || now < *deadline) {
+            if (!was_deferred) {
+                const auto new_deadline =
+                    timeout_ms < 0 ? std::optional<std::chrono::steady_clock::time_point>{}
+                                   : std::optional{now + std::chrono::milliseconds(timeout_ms)};
+                {
+                    std::scoped_lock lock{deferred_poll_mutex};
+                    deferred_selects.emplace(
+                        &ctx, DeferredSelectState{std::move(requested_sets), new_deadline});
+                }
+                RegisterBsdDeferredPoll(&ctx, new_deadline);
+            }
+            ctx.SetIsDeferred();
+            return;
+        }
+    }
+
+    if (was_deferred) {
+        {
+            std::scoped_lock lock{deferred_poll_mutex};
+            deferred_selects.erase(&ctx);
+        }
+        UnregisterBsdDeferredPoll(&ctx);
+    }
+
+    for (size_t i = 0; i < sets.size(); ++i) {
+        if (ctx.CanWriteBuffer(i) && ctx.GetWriteBufferSize(i) > 0) {
+            sets[i].resize(ctx.GetWriteBufferSize(i));
+            ctx.WriteBuffer(sets[i], i);
+        }
+    }
+    respond(ret, bsd_errno);
+}
+
+std::pair<s32, Errno> BSD::SelectImpl(std::array<std::vector<u8>, 3>& sets, s32 nfds, s32 timeout,
+                                      bool& wait_for_event_fd) {
+    wait_for_event_fd = false;
+    if (nfds < 0 || nfds > static_cast<s32>(MAX_FD)) {
+        return {-1, Errno::INVAL};
+    }
+
+    const auto is_set = [&](size_t set, s32 fd) {
+        const size_t byte = static_cast<size_t>(fd) / 8;
+        return byte < sets[set].size() && (sets[set][byte] & (1U << (fd % 8))) != 0;
+    };
+
+    struct Entry {
+        s32 fd;
+        PollEvents requested;
+        PollEvents ready;
+    };
+    std::vector<Entry> entries;
+    bool has_event_fd = false;
+    bool has_host_socket = false;
+    bool event_fd_ready = false;
+    for (s32 fd = 0; fd < nfds; ++fd) {
+        PollEvents requested{};
+        if (is_set(0, fd)) {
+            requested |= PollEvents::In;
+        }
+        if (is_set(1, fd)) {
+            requested |= PollEvents::Out;
+        }
+        if (is_set(2, fd)) {
+            requested |= PollEvents::Pri;
+        }
+        if (requested == PollEvents{}) {
+            continue;
+        }
+        if (!IsFileDescriptorValid(fd)) {
+            return {-1, Errno::BADF};
+        }
+        Entry entry{fd, requested, PollEvents{}};
+        const FileDescriptor& descriptor = *file_descriptors[fd];
+        if (descriptor.event_fd) {
+            has_event_fd = true;
+            entry.ready = descriptor.event_fd->GetPollEvents(requested);
+            event_fd_ready |= entry.ready != PollEvents{};
+        } else {
+            has_host_socket = true;
+        }
+        entries.push_back(entry);
+    }
+
+    if (has_host_socket) {
+        // A blocking host poll cannot see EventFd writes, and EventFd deferral cannot see host
+        // sockets. Until one wait covers both, refuse the mixed wait instead of missing a wakeup.
+        // Like Poll, see PollSetContainsHostSocket.
+        if (has_event_fd && !event_fd_ready && timeout != 0) {
+            static std::atomic_bool warned{};
+            if (!warned.exchange(true)) {
+                LOG_WARNING(Service, "Blocking select on sockets and EventFds is not implemented");
+            }
+            return {-1, Errno::INVAL};
+        }
+
+        std::vector<Network::PollFD> host_pollfds;
+        std::vector<size_t> host_entries;
+        for (size_t i = 0; i < entries.size(); ++i) {
+            const FileDescriptor& descriptor = *file_descriptors[entries[i].fd];
+            if (descriptor.event_fd) {
+                continue;
+            }
+            Network::PollFD pollfd;
+            pollfd.socket = descriptor.socket.get();
+            pollfd.events = Translate(entries[i].requested);
+            pollfd.revents = Network::PollEvents{};
+            host_pollfds.push_back(pollfd);
+            host_entries.push_back(i);
+        }
+
+        const auto [poll_ret, poll_errno] =
+            Network::Poll(host_pollfds, event_fd_ready ? 0 : timeout);
+        if (poll_ret < 0) {
+            return {-1, Translate(poll_errno)};
+        }
+        for (size_t k = 0; k < host_pollfds.size(); ++k) {
+            entries[host_entries[k]].ready = Translate(host_pollfds[k].revents);
+        }
+    } else if (!event_fd_ready && timeout != 0) {
+        // Only EventFds, or an empty set used as a sleep: the caller defers until a write or
+        // the timeout.
+        wait_for_event_fd = true;
+    }
+
+    for (auto& set : sets) {
+        std::fill(set.begin(), set.end(), u8{0});
+    }
+    const auto mark = [&](size_t set, s32 fd) {
+        const size_t byte = static_cast<size_t>(fd) / 8;
+        if (byte < sets[set].size()) {
+            sets[set][byte] |= static_cast<u8>(1U << (fd % 8));
+        }
+    };
+
+    // Like select(), count each ready bit. Errors and hang-ups wake readers and writers.
+    s32 count = 0;
+    for (const Entry& entry : entries) {
+        const bool error = True(entry.ready & (PollEvents::Err | PollEvents::Hup));
+        if (True(entry.requested & PollEvents::In) &&
+            (True(entry.ready & PollEvents::In) || error)) {
+            mark(0, entry.fd);
+            ++count;
+        }
+        if (True(entry.requested & PollEvents::Out) &&
+            (True(entry.ready & PollEvents::Out) || error)) {
+            mark(1, entry.fd);
+            ++count;
+        }
+        if (True(entry.requested & PollEvents::Pri) && True(entry.ready & PollEvents::Pri)) {
+            mark(2, entry.fd);
+            ++count;
+        }
+    }
+    return {count, Errno::SUCCESS};
 }
 
 void BSD::Poll(HLERequestContext& ctx) {
@@ -732,9 +946,11 @@ std::pair<s32, Errno> BSD::SocketImpl(Domain domain, Type type, Protocol protoco
         UNIMPLEMENTED_MSG("SOCK_RAW errno management");
     }
 
-    [[maybe_unused]] const bool unk_flag = (static_cast<u32>(type) & 0x20000000) != 0;
-    UNIMPLEMENTED_IF_MSG(unk_flag, "Unknown flag in type");
-    type = static_cast<Type>(static_cast<u32>(type) & ~0x20000000);
+    // Horizon accepts SOCK_NONBLOCK and SOCK_CLOEXEC in the type, like FreeBSD.
+    constexpr u32 SockNonBlock = 0x20000000;
+    constexpr u32 SockCloExec = 0x10000000;
+    const bool nonblocking = (static_cast<u32>(type) & SockNonBlock) != 0;
+    type = static_cast<Type>(static_cast<u32>(type) & ~(SockNonBlock | SockCloExec));
 
     const s32 fd = FindFreeFileDescriptorHandle();
     if (fd < 0) {
@@ -751,14 +967,30 @@ std::pair<s32, Errno> BSD::SocketImpl(Domain domain, Type type, Protocol protoco
     auto room_member = room_network.GetRoomMember().lock();
     if (room_member && room_member->IsConnected()) {
         descriptor.socket = std::make_shared<Network::ProxySocket>(room_network);
+        descriptor.is_room_proxy = true;
     } else {
         descriptor.socket = std::make_shared<Network::Socket>();
     }
 
     descriptor.socket->Initialize(Translate(domain), Translate(type), Translate(protocol));
     descriptor.is_connection_based = IsConnectionBased(type);
+    if (nonblocking && descriptor.socket->SetNonBlock(true) == Network::Errno::SUCCESS) {
+        descriptor.flags |= static_cast<s32>(Network::FLAG_O_NONBLOCK);
+    }
 
     return {fd, Errno::SUCCESS};
+}
+
+bool BSD::IsBlockedByAirplaneMode(const FileDescriptor& descriptor, const SockAddrIn& addr) {
+    // Airplane mode hides the internet, so a guest that kept an IP address from an earlier DNS
+    // answer must not reach it either. Loopback stays open, and so do room (LAN) proxy sockets:
+    // joining a room is an explicit user choice.
+    if (IsInternetAccessEnabled() || addr.ip[0] == 127 || descriptor.is_room_proxy) {
+        return false;
+    }
+    LOG_DEBUG(Service, "Airplane mode: refusing connection to {}.{}.{}.{}", addr.ip[0], addr.ip[1],
+              addr.ip[2], addr.ip[3]);
+    return true;
 }
 
 bool BSD::PollSetContainsEventFd(std::span<const u8> read_buffer, s32 nfds) const {
@@ -927,6 +1159,7 @@ std::pair<s32, Errno> BSD::AcceptImpl(s32 fd, std::vector<u8>& write_buffer) {
     FileDescriptor& new_descriptor = *file_descriptors[new_fd];
     new_descriptor.socket = std::move(result.socket);
     new_descriptor.is_connection_based = descriptor.is_connection_based;
+    new_descriptor.is_room_proxy = descriptor.is_room_proxy;
 
     const SockAddrIn guest_addr_in = Translate(result.sockaddr_in);
     PutValue(write_buffer, guest_addr_in);
@@ -951,6 +1184,9 @@ Errno BSD::ConnectImpl(s32 fd, std::span<const u8> addr) {
 
     UNIMPLEMENTED_IF(addr.size() != sizeof(SockAddrIn));
     auto addr_in = GetValue<SockAddrIn>(addr);
+    if (IsBlockedByAirplaneMode(*file_descriptors[fd], addr_in)) {
+        return Errno::NETUNREACH;
+    }
 
     return Translate(file_descriptors[fd]->socket->Connect(Translate(addr_in)));
 }
@@ -1075,7 +1311,9 @@ Errno BSD::SetSockOptImpl(s32 fd, u32 level, OptName optname, std::span<const u8
     }
 
     if (level != static_cast<u32>(SocketLevel::SOCKET)) {
-        UNIMPLEMENTED_MSG("Unknown setsockopt level");
+        // TCP-level tuning (keepalive timings, Nagle) does not change the result on the host.
+        LOG_DEBUG(Service, "Ignoring setsockopt level={} optname={:#x}", level,
+                  static_cast<u32>(optname));
         return Errno::SUCCESS;
     }
 
@@ -1089,7 +1327,12 @@ Errno BSD::SetSockOptImpl(s32 fd, u32 level, OptName optname, std::span<const u8
         return Translate(socket->SetLinger(linger.onoff != 0, linger.linger));
     }
 
-    ASSERT(optval.size() == sizeof(u32));
+    if (optval.size() != sizeof(u32)) {
+        // Horizon-specific options (for example 0x80000001 with an 8-byte value).
+        LOG_DEBUG(Service, "Ignoring setsockopt optname={:#x} size={}", static_cast<u32>(optname),
+                  optval.size());
+        return Errno::SUCCESS;
+    }
     auto value = GetValue<u32>(optval);
 
     switch (optname) {
@@ -1219,6 +1462,9 @@ std::pair<s32, Errno> BSD::SendToImpl(s32 fd, u32 flags, std::span<const u8> mes
     if (!addr.empty()) {
         ASSERT(addr.size() == sizeof(SockAddrIn));
         auto guest_addr_in = GetValue<SockAddrIn>(addr);
+        if (IsBlockedByAirplaneMode(*file_descriptors[fd], guest_addr_in)) {
+            return {-1, Errno::NETUNREACH};
+        }
         addr_in = Translate(guest_addr_in);
         p_addr_in = &addr_in;
     }

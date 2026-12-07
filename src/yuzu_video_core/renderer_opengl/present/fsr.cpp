@@ -81,7 +81,7 @@ GLuint FSR::Draw(ProgramManager& program_manager, GLuint texture, u32 input_imag
     }
 
     if (!m_easu_only) {
-        const auto strength = SharpeningStrength::FromLegacyRcas(
+        const SharpeningStrength strength = SharpeningStrength::FromLegacyRcas(
             videoSettings.scaling_filter == ScalingFilter::FsrEasu
                 ? FsrSharpness::StoredMaximum : videoSettings.fsr_sharpening_slider);
         FsrRcasConFromStrength(rcas_con.data(), strength);

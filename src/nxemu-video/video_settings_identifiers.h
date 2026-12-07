@@ -30,7 +30,6 @@ namespace NXVideoSetting
     constexpr const char * SystemSplitGpuThread = "nxvideo:SystemSplitGpuThread";
     constexpr const char * SystemStrictComputeOrdering = "nxvideo:SystemStrictComputeOrdering";
     constexpr const char * SystemSkipUntrackedStoreReadback = "nxvideo:SystemSkipUntrackedStoreReadback";
-    constexpr const char * SystemFastGpuReadback = "nxvideo:SystemFastGpuReadback";
     constexpr const char * SystemUseAsynchronousShaderBuilding = "nxvideo:SystemUseAsynchronousShaderBuilding";
     constexpr const char * SystemFastGPUTime = "nxvideo:SystemFastGPUTime";
     constexpr const char * SystemUseVulkanPipelineCache = "nxvideo:SystemUseVulkanPipelineCache";
@@ -38,8 +37,6 @@ namespace NXVideoSetting
     constexpr const char * SystemBarrierFeedbackLoops = "nxvideo:SystemBarrierFeedbackLoops";
     constexpr const char * SystemFastShaderMath = "nxvideo:SystemFastShaderMath";
     constexpr const char * SystemSkipConditionalRenderWait = "nxvideo:SystemSkipConditionalRenderWait";
-    constexpr const char * SystemAccuracyLevel = "nxvideo:SystemAccuracyLevel";
-    constexpr const char * SystemDMAAccuracy = "nxvideo:SystemDMAAccuracy";
     constexpr const char * SystemAnisotropicFiltering = "nxvideo:SystemAnisotropicFiltering";
     constexpr const char * SystemASTCRecompressionMethod = "nxvideo:SystemASTCRecompressionMethod";
     constexpr const char * SystemVRAMUsageMode = "nxvideo:SystemVRAMUsageMode";
@@ -51,14 +48,11 @@ namespace NXVideoSetting
     constexpr const char * GameEnableReactiveFlushing = "nxvideo:GameEnableReactiveFlushing";
     constexpr const char * GameBackgroundGpuReadbacks = "nxvideo:GameBackgroundGpuReadbacks";
     constexpr const char * GameSkipReadbackWait = "nxvideo:GameSkipReadbackWait";
-    constexpr const char * GameAccuracyLevel = "nxvideo:GameAccuracyLevel";
     constexpr const char * GameAnisotropicFiltering = "nxvideo:GameAnisotropicFiltering";
-    constexpr const char * GameDMAAccuracy = "nxvideo:GameDMAAccuracy";
     constexpr const char * GameGpuCommandSynchronization = "nxvideo:GameGpuCommandSynchronization";
     constexpr const char * GameSplitGpuThread = "nxvideo:GameSplitGpuThread";
     constexpr const char * GameStrictComputeOrdering = "nxvideo:GameStrictComputeOrdering";
     constexpr const char * GameSkipUntrackedStoreReadback = "nxvideo:GameSkipUntrackedStoreReadback";
-    constexpr const char * GameFastGpuReadback = "nxvideo:GameFastGpuReadback";
     constexpr const char * GameVSyncMode = "nxvideo:GameVSyncMode";
     constexpr const char * GameNvdecEmulation = "nxvideo:GameNvdecEmulation";
     constexpr const char * GameAspectRatio = "nxvideo:GameAspectRatio";

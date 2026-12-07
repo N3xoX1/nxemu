@@ -931,7 +931,7 @@ ConverterFactory::ConverterFactory() {
 ConverterFactory::~ConverterFactory() = default;
 
 Converter* ConverterFactory::GetFormatConverter(RenderTargetFormat format) {
-    auto it = impl->converters_cache.find(format);
+    std::unordered_map<RenderTargetFormat, std::unique_ptr<Converter>>::iterator it = impl->converters_cache.find(format);
     if (it == impl->converters_cache.end()) [[unlikely]] {
         return BuildConverter(format);
     }

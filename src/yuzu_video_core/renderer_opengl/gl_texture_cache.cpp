@@ -248,7 +248,7 @@ void ApplySwizzle(GLuint handle, PixelFormat format, std::array<SwizzleSource, 4
         return false;
     }
     const GLenum internal_format = MaxwellToGL::GetFormatTuple(info.format).internal_format;
-    const auto& format_info = runtime.FormatInfo(info.type, internal_format);
+    const FormatProperties& format_info = runtime.FormatInfo(info.type, internal_format);
     if (format_info.is_compressed) {
         return false;
     }
@@ -579,9 +579,9 @@ void TextureCacheRuntime::CopyImage(Image& dst_image, Image& src_image,
     const GLenum dst_target = ImageTarget(dst_image.info);
     const GLenum src_target = ImageTarget(src_image.info);
     for (const ImageCopy& copy : copies) {
-        const auto src_origin = MakeCopyOrigin(copy.src_offset, copy.src_subresource, src_target);
-        const auto dst_origin = MakeCopyOrigin(copy.dst_offset, copy.dst_subresource, dst_target);
-        const auto region = MakeCopyRegion(copy.extent, copy.dst_subresource, dst_target);
+        const CopyOrigin src_origin = MakeCopyOrigin(copy.src_offset, copy.src_subresource, src_target);
+        const CopyOrigin dst_origin = MakeCopyOrigin(copy.dst_offset, copy.dst_subresource, dst_target);
+        const CopyRegion region = MakeCopyRegion(copy.extent, copy.dst_subresource, dst_target);
         glCopyImageSubData(src_name, src_target, src_origin.level, src_origin.x, src_origin.y,
                            src_origin.z, dst_name, dst_target, dst_origin.level, dst_origin.x,
                            dst_origin.y, dst_origin.z, region.width, region.height, region.depth);
@@ -711,7 +711,7 @@ Image::Image(TextureCacheRuntime& runtime_, const VideoCommon::ImageInfo& info_,
             gl_format = GL_NONE;
         }
     } else {
-        const auto& tuple = MaxwellToGL::GetFormatTuple(info.format);
+        const MaxwellToGL::FormatTuple& tuple = MaxwellToGL::GetFormatTuple(info.format);
         gl_internal_format = tuple.internal_format;
         gl_format = tuple.format;
         gl_type = tuple.type;
@@ -790,7 +790,7 @@ void Image::DownloadMemory(std::span<GLuint> buffer_handles, std::span<size_t> b
     }
     glMemoryBarrier(GL_PIXEL_BUFFER_BARRIER_BIT); // TODO: Move this to its own API
     for (size_t i = 0; i < buffer_handles.size(); i++) {
-        auto& buffer_handle = buffer_handles[i];
+        GLuint& buffer_handle = buffer_handles[i];
         glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer_handle);
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
 
@@ -959,7 +959,7 @@ void Image::CopyImageToBuffer(const VideoCommon::BufferImageCopy& copy, size_t b
 }
 
 void Image::Scale(bool up_scale) {
-    const auto format_type = GetFormatType(info.format);
+    const VideoCore::Surface::SurfaceType format_type = GetFormatType(info.format);
     const GLenum attachment = [format_type] {
         switch (format_type) {
         case SurfaceType::ColorTexture:
@@ -1011,7 +1011,7 @@ void Image::Scale(bool up_scale) {
     const bool linear_color_format{is_color && !IsPixelFormatInteger(info.format)};
     const GLenum filter = linear_color_format ? GL_LINEAR : GL_NEAREST;
 
-    const auto& resolution = runtime->resolution;
+    const Settings::ResolutionScalingInfo& resolution = runtime->resolution;
     const u32 scaled_width = resolution.ScaleUp(info.size.width);
     const u32 scaled_height = is_2d ? resolution.ScaleUp(info.size.height) : info.size.height;
     const u32 original_width = info.size.width;
@@ -1026,8 +1026,8 @@ void Image::Scale(bool up_scale) {
     const u32 src_height = up_scale ? original_height : scaled_height;
     const u32 dst_width = up_scale ? scaled_width : original_width;
     const u32 dst_height = up_scale ? scaled_height : original_height;
-    const auto src_handle = up_scale ? texture.handle : upscaled_backup.handle;
-    const auto dst_handle = up_scale ? upscaled_backup.handle : texture.handle;
+    const GLuint src_handle = up_scale ? texture.handle : upscaled_backup.handle;
+    const GLuint dst_handle = up_scale ? upscaled_backup.handle : texture.handle;
 
     // TODO (ameerj): Investigate other GL states that affect blitting.
     glDisablei(GL_SCISSOR_TEST, 0);
@@ -1051,7 +1051,7 @@ void Image::Scale(bool up_scale) {
         }
     }
     current_texture = dst_handle;
-    auto& state_tracker = runtime->GetStateTracker();
+    StateTracker& state_tracker = runtime->GetStateTracker();
     state_tracker.NotifyViewport0();
     state_tracker.NotifyScissor0();
 }
@@ -1070,7 +1070,7 @@ s32 Image::CurrentLevels() const {
 }
 
 bool Image::ScaleUp(bool ignore) {
-    const auto& resolution = runtime->resolution;
+    const Settings::ResolutionScalingInfo& resolution = runtime->resolution;
     if (!resolution.active) {
         return false;
     }
@@ -1096,7 +1096,7 @@ bool Image::ScaleUp(bool ignore) {
 }
 
 bool Image::ScaleDown(bool ignore) {
-    const auto& resolution = runtime->resolution;
+    const Settings::ResolutionScalingInfo& resolution = runtime->resolution;
     if (!resolution.active) {
         return false;
     }
@@ -1232,7 +1232,7 @@ GLuint ImageView::StorageView(Shader::TextureType texture_type, Shader::ImageFor
     if (!storage_views) {
         storage_views = std::make_unique<StorageViews>();
     }
-    auto& type_views{is_signed ? storage_views->signeds : storage_views->unsigneds};
+    std::array<GLuint, Shader::NUM_TEXTURE_TYPES>& type_views{is_signed ? storage_views->signeds : storage_views->unsigneds};
     GLuint& view{type_views[static_cast<size_t>(texture_type)]};
     if (view == 0) {
         view = MakeView(texture_type, ShaderFormat(image_format));
@@ -1411,9 +1411,9 @@ void FormatConversionPass::ConvertImage(Image& dst_image, Image& src_image,
     const GLenum src_target = ImageTarget(src_image.info);
     const u32 img_bpp = BytesPerBlock(src_image.info.format);
     for (const ImageCopy& copy : copies) {
-        const auto src_origin = MakeCopyOrigin(copy.src_offset, copy.src_subresource, src_target);
-        const auto dst_origin = MakeCopyOrigin(copy.dst_offset, copy.dst_subresource, dst_target);
-        const auto region = MakeCopyRegion(copy.extent, copy.dst_subresource, dst_target);
+        const CopyOrigin src_origin = MakeCopyOrigin(copy.src_offset, copy.src_subresource, src_target);
+        const CopyOrigin dst_origin = MakeCopyOrigin(copy.dst_offset, copy.dst_subresource, dst_target);
+        const CopyRegion region = MakeCopyRegion(copy.extent, copy.dst_subresource, dst_target);
         const u32 copy_size = region.width * region.height * region.depth * img_bpp;
         if (pbo_size < copy_size) {
             intermediate_pbo.Create();

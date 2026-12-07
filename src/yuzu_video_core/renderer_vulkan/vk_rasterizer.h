@@ -131,6 +131,7 @@ public:
     VideoCore::SharedPageAccess ObserveSharedPage(DAddr addr, u64 size) override;
     bool AwaitsProtectedDownload(DAddr addr, u64 size) override;
     bool AwaitsProtectedBufferDownload(DAddr addr, u64 size) override;
+    bool HasReadCachedProtectedDownloads() const override;
     void WaitProtectedBufferDownloads(DAddr addr, u64 size) override;
     bool CommitReadbacksForEarlySignal() override;
     bool HasPendingResult(DAddr addr, u64 size) override;
@@ -163,11 +164,10 @@ public:
     void WaitForFence() override;
     void SyncOperation(std::function<void()>&& func) override;
     void SignalSyncPoint(u32 value) override;
+    void SignalSyncPointPassedAtDecode(u32 value) override;
     void SignalReference() override;
     void ReleaseFences(bool force = true) override;
     void ReleaseDrawLocks() override;
-    void FlushAndInvalidateRegion(
-        DAddr addr, u64 size, VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
     void WaitForIdle() override;
     void FragmentBarrier() override;
     void TiledCacheBarrier() override;

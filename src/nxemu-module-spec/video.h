@@ -56,13 +56,6 @@ enum class ShaderBackend : uint32_t
     SpirV,
 };
 
-enum class GpuAccuracy : uint32_t
-{
-    Normal = 0,
-    High,
-    Extreme,
-};
-
 enum class FullscreenMode : uint32_t
 {
     Borderless = 0,
@@ -120,7 +113,7 @@ enum class AntiAliasing : uint32_t
     Fxaa,
     Smaa,
     Cmaa2Intel,
-    SmaaHigh, // Keep the existing Smaa value/settings as Ultra.
+    SmaaHigh, // Smaa is the Ultra preset; its saved value cannot change.
     MaxEnum,
 };
 
@@ -309,9 +302,8 @@ nxinterface IVideo
     virtual void ClearCdmaInstance(uint32_t id) = 0;
     virtual uint32_t GetAppletCaptureBuffer(uint8_t * out, uint32_t out_size) = 0;
     virtual void InvalidateMemory(const uint8_t * pointer, uint64_t size) = 0;
-    // A native write faulted on [pointer, pointer + size). The pages after it, up to
-    // max_coalesce_size, may also be dropped from the buffer cache ahead of the next writes.
-    // Returns the bytes invalidated from pointer.
+    // A native write faulted on [pointer, pointer + size); pages up to max_coalesce_size after it may also
+    // be dropped from the buffer cache. Returns the bytes invalidated from pointer.
     virtual uint64_t InvalidateNceMemory(const uint8_t * pointer, uint64_t size, uint64_t max_coalesce_size) = 0;
     virtual void NotifyWindowChanged() = 0;
     virtual uint32_t GetLinearAppletCaptureBuffer(uint8_t * out, uint32_t out_size, uint32_t * out_width, uint32_t * out_height) = 0;
@@ -323,17 +315,20 @@ nxinterface IVideo
     virtual void WaitInterfaceIdle() = 0;
     // Owns resources on every path; release exactly once after completion or cancellation,
     // before ClearCdmaInstance returns. The callback must not throw.
-    virtual void PushCommandBufferWithResources(int32_t bindId, const uint32_t * commandList,
-                                                uint32_t commandListSize, void * resources, void (*release)(void *)) = 0;
+    virtual void PushCommandBufferWithResources(int32_t bindId, const uint32_t * commandList, uint32_t commandListSize, void * resources, void (*release)(void *)) = 0;
     // Synchronous offline task. The caller keeps this module alive until return.
-    virtual bool ProcessShaderProfile(const ShaderProfileTask & task, IShaderProfileProgress & progress,
-                                      ShaderProfileResult & result, char * error, uint32_t error_size) = 0;
+    virtual bool ProcessShaderProfile(const ShaderProfileTask & task, IShaderProfileProgress & progress, ShaderProfileResult & result, char * error, uint32_t error_size) = 0;
     // Latest display composition geometry; no GPU wait and no applet-capture state.
     virtual VideoPresentationState GetPresentationState() = 0;
     virtual void MeasureGpuTime(bool measure) = 0;
     virtual uint64_t GpuTimeNs() = 0;
-    /// The renderer actually running, which a setting change only applies on the next launch.
+    // The running renderer, not the setting; a setting change waits for the next launch.
     virtual const char * RendererName() = 0;
+    // Runs where a host action would without fences passed at decode, which raise the host value earlier
+    virtual void SyncpointRegisterCompletionAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) = 0;
+    virtual bool IsSyncpointCompleted(uint32_t fence_id, uint32_t target_value) = 0;
+    // Runs once the GPU thread has recorded the work up to target_value, which the host GPU may still be running
+    virtual void SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) = 0;
 };
 
 EXPORT IVideo * CALL CreateVideo(IRenderWindow & renderWindow, ISystemModules & modules);

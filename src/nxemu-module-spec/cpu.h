@@ -86,7 +86,7 @@ nxinterface IMemory
     virtual bool InvalidateNCE(uint64_t vaddr, uint64_t size) = 0;
     virtual bool NceAccessAllowed(uint64_t vaddr, bool write) = 0;
     virtual bool NceTrackWrites(uint64_t vaddr) = 0;
-    virtual bool NcePrepareCanonicalWrite(uint64_t vaddr) { return false; }
+    virtual bool NcePrepareCanonicalWrite(uint64_t vaddr) = 0;
 
     virtual uint8_t Read8(uint64_t addr) = 0;
     virtual uint16_t Read16(uint64_t addr) = 0;
@@ -106,28 +106,21 @@ nxinterface IMemory
     virtual bool WriteExclusive64(uint64_t addr, uint64_t value, uint64_t expected) = 0;
     virtual bool WriteExclusive128(uint64_t addr, uint64_t valueHi, uint64_t valueLow, uint64_t expectedHi, uint64_t expectedLow) = 0;
     // Readback-capable caches need native CPU reads tracked independently of buffer writes.
-    virtual void RasterizerMarkRegionReadCached(uint64_t vaddr, uint64_t size, int32_t delta) {}
+    virtual void RasterizerMarkRegionReadCached(uint64_t vaddr, uint64_t size, int32_t delta) = 0;
     // Pages holding GPU-written buffer data: CPU writes must fault, CPU reads stay native.
-    virtual void RasterizerMarkRegionWriteProtected(uint64_t vaddr, uint64_t size, int32_t delta) {}
+    virtual void RasterizerMarkRegionWriteProtected(uint64_t vaddr, uint64_t size, int32_t delta) = 0;
     // Whether a CPU access to a read-cached region faults until the cache releases it.
-    virtual bool ProtectsReadCachedRegions() { return false; }
+    virtual bool ProtectsReadCachedRegions() = 0;
     // A CPU access to a pending query result must fault and wait until the result is written.
-    virtual bool ProtectsQueryResults() { return false; }
-    virtual bool NceTrackReads(uint64_t vaddr) { return false; }
-    virtual void RasterizerSetNativeReadAccess(uint64_t vaddr, uint64_t size, bool readable) {}
-    // Writes GPU readback data over guest memory without overwriting native CPU stores the GPU
-    // caches have not been told about yet. Plain parts are written by copy(dst, src, size, user).
+    virtual bool ProtectsQueryResults() = 0;
+    virtual bool NceTrackReads(uint64_t vaddr) = 0;
+    virtual void RasterizerSetNativeReadAccess(uint64_t vaddr, uint64_t size, bool readable) = 0;
+    // Keeps native CPU stores the GPU caches have not seen; plain parts go through copy(dst, src, size, user).
     // Returns false when the caller writes the whole range itself.
-    virtual bool WriteGpuReadback(uint64_t vaddr, uint8_t * dst, const uint8_t * src, uint64_t size,
-                                  void (*copy)(uint8_t *, const uint8_t *, uint64_t, void *), void * user) { return false; }
+    virtual bool WriteGpuReadback(uint64_t vaddr, uint8_t * dst, const uint8_t * src, uint64_t size, void (*copy)(uint8_t *, const uint8_t *, uint64_t, void *), void * user) = 0;
     // Zero-copy fast path: runs fn(dst, size, user) in place under the NCE write lock
     // iff no page in [vaddr, vaddr + size) has pending unmerged native CPU writes.
-    virtual bool TryRunInPlaceGpuReadback(uint64_t vaddr, uint8_t * dst, uint64_t size,
-                                          void (*fn)(uint8_t *, uint64_t, void *), void * user) {
-        fn(dst, size, user);
-        return true;
-    }
-
+    virtual bool TryRunInPlaceGpuReadback(uint64_t vaddr, uint8_t * dst, uint64_t size, void (*fn)(uint8_t *, uint64_t, void *), void * user) = 0;
 };
 
 nxinterface IExclusiveMonitor
@@ -159,10 +152,7 @@ nxinterface IKProcessPageTable
 };
 
 struct NativeCodeEntry;
-using EmitNceThunkFn = bool (*)(void * ctx, uint64_t thunk_va,
-                                uint32_t * out_words, size_t max_words, size_t * out_word_count,
-                                NativeCodeEntry * out_restarts, size_t max_restarts,
-                                size_t * out_restart_count);
+using EmitNceThunkFn = bool (*)(void * ctx, uint64_t thunk_va, uint32_t * out_words, size_t max_words, size_t * out_word_count, NativeCodeEntry * out_restarts, size_t max_restarts, size_t * out_restart_count);
 
 nxinterface IKernelProcess
 {
@@ -179,11 +169,10 @@ nxinterface IKernelProcess
     virtual uint64_t FindNceAtomicHandler(uint64_t pc) const = 0;
     virtual void RegisterNceAtomicHandler(uint64_t pc, uint64_t handler) = 0;
     virtual void EnableNceAtomicHandlers() = 0;
-    virtual void RegisterNceReadHandler(uint64_t pc, uint64_t handler) {}
-    virtual uint64_t InstallNceReadHandler(uint64_t pc) { return 0; }
-    virtual void RegisterNceThunkArena(uint64_t base, uint64_t size) {}
-    virtual uint64_t InstallNceDynamicThunk(uint64_t pc, size_t max_bytes,
-                                            EmitNceThunkFn emit_fn, void * ctx) { return 0; }
+    virtual void RegisterNceReadHandler(uint64_t pc, uint64_t handler) = 0;
+    virtual uint64_t InstallNceReadHandler(uint64_t pc) = 0;
+    virtual void RegisterNceThunkArena(uint64_t base, uint64_t size) = 0;
+    virtual uint64_t InstallNceDynamicThunk(uint64_t pc, size_t max_bytes, EmitNceThunkFn emit_fn, void * ctx) = 0;
 };
 
 struct NativeExecutionParameters
@@ -252,6 +241,8 @@ nxinterface ICpuCore
     virtual void SignalInterrupt(IKernelThread * thread) = 0;
     
     virtual void Release() = 0;
+    virtual CpuBackend GetBackend() const { return CpuBackend::Dynarmic; }
+    virtual const void * InstructionCacheIdentity() const { return this; }
 };
 
 struct NativeCodeWordPatch {

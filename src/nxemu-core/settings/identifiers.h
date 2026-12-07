@@ -21,6 +21,13 @@ enum class GpuInitializationState : int32_t
     Finished,
 };
 
+enum class DmaAccuracy : int32_t
+{
+    Default,
+    Unsafe,
+    Safe,
+};
+
 namespace NXCoreSetting
 {
 constexpr const char * AppBaseDirectory = "nxcore:AppBaseDirectory";
@@ -63,5 +70,41 @@ constexpr const char * GpuCustomDriverDir = "nxcore:GpuCustomDriverDir";
 constexpr const char * GpuCustomDriverName = "nxcore:GpuCustomDriverName";
 constexpr const char * GpuFileRedirectDir = "nxcore:GpuFileRedirectDir";
 constexpr const char * SystemLanguageIndex = "nxcore:SystemLanguageIndex";
+constexpr const char * SystemGpuAccuracy = "nxcore:SystemGpuAccuracy";
+constexpr const char * GameGpuAccuracy = "nxcore:GameGpuAccuracy";
+constexpr const char * SystemDmaAccuracy = "nxcore:SystemDmaAccuracy";
+constexpr const char * GameDmaAccuracy = "nxcore:GameDmaAccuracy";
+constexpr const char * SystemGpuCustomCheckModifiedTextures = "nxcore:SystemGpuCustomCheckModifiedTextures";
+constexpr const char * SystemGpuCustomWaitForAsyncFlush = "nxcore:SystemGpuCustomWaitForAsyncFlush";
+constexpr const char * SystemGpuCustomPreciseOcclusionQueries = "nxcore:SystemGpuCustomPreciseOcclusionQueries";
+constexpr const char * SystemGpuCustomAccurateConditionalRendering = "nxcore:SystemGpuCustomAccurateConditionalRendering";
+constexpr const char * SystemGpuCustomResumeQueryCounters = "nxcore:SystemGpuCustomResumeQueryCounters";
+constexpr const char * SystemGpuCustomUseCalculatedIndexBounds = "nxcore:SystemGpuCustomUseCalculatedIndexBounds";
+constexpr const char * SystemGpuCustomSafeDmaReads = "nxcore:SystemGpuCustomSafeDmaReads";
+constexpr const char * SystemGpuCustomExactReadback = "nxcore:SystemGpuCustomExactReadback";
+constexpr const char * SystemGpuCustomFencesWaitForGpuThread = "nxcore:SystemGpuCustomFencesWaitForGpuThread";
+constexpr const char * SystemGpuCustomPatchesWaitForGpuFences = "nxcore:SystemGpuCustomPatchesWaitForGpuFences";
+constexpr const char * GameGpuCustomCheckModifiedTextures = "nxcore:GameGpuCustomCheckModifiedTextures";
+constexpr const char * GameGpuCustomWaitForAsyncFlush = "nxcore:GameGpuCustomWaitForAsyncFlush";
+constexpr const char * GameGpuCustomPreciseOcclusionQueries = "nxcore:GameGpuCustomPreciseOcclusionQueries";
+constexpr const char * GameGpuCustomAccurateConditionalRendering = "nxcore:GameGpuCustomAccurateConditionalRendering";
+constexpr const char * GameGpuCustomResumeQueryCounters = "nxcore:GameGpuCustomResumeQueryCounters";
+constexpr const char * GameGpuCustomUseCalculatedIndexBounds = "nxcore:GameGpuCustomUseCalculatedIndexBounds";
+constexpr const char * GameGpuCustomSafeDmaReads = "nxcore:GameGpuCustomSafeDmaReads";
+constexpr const char * GameGpuCustomExactReadback = "nxcore:GameGpuCustomExactReadback";
+constexpr const char * GameGpuCustomFencesWaitForGpuThread = "nxcore:GameGpuCustomFencesWaitForGpuThread";
+constexpr const char * GameGpuCustomPatchesWaitForGpuFences = "nxcore:GameGpuCustomPatchesWaitForGpuFences";
+// Runtime-only: the GPU behaviors the accuracy settings resolve to for the current game.
+constexpr const char * GpuCheckModifiedTextures = "nxcore:GpuCheckModifiedTextures";
+constexpr const char * GpuWaitForAsyncFlush = "nxcore:GpuWaitForAsyncFlush";
+constexpr const char * GpuPreciseOcclusionQueries = "nxcore:GpuPreciseOcclusionQueries";
+constexpr const char * GpuAccurateConditionalRendering = "nxcore:GpuAccurateConditionalRendering";
+constexpr const char * GpuResumeQueryCounters = "nxcore:GpuResumeQueryCounters";
+constexpr const char * GpuUseCalculatedIndexBounds = "nxcore:GpuUseCalculatedIndexBounds";
+constexpr const char * GpuSafeDmaReads = "nxcore:GpuSafeDmaReads";
+constexpr const char * GpuDmaAccuracy = "nxcore:GpuDmaAccuracy";
+constexpr const char * GpuExactReadback = "nxcore:GpuExactReadback";
+constexpr const char * GpuFencesWaitForGpuThread = "nxcore:GpuFencesWaitForGpuThread";
+constexpr const char * GpuPatchesWaitForGpuFences = "nxcore:GpuPatchesWaitForGpuFences";
 
 } // namespace NXCoreSetting

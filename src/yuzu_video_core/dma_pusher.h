@@ -130,8 +130,17 @@ public:
 
     void BindRasterizer(VideoCore::RasterizerInterface* rasterizer);
 
+    void SignalFencesAtDecode() {
+        signals_fences_at_decode = true;
+    }
+
+    bool SignalsFencesAtDecode() const {
+        return signals_fences_at_decode;
+    }
+
 private:
     static constexpr u32 non_puller_methods = 0x40;
+    static constexpr u64 MaxListsAheadOfGpuThread = 2;
     static constexpr u32 max_subchannels = 8;
     enum class MemoryOperationSyncState : u8 {
         None,
@@ -156,6 +165,8 @@ private:
     bool IsPayloadEntry(size_t words) const;
     bool IsAcquireMet(u32 method, u32 argument) const;
     void UpdateUniformPrefetchAtAcquire(u32 method, u32 argument) const;
+    void FrontSyncpointIncrement(u32 method, u32 argument) const;
+    void WaitForGpuThreadToCatchUp();
     void ResumeUniformPrefetch() const;
 
     /// True when a decode thread runs this pusher
@@ -288,6 +299,9 @@ private:
     GPU& gpu;
     MemoryManager& memory_manager;
     mutable Engines::Puller puller;
+    bool signals_fences_at_decode{};
+    u64 lists_posted{};
+    std::atomic<u64> lists_done{};
 
     VideoCore::RasterizerInterface* rasterizer{};
 };

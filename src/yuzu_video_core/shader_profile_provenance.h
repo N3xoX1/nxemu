@@ -63,14 +63,14 @@ inline JsonValue ReadVersionFile(const std::filesystem::path & path) {
 }
 inline JsonValue RecordedProvenance(const std::filesystem::path & cache, std::string_view context, u64 title) {
     if (!ValidContext(context)) return {};
-    const auto directory = FindVersionDirectory(cache, context);
+    const std::filesystem::path directory = FindVersionDirectory(cache, context);
     if (directory.empty()) return {};
-    auto value = ReadVersionFile(directory / "version.json");
+    JsonValue value = ReadVersionFile(directory / "version.json");
     if (value.isNull()) return {};
     if (value["schema"].asUInt64() != 1 || value["title"].asString() != std::to_string(title) ||
         value["context"].asString() != context || !value["update_available"].isBool() || !value["update_enabled"].isBool())
         throw std::runtime_error("Captured version does not match the recording");
-    const auto expected = ContentProvenance(title, value["base_program"].asString(), value["update_program"].asString(),
+    const JsonValue expected = ContentProvenance(title, value["base_program"].asString(), value["update_program"].asString(),
         value["base_version"].asString(), value["update_version"].asString(),
         value["update_available"].asBool(), value["update_enabled"].asBool());
     if (expected["context"].asString() != context) throw std::runtime_error("Captured program identity mismatch");
@@ -98,20 +98,20 @@ inline std::filesystem::path ImportedVersionPath(const std::filesystem::path & d
 // What is known of a version: its recorded provenance, else the numbers of an import.
 inline JsonValue VersionProvenance(const std::filesystem::path & cache, std::string_view context, u64 title) {
     if (!ValidContext(context)) return {};
-    if (auto recorded = RecordedProvenance(cache, context, title); !recorded.isNull()) return recorded;
-    const auto directory = FindVersionDirectory(cache, context);
+    if (JsonValue recorded = RecordedProvenance(cache, context, title); !recorded.isNull()) return recorded;
+    const std::filesystem::path directory = FindVersionDirectory(cache, context);
     if (directory.empty()) return {};
-    const auto value = ReadVersionFile(ImportedVersionPath(directory));
+    const JsonValue value = ReadVersionFile(ImportedVersionPath(directory));
     if (value.isNull()) return {};
-    auto expected = ImportedVersion(title, context, value["base_version"].asString(), value["update_version"].asString());
+    JsonValue expected = ImportedVersion(title, context, value["base_version"].asString(), value["update_version"].asString());
     if (expected.isNull() || value["schema"].asUInt64() != 1 || value["title"].asString() != std::to_string(title) ||
         value["context"].asString() != context)
         throw std::runtime_error("Imported version does not match its folder");
     return expected;
 }
 inline void PublishVersionFile(const std::filesystem::path & path, const JsonValue & value) {
-    const auto bytes = Canonical(value);
-    auto temporary = path; temporary += ".partial";
+    const std::string bytes = Canonical(value);
+    std::filesystem::path temporary = path; temporary += ".partial";
     std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
     out.write(bytes.data(), bytes.size()); out.flush(); out.close();
     if (!out) throw std::runtime_error("Cannot save captured version");
@@ -123,25 +123,25 @@ inline void PublishVersionFile(const std::filesystem::path & path, const JsonVal
 #endif
 }
 inline void SaveProvenance(const std::filesystem::path & cache, const JsonValue & value) {
-    const auto context = value["context"].asString();
+    const std::string context = value["context"].asString();
     if (!ValidContext(context)) throw std::runtime_error("Invalid provenance context");
     PublishVersionFile(VersionDirectory(cache, context, ShortVersionLabel(value)) / "version.json", value);
 }
 // Kept only while the version has no recorded provenance, which describes it better.
 inline void SaveImportedVersion(const std::filesystem::path & cache, const JsonValue & value) {
-    const auto context = value["context"].asString();
+    const std::string context = value["context"].asString();
     if (!ValidContext(context)) throw std::runtime_error("Invalid provenance context");
-    if (const auto directory = FindVersionDirectory(cache, context);
+    if (const std::filesystem::path directory = FindVersionDirectory(cache, context);
         !directory.empty() && std::filesystem::exists(directory / "version.json"))
         return;
     PublishVersionFile(ImportedVersionPath(VersionDirectory(cache, context, ShortVersionLabel(value))), value);
 }
 inline std::string RecordedVersionLabel(const JsonValue & provenance) {
     if (provenance.isNull()) return "Recorded version metadata unavailable";
-    const auto base = provenance["base_version"].asString();
+    const std::string base = provenance["base_version"].asString();
     std::string label = "Base " + (base.empty() ? std::string("version unavailable") : base);
     if (provenance["update_enabled"].asBool()) {
-        const auto version = provenance["update_version"].asString();
+        const std::string version = provenance["update_version"].asString();
         label += "; update " + (version.empty() ? std::string("version unavailable") : version) + " enabled";
     } else label += provenance["update_available"].asBool() ? "; update disabled" : "; no update";
     return label;

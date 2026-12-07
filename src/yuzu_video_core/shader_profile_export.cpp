@@ -57,13 +57,13 @@ struct Cursor
     std::string Take(size_t n)
     {
         Require(pos <= bytes.size() && n <= bytes.size() - pos, "Truncated local shader cache");
-        auto s = std::string(bytes.substr(pos, n));
+        std::string s = std::string(bytes.substr(pos, n));
         pos += n;
         return s;
     }
     u64 Get(size_t n)
     {
-        const auto s = Take(n);
+        const std::string s = Take(n);
         u64 v{};
         for (size_t i = 0; i < n; ++i)
             v |= u64{static_cast<unsigned char>(s[i])} << (8 * i);
@@ -72,7 +72,7 @@ struct Cursor
 };
 std::string Load(const std::filesystem::path & p, size_t limit = 256 * 1024 * 1024)
 {
-    const auto size = std::filesystem::file_size(p);
+    const std::uintmax_t size = std::filesystem::file_size(p);
     Require(size <= limit, "Offline input size limit");
     std::string bytes(static_cast<size_t>(size), '\0');
     std::ifstream in(p, std::ios::binary);
@@ -98,32 +98,32 @@ const std::array<const char *, 4> MapNames{"texture_types", "texture_pixel_forma
 
 std::string ReadEnvironment(Cursor & input, Model & model)
 {
-    const auto begin = input.pos;
-    const auto size = input.Get(8);
+    const size_t begin = input.pos;
+    const u64 size = input.Get(8);
     std::array<u64, 4> counts;
-    for (auto & n : counts)
+    for (u64 & n : counts)
     {
         n = input.Get(8);
         Require(n <= 65536, "Environment map limit");
     }
     Require(size && size % 8 == 0 && size <= 1024 * 1024, "Environment program size");
     JsonValue env(JsonValueType::Object);
-    for (auto name : MetaNames)
+    for (const char * name : MetaNames)
         env[name] = Num(input.Get(4));
-    const auto stage = Number(env["stage"]);
+    const u64 stage = Number(env["stage"]);
     Require(stage <= 6, "Invalid environment stage");
     Require(Number(env["guest_read_highest"]) >= Number(env["guest_read_lowest"]) &&
                 Number(env["guest_read_highest"]) - Number(env["guest_read_lowest"]) + 8 == size,
             "Inconsistent shader bounds");
-    auto code = input.Take(static_cast<size_t>(size));
-    const auto digest = ResourceSha256(code);
+    std::string code = input.Take(static_cast<size_t>(size));
+    const std::string digest = ResourceSha256(code);
     for (size_t i = 0; i < 4; ++i)
     {
         env[MapNames[i]] = Array();
         std::set<u64> keys;
         for (u64 n = 0; n < counts[i]; ++n)
         {
-            const auto key = input.Get(i < 2 ? 4 : 8);
+            const u64 key = input.Get(i < 2 ? 4 : 8);
             Require(keys.insert(key).second, "Duplicate environment entry");
             JsonValue pair = Array();
             pair.Append(Num(key));
@@ -140,7 +140,7 @@ std::string ReadEnvironment(Cursor & input, Model & model)
     }
     else
     {
-        const auto header = input.Take(80);
+        const std::string header = input.Take(80);
         Require(code.size() >= 80 && header == code.substr(0, 80), "Shader header/code mismatch");
         env["program_header_sha256"] = ResourceSha256(header);
         if (stage == 3)
@@ -152,7 +152,7 @@ std::string ReadEnvironment(Cursor & input, Model & model)
     }
     Require(input.pos > begin, "Empty environment");
     env["shader"] = digest;
-    const auto id = ResourceSha256(Canonical(env));
+    const std::string id = ResourceSha256(Canonical(env));
     model.profile["environments"][id] = env;
     model.profile["shaders"][digest]["size"] = Num(size);
     model.profile["shaders"][digest]["references"] = Array();
@@ -169,22 +169,22 @@ Model ReadCache(const ExportOptions & options)
     Require(bool(source),"Truncated local cache header");
     if (magic == "NXSCACHE")
     {
-        auto contextual = options.context.empty() ? std::set<std::string>{} : CacheStore::ReadContext(options.cache, options.context);
+        std::set<std::string> contextual = options.context.empty() ? std::set<std::string>{} : CacheStore::ReadContext(options.cache, options.context);
         // A version's records of synthetic recipes are associated through its generated index only. Without a
         // version none can be told recorded: every record exports as synthetic.
         std::set<std::string> synthetic;
         if (!options.context.empty())
-            for (auto & id : CacheStore::ReadContext(options.cache, options.context, true))
+            for (const std::string & id : CacheStore::ReadContext(options.cache, options.context, true))
                 if (!contextual.contains(id)) { synthetic.insert(id); contextual.insert(std::move(id)); }
-        for (const auto & record : CacheStore::Read(options.cache, CacheStore::VulkanShaderAbi))
+        for (const CacheStore::Record & record : CacheStore::Read(options.cache, CacheStore::VulkanShaderAbi))
         {
             if (!options.context.empty() && !contextual.contains(record.id)) continue;
             Pipeline p;
             p.key = record.key;
             p.synthetic = options.context.empty() || synthetic.contains(record.id);
-            for (const auto & env : record.environments)
+            for (const SharedShaderBytes & env : record.environments)
             {
-                const auto serialized=env.String();
+                const std::string serialized=env.String();
                 Cursor c{serialized};
                 p.environments.push_back(ReadEnvironment(c, model));
                 Require(c.pos == env.size(), "Trailing environment data");
@@ -212,20 +212,24 @@ void Put(std::string & bytes, size_t pos, u64 value, size_t count)
 using Masks = std::map<u64, u32>;
 // DeclaredInputTypeMask of each vertex B program, by hash
 using VertexInputs = std::map<u64, u64>;
+u32 DependencyMask(const Masks & dependencies, u64 hash)
+{
+    const Masks::const_iterator found = dependencies.find(hash);
+    return found == dependencies.end() ? 0 : found->second;
+}
 std::string Normalize(std::string key, const Masks & dependencies, const VertexInputs & vertex_inputs)
 {
-    const auto mask = [&](u64 h) {const auto it=dependencies.find(h);return it==dependencies.end()?0:it->second; };
-    auto state2 = At(key, 420, 4);
+    u64 state2 = At(key, 420, 4);
     if (!(state2 & (1 << 5))) Put(key, 420, state2 & ~u64(31 << 6), 4);
     bool pool = false;
     for (size_t stage = 0; stage < 5; ++stage)
     {
-        const auto m = mask(At(key, 8 * (stage + 1), 8)) | (stage == 0 ? mask(At(key, 0, 8)) : 0);
+        const u32 m = DependencyMask(dependencies, At(key, 8 * (stage + 1), 8)) | (stage == 0 ? DependencyMask(dependencies, At(key, 0, 8)) : 0);
         for (size_t bank = 0; bank < 18; ++bank)
             if (!(m & (1U << bank))) Put(key, 48 + (stage * 18 + bank) * 4, 0, 4);
     }
     for (size_t i = 0; i < 6; ++i)
-        pool |= (mask(At(key, i * 8, 8)) & (1U << 31)) != 0;
+        pool |= (DependencyMask(dependencies, At(key, i * 8, 8)) & (1U << 31)) != 0;
     if (!pool) Put(key, 408, 0, 8);
     Vulkan::FixedPipelineState state;
     std::memcpy(&state, key.data() + 416, sizeof(state));
@@ -236,7 +240,7 @@ std::string Normalize(std::string key, const Masks & dependencies, const VertexI
     // before that keep it. A vertex A program also reads attributes.
     u64 declared_inputs = ~0ULL;
     if (At(key, 0, 8) == 0)
-        if (const auto inputs = vertex_inputs.find(At(key, 8, 8)); inputs != vertex_inputs.end())
+        if (const VertexInputs::const_iterator inputs = vertex_inputs.find(At(key, 8, 8)); inputs != vertex_inputs.end())
         {
             declared_inputs = inputs->second;
         }
@@ -248,57 +252,64 @@ std::string Normalize(std::string key, const Masks & dependencies, const VertexI
 std::string NormalizeCompute(std::string key, const Masks & dependencies)
 {
     Require(key.size() == 64, "Unsupported compute key");
-    const auto found = dependencies.find(At(key, 0, 8));
-    const u32 mask = found == dependencies.end() ? 0 : found->second;
+    const u32 mask = DependencyMask(dependencies, At(key, 0, 8));
     for (size_t bank = 0; bank < 8; ++bank)
         if (!(mask & (1U << bank))) Put(key, 24 + bank * 4, 0, 4);
     Put(key, 60, 0, 4);
     return key;
 }
+// Version numbers come from the game; one that is not plain short text is left out.
+std::string VersionNumber(const JsonValue & value)
+{
+    const std::string text = value.isString() ? value.asString() : std::string{};
+    return ValidProfileText(text, MaxVersionText) ? text : std::string{};
+}
+JsonValue ReadRecording(const std::filesystem::path & recording)
+{
+    if (recording.extension() != ".nxr")
+        return ParseMetadata(Load(recording, 32 * 1024 * 1024));
+    std::filesystem::path failure_path = recording;
+    failure_path += ".failed";
+    Require(!std::filesystem::exists(failure_path), "Automatic guest recording failed; see renderer log");
+    // What was played, then what was imported for this version and not played since.
+    const Journal::Contents journal = Journal::Read(recording);
+    Require(!journal.incomplete_tail, "Incomplete recipe journal; start and stop the game to recover its final frame");
+    const Journal::Contents imported = Journal::Read(ImportedRecordingPath(recording.parent_path()));
+    JsonValue result(JsonValueType::Object);
+    result["feature_bits"] = 0U;
+    result["guest_state_word_count"] = 278U;
+    result["records_compute"] = true;
+    result["recipes"] = Array();
+    for (const std::vector<Journal::Entry> * entries : {&journal.entries, &imported.entries})
+        for (const Journal::Entry & entry : *entries)
+        {
+            if (result["recipes"].size() >= MaxRecipes) break;
+            JsonValue r(JsonValueType::Object);
+            const bool compute = Journal::IsCompute(entry);
+            if (compute) r["kind"] = "compute";
+            else r["source_feature_bits"] = entry[0];
+            if (entries == &imported.entries) r["played"] = false;
+            r["words"] = Array();
+            for (size_t i = 1; i < (compute ? 1 + Journal::ComputeWords : entry.size()); ++i)
+                r["words"].Append(entry[i]);
+            result["recipes"].Append(std::move(r));
+        }
+    return result;
+}
 JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & report)
 {
-    const auto recording = [&] {
-        if (options.recording.extension() != ".nxr")
-            return ParseMetadata(Load(options.recording, 32 * 1024 * 1024));
-        auto failure_path = options.recording;
-        failure_path += ".failed";
-        Require(!std::filesystem::exists(failure_path), "Automatic guest recording failed; see renderer log");
-        // What was played, then what was imported for this version and not played since.
-        const auto journal = Journal::Read(options.recording);
-        Require(!journal.incomplete_tail, "Incomplete recipe journal; start and stop the game to recover its final frame");
-        const auto imported = Journal::Read(ImportedRecordingPath(options.recording.parent_path()));
-        JsonValue result(JsonValueType::Object);
-        result["feature_bits"] = 0U;
-        result["guest_state_word_count"] = 278U;
-        result["records_compute"] = true;
-        result["recipes"] = Array();
-        for (const auto * entries : {&journal.entries, &imported.entries})
-            for (const auto & entry : *entries)
-            {
-                if (result["recipes"].size() >= MaxRecipes) break;
-                JsonValue r(JsonValueType::Object);
-                const bool compute = Journal::IsCompute(entry);
-                if (compute) r["kind"] = "compute";
-                else r["source_feature_bits"] = entry[0];
-                if (entries == &imported.entries) r["played"] = false;
-                r["words"] = Array();
-                for (size_t i = 1; i < (compute ? 1 + Journal::ComputeWords : entry.size()); ++i)
-                    r["words"].Append(entry[i]);
-                result["recipes"].Append(std::move(r));
-            }
-        return result;
-    }();
+    const JsonValue recording = ReadRecording(options.recording);
     Require(!recording["failed"].asBool() && Number(recording["projection_mismatches"]) == 0 && Number(recording["dropped_observations"]) == 0, "Incomplete guest recipe recording");
     Require(recording.isMember("feature_bits") && Number(recording["feature_bits"]) <= 127 && Number(recording["guest_state_word_count"]) == 278, "Unsupported guest recording ABI");
-    const auto bits = Number(recording["feature_bits"]);
+    const u64 bits = Number(recording["feature_bits"]);
     Masks dependencies;
     VertexInputs vertex_inputs;
-    for (const auto & p : model.pipelines)
+    for (const Pipeline & p : model.pipelines)
         if (p.compute)
         {
-            for (const auto & entry : std::as_const(model.profile)["environments"][p.environments.front()]["cbuf_values"])
+            for (const JsonValue & entry : std::as_const(model.profile)["environments"][p.environments.front()]["cbuf_values"])
             {
-                const auto key = Number(entry[0]), bank = key >> 32, offset = key & UINT32_MAX;
+                const u64 key = Number(entry[0]), bank = key >> 32, offset = key & UINT32_MAX;
                 if (offset == UINT32_MAX && bank < 8) dependencies[At(p.key, 0, 8)] |= 1U << bank;
             }
         }
@@ -306,13 +317,13 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
         {
             size_t stage = 0;
             for (size_t i = 0; i < 6; ++i)
-                if (const auto hash = At(p.key, i * 8, 8))
+                if (const u64 hash = At(p.key, i * 8, 8))
                 {
                     Require(stage < p.environments.size(), "Pipeline environment/hash mismatch");
-                    const auto & env = model.profile["environments"][p.environments[stage++]];
-                    for (const auto & entry : env["cbuf_values"])
+                    const JsonValue & env = model.profile["environments"][p.environments[stage++]];
+                    for (const JsonValue & entry : env["cbuf_values"])
                     {
-                        const auto key = Number(entry[0]), bank = key >> 32, offset = key & UINT32_MAX;
+                        const u64 key = Number(entry[0]), bank = key >> 32, offset = key & UINT32_MAX;
                         if (offset == UINT32_MAX && bank < 32) dependencies[hash] |= 1U << bank;
                         if (key == UINT64_MAX - 1) dependencies[hash] |= 1U << 31;
                     }
@@ -321,7 +332,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
             // Without vertex A the first environment is the vertex B program
             if (At(p.key, 0, 8) == 0 && At(p.key, 8, 8) != 0)
             {
-                const auto & code = model.codes.at(model.profile["environments"][p.environments.front()]["shader"].asString());
+                const std::string & code = model.codes.at(model.profile["environments"][p.environments.front()]["shader"].asString());
                 Shader::ProgramHeader sph;
                 std::memcpy(&sph, code.data(), sizeof(sph));
                 vertex_inputs.emplace(At(p.key, 8, 8), DeclaredInputTypeMask(sph));
@@ -352,18 +363,18 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
         if (played) r["played"] = true;
         return true;
     };
-    for (const auto & p : model.pipelines)
+    for (const Pipeline & p : model.pipelines)
     {
         bool located = true;
-        for (const auto & id : p.environments)
+        for (const std::string & id : p.environments)
             located &= !model.profile["shaders"][model.profile["environments"][id]["shader"].asString()]["references"].empty();
         if (!located)
         {
             Require(options.allow_partial, "Pipeline has unlocated shaders");
             continue;
         }
-        const auto key = p.compute ? NormalizeCompute(p.key, dependencies) : Normalize(p.key, dependencies, vertex_inputs);
-        auto & variants = (p.compute ? compute_source : source)[key];
+        const std::string key = p.compute ? NormalizeCompute(p.key, dependencies) : Normalize(p.key, dependencies, vertex_inputs);
+        std::vector<std::vector<std::string>> & variants = (p.compute ? compute_source : source)[key];
         if (p.compute && variants.empty()) compute_order.push_back(key);
         if (std::find(variants.begin(), variants.end(), p.environments) == variants.end()) variants.push_back(p.environments);
         if (!p.synthetic)
@@ -375,9 +386,9 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
     std::set<std::string> emitted_compute;
     // Every environment variant recorded for a dispatched compute key, in first-use order.
     const auto emit_compute = [&](const std::string & key, bool played) {
-        const auto found = compute_source.find(key);
+        const std::map<std::string, std::vector<std::vector<std::string>>>::iterator found = compute_source.find(key);
         if (found == compute_source.end() || !emitted_compute.insert(key).second) return found != compute_source.end();
-        for (const auto & environments : found->second)
+        for (const std::vector<std::string> & environments : found->second)
         {
             Cursor fields{key};
             JsonValue r(JsonValueType::Object);
@@ -385,7 +396,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
             r["kind"] = "compute";
             r["shader_hash"] = Num(fields.Get(8));
             r["shared_memory_size"] = Num(fields.Get(4));
-            for (const auto field : {"workgroup_size", "cbuf_sizes"})
+            for (const char * field : {"workgroup_size", "cbuf_sizes"})
             {
                 r[field] = Array();
                 for (unsigned i = 0; i < (std::string_view(field) == "workgroup_size" ? 3U : 8U); ++i)
@@ -393,7 +404,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
             }
             r["texture_table_size"] = Num(fields.Get(4));
             r["environments"] = Array();
-            for (const auto & id : environments)
+            for (const std::string & id : environments)
                 r["environments"].Append(id);
             if (first(r))
             {
@@ -404,12 +415,12 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
         return true;
     };
     Require(recording["recipes"].isArray() && recording["recipes"].size() <= MaxRecipes, "Guest observation limit");
-    for (const auto & observation : recording["recipes"])
+    for (const JsonValue & observation : recording["recipes"])
     {
         const bool played = !observation.isMember("played") || observation["played"].asBool();
         if (observation["kind"].asString() == "compute")
         {
-            const auto & w = observation["words"];
+            const JsonValue & w = observation["words"];
             Require(w.isArray() && w.size() == Journal::ComputeWords, "Compute observation width");
             std::string key(Journal::ComputeWords * 4, '\0');
             for (unsigned i = 0; i < Journal::ComputeWords; ++i)
@@ -418,22 +429,22 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
             if (!emit_compute(NormalizeCompute(std::move(key), dependencies), played) && played) ++report.unresolved;
             continue;
         }
-        const auto source_bits = observation.isMember("source_feature_bits") ? Number(observation["source_feature_bits"]) : bits;
+        const u64 source_bits = observation.isMember("source_feature_bits") ? Number(observation["source_feature_bits"]) : bits;
         Require(source_bits <= 127, "Unsupported source feature bits");
         const Vulkan::DynamicFeatures observation_features{bool(source_bits & 1), bool(source_bits & 2), bool(source_bits & 4), bool(source_bits & 8), bool(source_bits & 16), bool(source_bits & 32), bool(source_bits & 64)};
-        const auto & w = observation["words"];
+        const JsonValue & w = observation["words"];
         Require(w.isArray() && w.size() == 382, "Guest observation width");
         std::vector<u32> words;
         words.reserve(382);
-        for (const auto & n : w)
+        for (const JsonValue & n : w)
         {
             Require(n.Type() == JsonValueType::UnsignedInt || (n.Type() == JsonValueType::Int && n.asInt64() >= 0), "Guest word type");
             Require(n.asUInt64() <= UINT32_MAX, "Guest word overflow");
             words.push_back(static_cast<u32>(n.asUInt64()));
         }
-        auto guest = Vulkan::GuestPipelineState::FromWords(std::span(words.data(), 278));
+        std::optional<Vulkan::GuestPipelineState> guest = Vulkan::GuestPipelineState::FromWords(std::span(words.data(), 278));
         Require(guest.has_value(), "Invalid guest state");
-        const auto projected = guest->Project(observation_features);
+        const Vulkan::FixedPipelineState projected = guest->Project(observation_features);
         std::string key(1400, '\0');
         for (size_t i = 0; i < 104; ++i)
             Put(key, i * 4, words[278 + i], 4);
@@ -442,7 +453,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
         JsonValue r(JsonValueType::Object);
         r["kind"] = "graphics";
         r["guest_words"] = Array();
-        for (const auto word : guest->Words())
+        for (const u32 word : guest->Words())
             r["guest_words"].Append(word);
         r["shader_hashes"] = Array();
         for (size_t i = 0; i < 6; ++i)
@@ -458,7 +469,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
         r["texture_pool"] = Array();
         r["texture_pool"].Append(Num(At(key, 408, 4)));
         r["texture_pool"].Append(Num(At(key, 412, 4)));
-        auto found = source.find(key);
+        std::map<std::string, std::vector<std::vector<std::string>>>::iterator found = source.find(key);
         bool hle_alias = false;
         if (found == source.end())
         {
@@ -471,7 +482,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
             if (state.app_stage == Hint::None)
             {
                 state.app_stage.Assign(Hint::OnHLEMacro);
-                auto twin = key;
+                std::string twin = key;
                 Put(twin, 420, state.raw2, 4);
                 found = source.find(twin);
                 hle_alias = found != source.end();
@@ -480,7 +491,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
         bool matched = false;
         if (found != source.end())
         {
-            for (auto it = found->second.rbegin(); it != found->second.rend(); ++it)
+            for (std::vector<std::vector<std::string>>::reverse_iterator it = found->second.rbegin(); it != found->second.rend(); ++it)
             {
                 // Never drop real HLE replacements, nor infer that a plain
                 // capture proves a future HLE draw has no replacements.
@@ -491,7 +502,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
                 if (!origin(r, found->first, *it, played)) continue;
                 matched = true;
                 r["environments"] = Array();
-                for (const auto & id : *it)
+                for (const std::string & id : *it)
                     r["environments"].Append(id);
                 if (first(r))
                 {
@@ -514,7 +525,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
     // Journals written before dispatches were recorded: keep every local compute
     // pipeline of this version, after the recorded ones.
     if (!recording["records_compute"].asBool())
-        for (const auto & key : compute_order)
+        for (const std::string & key : compute_order)
             emit_compute(key, false);
     JsonValue result(JsonValueType::Object);
     result["format"] = "nxshader";
@@ -528,16 +539,11 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
     result["note"] = options.note;
     if (options.full_game) result["full_game"] = true;
     result["versions"] = JsonValue(JsonValueType::Object);
-    if (const auto provenance = VersionProvenance(options.cache.parent_path(), options.context, options.title_id); !provenance.isNull())
+    if (const JsonValue provenance = VersionProvenance(options.cache.parent_path(), options.context, options.title_id); !provenance.isNull())
     {
-        // Version numbers come from the game; one that is not plain short text is left out.
-        const auto number = [](const JsonValue & value) {
-            const auto text = value.isString() ? value.asString() : std::string{};
-            return ValidProfileText(text, MaxVersionText) ? text : std::string{};
-        };
-        auto & version = result["versions"][options.context];
-        version["base"] = number(provenance["base_version"]);
-        version["update"] = provenance["update_enabled"].asBool() ? number(provenance["update_version"]) : std::string{};
+        JsonValue & version = result["versions"][options.context];
+        version["base"] = VersionNumber(provenance["base_version"]);
+        version["update"] = provenance["update_enabled"].asBool() ? VersionNumber(provenance["update_version"]) : std::string{};
     }
     result["source_files"] = model.profile["source_files"];
     result["source_context"] = options.context;
@@ -545,10 +551,10 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
     result["environments"] = JsonValue(JsonValueType::Object);
     result["recipes"] = graphics;
     result["unresolved_recipes"] = unresolved;
-    for (const auto & r : std::as_const(graphics))
-        for (const auto & id : r["environments"])
+    for (const JsonValue & r : std::as_const(graphics))
+        for (const JsonValue & id : r["environments"])
         {
-            const auto env = model.profile["environments"][id.asString()];
+            const JsonValue env = model.profile["environments"][id.asString()];
             result["environments"][id.asString()] = env;
             result["shaders"][env["shader"].asString()] = model.profile["shaders"][env["shader"].asString()];
         }
@@ -558,20 +564,70 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
 std::map<std::string, u64> ProgramHashes(const JsonValue & profile)
 {
     std::map<std::string, u64> hashes;
-    for (const auto & r : profile["recipes"])
+    for (const JsonValue & r : profile["recipes"])
     {
         const bool compute = r["kind"].asString() == "compute";
         size_t index{};
         for (unsigned slot = 0; slot < (compute ? 1U : 6U); ++slot)
         {
-            const auto hash = compute ? Number(r["shader_hash"]) : Number(r["shader_hashes"][slot]);
+            const u64 hash = compute ? Number(r["shader_hash"]) : Number(r["shader_hashes"][slot]);
             if (!hash) continue;
             Require(index < r["environments"].size(), "Recipe program count mismatch");
-            const auto & env = profile["environments"][r["environments"][static_cast<unsigned>(index++)].asString()];
+            const JsonValue & env = profile["environments"][r["environments"][static_cast<unsigned>(index++)].asString()];
             hashes.emplace(env["shader"].asString(), hash);
         }
     }
     return hashes;
+}
+std::string RecipeContent(JsonValue r)
+{
+    for (const char * field : {"source_contexts", "synthetic", "played"})
+        r.removeMember(field);
+    return Canonical(r);
+}
+void AppendRecipe(JsonValue & table, std::map<std::string, unsigned> & index, const std::string & key, const JsonValue & r)
+{
+    const auto [found, inserted] = index.emplace(key, table.size());
+    if (inserted)
+    {
+        table.Append(r);
+        return;
+    }
+    JsonValue & kept = table[found->second];
+    if (!r["synthetic"].asBool())
+    {
+        kept.removeMember("synthetic");
+        kept.removeMember("played");
+    }
+    else if (std::as_const(kept)["synthetic"].asBool() && r["played"].asBool())
+        kept["played"] = true;
+    JsonValue & versions = kept["source_contexts"];
+    std::set<std::string> known;
+    for (const JsonValue & version : std::as_const(versions))
+        known.insert(version.asString());
+    for (const JsonValue & version : r["source_contexts"])
+        if (known.insert(version.asString()).second) versions.Append(version);
+}
+std::string RecipePipeline(JsonValue r)
+{
+    for (const char * field : {"source_contexts", "synthetic", "played", "environments"})
+        r.removeMember(field);
+    return Canonical(r);
+}
+std::string ObservationKey(const JsonValue & r)
+{
+    JsonValue key(JsonValueType::Object);
+    for (const char * field : {"guest_words", "shader_hashes", "cbuf_sizes", "texture_pool"})
+        key[field] = r[field];
+    return Canonical(key);
+}
+std::vector<std::string> RecipeVersions(const JsonValue & r)
+{
+    std::vector<std::string> result;
+    for (const JsonValue & version : r["source_contexts"])
+        result.push_back(version.asString());
+    if (r["source_contexts"].isNull() && r["source_context"].isString()) result.push_back(r["source_context"].asString());
+    return result;
 }
 } // namespace
 
@@ -583,37 +639,37 @@ void CanonicalizeEnvironments(JsonValue & profile, const std::map<std::string, s
 {
     std::map<std::string, std::string> ids;
     JsonValue environments(JsonValueType::Object);
-    for (const auto & id : profile["environments"].GetMemberNames())
+    for (const std::string & id : profile["environments"].GetMemberNames())
     {
         JsonValue env = std::as_const(profile)["environments"][id];
         if (dropped.contains(env["shader"].asString())) continue;
-        if (const auto found = shaders.find(env["shader"].asString()); found != shaders.end()) env["shader"] = found->second;
+        if (const std::map<std::string, std::string>::const_iterator found = shaders.find(env["shader"].asString()); found != shaders.end()) env["shader"] = found->second;
         env.removeMember("program_header_sha256");
-        for (const auto name : MapNames)
+        for (const char * name : MapNames)
         {
             std::vector<std::pair<u64, JsonValue>> entries;
-            for (const auto & pair : std::as_const(env)[name])
+            for (const JsonValue & pair : std::as_const(env)[name])
                 entries.emplace_back(Number(pair[0]), pair);
             std::stable_sort(entries.begin(), entries.end(), [](const auto & a, const auto & b) { return a.first < b.first; });
             JsonValue sorted = Array();
-            for (auto & entry : entries)
+            for (std::pair<u64, JsonValue> & entry : entries)
                 sorted.Append(std::move(entry.second));
             env[name] = std::move(sorted);
         }
-        const auto canonical = ResourceSha256(Canonical(env));
+        const std::string canonical = ResourceSha256(Canonical(env));
         ids.emplace(id, canonical);
         environments[canonical] = std::move(env);
     }
     profile["environments"] = std::move(environments);
     JsonValue recipes = Array();
-    for (const auto & r : std::as_const(profile)["recipes"])
+    for (const JsonValue & r : std::as_const(profile)["recipes"])
     {
         JsonValue recipe = r;
         recipe["environments"] = Array();
         bool kept = true;
-        for (const auto & id : r["environments"])
+        for (const JsonValue & id : r["environments"])
         {
-            const auto found = ids.find(id.asString());
+            const std::map<std::string, std::string>::iterator found = ids.find(id.asString());
             kept &= found != ids.end();
             if (kept) recipe["environments"].Append(found->second);
         }
@@ -629,10 +685,10 @@ u64 MergeProfiles(JsonValue previous, JsonValue & current)
     u64 inherited{};
     // A program is one key whichever profile names it: a decoded profile knows
     // only the start of its SHA-256, so both name shader hashes from that start.
-    for (auto * profile : {&previous, &current})
+    for (JsonValue * profile : {&previous, &current})
         for (unsigned i = 0; i < (*profile)["recipes"].size(); ++i)
         {
-            auto & r = (*profile)["recipes"][i];
+            JsonValue & r = (*profile)["recipes"][i];
             const auto key = [&](unsigned index) {
                 Require(index < r["environments"].size(), "Recipe program count mismatch");
                 return ProgramKeyHash(std::as_const(*profile)["environments"][r["environments"][index].asString()]["shader"].asString());
@@ -649,17 +705,17 @@ u64 MergeProfiles(JsonValue previous, JsonValue & current)
     // Game versions of the previous profile stay named; the new export's flag wins.
     if (current["versions"].isNull()) current["versions"] = JsonValue(JsonValueType::Object);
     if (previous["versions"].isObject())
-        for (const auto & context : previous["versions"].GetMemberNames())
+        for (const std::string & context : previous["versions"].GetMemberNames())
             if (!current["versions"].isMember(context)) current["versions"][context] = previous["versions"][context];
     // Every recipe lists its game versions; the capture's own default to its context.
-    const auto context = current["source_context"].asString();
-    for (auto * profile : {&previous, &current})
-        for (const auto field : {"recipes", "unresolved_recipes"})
+    const std::string context = current["source_context"].asString();
+    for (JsonValue * profile : {&previous, &current})
+        for (const char * field : {"recipes", "unresolved_recipes"})
             for (unsigned i = 0; i < (*profile)[field].size(); ++i)
             {
-                auto & r = (*profile)[field][i];
+                JsonValue & r = (*profile)[field][i];
                 if (!r["source_contexts"].isNull()) continue;
-                const auto own = r["source_context"].isNull() ? (*profile)["source_context"].asString() : r["source_context"].asString();
+                const std::string own = r["source_context"].isNull() ? (*profile)["source_context"].asString() : r["source_context"].asString();
                 r.removeMember("source_context");
                 r["source_contexts"] = Array();
                 if (!own.empty()) r["source_contexts"].Append(own);
@@ -672,7 +728,7 @@ u64 MergeProfiles(JsonValue previous, JsonValue & current)
     std::map<std::string, std::string> shaders;
     std::set<std::string> dropped;
     for (const auto & [digest, hash] : ProgramHashes(previous))
-        if (const auto found = current_programs.find(hash); found != current_programs.end())
+        if (const std::map<u64, std::string>::iterator found = current_programs.find(hash); found != current_programs.end())
         {
             if (Number(std::as_const(current)["shaders"][found->second]["size"]) == Number(std::as_const(previous)["shaders"][digest]["size"]))
                 shaders.emplace(digest, found->second);
@@ -685,13 +741,13 @@ u64 MergeProfiles(JsonValue previous, JsonValue & current)
     {
         std::map<std::string, std::pair<u64, std::string>> files;
         if (current["source_files"].isNull()) current["source_files"] = Array();
-        for (const auto & file : std::as_const(current)["source_files"])
+        for (const JsonValue & file : std::as_const(current)["source_files"])
             files.emplace(file["name"].asString(), std::pair{Number(file["size"]), file["header"].asString()});
-        for (const auto & file : std::as_const(previous)["source_files"])
+        for (const JsonValue & file : std::as_const(previous)["source_files"])
         {
-            const auto identity = std::pair{Number(file["size"]), file["header"].asString()};
-            auto name = file["name"].asString();
-            if (const auto found = files.find(name); found != files.end())
+            const std::pair<u64, std::string> identity = std::pair{Number(file["size"]), file["header"].asString()};
+            std::string name = file["name"].asString();
+            if (const std::map<std::string, std::pair<u64, std::string>>::iterator found = files.find(name); found != files.end())
             {
                 if (found->second == identity) continue;
                 for (unsigned n = 1; files.contains(name); ++n)
@@ -710,7 +766,7 @@ u64 MergeProfiles(JsonValue previous, JsonValue & current)
         if (!locator.isMember("physical_spans")) return;
         for (unsigned n = 0; n < locator["physical_spans"].size(); ++n)
         {
-            auto & span = locator["physical_spans"][n];
+            JsonValue & span = locator["physical_spans"][n];
             if (renamed.contains(span["file"].asString())) span["file"] = renamed.at(span["file"].asString());
         }
     };
@@ -719,13 +775,13 @@ u64 MergeProfiles(JsonValue previous, JsonValue & current)
         rename_files(locator);
         if (locator.isMember("dictionary")) rename_files(locator["dictionary"]);
     };
-    for (const auto & digest : previous["shaders"].GetMemberNames())
+    for (const std::string & digest : previous["shaders"].GetMemberNames())
     {
         if (dropped.contains(digest)) continue;
         JsonValue shader = std::as_const(previous)["shaders"][digest];
         for (unsigned i = 0; i < shader["references"].size(); ++i)
             rename(shader["references"][i]);
-        const auto found = shaders.find(digest);
+        const std::map<std::string, std::string>::iterator found = shaders.find(digest);
         if (found == shaders.end())
         {
             current["shaders"][digest] = std::move(shader);
@@ -733,88 +789,50 @@ u64 MergeProfiles(JsonValue previous, JsonValue & current)
         }
         // A program both versions contain keeps each version's locator, so a
         // player of either version finds it in the files they have.
-        auto & references = current["shaders"][found->second]["references"];
+        JsonValue & references = current["shaders"][found->second]["references"];
         std::set<std::string> known;
-        for (const auto & locator : std::as_const(references))
+        for (const JsonValue & locator : std::as_const(references))
             known.insert(Canonical(locator));
-        for (const auto & locator : std::as_const(shader)["references"])
+        for (const JsonValue & locator : std::as_const(shader)["references"])
             if (references.size() < MaxProgramLocators && known.insert(Canonical(locator)).second)
                 references.Append(locator);
     }
     CanonicalizeEnvironments(previous, shaders, dropped);
-    for (const auto & id : previous["environments"].GetMemberNames())
+    for (const std::string & id : previous["environments"].GetMemberNames())
         current["environments"][id] = std::as_const(previous)["environments"][id];
     // A recipe both profiles hold, for whichever versions, is kept once at its
     // first position with the versions of both: the previous profile's first.
     // Its copies' origins combine: synthetic only if every copy is, played if any was.
-    const auto content = [](JsonValue r) {
-        for (const auto field : {"source_contexts", "synthetic", "played"})
-            r.removeMember(field);
-        return Canonical(r);
-    };
-    const auto append = [](JsonValue & table, std::map<std::string, unsigned> & index, const std::string & key, const JsonValue & r) {
-        const auto [found, inserted] = index.emplace(key, table.size());
-        if (inserted)
-        {
-            table.Append(r);
-            return;
-        }
-        auto & kept = table[found->second];
-        if (!r["synthetic"].asBool())
-        {
-            kept.removeMember("synthetic");
-            kept.removeMember("played");
-        }
-        else if (std::as_const(kept)["synthetic"].asBool() && r["played"].asBool())
-            kept["played"] = true;
-        auto & versions = kept["source_contexts"];
-        std::set<std::string> known;
-        for (const auto & version : std::as_const(versions))
-            known.insert(version.asString());
-        for (const auto & version : r["source_contexts"])
-            if (known.insert(version.asString()).second) versions.Append(version);
-    };
     std::set<std::string> captured;
-    for (const auto & r : std::as_const(current)["recipes"])
-        captured.insert(content(r));
+    for (const JsonValue & r : std::as_const(current)["recipes"])
+        captured.insert(RecipeContent(r));
     JsonValue recipes = Array();
     std::map<std::string, unsigned> recipe_index;
-    for (const auto * table : {&previous, &current})
-        for (const auto & r : std::as_const(*table)["recipes"])
+    for (const JsonValue * table : {&previous, &current})
+        for (const JsonValue & r : std::as_const(*table)["recipes"])
         {
-            const auto key = content(r);
+            const std::string key = RecipeContent(r);
             inherited += table == &previous && !captured.contains(key) && !recipe_index.contains(key);
-            append(recipes, recipe_index, key, r);
+            AppendRecipe(recipes, recipe_index, key, r);
         }
     // A synthetic recipe with the very guest state, programs and sizes of a recorded one is the same pipeline
     // on every host, and the recorded one replaces it. Others stay for a merging tool to compare.
-    const auto pipeline = [](JsonValue r) {
-        for (const auto field : {"source_contexts", "synthetic", "played", "environments"})
-            r.removeMember(field);
-        return Canonical(r);
-    };
     std::set<std::string> recorded;
-    for (const auto & r : std::as_const(recipes))
-        if (!r["synthetic"].asBool()) recorded.insert(pipeline(r));
+    for (const JsonValue & r : std::as_const(recipes))
+        if (!r["synthetic"].asBool()) recorded.insert(RecipePipeline(r));
     JsonValue kept_recipes = Array();
-    for (const auto & r : std::as_const(recipes))
-        if (!r["synthetic"].asBool() || !recorded.contains(pipeline(r))) kept_recipes.Append(r);
+    for (const JsonValue & r : std::as_const(recipes))
+        if (!r["synthetic"].asBool() || !recorded.contains(RecipePipeline(r))) kept_recipes.Append(r);
     current["recipes"] = std::move(kept_recipes);
     // An observation stays unresolved only while no recipe resolves it.
-    const auto observation = [](const JsonValue & r) {
-        JsonValue key(JsonValueType::Object);
-        for (const auto field : {"guest_words", "shader_hashes", "cbuf_sizes", "texture_pool"})
-            key[field] = r[field];
-        return Canonical(key);
-    };
     std::set<std::string> resolved;
-    for (const auto & r : std::as_const(current)["recipes"])
-        if (r["kind"].asString() == "graphics") resolved.insert(observation(r));
+    for (const JsonValue & r : std::as_const(current)["recipes"])
+        if (r["kind"].asString() == "graphics") resolved.insert(ObservationKey(r));
     JsonValue unresolved = Array();
     std::map<std::string, unsigned> unresolved_index;
-    for (const auto * table : {&previous, &current})
-        for (const auto & r : std::as_const(*table)["unresolved_recipes"])
-            if (const auto key = observation(r); !resolved.contains(key)) append(unresolved, unresolved_index, key, r);
+    for (const JsonValue * table : {&previous, &current})
+        for (const JsonValue & r : std::as_const(*table)["unresolved_recipes"])
+            if (const std::string key = ObservationKey(r); !resolved.contains(key)) AppendRecipe(unresolved, unresolved_index, key, r);
     current["unresolved_recipes"] = std::move(unresolved);
     return inherited;
 }
@@ -823,7 +841,7 @@ u64 DropUnconfirmed(JsonValue & profile)
 {
     u64 dropped{};
     JsonValue kept(JsonValueType::Array);
-    for (const auto & r : std::as_const(profile)["recipes"])
+    for (const JsonValue & r : std::as_const(profile)["recipes"])
     {
         if (r["synthetic"].asBool() && !r["played"].asBool()) ++dropped;
         else kept.Append(r);
@@ -835,13 +853,13 @@ u64 DropUnrepresentable(JsonValue & profile)
 {
     u64 dropped{};
     JsonValue kept(JsonValueType::Array);
-    for (const auto & r : std::as_const(profile)["recipes"])
+    for (const JsonValue & r : std::as_const(profile)["recipes"])
     {
         bool representable = true;
         if (r["kind"].asString() == "graphics")
         {
             std::vector<u32> words;
-            for (const auto & n : r["guest_words"])
+            for (const JsonValue & n : r["guest_words"])
             {
                 if (Number(n) > UINT32_MAX) break;
                 words.push_back(static_cast<u32>(Number(n)));
@@ -857,57 +875,50 @@ u64 DropUnrepresentable(JsonValue & profile)
 TrimReport TrimToLimits(JsonValue & profile, const std::string & keep, const ProfileLimits & limits)
 {
     TrimReport report;
-    const auto versions = [](const JsonValue & r) {
-        std::vector<std::string> result;
-        for (const auto & version : r["source_contexts"])
-            result.push_back(version.asString());
-        if (r["source_contexts"].isNull() && r["source_context"].isString()) result.push_back(r["source_context"].asString());
-        return result;
-    };
     // Oldest first: a merge puts the installed profile's recipes before the new ones.
     std::vector<std::string> order;
-    for (const auto field : {"recipes", "unresolved_recipes"})
-        for (const auto & r : std::as_const(profile)[field])
-            for (const auto & version : versions(r))
+    for (const char * field : {"recipes", "unresolved_recipes"})
+        for (const JsonValue & r : std::as_const(profile)[field])
+            for (const std::string & version : RecipeVersions(r))
                 if (version != keep && std::find(order.begin(), order.end(), version) == order.end())
                     order.push_back(version);
     for (size_t next = 0;; ++next)
     {
         // Keep only what the remaining recipes use.
         std::set<std::string> environments, programs;
-        for (const auto & r : std::as_const(profile)["recipes"])
-            for (const auto & id : r["environments"])
+        for (const JsonValue & r : std::as_const(profile)["recipes"])
+            for (const JsonValue & id : r["environments"])
                 environments.insert(id.asString());
         size_t map_entries{};
-        for (const auto & id : environments)
+        for (const std::string & id : environments)
         {
-            const auto & env = std::as_const(profile)["environments"][id];
+            const JsonValue & env = std::as_const(profile)["environments"][id];
             programs.insert(env["shader"].asString());
-            for (const auto name : MapNames)
+            for (const char * name : MapNames)
                 map_entries += env[name].size();
         }
         u64 code_bytes{};
-        for (const auto & digest : programs)
+        for (const std::string & digest : programs)
             code_bytes += Number(std::as_const(profile)["shaders"][digest]["size"]);
-        for (const auto field : {"environments", "shaders"})
+        for (const char * field : {"environments", "shaders"})
         {
-            const auto & used = std::string_view(field) == "shaders" ? programs : environments;
-            for (const auto & key : profile[field].GetMemberNames())
+            const std::set<std::string> & used = std::string_view(field) == "shaders" ? programs : environments;
+            for (const std::string & key : profile[field].GetMemberNames())
                 if (!used.contains(key)) profile[field].removeMember(key.c_str());
         }
         const bool fits = profile["recipes"].size() <= limits.recipes && programs.size() <= limits.programs &&
                           environments.size() <= limits.environments && map_entries <= limits.map_entries &&
                           code_bytes <= limits.code_bytes;
         if (fits || next == order.size()) break;
-        const auto & version = order[next];
+        const std::string & version = order[next];
         ++report.versions;
-        for (const auto field : {"recipes", "unresolved_recipes"})
+        for (const char * field : {"recipes", "unresolved_recipes"})
         {
             JsonValue kept = Array();
-            for (const auto & r : std::as_const(profile)[field])
+            for (const JsonValue & r : std::as_const(profile)[field])
             {
-                auto remaining = versions(r);
-                const auto found = std::find(remaining.begin(), remaining.end(), version);
+                std::vector<std::string> remaining = RecipeVersions(r);
+                const std::vector<std::string>::iterator found = std::find(remaining.begin(), remaining.end(), version);
                 if (found == remaining.end())
                 {
                     kept.Append(r);
@@ -922,7 +933,7 @@ TrimReport TrimToLimits(JsonValue & profile, const std::string & keep, const Pro
                 JsonValue copy = r;
                 copy.removeMember("source_context");
                 copy["source_contexts"] = Array();
-                for (const auto & other : remaining)
+                for (const std::string & other : remaining)
                     copy["source_contexts"].Append(other);
                 kept.Append(std::move(copy));
             }
@@ -933,7 +944,7 @@ TrimReport TrimToLimits(JsonValue & profile, const std::string & keep, const Pro
     if (profile["unresolved_recipes"].size() > limits.unresolved)
     {
         JsonValue kept = Array();
-        for (auto i = profile["unresolved_recipes"].size() - static_cast<unsigned>(limits.unresolved); i < profile["unresolved_recipes"].size(); ++i)
+        for (uint32_t i = profile["unresolved_recipes"].size() - static_cast<unsigned>(limits.unresolved); i < profile["unresolved_recipes"].size(); ++i)
             kept.Append(std::as_const(profile)["unresolved_recipes"][i]);
         profile["unresolved_recipes"] = std::move(kept);
     }
@@ -942,7 +953,7 @@ TrimReport TrimToLimits(JsonValue & profile, const std::string & keep, const Pro
 
 std::string Canonical(const JsonValue & value)
 {
-    const auto styled = JsonStyledWriter().write(value);
+    const std::string styled = JsonStyledWriter().write(value);
     std::string result;
     result.reserve(styled.size());
     bool quoted = false, escaped = false;
@@ -1002,7 +1013,7 @@ JsonValue ParseMetadata(std::string_view text, size_t limit)
 void Publish(const std::filesystem::path & output, std::string_view bytes)
 {
     Require(!std::filesystem::exists(output), "Output already exists");
-    auto temporary = output;
+    std::filesystem::path temporary = output;
     temporary += ".partial";
     Require(!std::filesystem::exists(temporary), "Output temporary already exists");
     try
@@ -1029,8 +1040,8 @@ void Publish(const std::filesystem::path & output, std::string_view bytes)
 }
 ExportReport Export(const ExportOptions & requested)
 {
-    const auto started = std::chrono::steady_clock::now();
-    auto options = requested;
+    const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+    ExportOptions options = requested;
     const auto progress = [&](const char * phase, u64 done, u64 total) {
         Require(!options.progress || options.progress(phase, done, total), "Shader profile operation cancelled");
     };
@@ -1046,11 +1057,11 @@ ExportReport Export(const ExportOptions & requested)
             "The version or note is too long or contains control characters");
     Require(!std::filesystem::exists(options.output), "Output already exists");
     progress("read-cache", 0, 0);
-    auto model = ReadCache(options);
+    Model model = ReadCache(options);
     ExportReport report;
     Discover(options, model.profile, model.codes, report);
     progress("assemble", 0, 0);
-    auto profile = Assemble(model, options, report);
+    JsonValue profile = Assemble(model, options, report);
     CanonicalizeEnvironments(profile);
     if (!options.previous.empty())
     {
@@ -1058,7 +1069,7 @@ ExportReport Export(const ExportOptions & requested)
         // runtime rejects it as well, so none of its recipes are in use.
         try
         {
-            const auto packed = Load(options.previous, MaxProfileFileBytes);
+            const std::string packed = Load(options.previous, MaxProfileFileBytes);
             Require(packed.starts_with(ProfileMagic), "Expected a compressed NXShader profile");
             report.inherited = MergeProfiles(DecodeCompact(Unpack(packed), options.title_id), profile);
             report.previous = ExportReport::Previous::Merged;
@@ -1072,16 +1083,16 @@ ExportReport Export(const ExportOptions & requested)
     if (options.drop_unconfirmed) report.dropped_unconfirmed = DropUnconfirmed(profile);
     report.dropped_unrepresentable = DropUnrepresentable(profile);
     {
-        const auto trimmed = TrimToLimits(profile, options.context, ProfileLimits{});
+        const TrimReport trimmed = TrimToLimits(profile, options.context, ProfileLimits{});
         report.dropped_recipes = trimmed.recipes;
         report.dropped_versions = trimmed.versions;
     }
     Require(!profile["recipes"].empty(), "No reconstructible recipes");
     progress("compress", 0, 0);
-    const auto bytes = PackCompact(profile, options.compression_level);
+    const std::string bytes = PackCompact(profile, options.compression_level);
     {
         // Counts of what was written, after merging and deduplication.
-        const auto written = InspectCompact(Unpack(bytes), options.title_id);
+        const ProfileInspection written = InspectCompact(Unpack(bytes), options.title_id);
         report.graphics = written.graphics;
         report.compute = written.compute;
         report.unresolved = written.unresolved;

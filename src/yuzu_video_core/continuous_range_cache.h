@@ -43,7 +43,7 @@ public:
     }
     bool Contains(size_t owner_, u64 generation_, GPUVAddr address, size_t size) {
         Select(owner_, generation_);
-        for (const auto& range : ranges) {
+        for (const Range& range : ranges) {
             if (size != 0 && address >= range.begin && address < range.end &&
                 size <= range.end - address) {
                 return true;

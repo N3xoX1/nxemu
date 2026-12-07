@@ -19,7 +19,7 @@ struct RecordingVersions {
     size_t unavailable{};
 };
 inline std::string ProfileTitleId(u64 title) {
-    auto id=ProfileFilename(title);id.resize(id.size()-9);
+    std::string id=ProfileFilename(title);id.resize(id.size()-9);
     return id;
 }
 inline std::string ReadableProfileFilename(std::string_view game,const JsonValue& provenance,u64 title) {
@@ -30,21 +30,21 @@ inline std::string CombinedProfileFilename(std::string_view game,const std::vect
     if(versions.size()==1)return versions.front()->filename;
     std::string list;
     if(versions.size()<=3) {
-        for(const auto* version:versions)list+=(list.empty()?"":" + ")+version->short_label;
+        for(const RecordingVersion* version:versions)list+=(list.empty()?"":" + ")+version->short_label;
     } else list=versions.front()->short_label+" to "+versions.back()->short_label;
     return FilenamePart(std::string(game))+" - "+FilenamePart(list)+" ["+ProfileTitleId(title)+"].nxshader";
 }
+inline std::optional<u64> TakeNumber(std::string_view& text) {
+    u64 value{};size_t digits{};
+    while(!text.empty() && text.front()>='0' && text.front()<='9' && digits<18) {
+        value=value*10+static_cast<u64>(text.front()-'0');text.remove_prefix(1);++digits;
+    }
+    return digits?std::optional<u64>(value):std::nullopt;
+}
 // Orders "1.10.0" after "1.9.0".
 inline bool VersionLess(std::string_view a,std::string_view b) {
-    const auto number=[](std::string_view& text) {
-        u64 value{};size_t digits{};
-        while(!text.empty() && text.front()>='0' && text.front()<='9' && digits<18) {
-            value=value*10+static_cast<u64>(text.front()-'0');text.remove_prefix(1);++digits;
-        }
-        return digits?std::optional<u64>(value):std::nullopt;
-    };
     while(!a.empty() && !b.empty()) {
-        const auto x=number(a),y=number(b);
+        const std::optional<u64> x=TakeNumber(a),y=TakeNumber(b);
         if(x && y) { if(*x!=*y)return *x<*y; continue; }
         if(x || y)return bool(x);
         if(a.front()!=b.front())return a.front()<b.front();
@@ -64,11 +64,11 @@ inline std::set<std::string> VersionPipelineIds(const RecordingVersion& version)
 }
 // Percentage of the smaller version's pipelines that the other version also uses.
 inline unsigned SharedPipelinePercent(const RecordingVersion& a,const RecordingVersion& b) {
-    const auto x=VersionPipelineIds(a),y=VersionPipelineIds(b);
-    const auto& fewer=x.size()<y.size()?x:y;const auto& more=x.size()<y.size()?y:x;
+    const std::set<std::string> x=VersionPipelineIds(a),y=VersionPipelineIds(b);
+    const std::set<std::string>& fewer=x.size()<y.size()?x:y;const std::set<std::string>& more=x.size()<y.size()?y:x;
     if(fewer.empty())return 0;
     size_t shared{};
-    for(const auto& id:fewer)shared+=more.contains(id);
+    for(const std::string& id:fewer)shared+=more.contains(id);
     return static_cast<unsigned>(shared*100/fewer.size());
 }
 // Enumerate only identified recordings, oldest game version first.
@@ -77,17 +77,17 @@ inline RecordingVersions ListRecordedVersions(const std::filesystem::path& cache
                                               std::string_view game) {
     RecordingVersions result;
     std::error_code error;
-    for(auto it=std::filesystem::directory_iterator(VersionsDirectory(cache),error);
+    for(std::filesystem::directory_iterator it=std::filesystem::directory_iterator(VersionsDirectory(cache),error);
         !error && it!=std::filesystem::directory_iterator{};it.increment(error)) {
         // A version exports what was played or imported for it.
-        const auto recording=it->path()/"recipes.nxr",imported=ImportedRecordingPath(it->path());
+        const std::filesystem::path recording=it->path()/"recipes.nxr",imported=ImportedRecordingPath(it->path());
         std::error_code missing;
         const bool played=std::filesystem::is_regular_file(recording,missing);
         if(!it->is_directory(missing) || (!played && !std::filesystem::is_regular_file(imported,missing)))continue;
         if(result.entries.size()>=64){++result.unavailable;continue;}
         try {
-            const auto context=VersionContext(it->path());
-            const auto provenance=VersionProvenance(cache,context,title);
+            const std::string context=VersionContext(it->path());
+            const JsonValue provenance=VersionProvenance(cache,context,title);
             if(provenance.isNull()){++result.unavailable;continue;}
             result.entries.push_back({context,RecordedVersionLabel(provenance),ShortVersionLabel(provenance),
                 ReadableProfileFilename(game,provenance,title),it->path(),recording,
@@ -103,8 +103,8 @@ inline RecordingVersions ListRecordedVersions(const std::filesystem::path& cache
         return a.context<b.context;
     });
     std::map<std::string,size_t> names;
-    for(const auto& entry:result.entries)++names[entry.filename];
-    for(auto& entry:result.entries)if(names[entry.filename]>1) {
+    for(const RecordingVersion& entry:result.entries)++names[entry.filename];
+    for(RecordingVersion& entry:result.entries)if(names[entry.filename]>1) {
         entry.filename.insert(entry.filename.size()-9," - "+entry.context.substr(0,8));
         entry.short_label+=" ("+entry.context.substr(0,8)+")";
     }

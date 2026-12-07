@@ -11,7 +11,7 @@ inline constexpr size_t MaxRevision = 32, MaxNote = 1024;
 inline bool ValidProfileText(std::string_view text, size_t limit) {
     if (text.size() > limit) return false;
     for (size_t i = 0; i < text.size();) {
-        const auto c = static_cast<unsigned char>(text[i]);
+        const unsigned char c = static_cast<unsigned char>(text[i]);
         if (c < 0x80) {
             if (c < 0x20 || c == 0x7f) return false;
             ++i;
@@ -21,7 +21,7 @@ inline bool ValidProfileText(std::string_view text, size_t limit) {
         if (!length || c > 0xf4 || length > text.size() - i) return false;
         char32_t code = c & (0x7f >> length);
         for (size_t n = 1; n < length; ++n) {
-            const auto next = static_cast<unsigned char>(text[i + n]);
+            const unsigned char next = static_cast<unsigned char>(text[i + n]);
             if ((next & 0xc0) != 0x80) return false;
             code = (code << 6) | (next & 0x3f);
         }

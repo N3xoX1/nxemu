@@ -19,6 +19,8 @@ struct LoaderSettings
     TitleIdStringListMap enabled_addons;
     // The values chosen for the mods' parameters (.nxpatch param lines), each "<mod>/<param>=<value>"
     TitleIdStringListMap addon_params;
+    // Cheats switched off in game, as "<main NSO build ID>/<mod folder>/<cheat name>"
+    TitleIdStringListMap disabled_cheats;
     // Where the mods that ship with NXEmu are, relative to the executable; empty for where the package puts them
     std::string bundledModsDirectory;
 };
@@ -31,3 +33,4 @@ void SaveLoaderSettings(void);
 
 void SetLoaderAddOns(uint64_t program_id, std::vector<std::string> disabled, std::vector<std::string> enabled);
 void SetLoaderAddOnParams(uint64_t program_id, std::vector<std::string> params);
+void SetLoaderCheatDisabled(uint64_t program_id, const std::string & key, bool disabled);

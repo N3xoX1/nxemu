@@ -130,6 +130,9 @@ public:
     /// Signal a GPU based syncpoint as a fence
     virtual void SignalSyncPoint(u32 value) = 0;
 
+    /// SignalSyncPoint for a syncpoint whose host value the decode thread raised already
+    virtual void SignalSyncPointPassedAtDecode(u32 value) = 0;
+
     /// Signal a GPU based reference as point
     virtual void SignalReference() = 0;
 
@@ -165,6 +168,7 @@ public:
     /// asynchronous copy that keeps it inaccessible until it is published.
     virtual bool AwaitsProtectedDownload(DAddr addr, u64 size) { return false; }
     virtual bool AwaitsProtectedBufferDownload(DAddr addr, u64 size) { return false; }
+    virtual bool HasReadCachedProtectedDownloads() const { return false; }
     virtual void WaitProtectedBufferDownloads(DAddr addr, u64 size) {}
 
     /// Commit the pending readbacks. Return true when the CPU cannot see any readback in
@@ -249,11 +253,6 @@ public:
     /// Preserve their contents when the physical backing keeps its data.
     virtual void ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size,
                                  bool preserve_contents = false) = 0;
-
-    /// Notify rasterizer that any caches of the specified region should be flushed to Switch memory
-    /// and invalidated
-    virtual void FlushAndInvalidateRegion(
-        DAddr addr, u64 size, VideoCommon::CacheType which = VideoCommon::CacheType::All) = 0;
 
     /// Notify the host renderer to wait for previous primitive and compute operations.
     virtual void WaitForIdle() = 0;

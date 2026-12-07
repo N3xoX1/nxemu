@@ -1,6 +1,8 @@
 #pragma once
 
 #include <algorithm>
+#include <string>
+#include <nxemu-core/settings/identifiers.h>
 #include <nxemu-module-spec/video.h>
 #include <yuzu_common/common_types.h>
 
@@ -35,12 +37,7 @@ struct ResolutionScalingInfo
     }
 };
 
-void UpdateGPUAccuracy();
-bool IsGPULevelExtreme();
-bool IsGPULevelHigh();
-bool IsDMALevelDefault();
-bool IsDMALevelSafe();
-bool UseSafeDMAReads();
+std::string DescribeGpuAccuracy();
 bool IsGpuCommandSynchronizationEnabled();
 bool IsGpuThreadSplit();
 bool IsStrictComputeOrderingEnabled();
@@ -91,7 +88,6 @@ struct VideoSettings
     u8 bg_green;
     u8 bg_blue;
 
-    GpuAccuracy current_gpu_accuracy;
     AstcRecompression astc_recompression;
     AstcRecompression global_astc_recompression;
     VramUsageMode vram_usage_mode;
@@ -100,10 +96,6 @@ struct VideoSettings
     bool global_renderer_force_max_clock;
     AstcDecodeMode accelerate_astc;
     AstcDecodeMode global_accelerate_astc;
-    GpuAccuracy gpu_accuracy;
-    GpuAccuracy global_gpu_accuracy;
-    int32_t dma_accuracy;
-    int32_t global_dma_accuracy;
     AnisotropyMode max_anisotropy;
     AnisotropyMode global_max_anisotropy;
     bool async_presentation;
@@ -122,8 +114,17 @@ struct VideoSettings
     bool global_strict_compute_ordering;
     bool skip_untracked_store_readback;
     bool global_skip_untracked_store_readback;
-    bool fast_gpu_readback;
-    bool global_fast_gpu_readback;
+
+    bool check_modified_textures;
+    bool wait_for_async_flush;
+    bool precise_occlusion_queries;
+    bool accurate_conditional_rendering;
+    bool resume_query_counters;
+    bool use_calculated_index_bounds;
+    bool safe_dma_reads;
+    DmaAccuracy dma_accuracy;
+    bool exact_gpu_readback;
+    bool fences_wait_for_gpu_thread;
 
     bool use_asynchronous_shaders;
     bool global_use_asynchronous_shaders;

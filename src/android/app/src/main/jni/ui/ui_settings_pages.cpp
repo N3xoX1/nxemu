@@ -6,10 +6,11 @@
 #include "ui_util.h"
 
 #include <nxemu-core/i18n/translation.h>
+#include <nxemu-core/settings/accuracy_settings.h>
 #include <nxemu-core/settings/core_settings.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/version.h>
-#include <nxemu-module-spec/presentation_profile.h>
+#include <nxemu-core/video/presentation_profile.h>
 #include <nxemu-module-spec/video.h>
 #include <nxemu-os/os_settings_identifiers.h>
 #include <nxemu-video/video_settings_identifiers.h>
@@ -362,8 +363,10 @@ void UiActivity::BuildSelects()
           {"200%", 200, TrMark("Double speed")}, {"300%", 300, ""}, {"400%", 400, ""}},
          [] { return std::to_string(UiGameSettings::ReadInt(NXOsSetting::SystemSpeedLimit)) + "%"; },
          nullptr},
-        {TrMark("Accuracy"), NXVideoSetting::SystemAccuracyLevel,
-         {{TrMark("Normal"), 0, TrMark("Fastest. Works well for most games")},
+        {TrMark("Accuracy"), NXCoreSetting::SystemGpuAccuracy,
+         {{TrMark("Use system setting"), UseSystemSetting, TrMark("As chosen in the system settings")},
+          {TrMark("Automatic"), 3, TrMark("Use the recommended settings for this game")},
+          {TrMark("Normal"), 0, TrMark("Fastest. Works well for most games")},
           {TrMark("High"), 1, TrMark("Fixes some graphical glitches. Slower")},
           {TrMark("Extreme"), 2, TrMark("Most accurate. Much slower, for troubleshooting")}},
          nullptr, nullptr},
@@ -940,7 +943,7 @@ void UiActivity::RenderGraphicsSettings()
     {
         AppendLink(Tr("GPU driver"), GpuDriverLabel(), [this] { Navigate("gpuDrivers"); });
     }
-    AppendSelectSetting(SelectFor(NXVideoSetting::SystemAccuracyLevel));
+    AppendSelectSetting(SelectFor(NXCoreSetting::SystemGpuAccuracy));
     if (!running)
     {
         AppendSelectSetting(SelectFor(NXVideoSetting::SystemResolutionSetup));
@@ -998,6 +1001,10 @@ void UiActivity::RenderSettingChoices()
         const int current = DisplayedSelectValue(select.key);
         for (const Option & option : select.options)
         {
+            if (option.value == UseSystemSetting && !UiGameSettings::Editing())
+            {
+                continue;
+            }
             const std::string detail = select.optionDetail ? select.optionDetail(option) : Tr(option.detail);
             AppendCheck(Tr(option.label), detail, current == option.value, [this, key = select.key, value = option.value, current] {
                 if (strcmp(key, NXVideoSetting::SystemAntiAliasing) == 0)

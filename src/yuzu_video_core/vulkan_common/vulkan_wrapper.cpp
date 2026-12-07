@@ -33,7 +33,7 @@ void SortPhysicalDevices(std::vector<VkPhysicalDevice>& devices, const InstanceD
 void SortPhysicalDevicesPerVendor(std::vector<VkPhysicalDevice>& devices,
                                   const InstanceDispatch& dld,
                                   std::initializer_list<u32> vendor_ids) {
-    for (auto it = vendor_ids.end(); it != vendor_ids.begin();) {
+    for (const u32* it = vendor_ids.end(); it != vendor_ids.begin();) {
         --it;
         SortPhysicalDevices(devices, dld, [id = *it](const auto& lhs, const auto& rhs) {
             return lhs.vendorID == id && rhs.vendorID != id;
@@ -880,7 +880,7 @@ std::vector<VkPipelineExecutablePropertiesKHR> Device::GetPipelineExecutableProp
     u32 num{};
     dld->vkGetPipelineExecutablePropertiesKHR(handle, &info, &num, nullptr);
     std::vector<VkPipelineExecutablePropertiesKHR> properties(num);
-    for (auto& property : properties) {
+    for (VkPipelineExecutablePropertiesKHR& property : properties) {
         property.sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_PROPERTIES_KHR;
     }
     Check(dld->vkGetPipelineExecutablePropertiesKHR(handle, &info, &num, properties.data()));
@@ -898,7 +898,7 @@ std::vector<VkPipelineExecutableStatisticKHR> Device::GetPipelineExecutableStati
     u32 num{};
     dld->vkGetPipelineExecutableStatisticsKHR(handle, &executable_info, &num, nullptr);
     std::vector<VkPipelineExecutableStatisticKHR> statistics(num);
-    for (auto& statistic : statistics) {
+    for (VkPipelineExecutableStatisticKHR& statistic : statistics) {
         statistic.sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR;
     }
     Check(dld->vkGetPipelineExecutableStatisticsKHR(handle, &executable_info, &num,

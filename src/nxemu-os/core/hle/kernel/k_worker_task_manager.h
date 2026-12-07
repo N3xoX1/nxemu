@@ -27,6 +27,7 @@ private:
 
 private:
     Common::ThreadWorker m_waiting_thread;
+    Common::ThreadWorker m_process_waiting_thread;
 };
 
 } // namespace Kernel

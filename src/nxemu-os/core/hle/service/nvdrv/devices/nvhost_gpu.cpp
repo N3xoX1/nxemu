@@ -15,6 +15,7 @@
 #include "core/hle/service/nvdrv/devices/nvhost_gpu.h"
 #include "core/hle/service/nvdrv/nvdrv.h"
 #include "core/memory.h"
+#include "os_settings.h"
 
 namespace Tegra {
 
@@ -339,7 +340,9 @@ NvResult nvhost_gpu::SubmitGPFIFOImpl(IoctlSubmitGpfifo& params, Tegra::CommandL
             return NvResult::BadParameter;
         }
 
-        if (!syncpoint_manager.IsFenceSignalled(params.fence)) {
+        // A fence passed at decode still needs its acquire, which orders this work after the producer's
+        if (!syncpoint_manager.IsFenceSignalled(params.fence) ||
+            !video.IsSyncpointCompleted(params.fence.id, params.fence.value)) {
             Tegra::CommandList entries{ BuildWaitCommandList(params.fence) };
             video.PushGPUEntries(bind_id, (const uint64_t *)entries.command_lists.data(), (uint32_t)entries.command_lists.size(), (const uint32_t*)entries.prefetch_command_list.data(), (uint32_t)entries.prefetch_command_list.size());
         }
@@ -353,9 +356,14 @@ NvResult nvhost_gpu::SubmitGPFIFOImpl(IoctlSubmitGpfifo& params, Tegra::CommandL
     video.PushGPUEntries(bind_id, (const uint64_t*)entries.command_lists.data(), (uint32_t)entries.command_lists.size(), (const uint32_t*)entries.prefetch_command_list.data(), (uint32_t)entries.prefetch_command_list.size());
     if (increment != 0 && system.FrameStep().Active()) {
         system.FrameStep().OnGpuListSubmitted();
-        video.HostSyncpointRegisterAction(channel_syncpoint, params.fence.value, [](uint32_t, void * frame_step) {
+        const HostActionCallback on_completed = [](uint32_t, void * frame_step) {
             static_cast<Core::FrameStep *>(frame_step)->OnGpuListCompleted();
-        }, 0, &system.FrameStep());
+        };
+        if (osSettings.patches_wait_for_gpu_fences.load(std::memory_order_relaxed)) {
+            video.SyncpointRegisterCompletionAction(channel_syncpoint, params.fence.value, on_completed, 0, &system.FrameStep());
+        } else {
+            video.SyncpointRegisterGuestAction(channel_syncpoint, params.fence.value, on_completed, 0, &system.FrameStep());
+        }
     }
 
     if (flags.fence_increment.Value()) {

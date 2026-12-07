@@ -164,9 +164,9 @@ LoadResult ReadContents(ReadBytes read, std::streamoff size, std::span<const cha
                         std::uint32_t expected_version) {
     if (size < 0) return {LoadStatus::ReadFailure, {}};
     const std::uintmax_t header_size = magic.size() + sizeof(expected_version);
-    const auto total_size = static_cast<std::uintmax_t>(size);
+    const std::uintmax_t total_size = static_cast<std::uintmax_t>(size);
     if (total_size < header_size) return {LoadStatus::Truncated, {}};
-    const auto payload_size = total_size - header_size;
+    const std::uintmax_t payload_size = total_size - header_size;
     if (payload_size > static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max()) ||
         payload_size > std::vector<char>{}.max_size())
         return {LoadStatus::TooLarge, {}};
@@ -217,7 +217,7 @@ inline LoadResult Load(const std::filesystem::path& filename, std::span<const ch
 #else
     std::ifstream file(filename, std::ios::binary | std::ios::ate);
     if (!file.is_open()) return {LoadStatus::Unavailable, {}};
-    const auto end = file.tellg();
+    const std::streampos end = file.tellg();
     if (end == std::streampos{-1}) return {LoadStatus::ReadFailure, {}};
     if (!file.seekg(0, std::ios::beg)) return {LoadStatus::ReadFailure, {}};
     return Detail::Read(file, static_cast<std::streamoff>(end), magic, expected_version);

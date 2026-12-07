@@ -11,6 +11,8 @@
 #include <common/path.h>
 #include <common/std_string.h>
 #include <nxemu-core/notification.h>
+#include "yuzu_common/logging/log.h"
+#include <nxemu-core/settings/accuracy_settings.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-core/version.h>
@@ -965,9 +967,7 @@ void MainWindow::RunPendingWork()
     }
 }
 
-const MainWindow::SpeedSetting MainWindow::kSpeedSettings[3] = {
-    {Action::ToggleFastGpuReadback, NXVideoSetting::SystemFastGpuReadback, NXVideoSetting::GameFastGpuReadback, TrMark("Fast readback"),
-     TrMark("Only with High accuracy. Much faster in some games, keeping High drawing. What games read can be a frame late.")},
+const MainWindow::SpeedSetting MainWindow::kSpeedSettings[2] = {
     {Action::ToggleBackgroundReadbacks, NXVideoSetting::SystemBackgroundGpuReadbacks, NXVideoSetting::GameBackgroundGpuReadbacks,
      TrMark("Readbacks in the background"), TrMark("Can gain FPS, but can cause halos or corruption in some games.")},
     {Action::ToggleSkipReadbackWait, NXVideoSetting::SystemSkipReadbackWait, NXVideoSetting::GameSkipReadbackWait,
@@ -1005,9 +1005,48 @@ bool MainWindow::WaitForShaderPack()
     return false;
 }
 
+const MainWindow::AccuracyChoice MainWindow::kAccuracyChoices[] = {
+    {Action::SpeedAccuracyUseSystem, UseSystemSetting, TrMark("Use system setting"), TrMark("Follows the accuracy chosen in the settings.")},
+    {Action::SpeedAccuracyAutomatic, static_cast<int32_t>(GpuAccuracy::Automatic), TrMark("Automatic"), TrMark("Use the recommended settings for this game.")},
+    {Action::SpeedAccuracyNormal, static_cast<int32_t>(GpuAccuracy::Normal), TrMark("Normal"), TrMark("Faster. Some effects can be missing or flicker.")},
+    {Action::SpeedAccuracyHigh, static_cast<int32_t>(GpuAccuracy::High), TrMark("High"), TrMark("Closer to the console, slower in some games.")},
+    {Action::SpeedAccuracyExtreme, static_cast<int32_t>(GpuAccuracy::Extreme), TrMark("Extreme"), TrMark("Use stricter synchronization for troubleshooting.")},
+    {Action::SpeedAccuracyCustom, static_cast<int32_t>(GpuAccuracy::Custom), TrMark("Custom"), TrMark("The behaviors chosen in the debug settings.")},
+};
+
+static bool TesterSettingsShown()
+{
+    return SettingsStore::GetInstance().DebugSettingsEnabled();
+}
+
+static bool AccuracyChoiceOffered(int32_t value)
+{
+    return value != UseSystemSetting || SettingsStore::GetInstance().GetBool(NXCoreSetting::EmulationRunning);
+}
+
 void MainWindow::Run(Action action)
 {
+    if (action >= Action::CheatFirst)
+    {
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            const uint32_t selection = static_cast<uint32_t>(static_cast<int>(action) - static_cast<int>(Action::CheatFirst));
+            m_session.Modules().Systemloader().SetCheatEnabled(selection / 2, (selection & 1) != 0);
+        }
+        m_menuDirty = true;
+        return;
+    }
     RunningGameSettings settings;
+    for (const auto & choice : kAccuracyChoices)
+    {
+        if (choice.action == action)
+        {
+            settings.SetInt(NXCoreSetting::GameGpuAccuracy, choice.value);
+            m_session.FlushSettings();
+            UpdateStatusWidgets();
+            return;
+        }
+    }
     switch (action)
     {
     case Action::SelectCustomPresentation:
@@ -1015,14 +1054,6 @@ void MainWindow::Run(Action action)
         m_session.FlushSettings();
         UpdateStatusWidgets();
         break;
-    case Action::SpeedAccuracyNormal:
-    case Action::SpeedAccuracyHigh:
-        settings.SetInt(NXVideoSetting::GameAccuracyLevel,
-                        static_cast<int32_t>(action == Action::SpeedAccuracyHigh ? GpuAccuracy::High : GpuAccuracy::Normal));
-        m_session.FlushSettings();
-        UpdateStatusWidgets();
-        break;
-    case Action::ToggleFastGpuReadback: ToggleSpeedSetting(NXVideoSetting::GameFastGpuReadback); break;
     case Action::ToggleBackgroundReadbacks: ToggleSpeedSetting(NXVideoSetting::GameBackgroundGpuReadbacks); break;
     case Action::ToggleSkipReadbackWait: ToggleSpeedSetting(NXVideoSetting::GameSkipReadbackWait); break;
     case Action::DownscaleBilinear:
@@ -1064,6 +1095,49 @@ void MainWindow::Run(Action action)
             }
         }
         break;
+    case Action::ToggleCheatsButton:
+        uiSettings.showCheatsButton = !uiSettings.showCheatsButton;
+        SaveUISetting();
+        SyncPhase();
+        m_menuDirty = true;
+        break;
+    case Action::EnableAllCheats:
+    case Action::DisableAllCheats:
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            const bool enable = action == Action::EnableAllCheats;
+            std::vector<uint32_t> ids;
+            std::pair<std::vector<uint32_t> *, bool> search{&ids, enable};
+            m_session.Modules().OperatingSystem().VisitCheats(
+                [](uint32_t id, const char *, const char *, bool enabled, void * context) {
+                    std::pair<std::vector<uint32_t> *, bool> & search = *static_cast<std::pair<std::vector<uint32_t> *, bool> *>(context);
+                    if (enabled != search.second)
+                    {
+                        search.first->push_back(id);
+                    }
+                }, &search);
+            for (uint32_t id : ids)
+            {
+                m_session.Modules().Systemloader().SetCheatEnabled(id, enable);
+            }
+        }
+        m_menuDirty = true;
+        break;
+    case Action::ReloadCheats:
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            if (m_session.Modules().Systemloader().ReloadCheats())
+            {
+                LOG_INFO(Frontend, "Cheat reload queued");
+                m_menuDirty = true;
+            }
+            else
+            {
+                g_notify->DisplayError(Tr("The cheat files could not be reloaded. Check the log for details.").c_str(),
+                                       Tr("Reload cheats").c_str());
+            }
+        }
+        break;
     case Action::ToggleEmulationControls:
         uiSettings.showEmulationControls = !uiSettings.showEmulationControls;
         SaveUISetting();
@@ -1080,6 +1154,13 @@ void MainWindow::Run(Action action)
         SaveUISetting();
         m_menuDirty = true;
         break;
+    case Action::ToggleAirplaneMode:
+    {
+        SettingsStore & settings = SettingsStore::GetInstance();
+        settings.SetBool(NXOsSetting::AirplaneMode, !settings.GetBool(NXOsSetting::AirplaneMode));
+        m_menuDirty = true;
+        break;
+    }
     case Action::TogglePerformance:
         uiSettings.showPerformance = !uiSettings.showPerformance;
         SaveUISetting();
@@ -1395,7 +1476,7 @@ void MainWindow::BindEvents()
     UiEvents::Listen(m_document->GetElementById("icon-size-slider"), "change", [this](Rml::Event & event) {
         m_pendingIconSize = std::clamp(static_cast<int>(std::lround(event.GetParameter<float>("value", 0.0f))), kGameIconMin, kGameIconMax);
     });
-    for (const char * id : {"games-sort", "docked-mode", "scaling-filter", "speed-settings", "profile", "details-folders"})
+    for (const char * id : {"games-sort", "docked-mode", "scaling-filter", "speed-settings", "profile", "details-folders", "cheats-menu"})
     {
         Rml::Element * select = m_document->GetElementById(id);
         UiEvents::Listen(select, "click", [this, select](Rml::Event &) {
@@ -1586,6 +1667,9 @@ void MainWindow::RebuildMenu()
         item.enabled = item.id == static_cast<int>(Action::Stop) ? canStop : playing;
     }
 
+    MenuItem cheats = MenuItem::Submenu(Tr("Cheats"), CheatMenuItems(true));
+    cheats.enabled = playing;
+    emulation.push_back(std::move(cheats));
     emulation.push_back(check(Action::ToggleEmulationControls, Tr("Show emulation controls"), uiSettings.showEmulationControls));
     emulation.push_back(MenuItem::Separator());
     const SpeedMode speedMode = CurrentSpeedMode();
@@ -1602,6 +1686,7 @@ void MainWindow::RebuildMenu()
     });
     speed.tag = ShortcutLabel(Action::ToggleSpeedLimit); // the shortcut steps through them
     emulation.push_back(std::move(speed));
+    emulation.push_back(check(Action::ToggleAirplaneMode, Tr("Airplane mode"), SettingsStore::GetInstance().GetBool(NXOsSetting::AirplaneMode)));
 
     // Fullscreen and the hidden interface are for a game: without one, the
     // menu says how the next starts.
@@ -2194,13 +2279,10 @@ void MainWindow::ToggleSpeedSetting(const char * key)
     RunningGameSettings settings;
     const std::string_view setting = key;
     const auto api = static_cast<RendererBackend>(SettingsStore::GetInstance().GetInt(NXVideoSetting::GraphicsAPI));
-    const auto accuracy = static_cast<GpuAccuracy>(settings.GetInt(NXVideoSetting::GameAccuracyLevel));
     const bool reactive = settings.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
     const bool background = settings.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
-    const bool fastReadback = settings.GetBool(NXVideoSetting::GameFastGpuReadback);
-    if ((setting == NXVideoSetting::GameFastGpuReadback && accuracy != GpuAccuracy::High) ||
-        (setting == NXVideoSetting::GameBackgroundGpuReadbacks && !BackgroundGpuReadbacksSupported(api, reactive)) ||
-        (setting == NXVideoSetting::GameSkipReadbackWait && !SkipReadbackWaitSupported(api, reactive, background, accuracy, fastReadback)))
+    if ((setting == NXVideoSetting::GameBackgroundGpuReadbacks && !BackgroundGpuReadbacksSupported(api, reactive)) ||
+        (setting == NXVideoSetting::GameSkipReadbackWait && !SkipReadbackWaitSupported(api, reactive, background, IsGpuReadbackExact(true))))
     {
         return;
     }
@@ -2240,31 +2322,29 @@ void MainWindow::UpdateStatusWidgets()
     SetText("scaling-filter-text", selected == ScalingFilter::AutoPerformance ? Tr("Performance") :
         selected == ScalingFilter::AutoQuality ? Tr("Balanced") : Tr("Custom"));
     {
-        const int accuracy = settings.GetInt(NXVideoSetting::GameAccuracyLevel);
-        const bool high = accuracy == static_cast<int>(GpuAccuracy::High);
-        const bool extreme = accuracy == static_cast<int>(GpuAccuracy::Extreme);
-        const std::string label = extreme ? Tr("Extreme") : high ? Tr("High") : Tr("Normal");
+        const auto accuracy = static_cast<int32_t>(EffectiveGpuAccuracy(true));
+        const auto choice = std::find_if(std::begin(kAccuracyChoices), std::end(kAccuracyChoices),
+            [accuracy](const AccuracyChoice & item) { return item.value == accuracy; });
+        const std::string label = choice == std::end(kAccuracyChoices) ? Tr("Automatic") : Tr(choice->label);
         SetText("speed-settings-text", label);
-        const auto accuracyValue = static_cast<GpuAccuracy>(accuracy);
         const auto api = static_cast<RendererBackend>(SettingsStore::GetInstance().GetInt(NXVideoSetting::GraphicsAPI));
         const bool reactive = settings.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
         const bool background = settings.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
-        const bool fastReadback = settings.GetBool(NXVideoSetting::GameFastGpuReadback);
         const bool backgroundSupported = BackgroundGpuReadbacksSupported(api, reactive);
-        const bool skipSupported = SkipReadbackWaitSupported(api, reactive, background, accuracyValue, fastReadback);
-        bool tuned = accuracy != SettingsStore::GetInstance().GetDefaultInt(NXVideoSetting::SystemAccuracyLevel);
+        const bool skipSupported = SkipReadbackWaitSupported(api, reactive, background, IsGpuReadbackExact(true));
+        bool tuned = accuracy != static_cast<int32_t>(GpuAccuracy::Automatic);
         for (const auto & speed : kSpeedSettings)
         {
-            const bool active = speed.action == Action::ToggleFastGpuReadback     ? high
-                                : speed.action == Action::ToggleBackgroundReadbacks ? backgroundSupported
-                                : speed.action == Action::ToggleSkipReadbackWait    ? skipSupported
-                                                                                    : true;
+            const bool active = speed.action == Action::ToggleBackgroundReadbacks ? backgroundSupported
+                                : speed.action == Action::ToggleSkipReadbackWait  ? skipSupported
+                                                                                  : true;
             tuned = tuned || (active && settings.GetBool(speed.game) != SettingsStore::GetInstance().GetDefaultBool(speed.system));
         }
         if (Rml::Element * button = m_document->GetElementById("speed-settings"))
         {
+            button->SetClass("absent", !TesterSettingsShown());
             button->SetClass("tuned", tuned);
-            const std::string tooltip = (extreme ? Tr("Accuracy") + " · " + label : high ? Tr("High accuracy") : Tr("Normal accuracy")) + "\n" +
+            const std::string tooltip = (Tr("Accuracy") + " · " + label) + "\n" +
                                         Tr("They apply at once while a game runs: change them to compare the speed.") +
                                         (tuned ? "\n" + Tr("Changed from the defaults.") : std::string());
             if (button->GetAttribute<Rml::String>("title", "") != tooltip)
@@ -2426,6 +2506,40 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
     }
 }
 
+std::vector<MenuItem> MainWindow::CheatMenuItems(bool menuBar)
+{
+    // The same list for the status bar button and the Emulation menu
+    std::vector<MenuItem> cheats;
+    if (m_session.IsValid() && m_session.IsRunning())
+    {
+        m_session.Modules().OperatingSystem().VisitCheats(
+            [](uint32_t id, const char *, const char * name, bool enabled, void * context) {
+                const int action = static_cast<int>(Action::CheatFirst) + static_cast<int>(2 * id + !enabled);
+                static_cast<std::vector<MenuItem> *>(context)->push_back(MenuItem::Check(action, name, enabled));
+            }, &cheats);
+    }
+    std::vector<MenuItem> items;
+    if (cheats.empty())
+    {
+        items.push_back(MenuItem::Heading(Tr("No cheats for this game build")));
+    }
+    else
+    {
+        // One line switches them all: on unless every cheat already is
+        const bool all = std::all_of(cheats.begin(), cheats.end(), [](const MenuItem & item) { return item.checked; });
+        items.push_back(MenuItem::Check(static_cast<int>(all ? Action::DisableAllCheats : Action::EnableAllCheats), Tr("Enable / disable all"), all));
+        items.push_back(MenuItem::Separator());
+        items.insert(items.end(), std::make_move_iterator(cheats.begin()), std::make_move_iterator(cheats.end()));
+    }
+    items.push_back(MenuItem::Separator());
+    items.push_back(MenuItem::Action(static_cast<int>(Action::ReloadCheats), Tr("Reload cheat files")));
+    if (menuBar)
+    {
+        items.push_back(MenuItem::Check(static_cast<int>(Action::ToggleCheatsButton), Tr("Show in the status bar"), uiSettings.showCheatsButton));
+    }
+    return items;
+}
+
 void MainWindow::ShowSelectMenu(Rml::Element * origin)
 {
     std::vector<MenuItem> items;
@@ -2571,11 +2685,14 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
         items.push_back(MenuItem::Separator());
         items.push_back(std::move(custom));
     }
+    else if (origin->GetId() == "cheats-menu")
+    {
+        items = CheatMenuItems(false);
+    }
     else if (origin->GetId() == "speed-settings")
     {
         const RunningGameSettings store;
-        const auto accuracy = static_cast<GpuAccuracy>(store.GetInt(NXVideoSetting::GameAccuracyLevel));
-        const bool high = accuracy == GpuAccuracy::High;
+        const int32_t accuracy = store.GetInt(NXCoreSetting::GameGpuAccuracy);
         const auto choose = [](Action id, std::string label, bool checked, std::string hint) {
             auto item = MenuItem::Choice(static_cast<int>(id), std::move(label), checked);
             item.hint = std::move(hint);
@@ -2588,31 +2705,29 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
             return item;
         };
         items.push_back(MenuItem::Heading(Tr("Accuracy")));
-        items.push_back(choose(Action::SpeedAccuracyNormal, Tr("Normal"), accuracy == GpuAccuracy::Normal, Tr("Faster. Some effects can be missing or flicker.")));
-        items.push_back(choose(Action::SpeedAccuracyHigh, Tr("High"), high, Tr("Closer to the console, slower in some games.")));
-        // Fast readback only changes High: it shows as its option
-        auto fastReadback = check(kSpeedSettings[0]);
-        fastReadback.enabled = high;
-        fastReadback.checked = fastReadback.checked && high;
-        fastReadback.indented = true;
-        items.push_back(std::move(fastReadback));
+        for (const auto & choice : kAccuracyChoices)
+        {
+            if (AccuracyChoiceOffered(choice.value))
+            {
+                items.push_back(choose(choice.action, Tr(choice.label), accuracy == choice.value, Tr(choice.hint)));
+            }
+        }
         items.push_back(MenuItem::Separator());
         items.push_back(MenuItem::Heading(Tr("Speed hacks")));
         const auto api = static_cast<RendererBackend>(SettingsStore::GetInstance().GetInt(NXVideoSetting::GraphicsAPI));
         const bool reactive = store.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
         const bool background = store.GetBool(NXVideoSetting::GameBackgroundGpuReadbacks);
-        const bool fastReadbackOn = store.GetBool(NXVideoSetting::GameFastGpuReadback);
         const bool backgroundSupported = BackgroundGpuReadbacksSupported(api, reactive);
-        const bool skipSupported = SkipReadbackWaitSupported(api, reactive, background, accuracy, fastReadbackOn);
-        for (size_t i = 1; i < std::size(kSpeedSettings); i++)
+        const bool skipSupported = SkipReadbackWaitSupported(api, reactive, background, IsGpuReadbackExact(true));
+        for (const SpeedSetting & speed : kSpeedSettings)
         {
-            auto item = check(kSpeedSettings[i]);
-            if (kSpeedSettings[i].action == Action::ToggleBackgroundReadbacks)
+            auto item = check(speed);
+            if (speed.action == Action::ToggleBackgroundReadbacks)
             {
                 item.enabled = backgroundSupported;
                 item.checked = item.checked && backgroundSupported;
             }
-            else if (kSpeedSettings[i].action == Action::ToggleSkipReadbackWait)
+            else if (speed.action == Action::ToggleSkipReadbackWait)
             {
                 item.indented = true;
                 item.enabled = skipSupported;
@@ -3414,6 +3529,10 @@ void MainWindow::SyncPhase()
     m_document->SetClass("emulating", emulating);
     m_document->SetClass("game-paused", paused);
     m_document->SetClass("game-controls-visible", uiSettings.showEmulationControls && !importing && (m_session.IsRunning() || !m_pendingGame.empty()));
+    if (Rml::Element * cheats = m_document->GetElementById("cheats-menu"))
+    {
+        cheats->SetClass("absent", !uiSettings.showCheatsButton);
+    }
     for (const char * id : {"title-pause", "title-restart"})
     {
         if (Rml::Element * button = m_document->GetElementById(id))
@@ -3811,6 +3930,7 @@ void MainWindow::MeasureGame()
         PerformanceOverlay::Details details;
         details.frames = m_frameTimes.data();
         details.frameCount = m_longestMeasured ? os.GameFrameTimes(m_frameTimes.data(), static_cast<uint32_t>(m_frameTimes.size())) : 0;
+        details.duplicateMemory = m_longestMeasured && PerformanceOverlay::Has(PerformanceItem::Memory) ? os.DuplicateResidentMemory() : 0;
         const uint64_t gpuTime = m_gpuTimeMeasured ? video.GpuTimeNs() : 0;
         if (gpuTimeMeasured && m_gpuTimeMeasured && details.frameCount != 0 && gpuTime > m_gpuTimeNs)
         {

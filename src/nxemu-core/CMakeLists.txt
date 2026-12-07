@@ -7,6 +7,7 @@ add_library(nxemu_core STATIC
     modules/operating_system_module.cpp
     modules/system_modules.cpp
     modules/video_module.cpp
+    settings/accuracy_settings.cpp
     settings/core_settings.cpp
     settings/settings.cpp
     i18n/plural_rule.cpp

@@ -168,7 +168,7 @@ class WordManager {
 public:
     explicit WordManager(VAddr cpu_addr_, DeviceTracker& tracker_, u64 size_bytes)
         : cpu_addr{cpu_addr_}, tracker{&tracker_}, words{size_bytes} {
-        const auto count = NumWords();
+        const size_t count = NumWords();
         if (count && count <= 64) {
             cpu_work_words = count == 64 ? ~u64{0} : (u64{1} << count) - 1;
         }
@@ -283,6 +283,16 @@ public:
             if constexpr (type == Type::CPU || type == Type::CachedCPU || type == Type::Untracked) {
                 UpdateCpuWorkWord(index);
             }
+        });
+    }
+
+    void MarkCpuModifiedKeepTracking(u64 dirty_addr, u64 size) noexcept {
+        std::span<u64> state_words = words.template Span<Type::CPU>();
+        std::span<u64> cached_words = words.template Span<Type::CachedCPU>();
+        IterateWords(dirty_addr - cpu_addr, size, [&](size_t index, u64 mask) {
+            state_words[index] |= mask;
+            cached_words[index] &= ~mask;
+            UpdateCpuWorkWord(index);
         });
     }
 

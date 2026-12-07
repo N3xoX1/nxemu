@@ -79,7 +79,28 @@ void DmaPusher::DispatchCalls()
     PostBack([this]() {
         gpu.FlushCommands();
         gpu.OnCommandListEnd();
+        if (signals_fences_at_decode)
+        {
+            lists_done.fetch_add(1, std::memory_order_release);
+            lists_done.notify_one();
+        }
     }, {BackWrites::Kind::Nothing});
+    if (signals_fences_at_decode)
+    {
+        ++lists_posted;
+        WaitForGpuThreadToCatchUp();
+    }
+}
+
+void DmaPusher::WaitForGpuThreadToCatchUp()
+{
+    // With the fences passed at decode, only this bound keeps the guest from queuing more work
+    u64 done = lists_done.load(std::memory_order_acquire);
+    while (lists_posted - done > MaxListsAheadOfGpuThread)
+    {
+        lists_done.wait(done, std::memory_order_acquire);
+        done = lists_done.load(std::memory_order_acquire);
+    }
 }
 
 bool DmaPusher::IsThreaded() const
@@ -217,7 +238,7 @@ bool DmaPusher::Step()
 
     if (header.size > 0 && dma_state.method_count && subchannels[dma_state.subchannel])
     {
-        const auto engine = subchannel_type[dma_state.subchannel];
+        const Engines::EngineTypes engine = subchannel_type[dma_state.subchannel];
         const bool compute_payload = engine == Engines::EngineTypes::KeplerCompute &&
                                      dma_state.method == ComputeInline && dma_state.non_incrementing;
         const bool macro_payload = engine == Engines::EngineTypes::Maxwell3D &&
@@ -258,18 +279,18 @@ bool DmaPusher::Step()
         // command. A completed command leaves its method behind, and a partial continuation can
         // be followed by new headers that the CPU must fetch safely.
         const bool is_gpu_consumed =
-            Settings::IsDMALevelDefault() && dma_state.non_incrementing &&
+            videoSettings.dma_accuracy == DmaAccuracy::Default && dma_state.non_incrementing &&
             dma_state.method_count >= header.size &&
             (dma_state.method >= MacroRegistersStart ||
              (subchannel_type[dma_state.subchannel] == Engines::EngineTypes::KeplerCompute &&
               dma_state.method == ComputeInline));
-        bool use_safe = Settings::UseSafeDMAReads() && !is_gpu_consumed;
+        bool use_safe = videoSettings.safe_dma_reads && !is_gpu_consumed;
         if (!use_safe && !is_gpu_consumed)
         {
             // Query results can overlap command headers even in fast DMA mode.
             const GPUVAddr address = dma_state.dma_get;
             const size_t size = header.size * sizeof(u32);
-            constexpr auto query_cache = VideoCommon::CacheType::QueryCache;
+            constexpr VideoCommon::CacheType query_cache = VideoCommon::CacheType::QueryCache;
             if (memory_manager.IsMemoryDirty(address, size, query_cache))
             {
                 DrainMaxwell3D();
@@ -285,7 +306,7 @@ bool DmaPusher::Step()
             const size_t size = header.size * sizeof(u32);
             // Queued draws mark their shader writes GPU modified only when they run. Waiting for them
             // at High, the desktop default, would undo the decode overlap, so only Safe does.
-            if (Settings::IsDMALevelSafe())
+            if (videoSettings.dma_accuracy == DmaAccuracy::Safe)
             {
                 DrainMaxwell3D();
                 gpu.BackQueue().WaitIdle();
@@ -396,7 +417,7 @@ void DmaPusher::WaitForArmedMemoryOperationSync()
 bool DmaPusher::CanSkipCleanMemoryOperationSync(const CommandListHeader & header) const
 {
     // The actual fetch must still resolve writes that can appear after this look-ahead probe.
-    if (!Settings::UseSafeDMAReads() || header.size == 0 || header.conditional_fetch)
+    if (!videoSettings.safe_dma_reads || header.size == 0 || header.conditional_fetch)
     {
         return false;
     }
@@ -425,7 +446,7 @@ void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
             }
             if (dma_state.method >= non_puller_methods)
             {
-                auto * const subchannel = subchannels[dma_state.subchannel];
+                Engines::EngineInterface * const subchannel = subchannels[dma_state.subchannel];
                 if (subchannel_type[dma_state.subchannel] == Engines::EngineTypes::Maxwell3D &&
                     !subchannel->execution_mask[dma_state.method])
                 {
@@ -707,7 +728,7 @@ void DmaPusher::DrainMaxwell3DMemoryWrites(GPUVAddr address, size_t size, bool p
         // Inline uploads don't show in the GPU dirty ranges, so queued work that may write this
         // entry must run before its commands are fetched or its parameters classified. The
         // Maxwell3D methods not handed over yet stay on this side unless they may write it.
-        auto * const maxwell3d = static_cast<Engines::Maxwell3D *>(maxwell3d_engine);
+        Engines::Maxwell3D * const maxwell3d = static_cast<Engines::Maxwell3D *>(maxwell3d_engine);
         if (queued_dispatch && gpu.BackQueue().IsIdle())
         {
             queued_dispatch = false;
@@ -755,7 +776,7 @@ void DmaPusher::DrainMaxwell3DMemoryWrites(GPUVAddr address, size_t size, bool p
     }
     else if (maxwell3d_engine != nullptr)
     {
-        auto* maxwell3d = static_cast<Engines::Maxwell3D*>(maxwell3d_engine);
+        Engines::Maxwell3D* maxwell3d = static_cast<Engines::Maxwell3D*>(maxwell3d_engine);
         if (maxwell3d->HasPendingMemoryWrites())
         {
             maxwell3d->DrainStream();
@@ -845,7 +866,7 @@ bool DmaPusher::IsAcquireMet(u32 method, u32 argument) const
     case BufferMethods::SemaphoreAcquire:
         return semaphore_word(word) && word == argument;
     case BufferMethods::SyncpointOperation:
-        return gpu.Host1x().GetSyncpointManager().IsReadyHost((argument >> 8) & 0xFFFFFF,
+        return gpu.Host1x().GetSyncpointManager().IsCompleted((argument >> 8) & 0xFFFFFF,
                                                               reg(BufferMethods::SyncpointPayload));
     default:
         return false;
@@ -1152,6 +1173,18 @@ void DmaPusher::ResumeUniformPrefetch() const
     maxwell3d_engine->StartUniformPrefetch();
 }
 
+void DmaPusher::FrontSyncpointIncrement(u32 method, u32 argument) const
+{
+    Engines::Puller::FenceAction action{};
+    action.raw = argument;
+    if (!signals_fences_at_decode || method != static_cast<u32>(BufferMethods::SyncpointOperation) ||
+        action.op != Engines::Puller::FenceOperation::Increment)
+    {
+        return;
+    }
+    gpu.Host1x().GetSyncpointManager().IncrementHostAtDecode(action.syncpoint_id);
+}
+
 void DmaPusher::CallMethod(u32 argument) const
 {
     if (dma_state.method < non_puller_methods)
@@ -1167,6 +1200,7 @@ void DmaPusher::CallMethod(u32 argument) const
         }
         front_puller_regs[dma_state.method] = argument;
         UpdateUniformPrefetchAtAcquire(dma_state.method, argument);
+        FrontSyncpointIncrement(dma_state.method, argument);
         if (IsPullerRegisterOnly(dma_state.method))
         {
             // Order against Maxwell3D does not matter, only the puller triggers read these
@@ -1184,7 +1218,7 @@ void DmaPusher::CallMethod(u32 argument) const
     }
     else
     {
-        auto subchannel = subchannels[dma_state.subchannel];
+        Engines::EngineInterface* subchannel = subchannels[dma_state.subchannel];
         if (!subchannel->execution_mask[dma_state.method]) [[likely]]
         {
             if (subchannel_type[dma_state.subchannel] == Engines::EngineTypes::Maxwell3D)
@@ -1249,6 +1283,7 @@ void DmaPusher::CallMultiMethod(const u32 * base_start, u32 num_methods) const
         {
             front_puller_regs[dma_state.method] = base_start[i];
             UpdateUniformPrefetchAtAcquire(dma_state.method, base_start[i]);
+            FrontSyncpointIncrement(dma_state.method, base_start[i]);
         }
         PostBack([this, payload = std::vector<u32>(base_start, base_start + num_methods),
                   method = dma_state.method, subchannel_id = dma_state.subchannel,
@@ -1264,7 +1299,7 @@ void DmaPusher::CallMultiMethod(const u32 * base_start, u32 num_methods) const
     }
     else
     {
-        auto subchannel = subchannels[dma_state.subchannel];
+        Engines::EngineInterface* subchannel = subchannels[dma_state.subchannel];
         if (subchannel_type[dma_state.subchannel] != Engines::EngineTypes::Maxwell3D)
         {
             if (IsThreaded())

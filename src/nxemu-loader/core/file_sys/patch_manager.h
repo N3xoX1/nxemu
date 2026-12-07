@@ -85,6 +85,7 @@ public:
     // The patch set files (exefs/*.nxpatch, core/file_sys/patch_sets.h) of the enabled mods, in mod order.
     // Each names the build id it is for; PatchSets keeps those of the module it patches.
     [[nodiscard]] std::vector<PatchSets::File> CollectPatchSetFiles() const;
+    [[nodiscard]] std::vector<VirtualFile> CollectCheatFiles(const BuildID & build_id) const;
 
     // Hash of the ExeFS patches and cheats of the enabled mods, empty without any (core/file_sys/code_mods.h).
     [[nodiscard]] std::string HashEnabledCodeMods() const;

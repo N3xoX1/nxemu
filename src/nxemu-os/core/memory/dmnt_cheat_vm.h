@@ -278,10 +278,13 @@ public:
         virtual void ResumeProcess() = 0;
 
         virtual void DebugLog(u8 id, u64 value) = 0;
+        virtual bool CommandLoggingEnabled() const { return false; }
         virtual void CommandLog(std::string_view data) = 0;
+        virtual void BeginCheat(u32) {}
     };
 
-    static constexpr std::size_t MaximumProgramOpcodeCount = 0x400;
+    static constexpr std::size_t MaximumProgramOpcodeCount = MaxCheatProgramOpcodes;
+    static constexpr std::size_t MaximumDecodedInstructions = 1 << 17;
     static constexpr std::size_t NumRegisters = 0x10;
     static constexpr std::size_t NumReadableStaticRegisters = 0x80;
     static constexpr std::size_t NumWritableStaticRegisters = 0x80;
@@ -295,8 +298,9 @@ public:
         return this->num_opcodes;
     }
 
-    bool LoadProgram(const std::vector<CheatEntry>& cheats);
+    bool LoadProgram(const std::vector<CheatEntry>& cheats, bool keep_current_on_error = false);
     void Execute(const CheatProcessMetadata& metadata);
+    bool HasLoadedCheat(u32 id) const;
 
 private:
     std::unique_ptr<Callbacks> callbacks;
@@ -304,8 +308,16 @@ private:
     std::size_t num_opcodes = 0;
     std::size_t instruction_ptr = 0;
     std::size_t condition_depth = 0;
+    std::size_t remaining_instructions = 0;
     bool decode_success = false;
-    std::array<u32, MaximumProgramOpcodeCount> program{};
+    bool reads_input{};
+    bool budget_exhausted = false;
+    std::vector<u32> program;
+    struct ProgramEntry {
+        size_t start;
+        u32 id;
+    };
+    std::vector<ProgramEntry> program_entries;
     std::array<u64, NumRegisters> registers{};
     std::array<u64, NumRegisters> saved_values{};
     std::array<u64, NumStaticRegisters> static_registers{};

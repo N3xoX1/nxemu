@@ -27,7 +27,7 @@ void Control::ProcessMethod(Method method, u32 argument) {
 }
 
 void Control::Execute(u32 data) {
-    host1x.GetSyncpointManager().WaitHost(data, syncpoint_value, stop);
+    host1x.GetSyncpointManager().WaitCompleted(data, syncpoint_value, stop);
 }
 
 } // namespace Tegra::Host1x

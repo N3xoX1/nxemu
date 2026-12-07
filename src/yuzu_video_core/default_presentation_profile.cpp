@@ -38,11 +38,11 @@ bool IsPortableHost() {
     using DetermineRoleFn = int(WINAPI*)();
     if (HMODULE powrprof = LoadLibraryA("powrprof.dll"); powrprof != nullptr) {
         int role = 0;
-        if (const auto fn_ex = reinterpret_cast<DetermineRoleExFn>(
+        if (const DetermineRoleExFn fn_ex = reinterpret_cast<DetermineRoleExFn>(
                 GetProcAddress(powrprof, "PowerDeterminePlatformRoleEx"));
             fn_ex != nullptr) {
             role = fn_ex(kPlatformRoleV2);
-        } else if (const auto fn = reinterpret_cast<DetermineRoleFn>(
+        } else if (const DetermineRoleFn fn = reinterpret_cast<DetermineRoleFn>(
                        GetProcAddress(powrprof, "PowerDeterminePlatformRole"));
                    fn != nullptr) {
             role = fn();
@@ -73,10 +73,10 @@ bool IsPortableHost() {
     using MatchingFn = void* (*)(const char*);
     using GetServiceFn = uint32_t (*)(uint32_t, void*);
     using ReleaseFn = int (*)(uint32_t);
-    const auto matching = reinterpret_cast<MatchingFn>(dlsym(iokit, "IOServiceMatching"));
-    const auto get_service =
+    const MatchingFn matching = reinterpret_cast<MatchingFn>(dlsym(iokit, "IOServiceMatching"));
+    const GetServiceFn get_service =
         reinterpret_cast<GetServiceFn>(dlsym(iokit, "IOServiceGetMatchingService"));
-    const auto release = reinterpret_cast<ReleaseFn>(dlsym(iokit, "IOObjectRelease"));
+    const ReleaseFn release = reinterpret_cast<ReleaseFn>(dlsym(iokit, "IOObjectRelease"));
     bool has_internal_battery = false;
     if (matching != nullptr && get_service != nullptr && release != nullptr) {
         if (void* dict = matching("AppleSmartBattery"); dict != nullptr) {
@@ -116,7 +116,7 @@ bool IsPortableHost() {
     if (!std::filesystem::is_directory(power_root, ec)) {
         return false;
     }
-    for (const auto& entry : std::filesystem::directory_iterator(power_root, ec)) {
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(power_root, ec)) {
         std::ifstream type_file(entry.path() / "type");
         std::string type;
         if (!std::getline(type_file, type) || type != "Battery") {
@@ -149,14 +149,14 @@ ScalingFilter DetectDefaultPresentationProfile(int32_t vulkan_device_index) {
         return DefaultPresentationProfile(input);
     }
     try {
-        const auto library = Vulkan::OpenLibrary();
+        const std::shared_ptr<Common::DynamicLibrary> library = Vulkan::OpenLibrary();
         if (!library || !library->IsOpen()) {
             return DefaultPresentationProfile(input);
         }
         Vulkan::vk::InstanceDispatch dld{};
-        const auto instance = Vulkan::CreateInstance(
+        const Vulkan::vk::Instance instance = Vulkan::CreateInstance(
             *library, dld, VK_API_VERSION_1_1, Core::Frontend::WindowSystemType::Headless, false);
-        const auto devices = instance.EnumeratePhysicalDevices();
+        const std::vector<VkPhysicalDevice> devices = instance.EnumeratePhysicalDevices();
         if (devices.empty()) {
             return DefaultPresentationProfile(input);
         }
@@ -225,7 +225,7 @@ ScalingFilter DetectDefaultPresentationProfile(int32_t vulkan_device_index) {
                 !Vulkan::HasBrokenFloat16Math(driver_id, nvidia_arch);
         }
 
-        const auto mem_props = physical.GetMemoryProperties().memoryProperties;
+        const VkPhysicalDeviceMemoryProperties mem_props = physical.GetMemoryProperties().memoryProperties;
         uint64_t device_local_bytes = 0;
         for (uint32_t i = 0; i < mem_props.memoryHeapCount; ++i) {
             if ((mem_props.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0) {
@@ -234,11 +234,11 @@ ScalingFilter DetectDefaultPresentationProfile(int32_t vulkan_device_index) {
         }
         input.device_local_memory_bytes = device_local_bytes;
 
-        const auto color_fmt =
+        const VkFormatFeatureFlags color_fmt =
             physical.GetFormatProperties(VK_FORMAT_R16G16B16A16_SFLOAT).optimalTilingFeatures;
-        const auto integer_fmt =
+        const VkFormatFeatureFlags integer_fmt =
             physical.GetFormatProperties(VK_FORMAT_R32_UINT).optimalTilingFeatures;
-        const auto edge_fmt =
+        const VkFormatFeatureFlags edge_fmt =
             physical.GetFormatProperties(VK_FORMAT_R8_UINT).optimalTilingFeatures;
         constexpr VkFormatFeatureFlags kColorRequired =
             VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |

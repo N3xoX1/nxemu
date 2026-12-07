@@ -93,10 +93,10 @@ public:
     ~Span()
     {
         if (!event) return;
-        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
-        const auto end = ThreadCpu();
+        const std::chrono::nanoseconds::rep elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+        const CpuSample end = ThreadCpu();
         std::scoped_lock lock(event->mutex);
-        auto & d = event->work[static_cast<size_t>(work)];
+        Duration & d = event->work[static_cast<size_t>(work)];
         if (!d.calls) d.start_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(start - event->epoch).count();
         d.wall_ns += elapsed;
         ++d.calls;
@@ -193,7 +193,7 @@ public:
             events_truncated = true;
             return {};
         }
-        auto event = std::make_shared<Event>();
+        Handle event = std::make_shared<Event>();
         event->hash = hash;
         event->compute = compute;
         event->quarantined = quarantined;
@@ -204,7 +204,7 @@ public:
     }
     void Frame()
     {
-        const auto now = Now();
+        const uint64_t now = Now();
         std::scoped_lock lock(mutex);
         if (previous_frame)
         {
@@ -231,7 +231,7 @@ public:
         keys("compute", compute);
         out << ",\"compilations\":[";
         bool comma = false;
-        for (const auto & e : events)
+        for (const Handle & e : events)
         {
             if (comma) out << ',';
             comma = true;
@@ -241,7 +241,7 @@ public:
             const std::array names{"compiler", "native", "wait", "disk_cache"};
             for (size_t i = 0; i < names.size(); ++i)
             {
-                const auto & d = e->work[i];
+                const Duration & d = e->work[i];
                 out << ",\"" << names[i] << "\":{\"wall_ns\":" << d.wall_ns
                     << ",\"start_ns\":" << d.start_ns << ",\"cpu_ns\":" << d.cpu_ns << ",\"calls\":" << d.calls << ",\"exceptions\":" << d.exceptions << ",\"cpu_cycles\":" << d.cpu_cycles << ",\"cycle_samples\":" << d.cycle_samples << ",\"cpu_samples\":" << d.cpu_samples << '}';
             }
@@ -249,7 +249,7 @@ public:
         }
         out << "],\"frames\":[";
         comma = false;
-        for (const auto & f : frames)
+        for (const std::array<uint64_t, 2> & f : frames)
         {
             if (comma) out << ',';
             comma = true;

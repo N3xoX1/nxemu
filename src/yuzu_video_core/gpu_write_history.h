@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -47,9 +48,9 @@ public:
 
 private:
     template<class F> static bool VisitWords(std::uint64_t address,std::uint64_t size,F&& visit) {
-        const auto first=address>>PageBits, last=(address+size-1)>>PageBits;
-        for (auto page=first;page<=last;) {
-            const auto word=page>>6;
+        const std::uint64_t first=address>>PageBits, last=(address+size-1)>>PageBits;
+        for (std::uint64_t page=first;page<=last;) {
+            const std::uint64_t word=page>>6;
             const unsigned begin=static_cast<unsigned>(page&63);
             const unsigned end=static_cast<unsigned>((last>>6)==word ? (last&63)+1 : 64);
             const std::uint64_t mask=(~std::uint64_t{0}<<begin)&
@@ -106,9 +107,9 @@ public:
 
 private:
     template<class F> static bool Visit(std::uint64_t address, std::uint64_t size, F&& visit) {
-        const auto first = address >> PageBits, last = (address + size - 1) >> PageBits;
-        for (auto page = first; page <= last;) {
-            const auto word = page >> 6;
+        const std::uint64_t first = address >> PageBits, last = (address + size - 1) >> PageBits;
+        for (std::uint64_t page = first; page <= last;) {
+            const std::uint64_t word = page >> 6;
             const unsigned begin = static_cast<unsigned>(page & 63);
             const unsigned end = static_cast<unsigned>((last >> 6) == word ? (last & 63) + 1 : 64);
             const std::uint64_t mask = (~std::uint64_t{0} << begin) &
@@ -152,4 +153,40 @@ private:
     std::array<std::pair<std::uint64_t, std::uint64_t>, 16> marked{};
     size_t next{};
 };
+/// Merge overlapping or adjacent 4 KiB page runs so UpdatePagesReadCachedCount /
+/// QueueReadCachedRelease run once per contiguous page range instead of once per copy.
+template <typename OutContainer, typename InContainer>
+void CoalescePageRanges(OutContainer& out, const InContainer& in) {
+    constexpr std::uint64_t page_size = AtomicPageBits<34, 12>::PAGE_SIZE;
+    constexpr std::uint64_t page_mask = page_size - 1;
+    if (in.empty()) {
+        return;
+    }
+    out.reserve(in.size());
+    for (const auto& [addr, size] : in) {
+        if (size == 0) {
+            continue;
+        }
+        const std::uint64_t begin = addr & ~page_mask;
+        const std::uint64_t end = (addr + size + page_mask) & ~page_mask;
+        out.emplace_back(begin, end);
+    }
+    if (out.size() > 1) {
+        std::sort(out.begin(), out.end(),
+                  [](const auto& a, const auto& b) { return a.first < b.first; });
+        size_t write = 0;
+        for (size_t read = 1; read < out.size(); ++read) {
+            if (out[read].first <= out[write].second) {
+                out[write].second = std::max(out[write].second, out[read].second);
+            } else {
+                out[++write] = out[read];
+            }
+        }
+        out.resize(write + 1);
+    }
+    for (auto& [begin, end_or_size] : out) {
+        end_or_size -= begin;
+    }
+}
+
 } // namespace VideoCommon

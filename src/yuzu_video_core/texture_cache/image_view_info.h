@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <compare>
 #include <type_traits>
 
 #include "yuzu_video_core/surface.h"
@@ -23,7 +24,7 @@ struct ImageViewInfo {
     explicit ImageViewInfo(ImageViewType type, PixelFormat format,
                            SubresourceRange range = {}) noexcept;
 
-    auto operator<=>(const ImageViewInfo&) const noexcept = default;
+    std::strong_ordering operator<=>(const ImageViewInfo&) const noexcept = default;
 
     [[nodiscard]] bool IsRenderTarget() const noexcept;
 

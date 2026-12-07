@@ -19,14 +19,14 @@ inline bool TryFastGuestCopy(MemoryManager& memory, GPUVAddr dst, GPUVAddr src, 
         return false;
     }
     // Device addresses can themselves alias the same physical backing.
-    const auto* src_ptr = memory.GetSpan(src, size);
-    const auto* dst_ptr = memory.GetSpan(dst, size);
+    const u8* src_ptr = memory.GetSpan(src, size);
+    const u8* dst_ptr = memory.GetSpan(dst, size);
     if (!src_ptr || !dst_ptr) {
         return false;
     }
-    const auto src_host = reinterpret_cast<uintptr_t>(src_ptr);
-    const auto dst_host = reinterpret_cast<uintptr_t>(dst_ptr);
-    const auto distance = src_host < dst_host ? dst_host - src_host : src_host - dst_host;
+    const uintptr_t src_host = reinterpret_cast<uintptr_t>(src_ptr);
+    const uintptr_t dst_host = reinterpret_cast<uintptr_t>(dst_ptr);
+    const uintptr_t distance = src_host < dst_host ? dst_host - src_host : src_host - dst_host;
     if (src != dst && distance < size) {
         return false;
     }
@@ -57,7 +57,7 @@ inline size_t Fast2DCopySize(const Fermi2D::Surface& src, const Fermi2D::Surface
         config.dst_y1 != static_cast<s32>(dst.height)) {
         return 0;
     }
-    const auto format = PixelFormatFromRenderTargetFormat(src.format);
+    const VideoCore::Surface::PixelFormat format = PixelFormatFromRenderTargetFormat(src.format);
     const u32 bpp = BytesPerBlock(format);
     if (bpp == 0 || DefaultBlockWidth(format) != 1 || DefaultBlockHeight(format) != 1) {
         return 0;
@@ -82,8 +82,8 @@ inline size_t Fast2DCopySize(const Fermi2D::Surface& src, const Fermi2D::Surface
 
 inline size_t DmaImageCopySize(const DMA::ImageCopy& copy, const DMA::ImageOperand& src,
                                const DMA::ImageOperand& dst) {
-    const auto& s = src.params;
-    const auto& d = dst.params;
+    const DMA::Parameters& s = src.params;
+    const DMA::Parameters& d = dst.params;
     if (src.bytes_per_pixel != 1 || dst.bytes_per_pixel != 1 || s.depth != 1 || d.depth != 1 ||
         s.layer != 0 || d.layer != 0 || s.origin.x != 0 || s.origin.y != 0 || d.origin.x != 0 ||
         d.origin.y != 0 || s.width != d.width || s.height != d.height ||

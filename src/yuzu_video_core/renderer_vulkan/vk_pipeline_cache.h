@@ -260,9 +260,11 @@ private:
     CbufSizeDependencies cbuf_size_dependencies;
     GraphicsCbufSizeState<5, 18> graphics_cbuf_size_state;
 
-    std::unordered_map<ComputePipelineCacheKey, std::unique_ptr<ComputePipeline>> compute_cache;
+    using ComputeCache = std::unordered_map<ComputePipelineCacheKey, std::unique_ptr<ComputePipeline>>;
+    using GraphicsCache = std::unordered_map<GraphicsPipelineCacheKey, std::shared_ptr<GraphicsPipeline>>;
+    ComputeCache compute_cache;
     // Shared: an HLE macro key without replacements maps to the pipeline of its non-HLE twin.
-    std::unordered_map<GraphicsPipelineCacheKey, std::shared_ptr<GraphicsPipeline>> graphics_cache;
+    GraphicsCache graphics_cache;
     /// HLE macro keys translated without any constant buffer replacement. The hint only changes
     /// generated code through those replacements, so these match their non-HLE twin.
     std::unordered_set<GraphicsPipelineCacheKey> hle_unreplaced_keys;
@@ -270,8 +272,10 @@ private:
     std::unique_ptr<VideoCommon::ShaderProfile::Runtime::Report> runtime_report;
     VideoCommon::ShaderProfile::Runtime::QuarantinedKeys<GraphicsPipelineCacheKey> quarantined_graphics;
     VideoCommon::ShaderProfile::Runtime::QuarantinedKeys<ComputePipelineCacheKey> quarantined_compute;
-    std::unordered_map<GraphicsPipelineCacheKey,std::vector<std::shared_ptr<ForeignGraphics>>> foreign_graphics;
-    std::unordered_map<ComputePipelineCacheKey,std::vector<std::shared_ptr<ForeignCompute>>> foreign_compute;
+    using ForeignGraphicsMap = std::unordered_map<GraphicsPipelineCacheKey,std::vector<std::shared_ptr<ForeignGraphics>>>;
+    using ForeignComputeMap = std::unordered_map<ComputePipelineCacheKey,std::vector<std::shared_ptr<ForeignCompute>>>;
+    ForeignGraphicsMap foreign_graphics;
+    ForeignComputeMap foreign_compute;
     VideoCommon::ShaderProfile::ProgramEquivalence program_equivalence;
     u64 cross_version_accepted{},cross_version_rejected{};
     // Pipelines built from synthetic records keep their stored environments, with the questions their
@@ -285,8 +289,10 @@ private:
         VideoCommon::StoredEnvironment env;
         VideoCommon::ShaderProfile::AskedQuestions questions;
     };
-    std::unordered_map<const GraphicsPipeline*, SyntheticGraphics> synthetic_graphics;
-    std::unordered_map<ComputePipelineCacheKey, SyntheticCompute> synthetic_compute;
+    using SyntheticGraphicsMap = std::unordered_map<const GraphicsPipeline*, SyntheticGraphics>;
+    using SyntheticComputeMap = std::unordered_map<ComputePipelineCacheKey, SyntheticCompute>;
+    SyntheticGraphicsMap synthetic_graphics;
+    SyntheticComputeMap synthetic_compute;
     // Synthetic pipelines of plain keys: their translation never asked about HLE replacements, so an HLE draw
     // uses one only after its own translation finds none, whatever key or alias leads it there.
     std::unordered_set<const GraphicsPipeline*> hle_unproven;
@@ -316,11 +322,11 @@ private:
     std::unique_ptr<GuestPipelineRecipeProbe> guest_recipe_probe;
     std::unique_ptr<GuestPipelineRecorder> guest_recipe_recorder;
     VideoCommon::GraphicsEnvironment::SnapshotCache snapshot_cache;
-    std::unordered_map<GraphicsPipelineCacheKey, std::shared_ptr<PendingGraphicsPipeline>> pending_graphics;
+    using PendingGraphicsMap = std::unordered_map<GraphicsPipelineCacheKey, std::shared_ptr<PendingGraphicsPipeline>>;
+    PendingGraphicsMap pending_graphics;
     // First pending build of each set of shaders whose constant buffer dependencies are unknown,
     // by its key without constant buffer and texture pool sizes. Translation is what reveals them.
-    std::unordered_map<GraphicsPipelineCacheKey, std::shared_ptr<PendingGraphicsPipeline>>
-        pending_unknown_sizes;
+    PendingGraphicsMap pending_unknown_sizes;
     std::mutex completed_mutex;
     std::vector<GraphicsPipelineCacheKey> completed_graphics;
     std::atomic_bool has_completed_graphics{};

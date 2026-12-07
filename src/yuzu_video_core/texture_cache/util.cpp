@@ -387,14 +387,14 @@ template <u32 GOB_EXTENT>
 [[nodiscard]] std::optional<SubresourceExtent> ResolveOverlapRightAddress3D(
     const ImageInfo & new_info, GPUVAddr gpu_addr, const ImageBase & overlap, bool strict_size)
 {
-    const auto slice_offsets = CalculateSliceOffsets(new_info);
+    const boost::container::small_vector<u32, 16> slice_offsets = CalculateSliceOffsets(new_info);
     const u32 diff = static_cast<u32>(overlap.gpu_addr - gpu_addr);
-    const auto it = std::ranges::find(slice_offsets, diff);
+    const boost::container::small_vector<u32, 16>::const_iterator it = std::ranges::find(slice_offsets, diff);
     if (it == slice_offsets.end())
     {
         return std::nullopt;
     }
-    const auto subresources = CalculateSliceSubresources(new_info);
+    const boost::container::small_vector<SubresourceBase, 16> subresources = CalculateSliceSubresources(new_info);
     const SubresourceBase base = subresources[std::distance(slice_offsets.begin(), it)];
     const ImageInfo & info = overlap.info;
     if (!IsBlockLinearSizeCompatible(new_info, info, base.level, 0, strict_size))
@@ -429,8 +429,8 @@ template <u32 GOB_EXTENT>
     const s32 base_layer = static_cast<s32>(diff / layer_stride);
     const s32 mip_offset = static_cast<s32>(diff % layer_stride);
     const std::array offsets = CalculateMipLevelOffsets(new_info);
-    const auto end = offsets.begin() + new_info.resources.levels;
-    const auto it = std::find(offsets.begin(), end, static_cast<u32>(mip_offset));
+    const LevelArray::const_iterator end = offsets.begin() + new_info.resources.levels;
+    const LevelArray::const_iterator it = std::find(offsets.begin(), end, static_cast<u32>(mip_offset));
     if (it == end)
     {
         // Mipmap is not aligned to any valid size
@@ -654,7 +654,7 @@ void SwizzleBlockLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_add
         };
         SwizzleCtx ctx{src, bytes_per_block, num_tiles, block};
         const auto swizzle_cb = [](u8* dst, u64 dst_size, void* user) {
-            const auto& c = *static_cast<const SwizzleCtx*>(user);
+            const SwizzleCtx& c = *static_cast<const SwizzleCtx*>(user);
             SwizzleTexture(std::span<u8>(dst, static_cast<size_t>(dst_size)), c.src,
                            c.bytes_per_block, c.num_tiles.width, c.num_tiles.height,
                            c.num_tiles.depth, c.block.height, c.block.depth);
@@ -744,7 +744,7 @@ u32 CalculateConvertedSizeBytes(const ImageInfo & info) noexcept
         u32 output_size = 0;
         for (s32 i = 0; i < info.resources.levels; i++)
         {
-            const auto mip_size = AdjustMipSize(info.size, i);
+            const Extent3D mip_size = AdjustMipSize(info.size, i);
             const u32 plane_dim =
                 Common::AlignUp(mip_size.width, 4U) * Common::AlignUp(mip_size.height, 4U);
             output_size += (plane_dim * info.size.depth * info.resources.layers) / bpp_div;
@@ -1221,10 +1221,10 @@ void ConvertImage(std::span<const u8> input, const ImageInfo & info, std::span<u
         ASSERT(copy.buffer_row_length == Common::AlignUp(mip_size.width, tile_size.width));
         ASSERT(copy.buffer_image_height == Common::AlignUp(mip_size.height, tile_size.height));
 
-        const auto input_offset = input.subspan(copy.buffer_offset);
+        const std::span<const u8> input_offset = input.subspan(copy.buffer_offset);
         copy.buffer_offset = output_offset;
 
-        const auto recompression_setting = videoSettings.astc_recompression;
+        const AstcRecompression recompression_setting = videoSettings.astc_recompression;
         const bool astc = IsPixelFormatASTC(info.format);
 
         if (astc && recompression_setting == AstcRecompression::Uncompressed)
@@ -1245,7 +1245,7 @@ void ConvertImage(std::span<const u8> input, const ImageInfo & info, std::span<u
             const auto compress = recompression_setting == AstcRecompression::Bc1
                                       ? Tegra::Texture::BCN::CompressBC1
                                       : Tegra::Texture::BCN::CompressBC3;
-            const auto bpp_div = recompression_setting == AstcRecompression::Bc1 ? 2 : 1;
+            const int bpp_div = recompression_setting == AstcRecompression::Bc1 ? 2 : 1;
 
             const u32 plane_dim = copy.image_extent.width * copy.image_extent.height;
             const u32 level_size = plane_dim * copy.image_extent.depth *
@@ -1394,7 +1394,7 @@ void SwizzleImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_addr, const Im
     // Temporary opt-in profiling; remove after the NCE readback investigation.
     static const bool profile = std::getenv("NXEMU_NCE_READBACK_PROFILE") != nullptr;
     using Clock = std::chrono::steady_clock;
-    const auto started = profile ? Clock::now() : Clock::time_point{};
+    const Clock::time_point started = profile ? Clock::now() : Clock::time_point{};
     const bool is_pitch_linear = info.type == ImageType::Linear;
     for (const BufferImageCopy & copy : copies)
     {
@@ -1417,14 +1417,14 @@ void SwizzleImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_addr, const Im
         };
         using Key = std::array<u64, 8>;
         static thread_local std::map<Key, Stats> stats;
-        static thread_local auto reported = Clock::now();
-        const auto now = Clock::now();
+        static thread_local Clock::time_point reported = Clock::now();
+        const Clock::time_point now = Clock::now();
         const Key key{gpu_addr, info.size.width, info.size.height, info.size.depth,
                       BytesPerBlock(info.format), static_cast<u64>(info.resources.layers),
                       static_cast<u64>(info.resources.levels), static_cast<u64>(info.format)};
-        auto & item = stats[key];
+        Stats & item = stats[key];
         ++item.calls;
-        for (const auto & copy : copies)
+        for (const BufferImageCopy & copy : copies)
             item.bytes += copy.buffer_size;
         item.ms += std::chrono::duration<double, std::milli>(now - started).count();
         if (now - reported >= std::chrono::seconds(5))
@@ -1469,8 +1469,8 @@ bool IsBlockLinearSizeCompatibleBPPRelaxed(const ImageInfo & lhs, const ImageInf
 {
     ASSERT(lhs.type != ImageType::Linear);
     ASSERT(rhs.type != ImageType::Linear);
-    const auto lhs_bpp = BytesPerBlock(lhs.format);
-    const auto rhs_bpp = BytesPerBlock(rhs.format);
+    const u32 lhs_bpp = BytesPerBlock(lhs.format);
+    const u32 rhs_bpp = BytesPerBlock(rhs.format);
     const Extent3D lhs_size = AdjustMipSize(lhs.size, lhs_level);
     const Extent3D rhs_size = AdjustMipSize(rhs.size, rhs_level);
     return Common::AlignUpLog2(lhs_size.width * lhs_bpp, GOB_SIZE_X_SHIFT) ==
@@ -1665,7 +1665,7 @@ bool IsSubCopy(const ImageInfo & candidate, const ImageBase & image, GPUVAddr ca
 void DeduceBlitImages(ImageInfo & dst_info, ImageInfo & src_info, const ImageBase * dst,
                       const ImageBase * src)
 {
-    const auto original_dst_format = dst_info.format;
+    const PixelFormat original_dst_format = dst_info.format;
     if (src && GetFormatType(src->info.format) != SurfaceType::ColorTexture)
     {
         src_info.format = src->info.format;

@@ -8,6 +8,7 @@
 namespace Service::SSL {
 
 enum class CaCertificateId : s32 {
+    AllV2 = -2, // Selector used by the firmware 22.5 web applet.
     All = -1,
     NintendoCAG3 = 1,
     NintendoClass2CAG3 = 2,

@@ -13,7 +13,12 @@
 #include "yuzu_video_core/engines/puller.h"
 #include "yuzu_video_core/dma_pusher.h"
 using Maxwell3D=Tegra::Engines::Maxwell3D;
-namespace Engines=Tegra::Engines;
+struct Fixture;
+namespace Engines {
+using namespace Tegra::Engines;
+// The extracted dispatcher calls engines through this interface; the fixture stands in for it.
+using EngineInterface = Fixture;
+}
 using BufferMethods=Tegra::BufferMethods;
 constexpr u32 MacroRegistersStart=0xe00, non_puller_methods=0x40;
 enum { GEN_NONE = 0, GEN_STATE = 1 };
@@ -115,6 +120,7 @@ struct Dma {
  bool IsThreaded() const { return false; }
  void DrainMaxwell3D() const {}
  void UpdateUniformPrefetchAtAcquire(u32,u32) const {}
+ void FrontSyncpointIncrement(u32,u32) const {}
  bool IsPullerRegisterOnly(u32) const { return false; }
  bool IsPullerWait(u32,u32) const { return false; }
  struct BackWrites {};

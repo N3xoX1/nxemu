@@ -5,7 +5,7 @@
 
 #include "yuzu_common/bit_cast.h"
 #include "yuzu_common/common_types.h"
-#include "nxemu-module-spec/sharpening_strength.h"
+#include "nxemu-core/video/sharpening_strength.h"
 
 namespace FSR {
 // Reimplementations of the constant generating functions in ffx_fsr1.h

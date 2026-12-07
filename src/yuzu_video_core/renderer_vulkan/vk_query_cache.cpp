@@ -44,7 +44,7 @@ public:
     static constexpr size_t QUERY_SIZE = 8;
     explicit SamplesQueryBank(const Device& device_, Scheduler& scheduler_, size_t index_)
         : BankBase(BANK_SIZE), device{device_}, scheduler{scheduler_}, index{index_} {
-        const auto& dev = device.GetLogical();
+        const vk::Device& dev = device.GetLogical();
         query_pool = dev.CreateQueryPool({
             .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
             .pNext = nullptr,
@@ -61,7 +61,7 @@ public:
     void Reset() override {
         ASSERT(references == 0);
         VideoCommon::BankBase::Reset();
-        const auto& dev = device.GetLogical();
+        const vk::Device& dev = device.GetLogical();
         dev.ResetQueryPool(*query_pool, 0, BANK_SIZE);
         host_results.fill(0ULL);
         next_bank = 0;
@@ -78,10 +78,10 @@ public:
     }
 
     void Sync(size_t start, size_t size) {
-        const auto& dev = device.GetLogical();
+        const vk::Device& dev = device.GetLogical();
         // Some drivers record a submitted command buffer on their own thread, and only wait for
         // the queries recorded so far. Until then the others are not ready.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{1};
+        const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds{1};
         while (true) {
             const VkResult query_result = dev.GetQueryResults(
                 *query_pool, static_cast<u32>(start), static_cast<u32>(size),
@@ -187,7 +187,7 @@ public:
         ReserveHostQuery();
         scheduler.Record([query_pool = current_query_pool,
                           query_index = current_bank_slot](vk::CommandBuffer cmdbuf) {
-            const bool use_precise = Settings::IsGPULevelHigh();
+            const bool use_precise = videoSettings.precise_occlusion_queries;
             cmdbuf.BeginQuery(query_pool, static_cast<u32>(query_index),
                               use_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
         });
@@ -269,7 +269,7 @@ public:
             return;
         }
         PauseCounter();
-        const auto driver_id = device.GetDriverID();
+        const VkDriverIdKHR driver_id = device.GetDriverID();
         if (driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
             driver_id == VK_DRIVER_ID_ARM_PROPRIETARY || driver_id == VK_DRIVER_ID_MESA_TURNIP) {
             pending_sync.clear();
@@ -299,7 +299,7 @@ public:
             // the readback thread releases its last logical query reference.
             bank->DeferReuseUntil(scheduler.CurrentTick());
             size_t bank_id = bank->GetIndex();
-            auto& resolve_buffer = buffers[resolve_buffer_index];
+            vk::Buffer& resolve_buffer = buffers[resolve_buffer_index];
             VkQueryPool query_pool = bank->GetInnerPool();
             scheduler.RequestOutsideRenderPassOperationContext();
             scheduler.Record([start, amount, base_offset, query_pool,
@@ -329,8 +329,8 @@ public:
 
         // Convert queries
         bool has_multi_queries = false;
-        for (auto q : pending_sync) {
-            auto* query = GetQuery(q);
+        for (size_t q : pending_sync) {
+            VideoCommon::HostQueryBase* query = GetQuery(q);
             size_t sync_value_slot = 0;
             if (True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
                 continue;
@@ -349,7 +349,7 @@ public:
                 continue;
             }
             query->flags |= VideoCommon::QueryFlagBits::IsHostSynced;
-            auto loc_data = offsets[query->start_bank_id];
+            std::pair<size_t, size_t> loc_data = offsets[query->start_bank_id];
             sync_values_stash[sync_value_slot].emplace_back(HostSyncValues{
                 .address = query->guest_address,
                 .size = SamplesQueryBank::QUERY_SIZE,
@@ -397,8 +397,8 @@ public:
     size_t WriteCounter(DAddr address, bool has_timestamp, u32 value,
                         [[maybe_unused]] std::optional<u32> subreport) override {
         PauseCounter();
-        auto index = BuildQuery();
-        auto* new_query = GetQuery(index);
+        size_t index = BuildQuery();
+        VideoCommon::HostQueryBase* new_query = GetQuery(index);
         new_query->guest_address = address;
         new_query->value = 0;
         new_query->flags &= ~VideoCommon::QueryFlagBits::IsOrphan;
@@ -444,11 +444,11 @@ public:
         ApplyBanksWideOp<false>(
             current_flush_queries,
             [](SamplesQueryBank* bank, size_t start, size_t amount) { bank->Sync(start, amount); });
-        for (auto q : current_flush_queries) {
-            auto* query = GetQuery(q);
+        for (size_t q : current_flush_queries) {
+            VideoCommon::HostQueryBase* query = GetQuery(q);
             u64 total = 0;
             ApplyBankOp(query, [&total](SamplesQueryBank* bank, size_t start, size_t amount) {
-                const auto& results = bank->GetResults();
+                const std::array<u64, SamplesQueryBank::BANK_SIZE>& results = bank->GetResults();
                 for (size_t i = 0; i < amount; i++) {
                     total += results[start + i];
                 }
@@ -463,7 +463,7 @@ private:
         // An enabled counter can span arbitrarily many render passes without a
         // guest report. Periodically fold its segments into the existing sum.
         static constexpr size_t MAX_RETAINED_SLOTS = 8192;
-        const auto driver = device.GetDriverID();
+        const VkDriverIdKHR driver = device.GetDriverID();
         return driver != VK_DRIVER_ID_QUALCOMM_PROPRIETARY &&
                driver != VK_DRIVER_ID_ARM_PROPRIETARY && driver != VK_DRIVER_ID_MESA_TURNIP &&
                device.IsSubgroupFeatureSupported(VK_SUBGROUP_FEATURE_BASIC_BIT) &&
@@ -480,21 +480,21 @@ private:
 
     template <bool is_ordered, typename Func>
     void ApplyBanksWideOp(std::vector<size_t>& queries, Func&& func) {
-        std::conditional_t<is_ordered, std::map<size_t, std::pair<size_t, size_t>>,
-                           std::unordered_map<size_t, std::pair<size_t, size_t>>>
-            indexer;
-        for (auto q : queries) {
-            auto* query = GetQuery(q);
+        using Indexer = std::conditional_t<is_ordered, std::map<size_t, std::pair<size_t, size_t>>,
+                                           std::unordered_map<size_t, std::pair<size_t, size_t>>>;
+        Indexer indexer;
+        for (size_t q : queries) {
+            VideoCommon::HostQueryBase* query = GetQuery(q);
             ApplyBankOp(query, [&indexer](SamplesQueryBank* bank, size_t start, size_t amount) {
-                auto id_ = bank->GetIndex();
-                auto pair = indexer.try_emplace(id_, std::numeric_limits<size_t>::max(),
+                size_t id_ = bank->GetIndex();
+                std::pair<typename Indexer::iterator, bool> pair = indexer.try_emplace(id_, std::numeric_limits<size_t>::max(),
                                                 std::numeric_limits<size_t>::min());
-                auto& current_pair = pair.first->second;
+                std::pair<size_t, size_t>& current_pair = pair.first->second;
                 current_pair.first = std::min(current_pair.first, start);
                 current_pair.second = std::max(current_pair.second, amount + start);
             });
         }
-        for (auto& cont : indexer) {
+        for (std::pair<const size_t, std::pair<size_t, size_t>>& cont : indexer) {
             func(&bank_pool.GetBank(cont.first), cont.second.first,
                  cont.second.second - cont.second.first);
         }
@@ -546,7 +546,7 @@ private:
 
     void Free(size_t query_id) override {
         std::scoped_lock lk(guard);
-        auto* query = GetQuery(query_id);
+        VideoCommon::HostQueryBase* query = GetQuery(query_id);
         ApplyBankOp(query, [](SamplesQueryBank* bank, size_t start, size_t amount) {
             bank->CloseReference(amount);
         });
@@ -569,8 +569,8 @@ private:
         if (!current_query) {
             return;
         }
-        auto index = BuildQuery();
-        auto* new_query = GetQuery(index);
+        size_t index = BuildQuery();
+        VideoCommon::HostQueryBase* new_query = GetQuery(index);
         new_query->guest_address = 0;
         new_query->value = 0;
         new_query->flags &= ~VideoCommon::QueryFlagBits::IsOrphan;
@@ -583,7 +583,7 @@ private:
         });
         pending_flush_queries.push_back(index);
         std::function<void()> func([this, index] {
-            auto* query = GetQuery(index);
+            VideoCommon::HostQueryBase* query = GetQuery(index);
             query->value += GetAmendValue();
             SetAccumulationValue(query->value);
             Free(index);
@@ -748,11 +748,11 @@ public:
         };
 
         counters_buffer = memory_allocator.CreateBuffer(buffer_ci, MemoryUsage::DeviceLocal);
-        for (auto& c : counter_buffers) {
+        for (VkBuffer& c : counter_buffers) {
             c = *counters_buffer;
         }
         size_t base_offset = 0;
-        for (auto& o : offsets) {
+        for (VkDeviceSize& o : offsets) {
             o = base_offset;
             base_offset += TFBQueryBank::QUERY_SIZE;
         }
@@ -792,8 +792,8 @@ public:
     void SyncWrites() override {
         CloseCounter();
         std::unordered_map<size_t, std::vector<HostSyncValues>> sync_values_stash;
-        for (auto q : pending_sync) {
-            auto* query = GetQuery(q);
+        for (size_t q : pending_sync) {
+            VideoCommon::HostQueryBase* query = GetQuery(q);
             if (True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
                 continue;
             }
@@ -808,8 +808,8 @@ public:
                 .offset = query->start_slot * TFBQueryBank::QUERY_SIZE,
             });
         }
-        for (auto& p : sync_values_stash) {
-            auto& bank = bank_pool.GetBank(p.first);
+        for (std::pair<const size_t, std::vector<HostSyncValues>>& p : sync_values_stash) {
+            TFBQueryBank& bank = bank_pool.GetBank(p.first);
             runtime.template SyncValues<HostSyncValues>(p.second, bank.GetBuffer());
         }
         pending_sync.clear();
@@ -817,8 +817,8 @@ public:
 
     size_t WriteCounter(DAddr address, bool has_timestamp, u32 value,
                         std::optional<u32> subreport_) override {
-        auto index = BuildQuery();
-        auto* new_query = GetQuery(index);
+        size_t index = BuildQuery();
+        VideoCommon::HostQueryBase* new_query = GetQuery(index);
         new_query->guest_address = address;
         new_query->value = 0;
         new_query->flags &= ~VideoCommon::QueryFlagBits::IsOrphan;
@@ -832,7 +832,7 @@ public:
         const size_t subreport = static_cast<size_t>(*subreport_);
         if (!device.IsExtTransformFeedbackSupported()) {
             // The pipelines writing what transform feedback captures count its bytes on the CPU
-            const auto& buffers{buffer_runtime.EmulatedTransformFeedbackBuffers()};
+            const std::array<BufferCacheRuntime::EmulatedTransformFeedbackBuffer, 4>& buffers{buffer_runtime.EmulatedTransformFeedbackBuffers()};
             new_query->value = subreport < buffers.size() ? buffers[subreport].written : 0;
             new_query->flags |= VideoCommon::QueryFlagBits::IsFinalValueSynced;
             return index;
@@ -878,7 +878,7 @@ public:
 
     void PushUnsyncedQueries() override {
         CloseCounter();
-        auto staging_ref = staging_pool.Request(
+        StagingBufferRef staging_ref = staging_pool.Request(
             pending_flush_queries.size() * TFBQueryBank::QUERY_SIZE, MemoryUsage::Download, true);
         scheduler.RequestOutsideRenderPassOperationContext();
         scheduler.Record([](vk::CommandBuffer cmdbuf) {
@@ -886,9 +886,9 @@ public:
                                    VK_PIPELINE_STAGE_TRANSFER_BIT, 0, COUNTER_READ_BARRIER);
         });
         size_t offset_base = staging_ref.offset;
-        for (auto q : pending_flush_queries) {
-            auto* query = GetQuery(q);
-            auto& bank = bank_pool.GetBank(query->start_bank_id);
+        for (size_t q : pending_flush_queries) {
+            VideoCommon::HostQueryBase* query = GetQuery(q);
+            TFBQueryBank& bank = bank_pool.GetBank(query->start_bank_id);
             bank.Sync(staging_ref, offset_base, query->start_slot, 1);
             offset_base += TFBQueryBank::QUERY_SIZE;
             bank.CloseReference();
@@ -906,7 +906,7 @@ public:
         });
 
         std::scoped_lock lk(flush_guard);
-        for (auto& str : free_queue) {
+        for (StagingBufferRef& str : free_queue) {
             staging_pool.FreeDeferred(str);
         }
         free_queue.clear();
@@ -926,8 +926,8 @@ public:
         }
 
         size_t offset_base = staging_ref.offset;
-        for (auto q : flushed_queries) {
-            auto* query = GetQuery(q);
+        for (size_t q : flushed_queries) {
+            VideoCommon::HostQueryBase* query = GetQuery(q);
             u32 result = 0;
             std::memcpy(&result, staging_ref.mapped_span.data() + offset_base, sizeof(u32));
             query->value = static_cast<u64>(result);
@@ -954,8 +954,8 @@ private:
             UpdateBuffers();
             return;
         }
-        auto buffers = counter_buffers;
-        auto buffer_offsets = offsets;
+        std::array<VkBuffer, NUM_STREAMS> buffers = counter_buffers;
+        std::array<VkDeviceSize, NUM_STREAMS> buffer_offsets = offsets;
         for (size_t stream = 0; stream < NUM_STREAMS; ++stream) {
             if (resume_banks[stream] != NO_BANK) {
                 buffers[stream] = bank_pool.GetBank(resume_banks[stream]).GetBuffer();
@@ -1003,9 +1003,9 @@ private:
     // Not a copy: Vulkan copies only outside a render pass
     std::pair<size_t, size_t> EndCaptureIntoSlot(size_t stream) {
         const auto [bank_id, slot] = ReserveSlot();
-        auto& bank = bank_pool.GetBank(bank_id);
-        auto buffers = counter_buffers;
-        auto buffer_offsets = offsets;
+        TFBQueryBank& bank = bank_pool.GetBank(bank_id);
+        std::array<VkBuffer, NUM_STREAMS> buffers = counter_buffers;
+        std::array<VkDeviceSize, NUM_STREAMS> buffer_offsets = offsets;
         buffers[stream] = bank.GetBuffer();
         buffer_offsets[stream] = slot * TFBQueryBank::QUERY_SIZE;
         FlushEndTFB(buffers, buffer_offsets);
@@ -1036,7 +1036,7 @@ private:
             buffers_count = 0;
             out_topology = maxwell3d.draw_manager->GetDrawState().topology;
             for (size_t i = 0; i < Maxwell3D::Regs::NumTransformFeedbackBuffers; i++) {
-                const auto& tf = maxwell3d.regs.transform_feedback;
+                const Tegra::Engines::Maxwell3D::Regs::TransformFeedback& tf = maxwell3d.regs.transform_feedback;
                 if (tf.buffers[i].enable == 0) {
                     continue;
                 }
@@ -1174,8 +1174,8 @@ public:
 
     size_t WriteCounter(DAddr address, bool has_timestamp, u32 value,
                         std::optional<u32> subreport_) override {
-        auto index = BuildQuery();
-        auto* new_query = GetQuery(index);
+        size_t index = BuildQuery();
+        PrimitivesQueryBase* new_query = GetQuery(index);
         new_query->guest_address = address;
         new_query->value = 0;
         if (has_timestamp) {
@@ -1186,7 +1186,7 @@ public:
             return index;
         }
         const size_t subreport = static_cast<size_t>(*subreport_);
-        auto dependant_address_opt = tfb_streamer.GetLastQueryStream(subreport);
+        std::optional<std::pair<DAddr, size_t>> dependant_address_opt = tfb_streamer.GetLastQueryStream(subreport);
         bool must_manage_dependance = false;
         new_query->topology = tfb_streamer.GetOutputTopology();
         if (dependant_address_opt) {
@@ -1196,7 +1196,7 @@ public:
         } else {
             new_query->dependant_index =
                 tfb_streamer.WriteCounter(address, has_timestamp, value, subreport_);
-            auto* dependant_query = tfb_streamer.GetQuery(new_query->dependant_index);
+            VideoCommon::HostQueryBase* dependant_query = tfb_streamer.GetQuery(new_query->dependant_index);
             dependant_query->flags |= VideoCommon::QueryFlagBits::IsInvalidated;
             must_manage_dependance = true;
             if (True(dependant_query->flags & VideoCommon::QueryFlagBits::IsFinalValueSynced)) {
@@ -1210,7 +1210,7 @@ public:
             new_query->stride = 1;
             runtime.View3DRegs([new_query, subreport](Maxwell3D& maxwell3d) {
                 for (size_t i = 0; i < Maxwell3D::Regs::NumTransformFeedbackBuffers; i++) {
-                    const auto& tf = maxwell3d.regs.transform_feedback;
+                    const Tegra::Engines::Maxwell3D::Regs::TransformFeedback& tf = maxwell3d.regs.transform_feedback;
                     if (tf.buffers[i].enable == 0) {
                         continue;
                     }
@@ -1246,8 +1246,8 @@ public:
             pending_flush_sets.pop_front();
         }
 
-        for (auto q : flushed_queries) {
-            auto* query = GetQuery(q);
+        for (size_t q : flushed_queries) {
+            PrimitivesQueryBase* query = GetQuery(q);
             if (True(query->flags & VideoCommon::QueryFlagBits::IsFinalValueSynced)) {
                 continue;
             }
@@ -1255,7 +1255,7 @@ public:
             query->flags |= VideoCommon::QueryFlagBits::IsFinalValueSynced;
             u64 num_vertices = 0;
             if (query->dependant_manage) {
-                auto* dependant_query = tfb_streamer.GetQuery(query->dependant_index);
+                VideoCommon::HostQueryBase* dependant_query = tfb_streamer.GetQuery(query->dependant_index);
                 num_vertices = dependant_query->value / query->stride;
                 tfb_streamer.Free(query->dependant_index);
             } else {
@@ -1466,8 +1466,8 @@ void QueryCacheRuntime::HostConditionalRenderingCompareValueImpl(VideoCommon::Lo
                                                                  bool is_equal) {
     {
         std::scoped_lock lk(impl->buffer_cache.mutex);
-        static constexpr auto sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
-        const auto post_op = VideoCommon::ObtainBufferOperation::DoNothing;
+        static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
+        const VideoCommon::ObtainBufferOperation post_op = VideoCommon::ObtainBufferOperation::DoNothing;
         const auto [buffer, offset] =
             impl->buffer_cache.ObtainCPUBuffer(object.address, 8, sync_info, post_op);
         impl->hcr_buffer = buffer->Handle();
@@ -1496,8 +1496,8 @@ void QueryCacheRuntime::HostConditionalRenderingCompareBCImpl(DAddr address, boo
     u32 to_resolve_offset;
     {
         std::scoped_lock lk(impl->buffer_cache.mutex);
-        static constexpr auto sync_info = VideoCommon::ObtainBufferSynchronize::NoSynchronize;
-        const auto post_op = VideoCommon::ObtainBufferOperation::DoNothing;
+        static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::NoSynchronize;
+        const VideoCommon::ObtainBufferOperation post_op = VideoCommon::ObtainBufferOperation::DoNothing;
         const auto [buffer, offset] =
             impl->buffer_cache.ObtainCPUBuffer(address, 24, sync_info, post_op);
         to_resolve = buffer->Handle();
@@ -1567,9 +1567,9 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
         return false;
     }
 
-    const bool is_gpu_high = Settings::IsGPULevelHigh();
-    const auto driver_id = impl->device.GetDriverID();
-    if ((!is_gpu_high && driver_id == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS) ||
+    const bool accurate_conditionals = videoSettings.accurate_conditional_rendering;
+    const VkDriverIdKHR driver_id = impl->device.GetDriverID();
+    if ((!accurate_conditionals && driver_id == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS) ||
         driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
         driver_id == VK_DRIVER_ID_ARM_PROPRIETARY || driver_id == VK_DRIVER_ID_MESA_TURNIP) {
         // Do not let an earlier host condition leak into the guest's fast path.
@@ -1589,7 +1589,7 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
         }
     }
 
-    if (!is_gpu_high) {
+    if (!accurate_conditionals) {
         EndHostConditionalRendering();
         return true;
     }
@@ -1663,7 +1663,7 @@ void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, VkBuffer ba
     impl->redirect_cache.clear();
     impl->little_cache.clear();
     size_t total_size = 0;
-    for (auto& sync_val : values) {
+    for (SyncValuesType& sync_val : values) {
         total_size += sync_val.size;
         bool found = false;
         DAddr base = Common::AlignDown(sync_val.address, Core::DEVICE_PAGESIZE);
@@ -1673,7 +1673,7 @@ void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, VkBuffer ba
                 impl->redirect_cache.push_back(i);
                 found = true;
             };
-            auto& loc = impl->little_cache[i];
+            std::pair<DAddr, DAddr>& loc = impl->little_cache[i];
             if (base < loc.second && loc.first < base_end) {
                 set_found();
                 break;
@@ -1699,9 +1699,9 @@ void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, VkBuffer ba
     std::scoped_lock lk(impl->buffer_cache.mutex);
     impl->buffer_cache.BufferOperations([&] {
         impl->buffers_to_upload_to.clear();
-        for (auto& pair : impl->little_cache) {
-            static constexpr auto sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
-            const auto post_op = VideoCommon::ObtainBufferOperation::DoNothing;
+        for (std::pair<DAddr, DAddr>& pair : impl->little_cache) {
+            static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
+            const VideoCommon::ObtainBufferOperation post_op = VideoCommon::ObtainBufferOperation::DoNothing;
             const auto [buffer, offset] = impl->buffer_cache.ObtainCPUBuffer(
                 pair.first, static_cast<u32>(pair.second - pair.first), sync_info, post_op);
             buffer->MarkUsage(offset, pair.second - pair.first);

@@ -41,7 +41,7 @@ public:
         changed.notify_all();
         if (admission.joinable()) admission.join();
         std::scoped_lock lock(mutex);
-        for (auto& job : jobs) {
+        for (Job& job : jobs) {
             if (job.status == Status::Running && queue.Cancel(job.request))
                 job.status = Status::Cancelled;
         }
@@ -60,7 +60,7 @@ public:
     void PublishReady(Publish publish) {
         if (!has_ready.load(std::memory_order_acquire)) return;
         std::scoped_lock lock(mutex);
-        for (const auto index : completed) {
+        for (const size_t index : completed) {
             if (jobs[index].status != Status::Ready) continue;
             publish(index);
             jobs[index].status = Status::Published;
@@ -71,7 +71,7 @@ public:
 
     DemandResult Demand(size_t index, bool allow_skip) {
         std::unique_lock lock(mutex);
-        auto& job = jobs.at(index);
+        Job& job = jobs.at(index);
         if (job.status == Status::Queued) {
             job.status = Status::Cancelled; // The runtime now owns this exact key.
             if (finished) finished();
@@ -80,7 +80,7 @@ public:
         if (job.status == Status::Running) {
             changed.wait(lock, [&] { return job.status != Status::Running || job.request; });
             if (job.status == Status::Running) {
-                const auto request = job.request;
+                const NativePipelineBuildQueue::Handle request = job.request;
                 lock.unlock();
                 queue.Promote(request);
                 if (allow_skip) return DemandResult::Pending;

@@ -44,7 +44,7 @@ std::string_view Switch1Program(std::string_view code, bool graphics)
         if (code.size() < CodeHeaderSize + 0x50 || Load<u32>(code, 0) != CodeHeaderMagic) throw Bad("no NVN code header");
         code.remove_prefix(CodeHeaderSize);
     }
-    const auto size = ProgramSize(code);
+    const size_t size = ProgramSize(code);
     if (size == 0 || (graphics && size <= 0x50)) throw Bad("no self branch");
     return code.substr(0, size);
 }
@@ -60,14 +60,14 @@ void Bnsh(std::string_view bnsh, size_t base, Scan & out)
     if (Sub(bnsh, 0x60, 4) != "grsc" || Load<u16>(bnsh, 0xc) != 0xfeff) throw Bad("not a little-endian BNSH");
     const std::array<u8, 4> version{static_cast<u8>(bnsh[8]), static_cast<u8>(bnsh[9]), static_cast<u8>(bnsh[10]), static_cast<u8>(bnsh[11])};
     const bool task_mesh = version == std::array<u8, 4>{1, 4, 2, 0};
-    const auto count = Load<u32>(bnsh, 0x7c);
-    const auto table = Load<u64>(bnsh, 0x80);
+    const u32 count = Load<u32>(bnsh, 0x7c);
+    const u64 table = Load<u64>(bnsh, 0x80);
     Sub(bnsh, table, u64{count} * 0x40);
     std::vector<Program> found;
     std::vector<std::vector<u32>> groups;
     for (u32 variation = 0; variation < count; ++variation)
     {
-        const auto program = Load<u64>(bnsh, table + u64{variation} * 0x40 + 0x10);
+        const u64 program = Load<u64>(bnsh, table + u64{variation} * 0x40 + 0x10);
         if (program == 0) continue;
         std::vector<std::pair<u64, u8>> slots{{0x08, VertexB}, {0x10, TessControl}, {0x18, TessEval},
                                               {0x20, Geometry}, {0x28, Fragment}, {0x30, Compute}};
@@ -79,14 +79,14 @@ void Bnsh(std::string_view bnsh, size_t base, Scan & out)
         std::vector<u32> group;
         for (const auto [slot, stage] : slots)
         {
-            const auto record = Load<u64>(bnsh, program + slot);
+            const u64 record = Load<u64>(bnsh, program + slot);
             if (record == 0) continue;
-            const auto control_offset = Load<u64>(bnsh, record + 0x08), code_offset = Load<u64>(bnsh, record + 0x10);
-            const auto code_size = Load<u32>(bnsh, record + 0x18), control_size = Load<u32>(bnsh, record + 0x1c);
-            const auto control = Sub(bnsh, control_offset, control_size);
-            auto code = Sub(bnsh, code_offset, code_size);
+            const u64 control_offset = Load<u64>(bnsh, record + 0x08), code_offset = Load<u64>(bnsh, record + 0x10);
+            const u32 code_size = Load<u32>(bnsh, record + 0x18), control_size = Load<u32>(bnsh, record + 0x1c);
+            const std::string_view control = Sub(bnsh, control_offset, control_size);
+            std::string_view code = Sub(bnsh, code_offset, code_size);
             if (control.size() < 8 || Load<u32>(control, 0) != ControlMagic) throw Bad("stage without an NVN control section");
-            const auto control_version = Load<u32>(control, 4);
+            const u32 control_version = Load<u32>(control, 4);
             Program p{};
             p.stage = stage;
             p.control = control;
@@ -94,13 +94,13 @@ void Bnsh(std::string_view bnsh, size_t base, Scan & out)
             {
                 if (stage >= Task) throw Bad("Switch 1 task or mesh stage");
                 const bool graphics = stage != Compute;
-                const auto cut = Switch1Program(code, graphics);
+                const std::string_view cut = Switch1Program(code, graphics);
                 if (graphics && HeaderStage(cut.substr(0, 0x50)) != stage) throw Bad("stage disagrees with the program header");
                 p.platform = Switch1;
                 p.offset = base + code_offset + static_cast<size_t>(cut.data() - code.data());
                 p.code = cut;
                 if (control.size() >= 0x708)
-                    if (const auto at = Load<u32>(control, 0x700), end = Load<u32>(control, 0x704); at <= end && end <= code.size())
+                    if (const u32 at = Load<u32>(control, 0x700), end = Load<u32>(control, 0x704); at <= end && end <= code.size())
                         p.constants = code.substr(at, end - at);
             }
             else if (control_version == Nvn2Control)
@@ -118,7 +118,7 @@ void Bnsh(std::string_view bnsh, size_t base, Scan & out)
     }
     // A BNSH is kept whole or not at all.
     out.programs.insert(out.programs.end(), found.begin(), found.end());
-    for (auto & group : groups) out.groups.push_back(std::move(group));
+    for (std::vector<u32> & group : groups) out.groups.push_back(std::move(group));
     ++out.containers;
 }
 
@@ -128,7 +128,7 @@ size_t Find(std::string_view data, std::string_view what, size_t from)
     {
         const void * hit = std::memchr(data.data() + from, what[0], data.size() - from);
         if (!hit) return std::string_view::npos;
-        const auto at = static_cast<size_t>(static_cast<const char *>(hit) - data.data());
+        const size_t at = static_cast<size_t>(static_cast<const char *>(hit) - data.data());
         if (data.substr(at, what.size()) == what) return at;
         from = at + 1;
     }
@@ -138,7 +138,7 @@ size_t Find(std::string_view data, std::string_view what, size_t from)
 
 size_t ProgramSize(std::string_view code)
 {
-    const auto limit = std::min(code.size(), MaxProgram) & ~size_t{7};
+    const size_t limit = std::min(code.size(), MaxProgram) & ~size_t{7};
     for (size_t at = 0; at < limit; at += 8)
     {
         u64 word;
@@ -165,7 +165,7 @@ void ScanBytes(std::string_view data, Scan & out)
     std::vector<std::pair<size_t, size_t>> parsed;
     for (size_t at = Find(data, BnshMagic, 0); at != std::string_view::npos; at = Find(data, BnshMagic, at))
     {
-        const auto size = at + 0x20 <= data.size() ? size_t{Load<u32>(data, at + 0x1c)} : 0;
+        const size_t size = at + 0x20 <= data.size() ? size_t{Load<u32>(data, at + 0x1c)} : 0;
         if (size < BnshMinimum || size > data.size() - at)
         {
             at += 8;
@@ -191,13 +191,13 @@ void ScanBytes(std::string_view data, Scan & out)
         if (at % 4) continue;
         while (range < parsed.size() && parsed[range].second <= at) ++range;
         if (range < parsed.size() && parsed[range].first <= at) continue;
-        const auto code = data.substr(at);
+        const std::string_view code = data.substr(at);
         if (code.size() < CodeHeaderSize + 0x50) break;
-        const auto stage = HeaderStage(code.substr(CodeHeaderSize, 0x50));
+        const u8 stage = HeaderStage(code.substr(CodeHeaderSize, 0x50));
         if (stage == 0xff) continue;
         try
         {
-            const auto cut = Switch1Program(code, true);
+            const std::string_view cut = Switch1Program(code, true);
             out.programs.push_back({Switch1, stage, cut, {}, {}, at + CodeHeaderSize});
             ++out.by_content;
         }

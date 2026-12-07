@@ -38,7 +38,7 @@ public:
         if(!stages || stages>6 || accepted>=candidate_limit) {
             ++skipped;return 0;
         }
-        const auto requested=stages*(BaseProofUnits+MaxSemanticProofUnits+(hle?MaxReplacementQueries:0))*ProofUnitBytes;
+        const size_t requested=stages*(BaseProofUnits+MaxSemanticProofUnits+(hle?MaxReplacementQueries:0))*ProofUnitBytes;
         if(requested>MaxBytes || reserved>MaxBytes-requested ||
            retained>std::numeric_limits<size_t>::max()-requested) {
             ++skipped;return 0;
@@ -78,11 +78,11 @@ inline bool AccountStartupInputs(std::span<const StartupInput> inputs,
     if(inputs.empty() || inputs.size()>MaxStartupInputs || retained>limit || unshared>limit)return false;
     std::array<const void*,MaxStartupInputs> added{};
     size_t count{},bytes{unshared};
-    for(const auto& input:inputs) {
+    for(const StartupInput& input:inputs) {
         if(!input.identity || input.code>input.total)return false;
         const bool shared=owners.contains(input.identity) ||
             std::find(added.begin(),added.begin()+count,input.identity)!=added.begin()+count;
-        const auto amount=input.total-(shared?input.code:0);
+        const size_t amount=input.total-(shared?input.code:0);
         if(amount>limit-bytes)return false;
         bytes+=amount;
         if(!shared)added[count++]=input.identity;

@@ -53,6 +53,10 @@ public:
     /// Set once the recipe recorder has seen this pipeline's key in this session.
     bool recipe_recorded{};
 
+    [[nodiscard]] bool IsBuilt() const noexcept {
+        return is_built.load(std::memory_order::acquire);
+    }
+
     /// Returns true when the host rejected the pipeline. Only valid once the build has finished.
     [[nodiscard]] bool HasBuildFailed() const noexcept {
         return build_failed.load(std::memory_order::relaxed);

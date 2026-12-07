@@ -68,7 +68,7 @@ public:
 
     template <typename T>
     [[nodiscard]] T* GetPointer(GPUVAddr addr) {
-        const auto address{GpuToCpuAddress(addr)};
+        const std::optional<DAddr> address{GpuToCpuAddress(addr)};
         if (!address) {
             return {};
         }

@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <compare>
+
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/slot_vector.h"
@@ -59,14 +61,14 @@ enum class RelaxedOptions : u32 {
 DECLARE_ENUM_FLAG_OPERATORS(RelaxedOptions)
 
 struct Offset2D {
-    constexpr auto operator<=>(const Offset2D&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const Offset2D&) const noexcept = default;
 
     s32 x;
     s32 y;
 };
 
 struct Offset3D {
-    constexpr auto operator<=>(const Offset3D&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const Offset3D&) const noexcept = default;
 
     s32 x;
     s32 y;
@@ -74,21 +76,21 @@ struct Offset3D {
 };
 
 struct Region2D {
-    constexpr auto operator<=>(const Region2D&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const Region2D&) const noexcept = default;
 
     Offset2D start;
     Offset2D end;
 };
 
 struct Extent2D {
-    constexpr auto operator<=>(const Extent2D&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const Extent2D&) const noexcept = default;
 
     u32 width;
     u32 height;
 };
 
 struct Extent3D {
-    constexpr auto operator<=>(const Extent3D&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const Extent3D&) const noexcept = default;
 
     u32 width;
     u32 height;
@@ -102,21 +104,21 @@ struct SubresourceLayers {
 };
 
 struct SubresourceBase {
-    constexpr auto operator<=>(const SubresourceBase&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const SubresourceBase&) const noexcept = default;
 
     s32 level = 0;
     s32 layer = 0;
 };
 
 struct SubresourceExtent {
-    constexpr auto operator<=>(const SubresourceExtent&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const SubresourceExtent&) const noexcept = default;
 
     s32 levels = 1;
     s32 layers = 1;
 };
 
 struct SubresourceRange {
-    constexpr auto operator<=>(const SubresourceRange&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const SubresourceRange&) const noexcept = default;
 
     SubresourceBase base;
     SubresourceExtent extent;

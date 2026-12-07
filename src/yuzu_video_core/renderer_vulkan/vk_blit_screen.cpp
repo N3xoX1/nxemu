@@ -147,8 +147,7 @@ void BlitScreen::DrawToFrame(RasterizerVulkan& rasterizer, Frame* frame,
         timer->Begin();
         start = VideoCore::PresentDiagnostics::Clock::now();
     }
-    // Perform the draw
-    const auto sharpening = filters.is_applet_capture ? PresentSharpening::None
+    const PresentSharpening sharpening = filters.is_applet_capture ? PresentSharpening::None
         : GetPresentSharpening(static_cast<ScalingFilter>(VideoCore::fsr_frame_state.selected_filter),
                                VideoCore::fsr_frame_state.cas_strength,
                                VideoCore::fsr_frame_state.sharpness_stored);
@@ -157,7 +156,7 @@ void BlitScreen::DrawToFrame(RasterizerVulkan& rasterizer, Frame* frame,
     VideoCore::PublishPresentationStatus(filters.is_applet_capture, window_size.width, window_size.height,
                                         static_cast<unsigned>(framebuffers.size()));
     if (measure) {
-        auto sample = VideoCore::PresentDiagnostics::Begin(window_size.width, window_size.height,
+        VideoCore::PresentDiagnostics::Sample sample = VideoCore::PresentDiagnostics::Begin(window_size.width, window_size.height,
             static_cast<unsigned>(framebuffers.size()), static_cast<unsigned>(scaling_filter));
         sample.is_applet = filters.is_applet_capture;
         sample.cpu_ms = std::chrono::duration<double, std::milli>(VideoCore::PresentDiagnostics::Clock::now() - start).count();

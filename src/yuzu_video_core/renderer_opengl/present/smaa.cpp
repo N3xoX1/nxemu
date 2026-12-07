@@ -16,29 +16,32 @@
 #include "yuzu_video_core/smaa_search_tex.h"
 
 namespace OpenGL {
+namespace {
+
+OGLProgram SmaaShader(std::string_view specialized_source, GLenum stage, bool ultra) {
+    std::string shader_source{specialized_source};
+    if (!ultra) {
+        const size_t preset = shader_source.find("#define SMAA_PRESET_ULTRA");
+        shader_source.replace(preset, std::string_view{"#define SMAA_PRESET_ULTRA"}.size(),
+                              "#define SMAA_PRESET_HIGH");
+    }
+    ReplaceInclude(shader_source, "opengl_smaa.glsl", HostShaders::OPENGL_SMAA_GLSL);
+    return CreateProgram(shader_source, stage);
+}
+
+} // Anonymous namespace
 
 SMAA::SMAA(u32 width, u32 height, bool ultra) {
-    const auto SmaaShader = [&](std::string_view specialized_source, GLenum stage) {
-        std::string shader_source{specialized_source};
-        if (!ultra) {
-            const auto preset = shader_source.find("#define SMAA_PRESET_ULTRA");
-            shader_source.replace(preset, std::string_view{"#define SMAA_PRESET_ULTRA"}.size(),
-                                  "#define SMAA_PRESET_HIGH");
-        }
-        ReplaceInclude(shader_source, "opengl_smaa.glsl", HostShaders::OPENGL_SMAA_GLSL);
-        return CreateProgram(shader_source, stage);
-    };
-
-    edge_detection_vert = SmaaShader(HostShaders::SMAA_EDGE_DETECTION_VERT, GL_VERTEX_SHADER);
-    edge_detection_frag = SmaaShader(HostShaders::SMAA_EDGE_DETECTION_FRAG, GL_FRAGMENT_SHADER);
+    edge_detection_vert = SmaaShader(HostShaders::SMAA_EDGE_DETECTION_VERT, GL_VERTEX_SHADER, ultra);
+    edge_detection_frag = SmaaShader(HostShaders::SMAA_EDGE_DETECTION_FRAG, GL_FRAGMENT_SHADER, ultra);
     blending_weight_calculation_vert =
-        SmaaShader(HostShaders::SMAA_BLENDING_WEIGHT_CALCULATION_VERT, GL_VERTEX_SHADER);
+        SmaaShader(HostShaders::SMAA_BLENDING_WEIGHT_CALCULATION_VERT, GL_VERTEX_SHADER, ultra);
     blending_weight_calculation_frag =
-        SmaaShader(HostShaders::SMAA_BLENDING_WEIGHT_CALCULATION_FRAG, GL_FRAGMENT_SHADER);
+        SmaaShader(HostShaders::SMAA_BLENDING_WEIGHT_CALCULATION_FRAG, GL_FRAGMENT_SHADER, ultra);
     neighborhood_blending_vert =
-        SmaaShader(HostShaders::SMAA_NEIGHBORHOOD_BLENDING_VERT, GL_VERTEX_SHADER);
+        SmaaShader(HostShaders::SMAA_NEIGHBORHOOD_BLENDING_VERT, GL_VERTEX_SHADER, ultra);
     neighborhood_blending_frag =
-        SmaaShader(HostShaders::SMAA_NEIGHBORHOOD_BLENDING_FRAG, GL_FRAGMENT_SHADER);
+        SmaaShader(HostShaders::SMAA_NEIGHBORHOOD_BLENDING_FRAG, GL_FRAGMENT_SHADER, ultra);
 
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);

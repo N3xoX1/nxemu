@@ -115,6 +115,12 @@ public:
         SignalFence(std::move(func));
     }
 
+    void SignalSyncPointPassedAtDecode(u32 value) {
+        syncpoint_manager.IncrementGuest(value);
+        std::function<void()> func([this, value] { syncpoint_manager.IncrementCompleted(value); });
+        SignalFence(std::move(func));
+    }
+
     // Explicit synchronization remains blocking at every GPU accuracy level.
     void WaitForFence() {
         // Fence submission has one GPU-thread producer; keep its waiter alive through notify_one.
@@ -228,7 +234,7 @@ private:
             pending_operations.empty() && !fence_in_flight;
 
         if (can_complete_stub_inline) {
-            auto operations = std::move(uncommitted_operations);
+            std::deque<std::function<void()>> operations = std::move(uncommitted_operations);
             if (func) {
                 operations.emplace_back(std::move(func));
             }
@@ -241,7 +247,7 @@ private:
 
             // Retire the logical flush slot inline when no older fence exists.
             PopAsyncFlushes();
-            for (auto& operation : operations) {
+            for (std::function<void()>& operation : operations) {
                 operation();
             }
             rasterizer.InvalidateGPUCache();
@@ -300,11 +306,11 @@ private:
                 }
             }
             PopAsyncFlushes();
-            auto operations = std::move(pending_operations.front());
+            std::deque<std::function<void()>> operations = std::move(pending_operations.front());
             pending_operations.pop_front();
-            auto* waiter = pending_waiters.front();
+            std::atomic<bool>* waiter = pending_waiters.front();
             pending_waiters.pop_front();
-            for (auto& operation : operations) {
+            for (std::function<void()>& operation : operations) {
                 operation();
             }
             {
@@ -351,7 +357,7 @@ private:
                 WaitFence(current_fence);
             }
             PopAsyncFlushes();
-            for (auto& operation : current_operations) {
+            for (std::function<void()>& operation : current_operations) {
                 operation();
             }
             {

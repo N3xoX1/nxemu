@@ -21,7 +21,7 @@ uint32_t SyncpointManager::RegisterAction(
         action();
         return {};
     }
-    auto it = action_storage.begin();
+    std::list<RegisteredAction>::iterator it = action_storage.begin();
     while (it != action_storage.end()) {
         if (HasReached(it->expected_value, expected_value)) {
             break;
@@ -33,10 +33,16 @@ uint32_t SyncpointManager::RegisterAction(
     return action_id;
 }
 
+void SyncpointManager::RegisterCompletionAction(u32 syncpoint_id, u32 expected_value,
+                                                std::function<void()>&& action) {
+    RegisterAction(syncpoints_completed[syncpoint_id], completion_action_storage[syncpoint_id], expected_value,
+                   std::move(action));
+}
+
 void SyncpointManager::DeregisterAction(std::list<RegisteredAction>& action_storage,
                                         uint32_t handle) {
     std::unique_lock lk(guard);
-    for (auto it = action_storage.begin(); it != action_storage.end(); it++) {
+    for (std::list<RegisteredAction>::iterator it = action_storage.begin(); it != action_storage.end(); it++) {
         if (it->action_id == handle) {
             action_storage.erase(it);
             return;
@@ -57,21 +63,41 @@ void SyncpointManager::IncrementGuest(u32 syncpoint_id) {
 }
 
 void SyncpointManager::IncrementHost(u32 syncpoint_id) {
+    IncrementHostAtDecode(syncpoint_id);
+    IncrementCompleted(syncpoint_id);
+}
+
+void SyncpointManager::IncrementHostAtDecode(u32 syncpoint_id) {
     Increment(syncpoints_host[syncpoint_id], wait_host_cv, host_action_storage[syncpoint_id]);
+}
+
+void SyncpointManager::IncrementCompleted(u32 syncpoint_id) {
+    Increment(syncpoints_completed[syncpoint_id], wait_completed_cv, completion_action_storage[syncpoint_id]);
 }
 
 bool SyncpointManager::WaitHost(u32 id, u32 value, std::stop_token stop)
 {
-    if (IsReadyHost(id, value)) return true;
+    return WaitOrStop(syncpoints_host[id], host_action_storage[id], value, stop);
+}
+
+bool SyncpointManager::WaitCompleted(u32 id, u32 value, std::stop_token stop)
+{
+    return WaitOrStop(syncpoints_completed[id], completion_action_storage[id], value, stop);
+}
+
+bool SyncpointManager::WaitOrStop(std::atomic<u32> & syncpoint, std::list<RegisteredAction> & action_storage,
+                                  u32 expected_value, std::stop_token stop)
+{
+    if (HasReached(syncpoint.load(std::memory_order_acquire), expected_value)) return true;
     // Completion and cancellation can each signal once. The stop callback must
     // not acquire guard: a registered syncpoint action may request cancellation
     // while Increment already holds that mutex.
     std::counting_semaphore<2> wake{0};
     std::stop_callback notify{stop, [&] { wake.release(); }};
-    const auto handle = RegisterHostAction(id, value, [&] { wake.release(); });
+    const uint32_t handle = RegisterAction(syncpoint, action_storage, expected_value, [&] { wake.release(); });
     wake.acquire();
     // Serialize with any running completion callback before wake is destroyed.
-    DeregisterHostAction(id, handle);
+    DeregisterAction(action_storage, handle);
     return !stop.stop_requested();
 }
 void SyncpointManager::WaitGuest(u32 syncpoint_id, u32 expected_value)
@@ -89,8 +115,8 @@ void SyncpointManager::Increment(std::atomic<u32> & syncpoint, std::condition_va
 {
     // CPU ioctl increments can race GPU increments; order values with callback dispatch.
     std::unique_lock lk(guard);
-    const auto new_value{syncpoint.fetch_add(1, std::memory_order_acq_rel) + 1};
-    auto it = action_storage.begin();
+    const u32 new_value{syncpoint.fetch_add(1, std::memory_order_acq_rel) + 1};
+    std::list<RegisteredAction>::iterator it = action_storage.begin();
     while (it != action_storage.end()) {
         if (!HasReached(new_value, it->expected_value)) {
             break;

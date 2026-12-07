@@ -60,7 +60,7 @@ public:
         } while (!state->used.compare_exchange_weak(used, used + bytes,
                                                     std::memory_order_relaxed));
         Charge charge{state, bytes};
-        auto allocation = std::make_shared<Allocation<T>>(std::move(charge),
+        std::shared_ptr<Allocation<T>> allocation = std::make_shared<Allocation<T>>(std::move(charge),
                                                           std::forward<Args>(args)...);
         T* value = &allocation->value;
         return {std::move(allocation), value};

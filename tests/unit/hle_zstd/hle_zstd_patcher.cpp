@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "core/loader/hle_zstd_patcher.h"
-#include <nxemu-module-spec/hle_zstd.h>
+#include <nxemu-module-spec/operating_system.h>
 
 namespace
 {

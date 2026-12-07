@@ -29,14 +29,7 @@ NPad::NPad(Core::HID::HIDCore& hid_core_, KernelHelpers::ServiceContext& service
     : hid_core{hid_core_}, service_context{service_context_}, npad_resource{service_context} {
     for (std::size_t aruid_index = 0; aruid_index < AruidIndexMax; ++aruid_index) {
         for (std::size_t i = 0; i < controller_data[aruid_index].size(); ++i) {
-            auto& controller = controller_data[aruid_index][i];
-            controller.device = hid_core.GetEmulatedControllerByIndex(i);
-            Core::HID::ControllerUpdateCallback engine_callback{
-                .on_change =
-                    [this, i](ControllerTriggerType type) { ControllerUpdate(type, i); },
-                .is_npad_service = true,
-            };
-            controller.callback_key = controller.device->SetCallback(engine_callback);
+            controller_data[aruid_index][i].device = hid_core.GetEmulatedControllerByIndex(i);
         }
     }
     for (std::size_t i = 0; i < abstracted_pads.size(); ++i) {
@@ -46,6 +39,9 @@ NPad::NPad(Core::HID::HIDCore& hid_core_, KernelHelpers::ServiceContext& service
 }
 
 NPad::~NPad() {
+    if (!callbacks_registered) {
+        return;
+    }
     for (std::size_t aruid_index = 0; aruid_index < AruidIndexMax; ++aruid_index) {
         for (std::size_t i = 0; i < controller_data[aruid_index].size(); ++i) {
             auto& controller = controller_data[aruid_index][i];
@@ -1215,6 +1211,24 @@ void NPad::SetNpadExternals(std::shared_ptr<AppletResource> resource,
         abstract_pad.SetExternals(&applet_resource_holder, nullptr, nullptr, nullptr, nullptr,
                                   &vibration_handler, &hid_core);
     }
+
+    // Controller events come from other threads (SDL events). Register for them only now that
+    // the applet resource is set: ControllerUpdate reads it without a lock.
+    if (callbacks_registered) {
+        return;
+    }
+    for (std::size_t aruid_index = 0; aruid_index < AruidIndexMax; ++aruid_index) {
+        for (std::size_t i = 0; i < controller_data[aruid_index].size(); ++i) {
+            auto& controller = controller_data[aruid_index][i];
+            Core::HID::ControllerUpdateCallback engine_callback{
+                .on_change =
+                    [this, i](ControllerTriggerType type) { ControllerUpdate(type, i); },
+                .is_npad_service = true,
+            };
+            controller.callback_key = controller.device->SetCallback(engine_callback);
+        }
+    }
+    callbacks_registered = true;
 }
 
 NPad::NpadControllerData& NPad::GetControllerFromHandle(

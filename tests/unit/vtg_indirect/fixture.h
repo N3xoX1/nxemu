@@ -48,6 +48,7 @@ struct TestRasterizer : VideoCore::RasterizerInterface {
     void WaitForFence() override {}
     void SyncOperation(std::function<void()>&& func) override {}
     void SignalSyncPoint(u32 value) override {}
+    void SignalSyncPointPassedAtDecode(u32 value) override {}
     void SignalReference() override {}
     void ReleaseFences(bool force) override {}
     void FlushAll() override {}
@@ -61,7 +62,6 @@ struct TestRasterizer : VideoCore::RasterizerInterface {
     void InvalidateGPUCache() override {}
     void UnmapMemory(DAddr addr, u64 size) override {}
     void ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size, bool preserve_contents) override {}
-    void FlushAndInvalidateRegion(DAddr addr, u64 size, VideoCommon::CacheType which) override {}
     void WaitForIdle() override {}
     void FragmentBarrier() override {}
     void TiledCacheBarrier() override {}
@@ -109,6 +109,21 @@ struct TestMemory : IDeviceMemory, IMemory {
     bool NceTrackWrites(uint64_t vaddr) override {
         return {};
     }
+    bool NcePrepareCanonicalWrite(uint64_t vaddr) override {
+        return false;
+    }
+    void RasterizerMarkRegionReadCached(uint64_t vaddr, uint64_t size, int32_t delta) override {}
+    void RasterizerMarkRegionWriteProtected(uint64_t vaddr, uint64_t size, int32_t delta) override {}
+    bool ProtectsReadCachedRegions() override {
+        return false;
+    }
+    bool ProtectsQueryResults() override {
+        return false;
+    }
+    bool NceTrackReads(uint64_t vaddr) override {
+        return false;
+    }
+    void RasterizerSetNativeReadAccess(uint64_t vaddr, uint64_t size, bool readable) override {}
     uint8_t Read8(uint64_t addr) override {
         return {};
     }

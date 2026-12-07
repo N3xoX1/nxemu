@@ -33,16 +33,16 @@ public:
     template <class Equal>
     void Observe(const Key & key, Inputs inputs, Equal equal, bool generated = false)
     {
-        const auto it = entries.find(key);
+        const typename Map::iterator it = entries.find(key);
         if (it == entries.end())
         {
-            const auto saved = entries.emplace(key, Candidate{std::move(inputs), false, false, generated}).first;
+            const typename Map::iterator saved = entries.emplace(key, Candidate{std::move(inputs), false, false, generated}).first;
             // unordered_map may rehash, but references to node keys remain valid.
             try {order.push_back(&*saved);}
             catch(...) {entries.erase(saved);throw;}
             return;
         }
-        auto & candidate = it->second;
+        Candidate & candidate = it->second;
         if (candidate.generated && !generated)
         {
             candidate.inputs = std::move(inputs);
@@ -54,7 +54,7 @@ public:
     }
     void Withhold(const Key & key)
     {
-        if (const auto it = entries.find(key); it != entries.end())
+        if (const typename Map::iterator it = entries.find(key); it != entries.end())
             it->second.withheld = true;
     }
     template <class F, class Rejected>
@@ -68,14 +68,18 @@ public:
         std::vector<typename Map::value_type*> pending;
         pending.swap(order);
         size_t rejected{};
-        for (auto * entry : pending)
+        for (typename Map::value_type * entry : pending)
         {
-            const auto & key = entry->first;
-            auto & candidate = entry->second;
+            const Key & key = entry->first;
+            Candidate & candidate = entry->second;
             if (candidate.ambiguous)
             {
                 ++rejected;
-                reject(key);
+                // A rejecter taking the inputs may still build the first one, checked on its first use.
+                if constexpr (std::is_invocable_v<Rejected &, const Key &, Inputs &&, bool>)
+                    reject(key, std::move(candidate.inputs), candidate.withheld);
+                else
+                    reject(key);
             }
             else if (!candidate.withheld)
             {

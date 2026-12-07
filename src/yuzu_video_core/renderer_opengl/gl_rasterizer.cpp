@@ -84,7 +84,7 @@ RasterizerOpenGL::RasterizerOpenGL(Core::Frontend::EmuWindow& emu_window_, Tegra
 RasterizerOpenGL::~RasterizerOpenGL() = default;
 
 void RasterizerOpenGL::SyncVertexFormats() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::VertexFormats]) {
         return;
     }
@@ -102,8 +102,8 @@ void RasterizerOpenGL::SyncVertexFormats() {
         }
         flags[Dirty::VertexFormat0 + index] = false;
 
-        const auto& attrib = maxwell3d->regs.vertex_attrib_format[index];
-        const auto gl_index = static_cast<GLuint>(index);
+        const Maxwell::VertexAttribute& attrib = maxwell3d->regs.vertex_attrib_format[index];
+        const GLuint gl_index = static_cast<GLuint>(index);
 
         // Disable constant attributes.
         if (attrib.constant) {
@@ -126,20 +126,20 @@ void RasterizerOpenGL::SyncVertexFormats() {
 }
 
 void RasterizerOpenGL::SyncVertexInstances() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::VertexInstances]) {
         return;
     }
     flags[Dirty::VertexInstances] = false;
 
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     for (std::size_t index = 0; index < NUM_SUPPORTED_VERTEX_ATTRIBUTES; ++index) {
         if (!flags[Dirty::VertexInstance0 + index]) {
             continue;
         }
         flags[Dirty::VertexInstance0 + index] = false;
 
-        const auto gl_index = static_cast<GLuint>(index);
+        const GLuint gl_index = static_cast<GLuint>(index);
         const bool instancing_enabled = regs.vertex_stream_instances.IsInstancingEnabled(gl_index);
         const GLuint divisor = instancing_enabled ? regs.vertex_streams[index].frequency : 0;
         glVertexBindingDivisor(gl_index, divisor);
@@ -154,7 +154,7 @@ void RasterizerOpenGL::LoadDiskResources(u64 title_id, std::stop_token stop_load
 
 void RasterizerOpenGL::Clear(u32 layer_count) {
     gpu_memory->FlushCaching();
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     bool use_color{};
     bool use_depth{};
     bool use_stencil{};
@@ -245,7 +245,7 @@ void RasterizerOpenGL::PrepareDraw(bool is_indexed, Func&& draw_func)
 
     SyncState();
 
-    const auto& draw_state = maxwell3d->draw_manager->GetDrawState();
+    const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
 
     const GLenum primitive_mode = MaxwellToGL::PrimitiveTopology(draw_state.topology);
     BeginTransformFeedback(pipeline, primitive_mode);
@@ -261,7 +261,7 @@ void RasterizerOpenGL::PrepareDraw(bool is_indexed, Func&& draw_func)
 
 void RasterizerOpenGL::Draw(bool is_indexed, u32 instance_count) {
     PrepareDraw(is_indexed, [this, is_indexed, instance_count](GLenum primitive_mode) {
-        const auto& draw_state = maxwell3d->draw_manager->GetDrawState();
+        const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
         const GLuint base_instance = static_cast<GLuint>(draw_state.base_instance);
         const GLsizei num_instances = static_cast<GLsizei>(instance_count);
         if (is_indexed) {
@@ -303,7 +303,7 @@ void RasterizerOpenGL::Draw(bool is_indexed, u32 instance_count) {
 }
 
 bool RasterizerOpenGL::DrawIndirect() {
-    const auto& params = maxwell3d->draw_manager->GetIndirectParams();
+    const Tegra::Engines::DrawManager::IndirectParams& params = maxwell3d->draw_manager->GetIndirectParams();
     buffer_cache.SetDrawIndirect(&params);
     PrepareDraw(params.is_indexed, [this, &params](GLenum primitive_mode) {
         if (params.is_byte_count) {
@@ -361,9 +361,9 @@ void RasterizerOpenGL::DrawTexture() {
 
     SyncState();
 
-    const auto& draw_texture_state = maxwell3d->draw_manager->GetDrawTextureState();
-    const auto& sampler = texture_cache.GetGraphicsSampler(draw_texture_state.src_sampler);
-    const auto& texture = texture_cache.GetImageView(draw_texture_state.src_texture);
+    const Tegra::Engines::DrawManager::DrawTextureState& draw_texture_state = maxwell3d->draw_manager->GetDrawTextureState();
+    Sampler* const sampler = texture_cache.GetGraphicsSampler(draw_texture_state.src_sampler);
+    const ImageView& texture = texture_cache.GetImageView(draw_texture_state.src_texture);
 
     const auto Scale = [&](auto dim) -> s32 {
         return videoSettings.resolution_info.ScaleUp(static_cast<s32>(dim));
@@ -411,13 +411,12 @@ void RasterizerOpenGL::DispatchCompute() {
     SCOPE_EXIT {
         buffer_cache.CopySparseWrites();
     };
-    const auto& qmd{kepler_compute->launch_description};
-    auto indirect_address = kepler_compute->GetIndirectComputeAddress();
+    const Tegra::Engines::KeplerCompute::LaunchParams& qmd{kepler_compute->launch_description};
+    std::optional<GPUVAddr> indirect_address = kepler_compute->GetIndirectComputeAddress();
     if (indirect_address) {
-        // DispatchIndirect
-        static constexpr auto sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
+        static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
         // The parameters are only read, what the GPU wrote there still has to reach the guest
-        const auto post_op = VideoCommon::ObtainBufferOperation::DoNothing;
+        const VideoCommon::ObtainBufferOperation post_op = VideoCommon::ObtainBufferOperation::DoNothing;
         const auto [buffer, offset] =
             buffer_cache.ObtainBuffer(*indirect_address, 12, sync_info, post_op);
         glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, buffer->Handle());
@@ -430,7 +429,7 @@ void RasterizerOpenGL::DispatchCompute() {
 }
 
 void RasterizerOpenGL::ResetCounter(VideoCommon::QueryType type) {
-    const auto query_cache_type = MaxwellToVideoCoreQuery(type);
+    const std::optional<VideoCore::QueryType> query_cache_type = MaxwellToVideoCoreQuery(type);
     if (!query_cache_type.has_value()) {
         UNIMPLEMENTED_IF_MSG(type != VideoCommon::QueryType::Payload, "Reset query type: {}", type);
         return;
@@ -440,12 +439,12 @@ void RasterizerOpenGL::ResetCounter(VideoCommon::QueryType type) {
 
 void RasterizerOpenGL::Query(GPUVAddr gpu_addr, VideoCommon::QueryType type,
                              VideoCommon::QueryPropertiesFlags flags, u32 payload, u32 subreport) {
-    const auto query_cache_type = MaxwellToVideoCoreQuery(type);
+    const std::optional<VideoCore::QueryType> query_cache_type = MaxwellToVideoCoreQuery(type);
     if (!query_cache_type.has_value()) {
         return QueryFallback(gpu_addr, type, flags, payload, subreport);
     }
     const bool has_timeout = True(flags & VideoCommon::QueryPropertiesFlags::HasTimeout);
-    const auto timestamp = has_timeout ? std::optional<u64>{gpu.GetTicks()} : std::nullopt;
+    const std::optional<u64> timestamp = has_timeout ? std::optional<u64>{gpu.GetTicks()} : std::nullopt;
     query_cache.Query(gpu_addr, *query_cache_type, timestamp);
 }
 
@@ -512,7 +511,7 @@ bool RasterizerOpenGL::MustFlushRegion(DAddr addr, u64 size, VideoCommon::CacheT
         query_cache.IsRegionGpuModified(addr, size)) {
         return true;
     }
-    if (!Settings::IsGPULevelHigh()) {
+    if (!videoSettings.check_modified_textures) {
         return false;
     }
     if (True(which & VideoCommon::CacheType::TextureCache)) {
@@ -525,14 +524,14 @@ bool RasterizerOpenGL::MustFlushRegion(DAddr addr, u64 size, VideoCommon::CacheT
 RasterizerDownloadArea RasterizerOpenGL::GetFlushArea(DAddr addr, u64 size) {
     {
         std::scoped_lock lock{texture_cache.mutex};
-        auto area = texture_cache.GetFlushArea(addr, size);
+        std::optional<RasterizerDownloadArea> area = texture_cache.GetFlushArea(addr, size);
         if (area) {
             return *area;
         }
     }
     {
         std::scoped_lock lock{buffer_cache.mutex};
-        auto area = buffer_cache.GetFlushArea(addr, size);
+        std::optional<RasterizerDownloadArea> area = buffer_cache.GetFlushArea(addr, size);
         if (area) {
             return *area;
         }
@@ -644,20 +643,16 @@ void RasterizerOpenGL::SignalSyncPoint(u32 value) {
     fence_manager.SignalSyncPoint(value);
 }
 
+void RasterizerOpenGL::SignalSyncPointPassedAtDecode(u32 value) {
+    fence_manager.SignalSyncPointPassedAtDecode(value);
+}
+
 void RasterizerOpenGL::SignalReference() {
     fence_manager.SignalOrdering();
 }
 
 void RasterizerOpenGL::ReleaseFences(bool force) {
     fence_manager.WaitPendingFences(force);
-}
-
-void RasterizerOpenGL::FlushAndInvalidateRegion(DAddr addr, u64 size,
-                                                VideoCommon::CacheType which) {
-    if (Settings::IsGPULevelExtreme()) {
-        FlushRegion(addr, size, which);
-    }
-    InvalidateRegion(addr, size, which);
 }
 
 void RasterizerOpenGL::WaitForIdle() {
@@ -707,7 +702,7 @@ void RasterizerOpenGL::TickFrame() {
 
 bool RasterizerOpenGL::AccelerateConditionalRendering() {
     gpu_memory->FlushCaching();
-    if (Settings::IsGPULevelHigh()) {
+    if (videoSettings.accurate_conditional_rendering) {
         // Reimplement Host conditional rendering.
         return false;
     }
@@ -734,7 +729,7 @@ Tegra::Engines::AccelerateDMAInterface& RasterizerOpenGL::AccessAccelerateDMA() 
 
 void RasterizerOpenGL::AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
                                                 std::span<const u8> memory) {
-    auto cpu_addr = gpu_memory->GpuToCpuAddress(address);
+    std::optional<DAddr> cpu_addr = gpu_memory->GpuToCpuAddress(address);
     if (!cpu_addr) [[unlikely]] {
         gpu_memory->WriteBlock(address, memory.data(), copy_size);
         return;
@@ -767,7 +762,7 @@ std::optional<FramebufferTextureInfo> RasterizerOpenGL::AccelerateDisplay(
         return {};
     }
 
-    const auto& resolution = videoSettings.resolution_info;
+    const Settings::ResolutionScalingInfo& resolution = videoSettings.resolution_info;
 
     FramebufferTextureInfo info{};
     info.display_texture = image_view->Handle(Shader::TextureType::Color2D);
@@ -803,8 +798,8 @@ void RasterizerOpenGL::SyncState() {
 }
 
 void RasterizerOpenGL::SyncViewport() {
-    auto& flags = maxwell3d->dirty.flags;
-    const auto& regs = maxwell3d->regs;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
 
     const bool rescale_viewports = flags[VideoCommon::Dirty::RescaleViewports];
     const bool dirty_viewport = flags[Dirty::Viewports] || rescale_viewports;
@@ -876,16 +871,16 @@ void RasterizerOpenGL::SyncViewport() {
             flags[Dirty::Viewport0 + index] = false;
 
             if (!regs.viewport_scale_offset_enabled) {
-                const auto x = conv(static_cast<float>(regs.surface_clip.x));
-                const auto y = conv(static_cast<float>(regs.surface_clip.y));
-                const auto width = conv(static_cast<float>(regs.surface_clip.width));
-                const auto height = conv(static_cast<float>(regs.surface_clip.height));
+                const GLfloat x = conv(static_cast<float>(regs.surface_clip.x));
+                const GLfloat y = conv(static_cast<float>(regs.surface_clip.y));
+                const GLfloat width = conv(static_cast<float>(regs.surface_clip.width));
+                const GLfloat height = conv(static_cast<float>(regs.surface_clip.height));
                 glViewportIndexedf(static_cast<GLuint>(index), x, y, width != 0.0f ? width : 1.0f,
                                    height != 0.0f ? height : 1.0f);
                 continue;
             }
 
-            const auto& src = regs.viewport_transform[index];
+            const Maxwell::ViewportTransform& src = regs.viewport_transform[index];
             GLfloat x = conv(src.translate_x - src.scale_x);
             GLfloat y = conv(src.translate_y - src.scale_y);
             GLfloat width = conv(src.scale_x * 2.0f);
@@ -920,7 +915,7 @@ void RasterizerOpenGL::SyncViewport() {
 }
 
 void RasterizerOpenGL::SyncDepthClamp() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::DepthClampEnabled]) {
         return;
     }
@@ -936,7 +931,7 @@ void RasterizerOpenGL::SyncDepthClamp() {
 }
 
 void RasterizerOpenGL::SyncClipEnabled(u32 clip_mask) {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::ClipDistances] && !flags[VideoCommon::Dirty::Shaders]) {
         return;
     }
@@ -958,8 +953,8 @@ void RasterizerOpenGL::SyncClipCoef() {
 }
 
 void RasterizerOpenGL::SyncCullMode() {
-    auto& flags = maxwell3d->dirty.flags;
-    const auto& regs = maxwell3d->regs;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
 
     if (flags[Dirty::CullTest]) {
         flags[Dirty::CullTest] = false;
@@ -974,7 +969,7 @@ void RasterizerOpenGL::SyncCullMode() {
 }
 
 void RasterizerOpenGL::SyncPrimitiveRestart() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::PrimitiveRestart]) {
         return;
     }
@@ -989,8 +984,8 @@ void RasterizerOpenGL::SyncPrimitiveRestart() {
 }
 
 void RasterizerOpenGL::SyncDepthTestState() {
-    auto& flags = maxwell3d->dirty.flags;
-    const auto& regs = maxwell3d->regs;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
 
     if (flags[Dirty::DepthMask]) {
         flags[Dirty::DepthMask] = false;
@@ -1009,13 +1004,13 @@ void RasterizerOpenGL::SyncDepthTestState() {
 }
 
 void RasterizerOpenGL::SyncStencilTestState() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::StencilTest]) {
         return;
     }
     flags[Dirty::StencilTest] = false;
 
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     oglEnable(GL_STENCIL_TEST, regs.stencil_enable);
 
     glStencilFuncSeparate(GL_FRONT, MaxwellToGL::ComparisonOp(regs.stencil_front_op.func),
@@ -1040,7 +1035,7 @@ void RasterizerOpenGL::SyncStencilTestState() {
 }
 
 void RasterizerOpenGL::SyncRasterizeEnable() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::RasterizeEnable]) {
         return;
     }
@@ -1050,13 +1045,13 @@ void RasterizerOpenGL::SyncRasterizeEnable() {
 }
 
 void RasterizerOpenGL::SyncPolygonModes() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::PolygonModes]) {
         return;
     }
     flags[Dirty::PolygonModes] = false;
 
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     if (regs.fill_via_triangle_mode != Maxwell::FillViaTriangleMode::Disabled) {
         if (!GLAD_GL_NV_fill_rectangle) {
             LOG_ERROR(Render_OpenGL, "GL_NV_fill_rectangle used and not supported");
@@ -1089,7 +1084,7 @@ void RasterizerOpenGL::SyncPolygonModes() {
 }
 
 void RasterizerOpenGL::SyncColorMask() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::ColorMasks]) {
         return;
     }
@@ -1098,14 +1093,14 @@ void RasterizerOpenGL::SyncColorMask() {
     const bool force = flags[Dirty::ColorMaskCommon];
     flags[Dirty::ColorMaskCommon] = false;
 
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     if (regs.color_mask_common) {
         if (!force && !flags[Dirty::ColorMask0]) {
             return;
         }
         flags[Dirty::ColorMask0] = false;
 
-        auto& mask = regs.color_mask[0];
+        const Maxwell::ColorMask& mask = regs.color_mask[0];
         glColorMask(mask.R != 0, mask.B != 0, mask.G != 0, mask.A != 0);
         return;
     }
@@ -1117,25 +1112,25 @@ void RasterizerOpenGL::SyncColorMask() {
         }
         flags[Dirty::ColorMask0 + i] = false;
 
-        const auto& mask = regs.color_mask[i];
+        const Maxwell::ColorMask& mask = regs.color_mask[i];
         glColorMaski(static_cast<GLuint>(i), mask.R != 0, mask.G != 0, mask.B != 0, mask.A != 0);
     }
 }
 
 void RasterizerOpenGL::SyncMultiSampleState() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::MultisampleControl]) {
         return;
     }
     flags[Dirty::MultisampleControl] = false;
 
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     oglEnable(GL_SAMPLE_ALPHA_TO_COVERAGE, regs.anti_alias_alpha_control.alpha_to_coverage);
     oglEnable(GL_SAMPLE_ALPHA_TO_ONE, regs.anti_alias_alpha_control.alpha_to_one);
 }
 
 void RasterizerOpenGL::SyncFragmentColorClampState() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::FragmentClampColor]) {
         return;
     }
@@ -1146,8 +1141,8 @@ void RasterizerOpenGL::SyncFragmentColorClampState() {
 }
 
 void RasterizerOpenGL::SyncBlendState() {
-    auto& flags = maxwell3d->dirty.flags;
-    const auto& regs = maxwell3d->regs;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
 
     if (flags[Dirty::BlendColor]) {
         flags[Dirty::BlendColor] = false;
@@ -1192,7 +1187,7 @@ void RasterizerOpenGL::SyncBlendState() {
         }
         glEnablei(GL_BLEND, static_cast<GLuint>(i));
 
-        const auto& src = regs.blend_per_target[i];
+        const Tegra::Engines::Maxwell3D::Regs::BlendPerTarget& src = regs.blend_per_target[i];
         glBlendFuncSeparatei(static_cast<GLuint>(i), MaxwellToGL::BlendFunc(src.color_source),
                              MaxwellToGL::BlendFunc(src.color_dest),
                              MaxwellToGL::BlendFunc(src.alpha_source),
@@ -1203,13 +1198,13 @@ void RasterizerOpenGL::SyncBlendState() {
 }
 
 void RasterizerOpenGL::SyncLogicOpState() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::LogicOp]) {
         return;
     }
     flags[Dirty::LogicOp] = false;
 
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     if (regs.logic_op.enable) {
         glEnable(GL_COLOR_LOGIC_OP);
         glLogicOp(MaxwellToGL::LogicOp(regs.logic_op.op));
@@ -1219,7 +1214,7 @@ void RasterizerOpenGL::SyncLogicOpState() {
 }
 
 void RasterizerOpenGL::SyncScissorTest() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::Scissors] && !flags[VideoCommon::Dirty::RescaleScissors]) {
         return;
     }
@@ -1228,9 +1223,9 @@ void RasterizerOpenGL::SyncScissorTest() {
     const bool force = flags[VideoCommon::Dirty::RescaleScissors];
     flags[VideoCommon::Dirty::RescaleScissors] = false;
 
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
 
-    const auto& resolution = videoSettings.resolution_info;
+    const Settings::ResolutionScalingInfo& resolution = videoSettings.resolution_info;
     const bool is_rescaling{texture_cache.IsRescaling()};
     const u32 up_scale = is_rescaling ? resolution.up_scale : 1U;
     const u32 down_shift = is_rescaling ? resolution.down_shift : 0U;
@@ -1252,7 +1247,7 @@ void RasterizerOpenGL::SyncScissorTest() {
         }
         flags[Dirty::Scissor0 + index] = false;
 
-        const auto& src = regs.scissor_test[index];
+        const Maxwell::ScissorTest& src = regs.scissor_test[index];
         if (src.enable) {
             glEnablei(GL_SCISSOR_TEST, static_cast<GLuint>(index));
             glScissorIndexed(static_cast<GLuint>(index), scale_up(src.min_x), scale_up(src.min_y),
@@ -1264,7 +1259,7 @@ void RasterizerOpenGL::SyncScissorTest() {
 }
 
 void RasterizerOpenGL::SyncPointState() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::PointSize]) {
         return;
     }
@@ -1278,25 +1273,25 @@ void RasterizerOpenGL::SyncPointState() {
 }
 
 void RasterizerOpenGL::SyncLineState() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::LineWidth]) {
         return;
     }
     flags[Dirty::LineWidth] = false;
 
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     oglEnable(GL_LINE_SMOOTH, regs.line_anti_alias_enable);
     glLineWidth(regs.line_anti_alias_enable ? regs.line_width_smooth : regs.line_width_aliased);
 }
 
 void RasterizerOpenGL::SyncPolygonOffset() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::PolygonOffset]) {
         return;
     }
     flags[Dirty::PolygonOffset] = false;
 
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     oglEnable(GL_POLYGON_OFFSET_FILL, regs.polygon_offset_fill_enable);
     oglEnable(GL_POLYGON_OFFSET_LINE, regs.polygon_offset_line_enable);
     oglEnable(GL_POLYGON_OFFSET_POINT, regs.polygon_offset_point_enable);
@@ -1310,13 +1305,13 @@ void RasterizerOpenGL::SyncPolygonOffset() {
 }
 
 void RasterizerOpenGL::SyncAlphaTest() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::AlphaTest]) {
         return;
     }
     flags[Dirty::AlphaTest] = false;
 
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     if (regs.alpha_test_enabled) {
         glEnable(GL_ALPHA_TEST);
         glAlphaFunc(MaxwellToGL::ComparisonOp(regs.alpha_test_func), regs.alpha_test_ref);
@@ -1326,7 +1321,7 @@ void RasterizerOpenGL::SyncAlphaTest() {
 }
 
 void RasterizerOpenGL::SyncFramebufferSRGB() {
-    auto& flags = maxwell3d->dirty.flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::FramebufferSRGB]) {
         return;
     }
@@ -1336,7 +1331,7 @@ void RasterizerOpenGL::SyncFramebufferSRGB() {
 }
 
 void RasterizerOpenGL::BeginTransformFeedback(GraphicsPipeline* program, GLenum primitive_mode) {
-    const auto& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     if (regs.transform_feedback_enabled == 0) {
         return;
     }
@@ -1417,13 +1412,18 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
                                        const Tegra::DMA::BufferOperand& buffer_operand,
                                        const Tegra::DMA::ImageOperand& image_operand) {
     std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
-    const auto image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
+    const VideoCommon::ImageId image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
     }
     const u32 buffer_size = static_cast<u32>(buffer_operand.pitch * buffer_operand.height);
-    static constexpr auto sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
-    const auto post_op = IS_IMAGE_UPLOAD ? VideoCommon::ObtainBufferOperation::DoNothing
+    if constexpr (!IS_IMAGE_UPLOAD) {
+        // Before ObtainBuffer reads guest memory into the buffer: the copy writes rows with
+        // padding between them, and the buffer writes all of it back.
+        texture_cache.NotifyUnsafeWrite(buffer_operand.address, buffer_size, image_id, false);
+    }
+    static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
+    const VideoCommon::ObtainBufferOperation post_op = IS_IMAGE_UPLOAD ? VideoCommon::ObtainBufferOperation::DoNothing
                                          : VideoCommon::ObtainBufferOperation::MarkAsWritten;
     const auto [buffer, offset] =
         buffer_cache.ObtainBuffer(buffer_operand.address, buffer_size, sync_info, post_op);
@@ -1466,8 +1466,8 @@ bool AccelerateDMA::ImageToImage(Tegra::MemoryManager& gpu_memory,
         return false;
     }
     std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
-    const auto cpu_src = gpu_memory.GpuToCpuAddress(src.address);
-    const auto cpu_dst = gpu_memory.GpuToCpuAddress(dst.address);
+    const std::optional<DAddr> cpu_src = gpu_memory.GpuToCpuAddress(src.address);
+    const std::optional<DAddr> cpu_dst = gpu_memory.GpuToCpuAddress(dst.address);
     if (!cpu_src || !cpu_dst || gpu_memory.MaxContinuousRange(src.address, size) != size ||
         gpu_memory.MaxContinuousRange(dst.address, size) != size ||
         buffer_cache.IsRegionRegistered(*cpu_src, size) ||

@@ -6,6 +6,7 @@
 #include "core/hle/service/ns/application_control_data.h"
 
 #include <algorithm>
+#include <cstring>
 #include <memory>
 #include <vector>
 #include "yuzu_common/stb.h"

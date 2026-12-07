@@ -57,9 +57,9 @@ inline constexpr size_t VersionIdChars = 12;
 inline std::filesystem::path VersionsDirectory(const std::filesystem::path& cache) { return cache / "versions"; }
 inline std::filesystem::path ImportedDirectory(const std::filesystem::path& cache) { return cache / "imported"; }
 inline std::string VersionId(const std::filesystem::path& directory) {
-    const auto name = directory.filename().string();
+    const std::string name = directory.filename().string();
     if (name.size() < VersionIdChars + 2 || name.back() != ')' || name[name.size() - VersionIdChars - 2] != '(') return {};
-    auto id = name.substr(name.size() - VersionIdChars - 1, VersionIdChars);
+    std::string id = name.substr(name.size() - VersionIdChars - 1, VersionIdChars);
     return id.find_first_not_of("0123456789abcdef") == std::string::npos ? id : std::string{};
 }
 namespace Detail {
@@ -74,17 +74,17 @@ inline VersionDirectories& KnownVersionDirectories() {
 } // namespace Detail
 inline std::filesystem::path FindVersionDirectory(const std::filesystem::path& cache, std::string_view context) {
     if (!ValidContext(context)) throw std::runtime_error("Invalid shader version context");
-    auto& state = Detail::KnownVersionDirectories();
-    const auto key = cache.string() + "|" + std::string(context);
+    Detail::VersionDirectories& state = Detail::KnownVersionDirectories();
+    const std::string key = cache.string() + "|" + std::string(context);
     std::error_code error;
     {
         std::scoped_lock lock(state.mutex);
-        const auto found = state.known.find(key);
+        const std::map<std::string, std::filesystem::path>::iterator found = state.known.find(key);
         if (found != state.known.end() && std::filesystem::is_directory(found->second, error)) return found->second;
     }
-    const auto id = context.substr(0, VersionIdChars);
+    const std::string_view id = context.substr(0, VersionIdChars);
     std::filesystem::path result;
-    for (auto it = std::filesystem::directory_iterator(VersionsDirectory(cache), error);
+    for (std::filesystem::directory_iterator it = std::filesystem::directory_iterator(VersionsDirectory(cache), error);
          !error && it != std::filesystem::directory_iterator{}; it.increment(error))
         if (VersionId(it->path()) == id && it->is_directory(error)) { result = it->path(); break; }
     if (!result.empty()) {
@@ -98,10 +98,10 @@ inline std::filesystem::path FindVersionDirectory(const std::filesystem::path& c
 // A label given later renames the folder; failures keep the old name.
 inline std::filesystem::path VersionDirectory(const std::filesystem::path& cache, std::string_view context,
                                               std::string_view label = {}) {
-    const auto suffix = "(" + std::string(context.substr(0, VersionIdChars)) + ")";
-    const auto wanted = VersionsDirectory(cache) / std::filesystem::u8path(
+    const std::string suffix = "(" + std::string(context.substr(0, VersionIdChars)) + ")";
+    const std::filesystem::path wanted = VersionsDirectory(cache) / std::filesystem::u8path(
         (label.empty() ? std::string("Other version") : FilenamePart(std::string(label))) + " " + suffix);
-    auto existing = FindVersionDirectory(cache, context);
+    std::filesystem::path existing = FindVersionDirectory(cache, context);
     if (existing.empty()) {
         std::filesystem::create_directories(wanted);
         existing = wanted;
@@ -110,33 +110,33 @@ inline std::filesystem::path VersionDirectory(const std::filesystem::path& cache
         std::filesystem::rename(existing, wanted, error);
         if (!error) existing = wanted;
     }
-    auto& state = Detail::KnownVersionDirectories();
+    Detail::VersionDirectories& state = Detail::KnownVersionDirectories();
     std::scoped_lock lock(state.mutex);
     state.known[cache.string() + "|" + std::string(context)] = existing;
     return existing;
+}
+inline std::string ReadSmallFile(const std::filesystem::path& path, size_t limit) {
+    std::error_code error;
+    const uintmax_t size = std::filesystem::file_size(path, error);
+    if (error || size > limit) return std::string{};
+    std::ifstream in(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), {});
 }
 // The full context of a version folder, from its own files: version.json
 // (identified versions), imported-version.json (versions of an import) or
 // the pipeline index header (every version).
 inline std::string VersionContext(const std::filesystem::path& directory) {
-    const auto id = VersionId(directory);
+    const std::string id = VersionId(directory);
     if (id.empty()) return {};
-    const auto read = [](const std::filesystem::path& path, size_t limit) {
-        std::error_code error;
-        const auto size = std::filesystem::file_size(path, error);
-        if (error || size > limit) return std::string{};
-        std::ifstream in(path, std::ios::binary);
-        return std::string((std::istreambuf_iterator<char>(in)), {});
-    };
     std::string context;
     constexpr std::string_view field = "\"context\":\"";
-    for (const auto* name : {"version.json", "imported-version.json"}) {
-        const auto json = read(directory / name, 16384);
-        if (const auto at = json.find(field); at != std::string::npos) context = json.substr(at + field.size(), 64);
+    for (const char* name : {"version.json", "imported-version.json"}) {
+        const std::string json = ReadSmallFile(directory / name, 16384);
+        if (const size_t at = json.find(field); at != std::string::npos) context = json.substr(at + field.size(), 64);
         if (ValidContext(context)) break;
     }
     std::error_code error;
-    for (auto it = std::filesystem::directory_iterator(directory, error);
+    for (std::filesystem::directory_iterator it = std::filesystem::directory_iterator(directory, error);
          !ValidContext(context) && !error && it != std::filesystem::directory_iterator{}; it.increment(error)) {
         if (it->path().extension() != ".idx") continue;
         std::ifstream in(it->path(), std::ios::binary);

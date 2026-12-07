@@ -15,6 +15,13 @@ void ExitProcess(Core::System& system) {
     ASSERT_MSG(current_process->GetState() == KProcess::State::Running,
                "Process has already exited");
 
+    // A library applet that exits by itself must not stop the game: end only its process and
+    // let AM report the end to the caller applet.
+    if (!current_process->IsApplication()) {
+        current_process->Exit();
+        return;
+    }
+
     system.Exit();
 }
 

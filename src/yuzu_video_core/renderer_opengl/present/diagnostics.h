@@ -11,7 +11,7 @@ namespace OpenGL {
 class PresentTimer {
   public:
     PresentTimer() {
-        for (auto &slot : slots) {
+        for (Slot &slot : slots) {
             slot.start.Create(GL_TIMESTAMP);
             slot.end.Create(GL_TIMESTAMP);
         }
@@ -32,7 +32,7 @@ class PresentTimer {
         }
     }
     void End(VideoCore::PresentDiagnostics::Sample sample) {
-        const auto now = VideoCore::PresentDiagnostics::Clock::now();
+        const std::chrono::steady_clock::time_point now = VideoCore::PresentDiagnostics::Clock::now();
         sample.frame_interval_ms = previous_frame.time_since_epoch().count() == 0 ? 0.0 :
             std::chrono::duration<double, std::milli>(now - previous_frame).count();
         previous_frame = now;
@@ -41,7 +41,7 @@ class PresentTimer {
                                                  std::numeric_limits<double>::quiet_NaN());
             return;
         }
-        auto &slot = slots[active];
+        Slot &slot = slots[active];
         glQueryCounter(slot.end.handle, GL_TIMESTAMP);
         slot.sample = sample;
         slot.pending = true;
@@ -49,7 +49,7 @@ class PresentTimer {
 
   private:
     void Collect() {
-        for (auto &slot : slots) {
+        for (Slot &slot : slots) {
             if (!slot.pending)
                 continue;
             GLint available{};

@@ -293,7 +293,7 @@ std::unordered_map<VkFormat, VkFormatProperties> GetFormatProperties(vk::Physica
         VK_FORMAT_S8_UINT,
     };
     std::unordered_map<VkFormat, VkFormatProperties> format_properties;
-    for (const auto format : formats)
+    for (const VkFormat format : formats)
     {
         format_properties.emplace(format, physical.GetFormatProperties(format));
     }
@@ -328,7 +328,7 @@ void OverrideBcnFormats(std::unordered_map<VkFormat, VkFormatProperties> & forma
         VK_FORMAT_BC7_UNORM_BLOCK,
     };
 
-    for (const auto format : bcn_formats)
+    for (const VkFormat format : bcn_formats)
     {
         format_properties[format].linearTilingFeatures = tiling_features;
         format_properties[format].optimalTilingFeatures = tiling_features;
@@ -395,7 +395,7 @@ std::vector<const char *> ExtensionListForVulkan(
 {
     std::vector<const char *> output;
     output.reserve(extensions.size());
-    for (const auto & extension : extensions)
+    for (const std::string & extension : extensions)
     {
         output.push_back(extension.c_str());
     }
@@ -476,7 +476,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
     const bool is_suitable = GetSuitability(surface != nullptr);
 
     const VkDriverId driver_id = properties.driver.driverID;
-    const auto device_id = properties.properties.deviceID;
+    const uint32_t device_id = properties.properties.deviceID;
     const bool is_radv = driver_id == VK_DRIVER_ID_MESA_RADV;
     const bool is_amd_driver =
         driver_id == VK_DRIVER_ID_AMD_PROPRIETARY || driver_id == VK_DRIVER_ID_AMD_OPEN_SOURCE;
@@ -505,7 +505,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
     }
 
     SetupFamilies(surface);
-    const auto queue_cis = GetDeviceQueueCreateInfos();
+    const std::vector<VkDeviceQueueCreateInfo> queue_cis = GetDeviceQueueCreateInfos();
 
     // GetSuitability has already configured the linked list of features for us.
     // Reuse it here.
@@ -584,10 +584,10 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
 
 #if defined(ANDROID) && (defined(_M_ARM64) || defined(ARCHITECTURE_arm64))
         // Patch the driver to enable BCn textures.
-        const auto major = (properties.properties.driverVersion >> 24) << 2;
-        const auto minor = (properties.properties.driverVersion >> 12) & 0xFFFU;
-        const auto vendor = properties.properties.vendorID;
-        const auto patch_status = adrenotools_get_bcn_type(major, minor, vendor);
+        const u32 major = (properties.properties.driverVersion >> 24) << 2;
+        const u32 minor = (properties.properties.driverVersion >> 12) & 0xFFFU;
+        const u32 vendor = properties.properties.vendorID;
+        const adrenotools_bcn_type patch_status = adrenotools_get_bcn_type(major, minor, vendor);
 
         if (patch_status == ADRENOTOOLS_BCN_PATCH)
         {
@@ -623,7 +623,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
     if (is_nvidia)
     {
         const u32 nv_major_version = (properties.properties.driverVersion >> 22) & 0x3ff;
-        const auto arch = GetNvidiaArch();
+        const NvidiaArchitecture arch = GetNvidiaArch();
         if (HasBrokenFloat16Math(driver_id, arch))
         {
             LOG_WARNING(Render_Vulkan, "Ampere and newer have broken float16 math");
@@ -781,7 +781,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
     }
     else if (extensions.push_descriptor && is_nvidia)
     {
-        const auto arch = GetNvidiaArch();
+        const NvidiaArchitecture arch = GetNvidiaArch();
         if (arch <= NvidiaArchitecture::Arch_Pascal)
         {
             LOG_WARNING(Render_Vulkan, "Pascal and older architectures have broken VK_KHR_push_descriptor");
@@ -823,7 +823,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
 
     // MoltenVK's large Metal argument-buffer limits apply only to layouts/pools
     // created with UPDATE_AFTER_BIND. Keep the ordinary (including push) limits intact.
-    const auto& indexing = properties.descriptor_indexing;
+    const VkPhysicalDeviceDescriptorIndexingProperties& indexing = properties.descriptor_indexing;
     update_after_bind_descriptor_sets =
         is_mvk && indexing.maxPerStageDescriptorUpdateAfterBindSamplers >
                       properties.properties.limits.maxPerStageDescriptorSamplers;
@@ -997,13 +997,13 @@ bool Device::ComputeIsOptimalAstcSupported() const
     {
         return false;
     }
-    const auto format_feature_usage{
+    const VkFormatFeatureFlags format_feature_usage{
         VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT |
         VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
         VK_FORMAT_FEATURE_TRANSFER_DST_BIT};
-    for (const auto format : astc_formats)
+    for (const VkFormat format : astc_formats)
     {
-        const auto physical_format_properties{physical.GetFormatProperties(format)};
+        const VkFormatProperties physical_format_properties{physical.GetFormatProperties(format)};
         if ((physical_format_properties.optimalTilingFeatures & format_feature_usage) == 0)
         {
             return false;
@@ -1016,22 +1016,19 @@ bool Device::TestDepthStencilBlits(VkFormat format) const
 {
     static constexpr VkFormatFeatureFlags required_features =
         VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT;
-    const auto test_features = [](VkFormatProperties props) {
-        return (props.optimalTilingFeatures & required_features) == required_features;
-    };
-    return test_features(format_properties.at(format));
+    return (format_properties.at(format).optimalTilingFeatures & required_features) == required_features;
 }
 
 bool Device::IsFormatSupported(VkFormat wanted_format, VkFormatFeatureFlags wanted_usage,
                                FormatType format_type) const
 {
-    const auto it = format_properties.find(wanted_format);
+    const std::unordered_map<VkFormat, VkFormatProperties>::const_iterator it = format_properties.find(wanted_format);
     if (it == format_properties.end())
     {
         UNIMPLEMENTED_MSG("Unimplemented format query={}", wanted_format);
         return true;
     }
-    const auto supported_usage = GetFormatFeatures(it->second, format_type);
+    const VkFormatFeatureFlags supported_usage = GetFormatFeatures(it->second, format_type);
     return (supported_usage & wanted_usage) == wanted_usage;
 }
 
@@ -1092,9 +1089,9 @@ std::string Device::GetDriverName() const
 
 bool Device::ShouldBoostClocks() const
 {
-    const auto driver_id = properties.driver.driverID;
-    const auto vendor_id = properties.properties.vendorID;
-    const auto device_id = properties.properties.deviceID;
+    const VkDriverId driver_id = properties.driver.driverID;
+    const uint32_t vendor_id = properties.properties.vendorID;
+    const uint32_t device_id = properties.properties.deviceID;
 
     const bool validated_driver =
         driver_id == VK_DRIVER_ID_AMD_PROPRIETARY || driver_id == VK_DRIVER_ID_AMD_OPEN_SOURCE ||
@@ -1138,8 +1135,7 @@ bool Device::GetSuitability(bool requires_swapchain)
     // Minimum of API version 1.1 is required. (This is well-supported.)
     ASSERT(instance_version >= VK_API_VERSION_1_1);
 
-    // Get available extensions.
-    auto extension_properties = physical.EnumerateDeviceExtensionProperties();
+    std::vector<VkExtensionProperties> extension_properties = physical.EnumerateDeviceExtensionProperties();
 
     // Get the set of supported extensions.
     supported_extensions.clear();
@@ -1511,8 +1507,8 @@ void Device::CollectPhysicalMemoryInfo()
     // Calculate limits using memory budget
     VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{};
     budget.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
-    const auto mem_info = physical.GetMemoryProperties(extensions.memory_budget ? &budget : nullptr);
-    const auto & mem_properties = mem_info.memoryProperties;
+    const VkPhysicalDeviceMemoryProperties2 mem_info = physical.GetMemoryProperties(extensions.memory_budget ? &budget : nullptr);
+    const VkPhysicalDeviceMemoryProperties & mem_properties = mem_info.memoryProperties;
     const size_t num_properties = mem_properties.memoryHeapCount;
     device_access_memory = 0;
     u64 device_initial_usage = 0;
@@ -1576,7 +1572,7 @@ void Device::CollectToolingInfo()
     {
         return;
     }
-    auto tools{physical.GetPhysicalDeviceToolProperties()};
+    std::vector<VkPhysicalDeviceToolProperties> tools{physical.GetPhysicalDeviceToolProperties()};
     for (const VkPhysicalDeviceToolProperties & tool : tools)
     {
         const std::string_view name = tool.name;
@@ -1596,7 +1592,7 @@ std::vector<VkDeviceQueueCreateInfo> Device::GetDeviceQueueCreateInfos() const
 
     for (const u32 queue_family : unique_queue_families)
     {
-        auto & ci = queue_cis.emplace_back(VkDeviceQueueCreateInfo{
+        VkDeviceQueueCreateInfo & ci = queue_cis.emplace_back(VkDeviceQueueCreateInfo{
             .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
             .pNext = nullptr,
             .flags = 0,

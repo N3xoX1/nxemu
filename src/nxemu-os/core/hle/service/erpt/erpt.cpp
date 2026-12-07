@@ -22,7 +22,7 @@ public:
             {2, nullptr, "SetInitialLaunchSettingsCompletionTime"},
             {3, nullptr, "ClearInitialLaunchSettingsCompletionTime"},
             {4, nullptr, "UpdatePowerOnTime"},
-            {5, nullptr, "UpdateAwakeTime"},
+            {5, C<&ErrorReportContext::CreateReportWithAdditionalContext>, "CreateReportWithAdditionalContext"}, // [3.0.0-11.0.1] UpdateAwakeTime
             {6, nullptr, "SubmitMultipleCategoryContext"},
             {7, nullptr, "UpdateApplicationLaunchTime"},
             {8, nullptr, "ClearApplicationLaunchTime"},
@@ -41,6 +41,12 @@ public:
     }
 
 private:
+    // Firmware 23 error applets call this before showing the error; no report is stored.
+    Result CreateReportWithAdditionalContext() {
+        LOG_WARNING(Service_SET, "(STUBBED) called");
+        R_SUCCEED();
+    }
+
     Result SubmitContext(InBuffer<BufferAttr_HipcMapAlias> context_entry,
                          InBuffer<BufferAttr_HipcMapAlias> field_list) {
         LOG_WARNING(Service_SET, "(STUBBED) called, context_entry_size={}, field_list_size={}",

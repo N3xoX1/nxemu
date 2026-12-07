@@ -48,8 +48,8 @@ inline std::optional<std::vector<ObservedReadbackRect>> PlanObservedReadback(
     std::ranges::sort(rows, [](const auto& a, const auto& b) {
         return std::pair{a.y, a.x} < std::pair{b.y, b.x};
     });
-    auto out = rows.begin();
-    for (auto it = rows.begin(); it != rows.end(); ++it) {
+    std::vector<ObservedReadbackRect>::iterator out = rows.begin();
+    for (std::vector<ObservedReadbackRect>::iterator it = rows.begin(); it != rows.end(); ++it) {
         if (out != rows.begin() && (out - 1)->y == it->y &&
             (out - 1)->height == it->height && (out - 1)->x + (out - 1)->width == it->x) {
             (out - 1)->width += it->width;
@@ -59,10 +59,10 @@ inline std::optional<std::vector<ObservedReadbackRect>> PlanObservedReadback(
     std::vector<ObservedReadbackRect> result;
     std::map<std::pair<u32, u32>, size_t> columns;
     u64 bytes{};
-    for (const auto& row : rows) {
+    for (const ObservedReadbackRect& row : rows) {
         bytes += u64{row.width} * row.height * 4;
-        const auto key = std::pair{row.x, row.width};
-        auto found = columns.find(key);
+        const std::pair<u32, u32> key = std::pair{row.x, row.width};
+        std::map<std::pair<u32, u32>, size_t>::iterator found = columns.find(key);
         if (found != columns.end() && result[found->second].y + result[found->second].height == row.y) {
             result[found->second].height += row.height;
         } else {

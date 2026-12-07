@@ -377,12 +377,11 @@ enum class ButtonNames : uint32_t
 {
     Undefined,
     Invalid,
-    // This will display the engine name instead of the button name
+    // Display the engine name instead of a button name
     Engine,
-    // This will display the button by value instead of the button name
+    // Display the button by value instead of a button name
     Value,
 
-    // Joycon button names
     ButtonLeft,
     ButtonRight,
     ButtonDown,
@@ -404,11 +403,9 @@ enum class ButtonNames : uint32_t
     TriggerZR,
     TriggerSR,
 
-    // GC button names
     TriggerZ,
     ButtonStart,
 
-    // DS4 button names
     L1,
     L2,
     L3,
@@ -424,7 +421,6 @@ enum class ButtonNames : uint32_t
     Home,
     Touch,
 
-    // Mouse buttons
     ButtonMouseWheel,
     ButtonBackward,
     ButtonForward,
@@ -578,33 +574,28 @@ struct MotionState
     ControllerMotion motion[2];
 };
 
-// Analog properties for calibration
 struct AnalogProperties 
 {
     // Anything below this value will be detected as zero
     float deadzone;
-    // Anything above this values will be detected as one
+    // Anything above this value will be detected as one
     float range;
     // Minimum value to be detected as active
     float threshold;
     // Drift correction applied to the raw data
     float offset;
-    // Invert direction of the sensor data
     bool inverted;
     // Invert the state if it's converted to a button
     bool inverted_button;
-    // Press once to activate, press again to release
     bool toggle;
 };
 
-// Single analog sensor data
 struct AnalogStatus {
     float value;
     float raw_value;
     AnalogProperties properties;
 };
 
-// Analog and digital joystick data
 struct StickStatus {
     unsigned char uuid[16];
     AnalogStatus x{};
@@ -623,10 +614,10 @@ struct SticksValues
 typedef struct {
     unsigned char uuid[16];
     bool value;
-    bool inverted;            // Invert value of the button
-    bool toggle;              // Press once to activate, press again to release
-    bool turbo;               // Spams the button when active
-    bool locked;              // Internal lock for the toggle status
+    bool inverted;
+    bool toggle;
+    bool turbo;
+    bool locked; // Internal lock for the toggle status
 } button_status_t;
 
 typedef void (CALL* ControllerEventCallback)(ControllerTriggerType type, void * user);
@@ -681,6 +672,34 @@ typedef struct AudioOutputStatus
     uint32_t sourceChannels; // the most channels the game sends, 0 when it plays nothing
     bool surroundAllowed;    // the output was set up with surround allowed, not forced to stereo
 } AudioOutputStatus;
+
+namespace HleZstd
+{
+// SVCs the loader patches in under JIT (non-NCE) for host Zstd decompression.
+// Horizon OS only uses SVC IDs 0x00..0x7F.
+constexpr uint32_t kSvcDecompressUsingDDict = 0x4E5A; // (dctx, dst, dstCap, src, srcSize, ddict)
+constexpr uint32_t kSvcDecompressMultiFrame = 0x4E5B; // (dctx, dst, dstCap, src, srcSize, dict, dictSize, ddict)
+constexpr uint32_t kSvcDecompressDCtx = 0x4E5C;       // (dctx, dst, dstCap, src, srcSize)
+constexpr uint32_t kSvcDecompressUsingDict = 0x4E5D;  // (dctx, dst, dstCap, src, srcSize, dict, dictSize)
+constexpr uint32_t kSvcDecompress = 0x4E5E;           // (dst, dstCap, src, srcSize)
+
+// Returned in x0 when the host declines the call; the guest trampoline then runs the original function.
+constexpr uint64_t kFallbackReturn = ~uint64_t{0};
+} // namespace HleZstd
+
+// source is the cheat file's owner (its mod folder); master codes are not listed.
+using CheatEntryVisitor = void (*)(uint32_t id, const char * source, const char * name, bool enabled, void * context);
+
+struct CheatFileText
+{
+    static constexpr uint32_t MaxBatchBytes = 8 * 1024 * 1024;
+
+    const char * name;
+    const char * text;
+    uint32_t size;
+    const char * source;   // mod folder that owns the file
+    const char * disabled; // names of the cheats saved as off, one per line
+};
 
 nxinterface IOperatingSystem
 {
@@ -749,10 +768,14 @@ nxinterface IOperatingSystem
     virtual void SetPatchPresentRate(uint32_t hz) = 0;
     virtual void SetPatchPageValue(uint32_t offset, uint32_t value) = 0;
     // Publish CPU writes without announcing a new GPU submission.
-    virtual void GatherGPUDirtyMemoryForReadback(ICacheInvalidator * invalidator)
-    {
-        GatherGPUDirtyMemory(invalidator);
-    }
+    virtual void GatherGPUDirtyMemoryForReadback(ICacheInvalidator * invalidator) = 0;
+    // Guest memory the process working set counts more than once (mapped at several addresses)
+    virtual uint64_t DuplicateResidentMemory() = 0;
+    virtual bool LoadCheats(uint64_t process_id, const uint8_t build_id[32],
+                            uint64_t main_address, uint64_t main_size,
+                            const CheatFileText * files, uint32_t count, bool reload) = 0;
+    virtual void VisitCheats(CheatEntryVisitor visitor, void * context) = 0;
+    virtual bool SetCheatEnabled(uint32_t id, bool enabled) = 0;
 };
 
 EXPORT IOperatingSystem * CALL CreateOperatingSystem(ISystemModules & modules);

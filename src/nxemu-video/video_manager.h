@@ -53,6 +53,9 @@ public:
     uint32_t HostSyncpointValue(uint32_t id) override;
     void HostSyncpointIncrement(uint32_t id) override;
     uint32_t HostSyncpointRegisterAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) override;
+    void SyncpointRegisterCompletionAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) override;
+    bool IsSyncpointCompleted(uint32_t fence_id, uint32_t target_value) override;
+    void SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) override;
     bool WaitHost(uint32_t syncpoint_id, uint32_t expected_value, std::stop_token stop) override;
     uint32_t ShadersBuilding() override;
     void ContinueShadersInBackground() override;

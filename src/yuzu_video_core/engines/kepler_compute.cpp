@@ -67,7 +67,7 @@ void KeplerCompute::CallMethod(u32 method, u32 method_argument, bool) {
     case KEPLER_COMPUTE_REG_INDEX(launch): {
         const GPUVAddr launch_desc_loc = regs.launch_desc_loc.Address();
 
-        for (auto& data : uploads) {
+        for (KeplerCompute::UploadInfo& data : uploads) {
             const GPUVAddr offset = data.exec_address - launch_desc_loc;
             if (offset / sizeof(u32) == LAUNCH_REG_INDEX(grid_dim_x)) {
                 const bool source_dirty =

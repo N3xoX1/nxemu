@@ -86,7 +86,7 @@ void Buffer::MakeResident(GLenum access) noexcept {
 }
 
 GLuint Buffer::View(u32 offset, u32 size, PixelFormat format) {
-    const auto it{std::ranges::find_if(views, [offset, size, format](const BufferView& view) {
+    const std::vector<BufferView>::iterator it{std::ranges::find_if(views, [offset, size, format](const BufferView& view) {
         return offset == view.offset && size == view.size && format == view.format;
     })};
     if (it != views.end()) {
@@ -116,7 +116,7 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_,
     GLint gl_max_attributes;
     glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &gl_max_attributes);
     max_attributes = static_cast<u32>(gl_max_attributes);
-    for (auto& stage_uniforms : fast_uniforms) {
+    for (std::array<OGLBuffer, VideoCommon::NUM_GRAPHICS_UNIFORM_BUFFERS>& stage_uniforms : fast_uniforms) {
         for (OGLBuffer& buffer : stage_uniforms) {
             buffer.Create();
             glNamedBufferData(buffer.handle, VideoCommon::DEFAULT_SKIP_CACHE_SIZE, nullptr,
@@ -124,7 +124,7 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_,
         }
     }
     if (use_assembly_shaders) {
-        for (auto& stage_uniforms : copy_uniforms) {
+        for (std::array<OGLBuffer, VideoCommon::NUM_GRAPHICS_UNIFORM_BUFFERS>& stage_uniforms : copy_uniforms) {
             for (OGLBuffer& buffer : stage_uniforms) {
                 buffer.Create();
                 glNamedBufferData(buffer.handle, 0x10'000, nullptr, GL_STREAM_COPY);

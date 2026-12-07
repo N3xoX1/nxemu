@@ -82,7 +82,7 @@ void WindowAdaptPass::Draw(RasterizerVulkan& rasterizer, Scheduler& scheduler, s
                           SharpeningStrength::FromLegacyRcas(VideoCore::fsr_frame_state.sharpness_stored));
     }
 
-    auto layer_it = layers.begin();
+    std::list<Layer>::iterator layer_it = layers.begin();
     for (size_t i = 0; i < layer_count; i++) {
         switch (configs[i].blending) {
         case Tegra::BlendMode::Opaque:
@@ -97,12 +97,12 @@ void WindowAdaptPass::Draw(RasterizerVulkan& rasterizer, Scheduler& scheduler, s
             break;
         }
 
-        const auto effective = layer_it->ConfigureDraw(&prepared[i].constants, &prepared[i].descriptor,
+        const PresentScaleSelection effective = layer_it->ConfigureDraw(&prepared[i].constants, &prepared[i].descriptor,
             rasterizer, *sampler, *bilinear_fallback.sampler, *area_fallback.sampler,
             requested_filter, sharpening, image_index, configs[i], layout);
         const bool sharpen_only = effective.mode != PresentScaleMode::Upscale &&
                                   sharpening != PresentSharpening::None;
-        const auto final_filter = sharpen_only
+        const ScalingFilter final_filter = sharpen_only
             ? (sharpening == PresentSharpening::Cas ? ScalingFilter::CasBilinear : ScalingFilter::Fsr)
             : effective.filter;
         FallbackPipelines* fallback = final_filter == ScalingFilter::Area ? &area_fallback

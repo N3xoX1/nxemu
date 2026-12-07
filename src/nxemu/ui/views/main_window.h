@@ -16,6 +16,7 @@
 #include "popup_menu.h"
 #include "profiles_dialog.h"
 #include "settings_context.h"
+#include <nxemu-core/settings/gpu_accuracy.h>
 #include "performance_overlay.h"
 #include "settings_page.h"
 #include "tooltip.h"
@@ -83,6 +84,10 @@ private:
         PauseOrContinue,
         Stop,
         Restart,
+        ReloadCheats,
+        EnableAllCheats,
+        DisableAllCheats,
+        ToggleCheatsButton,
         ToggleEmulationControls,
         ToggleSpeedLimit,
         SpeedLimited,
@@ -90,6 +95,7 @@ private:
         SpeedUncapped,
         ToggleStartGamesInFullscreen,
         ToggleStartGamesWithUiHidden,
+        ToggleAirplaneMode,
         ToggleFullscreen,
         ExitFullscreen,
         ToggleHideUi,
@@ -136,9 +142,12 @@ private:
         DownscaleBilinear,
         DownscaleArea,
         SelectCustomPresentation,
+        SpeedAccuracyUseSystem,
+        SpeedAccuracyAutomatic,
+        SpeedAccuracyExtreme,
+        SpeedAccuracyCustom,
         SpeedAccuracyNormal,
         SpeedAccuracyHigh,
-        ToggleFastGpuReadback,
         ToggleBackgroundReadbacks,
         ToggleSkipReadbackWait,
         SetAddOnParams,             // the add-on parameters chosen in the details panel (m_pendingAddOnParams)
@@ -149,6 +158,7 @@ private:
         ScalingFilterFirst = 940,   // one per ScalingFilter value
         AddOnFirst = 960,           // one per add-on of the selected game, to switch it
         RecentFileFirst = 1000,
+        CheatFirst = 0x10000000,
     };
 
     enum class Panel
@@ -207,6 +217,7 @@ private:
     void SaveIconSize();
     void FitWindowToCards();
     void ShowSelectMenu(Rml::Element * origin);
+    std::vector<MenuItem> CheatMenuItems(bool menuBar);
     void ShowGameMenu(Rml::Element * origin);
     void SetMenuRange(int id, int value);
     void SetDockedMode(bool docked);
@@ -221,7 +232,16 @@ private:
         const char * label;
         const char * hint;
     };
-    static const SpeedSetting kSpeedSettings[3];
+    static const SpeedSetting kSpeedSettings[2];
+
+    struct AccuracyChoice
+    {
+        Action action;
+        int32_t value;
+        const char * label;
+        const char * hint;
+    };
+    static const AccuracyChoice kAccuracyChoices[6];
     void RefreshProfiles();
     void UpdateStatusWidgets();
     void UpdateSurroundBadge();

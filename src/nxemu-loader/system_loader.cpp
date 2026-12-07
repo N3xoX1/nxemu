@@ -1,7 +1,7 @@
 #include "system_loader.h"
 #include "core/loader/nx.h"
 #include "core/file_sys/vfs/backing_read_traffic.h"
-#include <nxemu-module-spec/application_control_data.h>
+#include <nxemu-module-spec/system_loader.h>
 #include "core/core.h"
 #include "core/file_sys/card_image.h"
 #include "core/file_sys/common_funcs.h"
@@ -26,6 +26,7 @@
 #include "loader_settings.h"
 #include "loader_settings_identifiers.h"
 #include "rom_info.h"
+#include "yuzu_common/hex_util.h"
 #include <algorithm>
 #include <atomic>
 #include <mutex>
@@ -36,6 +37,9 @@
 #include <cstring>
 #include <cstdio>
 #include <filesystem>
+#include <mutex>
+#include <optional>
+#include <span>
 #include <nxemu-core/settings/identifiers.h>
 #include <yuzu_common/fs/fs.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
@@ -116,6 +120,18 @@ private:
 
 struct Systemloader::Impl
 {
+    struct CheatTarget
+    {
+        uint64_t title_id;
+        uint64_t process_id;
+        std::array<uint8_t, 32> build_id;
+        uint64_t main_address;
+        uint64_t main_size;
+    };
+    std::optional<CheatTarget> cheat_target;
+    // Taken by the loading thread and by the UI thread (reload and switches)
+    std::mutex cheat_mutex;
+
     struct PreparedRom
     {
         std::string fileName;
@@ -216,9 +232,154 @@ bool Systemloader::LoadRom(const char * fileName, uint64_t program_id, int32_t p
     return PrepareRom(fileName, program_id, program_index, previous_program_index, launch_type) && StartPreparedRom();
 }
 
+void Systemloader::SetCheatTarget(uint64_t title_id, uint64_t process_id,
+                                  const std::array<uint8_t, 32> & build_id,
+                                  uint64_t main_address, uint64_t main_size)
+{
+    {
+        std::scoped_lock lock{impl->cheat_mutex};
+        impl->cheat_target = Impl::CheatTarget{title_id, process_id, build_id, main_address, main_size};
+    }
+    LoadCheats(false);
+}
+
+bool Systemloader::ReloadCheats()
+{
+    LOG_INFO(Loader, "Reloading the cheat files");
+    return LoadCheats(true);
+}
+
+namespace
+{
+std::string CheatKeyPrefix(const std::array<uint8_t, 32> & build_id, std::string_view source)
+{
+    return Common::HexToString(std::span{build_id}.first<8>()) + "/" + std::string(source) + "/";
+}
+
+std::string CheatSourceName(const FileSys::VirtualFile & file)
+{
+    // <mod>/cheats/<build id>.txt: the mod folder names the file in the saved state
+    const FileSys::VirtualDir cheats = file->GetContainingDirectory();
+    const FileSys::VirtualDir mod = cheats != nullptr ? cheats->GetParentDirectory() : nullptr;
+    return mod != nullptr ? mod->GetName() : file->GetName();
+}
+} // namespace
+
+bool Systemloader::SetCheatEnabled(uint32_t id, bool enabled)
+{
+    std::scoped_lock lock{impl->cheat_mutex};
+    if (!impl->cheat_target)
+    {
+        return false;
+    }
+    struct Found
+    {
+        uint32_t id;
+        std::optional<std::pair<std::string, std::string>> cheat;
+    } found{id, std::nullopt};
+    impl->m_modules.OperatingSystem().VisitCheats(
+        [](uint32_t cheat_id, const char * source, const char * name, bool, void * context) {
+            Found & search = *static_cast<Found *>(context);
+            if (cheat_id == search.id)
+            {
+                search.cheat.emplace(source, name);
+            }
+        }, &found);
+    if (!found.cheat || !impl->m_modules.OperatingSystem().SetCheatEnabled(id, enabled))
+    {
+        return false;
+    }
+    LOG_INFO(Loader, "Cheat [{}] from {} switched {}", found.cheat->second, found.cheat->first, enabled ? "on" : "off");
+    const Impl::CheatTarget & target = *impl->cheat_target;
+    SetLoaderCheatDisabled(target.title_id, CheatKeyPrefix(target.build_id, found.cheat->first) + found.cheat->second, !enabled);
+    return true;
+}
+
+bool Systemloader::LoadCheats(bool reload)
+{
+    std::scoped_lock lock{impl->cheat_mutex};
+    if (!impl->cheat_target)
+    {
+        return false;
+    }
+    const Impl::CheatTarget & target = *impl->cheat_target;
+    const FileSys::PatchManager manager{target.title_id, GetFileSystemController(), GetContentProvider()};
+    const std::vector<FileSys::VirtualFile> files = manager.CollectCheatFiles(target.build_id);
+    struct CheatSource
+    {
+        std::string name;
+        std::string text;
+        std::string source;
+        std::string disabled;
+    };
+    const std::vector<std::string> * saved = nullptr;
+    if (const TitleIdStringListMap::const_iterator itr = loaderSettings.disabled_cheats.find(target.title_id);
+        itr != loaderSettings.disabled_cheats.end())
+    {
+        saved = &itr->second;
+    }
+    std::vector<CheatSource> sources;
+    size_t remaining = CheatFileText::MaxBatchBytes;
+    for (const FileSys::VirtualFile & file : files)
+    {
+        const size_t size = file->GetSize();
+        if (size == 0)
+        {
+            continue;
+        }
+        if (size > remaining)
+        {
+            LOG_WARNING(Loader, "Oversized cheat file {}", file->GetFullPath());
+            if (reload)
+            {
+                return false;
+            }
+            continue;
+        }
+        std::string text(size, '\0');
+        if (file->Read(reinterpret_cast<u8 *>(text.data()), size) != size)
+        {
+            LOG_WARNING(Loader, "Could not read cheat file {}", file->GetFullPath());
+            if (reload)
+            {
+                return false;
+            }
+            continue;
+        }
+        remaining -= size;
+        std::string source = CheatSourceName(file);
+        std::string disabled;
+        if (saved != nullptr)
+        {
+            const std::string prefix = CheatKeyPrefix(target.build_id, source);
+            for (const std::string & key : *saved)
+            {
+                if (key.size() > prefix.size() && key.starts_with(prefix))
+                {
+                    disabled.append(key, prefix.size()).push_back('\n');
+                }
+            }
+        }
+        sources.push_back({file->GetFullPath(), std::move(text), std::move(source), std::move(disabled)});
+    }
+    std::vector<CheatFileText> texts;
+    texts.reserve(sources.size());
+    for (const CheatSource & source : sources)
+    {
+        texts.push_back({source.name.c_str(), source.text.data(), static_cast<uint32_t>(source.text.size()),
+                         source.source.c_str(), source.disabled.c_str()});
+    }
+    return impl->m_modules.OperatingSystem().LoadCheats(target.process_id, target.build_id.data(),
+        target.main_address, target.main_size, texts.data(), static_cast<uint32_t>(texts.size()), reload);
+}
+
 bool Systemloader::PrepareRom(const char * fileName, uint64_t program_id, int32_t program_index, int32_t previous_program_index, ApplicationLaunchType launch_type)
 {
     impl->m_preparedRom.reset();
+    {
+        std::scoped_lock lock{impl->cheat_mutex};
+        impl->cheat_target.reset();
+    }
     g_settings->SetInt(NXCoreSetting::GameLoadResult, (int32_t)LoaderResultStatus::ErrorNotInitialized);
     if (fileName == nullptr || fileName[0] == '\0')
     {
@@ -670,6 +831,39 @@ IFileSysNACP * Systemloader::GetPMControlMetadata(uint64_t programID)
     return metadata.first.release();
 }
 
+namespace {
+
+// A null, zero-sized buffer queries the size. Other calls copy the complete payload.
+// The reader must report the number of bytes actually read, never its requested size.
+template <typename IconReader>
+LoaderResultStatus ReadApplicationControlData(std::span<const uint8_t> nacp, uint64_t icon_size,
+                                              IconReader&& read_icon, uint8_t* buffer, uint32_t buffer_size,
+                                              uint32_t& actual_size) {
+    actual_size = 0;
+    if (nacp.size() != ApplicationControlData::NacpSize) {
+        return LoaderResultStatus::ErrorNoControl;
+    }
+    if (icon_size > ApplicationControlData::MaxIconSize) {
+        return LoaderResultStatus::ErrorNoIcon;
+    }
+    const uint32_t size = ApplicationControlData::NacpSize + static_cast<uint32_t>(icon_size);
+    if (buffer == nullptr && buffer_size == 0) {
+        actual_size = size;
+        return LoaderResultStatus::Success;
+    }
+    if (buffer == nullptr || buffer_size < size) {
+        return LoaderResultStatus::ErrorBufferTooSmall;
+    }
+    if (icon_size != 0 && read_icon(buffer + ApplicationControlData::NacpSize, icon_size) != icon_size) {
+        return LoaderResultStatus::ErrorNoIcon;
+    }
+    std::memcpy(buffer, nacp.data(), ApplicationControlData::NacpSize);
+    actual_size = size;
+    return LoaderResultStatus::Success;
+}
+
+} // namespace
+
 LoaderResultStatus Systemloader::GetPMControlData(uint64_t program_id, uint8_t * buffer,
                                                  uint32_t buffer_size, uint32_t & actual_size)
 {
@@ -680,7 +874,7 @@ LoaderResultStatus Systemloader::GetPMControlData(uint64_t program_id, uint8_t *
             impl->m_appLoader->ReadControlData(nacp)!=LoaderResultStatus::Success) return LoaderResultStatus::ErrorNoControl;
         uint32_t icon_size=0;
         impl->m_appLoader->ReadIcon(nullptr,&icon_size);
-        return ApplicationControlData::Read(nacp.GetRawBytes(),icon_size,
+        return ReadApplicationControlData(nacp.GetRawBytes(),icon_size,
             [&](uint8_t* output,uint64_t size) { uint32_t capacity=static_cast<uint32_t>(size); return impl->m_appLoader->ReadIcon(output,&capacity)==LoaderResultStatus::Success ? uint64_t(capacity) : uint64_t(0); },
             buffer,buffer_size,actual_size);
     }
@@ -693,7 +887,7 @@ LoaderResultStatus Systemloader::GetPMControlData(uint64_t program_id, uint8_t *
     static_assert(sizeof(FileSys::RawNACP) == ApplicationControlData::NacpSize);
     const auto nacp = metadata.first->GetRawBytes();
     const auto & icon = metadata.second;
-    return ApplicationControlData::Read(nacp, icon != nullptr ? icon->GetSize() : 0,
+    return ReadApplicationControlData(nacp, icon != nullptr ? icon->GetSize() : 0,
         [&icon](uint8_t * destination, uint64_t size) {
             return icon->Read(destination, static_cast<size_t>(size), 0);
         }, buffer, buffer_size, actual_size);

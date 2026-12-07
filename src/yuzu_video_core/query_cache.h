@@ -134,11 +134,11 @@ public:
         const u64 addr_end = addr + size;
         const u64 page_end = addr_end >> YUZU_PAGEBITS;
         for (u64 page = addr >> YUZU_PAGEBITS; page <= page_end; ++page) {
-            const auto it = cached_queries.find(page);
+            const typename CachedQueries::iterator it = cached_queries.find(page);
             if (it == std::end(cached_queries)) {
                 continue;
             }
-            for (const auto& query : it->second) {
+            for (const CachedQuery& query : it->second) {
                 const u64 cache_begin = query.GetCpuAddr();
                 if (cache_begin < addr_end && addr < cache_begin + query.SizeInBytes()) {
                     return true;
@@ -167,10 +167,10 @@ public:
             query = Register(type, *cpu_addr, host_ptr, timestamp.has_value());
         }
 
-        auto result = query->BindCounter(Stream(type).Current(), timestamp);
+        std::optional<u64> result = query->BindCounter(Stream(type).Current(), timestamp);
         if (result) {
-            auto async_job_id = query->GetAsyncJob();
-            auto& async_job = slot_async_jobs[async_job_id];
+            AsyncJobId async_job_id = query->GetAsyncJob();
+            AsyncJob& async_job = slot_async_jobs[async_job_id];
             async_job.collected = true;
             async_job.value = *result;
             query->SetAsyncJob(NULL_ASYNC_JOB_ID);
@@ -181,7 +181,7 @@ public:
     /// Enables all available GPU counters
     void EnableCounters() {
         std::unique_lock lock{mutex};
-        for (auto& stream : streams) {
+        for (CounterStream& stream : streams) {
             stream.Enable();
         }
     }
@@ -195,7 +195,7 @@ public:
     /// Disable all active streams. Expected to be called at the end of a command buffer.
     void DisableStreams() {
         std::unique_lock lock{mutex};
-        for (auto& stream : streams) {
+        for (CounterStream& stream : streams) {
             stream.Disable();
         }
     }
@@ -248,7 +248,7 @@ public:
         if (committed_flushes.empty()) {
             return;
         }
-        auto& flush_list = committed_flushes.front();
+        std::shared_ptr<std::vector<AsyncJobId>>& flush_list = committed_flushes.front();
         if (!flush_list) {
             committed_flushes.pop_front();
             return;
@@ -282,17 +282,17 @@ private:
 
         const u64 page_end = addr_end >> YUZU_PAGEBITS;
         for (u64 page = addr_begin >> YUZU_PAGEBITS; page <= page_end; ++page) {
-            const auto& it = cached_queries.find(page);
+            const typename CachedQueries::iterator& it = cached_queries.find(page);
             if (it == std::end(cached_queries)) {
                 continue;
             }
-            auto& contents = it->second;
-            for (auto& query : contents) {
+            std::vector<CachedQuery>& contents = it->second;
+            for (CachedQuery& query : contents) {
                 if (!in_range(query)) {
                     continue;
                 }
                 AsyncJobId async_job_id = query.GetAsyncJob();
-                auto flush_result = query.Flush(async);
+                u64 flush_result = query.Flush(async);
                 if (async_job_id == NULL_ASYNC_JOB_ID) {
                     ASSERT_MSG(false, "This should not be reachable at all");
                     continue;
@@ -316,12 +316,12 @@ private:
     /// Tries to a get a cached query. Returns nullptr on failure.
     CachedQuery* TryGet(VAddr addr) {
         const u64 page = static_cast<u64>(addr) >> YUZU_PAGEBITS;
-        const auto it = cached_queries.find(page);
+        const typename CachedQueries::iterator it = cached_queries.find(page);
         if (it == std::end(cached_queries)) {
             return nullptr;
         }
-        auto& contents = it->second;
-        const auto found = std::find_if(std::begin(contents), std::end(contents),
+        std::vector<CachedQuery>& contents = it->second;
+        const typename std::vector<CachedQuery>::iterator found = std::find_if(std::begin(contents), std::end(contents),
                                         [addr](auto& query) { return query.GetCpuAddr() == addr; });
         return found != std::end(contents) ? &*found : nullptr;
     }
@@ -375,7 +375,8 @@ private:
 
     mutable std::recursive_mutex mutex;
 
-    std::unordered_map<u64, std::vector<CachedQuery>> cached_queries;
+    using CachedQueries = std::unordered_map<u64, std::vector<CachedQuery>>;
+    CachedQueries cached_queries;
 
     std::array<CounterStream, VideoCore::NumQueryTypes> streams;
 

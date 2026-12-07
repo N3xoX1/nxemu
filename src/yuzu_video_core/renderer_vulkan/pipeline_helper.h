@@ -71,7 +71,7 @@ constexpr u32 LARGE_IMAGE_ARRAY_SIZE = 64;
 template <typename StageInfo>
 inline u32 NumCombinedSamplers(const StageInfo& info) {
     u32 num{};
-    for (const auto& desc : info.texture_descriptors) {
+    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
         num += desc.is_direct ? 0U : desc.count;
     }
     return num;
@@ -80,7 +80,7 @@ inline u32 NumCombinedSamplers(const StageInfo& info) {
 /// Number of combined samplers bound in descriptor set 1 instead of set 0
 inline u32 NumTableSetCombinedSamplers(const Shader::Info& info) {
     u32 num{};
-    for (const auto& desc : info.texture_descriptors) {
+    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
         num += desc.in_table_set ? desc.count : 0U;
     }
     return num;
@@ -138,13 +138,13 @@ public:
         // Push descriptors retain the ordinary limits even when set 1 uses
         // MoltenVK argument buffers with the larger update-after-bind limits.
         if (use_push_descriptor && device->UsesUpdateAfterBindDescriptorSets()) {
-            if (const auto* violation = DescriptorLimitViolation(
+            if (const char* violation = DescriptorLimitViolation(
                     device->DescriptorLimits(), std::span{bindings.data(), bindings.size()},
                     color_attachments)) {
                 throw Shader::NotImplementedException("{}", violation);
             }
         }
-        if (const auto* violation = DescriptorLimitViolation(
+        if (const char* violation = DescriptorLimitViolation(
                 (use_push_descriptor && table_bindings.empty())
                     ? device->DescriptorLimits() : device->DescriptorSetLimits(),
                 std::span{all_bindings.data(), all_bindings.size()}, color_attachments)) {
@@ -187,7 +187,7 @@ public:
                                                 VkPipelineLayout pipeline_layout,
                                                 bool use_push_descriptor,
                                                 bool exclude_large_images = false) const {
-        auto template_entries = entries;
+        boost::container::small_vector<VkDescriptorUpdateTemplateEntry, 32> template_entries = entries;
         if (exclude_large_images) {
             template_entries.erase(
                 std::remove_if(template_entries.begin(), template_entries.end(), IsLargeImageArray),
@@ -253,7 +253,7 @@ public:
             texel_buffer_views);
         Add(VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, stage, info.image_buffer_descriptors,
             texel_buffer_views);
-        for (const auto& desc : info.texture_descriptors) {
+        for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
             if (desc.is_direct) {
                 AddTable(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, stage, desc.count);
             } else if (desc.in_table_set) {
@@ -391,7 +391,7 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
     views += num_texture_buffers;
     views += num_image_buffers;
     const bool rescaling_active = videoSettings.resolution_info.active;
-    for (const auto& desc : info.texture_descriptors) {
+    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
         bool is_rescaled{};
         if (desc.is_direct) {
             if (cached_table_scales) {
@@ -465,7 +465,7 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
         // SPIR-V allocates one scaling bit per descriptor, including array descriptors.
         rescaling.PushTexture(is_rescaled);
     }
-    for (const auto& desc : info.image_descriptors) {
+    for (const Shader::ImageDescriptor& desc : info.image_descriptors) {
         bool is_rescaled{};
         for (u32 index = 0; index < desc.count; ++index) {
             ImageView& image_view{texture_cache.GetImageView((views++)->id)};

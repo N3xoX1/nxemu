@@ -10,7 +10,7 @@
 
 namespace
 {
-constexpr auto kSaveInterval = std::chrono::minutes(1);
+constexpr std::chrono::minutes kSaveInterval(1);
 constexpr uintmax_t kMaxFileBytes = 8 * 1024 * 1024;
 
 int64_t Now()
@@ -33,10 +33,10 @@ PlayTimeRecords::~PlayTimeRecords()
 void PlayTimeRecords::SetPlaying(uint64_t programId)
 {
     std::lock_guard lock(m_mutex);
-    const auto now = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
     if (m_playing != 0)
     {
-        const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - m_since);
+        const std::chrono::seconds elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - m_since);
         if (elapsed.count() > 0)
         {
             Record & record = m_records[m_playing];
@@ -66,7 +66,7 @@ void PlayTimeRecords::SetPlaying(uint64_t programId)
 PlayTimeRecords::Record PlayTimeRecords::Of(uint64_t programId) const
 {
     std::lock_guard lock(m_mutex);
-    const auto record = m_records.find(programId);
+    const RecordMap::const_iterator record = m_records.find(programId);
     return record != m_records.end() ? record->second : Record();
 }
 
@@ -124,8 +124,10 @@ void PlayTimeRecords::Save()
         return;
     }
     JsonValue games(JsonValueType::Array);
-    for (const auto & [programId, record] : m_records)
+    for (const RecordMap::value_type & entry : m_records)
     {
+        const uint64_t programId = entry.first;
+        const Record & record = entry.second;
         JsonValue item(JsonValueType::Object);
         item["application"] = std::string(stdstr_f("%016llX", static_cast<unsigned long long>(programId)));
         item["seconds"] = static_cast<int64_t>(record.seconds);

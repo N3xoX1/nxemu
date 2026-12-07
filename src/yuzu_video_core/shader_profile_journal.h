@@ -38,7 +38,7 @@ struct DigestHash {
     size_t operator()(const Digest& digest) const noexcept { return digest.low; }
 };
 inline Digest EntryDigest(const Entry& entry) noexcept {
-    const auto hash = Common::CityHash128(reinterpret_cast<const char*>(entry.data()), sizeof(entry));
+    const u128 hash = Common::CityHash128(reinterpret_cast<const char*>(entry.data()), sizeof(entry));
     return {hash[0], hash[1]};
 }
 // Each frame holds one written batch: u32 entry count, u32 stored size, the
@@ -70,11 +70,11 @@ public:
     FirstUseIndex(const FirstUseIndex&)=delete;
     FirstUseIndex& operator=(const FirstUseIndex&)=delete;
     bool Insert(const Entry& entry,size_t hash) {
-        const auto found=heads.find(hash);
+        const std::unordered_map<size_t,size_t>::iterator found=heads.find(hash);
         const size_t previous=found==heads.end()?End:found->second;
-        for(auto i=previous;i!=End;i=next[i])
+        for(size_t i=previous;i!=End;i=next[i])
             if(entries[i]==entry)return false;
-        const auto index=entries.size();
+        const size_t index=entries.size();
         entries.push_back(entry);
         try {
             next.push_back(previous);
@@ -100,8 +100,8 @@ inline std::string EncodeBatch(std::span<const Entry> entries)
 {
     std::string raw;
     raw.reserve(entries.size() * EntryBytes);
-    for (const auto& entry : entries) PutEntry(raw, entry);
-    const auto packed = PackFrame(raw);
+    for (const Entry& entry : entries) PutEntry(raw, entry);
+    const std::string packed = PackFrame(raw);
     const std::string_view stored = packed.empty() ? std::string_view(raw) : std::string_view(packed);
     std::string frame;
     frame.reserve(BatchHeader + stored.size() + BatchDigest);
@@ -109,7 +109,7 @@ inline std::string EncodeBatch(std::span<const Entry> entries)
         for (unsigned shift = 0; shift != 32; shift += 8)
             frame.push_back(static_cast<char>(value >> shift));
     frame += stored;
-    const auto digest = ResourceDigest(frame);
+    const std::array<unsigned char, SHA256::DIGEST_SIZE> digest = ResourceDigest(frame);
     frame.append(reinterpret_cast<const char*>(digest.data()), digest.size());
     return frame;
 }
@@ -126,7 +126,7 @@ ScanResult Scan(const std::filesystem::path & path, Visit && visit)
 {
     ScanResult result;
     if (!std::filesystem::exists(path)) return result;
-    const auto size = std::filesystem::file_size(path);
+    const uintmax_t size = std::filesystem::file_size(path);
     if (size > Magic.size() + MaxEntries * (BatchHeader + EntryBytes + BatchDigest))
         throw std::runtime_error("Guest recipe journal exceeds limit");
     std::ifstream in(path, std::ios::binary);
@@ -168,9 +168,9 @@ ScanResult Scan(const std::filesystem::path & path, Visit && visit)
             stored > size - result.valid_bytes - BatchHeader - BatchDigest) break;
         frame.resize(BatchHeader + stored + BatchDigest);
         if (!in.read(frame.data() + BatchHeader, stored + BatchDigest)) throw std::runtime_error("Cannot read guest recipe journal");
-        const auto digest = ResourceDigest(std::string_view(frame).substr(0, BatchHeader + stored));
+        const std::array<unsigned char, SHA256::DIGEST_SIZE> digest = ResourceDigest(std::string_view(frame).substr(0, BatchHeader + stored));
         if (!std::equal(digest.begin(), digest.end(), reinterpret_cast<const unsigned char*>(frame.data()) + BatchHeader + stored)) break;
-        const auto bytes = std::string_view(frame).substr(BatchHeader, stored);
+        const std::string_view bytes = std::string_view(frame).substr(BatchHeader, stored);
         if (stored == count * EntryBytes) raw.assign(bytes);
         else if (!UnpackFrame(bytes, count * EntryBytes, raw) || raw.size() != count * EntryBytes) break;
         // Bound the work of a journal whose frames all repeat the same entries.
@@ -187,7 +187,7 @@ inline Contents Read(const std::filesystem::path & path)
     Contents result;
     Detail::FirstUseIndex seen(result.entries);
     // Deduplicate exactly; keep chronological order of the first frame.
-    const auto scanned = Scan(path, [&](const Entry & entry) { seen.Insert(entry, EntryHash{}(entry)); });
+    const ScanResult scanned = Scan(path, [&](const Entry & entry) { seen.Insert(entry, EntryHash{}(entry)); });
     result.valid_bytes = scanned.valid_bytes;
     result.incomplete_tail = scanned.incomplete_tail;
     return result;
@@ -201,11 +201,11 @@ inline void AppendBatch(const std::filesystem::path& path, std::span<const Entry
                         WriteMetrics* metrics = nullptr)
 {
     if (entries.empty()) return;
-    const auto started = metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    const std::chrono::steady_clock::time_point started = metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     std::error_code error;
-    const auto existing = std::filesystem::file_size(path, error);
+    const uintmax_t existing = std::filesystem::file_size(path, error);
     const bool fresh = error || existing == 0;
-    const auto encode_start = metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    const std::chrono::steady_clock::time_point encode_start = metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     std::string bytes = fresh ? std::string(Magic) : std::string{};
     bytes += EncodeBatch(entries);
     const u64 encoding_ns = metrics ? std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-encode_start).count() : 0;
@@ -214,7 +214,7 @@ inline void AppendBatch(const std::filesystem::path& path, std::span<const Entry
     out.flush(); out.close();
     if (!out) throw std::runtime_error("Cannot append guest recipe journal");
     if (metrics) {
-        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();
+        const std::chrono::nanoseconds::rep elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();
         metrics->frames += entries.size(); ++metrics->batches;
         metrics->bytes += bytes.size();
         metrics->encoding_ns += encoding_ns;

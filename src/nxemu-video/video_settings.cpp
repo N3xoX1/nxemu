@@ -10,7 +10,7 @@
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/module_setting_table.h>
 #include <nxemu-module-spec/base.h>
-#include <nxemu-module-spec/fsr_sharpness.h>
+#include <nxemu-core/video/fsr_sharpness.h>
 #include <yuzu_common/yuzu_assert.h>
 #include <yuzu_video_core/default_presentation_profile.h>
 
@@ -21,7 +21,6 @@ VideoSettings videoSettings{};
 namespace
 {
 // Configuration storage stays on the settings thread; the GPU reads these snapshots.
-std::atomic<int32_t> runtime_dma_accuracy{0};
 std::atomic<bool> runtime_gpu_command_synchronization{false};
 std::atomic<bool> runtime_split_gpu_thread{true};
 std::atomic<bool> runtime_strict_compute_ordering{false};
@@ -36,48 +35,63 @@ constexpr RendererBackend DefaultRendererBackend = RendererBackend::Metal;
 constexpr RendererBackend DefaultRendererBackend = RendererBackend::Vulkan;
 #endif
 std::atomic<RendererBackend> runtime_renderer_backend{DefaultRendererBackend};
-std::atomic<bool> runtime_fast_gpu_readback{true};
 std::atomic<bool> runtime_fsr_legacy{false};
+
+struct GpuBehavior
+{
+    const char * id;
+    const char * name;
+    bool VideoSettings::* active;
+};
+
+constexpr GpuBehavior gpu_behaviors[] = {
+    {NXCoreSetting::GpuCheckModifiedTextures, "check_modified_textures", &VideoSettings::check_modified_textures},
+    {NXCoreSetting::GpuWaitForAsyncFlush, "wait_for_async_flush", &VideoSettings::wait_for_async_flush},
+    {NXCoreSetting::GpuPreciseOcclusionQueries, "precise_occlusion_queries", &VideoSettings::precise_occlusion_queries},
+    {NXCoreSetting::GpuAccurateConditionalRendering, "accurate_conditional_rendering", &VideoSettings::accurate_conditional_rendering},
+    {NXCoreSetting::GpuResumeQueryCounters, "resume_query_counters", &VideoSettings::resume_query_counters},
+    {NXCoreSetting::GpuUseCalculatedIndexBounds, "use_calculated_index_bounds", &VideoSettings::use_calculated_index_bounds},
+    {NXCoreSetting::GpuSafeDmaReads, "safe_dma_reads", &VideoSettings::safe_dma_reads},
+    {NXCoreSetting::GpuExactReadback, "exact_readback", &VideoSettings::exact_gpu_readback},
+    {NXCoreSetting::GpuFencesWaitForGpuThread, "fences_wait_for_gpu_thread", &VideoSettings::fences_wait_for_gpu_thread},
+};
+
+void LoadGpuBehaviors()
+{
+    for (const GpuBehavior & behavior : gpu_behaviors)
+    {
+        videoSettings.*behavior.active = g_settings->GetBool(behavior.id);
+    }
+    videoSettings.dma_accuracy = static_cast<DmaAccuracy>(g_settings->GetInt(NXCoreSetting::GpuDmaAccuracy));
+}
+
+void GpuBehaviorChanged(const char * /*setting*/, void * /*userData*/)
+{
+    LoadGpuBehaviors();
+}
+
 }
 
 namespace Settings
 {
 
+std::string DescribeGpuAccuracy()
+{
+    std::string result;
+    for (const GpuBehavior & behavior : gpu_behaviors)
+    {
+        result += behavior.name;
+        result += videoSettings.*behavior.active ? "=on " : "=off ";
+    }
+    constexpr const char * DmaAccuracyNames[] = {"default", "unsafe", "safe"};
+    result += "dma_accuracy=";
+    result += DmaAccuracyNames[static_cast<int32_t>(videoSettings.dma_accuracy)];
+    return result;
+}
+
 bool IsLegacyFsrEnabled()
 {
     return runtime_fsr_legacy.load(std::memory_order_relaxed);
-}
-
-void UpdateGPUAccuracy()
-{
-    videoSettings.current_gpu_accuracy = videoSettings.gpu_accuracy;
-}
-
-bool IsGPULevelExtreme()
-{
-    return videoSettings.current_gpu_accuracy == GpuAccuracy::Extreme;
-}
-
-bool IsGPULevelHigh()
-{
-    return videoSettings.current_gpu_accuracy == GpuAccuracy::Extreme ||
-           videoSettings.current_gpu_accuracy == GpuAccuracy::High;
-}
-
-bool IsDMALevelDefault()
-{
-    return runtime_dma_accuracy.load(std::memory_order_relaxed) == 0;
-}
-
-bool IsDMALevelSafe()
-{
-    return runtime_dma_accuracy.load(std::memory_order_relaxed) == 2;
-}
-
-bool UseSafeDMAReads()
-{
-    const int32_t accuracy = runtime_dma_accuracy.load(std::memory_order_relaxed);
-    return accuracy == 0 ? IsGPULevelHigh() : accuracy == 2;
 }
 
 bool IsGpuCommandSynchronizationEnabled()
@@ -102,8 +116,7 @@ bool IsUntrackedStoreReadbackSkipped()
 
 bool IsGpuReadbackExact()
 {
-    return IsGPULevelExtreme() ||
-           (IsGPULevelHigh() && !runtime_fast_gpu_readback.load(std::memory_order_relaxed));
+    return videoSettings.exact_gpu_readback;
 }
 
 bool IsReadbackWaitSkipped()
@@ -184,8 +197,8 @@ void TranslateResolutionInfo(ResolutionSetup setup, ResolutionScalingInfo & info
 
 void UpdateRescalingInfo()
 {
-    const auto setup = videoSettings.resolution_setup;
-    auto & info = videoSettings.resolution_info;
+    const ResolutionSetup setup = videoSettings.resolution_setup;
+    Settings::ResolutionScalingInfo & info = videoSettings.resolution_info;
     TranslateResolutionInfo(setup, info);
 
     g_settings->SetDefaultFloat(NXVideoSetting::ResolutionUpFactor, 1.0f);
@@ -211,7 +224,6 @@ enum class SettingType
     ResolutionSetup,
     ScalingFilter,
     AntiAliasing,
-    GpuAccuracy,
     AnisotropyMode,
     AstcRecompression,
     VramUsageMode,
@@ -233,7 +245,6 @@ public:
     VideoSetting(const char * id, const char * section, const char * key, ResolutionSetup * val, ResolutionSetup defaultValue, bool debugSetting = false);
     VideoSetting(const char * id, const char * section, const char * key, ScalingFilter * val, ScalingFilter defaultValue, bool debugSetting = false);
     VideoSetting(const char * id, const char * section, const char * key, AntiAliasing * val, AntiAliasing defaultValue, bool debugSetting = false);
-    VideoSetting(const char * id, const char * section, const char * key, GpuAccuracy * val, GpuAccuracy defaultValue, bool debugSetting = false);
     VideoSetting(const char * id, const char * section, const char * key, AnisotropyMode * val, AnisotropyMode defaultValue, bool debugSetting = false);
     VideoSetting(const char * id, const char * section, const char * key, AstcRecompression * val, AstcRecompression defaultValue, bool debugSetting = false);
     VideoSetting(const char * id, const char * section, const char * key, VramUsageMode * val, VramUsageMode defaultValue, bool debugSetting = false);
@@ -246,7 +257,6 @@ public:
     VideoSetting(const char * id, const char * section, const char * key, ResolutionSetup * val, const char * fallbackId);
     VideoSetting(const char * id, const char * section, const char * key, ScalingFilter * val, const char * fallbackId);
     VideoSetting(const char * id, const char * section, const char * key, AntiAliasing * val, const char * fallbackId);
-    VideoSetting(const char * id, const char * section, const char * key, GpuAccuracy * val, const char * fallbackId);
     VideoSetting(const char * id, const char * section, const char * key, AnisotropyMode * val, const char * fallbackId);
     VideoSetting(const char * id, const char * section, const char * key, AstcRecompression * val, const char * fallbackId);
     VideoSetting(const char * id, const char * section, const char * key, VramUsageMode * val, const char * fallbackId);
@@ -274,7 +284,6 @@ public:
         ResolutionSetup resolutionSetup;
         ScalingFilter scalingFilter;
         AntiAliasing antiAliasing;
-        GpuAccuracy gpuAccuracy;
         AnisotropyMode anisotropyMode;
         AstcRecompression astcRecompression;
         VramUsageMode vramUsageMode;
@@ -293,7 +302,6 @@ public:
         ResolutionSetup * resolutionSetup;
         ScalingFilter * scalingFilter;
         AntiAliasing * antiAliasing;
-        GpuAccuracy * gpuAccuracy;
         AnisotropyMode * anisotropyMode;
         AstcRecompression * astcRecompression;
         VramUsageMode * vramUsageMode;
@@ -311,7 +319,6 @@ static VideoSetting settings[] = {
     {NXVideoSetting::SystemAstcDecodeMode, "video", "astc_decode_mode", &videoSettings.global_accelerate_astc, AstcDecodeMode::Gpu},
     {NXVideoSetting::SystemEnableAsynchronousPresentation, "video", "async_presentation", &videoSettings.global_async_presentation, true, true},
     {NXVideoSetting::SystemEnableReactiveFlushing, "video", "use_reactive_flushing", &videoSettings.global_use_reactive_flushing, false},
-    {NXVideoSetting::SystemAccuracyLevel, "video", "accuracy_level", &videoSettings.global_gpu_accuracy, GpuAccuracy::Normal},
     {NXVideoSetting::SystemAnisotropicFiltering, "video", "anisotropic_filtering", &videoSettings.global_max_anisotropy, AnisotropyMode::Default},
     {NXVideoSetting::SystemFastShaderMath, "video", "fast_shader_math", &videoSettings.global_fast_shader_math, true},
     {NXVideoSetting::SystemSkipConditionalRenderWait, "video", "skip_conditional_render_wait", &videoSettings.global_skip_conditional_render_wait, true},
@@ -319,19 +326,16 @@ static VideoSetting settings[] = {
     {NXVideoSetting::SystemAstcDecodeMode, "video", "astc_decode_mode", &videoSettings.global_accelerate_astc, AstcDecodeMode::Gpu},
     {NXVideoSetting::SystemEnableAsynchronousPresentation, "video", "async_presentation", &videoSettings.global_async_presentation, true, true},
     {NXVideoSetting::SystemEnableReactiveFlushing, "video", "use_reactive_flushing", &videoSettings.global_use_reactive_flushing, true, true},
-    {NXVideoSetting::SystemAccuracyLevel, "video", "accuracy_level", &videoSettings.global_gpu_accuracy, GpuAccuracy::High},
     {NXVideoSetting::SystemAnisotropicFiltering, "video", "anisotropic_filtering", &videoSettings.global_max_anisotropy, AnisotropyMode::Automatic},
     {NXVideoSetting::SystemFastShaderMath, "video", "fast_shader_math", &videoSettings.global_fast_shader_math, false},
     {NXVideoSetting::SystemSkipConditionalRenderWait, "video", "skip_conditional_render_wait", &videoSettings.global_skip_conditional_render_wait, false},
 #endif
-    {NXVideoSetting::SystemDMAAccuracy, "video", "dma_accuracy", &videoSettings.global_dma_accuracy, 0, 0, 2, true},
     {NXVideoSetting::SystemGpuCommandSynchronization, "video", "gpu_command_synchronization", &videoSettings.global_gpu_command_synchronization, false, true},
     {NXVideoSetting::SystemSplitGpuThread, "video", "split_gpu_thread", &videoSettings.global_split_gpu_thread, true, true},
     {NXVideoSetting::SystemStrictComputeOrdering, "video", "strict_compute_ordering", &videoSettings.global_strict_compute_ordering, false, true},
     {NXVideoSetting::SystemSkipUntrackedStoreReadback, "video", "skip_untracked_store_readback", &videoSettings.global_skip_untracked_store_readback, false},
     {NXVideoSetting::SystemBackgroundGpuReadbacks, "video", "background_gpu_readbacks", &videoSettings.global_background_gpu_readbacks, true},
     {NXVideoSetting::SystemSkipReadbackWait, "video", "skip_readback_wait", &videoSettings.global_skip_readback_wait, kDefaultSkipReadbackWait},
-    {NXVideoSetting::SystemFastGpuReadback, "video", "fast_gpu_readback", &videoSettings.global_fast_gpu_readback, true},
     {NXVideoSetting::SystemVSyncMode, "video", "vsync_mode", &videoSettings.global_vsync_mode, VSyncMode::Fifo},
     {NXVideoSetting::SystemNvdecEmulation, "video", "nvdec_emulation", &videoSettings.global_nvdec_emulation, NvdecEmulation::Gpu, true},
 #ifdef _WIN32
@@ -361,16 +365,13 @@ static VideoSetting settings[] = {
     {NXVideoSetting::GameAstcDecodeMode, "video", "astc_decode_mode", &videoSettings.accelerate_astc, NXVideoSetting::SystemAstcDecodeMode},
     {NXVideoSetting::GameEnableAsynchronousPresentation, "video", "async_presentation", &videoSettings.async_presentation, NXVideoSetting::SystemEnableAsynchronousPresentation},
     {NXVideoSetting::GameEnableReactiveFlushing, "video", "use_reactive_flushing", &videoSettings.use_reactive_flushing, NXVideoSetting::SystemEnableReactiveFlushing},
-    {NXVideoSetting::GameAccuracyLevel, "video", "accuracy_level", &videoSettings.gpu_accuracy, NXVideoSetting::SystemAccuracyLevel},
     {NXVideoSetting::GameAnisotropicFiltering, "video", "anisotropic_filtering", &videoSettings.max_anisotropy, NXVideoSetting::SystemAnisotropicFiltering},
-    {NXVideoSetting::GameDMAAccuracy, "video", "dma_accuracy", &videoSettings.dma_accuracy, NXVideoSetting::SystemDMAAccuracy},
     {NXVideoSetting::GameGpuCommandSynchronization, "video", "gpu_command_synchronization", &videoSettings.gpu_command_synchronization, NXVideoSetting::SystemGpuCommandSynchronization},
     {NXVideoSetting::GameSplitGpuThread, "video", "split_gpu_thread", &videoSettings.split_gpu_thread, NXVideoSetting::SystemSplitGpuThread},
     {NXVideoSetting::GameStrictComputeOrdering, "video", "strict_compute_ordering", &videoSettings.strict_compute_ordering, NXVideoSetting::SystemStrictComputeOrdering},
     {NXVideoSetting::GameSkipUntrackedStoreReadback, "video", "skip_untracked_store_readback", &videoSettings.skip_untracked_store_readback, NXVideoSetting::SystemSkipUntrackedStoreReadback},
     {NXVideoSetting::GameBackgroundGpuReadbacks, "video", "background_gpu_readbacks", &videoSettings.background_gpu_readbacks, NXVideoSetting::SystemBackgroundGpuReadbacks},
     {NXVideoSetting::GameSkipReadbackWait, "video", "skip_readback_wait", &videoSettings.skip_readback_wait, NXVideoSetting::SystemSkipReadbackWait},
-    {NXVideoSetting::GameFastGpuReadback, "video", "fast_gpu_readback", &videoSettings.fast_gpu_readback, NXVideoSetting::SystemFastGpuReadback},
     {NXVideoSetting::GameVSyncMode, "video", "vsync_mode", &videoSettings.vsync_mode, NXVideoSetting::SystemVSyncMode},
     {NXVideoSetting::GameNvdecEmulation, "video", "nvdec_emulation", &videoSettings.nvdec_emulation, NXVideoSetting::SystemNvdecEmulation},
     {NXVideoSetting::GameAspectRatio, "video", "aspect_ratio", &videoSettings.aspect_ratio, NXVideoSetting::SystemAspectRatio},
@@ -475,9 +476,6 @@ void LoadStoreSetting(const VideoSetting & videoSetting, const char * setting)
     case SettingType::AntiAliasing:
         *videoSetting.value.antiAliasing = (AntiAliasing)g_settings->GetInt(setting);
         break;
-    case SettingType::GpuAccuracy:
-        *videoSetting.value.gpuAccuracy = (GpuAccuracy)g_settings->GetInt(setting);
-        break;
     case SettingType::AnisotropyMode:
         *videoSetting.value.anisotropyMode = (AnisotropyMode)g_settings->GetInt(setting);
         break;
@@ -497,11 +495,6 @@ void LoadStoreSetting(const VideoSetting & videoSetting, const char * setting)
 void VideoSettingChanged(const char * setting, void * /*userData*/)
 {
     ModuleSettingTable::SettingChanged(settings, "nxemu-video", setting);
-    if (strcmp(setting, NXVideoSetting::GameDMAAccuracy) == 0)
-    {
-        runtime_dma_accuracy.store(videoSettings.dma_accuracy, std::memory_order_relaxed);
-        return;
-    }
     if (strcmp(setting, NXVideoSetting::FsrLegacyBenchmark) == 0)
     {
         runtime_fsr_legacy.store(videoSettings.fsr_legacy_benchmark, std::memory_order_relaxed);
@@ -547,13 +540,7 @@ void VideoSettingChanged(const char * setting, void * /*userData*/)
         runtime_skip_readback_wait.store(videoSettings.skip_readback_wait, std::memory_order_relaxed);
         return;
     }
-    if (strcmp(setting, NXVideoSetting::GameFastGpuReadback) == 0)
-    {
-        runtime_fast_gpu_readback.store(videoSettings.fast_gpu_readback, std::memory_order_relaxed);
-        return;
-    }
     Settings::UpdateRescalingInfo();
-    Settings::UpdateGPUAccuracy();
 }
 
 namespace
@@ -598,9 +585,6 @@ void ApplyDefault(const VideoSetting & videoSetting)
         break;
     case SettingType::AntiAliasing:
         *videoSetting.value.antiAliasing = videoSetting.defaults.antiAliasing;
-        break;
-    case SettingType::GpuAccuracy:
-        *videoSetting.value.gpuAccuracy = videoSetting.defaults.gpuAccuracy;
         break;
     case SettingType::AnisotropyMode:
         *videoSetting.value.anisotropyMode = videoSetting.defaults.anisotropyMode;
@@ -699,12 +683,6 @@ void ReadJsonSetting(const VideoSetting & videoSetting, const JsonValue & root)
             *videoSetting.value.antiAliasing = AntiAliasingFromString(value.asString());
         }
         break;
-    case SettingType::GpuAccuracy:
-        if (value.isString())
-        {
-            *videoSetting.value.gpuAccuracy = GpuAccuracyFromString(value.asString());
-        }
-        break;
     case SettingType::AnisotropyMode:
         if (value.isString())
         {
@@ -784,10 +762,6 @@ void StoreSetting(const VideoSetting & videoSetting)
     case SettingType::AntiAliasing:
         g_settings->SetDefaultInt(videoSetting.identifier, (int32_t)videoSetting.defaults.antiAliasing);
         g_settings->SetInt(videoSetting.identifier, (int32_t)*videoSetting.value.antiAliasing);
-        break;
-    case SettingType::GpuAccuracy:
-        g_settings->SetDefaultInt(videoSetting.identifier, (int32_t)videoSetting.defaults.gpuAccuracy);
-        g_settings->SetInt(videoSetting.identifier, (int32_t)*videoSetting.value.gpuAccuracy);
         break;
     case SettingType::AnisotropyMode:
         g_settings->SetDefaultInt(videoSetting.identifier, (int32_t)videoSetting.defaults.anisotropyMode);
@@ -886,12 +860,6 @@ void WriteJsonSetting(const VideoSetting & videoSetting, JsonValue & root, bool 
             SetJsonSettingValue(videoSetting, root, AntiAliasingToString(*videoSetting.value.antiAliasing));
         }
         break;
-    case SettingType::GpuAccuracy:
-        if (always || *videoSetting.value.gpuAccuracy != videoSetting.defaults.gpuAccuracy)
-        {
-            SetJsonSettingValue(videoSetting, root, GpuAccuracyToString(*videoSetting.value.gpuAccuracy));
-        }
-        break;
     case SettingType::AnisotropyMode:
         if (always || *videoSetting.value.anisotropyMode != videoSetting.defaults.anisotropyMode)
         {
@@ -946,7 +914,12 @@ void SetupVideoSetting(void)
         }
     }
     ModuleSettingTable::SetupSettings(settings, "nxemu-video", VideoSettingChanged, GameSettingsChanged);
-    runtime_dma_accuracy.store(videoSettings.dma_accuracy, std::memory_order_relaxed);
+    for (const GpuBehavior & behavior : gpu_behaviors)
+    {
+        g_settings->RegisterCallback(behavior.id, GpuBehaviorChanged, nullptr);
+    }
+    g_settings->RegisterCallback(NXCoreSetting::GpuDmaAccuracy, GpuBehaviorChanged, nullptr);
+    LoadGpuBehaviors();
     runtime_gpu_command_synchronization.store(videoSettings.gpu_command_synchronization, std::memory_order_relaxed);
     runtime_split_gpu_thread.store(videoSettings.split_gpu_thread, std::memory_order_relaxed);
     runtime_strict_compute_ordering.store(videoSettings.strict_compute_ordering, std::memory_order_relaxed);
@@ -955,13 +928,16 @@ void SetupVideoSetting(void)
     runtime_background_gpu_readbacks.store(videoSettings.background_gpu_readbacks, std::memory_order_relaxed);
     runtime_skip_readback_wait.store(videoSettings.skip_readback_wait, std::memory_order_relaxed);
     runtime_renderer_backend.store(videoSettings.renderer_backend, std::memory_order_relaxed);
-    runtime_fast_gpu_readback.store(videoSettings.fast_gpu_readback, std::memory_order_relaxed);
     Settings::UpdateRescalingInfo();
-    Settings::UpdateGPUAccuracy();
 }
 
 void CleanupVideoSetting(void)
 {
+    for (const GpuBehavior & behavior : gpu_behaviors)
+    {
+        g_settings->UnregisterCallback(behavior.id, GpuBehaviorChanged, nullptr);
+    }
+    g_settings->UnregisterCallback(NXCoreSetting::GpuDmaAccuracy, GpuBehaviorChanged, nullptr);
     ModuleSettingTable::CleanupSettings(settings, VideoSettingChanged, GameSettingsChanged);
 }
 
@@ -1117,17 +1093,6 @@ VideoSetting::VideoSetting(const char * id, const char * section, const char * k
     value.antiAliasing = val;
 }
 
-VideoSetting::VideoSetting(const char * id, const char * section, const char * key, GpuAccuracy * val, GpuAccuracy defaultValue, bool debugSetting) :
-    identifier(id),
-    json_section(section),
-    json_key(key),
-    settingType(SettingType::GpuAccuracy),
-    debugSetting(debugSetting)
-{
-    defaults.gpuAccuracy = defaultValue;
-    value.gpuAccuracy = val;
-}
-
 VideoSetting::VideoSetting(const char * id, const char * section, const char * key, AnisotropyMode * val, AnisotropyMode defaultValue, bool debugSetting) :
     identifier(id),
     json_section(section),
@@ -1210,12 +1175,6 @@ VideoSetting::VideoSetting(const char * id, const char * section, const char * k
 
 VideoSetting::VideoSetting(const char * id, const char * section, const char * key, AntiAliasing * val, const char * fallbackId) :
     VideoSetting(id, section, key, val, AntiAliasing{})
-{
-    fallback = fallbackId;
-}
-
-VideoSetting::VideoSetting(const char * id, const char * section, const char * key, GpuAccuracy * val, const char * fallbackId) :
-    VideoSetting(id, section, key, val, GpuAccuracy{})
 {
     fallback = fallbackId;
 }

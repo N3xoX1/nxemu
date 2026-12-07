@@ -12,10 +12,10 @@
 namespace Vulkan {
 
 template <typename Key, typename Cache, typename Unreplaced>
-auto FindUnreplacedPipelineAlias(const Key& key, const Cache& cache,
-                                const Unreplaced& unreplaced) -> typename Cache::mapped_type {
+typename Cache::mapped_type FindUnreplacedPipelineAlias(const Key& key, const Cache& cache,
+                                                        const Unreplaced& unreplaced) {
     if (!unreplaced.contains(key)) return {};
-    const auto it = cache.find(key);
+    const typename Cache::const_iterator it = cache.find(key);
     return it != cache.end() ? it->second : typename Cache::mapped_type{};
 }
 
@@ -51,7 +51,7 @@ public:
         if (shader == 0) {
             return 0;
         }
-        const auto it = masks.find(shader);
+        const std::unordered_map<u64, u32>::const_iterator it = masks.find(shader);
         // Until translation has reported its dependencies, specialize conservatively.
         return it != masks.end() ? it->second : std::numeric_limits<u32>::max();
     }
@@ -108,7 +108,7 @@ public:
         for (size_t stage = 0; stage < NumStages; ++stage) {
             u32 mask = stage_masks[stage];
             while (mask != 0) {
-                const auto bank = std::countr_zero(mask);
+                const int bank = std::countr_zero(mask);
                 sizes[stage][bank] = read_size(stage, bank);
                 mask &= mask - 1;
             }

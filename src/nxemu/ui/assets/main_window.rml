@@ -194,6 +194,9 @@
         <div id="scaling-mode" class="scaling-mode absent" />
         <img class="select-arrow" src="images/chevron-down.png" />
       </div>
+      <div id="cheats-menu" class="select" title="Cheats">
+        <div>Cheats</div>
+      </div>
       <div id="speed-settings" class="select" title="Speed settings">
         <img class="select-icon" src="images/bolt.png" />
         <div id="speed-settings-text" />

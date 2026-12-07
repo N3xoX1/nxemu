@@ -11,18 +11,24 @@
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/engines/puller.h"
 #include "yuzu_video_core/gpu.h"
+#include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/memory_manager.h"
 
 namespace Tegra::Control {
 
 ChannelState::ChannelState(s32 bind_id_) : bind_id{bind_id_}, initialized{} {}
 
-void ChannelState::Init(GPU& gpu, u64 program_id_) {
+void ChannelState::Init(GPU& gpu, u64 program_id_, bool signal_fences_at_decode) {
     ASSERT(memory_manager);
     program_id = program_id_;
     dma_pusher = std::make_unique<Tegra::DmaPusher>(gpu, *memory_manager, *this);
     maxwell_3d = std::make_unique<Engines::Maxwell3D>(*memory_manager);
     maxwell_3d->SetBackQueue(&gpu.BackQueue());
+    if (signal_fences_at_decode)
+    {
+        dma_pusher->SignalFencesAtDecode();
+        maxwell_3d->SignalFencesAtDecode(gpu.Host1x().GetSyncpointManager());
+    }
     fermi_2d = std::make_unique<Engines::Fermi2D>(*memory_manager);
     kepler_compute = std::make_unique<Engines::KeplerCompute>(*memory_manager);
     maxwell_dma = std::make_unique<Engines::MaxwellDMA>(*memory_manager);

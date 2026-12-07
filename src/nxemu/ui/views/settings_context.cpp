@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <set>
 #include <string_view>
+#include <nxemu-core/settings/accuracy_settings.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>
@@ -14,12 +15,20 @@
 
 namespace
 {
+enum class Inheritance
+{
+    CopiesSystemUntilChanged,
+    UseSystemSettingOrOwnChoice,
+    GameOnly,
+};
+
 struct GameSetting
 {
     const char * system;
     const char * game;
     const char * control;
     bool isBool;
+    Inheritance inheritance = Inheritance::CopiesSystemUntilChanged;
 };
 
 constexpr GameSetting kGameSettings[] = {
@@ -41,14 +50,24 @@ constexpr GameSetting kGameSettings[] = {
     {NXVideoSetting::SystemEnableReactiveFlushing, NXVideoSetting::GameEnableReactiveFlushing, "reactive-flushing", true},
     {NXVideoSetting::SystemBackgroundGpuReadbacks, NXVideoSetting::GameBackgroundGpuReadbacks, "background-readbacks", true},
     {NXVideoSetting::SystemSkipReadbackWait, NXVideoSetting::GameSkipReadbackWait, "skip-readback-wait", true},
-    {NXVideoSetting::SystemAccuracyLevel, NXVideoSetting::GameAccuracyLevel, "accuracy", false},
+    {NXCoreSetting::SystemGpuAccuracy, NXCoreSetting::GameGpuAccuracy, "accuracy", false, Inheritance::UseSystemSettingOrOwnChoice},
+    {NXCoreSetting::SystemGpuAccuracy, NXCoreSetting::GameGpuAccuracy, "debug-accuracy", false, Inheritance::UseSystemSettingOrOwnChoice},
+    {NXCoreSetting::SystemGpuCustomCheckModifiedTextures, NXCoreSetting::GameGpuCustomCheckModifiedTextures, "custom-check-modified-textures", false, Inheritance::GameOnly},
+    {NXCoreSetting::SystemGpuCustomWaitForAsyncFlush, NXCoreSetting::GameGpuCustomWaitForAsyncFlush, "custom-wait-for-async-flush", false, Inheritance::GameOnly},
+    {NXCoreSetting::SystemGpuCustomPreciseOcclusionQueries, NXCoreSetting::GameGpuCustomPreciseOcclusionQueries, "custom-precise-occlusion-queries", false, Inheritance::GameOnly},
+    {NXCoreSetting::SystemGpuCustomAccurateConditionalRendering, NXCoreSetting::GameGpuCustomAccurateConditionalRendering, "custom-accurate-conditional-rendering", false, Inheritance::GameOnly},
+    {NXCoreSetting::SystemGpuCustomResumeQueryCounters, NXCoreSetting::GameGpuCustomResumeQueryCounters, "custom-resume-query-counters", false, Inheritance::GameOnly},
+    {NXCoreSetting::SystemGpuCustomUseCalculatedIndexBounds, NXCoreSetting::GameGpuCustomUseCalculatedIndexBounds, "custom-use-calculated-index-bounds", false, Inheritance::GameOnly},
+    {NXCoreSetting::SystemGpuCustomSafeDmaReads, NXCoreSetting::GameGpuCustomSafeDmaReads, "custom-safe-dma-reads", false, Inheritance::GameOnly},
+    {NXCoreSetting::SystemGpuCustomExactReadback, NXCoreSetting::GameGpuCustomExactReadback, "custom-exact-readback", false, Inheritance::GameOnly},
+    {NXCoreSetting::SystemGpuCustomFencesWaitForGpuThread, NXCoreSetting::GameGpuCustomFencesWaitForGpuThread, "custom-fences-wait-for-gpu-thread", false, Inheritance::GameOnly},
+    {NXCoreSetting::SystemGpuCustomPatchesWaitForGpuFences, NXCoreSetting::GameGpuCustomPatchesWaitForGpuFences, "custom-patches-wait-for-gpu-fences", false, Inheritance::GameOnly},
     {NXVideoSetting::SystemAnisotropicFiltering, NXVideoSetting::GameAnisotropicFiltering, "anisotropy", false},
-    {NXVideoSetting::SystemDMAAccuracy, NXVideoSetting::GameDMAAccuracy, "dma", false},
+    {NXCoreSetting::SystemDmaAccuracy, NXCoreSetting::GameDmaAccuracy, "dma", false, Inheritance::UseSystemSettingOrOwnChoice},
     {NXVideoSetting::SystemGpuCommandSynchronization, NXVideoSetting::GameGpuCommandSynchronization, "gpu-sync", true},
     {NXVideoSetting::SystemSplitGpuThread, NXVideoSetting::GameSplitGpuThread, "split-gpu-thread", true},
     {NXVideoSetting::SystemStrictComputeOrdering, NXVideoSetting::GameStrictComputeOrdering, "strict-compute", true},
     {NXVideoSetting::SystemSkipUntrackedStoreReadback, NXVideoSetting::GameSkipUntrackedStoreReadback, "untracked-writes", true},
-    {NXVideoSetting::SystemFastGpuReadback, NXVideoSetting::GameFastGpuReadback, "fast-readback", true},
     {NXVideoSetting::SystemVSyncMode, NXVideoSetting::GameVSyncMode, "vsync", false},
     {NXVideoSetting::SystemNvdecEmulation, NXVideoSetting::GameNvdecEmulation, "nvdec", false},
     {NXVideoSetting::SystemAspectRatio, NXVideoSetting::GameAspectRatio, "aspect", false},
@@ -85,6 +104,14 @@ const GameSetting * FindGameSetting(const char * key)
 bool IsOverridden(const GameSetting & setting)
 {
     const SettingsStore & store = SettingsStore::GetInstance();
+    if (setting.inheritance == Inheritance::UseSystemSettingOrOwnChoice)
+    {
+        return store.GetStoredInt(setting.game) != UseSystemSetting;
+    }
+    if (setting.inheritance == Inheritance::GameOnly)
+    {
+        return false;
+    }
     if (setting.isBool)
     {
         return store.GetStoredBool(setting.game) != store.GetStoredBool(setting.system);
@@ -95,13 +122,23 @@ bool IsOverridden(const GameSetting & setting)
 void Inherit(const GameSetting & setting)
 {
     SettingsStore & store = SettingsStore::GetInstance();
-    if (setting.isBool)
+    switch (setting.inheritance)
     {
-        store.SetBool(setting.game, store.GetStoredBool(setting.system));
-    }
-    else
-    {
-        store.SetInt(setting.game, store.GetStoredInt(setting.system));
+    case Inheritance::UseSystemSettingOrOwnChoice:
+        store.SetInt(setting.game, UseSystemSetting);
+        break;
+    case Inheritance::CopiesSystemUntilChanged:
+        if (setting.isBool)
+        {
+            store.SetBool(setting.game, store.GetStoredBool(setting.system));
+        }
+        else
+        {
+            store.SetInt(setting.game, store.GetStoredInt(setting.system));
+        }
+        break;
+    case Inheritance::GameOnly:
+        break;
     }
 }
 
@@ -134,7 +171,11 @@ const char * WriteKey(const char * key)
     {
         return key;
     }
-    return GameRunning() && IsOverridden(*setting) ? setting->game : setting->system;
+    if (!GameRunning())
+    {
+        return setting->system;
+    }
+    return setting->inheritance != Inheritance::CopiesSystemUntilChanged || IsOverridden(*setting) ? setting->game : setting->system;
 }
 } // namespace
 
@@ -355,7 +396,7 @@ void SettingsContext::Decorate(Rml::ElementDocument * document, const SettingCha
             continue;
         }
         gameRows.insert(row);
-        const std::string id = std::string("source:") + setting.system;
+        const std::string id = std::string("source:") + setting.control;
         Rml::Element * status = document->GetElementById(id);
         if (status == nullptr)
         {

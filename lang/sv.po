@@ -139,6 +139,10 @@ msgstr ""
 "har avslutats."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Accuracy and speed"
+msgstr "Noggrannhet och hastighet"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Applets"
 msgstr "Appletar"
 
@@ -376,10 +380,6 @@ msgid "Shaders load faster with some drivers."
 msgstr "Shaderprogram läses in snabbare med vissa drivrutiner."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Rendering"
-msgstr "Rendering"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Memory reads"
 msgstr "Minnesläsning"
 
@@ -400,23 +400,6 @@ msgid "Slower, and steadier. Off, some games show faults, hang or crash."
 msgstr ""
 "Långsammare och stabilare. När det är avstängt kan vissa spel visa fel, "
 "hänga sig eller krascha."
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Fast readback"
-msgstr "Snabb återläsning"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Lets games read what the chip drew without waiting for it."
-msgstr "Låter spel läsa vad grafikprocessorn ritade utan att vänta på den."
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid ""
-"Only with High accuracy. Much faster in some games, keeping High drawing. "
-"What games read can be a frame late."
-msgstr ""
-"Bara med hög noggrannhet. I vissa spel är det mycket snabbare och "
-"behåller ritning med hög noggrannhet. Det som spel läser kan ligga en "
-"bildruta efter."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Speed hacks"
@@ -541,6 +524,90 @@ msgstr "Behåller ordningen på processorns och systemets svar."
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needs multicore."
 msgstr "Kräver flera kärnor."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "On Custom, choose each behavior below; the other levels show what they turn on."
+msgstr "Med Anpassat väljer du varje beteende nedan; de andra nivåerna visar vad de slår på."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Check GPU-modified textures"
+msgstr "Kontrollera texturer som ändrats av GPU:n"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Asks the texture cache before reading memory the chip may have drawn to."
+msgstr "Frågar texturcachen innan minne läses som chippet kan ha ritat i."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Wait for asynchronous flushes"
+msgstr "Vänta på asynkrona tömningar"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Waits until the chip has written back the memory a game asks for."
+msgstr "Väntar tills chippet har skrivit tillbaka minnet som ett spel ber om."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Precise occlusion queries"
+msgstr "Exakta ocklusionsfrågor"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Counts the samples drawn instead of only whether any were."
+msgstr "Räknar de ritade samplen i stället för bara om några ritades."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Accurate conditional rendering"
+msgstr "Noggrann villkorlig rendering"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Waits for the result a conditional draw depends on."
+msgstr "Väntar på resultatet som en villkorlig ritning beror på."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Resume query counters"
+msgstr "Återuppta frågeräknare"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Keeps counting queries across command buffers."
+msgstr "Fortsätter räkna frågor över kommandobuffertar."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Use calculated index bounds"
+msgstr "Använd beräknade indexgränser"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Works out which vertices an indexed draw uses."
+msgstr "Räknar ut vilka hörn en indexerad ritning använder."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Safe memory reads"
+msgstr "Säker minnesläsning"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Brings memory up to date before the chip reads commands from it."
+msgstr "Uppdaterar minnet innan chippet läser kommandon från det."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Exact readback"
+msgstr "Exakt återläsning"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games read what the chip drew only once it is done. Off is faster, but can be a frame late."
+msgstr "Spel läser det chippet ritat först när det är klart. Av är snabbare, men kan ligga en bildruta efter."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Fences wait for GPU thread"
+msgstr "Synkroniseringsobjekt väntar på GPU-tråden"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games see their work as done only once the GPU thread reaches it. Off is faster, but a game can read results or reuse memory too soon."
+msgstr "Spel ser sitt arbete som klart först när GPU-tråden når det. Av är snabbare, men ett spel kan läsa resultat eller återanvända minne för tidigt."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Patches wait for GPU fences"
+msgstr "Patchar väntar på GPU:ns synkroniseringsobjekt"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Game patches that wait for GPU work see it as done only once its fence signals, after any readback it needs. Off is faster, but a patch can read results too soon."
+msgstr "Spelpatchar som väntar på GPU-arbete ser det som klart först när dess synkroniseringsobjekt signalerar, efter varje tillbakaläsning som behövs. Av är snabbare, men en patch kan läsa resultat för tidigt."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Amiibo editor"
@@ -1043,6 +1110,10 @@ msgstr "Bibliotek"
 #: src/nxemu/ui/assets/main_window.rml
 msgid "Search games..."
 msgstr "Sök spel…"
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Clear search"
+msgstr "Rensa sökning"
 
 #: src/nxemu/ui/assets/main_window.rml
 msgid "Sort games"
@@ -1603,6 +1674,11 @@ msgid "Automatic"
 msgstr "Automatiskt"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Use the recommended settings for this game."
+msgstr "Använd de rekommenderade inställningarna för det här spelet."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Normal"
 msgstr "Normal"
@@ -1804,6 +1880,16 @@ msgstr "Konsolens applet från den installerade fasta programvaran."
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "None (no sound)"
 msgstr "Ingen (inget ljud)"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Use system setting"
+msgstr "Använd systeminställning"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "As chosen in the settings of NXEmu."
+msgstr "Som valt i inställningarna för NXEmu."
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "The one that suits this computer."
@@ -2539,6 +2625,10 @@ msgstr "%1 GB"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "NXEmu - Exit"
 msgstr "NXEmu - Avsluta"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Follows the accuracy chosen in the settings."
+msgstr "Följer noggrannheten som valts i inställningarna."
 
 #: src/nxemu/ui/views/shader_import_dialog.cpp
 msgid "These shaders are for a different game."
@@ -3335,6 +3425,14 @@ msgstr "Normal hastighet"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Double speed"
 msgstr "Dubbel hastighet"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "As chosen in the system settings"
+msgstr "Som valt i systeminställningarna"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Use the recommended settings for this game"
+msgstr "Använd de rekommenderade inställningarna för det här spelet"
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Fastest. Works well for most games"
@@ -4703,6 +4801,11 @@ msgstr "Läser spelfilerna"
 msgid "Custom"
 msgstr "Anpassat"
 
+#: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The behaviors chosen in the debug settings."
+msgstr "Beteendena som valts i felsökningsinställningarna."
+
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Upscaling filter"
 msgstr "Uppskalningsfilter"
@@ -4878,6 +4981,10 @@ msgid "Applies to JIT emulation when a game starts. Faster loading and fewer str
 msgstr "Gäller när ett spel startas med JIT-emulering. Ger snabbare inläsning och mindre hack vid strömning. Vid fel används spelets avkodare."
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Synchronization"
+msgstr "Synkronisering"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Layout"
 msgstr "Layout"
 
@@ -4972,14 +5079,6 @@ msgid "Add a game directory"
 msgstr "Lägg till en spelmapp"
 
 #: src/nxemu/ui/views/main_window.cpp
-msgid "Normal accuracy"
-msgstr "Normal noggrannhet"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "High accuracy"
-msgstr "Hög noggrannhet"
-
-#: src/nxemu/ui/views/main_window.cpp
 msgid "They apply at once while a game runs: change them to compare the speed."
 msgstr "Inställningarna gäller direkt medan spelet körs. Ändra dem för att jämföra hastigheten."
 
@@ -5011,6 +5110,10 @@ msgstr "Snabbare. Vissa effekter kan saknas eller flimra."
 msgid "Closer to the console, slower in some games."
 msgstr "Närmare konsolen, men långsammare i vissa spel."
 
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Use stricter synchronization for troubleshooting."
+msgstr "Använd striktare synkronisering för felsökning."
+
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Faster loading on JIT; skipped under NCE"
 msgstr "Snabbare inläsning med JIT, används inte med NCE"
@@ -5026,3 +5129,32 @@ msgstr "Ritar utan att vänta på GPU:n, även dolda objekt kan ritas"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "Kan höja FPS på mobila GPU:er, men störa genomskinligheten"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "Fusk"
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "Inget fusk för den här spelversionen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "Läs in fuskfiler igen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "Läs in fusk igen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "Fuskfilerna kunde inte läsas in igen. Se loggen för detaljer."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "Visa i statusfältet"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Aktivera / inaktivera alla"

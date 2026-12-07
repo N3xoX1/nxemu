@@ -127,6 +127,10 @@ msgid "A game is running: what is greyed out cannot change until it stops."
 msgstr "ゲームの実行中は、グレー表示の項目を変更できません。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Accuracy and speed"
+msgstr "精度と速度"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Applets"
 msgstr "アプレット"
 
@@ -363,10 +367,6 @@ msgid "Shaders load faster with some drivers."
 msgstr "一部のドライバーでシェーダーの読み込みが速くなります。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Rendering"
-msgstr "レンダリング"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Memory reads"
 msgstr "メモリ読み取り"
 
@@ -385,18 +385,6 @@ msgstr "ゲームによって送信されたコマンドの順序を尊重しま
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Slower, and steadier. Off, some games show faults, hang or crash."
 msgstr "低速ですが安定します。無効にすると、一部のゲームで表示の不具合、フリーズ、クラッシュが発生します。"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Fast readback"
-msgstr "高速リードバック"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Lets games read what the chip drew without waiting for it."
-msgstr "チップの描画を待たずに、ゲームがその内容を読み取れるようにします。"
-
-#: src/nxemu/ui/assets/advanced_dialog.rml
-msgid "Only with High accuracy. Much faster in some games, keeping High drawing. What games read can be a frame late."
-msgstr "精度が「高」のときだけ使えます。「高」の描画のまま、一部のゲームで大幅に速くなります。ゲームが読み取る内容は 1 フレーム遅れることがあります。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Speed hacks"
@@ -510,6 +498,90 @@ msgstr "プロセッサとシステムの応答間の順序を尊重します。
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Needs multicore."
 msgstr "マルチコア モードが必要です。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "On Custom, choose each behavior below; the other levels show what they turn on."
+msgstr "カスタムでは下の各動作を選べます。ほかのレベルでは、オンになる動作が表示されます。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Check GPU-modified textures"
+msgstr "GPUが変更したテクスチャを確認"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Asks the texture cache before reading memory the chip may have drawn to."
+msgstr "チップが描画した可能性のあるメモリを読む前に、テクスチャキャッシュを確認します。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Wait for asynchronous flushes"
+msgstr "非同期フラッシュを待機"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Waits until the chip has written back the memory a game asks for."
+msgstr "ゲームが要求したメモリをチップが書き戻すまで待ちます。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Precise occlusion queries"
+msgstr "正確なオクルージョンクエリ"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Counts the samples drawn instead of only whether any were."
+msgstr "描画されたかどうかだけでなく、描画されたサンプル数を数えます。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Accurate conditional rendering"
+msgstr "正確な条件付きレンダリング"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Waits for the result a conditional draw depends on."
+msgstr "条件付き描画が依存する結果を待ちます。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Resume query counters"
+msgstr "クエリカウンターを再開"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Keeps counting queries across command buffers."
+msgstr "コマンドバッファをまたいでクエリのカウントを続けます。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Use calculated index bounds"
+msgstr "計算したインデックス範囲を使用"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Works out which vertices an indexed draw uses."
+msgstr "インデックス付き描画が使う頂点を算出します。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Safe memory reads"
+msgstr "安全なメモリ読み取り"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Brings memory up to date before the chip reads commands from it."
+msgstr "チップがコマンドを読み取る前に、メモリを最新の状態にします。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Exact readback"
+msgstr "正確なリードバック"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games read what the chip drew only once it is done. Off is faster, but can be a frame late."
+msgstr "チップの描画が終わってからゲームが結果を読み取ります。オフにすると速くなりますが、1フレーム遅れることがあります。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Fences wait for GPU thread"
+msgstr "フェンスは GPU スレッドを待つ"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Games see their work as done only once the GPU thread reaches it. Off is faster, but a game can read results or reuse memory too soon."
+msgstr "GPU スレッドが処理に到達して初めて、ゲームは作業の完了を確認します。オフの方が高速ですが、ゲームが結果を読み取ったりメモリを再利用したりするのが早すぎる場合があります。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Patches wait for GPU fences"
+msgstr "パッチが GPU フェンスを待つ"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Game patches that wait for GPU work see it as done only once its fence signals, after any readback it needs. Off is faster, but a patch can read results too soon."
+msgstr "GPU の処理を待つゲームパッチは、必要な読み戻しを終えてそのフェンスが通知されて初めて完了とみなします。オフの方が高速ですが、パッチが結果を早く読みすぎる場合があります。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Amiibo editor"
@@ -979,6 +1051,10 @@ msgstr "ライブラリ"
 #: src/nxemu/ui/assets/main_window.rml
 msgid "Search games..."
 msgstr "ゲームを検索..."
+
+#: src/nxemu/ui/assets/main_window.rml
+msgid "Clear search"
+msgstr "検索をクリア"
 
 #: src/nxemu/ui/assets/main_window.rml
 msgid "Sort games"
@@ -1498,6 +1574,11 @@ msgid "Automatic"
 msgstr "自動"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Use the recommended settings for this game."
+msgstr "このゲームの推奨設定を使用します。"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Normal"
 msgstr "通常"
@@ -1688,6 +1769,16 @@ msgstr "インストール済みファームウェアに含まれる本体のア
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "None (no sound)"
 msgstr "なし（音なし）"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Use system setting"
+msgstr "システム設定を使用"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "As chosen in the settings of NXEmu."
+msgstr "NXEmuの設定で選んだとおりです。"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "The one that suits this computer."
@@ -2362,6 +2453,10 @@ msgstr "%1 ゴー"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "NXEmu - Exit"
 msgstr "NXEmu - 終了"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Follows the accuracy chosen in the settings."
+msgstr "設定で選んだ精度に従います。"
 
 #: src/nxemu/ui/views/shader_import_dialog.cpp
 msgid "These shaders are for a different game."
@@ -3145,6 +3240,14 @@ msgstr "通常の速度"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Double speed"
 msgstr "2 倍の速度"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "As chosen in the system settings"
+msgstr "システム設定で選んだとおり"
+
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Use the recommended settings for this game"
+msgstr "このゲームの推奨設定を使用します"
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Fastest. Works well for most games"
@@ -4296,12 +4399,16 @@ msgid "Contrast (CAS)"
 msgstr "コントラスト (CAS)"
 
 
-
 #: src/nxemu/ui/views/main_window.cpp
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Custom"
 msgstr "カスタム"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The behaviors chosen in the debug settings."
+msgstr "デバッグ設定で選んだ動作です。"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Upscaling filter"
@@ -4478,6 +4585,10 @@ msgid "Applies to JIT emulation when a game starts. Faster loading and fewer str
 msgstr "JIT エミュレーションでゲームを起動するときに適用されます。読み込みを高速化し、データのストリーミング時のカクつきを軽減します。エラー時はゲームのデコーダーに切り替えます。"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Synchronization"
+msgstr "同期"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Layout"
 msgstr "レイアウト"
 
@@ -4572,14 +4683,6 @@ msgid "Add a game directory"
 msgstr "ゲームフォルダーを追加"
 
 #: src/nxemu/ui/views/main_window.cpp
-msgid "Normal accuracy"
-msgstr "標準精度"
-
-#: src/nxemu/ui/views/main_window.cpp
-msgid "High accuracy"
-msgstr "高精度"
-
-#: src/nxemu/ui/views/main_window.cpp
 msgid "They apply at once while a game runs: change them to compare the speed."
 msgstr "ゲームの実行中にすぐ反映されます。設定を変えて速度を比較できます。"
 
@@ -4611,6 +4714,10 @@ msgstr "高速ですが、一部のエフェクトが表示されなかったり
 msgid "Closer to the console, slower in some games."
 msgstr "実機に近い動作ですが、一部のゲームでは遅くなります。"
 
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Use stricter synchronization for troubleshooting."
+msgstr "問題の調査用に、より厳密な同期を使用します。"
+
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Faster loading on JIT; skipped under NCE"
 msgstr "JIT での読み込みを高速化します。NCE では使いません"
@@ -4626,3 +4733,32 @@ msgstr "GPU を待たずに描画するため、隠れたオブジェクトが�
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "モバイル GPU で FPS が上がる場合がありますが、透明表示が崩れることがあります"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "チート"
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "このゲームのバージョン用のチートはありません"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "チートファイルを再読み込み"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "チートを再読み込み"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "チートファイルを再読み込みできませんでした。詳しくはログを確認してください。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "ステータスバーに表示"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "すべて有効 / 無効にする"

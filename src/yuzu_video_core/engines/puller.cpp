@@ -31,7 +31,7 @@ void Puller::ProcessBindMethod(const MethodCall& method_call) {
     // Bind the current subchannel to the desired engine id.
     LOG_DEBUG(HW_GPU, "Binding subchannel {} to engine {}", method_call.subchannel,
               method_call.argument);
-    const auto engine_id = static_cast<EngineID>(method_call.argument);
+    const EngineID engine_id = static_cast<EngineID>(method_call.argument);
     bound_engines[method_call.subchannel] = engine_id;
     switch (engine_id) {
     case EngineID::FERMI_TWOD_A:
@@ -67,12 +67,12 @@ void Puller::ProcessFenceActionMethod() {
         // UNIMPLEMENTED_MSG("Channel Scheduling pending.");
         // A syncpoint the host has already reached needs no wait. Otherwise, without channel
         // scheduling, the pending fences are released as before.
-        const auto& syncpoints = gpu.Host1x().GetSyncpointManager();
-        if (syncpoints.IsReadyHost(regs.fence_action.syncpoint_id, regs.fence_value)) {
+        const Host1x::SyncpointManager& syncpoints = gpu.Host1x().GetSyncpointManager();
+        // Not IsReadyHost, which fences passed at decode raise before the producing work is encoded
+        if (syncpoints.IsCompleted(regs.fence_action.syncpoint_id, regs.fence_value)) {
             break;
         }
-        // Only FenceManager::SignalSyncPoint advances syncpoints_guest ahead of
-        // syncpoints_host, meaning the producing GPU work is already encoded earlier on
+        // The guest value is raised once the producing GPU work is encoded earlier on
         // the same in-order host GPU queue. A GPU-side ordering barrier suffices without
         // stalling the GPU thread in WaitForFence(). Skip under Exact accuracy so strict
         // synchronous readback/fence semantics remain intact.
@@ -85,6 +85,11 @@ void Puller::ProcessFenceActionMethod() {
         break;
     }
     case Puller::FenceOperation::Increment:
+        if (dma_pusher.SignalsFencesAtDecode())
+        {
+            rasterizer->SignalSyncPointPassedAtDecode(regs.fence_action.syncpoint_id);
+            break;
+        }
         rasterizer->SignalSyncPoint(regs.fence_action.syncpoint_id);
         break;
     default:
@@ -94,8 +99,8 @@ void Puller::ProcessFenceActionMethod() {
 }
 
 void Puller::ProcessSemaphoreTriggerMethod() {
-    const auto semaphoreOperationMask = 0xF;
-    const auto op =
+    const int semaphoreOperationMask = 0xF;
+    const Puller::GpuSemaphoreOperation op =
         static_cast<GpuSemaphoreOperation>(regs.semaphore_trigger & semaphoreOperationMask);
     if (op == GpuSemaphoreOperation::WriteLong) {
         const GPUVAddr sequence_address{regs.semaphore_address.SemaphoreAddress()};
@@ -144,7 +149,7 @@ void Puller::ProcessSemaphoreRelease() {
 void Puller::ProcessSemaphoreAcquire() {
     rasterizer->OnGuestSynchronization();
     u32 word = memory_manager.Read<u32>(regs.semaphore_address.SemaphoreAddress());
-    const auto value = regs.semaphore_acquire;
+    const u32 value = regs.semaphore_acquire;
     while (word != value) {
         if (memory_manager.GetPointer(regs.semaphore_address.SemaphoreAddress()) == nullptr)
             [[unlikely]] {
@@ -168,7 +173,7 @@ void Puller::ProcessSemaphoreAcquire() {
 /// Calls a GPU puller method.
 void Puller::CallPullerMethod(const MethodCall& method_call) {
     regs.reg_array[method_call.method] = method_call.argument;
-    const auto method = static_cast<BufferMethods>(method_call.method);
+    const BufferMethods method = static_cast<BufferMethods>(method_call.method);
 
     switch (method) {
     case BufferMethods::BindObject: {
@@ -331,7 +336,7 @@ void Puller::BindRasterizer(VideoCore::RasterizerInterface* rasterizer_) {
 
 /// Determines where the method should be executed.
 [[nodiscard]] bool Puller::ExecuteMethodOnEngine(u32 method) {
-    const auto buffer_method = static_cast<BufferMethods>(method);
+    const BufferMethods buffer_method = static_cast<BufferMethods>(method);
     return buffer_method >= BufferMethods::NonPullerMethods;
 }
 

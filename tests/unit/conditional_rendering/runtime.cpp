@@ -15,10 +15,9 @@ using u8 = std::uint8_t;
 using u32 = std::uint32_t;
 using u64 = std::uint64_t;
 using DAddr = u64;
-namespace Settings {
-bool high = true;
-bool IsGPULevelHigh() { return high; }
-}
+struct {
+    bool accurate_conditional_rendering = true;
+} videoSettings;
 namespace VideoCommon {
 struct LookupData { DAddr address; void* found_query; };
 enum class ObtainBufferSynchronize { FullSynchronize, NoSynchronize };
@@ -182,7 +181,7 @@ int main() {
             for (const bool equal : {false, true}) {
                 for (const bool paused : {false, true}) {
                     Test("conditional -> bypass -> conditional", [&] {
-                        Settings::high = high;
+                        videoSettings.accurate_conditional_rendering = high;
                         Impl impl;
                         impl.device.driver = driver;
                         QueryCacheRuntime runtime{&impl};
@@ -207,7 +206,7 @@ int main() {
     }
     for (const bool equal : {false, true}) {
         Test("Normal with nonzero CPU operand", [&] {
-            Settings::high = false;
+            videoSettings.accurate_conditional_rendering = false;
             Impl impl;
             QueryCacheRuntime runtime{&impl};
             LookupData a{0x100, nullptr}, b{0x110, nullptr};
@@ -219,7 +218,7 @@ int main() {
         });
         for (const bool high : {false, true}) {
             Test("zero operand replaces condition/polarity", [&] {
-                Settings::high = high;
+                videoSettings.accurate_conditional_rendering = high;
                 Impl impl;
                 QueryCacheRuntime runtime{&impl};
                 LookupData a{0x100, &impl}, b{0x110, nullptr};
@@ -241,7 +240,7 @@ int main() {
             });
         }
         Test("High buffer-cache resolve", [&] {
-            Settings::high = true;
+            videoSettings.accurate_conditional_rendering = true;
             Impl impl;
             QueryCacheRuntime runtime{&impl};
             LookupData a{0x100, nullptr}, b{0x110, nullptr};

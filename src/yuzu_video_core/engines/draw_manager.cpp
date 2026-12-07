@@ -10,7 +10,7 @@ namespace Tegra::Engines {
 DrawManager::DrawManager(Maxwell3D* maxwell3d_) : maxwell3d(maxwell3d_) {}
 
 void DrawManager::ProcessMethodCall(u32 method, u32 argument) {
-    const auto& regs{maxwell3d->regs};
+    const Maxwell3D::Regs& regs{maxwell3d->regs};
     switch (method) {
     case MAXWELL3D_REG_INDEX(clear_surface):
         return Clear(1);
@@ -108,7 +108,7 @@ void DrawManager::DrawArrayInstanced(PrimitiveTopology topology, u32 vertex_firs
 
 void DrawManager::DrawIndex(PrimitiveTopology topology, u32 index_first, u32 index_count,
                             u32 base_index, u32 base_instance, u32 num_instances) {
-    const auto& regs{maxwell3d->regs};
+    const Maxwell3D::Regs& regs{maxwell3d->regs};
     draw_state.topology = topology;
     draw_state.index_buffer = regs.index_buffer;
     draw_state.index_buffer.first = index_first;
@@ -126,7 +126,7 @@ bool DrawManager::DrawArrayIndirect(PrimitiveTopology topology) {
 
 bool DrawManager::DrawIndexedIndirect(PrimitiveTopology topology, u32 index_first,
                                       u32 index_count) {
-    const auto& regs{maxwell3d->regs};
+    const Maxwell3D::Regs& regs{maxwell3d->regs};
     draw_state.topology = topology;
     draw_state.index_buffer = regs.index_buffer;
     draw_state.index_buffer.first = index_first;
@@ -144,9 +144,9 @@ void DrawManager::SetInlineIndexBuffer(u32 index) {
 }
 
 void DrawManager::DrawBegin() {
-    const auto& regs{maxwell3d->regs};
-    auto reset_instance_count = regs.draw.instance_id == Maxwell3D::Regs::Draw::InstanceId::First;
-    auto increment_instance_count =
+    const Maxwell3D::Regs& regs{maxwell3d->regs};
+    bool reset_instance_count = regs.draw.instance_id == Maxwell3D::Regs::Draw::InstanceId::First;
+    bool increment_instance_count =
         regs.draw.instance_id == Maxwell3D::Regs::Draw::InstanceId::Subsequent;
     if (reset_instance_count) {
         DrawDeferred();
@@ -161,7 +161,7 @@ void DrawManager::DrawBegin() {
 }
 
 void DrawManager::DrawEnd(u32 instance_count, bool force_draw) {
-    const auto& regs{maxwell3d->regs};
+    const Maxwell3D::Regs& regs{maxwell3d->regs};
     switch (draw_state.draw_mode) {
     case DrawMode::Instance:
         if (!force_draw) {
@@ -195,7 +195,7 @@ void DrawManager::DrawEnd(u32 instance_count, bool force_draw) {
 }
 
 void DrawManager::DrawIndexSmall(u32 argument) {
-    const auto& regs{maxwell3d->regs};
+    const Maxwell3D::Regs& regs{maxwell3d->regs};
     IndexBufferSmall index_small_params{argument};
     draw_state.base_instance = regs.global_base_instance_index;
     draw_state.base_index = regs.global_base_vertex_index;
@@ -208,11 +208,11 @@ void DrawManager::DrawIndexSmall(u32 argument) {
 }
 
 void DrawManager::DrawTexture() {
-    const auto& regs{maxwell3d->regs};
+    const Maxwell3D::Regs& regs{maxwell3d->regs};
     draw_texture_state.dst_x0 = static_cast<float>(regs.draw_texture.dst_x0) / 4096.f;
     draw_texture_state.dst_y0 = static_cast<float>(regs.draw_texture.dst_y0) / 4096.f;
-    const auto dst_width = static_cast<float>(regs.draw_texture.dst_width) / 4096.f;
-    const auto dst_height = static_cast<float>(regs.draw_texture.dst_height) / 4096.f;
+    const float dst_width = static_cast<float>(regs.draw_texture.dst_width) / 4096.f;
+    const float dst_height = static_cast<float>(regs.draw_texture.dst_height) / 4096.f;
     const bool lower_left{regs.window_origin.mode !=
                           Maxwell3D::Regs::WindowOrigin::Mode::UpperLeft};
     if (lower_left) {
@@ -235,7 +235,7 @@ void DrawManager::DrawTexture() {
 }
 
 void DrawManager::UpdateTopology() {
-    const auto& regs{maxwell3d->regs};
+    const Maxwell3D::Regs& regs{maxwell3d->regs};
     switch (regs.primitive_topology_control) {
     case PrimitiveTopologyControl::UseInBeginMethods:
         break;

@@ -235,6 +235,10 @@ public:
         return hr;
     }
 
+    const void* GetSharedCacheIdentity() const {
+        return shared.get();
+    }
+
     void ClearCache() {
         shared->RequestClear();
     }
@@ -609,6 +613,10 @@ HaltReason Jit::Step() {
 
 void Jit::ClearCache() {
     impl->ClearCache();
+}
+
+const void* Jit::GetSharedCacheIdentity() const {
+    return impl->GetSharedCacheIdentity();
 }
 
 void Jit::InvalidateCacheRange(u64 start_address, size_t length) {

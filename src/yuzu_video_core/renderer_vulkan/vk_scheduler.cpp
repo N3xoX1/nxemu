@@ -32,16 +32,16 @@ namespace Vulkan {
 namespace {
 /// A worker that ran out of chunks spins this long before sleeping, but only while most recent
 /// chunks came within it: then the spin costs less than the wake the GPU thread would pay.
-constexpr auto WorkerSpinWindow = std::chrono::microseconds{50};
+constexpr std::chrono::microseconds WorkerSpinWindow = std::chrono::microseconds{50};
 /// Chunks dispatched without urgency wake a sleeping worker once this many wait
 constexpr u32 LazyWakeChunks = 2;
 } // Anonymous namespace
 
 void Scheduler::CommandChunk::ExecuteAll(vk::CommandBuffer cmdbuf,
                                          vk::CommandBuffer upload_cmdbuf) {
-    auto command = first;
+    Command* command = first;
     while (command != nullptr) {
-        auto next = command->GetNext();
+        Command* next = command->GetNext();
         command->Execute(cmdbuf, upload_cmdbuf);
         command->~Command();
         command = next;
@@ -271,11 +271,11 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
 }
 
 void Scheduler::WaitForChunks(std::stop_token stop_token, u32& quick_idles) {
-    const auto idle_start = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point idle_start = std::chrono::steady_clock::now();
     bool found = false;
     // Spin when at least half of the last 8 idle periods were shorter than the window
     if (WorkerSpinWindow.count() != 0 && std::popcount(quick_idles & 0xFF) >= 4) {
-        const auto spin_end = idle_start + WorkerSpinWindow;
+        const std::chrono::steady_clock::time_point spin_end = idle_start + WorkerSpinWindow;
         u32 iterations = 0;
         while (!(found = pending_chunks.load(std::memory_order_acquire) != 0) &&
                !stop_token.stop_requested()) {
@@ -386,15 +386,8 @@ void Scheduler::AllocateNewContext() {
     written_buffers.clear();
     all_buffers_written = false;
     // Enable counters once again. These are disabled when a command buffer is finished.
-    if (query_cache) {
-#if ANDROID
-        if (Settings::IsGPULevelHigh()) {
-            // This is problematic on Android, disable on GPU Normal.
-            query_cache->NotifySegment(true);
-        }
-#else
+    if (query_cache && videoSettings.resume_query_counters) {
         query_cache->NotifySegment(true);
-#endif
     }
 }
 
@@ -406,14 +399,6 @@ void Scheduler::InvalidateState() {
 }
 
 void Scheduler::EndPendingOperations() {
-#if ANDROID
-    if (Settings::IsGPULevelHigh()) {
-        // This is problematic on Android, disable on GPU Normal.
-        // query_cache->DisableStreams();
-    }
-#else
-    // query_cache->DisableStreams();
-#endif
     if (query_cache) {
         query_cache->NotifySegment(false);
     }

@@ -6,6 +6,7 @@
 #include <mutex>
 
 #include "yuzu_common/common_funcs.h"
+#include "yuzu_common/spin_then_block_mutex.h"
 #include "core/hle/kernel/k_scoped_lock.h"
 
 namespace Kernel {
@@ -22,7 +23,7 @@ public:
     bool TryLock();
 
 private:
-    std::mutex m_lock;
+    Common::SpinThenBlockMutex m_lock;
 };
 
 // TODO(bunnei): Alias for now, in case we want to implement these accurately in the future.

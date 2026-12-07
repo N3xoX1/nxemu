@@ -61,6 +61,7 @@ struct TestRasterizer : VideoCore::RasterizerInterface {
     void WaitForFence() override {}
     void SyncOperation(std::function<void()>&& func) override {}
     void SignalSyncPoint(u32 value) override {}
+    void SignalSyncPointPassedAtDecode(u32 value) override {}
     void SignalReference() override {}
     void ReleaseFences(bool force) override {}
     void FlushAll() override {}
@@ -74,7 +75,6 @@ struct TestRasterizer : VideoCore::RasterizerInterface {
     void InvalidateGPUCache() override {}
     void UnmapMemory(DAddr addr, u64 size) override {}
     void ModifyGPUMemory(size_t as_id, GPUVAddr addr, u64 size, bool preserve_contents) override {}
-    void FlushAndInvalidateRegion(DAddr addr, u64 size, VideoCommon::CacheType which) override {}
     void WaitForIdle() override {}
     void FragmentBarrier() override {}
     void TiledCacheBarrier() override {}
