@@ -98,6 +98,9 @@ constexpr std::array MOLTENVK_SETTINGS{
     case Core::Frontend::WindowSystemType::Wayland:
         extensions.push_back(VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME);
         break;
+    case Core::Frontend::WindowSystemType::X11:
+        extensions.push_back("VK_KHR_xlib_surface");
+        break;
 #endif
     default:
         LOG_ERROR(Render_Vulkan, "Presentation not supported on this platform");

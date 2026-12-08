@@ -1,5 +1,6 @@
 #include "ui_presenter.h"
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -96,6 +97,14 @@ struct WaylandSurfaceCreateInfo
     void * display;
     void * surface;
 };
+struct XlibSurfaceCreateInfo
+{
+    VkStructureType sType;
+    const void * pNext;
+    VkFlags flags;
+    void * display;
+    unsigned long window;
+};
 struct MetalSurfaceCreateInfo
 {
     VkStructureType sType;
@@ -105,13 +114,17 @@ struct MetalSurfaceCreateInfo
 };
 typedef VkResult(VKAPI_PTR * CreatePlatformSurface)(VkInstance instance, const void * createInfo, const VkAllocationCallbacks * allocator, VkSurfaceKHR * surface);
 
-#if defined(_WIN32)
-constexpr char kPlatformSurfaceExtension[] = "VK_KHR_win32_surface";
-#elif defined(__APPLE__)
-constexpr char kPlatformSurfaceExtension[] = "VK_EXT_metal_surface";
-#else
-constexpr char kPlatformSurfaceExtension[] = "VK_KHR_wayland_surface";
-#endif
+const char * PlatformSurfaceExtension(RenderWindowSystem system)
+{
+    switch (system)
+    {
+    case RenderWindowSystem::Windows: return "VK_KHR_win32_surface";
+    case RenderWindowSystem::Cocoa: return "VK_EXT_metal_surface";
+    case RenderWindowSystem::Wayland: return "VK_KHR_wayland_surface";
+    case RenderWindowSystem::X11: return "VK_KHR_xlib_surface";
+    default: return nullptr;
+    }
+}
 
 bool HasExtension(const std::vector<VkExtensionProperties> & extensions, const char * name)
 {
@@ -319,7 +332,12 @@ bool UiPresenter::CreateInstance()
     api.EnumerateInstanceExtensionProperties(nullptr, &count, available.data());
     available.resize(count);
 
-    std::vector<const char *> extensions = {VK_KHR_SURFACE_EXTENSION_NAME, kPlatformSurfaceExtension};
+    const char * platformSurfaceExtension = PlatformSurfaceExtension(m_window->WindowSystem());
+    if (platformSurfaceExtension == nullptr)
+    {
+        return Fail("The window system has no Vulkan surface");
+    }
+    std::vector<const char *> extensions = {VK_KHR_SURFACE_EXTENSION_NAME, platformSurfaceExtension};
     for (const char * extension : extensions)
     {
         if (!HasExtension(available, extension))
@@ -394,6 +412,17 @@ bool UiPresenter::CreateSurface()
         const CreatePlatformSurface create = reinterpret_cast<CreatePlatformSurface>(m_api->GetInstanceProcAddr(instance, "vkCreateWaylandSurfaceKHR"));
         const WaylandSurfaceCreateInfo info{VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR, nullptr, 0, m_window->DisplayConnection(), m_window->RenderSurface()};
         if (create != nullptr && info.display != nullptr && info.surface != nullptr)
+        {
+            result = create(instance, &info, nullptr, &m_surface);
+        }
+        break;
+    }
+    case RenderWindowSystem::X11:
+    {
+        const CreatePlatformSurface create = reinterpret_cast<CreatePlatformSurface>(m_api->GetInstanceProcAddr(instance, "vkCreateXlibSurfaceKHR"));
+        const XlibSurfaceCreateInfo info{VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR, nullptr, 0, m_window->DisplayConnection(),
+                                         static_cast<unsigned long>(reinterpret_cast<uintptr_t>(m_window->RenderSurface()))};
+        if (create != nullptr && info.display != nullptr && info.window != 0)
         {
             result = create(instance, &info, nullptr, &m_surface);
         }

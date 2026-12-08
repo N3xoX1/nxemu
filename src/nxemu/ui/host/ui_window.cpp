@@ -10,6 +10,7 @@
 // Platform headers may expose X11 macros.
 #undef None
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -231,7 +232,8 @@ bool UiWindow::Create(const char * title, int width, int height, const std::file
     SDL_SetHint("SDL_BORDERLESS_WINDOWED_STYLE", "1");
     SDL_SetHint("SDL_BORDERLESS_RESIZABLE_STYLE", "1");
 #elif !defined(__APPLE__)
-    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland");
+    // gamescope (SteamOS Game Mode) only shows XWayland windows.
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, std::getenv("GAMESCOPE_WAYLAND_DISPLAY") != nullptr ? "x11,wayland" : "wayland,x11");
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
     {
@@ -551,17 +553,23 @@ void * UiWindow::RenderSurface() const
     {
     case RenderWindowSystem::Windows: return WindowPointer(m_window, SDL_PROP_WINDOW_WIN32_HWND_POINTER);
     case RenderWindowSystem::Wayland: return WindowPointer(m_window, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER);
+    case RenderWindowSystem::X11:
+    {
+        const SDL_PropertiesID properties = SDL_GetWindowProperties(m_window);
+        return reinterpret_cast<void *>(static_cast<uintptr_t>(SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0)));
+    }
     default: return nullptr;
     }
 }
 
 void * UiWindow::DisplayConnection() const
 {
-    if (WindowSystem() == RenderWindowSystem::Wayland)
+    switch (WindowSystem())
     {
-        return WindowPointer(m_window, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER);
+    case RenderWindowSystem::Wayland: return WindowPointer(m_window, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER);
+    case RenderWindowSystem::X11: return WindowPointer(m_window, SDL_PROP_WINDOW_X11_DISPLAY_POINTER);
+    default: return nullptr;
     }
-    return nullptr;
 }
 
 RenderWindowSystem UiWindow::WindowSystem() const
@@ -582,6 +590,10 @@ RenderWindowSystem UiWindow::WindowSystem() const
     if (std::strcmp(driver, "wayland") == 0)
     {
         return RenderWindowSystem::Wayland;
+    }
+    if (std::strcmp(driver, "x11") == 0)
+    {
+        return RenderWindowSystem::X11;
     }
     return RenderWindowSystem::Default;
 }
