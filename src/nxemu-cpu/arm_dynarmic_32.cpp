@@ -13,6 +13,7 @@
 #include <yuzu_common/page_table.h>
 #include <yuzu_common/logging/log.h>
 #include <common/asserts.h>
+#include "yuzu_common/guest_write_journal.h"
 
 using namespace Common::Literals;
 
@@ -358,6 +359,16 @@ std::shared_ptr<Dynarmic::A32::Jit> ArmDynarmic32::MakeJit(IKernelProcess & proc
             config.unsafe_optimizations = false;
             config.optimizations = Dynarmic::no_optimizations;
         }
+    }
+
+    // Diag menu (test builds), as in the A64 JIT
+    if (Common::GuestWriteJournal::EnvFlag("NXEMU_DIAG_JIT_GLOBAL_MONITOR", false))
+    {
+        config.optimizations &= ~Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor;
+    }
+    if (Common::GuestWriteJournal::EnvFlag("NXEMU_DIAG_JIT_FUSED_FMA", false))
+    {
+        config.optimizations &= ~Dynarmic::OptimizationFlag::Unsafe_UnfuseFMA;
     }
 
     return std::make_unique<Dynarmic::A32::Jit>(config);

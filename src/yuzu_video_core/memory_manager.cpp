@@ -9,6 +9,7 @@
 #include "common/alignment.h"
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
+#include "yuzu_common/guest_write_journal.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/continuous_range_cache.h"
@@ -271,6 +272,8 @@ void MemoryManager::BindRasterizer(VideoCore::RasterizerInterface * rasterizer_)
 GPUVAddr MemoryManager::Map(GPUVAddr gpu_addr, DAddr dev_addr, std::size_t size, PTEKind kind,
                             bool is_big_pages)
 {
+    Common::GuestWriteJournal::RecordEvent(Common::GuestWriteJournal::Source::GpuMap, memory.DiagCpuAddress(dev_addr), dev_addr, size,
+                    static_cast<uint64_t>(kind), gpu_addr);
     MappingChangeScope mapping_change{mapping_generation, mapping_updates_in_progress};
     NotifyMappingChanged(gpu_addr, dev_addr, size, EntryType::Mapped, kind, is_big_pages);
     std::unique_lock<std::shared_mutex> pte_lock;
@@ -341,6 +344,11 @@ void MemoryManager::Unmap(GPUVAddr gpu_addr, std::size_t size)
     if (size == 0)
     {
         return;
+    }
+    {
+        const std::optional<DAddr> device = GpuToCpuAddress(gpu_addr);
+        Common::GuestWriteJournal::RecordEvent(Common::GuestWriteJournal::Source::GpuUnmap, device ? memory.DiagCpuAddress(*device) : 0,
+                        device.value_or(0), size, 0, gpu_addr);
     }
     {
         std::unique_lock<std::mutex> lock(guard);
@@ -476,8 +484,9 @@ void MemoryManager::Write(GPUVAddr addr, T data)
 {
     if (uint8_t* page_pointer{GetPointer(addr)}; page_pointer)
     {
-        // NOTE: Avoid adding any extra logic to this fast-path block
         std::memcpy(page_pointer, &data, sizeof(T));
+        Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::GpuWrite, 0,
+                   reinterpret_cast<uint64_t>(page_pointer), &data, sizeof(T), addr);
         return;
     }
 
@@ -747,6 +756,8 @@ std::optional<DAddr> MemoryManager::WriteBlockImpl(GPUVAddr gpu_dest_addr, const
         if (uint8_t * physical = memory.GetPointer<uint8_t>(dev_addr_base))
         {
             std::memcpy(physical, src_buffer, copy_amount);
+            Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::GpuWriteBlock, 0,
+                       reinterpret_cast<uint64_t>(physical), src_buffer, copy_amount, dev_addr_base);
         }
         src_buffer = static_cast<const uint8_t *>(src_buffer) + copy_amount;
     };
@@ -761,11 +772,14 @@ std::optional<DAddr> MemoryManager::WriteBlockImpl(GPUVAddr gpu_dest_addr, const
         memory.PrepareEngineWrite(dev_addr_base, copy_amount);
         if (!IsBigPageContinuous(page_index)) [[unlikely]]
         {
+            // Journaled by WriteBlockUnsafe
             memory.WriteBlockUnsafe(dev_addr_base, src_buffer, copy_amount);
         }
         else if (uint8_t * physical = memory.GetPointer<uint8_t>(dev_addr_base))
         {
             std::memcpy(physical, src_buffer, copy_amount);
+            Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::GpuWriteBlock, 0,
+                       reinterpret_cast<uint64_t>(physical), src_buffer, copy_amount, dev_addr_base);
         }
         src_buffer = static_cast<const uint8_t *>(src_buffer) + copy_amount;
     };
@@ -856,6 +870,8 @@ std::optional<DAddr> MemoryManager::WriteConstBufferCached(GPUVAddr gpu_dest_add
         if (uint8_t * physical = memory.GetPointer<uint8_t>(address))
         {
             std::memcpy(physical, src_buffer, size);
+            Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::GpuWriteCached, 0,
+                       reinterpret_cast<uint64_t>(physical), src_buffer, size, gpu_dest_addr);
         }
         accumulator->Add(gpu_dest_addr, size);
         return address;

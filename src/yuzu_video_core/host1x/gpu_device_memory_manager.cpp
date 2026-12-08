@@ -16,6 +16,7 @@
 #include "yuzu_video_core/differential_memory_copy.h"
 #include "yuzu_video_core/parallel_readback_copy.h"
 #include "common/asserts.h"
+#include "yuzu_common/guest_write_journal.h"
 #include "yuzu_common/logging/log.h"
 #include "common/div_ceil.h"
 #include "common/scope_exit.h"
@@ -327,6 +328,7 @@ size_t DeviceMemoryManager<Traits>::NextContinuityBoundary(size_t first_page, si
 template <typename Traits>
 void DeviceMemoryManager<Traits>::Map(DAddr address, uint64_t virtual_address, size_t size, Asid asid, bool /*track*/)
 {
+    Common::GuestWriteJournal::RecordEvent(Common::GuestWriteJournal::Source::DevMap, virtual_address, 0, size, asid.id, address);
     IMemory * process_memory = GetRegisteredProcess(asid);
     size_t start_page_d = address >> DEVICE_PAGEBITS;
     size_t num_pages = Common::AlignUp(size, DEVICE_PAGESIZE) >> DEVICE_PAGEBITS;
@@ -405,6 +407,7 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, uint64_t virtual_address, s
 template <typename Traits>
 void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
 {
+    Common::GuestWriteJournal::RecordEvent(Common::GuestWriteJournal::Source::DevUnmap, DiagCpuAddress(address), 0, size, 0, address);
     size_t start_page_d = address >> DEVICE_PAGEBITS;
     size_t num_pages = Common::AlignUp(size, DEVICE_PAGESIZE) >> DEVICE_PAGEBITS;
     if (VideoCommon::Coherence::Manager* cm =
@@ -613,6 +616,8 @@ void DeviceMemoryManager<Traits>::Write(DAddr address, T value)
         return;
     }
     std::memcpy(ptr, &value, sizeof(T));
+    Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::DevWrite, 0, reinterpret_cast<uint64_t>(ptr), &value,
+               sizeof(T), address);
 }
 
 template <typename Traits>
@@ -682,6 +687,8 @@ void DeviceMemoryManager<Traits>::ReadBlock(DAddr address, void * dest_pointer, 
 template <typename Traits>
 void DeviceMemoryManager<Traits>::WriteBlock(DAddr address, const void* src_pointer, size_t size)
 {
+    Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::DevWriteBlock, 0,
+               reinterpret_cast<uint64_t>(GetPointer<uint8_t>(address)), src_pointer, size, address);
     MarkEngineWrittenAliases(address, size);
     WalkBlock(address, size, [&](size_t copy_amount, DAddr current_vaddr) 
         {
@@ -728,6 +735,8 @@ void DeviceMemoryManager<Traits>::ReadBlockUnsafe(DAddr address, void* dest_poin
 template <typename Traits>
 void DeviceMemoryManager<Traits>::WriteBlockUnsafe(DAddr address, const void* src_pointer, size_t size)
 {
+    Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::DevWriteBlockUnsafe, 0,
+               reinterpret_cast<uint64_t>(GetPointer<uint8_t>(address)), src_pointer, size, address);
     MarkEngineWrittenAliases(address, size);
     WalkBlock(address, size, [&](size_t copy_amount, DAddr current_vaddr)
         {
@@ -747,6 +756,8 @@ template <typename Traits>
 void DeviceMemoryManager<Traits>::WriteBlockForGpuReadback(DAddr address,
                                                          const void* src_pointer, size_t size)
 {
+    Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::DevReadback, 0,
+               reinterpret_cast<uint64_t>(GetPointer<uint8_t>(address)), src_pointer, size, address);
     MarkEngineWrittenAliases(address, size);
     const bool coalesce = size >= 96 * 1024 * 1024;
     Common::CoalescedMemoryCopy copies;
@@ -909,6 +920,8 @@ bool DeviceMemoryManager<Traits>::TryRunInPlaceGpuReadback(DAddr address, size_t
     }
     MarkEngineWrittenAliases(address, size);
     fn(dst_ptr, size, user);
+    Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::DevInPlaceReadback, 0,
+               reinterpret_cast<uint64_t>(dst_ptr), dst_ptr, size, address);
     return true;
 #endif
 }
