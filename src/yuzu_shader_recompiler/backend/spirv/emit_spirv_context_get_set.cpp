@@ -154,8 +154,8 @@ Id GetCbuf(EmitContext& ctx, Id result_type, Id UniformDefinitions::*member_ptr,
         return val;
     }
 
-    const auto is_float = UniformDefinitions::IsFloat(member_ptr);
-    const auto num_elements = UniformDefinitions::NumElements(member_ptr);
+    const bool is_float = UniformDefinitions::IsFloat(member_ptr);
+    const size_t num_elements = UniformDefinitions::NumElements(member_ptr);
     const std::array zero_vec{
         is_float ? ctx.Const(0.0f) : ctx.Const(0u),
         is_float ? ctx.Const(0.0f) : ctx.Const(0u),
@@ -328,7 +328,7 @@ Id EmitGetAttribute(EmitContext& ctx, IR::Attribute attr, Id vertex) {
     const u32 element{static_cast<u32>(attr) % 4};
     if (IR::IsGeneric(attr)) {
         const u32 index{IR::GenericAttributeIndex(attr)};
-        const auto& generic{ctx.input_generics.at(index)};
+        const InputGenericInfo& generic{ctx.input_generics.at(index)};
         if (!ValidId(generic.id)) {
             // Attribute is disabled or varying component is not written
             return ctx.Const(element == 3 ? 1.0f : 0.0f);

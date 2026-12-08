@@ -33,7 +33,7 @@ EmitContext::EmitContext(IR::Program& program, Bindings& bindings, const Profile
     : info{program.info}, profile{profile_}, runtime_info{runtime_info_} {
     // FIXME: Temporary partial implementation
     u32 cbuf_index{};
-    for (const auto& desc : info.constant_buffer_descriptors) {
+    for (const ConstantBufferDescriptor& desc : info.constant_buffer_descriptors) {
         if (desc.count != 1) {
             throw NotImplementedException("Constant buffer descriptor array");
         }
@@ -41,7 +41,7 @@ EmitContext::EmitContext(IR::Program& program, Bindings& bindings, const Profile
         ++cbuf_index;
     }
     u32 ssbo_index{};
-    for (const auto& desc : info.storage_buffers_descriptors) {
+    for (const StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         if (desc.count != 1) {
             throw NotImplementedException("Storage buffer descriptor array");
         }
@@ -133,22 +133,22 @@ EmitContext::EmitContext(IR::Program& program, Bindings& bindings, const Profile
         }
     }
     image_buffer_bindings.reserve(info.image_buffer_descriptors.size());
-    for (const auto& desc : info.image_buffer_descriptors) {
+    for (const ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
         image_buffer_bindings.push_back(bindings.image);
         bindings.image += desc.count;
     }
     image_bindings.reserve(info.image_descriptors.size());
-    for (const auto& desc : info.image_descriptors) {
+    for (const ImageDescriptor& desc : info.image_descriptors) {
         image_bindings.push_back(bindings.image);
         bindings.image += desc.count;
     }
     texture_buffer_bindings.reserve(info.texture_buffer_descriptors.size());
-    for (const auto& desc : info.texture_buffer_descriptors) {
+    for (const TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
         texture_buffer_bindings.push_back(bindings.texture);
         bindings.texture += desc.count;
     }
     texture_bindings.reserve(info.texture_descriptors.size());
-    for (const auto& desc : info.texture_descriptors) {
+    for (const TextureDescriptor& desc : info.texture_descriptors) {
         texture_bindings.push_back(bindings.texture);
         bindings.texture += desc.count;
     }

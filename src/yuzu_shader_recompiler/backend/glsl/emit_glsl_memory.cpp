@@ -16,7 +16,7 @@ constexpr char cas_loop[]{"for(;;){{uint old_value={};uint "
 
 void SsboWriteCas(EmitContext& ctx, const IR::Value& binding, std::string_view offset_var,
                   std::string_view value, std::string_view bit_offset, u32 num_bits) {
-    const auto ssbo{fmt::format("{}_ssbo{}[{}>>2]", ctx.stage_name, binding.U32(), offset_var)};
+    const std::string ssbo{fmt::format("{}_ssbo{}[{}>>2]", ctx.stage_name, binding.U32(), offset_var)};
     ctx.Add(cas_loop, ssbo, ssbo, ssbo, value, bit_offset, num_bits);
 }
 } // Anonymous namespace
@@ -100,48 +100,48 @@ void EmitWriteGlobal128(EmitContext& ctx, std::string_view address, std::string_
 
 void EmitLoadStorageU8(EmitContext& ctx, IR::Inst& inst, const IR::Value& binding,
                        const IR::Value& offset) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
     ctx.AddU32("{}=bitfieldExtract({}_ssbo{}[{}>>2],int({}%4)*8,8);", inst, ctx.stage_name,
                binding.U32(), offset_var, offset_var);
 }
 
 void EmitLoadStorageS8(EmitContext& ctx, IR::Inst& inst, const IR::Value& binding,
                        const IR::Value& offset) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
     ctx.AddU32("{}=bitfieldExtract(int({}_ssbo{}[{}>>2]),int({}%4)*8,8);", inst, ctx.stage_name,
                binding.U32(), offset_var, offset_var);
 }
 
 void EmitLoadStorageU16(EmitContext& ctx, IR::Inst& inst, const IR::Value& binding,
                         const IR::Value& offset) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
     ctx.AddU32("{}=bitfieldExtract({}_ssbo{}[{}>>2],int(({}>>1)%2)*16,16);", inst, ctx.stage_name,
                binding.U32(), offset_var, offset_var);
 }
 
 void EmitLoadStorageS16(EmitContext& ctx, IR::Inst& inst, const IR::Value& binding,
                         const IR::Value& offset) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
     ctx.AddU32("{}=bitfieldExtract(int({}_ssbo{}[{}>>2]),int(({}>>1)%2)*16,16);", inst,
                ctx.stage_name, binding.U32(), offset_var, offset_var);
 }
 
 void EmitLoadStorage32(EmitContext& ctx, IR::Inst& inst, const IR::Value& binding,
                        const IR::Value& offset) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
     ctx.AddU32("{}={}_ssbo{}[{}>>2];", inst, ctx.stage_name, binding.U32(), offset_var);
 }
 
 void EmitLoadStorage64(EmitContext& ctx, IR::Inst& inst, const IR::Value& binding,
                        const IR::Value& offset) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
     ctx.AddU32x2("{}=uvec2({}_ssbo{}[{}>>2],{}_ssbo{}[({}+4)>>2]);", inst, ctx.stage_name,
                  binding.U32(), offset_var, ctx.stage_name, binding.U32(), offset_var);
 }
 
 void EmitLoadStorage128(EmitContext& ctx, IR::Inst& inst, const IR::Value& binding,
                         const IR::Value& offset) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
     ctx.AddU32x4("{}=uvec4({}_ssbo{}[{}>>2],{}_ssbo{}[({}+4)>>2],{}_ssbo{}[({}+8)>>2],{}_ssbo{}[({}"
                  "+12)>>2]);",
                  inst, ctx.stage_name, binding.U32(), offset_var, ctx.stage_name, binding.U32(),
@@ -151,48 +151,48 @@ void EmitLoadStorage128(EmitContext& ctx, IR::Inst& inst, const IR::Value& bindi
 
 void EmitWriteStorageU8(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset,
                         std::string_view value) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
-    const auto bit_offset{fmt::format("int({}%4)*8", offset_var)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string bit_offset{fmt::format("int({}%4)*8", offset_var)};
     SsboWriteCas(ctx, binding, offset_var, value, bit_offset, 8);
 }
 
 void EmitWriteStorageS8(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset,
                         std::string_view value) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
-    const auto bit_offset{fmt::format("int({}%4)*8", offset_var)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string bit_offset{fmt::format("int({}%4)*8", offset_var)};
     SsboWriteCas(ctx, binding, offset_var, value, bit_offset, 8);
 }
 
 void EmitWriteStorageU16(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset,
                          std::string_view value) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
-    const auto bit_offset{fmt::format("int(({}>>1)%2)*16", offset_var)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string bit_offset{fmt::format("int(({}>>1)%2)*16", offset_var)};
     SsboWriteCas(ctx, binding, offset_var, value, bit_offset, 16);
 }
 
 void EmitWriteStorageS16(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset,
                          std::string_view value) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
-    const auto bit_offset{fmt::format("int(({}>>1)%2)*16", offset_var)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string bit_offset{fmt::format("int(({}>>1)%2)*16", offset_var)};
     SsboWriteCas(ctx, binding, offset_var, value, bit_offset, 16);
 }
 
 void EmitWriteStorage32(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset,
                         std::string_view value) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
     ctx.Add("{}_ssbo{}[{}>>2]={};", ctx.stage_name, binding.U32(), offset_var, value);
 }
 
 void EmitWriteStorage64(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset,
                         std::string_view value) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
     ctx.Add("{}_ssbo{}[{}>>2]={}.x;", ctx.stage_name, binding.U32(), offset_var, value);
     ctx.Add("{}_ssbo{}[({}+4)>>2]={}.y;", ctx.stage_name, binding.U32(), offset_var, value);
 }
 
 void EmitWriteStorage128(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset,
                          std::string_view value) {
-    const auto offset_var{ctx.var_alloc.Consume(offset)};
+    const std::string offset_var{ctx.var_alloc.Consume(offset)};
     ctx.Add("{}_ssbo{}[{}>>2]={}.x;", ctx.stage_name, binding.U32(), offset_var, value);
     ctx.Add("{}_ssbo{}[({}+4)>>2]={}.y;", ctx.stage_name, binding.U32(), offset_var, value);
     ctx.Add("{}_ssbo{}[({}+8)>>2]={}.z;", ctx.stage_name, binding.U32(), offset_var, value);

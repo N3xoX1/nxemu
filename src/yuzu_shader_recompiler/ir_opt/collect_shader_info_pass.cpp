@@ -20,7 +20,7 @@ void AddConstantBufferDescriptor(Info& info, u32 index, u32 count) {
     }
     info.constant_buffer_mask |= 1U << index;
 
-    auto& cbufs{info.constant_buffer_descriptors};
+    boost::container::static_vector<ConstantBufferDescriptor, Info::MAX_CBUFS>& cbufs{info.constant_buffer_descriptors};
     cbufs.insert(std::ranges::lower_bound(cbufs, index, {}, &ConstantBufferDescriptor::index),
                  ConstantBufferDescriptor{
                      .index = index,
@@ -567,7 +567,7 @@ void VisitUsages(Info& info, IR::Inst& inst) {
     case IR::Opcode::ImageSampleDrefImplicitLod:
     case IR::Opcode::ImageSampleDrefExplicitLod:
     case IR::Opcode::ImageQueryLod: {
-        const auto flags{inst.Flags<IR::TextureInstInfo>()};
+        const IR::TextureInstInfo flags{inst.Flags<IR::TextureInstInfo>()};
         const TextureType type{flags.type};
         info.uses_sampled_1d |= type == TextureType::Color1D || type == TextureType::ColorArray1D;
         info.uses_shadow_lod |= flags.is_depth != 0;
@@ -576,14 +576,14 @@ void VisitUsages(Info& info, IR::Inst& inst) {
         break;
     }
     case IR::Opcode::ImageRead: {
-        const auto flags{inst.Flags<IR::TextureInstInfo>()};
+        const IR::TextureInstInfo flags{inst.Flags<IR::TextureInstInfo>()};
         info.uses_typeless_image_reads |= flags.image_format == ImageFormat::Typeless;
         info.uses_sparse_residency |=
             inst.GetAssociatedPseudoOperation(IR::Opcode::GetSparseFromOp) != nullptr;
         break;
     }
     case IR::Opcode::ImageWrite: {
-        const auto flags{inst.Flags<IR::TextureInstInfo>()};
+        const IR::TextureInstInfo flags{inst.Flags<IR::TextureInstInfo>()};
         info.uses_typeless_image_writes |= flags.image_format == ImageFormat::Typeless;
         info.uses_image_buffers |= flags.type == TextureType::Buffer;
         break;
@@ -804,7 +804,7 @@ void VisitFpModifiers(Info& info, IR::Inst& inst) {
     case IR::Opcode::FPFloor16:
     case IR::Opcode::FPCeil16:
     case IR::Opcode::FPTrunc16: {
-        const auto control{inst.Flags<IR::FpControl>()};
+        const IR::FpControl control{inst.Flags<IR::FpControl>()};
         switch (control.fmz_mode) {
         case IR::FmzMode::DontCare:
             break;
@@ -839,7 +839,7 @@ void VisitFpModifiers(Info& info, IR::Inst& inst) {
     case IR::Opcode::FPUnordGreaterThanEqual32:
     case IR::Opcode::ConvertF16F32:
     case IR::Opcode::ConvertF64F32: {
-        const auto control{inst.Flags<IR::FpControl>()};
+        const IR::FpControl control{inst.Flags<IR::FpControl>()};
         switch (control.fmz_mode) {
         case IR::FmzMode::DontCare:
             break;
@@ -886,7 +886,7 @@ void GatherInfoFromHeader(Environment& env, Info& info) {
     if (stage == Stage::Compute) {
         return;
     }
-    const auto& header{env.SPH()};
+    const ProgramHeader& header{env.SPH()};
     if (stage == Stage::Fragment) {
         if (!info.loads_indexed_attributes) {
             return;
@@ -904,7 +904,7 @@ void GatherInfoFromHeader(Environment& env, Info& info) {
     if (info.loads_indexed_attributes) {
         for (size_t index = 0; index < IR::NUM_GENERICS; ++index) {
             const IR::Attribute attribute{IR::Attribute::Generic0X + index * 4};
-            const auto mask = header.vtg.InputGeneric(index);
+            const std::array<bool, 4> mask = header.vtg.InputGeneric(index);
             for (size_t i = 0; i < 4; ++i) {
                 info.loads.Set(attribute + i, mask[i]);
             }
@@ -935,7 +935,7 @@ void GatherInfoFromHeader(Environment& env, Info& info) {
     if (info.stores_indexed_attributes) {
         for (size_t index = 0; index < IR::NUM_GENERICS; ++index) {
             const IR::Attribute attribute{IR::Attribute::Generic0X + index * 4};
-            const auto mask{header.vtg.OutputGeneric(index)};
+            const std::array<bool, 4> mask{header.vtg.OutputGeneric(index)};
             for (size_t i = 0; i < 4; ++i) {
                 info.stores.Set(attribute + i, mask[i]);
             }

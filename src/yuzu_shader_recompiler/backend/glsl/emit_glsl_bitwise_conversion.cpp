@@ -28,9 +28,9 @@ void EmitIdentity(EmitContext&, IR::Inst& inst, const IR::Value& value) {
 void EmitConditionRef(EmitContext& ctx, IR::Inst& inst, const IR::Value& value) {
     // Fake one usage to get a real variable out of the condition
     inst.DestructiveAddUsage(1);
-    const auto ret{ctx.var_alloc.Define(inst, GlslVarType::U1)};
-    const auto input{ctx.var_alloc.Consume(value)};
-    const auto suffix{ctx.profile.has_gl_bool_ref_bug ? "?true:false" : ""};
+    const std::string ret{ctx.var_alloc.Define(inst, GlslVarType::U1)};
+    const std::string input{ctx.var_alloc.Consume(value)};
+    const char* const suffix{ctx.profile.has_gl_bool_ref_bug ? "?true:false" : ""};
     if (ret != input) {
         ctx.Add("{}={}{};", ret, input, suffix);
     }

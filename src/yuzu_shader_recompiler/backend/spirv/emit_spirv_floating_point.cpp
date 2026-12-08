@@ -8,7 +8,7 @@
 namespace Shader::Backend::SPIRV {
 namespace {
 Id Decorate(EmitContext& ctx, IR::Inst* inst, Id op) {
-    const auto flags{inst->Flags<IR::FpControl>()};
+    const IR::FpControl flags{inst->Flags<IR::FpControl>()};
     // Stages that write depth (position stages, or fragment ops feeding gl_FragDepth)
     // keep NoContraction so multi-pass Equal depth tests stay bit-exact without penalizing
     // unrelated fragment shading math with [[clang::optnone]] helpers on Metal/MoltenVK.

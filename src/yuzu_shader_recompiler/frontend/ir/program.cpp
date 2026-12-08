@@ -22,7 +22,7 @@ std::string DumpProgram(const Program& program) {
         ++index;
     }
     std::string ret;
-    for (const auto& block : program.blocks) {
+    for (Block* const block : program.blocks) {
         ret += IR::DumpBlock(*block, block_to_index, inst_to_index, index) + '\n';
     }
     return ret;

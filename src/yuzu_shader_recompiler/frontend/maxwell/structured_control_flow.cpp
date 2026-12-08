@@ -168,7 +168,7 @@ std::string DumpExpr(const Statement* stmt) {
 [[maybe_unused]] std::string DumpTree(const Tree& tree, u32 indentation = 0) {
     std::string ret;
     std::string indent(indentation, ' ');
-    for (auto stmt = tree.begin(); stmt != tree.end(); ++stmt) {
+    for (Tree::const_iterator stmt = tree.begin(); stmt != tree.end(); ++stmt) {
         switch (stmt->type) {
         case StatementType::Code:
             ret += fmt::format("{}    Block {:04x} -> {:04x} (0x{:016x});\n", indent,
@@ -326,8 +326,8 @@ class GotoPass {
 public:
     explicit GotoPass(Flow::CFG& cfg, ObjectPool<Statement>& stmt_pool) : pool{stmt_pool} {
         std::vector gotos{BuildTree(cfg)};
-        const auto end{gotos.rend()};
-        for (auto goto_stmt = gotos.rbegin(); goto_stmt != end; ++goto_stmt) {
+        const std::vector<Node>::reverse_iterator end{gotos.rend()};
+        for (std::vector<Node>::reverse_iterator goto_stmt = gotos.rbegin(); goto_stmt != end; ++goto_stmt) {
             RemoveGoto(*goto_stmt);
         }
     }
@@ -468,7 +468,7 @@ private:
                 break;
             case Flow::EndClass::Return: {
                 Statement* const always_cond{pool.Create(Identity{}, block.cond, &root_stmt)};
-                auto goto_stmt{pool.Create(Goto{}, always_cond, return_label.value(), &root_stmt)};
+                Statement* goto_stmt{pool.Create(Goto{}, always_cond, return_label.value(), &root_stmt)};
                 gotos.push_back(root.insert(ip, *goto_stmt));
                 break;
             }
@@ -685,12 +685,12 @@ private:
                 return;
             }
             current_block = block_pool.Create(inst_pool);
-            auto& node{syntax_list.emplace_back()};
+            IR::AbstractSyntaxNode& node{syntax_list.emplace_back()};
             node.type = IR::AbstractSyntaxNode::Type::Block;
             node.data.block = current_block;
         }};
         Tree& tree{parent.children};
-        for (auto it = tree.begin(); it != tree.end(); ++it) {
+        for (Node it = tree.begin(); it != tree.end(); ++it) {
             Statement& stmt{*it};
             switch (stmt.type) {
             case StatementType::Label:
@@ -734,17 +734,17 @@ private:
                 current_block->AddBranch(merge_block);
                 current_block = merge_block;
 
-                auto& if_node{syntax_list[if_node_index]};
+                IR::AbstractSyntaxNode& if_node{syntax_list[if_node_index]};
                 if_node.type = IR::AbstractSyntaxNode::Type::If;
                 if_node.data.if_node.cond = cond;
                 if_node.data.if_node.body = then_block;
                 if_node.data.if_node.merge = merge_block;
 
-                auto& endif_node{syntax_list.emplace_back()};
+                IR::AbstractSyntaxNode& endif_node{syntax_list.emplace_back()};
                 endif_node.type = IR::AbstractSyntaxNode::Type::EndIf;
                 endif_node.data.end_if.merge = merge_block;
 
-                auto& merge{syntax_list.emplace_back()};
+                IR::AbstractSyntaxNode& merge{syntax_list.emplace_back()};
                 merge.type = IR::AbstractSyntaxNode::Type::Block;
                 merge.data.block = merge_block;
                 break;
@@ -754,7 +754,7 @@ private:
                 if (current_block) {
                     current_block->AddBranch(loop_header_block);
                 }
-                auto& header_node{syntax_list.emplace_back()};
+                IR::AbstractSyntaxNode& header_node{syntax_list.emplace_back()};
                 header_node.type = IR::AbstractSyntaxNode::Type::Block;
                 header_node.data.block = loop_header_block;
 
@@ -780,23 +780,23 @@ private:
 
                 current_block = merge_block;
 
-                auto& loop{syntax_list[loop_node_index]};
+                IR::AbstractSyntaxNode& loop{syntax_list[loop_node_index]};
                 loop.type = IR::AbstractSyntaxNode::Type::Loop;
                 loop.data.loop.body = body_block;
                 loop.data.loop.continue_block = continue_block;
                 loop.data.loop.merge = merge_block;
 
-                auto& continue_block_node{syntax_list.emplace_back()};
+                IR::AbstractSyntaxNode& continue_block_node{syntax_list.emplace_back()};
                 continue_block_node.type = IR::AbstractSyntaxNode::Type::Block;
                 continue_block_node.data.block = continue_block;
 
-                auto& repeat{syntax_list.emplace_back()};
+                IR::AbstractSyntaxNode& repeat{syntax_list.emplace_back()};
                 repeat.type = IR::AbstractSyntaxNode::Type::Repeat;
                 repeat.data.repeat.cond = cond;
                 repeat.data.repeat.loop_header = loop_header_block;
                 repeat.data.repeat.merge = merge_block;
 
-                auto& merge{syntax_list.emplace_back()};
+                IR::AbstractSyntaxNode& merge{syntax_list.emplace_back()};
                 merge.type = IR::AbstractSyntaxNode::Type::Block;
                 merge.data.block = merge_block;
                 break;
@@ -811,13 +811,13 @@ private:
                 current_block->AddBranch(skip_block);
                 current_block = skip_block;
 
-                auto& break_node{syntax_list.emplace_back()};
+                IR::AbstractSyntaxNode& break_node{syntax_list.emplace_back()};
                 break_node.type = IR::AbstractSyntaxNode::Type::Break;
                 break_node.data.break_node.cond = cond;
                 break_node.data.break_node.merge = break_block;
                 break_node.data.break_node.skip = skip_block;
 
-                auto& merge{syntax_list.emplace_back()};
+                IR::AbstractSyntaxNode& merge{syntax_list.emplace_back()};
                 merge.type = IR::AbstractSyntaxNode::Type::Block;
                 merge.data.block = skip_block;
                 break;
@@ -828,7 +828,7 @@ private:
                 IR::IREmitter{*return_block}.Epilogue();
                 current_block->AddBranch(return_block);
 
-                auto& merge{syntax_list.emplace_back()};
+                IR::AbstractSyntaxNode& merge{syntax_list.emplace_back()};
                 merge.type = IR::AbstractSyntaxNode::Type::Block;
                 merge.data.block = return_block;
 
@@ -843,7 +843,7 @@ private:
                 current_block->AddBranch(demote_block);
                 current_block = demote_block;
 
-                auto& merge{syntax_list.emplace_back()};
+                IR::AbstractSyntaxNode& merge{syntax_list.emplace_back()};
                 merge.type = IR::AbstractSyntaxNode::Type::Block;
                 merge.data.block = demote_block;
                 uses_demote_to_helper = true;
@@ -919,10 +919,10 @@ private:
             return;
         }
         s64 last_iterator_offset{};
-        auto& asl{syntax_list};
+        IR::AbstractSyntaxList& asl{syntax_list};
         for (const IR::Block* demote_block : demote_blocks) {
-            const auto start_it{asl.begin() + last_iterator_offset};
-            auto asl_it{std::find_if(start_it, asl.end(), [&](const IR::AbstractSyntaxNode& asn) {
+            const IR::AbstractSyntaxList::iterator start_it{asl.begin() + last_iterator_offset};
+            IR::AbstractSyntaxList::iterator asl_it{std::find_if(start_it, asl.end(), [&](const IR::AbstractSyntaxNode& asn) {
                 return asn.type == Type::If && asn.data.if_node.body == demote_block;
             })};
             if (asl_it == asl.end()) {
@@ -949,19 +949,19 @@ private:
             if (asn.type != Type::Block) {
                 return false;
             }
-            for (const auto& inst : asn.data.block->Instructions()) {
+            for (const IR::Inst& inst : asn.data.block->Instructions()) {
                 if (inst.GetOpcode() == IR::Opcode::Epilogue) {
                     return true;
                 }
             }
             return false;
         }};
-        const auto reverse_it{std::find_if(asl.rbegin(), asl.rend(), epilogue_func)};
-        const auto return_block_it{(reverse_it + 1).base()};
+        const IR::AbstractSyntaxList::reverse_iterator reverse_it{std::find_if(asl.rbegin(), asl.rend(), epilogue_func)};
+        const IR::AbstractSyntaxList::iterator return_block_it{(reverse_it + 1).base()};
 
         IR::IREmitter ir{*(return_block_it - 1)->data.block};
         IR::U1 cond(IR::Value(false));
-        for (const auto& demote_cond : demote_conds) {
+        for (const IR::U1& demote_cond : demote_conds) {
             cond = ir.LogicalOr(cond, demote_cond);
         }
         cond.Inst()->DestructiveAddUsage(1);
@@ -980,8 +980,8 @@ private:
         demote_endif_node.type = Type::EndIf;
         demote_endif_node.data.end_if.merge = return_block_it->data.block;
 
-        const auto next_it_1 = asl.insert(return_block_it, demote_endif_node);
-        const auto next_it_2 = asl.insert(next_it_1, demote_node);
+        const IR::AbstractSyntaxList::iterator next_it_1 = asl.insert(return_block_it, demote_endif_node);
+        const IR::AbstractSyntaxList::iterator next_it_2 = asl.insert(next_it_1, demote_node);
         asl.insert(next_it_2, demote_if_node);
     }
 

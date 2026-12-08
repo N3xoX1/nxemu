@@ -29,11 +29,11 @@ constexpr size_t NUM_PREDS = 8;
 
 template <>
 struct fmt::formatter<Shader::IR::Pred> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(const Shader::IR::Pred& pred, FormatContext& ctx) const {
+    typename FormatContext::iterator format(const Shader::IR::Pred& pred, FormatContext& ctx) const {
         if (pred == Shader::IR::Pred::PT) {
             return fmt::format_to(ctx.out(), "PT");
         } else {

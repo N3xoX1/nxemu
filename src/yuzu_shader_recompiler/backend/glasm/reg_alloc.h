@@ -148,7 +148,7 @@ private:
 };
 
 template <bool scalar, typename FormatContext>
-auto FormatTo(FormatContext& ctx, Id id) {
+typename FormatContext::iterator FormatTo(FormatContext& ctx, Id id) {
     if (id.is_condition_code != 0) {
         throw NotImplementedException("Condition code emission");
     }
@@ -180,22 +180,22 @@ auto FormatTo(FormatContext& ctx, Id id) {
 
 template <>
 struct fmt::formatter<Shader::Backend::GLASM::Id> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(Shader::Backend::GLASM::Id id, FormatContext& ctx) const {
+    typename FormatContext::iterator format(Shader::Backend::GLASM::Id id, FormatContext& ctx) const {
         return Shader::Backend::GLASM::FormatTo<true>(ctx, id);
     }
 };
 
 template <>
 struct fmt::formatter<Shader::Backend::GLASM::Register> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(const Shader::Backend::GLASM::Register& value, FormatContext& ctx) const {
+    typename FormatContext::iterator format(const Shader::Backend::GLASM::Register& value, FormatContext& ctx) const {
         if (value.type != Shader::Backend::GLASM::Type::Register) {
             throw Shader::InvalidArgument("Register value type is not register");
         }
@@ -205,11 +205,11 @@ struct fmt::formatter<Shader::Backend::GLASM::Register> {
 
 template <>
 struct fmt::formatter<Shader::Backend::GLASM::ScalarRegister> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(const Shader::Backend::GLASM::ScalarRegister& value, FormatContext& ctx) const {
+    typename FormatContext::iterator format(const Shader::Backend::GLASM::ScalarRegister& value, FormatContext& ctx) const {
         if (value.type != Shader::Backend::GLASM::Type::Register) {
             throw Shader::InvalidArgument("Register value type is not register");
         }
@@ -219,11 +219,11 @@ struct fmt::formatter<Shader::Backend::GLASM::ScalarRegister> {
 
 template <>
 struct fmt::formatter<Shader::Backend::GLASM::ScalarU32> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(const Shader::Backend::GLASM::ScalarU32& value, FormatContext& ctx) const {
+    typename FormatContext::iterator format(const Shader::Backend::GLASM::ScalarU32& value, FormatContext& ctx) const {
         switch (value.type) {
         case Shader::Backend::GLASM::Type::Void:
             break;
@@ -240,11 +240,11 @@ struct fmt::formatter<Shader::Backend::GLASM::ScalarU32> {
 
 template <>
 struct fmt::formatter<Shader::Backend::GLASM::ScalarS32> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(const Shader::Backend::GLASM::ScalarS32& value, FormatContext& ctx) const {
+    typename FormatContext::iterator format(const Shader::Backend::GLASM::ScalarS32& value, FormatContext& ctx) const {
         switch (value.type) {
         case Shader::Backend::GLASM::Type::Void:
             break;
@@ -261,11 +261,11 @@ struct fmt::formatter<Shader::Backend::GLASM::ScalarS32> {
 
 template <>
 struct fmt::formatter<Shader::Backend::GLASM::ScalarF32> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(const Shader::Backend::GLASM::ScalarF32& value, FormatContext& ctx) const {
+    typename FormatContext::iterator format(const Shader::Backend::GLASM::ScalarF32& value, FormatContext& ctx) const {
         switch (value.type) {
         case Shader::Backend::GLASM::Type::Void:
             break;
@@ -282,11 +282,11 @@ struct fmt::formatter<Shader::Backend::GLASM::ScalarF32> {
 
 template <>
 struct fmt::formatter<Shader::Backend::GLASM::ScalarF64> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(const Shader::Backend::GLASM::ScalarF64& value, FormatContext& ctx) const {
+    typename FormatContext::iterator format(const Shader::Backend::GLASM::ScalarF64& value, FormatContext& ctx) const {
         switch (value.type) {
         case Shader::Backend::GLASM::Type::Void:
             break;

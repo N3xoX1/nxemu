@@ -58,7 +58,7 @@ void HSETP2(TranslatorVisitor& v, u64 insn, const IR::U32& src_b, bool neg_b, bo
     const IR::U1 bop_result_rhs{PredicateCombine(v.ir, cmp_result_rhs, pred, hsetp2.bop)};
 
     if (h_and) {
-        auto result = v.ir.LogicalAnd(bop_result_lhs, bop_result_rhs);
+        IR::U1 result = v.ir.LogicalAnd(bop_result_lhs, bop_result_rhs);
         v.ir.SetPred(hsetp2.dest_pred_a, result);
         v.ir.SetPred(hsetp2.dest_pred_b, v.ir.LogicalNot(result));
     } else {

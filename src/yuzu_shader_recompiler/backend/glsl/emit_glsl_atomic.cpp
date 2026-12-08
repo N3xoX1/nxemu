@@ -14,14 +14,14 @@ constexpr char cas_loop[]{
 
 void SharedCasFunction(EmitContext& ctx, IR::Inst& inst, std::string_view offset,
                        std::string_view value, std::string_view function) {
-    const auto ret{ctx.var_alloc.Define(inst, GlslVarType::U32)};
+    const std::string ret{ctx.var_alloc.Define(inst, GlslVarType::U32)};
     const std::string smem{fmt::format("smem[{}>>2]", offset)};
     ctx.Add(cas_loop, smem, ret, smem, function, smem, value, ret);
 }
 
 void SsboCasFunction(EmitContext& ctx, IR::Inst& inst, const IR::Value& binding,
                      const IR::Value& offset, std::string_view value, std::string_view function) {
-    const auto ret{ctx.var_alloc.Define(inst, GlslVarType::U32)};
+    const std::string ret{ctx.var_alloc.Define(inst, GlslVarType::U32)};
     const std::string ssbo{fmt::format("{}_ssbo{}[{}>>2]", ctx.stage_name, binding.U32(),
                                        ctx.var_alloc.Consume(offset))};
     ctx.Add(cas_loop, ssbo, ret, ssbo, function, ssbo, value, ret);
@@ -32,7 +32,7 @@ void SsboCasFunctionF32(EmitContext& ctx, IR::Inst& inst, const IR::Value& bindi
                         std::string_view function) {
     const std::string ssbo{fmt::format("{}_ssbo{}[{}>>2]", ctx.stage_name, binding.U32(),
                                        ctx.var_alloc.Consume(offset))};
-    const auto ret{ctx.var_alloc.Define(inst, GlslVarType::U32)};
+    const std::string ret{ctx.var_alloc.Define(inst, GlslVarType::U32)};
     ctx.Add(cas_loop, ssbo, ret, ssbo, function, ssbo, value, ret);
     ctx.AddF32("{}=utof({});", inst, ret);
 }

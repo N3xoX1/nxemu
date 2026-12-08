@@ -185,6 +185,15 @@ void GlobalAtomic(TranslatorVisitor& v, IR::Reg dest_reg, IR::Reg operand_reg,
         StoreResult(v, dest_reg, result, size);
     }
 }
+
+IR::Reg NextReg(IR::Reg reg, u32 delta) {
+    const u32 idx = static_cast<u32>(reg);
+    if (reg == IR::Reg::RZ || idx + delta >= static_cast<u32>(IR::Reg::RZ)) {
+        return IR::Reg::RZ;
+    }
+    return static_cast<IR::Reg>(idx + delta);
+}
+
 } // Anonymous namespace
 
 void TranslatorVisitor::ATOM(u64 insn) {
@@ -208,20 +217,13 @@ void TranslatorVisitor::ATOM_cas(u64 insn) {
         BitField<50, 2, u64> data_layout;
     } const atom{insn};
     const IR::U64 offset{AtomOffset(*this, insn)};
-    const auto next_reg = [](IR::Reg reg, u32 delta) -> IR::Reg {
-        const u32 idx = static_cast<u32>(reg);
-        if (reg == IR::Reg::RZ || idx + delta >= static_cast<u32>(IR::Reg::RZ)) {
-            return IR::Reg::RZ;
-        }
-        return static_cast<IR::Reg>(idx + delta);
-    };
     if (atom.is_64bit != 0) {
         IR::U64 compare;
         IR::U64 value;
         switch (atom.data_layout) {
         case 0: // Packed: [Rb..Rb+1] = compare, [Rb+2..Rb+3] = value
             compare = L(atom.operand_reg);
-            value = L(next_reg(atom.operand_reg, 2));
+            value = L(NextReg(atom.operand_reg, 2));
             break;
         case 1: // Separate, value == 0
             compare = L(atom.operand_reg);
@@ -242,7 +244,7 @@ void TranslatorVisitor::ATOM_cas(u64 insn) {
         switch (atom.data_layout) {
         case 0: // Packed: Rb = compare, Rb+1 = value
             compare = X(atom.operand_reg);
-            value = X(next_reg(atom.operand_reg, 1));
+            value = X(NextReg(atom.operand_reg, 1));
             break;
         case 1: // Separate, value == 0
             compare = X(atom.operand_reg);

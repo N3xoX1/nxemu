@@ -28,7 +28,7 @@ template <typename InputType>
 void Convert(EmitContext& ctx, IR::Inst& inst, InputType value, std::string_view dest,
              std::string_view src, bool is_long_result) {
     const std::string_view fp_rounding{FpRounding(inst.Flags<IR::FpControl>().rounding)};
-    const auto ret{is_long_result ? ctx.reg_alloc.LongDefine(inst) : ctx.reg_alloc.Define(inst)};
+    const Register ret{is_long_result ? ctx.reg_alloc.LongDefine(inst) : ctx.reg_alloc.Define(inst)};
     ctx.Add("CVT.{}.{}{} {}.x,{};", dest, src, fp_rounding, ret, value);
 }
 } // Anonymous namespace

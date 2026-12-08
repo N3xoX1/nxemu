@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <compare>
 #include <memory>
 #include <optional>
 #include <queue>
@@ -22,7 +23,7 @@ namespace Shader::Optimization {
 namespace {
 /// Address in constant buffers to the storage buffer descriptor
 struct StorageBufferAddr {
-    auto operator<=>(const StorageBufferAddr&) const noexcept = default;
+    std::strong_ordering operator<=>(const StorageBufferAddr&) const noexcept = default;
 
     u32 index;
     u32 offset;
@@ -453,18 +454,18 @@ std::optional<StorageBufferAddr> TrackImpl(const IR::Value& value, const Bias* b
     std::queue<const IR::Inst*> pending;
     const auto enqueue = [&](const IR::Value& arg) {
         if (arg.IsImmediate()) return;
-        const auto* inst = arg.InstRecursive();
+        const IR::Inst* inst = arg.InstRecursive();
         if (mark_visited(inst)) {
             pending.push(inst);
         }
     };
     enqueue(value);
     while (!pending.empty()) {
-        const auto* inst = pending.front();
+        const IR::Inst* inst = pending.front();
         pending.pop();
         if (const auto result = pred(inst)) return result;
         if (inst->GetOpcode() == IR::Opcode::SelectU32 || inst->GetOpcode() == IR::Opcode::Phi) {
-            auto cached = state.selections.find(inst);
+            std::unordered_map<const IR::Inst*, std::optional<StorageBufferAddr>>::iterator cached = state.selections.find(inst);
             if (cached == state.selections.end()) {
                 // Cyclic/very deep SSA merges remain on the global-memory path.
                 if (state.active.size() >= 64 || !state.active.insert(inst).second) {
@@ -475,7 +476,7 @@ std::optional<StorageBufferAddr> TrackImpl(const IR::Value& value, const Bias* b
                 bool mismatch = false;
                 const size_t begin = inst->GetOpcode() == IR::Opcode::SelectU32 ? 1 : 0;
                 for (size_t arg = begin; arg < inst->NumArgs(); ++arg) {
-                    const auto& incoming = inst->Arg(arg);
+                    const IR::Value& incoming = inst->Arg(arg);
                     // Phi(base, self) preserves the incoming pointer across the loop.
                     // Ignore only identity copies of this exact phi; arithmetic,
                     // mutually recursive merges and loaded pointers remain conservative.
@@ -484,7 +485,7 @@ std::optional<StorageBufferAddr> TrackImpl(const IR::Value& value, const Bias* b
                         incoming.InstRecursive() == inst) {
                         continue;
                     }
-                    const auto branch = TrackImpl(incoming, bias, indirect_pointer, state);
+                    const std::optional<StorageBufferAddr> branch = TrackImpl(incoming, bias, indirect_pointer, state);
                     if (!branch || (common && *common != *branch)) {
                         mismatch = true;
                         break;
@@ -552,7 +553,7 @@ void CollectStorageBuffers(IR::Block& block, IR::Inst& inst, StorageInfo& info) 
         if (const auto found = cache.find(root); found != cache.end()) {
             return found->second;
         }
-        const auto result = track();
+        const TrackingResult result = track();
         cache.emplace(root, result);
         return result;
     };
@@ -560,7 +561,7 @@ void CollectStorageBuffers(IR::Block& block, IR::Inst& inst, StorageInfo& info) 
         cached_track(&nvn_bias, info.biased_tracks).buffer};
     if (!storage_buffer) {
         // If it fails, track without a bias
-        const auto unbiased = cached_track(nullptr, info.unbiased_tracks);
+        const TrackingResult unbiased = cached_track(nullptr, info.unbiased_tracks);
         const bool indirect_pointer = unbiased.indirect_pointer;
         storage_buffer = unbiased.buffer;
         if (!storage_buffer) {
@@ -613,7 +614,7 @@ IR::U32 StorageOffset(IR::Block& block, IR::Inst& inst, StorageBufferAddr buffer
 void ReplaceLoad(IR::Block& block, IR::Inst& inst, const IR::U32& storage_index,
                  const IR::U32& offset) {
     const IR::Opcode new_opcode{GlobalToStorage(inst.GetOpcode())};
-    const auto it{IR::Block::InstructionList::s_iterator_to(inst)};
+    const IR::Block::iterator it{IR::Block::InstructionList::s_iterator_to(inst)};
     const IR::Value value{&*block.PrependNewInst(it, new_opcode, {storage_index, offset})};
     inst.ReplaceUsesWith(value);
 }
@@ -622,7 +623,7 @@ void ReplaceLoad(IR::Block& block, IR::Inst& inst, const IR::U32& storage_index,
 void ReplaceWrite(IR::Block& block, IR::Inst& inst, const IR::U32& storage_index,
                   const IR::U32& offset) {
     const IR::Opcode new_opcode{GlobalToStorage(inst.GetOpcode())};
-    const auto it{IR::Block::InstructionList::s_iterator_to(inst)};
+    const IR::Block::iterator it{IR::Block::InstructionList::s_iterator_to(inst)};
     block.PrependNewInst(it, new_opcode, {storage_index, offset, inst.Arg(1)});
     inst.Invalidate();
 }
@@ -631,7 +632,7 @@ void ReplaceWrite(IR::Block& block, IR::Inst& inst, const IR::U32& storage_index
 void ReplaceAtomic(IR::Block& block, IR::Inst& inst, const IR::U32& storage_index,
                    const IR::U32& offset) {
     const IR::Opcode new_opcode{GlobalToStorage(inst.GetOpcode())};
-    const auto it{IR::Block::InstructionList::s_iterator_to(inst)};
+    const IR::Block::iterator it{IR::Block::InstructionList::s_iterator_to(inst)};
     const IR::Value value{
         &*block.PrependNewInst(it, new_opcode, {storage_index, offset, inst.Arg(1)})};
     inst.ReplaceUsesWith(value);
@@ -640,7 +641,7 @@ void ReplaceAtomic(IR::Block& block, IR::Inst& inst, const IR::U32& storage_inde
 void ReplaceAtomicCompareExchange(IR::Block& block, IR::Inst& inst, const IR::U32& storage_index,
                                   const IR::U32& offset) {
     const IR::Opcode new_opcode{GlobalToStorage(inst.GetOpcode())};
-    const auto it{IR::Block::InstructionList::s_iterator_to(inst)};
+    const IR::Block::iterator it{IR::Block::InstructionList::s_iterator_to(inst)};
     const IR::Value value{&*block.PrependNewInst(
         it, new_opcode, {storage_index, offset, inst.Arg(1), inst.Arg(2)})};
     inst.ReplaceUsesWith(value);
@@ -733,7 +734,7 @@ void GlobalMemoryToStorageBufferPass(IR::Program& program, const HostTranslateIn
     }
     for (const StorageInst& storage_inst : info.to_replace) {
         const StorageBufferAddr storage_buffer{storage_inst.storage_buffer};
-        const auto it{info.set.find(storage_inst.storage_buffer)};
+        const StorageBufferSet::iterator it{info.set.find(storage_inst.storage_buffer)};
         const IR::U32 index{IR::Value{static_cast<u32>(info.set.index_of(it))}};
         IR::Block* const block{storage_inst.block};
         IR::Inst* const inst{storage_inst.inst};
@@ -755,9 +756,9 @@ static u32 Add(Descriptors& descriptors, const Descriptor& desc, Func&& pred) {
 }
 
 void JoinStorageInfo(Info& base, Info& source) {
-    auto& descriptors = base.storage_buffers_descriptors;
-    for (auto& desc : source.storage_buffers_descriptors) {
-        auto it{std::ranges::find_if(descriptors, [&desc](const auto& existing) {
+    boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>& descriptors = base.storage_buffers_descriptors;
+    for (StorageBufferDescriptor& desc : source.storage_buffers_descriptors) {
+        boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>::iterator it{std::ranges::find_if(descriptors, [&desc](const auto& existing) {
             return desc.cbuf_index == existing.cbuf_index &&
                    desc.cbuf_offset == existing.cbuf_offset && desc.count == existing.count;
         })};

@@ -33,7 +33,7 @@ void GlobalStorageOp(EmitContext& ctx, Register address, bool pointer_based, boo
     const size_t num_buffers{ctx.info.storage_buffers_descriptors.size()};
     size_t num_used_buffers{};
     for (size_t index = 0; index < num_buffers; ++index) {
-        const auto& ssbo{ctx.info.storage_buffers_descriptors[index]};
+        const StorageBufferDescriptor& ssbo{ctx.info.storage_buffers_descriptors[index]};
         // Indirect reads can reference tracked buffers outside the NVN table too.
         // Writes only reach buffers already known to be written.
         if (is_write && !ssbo.is_written) {

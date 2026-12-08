@@ -12,7 +12,7 @@ namespace Shader::Backend::GLSL {
 namespace {
 void Compare(EmitContext& ctx, IR::Inst& inst, std::string_view lhs, std::string_view rhs,
              std::string_view op, bool ordered) {
-    const auto nan_op{ordered ? "&&!" : "||"};
+    const char* const nan_op{ordered ? "&&!" : "||"};
     ctx.AddU1("{}={}{}{}"
               "{}isnan({}){}isnan({});",
               inst, lhs, op, rhs, nan_op, lhs, nan_op, rhs);

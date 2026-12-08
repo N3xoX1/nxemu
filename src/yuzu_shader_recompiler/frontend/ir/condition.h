@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <compare>
 #include <string>
 
 #include <fmt/format.h>
@@ -26,7 +27,7 @@ public:
 
     explicit Condition(bool value) : Condition(Pred::PT, !value) {}
 
-    auto operator<=>(const Condition&) const noexcept = default;
+    std::strong_ordering operator<=>(const Condition&) const noexcept = default;
 
     [[nodiscard]] IR::FlowTest GetFlowTest() const noexcept {
         return static_cast<IR::FlowTest>(flow_test);
@@ -48,11 +49,11 @@ std::string NameOf(Condition condition);
 
 template <>
 struct fmt::formatter<Shader::IR::Condition> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(const Shader::IR::Condition& cond, FormatContext& ctx) const {
+    typename FormatContext::iterator format(const Shader::IR::Condition& cond, FormatContext& ctx) const {
         return fmt::format_to(ctx.out(), "{}", Shader::IR::NameOf(cond));
     }
 };

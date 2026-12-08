@@ -106,7 +106,7 @@ void PrecolorInst(IR::Inst& phi) {
     const size_t num_args{phi.NumArgs()};
     for (size_t i = 0; i < num_args; ++i) {
         IR::Block& phi_block{*phi.PhiBlock(i)};
-        auto it{std::find_if_not(phi_block.rbegin(), phi_block.rend(), IsReference).base()};
+        IR::Block::iterator it{std::find_if_not(phi_block.rbegin(), phi_block.rend(), IsReference).base()};
         IR::IREmitter ir{phi_block, it};
         const IR::Value arg{phi.Arg(i)};
         if (arg.IsImmediate()) {
@@ -194,11 +194,11 @@ bool IsPreciseType(GlslVarType type) {
 
 void DefineVariables(const EmitContext& ctx, std::string& header) {
     for (u32 i = 0; i < static_cast<u32>(GlslVarType::Void); ++i) {
-        const auto type{static_cast<GlslVarType>(i)};
-        const auto& tracker{ctx.var_alloc.GetUseTracker(type)};
-        const auto type_name{ctx.var_alloc.GetGlslType(type)};
+        const GlslVarType type{static_cast<GlslVarType>(i)};
+        const VarAlloc::UseTracker& tracker{ctx.var_alloc.GetUseTracker(type)};
+        const std::string type_name{ctx.var_alloc.GetGlslType(type)};
         const bool has_precise_bug{ctx.stage == Stage::Fragment && ctx.profile.has_gl_precise_bug};
-        const auto precise{!has_precise_bug && IsPreciseType(type) ? "precise " : ""};
+        const char* const precise{!has_precise_bug && IsPreciseType(type) ? "precise " : ""};
         // Temps/return types that are never used are stored at index 0
         if (tracker.uses_temp) {
             header += fmt::format("{}{} t{}={}(0);", precise, type_name,
@@ -223,14 +223,14 @@ std::string EmitGLSL(const Profile& profile, const RuntimeInfo& runtime_info, IR
     const std::string version{fmt::format("#version 460{}\n", GlslVersionSpecifier(ctx))};
     ctx.header.insert(0, version);
     if (program.shared_memory_size > 0) {
-        const auto requested_size{program.shared_memory_size};
-        const auto max_size{profile.gl_max_compute_smem_size};
+        const u32 requested_size{program.shared_memory_size};
+        const u32 max_size{profile.gl_max_compute_smem_size};
         const bool needs_clamp{requested_size > max_size};
         if (needs_clamp) {
             LOG_WARNING(Shader_GLSL, "Requested shared memory size ({}) exceeds device limit ({})",
                         requested_size, max_size);
         }
-        const auto smem_size{needs_clamp ? max_size : requested_size};
+        const u32 smem_size{needs_clamp ? max_size : requested_size};
         ctx.header += fmt::format("shared uint smem[{}];", Common::DivCeil(smem_size, 4U));
     }
     ctx.header += "void main(){\n";

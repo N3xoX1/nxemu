@@ -53,19 +53,19 @@ void EmitCompositeExtractU32x4(EmitContext& ctx, IR::Inst& inst, std::string_vie
 
 void EmitCompositeInsertU32x2(EmitContext& ctx, IR::Inst& inst, std::string_view composite,
                               std::string_view object, u32 index) {
-    const auto ret{ctx.var_alloc.Define(inst, GlslVarType::U32x2)};
+    const std::string ret{ctx.var_alloc.Define(inst, GlslVarType::U32x2)};
     CompositeInsert(ctx, ret, composite, object, index);
 }
 
 void EmitCompositeInsertU32x3(EmitContext& ctx, IR::Inst& inst, std::string_view composite,
                               std::string_view object, u32 index) {
-    const auto ret{ctx.var_alloc.Define(inst, GlslVarType::U32x3)};
+    const std::string ret{ctx.var_alloc.Define(inst, GlslVarType::U32x3)};
     CompositeInsert(ctx, ret, composite, object, index);
 }
 
 void EmitCompositeInsertU32x4(EmitContext& ctx, IR::Inst& inst, std::string_view composite,
                               std::string_view object, u32 index) {
-    const auto ret{ctx.var_alloc.Define(inst, GlslVarType::U32x4)};
+    const std::string ret{ctx.var_alloc.Define(inst, GlslVarType::U32x4)};
     CompositeInsert(ctx, ret, composite, object, index);
 }
 
@@ -161,19 +161,19 @@ void EmitCompositeExtractF32x4(EmitContext& ctx, IR::Inst& inst, std::string_vie
 
 void EmitCompositeInsertF32x2(EmitContext& ctx, IR::Inst& inst, std::string_view composite,
                               std::string_view object, u32 index) {
-    const auto ret{ctx.var_alloc.Define(inst, GlslVarType::F32x2)};
+    const std::string ret{ctx.var_alloc.Define(inst, GlslVarType::F32x2)};
     CompositeInsert(ctx, ret, composite, object, index);
 }
 
 void EmitCompositeInsertF32x3(EmitContext& ctx, IR::Inst& inst, std::string_view composite,
                               std::string_view object, u32 index) {
-    const auto ret{ctx.var_alloc.Define(inst, GlslVarType::F32x3)};
+    const std::string ret{ctx.var_alloc.Define(inst, GlslVarType::F32x3)};
     CompositeInsert(ctx, ret, composite, object, index);
 }
 
 void EmitCompositeInsertF32x4(EmitContext& ctx, IR::Inst& inst, std::string_view composite,
                               std::string_view object, u32 index) {
-    const auto ret{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
+    const std::string ret{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
     CompositeInsert(ctx, ret, composite, object, index);
 }
 

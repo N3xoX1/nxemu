@@ -22,7 +22,7 @@ namespace Shader::Maxwell {
 namespace {
 IR::BlockList GenerateBlocks(const IR::AbstractSyntaxList& syntax_list) {
     size_t num_syntax_blocks{};
-    for (const auto& node : syntax_list) {
+    for (const IR::AbstractSyntaxNode& node : syntax_list) {
         if (node.type == IR::AbstractSyntaxNode::Type::Block) {
             ++num_syntax_blocks;
         }
@@ -30,7 +30,7 @@ IR::BlockList GenerateBlocks(const IR::AbstractSyntaxList& syntax_list) {
     IR::BlockList blocks;
     blocks.reserve(num_syntax_blocks);
     u32 order_index{};
-    for (const auto& node : syntax_list) {
+    for (const IR::AbstractSyntaxNode& node : syntax_list) {
         if (node.type == IR::AbstractSyntaxNode::Type::Block) {
             blocks.push_back(node.data.block);
             blocks.back()->SetOrder(order_index++);
@@ -45,8 +45,8 @@ void RemoveUnreachableBlocks(IR::Program& program) {
     if (program.blocks.size() == program.post_order_blocks.size()) {
         return;
     }
-    const auto begin{program.blocks.begin() + 1};
-    const auto end{program.blocks.end()};
+    const IR::BlockList::iterator begin{program.blocks.begin() + 1};
+    const IR::BlockList::iterator end{program.blocks.end()};
     const auto pred{[](IR::Block* block) { return block->ImmPredecessors().empty(); }};
     program.blocks.erase(std::remove_if(begin, end, pred), end);
 }
@@ -89,14 +89,14 @@ void AddNVNStorageBuffers(IR::Program& program) {
     if (!program.info.uses_global_memory) {
         return;
     }
-    auto& info{program.info};
-    auto& descs{info.storage_buffers_descriptors};
-    for (auto& desc : descs) {
+    Info& info{program.info};
+    boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>& descs{info.storage_buffers_descriptors};
+    for (StorageBufferDescriptor& desc : descs) {
         // Runtime global reads may select any tracked buffer, including one outside
         // the NVN table. Helpers also read its byte size at offset +8. Marking every
         // buffer as written would make the GPU download buffers it only reads, over
         // newer CPU writes.
-        auto& used_size = info.constant_buffer_used_sizes[desc.cbuf_index];
+        u32& used_size = info.constant_buffer_used_sizes[desc.cbuf_index];
         used_size = std::max(used_size, desc.cbuf_offset + 12);
     }
     for (size_t nvn_index = 0; nvn_index < info.nvn_buffer_used.size(); ++nvn_index) {
@@ -104,7 +104,7 @@ void AddNVNStorageBuffers(IR::Program& program) {
             continue;
         }
         const u32 offset{NvnStorageBufferOffset(info, nvn_index)};
-        const auto it{std::ranges::find_if(descs, [offset](const StorageBufferDescriptor& desc) {
+        const boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>::iterator it{std::ranges::find_if(descs, [offset](const StorageBufferDescriptor& desc) {
             return desc.cbuf_index == Info::NVN_STORAGE_BUFFER_CBUF_INDEX &&
                    desc.cbuf_offset == offset;
         })};
@@ -151,7 +151,7 @@ std::map<IR::Attribute, IR::Attribute> GenerateLegacyToGenericMappings(
         }
     };
     for (size_t index = 0; index < 4; ++index) {
-        auto attr = IR::Attribute::ColorFrontDiffuseR + index * 4;
+        IR::Attribute attr = IR::Attribute::ColorFrontDiffuseR + index * 4;
         if (state.AnyComponent(attr)) {
             update_mapping(attr, 4);
         }
@@ -160,7 +160,7 @@ std::map<IR::Attribute, IR::Attribute> GenerateLegacyToGenericMappings(
         update_mapping(IR::Attribute::FogCoordinate, 1);
     }
     for (size_t index = 0; index < IR::NUM_FIXEDFNCTEXTURE; ++index) {
-        auto attr = IR::Attribute::FixedFncTexture0S + index * 4;
+        IR::Attribute attr = IR::Attribute::FixedFncTexture0S + index * 4;
         if (state.AnyComponent(attr)) {
             update_mapping(attr, 4);
         }
@@ -254,7 +254,7 @@ IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Blo
         program.invocations = sph.common2.threads_per_input_primitive;
         program.is_geometry_passthrough = sph.common0.geometry_passthrough != 0;
         if (program.is_geometry_passthrough) {
-            const auto& mask{env.GpPassthroughMask()};
+            const std::array<u32, 8>& mask{env.GpPassthroughMask()};
             for (size_t i = 0; i < mask.size() * 32; ++i) {
                 program.info.passthrough.mask[i] = ((mask[i / 32] >> (i % 32)) & 1) == 0;
             }
@@ -318,7 +318,7 @@ IR::Program MergeDualVertexPrograms(IR::Program& vertex_a, IR::Program& vertex_b
     IR::Program result{};
     Optimization::VertexATransformPass(vertex_a);
     Optimization::VertexBTransformPass(vertex_b);
-    for (const auto& term : vertex_a.syntax_list) {
+    for (const IR::AbstractSyntaxNode& term : vertex_a.syntax_list) {
         if (term.type != IR::AbstractSyntaxNode::Type::Return) {
             result.syntax_list.push_back(term);
         }
@@ -327,7 +327,7 @@ IR::Program MergeDualVertexPrograms(IR::Program& vertex_a, IR::Program& vertex_b
                               vertex_b.syntax_list.end());
     result.blocks = GenerateBlocks(result.syntax_list);
     result.post_order_blocks = vertex_b.post_order_blocks;
-    for (const auto& block : vertex_a.post_order_blocks) {
+    for (IR::Block* const block : vertex_a.post_order_blocks) {
         result.post_order_blocks.push_back(block);
     }
     result.stage = Stage::VertexB;
@@ -347,7 +347,7 @@ IR::Program MergeDualVertexPrograms(IR::Program& vertex_a, IR::Program& vertex_b
 }
 
 void ConvertLegacyToGeneric(IR::Program& program, const Shader::RuntimeInfo& runtime_info) {
-    auto& stores = program.info.stores;
+    VaryingState& stores = program.info.stores;
     if (stores.Legacy()) {
         std::queue<IR::Attribute> unused_output_generics{};
         for (size_t index = 0; index < IR::NUM_GENERICS; ++index) {
@@ -361,7 +361,7 @@ void ConvertLegacyToGeneric(IR::Program& program, const Shader::RuntimeInfo& run
             for (IR::Inst& inst : block->Instructions()) {
                 switch (inst.GetOpcode()) {
                 case IR::Opcode::SetAttribute: {
-                    const auto attr = inst.Arg(0).Attribute();
+                    const IR::Attribute attr = inst.Arg(0).Attribute();
                     if (IsLegacyAttribute(attr)) {
                         stores.Set(program.info.legacy_stores_mapping[attr], true);
                         inst.SetArg(0, Shader::IR::Value(program.info.legacy_stores_mapping[attr]));
@@ -375,7 +375,7 @@ void ConvertLegacyToGeneric(IR::Program& program, const Shader::RuntimeInfo& run
         }
     }
 
-    auto& loads = program.info.loads;
+    VaryingState& loads = program.info.loads;
     if (loads.Legacy()) {
         std::queue<IR::Attribute> unused_input_generics{};
         for (size_t index = 0; index < IR::NUM_GENERICS; ++index) {
@@ -385,13 +385,13 @@ void ConvertLegacyToGeneric(IR::Program& program, const Shader::RuntimeInfo& run
                 unused_input_generics.push(IR::Attribute::Generic0X + index * 4);
             }
         }
-        auto mappings = GenerateLegacyToGenericMappings(
+        std::map<IR::Attribute, IR::Attribute> mappings = GenerateLegacyToGenericMappings(
             loads, unused_input_generics, runtime_info.previous_stage_legacy_stores_mapping);
         for (IR::Block* const block : program.post_order_blocks) {
             for (IR::Inst& inst : block->Instructions()) {
                 switch (inst.GetOpcode()) {
                 case IR::Opcode::GetAttribute: {
-                    const auto attr = inst.Arg(0).Attribute();
+                    const IR::Attribute attr = inst.Arg(0).Attribute();
                     if (IsLegacyAttribute(attr)) {
                         loads.Set(mappings[attr], true);
                         inst.SetArg(0, Shader::IR::Value(mappings[attr]));
@@ -423,7 +423,7 @@ IR::Program GenerateGeometryPassthrough(ObjectPool<IR::Inst>& inst_pool,
     program.info.stores.Set(source_program.info.emulated_layer, false);
 
     IR::Block* current_block = block_pool.Create(inst_pool);
-    auto& node{program.syntax_list.emplace_back()};
+    IR::AbstractSyntaxNode& node{program.syntax_list.emplace_back()};
     node.type = IR::AbstractSyntaxNode::Type::Block;
     node.data.block = current_block;
 
@@ -435,7 +435,7 @@ IR::Program GenerateGeometryPassthrough(ObjectPool<IR::Inst>& inst_pool,
     IR::IREmitter{*return_block}.Epilogue();
     current_block->AddBranch(return_block);
 
-    auto& merge{program.syntax_list.emplace_back()};
+    IR::AbstractSyntaxNode& merge{program.syntax_list.emplace_back()};
     merge.type = IR::AbstractSyntaxNode::Type::Block;
     merge.data.block = return_block;
     program.syntax_list.emplace_back().type = IR::AbstractSyntaxNode::Type::Return;
@@ -467,7 +467,7 @@ IR::Program GenerateVtgPassthroughVertex(ObjectPool<IR::Inst>& inst_pool,
     });
 
     IR::Block* const current_block{block_pool.Create(inst_pool)};
-    auto& node{program.syntax_list.emplace_back()};
+    IR::AbstractSyntaxNode& node{program.syntax_list.emplace_back()};
     node.type = IR::AbstractSyntaxNode::Type::Block;
     node.data.block = current_block;
 
@@ -508,7 +508,7 @@ IR::Program GenerateVtgPassthroughVertex(ObjectPool<IR::Inst>& inst_pool,
     IR::IREmitter{*return_block}.Epilogue();
     current_block->AddBranch(return_block);
 
-    auto& merge{program.syntax_list.emplace_back()};
+    IR::AbstractSyntaxNode& merge{program.syntax_list.emplace_back()};
     merge.type = IR::AbstractSyntaxNode::Type::Block;
     merge.data.block = return_block;
     program.syntax_list.emplace_back().type = IR::AbstractSyntaxNode::Type::Return;

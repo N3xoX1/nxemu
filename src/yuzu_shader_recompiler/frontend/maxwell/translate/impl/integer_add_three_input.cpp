@@ -104,9 +104,9 @@ void TranslatorVisitor::IADD3_reg(u64 insn) {
         BitField<31, 2, Half> half_c;
     } const iadd3{insn};
 
-    const auto op_a{IntegerHalf(ir, GetReg8(insn), iadd3.half_a)};
-    const auto op_b{IntegerHalf(ir, GetReg20(insn), iadd3.half_b)};
-    const auto op_c{IntegerHalf(ir, GetReg39(insn), iadd3.half_c)};
+    const IR::U32 op_a{IntegerHalf(ir, GetReg8(insn), iadd3.half_a)};
+    const IR::U32 op_b{IntegerHalf(ir, GetReg20(insn), iadd3.half_b)};
+    const IR::U32 op_c{IntegerHalf(ir, GetReg39(insn), iadd3.half_c)};
     IADD3(*this, insn, op_a, op_b, op_c, iadd3.shift);
 }
 

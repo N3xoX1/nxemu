@@ -12,16 +12,16 @@
 namespace Shader::Backend::GLSL {
 namespace {
 std::string Texture(EmitContext& ctx, const IR::TextureInstInfo& info, const IR::Value& index) {
-    const auto def{info.type == TextureType::Buffer ? ctx.texture_buffers.at(info.descriptor_index)
+    const TextureImageDefinition def{info.type == TextureType::Buffer ? ctx.texture_buffers.at(info.descriptor_index)
                                                     : ctx.textures.at(info.descriptor_index)};
-    const auto index_offset{def.count > 1 ? fmt::format("[{}]", ctx.var_alloc.Consume(index)) : ""};
+    const std::string index_offset{def.count > 1 ? fmt::format("[{}]", ctx.var_alloc.Consume(index)) : ""};
     return fmt::format("tex{}{}", def.binding, index_offset);
 }
 
 std::string Image(EmitContext& ctx, const IR::TextureInstInfo& info, const IR::Value& index) {
-    const auto def{info.type == TextureType::Buffer ? ctx.image_buffers.at(info.descriptor_index)
+    const TextureImageDefinition def{info.type == TextureType::Buffer ? ctx.image_buffers.at(info.descriptor_index)
                                                     : ctx.images.at(info.descriptor_index)};
-    const auto index_offset{def.count > 1 ? fmt::format("[{}]", ctx.var_alloc.Consume(index)) : ""};
+    const std::string index_offset{def.count > 1 ? fmt::format("[{}]", ctx.var_alloc.Consume(index)) : ""};
     return fmt::format("img{}{}", def.binding, index_offset);
 }
 
@@ -104,7 +104,7 @@ std::string GetOffsetVec(EmitContext& ctx, const IR::Value& offset) {
     if (!has_var_aoffi) {
         LOG_WARNING(Shader_GLSL, "Device does not support variable texture offsets, STUBBING");
     }
-    const auto offset_str{has_var_aoffi ? ctx.var_alloc.Consume(offset) : "0"};
+    const std::string offset_str{has_var_aoffi ? ctx.var_alloc.Consume(offset) : "0"};
     switch (offset.Type()) {
     case IR::Type::U32:
         return fmt::format("int({})", offset_str);
@@ -137,7 +137,7 @@ std::string PtpOffsets(const IR::Value& offset, const IR::Value& offset2) {
 }
 
 IR::Inst* PrepareSparse(IR::Inst& inst) {
-    const auto sparse_inst{inst.GetAssociatedPseudoOperation(IR::Opcode::GetSparseFromOp)};
+    IR::Inst* const sparse_inst{inst.GetAssociatedPseudoOperation(IR::Opcode::GetSparseFromOp)};
     if (sparse_inst) {
         sparse_inst->Invalidate();
     }
@@ -163,14 +163,14 @@ std::string ImageGatherSubpixelOffset(const IR::TextureInstInfo& info, std::stri
 void EmitImageSampleImplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                                 std::string_view coords, std::string_view bias_lc,
                                 const IR::Value& offset) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     if (info.has_lod_clamp) {
         throw NotImplementedException("EmitImageSampleImplicitLod Lod clamp samples");
     }
-    const auto texture{Texture(ctx, info, index)};
-    const auto bias{info.has_bias ? fmt::format(",{}", bias_lc) : ""};
-    const auto texel{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
-    const auto sparse_inst{PrepareSparse(inst)};
+    const std::string texture{Texture(ctx, info, index)};
+    const std::string bias{info.has_bias ? fmt::format(",{}", bias_lc) : ""};
+    const std::string texel{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
+    IR::Inst* const sparse_inst{PrepareSparse(inst)};
     const bool supports_sparse{ctx.profile.support_gl_sparse_textures};
     if (sparse_inst && !supports_sparse) {
         LOG_WARNING(Shader_GLSL, "Device does not support sparse texture queries. STUBBING");
@@ -178,7 +178,7 @@ void EmitImageSampleImplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::Valu
     }
     if (!sparse_inst || !supports_sparse) {
         if (!offset.IsEmpty()) {
-            const auto offset_str{GetOffsetVec(ctx, offset)};
+            const std::string offset_str{GetOffsetVec(ctx, offset)};
             if (ctx.stage == Stage::Fragment) {
                 ctx.Add("{}=textureOffset({},{},{}{});", texel, texture, coords, offset_str, bias);
             } else {
@@ -205,16 +205,16 @@ void EmitImageSampleImplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::Valu
 void EmitImageSampleExplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                                 std::string_view coords, std::string_view lod_lc,
                                 const IR::Value& offset) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     if (info.has_bias) {
         throw NotImplementedException("EmitImageSampleExplicitLod Bias texture samples");
     }
     if (info.has_lod_clamp) {
         throw NotImplementedException("EmitImageSampleExplicitLod Lod clamp samples");
     }
-    const auto texture{Texture(ctx, info, index)};
-    const auto texel{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
-    const auto sparse_inst{PrepareSparse(inst)};
+    const std::string texture{Texture(ctx, info, index)};
+    const std::string texel{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
+    IR::Inst* const sparse_inst{PrepareSparse(inst)};
     const bool supports_sparse{ctx.profile.support_gl_sparse_textures};
     if (sparse_inst && !supports_sparse) {
         LOG_WARNING(Shader_GLSL, "Device does not support sparse texture queries. STUBBING");
@@ -242,8 +242,8 @@ void EmitImageSampleExplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::Valu
 void EmitImageSampleDrefImplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                                     std::string_view coords, std::string_view dref,
                                     std::string_view bias_lc, const IR::Value& offset) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto sparse_inst{PrepareSparse(inst)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    IR::Inst* const sparse_inst{PrepareSparse(inst)};
     if (sparse_inst) {
         throw NotImplementedException("EmitImageSampleDrefImplicitLod Sparse texture samples");
     }
@@ -253,10 +253,10 @@ void EmitImageSampleDrefImplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::
     if (info.has_lod_clamp) {
         throw NotImplementedException("EmitImageSampleDrefImplicitLod Lod clamp samples");
     }
-    const auto texture{Texture(ctx, info, index)};
-    const auto bias{info.has_bias ? fmt::format(",{}", bias_lc) : ""};
+    const std::string texture{Texture(ctx, info, index)};
+    const std::string bias{info.has_bias ? fmt::format(",{}", bias_lc) : ""};
     const bool needs_shadow_ext{NeedsShadowLodExt(info.type)};
-    const auto cast{needs_shadow_ext ? "vec4" : "vec3"};
+    const char* const cast{needs_shadow_ext ? "vec4" : "vec3"};
     const bool use_grad{!ctx.profile.support_gl_texture_shadow_lod &&
                         ctx.stage != Stage::Fragment && needs_shadow_ext};
     if (use_grad) {
@@ -267,13 +267,13 @@ void EmitImageSampleDrefImplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::
             ctx.AddF32("{}=0.0f;", inst);
             return;
         }
-        const auto d_cast{info.type == TextureType::ColorArray2D ? "vec2" : "vec3"};
+        const char* const d_cast{info.type == TextureType::ColorArray2D ? "vec2" : "vec3"};
         ctx.AddF32("{}=textureGrad({},{}({},{}),{}(0),{}(0));", inst, texture, cast, coords, dref,
                    d_cast, d_cast);
         return;
     }
     if (!offset.IsEmpty()) {
-        const auto offset_str{GetOffsetVec(ctx, offset)};
+        const std::string offset_str{GetOffsetVec(ctx, offset)};
         if (ctx.stage == Stage::Fragment) {
             ctx.AddF32("{}=textureOffset({},{}({},{}),{}{});", inst, texture, cast, coords, dref,
                        offset_str, bias);
@@ -297,8 +297,8 @@ void EmitImageSampleDrefImplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::
 void EmitImageSampleDrefExplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                                     std::string_view coords, std::string_view dref,
                                     std::string_view lod_lc, const IR::Value& offset) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto sparse_inst{PrepareSparse(inst)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    IR::Inst* const sparse_inst{PrepareSparse(inst)};
     if (sparse_inst) {
         throw NotImplementedException("EmitImageSampleDrefExplicitLod Sparse texture samples");
     }
@@ -308,10 +308,10 @@ void EmitImageSampleDrefExplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::
     if (info.has_lod_clamp) {
         throw NotImplementedException("EmitImageSampleDrefExplicitLod Lod clamp samples");
     }
-    const auto texture{Texture(ctx, info, index)};
+    const std::string texture{Texture(ctx, info, index)};
     const bool needs_shadow_ext{NeedsShadowLodExt(info.type)};
     const bool use_grad{!ctx.profile.support_gl_texture_shadow_lod && needs_shadow_ext};
-    const auto cast{needs_shadow_ext ? "vec4" : "vec3"};
+    const char* const cast{needs_shadow_ext ? "vec4" : "vec3"};
     if (use_grad) {
         LOG_WARNING(Shader_GLSL,
                     "Device lacks GL_EXT_texture_shadow_lod. Using textureGrad fallback");
@@ -320,13 +320,13 @@ void EmitImageSampleDrefExplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::
             ctx.AddF32("{}=0.0f;", inst);
             return;
         }
-        const auto d_cast{info.type == TextureType::ColorArray2D ? "vec2" : "vec3"};
+        const char* const d_cast{info.type == TextureType::ColorArray2D ? "vec2" : "vec3"};
         ctx.AddF32("{}=textureGrad({},{}({},{}),{}(0),{}(0));", inst, texture, cast, coords, dref,
                    d_cast, d_cast);
         return;
     }
     if (!offset.IsEmpty()) {
-        const auto offset_str{GetOffsetVec(ctx, offset)};
+        const std::string offset_str{GetOffsetVec(ctx, offset)};
         if (info.type == TextureType::ColorArrayCube) {
             ctx.AddF32("{}=textureLodOffset({},{},{},{},{});", inst, texture, coords, dref, lod_lc,
                        offset_str);
@@ -346,10 +346,10 @@ void EmitImageSampleDrefExplicitLod(EmitContext& ctx, IR::Inst& inst, const IR::
 
 void EmitImageGather(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                      std::string_view coords, const IR::Value& offset, const IR::Value& offset2) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto texture{Texture(ctx, info, index)};
-    const auto texel{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
-    const auto sparse_inst{PrepareSparse(inst)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string texture{Texture(ctx, info, index)};
+    const std::string texel{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
+    IR::Inst* const sparse_inst{PrepareSparse(inst)};
     const bool supports_sparse{ctx.profile.support_gl_sparse_textures};
     if (sparse_inst && !supports_sparse) {
         LOG_WARNING(Shader_GLSL, "Device does not support sparse texture queries. STUBBING");
@@ -374,7 +374,7 @@ void EmitImageGather(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
             return;
         }
         // PTP
-        const auto offsets{PtpOffsets(offset, offset2)};
+        const std::string offsets{PtpOffsets(offset, offset2)};
         ctx.Add("{}=textureGatherOffsets({},{},{},int({}));", texel, texture, coords, offsets,
                 info.gather_component);
         return;
@@ -391,7 +391,7 @@ void EmitImageGather(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
         return;
     }
     // PTP
-    const auto offsets{PtpOffsets(offset, offset2)};
+    const std::string offsets{PtpOffsets(offset, offset2)};
     ctx.AddU1("{}=sparseTexelsResidentARB(sparseTextureGatherOffsetARB({},{},{},{},int({})));",
               *sparse_inst, texture, CastToIntVec(coords, info), offsets, texel,
               info.gather_component);
@@ -400,10 +400,10 @@ void EmitImageGather(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
 void EmitImageGatherDref(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                          std::string_view coords, const IR::Value& offset, const IR::Value& offset2,
                          std::string_view dref) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto texture{Texture(ctx, info, index)};
-    const auto texel{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
-    const auto sparse_inst{PrepareSparse(inst)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string texture{Texture(ctx, info, index)};
+    const std::string texel{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
+    IR::Inst* const sparse_inst{PrepareSparse(inst)};
     const bool supports_sparse{ctx.profile.support_gl_sparse_textures};
     if (sparse_inst && !supports_sparse) {
         LOG_WARNING(Shader_GLSL, "Device does not support sparse texture queries. STUBBING");
@@ -427,7 +427,7 @@ void EmitImageGatherDref(EmitContext& ctx, IR::Inst& inst, const IR::Value& inde
             return;
         }
         // PTP
-        const auto offsets{PtpOffsets(offset, offset2)};
+        const std::string offsets{PtpOffsets(offset, offset2)};
         ctx.Add("{}=textureGatherOffsets({},{},{},{});", texel, texture, coords, dref, offsets);
         return;
     }
@@ -443,7 +443,7 @@ void EmitImageGatherDref(EmitContext& ctx, IR::Inst& inst, const IR::Value& inde
         return;
     }
     // PTP
-    const auto offsets{PtpOffsets(offset, offset2)};
+    const std::string offsets{PtpOffsets(offset, offset2)};
     ctx.AddU1("{}=sparseTexelsResidentARB(sparseTextureGatherOffsetARB({},{},{},,{},{}));",
               *sparse_inst, texture, CastToIntVec(coords, info), dref, offsets, texel);
 }
@@ -451,23 +451,23 @@ void EmitImageGatherDref(EmitContext& ctx, IR::Inst& inst, const IR::Value& inde
 void EmitImageFetch(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                     std::string_view coords, const IR::Value& offset, std::string_view lod,
                     std::string_view ms) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     if (info.has_bias) {
         throw NotImplementedException("EmitImageFetch Bias texture samples");
     }
     if (info.has_lod_clamp) {
         throw NotImplementedException("EmitImageFetch Lod clamp samples");
     }
-    const auto texture{Texture(ctx, info, index)};
-    const auto sparse_inst{PrepareSparse(inst)};
-    const auto texel{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
+    const std::string texture{Texture(ctx, info, index)};
+    IR::Inst* const sparse_inst{PrepareSparse(inst)};
+    const std::string texel{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
     const bool supports_sparse{ctx.profile.support_gl_sparse_textures};
     if (sparse_inst && !supports_sparse) {
         LOG_WARNING(Shader_GLSL, "Device does not support sparse texture queries. STUBBING");
         ctx.AddU1("{}=true;", *sparse_inst);
     }
     if (!sparse_inst || !supports_sparse) {
-        const auto int_coords{CoordsCastToInt(coords, info)};
+        const std::string int_coords{CoordsCastToInt(coords, info)};
         if (!ms.empty()) {
             ctx.Add("{}=texelFetch({},{},int({}));", texel, texture, int_coords, ms);
         } else if (!offset.IsEmpty()) {
@@ -497,11 +497,11 @@ void EmitImageFetch(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
 
 void EmitImageQueryDimensions(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                               std::string_view lod, const IR::Value& skip_mips_val) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto texture{Texture(ctx, info, index)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string texture{Texture(ctx, info, index)};
     const bool is_msaa{IsTextureMsaa(ctx, info)};
     const bool skip_mips{skip_mips_val.U1()};
-    const auto mips{skip_mips ? "0u" : fmt::format("uint(textureQueryLevels({}))", texture)};
+    const std::string mips{skip_mips ? "0u" : fmt::format("uint(textureQueryLevels({}))", texture)};
     if (is_msaa && !skip_mips) {
         throw NotImplementedException("EmitImageQueryDimensions MSAA QueryLevels");
     }
@@ -509,7 +509,7 @@ void EmitImageQueryDimensions(EmitContext& ctx, IR::Inst& inst, const IR::Value&
         throw NotImplementedException("EmitImageQueryDimensions TextureType::Buffer QueryLevels");
     }
     const bool uses_lod{!is_msaa && info.type != TextureType::Buffer};
-    const auto lod_str{uses_lod ? fmt::format(",int({})", lod) : ""};
+    const std::string lod_str{uses_lod ? fmt::format(",int({})", lod) : ""};
     switch (info.type) {
     case TextureType::Color1D:
         return ctx.AddU32x4("{}=uvec4(uint(textureSize({}{})),0u,0u,{});", inst, texture, lod_str,
@@ -532,13 +532,13 @@ void EmitImageQueryDimensions(EmitContext& ctx, IR::Inst& inst, const IR::Value&
 
 void EmitImageQueryLod(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                        std::string_view coords) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto texture{Texture(ctx, info, index)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string texture{Texture(ctx, info, index)};
     return ctx.AddF32x4("{}=vec4(textureQueryLod({},{}),0.0,0.0);", inst, texture, coords);
 }
 
 void EmitImageQuerySamples(EmitContext& ctx, IR::Inst& inst, const IR::Value& index) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     if (!IsTextureMsaa(ctx, info)) {
         ctx.AddU32("{}=1u;", inst);
         return;
@@ -549,24 +549,24 @@ void EmitImageQuerySamples(EmitContext& ctx, IR::Inst& inst, const IR::Value& in
 void EmitImageGradient(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                        std::string_view coords, const IR::Value& derivatives,
                        const IR::Value& offset, [[maybe_unused]] const IR::Value& lod_clamp) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     if (info.has_lod_clamp) {
         throw NotImplementedException("EmitImageGradient Lod clamp samples");
     }
-    const auto sparse_inst{PrepareSparse(inst)};
+    IR::Inst* const sparse_inst{PrepareSparse(inst)};
     if (sparse_inst) {
         throw NotImplementedException("EmitImageGradient Sparse");
     }
     if (!offset.IsEmpty() && info.num_derivatives <= 2) {
         throw NotImplementedException("EmitImageGradient offset");
     }
-    const auto texture{Texture(ctx, info, index)};
-    const auto texel{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
+    const std::string texture{Texture(ctx, info, index)};
+    const std::string texel{ctx.var_alloc.Define(inst, GlslVarType::F32x4)};
     const bool multi_component{info.num_derivatives > 1 || info.has_lod_clamp};
-    const auto derivatives_vec{ctx.var_alloc.Consume(derivatives)};
+    const std::string derivatives_vec{ctx.var_alloc.Consume(derivatives)};
     if (multi_component) {
         if (info.num_derivatives >= 3) {
-            const auto offset_vec{ctx.var_alloc.Consume(offset)};
+            const std::string offset_vec{ctx.var_alloc.Consume(offset)};
             ctx.Add("{}=textureGrad({},{},vec3({}.xz, {}.x),vec3({}.yw, {}.y));", texel, texture,
                     coords, derivatives_vec, offset_vec, derivatives_vec, offset_vec);
             return;
@@ -581,57 +581,57 @@ void EmitImageGradient(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
 
 void EmitImageRead(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                    std::string_view coords) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto sparse_inst{PrepareSparse(inst)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    IR::Inst* const sparse_inst{PrepareSparse(inst)};
     if (sparse_inst) {
         throw NotImplementedException("EmitImageRead Sparse");
     }
-    const auto image{Image(ctx, info, index)};
+    const std::string image{Image(ctx, info, index)};
     ctx.AddU32x4("{}=uvec4(imageLoad({},{}));", inst, image, CoordsCastToInt(coords, info));
 }
 
 void EmitImageWrite(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                     std::string_view coords, std::string_view color) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto image{Image(ctx, info, index)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string image{Image(ctx, info, index)};
     ctx.Add("imageStore({},{},{});", image, CoordsCastToInt(coords, info), color);
 }
 
 void EmitImageAtomicIAdd32(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                            std::string_view coords, std::string_view value) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto image{Image(ctx, info, index)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string image{Image(ctx, info, index)};
     ctx.AddU32("{}=imageAtomicAdd({},{},{});", inst, image, CoordsCastToInt(coords, info), value);
 }
 
 void EmitImageAtomicSMin32(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                            std::string_view coords, std::string_view value) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto image{Image(ctx, info, index)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string image{Image(ctx, info, index)};
     ctx.AddU32("{}=imageAtomicMin({},{},int({}));", inst, image, CoordsCastToInt(coords, info),
                value);
 }
 
 void EmitImageAtomicUMin32(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                            std::string_view coords, std::string_view value) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto image{Image(ctx, info, index)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string image{Image(ctx, info, index)};
     ctx.AddU32("{}=imageAtomicMin({},{},uint({}));", inst, image, CoordsCastToInt(coords, info),
                value);
 }
 
 void EmitImageAtomicSMax32(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                            std::string_view coords, std::string_view value) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto image{Image(ctx, info, index)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string image{Image(ctx, info, index)};
     ctx.AddU32("{}=imageAtomicMax({},{},int({}));", inst, image, CoordsCastToInt(coords, info),
                value);
 }
 
 void EmitImageAtomicUMax32(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                            std::string_view coords, std::string_view value) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto image{Image(ctx, info, index)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string image{Image(ctx, info, index)};
     ctx.AddU32("{}=imageAtomicMax({},{},uint({}));", inst, image, CoordsCastToInt(coords, info),
                value);
 }
@@ -648,29 +648,29 @@ void EmitImageAtomicDec32(EmitContext&, IR::Inst&, const IR::Value&, std::string
 
 void EmitImageAtomicAnd32(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                           std::string_view coords, std::string_view value) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto image{Image(ctx, info, index)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string image{Image(ctx, info, index)};
     ctx.AddU32("{}=imageAtomicAnd({},{},{});", inst, image, CoordsCastToInt(coords, info), value);
 }
 
 void EmitImageAtomicOr32(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                          std::string_view coords, std::string_view value) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto image{Image(ctx, info, index)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string image{Image(ctx, info, index)};
     ctx.AddU32("{}=imageAtomicOr({},{},{});", inst, image, CoordsCastToInt(coords, info), value);
 }
 
 void EmitImageAtomicXor32(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                           std::string_view coords, std::string_view value) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto image{Image(ctx, info, index)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string image{Image(ctx, info, index)};
     ctx.AddU32("{}=imageAtomicXor({},{},{});", inst, image, CoordsCastToInt(coords, info), value);
 }
 
 void EmitImageAtomicExchange32(EmitContext& ctx, IR::Inst& inst, const IR::Value& index,
                                std::string_view coords, std::string_view value) {
-    const auto info{inst.Flags<IR::TextureInstInfo>()};
-    const auto image{Image(ctx, info, index)};
+    const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
+    const std::string image{Image(ctx, info, index)};
     ctx.AddU32("{}=imageAtomicExchange({},{},{});", inst, image, CoordsCastToInt(coords, info),
                value);
 }

@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <compare>
+
 #include <fmt/format.h>
 
 #include "yuzu_common/common_types.h"
@@ -37,7 +39,7 @@ public:
         return offset % 8 == VIRTUAL_BIAS;
     }
 
-    constexpr auto operator<=>(const Location&) const noexcept = default;
+    constexpr std::strong_ordering operator<=>(const Location&) const noexcept = default;
 
     constexpr Location operator++() noexcept {
         const Location copy{*this};
@@ -98,11 +100,11 @@ private:
 
 template <>
 struct fmt::formatter<Shader::Maxwell::Location> {
-    constexpr auto parse(format_parse_context& ctx) {
+    constexpr format_parse_context::iterator parse(format_parse_context& ctx) {
         return ctx.begin();
     }
     template <typename FormatContext>
-    auto format(const Shader::Maxwell::Location& location, FormatContext& ctx) const {
+    typename FormatContext::iterator format(const Shader::Maxwell::Location& location, FormatContext& ctx) const {
         return fmt::format_to(ctx.out(), "{:04x}", location.Offset());
     }
 };

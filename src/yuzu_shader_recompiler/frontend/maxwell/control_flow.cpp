@@ -151,7 +151,7 @@ std::pair<Location, Stack> Stack::Pop(Token token) const {
 }
 
 std::optional<Location> Stack::Peek(Token token) const {
-    const auto it{std::find_if(entries.rbegin(), entries.rend(),
+    const std::vector<StackEntry>::const_reverse_iterator it{std::find_if(entries.rbegin(), entries.rend(),
                                [token](const auto& entry) { return entry.token == token; })};
     if (it == entries.rend()) {
         return std::nullopt;
@@ -160,9 +160,9 @@ std::optional<Location> Stack::Peek(Token token) const {
 }
 
 Stack Stack::Remove(Token token) const {
-    const auto it{std::find_if(entries.rbegin(), entries.rend(),
+    const std::vector<StackEntry>::const_reverse_iterator it{std::find_if(entries.rbegin(), entries.rend(),
                                [token](const auto& entry) { return entry.token == token; })};
-    const auto pos{std::distance(entries.rbegin(), it)};
+    const std::ptrdiff_t pos{std::distance(entries.rbegin(), it)};
     Stack result;
     result.entries.insert(result.entries.end(), entries.begin(), entries.end() - pos - 1);
     return result;
@@ -209,7 +209,7 @@ CFG::CFG(Environment& env_, ObjectPool<Block>& block_pool_, Location start_addre
         }
     }
     if (exits_to_dispatcher) {
-        const auto last_block{functions[0].blocks.rbegin()};
+        const boost::intrusive::set<Block>::reverse_iterator last_block{functions[0].blocks.rbegin()};
         dispatch_block->begin = last_block->end + 1;
         dispatch_block->end = last_block->end + 1;
         functions[0].blocks.insert(*dispatch_block);
@@ -224,7 +224,7 @@ void CFG::AnalyzeLabel(FunctionId function_id, Label& label) {
     // Try to find the next block
     Function* const function{&functions[function_id]};
     Location pc{label.address};
-    const auto next_it{function->blocks.upper_bound(pc, Compare{})};
+    const boost::intrusive::set<Block>::iterator next_it{function->blocks.upper_bound(pc, Compare{})};
     const bool is_last{next_it == function->blocks.end()};
     Block* const next{is_last ? nullptr : &*next_it};
     // Insert before the next block
@@ -256,7 +256,7 @@ bool CFG::InspectVisitedBlocks(FunctionId function_id, const Label& label) {
     Function& function{functions[function_id]};
     // Blocks are ordered by their start address and cannot overlap. Only the
     // predecessor of upper_bound(pc) can contain this instruction.
-    const auto next{function.blocks.upper_bound(pc, Compare{})};
+    const boost::intrusive::set<Block>::iterator next{function.blocks.upper_bound(pc, Compare{})};
     if (next == function.blocks.begin()) {
         return false;
     }
@@ -312,7 +312,7 @@ CFG::AnalysisState CFG::AnalyzeInst(Block* block, FunctionId function_id, Locati
     }
     case Opcode::KIL: {
         const Predicate pred{inst.Pred()};
-        const auto ir_pred{static_cast<IR::Pred>(pred.index)};
+        const IR::Pred ir_pred{static_cast<IR::Pred>(pred.index)};
         const IR::Condition cond{inst.branch.flow_test, ir_pred, pred.negated};
         AnalyzeCondInst(block, function_id, pc, EndClass::Kill, cond);
         return AnalysisState::Branch;
@@ -337,7 +337,7 @@ CFG::AnalysisState CFG::AnalyzeInst(Block* block, FunctionId function_id, Locati
         const Location cal_pc{is_absolute ? inst.branch.Absolute() : BranchOffset(pc, inst)};
         // Technically CAL pushes into PRET, but that's implicit in the function call for us
         // Insert the function into the list if it doesn't exist
-        const auto it{std::ranges::find(functions, cal_pc, &Function::entrypoint)};
+        const boost::container::small_vector<Function, 1>::iterator it{std::ranges::find(functions, cal_pc, &Function::entrypoint)};
         const bool exists{it != functions.end()};
         const FunctionId call_id{exists ? static_cast<size_t>(std::distance(functions.begin(), it))
                                         : functions.size()};
@@ -530,14 +530,14 @@ Block* CFG::AddLabel(Block* block, Stack stack, Location pc, FunctionId function
         // Jumps to itself
         return block;
     }
-    if (const auto it{function.blocks.find(pc, Compare{})}; it != function.blocks.end()) {
+    if (const boost::intrusive::set<Block>::iterator it{function.blocks.find(pc, Compare{})}; it != function.blocks.end()) {
         // Block already exists and it has been visited
         if (function.blocks.begin() != it) {
             // Check if the previous node is the virtual variant of the label
             // This won't exist if a virtual node is not needed or it hasn't been visited
             // If it hasn't been visited and a virtual node is needed, this will still behave as
             // expected because the node impersonated with its virtual node.
-            const auto prev{std::prev(it)};
+            const boost::intrusive::set<Block>::iterator prev{std::prev(it)};
             if (it->begin.Virtual() == prev->begin) {
                 return &*prev;
             }
@@ -545,7 +545,7 @@ Block* CFG::AddLabel(Block* block, Stack stack, Location pc, FunctionId function
         return &*it;
     }
     // Make sure we don't insert the same layer twice
-    const auto label_it{std::ranges::find(function.labels, pc, &Label::address)};
+    const boost::container::small_vector<Label, 16>::iterator label_it{std::ranges::find(function.labels, pc, &Label::address)};
     if (label_it != function.labels.end()) {
         return label_it->block;
     }
@@ -633,7 +633,7 @@ std::string CFG::Dot() const {
         dot += "\t}\n";
     }
     if (!functions.empty()) {
-        auto& function{functions.front()};
+        const Function& function{functions.front()};
         if (function.blocks.empty()) {
             dot += "Start;\n";
         } else {

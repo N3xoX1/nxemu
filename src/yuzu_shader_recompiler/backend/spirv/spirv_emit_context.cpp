@@ -486,14 +486,14 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
         program.info.storage_buffers_descriptors.size() == 1 &&
         program.info.storage_buffers_descriptors.front().count == 1) {
         std::bitset<Info::MAX_SSBOS> incompatible_buffers;
-        for (const auto* block : program.blocks) {
+        for (const IR::Block* block : program.blocks) {
             for (const IR::Inst& inst : block->Instructions()) {
-                const auto name = IR::NameOf(inst.GetOpcode());
+                const std::string_view name = IR::NameOf(inst.GetOpcode());
                 if (!name.starts_with("LoadStorage") && !name.starts_with("WriteStorage") &&
                     !name.starts_with("StorageAtomic")) {
                     continue;
                 }
-                const auto binding = inst.Arg(0);
+                const IR::Value binding = inst.Arg(0);
                 if (!binding.IsImmediate()) {
                     incompatible_buffers.set();
                     break;
@@ -561,7 +561,7 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     DefineImages(program.info, image_binding, bindings.image_scaling_index);
     DefineRuntimeSamplers(program.info, bindings.texture_table);
     if (program.info.runtime_image_write_mask_words != 0) {
-        const auto storage = spv::StorageClass::StorageBuffer;
+        const spv::StorageClass storage = spv::StorageClass::StorageBuffer;
         const Id array = TypeArray(U32[1], Const(program.info.runtime_image_write_mask_words));
         Decorate(array, spv::Decoration::ArrayStride, 4U);
         const Id block = TypeStruct(array);
@@ -879,7 +879,7 @@ void EmitContext::DefineAttributeMemAccess(const Info& info) {
                 continue;
             }
             AddLabel(labels[label_index]);
-            const auto& generic{input_generics.at(index)};
+            const InputGenericInfo& generic{input_generics.at(index)};
             const Id generic_id{generic.id};
             if (!ValidId(generic_id)) {
                 OpReturnValue(Const(0.0f));
@@ -1096,7 +1096,7 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
         return;
     }
     // Only compute shaders have shown pathological Metal builds when these helpers are inlined.
-    const auto function_control = profile.avoid_global_memory_helper_inlining &&
+    const spv::FunctionControlMask function_control = profile.avoid_global_memory_helper_inlining &&
                                           stage == Stage::Compute
                                       ? spv::FunctionControlMask::DontInline
                                       : spv::FunctionControlMask::MaskNone;
@@ -1129,7 +1129,7 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             // Indirect reads can also reference explicitly tracked buffers outside
             // the NVN descriptor table. Test every bound guest range at runtime.
             // Writes only reach buffers already known to be written.
-            const auto& ssbo{info.storage_buffers_descriptors[index]};
+            const StorageBufferDescriptor& ssbo{info.storage_buffers_descriptors[index]};
             if (is_write && !ssbo.is_written) {
                 continue;
             }
@@ -1485,7 +1485,7 @@ void EmitContext::DefineWriteTrackingBitmap(const Info& info, u32& binding) {
             image_buffer_write_slots[index] = slot++;
         }
     }
-    const auto storage = spv::StorageClass::StorageBuffer;
+    const spv::StorageClass storage = spv::StorageClass::StorageBuffer;
     const Id array = TypeArray(U32[1], Const(WRITE_TRACK_WORDS));
     Decorate(array, spv::Decoration::ArrayStride, 4U);
     const Id block = TypeStruct(array);
@@ -1508,7 +1508,7 @@ void EmitContext::DefineWriteTrackingFunction(const Info& info) {
     // (slot, offset in texels, size in texels): sets the bits of the first and last page written.
     // Called after every tracked write: inlined at each call site it multiplies the work of the
     // Metal compiler, and compute pipelines block the GPU queue while they compile.
-    const auto function_control = profile.avoid_global_memory_helper_inlining &&
+    const spv::FunctionControlMask function_control = profile.avoid_global_memory_helper_inlining &&
                                           stage == Stage::Compute
                                       ? spv::FunctionControlMask::DontInline
                                       : spv::FunctionControlMask::MaskNone;

@@ -72,7 +72,7 @@ public:
             return ALL_RESIDUES;
         }
         const IR::Inst* const inst{value.Inst()};
-        if (const auto it = cache.find(inst); it != cache.end()) {
+        if (const std::unordered_map<const IR::Inst*, ResidueMask>::iterator it = cache.find(inst); it != cache.end()) {
             return it->second;
         }
         if (!visiting.insert(inst).second) {
@@ -175,7 +175,7 @@ public:
             if (!visited.insert(value).second) {
                 return false;
             }
-            const auto it = uses.find(value);
+            const std::unordered_map<const IR::Inst*, std::vector<Use>>::const_iterator it = uses.find(value);
             const size_t observed_uses{it == uses.end() ? 0 : it->second.size()};
             // Also reject uses outside program.blocks (including associated/pseudo uses).
             if (observed_uses != static_cast<size_t>(value->UseCount())) {
