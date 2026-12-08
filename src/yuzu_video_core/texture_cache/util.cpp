@@ -514,7 +514,13 @@ template <u32 GOB_EXTENT>
     }
     else
     {
-        layers = std::max(resources.layers, info.resources.layers + base->layer);
+        // The new image starts at base->layer of the existing one: the joined image needs both.
+        layers = std::max(info.resources.layers, base->layer + resources.layers);
+        if (base->level != 0 && new_info.layer_stride == 0 && layers > 1)
+        {
+            // No layer stride to place the other layers of a mip-level match
+            return std::nullopt;
+        }
     }
     return OverlapResult{
         .gpu_addr = overlap.gpu_addr,

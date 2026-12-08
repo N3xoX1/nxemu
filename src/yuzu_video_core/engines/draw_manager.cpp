@@ -101,7 +101,10 @@ void DrawManager::DrawArrayInstanced(PrimitiveTopology topology, u32 vertex_firs
     }
 
     draw_state.base_instance = draw_state.instance_count - 1;
-    draw_state.draw_mode = DrawMode::Instance;
+    // Each method draws its instance here; the count only numbers the next one. Staying in the
+    // Instance mode would have the next draw.begin, or a method that ends an instance loop, draw
+    // the array again through DrawDeferred.
+    draw_state.draw_mode = DrawMode::General;
     draw_state.instance_count++;
     ProcessDraw(false, 1);
 }

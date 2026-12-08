@@ -27,7 +27,15 @@ nvhost_ctrl::nvhost_ctrl(Core::System& system_, EventInterface& events_interface
       syncpoint_manager{core_.GetSyncpointManager()} {}
 
 nvhost_ctrl::~nvhost_ctrl() {
+    // A wait still registered would run after this device is gone, writing its event's status
+    // and signalling its freed KEvent: the syncpoint can still be incremented when the guest
+    // closes this device during play. Deregistering waits for an action already running (actions
+    // run under the syncpoint manager's lock). The video module outlives the OS services.
     for (auto& event : events) {
+        if (event.wait_handle != 0) {
+            system.GetVideo().DeregisterHostAction(event.assigned_syncpt, event.wait_handle);
+            event.wait_handle = {};
+        }
         if (!event.registered) {
             continue;
         }
@@ -361,11 +369,17 @@ NvResult nvhost_ctrl::IocCtrlClearEventWait(IocCtrlEventClearParams& params) {
     auto lock = NvEventsLock();
 
     auto& event = events[event_id];
-    if (event.status.exchange(EventState::Cancelling, std::memory_order_acq_rel) ==
-        EventState::Waiting) {
+    const EventState previous =
+        event.status.exchange(EventState::Cancelling, std::memory_order_acq_rel);
+    // Deregister whatever the state was: a callback that already moved the event to Signalling
+    // may still be running, and returning before it ends would let a new wait reuse the slot and
+    // the old callback's last store mark it Signalled. Deregistering waits for it.
+    if (event.wait_handle != 0) {
         system.GetVideo().DeregisterHostAction(event.assigned_syncpt, event.wait_handle);
-        syncpoint_manager.UpdateMin(event.assigned_syncpt);
         event.wait_handle = {};
+    }
+    if (previous == EventState::Waiting) {
+        syncpoint_manager.UpdateMin(event.assigned_syncpt);
     }
     event.fails++;
     event.status.store(EventState::Cancelled, std::memory_order_release);
