@@ -262,6 +262,10 @@ public:
         return written;
     }
 
+    bool IsAliased(DAddr addr) const noexcept {
+        return addr < device_as_size && HasAliases(addr >> page_bits);
+    }
+
     void MarkEngineWritten(DAddr addr, uint64_t size) noexcept {
         ForEachPage(addr, size, [this](uint64_t page) { SetPageBit(engine_pages, page); });
     }

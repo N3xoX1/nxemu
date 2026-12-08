@@ -116,6 +116,8 @@ struct Dma {
  void DrainMaxwell3D() const {}
  void UpdateUniformPrefetchAtAcquire(u32,u32) const {}
  void FrontSyncpointIncrement(u32,u32) const {}
+ void KeepPullerSemaphoreOnGpuThread(u32,u32) const {}
+ void KeepCopySemaphoreOnGpuThread(u32,u32,std::span<const u32>) const {}
  bool IsPullerRegisterOnly(u32) const { return false; }
  bool IsPullerWait(u32,u32) const { return false; }
  struct BackWrites {};
