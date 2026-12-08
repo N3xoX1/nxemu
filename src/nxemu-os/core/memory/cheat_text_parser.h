@@ -31,12 +31,12 @@ inline std::vector<CheatEntry> ParseCheatText(std::string_view text) {
             continue;
         }
         if (c == '[' || c == '{') {
-            const auto end = text.find(c == '[' ? ']' : '}', pos + 1);
+            const std::string_view::size_type end = text.find(c == '[' ? ']' : '}', pos + 1);
             if (end == std::string_view::npos || end == pos + 1 ||
                 end - pos - 1 > MaxCheatNameBytes) {
                 return {};
             }
-            const auto name = text.substr(pos + 1, end - pos - 1);
+            const std::string_view name = text.substr(pos + 1, end - pos - 1);
             if (name.find_first_of("\r\n") != std::string_view::npos) {
                 return {};
             }
@@ -60,12 +60,12 @@ inline std::vector<CheatEntry> ParseCheatText(std::string_view text) {
         if (!current || text.size() - pos < 8 || total >= MaxCheatProgramOpcodes) {
             return {};
         }
-        auto& words = entries[*current].definition.opcodes;
+        std::vector<u32>& words = entries[*current].definition.opcodes;
         if (words.size() >= MaxCheatOpcodes) {
             return {};
         }
         u32 word{};
-        const auto first = text.data() + pos;
+        const char* const first = text.data() + pos;
         const auto [end, error] = std::from_chars(first, first + 8, word, 16);
         if (error != std::errc{} || end != first + 8) {
             return {};

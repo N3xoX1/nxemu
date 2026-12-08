@@ -62,6 +62,7 @@ public:
 
     void Release() override;
     CpuBackend GetBackend() const override { return CpuBackend::Nce; }
+    const void * InstructionCacheIdentity() const override { return this; }
 
 private:
     // Assembly definitions.

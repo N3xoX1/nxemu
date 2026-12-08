@@ -50,7 +50,7 @@ public:
 } // namespace
 
 int main() {
-    auto callbacks = std::make_unique<TestCallbacks>();
+    std::unique_ptr<TestCallbacks> callbacks = std::make_unique<TestCallbacks>();
     TestCallbacks& output = *callbacks;
     DmntCheatVm vm(std::move(callbacks));
     CheatProcessMetadata metadata{};

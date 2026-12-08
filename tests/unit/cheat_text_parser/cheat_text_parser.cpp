@@ -5,7 +5,7 @@
 
 using namespace Core::Memory;
 int main() {
-    const auto valid = ParseCheatText("\xEF\xBB\xBF{master}\r\n04000000 00000000 12345678\r\n[one]FFFFFFFF\n[two] 00000000");
+    const std::vector<CheatEntry> valid = ParseCheatText("\xEF\xBB\xBF{master}\r\n04000000 00000000 12345678\r\n[one]FFFFFFFF\n[two] 00000000");
     assert(valid.size() == 3 && valid[0].enabled && valid[1].enabled);
     assert(valid[0].definition.opcodes.size() == 3);
     assert(valid[1].definition.opcodes[0] == 0xffffffffu);

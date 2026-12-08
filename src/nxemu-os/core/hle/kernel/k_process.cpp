@@ -946,6 +946,29 @@ void KProcess::RegisterThread(KThread * thread)
     KScopedLightLock lk(m_list_lock);
 
     m_thread_list.push_back(*thread);
+    // Under the list lock, so this cannot race with SetCheatCodeStopped(false)
+    if (m_cheat_code_stopped)
+    {
+        thread->RequestSuspend(SuspendType::CheatCode);
+    }
+}
+
+void KProcess::SetCheatCodeStopped(bool stopped)
+{
+    KScopedLightLock lk(m_list_lock);
+
+    m_cheat_code_stopped = stopped;
+    for (KThread & thread : m_thread_list)
+    {
+        if (stopped)
+        {
+            thread.RequestSuspend(SuspendType::CheatCode);
+        }
+        else
+        {
+            thread.Resume(SuspendType::CheatCode);
+        }
+    }
 }
 
 void KProcess::UnregisterThread(KThread * thread)
@@ -1568,7 +1591,7 @@ bool KProcess::ExchangeNceCheatInstruction(VAddr pc, u32 expected, u32 replaceme
         m_runtime_code_metadata.FindHandler(pc) != 0 || m_runtime_code_metadata.FindRestart(pc) != 0) {
         return false;
     }
-    auto* word = reinterpret_cast<u32*>(m_memory.TryGetPlainContiguousSpan(pc, sizeof(u32)));
+    u32* word = reinterpret_cast<u32*>(m_memory.TryGetPlainContiguousSpan(pc, sizeof(u32)));
     if (word == nullptr ||
         !std::atomic_ref(*word).compare_exchange_strong(expected, replacement, std::memory_order_release)) {
         return false;

@@ -748,11 +748,11 @@ bool DmntCheatVm::LoadProgram(const std::vector<CheatEntry>& entries, bool keep_
         return false;
     }
     std::size_t total = 0;
-    for (const auto& entry : entries) {
+    for (const CheatEntry& entry : entries) {
         if (!entry.enabled) {
             continue;
         }
-        const auto count = entry.definition.opcodes.size();
+        const std::size_t count = entry.definition.opcodes.size();
         if (count > MaxCheatOpcodes || count > MaximumProgramOpcodeCount - total) {
             return false;
         }
@@ -785,7 +785,7 @@ bool DmntCheatVm::LoadProgram(const std::vector<CheatEntry>& entries, bool keep_
             if (opcode.begin_conditional_block) {
                 blocks.push_back({Scope::If});
                 entry_reads_input |= std::holds_alternative<BeginKeypressConditionalOpcode>(opcode.opcode);
-            } else if (const auto* end = std::get_if<EndConditionalOpcode>(&opcode.opcode)) {
+            } else if (const EndConditionalOpcode* end = std::get_if<EndConditionalOpcode>(&opcode.opcode)) {
                 if (blocks.empty()) {
                     // Older packs use a lone end marker as a section label.
                     decode_success = words.size() == 1 && !end->is_else;
@@ -801,7 +801,7 @@ bool DmntCheatVm::LoadProgram(const std::vector<CheatEntry>& entries, bool keep_
                 } else {
                     blocks.pop_back();
                 }
-            } else if (const auto* loop = std::get_if<ControlLoopOpcode>(&opcode.opcode)) {
+            } else if (const ControlLoopOpcode* loop = std::get_if<ControlLoopOpcode>(&opcode.opcode)) {
                 if (loop->start_loop) {
                     if (loop->num_iters == 0 || loop_tops[loop->reg_index] != 0) {
                         decode_success = false;
@@ -951,7 +951,7 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
                 loop_tops[ctrl_loop->reg_index] = instruction_ptr;
             } else {
                 // Reject a missing loop start or a zero counter instead of underflowing.
-                const auto reg = ctrl_loop->reg_index;
+                const u32 reg = ctrl_loop->reg_index;
                 if (loop_tops[reg] == 0 || registers[reg] == 0) {
                     decode_success = false;
                     break;
@@ -1021,14 +1021,14 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
                     static_cast<u64>(perform_math_static->value);
                 break;
             case RegisterArithmeticType::LeftShift: {
-                auto& value = registers[perform_math_static->reg_index];
-                const auto shift = static_cast<u64>(perform_math_static->value);
+                u64& value = registers[perform_math_static->reg_index];
+                const u64 shift = static_cast<u64>(perform_math_static->value);
                 value = shift < 64 ? value << shift : 0;
                 break;
             }
             case RegisterArithmeticType::RightShift: {
-                auto& value = registers[perform_math_static->reg_index];
-                const auto shift = static_cast<u64>(perform_math_static->value);
+                u64& value = registers[perform_math_static->reg_index];
+                const u64 shift = static_cast<u64>(perform_math_static->value);
                 value = shift < 64 ? value >> shift : 0;
                 break;
             }

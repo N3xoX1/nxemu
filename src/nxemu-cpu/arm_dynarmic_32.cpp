@@ -536,3 +536,13 @@ void ArmDynarmic32::Release()
     delete this;
 }
 
+CpuBackend ArmDynarmic32::GetBackend() const
+{
+    return CpuBackend::Dynarmic;
+}
+
+const void * ArmDynarmic32::InstructionCacheIdentity() const
+{
+    return this;
+}
+

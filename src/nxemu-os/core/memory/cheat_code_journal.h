@@ -53,15 +53,15 @@ public:
         std::size_t count = 0;
         std::size_t fresh = 0;
         std::size_t new_layers = 0;
-        const auto* bytes = static_cast<const u8*>(data);
+        const u8* bytes = static_cast<const u8*>(data);
         for (u64 consumed = 0; consumed < size;) {
             const VAddr current = address + consumed;
             const VAddr aligned = current & ~u64{3};
-            const auto before = read(aligned);
+            const std::optional<Word> before = read(aligned);
             if (!before) {
                 return false;
             }
-            const auto it = words.find(aligned);
+            const std::map<VAddr, Entry>::iterator it = words.find(aligned);
             if (it != words.end() && (it->second.tainted || it->second.mapping != before->mapping ||
                                       it->second.generation != before->generation ||
                                       it->second.expected != before->value)) {
@@ -71,10 +71,10 @@ public:
                 return false;
             }
             u32 after = before->value;
-            const auto offset = static_cast<std::size_t>(current - aligned);
-            const auto available = u64{4} - offset;
-            const auto remaining = size - consumed;
-            const auto step = available < remaining ? available : remaining;
+            const std::size_t offset = static_cast<std::size_t>(current - aligned);
+            const u64 available = u64{4} - offset;
+            const u64 remaining = size - consumed;
+            const u64 step = available < remaining ? available : remaining;
             std::memcpy(reinterpret_cast<u8*>(&after) + offset, bytes + consumed, step);
             const bool is_fresh = it == words.end();
             if (!is_fresh || after != before->value) {
@@ -148,7 +148,7 @@ public:
     template <typename Remove, typename Read, typename Write>
     RestoreResult RestoreOwners(Remove&& remove, Read&& read, Write&& write) {
         RestoreResult result{};
-        for (auto it = words.begin(); it != words.end();) {
+        for (std::map<VAddr, Entry>::iterator it = words.begin(); it != words.end();) {
             const VAddr address = it->first;
             Entry& entry = it->second;
             if (std::none_of(entry.layers.begin(), entry.layers.end(),

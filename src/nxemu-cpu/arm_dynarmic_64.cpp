@@ -642,12 +642,19 @@ void ArmDynarmic64::ClearInstructionCache()
     m_jit->ClearCache();
 }
 
-#if defined(ARCHITECTURE_x86_64) || defined(_M_X64)
 const void * ArmDynarmic64::InstructionCacheIdentity() const
 {
+#if defined(ARCHITECTURE_x86_64) || defined(_M_X64)
     return m_jit->GetSharedCacheIdentity();
-}
+#else
+    return this;
 #endif
+}
+
+CpuBackend ArmDynarmic64::GetBackend() const
+{
+    return CpuBackend::Dynarmic;
+}
 
 void ArmDynarmic64::InvalidateCacheRange(uint64_t addr, uint64_t size)
 {

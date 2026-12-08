@@ -47,13 +47,17 @@ WriteTarget ClassifyWrite(const Kernel::KPageTableBase& table, VAddr address, u6
         if (!table.QueryInfoLocked(info, address) || !ContainsRange({info.GetAddress(), info.GetSize()}, address, 1)) {
             return WriteTarget::Rejected;
         }
+        const State state = info.GetState();
         if (True(info.GetPermission() & Permission::UserExecute)) {
             code = true;
-        } else if ((info.GetPermission() & Permission::UserWrite) != Permission::UserWrite ||
-                   info.GetState() == State::AliasCodeData || info.GetState() == State::SharedCode ||
-                   info.GetState() == State::CodeOut || info.GetState() == State::GeneratedCode ||
-                   True(info.GetAttribute() & Kernel::KMemoryAttribute::Locked)) {
+        } else if (state == State::AliasCodeData || state == State::SharedCode || state == State::CodeOut ||
+                   state == State::GeneratedCode || True(info.GetAttribute() & Kernel::KMemoryAttribute::Locked)) {
             // Code-memory objects and process mappings can alias executable physical pages.
+            return WriteTarget::Rejected;
+        } else if ((info.GetPermission() & Permission::UserWrite) != Permission::UserWrite &&
+                   state != State::Code && state != State::AliasCode) {
+            // Read-only module data (.rodata) is written like Atmosphere's debug writes, which
+            // ignore page permissions. Other read-only memory is left alone.
             return WriteTarget::Rejected;
         }
         const u64 step = std::min<u64>(size, info.GetSize() - (address - info.GetAddress()));
@@ -98,7 +102,7 @@ bool StandardVmCallbacks::BindProcess(Kernel::KProcess* process) {
     const ICpuCore* const cpu = process->GetCpuCore(0);
     native_code = cpu == nullptr || cpu->GetBackend() == CpuBackend::Nce;
     {
-        const auto mapping_lock = process->GetKPageTable().GetBasePageTable().AcquireMappingLock();
+        const Kernel::KScopedLightLock mapping_lock = process->GetKPageTable().GetBasePageTable().AcquireMappingLock();
         process->GetCoreMemory().WatchCheatCodeMappings(metadata.main_nso_extents.base,
                                                         metadata.main_nso_extents.size);
     }
@@ -107,7 +111,7 @@ bool StandardVmCallbacks::BindProcess(Kernel::KProcess* process) {
 
 void StandardVmCallbacks::ReleaseProcess() {
     if (bound_process) {
-        auto* process = bound_process;
+        Kernel::KProcess* process = bound_process;
         bound_process = nullptr;
         process->Close();
     }
@@ -184,17 +188,19 @@ void StandardVmCallbacks::RestoreCode(std::optional<std::span<const u32>> disabl
     if (code_journal.Empty()) {
         return;
     }
-    auto* process = LiveProcess();
+    Kernel::KProcess* process = LiveProcess();
     if (!process) {
         code_journal.Discard();
         return;
     }
-    // Restored words may be any instruction: the game stops first (see WriteCodeWord)
+    // Restored words may be any instruction: the game stops first (see WriteCodeWord). Restoring
+    // runs once per cheat change, so a stop that failed earlier is tried again here.
+    stop_failed = false;
     StopGuest();
     restoring_code = true;
     CheatCodeJournal::RestoreResult result{};
     {
-        const auto mapping_lock = process->GetKPageTable().GetBasePageTable().AcquireMappingLock();
+        const Kernel::KScopedLightLock mapping_lock = process->GetKPageTable().GetBasePageTable().AcquireMappingLock();
         VAddr start{};
         VAddr end{};
         result = code_journal.RestoreOwners(
@@ -234,7 +240,7 @@ void StandardVmCallbacks::DiscardCode() {
 }
 
 void StandardVmCallbacks::MemoryReadUnsafe(VAddr address, void* data, u64 size) {
-    auto* process = bound_process;
+    Kernel::KProcess* process = bound_process;
     if (!process || !IsAddressInRange(address, size) ||
         !process->GetCoreMemory().IsValidVirtualAddressRange(address, size) ||
         !process->GetCoreMemory().ReadBlock(address, data, size)) {
@@ -243,7 +249,7 @@ void StandardVmCallbacks::MemoryReadUnsafe(VAddr address, void* data, u64 size) 
 }
 
 void StandardVmCallbacks::MemoryWriteUnsafe(VAddr address, const void* data, u64 size) {
-    auto* process = bound_process;
+    Kernel::KProcess* process = bound_process;
     if (!process || !IsAddressInRange(address, size)) {
         return;
     }
@@ -261,9 +267,9 @@ void StandardVmCallbacks::MemoryWriteUnsafe(VAddr address, const void* data, u64
 }
 
 bool StandardVmCallbacks::WriteLocked(Kernel::KProcess& process, VAddr address, const void* data, u64 size) {
-    auto& memory = process.GetCoreMemory();
-    const auto& table = process.GetKPageTable().GetBasePageTable();
-    const auto mapping_lock = table.AcquireMappingLock();
+    Memory& memory = process.GetCoreMemory();
+    const Kernel::KPageTableBase& table = process.GetKPageTable().GetBasePageTable();
+    const Kernel::KScopedLightLock mapping_lock = table.AcquireMappingLock();
     if (!memory.IsValidVirtualAddressRange(address, size)) {
         return true;
     }
@@ -273,7 +279,13 @@ bool StandardVmCallbacks::WriteLocked(Kernel::KProcess& process, VAddr address, 
         memory.WriteBlock(address, data, size);
         return true;
     }
-    if (target == WriteTarget::Code && native_code && !guest_stopped && NeedsGuestStop(process, address, data, size)) {
+#if defined(__APPLE__) && (defined(ARCHITECTURE_arm64) || defined(__aarch64__))
+    constexpr bool native_code_writes = true;
+#else
+    constexpr bool native_code_writes = false; // WriteCodeWord refuses them: never stop the game for one
+#endif
+    if (target == WriteTarget::Code && native_code && native_code_writes && !guest_stopped &&
+        !warned_restore_failure && NeedsGuestStop(process, address, data, size)) {
         return false;
     }
     // Past this point a native code write either has the game stopped or changes at most one NOP or branch word
@@ -291,6 +303,13 @@ bool StandardVmCallbacks::WriteLocked(Kernel::KProcess& process, VAddr address, 
         const VAddr last_word = (address + size - 1) & ~u64{3};
         InvalidateCode(process, first_word, last_word - first_word + sizeof(u32));
     }
+    if (!success && target == WriteTarget::Code && native_code && guest_stopped) {
+        // Refused even with the game stopped: do not stop it again for this write
+        ForEachChangedCodeWord(process, address, data, size, [&](VAddr word, u32, u32 after) {
+            refused_code_words.emplace(word, after);
+            return true;
+        });
+    }
     if (!success && !warned_unsupported_code) {
         LOG_WARNING(CheatEngine, "Cheat write of {} bytes at 0x{:X} rejected: incompatible permission, mapping, backend or code conflict", size, address);
         warned_unsupported_code = true;
@@ -298,48 +317,61 @@ bool StandardVmCallbacks::WriteLocked(Kernel::KProcess& process, VAddr address, 
     return true;
 }
 
-bool StandardVmCallbacks::NeedsGuestStop(Kernel::KProcess& process, VAddr address, const void* data, u64 size) const {
-    // Words that would change to something other than a NOP or branch swapped for another, or more than one
-    // changing word, which the running game could see half written
-    const auto* bytes = static_cast<const u8*>(data);
-    bool changed = false;
+template <typename F>
+bool StandardVmCallbacks::ForEachChangedCodeWord(Kernel::KProcess& process, VAddr address, const void* data,
+                                                 u64 size, F&& f) const {
+    const u8* const bytes = static_cast<const u8*>(data);
     for (u64 consumed = 0; consumed < size;) {
         const VAddr current = address + consumed;
         const VAddr aligned = current & ~u64{3};
         const std::optional<CheatCodeJournal::Word> before = ReadCodeWord(process, aligned);
         if (!before) {
-            return false; // refused whatever the game does
+            return false;
         }
         u32 after = before->value;
         const u64 offset = current - aligned;
         const u64 step = std::min<u64>(sizeof(u32) - offset, size - consumed);
         std::memcpy(reinterpret_cast<u8*>(&after) + offset, bytes + consumed, step);
-        if (after != before->value) {
-            if (changed || !NceCheatBranchTarget(aligned, before->value) || !NceCheatBranchTarget(aligned, after)) {
-                return true;
-            }
-            changed = true;
+        if (after != before->value && !f(aligned, before->value, after)) {
+            return true;
         }
         consumed += step;
     }
-    return false;
+    return true;
+}
+
+bool StandardVmCallbacks::NeedsGuestStop(Kernel::KProcess& process, VAddr address, const void* data, u64 size) const {
+    // Words that would change to something other than a NOP or branch swapped for another, or more than one
+    // changing word, which the running game could see half written. Not for a word refused before
+    // with the game stopped, nor when a word is not main code (refused whatever the game does).
+    bool changed = false;
+    bool needs_stop = false;
+    bool refused = false;
+    const bool readable = ForEachChangedCodeWord(process, address, data, size, [&](VAddr word, u32 before, u32 after) {
+        if (refused_code_words.contains({word, after})) {
+            refused = true;
+            return false;
+        }
+        if (changed || !NceCheatBranchTarget(word, before) || !NceCheatBranchTarget(word, after)) {
+            needs_stop = true;
+        }
+        changed = true;
+        return true;
+    });
+    return readable && !refused && needs_stop;
 }
 
 bool StandardVmCallbacks::StopGuest() {
     if (guest_stopped) {
         return true;
     }
-    auto* process = LiveProcess();
+    Kernel::KProcess* process = LiveProcess();
     if (!native_code || stop_failed || process == nullptr) {
         return false;
     }
-    auto& kernel = system.Kernel();
-    {
-        Kernel::KScopedLightLock list_lock{process->GetListLock()};
-        for (auto& thread : process->GetThreadList()) {
-            thread.RequestSuspend(Kernel::SuspendType::CheatCode);
-        }
-    }
+    Kernel::KernelCore& kernel = system.Kernel();
+    // Threads the game creates while it is stopped start suspended too
+    process->SetCheatCodeStopped(true);
     guest_stopped = true;
     stopped_at = std::chrono::steady_clock::now();
     // Single core: the timing callback runs between the game's slices, so the game is not running now.
@@ -347,7 +379,7 @@ bool StandardVmCallbacks::StopGuest() {
         return true;
     }
     // A suspended thread leaves its core at the next interrupt; one waiting in the kernel stays suspended.
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{250};
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{250};
     for (;;) {
         bool running = false;
         {
@@ -367,26 +399,26 @@ bool StandardVmCallbacks::StopGuest() {
     }
     ResumeGuest();
     stop_failed = true;
-    LOG_WARNING(CheatEngine, "The game did not stop for a code write; code cheats wait for the next change");
+    LOG_WARNING(CheatEngine, "The game did not stop for a code write; code cheats wait for the next cheat change");
     return false;
 }
 
-void StandardVmCallbacks::ResumeGuest() {
+void StandardVmCallbacks::ResetCodeRefusals() {
+    refused_code_words.clear();
     stop_failed = false;
+    warned_unsupported_code = false;
+}
+
+void StandardVmCallbacks::ResumeGuest() {
     if (!guest_stopped) {
         return;
     }
     guest_stopped = false;
-    auto* process = bound_process;
+    Kernel::KProcess* process = bound_process;
     if (process == nullptr) {
         return;
     }
-    {
-        Kernel::KScopedLightLock list_lock{process->GetListLock()};
-        for (auto& thread : process->GetThreadList()) {
-            thread.Resume(Kernel::SuspendType::CheatCode);
-        }
-    }
+    process->SetCheatCodeStopped(false);
     // Only when code cheats change (switched on or off), not every pass
     LOG_INFO(CheatEngine, "Code cheats written with the game stopped for {} us",
              std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - stopped_at).count());
@@ -408,7 +440,7 @@ u64 StandardVmCallbacks::HidKeysDown() {
 }
 
 void StandardVmCallbacks::PauseProcess() {
-    auto* process = LiveProcess();
+    Kernel::KProcess* process = LiveProcess();
     if (process && !owns_process_pause) {
         owns_process_pause = process->SetActivity(Kernel::Svc::ProcessActivity::Paused).IsSuccess();
     }
@@ -426,7 +458,7 @@ void StandardVmCallbacks::ReleaseOwnedPause() {
         return;
     }
     owns_process_pause = false;
-    auto* process = LiveProcess();
+    Kernel::KProcess* process = LiveProcess();
     if (process) {
         process->SetActivity(Kernel::Svc::ProcessActivity::Runnable);
     }
@@ -486,13 +518,13 @@ void CheatEngine::Initialize() {
     if (event || stopped || system.IsShuttingDown()) {
         return;
     }
-    auto* process = system.ApplicationProcess();
+    Kernel::KProcess* process = system.ApplicationProcess();
     if (!process || process->IsTerminatingOrTerminated()) {
         return;
     }
     metadata.process_id = process->GetProcessId();
     metadata.title_id = process->GetProgramId();
-    const auto& page_table = process->GetKPageTable();
+    const Kernel::KProcessPageTable& page_table = process->GetKPageTable();
     metadata.heap_extents = {
         .base = page_table.GetHeapRegionStart().GetValue(),
         .size = page_table.GetHeapRegionSize(),
@@ -557,7 +589,7 @@ void CheatEngine::VisitCheats(CheatEntryVisitor visitor, void * context) {
     if (stopped) {
         return;
     }
-    const auto& entries = pending_reload && !replace_cheats ? pending_cheats : cheats;
+    const std::vector<CheatEntry>& entries = pending_reload && !replace_cheats ? pending_cheats : cheats;
     for (const CheatEntry& entry : entries) {
         if (!entry.is_master) {
             visitor(entry.cheat_id, entry.source.c_str(), entry.definition.readable_name.c_str(), entry.enabled,
@@ -571,8 +603,8 @@ bool CheatEngine::SetCheatEnabled(u32 id, bool enabled) {
     if (stopped || replace_cheats) {
         return false;
     }
-    const auto& entries = pending_reload ? pending_cheats : cheats;
-    const auto item = std::find_if(entries.begin(), entries.end(),
+    const std::vector<CheatEntry>& entries = pending_reload ? pending_cheats : cheats;
+    const std::vector<CheatEntry>::const_iterator item = std::find_if(entries.begin(), entries.end(),
                                    [id](const CheatEntry& entry) { return entry.cheat_id == id; });
     if (item == entries.end() || item->is_master) {
         return false;
@@ -605,6 +637,7 @@ void CheatEngine::FrameCallback(std::chrono::nanoseconds ns_late) {
         if (pending_reload) {
             pending_reload = false;
             if (vm.LoadProgram(pending_cheats, true)) {
+                callbacks->ResetCodeRefusals();
                 if (replace_cheats) {
                     callbacks->RestoreCode();
                 } else {
@@ -644,7 +677,7 @@ void CheatEngine::FrameCallback(std::chrono::nanoseconds ns_late) {
     scheduled = false;
     if (!stopped && callbacks->LiveProcess() && (pending_reload || vm.GetProgramSize() != 0)) {
         // Keep roughly the original 12 Hz cadence without replaying missed ticks.
-        const auto late = ns_late > std::chrono::nanoseconds::zero() ? ns_late :
+        const std::chrono::nanoseconds late = ns_late > std::chrono::nanoseconds::zero() ? ns_late :
                           std::chrono::nanoseconds::zero();
         ScheduleNextLocked(CHEAT_ENGINE_NS - late % CHEAT_ENGINE_NS);
     }

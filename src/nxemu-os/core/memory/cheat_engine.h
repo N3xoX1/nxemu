@@ -6,7 +6,9 @@
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <span>
+#include <utility>
 #include <vector>
 #include "yuzu_common/common_types.h"
 #include "core/memory/cheat_code_journal.h"
@@ -55,6 +57,8 @@ public:
     // stopped: StopGuest suspends them and waits until none runs, ResumeGuest lets them go at the end of the pass.
     bool StopGuest();
     void ResumeGuest();
+    // The cheat set changed: code words refused before and a failed stop may be tried again
+    void ResetCodeRefusals();
 
 private:
     bool IsAddressInRange(VAddr address, u64 size) const;
@@ -64,6 +68,11 @@ private:
     // False when the write needs the game stopped first (nothing written)
     bool WriteLocked(Kernel::KProcess& process, VAddr address, const void* data, u64 size);
     bool NeedsGuestStop(Kernel::KProcess& process, VAddr address, const void* data, u64 size) const;
+    // Calls f(aligned address, current word, new word) for each word the write changes. False if a word
+    // cannot be read as main code.
+    template <typename F>
+    bool ForEachChangedCodeWord(Kernel::KProcess& process, VAddr address, const void* data, u64 size,
+                                F&& f) const;
     std::optional<CheatCodeJournal::Word> ReadCodeWord(Kernel::KProcess& process, VAddr address) const;
 
     const CheatProcessMetadata& metadata;
@@ -77,6 +86,9 @@ private:
     bool guest_stopped{};
     bool stop_failed{};
     bool restoring_code{};
+    // Code words (address, new value) a write refused with the game stopped. Kept until the cheat set
+    // changes, so the game is not stopped again every pass for a write that cannot succeed.
+    std::set<std::pair<VAddr, u32>> refused_code_words;
     std::chrono::steady_clock::time_point stopped_at;
     CheatCodeJournal code_journal;
 };

@@ -72,7 +72,7 @@ int main() {
     assert(apply(0, &a, 4));
     assert(apply(0, &b, 4));
     assert(mem[0] == b);
-    auto result = restore();
+    CheatCodeJournal::RestoreResult result = restore();
     assert(result.restored == 1 && result.skipped == 0 && mem[0] == original);
     // A subword and an unaligned 8-byte write can overlap up to three instructions.
     const u8 byte = 0xff;
@@ -111,7 +111,7 @@ int main() {
     mem[0] = original;
     // Preflight rejects the entire write if any covered word cannot be read.
     missing = 4;
-    auto before = writes;
+    std::size_t before = writes;
     assert(!apply(3, &wide, 8) && writes == before && journal.Empty());
     missing = std::numeric_limits<VAddr>::max();
     assert(!apply(std::numeric_limits<VAddr>::max(), &a, 4));
