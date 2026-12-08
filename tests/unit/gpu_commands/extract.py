@@ -14,7 +14,8 @@ def method(source, name):
     return source[start:end]
 h = (root / 'src/yuzu_video_core/engines/maxwell_3d.h').read_text()
 kinds = h.index('enum StreamKind')
-(output / 'stream.inc').write_text(h[h.rfind('\n', 0, kinds) + 1:h.index('};', kinds) + 2])
+stream_end = h.index('\n', h.index('StreamCallReleaseOnGpuThread =', kinds)) + 1
+(output / 'stream.inc').write_text(h[h.rfind('\n', 0, kinds) + 1:stream_end])
 s = (root / 'src/yuzu_video_core/engines/maxwell_3d.cpp').read_text()
 names = ['IsMethodExecutable', 'ProcessShadowRam', 'ProcessDirtyRegisters',
          'PushMethod', 'PushMethodRun', 'ConsumeSinkImpl', 'CallMethod', 'ProcessMethodCall',
