@@ -136,13 +136,13 @@ private:
             BucketTree::Visitor visitor;
             R_TRY(m_table.Find(std::addressof(visitor), offset));
             {
-                const auto entry_offset = visitor.Get<Entry>()->virt_offset;
+                const s64 entry_offset = visitor.Get<Entry>()->virt_offset;
                 R_UNLESS(0 <= entry_offset && table_offsets.IsInclude(entry_offset),
                          ResultUnexpectedInCompressedStorageA);
             }
 
             // Get the entries.
-            const auto end_offset = offset + size;
+            const s64 end_offset = offset + size;
             s32 read_count = 0;
             while (visitor.Get<Entry>()->virt_offset < end_offset) {
                 // If we should be setting the output, do so.
@@ -206,21 +206,20 @@ private:
             BucketTree::Visitor visitor;
             R_TRY(m_table.Find(std::addressof(visitor), offset));
             {
-                const auto entry_offset = visitor.Get<Entry>()->virt_offset;
+                const s64 entry_offset = visitor.Get<Entry>()->virt_offset;
                 R_UNLESS(0 <= entry_offset && table_offsets.IsInclude(entry_offset),
                          ResultUnexpectedInCompressedStorageA);
             }
 
             // Prepare to operate in chunks.
-            auto cur_offset = offset;
-            const auto end_offset = offset + static_cast<s64>(size);
+            s64 cur_offset = offset;
+            const s64 end_offset = offset + static_cast<s64>(size);
 
             while (cur_offset < end_offset) {
-                // Get the current entry.
-                const auto cur_entry = *visitor.Get<Entry>();
+                const CompressedStorage::Entry cur_entry = *visitor.Get<Entry>();
 
                 // Get and validate the entry's offset.
-                const auto cur_entry_offset = cur_entry.virt_offset;
+                const s64 cur_entry_offset = cur_entry.virt_offset;
                 R_UNLESS(cur_entry_offset <= cur_offset, ResultUnexpectedInCompressedStorageA);
 
                 // Get and validate the next entry offset.
@@ -236,13 +235,13 @@ private:
                 R_UNLESS(cur_offset < next_entry_offset, ResultUnexpectedInCompressedStorageA);
 
                 // Get the offset of the entry in the data we read.
-                const auto data_offset = cur_offset - cur_entry_offset;
-                const auto data_size = (next_entry_offset - cur_entry_offset);
+                const s64 data_offset = cur_offset - cur_entry_offset;
+                const s64 data_size = (next_entry_offset - cur_entry_offset);
                 ASSERT(data_size > 0);
 
                 // Determine how much is left.
-                const auto remaining_size = end_offset - cur_offset;
-                const auto cur_size = std::min<s64>(remaining_size, data_size - data_offset);
+                const s64 remaining_size = end_offset - cur_offset;
+                const s64 cur_size = std::min<s64>(remaining_size, data_size - data_offset);
                 ASSERT(cur_size <= size);
 
                 // Get the data storage size.
@@ -353,7 +352,7 @@ private:
                                     required_access_physical_size, pooled_buffer.GetSize());
 
                                 size_t read_size = 0;
-                                for (auto n = entry_idx; n < entry_count; ++n) {
+                                for (s32 n = entry_idx; n < entry_count; ++n) {
                                     const size_t cur_entry_size =
                                         static_cast<size_t>(entries[n].physical_size) +
                                         static_cast<size_t>(entries[n].gap_from_prev);
@@ -378,7 +377,7 @@ private:
                         // Perform the read based on whether or not we'll use the pooled buffer.
                         if (will_use_pooled_buffer) {
                             // Read the compressed data into the pooled buffer.
-                            auto* const buffer = pooled_buffer.GetBuffer();
+                            char* const buffer = pooled_buffer.GetBuffer();
                             m_data_storage->Read(reinterpret_cast<u8*>(buffer), cur_read_size,
                                                  required_access_physical_offset);
 
@@ -393,7 +392,7 @@ private:
                                 // Advance by the relevant gap.
                                 buffer_offset += entries[entry_idx].gap_from_prev;
 
-                                const auto compression_type = entries[entry_idx].compression_type;
+                                const CompressionType compression_type = entries[entry_idx].compression_type;
                                 switch (compression_type) {
                                 case CompressionType::None: {
                                     // Check that we can remain within bounds.
@@ -439,8 +438,7 @@ private:
                                     ASSERT(buffer_offset + entries[entry_idx].physical_size <=
                                            cur_read_size);
 
-                                    // Get the decompressor.
-                                    const auto decompressor =
+                                    const DecompressorFunction decompressor =
                                         this->GetDecompressor(compression_type);
                                     R_UNLESS(decompressor != nullptr,
                                              ResultUnexpectedInCompressedStorageB);

@@ -27,7 +27,7 @@ bool OffsetVfsFile::Resize(std::size_t new_size) {
     if (offset + new_size < file->GetSize()) {
         size = new_size;
     } else {
-        auto res = file->Resize(offset + new_size);
+        bool res = file->Resize(offset + new_size);
         if (!res)
             return false;
         size = new_size;

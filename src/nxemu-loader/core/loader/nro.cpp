@@ -198,10 +198,10 @@ static bool LoadNroImpl(Systemloader & loader, ISystemModules & modules, const s
 
     if (!Settings::values.program_args.GetValue().empty())
     {
-        const auto arg_data = Settings::values.program_args.GetValue();
+        const std::string arg_data = Settings::values.program_args.GetValue();
         codeset.DataSegment().size += NSO_ARGUMENT_DATA_ALLOCATION_SIZE;
         NSOArgumentHeader args_header{NSO_ARGUMENT_DATA_ALLOCATION_SIZE, static_cast<u32_le>(arg_data.size()), {}};
-        const auto end_offset = program_image.size();
+        const size_t end_offset = program_image.size();
         program_image.resize(static_cast<u32>(program_image.size()) + NSO_ARGUMENT_DATA_ALLOCATION_SIZE);
         std::memcpy(program_image.data() + end_offset, &args_header, sizeof(NSOArgumentHeader));
         std::memcpy(program_image.data() + end_offset + sizeof(NSOArgumentHeader), arg_data.data(), arg_data.size());
@@ -249,7 +249,7 @@ static bool LoadNroImpl(Systemloader & loader, ISystemModules & modules, const s
     }
 
 #if defined(_M_ARM64) || defined(ARCHITECTURE_arm64)
-    const auto & code = codeset.CodeSegment();
+    const Kernel::CodeSet::Segment & code = codeset.CodeSegment();
 
     IPatchCollectionPtr patch_ctx(modules.Cpu().CreatePatchCollection(true));
     int32_t patch_index = -1;

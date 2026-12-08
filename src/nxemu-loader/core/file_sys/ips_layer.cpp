@@ -68,11 +68,11 @@ VirtualFile PatchIPS(const VirtualFile& in, const VirtualFile& ips) {
     if (in == nullptr || ips == nullptr)
         return nullptr;
 
-    const auto type = IdentifyMagic(ips->ReadBytes(0x5));
+    const IPSFileType type = IdentifyMagic(ips->ReadBytes(0x5));
     if (type == IPSFileType::Error)
         return nullptr;
 
-    auto in_data = in->ReadAllBytes();
+    std::vector<u8> in_data = in->ReadAllBytes();
     if (in_data.size() == 0) {
         return nullptr;
     }
@@ -108,7 +108,7 @@ VirtualFile PatchIPS(const VirtualFile& in, const VirtualFile& ips) {
             rle_size = Common::swap16(rle_size);
             offset += sizeof(u16);
 
-            const auto data = ips->ReadByte(offset++);
+            const std::optional<u8> data = ips->ReadByte(offset++);
             if (!data)
                 return nullptr;
 
@@ -116,7 +116,7 @@ VirtualFile PatchIPS(const VirtualFile& in, const VirtualFile& ips) {
                 rle_size = static_cast<u16>(in_data.size() - real_offset);
             std::memset(in_data.data() + real_offset, *data, rle_size);
         } else { // Standard Patch
-            auto read = data_size;
+            u16 read = data_size;
             if (real_offset + read > in_data.size())
                 read = static_cast<u16>(in_data.size() - real_offset);
             if (ips->Read(in_data.data() + real_offset, read, offset) != data_size)
@@ -158,8 +158,8 @@ static bool StartsWith(std::string_view base, std::string_view check) {
 }
 
 static std::string EscapeStringSequences(std::string in) {
-    for (const auto& seq : ESCAPE_CHARACTER_MAP) {
-        for (auto index = in.find(seq.first); index != std::string::npos;
+    for (const std::pair<const char *, const char *>& seq : ESCAPE_CHARACTER_MAP) {
+        for (size_t index = in.find(seq.first); index != std::string::npos;
              index = in.find(seq.first, index)) {
             in.replace(index, std::strlen(seq.first), seq.second);
             index += std::strlen(seq.second);
@@ -186,7 +186,7 @@ void IPSwitchCompiler::ParseFlag(const std::string& line) {
 }
 
 void IPSwitchCompiler::Parse() {
-    const auto bytes = patch_text->ReadAllBytes();
+    const std::vector<u8> bytes = patch_text->ReadAllBytes();
     std::stringstream s;
     s.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 
@@ -200,7 +200,7 @@ void IPSwitchCompiler::Parse() {
     }
 
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        auto line = lines[i];
+        std::string line = lines[i];
 
         // Remove midline comments
         std::size_t comment_index = std::string::npos;
@@ -224,7 +224,7 @@ void IPSwitchCompiler::Parse() {
             break;
         } else if (StartsWith(line, "@nsobid-")) {
             // NSO Build ID Specifier
-            const auto raw_build_id = fmt::format("{:0<64}", line.substr(8));
+            const std::string raw_build_id = fmt::format("{:0<64}", line.substr(8));
             nso_build_id = Common::HexStringToArray<0x20>(raw_build_id);
         } else if (StartsWith(line, "#")) {
             // Mandatory Comment
@@ -239,7 +239,7 @@ void IPSwitchCompiler::Parse() {
                 last_comment = last_comment.substr(last_comment.find_first_not_of(' '));
         } else if (StartsWith(line, "@enabled") || StartsWith(line, "@disabled")) {
             // Start of patch
-            const auto enabled = StartsWith(line, "@enabled");
+            const bool enabled = StartsWith(line, "@enabled");
             if (i == 0)
                 return;
             LOG_INFO(Loader, "[IPSwitchCompiler ('{}')] Parsing patch '{}' ({})",
@@ -253,7 +253,7 @@ void IPSwitchCompiler::Parse() {
                     break;
                 }
 
-                const auto& patch_line = lines[++i];
+                const std::string& patch_line = lines[++i];
 
                 // Comments within a patch are not replacement records.
                 if (StartsWith(patch_line, "#") || StartsWith(patch_line, "//")) {
@@ -275,14 +275,14 @@ void IPSwitchCompiler::Parse() {
                 // 11 - 8 hex digit offset + space + minimum two digit overwrite val
                 if (patch_line.length() < 11)
                     break;
-                auto offset = std::strtoul(patch_line.substr(0, 8).c_str(), nullptr, 16);
+                unsigned long offset = std::strtoul(patch_line.substr(0, 8).c_str(), nullptr, 16);
                 offset += static_cast<unsigned long>(offset_shift);
 
                 std::vector<u8> replace;
                 // 9 - first char of replacement val
                 if (patch_line[9] == '\"') {
                     // string replacement
-                    auto end_index = patch_line.find('\"', 10);
+                    size_t end_index = patch_line.find('\"', 10);
                     if (end_index == std::string::npos || end_index < 10)
                         return;
                     while (patch_line[end_index - 1] == '\\') {
@@ -291,13 +291,13 @@ void IPSwitchCompiler::Parse() {
                             return;
                     }
 
-                    auto value = patch_line.substr(10, end_index - 10);
+                    std::string value = patch_line.substr(10, end_index - 10);
                     value = EscapeStringSequences(value);
                     replace.reserve(value.size());
                     std::copy(value.begin(), value.end(), std::back_inserter(replace));
                 } else {
                     // hex replacement
-                    const auto value =
+                    const std::string value =
                         patch_line.substr(9, patch_line.find_first_of(" /#\r\n", 9) - 9);
                     replace = Common::HexStringToVector(value, is_little_endian);
                 }
@@ -325,16 +325,16 @@ VirtualFile IPSwitchCompiler::Apply(const VirtualFile& in) const {
     if (in == nullptr || !valid)
         return nullptr;
 
-    auto in_data = in->ReadAllBytes();
+    std::vector<u8> in_data = in->ReadAllBytes();
 
-    for (const auto& patch : patches) {
+    for (const IPSwitchCompiler::IPSwitchPatch& patch : patches) {
         if (!patch.enabled)
             continue;
 
-        for (const auto& record : patch.records) {
+        for (const std::pair<const u32, std::vector<u8>>& record : patch.records) {
             if (record.first >= in_data.size())
                 continue;
-            auto replace_size = record.second.size();
+            size_t replace_size = record.second.size();
             if (record.first + replace_size > in_data.size())
                 replace_size = in_data.size() - record.first;
             for (std::size_t i = 0; i < replace_size; ++i)

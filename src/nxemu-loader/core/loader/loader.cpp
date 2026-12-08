@@ -24,7 +24,7 @@ namespace {
 template <Common::DerivedFrom<AppLoader> T>
 std::optional<LoaderFileType> IdentifyFileLoader(FileSys::VirtualFile file)
 {
-    const auto file_type = T::IdentifyType(file);
+    const LoaderFileType file_type = T::IdentifyType(file);
     if (file_type != LoaderFileType::Error)
     {
         return file_type;
@@ -48,19 +48,19 @@ LoaderFileType IdentifyFile(FileSys::VirtualFile file)
         }
     }
     if (AppLoader_NX::IdentifyType(file)==LoaderFileType::NX) return LoaderFileType::NX;
-    if (const auto nro_type = IdentifyFileLoader<AppLoader_NRO>(file))
+    if (const std::optional<LoaderFileType> nro_type = IdentifyFileLoader<AppLoader_NRO>(file))
     {
         return *nro_type;
     }
-    else if (const auto nca_type = IdentifyFileLoader<AppLoader_NCA>(file))
+    else if (const std::optional<LoaderFileType> nca_type = IdentifyFileLoader<AppLoader_NCA>(file))
     {
         return *nca_type;
     }
-    else if (const auto xci_type = IdentifyFileLoader<AppLoader_XCI>(file))
+    else if (const std::optional<LoaderFileType> xci_type = IdentifyFileLoader<AppLoader_XCI>(file))
     {
         return *xci_type;
     }
-    else if (const auto nsp_type = IdentifyFileLoader<AppLoader_NSP>(file))
+    else if (const std::optional<LoaderFileType> nsp_type = IdentifyFileLoader<AppLoader_NSP>(file))
     {
         return *nsp_type;
     }

@@ -18,13 +18,9 @@
 
 void CollectUpdateVersions(const FileSys::NSP & nsp, UpdateVersionMap & versions)
 {
-    using TitleNcaMap =
-        std::map<std::pair<LoaderTitleType, LoaderContentRecordType>, std::shared_ptr<FileSys::NCA>>;
-    using NcaCollection = std::map<uint64_t, TitleNcaMap>;
-
-    for (const NcaCollection::value_type & title : nsp.GetNCAs())
+    for (const FileSys::NSP::NcaCollection::value_type & title : nsp.GetNCAs())
     {
-        for (const TitleNcaMap::value_type & entry : title.second)
+        for (const FileSys::NSP::TitleNcaMap::value_type & entry : title.second)
         {
             if (!entry.second || entry.first.second != LoaderContentRecordType::Meta)
             {
@@ -69,14 +65,14 @@ void RegisterMatchingAddOnEntriesFromNsp(const FileSys::NSP & nsp, uint64_t base
     UpdateVersionMap versions;
     CollectUpdateVersions(nsp, versions);
 
-    for (const auto & title : nsp.GetNCAs())
+    for (const FileSys::NSP::NcaCollection::value_type & title : nsp.GetNCAs())
     {
         if (FileSys::GetBaseTitleID(title.first) != base_program_id)
         {
             continue;
         }
 
-        for (const auto & entry : title.second)
+        for (const FileSys::NSP::TitleNcaMap::value_type & entry : title.second)
         {
             if (entry.first.first != LoaderTitleType::Update && entry.first.first != LoaderTitleType::AOC)
             {
@@ -92,7 +88,7 @@ void RegisterMatchingAddOnEntriesFromNsp(const FileSys::NSP & nsp, uint64_t base
             uint32_t version = 0;
             if (entry.first.first == LoaderTitleType::Update)
             {
-                if (const auto it = versions.find(title.first); it != versions.end())
+                if (const UpdateVersionMap::iterator it = versions.find(title.first); it != versions.end())
                 {
                     version = it->second;
                 }
@@ -400,9 +396,9 @@ void RomInfo::AddToManualContentProvider(IManualContentProvider & provider)
         UpdateVersionMap versions;
         CollectUpdateVersions(*nsp, versions);
 
-        for (const auto & title : nsp->GetNCAs())
+        for (const FileSys::NSP::NcaCollection::value_type & title : nsp->GetNCAs())
         {
-            for (const auto & entry : title.second)
+            for (const FileSys::NSP::TitleNcaMap::value_type & entry : title.second)
             {
                 FileSys::VirtualFile file = entry.second->BaseFile();
                 if (!file)
@@ -413,7 +409,7 @@ void RomInfo::AddToManualContentProvider(IManualContentProvider & provider)
                 uint32_t version = 0;
                 if (entry.first.first == LoaderTitleType::Update)
                 {
-                    if (const auto it = versions.find(title.first); it != versions.end())
+                    if (const UpdateVersionMap::iterator it = versions.find(title.first); it != versions.end())
                     {
                         version = it->second;
                     }

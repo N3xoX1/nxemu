@@ -8,10 +8,10 @@ namespace FileSys {
 
 CachedVfsDirectory::CachedVfsDirectory(VirtualDir&& source_dir)
     : name(source_dir->GetName()), parent(source_dir->GetParentDirectory()) {
-    for (auto& dir : source_dir->GetSubdirectories()) {
+    for (VirtualDir& dir : source_dir->GetSubdirectories()) {
         dirs.emplace(dir->GetName(), std::make_shared<CachedVfsDirectory>(std::move(dir)));
     }
-    for (auto& file : source_dir->GetFiles()) {
+    for (VirtualFile& file : source_dir->GetFiles()) {
         files.emplace(file->GetName(), std::move(file));
     }
 }
@@ -19,7 +19,7 @@ CachedVfsDirectory::CachedVfsDirectory(VirtualDir&& source_dir)
 CachedVfsDirectory::~CachedVfsDirectory() = default;
 
 VirtualFile CachedVfsDirectory::GetFile(std::string_view file_name) const {
-    auto it = files.find(file_name);
+    std::map<std::string, VirtualFile, std::less<>>::const_iterator it = files.find(file_name);
     if (it != files.end()) {
         return it->second;
     }
@@ -28,7 +28,7 @@ VirtualFile CachedVfsDirectory::GetFile(std::string_view file_name) const {
 }
 
 VirtualDir CachedVfsDirectory::GetSubdirectory(std::string_view dir_name) const {
-    auto it = dirs.find(dir_name);
+    std::map<std::string, VirtualDir, std::less<>>::const_iterator it = dirs.find(dir_name);
     if (it != dirs.end()) {
         return it->second;
     }

@@ -54,7 +54,7 @@ Result HierarchicalIntegrityVerificationStorage::Initialize(
     // Initialize the level storages.
     for (; level < m_max_layers - 3; ++level) {
         // Initialize the verification storage.
-        auto buffer_storage =
+        std::shared_ptr<OffsetVfsFile> buffer_storage =
             std::make_shared<OffsetVfsFile>(m_buffer_storages[level], info.info[level].size, 0);
         m_verify_storages[level + 1]->Initialize(
             std::move(buffer_storage), storage[level + 2],
@@ -70,7 +70,7 @@ Result HierarchicalIntegrityVerificationStorage::Initialize(
     // Initialize the final level storage.
     {
         // Initialize the verification storage.
-        auto buffer_storage =
+        std::shared_ptr<OffsetVfsFile> buffer_storage =
             std::make_shared<OffsetVfsFile>(m_buffer_storages[level], info.info[level].size, 0);
         m_verify_storages[level + 1]->Initialize(
             std::move(buffer_storage), storage[level + 2],

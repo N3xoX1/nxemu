@@ -47,8 +47,8 @@ VirtualFile RomFSFactory::OpenCurrentProcess(uint64_t current_process_title_id) 
                                         true, false);
     }
 
-    const auto type = LoaderContentRecordType::Program;
-    const auto nca = source_base_nca ? nullptr : content_provider.GetEntryNCA(current_process_title_id, type);
+    const LoaderContentRecordType type = LoaderContentRecordType::Program;
+    const std::unique_ptr<NCA> nca = source_base_nca ? nullptr : content_provider.GetEntryNCA(current_process_title_id, type);
     const FileSys::PatchManager patch_manager{current_process_title_id, filesystem_controller,
                                      content_provider};
     const NCA * base_nca = nca && (nca->GetStatus() == LoaderResultStatus::Success ||
@@ -64,7 +64,7 @@ VirtualFile RomFSFactory::OpenPatchedRomFS(uint64_t title_id, LoaderContentRecor
 
 VirtualFile RomFSFactory::OpenPatchedRomFSWithProgramIndex(uint64_t title_id, u8 program_index,
                                                            LoaderContentRecordType type) const {
-    const auto res_title_id = GetBaseTitleIDWithProgramIndex(title_id, program_index);
+    const uint64_t res_title_id = GetBaseTitleIDWithProgramIndex(title_id, program_index);
 
     return OpenPatchedRomFS(res_title_id, type);
 }
@@ -125,7 +125,7 @@ IVirtualFile * RomFsControllerImpl::PatchBaseNca(uint64_t title_id, StorageId st
         if (!base || !base->RomFS()) return nullptr;
         // The owner (an NX archive) resolved the update; the user's LayeredFS mods still apply.
         const FileSys::PatchManager pm(title_id, m_loader.GetFileSystemController(), m_loader.GetContentProvider());
-        auto resolved=pm.PatchRomFS(nullptr, base->RomFS(), type, nullptr, true, false);
+        FileSys::VirtualFile resolved=pm.PatchRomFS(nullptr, base->RomFS(), type, nullptr, true, false);
         return std::make_unique<VirtualFileImpl>(resolved).release();
     }
     const FileSys::PatchManager pm(title_id, m_loader.GetFileSystemController(), m_loader.GetContentProvider());

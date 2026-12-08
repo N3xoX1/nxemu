@@ -390,7 +390,7 @@ void PatchSets::Parse(const VirtualFile & file, const std::string & build_id, co
                 m_problems.push_back(fmt::format("Patch sets {}:{}: more than {} sites; the rest of the file is ignored", name, line_number, MaxSitesPerFile));
                 return;
             }
-            const auto set = parts.size() >= 6 ? sets.find(parts[1]) : sets.end();
+            const std::unordered_map<std::string, size_t>::iterator set = parts.size() >= 6 ? sets.find(parts[1]) : sets.end();
             if (set == sets.end())
             {
                 m_problems.push_back(fmt::format("Patch sets {}:{}: expected \"site <set> <module> <offset> <original> <word>...\" of a set named before", name, line_number));
@@ -566,7 +566,7 @@ bool PatchSets::Apply(std::span<uint8_t> image, uint32_t page_offset, bool repor
         for (const Site & site : set.sites)
         {
             const std::string where = fmt::format("module offset {:#x} ({}:{})", site.offset, set.file, site.line);
-            if (const auto owner = claimed.find(site.offset); owner != claimed.end())
+            if (const std::unordered_map<uint32_t, const Set *>::iterator owner = claimed.find(site.offset); owner != claimed.end())
             {
                 // Half a fix is worse than none: the earlier set keeps the site and this one stays out
                 problem = fmt::format("{} is patched by set {} of {}", where, owner->second->name, owner->second->file);

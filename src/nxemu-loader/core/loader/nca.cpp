@@ -51,7 +51,7 @@ AppLoader_NCA::LoadResult AppLoader_NCA::Load(Systemloader & loader, ISystemModu
         return {LoaderResultStatus::ErrorAlreadyLoaded, {}};
     }
 
-    const auto result = nca->GetStatus();
+    const LoaderResultStatus result = nca->GetStatus();
     // A sparse base can have a RomFS section that is incomplete until its
     // enabled BKTR update is applied. Keep the program candidate loadable so
     // the update's standalone ExeFS can supply the executable below.
@@ -70,14 +70,14 @@ AppLoader_NCA::LoadResult AppLoader_NCA::Load(Systemloader & loader, ISystemModu
 
     const FileSys::PatchManager patch_manager{
         nca->GetTitleId(), loader.GetFileSystemController(), loader.GetContentProvider()};
-    auto exefs = patch_manager.PatchExeFS(nca->GetExeFS(), true, packed_update, packed_update_version);
+    FileSys::VirtualDir exefs = patch_manager.PatchExeFS(nca->GetExeFS(), true, packed_update, packed_update_version);
     if (!exefs || !FileSys::IsDirectoryExeFS(exefs))
     {
         return {LoaderResultStatus::ErrorNoExeFS, {}};
     }
     directory_loader = std::make_unique<AppLoader_DeconstructedRomDirectory>(exefs, false);
 
-    const auto load_result = directory_loader->Load(loader, systemModules);
+    const AppLoader::LoadResult load_result = directory_loader->Load(loader, systemModules);
     if (load_result.first != LoaderResultStatus::Success)
     {
         return load_result;
@@ -107,8 +107,7 @@ LoaderResultStatus AppLoader_NCA::VerifyIntegrity(std::function<bool(size_t, siz
     constexpr size_t NcaSha256HashLength = 32;
     constexpr size_t NcaSha256HalfHashLength = NcaSha256HashLength / 2;
 
-    // Get the file name.
-    const auto name = file->GetName();
+    const std::string name = file->GetName();
 
     // We won't try to verify meta NCAs.
     if (name.ends_with(".cnmt.nca"))
@@ -124,7 +123,7 @@ LoaderResultStatus AppLoader_NCA::VerifyIntegrity(std::function<bool(size_t, siz
     }
 
     // Get the expected truncated hash of the NCA.
-    const auto input_hash = Common::HexStringToVector(file->GetName().substr(0, NcaFileNameHashLength), false);
+    const std::vector<u8> input_hash = Common::HexStringToVector(file->GetName().substr(0, NcaFileNameHashLength), false);
 
     // Declare buffer to read into.
     std::vector<u8> buffer(4_MiB);
@@ -170,7 +169,7 @@ LoaderResultStatus AppLoader_NCA::ReadBanner(std::vector<u8>& buffer)
         return LoaderResultStatus::ErrorNotInitialized;
     }
 
-    const auto logo = nca->GetLogoPartition();
+    const FileSys::VirtualDir logo = nca->GetLogoPartition();
     if (logo == nullptr)
     {
         return LoaderResultStatus::ErrorNoIcon;
@@ -187,7 +186,7 @@ LoaderResultStatus AppLoader_NCA::ReadLogo(std::vector<u8>& buffer)
         return LoaderResultStatus::ErrorNotInitialized;
     }
 
-    const auto logo = nca->GetLogoPartition();
+    const FileSys::VirtualDir logo = nca->GetLogoPartition();
     if (logo == nullptr)
     {
         return LoaderResultStatus::ErrorNoIcon;

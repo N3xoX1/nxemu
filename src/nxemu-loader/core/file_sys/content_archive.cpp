@@ -89,7 +89,7 @@ NCA::NCA(VirtualFile file_, const NCA * base_nca) :
 
         if (header_reader.GetFsType() == NcaFsHeader::FsType::PartitionFs)
         {
-            auto npfs = std::make_shared<PartitionFilesystem>(filesystems[i]);
+            std::shared_ptr<PartitionFilesystem> npfs = std::make_shared<PartitionFilesystem>(filesystems[i]);
             // GetExeFS() only exposes a complete directory. Remember malformed
             // executable partitions too, so a RomFS-only fallback cannot hide them.
             if (GetType() == NCAContentType::Program &&
@@ -117,7 +117,7 @@ NCA::NCA(VirtualFile file_, const NCA * base_nca) :
             }
         }
 
-        const auto & patch_info = header_reader.GetPatchInfo();
+        const NcaPatchInfo & patch_info = header_reader.GetPatchInfo();
         if (patch_info.HasIndirectTable() &&
             (patch_info.HasAesCtrExTable() || header_reader.ExistsPatchMetaHashLayer()))
         {

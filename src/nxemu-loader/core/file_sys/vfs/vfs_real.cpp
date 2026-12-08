@@ -37,7 +37,7 @@ namespace {
 std::string FileCacheKey(const std::string& path) {
 #ifdef _WIN32
     std::error_code ec;
-    const auto canonical = std::filesystem::canonical(std::filesystem::path{FS::ToU8String(path)}, ec);
+    const std::filesystem::path canonical = std::filesystem::canonical(std::filesystem::path{FS::ToU8String(path)}, ec);
     if (!ec) {
         return FS::PathToUTF8String(canonical);
     }
@@ -50,7 +50,7 @@ constexpr size_t MaxOpenFiles = 512;
 StorageReadDomain ReadDomainForPath(const std::string& path) {
     const std::filesystem::path file{FS::ToU8String(FileCacheKey(path))};
     const auto in_mount = [&](Common::FS::YuzuPath mount) {
-        const auto root_string = FS::GetYuzuPathString(mount);
+        const std::string root_string = FS::GetYuzuPathString(mount);
         if (root_string.empty()) return false;
         const std::filesystem::path root{FS::ToU8String(FileCacheKey(root_string))};
         return std::mismatch(root.begin(), root.end(), file.begin(), file.end()).first == root.end();
@@ -92,7 +92,7 @@ bool RealVfsFilesystem::IsWritable() const {
 }
 
 VfsEntryType RealVfsFilesystem::GetEntryType(std::string_view path_) const {
-    const auto path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
+    const std::string path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
     if (!FS::Exists(path)) {
         return VfsEntryType::None;
     }
@@ -105,19 +105,19 @@ VfsEntryType RealVfsFilesystem::GetEntryType(std::string_view path_) const {
 
 VirtualFile RealVfsFilesystem::OpenFileFromEntry(std::string_view path_, std::optional<uint64_t> size,
                                                  VirtualFileOpenMode perms) {
-    const auto path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
+    const std::string path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
     std::scoped_lock lk{list_lock};
 
-    if (auto it = cache.find(path); it != cache.end()) {
-        if (auto file = it->second.lock(); file) {
+    if (std::map<std::string, std::weak_ptr<VfsFile>, std::less<>>::iterator it = cache.find(path); it != cache.end()) {
+        if (VirtualFile file = it->second.lock(); file) {
             return file;
         }
     }
 
-    const auto cache_key = FileCacheKey(path);
+    const std::string cache_key = FileCacheKey(path);
     if (cache_key != path) {
-        if (auto it = cache.find(cache_key); it != cache.end()) {
-            if (auto file = it->second.lock(); file) {
+        if (std::map<std::string, std::weak_ptr<VfsFile>, std::less<>>::iterator it = cache.find(cache_key); it != cache.end()) {
+            if (VirtualFile file = it->second.lock(); file) {
                 return file;
             }
         }
@@ -127,10 +127,10 @@ VirtualFile RealVfsFilesystem::OpenFileFromEntry(std::string_view path_, std::op
         return nullptr;
     }
 
-    auto reference = std::make_unique<FileReference>();
+    std::unique_ptr<FileReference> reference = std::make_unique<FileReference>();
     this->InsertReferenceIntoListLocked(*reference);
 
-    auto file = std::shared_ptr<RealVfsFile>(
+    std::shared_ptr<RealVfsFile> file = std::shared_ptr<RealVfsFile>(
         new RealVfsFile(*this, std::move(reference), path, perms, size));
     cache[cache_key] = file;
 
@@ -142,7 +142,7 @@ VirtualFile RealVfsFilesystem::OpenFile(std::string_view path_, VirtualFileOpenM
 }
 
 VirtualFile RealVfsFilesystem::CreateFile(std::string_view path_, VirtualFileOpenMode perms) {
-    const auto path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
+    const std::string path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
     {
         std::scoped_lock lk{list_lock};
         cache.erase(FileCacheKey(path));
@@ -174,8 +174,8 @@ VirtualFile RealVfsFilesystem::CopyFile(std::string_view old_path_, std::string_
 }
 
 VirtualFile RealVfsFilesystem::MoveFile(std::string_view old_path_, std::string_view new_path_) {
-    const auto old_path = FS::SanitizePath(old_path_, FS::DirectorySeparator::PlatformDefault);
-    const auto new_path = FS::SanitizePath(new_path_, FS::DirectorySeparator::PlatformDefault);
+    const std::string old_path = FS::SanitizePath(old_path_, FS::DirectorySeparator::PlatformDefault);
+    const std::string new_path = FS::SanitizePath(new_path_, FS::DirectorySeparator::PlatformDefault);
     {
         std::scoped_lock lk{list_lock};
         cache.erase(FileCacheKey(old_path));
@@ -188,7 +188,7 @@ VirtualFile RealVfsFilesystem::MoveFile(std::string_view old_path_, std::string_
 }
 
 bool RealVfsFilesystem::DeleteFile(std::string_view path_) {
-    const auto path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
+    const std::string path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
     {
         std::scoped_lock lk{list_lock};
         cache.erase(FileCacheKey(path));
@@ -197,12 +197,12 @@ bool RealVfsFilesystem::DeleteFile(std::string_view path_) {
 }
 
 VirtualDir RealVfsFilesystem::OpenDirectory(std::string_view path_, VirtualFileOpenMode perms) {
-    const auto path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
+    const std::string path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
     return std::shared_ptr<RealVfsDirectory>(new RealVfsDirectory(*this, path, perms));
 }
 
 VirtualDir RealVfsFilesystem::CreateDirectory(std::string_view path_, VirtualFileOpenMode perms) {
-    const auto path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
+    const std::string path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
     if (!FS::CreateDirs(path)) {
         return nullptr;
     }
@@ -217,8 +217,8 @@ VirtualDir RealVfsFilesystem::CopyDirectory(std::string_view old_path_,
 
 VirtualDir RealVfsFilesystem::MoveDirectory(std::string_view old_path_,
                                             std::string_view new_path_) {
-    const auto old_path = FS::SanitizePath(old_path_, FS::DirectorySeparator::PlatformDefault);
-    const auto new_path = FS::SanitizePath(new_path_, FS::DirectorySeparator::PlatformDefault);
+    const std::string old_path = FS::SanitizePath(old_path_, FS::DirectorySeparator::PlatformDefault);
+    const std::string new_path = FS::SanitizePath(new_path_, FS::DirectorySeparator::PlatformDefault);
 
     if (!FS::RenameDir(old_path, new_path)) {
         return nullptr;
@@ -227,7 +227,7 @@ VirtualDir RealVfsFilesystem::MoveDirectory(std::string_view old_path_,
 }
 
 bool RealVfsFilesystem::DeleteDirectory(std::string_view path_) {
-    const auto path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
+    const std::string path = FS::SanitizePath(path_, FS::DirectorySeparator::PlatformDefault);
     return FS::RemoveDirRecursively(path);
 }
 
@@ -275,7 +275,7 @@ void RealVfsFilesystem::EvictSingleReferenceLocked() {
     }
 
     // Get and remove from list.
-    auto& reference = open_references.back();
+    FileReference& reference = open_references.back();
     this->RemoveReferenceFromListLocked(reference);
 
     // Close the file.
@@ -329,13 +329,13 @@ std::size_t RealVfsFile::GetSize() const {
     if (size) {
         return *size;
     }
-    auto lk = base.RefreshReference(path, perms, *reference);
+    std::unique_lock<std::mutex> lk = base.RefreshReference(path, perms, *reference);
     return reference->file ? reference->file->GetSize() : 0;
 }
 
 bool RealVfsFile::Resize(std::size_t new_size) {
     size.reset();
-    auto lk = base.RefreshReference(path, perms, *reference);
+    std::unique_lock<std::mutex> lk = base.RefreshReference(path, perms, *reference);
     return reference->file ? reference->file->SetSize(new_size) : false;
 }
 
@@ -352,18 +352,18 @@ bool RealVfsFile::IsReadable() const {
 }
 
 std::size_t RealVfsFile::Read(u8* data, std::size_t length, std::size_t offset) const {
-    auto lk = base.RefreshReference(path, perms, *reference);
+    std::unique_lock<std::mutex> lk = base.RefreshReference(path, perms, *reference);
     if (!reference->file || !reference->file->Seek(static_cast<s64>(offset))) {
         return 0;
     }
-    const auto bytes = reference->file->ReadSpan(std::span{data, length});
+    const size_t bytes = reference->file->ReadSpan(std::span{data, length});
     backing_read_traffic.bytes[static_cast<std::uint32_t>(read_domain)] += bytes;
     return bytes;
 }
 
 std::size_t RealVfsFile::Write(const u8* data, std::size_t length, std::size_t offset) {
     size.reset();
-    auto lk = base.RefreshReference(path, perms, *reference);
+    std::unique_lock<std::mutex> lk = base.RefreshReference(path, perms, *reference);
     if (!reference->file || !reference->file->Seek(static_cast<s64>(offset))) {
         return 0;
     }
@@ -387,7 +387,7 @@ std::vector<VirtualFile> RealVfsDirectory::IterateEntries<RealVfsFile, VfsFile>(
 
     const FS::DirEntryCallable callback = [this,
                                            &out](const std::filesystem::directory_entry& entry) {
-        const auto full_path_string = FS::PathToUTF8String(entry.path());
+        const std::string full_path_string = FS::PathToUTF8String(entry.path());
 
         out.emplace_back(base.OpenFileFromEntry(full_path_string, entry.file_size(), perms));
 
@@ -409,7 +409,7 @@ std::vector<VirtualDir> RealVfsDirectory::IterateEntries<RealVfsDirectory, VfsDi
 
     const FS::DirEntryCallable callback = [this,
                                            &out](const std::filesystem::directory_entry& entry) {
-        const auto full_path_string = FS::PathToUTF8String(entry.path());
+        const std::string full_path_string = FS::PathToUTF8String(entry.path());
 
         out.emplace_back(base.OpenDirectory(full_path_string, perms));
 
@@ -433,7 +433,7 @@ RealVfsDirectory::RealVfsDirectory(RealVfsFilesystem& base_, const std::string& 
 RealVfsDirectory::~RealVfsDirectory() = default;
 
 VirtualFile RealVfsDirectory::GetFileRelative(std::string_view relative_path) const {
-    const auto full_path = FS::SanitizePath(path + '/' + std::string(relative_path));
+    const std::string full_path = FS::SanitizePath(path + '/' + std::string(relative_path));
     if (!FS::Exists(full_path) || FS::IsDir(full_path)) {
         return nullptr;
     }
@@ -441,7 +441,7 @@ VirtualFile RealVfsDirectory::GetFileRelative(std::string_view relative_path) co
 }
 
 VirtualDir RealVfsDirectory::GetDirectoryRelative(std::string_view relative_path) const {
-    const auto full_path = FS::SanitizePath(path + '/' + std::string(relative_path));
+    const std::string full_path = FS::SanitizePath(path + '/' + std::string(relative_path));
     if (!FS::Exists(full_path) || !FS::IsDir(full_path)) {
         return nullptr;
     }
@@ -457,7 +457,7 @@ VirtualDir RealVfsDirectory::GetSubdirectory(std::string_view name) const {
 }
 
 VirtualFile RealVfsDirectory::CreateFileRelative(std::string_view relative_path) {
-    const auto full_path = FS::SanitizePath(path + '/' + std::string(relative_path));
+    const std::string full_path = FS::SanitizePath(path + '/' + std::string(relative_path));
     if (!FS::CreateParentDirs(full_path)) {
         return nullptr;
     }
@@ -465,12 +465,12 @@ VirtualFile RealVfsDirectory::CreateFileRelative(std::string_view relative_path)
 }
 
 VirtualDir RealVfsDirectory::CreateDirectoryRelative(std::string_view relative_path) {
-    const auto full_path = FS::SanitizePath(path + '/' + std::string(relative_path));
+    const std::string full_path = FS::SanitizePath(path + '/' + std::string(relative_path));
     return base.CreateDirectory(full_path, perms);
 }
 
 bool RealVfsDirectory::DeleteSubdirectoryRecursive(std::string_view name) {
-    const auto full_path = FS::SanitizePath(this->path + '/' + std::string(name));
+    const std::string full_path = FS::SanitizePath(this->path + '/' + std::string(name));
     return base.DeleteDirectory(full_path);
 }
 
@@ -479,14 +479,14 @@ std::vector<VirtualFile> RealVfsDirectory::GetFiles() const {
 }
 
 FileTimeStampRaw RealVfsDirectory::GetFileTimeStamp(std::string_view path_) const {
-    const auto full_path = FS::SanitizePath(path + '/' + std::string(path_));
-    const auto fs_path = std::filesystem::path{FS::ToU8String(full_path)};
+    const std::string full_path = FS::SanitizePath(path + '/' + std::string(path_));
+    const std::filesystem::path fs_path = std::filesystem::path{FS::ToU8String(full_path)};
     struct stat file_status;
 
 #ifdef _WIN32
-    const auto stat_result = _wstat64(fs_path.c_str(), &file_status);
+    const int stat_result = _wstat64(fs_path.c_str(), &file_status);
 #else
-    const auto stat_result = stat(fs_path.c_str(), &file_status);
+    const int stat_result = stat(fs_path.c_str(), &file_status);
 #endif
 
     if (stat_result != 0) {
@@ -550,7 +550,7 @@ bool RealVfsDirectory::Rename(std::string_view name) {
 }
 
 std::string RealVfsDirectory::GetFullPath() const {
-    auto out = path;
+    std::string out = path;
     std::replace(out.begin(), out.end(), '\\', '/');
     return out;
 }
@@ -563,7 +563,7 @@ std::map<std::string, VfsEntryType, std::less<>> RealVfsDirectory::GetEntries() 
     std::map<std::string, VfsEntryType, std::less<>> out;
 
     const FS::DirEntryCallable callback = [&out](const std::filesystem::directory_entry& entry) {
-        const auto filename = FS::PathToUTF8String(entry.path().filename());
+        const std::string filename = FS::PathToUTF8String(entry.path().filename());
         out.insert_or_assign(filename,
                              entry.is_directory() ? VfsEntryType::Directory : VfsEntryType::File);
         return true;

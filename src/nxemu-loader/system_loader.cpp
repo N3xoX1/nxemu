@@ -580,11 +580,11 @@ bool Systemloader::GetActiveProgramContent(uint64_t program_id, ActiveProgramCon
     if (impl->m_appLoader->ReadProgramId(loaded_id) != LoaderResultStatus::Success || loaded_id != program_id) return false;
     if (Loader::AppLoader_NX * nx_loader = impl->NxLoader())
         return nx_loader->ActiveContent(out);
-    auto & provider = GetContentProvider();
+    FileSys::ContentProvider & provider = GetContentProvider();
     const FileSys::PatchManager pm(program_id, GetFileSystemController(), provider);
-    const auto patches = pm.GetPatches();
+    const std::vector<FileSys::Patch> patches = pm.GetPatches();
     const FileSys::Patch * active_update = nullptr;
-    for (const auto & patch : patches)
+    for (const FileSys::Patch & patch : patches)
     {
         // A mod layering files over the RomFS leaves the content unidentified. ExeFS patches and cheats
         // (60 FPS and the like) keep it identified, and are reported in code_mods.
@@ -595,18 +595,18 @@ bool Systemloader::GetActiveProgramContent(uint64_t program_id, ActiveProgramCon
         if (active_update) return false;
         active_update = &patch;
     }
-    auto base = provider.GetEntryNCA(program_id, LoaderContentRecordType::Program);
+    std::unique_ptr<FileSys::NCA> base = provider.GetEntryNCA(program_id, LoaderContentRecordType::Program);
     if (!base || base->GetStatus() != LoaderResultStatus::Success) return false;
-    if (auto control = provider.GetEntryNCA(program_id, LoaderContentRecordType::Control))
+    if (std::unique_ptr<FileSys::NCA> control = provider.GetEntryNCA(program_id, LoaderContentRecordType::Control))
     {
-        const auto metadata = FileSys::ParseControlRomFS(control->RomFS());
+        const FileSys::PatchManager::Metadata metadata = FileSys::ParseControlRomFS(control->RomFS());
         if (metadata.first) std::snprintf(out.base_version, sizeof(out.base_version), "%s", metadata.first->GetVersionString());
     }
     std::unique_ptr<FileSys::NCA> update;
     if (active_update)
     {
-        const auto update_id = program_id | 0x800;
-        const auto * manual = provider.GetManualContentProvider();
+        const uint64_t update_id = program_id | 0x800;
+        const FileSys::ManualContentProvider * manual = provider.GetManualContentProvider();
         FileSys::VirtualFile file;
         if (manual && !manual->ListUpdateVersions(update_id).empty())
         {
@@ -707,14 +707,14 @@ LoaderResultStatus Systemloader::GetPMControlData(uint64_t program_id, uint8_t *
             buffer,buffer_size,actual_size);
     }
     const FileSys::PatchManager pm(program_id, GetFileSystemController(), GetContentProvider());
-    const auto metadata = pm.GetControlMetadata();
+    const FileSys::PatchManager::Metadata metadata = pm.GetControlMetadata();
     if (metadata.first == nullptr || !metadata.first->IsValid())
     {
         return LoaderResultStatus::ErrorNoControl;
     }
     static_assert(sizeof(FileSys::RawNACP) == ApplicationControlData::NacpSize);
-    const auto nacp = metadata.first->GetRawBytes();
-    const auto & icon = metadata.second;
+    const std::vector<u8> nacp = metadata.first->GetRawBytes();
+    const FileSys::VirtualFile & icon = metadata.second;
     return ReadApplicationControlData(nacp, icon != nullptr ? icon->GetSize() : 0,
         [&icon](uint8_t * destination, uint64_t size) {
             return icon->Read(destination, static_cast<size_t>(size), 0);

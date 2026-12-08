@@ -32,8 +32,8 @@ Result BucketTree::ScanContinuousReading(ContinuousReadingInfo* out_info,
     R_SUCCEED_IF(param.entry.IsFragment());
 
     // Validate the first entry.
-    auto entry = param.entry;
-    auto cur_offset = param.offset;
+    EntryType entry = param.entry;
+    s64 cur_offset = param.offset;
     R_UNLESS(entry.GetVirtualOffset() <= cur_offset, ResultOutOfRange);
 
     // Create a pooled buffer for our scan.
@@ -45,7 +45,7 @@ Result BucketTree::ScanContinuousReading(ContinuousReadingInfo* out_info,
     // Read the node.
     if (m_node_size <= pool.GetSize()) {
         buffer = pool.GetBuffer();
-        const auto ofs = param.entry_set.index * static_cast<s64>(m_node_size);
+        const s64 ofs = param.entry_set.index * static_cast<s64>(m_node_size);
         R_UNLESS(m_node_size + ofs <= static_cast<size_t>(entry_storage_size),
                  ResultInvalidBucketTreeNodeEntryCount);
 
@@ -53,7 +53,7 @@ Result BucketTree::ScanContinuousReading(ContinuousReadingInfo* out_info,
     }
 
     // Calculate extents.
-    const auto end_offset = cur_offset + static_cast<s64>(param.size);
+    const s64 end_offset = cur_offset + static_cast<s64>(param.size);
     s64 phys_offset = entry.GetPhysicalOffset();
 
     // Start merge tracking.
@@ -62,15 +62,15 @@ Result BucketTree::ScanContinuousReading(ContinuousReadingInfo* out_info,
     bool merged = false;
 
     // Iterate.
-    auto entry_index = param.entry_index;
-    for (const auto entry_count = param.entry_set.count; entry_index < entry_count; ++entry_index) {
+    s32 entry_index = param.entry_index;
+    for (const s32 entry_count = param.entry_set.count; entry_index < entry_count; ++entry_index) {
         // If we're past the end, we're done.
         if (end_offset <= cur_offset) {
             break;
         }
 
         // Validate the entry offset.
-        const auto entry_offset = entry.GetVirtualOffset();
+        const s64 entry_offset = entry.GetVirtualOffset();
         R_UNLESS(entry_offset <= cur_offset, ResultInvalidIndirectEntryOffset);
 
         // Get the next entry.
@@ -79,10 +79,10 @@ Result BucketTree::ScanContinuousReading(ContinuousReadingInfo* out_info,
 
         if (entry_index + 1 < entry_count) {
             if (buffer != nullptr) {
-                const auto ofs = impl::GetBucketTreeEntryOffset(0, m_entry_size, entry_index + 1);
+                const s64 ofs = impl::GetBucketTreeEntryOffset(0, m_entry_size, entry_index + 1);
                 std::memcpy(std::addressof(next_entry), buffer + ofs, m_entry_size);
             } else {
-                const auto ofs = impl::GetBucketTreeEntryOffset(param.entry_set.index, m_node_size,
+                const s64 ofs = impl::GetBucketTreeEntryOffset(param.entry_set.index, m_node_size,
                                                                 m_entry_size, entry_index + 1);
                 m_entry_storage->ReadObject(std::addressof(next_entry), ofs);
             }
@@ -97,11 +97,11 @@ Result BucketTree::ScanContinuousReading(ContinuousReadingInfo* out_info,
         R_UNLESS(cur_offset < next_entry_offset, ResultInvalidIndirectEntryOffset);
 
         // Determine the much data there is.
-        const auto data_size = next_entry_offset - cur_offset;
+        const s64 data_size = next_entry_offset - cur_offset;
         ASSERT(data_size > 0);
 
         // Determine how much data we should read.
-        const auto remaining_size = end_offset - cur_offset;
+        const s64 remaining_size = end_offset - cur_offset;
         const size_t read_size = static_cast<size_t>(std::min(data_size, remaining_size));
         ASSERT(read_size <= param.size);
 

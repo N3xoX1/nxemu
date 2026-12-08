@@ -180,7 +180,7 @@ bool FindEnclosingFunctionStart(std::span<const uint8_t> text, uint32_t text_va,
 
 bool HasHitInRange(const std::vector<uint32_t> & sorted_hits, uint32_t start, uint32_t end)
 {
-    const auto it = std::lower_bound(sorted_hits.begin(), sorted_hits.end(), start);
+    const std::vector<uint32_t>::const_iterator it = std::lower_bound(sorted_hits.begin(), sorted_hits.end(), start);
     return it != sorted_hits.end() && *it < end;
 }
 
@@ -401,7 +401,7 @@ uint32_t ClassifyZstdFunction(std::span<const uint8_t> text,
     }
 
     // Inspect ddict branch targets for ZSTD_DDict_s { +0x08 dictContent, +0x10 dictSize } loads.
-    for (const auto & br : ddict_branches)
+    for (const DDictBranch & br : ddict_branches)
     {
         auto check_spot = [&](int64_t spot) {
             if (spot < 0 || static_cast<size_t>(spot) + 24 > limit)
@@ -557,7 +557,7 @@ void FindTailCallWrappers(std::span<const uint8_t> text,
             continue;
         }
         const uint32_t target_u32 = static_cast<uint32_t>(target_va);
-        const auto target_it = targets.find(target_u32);
+        const std::unordered_map<uint32_t, uint32_t>::iterator target_it = targets.find(target_u32);
         if (target_it == targets.end())
         {
             continue;
@@ -786,7 +786,7 @@ Plan Analyze(const std::array<uint8_t, 0x20> & build_id,
         {
             continue;
         }
-        const auto it = targets.find(static_cast<uint32_t>(target_va));
+        const std::unordered_map<uint32_t, uint32_t>::iterator it = targets.find(static_cast<uint32_t>(target_va));
         if (it == targets.end())
         {
             continue;
@@ -834,7 +834,7 @@ uint32_t Apply(const Plan & plan,
     uint32_t patched = 0;
     uint32_t cursor = cave_offset;
 
-    for (const auto & site : plan.sites)
+    for (const PatchSite & site : plan.sites)
     {
         if (static_cast<size_t>(site.call_site_offset) + 4 > module_image.size() ||
             static_cast<size_t>(cursor) + kTrampolineBytes > module_image.size())

@@ -67,7 +67,7 @@ void FileSystemController::SetPackedUpdate(FileSys::ProcessId process_id, FileSy
     LOG_TRACE(Service_FS, "Setting packed update for romfs");
 
     std::scoped_lock lk{registration_lock};
-    const auto it = registrations.find(process_id);
+    const std::map<FileSys::ProcessId, Registration>::iterator it = registrations.find(process_id);
     if (it == registrations.end())
     {
         return;
@@ -162,7 +162,7 @@ bool FileSystemController::OpenProcess(uint64_t * programId, ISaveDataFactory **
 {
     std::scoped_lock lk{registration_lock};
 
-    const auto it = registrations.find(processId);
+    const std::map<FileSys::ProcessId, Registration>::iterator it = registrations.find(processId);
     if (it == registrations.end())
     {
         UNIMPLEMENTED();
@@ -201,7 +201,7 @@ IVirtualDirectory * FileSystemController::OpenBCATDirectory(uint64_t title_id) c
         return nullptr;
     }
 
-    auto directory = bis_factory->GetBCATDirectory(title_id);
+    FileSys::VirtualDir directory = bis_factory->GetBCATDirectory(title_id);
     if (directory == nullptr)
     {
         return nullptr;
@@ -352,15 +352,15 @@ void FileSystemController::CreateFactories(FileSys::VfsFilesystem & vfs, bool ov
     }
 
     using YuzuPath = Common::FS::YuzuPath;
-    const auto sdmc_dir_path = Common::FS::GetYuzuPath(YuzuPath::SDMCDir);
-    const auto sdmc_load_dir_path = sdmc_dir_path / "atmosphere/contents";
-    const auto rw_mode = VirtualFileOpenMode::ReadWrite;
+    const std::filesystem::path sdmc_dir_path = Common::FS::GetYuzuPath(YuzuPath::SDMCDir);
+    const std::filesystem::path sdmc_load_dir_path = sdmc_dir_path / "atmosphere/contents";
+    const VirtualFileOpenMode rw_mode = VirtualFileOpenMode::ReadWrite;
 
-    auto nand_directory = vfs.OpenDirectory(Common::FS::GetYuzuPathString(YuzuPath::NANDDir), rw_mode);
-    auto sd_directory = vfs.OpenDirectory(Common::FS::PathToUTF8String(sdmc_dir_path), rw_mode);
-    auto load_directory = vfs.OpenDirectory(Common::FS::GetYuzuPathString(YuzuPath::LoadDir), VirtualFileOpenMode::Read);
-    auto sd_load_directory = vfs.OpenDirectory(Common::FS::PathToUTF8String(sdmc_load_dir_path), VirtualFileOpenMode::Read);
-    auto dump_directory = vfs.OpenDirectory(Common::FS::GetYuzuPathString(YuzuPath::DumpDir), rw_mode);
+    FileSys::VirtualDir nand_directory = vfs.OpenDirectory(Common::FS::GetYuzuPathString(YuzuPath::NANDDir), rw_mode);
+    FileSys::VirtualDir sd_directory = vfs.OpenDirectory(Common::FS::PathToUTF8String(sdmc_dir_path), rw_mode);
+    FileSys::VirtualDir load_directory = vfs.OpenDirectory(Common::FS::GetYuzuPathString(YuzuPath::LoadDir), VirtualFileOpenMode::Read);
+    FileSys::VirtualDir sd_load_directory = vfs.OpenDirectory(Common::FS::PathToUTF8String(sdmc_load_dir_path), VirtualFileOpenMode::Read);
+    FileSys::VirtualDir dump_directory = vfs.OpenDirectory(Common::FS::GetYuzuPathString(YuzuPath::DumpDir), rw_mode);
 
     if (bis_factory == nullptr)
     {
@@ -379,9 +379,9 @@ void FileSystemController::CreateFactories(FileSys::VfsFilesystem & vfs, bool ov
 std::shared_ptr<FileSys::SaveDataFactory> FileSystemController::CreateSaveDataFactory(FileSys::ProgramId program_id) const
 {
     using YuzuPath = Common::FS::YuzuPath;
-    const auto rw_mode = VirtualFileOpenMode::ReadWrite;
+    const VirtualFileOpenMode rw_mode = VirtualFileOpenMode::ReadWrite;
 
-    auto vfs = loader.GetFilesystem();
-    const auto nand_directory = vfs->OpenDirectory(Common::FS::GetYuzuPathString(YuzuPath::NANDDir), rw_mode);
+    FileSys::VirtualFilesystem vfs = loader.GetFilesystem();
+    const FileSys::VirtualDir nand_directory = vfs->OpenDirectory(Common::FS::GetYuzuPathString(YuzuPath::NANDDir), rw_mode);
     return std::make_shared<FileSys::SaveDataFactory>(program_id, std::move(nand_directory));
 }

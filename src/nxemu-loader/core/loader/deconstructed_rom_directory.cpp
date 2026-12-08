@@ -46,11 +46,11 @@ FileSys::VirtualDir FindRomFSDirectory(const FileSys::VirtualDir & parent)
     {
         return nullptr;
     }
-    if (auto dir = parent->GetSubdirectory("romfs"))
+    if (FileSys::VirtualDir dir = parent->GetSubdirectory("romfs"))
     {
         return dir;
     }
-    for (const auto & dir : parent->GetSubdirectories())
+    for (const FileSys::VirtualDir & dir : parent->GetSubdirectories())
     {
         if (EqualsIgnoreCase(dir->GetName(), "romfs"))
         {
@@ -76,14 +76,14 @@ FileSys::VirtualFile FindLooseRomFS(const FileSys::VirtualDir & exefs)
     {
         return nullptr;
     }
-    for (const auto & file : exefs->GetFiles())
+    for (const FileSys::VirtualFile & file : exefs->GetFiles())
     {
         if (EqualsIgnoreCase(file->GetExtension(), "romfs"))
         {
             return file;
         }
     }
-    auto romfs_dir = FindRomFSDirectory(exefs);
+    FileSys::VirtualDir romfs_dir = FindRomFSDirectory(exefs);
     if (!romfs_dir)
     {
         romfs_dir = FindRomFSDirectory(TitleRootDirectory(exefs));
@@ -97,7 +97,7 @@ std::vector<FileSys::VirtualDir> FindSidecarDirectories(const FileSys::VirtualDi
     if (exefs)
     {
         dirs.push_back(exefs);
-        if (auto root = TitleRootDirectory(exefs))
+        if (FileSys::VirtualDir root = TitleRootDirectory(exefs))
         {
             dirs.push_back(std::move(root));
         }
@@ -114,15 +114,15 @@ AppLoader_DeconstructedRomDirectory::AppLoader_DeconstructedRomDirectory(FileSys
     override_update(override_update_), 
     is_hbl(false) 
 {
-    const auto file_dir = file->GetContainingDirectory();
+    const FileSys::VirtualDir file_dir = file->GetContainingDirectory();
     romfs_exefs_dir = file_dir;
-    const auto sidecar_dirs = FindSidecarDirectories(file_dir);
+    const std::vector<FileSys::VirtualDir> sidecar_dirs = FindSidecarDirectories(file_dir);
 
     // Title ID
-    const auto npdm = file_dir->GetFile("main.npdm");
+    const FileSys::VirtualFile npdm = file_dir->GetFile("main.npdm");
     if (npdm != nullptr)
     {
-        const auto res = metadata.Load(npdm);
+        const LoaderResultStatus res = metadata.Load(npdm);
         if (res == LoaderResultStatus::Success)
         {
             title_id = metadata.GetTitleID();        
@@ -131,9 +131,9 @@ AppLoader_DeconstructedRomDirectory::AppLoader_DeconstructedRomDirectory(FileSys
 
     // Icon
     FileSys::VirtualFile icon_file = nullptr;
-    for (const auto & sidecar_dir : sidecar_dirs)
+    for (const FileSys::VirtualDir & sidecar_dir : sidecar_dirs)
     {
-        for (const auto & language : FileSys::LANGUAGE_NAMES)
+        for (const char * const & language : FileSys::LANGUAGE_NAMES)
         {
             icon_file = sidecar_dir->GetFile("icon_" + std::string(language) + ".dat");
             if (icon_file != nullptr)
@@ -151,10 +151,10 @@ AppLoader_DeconstructedRomDirectory::AppLoader_DeconstructedRomDirectory(FileSys
     if (icon_data.empty())
     {
         // Any png, jpeg, or bmp file
-        for (const auto & sidecar_dir : sidecar_dirs)
+        for (const FileSys::VirtualDir & sidecar_dir : sidecar_dirs)
         {
-            const auto files = sidecar_dir->GetFiles();
-            const auto icon_iter = std::find_if(files.begin(), files.end(), [](const FileSys::VirtualFile& f)
+            const std::vector<FileSys::VirtualFile> files = sidecar_dir->GetFiles();
+            const std::vector<FileSys::VirtualFile>::const_iterator icon_iter = std::find_if(files.begin(), files.end(), [](const FileSys::VirtualFile& f)
             {
                 return f->GetExtension() == "png" || f->GetExtension() == "jpg" || f->GetExtension() == "bmp" || f->GetExtension() == "jpeg";
             });
@@ -168,13 +168,13 @@ AppLoader_DeconstructedRomDirectory::AppLoader_DeconstructedRomDirectory(FileSys
 
     // Metadata
     FileSys::VirtualFile nacp_file;
-    for (const auto & sidecar_dir : sidecar_dirs)
+    for (const FileSys::VirtualDir & sidecar_dir : sidecar_dirs)
     {
         nacp_file = sidecar_dir->GetFile("control.nacp");
         if (nacp_file == nullptr)
         {
-            const auto files = sidecar_dir->GetFiles();
-            const auto nacp_iter = std::find_if(files.begin(), files.end(), [](const FileSys::VirtualFile& f) { return f->GetExtension() == "nacp"; });
+            const std::vector<FileSys::VirtualFile> files = sidecar_dir->GetFiles();
+            const std::vector<FileSys::VirtualFile>::const_iterator nacp_iter = std::find_if(files.begin(), files.end(), [](const FileSys::VirtualFile& f) { return f->GetExtension() == "nacp"; });
             if (nacp_iter != files.end())
             {
                 nacp_file = *nacp_iter;
@@ -320,7 +320,7 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
         {
             return {LoaderResultStatus::ErrorCancelled, {}};
         }
-        const auto& module = static_modules[i];
+        const char* const& module = static_modules[i];
         const FileSys::VirtualFile module_file{dir->GetFile(module)};
         if (!module_file)
         {
@@ -364,7 +364,7 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
         {
             return {LoaderResultStatus::ErrorCancelled, {}};
         }
-        const auto& module = static_modules[i];
+        const char* const& module = static_modules[i];
         const FileSys::VirtualFile module_file{dir->GetFile(module)};
         if (!module_file)
         {
@@ -374,7 +374,7 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
         const VAddr load_addr{next_load_addr};
         const bool should_pass_arguments = std::strcmp(module, "rtld") == 0;
         const int32_t patch_index = patch_ctx ? patch_ctx->GetIndex((uint32_t)i) : -1;
-        const auto tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, load_addr, should_pass_arguments, true, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &zstd_plans[i]);
+        const std::optional<VAddr> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, load_addr, should_pass_arguments, true, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &zstd_plans[i]);
         if (!tentative_next_load_addr)
         {
             return {LoaderResultStatus::ErrorLoadingNSO, {}};

@@ -52,8 +52,8 @@ VirtualDir SDMCFactory::GetImageDirectory() const {
 }
 
 uint64_t SDMCFactory::GetSDMCFreeSpace() const {
-    const auto total_size = GetSDMCTotalSpace();
-    const auto used_size = sd_dir->GetSize();
+    const uint64_t total_size = GetSDMCTotalSpace();
+    const size_t used_size = sd_dir->GetSize();
     return used_size < total_size ? total_size - used_size : 0;
 }
 

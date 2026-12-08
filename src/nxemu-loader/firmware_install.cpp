@@ -38,18 +38,20 @@ std::filesystem::path ContentsDirectory()
     return Common::FS::GetYuzuPath(Common::FS::YuzuPath::NANDDir) / "system" / "Contents";
 }
 
+std::string_view TakeLastComponent(std::string_view & path)
+{
+    const size_t separator = path.find_last_of("/\\");
+    const std::string_view component = separator == std::string_view::npos ? path : path.substr(separator + 1);
+    path = separator == std::string_view::npos ? std::string_view() : path.substr(0, separator);
+    return component;
+}
+
 std::string RegisteredName(std::string_view packagePath)
 {
-    const auto lastComponent = [](std::string_view & path) {
-        const size_t separator = path.find_last_of("/\\");
-        const std::string_view component = separator == std::string_view::npos ? path : path.substr(separator + 1);
-        path = separator == std::string_view::npos ? std::string_view() : path.substr(0, separator);
-        return component;
-    };
-    std::string_view name = lastComponent(packagePath);
+    std::string_view name = TakeLastComponent(packagePath);
     if (name == "00")
     {
-        name = lastComponent(packagePath);
+        name = TakeLastComponent(packagePath);
     }
     const size_t dot = name.rfind('.');
     if (dot == std::string_view::npos || dot == 0)
@@ -104,36 +106,42 @@ struct Inspection
     bool IsFirmware() const { return describesSystemUpdate && hasVersion; }
 };
 
+uint32_t ReadLE32(const uint8_t * p)
+{
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+
+uint64_t ReadLE64(const uint8_t * p)
+{
+    return uint64_t(ReadLE32(p)) | (uint64_t(ReadLE32(p + 4)) << 32);
+}
+
 // The legacy partition parser trusts its tables, so bound them here before it follows names and offsets.
 FileSys::VirtualDir OpenSourcePartition(const FileSys::VirtualFile & source)
 {
     if (source == nullptr || source->GetSize() < 16) return nullptr;
-    const auto header = source->ReadBytes(16);
+    const std::vector<u8> header = source->ReadBytes(16);
     if (header.size() != 16) return nullptr;
     const bool hfs = std::equal(header.begin(), header.begin() + 4, "HFS0");
     if (!hfs && !std::equal(header.begin(), header.begin() + 4, "PFS0")) return nullptr;
-    const auto u32 = [](const uint8_t * p) {
-        return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
-    };
-    const auto u64 = [&u32](const uint8_t * p) { return uint64_t(u32(p)) | (uint64_t(u32(p + 4)) << 32); };
-    const uint32_t count = u32(header.data() + 4), strings = u32(header.data() + 8);
+    const uint32_t count = ReadLE32(header.data() + 4), strings = ReadLE32(header.data() + 8);
     if (count > 4096 || strings > 1024 * 1024) return nullptr;
     const uint64_t entry_size = hfs ? 64 : 24;
     const uint64_t names = 16 + uint64_t(count) * entry_size, data = names + strings;
     if (data > source->GetSize()) return nullptr;
-    const auto metadata = source->ReadBytes(static_cast<size_t>(data));
+    const std::vector<u8> metadata = source->ReadBytes(static_cast<size_t>(data));
     if (metadata.size() != data) return nullptr;
     std::set<std::string> seen;
     std::vector<std::pair<uint64_t, uint64_t>> ranges;
     for (uint32_t i = 0; i < count; ++i)
     {
-        const auto * entry = metadata.data() + 16 + uint64_t(i) * entry_size;
-        const uint64_t offset = u64(entry), size = u64(entry + 8);
-        const uint32_t name_offset = u32(entry + 16);
-        if (name_offset >= strings || offset > source->GetSize() - data || size > source->GetSize() - data - offset || (hfs && u32(entry + 20) > size)) return nullptr;
-        const auto first = metadata.begin() + static_cast<size_t>(names + name_offset);
-        const auto limit = first + static_cast<std::ptrdiff_t>(std::min<uint64_t>(strings - name_offset, kMaxEntryNameSize));
-        const auto last = std::find(first, limit, uint8_t(0));
+        const uint8_t * entry = metadata.data() + 16 + uint64_t(i) * entry_size;
+        const uint64_t offset = ReadLE64(entry), size = ReadLE64(entry + 8);
+        const uint32_t name_offset = ReadLE32(entry + 16);
+        if (name_offset >= strings || offset > source->GetSize() - data || size > source->GetSize() - data - offset || (hfs && ReadLE32(entry + 20) > size)) return nullptr;
+        const std::vector<u8>::const_iterator first = metadata.begin() + static_cast<size_t>(names + name_offset);
+        const std::vector<u8>::const_iterator limit = first + static_cast<std::ptrdiff_t>(std::min<uint64_t>(strings - name_offset, kMaxEntryNameSize));
+        const std::vector<u8>::const_iterator last = std::find(first, limit, uint8_t(0));
         if (last == limit) return nullptr;
         const std::string name(first, last);
         if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\") != std::string::npos || !seen.insert(name).second) return nullptr;
@@ -141,7 +149,7 @@ FileSys::VirtualDir OpenSourcePartition(const FileSys::VirtualFile & source)
     }
     std::sort(ranges.begin(), ranges.end());
     for (size_t i = 1; i < ranges.size(); ++i) if (ranges[i].first < ranges[i - 1].second) return nullptr;
-    auto partition = std::make_shared<FileSys::PartitionFilesystem>(source);
+    std::shared_ptr<FileSys::PartitionFilesystem> partition = std::make_shared<FileSys::PartitionFilesystem>(source);
     return partition->GetStatus() == LoaderResultStatus::Success ? partition : nullptr;
 }
 
@@ -150,10 +158,10 @@ FileSys::VirtualDir DnspFirmwarePartition(const FileSys::VirtualFile & file)
 {
     std::array<uint8_t, 4> magic{};
     if (file->Read(magic.data(), magic.size(), 0) != magic.size() || magic != std::array<uint8_t, 4>{'P', 'F', 'S', '0'}) return nullptr;
-    const auto partition = OpenSourcePartition(file);
+    const FileSys::VirtualDir partition = OpenSourcePartition(file);
     if (partition == nullptr) return nullptr;
     Inspection inspection;
-    for (const auto & entry : partition->GetFiles()) inspection.Add(entry);
+    for (const FileSys::VirtualFile & entry : partition->GetFiles()) inspection.Add(entry);
     return inspection.IsFirmware() ? partition : nullptr;
 }
 
@@ -168,31 +176,31 @@ FileSys::VirtualDir SourceFirmwarePartition(const FileSys::VirtualFile & file, s
     {
         FileSys::XCI card(file);
         if (card.GetStatus() != LoaderResultStatus::Success || card.GetSystemUpdateVersion() == 0) return nullptr;
-        const auto partition = card.GetUpdatePartition();
+        const FileSys::VirtualDir partition = card.GetUpdatePartition();
         if (partition == nullptr || version == nullptr) return partition;
         Inspection inspection;
-        for (const auto & entry : partition->GetFiles()) inspection.Add(entry);
+        for (const FileSys::VirtualFile & entry : partition->GetFiles()) inspection.Add(entry);
         if (!inspection.IsFirmware()) return nullptr;
         *version = inspection.version;
         return partition;
     }
 
     // An NX with a damaged primary header can still use its second header page.
-    const auto opened = FileSys::OpenNxSession(file, host_path);
+    const nx::Result<std::shared_ptr<nx::Session>> opened = FileSys::OpenNxSession(file, host_path);
     if (!opened) return nullptr;
-    const auto & session = *opened.value;
-    const auto & resources = session->archive().source_resources();
+    const std::shared_ptr<nx::Session> & session = *opened.value;
+    const std::vector<nx::SourceResource> & resources = session->archive().source_resources();
     FileSys::VirtualDir selected;
     Version selected_version{};
     for (uint32_t i = 0; i < resources.size(); ++i)
     {
-        const auto & resource = resources[i];
+        const nx::SourceResource & resource = resources[i];
         if (resource.kind != 1 || session->archive().applications()[resource.application_index].platform != 1) continue;
-        const auto source = FileSys::NxSourceResourceFile(session, i, "partition.hfs0");
-        const auto partition = OpenSourcePartition(source);
+        const FileSys::VirtualFile source = FileSys::NxSourceResourceFile(session, i, "partition.hfs0");
+        const FileSys::VirtualDir partition = OpenSourcePartition(source);
         if (partition == nullptr) continue;
         Inspection inspection;
-        for (const auto & entry : partition->GetFiles()) inspection.Add(entry);
+        for (const FileSys::VirtualFile & entry : partition->GetFiles()) inspection.Add(entry);
         if (inspection.IsFirmware() && (selected == nullptr || FirmwareInstall::IsNewer(inspection.version, selected_version)))
         {
             selected = partition;
@@ -335,7 +343,7 @@ private:
         std::vector<Entry> entries;
         uint64_t total = 0;
         std::error_code error;
-        const auto options = std::filesystem::directory_options::skip_permission_denied;
+        const std::filesystem::directory_options options = std::filesystem::directory_options::skip_permission_denied;
         for (std::filesystem::recursive_directory_iterator entry(source, options, error), end; !error && entry != end; entry.increment(error))
         {
             std::error_code entryError;
@@ -561,7 +569,7 @@ bool FirmwareInstall::IsNewer(const Version & package, const Version & installed
 
 std::string FirmwareInstall::DisplayVersion(const Version & version)
 {
-    const auto end = std::find(version.display_version.begin(), version.display_version.end(), '\0');
+    const std::array<char, 0x18>::const_iterator end = std::find(version.display_version.begin(), version.display_version.end(), '\0');
     const std::string text(version.display_version.begin(), end);
     return text.empty() ? "unknown" : text;
 }

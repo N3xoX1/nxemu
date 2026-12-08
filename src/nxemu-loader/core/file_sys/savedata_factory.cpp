@@ -68,14 +68,14 @@ SaveDataFactory::~SaveDataFactory() = default;
 
 VirtualDir SaveDataFactory::Create(SaveDataSpaceId space, const SaveDataAttribute& meta) const
 {
-    const auto save_directory = GetFullPath(program_id, dir, space, meta.type, meta.program_id, u128{meta.user_id[0], meta.user_id[1]}, meta.system_save_data_id);
+    const std::string save_directory = GetFullPath(program_id, dir, space, meta.type, meta.program_id, u128{meta.user_id[0], meta.user_id[1]}, meta.system_save_data_id);
     return dir->CreateDirectoryRelative(save_directory);
 }
 
 VirtualDir SaveDataFactory::Open(SaveDataSpaceId space, const SaveDataAttribute& meta) const
 {
-    const auto save_directory = GetFullPath(program_id, dir, space, meta.type, meta.program_id, u128{meta.user_id[0], meta.user_id[1]}, meta.system_save_data_id);
-    auto out = dir->GetDirectoryRelative(save_directory);
+    const std::string save_directory = GetFullPath(program_id, dir, space, meta.type, meta.program_id, u128{meta.user_id[0], meta.user_id[1]}, meta.system_save_data_id);
+    VirtualDir out = dir->GetDirectoryRelative(save_directory);
 
     if (out == nullptr && (ShouldSaveDataBeAutomaticallyCreated(space, meta) && auto_create))
     {
@@ -123,7 +123,7 @@ std::string SaveDataFactory::GetFullPath(ProgramId program_id, VirtualDir dir, S
     if (std::string future_path = GetFutureSaveDataPath(space, type, title_id & ~(0xFFULL), user_id); !future_path.empty())
     {
         // Check if this location exists, and prefer it over the old.
-        if (const auto future_dir = dir->GetDirectoryRelative(future_path); future_dir != nullptr)
+        if (const VirtualDir future_dir = dir->GetDirectoryRelative(future_path); future_dir != nullptr)
         {
             LOG_INFO(Service_FS, "Using save at new location: {}", future_path);
             return future_path;
@@ -162,10 +162,10 @@ std::string SaveDataFactory::GetUserGameSaveDataRoot(u128 user_id, bool future)
 
 SaveDataSize SaveDataFactory::ReadSaveDataSize(SaveDataType type, uint64_t title_id, u128 user_id) const
 {
-    const auto path = GetFullPath(program_id, dir, SaveDataSpaceId::User, type, title_id, user_id, 0);
-    const auto relative_dir = GetOrCreateDirectoryRelative(dir, path);
+    const std::string path = GetFullPath(program_id, dir, SaveDataSpaceId::User, type, title_id, user_id, 0);
+    const VirtualDir relative_dir = GetOrCreateDirectoryRelative(dir, path);
 
-    const auto size_file = relative_dir->GetFile(GetSaveDataSizeFileName());
+    const VirtualFile size_file = relative_dir->GetFile(GetSaveDataSizeFileName());
     if (size_file == nullptr || size_file->GetSize() < sizeof(SaveDataSize))
     {
         return {0, 0};
@@ -181,10 +181,10 @@ SaveDataSize SaveDataFactory::ReadSaveDataSize(SaveDataType type, uint64_t title
 
 void SaveDataFactory::WriteSaveDataSize(SaveDataType type, uint64_t title_id, u128 user_id, SaveDataSize new_value) const
 {
-    const auto path = GetFullPath(program_id, dir, SaveDataSpaceId::User, type, title_id, user_id, 0);
-    const auto relative_dir = GetOrCreateDirectoryRelative(dir, path);
+    const std::string path = GetFullPath(program_id, dir, SaveDataSpaceId::User, type, title_id, user_id, 0);
+    const VirtualDir relative_dir = GetOrCreateDirectoryRelative(dir, path);
 
-    const auto size_file = relative_dir->CreateFile(GetSaveDataSizeFileName());
+    const VirtualFile size_file = relative_dir->CreateFile(GetSaveDataSizeFileName());
     if (size_file == nullptr)
     {
         return;

@@ -33,7 +33,7 @@ XCI::XCI(VirtualFile file_, uint64_t program_id, size_t program_index, uint64_t 
     partitions(partition_names.size()),
     partitions_raw(partition_names.size())
 {
-    const auto header_status = TryReadHeader();
+    const LoaderResultStatus header_status = TryReadHeader();
     if (header_status != LoaderResultStatus::Success)
     {
         status = header_status;
@@ -54,8 +54,8 @@ XCI::XCI(VirtualFile file_, uint64_t program_id, size_t program_index, uint64_t 
     for (XCIPartition partition :
          {XCIPartition::Update, XCIPartition::Normal, XCIPartition::Secure, XCIPartition::Logo})
     {
-        const auto partition_idx = static_cast<std::size_t>(partition);
-        auto raw = main_hfs.GetFile(partition_names[partition_idx]);
+        const std::size_t partition_idx = static_cast<std::size_t>(partition);
+        VirtualFile raw = main_hfs.GetFile(partition_names[partition_idx]);
 
         partitions_raw[static_cast<std::size_t>(partition)] = std::move(raw);
     }
@@ -73,7 +73,7 @@ XCI::XCI(VirtualFile file_, uint64_t program_id, size_t program_index, uint64_t 
         program_nca_status = LoaderResultStatus::ErrorXCIMissingProgramNCA;
     }
 
-    auto result = AddNCAFromPartition(XCIPartition::Normal);
+    LoaderResultStatus result = AddNCAFromPartition(XCIPartition::Normal);
     if (result != LoaderResultStatus::Success)
     {
         status = result;
@@ -107,7 +107,7 @@ LoaderResultStatus XCI::GetProgramNCAStatus() const
 
 VirtualDir XCI::GetPartition(XCIPartition partition)
 {
-    const auto id = static_cast<std::size_t>(partition);
+    const std::size_t id = static_cast<std::size_t>(partition);
     if (partitions[id] == nullptr && partitions_raw[id] != nullptr)
     {
         partitions[id] = std::make_shared<PartitionFilesystem>(partitions_raw[id]);
@@ -119,10 +119,10 @@ VirtualDir XCI::GetPartition(XCIPartition partition)
 std::vector<VirtualDir> XCI::GetPartitions()
 {
     std::vector<VirtualDir> out;
-    for (const auto & id :
+    for (const XCIPartition & id :
          {XCIPartition::Update, XCIPartition::Normal, XCIPartition::Secure, XCIPartition::Logo})
     {
-        const auto part = GetPartition(id);
+        const VirtualDir part = GetPartition(id);
         if (part != nullptr)
         {
             out.push_back(part);
@@ -204,13 +204,13 @@ std::vector<uint64_t> XCI::GetProgramTitleIDs() const
 
 u32 XCI::GetSystemUpdateVersion()
 {
-    const auto update = GetPartition(XCIPartition::Update);
+    const VirtualDir update = GetPartition(XCIPartition::Update);
     if (update == nullptr)
     {
         return 0;
     }
 
-    for (const auto & update_file : update->GetFiles())
+    for (const VirtualFile & update_file : update->GetFiles())
     {
         NCA nca{update_file};
 
@@ -221,8 +221,8 @@ u32 XCI::GetSystemUpdateVersion()
 
         if (nca.GetType() == NCAContentType::Meta && nca.GetTitleId() == 0x0100000000000816)
         {
-            const auto dir = nca.GetSubdirectories()[0];
-            const auto cnmt = dir->GetFile("SystemUpdate_0100000000000816.cnmt");
+            const VirtualDir dir = nca.GetSubdirectories()[0];
+            const VirtualFile cnmt = dir->GetFile("SystemUpdate_0100000000000816.cnmt");
             if (cnmt == nullptr)
             {
                 continue;
@@ -230,7 +230,7 @@ u32 XCI::GetSystemUpdateVersion()
 
             CNMT cnmt_data{cnmt};
 
-            const auto metas = cnmt_data.GetMetaRecords();
+            const std::vector<MetaRecord> metas = cnmt_data.GetMetaRecords();
             if (metas.empty())
             {
                 continue;
@@ -265,8 +265,8 @@ VirtualFile XCI::GetProgramNCAFile() const
 
 std::shared_ptr<NCA> XCI::GetNCAByType(NCAContentType type) const
 {
-    const auto program_id = secure_partition->GetProgramTitleID();
-    const auto iter =
+    const uint64_t program_id = secure_partition->GetProgramTitleID();
+    const std::vector<std::shared_ptr<NCA>>::const_iterator iter =
         std::find_if(ncas.begin(), ncas.end(), [type, program_id](const std::shared_ptr<NCA> & nca) {
             return nca->GetType() == type && nca->GetTitleId() == program_id;
         });
@@ -275,7 +275,7 @@ std::shared_ptr<NCA> XCI::GetNCAByType(NCAContentType type) const
 
 VirtualFile XCI::GetNCAFileByType(NCAContentType type) const
 {
-    auto nca = GetNCAByType(type);
+    std::shared_ptr<NCA> nca = GetNCAByType(type);
     if (nca != nullptr)
     {
         return nca->BaseFile();
@@ -305,14 +305,14 @@ VirtualDir XCI::GetParentDirectory() const
 
 VirtualDir XCI::ConcatenatedPseudoDirectory()
 {
-    const auto out = std::make_shared<VectorVfsDirectory>();
-    for (const auto & part_id : {XCIPartition::Normal, XCIPartition::Logo, XCIPartition::Secure})
+    const std::shared_ptr<VectorVfsDirectory> out = std::make_shared<VectorVfsDirectory>();
+    for (const XCIPartition & part_id : {XCIPartition::Normal, XCIPartition::Logo, XCIPartition::Secure})
     {
-        const auto & part = GetPartition(part_id);
+        const VirtualDir & part = GetPartition(part_id);
         if (part == nullptr)
             continue;
 
-        for (const auto & part_file : part->GetFiles())
+        for (const VirtualFile & part_file : part->GetFiles())
             out->AddFile(part_file);
     }
 
@@ -321,8 +321,8 @@ VirtualDir XCI::ConcatenatedPseudoDirectory()
 
 LoaderResultStatus XCI::AddNCAFromPartition(XCIPartition part)
 {
-    const auto partition_index = static_cast<std::size_t>(part);
-    const auto partition = GetPartition(part);
+    const std::size_t partition_index = static_cast<std::size_t>(part);
+    const VirtualDir partition = GetPartition(part);
 
     if (partition == nullptr)
     {
@@ -336,7 +336,7 @@ LoaderResultStatus XCI::AddNCAFromPartition(XCIPartition part)
             continue;
         }
 
-        auto nca = std::make_shared<NCA>(partition_file);
+        std::shared_ptr<NCA> nca = std::make_shared<NCA>(partition_file);
         if (nca->GetStatus() == LoaderResultStatus::ErrorBadNCAHeader &&
             !nca->HasRomFSSectionReadFailure())
         {

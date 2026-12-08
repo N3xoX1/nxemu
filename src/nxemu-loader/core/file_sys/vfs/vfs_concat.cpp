@@ -17,7 +17,7 @@ ConcatenatedVfsFile::ConcatenatedVfsFile(std::string&& name_, ConcatenationMap&&
 
 bool ConcatenatedVfsFile::VerifyContinuity() const {
     uint64_t last_offset = 0;
-    for (auto& entry : concatenation_map) {
+    for (const ConcatenationEntry& entry : concatenation_map) {
         if (entry.offset != last_offset) {
             return false;
         }
@@ -45,8 +45,8 @@ VirtualFile ConcatenatedVfsFile::MakeConcatenatedFile(std::string&& name,
     concatenation_map.reserve(files.size());
     uint64_t last_offset = 0;
 
-    for (auto& file : files) {
-        const auto size = file->GetSize();
+    for (VirtualFile& file : files) {
+        const size_t size = file->GetSize();
 
         concatenation_map.emplace_back(ConcatenationEntry{
             .offset = last_offset,
@@ -77,7 +77,7 @@ VirtualFile ConcatenatedVfsFile::MakeConcatenatedFile(
 
     // Iteration of a multimap is ordered, so offset will be strictly non-decreasing.
     for (auto& [offset, file] : files) {
-        const auto size = file->GetSize();
+        const size_t size = file->GetSize();
 
         if (offset > last_offset) {
             concatenation_map.emplace_back(ConcatenationEntry{
@@ -146,13 +146,13 @@ std::size_t ConcatenatedVfsFile::Read(u8* data, std::size_t length, std::size_t 
 
     // Binary search to find the iterator to the first position we can check.
     // It must exist, since we are not empty and are comparing unsigned integers.
-    auto it = std::prev(std::upper_bound(concatenation_map.begin(), concatenation_map.end(), key));
+    ConcatenationMap::const_iterator it = std::prev(std::upper_bound(concatenation_map.begin(), concatenation_map.end(), key));
     uint64_t cur_length = length;
     uint64_t cur_offset = offset;
 
     while (cur_length > 0 && it != concatenation_map.end()) {
         // Check if we can read the file at this position.
-        const auto& file = it->file;
+        const VirtualFile& file = it->file;
         const uint64_t map_offset = it->offset;
         const uint64_t file_size = file->GetSize();
 

@@ -14,7 +14,7 @@ namespace Loader::LooseFS {
 // Only names with established, ASCII spellings are compared here. Using u8string
 // avoids a locale-dependent conversion of other names on Windows.
 inline bool NameEqualsIgnoreCase(const std::filesystem::path& path, std::string_view expected) {
-    const auto name = path.filename().u8string();
+    const std::u8string name = path.filename().u8string();
     return name.size() == expected.size() &&
            std::equal(name.begin(), name.end(), expected.begin(), [](char8_t a, char b) {
                return std::tolower(static_cast<unsigned char>(a)) ==

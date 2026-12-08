@@ -23,8 +23,8 @@ constexpr uint64_t SufficientSaveDataSize = 0xF0000000;
 SaveDataSize GetDefaultSaveDataSize(Systemloader & loader, uint64_t program_id)
 {
     const FileSys::PatchManager pm{program_id, loader.GetFileSystemController(), loader.GetContentProvider()};
-    const auto metadata = pm.GetControlMetadata();
-    const auto& nacp = metadata.first;
+    const FileSys::PatchManager::Metadata metadata = pm.GetControlMetadata();
+    const std::unique_ptr<FileSys::NACP>& nacp = metadata.first;
 
     if (nacp != nullptr)
     {
@@ -47,7 +47,7 @@ bool SaveDataController::CreateSaveData(FileSys::VirtualDir* out_save_data, Save
 {
     LOG_TRACE(Service_FS, "Creating Save Data for space_id={:01X}, save_struct={}", space, DebugInfo(attribute));
 
-    auto save_data = factory->Create(space, attribute);
+    FileSys::VirtualDir save_data = factory->Create(space, attribute);
     if (save_data == nullptr)
     {
         return false;
@@ -58,7 +58,7 @@ bool SaveDataController::CreateSaveData(FileSys::VirtualDir* out_save_data, Save
 
 Result SaveDataController::OpenSaveData(FileSys::VirtualDir * out_save_data, SaveDataSpaceId space, const SaveDataAttribute & attribute)
 {
-    auto save_data = factory->Open(space, attribute);
+    FileSys::VirtualDir save_data = factory->Open(space, attribute);
     if (save_data == nullptr)
     {
         return FileSys::ResultTargetNotFound;
@@ -69,7 +69,7 @@ Result SaveDataController::OpenSaveData(FileSys::VirtualDir * out_save_data, Sav
 
 Result SaveDataController::OpenSaveDataSpace(FileSys::VirtualDir * out_save_data_space, SaveDataSpaceId space)
 {
-    auto save_data_space = factory->GetSaveDataSpaceDirectory(space);
+    FileSys::VirtualDir save_data_space = factory->GetSaveDataSpaceDirectory(space);
     if (save_data_space == nullptr)
     {
         return FileSys::ResultTargetNotFound;
@@ -81,11 +81,11 @@ Result SaveDataController::OpenSaveDataSpace(FileSys::VirtualDir * out_save_data
 
 SaveDataSize SaveDataController::ReadSaveDataSize(SaveDataType type, uint64_t title_id, u128 user_id)
 {
-    const auto value = factory->ReadSaveDataSize(type, title_id, user_id);
+    const SaveDataSize value = factory->ReadSaveDataSize(type, title_id, user_id);
 
     if (value.normal == 0 && value.journal == 0)
     {
-        const auto size = GetDefaultSaveDataSize(loader, title_id);
+        const SaveDataSize size = GetDefaultSaveDataSize(loader, title_id);
         factory->WriteSaveDataSize(type, title_id, user_id, size);
         return size;
     }

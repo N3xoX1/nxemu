@@ -15,10 +15,10 @@ Result IndirectStorage::Initialize(VirtualFile table_storage) {
     R_TRY(header.Verify());
 
     // Determine extents.
-    const auto node_storage_size = QueryNodeStorageSize(header.entry_count);
-    const auto entry_storage_size = QueryEntryStorageSize(header.entry_count);
-    const auto node_storage_offset = QueryHeaderStorageSize();
-    const auto entry_storage_offset = node_storage_offset + node_storage_size;
+    const s64 node_storage_size = QueryNodeStorageSize(header.entry_count);
+    const s64 entry_storage_size = QueryEntryStorageSize(header.entry_count);
+    const s64 node_storage_offset = QueryHeaderStorageSize();
+    const s64 entry_storage_offset = node_storage_offset + node_storage_size;
 
     // Initialize.
     R_RETURN(this->Initialize(
@@ -30,7 +30,7 @@ Result IndirectStorage::Initialize(VirtualFile table_storage) {
 void IndirectStorage::Finalize() {
     if (this->IsInitialized()) {
         m_table.Finalize();
-        for (auto i = 0; i < StorageCount; i++) {
+        for (int i = 0; i < StorageCount; i++) {
             m_data_storage[i] = VirtualFile();
         }
     }
@@ -63,16 +63,16 @@ Result IndirectStorage::GetEntryList(Entry* out_entries, s32* out_entry_count, s
     BucketTree::Visitor visitor;
     R_TRY(m_table.Find(std::addressof(visitor), offset));
     {
-        const auto entry_offset = visitor.Get<Entry>()->GetVirtualOffset();
+        const s64 entry_offset = visitor.Get<Entry>()->GetVirtualOffset();
         R_UNLESS(0 <= entry_offset && table_offsets.IsInclude(entry_offset),
                  ResultInvalidIndirectEntryOffset);
     }
 
     // Prepare to loop over entries.
-    const auto end_offset = offset + static_cast<s64>(size);
+    const s64 end_offset = offset + static_cast<s64>(size);
     s32 count = 0;
 
-    auto cur_entry = *visitor.Get<Entry>();
+    IndirectStorage::Entry cur_entry = *visitor.Get<Entry>();
     while (cur_entry.GetVirtualOffset() < end_offset) {
         // Try to write the entry to the out list.
         if (entry_count != 0) {
