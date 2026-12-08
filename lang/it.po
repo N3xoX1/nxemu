@@ -4779,3 +4779,31 @@ msgstr "Mostra nella barra di stato"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Enable / disable all"
 msgstr "Attiva / disattiva tutti"
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Select Keyboard"
+msgstr "Scegli tastiera"
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Return"
+msgstr "Invio"
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Space"
+msgstr "Spazio"
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Caps Lock Off"
+msgstr "Disattiva bloc maiusc"
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Caps Lock"
+msgstr "Bloc maiusc"
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Shift"
+msgstr "Maiusc"
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Enter"
+msgstr "Invio"

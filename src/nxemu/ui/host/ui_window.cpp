@@ -1,4 +1,5 @@
 #include "ui_window.h"
+#include "sdl_input.h"
 #include "system_fonts.h"
 #include "ui_dialog_window.h"
 #include "ui_pack.h"
@@ -467,6 +468,10 @@ void UiWindow::HandleEvent(const SDL_Event & event)
     }
 #endif
 
+    if (IsTouchMouseEvent(event))
+    {
+        return;
+    }
     // The handler scales mouse positions by the window's pixel density.
     SDL_Event forwarded = event;
     RmlSDL::InputEventHandler(m_context, m_window, forwarded);
@@ -802,6 +807,29 @@ bool UiWindow::LoadFonts(const std::filesystem::path & fontDir)
             UnmapFontFile({data.data(), data.size()});
         }
         Rml::LoadFontFace(Common::FS::PathToUTF8String(font.path), true, Rml::Style::FontWeight::Normal, font.faceIndex);
+    }
+    // The console's applets use the system's own interface font under one family name; Lato stands in without it.
+    bool systemFont = false;
+    for (const SystemFont & font : SystemInterfaceFont())
+    {
+        const Rml::Span<const Rml::byte> data = MapFontFile(font.path);
+        if (data.empty())
+        {
+            continue;
+        }
+        if (Rml::LoadFontFace(data, "NxSystem", Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal, false, font.faceIndex))
+        {
+            // A variable font also gives its bold instance; a single-weight file just fails here.
+            Rml::LoadFontFace(data, "NxSystem", Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Bold, false, font.faceIndex);
+            m_mappedFonts.emplace_back(data.data(), data.size());
+            systemFont = true;
+            break;
+        }
+        UnmapFontFile({data.data(), data.size()});
+    }
+    if (!systemFont)
+    {
+        Rml::LoadFontFace(Common::FS::PathToUTF8String(fontDir / "LatoLatin-Regular.ttf"), "NxSystem", Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal);
     }
     return true;
 }

@@ -1,0 +1,859 @@
+/* The console's applets drawn over the game.
+   Each screen is a 1280x720 console picture fitted into the game area by code, which sets
+   its font-size so that one em is one pixel of the console's screen. Containers keep that
+   size, so their lengths are in console pixels; only text sets its own font-size, and text
+   is placed with percentages so its own em does not scale its position. */
+
+#swkbd-layer
+{
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    /* Over the game and its panels, under the menu bar and the menus it opens (z-index 10 and up). */
+    z-index: 9;
+}
+
+#swkbd-layer.shown
+{
+    display: block;
+}
+
+#osk-screen
+{
+    display: none;
+    font-size: 1px;
+    position: absolute;
+    overflow: hidden;
+    /* The system's interface font has every letter the pages offer. */
+    font-family: NxSystem;
+    color: var(--osk-key-text);
+}
+
+#osk-screen.shown
+{
+    display: block;
+}
+
+/* Measured on the console: from #48ffdd to #00b5cd and back in one second, smoothly. */
+@keyframes osk-pulse
+{
+    from { border-color: var(--osk-focus-border); }
+    to { border-color: var(--osk-focus-border-dim); }
+}
+
+@keyframes osk-blink
+{
+    0% { opacity: 1; }
+    50% { opacity: 1; }
+    51% { opacity: 0; }
+    100% { opacity: 0; }
+}
+
+/* The full keyboard's background: the game's last picture, blurred, under the text area's veil. */
+#osk-backdrop
+{
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1280em;
+    height: 720em;
+}
+
+#osk-backdrop.shown
+{
+    display: block;
+}
+
+/* Software keyboard: text area (the upper 320 pixels) */
+
+#osk-top
+{
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1280em;
+    height: 320em;
+    background-color: var(--osk-top);
+}
+
+#osk-screen.inline #osk-top
+{
+    display: none;
+}
+
+#osk-header,
+#osk-sub,
+#osk-field,
+#osk-count
+{
+    position: absolute;
+    left: 10.1563%;
+    width: 79.6875%;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+#osk-header
+{
+    top: 14.22%;
+    height: 11.63%;
+    font-size: 31em;
+    line-height: 1.2em;
+    color: var(--osk-top-text);
+}
+
+#osk-sub
+{
+    top: 29.38%;
+    height: 8.25%;
+    font-size: 22em;
+    line-height: 1.2em;
+    color: var(--osk-top-muted);
+}
+
+#osk-field
+{
+    /* 157 of 320 pixels: the console leaves a little room between the text and its line. */
+    top: 49.06%;
+    height: 15.47%;
+    font-size: 36em;
+    line-height: 1.375em;
+    color: var(--osk-top-text);
+}
+
+#osk-underline
+{
+    position: absolute;
+    left: 130em;
+    top: 202em;
+    width: 1020em;
+    height: 3em;
+    background-color: var(--osk-line);
+}
+
+#osk-count
+{
+    top: 66.47%;
+    height: 8.63%;
+    /* Measured on the console: "12/12" is about 17 pixels high and 67 wide. */
+    font-size: 26em;
+    line-height: 1.2em;
+    text-align: right;
+    color: var(--osk-top-muted);
+}
+
+#osk-count.full
+{
+    color: var(--osk-top-text);
+}
+
+/* About 5 console pixels: the count's own em is its font size, 26 pixels. */
+@keyframes osk-shake-a
+{
+    0% { transform: translateX(0em); }
+    15% { transform: translateX(-0.19em); }
+    35% { transform: translateX(0.19em); }
+    55% { transform: translateX(-0.12em); }
+    75% { transform: translateX(0.08em); }
+    100% { transform: translateX(0em); }
+}
+
+@keyframes osk-shake-b
+{
+    0% { transform: translateX(0em); }
+    15% { transform: translateX(-0.19em); }
+    35% { transform: translateX(0.19em); }
+    55% { transform: translateX(-0.12em); }
+    75% { transform: translateX(0.08em); }
+    100% { transform: translateX(0em); }
+}
+
+#osk-count.shake-a
+{
+    animation: 0.3s linear-in-out osk-shake-a;
+}
+
+#osk-count.shake-b
+{
+    animation: 0.3s linear-in-out osk-shake-b;
+}
+
+.osk-caret
+{
+    display: inline-block;
+    width: 0.0833em;
+    height: 1.056em;
+    margin: 0 0.03em;
+    vertical-align: baseline;
+    background-color: var(--osk-caret);
+    animation: 1s linear infinite osk-blink;
+}
+
+.osk-guide
+{
+    color: var(--osk-top-muted);
+}
+
+#osk-top-dim
+{
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1280em;
+    height: 320em;
+    background-color: var(--osk-dialog-veil);
+}
+
+#osk-screen.layouts #osk-top-dim
+{
+    display: block;
+}
+
+/* Box: several lines in a framed area. */
+#osk-screen.box #osk-header
+{
+    left: 9.375%;
+    width: 81.25%;
+    top: 2%;
+    height: 17%;
+}
+
+#osk-screen.box #osk-sub,
+#osk-screen.box #osk-underline
+{
+    display: none;
+}
+
+#osk-screen.box #osk-field
+{
+    left: 9.375%;
+    width: 81.25%;
+    top: 19.0625%;
+    height: 55.625%;
+    box-sizing: border-box;
+    padding: 0.4em 0.6em;
+    line-height: 1.35em;
+    white-space: pre-wrap;
+    border: 0.08em var(--osk-top-muted);
+}
+
+#osk-screen.box #osk-count
+{
+    left: 9.375%;
+    width: 81.25%;
+    top: 78%;
+}
+
+/* Software keyboard: keys (the lower 400 pixels) */
+
+#osk-bottom
+{
+    position: absolute;
+    left: 0;
+    top: 320em;
+    width: 1280em;
+    height: 400em;
+    background-color: var(--osk-panel);
+}
+
+#osk-keys
+{
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1280em;
+    height: 326em;
+}
+
+#osk-screen.waiting #osk-keys
+{
+    opacity: 0.5;
+}
+
+.osk-key
+{
+    position: absolute;
+    cursor: pointer;
+}
+
+/* The cap sits 2 pixels inside its cell; the focused one grows a 4 pixel mint frame around it. */
+.osk-cap
+{
+    position: absolute;
+    left: 2em;
+    top: 2em;
+    right: 2em;
+    bottom: 2em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* The console's keys are barely rounded. */
+    border-radius: 2em;
+    background-color: var(--osk-key);
+}
+
+.osk-special .osk-cap,
+.osk-backspace.disabled .osk-cap,
+.osk-ok.disabled .osk-cap
+{
+    background-color: var(--osk-key-special);
+}
+
+.osk-dark .osk-cap
+{
+    background-color: var(--osk-key-dark);
+}
+
+.osk-ok .osk-cap
+{
+    background-color: var(--osk-ok);
+}
+
+.osk-key.selected
+{
+    z-index: 2;
+}
+
+.osk-key.selected .osk-cap
+{
+    left: -4em;
+    top: -4em;
+    right: -4em;
+    bottom: -4em;
+    border: 5em var(--osk-focus-border);
+    /* The console rounds the ring's outer corners only: 3 pixels against a 5 pixel ring. */
+    border-radius: 3em;
+    background-color: var(--osk-focus);
+    animation: 0.5s sine-in-out infinite alternate osk-pulse;
+}
+
+.osk-label
+{
+    position: relative;
+    top: -0.05em;
+    font-size: 38em;
+    color: var(--osk-key-text);
+}
+
+.osk-label.osk-small,
+.osk-label.osk-space
+{
+    font-size: 25.5em;
+}
+
+.osk-ok-text
+{
+    font-size: 25em;
+    color: #ffffff;
+}
+
+.osk-key.disabled .osk-label
+{
+    color: var(--osk-key-disabled);
+}
+
+.osk-special.disabled .osk-label,
+.osk-ok.disabled .osk-ok-text
+{
+    color: var(--osk-special-disabled);
+}
+
+.osk-key.selected .osk-label
+{
+    color: var(--osk-focus-text);
+}
+
+.osk-icon
+{
+    width: 42em;
+    height: 42em;
+    image-color: var(--osk-key-text);
+}
+
+.osk-backspace-icon
+{
+    width: 41em;
+    height: 41em;
+    image-color: #ffffff;
+}
+
+.osk-shift-icon
+{
+    width: 44em;
+    height: 44em;
+}
+
+.osk-key.disabled .osk-icon
+{
+    image-color: var(--osk-icon-disabled);
+}
+
+.osk-key.selected .osk-icon
+{
+    image-color: var(--osk-focus-text);
+}
+
+.osk-caps-light
+{
+    position: absolute;
+    left: 10em;
+    top: 10em;
+    width: 8em;
+    height: 8em;
+    border-radius: 4em;
+    background-color: var(--osk-caps-off);
+}
+
+.osk-shift.locked .osk-caps-light
+{
+    background-color: var(--osk-led-on);
+}
+
+.osk-page-label
+{
+    font-size: 25em;
+}
+
+.osk-page.current .osk-page-label
+{
+    position: relative;
+    top: -0.15em;
+    color: var(--osk-ok);
+}
+
+.osk-page-mark
+{
+    display: none;
+    position: absolute;
+    left: 50%;
+    margin-left: -22.5em;
+    width: 45em;
+    height: 4em;
+    bottom: 11em;
+    background-color: var(--osk-ok);
+}
+
+.osk-page.current .osk-page-mark
+{
+    display: block;
+}
+
+.osk-page-split
+{
+    position: absolute;
+    width: 4em;
+    height: 59em;
+    background-color: var(--osk-key-special);
+}
+
+.osk-page-split div
+{
+    margin-left: 1em;
+    width: 2em;
+    height: 59em;
+    background-color: var(--osk-split);
+}
+
+/* Button images */
+/* Kenney's buttons fill 96 of their 128 pixels: a 32 pixel image draws the console's 24 pixel button. */
+
+.osk-badge
+{
+    flex-shrink: 0;
+    width: 32em;
+    height: 32em;
+    image-color: var(--osk-badge);
+}
+
+/* Buttons in a key's corner take the colour of its label; the letter shows the key through. */
+.osk-badge.osk-corner
+{
+    position: absolute;
+    right: 2.8em;
+    top: 1.8em;
+    width: 25.3em;
+    height: 25.3em;
+    image-color: var(--osk-key-text);
+}
+
+.osk-dark .osk-badge.osk-corner,
+.osk-ok .osk-badge.osk-corner
+{
+    image-color: #ffffff;
+}
+
+.osk-key.disabled .osk-badge.osk-corner
+{
+    image-color: var(--osk-icon-disabled);
+}
+
+/* L and R are drawn 88 pixels wide in their 128: 35 pixels give the console's 24. */
+.osk-badge.osk-shoulder
+{
+    width: 35em;
+    height: 35em;
+}
+
+/* Legend */
+
+#osk-legend
+{
+    position: absolute;
+    left: 0;
+    width: 1280em;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0 61em 0 68em;
+    top: 326em;
+    height: 74em;
+}
+
+.osk-player
+{
+    position: absolute;
+    left: 60em;
+    top: 12em;
+    width: 60em;
+    height: 62em;
+}
+
+.osk-leds
+{
+    position: absolute;
+    left: 11em;
+    top: 0;
+    display: flex;
+    flex-direction: row;
+}
+
+/* Small grey squares 10 pixels apart; the lit one is larger, its light edge going past its square. */
+.osk-led
+{
+    width: 5em;
+    height: 5em;
+    margin-right: 5em;
+    background-color: var(--osk-led);
+}
+
+.osk-led.on
+{
+    margin: -2em 3em -2em -2em;
+    border: 2em var(--osk-player-edge);
+    background-color: var(--osk-player);
+}
+
+/* The controller is drawn 96 pixels wide in its 128: 59 pixels give the console's 44. */
+.osk-controller
+{
+    position: absolute;
+    left: 0.7em;
+    top: 1.2em;
+    width: 59em;
+    height: 59em;
+    image-color: var(--osk-key-text);
+}
+
+.osk-controller.joycon-left,
+.osk-controller.joycon-right,
+.osk-controller.joycons
+{
+    left: 10em;
+    top: 9em;
+    width: 40em;
+    height: 40em;
+}
+
+.osk-legend-spacer
+{
+    flex: 1;
+}
+
+.osk-legend-item
+{
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-left: 43em;
+    cursor: pointer;
+}
+
+.osk-legend-item .osk-badge
+{
+    margin: -4em 9em -4em -4em;
+}
+
+.osk-legend-item .osk-badge.osk-shoulder
+{
+    margin: -7em 7.5em -7em -5.5em;
+}
+
+.osk-legend-item span
+{
+    font-size: 26em;
+    color: var(--osk-key-text);
+}
+
+
+.osk-arrow
+{
+    width: 26em;
+    height: 26em;
+    margin-left: -3em;
+    margin-right: -3em;
+    image-color: var(--osk-key-text);
+}
+
+.osk-stick
+{
+    width: 32em;
+    height: 32em;
+    margin: -4em 9em -4em -4em;
+    image-color: var(--osk-key-text);
+}
+
+/* Software keyboard: Select Keyboard list */
+
+#osk-layouts
+{
+    display: none;
+    position: absolute;
+    z-index: 3;
+    left: 0;
+    top: 320em;
+    width: 1280em;
+    height: 330em;
+    background-color: var(--osk-panel);
+}
+
+#osk-layouts.shown
+{
+    display: block;
+}
+
+#osk-layouts-title
+{
+    position: absolute;
+    left: 5.547%;
+    top: 6.04%;
+    height: 11%;
+    font-size: 30em;
+    line-height: 1.2em;
+    color: var(--osk-key-text);
+}
+
+#osk-layouts-rule,
+#osk-layouts-rule-bottom
+{
+    position: absolute;
+    left: 30em;
+    width: 1220em;
+    z-index: 2;
+    height: 2em;
+    /* Keep the line drawn in small windows, where a console pixel is less than a window pixel. */
+    min-height: 1px;
+    background-color: var(--osk-layouts-rule);
+}
+
+#osk-layouts-rule
+{
+    top: 71em;
+}
+
+#osk-layouts-rule-bottom
+{
+    top: 327em;
+}
+
+/* The list scrolls under its rules: the focused layout stays on the second line until the list ends. */
+#osk-layout-view
+{
+    position: absolute;
+    left: 0;
+    top: 72em;
+    width: 1280em;
+    height: 255em;
+    overflow: hidden;
+    /* The list is positioned, so RmlUi would not count it as overflow: clip it anyway. */
+    clip: always;
+}
+
+#osk-layout-list
+{
+    position: absolute;
+    left: 279em;
+    top: 40em;
+    width: 722em;
+}
+
+#osk-layout-scroll
+{
+    display: none;
+    position: absolute;
+    left: 1256em;
+    top: 0;
+    width: 4em;
+    border-radius: 2em;
+    background-color: var(--osk-rule);
+}
+
+#osk-layout-scroll.shown
+{
+    display: block;
+}
+
+.osk-layout
+{
+    position: relative;
+    height: 61em;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    cursor: pointer;
+}
+
+.osk-layout span
+{
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    padding-left: 0.64em;
+    font-size: 28em;
+    color: var(--osk-key-text);
+}
+
+.osk-layout-ring
+{
+    display: none;
+    position: absolute;
+    left: -4em;
+    top: -4em;
+    right: -4em;
+    bottom: -3em;
+    border: 4em var(--osk-focus-border);
+    border-radius: 3em;
+    background-color: var(--osk-list-focus);
+    animation: 0.5s sine-in-out infinite alternate osk-pulse;
+}
+
+.osk-layout.selected .osk-layout-ring
+{
+    display: block;
+}
+
+.osk-layout
+{
+    border-bottom: 1em var(--osk-list-line);
+}
+
+.osk-layout.current span
+{
+    color: var(--osk-ok);
+}
+
+.osk-layout-check
+{
+    display: none;
+    position: relative;
+    z-index: 1;
+    width: 31em;
+    height: 31em;
+    margin-right: 10em;
+    border-radius: 15.5em;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--osk-ok);
+}
+
+.osk-layout.current .osk-layout-check
+{
+    display: flex;
+}
+
+.osk-layout-check img
+{
+    width: 26em;
+    height: 26em;
+    image-color: #ffffff;
+}
+
+/* Software keyboard: text check dialog */
+
+#osk-dialog
+{
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    background-color: var(--osk-dialog-veil);
+}
+
+#osk-dialog.shown
+{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Measured on the console: 770 by about 293 pixels, a 77 pixel button, nearly square corners. */
+.osk-dialog-box
+{
+    width: 770em;
+    display: flex;
+    flex-direction: column;
+    border-radius: 4em;
+    background-color: var(--osk-dialog);
+}
+
+#osk-dialog-text
+{
+    font-size: 28em;
+    padding: 3.25em 1.5em;
+    text-align: center;
+    color: var(--osk-key-text);
+}
+
+#osk-dialog-buttons
+{
+    display: flex;
+    flex-direction: row;
+    border-top: 1em var(--osk-legend-line);
+}
+
+.osk-dialog-button
+{
+    flex: 1;
+    box-sizing: border-box;
+    font-size: 28em;
+    line-height: 2.75em;
+    text-align: center;
+    color: var(--osk-dialog-button);
+    border: 0.16em transparent;
+    cursor: pointer;
+}
+
+.osk-dialog-button + .osk-dialog-button
+{
+    border-left-color: var(--osk-legend-line);
+    border-left-width: 0.04em;
+}
+
+.osk-dialog-button.selected
+{
+    background-color: var(--osk-focus);
+    border-color: var(--osk-focus-border);
+    border-radius: 0.11em;
+    animation: 0.5s sine-in-out infinite alternate osk-pulse;
+    /* As on the console, the focus ring goes past the box by about 4 pixels and covers its line
+       (the button's em is its font size, 28 pixels). */
+    margin: -0.18em;
+}

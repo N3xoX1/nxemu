@@ -377,6 +377,8 @@ int Run(UiNotification & notification, const CliOptions & options)
     }
     SDL_RemoveEventWatch(&DrawWhileResizing, &liveResize);
     notification.SetPresenter({});
+    // The game may still be running and calling the applets the main window hosts: end it first.
+    session.ShutDown();
     return mainWindow.HadSessionError() ? 1 : 0;
 }
 } // namespace

@@ -7,6 +7,8 @@
 #include "core/hle/service/am/frontend/applet_software_keyboard_types.h"
 #include "core/hle/service/am/frontend/applets.h"
 #include "yuzu_common/common_types.h"
+#include <atomic>
+#include <mutex>
 #include <nxemu-module-spec/operating_system.h>
 
 namespace Core
@@ -78,6 +80,7 @@ private:
 
     /// Changes the inline keyboard state.
     void ChangeState(SwkbdState state);
+    bool TryChangeState(SwkbdState expected, SwkbdState state);
 
     /**
      * Signals the frontend to initialize the normal software keyboard with common parameters.
@@ -160,11 +163,16 @@ private:
     SwkbdConfigNew swkbd_config_new;
     std::u16string initial_text;
 
-    SwkbdState swkbd_state{SwkbdState::NotInitialized};
+    // Written by the game's requests and by the frontend thread when Enter or Cancel hides the
+    // inline keyboard: appear and disappear go through TryChangeState so only one side wins.
+    std::atomic<SwkbdState> swkbd_state{SwkbdState::NotInitialized};
     SwkbdInitializeArg swkbd_initialize_arg;
     SwkbdCalcArgCommon swkbd_calc_arg_common;
     SwkbdCalcArgOld swkbd_calc_arg_old;
     SwkbdCalcArgNew swkbd_calc_arg_new;
+    // The frontend submits inline edits from its own thread while the game's requests run here.
+    // Never held across a call into the frontend.
+    std::recursive_mutex inline_text_mutex;
     bool use_changed_string_v2{false};
     bool use_moved_cursor_v2{false};
     bool inline_use_utf8{false};

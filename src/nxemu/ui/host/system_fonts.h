@@ -9,3 +9,5 @@ struct SystemFont
 };
 
 std::vector<SystemFont> SystemFallbackFonts();
+// The operating system's own interface font, for screens that should look like a console's rather than nxemu's.
+std::vector<SystemFont> SystemInterfaceFont();

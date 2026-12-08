@@ -406,6 +406,10 @@ void ControllerDialog::Finish(bool save)
             pad->ReloadFromSettings();
         }
     }
+    if ((save || m_changed) && m_mappingChanged)
+    {
+        m_mappingChanged();
+    }
     m_rows.clear();
     Close();
 }

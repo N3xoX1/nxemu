@@ -26,6 +26,16 @@ EmulatorSession::EmulatorSession(IRenderWindow & renderWindow, UiNotification & 
 
 EmulatorSession::~EmulatorSession()
 {
+    ShutDown();
+}
+
+void EmulatorSession::ShutDown()
+{
+    // As in ReleaseModules: the window lets go of the video module and the library stops its threads before the modules are freed.
+    if (m_listener != nullptr)
+    {
+        m_listener->OnModulesReleasing();
+    }
     m_notification.Close();
     if (m_modules.IsValid())
     {
@@ -421,6 +431,19 @@ void EmulatorSession::RegisterSystemCallbacks()
     IOperatingSystem & os = m_modules.Modules().OperatingSystem();
     os.RegisterExecuteProgramCallback(ExecuteProgramCallback, m_callbackContext.get());
     os.RegisterExitCallback(ExitProgramCallback, m_callbackContext.get());
+    if (m_keyboardApplet != nullptr)
+    {
+        os.SetFrontendApplets(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, m_keyboardApplet, nullptr);
+    }
+}
+
+void EmulatorSession::SetSoftwareKeyboard(ISoftwareKeyboardApplet * keyboard)
+{
+    m_keyboardApplet = keyboard;
+    if (m_modules.IsValid())
+    {
+        m_modules.Modules().OperatingSystem().SetFrontendApplets(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, m_keyboardApplet, nullptr);
+    }
 }
 
 void EmulatorSession::ProcessProgramEvents()
