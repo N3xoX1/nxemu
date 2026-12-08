@@ -117,6 +117,11 @@ public:
                               const std::shared_ptr<EventType>& event_type,
                               bool absolute_time = false);
 
+    /// Moves an event to a new time, scheduling it if it is not queued. Wakes the timing thread
+    /// only when the event becomes the earliest one.
+    void RescheduleEvent(std::chrono::nanoseconds ns_into_future,
+                         const std::shared_ptr<EventType>& event_type, bool absolute_time = false);
+
     void UnscheduleEvent(const std::shared_ptr<EventType>& event_type,
                          UnscheduleEventType type = UnscheduleEventType::Wait);
 
