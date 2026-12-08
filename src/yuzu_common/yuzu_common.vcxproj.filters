@@ -246,6 +246,9 @@
     <ClInclude Include="unique_function.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="random_seed.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="uuid.h">
       <Filter>Header Files</Filter>
     </ClInclude>

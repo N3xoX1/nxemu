@@ -440,9 +440,11 @@ size_t Maxwell3D::EstimateIndexBufferSize()
                                                         std::numeric_limits<u32>::max()};
     const size_t byte_size = regs.index_buffer.FormatSizeInBytes();
     const size_t log2_byte_size = Common::Log2Ceil64(byte_size);
-    const size_t cap{GetMaxCurrentVertices() * 4 * byte_size};
+    const size_t max_vertices = GetMaxCurrentVertices();
+    const size_t range = static_cast<size_t>(end_address - start_address);
+    // Without enabled vertex streams (vertex pulling) there is no vertex count to cap the estimate
     const size_t lower_cap =
-        std::min<size_t>(static_cast<size_t>(end_address - start_address), cap);
+        max_vertices != 0 ? std::min<size_t>(range, max_vertices * 4 * byte_size) : range;
     if (memory_manager.GetSparseRegion(start_address)) {
         return IndexBufferLayoutSize();
     }
