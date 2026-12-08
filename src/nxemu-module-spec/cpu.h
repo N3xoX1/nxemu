@@ -241,6 +241,9 @@ nxinterface ICpuCore
     virtual void SignalInterrupt(IKernelThread * thread) = 0;
     
     virtual void Release() = 0;
+    virtual CpuBackend GetBackend() const = 0;
+    // Cores that return the same value share one instruction cache: invalidate it once
+    virtual const void * InstructionCacheIdentity() const = 0;
 };
 
 struct NativeCodeWordPatch {

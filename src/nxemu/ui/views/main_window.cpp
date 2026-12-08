@@ -8,9 +8,11 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <common/path.h>
 #include <common/std_string.h>
 #include <nxemu-core/notification.h>
+#include "yuzu_common/logging/log.h"
 #include <nxemu-core/settings/accuracy_settings.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
@@ -921,6 +923,28 @@ static bool AccuracyChoiceOffered(int32_t value)
 
 void MainWindow::Run(Action action)
 {
+    if (action >= Action::CheatFirst)
+    {
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            // The menu may be older than the cheat state: switch what the cheat is now
+            std::pair<uint32_t, std::optional<bool>> search{static_cast<uint32_t>(static_cast<int>(action) - static_cast<int>(Action::CheatFirst)), std::nullopt};
+            m_session.Modules().OperatingSystem().VisitCheats(
+                [](uint32_t id, const char *, const char *, bool enabled, void * context) {
+                    std::pair<uint32_t, std::optional<bool>> & search = *static_cast<std::pair<uint32_t, std::optional<bool>> *>(context);
+                    if (id == search.first)
+                    {
+                        search.second = enabled;
+                    }
+                }, &search);
+            if (search.second)
+            {
+                m_session.Modules().Systemloader().SetCheatEnabled(search.first, !*search.second);
+            }
+        }
+        m_menuDirty = true;
+        return;
+    }
     RunningGameSettings settings;
     for (const auto & choice : kAccuracyChoices)
     {
@@ -977,6 +1001,47 @@ void MainWindow::Run(Action action)
             {
                 m_session.Stop();
                 OpenGame(path);
+            }
+        }
+        break;
+    case Action::ToggleCheatsButton:
+        uiSettings.showCheatsButton = !uiSettings.showCheatsButton;
+        SaveUISetting();
+        SyncPhase();
+        m_menuDirty = true;
+        break;
+    case Action::ToggleAllCheats:
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            // On unless every cheat already is, decided from the state now and not from the menu
+            std::vector<std::pair<uint32_t, bool>> states;
+            m_session.Modules().OperatingSystem().VisitCheats(
+                [](uint32_t id, const char *, const char *, bool enabled, void * context) {
+                    static_cast<std::vector<std::pair<uint32_t, bool>> *>(context)->emplace_back(id, enabled);
+                }, &states);
+            const bool enable = !std::all_of(states.begin(), states.end(), [](const std::pair<uint32_t, bool> & state) { return state.second; });
+            for (const std::pair<uint32_t, bool> & state : states)
+            {
+                if (state.second != enable)
+                {
+                    m_session.Modules().Systemloader().SetCheatEnabled(state.first, enable);
+                }
+            }
+        }
+        m_menuDirty = true;
+        break;
+    case Action::ReloadCheats:
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            if (m_session.Modules().Systemloader().ReloadCheats())
+            {
+                LOG_INFO(Frontend, "Cheat reload queued");
+                m_menuDirty = true;
+            }
+            else
+            {
+                g_notify->DisplayError(Tr("The cheat files could not be reloaded. Check the log for details.").c_str(),
+                                       Tr("Reload cheats").c_str());
             }
         }
         break;
@@ -1308,7 +1373,7 @@ void MainWindow::BindEvents()
     UiEvents::Listen(m_document->GetElementById("icon-size-slider"), "change", [this](Rml::Event & event) {
         m_pendingIconSize = std::clamp(static_cast<int>(std::lround(event.GetParameter<float>("value", 0.0f))), kGameIconMin, kGameIconMax);
     });
-    for (const char * id : {"games-sort", "docked-mode", "scaling-filter", "speed-settings", "profile", "details-folders"})
+    for (const char * id : {"games-sort", "docked-mode", "scaling-filter", "speed-settings", "profile", "details-folders", "cheats-menu"})
     {
         Rml::Element * select = m_document->GetElementById(id);
         UiEvents::Listen(select, "click", [this, select](Rml::Event &) {
@@ -1499,6 +1564,9 @@ void MainWindow::RebuildMenu()
         item.enabled = item.id == static_cast<int>(Action::Stop) ? canStop : playing;
     }
 
+    MenuItem cheats = MenuItem::Submenu(Tr("Cheats"), CheatMenuItems(true));
+    cheats.enabled = playing;
+    emulation.push_back(std::move(cheats));
     emulation.push_back(check(Action::ToggleEmulationControls, Tr("Show emulation controls"), uiSettings.showEmulationControls));
     emulation.push_back(MenuItem::Separator());
     const SpeedMode speedMode = CurrentSpeedMode();
@@ -2335,6 +2403,40 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
     }
 }
 
+std::vector<MenuItem> MainWindow::CheatMenuItems(bool menuBar)
+{
+    // The same list for the status bar button and the Emulation menu
+    std::vector<MenuItem> cheats;
+    if (m_session.IsValid() && m_session.IsRunning())
+    {
+        m_session.Modules().OperatingSystem().VisitCheats(
+            [](uint32_t id, const char *, const char * name, bool enabled, void * context) {
+                const int action = static_cast<int>(Action::CheatFirst) + static_cast<int>(id);
+                static_cast<std::vector<MenuItem> *>(context)->push_back(MenuItem::Check(action, name, enabled));
+            }, &cheats);
+    }
+    std::vector<MenuItem> items;
+    if (cheats.empty())
+    {
+        items.push_back(MenuItem::Heading(Tr("No cheats for this game build")));
+    }
+    else
+    {
+        // One line switches them all: on unless every cheat already is
+        const bool all = std::all_of(cheats.begin(), cheats.end(), [](const MenuItem & item) { return item.checked; });
+        items.push_back(MenuItem::Check(static_cast<int>(Action::ToggleAllCheats), Tr("Enable / disable all"), all));
+        items.push_back(MenuItem::Separator());
+        items.insert(items.end(), std::make_move_iterator(cheats.begin()), std::make_move_iterator(cheats.end()));
+    }
+    items.push_back(MenuItem::Separator());
+    items.push_back(MenuItem::Action(static_cast<int>(Action::ReloadCheats), Tr("Reload cheat files")));
+    if (menuBar)
+    {
+        items.push_back(MenuItem::Check(static_cast<int>(Action::ToggleCheatsButton), Tr("Show in the status bar"), uiSettings.showCheatsButton));
+    }
+    return items;
+}
+
 void MainWindow::ShowSelectMenu(Rml::Element * origin)
 {
     std::vector<MenuItem> items;
@@ -2479,6 +2581,10 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
         if (custom.checked) custom.tag = PresentationFilterBadge(m_presentationState);
         items.push_back(MenuItem::Separator());
         items.push_back(std::move(custom));
+    }
+    else if (origin->GetId() == "cheats-menu")
+    {
+        items = CheatMenuItems(false);
     }
     else if (origin->GetId() == "speed-settings")
     {
@@ -2826,6 +2932,10 @@ void MainWindow::SyncPhase()
     m_document->SetClass("emulating", emulating);
     m_document->SetClass("game-paused", paused);
     m_document->SetClass("game-controls-visible", uiSettings.showEmulationControls && !importing && (m_session.IsRunning() || !m_pendingGame.empty()));
+    if (Rml::Element * cheats = m_document->GetElementById("cheats-menu"))
+    {
+        cheats->SetClass("absent", !uiSettings.showCheatsButton);
+    }
     for (const char * id : {"title-pause", "title-restart"})
     {
         if (Rml::Element * button = m_document->GetElementById(id))

@@ -4399,7 +4399,6 @@ msgid "Contrast (CAS)"
 msgstr "コントラスト (CAS)"
 
 
-
 #: src/nxemu/ui/views/main_window.cpp
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4734,3 +4733,32 @@ msgstr "GPU を待たずに描画するため、隠れたオブジェクトが�
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "モバイル GPU で FPS が上がる場合がありますが、透明表示が崩れることがあります"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "チート"
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "このゲームのバージョン用のチートはありません"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "チートファイルを再読み込み"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "チートを再読み込み"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "チートファイルを再読み込みできませんでした。詳しくはログを確認してください。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "ステータスバーに表示"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "すべて有効 / 無効にする"

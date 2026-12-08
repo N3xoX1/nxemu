@@ -1803,6 +1803,15 @@
     <ClInclude Include="core\memory\cheat_engine.h">
       <Filter>Header Files\core\memory</Filter>
     </ClInclude>
+    <ClInclude Include="core\memory\cheat_code_journal.h">
+      <Filter>Header Files\core\memory</Filter>
+    </ClInclude>
+    <ClInclude Include="core\memory\nce_cheat_instruction.h">
+      <Filter>Header Files\core\memory</Filter>
+    </ClInclude>
+    <ClInclude Include="core\memory\cheat_text_parser.h">
+      <Filter>Header Files\core\memory</Filter>
+    </ClInclude>
     <ClInclude Include="core\memory\dmnt_cheat_types.h">
       <Filter>Header Files\core\memory</Filter>
     </ClInclude>

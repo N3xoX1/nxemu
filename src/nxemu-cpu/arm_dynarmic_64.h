@@ -33,12 +33,14 @@ public:
     void UnlockThread(IKernelThread * thread) override;
     void ClearInstructionCache() override;
     void InvalidateCacheRange(uint64_t addr, uint64_t size) override;
+    const void * InstructionCacheIdentity() const override;
     const CpuDebugWatchpoint * HaltedWatchpoint() const override;
     void RewindBreakpointInstruction() override;
     void SetWatchpointArray(const CpuDebugWatchpoint * watchpoints, uint32_t count) override;
     void SignalInterrupt(IKernelThread * thread) override;
 
     void Release() override;
+    CpuBackend GetBackend() const override;
 
 private:
     ArmDynarmic64() = delete;

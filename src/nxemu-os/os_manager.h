@@ -57,6 +57,11 @@ public:
     void PumpInputEvents() const override;
     PerfStatsResults GetAndResetPerfStats() override;
     uint64_t DuplicateResidentMemory() override;
+    bool LoadCheats(uint64_t process_id, const uint8_t build_id[32],
+                    uint64_t main_address, uint64_t main_size,
+                    const CheatFileText * files, uint32_t count, bool reload) override;
+    void VisitCheats(CheatEntryVisitor visitor, void * context) override;
+    bool SetCheatEnabled(uint32_t id, bool enabled) override;
     void MeasureGameFrames(bool measure) override;
     uint32_t GameFrameTimes(float * times, uint32_t maxCount) override;
     void SetEmulationPaused(bool paused) override;

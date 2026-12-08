@@ -3,6 +3,11 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
+#include <string>
+#include <vector>
+#include <nxemu-module-spec/operating_system.h>
 #include "yuzu_common/common_types.h"
 
 namespace Core::Memory {
@@ -22,15 +27,23 @@ struct CheatProcessMetadata {
     std::array<u8, 0x20> main_nso_build_id{};
 };
 
+// These are resource limits, not fixed storage allocations.
+inline constexpr std::size_t MaxCheatTextBytes = CheatFileText::MaxBatchBytes;
+inline constexpr std::size_t MaxCheatEntries = 8192;
+inline constexpr std::size_t MaxCheatNameBytes = 1024;
+inline constexpr std::size_t MaxCheatOpcodes = 16384;
+inline constexpr std::size_t MaxCheatProgramOpcodes = 262144;
+
 struct CheatDefinition {
-    std::array<char, 0x40> readable_name{};
-    u32 num_opcodes{};
-    std::array<u32, 0x100> opcodes{};
+    std::string readable_name;
+    std::vector<u32> opcodes;
 };
 
 struct CheatEntry {
     bool enabled{};
+    bool is_master{};
     u32 cheat_id{};
+    std::string source{};
     CheatDefinition definition{};
 };
 

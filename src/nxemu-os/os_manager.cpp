@@ -11,12 +11,14 @@
 #include "core/hle/service/filesystem/filesystem.h"
 #include "core/hle/service/filesystem/fsp/fs_i_file.h"
 #include "core/frame_step.h"
+#include "core/memory/cheat_text_parser.h"
 #include "core/perf_stats.h"
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
 #include "yuzu_audio_core/output_status.h"
 #include "yuzu_audio_core/sink/sink_details.h"
 #include "yuzu_common/fs/path_util.h"
+#include "yuzu_common/hex_util.h"
 #include "yuzu_common/settings.h"
 #include "yuzu_common/string_util.h"
 #include "yuzu_hid_core/frontend/emulated_controller.h"
@@ -403,7 +405,87 @@ void OSManager::StartApplicationProcess(int32_t priority, int64_t stackSize, uin
 {
     m_coreSystem.AddGlueRegistrationForProcess(*m_applicationProcess, version, baseGameStorageId, updateStorageId, nacpData, nacpDataLen);
     m_applicationProcess->Run(priority, stackSize);
+    m_coreSystem.StartCheats();
     m_coreSystem.GetAppletManager().NotifyAppletStarted(m_applicationProcess->GetProcessId());
+}
+
+bool OSManager::LoadCheats(uint64_t process_id, const uint8_t build_id[32],
+                           uint64_t main_address, uint64_t main_size,
+                           const CheatFileText * files, uint32_t count, bool reload)
+{
+    std::vector<Core::Memory::CheatEntry> cheats;
+    size_t opcode_count = 0;
+    for (size_t i = 0; i < count; ++i)
+    {
+        const CheatFileText & file = files[i];
+        std::vector<Core::Memory::CheatEntry> entries = Core::Memory::ParseCheatText({file.text, file.size});
+        if (entries.empty())
+        {
+            LOG_WARNING(CheatEngine, "Ignoring malformed cheat file {}", file.name);
+            if (reload)
+            {
+                return false;
+            }
+            continue;
+        }
+        size_t file_opcodes = 0;
+        for (const Core::Memory::CheatEntry & entry : entries)
+        {
+            file_opcodes += entry.definition.opcodes.size();
+        }
+        if (entries.size() > Core::Memory::MaxCheatEntries - cheats.size() ||
+            file_opcodes > Core::Memory::MaxCheatProgramOpcodes - opcode_count)
+        {
+            LOG_WARNING(CheatEngine, "Ignoring cheat file {}: combined program is too large", file.name);
+            if (reload)
+            {
+                return false;
+            }
+            continue;
+        }
+        opcode_count += file_opcodes;
+        std::vector<std::string_view> disabled;
+        for (std::string_view names = file.disabled != nullptr ? file.disabled : ""; !names.empty();)
+        {
+            const size_t end = std::min(names.find('\n'), names.size());
+            if (end != 0)
+            {
+                disabled.push_back(names.substr(0, end));
+            }
+            names.remove_prefix(std::min(end + 1, names.size()));
+        }
+        for (Core::Memory::CheatEntry & entry : entries)
+        {
+            if (entry.definition.opcodes.empty())
+            {
+                continue;
+            }
+            // Master codes set up the other cheats and always run, as in Atmosphere.
+            entry.enabled = entry.is_master ||
+                std::find(disabled.begin(), disabled.end(), entry.definition.readable_name) == disabled.end();
+            entry.source = file.source != nullptr ? file.source : "";
+            entry.cheat_id = static_cast<u32>(cheats.size());
+            cheats.push_back(std::move(entry));
+        }
+    }
+    Core::System::CurrentBuildProcessID id{};
+    std::copy_n(build_id, id.size(), id.begin());
+    if (!cheats.empty() || reload)
+    {
+        LOG_INFO(CheatEngine, "Submitting {} cheat entries for main NSO build {}",
+                 cheats.size(), Common::HexToString(std::span{id}.first<8>()));
+    }
+    return m_coreSystem.RegisterCheatList(process_id, std::move(cheats), id, main_address, main_size);
+}
+
+void OSManager::VisitCheats(CheatEntryVisitor visitor, void * context)
+{
+    m_coreSystem.VisitCheats(visitor, context);
+}
+
+bool OSManager::SetCheatEnabled(uint32_t id, bool enabled)
+{
+    return m_coreSystem.SetCheatEnabled(id, enabled);
 }
 
 bool OSManager::LoadModule(const IModuleInfo & module, uint64_t baseAddress)

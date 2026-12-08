@@ -29,6 +29,7 @@ struct UISettings
     bool showPlayTime;
     bool showGameDetails;
     bool showEmulationControls;
+    bool showCheatsButton;
     bool showCpuBackend;
     StringMap shortcuts;
     Stringlist controllerInputDevices;

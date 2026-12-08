@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: Copyright 2019 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <utility>
 
+#include "yuzu_common/logging/log.h"
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/scope_exit.h"
 #include "core/memory/dmnt_cheat_types.h"
@@ -223,7 +225,16 @@ void DmntCheatVm::LogOpcode(const CheatVmOpcode& opcode) {
 DmntCheatVm::Callbacks::~Callbacks() = default;
 
 bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
-    // If we've ever seen a decode failure, return false.
+    if (!decode_success || instruction_ptr >= num_opcodes) {
+        return false;
+    }
+    // Count decoded instructions, including skipped conditional blocks and loop iterations.
+    if (remaining_instructions == 0) {
+        budget_exhausted = true;
+        decode_success = false;
+        return false;
+    }
+    --remaining_instructions;
     bool valid = decode_success;
     CheatVmOpcode opcode = {};
     SCOPE_EXIT {
@@ -240,6 +251,11 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
             return static_cast<u32>(0);
         }
         return program[instruction_ptr++];
+    };
+
+    const auto GetNextU64 = [&] {
+        const u64 high = GetNextDword();
+        return (high << 32) | GetNextDword();
     };
 
     // Helper function for parsing a VmInt.
@@ -334,7 +350,7 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
         // Parse register, whether loop start or loop end.
         ControlLoopOpcode ctrl_loop{
             .start_loop = ((first_dword >> 24) & 0xF) == 0,
-            .reg_index = (first_dword >> 20) & 0xF,
+            .reg_index = (first_dword >> 16) & 0xF,
             .num_iters = 0,
         };
 
@@ -349,7 +365,7 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
         // Read additional words.
         opcode.opcode = LoadRegisterStaticOpcode{
             .reg_index = (first_dword >> 16) & 0xF,
-            .value = (static_cast<u64>(GetNextDword()) << 32) | GetNextDword(),
+            .value = GetNextU64(),
         };
     } break;
     case CheatVmOpcodeType::LoadRegisterMemory: {
@@ -373,7 +389,7 @@ bool DmntCheatVm::DecodeNextOpcode(CheatVmOpcode& out) {
             .increment_reg = ((first_dword >> 12) & 0xF) != 0,
             .add_offset_reg = ((first_dword >> 8) & 0xF) != 0,
             .offset_reg_index = (first_dword >> 4) & 0xF,
-            .value = (static_cast<u64>(GetNextDword()) << 32) | GetNextDword(),
+            .value = GetNextU64(),
         };
     } break;
     case CheatVmOpcodeType::PerformArithmeticStatic: {
@@ -661,12 +677,8 @@ void DmntCheatVm::SkipConditionalBlock(bool is_if) {
             }
         }
     } else {
-        // Skipping, but condition_depth = 0.
-        // This is an error condition.
-        // However, I don't actually believe it is possible for this to happen.
-        // I guess we'll throw a fatal error here, so as to encourage me to fix the VM
-        // in the event that someone triggers it? I don't know how you'd do that.
-        UNREACHABLE_MSG("Invalid condition depth in DMNT Cheat VM");
+        // Malformed input, not an emulator invariant.
+        decode_success = false;
     }
 }
 
@@ -707,57 +719,160 @@ void DmntCheatVm::ResetState() {
     loop_tops.fill(0);
     instruction_ptr = 0;
     condition_depth = 0;
+    remaining_instructions = std::max(MaximumDecodedInstructions, program.size());
+    budget_exhausted = false;
     decode_success = true;
 }
 
-bool DmntCheatVm::LoadProgram(const std::vector<CheatEntry>& entries) {
-    // Reset opcode count.
+bool DmntCheatVm::LoadProgram(const std::vector<CheatEntry>& entries, bool keep_current_on_error) {
+    std::vector<u32> previous_program;
+    std::vector<ProgramEntry> previous_entries;
+    const bool previous_reads_input = reads_input;
+    if (keep_current_on_error) {
+        previous_program.swap(program);
+        previous_entries.swap(program_entries);
+    }
+    bool valid = false;
+    SCOPE_EXIT {
+        if (keep_current_on_error && !valid) {
+            program = std::move(previous_program);
+            program_entries = std::move(previous_entries);
+            num_opcodes = program.size();
+            reads_input = previous_reads_input;
+        }
+    };
     num_opcodes = 0;
+    program.clear();
+    program_entries.clear();
+    if (entries.size() > MaxCheatEntries) {
+        return false;
+    }
+    std::size_t total = 0;
+    for (const CheatEntry& entry : entries) {
+        if (!entry.enabled) {
+            continue;
+        }
+        const std::size_t count = entry.definition.opcodes.size();
+        if (count > MaxCheatOpcodes || count > MaximumProgramOpcodeCount - total) {
+            return false;
+        }
+        total += count;
+    }
+    program.reserve(total);
+    reads_input = false;
+    valid = true;
+    for (const CheatEntry& entry : entries) {
+        const std::vector<u32>& words = entry.definition.opcodes;
+        if (!entry.enabled || words.empty()) {
+            continue;
+        }
+        const size_t start = program.size();
+        program.insert(program.end(), words.begin(), words.end());
+        num_opcodes = program.size();
+        ResetState();
+        instruction_ptr = start;
 
-    for (std::size_t i = 0; i < entries.size(); i++) {
-        if (entries[i].enabled) {
-            // Bounds check.
-            if (entries[i].definition.num_opcodes + num_opcodes > MaximumProgramOpcodeCount) {
-                num_opcodes = 0;
-                return false;
-            }
-
-            for (std::size_t n = 0; n < entries[i].definition.num_opcodes; n++) {
-                program[num_opcodes++] = entries[i].definition.opcodes[n];
+        // Decode inside this entry's bounds before combining it with the next entry.
+        enum class Scope { If, Else, Loop };
+        struct Block {
+            Scope scope;
+            u32 reg{};
+        };
+        std::vector<Block> blocks;
+        bool entry_reads_input = false;
+        CheatVmOpcode opcode{};
+        while (DecodeNextOpcode(opcode)) {
+            if (opcode.begin_conditional_block) {
+                blocks.push_back({Scope::If});
+                entry_reads_input |= std::holds_alternative<BeginKeypressConditionalOpcode>(opcode.opcode);
+            } else if (const EndConditionalOpcode* end = std::get_if<EndConditionalOpcode>(&opcode.opcode)) {
+                if (blocks.empty()) {
+                    // Older packs use a lone end marker as a section label.
+                    decode_success = words.size() == 1 && !end->is_else;
+                    break;
+                }
+                if (blocks.back().scope == Scope::Loop ||
+                    (end->is_else && blocks.back().scope != Scope::If)) {
+                    decode_success = false;
+                    break;
+                }
+                if (end->is_else) {
+                    blocks.back().scope = Scope::Else;
+                } else {
+                    blocks.pop_back();
+                }
+            } else if (const ControlLoopOpcode* loop = std::get_if<ControlLoopOpcode>(&opcode.opcode)) {
+                if (loop->start_loop) {
+                    if (loop->num_iters == 0 || loop_tops[loop->reg_index] != 0) {
+                        decode_success = false;
+                        break;
+                    }
+                    loop_tops[loop->reg_index] = instruction_ptr;
+                    blocks.push_back({Scope::Loop, loop->reg_index});
+                } else {
+                    if (blocks.empty() || blocks.back().scope != Scope::Loop || blocks.back().reg != loop->reg_index) {
+                        decode_success = false;
+                        break;
+                    }
+                    loop_tops[loop->reg_index] = 0;
+                    blocks.pop_back();
+                }
             }
         }
+        if (!decode_success || !blocks.empty()) {
+            LOG_WARNING(CheatEngine, "Skipping malformed cheat [{}]", entry.definition.readable_name);
+            program.resize(start);
+            num_opcodes = start;
+            valid = false;
+        } else {
+            reads_input |= entry_reads_input;
+            program_entries.push_back({start, entry.cheat_id});
+        }
     }
+    return valid;
+}
 
-    return true;
+bool DmntCheatVm::HasLoadedCheat(u32 id) const {
+    return std::any_of(program_entries.begin(), program_entries.end(),
+                       [id](const ProgramEntry& entry) { return entry.id == id; });
 }
 
 void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
+    if (program.empty()) {
+        return;
+    }
     CheatVmOpcode cur_opcode{};
 
-    // Get Keys down.
-    u64 kDown = callbacks->HidKeysDown();
+    // Sample the log filter once per tick, before formatting any diagnostic strings.
+    const bool log_commands = callbacks->CommandLoggingEnabled();
+    const u64 kDown = reads_input ? callbacks->HidKeysDown() : 0;
+    if (log_commands) [[unlikely]] {
+        callbacks->CommandLog("Started VM execution.");
+        callbacks->CommandLog(fmt::format("Main NSO:  {:012X}", metadata.main_nso_extents.base));
+        callbacks->CommandLog(fmt::format("Heap:      {:012X}", metadata.heap_extents.base));
+        callbacks->CommandLog(fmt::format("Keys Down: {:08X}", static_cast<u32>(kDown & 0x0FFFFFFF)));
+    }
 
-    callbacks->CommandLog("Started VM execution.");
-    callbacks->CommandLog(fmt::format("Main NSO:  {:012X}", metadata.main_nso_extents.base));
-    callbacks->CommandLog(fmt::format("Heap:      {:012X}", metadata.main_nso_extents.base));
-    callbacks->CommandLog(fmt::format("Keys Down: {:08X}", static_cast<u32>(kDown & 0x0FFFFFFF)));
-
-    // Clear VM state.
     ResetState();
-
-    // Loop until program finishes.
-    while (DecodeNextOpcode(cur_opcode)) {
-        callbacks->CommandLog(
-            fmt::format("Instruction Ptr: {:04X}", static_cast<u32>(instruction_ptr)));
-
-        for (std::size_t i = 0; i < NumRegisters; i++) {
-            callbacks->CommandLog(fmt::format("Registers[{:02X}]: {:016X}", i, registers[i]));
+    size_t next_entry = 0;
+    while (instruction_ptr < num_opcodes) {
+        if (next_entry < program_entries.size() && instruction_ptr == program_entries[next_entry].start) {
+            callbacks->BeginCheat(program_entries[next_entry++].id);
         }
-
-        for (std::size_t i = 0; i < NumRegisters; i++) {
-            callbacks->CommandLog(fmt::format("SavedRegs[{:02X}]: {:016X}", i, saved_values[i]));
+        if (!DecodeNextOpcode(cur_opcode)) {
+            break;
         }
-        LogOpcode(cur_opcode);
+        if (log_commands) [[unlikely]] {
+            callbacks->CommandLog(
+                fmt::format("Instruction Ptr: {:04X}", static_cast<u32>(instruction_ptr)));
+            for (std::size_t i = 0; i < NumRegisters; i++) {
+                callbacks->CommandLog(fmt::format("Registers[{:02X}]: {:016X}", i, registers[i]));
+            }
+            for (std::size_t i = 0; i < NumRegisters; i++) {
+                callbacks->CommandLog(fmt::format("SavedRegs[{:02X}]: {:016X}", i, saved_values[i]));
+            }
+            LogOpcode(cur_opcode);
+        }
 
         // Increment conditional depth, if relevant.
         if (cur_opcode.begin_conditional_block) {
@@ -835,10 +950,16 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
                 registers[ctrl_loop->reg_index] = ctrl_loop->num_iters;
                 loop_tops[ctrl_loop->reg_index] = instruction_ptr;
             } else {
-                // End a loop.
-                registers[ctrl_loop->reg_index]--;
-                if (registers[ctrl_loop->reg_index] != 0) {
-                    instruction_ptr = loop_tops[ctrl_loop->reg_index];
+                // Reject a missing loop start or a zero counter instead of underflowing.
+                const u32 reg = ctrl_loop->reg_index;
+                if (loop_tops[reg] == 0 || registers[reg] == 0) {
+                    decode_success = false;
+                    break;
+                }
+                if (--registers[reg] != 0) {
+                    instruction_ptr = loop_tops[reg];
+                } else {
+                    loop_tops[reg] = 0;
                 }
             }
         } else if (auto ldr_static = std::get_if<LoadRegisterStaticOpcode>(&cur_opcode.opcode)) {
@@ -899,14 +1020,18 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
                 registers[perform_math_static->reg_index] *=
                     static_cast<u64>(perform_math_static->value);
                 break;
-            case RegisterArithmeticType::LeftShift:
-                registers[perform_math_static->reg_index] <<=
-                    static_cast<u64>(perform_math_static->value);
+            case RegisterArithmeticType::LeftShift: {
+                u64& value = registers[perform_math_static->reg_index];
+                const u64 shift = static_cast<u64>(perform_math_static->value);
+                value = shift < 64 ? value << shift : 0;
                 break;
-            case RegisterArithmeticType::RightShift:
-                registers[perform_math_static->reg_index] >>=
-                    static_cast<u64>(perform_math_static->value);
+            }
+            case RegisterArithmeticType::RightShift: {
+                u64& value = registers[perform_math_static->reg_index];
+                const u64 shift = static_cast<u64>(perform_math_static->value);
+                value = shift < 64 ? value >> shift : 0;
                 break;
+            }
             default:
                 // Do not handle extensions here.
                 break;
@@ -958,10 +1083,10 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
                 res_val = operand_1_value * operand_2_value;
                 break;
             case RegisterArithmeticType::LeftShift:
-                res_val = operand_1_value << operand_2_value;
+                res_val = operand_2_value < 64 ? operand_1_value << operand_2_value : 0;
                 break;
             case RegisterArithmeticType::RightShift:
-                res_val = operand_1_value >> operand_2_value;
+                res_val = operand_2_value < 64 ? operand_1_value >> operand_2_value : 0;
                 break;
             case RegisterArithmeticType::LogicalAnd:
                 res_val = operand_1_value & operand_2_value;
@@ -1261,9 +1386,16 @@ void DmntCheatVm::Execute(const CheatProcessMetadata& metadata) {
                 }
             }
 
-            // Log value.
+            // The explicit cheat DebugLog opcode is not the verbose command trace.
             DebugLog(debug_log->log_id, log_value);
         }
+    }
+    if (budget_exhausted || !decode_success || condition_depth != 0) {
+        LOG_ERROR(CheatEngine, "Cheat VM stopped after {}; disabled until reload",
+                  budget_exhausted ? "exceeding the instruction budget" : "invalid control flow");
+        num_opcodes = 0;
+        program.clear();
+        program_entries.clear();
     }
 }
 

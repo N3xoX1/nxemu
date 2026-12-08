@@ -47,6 +47,9 @@ public:
      * @param length The length (in bytes) of the range to invalidate.
      */
     void InvalidateCacheRange(std::uint64_t start_address, std::size_t length);
+#if defined(ARCHITECTURE_x86_64) || defined(_M_X64)
+    const void* GetSharedCacheIdentity() const;
+#endif
 
     /**
      * Reset CPU state to state at startup. Does not clear code cache.

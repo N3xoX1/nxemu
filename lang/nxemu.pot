@@ -297,6 +297,15 @@ msgid "On, games run at the speed chosen: 100% is the speed of the console."
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Airplane mode"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Off: games and applets can use the internet."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Audio"
 msgstr ""
 
@@ -1447,6 +1456,11 @@ msgstr ""
 
 #: src/nxemu/ui/assets/main_window.rml
 msgid "Game image resolution before display scaling"
+msgstr ""
+
+#: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
 msgstr ""
 
 #: src/nxemu/ui/assets/main_window.rml
@@ -2849,6 +2863,14 @@ msgid "Use stricter synchronization for troubleshooting."
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "NXEmu shaders"
 msgstr ""
@@ -3106,6 +3128,22 @@ msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Copy File Path"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp

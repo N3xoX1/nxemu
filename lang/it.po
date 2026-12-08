@@ -4416,7 +4416,6 @@ msgid "Contrast (CAS)"
 msgstr "Contrasto (CAS)"
 
 
-
 #: src/nxemu/ui/views/main_window.cpp
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4751,3 +4750,32 @@ msgstr "Disegna senza attendere la GPU, a rischio di disegnare oggetti nascosti"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "Può aumentare gli FPS sulle GPU mobili, ma compromettere la trasparenza"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "Trucchi"
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "Nessun trucco per questa versione del gioco"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "Ricarica i file dei trucchi"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "Ricarica trucchi"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "Impossibile ricaricare i file dei trucchi. Consulta il registro per i dettagli."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "Mostra nella barra di stato"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Attiva / disattiva tutti"

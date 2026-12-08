@@ -4416,7 +4416,6 @@ msgid "Contrast (CAS)"
 msgstr "Contrast (CAS)"
 
 
-
 #: src/nxemu/ui/views/main_window.cpp
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4751,3 +4750,32 @@ msgstr "Tekent zonder op de GPU te wachten, mogelijk ook verborgen objecten"
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Can gain FPS on mobile GPUs, but can break transparency"
 msgstr "Kan de FPS verhogen op mobiele GPU’s, maar transparantie verstoren"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Cheats"
+msgstr "Cheats"
+
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No cheats for this game build"
+msgstr "Geen cheats voor deze spelversie"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheat files"
+msgstr "Cheatbestanden opnieuw laden"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Reload cheats"
+msgstr "Cheats opnieuw laden"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The cheat files could not be reloaded. Check the log for details."
+msgstr "De cheatbestanden konden niet opnieuw worden geladen. Zie het logboek voor details."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Show in the status bar"
+msgstr "Tonen in de statusbalk"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Enable / disable all"
+msgstr "Alles in- / uitschakelen"

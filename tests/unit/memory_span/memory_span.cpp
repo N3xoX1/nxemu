@@ -47,6 +47,9 @@ struct FakeSystem {
 struct Impl {
     FakeSystem& system;
     Common::PageTable* current_page_table;
+    u64 cheat_code_begin_page{};
+    u64 cheat_code_end_page{};
+    u64 cheat_code_mapping_generation{};
 
 #include "impl.inc"
 };
@@ -142,6 +145,21 @@ void DirectedCases(Fixture& f) {
     const u64 addr = base * YUZU_PAGESIZE;
     f.Map(base, 4, 100);
     f.Map(base + 4, 1, 500); // Unrelated mapping right after the first one
+    f.impl.cheat_code_begin_page = base;
+    f.impl.cheat_code_end_page = base + 4;
+    f.Map(base + 4, 1, 500);
+    if (f.impl.cheat_code_mapping_generation != 0) {
+        ++failures;
+        std::fprintf(stderr, "Unrelated mapping invalidated the code journal generation\n");
+    }
+    f.Unmap(base + 2, 1);
+    f.Map(base + 2, 1, 102); // Same physical pointer as before the unmap
+    if (f.impl.cheat_code_mapping_generation != 2) {
+        ++failures;
+        std::fprintf(stderr, "Reusing a code mapping did not advance its generation\n");
+    }
+    f.impl.cheat_code_end_page = 0;
+    f.Map(base, 4, 100);
     Check(f, addr, 4 * YUZU_PAGESIZE, "range ending at a mapping boundary");
     Check(f, addr + 3 * YUZU_PAGESIZE, 2 * YUZU_PAGESIZE, "range crossing into another mapping");
     // Replace a page in the middle of one MapPages call: both ends keep the same block base.

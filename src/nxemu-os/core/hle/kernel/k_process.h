@@ -98,6 +98,8 @@ private:
     State m_state{};
     KLightLock m_state_lock;
     KLightLock m_list_lock;
+    // Guarded by m_list_lock: threads registered while it is set start suspended
+    bool m_cheat_code_stopped{};
     KConditionVariable m_cond_var;
     KAddressArbiter m_address_arbiter;
     std::array<u64, 4> m_entropy{};
@@ -298,6 +300,8 @@ public:
     }
 
     Result Terminate();
+
+    bool IsTerminatingOrTerminated();
 
     bool IsTerminated() const
     {
@@ -536,6 +540,8 @@ public:
     }
 
     void RegisterThread(KThread* thread);
+    // Suspends (or resumes) every thread for a cheat code write, threads created meanwhile included
+    void SetCheatCodeStopped(bool stopped);
     void UnregisterThread(KThread* thread);
 
     Result Run(s32 priority, size_t stack_size);
@@ -691,6 +697,10 @@ public:
         m_nce_read_handlers.insert_or_assign(pc, handler);
     }
     uint64_t InstallNceReadHandler(uint64_t pc) override;
+#if defined(__APPLE__) && (defined(ARCHITECTURE_arm64) || defined(__aarch64__))
+    // The caller holds the page-table lock and has validated the source and both instructions.
+    bool ExchangeNceCheatInstruction(VAddr pc, u32 expected, u32 replacement);
+#endif
     void RegisterNceThunkArena(uint64_t base, uint64_t size) override {
         if (size == 0) return;
         std::scoped_lock lk{m_nce_thunk_mutex};

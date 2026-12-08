@@ -946,6 +946,29 @@ void KProcess::RegisterThread(KThread * thread)
     KScopedLightLock lk(m_list_lock);
 
     m_thread_list.push_back(*thread);
+    // Under the list lock, so this cannot race with SetCheatCodeStopped(false)
+    if (m_cheat_code_stopped)
+    {
+        thread->RequestSuspend(SuspendType::CheatCode);
+    }
+}
+
+void KProcess::SetCheatCodeStopped(bool stopped)
+{
+    KScopedLightLock lk(m_list_lock);
+
+    m_cheat_code_stopped = stopped;
+    for (KThread & thread : m_thread_list)
+    {
+        if (stopped)
+        {
+            thread.RequestSuspend(SuspendType::CheatCode);
+        }
+        else
+        {
+            thread.Resume(SuspendType::CheatCode);
+        }
+    }
 }
 
 void KProcess::UnregisterThread(KThread * thread)
@@ -1152,6 +1175,12 @@ Result KProcess::Reset()
     // Clear signaled.
     m_is_signaled = false;
     R_SUCCEED();
+}
+
+bool KProcess::IsTerminatingOrTerminated()
+{
+    const KScopedLightLock lock(m_state_lock);
+    return m_state == State::Terminating || m_state == State::Terminated;
 }
 
 Result KProcess::SetActivity(Svc::ProcessActivity activity)
@@ -1523,6 +1552,13 @@ bool KProcess::RemoveWatchpoint(KProcessAddress addr, u64 size, CpuDebugWatchpoi
 #endif
 namespace Kernel {
 namespace {
+#if defined(__APPLE__)
+void SynchronizeNceInstruction(u32* backing_word, VAddr pc) {
+    sys_dcache_flush(backing_word, sizeof(u32));
+    sys_icache_invalidate(reinterpret_cast<void*>(pc), sizeof(u32));
+}
+#endif
+
 bool InstallAtomicBranch(Core::Memory::Memory& memory, uint64_t pc, uint64_t target) {
 #if defined(__APPLE__)
     const auto distance = static_cast<s64>(target) - static_cast<s64>(pc);
@@ -1539,8 +1575,7 @@ bool InstallAtomicBranch(Core::Memory::Memory& memory, uint64_t pc, uint64_t tar
     }
     std::atomic_ref<u32>(*word).store(0x14000000u | ((distance >> 2) & 0x03ffffffu),
                                      std::memory_order_release);
-    sys_dcache_flush(word, sizeof(u32));
-    sys_icache_invalidate(reinterpret_cast<void*>(pc), sizeof(u32));
+    SynchronizeNceInstruction(word, pc);
     return true;
 #else
     (void)memory; (void)pc; (void)target;
@@ -1548,6 +1583,24 @@ bool InstallAtomicBranch(Core::Memory::Memory& memory, uint64_t pc, uint64_t tar
 #endif
 }
 }
+#if defined(__APPLE__) && (defined(ARCHITECTURE_arm64) || defined(__aarch64__))
+bool KProcess::ExchangeNceCheatInstruction(VAddr pc, u32 expected, u32 replacement) {
+    // Fault-driven handler installation can change .text while a cheat is being evaluated.
+    std::scoped_lock lock{m_nce_thunk_mutex};
+    if (m_nce_read_handlers.contains(pc) || FindNceAtomicHandler(pc) != 0 ||
+        m_runtime_code_metadata.FindHandler(pc) != 0 || m_runtime_code_metadata.FindRestart(pc) != 0) {
+        return false;
+    }
+    u32* word = reinterpret_cast<u32*>(m_memory.TryGetPlainContiguousSpan(pc, sizeof(u32)));
+    if (word == nullptr ||
+        !std::atomic_ref(*word).compare_exchange_strong(expected, replacement, std::memory_order_release)) {
+        return false;
+    }
+    SynchronizeNceInstruction(word, pc);
+    return true;
+}
+#endif
+
 uint64_t KProcess::InstallNceReadHandler(uint64_t pc) {
     u64 target = 0;
     {

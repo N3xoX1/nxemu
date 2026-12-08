@@ -46,6 +46,8 @@ public:
     void SignalInterrupt(IKernelThread * thread) override;
 
     void Release() override;
+    CpuBackend GetBackend() const override;
+    const void * InstructionCacheIdentity() const override;
 
 private:
     ICoreSystem & m_system;

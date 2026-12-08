@@ -271,6 +271,34 @@ target_compile_options(test_code_mods PRIVATE
 target_link_libraries(test_code_mods PRIVATE nxemu_test_support yuzu_common common fmt::fmt)
 nxemu_unit_test(test_code_mods)
 
+# Bounded legacy Atmosphere text parser.
+add_executable(test_cheat_text_parser cheat_text_parser/cheat_text_parser.cpp)
+target_include_directories(test_cheat_text_parser PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os")
+target_compile_features(test_cheat_text_parser PRIVATE cxx_std_20)
+target_compile_options(test_cheat_text_parser PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+nxemu_unit_test(test_cheat_text_parser LINUX)
+
+# Global runtime code journal (no emulator or game dependencies).
+add_executable(test_cheat_code_journal cheat_code_journal/cheat_code_journal.cpp)
+target_include_directories(test_cheat_code_journal PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os")
+target_compile_features(test_cheat_code_journal PRIVATE cxx_std_20)
+target_compile_options(test_cheat_code_journal PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+nxemu_unit_test(test_cheat_code_journal LINUX)
+
+add_executable(test_cheat_vm cheat_vm/cheat_vm.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/memory/dmnt_cheat_vm.cpp")
+target_include_directories(test_cheat_vm PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os")
+target_compile_features(test_cheat_vm PRIVATE cxx_std_20)
+target_compile_options(test_cheat_vm PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+target_link_libraries(test_cheat_vm PRIVATE nxemu_test_support yuzu_common common fmt::fmt)
+nxemu_unit_test(test_cheat_vm LINUX)
+
 # Loose ExeFS discovery and safe pruning of large extracted RomFS directories.
 add_executable(test_loose_romfs_paths loose_romfs_paths/paths.cpp)
 target_include_directories(test_loose_romfs_paths PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-loader")

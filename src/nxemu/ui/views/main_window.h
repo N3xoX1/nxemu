@@ -81,6 +81,9 @@ private:
         PauseOrContinue,
         Stop,
         Restart,
+        ReloadCheats,
+        ToggleAllCheats,
+        ToggleCheatsButton,
         ToggleEmulationControls,
         ToggleSpeedLimit,
         SpeedLimited,
@@ -150,6 +153,7 @@ private:
         ScalingFilterFirst = 940,   // one per ScalingFilter value
         AddOnFirst = 960,           // one per add-on of the selected game, to switch it
         RecentFileFirst = 1000,
+        CheatFirst = 0x10000000,
     };
 
     enum class Panel
@@ -201,6 +205,7 @@ private:
     void SaveIconSize();
     void FitWindowToCards();
     void ShowSelectMenu(Rml::Element * origin);
+    std::vector<MenuItem> CheatMenuItems(bool menuBar);
     void ShowGameMenu(Rml::Element * origin);
     void SetMenuRange(int id, int value);
     void SetDockedMode(bool docked);

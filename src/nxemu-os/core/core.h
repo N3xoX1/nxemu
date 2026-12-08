@@ -335,7 +335,11 @@ public:
 
     void AddGlueRegistrationForProcess(Kernel::KProcess & process, uint32_t version, StorageId baseGameStorageId, StorageId updateStorageId, uint8_t * nacpData, uint32_t nacpDataLen);
 
-    void RegisterCheatList(const std::vector<Memory::CheatEntry> & list, const std::array<u8, 0x20> & build_id, u64 main_region_begin, u64 main_region_size);
+    bool RegisterCheatList(u64 process_id, std::vector<Memory::CheatEntry> list,
+                           const std::array<u8, 0x20> & build_id, u64 main_address, u64 main_size);
+    void StartCheats();
+    void VisitCheats(CheatEntryVisitor visitor, void * context);
+    bool SetCheatEnabled(u32 id, bool enabled);
 
     void SetFrontendAppletSet(Service::AM::Frontend::FrontendAppletSet && set);
 

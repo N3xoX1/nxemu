@@ -687,6 +687,20 @@ constexpr uint32_t kSvcDecompress = 0x4E5E;           // (dst, dstCap, src, srcS
 constexpr uint64_t kFallbackReturn = ~uint64_t{0};
 } // namespace HleZstd
 
+// source is the cheat file's owner (its mod folder); master codes are not listed.
+using CheatEntryVisitor = void (*)(uint32_t id, const char * source, const char * name, bool enabled, void * context);
+
+struct CheatFileText
+{
+    static constexpr uint32_t MaxBatchBytes = 8 * 1024 * 1024;
+
+    const char * name;
+    const char * text;
+    uint32_t size;
+    const char * source;   // mod folder that owns the file
+    const char * disabled; // names of the cheats saved as off, one per line
+};
+
 nxinterface IOperatingSystem
 {
     virtual bool Initialize() = 0;
@@ -752,6 +766,11 @@ nxinterface IOperatingSystem
     virtual void GatherGPUDirtyMemoryForReadback(ICacheInvalidator * invalidator) = 0;
     // Guest memory the process working set counts more than once (mapped at several addresses)
     virtual uint64_t DuplicateResidentMemory() = 0;
+    virtual bool LoadCheats(uint64_t process_id, const uint8_t build_id[32],
+                            uint64_t main_address, uint64_t main_size,
+                            const CheatFileText * files, uint32_t count, bool reload) = 0;
+    virtual void VisitCheats(CheatEntryVisitor visitor, void * context) = 0;
+    virtual bool SetCheatEnabled(uint32_t id, bool enabled) = 0;
 };
 
 EXPORT IOperatingSystem * CALL CreateOperatingSystem(ISystemModules & modules);

@@ -21,6 +21,7 @@
 #include "core/hle/kernel/k_scheduler.h"
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/physical_core.h"
+#include "core/memory/cheat_engine.h"
 #include "core/hle/service/am/applet_manager.h"
 #include "core/hle/service/am/frontend/applets.h"
 #include "core/hle/service/apm/apm_controller.h"
@@ -65,6 +66,7 @@ struct System::Impl {
 
     ~Impl()
     {
+        cheat_engine.reset();
         hid_core.UnloadInputDevices();
         if (input_initialized)
         {
@@ -235,6 +237,11 @@ struct System::Impl {
         exit_requested = false;
 
         stop_event.request_stop();
+        {
+            std::scoped_lock lock{cheat_mutex};
+            cheats_started = false;
+            cheat_engine.reset();
+        }
         core_timing.SyncPause(false);
         Network::CancelPendingSocketOperations();
         kernel.SuspendEmulation(true);
@@ -333,6 +340,9 @@ struct System::Impl {
     std::unique_ptr<Core::PerfStats> perf_stats;
     Core::SpeedLimiter speed_limiter;
     Core::FrameStep frame_step;
+    std::mutex cheat_mutex;
+    bool cheats_started{};
+    std::unique_ptr<Memory::CheatEngine> cheat_engine;
 
     bool is_multicore{};
     bool cpu_hle_requested{};
@@ -722,6 +732,56 @@ void System::SetExitRequested(bool requested)
 bool System::GetExitRequested() const
 {
     return impl->exit_requested;
+}
+
+bool System::RegisterCheatList(u64 process_id, std::vector<Memory::CheatEntry> list,
+                               const std::array<u8, 0x20> & build_id, u64 main_address, u64 main_size)
+{
+    std::scoped_lock lock{impl->cheat_mutex};
+    if (IsShuttingDown() || ApplicationProcess() == nullptr ||
+        ApplicationProcess()->GetProcessId() != process_id)
+    {
+        return false;
+    }
+    if (impl->cheat_engine)
+    {
+        impl->cheat_engine->Reload(std::move(list));
+    }
+    else if (!list.empty())
+    {
+        impl->cheat_engine = std::make_unique<Memory::CheatEngine>(*this, std::move(list), build_id,
+                                                                   main_address, main_size);
+        if (impl->cheats_started)
+        {
+            impl->cheat_engine->Initialize();
+        }
+    }
+    return true;
+}
+
+void System::StartCheats()
+{
+    std::scoped_lock lock{impl->cheat_mutex};
+    impl->cheats_started = true;
+    if (impl->cheat_engine)
+    {
+        impl->cheat_engine->Initialize();
+    }
+}
+
+void System::VisitCheats(CheatEntryVisitor visitor, void * context)
+{
+    std::scoped_lock lock{impl->cheat_mutex};
+    if (impl->cheat_engine && !IsShuttingDown())
+    {
+        impl->cheat_engine->VisitCheats(visitor, context);
+    }
+}
+
+bool System::SetCheatEnabled(u32 id, bool enabled)
+{
+    std::scoped_lock lock{impl->cheat_mutex};
+    return impl->cheat_engine && !IsShuttingDown() && impl->cheat_engine->SetCheatEnabled(id, enabled);
 }
 
 void System::SetApplicationProcessBuildID(const CurrentBuildProcessID & id)
