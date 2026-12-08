@@ -79,6 +79,7 @@ public:
 
 private:
     void ProcessData(std::span<const u8> read_buffer);
+    void WriteLinear(GPUVAddr address, std::span<const u8> bytes);
 
     u32 write_offset = 0;
     u32 copy_size = 0;
