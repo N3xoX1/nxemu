@@ -176,6 +176,8 @@ public:
     Id track_write_func{};
     u32 write_track_member_index{};
     std::array<u32, Info::MAX_SSBOS> ssbo_write_slots{};
+    /// Indexed by the first flat index of each SSBO descriptor: nothing in the program writes it
+    std::array<bool, Info::MAX_SSBOS> ssbo_read_only{};
     std::vector<u32> image_buffer_write_slots;
     explicit EmitContext(const Profile& profile, const RuntimeInfo& runtime_info,
                          IR::Program& program, Bindings& binding);
@@ -431,6 +433,7 @@ private:
     void DefineSharedMemoryFunctions(const IR::Program& program);
     void DefineConstantBuffers(const Info& info, u32& binding);
     void DefineConstantBufferIndirectFunctions(const Info& info);
+    void FindReadOnlyStorageBuffers(const IR::Program& program);
     void DefineStorageBuffers(const Info& info, u32& binding);
     void DefineTextureBuffers(const Info& info, u32& binding);
     void DefineImageBuffers(const Info& info, u32& binding);
