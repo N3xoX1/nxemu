@@ -55,14 +55,14 @@ public:
     void MarkDeviceLost();
 
     /// Submits the device graphics queue, updating the tick as necessary
-    VkResult SubmitQueue(vk::CommandBuffer& cmdbuf, vk::CommandBuffer& upload_cmdbuf,
+    VkResult SubmitQueue(vk::CommandBuffer& cmdbuf, VkCommandBuffer upload_cmdbuf,
                          VkSemaphore signal_semaphore, VkSemaphore wait_semaphore, u64 host_tick);
 
 private:
-    VkResult SubmitQueueTimeline(vk::CommandBuffer& cmdbuf, vk::CommandBuffer& upload_cmdbuf,
+    VkResult SubmitQueueTimeline(vk::CommandBuffer& cmdbuf, VkCommandBuffer upload_cmdbuf,
                                  VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                                  u64 host_tick);
-    VkResult SubmitQueueFence(vk::CommandBuffer& cmdbuf, vk::CommandBuffer& upload_cmdbuf,
+    VkResult SubmitQueueFence(vk::CommandBuffer& cmdbuf, VkCommandBuffer upload_cmdbuf,
                               VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                               u64 host_tick);
 
