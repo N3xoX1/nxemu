@@ -26,7 +26,7 @@ bool VfsFilesystem::IsWritable() const {
 }
 
 VfsEntryType VfsFilesystem::GetEntryType(std::string_view path_) const {
-    const auto path = Common::FS::SanitizePath(path_);
+    const std::string path = Common::FS::SanitizePath(path_);
     if (root->GetFileRelative(path) != nullptr)
         return VfsEntryType::File;
     if (root->GetDirectoryRelative(path) != nullptr)
@@ -36,18 +36,18 @@ VfsEntryType VfsFilesystem::GetEntryType(std::string_view path_) const {
 }
 
 VirtualFile VfsFilesystem::OpenFile(std::string_view path_, VirtualFileOpenMode perms) {
-    const auto path = Common::FS::SanitizePath(path_);
+    const std::string path = Common::FS::SanitizePath(path_);
     return root->GetFileRelative(path);
 }
 
 VirtualFile VfsFilesystem::CreateFile(std::string_view path_, VirtualFileOpenMode perms) {
-    const auto path = Common::FS::SanitizePath(path_);
+    const std::string path = Common::FS::SanitizePath(path_);
     return root->CreateFileRelative(path);
 }
 
 VirtualFile VfsFilesystem::CopyFile(std::string_view old_path_, std::string_view new_path_) {
-    const auto old_path = Common::FS::SanitizePath(old_path_);
-    const auto new_path = Common::FS::SanitizePath(new_path_);
+    const std::string old_path = Common::FS::SanitizePath(old_path_);
+    const std::string new_path = Common::FS::SanitizePath(new_path_);
 
     // VfsDirectory impls are only required to implement copy across the current directory.
     if (Common::FS::GetParentPath(old_path) == Common::FS::GetParentPath(new_path)) {
@@ -57,10 +57,10 @@ VirtualFile VfsFilesystem::CopyFile(std::string_view old_path_, std::string_view
     }
 
     // Do it using RawCopy. Non-default impls are encouraged to optimize this.
-    const auto old_file = OpenFile(old_path, VirtualFileOpenMode::Read);
+    const VirtualFile old_file = OpenFile(old_path, VirtualFileOpenMode::Read);
     if (old_file == nullptr)
         return nullptr;
-    auto new_file = OpenFile(new_path, VirtualFileOpenMode::Read);
+    VirtualFile new_file = OpenFile(new_path, VirtualFileOpenMode::Read);
     if (new_file != nullptr)
         return nullptr;
     new_file = CreateFile(new_path, VirtualFileOpenMode::Write);
@@ -72,11 +72,11 @@ VirtualFile VfsFilesystem::CopyFile(std::string_view old_path_, std::string_view
 }
 
 VirtualFile VfsFilesystem::MoveFile(std::string_view old_path, std::string_view new_path) {
-    const auto sanitized_old_path = Common::FS::SanitizePath(old_path);
-    const auto sanitized_new_path = Common::FS::SanitizePath(new_path);
+    const std::string sanitized_old_path = Common::FS::SanitizePath(old_path);
+    const std::string sanitized_new_path = Common::FS::SanitizePath(new_path);
 
     // Again, non-default impls are highly encouraged to provide a more optimized version of this.
-    auto out = CopyFile(sanitized_old_path, sanitized_new_path);
+    VirtualFile out = CopyFile(sanitized_old_path, sanitized_new_path);
     if (out == nullptr)
         return nullptr;
     if (DeleteFile(sanitized_old_path))
@@ -85,46 +85,46 @@ VirtualFile VfsFilesystem::MoveFile(std::string_view old_path, std::string_view 
 }
 
 bool VfsFilesystem::DeleteFile(std::string_view path_) {
-    const auto path = Common::FS::SanitizePath(path_);
-    auto parent = OpenDirectory(Common::FS::GetParentPath(path), VirtualFileOpenMode::Write);
+    const std::string path = Common::FS::SanitizePath(path_);
+    VirtualDir parent = OpenDirectory(Common::FS::GetParentPath(path), VirtualFileOpenMode::Write);
     if (parent == nullptr)
         return false;
     return parent->DeleteFile(Common::FS::GetFilename(path));
 }
 
 VirtualDir VfsFilesystem::OpenDirectory(std::string_view path_, VirtualFileOpenMode perms) {
-    const auto path = Common::FS::SanitizePath(path_);
+    const std::string path = Common::FS::SanitizePath(path_);
     return root->GetDirectoryRelative(path);
 }
 
 VirtualDir VfsFilesystem::CreateDirectory(std::string_view path_, VirtualFileOpenMode perms) {
-    const auto path = Common::FS::SanitizePath(path_);
+    const std::string path = Common::FS::SanitizePath(path_);
     return root->CreateDirectoryRelative(path);
 }
 
 VirtualDir VfsFilesystem::CopyDirectory(std::string_view old_path_, std::string_view new_path_) {
-    const auto old_path = Common::FS::SanitizePath(old_path_);
-    const auto new_path = Common::FS::SanitizePath(new_path_);
+    const std::string old_path = Common::FS::SanitizePath(old_path_);
+    const std::string new_path = Common::FS::SanitizePath(new_path_);
 
     // Non-default impls are highly encouraged to provide a more optimized version of this.
-    auto old_dir = OpenDirectory(old_path, VirtualFileOpenMode::Read);
+    VirtualDir old_dir = OpenDirectory(old_path, VirtualFileOpenMode::Read);
     if (old_dir == nullptr)
         return nullptr;
-    auto new_dir = OpenDirectory(new_path, VirtualFileOpenMode::Read);
+    VirtualDir new_dir = OpenDirectory(new_path, VirtualFileOpenMode::Read);
     if (new_dir != nullptr)
         return nullptr;
     new_dir = CreateDirectory(new_path, VirtualFileOpenMode::Write);
     if (new_dir == nullptr)
         return nullptr;
 
-    for (const auto& file : old_dir->GetFiles()) {
-        const auto x = CopyFile(old_path + '/' + file->GetName(), new_path + '/' + file->GetName());
+    for (const VirtualFile& file : old_dir->GetFiles()) {
+        const VirtualFile x = CopyFile(old_path + '/' + file->GetName(), new_path + '/' + file->GetName());
         if (x == nullptr)
             return nullptr;
     }
 
-    for (const auto& dir : old_dir->GetSubdirectories()) {
-        const auto x =
+    for (const VirtualDir& dir : old_dir->GetSubdirectories()) {
+        const VirtualDir x =
             CopyDirectory(old_path + '/' + dir->GetName(), new_path + '/' + dir->GetName());
         if (x == nullptr)
             return nullptr;
@@ -134,11 +134,11 @@ VirtualDir VfsFilesystem::CopyDirectory(std::string_view old_path_, std::string_
 }
 
 VirtualDir VfsFilesystem::MoveDirectory(std::string_view old_path, std::string_view new_path) {
-    const auto sanitized_old_path = Common::FS::SanitizePath(old_path);
-    const auto sanitized_new_path = Common::FS::SanitizePath(new_path);
+    const std::string sanitized_old_path = Common::FS::SanitizePath(old_path);
+    const std::string sanitized_new_path = Common::FS::SanitizePath(new_path);
 
     // Non-default impls are highly encouraged to provide a more optimized version of this.
-    auto out = CopyDirectory(sanitized_old_path, sanitized_new_path);
+    VirtualDir out = CopyDirectory(sanitized_old_path, sanitized_new_path);
     if (out == nullptr)
         return nullptr;
     if (DeleteDirectory(sanitized_old_path))
@@ -147,8 +147,8 @@ VirtualDir VfsFilesystem::MoveDirectory(std::string_view old_path, std::string_v
 }
 
 bool VfsFilesystem::DeleteDirectory(std::string_view path_) {
-    const auto path = Common::FS::SanitizePath(path_);
-    auto parent = OpenDirectory(Common::FS::GetParentPath(path), VirtualFileOpenMode::Write);
+    const std::string path = Common::FS::SanitizePath(path_);
+    VirtualDir parent = OpenDirectory(Common::FS::GetParentPath(path), VirtualFileOpenMode::Write);
     if (parent == nullptr)
         return false;
     return parent->DeleteSubdirectoryRecursive(Common::FS::GetFilename(path));
@@ -199,7 +199,7 @@ std::string VfsFile::GetFullPath() const {
 }
 
 VirtualFile VfsDirectory::GetFileRelative(std::string_view path) const {
-    auto vec = Common::FS::SplitPathComponents(path);
+    std::vector<std::string_view> vec = Common::FS::SplitPathComponents(path);
     if (vec.empty()) {
         return nullptr;
     }
@@ -208,7 +208,7 @@ VirtualFile VfsDirectory::GetFileRelative(std::string_view path) const {
         return GetFile(vec[0]);
     }
 
-    auto dir = GetSubdirectory(vec[0]);
+    VirtualDir dir = GetSubdirectory(vec[0]);
     for (std::size_t component = 1; component < vec.size() - 1; ++component) {
         if (dir == nullptr) {
             return nullptr;
@@ -233,14 +233,14 @@ VirtualFile VfsDirectory::GetFileAbsolute(std::string_view path) const {
 }
 
 VirtualDir VfsDirectory::GetDirectoryRelative(std::string_view path) const {
-    auto vec = Common::FS::SplitPathComponents(path);
+    std::vector<std::string_view> vec = Common::FS::SplitPathComponents(path);
     if (vec.empty()) {
         // TODO(DarkLordZach): Return this directory if path is '/' or similar. Can't currently
         // because of const-ness
         return nullptr;
     }
 
-    auto dir = GetSubdirectory(vec[0]);
+    VirtualDir dir = GetSubdirectory(vec[0]);
     for (std::size_t component = 1; component < vec.size(); ++component) {
         if (dir == nullptr) {
             return nullptr;
@@ -261,8 +261,8 @@ VirtualDir VfsDirectory::GetDirectoryAbsolute(std::string_view path) const {
 }
 
 VirtualFile VfsDirectory::GetFile(std::string_view name) const {
-    const auto& files = GetFiles();
-    const auto iter = std::find_if(files.begin(), files.end(),
+    const std::vector<VirtualFile>& files = GetFiles();
+    const std::vector<VirtualFile>::const_iterator iter = std::find_if(files.begin(), files.end(),
                                    [&name](const auto& file1) { return name == file1->GetName(); });
     return iter == files.end() ? nullptr : *iter;
 }
@@ -272,8 +272,8 @@ FileTimeStampRaw VfsDirectory::GetFileTimeStamp([[maybe_unused]] std::string_vie
 }
 
 VirtualDir VfsDirectory::GetSubdirectory(std::string_view name) const {
-    const auto& subs = GetSubdirectories();
-    const auto iter = std::find_if(subs.begin(), subs.end(),
+    const std::vector<VirtualDir>& subs = GetSubdirectories();
+    const std::vector<VirtualDir>::const_iterator iter = std::find_if(subs.begin(), subs.end(),
                                    [&name](const auto& file1) { return name == file1->GetName(); });
     return iter == subs.end() ? nullptr : *iter;
 }
@@ -283,21 +283,21 @@ bool VfsDirectory::IsRoot() const {
 }
 
 std::size_t VfsDirectory::GetSize() const {
-    const auto& files = GetFiles();
+    const std::vector<VirtualFile>& files = GetFiles();
     const auto sum_sizes = [](const auto& range) {
         return std::accumulate(range.begin(), range.end(), 0ULL,
                                [](const auto& f1, const auto& f2) { return f1 + f2->GetSize(); });
     };
 
-    const auto file_total = sum_sizes(files);
-    const auto& sub_dir = GetSubdirectories();
-    const auto subdir_total = sum_sizes(sub_dir);
+    const std::size_t file_total = sum_sizes(files);
+    const std::vector<VirtualDir>& sub_dir = GetSubdirectories();
+    const std::size_t subdir_total = sum_sizes(sub_dir);
 
     return file_total + subdir_total;
 }
 
 VirtualFile VfsDirectory::CreateFileRelative(std::string_view path) {
-    auto vec = Common::FS::SplitPathComponents(path);
+    std::vector<std::string_view> vec = Common::FS::SplitPathComponents(path);
     if (vec.empty()) {
         return nullptr;
     }
@@ -306,7 +306,7 @@ VirtualFile VfsDirectory::CreateFileRelative(std::string_view path) {
         return CreateFile(vec[0]);
     }
 
-    auto dir = GetSubdirectory(vec[0]);
+    VirtualDir dir = GetSubdirectory(vec[0]);
     if (dir == nullptr) {
         dir = CreateSubdirectory(vec[0]);
         if (dir == nullptr) {
@@ -326,7 +326,7 @@ VirtualFile VfsDirectory::CreateFileAbsolute(std::string_view path) {
 }
 
 VirtualDir VfsDirectory::CreateDirectoryRelative(std::string_view path) {
-    auto vec = Common::FS::SplitPathComponents(path);
+    std::vector<std::string_view> vec = Common::FS::SplitPathComponents(path);
     if (vec.empty()) {
         return nullptr;
     }
@@ -335,7 +335,7 @@ VirtualDir VfsDirectory::CreateDirectoryRelative(std::string_view path) {
         return CreateSubdirectory(vec[0]);
     }
 
-    auto dir = GetSubdirectory(vec[0]);
+    VirtualDir dir = GetSubdirectory(vec[0]);
     if (dir == nullptr) {
         dir = CreateSubdirectory(vec[0]);
         if (dir == nullptr) {
@@ -355,19 +355,19 @@ VirtualDir VfsDirectory::CreateDirectoryAbsolute(std::string_view path) {
 }
 
 bool VfsDirectory::DeleteSubdirectoryRecursive(std::string_view name) {
-    auto dir = GetSubdirectory(name);
+    VirtualDir dir = GetSubdirectory(name);
     if (dir == nullptr) {
         return false;
     }
 
     bool success = true;
-    for (const auto& file : dir->GetFiles()) {
+    for (const VirtualFile& file : dir->GetFiles()) {
         if (!dir->DeleteFile(file->GetName())) {
             success = false;
         }
     }
 
-    for (const auto& sdir : dir->GetSubdirectories()) {
+    for (const VirtualDir& sdir : dir->GetSubdirectories()) {
         if (!dir->DeleteSubdirectoryRecursive(sdir->GetName())) {
             success = false;
         }
@@ -381,19 +381,19 @@ bool VfsDirectory::DeleteSubdirectoryRecursive(std::string_view name) {
 }
 
 bool VfsDirectory::CleanSubdirectoryRecursive(std::string_view name) {
-    auto dir = GetSubdirectory(name);
+    VirtualDir dir = GetSubdirectory(name);
     if (dir == nullptr) {
         return false;
     }
 
     bool success = true;
-    for (const auto& file : dir->GetFiles()) {
+    for (const VirtualFile& file : dir->GetFiles()) {
         if (!dir->DeleteFile(file->GetName())) {
             success = false;
         }
     }
 
-    for (const auto& sdir : dir->GetSubdirectories()) {
+    for (const VirtualDir& sdir : dir->GetSubdirectories()) {
         if (!dir->DeleteSubdirectoryRecursive(sdir->GetName())) {
             success = false;
         }
@@ -403,8 +403,8 @@ bool VfsDirectory::CleanSubdirectoryRecursive(std::string_view name) {
 }
 
 bool VfsDirectory::Copy(std::string_view src, std::string_view dest) {
-    const auto f1 = GetFile(src);
-    auto f2 = CreateFile(dest);
+    const VirtualFile f1 = GetFile(src);
+    VirtualFile f2 = CreateFile(dest);
     if (f1 == nullptr || f2 == nullptr) {
         return false;
     }
@@ -419,9 +419,9 @@ bool VfsDirectory::Copy(std::string_view src, std::string_view dest) {
 
 std::map<std::string, VfsEntryType, std::less<>> VfsDirectory::GetEntries() const {
     std::map<std::string, VfsEntryType, std::less<>> out;
-    for (const auto& dir : GetSubdirectories())
+    for (const VirtualDir& dir : GetSubdirectories())
         out.emplace(dir->GetName(), VfsEntryType::Directory);
-    for (const auto& file : GetFiles())
+    for (const VirtualFile& file : GetFiles())
         out.emplace(file->GetName(), VfsEntryType::File);
     return out;
 }
@@ -492,12 +492,12 @@ bool DeepEquals(const VirtualFile& file1, const VirtualFile& file2, std::size_t 
     std::vector<u8> f1_v(block_size);
     std::vector<u8> f2_v(block_size);
     for (std::size_t i = 0; i < file1->GetSize(); i += block_size) {
-        auto f1_vs = file1->Read(f1_v.data(), block_size, i);
-        auto f2_vs = file2->Read(f2_v.data(), block_size, i);
+        size_t f1_vs = file1->Read(f1_v.data(), block_size, i);
+        size_t f2_vs = file2->Read(f2_v.data(), block_size, i);
 
         if (f1_vs != f2_vs)
             return false;
-        auto iters = std::mismatch(f1_v.begin(), f1_v.end(), f2_v.begin(), f2_v.end());
+        std::pair<std::vector<u8>::iterator, std::vector<u8>::iterator> iters = std::mismatch(f1_v.begin(), f1_v.end(), f2_v.begin(), f2_v.end());
         if (iters.first != f1_v.end() && iters.second != f2_v.end())
             return false;
     }
@@ -513,7 +513,7 @@ bool VfsRawCopy(const VirtualFile& src, const VirtualFile& dest, std::size_t blo
 
     std::vector<u8> temp(std::min(block_size, src->GetSize()));
     for (std::size_t i = 0; i < src->GetSize(); i += block_size) {
-        const auto read = std::min(block_size, src->GetSize() - i);
+        const std::size_t read = std::min(block_size, src->GetSize() - i);
 
         if (src->Read(temp.data(), read, i) != read) {
             return false;
@@ -531,14 +531,14 @@ bool VfsRawCopyD(const VirtualDir& src, const VirtualDir& dest, std::size_t bloc
     if (src == nullptr || dest == nullptr || !src->IsReadable() || !dest->IsWritable())
         return false;
 
-    for (const auto& file : src->GetFiles()) {
-        const auto out = dest->CreateFile(file->GetName());
+    for (const VirtualFile& file : src->GetFiles()) {
+        const VirtualFile out = dest->CreateFile(file->GetName());
         if (!VfsRawCopy(file, out, block_size))
             return false;
     }
 
-    for (const auto& dir : src->GetSubdirectories()) {
-        const auto out = dest->CreateSubdirectory(dir->GetName());
+    for (const VirtualDir& dir : src->GetSubdirectories()) {
+        const VirtualDir out = dest->CreateSubdirectory(dir->GetName());
         if (!VfsRawCopyD(dir, out, block_size))
             return false;
     }
@@ -547,7 +547,7 @@ bool VfsRawCopyD(const VirtualDir& src, const VirtualDir& dest, std::size_t bloc
 }
 
 VirtualDir GetOrCreateDirectoryRelative(const VirtualDir& rel, std::string_view path) {
-    const auto res = rel->GetDirectoryRelative(path);
+    const VirtualDir res = rel->GetDirectoryRelative(path);
     if (res == nullptr)
         return rel->CreateDirectoryRelative(path);
     return res;

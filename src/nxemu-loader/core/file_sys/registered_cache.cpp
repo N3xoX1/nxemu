@@ -60,7 +60,7 @@ static std::string GetRelativePathFromNcaID(const std::array<u8, 16> & nca_id, b
 {
     if (!within_two_digit)
     {
-        const auto format_str = fmt::runtime(cnmt_suffix ? "{}.cnmt.nca" : "/{}.nca");
+        const fmt::runtime_format_string<> format_str = fmt::runtime(cnmt_suffix ? "{}.cnmt.nca" : "/{}.nca");
         return fmt::format(format_str, Common::HexToString(nca_id, second_hex_upper));
     }
 
@@ -72,7 +72,7 @@ static std::string GetRelativePathFromNcaID(const std::array<u8, 16> & nca_id, b
         return {};
     }
 
-    const auto format_str = fmt::runtime(cnmt_suffix ? "/000000{:02X}/{}.cnmt.nca" : "/000000{:02X}/{}.nca");
+    const fmt::runtime_format_string<> format_str = fmt::runtime(cnmt_suffix ? "/000000{:02X}/{}.cnmt.nca" : "/000000{:02X}/{}.nca");
     return fmt::format(format_str, hash[0], Common::HexToString(nca_id, second_hex_upper));
 }
 
@@ -90,7 +90,7 @@ static std::string GetCNMTName(LoaderTitleType type, uint64_t title_id)
         "" ///< Currently unknown 'DeltaTitle'
     };
 
-    auto index = static_cast<std::size_t>(type);
+    std::size_t index = static_cast<std::size_t>(type);
     // If the index is after the jump in LoaderTitleType, subtract it out.
     if (index >= static_cast<std::size_t>(LoaderTitleType::Application))
     {
@@ -167,7 +167,7 @@ PlaceholderCache::PlaceholderCache(VirtualDir dir_) :
 
 bool PlaceholderCache::Create(const NcaID & id, uint64_t size) const
 {
-    const auto path = GetRelativePathFromNcaID(id, false, true, false);
+    const std::string path = GetRelativePathFromNcaID(id, false, true, false);
 
     if (dir->GetFileRelative(path) != nullptr)
     {
@@ -175,14 +175,14 @@ bool PlaceholderCache::Create(const NcaID & id, uint64_t size) const
     }
 
     UNIMPLEMENTED();
-    const auto dirname = fmt::format("000000{:02X}", 0);
+    const std::string dirname = fmt::format("000000{:02X}", 0);
 
-    const auto dir2 = GetOrCreateDirectoryRelative(dir, dirname);
+    const VirtualDir dir2 = GetOrCreateDirectoryRelative(dir, dirname);
 
     if (dir2 == nullptr)
         return false;
 
-    const auto file = dir2->CreateFile(fmt::format("{}.nca", Common::HexToString(id, false)));
+    const VirtualFile file = dir2->CreateFile(fmt::format("{}.nca", Common::HexToString(id, false)));
 
     if (file == nullptr)
         return false;
@@ -192,7 +192,7 @@ bool PlaceholderCache::Create(const NcaID & id, uint64_t size) const
 
 bool PlaceholderCache::Delete(const NcaID & id) const
 {
-    const auto path = GetRelativePathFromNcaID(id, false, true, false);
+    const std::string path = GetRelativePathFromNcaID(id, false, true, false);
 
     if (dir->GetFileRelative(path) == nullptr)
     {
@@ -200,26 +200,26 @@ bool PlaceholderCache::Delete(const NcaID & id) const
     }
 
     UNIMPLEMENTED();
-    const auto dirname = fmt::format("000000{:02X}", 0);
+    const std::string dirname = fmt::format("000000{:02X}", 0);
 
-    const auto dir2 = GetOrCreateDirectoryRelative(dir, dirname);
+    const VirtualDir dir2 = GetOrCreateDirectoryRelative(dir, dirname);
 
-    const auto res = dir2->DeleteFile(fmt::format("{}.nca", Common::HexToString(id, false)));
+    const bool res = dir2->DeleteFile(fmt::format("{}.nca", Common::HexToString(id, false)));
 
     return res;
 }
 
 bool PlaceholderCache::Exists(const NcaID & id) const
 {
-    const auto path = GetRelativePathFromNcaID(id, false, true, false);
+    const std::string path = GetRelativePathFromNcaID(id, false, true, false);
 
     return dir->GetFileRelative(path) != nullptr;
 }
 
 bool PlaceholderCache::Write(const NcaID & id, uint64_t offset, const std::vector<u8> & data) const
 {
-    const auto path = GetRelativePathFromNcaID(id, false, true, false);
-    const auto file = dir->GetFileRelative(path);
+    const std::string path = GetRelativePathFromNcaID(id, false, true, false);
+    const VirtualFile file = dir->GetFileRelative(path);
 
     if (file == nullptr)
         return false;
@@ -230,13 +230,13 @@ bool PlaceholderCache::Write(const NcaID & id, uint64_t offset, const std::vecto
 bool PlaceholderCache::Register(RegisteredCache * cache, const NcaID & placeholder,
                                 const NcaID & install) const
 {
-    const auto path = GetRelativePathFromNcaID(placeholder, false, true, false);
-    const auto file = dir->GetFileRelative(path);
+    const std::string path = GetRelativePathFromNcaID(placeholder, false, true, false);
+    const VirtualFile file = dir->GetFileRelative(path);
 
     if (file == nullptr)
         return false;
 
-    const auto res = cache->RawInstallNCA(NCA{file}, &VfsRawCopy, false, install);
+    const InstallResult res = cache->RawInstallNCA(NCA{file}, &VfsRawCopy, false, install);
 
     if (res != InstallResult::Success)
         return false;
@@ -251,8 +251,8 @@ bool PlaceholderCache::CleanAll() const
 
 std::optional<std::array<u8, 0x10>> PlaceholderCache::GetRightsID(const NcaID & id) const
 {
-    const auto path = GetRelativePathFromNcaID(id, false, true, false);
-    const auto file = dir->GetFileRelative(path);
+    const std::string path = GetRelativePathFromNcaID(id, false, true, false);
+    const VirtualFile file = dir->GetFileRelative(path);
 
     if (file == nullptr)
         return std::nullopt;
@@ -265,7 +265,7 @@ std::optional<std::array<u8, 0x10>> PlaceholderCache::GetRightsID(const NcaID & 
         return std::nullopt;
     }
 
-    const auto rights_id = nca.GetRightsId();
+    const RightsId rights_id = nca.GetRightsId();
     if (rights_id == NcaID{})
         return std::nullopt;
 
@@ -274,8 +274,8 @@ std::optional<std::array<u8, 0x10>> PlaceholderCache::GetRightsID(const NcaID & 
 
 uint64_t PlaceholderCache::Size(const NcaID & id) const
 {
-    const auto path = GetRelativePathFromNcaID(id, false, true, false);
-    const auto file = dir->GetFileRelative(path);
+    const std::string path = GetRelativePathFromNcaID(id, false, true, false);
+    const VirtualFile file = dir->GetFileRelative(path);
 
     if (file == nullptr)
         return 0;
@@ -285,8 +285,8 @@ uint64_t PlaceholderCache::Size(const NcaID & id) const
 
 bool PlaceholderCache::SetSize(const NcaID & id, uint64_t new_size) const
 {
-    const auto path = GetRelativePathFromNcaID(id, false, true, false);
-    const auto file = dir->GetFileRelative(path);
+    const std::string path = GetRelativePathFromNcaID(id, false, true, false);
+    const VirtualFile file = dir->GetFileRelative(path);
 
     if (file == nullptr)
         return false;
@@ -297,11 +297,11 @@ bool PlaceholderCache::SetSize(const NcaID & id, uint64_t new_size) const
 std::vector<NcaID> PlaceholderCache::List() const
 {
     std::vector<NcaID> out;
-    for (const auto & sdir : dir->GetSubdirectories())
+    for (const VirtualDir & sdir : dir->GetSubdirectories())
     {
-        for (const auto & file : sdir->GetFiles())
+        for (const VirtualFile & file : sdir->GetFiles())
         {
-            const auto name = file->GetName();
+            const std::string name = file->GetName();
             if (name.length() == 36 && name.ends_with(".nca"))
             {
                 out.push_back(Common::HexStringToArray<0x10>(name.substr(0, 32)));
@@ -319,8 +319,8 @@ NcaID PlaceholderCache::Generate()
 
     NcaID out{};
 
-    const auto v1 = distribution(gen);
-    const auto v2 = distribution(gen);
+    const uint64_t v1 = distribution(gen);
+    const uint64_t v2 = distribution(gen);
     std::memcpy(out.data(), &v1, sizeof(uint64_t));
     std::memcpy(out.data() + sizeof(uint64_t), &v2, sizeof(uint64_t));
 
@@ -330,19 +330,19 @@ NcaID PlaceholderCache::Generate()
 VirtualFile RegisteredCache::OpenFileOrDirectoryConcat(const VirtualDir & open_dir,
                                                        std::string_view path) const
 {
-    const auto file = open_dir->GetFileRelative(path);
+    const VirtualFile file = open_dir->GetFileRelative(path);
     if (file != nullptr)
     {
         return file;
     }
 
-    const auto nca_dir = open_dir->GetDirectoryRelative(path);
+    const VirtualDir nca_dir = open_dir->GetDirectoryRelative(path);
     if (nca_dir == nullptr)
     {
         return nullptr;
     }
 
-    const auto files = nca_dir->GetFiles();
+    const std::vector<VirtualFile> files = nca_dir->GetFiles();
     if (files.size() == 1 && files[0]->GetName() == "00")
     {
         return files[0];
@@ -352,7 +352,7 @@ VirtualFile RegisteredCache::OpenFileOrDirectoryConcat(const VirtualDir & open_d
     // Since the files are a two-digit hex number, max is FF.
     for (std::size_t i = 0; i < 0x100; ++i)
     {
-        auto next = nca_dir->GetFile(fmt::format("{:02X}", i));
+        VirtualFile next = nca_dir->GetFile(fmt::format("{:02X}", i));
         if (next != nullptr)
         {
             concat.push_back(std::move(next));
@@ -376,7 +376,7 @@ VirtualFile RegisteredCache::OpenFileOrDirectoryConcat(const VirtualDir & open_d
         return nullptr;
     }
 
-    auto name = concat.front()->GetName();
+    std::string name = concat.front()->GetName();
     return ConcatenatedVfsFile::MakeConcatenatedFile(std::move(name), std::move(concat));
 }
 
@@ -394,7 +394,7 @@ VirtualFile RegisteredCache::GetFileAtID(NcaID id) const
     {
         if ((i % 2) == 1 && i != 7)
             continue;
-        const auto path =
+        const std::string path =
             GetRelativePathFromNcaID(id, (i & 0b100) == 0, (i & 0b010) == 0, (i & 0b001) == 0b001);
         file = OpenFileOrDirectoryConcat(dir, path);
         if (file != nullptr)
@@ -406,15 +406,15 @@ VirtualFile RegisteredCache::GetFileAtID(NcaID id) const
 static std::optional<NcaID> CheckMapForContentRecord(const std::map<uint64_t, CNMT> & map, uint64_t title_id,
                                                      LoaderContentRecordType type)
 {
-    const auto cmnt_iter = map.find(title_id);
+    const std::map<uint64_t, CNMT>::const_iterator cmnt_iter = map.find(title_id);
     if (cmnt_iter == map.cend())
     {
         return std::nullopt;
     }
 
-    const auto & cnmt = cmnt_iter->second;
-    const auto & content_records = cnmt.GetContentRecords();
-    const auto iter = std::find_if(content_records.cbegin(), content_records.cend(),
+    const CNMT & cnmt = cmnt_iter->second;
+    const std::vector<ContentRecord> & content_records = cnmt.GetContentRecords();
+    const std::vector<ContentRecord>::const_iterator iter = std::find_if(content_records.cbegin(), content_records.cend(),
                                    [type](const ContentRecord & rec) { return rec.type == type; });
     if (iter == content_records.cend())
     {
@@ -430,7 +430,7 @@ std::optional<NcaID> RegisteredCache::GetNcaIDFromMetadata(uint64_t title_id,
     if (type == LoaderContentRecordType::Meta && meta_id.find(title_id) != meta_id.end())
         return meta_id.at(title_id);
 
-    const auto res1 = CheckMapForContentRecord(yuzu_meta, title_id, type);
+    const std::optional<NcaID> res1 = CheckMapForContentRecord(yuzu_meta, title_id, type);
     if (res1)
         return res1;
     return CheckMapForContentRecord(meta, title_id, type);
@@ -439,7 +439,7 @@ std::optional<NcaID> RegisteredCache::GetNcaIDFromMetadata(uint64_t title_id,
 std::vector<NcaID> RegisteredCache::AccumulateFiles() const
 {
     std::vector<NcaID> ids;
-    for (const auto & d2_dir : dir->GetSubdirectories())
+    for (const VirtualDir & d2_dir : dir->GetSubdirectories())
     {
         if (FollowsNcaIdFormat(d2_dir->GetName()))
         {
@@ -450,7 +450,7 @@ std::vector<NcaID> RegisteredCache::AccumulateFiles() const
         if (!FollowsTwoDigitDirFormat(d2_dir->GetName()))
             continue;
 
-        for (const auto & nca_dir : d2_dir->GetSubdirectories())
+        for (const VirtualDir & nca_dir : d2_dir->GetSubdirectories())
         {
             if (nca_dir == nullptr || !FollowsNcaIdFormat(nca_dir->GetName()))
             {
@@ -460,7 +460,7 @@ std::vector<NcaID> RegisteredCache::AccumulateFiles() const
             ids.push_back(Common::HexStringToArray<0x10, true>(nca_dir->GetName().substr(0, 0x20)));
         }
 
-        for (const auto & nca_file : d2_dir->GetFiles())
+        for (const VirtualFile & nca_file : d2_dir->GetFiles())
         {
             if (nca_file == nullptr || !FollowsNcaIdFormat(nca_file->GetName()))
             {
@@ -472,7 +472,7 @@ std::vector<NcaID> RegisteredCache::AccumulateFiles() const
         }
     }
 
-    for (const auto & d2_file : dir->GetFiles())
+    for (const VirtualFile & d2_file : dir->GetFiles())
     {
         if (FollowsNcaIdFormat(d2_file->GetName()))
             ids.push_back(Common::HexStringToArray<0x10, true>(d2_file->GetName().substr(0, 0x20)));
@@ -482,23 +482,23 @@ std::vector<NcaID> RegisteredCache::AccumulateFiles() const
 
 void RegisteredCache::ProcessFiles(const std::vector<NcaID> & ids)
 {
-    for (const auto & id : ids)
+    for (const NcaID & id : ids)
     {
-        const auto file = GetFileAtID(id);
+        const VirtualFile file = GetFileAtID(id);
 
         if (file == nullptr)
         {
             continue;
         }
-        const auto nca = std::make_shared<NCA>(parser(file, id));
+        const std::shared_ptr<NCA> nca = std::make_shared<NCA>(parser(file, id));
         if (nca->GetStatus() != LoaderResultStatus::Success || nca->GetType() != NCAContentType::Meta || nca->GetSubdirectories().empty())
         {
             continue;
         }
 
-        const auto section0 = nca->GetSubdirectories()[0];
+        const VirtualDir section0 = nca->GetSubdirectories()[0];
 
-        for (const auto & section0_file : section0->GetFiles())
+        for (const VirtualFile & section0_file : section0->GetFiles())
         {
             if (section0_file->GetExtension() != "cnmt")
             {
@@ -513,13 +513,13 @@ void RegisteredCache::ProcessFiles(const std::vector<NcaID> & ids)
 
 void RegisteredCache::AccumulateYuzuMeta()
 {
-    const auto meta_dir = dir->GetSubdirectory("yuzu_meta");
+    const VirtualDir meta_dir = dir->GetSubdirectory("yuzu_meta");
     if (meta_dir == nullptr)
     {
         return;
     }
 
-    for (const auto & file : meta_dir->GetFiles())
+    for (const VirtualFile & file : meta_dir->GetFiles())
     {
         if (file->GetExtension() != "cnmt")
         {
@@ -538,7 +538,7 @@ void RegisteredCache::Refresh()
         return;
     }
 
-    const auto ids = AccumulateFiles();
+    const std::vector<NcaID> ids = AccumulateFiles();
     ProcessFiles(ids);
     AccumulateYuzuMeta();
 }
@@ -559,19 +559,19 @@ bool RegisteredCache::HasEntry(uint64_t title_id, LoaderContentRecordType type) 
 
 VirtualFile RegisteredCache::GetEntryUnparsed(uint64_t title_id, LoaderContentRecordType type) const
 {
-    const auto id = GetNcaIDFromMetadata(title_id, type);
+    const std::optional<NcaID> id = GetNcaIDFromMetadata(title_id, type);
     return id ? GetFileAtID(*id) : nullptr;
 }
 
 std::optional<u32> RegisteredCache::GetEntryVersion(uint64_t title_id) const
 {
-    const auto meta_iter = meta.find(title_id);
+    const std::map<uint64_t, CNMT>::const_iterator meta_iter = meta.find(title_id);
     if (meta_iter != meta.cend())
     {
         return meta_iter->second.GetTitleVersion();
     }
 
-    const auto yuzu_meta_iter = yuzu_meta.find(title_id);
+    const std::map<uint64_t, CNMT>::const_iterator yuzu_meta_iter = yuzu_meta.find(title_id);
     if (yuzu_meta_iter != yuzu_meta.cend())
     {
         return yuzu_meta_iter->second.GetTitleVersion();
@@ -582,7 +582,7 @@ std::optional<u32> RegisteredCache::GetEntryVersion(uint64_t title_id) const
 
 VirtualFile RegisteredCache::GetEntryRaw(uint64_t title_id, LoaderContentRecordType type) const
 {
-    const auto id = GetNcaIDFromMetadata(title_id, type);
+    const std::optional<NcaID> id = GetNcaIDFromMetadata(title_id, type);
     return id ? parser(GetFileAtID(*id), *id) : nullptr;
 }
 
@@ -593,7 +593,7 @@ IFileSysNCA * RegisteredCache::GetEntry(uint64_t title_id, LoaderContentRecordTy
 
 std::unique_ptr<NCA> RegisteredCache::GetEntryNCA(uint64_t title_id, LoaderContentRecordType type) const
 {
-    const auto raw = GetEntryRaw(title_id, type);
+    const VirtualFile raw = GetEntryRaw(title_id, type);
     if (raw == nullptr)
     {
         return nullptr;
@@ -604,15 +604,15 @@ std::unique_ptr<NCA> RegisteredCache::GetEntryNCA(uint64_t title_id, LoaderConte
 template <typename T>
 void RegisteredCache::IterateAllMetadata(std::vector<T> & out, std::function<T(const CNMT &, const ContentRecord &)> proc, std::function<bool(const CNMT &, const ContentRecord &)> filter) const
 {
-    for (const auto & kv : meta)
+    for (const std::pair<const uint64_t, CNMT> & kv : meta)
     {
-        const auto & cnmt = kv.second;
+        const CNMT & cnmt = kv.second;
         if (filter(cnmt, EMPTY_META_CONTENT_RECORD))
         {
             out.push_back(proc(cnmt, EMPTY_META_CONTENT_RECORD));
         }
 
-        for (const auto & rec : cnmt.GetContentRecords())
+        for (const ContentRecord & rec : cnmt.GetContentRecords())
         {
             if (GetFileAtID(rec.nca_id) != nullptr && filter(cnmt, rec))
             {
@@ -620,10 +620,10 @@ void RegisteredCache::IterateAllMetadata(std::vector<T> & out, std::function<T(c
             }
         }
     }
-    for (const auto & kv : yuzu_meta)
+    for (const std::pair<const uint64_t, CNMT> & kv : yuzu_meta)
     {
-        const auto & cnmt = kv.second;
-        for (const auto & rec : cnmt.GetContentRecords())
+        const CNMT & cnmt = kv.second;
+        for (const ContentRecord & rec : cnmt.GetContentRecords())
         {
             if (GetFileAtID(rec.nca_id) != nullptr && filter(cnmt, rec))
             {
@@ -692,7 +692,7 @@ InstallResult RegisteredCache::InstallEntry(const NCA & nca, LoaderTitleType typ
     };
     const OptionalHeader opt_header{0, 0};
     ContentRecord c_rec{{}, {}, {}, GetCRTypeFromNCAType(nca.GetType()), {}};
-    const auto & data = nca.BaseFile()->ReadBytes(0x100000);
+    const std::vector<u8> & data = nca.BaseFile()->ReadBytes(0x100000);
     UNIMPLEMENTED();
     std::memcpy(&c_rec.nca_id, &c_rec.hash, 16);
     const CNMT new_cnmt(header, opt_header, {c_rec}, {});
@@ -735,7 +735,7 @@ bool RegisteredCache::RemoveExistingEntry(uint64_t title_id) const
     bool removed_data = false;
 
     const auto delete_nca = [this](const NcaID & id) {
-        const auto path = GetRelativePathFromNcaID(id, false, true, false);
+        const std::string path = GetRelativePathFromNcaID(id, false, true, false);
 
         const bool isFile = dir->GetFileRelative(path) != nullptr;
         const bool isDir = dir->GetDirectoryRelative(path) != nullptr;
@@ -761,25 +761,25 @@ bool RegisteredCache::RemoveExistingEntry(uint64_t title_id) const
                  GetEntryVersion(title_id).value_or(0), title_id);
 
         // Get all the ncas associated with the current CNMT and delete them
-        const auto meta_old_id =
+        const NcaID meta_old_id =
             GetNcaIDFromMetadata(title_id, LoaderContentRecordType::Meta).value_or(NcaID{});
-        const auto program_id =
+        const NcaID program_id =
             GetNcaIDFromMetadata(title_id, LoaderContentRecordType::Program).value_or(NcaID{});
-        const auto data_id =
+        const NcaID data_id =
             GetNcaIDFromMetadata(title_id, LoaderContentRecordType::Data).value_or(NcaID{});
-        const auto control_id =
+        const NcaID control_id =
             GetNcaIDFromMetadata(title_id, LoaderContentRecordType::Control).value_or(NcaID{});
-        const auto html_id =
+        const NcaID html_id =
             GetNcaIDFromMetadata(title_id, LoaderContentRecordType::HtmlDocument).value_or(NcaID{});
-        const auto legal_id =
+        const NcaID legal_id =
             GetNcaIDFromMetadata(title_id, LoaderContentRecordType::LegalInformation).value_or(NcaID{});
 
-        const auto deleted_meta = delete_nca(meta_old_id);
-        const auto deleted_program = delete_nca(program_id);
-        const auto deleted_data = delete_nca(data_id);
-        const auto deleted_control = delete_nca(control_id);
-        const auto deleted_html = delete_nca(html_id);
-        const auto deleted_legal = delete_nca(legal_id);
+        const bool deleted_meta = delete_nca(meta_old_id);
+        const bool deleted_program = delete_nca(program_id);
+        const bool deleted_data = delete_nca(data_id);
+        const bool deleted_control = delete_nca(control_id);
+        const bool deleted_html = delete_nca(html_id);
+        const bool deleted_legal = delete_nca(legal_id);
 
         removed_data |= (deleted_meta || deleted_program || deleted_data || deleted_control ||
                          deleted_html || deleted_legal);
@@ -788,8 +788,8 @@ bool RegisteredCache::RemoveExistingEntry(uint64_t title_id) const
     // If patch entries for any program exist in yuzu meta, remove them
     for (u8 i = 0; i < 0x10; i++)
     {
-        const auto meta_dir = dir->CreateDirectoryRelative("yuzu_meta");
-        const auto filename = GetCNMTName(LoaderTitleType::Update, title_id + i);
+        const VirtualDir meta_dir = dir->CreateDirectoryRelative("yuzu_meta");
+        const std::string filename = GetCNMTName(LoaderTitleType::Update, title_id + i);
         if (meta_dir->GetFile(filename))
         {
             removed_data |= meta_dir->DeleteFile(filename);
@@ -801,7 +801,7 @@ bool RegisteredCache::RemoveExistingEntry(uint64_t title_id) const
 
 InstallResult RegisteredCache::RawInstallNCA(const NCA & nca, const VfsCopyFunction & copy, bool overwrite_if_exists, std::optional<NcaID> override_id)
 {
-    const auto in = nca.BaseFile();
+    const VirtualFile in = nca.BaseFile();
     UNIMPLEMENTED();
 
     // Calculate NcaID
@@ -815,7 +815,7 @@ InstallResult RegisteredCache::RawInstallNCA(const NCA & nca, const VfsCopyFunct
     }
     else
     {
-        const auto & data = in->ReadBytes(0x100000);
+        const std::vector<u8> & data = in->ReadBytes(0x100000);
         UNIMPLEMENTED();
     }
 
@@ -837,7 +837,7 @@ InstallResult RegisteredCache::RawInstallNCA(const NCA & nca, const VfsCopyFunct
         c_dir->DeleteFile(Common::FS::GetFilename(path));
     }
 
-    auto out = dir->CreateFileRelative(path);
+    VirtualFile out = dir->CreateFileRelative(path);
     if (out == nullptr)
     {
         return InstallResult::ErrorCopyFailed;
@@ -849,24 +849,24 @@ InstallResult RegisteredCache::RawInstallNCA(const NCA & nca, const VfsCopyFunct
 bool RegisteredCache::RawInstallYuzuMeta(const CNMT & cnmt)
 {
     // Reasoning behind this method can be found in the comment for InstallEntry, NCA overload.
-    const auto meta_dir = dir->CreateDirectoryRelative("yuzu_meta");
-    const auto filename = GetCNMTName(cnmt.GetType(), cnmt.GetTitleID());
+    const VirtualDir meta_dir = dir->CreateDirectoryRelative("yuzu_meta");
+    const std::string filename = GetCNMTName(cnmt.GetType(), cnmt.GetTitleID());
     if (meta_dir->GetFile(filename) == nullptr)
     {
-        auto out = meta_dir->CreateFile(filename);
-        const auto buffer = cnmt.Serialize();
+        VirtualFile out = meta_dir->CreateFile(filename);
+        const std::vector<u8> buffer = cnmt.Serialize();
         out->Resize(buffer.size());
         out->WriteBytes(buffer);
     }
     else
     {
-        auto out = meta_dir->GetFile(filename);
+        VirtualFile out = meta_dir->GetFile(filename);
         CNMT old_cnmt(out);
         // Returns true on change
         if (old_cnmt.UnionRecords(cnmt))
         {
             out->Resize(0);
-            const auto buffer = old_cnmt.Serialize();
+            const std::vector<u8> buffer = old_cnmt.Serialize();
             out->Resize(buffer.size());
             out->WriteBytes(buffer);
         }
@@ -893,7 +893,7 @@ void ContentProviderUnion::ClearSlot(ContentProviderUnionSlot slot)
 
 void ContentProviderUnion::Refresh()
 {
-    for (auto & provider : providers)
+    for (std::pair<const ContentProviderUnionSlot, ContentProvider *> & provider : providers)
     {
         if (provider.second == nullptr)
         {
@@ -905,7 +905,7 @@ void ContentProviderUnion::Refresh()
 
 bool ContentProviderUnion::HasEntry(uint64_t title_id, LoaderContentRecordType type) const
 {
-    for (const auto & provider : providers)
+    for (const std::pair<const ContentProviderUnionSlot, ContentProvider *> & provider : providers)
     {
         if (provider.second == nullptr)
             continue;
@@ -919,12 +919,12 @@ bool ContentProviderUnion::HasEntry(uint64_t title_id, LoaderContentRecordType t
 
 std::optional<u32> ContentProviderUnion::GetEntryVersion(uint64_t title_id) const
 {
-    for (const auto & provider : providers)
+    for (const std::pair<const ContentProviderUnionSlot, ContentProvider *> & provider : providers)
     {
         if (provider.second == nullptr)
             continue;
 
-        const auto res = provider.second->GetEntryVersion(title_id);
+        const std::optional<u32> res = provider.second->GetEntryVersion(title_id);
         if (res != std::nullopt)
             return res;
     }
@@ -934,12 +934,12 @@ std::optional<u32> ContentProviderUnion::GetEntryVersion(uint64_t title_id) cons
 
 VirtualFile ContentProviderUnion::GetEntryUnparsed(uint64_t title_id, LoaderContentRecordType type) const
 {
-    for (const auto & provider : providers)
+    for (const std::pair<const ContentProviderUnionSlot, ContentProvider *> & provider : providers)
     {
         if (provider.second == nullptr)
             continue;
 
-        const auto res = provider.second->GetEntryUnparsed(title_id, type);
+        const VirtualFile res = provider.second->GetEntryUnparsed(title_id, type);
         if (res != nullptr)
         {
             return res;
@@ -951,14 +951,14 @@ VirtualFile ContentProviderUnion::GetEntryUnparsed(uint64_t title_id, LoaderCont
 
 VirtualFile ContentProviderUnion::GetEntryRaw(uint64_t title_id, LoaderContentRecordType type) const
 {
-    for (const auto & provider : providers)
+    for (const std::pair<const ContentProviderUnionSlot, ContentProvider *> & provider : providers)
     {
         if (provider.second == nullptr)
         {
             continue;
         }
 
-        const auto res = provider.second->GetEntryRaw(title_id, type);
+        const VirtualFile res = provider.second->GetEntryRaw(title_id, type);
         if (res != nullptr)
         {
             return res;
@@ -970,12 +970,12 @@ VirtualFile ContentProviderUnion::GetEntryRaw(uint64_t title_id, LoaderContentRe
 
 std::unique_ptr<NCA> ContentProviderUnion::GetEntryNCA(uint64_t title_id, LoaderContentRecordType type) const
 {
-    for (const auto & provider : providers)
+    for (const std::pair<const ContentProviderUnionSlot, ContentProvider *> & provider : providers)
     {
         if (provider.second == nullptr)
             continue;
 
-        auto res = provider.second->GetEntryNCA(title_id, type);
+        std::unique_ptr<NCA> res = provider.second->GetEntryNCA(title_id, type);
         if (res != nullptr)
             return res;
     }
@@ -987,12 +987,12 @@ std::vector<ContentProviderEntry> ContentProviderUnion::ListEntriesFilter(std::o
 {
     std::vector<ContentProviderEntry> out;
 
-    for (const auto & provider : providers)
+    for (const std::pair<const ContentProviderUnionSlot, ContentProvider *> & provider : providers)
     {
         if (provider.second == nullptr)
             continue;
 
-        const auto vec = provider.second->ListEntriesFilter(title_type, record_type, title_id);
+        const std::vector<ContentProviderEntry> vec = provider.second->ListEntriesFilter(title_type, record_type, title_id);
         std::copy(vec.begin(), vec.end(), std::back_inserter(out));
     }
 
@@ -1009,7 +1009,7 @@ ContentProviderUnion::ListEntriesFilterOrigin(std::optional<ContentProviderUnion
 {
     std::vector<std::pair<ContentProviderUnionSlot, ContentProviderEntry>> out;
 
-    for (const auto & provider : providers)
+    for (const std::pair<const ContentProviderUnionSlot, ContentProvider *> & provider : providers)
     {
         if (provider.second == nullptr)
             continue;
@@ -1017,7 +1017,7 @@ ContentProviderUnion::ListEntriesFilterOrigin(std::optional<ContentProviderUnion
         if (origin.has_value() && *origin != provider.first)
             continue;
 
-        const auto vec = provider.second->ListEntriesFilter(title_type, record_type, title_id);
+        const std::vector<ContentProviderEntry> vec = provider.second->ListEntriesFilter(title_type, record_type, title_id);
         std::transform(vec.begin(), vec.end(), std::back_inserter(out),
                        [&provider](const ContentProviderEntry & entry) {
                            return std::make_pair(provider.first, entry);
@@ -1031,7 +1031,7 @@ ContentProviderUnion::ListEntriesFilterOrigin(std::optional<ContentProviderUnion
 
 std::optional<ContentProviderUnionSlot> ContentProviderUnion::GetSlotForEntry(uint64_t title_id, LoaderContentRecordType type) const
 {
-    const auto iter =
+    const std::map<ContentProviderUnionSlot, ContentProvider *>::const_iterator iter =
         std::find_if(providers.begin(), providers.end(), [title_id, type](const auto & provider) {
             return provider.second != nullptr && provider.second->HasEntry(title_id, type);
         });
@@ -1125,7 +1125,7 @@ bool ManualContentProvider::HasEntry(uint64_t title_id, LoaderContentRecordType 
 std::optional<u32> ManualContentProvider::GetEntryVersion(uint64_t title_id) const
 {
     std::optional<u32> best;
-    for (const auto & entry : multi_version_entries)
+    for (const ManualUpdateEntry & entry : multi_version_entries)
     {
         if (entry.title_id != title_id)
         {
@@ -1146,7 +1146,7 @@ VirtualFile ManualContentProvider::GetEntryUnparsed(uint64_t title_id, LoaderCon
 
 VirtualFile ManualContentProvider::GetEntryRaw(uint64_t title_id, LoaderContentRecordType type) const
 {
-    const auto iter =
+    const ContentMap::const_iterator iter =
         std::find_if(entries.begin(), entries.end(), [title_id, type](const auto & entry) {
             const auto content_type = std::get<1>(entry.first);
             const auto e_title_id = std::get<2>(entry.first);
@@ -1159,7 +1159,7 @@ VirtualFile ManualContentProvider::GetEntryRaw(uint64_t title_id, LoaderContentR
 
 std::unique_ptr<NCA> ManualContentProvider::GetEntryNCA(uint64_t title_id, LoaderContentRecordType type) const
 {
-    const auto res = GetEntryRaw(title_id, type);
+    const VirtualFile res = GetEntryRaw(title_id, type);
     if (res == nullptr)
         return nullptr;
     return std::make_unique<NCA>(res);
@@ -1171,7 +1171,7 @@ std::vector<ContentProviderEntry> ManualContentProvider::ListEntriesFilter(
 {
     std::vector<ContentProviderEntry> out;
 
-    for (const auto & entry : entries)
+    for (const std::pair<const std::tuple<LoaderTitleType, LoaderContentRecordType, uint64_t>, VirtualFile> & entry : entries)
     {
         const auto [e_title_type, e_content_type, e_title_id] = entry.first;
         if ((title_type == std::nullopt || e_title_type == *title_type) &&
@@ -1190,7 +1190,7 @@ std::vector<ContentProviderEntry> ManualContentProvider::ListEntriesFilter(
 std::vector<ManualUpdateEntry> ManualContentProvider::ListUpdateVersions(uint64_t title_id) const
 {
     std::vector<ManualUpdateEntry> out;
-    for (const auto & entry : multi_version_entries)
+    for (const ManualUpdateEntry & entry : multi_version_entries)
     {
         if (entry.title_id == title_id)
         {
@@ -1212,7 +1212,7 @@ VirtualFile ManualContentProvider::GetEntryForVersion(uint64_t title_id, LoaderC
         return nullptr;
     }
 
-    for (const auto & entry : multi_version_entries)
+    for (const ManualUpdateEntry & entry : multi_version_entries)
     {
         if (entry.title_id == title_id && entry.version == version)
         {

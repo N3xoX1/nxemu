@@ -25,8 +25,8 @@ VirtualDir LayeredVfsDirectory::MakeLayeredDirectory(std::vector<VirtualDir> dir
 }
 
 VirtualFile LayeredVfsDirectory::GetFileRelative(std::string_view path) const {
-    for (const auto& layer : dirs) {
-        const auto file = layer->GetFileRelative(path);
+    for (const VirtualDir& layer : dirs) {
+        const VirtualFile file = layer->GetFileRelative(path);
         if (file != nullptr)
             return file;
     }
@@ -36,8 +36,8 @@ VirtualFile LayeredVfsDirectory::GetFileRelative(std::string_view path) const {
 
 VirtualDir LayeredVfsDirectory::GetDirectoryRelative(std::string_view path) const {
     std::vector<VirtualDir> out;
-    for (const auto& layer : dirs) {
-        auto dir = layer->GetDirectoryRelative(path);
+    for (const VirtualDir& layer : dirs) {
+        VirtualDir dir = layer->GetDirectoryRelative(path);
         if (dir != nullptr) {
             out.emplace_back(std::move(dir));
         }
@@ -62,8 +62,8 @@ std::vector<VirtualFile> LayeredVfsDirectory::GetFiles() const {
     std::vector<VirtualFile> out;
     std::unordered_set<std::string> out_names;
 
-    for (const auto& layer : dirs) {
-        for (auto& file : layer->GetFiles()) {
+    for (const VirtualDir& layer : dirs) {
+        for (VirtualFile& file : layer->GetFiles()) {
             const auto [it, is_new] = out_names.emplace(file->GetName());
             if (is_new) {
                 out.emplace_back(std::move(file));
@@ -78,14 +78,14 @@ std::vector<VirtualDir> LayeredVfsDirectory::GetSubdirectories() const {
     std::vector<VirtualDir> out;
     std::unordered_set<std::string> out_names;
 
-    for (const auto& layer : dirs) {
-        for (const auto& sd : layer->GetSubdirectories()) {
+    for (const VirtualDir& layer : dirs) {
+        for (const VirtualDir& sd : layer->GetSubdirectories()) {
             out_names.emplace(sd->GetName());
         }
     }
 
     out.reserve(out_names.size());
-    for (const auto& subdir : out_names) {
+    for (const std::string& subdir : out_names) {
         out.emplace_back(GetSubdirectory(subdir));
     }
 

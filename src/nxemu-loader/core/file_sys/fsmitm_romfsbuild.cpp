@@ -111,9 +111,9 @@ static uint64_t romfs_get_hash_table_count(uint64_t num_entries) {
 
 void RomFSBuildContext::VisitDirectory(VirtualDir romfs_dir, VirtualDir ext_dir,
                                        std::shared_ptr<RomFSBuildDirectoryContext> parent) {
-    for (auto& child_romfs_file : romfs_dir->GetFiles()) {
-        const auto name = child_romfs_file->GetName();
-        const auto child = std::make_shared<RomFSBuildFileContext>();
+    for (VirtualFile& child_romfs_file : romfs_dir->GetFiles()) {
+        const std::string name = child_romfs_file->GetName();
+        const std::shared_ptr<RomFSBuildFileContext> child = std::make_shared<RomFSBuildFileContext>();
         // Set child's path.
         child->cur_path_ofs = parent->path_len + 1;
         child->path_len = child->cur_path_ofs + static_cast<u32>(name.size());
@@ -129,8 +129,8 @@ void RomFSBuildContext::VisitDirectory(VirtualDir romfs_dir, VirtualDir ext_dir,
         child->source = std::move(child_romfs_file);
 
         if (ext_dir != nullptr) {
-            if (const auto ips = ext_dir->GetFile(name + ".ips")) {
-                if (auto patched = PatchIPS(child->source, ips)) {
+            if (const VirtualFile ips = ext_dir->GetFile(name + ".ips")) {
+                if (VirtualFile patched = PatchIPS(child->source, ips)) {
                     child->source = std::move(patched);
                 }
             }
@@ -141,9 +141,9 @@ void RomFSBuildContext::VisitDirectory(VirtualDir romfs_dir, VirtualDir ext_dir,
         AddFile(parent, std::move(child));
     }
 
-    for (auto& child_romfs_dir : romfs_dir->GetSubdirectories()) {
-        const auto name = child_romfs_dir->GetName();
-        const auto child = std::make_shared<RomFSBuildDirectoryContext>();
+    for (VirtualDir& child_romfs_dir : romfs_dir->GetSubdirectories()) {
+        const std::string name = child_romfs_dir->GetName();
+        const std::shared_ptr<RomFSBuildDirectoryContext> child = std::make_shared<RomFSBuildDirectoryContext>();
         // Set child's path.
         child->cur_path_ofs = parent->path_len + 1;
         child->path_len = child->cur_path_ofs + static_cast<u32>(name.size());
@@ -160,7 +160,7 @@ void RomFSBuildContext::VisitDirectory(VirtualDir romfs_dir, VirtualDir ext_dir,
             continue;
         }
 
-        auto child_ext_dir = ext_dir != nullptr ? ext_dir->GetSubdirectory(name) : nullptr;
+        VirtualDir child_ext_dir = ext_dir != nullptr ? ext_dir->GetSubdirectory(name) : nullptr;
         this->VisitDirectory(child_romfs_dir, child_ext_dir, child);
     }
 }
@@ -237,7 +237,7 @@ std::vector<std::pair<uint64_t, VirtualFile>> RomFSBuildContext::Build() {
 
     // Determine file offsets.
     u32 entry_offset = 0;
-    for (const auto& cur_file : files) {
+    for (const std::shared_ptr<RomFSBuildFileContext>& cur_file : files) {
         file_partition_size = Common::AlignUp(file_partition_size, 16);
         cur_file->offset = file_partition_size;
         file_partition_size += cur_file->size;
@@ -247,23 +247,23 @@ std::vector<std::pair<uint64_t, VirtualFile>> RomFSBuildContext::Build() {
                              Common::AlignUp(cur_file->path_len - cur_file->cur_path_ofs, 4));
     }
     // Link nodes without extending their lifetime beyond this build.
-    for (auto it = files.rbegin(); it != files.rend(); ++it) {
-        auto& cur_file = *it;
+    for (std::vector<std::shared_ptr<RomFSBuildFileContext>>::reverse_iterator it = files.rbegin(); it != files.rend(); ++it) {
+        std::shared_ptr<RomFSBuildFileContext>& cur_file = *it;
         cur_file->sibling = cur_file->parent->file;
         cur_file->parent->file = cur_file.get();
     }
 
     // Determine directory offsets.
     entry_offset = 0;
-    for (const auto& cur_dir : directories) {
+    for (const std::shared_ptr<RomFSBuildDirectoryContext>& cur_dir : directories) {
         cur_dir->entry_offset = entry_offset;
         entry_offset +=
             static_cast<u32>(sizeof(RomFSDirectoryEntry) +
                              Common::AlignUp(cur_dir->path_len - cur_dir->cur_path_ofs, 4));
     }
     // Link nodes without extending their lifetime beyond this build.
-    for (auto it = directories.rbegin(); (*it) != root; ++it) {
-        auto& cur_dir = *it;
+    for (std::vector<std::shared_ptr<RomFSBuildDirectoryContext>>::reverse_iterator it = directories.rbegin(); (*it) != root; ++it) {
+        std::shared_ptr<RomFSBuildDirectoryContext>& cur_dir = *it;
         cur_dir->sibling = cur_dir->parent->child;
         cur_dir->parent->child = cur_dir.get();
     }
@@ -289,7 +289,7 @@ std::vector<std::pair<uint64_t, VirtualFile>> RomFSBuildContext::Build() {
     out.emplace_back(0, std::make_shared<VectorVfsFile>(std::move(header_data)));
 
     // Populate file tables.
-    for (const auto& cur_file : files) {
+    for (const std::shared_ptr<RomFSBuildFileContext>& cur_file : files) {
         RomFSFileEntry cur_entry{};
 
         cur_entry.parent = cur_file->parent->entry_offset;
@@ -298,8 +298,8 @@ std::vector<std::pair<uint64_t, VirtualFile>> RomFSBuildContext::Build() {
         cur_entry.offset = cur_file->offset;
         cur_entry.size = cur_file->size;
 
-        const auto name_size = cur_file->path_len - cur_file->cur_path_ofs;
-        const auto hash = romfs_calc_path_hash(cur_file->parent->entry_offset, cur_file->path,
+        const u32 name_size = cur_file->path_len - cur_file->cur_path_ofs;
+        const u32 hash = romfs_calc_path_hash(cur_file->parent->entry_offset, cur_file->path,
                                                cur_file->cur_path_ofs, name_size);
         cur_entry.hash = file_hash_table[hash % file_hash_table_entry_count];
         file_hash_table[hash % file_hash_table_entry_count] = cur_file->entry_offset;
@@ -315,7 +315,7 @@ std::vector<std::pair<uint64_t, VirtualFile>> RomFSBuildContext::Build() {
     }
 
     // Populate dir tables.
-    for (const auto& cur_dir : directories) {
+    for (const std::shared_ptr<RomFSBuildDirectoryContext>& cur_dir : directories) {
         RomFSDirectoryEntry cur_entry{};
 
         cur_entry.parent = cur_dir == root ? 0 : cur_dir->parent->entry_offset;
@@ -325,8 +325,8 @@ std::vector<std::pair<uint64_t, VirtualFile>> RomFSBuildContext::Build() {
             cur_dir->child == nullptr ? ROMFS_ENTRY_EMPTY : cur_dir->child->entry_offset;
         cur_entry.file = cur_dir->file == nullptr ? ROMFS_ENTRY_EMPTY : cur_dir->file->entry_offset;
 
-        const auto name_size = cur_dir->path_len - cur_dir->cur_path_ofs;
-        const auto hash = romfs_calc_path_hash(cur_dir == root ? 0 : cur_dir->parent->entry_offset,
+        const u32 name_size = cur_dir->path_len - cur_dir->cur_path_ofs;
+        const u32 hash = romfs_calc_path_hash(cur_dir == root ? 0 : cur_dir->parent->entry_offset,
                                                cur_dir->path, cur_dir->cur_path_ofs, name_size);
         cur_entry.hash = dir_hash_table[hash % dir_hash_table_entry_count];
         dir_hash_table[hash % dir_hash_table_entry_count] = cur_dir->entry_offset;

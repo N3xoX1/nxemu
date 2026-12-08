@@ -71,7 +71,7 @@ VirtualFile SynthesizeSystemArchive(const uint64_t title_id) {
         return nullptr;
     }
 
-    const auto& desc = SYSTEM_ARCHIVES[title_id - SYSTEM_ARCHIVE_BASE_TITLE_ID];
+    const SystemArchiveDescriptor& desc = SYSTEM_ARCHIVES[title_id - SYSTEM_ARCHIVE_BASE_TITLE_ID];
 
     LOG_INFO(Service_FS, "Synthesizing system archive '{}' (0x{:016X}).", desc.name, desc.title_id);
 
@@ -79,13 +79,13 @@ VirtualFile SynthesizeSystemArchive(const uint64_t title_id) {
         return nullptr;
     }
 
-    const auto dir = desc.supplier();
+    const VirtualDir dir = desc.supplier();
 
     if (dir == nullptr) {
         return nullptr;
     }
 
-    const auto romfs = CreateRomFS(dir);
+    const VirtualFile romfs = CreateRomFS(dir);
 
     if (romfs == nullptr) {
         return nullptr;

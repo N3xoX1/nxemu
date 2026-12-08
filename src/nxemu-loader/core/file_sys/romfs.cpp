@@ -95,7 +95,7 @@ std::pair<FileEntry, std::string> GetFileEntry(const RomFSTraversalContext& ctx,
 void ProcessFile(const RomFSTraversalContext& ctx, u32 this_file_offset,
                  std::shared_ptr<VectorVfsDirectory>& parent) {
     while (this_file_offset != ROMFS_ENTRY_EMPTY) {
-        auto entry = GetFileEntry(ctx, this_file_offset);
+        std::pair<FileEntry, std::string> entry = GetFileEntry(ctx, this_file_offset);
 
         parent->AddFile(std::make_shared<OffsetVfsFile>(ctx.file, entry.first.size,
                                                         entry.first.offset + ctx.header.data_offset,
@@ -108,8 +108,8 @@ void ProcessFile(const RomFSTraversalContext& ctx, u32 this_file_offset,
 void ProcessDirectory(const RomFSTraversalContext& ctx, u32 this_dir_offset,
                       std::shared_ptr<VectorVfsDirectory>& parent) {
     while (this_dir_offset != ROMFS_ENTRY_EMPTY) {
-        auto entry = GetDirectoryEntry(ctx, this_dir_offset);
-        auto current = std::make_shared<VectorVfsDirectory>(
+        std::pair<DirectoryEntry, std::string> entry = GetDirectoryEntry(ctx, this_dir_offset);
+        std::shared_ptr<VectorVfsDirectory> current = std::make_shared<VectorVfsDirectory>(
             std::vector<VirtualFile>{}, std::vector<VirtualDir>{}, entry.second);
 
         if (entry.first.child_file != ROMFS_ENTRY_EMPTY) {
@@ -127,7 +127,7 @@ void ProcessDirectory(const RomFSTraversalContext& ctx, u32 this_dir_offset,
 } // Anonymous namespace
 
 VirtualDir ExtractRomFS(VirtualFile file) {
-    auto root_container = std::make_shared<VectorVfsDirectory>();
+    std::shared_ptr<VectorVfsDirectory> root_container = std::make_shared<VectorVfsDirectory>();
     if (!file) {
         return root_container;
     }
@@ -149,7 +149,7 @@ VirtualDir ExtractRomFS(VirtualFile file) {
 
     ProcessDirectory(ctx, 0, root_container);
 
-    if (auto root = root_container->GetSubdirectory(""); root) {
+    if (VirtualDir root = root_container->GetSubdirectory(""); root) {
         return root;
     }
 

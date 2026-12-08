@@ -192,7 +192,7 @@ bool VirtualDirectoryImpl::RenameDirectory(const char * old_path, const char * n
         return false;
     }
 
-    const auto source = m_directory->GetDirectoryRelative(old_path);
+    const FileSys::VirtualDir source = m_directory->GetDirectoryRelative(old_path);
     if (!source || m_directory->GetDirectoryRelative(new_path))
     {
         return false;
@@ -213,7 +213,7 @@ bool VirtualDirectoryImpl::GetFileTimeStamp(VirtualFileTimeStampRaw * out, const
         return false;
     }
 
-    const auto timestamp = m_directory->GetFileTimeStamp(path);
+    const FileSys::FileTimeStampRaw timestamp = m_directory->GetFileTimeStamp(path);
     *out = {
         .created = timestamp.created,
         .modified = timestamp.modified,

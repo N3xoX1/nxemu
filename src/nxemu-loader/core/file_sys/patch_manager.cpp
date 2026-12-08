@@ -149,8 +149,8 @@ VirtualDir FindSubdirectoryCaseless(const VirtualDir dir, std::string_view name)
 #ifdef _WIN32
     return dir->GetSubdirectory(name);
 #else
-    const auto subdirs = dir->GetSubdirectories();
-    for (const auto & subdir : subdirs)
+    const std::vector<VirtualDir> subdirs = dir->GetSubdirectories();
+    for (const VirtualDir & subdir : subdirs)
     {
         std::string dir_name = Common::ToLower(subdir->GetName());
         if (dir_name == name)
@@ -399,13 +399,13 @@ PatchManager::UpdateSelection PatchManager::SelectUpdate(
     {
         return {};
     }
-    const auto update_tid = GetUpdateTitleID(title_id);
-    if (const auto* manual = content_provider.GetManualContentProvider())
+    const uint64_t update_tid = GetUpdateTitleID(title_id);
+    if (const ManualContentProvider* manual = content_provider.GetManualContentProvider())
     {
-        const auto versions = manual->ListUpdateVersions(update_tid);
+        const std::vector<ManualUpdateEntry> versions = manual->ListUpdateVersions(update_tid);
         if (!versions.empty())
         {
-            for (const auto& entry : versions)
+            for (const ManualUpdateEntry& entry : versions)
             {
                 if (!IsVersionedUpdateDisabled(disabled, entry.version))
                 {
@@ -415,9 +415,9 @@ PatchManager::UpdateSelection PatchManager::SelectUpdate(
             return {};
         }
     }
-    if (auto file = content_provider.GetEntryRaw(update_tid, type))
+    if (VirtualFile file = content_provider.GetEntryRaw(update_tid, type))
     {
-        const auto version = content_provider.GetEntryVersion(update_tid).value_or(0);
+        const u32 version = content_provider.GetEntryVersion(update_tid).value_or(0);
         return IsVersionedUpdateDisabled(disabled, version) ? UpdateSelection{} :
             UpdateSelection{std::move(file), version, true};
     }
@@ -434,8 +434,8 @@ VirtualDir PatchManager::PatchExeFS(VirtualDir exefs, bool apply_update,
 {
     LOG_INFO(Loader, "Patching ExeFS for title_id={:016X}", title_id);
 
-    const auto disabled = GetDisabledAddOns(title_id, fs_controller);
-    const auto selected = SelectUpdate(LoaderContentRecordType::Program, apply_update,
+    const std::vector<std::string> disabled = GetDisabledAddOns(title_id, fs_controller);
+    const PatchManager::UpdateSelection selected = SelectUpdate(LoaderContentRecordType::Program, apply_update,
                                        std::move(packed_update_raw), packed_update_version, disabled);
     if (selected.selected && selected.file == nullptr)
     {
@@ -453,7 +453,7 @@ VirtualDir PatchManager::PatchExeFS(VirtualDir exefs, bool apply_update,
             return nullptr;
         }
 
-        const auto update_exefs = update.GetExeFS();
+        const VirtualDir update_exefs = update.GetExeFS();
         if (update_exefs == nullptr)
         {
             if (update.HasExeFSSection())
@@ -529,27 +529,27 @@ VirtualDir PatchManager::PatchExeFS(VirtualDir exefs, bool apply_update,
 std::vector<VirtualFile> PatchManager::CollectPatches(const std::vector<VirtualDir> & patch_dirs, const std::string & build_id) const
 {
     const std::vector<std::string> disabled = GetDisabledAddOns(title_id, fs_controller);
-    const auto nso_build_id = fmt::format("{:0<64}", build_id);
+    const std::string nso_build_id = fmt::format("{:0<64}", build_id);
 
     std::vector<VirtualFile> out;
     out.reserve(patch_dirs.size());
-    for (const auto & subdir : patch_dirs)
+    for (const VirtualDir & subdir : patch_dirs)
     {
         if (std::find(disabled.cbegin(), disabled.cend(), subdir->GetName()) != disabled.cend())
         {
             continue;
         }
 
-        auto exefs_dir = FindSubdirectoryCaseless(subdir, "exefs");
+        VirtualDir exefs_dir = FindSubdirectoryCaseless(subdir, "exefs");
         if (exefs_dir != nullptr)
         {
-            for (const auto & file : exefs_dir->GetFiles())
+            for (const VirtualFile & file : exefs_dir->GetFiles())
             {
                 if (file->GetExtension() == "ips")
                 {
-                    auto name = file->GetName();
+                    std::string name = file->GetName();
 
-                    const auto this_build_id = fmt::format("{:0<64}", name.substr(0, name.find('.')));
+                    const std::string this_build_id = fmt::format("{:0<64}", name.substr(0, name.find('.')));
                     if (nso_build_id == this_build_id)
                     {
                         out.push_back(file);
@@ -562,7 +562,7 @@ std::vector<VirtualFile> PatchManager::CollectPatches(const std::vector<VirtualD
                     {
                         continue;
                     }
-                    const auto this_build_id = Common::HexToString(compiler.GetBuildID());
+                    const std::string this_build_id = Common::HexToString(compiler.GetBuildID());
                     if (nso_build_id == this_build_id)
                     {
                         out.push_back(file);
@@ -647,8 +647,8 @@ std::vector<u8> PatchManager::PatchNSO(const std::vector<u8> & nso, const std::s
 
 bool PatchManager::HasNSOPatch(const BuildID & build_id_, std::string_view name) const
 {
-    const auto build_id_raw = Common::HexToString(build_id_);
-    const auto build_id = build_id_raw.substr(0, build_id_raw.find_last_not_of('0') + 1);
+    const std::string build_id_raw = Common::HexToString(build_id_);
+    const std::string build_id = build_id_raw.substr(0, build_id_raw.find_last_not_of('0') + 1);
 
     LOG_INFO(Loader, "Querying NSO patch existence for build_id={}, name={}", build_id, name);
 
@@ -777,20 +777,20 @@ static void ApplyLayeredFS(VirtualFile & romfs, uint64_t title_id, LoaderContent
     std::vector<VirtualDir> layers_ext;
     layers.reserve(patch_dirs.size() + 1);
     layers_ext.reserve(patch_dirs.size() + 1);
-    for (const auto & subdir : patch_dirs)
+    for (const VirtualDir & subdir : patch_dirs)
     {
         if (std::find(disabled.cbegin(), disabled.cend(), subdir->GetName()) != disabled.cend())
         {
             continue;
         }
 
-        auto romfs_dir = FindSubdirectoryCaseless(subdir, "romfs");
+        VirtualDir romfs_dir = FindSubdirectoryCaseless(subdir, "romfs");
         if (romfs_dir != nullptr)
         {
             layers.emplace_back(std::make_shared<CachedVfsDirectory>(std::move(romfs_dir)));
         }
 
-        auto ext_dir = FindSubdirectoryCaseless(subdir, "romfs_ext");
+        VirtualDir ext_dir = FindSubdirectoryCaseless(subdir, "romfs_ext");
         if (ext_dir != nullptr)
         {
             layers_ext.emplace_back(std::make_shared<CachedVfsDirectory>(std::move(ext_dir)));
@@ -798,7 +798,7 @@ static void ApplyLayeredFS(VirtualFile & romfs, uint64_t title_id, LoaderContent
 
         if (type == LoaderContentRecordType::HtmlDocument)
         {
-            auto manual_dir = FindSubdirectoryCaseless(subdir, "manual_html");
+            VirtualDir manual_dir = FindSubdirectoryCaseless(subdir, "manual_html");
             if (manual_dir != nullptr)
             {
                 layers.emplace_back(std::make_shared<CachedVfsDirectory>(std::move(manual_dir)));
@@ -812,7 +812,7 @@ static void ApplyLayeredFS(VirtualFile & romfs, uint64_t title_id, LoaderContent
         return;
     }
 
-    auto extracted = ExtractRomFS(romfs);
+    VirtualDir extracted = ExtractRomFS(romfs);
     if (extracted == nullptr)
     {
         return;
@@ -820,15 +820,15 @@ static void ApplyLayeredFS(VirtualFile & romfs, uint64_t title_id, LoaderContent
 
     layers.emplace_back(std::move(extracted));
 
-    auto layered = LayeredVfsDirectory::MakeLayeredDirectory(std::move(layers));
+    VirtualDir layered = LayeredVfsDirectory::MakeLayeredDirectory(std::move(layers));
     if (layered == nullptr)
     {
         return;
     }
 
-    auto layered_ext = LayeredVfsDirectory::MakeLayeredDirectory(std::move(layers_ext));
+    VirtualDir layered_ext = LayeredVfsDirectory::MakeLayeredDirectory(std::move(layers_ext));
 
-    auto packed = CreateRomFS(std::move(layered), std::move(layered_ext));
+    VirtualFile packed = CreateRomFS(std::move(layered), std::move(layered_ext));
     if (packed == nullptr)
     {
         return;
@@ -840,7 +840,7 @@ static void ApplyLayeredFS(VirtualFile & romfs, uint64_t title_id, LoaderContent
 
 VirtualFile PatchManager::PatchRomFS(const NCA * base_nca, VirtualFile base_romfs, LoaderContentRecordType type, VirtualFile packed_update_raw, bool apply_layeredfs, bool apply_update, u32 packed_update_version) const
 {
-    const auto log_string = fmt::format("Patching RomFS for title_id={:016X}, type={:02X}", title_id, static_cast<u8>(type));
+    const std::string log_string = fmt::format("Patching RomFS for title_id={:016X}, type={:02X}", title_id, static_cast<u8>(type));
     if (type == LoaderContentRecordType::Program || type == LoaderContentRecordType::Data)
     {
         LOG_INFO(Loader, "{}", log_string);
@@ -852,8 +852,8 @@ VirtualFile PatchManager::PatchRomFS(const NCA * base_nca, VirtualFile base_romf
 
     VirtualFile romfs = base_romfs;
 
-    const auto disabled = GetDisabledAddOns(title_id, fs_controller);
-    const auto selected = SelectUpdate(type, apply_update, std::move(packed_update_raw),
+    const std::vector<std::string> disabled = GetDisabledAddOns(title_id, fs_controller);
+    const PatchManager::UpdateSelection selected = SelectUpdate(type, apply_update, std::move(packed_update_raw),
                                        packed_update_version, disabled);
     if (selected.file != nullptr && base_nca != nullptr)
     {
@@ -892,14 +892,14 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
     std::vector<Patch> out;
 
     // Game Updates
-    const auto update_tid = GetUpdateTitleID(title_id);
+    const uint64_t update_tid = GetUpdateTitleID(title_id);
     const std::vector<std::string> disabled = GetDisabledAddOns(title_id, fs_controller);
     const ManualContentProvider * manual_provider = content_provider.GetManualContentProvider();
 
     std::vector<Patch> update_patches;
     if (manual_provider != nullptr)
     {
-        for (const auto & update_entry : manual_provider->ListUpdateVersions(update_tid))
+        for (const ManualUpdateEntry & update_entry : manual_provider->ListUpdateVersions(update_tid))
         {
             update_patches.push_back({.enabled = !IsVersionedUpdateDisabled(disabled, update_entry.version),
                                       .name = "Update",
@@ -914,7 +914,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
     if (update_patches.size() > 1)
     {
         bool found_enabled = false;
-        for (auto & patch : update_patches)
+        for (Patch & patch : update_patches)
         {
             if (!patch.enabled)
             {
@@ -933,7 +933,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
 
     if (!update_patches.empty())
     {
-        for (auto & patch : update_patches)
+        for (Patch & patch : update_patches)
         {
             out.push_back(std::move(patch));
         }
@@ -941,8 +941,8 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
     else
     {
         PatchManager update{update_tid, fs_controller, content_provider};
-        const auto metadata = update.GetControlMetadata();
-        const auto & nacp = metadata.first;
+        const PatchManager::Metadata metadata = update.GetControlMetadata();
+        const std::unique_ptr<NACP> & nacp = metadata.first;
 
         const bool update_disabled = std::find(disabled.cbegin(), disabled.cend(), "Update") != disabled.cend();
         Patch update_patch = {.enabled = !update_disabled,
@@ -959,7 +959,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
         }
         else if (content_provider.HasEntry(update_tid, LoaderContentRecordType::Program))
         {
-            const auto meta_ver = content_provider.GetEntryVersion(update_tid);
+            const std::optional<u32> meta_ver = content_provider.GetEntryVersion(update_tid);
             if (meta_ver.value_or(0) == 0)
             {
                 out.push_back(update_patch);
@@ -984,7 +984,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
         std::string types;
         bool replaces_romfs = false;
 
-        const auto exefs_dir = FindSubdirectoryCaseless(mod, "exefs");
+        const VirtualDir exefs_dir = FindSubdirectoryCaseless(mod, "exefs");
         if (IsDirValidAndNonEmpty(exefs_dir))
         {
             bool ips = false;
@@ -993,7 +993,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
             std::string patch_set_versions;
             bool layeredfs = false;
 
-            for (const auto & file : exefs_dir->GetFiles())
+            for (const VirtualFile & file : exefs_dir->GetFiles())
             {
                 if (file->GetExtension() == "ips")
                 {
@@ -1064,7 +1064,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
     }
 
     // SDMC mod directory (RomFS LayeredFS)
-    const auto sdmc_mod_dir = fs_controller.GetSDMCModificationLoadRoot(title_id);
+    const VirtualDir sdmc_mod_dir = fs_controller.GetSDMCModificationLoadRoot(title_id);
     if (sdmc_mod_dir != nullptr)
     {
         std::string types;
@@ -1095,12 +1095,12 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
     }
 
     // DLC
-    const auto dlc_entries = content_provider.ListEntriesFilter(LoaderTitleType::AOC, LoaderContentRecordType::Data);
+    const std::vector<ContentProviderEntry> dlc_entries = content_provider.ListEntriesFilter(LoaderTitleType::AOC, LoaderContentRecordType::Data);
     std::vector<ContentProviderEntry> dlc_match;
     dlc_match.reserve(dlc_entries.size());
     std::copy_if(dlc_entries.begin(), dlc_entries.end(), std::back_inserter(dlc_match),
                  [this](const ContentProviderEntry & entry) {
-                     const auto nca = content_provider.GetEntryNCA(entry);
+                     const std::unique_ptr<NCA> nca = content_provider.GetEntryNCA(entry);
                      return GetBaseTitleID(entry.titleID) == title_id && nca != nullptr &&
                             nca->GetStatus() == LoaderResultStatus::Success;
                  });
@@ -1134,7 +1134,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const
 
 std::optional<u32> PatchManager::GetGameVersion() const
 {
-    const auto update_tid = GetUpdateTitleID(title_id);
+    const uint64_t update_tid = GetUpdateTitleID(title_id);
     if (content_provider.HasEntry(update_tid, LoaderContentRecordType::Program))
     {
         return content_provider.GetEntryVersion(update_tid);
@@ -1145,12 +1145,12 @@ std::optional<u32> PatchManager::GetGameVersion() const
 
 PatchManager::Metadata PatchManager::GetControlMetadata() const
 {
-    const auto raw = content_provider.GetEntryRaw(title_id, LoaderContentRecordType::Control);
+    const VirtualFile raw = content_provider.GetEntryRaw(title_id, LoaderContentRecordType::Control);
     if (raw == nullptr)
     {
         return {};
     }
-    const auto base_control_nca = std::make_unique<NCA>(raw);
+    const std::unique_ptr<NCA> base_control_nca = std::make_unique<NCA>(raw);
     if (base_control_nca == nullptr)
     {
         return {};
@@ -1160,14 +1160,14 @@ PatchManager::Metadata PatchManager::GetControlMetadata() const
 
 PatchManager::Metadata PatchManager::ParseControlNCA(const NCA & nca) const
 {
-    const auto base_romfs = nca.RomFS();
+    const VirtualFile base_romfs = nca.RomFS();
     if (base_romfs == nullptr)
     {
         return {};
     }
 
-    const auto patched = PatchRomFS(&nca, base_romfs, LoaderContentRecordType::Control);
-    auto metadata = ParseControlRomFS(patched);
+    const VirtualFile patched = PatchRomFS(&nca, base_romfs, LoaderContentRecordType::Control);
+    PatchManager::Metadata metadata = ParseControlRomFS(patched);
     if (!metadata.first && patched != base_romfs)
     {
         LOG_WARNING(Loader, "Invalid updated control metadata for {:016X}; using base metadata", title_id);
@@ -1179,21 +1179,21 @@ PatchManager::Metadata PatchManager::ParseControlNCA(const NCA & nca) const
 std::array<const char *, 16> GetApplicationLanguagePriorityNames()
 {
     // Get language code from settings
-    const auto language_code = Service::Set::GetLanguageCodeFromIndex((uint32_t)loaderSettings.languageIndex);
+    const Service::Set::LanguageCode language_code = Service::Set::GetLanguageCodeFromIndex((uint32_t)loaderSettings.languageIndex);
 
     // Convert to application language and get priority list
-    const auto application_language = Service::NS::ConvertToApplicationLanguage(language_code).value_or(Service::NS::ApplicationLanguage::AmericanEnglish);
-    const auto language_priority_list = Service::NS::GetApplicationLanguagePriorityList(application_language);
+    const Service::NS::ApplicationLanguage application_language = Service::NS::ConvertToApplicationLanguage(language_code).value_or(Service::NS::ApplicationLanguage::AmericanEnglish);
+    const Service::NS::ApplicationLanguagePriorityList* const language_priority_list = Service::NS::GetApplicationLanguagePriorityList(application_language);
 
     // Convert to language names
-    auto priority_language_names = FileSys::LANGUAGE_NAMES; // Copy
+    std::array<const char *, 16> priority_language_names = FileSys::LANGUAGE_NAMES;
     if (language_priority_list)
     {
         for (size_t i = 0; i < priority_language_names.size(); ++i)
         {
             // Relies on FileSys::LANGUAGE_NAMES being in the same order as
             // Service::NS::ApplicationLanguage
-            const auto language_index = static_cast<u8>(language_priority_list->at(i));
+            const u8 language_index = static_cast<u8>(language_priority_list->at(i));
 
             if (language_index < FileSys::LANGUAGE_NAMES.size())
             {
@@ -1216,30 +1216,30 @@ PatchManager::Metadata ParseControlRomFS(VirtualFile romfs)
         return {};
     }
 
-    const auto extracted = ExtractRomFS(romfs);
+    const VirtualDir extracted = ExtractRomFS(romfs);
     if (extracted == nullptr)
     {
         return {};
     }
 
-    auto nacp_file = extracted->GetFile("control.nacp");
+    VirtualFile nacp_file = extracted->GetFile("control.nacp");
     if (nacp_file == nullptr)
     {
         nacp_file = extracted->GetFile("Control.nacp");
     }
 
-    auto nacp = nacp_file == nullptr ? nullptr : std::make_unique<NACP>(nacp_file);
+    std::unique_ptr<NACP> nacp = nacp_file == nullptr ? nullptr : std::make_unique<NACP>(nacp_file);
     if (nacp && !nacp->IsValid())
     {
         LOG_ERROR(Loader, "Invalid control.nacp: truncated file, unterminated string or invalid UTF-8");
         return {};
     }
 
-    const auto priority_language_names = GetApplicationLanguagePriorityNames();
+    const std::array<const char *, 16> priority_language_names = GetApplicationLanguagePriorityNames();
 
     // Get first matching icon
     VirtualFile icon_file;
-    for (const auto & language : priority_language_names)
+    for (const char * const & language : priority_language_names)
     {
         icon_file = extracted->GetFile(std::string("icon_").append(language).append(".dat"));
         if (icon_file != nullptr)

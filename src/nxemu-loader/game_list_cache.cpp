@@ -124,7 +124,7 @@ uint64_t LooseSidecarFingerprint(const std::filesystem::path & main_path)
             dir, std::filesystem::directory_options::skip_permission_denied, ec};
         for (const std::filesystem::directory_iterator end; !ec && it != end; it.increment(ec))
         {
-            const auto & entry = *it;
+            const std::filesystem::directory_entry & entry = *it;
             const std::string name = Common::FS::PathToUTF8String(entry.path().filename());
             const std::string ext = GetLowerExtension(name);
             const bool metadata = name == "main.npdm" || ext == "nacp" ||
@@ -139,12 +139,12 @@ uint64_t LooseSidecarFingerprint(const std::filesystem::path & main_path)
             {
                 continue;
             }
-            const auto size = entry.file_size(stat_error);
+            const uintmax_t size = entry.file_size(stat_error);
             if (stat_error)
             {
                 continue;
             }
-            const auto modified = entry.last_write_time(stat_error);
+            const std::filesystem::file_time_type modified = entry.last_write_time(stat_error);
             if (stat_error)
             {
                 continue;
@@ -155,7 +155,7 @@ uint64_t LooseSidecarFingerprint(const std::filesystem::path & main_path)
         // directory_iterator order is unspecified. A stable fingerprint avoids
         // unnecessary reparses when files are enumerated in another order.
         std::ranges::sort(entries, {}, &MetadataStamp::name);
-        for (const auto & entry : entries)
+        for (const MetadataStamp & entry : entries)
         {
             fingerprint.Add(entry.name);
             fingerprint.Add(entry.size);
@@ -745,7 +745,7 @@ IRomInfo * GameListCache::Lookup(const std::string & path)
     }
 
     const std::string normalized = Common::FS::NormalizeLocalPath(path);
-    auto game = cache.m_gameFiles.find(path);
+    GameFiles::iterator game = cache.m_gameFiles.find(path);
     if (game == cache.m_gameFiles.end())
     {
         game = std::find_if(cache.m_gameFiles.begin(), cache.m_gameFiles.end(), [&normalized](const auto & entry) {
@@ -1124,10 +1124,10 @@ void GameListCache::ParseGameFile(const std::string & path, GameFileRecord & rec
         FileSys::VirtualFile file = m_systemloader.GetFilesystem()->OpenFile(path, VirtualFileOpenMode::Read);
         // The catalog reads a one-game NX without opening a session. Other
         // archives (several games, ambiguous snapshots) go through the loader.
-        if (auto catalog = ext == "nx" ? Loader::AppLoader_NX::ReadCatalogMetadata(file) : std::nullopt)
+        if (std::optional<Loader::AppLoader_NX::CatalogMetadata> catalog = ext == "nx" ? Loader::AppLoader_NX::ReadCatalogMetadata(file) : std::nullopt)
         {
             record.isGame = true;
-            auto & metadata = record.programs.emplace_back().base;
+            CachedGameMetadata & metadata = record.programs.emplace_back().base;
             metadata.fileType = LoaderFileType::NX;
             metadata.programId = catalog->program;
             metadata.programIds = std::move(catalog->programs);
@@ -1199,9 +1199,9 @@ GameListCache::AddOnEntries GameListCache::ReadAddOnEntries(const std::string & 
         }
         UpdateVersionMap versions;
         CollectUpdateVersions(nsp, versions);
-        for (const auto & title : nsp.GetNCAs())
+        for (const FileSys::NSP::NcaCollection::value_type & title : nsp.GetNCAs())
         {
-            for (const auto & content : title.second)
+            for (const FileSys::NSP::TitleNcaMap::value_type & content : title.second)
             {
                 const LoaderTitleType titleType = content.first.first;
                 if (titleType != LoaderTitleType::Update && titleType != LoaderTitleType::AOC)
@@ -1273,7 +1273,7 @@ bool GameListCache::RefreshUpdate(const std::string & path, ProgramRecord & prog
     const bool isNx = program.base.fileType == LoaderFileType::NX && programId != 0;
     if (!isNx && programId != 0)
     {
-        const auto range = updateIndex.equal_range(updateTitleId);
+        const std::pair<UpdateIndex::const_iterator, UpdateIndex::const_iterator> range = updateIndex.equal_range(updateTitleId);
         for (UpdateIndex::const_iterator itr = range.first; itr != range.second; ++itr)
         {
             if (IsUpdateDisabled(disabled, itr->second.version))

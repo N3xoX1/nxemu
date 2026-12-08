@@ -13,17 +13,17 @@ constexpr std::array<u8, 0x10> NFTR_STANDARD{'N',  'F',  'T',  'R',  0x01, 0x00,
 constexpr std::array<u8, 0x10> NFSR_STANDARD{'N',  'F',  'S',  'R',  0x01, 0x00, 0x00, 0x00,
                                              0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 
-constexpr auto TEXTURE_LOW_LINEAR = NFTR_STANDARD;
-constexpr auto TEXTURE_LOW_SRGB = NFTR_STANDARD;
-constexpr auto TEXTURE_MID_LINEAR = NFTR_STANDARD;
-constexpr auto TEXTURE_MID_SRGB = NFTR_STANDARD;
-constexpr auto SHAPE_HIGH = NFSR_STANDARD;
-constexpr auto SHAPE_MID = NFSR_STANDARD;
+constexpr std::array<u8, 0x10> TEXTURE_LOW_LINEAR = NFTR_STANDARD;
+constexpr std::array<u8, 0x10> TEXTURE_LOW_SRGB = NFTR_STANDARD;
+constexpr std::array<u8, 0x10> TEXTURE_MID_LINEAR = NFTR_STANDARD;
+constexpr std::array<u8, 0x10> TEXTURE_MID_SRGB = NFTR_STANDARD;
+constexpr std::array<u8, 0x10> SHAPE_HIGH = NFSR_STANDARD;
+constexpr std::array<u8, 0x10> SHAPE_MID = NFSR_STANDARD;
 
 } // namespace MiiModelData
 
 VirtualDir MiiModel() {
-    auto out = std::make_shared<VectorVfsDirectory>(std::vector<VirtualFile>{},
+    std::shared_ptr<VectorVfsDirectory> out = std::make_shared<VectorVfsDirectory>(std::vector<VirtualFile>{},
                                                     std::vector<VirtualDir>{}, "data");
 
     out->AddFile(MakeArrayFile(MiiModelData::TEXTURE_LOW_LINEAR, "NXTextureLowLinear.dat"));

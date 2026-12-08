@@ -107,14 +107,14 @@ VirtualDir BISFactory::GetImageDirectory() const
 
 uint64_t BISFactory::GetSystemNANDFreeSpace() const
 {
-    const auto sys_dir = GetOrCreateDirectoryRelative(nand_root, "/system");
+    const VirtualDir sys_dir = GetOrCreateDirectoryRelative(nand_root, "/system");
     if (sys_dir == nullptr)
     {
         return GetSystemNANDTotalSpace();
     }
 
-    const auto total_size = GetSystemNANDTotalSpace();
-    const auto used_size = sys_dir->GetSize();
+    const uint64_t total_size = GetSystemNANDTotalSpace();
+    const size_t used_size = sys_dir->GetSize();
     return used_size < total_size ? total_size - used_size : 0;
 }
 

@@ -38,7 +38,7 @@ const static std::map<std::string, const std::map<const char*, const std::vector
 static void GenerateFiles(std::vector<VirtualFile>& directory,
                           const std::map<const char*, const std::vector<u8>>& files) {
     for (const auto& [filename, data] : files) {
-        const auto data_copy{data};
+        const std::vector<u8> data_copy{data};
         const std::string filename_copy{filename};
         VirtualFile file{
             std::make_shared<VectorVfsFile>(std::move(data_copy), std::move(filename_copy))};

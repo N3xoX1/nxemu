@@ -22,7 +22,7 @@ CNMT::CNMT(VirtualFile file) {
     }
 
     for (u16 i = 0; i < header.number_content_entries; ++i) {
-        auto& next = content_records.emplace_back(ContentRecord{});
+        ContentRecord& next = content_records.emplace_back(ContentRecord{});
         if (file->ReadObject(&next, sizeof(CNMTHeader) + i * sizeof(ContentRecord) +
                                         header.table_offset) != sizeof(ContentRecord)) {
             content_records.erase(content_records.end() - 1);
@@ -30,7 +30,7 @@ CNMT::CNMT(VirtualFile file) {
     }
 
     for (u16 i = 0; i < header.number_meta_entries; ++i) {
-        auto& next = meta_records.emplace_back(MetaRecord{});
+        MetaRecord& next = meta_records.emplace_back(MetaRecord{});
         if (file->ReadObject(&next, sizeof(CNMTHeader) + i * sizeof(MetaRecord) +
                                         header.table_offset) != sizeof(MetaRecord)) {
             meta_records.erase(meta_records.end() - 1);
@@ -71,8 +71,8 @@ const std::vector<MetaRecord>& CNMT::GetMetaRecords() const {
 
 bool CNMT::UnionRecords(const CNMT& other) {
     bool change = false;
-    for (const auto& rec : other.content_records) {
-        const auto iter = std::find_if(content_records.begin(), content_records.end(),
+    for (const ContentRecord& rec : other.content_records) {
+        const std::vector<ContentRecord>::iterator iter = std::find_if(content_records.begin(), content_records.end(),
                                        [&rec](const ContentRecord& r) {
                                            return r.nca_id == rec.nca_id && r.type == rec.type;
                                        });
@@ -82,8 +82,8 @@ bool CNMT::UnionRecords(const CNMT& other) {
             change = true;
         }
     }
-    for (const auto& rec : other.meta_records) {
-        const auto iter =
+    for (const MetaRecord& rec : other.meta_records) {
+        const std::vector<MetaRecord>::iterator iter =
             std::find_if(meta_records.begin(), meta_records.end(), [&rec](const MetaRecord& r) {
                 return r.title_id == rec.title_id && r.title_version == rec.title_version &&
                        r.type == rec.type;
@@ -100,7 +100,7 @@ bool CNMT::UnionRecords(const CNMT& other) {
 std::vector<u8> CNMT::Serialize() const {
     const bool has_opt_header =
         header.type >= LoaderTitleType::Application && header.type <= LoaderTitleType::AOC;
-    const auto dead_zone = header.table_offset + sizeof(CNMTHeader);
+    const size_t dead_zone = header.table_offset + sizeof(CNMTHeader);
     std::vector<u8> out(
         std::max(sizeof(CNMTHeader) + (has_opt_header ? sizeof(OptionalHeader) : 0), dead_zone) +
         content_records.size() * sizeof(ContentRecord) + meta_records.size() * sizeof(MetaRecord));
@@ -113,12 +113,12 @@ std::vector<u8> CNMT::Serialize() const {
 
     u64_le offset = header.table_offset;
 
-    for (const auto& rec : content_records) {
+    for (const ContentRecord& rec : content_records) {
         memcpy(out.data() + offset + sizeof(CNMTHeader), &rec, sizeof(ContentRecord));
         offset += sizeof(ContentRecord);
     }
 
-    for (const auto& rec : meta_records) {
+    for (const MetaRecord& rec : meta_records) {
         memcpy(out.data() + offset + sizeof(CNMTHeader), &rec, sizeof(MetaRecord));
         offset += sizeof(MetaRecord);
     }

@@ -104,8 +104,8 @@ size_t AlignmentMatchingStorageImpl::Read(VirtualFile base_storage, char* work_b
     s64 tail_offset = covered_offset + core_size;
     size_t remaining_tail_size = static_cast<size_t>((offset + size) - tail_offset);
     while (remaining_tail_size > 0) {
-        const auto aligned_tail_offset = Common::AlignDown(tail_offset, data_alignment);
-        const auto cur_size =
+        const s64 aligned_tail_offset = Common::AlignDown(tail_offset, data_alignment);
+        const size_t cur_size =
             std::min(static_cast<size_t>(aligned_tail_offset + data_alignment - tail_offset),
                      remaining_tail_size);
         base_storage->Read(reinterpret_cast<u8*>(work_buf), data_alignment, aligned_tail_offset);
@@ -186,8 +186,8 @@ size_t AlignmentMatchingStorageImpl::Write(VirtualFile base_storage, char* work_
     while (remaining_tail_size > 0) {
         ASSERT(static_cast<size_t>(tail_offset - offset) < size);
 
-        const auto aligned_tail_offset = Common::AlignDown(tail_offset, data_alignment);
-        const auto cur_size =
+        const s64 aligned_tail_offset = Common::AlignDown(tail_offset, data_alignment);
+        const size_t cur_size =
             std::min(static_cast<size_t>(aligned_tail_offset + data_alignment - tail_offset),
                      remaining_tail_size);
 

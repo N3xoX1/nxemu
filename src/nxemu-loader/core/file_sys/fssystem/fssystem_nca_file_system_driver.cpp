@@ -105,8 +105,7 @@ Result NcaFileSystemDriver::OpenStorageImpl(VirtualFile * out, NcaFsHeaderReader
     s64 fs_data_offset = 0;
     if (out_header_reader->ExistsSparseLayer())
     {
-        // Get the sparse info.
-        const auto & sparse_info = out_header_reader->GetSparseInfo();
+        const NcaSparseInfo & sparse_info = out_header_reader->GetSparseInfo();
 
         // Create based on whether we have a meta hash layer.
         if (out_header_reader->ExistsSparseMetaHashLayer())
@@ -135,10 +134,10 @@ Result NcaFileSystemDriver::OpenStorageImpl(VirtualFile * out, NcaFsHeaderReader
     {
         // Get the data offsets.
         fs_data_offset = GetFsOffset(*m_reader, fs_index);
-        const auto fs_end_offset = GetFsEndOffset(*m_reader, fs_index);
+        const s64 fs_end_offset = GetFsEndOffset(*m_reader, fs_index);
 
         // Validate that we're within range.
-        const auto data_size = fs_end_offset - fs_data_offset;
+        const s64 data_size = fs_end_offset - fs_data_offset;
         R_UNLESS(data_size > 0, ResultInvalidNcaHeader);
 
         // Create the body substorage.
@@ -152,7 +151,7 @@ Result NcaFileSystemDriver::OpenStorageImpl(VirtualFile * out, NcaFsHeaderReader
     }
 
     // Process patch layer.
-    const auto & patch_info = out_header_reader->GetPatchInfo();
+    const NcaPatchInfo & patch_info = out_header_reader->GetPatchInfo();
     VirtualFile patch_meta_aes_ctr_ex_meta_storage;
     VirtualFile patch_meta_indirect_meta_storage;
     if (out_header_reader->ExistsPatchMetaHashLayer())
@@ -328,8 +327,7 @@ Result NcaFileSystemDriver::CreateStorageByRawStorage(VirtualFile * out, const N
 Result NcaFileSystemDriver::OpenIndirectableStorageAsOriginal(
     VirtualFile * out, const NcaFsHeaderReader * header_reader, StorageContext * ctx)
 {
-    // Get the fs index.
-    const auto fs_index = header_reader->GetFsIndex();
+    const s32 fs_index = header_reader->GetFsIndex();
 
     // Declare the storage we're opening.
     VirtualFile storage;
@@ -338,8 +336,7 @@ Result NcaFileSystemDriver::OpenIndirectableStorageAsOriginal(
     s64 fs_data_offset = 0;
     if (header_reader->ExistsSparseLayer())
     {
-        // Get the sparse info.
-        const auto & sparse_info = header_reader->GetSparseInfo();
+        const NcaSparseInfo & sparse_info = header_reader->GetSparseInfo();
 
         // Create based on whether we have a meta hash layer.
         if (header_reader->ExistsSparseMetaHashLayer())
@@ -368,10 +365,10 @@ Result NcaFileSystemDriver::OpenIndirectableStorageAsOriginal(
     {
         // Get the data offsets.
         fs_data_offset = GetFsOffset(*m_reader, fs_index);
-        const auto fs_end_offset = GetFsEndOffset(*m_reader, fs_index);
+        const s64 fs_end_offset = GetFsEndOffset(*m_reader, fs_index);
 
         // Validate that we're within range.
-        const auto data_size = fs_end_offset - fs_data_offset;
+        const s64 data_size = fs_end_offset - fs_data_offset;
         R_UNLESS(data_size > 0, ResultInvalidNcaHeader);
 
         // Create the body substorage.
@@ -396,7 +393,7 @@ Result NcaFileSystemDriver::OpenIndirectableStorageAsOriginal(
 Result NcaFileSystemDriver::CreateBodySubStorage(VirtualFile * out, s64 offset, s64 size)
 {
     // Create the body storage.
-    auto body_storage =
+    std::shared_ptr<SharedNcaBodyStorage> body_storage =
         std::make_shared<SharedNcaBodyStorage>(m_reader->GetSharedBodyStorage(), m_reader);
     R_UNLESS(body_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
@@ -407,7 +404,7 @@ Result NcaFileSystemDriver::CreateBodySubStorage(VirtualFile * out, s64 offset, 
     R_UNLESS(offset + size <= body_size, ResultNcaBaseStorageOutOfRangeB);
 
     // Create substorage.
-    auto body_substorage = std::make_shared<OffsetVfsFile>(std::move(body_storage), size, offset);
+    std::shared_ptr<OffsetVfsFile> body_substorage = std::make_shared<OffsetVfsFile>(std::move(body_storage), size, offset);
     R_UNLESS(body_substorage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Set the output storage.
@@ -473,9 +470,9 @@ Result NcaFileSystemDriver::CreateSparseStorageWithVerification(
     R_TRY(header.Verify());
 
     // Determine the storage extents.
-    const auto fs_offset = GetFsOffset(*m_reader, index);
-    const auto fs_end_offset = GetFsEndOffset(*m_reader, index);
-    const auto fs_size = fs_end_offset - fs_offset;
+    const s64 fs_offset = GetFsOffset(*m_reader, index);
+    const s64 fs_end_offset = GetFsEndOffset(*m_reader, index);
+    const s64 fs_size = fs_end_offset - fs_offset;
 
     // Create the sparse storage.
     std::shared_ptr<SparseStorage> sparse_storage;
@@ -560,7 +557,7 @@ Result NcaFileSystemDriver::CreateAesCtrExStorageMetaStorage(
     R_UNLESS(meta_offset + meta_size <= base_size, ResultNcaBaseStorageOutOfRangeB);
 
     // Create the encrypted storage.
-    auto enc_storage =
+    std::shared_ptr<OffsetVfsFile> enc_storage =
         std::make_shared<OffsetVfsFile>(std::move(base_storage), meta_size, meta_offset);
     R_UNLESS(enc_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
@@ -570,14 +567,14 @@ Result NcaFileSystemDriver::CreateAesCtrExStorageMetaStorage(
     decrypted_storage = std::move(enc_storage);
 
     // Create meta storage.
-    auto meta_storage = std::make_shared<OffsetVfsFile>(decrypted_storage, meta_size, 0);
+    std::shared_ptr<OffsetVfsFile> meta_storage = std::make_shared<OffsetVfsFile>(decrypted_storage, meta_size, 0);
     R_UNLESS(meta_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Create buffered storage.
     std::vector<u8> meta_data(meta_size);
     meta_storage->Read(meta_data.data(), meta_size, 0);
 
-    auto buffered_storage = std::make_shared<VectorVfsFile>(std::move(meta_data));
+    std::shared_ptr<VectorVfsFile> buffered_storage = std::make_shared<VectorVfsFile>(std::move(meta_data));
     R_UNLESS(buffered_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Set the output.
@@ -602,7 +599,7 @@ Result NcaFileSystemDriver::CreateAesCtrExStorage(
     R_TRY(header.Verify());
 
     // Determine the bucket extents.
-    const auto entry_count = header.entry_count;
+    const s32 entry_count = header.entry_count;
     const s64 data_offset = 0;
     const s64 data_size = patch_info.aes_ctr_ex_offset;
     const s64 node_offset = 0;
@@ -611,13 +608,12 @@ Result NcaFileSystemDriver::CreateAesCtrExStorage(
     const s64 entry_size = AesCtrCounterExtendedStorage::QueryEntryStorageSize(entry_count);
 
     // Create bucket storages.
-    auto data_storage =
+    std::shared_ptr<OffsetVfsFile> data_storage =
         std::make_shared<OffsetVfsFile>(std::move(base_storage), data_size, data_offset);
-    auto node_storage = std::make_shared<OffsetVfsFile>(meta_storage, node_size, node_offset);
-    auto entry_storage = std::make_shared<OffsetVfsFile>(meta_storage, entry_size, entry_offset);
+    std::shared_ptr<OffsetVfsFile> node_storage = std::make_shared<OffsetVfsFile>(meta_storage, node_size, node_offset);
+    std::shared_ptr<OffsetVfsFile> entry_storage = std::make_shared<OffsetVfsFile>(meta_storage, entry_size, entry_offset);
 
-    // Get the secure value.
-    const auto secure_value = upper_iv.part.secure_value;
+    const u32 secure_value = upper_iv.part.secure_value;
 
     // Create the aes ctr ex storage.
     VirtualFile aes_ctr_ex_storage;
@@ -626,7 +622,7 @@ Result NcaFileSystemDriver::CreateAesCtrExStorage(
     R_TRY(AesCtrCounterExtendedStorage::CreateSoftwareDecryptor(std::addressof(sw_decryptor)));
 
     // Make the software storage.
-    auto sw_storage = std::make_shared<AesCtrCounterExtendedStorage>();
+    std::shared_ptr<AesCtrCounterExtendedStorage> sw_storage = std::make_shared<AesCtrCounterExtendedStorage>();
     R_UNLESS(sw_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Initialize the software storage.
@@ -645,7 +641,7 @@ Result NcaFileSystemDriver::CreateAesCtrExStorage(
 
     // Create an alignment-matching storage.
     using AlignedStorage = AlignmentMatchingStorage<NcaHeader::CtrBlockSize, 1>;
-    auto aligned_storage = std::make_shared<AlignedStorage>(std::move(aes_ctr_ex_storage));
+    std::shared_ptr<AlignedStorage> aligned_storage = std::make_shared<AlignedStorage>(std::move(aes_ctr_ex_storage));
     R_UNLESS(aligned_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Set the output.
@@ -670,7 +666,7 @@ Result NcaFileSystemDriver::CreateIndirectStorageMetaStorage(VirtualFile * out,
              ResultNcaBaseStorageOutOfRangeE);
 
     // Create the meta storage.
-    auto meta_storage = std::make_shared<OffsetVfsFile>(base_storage, patch_info.indirect_size,
+    std::shared_ptr<OffsetVfsFile> meta_storage = std::make_shared<OffsetVfsFile>(base_storage, patch_info.indirect_size,
                                                         patch_info.indirect_offset);
     R_UNLESS(meta_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
@@ -678,7 +674,7 @@ Result NcaFileSystemDriver::CreateIndirectStorageMetaStorage(VirtualFile * out,
     std::vector<u8> meta_data(patch_info.indirect_size);
     meta_storage->Read(meta_data.data(), patch_info.indirect_size, 0);
 
-    auto buffered_storage = std::make_shared<VectorVfsFile>(std::move(meta_data));
+    std::shared_ptr<VectorVfsFile> buffered_storage = std::make_shared<VectorVfsFile>(std::move(meta_data));
     R_UNLESS(buffered_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Set the output.
@@ -702,8 +698,8 @@ Result NcaFileSystemDriver::CreateIndirectStorage(
     R_TRY(header.Verify());
 
     // Determine the storage sizes.
-    const auto node_size = IndirectStorage::QueryNodeStorageSize(header.entry_count);
-    const auto entry_size = IndirectStorage::QueryEntryStorageSize(header.entry_count);
+    const s64 node_size = IndirectStorage::QueryNodeStorageSize(header.entry_count);
+    const s64 entry_size = IndirectStorage::QueryEntryStorageSize(header.entry_count);
     R_UNLESS(node_size + entry_size <= patch_info.indirect_size,
              ResultInvalidNcaIndirectStorageOutOfRange);
 
@@ -712,12 +708,12 @@ Result NcaFileSystemDriver::CreateIndirectStorage(
     ASSERT(Common::IsAligned(indirect_data_size, NcaHeader::XtsBlockSize));
 
     // Create the indirect data storage.
-    auto indirect_data_storage =
+    std::shared_ptr<OffsetVfsFile> indirect_data_storage =
         std::make_shared<OffsetVfsFile>(base_storage, indirect_data_size, 0);
     R_UNLESS(indirect_data_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Create the indirect storage.
-    auto indirect_storage = std::make_shared<IndirectStorage>();
+    std::shared_ptr<IndirectStorage> indirect_storage = std::make_shared<IndirectStorage>();
     R_UNLESS(indirect_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Initialize the indirect storage.
@@ -786,7 +782,7 @@ Result NcaFileSystemDriver::CreatePatchMetaStorage(
              ResultNcaBaseStorageOutOfRangeB);
 
     // The loader accepts decrypted NCAs, so this region is already decrypted.
-    auto decrypted_storage = std::make_shared<OffsetVfsFile>(
+    std::shared_ptr<OffsetVfsFile> decrypted_storage = std::make_shared<OffsetVfsFile>(
         std::move(base_storage),
         meta_data_hash_data_offset + meta_data_hash_data_size - patch_info.indirect_offset,
         patch_info.indirect_offset);
@@ -808,11 +804,11 @@ Result NcaFileSystemDriver::CreatePatchMetaStorage(
     R_TRY(rc);
 
     // Expose the indirect and AES-CTR-EX bucket-tree metadata independently.
-    auto indirect_meta_storage =
+    std::shared_ptr<OffsetVfsFile> indirect_meta_storage =
         std::make_shared<OffsetVfsFile>(integrity_storage, patch_info.indirect_size, 0);
     R_UNLESS(indirect_meta_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
-    auto aes_ctr_ex_meta_storage = std::make_shared<OffsetVfsFile>(
+    std::shared_ptr<OffsetVfsFile> aes_ctr_ex_meta_storage = std::make_shared<OffsetVfsFile>(
         integrity_storage, patch_info.aes_ctr_ex_size,
         patch_info.aes_ctr_ex_offset - patch_info.indirect_offset);
     R_UNLESS(aes_ctr_ex_meta_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
@@ -837,18 +833,17 @@ Result NcaFileSystemDriver::CreateSha256Storage(VirtualFile * out, VirtualFile b
     R_UNLESS(hash_data.hash_layer_count == VerificationStorage::LayerCount - 1,
              ResultInvalidHierarchicalSha256LayerCount);
 
-    // Get the regions.
-    const auto & hash_region = hash_data.hash_layer_region[0];
-    const auto & data_region = hash_data.hash_layer_region[1];
+    const NcaFsHeader::Region & hash_region = hash_data.hash_layer_region[0];
+    const NcaFsHeader::Region & data_region = hash_data.hash_layer_region[1];
 
     // Determine buffer sizes.
     constexpr s32 CacheBlockCount = 2;
-    const auto hash_buffer_size = static_cast<size_t>(hash_region.size);
-    const auto cache_buffer_size = CacheBlockCount * hash_data.hash_block_size;
-    const auto total_buffer_size = hash_buffer_size + cache_buffer_size;
+    const size_t hash_buffer_size = static_cast<size_t>(hash_region.size);
+    const s32 cache_buffer_size = CacheBlockCount * hash_data.hash_block_size;
+    const size_t total_buffer_size = hash_buffer_size + cache_buffer_size;
 
     // Make a buffer holder storage.
-    auto buffer_hold_storage = std::make_shared<MemoryResourceBufferHoldStorage>(
+    std::shared_ptr<MemoryResourceBufferHoldStorage> buffer_hold_storage = std::make_shared<MemoryResourceBufferHoldStorage>(
         std::move(base_storage), total_buffer_size);
     R_UNLESS(buffer_hold_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
     R_UNLESS(buffer_hold_storage->IsValid(), ResultAllocationMemoryFailedInNcaFileSystemDriverI);
@@ -861,11 +856,11 @@ Result NcaFileSystemDriver::CreateSha256Storage(VirtualFile * out, VirtualFile b
     R_UNLESS(data_region.offset + data_region.size <= base_size, ResultNcaBaseStorageOutOfRangeC);
 
     // Create the master hash storage.
-    auto master_hash_storage =
+    std::shared_ptr<ArrayVfsFile<32>> master_hash_storage =
         std::make_shared<ArrayVfsFile<sizeof(Hash)>>(hash_data.fs_data_master_hash.value);
 
     // Make the verification storage.
-    auto verification_storage = std::make_shared<VerificationStorage>();
+    std::shared_ptr<VerificationStorage> verification_storage = std::make_shared<VerificationStorage>();
     R_UNLESS(verification_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Make layer storages.
@@ -914,7 +909,7 @@ Result NcaFileSystemDriver::CreateIntegrityVerificationStorageForMeta(
     // Set the out layer info storage, if necessary.
     if (out_layer_info_storage != nullptr)
     {
-        auto layer_info_storage = std::make_shared<OffsetVfsFile>(
+        std::shared_ptr<OffsetVfsFile> layer_info_storage = std::make_shared<OffsetVfsFile>(
             base_storage,
             meta_data_hash_data_info.offset + meta_data_hash_data_info.size -
                 meta_data_hash_data.layer_info_offset,
@@ -925,7 +920,7 @@ Result NcaFileSystemDriver::CreateIntegrityVerificationStorageForMeta(
     }
 
     // Create the meta storage.
-    auto meta_storage = std::make_shared<OffsetVfsFile>(
+    std::shared_ptr<OffsetVfsFile> meta_storage = std::make_shared<OffsetVfsFile>(
         std::move(base_storage), meta_data_hash_data_info.offset - offset, 0);
     R_UNLESS(meta_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
@@ -967,7 +962,7 @@ Result NcaFileSystemDriver::CreateIntegrityVerificationStorageImpl(
     StorageInfo storage_info;
     for (s32 i = 0; i < static_cast<s32>(level_hash_info.max_layers - 2); ++i)
     {
-        const auto & layer_info = level_hash_info.info[i];
+        const HierarchicalIntegrityVerificationLevelInformation & layer_info = level_hash_info.info[i];
         R_UNLESS(layer_info_offset + layer_info.offset + layer_info.size <= base_storage_size,
                  ResultNcaBaseStorageOutOfRangeD);
 
@@ -976,7 +971,7 @@ Result NcaFileSystemDriver::CreateIntegrityVerificationStorageImpl(
     }
 
     // Set the last layer info.
-    const auto & layer_info = level_hash_info.info[level_hash_info.max_layers - 2];
+    const HierarchicalIntegrityVerificationLevelInformation & layer_info = level_hash_info.info[level_hash_info.max_layers - 2];
     const s64 last_layer_info_offset = layer_info_offset > 0 ? 0LL : layer_info.offset.Get();
     R_UNLESS(last_layer_info_offset + layer_info.size <= base_storage_size,
              ResultNcaBaseStorageOutOfRangeD);
@@ -1018,7 +1013,7 @@ Result NcaFileSystemDriver::CreateIntegrityVerificationStorageImpl(
     }
 
     // Make the integrity romfs storage.
-    auto integrity_storage = std::make_shared<IntegrityRomFsStorage>();
+    std::shared_ptr<IntegrityRomFsStorage> integrity_storage = std::make_shared<IntegrityRomFsStorage>();
     R_UNLESS(integrity_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Initialize the integrity storage.
@@ -1041,7 +1036,7 @@ Result NcaFileSystemDriver::CreateRegionSwitchStorage(VirtualFile * out, const N
     R_TRY(header_reader->GetHashTargetOffset(std::addressof(region.size)));
 
     // Create the region switch storage.
-    auto region_switch_storage = std::make_shared<RegionSwitchStorage>(std::move(inside_storage), std::move(outside_storage), region);
+    std::shared_ptr<RegionSwitchStorage> region_switch_storage = std::make_shared<RegionSwitchStorage>(std::move(inside_storage), std::move(outside_storage), region);
     R_UNLESS(region_switch_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Set the output.
@@ -1067,23 +1062,23 @@ Result NcaFileSystemDriver::CreateCompressedStorage(VirtualFile * out, std::shar
     R_TRY(header.Verify());
 
     // Determine the storage extents.
-    const auto table_offset = compression_info.bucket.offset;
-    const auto table_size = compression_info.bucket.size;
-    const auto node_size = CompressedStorage::QueryNodeStorageSize(header.entry_count);
-    const auto entry_size = CompressedStorage::QueryEntryStorageSize(header.entry_count);
+    const Int64 table_offset = compression_info.bucket.offset;
+    const Int64 table_size = compression_info.bucket.size;
+    const s64 node_size = CompressedStorage::QueryNodeStorageSize(header.entry_count);
+    const s64 entry_size = CompressedStorage::QueryEntryStorageSize(header.entry_count);
     R_UNLESS(node_size + entry_size <= table_size, ResultInvalidCompressedStorageSize);
 
     // If we should, set the output meta storage.
     if (out_meta != nullptr)
     {
-        auto meta_storage = std::make_shared<OffsetVfsFile>(base_storage, table_size, table_offset);
+        std::shared_ptr<OffsetVfsFile> meta_storage = std::make_shared<OffsetVfsFile>(base_storage, table_size, table_offset);
         R_UNLESS(meta_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
         *out_meta = std::move(meta_storage);
     }
 
     // Allocate the compressed storage.
-    auto compressed_storage = std::make_shared<CompressedStorage>();
+    std::shared_ptr<CompressedStorage> compressed_storage = std::make_shared<CompressedStorage>();
     R_UNLESS(compressed_storage != nullptr, ResultAllocationMemoryFailedAllocateShared);
 
     // Initialize the compressed storage.

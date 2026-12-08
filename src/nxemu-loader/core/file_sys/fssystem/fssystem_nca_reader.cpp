@@ -52,7 +52,7 @@ Result NcaReader::Initialize(VirtualFile base_storage, const NcaCompressionConfi
     R_UNLESS(R_SUCCEEDED(magic_result), magic_result);
 
     // Configure to use the plaintext header.
-    auto base_storage_size = base_storage->GetSize();
+    size_t base_storage_size = base_storage->GetSize();
     work_header_storage = std::make_shared<OffsetVfsFile>(base_storage, base_storage_size, 0);
     R_UNLESS(work_header_storage != nullptr, ResultAllocationMemoryFailedInNcaReaderA);
 

@@ -18,7 +18,7 @@ class DecoderPool {
     uint64_t bytes_=0,peak_=0;
 public:
     explicit DecoderPool(size_t limit):slots_(limit) {}
-    ~DecoderPool() { for (auto& slot:slots_) if (slot.context) ZSTD_freeDCtx(slot.context); }
+    ~DecoderPool() { for (Slot& slot:slots_) if (slot.context) ZSTD_freeDCtx(slot.context); }
     class Lease {
         DecoderPool& pool_;
         Slot* slot_=nullptr;
@@ -26,7 +26,7 @@ public:
         explicit Lease(DecoderPool& pool):pool_(pool) {
             std::unique_lock<std::mutex> lock(pool_.mutex_);
             pool_.available_.wait(lock,[&] {
-                for (auto& slot:pool_.slots_) if (!slot.busy) { slot_=&slot; return true; }
+                for (DecoderPool::Slot& slot:pool_.slots_) if (!slot.busy) { slot_=&slot; return true; }
                 return false;
             });
             slot_->busy=true;
@@ -58,7 +58,7 @@ public:
         NxRuntimeStats result;
         result.decoder_bytes=bytes_; result.decoder_peak_bytes=peak_;
         // bytes, updated at release, can be inspected without racing live codecs.
-        for (const auto& slot:slots_) if (slot.bytes) ++result.decoder_contexts;
+        for (const Slot& slot:slots_) if (slot.bytes) ++result.decoder_contexts;
         result.decoder_pool_bytes=sizeof(*this)+slots_.capacity()*sizeof(Slot);
         return result;
     }
@@ -72,13 +72,13 @@ bool Decode(void* opaque, const uint8_t* frame, size_t size, uint8_t* output,
     const unsigned descriptor=frame[4];
     if (descriptor & 0x1bu) return false; // Reserved bits and any dictionary-ID field.
     if (!(descriptor & 0x20u)) {
-        const auto base=uint64_t{1}<<(10+(frame[5]>>3));
+        const uint64_t base=uint64_t{1}<<(10+(frame[5]>>3));
         if (base+(base>>3)*(frame[5]&7u)>1024*1024) return false;
     }
     DecoderPool::Lease decoder(*static_cast<DecoderPool*>(opaque));
-    auto context=decoder.context();
+    ZSTD_DCtx* context=decoder.context();
     if (!context) return false;
-    const auto result=ZSTD_decompressDCtx(context,output,capacity,frame,size);
+    const size_t result=ZSTD_decompressDCtx(context,output,capacity,frame,size);
     if (ZSTD_isError(result) || result!=capacity) return false;
     *written=result; *consumed=size; return true;
 }
@@ -101,7 +101,7 @@ public:
         return source_->immutable_view(offset,length);
     }
     NxRuntimeStats stats() {
-        auto result=decoder.stats(); result.source_read_calls=calls_.load(); result.source_read_bytes=bytes_.load();
+        NxRuntimeStats result=decoder.stats(); result.source_read_calls=calls_.load(); result.source_read_bytes=bytes_.load();
         return result;
     }
 };
@@ -116,7 +116,7 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         // NxFile::Read charges the bytes the game asked for; the packed bytes
         // behind them are not a second console read.
-        const auto traffic=backing_read_traffic;
+        const StorageReadTraffic traffic=backing_read_traffic;
         const bool ok=file_->Read(output,length,static_cast<size_t>(offset))==length;
         backing_read_traffic=traffic;
         return ok;
@@ -145,9 +145,9 @@ public:
         while (done<length) {
             // read() commits each verified block straight into the output; on failure,
             // bytes is the verified prefix, which is all this returns.
-            const auto part=static_cast<size_t>(std::min<uint64_t>(length-done,session_->max_read_bytes()));
+            const size_t part=static_cast<size_t>(std::min<uint64_t>(length-done,session_->max_read_bytes()));
             if (!part) break;
-            const auto result=session_->read(info_.id,offset+done,part,output+done,part,cursor_);
+            const nx::PartialRead result=session_->read(info_.id,offset+done,part,output+done,part,cursor_);
             done+=result.bytes;
             if (!result) break;
         }
@@ -169,25 +169,25 @@ public:
     VirtualDir GetParentDirectory() const override { return parent_; }
     // lookup() is a binary search over the directory's sorted entries.
     VirtualFile GetFile(std::string_view name) const override {
-        const auto entry=session_->archive().lookup(handle_,name);
+        const nx::Result<nx::DirectoryEntryView> entry=session_->archive().lookup(handle_,name);
         if (!entry || entry.value->type!=nx::EntryType::file) return nullptr;
-        auto info=session_->archive().file_info(entry.value->file);
+        nx::Result<nx::FileInfo> info=session_->archive().file_info(entry.value->file);
         if (!info || info.value->size>std::numeric_limits<size_t>::max()) return nullptr;
         return std::make_shared<NxFile>(session_,*info.value,std::string(entry.value->name),
             std::const_pointer_cast<NxDirectory>(shared_from_this()));
     }
     VirtualDir GetSubdirectory(std::string_view name) const override {
-        const auto entry=session_->archive().lookup(handle_,name);
+        const nx::Result<nx::DirectoryEntryView> entry=session_->archive().lookup(handle_,name);
         if (!entry || entry.value->type!=nx::EntryType::directory) return nullptr;
         return std::make_shared<NxDirectory>(session_,entry.value->directory,std::string(entry.value->name),
             std::const_pointer_cast<NxDirectory>(shared_from_this()));
     }
     std::vector<VirtualFile> GetFiles() const override {
         std::vector<VirtualFile> result;
-        auto parent=std::const_pointer_cast<NxDirectory>(shared_from_this());
+        std::shared_ptr<NxDirectory> parent=std::const_pointer_cast<NxDirectory>(shared_from_this());
         session_->archive().enumerate(handle_,[&](const nx::DirectoryEntryView& entry) {
             if (entry.type==nx::EntryType::file) {
-                auto info=session_->archive().file_info(entry.file);
+                nx::Result<nx::FileInfo> info=session_->archive().file_info(entry.file);
                 if (info && info.value->size<=std::numeric_limits<size_t>::max())
                     result.push_back(std::make_shared<NxFile>(session_,*info.value,std::string(entry.name),parent));
             }
@@ -197,7 +197,7 @@ public:
     }
     std::vector<VirtualDir> GetSubdirectories() const override {
         std::vector<VirtualDir> result;
-        auto parent=std::const_pointer_cast<NxDirectory>(shared_from_this());
+        std::shared_ptr<NxDirectory> parent=std::const_pointer_cast<NxDirectory>(shared_from_this());
         session_->archive().enumerate(handle_,[&](const nx::DirectoryEntryView& entry) {
             if (entry.type==nx::EntryType::directory)
                 result.push_back(std::make_shared<NxDirectory>(session_,entry.directory,std::string(entry.name),parent));
@@ -212,8 +212,8 @@ private:
 
 std::optional<NxCatalog> OpenNxCatalog(VirtualFile file) {
     if (!file || file->IsWritable()) return std::nullopt;
-    auto source=std::make_shared<Source>(std::move(file));
-    auto archive=nx::Archive::open(*source);
+    std::shared_ptr<Source> source=std::make_shared<Source>(std::move(file));
+    nx::Result<nx::Archive> archive=nx::Archive::open(*source);
     if (!archive) return std::nullopt;
     return NxCatalog{std::move(source),std::move(*archive.value)};
 }
@@ -230,11 +230,11 @@ nx::Result<std::shared_ptr<nx::Session>> OpenNxSession(VirtualFile file,std::str
         // 2-4x slower warm (first touch of each page faults), and they remap constantly
         // once a game is larger than the 1 GiB of views. On Windows open() still denies
         // writers, so the RAW verification cache stays on.
-        auto pinned=nx::DiskSource::open(std::filesystem::path(Common::FS::ToU8String(host_path)));
+        nx::Result<std::shared_ptr<nx::DiskSource>> pinned=nx::DiskSource::open(std::filesystem::path(Common::FS::ToU8String(host_path)));
         if (!pinned) return nx::Result<std::shared_ptr<nx::Session>>::failure(pinned.error.code,pinned.error.message);
         source=std::move(*pinned.value);
     } else source=std::make_shared<Source>(std::move(file));
-    auto codec=std::make_shared<CodecSource>(std::move(source),options.parallel_reads);
+    std::shared_ptr<CodecSource> codec=std::make_shared<CodecSource>(std::move(source),options.parallel_reads);
     options.reader.zstd=&Decode; options.reader.zstd_context=&codec->decoder;
     options.reader.cache_raw_verification=codec->immutable_reads();
     return nx::Session::open(std::move(codec),options);
@@ -246,11 +246,11 @@ NxRuntimeStats NxSessionStatistics(const nx::Session& session) {
     return static_cast<CodecSource&>(session.backing_source()).stats();
 }
 VirtualFile NxSourceResourceFile(std::shared_ptr<nx::Session> session,uint32_t resource,std::string_view name) {
-    auto file=session->archive().source_resource_file(resource,name);
+    nx::Result<nx::FileInfo> file=session->archive().source_resource_file(resource,name);
     return file ? std::make_shared<NxFile>(std::move(session),*file.value,std::string(name),nullptr) : nullptr;
 }
 VirtualDir NxSnapshotDirectory(std::shared_ptr<nx::Session> session,uint32_t snapshot) {
-    auto root=session->archive().root_directory(snapshot);
+    nx::Result<nx::DirectoryHandle> root=session->archive().root_directory(snapshot);
     return root ? std::make_shared<NxDirectory>(std::move(session),*root.value,"nx") : nullptr;
 }
 } // namespace FileSys

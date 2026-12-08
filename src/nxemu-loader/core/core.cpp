@@ -21,12 +21,12 @@ FileSys::VirtualFile GetGameFileFromPath(const FileSys::VirtualFilesystem& vfs,
     Common::SplitPath(path, &dir_name, &filename, nullptr);
 
     if (filename == "00") {
-        const auto dir = vfs->OpenDirectory(dir_name, VirtualFileOpenMode::Read);
+        const FileSys::VirtualDir dir = vfs->OpenDirectory(dir_name, VirtualFileOpenMode::Read);
         std::vector<FileSys::VirtualFile> concat;
 
         for (u32 i = 0; i < 0x10; ++i) {
-            const auto file_name = fmt::format("{:02X}", i);
-            auto next = dir->GetFile(file_name);
+            const std::string file_name = fmt::format("{:02X}", i);
+            FileSys::VirtualFile next = dir->GetFile(file_name);
 
             if (next != nullptr) {
                 concat.push_back(std::move(next));
@@ -48,19 +48,19 @@ FileSys::VirtualFile GetGameFileFromPath(const FileSys::VirtualFilesystem& vfs,
     if (Common::FS::IsDir(path)) {
         // Both an ExeFS directory and an extracted title root are accepted.
         // Never touch its (potentially enormous) romfs/ during path resolution.
-        const auto directory = vfs->OpenDirectory(path, VirtualFileOpenMode::Read);
+        const FileSys::VirtualDir directory = vfs->OpenDirectory(path, VirtualFileOpenMode::Read);
         if (!directory) {
             return nullptr;
         }
         if (directory->GetFile("main.npdm") != nullptr) {
-            if (auto main = directory->GetFile("main")) {
+            if (FileSys::VirtualFile main = directory->GetFile("main")) {
                 return main;
             }
         }
-        auto exefs = directory->GetSubdirectory("exefs");
+        FileSys::VirtualDir exefs = directory->GetSubdirectory("exefs");
         if (!exefs) {
-            for (const auto& child : directory->GetSubdirectories()) {
-                const auto name = child->GetName();
+            for (const FileSys::VirtualDir& child : directory->GetSubdirectories()) {
+                const std::string name = child->GetName();
                 if (name.size() == 5 &&
                     std::equal(name.begin(), name.end(), "exefs", [](unsigned char a, unsigned char b) {
                         return std::tolower(a) == std::tolower(b);

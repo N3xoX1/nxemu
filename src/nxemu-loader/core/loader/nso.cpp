@@ -108,7 +108,7 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     Kernel::PhysicalMemory program_image;
     for (std::size_t i = 0; i < nso_header.segments.size(); ++i)
     {
-        const auto & segment = nso_header.segments[i];
+        const NSOSegmentHeader & segment = nso_header.segments[i];
         const bool compressed = nso_header.IsSegmentCompressed(i);
         const u32 stored_size = compressed ? nso_header.segments_compressed_size[i] : segment.size;
         const u64 file_size = nso_file.GetSize();
@@ -177,11 +177,11 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
 
     if (argument_size != 0)
     {
-        const auto arg_data{Settings::values.program_args.GetValue()};
+        const std::string arg_data{Settings::values.program_args.GetValue()};
 
         codeset.DataSegment().size += NSO_ARGUMENT_DATA_ALLOCATION_SIZE;
         NSOArgumentHeader args_header{NSO_ARGUMENT_DATA_ALLOCATION_SIZE, static_cast<u32_le>(arg_data.size()), {}};
-        const auto end_offset = program_image.size();
+        const size_t end_offset = program_image.size();
         program_image.resize(static_cast<u32>(program_image.size()) + NSO_ARGUMENT_DATA_ALLOCATION_SIZE);
         std::memcpy(program_image.data() + end_offset, &args_header, sizeof(NSOArgumentHeader));
         std::memcpy(program_image.data() + end_offset + sizeof(NSOArgumentHeader), arg_data.data(), arg_data.size());
@@ -322,7 +322,7 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     // Apply patches if necessary. With native code execution the layout pass patches too: the patcher plans its
     // trampolines from that pass's code and writes them over the load pass's, which would undo a patch at any
     // instruction they share.
-    const auto name = nso_file.GetName();
+    const std::string name = nso_file.GetName();
     const bool patch_code = load_into_process || (native_code && patch_collection && patch_index >= 0);
     if (pm && patch_code && (pm->HasNSOPatch(nso_header.build_id, name) || Settings::values.dump_nso))
     {
@@ -369,7 +369,7 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
 
     if (patch_collection && patch_index >= 0)
     {
-        const auto & code = codeset.CodeSegment();
+        const Kernel::CodeSet::Segment & code = codeset.CodeSegment();
         if (!load_into_process)
         {
             patch_collection->PatchText(patch_index, program_image.data(), image_size, (uint32_t)code.offset, code.size, cave_offset, cave_size);

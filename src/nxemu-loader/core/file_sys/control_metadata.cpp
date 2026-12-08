@@ -77,7 +77,7 @@ constexpr u8 TitleDataCompressed = 1;
 // u16 size followed by a raw deflate stream, in place of 16 plain entries.
 bool InflateTitles(const RawNACP & raw, std::vector<LanguageEntry> & titles)
 {
-    const auto * data = reinterpret_cast<const u8 *>(raw.language_entries.data());
+    const u8 * data = reinterpret_cast<const u8 *>(raw.language_entries.data());
     u16 size;
     std::memcpy(&size, data, sizeof(size));
     if (size == 0 || size > sizeof(raw.language_entries) - sizeof(size))
@@ -164,7 +164,7 @@ const LanguageEntry & NACP::GetLanguageEntry() const
         return titles[language];
     }
 
-    for (const auto & language_entry : titles)
+    for (const LanguageEntry & language_entry : titles)
     {
         if (!language_entry.GetApplicationName().empty())
             return language_entry;

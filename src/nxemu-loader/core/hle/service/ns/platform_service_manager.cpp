@@ -72,7 +72,7 @@ void EncryptSharedFont(const std::vector<u32>& input, std::vector<u8>& output,
     ASSERT_MSG(offset + (input.size() * sizeof(u32)) < SHARED_FONT_MEM_SIZE,
                "Shared fonts exceeds 17mb!");
 
-    const auto key = Common::swap32(EXPECTED_RESULT ^ EXPECTED_MAGIC);
+    const u32 key = Common::swap32(EXPECTED_RESULT ^ EXPECTED_MAGIC);
     std::vector<u32> transformed_font(input.size() + 2);
     transformed_font[0] = Common::swap32(EXPECTED_MAGIC);
     transformed_font[1] = Common::swap32(static_cast<u32>(input.size() * sizeof(u32))) ^ key;

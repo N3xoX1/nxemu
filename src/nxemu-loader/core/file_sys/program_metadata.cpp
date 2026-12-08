@@ -13,6 +13,14 @@
 
 namespace FileSys {
 
+namespace {
+
+bool IsWithin(uint64_t at, uint64_t length, uint64_t size) {
+    return at <= size && length <= size - at;
+}
+
+} // Anonymous namespace
+
 ProgramMetadata::ProgramMetadata() = default;
 
 ProgramMetadata::~ProgramMetadata() = default;
@@ -26,14 +34,11 @@ LoaderResultStatus ProgramMetadata::Load(VirtualFile file) {
     if (sizeof(Header) != file->ReadObject(&npdm_header)) {
         return LoaderResultStatus::ErrorBadNPDMHeader;
     }
-    const auto within=[](uint64_t at,uint64_t length,uint64_t size) {
-        return at<=size && length<=size-at;
-    };
     const uint64_t aci=npdm_header.aci_offset, acid=npdm_header.acid_offset;
     const uint64_t aci_size=npdm_header.aci_size, acid_size=npdm_header.acid_size;
     if (std::memcmp(npdm_header.magic.data(),"META",4) || aci<sizeof(Header) || acid<sizeof(Header) ||
         aci_size<sizeof(AciHeader) || acid_size<sizeof(AcidHeader) ||
-        !within(aci,aci_size,total_size) || !within(acid,acid_size,total_size) ||
+        !IsWithin(aci,aci_size,total_size) || !IsWithin(acid,acid_size,total_size) ||
         (aci<acid+acid_size && acid<aci+aci_size)) {
         return LoaderResultStatus::ErrorBadNPDMHeader;
     }
@@ -59,16 +64,16 @@ LoaderResultStatus ProgramMetadata::Load(VirtualFile file) {
     }
     if (std::memcmp(acid_header.magic.data(),"ACID",4) ||
         acid_header.fac_offset<sizeof(AcidHeader)+acid_shift || acid_header.fac_size<0x2c ||
-        !within(acid_header.fac_offset,acid_header.fac_size,acid_size) ||
-        !within(acid_header.sac_offset,acid_header.sac_size,acid_size) ||
-        !within(acid_header.kac_offset,acid_header.kac_size,acid_size) || acid_header.kac_size%4) {
+        !IsWithin(acid_header.fac_offset,acid_header.fac_size,acid_size) ||
+        !IsWithin(acid_header.sac_offset,acid_header.sac_size,acid_size) ||
+        !IsWithin(acid_header.kac_offset,acid_header.kac_size,acid_size) || acid_header.kac_size%4) {
         return LoaderResultStatus::ErrorBadACIDHeader;
     }
     if (std::memcmp(aci_header.magic.data(),"ACI0",4) ||
         aci_header.fah_offset<sizeof(AciHeader) || aci_header.fah_size<0x1c ||
-        !within(aci_header.fah_offset,aci_header.fah_size,aci_size) ||
-        !within(aci_header.sac_offset,aci_header.sac_size,aci_size) ||
-        !within(aci_header.kac_offset,aci_header.kac_size,aci_size) || aci_header.kac_size%4 ||
+        !IsWithin(aci_header.fah_offset,aci_header.fah_size,aci_size) ||
+        !IsWithin(aci_header.sac_offset,aci_header.sac_size,aci_size) ||
+        !IsWithin(aci_header.kac_offset,aci_header.kac_size,aci_size) || aci_header.kac_size%4 ||
         aci_header.title_id<acid_header.title_id_min || aci_header.title_id>acid_header.title_id_max) {
         return LoaderResultStatus::ErrorBadACIHeader;
     }
