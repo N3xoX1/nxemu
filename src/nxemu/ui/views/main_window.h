@@ -150,6 +150,9 @@ private:
         SpeedAccuracyHigh,
         ToggleBackgroundReadbacks,
         ToggleSkipReadbackWait,
+        DiagFlagFirst,
+        DiagFlagLast = DiagFlagFirst + 7,
+        DiagOpenLogs,
         AntiAliasingFirst = 860,    // one per AntiAliasing value
         ProfileFirst = 880,         // one per profile, to play as it
         ResolutionScaleFirst = 900, // one per ResolutionSetup value

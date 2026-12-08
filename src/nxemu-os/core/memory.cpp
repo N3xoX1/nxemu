@@ -20,6 +20,15 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #endif
@@ -36,7 +45,9 @@
 #include "core/nce_written_ranges.h"
 #include "nxemu-video/video_settings_identifiers.h"
 #include "os_settings.h"
+#include "core/guest_write_diag.h"
 #include "yuzu_common/atomic_ops.h"
+#include "yuzu_common/guest_write_journal.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/hardware_properties.h"
 #include "yuzu_common/spin_then_block_mutex.h"
@@ -600,6 +611,8 @@ struct Memory::Impl
     bool WriteBlockImpl(const Common::ProcessAddress dest_addr, const void * src_buffer,
                         const std::size_t size)
     {
+        Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::MemWriteBlock, dest_addr.GetValue(),
+                   reinterpret_cast<u64>(GetPointerSilent(dest_addr)), src_buffer, size);
         return WalkBlock(
             dest_addr, size,
             [dest_addr, size](const std::size_t copy_amount,
@@ -638,6 +651,8 @@ struct Memory::Impl
 
     bool ZeroBlock(const Common::ProcessAddress dest_addr, const std::size_t size)
     {
+        Common::GuestWriteJournal::RecordEvent(Common::GuestWriteJournal::Source::MemZeroBlock, dest_addr.GetValue(),
+                        reinterpret_cast<u64>(GetPointerSilent(dest_addr)), size, 0);
         return WalkBlock(
             dest_addr, size,
             [dest_addr, size](const std::size_t copy_amount,
@@ -1114,6 +1129,18 @@ struct Memory::Impl
             vaddr.GetValue(), []() {}, []() {});
     }
 
+    /// The first unmapped accesses dump the guest write journal
+    static void DiagUnmappedAccess(u64 vaddr)
+    {
+        static std::atomic<int> count{0};
+        if (count.fetch_add(1) >= 2)
+        {
+            return;
+        }
+        const Common::GuestWriteJournal::Focus focus[] = {{vaddr, 0}, {vaddr & ~u64{0xFFFFFFFF}, 0}};
+        Core::DumpGuestWriteJournal("unmapped guest access", focus);
+    }
+
     /**
      * Reads a particular data type out of memory at the given virtual address.
      *
@@ -1134,6 +1161,7 @@ struct Memory::Impl
             [vaddr]() {
                 LOG_ERROR(HW_Memory, "Unmapped Read{} @ 0x{:016X}", sizeof(T) * 8,
                           vaddr.GetValue());
+                DiagUnmappedAccess(vaddr.GetValue());
             },
             [&]() { HandleRasterizerDownload(vaddr.GetValue(), sizeof(T)); });
         if (ptr)
@@ -1160,11 +1188,17 @@ struct Memory::Impl
             [vaddr, data]() {
                 LOG_ERROR(HW_Memory, "Unmapped Write{} @ 0x{:016X} = 0x{:016X}", sizeof(T) * 8,
                           vaddr.GetValue(), static_cast<u64>(data));
+                DiagUnmappedAccess(vaddr.GetValue());
             },
             [&]() { HandleRasterizerWrite(vaddr.GetValue(), sizeof(T)); });
         if (ptr)
         {
             std::memcpy(ptr, &data, sizeof(T));
+            if (Common::GuestWriteJournal::IsSuspiciousValue(&data, sizeof(T)))
+            {
+                Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::MemWrite, vaddr.GetValue(),
+                           reinterpret_cast<u64>(ptr), &data, sizeof(T));
+            }
         }
     }
 
@@ -2800,21 +2834,33 @@ void Memory::Reset()
 
 void Memory::SetCurrentPageTable(Kernel::KProcess & process)
 {
+    static const bool logged = [] {
+        namespace J = Common::GuestWriteJournal;
+        LOG_INFO(HW_Memory, "[diag] guest write journal: {}, drop stale GPU writes: {}, free memory release: {}",
+                 J::Enabled() ? "on" : "off", J::SkipStaleWrites() ? "on" : "off",
+                 J::EnvFlag("NXEMU_FREE_RELEASE", true) ? "on" : "off");
+        return true;
+    }();
+    (void)logged;
     impl->SetCurrentPageTable(process);
 }
 
 void Memory::MapMemoryRegion(Common::PageTable & page_table, Common::ProcessAddress base, u64 size, Common::PhysicalAddress target, Common::MemoryPermission perms, bool separate_heap)
 {
+    Common::GuestWriteJournal::RecordEvent(Common::GuestWriteJournal::Source::MapRegion, base.GetValue(), target.GetValue(), size,
+                    static_cast<u64>(perms), separate_heap ? 1 : 0);
     impl->MapMemoryRegion(page_table, base, size, target, perms, separate_heap);
 }
 
 void Memory::UnmapRegion(Common::PageTable & page_table, Common::ProcessAddress base, u64 size, bool separate_heap)
 {
+    Common::GuestWriteJournal::RecordEvent(Common::GuestWriteJournal::Source::UnmapRegion, base.GetValue(), 0, size, 0, separate_heap ? 1 : 0);
     impl->UnmapRegion(page_table, base, size, separate_heap);
 }
 
 void Memory::ProtectRegion(Common::PageTable & page_table, Common::ProcessAddress vaddr, u64 size, Common::MemoryPermission perms)
 {
+    Common::GuestWriteJournal::RecordEvent(Common::GuestWriteJournal::Source::ProtectRegion, vaddr.GetValue(), 0, size, static_cast<u64>(perms));
     impl->ProtectRegion(page_table, vaddr.GetValue(), size, perms);
 }
 
@@ -3070,6 +3116,62 @@ void Memory::UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch 
     }
 #else
     impl->UpdateGuestPageWatch(vaddr, size, watch, delta);
+#endif
+}
+
+std::string Memory::DiagFastmemView(uint64_t vaddr)
+{
+    const u64 page = vaddr & ~u64{YUZU_PAGEMASK};
+    u8 * const arena = impl->current_page_table ? impl->current_page_table->fastmem_arena : nullptr;
+    const u8 * const table = GetPointerSilent(page);
+    if (arena == nullptr)
+    {
+        return fmt::format("page {:#x}: no fastmem arena, page table {:#x}", page, reinterpret_cast<u64>(table));
+    }
+    u8 * const view = arena + page;
+    if (!impl->system.DeviceMemory().buffer.IsInVirtualRange(view))
+    {
+        return fmt::format("page {:#x}: outside the fastmem arena, page table {:#x}", page, reinterpret_cast<u64>(table));
+    }
+#ifdef _WIN32
+    MEMORY_BASIC_INFORMATION info{};
+    if (VirtualQuery(view, &info, sizeof(info)) == 0)
+    {
+        return fmt::format("page {:#x}: VirtualQuery failed", page);
+    }
+    const DWORD readable_mask = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+    const bool readable = info.State == MEM_COMMIT && (info.Protect & readable_mask) != 0 && (info.Protect & PAGE_GUARD) == 0;
+    const std::string state = fmt::format("arena {:#x} state={:#x} protect={:#x} type={:#x}", reinterpret_cast<u64>(view), info.State,
+                                          info.Protect, info.Type);
+    if (table == nullptr)
+    {
+        return fmt::format("page {:#x}: unmapped in the page table, {} ({})", page, state,
+                           readable ? "ARENA STILL READABLE" : "arena not readable");
+    }
+    if (!readable)
+    {
+        return fmt::format("page {:#x}: page table {:#x}, {} (arena not readable: protected or unmapped)", page,
+                           reinterpret_cast<u64>(table), state);
+    }
+    size_t differing = 0;
+    size_t first = 0;
+    for (size_t i = 0; i < YUZU_PAGESIZE; ++i)
+    {
+        if (view[i] != table[i])
+        {
+            first = differing == 0 ? i : first;
+            ++differing;
+        }
+    }
+    if (differing == 0)
+    {
+        return fmt::format("page {:#x}: page table {:#x}, {}, same contents", page, reinterpret_cast<u64>(table), state);
+    }
+    return fmt::format("page {:#x}: page table {:#x}, {}, CONTENTS DIFFER in {} bytes, first at +{:#x} (arena {:02X}, table {:02X})",
+                       page, reinterpret_cast<u64>(table), state, differing, first, view[first], table[first]);
+#else
+    return fmt::format("page {:#x}: page table {:#x}, arena {:#x} (contents only compared on Windows)", page,
+                       reinterpret_cast<u64>(table), reinterpret_cast<u64>(view));
 #endif
 }
 

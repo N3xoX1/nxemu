@@ -125,6 +125,15 @@ public:
     bool TryRunInPlaceGpuReadback(DAddr address, size_t size,
                                   void (*fn)(u8*, u64, void*), void* user);
 
+    /// Guest VA behind a device address, 0 when nothing backs it (diagnostics)
+    u64 DiagCpuAddress(DAddr address) {
+        if (address >= device_as_size) {
+            return 0;
+        }
+        const auto [asid, va] = ExtractCPUBacking(address >> DEVICE_PAGEBITS);
+        return va == 0 ? 0 : (va & ~static_cast<u64>(DEVICE_PAGEMASK)) + (address & DEVICE_PAGEMASK);
+    }
+
     Asid RegisterProcess(IMemory * memory);
     void UnregisterProcess(Asid id);
 

@@ -11,6 +11,9 @@
 #include "core/hle/kernel/k_thread_local_page.h"
 #include "core/hle/kernel/k_thread_queue.h"
 #include "core/hle/kernel/k_worker_task_manager.h"
+#include "core/guest_write_diag.h"
+#include "core/memory.h"
+#include <string>
 #include "yuzu_common/scope_exit.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include "os_settings.h"
@@ -1484,7 +1487,14 @@ void KProcess::LogBacktrace(ICpuCore & cpuCore)
     LOG_ERROR(Core_ARM,
               "Registers: x8={:016X} x9={:016X} x10={:016X} x11={:016X} x12={:016X} x13={:016X} x14={:016X} x15={:016X}",
               ctx.r[8], ctx.r[9], ctx.r[10], ctx.r[11], ctx.r[12], ctx.r[13], ctx.r[14], ctx.r[15]);
+    LOG_ERROR(Core_ARM,
+              "Registers: x16={:016X} x17={:016X} x18={:016X} x19={:016X} x20={:016X} x21={:016X} x22={:016X}",
+              ctx.r[16], ctx.r[17], ctx.r[18], ctx.r[19], ctx.r[20], ctx.r[21], ctx.r[22]);
+    LOG_ERROR(Core_ARM,
+              "Registers: x23={:016X} x24={:016X} x25={:016X} x26={:016X} x27={:016X} x28={:016X} tpidr={:016X}",
+              ctx.r[23], ctx.r[24], ctx.r[25], ctx.r[26], ctx.r[27], ctx.r[28], ctx.tpidr);
     LOG_ERROR(Core_ARM, "Registers: fp={:016X} lr={:016X} pstate={:08X}", ctx.fp, ctx.lr, ctx.pstate);
+    DiagnoseCrash(ctx);
     LOG_ERROR(Core_ARM, "{:20}{:20}{:20}{:20}{}", "Module Name", "Address", "Original Address", "Offset", "Symbol");
     LOG_ERROR(Core_ARM, "");
     const auto backtrace = Core::GetBacktraceFromContext(this, ctx);
@@ -1492,6 +1502,145 @@ void KProcess::LogBacktrace(ICpuCore & cpuCore)
     {
         LOG_ERROR(Core_ARM, "{:20}{:016X}    {:016X}    {:016X}    {}", entry.module, entry.address, entry.original_address, entry.offset, entry.name);
     }
+}
+
+void KProcess::DiagnoseCrash(const CpuThreadContext & ctx)
+{
+    // Only the first crashes of a session: a crashed thread can loop on the same fault
+    static std::atomic<int> crashes{0};
+    if (crashes.fetch_add(1) >= 3)
+    {
+        return;
+    }
+    namespace J = Common::GuestWriteJournal;
+    Core::Memory::Memory & memory = GetCoreMemory();
+    std::vector<std::pair<const char *, u64>> values;
+    static constexpr const char * names[29] = {"x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7",
+        "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18", "x19", "x20",
+        "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28"};
+    for (size_t i = 0; i < 29; ++i)
+    {
+        values.emplace_back(names[i], ctx.r[i]);
+    }
+    values.emplace_back("fp", ctx.fp);
+    values.emplace_back("sp", ctx.sp);
+    values.emplace_back("lr", ctx.lr);
+    values.emplace_back("pc", ctx.pc);
+    std::vector<J::Focus> focus;
+    for (const auto & [name, value] : values)
+    {
+        const u64 va = value & 0xFFFFFFFFFFFFULL;
+        u8 * const host = va >= 0x1000 ? memory.GetPointerSilent(va) : nullptr;
+        if (host == nullptr)
+        {
+            // A broken pointer: watch the object its high half points into too
+            if (va >= 0x100000000ULL)
+            {
+                focus.push_back({va, 0});
+            }
+            continue;
+        }
+        focus.push_back({va, reinterpret_cast<u64>(host)});
+        // Memory around the pointer, 16-byte rows from -0x40 to +0x80
+        for (s64 offset = -0x40; offset < 0x80; offset += 0x10)
+        {
+            const u64 row = (va & ~u64{0xF}) + offset;
+            const u8 * const row_ptr = memory.GetPointerSilent(row);
+            if (row_ptr == nullptr)
+            {
+                continue;
+            }
+            u64 lo, hi;
+            std::memcpy(&lo, row_ptr, 8);
+            std::memcpy(&hi, row_ptr + 8, 8);
+            LOG_ERROR(Core_ARM, "[diag] {:>3} {:016X}: {:016X} {:016X}", name, row, lo, hi);
+        }
+    }
+    // The Diag menu switches in effect, so a report tells which test it comes from
+    {
+        std::string flags;
+        // Effective values, with the defaults of the Diag menu
+        const std::pair<const char *, bool> envs[] = {{"NXEMU_DIAG_JOURNAL", true}, {"NXEMU_DIAG_SKIP_STALE", false},
+            {"NXEMU_FREE_RELEASE", true}, {"NXEMU_DIAG_JIT_GLOBAL_MONITOR", false}, {"NXEMU_DIAG_JIT_FASTMEM_CHECK", false},
+            {"NXEMU_DIAG_JIT_FUSED_FMA", false}, {"NXEMU_DIAG_JIT_NO_FOLD", false}, {"NXEMU_DIAG_JIT_BASELINE", false}};
+        for (const auto & [env, default_value] : envs)
+        {
+            flags += fmt::format(" {}={}", env, J::EnvFlag(env, default_value) ? 1 : 0);
+        }
+        LOG_ERROR(Core_ARM, "[diag] flags:{}", flags);
+    }
+    // Guest code around the fault and the callers, 4 instructions a line, to translate again offline
+    const auto dumpCode = [&memory](const char * what, u64 address, s64 before, s64 after) {
+        const u64 start = (address & ~u64{0xF}) - static_cast<u64>(before);
+        for (u64 row = start; row < (address & ~u64{0xF}) + static_cast<u64>(after); row += 0x10)
+        {
+            const u8 * const row_ptr = memory.GetPointerSilent(row);
+            if (row_ptr == nullptr)
+            {
+                continue;
+            }
+            u32 words[4];
+            std::memcpy(words, row_ptr, sizeof(words));
+            LOG_ERROR(Core_ARM, "[diag] code {:>6} {:016X}: {:08X} {:08X} {:08X} {:08X}{}", what, row, words[0], words[1],
+                      words[2], words[3], address >= row && address < row + 0x10 ? " <" : "");
+        }
+    };
+    dumpCode("pc", ctx.pc, 0x100, 0x40);
+    dumpCode("lr", ctx.lr, 0x80, 0x20);
+    {
+        const auto backtrace = Core::GetBacktraceFromContext(this, ctx);
+        size_t frame = 0;
+        for (const auto & entry : backtrace)
+        {
+            if (frame >= 8)
+            {
+                break;
+            }
+            const std::string name = fmt::format("bt{}", frame++);
+            dumpCode(name.c_str(), entry.original_address, 0x60, 0x10);
+        }
+    }
+    // JIT accesses at Automatic accuracy go through the fastmem arena, the rest through the page
+    // table: a page whose two views differ is written by one side only
+    {
+        std::vector<u64> pages;
+        const auto addPage = [&pages](u64 va) {
+            const u64 page = va & ~u64{0xFFF};
+            if (va >= 0x1000 && std::find(pages.begin(), pages.end(), page) == pages.end())
+            {
+                pages.push_back(page);
+            }
+        };
+        for (const auto & [name, value] : values)
+        {
+            if (memory.GetPointerSilent(value & 0xFFFFFFFFFFFFULL) != nullptr)
+            {
+                addPage(value & 0xFFFFFFFFFFFFULL);
+            }
+        }
+        for (u64 offset = 0; offset < 0x4000; offset += 0x1000)
+        {
+            addPage(ctx.sp + offset);
+        }
+        for (const u64 page : pages)
+        {
+            LOG_ERROR(Core_ARM, "[diag] fastmem {}", memory.DiagFastmemView(page));
+        }
+    }
+    // The stack of the crashed thread: saved frame pointers and spilled pointers live there
+    for (u64 row = (ctx.sp & ~u64{0xF}) - 0x40; row < (ctx.sp & ~u64{0xF}) + 0x200; row += 0x10)
+    {
+        const u8 * const row_ptr = memory.GetPointerSilent(row);
+        if (row_ptr == nullptr)
+        {
+            continue;
+        }
+        u64 lo, hi;
+        std::memcpy(&lo, row_ptr, 8);
+        std::memcpy(&hi, row_ptr + 8, 8);
+        LOG_ERROR(Core_ARM, "[diag] stack {:016X}: {:016X} {:016X}{}", row, lo, hi, row == (ctx.sp & ~u64{0xF}) ? " <sp" : "");
+    }
+    Core::DumpGuestWriteJournal("guest crash", focus);
 }
 
 bool KProcess::InsertWatchpoint(KProcessAddress addr, u64 size, CpuDebugWatchpointType type)
