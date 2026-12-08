@@ -680,6 +680,9 @@ public:
 
 private:
     std::shared_ptr<CertStore> cert_store;
+    // Value from SetInterfaceVersion for this session. It decides which certificates an "all"
+    // request returns. Only the session's own server thread touches it.
+    u32 interface_version{};
 
     void GetCertificates(HLERequestContext& ctx) {
         const auto ids = ReadCertificateIds(ctx);
@@ -692,14 +695,14 @@ private:
 
         u32 required_size{};
         u32 num_entries{};
-        Result res = cert_store->GetCertificateBufSize(&required_size, &num_entries, *ids);
+        Result res = cert_store->GetCertificateBufSize(&required_size, &num_entries, *ids, interface_version);
         if (res == ResultSuccess && required_size > ctx.GetWriteBufferSize()) {
             res = ResultInvalidCertBufSize;
         }
 
         if (res == ResultSuccess) {
             std::vector<u8> output(required_size);
-            res = cert_store->GetCertificates(&num_entries, output, *ids);
+            res = cert_store->GetCertificates(&num_entries, output, *ids, interface_version);
             if (res == ResultSuccess && !output.empty()) {
                 ctx.WriteBuffer(output);
             }
@@ -715,7 +718,7 @@ private:
         u32 required_size{};
         u32 num_entries{};
         const Result res = ids.has_value()
-                               ? cert_store->GetCertificateBufSize(&required_size, &num_entries, *ids)
+                               ? cert_store->GetCertificateBufSize(&required_size, &num_entries, *ids, interface_version)
                                : ResultInvalidOption;
 
         IPC::ResponseBuilder rb{ctx, 3};
@@ -744,9 +747,9 @@ private:
 
     void SetInterfaceVersion(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        u32 ssl_version = rp.Pop<u32>();
+        interface_version = rp.Pop<u32>();
 
-        LOG_DEBUG(Service_SSL, "called, ssl_version={}", ssl_version);
+        LOG_DEBUG(Service_SSL, "called, ssl_version={}", interface_version);
 
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(ResultSuccess);
@@ -782,6 +785,9 @@ public:
 
 private:
     std::shared_ptr<CertStore> cert_store;
+    // Value from SetInterfaceVersion for this session. It decides which certificates an "all"
+    // request returns. Only the session's own server thread touches it.
+    u32 interface_version{};
 
     void GetCertificates(HLERequestContext& ctx) {
         const auto ids = ReadCertificateIds(ctx);
@@ -794,13 +800,13 @@ private:
 
         u32 required_size{};
         u32 num_entries{};
-        Result res = cert_store->GetCertificateBufSize(&required_size, &num_entries, *ids);
+        Result res = cert_store->GetCertificateBufSize(&required_size, &num_entries, *ids, interface_version);
         if (res == ResultSuccess && required_size > ctx.GetWriteBufferSize()) {
             res = ResultInvalidCertBufSize;
         }
         if (res == ResultSuccess) {
             std::vector<u8> output(required_size);
-            res = cert_store->GetCertificates(&num_entries, output, *ids);
+            res = cert_store->GetCertificates(&num_entries, output, *ids, interface_version);
             if (res == ResultSuccess && !output.empty()) {
                 ctx.WriteBuffer(output);
             }
@@ -816,7 +822,7 @@ private:
         u32 required_size{};
         u32 num_entries{};
         const Result res = ids.has_value()
-                               ? cert_store->GetCertificateBufSize(&required_size, &num_entries, *ids)
+                               ? cert_store->GetCertificateBufSize(&required_size, &num_entries, *ids, interface_version)
                                : ResultInvalidOption;
         IPC::ResponseBuilder rb{ctx, 3};
         rb.Push(res);
@@ -841,7 +847,7 @@ private:
 
     void SetInterfaceVersion(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
-        [[maybe_unused]] const u32 ssl_version = rp.Pop<u32>();
+        interface_version = rp.Pop<u32>();
         IPC::ResponseBuilder{ctx, 2}.Push(ResultSuccess);
     }
 
@@ -865,11 +871,15 @@ private:
 void LoopProcess(Core::System& system) {
     auto server_manager = std::make_unique<ServerManager>(system);
 
-    auto cert_store = std::make_shared<CertStore>(system);
-    server_manager->RegisterNamedService("ssl",
-                                         std::make_shared<ISslService>(system, cert_store));
-    server_manager->RegisterNamedService(
-        "ssl:s", std::make_shared<ISslServiceForSystem>(system, std::move(cert_store)));
+    // One service object per session: SetInterfaceVersion is per session on the console, so a
+    // client must not change the certificates another client gets. The store stays shared.
+    std::shared_ptr<CertStore> cert_store = std::make_shared<CertStore>(system);
+    server_manager->RegisterNamedService("ssl", [&system, cert_store] {
+        return std::make_shared<ISslService>(system, cert_store);
+    });
+    server_manager->RegisterNamedService("ssl:s", [&system, cert_store] {
+        return std::make_shared<ISslServiceForSystem>(system, cert_store);
+    });
     ServerManager::RunServer(std::move(server_manager));
 }
 

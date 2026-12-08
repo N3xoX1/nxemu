@@ -4,6 +4,7 @@
 #include "core/core.h"
 #include "core/debugger/debugger.h"
 #include "core/hle/kernel/k_process.h"
+#include "core/hle/kernel/k_scheduler.h"
 #include "core/hle/kernel/k_thread.h"
 #include "core/hle/kernel/svc.h"
 #include "core/hle/kernel/svc_types.h"
@@ -108,6 +109,22 @@ void Break(Core::System& system, BreakReason reason, u64 info1, u64 info2) {
         auto* thread = system.Kernel().GetCurrentEmuThread();
         UNIMPLEMENTED();
         thread->RequestSuspend(Kernel::SuspendType::Debug);
+        return;
+    }
+
+    // Without a debugger a process that breaks is left crashed, and its owner ends it. Do the
+    // same for library applets: AM sees the crash, ends the process from its own thread and
+    // tells the caller, instead of leaving it waiting forever.
+    KProcess& process = GetCurrentProcess(system.Kernel());
+    if (!notification_only && !process.IsApplication()) {
+        LOG_ERROR(Debug_Emulated, "Process {} crashed after an unhandled break",
+                  process.GetProcessId());
+        // Suspend this thread before the crash is visible. AM may end the process from a host
+        // thread as soon as it sees the crash; the thread must already be suspended then, so
+        // that the termination request resumes it and it can exit.
+        KScopedSchedulerLock sl{system.Kernel()};
+        GetCurrentThread(system.Kernel()).RequestSuspend(SuspendType::Debug);
+        process.SetCrashed();
     }
 }
 

@@ -26,6 +26,12 @@ enum class LoaderContentRecordType : u8;
 namespace Service::AM::Frontend
 {
 
+/// Builds the storage a web applet returns to its caller when it closes.
+std::vector<u8> MakeWebExitData(ShimKind shim_kind, WebAppletVersion version, WebExitReason exit_reason, const std::string & last_url);
+
+/// Same, reading the shim kind and version from the common and web arguments the caller pushed.
+std::optional<std::vector<u8>> MakeWebExitDataFromArgs(const std::vector<u8> & common_arg, const std::vector<u8> & web_arg, WebExitReason exit_reason);
+
 class WebBrowser final : public FrontendApplet
 {
 public:

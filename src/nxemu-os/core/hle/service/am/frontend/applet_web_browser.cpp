@@ -477,13 +477,11 @@ void WebBrowser::ExtractOfflineRomFS()
     }
 }
 
-void WebBrowser::WebBrowserExit(WebExitReason exit_reason, std::string last_url)
+std::vector<u8> MakeWebExitData(ShimKind shim_kind, WebAppletVersion version, WebExitReason exit_reason, const std::string & last_url)
 {
     const bool use_tlv_output =
-        (web_arg_header.shim_kind == ShimKind::Share &&
-         web_applet_version >= WebAppletVersion::Version196608) ||
-        (web_arg_header.shim_kind == ShimKind::Web &&
-         web_applet_version >= WebAppletVersion::Version524288);
+        (shim_kind == ShimKind::Share && version >= WebAppletVersion::Version196608) ||
+        (shim_kind == ShimKind::Web && version >= WebAppletVersion::Version524288);
 
     if (use_tlv_output)
     {
@@ -545,17 +543,13 @@ void WebBrowser::WebBrowserExit(WebExitReason exit_reason, std::string last_url)
 
         WebArgHeader out_header{};
         out_header.total_tlv_entries = tlv_count;
-        out_header.shim_kind = web_arg_header.shim_kind;
+        out_header.shim_kind = shim_kind;
         std::memcpy(out_data.data(), &out_header, sizeof(out_header));
 
         LOG_DEBUG(Service_AM,
                   "Web TLV return: exit_reason={}, last_url={}, tlv_count={}",
                   exit_reason, last_url, tlv_count);
-
-        complete = true;
-        PushOutData(std::make_shared<IStorage>(system, std::move(out_data)));
-        Exit();
-        return;
+        return out_data;
     }
 
     WebCommonReturnValue web_common_return_value{};
@@ -569,10 +563,30 @@ void WebBrowser::WebBrowserExit(WebExitReason exit_reason, std::string last_url)
     LOG_DEBUG(Service_AM, "WebCommonReturnValue: exit_reason={}, last_url={}, last_url_size={}",
               exit_reason, last_url, web_common_return_value.last_url_size);
 
-    complete = true;
     std::vector<u8> out_data(sizeof(WebCommonReturnValue));
     std::memcpy(out_data.data(), &web_common_return_value, out_data.size());
-    PushOutData(std::make_shared<IStorage>(system, std::move(out_data)));
+    return out_data;
+}
+
+std::optional<std::vector<u8>> MakeWebExitDataFromArgs(const std::vector<u8> & common_arg, const std::vector<u8> & web_arg, WebExitReason exit_reason)
+{
+    if (common_arg.size() < sizeof(CommonArguments) || web_arg.size() < sizeof(WebArgHeader))
+    {
+        return std::nullopt;
+    }
+
+    CommonArguments common_args{};
+    std::memcpy(&common_args, common_arg.data(), sizeof(CommonArguments));
+    WebArgHeader header{};
+    std::memcpy(&header, web_arg.data(), sizeof(WebArgHeader));
+
+    return MakeWebExitData(header.shim_kind, WebAppletVersion{common_args.library_version}, exit_reason, {});
+}
+
+void WebBrowser::WebBrowserExit(WebExitReason exit_reason, std::string last_url)
+{
+    complete = true;
+    PushOutData(std::make_shared<IStorage>(system, MakeWebExitData(web_arg_header.shim_kind, web_applet_version, exit_reason, last_url)));
     Exit();
 }
 

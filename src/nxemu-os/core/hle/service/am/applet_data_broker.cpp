@@ -23,6 +23,11 @@ void AppletStorageChannel::Push(std::shared_ptr<IStorage> storage) {
     m_event.Signal();
 }
 
+bool AppletStorageChannel::IsEmpty() {
+    std::scoped_lock lk{m_lock};
+    return m_data.empty();
+}
+
 Result AppletStorageChannel::Pop(std::shared_ptr<IStorage>* out_storage) {
     std::scoped_lock lk{m_lock};
 
