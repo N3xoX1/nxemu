@@ -21,14 +21,18 @@ public:
     explicit CertStore(Core::System& system);
     ~CertStore();
 
+    /// interface_version is the value the client passed to SetInterfaceVersion (0 if never set).
     Result GetCertificates(u32* out_num_entries, std::span<u8> out_data,
-                           std::span<const CaCertificateId> certificate_ids);
+                           std::span<const CaCertificateId> certificate_ids,
+                           u32 interface_version);
     Result GetCertificateBufSize(u32* out_size, u32* out_num_entries,
-                                 std::span<const CaCertificateId> certificate_ids);
+                                 std::span<const CaCertificateId> certificate_ids,
+                                 u32 interface_version);
 
 private:
     template <typename F>
-    void ForEachCertificate(std::span<const CaCertificateId> certs, F&& f);
+    void ForEachCertificate(std::span<const CaCertificateId> certs, u32 interface_version,
+                            F&& f);
 
 private:
     struct Certificate {

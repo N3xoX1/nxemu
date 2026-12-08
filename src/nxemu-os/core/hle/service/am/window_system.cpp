@@ -5,7 +5,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <optional>
 #include <utility>
+#include <vector>
 
 #include "core/core.h"
 #include "core/hle/kernel/k_process.h"
@@ -13,8 +15,11 @@
 #include "core/hle/service/am/applet.h"
 #include "core/hle/service/am/applet_data_broker.h"
 #include "core/hle/service/am/event_observer.h"
+#include "core/hle/service/am/frontend/applet_web_browser.h"
 #include "core/hle/service/am/frontend/applets.h"
+#include "core/hle/service/am/service/storage.h"
 #include "core/hle/service/am/window_system.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::AM {
 
@@ -222,6 +227,23 @@ bool WindowSystem::PruneTerminatedAppletsLocked(
             // detach only the caller's owning child list below.
             caller_weak = applet->caller_applet;
             broker = applet->caller_applet_broker;
+
+            // A guest web applet that ends without a result (it crashed, or its browser
+            // could not start) would leave the caller with nothing to read. Answer as if
+            // the user closed the page.
+            if (broker != nullptr && applet->frontend == nullptr &&
+                IsWebAppletId(applet->applet_id) && applet->web_in_data.size() >= 2 &&
+                !broker->IsCompleted() && broker->GetOutData().IsEmpty()) {
+                if (std::optional<std::vector<u8>> out = Frontend::MakeWebExitDataFromArgs(
+                        applet->web_in_data[0], applet->web_in_data[1],
+                        Frontend::WebExitReason::EndButtonPressed)) {
+                    LOG_WARNING(Service_AM,
+                                "Web applet {:016X} ended without a result, closing the page",
+                                applet->program_id);
+                    broker->GetOutData().Push(
+                        std::make_shared<IStorage>(m_system, std::move(*out)));
+                }
+            }
         }
 
         if (auto caller = caller_weak.lock(); caller) {

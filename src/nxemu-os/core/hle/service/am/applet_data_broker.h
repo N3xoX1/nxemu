@@ -24,6 +24,7 @@ public:
 
     void Push(std::shared_ptr<IStorage> storage);
     Result Pop(std::shared_ptr<IStorage>* out_storage);
+    bool IsEmpty();
     Kernel::KReadableEvent* GetEvent();
 
 private:

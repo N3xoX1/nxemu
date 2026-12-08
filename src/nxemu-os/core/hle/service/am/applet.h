@@ -68,6 +68,9 @@ struct Applet {
 
     // Applet common functions
     Result terminate_result{};
+    // Common and web arguments pushed to a guest web applet, kept to answer the caller if
+    // the applet ends without returning a result.
+    std::vector<std::vector<u8>> web_in_data{};
     s32 display_logical_width{};
     s32 display_logical_height{};
     Common::Rectangle<f32> display_magnification{0, 0, 1, 1};

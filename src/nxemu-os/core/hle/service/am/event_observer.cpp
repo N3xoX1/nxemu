@@ -145,6 +145,7 @@ void EventObserver::OnProcessEvent(ProcessHolder* holder) {
     const auto applet = holder->GetApplet();
     auto& process = holder->GetProcess();
 
+    bool crashed = false;
     {
         std::scoped_lock lk{m_lock, applet->lock};
         if (process.IsTerminated()) {
@@ -159,12 +160,20 @@ void EventObserver::OnProcessEvent(ProcessHolder* holder) {
                 DestroyAppletProcessHolderLocked(holder);
             } else {
                 holder->LinkToMultiWait(&m_deferred_wait_list);
+                crashed = process.GetState() == Kernel::KProcess::State::Crashed;
                 applet->is_running = IsProcessRunning(process);
                 if (!applet->is_running) {
                     applet->is_activity_state_applied = false;
                 }
             }
         }
+    }
+
+    if (crashed) {
+        // Like pm on the console, end a crashed applet so the window system can report its end.
+        // Outside the locks: ending waits for the applet's threads, which may be in AM calls.
+        LOG_WARNING(Service_AM, "Applet {:016X} crashed, ending it", applet->program_id);
+        process.Terminate();
     }
 
     m_window_system.Update();

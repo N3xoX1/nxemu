@@ -101,6 +101,12 @@ Result ILibraryAppletAccessor::RequestExit() {
     }
     system.GetAppletManager().GetWindowSystem().NotifyAppletStateChanged();
     FrontendRequestExit();
+    if (m_applet->frontend) {
+        // An HLE applet has no process whose exit would end it. Asking it to leave must still
+        // end it, or a caller that waits for the end (an inline keyboard closed before another
+        // applet starts) waits forever.
+        m_broker->SignalCompletion();
+    }
     R_SUCCEED();
 }
 
@@ -121,6 +127,13 @@ Result ILibraryAppletAccessor::Terminate() {
 
 Result ILibraryAppletAccessor::PushInData(SharedPointer<IStorage> storage) {
     LOG_DEBUG(Service_AM, "called");
+    {
+        std::scoped_lock lk{m_applet->lock};
+        if (m_applet->frontend == nullptr && IsWebAppletId(m_applet->applet_id) &&
+            m_applet->web_in_data.size() < 2) {
+            m_applet->web_in_data.push_back(storage->GetData());
+        }
+    }
     m_broker->GetInData().Push(storage);
     R_SUCCEED();
 }

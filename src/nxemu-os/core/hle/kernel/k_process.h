@@ -550,6 +550,15 @@ public:
         }
     }
 
+    /// Marks a running process as crashed, which signals it so its owner can end it.
+    void SetCrashed()
+    {
+        if (m_state == State::Running || m_state == State::RunningAttached)
+        {
+            this->ChangeState(State::Crashed);
+        }
+    }
+
     void SetAttached()
     {
         if (m_state == State::DebugBreak)

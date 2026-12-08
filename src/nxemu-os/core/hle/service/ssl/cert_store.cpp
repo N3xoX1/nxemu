@@ -16,6 +16,22 @@ bool IsAllCertificates(std::span<const CaCertificateId> ids) {
     return ids.size() == 1 &&
            (ids.front() == CaCertificateId::All || ids.front() == CaCertificateId::AllV2);
 }
+
+// The ssl sysmodule does not hand every built-in certificate to an "all" request. Ids 0x7000-0x7FFF
+// need interface version 5 or later. Ids 0x8000-0x8FFF (the ssl-rr-NN.netdev certificates of
+// firmware 20+) also need the -1 selector: -2 leaves them out. The firmware 22+ browser asks
+// with -2 and aborts when it gets more than 126 certificates.
+bool IsSelectedByAll(CaCertificateId id, CaCertificateId selector, u32 interface_version) {
+    const bool new_interface = interface_version > 4;
+    switch (static_cast<u32>(id) & 0xFFFFF000) {
+    case 0x7000:
+        return new_interface;
+    case 0x8000:
+        return new_interface && selector == CaCertificateId::All;
+    default:
+        return true;
+    }
+}
 } // namespace
 
 // https://switchbrew.org/wiki/SSL_services#CertStore
@@ -116,10 +132,13 @@ CertStore::CertStore(Core::System& system) {
 CertStore::~CertStore() = default;
 
 template <typename F>
-void CertStore::ForEachCertificate(std::span<const CaCertificateId> certificate_ids, F&& f) {
+void CertStore::ForEachCertificate(std::span<const CaCertificateId> certificate_ids,
+                                   u32 interface_version, F&& f) {
     if (IsAllCertificates(certificate_ids)) {
         for (const auto& entry : m_certs) {
-            f(entry);
+            if (IsSelectedByAll(entry.first, certificate_ids.front(), interface_version)) {
+                f(entry);
+            }
         }
     } else {
         for (const auto certificate_id : certificate_ids) {
@@ -133,10 +152,11 @@ void CertStore::ForEachCertificate(std::span<const CaCertificateId> certificate_
 }
 
 Result CertStore::GetCertificates(u32* out_num_entries, std::span<u8> out_data,
-                                  std::span<const CaCertificateId> certificate_ids) {
+                                  std::span<const CaCertificateId> certificate_ids,
+                                  u32 interface_version) {
     u32 required_size{};
     R_TRY(this->GetCertificateBufSize(std::addressof(required_size), out_num_entries,
-                                      certificate_ids));
+                                      certificate_ids, interface_version));
     R_UNLESS(out_data.size_bytes() >= required_size, ResultInvalidCertBufSize);
 
     const bool include_terminator =
@@ -149,7 +169,7 @@ Result CertStore::GetCertificates(u32* out_num_entries, std::span<u8> out_data,
     std::vector<u8> der_datas;
     der_datas.reserve(required_size - cur_der_offset);
 
-    this->ForEachCertificate(certificate_ids, [&](const auto& entry) {
+    this->ForEachCertificate(certificate_ids, interface_version, [&](const auto& entry) {
         const auto& [status, cur_der_data] = entry.second;
         cert_infos.push_back(BuiltInCertificateInfo{
             .cert_id = entry.first,
@@ -184,14 +204,15 @@ Result CertStore::GetCertificates(u32* out_num_entries, std::span<u8> out_data,
 }
 
 Result CertStore::GetCertificateBufSize(u32* out_size, u32* out_num_entries,
-                                        std::span<const CaCertificateId> certificate_ids) {
+                                        std::span<const CaCertificateId> certificate_ids,
+                                        u32 interface_version) {
     const bool include_terminator =
         IsAllCertificates(certificate_ids);
 
     *out_size = include_terminator ? sizeof(BuiltInCertificateInfo) : 0;
     *out_num_entries = 0;
 
-    this->ForEachCertificate(certificate_ids, [&](const auto& entry) {
+    this->ForEachCertificate(certificate_ids, interface_version, [&](const auto& entry) {
         *out_size += sizeof(BuiltInCertificateInfo);
         *out_size += Common::AlignUp(static_cast<u32>(entry.second.der_data.size()), 4);
         (*out_num_entries)++;
