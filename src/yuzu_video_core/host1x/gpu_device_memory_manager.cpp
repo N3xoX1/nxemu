@@ -1204,7 +1204,6 @@ void DeviceMemoryManager<Traits>::UpdatePagesCachedCount(DAddr addr, size_t size
     u64 cache_begin = 0;
     u64 uncache_bytes = 0;
     u64 cache_bytes = 0;
-    const auto MarkRegionCaching = &DeviceMemoryManager<Traits>::DeviceMethods::MarkRegionCaching;
 
     std::atomic_thread_fence(std::memory_order_acquire);
     const size_t page_end = Common::DivCeil(addr + size, DEVICE_PAGESIZE);
@@ -1217,7 +1216,7 @@ void DeviceMemoryManager<Traits>::UpdatePagesCachedCount(DAddr addr, size_t size
         {
             if (memory_device_inter != nullptr)
             {
-                MarkRegionCaching(memory_device_inter, uncache_begin << DEVICE_PAGEBITS, uncache_bytes, false);
+                DeviceMethods::MarkRegionCaching(memory_device_inter, uncache_begin << DEVICE_PAGEBITS, uncache_bytes, false);
             }
             uncache_bytes = 0;
         }
@@ -1225,7 +1224,7 @@ void DeviceMemoryManager<Traits>::UpdatePagesCachedCount(DAddr addr, size_t size
         {
             if (memory_device_inter != nullptr)
             {
-                MarkRegionCaching(memory_device_inter, cache_begin << DEVICE_PAGEBITS, cache_bytes, true);
+                DeviceMethods::MarkRegionCaching(memory_device_inter, cache_begin << DEVICE_PAGEBITS, cache_bytes, true);
             }
             cache_bytes = 0;
         }
@@ -1273,7 +1272,7 @@ void DeviceMemoryManager<Traits>::UpdatePagesCachedCount(DAddr addr, size_t size
         }
         else if (uncache_bytes > 0)
         {
-            MarkRegionCaching(memory_device_inter, uncache_begin << DEVICE_PAGEBITS, uncache_bytes, false);
+            DeviceMethods::MarkRegionCaching(memory_device_inter, uncache_begin << DEVICE_PAGEBITS, uncache_bytes, false);
             uncache_bytes = 0;
         }
         if (count.load(std::memory_order::relaxed) == 1 && delta > 0)
@@ -1286,7 +1285,7 @@ void DeviceMemoryManager<Traits>::UpdatePagesCachedCount(DAddr addr, size_t size
         }
         else if (cache_bytes > 0)
         {
-            MarkRegionCaching(memory_device_inter, cache_begin << DEVICE_PAGEBITS, cache_bytes, true);
+            DeviceMethods::MarkRegionCaching(memory_device_inter, cache_begin << DEVICE_PAGEBITS, cache_bytes, true);
             cache_bytes = 0;
         }
     }

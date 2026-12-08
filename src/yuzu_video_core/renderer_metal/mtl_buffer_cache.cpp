@@ -233,6 +233,11 @@ constexpr u32 STORAGE_BUFFER_ALIGNMENT = 16;
 /// uses; at the 4 KiB this used to be it faulted the GPU.
 constexpr u64 NULL_BUFFER_SIZE = 4_MiB;
 
+const char* BufferLabel(MTL::Buffer* buffer) {
+    NS::String* name = buffer->label();
+    return name != nullptr ? name->utf8String() : "<unlabelled>";
+}
+
 } // Anonymous namespace
 
 bool SupportsPrimitiveRestart(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
@@ -366,7 +371,7 @@ MTL::Texture* Buffer::View(u32 offset, u32 size, VideoCore::Surface::PixelFormat
         return nullptr;
     }
 
-    for (auto it = views.begin(); it != views.end(); ++it) {
+    for (std::vector<BufferView>::iterator it = views.begin(); it != views.end(); ++it) {
         if (it->offset == offset && it->size == size && it->format == format) {
             if (it != views.begin()) {
                 std::rotate(views.begin(), it, it + 1);
@@ -620,7 +625,7 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
             }
             has_readback_references = true;
         }
-        auto& reference = buffer.readback_shadow->reference;
+        Common::ReadbackReference& reference = buffer.readback_shadow->reference;
         const std::array<u32, 4> valid = reference.ValidMask(copy.src_offset, copy.size);
         const u64 src_aligned = Common::AlignDown(copy.src_offset, STORAGE_BUFFER_ALIGNMENT);
         const u64 dst_aligned = Common::AlignDown(copy.dst_offset, STORAGE_BUFFER_ALIGNMENT);
@@ -941,15 +946,11 @@ void BufferCacheRuntime::CopyBuffer(MTL::Buffer* dst_buffer, MTL::Buffer* src_bu
             static std::atomic<u32> rejected{0};
             const u32 n = ++rejected;
             if (n == 1 || n % 500 == 0) {
-                const auto label = [](MTL::Buffer* buffer) {
-                    NS::String* name = buffer->label();
-                    return name != nullptr ? name->utf8String() : "<unlabelled>";
-                };
                 LOG_ERROR(Render_Metal,
                           "Rejected out-of-bounds buffer copy #{}: src '{}' {}+{} of {}, "
                           "dst '{}' {}+{} of {}",
-                          n, label(src_buffer), copy.src_offset, copy.size, src_size,
-                          label(dst_buffer), copy.dst_offset, copy.size, dst_size);
+                          n, BufferLabel(src_buffer), copy.src_offset, copy.size, src_size,
+                          BufferLabel(dst_buffer), copy.dst_offset, copy.size, dst_size);
             }
             continue;
         }
@@ -1212,7 +1213,7 @@ ConvertedIndices BufferCacheRuntime::ConvertIndicesOnHost(PrimitiveTopology topo
         static constexpr std::array<u32, 6> QUAD_CORNERS{0, 1, 2, 0, 2, 3};
         static constexpr std::array<u32, 6> STRIP_CORNERS{0, 3, 1, 0, 2, 3};
         const bool quads = topology == PrimitiveTopology::Quads;
-        const auto& corners = quads ? QUAD_CORNERS : STRIP_CORNERS;
+        const std::array<u32, 6>& corners = quads ? QUAD_CORNERS : STRIP_CORNERS;
         const u32 stride = quads ? 4 : 2;
         for (u32 id = 0; id < primitives; ++id) {
             for (u32 k = 0; k < 6; ++k) {

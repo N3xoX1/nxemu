@@ -43,6 +43,17 @@ constexpr const char* StageName(PipelineStage stage) {
 /// aborts the process rather than reporting a validation error, so bound it.
 constexpr size_t MAX_ATTRIBUTE_SLOTS = 31;
 
+MTL::StencilDescriptor* MakeStencilDescriptor(const DepthStencilState::StencilFace& face) {
+    MTL::StencilDescriptor* stencil = MTL::StencilDescriptor::alloc()->init();
+    stencil->setStencilCompareFunction(face.compare);
+    stencil->setStencilFailureOperation(face.fail);
+    stencil->setDepthFailureOperation(face.depth_fail);
+    stencil->setDepthStencilPassOperation(face.pass);
+    stencil->setReadMask(face.read_mask);
+    stencil->setWriteMask(face.write_mask);
+    return stencil;
+}
+
 } // Anonymous namespace
 
 GraphicsPipeline::GraphicsPipeline(
@@ -198,7 +209,7 @@ Owned<MTL::VertexDescriptor> GraphicsPipeline::BuildVertexDescriptor() const {
     // too-small stride is not a validation error, just silently wrong bytes.
     std::array<u32, MAX_VERTEX_BUFFERS> min_strides{};
 
-    auto* attributes = descriptor->attributes();
+    MTL::VertexAttributeDescriptorArray* attributes = descriptor->attributes();
     const size_t max_attributes =
         std::min<size_t>(key.attributes.size(), MAX_ATTRIBUTE_SLOTS);
     for (size_t index = 0; index < max_attributes; ++index) {
@@ -206,7 +217,7 @@ Owned<MTL::VertexDescriptor> GraphicsPipeline::BuildVertexDescriptor() const {
         if (attribute.format == MTL::VertexFormatInvalid) {
             continue;
         }
-        auto* target = attributes->object(index);
+        MTL::VertexAttributeDescriptor* target = attributes->object(index);
         target->setFormat(attribute.format);
         target->setOffset(attribute.offset);
         target->setBufferIndex(BindingMap::VERTEX_BUFFER_BASE + attribute.buffer_index);
@@ -217,7 +228,7 @@ Owned<MTL::VertexDescriptor> GraphicsPipeline::BuildVertexDescriptor() const {
         }
     }
 
-    auto* layouts = descriptor->layouts();
+    MTL::VertexBufferLayoutDescriptorArray* layouts = descriptor->layouts();
     const size_t max_bindings =
         std::min<size_t>(key.bindings.size(),
                          BindingMap::MAX_BUFFER_SLOTS - BindingMap::VERTEX_BUFFER_BASE);
@@ -226,7 +237,7 @@ Owned<MTL::VertexDescriptor> GraphicsPipeline::BuildVertexDescriptor() const {
         if (!binding.enabled) {
             continue;
         }
-        auto* layout = layouts->object(BindingMap::VERTEX_BUFFER_BASE + index);
+        MTL::VertexBufferLayoutDescriptor* layout = layouts->object(BindingMap::VERTEX_BUFFER_BASE + index);
         const u32 required = min_strides[index];
         const u32 min_stride = Common::AlignUp(std::max(required, 4u), 4u);
 
@@ -273,7 +284,7 @@ Owned<MTL::StageInputOutputDescriptor> GraphicsPipeline::BuildStageInputDescript
 
     std::array<u32, MAX_VERTEX_BUFFERS> min_strides{};
 
-    auto* attributes = descriptor->attributes();
+    MTL::AttributeDescriptorArray* attributes = descriptor->attributes();
     const size_t max_attributes = std::min<size_t>(key.attributes.size(), MAX_ATTRIBUTE_SLOTS);
     for (size_t index = 0; index < max_attributes; ++index) {
         const FixedPipelineState::VertexAttribute& attribute = key.attributes[index];
@@ -292,7 +303,7 @@ Owned<MTL::StageInputOutputDescriptor> GraphicsPipeline::BuildStageInputDescript
             }
             continue;
         }
-        auto* target = attributes->object(index);
+        MTL::AttributeDescriptor* target = attributes->object(index);
         // MTLAttributeFormat mirrors MTLVertexFormat value for value.
         target->setFormat(static_cast<MTL::AttributeFormat>(static_cast<MTL::VertexFormat>(attribute.format)));
         target->setOffset(attribute.offset);
@@ -305,7 +316,7 @@ Owned<MTL::StageInputOutputDescriptor> GraphicsPipeline::BuildStageInputDescript
         }
     }
 
-    auto* layouts = descriptor->layouts();
+    MTL::BufferLayoutDescriptorArray* layouts = descriptor->layouts();
     const size_t max_bindings = std::min<size_t>(
         key.bindings.size(), BindingMap::MAX_BUFFER_SLOTS - BindingMap::VERTEX_BUFFER_BASE);
     for (size_t index = 0; index < max_bindings; ++index) {
@@ -314,7 +325,7 @@ Owned<MTL::StageInputOutputDescriptor> GraphicsPipeline::BuildStageInputDescript
         if (!binding.enabled || IsCaptureReservedBufferSlot(slot)) {
             continue;
         }
-        auto* layout = layouts->object(slot);
+        MTL::BufferLayoutDescriptor* layout = layouts->object(slot);
         const u32 min_stride = Common::AlignUp(std::max(min_strides[index], 4u), 4u);
 
         if (binding.stride == 0) {
@@ -520,7 +531,7 @@ void GraphicsPipeline::Build(std::array<MslShader, NUM_PIPELINE_STAGES> shaders,
                     StoresColor(key, fragment_info.has_value() ? &*fragment_info : nullptr, index);
                 target->setWriteMask(stores ? attachment.write_mask : MTL::ColorWriteMaskNone);
             }
-            const auto out_type =
+            const Shader::AttributeType out_type =
                 static_cast<Shader::AttributeType>(key.color_output_types[index]);
             const bool is_integer = out_type == Shader::AttributeType::SignedInt ||
                                     out_type == Shader::AttributeType::UnsignedInt;
@@ -567,7 +578,7 @@ MTL::DepthStencilState* DepthStencilCache::Get(const DepthStencilState& state) {
     if (has_last && last_state == state) {
         return last_result;
     }
-    if (const auto it = cache.find(state); it != cache.end()) {
+    if (const std::unordered_map<DepthStencilState, Owned<MTL::DepthStencilState>>::iterator it = cache.find(state); it != cache.end()) {
         has_last = true;
         last_state = state;
         last_result = it->second.get();
@@ -581,19 +592,8 @@ MTL::DepthStencilState* DepthStencilCache::Get(const DepthStencilState& state) {
     descriptor->setDepthWriteEnabled(state.depth_write);
 
     if (state.stencil_enable) {
-        const auto make_face = [](const DepthStencilState::StencilFace& face) {
-            MTL::StencilDescriptor* stencil = MTL::StencilDescriptor::alloc()->init();
-            stencil->setStencilCompareFunction(face.compare);
-            stencil->setStencilFailureOperation(face.fail);
-            stencil->setDepthFailureOperation(face.depth_fail);
-            stencil->setDepthStencilPassOperation(face.pass);
-            stencil->setReadMask(face.read_mask);
-            stencil->setWriteMask(face.write_mask);
-            return stencil;
-        };
-
-        MTL::StencilDescriptor* front = make_face(state.front);
-        MTL::StencilDescriptor* back = make_face(state.back);
+        MTL::StencilDescriptor* front = MakeStencilDescriptor(state.front);
+        MTL::StencilDescriptor* back = MakeStencilDescriptor(state.back);
         descriptor->setFrontFaceStencil(front);
         descriptor->setBackFaceStencil(back);
         front->release();

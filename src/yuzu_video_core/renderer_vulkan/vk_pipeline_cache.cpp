@@ -2030,7 +2030,7 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
     // from the most recently played one. Stable: file order within each source.
     for(const std::string& id:selected_ids)candidate_rank[id]=0;
     std::stable_sort(candidate_records.begin(),candidate_records.end(),[&](const auto& a,const auto& b){
-        const auto rank=[&](const std::string& id){const auto it=candidate_rank.find(id);return it==candidate_rank.end()?SIZE_MAX:it->second;};
+        const auto rank=[&](const std::string& id){const std::map<std::string,size_t>::iterator it=candidate_rank.find(id);return it==candidate_rank.end()?SIZE_MAX:it->second;};
         return rank(a.id)<rank(b.id);
     });
     // Filter covered keys before applying the count limit: native duplicates

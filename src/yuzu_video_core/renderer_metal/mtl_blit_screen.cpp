@@ -12,6 +12,7 @@
 #include <string>
 
 #include "nxemu-core/video/sharpening_strength.h"
+#include "yuzu_common/div_ceil.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/settings.h"
 #include "video_settings.h"
@@ -1809,7 +1810,7 @@ MTL::RenderPipelineState* BlitScreen::GetPipeline(MTL::PixelFormat target_format
     }
     const u64 key = (static_cast<u64>(target_format) << 32) |
                     (static_cast<u64>(blending) << 16) | static_cast<u64>(filter);
-    if (const auto it = pipelines.find(key); it != pipelines.end()) {
+    if (const std::unordered_map<u64, Owned<MTL::RenderPipelineState>>::iterator it = pipelines.find(key); it != pipelines.end()) {
         // Cached nulls included. A filter whose pipeline failed once fails every
         // frame, and retrying would recompile on every present.
         return it->second.get();
@@ -2080,7 +2081,7 @@ bool BlitScreen::EnsureCmaa2Pipelines() {
                                     size_t word_count) -> Owned<MTL::ComputePipelineState> {
         try {
             spirv_cross::CompilerMSL compiler(words, word_count);
-            auto opts = compiler.get_msl_options();
+            spirv_cross::CompilerMSL::Options opts = compiler.get_msl_options();
             opts.platform = device.IsMobile() ? spirv_cross::CompilerMSL::Options::iOS
                                               : spirv_cross::CompilerMSL::Options::macOS;
             opts.set_msl_version(3, 1);
@@ -2171,7 +2172,6 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
         return source;
     }
 
-    const auto ceil_div = [](u32 a, u32 b) { return (a + b - 1u) / b; };
     const u64 pixels = static_cast<u64>(width) * height;
     const u32 candidate_bytes = static_cast<u32>(std::max<u64>(1, pixels / 4) * sizeof(u32));
     constexpr u32 location_bytes = 16u;
@@ -2229,10 +2229,10 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
             return buf;
         };
 
-        cmaa2_edges = make_tex(ceil_div(width, 2u), height, MTL::PixelFormatR8Uint,
+        cmaa2_edges = make_tex(Common::DivCeil(width, 2u), height, MTL::PixelFormatR8Uint,
                                MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite,
                                "nxemu CMAA2 edges");
-        cmaa2_heads = make_tex(ceil_div(width, 2u), ceil_div(height, 2u), MTL::PixelFormatR32Uint,
+        cmaa2_heads = make_tex(Common::DivCeil(width, 2u), Common::DivCeil(height, 2u), MTL::PixelFormatR32Uint,
                                MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite |
                                    MTL::TextureUsageShaderAtomic,
                                "nxemu CMAA2 heads");
@@ -2277,8 +2277,8 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
     MTL::SamplerState* const nearest_samp = sampler_nearest.get();
     const std::array<u32, 9> buffer_sizes{
         0u, 0u, cmaa2_candidate_bytes, location_bytes, cmaa2_item_bytes, 0u, 64u, 16u, 0u};
-    const u32 edge_groups_x = ceil_div(width, 28u);
-    const u32 edge_groups_y = ceil_div(height, 28u);
+    const u32 edge_groups_x = Common::DivCeil(width, 28u);
+    const u32 edge_groups_y = Common::DivCeil(height, 28u);
 
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.Record([=](CommandContext& context) {
@@ -2814,7 +2814,7 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, u32 target_wid
     const bool run_post = is_base_layer && apply_post_processing;
     const ScalingFilter requested_filter = GetScalingFilter();
     const Common::Rectangle<f32> crop_rect{crop_left, crop_top, crop_right, crop_bottom};
-    const auto resolved_scale =
+    const PresentScaleSelection resolved_scale =
         run_post ? ResolvePresentScale(requested_filter, GetDownscalingFilter() != 0,
                                        static_cast<u32>(source->width()),
                                        static_cast<u32>(source->height()), crop_rect, draw_width,

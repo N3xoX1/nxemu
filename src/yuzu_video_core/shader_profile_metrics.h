@@ -85,7 +85,7 @@ private:
     int exceptions;
     std::chrono::steady_clock::time_point start{};
 };
-template<class F> auto Measure(Metrics* metrics, Phase phase, F&& function) {
+template<class F> std::invoke_result_t<F&> Measure(Metrics* metrics, Phase phase, F&& function) {
     Timer timer(metrics, phase);
     return function();
 }

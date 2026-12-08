@@ -111,7 +111,7 @@ Owned<MTL::Device> CreateDeviceByIndex(u32 device_index) {
         device_index = 0;
     }
 
-    auto* selected = devices->object<MTL::Device>(device_index);
+    MTL::Device* selected = devices->object<MTL::Device>(device_index);
     if (selected == nullptr) {
         return CreateDefaultDevice();
     }
@@ -145,7 +145,7 @@ std::vector<DeviceRecord> EnumerateDevices() {
 
     records.reserve(devices->count());
     for (NS::UInteger i = 0; i < devices->count(); ++i) {
-        auto* device = devices->object<MTL::Device>(i);
+        MTL::Device* device = devices->object<MTL::Device>(i);
         if (device == nullptr) {
             continue;
         }
@@ -171,7 +171,7 @@ bool IsMetal4Supported(u32 device_index) noexcept {
     Owned<NS::Array> devices = Adopt(MTL::CopyAllDevices());
     if (devices && devices->count() > 0) {
         const NS::UInteger idx = device_index < devices->count() ? device_index : 0;
-        if (auto* selected = devices->object<MTL::Device>(idx)) {
+        if (MTL::Device* selected = devices->object<MTL::Device>(idx)) {
             device = Retain(selected);
         }
     }
@@ -250,7 +250,7 @@ void Device::LoadMetal4Archive(u64 title_id) const {
     }
     ScopedAutoreleasePool pool;
 
-    const auto dir = Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir) / "metal4" /
+    const std::filesystem::path dir = Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir) / "metal4" /
                      fmt::format("{:016x}", title_id);
     if (!Common::FS::CreateDirs(dir)) {
         LOG_WARNING(Render_Metal, "Could not create the Metal 4 archive directory");
@@ -354,7 +354,7 @@ void Device::AddResidentAllocation(const MTL::Allocation* allocation) const {
     if (!metal4 || !mtl4_residency_set || allocation == nullptr) {
         return;
     }
-    auto* const alloc = const_cast<MTL::Allocation*>(allocation);
+    MTL::Allocation* const alloc = const_cast<MTL::Allocation*>(allocation);
     alloc->retain();
     std::scoped_lock lock{pending_residency_mutex};
     pending_residency_ops.push_back(PendingResidencyOp{alloc, true});
@@ -369,7 +369,7 @@ void Device::RemoveResidentAllocation(const MTL::Allocation* allocation) const {
         RESIDENCYPROBE_NEVER_REMOVE) {
         return;
     }
-    auto* const alloc = const_cast<MTL::Allocation*>(allocation);
+    MTL::Allocation* const alloc = const_cast<MTL::Allocation*>(allocation);
     alloc->retain();
     std::scoped_lock lock{pending_residency_mutex};
     pending_residency_ops.push_back(PendingResidencyOp{alloc, false});
