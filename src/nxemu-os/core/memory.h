@@ -149,6 +149,9 @@ public:
      */
     u8* GetPointer(Common::ProcessAddress vaddr);
     u8* GetPointerSilent(uint64_t vaddr) override;
+    /// Diag (test builds): compares the fastmem arena view of the page with the page table view.
+    /// JIT accesses use the arena at Automatic accuracy, the page table above 36 bits otherwise.
+    std::string DiagFastmemView(uint64_t vaddr);
     bool InvalidateNCE(uint64_t vaddr, uint64_t size) override;
     bool NceAccessAllowed(uint64_t vaddr, bool write) override;
     bool NceTrackWrites(uint64_t vaddr) override;
