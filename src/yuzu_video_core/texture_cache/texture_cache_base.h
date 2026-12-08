@@ -375,6 +375,10 @@ public:
     /// Returns true if the image backing @p id has been modified by the GPU
     /// (render target, shadow map, storage image, etc.) rather than being a
     /// static CPU-uploaded texture.
+    [[nodiscard]] const Image& GetImage(ImageId id) const noexcept {
+        return slot_images[id];
+    }
+
     [[nodiscard]] bool IsImageGpuModified(ImageId id) const noexcept {
         return id && True(slot_images[id].flags & ImageFlagBits::GpuModified);
     }
@@ -858,6 +862,11 @@ private:
     struct BufferDownload {
         GPUVAddr address;
         size_t size;
+        /// Rows written apart (a packed depth-stencil download fills only the texels, not the
+        /// padding between rows): row_pitch is 0 when the whole range is written.
+        size_t row_bytes{};
+        size_t row_pitch{};
+        u32 rows{};
     };
 
     bool PublishObservedReadback(const ImageBase& image, std::span<const BufferImageCopy> copies,

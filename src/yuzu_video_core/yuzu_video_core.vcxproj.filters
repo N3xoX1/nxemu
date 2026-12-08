@@ -540,6 +540,9 @@
     <ClInclude Include="renderer_vulkan\vk_compute_pass.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="renderer_vulkan\vk_depth_stencil_download.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
     <ClInclude Include="renderer_vulkan\descriptor_limits.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>

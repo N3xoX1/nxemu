@@ -108,6 +108,7 @@ set(SHADER_FILES
     vulkan_tracked_readback.comp
     vulkan_turbo_mode.comp
     vulkan_uint8.comp
+    vulkan_depth_stencil_pack.comp
     watermark.frag
     watermark.vert
 )

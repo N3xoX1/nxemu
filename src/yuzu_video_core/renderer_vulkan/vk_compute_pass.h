@@ -102,6 +102,22 @@ public:
                 const std::array<u32, 5>& parameters);
 };
 
+/// Packs a D24S8 download read as separate depth (32-bit words) and stencil (bytes) planes into
+/// the guest's 32-bit texels, in place over the depth plane.
+class DepthStencilPackPass final : public ComputePass {
+public:
+    explicit DepthStencilPackPass(const Device& device_, Scheduler& scheduler_,
+                                  DescriptorPool& descriptor_pool_,
+                                  ComputePassDescriptorQueue& compute_pass_descriptor_queue_);
+
+    void Pack(VkBuffer buffer, VkDeviceSize depth_offset, VkDeviceSize stencil_offset,
+              VkDeviceSize texels, bool float_depth, bool stencil_low);
+
+private:
+    Scheduler& scheduler;
+    ComputePassDescriptorQueue& compute_pass_descriptor_queue;
+};
+
 class Uint8Pass final : public ComputePass {
 public:
     explicit Uint8Pass(const Device& device_, Scheduler& scheduler_,

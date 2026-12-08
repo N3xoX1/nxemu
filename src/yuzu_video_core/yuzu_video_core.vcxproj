@@ -201,6 +201,7 @@
     <ClInclude Include="renderer_vulkan\vk_buffer_cache.h" />
     <ClInclude Include="renderer_vulkan\vk_command_pool.h" />
     <ClInclude Include="renderer_vulkan\vk_compute_pass.h" />
+    <ClInclude Include="renderer_vulkan\vk_depth_stencil_download.h" />
     <ClInclude Include="renderer_vulkan\descriptor_lookup.h" />
     <ClInclude Include="renderer_vulkan\descriptor_limits.h" />
     <ClInclude Include="renderer_vulkan\descriptor_payload.h" />
