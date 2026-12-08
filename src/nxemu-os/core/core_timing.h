@@ -149,6 +149,8 @@ public:
 
     /// Returns current time in nanoseconds.
     std::chrono::nanoseconds GetGlobalTimeNs() const;
+    /// Host nanoseconds the timer thread should wait to reach a guest-time deadline.
+    s64 WaitTimeNs(s64 deadline) const;
 
     /// Checks for events manually and returns time in nanoseconds for next event, threadsafe.
     std::optional<s64> Advance();

@@ -343,11 +343,11 @@ void CoreTiming::ThreadLoop() {
             const auto next_time = Advance();
             if (next_time) {
                 // There are more events left in the queue, wait until the next event.
-                auto wait_time = *next_time - GetGlobalTimeNs().count();
+                s64 wait_time = WaitTimeNs(*next_time);
                 if (wait_time > 0) {
 #ifdef _WIN32
                     while (!paused && !event.IsSet() && wait_time > 0) {
-                        wait_time = *next_time - GetGlobalTimeNs().count();
+                        wait_time = WaitTimeNs(*next_time);
                         if (wait_time <= 0) break;
                         if (UsesSharedCpuClock() && windows_timer_wait) {
                             // Serialize the snapshot with compilation-end notification
@@ -445,6 +445,12 @@ void CoreTiming::Reset() {
     windows_timer_wait.reset();
 #endif
     has_started = false;
+}
+
+s64 CoreTiming::WaitTimeNs(s64 deadline) const {
+    if (UsesSharedCpuClock())
+        return shared_clock.HostWaitNs(static_cast<u64>(deadline));
+    return deadline - GetGlobalTimeNs().count();
 }
 
 std::chrono::nanoseconds CoreTiming::GetGlobalTimeNs() const {
