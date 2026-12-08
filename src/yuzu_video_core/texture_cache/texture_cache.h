@@ -2052,7 +2052,14 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
             for (auto & [id, map] : downloads)
             {
                 Image & image = slot_images[id];
-                SwizzleImage(*gpu_memory, image.gpu_addr, image.info, FullDownloadCopies(image.info),
+                // Without its address space the image stays unpublished: a later read downloads it again
+                Tegra::MemoryManager * const image_memory = ImageGpuMemory(image);
+                if (image_memory == nullptr)
+                {
+                    runtime.FreeDeferredStagingBuffer(map);
+                    continue;
+                }
+                SwizzleImage(*image_memory, image.gpu_addr, image.info, FullDownloadCopies(image.info),
                              map.mapped_span, swizzle_data_buffer);
                 image.published_tick = image.modification_tick;
                 image.published_observed_pages = false;
@@ -2088,7 +2095,13 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
         const boost::container::small_vector<BufferImageCopy, 16> copies = FullDownloadCopies(image.info);
         image.DownloadMemory(map, copies);
         runtime.Finish();
-        SwizzleImage(*gpu_memory, image.gpu_addr, image.info, copies, map.mapped_span,
+        // Without its address space the image stays unpublished: a later read downloads it again
+        Tegra::MemoryManager * const image_memory = ImageGpuMemory(image);
+        if (image_memory == nullptr)
+        {
+            continue;
+        }
+        SwizzleImage(*image_memory, image.gpu_addr, image.info, copies, map.mapped_span,
                      swizzle_data_buffer);
         image.published_tick = image.modification_tick;
         image.published_observed_pages = false;
@@ -3034,8 +3047,15 @@ void TextureCache<P>::PopAsyncFlushes()
                     else if (!PublishObservedReadback(image, copies, download_span,
                                                       download_info.observation_serial))
                     {
-                        SwizzleImage(*gpu_memory, image.gpu_addr, image.info, copies, download_span,
-                                     swizzle_data_buffer);
+                        if (Tegra::MemoryManager * const image_memory = ImageGpuMemory(image))
+                        {
+                            SwizzleImage(*image_memory, image.gpu_addr, image.info, copies, download_span,
+                                         swizzle_data_buffer);
+                        }
+                        else
+                        {
+                            published = false;
+                        }
                         observed_pages = false;
                     }
                     if (published && download_info.modification_tick >= image.published_tick)
@@ -3113,8 +3133,11 @@ void TextureCache<P>::PopAsyncFlushes()
                                         download_info.gpu_write_tick};
                 if (!guard.Covered())
                 {
-                    SwizzleImage(*gpu_memory, image.gpu_addr, image.info, copies, download_span,
-                                 swizzle_data_buffer);
+                    if (Tegra::MemoryManager * const image_memory = ImageGpuMemory(image))
+                    {
+                        SwizzleImage(*image_memory, image.gpu_addr, image.info, copies, download_span,
+                                     swizzle_data_buffer);
+                    }
                 }
             }
             download_map.offset += image.unswizzled_size_bytes;

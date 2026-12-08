@@ -210,7 +210,9 @@
     <ClCompile Include="frontend\maxwell\translate\impl\half_floating_point_set.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\half_floating_point_set_predicate.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\impl.cpp" />
+    <ClCompile Include="frontend\maxwell\translate\impl\byte_permute.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\integer_add.cpp" />
+    <ClCompile Include="frontend\maxwell\translate\impl\integer_multiply.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\integer_add_three_input.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\integer_compare.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\integer_compare_and_set.cpp" />

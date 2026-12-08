@@ -741,16 +741,22 @@ void RasterizerVulkan::Clear(u32 layer_count) {
             // Copying the words also preserves integer values whose float view is a NaN.
             std::memcpy(clear_value.color.float32, regs.clear_color.data(),
                         regs.clear_color.size() * sizeof(f32));
-        } else if (!is_signed) {
-            for (size_t i = 0; i < 4; i++) {
-                clear_value.color.uint32[i] = static_cast<u32>(
-                    static_cast<f32>(static_cast<u64>(int_size) << 1U) * regs.clear_color[i]);
-            }
         } else {
+            // For an integer target the clear registers hold the integer's bits: each channel
+            // keeps its low bits, sign-extended for a signed format
             for (size_t i = 0; i < 4; i++) {
-                clear_value.color.int32[i] =
-                    static_cast<s32>(static_cast<f32>(static_cast<s64>(int_size - 1) << 1) *
-                                     (regs.clear_color[i] - 0.5f));
+                size_t bits = int_size == 0 ? 32 : int_size;
+                if (format == VideoCore::Surface::PixelFormat::A2B10G10R10_UINT && i == 3) {
+                    bits = 2;
+                }
+                const u32 raw = std::bit_cast<u32>(regs.clear_color[i]);
+                const u32 mask = bits >= 32 ? ~u32{0} : (u32{1} << bits) - 1;
+                if (!is_signed) {
+                    clear_value.color.uint32[i] = raw & mask;
+                } else {
+                    const u32 sign = bits >= 32 ? 0 : u32{1} << (bits - 1);
+                    clear_value.color.int32[i] = static_cast<s32>(((raw & mask) ^ sign) - sign);
+                }
             }
         }
 
