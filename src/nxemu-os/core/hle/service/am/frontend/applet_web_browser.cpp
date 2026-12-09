@@ -9,7 +9,6 @@
 #include "core/hle/service/am/am.h"
 #include "core/hle/service/am/service/storage.h"
 #include "core/hle/service/filesystem/filesystem.h"
-#include "core/hle/service/ns/platform_service_manager.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
@@ -55,11 +54,19 @@ std::string GetMainURL(const std::string & url)
     return url.substr(0, index);
 }
 
+// Nintendo CDN addresses name their environment with a '%' in the host: it becomes lp1, the retail one. A '%'
+// anywhere else is the address's own percent-encoding.
 std::string ResolveURL(const std::string & url)
 {
-    const auto index = url.find_first_of('%');
-
-    if (index == std::string::npos)
+    const size_t scheme = url.find("://");
+    if (scheme == std::string::npos)
+    {
+        return url;
+    }
+    const size_t host_begin = scheme + 3;
+    const size_t host_end = url.find_first_of("/?#", host_begin);
+    const size_t index = url.find('%', host_begin);
+    if (index == std::string::npos || (host_end != std::string::npos && index >= host_end))
     {
         return url;
     }
@@ -232,117 +239,6 @@ bool CopyVirtualDirectoryTree(IVirtualDirectoryPtr & src, IVirtualDirectoryPtr &
     return true;
 }
 
-void ExtractSharedFonts(Core::System & system)
-{
-    static constexpr std::array<const char *, 7> DECRYPTED_SHARED_FONTS{
-        "FontStandard.ttf",
-        "FontChineseSimplified.ttf",
-        "FontExtendedChineseSimplified.ttf",
-        "FontChineseTraditional.ttf",
-        "FontKorean.ttf",
-        "FontNintendoExtended.ttf",
-        "FontNintendoExtended2.ttf",
-    };
-
-    const auto fonts_dir = Common::FS::GetYuzuPath(Common::FS::YuzuPath::CacheDir) / "fonts";
-
-    for (std::size_t i = 0; i < NS::SHARED_FONTS.size(); ++i)
-    {
-        const auto font_file_path = fonts_dir / DECRYPTED_SHARED_FONTS[i];
-
-        if (Common::FS::Exists(font_file_path))
-        {
-            continue;
-        }
-
-        const auto font = NS::SHARED_FONTS[i];
-        const auto font_title_id = static_cast<u64>(font.first);
-
-        ISystemloader & loader = system.GetSystemloader();
-        IFileSystemController & fsc = loader.FileSystemController();
-        IFileSysRegisteredCache & nand = fsc.GetSystemNANDContents();
-        const FileSysNCAPtr nca(nand.GetEntry(font_title_id, LoaderContentRecordType::Data));
-
-        IVirtualFilePtr romfs = IVirtualFilePtr(!nca ? loader.SynthesizeSystemArchive(font_title_id) : nca->GetRomFS());
-        if (!romfs)
-        {
-            LOG_ERROR(Service_AM, "SharedFont RomFS with title_id={:016X} cannot be extracted!", font_title_id);
-            continue;
-        }
-
-        IVirtualDirectoryPtr extracted_romfs = romfs->ExtractRomFS();
-
-        if (!extracted_romfs)
-        {
-            LOG_ERROR(Service_AM, "SharedFont RomFS with title_id={:016X} failed to extract!", font_title_id);
-            continue;
-        }
-        const IVirtualFilePtr font_file(extracted_romfs->GetFile(font.second));
-
-        if (!font_file)
-        {
-            LOG_ERROR(Service_AM, "SharedFont RomFS with title_id={:016X} has no font file \"{}\"!", font_title_id, font.second);
-            continue;
-        }
-
-        const std::vector<uint8_t> font_bytes = font_file.ReadAllBytes();
-        if (font_bytes.empty() || (font_bytes.size() % sizeof(u32)) != 0)
-        {
-            LOG_ERROR(Service_AM, "SharedFont {:016X} file \"{}\" has invalid size {} (must be multiple of 4)", font_title_id, font.second, font_bytes.size());
-            continue;
-        }
-
-        std::vector<u32> font_data_u32(font_bytes.size() / sizeof(u32));
-        std::memcpy(font_data_u32.data(), font_bytes.data(), font_bytes.size());
-        std::transform(font_data_u32.begin(), font_data_u32.end(), font_data_u32.begin(), Common::swap32);
-
-        std::vector<u8> decrypted_data(font_file->GetSize() - 8);
-        NS::DecryptSharedFontToTTF(font_data_u32, decrypted_data);
-
-        IVirtualFilePtr decrypted_font(loader.CreateMemoryFile(decrypted_data.data(), decrypted_data.size(), DECRYPTED_SHARED_FONTS[i]));
-        if (!decrypted_font)
-        {
-            LOG_ERROR(Service_AM, "CreateMemoryFile failed for {}", DECRYPTED_SHARED_FONTS[i]);
-            continue;
-        }
-
-        const std::string fonts_path_utf8 = Common::FS::PathToUTF8String(fonts_dir);
-        IVirtualDirectoryPtr temp_dir(loader.Filesystem().CreateDirectory(fonts_path_utf8.c_str(), VirtualFileOpenMode::ReadWrite));
-        if (!temp_dir)
-        {
-            LOG_ERROR(Service_AM, "Could not create shared-font cache directory {}", fonts_path_utf8);
-            continue;
-        }
-
-        IVirtualFilePtr out_file(temp_dir->CreateFile(DECRYPTED_SHARED_FONTS[i]));
-        if (!out_file)
-        {
-            LOG_ERROR(Service_AM, "Could not create {}", DECRYPTED_SHARED_FONTS[i]);
-            continue;
-        }
-
-        constexpr uint64_t k_chunk = 0x100000;
-        const uint64_t total_size = decrypted_font->GetSize();
-        uint64_t offset = 0;
-        std::vector<u8> chunk_buf(std::min<uint64_t>(k_chunk, std::max<uint64_t>(total_size, 1)));
-        while (offset < total_size)
-        {
-            const uint64_t n = std::min<uint64_t>(chunk_buf.size(), total_size - offset);
-            if (decrypted_font->ReadBytes(chunk_buf.data(), n, offset) != n)
-            {
-                LOG_ERROR(Service_AM, "Read failed while writing {}", DECRYPTED_SHARED_FONTS[i]);
-                break;
-            }
-            if (out_file->WriteBytes(chunk_buf.data(), n, offset) != n)
-            {
-                LOG_ERROR(Service_AM, "Write failed while writing {}", DECRYPTED_SHARED_FONTS[i]);
-                break;
-            }
-            offset += n;
-        }
-    }
-}
-
 } // namespace
 
 WebBrowser::WebBrowser(Core::System & system_, std::shared_ptr<Applet> applet_, LibraryAppletMode applet_mode_, IWebBrowserApplet & frontend_) :
@@ -371,8 +267,6 @@ void WebBrowser::Initialize()
     web_arg_input_tlv_map = ReadWebArgs(web_arg, web_arg_header);
 
     LOG_DEBUG(Service_AM, "WebArgHeader: total_tlv_entries={}, shim_kind={}", web_arg_header.total_tlv_entries, web_arg_header.shim_kind);
-
-    ExtractSharedFonts(system);
 
     switch (web_arg_header.shim_kind)
     {

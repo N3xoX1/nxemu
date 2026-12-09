@@ -220,11 +220,14 @@ bool IsPathSandboxed(const fs::path& base, const fs::path& path) {
     const auto base_string = RemoveTrailingSeparators(base.lexically_normal()).u8string();
     const auto path_string = RemoveTrailingSeparators(path.lexically_normal()).u8string();
 
-    if (path_string.size() < base_string.size()) {
+    if (path_string.size() < base_string.size() ||
+        base_string.compare(0, base_string.size(), path_string, 0, base_string.size()) != 0) {
         return false;
     }
 
-    return base_string.compare(0, base_string.size(), path_string, 0, base_string.size()) == 0;
+    // By component: a sibling whose name starts with the base's name is outside it
+    return path_string.size() == base_string.size() || base_string.empty() ||
+           IsDirSeparator(base_string.back()) || IsDirSeparator(path_string[base_string.size()]);
 }
 
 bool IsDirSeparator(char character) {

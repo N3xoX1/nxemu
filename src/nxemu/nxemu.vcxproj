@@ -94,6 +94,7 @@
     <ClCompile Include="ui\i18n\translation.cpp" />
     <ClCompile Include="ui\host\system_fonts.cpp" />
     <ClCompile Include="ui\host\shell.cpp" />
+    <ClCompile Include="ui\host\system_browser.cpp" />
     <ClCompile Include="ui\library\game_directory_notifications.cpp" />
     <ClCompile Include="ui\library\game_directory_watcher.cpp" />
     <ClCompile Include="ui\library\game_library.cpp" />
@@ -166,6 +167,7 @@
     <ClInclude Include="ui\i18n\translation.h" />
     <ClInclude Include="ui\host\system_fonts.h" />
     <ClInclude Include="ui\host\shell.h" />
+    <ClInclude Include="ui\host\system_browser.h" />
     <ClInclude Include="ui\platform\native_window.h" />
     <ClInclude Include="ui\library\game_directory_notifications.h" />
     <ClInclude Include="ui\library\game_directory_watcher.h" />

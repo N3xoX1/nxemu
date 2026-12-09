@@ -437,9 +437,9 @@ void EmulatorSession::RegisterSystemCallbacks()
     IOperatingSystem & os = m_modules.Modules().OperatingSystem();
     os.RegisterExecuteProgramCallback(ExecuteProgramCallback, m_callbackContext.get());
     os.RegisterExitCallback(ExitProgramCallback, m_callbackContext.get());
-    if (m_keyboardApplet != nullptr || m_miiEditApplet != nullptr || m_errorApplet != nullptr)
+    if (m_keyboardApplet != nullptr || m_miiEditApplet != nullptr || m_errorApplet != nullptr || m_webBrowserApplet != nullptr)
     {
-        os.SetFrontendApplets(nullptr, nullptr, m_errorApplet, m_miiEditApplet, nullptr, nullptr, nullptr, m_keyboardApplet, nullptr);
+        os.SetFrontendApplets(nullptr, nullptr, m_errorApplet, m_miiEditApplet, nullptr, nullptr, nullptr, m_keyboardApplet, m_webBrowserApplet);
     }
 }
 
@@ -448,9 +448,20 @@ void EmulatorSession::SetAppletHosts(ISoftwareKeyboardApplet * keyboard, IMiiEdi
     m_keyboardApplet = keyboard;
     m_miiEditApplet = miiEdit;
     m_errorApplet = error;
+    UpdateFrontendApplets();
+}
+
+void EmulatorSession::SetWebBrowser(IWebBrowserApplet * browser)
+{
+    m_webBrowserApplet = browser;
+    UpdateFrontendApplets();
+}
+
+void EmulatorSession::UpdateFrontendApplets()
+{
     if (m_modules.IsValid())
     {
-        m_modules.Modules().OperatingSystem().SetFrontendApplets(nullptr, nullptr, m_errorApplet, m_miiEditApplet, nullptr, nullptr, nullptr, m_keyboardApplet, nullptr);
+        m_modules.Modules().OperatingSystem().SetFrontendApplets(nullptr, nullptr, m_errorApplet, m_miiEditApplet, nullptr, nullptr, nullptr, m_keyboardApplet, m_webBrowserApplet);
     }
 }
 
