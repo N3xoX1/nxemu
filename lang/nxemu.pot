@@ -55,6 +55,7 @@ msgstr ""
 
 #: src/nxemu/ui/assets/about_dialog.rml
 #: src/nxemu/ui/views/message_dialog.cpp
+#: src/nxemu/ui/views/software_keyboard.cpp
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
 #: src/android/app/src/main/java/org/nxemu/ui/main/GameDataActions.kt
 #: src/android/app/src/main/java/org/nxemu/ui/main/MainActivity.kt
@@ -1035,6 +1036,7 @@ msgstr ""
 #: src/nxemu/ui/assets/shader_import_dialog.rml
 #: src/nxemu/ui/assets/shader_profile_dialog.rml
 #: src/nxemu/ui/views/shader_import_dialog.cpp
+#: src/nxemu/ui/views/software_keyboard.cpp
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
 #: src/android/app/src/main/java/org/nxemu/ui/main/MainActivity.kt
 #: src/android/app/src/main/java/org/nxemu/ui/settings/InputMappingSession.kt
@@ -1500,6 +1502,7 @@ msgid "Background"
 msgstr ""
 
 #: src/nxemu/ui/assets/profiles_dialog.rml
+#: src/nxemu/ui/views/software_keyboard.cpp
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
 msgid "Back"
 msgstr ""
@@ -3484,6 +3487,38 @@ msgstr ""
 msgid "%1 of %2 shaders found (%3 %)"
 msgstr ""
 
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Select Keyboard"
+msgstr ""
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Return"
+msgstr ""
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Space"
+msgstr ""
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Caps Lock Off"
+msgstr ""
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Caps Lock"
+msgstr ""
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Shift"
+msgstr ""
+
+#: src/nxemu/ui/views/software_keyboard.cpp
+msgid "Enter"
+msgstr ""
+
+#: src/android/app/src/main/jni/ui/ui_activity.cpp
+msgid "Select"
+msgstr ""
+
 #: src/nxemu/ui/views/volume_control.cpp
 msgid "Muted: click to hear the games again"
 msgstr ""
@@ -3575,10 +3610,6 @@ msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
 msgid "Search games"
-msgstr ""
-
-#: src/android/app/src/main/jni/ui/ui_activity.cpp
-msgid "Select"
 msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_activity.cpp

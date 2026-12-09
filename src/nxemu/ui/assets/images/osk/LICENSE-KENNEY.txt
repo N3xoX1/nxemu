@@ -1,0 +1,18 @@
+Kenney Input Prompts 1.5 (Nintendo Switch 2 set)
+https://kenney.nl/assets/input-prompts
+License: Creative Commons Zero (CC0), http://creativecommons.org/publicdomain/zero/1.0/
+
+PNG mappings (Double, 128 px):
+pad.png: controller_switch_pro.png
+handheld.png: controller_switch.png
+joycons.png: switch_joycon.png
+joycon-left.png: switch_joycon_left.png
+joycon-right.png: switch_joycon_right.png
+stick.png: switch_stick_l_press.png
+button-l.png, button-r.png, button-plus.png:
+  switch_button_l.png, switch_button_r.png, switch_button_plus.png
+
+button-a.png, button-b.png, button-x.png and button-y.png are not Kenney icons: NXEmu draws them, a circle with
+its letter cut out in Lato Bold (fonts/LatoLatin-Bold.ttf, SIL Open Font License).
+
+globe.png and check.png are copies of the Lucide icons in the parent folder (see LICENSE-LUCIDE.txt).

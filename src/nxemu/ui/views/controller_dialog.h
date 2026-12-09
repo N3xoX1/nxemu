@@ -24,6 +24,8 @@ public:
     void HandleKey(const SDL_KeyboardEvent & event);
     bool Listening() const { return m_listenSlot >= 0; }
     void Abandon();
+    // Called when the dialog closes after the mappings may have changed, saved or put back.
+    void SetMappingChanged(std::function<void()> mappingChanged) { m_mappingChanged = std::move(mappingChanged); }
 
 private:
     static constexpr int kPlayers = 8;
@@ -99,4 +101,5 @@ private:
     uint64_t m_listenUntil = 0;
     std::string m_listenIgnore;
     int m_shownSeconds = -1;
+    std::function<void()> m_mappingChanged;
 };

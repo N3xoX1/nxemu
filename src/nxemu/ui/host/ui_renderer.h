@@ -37,6 +37,8 @@ public:
     static std::string FileImageSource(const std::string & utf8Path);
     std::string AddMemoryImage(std::vector<uint8_t> encoded);
     void RemoveMemoryImage(const std::string & source);
+    // RGBA pixels shown as an opaque image, blurred first when blurRadius is not 0 (in pixels of the picture).
+    std::string AddPixelImage(std::vector<uint8_t> rgba, uint32_t width, uint32_t height, int blurRadius);
 
     void BeginFrame(VkCommandBuffer commandBuffer, int width, int height);
     void EndFrame(VkImage output);
@@ -128,6 +130,7 @@ private:
         VkImage image = VK_NULL_HANDLE;
         VmaAllocation allocation = VK_NULL_HANDLE;
         VkImageView view = VK_NULL_HANDLE;
+        uint32_t levels = 1;
     };
     struct Geometry
     {
@@ -176,12 +179,13 @@ private:
     Buffer CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage);
     void DestroyBuffer(Buffer & buffer);
     bool CreateImage(Image & image, VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples, VkImageUsageFlags usage,
-                     VkImageAspectFlags aspect);
+                     VkImageAspectFlags aspect, uint32_t levels = 1);
     void DestroyImage(Image & image);
     DescriptorSet AllocateSet(VkDescriptorSetLayout layout);
     void FreeSet(DescriptorSet & set);
     void WriteImageSet(const DescriptorSet & set, VkImageView view, VkSampler sampler);
-    Texture * CreateTexture(VkExtent2D extent);
+    // An image texture gets mipmaps, built when it is uploaded, so that it stays smooth when drawn smaller.
+    Texture * CreateTexture(VkExtent2D extent, bool mipmaps = false);
     void DestroyTexture(Texture * texture);
     void Retire(std::function<void()> destroy);
     void FlushRetired();
@@ -241,6 +245,13 @@ private:
     std::vector<Upload> m_uploads;
     std::unordered_map<std::string, std::vector<uint8_t>> m_memoryImages;
     uint64_t m_nextMemoryImage = 0;
+    struct PixelImage
+    {
+        std::vector<uint8_t> rgba;
+        int width = 0;
+        int height = 0;
+    };
+    std::unordered_map<std::string, PixelImage> m_pixelImages;
 
     Image m_stencil;
     bool m_stencilReady = false;

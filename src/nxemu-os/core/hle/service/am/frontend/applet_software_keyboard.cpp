@@ -171,6 +171,7 @@ void SoftwareKeyboard::SubmitTextNormal(SwkbdResult result, std::u16string submi
 
 void SoftwareKeyboard::SubmitTextInline(SwkbdReplyType reply_type, std::u16string submitted_text, s32 cursor_position)
 {
+    std::scoped_lock lock{inline_text_mutex};
     if (complete)
     {
         return;
@@ -536,6 +537,17 @@ void SoftwareKeyboard::ChangeState(SwkbdState state)
     ReplyDefault();
 }
 
+bool SoftwareKeyboard::TryChangeState(SwkbdState expected, SwkbdState state)
+{
+    if (!swkbd_state.compare_exchange_strong(expected, state))
+    {
+        return false;
+    }
+
+    ReplyDefault();
+    return true;
+}
+
 void SoftwareKeyboard::InitializeFrontendNormalKeyboard()
 {
     std::u16string ok_text = Common::UTF16StringFromFixedZeroTerminatedBuffer(swkbd_config_common.ok_text.data(), swkbd_config_common.ok_text.size());
@@ -616,14 +628,17 @@ void SoftwareKeyboard::InitializeFrontendInlineKeyboardOld()
     const u32 min_text_length =
         appear_arg.min_text_length <= max_text_length ? appear_arg.min_text_length : 0;
 
+    std::unique_lock text_lock{inline_text_mutex};
+    const std::u16string text = current_text;
     const s32 initial_cursor_position = current_cursor_position > 0 ? current_cursor_position : 0;
+    text_lock.unlock();
 
     const auto text_draw_type =
         max_text_length <= 32 ? SwkbdTextDrawType::Line : SwkbdTextDrawType::Box;
 
     KeyboardInitializeParameters host_parameters{};
     CopyUtf16ToHostBuffer(host_parameters.ok_text, std::size(host_parameters.ok_text), &host_parameters.ok_text_unit_count, ok_text);
-    CopyUtf16ToHostBuffer(host_parameters.initial_text, std::size(host_parameters.initial_text), &host_parameters.initial_text_unit_count, current_text);
+    CopyUtf16ToHostBuffer(host_parameters.initial_text, std::size(host_parameters.initial_text), &host_parameters.initial_text_unit_count, text);
     host_parameters.left_optional_symbol_key = static_cast<uint16_t>(appear_arg.left_optional_symbol_key);
     host_parameters.right_optional_symbol_key = static_cast<uint16_t>(appear_arg.right_optional_symbol_key);
     host_parameters.max_text_length = max_text_length;
@@ -656,14 +671,17 @@ void SoftwareKeyboard::InitializeFrontendInlineKeyboardNew()
     const u32 min_text_length =
         appear_arg.min_text_length <= max_text_length ? appear_arg.min_text_length : 0;
 
+    std::unique_lock text_lock{inline_text_mutex};
+    const std::u16string text = current_text;
     const s32 initial_cursor_position = current_cursor_position > 0 ? current_cursor_position : 0;
+    text_lock.unlock();
 
     const auto text_draw_type =
         max_text_length <= 32 ? SwkbdTextDrawType::Line : SwkbdTextDrawType::Box;
 
     KeyboardInitializeParameters host_parameters{};
     CopyUtf16ToHostBuffer(host_parameters.ok_text, std::size(host_parameters.ok_text), &host_parameters.ok_text_unit_count, ok_text);
-    CopyUtf16ToHostBuffer(host_parameters.initial_text, std::size(host_parameters.initial_text), &host_parameters.initial_text_unit_count, current_text);
+    CopyUtf16ToHostBuffer(host_parameters.initial_text, std::size(host_parameters.initial_text), &host_parameters.initial_text_unit_count, text);
     host_parameters.left_optional_symbol_key = static_cast<uint16_t>(appear_arg.left_optional_symbol_key);
     host_parameters.right_optional_symbol_key = static_cast<uint16_t>(appear_arg.right_optional_symbol_key);
     host_parameters.max_text_length = max_text_length;
@@ -701,12 +719,10 @@ void SoftwareKeyboard::ShowInlineKeyboard(const InlineAppearParameters * appear_
 
 void SoftwareKeyboard::ShowInlineKeyboardOld()
 {
-    if (swkbd_state != SwkbdState::InitializedIsHidden)
+    if (!TryChangeState(SwkbdState::InitializedIsHidden, SwkbdState::InitializedIsAppearing))
     {
         return;
     }
-
-    ChangeState(SwkbdState::InitializedIsAppearing);
 
     const auto & appear_arg = swkbd_calc_arg_old.appear_arg;
 
@@ -737,12 +753,10 @@ void SoftwareKeyboard::ShowInlineKeyboardOld()
 
 void SoftwareKeyboard::ShowInlineKeyboardNew()
 {
-    if (swkbd_state != SwkbdState::InitializedIsHidden)
+    if (!TryChangeState(SwkbdState::InitializedIsHidden, SwkbdState::InitializedIsAppearing))
     {
         return;
     }
-
-    ChangeState(SwkbdState::InitializedIsAppearing);
 
     const auto & appear_arg = swkbd_calc_arg_new.appear_arg;
 
@@ -773,12 +787,10 @@ void SoftwareKeyboard::ShowInlineKeyboardNew()
 
 void SoftwareKeyboard::HideInlineKeyboard()
 {
-    if (swkbd_state != SwkbdState::InitializedIsShown)
+    if (!TryChangeState(SwkbdState::InitializedIsShown, SwkbdState::InitializedIsDisappearing))
     {
         return;
     }
-
-    ChangeState(SwkbdState::InitializedIsDisappearing);
 
     frontend.HideInlineKeyboard();
 
@@ -788,6 +800,7 @@ void SoftwareKeyboard::HideInlineKeyboard()
 void SoftwareKeyboard::InlineTextChanged()
 {
     InlineTextHostParameters host_parameters{};
+    std::unique_lock text_lock{inline_text_mutex};
     const std::size_t n = std::min(current_text.size(), static_cast<std::size_t>(0x3EA));
     for (std::size_t i = 0; i < n; ++i)
     {
@@ -795,6 +808,7 @@ void SoftwareKeyboard::InlineTextChanged()
     }
     host_parameters.input_text_unit_count = static_cast<uint32_t>(n);
     host_parameters.cursor_position = current_cursor_position;
+    text_lock.unlock();
 
     frontend.InlineTextChanged(&host_parameters);
 }
@@ -879,6 +893,7 @@ void SoftwareKeyboard::RequestCalc(const std::vector<u8> & request_data)
 
 void SoftwareKeyboard::RequestCalcOld()
 {
+    std::unique_lock text_lock{inline_text_mutex};
     if (swkbd_calc_arg_common.flags.set_input_text)
     {
         current_text = Common::UTF16StringFromFixedZeroTerminatedBuffer(
@@ -894,6 +909,7 @@ void SoftwareKeyboard::RequestCalcOld()
     {
         inline_use_utf8 = swkbd_calc_arg_old.utf8_mode;
     }
+    text_lock.unlock();
 
     if (swkbd_state <= SwkbdState::InitializedIsHidden &&
         swkbd_calc_arg_common.flags.unset_customize_dic)
@@ -939,6 +955,7 @@ void SoftwareKeyboard::RequestCalcOld()
 
 void SoftwareKeyboard::RequestCalcNew()
 {
+    std::unique_lock text_lock{inline_text_mutex};
     if (swkbd_calc_arg_common.flags.set_input_text)
     {
         current_text = Common::UTF16StringFromFixedZeroTerminatedBuffer(
@@ -954,6 +971,7 @@ void SoftwareKeyboard::RequestCalcNew()
     {
         inline_use_utf8 = swkbd_calc_arg_new.utf8_mode;
     }
+    text_lock.unlock();
 
     if (swkbd_state <= SwkbdState::InitializedIsHidden &&
         swkbd_calc_arg_common.flags.unset_customize_dic)
@@ -1015,6 +1033,7 @@ void SoftwareKeyboard::RequestSetChangedStringV2Flag(const std::vector<u8> & req
 
     ASSERT(request_data.size() == sizeof(SwkbdRequestCommand) + 1);
 
+    std::scoped_lock lock{inline_text_mutex};
     std::memcpy(&use_changed_string_v2, request_data.data() + sizeof(SwkbdRequestCommand), 1);
 }
 
@@ -1024,6 +1043,7 @@ void SoftwareKeyboard::RequestSetMovedCursorV2Flag(const std::vector<u8> & reque
 
     ASSERT(request_data.size() == sizeof(SwkbdRequestCommand) + 1);
 
+    std::scoped_lock lock{inline_text_mutex};
     std::memcpy(&use_moved_cursor_v2, request_data.data() + sizeof(SwkbdRequestCommand), 1);
 }
 

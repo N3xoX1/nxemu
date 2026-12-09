@@ -142,6 +142,22 @@ void ForwardKeyboardEvent(const SDL_KeyboardEvent& event, IOperatingSystem& os)
         os.KeyboardKeyRelease(modifiers, int(scancode), virtual_key);
 }
 
+bool IsTouchMouseEvent(const SDL_Event& event)
+{
+    switch (event.type)
+    {
+    case SDL_EVENT_MOUSE_MOTION:
+        return event.motion.which == SDL_TOUCH_MOUSEID;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        return event.button.which == SDL_TOUCH_MOUSEID;
+    case SDL_EVENT_MOUSE_WHEEL:
+        return event.wheel.which == SDL_TOUCH_MOUSEID;
+    default:
+        return false;
+    }
+}
+
 std::string VirtualKeyName(int virtualKey)
 {
     if (Printed(virtualKey))

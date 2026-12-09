@@ -81,4 +81,4 @@ struct VulkanContext
 // Moves an image between the layouts the interface uses, keeping its contents
 // unless `from` is VK_IMAGE_LAYOUT_UNDEFINED.
 void VulkanTransitionImage(const VulkanApi & api, VkCommandBuffer commandBuffer, VkImage image, VkImageAspectFlags aspect,
-                           VkImageLayout from, VkImageLayout to);
+                           VkImageLayout from, VkImageLayout to, uint32_t baseLevel = 0, uint32_t levelCount = 1);

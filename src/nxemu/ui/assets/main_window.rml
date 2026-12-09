@@ -3,6 +3,7 @@
     <title>NXEmu</title>
     <link type="text/rcss" href="base.rcss" />
     <link type="text/rcss" href="main_window.rcss" />
+    <link type="text/rcss" href="applets.rcss" />
   </head>
   <body>
     <div id="title-bar" data-window="drag">
@@ -177,6 +178,7 @@
         <div class="pause-title">Paused</div>
       </div>
       <div id="performance" />
+      <div id="swkbd-layer" />
     </div>
     <div id="status-bar">
       <div id="docked-mode" class="select" title="Console mode and resolution scale">
