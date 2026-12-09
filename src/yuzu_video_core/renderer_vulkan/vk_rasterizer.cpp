@@ -2320,7 +2320,30 @@ void RasterizerVulkan::UpdateLogicOp(Tegra::Engines::Maxwell3D::Regs& regs) {
 }
 
 void RasterizerVulkan::UpdateBlending(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchBlending()) {
+    // Blending is off for an integer target, and that is read from the targets' formats, which
+    // do not dirty the blend state: a draw that only switches a target between a float and an
+    // integer format has to record the enables again. The raw formats are compared first, so a
+    // draw whose targets did not change converts nothing.
+    u64 target_formats = 0;
+    for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
+        target_formats |= u64{static_cast<u8>(regs.rt[index].format)} << (index * 8);
+    }
+    bool targets_changed = false;
+    if (target_formats != last_target_formats) {
+        last_target_formats = target_formats;
+        u32 integer_targets = 0;
+        for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
+            const Tegra::RenderTargetFormat rt_format = regs.rt[index].format;
+            if (rt_format != Tegra::RenderTargetFormat::NONE &&
+                IsPixelFormatInteger(
+                    VideoCore::Surface::PixelFormatFromRenderTargetFormat(rt_format))) {
+                integer_targets |= 1U << index;
+            }
+        }
+        targets_changed = integer_targets != last_integer_targets;
+        last_integer_targets = integer_targets;
+    }
+    if (!state_tracker.TouchBlending() && !targets_changed) {
         return;
     }
 
@@ -2347,18 +2370,13 @@ void RasterizerVulkan::UpdateBlending(Tegra::Engines::Maxwell3D::Regs& regs) {
         });
     }
 
-    if (state_tracker.TouchBlendEnable()) {
+    if (state_tracker.TouchBlendEnable() || targets_changed) {
         std::array<VkBool32, Maxwell::NumRenderTargets> setup_enables{};
         for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
-            bool enable = regs.blend.enable[index] != 0;
-            const Tegra::RenderTargetFormat rt_format = regs.rt[index].format;
             // Blending is not defined for integer formats.
-            if (enable && rt_format != Tegra::RenderTargetFormat::NONE) {
-                const VideoCore::Surface::PixelFormat format =
-                    VideoCore::Surface::PixelFormatFromRenderTargetFormat(rt_format);
-                enable = !IsPixelFormatInteger(format);
-            }
-            setup_enables[index] = enable ? VK_TRUE : VK_FALSE;
+            const bool is_integer = ((last_integer_targets >> index) & 1) != 0;
+            setup_enables[index] =
+                regs.blend.enable[index] != 0 && !is_integer ? VK_TRUE : VK_FALSE;
         }
         scheduler.Record([setup_enables](vk::CommandBuffer cmdbuf) {
             cmdbuf.SetColorBlendEnableEXT(0, setup_enables);

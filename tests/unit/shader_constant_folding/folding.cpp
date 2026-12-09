@@ -274,21 +274,23 @@ void PreserveUnsupportedFlagsAndDynamicOperands() {
     }
 }
 
-void InvalidBitFields() {
-    constexpr std::array invalid{std::array{33U, 0U}, std::array{0U, 33U},
-                                  std::array{31U, 2U}, std::array{32U, 1U},
-                                  std::array{0xffffffffU, 1U}, std::array{1U, 0xffffffffU}};
-    for (const auto opcode : {IR::Opcode::BitFieldUExtract, IR::Opcode::BitFieldSExtract}) {
-        for (const auto [shift, count] : invalid) {
+void OutOfRangeBitFields() {
+    // The translators emit fields past bit 31 and discard them with a select: folding gives a
+    // defined value instead of failing the shader. {shift, count, unsigned, signed} of 0xffffffff.
+    constexpr std::array cases{
+        std::array{33U, 0U, 0U, 0U},
+        std::array{0U, 33U, 0xffffffffU, 0xffffffffU},
+        std::array{31U, 2U, 1U, 0xffffffffU},
+        std::array{32U, 1U, 0U, 0xffffffffU},
+        std::array{0xffffffffU, 1U, 0U, 0xffffffffU},
+        std::array{1U, 0xffffffffU, 0x7fffffffU, 0xffffffffU},
+    };
+    for (const auto [shift, count, unsigned_result, signed_result] : cases) {
+        for (const bool is_signed : {false, true}) {
             Fixture f;
-            f.Add(opcode, {IR::Value{0xffffffffU}, IR::Value{shift}, IR::Value{count}});
-            bool rejected = false;
-            try {
-                Opt::ConstantPropagationPass(f.env, f.program);
-            } catch (const Shader::LogicError&) {
-                rejected = true;
-            }
-            Check(rejected, "accepted an invalid bitfield range");
+            IR::Inst& inst = f.Add(is_signed ? IR::Opcode::BitFieldSExtract : IR::Opcode::BitFieldUExtract,
+                               {IR::Value{0xffffffffU}, IR::Value{shift}, IR::Value{count}});
+            CheckFoldResult(f, inst, is_signed ? signed_result : unsigned_result, 0);
         }
     }
 }
@@ -323,7 +325,7 @@ int main() {
         {"algebraic identities with runtime operands", AlgebraicIdentities},
         {"distinct SSA and undefined values", PreserveDistinctSsaValues},
         {"unsupported flags and runtime operands", PreserveUnsupportedFlagsAndDynamicOperands},
-        {"invalid bitfield ranges", InvalidBitFields},
+        {"out of range bitfields", OutOfRangeBitFields},
         {"handle selection through folded flags", ResolveHandleSelection},
     }};
     int failures = 0;
