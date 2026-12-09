@@ -360,7 +360,7 @@ MainWindow::~MainWindow()
     if(m_shaderProfileDialog)m_shaderProfileDialog->CancelAndWait();
     SettingsStore::GetInstance().UnregisterCallback(NXUISetting::EnableDiscordPresence, DiscordSettingChanged, this);
     m_session.SetListener(nullptr);
-    m_session.SetAppletHosts(nullptr, nullptr);
+    m_session.SetAppletHosts(nullptr, nullptr, nullptr);
     SaveIconSize();
     m_window.DetachVideo();
 }
@@ -399,30 +399,31 @@ bool MainWindow::Create()
     m_tooltip = std::make_unique<Tooltip>(m_window.Context(), m_assetDir);
     m_performance = std::make_unique<PerformanceOverlay>(m_document->GetElementById("performance"));
     m_softwareKeyboard = std::make_unique<SoftwareKeyboard>(m_document->GetElementById("swkbd-layer"));
-    m_softwareKeyboard->SetBackdrop(
-        [this]() -> std::string {
-            if (!m_session.IsValid() || !m_session.IsRunning())
-            {
-                return {};
-            }
-            // The picture the console keeps of the game for its applets, 1280x720 RGBA.
-            IVideo & video = m_session.Modules().Video();
-            uint32_t width = 0, height = 0;
-            const uint32_t size = video.GetLinearAppletCaptureBuffer(nullptr, 0, &width, &height);
-            std::vector<uint8_t> pixels(size);
-            if (size == 0 || video.GetLinearAppletCaptureBuffer(pixels.data(), size, &width, &height) != size)
-            {
-                return {};
-            }
-            constexpr int kBlurRadius = 8;
-            return m_window.Renderer().AddPixelImage(std::move(pixels), width, height, kBlurRadius);
-        },
-        [this](const std::string & source) { m_window.Renderer().RemoveMemoryImage(source); });
-    m_miiEditor = std::make_unique<MiiEditor>(m_document->GetElementById("mii-layer"));
+    const std::function<std::string()> captureBackdrop = [this]() -> std::string {
+        if (!m_session.IsValid() || !m_session.IsRunning())
+        {
+            return {};
+        }
+        // The picture the console keeps of the game for its applets, 1280x720 RGBA.
+        IVideo & video = m_session.Modules().Video();
+        uint32_t width = 0, height = 0;
+        const uint32_t size = video.GetLinearAppletCaptureBuffer(nullptr, 0, &width, &height);
+        std::vector<uint8_t> pixels(size);
+        if (size == 0 || video.GetLinearAppletCaptureBuffer(pixels.data(), size, &width, &height) != size)
+        {
+            return {};
+        }
+        constexpr int kBlurRadius = 8;
+        return m_window.Renderer().AddPixelImage(std::move(pixels), width, height, kBlurRadius);
+    };
+    const std::function<void(const std::string &)> releaseBackdrop = [this](const std::string & source) { m_window.Renderer().RemoveMemoryImage(source); };
+    m_softwareKeyboard->SetBackdrop(captureBackdrop, releaseBackdrop);
+    m_appletMessage = std::make_unique<AppletMessage>(m_document->GetElementById("msg-layer"));
+    m_appletMessage->SetBackdrop(captureBackdrop, releaseBackdrop);
     // Without a window nobody can answer them: the core's own applets reply by themselves.
     if (!m_launchOptions.headless)
     {
-        m_session.SetAppletHosts(m_softwareKeyboard.get(), m_miiEditor.get());
+        m_session.SetAppletHosts(m_softwareKeyboard.get(), m_appletMessage.get(), m_appletMessage.get());
     }
     m_detailsPanel = std::make_unique<GameDetailsPanel>(m_document->GetElementById("games-details"), [this](size_t index) {
         Post(static_cast<Action>(static_cast<int>(Action::AddOnFirst) + static_cast<int>(index)));
@@ -538,7 +539,7 @@ void MainWindow::HandleEvent(const SDL_Event & event)
     }
     // While an applet is shown it takes the keys; the keyboard passes them on to the emulated controller itself.
     if (!DialogOpen() && (m_softwareKeyboard->HandleEvent(event, m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules().OperatingSystem() : nullptr) ||
-                          m_miiEditor->HandleEvent(event)))
+                          m_appletMessage->HandleEvent(event)))
     {
         return;
     }
@@ -613,7 +614,7 @@ void MainWindow::Update()
     {
         IOperatingSystem * os = m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules().OperatingSystem() : nullptr;
         m_softwareKeyboard->Update(os);
-        m_miiEditor->Update(os);
+        m_appletMessage->Update(os);
     }
     m_aboutDialog->Update();
     m_firmwareDialog->Update();
@@ -810,7 +811,7 @@ void MainWindow::OnModulesReleasing()
     m_controllerDialog->Abandon();
     m_profilesDialog->Abandon();
     m_softwareKeyboard->Abandon();
-    m_miiEditor->Abandon();
+    m_appletMessage->Abandon();
     m_window.DetachVideo();
 }
 

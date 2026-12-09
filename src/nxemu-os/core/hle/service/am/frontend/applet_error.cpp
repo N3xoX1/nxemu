@@ -19,11 +19,12 @@ struct ErrorCode
     u32 error_category{};
     u32 error_number{};
 
+    // The category (2000 + module) is the low word, the number the high one.
     static constexpr ErrorCode FromU64(u64 error_code)
     {
         return {
-            .error_category{static_cast<u32>(error_code >> 32)},
-            .error_number{static_cast<u32>(error_code & 0xFFFFFFFF)},
+            .error_category{static_cast<u32>(error_code & 0xFFFFFFFF)},
+            .error_number{static_cast<u32>(error_code >> 32)},
         };
     }
 
@@ -113,10 +114,16 @@ Result Decode64BitError(u64 error)
     return ErrorCode::FromU64(error).ToResult();
 }
 
+void CALL ErrorFinished(void * user_data)
+{
+    static_cast<Error *>(user_data)->DisplayCompleted();
+}
+
 } // Anonymous namespace
 
-Error::Error(Core::System & system_, std::shared_ptr<Applet> applet_, LibraryAppletMode applet_mode_) :
-    FrontendApplet{system_, applet_, applet_mode_}
+Error::Error(Core::System & system_, std::shared_ptr<Applet> applet_, LibraryAppletMode applet_mode_, IErrorApplet & frontend_) :
+    FrontendApplet{system_, applet_, applet_mode_},
+    frontend{frontend_}
 {
 }
 
@@ -187,34 +194,25 @@ void Error::Execute()
         return;
     }
 
-    const auto callback = [this] { DisplayCompleted(); };
-    const auto title_id = system.GetApplicationProcessProgramID();
-
     switch (mode)
     {
     case ErrorAppletMode::ShowError:
-        UNIMPLEMENTED();
+        frontend.ShowError(error_code.raw, this, ErrorFinished);
         break;
     case ErrorAppletMode::ShowSystemError:
     case ErrorAppletMode::ShowApplicationError:
     {
-        const auto is_system = mode == ErrorAppletMode::ShowSystemError;
-        const auto & main_text =
-            is_system ? args->system_error.main_text : args->application_error.main_text;
-        const auto & detail_text =
-            is_system ? args->system_error.detail_text : args->application_error.detail_text;
-
-        const auto main_text_string =
-            Common::StringFromFixedZeroTerminatedBuffer(main_text.data(), main_text.size());
-        const auto detail_text_string =
-            Common::StringFromFixedZeroTerminatedBuffer(detail_text.data(), detail_text.size());
-
-        UNIMPLEMENTED();
+        const bool is_system = mode == ErrorAppletMode::ShowSystemError;
+        const std::array<char, 0x800> & main_text = is_system ? args->system_error.main_text : args->application_error.main_text;
+        const std::array<char, 0x800> & detail_text = is_system ? args->system_error.detail_text : args->application_error.detail_text;
+        const std::string main_text_string = Common::StringFromFixedZeroTerminatedBuffer(main_text.data(), main_text.size());
+        const std::string detail_text_string = Common::StringFromFixedZeroTerminatedBuffer(detail_text.data(), detail_text.size());
+        frontend.ShowCustomErrorText(error_code.raw, main_text_string.c_str(), detail_text_string.c_str(), this, ErrorFinished);
         break;
     }
     case ErrorAppletMode::ShowErrorPctl:
     case ErrorAppletMode::ShowErrorRecord:
-        UNIMPLEMENTED();
+        frontend.ShowErrorWithTimestamp(error_code.raw, static_cast<int64_t>(args->error_record.posix_time), this, ErrorFinished);
         break;
     default:
         UNIMPLEMENTED_MSG("Unimplemented LibAppletError mode={:02X}!", mode);
@@ -224,6 +222,10 @@ void Error::Execute()
 
 void Error::DisplayCompleted()
 {
+    if (complete)
+    {
+        return;
+    }
     complete = true;
     PushOutData(std::make_shared<IStorage>(system, std::vector<u8>(0x1000)));
     Exit();
@@ -231,7 +233,7 @@ void Error::DisplayCompleted()
 
 Result Error::RequestExit()
 {
-    UNIMPLEMENTED();
+    frontend.Close();
     R_SUCCEED();
 }
 

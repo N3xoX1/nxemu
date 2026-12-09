@@ -11,7 +11,7 @@
 #include "hotkeys.h"
 #include "loading_screen.h"
 #include "menu_bar.h"
-#include "mii_editor.h"
+#include "applet_message.h"
 #include "popup_menu.h"
 #include "profiles_dialog.h"
 #include "settings_context.h"
@@ -285,7 +285,7 @@ private:
     std::unique_ptr<Tooltip> m_dialogTooltip;
     std::unique_ptr<PerformanceOverlay> m_performance;
     std::unique_ptr<SoftwareKeyboard> m_softwareKeyboard;
-    std::unique_ptr<MiiEditor> m_miiEditor;
+    std::unique_ptr<AppletMessage> m_appletMessage;
     std::unique_ptr<GameDetailsPanel> m_detailsPanel;
     GameDetails m_details;
     bool m_detailsDirty = false;

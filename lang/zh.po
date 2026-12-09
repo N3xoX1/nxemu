@@ -596,6 +596,7 @@ msgid "Data erase"
 msgstr "数据清除"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/applet_message.cpp
 msgid "Error"
 msgstr "错误"
 
@@ -4791,14 +4792,35 @@ msgstr "Shift"
 msgid "Enter"
 msgstr "输入"
 
-#: src/nxemu/ui/views/mii_editor.cpp
+#: src/nxemu/ui/views/applet_message.cpp
 msgid "Mii"
 msgstr "Mii"
 
-#: src/nxemu/ui/views/mii_editor.cpp
+#: src/nxemu/ui/views/applet_message.cpp
 msgid "A firmware is required to create or edit Miis."
 msgstr "创建或编辑 Mii 需要固件。"
 
-#: src/nxemu/ui/views/mii_editor.cpp
+#: src/nxemu/ui/views/applet_message.cpp
 msgid "Install the console's firmware to use the Mii editor. Until then, games use the guest Miis."
 msgstr "安装主机固件即可使用 Mii 编辑器。在此之前，游戏使用访客 Mii。"
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "An error has occurred."
+msgstr "发生错误。"
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "Error Code: %1"
+msgstr "错误代码：%1"
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "If the problem persists, visit the Nintendo support website:\nsupport.nintendo.com/switch/error"
+msgstr "如果问题仍然存在，请访问任天堂支持网站：\nsupport.nintendo.com/switch/error"
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "Error occurred on %1"
+msgstr "错误发生于 %1"
+
+#. TRANSLATORS: strftime format of the date and time an error occurred.
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "%m/%d/%Y %H:%M"
+msgstr "%Y/%m/%d %H:%M"

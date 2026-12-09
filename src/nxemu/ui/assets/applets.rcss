@@ -52,8 +52,8 @@
     100% { opacity: 0; }
 }
 
-/* The full keyboard's background: the game's last picture, blurred, under the text area's veil. */
-#osk-backdrop
+/* The background of the full keyboard and of the error applet: the game's last picture, blurred. */
+.applet-backdrop
 {
     display: none;
     position: absolute;
@@ -63,7 +63,7 @@
     height: 720em;
 }
 
-#osk-backdrop.shown
+.applet-backdrop.shown
 {
     display: block;
 }
@@ -814,7 +814,7 @@
     background-color: var(--osk-dialog);
 }
 
-#osk-dialog-text
+.osk-dialog-text
 {
     font-size: 28em;
     padding: 3.25em 1.5em;
@@ -822,7 +822,7 @@
     color: var(--osk-key-text);
 }
 
-#osk-dialog-buttons
+.osk-dialog-buttons
 {
     display: flex;
     flex-direction: row;
@@ -858,11 +858,11 @@
     margin: -0.18em;
 }
 
-/* Mii applet without firmware
+/* Applet message (Mii and error applets without firmware)
    Laid out like the console's Mii screens (1280x720): title over a rule at y 86, footer from y 646,
    a blue button framed in mint when focused. */
 
-#mii-layer
+#msg-layer
 {
     display: none;
     position: absolute;
@@ -873,28 +873,28 @@
     z-index: 10;
 }
 
-#mii-layer.shown
+#msg-layer.shown
 {
     display: block;
 }
 
-#mii-screen
+#msg-screen
 {
     display: none;
     font-size: 1px;
     position: absolute;
     overflow: hidden;
     font-family: LatoLatin;
-    decorator: vertical-gradient(var(--mii-bg-top) var(--mii-bg-bottom));
-    color: var(--mii-text);
+    decorator: vertical-gradient(var(--msg-bg-top) var(--msg-bg-bottom));
+    color: var(--msg-text);
 }
 
-#mii-screen.shown
+#msg-screen.shown
 {
     display: block;
 }
 
-#mii-title
+#msg-title
 {
     position: absolute;
     left: 5.4688%;
@@ -904,20 +904,20 @@
     font-size: 28em;
     line-height: 3.07em;
     white-space: nowrap;
-    color: var(--mii-text);
+    color: var(--msg-text);
 }
 
-#mii-rule
+#msg-rule
 {
     position: absolute;
     left: 30em;
     top: 86em;
     width: 1220em;
     height: 2em;
-    background-color: var(--mii-rule);
+    background-color: var(--msg-rule);
 }
 
-#mii-body
+#msg-body
 {
     position: absolute;
     left: 0;
@@ -927,7 +927,7 @@
     overflow-y: auto;
 }
 
-#mii-legend
+#msg-legend
 {
     position: absolute;
     left: 0;
@@ -939,25 +939,25 @@
     flex-direction: row;
     align-items: center;
     padding: 0 61em 0 68em;
-    background-color: var(--mii-footer);
+    background-color: var(--msg-footer);
 }
 
-#mii-legend .osk-legend-item span
+#msg-legend .osk-legend-item span
 {
-    color: var(--mii-text);
+    color: var(--msg-text);
 }
 
-#mii-legend .osk-legend-item .osk-badge
+#msg-legend .osk-legend-item .osk-badge
 {
-    image-color: var(--mii-text);
+    image-color: var(--msg-text);
 }
 
-#mii-legend .osk-controller
+#msg-legend .osk-controller
 {
-    image-color: var(--mii-text);
+    image-color: var(--msg-text);
 }
 
-.mii-message
+.msg-message
 {
     position: absolute;
     left: 140em;
@@ -968,23 +968,23 @@
     align-items: center;
 }
 
-.mii-message-title
+.msg-message-title
 {
     font-size: 30em;
     text-align: center;
-    color: var(--mii-text);
+    color: var(--msg-text);
 }
 
-.mii-message-text
+.msg-message-text
 {
     margin: 26em 0 60em 0;
     font-size: 22em;
     line-height: 1.4em;
     text-align: center;
-    color: var(--mii-muted);
+    color: var(--msg-muted);
 }
 
-.mii-button
+.msg-button
 {
     box-sizing: border-box;
     display: flex;
@@ -994,25 +994,237 @@
     height: 67em;
     border: 5em transparent;
     border-radius: 4em;
-    background-color: var(--mii-blue);
+    background-color: var(--msg-blue);
     cursor: pointer;
 }
 
-.mii-button span
+.msg-button span
 {
     font-size: 24em;
     color: #ffffff;
 }
 
-.mii-button.selected
+.msg-button.selected
 {
-    border-color: var(--mii-focus);
-    box-shadow: 0 0 0 2em var(--mii-focus)66, 0 0 0 4em var(--mii-focus)22;
-    animation: 0.8s cubic-in-out infinite alternate mii-pulse;
+    border-color: var(--msg-focus);
+    box-shadow: 0 0 0 2em var(--msg-focus)66, 0 0 0 4em var(--msg-focus)22;
+    animation: 0.8s cubic-in-out infinite alternate msg-pulse;
 }
 
-@keyframes mii-pulse
+@keyframes msg-pulse
 {
-    from { border-color: var(--mii-focus); }
-    to { border-color: var(--mii-focus-dim); }
+    from { border-color: var(--msg-focus); }
+    to { border-color: var(--msg-focus-dim); }
+}
+
+/* Error applet without firmware, measured on the console's (1280x720).
+   The page (an error with its time) is laid out like the Mii screen with a flat background and a rule over the
+   footer; the dialog reuses the software keyboard's dialog box and focus ring over the game's blurred picture. */
+
+#msg-footer-rule
+{
+    display: none;
+    position: absolute;
+    left: 30em;
+    top: 646em;
+    width: 1220em;
+    height: 2em;
+    background-color: var(--msg-rule);
+}
+
+/* As on the console, the error page stays white whatever the theme. */
+#msg-screen.error
+{
+    font-family: NxSystem;
+    decorator: none;
+    background-color: var(--err-page);
+}
+
+#msg-screen.error #msg-title,
+#msg-screen.error .msg-error-message,
+#msg-screen.error #msg-legend .osk-legend-item span
+{
+    color: var(--err-page-text);
+}
+
+#msg-screen.error .msg-error-code
+{
+    color: var(--err-page-muted);
+}
+
+#msg-screen.error #msg-rule,
+#msg-screen.error #msg-footer-rule
+{
+    background-color: var(--err-page-rule);
+}
+
+#msg-screen.error #msg-legend
+{
+    background-color: transparent;
+}
+
+#msg-screen.error #msg-legend .osk-legend-item .osk-badge,
+#msg-screen.error #msg-legend .osk-controller
+{
+    image-color: var(--err-page-text);
+}
+
+#msg-screen.error #msg-footer-rule
+{
+    display: block;
+}
+
+#msg-screen.overlay
+{
+    background-color: #000000;
+}
+
+#msg-screen.overlay #msg-title,
+#msg-screen.overlay #msg-rule,
+#msg-screen.overlay #msg-footer-rule,
+#msg-screen.overlay #msg-legend
+{
+    display: none;
+}
+
+#msg-screen.overlay #msg-body
+{
+    top: 0;
+    height: 720em;
+    overflow: hidden;
+}
+
+.msg-error-page
+{
+    position: absolute;
+    left: 214em;
+    top: 22em;
+    width: 900em;
+}
+
+.msg-error-code
+{
+    font-size: 20em;
+    line-height: 1.6em;
+    color: var(--msg-muted);
+}
+
+.msg-error-message
+{
+    margin-top: 0.75em;
+    font-size: 28em;
+    line-height: 1.32em;
+    color: var(--msg-text);
+}
+
+.msg-error-message + .msg-error-message
+{
+    margin-top: 0.6em;
+}
+
+.msg-error-page .msg-error-message
+{
+    font-size: 26em;
+}
+
+.msg-veil
+{
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1280em;
+    height: 720em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--osk-dialog-veil);
+}
+
+/* The keyboard's box, dark: the code and the text at the top left, the buttons under a line. */
+/* Hairlines are one screen pixel at any size, as on the console. */
+.msg-error-box
+{
+    border: 1px var(--err-line);
+    background-color: var(--err-dialog);
+}
+
+.msg-error-box .osk-dialog-text
+{
+    font-size: 1em;
+    padding: 48em 60em 44em 58em;
+    text-align: left;
+}
+
+#msg-screen .msg-error-box .msg-error-code,
+#msg-screen .msg-details-text .msg-error-code
+{
+    color: var(--err-muted);
+}
+
+#msg-screen .msg-error-box .msg-error-message,
+#msg-screen .msg-details-text .msg-error-message
+{
+    color: var(--err-text);
+}
+
+.msg-error-message.centered
+{
+    margin-top: 0.9em;
+    margin-bottom: 0.6em;
+    text-align: center;
+}
+
+/* Measured on the console: a lighter line 2 pixels thick over the buttons. */
+.msg-error-box .osk-dialog-buttons
+{
+    border-top: 2em var(--err-rule);
+}
+
+/* 70 pixels high with the ring, against the keyboard dialog's 77 (the button's em is 28 pixels). */
+.msg-veil .osk-dialog-button
+{
+    line-height: 2.2em;
+    color: var(--err-text);
+}
+
+.msg-veil .osk-dialog-button + .osk-dialog-button
+{
+    border-left: 1px var(--err-line);
+}
+
+.msg-veil .osk-dialog-button + .osk-dialog-button.selected
+{
+    border-left: 0.16em var(--osk-focus-border);
+}
+
+/* The ring grows the button by 0.18em on each side: the line grows as much so the label stays centred. */
+.msg-veil .osk-dialog-button.selected
+{
+    line-height: 2.56em;
+    background-color: var(--err-focus);
+}
+
+/* Details: the full-screen text over the picture, one OK button centred at the bottom. */
+.msg-details-text
+{
+    position: absolute;
+    left: 214em;
+    top: 92em;
+    width: 900em;
+}
+
+/* Positioned in console pixels: the button's own em is its 28 pixel font. */
+.msg-details-ok
+{
+    position: absolute;
+    left: 438em;
+    top: 604em;
+    width: 404em;
+    display: flex;
+    flex-direction: row;
+}
+
+.msg-details-ok .osk-dialog-button
+{
+    margin: 0;
 }

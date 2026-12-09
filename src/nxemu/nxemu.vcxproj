@@ -58,7 +58,7 @@
     <ClCompile Include="ui\views\menu_bar.cpp" />
     <ClCompile Include="ui\views\message_dialog.cpp" />
     <ClCompile Include="ui\views\applet_input.cpp" />
-    <ClCompile Include="ui\views\mii_editor.cpp" />
+    <ClCompile Include="ui\views\applet_message.cpp" />
     <ClCompile Include="ui\views\software_keyboard.cpp" />
     <ClCompile Include="ui\views\performance_overlay.cpp" />
     <ClCompile Include="ui\views\popup_menu.cpp" />
@@ -125,7 +125,7 @@
     <ClInclude Include="ui\views\menu_bar.h" />
     <ClInclude Include="ui\views\message_dialog.h" />
     <ClInclude Include="ui\views\applet_input.h" />
-    <ClInclude Include="ui\views\mii_editor.h" />
+    <ClInclude Include="ui\views\applet_message.h" />
     <ClInclude Include="ui\views\software_keyboard.h" />
     <ClInclude Include="ui\views\performance_overlay.h" />
     <ClInclude Include="ui\views\popup_menu.h" />

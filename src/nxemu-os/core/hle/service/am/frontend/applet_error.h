@@ -25,7 +25,7 @@ enum class ErrorAppletMode : u8 {
 class Error final : public FrontendApplet {
 public:
     explicit Error(Core::System& system_, std::shared_ptr<Applet> applet_,
-                   LibraryAppletMode applet_mode_);
+                   LibraryAppletMode applet_mode_, IErrorApplet& frontend_);
     ~Error() override;
 
     void Initialize() override;
@@ -35,12 +35,13 @@ public:
     void Execute() override;
     Result RequestExit() override;
 
+    // Called by the frontend, from its own thread, once its screen is closed.
     void DisplayCompleted();
 
 private:
     union ErrorArguments;
 
-
+    IErrorApplet& frontend;
     Result error_code = ResultSuccess;
     ErrorAppletMode mode = ErrorAppletMode::ShowError;
     std::unique_ptr<ErrorArguments> args;

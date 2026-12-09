@@ -431,19 +431,20 @@ void EmulatorSession::RegisterSystemCallbacks()
     IOperatingSystem & os = m_modules.Modules().OperatingSystem();
     os.RegisterExecuteProgramCallback(ExecuteProgramCallback, m_callbackContext.get());
     os.RegisterExitCallback(ExitProgramCallback, m_callbackContext.get());
-    if (m_keyboardApplet != nullptr || m_miiEditApplet != nullptr)
+    if (m_keyboardApplet != nullptr || m_miiEditApplet != nullptr || m_errorApplet != nullptr)
     {
-        os.SetFrontendApplets(nullptr, nullptr, nullptr, m_miiEditApplet, nullptr, nullptr, nullptr, m_keyboardApplet, nullptr);
+        os.SetFrontendApplets(nullptr, nullptr, m_errorApplet, m_miiEditApplet, nullptr, nullptr, nullptr, m_keyboardApplet, nullptr);
     }
 }
 
-void EmulatorSession::SetAppletHosts(ISoftwareKeyboardApplet * keyboard, IMiiEditApplet * miiEdit)
+void EmulatorSession::SetAppletHosts(ISoftwareKeyboardApplet * keyboard, IMiiEditApplet * miiEdit, IErrorApplet * error)
 {
     m_keyboardApplet = keyboard;
     m_miiEditApplet = miiEdit;
+    m_errorApplet = error;
     if (m_modules.IsValid())
     {
-        m_modules.Modules().OperatingSystem().SetFrontendApplets(nullptr, nullptr, nullptr, m_miiEditApplet, nullptr, nullptr, nullptr, m_keyboardApplet, nullptr);
+        m_modules.Modules().OperatingSystem().SetFrontendApplets(nullptr, nullptr, m_errorApplet, m_miiEditApplet, nullptr, nullptr, nullptr, m_keyboardApplet, nullptr);
     }
 }
 

@@ -241,7 +241,7 @@
     <ClCompile Include="ui\views\applet_input.cpp">
       <Filter>Source Files\ui\views</Filter>
     </ClCompile>
-    <ClCompile Include="ui\views\mii_editor.cpp">
+    <ClCompile Include="ui\views\applet_message.cpp">
       <Filter>Source Files\ui\views</Filter>
     </ClCompile>
     <ClCompile Include="ui\views\software_keyboard.cpp">
@@ -403,7 +403,7 @@
     <ClInclude Include="ui\views\applet_input.h">
       <Filter>Header Files\ui\views</Filter>
     </ClInclude>
-    <ClInclude Include="ui\views\mii_editor.h">
+    <ClInclude Include="ui\views\applet_message.h">
       <Filter>Header Files\ui\views</Filter>
     </ClInclude>
     <ClInclude Include="ui\views\software_keyboard.h">
