@@ -739,7 +739,11 @@ GraphicsPipeline::GraphicsPipeline(
     }
     dynamic_topology = !vtg && UsesDynamicTopology(key);
     binds_only_uniform_buffers = std::ranges::all_of(stage_infos, BindsOnlyUniformBuffers);
+    uses_pointer_windows = std::ranges::any_of(
+        stage_infos, [](const CompactStageInfo& info) { return info.uses_pointer_windows; });
+    // The pointer windows follow the tables' contents, which change from one draw to the next
     has_stable_bindings = image_write_stages == 0 && !xfb && !vtg && !uses_texture_table &&
+                          !uses_pointer_windows &&
                           std::ranges::none_of(stage_infos, WritesStorageBuffers);
     // Number of leading components the vertex shader may read from each attribute. Used to keep
     // vertex formats within their binding stride without discarding data the shader reads.
@@ -982,6 +986,9 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     };
 
     buffer_cache.SetUniformBuffersState(enabled_uniform_buffer_masks, &uniform_buffer_sizes);
+    if (uses_pointer_windows) {
+        UpdatePointerWindows();
+    }
 
     const Tegra::Engines::Maxwell3D::Regs& regs{maxwell3d->regs};
     const bool via_header_index{regs.sampler_binding == Maxwell::SamplerBinding::ViaHeaderBinding};
@@ -1533,11 +1540,33 @@ void GraphicsPipeline::BindStorageBuffers(size_t stage) {
     size_t ssbo_index{};
     for (const Shader::StorageBufferDescriptor& desc : StageInfo(stage).storage_buffers_descriptors) {
         ASSERT(desc.count == 1);
-        buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
-                                               desc.cbuf_offset, desc.is_written,
-                                               desc.untracked_writes_only);
+        if (desc.is_pointer_window) {
+            // UpdatePointerWindows checked the range, so every stage binds what the push
+            // constants describe; an unused window is a null binding searched with a zero size
+            const VideoCommon::PointerWindowRange& window{pointer_windows.ranges[desc.cbuf_offset]};
+            const auto [bound_addr, bound_size] = buffer_cache.BindGraphicsStorageBufferRange(
+                stage, ssbo_index, window.gpu_addr, window.size, desc.is_written && window.size != 0);
+            if (bound_size != window.size) {
+                // The mapping changed under the window: the shader must not search a null buffer
+                pointer_windows.words[desc.cbuf_offset * Shader::Backend::SPIRV::NUM_POINTER_WINDOW_WORDS + 2] = 0;
+            }
+        } else {
+            buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
+                                                   desc.cbuf_offset, desc.is_written,
+                                                   desc.untracked_writes_only);
+        }
         ++ssbo_index;
     }
+}
+
+void GraphicsPipeline::UpdatePointerWindows() {
+    VideoCommon::PointerWindowBuilder::StageTables tables{};
+    for (size_t stage = 0; stage < NUM_STAGES; ++stage) {
+        tables[stage] = StageInfo(stage).pointer_table_descriptors;
+    }
+    pointer_window_builder.Build(*gpu_memory, *maxwell3d, tables,
+                                 static_cast<u32>(buffer_cache.runtime.GetStorageBufferAlignment()),
+                                 pointer_windows);
 }
 
 void GraphicsPipeline::BindTextureBuffers(size_t stage,
@@ -2783,6 +2812,15 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
             texture_table_tick = descriptor_tick;
             ++texture_table_version;
         }
+    }
+    if (uses_pointer_windows) {
+        scheduler.Record([this, words = pointer_windows.words](vk::CommandBuffer cmdbuf) {
+            if (IsBuilt()) {
+                cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_ALL_GRAPHICS,
+                                     Shader::Backend::SPIRV::POINTER_WINDOWS_LAYOUT_OFFSET,
+                                     sizeof(words), words.data());
+            }
+        });
     }
     if (!uses_texture_table) {
         scheduler.Record([this, descriptor_data, descriptor_tick, bind_pipeline,

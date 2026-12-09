@@ -132,6 +132,7 @@
     <ClInclude Include="macro\macro_interpreter.h" />
     <ClInclude Include="macro\macro_jit_x64.h" />
     <ClInclude Include="memory_manager.h" />
+    <ClInclude Include="pointer_windows.h" />
     <ClInclude Include="precompiled_headers.h" />
     <ClInclude Include="default_presentation_profile.h" />
     <ClInclude Include="present.h" />
@@ -316,6 +317,7 @@
     <ClCompile Include="macro\macro_interpreter.cpp" />
     <ClCompile Include="macro\macro_jit_x64.cpp" />
     <ClCompile Include="memory_manager.cpp" />
+    <ClCompile Include="pointer_windows.cpp" />
     <ClCompile Include="renderer_base.cpp" />
     <ClCompile Include="renderer_null\null_rasterizer.cpp" />
     <ClCompile Include="renderer_null\renderer_null.cpp" />

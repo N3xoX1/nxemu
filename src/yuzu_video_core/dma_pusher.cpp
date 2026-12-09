@@ -250,11 +250,16 @@ bool DmaPusher::Step()
             // arguments, including at Normal accuracy where DMA reads may be unsafe.
             const std::size_t words = std::min<std::size_t>(dma_state.method_count, header.size);
             Engines::EngineInterface * const subchannel = subchannels[dma_state.subchannel];
+            // Draw arguments continued in a separate GP entry are NVN indirect draw arguments, in
+            // memory the GPU may have just written. A download clears its GPU-modified mark while
+            // the guest copy can lag behind, and CPU writes to the same page drop IsMemoryCached to
+            // zero. Always let the draw macros read them on the GPU (Eden #4783, Lichii #2642).
             if (!IsThreaded())
             {
                 // The queued draws must mark their GPU writes before the dirty check
                 DrainMaxwell3D();
                 subchannel->current_dirty =
+                    macro_payload ||
                     memory_manager.IsMemoryDirty(dma_state.dma_get, words * sizeof(u32));
             }
             else if (compute_payload)
@@ -265,9 +270,7 @@ bool DmaPusher::Step()
             }
             else
             {
-                // Early check, the macro call checks again after the queued work
-                subchannel->current_dirty =
-                    memory_manager.IsMemoryDirty(dma_state.dma_get, words * sizeof(u32));
+                subchannel->current_dirty = true;
                 subchannel->current_payload = true;
             }
         }

@@ -512,6 +512,11 @@ bool RasterizerVulkan::DrawIndirect() {
             vtg_indirect_instance_mask = params.instance_mask;
         }
     }
+    // A native draw takes the instance count as written in memory: a masked count is drawn by the
+    // macro on the CPU. Only the stages running as compute apply the mask on the GPU.
+    if (!vtg_indirect && params.instance_mask != 0xFFFFFFFF) {
+        return false;
+    }
     buffer_cache.SetDrawIndirect(&params);
     PrepareDraw(params.is_indexed, DrawArguments::Indirect,
                 [this, &params](const GraphicsPipeline* pipeline) {

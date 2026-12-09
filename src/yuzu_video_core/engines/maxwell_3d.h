@@ -3273,6 +3273,10 @@ public:
         return back_hle->addresses[index];
     }
 
+    /// Whether count parameters from index on are adjacent words in guest memory, so the GPU can
+    /// read them as one indirect argument range
+    bool IsMacroRangeContiguous(size_t index, size_t count) const;
+
     void RefreshParameters() {
         if (!back_hle->dirty) {
             return;

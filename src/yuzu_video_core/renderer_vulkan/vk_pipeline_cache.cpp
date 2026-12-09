@@ -995,6 +995,9 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         .support_separate_sampler = true,
         .support_compute_direct_textures = true,
     };
+    // Pointer windows are bound by graphics pipelines and need 64-bit integers in shaders
+    graphics_host_info = host_info;
+    graphics_host_info.support_pointer_windows = device.IsShaderInt64Supported();
 
     if (device.GetMaxVertexInputAttributes() < Maxwell::NumVertexAttributes ||
         device.GetMaxVertexInputBindings() < Maxwell::NumVertexArrays) {
@@ -3045,11 +3048,13 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         Shader::ScaleTrace::shader_hash = key.unique_hashes[index];
         if (!uses_vertex_a || index != 1) {
             // Normal path
-            programs[index] = TranslateProgram(pools.inst, pools.block, env, cfg, host_info);
+            programs[index] =
+                TranslateProgram(pools.inst, pools.block, env, cfg, graphics_host_info);
         } else {
             // VertexB path when VertexA is present.
             Shader::IR::Program& program_va{programs[0]};
-            Shader::IR::Program program_vb{TranslateProgram(pools.inst, pools.block, env, cfg, host_info)};
+            Shader::IR::Program program_vb{
+                TranslateProgram(pools.inst, pools.block, env, cfg, graphics_host_info)};
             programs[index] = MergeDualVertexPrograms(program_va, program_vb, env);
         }
         if (index == 1 && !uses_vertex_a) {
@@ -3109,6 +3114,9 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         key.state.xfb_enabled == 0) {
         Shader::IR::Program& vertex{programs[1]};
         Shader::IR::Program& geometry{programs[geometry_index]};
+        // The stages run as compute shaders, whose layouts have no pointer windows
+        Shader::DropPointerWindows(vertex.info);
+        Shader::DropPointerWindows(geometry.info);
         const Shader::RuntimeInfo vertex_runtime{MakeRuntimeInfo(programs, key, vertex, nullptr)};
         ConvertLegacyToGeneric(vertex, vertex_runtime);
         const Shader::RuntimeInfo geometry_runtime{MakeRuntimeInfo(programs, key, geometry, &vertex)};
@@ -3211,6 +3219,9 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
                     key.unique_hashes[1], xfb_limitation);
     }
     if (!vtg_info && emulates_xfb && !xfb_limitation && vertex_env) {
+        // The compute copy reuses the vertex stage's bindings and has no pointer windows: the
+        // vertex stage drops them too, so both bind the same storage buffers
+        Shader::DropPointerWindows(programs[1].info);
         const u32 cfg_offset{
             static_cast<u32>(vertex_env->StartAddress() + sizeof(Shader::ProgramHeader))};
         Shader::Maxwell::Flow::CFG cfg(*vertex_env, pools.flow_block, cfg_offset, false);

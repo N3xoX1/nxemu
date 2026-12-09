@@ -96,6 +96,7 @@ struct CompactStageInfo {
     std::vector<Shader::ImageBufferDescriptor> image_buffer_descriptors;
     std::vector<Shader::TextureDescriptor> texture_descriptors;
     std::vector<Shader::ImageDescriptor> image_descriptors;
+    std::vector<Shader::PointerTableDescriptor> pointer_table_descriptors;
     std::array<bool, 8> stores_frag_color{};
     std::array<bool, 8> stores_frag_alpha{};
     u32 constant_buffer_mask{};
@@ -109,6 +110,7 @@ struct CompactStageInfo {
     bool uses_typeless_image_writes{};
     bool uses_global_memory{};
     bool stores_global_memory{};
+    bool uses_pointer_windows{};
 
     CompactStageInfo() = default;
     explicit CompactStageInfo(const Shader::Info& src)
@@ -120,6 +122,8 @@ struct CompactStageInfo {
                                    src.image_buffer_descriptors.end()),
           texture_descriptors(src.texture_descriptors.begin(), src.texture_descriptors.end()),
           image_descriptors(src.image_descriptors.begin(), src.image_descriptors.end()),
+          pointer_table_descriptors(src.pointer_table_descriptors.begin(),
+                                    src.pointer_table_descriptors.end()),
           stores_frag_color{src.stores_frag_color}, stores_frag_alpha{src.stores_frag_alpha},
           constant_buffer_mask{src.constant_buffer_mask},
           input_attachment_mask{src.input_attachment_mask},
@@ -130,7 +134,8 @@ struct CompactStageInfo {
           uses_rescaling_uniform{src.uses_rescaling_uniform},
           uses_typeless_image_writes{src.uses_typeless_image_writes},
           uses_global_memory{src.uses_global_memory},
-          stores_global_memory{src.stores_global_memory} {}
+          stores_global_memory{src.stores_global_memory},
+          uses_pointer_windows{src.uses_pointer_windows} {}
 };
 
 /// Translates a SPIR-V module to MSL. Throws Exception when SPIRV-Cross can't

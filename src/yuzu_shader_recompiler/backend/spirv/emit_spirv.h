@@ -56,6 +56,27 @@ struct GraphicsPushConstants {
 constexpr u32 RENDERAREA_LAYOUT_OFFSET = offsetof(GraphicsPushConstants, area);
 static_assert(RENDERAREA_LAYOUT_OFFSET >= sizeof(RescalingLayout));
 static_assert(sizeof(GraphicsPushConstants) <= 128);
+
+/// Words per pointer window: base address low, base address high, size, padding
+constexpr u32 NUM_POINTER_WINDOW_WORDS = 4;
+using PointerWindowWords = std::array<u32, NUM_POINTER_WINDOW_WORDS * NUM_POINTER_WINDOWS>;
+/// The storage buffer windows over global memory reached through loaded pointers follow the
+/// graphics push constants
+constexpr u32 POINTER_WINDOWS_LAYOUT_OFFSET = sizeof(GraphicsPushConstants);
+constexpr u32 GRAPHICS_PUSH_CONSTANTS_SIZE =
+    POINTER_WINDOWS_LAYOUT_OFFSET + static_cast<u32>(sizeof(PointerWindowWords));
+static_assert(POINTER_WINDOWS_LAYOUT_OFFSET % 16 == 0);
+// Within the 128 bytes of push constants every Vulkan device supports
+static_assert(GRAPHICS_PUSH_CONSTANTS_SIZE <= 128);
+/// The push constants of a stage that searches pointer windows, for backends that send the whole
+/// block at once
+struct GraphicsPushConstantsWithWindows {
+    GraphicsPushConstants base{};
+    PointerWindowWords pointer_windows{};
+};
+static_assert(offsetof(GraphicsPushConstantsWithWindows, pointer_windows) ==
+              POINTER_WINDOWS_LAYOUT_OFFSET);
+static_assert(sizeof(GraphicsPushConstantsWithWindows) == GRAPHICS_PUSH_CONSTANTS_SIZE);
 inline GraphicsPushConstants MakeGraphicsPushConstants(
     const std::array<u32, NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>& masks, f32 down_factor,
     u32 attachment_reads, const std::array<f32, 4>& area) {

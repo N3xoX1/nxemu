@@ -15,6 +15,7 @@
 
 #include "yuzu_common/alignment.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
+#include "yuzu_shader_recompiler/frontend/ir/breadth_first_search.h"
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
@@ -66,6 +67,10 @@ struct StorageInfo {
     // root and bias, including why a search must keep the global-memory path.
     std::unordered_map<const IR::Inst*, TrackingResult> biased_tracks;
     std::unordered_map<const IR::Inst*, TrackingResult> unbiased_tracks;
+    /// Accesses through pointers loaded from a storage buffer stay global and are searched in
+    /// the pointer windows the host binds (HostTranslateInfo::support_pointer_windows)
+    bool pointer_windows{};
+    StorageBufferSet pointer_tables;
 };
 
 /// Returns true when the instruction is a global memory instruction
@@ -530,16 +535,40 @@ std::optional<StorageBufferAddr> Track(const IR::Value& value, const Bias* bias,
     return TrackImpl(value, bias, indirect_pointer, state);
 }
 
+// NVN puts storage buffers in a specific range, we have to bias towards these addresses to
+// avoid getting false positives
+constexpr Bias nvn_bias{
+    .index = 0,
+    .offset_begin = 0x110,
+    .offset_end = 0x610,
+    .alignment = 16,
+};
+
+/// The storage buffer a global access's address was loaded from, when that address is a pointer
+/// read from memory rather than an offset into a storage buffer
+std::optional<StorageBufferAddr> TrackPointerTable(const IR::U32& low_addr) {
+    const std::optional pointer_load{
+        IR::BreadthFirstSearch(low_addr, [](const IR::Inst* inst) -> std::optional<IR::Inst*> {
+            if (IsGlobalMemory(*inst) && !IsGlobalMemoryWrite(*inst)) {
+                return const_cast<IR::Inst*>(inst);
+            }
+            return std::nullopt;
+        })};
+    if (!pointer_load) {
+        return std::nullopt;
+    }
+    const std::optional<LowAddrInfo> table_addr{TrackLowAddress(*pointer_load)};
+    if (!table_addr) {
+        return std::nullopt;
+    }
+    if (const std::optional table{Track(table_addr->value, &nvn_bias)}) {
+        return table;
+    }
+    return Track(table_addr->value, nullptr);
+}
+
 /// Collects the storage buffer used by a global memory instruction and the instruction itself
 void CollectStorageBuffers(IR::Block& block, IR::Inst& inst, StorageInfo& info) {
-    // NVN puts storage buffers in a specific range, we have to bias towards these addresses to
-    // avoid getting false positives
-    static constexpr Bias nvn_bias{
-        .index = 0,
-        .offset_begin = 0x110,
-        .offset_end = 0x610,
-        .alignment = 16,
-    };
     // Track the low address of the instruction
     const std::optional<LowAddrInfo> low_addr_info{TrackLowAddress(&inst)};
     if (!low_addr_info) {
@@ -573,6 +602,16 @@ void CollectStorageBuffers(IR::Block& block, IR::Inst& inst, StorageInfo& info) 
         const bool indirect_pointer = unbiased.indirect_pointer;
         storage_buffer = unbiased.buffer;
         if (!storage_buffer) {
+            // Nintendo Switch Sports resets its indirect draw arguments through pointers loaded
+            // from a table, a storage buffer: no bound buffer holds them, so the fallbacks alone
+            // dropped every reset and the counts grew until a draw hung the GPU. The host binds
+            // windows over what the table points to, and the access searches them.
+            if (indirect_pointer && info.pointer_windows) {
+                if (const std::optional table{TrackPointerTable(low_addr)}) {
+                    info.pointer_tables.insert(*table);
+                    return;
+                }
+            }
             // If that also fails, use NVN fallbacks
             if (indirect_pointer) {
                 LOG_INFO(Shader, "Storage buffer pointer loaded from memory; "
@@ -724,6 +763,7 @@ void Replace(IR::Block& block, IR::Inst& inst, const IR::U32& storage_index,
 
 void GlobalMemoryToStorageBufferPass(IR::Program& program, const HostTranslateInfo& host_info) {
     StorageInfo info;
+    info.pointer_windows = host_info.support_pointer_windows && program.stage != Stage::Compute;
     for (IR::Block* const block : program.post_order_blocks) {
         for (IR::Inst& inst : block->Instructions()) {
             if (!IsGlobalMemory(inst)) {
@@ -731,6 +771,16 @@ void GlobalMemoryToStorageBufferPass(IR::Program& program, const HostTranslateIn
             }
             CollectStorageBuffers(*block, inst, info);
         }
+    }
+    for (const StorageBufferAddr& table : info.pointer_tables) {
+        boost::container::static_vector<PointerTableDescriptor, 4>& tables{program.info.pointer_table_descriptors};
+        if (tables.size() == tables.capacity()) {
+            LOG_WARNING(Shader, "Too many pointer tables, ignoring cbuf{}+{:#x}", table.index,
+                        table.offset);
+            continue;
+        }
+        tables.push_back({.cbuf_index = table.index, .cbuf_offset = table.offset});
+        program.info.uses_pointer_windows = true;
     }
     for (const StorageBufferAddr& storage_buffer : info.set) {
         program.info.storage_buffers_descriptors.push_back({
@@ -768,7 +818,8 @@ void JoinStorageInfo(Info& base, Info& source) {
     for (StorageBufferDescriptor& desc : source.storage_buffers_descriptors) {
         boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>::iterator it{std::ranges::find_if(descriptors, [&desc](const auto& existing) {
             return desc.cbuf_index == existing.cbuf_index &&
-                   desc.cbuf_offset == existing.cbuf_offset && desc.count == existing.count;
+                   desc.cbuf_offset == existing.cbuf_offset && desc.count == existing.count &&
+                   desc.is_pointer_window == existing.is_pointer_window;
         })};
         if (it != descriptors.end()) {
             const bool written_directly = (it->is_written && !it->untracked_writes_only) ||
@@ -779,6 +830,13 @@ void JoinStorageInfo(Info& base, Info& source) {
         }
         descriptors.push_back(desc);
     }
+    for (const PointerTableDescriptor& table : source.pointer_table_descriptors) {
+        boost::container::static_vector<PointerTableDescriptor, 4>& tables{base.pointer_table_descriptors};
+        if (std::ranges::find(tables, table) == tables.end() && tables.size() < tables.capacity()) {
+            tables.push_back(table);
+        }
+    }
+    base.uses_pointer_windows |= source.uses_pointer_windows;
 }
 
 } // namespace Shader::Optimization

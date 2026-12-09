@@ -132,6 +132,10 @@ public:
         u32 down_factor_bits{0x3F800000u}; // 1.0f
         std::array<f32, 4> render_area{};
         std::array<u32, 6> rescaling_masks{};
+        /// The draw's shaders search storage buffer windows: the block sent grows to hold them
+        bool has_pointer_windows{};
+        /// Shader::Backend::SPIRV::PointerWindowWords
+        std::array<u32, 16> pointer_windows{};
         u64 generation{1};
     };
 
