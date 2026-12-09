@@ -23,6 +23,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
+#include "yuzu_video_core/renderer_vulkan/vk_query_copy.h"
 #include "yuzu_video_core/renderer_vulkan/vk_resource_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
@@ -1665,34 +1666,12 @@ void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, VkBuffer ba
     size_t total_size = 0;
     for (SyncValuesType& sync_val : values) {
         total_size += sync_val.size;
-        bool found = false;
-        DAddr base = Common::AlignDown(sync_val.address, Core::DEVICE_PAGESIZE);
-        DAddr base_end = base + Core::DEVICE_PAGESIZE;
-        for (size_t i = 0; i < impl->little_cache.size(); i++) {
-            const auto set_found = [&] {
-                impl->redirect_cache.push_back(i);
-                found = true;
-            };
-            std::pair<DAddr, DAddr>& loc = impl->little_cache[i];
-            if (base < loc.second && loc.first < base_end) {
-                set_found();
-                break;
-            }
-            if (loc.first == base_end) {
-                loc.first = base;
-                set_found();
-                break;
-            }
-            if (loc.second == base) {
-                loc.second = base_end;
-                set_found();
-                break;
-            }
-        }
-        if (!found) {
-            impl->redirect_cache.push_back(impl->little_cache.size());
-            impl->little_cache.emplace_back(base, base_end);
-        }
+        const DAddr base = Common::AlignDown(sync_val.address, Core::DEVICE_PAGESIZE);
+        // The whole write, also when it crosses into the next page.
+        const DAddr base_end = Common::AlignUp(sync_val.address + sync_val.size, Core::DEVICE_PAGESIZE);
+        const size_t group = FindOrExtendQueryPageGroup(impl->little_cache, base, base_end,
+                                                        impl->redirect_cache);
+        impl->redirect_cache.push_back(group);
     }
 
     // Vulkan part.
@@ -1756,7 +1735,13 @@ void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, VkBuffer ba
         QueryCopyBarrier(cmdbuf, true);
         size_t size = dst_buffers.size();
         for (size_t i = 0; i < size; i++) {
-            cmdbuf.CopyBuffer(src_buffer, dst_buffers[i].first, vk_copies[i]);
+            if (vk_copies[i].size() <= 1) {
+                cmdbuf.CopyBuffer(src_buffer, dst_buffers[i].first, vk_copies[i]);
+            } else {
+                // Two reports to one address in a batch: the regions of one copy must not overlap.
+                const std::vector<VkBufferCopy> copies = NonOverlappingQueryCopies(vk_copies[i]);
+                cmdbuf.CopyBuffer(src_buffer, dst_buffers[i].first, copies);
+            }
         }
         QueryCopyBarrier(cmdbuf, false);
     });

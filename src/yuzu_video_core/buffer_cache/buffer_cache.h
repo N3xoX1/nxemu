@@ -2119,8 +2119,15 @@ template <class P>
 void BufferCache<P>::UpdateTransformFeedbackBuffer(u32 index) {
     const Maxwell::TransformFeedback::Buffer& binding = maxwell3d->regs.transform_feedback.buffers[index];
     const GPUVAddr gpu_addr = binding.Address() + binding.start_offset;
-    const u32 size = binding.size;
+    u32 size = binding.size;
     const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr);
+    // The size register is signed: a negative size read as unsigned asks for a buffer of nearly
+    // 4 GiB (Metroid Prime Remastered's Morph Ball). Keep a large binding to the range mapped
+    // linearly from its start.
+    if (binding.enable != 0 && device_addr &&
+        (!gpu_memory->IsWithinGPUAddressRange(gpu_addr + size) || size >= 64_MiB)) {
+        size = static_cast<u32>(gpu_memory->MaxContinuousRange(gpu_addr, size));
+    }
     if (binding.enable == 0 || size == 0 || !device_addr) {
         channel_state->transform_feedback_buffers[index] = NULL_BINDING;
         return;

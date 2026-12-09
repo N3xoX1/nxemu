@@ -582,6 +582,9 @@
     <ClInclude Include="renderer_vulkan\vk_query_cache.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="renderer_vulkan\vk_query_copy.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_rasterizer.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>

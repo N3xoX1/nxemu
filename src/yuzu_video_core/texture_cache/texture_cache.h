@@ -4019,6 +4019,12 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
             gpu_addr = solution->gpu_addr;
             cpu_addr = solution->cpu_addr;
             new_info.resources = solution->resources;
+            if (new_info.layer_stride == 0 && new_info.resources.layers > 1)
+            {
+                // A joined array keeps the overlap's layer layout
+                new_info.layer_stride = overlap.info.layer_stride;
+                new_info.maybe_unaligned_layer_stride = overlap.info.maybe_unaligned_layer_stride;
+            }
             join_overlap_ids.push_back(overlap_id);
             join_copies_to_do.emplace_back(JoinCopy{false, overlap_id});
             return;
@@ -4485,20 +4491,24 @@ bool TextureCache<P>::CanDiscardOnClear(const ImageInfo & info, bool is_color, s
     bool all_aspects = false;
     if (is_color)
     {
-        all_aspects = index == clear.RT && clear.R && clear.G && clear.B && clear.A;
+        // The clear writes target rt_control.Map(RT): only an unmapped slot is known written.
+        all_aspects = index == clear.RT && clear.R && clear.G && clear.B && clear.A &&
+                      index < regs.rt_control.count && regs.rt_control.Map(index) == index;
     }
     else
     {
+        // A partial stencil write mask keeps the other stencil bits.
+        const bool full_stencil = clear.S && (regs.stencil_front_mask & 0xFF) == 0xFF;
         switch (GetFormatType(info.format))
         {
         case SurfaceType::Depth:
             all_aspects = clear.Z;
             break;
         case SurfaceType::Stencil:
-            all_aspects = clear.S;
+            all_aspects = full_stencil;
             break;
         case SurfaceType::DepthStencil:
-            all_aspects = clear.Z && clear.S;
+            all_aspects = clear.Z && full_stencil;
             break;
         default:
             break;

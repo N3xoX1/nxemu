@@ -216,6 +216,7 @@
     <ClInclude Include="renderer_vulkan\vk_pipeline_cache.h" />
     <ClInclude Include="renderer_vulkan\vk_present_manager.h" />
     <ClInclude Include="renderer_vulkan\vk_query_cache.h" />
+    <ClInclude Include="renderer_vulkan\vk_query_copy.h" />
     <ClInclude Include="renderer_vulkan\vk_rasterizer.h" />
     <ClInclude Include="renderer_vulkan\vk_render_pass_cache.h" />
     <ClInclude Include="renderer_vulkan\vk_resource_pool.h" />
