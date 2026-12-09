@@ -18,7 +18,6 @@
 #include "yuzu_common/settings.h"
 #include "video_settings.h"
 #include "frontend/emu_window.h"
-#include "frontend/graphics_context.h"
 #include "yuzu_video_core/capture.h"
 #include "yuzu_video_core/framebuffer_config.h"
 #include "yuzu_video_core/present.h"
@@ -30,9 +29,8 @@
 namespace Metal {
 RendererMetal::RendererMetal(Core::Frontend::EmuWindow& emu_window,
                              Tegra::MaxwellDeviceMemoryManager& device_memory, Tegra::GPU& gpu,
-                             std::unique_ptr<Core::Frontend::GraphicsContext> context_,
                              Vulkan::Display& display)
-    : RendererBase(emu_window, std::move(context_)), m_gpu{gpu},
+    : RendererBase(emu_window), m_gpu{gpu},
       m_device{static_cast<u32>(videoSettings.vulkan_device)}, m_memory_allocator{m_device},
       m_scheduler{m_device}, m_staging_pool{m_device, m_memory_allocator, m_scheduler},
       m_bridge{display, m_device, m_scheduler, emu_window},

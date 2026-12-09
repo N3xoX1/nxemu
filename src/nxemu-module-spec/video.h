@@ -43,17 +43,9 @@ enum class VramUsageMode : uint32_t
 
 enum class RendererBackend : uint32_t
 {
-    OpenGL = 0,
-    Vulkan,
+    Vulkan = 0,
     Null,
     Metal,
-};
-
-enum class ShaderBackend : uint32_t
-{
-    Glsl = 0,
-    Glasm,
-    SpirV,
 };
 
 enum class FullscreenMode : uint32_t

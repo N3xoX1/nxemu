@@ -1037,11 +1037,9 @@ void BufferCacheRuntime::ClearBuffer(MTL::Buffer* dest_buffer, u32 offset, size_
     });
 }
 
-std::span<u8> BufferCacheRuntime::BindMappedUniformBuffer(size_t stage, u32 binding_index,
-                                                          u32 size) {
-    // Sub-allocated out of one chunk instead of hitting the pool per binding, which once
-    // measured 40% of all Draw time. The chunk MUST be dropped when the submission tick
-    // changes, or a write into it can race a region the pool has reissued.
+std::span<u8> BufferCacheRuntime::BindMappedUniformBuffer(u32 size) {
+    // The chunk must be dropped when the submission tick changes, or a write into it can race
+    // a region the pool has reissued.
     const u32 aligned = Common::AlignUp(size, UNIFORM_BUFFER_ALIGNMENT);
     const u64 tick = scheduler.CurrentTick();
 

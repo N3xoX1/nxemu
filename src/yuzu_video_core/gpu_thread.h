@@ -30,9 +30,6 @@ class Scheduler;
 } // namespace Tegra
 
 namespace Core {
-namespace Frontend {
-class GraphicsContext;
-}
 class System;
 } // namespace Core
 
@@ -242,9 +239,7 @@ public:
     explicit ThreadManager(Tegra::GPU & gpu_, bool is_async_);
     ~ThreadManager();
 
-    /// Creates and starts the GPU thread.
-    void StartThread(VideoCore::RendererBase& renderer, Core::Frontend::GraphicsContext& context,
-                     Tegra::Control::Scheduler& scheduler);
+    void StartThread(VideoCore::RendererBase& renderer, Tegra::Control::Scheduler& scheduler);
 
     /// Stops and joins the GPU thread, if it was started.
     void StopThread();

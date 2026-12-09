@@ -13,7 +13,6 @@
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/settings.h"
 #include "yuzu_common/thread.h"
-#include "frontend/graphics_context.h"
 #include "yuzu_video_core/control/scheduler.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/gpu.h"
@@ -391,14 +390,12 @@ static void ServiceWaits(SynchState& state, VideoCore::RasterizerInterface* rast
 
 /// GPU thread with a decode thread: runs the queued work
 static void RunDrawThread(std::stop_token stop_token, Tegra::GPU& gpu,
-                          VideoCore::RendererBase& renderer,
-                          Core::Frontend::GraphicsContext& context, SynchState& state) {
+                          VideoCore::RendererBase& renderer, SynchState& state) {
     Common::SetCurrentThreadName("GPU");
     Common::SetCurrentThreadPriority(Common::ThreadPriority::Critical);
     gpu.RegisterHostThread();
     VideoCore::gpu_thread_role = VideoCore::GpuThreadRole::Draw;
 
-    Core::Frontend::GraphicsContext::Scoped current_context = context.Acquire();
     VideoCore::RasterizerInterface* const rasterizer = renderer.ReadRasterizer();
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
     GpuAdpfTracker adpf{gpu, state};
@@ -492,14 +489,13 @@ static void RunDecodeThread(std::stop_token stop_token, Tegra::GPU& gpu,
 }
 
 /// Runs the GPU thread
-static void RunThread(std::stop_token stop_token, Tegra::GPU & gpu, VideoCore::RendererBase & renderer, Core::Frontend::GraphicsContext & context, Tegra::Control::Scheduler & scheduler, SynchState & state)
+static void RunThread(std::stop_token stop_token, Tegra::GPU & gpu, VideoCore::RendererBase & renderer, Tegra::Control::Scheduler & scheduler, SynchState & state)
 {
     Common::SetCurrentThreadName("GPU");
     Common::SetCurrentThreadPriority(Common::ThreadPriority::Critical);
     gpu.RegisterHostThread();
     VideoCore::gpu_thread_role = VideoCore::GpuThreadRole::Draw;
 
-    Core::Frontend::GraphicsContext::Scoped current_context = context.Acquire();
     VideoCore::RasterizerInterface* const rasterizer = renderer.ReadRasterizer();
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
     GpuAdpfTracker adpf{gpu, state};
@@ -591,7 +587,7 @@ ThreadManager::ThreadManager(Tegra::GPU & gpu_, bool is_async_) :
 
 ThreadManager::~ThreadManager() = default;
 
-void ThreadManager::StartThread(VideoCore::RendererBase & renderer, Core::Frontend::GraphicsContext & context, Tegra::Control::Scheduler & scheduler)
+void ThreadManager::StartThread(VideoCore::RendererBase & renderer, Tegra::Control::Scheduler & scheduler)
 {
     {
         std::scoped_lock lk{state->write_lock};
@@ -607,11 +603,11 @@ void ThreadManager::StartThread(VideoCore::RendererBase & renderer, Core::Fronte
     if (is_async && Settings::IsGpuThreadSplit())
     {
         state->back.threaded = true;
-        thread = std::jthread(RunDrawThread, std::ref(gpu), std::ref(renderer), std::ref(context), std::ref(*state));
+        thread = std::jthread(RunDrawThread, std::ref(gpu), std::ref(renderer), std::ref(*state));
         decode_thread = std::jthread(RunDecodeThread, std::ref(gpu), rasterizer, std::ref(scheduler), std::ref(*state));
         return;
     }
-    thread = std::jthread(RunThread, std::ref(gpu), std::ref(renderer), std::ref(context), std::ref(scheduler), std::ref(*state));
+    thread = std::jthread(RunThread, std::ref(gpu), std::ref(renderer), std::ref(scheduler), std::ref(*state));
 }
 
 Tegra::ExecutionLock ThreadManager::LockExecution()

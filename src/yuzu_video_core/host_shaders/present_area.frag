@@ -10,12 +10,7 @@
 layout(location = 0) in vec2 frag_tex_coord;
 layout(location = 0) out vec4 color;
 layout(binding = 0) uniform sampler2D color_texture;
-#ifdef VULKAN
 layout(push_constant) uniform AreaConstants { layout(offset = 80) vec4 area; uint paired_grid; };
-#else
-layout(location = 0) uniform vec4 area;
-layout(location = 1) uniform uint paired_grid;
-#endif
 // area.xy: positive source footprint; area.zw: reciprocal texture size.
 
 // Return the weighted sampling position (in source texels) and combined area

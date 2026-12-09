@@ -12,17 +12,8 @@ const vec2 vertices[3] =
 
 layout (location = 0) out vec4 posPos;
 
-#ifdef VULKAN
-
 #define BINDING_COLOR_TEXTURE 0
 #define VERTEX_ID gl_VertexIndex
-
-#else // ^^^ Vulkan ^^^ // vvv OpenGL vvv
-
-#define BINDING_COLOR_TEXTURE 0
-#define VERTEX_ID gl_VertexID
-
-#endif
 
 layout (binding = BINDING_COLOR_TEXTURE) uniform sampler2D input_texture;
 

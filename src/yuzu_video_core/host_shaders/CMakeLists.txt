@@ -13,6 +13,9 @@ set(GLSL_INCLUDES
     fidelityfx_fsr.frag
     present_rcas.frag
     present_easu.frag
+    present_cas.frag
+    present_scaleforce.frag
+    smaa.glsl
     ${FIDELITYFX_FILES}
 )
 
@@ -26,8 +29,6 @@ set(SHADER_FILES
     blit_color_msaa_uint.frag
     blit_depth_msaa.frag
     blit_depth_stencil_msaa.frag
-    block_linear_unswizzle_2d.comp
-    block_linear_unswizzle_3d.comp
     convert_abgr8_to_d24s8.frag
     convert_abgr8_to_d24s8_depth.frag
     convert_abgr8_to_s8d24.frag
@@ -50,18 +51,6 @@ set(SHADER_FILES
     full_screen_triangle.vert
     fxaa.frag
     fxaa.vert
-    opengl_convert_s8d24.comp
-    opengl_copy_bc4.comp
-    opengl_fidelityfx_fsr.frag
-    opengl_fidelityfx_fsr_easu.frag
-    opengl_fidelityfx_fsr_rcas.frag
-    opengl_lmem_warmup.comp
-    opengl_present.frag
-    opengl_present_cas.frag
-    opengl_present.vert
-    opengl_present_scaleforce.frag
-    opengl_smaa.glsl
-    pitch_unswizzle.comp
     present_area.frag
     present_bicubic.frag
     present_catmull_rom.frag
@@ -129,9 +118,6 @@ set(SHADER_INCLUDE ${CMAKE_CURRENT_BINARY_DIR}/include)
 set(SHADER_DIR ${SHADER_INCLUDE}/yuzu_video_core/host_shaders)
 set(HOST_SHADERS_INCLUDE ${SHADER_INCLUDE} PARENT_SCOPE)
 
-set(INPUT_FILE ${CMAKE_CURRENT_SOURCE_DIR}/source_shader.h.in)
-set(HEADER_GENERATOR ${CMAKE_CURRENT_SOURCE_DIR}/StringShaderHeader.cmake)
-
 # Check if `--quiet` is available on host's glslangValidator version
 # glslangValidator prints to STDERR iff an unrecognized flag is passed to it
 execute_process(
@@ -152,31 +138,15 @@ endif()
 foreach(FILENAME IN ITEMS ${SHADER_FILES})
     string(REPLACE "." "_" SHADER_NAME ${FILENAME})
     set(SOURCE_FILE ${CMAKE_CURRENT_SOURCE_DIR}/${FILENAME})
-    # Skip generating source headers on Vulkan exclusive files
-    if (NOT ${FILENAME} MATCHES "vulkan.*")
-        set(SOURCE_HEADER_FILE ${SHADER_DIR}/${SHADER_NAME}.h)
-        add_custom_command(
-            OUTPUT
-                ${SOURCE_HEADER_FILE}
-            COMMAND
-                ${CMAKE_COMMAND} -P ${HEADER_GENERATOR} ${SOURCE_FILE} ${SOURCE_HEADER_FILE} ${INPUT_FILE}
-            MAIN_DEPENDENCY
-                ${SOURCE_FILE}
-            DEPENDS
-                ${INPUT_FILE}
-                # HEADER_GENERATOR should be included here but msbuild seems to assume it's always modified
-        )
-        set(SHADER_HEADERS ${SHADER_HEADERS} ${SOURCE_HEADER_FILE})
-    endif()
     set(SPIRV_INCLUDE_DEPENDENCIES)
     if(FILENAME MATCHES "^vulkan_present_cas")
-        set(SPIRV_INCLUDE_DEPENDENCIES opengl_present_cas.frag catmull_rom.glsl)
+        set(SPIRV_INCLUDE_DEPENDENCIES present_cas.frag catmull_rom.glsl)
     elseif(FILENAME STREQUAL "present_catmull_rom.frag")
         set(SPIRV_INCLUDE_DEPENDENCIES catmull_rom.glsl)
     elseif(FILENAME MATCHES "^smaa_")
-        set(SPIRV_INCLUDE_DEPENDENCIES opengl_smaa.glsl)
+        set(SPIRV_INCLUDE_DEPENDENCIES smaa.glsl)
     elseif(FILENAME MATCHES "^vulkan_present_scaleforce_")
-        set(SPIRV_INCLUDE_DEPENDENCIES opengl_present_scaleforce.frag)
+        set(SPIRV_INCLUDE_DEPENDENCIES present_scaleforce.frag)
     elseif(FILENAME MATCHES "^vulkan_present_easu_")
         set(SPIRV_INCLUDE_DEPENDENCIES present_easu.frag ${FIDELITYFX_FILES})
     elseif(FILENAME MATCHES "^vulkan_present_rcas_")
@@ -184,22 +154,19 @@ foreach(FILENAME IN ITEMS ${SHADER_FILES})
     elseif(FILENAME MATCHES "^vulkan_fidelityfx_fsr_(easu|rcas)_")
         set(SPIRV_INCLUDE_DEPENDENCIES fidelityfx_fsr.frag ${FIDELITYFX_FILES})
     endif()
-    # Skip compiling to SPIR-V OpenGL exclusive files
-    if (NOT ${FILENAME} MATCHES "opengl.*")
-        string(TOUPPER ${SHADER_NAME}_SPV SPIRV_VARIABLE_NAME)
-        set(SPIRV_HEADER_FILE ${SHADER_DIR}/${SHADER_NAME}_spv.h)
-        add_custom_command(
-            OUTPUT
-                ${SPIRV_HEADER_FILE}
-            COMMAND
-                ${GLSLANGVALIDATOR} -V ${QUIET_FLAG} -I"${FIDELITYFX_INCLUDE_DIR}" ${GLSL_FLAGS} --variable-name ${SPIRV_VARIABLE_NAME} -o ${SPIRV_HEADER_FILE} ${SOURCE_FILE} --target-env ${SPIR_V_VERSION}
-            MAIN_DEPENDENCY
-                ${SOURCE_FILE}
-            DEPENDS
-                ${SPIRV_INCLUDE_DEPENDENCIES}
-        )
-        set(SHADER_HEADERS ${SHADER_HEADERS} ${SPIRV_HEADER_FILE})
-    endif()
+    string(TOUPPER ${SHADER_NAME}_SPV SPIRV_VARIABLE_NAME)
+    set(SPIRV_HEADER_FILE ${SHADER_DIR}/${SHADER_NAME}_spv.h)
+    add_custom_command(
+        OUTPUT
+            ${SPIRV_HEADER_FILE}
+        COMMAND
+            ${GLSLANGVALIDATOR} -V ${QUIET_FLAG} -I"${FIDELITYFX_INCLUDE_DIR}" ${GLSL_FLAGS} --variable-name ${SPIRV_VARIABLE_NAME} -o ${SPIRV_HEADER_FILE} ${SOURCE_FILE} --target-env ${SPIR_V_VERSION}
+        MAIN_DEPENDENCY
+            ${SOURCE_FILE}
+        DEPENDS
+            ${SPIRV_INCLUDE_DEPENDENCIES}
+    )
+    set(SHADER_HEADERS ${SHADER_HEADERS} ${SPIRV_HEADER_FILE})
 endforeach()
 
 # High is a preset of the same source used by Ultra. Generate both even when
@@ -218,28 +185,9 @@ foreach(_stage IN ITEMS edge_detection blending_weight_calculation neighborhood_
             COMMAND ${GLSLANGVALIDATOR} -V ${QUIET_FLAG} "-I${CMAKE_CURRENT_SOURCE_DIR}" ${GLSL_FLAGS}
                 --variable-name "${_high_symbol}" -o "${_high_header}" "${_high_source}"
                 --target-env ${SPIR_V_VERSION}
-            DEPENDS "${_high_source}" "${CMAKE_CURRENT_SOURCE_DIR}/opengl_smaa.glsl" VERBATIM)
+            DEPENDS "${_high_source}" "${CMAKE_CURRENT_SOURCE_DIR}/smaa.glsl" VERBATIM)
         list(APPEND SHADER_HEADERS "${_high_header}")
     endforeach()
-endforeach()
-
-foreach(FILEPATH IN ITEMS ${FIDELITYFX_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/catmull_rom.glsl)
-    get_filename_component(FILENAME ${FILEPATH} NAME)
-    string(REPLACE "." "_" HEADER_NAME ${FILENAME})
-    set(SOURCE_FILE ${FILEPATH})
-    set(SOURCE_HEADER_FILE ${SHADER_DIR}/${HEADER_NAME}.h)
-    add_custom_command(
-        OUTPUT
-            ${SOURCE_HEADER_FILE}
-        COMMAND
-            ${CMAKE_COMMAND} -P ${HEADER_GENERATOR} ${SOURCE_FILE} ${SOURCE_HEADER_FILE} ${INPUT_FILE}
-        MAIN_DEPENDENCY
-            ${SOURCE_FILE}
-        DEPENDS
-            ${INPUT_FILE}
-            # HEADER_GENERATOR should be included here but msbuild seems to assume it's always modified
-    )
-    set(SHADER_HEADERS ${SHADER_HEADERS} ${SOURCE_HEADER_FILE})
 endforeach()
 
 set(SHADER_SOURCES ${SHADER_FILES})

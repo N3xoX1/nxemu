@@ -1554,7 +1554,7 @@ void GraphicsPipeline::BindTextureBuffers(size_t stage,
             ImageView& image_view{texture_cache.GetImageView(views_it->id)};
             buffer_cache.BindGraphicsTextureBuffer(stage, index, image_view.GpuAddr(),
                                                    image_view.BufferSize(), image_view.format,
-                                                   is_written, is_image);
+                                                   is_written);
             ++index;
             ++views_it;
         }
@@ -2013,7 +2013,7 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
                 ImageView& image_view{texture_cache.GetImageView(texture_buffer_it->id)};
                 buffer_cache.BindGraphicsTextureBuffer(stage, index, image_view.GpuAddr(),
                                                        image_view.BufferSize(), image_view.format,
-                                                       is_written, is_image);
+                                                       is_written);
                 ++index;
                 ++texture_buffer_it;
             }

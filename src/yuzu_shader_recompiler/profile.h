@@ -46,13 +46,6 @@ struct Profile {
     bool support_derivative_control{};
     bool support_geometry_shader_passthrough{};
     bool support_native_ndc{};
-    bool support_gl_nv_gpu_shader_5{};
-    bool support_gl_amd_gpu_shader_half_float{};
-    bool support_gl_texture_shadow_lod{};
-    bool support_gl_warp_intrinsics{};
-    bool support_gl_variable_aoffi{};
-    bool support_gl_sparse_textures{};
-    bool support_gl_derivative_control{};
     bool support_scaled_attributes{};
     bool support_multi_viewport{};
     bool support_geometry_streams{};
@@ -82,14 +75,6 @@ struct Profile {
     bool has_broken_signed_operations{};
     /// Float controls break when fp16 is enabled
     bool has_broken_fp16_float_controls{};
-    /// Dynamic vec4 indexing is broken on some OpenGL drivers
-    bool has_gl_component_indexing_bug{};
-    /// The precise type qualifier is broken in the fragment stage of some drivers
-    bool has_gl_precise_bug{};
-    /// Some drivers do not properly support floatBitsToUint when used on cbufs
-    bool has_gl_cbuf_ftou_bug{};
-    /// Some drivers poorly optimize boolean variable references
-    bool has_gl_bool_ref_bug{};
     /// NoContraction makes fragment and compute shaders much slower to build
     bool has_slow_fragment_no_contraction{};
     /// Large global-memory dispatch helpers make Metal register allocation pathological when inlined.
@@ -101,8 +86,6 @@ struct Profile {
     /// Some Qualcomm drivers miscompile SPIR-V's subgroup shuffle with a nonuniform lane index.
     bool has_broken_spirv_subgroup_shuffle{};
     u32 max_subgroup_size{};
-
-    u32 gl_max_compute_smem_size{};
 
     /// Maxwell and earlier nVidia architectures have broken robust support
     bool has_broken_robust{};

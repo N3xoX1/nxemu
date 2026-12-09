@@ -18,7 +18,6 @@
 #include <utility>
 
 #include "frontend/emu_window.h"
-#include "frontend/graphics_context.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/nvdata.h"
 #include "yuzu_common/polyfill_thread.h"
@@ -378,12 +377,9 @@ struct GPU::Impl :
 #endif
     }
 
-    /// Performs any additional setup necessary in order to begin GPU emulation.
-    /// This can be used to launch any necessary threads and register any necessary
-    /// core timing events.
     void Start()
     {
-        gpu_thread.StartThread(*renderer, renderer->Context(), *scheduler);
+        gpu_thread.StartThread(*renderer, *scheduler);
     }
 
     void NotifyShutdown()
@@ -407,22 +403,6 @@ struct GPU::Impl :
     [[nodiscard]] bool IsPoweredOn() const
     {
         return m_modules.OperatingSystem().IsPoweredOn();
-    }
-
-    /// Obtain the CPU Context
-    void ObtainContext()
-    {
-        if (!cpu_context)
-        {
-            cpu_context = renderer->GetRenderWindow().CreateSharedContext();
-        }
-        cpu_context->MakeCurrent();
-    }
-
-    /// Release the CPU Context
-    void ReleaseContext()
-    {
-        cpu_context->DoneCurrent();
     }
 
     /// Push GPU command entries to be processed
@@ -754,15 +734,13 @@ struct GPU::Impl :
     const bool is_async;
     std::optional<bool> signal_fences_at_decode;
 
-    std::unique_ptr<Core::Frontend::GraphicsContext> cpu_context;
-
     std::unique_ptr<Tegra::Control::Scheduler> scheduler;
     std::unordered_map<s32, std::shared_ptr<Tegra::Control::ChannelState>> channels;
     Tegra::Control::ChannelState * current_channel;
     s32 bound_channel{-1};
 
-    // Destroy the renderer before channels, scheduler, and cpu_context so
-    // shutdown flushes and cache destructors never dereference destroyed engines.
+    // Destroy the renderer before channels and scheduler: its shutdown flushes and cache
+    // destructors still use their engines.
     std::unique_ptr<VideoCore::RendererBase> renderer;
     VideoCore::RasterizerInterface * rasterizer = nullptr;
 
@@ -773,7 +751,7 @@ struct GPU::Impl :
     std::function<void(std::chrono::nanoseconds)> frame_complete_hook;
 #endif
 
-    // Join the worker before destroying its scheduler, context, or pending requests.
+    // Join the worker before destroying its scheduler, renderer, or pending requests.
     VideoCommon::GPUThread::ThreadManager gpu_thread;
 };
 
@@ -989,16 +967,6 @@ void GPU::NotifyShutdown()
 bool GPU::IsPoweredOn() const
 {
     return impl->IsPoweredOn();
-}
-
-void GPU::ObtainContext()
-{
-    impl->ObtainContext();
-}
-
-void GPU::ReleaseContext()
-{
-    impl->ReleaseContext();
 }
 
 ExecutionLock GPU::LockExecution() {

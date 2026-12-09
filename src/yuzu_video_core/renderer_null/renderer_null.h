@@ -13,8 +13,7 @@ namespace Null {
 
 class RendererNull final : public VideoCore::RendererBase {
 public:
-    explicit RendererNull(Core::Frontend::EmuWindow& emu_window, Tegra::GPU& gpu,
-                          std::unique_ptr<Core::Frontend::GraphicsContext> context);
+    explicit RendererNull(Core::Frontend::EmuWindow& emu_window, Tegra::GPU& gpu);
     ~RendererNull() override;
 
     void Composite(std::span<const Tegra::FramebufferConfig> framebuffer) override;

@@ -82,7 +82,7 @@ void Check(unsigned scenario, u32 bank_id, u32 base, float global_scale,
            float draw_scale, bool disabled)
 {
     videoSettings.renderer_backend =
-        scenario == 8 ? RendererBackend::OpenGL : RendererBackend::Vulkan;
+        scenario == 8 ? RendererBackend::Metal : RendererBackend::Vulkan;
     sampled_images_scaled = scenario != 9;
     videoSettings.resolution_info.up_factor = global_scale;
     videoSettings.resolution_info.down_factor = 1.0f / global_scale;
