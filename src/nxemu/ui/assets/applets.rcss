@@ -857,3 +857,162 @@
        (the button's em is its font size, 28 pixels). */
     margin: -0.18em;
 }
+
+/* Mii applet without firmware
+   Laid out like the console's Mii screens (1280x720): title over a rule at y 86, footer from y 646,
+   a blue button framed in mint when focused. */
+
+#mii-layer
+{
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 10;
+}
+
+#mii-layer.shown
+{
+    display: block;
+}
+
+#mii-screen
+{
+    display: none;
+    font-size: 1px;
+    position: absolute;
+    overflow: hidden;
+    font-family: LatoLatin;
+    decorator: vertical-gradient(var(--mii-bg-top) var(--mii-bg-bottom));
+    color: var(--mii-text);
+}
+
+#mii-screen.shown
+{
+    display: block;
+}
+
+#mii-title
+{
+    position: absolute;
+    left: 5.4688%;
+    width: 89%;
+    top: 0;
+    height: 11.9444%;
+    font-size: 28em;
+    line-height: 3.07em;
+    white-space: nowrap;
+    color: var(--mii-text);
+}
+
+#mii-rule
+{
+    position: absolute;
+    left: 30em;
+    top: 86em;
+    width: 1220em;
+    height: 2em;
+    background-color: var(--mii-rule);
+}
+
+#mii-body
+{
+    position: absolute;
+    left: 0;
+    top: 88em;
+    width: 1280em;
+    height: 558em;
+    overflow-y: auto;
+}
+
+#mii-legend
+{
+    position: absolute;
+    left: 0;
+    top: 646em;
+    width: 1280em;
+    height: 74em;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0 61em 0 68em;
+    background-color: var(--mii-footer);
+}
+
+#mii-legend .osk-legend-item span
+{
+    color: var(--mii-text);
+}
+
+#mii-legend .osk-legend-item .osk-badge
+{
+    image-color: var(--mii-text);
+}
+
+#mii-legend .osk-controller
+{
+    image-color: var(--mii-text);
+}
+
+.mii-message
+{
+    position: absolute;
+    left: 140em;
+    top: 70em;
+    width: 1000em;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.mii-message-title
+{
+    font-size: 30em;
+    text-align: center;
+    color: var(--mii-text);
+}
+
+.mii-message-text
+{
+    margin: 26em 0 60em 0;
+    font-size: 22em;
+    line-height: 1.4em;
+    text-align: center;
+    color: var(--mii-muted);
+}
+
+.mii-button
+{
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 340em;
+    height: 67em;
+    border: 5em transparent;
+    border-radius: 4em;
+    background-color: var(--mii-blue);
+    cursor: pointer;
+}
+
+.mii-button span
+{
+    font-size: 24em;
+    color: #ffffff;
+}
+
+.mii-button.selected
+{
+    border-color: var(--mii-focus);
+    box-shadow: 0 0 0 2em var(--mii-focus)66, 0 0 0 4em var(--mii-focus)22;
+    animation: 0.8s cubic-in-out infinite alternate mii-pulse;
+}
+
+@keyframes mii-pulse
+{
+    from { border-color: var(--mii-focus); }
+    to { border-color: var(--mii-focus-dim); }
+}

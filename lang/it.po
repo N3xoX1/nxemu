@@ -4807,3 +4807,15 @@ msgstr "Maiusc"
 #: src/nxemu/ui/views/software_keyboard.cpp
 msgid "Enter"
 msgstr "Invio"
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "Mii"
+msgstr "Mii"
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "A firmware is required to create or edit Miis."
+msgstr "Per creare o modificare i Mii è necessario un firmware."
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "To create or edit Miis, install the console's firmware, then choose Real applet for Mii Edit in the Advanced settings. Continuing leaves your Miis as they are, or adds a random Mii with your profile name when the game asks for a new one."
+msgstr "Per creare o modificare i Mii, installa il firmware della console, poi scegli Applet reale per Editor Mii nelle impostazioni Avanzate. Continuando, i tuoi Mii restano invariati, oppure viene aggiunto un Mii casuale con il nome del tuo profilo quando il gioco ne chiede uno nuovo."

@@ -360,7 +360,7 @@ MainWindow::~MainWindow()
     if(m_shaderProfileDialog)m_shaderProfileDialog->CancelAndWait();
     SettingsStore::GetInstance().UnregisterCallback(NXUISetting::EnableDiscordPresence, DiscordSettingChanged, this);
     m_session.SetListener(nullptr);
-    m_session.SetSoftwareKeyboard(nullptr);
+    m_session.SetAppletHosts(nullptr, nullptr);
     SaveIconSize();
     m_window.DetachVideo();
 }
@@ -418,10 +418,11 @@ bool MainWindow::Create()
             return m_window.Renderer().AddPixelImage(std::move(pixels), width, height, kBlurRadius);
         },
         [this](const std::string & source) { m_window.Renderer().RemoveMemoryImage(source); });
-    // Without a window nobody can answer it: the core's own keyboard replies by itself.
+    m_miiEditor = std::make_unique<MiiEditor>(m_document->GetElementById("mii-layer"));
+    // Without a window nobody can answer them: the core's own applets reply by themselves.
     if (!m_launchOptions.headless)
     {
-        m_session.SetSoftwareKeyboard(m_softwareKeyboard.get());
+        m_session.SetAppletHosts(m_softwareKeyboard.get(), m_miiEditor.get());
     }
     m_detailsPanel = std::make_unique<GameDetailsPanel>(m_document->GetElementById("games-details"), [this](size_t index) {
         Post(static_cast<Action>(static_cast<int>(Action::AddOnFirst) + static_cast<int>(index)));
@@ -535,8 +536,9 @@ void MainWindow::HandleEvent(const SDL_Event & event)
             return;
         }
     }
-    // While the keyboard is shown it takes the keys and passes them on to the emulated controller itself.
-    if (!DialogOpen() && m_softwareKeyboard->HandleEvent(event, m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules().OperatingSystem() : nullptr))
+    // While an applet is shown it takes the keys; the keyboard passes them on to the emulated controller itself.
+    if (!DialogOpen() && (m_softwareKeyboard->HandleEvent(event, m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules().OperatingSystem() : nullptr) ||
+                          m_miiEditor->HandleEvent(event)))
     {
         return;
     }
@@ -608,7 +610,11 @@ void MainWindow::Update()
         m_detailsReload = false;
         RequestSelectedDetails();
     }
-    m_softwareKeyboard->Update(m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules().OperatingSystem() : nullptr);
+    {
+        IOperatingSystem * os = m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules().OperatingSystem() : nullptr;
+        m_softwareKeyboard->Update(os);
+        m_miiEditor->Update(os);
+    }
     m_aboutDialog->Update();
     m_firmwareDialog->Update();
     m_shaderImportDialog->Update();
@@ -804,6 +810,7 @@ void MainWindow::OnModulesReleasing()
     m_controllerDialog->Abandon();
     m_profilesDialog->Abandon();
     m_softwareKeyboard->Abandon();
+    m_miiEditor->Abandon();
     m_window.DetachVideo();
 }
 

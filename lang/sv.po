@@ -5186,3 +5186,15 @@ msgstr "Skift"
 #: src/nxemu/ui/views/software_keyboard.cpp
 msgid "Enter"
 msgstr "Ange"
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "Mii"
+msgstr "Mii"
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "A firmware is required to create or edit Miis."
+msgstr "En firmware krävs för att skapa eller redigera Mii-figurer."
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "To create or edit Miis, install the console's firmware, then choose Real applet for Mii Edit in the Advanced settings. Continuing leaves your Miis as they are, or adds a random Mii with your profile name when the game asks for a new one."
+msgstr "För att skapa eller redigera Mii-figurer installerar du konsolens firmware och väljer sedan Riktig applet för Mii-redigerare under Avancerat i inställningarna. Om du fortsätter förblir dina Mii-figurer oförändrade, eller så läggs en slumpmässig Mii med ditt profilnamn till när spelet ber om en ny."

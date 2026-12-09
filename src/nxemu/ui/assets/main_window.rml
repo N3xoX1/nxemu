@@ -178,6 +178,7 @@
         <div class="pause-title">Paused</div>
       </div>
       <div id="performance" />
+      <div id="mii-layer" />
       <div id="swkbd-layer" />
     </div>
     <div id="status-bar">
