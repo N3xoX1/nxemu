@@ -43,8 +43,6 @@ bool ProducesText(const SDL_KeyboardEvent & event)
 
 // The firmware draws its keyboard on the console's 1280x720 screen; every length below is in those pixels, which the
 // screen's em is set to. Key positions are relative to the keyboard panel, the lower 400 pixels.
-constexpr float kScreenWidth = 1280.0f;
-constexpr float kScreenHeight = 720.0f;
 
 // Character pages: eleven key columns 96 pixels apart, then a wider one for backspace, return and OK. Each cell is a
 // key cap and half the 4 pixel gap around it.
@@ -377,7 +375,7 @@ SoftwareKeyboard::SoftwareKeyboard(Rml::Element * host) :
 SoftwareKeyboard::~SoftwareKeyboard()
 {
     // What holds the background may already be gone; its images go with it.
-    m_releaseBackdrop = nullptr;
+    m_backdropImage.Forget();
     Abandon();
 }
 
@@ -643,18 +641,14 @@ void SoftwareKeyboard::Show(Owner owner)
         m_row = 0;
         m_column = 0;
     }
-    if (owner == Owner::Normal && m_backdropSource.empty() && m_captureBackdrop && m_backdrop != nullptr)
+    if (owner == Owner::Normal)
     {
         // As on the console, the full keyboard covers the game's last picture, blurred and still.
-        m_backdropSource = m_captureBackdrop();
-        if (!m_backdropSource.empty())
-        {
-            m_backdrop->SetAttribute("src", m_backdropSource);
-        }
+        m_backdropImage.Show(m_backdrop);
     }
-    if (m_backdrop != nullptr)
+    else
     {
-        m_backdrop->SetClass("shown", owner == Owner::Normal && !m_backdropSource.empty());
+        m_backdropImage.Hide(m_backdrop);
     }
     m_owner = owner;
     m_visible = true;
@@ -672,26 +666,7 @@ void SoftwareKeyboard::Show(Owner owner)
 
 void SoftwareKeyboard::SetBackdrop(std::function<std::string()> capture, std::function<void(const std::string &)> release)
 {
-    m_captureBackdrop = std::move(capture);
-    m_releaseBackdrop = std::move(release);
-}
-
-void SoftwareKeyboard::ReleaseBackdrop()
-{
-    if (m_backdropSource.empty())
-    {
-        return;
-    }
-    if (m_backdrop != nullptr)
-    {
-        m_backdrop->SetClass("shown", false);
-        m_backdrop->RemoveAttribute("src");
-    }
-    if (m_releaseBackdrop)
-    {
-        m_releaseBackdrop(m_backdropSource);
-    }
-    m_backdropSource.clear();
+    m_backdropImage.SetSource(std::move(capture), std::move(release));
 }
 
 void SoftwareKeyboard::Hide()
@@ -713,7 +688,8 @@ void SoftwareKeyboard::Hide()
     m_controllerKeys.clear();
     m_dropText = false;
     m_hostShift = false;
-    ReleaseBackdrop();
+    m_backdropImage.Release(m_backdrop);
+    m_screenFit.Reset();
     if (m_screen != nullptr)
     {
         m_screen->SetClass("shown", false);
@@ -745,7 +721,10 @@ void SoftwareKeyboard::Update(ISystemModules * modules)
         Abandon();
         return;
     }
-    LayoutScreen();
+    if (m_screen != nullptr)
+    {
+        m_screen->SetClass("shown", m_screenFit.Fit(m_host, m_screen));
+    }
     const std::vector<AppletButton> pressed = m_input.Poll(*modules);
     if (!m_input.Held(AppletButton::B))
     {
@@ -773,7 +752,7 @@ void SoftwareKeyboard::BuildDocument()
     }
     m_host->SetInnerRML(
         "<div id=\"osk-screen\">"
-        "<img id=\"osk-backdrop\" />"
+        "<img id=\"osk-backdrop\" class=\"applet-backdrop\" />"
         "<div id=\"osk-top\">"
         "<div id=\"osk-header\" />"
         "<div id=\"osk-sub\" />"
@@ -789,7 +768,7 @@ void SoftwareKeyboard::BuildDocument()
         "<div id=\"osk-layouts\"><div id=\"osk-layouts-title\" /><div id=\"osk-layouts-rule\" />"
         "<div id=\"osk-layout-view\"><div id=\"osk-layout-list\" /><div id=\"osk-layout-scroll\" /></div>"
         "<div id=\"osk-layouts-rule-bottom\" /></div>"
-        "<div id=\"osk-dialog\"><div class=\"osk-dialog-box\"><div id=\"osk-dialog-text\" /><div id=\"osk-dialog-buttons\" /></div></div>"
+        "<div id=\"osk-dialog\"><div class=\"osk-dialog-box\"><div id=\"osk-dialog-text\" class=\"osk-dialog-text\" /><div id=\"osk-dialog-buttons\" class=\"osk-dialog-buttons\" /></div></div>"
         "</div>");
     m_screen = m_host->GetElementById("osk-screen");
     m_top = m_host->GetElementById("osk-top");
@@ -1109,35 +1088,6 @@ void SoftwareKeyboard::BuildKeys()
     m_keysDirty = false;
 }
 
-void SoftwareKeyboard::LayoutScreen()
-{
-    if (m_screen == nullptr || m_host == nullptr)
-    {
-        return;
-    }
-    const Rml::Vector2f area = m_host->GetBox().GetSize(Rml::BoxArea::Border);
-    if (area.x <= 0.0f || area.y <= 0.0f || (area.x == m_layoutWidth && area.y == m_layoutHeight))
-    {
-        return;
-    }
-    m_layoutWidth = area.x;
-    m_layoutHeight = area.y;
-    // The game keeps the console's 16:9 picture inside the area; the keyboard covers that picture.
-    float width = area.x;
-    float height = width * kScreenHeight / kScreenWidth;
-    if (height > area.y)
-    {
-        height = area.y;
-        width = height * kScreenWidth / kScreenHeight;
-    }
-    m_screen->SetProperty(Rml::PropertyId::Left, Rml::Property(std::floor((area.x - width) / 2.0f), Rml::Unit::PX));
-    m_screen->SetProperty(Rml::PropertyId::Top, Rml::Property(std::floor((area.y - height) / 2.0f), Rml::Unit::PX));
-    m_screen->SetProperty(Rml::PropertyId::Width, Rml::Property(std::round(width), Rml::Unit::PX));
-    m_screen->SetProperty(Rml::PropertyId::Height, Rml::Property(std::round(height), Rml::Unit::PX));
-    // One em is one pixel of the console's screen.
-    m_screen->SetProperty(Rml::PropertyId::FontSize, Rml::Property(height / kScreenHeight, Rml::Unit::PX));
-}
-
 void SoftwareKeyboard::Render()
 {
     if (!m_visible || m_screen == nullptr)
@@ -1149,7 +1099,6 @@ void SoftwareKeyboard::Render()
         BuildKeys();
     }
     m_host->SetClass("shown", true);
-    m_screen->SetClass("shown", true);
     m_screen->SetClass("inline", m_owner == Owner::Inline);
     m_screen->SetClass("box", m_config.drawType == SwkbdTextDrawTypeHost::Box && m_owner != Owner::Inline);
     m_screen->SetClass("numpad", m_page == Page::NumberPad);

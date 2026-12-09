@@ -596,6 +596,7 @@ msgid "Data erase"
 msgstr "Gegevens wissen"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/applet_message.cpp
 msgid "Error"
 msgstr "Fout"
 
@@ -4819,3 +4820,20 @@ msgstr "Voor het maken of bewerken van Mii's is een firmware nodig."
 #: src/nxemu/ui/views/mii_editor.cpp
 msgid "To create or edit Miis, install the console's firmware, then choose Real applet for Mii Edit in the Advanced settings. Continuing leaves your Miis as they are, or adds a random Mii with your profile name when the game asks for a new one."
 msgstr "Installeer de firmware van de console en kies daarna Echte applet voor Mii-editor in de instellingen onder Geavanceerd om Mii's te maken of te bewerken. Als je doorgaat, blijven je Mii's ongewijzigd, of wordt er een willekeurige Mii met je profielnaam toegevoegd wanneer de game om een nieuwe vraagt."
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "An error has occurred."
+msgstr "Er is een fout opgetreden."
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "Error Code: %1"
+msgstr "Foutcode: %1"
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "Error occurred on %1"
+msgstr "Fout opgetreden op %1"
+
+#. TRANSLATORS: strftime format of the date and time an error occurred.
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "%m/%d/%Y %H:%M"
+msgstr "%d-%m-%Y %H:%M"

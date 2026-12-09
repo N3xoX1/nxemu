@@ -52,8 +52,8 @@
     100% { opacity: 0; }
 }
 
-/* The full keyboard's background: the game's last picture, blurred, under the text area's veil. */
-#osk-backdrop
+/* The background of the full keyboard and of the error applet: the game's last picture, blurred. */
+.applet-backdrop
 {
     display: none;
     position: absolute;
@@ -63,7 +63,7 @@
     height: 720em;
 }
 
-#osk-backdrop.shown
+.applet-backdrop.shown
 {
     display: block;
 }
@@ -814,7 +814,7 @@
     background-color: var(--osk-dialog);
 }
 
-#osk-dialog-text
+.osk-dialog-text
 {
     font-size: 28em;
     padding: 3.25em 1.5em;
@@ -822,7 +822,7 @@
     color: var(--osk-key-text);
 }
 
-#osk-dialog-buttons
+.osk-dialog-buttons
 {
     display: flex;
     flex-direction: row;
@@ -1015,4 +1015,265 @@
 {
     from { border-color: var(--mii-focus); }
     to { border-color: var(--mii-focus-dim); }
+}
+
+/* Error applet without firmware, measured on the console's (1280x720).
+   The page (an error with its time) has a title over a rule at y 86 and a footer under a rule at y 646, white
+   whatever the theme as on the console; the dialog reuses the software keyboard's dialog box and focus ring over
+   the game's blurred picture. */
+
+#msg-layer
+{
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 10;
+}
+
+#msg-layer.shown
+{
+    display: block;
+}
+
+#msg-screen
+{
+    display: none;
+    font-size: 1px;
+    position: absolute;
+    overflow: hidden;
+    font-family: NxSystem;
+    background-color: var(--err-page);
+    color: var(--err-page-text);
+}
+
+#msg-screen.shown
+{
+    display: block;
+}
+
+#msg-title
+{
+    position: absolute;
+    left: 5.4688%;
+    width: 89%;
+    top: 0;
+    height: 11.9444%;
+    font-size: 28em;
+    line-height: 3.07em;
+    white-space: nowrap;
+}
+
+#msg-rule,
+#msg-footer-rule
+{
+    position: absolute;
+    left: 30em;
+    top: 86em;
+    width: 1220em;
+    height: 2em;
+    background-color: var(--err-page-rule);
+}
+
+#msg-footer-rule
+{
+    top: 646em;
+}
+
+#msg-body
+{
+    position: absolute;
+    left: 0;
+    top: 88em;
+    width: 1280em;
+    height: 558em;
+    overflow-y: auto;
+}
+
+#msg-legend
+{
+    position: absolute;
+    left: 0;
+    top: 646em;
+    width: 1280em;
+    height: 74em;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 0 61em 0 68em;
+}
+
+#msg-legend .osk-legend-item span
+{
+    color: var(--err-page-text);
+}
+
+#msg-legend .osk-legend-item .osk-badge,
+#msg-legend .osk-controller
+{
+    image-color: var(--err-page-text);
+}
+
+#msg-screen.overlay
+{
+    background-color: #000000;
+}
+
+#msg-screen.overlay #msg-title,
+#msg-screen.overlay #msg-rule,
+#msg-screen.overlay #msg-footer-rule,
+#msg-screen.overlay #msg-legend
+{
+    display: none;
+}
+
+#msg-screen.overlay #msg-body
+{
+    top: 0;
+    height: 720em;
+    overflow: hidden;
+}
+
+.msg-error-page
+{
+    position: absolute;
+    left: 214em;
+    top: 22em;
+    width: 900em;
+}
+
+.msg-error-code
+{
+    font-size: 20em;
+    line-height: 1.6em;
+}
+
+.msg-error-message
+{
+    margin-top: 0.75em;
+    font-size: 28em;
+    line-height: 1.32em;
+}
+
+.msg-error-message + .msg-error-message
+{
+    margin-top: 0.6em;
+}
+
+/* Dark text on the white page, light text over the game's picture. */
+.msg-error-page .msg-error-code
+{
+    color: var(--err-page-muted);
+}
+
+.msg-error-page .msg-error-message
+{
+    font-size: 26em;
+    color: var(--err-page-text);
+}
+
+.msg-veil .msg-error-code
+{
+    color: var(--err-muted);
+}
+
+.msg-veil .msg-error-message
+{
+    color: var(--err-text);
+}
+
+.msg-veil
+{
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1280em;
+    height: 720em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--osk-dialog-veil);
+}
+
+/* The keyboard's box, dark: the code and the text at the top left, the buttons under a line. Hairlines are one
+   screen pixel at any size, as on the console. */
+.msg-error-box
+{
+    border: 1px var(--err-line);
+    background-color: var(--err-dialog);
+}
+
+.msg-error-box .osk-dialog-text
+{
+    font-size: 1em;
+    padding: 48em 60em 44em 58em;
+    text-align: left;
+}
+
+.msg-error-message.centered
+{
+    margin-top: 0.9em;
+    margin-bottom: 0.6em;
+    text-align: center;
+}
+
+/* Measured on the console: a lighter line 2 pixels thick over the buttons. */
+.msg-error-box .osk-dialog-buttons
+{
+    border-top: 2em var(--err-rule);
+}
+
+/* 70 pixels high with the ring, against the keyboard dialog's 77 (the button's em is 28 pixels). */
+.msg-veil .osk-dialog-button
+{
+    line-height: 2.2em;
+    color: var(--err-text);
+}
+
+.msg-veil .osk-dialog-button + .osk-dialog-button
+{
+    border-left: 1px var(--err-line);
+}
+
+.msg-veil .osk-dialog-button + .osk-dialog-button.selected
+{
+    border-left: 0.16em var(--osk-focus-border);
+}
+
+/* The ring grows the button by 0.18em on each side: the line grows as much so the label stays centred. */
+.msg-veil .osk-dialog-button.selected
+{
+    line-height: 2.56em;
+    background-color: var(--err-focus);
+}
+
+/* Details: the full-screen text over the picture, one OK button centred at the bottom. */
+.msg-details-text
+{
+    position: absolute;
+    left: 214em;
+    top: 92em;
+    width: 900em;
+}
+
+/* Positioned in console pixels: the button's own em is its 28 pixel font. */
+.msg-details-ok
+{
+    position: absolute;
+    left: 438em;
+    top: 604em;
+    width: 404em;
+    display: flex;
+    flex-direction: row;
+}
+
+/* The only button, always focused: 70 pixels high with the ring, and only a shade darker than the picture. */
+.msg-details-ok .osk-dialog-button.selected
+{
+    margin: 0;
+    line-height: 2.45em;
+    background-color: var(--err-shade);
 }

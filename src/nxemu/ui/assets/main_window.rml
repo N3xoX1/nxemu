@@ -179,6 +179,7 @@
       </div>
       <div id="performance" />
       <div id="mii-layer" />
+      <div id="msg-layer" />
       <div id="swkbd-layer" />
     </div>
     <div id="status-bar">

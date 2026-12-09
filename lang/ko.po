@@ -596,6 +596,7 @@ msgid "Data erase"
 msgstr "데이터 삭제"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/applet_message.cpp
 msgid "Error"
 msgstr "오류"
 
@@ -4802,3 +4803,20 @@ msgstr "Mii를 만들거나 편집하려면 펌웨어가 필요합니다."
 #: src/nxemu/ui/views/mii_editor.cpp
 msgid "To create or edit Miis, install the console's firmware, then choose Real applet for Mii Edit in the Advanced settings. Continuing leaves your Miis as they are, or adds a random Mii with your profile name when the game asks for a new one."
 msgstr "Mii를 만들거나 편집하려면 본체 펌웨어를 설치한 뒤 고급 설정에서 Mii 편집을 실제 애플릿으로 선택하세요. 계속하면 Mii는 그대로 유지되거나, 게임이 새 Mii를 요청할 때 프로필 이름을 가진 무작위 Mii가 추가됩니다."
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "An error has occurred."
+msgstr "오류가 발생했습니다."
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "Error Code: %1"
+msgstr "오류 코드: %1"
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "Error occurred on %1"
+msgstr "%1에 발생한 오류"
+
+#. TRANSLATORS: strftime format of the date and time an error occurred.
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "%m/%d/%Y %H:%M"
+msgstr "%Y. %m. %d. %H:%M"

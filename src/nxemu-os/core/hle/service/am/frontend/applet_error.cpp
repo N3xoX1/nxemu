@@ -8,8 +8,10 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/yuzu_assert.h"
+#include <algorithm>
 #include <array>
 #include <cstring>
+#include <string_view>
 
 namespace Service::AM::Frontend
 {
@@ -19,11 +21,12 @@ struct ErrorCode
     u32 error_category{};
     u32 error_number{};
 
+    // The category (2000 + module) is the low word, the number the high one.
     static constexpr ErrorCode FromU64(u64 error_code)
     {
         return {
-            .error_category{static_cast<u32>(error_code >> 32)},
-            .error_number{static_cast<u32>(error_code & 0xFFFFFFFF)},
+            .error_category{static_cast<u32>(error_code & 0xFFFFFFFF)},
+            .error_number{static_cast<u32>(error_code >> 32)},
         };
     }
 
@@ -33,11 +36,6 @@ struct ErrorCode
             .error_category{2000 + static_cast<u32>(result.GetModule())},
             .error_number{result.GetDescription()},
         };
-    }
-
-    constexpr Result ToResult() const
-    {
-        return Result{static_cast<ErrorModule>(error_category - 2000), error_number};
     }
 };
 static_assert(sizeof(ErrorCode) == 0x8, "ErrorCode has incorrect size.");
@@ -66,6 +64,16 @@ struct ShowErrorRecord
 };
 static_assert(sizeof(ShowErrorRecord) == 0x18, "ShowErrorRecord has incorrect size.");
 
+// A parental control error: the header, then a 32-bit result.
+struct ShowErrorPctl
+{
+    u8 mode;
+    bool jump;
+    INSERT_PADDING_BYTES_NOINIT(6);
+    u32 result;
+};
+static_assert(sizeof(ShowErrorPctl) == 0xC, "ShowErrorPctl has incorrect size.");
+
 struct SystemErrorArg
 {
     u8 mode;
@@ -93,6 +101,7 @@ static_assert(sizeof(ApplicationErrorArg) == 0x1014, "ApplicationErrorArg has in
 union Error::ErrorArguments
 {
     ShowError error;
+    ShowErrorPctl error_pctl;
     ShowErrorRecord error_record;
     SystemErrorArg system_error;
     ApplicationErrorArg application_error;
@@ -101,22 +110,27 @@ union Error::ErrorArguments
 
 namespace
 {
+// A short argument leaves the rest of the variable zeroed: the union starts zeroed.
 template <typename T>
 void CopyArgumentData(const std::vector<u8> & data, T & variable)
 {
-    ASSERT(data.size() >= sizeof(T));
-    std::memcpy(&variable, data.data(), sizeof(T));
+    if (data.size() < sizeof(T))
+    {
+        LOG_WARNING(Service_AM, "Error applet argument has {} bytes, {} expected", data.size(), sizeof(T));
+    }
+    std::memcpy(&variable, data.data(), (std::min)(data.size(), sizeof(T)));
 }
 
-Result Decode64BitError(u64 error)
+void CALL ErrorFinished(void * user_data)
 {
-    return ErrorCode::FromU64(error).ToResult();
+    static_cast<Error *>(user_data)->DisplayCompleted();
 }
 
 } // Anonymous namespace
 
-Error::Error(Core::System & system_, std::shared_ptr<Applet> applet_, LibraryAppletMode applet_mode_) :
-    FrontendApplet{system_, applet_, applet_mode_}
+Error::Error(Core::System & system_, std::shared_ptr<Applet> applet_, LibraryAppletMode applet_mode_, IErrorApplet & frontend_) :
+    FrontendApplet{system_, applet_, applet_mode_},
+    frontend{frontend_}
 {
 }
 
@@ -129,45 +143,52 @@ void Error::Initialize()
     complete = false;
 
     const std::shared_ptr<IStorage> storage = PopInData();
-    ASSERT(storage != nullptr);
-    const auto data = storage->GetData();
-
-    ASSERT(!data.empty());
+    if (storage == nullptr)
+    {
+        LOG_ERROR(Service_AM, "Error applet started without an argument");
+        mode = ErrorAppletMode::Invalid;
+        return;
+    }
+    const std::vector<u8> data = storage->GetData();
+    if (data.empty())
+    {
+        LOG_ERROR(Service_AM, "Error applet started with an empty argument");
+        mode = ErrorAppletMode::Invalid;
+        return;
+    }
     std::memcpy(&mode, data.data(), sizeof(ErrorAppletMode));
 
+    ErrorCode code{};
     switch (mode)
     {
     case ErrorAppletMode::ShowError:
         CopyArgumentData(data, args->error);
-        if (args->error.use_64bit_error_code)
-        {
-            error_code = Decode64BitError(args->error.error_code_64);
-        }
-        else
-        {
-            error_code = Result(args->error.error_code_32);
-        }
+        code = args->error.use_64bit_error_code ? ErrorCode::FromU64(args->error.error_code_64)
+                                                : ErrorCode::FromResult(Result(args->error.error_code_32));
         break;
     case ErrorAppletMode::ShowSystemError:
         CopyArgumentData(data, args->system_error);
-        error_code = Result(Decode64BitError(args->system_error.error_code_64));
+        code = ErrorCode::FromU64(args->system_error.error_code_64);
         break;
     case ErrorAppletMode::ShowApplicationError:
+        // A decimal number of the game's own, not a result: it shows alone.
         CopyArgumentData(data, args->application_error);
-        error_code = Result(args->application_error.error_code);
+        code = {.error_category = 0, .error_number = args->application_error.error_code};
         break;
     case ErrorAppletMode::ShowErrorPctl:
-        CopyArgumentData(data, args->error_record);
-        error_code = Decode64BitError(args->error_record.error_code_64);
+        CopyArgumentData(data, args->error_pctl);
+        code = ErrorCode::FromResult(Result(args->error_pctl.result));
         break;
     case ErrorAppletMode::ShowErrorRecord:
         CopyArgumentData(data, args->error_record);
-        error_code = Decode64BitError(args->error_record.error_code_64);
+        code = ErrorCode::FromU64(args->error_record.error_code_64);
         break;
     default:
         UNIMPLEMENTED_MSG("Unimplemented LibAppletError mode={:02X}!", mode);
         break;
     }
+    error_category = code.error_category;
+    error_number = code.error_number;
 }
 
 Result Error::GetStatus() const
@@ -187,51 +208,49 @@ void Error::Execute()
         return;
     }
 
-    const auto callback = [this] { DisplayCompleted(); };
-    const auto title_id = system.GetApplicationProcessProgramID();
-
     switch (mode)
     {
     case ErrorAppletMode::ShowError:
-        UNIMPLEMENTED();
+    case ErrorAppletMode::ShowErrorPctl:
+        frontend.ShowError(error_category, error_number, this, ErrorFinished);
         break;
     case ErrorAppletMode::ShowSystemError:
     case ErrorAppletMode::ShowApplicationError:
     {
-        const auto is_system = mode == ErrorAppletMode::ShowSystemError;
-        const auto & main_text =
-            is_system ? args->system_error.main_text : args->application_error.main_text;
-        const auto & detail_text =
-            is_system ? args->system_error.detail_text : args->application_error.detail_text;
-
-        const auto main_text_string =
-            Common::StringFromFixedZeroTerminatedBuffer(main_text.data(), main_text.size());
-        const auto detail_text_string =
-            Common::StringFromFixedZeroTerminatedBuffer(detail_text.data(), detail_text.size());
-
-        UNIMPLEMENTED();
+        const bool is_system = mode == ErrorAppletMode::ShowSystemError;
+        const std::array<char, 0x800> & main_text = is_system ? args->system_error.main_text : args->application_error.main_text;
+        const std::array<char, 0x800> & detail_text = is_system ? args->system_error.detail_text : args->application_error.detail_text;
+        // A text that fills its array has no NUL: the view is bounded by the array.
+        const std::string main_text_string =
+            Common::StringFromFixedZeroTerminatedBuffer(std::string_view(main_text.data(), main_text.size()), main_text.size());
+        const std::string detail_text_string =
+            Common::StringFromFixedZeroTerminatedBuffer(std::string_view(detail_text.data(), detail_text.size()), detail_text.size());
+        frontend.ShowCustomErrorText(error_category, error_number, main_text_string.c_str(), detail_text_string.c_str(), this, ErrorFinished);
         break;
     }
-    case ErrorAppletMode::ShowErrorPctl:
     case ErrorAppletMode::ShowErrorRecord:
-        UNIMPLEMENTED();
+        frontend.ShowErrorWithTimestamp(error_category, error_number, static_cast<int64_t>(args->error_record.posix_time), this, ErrorFinished);
         break;
     default:
-        UNIMPLEMENTED_MSG("Unimplemented LibAppletError mode={:02X}!", mode);
         DisplayCompleted();
     }
 }
 
 void Error::DisplayCompleted()
 {
+    if (complete)
+    {
+        return;
+    }
     complete = true;
-    PushOutData(std::make_shared<IStorage>(system, std::vector<u8>(0x1000)));
+    // The reply: version, then a status that is 0 on success.
+    PushOutData(std::make_shared<IStorage>(system, std::vector<u8>(2)));
     Exit();
 }
 
 Result Error::RequestExit()
 {
-    UNIMPLEMENTED();
+    frontend.Close();
     R_SUCCEED();
 }
 

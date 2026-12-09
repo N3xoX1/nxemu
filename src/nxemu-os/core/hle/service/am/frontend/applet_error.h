@@ -20,12 +20,14 @@ enum class ErrorAppletMode : u8 {
     ShowErrorPctl = 4,
     ShowErrorRecord = 5,
     ShowUpdateEula = 8,
+    // Not a guest mode: the argument was missing
+    Invalid = 0xFF,
 };
 
 class Error final : public FrontendApplet {
 public:
     explicit Error(Core::System& system_, std::shared_ptr<Applet> applet_,
-                   LibraryAppletMode applet_mode_);
+                   LibraryAppletMode applet_mode_, IErrorApplet& frontend_);
     ~Error() override;
 
     void Initialize() override;
@@ -35,13 +37,15 @@ public:
     void Execute() override;
     Result RequestExit() override;
 
+    // Called by the frontend, from its own thread, once its screen is closed.
     void DisplayCompleted();
 
 private:
     union ErrorArguments;
 
-
-    Result error_code = ResultSuccess;
+    IErrorApplet& frontend;
+    u32 error_category = 0;
+    u32 error_number = 0;
     ErrorAppletMode mode = ErrorAppletMode::ShowError;
     std::unique_ptr<ErrorArguments> args;
 

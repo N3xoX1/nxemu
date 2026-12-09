@@ -66,9 +66,11 @@ typedef void (CALL *SimpleFinishedFn)(void * user_data);
 nxinterface IErrorApplet
 {
     virtual void Close() = 0;
-    virtual void ShowError(uint32_t result_raw, void * user_data, SimpleFinishedFn finished) const = 0;
-    virtual void ShowErrorWithTimestamp(uint32_t result_raw, int64_t time_unix_seconds, void * user_data, SimpleFinishedFn finished) const = 0;
-    virtual void ShowCustomErrorText(uint32_t result_raw, const char * dialog_text_utf8, const char * fullscreen_text_utf8, void * user_data, SimpleFinishedFn finished) const = 0;
+    // The code shows as category-number (e.g. 2168-0002). Category 0 is an application error: the number shows alone, in
+    // decimal, and nothing shows when it is 0 too.
+    virtual void ShowError(uint32_t error_category, uint32_t error_number, void * user_data, SimpleFinishedFn finished) const = 0;
+    virtual void ShowErrorWithTimestamp(uint32_t error_category, uint32_t error_number, int64_t time_unix_seconds, void * user_data, SimpleFinishedFn finished) const = 0;
+    virtual void ShowCustomErrorText(uint32_t error_category, uint32_t error_number, const char * dialog_text_utf8, const char * fullscreen_text_utf8, void * user_data, SimpleFinishedFn finished) const = 0;
 };
 
 nxinterface IMiiEditApplet
