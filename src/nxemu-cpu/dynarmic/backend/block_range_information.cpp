@@ -44,7 +44,7 @@ void BlockRangeInformation<ProgramCounterType>::ErasePages(P first, P last, IR::
     const P last_page = last >> PageBits;
     for (P page = first >> PageBits;; ++page) {
         if (page != skip_page) {
-            if (const auto it = page_buckets.find(page); it != page_buckets.end()) {
+            if (const typename tsl::robin_map<P, std::vector<Range>>::iterator it = page_buckets.find(page); it != page_buckets.end()) {
                 std::vector<Range>& bucket = it.value();
                 std::erase_if(bucket, [&](const Range& entry) { return entry.location == location; });
                 if (bucket.empty()) {
@@ -63,7 +63,7 @@ tsl::robin_set<IR::LocationDescriptor> BlockRangeInformation<ProgramCounterType>
     tsl::robin_set<IR::LocationDescriptor> erase_locations;
     // Ranges found in one page that also sit in other pages
     std::vector<std::pair<Range, P>> spanning;
-    for (const auto& interval : ranges) {
+    for (const typename boost::icl::interval_set<P>::interval_type& interval : ranges) {
         if (boost::icl::is_empty(interval)) {
             continue;
         }
@@ -91,7 +91,7 @@ tsl::robin_set<IR::LocationDescriptor> BlockRangeInformation<ProgramCounterType>
         };
         if (last_page - first_page < page_buckets.size()) {
             for (P page = first_page;; ++page) {
-                if (const auto it = page_buckets.find(page); it != page_buckets.end()) {
+                if (const typename tsl::robin_map<P, std::vector<Range>>::iterator it = page_buckets.find(page); it != page_buckets.end()) {
                     scan_bucket(page, it.value());
                     if (it->second.empty()) {
                         page_buckets.erase(it);
@@ -103,7 +103,7 @@ tsl::robin_set<IR::LocationDescriptor> BlockRangeInformation<ProgramCounterType>
             }
         } else {
             // A range wider than the number of pages in use: walk the buckets instead
-            for (auto it = page_buckets.begin(); it != page_buckets.end();) {
+            for (typename tsl::robin_map<P, std::vector<Range>>::iterator it = page_buckets.begin(); it != page_buckets.end();) {
                 if (it->first >= first_page && it->first <= last_page) {
                     scan_bucket(it->first, it.value());
                 }

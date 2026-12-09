@@ -197,7 +197,7 @@ void CoreTiming::ScheduleEvent(std::chrono::nanoseconds ns_into_future,
         std::scoped_lock scope{basic_lock};
         const auto next_time{absolute_time ? ns_into_future : GetGlobalTimeNs() + ns_into_future};
 
-        auto h{event_queue.emplace(
+        heap_t::handle_type h{event_queue.emplace(
             Event{next_time.count(), event_fifo_id++, event_type, 0, event_type.get()})};
         (*h).handle = h;
     }
@@ -214,7 +214,7 @@ void CoreTiming::RescheduleEvent(std::chrono::nanoseconds ns_into_future,
             (absolute_time ? ns_into_future : GetGlobalTimeNs() + ns_into_future).count()};
         const EventType* const target = event_type.get();
         boost::container::small_vector<heap_t::handle_type, 4> found;
-        for (auto itr = event_queue.begin(); itr != event_queue.end(); ++itr) {
+        for (heap_t::iterator itr = event_queue.begin(); itr != event_queue.end(); ++itr) {
             if (itr->type_ptr == target) {
                 found.push_back(itr->handle);
             }
@@ -224,7 +224,7 @@ void CoreTiming::RescheduleEvent(std::chrono::nanoseconds ns_into_future,
         wake = event_queue.empty() || next_time < event_queue.top().time;
         event_type->sequence_number++;
         if (found.empty()) {
-            auto h{event_queue.emplace(Event{next_time, event_fifo_id++, event_type, 0, target})};
+            heap_t::handle_type h{event_queue.emplace(Event{next_time, event_fifo_id++, event_type, 0, target})};
             (*h).handle = h;
         } else {
             for (size_t i = 1; i < found.size(); ++i) {
@@ -247,7 +247,7 @@ void CoreTiming::ScheduleLoopingEvent(std::chrono::nanoseconds start_time,
         std::scoped_lock scope{basic_lock};
         const auto next_time{absolute_time ? start_time : GetGlobalTimeNs() + start_time};
 
-        auto h{event_queue.emplace(Event{next_time.count(), event_fifo_id++, event_type,
+        heap_t::handle_type h{event_queue.emplace(Event{next_time.count(), event_fifo_id++, event_type,
                                          resched_time.count(), event_type.get()})};
         (*h).handle = h;
     }
@@ -262,7 +262,7 @@ void CoreTiming::UnscheduleEvent(const std::shared_ptr<EventType>& event_type,
 
         const EventType* const target = event_type.get();
         boost::container::small_vector<heap_t::handle_type, 4> to_remove;
-        for (auto itr = event_queue.begin(); itr != event_queue.end(); ++itr) {
+        for (heap_t::iterator itr = event_queue.begin(); itr != event_queue.end(); ++itr) {
             if (itr->type_ptr == target) {
                 to_remove.push_back(itr->handle);
             }

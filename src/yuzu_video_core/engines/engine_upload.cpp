@@ -66,6 +66,10 @@ void State::WriteLinear(GPUVAddr address, std::span<const u8> bytes) {
     size_t offset = 0;
     while (offset < bytes.size()) {
         const GPUVAddr piece_address = address + offset;
+        if (!memory_manager.IsWithinGPUAddressRange(piece_address)) [[unlikely]] {
+            // Nothing exists past the GPU address space: drop the rest of the row.
+            return;
+        }
         const size_t remaining = bytes.size() - offset;
         size_t piece = memory_manager.MaxContinuousRange(piece_address, remaining);
         if (piece == 0) {
