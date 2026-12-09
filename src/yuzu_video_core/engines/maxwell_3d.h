@@ -3403,10 +3403,6 @@ private:
     /// Handles a write to the QUERY_GET register.
     void ProcessQueryGet();
 
-    enum class ReleaseWrite : u8 { QueryCache, AtDecode, OnGpuThread };
-    ReleaseWrite FrontReleaseWrite();
-    bool TryWriteReleasePayload(const Regs& state);
-
     /// Handles conditional rendering.
     void ProcessQueryCondition();
 
@@ -3430,7 +3426,6 @@ private:
     enum StreamKind : u32 {
         StreamRegs = 0,     ///< method, then `count` values for consecutive registers
         StreamCall = 1,     ///< method, argument, argument before shadow RAM; count is is_last_call
-                            ///< and where a release is written
         StreamCBData = 2,   ///< `count` words of inline constant buffer data
         StreamInline = 3,   ///< `count` words of inline_data
         StreamHLE = 4,      ///< count is the index in hle_calls
@@ -3438,9 +3433,6 @@ private:
         StreamPrefetch = 6, ///< count is stage | index << 3; device address (2 words), size, offset
         StreamPrefetchReset = 7, ///< prefetch ring position (2 words)
     };
-    static constexpr size_t StreamCallWords = 4;
-    static constexpr u32 StreamCallReleaseAtDecode = 2;
-    static constexpr u32 StreamCallReleaseOnGpuThread = 4;
 
     struct FrontUniform {
         GPUVAddr address;
@@ -3536,7 +3528,6 @@ private:
 
     VideoCommon::GPUThread::BackQueue* back_queue{};
     Host1x::SyncpointManager* decode_syncpoints{};
-    ReleaseWrite release_write{ReleaseWrite::QueryCache};
     bool current_macro_payload{};
     std::vector<std::unique_ptr<StreamBlock>> block_storage;
     std::mutex block_mutex;

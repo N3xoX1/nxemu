@@ -11,7 +11,6 @@
 #include <mutex>
 #include <optional>
 #include <thread>
-#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -117,12 +116,6 @@ public:
     /// False when no queued work may write guest memory
     bool MayWriteAny();
 
-    static constexpr u64 LongReportSize = 16;
-
-    /// Decode thread. A report lands behind a fence with no known end, so its range stays kept.
-    void KeepReleasesOnGpuThread(DAddr begin, DAddr end);
-    bool KeepsReleasesOnGpuThread(DAddr begin, DAddr end) const;
-
     /// Decode thread: waits until the GPU thread has run all queued work
     void WaitIdle();
 
@@ -182,7 +175,6 @@ private:
     DAddr writes_end{};
     bool write_bounds_stale{};
     u64 anywhere_until_push{};
-    std::unordered_set<DAddr> report_blocks;
     bool stopping{};
     /// The GPU thread sleeps in PopWait, under `mutex`
     bool back_waiting{};
