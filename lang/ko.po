@@ -4790,3 +4790,15 @@ msgstr "Shift"
 #: src/nxemu/ui/views/software_keyboard.cpp
 msgid "Enter"
 msgstr "입력"
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "Mii"
+msgstr "Mii"
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "A firmware is required to create or edit Miis."
+msgstr "Mii를 만들거나 편집하려면 펌웨어가 필요합니다."
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "Install the console's firmware to use the Mii editor. Until then, games use the guest Miis."
+msgstr "Mii 편집기를 사용하려면 본체 펌웨어를 설치하세요. 그때까지 게임은 게스트 Mii를 사용합니다."

@@ -4807,3 +4807,15 @@ msgstr "Maiusc"
 #: src/nxemu/ui/views/software_keyboard.cpp
 msgid "Enter"
 msgstr "Invio"
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "Mii"
+msgstr "Mii"
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "A firmware is required to create or edit Miis."
+msgstr "Per creare o modificare i Mii è necessario un firmware."
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "Install the console's firmware to use the Mii editor. Until then, games use the guest Miis."
+msgstr "Installa il firmware della console per usare l'editor dei Mii. Fino ad allora i giochi usano i Mii ospiti."

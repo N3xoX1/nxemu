@@ -5186,3 +5186,15 @@ msgstr "Skift"
 #: src/nxemu/ui/views/software_keyboard.cpp
 msgid "Enter"
 msgstr "Ange"
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "Mii"
+msgstr "Mii"
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "A firmware is required to create or edit Miis."
+msgstr "En firmware krävs för att skapa eller redigera Mii-figurer."
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "Install the console's firmware to use the Mii editor. Until then, games use the guest Miis."
+msgstr "Installera konsolens firmware för att använda Mii-redigeraren. Till dess använder spelen gäst-Mii-figurerna."

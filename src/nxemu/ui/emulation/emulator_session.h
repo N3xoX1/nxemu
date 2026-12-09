@@ -47,7 +47,7 @@ public:
 
     void SetListener(Listener * listener) { m_listener = listener; }
     // Handed to every emulated system the session creates.
-    void SetSoftwareKeyboard(ISoftwareKeyboardApplet * keyboard);
+    void SetAppletHosts(ISoftwareKeyboardApplet * keyboard, IMiiEditApplet * miiEdit);
 
     bool Initialise();
     bool IsValid() const { return m_modules.IsValid(); }
@@ -130,6 +130,7 @@ private:
     SDL_Window * m_window;
     Listener * m_listener = nullptr;
     ISoftwareKeyboardApplet * m_keyboardApplet = nullptr;
+    IMiiEditApplet * m_miiEditApplet = nullptr;
     SystemModules m_modules;
     std::mutex m_programEventsMutex;
     std::deque<ProgramEvent> m_programEvents;

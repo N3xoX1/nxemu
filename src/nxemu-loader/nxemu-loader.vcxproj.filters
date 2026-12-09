@@ -186,6 +186,9 @@
     <ClCompile Include="core\file_sys\system_archive\data\font_standard.cpp">
       <Filter>Source Files\core\file_sys\system_archive\data</Filter>
     </ClCompile>
+    <ClCompile Include="core\file_sys\system_archive\data\mii_model_data.cpp">
+      <Filter>Source Files\core\file_sys\system_archive\data</Filter>
+    </ClCompile>
     <ClCompile Include="core\file_sys\vfs\vfs.cpp">
       <Filter>Source Files\core\file_sys\vfs</Filter>
     </ClCompile>
@@ -459,6 +462,9 @@
       <Filter>Header Files\core\file_sys\system_archive\data</Filter>
     </ClInclude>
     <ClInclude Include="core\file_sys\system_archive\data\font_standard.h">
+      <Filter>Header Files\core\file_sys\system_archive\data</Filter>
+    </ClInclude>
+    <ClInclude Include="core\file_sys\system_archive\data\mii_model_data.h">
       <Filter>Header Files\core\file_sys\system_archive\data</Filter>
     </ClInclude>
     <ClInclude Include="core\hle\api_version.h">

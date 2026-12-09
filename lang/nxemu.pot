@@ -3222,6 +3222,24 @@ msgstr ""
 msgid "Yes"
 msgstr ""
 
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "Mii"
+msgstr ""
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "A firmware is required to create or edit Miis."
+msgstr ""
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "Install the console's firmware to use the Mii editor. Until then, games use the guest Miis."
+msgstr ""
+
+#: src/nxemu/ui/views/mii_editor.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/settings/OverlayLayoutActivity.kt
+msgid "Done"
+msgstr ""
+
 #: src/nxemu/ui/views/performance_overlay.cpp
 msgid "1% low"
 msgstr ""
@@ -4366,11 +4384,6 @@ msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Skip"
-msgstr ""
-
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-#: src/android/app/src/main/java/org/nxemu/ui/settings/OverlayLayoutActivity.kt
-msgid "Done"
 msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp

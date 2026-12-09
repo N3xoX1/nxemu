@@ -32,7 +32,7 @@ void MiiEdit::Initialize()
     const std::shared_ptr<IStorage> storage = PopInData();
     ASSERT(storage != nullptr);
 
-    const auto applet_input_data = storage->GetData();
+    const std::vector<u8> applet_input_data = storage->GetData();
     ASSERT(applet_input_data.size() >= sizeof(MiiEditAppletInputCommon));
 
     std::memcpy(&applet_input_common, applet_input_data.data(), sizeof(MiiEditAppletInputCommon));
@@ -74,7 +74,24 @@ void MiiEdit::ExecuteInteractive()
     ASSERT_MSG(false, "Attempted to call interactive execution on non-interactive applet.");
 }
 
+namespace
+{
+void CALL MiiEditFinished(void * user_data)
+{
+    static_cast<MiiEdit *>(user_data)->Finish();
+}
+} // namespace
+
 void MiiEdit::Execute()
+{
+    if (is_complete)
+    {
+        return;
+    }
+    frontend.ShowMiiEdit(this, MiiEditFinished);
+}
+
+void MiiEdit::Finish()
 {
     if (is_complete)
     {
@@ -95,7 +112,7 @@ void MiiEdit::Execute()
         store_data.BuildRandom(Mii::Age::All, Mii::Gender::All, Mii::Race::All);
         store_data.SetNickname({u'y', u'u', u'z', u'u'});
         store_data.SetChecksum();
-        const auto result = manager->AddOrReplace(metadata, store_data);
+        const Result result = manager->AddOrReplace(metadata, store_data);
 
         if (result.IsError())
         {
