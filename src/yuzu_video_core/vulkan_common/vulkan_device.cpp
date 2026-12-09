@@ -19,6 +19,7 @@
 #include "yuzu_video_core/vulkan_common/vma.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
+#include <nxemu-core/settings/identifiers.h>
 #include <nxemu-module-spec/base.h>
 
 #if defined(ANDROID) && (defined(_M_ARM64) || defined(ARCHITECTURE_arm64))
@@ -26,6 +27,7 @@
 #endif
 
 extern IModuleNotification * g_notify;
+extern IModuleSettings * g_settings;
 
 namespace Vulkan
 {
@@ -940,7 +942,12 @@ void Device::ReportLoss() const
         return;
     }
     LOG_CRITICAL(Render_Vulkan, "Device loss occurred!");
-    if (g_notify != nullptr)
+    if (g_settings != nullptr)
+    {
+        g_settings->SetInt(NXCoreSetting::GpuInitializationState,
+                           static_cast<int32_t>(GpuInitializationState::DeviceLost));
+    }
+    else if (g_notify != nullptr)
     {
         g_notify->DisplayError("The GPU stopped responding, so the game can no longer be shown. Stop the emulation and start the game again.", "Graphics error");
     }
