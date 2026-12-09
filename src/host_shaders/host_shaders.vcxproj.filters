@@ -280,6 +280,9 @@
     <CustomBuild Include="..\yuzu_video_core\host_shaders\catmull_rom.glsl">
       <Filter>glsl</Filter>
     </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\queries_prefix_scan_common.glsl">
+      <Filter>glsl</Filter>
+    </CustomBuild>
     <CustomBuild Include="..\3rd_party\fidelityfx_fsr\ffx-fsr\ffx_a.h">
       <Filter>fidelityfx_fsr</Filter>
     </CustomBuild>
