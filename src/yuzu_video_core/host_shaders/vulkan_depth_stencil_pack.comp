@@ -1,0 +1,51 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eglantine Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#version 450
+
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 0) buffer DepthPlane {
+    uint depth_words[];
+};
+layout(std430, binding = 1) readonly buffer StencilPlane {
+    uint stencil_words[];
+};
+layout(push_constant) uniform CopyParameters {
+    uint texels;
+    uint float_depth;
+    uint stencil_low;
+} copy;
+
+uint EncodeD24(float depth) {
+    if (!(depth > 0.0)) {
+        return 0u;
+    }
+    if (depth >= 1.0) {
+        return 0xffffffu;
+    }
+    float scaled = depth * 16777216.0;
+    uint whole = uint(scaled);
+    if (depth > 0.5) {
+        return whole - 1u;
+    }
+    float fraction = scaled - float(whole);
+    return whole + uint(fraction >= 0.5 && fraction - 0.5 >= depth);
+}
+
+void main() {
+    uint group = gl_GlobalInvocationID.x;
+    uint first = 4u * group;
+    if (first >= copy.texels) {
+        return;
+    }
+    uint stencil_word = stencil_words[group];
+    for (uint lane = 0u; lane < min(4u, copy.texels - first); ++lane) {
+        uint index = first + lane;
+        uint word = depth_words[index];
+        uint depth = copy.float_depth != 0u ? EncodeD24(uintBitsToFloat(word)) : word & 0xffffffu;
+        uint stencil = (stencil_word >> (8u * lane)) & 0xffu;
+        depth_words[index] = copy.stencil_low != 0u ? ((depth << 8) | stencil)
+                                                   : (depth | (stencil << 24));
+    }
+}

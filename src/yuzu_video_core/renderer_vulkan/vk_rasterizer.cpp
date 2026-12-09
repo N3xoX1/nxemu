@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include "yuzu_video_core/renderer_vulkan/present/scale_trace.h"
@@ -30,6 +31,7 @@
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pipeline.h"
+#include "yuzu_video_core/renderer_vulkan/vk_depth_stencil_download.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
@@ -1724,7 +1726,23 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
     }
-    const u32 buffer_size = static_cast<u32>(buffer_operand.pitch * buffer_operand.height);
+    const u64 operand_size = u64{buffer_operand.pitch} * buffer_operand.height;
+    if (operand_size == 0 || operand_size > (std::numeric_limits<u32>::max)()) {
+        return false;
+    }
+    const u32 buffer_size = static_cast<u32>(operand_size);
+    if constexpr (!IS_IMAGE_UPLOAD) {
+        // A packed depth-stencil download copies whole 32-bit texels row by row: the rows must
+        // be texel-aligned, else the copy is left to the CPU path.
+        if (texture_cache.GetImage(image_id).CanPackDepthStencil()) {
+            const u64 bpp = image_operand.bytes_per_pixel;
+            if (!IsD24S8DmaLayout(bpp * copy_info.length_x, bpp * buffer_operand.pitch,
+                                  bpp * image_operand.params.origin.x.Value()) ||
+                buffer_operand.address % 4 != 0) {
+                return false;
+            }
+        }
+    }
     if constexpr (!IS_IMAGE_UPLOAD) {
         // Before ObtainBuffer reads guest memory into the buffer: the copy writes rows with
         // padding between them, and the buffer writes all of it back.
@@ -1746,6 +1764,17 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
     } else {
         if (offset % BytesPerBlock(image->info.format)) {
             return false;
+        }
+        if (image->CanPackDepthStencil()) {
+            const u32 level = static_cast<u32>(copy.image_subresource.base_level);
+            if (copy.image_extent.height > copy.buffer_image_height ||
+                u64{copy.buffer_row_length} * copy.image_extent.height * 4 > operand_size ||
+                u64{static_cast<u32>(copy.image_offset.x)} + copy.image_extent.width >
+                    std::max(image->info.size.width >> level, 1U) ||
+                u64{static_cast<u32>(copy.image_offset.y)} + copy.image_extent.height >
+                    std::max(image->info.size.height >> level, 1U)) {
+                return false;
+            }
         }
         texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span,
                                               buffer_operand.address, buffer_size);
