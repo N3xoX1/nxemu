@@ -183,6 +183,11 @@ void EmulatorSession::Update(bool releaseStoppedResources)
         Stop();
         ReportError(Tr("The graphics renderer could not be initialized. Check that your GPU drivers are up to date."));
     }
+    if (IsRunning() && SettingsStore::GetInstance().GetInt(NXCoreSetting::GpuInitializationState) == static_cast<int32_t>(GpuInitializationState::DeviceLost))
+    {
+        Stop();
+        ReportError(Tr("The GPU stopped responding, so the game was stopped. Start the game again."));
+    }
     if (releaseStoppedResources && m_releasePending && !IsRunning() &&
         SettingsStore::GetInstance().GetInt(NXCoreSetting::EmulationState) == static_cast<int32_t>(EmulationState::Stopped))
     {

@@ -369,6 +369,11 @@ u64 Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_se
             on_submit();
         }
 
+        if (device.IsLost()) {
+            master_semaphore->MarkDeviceLost();
+            return;
+        }
+
         std::scoped_lock lock{device.QueueMutex()};
         switch (const VkResult result = master_semaphore->SubmitQueue(
                     cmdbuf, upload_cmdbuf, signal_semaphore, wait_semaphore, signal_value)) {
