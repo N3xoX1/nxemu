@@ -245,6 +245,7 @@ enum class RenderWindowSystem : uint32_t
     Wayland,
     Cocoa,
     Android,
+    X11,
 };
 
 nxinterface IRenderWindow

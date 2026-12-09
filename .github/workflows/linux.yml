@@ -41,7 +41,7 @@ jobs:
         id: apt-packages
         timeout-minutes: 30
         run: |
-          packages=(build-essential clang libclang-rt-dev lld cmake ninja-build pkg-config ccache glslang-tools libdbus-1-dev libvulkan-dev libwayland-dev libegl-dev libxkbcommon-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libusb-1.0-0-dev python3)
+          packages=(build-essential clang libclang-rt-dev lld cmake ninja-build pkg-config ccache glslang-tools libdbus-1-dev libvulkan-dev libwayland-dev libegl-dev libxkbcommon-dev libx11-dev libxext-dev libxcursor-dev libxi-dev libxfixes-dev libxrandr-dev libxss-dev libxtst-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libudev-dev libusb-1.0-0-dev python3)
           archives="$HOME/apt-archives"
           mkdir -p "$archives/partial"
           apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Dir::Cache::Archives="$archives")
