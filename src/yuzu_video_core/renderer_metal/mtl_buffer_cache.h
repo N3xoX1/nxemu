@@ -563,9 +563,6 @@ struct BufferCacheParams {
     using Buffer = Metal::Buffer;
     using Async_Buffer = Metal::StagingBufferRef;
     using MemoryTracker = VideoCommon::MemoryTrackerBase<Tegra::MaxwellDeviceMemoryManager>;
-
-    static constexpr bool STREAM_DIRTY_UNIFORM_BUFFERS = true;
-    static constexpr bool NEEDS_STORAGE_OVERRUN_ROOM = true;
 };
 
 using BufferCache = VideoCommon::BufferCache<BufferCacheParams>;

@@ -2346,7 +2346,7 @@ bool TextureCache<P>::BlitImage(const Tegra::Engines::Fermi2D::Surface & dst,
     // TODO: Deduplicate
     const SubresourceRange src_range{.base = src_base.value(), .extent = {1, 1}};
     const ImageViewInfo src_view_info(ImageViewType::e2D, images.src_format, src_range);
-    const auto [src_framebuffer_id, src_view_id] = RenderTargetFromImage(src_id, src_view_info);
+    const ImageViewId src_view_id = FindOrEmplaceImageView(src_id, src_view_info);
     const auto [src_samples_x, src_samples_y] = SamplesLog2(src_image.info.num_samples);
     Region2D src_region{
         Offset2D{.x = copy.src_x0 >> src_samples_x, .y = copy.src_y0 >> src_samples_y},
@@ -2370,7 +2370,6 @@ bool TextureCache<P>::BlitImage(const Tegra::Engines::Fermi2D::Surface & dst,
         scale_region(dst_region);
     }
 
-    // Only after both RenderTargetFromImage calls: they can reallocate slot_framebuffers.
     Framebuffer * const dst_framebuffer = &slot_framebuffers[dst_framebuffer_id];
     // Image blits cannot reinterpret formats, so BlitImage may draw to the framebuffer instead.
     ImageView & dst_view = slot_image_views[dst_view_id];
