@@ -312,6 +312,60 @@ void DefineConstBuffers(EmitContext& ctx, const Info& info, Id UniformDefinition
     }
 }
 
+bool IsStorageWrite(IR::Opcode opcode) {
+    switch (opcode) {
+    case IR::Opcode::WriteStorageU8:
+    case IR::Opcode::WriteStorageS8:
+    case IR::Opcode::WriteStorageU16:
+    case IR::Opcode::WriteStorageS16:
+    case IR::Opcode::WriteStorage32:
+    case IR::Opcode::WriteStorage64:
+    case IR::Opcode::WriteStorage128:
+    case IR::Opcode::StorageAtomicIAdd32:
+    case IR::Opcode::StorageAtomicSMin32:
+    case IR::Opcode::StorageAtomicUMin32:
+    case IR::Opcode::StorageAtomicSMax32:
+    case IR::Opcode::StorageAtomicUMax32:
+    case IR::Opcode::StorageAtomicInc32:
+    case IR::Opcode::StorageAtomicDec32:
+    case IR::Opcode::StorageAtomicAnd32:
+    case IR::Opcode::StorageAtomicOr32:
+    case IR::Opcode::StorageAtomicXor32:
+    case IR::Opcode::StorageAtomicExchange32:
+    case IR::Opcode::StorageAtomicCompareExchange32:
+    case IR::Opcode::StorageAtomicIAdd64:
+    case IR::Opcode::StorageAtomicSMin64:
+    case IR::Opcode::StorageAtomicUMin64:
+    case IR::Opcode::StorageAtomicSMax64:
+    case IR::Opcode::StorageAtomicUMax64:
+    case IR::Opcode::StorageAtomicAnd64:
+    case IR::Opcode::StorageAtomicOr64:
+    case IR::Opcode::StorageAtomicXor64:
+    case IR::Opcode::StorageAtomicExchange64:
+    case IR::Opcode::StorageAtomicCompareExchange64:
+    case IR::Opcode::StorageAtomicIAdd32x2:
+    case IR::Opcode::StorageAtomicSMin32x2:
+    case IR::Opcode::StorageAtomicUMin32x2:
+    case IR::Opcode::StorageAtomicSMax32x2:
+    case IR::Opcode::StorageAtomicUMax32x2:
+    case IR::Opcode::StorageAtomicAnd32x2:
+    case IR::Opcode::StorageAtomicOr32x2:
+    case IR::Opcode::StorageAtomicXor32x2:
+    case IR::Opcode::StorageAtomicExchange32x2:
+    case IR::Opcode::StorageAtomicCompareExchange32x2:
+    case IR::Opcode::StorageAtomicAddF32:
+    case IR::Opcode::StorageAtomicAddF16x2:
+    case IR::Opcode::StorageAtomicAddF32x2:
+    case IR::Opcode::StorageAtomicMinF16x2:
+    case IR::Opcode::StorageAtomicMinF32x2:
+    case IR::Opcode::StorageAtomicMaxF16x2:
+    case IR::Opcode::StorageAtomicMaxF32x2:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
                  Id StorageDefinitions::*member_type, const Info& info, u32 binding, Id type,
                  u32 stride) {
@@ -332,6 +386,10 @@ void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
         ctx.Decorate(id, spv::Decoration::Binding, binding);
         ctx.Decorate(id, spv::Decoration::DescriptorSet, 0U);
         ctx.Name(id, fmt::format("ssbo{}", index));
+        if (ctx.ssbo_read_only[index]) {
+            // Lets the driver read it through its read-only caches
+            ctx.Decorate(id, spv::Decoration::NonWritable);
+        }
         if (ctx.profile.supported_spirv >= 0x00010400) {
             ctx.interfaces.push_back(id);
         }
@@ -553,6 +611,7 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     DefineSharedMemoryFunctions(program);
     DefineConstantBuffers(program.info, uniform_binding);
     DefineConstantBufferIndirectFunctions(program.info);
+    FindReadOnlyStorageBuffers(program);
     DefineStorageBuffers(program.info, storage_binding);
     DefineTextureBuffers(program.info, texture_binding);
     DefineImageBuffers(program.info, image_binding);
@@ -1758,6 +1817,40 @@ void EmitContext::DefineConstantBufferIndirectFunctions(const Info& info) {
     }
     if (!supports_aliasing || True(types & IR::Type::U32x4)) {
         load_const_func_u32x4 = make_accessor(U32[4], &UniformDefinitions::U32x4);
+    }
+}
+
+void EmitContext::FindReadOnlyStorageBuffers(const IR::Program& program) {
+    ssbo_read_only.fill(false);
+    // Flat SSBO index (as storage instructions name it) to its descriptor's first index
+    std::array<u32, Info::MAX_SSBOS> first_of{};
+    u32 flat{};
+    for (const StorageBufferDescriptor& desc : program.info.storage_buffers_descriptors) {
+        for (u32 i = 0; i < desc.count && flat + i < Info::MAX_SSBOS; ++i) {
+            first_of[flat + i] = flat;
+        }
+        if (!desc.is_written && flat < Info::MAX_SSBOS) {
+            ssbo_read_only[flat] = true;
+        }
+        flat += desc.count;
+    }
+    // The descriptors already say which buffers are written. Check the program as well, so a
+    // buffer some later pass writes is never declared read-only.
+    for (const IR::Block* const block : program.blocks) {
+        for (const IR::Inst& inst : block->Instructions()) {
+            if (!IsStorageWrite(inst.GetOpcode())) {
+                continue;
+            }
+            const IR::Value binding{inst.Arg(0)};
+            if (!binding.IsImmediate()) {
+                ssbo_read_only.fill(false);
+                return;
+            }
+            const u32 index{binding.U32()};
+            if (index < flat && index < Info::MAX_SSBOS) {
+                ssbo_read_only[first_of[index]] = false;
+            }
+        }
     }
 }
 
