@@ -342,6 +342,12 @@ public:
     void BindComputeTextureBuffer(size_t tbo_index, GPUVAddr gpu_addr, u32 size, PixelFormat format,
                                   bool is_written);
 
+    /// Whether `[gpu_addr, gpu_addr + size)` maps to one device-contiguous range that ObtainBuffer
+    /// can return at an offset aligned to `required_alignment` (power-of-two alignments only;
+    /// the caller checks others on the returned offset). Changes no cache state.
+    [[nodiscard]] bool CanObtainContinuousBuffer(GPUVAddr gpu_addr, u32 size,
+                                                 u32 required_alignment = 1) const;
+
     [[nodiscard]] std::pair<Buffer*, u32> ObtainBuffer(GPUVAddr gpu_addr, u32 size,
                                                        ObtainBufferSynchronize sync_info,
                                                        ObtainBufferOperation post_op);

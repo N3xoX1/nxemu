@@ -1737,11 +1737,17 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
     }
-    const u64 operand_size = u64{buffer_operand.pitch} * buffer_operand.height;
-    if (operand_size == 0 || operand_size > (std::numeric_limits<u32>::max)()) {
+    const u64 full_buffer_size = static_cast<u64>(buffer_operand.pitch) * buffer_operand.height;
+    if (full_buffer_size == 0 || full_buffer_size > (std::numeric_limits<u32>::max)()) {
         return false;
     }
-    const u32 buffer_size = static_cast<u32>(operand_size);
+    const u32 buffer_size = static_cast<u32>(full_buffer_size);
+    const u32 required_alignment =
+        IS_IMAGE_UPLOAD ? 1U : BytesPerBlock(texture_cache.ImageFormat(image_id));
+    if (!buffer_cache.CanObtainContinuousBuffer(buffer_operand.address, buffer_size,
+                                                required_alignment)) {
+        return false;
+    }
     if constexpr (!IS_IMAGE_UPLOAD) {
         // A packed depth-stencil download copies whole 32-bit texels row by row: the rows must
         // be texel-aligned, else the copy is left to the CPU path.
@@ -1773,13 +1779,15 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
         texture_cache.PrepareImage(image_id, true, false);
         image->UploadMemory(buffer->Handle(), offset, copy_span);
     } else {
-        if (offset % BytesPerBlock(image->info.format)) {
+        // A buffer other than the checked one can hold the range: the copy needs a texel
+        // aligned offset
+        if (offset % BytesPerBlock(image->info.format) != 0) {
             return false;
         }
         if (image->CanPackDepthStencil()) {
             const u32 level = static_cast<u32>(copy.image_subresource.base_level);
             if (copy.image_extent.height > copy.buffer_image_height ||
-                u64{copy.buffer_row_length} * copy.image_extent.height * 4 > operand_size ||
+                u64{copy.buffer_row_length} * copy.image_extent.height * 4 > full_buffer_size ||
                 u64{static_cast<u32>(copy.image_offset.x)} + copy.image_extent.width >
                     std::max(image->info.size.width >> level, 1U) ||
                 u64{static_cast<u32>(copy.image_offset.y)} + copy.image_extent.height >
@@ -1787,8 +1795,7 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
                 return false;
             }
         }
-        texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span,
-                                              buffer_operand.address, buffer_size);
+        texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span);
     }
     return true;
 }
