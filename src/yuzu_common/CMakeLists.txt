@@ -113,6 +113,7 @@ add_library(yuzu_common STATIC
     tree.h
     typed_address.h
     unique_function.h
+    random_seed.h
     uuid.cpp
     uuid.h
     vector_math.h

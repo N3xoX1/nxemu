@@ -126,6 +126,7 @@
     <ClInclude Include="typed_address.h" />
     <ClInclude Include="uint128.h" />
     <ClInclude Include="unique_function.h" />
+    <ClInclude Include="random_seed.h" />
     <ClInclude Include="uuid.h" />
     <ClInclude Include="vector_math.h" />
     <ClInclude Include="virtual_buffer.h" />
