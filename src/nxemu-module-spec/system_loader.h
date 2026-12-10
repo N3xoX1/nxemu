@@ -373,6 +373,8 @@ enum class FirmwareInstallStatus : uint32_t
     StorageUnavailable,
     CopyFailed,
     ReplaceFailed,
+    // The package holds firmware NCAs whose headers are still encrypted.
+    Encrypted,
 };
 
 nxinterface IFirmwareInstallObserver

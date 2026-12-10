@@ -158,6 +158,10 @@ class FirmwareInstallFlow(
             tr("No firmware found there"),
             tr("Choose a firmware .zip archive, a firmware .dnsp, or a .dxci game card image that carries an update."),
         )
+        STATUS_ENCRYPTED -> Pair(
+            tr("This firmware is encrypted"),
+            tr("NXEmu installs decrypted firmware only. Decrypt it first, then install it again."),
+        )
         STATUS_STORAGE_UNAVAILABLE -> Pair(
             tr("The console's storage cannot be written"),
             tr("Check the free space on this device, then try again."),
@@ -268,5 +272,6 @@ class FirmwareInstallFlow(
         private const val STATUS_NOT_FIRMWARE = 3
         private const val STATUS_STORAGE_UNAVAILABLE = 4
         private const val STATUS_REPLACE_FAILED = 6
+        private const val STATUS_ENCRYPTED = 7
     }
 }

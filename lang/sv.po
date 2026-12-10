@@ -2151,6 +2151,16 @@ msgid "No firmware found there"
 msgstr "Ingen fast programvara hittades där"
 
 #: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "This firmware is encrypted"
+msgstr "Den här fasta programvaran är krypterad"
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "NXEmu installs decrypted firmware only. Decrypt it first, then install it again."
+msgstr "NXEmu installerar bara dekrypterad fast programvara. Dekryptera den först och installera den sedan igen."
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
 msgid ""
 "Choose a firmware .zip archive, a firmware .dnsp, a .dxci game card image "
 "that carries an update, or a folder of the firmware's .nca files."

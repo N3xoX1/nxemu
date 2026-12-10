@@ -2030,6 +2030,16 @@ msgstr ".zip 펌웨어 아카이브, 펌웨어 .dnsp, 업데이트가 포함된 
 
 #: src/nxemu/ui/views/firmware_dialog.cpp
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "This firmware is encrypted"
+msgstr "이 펌웨어는 암호화되어 있습니다"
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "NXEmu installs decrypted firmware only. Decrypt it first, then install it again."
+msgstr "NXEmu는 복호화된 펌웨어만 설치합니다. 먼저 복호화한 다음 다시 설치하세요."
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
 msgid "The console's storage cannot be written"
 msgstr "콘솔 스토리지에 쓸 수 없습니다."
 
