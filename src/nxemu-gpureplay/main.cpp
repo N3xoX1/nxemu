@@ -484,6 +484,11 @@ int main(int argc, char** argv) {
     }
     videoModule.EmulationStarting();
 
+    // Hot-start captures carry the GPU state at their start, loaded by the video module
+    using LoadStateFn = bool(__cdecl*)(uint16_t, const uint8_t*, uint32_t);
+    const LoadStateFn load_state = reinterpret_cast<LoadStateFn>(
+        GetProcAddress(GetModuleHandleW(L"nxemu-video.dll"), "GpuCaptureLoadState"));
+
     std::unordered_map<uint64_t, std::unique_ptr<ReplayProcessMemory>> processes;
     std::unordered_map<int32_t, IChannelState*> channels;
     std::ofstream hashes{options.out / "hashes.txt"};
@@ -720,6 +725,14 @@ int main(int argc, char** argv) {
             PumpMessages();
             break;
         }
+        case Rec::SyncpointState:
+        case Rec::ChannelState:
+            if (load_state == nullptr || !load_state(record.type, payload, record.size)) {
+                std::fprintf(stderr, "nxgpureplay: cannot load the start state (record %llu)\n",
+                             static_cast<unsigned long long>(record_index));
+                frames = options.max_frames;
+            }
+            break;
         case Rec::End:
             complete = true;
             break;

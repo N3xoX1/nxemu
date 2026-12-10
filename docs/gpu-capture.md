@@ -46,27 +46,45 @@ records...  ordered records, each: u16 type, u32 payload size, payload
 end         record count, xxh3 of the uncompressed stream
 ```
 
-### Start state (taken at a submission boundary, GPU idle)
+### Start state (hot start, taken at a composite, GPU idle)
 
-- Host1x syncpoint values.
-- SMMU: registered processes, device address -> physical mappings,
-  host1x allocator state.
-- GMMU: every address space (`AllocAsEx` parameters) and its mapped ranges
-  (gpu address, device address, size, kind, big page), sparse ranges.
-- Per channel (`ChannelState`): bind id, program id, engine bound per
-  subchannel, register files of Maxwell3D (+ shadow state), KeplerCompute,
-  Fermi2D, MaxwellDMA, KeplerMemory, puller registers, uploaded macro code,
-  in-flight inline upload state.
-- Guest memory: content of every physical page mapped in the SMMU.
+`NXEMU_GPU_CAPTURE_START` picks the start: `boot` (default), `hotkey`
+(Ctrl+Shift+F12, or create the file `<capture>.start`) or `frame:N`.
 
-This needs one new `IVideo` entry pair, `CaptureSaveState` /
-`CaptureLoadState`, implemented inside the video module, because engines and
-GMMU tables are internal.
+Before the start, only the calls that build GPU state are journaled (address
+spaces, mappings, processes, channels, syncpoint increments): they are small.
+Submissions, composites and memory are not.
 
-A capture can also start at boot (no state snapshot needed); it is larger and
-slower to reach gameplay, but is the simplest way to validate the state
-snapshot itself (capture from boot vs. capture from frame N must replay the
-same frames after N).
+At the start, under the capture lock (no submission can enter), the recorder
+runs on the GPU thread once all pushed work has executed
+(`GPU::RunOnGpuThread`):
+
+- `GPU::FlushAllToGuest`: every GPU-modified cache of mapped device memory is
+  written back to guest memory, so results the guest never read back are part
+  of the start state.
+- `SyncpointState`: guest and host syncpoint values.
+- `ChannelState` per initialized channel (`VideoCapture::StateAccess`):
+  Maxwell3D registers (execute side), shadow state, bound constant buffers,
+  macro positions and uploaded macro code, render enable; Fermi2D,
+  KeplerCompute, MaxwellDMA and KeplerMemory registers; puller registers and
+  subchannel bindings; DMA pusher state. The blob is versioned and its register
+  blocks are size-tagged, so another build refuses it instead of misreading it.
+
+Then the first memory diff against the zero shadow is the full snapshot of
+every mapped physical page.
+
+The replayer replays the journal, then loads the state through the video
+module export `GpuCaptureLoadState` (on the GPU thread). Loading sets the
+decode-side registers to the same values, rebuilds the decode-side uniform
+table and marks every dirty flag, generation and shader profile group changed.
+
+Not saved: inline uploads in progress, inline index arrays and query or
+transform feedback counters of the host. Captures start at a composite, where
+these are normally idle.
+
+Known risk: the capture lock is held while waiting for the GPU. A command list
+that waits for a syncpoint only a guest thread blocked on that lock would
+increment would deadlock the start. Not seen so far.
 
 ### Records
 
@@ -146,8 +164,8 @@ reference build on the same machine.
    env `NXEMU_GPU_CAPTURE=<path>`, start/stop frames.
 2. Replayer: stub modules, replay from boot captures, PNG + hashes.
 3. Determinism check (1) on TOTK title screen, Odyssey, MK8.
-4. Start state snapshot (`CaptureSaveState` / `CaptureLoadState`), capture
-   from a hotkey in gameplay, validation (3).
+4. Start state snapshot (hot start), from a hotkey, a trigger file or a frame
+   number. Done; validated on MK8 (title screen, `frame:400`, deterministic).
 5. `--compare` mode and a small capture corpus (TOTK, Odyssey, DOOM, MK1,
    Absolum, Fenyx) with per-machine references; script for A/B of two builds.
 6. v2 memory tracking (written pages only), offscreen rendering.

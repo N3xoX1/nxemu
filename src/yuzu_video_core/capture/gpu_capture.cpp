@@ -11,6 +11,20 @@
 
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/zstd_compression.h"
+#include "yuzu_video_core/capture/gpu_capture_state.h"
+#include "yuzu_video_core/control/channel_state.h"
+#include "yuzu_video_core/gpu.h"
+#include "yuzu_video_core/host1x/host1x.h"
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace VideoCapture {
 
@@ -54,14 +68,29 @@ void Recorder::StartFromEnvironment(Tegra::MaxwellDeviceMemoryManager& smmu, uin
     header.physical_size = smmu.PhysicalSize();
     header.page_bits = static_cast<uint32_t>(Tegra::MaxwellDeviceMemoryManager::PageBits());
     std::snprintf(header.build, sizeof(header.build), "%s", __DATE__ " " __TIME__);
+    const char* start = std::getenv("NXEMU_GPU_CAPTURE_START");
+    const std::string start_mode = start != nullptr ? start : "boot";
+    const bool hot = !start_mode.empty() && start_mode != "boot";
+    if (hot) {
+        header.flags |= FlagHotStart;
+    }
     file.write(reinterpret_cast<const char*>(&header), sizeof(header));
 
     const uint64_t max_frames = EnvU64("NXEMU_GPU_CAPTURE_FRAMES", 600);
     instance.reset(new Recorder(smmu, std::move(file), max_frames));
     instance->file_bytes = sizeof(header);
+    if (hot) {
+        instance->waiting = true;
+        instance->trigger_file = std::string{path} + ".start";
+        if (start_mode.rfind("frame:", 0) == 0) {
+            instance->start_frame = std::strtoull(start_mode.c_str() + 6, nullptr, 0);
+        }
+        std::error_code ec;
+        std::filesystem::remove(std::filesystem::u8path(instance->trigger_file), ec);
+    }
     active.store(instance.get(), std::memory_order_release);
-    LOG_INFO(Render, "GPU capture: recording to {} ({} frames, {} MiB backing)", path, max_frames,
-             header.physical_size >> 20);
+    LOG_INFO(Render, "GPU capture: recording to {} ({} frames, {} MiB backing, start {})", path,
+             max_frames, header.physical_size >> 20, start_mode);
 }
 
 void Recorder::Shutdown() {
@@ -134,7 +163,7 @@ void Recorder::FlushChunk() {
 }
 
 void Recorder::DiffMemory() {
-    if (finished) {
+    if (!Recording()) {
         return;
     }
     constexpr size_t page_bits = Tegra::MaxwellDeviceMemoryManager::PageBits();
@@ -245,7 +274,7 @@ void Recorder::WriteMemoryMap(uint64_t address, uint64_t virtual_address, uint64
 }
 
 void Recorder::FrameDone() {
-    if (finished) {
+    if (!Recording()) {
         return;
     }
     const uint64_t now = static_cast<uint64_t>(
@@ -276,6 +305,63 @@ void Recorder::Finish() {
     active.store(nullptr, std::memory_order_release);
     LOG_INFO(Render, "GPU capture finished: {} frames, {} records, {} MiB file", frame_count,
              record_count, file_bytes >> 20);
+}
+
+bool Recorder::PollTrigger() {
+    if (!Waiting()) {
+        return false;
+    }
+    ++waited_frames;
+    if (start_frame != 0) {
+        return waited_frames >= start_frame;
+    }
+    std::error_code ec;
+    if (std::filesystem::exists(std::filesystem::u8path(trigger_file), ec)) {
+        std::filesystem::remove(std::filesystem::u8path(trigger_file), ec);
+        return true;
+    }
+#ifdef _WIN32
+    const auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
+    if (down(VK_CONTROL) && down(VK_SHIFT) && down(VK_F12)) {
+        return true;
+    }
+#endif
+    return false;
+}
+
+void Recorder::StartHot(Tegra::GPU& gpu) {
+    if (!Waiting()) {
+        return;
+    }
+    LOG_INFO(Render, "GPU capture: hot start after {} frames, saving GPU state", waited_frames);
+    const auto begin = std::chrono::steady_clock::now();
+    std::vector<uint8_t> syncpoints;
+    std::vector<std::pair<int32_t, std::vector<uint8_t>>> channels;
+    gpu.RunOnGpuThread([&] {
+        // GPU results the guest has not read back yet are part of the start state
+        gpu.FlushAllToGuest();
+        StateAccess::SaveSyncpoints(gpu.Host1x().GetSyncpointManager(), syncpoints);
+        for (const auto& channel : gpu.ChannelStates()) {
+            if (!channel->initialized || !channel->maxwell_3d) {
+                continue;
+            }
+            std::vector<uint8_t> state;
+            StateAccess::SaveChannel(*channel, state);
+            channels.emplace_back(channel->bind_id, std::move(state));
+        }
+    });
+    WriteParts(Rec::SyncpointState, {{syncpoints.data(), syncpoints.size()}});
+    for (const auto& [bind_id, state] : channels) {
+        WriteParts(Rec::ChannelState, {{&bind_id, sizeof(bind_id)}, {state.data(), state.size()}});
+    }
+    waiting = false;
+    // The first diff against the zero shadow is the full memory snapshot
+    DiffMemory();
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - begin)
+                        .count();
+    LOG_INFO(Render, "GPU capture: start state of {} channels, {} MiB memory, in {} ms",
+             channels.size(), diff_bytes >> 20, ms);
 }
 
 } // namespace VideoCapture

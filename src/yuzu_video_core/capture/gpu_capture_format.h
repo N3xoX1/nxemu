@@ -14,6 +14,9 @@ constexpr uint32_t FormatVersion = 1;
 // The file is a FileHeader followed by chunks. Each chunk is a ChunkHeader and
 // raw_size bytes of records, zstd compressed to compressed_size bytes. Records
 // never span chunks.
+// FileHeader::flags
+constexpr uint32_t FlagHotStart = 1; // Started mid-game: state records come before frame 0
+
 #pragma pack(push, 1)
 struct FileHeader {
     char magic[8];
@@ -92,6 +95,11 @@ enum class Rec : uint16_t {
     Frame,
     // u64 record_count. Last record of a complete capture.
     End,
+    // Hot start only, written once before the first MemDiff (the full memory snapshot):
+    // u32 count, u32 guest[count], u32 host[count]
+    SyncpointState,
+    // s32 bind_id, then the engine state of the channel (StateAccess::SaveChannel)
+    ChannelState,
 };
 
 } // namespace VideoCapture

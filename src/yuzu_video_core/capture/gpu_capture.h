@@ -16,12 +16,19 @@
 #include "yuzu_video_core/capture/gpu_capture_format.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 
+namespace Tegra {
+class GPU;
+}
+
 namespace VideoCapture {
 
 class Recorder {
 public:
     /// Starts a capture when NXEMU_GPU_CAPTURE names an output file.
     /// NXEMU_GPU_CAPTURE_FRAMES (default 600) stops it after that many composites.
+    /// NXEMU_GPU_CAPTURE_START: "boot" (default) records from the start; "hotkey" waits for
+    /// Ctrl+Shift+F12 or for the file <capture>.start; "frame:N" starts at composite N.
+    /// A hot start saves the GPU state and all mapped memory, then records from there.
     static void StartFromEnvironment(Tegra::MaxwellDeviceMemoryManager& smmu, uint64_t program_id);
     /// Finishes the file of a running capture
     static void Shutdown();
@@ -60,6 +67,19 @@ public:
     /// Counts a presented frame; finishes the capture after the requested count. Requires Lock().
     void FrameDone();
 
+    /// True once frames are recorded (always for a boot start)
+    bool Recording() const noexcept {
+        return !waiting && !finished;
+    }
+    bool Waiting() const noexcept {
+        return waiting && !finished;
+    }
+    /// Hot start: checks the trigger at a composite. Requires Lock().
+    bool PollTrigger();
+    /// Hot start: saves the GPU state once the GPU ran all pushed work, then records frames.
+    /// Requires Lock(), and no submission in flight from this thread.
+    void StartHot(Tegra::GPU& gpu);
+
 private:
     Recorder(Tegra::MaxwellDeviceMemoryManager& smmu, std::ofstream&& file, uint64_t max_frames);
 
@@ -83,6 +103,10 @@ private:
     uint64_t diff_bytes = 0;
     uint64_t file_bytes = 0;
     bool finished = false;
+    bool waiting = false;          // Hot start not triggered yet
+    uint64_t start_frame = 0;      // frame:N trigger, 0 = hotkey
+    uint64_t waited_frames = 0;
+    std::string trigger_file;
     // Last journaled content of each physical page, allocated on first mapping (zero, like
     // the replayer's backing)
     std::vector<std::unique_ptr<uint8_t[]>> shadow;

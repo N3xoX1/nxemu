@@ -236,6 +236,24 @@ public:
     bool IsPhysicalPageMapped(size_t physical_page) const noexcept {
         return compressed_device_addr[physical_page] != 0;
     }
+    /// Calls func(device_address, size) for each run of device pages mapped to memory
+    template <typename Func>
+    void ForEachMappedDeviceRange(Func&& func) const {
+        constexpr size_t pages = device_as_size >> page_bits;
+        size_t start = 0;
+        bool open = false;
+        for (size_t page = 0; page <= pages; ++page) {
+            const bool mapped = page < pages && compressed_physical_ptr[page] != 0;
+            if (mapped && !open) {
+                start = page;
+                open = true;
+            } else if (!mapped && open) {
+                func(static_cast<DAddr>(start) << page_bits,
+                     static_cast<u64>(page - start) << page_bits);
+                open = false;
+            }
+        }
+    }
     void MarkBackingPinned(uint64_t physical_offset, uint64_t length) const {
         backing_memory.MarkBackingPinned(physical_offset, length);
     }

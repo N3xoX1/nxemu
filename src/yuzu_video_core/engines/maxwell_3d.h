@@ -27,6 +27,10 @@
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/textures/texture.h"
 
+namespace VideoCapture {
+class StateAccess;
+}
+
 namespace Core {
 class System;
 }
@@ -60,6 +64,7 @@ class DrawManager;
 
 class Maxwell3D final : public EngineInterface {
 public:
+    friend class ::VideoCapture::StateAccess;
     explicit Maxwell3D(MemoryManager& memory_manager);
     ~Maxwell3D();
 

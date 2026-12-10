@@ -10,6 +10,7 @@
 #include "video_settings.h"
 #include "yuzu_video_core/capture.h"
 #include "yuzu_video_core/capture/gpu_capture.h"
+#include "yuzu_video_core/capture/gpu_capture_state.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/host1x/host1x.h"
@@ -618,11 +619,18 @@ void VideoManager::RequestComposite(VideoFramebufferConfig * layers, uint32_t la
     if (capture != nullptr)
     {
         auto lock = capture->Lock();
-        capture->DiffMemory();
-        capture->WriteParts(VideoCapture::Rec::Composite, {{&layerCount, sizeof(layerCount)},
-                                                           {&fenceCount, sizeof(fenceCount)},
-                                                           {layers, sizeof(VideoFramebufferConfig) * layerCount},
-                                                           {fences, sizeof(VideoNvFence) * fenceCount}});
+        if (capture->PollTrigger())
+        {
+            capture->StartHot(*impl->m_gpuCore);
+        }
+        if (capture->Recording())
+        {
+            capture->DiffMemory();
+            capture->WriteParts(VideoCapture::Rec::Composite, {{&layerCount, sizeof(layerCount)},
+                                                               {&fenceCount, sizeof(fenceCount)},
+                                                               {layers, sizeof(VideoFramebufferConfig) * layerCount},
+                                                               {fences, sizeof(VideoNvFence) * fenceCount}});
+        }
     }
     impl->m_gpuCore->RequestComposite(std::move(output_layers), std::move(output_fences));
     if (capture != nullptr)
@@ -670,6 +678,39 @@ bool VideoManager::MapToTouchScreen(float windowX, float windowY, float & touchX
     const u32 framebufferY = static_cast<u32>(std::max(windowY, 0.0f));
     std::tie(touchX, touchY) = impl->m_emuWindow->MapToTouchScreen(framebufferX, framebufferY);
     return true;
+}
+
+bool VideoManager::CaptureLoadState(uint16_t type, const uint8_t * data, uint32_t size)
+{
+    if (!impl->m_gpuCore)
+    {
+        return false;
+    }
+    Tegra::GPU & gpu = *impl->m_gpuCore;
+    const std::span<const uint8_t> payload{data, size};
+    bool result = false;
+    gpu.RunOnGpuThread([&] {
+        if (type == static_cast<uint16_t>(VideoCapture::Rec::SyncpointState))
+        {
+            result = VideoCapture::StateAccess::LoadSyncpoints(gpu.Host1x().GetSyncpointManager(), payload);
+            return;
+        }
+        if (type != static_cast<uint16_t>(VideoCapture::Rec::ChannelState) || size < sizeof(int32_t))
+        {
+            return;
+        }
+        int32_t bindId = 0;
+        memcpy(&bindId, data, sizeof(bindId));
+        for (const std::shared_ptr<Tegra::Control::ChannelState> & channel : gpu.ChannelStates())
+        {
+            if (channel->bind_id == bindId && channel->initialized)
+            {
+                result = VideoCapture::StateAccess::LoadChannel(*channel, payload.subspan(sizeof(int32_t)));
+                return;
+            }
+        }
+    });
+    return result;
 }
 
 uint32_t VideoManager::GetLinearAppletCaptureBuffer(uint8_t * out, uint32_t out_size, uint32_t * out_width, uint32_t * out_height)
@@ -758,12 +799,15 @@ void VideoManager::PushGPUEntries(int32_t bindId, const uint64_t * commandList, 
     {
         // Held while queuing: the GPU must see submissions in the recorded order
         auto lock = capture->Lock();
-        capture->DiffMemory();
-        capture->WriteParts(VideoCapture::Rec::Submit, {{&bindId, sizeof(bindId)},
-                                                        {&commandListSize, sizeof(commandListSize)},
-                                                        {&prefetchCommandlistSize, sizeof(prefetchCommandlistSize)},
-                                                        {commandList, sizeof(uint64_t) * commandListSize},
-                                                        {prefetchCommandlist, sizeof(uint32_t) * prefetchCommandlistSize}});
+        if (capture->Recording())
+        {
+            capture->DiffMemory();
+            capture->WriteParts(VideoCapture::Rec::Submit, {{&bindId, sizeof(bindId)},
+                                                            {&commandListSize, sizeof(commandListSize)},
+                                                            {&prefetchCommandlistSize, sizeof(prefetchCommandlistSize)},
+                                                            {commandList, sizeof(uint64_t) * commandListSize},
+                                                            {prefetchCommandlist, sizeof(uint32_t) * prefetchCommandlistSize}});
+        }
         impl->m_gpuCore->PushGPUEntries(bindId, std::move(entries));
         return;
     }

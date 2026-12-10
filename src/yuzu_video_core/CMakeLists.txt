@@ -110,6 +110,8 @@ add_library(video_core STATIC
     capture/gpu_capture.cpp
     capture/gpu_capture.h
     capture/gpu_capture_format.h
+    capture/gpu_capture_state.cpp
+    capture/gpu_capture_state.h
     compatible_formats.cpp
     compatible_formats.h
     control/channel_state.cpp
