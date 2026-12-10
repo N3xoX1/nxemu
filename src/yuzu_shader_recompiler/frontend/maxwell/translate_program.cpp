@@ -231,6 +231,58 @@ void LowerGeometryPassthrough(const IR::Program& program, const HostTranslateInf
     }
 }
 
+bool IsSharedMemoryAccess(IR::Opcode opcode) {
+    switch (opcode) {
+    case IR::Opcode::LoadSharedU8:
+    case IR::Opcode::LoadSharedS8:
+    case IR::Opcode::LoadSharedU16:
+    case IR::Opcode::LoadSharedS16:
+    case IR::Opcode::LoadSharedU32:
+    case IR::Opcode::LoadSharedU64:
+    case IR::Opcode::LoadSharedU128:
+    case IR::Opcode::WriteSharedU8:
+    case IR::Opcode::WriteSharedU16:
+    case IR::Opcode::WriteSharedU32:
+    case IR::Opcode::WriteSharedU64:
+    case IR::Opcode::WriteSharedU128:
+    case IR::Opcode::SharedAtomicIAdd32:
+    case IR::Opcode::SharedAtomicSMin32:
+    case IR::Opcode::SharedAtomicUMin32:
+    case IR::Opcode::SharedAtomicSMax32:
+    case IR::Opcode::SharedAtomicUMax32:
+    case IR::Opcode::SharedAtomicInc32:
+    case IR::Opcode::SharedAtomicDec32:
+    case IR::Opcode::SharedAtomicAnd32:
+    case IR::Opcode::SharedAtomicOr32:
+    case IR::Opcode::SharedAtomicXor32:
+    case IR::Opcode::SharedAtomicExchange32:
+    case IR::Opcode::SharedAtomicExchange64:
+    case IR::Opcode::SharedAtomicExchange32x2:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Shared memory is sized only for compute programs. A program without it that still accesses it
+// makes the backends use storage they never declare (invalid SPIR-V, GLSL that does not compile).
+// Refuse it here as a program the recompiler cannot handle. Checked after dead code elimination,
+// so a removed access is not refused.
+void RejectSharedMemoryAccessWithoutSharedMemory(const IR::Program& program) {
+    if (program.shared_memory_size != 0) {
+        return;
+    }
+    for (const IR::Block* const block : program.blocks) {
+        for (const IR::Inst& inst : block->Instructions()) {
+            if (IsSharedMemoryAccess(inst.GetOpcode())) {
+                throw NotImplementedException("Shared memory access ({}) in a program without "
+                                              "shared memory",
+                                              inst.GetOpcode());
+            }
+        }
+    }
+}
+
 } // Anonymous namespace
 
 IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Block>& block_pool,
@@ -310,6 +362,7 @@ IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Blo
 
     CollectInterpolationInfo(env, program);
     AddNVNStorageBuffers(program);
+    RejectSharedMemoryAccessWithoutSharedMemory(program);
     return program;
 }
 

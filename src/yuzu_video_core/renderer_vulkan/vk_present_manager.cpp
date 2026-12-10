@@ -103,14 +103,12 @@ Frame* PresentManager::GetRenderFrame() {
     // Waiting for the GPU must not hold the free-queue mutex: the present
     // thread needs it to return other frames. The wait is sliced so that a
     // present thread that failed before submitting cannot block us forever.
-    while (!present_failed.load(std::memory_order_acquire)) {
+    while (!present_failed.load(std::memory_order_acquire) && !device.IsLost()) {
         const VkResult result = frame->present_done.Wait(10'000'000ULL);
         if (result == VK_TIMEOUT) {
             continue;
         }
         if (result == VK_ERROR_DEVICE_LOST) {
-            // Like the rest of the renderer, keep running without a picture
-            // so the user can still stop the emulation.
             device.ReportLoss();
         }
         break;

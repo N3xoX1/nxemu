@@ -109,6 +109,9 @@ RenderWindow::RenderWindow(IRenderWindow & renderWindow) :
     case RenderWindowSystem::Android:
         window_info.type = Core::Frontend::WindowSystemType::Android;
         break;
+    case RenderWindowSystem::X11:
+        window_info.type = Core::Frontend::WindowSystemType::X11;
+        break;
     case RenderWindowSystem::Default:
         window_info.type = Core::Frontend::WindowSystemType::Headless;
         window_info.display_connection = nullptr;

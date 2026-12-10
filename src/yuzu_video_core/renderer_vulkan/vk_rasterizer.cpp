@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include "yuzu_video_core/renderer_vulkan/present/scale_trace.h"
@@ -30,6 +31,7 @@
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pipeline.h"
+#include "yuzu_video_core/renderer_vulkan/vk_depth_stencil_download.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
@@ -1724,7 +1726,23 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
     }
-    const u32 buffer_size = static_cast<u32>(buffer_operand.pitch * buffer_operand.height);
+    const u64 operand_size = u64{buffer_operand.pitch} * buffer_operand.height;
+    if (operand_size == 0 || operand_size > (std::numeric_limits<u32>::max)()) {
+        return false;
+    }
+    const u32 buffer_size = static_cast<u32>(operand_size);
+    if constexpr (!IS_IMAGE_UPLOAD) {
+        // A packed depth-stencil download copies whole 32-bit texels row by row: the rows must
+        // be texel-aligned, else the copy is left to the CPU path.
+        if (texture_cache.GetImage(image_id).CanPackDepthStencil()) {
+            const u64 bpp = image_operand.bytes_per_pixel;
+            if (!IsD24S8DmaLayout(bpp * copy_info.length_x, bpp * buffer_operand.pitch,
+                                  bpp * image_operand.params.origin.x.Value()) ||
+                buffer_operand.address % 4 != 0) {
+                return false;
+            }
+        }
+    }
     if constexpr (!IS_IMAGE_UPLOAD) {
         // Before ObtainBuffer reads guest memory into the buffer: the copy writes rows with
         // padding between them, and the buffer writes all of it back.
@@ -1746,6 +1764,17 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
     } else {
         if (offset % BytesPerBlock(image->info.format)) {
             return false;
+        }
+        if (image->CanPackDepthStencil()) {
+            const u32 level = static_cast<u32>(copy.image_subresource.base_level);
+            if (copy.image_extent.height > copy.buffer_image_height ||
+                u64{copy.buffer_row_length} * copy.image_extent.height * 4 > operand_size ||
+                u64{static_cast<u32>(copy.image_offset.x)} + copy.image_extent.width >
+                    std::max(image->info.size.width >> level, 1U) ||
+                u64{static_cast<u32>(copy.image_offset.y)} + copy.image_extent.height >
+                    std::max(image->info.size.height >> level, 1U)) {
+                return false;
+            }
         }
         texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span,
                                               buffer_operand.address, buffer_size);
@@ -2291,7 +2320,30 @@ void RasterizerVulkan::UpdateLogicOp(Tegra::Engines::Maxwell3D::Regs& regs) {
 }
 
 void RasterizerVulkan::UpdateBlending(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchBlending()) {
+    // Blending is off for an integer target, and that is read from the targets' formats, which
+    // do not dirty the blend state: a draw that only switches a target between a float and an
+    // integer format has to record the enables again. The raw formats are compared first, so a
+    // draw whose targets did not change converts nothing.
+    u64 target_formats = 0;
+    for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
+        target_formats |= u64{static_cast<u8>(regs.rt[index].format)} << (index * 8);
+    }
+    bool targets_changed = false;
+    if (target_formats != last_target_formats) {
+        last_target_formats = target_formats;
+        u32 integer_targets = 0;
+        for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
+            const Tegra::RenderTargetFormat rt_format = regs.rt[index].format;
+            if (rt_format != Tegra::RenderTargetFormat::NONE &&
+                IsPixelFormatInteger(
+                    VideoCore::Surface::PixelFormatFromRenderTargetFormat(rt_format))) {
+                integer_targets |= 1U << index;
+            }
+        }
+        targets_changed = integer_targets != last_integer_targets;
+        last_integer_targets = integer_targets;
+    }
+    if (!state_tracker.TouchBlending() && !targets_changed) {
         return;
     }
 
@@ -2318,18 +2370,13 @@ void RasterizerVulkan::UpdateBlending(Tegra::Engines::Maxwell3D::Regs& regs) {
         });
     }
 
-    if (state_tracker.TouchBlendEnable()) {
+    if (state_tracker.TouchBlendEnable() || targets_changed) {
         std::array<VkBool32, Maxwell::NumRenderTargets> setup_enables{};
         for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
-            bool enable = regs.blend.enable[index] != 0;
-            const Tegra::RenderTargetFormat rt_format = regs.rt[index].format;
             // Blending is not defined for integer formats.
-            if (enable && rt_format != Tegra::RenderTargetFormat::NONE) {
-                const VideoCore::Surface::PixelFormat format =
-                    VideoCore::Surface::PixelFormatFromRenderTargetFormat(rt_format);
-                enable = !IsPixelFormatInteger(format);
-            }
-            setup_enables[index] = enable ? VK_TRUE : VK_FALSE;
+            const bool is_integer = ((last_integer_targets >> index) & 1) != 0;
+            setup_enables[index] =
+                regs.blend.enable[index] != 0 && !is_integer ? VK_TRUE : VK_FALSE;
         }
         scheduler.Record([setup_enables](vk::CommandBuffer cmdbuf) {
             cmdbuf.SetColorBlendEnableEXT(0, setup_enables);

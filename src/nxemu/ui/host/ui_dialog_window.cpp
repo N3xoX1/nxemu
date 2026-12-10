@@ -1,5 +1,6 @@
 #include "ui_dialog_window.h"
 #include "ui_pack.h"
+#include "sdl_input.h"
 #include "ui_presenter.h"
 #include "ui_renderer.h"
 #include <RmlUi/Core.h>
@@ -258,6 +259,10 @@ void UiDialogWindow::HandleEvent(const SDL_Event & event)
             m_closeRequested = true;
             break;
         }
+        return;
+    }
+    if (IsTouchMouseEvent(event))
+    {
         return;
     }
     // The handler scales mouse positions by the window's pixel density.

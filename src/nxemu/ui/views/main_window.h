@@ -17,6 +17,7 @@
 #include <nxemu-core/settings/gpu_accuracy.h>
 #include "performance_overlay.h"
 #include "settings_page.h"
+#include "software_keyboard.h"
 #include "tooltip.h"
 #include "user_profiles.h"
 #include "volume_control.h"
@@ -282,6 +283,7 @@ private:
     std::unique_ptr<Tooltip> m_tooltip;
     std::unique_ptr<Tooltip> m_dialogTooltip;
     std::unique_ptr<PerformanceOverlay> m_performance;
+    std::unique_ptr<SoftwareKeyboard> m_softwareKeyboard;
     std::unique_ptr<GameDetailsPanel> m_detailsPanel;
     GameDetails m_details;
     bool m_detailsDirty = false;

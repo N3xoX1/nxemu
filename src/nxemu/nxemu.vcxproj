@@ -57,6 +57,8 @@
     <ClCompile Include="ui\views\main_window.cpp" />
     <ClCompile Include="ui\views\menu_bar.cpp" />
     <ClCompile Include="ui\views\message_dialog.cpp" />
+    <ClCompile Include="ui\views\applet_input.cpp" />
+    <ClCompile Include="ui\views\software_keyboard.cpp" />
     <ClCompile Include="ui\views\performance_overlay.cpp" />
     <ClCompile Include="ui\views\popup_menu.cpp" />
     <ClCompile Include="ui\views\rml_events.cpp" />
@@ -121,6 +123,8 @@
     <ClInclude Include="ui\views\main_window.h" />
     <ClInclude Include="ui\views\menu_bar.h" />
     <ClInclude Include="ui\views\message_dialog.h" />
+    <ClInclude Include="ui\views\applet_input.h" />
+    <ClInclude Include="ui\views\software_keyboard.h" />
     <ClInclude Include="ui\views\performance_overlay.h" />
     <ClInclude Include="ui\views\popup_menu.h" />
     <ClInclude Include="ui\views\rml_events.h" />

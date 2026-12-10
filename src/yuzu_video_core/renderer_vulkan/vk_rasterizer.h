@@ -328,6 +328,10 @@ private:
 
     VkPipelineStageFlags image_write_stages{};
     u32 draw_counter = 0;
+    /// Render target formats the integer target mask below was taken from (8 bits each)
+    u64 last_target_formats = 0;
+    /// Render targets whose format is integer: blending is recorded off for them
+    u32 last_integer_targets = 0;
     u32 frame_draws = 0;
     u32 frame_skipped_draws = 0;
     float depth_compare_offset = 0.0f;

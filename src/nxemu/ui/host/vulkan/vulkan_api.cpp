@@ -57,7 +57,7 @@ LayoutUse UseOf(VkImageLayout layout)
 } // namespace
 
 void VulkanTransitionImage(const VulkanApi & api, VkCommandBuffer commandBuffer, VkImage image, VkImageAspectFlags aspect,
-                           VkImageLayout from, VkImageLayout to)
+                           VkImageLayout from, VkImageLayout to, uint32_t baseLevel, uint32_t levelCount)
 {
     const LayoutUse source = UseOf(from);
     const LayoutUse destination = UseOf(to);
@@ -69,6 +69,6 @@ void VulkanTransitionImage(const VulkanApi & api, VkCommandBuffer commandBuffer,
     barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = image;
-    barrier.subresourceRange = {aspect, 0, 1, 0, 1};
+    barrier.subresourceRange = {aspect, baseLevel, levelCount, 0, 1};
     api.CmdPipelineBarrier(commandBuffer, source.stage, destination.stage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 }

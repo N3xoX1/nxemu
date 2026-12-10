@@ -303,6 +303,9 @@ Result IApplicationDisplayService::GetIndirectLayerImageMap(
         Service_VI,
         "(STUBBED) called, width={}, height={}, indirect_layer_consumer_handle={}, aruid={:#x}",
         width, height, indirect_layer_consumer_handle, aruid.pid);
+    // Games blend this image over their own picture: hand back a transparent one rather than
+    // whatever their buffer held.
+    std::memset(out_buffer.data(), 0, out_buffer.size());
     *out_size = 0;
     *out_stride = 0;
     R_SUCCEED();

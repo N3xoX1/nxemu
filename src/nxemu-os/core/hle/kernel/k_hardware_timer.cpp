@@ -53,14 +53,19 @@ void KHardwareTimer::DoTask() {
 }
 
 void KHardwareTimer::EnableInterrupt(s64 wakeup_time) {
-    this->DisableInterrupt();
-
+    // Move the queued event, if any, instead of removing it and queueing a new one: one lock,
+    // and the timing thread is woken only when this becomes its earliest deadline.
     m_wakeup_time = wakeup_time;
-    m_kernel.System().CoreTiming().ScheduleEvent(std::chrono::nanoseconds{m_wakeup_time},
-                                                 m_event_type, true);
+    m_kernel.System().CoreTiming().RescheduleEvent(std::chrono::nanoseconds{m_wakeup_time},
+                                                   m_event_type, true);
 }
 
 void KHardwareTimer::DisableInterrupt() {
+    // No event is queued while the interrupt is off: DoTask turns it off after its event left
+    // the queue.
+    if (!this->GetInterruptEnabled()) {
+        return;
+    }
     m_kernel.System().CoreTiming().UnscheduleEvent(m_event_type,
                                                    Core::Timing::UnscheduleEventType::NoWait);
     m_wakeup_time = std::numeric_limits<s64>::max();

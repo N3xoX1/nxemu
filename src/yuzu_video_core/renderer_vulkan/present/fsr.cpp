@@ -70,7 +70,8 @@ void FSR::CreateRenderPasses() {
 }
 
 void FSR::CreateSampler() {
-    m_sampler = CreateBilinearSampler(m_device);
+    // EASU's bilinear taps at the frame edge must not mix in the black border.
+    m_sampler = CreateBilinearSampler(m_device, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
 }
 
 void FSR::CreateShaders() {

@@ -97,6 +97,7 @@ set(SHADER_FILES
     vulkan_tracked_readback.comp
     vulkan_turbo_mode.comp
     vulkan_uint8.comp
+    vulkan_depth_stencil_pack.comp
     watermark.frag
     watermark.vert
 )
@@ -145,6 +146,8 @@ foreach(FILENAME IN ITEMS ${SHADER_FILES})
         set(SPIRV_INCLUDE_DEPENDENCIES catmull_rom.glsl)
     elseif(FILENAME MATCHES "^smaa_")
         set(SPIRV_INCLUDE_DEPENDENCIES smaa.glsl)
+    elseif(FILENAME MATCHES "^queries_prefix_scan_sum")
+        set(SPIRV_INCLUDE_DEPENDENCIES queries_prefix_scan_common.glsl)
     elseif(FILENAME MATCHES "^vulkan_present_scaleforce_")
         set(SPIRV_INCLUDE_DEPENDENCIES present_scaleforce.frag)
     elseif(FILENAME MATCHES "^vulkan_present_easu_")

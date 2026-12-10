@@ -5,6 +5,7 @@
 
 #include "os_settings.h"
 #include "yuzu_common/literals.h"
+#include "yuzu_common/random_seed.h"
 #include "core/hle/kernel/board/nintendo/nx/k_system_control.h"
 #include "core/hle/kernel/board/nintendo/nx/secure_monitor.h"
 #include "core/hle/kernel/k_memory_manager.h"
@@ -186,10 +187,13 @@ u64 GenerateUniformRange(u64 min, u64 max, F f) {
 } // Anonymous namespace
 
 u64 KSystemControl::GenerateRandomU64() {
-    std::random_device device;
-    std::mt19937 gen(device());
-    std::uniform_int_distribution<u64> distribution(1, std::numeric_limits<u64>::max());
-    return distribution(gen);
+    // Seeding an engine from std::random_device on each call made every value the same when the
+    // device is deterministic, and the ASLR search that retries until a candidate fits never ended
+    u64 value;
+    do {
+        value = Common::RandomU64();
+    } while (value == 0);
+    return value;
 }
 
 u64 KSystemControl::GenerateRandomRange(u64 min, u64 max) {

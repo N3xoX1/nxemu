@@ -8,6 +8,7 @@
 
 #include <fmt/format.h>
 
+#include "yuzu_common/random_seed.h"
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/tiny_mt.h"
 #include "yuzu_common/uuid.h"
@@ -176,9 +177,7 @@ u128 UUID::AsU128() const {
 }
 
 UUID UUID::MakeRandom() {
-    std::random_device device;
-
-    return MakeRandomWithSeed(device());
+    return MakeRandomWithSeed(static_cast<u32>(Common::RandomU64()));
 }
 
 UUID UUID::MakeRandomWithSeed(u32 seed) {

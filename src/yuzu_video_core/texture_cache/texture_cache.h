@@ -3039,8 +3039,21 @@ void TextureCache<P>::PopAsyncFlushes()
                 const BufferDownload & buffer_info = slot_buffer_downloads[download_info.object_id];
                 std::span<u8> download_span =
                     download_buffer.mapped_span.subspan(download_buffer.offset);
-                gpu_memory->WriteBlockForGpuReadback(buffer_info.address, download_span.data(),
-                                                     buffer_info.size);
+                if (buffer_info.row_pitch != 0)
+                {
+                    for (u32 row = 0; row < buffer_info.rows; ++row)
+                    {
+                        const size_t row_offset = row * buffer_info.row_pitch;
+                        gpu_memory->WriteBlockForGpuReadback(buffer_info.address + row_offset,
+                                                             download_span.data() + row_offset,
+                                                             buffer_info.row_bytes);
+                    }
+                }
+                else
+                {
+                    gpu_memory->WriteBlockForGpuReadback(buffer_info.address,
+                                                         download_span.data(), buffer_info.size);
+                }
                 slot_buffer_downloads.erase(download_info.object_id);
             }
         }
@@ -3387,7 +3400,28 @@ void TextureCache<P>::DownloadImageIntoBuffer(typename TextureCache<P>::Image * 
 {
     if constexpr (IMPLEMENTS_ASYNC_DOWNLOADS)
     {
-        const BufferDownload new_buffer_download{address, size};
+        BufferDownload new_buffer_download{address, size};
+        if constexpr (requires { image->CanPackDepthStencil(); })
+        {
+            // A packed depth-stencil download writes the texels of each row and leaves the
+            // padding of the mirror unwritten: only the rows go back to guest memory.
+            if (image->CanPackDepthStencil() && copies.size() == 1)
+            {
+                const BufferImageCopy & copy = copies.front();
+                const size_t width = size_t{copy.image_extent.width} * sizeof(u32);
+                const size_t pitch = size_t{copy.buffer_row_length} * sizeof(u32);
+                if (width == pitch)
+                {
+                    new_buffer_download.size = width * copy.image_extent.height;
+                }
+                else
+                {
+                    new_buffer_download.row_bytes = width;
+                    new_buffer_download.row_pitch = pitch;
+                    new_buffer_download.rows = copy.image_extent.height;
+                }
+            }
+        }
         Common::SlotId slot = slot_buffer_downloads.insert(new_buffer_download);
         const PendingDownload new_download{false, uncommitted_async_buffers.size(), slot};
         uncommitted_downloads.emplace_back(new_download);
@@ -3973,6 +4007,12 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
             gpu_addr = solution->gpu_addr;
             cpu_addr = solution->cpu_addr;
             new_info.resources = solution->resources;
+            if (new_info.layer_stride == 0 && new_info.resources.layers > 1)
+            {
+                // A joined array keeps the overlap's layer layout
+                new_info.layer_stride = overlap.info.layer_stride;
+                new_info.maybe_unaligned_layer_stride = overlap.info.maybe_unaligned_layer_stride;
+            }
             join_overlap_ids.push_back(overlap_id);
             join_copies_to_do.emplace_back(JoinCopy{false, overlap_id});
             return;
@@ -4439,20 +4479,24 @@ bool TextureCache<P>::CanDiscardOnClear(const ImageInfo & info, bool is_color, s
     bool all_aspects = false;
     if (is_color)
     {
-        all_aspects = index == clear.RT && clear.R && clear.G && clear.B && clear.A;
+        // The clear writes target rt_control.Map(RT): only an unmapped slot is known written.
+        all_aspects = index == clear.RT && clear.R && clear.G && clear.B && clear.A &&
+                      index < regs.rt_control.count && regs.rt_control.Map(index) == index;
     }
     else
     {
+        // A partial stencil write mask keeps the other stencil bits.
+        const bool full_stencil = clear.S && (regs.stencil_front_mask & 0xFF) == 0xFF;
         switch (GetFormatType(info.format))
         {
         case SurfaceType::Depth:
             all_aspects = clear.Z;
             break;
         case SurfaceType::Stencil:
-            all_aspects = clear.S;
+            all_aspects = full_stencil;
             break;
         case SurfaceType::DepthStencil:
-            all_aspects = clear.Z && clear.S;
+            all_aspects = clear.Z && full_stencil;
             break;
         default:
             break;

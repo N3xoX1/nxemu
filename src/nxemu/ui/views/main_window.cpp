@@ -360,6 +360,7 @@ MainWindow::~MainWindow()
     if(m_shaderProfileDialog)m_shaderProfileDialog->CancelAndWait();
     SettingsStore::GetInstance().UnregisterCallback(NXUISetting::EnableDiscordPresence, DiscordSettingChanged, this);
     m_session.SetListener(nullptr);
+    m_session.SetSoftwareKeyboard(nullptr);
     SaveIconSize();
     m_window.DetachVideo();
 }
@@ -397,12 +398,38 @@ bool MainWindow::Create()
                                                         });
     m_tooltip = std::make_unique<Tooltip>(m_window.Context(), m_assetDir);
     m_performance = std::make_unique<PerformanceOverlay>(m_document->GetElementById("performance"));
+    m_softwareKeyboard = std::make_unique<SoftwareKeyboard>(m_document->GetElementById("swkbd-layer"));
+    m_softwareKeyboard->SetBackdrop(
+        [this]() -> std::string {
+            if (!m_session.IsValid() || !m_session.IsRunning())
+            {
+                return {};
+            }
+            // The picture the console keeps of the game for its applets, 1280x720 RGBA.
+            IVideo & video = m_session.Modules().Video();
+            uint32_t width = 0, height = 0;
+            const uint32_t size = video.GetLinearAppletCaptureBuffer(nullptr, 0, &width, &height);
+            std::vector<uint8_t> pixels(size);
+            if (size == 0 || video.GetLinearAppletCaptureBuffer(pixels.data(), size, &width, &height) != size)
+            {
+                return {};
+            }
+            constexpr int kBlurRadius = 8;
+            return m_window.Renderer().AddPixelImage(std::move(pixels), width, height, kBlurRadius);
+        },
+        [this](const std::string & source) { m_window.Renderer().RemoveMemoryImage(source); });
+    // Without a window nobody can answer it: the core's own keyboard replies by itself.
+    if (!m_launchOptions.headless)
+    {
+        m_session.SetSoftwareKeyboard(m_softwareKeyboard.get());
+    }
     m_detailsPanel = std::make_unique<GameDetailsPanel>(m_document->GetElementById("games-details"), [this](size_t index) {
         Post(static_cast<Action>(static_cast<int>(Action::AddOnFirst) + static_cast<int>(index)));
     });
     m_generalDialog = std::make_unique<GeneralDialog>(m_window, m_session, m_settingsContext, m_assetDir, GeneralDialog::Host{[this] { UpdateStatusWidgets(); }, openPage});
     m_advancedDialog = std::make_unique<AdvancedDialog>(m_window, m_session, m_settingsContext, m_assetDir, openPage);
     m_controllerDialog = std::make_unique<ControllerDialog>(m_window, m_session, m_assetDir);
+    m_controllerDialog->SetMappingChanged([this] { m_softwareKeyboard->MappingChanged(); });
     m_directoriesDialog = std::make_unique<DirectoriesDialog>(m_window, m_library, m_assetDir,
                                                         DirectoriesDialog::Host{
                                                             [this] { return !m_session.IsRunning() && m_pendingGame.empty(); },
@@ -508,6 +535,11 @@ void MainWindow::HandleEvent(const SDL_Event & event)
             return;
         }
     }
+    // While the keyboard is shown it takes the keys and passes them on to the emulated controller itself.
+    if (!DialogOpen() && m_softwareKeyboard->HandleEvent(event, m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules().OperatingSystem() : nullptr))
+    {
+        return;
+    }
     if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE &&
         (m_menuBar->IsOpen() || m_gameMenu->IsOpen()))
     {
@@ -576,6 +608,7 @@ void MainWindow::Update()
         m_detailsReload = false;
         RequestSelectedDetails();
     }
+    m_softwareKeyboard->Update(m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules().OperatingSystem() : nullptr);
     m_aboutDialog->Update();
     m_firmwareDialog->Update();
     m_shaderImportDialog->Update();
@@ -770,6 +803,7 @@ void MainWindow::OnModulesReleasing()
     m_detailsReload = true;
     m_controllerDialog->Abandon();
     m_profilesDialog->Abandon();
+    m_softwareKeyboard->Abandon();
     m_window.DetachVideo();
 }
 

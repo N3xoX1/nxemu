@@ -127,3 +127,57 @@ std::vector<SystemFont> SystemFallbackFonts()
 #endif
     return fonts;
 }
+
+std::vector<SystemFont> SystemInterfaceFont()
+{
+    std::vector<SystemFont> fonts;
+#if defined(__APPLE__)
+    FT_Library library = nullptr;
+    if (FT_Init_FreeType(&library) != 0) return fonts;
+    if (CTFontRef font = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 14, nullptr))
+    {
+        AddMacFont(fonts, library, font);
+        CFRelease(font);
+    }
+    FT_Done_FreeType(library);
+#elif defined(_WIN32)
+    wchar_t windows[MAX_PATH + 1] = {};
+    const UINT length = GetWindowsDirectoryW(windows, MAX_PATH + 1);
+    if (length != 0 && length <= MAX_PATH)
+    {
+        const std::filesystem::path directory = std::filesystem::path(windows) / L"Fonts";
+        for (const wchar_t * file : {L"segoeui.ttf", L"arial.ttf"})
+        {
+            Add(fonts, directory / file);
+            if (!fonts.empty()) break;
+        }
+    }
+#elif defined(NXEMU_HAVE_FONTCONFIG)
+    FcConfig * config = FcInitLoadConfigAndFonts();
+    if (config != nullptr)
+    {
+        if (FcPattern * pattern = FcPatternCreate())
+        {
+            FcPatternAddString(pattern, FC_FAMILY, reinterpret_cast<const FcChar8 *>("sans-serif"));
+            FcPatternAddInteger(pattern, FC_WEIGHT, FC_WEIGHT_REGULAR);
+            FcConfigSubstitute(config, pattern, FcMatchPattern);
+            FcDefaultSubstitute(pattern);
+            FcResult result;
+            if (FcPattern * match = FcFontMatch(config, pattern, &result))
+            {
+                FcChar8 * file = nullptr;
+                int index = 0;
+                FcPatternGetInteger(match, FC_INDEX, 0, &index);
+                if (FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch)
+                    Add(fonts, reinterpret_cast<const char *>(file), index);
+                FcPatternDestroy(match);
+            }
+            FcPatternDestroy(pattern);
+        }
+        FcConfigDestroy(config);
+    }
+#elif defined(__ANDROID__)
+    Add(fonts, "/system/fonts/Roboto-Regular.ttf");
+#endif
+    return fonts;
+}

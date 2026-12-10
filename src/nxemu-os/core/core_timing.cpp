@@ -5,6 +5,7 @@
 #include <mutex>
 #include <string>
 #include <tuple>
+#include <boost/container/small_vector.hpp>
 #include "core/hle_execution_time.h"
 #include "os_settings.h"
 
@@ -74,6 +75,8 @@ struct CoreTiming::Event {
     u64 fifo_order;
     std::weak_ptr<EventType> type;
     s64 reschedule_time;
+    // Identity of the type for unscheduling, without locking the weak pointer of each event.
+    const EventType* type_ptr{};
     heap_t::handle_type handle{};
 
     // Sort by time, unless the times are the same, in which case sort by
@@ -194,11 +197,46 @@ void CoreTiming::ScheduleEvent(std::chrono::nanoseconds ns_into_future,
         std::scoped_lock scope{basic_lock};
         const auto next_time{absolute_time ? ns_into_future : GetGlobalTimeNs() + ns_into_future};
 
-        auto h{event_queue.emplace(Event{next_time.count(), event_fifo_id++, event_type, 0})};
+        heap_t::handle_type h{event_queue.emplace(
+            Event{next_time.count(), event_fifo_id++, event_type, 0, event_type.get()})};
         (*h).handle = h;
     }
 
     NotifyEvent();
+}
+
+void CoreTiming::RescheduleEvent(std::chrono::nanoseconds ns_into_future,
+                                 const std::shared_ptr<EventType>& event_type, bool absolute_time) {
+    bool wake;
+    {
+        std::scoped_lock scope{basic_lock};
+        const s64 next_time{
+            (absolute_time ? ns_into_future : GetGlobalTimeNs() + ns_into_future).count()};
+        const EventType* const target = event_type.get();
+        boost::container::small_vector<heap_t::handle_type, 4> found;
+        for (heap_t::iterator itr = event_queue.begin(); itr != event_queue.end(); ++itr) {
+            if (itr->type_ptr == target) {
+                found.push_back(itr->handle);
+            }
+        }
+        // The timing thread waits for the earliest deadline it saw, which is never later than
+        // the current top: an event at or after the top needs no wake up.
+        wake = event_queue.empty() || next_time < event_queue.top().time;
+        event_type->sequence_number++;
+        if (found.empty()) {
+            heap_t::handle_type h{event_queue.emplace(Event{next_time, event_fifo_id++, event_type, 0, target})};
+            (*h).handle = h;
+        } else {
+            for (size_t i = 1; i < found.size(); ++i) {
+                event_queue.erase(found[i]);
+            }
+            event_queue.update(found[0],
+                               Event{next_time, event_fifo_id++, event_type, 0, target, found[0]});
+        }
+    }
+    if (wake) {
+        NotifyEvent();
+    }
 }
 
 void CoreTiming::ScheduleLoopingEvent(std::chrono::nanoseconds start_time,
@@ -209,8 +247,8 @@ void CoreTiming::ScheduleLoopingEvent(std::chrono::nanoseconds start_time,
         std::scoped_lock scope{basic_lock};
         const auto next_time{absolute_time ? start_time : GetGlobalTimeNs() + start_time};
 
-        auto h{event_queue.emplace(
-            Event{next_time.count(), event_fifo_id++, event_type, resched_time.count()})};
+        heap_t::handle_type h{event_queue.emplace(Event{next_time.count(), event_fifo_id++, event_type,
+                                         resched_time.count(), event_type.get()})};
         (*h).handle = h;
     }
 
@@ -222,10 +260,10 @@ void CoreTiming::UnscheduleEvent(const std::shared_ptr<EventType>& event_type,
     {
         std::scoped_lock lk{basic_lock};
 
-        std::vector<heap_t::handle_type> to_remove;
-        for (auto itr = event_queue.begin(); itr != event_queue.end(); itr++) {
-            const Event& e = *itr;
-            if (e.type.lock().get() == event_type.get()) {
+        const EventType* const target = event_type.get();
+        boost::container::small_vector<heap_t::handle_type, 4> to_remove;
+        for (heap_t::iterator itr = event_queue.begin(); itr != event_queue.end(); ++itr) {
+            if (itr->type_ptr == target) {
                 to_remove.push_back(itr->handle);
             }
         }
@@ -321,7 +359,8 @@ std::optional<s64> CoreTiming::Advance() {
                 }
 
                 event_queue.update(evt.handle, Event{next_time, event_fifo_id++, evt.type,
-                                                     next_schedule_time, evt.handle});
+                                                     next_schedule_time, evt.type_ptr,
+                                                     evt.handle});
             }
         }
 

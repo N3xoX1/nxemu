@@ -111,21 +111,16 @@ public:
     template <typename T>
         requires std::is_invocable_v<T, vk::CommandBuffer, vk::CommandBuffer>
     void RecordWithUploadBuffer(T&& command) {
-        ++record_epoch;
-        if (chunk->Record(command)) {
-            return;
-        }
-        DispatchWork();
-        (void)chunk->Record(command);
+        RecordCommand(command, true);
     }
 
     template <typename T>
         requires std::is_invocable_v<T, vk::CommandBuffer>
     void Record(T&& c) {
-        this->RecordWithUploadBuffer(
-            [command = std::move(c)](vk::CommandBuffer cmdbuf, vk::CommandBuffer) {
-                command(cmdbuf);
-            });
+        auto command = [command = std::move(c)](vk::CommandBuffer cmdbuf, vk::CommandBuffer) {
+            command(cmdbuf);
+        };
+        RecordCommand(command, false);
     }
 
     /// While unchanged, the bindings of the last recorded draw are still bound
@@ -167,6 +162,19 @@ public:
     static void ComputeMemoryBarrier(vk::CommandBuffer cmdbuf);
 
 private:
+    /// Records a command; uses_upload opens the upload command buffer before its chunk runs.
+    template <typename T>
+    void RecordCommand(T& command, bool uses_upload) {
+        ++record_epoch;
+        if (!chunk->Record(command)) {
+            DispatchWork();
+            (void)chunk->Record(command);
+        }
+        if (uses_upload) {
+            chunk->MarkUpload();
+        }
+    }
+
     class Command {
     public:
         virtual ~Command() = default;
@@ -231,6 +239,14 @@ private:
             submit = true;
         }
 
+        void MarkUpload() {
+            uses_upload = true;
+        }
+
+        bool UsesUpload() const {
+            return uses_upload;
+        }
+
         bool Empty() const {
             return command_offset == 0;
         }
@@ -247,6 +263,7 @@ private:
 
         size_t command_offset = 0;
         bool submit = false;
+        bool uses_upload = false;
         alignas(std::max_align_t) std::array<u8, 0x8000> data{};
     };
 
@@ -264,6 +281,8 @@ private:
     void WaitForChunks(std::stop_token stop_token, u32& quick_idles);
 
     void AllocateWorkerCommandBuffer();
+    /// Worker: begins the upload command buffer the first time a submission needs it
+    void OpenWorkerUploadBuffer();
 
     u64 SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                         std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt);
@@ -287,6 +306,8 @@ private:
 
     vk::CommandBuffer current_cmdbuf;
     vk::CommandBuffer current_upload_cmdbuf;
+    /// Worker: true once current_upload_cmdbuf has begun for the current submission
+    bool upload_cmdbuf_open = false;
 
     std::unique_ptr<CommandChunk> chunk;
     std::function<void()> on_submit;

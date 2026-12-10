@@ -72,6 +72,18 @@ void Fermi2D::Blit() {
     // This slot of the source block is TWOD_INVALIDATE_TEXTURE_DATA_CACHE, not a layer.
     src.layer = 0;
     const u32 bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(src.format));
+    // An empty surface has nothing to copy, and the texture cache cannot make an image of it
+    // (Vulkan refuses a 0x0 image). A pitch surface takes its width from the pitch.
+    const Surface& dst_surface = regs.dst;
+    const u32 dst_bytes_per_pixel =
+        BytesPerBlock(PixelFormatFromRenderTargetFormat(dst_surface.format));
+    if (src.height == 0 || dst_surface.height == 0 ||
+        (src.linear == MemoryLayout::Pitch ? src.pitch < bytes_per_pixel : src.width == 0) ||
+        (dst_surface.linear == MemoryLayout::Pitch ? dst_surface.pitch < dst_bytes_per_pixel
+                                                   : dst_surface.width == 0)) {
+        LOG_DEBUG(HW_GPU, "Skipping a blit with an empty source or destination surface");
+        return;
+    }
     const bool delegate_to_gpu = src.width > 512 && src.height > 512 && bytes_per_pixel <= 8 &&
                                  src.format != regs.dst.format;
 
