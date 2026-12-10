@@ -1,0 +1,508 @@
+# GPU IR and memory coherency contract
+
+Status: design draft, 2026-12-10. Nothing here is implemented yet.
+
+This document defines two things that must be designed together:
+
+- the **GPU IR**: the typed command stream between the guest graphics
+  frontends and the host backends;
+- the **memory coherency contract**: how every agent that reads or writes guest
+  memory agrees on which data is current.
+
+An IR command cannot be defined without saying what memory it reads and
+writes. A coherency model cannot be built without knowing what commands
+declare. So both are one contract.
+
+## 1. Goals and non-goals
+
+Goals:
+
+1. One graphics engine with several frontends and several backends:
+   - frontends: Maxwell (Switch 1 hardware), Ampere (Switch 2 hardware),
+     NVN HLE (high-level API emulation);
+   - backends: Vulkan and Metal;
+   - shared: IR, coherency manager, resource management, shader translation.
+2. Correctness first. A change that brings guarantees, testability and the
+   Switch 2 path is worth it with no FPS gain. A faster change with more
+   coherency bugs is a failure.
+3. No cost on the hardware path. FPS, frame pacing (1 % and 0.1 % lows),
+   RAM and VRAM must stay neutral or better at each step.
+4. A future hybrid mode (NVN HLE plus hardware emulation in the same game)
+   must be possible without another rewrite.
+
+Non-goals for now:
+
+- implementing NVN HLE or the Ampere frontend;
+- rewriting the texture or buffer caches;
+- changing GPU scheduling policies;
+- removing any existing tracking structure before its guarantees are proven
+  to be covered (section 5.9).
+
+## 2. What exists today
+
+### 2.1 Draw pipeline
+
+1. The guest submits command lists through `IVideo::PushGPUEntries`.
+2. The `ThreadManager` queue hands them to the **GPUDecode** thread:
+   - `DmaPusher` and the puller decode methods;
+   - the decode side of `Maxwell3D` writes `front_regs`, runs macros (HLE
+     macros are recorded as `HLECall`) and prefetches uniforms;
+   - it appends a method **stream** for the execute side.
+3. The **GPU** thread replays that stream into `regs`, then runs the draw:
+   `RasterizerVulkan::Draw` → `PrepareDraw` / `ConfigureImpl` → buffer,
+   texture and query caches → command recording.
+4. The **VulkanWorker** thread submits to the driver.
+
+The stream (`Maxwell3D::StreamKind`: `StreamRegs`, `StreamCall`,
+`StreamCBData`, `StreamInline`, `StreamHLE`, `StreamDeferred`,
+`StreamPrefetch`, `StreamPrefetchReset`) is already an internal IR. But it is
+register-level: the execute side receives register writes and reads Maxwell
+registers to build every draw. The backends therefore depend on Maxwell.
+
+Change tracking for reuse already exists. Generations `GEN_STATE`,
+`GEN_BUFFERS` and `GEN_NONE` let the GPU thread reuse a draw's
+configuration: about 16 % of draws are full reuse and about 50 % keep their
+state. The IR state blocks (section 4.2) generalize this.
+
+### 2.2 Measures that constrain the design
+
+- On desktop TOTK the GPU thread is the only wall. Adding +150 ns per draw
+  costs 8 to 15 % FPS; adding +1.5 µs per SVC is neutral.
+- The GPU thread spends about 1.4 µs per draw with a flat profile:
+  - `PrepareDraw` takes about 69 %;
+  - buffer binds take about 25 %;
+  - textures take about 10 %.
+- The decode thread is idle 45 to 60 % of the time. Moving macros to it gave
+  about +3 %.
+- Earlier splits (G1, G2) that moved work between threads measured neutral.
+  The cost of handing work between threads ate the gain.
+- Vertex and index sync uploads happen in only 0.07 % of calls.
+- NVN HLE track B (NVN → Vulkan through the Switch2RECOMP runtime):
+  - CPU-side gains were seen only with a null backend and async submit;
+    nothing was drawn;
+  - with real rendering, shader translation was the blocker;
+  - no significant FPS gain was shown on Windows.
+- Android is different. NCE and the guest CPU are a larger share of the
+  frame, so the IR must not add decode cost there.
+
+### 2.3 Coherency structures today
+
+About twenty structures each answer a slightly different question, at four
+granularities (4 KiB pages, 64 KiB pages, byte ranges, per image):
+
+| Owner | Structure | Meaning (short) |
+|---|---|---|
+| `DeviceMemoryManager` | cached / write-protected page counters | CPU writes trapped for these pages |
+| | `excluded_pages`, `engine_pages` | pages left out of tracking / touched by engines |
+| | `in_place_pages`, `in_place_ticks` | in-place GPU readbacks in flight |
+| | continuity boundaries, `MULTI_FLAG` | physical runs, aliases (one physical page at several device addresses) |
+| OS module | `GatherGPUDirtyMemory`, `GatherGPUDirtyMemoryForReadback` | JIT and NCE writes collected for the GPU |
+| Buffer cache | `word_manager` CPU / GPU / CachedCPU / Untracked / Preflushable bits | per-page state of buffer memory |
+| | `gpu_modified_ranges`, `uncommitted_…`, `committed_…` | GPU writes, before and after submission |
+| | `gpu_write_history` (64 KiB, never cleared) | "never GPU-written" proof, lock-free |
+| | `gpu_modified_pages` (4 KiB) | lock-free hint of GPU-modified pages |
+| | `async_downloads`, `downloaded_ranges`, `pending_download_ranges` | readbacks in flight |
+| | `protected_downloads`, `protected_download_pages` | downloads the guest must wait for |
+| | `untracked_gpu_writes` | GPU writes with unknown extent |
+| Texture cache | image `CpuModified` / `GpuModified` | per-image validity |
+| | `unpublished_read_pages`, `protected_downloads`, `protected_download_pages` | image readbacks |
+| Query cache | `active_async_pages`, `protected_result_pages`, `held_result_pages` | query results not yet in guest memory |
+| Metal rasterizer | `m_protected_result_pages` | same, Metal side |
+| GMMU, `DmaPusher` | `MappingGeneration`, `mapping_generation`, `compute_write_epoch` | mapping changes, compute writes |
+
+The `RasterizerInterface` has 72 virtual functions. Many of them are
+coherency questions asked in different words: `MustFlushRegion`,
+`MayHaveComputeWrites`, `IsCachedOnlyForQueryResults`,
+`AwaitsProtectedDownload`, `HasPendingResult`, `OnCPUWrite`,
+`OnCacheInvalidation`…
+
+Each structure was added to fix a real bug: Fenyx, Ender Magnolia, Sonic, FF
+Resonance, Absolum, MK1, DOOM, Pokémon Z-A. That is the reason to write the
+contract down. It is not a reason to delete them.
+
+## 3. Principles
+
+- **P1. The IR is origin-neutral.** No register offsets and no method
+  numbers. It describes graphics operations, resource identities, versioned
+  state and memory dependencies.
+- **P2. A frontend owns its translation.** Maxwell methods and macros, Ampere
+  methods and NVN API calls are each turned into IR by their frontend.
+  Backends never see the source.
+- **P3. Memory identity is physical.** The canonical key of guest memory is
+  the physical address range. GPU virtual addresses, device (SMMU) addresses
+  and CPU virtual addresses are views. Each view carries a mapping generation.
+- **P4. Every command declares its memory accesses.** It gives its read set
+  and its write set. If the extent is unknown, it says so explicitly and gets
+  conservative handling.
+- **P5. One logical source of truth, not one global structure.** The
+  coherency manager defines what is current. Caches keep their own
+  representation state, and no single global mutex is allowed.
+- **P6. Observe before replacing.** New logic first runs beside the old
+  logic, compares answers, and only then takes over.
+- **P7. No cost where nothing changed.** Generations and kept-state fast
+  paths stay. A draw that changes nothing must not pay for the IR.
+
+## 4. IR model
+
+### 4.1 Streams and ordering
+
+- There is one ordered IR stream per channel (hardware) or per queue (NVN).
+- Order across streams exists only through explicit synchronization:
+  semaphores, syncpoints and fences, as on hardware.
+- A command is small and fixed-size where possible. Target for a direct draw:
+  64 bytes or less, made of state block ids plus draw arguments.
+
+Command kinds:
+
+| Group | Commands |
+|---|---|
+| State | `BindState(block kind, block id)` |
+| Work | `Draw`, `DrawIndexed`, `DrawIndirect`, `DrawIndexedIndirect`, `DrawTexture`, `Dispatch`, `DispatchIndirect` |
+| Memory | `Clear`, `CopyBuffer`, `CopyImage`, `CopyBufferImage` (DMA engine), `Blit2D`, `InlineUpload` |
+| Queries | `QueryBegin`, `QueryEnd`, `QueryReport`, `CounterReset`, `ConditionalBegin`, `ConditionalEnd` |
+| Sync | `SemaphoreRelease`, `SemaphoreAcquire`, `SyncpointIncrement`, `SyncpointWait`, `Fence` |
+| Ordering | `Barrier(kind)` (tiled cache, fragment, compute→graphics), `TransformFeedbackBegin`, `TransformFeedbackEnd` |
+| Migration | `LegacyCall`: runs the old path at this position, in order |
+
+`LegacyCall` is what makes progressive migration possible. Anything not yet
+translated runs through the current code at its exact place in the stream.
+
+### 4.2 State blocks
+
+State is grouped into immutable blocks, each with an id, a version and a hash:
+
+| Block | Contents | Today |
+|---|---|---|
+| Pipeline | shader program ids per stage, rasterizer, depth/stencil, blend, vertex format, topology, multisample | pipeline key registers, `GEN_STATE` |
+| Dynamic | viewports, scissors, depth bias, stencil ref, blend constants, line width | dynamic state flags |
+| Targets | render target and depth views, extent, layers | `render_targets.h` |
+| Vertex input | vertex buffers, index buffer | `GEN_BUFFERS` |
+| Uniforms | uniform buffer ranges per stage | `state.shader_stages`, uniform prefetch |
+| Descriptors | texture/sampler/image table identity and version, storage buffers | descriptor tables, `ConfigureKeptImages` |
+
+- A frontend publishes a new block version only when a value it covers
+  changes.
+- The backend caches host objects per block version: pipelines, descriptor
+  sets, render passes.
+- NVN state objects (blend state, color/channel state, depth/stencil state…)
+  are immutable blocks already, so they map almost one to one.
+
+### 4.3 Deferred values
+
+Some inputs are unknown when the frontend translates, because they live in
+GPU memory that pending GPU work may still write:
+
+- indirect draw and dispatch arguments;
+- bindless handles read from constant buffers;
+- macro parameters read from memory;
+- query results used by conditional rendering.
+
+They are encoded as `Deferred<T>{range, read point}` and resolved by the
+consumer at execution. Resolving is a declared read, so the coherency manager
+sees it. This is how macros and indirect commands can move to the decode
+thread without waiting for the GPU thread.
+
+### 4.4 Resources
+
+A resource identity is `(kind, physical range, layout descriptor)`, plus an
+**id generation** used to detect stale references.
+
+- Hardware frontends give views: a GPU VA plus the GMMU mapping generation.
+  A resolver turns them into resource ids.
+- NVN gives API objects: a memory pool plus an offset, texture and buffer
+  objects. These resolve to the same identities.
+
+The same guest bytes therefore have one identity whichever frontend touched
+them. That is the condition for the hybrid mode. Resource lifetime (the
+Resource Lifetime Manager) keys on these ids and generations.
+
+### 4.5 Shaders
+
+- A shader identity is the program hash, the stage, the ISA and the
+  specialization key derived from state blocks.
+- The ISA is Maxwell SM or Ampere SM. NVN programs carry the same GPU
+  binaries, so NVN HLE reuses the same shader recompiler. It does not need a
+  separate translator, which was the blocker of track B.
+- Frontends feed the recompiler through the existing environment interface
+  (`GenericEnvironment`). A missing input (for example a constant buffer read
+  at compile time) is a declared read.
+
+### 4.6 Capabilities
+
+Ampere (T239) brings features Maxwell does not have, such as mesh/task
+shaders and variable rate shading. The IR grows by **optional** block kinds
+and command kinds, and backends advertise what they support. A Maxwell-only
+path never sees or pays for them.
+
+## 5. Memory coherency contract
+
+### 5.1 Identity and views
+
+| Level | Key | Changes when |
+|---|---|---|
+| Canonical | physical range (4 KiB pages + byte extents) | never: it is the memory |
+| Device view | SMMU device address | SMMU map/unmap, aliases (`MULTI_FLAG`) |
+| GPU view | GPU VA per GMMU address space | GMMU map/unmap/remap |
+| CPU view | guest VA per process | process memory map |
+
+- Each view has a **mapping generation**. A map, unmap or remap bumps the
+  generation of the ranges it touches.
+- A resolved view keeps the generation it was resolved with. Use with an old
+  generation is either a bug or an explicitly ordered use from before the
+  change (I3 below).
+
+### 5.2 Agents
+
+| Agent | Writes detected by | Reads served by |
+|---|---|---|
+| Guest CPU, JIT | page traps, `GatherGPUDirtyMemory` | readback (flush) of GPU-written data |
+| Guest CPU, NCE | same; tracking cost differs on Android | same |
+| HLE services (nvdrv, buffer queue, applets) | explicit writes through the memory interface | same |
+| DMA engine (`MaxwellDMA`) | IR `Copy*` write set | IR read set |
+| GPU 3D and compute | IR write set: render targets, storage, image stores, transform feedback | IR read set |
+| Query unit | IR `QueryReport` and semaphore write sets | guest readback |
+| Inline-to-memory | IR `InlineUpload` write set | — |
+| NVN HLE | the NVN frontend declares writes as IR commands | same as GPU |
+| Presentation | read only | composite reads |
+
+### 5.3 Write lifecycle
+
+A write moves through these states:
+
+1. **Declared**: an IR command with this write set is recorded.
+2. **Submitted**: the command is in a host queue.
+3. **Completed**: the host fence covering it has signaled.
+4. **Visible to a consumer**: the bytes exist in the representation that
+   consumer reads:
+   - guest memory, once the download is done;
+   - another cache representation, once a copy or alias resolve is done;
+   - a later GPU command, once the barrier is placed.
+
+Visibility is **per consumer**. Data can be completed and visible to the GPU
+while still not visible to the guest CPU. Most current coherency bugs are a
+mix-up between "completed" and "visible to the guest".
+
+### 5.4 Representations
+
+A physical range can have several valid representations at the same time:
+guest memory, one or more buffers, images of different layouts or formats.
+
+- Each (range, representation) pair has a state: **Valid**, **Stale** or
+  **Pending(fence)**.
+- There is no single owner.
+- A write through one representation makes the others Stale, unless it is a
+  declared compatible alias (same bytes, same layout).
+
+### 5.5 Granularity
+
+- The contract only requires **conservative answers**: never "clean" when a
+  write may exist, and never "visible" before it is.
+- Granularity is an implementation choice per region class. Examples:
+  - pages for large buffers;
+  - byte extents for streamed uniforms and for partial render target writes;
+  - "never written" history for lock-free fast paths.
+- A page version alone is not enough. A partial write must not make a whole
+  page clean or wholly GPU-owned (I7).
+
+### 5.6 Questions every component may ask
+
+These replace the scattered questions of `RasterizerInterface` over time:
+
+| Question | Replaces today | Fast path |
+|---|---|---|
+| `MayBeGpuWritten(range)` | `gpu_write_history`, `gpu_modified_pages`, `MayHaveComputeWrites` | lock-free, conservative |
+| `PendingWrites(range) → fences` | `HasPendingResult`, `AwaitsProtected*Download` | |
+| `MakeVisible(range, consumer)` | `FlushRegion`, `MustFlushRegion`, `WaitProtected*` | |
+| `OnAgentWrite(range, agent)` | `OnCPUWrite`, `InvalidateRegion`, `OnCacheInvalidation` | |
+| `Declare(command, reads, writes)` | implicit today | done at IR build |
+
+### 5.7 Unknown extents
+
+Some writes have no extent known in advance:
+
+- global memory stores through pointers held in constant buffers;
+- storage buffers with no bound size;
+- some DMA paths.
+
+The rules:
+
+- The command declares `UnknownWrite(bound)` with the best bound available,
+  such as the bound buffer size or the mapped range.
+- The manager treats the whole bound as possibly written, as
+  `untracked_gpu_writes` does today.
+- Shrinking a bound needs proof, such as shader analysis. A guess is not
+  enough.
+
+### 5.8 Invariants
+
+- **I1. Guest reads after synchronization.** When the guest observes the fence,
+  semaphore or syncpoint that orders it after a GPU write, a guest read of
+  that range returns the written data.
+- **I2. GPU reads after CPU writes.** A GPU command reads data at least as new
+  as every CPU write made before the submission that contains it.
+- **I3. Mapping order.** Commands recorded after a mapping change use the new
+  translation, and commands recorded before it use the old one.
+- **I4. Reuse after completion.** Memory or a host object of a destroyed
+  resource is not reused before every command that references it has
+  completed. This is the Resource Lifetime Manager's job.
+- **I5. Aliases.** A write through one alias makes the other aliases'
+  representations stale before their next read.
+- **I6. Query results.** A report or semaphore write is visible to the guest
+  by the time the guest observes the fence that orders it.
+- **I7. Partial writes.** A partial write never marks more bytes clean or
+  GPU-owned than it wrote.
+
+Some settings relax invariants on purpose, for speed. The contract names them
+so that "exact" mode means something:
+
+| Setting | Relaxes |
+|---|---|
+| `skip_untracked_store_readback` | section 5.7: unknown-extent GPU stores are not read back |
+| `background_gpu_readbacks` | I1 and I6: results may arrive after the fence |
+| `skip_readback_wait` | I1 |
+| `skip_conditional_render_wait` | conditional rendering uses whatever result is ready |
+
+The GPU capture work showed the cost of this. With these settings on, the
+same capture rendered differently from run to run (`docs/gpu-capture.md` on
+branch `feature/gpu-capture`).
+
+### 5.9 Retiring old structures
+
+A structure from section 2.3 is removed only when all of these hold:
+
+1. its guarantee is written as an invariant or a question above;
+2. the observer has answered the same way over the capture corpus and over
+   the bug-history games, with no mismatch;
+3. the A/B bench is neutral or better.
+
+## 6. Frontends
+
+### 6.1 Maxwell (Switch 1, current)
+
+- The decode thread translates methods into IR, with state blocks built where
+  registers change.
+- HLE macros emit IR directly. LLE macros run on decode, and their memory
+  reads become `Deferred` values.
+- Everything not migrated stays a `LegacyCall`, so the register stream keeps
+  working during migration.
+
+### 6.2 Ampere (Switch 2)
+
+- New engine classes (3D, compute, copy) feed the same IR.
+- Differences are absorbed by optional blocks and commands (section 4.6), not
+  by forks of the backend.
+- The Ampere method layout, descriptor formats and copy engine need real
+  Switch 2 data, which belongs to the Eglantine fork.
+
+### 6.3 NVN HLE
+
+- The frontend translates NVN API calls into IR:
+  - command buffer recording becomes an IR stream;
+  - NVN state objects become state blocks;
+  - draws, copies and queries become IR commands.
+- Memory: NVN memory pools are guest physical memory. Buffers and textures
+  are (pool, offset), so they use the same identities and the same
+  coherency manager as the hardware path.
+- Shaders: NVN programs hold Maxwell or Ampere binaries, so they use the same
+  recompiler.
+- Sync: NVN sync objects and queue fences become IR fences on the shared host
+  syncpoint timeline.
+- Cost: NVN is only another producer of IR. The hardware path pays nothing
+  for its existence.
+
+#### Hybrid mode
+
+A game where some work goes through NVN HLE and some through pushbuffers
+(for example, NVN functions not implemented yet, falling back to the
+driver's own pushbuffer output) is possible under three rules:
+
+1. **Shared identity and coherency.** Both paths resolve to the same resource
+   ids and declare to the same manager (sections 4.4 and 5).
+2. **Handoff only at submission boundaries.** The two paths meet at queue
+   submissions, ordered by the shared syncpoint timeline. Never mid-stream.
+3. **No shared register state.** The hardware frontend takes its state only
+   from the pushbuffers it decodes. NVN HLE never writes Maxwell registers,
+   and the hardware path never assumes state left by HLE commands.
+
+## 7. Backends and the common rasterizer core
+
+| Common core (backend-neutral) | Backend (Vulkan, Metal) |
+|---|---|
+| IR consumption and ordering | render passes / encoders |
+| resource resolution, lifetime | allocations, memory types |
+| coherency decisions (section 5) | physical barriers |
+| state block caching, shader keys | pipeline objects, descriptors |
+| query and conditional semantics | submission, fences |
+
+- The backend interface is narrow and per block version, not per register.
+  `CreatePipeline(blocks)`, `BindTargets`, `BindSet(version)`, `Draw(args)`,
+  `Copy`, `Barrier(hint)`, `Query*`, `Fence`.
+- A virtual call per draw (a few ns against about 1.4 µs) is acceptable.
+  Allocations per draw and copies of whole register files are not.
+- Logic is extracted from the Vulkan rasterizer as it migrates to the IR,
+  not in one big move. Metal joins once a block kind is stable.
+
+## 8. Performance and threading budget
+
+- The IR is built on the decode thread, which is idle 45 to 60 %. It must
+  remove more GPU thread work than it adds there.
+- There is no per-draw synchronization between threads. Work is handed over in
+  batches, as the current stream does (lessons from G1 and G2).
+- The experimental target for the first IR prototype is 1.0 µs per direct
+  draw on the GPU thread. It is a target, not the success criterion.
+- Measure the whole pipeline, not one stage:
+  - decode, IR build, queue, execute, worker;
+  - waits;
+  - FPS, 1 % lows, RAM and VRAM;
+  - the cost of the instrumentation itself.
+- Android has its own budget. Decode cost matters there more than on desktop.
+
+## 9. Migration plan
+
+Each step must pass three gates:
+
+- the GPU capture corpus (`tools/gpu-compare.ps1`);
+- the TOTK and Odyssey bench, neutral or better;
+- checks on the bug-history games.
+
+| Step | Content | Behaviour change |
+|---|---|---|
+| 0 | GPU capture, replay and compare corpus | none (done, `feature/gpu-capture`) |
+| 1 | Contract types (physical range, generations, agents, write states) and the coherency **observer**, fed by existing hooks; debug mismatch counters | none |
+| 2 | IR types; Maxwell frontend emits IR for direct draws (indexed and not; no transform feedback, conditional or indirect); an adapter runs IR on the current rasterizer; setting to A/B against the legacy path | opt-in |
+| 3 | The Vulkan path consumes IR state blocks natively for migrated draws, with no register reads | opt-in, then default |
+| 4 | Extend: indirect, compute, copies, clears, queries, conditional rendering, macros | per kind |
+| 5 | The coherency manager decides for migrated commands; old structures retire per section 5.9 | per structure |
+| 6 | Metal on the common core; Ampere frontend; NVN frontend prototype | new paths |
+
+These run beside the steps, as separate work:
+
+- Resource Lifetime Manager (I4);
+- debug memory invariant checks;
+- lock-order detector.
+
+## 10. Validation
+
+- **GPU capture corpus:** the same frames within tolerance, A/B against the
+  reference build.
+- **Observer mismatch counters** and dumps, in debug builds.
+- **Unit tests of the coherency state machine:** aliases, partial writes,
+  remap during pending work, unknown extents, readback then CPU write.
+- **Bug-history games:** Fenyx, Ender Magnolia, Sonic, FF Resonance, Absolum,
+  MK1, DOOM, Pokémon Z-A, Pikmin 4.
+- **Benchmarks:** TOTK and Odyssey as fast references, then XC3, DOOM, MK1
+  and Pikmin 4, on Windows, Android and macOS.
+
+## 11. Open questions
+
+1. How often are physical pages aliased at several device addresses
+   (`MULTI_FLAG`) in real games? The observer should count it.
+2. How often are writes partial, and of what kind? This decides range
+   versions against page versions per region class.
+3. Which macros can run fully on decode? Measured +3 % so far.
+4. What is the exact feature list of T239 for the IR's optional blocks? It
+   needs Switch 2 data.
+5. Which NVN functions would need a pushbuffer fallback in hybrid mode, and
+   is that fallback worth it?
+6. Does building the IR on the decode thread still pay off on Android, where
+   decode competes with the guest CPU?
