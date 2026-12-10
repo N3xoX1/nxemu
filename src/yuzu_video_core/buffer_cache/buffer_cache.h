@@ -406,6 +406,26 @@ bool BufferCache<P>::DMAClear(GPUVAddr dst_address, u64 amount, u32 value) {
 }
 
 template <class P>
+bool BufferCache<P>::CanObtainContinuousBuffer(GPUVAddr gpu_addr, u32 size,
+                                               u32 required_alignment) const {
+    if (size == 0) {
+        return false;
+    }
+    const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr);
+    if (!device_addr || gpu_memory->MaxContinuousRange(gpu_addr, size) < size) {
+        return false;
+    }
+    // Buffers start on a caching page, so a power-of-two alignment up to that page holds in the
+    // buffer exactly when it holds in device memory. Other alignments depend on the buffer
+    // ObtainBuffer picks: the caller checks the offset it returns.
+    if (required_alignment > 1 && std::has_single_bit(required_alignment) &&
+        required_alignment <= CACHING_PAGESIZE) {
+        return (*device_addr % required_alignment) == 0;
+    }
+    return true;
+}
+
+template <class P>
 std::pair<typename P::Buffer*, u32> BufferCache<P>::ObtainBuffer(GPUVAddr gpu_addr, u32 size,
                                                                  ObtainBufferSynchronize sync_info,
                                                                  ObtainBufferOperation post_op) {

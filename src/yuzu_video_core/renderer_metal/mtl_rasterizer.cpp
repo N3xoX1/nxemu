@@ -420,7 +420,17 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
     }
-    const u32 buffer_size = static_cast<u32>(buffer_operand.pitch * buffer_operand.height);
+    const u64 full_buffer_size = static_cast<u64>(buffer_operand.pitch) * buffer_operand.height;
+    if (full_buffer_size == 0 || full_buffer_size > (std::numeric_limits<u32>::max)()) {
+        return false;
+    }
+    const u32 buffer_size = static_cast<u32>(full_buffer_size);
+    const u32 required_alignment =
+        IS_IMAGE_UPLOAD ? 1U : VideoCore::Surface::BytesPerBlock(texture_cache.ImageFormat(image_id));
+    if (!buffer_cache.CanObtainContinuousBuffer(buffer_operand.address, buffer_size,
+                                                required_alignment)) {
+        return false;
+    }
     if constexpr (!IS_IMAGE_UPLOAD) {
         // Before ObtainBuffer reads guest memory into the buffer: the copy writes rows with
         // padding between them, and the buffer writes all of it back.
@@ -445,11 +455,12 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
         texture_cache.PrepareImage(image_id, true, false);
         image->UploadMemory(buffer->Handle(), offset, copy_span);
     } else {
+        // A buffer other than the checked one can hold the range: the copy needs a texel
+        // aligned offset
         if (offset % VideoCore::Surface::BytesPerBlock(image->info.format) != 0) {
             return false;
         }
-        texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span,
-                                              buffer_operand.address, buffer_size);
+        texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span);
     }
     return true;
 }
