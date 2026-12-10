@@ -815,9 +815,26 @@ Checks added:
 - **Images in build mode** (`NXEMU_GPU_IR=1`, use on, no verify, so no repair): all 5
   captures match, also with stress on.
 - **Fast readback** (`NXEMU_REPLAY_FALSE=nxcore:GpuExactReadback`, the shipping default):
-  totk-field-night has 1 to 3 frames over tolerance (frames 6, 10, 36, 43) with any build,
-  including the build before the IR and the reference against itself: the known fast readback
-  race, not the IR. The other captures match exactly.
+  first runs showed 1 to 3 frames of totk-field-night over tolerance with every build. Most of
+  it, and the "frame 43" noise, came from the replayer: it set its video settings before the
+  video module loaded the user's own, so asynchronous shader building stayed on and draws whose
+  pipeline was still building were skipped depending on timing (fixed in the replayer,
+  `docs/gpu-capture.md`). With that fixed, exact readback replays differ only by GPU noise (no
+  frame over tolerance in 24 runs) and the corpus passes in build mode with no noise list.
+- **What fast readback still changes:** about 1 run in 20 a frame of totk-field-night gets a
+  few thousand pixels of thin lines along silhouettes (frames 6 and 36 seen), never with exact
+  readback (0 in 24 runs). The observer sees no missed case (no late download over newer CPU
+  data); fast runs copy less to guest memory (102 MiB against 117 MiB), so a result is read
+  before or after the GPU wrote it depending on timing. This is the case for the step 5 rule
+  below.
+
+**Rule for phase C (deterministic fast readback):** a fast readback must return a defined
+version of the data (for example the result of the last submission the GPU finished before the
+read's submission), never "whatever is done when the CPU looks". It keeps the speed (no wait on
+the GPU) and makes runs reproducible. Test: 24 fast replays of totk-field-night with no frame
+over tolerance between runs. Switches used to split the four fast paths (puller fence acquire,
+fence delay, query payload at submission, readback wait skip) are kept as a patch outside the
+tree.
 
 Not changed yet, tracked in the roadmap (T1 neutrality rule): raw `MsaaMode` values and GPU
 virtual addresses in blocks, shader identity by address, the unused vertex buffer divisor.

@@ -287,7 +287,12 @@ void Observer::OnMap() {
 void Observer::OnFrame() {
     State& s = GetState();
     std::scoped_lock lock{s.mutex};
-    if (++s.frames % REPORT_FRAMES == 0) {
+    static const bool report_file = [] {
+        const char* path = std::getenv("NXEMU_COHERENCE_REPORT");
+        return path != nullptr && *path != 0;
+    }();
+    // Short runs (GPU capture replays) still leave a report file
+    if (++s.frames % REPORT_FRAMES == 0 || (report_file && s.frames % 30 == 0)) {
         Publish(s);
     }
 }

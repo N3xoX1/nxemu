@@ -361,7 +361,7 @@ priority. The main CPU lever is the speed of guest code itself (T7).
 |---|---|---|
 | A | T0: safety net, observer, invariants I1-I6 and GPU resource lifetimes checked in debug builds | no missed case in the corpus games; invariant checks catch the known bug history |
 | B | T1 direct draws (first experimental build, behind `NXEMU_GPU_IR`) | blocks right on the corpus; GPU thread cost of the IR near zero (done for direct draws: 43 ns per draw) |
-| C | Active coherency foundations (contract steps 3 to 5) and T10 Resource Lifetime Manager | coherency decided outside the draw; every host resource freed through one manager |
+| C | Active coherency foundations (contract steps 3 to 5), deterministic fast readback (contract 16), and T10 Resource Lifetime Manager | coherency decided outside the draw; fast readback replays reproducible; every host resource freed through one manager |
 | D | T1 completed for direct draws: the rest of the draw state in blocks (pipeline key state, dynamic state, uniform buffers, textures and samplers); `NXEMU_GPU_IR_USE` default and register path of the moved state removed, after an outside review | no register read in the direct draw path; IR on at FPS parity or better |
 | E | T2: Amdahl measure including binding resolution, then the parallel recording prototype on direct draws with bindings resolved on workers | recording scales on TOTK and on a GPU-thread-bound game |
 | E2 | T1 extended to the other command kinds (indirect, clears, compute, transfers) | gains on more games |
