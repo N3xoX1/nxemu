@@ -250,11 +250,16 @@ bool DmaPusher::Step()
             // arguments, including at Normal accuracy where DMA reads may be unsafe.
             const std::size_t words = std::min<std::size_t>(dma_state.method_count, header.size);
             Engines::EngineInterface * const subchannel = subchannels[dma_state.subchannel];
+            // Draw arguments continued in a separate GP entry are NVN indirect draw arguments, in
+            // memory the GPU may have just written. A download clears its GPU-modified mark while
+            // the guest copy can lag behind, and CPU writes to the same page drop IsMemoryCached to
+            // zero. Always let the draw macros read them on the GPU (Eden #4783, Lichii #2642).
             if (!IsThreaded())
             {
                 // The queued draws must mark their GPU writes before the dirty check
                 DrainMaxwell3D();
                 subchannel->current_dirty =
+                    macro_payload ||
                     memory_manager.IsMemoryDirty(dma_state.dma_get, words * sizeof(u32));
             }
             else if (compute_payload)
@@ -265,9 +270,7 @@ bool DmaPusher::Step()
             }
             else
             {
-                // Early check, the macro call checks again after the queued work
-                subchannel->current_dirty =
-                    memory_manager.IsMemoryDirty(dma_state.dma_get, words * sizeof(u32));
+                subchannel->current_dirty = true;
                 subchannel->current_payload = true;
             }
         }
@@ -1185,64 +1188,6 @@ void DmaPusher::FrontSyncpointIncrement(u32 method, u32 argument) const
     gpu.Host1x().GetSyncpointManager().IncrementHostAtDecode(action.syncpoint_id);
 }
 
-void DmaPusher::KeepPullerSemaphoreOnGpuThread(u32 method, u32 argument) const
-{
-    if (!signals_fences_at_decode)
-    {
-        return;
-    }
-    const GPUVAddr semaphore =
-        (GPUVAddr{front_puller_regs[static_cast<u32>(BufferMethods::SemaphoreAddressHigh)]} << 32) |
-        front_puller_regs[static_cast<u32>(BufferMethods::SemaphoreAddressLow)];
-    switch (static_cast<BufferMethods>(method))
-    {
-    case BufferMethods::SemaphoreOperation:
-        if (!IsPullerAcquire(method, argument))
-        {
-            KeepReleasesOnGpuThread(semaphore, VideoCommon::GPUThread::BackQueue::LongReportSize);
-        }
-        return;
-    case BufferMethods::SemaphoreRelease:
-        KeepReleasesOnGpuThread(semaphore, sizeof(u32));
-        return;
-    default:
-        return;
-    }
-}
-
-void DmaPusher::KeepCopySemaphoreOnGpuThread(u32 subchannel_id, u32 method,
-                                             std::span<const u32> arguments) const
-{
-    using Regs = Engines::MaxwellDMA::Regs;
-    using LaunchDMA = Engines::MaxwellDMA::LaunchDMA;
-    if (!signals_fences_at_decode || subchannel_type[subchannel_id] != Engines::EngineTypes::MaxwellDMA ||
-        method != offsetof(Regs, launch_dma) / sizeof(u32))
-    {
-        return;
-    }
-    const bool any_launch_releases = std::ranges::any_of(arguments, [](u32 argument) {
-        LaunchDMA launch;
-        static_assert(sizeof(launch) == sizeof(argument));
-        std::memcpy(&launch, &argument, sizeof(launch));
-        return launch.semaphore_type.Value() != LaunchDMA::SemaphoreType::NONE;
-    });
-    if (!any_launch_releases)
-    {
-        return;
-    }
-    Engines::MaxwellDMA::Semaphore semaphore;
-    std::memcpy(&semaphore, front_copy.data() + offsetof(Regs, semaphore) / sizeof(u32), sizeof(semaphore));
-    KeepReleasesOnGpuThread(semaphore.address, VideoCommon::GPUThread::BackQueue::LongReportSize);
-}
-
-void DmaPusher::KeepReleasesOnGpuThread(GPUVAddr address, u64 size) const
-{
-    for (const auto & [device_address, device_size] : memory_manager.GetSubmappedDeviceRange(address, size))
-    {
-        gpu.BackQueue().KeepReleasesOnGpuThread(device_address, device_address + device_size);
-    }
-}
-
 void DmaPusher::CallMethod(u32 argument) const
 {
     if (dma_state.method < non_puller_methods)
@@ -1259,7 +1204,6 @@ void DmaPusher::CallMethod(u32 argument) const
         front_puller_regs[dma_state.method] = argument;
         UpdateUniformPrefetchAtAcquire(dma_state.method, argument);
         FrontSyncpointIncrement(dma_state.method, argument);
-        KeepPullerSemaphoreOnGpuThread(dma_state.method, argument);
         if (IsPullerRegisterOnly(dma_state.method))
         {
             // Order against Maxwell3D does not matter, only the puller triggers read these
@@ -1298,7 +1242,6 @@ void DmaPusher::CallMethod(u32 argument) const
                 ApplyFrontSink(dma_state.subchannel);
                 TrackFrontRegister(dma_state.subchannel, dma_state.method, argument);
                 posted_dispatch = 0;
-                KeepCopySemaphoreOnGpuThread(dma_state.subchannel, dma_state.method, std::span{&argument, 1});
                 const BackWrites writes = EngineWrites(dma_state.subchannel, dma_state.method);
                 PostBack([this, subchannel, sink = std::move(front_sinks[dma_state.subchannel]), segment,
                           method = dma_state.method, argument,
@@ -1344,7 +1287,6 @@ void DmaPusher::CallMultiMethod(const u32 * base_start, u32 num_methods) const
             front_puller_regs[dma_state.method] = base_start[i];
             UpdateUniformPrefetchAtAcquire(dma_state.method, base_start[i]);
             FrontSyncpointIncrement(dma_state.method, base_start[i]);
-            KeepPullerSemaphoreOnGpuThread(dma_state.method, base_start[i]);
         }
         PostBack([this, payload = std::vector<u32>(base_start, base_start + num_methods),
                   method = dma_state.method, subchannel_id = dma_state.subchannel,
@@ -1371,8 +1313,6 @@ void DmaPusher::CallMultiMethod(const u32 * base_start, u32 num_methods) const
                     TrackFrontRegister(dma_state.subchannel, dma_state.method, base_start[num_methods - 1]);
                 }
                 posted_dispatch = 0;
-                KeepCopySemaphoreOnGpuThread(dma_state.subchannel, dma_state.method,
-                                             std::span{base_start, num_methods});
                 const BackWrites writes = EngineWrites(dma_state.subchannel, dma_state.method);
                 // A compute parameter payload from its own GP entry is read once the queued work
                 // has run, like the macro parameters of Maxwell3D

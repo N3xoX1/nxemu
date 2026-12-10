@@ -735,6 +735,32 @@ void BufferCache<P>::BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index, 
 }
 
 template <class P>
+std::pair<GPUVAddr, u32> BufferCache<P>::BindGraphicsStorageBufferRange(size_t stage,
+                                                                        size_t ssbo_index,
+                                                                        GPUVAddr gpu_addr,
+                                                                        u32 size,
+                                                                        bool is_written) {
+    channel_state->enabled_storage_buffers[stage] |= 1U << ssbo_index;
+    const u32 alignment = runtime.GetStorageBufferAlignment();
+    const GPUVAddr aligned_gpu_addr = Common::AlignDown(gpu_addr, alignment);
+    const u32 aligned_size = static_cast<u32>(gpu_addr - aligned_gpu_addr) + size;
+    const std::optional<DAddr> device_addr =
+        size != 0 ? gpu_memory->GpuToCpuAddress(aligned_gpu_addr) : std::nullopt;
+    if (!device_addr ||
+        gpu_memory->MaxContinuousRange(aligned_gpu_addr, aligned_size) != aligned_size) {
+        channel_state->storage_buffers[stage][ssbo_index] = NULL_BINDING;
+        return {0, 0};
+    }
+    channel_state->written_storage_buffers[stage] |= (is_written ? 1U : 0U) << ssbo_index;
+    channel_state->storage_buffers[stage][ssbo_index] = Binding{
+        .device_addr = *device_addr,
+        .size = aligned_size,
+        .buffer_id = BufferId{},
+    };
+    return {aligned_gpu_addr, aligned_size};
+}
+
+template <class P>
 void BufferCache<P>::UnbindGraphicsTextureBuffers(size_t stage) {
     channel_state->enabled_texture_buffers[stage] = 0;
     channel_state->written_texture_buffers[stage] = 0;

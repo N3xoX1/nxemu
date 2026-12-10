@@ -317,6 +317,13 @@ public:
 
     void UnbindGraphicsStorageBuffers(size_t stage);
 
+    /// Binds a range the host chose, one device-contiguous run of GPU memory, as a graphics
+    /// storage buffer. Returns the bound address, aligned down for the host, and size, or zeros
+    /// when nothing could be bound.
+    std::pair<GPUVAddr, u32> BindGraphicsStorageBufferRange(size_t stage, size_t ssbo_index,
+                                                            GPUVAddr gpu_addr, u32 size,
+                                                            bool is_written);
+
     void BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index, u32 cbuf_index, u32 cbuf_offset,
                                    bool is_written, bool untracked_writes_only);
 

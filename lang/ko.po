@@ -4790,3 +4790,15 @@ msgstr "Shift"
 #: src/nxemu/ui/views/software_keyboard.cpp
 msgid "Enter"
 msgstr "입력"
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "Mii"
+msgstr "Mii"
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "A firmware is required to create or edit Miis."
+msgstr "Mii를 만들거나 편집하려면 펌웨어가 필요합니다."
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "To create or edit Miis, install the console's firmware, then choose Real applet for Mii Edit in the Advanced settings. Continuing leaves your Miis as they are, or adds a random Mii with your profile name when the game asks for a new one."
+msgstr "Mii를 만들거나 편집하려면 본체 펌웨어를 설치한 뒤 고급 설정에서 Mii 편집을 실제 애플릿으로 선택하세요. 계속하면 Mii는 그대로 유지되거나, 게임이 새 Mii를 요청할 때 프로필 이름을 가진 무작위 Mii가 추가됩니다."

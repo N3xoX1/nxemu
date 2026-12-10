@@ -28,6 +28,7 @@
 #include "yuzu_video_core/renderer_metal/mtl_buffer_cache.h"
 #include "yuzu_video_core/renderer_metal/mtl_fence_manager.h"
 #include "yuzu_video_core/renderer_metal/mtl_pipeline_cache.h"
+#include "yuzu_video_core/pointer_windows.h"
 #include "yuzu_video_core/renderer_metal/mtl_render_pass_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
 #include "yuzu_video_core/renderer_metal/mtl_texture_cache.h"
@@ -561,7 +562,13 @@ private:
     u32 m_recorded_down_factor_bits{0x3F800000u};
     std::array<f32, 4> m_recorded_render_area{};
     std::array<u32, 6> m_recorded_rescaling_masks{};
+    bool m_recorded_has_pointer_windows{};
+    Shader::Backend::SPIRV::PointerWindowWords m_recorded_pointer_windows{};
     bool m_push_recorded{};
+    /// Windows over global memory the current draw's shaders reach through loaded pointers,
+    /// filled by ConfigureGraphicsResources
+    VideoCommon::PointerWindowBuilder m_pointer_window_builder;
+    VideoCommon::PointerWindows m_pointer_windows{};
     /// Cached viewport/scissor inputs so unchanged draws skip the 16-slot recompute.
     const void* m_cached_vp_engine{};
     s64 m_cached_vp_area_width{};

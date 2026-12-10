@@ -44,14 +44,10 @@ Result OpusDecoderManager::GetWorkBufferSize(const OpusParameters& params, u32& 
         .channel_count = params.channel_count,
         .use_large_frame_size = false,
     };
-    R_RETURN(GetWorkBufferSizeExEx(ex, out_size));
+    R_RETURN(GetWorkBufferSizeEx(ex, out_size));
 }
 
 Result OpusDecoderManager::GetWorkBufferSizeEx(const OpusParametersEx& params, u32& out_size) {
-    R_RETURN(GetWorkBufferSizeExEx(params, out_size));
-}
-
-Result OpusDecoderManager::GetWorkBufferSizeExEx(const OpusParametersEx& params, u32& out_size) {
     R_UNLESS(IsValidChannelCount(params.channel_count), ResultInvalidOpusChannelCount);
     R_UNLESS(IsValidSampleRate(params.sample_rate), ResultInvalidOpusSampleRate);
 
@@ -60,6 +56,21 @@ Result OpusDecoderManager::GetWorkBufferSizeExEx(const OpusParametersEx& params,
     work_buffer_size +=
         Common::AlignUp((frame_size * params.channel_count) / (48'000 / params.sample_rate), 64);
     out_size = work_buffer_size + 0x600;
+    R_SUCCEED();
+}
+
+Result OpusDecoderManager::GetWorkBufferSizeExEx(const OpusParametersEx& params, u32& out_size) {
+    R_UNLESS(IsValidChannelCount(params.channel_count), ResultInvalidOpusChannelCount);
+    R_UNLESS(IsValidSampleRate(params.sample_rate), ResultInvalidOpusSampleRate);
+
+    // The DSP variant keeps the decoder state outside the guest buffer: the size only covers the
+    // output frame and the input buffer. Games with a fixed audio heap (YOBARAI Detective) run out
+    // of memory when the decoder state is counted. OpusDecoder::Initialize sizes its host buffer
+    // for the decoder state itself.
+    const int frame_size{params.use_large_frame_size ? 5760 : 1920};
+    out_size =
+        Common::AlignUp((frame_size * params.channel_count) / (48'000 / params.sample_rate), 64) +
+        0x600;
     R_SUCCEED();
 }
 

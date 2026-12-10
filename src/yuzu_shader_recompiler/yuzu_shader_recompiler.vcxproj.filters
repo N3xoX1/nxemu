@@ -444,7 +444,13 @@
     <ClCompile Include="frontend\maxwell\translate\impl\impl.cpp">
       <Filter>Source Files\frontend\maxwell\translate\impl</Filter>
     </ClCompile>
+    <ClCompile Include="frontend\maxwell\translate\impl\byte_permute.cpp">
+      <Filter>Source Files\frontend\maxwell\translate\impl</Filter>
+    </ClCompile>
     <ClCompile Include="frontend\maxwell\translate\impl\integer_add.cpp">
+      <Filter>Source Files\frontend\maxwell\translate\impl</Filter>
+    </ClCompile>
+    <ClCompile Include="frontend\maxwell\translate\impl\integer_multiply.cpp">
       <Filter>Source Files\frontend\maxwell\translate\impl</Filter>
     </ClCompile>
     <ClCompile Include="frontend\maxwell\translate\impl\integer_add_three_input.cpp">

@@ -758,6 +758,23 @@ struct RangedBarrierRange {
     return VK_FORMAT_R32_UINT;
 }
 
+[[nodiscard]] u32 BytesPerTexel(Shader::ImageFormat format) {
+    switch (format) {
+    case Shader::ImageFormat::R8_SINT:
+    case Shader::ImageFormat::R8_UINT:
+        return 1;
+    case Shader::ImageFormat::R16_UINT:
+    case Shader::ImageFormat::R16_SINT:
+        return 2;
+    case Shader::ImageFormat::R32G32_UINT:
+        return 8;
+    case Shader::ImageFormat::R32G32B32A32_UINT:
+        return 16;
+    default:
+        return 4;
+    }
+}
+
 void BlitScale(Scheduler& scheduler, VkImage src_image, VkImage dst_image, const ImageInfo& info,
                VkImageAspectFlags aspect_mask, const Settings::ResolutionScalingInfo& resolution,
                bool up_scaling = true) {
@@ -2714,6 +2731,13 @@ VkImageView ImageView::StorageView(Shader::TextureType texture_type,
     }
     if (!image_handle) {
         return VK_NULL_HANDLE;
+    }
+    // A typed view must have the texel size of the image to be view compatible. Games can bind an
+    // image of another size than the shader's load or store (Civilization VII binds an
+    // A2B10G10R10 image to a 64-bit load): the view then takes the image format.
+    if (image_format != Shader::ImageFormat::Typeless &&
+        BytesPerTexel(image_format) != VideoCore::Surface::BytesPerBlock(format)) {
+        image_format = Shader::ImageFormat::Typeless;
     }
     const VkFormat view_format =
         image_format == Shader::ImageFormat::Typeless

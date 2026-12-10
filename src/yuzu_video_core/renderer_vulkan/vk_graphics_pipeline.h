@@ -27,6 +27,7 @@
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
+#include "yuzu_video_core/pointer_windows.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -285,6 +286,9 @@ private:
     [[nodiscard]] bool ConfigureKeptImages(bool is_indexed);
 
     void BindStorageBuffers(size_t stage);
+    /// Reads the pointer tables of the pipeline's stages and groups what they point to into the
+    /// pointer windows
+    void UpdatePointerWindows();
     void BindTextureBuffers(size_t stage, const VideoCommon::ImageViewInOut*& views_it);
     void AddKeptEntries(size_t& entry, size_t end);
     void ConfigureKeptDraw();
@@ -422,6 +426,11 @@ private:
     bool binds_only_uniform_buffers{};
     /// No binding is written by the draw or changes with each draw
     bool has_stable_bindings{};
+    /// A stage searches storage buffer windows over memory reached through loaded pointers
+    bool uses_pointer_windows{};
+    /// The ranges bound for this draw and the words the shaders read
+    VideoCommon::PointerWindows pointer_windows{};
+    VideoCommon::PointerWindowBuilder pointer_window_builder;
     bool reusable_bindings{};
     std::vector<DescriptorUpdateEntry> kept_entries;
     std::array<u32, NUM_STAGES> kept_uniform_entries{};

@@ -6,6 +6,7 @@
 #include <vector>
 #include <queue>
 
+#include "yuzu_common/logging/log.h"
 #include "yuzu_common/settings.h"
 #include "nxemu-video/video_settings.h"
 #include "yuzu_shader_recompiler/exception.h"
@@ -122,6 +123,47 @@ void AddNVNStorageBuffers(IR::Program& program) {
             .is_written = info.stores_global_memory,
             .untracked_writes_only = info.stores_global_memory,
         });
+    }
+}
+
+// The pointer windows are the last storage buffers, so dropping them moves no other binding
+void AppendPointerWindows(Info& info, bool is_written) {
+    boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>& descs{
+        info.storage_buffers_descriptors};
+    if (descs.size() + NUM_POINTER_WINDOWS > Info::MAX_SSBOS) {
+        LOG_WARNING(Shader, "No storage buffer bindings left for pointer windows");
+        info.uses_pointer_windows = false;
+        info.pointer_table_descriptors.clear();
+        return;
+    }
+    for (u32 window = 0; window < NUM_POINTER_WINDOWS; ++window) {
+        descs.push_back({
+            .cbuf_index = 0,
+            .cbuf_offset = window,
+            .count = 1,
+            .is_written = is_written,
+            .untracked_writes_only = is_written,
+            .is_pointer_window = true,
+        });
+    }
+}
+
+/// Removes the pointer windows and returns whether one was written
+bool RemovePointerWindows(Info& info) {
+    boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>& descs{
+        info.storage_buffers_descriptors};
+    const boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>::iterator
+        windows{std::ranges::find_if(descs, &StorageBufferDescriptor::is_pointer_window)};
+    const bool is_written{std::any_of(windows, descs.end(), [](const auto& desc) {
+        return desc.is_written;
+    })};
+    descs.erase(windows, descs.end());
+    return is_written;
+}
+
+void AddPointerWindowStorageBuffers(IR::Program& program) {
+    if (program.info.uses_pointer_windows) {
+        AppendPointerWindows(program.info, program.info.stores_global_memory);
     }
 }
 
@@ -363,6 +405,7 @@ IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Blo
     CollectInterpolationInfo(env, program);
     AddNVNStorageBuffers(program);
     RejectSharedMemoryAccessWithoutSharedMemory(program);
+    AddPointerWindowStorageBuffers(program);
     return program;
 }
 
@@ -390,7 +433,13 @@ IR::Program MergeDualVertexPrograms(IR::Program& vertex_a, IR::Program& vertex_b
     result.info.stores.mask |= vertex_b.info.stores.mask;
 
     Optimization::JoinTextureInfo(result.info, vertex_b.info);
+    // The pointer windows join last, so they stay after every other storage buffer
+    bool windows_written{RemovePointerWindows(result.info)};
+    windows_written |= RemovePointerWindows(vertex_b.info);
     Optimization::JoinStorageInfo(result.info, vertex_b.info);
+    if (result.info.uses_pointer_windows) {
+        AppendPointerWindows(result.info, windows_written);
+    }
     Optimization::DeadCodeEliminationPass(result);
     if (videoSettings.renderer_debug) {
         Optimization::VerificationPass(result);

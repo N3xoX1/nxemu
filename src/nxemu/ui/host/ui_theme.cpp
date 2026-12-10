@@ -86,6 +86,15 @@ constexpr struct { const char * name; const char * dark; const char * light; } k
     {"osk-dialog", "#f0f0f0", "#f0f0f0"},
     {"osk-dialog-button", "#394fe7", "#394fe7"},
     {"osk-danger", "#d2283c", "#d2283c"},
+    {"mii-bg-top", "#2a2d2f", "#cdd8dc"},
+    {"mii-bg-bottom", "#343739", "#dee3e7"},
+    {"mii-text", "#ffffff", "#2d2d2d"},
+    {"mii-muted", "#a0a5a8", "#7b8285"},
+    {"mii-rule", "#7a7f82", "#8c9597"},
+    {"mii-footer", "#323232", "#f0f0f0"},
+    {"mii-focus", "#60f8da", "#60f8da"},
+    {"mii-focus-dim", "#2fc8b0", "#2fc8b0"},
+    {"mii-blue", "#3150f0", "#3150f0"},
 };
 }
 

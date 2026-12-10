@@ -302,19 +302,39 @@ DAddr NvMap::PinHandle(NvMap::Handle::Id handle, bool low_area_pin)
             size_t aligned_up = Common::AlignUp(map_size, BIG_PAGE_SIZE);
             while ((address = video.Host1xMemoryAllocate(aligned_up)) == 0)
             {
-                // Free handles until the allocation succeeds
-                std::scoped_lock queueLock(unmap_queue_lock);
-                if (auto freeHandleDesc{unmap_queue.front()})
+                // Free unpinned handles until the allocation succeeds
+                std::shared_ptr<Handle> freeHandleDesc;
                 {
-                    // Handles in the unmap queue are guaranteed not to be pinned so don't bother
-                    // checking if they are before unmapping
-                    std::scoped_lock freeLock(freeHandleDesc->mutex);
-                    if (handle_description->d_address)
-                        UnmapHandle(*freeHandleDesc);
+                    std::scoped_lock queueLock(unmap_queue_lock);
+                    if (unmap_queue.empty())
+                    {
+                        LOG_CRITICAL(Service_NVDRV, "Ran out of SMMU address space!");
+                        return 0;
+                    }
+                    freeHandleDesc = unmap_queue.front();
+                }
+                if (!freeHandleDesc || freeHandleDesc == handle_description)
+                {
+                    LOG_CRITICAL(Service_NVDRV, "Ran out of evictable SMMU handles!");
+                    return 0;
+                }
+                // Lock the candidate handle before unmap_queue_lock to preserve lock order
+                std::scoped_lock freeLock(freeHandleDesc->mutex);
+                std::scoped_lock queueLock(unmap_queue_lock);
+                if (!freeHandleDesc->unmap_queue_entry)
+                {
+                    // Pinned again meanwhile: the queue has another front now
+                    continue;
+                }
+                if (freeHandleDesc->pins == 0 && freeHandleDesc->d_address)
+                {
+                    UnmapHandle(*freeHandleDesc);
                 }
                 else
                 {
-                    LOG_CRITICAL(Service_NVDRV, "Ran out of SMMU address space!");
+                    // Nothing to free there: drop the entry so the loop moves on
+                    unmap_queue.erase(*freeHandleDesc->unmap_queue_entry);
+                    freeHandleDesc->unmap_queue_entry.reset();
                 }
             }
 

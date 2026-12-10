@@ -251,21 +251,6 @@ bool BackQueue::MayWrite(DAddr begin, DAddr end) {
                        });
 }
 
-void BackQueue::KeepReleasesOnGpuThread(DAddr begin, DAddr end) {
-    for (DAddr block = begin / LongReportSize; block <= (end - 1) / LongReportSize; ++block) {
-        report_blocks.insert(block);
-    }
-}
-
-bool BackQueue::KeepsReleasesOnGpuThread(DAddr begin, DAddr end) const {
-    for (DAddr block = begin / LongReportSize; block <= (end - 1) / LongReportSize; ++block) {
-        if (report_blocks.contains(block)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool BackQueue::MayWriteAny() {
     const u64 finished = run_spin.load(std::memory_order_acquire);
     if (finished < anywhere_until_push) {

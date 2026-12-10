@@ -57,10 +57,7 @@ public:
 
     ~QueryCacheBase();
 
-    void InvalidateRegion(VAddr addr, std::size_t size) {
-        IterateCache<true>(addr, size,
-                           [this](QueryLocation location) { InvalidateQuery(location); });
-    }
+    void InvalidateRegion(VAddr addr, std::size_t size);
 
     void FlushRegion(VAddr addr, std::size_t size) {
         if (!TryWriteResults(addr, size)) {
@@ -68,14 +65,7 @@ public:
         }
     }
 
-    bool TryWriteResults(VAddr addr, std::size_t size) {
-        bool awaits_gpu = false;
-        // Visit every query in the range so all finalized values are written out.
-        IterateCache<false>(addr, size, [this, &awaits_gpu](QueryLocation location) {
-            awaits_gpu |= SemiFlushQueryDirty(location);
-        });
-        return !awaits_gpu;
-    }
+    bool TryWriteResults(VAddr addr, std::size_t size);
 
     static u64 BuildMask(std::span<const QueryType> types) {
         u64 mask = 0;
@@ -100,14 +90,7 @@ public:
     void ReleaseIdleResultPages();
 
     /// Return true when a CPU region is modified from the GPU
-    [[nodiscard]] bool IsRegionGpuModified(VAddr addr, size_t size) {
-        bool result = false;
-        IterateCache<false>(addr, size, [this, &result](QueryLocation location) {
-            result |= IsQueryDirty(location);
-            return result;
-        });
-        return result;
-    }
+    [[nodiscard]] bool IsRegionGpuModified(VAddr addr, size_t size);
 
     void CounterEnable(QueryType counter_type, bool is_enabled);
 
@@ -154,59 +137,13 @@ public:
 
 protected:
     template <bool remove_from_cache, typename Func>
-    void IterateCache(VAddr addr, std::size_t size, Func&& func) {
-        static constexpr bool RETURNS_BOOL =
-            std::is_same_v<std::invoke_result_t<Func, QueryLocation>, bool>;
-        const u64 addr_begin = addr;
-        const u64 addr_end = addr_begin + size;
-
-        const u64 page_end = addr_end >> Core::DEVICE_PAGEBITS;
-        std::scoped_lock lock(cache_mutex);
-        for (u64 page = addr_begin >> Core::DEVICE_PAGEBITS; page <= page_end; ++page) {
-            const u64 page_start = page << Core::DEVICE_PAGEBITS;
-            const auto in_range = [page_start, addr_begin, addr_end](const u32 query_location) {
-                const u64 cache_begin = page_start + query_location;
-                const u64 cache_end = cache_begin + sizeof(u32);
-                return cache_begin < addr_end && addr_begin < cache_end;
-            };
-            const typename ContentCache::iterator& it = cached_queries.find(page);
-            if (it == std::end(cached_queries)) {
-                continue;
-            }
-            ContentPage& contents = it->second;
-            bool matched = false;
-            for (std::pair<const u32, QueryLocation>& query : contents) {
-                if (!in_range(query.first)) {
-                    continue;
-                }
-                matched = true;
-                if constexpr (RETURNS_BOOL) {
-                    if (func(query.second)) {
-                        return;
-                    }
-                } else {
-                    func(query.second);
-                }
-            }
-            // Only pages with a query in the range: the scan above already found none elsewhere.
-            if constexpr (remove_from_cache) {
-                if (!matched) {
-                    continue;
-                }
-                const auto in_range2 = [&](const std::pair<u32, QueryLocation>& pair) {
-                    return in_range(pair.first);
-                };
-                std::erase_if(contents, in_range2);
-            }
-        }
-    }
+    void IterateCache(VAddr addr, std::size_t size, Func&& func);
 
     using ContentPage = std::unordered_map<u32, QueryLocation>;
     using ContentCache = std::unordered_map<u64, ContentPage>;
 
     void InvalidateQuery(QueryLocation location);
-    /// Marks the older query cached at `address` as replaced by `new_query`
-    void MarkRewritten(QueryLocation old_location, const QueryBase* new_query, DAddr address);
+    void TrackActiveAsyncPagesLocked(VAddr addr, u64 size, s32 delta);
     bool IsQueryDirty(QueryLocation location);
     bool SemiFlushQueryDirty(QueryLocation location);
     void RequestGuestHostSync();
@@ -219,6 +156,11 @@ protected:
     std::mutex cache_mutex;
 
     PendingResults pending_results;
+
+    /// Lock-free: pages that currently have at least one live async query report in flight.
+    /// Updated under cache_mutex only on 0->1 and 1->0 per-page transitions.
+    AtomicPageBits<34, 12> active_async_pages;
+    std::unordered_map<u64, u32> active_async_page_counts;
 
     /// Pages of results kept unreadable by the CPU, with the count of each page
     AtomicPageBits<34, 12> protected_result_pages;

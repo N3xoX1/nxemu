@@ -117,10 +117,6 @@ public:
 
     void PrepareEngineWrite(GPUVAddr gpu_addr, uint64_t size);
 
-    [[nodiscard]] bool IsAliased(DAddr dev_addr) const {
-        return memory.IsAliased(dev_addr);
-    }
-
     /**
      * Checks if a gpu region can be simply read with a pointer.
      */

@@ -3222,6 +3222,24 @@ msgstr ""
 msgid "Yes"
 msgstr ""
 
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "Mii"
+msgstr ""
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "A firmware is required to create or edit Miis."
+msgstr ""
+
+#: src/nxemu/ui/views/mii_editor.cpp
+msgid "To create or edit Miis, install the console's firmware, then choose Real applet for Mii Edit in the Advanced settings. Continuing leaves your Miis as they are, or adds a random Mii with your profile name when the game asks for a new one."
+msgstr ""
+
+#: src/nxemu/ui/views/mii_editor.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/settings/OverlayLayoutActivity.kt
+msgid "Done"
+msgstr ""
+
 #: src/nxemu/ui/views/performance_overlay.cpp
 msgid "1% low"
 msgstr ""
@@ -4366,11 +4384,6 @@ msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Skip"
-msgstr ""
-
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-#: src/android/app/src/main/java/org/nxemu/ui/settings/OverlayLayoutActivity.kt
-msgid "Done"
 msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp

@@ -17,23 +17,41 @@ jobs:
     env:
       CCACHE_MAXSIZE: 2G
       CCACHE_COMPILERCHECK: content
+      CCACHE_COMPRESSLEVEL: '6'
       NXEMU_BUILD_JOBS: '4'
     steps:
       - uses: actions/checkout@v4
         if: ${{ !env.ACT }}
         with:
           fetch-depth: 0
-          submodules: recursive
+          submodules: false
+      # Only the main repository needs its history (the build number counts its
+      # commits): submodules come without theirs, several hundred MB less to fetch.
+      - name: Fetch submodules
+        if: ${{ !env.ACT }}
+        shell: bash
+        run: bash src/script/fetch_submodules.sh 8
       - uses: actions/setup-java@v4
         if: ${{ !env.ACT }}
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
-          cache-dependency-path: |
-            src/android/*.gradle.kts
-            src/android/gradle/wrapper/gradle-wrapper.properties
-            src/android/app/build.gradle.kts
+      # setup-java's own Gradle cache saves one copy per pull request (~560 MB each);
+      # restore everywhere, save only on master. A cache only matches the same path
+      # text: these are the absolute paths setup-java used, so its last master entry
+      # is restored until master saves one of these.
+      - name: Restore Gradle cache
+        id: gradle-cache
+        if: ${{ !env.ACT }}
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /home/runner/.gradle/caches
+            /home/runner/.gradle/wrapper
+          key: gradle-v1-${{ runner.os }}-${{ hashFiles('src/android/*.gradle.kts', 'src/android/gradle/wrapper/gradle-wrapper.properties', 'src/android/app/build.gradle.kts') }}
+          restore-keys: |
+            gradle-v1-${{ runner.os }}-
+            setup-java-${{ runner.os }}-x64-gradle-
       - uses: android-actions/setup-android@v3
         if: ${{ !env.ACT }}
         with:
@@ -89,7 +107,6 @@ jobs:
         run: |
           fingerprint=$( { cat "$ANDROID_HOME/ndk/30.0.16248370/source.properties"; ccache --version; uname -s; } | shasum -a 256 | cut -d ' ' -f 1)
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
-          echo "cache_epoch=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Restore native build caches
         id: build-cache
         uses: actions/cache/restore@v4
@@ -97,13 +114,19 @@ jobs:
           path: |
             ${{ env.CCACHE_DIR }}
             ${{ env.NXEMU_THINLTO_CACHE_DIR }}
-          # Immutable daily snapshots, written only on master.
-          key: android-arm64-release-v1-${{ runner.os }}-${{ steps.toolchain.outputs.fingerprint }}-daily-${{ steps.toolchain.outputs.cache_epoch }}
+          # Snapshots are written only on master, one per refreshing commit;
+          # Cache maintenance keeps the newest one.
+          key: android-arm64-release-v1-${{ runner.os }}-${{ steps.toolchain.outputs.fingerprint }}-${{ github.sha }}
           restore-keys: |
-            android-arm64-release-v1-${{ runner.os }}-${{ steps.toolchain.outputs.fingerprint }}-daily-
             android-arm64-release-v1-${{ runner.os }}-${{ steps.toolchain.outputs.fingerprint }}-
       - name: Reset compiler cache statistics
-        run: ccache --zero-stats
+        working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
+        run: |
+          ccache --zero-stats
+          start=$(date +%s)
+          echo "NXEMU_CACHE_USE_START=$start" >> "$GITHUB_ENV"
+          # Restored ThinLTO entries get one old time, so trim can see which ones this build reads.
+          python3 src/script/ci_cache.py stamp "$NXEMU_THINLTO_CACHE_DIR" --time "$(( start - 120 ))"
       - name: Build APK
         working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
         run: sh src/script/build_android.sh Release "${NXEMU_BUILD_DIRECTORY:-build/android}"
@@ -118,14 +141,37 @@ jobs:
         run: |
           ccache --show-stats --verbose
           du -sh "$CCACHE_DIR" "$NXEMU_THINLTO_CACHE_DIR" 2>/dev/null || true
+      # Refresh the shared snapshot as soon as master drifts from it, not once a day.
+      - name: Check compiler cache freshness
+        id: cache-freshness
+        if: ${{ steps.build-cache.outcome == 'success' && steps.build-cache.outputs.cache-hit != 'true' }}
+        working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
+        run: python3 src/script/ci_cache.py decide --tool ccache --master "${{ github.ref == 'refs/heads/master' }}" --matched-key "${{ steps.build-cache.outputs.cache-matched-key }}" --cache-hit "${{ steps.build-cache.outputs.cache-hit }}" --thinlto-dir "$NXEMU_THINLTO_CACHE_DIR" --since "$NXEMU_CACHE_USE_START"
+      # Keep only what this build used: the ThinLTO cache has no size limit and had
+      # grown to 11 GB, filling most of the repository's 10 GB cache quota.
+      - name: Trim compiler cache
+        if: ${{ steps.cache-freshness.outputs.save == 'true' }}
+        working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
+        run: |
+          ccache --evict-older-than "$(( $(date +%s) - NXEMU_CACHE_USE_START + 60 ))s"
+          python3 src/script/ci_cache.py trim "$NXEMU_THINLTO_CACHE_DIR" --max-bytes 1073741824 --min-used "$(( NXEMU_CACHE_USE_START - 60 ))"
+          du -sh "$CCACHE_DIR" "$NXEMU_THINLTO_CACHE_DIR" 2>/dev/null || true
       - name: Save compiler cache
-        if: ${{ github.ref == 'refs/heads/master' && steps.build-cache.outcome == 'success' && steps.build-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.cache-freshness.outputs.save == 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |
             ${{ env.CCACHE_DIR }}
             ${{ env.NXEMU_THINLTO_CACHE_DIR }}
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
+      - name: Save Gradle cache
+        if: ${{ !env.ACT && github.ref == 'refs/heads/master' && steps.gradle-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /home/runner/.gradle/caches
+            /home/runner/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
       - uses: actions/upload-artifact@v4
         with:

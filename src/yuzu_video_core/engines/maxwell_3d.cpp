@@ -751,34 +751,10 @@ void Maxwell3D::FrontMethodCall(u32 method, u32 argument, u32 nonshadow_argument
         return;
     case MAXWELL3D_REG_INDEX(report_semaphore.query):
     {
-        // CallMethod pushed this call last
-        const size_t header = stream.size() - StreamCallWords;
-        const ReleaseWrite release = FrontReleaseWrite();
-        if (release == ReleaseWrite::AtDecode)
-        {
-            stream[header] |= StreamCallReleaseAtDecode << 8;
-            return;
-        }
         const u64 report_size =
             front_regs.report_semaphore.query.short_query != 0 ? sizeof(u32) : sizeof(LongQueryReport);
         FrontMemoryWrite(front_regs.report_semaphore.Address(), report_size);
         stream_writes_memory = true;
-        if (release == ReleaseWrite::OnGpuThread)
-        {
-            // Its declared write orders later releases: no need to keep its address off decode
-            stream[header] |= StreamCallReleaseOnGpuThread << 8;
-            return;
-        }
-        const Regs::ReportSemaphore::Operation operation = front_regs.report_semaphore.query.operation.Value();
-        if (decode_syncpoints != nullptr && (operation == Regs::ReportSemaphore::Operation::Release ||
-                                             operation == Regs::ReportSemaphore::Operation::ReportOnly))
-        {
-            for (const auto & [address, size] :
-                 memory_manager.GetSubmappedDeviceRange(front_regs.report_semaphore.Address(), report_size))
-            {
-                back_queue->KeepReleasesOnGpuThread(address, address + size);
-            }
-        }
         return;
     }
     case MAXWELL3D_REG_INDEX(sync_info):
@@ -1084,6 +1060,27 @@ size_t Maxwell3D::StaleCountOffset()
     return offsetof(Maxwell3D, stale_count);
 }
 
+bool Maxwell3D::IsMacroRangeContiguous(size_t index, size_t count) const
+{
+    const std::vector<GPUVAddr>& addresses = back_hle->addresses;
+    if (index + count > addresses.size() || addresses[index] == 0) {
+        return false;
+    }
+    for (size_t i = 1; i < count; ++i) {
+        if (addresses[index + i] != addresses[index] + i * sizeof(u32)) {
+            return false;
+        }
+    }
+    // The indirect draw binds the range from its first word: words past a page boundary
+    // must follow it in device memory too
+    const GPUVAddr first{addresses[index]};
+    const size_t size{count * sizeof(u32)};
+    if ((first & 0xFFF) + size <= 0x1000) {
+        return true;
+    }
+    return memory_manager.MaxContinuousRange(first, size) >= size;
+}
+
 bool Maxwell3D::AnySegmentDirty(const std::vector<std::pair<GPUVAddr, size_t>> & segments) const
 {
     for (const auto & [address, count] : segments)
@@ -1347,9 +1344,6 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
             const u32 argument = words[pos + 1];
             const u32 nonshadow_argument = words[pos + 2];
             pos += 3;
-            release_write = (count & StreamCallReleaseAtDecode) != 0      ? ReleaseWrite::AtDecode
-                            : (count & StreamCallReleaseOnGpuThread) != 0 ? ReleaseWrite::OnGpuThread
-                                                                          : ReleaseWrite::QueryCache;
             ProcessDirtyRegisters(method, argument);
             ProcessMethodCall(method, argument, nonshadow_argument);
             break;
@@ -1525,74 +1519,8 @@ void Maxwell3D::ProcessFirmwareCall4()
     regs.shadow_scratch[0] = 1;
 }
 
-Maxwell3D::ReleaseWrite Maxwell3D::FrontReleaseWrite()
-{
-    // Exact readback keeps payloads behind pending readbacks. Long reports keep their GPU
-    // timestamp: games scale their resolution by it.
-    const Regs::ReportSemaphore & semaphore = front_regs.report_semaphore;
-    if (decode_syncpoints == nullptr || Settings::IsGpuReadbackExact() ||
-        semaphore.query.short_query == 0 ||
-        semaphore.query.report.Value() != Regs::ReportSemaphore::Report::Payload ||
-        semaphore.query.operation.Value() != Regs::ReportSemaphore::Operation::Release)
-    {
-        return ReleaseWrite::QueryCache;
-    }
-    const boost::container::small_vector<std::pair<DAddr, std::size_t>, 32> ranges =
-        memory_manager.GetSubmappedDeviceRange(semaphore.Address(), sizeof(u32));
-    bool queued = false;
-    for (const auto & [address, size] : ranges)
-    {
-        const DAddr end = address + size;
-        // A report the GPU thread writes later would take the value back. Writes through an
-        // aliased device address are not tracked.
-        if (back_queue->KeepsReleasesOnGpuThread(address, end) || memory_manager.IsAliased(address))
-        {
-            return ReleaseWrite::QueryCache;
-        }
-        queued = queued || back_queue->MayWrite(address, end);
-    }
-    if (ranges.empty())
-    {
-        return ReleaseWrite::QueryCache;
-    }
-    // Earlier work, published or not, would take the value back; an earlier acquire would miss it
-    if (queued || UnpublishedMayWrite(ranges))
-    {
-        return ReleaseWrite::OnGpuThread;
-    }
-    // The guest and queued GPU readers can see the value before the work it fences, as with
-    // syncpoints passed at decode
-    return TryWriteReleasePayload(front_regs) ? ReleaseWrite::AtDecode : ReleaseWrite::QueryCache;
-}
-
-bool Maxwell3D::TryWriteReleasePayload(const Regs & state)
-{
-    const GPUVAddr address = state.report_semaphore.Address();
-    u8 * const pointer = memory_manager.GetPointer(address);
-    if (pointer == nullptr)
-    {
-        return false;
-    }
-    memory_manager.PrepareEngineWrite(address, sizeof(u32));
-    const u32 payload = state.report_semaphore.payload;
-    std::memcpy(pointer, &payload, sizeof(payload));
-    return true;
-}
-
 void Maxwell3D::ProcessQueryGet()
 {
-    const ReleaseWrite release = std::exchange(release_write, ReleaseWrite::QueryCache);
-    if (release != ReleaseWrite::QueryCache)
-    {
-        if (release == ReleaseWrite::OnGpuThread)
-        {
-            // Unmapped since decode, as on exit: nothing to write
-            TryWriteReleasePayload(regs);
-        }
-        // Still submits the work before the fence, as the query cache does for a fast payload
-        rasterizer->SignalReference();
-        return;
-    }
     VideoCommon::QueryPropertiesFlags flags{};
     if (regs.report_semaphore.query.short_query == 0)
     {
