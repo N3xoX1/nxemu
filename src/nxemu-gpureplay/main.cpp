@@ -653,8 +653,15 @@ int main(int argc, char** argv) {
     }
     IVideo* video = videoModule.CreateVideo(window, system);
     system.video = video;
+    if (video == nullptr || !video->Initialize()) {
+        std::fprintf(stderr, "nxgpureplay: the video module failed to start\n");
+        AppCleanup();
+        return 1;
+    }
     // Deterministic replay: shaders built before the draw, no disk cache, GPU in step with the
-    // replay thread unless asked otherwise. Set once the module registered its settings.
+    // replay thread unless asked otherwise. Set after Initialize: it loads the video settings
+    // saved by the user and would replace these, and before EmulationStarting, which creates the
+    // GPU that reads them.
     SettingsStore& settings = SettingsStore::GetInstance();
     for (const char* setting : {NXVideoSetting::SystemUseAsynchronousShaderBuilding,
                                 NXVideoSetting::GameUseAsynchronousShaderBuilding,
@@ -698,11 +705,6 @@ int main(int argc, char** argv) {
             }
             std::printf("nxgpureplay: %s = %s\n", name.c_str(), value ? "on" : "off");
         }
-    }
-    if (video == nullptr || !video->Initialize()) {
-        std::fprintf(stderr, "nxgpureplay: the video module failed to start\n");
-        AppCleanup();
-        return 1;
     }
     videoModule.EmulationStarting();
 

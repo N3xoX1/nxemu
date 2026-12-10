@@ -169,6 +169,13 @@ reference build on the same machine.
 - The guest memory backing is committed at once: Vulkan imports guest RAM in
   chunks, and an import over uncommitted pages failed and changed the buffer
   path from run to run.
+- The video settings are forced after `Initialize`, which loads the settings
+  the user saved, and before `EmulationStarting`, which creates the GPU. Set
+  earlier (until 2026-12-11) they were replaced by the user's settings:
+  asynchronous shader building stayed on, so draws whose pipeline was still
+  building were skipped depending on timing. That was the "frame 43" exposure
+  and missing background, and part of what looked like a fast readback race.
+  Core settings such as `nxcore:GpuExactReadback` were not affected.
 
 What is left is GPU noise: on TOTK about one frame in five has 1 to ~100
 pixels that differ by 1 to 17 levels (rain, particles: order of atomics and
