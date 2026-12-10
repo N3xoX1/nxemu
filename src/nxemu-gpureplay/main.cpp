@@ -44,8 +44,11 @@ constexpr uint64_t PageSize = uint64_t{1} << PageBits;
 class ReplayDeviceMemory final : public IDeviceMemory {
 public:
     explicit ReplayDeviceMemory(uint64_t size_) : size{size_} {
-        base = static_cast<uint8_t*>(VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_READWRITE));
-        committed.resize(static_cast<size_t>((size >> PageBits) + 63) / 64);
+        // Committed at once, like the emulator's backing: Vulkan imports guest RAM in chunks
+        // and an import over uncommitted pages fails. Untouched pages cost no physical memory.
+        base = static_cast<uint8_t*>(
+            VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        committed.assign(static_cast<size_t>((size >> PageBits) + 63) / 64, ~uint64_t{0});
     }
     ~ReplayDeviceMemory() {
         if (base != nullptr) {
