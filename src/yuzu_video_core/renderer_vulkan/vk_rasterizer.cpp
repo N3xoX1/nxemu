@@ -1299,6 +1299,9 @@ bool RasterizerVulkan::OnCPUWrite(DAddr addr, u64 size) {
 
     const VideoCommon::CacheType requested = VideoCommon::CacheType::BufferCache | VideoCommon::CacheType::TextureCache;
     const VideoCommon::CacheType caches = device_memory.FilterFlushCaches(addr, size, requested);
+    if (False(caches & VideoCommon::CacheType::BufferCache)) {
+        NX_COHERENCE(OnCpuWrite(device_memory, addr, size, false, false, false));
+    }
 
     if (True(caches & VideoCommon::CacheType::BufferCache)) {
         std::scoped_lock lock{buffer_cache.mutex};
@@ -1559,6 +1562,7 @@ RasterizerVulkan::FrameDraws RasterizerVulkan::TakeFrameDraws() {
 }
 
 void RasterizerVulkan::TickFrame() {
+    NX_COHERENCE(OnFrame());
     pipeline_cache.RecordDiagnosticFrame();
     draw_counter = 0;
     fence_manager.TickFrame();

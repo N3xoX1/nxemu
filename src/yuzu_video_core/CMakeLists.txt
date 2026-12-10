@@ -95,6 +95,9 @@ add_library(video_core STATIC
     renderer_vulkan/guest_pipeline_recorder.h
     renderer_vulkan/guest_recipe_input_cache.h
     buffer_cache/buffer_base.h
+    coherence/contract.h
+    coherence/observer.cpp
+    coherence/observer.h
     buffer_cache/buffer_cache_base.h
     buffer_cache/buffer_cache.cpp
     buffer_cache/buffer_cache.h
@@ -390,6 +393,10 @@ add_library(video_core STATIC
 )
 
 target_include_directories(video_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+option(NXEMU_COHERENCE_OBSERVER "Build the GPU memory coherency observer (debug counters)" OFF)
+if(NXEMU_COHERENCE_OBSERVER)
+    target_compile_definitions(video_core PRIVATE NXEMU_COHERENCE_OBSERVER=1)
+endif()
 target_include_directories(video_core PRIVATE ${CMAKE_SOURCE_DIR}/src/nxemu-video)
 if(ANDROID AND NXEMU_ENABLE_ANDROID_ADPF)
     target_compile_definitions(video_core PRIVATE NXEMU_ENABLE_ANDROID_ADPF=1)

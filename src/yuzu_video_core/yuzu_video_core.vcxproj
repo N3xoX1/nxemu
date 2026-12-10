@@ -31,8 +31,16 @@
       <PreprocessorDefinitions>NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
+  <!-- msbuild /p:NxCoherenceObserver=true builds the GPU memory coherency observer -->
+  <ItemDefinitionGroup Condition="'$(NxCoherenceObserver)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>NXEMU_COHERENCE_OBSERVER=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="buffer_cache\buffer_base.h" />
+    <ClInclude Include="coherence\contract.h" />
+    <ClInclude Include="coherence\observer.h" />
     <ClInclude Include="shader_profile_export.h" />
     <ClInclude Include="shader_profile_discovery.h" />
     <ClInclude Include="shader_profile_harvest.h" />
@@ -282,6 +290,7 @@
     <ClCompile Include="host1x\codecs\vp9.cpp" />
     <ClCompile Include="host1x\control.cpp" />
     <ClCompile Include="host1x\ffmpeg\ffmpeg.cpp" />
+    <ClCompile Include="coherence\observer.cpp" />
     <ClCompile Include="host1x\gpu_device_memory_manager.cpp" />
     <ClCompile Include="host1x\host1x.cpp" />
     <ClCompile Include="host1x\nvdec.cpp" />

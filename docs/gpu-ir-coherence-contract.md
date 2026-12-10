@@ -506,3 +506,62 @@ These run beside the steps, as separate work:
    is that fallback worth it?
 6. Does building the IR on the decode thread still pay off on Android, where
    decode competes with the guest CPU?
+
+## 12. Step 1: the coherency observer
+
+Code: `src/yuzu_video_core/coherence/` (`contract.h`, `observer.h`, `observer.cpp`).
+
+- Build it with `msbuild /p:NxCoherenceObserver=true` or with CMake
+  `-DNXEMU_COHERENCE_OBSERVER=ON`. Without it, every hook (`NX_COHERENCE`,
+  `NX_COHERENCE_CODE`) compiles to nothing.
+- Every 600 frames it logs a report. It also writes the report to the file
+  named by `NXEMU_COHERENCE_REPORT`.
+- It keeps its own model of guest bytes that hold GPU data not yet in guest
+  memory:
+  - keyed by physical page, at 4 byte resolution;
+  - set by buffer GPU writes;
+  - cleared by:
+    - downloads to guest memory;
+    - CPU writes the cache accepts;
+    - engine and inline writes;
+    - discarded writes;
+    - unmaps.
+- On each CPU write it compares that model with the buffer cache's answer,
+  fast path gates included:
+  - **missed**: the observer sees GPU data, the cache does not. This is the
+    dangerous case: a pending download could later overwrite newer CPU data.
+  - **conservative**: the cache sees GPU data, the observer does not.
+- It also counts SMMU aliases, partial writes and size classes.
+- It never changes a decision.
+
+### First measures (2026-12-10, Windows, NVIDIA)
+
+| | MK8 (180 s) | TOTK title and menus (240 s) |
+|---|---|---|
+| SMMU aliased physical pages | 0 | about 2,030 |
+| GPU writes on aliased pages | 0 | 0 |
+| buffer GPU writes | 13.7 k, all under 256 B, all partial page | 288 k (12.8 GiB), 98 % partial page, 38 % not 64 B aligned |
+| downloads to guest memory | 13.7 k | 197 k (6.4 GiB), 96 % partial page |
+| CPU writes / over GPU data | 105 k / 0 | 7.0 M / 181 k |
+| cache missed | 0 | 0 |
+| cache conservative | 21 k | 254 k (191 k from the page tracker) |
+
+What this answers:
+
+- **Open question 1:** aliases exist (TOTK maps about 2,000 physical pages
+  twice), but no GPU write touched them in these runs. Invariant I5 needs
+  checks, not a fast path.
+- **Open question 2:** most GPU buffer writes and downloads are partial
+  pages, and many are not 64 B aligned. A page version alone cannot describe
+  them. This confirms section 5.5: byte extents for buffers.
+- **No missed case** once the observer followed every path through which the
+  cache drops GPU data. A first version that missed the CPU write
+  notifications (`WriteMemory`) reported 411 false "missed" cases. That is how
+  the observer itself gets checked.
+- **The cache is conservative** for about 1 in 28 CPU writes in TOTK. Most of
+  these cases come from the page tracker, which works on whole pages. These
+  writes take the slow path for nothing. This is a possible gain, to be
+  measured before any change.
+
+Next runs: TOTK and Odyssey gameplay, then the bug-history games of
+section 10.

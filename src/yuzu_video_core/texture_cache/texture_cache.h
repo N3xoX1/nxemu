@@ -5463,6 +5463,7 @@ void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id)
         compute_writes.Mark(image.cpu_addr, image.guest_size_bytes);
     }
     image.flags |= ImageFlagBits::GpuModified;
+    NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::ImageGpuWrite, image.cpu_addr, image.guest_size_bytes));
     // Render targets are marked on every draw, only check them when an alias reads them
     SetImageModificationTick(image, ++modification_tick,
                              !binding_compute && HasAliasReaders(image) &&

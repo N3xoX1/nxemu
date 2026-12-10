@@ -52,6 +52,12 @@
     <ClCompile Include="shader_profile_codec.cpp"><Filter>Source Files</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <Filter Include="Header Files\coherence">
+      <UniqueIdentifier>{273e13ea-a11b-4cd7-85c5-a49adc5c9a39}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\coherence">
+      <UniqueIdentifier>{f08af8cf-ec49-44e1-8c2b-12e9b9ae7519}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files">
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
@@ -168,6 +174,12 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="coherence\contract.h">
+      <Filter>Header Files\coherence</Filter>
+    </ClInclude>
+    <ClInclude Include="coherence\observer.h">
+      <Filter>Header Files\coherence</Filter>
+    </ClInclude>
     <ClInclude Include="buffer_cache\buffer_base.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>
@@ -742,6 +754,9 @@
     </ClCompile>
     <ClCompile Include="host1x\control.cpp">
       <Filter>Source Files\host1x</Filter>
+    </ClCompile>
+    <ClCompile Include="coherence\observer.cpp">
+      <Filter>Source Files\coherence</Filter>
     </ClCompile>
     <ClCompile Include="host1x\gpu_device_memory_manager.cpp">
       <Filter>Source Files\host1x</Filter>
