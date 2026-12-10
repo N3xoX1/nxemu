@@ -1,5 +1,6 @@
 add_library(nxemu_core STATIC
     modules/cpu_module.cpp
+    modules/input_module.cpp
     modules/loader_module.cpp
     modules/module_base.cpp
     modules/module_notification.cpp

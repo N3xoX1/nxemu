@@ -5,10 +5,6 @@
 
 #include "yuzu_hid_core/resources/controller_base.h"
 
-namespace Core::HID {
-class EmulatedConsole;
-} // namespace Core::HID
-
 namespace Service::HID {
 class ConsoleSixAxis final : public ControllerBase {
 public:
@@ -23,8 +19,5 @@ public:
 
     // When the controller is requesting an update for the shared memory
     void OnUpdate(const Core::Timing::CoreTiming& core_timing) override;
-
-private:
-    Core::HID::EmulatedConsole* console = nullptr;
 };
 } // namespace Service::HID

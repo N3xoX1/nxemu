@@ -37,7 +37,6 @@ target_include_directories(nxemu-os PRIVATE
     ${CMAKE_SOURCE_DIR}/external/boost
     ${CMAKE_SOURCE_DIR}/src/3rd_party
     ${CMAKE_SOURCE_DIR}/src/3rd_party/stb
-    ${CMAKE_SOURCE_DIR}/external/libusb/libusb
     ${CMAKE_SOURCE_DIR}/external/opus/include
 )
 
@@ -49,7 +48,6 @@ target_compile_definitions(nxemu-os PRIVATE
 target_link_libraries(nxemu-os PRIVATE
     common
     hid_core
-    input_common
     network
     yuzu_audio_core
     yuzu_common

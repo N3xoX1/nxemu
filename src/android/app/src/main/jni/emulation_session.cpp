@@ -845,7 +845,7 @@ void EmulationSession::SetOverlayButton(int port, int button_id, bool pressed)
     {
         return;
     }
-    os.SetPlayerButtonState((uint32_t)port, (uint32_t)button_id, pressed);
+    m_system_modules->Modules().Input().Host().SetVirtualButtonState((uint32_t)port, (uint32_t)button_id, pressed);
 }
 
 void EmulationSession::SetOverlayJoystick(int port, int stick_id, float x, float y)
@@ -860,7 +860,7 @@ void EmulationSession::SetOverlayJoystick(int port, int stick_id, float x, float
     {
         return;
     }
-    os.SetPlayerAnalogState((uint32_t)port, (uint32_t)stick_id, x, y);
+    m_system_modules->Modules().Input().Host().SetVirtualAnalogState((uint32_t)port, (uint32_t)stick_id, x, y);
 }
 
 int EmulationSession::GetStyleIndex(int player_index)

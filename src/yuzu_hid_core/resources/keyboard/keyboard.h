@@ -8,7 +8,6 @@
 
 namespace Core::HID {
 class HIDCore;
-class EmulatedDevices;
 } // namespace Core::HID
 
 namespace Service::HID {
@@ -28,6 +27,5 @@ public:
 
 private:
     KeyboardState next_state{};
-    Core::HID::EmulatedDevices* emulated_devices = nullptr;
 };
 } // namespace Service::HID

@@ -2,27 +2,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_common/yuzu_assert.h"
-#include "yuzu_hid_core/frontend/emulated_console.h"
 #include "yuzu_hid_core/frontend/emulated_controller.h"
-#include "yuzu_hid_core/frontend/emulated_devices.h"
 #include "yuzu_hid_core/hid_core.h"
 #include "yuzu_hid_core/hid_util.h"
 
 namespace Core::HID {
 
-HIDCore::HIDCore() :
-    player_1{std::make_unique<EmulatedController>(NpadIdType::Player1)},
-    player_2{std::make_unique<EmulatedController>(NpadIdType::Player2)},
-    player_3{std::make_unique<EmulatedController>(NpadIdType::Player3)},
-    player_4{std::make_unique<EmulatedController>(NpadIdType::Player4)},
-    player_5{std::make_unique<EmulatedController>(NpadIdType::Player5)},
-    player_6{std::make_unique<EmulatedController>(NpadIdType::Player6)},
-    player_7{std::make_unique<EmulatedController>(NpadIdType::Player7)},
-    player_8{std::make_unique<EmulatedController>(NpadIdType::Player8)},
-    other{std::make_unique<EmulatedController>(NpadIdType::Other)},
-    handheld{std::make_unique<EmulatedController>(NpadIdType::Handheld)},
-    console{std::make_unique<EmulatedConsole>()}, 
-    devices{std::make_unique<EmulatedDevices>()}
+HIDCore::HIDCore(IInput& input_) :
+    input{input_},
+    player_1{std::make_unique<EmulatedController>(NpadIdType::Player1, input.Controller(0))},
+    player_2{std::make_unique<EmulatedController>(NpadIdType::Player2, input.Controller(1))},
+    player_3{std::make_unique<EmulatedController>(NpadIdType::Player3, input.Controller(2))},
+    player_4{std::make_unique<EmulatedController>(NpadIdType::Player4, input.Controller(3))},
+    player_5{std::make_unique<EmulatedController>(NpadIdType::Player5, input.Controller(4))},
+    player_6{std::make_unique<EmulatedController>(NpadIdType::Player6, input.Controller(5))},
+    player_7{std::make_unique<EmulatedController>(NpadIdType::Player7, input.Controller(6))},
+    player_8{std::make_unique<EmulatedController>(NpadIdType::Player8, input.Controller(7))},
+    other{std::make_unique<EmulatedController>(NpadIdType::Other, input.Controller(INPUT_PLAYER_OTHER))},
+    handheld{std::make_unique<EmulatedController>(NpadIdType::Handheld, input.Controller(INPUT_PLAYER_HANDHELD))}
 {
 }
 
@@ -86,20 +83,8 @@ const EmulatedController* HIDCore::GetEmulatedController(NpadIdType npad_id_type
         return nullptr;
     }
 }
-EmulatedConsole* HIDCore::GetEmulatedConsole() {
-    return console.get();
-}
-
-const EmulatedConsole* HIDCore::GetEmulatedConsole() const {
-    return console.get();
-}
-
-EmulatedDevices* HIDCore::GetEmulatedDevices() {
-    return devices.get();
-}
-
-const EmulatedDevices* HIDCore::GetEmulatedDevices() const {
-    return devices.get();
+IInput& HIDCore::Input() const {
+    return input;
 }
 
 EmulatedController* HIDCore::GetEmulatedControllerByIndex(std::size_t index) {
@@ -167,60 +152,18 @@ NpadIdType HIDCore::GetLastActiveController() const {
     return last_active_controller;
 }
 
-void HIDCore::EnableAllControllerConfiguration() {
-    player_1->EnableConfiguration();
-    player_2->EnableConfiguration();
-    player_3->EnableConfiguration();
-    player_4->EnableConfiguration();
-    player_5->EnableConfiguration();
-    player_6->EnableConfiguration();
-    player_7->EnableConfiguration();
-    player_8->EnableConfiguration();
-    other->EnableConfiguration();
-    handheld->EnableConfiguration();
-}
-
-void HIDCore::DisableAllControllerConfiguration() {
-    player_1->DisableConfiguration();
-    player_2->DisableConfiguration();
-    player_3->DisableConfiguration();
-    player_4->DisableConfiguration();
-    player_5->DisableConfiguration();
-    player_6->DisableConfiguration();
-    player_7->DisableConfiguration();
-    player_8->DisableConfiguration();
-    other->DisableConfiguration();
-    handheld->DisableConfiguration();
-}
-
-void HIDCore::ReloadInputDevices() {
-    player_1->ReloadFromSettings();
-    player_2->ReloadFromSettings();
-    player_3->ReloadFromSettings();
-    player_4->ReloadFromSettings();
-    player_5->ReloadFromSettings();
-    player_6->ReloadFromSettings();
-    player_7->ReloadFromSettings();
-    player_8->ReloadFromSettings();
-    other->ReloadFromSettings();
-    handheld->ReloadFromSettings();
-    console->ReloadFromSettings();
-    devices->ReloadFromSettings();
-}
-
-void HIDCore::UnloadInputDevices() {
-    player_1->UnloadInput();
-    player_2->UnloadInput();
-    player_3->UnloadInput();
-    player_4->UnloadInput();
-    player_5->UnloadInput();
-    player_6->UnloadInput();
-    player_7->UnloadInput();
-    player_8->UnloadInput();
-    other->UnloadInput();
-    handheld->UnloadInput();
-    console->UnloadInput();
-    devices->UnloadInput();
+void HIDCore::ApplyPlayerSettings() {
+    // The input module loads the mapped devices itself, only the player settings are applied
+    player_1->ApplySettings();
+    player_2->ApplySettings();
+    player_3->ApplySettings();
+    player_4->ApplySettings();
+    player_5->ApplySettings();
+    player_6->ApplySettings();
+    player_7->ApplySettings();
+    player_8->ApplySettings();
+    other->ApplySettings();
+    handheld->ApplySettings();
 }
 
 } // namespace Core::HID

@@ -3,7 +3,7 @@
 
 #include <cstring>
 
-#include "nxemu-os/os_settings.h"
+#include "nxemu-input/input_settings.h"
 #include "yuzu_input_common/drivers/sdl_driver.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/math_util.h"
@@ -477,7 +477,7 @@ void SDLDriver::InitJoystick(SDL_JoystickID instance_id)
 
     const auto guid = GetGUID(sdl_joystick);
 
-    if (osSettings.enable_joycon_driver)
+    if (inputSettings.enable_joycon_driver)
     {
         if (guid.uuid[5] == 0x05 && guid.uuid[4] == 0x7e &&
             (guid.uuid[8] == 0x06 || guid.uuid[8] == 0x07))
@@ -489,7 +489,7 @@ void SDLDriver::InitJoystick(SDL_JoystickID instance_id)
         }
     }
 
-    if (osSettings.enable_procon_driver)
+    if (inputSettings.enable_procon_driver)
     {
         if (guid.uuid[5] == 0x05 && guid.uuid[4] == 0x7e && guid.uuid[8] == 0x09)
         {
@@ -654,7 +654,7 @@ SDLDriver::SDLDriver(std::string input_engine_) :
     // their desktop environment.
     SDL_SetHint(SDL_HINT_APP_NAME, "NxEmu");
 
-    if (!osSettings.enable_raw_input)
+    if (!inputSettings.enable_raw_input)
     {
         // Disable raw input. When enabled this setting causes SDL to die when a web applet opens
         SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
@@ -665,7 +665,7 @@ SDLDriver::SDLDriver(std::string input_engine_) :
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 
     // Disable hidapi drivers for joycon controllers when the custom joycon driver is enabled
-    if (osSettings.enable_joycon_driver)
+    if (inputSettings.enable_joycon_driver)
     {
         SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_JOY_CONS, "0");
     }
@@ -678,7 +678,7 @@ SDLDriver::SDLDriver(std::string input_engine_) :
     }
 
     // Disable hidapi drivers for pro controllers when the custom joycon driver is enabled
-    if (osSettings.enable_procon_driver)
+    if (inputSettings.enable_procon_driver)
     {
         SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_SWITCH, "0");
     }

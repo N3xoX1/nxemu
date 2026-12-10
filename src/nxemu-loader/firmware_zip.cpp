@@ -106,11 +106,31 @@ bool CurrentEntry(unzFile zip, const std::function<std::string(std::string_view)
     return true;
 }
 
+bool ReadCurrentEntryStart(unzFile zip, std::vector<uint8_t> & header)
+{
+    if (unzOpenCurrentFile(zip) != UNZ_OK)
+    {
+        return false;
+    }
+    size_t filled = 0;
+    while (filled < header.size())
+    {
+        const int read = unzReadCurrentFile(zip, header.data() + filled, static_cast<unsigned>(header.size() - filled));
+        if (read <= 0)
+        {
+            break;
+        }
+        filled += static_cast<size_t>(read);
+    }
+    return unzCloseCurrentFile(zip) == UNZ_OK && filled == header.size();
+}
+
 }
 
 FirmwareZipResult ExtractFirmwareZip(const FileSys::VirtualFile & zip_file, const std::filesystem::path & destination_directory,
                                      const std::function<std::string(std::string_view)> & nameOf,
-                                     const std::function<bool(uint64_t, uint64_t)> & progress)
+                                     const std::function<bool(uint64_t, uint64_t)> & progress, size_t headerSize,
+                                     const std::function<bool(const uint8_t *)> & acceptsHeader)
 {
     ZipArchive zip{OpenZipArchive(zip_file)};
     if (zip.handle == nullptr)
@@ -119,6 +139,7 @@ FirmwareZipResult ExtractFirmwareZip(const FileSys::VirtualFile & zip_file, cons
     }
 
     uint64_t total = 0;
+    bool headerChecked = !acceptsHeader;
     for (int entry = unzGoToFirstFile(zip.handle); entry != UNZ_END_OF_LIST_OF_FILE; entry = unzGoToNextFile(zip.handle))
     {
         std::string name;
@@ -127,9 +148,23 @@ FirmwareZipResult ExtractFirmwareZip(const FileSys::VirtualFile & zip_file, cons
         {
             return FirmwareZipResult::Failed;
         }
-        if (!name.empty())
+        if (name.empty())
         {
-            total += size;
+            continue;
+        }
+        total += size;
+        if (!headerChecked && size >= headerSize)
+        {
+            headerChecked = true;
+            std::vector<uint8_t> header(headerSize);
+            if (!ReadCurrentEntryStart(zip.handle, header))
+            {
+                return FirmwareZipResult::Failed;
+            }
+            if (!acceptsHeader(header.data()))
+            {
+                return FirmwareZipResult::Refused;
+            }
         }
     }
 

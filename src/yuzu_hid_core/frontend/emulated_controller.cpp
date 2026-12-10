@@ -2,34 +2,60 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
-#include <chrono>
+#include <cstring>
 #include <yuzu_common/scope_exit.h>
 
-#include "nxemu-os/os_settings.h"
-#include "yuzu_common/polyfill_ranges.h"
-#include "yuzu_common/thread.h"
 #include "yuzu_hid_core/frontend/emulated_controller.h"
-#include "yuzu_hid_core/frontend/input_converter.h"
 #include "yuzu_hid_core/hid_util.h"
 
 namespace Core::HID
 {
-constexpr s32 HID_JOYSTICK_MAX = 0x7fff;
-constexpr s32 HID_TRIGGER_MAX = 0x7fff;
-constexpr u32 TURBO_BUTTON_DELAY = 4;
-// Use a common UUID for TAS and Virtual Gamepad
-constexpr Common::UUID TAS_UUID = Common::UUID{{0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x7, 0xA5, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0}};
-constexpr Common::UUID VIRTUAL_UUID = Common::UUID{{0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x7, 0xFF, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0}};
-
-EmulatedController::EmulatedController(NpadIdType npad_id_type_) :
-    npad_id_type(npad_id_type_),
-    m_controller_event_cb(nullptr),
-    m_controller_event_user(nullptr),
-    m_controller_event_key(-1)
+namespace
 {
+// The largest IR camera image, 320x240 at one byte per pixel
+constexpr uint32_t MaxCameraDataSize = 320 * 240;
+// Amiibo dumps are 540 bytes, some include a signature
+constexpr uint32_t AmiiboReadSize = 1024;
+
+NpadColor GetNpadColor(u32 color)
+{
+    return {
+        .r = static_cast<u8>((color >> 16) & 0xFF),
+        .g = static_cast<u8>((color >> 8) & 0xFF),
+        .b = static_cast<u8>(color & 0xFF),
+        .a = 0xff,
+    };
 }
 
-EmulatedController::~EmulatedController() = default;
+NpadPowerInfo ToNpadPowerInfo(const InputPowerInfo & info)
+{
+    return {
+        .is_powered = info.is_powered,
+        .is_charging = info.is_charging,
+        .battery_level = static_cast<NpadBatteryLevel>(info.battery_level),
+    };
+}
+
+InputMifareRequest ToInputMifareRequest(const Common::Input::MifareRequest & request)
+{
+    static_assert(sizeof(Common::Input::MifareRequest) == sizeof(InputMifareRequest));
+    InputMifareRequest result{};
+    std::memcpy(&result, &request, sizeof(result));
+    return result;
+}
+} // namespace
+
+EmulatedController::EmulatedController(NpadIdType npad_id_type_, IInputController & input_) :
+    input(input_),
+    npad_id_type(npad_id_type_)
+{
+    input.RegisterCallback(OnInputEvent, this);
+}
+
+EmulatedController::~EmulatedController()
+{
+    input.UnregisterCallback(OnInputEvent, this);
+}
 
 NpadStyleIndex EmulatedController::MapSettingsTypeToNPad(ControllerType type)
 {
@@ -93,43 +119,63 @@ ControllerType EmulatedController::MapNPadToSettingsType(NpadStyleIndex type)
     }
 }
 
-void EmulatedController::ReloadFromSettings()
+void CALL EmulatedController::OnInputEvent(ControllerTriggerType type, void * user)
 {
-    const auto player_index = Service::HID::NpadIdTypeToIndex(npad_id_type);
-    const auto & player = osSettings.players[player_index];
+    static_cast<EmulatedController *>(user)->HandleInputEvent(type);
+}
 
-    for (std::size_t index = 0; index < player.buttons.size(); ++index)
+void EmulatedController::HandleInputEvent(ControllerTriggerType type)
+{
+    // A button press connects the first player, or handheld when it is the handheld type
+    if (type == ControllerTriggerType::Button && !IsConnected())
     {
-        button_params[index] = Common::ParamPackage(player.buttons[index]);
+        const NpadStyleIndex current_type = GetNpadStyleIndex();
+        if (npad_id_type == NpadIdType::Player1 && current_type != NpadStyleIndex::Handheld)
+        {
+            Connect();
+        }
+        if (npad_id_type == NpadIdType::Handheld && current_type == NpadStyleIndex::Handheld)
+        {
+            Connect();
+        }
     }
-    for (std::size_t index = 0; index < player.analogs.size(); ++index)
-    {
-        stick_params[index] = Common::ParamPackage(player.analogs[index]);
-    }
-    for (std::size_t index = 0; index < player.motions.size(); ++index)
-    {
-        motion_params[index] = Common::ParamPackage(player.motions[index]);
-    }
+    TriggerOnChange(type, true);
+}
 
-    controller.color_values = {};
-    ReloadColorsFromSettings();
+void EmulatedController::ApplySettings()
+{
+    InputPlayerConfig player{};
+    input.GetPlayerConfig(player);
 
-    ring_params[0] = Common::ParamPackage(osSettings.ringcon_analogs);
+    {
+        std::scoped_lock lock{mutex};
+        settings_colors.fullkey = {
+            .body = GetNpadColor(player.body_color_left),
+            .button = GetNpadColor(player.button_color_left),
+        };
+        settings_colors.left = {
+            .body = GetNpadColor(player.body_color_left),
+            .button = GetNpadColor(player.button_color_left),
+        };
+        settings_colors.right = {
+            .body = GetNpadColor(player.body_color_right),
+            .button = GetNpadColor(player.button_color_right),
+        };
+    }
 
     // Other or debug controller should always be a pro controller
     if (npad_id_type != NpadIdType::Other)
     {
         SetNpadStyleIndex(MapSettingsTypeToNPad(player.controller_type));
-        original_npad_type = npad_type;
     }
     else
     {
         SetNpadStyleIndex(NpadStyleIndex::Fullkey);
-        original_npad_type = npad_type;
     }
+    original_npad_type = npad_type;
 
     // Disable special features before disconnecting
-    if (controller.right_polling_mode != Common::Input::PollingMode::Active)
+    if (right_polling_mode != Common::Input::PollingMode::Active)
     {
         SetPollingMode(EmulatedDeviceIndex::RightIndex, Common::Input::PollingMode::Active);
     }
@@ -139,1314 +185,211 @@ void EmulatedController::ReloadFromSettings()
     {
         Connect();
     }
-
-    ReloadInput();
 }
 
-void EmulatedController::ReloadColorsFromSettings()
+void EmulatedController::ReloadFromSettings()
 {
-    const auto player_index = Service::HID::NpadIdTypeToIndex(npad_id_type);
-    const auto & player = osSettings.players[player_index];
-
-    // Avoid updating colors if overridden by physical controller
-    if (controller.color_values[LeftIndex].body != 0 && controller.color_values[RightIndex].body != 0)
-    {
-        return;
-    }
-
-    controller.colors_state.fullkey = {
-        .body = GetNpadColor(player.body_color_left),
-        .button = GetNpadColor(player.button_color_left),
-    };
-    controller.colors_state.left = {
-        .body = GetNpadColor(player.body_color_left),
-        .button = GetNpadColor(player.button_color_left),
-    };
-    controller.colors_state.right = {
-        .body = GetNpadColor(player.body_color_right),
-        .button = GetNpadColor(player.button_color_right),
-    };
-}
-
-void EmulatedController::LoadDevices()
-{
-    // TODO(german77): Use more buttons to detect the correct device
-    const auto & left_joycon = button_params[(size_t)NativeButtonValues::DRight];
-    const auto & right_joycon = button_params[(size_t)NativeButtonValues::A];
-
-    // Triggers for GC controllers
-    trigger_params[LeftIndex] = button_params[(size_t)NativeButtonValues::ZL];
-    trigger_params[RightIndex] = button_params[(size_t)NativeButtonValues::ZR];
-
-    color_params[LeftIndex] = left_joycon;
-    color_params[RightIndex] = right_joycon;
-    color_params[LeftIndex].Set("color", true);
-    color_params[RightIndex].Set("color", true);
-
-    battery_params[LeftIndex] = left_joycon;
-    battery_params[RightIndex] = right_joycon;
-    battery_params[LeftIndex].Set("battery", true);
-    battery_params[RightIndex].Set("battery", true);
-
-    camera_params[0] = right_joycon;
-    camera_params[0].Set("camera", true);
-    nfc_params[1] = right_joycon;
-    nfc_params[1].Set("nfc", true);
-
-    // Only map virtual devices to the first controller
-    if (npad_id_type == NpadIdType::Player1 || npad_id_type == NpadIdType::Handheld)
-    {
-        camera_params[1] = Common::ParamPackage{"engine:camera,camera:1"};
-        nfc_params[0] = Common::ParamPackage{"engine:virtual_amiibo,nfc:1"};
-#ifndef ANDROID
-        ring_params[1] = Common::ParamPackage{"engine:joycon,axis_x:100,axis_y:101"};
-#else
-        android_params = Common::ParamPackage{"engine:android,port:100"};
-#endif
-    }
-
-    output_params[LeftIndex] = left_joycon;
-    output_params[RightIndex] = right_joycon;
-    output_params[2] = camera_params[1];
-    output_params[3] = nfc_params[0];
-    output_params[4] = android_params;
-    output_params[LeftIndex].Set("output", true);
-    output_params[RightIndex].Set("output", true);
-    output_params[2].Set("output", true);
-    output_params[3].Set("output", true);
-    output_params[4].Set("output", true);
-
-    LoadTASParams();
-    LoadVirtualGamepadParams();
-
-    std::ranges::transform(button_params, button_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(stick_params, stick_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(motion_params, motion_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(trigger_params, trigger_devices.begin(),
-                           Common::Input::CreateInputDevice);
-    std::ranges::transform(battery_params, battery_devices.begin(),
-                           Common::Input::CreateInputDevice);
-    std::ranges::transform(color_params, color_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(camera_params, camera_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(ring_params, ring_analog_devices.begin(),
-                           Common::Input::CreateInputDevice);
-    std::ranges::transform(nfc_params, nfc_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(output_params, output_devices.begin(),
-                           Common::Input::CreateOutputDevice);
-
-    // Initialize TAS devices
-    std::ranges::transform(tas_button_params, tas_button_devices.begin(),
-                           Common::Input::CreateInputDevice);
-    std::ranges::transform(tas_stick_params, tas_stick_devices.begin(),
-                           Common::Input::CreateInputDevice);
-
-    // Initialize virtual gamepad devices
-    std::ranges::transform(virtual_button_params, virtual_button_devices.begin(),
-                           Common::Input::CreateInputDevice);
-    std::ranges::transform(virtual_stick_params, virtual_stick_devices.begin(),
-                           Common::Input::CreateInputDevice);
-    std::ranges::transform(virtual_motion_params, virtual_motion_devices.begin(),
-                           Common::Input::CreateInputDevice);
-}
-
-void EmulatedController::LoadTASParams()
-{
-    const auto player_index = Service::HID::NpadIdTypeToIndex(npad_id_type);
-    Common::ParamPackage common_params{};
-    common_params.Set("engine", "tas");
-    common_params.Set("port", static_cast<int>(player_index));
-    for (auto & param : tas_button_params)
-    {
-        param = common_params;
-    }
-    for (auto & param : tas_stick_params)
-    {
-        param = common_params;
-    }
-
-    // TODO(german77): Replace this with an input profile or something better
-    tas_button_params[(size_t)NativeButtonValues::A].Set("button", 0);
-    tas_button_params[(size_t)NativeButtonValues::B].Set("button", 1);
-    tas_button_params[(size_t)NativeButtonValues::X].Set("button", 2);
-    tas_button_params[(size_t)NativeButtonValues::Y].Set("button", 3);
-    tas_button_params[(size_t)NativeButtonValues::LStick].Set("button", 4);
-    tas_button_params[(size_t)NativeButtonValues::RStick].Set("button", 5);
-    tas_button_params[(size_t)NativeButtonValues::L].Set("button", 6);
-    tas_button_params[(size_t)NativeButtonValues::R].Set("button", 7);
-    tas_button_params[(size_t)NativeButtonValues::ZL].Set("button", 8);
-    tas_button_params[(size_t)NativeButtonValues::ZR].Set("button", 9);
-    tas_button_params[(size_t)NativeButtonValues::Plus].Set("button", 10);
-    tas_button_params[(size_t)NativeButtonValues::Minus].Set("button", 11);
-    tas_button_params[(size_t)NativeButtonValues::DLeft].Set("button", 12);
-    tas_button_params[(size_t)NativeButtonValues::DUp].Set("button", 13);
-    tas_button_params[(size_t)NativeButtonValues::DRight].Set("button", 14);
-    tas_button_params[(size_t)NativeButtonValues::DDown].Set("button", 15);
-    tas_button_params[(size_t)NativeButtonValues::SLLeft].Set("button", 16);
-    tas_button_params[(size_t)NativeButtonValues::SRLeft].Set("button", 17);
-    tas_button_params[(size_t)NativeButtonValues::Home].Set("button", 18);
-    tas_button_params[(size_t)NativeButtonValues::Screenshot].Set("button", 19);
-    tas_button_params[(size_t)NativeButtonValues::SLRight].Set("button", 20);
-    tas_button_params[(size_t)NativeButtonValues::SRRight].Set("button", 21);
-
-    tas_stick_params[(size_t)NativeAnalogValues::LStick].Set("axis_x", 0);
-    tas_stick_params[(size_t)NativeAnalogValues::LStick].Set("axis_y", 1);
-    tas_stick_params[(size_t)NativeAnalogValues::RStick].Set("axis_x", 2);
-    tas_stick_params[(size_t)NativeAnalogValues::RStick].Set("axis_y", 3);
-
-    // set to optimal stick to avoid sanitizing the stick and tweaking the coordinates
-    // making sure they play back in the game as originally written down in the script file
-    tas_stick_params[(size_t)NativeAnalogValues::LStick].Set("deadzone", 0.0f);
-    tas_stick_params[(size_t)NativeAnalogValues::LStick].Set("range", 1.0f);
-    tas_stick_params[(size_t)NativeAnalogValues::RStick].Set("deadzone", 0.0f);
-    tas_stick_params[(size_t)NativeAnalogValues::RStick].Set("range", 1.0f);
-}
-
-void EmulatedController::LoadVirtualGamepadParams()
-{
-    const auto player_index = Service::HID::NpadIdTypeToIndex(npad_id_type);
-    Common::ParamPackage common_params{};
-    common_params.Set("engine", "virtual_gamepad");
-    common_params.Set("port", static_cast<int>(player_index));
-    for (auto & param : virtual_button_params)
-    {
-        param = common_params;
-    }
-    for (auto & param : virtual_stick_params)
-    {
-        param = common_params;
-    }
-    for (auto & param : virtual_stick_params)
-    {
-        param = common_params;
-    }
-    for (auto & param : virtual_motion_params)
-    {
-        param = common_params;
-    }
-
-    // TODO(german77): Replace this with an input profile or something better
-    virtual_button_params[(size_t)NativeButtonValues::A].Set("button", 0);
-    virtual_button_params[(size_t)NativeButtonValues::B].Set("button", 1);
-    virtual_button_params[(size_t)NativeButtonValues::X].Set("button", 2);
-    virtual_button_params[(size_t)NativeButtonValues::Y].Set("button", 3);
-    virtual_button_params[(size_t)NativeButtonValues::LStick].Set("button", 4);
-    virtual_button_params[(size_t)NativeButtonValues::RStick].Set("button", 5);
-    virtual_button_params[(size_t)NativeButtonValues::L].Set("button", 6);
-    virtual_button_params[(size_t)NativeButtonValues::R].Set("button", 7);
-    virtual_button_params[(size_t)NativeButtonValues::ZL].Set("button", 8);
-    virtual_button_params[(size_t)NativeButtonValues::ZR].Set("button", 9);
-    virtual_button_params[(size_t)NativeButtonValues::Plus].Set("button", 10);
-    virtual_button_params[(size_t)NativeButtonValues::Minus].Set("button", 11);
-    virtual_button_params[(size_t)NativeButtonValues::DLeft].Set("button", 12);
-    virtual_button_params[(size_t)NativeButtonValues::DUp].Set("button", 13);
-    virtual_button_params[(size_t)NativeButtonValues::DRight].Set("button", 14);
-    virtual_button_params[(size_t)NativeButtonValues::DDown].Set("button", 15);
-    virtual_button_params[(size_t)NativeButtonValues::SLLeft].Set("button", 16);
-    virtual_button_params[(size_t)NativeButtonValues::SRLeft].Set("button", 17);
-    virtual_button_params[(size_t)NativeButtonValues::Home].Set("button", 18);
-    virtual_button_params[(size_t)NativeButtonValues::Screenshot].Set("button", 19);
-    virtual_button_params[(size_t)NativeButtonValues::SLRight].Set("button", 20);
-    virtual_button_params[(size_t)NativeButtonValues::SRRight].Set("button", 21);
-
-    virtual_stick_params[(size_t)NativeAnalogValues::LStick].Set("axis_x", 0);
-    virtual_stick_params[(size_t)NativeAnalogValues::LStick].Set("axis_y", 1);
-    virtual_stick_params[(size_t)NativeAnalogValues::RStick].Set("axis_x", 2);
-    virtual_stick_params[(size_t)NativeAnalogValues::RStick].Set("axis_y", 3);
-    virtual_stick_params[(size_t)NativeAnalogValues::LStick].Set("deadzone", 0.0f);
-    virtual_stick_params[(size_t)NativeAnalogValues::LStick].Set("range", 1.0f);
-    virtual_stick_params[(size_t)NativeAnalogValues::RStick].Set("deadzone", 0.0f);
-    virtual_stick_params[(size_t)NativeAnalogValues::RStick].Set("range", 1.0f);
-
-    virtual_motion_params[(size_t)NativeMotionValues::MotionLeft].Set("motion", 0);
-    virtual_motion_params[(size_t)NativeMotionValues::MotionRight].Set("motion", 0);
-}
-
-void EmulatedController::ReloadInput()
-{
-    // If you load any device here add the equivalent to the UnloadInput() function
-    LoadDevices();
-    for (std::size_t index = 0; index < button_devices.size(); ++index)
-    {
-        if (!button_devices[index])
-        {
-            continue;
-        }
-        const auto uuid = Common::UUID{button_params[index].Get("guid", "")};
-        button_devices[index]->SetCallback({
-            .on_change =
-                [this, index, uuid](const Common::Input::CallbackStatus & callback) {
-                    SetButton(callback, index, uuid);
-                },
-        });
-        button_devices[index]->ForceUpdate();
-    }
-
-    for (std::size_t index = 0; index < stick_devices.size(); ++index)
-    {
-        if (!stick_devices[index])
-        {
-            continue;
-        }
-        const auto uuid = Common::UUID{stick_params[index].Get("guid", "")};
-        stick_devices[index]->SetCallback({
-            .on_change =
-                [this, index, uuid](const Common::Input::CallbackStatus & callback) {
-                    SetStick(callback, index, uuid);
-                },
-        });
-        stick_devices[index]->ForceUpdate();
-    }
-
-    for (std::size_t index = 0; index < trigger_devices.size(); ++index)
-    {
-        if (!trigger_devices[index])
-        {
-            continue;
-        }
-        const auto uuid = Common::UUID{trigger_params[index].Get("guid", "")};
-        trigger_devices[index]->SetCallback({
-            .on_change =
-                [this, index, uuid](const Common::Input::CallbackStatus & callback) {
-                    SetTrigger(callback, index, uuid);
-                },
-        });
-        trigger_devices[index]->ForceUpdate();
-    }
-
-    for (std::size_t index = 0; index < battery_devices.size(); ++index)
-    {
-        if (!battery_devices[index])
-        {
-            continue;
-        }
-        battery_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetBattery(callback, index);
-                },
-        });
-        battery_devices[index]->ForceUpdate();
-    }
-
-    for (std::size_t index = 0; index < color_devices.size(); ++index)
-    {
-        if (!color_devices[index])
-        {
-            continue;
-        }
-        color_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetColors(callback, index);
-                },
-        });
-        color_devices[index]->ForceUpdate();
-    }
-
-    for (std::size_t index = 0; index < motion_devices.size(); ++index)
-    {
-        if (!motion_devices[index])
-        {
-            continue;
-        }
-        motion_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetMotion(callback, index);
-                },
-        });
-
-        // Restore motion state
-        auto & emulated_motion = controller.motion_values[index].emulated;
-        auto & motion = controller.motion_state.motion[index];
-        emulated_motion.ResetRotations();
-        emulated_motion.ResetQuaternion();
-        motion.accel = emulated_motion.GetAcceleration();
-        motion.gyro = emulated_motion.GetGyroscope();
-        motion.rotation = emulated_motion.GetRotations();
-        motion.euler = emulated_motion.GetEulerAngles();
-        memcpy(&motion.orientation, emulated_motion.GetOrientation().data(), sizeof(motion.orientation));
-        motion.atRest = !emulated_motion.IsMoving(motion_sensitivity);
-    }
-
-    for (std::size_t index = 0; index < camera_devices.size(); ++index)
-    {
-        if (!camera_devices[index])
-        {
-            continue;
-        }
-        camera_devices[index]->SetCallback({
-            .on_change =
-                [this](const Common::Input::CallbackStatus & callback) { SetCamera(callback); },
-        });
-        camera_devices[index]->ForceUpdate();
-    }
-
-    for (std::size_t index = 0; index < ring_analog_devices.size(); ++index)
-    {
-        if (!ring_analog_devices[index])
-        {
-            continue;
-        }
-        ring_analog_devices[index]->SetCallback({
-            .on_change =
-                [this](const Common::Input::CallbackStatus & callback) { SetRingAnalog(callback); },
-        });
-        ring_analog_devices[index]->ForceUpdate();
-    }
-
-    for (std::size_t index = 0; index < nfc_devices.size(); ++index)
-    {
-        if (!nfc_devices[index])
-        {
-            continue;
-        }
-        nfc_devices[index]->SetCallback({
-            .on_change =
-                [this](const Common::Input::CallbackStatus & callback) { SetNfc(callback); },
-        });
-        nfc_devices[index]->ForceUpdate();
-    }
-
-    // Register TAS devices. No need to force update
-    for (std::size_t index = 0; index < tas_button_devices.size(); ++index)
-    {
-        if (!tas_button_devices[index])
-        {
-            continue;
-        }
-        tas_button_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetButton(callback, index, TAS_UUID);
-                },
-        });
-    }
-
-    for (std::size_t index = 0; index < tas_stick_devices.size(); ++index)
-    {
-        if (!tas_stick_devices[index])
-        {
-            continue;
-        }
-        tas_stick_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetStick(callback, index, TAS_UUID);
-                },
-        });
-    }
-
-    // Register virtual devices. No need to force update
-    for (std::size_t index = 0; index < virtual_button_devices.size(); ++index)
-    {
-        if (!virtual_button_devices[index])
-        {
-            continue;
-        }
-        virtual_button_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetButton(callback, index, VIRTUAL_UUID);
-                },
-        });
-    }
-
-    for (std::size_t index = 0; index < virtual_stick_devices.size(); ++index)
-    {
-        if (!virtual_stick_devices[index])
-        {
-            continue;
-        }
-        virtual_stick_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetStick(callback, index, VIRTUAL_UUID);
-                },
-        });
-    }
-
-    for (std::size_t index = 0; index < virtual_motion_devices.size(); ++index)
-    {
-        if (!virtual_motion_devices[index])
-        {
-            continue;
-        }
-        virtual_motion_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetMotion(callback, index);
-                },
-        });
-    }
-    turbo_button_state = 0;
-    is_initialized = true;
-}
-
-void EmulatedController::UnloadInput()
-{
-    is_initialized = false;
-    for (auto & button : button_devices)
-    {
-        button.reset();
-    }
-    for (auto & stick : stick_devices)
-    {
-        stick.reset();
-    }
-    for (auto & motion : motion_devices)
-    {
-        motion.reset();
-    }
-    for (auto & trigger : trigger_devices)
-    {
-        trigger.reset();
-    }
-    for (auto & battery : battery_devices)
-    {
-        battery.reset();
-    }
-    for (auto & color : color_devices)
-    {
-        color.reset();
-    }
-    for (auto & output : output_devices)
-    {
-        output.reset();
-    }
-    for (auto & button : tas_button_devices)
-    {
-        button.reset();
-    }
-    for (auto & stick : tas_stick_devices)
-    {
-        stick.reset();
-    }
-    for (auto & button : virtual_button_devices)
-    {
-        button.reset();
-    }
-    for (auto & stick : virtual_stick_devices)
-    {
-        stick.reset();
-    }
-    for (auto & motion : virtual_motion_devices)
-    {
-        motion.reset();
-    }
-    for (auto & camera : camera_devices)
-    {
-        camera.reset();
-    }
-    for (auto & ring : ring_analog_devices)
-    {
-        ring.reset();
-    }
-    for (auto & nfc : nfc_devices)
-    {
-        nfc.reset();
-    }
-}
-
-void EmulatedController::EnableConfiguration()
-{
-    std::scoped_lock lock{connect_mutex, npad_mutex};
-    is_configuring = true;
-    tmp_is_connected = is_connected;
-    tmp_npad_type = npad_type;
-}
-
-void EmulatedController::DisableConfiguration()
-{
-    is_configuring = false;
-
-    // Get Joycon colors before turning on the controller
-    for (const auto & color_device : color_devices)
-    {
-        if (color_device == nullptr)
-        {
-            continue;
-        }
-        color_device->ForceUpdate();
-    }
-
-    // Apply temporary npad type to the real controller
-    if (tmp_npad_type != npad_type)
-    {
-        if (is_connected)
-        {
-            Disconnect();
-        }
-        SetNpadStyleIndex(tmp_npad_type);
-        original_npad_type = tmp_npad_type;
-    }
-
-    // Apply temporary connected status to the real controller
-    if (tmp_is_connected != is_connected)
-    {
-        if (tmp_is_connected)
-        {
-            Connect();
-            return;
-        }
-        Disconnect();
-    }
-}
-
-void EmulatedController::EnableSystemButtons()
-{
-    std::scoped_lock lock{mutex};
-    system_buttons_enabled = true;
-}
-
-void EmulatedController::DisableSystemButtons()
-{
-    std::scoped_lock lock{mutex};
-    system_buttons_enabled = false;
-    controller.home_button_state.raw = 0;
-    controller.capture_button_state.raw = 0;
-}
-
-void EmulatedController::ResetSystemButtons()
-{
-    std::scoped_lock lock{mutex};
-    controller.home_button_state.home.Assign(false);
-    controller.capture_button_state.capture.Assign(false);
-}
-
-bool EmulatedController::IsConfiguring() const
-{
-    return is_configuring;
+    input.ReloadFromSettings();
+    ApplySettings();
 }
 
 void EmulatedController::SaveCurrentConfig()
 {
-    const auto player_index = Service::HID::NpadIdTypeToIndex(npad_id_type);
-    auto & player = osSettings.players[player_index];
-    player.connected = is_connected;
-    player.controller_type = MapNPadToSettingsType(npad_type);
-    for (std::size_t index = 0; index < player.buttons.size(); ++index)
-    {
-        player.buttons[index] = button_params[index].Serialize();
-    }
-    for (std::size_t index = 0; index < player.analogs.size(); ++index)
-    {
-        player.analogs[index] = stick_params[index].Serialize();
-    }
-    for (std::size_t index = 0; index < player.motions.size(); ++index)
-    {
-        player.motions[index] = motion_params[index].Serialize();
-    }
-    if (npad_id_type == NpadIdType::Player1)
-    {
-        osSettings.ringcon_analogs = ring_params[0].Serialize();
-    }
+    InputPlayerConfig player{};
+    input.GetPlayerConfig(player);
+    player.connected = IsConnected();
+    player.controller_type = MapNPadToSettingsType(GetNpadStyleIndex());
+    input.SetPlayerConfig(player);
+    input.SaveCurrentConfig();
 }
 
-void EmulatedController::RestoreConfig()
+InputControllerState EmulatedController::InputState() const
 {
-    if (!is_configuring)
-    {
-        return;
-    }
-    ReloadFromSettings();
+    InputControllerState state{};
+    input.GetState(state);
+    return state;
 }
 
-std::vector<Common::ParamPackage> EmulatedController::GetMappedDevices() const
+HomeButtonState EmulatedController::GetHomeButtons() const
 {
-    std::vector<Common::ParamPackage> devices;
-    for (const auto & param : button_params)
-    {
-        if (!param.Has("engine"))
-        {
-            continue;
-        }
-        const auto devices_it = std::find_if(
-            devices.begin(), devices.end(), [&param](const Common::ParamPackage & param_) {
-                return param.Get("engine", "") == param_.Get("engine", "") &&
-                       param.Get("guid", "") == param_.Get("guid", "") &&
-                       param.Get("port", 0) == param_.Get("port", 0) &&
-                       param.Get("pad", 0) == param_.Get("pad", 0);
-            });
-        if (devices_it != devices.end())
-        {
-            continue;
-        }
-
-        auto & device = devices.emplace_back();
-        device.Set("engine", param.Get("engine", ""));
-        device.Set("guid", param.Get("guid", ""));
-        device.Set("port", param.Get("port", 0));
-        device.Set("pad", param.Get("pad", 0));
-    }
-
-    for (const auto & param : stick_params)
-    {
-        if (!param.Has("engine"))
-        {
-            continue;
-        }
-        if (param.Get("engine", "") == "analog_from_button")
-        {
-            continue;
-        }
-        const auto devices_it = std::find_if(
-            devices.begin(), devices.end(), [&param](const Common::ParamPackage & param_) {
-                return param.Get("engine", "") == param_.Get("engine", "") &&
-                       param.Get("guid", "") == param_.Get("guid", "") &&
-                       param.Get("port", 0) == param_.Get("port", 0) &&
-                       param.Get("pad", 0) == param_.Get("pad", 0);
-            });
-        if (devices_it != devices.end())
-        {
-            continue;
-        }
-
-        auto & device = devices.emplace_back();
-        device.Set("engine", param.Get("engine", ""));
-        device.Set("guid", param.Get("guid", ""));
-        device.Set("port", param.Get("port", 0));
-        device.Set("pad", param.Get("pad", 0));
-    }
-    return devices;
+    HomeButtonState state{};
+    state.home.Assign(InputState().home);
+    return state;
 }
 
-IParamPackageList * EmulatedController::GetMappedDevicesPtr() const
+CaptureButtonState EmulatedController::GetCaptureButtons() const
 {
-    return new IParamPackageListImpl(GetMappedDevices());
+    CaptureButtonState state{};
+    state.capture.Assign(InputState().capture);
+    return state;
 }
 
-Common::ParamPackage EmulatedController::GetButtonParam(std::size_t index) const
+NpadButtonState EmulatedController::GetNpadButtons() const
 {
-    if (index >= button_params.size())
-    {
-        return {};
-    }
-    return button_params[index];
+    return ToNpadButtons(InputState());
 }
 
-IParamPackage * EmulatedController::GetButtonParamPtr(uint32_t index) const
+NpadInputState EmulatedController::GetNpadInput() const
 {
-    return new IParamPackageImpl(GetButtonParam(index));
+    const InputControllerState state = InputState();
+    return {
+        .buttons = ToNpadButtons(state),
+        .sticks = ToSticks(state),
+        .triggers = ToTriggers(state),
+    };
 }
 
-Common::ParamPackage EmulatedController::GetStickParam(std::size_t index) const
+NpadButtonState EmulatedController::ToNpadButtons(const InputControllerState & state) const
 {
-    if (index >= stick_params.size())
-    {
-        return {};
-    }
-    return stick_params[index];
-}
-
-IParamPackage * EmulatedController::GetStickParamPtr(uint32_t index) const
-{
-    return new IParamPackageImpl(GetStickParam(index));
-}
-
-Common::ParamPackage EmulatedController::GetMotionParam(std::size_t index) const
-{
-    if (index >= motion_params.size())
-    {
-        return {};
-    }
-    return motion_params[index];
-}
-
-IParamPackage * EmulatedController::GetMotionParamPtr(uint32_t index) const
-{
-    return new IParamPackageImpl(GetMotionParam(index));
-}
-
-void EmulatedController::SetButtonParam(std::size_t index, Common::ParamPackage param)
-{
-    if (index >= button_params.size())
-    {
-        return;
-    }
-    button_params[index] = std::move(param);
-    ReloadInput();
-}
-
-void EmulatedController::SetButtonParam(uint32_t index, const IParamPackage & param)
-{
-    SetButtonParam(index, Common::ParamPackage(param));
-}
-
-void EmulatedController::SetStickParam(std::size_t index, Common::ParamPackage param)
-{
-    if (index >= stick_params.size())
-    {
-        return;
-    }
-    stick_params[index] = std::move(param);
-    ReloadInput();
-}
-
-void EmulatedController::SetStickParam(uint32_t index, const IParamPackage & param)
-{
-    SetStickParam(index, Common::ParamPackage(param));
-}
-
-void EmulatedController::SetMotionParam(std::size_t index, Common::ParamPackage param)
-{
-    if (index >= motion_params.size())
-    {
-        return;
-    }
-    motion_params[index] = std::move(param);
-    ReloadInput();
-}
-
-void EmulatedController::SetMotionParam(uint32_t index, const IParamPackage & param)
-{
-    SetMotionParam(index, Common::ParamPackage(param));
-}
-
-void EmulatedController::StartMotionCalibration()
-{
-    for (ControllerMotionInfo & motion : controller.motion_values)
-    {
-        motion.emulated.Calibrate();
-    }
-}
-
-void EmulatedController::SetButton(const Common::Input::CallbackStatus & callback, std::size_t index, Common::UUID uuid)
-{
-    if (index >= controller.button_values.size())
-    {
-        return;
-    }
-    std::unique_lock lock{mutex};
-    bool value_changed = false;
-    const auto new_status = TransformToButton(callback);
-    auto & current_status = controller.button_values[index];
-
-    // Only read button values that have the same uuid or are pressed once
-    if (current_status.uuid != uuid)
-    {
-        if (!new_status.value)
-        {
-            return;
-        }
-    }
-
-    current_status.toggle = new_status.toggle;
-    current_status.turbo = new_status.turbo;
-    current_status.uuid = uuid;
-
-    // Update button status with current
-    if (!current_status.toggle)
-    {
-        current_status.locked = false;
-        if (current_status.value != new_status.value)
-        {
-            current_status.value = new_status.value;
-            value_changed = true;
-        }
-    }
-    else
-    {
-        // Toggle button and lock status
-        if (new_status.value && !current_status.locked)
-        {
-            current_status.locked = true;
-            current_status.value = !current_status.value;
-            value_changed = true;
-        }
-
-        // Unlock button ready for next press
-        if (!new_status.value && current_status.locked)
-        {
-            current_status.locked = false;
-        }
-    }
-
-    if (!value_changed)
-    {
-        return;
-    }
-
-    if (is_configuring)
-    {
-        controller.npad_button_state.raw = NpadButton::None;
-        controller.debug_pad_button_state.raw = 0;
-        controller.home_button_state.raw = 0;
-        controller.capture_button_state.raw = 0;
-        lock.unlock();
-        TriggerOnChange(ControllerTriggerType::Button, false);
-        return;
-    }
+    NpadButtonState buttons{};
+    buttons.raw = static_cast<NpadButton>(state.npad_buttons);
 
     // GC controllers have triggers not buttons
-    if (npad_type == NpadStyleIndex::GameCube)
+    if (GetNpadStyleIndex() == NpadStyleIndex::GameCube)
     {
-        if (index == (size_t)NativeButtonValues::ZR)
-        {
-            return;
-        }
-        if (index == (size_t)NativeButtonValues::ZL)
-        {
-            return;
-        }
+        buttons.zl.Assign(state.left_trigger_pressed);
+        buttons.zr.Assign(state.right_trigger_pressed);
     }
-
-    switch ((NativeButtonValues)index)
-    {
-    case NativeButtonValues::A:
-        controller.npad_button_state.a.Assign(current_status.value);
-        controller.debug_pad_button_state.a.Assign(current_status.value);
-        break;
-    case NativeButtonValues::B:
-        controller.npad_button_state.b.Assign(current_status.value);
-        controller.debug_pad_button_state.b.Assign(current_status.value);
-        break;
-    case NativeButtonValues::X:
-        controller.npad_button_state.x.Assign(current_status.value);
-        controller.debug_pad_button_state.x.Assign(current_status.value);
-        break;
-    case NativeButtonValues::Y:
-        controller.npad_button_state.y.Assign(current_status.value);
-        controller.debug_pad_button_state.y.Assign(current_status.value);
-        break;
-    case NativeButtonValues::LStick:
-        controller.npad_button_state.stick_l.Assign(current_status.value);
-        break;
-    case NativeButtonValues::RStick:
-        controller.npad_button_state.stick_r.Assign(current_status.value);
-        break;
-    case NativeButtonValues::L:
-        controller.npad_button_state.l.Assign(current_status.value);
-        controller.debug_pad_button_state.l.Assign(current_status.value);
-        break;
-    case NativeButtonValues::R:
-        controller.npad_button_state.r.Assign(current_status.value);
-        controller.debug_pad_button_state.r.Assign(current_status.value);
-        break;
-    case NativeButtonValues::ZL:
-        controller.npad_button_state.zl.Assign(current_status.value);
-        controller.debug_pad_button_state.zl.Assign(current_status.value);
-        break;
-    case NativeButtonValues::ZR:
-        controller.npad_button_state.zr.Assign(current_status.value);
-        controller.debug_pad_button_state.zr.Assign(current_status.value);
-        break;
-    case NativeButtonValues::Plus:
-        controller.npad_button_state.plus.Assign(current_status.value);
-        controller.debug_pad_button_state.plus.Assign(current_status.value);
-        break;
-    case NativeButtonValues::Minus:
-        controller.npad_button_state.minus.Assign(current_status.value);
-        controller.debug_pad_button_state.minus.Assign(current_status.value);
-        break;
-    case NativeButtonValues::DLeft:
-        controller.npad_button_state.left.Assign(current_status.value);
-        controller.debug_pad_button_state.d_left.Assign(current_status.value);
-        break;
-    case NativeButtonValues::DUp:
-        controller.npad_button_state.up.Assign(current_status.value);
-        controller.debug_pad_button_state.d_up.Assign(current_status.value);
-        break;
-    case NativeButtonValues::DRight:
-        controller.npad_button_state.right.Assign(current_status.value);
-        controller.debug_pad_button_state.d_right.Assign(current_status.value);
-        break;
-    case NativeButtonValues::DDown:
-        controller.npad_button_state.down.Assign(current_status.value);
-        controller.debug_pad_button_state.d_down.Assign(current_status.value);
-        break;
-    case NativeButtonValues::SLLeft:
-        controller.npad_button_state.left_sl.Assign(current_status.value);
-        break;
-    case NativeButtonValues::SLRight:
-        controller.npad_button_state.right_sl.Assign(current_status.value);
-        break;
-    case NativeButtonValues::SRLeft:
-        controller.npad_button_state.left_sr.Assign(current_status.value);
-        break;
-    case NativeButtonValues::SRRight:
-        controller.npad_button_state.right_sr.Assign(current_status.value);
-        break;
-    case NativeButtonValues::Home:
-        if (!system_buttons_enabled)
-        {
-            break;
-        }
-        controller.home_button_state.home.Assign(current_status.value);
-        break;
-    case NativeButtonValues::Screenshot:
-        if (!system_buttons_enabled)
-        {
-            break;
-        }
-        controller.capture_button_state.capture.Assign(current_status.value);
-        break;
-    case NativeButtonValues::NumButtons:
-        break;
-    }
-
-    lock.unlock();
-
-    if (!is_connected)
-    {
-        if (npad_id_type == NpadIdType::Player1 && npad_type != NpadStyleIndex::Handheld)
-        {
-            Connect();
-        }
-        if (npad_id_type == NpadIdType::Handheld && npad_type == NpadStyleIndex::Handheld)
-        {
-            Connect();
-        }
-    }
-    TriggerOnChange(ControllerTriggerType::Button, true);
+    return buttons;
 }
 
-void EmulatedController::SetStick(const Common::Input::CallbackStatus & callback, std::size_t index, Common::UUID uuid)
+DebugPadButton EmulatedController::GetDebugPadButtons() const
 {
-    if (index >= (sizeof(controller.stick_values.status) / sizeof(controller.stick_values.status[0])))
-    {
-        return;
-    }
-    auto trigger_guard = SCOPE_GUARD
-    {
-        TriggerOnChange(ControllerTriggerType::Stick, !is_configuring);
-    };
-    std::scoped_lock lock{mutex};
-    const auto stick_value = TransformToStick(callback);
-
-    // Only read stick values that have the same uuid or are over the threshold to avoid flapping
-    if (memcmp(&controller.stick_values.status[index].uuid, uuid.uuid.data(), uuid.uuid.size()) != 0)
-    {
-        const bool is_tas = uuid == TAS_UUID;
-        if (is_tas && stick_value.x.value == 0 && stick_value.y.value == 0)
-        {
-            trigger_guard.Cancel();
-            return;
-        }
-        if (!is_tas && !stick_value.down && !stick_value.up && !stick_value.left &&
-            !stick_value.right)
-        {
-            trigger_guard.Cancel();
-            return;
-        }
-    }
-
-    controller.stick_values.status[index] = stick_value;
-    memcpy(controller.stick_values.status[index].uuid, uuid.uuid.data(), uuid.uuid.size());
-
-    if (is_configuring)
-    {
-        controller.analog_stick_state.left = {};
-        controller.analog_stick_state.right = {};
-        return;
-    }
-
-    const AnalogStickState stick{
-        .x = static_cast<s32>(controller.stick_values.status[index].x.value * HID_JOYSTICK_MAX),
-        .y = static_cast<s32>(controller.stick_values.status[index].y.value * HID_JOYSTICK_MAX),
-    };
-
-    switch ((NativeAnalogValues)index)
-    {
-    case NativeAnalogValues::LStick:
-        controller.analog_stick_state.left = stick;
-        controller.npad_button_state.stick_l_left.Assign(controller.stick_values.status[index].left);
-        controller.npad_button_state.stick_l_up.Assign(controller.stick_values.status[index].up);
-        controller.npad_button_state.stick_l_right.Assign(controller.stick_values.status[index].right);
-        controller.npad_button_state.stick_l_down.Assign(controller.stick_values.status[index].down);
-        break;
-    case NativeAnalogValues::RStick:
-        controller.analog_stick_state.right = stick;
-        controller.npad_button_state.stick_r_left.Assign(controller.stick_values.status[index].left);
-        controller.npad_button_state.stick_r_up.Assign(controller.stick_values.status[index].up);
-        controller.npad_button_state.stick_r_right.Assign(controller.stick_values.status[index].right);
-        controller.npad_button_state.stick_r_down.Assign(controller.stick_values.status[index].down);
-        break;
-    case NativeAnalogValues::NumAnalogs:
-        break;
-    }
+    DebugPadButton buttons{};
+    buttons.raw = InputState().debug_pad_buttons;
+    return buttons;
 }
 
-void EmulatedController::SetTrigger(const Common::Input::CallbackStatus & callback, std::size_t index, Common::UUID uuid)
+AnalogSticks EmulatedController::GetSticks() const
 {
-    if (index >= controller.trigger_values.size())
-    {
-        return;
-    }
-    auto trigger_guard = SCOPE_GUARD
-    {
-        TriggerOnChange(ControllerTriggerType::Trigger, !is_configuring);
+    return ToSticks(InputState());
+}
+
+AnalogSticks EmulatedController::ToSticks(const InputControllerState & state)
+{
+    return {
+        .left = {.x = state.left_stick.x, .y = state.left_stick.y},
+        .right = {.x = state.right_stick.x, .y = state.right_stick.y},
     };
-    std::scoped_lock lock{mutex};
-    const auto trigger_value = TransformToTrigger(callback);
+}
 
-    // Only read trigger values that have the same uuid or are pressed once
-    if (controller.trigger_values[index].uuid != uuid)
-    {
-        if (!trigger_value.pressed.value)
-        {
-            return;
-        }
-    }
+NpadGcTriggerState EmulatedController::GetTriggers() const
+{
+    return ToTriggers(InputState());
+}
 
-    controller.trigger_values[index] = trigger_value;
-    controller.trigger_values[index].uuid = uuid;
-
-    if (is_configuring)
-    {
-        controller.gc_trigger_state.left = 0;
-        controller.gc_trigger_state.right = 0;
-        return;
-    }
-
+NpadGcTriggerState EmulatedController::ToTriggers(const InputControllerState & state) const
+{
     // Only GC controllers have analog triggers
-    if (npad_type != NpadStyleIndex::GameCube)
+    if (GetNpadStyleIndex() != NpadStyleIndex::GameCube)
     {
-        trigger_guard.Cancel();
-        return;
+        return {};
     }
-
-    const auto & trigger = controller.trigger_values[index];
-
-    switch ((PadTrigger)index)
-    {
-    case PadTrigger::LTrigger:
-        controller.gc_trigger_state.left = static_cast<s32>(trigger.analog.value * HID_TRIGGER_MAX);
-        controller.npad_button_state.zl.Assign(trigger.pressed.value);
-        break;
-    case PadTrigger::RTrigger:
-        controller.gc_trigger_state.right = static_cast<s32>(trigger.analog.value * HID_TRIGGER_MAX);
-        controller.npad_button_state.zr.Assign(trigger.pressed.value);
-        break;
-    case PadTrigger::NumTriggers:
-        break;
-    }
+    NpadGcTriggerState triggers{};
+    triggers.left = state.left_trigger;
+    triggers.right = state.right_trigger;
+    return triggers;
 }
 
-void EmulatedController::SetMotion(const Common::Input::CallbackStatus & callback, std::size_t index)
+MotionState EmulatedController::GetMotions() const
 {
-    if (index >= controller.motion_values.size())
-    {
-        return;
-    }
-    SCOPE_EXIT
-    {
-        TriggerOnChange(ControllerTriggerType::Motion, !is_configuring);
-    };
-    std::scoped_lock lock{mutex};
-    auto & raw_status = controller.motion_values[index].raw_status;
-    auto & emulated = controller.motion_values[index].emulated;
-
-    raw_status = TransformToMotion(callback);
-    emulated.SetAcceleration(vec3f_t{
-        raw_status.accel.x.value,
-        raw_status.accel.y.value,
-        raw_status.accel.z.value,
-    });
-    emulated.SetGyroscope(vec3f_t{
-        raw_status.gyro.x.value,
-        raw_status.gyro.y.value,
-        raw_status.gyro.z.value,
-    });
-    emulated.SetUserGyroThreshold(raw_status.gyro.x.properties.threshold);
-    emulated.UpdateRotation(raw_status.delta_timestamp);
-    emulated.UpdateOrientation(raw_status.delta_timestamp);
-
-    auto & motion = controller.motion_state.motion[index];
-    motion.accel = emulated.GetAcceleration();
-    motion.gyro = emulated.GetGyroscope();
-    motion.rotation = emulated.GetRotations();
-    motion.euler = emulated.GetEulerAngles();
-    memcpy(&motion.orientation, emulated.GetOrientation().data(), sizeof(motion.orientation));
-    motion.atRest = !emulated.IsMoving(motion_sensitivity);
+    const InputControllerState state = InputState();
+    MotionState motions{};
+    static_assert(sizeof(motions.motion) == sizeof(state.motion));
+    std::memcpy(motions.motion, state.motion, sizeof(motions.motion));
+    return motions;
 }
 
-void EmulatedController::SetColors(const Common::Input::CallbackStatus & callback, std::size_t index)
+ControllerColors EmulatedController::GetColors() const
 {
-    if (index >= controller.color_values.size())
-    {
-        return;
-    }
-    auto trigger_guard = SCOPE_GUARD
-    {
-        TriggerOnChange(ControllerTriggerType::Color, !is_configuring);
-    };
+    const InputControllerState state = InputState();
+    const bool fullkey = GetNpadStyleIndex() == NpadStyleIndex::Fullkey;
+
     std::scoped_lock lock{mutex};
-    controller.color_values[index] = TransformToColor(callback);
+    ControllerColors colors = settings_colors;
 
-    if (is_configuring)
+    // Colors reported by the devices replace the ones from settings
+    for (std::size_t index = 0; index < 2; ++index)
     {
-        return;
-    }
-
-    if (controller.color_values[index].body == 0)
-    {
-        trigger_guard.Cancel();
-        return;
-    }
-
-    controller.colors_state.fullkey = {
-        .body = GetNpadColor(controller.color_values[index].body),
-        .button = GetNpadColor(controller.color_values[index].buttons),
-    };
-    if (npad_type == NpadStyleIndex::Fullkey)
-    {
-        controller.colors_state.left = {
-            .body = GetNpadColor(controller.color_values[index].left_grip),
-            .button = GetNpadColor(controller.color_values[index].buttons),
-        };
-        controller.colors_state.right = {
-            .body = GetNpadColor(controller.color_values[index].right_grip),
-            .button = GetNpadColor(controller.color_values[index].buttons),
-        };
-    }
-    else
-    {
-        switch (index)
+        const InputBodyColor & color = state.colors[index];
+        if (color.body == 0)
         {
-        case LeftIndex:
-            controller.colors_state.left = {
-                .body = GetNpadColor(controller.color_values[index].body),
-                .button = GetNpadColor(controller.color_values[index].buttons),
+            continue;
+        }
+        colors.fullkey = {
+            .body = GetNpadColor(color.body),
+            .button = GetNpadColor(color.buttons),
+        };
+        if (fullkey)
+        {
+            colors.left = {
+                .body = GetNpadColor(color.left_grip),
+                .button = GetNpadColor(color.buttons),
             };
-            break;
-        case RightIndex:
-            controller.colors_state.right = {
-                .body = GetNpadColor(controller.color_values[index].body),
-                .button = GetNpadColor(controller.color_values[index].buttons),
+            colors.right = {
+                .body = GetNpadColor(color.right_grip),
+                .button = GetNpadColor(color.buttons),
             };
-            break;
+        }
+        else if (index == LeftIndex)
+        {
+            colors.left = {
+                .body = GetNpadColor(color.body),
+                .button = GetNpadColor(color.buttons),
+            };
+        }
+        else
+        {
+            colors.right = {
+                .body = GetNpadColor(color.body),
+                .button = GetNpadColor(color.buttons),
+            };
         }
     }
+    return colors;
 }
 
-void EmulatedController::SetBattery(const Common::Input::CallbackStatus & callback, std::size_t index)
+BatteryLevelState EmulatedController::GetBattery() const
 {
-    if (index >= controller.battery_values.size())
-    {
-        return;
-    }
-    SCOPE_EXIT
-    {
-        TriggerOnChange(ControllerTriggerType::Battery, !is_configuring);
+    const InputControllerState state = InputState();
+    return {
+        .dual = ToNpadPowerInfo(state.battery[DualIndex]),
+        .left = ToNpadPowerInfo(state.battery[LeftIndex]),
+        .right = ToNpadPowerInfo(state.battery[RightIndex]),
     };
-    std::scoped_lock lock{mutex};
-    controller.battery_values[index] = TransformToBattery(callback);
-
-    if (is_configuring)
-    {
-        return;
-    }
-
-    bool is_charging = false;
-    bool is_powered = false;
-    NpadBatteryLevel battery_level = NpadBatteryLevel::Empty;
-    switch (controller.battery_values[index])
-    {
-    case Common::Input::BatteryLevel::Charging:
-        is_charging = true;
-        is_powered = true;
-        battery_level = NpadBatteryLevel::Full;
-        break;
-    case Common::Input::BatteryLevel::Medium:
-        battery_level = NpadBatteryLevel::High;
-        break;
-    case Common::Input::BatteryLevel::Low:
-        battery_level = NpadBatteryLevel::Low;
-        break;
-    case Common::Input::BatteryLevel::Critical:
-        battery_level = NpadBatteryLevel::Critical;
-        break;
-    case Common::Input::BatteryLevel::Empty:
-        battery_level = NpadBatteryLevel::Empty;
-        break;
-    case Common::Input::BatteryLevel::None:
-    case Common::Input::BatteryLevel::Full:
-    default:
-        is_powered = true;
-        battery_level = NpadBatteryLevel::Full;
-        break;
-    }
-
-    switch (index)
-    {
-    case LeftIndex:
-        controller.battery_state.left = {
-            .is_powered = is_powered,
-            .is_charging = is_charging,
-            .battery_level = battery_level,
-        };
-        break;
-    case RightIndex:
-        controller.battery_state.right = {
-            .is_powered = is_powered,
-            .is_charging = is_charging,
-            .battery_level = battery_level,
-        };
-        break;
-    case DualIndex:
-        controller.battery_state.dual = {
-            .is_powered = is_powered,
-            .is_charging = is_charging,
-            .battery_level = battery_level,
-        };
-        break;
-    }
 }
 
-void EmulatedController::SetCamera(const Common::Input::CallbackStatus & callback)
+const CameraState & EmulatedController::GetCamera() const
 {
-    SCOPE_EXIT
-    {
-        TriggerOnChange(ControllerTriggerType::IrSensor, !is_configuring);
-    };
-    std::scoped_lock lock{mutex};
-    controller.camera_values = TransformToCamera(callback);
-
-    if (is_configuring)
-    {
-        return;
-    }
-
-    controller.camera_state.sample++;
-    controller.camera_state.format = static_cast<Core::IrSensor::ImageTransferProcessorFormat>(controller.camera_values.format);
-    controller.camera_state.data = controller.camera_values.data;
+    std::scoped_lock lock{camera_mutex};
+    camera_state.data.resize(MaxCameraDataSize);
+    uint64_t sample = 0;
+    InputCameraFormat format = InputCameraFormat::None;
+    const uint32_t size = input.GetCameraData(sample, format, camera_state.data.data(), MaxCameraDataSize);
+    camera_state.data.resize(std::min(size, MaxCameraDataSize));
+    camera_state.sample = static_cast<std::size_t>(sample);
+    camera_state.format = static_cast<Core::IrSensor::ImageTransferProcessorFormat>(format);
+    return camera_state;
 }
 
-void EmulatedController::SetRingAnalog(const Common::Input::CallbackStatus & callback)
+RingSensorForce EmulatedController::GetRingSensorForce() const
 {
-    SCOPE_EXIT
-    {
-        TriggerOnChange(ControllerTriggerType::RingController, !is_configuring);
-    };
-    std::scoped_lock lock{mutex};
-    const auto force_value = TransformToStick(callback);
-
-    controller.ring_analog_value = force_value.x;
-
-    if (is_configuring)
-    {
-        return;
-    }
-
-    controller.ring_analog_state.force = force_value.x.value;
+    return {.force = InputState().ring_force};
 }
 
-void EmulatedController::SetNfc(const Common::Input::CallbackStatus & callback)
+const NfcState & EmulatedController::GetNfc() const
 {
-    SCOPE_EXIT
-    {
-        TriggerOnChange(ControllerTriggerType::Nfc, !is_configuring);
-    };
+    InputNfcStatus status{};
+    input.GetNfcStatus(status);
+
     std::scoped_lock lock{mutex};
-    controller.nfc_values = TransformToNfc(callback);
-
-    if (is_configuring)
-    {
-        return;
-    }
-
-    controller.nfc_state = controller.nfc_values;
+    nfc_state.state = static_cast<Common::Input::NfcState>(status.state);
+    nfc_state.uuid_length = status.uuid_length;
+    nfc_state.protocol = status.protocol;
+    nfc_state.tag_type = status.tag_type;
+    static_assert(sizeof(status.uuid) == sizeof(nfc_state.uuid));
+    std::memcpy(nfc_state.uuid.data(), status.uuid, sizeof(status.uuid));
+    return nfc_state;
 }
 
 bool EmulatedController::SetVibration(bool should_vibrate)
@@ -1461,7 +404,7 @@ bool EmulatedController::SetVibration(bool should_vibrate)
     return SetVibration(DeviceIndex::Left, vibration_value);
 }
 
-bool EmulatedController::SetVibration(u32 slot, Core::HID::VibrationGcErmCommand erm_command)
+bool EmulatedController::SetVibration(u32 /*slot*/, Core::HID::VibrationGcErmCommand erm_command)
 {
     VibrationValue vibration_value = DEFAULT_VIBRATION_VALUE;
     if (erm_command == Core::HID::VibrationGcErmCommand::Start)
@@ -1475,211 +418,74 @@ bool EmulatedController::SetVibration(u32 slot, Core::HID::VibrationGcErmCommand
 
 bool EmulatedController::SetVibration(DeviceIndex device_index, const VibrationValue & vibration)
 {
-    if (!is_initialized)
-    {
-        return false;
-    }
     if (device_index >= DeviceIndex::MaxDeviceIndex)
     {
         return false;
     }
     const std::size_t index = static_cast<std::size_t>(device_index);
-    if (!output_devices[index])
+    if (index < last_vibration_value.size())
     {
-        return false;
+        last_vibration_value[index] = vibration;
     }
-
-    // Skip duplicated vibrations
-    if (last_vibration_value[index] == vibration)
-    {
-        return osSettings.vibration_enabled;
-    }
-
-    last_vibration_value[index] = vibration;
-
-    if (!osSettings.vibration_enabled)
-    {
-        return false;
-    }
-
-    const auto player_index = Service::HID::NpadIdTypeToIndex(npad_id_type);
-    const auto & player = osSettings.players[player_index];
-    const f32 strength = static_cast<f32>(player.vibration_strength) / 100.0f;
-
-    if (!player.vibration_enabled)
-    {
-        return false;
-    }
-
-    if (!osSettings.enable_accurate_vibrations)
-    {
-        using std::chrono::duration_cast;
-        using std::chrono::milliseconds;
-        using std::chrono::steady_clock;
-
-        const auto now = steady_clock::now();
-
-        // Filter out non-zero vibrations that are within 15ms of each other.
-        if ((vibration.low_amplitude != 0.0f || vibration.high_amplitude != 0.0f) && duration_cast<milliseconds>(now - last_vibration_timepoint[index]) < milliseconds(15))
-        {
-            return false;
-        }
-
-        last_vibration_timepoint[index] = now;
-    }
-
-    // Exponential amplification is too strong at low amplitudes. Switch to a linear
-    // amplification if strength is set below 0.7f
-    const Common::Input::VibrationAmplificationType type = strength > 0.7f ? Common::Input::VibrationAmplificationType::Exponential : Common::Input::VibrationAmplificationType::Linear;
-    const Common::Input::VibrationStatus status = {
-        .low_amplitude = std::min(vibration.low_amplitude * strength, 1.0f),
+    const InputVibration input_vibration{
+        .low_amplitude = vibration.low_amplitude,
         .low_frequency = vibration.low_frequency,
-        .high_amplitude = std::min(vibration.high_amplitude * strength, 1.0f),
+        .high_amplitude = vibration.high_amplitude,
         .high_frequency = vibration.high_frequency,
-        .type = type,
     };
-
-    // Send vibrations to Android's input overlay
-    output_devices[4]->SetVibration(status);
-
-    return output_devices[index]->SetVibration(status) == Common::Input::DriverResult::Success;
+    return input.SetVibration(static_cast<InputDeviceIndex>(index), input_vibration);
 }
 
 VibrationValue EmulatedController::GetActualVibrationValue(DeviceIndex device_index) const
 {
-    if (device_index >= DeviceIndex::MaxDeviceIndex)
+    const std::size_t index = static_cast<std::size_t>(device_index);
+    if (index >= last_vibration_value.size())
     {
         return Core::HID::DEFAULT_VIBRATION_VALUE;
     }
-    return last_vibration_value[static_cast<std::size_t>(device_index)];
+    return last_vibration_value[index];
 }
 
 bool EmulatedController::IsVibrationEnabled(std::size_t device_index)
 {
-    const auto player_index = Service::HID::NpadIdTypeToIndex(npad_id_type);
-    const auto & player = osSettings.players[player_index];
-
-    if (!is_initialized)
-    {
-        return false;
-    }
-
-    if (!player.vibration_enabled)
-    {
-        return false;
-    }
-
-    if (device_index >= output_devices.size())
-    {
-        return false;
-    }
-
-    if (!output_devices[device_index])
-    {
-        return false;
-    }
-
-    return output_devices[device_index]->IsVibrationEnabled();
+    return input.IsVibrationEnabled(static_cast<InputDeviceIndex>(device_index));
 }
 
 Common::Input::DriverResult EmulatedController::SetPollingMode(EmulatedDeviceIndex device_index, Common::Input::PollingMode polling_mode)
 {
-    LOG_INFO(Service_HID, "Set polling mode {}, device_index={}", polling_mode, device_index);
-
-    if (!is_initialized)
+    switch (device_index)
     {
-        return Common::Input::DriverResult::InvalidHandle;
+    case EmulatedDeviceIndex::LeftIndex:
+        left_polling_mode = polling_mode;
+        break;
+    case EmulatedDeviceIndex::RightIndex:
+        right_polling_mode = polling_mode;
+        break;
+    default:
+        left_polling_mode = polling_mode;
+        right_polling_mode = polling_mode;
+        break;
     }
-
-    auto & left_output_device = output_devices[static_cast<std::size_t>(DeviceIndex::Left)];
-    auto & right_output_device = output_devices[static_cast<std::size_t>(DeviceIndex::Right)];
-    auto & nfc_output_device = output_devices[3];
-
-    if (device_index == EmulatedDeviceIndex::LeftIndex)
-    {
-        controller.left_polling_mode = polling_mode;
-        return left_output_device->SetPollingMode(polling_mode);
-    }
-
-    if (device_index == EmulatedDeviceIndex::RightIndex)
-    {
-        controller.right_polling_mode = polling_mode;
-        const auto virtual_nfc_result = nfc_output_device->SetPollingMode(polling_mode);
-        const auto mapped_nfc_result = right_output_device->SetPollingMode(polling_mode);
-
-        // Restore previous state
-        if (mapped_nfc_result != Common::Input::DriverResult::Success)
-        {
-            right_output_device->SetPollingMode(Common::Input::PollingMode::Active);
-        }
-
-        if (virtual_nfc_result == Common::Input::DriverResult::Success)
-        {
-            return virtual_nfc_result;
-        }
-        return mapped_nfc_result;
-    }
-
-    controller.left_polling_mode = polling_mode;
-    controller.right_polling_mode = polling_mode;
-    left_output_device->SetPollingMode(polling_mode);
-    right_output_device->SetPollingMode(polling_mode);
-    nfc_output_device->SetPollingMode(polling_mode);
-    return Common::Input::DriverResult::Success;
+    return static_cast<Common::Input::DriverResult>(input.SetPollingMode(static_cast<InputDeviceIndex>(device_index), static_cast<InputPollingMode>(polling_mode)));
 }
 
 Common::Input::PollingMode EmulatedController::GetPollingMode(EmulatedDeviceIndex device_index) const
 {
     if (device_index == EmulatedDeviceIndex::LeftIndex)
     {
-        return controller.left_polling_mode;
+        return left_polling_mode;
     }
-    return controller.right_polling_mode;
+    return right_polling_mode;
 }
 
 bool EmulatedController::SetCameraFormat(Core::IrSensor::ImageTransferProcessorFormat camera_format)
 {
-    LOG_INFO(Service_HID, "Set camera format {}", camera_format);
-
-    if (!is_initialized)
-    {
-        return false;
-    }
-
-    auto & right_output_device = output_devices[static_cast<std::size_t>(DeviceIndex::Right)];
-    auto & camera_output_device = output_devices[2];
-
-    if (right_output_device->SetCameraFormat(static_cast<Common::Input::CameraFormat>(camera_format)) == Common::Input::DriverResult::Success)
-    {
-        return true;
-    }
-
-    // Fallback to Qt camera if native device doesn't have support
-    return camera_output_device->SetCameraFormat(static_cast<Common::Input::CameraFormat>(camera_format)) == Common::Input::DriverResult::Success;
-}
-
-Common::ParamPackage EmulatedController::GetRingParam() const
-{
-    return ring_params[0];
-}
-
-void EmulatedController::SetRingParam(Common::ParamPackage param)
-{
-    ring_params[0] = std::move(param);
-    ReloadInput();
+    return input.SetCameraFormat(static_cast<InputCameraFormat>(camera_format));
 }
 
 bool EmulatedController::HasNfc() const
 {
-
-    if (!is_initialized)
-    {
-        return false;
-    }
-
-    const auto & nfc_output_device = output_devices[3];
-
-    switch (npad_type)
+    switch (GetNpadStyleIndex())
     {
     case NpadStyleIndex::JoyconRight:
     case NpadStyleIndex::JoyconDual:
@@ -1691,8 +497,8 @@ bool EmulatedController::HasNfc() const
     }
 
     const bool has_virtual_nfc = npad_id_type == NpadIdType::Player1 || npad_id_type == NpadIdType::Handheld;
-    const bool is_virtual_nfc_supported = nfc_output_device->SupportsNfc() != Common::Input::NfcState::NotSupported;
-    return is_connected && (has_virtual_nfc && is_virtual_nfc_supported);
+    const bool is_virtual_nfc_supported = input.SupportsNfc() != InputNfcState::NotSupported;
+    return IsConnected() && (has_virtual_nfc && is_virtual_nfc_supported);
 }
 
 bool EmulatedController::AddNfcHandle()
@@ -1713,154 +519,67 @@ bool EmulatedController::RemoveNfcHandle()
 
 bool EmulatedController::StartNfcPolling()
 {
-    if (!is_initialized)
-    {
-        return false;
-    }
-
-    auto & nfc_output_device = output_devices[static_cast<std::size_t>(DeviceIndex::Right)];
-    auto & nfc_virtual_output_device = output_devices[3];
-
-    const auto device_result = nfc_output_device->StartNfcPolling();
-    const auto virtual_device_result = nfc_virtual_output_device->StartNfcPolling();
-
-    return device_result == Common::Input::NfcState::Success || virtual_device_result == Common::Input::NfcState::Success;
+    return input.StartNfcPolling();
 }
 
 bool EmulatedController::StopNfcPolling()
 {
-    if (!is_initialized)
-    {
-        return false;
-    }
-
-    auto & nfc_output_device = output_devices[static_cast<std::size_t>(DeviceIndex::Right)];
-    auto & nfc_virtual_output_device = output_devices[3];
-
-    const auto device_result = nfc_output_device->StopNfcPolling();
-    const auto virtual_device_result = nfc_virtual_output_device->StopNfcPolling();
-
-    return device_result == Common::Input::NfcState::Success || virtual_device_result == Common::Input::NfcState::Success;
+    return input.StopNfcPolling();
 }
 
 bool EmulatedController::ReadAmiiboData(std::vector<u8> & data)
 {
-    if (!is_initialized)
+    data.resize(AmiiboReadSize);
+    uint32_t read_size = 0;
+    if (!input.ReadAmiiboData(data.data(), static_cast<uint32_t>(data.size()), read_size) && read_size > data.size())
     {
+        // The tag is larger than the buffer, read it again with its size
+        data.resize(read_size);
+        if (!input.ReadAmiiboData(data.data(), static_cast<uint32_t>(data.size()), read_size))
+        {
+            data.clear();
+            return false;
+        }
+    }
+    if (read_size == 0 || read_size > data.size())
+    {
+        data.clear();
         return false;
     }
-
-    auto & nfc_output_device = output_devices[static_cast<std::size_t>(DeviceIndex::Right)];
-    auto & nfc_virtual_output_device = output_devices[3];
-
-    if (nfc_output_device->ReadAmiiboData(data) == Common::Input::NfcState::Success)
-    {
-        return true;
-    }
-
-    return nfc_virtual_output_device->ReadAmiiboData(data) == Common::Input::NfcState::Success;
-}
-
-bool EmulatedController::ReadMifareData(const Common::Input::MifareRequest & request, Common::Input::MifareRequest & out_data)
-{
-    if (!is_initialized)
-    {
-        return false;
-    }
-
-    auto & nfc_output_device = output_devices[static_cast<std::size_t>(DeviceIndex::Right)];
-    auto & nfc_virtual_output_device = output_devices[3];
-
-    if (nfc_output_device->ReadMifareData(request, out_data) == Common::Input::NfcState::Success)
-    {
-        return true;
-    }
-
-    return nfc_virtual_output_device->ReadMifareData(request, out_data) == Common::Input::NfcState::Success;
-}
-
-bool EmulatedController::WriteMifareData(const Common::Input::MifareRequest & request)
-{
-    if (!is_initialized)
-    {
-        return false;
-    }
-
-    auto & nfc_output_device = output_devices[static_cast<std::size_t>(DeviceIndex::Right)];
-    auto & nfc_virtual_output_device = output_devices[3];
-
-    if (nfc_output_device->WriteMifareData(request) == Common::Input::NfcState::Success)
-    {
-        return true;
-    }
-
-    return nfc_virtual_output_device->WriteMifareData(request) == Common::Input::NfcState::Success;
+    data.resize(read_size);
+    return true;
 }
 
 bool EmulatedController::WriteNfc(const std::vector<u8> & data)
 {
-    if (!is_initialized)
+    return input.WriteNfcData(data.data(), static_cast<uint32_t>(data.size()));
+}
+
+bool EmulatedController::ReadMifareData(const Common::Input::MifareRequest & request, Common::Input::MifareRequest & out_data)
+{
+    InputMifareRequest out_request{};
+    if (!input.ReadMifareData(ToInputMifareRequest(request), out_request))
     {
         return false;
     }
+    std::memcpy(&out_data, &out_request, sizeof(out_data));
+    return true;
+}
 
-    auto & nfc_output_device = output_devices[static_cast<std::size_t>(DeviceIndex::Right)];
-    auto & nfc_virtual_output_device = output_devices[3];
-
-    if (nfc_output_device->SupportsNfc() != Common::Input::NfcState::NotSupported)
-    {
-        return nfc_output_device->WriteNfcData(data) == Common::Input::NfcState::Success;
-    }
-
-    return nfc_virtual_output_device->WriteNfcData(data) == Common::Input::NfcState::Success;
+bool EmulatedController::WriteMifareData(const Common::Input::MifareRequest & request)
+{
+    return input.WriteMifareData(ToInputMifareRequest(request));
 }
 
 void EmulatedController::SetLedPattern()
 {
-    if (!is_initialized)
-    {
-        return;
-    }
-
-    for (auto & device : output_devices)
-    {
-        if (!device)
-        {
-            continue;
-        }
-
-        const LedPattern pattern = GetLedPattern();
-        const Common::Input::LedStatus status = {
-            .led_1 = pattern.position1 != 0,
-            .led_2 = pattern.position2 != 0,
-            .led_3 = pattern.position3 != 0,
-            .led_4 = pattern.position4 != 0,
-        };
-        device->SetLED(status);
-    }
+    const LedPattern pattern = GetLedPattern();
+    input.SetLedPattern(pattern.position1 != 0, pattern.position2 != 0, pattern.position3 != 0, pattern.position4 != 0);
 }
 
 void EmulatedController::SetGyroscopeZeroDriftMode(GyroscopeZeroDriftMode mode)
 {
-    for (auto & motion : controller.motion_values)
-    {
-        switch (mode)
-        {
-        case GyroscopeZeroDriftMode::Loose:
-            motion_sensitivity = motion.emulated.IsAtRestLoose;
-            motion.emulated.SetGyroThreshold(motion.emulated.ThresholdLoose);
-            break;
-        case GyroscopeZeroDriftMode::Tight:
-            motion_sensitivity = motion.emulated.IsAtRestTight;
-            motion.emulated.SetGyroThreshold(motion.emulated.ThresholdTight);
-            break;
-        case GyroscopeZeroDriftMode::Standard:
-        default:
-            motion_sensitivity = motion.emulated.IsAtRestStandard;
-            motion.emulated.SetGyroThreshold(motion.emulated.ThresholdStandard);
-            break;
-        }
-    }
+    input.SetGyroscopeZeroDriftMode(static_cast<InputGyroscopeZeroDriftMode>(mode));
 }
 
 void EmulatedController::SetSupportedNpadStyleTag(NpadStyleTag supported_styles)
@@ -1923,11 +642,9 @@ void EmulatedController::SetSupportedNpadStyleTag(NpadStyleTag supported_styles)
     LOG_ERROR(Service_HID, "Controller type {} is not supported. Disconnecting controller", npad_type);
 }
 
-bool EmulatedController::IsControllerFullkey(bool use_temporary_value) const
+bool EmulatedController::IsControllerFullkey() const
 {
-    std::scoped_lock lock{mutex};
-    const auto type = is_configuring && use_temporary_value ? tmp_npad_type : npad_type;
-    switch (type)
+    switch (GetNpadStyleIndex())
     {
     case NpadStyleIndex::Fullkey:
     case NpadStyleIndex::GameCube:
@@ -1941,11 +658,9 @@ bool EmulatedController::IsControllerFullkey(bool use_temporary_value) const
     }
 }
 
-bool EmulatedController::IsControllerSupported(bool use_temporary_value) const
+bool EmulatedController::IsControllerSupported() const
 {
-    std::scoped_lock lock{mutex};
-    const auto type = is_configuring && use_temporary_value ? tmp_npad_type : npad_type;
-    switch (type)
+    switch (GetNpadStyleIndex())
     {
     case NpadStyleIndex::Fullkey:
         return supported_style_tag.fullkey.As<bool>();
@@ -1974,110 +689,70 @@ bool EmulatedController::IsControllerSupported(bool use_temporary_value) const
     }
 }
 
-void EmulatedController::Connect(bool use_temporary_value)
+void EmulatedController::Connect()
 {
-    if (!IsControllerSupported(use_temporary_value))
+    if (!IsControllerSupported())
     {
-        const auto type = is_configuring && use_temporary_value ? tmp_npad_type : npad_type;
-        LOG_ERROR(Service_HID, "Controller type {} is not supported", type);
+        LOG_ERROR(Service_HID, "Controller type {} is not supported", GetNpadStyleIndex());
         return;
     }
 
-    auto trigger_guard = SCOPE_GUARD
     {
-        TriggerOnChange(ControllerTriggerType::Connected, !is_configuring);
-    };
-    std::scoped_lock lock{connect_mutex, mutex};
-    if (is_configuring)
-    {
-        tmp_is_connected = true;
-        return;
+        std::scoped_lock lock{connect_mutex};
+        if (is_connected)
+        {
+            return;
+        }
+        is_connected = true;
     }
-
-    if (is_connected)
-    {
-        trigger_guard.Cancel();
-        return;
-    }
-    is_connected = true;
+    TriggerOnChange(ControllerTriggerType::Connected, true);
 }
 
 void EmulatedController::Disconnect()
 {
-    auto trigger_guard = SCOPE_GUARD
     {
-        TriggerOnChange(ControllerTriggerType::Disconnected, !is_configuring);
-    };
-    std::scoped_lock lock{connect_mutex, mutex};
-    if (is_configuring)
-    {
-        tmp_is_connected = false;
-        return;
+        std::scoped_lock lock{connect_mutex};
+        if (!is_connected)
+        {
+            return;
+        }
+        is_connected = false;
     }
-
-    if (!is_connected)
-    {
-        trigger_guard.Cancel();
-        return;
-    }
-    is_connected = false;
+    TriggerOnChange(ControllerTriggerType::Disconnected, true);
 }
 
-bool EmulatedController::IsConnected(bool get_temporary_value) const
+bool EmulatedController::IsConnected() const
 {
     std::scoped_lock lock{connect_mutex};
-    if (get_temporary_value && is_configuring)
-    {
-        return tmp_is_connected;
-    }
     return is_connected;
 }
 
 NpadIdType EmulatedController::GetNpadIdType() const
 {
-    std::scoped_lock lock{mutex};
     return npad_id_type;
 }
 
-NpadStyleIndex EmulatedController::GetNpadStyleIndex(bool get_temporary_value) const
+NpadStyleIndex EmulatedController::GetNpadStyleIndex() const
 {
     std::scoped_lock lock{npad_mutex};
-    if (get_temporary_value && is_configuring)
-    {
-        return tmp_npad_type;
-    }
     return npad_type;
 }
 
 void EmulatedController::SetNpadStyleIndex(NpadStyleIndex npad_type_)
 {
-    auto trigger_guard = SCOPE_GUARD
     {
-        TriggerOnChange(ControllerTriggerType::Type, !is_configuring);
-    };
-    std::scoped_lock lock{mutex, npad_mutex};
-
-    if (is_configuring)
-    {
-        if (tmp_npad_type == npad_type_)
+        std::scoped_lock lock{npad_mutex};
+        if (npad_type == npad_type_)
         {
-            trigger_guard.Cancel();
             return;
         }
-        tmp_npad_type = npad_type_;
-        return;
+        if (IsConnected())
+        {
+            LOG_WARNING(Service_HID, "Controller {} type changed while it's connected", Service::HID::NpadIdTypeToIndex(npad_id_type));
+        }
+        npad_type = npad_type_;
     }
-
-    if (npad_type == npad_type_)
-    {
-        trigger_guard.Cancel();
-        return;
-    }
-    if (is_connected)
-    {
-        LOG_WARNING(Service_HID, "Controller {} type changed while it's connected", Service::HID::NpadIdTypeToIndex(npad_id_type));
-    }
-    npad_type = npad_type_;
+    TriggerOnChange(ControllerTriggerType::Type, true);
 }
 
 LedPattern EmulatedController::GetLedPattern() const
@@ -2103,183 +778,6 @@ LedPattern EmulatedController::GetLedPattern() const
     default:
         return LedPattern{0, 0, 0, 0};
     }
-}
-
-ButtonValues EmulatedController::GetButtonsValues() const
-{
-    std::scoped_lock lock{mutex};
-    return controller.button_values;
-}
-
-void EmulatedController::GetButtonsStatus(button_status_t * buttons, uint32_t num_buttons) const
-{
-    if (buttons == nullptr || num_buttons == 0)
-    {
-        return;
-    }
-
-    std::scoped_lock lock{mutex};
-    uint32_t toCopy = std::min(num_buttons, (uint32_t)controller.button_values.size());
-    for (uint32_t i = 0; i < toCopy; ++i)
-    {
-        const Common::Input::ButtonStatus & src = controller.button_values[i];
-        button_status_t & dst = buttons[i];
-
-        std::memcpy(dst.uuid, &src.uuid, sizeof(dst.uuid));
-        dst.value = src.value;
-        dst.inverted = src.inverted;
-        dst.toggle = src.toggle;
-        dst.turbo = src.turbo;
-        dst.locked = src.locked;
-    }
-}
-
-SticksValues EmulatedController::GetSticksValues() const
-{
-    std::scoped_lock lock{mutex};
-    return controller.stick_values;
-}
-
-TriggerValues EmulatedController::GetTriggersValues() const
-{
-    std::scoped_lock lock{mutex};
-    return controller.trigger_values;
-}
-
-ControllerMotionValues EmulatedController::GetMotionValues() const
-{
-    std::scoped_lock lock{mutex};
-    return controller.motion_values;
-}
-
-ColorValues EmulatedController::GetColorsValues() const
-{
-    std::scoped_lock lock{mutex};
-    return controller.color_values;
-}
-
-BatteryValues EmulatedController::GetBatteryValues() const
-{
-    std::scoped_lock lock{mutex};
-    return controller.battery_values;
-}
-
-CameraValues EmulatedController::GetCameraValues() const
-{
-    std::scoped_lock lock{mutex};
-    return controller.camera_values;
-}
-
-AnalogStatus EmulatedController::GetRingSensorValues() const
-{
-    return controller.ring_analog_value;
-}
-
-HomeButtonState EmulatedController::GetHomeButtons() const
-{
-    std::scoped_lock lock{mutex};
-    if (is_configuring)
-    {
-        return {};
-    }
-    return controller.home_button_state;
-}
-
-CaptureButtonState EmulatedController::GetCaptureButtons() const
-{
-    std::scoped_lock lock{mutex};
-    if (is_configuring)
-    {
-        return {};
-    }
-    return controller.capture_button_state;
-}
-
-NpadButtonState EmulatedController::GetNpadButtons() const
-{
-    std::scoped_lock lock{mutex};
-    if (is_configuring)
-    {
-        return {};
-    }
-    return {controller.npad_button_state.raw & GetTurboButtonMask()};
-}
-
-DebugPadButton EmulatedController::GetDebugPadButtons() const
-{
-    std::scoped_lock lock{mutex};
-    if (is_configuring)
-    {
-        return {};
-    }
-    return controller.debug_pad_button_state;
-}
-
-AnalogSticks EmulatedController::GetSticks() const
-{
-    std::scoped_lock lock{mutex};
-
-    if (is_configuring)
-    {
-        return {};
-    }
-
-    return controller.analog_stick_state;
-}
-
-NpadGcTriggerState EmulatedController::GetTriggers() const
-{
-    std::scoped_lock lock{mutex};
-    if (is_configuring)
-    {
-        return {};
-    }
-    return controller.gc_trigger_state;
-}
-
-MotionState EmulatedController::GetMotions() const
-{
-    std::unique_lock lock{mutex};
-    return controller.motion_state;
-}
-
-ControllerColors EmulatedController::GetColors() const
-{
-    std::scoped_lock lock{mutex};
-    return controller.colors_state;
-}
-
-BatteryLevelState EmulatedController::GetBattery() const
-{
-    std::scoped_lock lock{mutex};
-    return controller.battery_state;
-}
-
-const CameraState & EmulatedController::GetCamera() const
-{
-    std::scoped_lock lock{mutex};
-    return controller.camera_state;
-}
-
-RingSensorForce EmulatedController::GetRingSensorForce() const
-{
-    return controller.ring_analog_state;
-}
-
-const NfcState & EmulatedController::GetNfc() const
-{
-    std::scoped_lock lock{mutex};
-    return controller.nfc_state;
-}
-
-NpadColor EmulatedController::GetNpadColor(u32 color)
-{
-    return {
-        .r = static_cast<u8>((color >> 16) & 0xFF),
-        .g = static_cast<u8>((color >> 8) & 0xFF),
-        .b = static_cast<u8>(color & 0xFF),
-        .a = 0xff,
-    };
 }
 
 void EmulatedController::TriggerOnChange(ControllerTriggerType type, bool is_npad_service_update)
@@ -2320,124 +818,7 @@ void EmulatedController::DeleteCallback(int key)
 
 void EmulatedController::StatusUpdate()
 {
-    turbo_button_state = (turbo_button_state + 1) % (TURBO_BUTTON_DELAY * 2);
-
-    // Some drivers like key motion need constant refreshing
-    for (std::size_t index = 0; index < motion_devices.size(); ++index)
-    {
-        const auto & raw_status = controller.motion_values[index].raw_status;
-        auto & device = motion_devices[index];
-        if (!raw_status.force_update)
-        {
-            continue;
-        }
-        if (!device)
-        {
-            continue;
-        }
-        device->ForceUpdate();
-    }
-}
-
-void EmulatedController::SetControllerEventCallback(ControllerEventCallback cb, void * user)
-{
-    if (m_controller_event_cb == cb && m_controller_event_user == user)
-    {
-        return;
-    }
-    if (m_controller_event_cb != nullptr)
-    {
-        DeleteCallback(m_controller_event_key);
-        m_controller_event_key = -1;
-    }
-    m_controller_event_cb = cb;
-    m_controller_event_user = user;
-
-    if (m_controller_event_cb == nullptr)
-    {
-        return;
-    }
-    Core::HID::ControllerUpdateCallback engine_callback{
-        .on_change = [this](ControllerTriggerType type) {
-            m_controller_event_cb(type, m_controller_event_user);
-        },
-        .is_npad_service = false,
-    };
-    m_controller_event_key = SetCallback(engine_callback);
-}
-
-NpadButton EmulatedController::GetTurboButtonMask() const
-{
-    // Apply no mask when disabled
-    if (turbo_button_state < TURBO_BUTTON_DELAY)
-    {
-        return NpadButton::All;
-    }
-
-    NpadButtonState button_mask{};
-    for (std::size_t index = 0; index < controller.button_values.size(); ++index)
-    {
-        if (!controller.button_values[index].turbo)
-        {
-            continue;
-        }
-
-        switch ((NativeButtonValues)index)
-        {
-        case NativeButtonValues::A:
-            button_mask.a.Assign(1);
-            break;
-        case NativeButtonValues::B:
-            button_mask.b.Assign(1);
-            break;
-        case NativeButtonValues::X:
-            button_mask.x.Assign(1);
-            break;
-        case NativeButtonValues::Y:
-            button_mask.y.Assign(1);
-            break;
-        case NativeButtonValues::L:
-            button_mask.l.Assign(1);
-            break;
-        case NativeButtonValues::R:
-            button_mask.r.Assign(1);
-            break;
-        case NativeButtonValues::ZL:
-            button_mask.zl.Assign(1);
-            break;
-        case NativeButtonValues::ZR:
-            button_mask.zr.Assign(1);
-            break;
-        case NativeButtonValues::DLeft:
-            button_mask.left.Assign(1);
-            break;
-        case NativeButtonValues::DUp:
-            button_mask.up.Assign(1);
-            break;
-        case NativeButtonValues::DRight:
-            button_mask.right.Assign(1);
-            break;
-        case NativeButtonValues::DDown:
-            button_mask.down.Assign(1);
-            break;
-        case NativeButtonValues::SLLeft:
-            button_mask.left_sl.Assign(1);
-            break;
-        case NativeButtonValues::SLRight:
-            button_mask.right_sl.Assign(1);
-            break;
-        case NativeButtonValues::SRLeft:
-            button_mask.left_sr.Assign(1);
-            break;
-        case NativeButtonValues::SRRight:
-            button_mask.right_sr.Assign(1);
-            break;
-        default:
-            break;
-        }
-    }
-
-    return static_cast<NpadButton>(~button_mask.raw);
+    input.StatusUpdate();
 }
 
 } // namespace Core::HID

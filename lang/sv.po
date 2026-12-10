@@ -622,6 +622,7 @@ msgid "Data erase"
 msgstr "Radering av data"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/applet_message.cpp
 msgid "Error"
 msgstr "Fel"
 
@@ -2149,6 +2150,16 @@ msgstr ""
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
 msgid "No firmware found there"
 msgstr "Ingen fast programvara hittades där"
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "This firmware is encrypted"
+msgstr "Den här fasta programvaran är krypterad"
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "NXEmu installs decrypted firmware only. Decrypt it first, then install it again."
+msgstr "NXEmu installerar bara dekrypterad fast programvara. Dekryptera den först och installera den sedan igen."
 
 #: src/nxemu/ui/views/firmware_dialog.cpp
 msgid ""
@@ -5198,3 +5209,20 @@ msgstr "En firmware krävs för att skapa eller redigera Mii-figurer."
 #: src/nxemu/ui/views/mii_editor.cpp
 msgid "To create or edit Miis, install the console's firmware, then choose Real applet for Mii Edit in the Advanced settings. Continuing leaves your Miis as they are, or adds a random Mii with your profile name when the game asks for a new one."
 msgstr "För att skapa eller redigera Mii-figurer installerar du konsolens firmware och väljer sedan Riktig applet för Mii-redigerare under Avancerat i inställningarna. Om du fortsätter förblir dina Mii-figurer oförändrade, eller så läggs en slumpmässig Mii med ditt profilnamn till när spelet ber om en ny."
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "An error has occurred."
+msgstr "Ett fel har inträffat."
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "Error Code: %1"
+msgstr "Felkod: %1"
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "Error occurred on %1"
+msgstr "Fel som inträffade %1"
+
+#. TRANSLATORS: strftime format of the date and time an error occurred.
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "%m/%d/%Y %H:%M"
+msgstr "%Y-%m-%d %H:%M"

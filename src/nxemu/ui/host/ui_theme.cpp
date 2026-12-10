@@ -95,6 +95,17 @@ constexpr struct { const char * name; const char * dark; const char * light; } k
     {"mii-focus", "#60f8da", "#60f8da"},
     {"mii-focus-dim", "#2fc8b0", "#2fc8b0"},
     {"mii-blue", "#3150f0", "#3150f0"},
+    {"err-page", "#ebebeb", "#ebebeb"},
+    {"err-page-text", "#2d2d2d", "#2d2d2d"},
+    {"err-page-muted", "#8c8c8c", "#8c8c8c"},
+    {"err-page-rule", "#8c8c8c", "#8c8c8c"},
+    {"err-dialog", "#2d2d2da6", "#2d2d2da6"},
+    {"err-focus", "#1e1e1ea6", "#1e1e1ea6"},
+    {"err-shade", "#00000066", "#00000066"},
+    {"err-line", "#3c3c3c", "#3c3c3c"},
+    {"err-rule", "#555555", "#555555"},
+    {"err-text", "#ffffff", "#ffffff"},
+    {"err-muted", "#c8c8c8", "#c8c8c8"},
 };
 }
 

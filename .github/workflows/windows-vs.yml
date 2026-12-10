@@ -1,0 +1,75 @@
+name: Windows (Visual Studio)
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-vs-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GLSLANG_VERSION: '16.6.0'
+      GLSLANG_SHA256: '82bf434e69b9bb4829de7e2b4bc2c5e7a7861e53d66cf75e5cc70f5f694a8d9b'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check whether the change can break the solution
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if ($env:EVENT_NAME -ne 'pull_request') {
+            'build=true' >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+          $range = "$env:BASE_SHA...$env:HEAD_SHA"
+          $addedOrRemoved = @(git diff --name-only --diff-filter=ADR $range -- 'src')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list the files the pull request adds or removes' }
+          $buildFiles = @(git diff --name-only $range -- '*.sln' '*.vcxproj' '*.vcxproj.filters' '*.props' '*.targets' 'CMakeLists.txt' 'src/*CMakeLists.txt' 'src/cmake' 'src/script' 'external' '.github/workflows/windows-vs.yml')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list the build files the pull request changes' }
+          $reasons = $addedOrRemoved + $buildFiles | Sort-Object -Unique
+          if ($reasons.Count -eq 0) {
+            'No files were added, removed or renamed and no build files changed; skipping the solution build.'
+            'build=false' >> $env:GITHUB_OUTPUT
+          } else {
+            'Building the solution because of:'
+            $reasons
+            'build=true' >> $env:GITHUB_OUTPUT
+          }
+      - name: Fetch dependencies
+        if: steps.scope.outputs.build == 'true'
+        run: |
+          git submodule update --init --recursive --jobs 4
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the submodules' }
+      - name: Install shader compiler
+        if: steps.scope.outputs.build == 'true'
+        run: |
+          $version = $env:GLSLANG_VERSION
+          $archive = Join-Path $env:RUNNER_TEMP glslang.zip
+          $toolDir = Join-Path $env:RUNNER_TEMP glslang
+          Invoke-WebRequest -Uri "https://github.com/KhronosGroup/glslang/releases/download/$version/glslang-$version-windows-x86_64-release.zip" -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:GLSLANG_SHA256) {
+            throw 'The downloaded glslang archive failed its SHA256 check.'
+          }
+          Expand-Archive -Path $archive -DestinationPath $toolDir -Force
+          $binDir = Join-Path $toolDir bin
+          Copy-Item (Join-Path $binDir glslang.exe) (Join-Path $binDir glslangValidator.exe)
+          $binDir >> $env:GITHUB_PATH
+      - name: Build solution
+        if: steps.scope.outputs.build == 'true'
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $msbuild = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild) { throw 'MSBuild was not found' }
+          & $msbuild nxemu.sln -m -nologo -verbosity:minimal -property:Configuration=Release -property:Platform=x64
+          if ($LASTEXITCODE -ne 0) { throw 'The Visual Studio solution failed to build' }

@@ -2,22 +2,23 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <cstring>
 #include <fmt/format.h>
 
-#include "yuzu_hid_core/frontend/emulated_devices.h"
-#include "yuzu_hid_core/frontend/input_converter.h"
+#include "input_converter.h"
+#include "input_devices.h"
 
-namespace Core::HID {
+namespace InputModule {
 
-EmulatedDevices::EmulatedDevices() = default;
+InputDevices::InputDevices() = default;
 
-EmulatedDevices::~EmulatedDevices() = default;
+InputDevices::~InputDevices() = default;
 
-void EmulatedDevices::ReloadFromSettings() {
+void InputDevices::ReloadFromSettings() {
     ReloadInput();
 }
 
-void EmulatedDevices::ReloadInput() {
+void InputDevices::ReloadInput() {
     // If you load any device here add the equivalent to the UnloadInput() function
 
     // Native Mouse is mapped on port 1, pad 0
@@ -127,7 +128,7 @@ void EmulatedDevices::ReloadInput() {
     }
 }
 
-void EmulatedDevices::UnloadInput() {
+void InputDevices::UnloadInput() {
     for (auto& button : mouse_button_devices) {
         button.reset();
     }
@@ -143,33 +144,7 @@ void EmulatedDevices::UnloadInput() {
     }
 }
 
-void EmulatedDevices::EnableConfiguration() {
-    is_configuring = true;
-    SaveCurrentConfig();
-}
-
-void EmulatedDevices::DisableConfiguration() {
-    is_configuring = false;
-}
-
-bool EmulatedDevices::IsConfiguring() const {
-    return is_configuring;
-}
-
-void EmulatedDevices::SaveCurrentConfig() {
-    if (!is_configuring) {
-        return;
-    }
-}
-
-void EmulatedDevices::RestoreConfig() {
-    if (!is_configuring) {
-        return;
-    }
-    ReloadFromSettings();
-}
-
-void EmulatedDevices::SetKeyboardButton(const Common::Input::CallbackStatus& callback,
+void InputDevices::SetKeyboardButton(const Common::Input::CallbackStatus& callback,
                                         std::size_t index) {
     if (index >= device_status.keyboard_values.size()) {
         return;
@@ -205,20 +180,12 @@ void EmulatedDevices::SetKeyboardButton(const Common::Input::CallbackStatus& cal
         return;
     }
 
-    if (is_configuring) {
-        lock.unlock();
-        TriggerOnChange(DeviceTriggerType::Keyboard);
-        return;
-    }
-
     // Index should be converted from NativeKeyboard to KeyboardKeyIndex
     UpdateKey(index, current_status.value);
 
-    lock.unlock();
-    TriggerOnChange(DeviceTriggerType::Keyboard);
 }
 
-void EmulatedDevices::UpdateKey(std::size_t key_index, bool status) {
+void InputDevices::UpdateKey(std::size_t key_index, bool status) {
     constexpr std::size_t KEYS_PER_BYTE = 8;
     auto& entry = device_status.keyboard_state.key[key_index / KEYS_PER_BYTE];
     const u8 mask = static_cast<u8>(1 << (key_index % KEYS_PER_BYTE));
@@ -234,7 +201,7 @@ static bool EitherPressed(const KeyboardModifierValues& values, ::KeyboardModifi
     return values[(std::size_t)left].value || values[(std::size_t)right].value;
 }
 
-void EmulatedDevices::SetKeyboardModifier(const Common::Input::CallbackStatus& callback,
+void InputDevices::SetKeyboardModifier(const Common::Input::CallbackStatus& callback,
                                           std::size_t index) {
     if (index >= device_status.keyboard_moddifier_values.size()) {
         return;
@@ -267,12 +234,6 @@ void EmulatedDevices::SetKeyboardModifier(const Common::Input::CallbackStatus& c
     }
 
     if (!value_changed) {
-        return;
-    }
-
-    if (is_configuring) {
-        lock.unlock();
-        TriggerOnChange(DeviceTriggerType::KeyboardModdifier);
         return;
     }
 
@@ -320,11 +281,9 @@ void EmulatedDevices::SetKeyboardModifier(const Common::Input::CallbackStatus& c
         break;
     }
 
-    lock.unlock();
-    TriggerOnChange(DeviceTriggerType::KeyboardModdifier);
 }
 
-void EmulatedDevices::SetMouseButton(const Common::Input::CallbackStatus& callback,
+void InputDevices::SetMouseButton(const Common::Input::CallbackStatus& callback,
                                      std::size_t index) {
     if (index >= device_status.mouse_button_values.size()) {
         return;
@@ -360,12 +319,6 @@ void EmulatedDevices::SetMouseButton(const Common::Input::CallbackStatus& callba
         return;
     }
 
-    if (is_configuring) {
-        lock.unlock();
-        TriggerOnChange(DeviceTriggerType::Mouse);
-        return;
-    }
-
     switch ((::MouseButton)index) {
     case ::MouseButton::Left:
         device_status.mouse_button_state.left.Assign(current_status.value);
@@ -386,11 +339,9 @@ void EmulatedDevices::SetMouseButton(const Common::Input::CallbackStatus& callba
         break;
     }
 
-    lock.unlock();
-    TriggerOnChange(DeviceTriggerType::Mouse);
 }
 
-void EmulatedDevices::SetMouseWheel(const Common::Input::CallbackStatus& callback,
+void InputDevices::SetMouseWheel(const Common::Input::CallbackStatus& callback,
                                     std::size_t index) {
     if (index >= device_status.mouse_wheel_values.size()) {
         return;
@@ -399,13 +350,6 @@ void EmulatedDevices::SetMouseWheel(const Common::Input::CallbackStatus& callbac
     const auto analog_value = TransformToAnalog(callback);
 
     device_status.mouse_wheel_values[index] = analog_value;
-
-    if (is_configuring) {
-        device_status.mouse_wheel_state = {};
-        lock.unlock();
-        TriggerOnChange(DeviceTriggerType::Mouse);
-        return;
-    }
 
     switch ((::MouseWheel)index) {
     case ::MouseWheel::X:
@@ -418,93 +362,33 @@ void EmulatedDevices::SetMouseWheel(const Common::Input::CallbackStatus& callbac
         break;
     }
 
-    lock.unlock();
-    TriggerOnChange(DeviceTriggerType::Mouse);
 }
 
-void EmulatedDevices::SetMousePosition(const Common::Input::CallbackStatus& callback) {
+void InputDevices::SetMousePosition(const Common::Input::CallbackStatus& callback) {
     std::unique_lock lock{mutex};
     const auto touch_value = TransformToTouch(callback);
 
     device_status.mouse_stick_value = touch_value;
 
-    if (is_configuring) {
-        device_status.mouse_position_state = {};
-        lock.unlock();
-        TriggerOnChange(DeviceTriggerType::Mouse);
-        return;
-    }
-
     device_status.mouse_position_state.x = touch_value.x.value;
     device_status.mouse_position_state.y = touch_value.y.value;
 
-    lock.unlock();
-    TriggerOnChange(DeviceTriggerType::Mouse);
 }
 
-KeyboardValues EmulatedDevices::GetKeyboardValues() const {
+void InputDevices::GetKeyboardState(InputKeyboardState& state) const {
     std::scoped_lock lock{mutex};
-    return device_status.keyboard_values;
+    static_assert(sizeof(state.keys) == sizeof(device_status.keyboard_state.key));
+    std::memcpy(state.keys, device_status.keyboard_state.key.data(), sizeof(state.keys));
+    state.modifiers = device_status.keyboard_moddifier_state.raw;
 }
 
-KeyboardModifierValues EmulatedDevices::GetKeyboardModdifierValues() const {
+void InputDevices::GetMouseState(InputMouseState& state) const {
     std::scoped_lock lock{mutex};
-    return device_status.keyboard_moddifier_values;
+    state.buttons = device_status.mouse_button_state.raw;
+    state.x = device_status.mouse_position_state.x;
+    state.y = device_status.mouse_position_state.y;
+    state.wheel_x = device_status.mouse_wheel_state.x;
+    state.wheel_y = device_status.mouse_wheel_state.y;
 }
 
-MouseButtonValues EmulatedDevices::GetMouseButtonsValues() const {
-    std::scoped_lock lock{mutex};
-    return device_status.mouse_button_values;
-}
-
-KeyboardKey EmulatedDevices::GetKeyboard() const {
-    std::scoped_lock lock{mutex};
-    return device_status.keyboard_state;
-}
-
-KeyboardModifier EmulatedDevices::GetKeyboardModifier() const {
-    std::scoped_lock lock{mutex};
-    return device_status.keyboard_moddifier_state;
-}
-
-MouseButton EmulatedDevices::GetMouseButtons() const {
-    std::scoped_lock lock{mutex};
-    return device_status.mouse_button_state;
-}
-
-MousePosition EmulatedDevices::GetMousePosition() const {
-    std::scoped_lock lock{mutex};
-    return device_status.mouse_position_state;
-}
-
-AnalogStickState EmulatedDevices::GetMouseWheel() const {
-    std::scoped_lock lock{mutex};
-    return device_status.mouse_wheel_state;
-}
-
-void EmulatedDevices::TriggerOnChange(DeviceTriggerType type) {
-    std::scoped_lock lock{callback_mutex};
-    for (const auto& poller_pair : callback_list) {
-        const InterfaceUpdateCallback& poller = poller_pair.second;
-        if (poller.on_change) {
-            poller.on_change(type);
-        }
-    }
-}
-
-int EmulatedDevices::SetCallback(InterfaceUpdateCallback update_callback) {
-    std::scoped_lock lock{callback_mutex};
-    callback_list.insert_or_assign(last_callback_key, std::move(update_callback));
-    return last_callback_key++;
-}
-
-void EmulatedDevices::DeleteCallback(int key) {
-    std::scoped_lock lock{callback_mutex};
-    const auto& iterator = callback_list.find(key);
-    if (iterator == callback_list.end()) {
-        LOG_ERROR(Input, "Tried to delete non-existent callback {}", key);
-        return;
-    }
-    callback_list.erase(iterator);
-}
-} // namespace Core::HID
+} // namespace InputModule

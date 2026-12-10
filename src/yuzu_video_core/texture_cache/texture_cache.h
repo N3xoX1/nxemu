@@ -281,13 +281,13 @@ void TextureCache<P>::CancelPendingDownloads(ImageId id)
     // Uncommitted copies were not recorded yet, so drop them; committed copies already
     // target the sentenced image and only need their publication skipped.
     std::erase_if(uncommitted_downloads, [id](const PendingDownload & download) {
-        return download.is_swizzle && download.object_id == id;
+        return download.object_id == id;
     });
     for (std::vector<PendingDownload> & downloads : committed_downloads)
     {
         for (PendingDownload & download : downloads)
         {
-            if (download.is_swizzle && download.object_id == id)
+            if (download.object_id == id)
             {
                 download.discarded = true;
             }
@@ -312,14 +312,14 @@ void TextureCache<P>::CancelPendingDownloads(std::span<const ImageId> ids)
             slot_images[id].flags &= ~ImageFlagBits::DownloadQueued;
         }
         std::erase_if(uncommitted_downloads, [&listed](const PendingDownload & download) {
-            return download.is_swizzle && listed(download.object_id);
+            return listed(download.object_id);
         });
     }
     for (std::vector<PendingDownload> & downloads : committed_downloads)
     {
         for (PendingDownload & download : downloads)
         {
-            if (download.is_swizzle && !download.discarded && listed(download.object_id))
+            if (!download.discarded && listed(download.object_id))
             {
                 download.discarded = true;
             }
@@ -2493,9 +2493,6 @@ bool TextureCache<P>::DownloadsProtected(std::span<const PendingDownload> downlo
     const bool skip_wait = Settings::IsReadbackWaitSkipped();
     u64 total_bytes = 0;
     return std::ranges::all_of(downloads, [this, &total_bytes, skip_wait](const PendingDownload& download) {
-        if (!download.is_swizzle) {
-            return false;
-        }
         const ImageBase& image = slot_images[download.object_id];
         total_bytes += image.guest_size_bytes;
         return False(image.flags & ImageFlagBits::Sparse) && image.cpu_addr < (1ULL << 40) &&
@@ -2615,29 +2612,22 @@ void TextureCache<P>::DeduplicateDownloads()
         return;
     }
     // Full images share final GPU contents; retain the first for reverse publication.
-    // Keep buffer snapshots distinct.
     typename std::vector<PendingDownload>::iterator output = uncommitted_downloads.begin();
-    for (typename std::vector<PendingDownload>::iterator input = uncommitted_downloads.begin(); input != uncommitted_downloads.end();
-         ++input)
+    for (typename std::vector<PendingDownload>::iterator input = uncommitted_downloads.begin();
+         input != uncommitted_downloads.end(); ++input)
     {
-        if (input->is_swizzle)
+        Image & image = slot_images[input->object_id];
+        if (True(image.flags & ImageFlagBits::DownloadQueued))
         {
-            Image & image = slot_images[input->object_id];
-            if (True(image.flags & ImageFlagBits::DownloadQueued))
-            {
-                continue;
-            }
-            image.flags |= ImageFlagBits::DownloadQueued;
+            continue;
         }
+        image.flags |= ImageFlagBits::DownloadQueued;
         *output++ = *input;
     }
     uncommitted_downloads.erase(output, uncommitted_downloads.end());
     for (const PendingDownload & download : uncommitted_downloads)
     {
-        if (download.is_swizzle)
-        {
-            slot_images[download.object_id].flags &= ~ImageFlagBits::DownloadQueued;
-        }
+        slot_images[download.object_id].flags &= ~ImageFlagBits::DownloadQueued;
     }
 }
 
@@ -2719,13 +2709,10 @@ void TextureCache<P>::CommitAsyncFlushes()
     for (PendingDownload & download : uncommitted_downloads)
     {
         download.observation_serial = readback_pages.Serial();
-        if (download.is_swizzle)
-        {
-            Image & image = slot_images[download.object_id];
-            image.flags &= ~ImageFlagBits::DownloadQueued;
-            download.modification_tick = image.modification_tick;
-            download.gpu_write_tick = image.gpu_write_tick;
-        }
+        Image & image = slot_images[download.object_id];
+        image.flags &= ~ImageFlagBits::DownloadQueued;
+        download.modification_tick = image.modification_tick;
+        download.gpu_write_tick = image.gpu_write_tick;
     }
     ProtectCommittedDownloads();
     // This is intentionally passing the value by copy
@@ -2736,46 +2723,31 @@ void TextureCache<P>::CommitAsyncFlushes()
         {
             committed_downloads.emplace_back(std::move(uncommitted_downloads));
             uncommitted_downloads.clear();
-            async_buffers.emplace_back(std::move(uncommitted_async_buffers));
-            uncommitted_async_buffers.clear();
+            async_buffers.emplace_back();
             return;
         }
         size_t total_size_bytes = 0;
-        size_t last_async_buffer_id = uncommitted_async_buffers.size();
-        bool any_none_dma = false;
         for (PendingDownload & download_info : download_ids)
         {
-            if (download_info.is_swizzle)
-            {
-                download_info.staging_bytes =
-                    Common::AlignUp(slot_images[download_info.object_id].unswizzled_size_bytes, 64);
-                total_size_bytes += download_info.staging_bytes;
-                any_none_dma = true;
-                download_info.async_buffer_id = last_async_buffer_id;
-            }
+            download_info.staging_bytes =
+                Common::AlignUp(slot_images[download_info.object_id].unswizzled_size_bytes, 64);
+            total_size_bytes += download_info.staging_bytes;
+            download_info.async_buffer_id = 0;
         }
 
-        if (any_none_dma)
+        AsyncBuffer download_map = runtime.DownloadStagingBuffer(total_size_bytes, true);
+        for (PendingDownload & download_info : download_ids)
         {
-            AsyncBuffer download_map = runtime.DownloadStagingBuffer(total_size_bytes, true);
-            for (PendingDownload & download_info : download_ids)
+            Image & image = slot_images[download_info.object_id];
+            if (!TryDownloadObservedImage(image, download_map, download_info))
             {
-                if (download_info.is_swizzle)
-                {
-                    Image & image = slot_images[download_info.object_id];
-                    if (!TryDownloadObservedImage(image, download_map, download_info))
-                    {
-                        const boost::container::small_vector<BufferImageCopy, 16> copies = FullDownloadCopies(image.info);
-                        image.DownloadMemory(download_map, copies);
-                    }
-                    download_map.offset += download_info.staging_bytes;
-                }
+                const boost::container::small_vector<BufferImageCopy, 16> copies =
+                    FullDownloadCopies(image.info);
+                image.DownloadMemory(download_map, copies);
             }
-            uncommitted_async_buffers.emplace_back(download_map);
+            download_map.offset += download_info.staging_bytes;
         }
-
-        async_buffers.emplace_back(std::move(uncommitted_async_buffers));
-        uncommitted_async_buffers.clear();
+        async_buffers.emplace_back().emplace_back(download_map);
     }
     committed_downloads.emplace_back(std::move(uncommitted_downloads));
     uncommitted_downloads.clear();
@@ -2989,92 +2961,67 @@ void TextureCache<P>::PopAsyncFlushes()
         {
             const PendingDownload & download_info = download_ids[i - 1];
             AsyncBuffer & download_buffer = download_map[download_info.async_buffer_id];
-            if (download_info.is_swizzle)
+            download_buffer.offset -= download_info.staging_bytes;
+            if (download_info.discarded)
             {
-                download_buffer.offset -= download_info.staging_bytes;
-                if (download_info.discarded)
-                {
-                    continue;
-                }
-                ImageBase & image = slot_images[download_info.object_id];
-                const boost::container::small_vector<BufferImageCopy, 16> copies = FullDownloadCopies(image.info);
-                std::span<u8> download_span =
-                    download_buffer.mapped_span.subspan(download_buffer.offset);
-                if (False(image.flags & ImageFlagBits::Remapped))
-                {
-                    NewerOverlapGuard guard{*this, download_info.object_id, image,
-                                            download_info.gpu_write_tick};
-                    bool published = true;
-                    bool observed_pages = true;
-                    if (guard.Covered())
-                    {
-                        // Newer writes already in guest memory replace every byte of this copy,
-                        // so guest memory is not older than this image anywhere
-                        observed_pages = false;
-                    }
-                    else if (download_info.observed_partial)
-                    {
-                        // Never fall back to a full swizzle of a partially initialized
-                        // staging buffer. Use this image's original address space even
-                        // if another GPU channel is currently bound.
-                        published = false;
-                        const AddressSpaceMap::iterator owner = address_spaces.find(download_info.observed_address_space);
-                        if (owner != address_spaces.end())
-                        {
-                            const std::optional<DAddr> address = owner->second.gpu_memory->GpuToCpuAddress(
-                                image.gpu_addr, image.guest_size_bytes);
-                            if (address && *address == image.cpu_addr)
-                            {
-                                published = PublishObservedReadback(
-                                    image, copies, download_span, download_info.observation_serial,
-                                    owner->second.gpu_memory);
-                                ASSERT(published);
-                            }
-                        }
-                    }
-                    else if (!PublishObservedReadback(image, copies, download_span,
-                                                      download_info.observation_serial))
-                    {
-                        if (Tegra::MemoryManager * const image_memory = ImageGpuMemory(image))
-                        {
-                            SwizzleImage(*image_memory, image.gpu_addr, image.info, copies, download_span,
-                                         swizzle_data_buffer);
-                        }
-                        else
-                        {
-                            published = false;
-                        }
-                        observed_pages = false;
-                    }
-                    if (published && download_info.modification_tick >= image.published_tick)
-                    {
-                        image.published_tick = download_info.modification_tick;
-                        image.published_observed_pages = observed_pages;
-                        RefreshUnpublishedRead(image.cpu_addr, image.guest_size_bytes);
-                    }
-                }
+                continue;
             }
-            else
+            ImageBase & image = slot_images[download_info.object_id];
+            const boost::container::small_vector<BufferImageCopy, 16> copies = FullDownloadCopies(image.info);
+            std::span<u8> download_span =
+                download_buffer.mapped_span.subspan(download_buffer.offset);
+            if (False(image.flags & ImageFlagBits::Remapped))
             {
-                const BufferDownload & buffer_info = slot_buffer_downloads[download_info.object_id];
-                std::span<u8> download_span =
-                    download_buffer.mapped_span.subspan(download_buffer.offset);
-                if (buffer_info.row_pitch != 0)
+                NewerOverlapGuard guard{*this, download_info.object_id, image,
+                                        download_info.gpu_write_tick};
+                bool published = true;
+                bool observed_pages = true;
+                if (guard.Covered())
                 {
-                    for (u32 row = 0; row < buffer_info.rows; ++row)
+                    // Newer writes already in guest memory replace every byte of this copy,
+                    // so guest memory is not older than this image anywhere
+                    observed_pages = false;
+                }
+                else if (download_info.observed_partial)
+                {
+                    // Never fall back to a full swizzle of a partially initialized
+                    // staging buffer. Use this image's original address space even
+                    // if another GPU channel is currently bound.
+                    published = false;
+                    const AddressSpaceMap::iterator owner = address_spaces.find(download_info.observed_address_space);
+                    if (owner != address_spaces.end())
                     {
-                        const size_t row_offset = row * buffer_info.row_pitch;
-                        gpu_memory->WriteBlockForGpuReadback(buffer_info.address + row_offset,
-                                                             download_span.data() + row_offset,
-                                                             buffer_info.row_bytes);
+                        const std::optional<DAddr> address = owner->second.gpu_memory->GpuToCpuAddress(
+                            image.gpu_addr, image.guest_size_bytes);
+                        if (address && *address == image.cpu_addr)
+                        {
+                            published = PublishObservedReadback(
+                                image, copies, download_span, download_info.observation_serial,
+                                owner->second.gpu_memory);
+                            ASSERT(published);
+                        }
                     }
                 }
-                else
+                else if (!PublishObservedReadback(image, copies, download_span,
+                                                  download_info.observation_serial))
                 {
-                    gpu_memory->WriteBlockForGpuReadback(buffer_info.address,
-                                                         download_span.data(), buffer_info.size);
+                    if (Tegra::MemoryManager * const image_memory = ImageGpuMemory(image))
+                    {
+                        SwizzleImage(*image_memory, image.gpu_addr, image.info, copies, download_span,
+                                     swizzle_data_buffer);
+                    }
+                    else
+                    {
+                        published = false;
+                    }
+                    observed_pages = false;
                 }
-                slot_buffer_downloads.erase(download_info.object_id);
+                if (published && download_info.modification_tick >= image.published_tick)
+                {
+                    image.published_tick = download_info.modification_tick;
+                    image.published_observed_pages = observed_pages;
+                    RefreshUnpublishedRead(image.cpu_addr, image.guest_size_bytes);
+                }
             }
         }
         for (AsyncBuffer & download_buffer : download_map)
@@ -3098,7 +3045,7 @@ void TextureCache<P>::PopAsyncFlushes()
         size_t total_size_bytes = 0;
         for (const PendingDownload & download_info : download_ids)
         {
-            if (download_info.is_swizzle && !download_info.discarded)
+            if (!download_info.discarded)
             {
                 total_size_bytes += slot_images[download_info.object_id].unswizzled_size_bytes;
             }
@@ -3107,7 +3054,7 @@ void TextureCache<P>::PopAsyncFlushes()
         const size_t original_offset = download_map.offset;
         for (const PendingDownload & download_info : download_ids)
         {
-            if (!download_info.is_swizzle || download_info.discarded)
+            if (download_info.discarded)
             {
                 continue;
             }
@@ -3122,7 +3069,7 @@ void TextureCache<P>::PopAsyncFlushes()
         std::span<u8> download_span = download_map.mapped_span;
         for (const PendingDownload & download_info : download_ids)
         {
-            if (!download_info.is_swizzle || download_info.discarded)
+            if (download_info.discarded)
             {
                 continue;
             }
@@ -3418,52 +3365,11 @@ template <class P>
 void TextureCache<P>::DownloadImageIntoBuffer(typename TextureCache<P>::Image * image,
                                               typename TextureCache<P>::BufferType buffer,
                                               size_t buffer_offset,
-                                              std::span<const VideoCommon::BufferImageCopy> copies,
-                                              GPUVAddr address, size_t size)
+                                              std::span<const VideoCommon::BufferImageCopy> copies)
 {
-    if constexpr (IMPLEMENTS_ASYNC_DOWNLOADS)
-    {
-        BufferDownload new_buffer_download{address, size};
-        if constexpr (requires { image->CanPackDepthStencil(); })
-        {
-            // A packed depth-stencil download writes the texels of each row and leaves the
-            // padding of the mirror unwritten: only the rows go back to guest memory.
-            if (image->CanPackDepthStencil() && copies.size() == 1)
-            {
-                const BufferImageCopy & copy = copies.front();
-                const size_t width = size_t{copy.image_extent.width} * sizeof(u32);
-                const size_t pitch = size_t{copy.buffer_row_length} * sizeof(u32);
-                if (width == pitch)
-                {
-                    new_buffer_download.size = width * copy.image_extent.height;
-                }
-                else
-                {
-                    new_buffer_download.row_bytes = width;
-                    new_buffer_download.row_pitch = pitch;
-                    new_buffer_download.rows = copy.image_extent.height;
-                }
-            }
-        }
-        Common::SlotId slot = slot_buffer_downloads.insert(new_buffer_download);
-        const PendingDownload new_download{false, uncommitted_async_buffers.size(), slot};
-        uncommitted_downloads.emplace_back(new_download);
-        AsyncBuffer download_map = runtime.DownloadStagingBuffer(size, true);
-        uncommitted_async_buffers.emplace_back(download_map);
-        std::array buffers{
-            buffer,
-            download_map.buffer,
-        };
-        std::array<size_t, 2> buffer_offsets{
-            buffer_offset,
-            download_map.offset,
-        };
-        image->DownloadMemory(buffers, buffer_offsets, copies);
-    }
-    else
-    {
-        image->DownloadMemory(buffer, buffer_offset, copies);
-    }
+    // Guest memory readback, write ordering, partial CPU/DMA invalidation, and unmap
+    // cancellation are handled by BufferCache via ObtainBuffer(..., FullSynchronize, MarkAsWritten).
+    image->DownloadMemory(buffer, buffer_offset, copies);
 }
 
 template <class P>
@@ -5581,7 +5487,7 @@ void TextureCache<P>::QueuePreemptiveDownload(ImageBase & image, ImageId image_i
         return;
     }
     image.flags |= ImageFlagBits::DownloadQueued;
-    uncommitted_downloads.emplace_back(PendingDownload{true, 0, image_id});
+    uncommitted_downloads.emplace_back(PendingDownload{0, image_id});
 }
 
 template <class P>

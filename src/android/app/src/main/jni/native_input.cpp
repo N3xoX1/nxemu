@@ -2,6 +2,7 @@
 
 #include <jni.h>
 
+#include <nxemu-module-spec/input.h>
 #include <nxemu-module-spec/operating_system.h>
 #include <yuzu_common/fs/file.h>
 #include <yuzu_common/fs/fs.h>
@@ -17,6 +18,24 @@ namespace
     IOperatingSystem * CurrentOS()
     {
         return EmulationSession::GetInstance().OperatingSystem();
+    }
+
+    IInput * CurrentInput()
+    {
+        SystemModules * modules = EmulationSession::GetInstance().Modules();
+        return modules != nullptr ? &modules->Modules().Input() : nullptr;
+    }
+
+    IInputConfig * CurrentInputConfig()
+    {
+        IInput * input = CurrentInput();
+        return input != nullptr ? &input->Config() : nullptr;
+    }
+
+    IInputAndroid * CurrentAndroidInput()
+    {
+        IInput * input = CurrentInput();
+        return input != nullptr ? input->Android() : nullptr;
     }
 
     std::filesystem::path InputProfileDir()
@@ -53,18 +72,24 @@ namespace
         return player_index >= 0 && player_index < 8;
     }
 
-    IEmulatedController & ConfiguredController(IOperatingSystem & os, size_t player_index)
+    // The input module player that holds the mapping the player is using
+    uint32_t MappedPlayer(ISystemModules & modules, size_t player_index)
     {
-        if (player_index == 0)
+        if (player_index == 0 && modules.OperatingSystem().GetEmulatedController(NpadIdType::Player1).GetNpadStyleIndex() == NpadStyleIndex::Handheld)
         {
-            IEmulatedController & player_one = os.GetEmulatedController(NpadIdType::Player1);
-            if (player_one.GetNpadStyleIndex(true) == NpadStyleIndex::Handheld)
-            {
-                return os.GetEmulatedController(NpadIdType::Handheld);
-            }
-            return player_one;
+            return INPUT_PLAYER_HANDHELD;
         }
-        return os.GetEmulatedController((NpadIdType)player_index);
+        return (uint32_t)player_index;
+    }
+
+    IInputMapping & PlayerMapping(ISystemModules & modules, size_t player_index)
+    {
+        return modules.Input().Config().Mapping(MappedPlayer(modules, player_index));
+    }
+
+    void SavePlayerMapping(ISystemModules & modules, size_t player_index)
+    {
+        modules.Input().Controller(MappedPlayer(modules, player_index)).SaveCurrentConfig();
     }
 
     void SetControllerStyle(IOperatingSystem & os, size_t player_index, NpadStyleIndex style)
@@ -73,7 +98,7 @@ namespace
         {
             IEmulatedController & handheld = os.GetEmulatedController(NpadIdType::Handheld);
             IEmulatedController & player_one = os.GetEmulatedController(NpadIdType::Player1);
-            const bool connected = handheld.IsConnected(true) || player_one.IsConnected(true);
+            const bool connected = handheld.IsConnected() || player_one.IsConnected();
             handheld.SetNpadStyleIndex(style);
             player_one.SetNpadStyleIndex(style);
             if (connected)
@@ -81,12 +106,12 @@ namespace
                 if (style == NpadStyleIndex::Handheld)
                 {
                     player_one.Disconnect();
-                    handheld.Connect(true);
+                    handheld.Connect();
                 }
                 else
                 {
                     handheld.Disconnect();
-                    player_one.Connect(true);
+                    player_one.Connect();
                 }
             }
             handheld.SaveCurrentConfig();
@@ -102,7 +127,7 @@ namespace
     void EnsureSupportedStyle(IOperatingSystem & os, int player_index, IEmulatedController & controller)
     {
         const std::vector<s32> supported = GetSupportedStyles(os, player_index);
-        const s32 style = (s32)controller.GetNpadStyleIndex(true);
+        const s32 style = (s32)controller.GetNpadStyleIndex();
         if (!supported.empty() &&
             std::find(supported.begin(), supported.end(), style) == supported.end())
         {
@@ -119,11 +144,11 @@ namespace
             IEmulatedController & player_one = os.GetEmulatedController(NpadIdType::Player1);
             EnsureSupportedStyle(os, 0, handheld);
             EnsureSupportedStyle(os, 0, player_one);
-            if (player_one.GetNpadStyleIndex(true) == NpadStyleIndex::Handheld)
+            if (player_one.GetNpadStyleIndex() == NpadStyleIndex::Handheld)
             {
                 if (connected)
                 {
-                    handheld.Connect(true);
+                    handheld.Connect();
                 }
                 else
                 {
@@ -135,7 +160,7 @@ namespace
             {
                 if (connected)
                 {
-                    player_one.Connect(true);
+                    player_one.Connect();
                 }
                 else
                 {
@@ -152,7 +177,7 @@ namespace
             EnsureSupportedStyle(os, (int)player_index, controller);
             if (connected)
             {
-                controller.Connect(true);
+                controller.Connect();
             }
             else
             {
@@ -179,25 +204,25 @@ extern "C" {
 
 JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_onGamePadButtonEvent(JNIEnv * env, jobject /*obj*/, jstring j_guid, jint j_port, jint j_button_id, jint j_action)
 {
-    IOperatingSystem * os = CurrentOS();
-    if (os == nullptr || j_guid == nullptr)
+    IInputAndroid * input = CurrentAndroidInput();
+    if (input == nullptr || j_guid == nullptr)
     {
         return;
     }
     const char * guid = env->GetStringUTFChars(j_guid, nullptr);
-    os->SetButtonState(guid, j_port, j_button_id, j_action != 0);
+    input->SetButtonState(guid, j_port, j_button_id, j_action != 0);
     env->ReleaseStringUTFChars(j_guid, guid);
 }
 
 JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_onGamePadAxisEvent(JNIEnv * env, jobject /*obj*/, jstring j_guid, jint j_port, jint j_axis_id, jfloat j_value)
 {
-    IOperatingSystem * os = CurrentOS();
-    if (os == nullptr || j_guid == nullptr)
+    IInputAndroid * input = CurrentAndroidInput();
+    if (input == nullptr || j_guid == nullptr)
     {
         return;
     }
     const char * guid = env->GetStringUTFChars(j_guid, nullptr);
-    os->SetAxisPosition(guid, j_port, j_axis_id, j_value);
+    input->SetAxisPosition(guid, j_port, j_axis_id, j_value);
     env->ReleaseStringUTFChars(j_guid, guid);
 }
 
@@ -215,20 +240,20 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_onOverlayJoysti
 
 JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_registerController(JNIEnv * /*env*/, jobject /*obj*/, jobject j_device)
 {
-    IOperatingSystem * os = CurrentOS();
-    if (os != nullptr && j_device != nullptr)
+    IInputAndroid * input = CurrentAndroidInput();
+    if (input != nullptr && j_device != nullptr)
     {
-        os->AndroidRegisterController(j_device);
+        input->RegisterController(j_device);
     }
 }
 
 JNIEXPORT jobjectArray JNICALL Java_org_nxemu_features_input_NativeInput_getInputDevices(JNIEnv * env, jobject /*obj*/)
 {
-    IOperatingSystem * os = CurrentOS();
+    IInputConfig * input = CurrentInputConfig();
     std::vector<std::string> devices;
-    if (os != nullptr)
+    if (input != nullptr)
     {
-        InterfacePtr<IParamPackageList> list(os->GetInputDevices());
+        InterfacePtr<IParamPackageList> list(input->GetInputDevices());
         if (list)
         {
             for (uint32_t i = 0; i < list->GetCount(); ++i)
@@ -270,21 +295,21 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_beginMapping(JN
                                                                               jobject /*obj*/,
                                                                               jint jtype)
 {
-    IOperatingSystem * os = CurrentOS();
-    if (os != nullptr)
+    IInputConfig * input = CurrentInputConfig();
+    if (input != nullptr)
     {
-        os->BeginMapping(static_cast<PollingInputType>(jtype));
+        input->BeginMapping(static_cast<PollingInputType>(jtype));
     }
 }
 
 JNIEXPORT jstring JNICALL Java_org_nxemu_features_input_NativeInput_getNextInput(JNIEnv * env, jobject /*obj*/)
 {
-    IOperatingSystem * os = CurrentOS();
-    if (os == nullptr)
+    IInputConfig * input = CurrentInputConfig();
+    if (input == nullptr)
     {
         return env->NewStringUTF("[empty]");
     }
-    IParamPackage * next = os->GetNextInput();
+    IParamPackage * next = input->GetNextInput();
     const char * serialized = next != nullptr ? next->Serialize() : "[empty]";
     jstring result = env->NewStringUTF(serialized);
     if (next != nullptr)
@@ -296,10 +321,10 @@ JNIEXPORT jstring JNICALL Java_org_nxemu_features_input_NativeInput_getNextInput
 
 JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_stopMapping(JNIEnv * /*env*/, jobject /*obj*/)
 {
-    IOperatingSystem * os = CurrentOS();
-    if (os != nullptr)
+    IInputConfig * input = CurrentInputConfig();
+    if (input != nullptr)
     {
-        os->StopMapping();
+        input->StopMapping();
     }
 }
 
@@ -310,14 +335,14 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_updateMappingsW
     {
         return;
     }
-    IOperatingSystem & os = modules->Modules().OperatingSystem();
+    IInputConfig & input = modules->Modules().Input().Config();
     const char * params_chars = env->GetStringUTFChars(j_device_params, nullptr);
     const char * display_chars =
         j_display_name != nullptr ? env->GetStringUTFChars(j_display_name, nullptr) : "";
     IParamPackageImpl device{Common::ParamPackage{params_chars}};
     env->ReleaseStringUTFChars(j_device_params, params_chars);
 
-    IEmulatedController & controller = ConfiguredController(os, (size_t)j_player_index);
+    IInputMapping & controller = PlayerMapping(modules->Modules(), (size_t)j_player_index);
     IParamPackageImpl empty{Common::ParamPackage{}};
     for (uint32_t button_id = 0; button_id < (uint32_t)NativeButtonValues::NumButtons; ++button_id)
     {
@@ -328,7 +353,7 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_updateMappingsW
         controller.SetStickParam(analog_id, empty);
     }
 
-    IButtonMappingList * buttons = os.GetButtonMappingForDevice(device);
+    IButtonMappingList * buttons = input.GetButtonMappingForDevice(device);
     if (buttons != nullptr)
     {
         for (uint32_t i = 0; i < buttons->GetCount(); ++i)
@@ -341,7 +366,7 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_updateMappingsW
         buttons->Release();
     }
 
-    IButtonMappingList * analogs = os.GetAnalogMappingForDevice(device);
+    IButtonMappingList * analogs = input.GetAnalogMappingForDevice(device);
     if (analogs != nullptr)
     {
         for (uint32_t i = 0; i < analogs->GetCount(); ++i)
@@ -358,18 +383,18 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_updateMappingsW
     {
         env->ReleaseStringUTFChars(j_display_name, display_chars);
     }
-    controller.SaveCurrentConfig();
+    SavePlayerMapping(modules->Modules(), (size_t)j_player_index);
     modules->FlushSettings();
 }
 
 JNIEXPORT jstring JNICALL Java_org_nxemu_features_input_NativeInput_getButtonParamImpl(JNIEnv * env, jobject /*obj*/, jint j_player_index, jint j_button)
 {
-    IOperatingSystem * os = CurrentOS();
-    if (os == nullptr || !IsPlayerIndex(j_player_index))
+    SystemModules * modules = EmulationSession::GetInstance().Modules();
+    if (modules == nullptr || !IsPlayerIndex(j_player_index))
     {
         return env->NewStringUTF("[empty]");
     }
-    IParamPackage * param = ConfiguredController(*os, (size_t)j_player_index).GetButtonParamPtr((uint32_t)j_button);
+    IParamPackage * param = PlayerMapping(modules->Modules(), (size_t)j_player_index).GetButtonParam((uint32_t)j_button);
     const char * serialized = param != nullptr ? param->Serialize() : "[empty]";
     jstring result = env->NewStringUTF(serialized);
     if (param != nullptr)
@@ -389,20 +414,20 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_setButtonParamI
     const char * serialized = env->GetStringUTFChars(j_param, nullptr);
     IParamPackageImpl pkg{Common::ParamPackage{serialized}};
     env->ReleaseStringUTFChars(j_param, serialized);
-    IEmulatedController & controller = ConfiguredController(modules->Modules().OperatingSystem(), static_cast<size_t>(j_player_index));
+    IInputMapping & controller = PlayerMapping(modules->Modules(), static_cast<size_t>(j_player_index));
     controller.SetButtonParam(static_cast<uint32_t>(j_button_id), pkg);
-    controller.SaveCurrentConfig();
+    SavePlayerMapping(modules->Modules(), (size_t)j_player_index);
     modules->FlushSettings();
 }
 
 JNIEXPORT jstring JNICALL Java_org_nxemu_features_input_NativeInput_getStickParamImpl(JNIEnv * env, jobject /*obj*/, jint j_player_index, jint j_stick)
 {
-    IOperatingSystem * os = CurrentOS();
-    if (os == nullptr || !IsPlayerIndex(j_player_index))
+    SystemModules * modules = EmulationSession::GetInstance().Modules();
+    if (modules == nullptr || !IsPlayerIndex(j_player_index))
     {
         return env->NewStringUTF("[empty]");
     }
-    IParamPackage * param = ConfiguredController(*os, (size_t)j_player_index).GetStickParamPtr((uint32_t)j_stick);
+    IParamPackage * param = PlayerMapping(modules->Modules(), (size_t)j_player_index).GetStickParam((uint32_t)j_stick);
     const char * serialized = param != nullptr ? param->Serialize() : "[empty]";
     jstring result = env->NewStringUTF(serialized);
     if (param != nullptr)
@@ -422,23 +447,23 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_setStickParamIm
     const char * serialized = env->GetStringUTFChars(j_param, nullptr);
     IParamPackageImpl pkg{Common::ParamPackage{serialized}};
     env->ReleaseStringUTFChars(j_param, serialized);
-    IEmulatedController & controller = ConfiguredController(modules->Modules().OperatingSystem(), static_cast<size_t>(j_player_index));
+    IInputMapping & controller = PlayerMapping(modules->Modules(), static_cast<size_t>(j_player_index));
     controller.SetStickParam(static_cast<uint32_t>(j_stick_id), pkg);
-    controller.SaveCurrentConfig();
+    SavePlayerMapping(modules->Modules(), (size_t)j_player_index);
     modules->FlushSettings();
 }
 
 JNIEXPORT jint JNICALL Java_org_nxemu_features_input_NativeInput_getButtonNameImpl(JNIEnv * env, jobject /*obj*/, jstring j_param)
 {
-    IOperatingSystem * os = CurrentOS();
-    if (os == nullptr || j_param == nullptr)
+    IInputConfig * input = CurrentInputConfig();
+    if (input == nullptr || j_param == nullptr)
     {
         return (jint)ButtonNames::Invalid;
     }
     const char * serialized = env->GetStringUTFChars(j_param, nullptr);
     IParamPackageImpl pkg{Common::ParamPackage{serialized}};
     env->ReleaseStringUTFChars(j_param, serialized);
-    return (jint)os->GetButtonName(pkg);
+    return (jint)input->GetButtonName(pkg);
 }
 
 JNIEXPORT jintArray JNICALL Java_org_nxemu_features_input_NativeInput_getSupportedStyleTagsImpl(JNIEnv * env, jobject /*obj*/, jint j_player_index)
@@ -475,15 +500,15 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_setStyleIndexIm
 
 JNIEXPORT jboolean JNICALL Java_org_nxemu_features_input_NativeInput_isControllerImpl(JNIEnv * env, jobject /*obj*/, jstring j_params)
 {
-    IOperatingSystem * os = CurrentOS();
-    if (os == nullptr || j_params == nullptr)
+    IInputConfig * input = CurrentInputConfig();
+    if (input == nullptr || j_params == nullptr)
     {
         return JNI_FALSE;
     }
     const char * serialized = env->GetStringUTFChars(j_params, nullptr);
     IParamPackageImpl pkg{Common::ParamPackage{serialized}};
     env->ReleaseStringUTFChars(j_params, serialized);
-    return os->IsController(pkg) ? JNI_TRUE : JNI_FALSE;
+    return input->IsController(pkg) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_org_nxemu_features_input_NativeInput_getIsConnected(JNIEnv * /*env*/, jobject /*obj*/, jint j_player_index)
@@ -493,7 +518,7 @@ JNIEXPORT jboolean JNICALL Java_org_nxemu_features_input_NativeInput_getIsConnec
     {
         return JNI_FALSE;
     }
-    return os->GetEmulatedController((NpadIdType)j_player_index).IsConnected(true) ? JNI_TRUE : JNI_FALSE;
+    return os->GetEmulatedController((NpadIdType)j_player_index).IsConnected() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_connectControllerImpl(JNIEnv * /*env*/, jobject /*obj*/, jint j_player_index, jboolean j_connected)
@@ -518,7 +543,7 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_resetController
     const size_t player_index = static_cast<size_t>(j_player_index);
     SetControllerStyle(os, player_index, NpadStyleIndex::Fullkey);
     ConnectController(*modules, player_index, player_index == 0);
-    IEmulatedController & controller = ConfiguredController(os, player_index);
+    IInputMapping & controller = PlayerMapping(modules->Modules(), player_index);
     IParamPackageImpl empty{Common::ParamPackage{}};
     for (uint32_t i = 0; i < (uint32_t)NativeButtonValues::NumButtons; ++i)
     {
@@ -528,7 +553,7 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_resetController
     {
         controller.SetStickParam(i, empty);
     }
-    controller.SaveCurrentConfig();
+    SavePlayerMapping(modules->Modules(), player_index);
     modules->FlushSettings();
 }
 

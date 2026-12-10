@@ -4,9 +4,9 @@
 #include <cmath>
 
 #include "yuzu_common/math_util.h"
-#include "yuzu_hid_core/frontend/motion_input.h"
+#include "motion_input.h"
 
-namespace Core::HID {
+namespace InputModule {
 
 MotionInput::MotionInput() {
     // Initialize PID constants with default values
@@ -383,4 +383,4 @@ void MotionInput::SetOrientationFromAccelerometer() {
         quat = quat.Normalized();
     }
 }
-} // namespace Core::HID
+} // namespace InputModule

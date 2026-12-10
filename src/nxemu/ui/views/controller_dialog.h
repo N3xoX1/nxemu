@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 #include <array>
 #include <functional>
+#include <nxemu-module-spec/input.h>
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu/ui/input/input_params.h>
 #include <vector>
@@ -36,7 +37,9 @@ private:
     void OnCloseRequested() override;
 
     IOperatingSystem & Os() const;
+    IInputConfig & Config() const;
     IEmulatedController & Pad(int player) const;
+    IInputMapping & Mapping(int player) const;
     NpadStyleIndex Type(int player) const;
     void SetType(int player, NpadStyleIndex type);
     void SetConnected(int player, bool connected);

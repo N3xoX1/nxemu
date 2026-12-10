@@ -2,16 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/core_timing.h"
-#include "yuzu_hid_core/frontend/emulated_console.h"
 #include "yuzu_hid_core/hid_core.h"
 #include "yuzu_hid_core/resources/shared_memory_format.h"
 #include "yuzu_hid_core/resources/six_axis/console_six_axis.h"
 
 namespace Service::HID {
 
-ConsoleSixAxis::ConsoleSixAxis(Core::HID::HIDCore& hid_core_) : ControllerBase{hid_core_} {
-    console = hid_core.GetEmulatedConsole();
-}
+ConsoleSixAxis::ConsoleSixAxis(Core::HID::HIDCore& hid_core_) : ControllerBase{hid_core_} {}
 
 ConsoleSixAxis::~ConsoleSixAxis() = default;
 
@@ -34,7 +31,9 @@ void ConsoleSixAxis::OnUpdate(const Core::Timing::CoreTiming& core_timing) {
         return;
     }
 
-    const auto motion_status = console->GetMotion();
+    InputConsoleState console_state{};
+    hid_core.Input().GetConsoleState(console_state);
+    const InputConsoleMotion& motion_status = console_state.motion;
 
     shared_memory.sampling_number++;
     shared_memory.is_seven_six_axis_sensor_at_rest = motion_status.is_at_rest;

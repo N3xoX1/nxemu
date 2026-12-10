@@ -1,39 +1,5 @@
 #include "os_enum_strings.h"
 
-const char* ControllerTypeToString(ControllerType value)
-{
-    switch (value) {
-    case ControllerType::ProController: return "ProController";
-    case ControllerType::DualJoyconDetached: return "DualJoyconDetached";
-    case ControllerType::LeftJoycon: return "LeftJoycon";
-    case ControllerType::RightJoycon: return "RightJoycon";
-    case ControllerType::Handheld: return "Handheld";
-    case ControllerType::GameCube: return "GameCube";
-    case ControllerType::Pokeball: return "Pokeball";
-    case ControllerType::NES: return "NES";
-    case ControllerType::SNES: return "SNES";
-    case ControllerType::N64: return "N64";
-    case ControllerType::SegaGenesis: return "SegaGenesis";
-    }
-    return "ProController";
-}
-
-ControllerType ControllerTypeFromString(std::string_view str)
-{
-    if (str == "ProController") return ControllerType::ProController;
-    if (str == "DualJoyconDetached") return ControllerType::DualJoyconDetached;
-    if (str == "LeftJoycon") return ControllerType::LeftJoycon;
-    if (str == "RightJoycon") return ControllerType::RightJoycon;
-    if (str == "Handheld") return ControllerType::Handheld;
-    if (str == "GameCube") return ControllerType::GameCube;
-    if (str == "Pokeball") return ControllerType::Pokeball;
-    if (str == "NES") return ControllerType::NES;
-    if (str == "SNES") return ControllerType::SNES;
-    if (str == "N64") return ControllerType::N64;
-    if (str == "SegaGenesis") return ControllerType::SegaGenesis;
-    return ControllerType::ProController;
-}
-
 const char* AudioEngineToString(AudioCore::Sink::AudioEngine value)
 {
     switch (value) {

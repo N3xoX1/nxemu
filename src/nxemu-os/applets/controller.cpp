@@ -105,12 +105,12 @@ void DefaultControllerApplet::ReconfigureControllers(void * user_data, Controlle
         if (parameters->allow_pro_controller)
         {
             controller->SetNpadStyleIndex(NpadStyleIndex::Fullkey);
-            controller->Connect(true);
+            controller->Connect();
         }
         else if (parameters->allow_dual_joycons)
         {
             controller->SetNpadStyleIndex(NpadStyleIndex::JoyconDual);
-            controller->Connect(true);
+            controller->Connect();
         }
         else if (parameters->allow_left_joycon || parameters->allow_right_joycon)
         {
@@ -120,24 +120,24 @@ void DefaultControllerApplet::ReconfigureControllers(void * user_data, Controlle
             if (parameters->allow_left_joycon && (!parameters->allow_right_joycon || index % 2 == 0))
             {
                 controller->SetNpadStyleIndex(NpadStyleIndex::JoyconLeft);
-                controller->Connect(true);
+                controller->Connect();
             }
             else
             {
                 controller->SetNpadStyleIndex(NpadStyleIndex::JoyconRight);
-                controller->Connect(true);
+                controller->Connect();
             }
         }
         else if (parameters->allow_gamecube_controller)
         {
             controller->SetNpadStyleIndex(NpadStyleIndex::GameCube);
-            controller->Connect(true);
+            controller->Connect();
         }
         else if (index == 0 && parameters->enable_single_mode && parameters->allow_handheld && osSettings.use_docked_mode != DockedMode::Docked)
         {
             // We should *never* reach here under any normal circumstances.
             handheld->SetNpadStyleIndex(NpadStyleIndex::Handheld);
-            handheld->Connect(true);
+            handheld->Connect();
             ++connected_players;
             break;
         }

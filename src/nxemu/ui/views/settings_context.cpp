@@ -8,6 +8,7 @@
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>
+#include <nxemu-input/input_settings_identifiers.h>
 #include <nxemu-os/os_settings_identifiers.h>
 #include <nxemu-video/video_settings_identifiers.h>
 #include <nxemu/ui/emulation/emulator_session.h>
@@ -40,8 +41,8 @@ constexpr GameSetting kGameSettings[] = {
     {NXOsSetting::SystemUseMultiCore, NXOsSetting::GameUseMultiCore, "multicore", true},
     {NXOsSetting::SystemCpuHleSynchronization, NXOsSetting::GameCpuHleSynchronization, "cpu-hle", true},
     {NXOsSetting::SystemNativeZstd, NXOsSetting::GameNativeZstd, "native-zstd", true},
-    {NXOsSetting::SystemVibrationEnabled, NXOsSetting::GameVibrationEnabled, "vibration", true},
-    {NXOsSetting::SystemEnableAccurateVibrations, NXOsSetting::GameEnableAccurateVibrations, "accurate-vibration", true},
+    {NXInputSetting::SystemVibrationEnabled, NXInputSetting::GameVibrationEnabled, "vibration", true},
+    {NXInputSetting::SystemEnableAccurateVibrations, NXInputSetting::GameEnableAccurateVibrations, "accurate-vibration", true},
     {NXOsSetting::SystemKeyboardEnabled, NXOsSetting::GameKeyboardEnabled, "direct-keyboard", true},
     {NXVideoSetting::SystemUseDiskPipelineCache, NXVideoSetting::GameUseDiskPipelineCache, "disk-cache", true},
     {NXVideoSetting::SystemUseAsynchronousGPUEmulation, NXVideoSetting::GameUseAsynchronousGPUEmulation, "async-gpu", true},

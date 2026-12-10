@@ -7,19 +7,18 @@
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_hid_core/hid_types.h"
+#include <nxemu-module-spec/input.h>
 #include <nxemu-module-spec/operating_system.h>
 
 namespace Core::HID {
-class EmulatedConsole;
 class EmulatedController;
-class EmulatedDevices;
 } // namespace Core::HID
 
 namespace Core::HID {
 
 class HIDCore {
 public:
-    explicit HIDCore();
+    explicit HIDCore(IInput& input);
     ~HIDCore();
 
     YUZU_NON_COPYABLE(HIDCore);
@@ -31,11 +30,8 @@ public:
     EmulatedController* GetEmulatedControllerByIndex(std::size_t index);
     const EmulatedController* GetEmulatedControllerByIndex(std::size_t index) const;
 
-    EmulatedConsole* GetEmulatedConsole();
-    const EmulatedConsole* GetEmulatedConsole() const;
-
-    EmulatedDevices* GetEmulatedDevices();
-    const EmulatedDevices* GetEmulatedDevices() const;
+    /// The input module, read for the console, keyboard and mouse state
+    IInput& Input() const;
 
     void SetSupportedStyleTag(NpadStyleTag style_tag);
     NpadStyleTag GetSupportedStyleTag() const;
@@ -55,22 +51,14 @@ public:
     /// Returns the npad id of the last controller that pushed a button
     NpadIdType GetLastActiveController() const;
 
-    /// Sets all emulated controllers into configuring mode.
-    void EnableAllControllerConfiguration();
-
-    /// Sets all emulated controllers into normal mode.
-    void DisableAllControllerConfiguration();
-
-    /// Reloads all input devices from settings
-    void ReloadInputDevices();
-
-    /// Removes all callbacks from input common
-    void UnloadInputDevices();
+    /// Applies the controller types, connected states and colors from the input settings
+    void ApplyPlayerSettings();
 
     /// Number of emulated controllers
     static constexpr std::size_t available_controllers{10};
 
 private:
+    IInput& input;
     std::unique_ptr<EmulatedController> player_1;
     std::unique_ptr<EmulatedController> player_2;
     std::unique_ptr<EmulatedController> player_3;
@@ -81,8 +69,6 @@ private:
     std::unique_ptr<EmulatedController> player_8;
     std::unique_ptr<EmulatedController> other;
     std::unique_ptr<EmulatedController> handheld;
-    std::unique_ptr<EmulatedConsole> console;
-    std::unique_ptr<EmulatedDevices> devices;
     NpadStyleTag supported_style_tag{NpadStyleSet::All};
     NpadIdType last_active_controller{NpadIdType::Handheld};
 };

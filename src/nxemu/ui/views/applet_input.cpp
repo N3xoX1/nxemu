@@ -1,4 +1,6 @@
 #include "applet_input.h"
+#include <RmlUi/Core/Element.h>
+#include <cmath>
 #include <nxemu-module-spec/operating_system.h>
 
 namespace
@@ -38,8 +40,14 @@ void AppletInput::Reset()
     m_primed = false;
 }
 
-std::array<bool, static_cast<size_t>(AppletButton::Count)> AppletInput::ReadButtons(IOperatingSystem & os)
+IInputMapping & AppletMapping(ISystemModules & modules, NpadIdType id)
 {
+    return modules.Input().Config().Mapping(id == NpadIdType::Handheld ? INPUT_PLAYER_HANDHELD : static_cast<uint32_t>(id));
+}
+
+std::array<bool, static_cast<size_t>(AppletButton::Count)> AppletInput::ReadButtons(ISystemModules & modules)
+{
+    IOperatingSystem & os = modules.OperatingSystem();
     std::array<bool, static_cast<size_t>(AppletButton::Count)> down{};
     bool found = false;
     bool activeConnected = false;
@@ -60,13 +68,14 @@ std::array<bool, static_cast<size_t>(AppletButton::Count)> AppletInput::ReadButt
         }
         activeConnected = activeConnected || id == m_active;
         std::array<bool, static_cast<size_t>(AppletButton::Count)> padDown{};
+        const IInputMapping & mapping = AppletMapping(modules, id);
         button_status_t buttons[static_cast<size_t>(NativeButtonValues::NumButtons)]{};
-        pad.GetButtonsStatus(buttons, static_cast<uint32_t>(NativeButtonValues::NumButtons));
+        mapping.GetButtonsStatus(buttons, static_cast<uint32_t>(NativeButtonValues::NumButtons));
         for (size_t index = 0; index < std::size(kButtonMap); ++index)
         {
             padDown[index] = buttons[static_cast<size_t>(kButtonMap[index])].value;
         }
-        const SticksValues sticks = pad.GetSticksValues();
+        const SticksValues sticks = mapping.GetSticksValues();
         for (const StickStatus & stick : sticks.status)
         {
             padDown[static_cast<size_t>(AppletButton::Left)] |= stick.x.value < -kStickThreshold;
@@ -96,9 +105,9 @@ std::array<bool, static_cast<size_t>(AppletButton::Count)> AppletInput::ReadButt
     return down;
 }
 
-std::vector<AppletButton> AppletInput::Poll(IOperatingSystem & os)
+std::vector<AppletButton> AppletInput::Poll(ISystemModules & modules)
 {
-    const std::array<bool, static_cast<size_t>(AppletButton::Count)> down = ReadButtons(os);
+    const std::array<bool, static_cast<size_t>(AppletButton::Count)> down = ReadButtons(modules);
     const uint64_t now = SDL_GetTicks();
     std::vector<AppletButton> pressed;
     for (size_t index = 0; index < down.size(); ++index)
@@ -164,4 +173,89 @@ std::string AppletControllerRml(NpadIdType id, NpadStyleIndex style)
 std::string AppletButtonRml(const char * button, const char * extraClass)
 {
     return std::string("<img class=\"osk-badge ") + extraClass + "\" src=\"images/osk/button-" + button + ".png\" />";
+}
+
+void AppletBackdrop::SetSource(std::function<std::string()> capture, std::function<void(const std::string &)> release)
+{
+    m_capture = std::move(capture);
+    m_release = std::move(release);
+}
+
+void AppletBackdrop::Show(Rml::Element * image)
+{
+    if (image == nullptr)
+    {
+        return;
+    }
+    if (m_source.empty() && m_capture)
+    {
+        m_source = m_capture();
+        if (!m_source.empty())
+        {
+            image->SetAttribute("src", m_source);
+        }
+    }
+    image->SetClass("shown", !m_source.empty());
+}
+
+void AppletBackdrop::Hide(Rml::Element * image)
+{
+    if (image != nullptr)
+    {
+        image->SetClass("shown", false);
+    }
+}
+
+void AppletBackdrop::Release(Rml::Element * image)
+{
+    if (m_source.empty())
+    {
+        return;
+    }
+    if (image != nullptr)
+    {
+        image->SetClass("shown", false);
+        image->RemoveAttribute("src");
+    }
+    if (m_release)
+    {
+        m_release(m_source);
+    }
+    m_source.clear();
+}
+
+bool AppletScreenFit::Fit(Rml::Element * host, Rml::Element * screen)
+{
+    constexpr float kScreenWidth = 1280.0f;
+    constexpr float kScreenHeight = 720.0f;
+    if (host == nullptr || screen == nullptr)
+    {
+        return false;
+    }
+    const Rml::Vector2f area = host->GetBox().GetSize(Rml::BoxArea::Border);
+    if (area.x <= 0.0f || area.y <= 0.0f)
+    {
+        return false;
+    }
+    if (area.x == m_width && area.y == m_height)
+    {
+        return true;
+    }
+    m_width = area.x;
+    m_height = area.y;
+    // The game keeps the console's 16:9 picture inside the area; the applet covers that picture.
+    float width = area.x;
+    float height = width * kScreenHeight / kScreenWidth;
+    if (height > area.y)
+    {
+        height = area.y;
+        width = height * kScreenWidth / kScreenHeight;
+    }
+    screen->SetProperty(Rml::PropertyId::Left, Rml::Property(std::floor((area.x - width) / 2.0f), Rml::Unit::PX));
+    screen->SetProperty(Rml::PropertyId::Top, Rml::Property(std::floor((area.y - height) / 2.0f), Rml::Unit::PX));
+    screen->SetProperty(Rml::PropertyId::Width, Rml::Property(std::round(width), Rml::Unit::PX));
+    screen->SetProperty(Rml::PropertyId::Height, Rml::Property(std::round(height), Rml::Unit::PX));
+    // One em is one pixel of the console's screen.
+    screen->SetProperty(Rml::PropertyId::FontSize, Rml::Property(height / kScreenHeight, Rml::Unit::PX));
+    return true;
 }

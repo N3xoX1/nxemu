@@ -596,6 +596,7 @@ msgid "Data erase"
 msgstr "Удаление данных"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/applet_message.cpp
 msgid "Error"
 msgstr "Ошибка"
 
@@ -2041,6 +2042,16 @@ msgstr "В этом каталоге прошивка не найдена"
 #: src/nxemu/ui/views/firmware_dialog.cpp
 msgid "Choose a firmware .zip archive, a firmware .dnsp, a .dxci game card image that carries an update, or a folder of the firmware's .nca files."
 msgstr "Выберите архив прошивки .zip, файл прошивки .dnsp, образ игровой карты .dxci, содержащий обновление, или папку, содержащую файлы прошивки .nca."
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "This firmware is encrypted"
+msgstr "Эта прошивка зашифрована"
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "NXEmu installs decrypted firmware only. Decrypt it first, then install it again."
+msgstr "NXEmu устанавливает только расшифрованную прошивку. Сначала расшифруйте её, затем установите снова."
 
 #: src/nxemu/ui/views/firmware_dialog.cpp
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
@@ -4836,3 +4847,20 @@ msgstr "Для создания и изменения Mii нужна проши�
 #: src/nxemu/ui/views/mii_editor.cpp
 msgid "To create or edit Miis, install the console's firmware, then choose Real applet for Mii Edit in the Advanced settings. Continuing leaves your Miis as they are, or adds a random Mii with your profile name when the game asks for a new one."
 msgstr "Чтобы создавать или изменять Mii, установите прошивку консоли, затем выберите «Настоящий апплет» для «Редактор Mii» в разделе «Расширенные». Если продолжить, ваши Mii не изменятся, или будет добавлен случайный Mii с именем вашего профиля, когда игра попросит новый."
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "An error has occurred."
+msgstr "Произошла ошибка."
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "Error Code: %1"
+msgstr "Код ошибки: %1"
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "Error occurred on %1"
+msgstr "Ошибка от %1"
+
+#. TRANSLATORS: strftime format of the date and time an error occurred.
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "%m/%d/%Y %H:%M"
+msgstr "%d.%m.%Y %H:%M"

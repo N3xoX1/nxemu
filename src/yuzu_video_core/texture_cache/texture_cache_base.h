@@ -522,13 +522,16 @@ public:
                                        const Tegra::DMA::ImageOperand& src,
                                        const Tegra::DMA::ImageOperand& dst);
 
+    [[nodiscard]] VideoCore::Surface::PixelFormat ImageFormat(ImageId image_id) const noexcept {
+        return slot_images[image_id].info.format;
+    }
+
     [[nodiscard]] std::pair<Image*, BufferImageCopy> DmaBufferImageCopy(
         const Tegra::DMA::ImageCopy& copy_info, const Tegra::DMA::BufferOperand& buffer_operand,
         const Tegra::DMA::ImageOperand& image_operand, ImageId image_id, bool modifies_image);
 
     void DownloadImageIntoBuffer(Image* image, BufferType buffer, size_t buffer_offset,
-                                 std::span<const VideoCommon::BufferImageCopy> copies,
-                                 GPUVAddr address = 0, size_t size = 0);
+                                 std::span<const VideoCommon::BufferImageCopy> copies);
 
     /// Return true when a CPU region is modified from the GPU
     [[nodiscard]] bool IsRegionGpuModified(DAddr addr, size_t size);
@@ -852,16 +855,6 @@ private:
     u64 critical_memory;
     u64 emergency_memory;
 
-    struct BufferDownload {
-        GPUVAddr address;
-        size_t size;
-        /// Rows written apart (a packed depth-stencil download fills only the texels, not the
-        /// padding between rows): row_pitch is 0 when the whole range is written.
-        size_t row_bytes{};
-        size_t row_pitch{};
-        u32 rows{};
-    };
-
     bool PublishObservedReadback(const ImageBase& image, std::span<const BufferImageCopy> copies,
                                  std::span<const u8> memory, u64 observation_serial,
                                  Tegra::MemoryManager* publication_memory = nullptr);
@@ -872,7 +865,6 @@ private:
     AtomicPageBits<34, 12> unpublished_read_pages;
 
     struct PendingDownload {
-        bool is_swizzle;
         size_t async_buffer_id;
         Common::SlotId object_id;
         u64 observation_serial{};
@@ -916,7 +908,6 @@ private:
     Common::SlotVector<ImageAlloc> slot_image_allocs;
     Common::SlotVector<Sampler> slot_samplers;
     Common::SlotVector<Framebuffer> slot_framebuffers;
-    Common::SlotVector<BufferDownload> slot_buffer_downloads;
 
     // TODO: This data structure is not optimal and it should be reworked
 
@@ -936,7 +927,6 @@ private:
     Common::OverlapRangeSet<DAddr> protected_downloads;
     AtomicPageBits<34, 12> protected_download_pages;
     std::atomic<u64> protected_download_epoch{0};
-    std::vector<AsyncBuffer> uncommitted_async_buffers;
     /// Images compute dispatches wrote, probed by the decode thread
     ComputeWriteHistory compute_writes;
     bool binding_compute{};

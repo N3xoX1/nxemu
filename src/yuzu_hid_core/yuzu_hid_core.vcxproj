@@ -30,12 +30,8 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="frontend\emulated_console.h" />
     <ClInclude Include="frontend\emulated_controller.h" />
-    <ClInclude Include="frontend\emulated_devices.h" />
-    <ClInclude Include="frontend\input_converter.h" />
     <ClInclude Include="frontend\input_interpreter.h" />
-    <ClInclude Include="frontend\motion_input.h" />
     <ClInclude Include="hidbus\hidbus_base.h" />
     <ClInclude Include="hidbus\ringcon.h" />
     <ClInclude Include="hidbus\starlink.h" />
@@ -107,12 +103,8 @@
     <ClInclude Include="resource_manager.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="frontend\emulated_console.cpp" />
     <ClCompile Include="frontend\emulated_controller.cpp" />
-    <ClCompile Include="frontend\emulated_devices.cpp" />
-    <ClCompile Include="frontend\input_converter.cpp" />
     <ClCompile Include="frontend\input_interpreter.cpp" />
-    <ClCompile Include="frontend\motion_input.cpp" />
     <ClCompile Include="hidbus\hidbus_base.cpp" />
     <ClCompile Include="hidbus\ringcon.cpp" />
     <ClCompile Include="hidbus\starlink.cpp" />

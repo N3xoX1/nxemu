@@ -5,9 +5,9 @@
 #include <random>
 
 #include "yuzu_common/input.h"
-#include "frontend/input_converter.h"
+#include "input_converter.h"
 
-namespace Core::HID {
+namespace InputModule {
 
 Common::Input::BatteryStatus TransformToBattery(const Common::Input::CallbackStatus& callback) {
     Common::Input::BatteryStatus battery{Common::Input::BatteryStatus::None};
@@ -433,4 +433,4 @@ void SanitizeStick(AnalogStatus& analog_x, AnalogStatus& analog_y,
     }
 }
 
-} // namespace Core::HID
+} // namespace InputModule

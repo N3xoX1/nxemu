@@ -57,10 +57,10 @@ public:
     void InlineTextChanged(const InlineTextHostParameters * text_parameters) const override;
     void ExitKeyboard() const override;
 
-    void Update(IOperatingSystem * os);
+    void Update(ISystemModules * modules);
     // Takes the keyboard and text events while the keyboard is shown. Keys reach the emulated controller as
     // well: one mapped to a controller button works the keyboard through it, as on the console, instead of typing.
-    bool HandleEvent(const SDL_Event & event, IOperatingSystem * os);
+    bool HandleEvent(const SDL_Event & event, ISystemModules * modules);
     bool Visible() const { return m_visible; }
     // The emulated system is going away: forget its keyboard without answering it.
     void Abandon();
@@ -146,7 +146,6 @@ private:
     void Apply(const Command & command);
     void Show(Owner owner);
     void Hide();
-    void ReleaseBackdrop();
 
     void BuildDocument();
     void BuildKeys();
@@ -157,7 +156,6 @@ private:
     void RenderDialog();
     void RenderLayouts();
     void ScrollLayouts(bool slide);
-    void LayoutScreen();
 
     void Press(AppletButton button);
     void PressKey(size_t index);
@@ -248,8 +246,7 @@ private:
     DialogButton m_dialogFocus = DialogButton::Ok;
     std::u16string m_dialogMessage;
     bool m_keysDirty = true;
-    float m_layoutWidth = 0.0f;
-    float m_layoutHeight = 0.0f;
+    AppletScreenFit m_screenFit;
     AppletInput m_input;
     NpadIdType m_legendController = NpadIdType::Invalid;
     NpadStyleIndex m_legendStyle = NpadStyleIndex::None;
@@ -260,7 +257,5 @@ private:
     int m_keyboardPad = -1;
     // Set once the user picks a layout with the globe key; until then the console language chooses it.
     bool m_layoutPicked = false;
-    std::function<std::string()> m_captureBackdrop;
-    std::function<void(const std::string &)> m_releaseBackdrop;
-    std::string m_backdropSource;
+    AppletBackdrop m_backdropImage;
 };

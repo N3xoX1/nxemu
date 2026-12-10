@@ -456,8 +456,10 @@ void NPad::RequestPadStateUpdate(u64 aruid, NpadIdType npad_id) {
 
     auto& pad_entry = controller.npad_pad_state;
     auto& trigger_entry = controller.npad_trigger_state;
-    const auto button_state = controller.device->GetNpadButtons();
-    const auto stick_state = controller.device->GetSticks();
+    // One read of the input module, so the buttons, sticks and triggers are from the same sample
+    const Core::HID::NpadInputState input_state = controller.device->GetNpadInput();
+    const Core::HID::NpadButtonState& button_state = input_state.buttons;
+    const Core::HID::AnalogSticks& stick_state = input_state.sticks;
 
     using btn = Core::HID::NpadButton;
     pad_entry.npad_buttons.raw = btn::None;
@@ -490,7 +492,7 @@ void NPad::RequestPadStateUpdate(u64 aruid, NpadIdType npad_id) {
     }
 
     if (controller_type == NpadStyleIndex::GameCube) {
-        const auto& trigger_state = controller.device->GetTriggers();
+        const Core::HID::NpadGcTriggerState& trigger_state = input_state.triggers;
         trigger_entry.l_analog = trigger_state.left;
         trigger_entry.r_analog = trigger_state.right;
         pad_entry.npad_buttons.zl.Assign(false);

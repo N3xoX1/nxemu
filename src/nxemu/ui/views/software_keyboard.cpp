@@ -43,8 +43,6 @@ bool ProducesText(const SDL_KeyboardEvent & event)
 
 // The firmware draws its keyboard on the console's 1280x720 screen; every length below is in those pixels, which the
 // screen's em is set to. Key positions are relative to the keyboard panel, the lower 400 pixels.
-constexpr float kScreenWidth = 1280.0f;
-constexpr float kScreenHeight = 720.0f;
 
 // Character pages: eleven key columns 96 pixels apart, then a wider one for backspace, return and OK. Each cell is a
 // key cap and half the 4 pixel gap around it.
@@ -168,26 +166,27 @@ bool UsesKeyboard(IParamPackage * param)
 }
 
 // Whether a connected player has a button or stick on the host keyboard.
-bool KeyboardDrivesController(IOperatingSystem & os)
+bool KeyboardDrivesController(ISystemModules & modules)
 {
+    IOperatingSystem & os = modules.OperatingSystem();
     for (NpadIdType id : {NpadIdType::Player1, NpadIdType::Player2, NpadIdType::Player3, NpadIdType::Player4, NpadIdType::Player5, NpadIdType::Player6,
                           NpadIdType::Player7, NpadIdType::Player8, NpadIdType::Handheld})
     {
-        IEmulatedController & pad = os.GetEmulatedController(id);
-        if (!pad.IsConnected())
+        if (!os.GetEmulatedController(id).IsConnected())
         {
             continue;
         }
+        const IInputMapping & pad = AppletMapping(modules, id);
         for (uint32_t index = 0; index < static_cast<uint32_t>(NativeButtonValues::NumButtons); ++index)
         {
-            if (UsesKeyboard(pad.GetButtonParamPtr(index)))
+            if (UsesKeyboard(pad.GetButtonParam(index)))
             {
                 return true;
             }
         }
         for (uint32_t index = 0; index < static_cast<uint32_t>(NativeAnalogValues::NumAnalogs); ++index)
         {
-            if (UsesKeyboard(pad.GetStickParamPtr(index)))
+            if (UsesKeyboard(pad.GetStickParam(index)))
             {
                 return true;
             }
@@ -376,7 +375,7 @@ SoftwareKeyboard::SoftwareKeyboard(Rml::Element * host) :
 SoftwareKeyboard::~SoftwareKeyboard()
 {
     // What holds the background may already be gone; its images go with it.
-    m_releaseBackdrop = nullptr;
+    m_backdropImage.Forget();
     Abandon();
 }
 
@@ -642,18 +641,14 @@ void SoftwareKeyboard::Show(Owner owner)
         m_row = 0;
         m_column = 0;
     }
-    if (owner == Owner::Normal && m_backdropSource.empty() && m_captureBackdrop && m_backdrop != nullptr)
+    if (owner == Owner::Normal)
     {
         // As on the console, the full keyboard covers the game's last picture, blurred and still.
-        m_backdropSource = m_captureBackdrop();
-        if (!m_backdropSource.empty())
-        {
-            m_backdrop->SetAttribute("src", m_backdropSource);
-        }
+        m_backdropImage.Show(m_backdrop);
     }
-    if (m_backdrop != nullptr)
+    else
     {
-        m_backdrop->SetClass("shown", owner == Owner::Normal && !m_backdropSource.empty());
+        m_backdropImage.Hide(m_backdrop);
     }
     m_owner = owner;
     m_visible = true;
@@ -671,26 +666,7 @@ void SoftwareKeyboard::Show(Owner owner)
 
 void SoftwareKeyboard::SetBackdrop(std::function<std::string()> capture, std::function<void(const std::string &)> release)
 {
-    m_captureBackdrop = std::move(capture);
-    m_releaseBackdrop = std::move(release);
-}
-
-void SoftwareKeyboard::ReleaseBackdrop()
-{
-    if (m_backdropSource.empty())
-    {
-        return;
-    }
-    if (m_backdrop != nullptr)
-    {
-        m_backdrop->SetClass("shown", false);
-        m_backdrop->RemoveAttribute("src");
-    }
-    if (m_releaseBackdrop)
-    {
-        m_releaseBackdrop(m_backdropSource);
-    }
-    m_backdropSource.clear();
+    m_backdropImage.SetSource(std::move(capture), std::move(release));
 }
 
 void SoftwareKeyboard::Hide()
@@ -712,7 +688,8 @@ void SoftwareKeyboard::Hide()
     m_controllerKeys.clear();
     m_dropText = false;
     m_hostShift = false;
-    ReleaseBackdrop();
+    m_backdropImage.Release(m_backdrop);
+    m_screenFit.Reset();
     if (m_screen != nullptr)
     {
         m_screen->SetClass("shown", false);
@@ -723,7 +700,7 @@ void SoftwareKeyboard::Hide()
     }
 }
 
-void SoftwareKeyboard::Update(IOperatingSystem * os)
+void SoftwareKeyboard::Update(ISystemModules * modules)
 {
     std::deque<Command> commands;
     {
@@ -738,14 +715,17 @@ void SoftwareKeyboard::Update(IOperatingSystem * os)
     {
         return;
     }
-    if (os == nullptr)
+    if (modules == nullptr)
     {
         // The game was stopped: go at once rather than when its modules are released.
         Abandon();
         return;
     }
-    LayoutScreen();
-    const std::vector<AppletButton> pressed = m_input.Poll(*os);
+    if (m_screen != nullptr)
+    {
+        m_screen->SetClass("shown", m_screenFit.Fit(m_host, m_screen));
+    }
+    const std::vector<AppletButton> pressed = m_input.Poll(*modules);
     if (!m_input.Held(AppletButton::B))
     {
         m_backErased = false;
@@ -772,7 +752,7 @@ void SoftwareKeyboard::BuildDocument()
     }
     m_host->SetInnerRML(
         "<div id=\"osk-screen\">"
-        "<img id=\"osk-backdrop\" />"
+        "<img id=\"osk-backdrop\" class=\"applet-backdrop\" />"
         "<div id=\"osk-top\">"
         "<div id=\"osk-header\" />"
         "<div id=\"osk-sub\" />"
@@ -788,7 +768,7 @@ void SoftwareKeyboard::BuildDocument()
         "<div id=\"osk-layouts\"><div id=\"osk-layouts-title\" /><div id=\"osk-layouts-rule\" />"
         "<div id=\"osk-layout-view\"><div id=\"osk-layout-list\" /><div id=\"osk-layout-scroll\" /></div>"
         "<div id=\"osk-layouts-rule-bottom\" /></div>"
-        "<div id=\"osk-dialog\"><div class=\"osk-dialog-box\"><div id=\"osk-dialog-text\" /><div id=\"osk-dialog-buttons\" /></div></div>"
+        "<div id=\"osk-dialog\"><div class=\"osk-dialog-box\"><div id=\"osk-dialog-text\" class=\"osk-dialog-text\" /><div id=\"osk-dialog-buttons\" class=\"osk-dialog-buttons\" /></div></div>"
         "</div>");
     m_screen = m_host->GetElementById("osk-screen");
     m_top = m_host->GetElementById("osk-top");
@@ -1108,35 +1088,6 @@ void SoftwareKeyboard::BuildKeys()
     m_keysDirty = false;
 }
 
-void SoftwareKeyboard::LayoutScreen()
-{
-    if (m_screen == nullptr || m_host == nullptr)
-    {
-        return;
-    }
-    const Rml::Vector2f area = m_host->GetBox().GetSize(Rml::BoxArea::Border);
-    if (area.x <= 0.0f || area.y <= 0.0f || (area.x == m_layoutWidth && area.y == m_layoutHeight))
-    {
-        return;
-    }
-    m_layoutWidth = area.x;
-    m_layoutHeight = area.y;
-    // The game keeps the console's 16:9 picture inside the area; the keyboard covers that picture.
-    float width = area.x;
-    float height = width * kScreenHeight / kScreenWidth;
-    if (height > area.y)
-    {
-        height = area.y;
-        width = height * kScreenWidth / kScreenHeight;
-    }
-    m_screen->SetProperty(Rml::PropertyId::Left, Rml::Property(std::floor((area.x - width) / 2.0f), Rml::Unit::PX));
-    m_screen->SetProperty(Rml::PropertyId::Top, Rml::Property(std::floor((area.y - height) / 2.0f), Rml::Unit::PX));
-    m_screen->SetProperty(Rml::PropertyId::Width, Rml::Property(std::round(width), Rml::Unit::PX));
-    m_screen->SetProperty(Rml::PropertyId::Height, Rml::Property(std::round(height), Rml::Unit::PX));
-    // One em is one pixel of the console's screen.
-    m_screen->SetProperty(Rml::PropertyId::FontSize, Rml::Property(height / kScreenHeight, Rml::Unit::PX));
-}
-
 void SoftwareKeyboard::Render()
 {
     if (!m_visible || m_screen == nullptr)
@@ -1148,7 +1099,6 @@ void SoftwareKeyboard::Render()
         BuildKeys();
     }
     m_host->SetClass("shown", true);
-    m_screen->SetClass("shown", true);
     m_screen->SetClass("inline", m_owner == Owner::Inline);
     m_screen->SetClass("box", m_config.drawType == SwkbdTextDrawTypeHost::Box && m_owner != Owner::Inline);
     m_screen->SetClass("numpad", m_page == Page::NumberPad);
@@ -1830,16 +1780,16 @@ void SoftwareKeyboard::CloseDialog(DialogButton button)
     }
 }
 
-bool SoftwareKeyboard::HandleEvent(const SDL_Event & event, IOperatingSystem * os)
+bool SoftwareKeyboard::HandleEvent(const SDL_Event & event, ISystemModules * modules)
 {
     if (!m_visible)
     {
         return false;
     }
-    if (m_keyboardPad < 0 && os != nullptr && (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_TEXT_INPUT))
+    if (m_keyboardPad < 0 && modules != nullptr && (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_TEXT_INPUT))
     {
         // Read once per showing and again after the mappings change.
-        m_keyboardPad = KeyboardDrivesController(*os) ? 1 : 0;
+        m_keyboardPad = KeyboardDrivesController(*modules) ? 1 : 0;
         if (m_keyboardPad == 0 && (SDL_GetModState() & SDL_KMOD_CAPS) != 0)
         {
             m_capsLock = true;
@@ -1892,9 +1842,9 @@ bool SoftwareKeyboard::HandleEvent(const SDL_Event & event, IOperatingSystem * o
     const SDL_Scancode scancode = event.key.scancode;
     if (event.type == SDL_EVENT_KEY_UP)
     {
-        if (os != nullptr)
+        if (modules != nullptr)
         {
-            ForwardKeyboardEvent(event.key, *os);
+            ForwardKeyboardEvent(event.key, modules->Input().Host());
         }
         m_controllerKeys.erase(scancode);
         return true;
@@ -1908,11 +1858,11 @@ bool SoftwareKeyboard::HandleEvent(const SDL_Event & event, IOperatingSystem * o
     // Without a keyboard player, a key that types goes to the text while there is a text to type in; keys without
     // text, such as the arrows, drive the controller.
     const bool typing = !navigationOnly && !m_dialogShown && !m_waiting && !m_layoutsShown;
-    if (os != nullptr && !event.key.repeat && !(typing && ProducesText(event.key)))
+    if (modules != nullptr && !event.key.repeat && !(typing && ProducesText(event.key)))
     {
-        const std::array<bool, static_cast<size_t>(AppletButton::Count)> before = m_input.ReadButtons(*os);
-        ForwardKeyboardEvent(event.key, *os);
-        if (m_input.ReadButtons(*os) != before)
+        const std::array<bool, static_cast<size_t>(AppletButton::Count)> before = m_input.ReadButtons(*modules);
+        ForwardKeyboardEvent(event.key, modules->Input().Host());
+        if (m_input.ReadButtons(*modules) != before)
         {
             m_controllerKeys.insert(scancode);
             m_dropText = true;

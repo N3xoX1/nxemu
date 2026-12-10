@@ -5,7 +5,7 @@
 #include <fmt/format.h>
 #include <sstream>
 
-#include "nxemu-os/os_settings.h"
+#include "nxemu-input/input_settings.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs_types.h"
 #include "yuzu_common/fs/path_util.h"
@@ -62,7 +62,7 @@ Tas::Tas(std::string input_engine_) :
         PreSetController(identifier);
     }
     ClearInput();
-    if (!osSettings.tas_enable)
+    if (!inputSettings.tas_enable)
     {
         needs_reset = true;
         return;
@@ -212,7 +212,7 @@ std::tuple<TasState, size_t, std::array<size_t, PLAYER_NUMBER>> Tas::GetStatus()
 
 void Tas::UpdateThread()
 {
-    if (!osSettings.tas_enable)
+    if (!inputSettings.tas_enable)
     {
         if (is_running)
         {
@@ -269,7 +269,7 @@ void Tas::UpdateThread()
     }
     else
     {
-        is_running = osSettings.tas_loop;
+        is_running = inputSettings.tas_loop;
         LoadTasFiles();
         current_command = 0;
         ClearInput();
@@ -361,7 +361,7 @@ void Tas::SetTasAxis(const PadIdentifier & identifier, TasAxis axis, f32 value)
 
 void Tas::StartStop()
 {
-    if (!osSettings.tas_enable)
+    if (!inputSettings.tas_enable)
     {
         return;
     }
@@ -382,7 +382,7 @@ void Tas::Stop()
 
 void Tas::Reset()
 {
-    if (!osSettings.tas_enable)
+    if (!inputSettings.tas_enable)
     {
         return;
     }
@@ -391,7 +391,7 @@ void Tas::Reset()
 
 bool Tas::Record()
 {
-    if (!osSettings.tas_enable)
+    if (!inputSettings.tas_enable)
     {
         return true;
     }

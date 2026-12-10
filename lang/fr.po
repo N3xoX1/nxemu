@@ -596,6 +596,7 @@ msgid "Data erase"
 msgstr "Effacement des données"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/nxemu/ui/views/applet_message.cpp
 msgid "Error"
 msgstr "Erreur"
 
@@ -2024,6 +2025,16 @@ msgstr "Aucun firmware trouvé à cet emplacement"
 #: src/nxemu/ui/views/firmware_dialog.cpp
 msgid "Choose a firmware .zip archive, a firmware .dnsp, a .dxci game card image that carries an update, or a folder of the firmware's .nca files."
 msgstr "Choisissez une archive .zip de firmware, un fichier .dnsp de firmware, une image de carte de jeu .dxci contenant une mise à jour ou un dossier contenant les fichiers .nca du firmware."
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "This firmware is encrypted"
+msgstr "Ce firmware est chiffré"
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "NXEmu installs decrypted firmware only. Decrypt it first, then install it again."
+msgstr "NXEmu n'installe que des firmwares déchiffrés. Déchiffrez-le d'abord, puis installez-le à nouveau."
 
 #: src/nxemu/ui/views/firmware_dialog.cpp
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
@@ -4801,3 +4812,20 @@ msgstr "Un firmware est requis pour créer ou modifier des Miis."
 #: src/nxemu/ui/views/mii_editor.cpp
 msgid "To create or edit Miis, install the console's firmware, then choose Real applet for Mii Edit in the Advanced settings. Continuing leaves your Miis as they are, or adds a random Mii with your profile name when the game asks for a new one."
 msgstr "Pour créer ou modifier des Miis, installez le firmware de la console, puis choisissez Applet réel pour Éditeur de Mii dans les paramètres Avancé. Si vous continuez, vos Miis restent tels quels, ou un Mii aléatoire portant le nom de votre profil est ajouté quand le jeu en demande un nouveau."
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "An error has occurred."
+msgstr "Une erreur est survenue."
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "Error Code: %1"
+msgstr "Code d'erreur : %1"
+
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "Error occurred on %1"
+msgstr "Erreur survenue le %1"
+
+#. TRANSLATORS: strftime format of the date and time an error occurred.
+#: src/nxemu/ui/views/applet_message.cpp
+msgid "%m/%d/%Y %H:%M"
+msgstr "%d/%m/%Y %H:%M"

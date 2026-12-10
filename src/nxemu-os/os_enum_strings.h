@@ -7,9 +7,6 @@
 
 #include "os_types.h"
 
-const char* ControllerTypeToString(ControllerType value);
-ControllerType ControllerTypeFromString(std::string_view str);
-
 const char* AudioEngineToString(AudioCore::Sink::AudioEngine value);
 AudioCore::Sink::AudioEngine AudioEngineFromString(std::string_view str);
 

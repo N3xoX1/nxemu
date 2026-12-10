@@ -3,7 +3,7 @@
 
 package org.nxemu.features.input.model
 
-// Must match NativeButtonValues in nxemu-module-spec/operating_system.h
+// Must match NativeButtonValues in nxemu-module-spec/input.h
 enum class NativeButton(val int: Int) {
     A(0),
     B(1),

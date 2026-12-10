@@ -129,22 +129,10 @@
     <ClInclude Include="resource_manager.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="frontend\emulated_console.h">
-      <Filter>Header Files\frontend</Filter>
-    </ClInclude>
     <ClInclude Include="frontend\emulated_controller.h">
       <Filter>Header Files\frontend</Filter>
     </ClInclude>
-    <ClInclude Include="frontend\emulated_devices.h">
-      <Filter>Header Files\frontend</Filter>
-    </ClInclude>
-    <ClInclude Include="frontend\input_converter.h">
-      <Filter>Header Files\frontend</Filter>
-    </ClInclude>
     <ClInclude Include="frontend\input_interpreter.h">
-      <Filter>Header Files\frontend</Filter>
-    </ClInclude>
-    <ClInclude Include="frontend\motion_input.h">
       <Filter>Header Files\frontend</Filter>
     </ClInclude>
     <ClInclude Include="hidbus\hidbus_base.h">
@@ -344,22 +332,10 @@
     <ClCompile Include="resource_manager.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="frontend\emulated_console.cpp">
-      <Filter>Source Files\frontend</Filter>
-    </ClCompile>
     <ClCompile Include="frontend\emulated_controller.cpp">
       <Filter>Source Files\frontend</Filter>
     </ClCompile>
-    <ClCompile Include="frontend\emulated_devices.cpp">
-      <Filter>Source Files\frontend</Filter>
-    </ClCompile>
-    <ClCompile Include="frontend\input_converter.cpp">
-      <Filter>Source Files\frontend</Filter>
-    </ClCompile>
     <ClCompile Include="frontend\input_interpreter.cpp">
-      <Filter>Source Files\frontend</Filter>
-    </ClCompile>
-    <ClCompile Include="frontend\motion_input.cpp">
       <Filter>Source Files\frontend</Filter>
     </ClCompile>
     <ClCompile Include="hidbus\hidbus_base.cpp">

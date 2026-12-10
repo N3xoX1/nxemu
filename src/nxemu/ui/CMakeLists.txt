@@ -86,6 +86,8 @@ add_library(nxemu_ui STATIC
     views/applet_input.h
     views/mii_editor.cpp
     views/mii_editor.h
+    views/applet_message.cpp
+    views/applet_message.h
     views/software_keyboard.cpp
     views/software_keyboard.h
     views/performance_overlay.cpp
