@@ -35,7 +35,6 @@
 #include "core/perf_stats.h"
 #include "core/reporter.h"
 #include "yuzu_hid_core/hid_core.h"
-#include "yuzu_input_common/main.h"
 #include "network/network.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>
@@ -52,13 +51,12 @@ namespace Core {
 struct System::Impl {
     explicit Impl(System & system_, ISystemModules & modules_) : 
         kernel{system_},
-        hid_core{},
+        hid_core{modules_.Input()},
         cpu_manager{system_},
         room_network{},
         applet_manager{system_},
         frontend_applets{system_},
         modules(modules_),
-        input_subsystem{std::make_shared<InputCommon::InputSubsystem>()},
         reporter{system_}
     {
         device_memory = std::make_unique<Core::DeviceMemory>();
@@ -67,11 +65,6 @@ struct System::Impl {
     ~Impl()
     {
         cheat_engine.reset();
-        hid_core.UnloadInputDevices();
-        if (input_initialized)
-        {
-            input_subsystem->Shutdown();
-        }
     }
 
     void Initialize(System& system)
@@ -80,12 +73,6 @@ struct System::Impl {
 
         // These objects outlive individual games and runtime setting changes.
         frontend_applets.SetDefaultAppletsIfMissing();
-    }
-
-    void InitializeInput()
-    {
-        input_subsystem->Initialize();
-        input_initialized = true;
     }
 
     void ConfigureRuntime(System& system)
@@ -303,8 +290,6 @@ struct System::Impl {
     std::unique_ptr<AudioCore::AudioCore> audio_core;
     Core::HID::HIDCore hid_core;
     Network::RoomNetwork room_network;
-    std::shared_ptr<InputCommon::InputSubsystem> input_subsystem;
-    bool input_initialized{};
 
     CpuManager cpu_manager;
     std::atomic_bool is_powered_on{};
@@ -399,11 +384,6 @@ void System::InitializeKernel(uint64_t titleID, bool is_64_bit)
 
 void System::Initialize() {
     impl->Initialize(*this);
-}
-
-void System::InitializeInput()
-{
-    impl->InitializeInput();
 }
 
 void System::Run()
@@ -639,11 +619,6 @@ const Core::SpeedLimiter & System::SpeedLimiter() const
 Core::FrameStep & System::FrameStep()
 {
     return impl->frame_step;
-}
-
-std::shared_ptr<InputCommon::InputSubsystem> & System::InputSubsystem() const
-{
-    return impl->input_subsystem;
 }
 
 u64 System::GetApplicationProcessProgramID() const {

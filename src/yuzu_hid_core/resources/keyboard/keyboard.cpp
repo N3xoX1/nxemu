@@ -3,11 +3,11 @@
 
 #include "core/core_timing.h"
 #include "nxemu-os/os_settings.h"
-#include "yuzu_hid_core/frontend/emulated_devices.h"
 #include "yuzu_hid_core/hid_core.h"
 #include "yuzu_hid_core/resources/applet_resource.h"
 #include "yuzu_hid_core/resources/shared_memory_format.h"
 #include "yuzu_hid_core/resources/keyboard/keyboard.h"
+#include <cstring>
 
 namespace Service::HID
 {
@@ -15,7 +15,6 @@ namespace Service::HID
 Keyboard::Keyboard(Core::HID::HIDCore & hid_core_) :
     ControllerBase{hid_core_}
 {
-    emulated_devices = hid_core.GetEmulatedDevices();
 }
 
 Keyboard::~Keyboard() = default;
@@ -53,11 +52,12 @@ void Keyboard::OnUpdate(const Core::Timing::CoreTiming & core_timing)
 
     if (osSettings.keyboard_enabled)
     {
-        const auto & keyboard_state = emulated_devices->GetKeyboard();
-        const auto & keyboard_modifier_state = emulated_devices->GetKeyboardModifier();
+        InputKeyboardState keyboard_state{};
+        hid_core.Input().GetKeyboardState(keyboard_state);
 
-        next_state.key = keyboard_state;
-        next_state.modifier = keyboard_modifier_state;
+        static_assert(sizeof(next_state.key.key) == sizeof(keyboard_state.keys));
+        std::memcpy(next_state.key.key.data(), keyboard_state.keys, sizeof(keyboard_state.keys));
+        next_state.modifier.raw = keyboard_state.modifiers;
         next_state.attribute.is_connected.Assign(1);
     }
     else

@@ -19,6 +19,7 @@
 #include <nxemu-module-spec/cpu.h>
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/video.h>
+#include <nxemu-input/input_settings_identifiers.h>
 #include <nxemu-os/os_settings_identifiers.h>
 #include <nxemu-os/os_types.h>
 #include <nxemu-video/video_settings_identifiers.h>
@@ -82,8 +83,8 @@ constexpr Toggle kToggles[] = {
     {"multicore", NXOsSetting::SystemUseMultiCore, Store::Module, false},
     {"cpu-hle", NXOsSetting::SystemCpuHleSynchronization, Store::Module, false},
     {"native-zstd", NXOsSetting::SystemNativeZstd, Store::Module, false},
-    {"vibration", NXOsSetting::SystemVibrationEnabled, Store::Module, true},
-    {"accurate-vibration", NXOsSetting::SystemEnableAccurateVibrations, Store::Module, true},
+    {"vibration", NXInputSetting::SystemVibrationEnabled, Store::Module, true},
+    {"accurate-vibration", NXInputSetting::SystemEnableAccurateVibrations, Store::Module, true},
     {"direct-keyboard", NXOsSetting::SystemKeyboardEnabled, Store::Module, true},
     {"airplane-mode", NXOsSetting::AirplaneMode, Store::Module, true},
     {"start-fullscreen", NXUISetting::StartGamesInFullscreen, Store::Interface, true},

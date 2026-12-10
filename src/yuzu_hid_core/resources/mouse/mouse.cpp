@@ -4,7 +4,6 @@
 #include "nxemu-os/os_settings.h"
 #include "core/core_timing.h"
 #include "yuzu_hid_core/resources/mouse/mouse.h"
-#include "yuzu_hid_core/frontend/emulated_devices.h"
 #include "yuzu_hid_core/hid_core.h"
 #include "yuzu_hid_core/resources/applet_resource.h"
 #include "yuzu_hid_core/resources/shared_memory_format.h"
@@ -15,7 +14,6 @@ namespace Service::HID
 Mouse::Mouse(Core::HID::HIDCore & hid_core_) :
     ControllerBase{hid_core_}
 {
-    emulated_devices = hid_core.GetEmulatedDevices();
 }
 
 Mouse::~Mouse() = default;

@@ -60,7 +60,7 @@ bool Is(const IParamPackage & params, const char * key, const char * value)
 }
 } // namespace
 
-std::string InputText::Binding(const IOperatingSystem & os, const IParamPackage & params)
+std::string InputText::Binding(const IInputConfig & input, const IParamPackage & params)
 {
     if (!params.Has("engine"))
     {
@@ -75,7 +75,7 @@ std::string InputText::Binding(const IOperatingSystem & os, const IParamPackage 
         const std::string key = VirtualKeyName(params.GetInt("code", 0));
         return key.empty() ? std::string() : text + key;
     }
-    const ButtonNames name = os.GetButtonName(params);
+    const ButtonNames name = input.GetButtonName(params);
     if (name == ButtonNames::Invalid)
     {
         return Tr("Invalid");
@@ -109,7 +109,7 @@ std::string InputText::Binding(const IOperatingSystem & os, const IParamPackage 
     return Tr("Unknown");
 }
 
-std::string InputText::StickDirection(const IOperatingSystem & os, const IParamPackage & stick, const char * direction)
+std::string InputText::StickDirection(const IInputConfig & input, const IParamPackage & stick, const char * direction)
 {
     if (!stick.Has("engine"))
     {
@@ -117,7 +117,7 @@ std::string InputText::StickDirection(const IOperatingSystem & os, const IParamP
     }
     if (Is(stick, "engine", "analog_from_button"))
     {
-        return Binding(os, InputParams(stick.GetString(direction, "")));
+        return Binding(input, InputParams(stick.GetString(direction, "")));
     }
     if (!stick.Has("axis_x") || !stick.Has("axis_y"))
     {

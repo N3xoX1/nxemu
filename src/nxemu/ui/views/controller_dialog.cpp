@@ -11,7 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <nxemu-core/settings/settings.h>
-#include <nxemu-os/os_settings_identifiers.h>
+#include <nxemu-input/input_settings_identifiers.h>
 #include <nxemu/settings/ui_settings.h>
 #include <nxemu/ui/emulation/emulator_session.h>
 #include <nxemu/ui/host/sdl_input.h>
@@ -161,9 +161,9 @@ constexpr StickOption kStickOptions[] = {{"deadzone", "deadzone", 0.15f}, {"rang
 const char * VibrationEnabledSetting(int player)
 {
     static const char * const ids[] = {
-        NXOsSetting::Player0VibrationEnabled, NXOsSetting::Player1VibrationEnabled, NXOsSetting::Player2VibrationEnabled,
-        NXOsSetting::Player3VibrationEnabled, NXOsSetting::Player4VibrationEnabled, NXOsSetting::Player5VibrationEnabled,
-        NXOsSetting::Player6VibrationEnabled, NXOsSetting::Player7VibrationEnabled,
+        NXInputSetting::Player0VibrationEnabled, NXInputSetting::Player1VibrationEnabled, NXInputSetting::Player2VibrationEnabled,
+        NXInputSetting::Player3VibrationEnabled, NXInputSetting::Player4VibrationEnabled, NXInputSetting::Player5VibrationEnabled,
+        NXInputSetting::Player6VibrationEnabled, NXInputSetting::Player7VibrationEnabled,
     };
     return ids[player];
 }
@@ -171,9 +171,9 @@ const char * VibrationEnabledSetting(int player)
 const char * VibrationStrengthSetting(int player)
 {
     static const char * const ids[] = {
-        NXOsSetting::Player0VibrationStrength, NXOsSetting::Player1VibrationStrength, NXOsSetting::Player2VibrationStrength,
-        NXOsSetting::Player3VibrationStrength, NXOsSetting::Player4VibrationStrength, NXOsSetting::Player5VibrationStrength,
-        NXOsSetting::Player6VibrationStrength, NXOsSetting::Player7VibrationStrength,
+        NXInputSetting::Player0VibrationStrength, NXInputSetting::Player1VibrationStrength, NXInputSetting::Player2VibrationStrength,
+        NXInputSetting::Player3VibrationStrength, NXInputSetting::Player4VibrationStrength, NXInputSetting::Player5VibrationStrength,
+        NXInputSetting::Player6VibrationStrength, NXInputSetting::Player7VibrationStrength,
     };
     return ids[player];
 }
@@ -280,7 +280,7 @@ void ControllerDialog::HandleKey(const SDL_KeyboardEvent & event)
 {
     if (IsVisible() && event.key != SDLK_ESCAPE)
     {
-        ForwardKeyboardEvent(event, Os());
+        ForwardKeyboardEvent(event, m_session.Modules().Input().Host());
     }
 }
 
@@ -299,9 +299,19 @@ IOperatingSystem & ControllerDialog::Os() const
     return m_session.Modules().OperatingSystem();
 }
 
+IInputConfig & ControllerDialog::Config() const
+{
+    return m_session.Modules().Input().Config();
+}
+
 IEmulatedController & ControllerDialog::Pad(int player) const
 {
     return Os().GetEmulatedController(player == 0 && m_handheld ? NpadIdType::Handheld : kPlayerIds[player]);
+}
+
+IInputMapping & ControllerDialog::Mapping(int player) const
+{
+    return Config().Mapping(player == 0 && m_handheld ? INPUT_PLAYER_HANDHELD : static_cast<uint32_t>(player));
 }
 
 NpadStyleIndex ControllerDialog::Type(int player) const
@@ -312,25 +322,27 @@ NpadStyleIndex ControllerDialog::Type(int player) const
 void ControllerDialog::SetType(int player, NpadStyleIndex type)
 {
     IEmulatedController & from = Pad(player);
+    IInputMapping & fromMapping = Mapping(player);
     const bool connected = from.IsConnected();
     from.Disconnect();
     if (player == 0)
     {
         m_handheld = type == NpadStyleIndex::Handheld;
         IEmulatedController & to = Pad(player);
-        if (&to != &from)
+        IInputMapping & toMapping = Mapping(player);
+        if (&toMapping != &fromMapping)
         {
             for (uint32_t i = 0; i < kButtonCount; ++i)
             {
-                to.SetButtonParam(i, InputParams::Take(from.GetButtonParamPtr(i)));
+                toMapping.SetButtonParam(i, InputParams::Take(fromMapping.GetButtonParam(i)));
             }
             for (uint32_t i = 0; i < kStickCount; ++i)
             {
-                to.SetStickParam(i, InputParams::Take(from.GetStickParamPtr(i)));
+                toMapping.SetStickParam(i, InputParams::Take(fromMapping.GetStickParam(i)));
             }
             for (uint32_t i = 0; i < kMotionCount; ++i)
             {
-                to.SetMotionParam(i, InputParams::Take(from.GetMotionParamPtr(i)));
+                toMapping.SetMotionParam(i, InputParams::Take(fromMapping.GetMotionParam(i)));
             }
         }
         Os().GetEmulatedController(NpadIdType::Player1).SetNpadStyleIndex(type);
@@ -370,6 +382,7 @@ void ControllerDialog::Finish(bool save)
         ApplyChanges();
     }
     StopListening();
+    // Each pad stores its type, connected state and mapping in the input settings
     IOperatingSystem & os = Os();
     std::vector<IEmulatedController *> pads = {&os.GetEmulatedController(NpadIdType::Handheld)};
     for (const NpadIdType id : kPlayerIds)
@@ -588,7 +601,7 @@ void ControllerDialog::ReadDevices()
 {
     m_devices.clear();
     m_devicesRead = SDL_GetTicks();
-    IParamPackageList * devices = Os().GetInputDevices();
+    IParamPackageList * devices = Config().GetInputDevices();
     if (devices == nullptr)
     {
         return;
@@ -661,7 +674,7 @@ int ControllerDialog::SelectedDevice(int player) const
 
 int ControllerDialog::MappedDevice(int player) const
 {
-    IParamPackageList * mapped = Pad(player).GetMappedDevicesPtr();
+    IParamPackageList * mapped = Mapping(player).GetMappedDevices();
     if (mapped == nullptr)
     {
         return 0;
@@ -733,8 +746,8 @@ void ControllerDialog::ApplyDevice(int player, int device)
     }
     else
     {
-        IOperatingSystem & os = Os();
-        if (IButtonMappingList * list = os.GetButtonMappingForDevice(source))
+        IInputConfig & input = Config();
+        if (IButtonMappingList * list = input.GetButtonMappingForDevice(source))
         {
             for (uint32_t i = 0, count = list->GetCount(); i < count; ++i)
             {
@@ -745,7 +758,7 @@ void ControllerDialog::ApplyDevice(int player, int device)
             }
             list->Release();
         }
-        if (IButtonMappingList * list = os.GetAnalogMappingForDevice(source))
+        if (IButtonMappingList * list = input.GetAnalogMappingForDevice(source))
         {
             for (uint32_t i = 0, count = list->GetCount(); i < count; ++i)
             {
@@ -756,7 +769,7 @@ void ControllerDialog::ApplyDevice(int player, int device)
             }
             list->Release();
         }
-        if (IButtonMappingList * list = os.GetMotionMappingForDevice(source))
+        if (IButtonMappingList * list = input.GetMotionMappingForDevice(source))
         {
             for (uint32_t i = 0, count = list->GetCount(); i < count; ++i)
             {
@@ -768,7 +781,7 @@ void ControllerDialog::ApplyDevice(int player, int device)
             list->Release();
         }
     }
-    IEmulatedController & pad = Pad(player);
+    IInputMapping & pad = Mapping(player);
     for (uint32_t i = 0; i < kButtonCount; ++i)
     {
         pad.SetButtonParam(i, buttons[i]);
@@ -872,8 +885,8 @@ void ControllerDialog::ShowSticks()
 {
     for (uint32_t stick = 0; stick < kStickCount; ++stick)
     {
-        const InputParams params = InputParams::Take(Pad(m_player).GetStickParamPtr(stick));
-        const bool analog = !params.Unset() && Os().IsController(params);
+        const InputParams params = InputParams::Take(Mapping(m_player).GetStickParam(stick));
+        const bool analog = !params.Unset() && Config().IsController(params);
         const bool keys = params.Get("engine") == "analog_from_button";
         const std::string prefix = "stick-" + std::to_string(stick) + "-";
         for (const StickOption & option : kStickOptions)
@@ -978,7 +991,7 @@ void ControllerDialog::ShowPicture()
 
 void ControllerDialog::ShowState()
 {
-    IEmulatedController & pad = Pad(m_player);
+    const IInputMapping & pad = Mapping(m_player);
     button_status_t buttons[kButtonCount]{};
     pad.GetButtonsStatus(buttons, kButtonCount);
     const SticksValues sticks = pad.GetSticksValues();
@@ -1124,12 +1137,12 @@ void ControllerDialog::ApplyChange(const std::string & id)
                 {
                     continue;
                 }
-                InputParams params = InputParams::Take(Pad(m_player).GetStickParamPtr(stick));
+                InputParams params = InputParams::Take(Mapping(m_player).GetStickParam(stick));
                 const int percent = RangeValue(element, 0);
                 if (!params.Unset() && percent != Percent(params.GetFloat(option.param, option.fallback)))
                 {
                     params.SetFloat(option.param, static_cast<float>(percent) / 100.0f);
-                    Pad(m_player).SetStickParam(stick, params);
+                    Mapping(m_player).SetStickParam(stick, params);
                     m_changed = true;
                     ShowSticks();
                 }
@@ -1143,9 +1156,9 @@ InputParams ControllerDialog::SlotParams(int slot) const
     const Slot & info = kSlots[slot];
     switch (info.kind)
     {
-    case SlotKind::Button: return InputParams::Take(Pad(m_player).GetButtonParamPtr(info.index));
-    case SlotKind::Motion: return InputParams::Take(Pad(m_player).GetMotionParamPtr(info.index));
-    default: return InputParams::Take(Pad(m_player).GetStickParamPtr(info.index));
+    case SlotKind::Button: return InputParams::Take(Mapping(m_player).GetButtonParam(info.index));
+    case SlotKind::Motion: return InputParams::Take(Mapping(m_player).GetMotionParam(info.index));
+    default: return InputParams::Take(Mapping(m_player).GetStickParam(info.index));
     }
 }
 
@@ -1155,16 +1168,16 @@ std::string ControllerDialog::SlotText(int slot) const
     const InputParams params = SlotParams(slot);
     switch (info.kind)
     {
-    case SlotKind::StickDirection: return InputText::StickDirection(Os(), params, info.direction);
-    case SlotKind::StickModifier: return InputText::Binding(Os(), InputParams(params.Get("modifier")));
-    default: return InputText::Binding(Os(), params);
+    case SlotKind::StickDirection: return InputText::StickDirection(Config(), params, info.direction);
+    case SlotKind::StickModifier: return InputText::Binding(Config(), InputParams(params.Get("modifier")));
+    default: return InputText::Binding(Config(), params);
     }
 }
 
 void ControllerDialog::Bind(int slot, const InputParams & input)
 {
     const Slot & info = kSlots[slot];
-    IEmulatedController & pad = Pad(m_player);
+    IInputMapping & pad = Mapping(m_player);
     if (info.kind == SlotKind::Button)
     {
         pad.SetButtonParam(info.index, input);
@@ -1237,7 +1250,7 @@ void ControllerDialog::StopListening()
     }
     if (m_listenBegun)
     {
-        Os().StopMapping();
+        Config().StopMapping();
     }
     m_listenSlot = -1;
     m_listenBegun = false;
@@ -1254,7 +1267,7 @@ void ControllerDialog::PollListening()
     {
         return;
     }
-    IOperatingSystem & os = Os();
+    IInputConfig & config = Config();
     const uint64_t now = SDL_GetTicks();
     const Slot & info = kSlots[m_listenSlot];
     if (!m_listenBegun)
@@ -1263,13 +1276,13 @@ void ControllerDialog::PollListening()
         {
             return;
         }
-        os.BeginMapping(info.kind == SlotKind::StickDirection ? PollingInputType::Stick : info.kind == SlotKind::Motion ? PollingInputType::Motion : PollingInputType::Button);
+        config.BeginMapping(info.kind == SlotKind::StickDirection ? PollingInputType::Stick : info.kind == SlotKind::Motion ? PollingInputType::Motion : PollingInputType::Button);
         m_listenBegun = true;
         m_listenUntil = now + kListenMs;
     }
     for (int i = 0; i < kMaxInputsPerFrame; ++i)
     {
-        const InputParams input = InputParams::Take(os.GetNextInput());
+        const InputParams input = InputParams::Take(config.GetNextInput());
         if (input.Unset())
         {
             break;
@@ -1280,7 +1293,7 @@ void ControllerDialog::PollListening()
         }
         const int slot = m_listenSlot;
         const bool sequence = m_listenSequence;
-        os.StopMapping();
+        config.StopMapping();
         m_listenSlot = -1;
         m_listenBegun = false;
         Bind(slot, input);

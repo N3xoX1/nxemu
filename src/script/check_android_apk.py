@@ -5,7 +5,7 @@ import struct
 import zipfile
 from pathlib import Path
 
-EXPECTED = {f"libnxemu-{name}.so" for name in ("android", "cpu", "loader", "os", "video")}
+EXPECTED = {f"libnxemu-{name}.so" for name in ("android", "cpu", "input", "loader", "os", "video")}
 EXPECTED_ASSETS = {"assets/game_defaults.json"}
 SYSTEM = {
     "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so",

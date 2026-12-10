@@ -29,6 +29,7 @@ enum
     MODULE_VIDEO_SPECS_VERSION = 0x0136,
     MODULE_CPU_SPECS_VERSION = 0x0126,
     MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0133,
+    MODULE_INPUT_SPECS_VERSION = 0x0100,
 };
 
 enum MODULE_TYPE : uint16_t
@@ -37,6 +38,7 @@ enum MODULE_TYPE : uint16_t
     MODULE_TYPE_VIDEO = 2,
     MODULE_TYPE_CPU = 3,
     MODULE_TYPE_OPERATING_SYSTEM = 4,
+    MODULE_TYPE_INPUT = 5,
 };
 
 enum class NotificationResponse : uint32_t
@@ -259,6 +261,7 @@ nxinterface IOperatingSystem;
 nxinterface IVideo;
 nxinterface ICpu;
 nxinterface ISystemloader;
+nxinterface IInput;
 
 enum class ProgramAddressSpaceType : uint8_t
 {
@@ -330,6 +333,7 @@ nxinterface ISystemModules
     virtual IOperatingSystem & OperatingSystem() = 0;
     virtual IVideo & Video() = 0;
     virtual ICpu & Cpu() = 0;
+    virtual IInput & Input() = 0;
 };
 
 enum class ApplicationLaunchType : uint32_t

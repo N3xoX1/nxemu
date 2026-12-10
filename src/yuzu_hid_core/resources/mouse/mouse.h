@@ -8,7 +8,6 @@
 
 namespace Core::HID {
 class HIDCore;
-class EmulatedDevices;
 } // namespace Core::HID
 
 namespace Service::HID {
@@ -29,6 +28,5 @@ public:
 private:
     Core::HID::MouseState next_state{};
     Core::HID::AnalogStickState last_mouse_wheel_state{};
-    Core::HID::EmulatedDevices* emulated_devices = nullptr;
 };
 } // namespace Service::HID

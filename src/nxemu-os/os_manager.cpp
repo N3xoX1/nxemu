@@ -23,10 +23,6 @@
 #include "yuzu_common/string_util.h"
 #include "yuzu_hid_core/frontend/emulated_controller.h"
 #include "yuzu_hid_core/hid_core.h"
-#include "yuzu_input_common/drivers/android.h"
-#include "yuzu_input_common/drivers/keyboard.h"
-#include "yuzu_input_common/drivers/virtual_gamepad.h"
-#include "yuzu_input_common/main.h"
 #ifdef ANDROID
 #include <jni.h>
 #endif
@@ -38,76 +34,6 @@
 namespace
 {
     constexpr char ACC_SAVE_AVATORS_BASE_PATH[] = "system/save/8000000000000010/su/avators";
-
-    class IButtonMappingListImpl : public IButtonMappingList
-    {
-    public:
-        explicit IButtonMappingListImpl(const std::unordered_map<NativeAnalogValues, Common::ParamPackage>& mappings)
-        {
-            m_indices.reserve(mappings.size());
-            m_params.reserve(mappings.size());
-
-            for (const auto& [index, param] : mappings)
-            {
-                m_indices.push_back(static_cast<uint32_t>(index));
-                m_params.emplace_back(new IParamPackageImpl(param));
-            }
-        }
-        explicit IButtonMappingListImpl(const std::unordered_map<NativeButtonValues, Common::ParamPackage>& mappings)
-        {
-            m_indices.reserve(mappings.size());
-            m_params.reserve(mappings.size());
-
-            for (const auto& [index, param] : mappings)
-            {
-                m_indices.push_back(static_cast<uint32_t>(index));
-                m_params.emplace_back(new IParamPackageImpl(param));
-            }
-        }
-        explicit IButtonMappingListImpl(const std::unordered_map<NativeMotionValues, Common::ParamPackage>& mappings)
-        {
-            m_indices.reserve(mappings.size());
-            m_params.reserve(mappings.size());
-
-            for (const auto& [index, param] : mappings)
-            {
-                m_indices.push_back(static_cast<uint32_t>(index));
-                m_params.emplace_back(new IParamPackageImpl(param));
-            }
-        }
-
-        ~IButtonMappingListImpl()
-        {
-            for (IParamPackageImpl* item : m_params)
-            {
-                item->Release();
-            }
-        }
-
-        uint32_t GetCount() const override
-        {
-            return static_cast<uint32_t>(m_indices.size());
-        }
-
-        uint32_t GetIndex(uint32_t position) const override
-        {
-            return m_indices[position];
-        }
-
-        IParamPackage& GetParamPackage(uint32_t position) const override
-        {
-            return *m_params[position];
-        }
-
-        void Release() override
-        {
-            delete this;
-        }
-
-    private:
-        std::vector<uint32_t> m_indices;
-        std::vector<IParamPackageImpl*> m_params;
-    };
 
     bool FillHostProfileInfo(const Service::Account::ProfileManager & manager, std::size_t index, HostProfileInfo * out_profile)
     {
@@ -286,15 +212,17 @@ void OSManager::NotifyApplicationBackgroundedBeforeShutdown()
 
 bool OSManager::Initialize(void)
 {
+    // The operating system reads the controllers through the input interface, it has to be the version it was built against
+    const uint16_t inputVersion = m_modules.Input().Version();
+    if (inputVersion != MODULE_INPUT_SPECS_VERSION)
+    {
+        LOG_ERROR(Core, "Input module version 0x{:04X} is not supported, expected 0x{:04X}", inputVersion, MODULE_INPUT_SPECS_VERSION);
+        return false;
+    }
     g_settings->RegisterCallback(NXOsSetting::GameDockedMode, DockedModeChanged, this);
     m_coreSystem.Initialize();
+    m_coreSystem.HIDCore().ApplyPlayerSettings();
     return true;
-}
-
-void OSManager::InitializeInput(void)
-{
-    m_coreSystem.InitializeInput();
-    m_coreSystem.HIDCore().ReloadInputDevices();
 }
 
 void OSManager::ShutDown()
@@ -504,30 +432,6 @@ IDeviceMemory & OSManager::DeviceMemory(void)
     return m_coreSystem.DeviceMemory();
 }
 
-void OSManager::KeyboardKeyPress(int modifier, int keyIndex, int keyCode)
-{
-    std::shared_ptr<InputCommon::InputSubsystem> & input_subsystem = m_coreSystem.InputSubsystem();
-    input_subsystem->GetKeyboard()->SetKeyboardModifiers(modifier);
-    input_subsystem->GetKeyboard()->PressKeyboardKey(keyIndex);
-    if (keyCode != 0)
-    {
-        input_subsystem->GetKeyboard()->PressKey(keyCode);
-    }
-    input_subsystem->PumpEvents();
-}
-
-void OSManager::KeyboardKeyRelease(int modifier, int keyIndex, int keyCode)
-{
-    std::shared_ptr<InputCommon::InputSubsystem> & input_subsystem = m_coreSystem.InputSubsystem();
-    input_subsystem->GetKeyboard()->SetKeyboardModifiers(modifier);
-    input_subsystem->GetKeyboard()->ReleaseKeyboardKey(keyIndex);
-    if (keyCode != 0)
-    {
-        input_subsystem->GetKeyboard()->ReleaseKey(keyCode);
-    }
-    input_subsystem->PumpEvents();
-}
-
 void OSManager::GatherGPUDirtyMemory(ICacheInvalidator * invalidator)
 {
     m_coreSystem.GatherGPUDirtyMemory(invalidator);
@@ -592,122 +496,14 @@ void OSManager::RegisterHostThread()
     m_coreSystem.RegisterHostThread();
 }
 
-IParamPackageList * OSManager::GetInputDevices() const
-{
-    return new IParamPackageListImpl(m_coreSystem.InputSubsystem()->GetInputDevices());
-}
-
 IEmulatedController & OSManager::GetEmulatedController(NpadIdType index)
 {
     return *m_coreSystem.HIDCore().GetEmulatedController(index);
 }
 
-void OSManager::AndroidRegisterController(void * j_input_device)
-{
-#ifdef ANDROID
-    if (j_input_device == nullptr)
-    {
-        return;
-    }
-    InputCommon::Android * android = m_coreSystem.InputSubsystem()->GetAndroid();
-    if (android != nullptr)
-    {
-        android->RegisterController((jobject)j_input_device);
-    }
-#else
-    (void)j_input_device;
-#endif
-}
-
-void OSManager::SetButtonState(const char * guid, int32_t port, int32_t button_id, bool pressed)
-{
-#ifdef ANDROID
-    InputCommon::Android * android = m_coreSystem.InputSubsystem()->GetAndroid();
-    if (android != nullptr && guid != nullptr)
-    {
-        android->SetButtonState(guid, static_cast<size_t>(port), button_id, pressed);
-    }
-#else
-    (void)guid;
-    (void)port;
-    (void)button_id;
-    (void)pressed;
-#endif
-}
-
-void OSManager::SetAxisPosition(const char * guid, int32_t port, int32_t axis_id, float value)
-{
-#ifdef ANDROID
-    InputCommon::Android * android = m_coreSystem.InputSubsystem()->GetAndroid();
-    if (android != nullptr && guid != nullptr)
-    {
-        android->SetAxisPosition(guid, static_cast<size_t>(port), axis_id, value);
-    }
-#else
-    (void)guid;
-    (void)port;
-    (void)axis_id;
-    (void)value;
-#endif
-}
-
-ButtonNames OSManager::GetButtonName(const IParamPackage& param) const
-{
-    std::shared_ptr<InputCommon::InputSubsystem> & input_subsystem = m_coreSystem.InputSubsystem();
-    return input_subsystem->GetButtonName(param);
-}
-
-bool OSManager::IsController(const IParamPackage & params) const
-{
-    std::shared_ptr<InputCommon::InputSubsystem>& input_subsystem = m_coreSystem.InputSubsystem();
-    return input_subsystem->IsController(params);
-}
-
 NpadStyleSet OSManager::GetSupportedStyleTag() const
 {
     return m_coreSystem.HIDCore().GetSupportedStyleTag().raw;
-}
-
-IButtonMappingList * OSManager::GetButtonMappingForDevice(const IParamPackage & param) const
-{
-    std::shared_ptr<InputCommon::InputSubsystem> & input_subsystem = m_coreSystem.InputSubsystem();
-    return new IButtonMappingListImpl(input_subsystem->GetButtonMappingForDevice(param));
-}
-
-IButtonMappingList * OSManager::GetAnalogMappingForDevice(const IParamPackage & param) const
-{
-    std::shared_ptr<InputCommon::InputSubsystem> & input_subsystem = m_coreSystem.InputSubsystem();
-    return new IButtonMappingListImpl(input_subsystem->GetAnalogMappingForDevice(param));
-}
-
-IButtonMappingList * OSManager::GetMotionMappingForDevice(const IParamPackage & param) const
-{
-    std::shared_ptr<InputCommon::InputSubsystem>& input_subsystem = m_coreSystem.InputSubsystem();
-    return new IButtonMappingListImpl(input_subsystem->GetMotionMappingForDevice(param));
-}
-
-void OSManager::BeginMapping(PollingInputType type)
-{
-    std::shared_ptr<InputCommon::InputSubsystem> & input_subsystem = m_coreSystem.InputSubsystem();
-    input_subsystem->BeginMapping(type);
-}
-
-void OSManager::StopMapping()
-{
-    std::shared_ptr<InputCommon::InputSubsystem> & input_subsystem = m_coreSystem.InputSubsystem();
-    input_subsystem->StopMapping();
-}
-
-IParamPackage * OSManager::GetNextInput() const
-{
-    std::shared_ptr<InputCommon::InputSubsystem> & input_subsystem = m_coreSystem.InputSubsystem();
-    return new IParamPackageImpl(input_subsystem->GetNextInput());
-}
-
-void OSManager::PumpInputEvents() const
-{
-    std::shared_ptr<InputCommon::InputSubsystem>& input_subsystem = m_coreSystem.InputSubsystem();
-    input_subsystem->PumpEvents();
 }
 
 PerfStatsResults OSManager::GetAndResetPerfStats()
@@ -765,26 +561,6 @@ void OSManager::SetFrontendApplets(ICabinetApplet * cabinet, IControllerApplet *
     applets.software_keyboard = software_keyboard;
     applets.web_browser = web_browser;
     m_coreSystem.SetFrontendAppletSet(std::move(applets));
-}
-
-void OSManager::SetPlayerButtonState(uint32_t player_index, uint32_t button_ordinal, bool pressed)
-{
-    InputCommon::VirtualGamepad* const virtual_gamepad = m_coreSystem.InputSubsystem()->GetVirtualGamepad();
-    if (virtual_gamepad == nullptr)
-    {
-        return;
-    }
-    virtual_gamepad->SetButtonState(player_index, static_cast<int>(button_ordinal), pressed);
-}
-
-void OSManager::SetPlayerAnalogState(uint32_t player_index, uint32_t stick_index, float x, float y)
-{
-    InputCommon::VirtualGamepad* const virtual_gamepad = m_coreSystem.InputSubsystem()->GetVirtualGamepad();
-    if (virtual_gamepad == nullptr)
-    {
-        return;
-    }
-    virtual_gamepad->SetStickPosition(player_index, static_cast<int>(stick_index), x, y);
 }
 
 uint32_t OSManager::GetProfileCount() const

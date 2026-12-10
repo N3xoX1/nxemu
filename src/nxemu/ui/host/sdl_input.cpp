@@ -1,7 +1,7 @@
 #include "sdl_input.h"
 
 #include <nxemu-module-spec/input.h>
-#include <nxemu-module-spec/operating_system.h>
+#include <nxemu-module-spec/input.h>
 
 namespace {
 
@@ -127,7 +127,7 @@ int SwitchModifiers(SDL_Keymod mod)
 }
 } // namespace
 
-void ForwardKeyboardEvent(const SDL_KeyboardEvent& event, IOperatingSystem& os)
+void ForwardKeyboardEvent(const SDL_KeyboardEvent& event, IInputHost& input)
 {
     if (event.repeat)
         return;
@@ -137,9 +137,9 @@ void ForwardKeyboardEvent(const SDL_KeyboardEvent& event, IOperatingSystem& os)
     const int virtual_key = VirtualKey(UsKeycode(event.scancode));
     const int modifiers = SwitchModifiers(event.mod);
     if (event.type == SDL_EVENT_KEY_DOWN)
-        os.KeyboardKeyPress(modifiers, int(scancode), virtual_key);
+        input.KeyboardKeyPress(modifiers, int(scancode), virtual_key);
     else if (event.type == SDL_EVENT_KEY_UP)
-        os.KeyboardKeyRelease(modifiers, int(scancode), virtual_key);
+        input.KeyboardKeyRelease(modifiers, int(scancode), virtual_key);
 }
 
 bool IsTouchMouseEvent(const SDL_Event& event)

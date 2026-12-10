@@ -1,5 +1,6 @@
 #include "system_modules.h"
 #include "cpu_module.h"
+#include "input_module.h"
 #include "loader_module.h"
 #include "module_notification.h"
 #include "module_settings.h"
@@ -46,6 +47,7 @@ struct SystemModules::Impl :
         video(nullptr),
         cpu(nullptr),
         operatingsystem(nullptr),
+        input(nullptr),
         valid(false),
         stopping(false)
     {
@@ -138,6 +140,11 @@ struct SystemModules::Impl :
         return *cpu;
     }
 
+    IInput & Input() override
+    {
+        return *input;
+    }
+
     IRenderWindow & window;
     BaseModules baseModules;
     ModuleNotification moduleNotification;
@@ -146,14 +153,17 @@ struct SystemModules::Impl :
     std::string cpuFile;
     std::string videoFile;
     std::string operatingsystemFile;
+    std::string inputFile;
     std::unique_ptr<LoaderModule> loaderModule;
     std::unique_ptr<CpuModule> cpuModule;
     std::unique_ptr<VideoModule> videoModule;
     std::unique_ptr<OperatingSystemModule> operatingsystemModule;
+    std::unique_ptr<InputModule> inputModule;
     ISystemloader * systemLoader;
     IVideo * video;
     ICpu * cpu;
     IOperatingSystem * operatingsystem;
+    IInput * input;
     bool valid;
     bool stopping;
     bool launching = false;
@@ -182,7 +192,7 @@ void SystemModules::Setup(IRenderWindow & window)
         ShutDown();
         return;
     }
-    impl->operatingsystem->InitializeInput();
+    impl->input->InitializeInput();
 }
 
 bool SystemModules::StartLaunch(IRenderWindow & window, LaunchPrepareCallback prepare, void * userData)
@@ -250,15 +260,18 @@ bool SystemModules::LoadModules()
     impl->cpuFile = coreSettings.moduleCpu;
     impl->videoFile = coreSettings.moduleVideo;
     impl->operatingsystemFile = coreSettings.moduleOs;
+    impl->inputFile = coreSettings.moduleInput;
 
     LoadModule(impl->loaderFile, impl->loaderModule, &impl->moduleNotification, &impl->moduleSettings);
     LoadModule(impl->cpuFile, impl->cpuModule, &impl->moduleNotification, &impl->moduleSettings);
     LoadModule(impl->videoFile, impl->videoModule, &impl->moduleNotification, &impl->moduleSettings);
     LoadModule(impl->operatingsystemFile, impl->operatingsystemModule, &impl->moduleNotification, &impl->moduleSettings);
+    LoadModule(impl->inputFile, impl->inputModule, &impl->moduleNotification, &impl->moduleSettings);
     if (impl->loaderModule.get() == nullptr ||
         impl->cpuModule.get() == nullptr ||
         impl->videoModule.get() == nullptr ||
-        impl->operatingsystemModule.get() == nullptr)
+        impl->operatingsystemModule.get() == nullptr ||
+        impl->inputModule.get() == nullptr)
     {
         return false;
     }
@@ -274,6 +287,13 @@ bool SystemModules::LoadModules()
     if (impl->cpu == nullptr)
     {
         LOG_ERROR(Frontend, "Module setup: failed to create the cpu ({})", impl->cpuFile);
+        return false;
+    }
+    // The operating system reads the controllers from the input module, so input comes first.
+    impl->input = impl->inputModule->CreateInput(*impl);
+    if (impl->input == nullptr)
+    {
+        LOG_ERROR(Frontend, "Module setup: failed to create the input ({})", impl->inputFile);
         return false;
     }
     impl->operatingsystem = impl->operatingsystemModule->CreateOS(*impl);
@@ -294,6 +314,7 @@ bool SystemModules::LoadModules()
     impl->baseModules.push_back(impl->videoModule.get());
     impl->baseModules.push_back(impl->operatingsystemModule.get());
     impl->baseModules.push_back(impl->loaderModule.get());
+    impl->baseModules.push_back(impl->inputModule.get());
     return true;
 }
 
@@ -360,6 +381,12 @@ void SystemModules::ShutDown()
     {
         impl->loaderModule->DestroySystemLoader(impl->systemLoader);
         impl->systemLoader = nullptr;
+    }
+    // Last: the operating system holds callbacks on the input module's controllers.
+    if (impl->input != nullptr && impl->inputModule.get() != nullptr)
+    {
+        impl->inputModule->DestroyInput(impl->input);
+        impl->input = nullptr;
     }
     impl = nullptr;
 }

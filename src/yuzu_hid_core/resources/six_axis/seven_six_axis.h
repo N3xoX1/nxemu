@@ -13,10 +13,6 @@ namespace Core {
 class System;
 } // namespace Core
 
-namespace Core::HID {
-class EmulatedConsole;
-} // namespace Core::HID
-
 namespace Service::HID {
 class SevenSixAxis final : public ControllerBase {
 public:
@@ -58,7 +54,6 @@ private:
 
     SevenSixAxisState next_seven_sixaxis_state{};
     Common::ProcessAddress transfer_memory{};
-    Core::HID::EmulatedConsole* console = nullptr;
 
     Core::System& system;
 };

@@ -168,26 +168,27 @@ bool UsesKeyboard(IParamPackage * param)
 }
 
 // Whether a connected player has a button or stick on the host keyboard.
-bool KeyboardDrivesController(IOperatingSystem & os)
+bool KeyboardDrivesController(ISystemModules & modules)
 {
+    IOperatingSystem & os = modules.OperatingSystem();
     for (NpadIdType id : {NpadIdType::Player1, NpadIdType::Player2, NpadIdType::Player3, NpadIdType::Player4, NpadIdType::Player5, NpadIdType::Player6,
                           NpadIdType::Player7, NpadIdType::Player8, NpadIdType::Handheld})
     {
-        IEmulatedController & pad = os.GetEmulatedController(id);
-        if (!pad.IsConnected())
+        if (!os.GetEmulatedController(id).IsConnected())
         {
             continue;
         }
+        const IInputMapping & pad = AppletMapping(modules, id);
         for (uint32_t index = 0; index < static_cast<uint32_t>(NativeButtonValues::NumButtons); ++index)
         {
-            if (UsesKeyboard(pad.GetButtonParamPtr(index)))
+            if (UsesKeyboard(pad.GetButtonParam(index)))
             {
                 return true;
             }
         }
         for (uint32_t index = 0; index < static_cast<uint32_t>(NativeAnalogValues::NumAnalogs); ++index)
         {
-            if (UsesKeyboard(pad.GetStickParamPtr(index)))
+            if (UsesKeyboard(pad.GetStickParam(index)))
             {
                 return true;
             }
@@ -723,7 +724,7 @@ void SoftwareKeyboard::Hide()
     }
 }
 
-void SoftwareKeyboard::Update(IOperatingSystem * os)
+void SoftwareKeyboard::Update(ISystemModules * modules)
 {
     std::deque<Command> commands;
     {
@@ -738,14 +739,14 @@ void SoftwareKeyboard::Update(IOperatingSystem * os)
     {
         return;
     }
-    if (os == nullptr)
+    if (modules == nullptr)
     {
         // The game was stopped: go at once rather than when its modules are released.
         Abandon();
         return;
     }
     LayoutScreen();
-    const std::vector<AppletButton> pressed = m_input.Poll(*os);
+    const std::vector<AppletButton> pressed = m_input.Poll(*modules);
     if (!m_input.Held(AppletButton::B))
     {
         m_backErased = false;
@@ -1830,16 +1831,16 @@ void SoftwareKeyboard::CloseDialog(DialogButton button)
     }
 }
 
-bool SoftwareKeyboard::HandleEvent(const SDL_Event & event, IOperatingSystem * os)
+bool SoftwareKeyboard::HandleEvent(const SDL_Event & event, ISystemModules * modules)
 {
     if (!m_visible)
     {
         return false;
     }
-    if (m_keyboardPad < 0 && os != nullptr && (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_TEXT_INPUT))
+    if (m_keyboardPad < 0 && modules != nullptr && (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_TEXT_INPUT))
     {
         // Read once per showing and again after the mappings change.
-        m_keyboardPad = KeyboardDrivesController(*os) ? 1 : 0;
+        m_keyboardPad = KeyboardDrivesController(*modules) ? 1 : 0;
         if (m_keyboardPad == 0 && (SDL_GetModState() & SDL_KMOD_CAPS) != 0)
         {
             m_capsLock = true;
@@ -1892,9 +1893,9 @@ bool SoftwareKeyboard::HandleEvent(const SDL_Event & event, IOperatingSystem * o
     const SDL_Scancode scancode = event.key.scancode;
     if (event.type == SDL_EVENT_KEY_UP)
     {
-        if (os != nullptr)
+        if (modules != nullptr)
         {
-            ForwardKeyboardEvent(event.key, *os);
+            ForwardKeyboardEvent(event.key, modules->Input().Host());
         }
         m_controllerKeys.erase(scancode);
         return true;
@@ -1908,11 +1909,11 @@ bool SoftwareKeyboard::HandleEvent(const SDL_Event & event, IOperatingSystem * o
     // Without a keyboard player, a key that types goes to the text while there is a text to type in; keys without
     // text, such as the arrows, drive the controller.
     const bool typing = !navigationOnly && !m_dialogShown && !m_waiting && !m_layoutsShown;
-    if (os != nullptr && !event.key.repeat && !(typing && ProducesText(event.key)))
+    if (modules != nullptr && !event.key.repeat && !(typing && ProducesText(event.key)))
     {
-        const std::array<bool, static_cast<size_t>(AppletButton::Count)> before = m_input.ReadButtons(*os);
-        ForwardKeyboardEvent(event.key, *os);
-        if (m_input.ReadButtons(*os) != before)
+        const std::array<bool, static_cast<size_t>(AppletButton::Count)> before = m_input.ReadButtons(*modules);
+        ForwardKeyboardEvent(event.key, modules->Input().Host());
+        if (m_input.ReadButtons(*modules) != before)
         {
             m_controllerKeys.insert(scancode);
             m_dropText = true;

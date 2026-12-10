@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
+#include <nxemu-module-spec/input.h>
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/video.h>
 #include <nxemu/ui/host/sdl_input.h>
@@ -210,7 +211,7 @@ void EmulatorSession::Update(bool releaseStoppedResources)
 #endif
     if (m_modules.IsValid())
     {
-        m_modules.Modules().OperatingSystem().PumpInputEvents();
+        m_modules.Modules().Input().Host().PumpEvents();
     }
 }
 
@@ -218,7 +219,7 @@ void EmulatorSession::HandleKey(const SDL_KeyboardEvent & event)
 {
     if (m_modules.IsValid())
     {
-        ForwardKeyboardEvent(event, m_modules.Modules().OperatingSystem());
+        ForwardKeyboardEvent(event, m_modules.Modules().Input().Host());
     }
 }
 
@@ -314,7 +315,7 @@ void EmulatorSession::FinishLaunch()
         return;
     }
 
-    m_modules.Modules().OperatingSystem().InitializeInput();
+    m_modules.Modules().Input().InitializeInput();
     RegisterSystemCallbacks();
     if (m_viewportWidth != 0 && m_viewportHeight != 0)
     {

@@ -158,7 +158,7 @@ void MiiEditor::Done()
     finished(user);
 }
 
-void MiiEditor::Update(IOperatingSystem * os)
+void MiiEditor::Update(ISystemModules * modules)
 {
     std::deque<Command> commands;
     {
@@ -173,14 +173,14 @@ void MiiEditor::Update(IOperatingSystem * os)
     {
         return;
     }
-    if (os == nullptr)
+    if (modules == nullptr)
     {
         // The game was stopped: go at once rather than when its modules are released.
         Abandon();
         return;
     }
     LayoutScreen();
-    for (AppletButton button : m_input.Poll(*os))
+    for (AppletButton button : m_input.Poll(*modules))
     {
         m_closing = m_closing || button == AppletButton::A || button == AppletButton::B;
     }

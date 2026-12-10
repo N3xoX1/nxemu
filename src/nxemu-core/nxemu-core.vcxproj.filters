@@ -90,6 +90,9 @@
     <ClInclude Include="modules\cpu_module.h">
       <Filter>Header Files\modules</Filter>
     </ClInclude>
+    <ClInclude Include="modules\input_module.h">
+      <Filter>Header Files\modules</Filter>
+    </ClInclude>
     <ClInclude Include="modules\operating_system_module.h">
       <Filter>Header Files\modules</Filter>
     </ClInclude>
@@ -159,6 +162,9 @@
       <Filter>Source Files\modules</Filter>
     </ClCompile>
     <ClCompile Include="modules\cpu_module.cpp">
+      <Filter>Source Files\modules</Filter>
+    </ClCompile>
+    <ClCompile Include="modules\input_module.cpp">
       <Filter>Source Files\modules</Filter>
     </ClCompile>
     <ClCompile Include="modules\operating_system_module.cpp">

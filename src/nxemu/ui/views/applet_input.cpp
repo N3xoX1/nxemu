@@ -38,8 +38,14 @@ void AppletInput::Reset()
     m_primed = false;
 }
 
-std::array<bool, static_cast<size_t>(AppletButton::Count)> AppletInput::ReadButtons(IOperatingSystem & os)
+IInputMapping & AppletMapping(ISystemModules & modules, NpadIdType id)
 {
+    return modules.Input().Config().Mapping(id == NpadIdType::Handheld ? INPUT_PLAYER_HANDHELD : static_cast<uint32_t>(id));
+}
+
+std::array<bool, static_cast<size_t>(AppletButton::Count)> AppletInput::ReadButtons(ISystemModules & modules)
+{
+    IOperatingSystem & os = modules.OperatingSystem();
     std::array<bool, static_cast<size_t>(AppletButton::Count)> down{};
     bool found = false;
     bool activeConnected = false;
@@ -60,13 +66,14 @@ std::array<bool, static_cast<size_t>(AppletButton::Count)> AppletInput::ReadButt
         }
         activeConnected = activeConnected || id == m_active;
         std::array<bool, static_cast<size_t>(AppletButton::Count)> padDown{};
+        const IInputMapping & mapping = AppletMapping(modules, id);
         button_status_t buttons[static_cast<size_t>(NativeButtonValues::NumButtons)]{};
-        pad.GetButtonsStatus(buttons, static_cast<uint32_t>(NativeButtonValues::NumButtons));
+        mapping.GetButtonsStatus(buttons, static_cast<uint32_t>(NativeButtonValues::NumButtons));
         for (size_t index = 0; index < std::size(kButtonMap); ++index)
         {
             padDown[index] = buttons[static_cast<size_t>(kButtonMap[index])].value;
         }
-        const SticksValues sticks = pad.GetSticksValues();
+        const SticksValues sticks = mapping.GetSticksValues();
         for (const StickStatus & stick : sticks.status)
         {
             padDown[static_cast<size_t>(AppletButton::Left)] |= stick.x.value < -kStickThreshold;
@@ -96,9 +103,9 @@ std::array<bool, static_cast<size_t>(AppletButton::Count)> AppletInput::ReadButt
     return down;
 }
 
-std::vector<AppletButton> AppletInput::Poll(IOperatingSystem & os)
+std::vector<AppletButton> AppletInput::Poll(ISystemModules & modules)
 {
-    const std::array<bool, static_cast<size_t>(AppletButton::Count)> down = ReadButtons(os);
+    const std::array<bool, static_cast<size_t>(AppletButton::Count)> down = ReadButtons(modules);
     const uint64_t now = SDL_GetTicks();
     std::vector<AppletButton> pressed;
     for (size_t index = 0; index < down.size(); ++index)

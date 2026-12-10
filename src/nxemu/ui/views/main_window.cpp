@@ -537,7 +537,7 @@ void MainWindow::HandleEvent(const SDL_Event & event)
         }
     }
     // While an applet is shown it takes the keys; the keyboard passes them on to the emulated controller itself.
-    if (!DialogOpen() && (m_softwareKeyboard->HandleEvent(event, m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules().OperatingSystem() : nullptr) ||
+    if (!DialogOpen() && (m_softwareKeyboard->HandleEvent(event, m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules() : nullptr) ||
                           m_miiEditor->HandleEvent(event)))
     {
         return;
@@ -611,9 +611,9 @@ void MainWindow::Update()
         RequestSelectedDetails();
     }
     {
-        IOperatingSystem * os = m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules().OperatingSystem() : nullptr;
-        m_softwareKeyboard->Update(os);
-        m_miiEditor->Update(os);
+        ISystemModules * modules = m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules() : nullptr;
+        m_softwareKeyboard->Update(modules);
+        m_miiEditor->Update(modules);
     }
     m_aboutDialog->Update();
     m_firmwareDialog->Update();

@@ -24,7 +24,7 @@ public:
     void Close() override;
     void ShowMiiEdit(void * user_data, SimpleFinishedFn finished) const override;
 
-    void Update(IOperatingSystem * os);
+    void Update(ISystemModules * modules);
     bool HandleEvent(const SDL_Event & event);
     bool Visible() const { return m_visible; }
     // The emulated system is going away: forget its applet without answering it.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2017 Citra Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "nxemu-os/os_settings.h"
+#include "nxemu-input/input_settings.h"
 #include "yuzu_input_common/helpers/stick_from_buttons.h"
 #include "yuzu_common/math_util.h"
 #include <chrono>
@@ -319,7 +319,7 @@ public:
         status.x.properties = properties;
         status.y.properties = properties;
 
-        if (osSettings.emulate_analog_keyboard)
+        if (inputSettings.emulate_analog_keyboard)
         {
             const auto now = std::chrono::steady_clock::now();
             const float angle_ = GetAngle(now);
