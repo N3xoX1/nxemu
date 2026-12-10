@@ -63,12 +63,15 @@ Three conclusions follow; the third updates the second:
    NVN, and any recomp-style runtime. Recording on several threads only
    helps if the work that dominates the GPU thread (binding resolution,
    ~440 ns of ~640 ns per draw) moves too; recording itself is 8 ns.
-3. **Update 2026-12-10: at ~220 FPS TOTK no longer waits on the GPU thread**
-   (it idles ~1 ms per frame). That the guest CPU side sets the frame rate
-   is likely but **not yet shown**: no critical-path analysis says which
-   guest thread gates the frame, and 35 % of guest core time is threads
-   waiting on each other, so a uniform code speedup may not move FPS. Step
-   T7.0 settles it before CPU work is ordered by expected gain. GPU tracks keep their value for robustness,
+3. **Update 2026-12-11: at ~220 FPS TOTK is limited by guest code speed**
+   (T7.0). The GPU thread idles ~1 ms per frame. Frame time follows the
+   guest threads' run time almost one to one: making guest code ~50 %
+   slower per frame cost 32 % FPS (elasticity ~0.94). No single thread is
+   the bottleneck: six job threads at priority 44, two per core on cores
+   0-2, each run 28–49 % and wait 50–68 % on each other, and almost never
+   wait for a core (1–3 % ready). The frame is a chain of job handoffs
+   (26–58 wakeups per thread per frame), so any guest code speedup on any
+   of them shortens it. GPU tracks keep their value for robustness,
    Switch 2 and GPU-heavy games, and the GPU thread (80 % busy) becomes the
    wall again as soon as the CPU side is faster. Raw guest code execution
    cannot beat a native recomp; NXEmu can beat it on the whole game by
@@ -235,9 +238,30 @@ with the same code generator was neutral. What remains are design limits:
 everything is retranslated every boot and after a cache clear, and there is
 no tier that can spend real optimization time.
 
-- **T7.0 Critical path (first).** Find which guest thread gates the frame
-  and how FPS responds to guest code speed, before choosing between T7.2,
-  T12 and sync work.
+- **T7.0 Critical path (done 2026-12-11).** TOTK at ~225 FPS, same build
+  with a JIT that adds a chain of dependent cycles at each block entry
+  (`NXEMU_JIT_SLOW=q`, about q/4 cycles per guest instruction, TEMP patch
+  `temp-t70-thread-probe-jit-slow.patch` in the bench kit):
+
+  | Added cost | FPS (2 runs) | Change |
+  |---|---|---|
+  | none | 223.6 / 225.9 | — |
+  | ~1 cycle per guest instruction | 193.9 / 192.8 | −14 % |
+  | ~2 cycles per guest instruction | 157.7 / 159.3 | −29.5 % |
+
+  A per guest thread probe (running, runnable without a core, waiting;
+  scheduler hooks, 30 s window) gives 10.8 ms of guest thread run time per
+  frame at 222 FPS, 16.2 ms at 151 FPS with the slowest setting: +50 % run
+  time for +47 % frame time. The six job threads (priority 44, pinned two
+  per core on cores 0-2) carry 96 % of it; core 3 is not used by the game.
+  Consequences:
+  - guest code speed is the critical path: each 10 % of guest run time
+    removed is ~9 % FPS. T7.2 is the main CPU lever.
+  - T12 is bounded by the SDK share of guest time (~6 %, so ~5 % FPS).
+  - T14 brings nothing to TOTK: its threads wait for a core 1–3 % of the
+    time. It stays for Switch 2 and the global lock design.
+  - Handoff latency (~26–58 wakeups per thread per frame) is where T11
+    work would act; its ceiling was measured at ~2 %.
 - **T7.1 Persistent code cache.** Translated A64 code is saved per
   game build with its relocations (block links, dispatch, callbacks, constant
   pool) and reloaded at boot. Each entry is keyed by the hash of the guest
@@ -375,13 +399,13 @@ priority. The main CPU lever is the speed of guest code itself (T7).
   depend on the order threads finish in.
 - T7 is independent of the GPU work and can run in parallel.
 - CPU tracks run beside the GPU phases, in this order:
-  1. **T7.0 critical path:** which guest thread gates the TOTK frame, and a
-     guest code speed sensitivity test (slow the JIT code by a known factor).
-     This orders the rest by expected gain.
+  1. **T7.0 critical path:** done 2026-12-11. Guest code speed sets the
+     TOTK frame (elasticity ~0.94).
   2. **T7.1 persistent code cache**, as the foundation of T7.2 (startup and
      stutter gains only, no steady-state FPS).
-  3. **T7.2 optimizing tier and T12 library HLE**, the FPS levers.
-  4. **T14 scheduler for N cores** (Switch 2 readiness, ~2 % on TOTK); T11
+  3. **T7.2 optimizing tier** (main lever: ~9 % FPS per 10 % of guest run
+     time), then **T12 library HLE** (≤ ~5 % on TOTK).
+  4. **T14 scheduler for N cores** (Switch 2 readiness, no TOTK gain); T11
      is folded into it.
   T13 is the frame for all of them.
 - Structural changes first: measures decide between designs and check the
