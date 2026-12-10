@@ -44,6 +44,65 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="hid_core\frontend\emulated_controller.cpp" />
+    <ClCompile Include="hid_core\frontend\input_interpreter.cpp" />
+    <ClCompile Include="hid_core\hid_core.cpp" />
+    <ClCompile Include="hid_core\hidbus\hidbus_base.cpp" />
+    <ClCompile Include="hid_core\hidbus\ringcon.cpp" />
+    <ClCompile Include="hid_core\hidbus\starlink.cpp" />
+    <ClCompile Include="hid_core\hidbus\stubbed.cpp" />
+    <ClCompile Include="hid_core\irsensor\clustering_processor.cpp" />
+    <ClCompile Include="hid_core\irsensor\image_transfer_processor.cpp" />
+    <ClCompile Include="hid_core\irsensor\ir_led_processor.cpp" />
+    <ClCompile Include="hid_core\irsensor\moment_processor.cpp" />
+    <ClCompile Include="hid_core\irsensor\pointing_processor.cpp" />
+    <ClCompile Include="hid_core\irsensor\processor_base.cpp" />
+    <ClCompile Include="hid_core\irsensor\tera_plugin_processor.cpp" />
+    <ClCompile Include="hid_core\resource_manager.cpp" />
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_battery_handler.cpp" />
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_button_handler.cpp" />
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_ir_sensor_handler.cpp" />
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_led_handler.cpp" />
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_mcu_handler.cpp" />
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_nfc_handler.cpp" />
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_pad.cpp" />
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_pad_holder.cpp" />
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_palma_handler.cpp" />
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_properties_handler.cpp" />
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_sixaxis_handler.cpp" />
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_vibration_handler.cpp" />
+    <ClCompile Include="hid_core\resources\applet_resource.cpp">
+      <ObjectFileName>$(IntDir)/hid_core/resources/applet_resource.cpp.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="hid_core\resources\controller_base.cpp" />
+    <ClCompile Include="hid_core\resources\debug_pad\debug_pad.cpp" />
+    <ClCompile Include="hid_core\resources\digitizer\digitizer.cpp" />
+    <ClCompile Include="hid_core\resources\hid_firmware_settings.cpp" />
+    <ClCompile Include="hid_core\resources\keyboard\keyboard.cpp" />
+    <ClCompile Include="hid_core\resources\mouse\debug_mouse.cpp" />
+    <ClCompile Include="hid_core\resources\mouse\mouse.cpp" />
+    <ClCompile Include="hid_core\resources\npad\npad.cpp" />
+    <ClCompile Include="hid_core\resources\npad\npad_data.cpp" />
+    <ClCompile Include="hid_core\resources\npad\npad_resource.cpp" />
+    <ClCompile Include="hid_core\resources\npad\npad_vibration.cpp" />
+    <ClCompile Include="hid_core\resources\palma\palma.cpp" />
+    <ClCompile Include="hid_core\resources\shared_memory_holder.cpp" />
+    <ClCompile Include="hid_core\resources\six_axis\console_six_axis.cpp" />
+    <ClCompile Include="hid_core\resources\six_axis\seven_six_axis.cpp" />
+    <ClCompile Include="hid_core\resources\six_axis\six_axis.cpp" />
+    <ClCompile Include="hid_core\resources\system_buttons\capture_button.cpp" />
+    <ClCompile Include="hid_core\resources\system_buttons\home_button.cpp" />
+    <ClCompile Include="hid_core\resources\system_buttons\sleep_button.cpp" />
+    <ClCompile Include="hid_core\resources\touch_screen\gesture.cpp" />
+    <ClCompile Include="hid_core\resources\touch_screen\gesture_handler.cpp" />
+    <ClCompile Include="hid_core\resources\touch_screen\touch_screen.cpp" />
+    <ClCompile Include="hid_core\resources\touch_screen\touch_screen_driver.cpp" />
+    <ClCompile Include="hid_core\resources\touch_screen\touch_screen_resource.cpp" />
+    <ClCompile Include="hid_core\resources\unique_pad\unique_pad.cpp" />
+    <ClCompile Include="hid_core\resources\vibration\gc_vibration_device.cpp" />
+    <ClCompile Include="hid_core\resources\vibration\n64_vibration_device.cpp" />
+    <ClCompile Include="hid_core\resources\vibration\vibration_base.cpp" />
+    <ClCompile Include="hid_core\resources\vibration\vibration_device.cpp" />
     <ClCompile Include="applets\cabinet.cpp" />
     <ClCompile Include="applets\controller.cpp" />
     <ClCompile Include="applets\error.cpp" />
@@ -523,6 +582,76 @@
     <None Include="version.h.in" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="hid_core\frontend\emulated_controller.h" />
+    <ClInclude Include="hid_core\frontend\input_interpreter.h" />
+    <ClInclude Include="hid_core\hid_core.h" />
+    <ClInclude Include="hid_core\hid_result.h" />
+    <ClInclude Include="hid_core\hid_types.h" />
+    <ClInclude Include="hid_core\hid_util.h" />
+    <ClInclude Include="hid_core\hidbus\hidbus_base.h" />
+    <ClInclude Include="hid_core\hidbus\ringcon.h" />
+    <ClInclude Include="hid_core\hidbus\starlink.h" />
+    <ClInclude Include="hid_core\hidbus\stubbed.h" />
+    <ClInclude Include="hid_core\irsensor\clustering_processor.h" />
+    <ClInclude Include="hid_core\irsensor\image_transfer_processor.h" />
+    <ClInclude Include="hid_core\irsensor\ir_led_processor.h" />
+    <ClInclude Include="hid_core\irsensor\irs_types.h" />
+    <ClInclude Include="hid_core\irsensor\moment_processor.h" />
+    <ClInclude Include="hid_core\irsensor\pointing_processor.h" />
+    <ClInclude Include="hid_core\irsensor\processor_base.h" />
+    <ClInclude Include="hid_core\irsensor\tera_plugin_processor.h" />
+    <ClInclude Include="hid_core\resource_manager.h" />
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_battery_handler.h" />
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_button_handler.h" />
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_ir_sensor_handler.h" />
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_led_handler.h" />
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_mcu_handler.h" />
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_nfc_handler.h" />
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_pad.h" />
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_pad_holder.h" />
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_palma_handler.h" />
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_properties_handler.h" />
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_sixaxis_handler.h" />
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_vibration_handler.h" />
+    <ClInclude Include="hid_core\resources\applet_resource.h" />
+    <ClInclude Include="hid_core\resources\controller_base.h" />
+    <ClInclude Include="hid_core\resources\debug_pad\debug_pad.h" />
+    <ClInclude Include="hid_core\resources\debug_pad\debug_pad_types.h" />
+    <ClInclude Include="hid_core\resources\digitizer\digitizer.h" />
+    <ClInclude Include="hid_core\resources\hid_firmware_settings.h" />
+    <ClInclude Include="hid_core\resources\irs_ring_lifo.h" />
+    <ClInclude Include="hid_core\resources\keyboard\keyboard.h" />
+    <ClInclude Include="hid_core\resources\keyboard\keyboard_types.h" />
+    <ClInclude Include="hid_core\resources\mouse\debug_mouse.h" />
+    <ClInclude Include="hid_core\resources\mouse\mouse.h" />
+    <ClInclude Include="hid_core\resources\mouse\mouse_types.h" />
+    <ClInclude Include="hid_core\resources\npad\npad.h" />
+    <ClInclude Include="hid_core\resources\npad\npad_data.h" />
+    <ClInclude Include="hid_core\resources\npad\npad_resource.h" />
+    <ClInclude Include="hid_core\resources\npad\npad_types.h" />
+    <ClInclude Include="hid_core\resources\npad\npad_vibration.h" />
+    <ClInclude Include="hid_core\resources\palma\palma.h" />
+    <ClInclude Include="hid_core\resources\ring_lifo.h" />
+    <ClInclude Include="hid_core\resources\shared_memory_format.h" />
+    <ClInclude Include="hid_core\resources\shared_memory_holder.h" />
+    <ClInclude Include="hid_core\resources\six_axis\console_six_axis.h" />
+    <ClInclude Include="hid_core\resources\six_axis\seven_six_axis.h" />
+    <ClInclude Include="hid_core\resources\six_axis\six_axis.h" />
+    <ClInclude Include="hid_core\resources\system_buttons\capture_button.h" />
+    <ClInclude Include="hid_core\resources\system_buttons\home_button.h" />
+    <ClInclude Include="hid_core\resources\system_buttons\sleep_button.h" />
+    <ClInclude Include="hid_core\resources\system_buttons\system_button_types.h" />
+    <ClInclude Include="hid_core\resources\touch_screen\gesture.h" />
+    <ClInclude Include="hid_core\resources\touch_screen\gesture_handler.h" />
+    <ClInclude Include="hid_core\resources\touch_screen\touch_screen.h" />
+    <ClInclude Include="hid_core\resources\touch_screen\touch_screen_driver.h" />
+    <ClInclude Include="hid_core\resources\touch_screen\touch_screen_resource.h" />
+    <ClInclude Include="hid_core\resources\touch_screen\touch_types.h" />
+    <ClInclude Include="hid_core\resources\unique_pad\unique_pad.h" />
+    <ClInclude Include="hid_core\resources\vibration\gc_vibration_device.h" />
+    <ClInclude Include="hid_core\resources\vibration\n64_vibration_device.h" />
+    <ClInclude Include="hid_core\resources\vibration\vibration_base.h" />
+    <ClInclude Include="hid_core\resources\vibration\vibration_device.h" />
     <ClInclude Include="applets\applet.h" />
     <ClInclude Include="applets\cabinet.h" />
     <ClInclude Include="applets\controller.h" />
@@ -1108,9 +1237,6 @@
     </ProjectReference>
     <ProjectReference Include="..\yuzu_common\yuzu_common.vcxproj">
       <Project>{250224f2-2e89-410e-8bdb-875959daba2c}</Project>
-    </ProjectReference>
-    <ProjectReference Include="..\yuzu_hid_core\yuzu_hid_core.vcxproj">
-      <Project>{58ed6cb7-4a88-455e-87da-39e34cd7b1cf}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

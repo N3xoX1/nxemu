@@ -23,8 +23,8 @@
 #include "core/memory/cheat_engine.h"
 #include "core/memory/nce_cheat_instruction.h"
 
-#include "yuzu_hid_core/frontend/emulated_controller.h"
-#include "yuzu_hid_core/hid_core.h"
+#include "hid_core/frontend/emulated_controller.h"
+#include "hid_core/hid_core.h"
 
 namespace Core::Memory {
 namespace {

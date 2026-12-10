@@ -34,7 +34,7 @@
 #include "core/internal_network/network.h"
 #include "core/perf_stats.h"
 #include "core/reporter.h"
-#include "yuzu_hid_core/hid_core.h"
+#include "hid_core/hid_core.h"
 #include "network/network.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>

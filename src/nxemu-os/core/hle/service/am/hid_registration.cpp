@@ -5,9 +5,9 @@
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/service/hid/hid_server.h"
-#include "yuzu_hid_core/hid_result.h"
+#include "hid_core/hid_result.h"
 #include "core/hle/service/sm/sm.h"
-#include "yuzu_hid_core/resource_manager.h"
+#include "hid_core/resource_manager.h"
 
 namespace Service::AM {
 

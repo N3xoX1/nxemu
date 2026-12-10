@@ -541,6 +541,108 @@
     <Filter Include="Header Files\core\hle\service\bcat\backend">
       <UniqueIdentifier>{6b899acd-2a9d-4e81-b1df-334f56879c5b}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\hid_core">
+      <UniqueIdentifier>{46f7d956-f204-4136-b567-9df642ef34af}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\frontend">
+      <UniqueIdentifier>{40aad7f5-3e67-4350-844d-8231b4ab61c3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\hidbus">
+      <UniqueIdentifier>{bbc98b2e-d350-4048-8465-5026ed824b3d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\irsensor">
+      <UniqueIdentifier>{b7c0052e-a8e5-4f7f-9650-f58587a5b8af}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources">
+      <UniqueIdentifier>{c093ef32-89d0-4abb-8369-b186f4d8b041}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources\abstracted_pad">
+      <UniqueIdentifier>{93a820e9-17dc-4ba4-a047-a24cfac563a1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources\debug_pad">
+      <UniqueIdentifier>{63965f11-abc6-466e-ad3f-74f13685cbed}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources\digitizer">
+      <UniqueIdentifier>{e7e87a0a-d5fd-4d8a-bd9f-ccd8b78dee88}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources\keyboard">
+      <UniqueIdentifier>{b5cd14b8-3e31-4803-9f00-fd0242d8f141}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources\mouse">
+      <UniqueIdentifier>{78c50a5d-ab74-4af2-8e18-97bd8802f159}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources\npad">
+      <UniqueIdentifier>{931a2a5a-d211-4d1b-a77d-a87863d591d0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources\palma">
+      <UniqueIdentifier>{cebf8e1d-dc71-41e0-b2d6-8562f4f2aa2e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources\six_axis">
+      <UniqueIdentifier>{307130e0-ddae-4368-8d05-f5f79466f59b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources\system_buttons">
+      <UniqueIdentifier>{da8aac70-9a85-41d5-aed8-746227d5eaae}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources\touch_screen">
+      <UniqueIdentifier>{c506b461-d556-4635-aac2-fb14d548e15c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources\unique_pad">
+      <UniqueIdentifier>{0b8230d0-6415-4205-be5b-3366efd4d4e2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\hid_core\resources\vibration">
+      <UniqueIdentifier>{30769b64-e081-4d6b-8488-6bb586070e2a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core">
+      <UniqueIdentifier>{34391948-99be-468b-90dd-63c196ff1de6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\frontend">
+      <UniqueIdentifier>{0c10266e-861f-437d-ae12-fae8016379a4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\hidbus">
+      <UniqueIdentifier>{a16263e9-f24f-4d34-bca8-949ef4e8aa8d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\irsensor">
+      <UniqueIdentifier>{229612c0-bbf5-4bb1-af2d-352756d3504e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources">
+      <UniqueIdentifier>{009e12e0-2b1c-4eb9-9909-f0bc2fc93b9a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources\abstracted_pad">
+      <UniqueIdentifier>{25eda505-456d-421a-889b-c81cf3c1a697}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources\debug_pad">
+      <UniqueIdentifier>{6d8bab09-77d5-413e-915d-867f3bba08f4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources\digitizer">
+      <UniqueIdentifier>{38419d52-fdda-4f0a-ac79-8d3455815979}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources\keyboard">
+      <UniqueIdentifier>{00cfc78f-c365-4dd4-9ef1-32062989cdc1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources\mouse">
+      <UniqueIdentifier>{78518316-e733-47d6-903c-77e5a306bf61}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources\npad">
+      <UniqueIdentifier>{0ea5ebaa-4353-478d-91a4-ea6f94428d0f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources\palma">
+      <UniqueIdentifier>{479e5975-5541-4d64-a9f3-1998b048fa8f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources\six_axis">
+      <UniqueIdentifier>{206f3226-8252-4236-b9d0-48aaeaed6916}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources\system_buttons">
+      <UniqueIdentifier>{d8ba58d9-586d-4ee6-946c-f9922d87eadf}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources\touch_screen">
+      <UniqueIdentifier>{1e39d902-3374-4898-a802-4be590b8f805}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources\unique_pad">
+      <UniqueIdentifier>{824b0e8e-0ce8-4860-af85-62d147bcebdd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\resources\vibration">
+      <UniqueIdentifier>{dd9516fd-c1e8-4f47-b933-375fbc042fc6}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="nxemu-os.h">
@@ -3643,5 +3745,388 @@
     <ClCompile Include="core\hle\service\am\service\system_process_common_functions.cpp">
       <Filter>Source Files\core\hle\service\am\service</Filter>
     </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="hid_core\frontend\emulated_controller.cpp">
+      <Filter>Source Files\hid_core\frontend</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\frontend\emulated_controller.h">
+      <Filter>Header Files\hid_core\frontend</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\frontend\input_interpreter.cpp">
+      <Filter>Source Files\hid_core\frontend</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\frontend\input_interpreter.h">
+      <Filter>Header Files\hid_core\frontend</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\hid_core.cpp">
+      <Filter>Source Files\hid_core</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\hid_core.h">
+      <Filter>Header Files\hid_core</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\hid_result.h">
+      <Filter>Header Files\hid_core</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\hid_types.h">
+      <Filter>Header Files\hid_core</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\hid_util.h">
+      <Filter>Header Files\hid_core</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\hidbus\hidbus_base.cpp">
+      <Filter>Source Files\hid_core\hidbus</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\hidbus\hidbus_base.h">
+      <Filter>Header Files\hid_core\hidbus</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\hidbus\ringcon.cpp">
+      <Filter>Source Files\hid_core\hidbus</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\hidbus\ringcon.h">
+      <Filter>Header Files\hid_core\hidbus</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\hidbus\starlink.cpp">
+      <Filter>Source Files\hid_core\hidbus</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\hidbus\starlink.h">
+      <Filter>Header Files\hid_core\hidbus</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\hidbus\stubbed.cpp">
+      <Filter>Source Files\hid_core\hidbus</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\hidbus\stubbed.h">
+      <Filter>Header Files\hid_core\hidbus</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\irsensor\clustering_processor.cpp">
+      <Filter>Source Files\hid_core\irsensor</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\irsensor\clustering_processor.h">
+      <Filter>Header Files\hid_core\irsensor</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\irsensor\image_transfer_processor.cpp">
+      <Filter>Source Files\hid_core\irsensor</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\irsensor\image_transfer_processor.h">
+      <Filter>Header Files\hid_core\irsensor</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\irsensor\ir_led_processor.cpp">
+      <Filter>Source Files\hid_core\irsensor</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\irsensor\ir_led_processor.h">
+      <Filter>Header Files\hid_core\irsensor</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\irsensor\irs_types.h">
+      <Filter>Header Files\hid_core\irsensor</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\irsensor\moment_processor.cpp">
+      <Filter>Source Files\hid_core\irsensor</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\irsensor\moment_processor.h">
+      <Filter>Header Files\hid_core\irsensor</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\irsensor\pointing_processor.cpp">
+      <Filter>Source Files\hid_core\irsensor</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\irsensor\pointing_processor.h">
+      <Filter>Header Files\hid_core\irsensor</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\irsensor\processor_base.cpp">
+      <Filter>Source Files\hid_core\irsensor</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\irsensor\processor_base.h">
+      <Filter>Header Files\hid_core\irsensor</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\irsensor\tera_plugin_processor.cpp">
+      <Filter>Source Files\hid_core\irsensor</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\irsensor\tera_plugin_processor.h">
+      <Filter>Header Files\hid_core\irsensor</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resource_manager.cpp">
+      <Filter>Source Files\hid_core</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resource_manager.h">
+      <Filter>Header Files\hid_core</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_battery_handler.cpp">
+      <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_battery_handler.h">
+      <Filter>Header Files\hid_core\resources\abstracted_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_button_handler.cpp">
+      <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_button_handler.h">
+      <Filter>Header Files\hid_core\resources\abstracted_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_ir_sensor_handler.cpp">
+      <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_ir_sensor_handler.h">
+      <Filter>Header Files\hid_core\resources\abstracted_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_led_handler.cpp">
+      <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_led_handler.h">
+      <Filter>Header Files\hid_core\resources\abstracted_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_mcu_handler.cpp">
+      <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_mcu_handler.h">
+      <Filter>Header Files\hid_core\resources\abstracted_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_nfc_handler.cpp">
+      <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_nfc_handler.h">
+      <Filter>Header Files\hid_core\resources\abstracted_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_pad.cpp">
+      <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_pad.h">
+      <Filter>Header Files\hid_core\resources\abstracted_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_pad_holder.cpp">
+      <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_pad_holder.h">
+      <Filter>Header Files\hid_core\resources\abstracted_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_palma_handler.cpp">
+      <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_palma_handler.h">
+      <Filter>Header Files\hid_core\resources\abstracted_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_properties_handler.cpp">
+      <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_properties_handler.h">
+      <Filter>Header Files\hid_core\resources\abstracted_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_sixaxis_handler.cpp">
+      <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_sixaxis_handler.h">
+      <Filter>Header Files\hid_core\resources\abstracted_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\abstracted_pad\abstract_vibration_handler.cpp">
+      <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\abstracted_pad\abstract_vibration_handler.h">
+      <Filter>Header Files\hid_core\resources\abstracted_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\applet_resource.cpp">
+      <Filter>Source Files\hid_core\resources</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\applet_resource.h">
+      <Filter>Header Files\hid_core\resources</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\controller_base.cpp">
+      <Filter>Source Files\hid_core\resources</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\controller_base.h">
+      <Filter>Header Files\hid_core\resources</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\debug_pad\debug_pad.cpp">
+      <Filter>Source Files\hid_core\resources\debug_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\debug_pad\debug_pad.h">
+      <Filter>Header Files\hid_core\resources\debug_pad</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\resources\debug_pad\debug_pad_types.h">
+      <Filter>Header Files\hid_core\resources\debug_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\digitizer\digitizer.cpp">
+      <Filter>Source Files\hid_core\resources\digitizer</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\digitizer\digitizer.h">
+      <Filter>Header Files\hid_core\resources\digitizer</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\hid_firmware_settings.cpp">
+      <Filter>Source Files\hid_core\resources</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\hid_firmware_settings.h">
+      <Filter>Header Files\hid_core\resources</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\resources\irs_ring_lifo.h">
+      <Filter>Header Files\hid_core\resources</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\keyboard\keyboard.cpp">
+      <Filter>Source Files\hid_core\resources\keyboard</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\keyboard\keyboard.h">
+      <Filter>Header Files\hid_core\resources\keyboard</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\resources\keyboard\keyboard_types.h">
+      <Filter>Header Files\hid_core\resources\keyboard</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\mouse\debug_mouse.cpp">
+      <Filter>Source Files\hid_core\resources\mouse</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\mouse\debug_mouse.h">
+      <Filter>Header Files\hid_core\resources\mouse</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\mouse\mouse.cpp">
+      <Filter>Source Files\hid_core\resources\mouse</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\mouse\mouse.h">
+      <Filter>Header Files\hid_core\resources\mouse</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\resources\mouse\mouse_types.h">
+      <Filter>Header Files\hid_core\resources\mouse</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\npad\npad.cpp">
+      <Filter>Source Files\hid_core\resources\npad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\npad\npad.h">
+      <Filter>Header Files\hid_core\resources\npad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\npad\npad_data.cpp">
+      <Filter>Source Files\hid_core\resources\npad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\npad\npad_data.h">
+      <Filter>Header Files\hid_core\resources\npad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\npad\npad_resource.cpp">
+      <Filter>Source Files\hid_core\resources\npad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\npad\npad_resource.h">
+      <Filter>Header Files\hid_core\resources\npad</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\resources\npad\npad_types.h">
+      <Filter>Header Files\hid_core\resources\npad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\npad\npad_vibration.cpp">
+      <Filter>Source Files\hid_core\resources\npad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\npad\npad_vibration.h">
+      <Filter>Header Files\hid_core\resources\npad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\palma\palma.cpp">
+      <Filter>Source Files\hid_core\resources\palma</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\palma\palma.h">
+      <Filter>Header Files\hid_core\resources\palma</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\resources\ring_lifo.h">
+      <Filter>Header Files\hid_core\resources</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\resources\shared_memory_format.h">
+      <Filter>Header Files\hid_core\resources</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\shared_memory_holder.cpp">
+      <Filter>Source Files\hid_core\resources</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\shared_memory_holder.h">
+      <Filter>Header Files\hid_core\resources</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\six_axis\console_six_axis.cpp">
+      <Filter>Source Files\hid_core\resources\six_axis</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\six_axis\console_six_axis.h">
+      <Filter>Header Files\hid_core\resources\six_axis</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\six_axis\seven_six_axis.cpp">
+      <Filter>Source Files\hid_core\resources\six_axis</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\six_axis\seven_six_axis.h">
+      <Filter>Header Files\hid_core\resources\six_axis</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\six_axis\six_axis.cpp">
+      <Filter>Source Files\hid_core\resources\six_axis</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\six_axis\six_axis.h">
+      <Filter>Header Files\hid_core\resources\six_axis</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\system_buttons\capture_button.cpp">
+      <Filter>Source Files\hid_core\resources\system_buttons</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\system_buttons\capture_button.h">
+      <Filter>Header Files\hid_core\resources\system_buttons</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\system_buttons\home_button.cpp">
+      <Filter>Source Files\hid_core\resources\system_buttons</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\system_buttons\home_button.h">
+      <Filter>Header Files\hid_core\resources\system_buttons</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\system_buttons\sleep_button.cpp">
+      <Filter>Source Files\hid_core\resources\system_buttons</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\system_buttons\sleep_button.h">
+      <Filter>Header Files\hid_core\resources\system_buttons</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\resources\system_buttons\system_button_types.h">
+      <Filter>Header Files\hid_core\resources\system_buttons</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\touch_screen\gesture.cpp">
+      <Filter>Source Files\hid_core\resources\touch_screen</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\touch_screen\gesture.h">
+      <Filter>Header Files\hid_core\resources\touch_screen</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\touch_screen\gesture_handler.cpp">
+      <Filter>Source Files\hid_core\resources\touch_screen</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\touch_screen\gesture_handler.h">
+      <Filter>Header Files\hid_core\resources\touch_screen</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\touch_screen\touch_screen.cpp">
+      <Filter>Source Files\hid_core\resources\touch_screen</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\touch_screen\touch_screen.h">
+      <Filter>Header Files\hid_core\resources\touch_screen</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\touch_screen\touch_screen_driver.cpp">
+      <Filter>Source Files\hid_core\resources\touch_screen</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\touch_screen\touch_screen_driver.h">
+      <Filter>Header Files\hid_core\resources\touch_screen</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\touch_screen\touch_screen_resource.cpp">
+      <Filter>Source Files\hid_core\resources\touch_screen</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\touch_screen\touch_screen_resource.h">
+      <Filter>Header Files\hid_core\resources\touch_screen</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\resources\touch_screen\touch_types.h">
+      <Filter>Header Files\hid_core\resources\touch_screen</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\unique_pad\unique_pad.cpp">
+      <Filter>Source Files\hid_core\resources\unique_pad</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\unique_pad\unique_pad.h">
+      <Filter>Header Files\hid_core\resources\unique_pad</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\vibration\gc_vibration_device.cpp">
+      <Filter>Source Files\hid_core\resources\vibration</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\vibration\gc_vibration_device.h">
+      <Filter>Header Files\hid_core\resources\vibration</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\vibration\n64_vibration_device.cpp">
+      <Filter>Source Files\hid_core\resources\vibration</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\vibration\n64_vibration_device.h">
+      <Filter>Header Files\hid_core\resources\vibration</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\vibration\vibration_base.cpp">
+      <Filter>Source Files\hid_core\resources\vibration</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\vibration\vibration_base.h">
+      <Filter>Header Files\hid_core\resources\vibration</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\resources\vibration\vibration_device.cpp">
+      <Filter>Source Files\hid_core\resources\vibration</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\resources\vibration\vibration_device.h">
+      <Filter>Header Files\hid_core\resources\vibration</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

@@ -11,7 +11,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/input.h"
 #include "yuzu_common/param_package.h"
-#include "yuzu_hid_core/hid_types.h"
+#include "switch_hid_types.h"
 #include <nxemu-module-spec/input.h>
 
 namespace InputModule {
@@ -41,11 +41,11 @@ struct DeviceStatus {
     MouseStickValue mouse_stick_value{};
 
     // Data for the operating system
-    Core::HID::KeyboardKey keyboard_state{};
-    Core::HID::KeyboardModifier keyboard_moddifier_state{};
-    Core::HID::MouseButton mouse_button_state{};
+    SwitchHid::KeyboardKey keyboard_state{};
+    SwitchHid::KeyboardModifier keyboard_moddifier_state{};
+    SwitchHid::MouseButton mouse_button_state{};
     MousePosition mouse_position_state{};
-    Core::HID::AnalogStickState mouse_wheel_state{};
+    SwitchHid::AnalogStickState mouse_wheel_state{};
 };
 
 // The host keyboard and mouse, as reported to games

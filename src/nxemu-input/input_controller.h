@@ -15,7 +15,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/input.h"
 #include "yuzu_common/param_package.h"
-#include "yuzu_hid_core/hid_types.h"
+#include "switch_hid_types.h"
 #include <nxemu-module-spec/input.h>
 
 namespace InputModule
@@ -98,7 +98,7 @@ private:
         MotionInput emulated{};
     };
 
-    static constexpr InputPowerInfo FullPowerInfo{false, false, static_cast<uint32_t>(Core::HID::NpadBatteryLevel::Full)};
+    static constexpr InputPowerInfo FullPowerInfo{false, false, static_cast<uint32_t>(SwitchHid::NpadBatteryLevel::Full)};
 
     struct ControllerStatus
     {
@@ -114,8 +114,8 @@ private:
         Common::Input::NfcStatus nfc_values{};
 
         // Data for the operating system
-        Core::HID::NpadButtonState npad_button_state{};
-        Core::HID::DebugPadButton debug_pad_button_state{};
+        SwitchHid::NpadButtonState npad_button_state{};
+        SwitchHid::DebugPadButton debug_pad_button_state{};
         bool home{};
         bool capture{};
         InputStick left_stick{};
@@ -148,7 +148,7 @@ private:
     void SetNfc(const Common::Input::CallbackStatus & callback);
 
     std::vector<Common::ParamPackage> MappedDevices() const;
-    Core::HID::NpadButton GetTurboButtonMask() const;
+    SwitchHid::NpadButton GetTurboButtonMask() const;
     void TriggerOnChange(ControllerTriggerType type);
 
     const uint32_t player_index;
@@ -158,7 +158,7 @@ private:
     bool is_initialized{false};
     f32 motion_sensitivity{MotionInput::IsAtRestStandard};
     u32 turbo_button_state{0};
-    std::array<Core::HID::VibrationValue, 2> last_vibration_value{Core::HID::DEFAULT_VIBRATION_VALUE, Core::HID::DEFAULT_VIBRATION_VALUE};
+    std::array<SwitchHid::VibrationValue, 2> last_vibration_value{SwitchHid::DEFAULT_VIBRATION_VALUE, SwitchHid::DEFAULT_VIBRATION_VALUE};
     std::array<std::chrono::steady_clock::time_point, 2> last_vibration_timepoint{};
 
     ButtonParams button_params;

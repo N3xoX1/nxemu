@@ -62,10 +62,6 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "tz", "src\3rd_party\tz\tz.v
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "yuzu_common", "src\yuzu_common\yuzu_common.vcxproj", "{250224F2-2E89-410E-8BDB-875959DABA2C}"
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "yuzu_hid_core", "src\yuzu_hid_core\yuzu_hid_core.vcxproj", "{58ED6CB7-4A88-455E-87DA-39E34CD7B1CF}"
-EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "yuzu_input_common", "src\yuzu_input_common\yuzu_input_common.vcxproj", "{D45CCCC7-A1E9-47B5-B9FA-0B599DC8B962}"
-EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "sirit", "external\sirit.vcxproj", "{583146AF-EE19-454C-8646-B202C0EB82BA}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "yuzu_shader_recompiler", "src\yuzu_shader_recompiler\yuzu_shader_recompiler.vcxproj", "{70E74561-B64C-4FF8-9EA5-472BD2D98A4C}"
@@ -252,22 +248,6 @@ Global
 		{250224F2-2E89-410E-8BDB-875959DABA2C}.Release|x64.Build.0 = Release|x64
 		{250224F2-2E89-410E-8BDB-875959DABA2C}.Release|x86.ActiveCfg = Release|x64
 		{250224F2-2E89-410E-8BDB-875959DABA2C}.Release|x86.Build.0 = Release|x64
-		{58ED6CB7-4A88-455E-87DA-39E34CD7B1CF}.Debug|x64.ActiveCfg = Debug|x64
-		{58ED6CB7-4A88-455E-87DA-39E34CD7B1CF}.Debug|x64.Build.0 = Debug|x64
-		{58ED6CB7-4A88-455E-87DA-39E34CD7B1CF}.Debug|x86.ActiveCfg = Debug|x64
-		{58ED6CB7-4A88-455E-87DA-39E34CD7B1CF}.Debug|x86.Build.0 = Debug|x64
-		{58ED6CB7-4A88-455E-87DA-39E34CD7B1CF}.Release|x64.ActiveCfg = Release|x64
-		{58ED6CB7-4A88-455E-87DA-39E34CD7B1CF}.Release|x64.Build.0 = Release|x64
-		{58ED6CB7-4A88-455E-87DA-39E34CD7B1CF}.Release|x86.ActiveCfg = Release|x64
-		{58ED6CB7-4A88-455E-87DA-39E34CD7B1CF}.Release|x86.Build.0 = Release|x64
-		{D45CCCC7-A1E9-47B5-B9FA-0B599DC8B962}.Debug|x64.ActiveCfg = Debug|x64
-		{D45CCCC7-A1E9-47B5-B9FA-0B599DC8B962}.Debug|x64.Build.0 = Debug|x64
-		{D45CCCC7-A1E9-47B5-B9FA-0B599DC8B962}.Debug|x86.ActiveCfg = Debug|Win32
-		{D45CCCC7-A1E9-47B5-B9FA-0B599DC8B962}.Debug|x86.Build.0 = Debug|Win32
-		{D45CCCC7-A1E9-47B5-B9FA-0B599DC8B962}.Release|x64.ActiveCfg = Release|x64
-		{D45CCCC7-A1E9-47B5-B9FA-0B599DC8B962}.Release|x64.Build.0 = Release|x64
-		{D45CCCC7-A1E9-47B5-B9FA-0B599DC8B962}.Release|x86.ActiveCfg = Release|Win32
-		{D45CCCC7-A1E9-47B5-B9FA-0B599DC8B962}.Release|x86.Build.0 = Release|Win32
 		{583146AF-EE19-454C-8646-B202C0EB82BA}.Debug|x64.ActiveCfg = Debug|x64
 		{583146AF-EE19-454C-8646-B202C0EB82BA}.Debug|x64.Build.0 = Debug|x64
 		{583146AF-EE19-454C-8646-B202C0EB82BA}.Debug|x86.ActiveCfg = Debug|x64

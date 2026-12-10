@@ -1,8 +1,8 @@
 #include "input_manager.h"
-#include "yuzu_input_common/drivers/android.h"
-#include "yuzu_input_common/drivers/keyboard.h"
-#include "yuzu_input_common/drivers/virtual_gamepad.h"
-#include "yuzu_input_common/main.h"
+#include "input_common/drivers/android.h"
+#include "input_common/drivers/keyboard.h"
+#include "input_common/drivers/virtual_gamepad.h"
+#include "input_common/main.h"
 #include <unordered_map>
 #include <vector>
 
