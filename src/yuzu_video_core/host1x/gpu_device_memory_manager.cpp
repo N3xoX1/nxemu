@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <type_traits>
 
 #include "yuzu_common/address_space.h"
@@ -338,6 +339,8 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
     // queued for: no batch is applied until the new backing is in place
     std::unique_lock<std::mutex> release_lk = LockReleasesForMappingChange();
     DetachReadCachedHolds(address, size);
+    std::optional<Common::ScopedRangeLock> counter_lk(std::in_place, counter_guard, address, size);
+    MoveCachedWatches(address, size, false);
     std::unique_lock lk(mapping_guard);
     for (size_t i = 0; i < num_pages; i++)
     {
@@ -374,6 +377,8 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
         UpdateContinuityBoundary(start_page_d + num_pages);
     }
     lk.unlock();
+    MoveCachedWatches(address, size, true);
+    counter_lk.reset();
     release_lk.unlock();
     if (device_inter != nullptr)
     {
@@ -395,6 +400,8 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
     // queued for
     std::unique_lock<std::mutex> release_lk = LockReleasesForMappingChange();
     DetachReadCachedHolds(address, size);
+    Common::ScopedRangeLock counter_lk(counter_guard, address, size);
+    MoveCachedWatches(address, size, false);
     std::scoped_lock lk(mapping_guard);
     for (size_t i = 0; i < num_pages; i++)
     {
@@ -1080,12 +1087,53 @@ void DeviceMemoryManager<Traits>::DetachReadCachedHolds(DAddr address, size_t si
         const s32 release = -static_cast<s32>(held);
         ForEachProcessRange(static_cast<DAddr>(page) << DEVICE_PAGEBITS, DEVICE_PAGESIZE,
                             [release](IMemory& memory, VAddr begin, uint64_t bytes) {
-            memory.RasterizerMarkRegionReadCached(begin, bytes, release);
+            memory.UpdateGuestPageWatch(begin, bytes, GuestPageWatch::ReadCached, release);
         });
         std::scoped_lock lk{detached_holds_mutex};
         detached_read_cached_holds[page] += held;
         has_detached_holds.store(true, std::memory_order_release);
     }
+}
+
+template <typename Traits>
+void DeviceMemoryManager<Traits>::MoveCachedWatches(DAddr address, size_t size, bool caching)
+{
+#if !defined(__APPLE__)
+    const size_t page_end = Common::DivCeil(address + size, DEVICE_PAGESIZE);
+    IMemory* run_memory = nullptr;
+    Asid run_asid{};
+    VAddr run_begin{};
+    size_t run_bytes{};
+    const auto flush_run = [&] {
+        if (run_bytes != 0 && run_memory != nullptr)
+        {
+            DeviceMethods::MarkRegionCaching(run_memory, run_begin, run_bytes, caching);
+        }
+        run_bytes = 0;
+    };
+    for (size_t page = address >> DEVICE_PAGEBITS; page < page_end; ++page)
+    {
+        const auto [asid, backing] = ExtractCPUBacking(page);
+        if (backing == 0 ||
+            cached_pages->at(page >> subentries_shift).Count(page).load(std::memory_order_acquire) == 0)
+        {
+            flush_run();
+            continue;
+        }
+        const VAddr page_vaddr = Common::AlignDown(backing, DEVICE_PAGESIZE);
+        if (run_bytes != 0 && asid.id == run_asid.id && page_vaddr == run_begin + run_bytes)
+        {
+            run_bytes += DEVICE_PAGESIZE;
+            continue;
+        }
+        flush_run();
+        run_memory = GetRegisteredProcess(asid);
+        run_asid = asid;
+        run_begin = page_vaddr;
+        run_bytes = DEVICE_PAGESIZE;
+    }
+    flush_run();
+#endif
 }
 
 template <typename Traits>
@@ -1121,7 +1169,7 @@ bool DeviceMemoryManager<Traits>::ReleaseDetachedHolds(DAddr addr, size_t size, 
         const DAddr end = std::min<DAddr>(addr + size, page_addr + DEVICE_PAGESIZE);
         read_cached_pages->at(page >> subentries_shift).Count(page).fetch_add(static_cast<CounterType>(delta), std::memory_order_release);
         ForEachProcessRange(begin, end - begin, [delta](IMemory& memory, VAddr range_begin, uint64_t bytes) {
-            memory.RasterizerMarkRegionReadCached(range_begin, bytes, delta);
+            memory.UpdateGuestPageWatch(range_begin, bytes, GuestPageWatch::ReadCached, delta);
         });
     }
     if (detached_read_cached_holds.empty())
@@ -1146,7 +1194,7 @@ void DeviceMemoryManager<Traits>::UpdatePagesReadCachedCountLocked(DAddr addr, s
         read_cached_pages->at(page >> subentries_shift).Count(page).fetch_add(static_cast<CounterType>(delta), std::memory_order_release);
     }
     ForEachProcessRange(addr, size, [delta](IMemory& memory, VAddr begin, uint64_t bytes) {
-        memory.RasterizerMarkRegionReadCached(begin, bytes, delta);
+        memory.UpdateGuestPageWatch(begin, bytes, GuestPageWatch::ReadCached, delta);
     });
 }
 
@@ -1154,7 +1202,7 @@ template <typename Traits>
 void DeviceMemoryManager<Traits>::UpdatePagesWriteProtectedCount(DAddr addr, uint64_t size, s32 delta)
 {
     ForEachProcessRange(addr, size, [delta](IMemory& memory, VAddr begin, uint64_t bytes) {
-        memory.RasterizerMarkRegionWriteProtected(begin, bytes, delta);
+        memory.UpdateGuestPageWatch(begin, bytes, GuestPageWatch::WriteProtected, delta);
     });
 }
 
@@ -1299,7 +1347,7 @@ struct MaxwellDeviceMethods
 {
     static inline void MarkRegionCaching(IMemory * interface, VAddr address, size_t size, bool caching)
     {
-        interface->RasterizerMarkRegionCached(address, size, caching);
+        interface->UpdateGuestPageWatch(address, size, GuestPageWatch::Cached, caching ? 1 : -1);
     }
 };
 } // namespace Tegra

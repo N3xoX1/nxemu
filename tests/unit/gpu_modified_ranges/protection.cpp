@@ -30,16 +30,15 @@ void Check(bool ok, const char* what) {
 // The page state the OS side applies: cached pages report CPU writes, write protected
 // pages report them exactly
 struct RecordingMemory : TestMemory {
-    std::map<u64, bool> cached;
+    std::map<u64, s32> cached;
     std::map<u64, s32> write_protected;
-    void RasterizerMarkRegionCached(uint64_t vaddr, uint64_t size, bool cached_) override {
-        for (u64 page = vaddr / Page; page < (vaddr + size) / Page; ++page) {
-            cached[page] = cached_;
+    void UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch watch, int32_t delta) override {
+        if (watch == GuestPageWatch::ReadCached) {
+            return;
         }
-    }
-    void RasterizerMarkRegionWriteProtected(uint64_t vaddr, uint64_t size, int32_t delta) override {
+        std::map<u64, s32>& counts = watch == GuestPageWatch::Cached ? cached : write_protected;
         for (u64 page = vaddr / Page; page < (vaddr + size) / Page; ++page) {
-            write_protected[page] += delta;
+            counts[page] += delta;
         }
     }
 };
@@ -60,7 +59,7 @@ struct Fixture {
     }
 
     bool Cached() {
-        return memory.cached[CpuBase / Page];
+        return memory.cached[CpuBase / Page] > 0;
     }
     s32 WriteProtected() {
         return memory.write_protected[CpuBase / Page];
@@ -93,11 +92,32 @@ void TestGpuWriteOnUntrackedPage() {
     Check(f.Cached() && f.WriteProtected() == 0, "the buffer tracker keeps the page cached");
 }
 
+#if !defined(__APPLE__)
+// A held page can outlive its backing: its late release must not reach the CPU page
+void TestCachedWatchFollowsBacking() {
+    constexpr VAddr OtherCpuBase = CpuBase + 4 * Page;
+    Fixture f;
+    f.device.UpdatePagesCachedCount(Base, Page, 1);
+    Check(f.memory.cached[CpuBase / Page] == 1, "a cached device page watches its CPU page");
+    f.device.Map(Base, OtherCpuBase, Page, f.asid, true);
+    Check(f.memory.cached[CpuBase / Page] == 0 && f.memory.cached[OtherCpuBase / Page] == 1,
+          "a remap moves the watch to the new CPU page");
+    f.device.Unmap(Base, Page);
+    Check(f.memory.cached[OtherCpuBase / Page] == 0, "an unmap releases the watch");
+    f.device.UpdatePagesCachedCount(Base, Page, -1);
+    Check(f.memory.cached[CpuBase / Page] == 0 && f.memory.cached[OtherCpuBase / Page] == 0,
+          "the late release reaches no CPU page");
+}
+#endif
+
 void TestRemapDuringReleaseBatch() {
     struct Memory : TestMemory {
         std::latch applying{1}, resume{1};
         std::map<VAddr, int> holds;
-        void RasterizerMarkRegionReadCached(VAddr addr, u64, s32 delta) override {
+        void UpdateGuestPageWatch(VAddr addr, u64, GuestPageWatch watch, s32 delta) override {
+            if (watch != GuestPageWatch::ReadCached) {
+                return;
+            }
             if (addr == CpuBase && delta < 0) {
                 applying.count_down();
                 resume.wait();
@@ -146,6 +166,9 @@ int main() {
     try {
         TestCpuWriteNextToGpuBytes();
         TestGpuWriteOnUntrackedPage();
+#if !defined(__APPLE__)
+        TestCachedWatchFollowsBacking();
+#endif
         TestRemapDuringReleaseBatch();
     } catch (const std::exception& e) {
         std::printf("FAILED: %s\n", e.what());

@@ -39,6 +39,13 @@ enum class ProcessorArchitecture
     AArch32,
 };
 
+enum class GuestPageWatch : uint32_t
+{
+    Cached = 0,     // CPU writes must reach the GPU caches
+    ReadCached,     // CPU reads must wait too: the GPU has data for the page not in guest memory yet
+    WriteProtected, // CPU writes must be reported exactly: the page holds GPU-written buffer bytes
+};
+
 enum class CpuHaltReason
 {
     StepThread,
@@ -81,7 +88,6 @@ nxinterface ICoreSystem
 nxinterface IMemory
 {
     virtual bool IsValidVirtualAddressRange(uint64_t base, uint64_t size) const = 0;
-    virtual void RasterizerMarkRegionCached(uint64_t vaddr, uint64_t size, bool cached) = 0;
     virtual uint8_t * GetPointerSilent(uint64_t vaddr) = 0;
     virtual bool InvalidateNCE(uint64_t vaddr, uint64_t size) = 0;
     virtual bool NceAccessAllowed(uint64_t vaddr, bool write) = 0;
@@ -105,10 +111,8 @@ nxinterface IMemory
     virtual bool WriteExclusive32(uint64_t addr, uint32_t value, uint32_t expected) = 0;
     virtual bool WriteExclusive64(uint64_t addr, uint64_t value, uint64_t expected) = 0;
     virtual bool WriteExclusive128(uint64_t addr, uint64_t valueHi, uint64_t valueLow, uint64_t expectedHi, uint64_t expectedLow) = 0;
-    // Readback-capable caches need native CPU reads tracked independently of buffer writes.
-    virtual void RasterizerMarkRegionReadCached(uint64_t vaddr, uint64_t size, int32_t delta) = 0;
-    // Pages holding GPU-written buffer data: CPU writes must fault, CPU reads stay native.
-    virtual void RasterizerMarkRegionWriteProtected(uint64_t vaddr, uint64_t size, int32_t delta) = 0;
+    // Each watch counts per guest page, and holds while its count is above zero
+    virtual void UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch watch, int32_t delta) = 0;
     // Whether a CPU access to a read-cached region faults until the cache releases it.
     virtual bool ProtectsReadCachedRegions() = 0;
     // A CPU access to a pending query result must fault and wait until the result is written.

@@ -163,8 +163,7 @@ public:
     void CompleteNceWriteFlush();
     /// Reports the cached pages the JIT marked in the write map since the last call.
     void HarvestCpuWrites();
-    void RasterizerMarkRegionReadCached(uint64_t vaddr, uint64_t size, int32_t delta) override;
-    void RasterizerMarkRegionWriteProtected(uint64_t vaddr, uint64_t size, int32_t delta) override;
+    void UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch watch, int32_t delta) override;
     bool ProtectsReadCachedRegions() override;
     bool ProtectsQueryResults() override;
     bool WriteGpuReadback(uint64_t vaddr, uint8_t * dst, const uint8_t * src, uint64_t size,
@@ -494,16 +493,6 @@ public:
      *
      */
     Result FlushDataCache(Common::ProcessAddress dest_addr, std::size_t size);
-
-    /**
-     * Marks each page within the specified address range as cached or uncached.
-     *
-     * @param vaddr  The virtual address indicating the start of the address range.
-     * @param size   The size of the address range in bytes.
-     * @param cached Whether or not any pages within the address range should be
-     *               marked as cached or uncached.
-     */
-    void RasterizerMarkRegionCached(uint64_t vaddr, u64 size, bool cached) override;
 
     /**
      * Marks each page within the specified address range as debug or non-debug.

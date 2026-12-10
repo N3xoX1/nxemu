@@ -1,7 +1,12 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
+#include <memory>
 #include <span>
+#include <vector>
+#include <nxemu-module-spec/cpu.h>
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/host_memory.h"
 
@@ -11,6 +16,69 @@ struct GpuPageWatch {
     bool cached;
     bool read_cached;
     bool write_protected;
+};
+
+class GpuPageWatchCounts {
+public:
+    GpuPageWatch Watch(u64 page) const {
+        const Counts* const counts = Find(page);
+        if (counts == nullptr) {
+            return {};
+        }
+        return {.cached = counts->cached != 0,
+                .read_cached = counts->read_cached != 0,
+                .write_protected = counts->write_protected != 0};
+    }
+
+    // A count stops at zero: a remapped page can be released by a cache that never watched it
+    void Add(u64 page, GuestPageWatch watch, s32 delta) {
+        Counts* counts = Find(page);
+        if (counts == nullptr) {
+            if (delta < 0) {
+                return;
+            }
+            counts = &Allocate(page);
+        }
+        u32& count = watch == GuestPageWatch::Cached        ? counts->cached
+                     : watch == GuestPageWatch::ReadCached ? counts->read_cached
+                                                           : counts->write_protected;
+        if (delta > 0) {
+            count += static_cast<u32>(delta);
+        } else {
+            count -= std::min(count, static_cast<u32>(-static_cast<s64>(delta)));
+        }
+    }
+
+private:
+    struct Counts {
+        u32 cached;
+        u32 read_cached;
+        u32 write_protected;
+    };
+    static constexpr u64 ChunkBits = 12;
+    static constexpr u64 ChunkMask = (u64{1} << ChunkBits) - 1;
+    using Chunk = std::array<Counts, ChunkMask + 1>;
+
+    Counts* Find(u64 page) const {
+        const u64 chunk = page >> ChunkBits;
+        if (chunk >= chunks.size() || chunks[chunk] == nullptr) {
+            return nullptr;
+        }
+        return &(*chunks[chunk])[page & ChunkMask];
+    }
+
+    Counts& Allocate(u64 page) {
+        const u64 chunk = page >> ChunkBits;
+        if (chunk >= chunks.size()) {
+            chunks.resize(chunk + 1);
+        }
+        if (chunks[chunk] == nullptr) {
+            chunks[chunk] = std::make_unique<Chunk>();
+        }
+        return (*chunks[chunk])[page & ChunkMask];
+    }
+
+    std::vector<std::unique_ptr<Chunk>> chunks;
 };
 
 struct HostProtectionMode {
