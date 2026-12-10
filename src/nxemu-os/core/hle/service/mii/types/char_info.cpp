@@ -223,6 +223,10 @@ Common::UUID CharInfo::GetCreateId() const {
     return create_id;
 }
 
+void CharInfo::SetNickname(const Nickname& nickname) {
+    name = nickname;
+}
+
 Nickname CharInfo::GetNickname() const {
     return name;
 }

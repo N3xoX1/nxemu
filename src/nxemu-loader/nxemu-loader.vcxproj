@@ -99,6 +99,7 @@
     <ClInclude Include="core\file_sys\system_archive\data\font_korean.h" />
     <ClInclude Include="core\file_sys\system_archive\data\font_nintendo_extended.h" />
     <ClInclude Include="core\file_sys\system_archive\data\font_standard.h" />
+    <ClInclude Include="core\file_sys\system_archive\data\mii_model_data.h" />
     <ClInclude Include="core\file_sys\system_archive\mii_model.h" />
     <ClInclude Include="core\file_sys\system_archive\ng_word.h" />
     <ClInclude Include="core\file_sys\system_archive\shared_font.h" />
@@ -184,6 +185,7 @@
     <ClCompile Include="core\file_sys\system_archive\data\font_korean.cpp" />
     <ClCompile Include="core\file_sys\system_archive\data\font_nintendo_extended.cpp" />
     <ClCompile Include="core\file_sys\system_archive\data\font_standard.cpp" />
+    <ClCompile Include="core\file_sys\system_archive\data\mii_model_data.cpp" />
     <ClCompile Include="core\file_sys\system_archive\mii_model.cpp" />
     <ClCompile Include="core\file_sys\system_archive\ng_word.cpp" />
     <ClCompile Include="core\file_sys\system_archive\shared_font.cpp" />
