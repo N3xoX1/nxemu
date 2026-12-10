@@ -1,0 +1,258 @@
+# NXEmu architecture roadmap
+
+Status: design draft, 2026-12-10. Companion of
+`docs/gpu-ir-coherence-contract.md`, which defines the GPU IR and the memory
+contract that most tracks below depend on.
+
+## 1. Target
+
+NXEmu must be faster and more accurate than static recompilations (recomps)
+of the same games, on the same machine.
+
+A recomp has three advantages:
+
+1. **Native CPU code**, compiled ahead of time by an optimizing compiler.
+2. **A graphics layer at the API level (NVN)**, so no pushbuffers, macros or
+   register state to decode.
+3. **All shaders known up front**, so no shader stutter.
+
+It also has weaknesses an emulator can beat:
+
+- one port per game, and each port has its own bugs;
+- graphics runtimes that copy and read back data because they lack a full
+  memory model (measured below);
+- no shared, tested, optimized rendering core.
+
+So the plan is to take the recomps' three advantages inside the emulator,
+generically, and keep the emulator's strengths: one optimized core, one
+memory contract and one test corpus for every game.
+
+What "faster" means, measured on a game where a recomp exists:
+
+- higher average FPS and better 1 % and 0.1 % lows;
+- no shader or JIT stutter after the first install;
+- RAM and VRAM at or under the recomp's;
+- the same image as the hardware path (GPU capture corpus).
+
+## 2. What the measures say
+
+| Fact | Source |
+|---|---|
+| TOTK runs at about 207 FPS, or 227 FPS with PGO | bench 2026-12-03 |
+| On desktop, only the GPU thread limits. +150 ns per draw costs 8–15 %; +1.5 µs per SVC is neutral | sensitivity tests 2026-11-10/11 |
+| The GPU thread spends about 1.4 µs per draw, with a flat profile. Micro-optimizations per draw are exhausted | G2 work |
+| Moving work between threads per draw (G1, G2) was neutral: the handoff ate the gain | G1, G2 |
+| NVN HLE through the Switch2RECOMP runtime, with a null backend: 210–242 FPS against 178 | track B, 2026-11-12 |
+| The same, with real Vulkan rendering: 119 FPS against 178 | track B steps 1–2 |
+| In that runtime, the submitting core spent 46 % in replay, and texture readbacks and mirror copies ran on a thread of their own | track B profile |
+| JIT: tiering on the core thread costs 8 %; full JIT cache clears made 1–2 s drops | JIT work |
+| Pipeline compile stalls are under 0.5 % of time on NVIDIA with a warm driver cache. A cold import is 96 % driver time | GPL phase 0, static harvest |
+| Host GPU time for a TOTK frame was about 3.9 ms (about 250 FPS) in the track B profile | track B |
+
+Two conclusions follow:
+
+1. **NVN HLE removes the decode cost.** A recomp-style runtime then loses that
+   gain again in its own replay, readbacks and copies. NVN HLE must
+   therefore feed NXEmu's own core, caches and memory contract, not a second
+   engine.
+2. **One GPU thread is the wall for every path:** hardware, NVN, and any
+   recomp-style runtime. The only way past it is to record commands on
+   several threads.
+
+## 3. Tracks
+
+Each track lists its gain, the evidence for it and its main risk. Tracks
+marked **core** are on the critical path to beating recomps.
+
+### T0. Safety net (done)
+
+- GPU capture, replay and compare corpus: `feature/gpu-capture`.
+- Coherency observer: step 1 of the contract.
+- Gate for every track: corpus within tolerance, TOTK and Odyssey bench
+  neutral or better, and checks on the bug-history games.
+
+### T1. GPU IR and common rendering core (core)
+
+- Content: sections 4 to 7 of the contract.
+- Gains:
+  - draw cost, with an experimental target of 1.0 µs per direct draw;
+  - backends no longer depend on Maxwell;
+  - one core for Vulkan and Metal.
+- Risk: the cost of building the IR on the decode thread.
+- First deliverable: direct draws on the IR, with an A/B setting.
+
+### T2. Parallel command recording (core, largest lever)
+
+The IR's immutable state blocks and declared memory accesses allow commands
+to be recorded on several threads at once.
+
+- **Ordering thread.** One thread walks the IR in order. It takes every
+  decision that depends on order:
+  - resource resolution;
+  - coherency decisions and barriers;
+  - query and conditional ordering.
+
+  Its output is a list of **recording batches**, one per render pass or
+  per group of compute dispatches. Each batch is self-contained.
+- **Recording workers.** N workers turn batches into host command buffers:
+  - on Vulkan, secondary command buffers, or primaries submitted in order;
+  - on Metal, parallel render encoders.
+
+  Each worker has its own descriptor pools and staging memory.
+- **Submission** stays in IR order.
+- The handoff happens once per batch (hundreds per frame), not once per
+  draw (about 7,600 per frame in TOTK). That avoids the cost that sank G1
+  and G2.
+- Gain: past the single GPU thread wall that bounds every path today. This
+  is the change that can move TOTK well past the current ceiling.
+- Risk: frames with few huge passes (one worker does all the work). Mitigate
+  by splitting a pass into several secondaries.
+- Ceiling: once the GPU thread wall is gone, the next limits are host GPU
+  time (about 3.9 ms a TOTK frame on the test machine) and the guest CPU
+  (T7). The gain is expected, not measured: the T2 prototype must show it
+  before anything else depends on it.
+- Prerequisite: T1 state blocks, and coherency decisions that no longer
+  happen inside the draw (the contract, step 5).
+
+### T3. NVN HLE on the IR (core)
+
+This replaces the plan of porting a recomp runtime (track B). The NVN
+frontend produces IR like the hardware frontends do:
+
+- NVN state objects become state blocks, built when the object is created,
+  not per draw.
+- NVN command buffers become IR streams. The translation runs where the
+  guest records them, or on a translation thread, as track B step 1 did.
+- Memory pools resolve to the same physical identities. Textures and
+  buffers live in NXEmu's caches, so there are no mirror readbacks and no
+  extra swizzle copies (track B's completion thread).
+- Shaders: NVN programs carry Maxwell binaries, so they go through NXEmu's
+  recompiler, not an external translator.
+- Expected gain:
+  - all of pushbuffer decode, macros and register state go away;
+  - the guest NVN driver code stops running (about 1 ms per frame in TOTK);
+  - with T2, the replay cost that limited track B is spread over the
+    workers.
+- Hybrid mode (contract 6.3): unimplemented functions fall back to the
+  hardware path at submission boundaries. A game can start with partial NVN
+  coverage.
+- Risk:
+  - NVN coverage per game (533 entry points in TOTK);
+  - games that bypass NVN, which the hybrid mode covers.
+
+Plan:
+
+1. Census and HLE hooks (track B PR1, already done) rebased on the IR
+   branch.
+2. NVN frontend for TOTK draws on IR direct draws, as soon as T1 has
+   them. Image checked against the hardware path with the capture corpus.
+3. Coverage and hybrid fallback.
+4. Measure against the hardware path and track B.
+
+### T4. Buffer V2: zero-copy guest memory
+
+- Guest memory is imported as host memory. 32 MiB chunks are already
+  imported for some paths. Buffers become views of it:
+  - no uploads and no duplicate copies;
+  - coherency comes down to visibility and barriers.
+- Tracking moves to byte ranges. The observer showed that 98 % of TOTK's
+  GPU buffer writes are partial pages.
+- Gains:
+  - upload cost, RAM, and much of section 2.3 of the contract;
+  - fewer CPU writes take the slow path (about 1 in 28 in TOTK today).
+- Risk:
+  - drivers without host memory import (some Android), which need a
+    staged fallback;
+  - GPU access to host memory is slower for data read many times, so keep
+    device-local copies for those buffers.
+- Prerequisite: the coherency manager (contract step 5).
+
+### T5. Texture V2
+
+- Images keyed by physical range and layout. Representations are explicit
+  (contract 5.4), and declared views replace heuristic overlap resolution.
+- Gains:
+  - reliability: most of the coherency bug history is in image aliasing;
+  - VRAM;
+  - simpler code.
+- Risk: the size of the change, done one format class at a time behind the
+  corpus.
+
+### T6. Shaders and pipelines ahead of time
+
+- Shader packs (NXShader, static harvest) give recomp-like zero stutter for
+  Nintendo games.
+- NVN programs are known when the game creates them, so with T3, compile at
+  load, as a recomp does.
+- Host descriptor model: descriptor buffers, or bindless where supported. It
+  cuts descriptor writes, which took 12–18 % of track B's replay and about
+  10 % of NXEmu draw cost.
+- Risk: driver support (descriptor buffers on Android and Metal), so a
+  fallback path is needed.
+
+### T7. CPU: emulator-built recompilation
+
+The recomps' CPU advantage is ahead-of-time optimized code. NXEmu can build
+it itself, generically:
+
+- **Persistent code cache.** Translated blocks are saved per game build and
+  reloaded, so there is no warm-up and no recompilation after a cache clear.
+- **Background optimizing tier.** Hot regions are recompiled off the core
+  threads, with whole-function optimization (register allocation across
+  blocks, flag elimination, call inlining) and installed atomically. On-core
+  tiering cost 8 %; off-core it does not touch the critical path.
+- **Ahead-of-time translation.** Profiled hot code from earlier runs is
+  translated and optimized before boot. This is a recomp built by the
+  emulator, with the JIT as fallback for self-modifying and unprofiled code.
+- Gains: startup, 1 % lows, and steady-state CPU time. CPU time decides the
+  frame rate once T2 removes the GPU thread wall, and on Android (NCE
+  aside).
+- Risk: invalidation correctness, which needs code page tracking and a cache
+  keyed by the hash of the game build.
+
+### T8. Threads and locks
+
+- One owner per structure. Pipeline stages (decode, order, record, submit)
+  linked by lock-free queues.
+- Lock-order detector and invariant checks in debug builds.
+- Gains:
+  - fewer waits (the decode thread blocked 13 % on `buffer_cache.mutex`);
+  - fewer deadlock classes.
+
+### T9. Maintainability
+
+- `RasterizerInterface` (72 virtual functions) shrinks to the contract's
+  questions (contract 5.6) plus the IR interface.
+- The 3,000-line template headers (buffer and texture caches) are split
+  into compiled units. This gives:
+  - faster builds;
+  - no stale-template traps in incremental builds;
+  - smaller binaries.
+- Module boundaries follow the layers: frontends, IR, core, backends.
+
+## 4. Order
+
+| Phase | Tracks | Exit criterion |
+|---|---|---|
+| A | T0 (done), contract step 1 (observer, done), observer runs in gameplay and on the bug-history games | no missed case in the corpus games |
+| B | T1 direct draws, then T2 prototype on direct draws | IR draws at or under 1.0 µs; parallel recording scales on TOTK |
+| C | T3 NVN frontend prototype on the IR (TOTK), beside T1's extension to the other command kinds | TOTK image right through NVN on the IR; FPS above the hardware path |
+| D | Coherency manager decides (contract step 5); T4 and T5 | old structures retired one by one per contract 5.9 |
+| E | T6 and T7 | no stutter after install; CPU recomp tier |
+| ongoing | T8, T9, Ampere frontend, Metal on the core | — |
+
+- Phase B and the start of phase C can overlap. T3 needs only IR direct
+  draws to start.
+- T7 is independent of the GPU work and can run in parallel.
+
+## 5. Open questions
+
+1. Which recomp games can serve as references for "faster than the
+   recomp", and on which machines?
+2. What batch granularity does T2 need on TOTK, and is it enough on games
+   with few large passes?
+3. How much of NVN do the top games use beyond TOTK's 533 entry points?
+4. Which Android drivers support host memory import and descriptor
+   buffers?
+5. How far can a background optimizing tier go before ahead-of-time
+   translation is needed?

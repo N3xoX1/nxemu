@@ -1,6 +1,6 @@
 # GPU IR and memory coherency contract
 
-Status: design draft, 2026-12-10. Nothing here is implemented yet.
+Status: design draft, 2026-12-10. Step 1 (observer) is implemented, see section 12.
 
 This document defines two things that must be designed together:
 
@@ -27,16 +27,20 @@ Goals:
    coherency bugs is a failure.
 3. No cost on the hardware path. FPS, frame pacing (1 % and 0.1 % lows),
    RAM and VRAM must stay neutral or better at each step.
-4. A future hybrid mode (NVN HLE plus hardware emulation in the same game)
-   must be possible without another rewrite.
+4. NVN HLE as a first-class frontend, and a hybrid mode (NVN HLE plus
+   hardware emulation in the same game) without another rewrite.
+5. Commands recorded on several threads (`docs/architecture-roadmap.md`,
+   T2): the IR must allow it from the start.
 
-Non-goals for now:
+The wider plan, including the target of beating static recompilations, is in
+`docs/architecture-roadmap.md`.
 
-- implementing NVN HLE or the Ampere frontend;
-- rewriting the texture or buffer caches;
-- changing GPU scheduling policies;
-- removing any existing tracking structure before its guarantees are proven
-  to be covered (section 5.9).
+Rules for the rewrites (buffer cache, texture cache, NVN frontend):
+
+- no existing tracking structure is removed before its guarantees are proven
+  to be covered (section 5.9);
+- the buffer and texture caches are rewritten only after the coherency
+  manager decides (step 5).
 
 ## 2. What exists today
 
@@ -78,10 +82,12 @@ state. The IR state blocks (section 4.2) generalize this.
   The cost of handing work between threads ate the gain.
 - Vertex and index sync uploads happen in only 0.07 % of calls.
 - NVN HLE track B (NVN → Vulkan through the Switch2RECOMP runtime):
-  - CPU-side gains were seen only with a null backend and async submit;
-    nothing was drawn;
-  - with real rendering, shader translation was the blocker;
-  - no significant FPS gain was shown on Windows.
+  - with a null backend it ran at 210–242 FPS against 178 on the hardware
+    path: decode cost is real;
+  - with real rendering it ran at 119 FPS. The runtime's own replay took 46 %
+    of the submitting core, and texture readbacks and mirror copies took a
+    thread of their own;
+  - so NVN must feed NXEmu's core and caches, not a second engine.
 - Android is different. NCE and the guest CPU are a larger share of the
   frame, so the IR must not add decode cost there.
 
@@ -448,6 +454,12 @@ driver's own pushbuffer output) is possible under three rules:
   remove more GPU thread work than it adds there.
 - There is no per-draw synchronization between threads. Work is handed over in
   batches, as the current stream does (lessons from G1 and G2).
+- Recording on several threads (roadmap T2) needs two things:
+  - every order-dependent decision (resolution, coherency, barriers, queries)
+    is taken by one ordering thread, before the handoff;
+  - one batch per render pass or compute group is recorded on a worker.
+
+  State blocks are immutable so that workers can read them without locks.
 - The experimental target for the first IR prototype is 1.0 µs per direct
   draw on the GPU thread. It is a target, not the success criterion.
 - Measure the whole pipeline, not one stage:
@@ -473,7 +485,10 @@ Each step must pass three gates:
 | 3 | The Vulkan path consumes IR state blocks natively for migrated draws, with no register reads | opt-in, then default |
 | 4 | Extend: indirect, compute, copies, clears, queries, conditional rendering, macros | per kind |
 | 5 | The coherency manager decides for migrated commands; old structures retire per section 5.9 | per structure |
-| 6 | Metal on the common core; Ampere frontend; NVN frontend prototype | new paths |
+| 6 | Parallel recording of IR batches (roadmap T2), first on direct draws | opt-in |
+| 7 | NVN frontend on the IR (roadmap T3), starting as soon as step 2 works; hybrid fallback | new path |
+| 8 | Buffer V2 and Texture V2 (roadmap T4, T5) on the coherency manager | per region class |
+| 9 | Metal on the common core; Ampere frontend | new paths |
 
 These run beside the steps, as separate work:
 
