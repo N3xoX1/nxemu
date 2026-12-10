@@ -158,6 +158,43 @@ Exact image equality is expected only across builds on the same GPU and
 driver. Reference images are per machine; the test compares a build with a
 reference build on the same machine.
 
+### What the replayer forces
+
+- Synchronous GPU (`NXEMU_GPU_SYNC=1`), shaders built before the draw, no disk
+  pipeline cache.
+- Conditional rendering and readbacks wait for GPU results
+  (`skip_conditional_render_wait`, `skip_readback_wait` and
+  `background_gpu_readbacks` off). With them on, a TOTK frame changed from run
+  to run (a whole frame darker).
+- The guest memory backing is committed at once: Vulkan imports guest RAM in
+  chunks, and an import over uncommitted pages failed and changed the buffer
+  path from run to run.
+
+What is left is GPU noise: on TOTK about one frame in five has 1 to ~100
+pixels that differ by 1 to 17 levels (rain, particles: order of atomics and
+blending). MK8 and Odyssey replay exactly.
+
+## Compare mode and corpus
+
+    nxgpureplay --compare <replay dir A> <replay dir B> [--report dir]
+                [--pixel-tolerance 8] [--max-pixels 64]
+
+A frame passes when its hash is equal, or when at most `max-pixels` pixels
+differ by more than `pixel-tolerance` on a channel. Failing frames get
+`a_`, `b_` and `diff_` (difference x8) images in the report folder. Exit code
+0 = pass, 3 = frames over the tolerance, 4 = not comparable.
+
+`tools/gpu-compare.ps1 -A <reference nxemu-video.dll> -B <tested dll>` replays
+every capture of a corpus folder (default `D:\nxcapture\corpus`) with both
+modules (`nxgpureplay --video`) and compares them. Frames of passing captures
+are deleted (3.6 MB each); the script refuses to start under 4 GB free.
+
+Corpus on the reference machine (RTX, 2026-12-10): `mk8-boot` (300 frames
+from boot), `mk8-title`, `odyssey-menu`, `totk-title` (hot starts at a fixed
+frame) and `totk-field-night` (hot start in gameplay, Ctrl+Shift+F12). A full
+run takes about 40 s. Checked: the same module on both sides passes; a module
+that drops one draw in 97 fails on all five captures.
+
 ## Steps
 
 1. Recorder: `IVideo` call journal + memory diffs, capture from boot only,
@@ -166,6 +203,6 @@ reference build on the same machine.
 3. Determinism check (1) on TOTK title screen, Odyssey, MK8.
 4. Start state snapshot (hot start), from a hotkey, a trigger file or a frame
    number. Done; validated on MK8 (title screen, `frame:400`, deterministic).
-5. `--compare` mode and a small capture corpus (TOTK, Odyssey, DOOM, MK1,
-   Absolum, Fenyx) with per-machine references; script for A/B of two builds.
+5. `--compare` mode, A/B script and a first corpus (MK8, Odyssey, TOTK). Done.
+   Next: more games (DOOM, MK1, Absolum, Fenyx, Pikmin 4) and gameplay scenes.
 6. v2 memory tracking (written pages only), offscreen rendering.

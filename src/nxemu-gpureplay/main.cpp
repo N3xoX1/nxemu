@@ -4,11 +4,14 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -365,6 +368,154 @@ void WriteTga(const std::filesystem::path& path, const uint8_t* rgba, uint32_t w
     out.write(reinterpret_cast<const char*>(bgra.data()), bgra.size());
 }
 
+bool ReadTga(const std::filesystem::path& path, std::vector<uint8_t>& bgra, uint32_t& width,
+             uint32_t& height) {
+    std::ifstream in{path, std::ios::binary};
+    uint8_t header[18]{};
+    if (!in.read(reinterpret_cast<char*>(header), sizeof(header)) || header[2] != 2 ||
+        header[16] != 32) {
+        return false; // Only what WriteTga writes
+    }
+    in.seekg(header[0], std::ios::cur);
+    width = header[12] | (header[13] << 8);
+    height = header[14] | (header[15] << 8);
+    bgra.resize(static_cast<size_t>(width) * height * 4);
+    return static_cast<bool>(in.read(reinterpret_cast<char*>(bgra.data()), bgra.size()));
+}
+
+struct CompareOptions {
+    std::filesystem::path a;
+    std::filesystem::path b;
+    std::filesystem::path report; // Diff images of failing frames, empty = <b>/compare
+    uint32_t pixel_tolerance = 8;  // Channel difference that counts a pixel as changed
+    uint64_t max_pixels = 64;      // Changed pixels a frame may have
+};
+
+std::map<uint64_t, uint64_t> ReadHashes(const std::filesystem::path& dir) {
+    std::map<uint64_t, uint64_t> hashes;
+    std::ifstream in{dir / "hashes.txt"};
+    std::string line;
+    while (std::getline(in, line)) {
+        uint64_t frame = 0;
+        uint64_t hash = 0;
+        if (std::sscanf(line.c_str(), "%llu %llx", reinterpret_cast<unsigned long long*>(&frame),
+                        reinterpret_cast<unsigned long long*>(&hash)) == 2) {
+            hashes[frame] = hash;
+        }
+    }
+    return hashes;
+}
+
+/// Compares two replays of the same capture. Frames with equal hashes pass; others pass while
+/// at most max_pixels pixels differ by more than pixel_tolerance on a channel (GPU noise from
+/// atomics and blending order). Returns 0 = same, 3 = frames over the tolerance, 4 = the
+/// replays cannot be compared.
+int CompareReplays(const CompareOptions& options) {
+    const std::map<uint64_t, uint64_t> hashes_a = ReadHashes(options.a);
+    const std::map<uint64_t, uint64_t> hashes_b = ReadHashes(options.b);
+    if (hashes_a.empty() || hashes_a.size() != hashes_b.size()) {
+        std::printf("compare: frame count differs (%zu vs %zu)\n", hashes_a.size(),
+                    hashes_b.size());
+        return 4;
+    }
+    const std::filesystem::path report =
+        options.report.empty() ? options.b / "compare" : options.report;
+    uint64_t exact = 0;
+    uint64_t noise = 0;
+    uint64_t failed = 0;
+    uint64_t missing = 0;
+    std::vector<uint8_t> image_a;
+    std::vector<uint8_t> image_b;
+    for (const auto& [frame, hash] : hashes_a) {
+        const auto other = hashes_b.find(frame);
+        if (other == hashes_b.end()) {
+            ++missing;
+            continue;
+        }
+        if (other->second == hash) {
+            ++exact;
+            continue;
+        }
+        char name[32];
+        std::snprintf(name, sizeof(name), "frame_%05llu.tga", static_cast<unsigned long long>(frame));
+        uint32_t wa = 0, ha = 0, wb = 0, hb = 0;
+        if (!ReadTga(options.a / name, image_a, wa, ha) || !ReadTga(options.b / name, image_b, wb, hb) ||
+            wa != wb || ha != hb) {
+            std::printf("  frame %05llu: hashes differ, no comparable images\n",
+                        static_cast<unsigned long long>(frame));
+            ++failed;
+            continue;
+        }
+        uint64_t changed = 0;
+        uint64_t any = 0;
+        uint32_t worst = 0;
+        std::vector<uint8_t> diff(image_a.size());
+        for (size_t i = 0; i < image_a.size(); i += 4) {
+            uint32_t pixel = 0;
+            for (size_t c = 0; c < 3; ++c) {
+                const uint32_t d = static_cast<uint32_t>(std::abs(int{image_a[i + c]} - int{image_b[i + c]}));
+                pixel = std::max(pixel, d);
+                diff[i + c] = static_cast<uint8_t>(std::min<uint32_t>(255, d * 8));
+            }
+            diff[i + 3] = 255;
+            any += pixel != 0;
+            changed += pixel > options.pixel_tolerance;
+            worst = std::max(worst, pixel);
+        }
+        if (changed <= options.max_pixels) {
+            ++noise;
+            continue;
+        }
+        ++failed;
+        std::printf("  frame %05llu: %llu pixels over tolerance (%llu differ, max %u)\n",
+                    static_cast<unsigned long long>(frame), static_cast<unsigned long long>(changed),
+                    static_cast<unsigned long long>(any), worst);
+        std::filesystem::create_directories(report);
+        // Diff x8, then both frames, for a quick look
+        std::vector<uint8_t> rgba(diff.size());
+        const auto to_rgba = [&](const std::vector<uint8_t>& bgra, const char* prefix) {
+            for (size_t i = 0; i < bgra.size(); i += 4) {
+                rgba[i + 0] = bgra[i + 2];
+                rgba[i + 1] = bgra[i + 1];
+                rgba[i + 2] = bgra[i + 0];
+                rgba[i + 3] = 255;
+            }
+            WriteTga(report / (std::string{prefix} + name), rgba.data(), wa, ha);
+        };
+        to_rgba(diff, "diff_");
+        to_rgba(image_a, "a_");
+        to_rgba(image_b, "b_");
+    }
+    std::printf("compare: %zu frames, %llu exact, %llu within tolerance, %llu over, %llu missing "
+                "(tolerance %u levels, %llu pixels)\n",
+                hashes_a.size(), static_cast<unsigned long long>(exact),
+                static_cast<unsigned long long>(noise), static_cast<unsigned long long>(failed),
+                static_cast<unsigned long long>(missing), options.pixel_tolerance,
+                static_cast<unsigned long long>(options.max_pixels));
+    return failed != 0 || missing != 0 ? 3 : 0;
+}
+
+bool ParseCompare(int argc, char** argv, CompareOptions& options) {
+    if (argc < 4) {
+        return false;
+    }
+    options.a = std::filesystem::u8path(argv[2]);
+    options.b = std::filesystem::u8path(argv[3]);
+    for (int i = 4; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--report" && i + 1 < argc) {
+            options.report = std::filesystem::u8path(argv[++i]);
+        } else if (arg == "--pixel-tolerance" && i + 1 < argc) {
+            options.pixel_tolerance = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 0));
+        } else if (arg == "--max-pixels" && i + 1 < argc) {
+            options.max_pixels = std::strtoull(argv[++i], nullptr, 0);
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
 struct Options {
     std::filesystem::path capture;
     std::filesystem::path out;
@@ -373,13 +524,18 @@ struct Options {
     bool async_gpu = false;
     bool visible = true;
     bool trace = false;
+    std::filesystem::path video; // Video module to load, empty = modules/video of this exe
 };
 
 void PrintUsage() {
     std::fprintf(stderr,
                  "usage: nxgpureplay <capture.nxgcap> [--out dir] [--frames N] [--no-images]\n"
                  "                   [--async-gpu] [--hidden]\n"
-                 "Writes <out>/hashes.txt (one line per frame) and <out>/frame_NNNNN.tga.\n");
+                 "                   [--video nxemu-video.dll]\n"
+                 "Writes <out>/hashes.txt (one line per frame) and <out>/frame_NNNNN.tga.\n"
+                 "       nxgpureplay --compare <replay dir A> <replay dir B> [--report dir]\n"
+                 "                   [--pixel-tolerance 8] [--max-pixels 64]\n"
+                 "Exit code 0 = same within tolerance, 3 = frames over tolerance, 4 = not comparable.\n");
 }
 
 bool ParseOptions(int argc, char** argv, Options& options) {
@@ -395,6 +551,8 @@ bool ParseOptions(int argc, char** argv, Options& options) {
             options.async_gpu = true;
         } else if (arg == "--trace") {
             options.trace = true;
+        } else if (arg == "--video" && i + 1 < argc) {
+            options.video = std::filesystem::u8path(argv[++i]);
         } else if (arg == "--hidden") {
             options.visible = false;
         } else if (!arg.empty() && arg[0] != '-' && options.capture.empty()) {
@@ -416,6 +574,14 @@ bool ParseOptions(int argc, char** argv, Options& options) {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string{argv[1]} == "--compare") {
+        CompareOptions compare;
+        if (!ParseCompare(argc, argv, compare)) {
+            PrintUsage();
+            return 2;
+        }
+        return CompareReplays(compare);
+    }
     Options options;
     if (!ParseOptions(argc, argv, options)) {
         PrintUsage();
@@ -463,7 +629,9 @@ int main(int argc, char** argv) {
     ModuleNotification notification;
     ModuleSettings moduleSettings;
     VideoModule videoModule;
-    const Path videoPath((const char*)coreSettings.moduleDir, coreSettings.moduleVideo.c_str());
+    const Path videoPath = options.video.empty()
+                               ? Path((const char*)coreSettings.moduleDir, coreSettings.moduleVideo.c_str())
+                               : Path(Common::FS::PathToUTF8String(std::filesystem::absolute(options.video)).c_str());
     if (!videoModule.Load(videoPath, &notification, &moduleSettings)) {
         std::fprintf(stderr, "nxgpureplay: cannot load %s\n", (const char*)videoPath);
         AppCleanup();
@@ -499,7 +667,8 @@ int main(int argc, char** argv) {
     // Hot-start captures carry the GPU state at their start, loaded by the video module
     using LoadStateFn = bool(__cdecl*)(uint16_t, const uint8_t*, uint32_t);
     const LoadStateFn load_state = reinterpret_cast<LoadStateFn>(
-        GetProcAddress(GetModuleHandleW(L"nxemu-video.dll"), "GpuCaptureLoadState"));
+        GetProcAddress(GetModuleHandleW(std::filesystem::u8path((const char*)videoPath).wstring().c_str()),
+                       "GpuCaptureLoadState"));
 
     std::unordered_map<uint64_t, std::unique_ptr<ReplayProcessMemory>> processes;
     std::unordered_map<int32_t, IChannelState*> channels;
