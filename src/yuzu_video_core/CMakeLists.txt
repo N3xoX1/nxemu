@@ -193,6 +193,8 @@ add_library(video_core STATIC
     invalidation_accumulator.h
     memory_manager.cpp
     memory_manager.h
+    pointer_windows.cpp
+    pointer_windows.h
     precompiled_headers.h
     default_presentation_profile.cpp
     default_presentation_profile.h

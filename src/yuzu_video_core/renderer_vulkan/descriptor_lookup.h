@@ -21,12 +21,14 @@ struct CompactStageInfo {
     std::vector<Shader::ImageBufferDescriptor> image_buffer_descriptors;
     std::vector<Shader::TextureDescriptor> texture_descriptors;
     std::vector<Shader::ImageDescriptor> image_descriptors;
+    std::vector<Shader::PointerTableDescriptor> pointer_table_descriptors;
     u32 constant_buffer_mask{};
     u32 runtime_sampler_count{};
     u32 input_attachment_mask{};
     u32 write_tracking_slots{};
     u32 runtime_image_write_mask_words{};
     bool uses_render_area{};
+    bool uses_pointer_windows{};
 
     CompactStageInfo() = default;
     explicit CompactStageInfo(const Shader::Info& info)
@@ -38,12 +40,15 @@ struct CompactStageInfo {
                                    info.image_buffer_descriptors.end()),
           texture_descriptors(info.texture_descriptors.begin(), info.texture_descriptors.end()),
           image_descriptors(info.image_descriptors.begin(), info.image_descriptors.end()),
+          pointer_table_descriptors(info.pointer_table_descriptors.begin(),
+                                    info.pointer_table_descriptors.end()),
           constant_buffer_mask{info.constant_buffer_mask},
           runtime_sampler_count{info.runtime_sampler_count},
           input_attachment_mask{info.input_attachment_mask},
           write_tracking_slots{info.write_tracking_slots},
           runtime_image_write_mask_words{info.runtime_image_write_mask_words},
-          uses_render_area{info.uses_render_area} {}
+          uses_render_area{info.uses_render_area},
+          uses_pointer_windows{info.uses_pointer_windows} {}
 };
 
 // Lives for one shader stage of one draw/dispatch. Never retains guest pointers across draws,

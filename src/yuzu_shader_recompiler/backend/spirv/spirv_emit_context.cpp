@@ -639,8 +639,9 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     DefineInputAttachments(program.info, texture_binding);
     DefineAttributeMemAccess(program.info);
     DefineWriteStorageCasLoopFunction(program);
-    DefineGlobalMemoryFunctions(program);
+    // The global memory functions read the pointer windows from the rescaling push constants
     DefineRescalingInput(program.info);
+    DefineGlobalMemoryFunctions(program);
     DefineWriteTrackingFunction(program.info);
     DefineRenderArea(program.info);
 }
@@ -1194,7 +1195,17 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             }
             Id unaligned_pair{};
             Id ssbo_size_word{};
-            if (!supports_uniform_aliasing) {
+            if (ssbo.is_pointer_window) {
+                // The window's base, aligned by the host, and size are in the push constants
+                const Id window{OpLoad(
+                    U32[NUM_POINTER_WINDOW_WORDS],
+                    OpAccessChain(TypePointer(spv::StorageClass::PushConstant,
+                                              U32[NUM_POINTER_WINDOW_WORDS]),
+                                  rescaling_push_constants, Const(pointer_windows_member_index),
+                                  Const(ssbo.cbuf_offset)))};
+                unaligned_pair = OpVectorShuffle(U32[2], window, window, 0U, 1U);
+                ssbo_size_word = OpCompositeExtract(U32[1], window, 2U);
+            } else if (!supports_uniform_aliasing) {
                 // The canonical uniform view has no U32/U32x2 descriptor aliases.
                 const IR::Value cbuf_index{ssbo.cbuf_index};
                 unaligned_pair = EmitGetCbufU32x2(*this, cbuf_index, IR::Value{ssbo.cbuf_offset});
@@ -1437,18 +1448,19 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
 
 void EmitContext::DefineRescalingInput(const Info& info) {
     if (!info.uses_rescaling_uniform && info.input_attachment_mask == 0 &&
-        info.write_tracking_slots == 0) {
+        info.write_tracking_slots == 0 && !info.uses_pointer_windows) {
         return;
     }
     if (profile.unified_descriptor_binding) {
         DefineRescalingInputPushConstant(info);
-    } else {
+    } else if (info.uses_rescaling_uniform || info.input_attachment_mask != 0 ||
+               info.write_tracking_slots != 0) {
         DefineRescalingInputUniformConstant();
     }
 }
 
 void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
-    boost::container::static_vector<Id, 6> members{};
+    boost::container::static_vector<Id, 7> members{};
     u32 member_index{0};
 
     rescaling_textures_type = TypeArray(U32[1], Const(4u));
@@ -1473,6 +1485,14 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     if (info.uses_render_area) {
         render_are_member_index = member_index++;
         members.push_back(F32[4]);
+    }
+    if (info.uses_pointer_windows) {
+        const Id windows_type{TypeArray(U32[NUM_POINTER_WINDOW_WORDS],
+                                        Const(static_cast<u32>(NUM_POINTER_WINDOWS)))};
+        Decorate(windows_type, spv::Decoration::ArrayStride,
+                 NUM_POINTER_WINDOW_WORDS * static_cast<u32>(sizeof(u32)));
+        pointer_windows_member_index = member_index++;
+        members.push_back(windows_type);
     }
     if (info.write_tracking_slots != 0) {
         const Id slots_type{TypeArray(U32[1], Const(info.write_tracking_slots * 2))};
@@ -1509,6 +1529,11 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
         MemberDecorate(push_constant_struct, render_are_member_index, spv::Decoration::Offset,
                        RENDERAREA_LAYOUT_OFFSET);
         MemberName(push_constant_struct, render_are_member_index, "render_area");
+    }
+    if (info.uses_pointer_windows) {
+        MemberDecorate(push_constant_struct, pointer_windows_member_index, spv::Decoration::Offset,
+                       POINTER_WINDOWS_LAYOUT_OFFSET);
+        MemberName(push_constant_struct, pointer_windows_member_index, "pointer_windows");
     }
     if (info.write_tracking_slots != 0) {
         MemberDecorate(push_constant_struct, write_track_member_index, spv::Decoration::Offset,

@@ -185,8 +185,23 @@ struct StorageBufferDescriptor {
     bool is_written;
     // Only global stores whose address is unknown at compile time may write it
     bool untracked_writes_only;
+    // A window the host binds over memory reached through pointers loaded from a storage buffer;
+    // cbuf_offset is then the window's index
+    bool is_pointer_window{};
 
     std::strong_ordering operator<=>(const StorageBufferDescriptor&) const = default;
+};
+
+/// Storage buffer windows bound for global memory reached through loaded pointers
+constexpr size_t NUM_POINTER_WINDOWS = 4;
+
+/// A storage buffer, described in a constant buffer, whose contents are pointers that global
+/// memory instructions dereference
+struct PointerTableDescriptor {
+    u32 cbuf_index;
+    u32 cbuf_offset;
+
+    std::strong_ordering operator<=>(const PointerTableDescriptor&) const = default;
 };
 
 struct TextureHandleTerm {
@@ -413,6 +428,11 @@ struct Info {
     u32 nvn_buffer_base{};
     std::bitset<NUM_NVN_STORAGE_BUFFERS> nvn_buffer_used{};
 
+    /// Storage buffers holding the pointers that global memory instructions dereference; the
+    /// pointer windows, the last storage buffers, cover what they point to
+    boost::container::static_vector<PointerTableDescriptor, 4> pointer_table_descriptors;
+    bool uses_pointer_windows{};
+
     bool requires_layer_emulation{};
     IR::Attribute emulated_layer{};
 
@@ -429,6 +449,17 @@ struct Info {
     TextureDescriptors texture_descriptors;
     ImageDescriptors image_descriptors;
 };
+
+/// Drops the pointer windows, the last storage buffers, for a program run where the host binds none
+inline void DropPointerWindows(Info& info) {
+    boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>& descs{
+        info.storage_buffers_descriptors};
+    while (!descs.empty() && descs.back().is_pointer_window) {
+        descs.pop_back();
+    }
+    info.pointer_table_descriptors.clear();
+    info.uses_pointer_windows = false;
+}
 
 inline u32 NvnStorageBufferOffset(const Info& info, size_t nvn_index) {
     return info.nvn_buffer_base +

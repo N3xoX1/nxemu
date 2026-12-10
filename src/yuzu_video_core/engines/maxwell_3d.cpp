@@ -1084,6 +1084,27 @@ size_t Maxwell3D::StaleCountOffset()
     return offsetof(Maxwell3D, stale_count);
 }
 
+bool Maxwell3D::IsMacroRangeContiguous(size_t index, size_t count) const
+{
+    const std::vector<GPUVAddr>& addresses = back_hle->addresses;
+    if (index + count > addresses.size() || addresses[index] == 0) {
+        return false;
+    }
+    for (size_t i = 1; i < count; ++i) {
+        if (addresses[index + i] != addresses[index] + i * sizeof(u32)) {
+            return false;
+        }
+    }
+    // The indirect draw binds the range from its first word: words past a page boundary
+    // must follow it in device memory too
+    const GPUVAddr first{addresses[index]};
+    const size_t size{count * sizeof(u32)};
+    if ((first & 0xFFF) + size <= 0x1000) {
+        return true;
+    }
+    return memory_manager.MaxContinuousRange(first, size) >= size;
+}
+
 bool Maxwell3D::AnySegmentDirty(const std::vector<std::pair<GPUVAddr, size_t>> & segments) const
 {
     for (const auto & [address, count] : segments)

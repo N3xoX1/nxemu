@@ -338,6 +338,7 @@ public:
     u32 rescaling_textures_member_index{};
     u32 rescaling_images_member_index{};
     u32 rescaling_downfactor_member_index{};
+    u32 pointer_windows_member_index{};
     u32 rescaling_attachment_reads_member_index{};
     u32 texture_rescaling_index{};
     u32 image_rescaling_index{};
