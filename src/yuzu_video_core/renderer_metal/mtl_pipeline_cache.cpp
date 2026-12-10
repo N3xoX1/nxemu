@@ -2472,7 +2472,7 @@ bool PipelineCache::CanReuseLastLookup(
     u32 hle_replacements) const noexcept {
     const Tegra::Engines::Maxwell3D::DirtyState& dirty = maxwell3d->dirty;
     return !dirty.pipeline_key_changed && !dirty.flags[VideoCommon::Dirty::Shaders] &&
-           !shader_infos_stale.load(std::memory_order_relaxed) &&
+           !shader_infos_stale.load(std::memory_order_relaxed) && StagesMatchRegisters() &&
            fast_lookup_pipeline != nullptr && fast_lookup_pipeline == current_graphics_pipeline &&
            looked_up_generation == graphics_state_generation && fast_lookup_engine == maxwell3d &&
            fast_lookup_topology == topology &&
@@ -2709,7 +2709,8 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         return pipeline;
     };
 
-    const bool shaders_dirty = maxwell3d->dirty.flags[VideoCommon::Dirty::Shaders];
+    const bool shaders_dirty =
+        maxwell3d->dirty.flags[VideoCommon::Dirty::Shaders] || !StagesMatchRegisters();
     if (!RefreshStages(graphics_key.unique_hashes)) {
         current_graphics_pipeline = nullptr;
         looked_up_generation = 0;

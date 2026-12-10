@@ -680,6 +680,8 @@ void Maxwell3D::CallMacroMethod(u32 method, const std::vector<u32> & parameters)
     {
         EmitIrBlocks();
     }
+    // The deferred draw below consumes any queued instance
+    ir_draw_queued = false;
 #endif
     StreamHeader(StreamDeferred, 0);
 }
@@ -1008,7 +1010,8 @@ void Maxwell3D::EmitIrBlocks()
     unknown &= VideoCommon::IR::AllKinds;
     const VideoCommon::IR::KindMask dirty = ir_dirty & VideoCommon::IR::AllKinds;
     ir_dirty = 0;
-    ir_draw_queued = false;
+    // ir_draw_queued stays: an instanced draw queued before these blocks is still pending until
+    // the end of the next macro runs it, and registers written after this point must reach it
     if (!ir_decode)
     {
         return;
@@ -1365,7 +1368,10 @@ void Maxwell3D::BackCallMethod(u32 method, u32 argument, bool is_last_call)
 #ifdef NXEMU_GPU_IR
     if (const u8 kinds = ir_kinds[method] & VideoCommon::IR::AllKinds; kinds != 0) [[unlikely]]
     {
-        draw_manager->IrFrontend()->MarkWritten(kinds);
+        if (VideoCommon::IR::MaxwellFrontend * const ir = draw_manager->IrFrontend())
+        {
+            ir->MarkWritten(kinds);
+        }
     }
 #endif
     ProcessDirtyRegisters(method, argument);

@@ -45,6 +45,10 @@ Mode GetMode();
 /// Read once from NXEMU_GPU_IR_USE: the backend takes state from the blocks
 bool UseBlocks();
 
+/// Test mode (env NXEMU_GPU_IR_STRESS=1): decode sends every third emit as unknown and the GPU
+/// thread rebuilds every block on every fifth draw, so the paths games rarely take run often
+bool Stress();
+
 /// The backend computed state from a block that differs from the old path, for verify
 void ReportBackendMismatch(BlockKind kind);
 
@@ -100,7 +104,8 @@ private:
     Slot<ViewportsBlock> viewports;
     Slot<VertexBuffersBlock> vertex_buffers;
     Slot<ProgramsBlock> programs;
-    BlockId next_id = 0;
+    BlockIds id_source;
+    std::uint32_t stress_count = 0;
     /// Kinds sent as unknown: their next build is sent even when it matches the slot, the GPU
     /// thread may hold another block for them
     KindMask forced = 0;
@@ -152,7 +157,8 @@ private:
     KindMask rebuild = AllKinds;
     DrawCommand last_command{};
     bool draw_ready = false;
-    BlockId next_id = 0;
+    BlockIds id_source;
+    std::uint32_t stress_count = 0;
 };
 
 } // namespace VideoCommon::IR

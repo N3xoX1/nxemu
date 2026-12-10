@@ -703,8 +703,9 @@ from the decode thread:
     found unchanged is the one the GPU thread holds, so nothing is built.
   - **Stale registers.** The decode side does not know a register (stale after an HLE macro).
     The kind is sent as *unknown*, and its next known build is always sent.
-- **Ids.** The GPU thread's own blocks take ids with the high bit set, so the two sides never
-  collide.
+- **Ids.** 64-bit. Each frontend instance (decode or GPU side, one per channel) numbers its
+  blocks in its own range (bits 48 to 62) and the GPU thread's own blocks have bit 63 set, so
+  an id names one block for the whole process and never repeats.
 
 `NXEMU_GPU_IR=verify` rebuilds every block from the GPU thread registers on every draw, and
 counts decode blocks that differ.
@@ -724,15 +725,16 @@ counts decode blocks that differ.
   gameplay draws get one, at about 46 ns.
 - Without the split GPU thread, both sides run on one thread and the result is the same:
   0 blocks differ.
-- Images match the reference on all 5 captures, with verify on (`gpu-compare.ps1`).
+- Images match the reference on all 5 captures, with verify on (`gpu-compare.ps1`). Verify
+  mode repairs a wrong decode block before the backend reads it, so this only proves the
+  counters; section 16 checks the images in build mode.
 
 Menus cost more per draw than gameplay. They draw little and change targets or programs on
 most draws: 45–66 % and 70–125 % of draws. A few hundred draws a frame make it small in
 absolute terms.
 
 Not exercised by the corpus: the GPU thread never had to build a block (0 builds), and no
-kind was sent as unknown. Those paths are covered by verify mode, but no capture needed them
-yet. A live run of games with more HLE macros will.
+kind was sent as unknown. Section 16 adds a stress mode that forces both.
 
 **Build option.** The hooks cost FPS even with `NXEMU_GPU_IR` unset: one OR per decode
 register write, branches on executable methods and on HLE writes, and new Maxwell3D fields.
@@ -742,9 +744,8 @@ TOTK, 4 A/B pairs against the commit before the IR (f3133a2600): 216.0 fps again
 out: 219.0 fps against 219.7 over 5 pairs, within noise. The IR must reach zero cost
 before it can be on in release builds; step 3 replaces work, it does not add any.
 
-Next: step 3, a Vulkan consumer of the blocks. It will cache the render pass and framebuffer
-per targets id, the viewport state per viewports id, and the vertex buffer bindings per
-vertex-buffers id.
+Next: step 3, a Vulkan consumer of the blocks (section 15). Caching by block id was measured
+afterwards and dropped (section 15).
 
 ## 15. Step 3, first part: the backend reads the blocks
 
@@ -784,6 +785,41 @@ on value changes, so it would avoid 0.1 to 1.4 % of the recomputes.
 
 What step 3 leaves on the registers: the rest of the pipeline key (blend, depth, rasterizer and
 vertex attribute state), dynamic state other than viewports and scissors, uniform buffer
-bindings, textures and samplers. They move with phase E (IR for the other state and command
-kinds). `NXEMU_GPU_IR_USE` becomes the default, and the register reads of the moved state are
-removed, after an outside review of the IR and the backend changes.
+bindings, textures and samplers. They move with roadmap phase D, before parallel recording.
+`NXEMU_GPU_IR_USE` becomes the default, and the register reads of the moved state are removed,
+at the end of that phase.
+
+## 16. Outside review of steps 2 and 3 (2026-12-10)
+
+An independent review of the branch found one bug and several gaps. Fixed:
+
+- **Deferred instanced draw with stale blocks.** An HLE macro that draws emitted blocks and
+  cleared `ir_draw_queued`; an instanced draw queued before it, still pending until the end of
+  the next macro, could then run with newer registers but older blocks. `ir_draw_queued` is
+  now cleared only where the deferred draw runs (end of a macro).
+- **Block ids** were 32-bit, shared by the kinds, and repeated across channels: they would wrap
+  after about an hour of TOTK. Now 64-bit per frontend instance (section 14).
+- **Stages not looked up again** when only the program region or `rasterize_enable` changed:
+  neither has a `Shaders` dirty flag (an old bug, also on the register path). The shader cache
+  keeps the region and rasterization state of its last lookup and looks up again, and the
+  pipeline fast path stops reusing, when they differ (Vulkan and Metal).
+- Capture restore resets both IR sides; `BackCallMethod` checks the GPU-side frontend; the
+  report text is only formatted when a report file is asked for.
+
+Checks added:
+
+- **Stress mode** (`NXEMU_GPU_IR_STRESS=1`): decode sends every third emit as unknown and the
+  GPU thread rebuilds every block on every fifth draw. Verify + use + stress on the corpus:
+  the GPU thread built 1,162 to 120,000 blocks per capture and 2,500 to 83,000 kinds were sent
+  as unknown, with 0 block and 0 backend differences.
+- **Images in build mode** (`NXEMU_GPU_IR=1`, use on, no verify, so no repair): all 5
+  captures match, also with stress on.
+- **Fast readback** (`NXEMU_REPLAY_FALSE=nxcore:GpuExactReadback`, the shipping default):
+  totk-field-night has 1 to 3 frames over tolerance (frames 6, 10, 36, 43) with any build,
+  including the build before the IR and the reference against itself: the known fast readback
+  race, not the IR. The other captures match exactly.
+
+Not changed yet, tracked in the roadmap (T1 neutrality rule): raw `MsaaMode` values and GPU
+virtual addresses in blocks, shader identity by address, the unused vertex buffer divisor.
+`NXEMU_GPU_IR_USE` stays opt-in until the rest of the direct draw state is in blocks and the
+register path of the moved state is removed (roadmap phase D).

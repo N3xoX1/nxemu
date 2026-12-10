@@ -68,7 +68,7 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
     // Removed shaders are freed: the stages that used them must be looked up again
     const bool stale = shader_infos_stale.load(std::memory_order_relaxed) &&
                        shader_infos_stale.exchange(false, std::memory_order_acquire);
-    if (!dirty[VideoCommon::Dirty::Shaders] && !stale) {
+    if (!dirty[VideoCommon::Dirty::Shaders] && !stale && StagesMatchRegisters()) {
         return last_shaders_valid;
     }
     dirty[VideoCommon::Dirty::Shaders] = false;
@@ -105,6 +105,7 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
     from_registers(programs);
 #endif
     stage_region = base_addr;
+    stage_rasterize = regs.rasterize_enable != 0;
     for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
         if (programs[index] == 0) {
             unique_hashes[index] = 0;

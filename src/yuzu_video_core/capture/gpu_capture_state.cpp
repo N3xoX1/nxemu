@@ -8,6 +8,7 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
+#include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/kepler_memory.h"
@@ -16,6 +17,9 @@
 #include "yuzu_video_core/engines/puller.h"
 #include "yuzu_video_core/host1x/syncpoint_manager.h"
 #include "yuzu_video_core/macro/macro.h"
+#ifdef NXEMU_GPU_IR
+#include "yuzu_video_core/ir/maxwell_frontend.h"
+#endif
 
 namespace VideoCapture {
 
@@ -156,6 +160,14 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     m3d.front_regs = m3d.regs;
     m3d.stale_regs = {};
     m3d.stale_count = 0;
+#ifdef NXEMU_GPU_IR
+    // Both IR sides start again from the restored registers
+    m3d.ir_dirty = VideoCommon::IR::AllKinds;
+    m3d.ir_draw_queued = false;
+    if (VideoCommon::IR::MaxwellFrontend* const ir = m3d.draw_manager->IrFrontend()) {
+        ir->MarkWritten(VideoCommon::IR::AllKinds);
+    }
+#endif
     for (size_t stage = 0; stage < m3d.front_uniforms.size(); ++stage) {
         for (size_t index = 0; index < m3d.front_uniforms[stage].size(); ++index) {
             const auto& buffer = m3d.state.shader_stages[stage].const_buffers[index];

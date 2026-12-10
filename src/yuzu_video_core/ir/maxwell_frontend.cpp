@@ -283,8 +283,16 @@ std::string Report(Stats& s) {
     return out;
 }
 
+const char* ReportPath() {
+    static const char* const path = [] {
+        const char* value = std::getenv("NXEMU_GPU_IR_REPORT");
+        return value != nullptr && *value != 0 ? value : nullptr;
+    }();
+    return path;
+}
+
 void WriteReportFile(const std::string& text) {
-    if (const char* path = std::getenv("NXEMU_GPU_IR_REPORT"); path != nullptr && *path != 0) {
+    if (const char* path = ReportPath()) {
         if (std::FILE* file = std::fopen(path, "wb")) {
             std::fwrite(text.data(), 1, text.size(), file);
             std::fclose(file);
@@ -301,9 +309,9 @@ void AppendBlock(std::vector<std::uint32_t>& stream, const Block& block) {
 
 template <typename Block>
 const std::uint32_t* ReadBlock(const std::uint32_t* words, Slot<Block>& slot) {
-    slot.id = words[0];
-    std::memcpy(&slot.block, words + 1, sizeof(Block));
-    return words + 1 + sizeof(Block) / 4;
+    std::memcpy(&slot.id, words, sizeof(BlockId));
+    std::memcpy(&slot.block, words + 2, sizeof(Block));
+    return words + 2 + sizeof(Block) / 4;
 }
 
 std::array<std::uint8_t, Maxwell::NUM_REGS> MakeRegisterKinds() {
@@ -372,6 +380,18 @@ Mode GetMode() {
     return mode;
 }
 
+bool Stress() {
+    static const bool stress = [] {
+        const char* value = std::getenv("NXEMU_GPU_IR_STRESS");
+        const bool on = value != nullptr && *value != 0 && std::strcmp(value, "0") != 0;
+        if (on) {
+            LOG_WARNING(HW_GPU, "GPU IR: stress test of the rare paths");
+        }
+        return on;
+    }();
+    return stress;
+}
+
 bool UseBlocks() {
     static const bool use = [] {
         const char* value = std::getenv("NXEMU_GPU_IR_USE");
@@ -413,7 +433,7 @@ void OnFrame() {
         LOG_INFO(HW_GPU, "{}", text);
         WriteReportFile(text);
         s.window_commands_max = 0;
-    } else if (s.frames % 30 == 0) {
+    } else if (s.frames % 30 == 0 && ReportPath() != nullptr) {
         // Short runs (GPU capture replays) still leave a report
         WriteReportFile(Report(s));
     }
@@ -431,8 +451,9 @@ void DecodeFrontend::Send(Slot<Block>& slot, Build&& build, std::vector<std::uin
         return;
     }
     std::memcpy(&slot.block, &block, sizeof(Block));
-    slot.id = ++next_id & ~ExecuteBuiltId;
-    stream.push_back(slot.id);
+    slot.id = id_source.Next();
+    stream.push_back(static_cast<std::uint32_t>(slot.id));
+    stream.push_back(static_cast<std::uint32_t>(slot.id >> 32));
     AppendBlock(stream, block);
     sent |= bit;
     GetDecodeStats().sent[static_cast<std::size_t>(kind)].Add();
@@ -441,6 +462,10 @@ void DecodeFrontend::Send(Slot<Block>& slot, Build&& build, std::vector<std::uin
 bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask build,
                           KindMask unknown, std::vector<std::uint32_t>& stream) {
     DecodeStats& d = GetDecodeStats();
+    if (Stress() && ++stress_count % 3 == 0) [[unlikely]] {
+        unknown |= build;
+        build = 0;
+    }
     const bool timed = (d.emits.Get() & TIMED_MASK) == 0;
     const Clock::time_point start = timed ? Clock::now() : Clock::time_point{};
     const Maxwell& regs = maxwell3d.front_regs;
@@ -483,6 +508,11 @@ bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask b
             std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count()));
     }
     return true;
+}
+
+BlockIds::BlockIds() {
+    static std::atomic<BlockId> instances{0};
+    base = ((instances.fetch_add(1, std::memory_order_relaxed) + 1) & 0x7FFF) << 48;
 }
 
 MaxwellFrontend::MaxwellFrontend(Tegra::Engines::Maxwell3D& maxwell3d_) : maxwell3d{maxwell3d_} {}
@@ -549,7 +579,7 @@ BlockId MaxwellFrontend::Current(Slot<Block>& slot, Build&& build) {
     }
     if (!same) {
         std::memcpy(&slot.block, &block, sizeof(Block));
-        slot.id = ExecuteBuiltId | ++next_id;
+        slot.id = ExecuteBuiltId | id_source.Next();
     }
     return slot.id;
 }
@@ -559,6 +589,9 @@ void MaxwellFrontend::OnDirectDraw(bool indexed, std::uint32_t instance_count) {
     const bool timed = (s.draws.Get() & TIMED_MASK) == 0;
     const Clock::time_point start = timed ? Clock::now() : Clock::time_point{};
     const Maxwell& regs = maxwell3d.regs;
+    if (Stress() && ++stress_count % 5 == 0) [[unlikely]] {
+        rebuild = AllKinds;
+    }
 
     DrawCommand command;
     std::memset(&command, 0, sizeof(command));

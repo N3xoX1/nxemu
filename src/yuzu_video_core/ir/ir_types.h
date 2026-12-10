@@ -18,8 +18,10 @@ namespace VideoCommon::IR {
 
 using GpuAddress = std::uint64_t;
 
-/// 0 is no block. Ids grow for the whole run; a changed block always gets a new id.
-using BlockId = std::uint32_t;
+/// 0 is no block. Each frontend instance (decode or GPU side, one per channel) numbers its
+/// blocks in its own range, so an id names one block for the whole process: a changed block
+/// always gets a new id and ids never repeat (48-bit counter per instance).
+using BlockId = std::uint64_t;
 
 enum class Topology : std::uint8_t {
     Points,
@@ -197,6 +199,19 @@ struct DrawCommand {
 };
 
 /// Decode thread ids are below this bit, ids of blocks the GPU thread built have it
-constexpr BlockId ExecuteBuiltId = 0x80000000U;
+constexpr BlockId ExecuteBuiltId = BlockId{1} << 63;
+
+/// Ids of one frontend instance: its range in bits 48 to 62, a counter below
+class BlockIds {
+public:
+    BlockIds();
+    BlockId Next() {
+        return base | ++counter;
+    }
+
+private:
+    BlockId base;
+    BlockId counter = 0;
+};
 
 } // namespace VideoCommon::IR

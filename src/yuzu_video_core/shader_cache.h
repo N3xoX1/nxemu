@@ -114,6 +114,15 @@ protected:
     /// Code region and program offset of each stage RefreshStages looked up
     GPUVAddr stage_region{};
     std::array<u32, NUM_PROGRAMS> stage_offsets{};
+    /// Rasterization state the stages were looked up with: the fragment stage is off without it
+    bool stage_rasterize = false;
+
+    /// True when the stages RefreshStages looked up still apply to the registers: the program
+    /// region and rasterization have no Shaders dirty flag of their own
+    [[nodiscard]] bool StagesMatchRegisters() const {
+        return maxwell3d->regs.program_region.Address() == stage_region &&
+               (maxwell3d->regs.rasterize_enable != 0) == stage_rasterize;
+    }
     bool last_shaders_valid = false;
     /// Set when shaders are removed: shader_infos may point to freed shaders
     std::atomic<bool> shader_infos_stale{false};
