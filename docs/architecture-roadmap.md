@@ -223,14 +223,23 @@ it itself, generically:
 
 ### T11. Guest sync and kernel fast paths
 
-- WaitForAddress and SignalToAddress cost ~1.4 µs each, ~16 000 calls per
-  second per core (~4–5 % of core time). Uncontended and non-blocking calls
-  are handled without a fiber switch or scheduler pass; the 50 µs idle spin
-  and timing reads (`GetTimeNS`, `SharedCpuClock`) are measured against
-  their cost (~5 % of samples together).
-- Cross-core waiting is ~35 % of core time: the critical path runs through
-  guest threads waiting on each other, so every cut in sync latency shortens
-  the frame, not only the waiting thread.
+Measured on TOTK at ~220 FPS (2026-12-10):
+
+- ~220 000 SVCs per second: SignalToAddress ~47 000 at ~1.36 µs (scheduler
+  spinlock ~0.2, UpdateHighestPriorityThreads ~0.2, EnableScheduling ~0.8),
+  WaitForAddress ~47 000 (a quarter switch threads), the rest ~0.8 µs. JIT
+  exit and entry around an SVC cost 15–40 ns.
+- 97 % of signals wake a waiter: the game hands work between threads ~56 000
+  times per second. 65 % of handoffs reach guest code within 1 µs, 84 %
+  within 2 µs; the long tail is a woken thread waiting for its core.
+- Idle cores: 95 % are woken during the 50 µs spin; 5 % go through the OS
+  wait, ~7.5 µs to wake.
+- **Sensitivity: +1 µs on every SVC costs 1.9 % FPS** (220.8 -> 216.7, 3 of 3
+  pairs). Making SVCs nearly free would gain about 2 %.
+
+So T11 is a small lever (~2 %). Worth doing later as one cheap change
+(lighter rescheduling when the woken thread goes to another core), not a
+priority. The main CPU lever is the speed of guest code itself (T7).
 
 ### T12. HLE of guest library code
 
