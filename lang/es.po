@@ -2038,6 +2038,16 @@ msgstr "Elige un archivo .zip de firmware, un .dnsp de firmware, una imagen de t
 
 #: src/nxemu/ui/views/firmware_dialog.cpp
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "This firmware is encrypted"
+msgstr "Este firmware está cifrado"
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "NXEmu installs decrypted firmware only. Decrypt it first, then install it again."
+msgstr "NXEmu solo instala firmware descifrado. Descífralo primero y vuelve a instalarlo."
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
 msgid "The console's storage cannot be written"
 msgstr "No se puede escribir en el almacenamiento de la consola"
 

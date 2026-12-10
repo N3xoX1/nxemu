@@ -2038,6 +2038,16 @@ msgstr "Kies een .zip-firmwarearchief, een firmware-.dnsp, een .dxci-gamekaartim
 
 #: src/nxemu/ui/views/firmware_dialog.cpp
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "This firmware is encrypted"
+msgstr "Deze firmware is versleuteld"
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "NXEmu installs decrypted firmware only. Decrypt it first, then install it again."
+msgstr "NXEmu installeert alleen ontsleutelde firmware. Ontsleutel deze eerst en installeer hem daarna opnieuw."
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
 msgid "The console's storage cannot be written"
 msgstr "Kan niet naar consoleopslag schrijven"
 

@@ -2026,6 +2026,16 @@ msgid "No firmware found there"
 msgstr "在此位置未找到固件"
 
 #: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "This firmware is encrypted"
+msgstr "此固件已加密"
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
+msgid "NXEmu installs decrypted firmware only. Decrypt it first, then install it again."
+msgstr "NXEmu 仅安装已解密的固件。请先解密，然后重新安装。"
+
+#: src/nxemu/ui/views/firmware_dialog.cpp
 msgid "Choose a firmware .zip archive, a firmware .dnsp, a .dxci game card image that carries an update, or a folder of the firmware's .nca files."
 msgstr "选择 .zip 固件存档、固件 .dnsp、包含更新的 .dxci 游戏卡映像或包含 .nca 固件文件的文件夹。"
 

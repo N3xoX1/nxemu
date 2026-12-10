@@ -40,6 +40,8 @@ Outcome OutcomeOf(FirmwareInstallStatus status)
     case FirmwareInstallStatus::NotFirmware:
         return {Tr("No firmware found there"),
                 Tr("Choose a firmware .zip archive, a firmware .dnsp, a .dxci game card image that carries an update, or a folder of the firmware's .nca files.")};
+    case FirmwareInstallStatus::Encrypted:
+        return {Tr("This firmware is encrypted"), Tr("NXEmu installs decrypted firmware only. Decrypt it first, then install it again.")};
     case FirmwareInstallStatus::StorageUnavailable:
         return {Tr("The console's storage cannot be written"), Tr("Check that NXEmu may write to its data folder, then try again.")};
     case FirmwareInstallStatus::ReplaceFailed:
