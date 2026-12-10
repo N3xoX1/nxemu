@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-// Maxwell frontend of the GPU IR, step 2: it turns direct draws into IR draw commands built from
-// the execute-side registers. The legacy rasterizer still draws; the IR is built beside it so
-// its cost and its blocks can be measured and checked.
+// Maxwell frontend of the GPU IR, step 2: direct draws become IR draw commands. The legacy
+// rasterizer still draws; the IR is built beside it so its cost and its blocks can be measured
+// and checked.
 //
-// NXEMU_GPU_IR=1 builds the IR, NXEMU_GPU_IR=verify also rebuilds every block on every draw and
-// counts blocks the generation counters failed to report. Unset, nothing is built.
+// The state blocks are built on the decode thread, from the decode side registers. A register
+// write marks the kinds of block that read it; before a method that may draw, the decode side
+// rebuilds the marked kinds and queues the changed blocks in the Maxwell3D method stream. The
+// GPU thread copies them when it runs the stream, so a draw only reads ready blocks.
+//
+// The GPU thread builds a kind itself only after an HLE macro wrote one of its registers there,
+// or while the decode side does not know one (a stale register): it builds it once from its own
+// registers and goes back to the decode blocks.
+//
+// NXEMU_GPU_IR=1 builds the IR, NXEMU_GPU_IR=verify also rebuilds every block from the GPU
+// thread registers on every draw and counts blocks that differ. Unset, nothing is built.
 
 #include <array>
 #include <cstdint>
@@ -32,9 +41,59 @@ Mode GetMode();
 /// Called once per presented frame on the GPU thread: reports and clears the frame's stream
 void OnFrame();
 
+/// Bit of RegisterKinds() set on the methods that may draw
+constexpr std::uint8_t DrawMethodBit = 0x80;
+
+/// Per Maxwell3D register: the KindMask of the blocks that read it, and DrawMethodBit. All zero
+/// when the IR is off, so the decode side marks nothing.
+const std::uint8_t* RegisterKinds();
+
+/// Kind of the Maxwell3D method stream entry that carries blocks
+constexpr std::uint32_t StreamKindBlocks = 8;
+
+template <typename Block>
+struct Slot {
+    Block block{};
+    BlockId id = 0;
+};
+
+/// Decode thread side
+class DecodeFrontend {
+public:
+    /// Appends a StreamKindBlocks entry to the method stream. Kinds in `build` are rebuilt from
+    /// the decode registers and sent when they changed; kinds in `unknown` have a register the
+    /// decode side does not know: the GPU thread builds them itself. Returns false, with the
+    /// stream unchanged, when there is nothing to send.
+    bool Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask build, KindMask unknown,
+              std::vector<std::uint32_t>& stream);
+
+private:
+    template <BlockKind kind, typename Block, typename Build>
+    void Send(Slot<Block>& slot, Build&& build, std::vector<std::uint32_t>& stream,
+              std::uint32_t& sent);
+
+    Slot<TargetsBlock> targets;
+    Slot<ViewportsBlock> viewports;
+    Slot<VertexBuffersBlock> vertex_buffers;
+    Slot<ProgramsBlock> programs;
+    BlockId next_id = 0;
+    /// Kinds sent as unknown: their next build is sent even when it matches the slot, the GPU
+    /// thread may hold another block for them
+    KindMask forced = 0;
+};
+
+/// GPU thread side
 class MaxwellFrontend {
 public:
     explicit MaxwellFrontend(Tegra::Engines::Maxwell3D& maxwell3d);
+
+    /// A StreamKindBlocks entry from the decode side
+    void Apply(const std::uint32_t* words, std::uint32_t count);
+
+    /// An HLE macro on this side wrote registers of these kinds
+    void MarkWritten(KindMask kinds) {
+        rebuild |= kinds;
+    }
 
     /// A direct draw is about to run with the current registers
     void OnDirectDraw(bool indexed, std::uint32_t instance_count);
@@ -43,20 +102,9 @@ public:
     void OnLegacyDraw();
 
 private:
-    template <typename Block>
-    struct Slot {
-        Block block{};
-        BlockId id = 0;
-    };
-
     template <BlockKind kind, typename Block, typename Build>
-    BlockId Update(Slot<Block>& slot, bool unchanged, Build&& build);
+    BlockId Current(Slot<Block>& slot, Build&& build);
 
-    void BuildTargets(TargetsBlock& block) const;
-    void BuildViewports(ViewportsBlock& block) const;
-    void BuildVertexBuffers(VertexBuffersBlock& block) const;
-    void BuildPrograms(ProgramsBlock& block) const;
-    void BuildUniforms(UniformsBlock& block) const;
     DrawArgs BuildArgs(bool indexed, std::uint32_t instance_count) const;
 
     Tegra::Engines::Maxwell3D& maxwell3d;
@@ -64,9 +112,9 @@ private:
     Slot<ViewportsBlock> viewports;
     Slot<VertexBuffersBlock> vertex_buffers;
     Slot<ProgramsBlock> programs;
-    Slot<UniformsBlock> uniforms;
-    std::uint64_t state_generation = ~std::uint64_t{0};
-    std::uint64_t buffer_generation = ~std::uint64_t{0};
+    /// Kinds to build from this side's registers at the next draw
+    KindMask rebuild = AllKinds;
+    BlockId next_id = 0;
 };
 
 } // namespace VideoCommon::IR

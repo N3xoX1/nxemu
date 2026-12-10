@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/maxwell_frontend.h"
 #include <tuple>
 #include "nxemu-video/video_settings.h"
 #include "yuzu_common/bit_util.h"
@@ -26,6 +27,7 @@
 
 namespace Tegra::Engines
 {
+
 
 /// First register id that is actually a Macro call.
 constexpr u32 MacroRegistersStart = 0xE00;
@@ -61,6 +63,13 @@ Maxwell3D::Maxwell3D(MemoryManager & memory_manager_) :
     macro_engine(GetMacroEngine(*this)),
     upload_state(memory_manager, regs.upload)
 {
+    // Before anything writes the decode registers
+    ir_kinds = VideoCommon::IR::RegisterKinds();
+    if (VideoCommon::IR::GetMode() != VideoCommon::IR::Mode::Off)
+    {
+        ir_decode = std::make_unique<VideoCommon::IR::DecodeFrontend>();
+        ir_dirty = VideoCommon::IR::AllKinds;
+    }
     dirty.flags.flip();
     InitializePipelineKeyRegisters();
     InitializeGenerationKinds();
@@ -661,7 +670,12 @@ void Maxwell3D::CallMacroMethod(u32 method, const std::vector<u32> & parameters)
     // Execute the current macro.
     macro_engine->Execute(macro_positions[entry], parameters);
 
-    // The execute side runs the deferred instanced draw
+    // The execute side runs the deferred instanced draw: an instance queued since the last
+    // blocks, in this macro or before it, may draw here
+    if (ir_draw_queued && (ir_dirty & VideoCommon::IR::AllKinds) != 0) [[unlikely]]
+    {
+        EmitIrBlocks();
+    }
     StreamHeader(StreamDeferred, 0);
 }
 
@@ -698,6 +712,18 @@ void Maxwell3D::CallMethod(u32 method, u32 method_argument, bool is_last_call)
         FrontStaleMethod(method);
     }
     front_regs.reg_array[method] = argument;
+    if (const u8 kinds = ir_kinds[method]; kinds != 0) [[unlikely]]
+    {
+        ir_dirty |= kinds & VideoCommon::IR::AllKinds;
+        if ((kinds & VideoCommon::IR::DrawMethodBit) != 0)
+        {
+            if (ir_dirty != 0)
+            {
+                EmitIrBlocks();
+            }
+            ir_draw_queued = true;
+        }
+    }
     StreamHeader(StreamCall, is_last_call ? 1 : 0);
     stream.push_back(method);
     stream.push_back(argument);
@@ -897,6 +923,11 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<u32> & pa
     call.addresses.assign(macro_addresses.begin(), macro_addresses.end());
     call.dirty = current_macro_dirty;
     call.recheck = current_macro_payload && IsThreaded();
+    if (ir_dirty != 0 && program->Draws()) [[unlikely]]
+    {
+        // HLE macros draw with the registers queued before them
+        EmitIrBlocks();
+    }
     StreamHeader(StreamHLE, static_cast<u32>(hle_count));
     ++hle_count;
     if (!program->FrontMemoryWrites(parameters, !current_macro_dirty && !current_macro_payload))
@@ -923,6 +954,7 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<u32> & pa
             {
                 front_regs.reg_array[reg] = regs.reg_array[reg];
             }
+            MarkIrKnown(effect_registers);
             return;
         }
         // Decode reads them back only when it needs them
@@ -952,9 +984,36 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<u32> & pa
     FrontEffectsKnown(program, parameters, current_macro_dirty);
 }
 
+void Maxwell3D::EmitIrBlocks()
+{
+    static_assert(StreamBlocks == VideoCommon::IR::StreamKindBlocks);
+    // A kind with a stale register is unknown here: the GPU thread builds it from its own
+    VideoCommon::IR::KindMask unknown = 0;
+    for (u32 i = 0; i < stale_count; ++i)
+    {
+        unknown |= ir_kinds[stale_regs[i]];
+    }
+    unknown &= VideoCommon::IR::AllKinds;
+    const VideoCommon::IR::KindMask dirty = ir_dirty & VideoCommon::IR::AllKinds;
+    ir_dirty = 0;
+    ir_draw_queued = false;
+    if (!ir_decode)
+    {
+        return;
+    }
+    stream_run_open = false;
+    ir_decode->Emit(*this, static_cast<VideoCommon::IR::KindMask>(dirty & ~unknown),
+                    static_cast<VideoCommon::IR::KindMask>(dirty & unknown), stream);
+}
+
 void Maxwell3D::FrontEffectsKnown(CachedMacro * program, const std::vector<u32> & parameters,
                                   bool dirty)
 {
+    if (ir_decode && program->ChangesDrawState()) [[unlikely]]
+    {
+        // Its effects write the decode registers directly, without FrontWrite
+        ir_dirty |= VideoCommon::IR::AllKinds;
+    }
     if (stale_count == 0) [[likely]]
     {
         program->FrontEffects(parameters, dirty);
@@ -972,6 +1031,7 @@ void Maxwell3D::FrontEffectsKnown(CachedMacro * program, const std::vector<u32> 
     {
         if (front_regs.reg_array[stale_regs[i]] != before[i])
         {
+            ir_dirty |= ir_kinds[stale_regs[i]];
             --stale_count;
             stale_regs[i] = stale_regs[stale_count];
             before[i] = before[stale_count];
@@ -1030,6 +1090,7 @@ void Maxwell3D::SyncStaleRegisters()
             front_regs.reg_array[stale_regs[i]] = regs.reg_array[stale_regs[i]];
         }
     });
+    MarkIrKnown(std::span<const u32>{stale_regs.data(), stale_count});
     stale_count = 0;
 }
 
@@ -1137,6 +1198,7 @@ void Maxwell3D::SyncBack()
     {
         front_regs.reg_array[stale_regs[i]] = regs.reg_array[stale_regs[i]];
     }
+    MarkIrKnown(std::span<const u32>{stale_regs.data(), stale_count});
     stale_count = 0;
 }
 
@@ -1279,6 +1341,10 @@ void Maxwell3D::RunBlock(StreamBlock * block)
 
 void Maxwell3D::BackCallMethod(u32 method, u32 argument, bool is_last_call)
 {
+    if (const u8 kinds = ir_kinds[method] & VideoCommon::IR::AllKinds; kinds != 0) [[unlikely]]
+    {
+        draw_manager->IrFrontend()->MarkWritten(kinds);
+    }
     ProcessDirtyRegisters(method, argument);
     ProcessMethodCall(method, argument, argument);
 }
@@ -1382,11 +1448,26 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
             back_hle = &call;
             call.program->Execute(call.params, call.method);
             back_hle = nullptr;
+            if (kind != GEN_NONE)
+            {
+                // Some write registers directly: the IR builds the blocks again from them
+                if (VideoCommon::IR::MaxwellFrontend * const ir = draw_manager->IrFrontend())
+                {
+                    ir->MarkWritten(VideoCommon::IR::AllKinds);
+                }
+            }
             ++generations[kind];
             break;
         }
         case StreamDeferred:
             draw_manager->DrawDeferred();
+            break;
+        case StreamBlocks:
+            if (VideoCommon::IR::MaxwellFrontend * const ir = draw_manager->IrFrontend())
+            {
+                ir->Apply(words + pos, count);
+            }
+            pos += count;
             break;
         case StreamPrefetch:
         {

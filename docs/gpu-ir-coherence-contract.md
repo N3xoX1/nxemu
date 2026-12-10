@@ -678,3 +678,70 @@ For experiments, the replayer accepts `NXEMU_REPLAY_FALSE` and
 `NXEMU_REPLAY_TRUE`: comma-separated setting names to force (a short name
 such as `SplitGpuThread` sets both nxvideo scopes, a full identifier such
 as `nxcore:GpuExactReadback` sets that one).
+
+## 14. Step 2, second part: blocks built on the decode thread
+
+The first part cost 136–288 ns per draw on the GPU thread, the wall. The state blocks now come
+from the decode thread:
+
+- **Dirty bits per block.** A table gives, for each Maxwell3D register, the kinds of block
+  that read it. `FrontWrite`, and the executable-method path, OR that mask into `ir_dirty` when
+  a register value changes. When the IR is off, the table is all zero.
+- **Blocks queued in the method stream.** Before a method that may draw, the decode side
+  rebuilds the dirty kinds from its registers. It queues the changed blocks as a
+  `StreamBlocks` entry: kinds sent, kinds unknown, kinds confirmed, then id and words of each
+  block. Methods that may draw: `draw.begin`/`end`, the index and instance array methods, HLE
+  macros that draw, and the end of a macro after a queued draw (the deferred instanced draw).
+  The GPU thread copies the entry into its slots when it runs the stream, so a draw reads
+  ready ids.
+- **Uniforms are no longer a block.** They change on 76 % of TOTK draws, so they stay per-slot
+  bindings: the CB bind and prefetch methods update the binding table.
+- **Where the GPU thread builds a block itself:**
+  - **HLE writes.** An HLE macro wrote one of its registers on the GPU thread: `BackCallMethod`
+    marks the register exactly; a macro that `ChangesDrawState` marks every kind. The decode
+    side re-sends or *confirms* those kinds before the next draw: a block decode built and
+    found unchanged is the one the GPU thread holds, so nothing is built.
+  - **Stale registers.** The decode side does not know a register (stale after an HLE macro).
+    The kind is sent as *unknown*, and its next known build is always sent.
+- **Ids.** The GPU thread's own blocks take ids with the high bit set, so the two sides never
+  collide.
+
+`NXEMU_GPU_IR=verify` rebuilds every block from the GPU thread registers on every draw, and
+counts decode blocks that differ.
+
+### Results on the capture corpus (2026-12-10)
+
+| Capture | GPU thread ns per draw | decode thread ns per draw | decode blocks that differ |
+|---|---|---|---|
+| mk8-boot | 185 | 483 | 0 |
+| mk8-title | 125 | 251 | 0 |
+| odyssey-menu | 126 | 214 | 0 |
+| totk-title | 133 | 284 | 0 |
+| **totk-field-night** (gameplay, 462 k draws) | **43** (was 136) | 43 | 0 |
+
+- Measured in build mode, one draw, entry or emit in 64 timed.
+- The GPU thread figure is the draw itself, plus the copy of block entries: 26 % of TOTK
+  gameplay draws get one, at about 46 ns.
+- Without the split GPU thread, both sides run on one thread and the result is the same:
+  0 blocks differ.
+- Images match the reference on all 5 captures, with verify on (`gpu-compare.ps1`).
+
+Menus cost more per draw than gameplay. They draw little and change targets or programs on
+most draws: 45–66 % and 70–125 % of draws. A few hundred draws a frame make it small in
+absolute terms.
+
+Not exercised by the corpus: the GPU thread never had to build a block (0 builds), and no
+kind was sent as unknown. Those paths are covered by verify mode, but no capture needed them
+yet. A live run of games with more HLE macros will.
+
+With the IR off, the remaining cost is:
+
+- one OR per decode register write;
+- one predictable branch on executable decode methods;
+- one branch on HLE register writes on the GPU thread.
+
+An FPS bench of off against the parent commit is still to do.
+
+Next: step 3, a Vulkan consumer of the blocks. It will cache the render pass and framebuffer
+per targets id, the viewport state per viewports id, and the vertex buffer bindings per
+vertex-buffers id.

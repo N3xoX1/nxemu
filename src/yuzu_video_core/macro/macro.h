@@ -156,6 +156,12 @@ public:
         return true;
     }
 
+    /// HLE macros only. False when Execute never draws: the GPU IR queues its blocks before
+    /// the macros that draw only.
+    virtual bool Draws() const {
+        return true;
+    }
+
     /// Passes every write Execute makes to Maxwell3D::FrontMemoryWrite, false when it can't name them
     virtual bool FrontMemoryWrites([[maybe_unused]] const std::vector<u32>& parameters,
                                    [[maybe_unused]] bool params_final) {

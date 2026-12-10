@@ -70,6 +70,11 @@ public:
 
     void ProcessMethodCall(u32 method, u32 argument);
 
+    /// GPU thread side of the GPU IR, null when NXEMU_GPU_IR is off
+    VideoCommon::IR::MaxwellFrontend* IrFrontend() const {
+        return ir_frontend.get();
+    }
+
     void Clear(u32 layer_count);
 
     void DrawDeferred();

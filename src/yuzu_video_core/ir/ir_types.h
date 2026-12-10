@@ -131,29 +131,32 @@ struct ProgramsBlock {
     std::array<GpuAddress, Count> programs; ///< 0 when the stage is off
 };
 
-struct UniformsBlock {
-    static constexpr std::size_t Stages = 5;
-    static constexpr std::size_t Buffers = 18;
-    struct Buffer {
-        GpuAddress address; ///< 0 when unbound
-        std::uint32_t size;
-        std::uint32_t pad;
-    };
-    std::array<std::array<Buffer, Buffers>, Stages> stages;
-};
-
 enum class BlockKind : std::uint8_t {
     Targets,
     Viewports,
     VertexBuffers,
     Programs,
-    Uniforms,
     Count,
 };
 constexpr std::size_t NumBlockKinds = static_cast<std::size_t>(BlockKind::Count);
 
+/// One bit per BlockKind
+using KindMask = std::uint8_t;
+constexpr KindMask AllKinds = (1U << NumBlockKinds) - 1;
+constexpr KindMask KindBit(BlockKind kind) {
+    return static_cast<KindMask>(1U << static_cast<unsigned>(kind));
+}
+
+/// Blocks travel as 32-bit words from the decode thread to the GPU thread
 template <typename T>
-inline constexpr bool IsBlock = std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T>;
+inline constexpr bool IsBlock = std::is_trivially_copyable_v<T> &&
+                                std::is_standard_layout_v<T> && sizeof(T) % 4 == 0;
+static_assert(IsBlock<TargetsBlock> && IsBlock<ViewportsBlock> && IsBlock<VertexBuffersBlock> &&
+              IsBlock<ProgramsBlock>);
+
+// Uniform buffers are not a block: they change on most draws (76 % in TOTK, nearly every
+// content new) and are bound one slot at a time, as NVN binds them. The backend keeps the
+// per-slot binding table the CB bind and prefetch methods update.
 
 /// The arguments of a direct draw
 struct DrawArgs {
@@ -174,5 +177,8 @@ struct DrawCommand {
     std::array<BlockId, NumBlockKinds> blocks;
     DrawArgs args;
 };
+
+/// Decode thread ids are below this bit, ids of blocks the GPU thread built have it
+constexpr BlockId ExecuteBuiltId = 0x80000000U;
 
 } // namespace VideoCommon::IR

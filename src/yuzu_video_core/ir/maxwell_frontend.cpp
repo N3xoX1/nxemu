@@ -3,14 +3,14 @@
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 
 #include <algorithm>
+#include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
-#include <unordered_set>
 
-#include "yuzu_common/cityhash.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
@@ -18,33 +18,63 @@
 namespace VideoCommon::IR {
 namespace {
 
-using Maxwell = Tegra::Engines::Maxwell3D::Regs;
+using Tegra::Engines::Maxwell3D;
+using Maxwell = Maxwell3D::Regs;
+using Clock = std::chrono::steady_clock;
 
 constexpr std::uint64_t REPORT_FRAMES = 600;
 constexpr std::array<const char*, NumBlockKinds> KIND_NAMES{"targets", "viewports",
-                                                            "vertex buffers", "programs",
-                                                            "uniforms"};
+                                                            "vertex buffers", "programs"};
+/// One draw, block entry or emit in 64 is timed: two clock reads each would weigh on the cost
+constexpr std::uint64_t TIMED_MASK = 63;
 
-struct KindStats {
-    std::uint64_t changes = 0;         ///< new ids
-    std::uint64_t missed = 0;          ///< verify: content changed with unchanged generations
-    std::unordered_set<std::uint64_t> distinct; ///< distinct contents in the report window
+/// Written by one thread, read by the report: a relaxed load and store, not a locked add
+struct Counter {
+    std::atomic<std::uint64_t> value{0};
+    void Add(std::uint64_t amount = 1) {
+        value.store(value.load(std::memory_order_relaxed) + amount, std::memory_order_relaxed);
+    }
+    std::uint64_t Get() const {
+        return value.load(std::memory_order_relaxed);
+    }
 };
 
+struct Timer {
+    Counter nanoseconds;
+    Counter samples;
+    double Average() const {
+        return static_cast<double>(nanoseconds.Get()) /
+               static_cast<double>(std::max<std::uint64_t>(samples.Get(), 1));
+    }
+};
+
+/// Decode thread
+struct DecodeStats {
+    Counter emits; ///< entries queued
+    Timer emit_time;
+    std::array<Counter, NumBlockKinds> sent{};
+    Counter unknown; ///< kinds sent as unknown
+};
+
+/// GPU thread
 struct Stats {
     std::uint64_t frames = 0;
-    std::uint64_t draws = 0;
-    std::uint64_t legacy_draws = 0;
-    std::uint64_t reused = 0; ///< draws whose generations had not moved
-    std::uint64_t nanoseconds = 0; ///< over the timed draws
-    std::uint64_t timed_draws = 0;
-    std::uint64_t window_draws = 0;
+    Counter draws;
+    Counter legacy_draws;
+    Timer draw_time;
+    Counter applies;
+    Timer apply_time;
+    std::array<Counter, NumBlockKinds> built{};      ///< built on the GPU thread
+    std::array<Counter, NumBlockKinds> mismatches{}; ///< verify: decode block != registers
     std::uint64_t window_commands_max = 0;
-    std::array<KindStats, NumBlockKinds> kinds{};
     std::vector<DrawCommand> stream; ///< the frame's commands, all channels
 };
 
-// The draw path runs on the GPU thread only
+DecodeStats& GetDecodeStats() {
+    static DecodeStats stats;
+    return stats;
+}
+
 Stats& GetStats() {
     static Stats stats;
     return stats;
@@ -82,153 +112,7 @@ SurfaceLayout ToLayout(const Maxwell::TileMode& mode) {
     };
 }
 
-std::string Report(Stats& s) {
-    const double draws = static_cast<double>(std::max<std::uint64_t>(s.draws, 1));
-    std::string out = fmt::format(
-        "GPU IR, {} frames: {} direct draws, {} legacy draws, {:.1f} % with no generation change, "
-        "{:.0f} ns per draw, up to {} commands a frame\n",
-        s.frames, s.draws, s.legacy_draws, 100.0 * static_cast<double>(s.reused) / draws,
-        static_cast<double>(s.nanoseconds) /
-            static_cast<double>(std::max<std::uint64_t>(s.timed_draws, 1)),
-        s.window_commands_max);
-    for (std::size_t i = 0; i < NumBlockKinds; ++i) {
-        const KindStats& k = s.kinds[i];
-        out += fmt::format("  {}: changes {:.1f} % of draws, {} distinct in the last {} draws, "
-                           "missed by generations {}\n",
-                           KIND_NAMES[i], 100.0 * static_cast<double>(k.changes) / draws,
-                           k.distinct.size(), s.window_draws, k.missed);
-    }
-    return out;
-}
-
-void WriteReportFile(const std::string& text) {
-    if (const char* path = std::getenv("NXEMU_GPU_IR_REPORT"); path != nullptr && *path != 0) {
-        if (std::FILE* file = std::fopen(path, "wb")) {
-            std::fwrite(text.data(), 1, text.size(), file);
-            std::fclose(file);
-        }
-    }
-}
-
-void Publish(Stats& s) {
-    const std::string text = Report(s);
-    LOG_INFO(HW_GPU, "{}", text);
-    WriteReportFile(text);
-    for (KindStats& k : s.kinds) {
-        k.distinct.clear();
-    }
-    s.window_draws = 0;
-    s.window_commands_max = 0;
-}
-
-} // namespace
-
-Mode GetMode() {
-    static const Mode mode = [] {
-        const char* value = std::getenv("NXEMU_GPU_IR");
-        if (value == nullptr || *value == 0 || std::strcmp(value, "0") == 0) {
-            return Mode::Off;
-        }
-        const Mode result = std::strcmp(value, "verify") == 0 ? Mode::Verify : Mode::Build;
-        LOG_INFO(HW_GPU, "GPU IR: {}", result == Mode::Verify ? "build and verify" : "build");
-        return result;
-    }();
-    return mode;
-}
-
-void OnFrame() {
-    if (GetMode() == Mode::Off) {
-        return;
-    }
-    Stats& s = GetStats();
-    s.window_commands_max = std::max<std::uint64_t>(s.window_commands_max, s.stream.size());
-    s.stream.clear();
-    if (++s.frames % REPORT_FRAMES == 0) {
-        Publish(s);
-    } else if (s.frames % 30 == 0) {
-        // Short runs (GPU capture replays) still leave a report
-        WriteReportFile(Report(s));
-    }
-}
-
-MaxwellFrontend::MaxwellFrontend(Tegra::Engines::Maxwell3D& maxwell3d_) : maxwell3d{maxwell3d_} {}
-
-template <BlockKind kind, typename Block, typename Build>
-BlockId MaxwellFrontend::Update(Slot<Block>& slot, bool unchanged, Build&& build) {
-    static_assert(IsBlock<Block>);
-    static BlockId next_id = 0;
-    const bool verify = GetMode() == Mode::Verify;
-    if (unchanged && slot.id != 0 && !verify) {
-        return slot.id;
-    }
-    Block block;
-    std::memset(&block, 0, sizeof(block));
-    build(block);
-    KindStats& stats = GetStats().kinds[static_cast<std::size_t>(kind)];
-    if (slot.id != 0 && std::memcmp(&block, &slot.block, sizeof(Block)) == 0) {
-        return slot.id;
-    }
-    if (unchanged && slot.id != 0) {
-        ++stats.missed;
-    }
-    std::memcpy(&slot.block, &block, sizeof(Block));
-    slot.id = ++next_id;
-    ++stats.changes;
-    if (verify) {
-        // Statistics only: hashing every new block costs more than building it
-        stats.distinct.insert(
-            Common::CityHash64(reinterpret_cast<const char*>(&block), sizeof(Block)));
-    }
-    return slot.id;
-}
-
-void MaxwellFrontend::OnDirectDraw(bool indexed, std::uint32_t instance_count) {
-    // Two clock reads per draw would weigh on what they measure: time one draw in 64
-    const bool timed = (GetStats().draws & 63) == 0;
-    const auto start = timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-    const std::uint64_t state = maxwell3d.DrawStateGeneration();
-    const std::uint64_t buffers = maxwell3d.BufferGeneration();
-    const bool state_same = state == state_generation;
-    const bool buffers_same = buffers == buffer_generation;
-    state_generation = state;
-    buffer_generation = buffers;
-
-    DrawCommand command;
-    std::memset(&command, 0, sizeof(command));
-    auto& ids = command.blocks;
-    ids[static_cast<std::size_t>(BlockKind::Targets)] = Update<BlockKind::Targets>(
-        targets, state_same, [this](TargetsBlock& b) { BuildTargets(b); });
-    ids[static_cast<std::size_t>(BlockKind::Viewports)] = Update<BlockKind::Viewports>(
-        viewports, state_same, [this](ViewportsBlock& b) { BuildViewports(b); });
-    ids[static_cast<std::size_t>(BlockKind::VertexBuffers)] = Update<BlockKind::VertexBuffers>(
-        vertex_buffers, state_same && buffers_same,
-        [this](VertexBuffersBlock& b) { BuildVertexBuffers(b); });
-    ids[static_cast<std::size_t>(BlockKind::Programs)] = Update<BlockKind::Programs>(
-        programs, state_same, [this](ProgramsBlock& b) { BuildPrograms(b); });
-    ids[static_cast<std::size_t>(BlockKind::Uniforms)] = Update<BlockKind::Uniforms>(
-        uniforms, state_same && buffers_same, [this](UniformsBlock& b) { BuildUniforms(b); });
-    command.args = BuildArgs(indexed, instance_count);
-
-    Stats& s = GetStats();
-    s.stream.push_back(command);
-    ++s.draws;
-    ++s.window_draws;
-    s.reused += state_same && buffers_same ? 1 : 0;
-    if (timed) {
-        ++s.timed_draws;
-        s.nanoseconds += static_cast<std::uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - start)
-                .count());
-    }
-}
-
-void MaxwellFrontend::OnLegacyDraw() {
-    ++GetStats().legacy_draws;
-}
-
-void MaxwellFrontend::BuildTargets(TargetsBlock& block) const {
-    const Maxwell& regs = maxwell3d.regs;
+void BuildTargets(const Maxwell& regs, TargetsBlock& block) {
     const std::uint32_t count = regs.rt_control.count;
     block.color_count = count;
     for (std::uint32_t i = 0; i < count && i < TargetsBlock::MaxColors; ++i) {
@@ -265,8 +149,7 @@ void MaxwellFrontend::BuildTargets(TargetsBlock& block) const {
     block.clip_height = regs.surface_clip.height;
 }
 
-void MaxwellFrontend::BuildViewports(ViewportsBlock& block) const {
-    const Maxwell& regs = maxwell3d.regs;
+void BuildViewports(const Maxwell& regs, ViewportsBlock& block) {
     for (std::size_t i = 0; i < ViewportsBlock::Count; ++i) {
         const Maxwell::ViewportTransform& transform = regs.viewport_transform[i];
         ViewportsBlock::Viewport& viewport = block.viewports[i];
@@ -295,8 +178,7 @@ void MaxwellFrontend::BuildViewports(ViewportsBlock& block) const {
     block.transform_enabled = regs.viewport_scale_offset_enabled != 0 ? 1 : 0;
 }
 
-void MaxwellFrontend::BuildVertexBuffers(VertexBuffersBlock& block) const {
-    const Maxwell& regs = maxwell3d.regs;
+void BuildVertexBuffers(const Maxwell& regs, VertexBuffersBlock& block) {
     for (std::size_t i = 0; i < VertexBuffersBlock::Count; ++i) {
         const Maxwell::VertexStream& stream = regs.vertex_streams[i];
         if (!stream.IsEnabled()) {
@@ -311,8 +193,7 @@ void MaxwellFrontend::BuildVertexBuffers(VertexBuffersBlock& block) const {
     }
 }
 
-void MaxwellFrontend::BuildPrograms(ProgramsBlock& block) const {
-    const Maxwell& regs = maxwell3d.regs;
+void BuildPrograms(const Maxwell& regs, ProgramsBlock& block) {
     const GpuAddress base = regs.program_region.Address();
     for (std::size_t i = 0; i < ProgramsBlock::Count; ++i) {
         if (regs.IsShaderConfigEnabled(i)) {
@@ -321,16 +202,306 @@ void MaxwellFrontend::BuildPrograms(ProgramsBlock& block) const {
     }
 }
 
-void MaxwellFrontend::BuildUniforms(UniformsBlock& block) const {
-    for (std::size_t stage = 0; stage < UniformsBlock::Stages; ++stage) {
-        const auto& buffers = maxwell3d.state.shader_stages[stage].const_buffers;
-        for (std::size_t i = 0; i < UniformsBlock::Buffers; ++i) {
-            if (buffers[i].enabled) {
-                block.stages[stage][i].address = buffers[i].address;
-                block.stages[stage][i].size = buffers[i].size;
-            }
+std::string Report(Stats& s) {
+    const DecodeStats& d = GetDecodeStats();
+    const double draws = static_cast<double>(std::max<std::uint64_t>(s.draws.Get(), 1));
+    const double gpu_thread = s.draw_time.Average() +
+                              s.apply_time.Average() * static_cast<double>(s.applies.Get()) / draws;
+    const double decode =
+        d.emit_time.Average() * static_cast<double>(d.emits.Get()) / draws;
+    std::string out = fmt::format(
+        "GPU IR, {} frames: {} direct draws, {} legacy draws, up to {} commands a frame\n"
+        "  per draw: GPU thread {:.0f} ns (draw {:.0f} ns, block entries {:.0f} ns each on "
+        "{:.1f} % of draws), decode thread {:.0f} ns\n",
+        s.frames, s.draws.Get(), s.legacy_draws.Get(), s.window_commands_max, gpu_thread,
+        s.draw_time.Average(), s.apply_time.Average(),
+        100.0 * static_cast<double>(s.applies.Get()) / draws, decode);
+    out += fmt::format("  kinds sent as unknown by decode: {}\n", d.unknown.Get());
+
+    for (std::size_t i = 0; i < NumBlockKinds; ++i) {
+        out += fmt::format("  {}: sent by decode on {:.1f} % of draws, built on the GPU thread "
+                           "{} times, differing from the GPU thread registers {}\n",
+                           KIND_NAMES[i], 100.0 * static_cast<double>(d.sent[i].Get()) / draws,
+                           s.built[i].Get(), s.mismatches[i].Get());
+    }
+    return out;
+}
+
+void WriteReportFile(const std::string& text) {
+    if (const char* path = std::getenv("NXEMU_GPU_IR_REPORT"); path != nullptr && *path != 0) {
+        if (std::FILE* file = std::fopen(path, "wb")) {
+            std::fwrite(text.data(), 1, text.size(), file);
+            std::fclose(file);
         }
     }
+}
+
+template <typename Block>
+void AppendBlock(std::vector<std::uint32_t>& stream, const Block& block) {
+    const std::size_t at = stream.size();
+    stream.resize(at + sizeof(Block) / 4);
+    std::memcpy(stream.data() + at, &block, sizeof(Block));
+}
+
+template <typename Block>
+const std::uint32_t* ReadBlock(const std::uint32_t* words, Slot<Block>& slot) {
+    slot.id = words[0];
+    std::memcpy(&slot.block, words + 1, sizeof(Block));
+    return words + 1 + sizeof(Block) / 4;
+}
+
+std::array<std::uint8_t, Maxwell::NUM_REGS> MakeRegisterKinds() {
+    std::array<std::uint8_t, Maxwell::NUM_REGS> table{};
+    const auto mark = [&table](std::size_t first, std::size_t bytes, std::uint8_t bits) {
+        for (std::size_t i = first; i < first + (bytes + 3) / 4; ++i) {
+            table[i] |= bits;
+        }
+    };
+#define IR_FIELD(field)                                                                            \
+    MAXWELL3D_REG_INDEX(field), sizeof(static_cast<const Maxwell*>(nullptr)->field)
+    // Every register the Build functions read, so a write marks the block
+    constexpr std::uint8_t targets = KindBit(BlockKind::Targets);
+    mark(IR_FIELD(rt), targets);
+    mark(IR_FIELD(rt_control), targets);
+    mark(IR_FIELD(zeta), targets);
+    mark(IR_FIELD(zeta_size), targets);
+    mark(IR_FIELD(zeta_enable), targets);
+    mark(IR_FIELD(anti_alias_samples_mode), targets);
+    mark(IR_FIELD(surface_clip), targets);
+    constexpr std::uint8_t viewports = KindBit(BlockKind::Viewports);
+    mark(IR_FIELD(viewport_transform), viewports);
+    mark(IR_FIELD(viewports), viewports);
+    mark(IR_FIELD(scissor_test), viewports);
+    mark(IR_FIELD(window_origin), viewports);
+    mark(IR_FIELD(depth_mode), viewports);
+    mark(IR_FIELD(viewport_scale_offset_enabled), viewports);
+    constexpr std::uint8_t vertex_buffers = KindBit(BlockKind::VertexBuffers);
+    mark(IR_FIELD(vertex_streams), vertex_buffers);
+    mark(IR_FIELD(vertex_stream_limits), vertex_buffers);
+    mark(IR_FIELD(vertex_stream_instances), vertex_buffers);
+    constexpr std::uint8_t programs = KindBit(BlockKind::Programs);
+    mark(IR_FIELD(program_region), programs);
+    mark(IR_FIELD(pipelines), programs);
+    // Methods DrawManager draws on, directly or through a deferred instanced draw
+    for (const std::size_t method :
+         {MAXWELL3D_REG_INDEX(draw.begin), MAXWELL3D_REG_INDEX(draw.end),
+          MAXWELL3D_REG_INDEX(index_buffer32_first), MAXWELL3D_REG_INDEX(index_buffer16_first),
+          MAXWELL3D_REG_INDEX(index_buffer8_first), MAXWELL3D_REG_INDEX(index_buffer32_subsequent),
+          MAXWELL3D_REG_INDEX(index_buffer16_subsequent),
+          MAXWELL3D_REG_INDEX(index_buffer8_subsequent),
+          MAXWELL3D_REG_INDEX(vertex_array_instance_first),
+          MAXWELL3D_REG_INDEX(vertex_array_instance_subsequent)}) {
+        table[method] |= DrawMethodBit;
+    }
+#undef IR_FIELD
+    return table;
+}
+
+} // namespace
+
+Mode GetMode() {
+    static const Mode mode = [] {
+        const char* value = std::getenv("NXEMU_GPU_IR");
+        if (value == nullptr || *value == 0 || std::strcmp(value, "0") == 0) {
+            return Mode::Off;
+        }
+        const Mode result = std::strcmp(value, "verify") == 0 ? Mode::Verify : Mode::Build;
+        LOG_INFO(HW_GPU, "GPU IR: {}", result == Mode::Verify ? "build and verify" : "build");
+        return result;
+    }();
+    return mode;
+}
+
+const std::uint8_t* RegisterKinds() {
+    static const std::array<std::uint8_t, Maxwell::NUM_REGS> table =
+        GetMode() == Mode::Off ? std::array<std::uint8_t, Maxwell::NUM_REGS>{}
+                               : MakeRegisterKinds();
+    return table.data();
+}
+
+void OnFrame() {
+    if (GetMode() == Mode::Off) {
+        return;
+    }
+    Stats& s = GetStats();
+    s.window_commands_max = std::max<std::uint64_t>(s.window_commands_max, s.stream.size());
+    s.stream.clear();
+    if (++s.frames % REPORT_FRAMES == 0) {
+        const std::string text = Report(s);
+        LOG_INFO(HW_GPU, "{}", text);
+        WriteReportFile(text);
+        s.window_commands_max = 0;
+    } else if (s.frames % 30 == 0) {
+        // Short runs (GPU capture replays) still leave a report
+        WriteReportFile(Report(s));
+    }
+}
+
+template <BlockKind kind, typename Block, typename Build>
+void DecodeFrontend::Send(Slot<Block>& slot, Build&& build, std::vector<std::uint32_t>& stream,
+                          std::uint32_t& sent) {
+    constexpr KindMask bit = KindBit(kind);
+    Block block;
+    std::memset(&block, 0, sizeof(block));
+    build(block);
+    if ((forced & bit) == 0 && slot.id != 0 &&
+        std::memcmp(&block, &slot.block, sizeof(Block)) == 0) {
+        return;
+    }
+    std::memcpy(&slot.block, &block, sizeof(Block));
+    slot.id = ++next_id & ~ExecuteBuiltId;
+    stream.push_back(slot.id);
+    AppendBlock(stream, block);
+    sent |= bit;
+    GetDecodeStats().sent[static_cast<std::size_t>(kind)].Add();
+}
+
+bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask build,
+                          KindMask unknown, std::vector<std::uint32_t>& stream) {
+    DecodeStats& d = GetDecodeStats();
+    const bool timed = (d.emits.Get() & TIMED_MASK) == 0;
+    const Clock::time_point start = timed ? Clock::now() : Clock::time_point{};
+    const Maxwell& regs = maxwell3d.front_regs;
+    const std::size_t at = stream.size();
+    stream.push_back(0); // header
+    stream.push_back(0); // kinds sent | unknown kinds << 8 | confirmed kinds << 16
+    std::uint32_t sent = 0;
+    if (build & KindBit(BlockKind::Targets)) {
+        Send<BlockKind::Targets>(
+            targets, [&regs](TargetsBlock& b) { BuildTargets(regs, b); }, stream, sent);
+    }
+    if (build & KindBit(BlockKind::Viewports)) {
+        Send<BlockKind::Viewports>(
+            viewports, [&regs](ViewportsBlock& b) { BuildViewports(regs, b); }, stream, sent);
+    }
+    if (build & KindBit(BlockKind::VertexBuffers)) {
+        Send<BlockKind::VertexBuffers>(
+            vertex_buffers, [&regs](VertexBuffersBlock& b) { BuildVertexBuffers(regs, b); },
+            stream, sent);
+    }
+    if (build & KindBit(BlockKind::Programs)) {
+        Send<BlockKind::Programs>(
+            programs, [&regs](ProgramsBlock& b) { BuildPrograms(regs, b); }, stream, sent);
+    }
+    forced = static_cast<KindMask>((forced & ~sent) | unknown);
+    // Built and unchanged: the GPU thread registers hold the block decode sent last
+    const KindMask confirmed = static_cast<KindMask>(build & ~sent);
+    if (sent == 0 && unknown == 0 && confirmed == 0) {
+        stream.resize(at);
+        return false;
+    }
+    stream[at + 1] = sent | (static_cast<std::uint32_t>(unknown) << 8) |
+                     (static_cast<std::uint32_t>(confirmed) << 16);
+    stream[at] = StreamKindBlocks | static_cast<std::uint32_t>((stream.size() - at - 1) << 8);
+    d.unknown.Add(static_cast<std::uint64_t>(std::popcount(static_cast<unsigned>(unknown))));
+    d.emits.Add();
+    if (timed) {
+        d.emit_time.samples.Add();
+        d.emit_time.nanoseconds.Add(static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count()));
+    }
+    return true;
+}
+
+MaxwellFrontend::MaxwellFrontend(Tegra::Engines::Maxwell3D& maxwell3d_) : maxwell3d{maxwell3d_} {}
+
+void MaxwellFrontend::Apply(const std::uint32_t* words, [[maybe_unused]] std::uint32_t count) {
+    Stats& s = GetStats();
+    const bool timed = (s.applies.Get() & TIMED_MASK) == 0;
+    const Clock::time_point start = timed ? Clock::now() : Clock::time_point{};
+    const KindMask sent = static_cast<KindMask>(words[0] & 0xFF);
+    const KindMask unknown = static_cast<KindMask>((words[0] >> 8) & 0xFF);
+    const KindMask confirmed = static_cast<KindMask>(words[0] >> 16);
+    const std::uint32_t* next = words + 1;
+    if (sent & KindBit(BlockKind::Targets)) {
+        next = ReadBlock(next, targets);
+    }
+    if (sent & KindBit(BlockKind::Viewports)) {
+        next = ReadBlock(next, viewports);
+    }
+    if (sent & KindBit(BlockKind::VertexBuffers)) {
+        next = ReadBlock(next, vertex_buffers);
+    }
+    if (sent & KindBit(BlockKind::Programs)) {
+        next = ReadBlock(next, programs);
+    }
+    // A decode block holds what this side's registers hold here, HLE writes included: decode
+    // marks the kinds an HLE macro changes, or sends them as unknown
+    KindMask known = sent;
+    // A confirmed kind is the decode block this side holds, unless this side built its own
+    const auto confirm = [&](BlockKind kind, BlockId id) {
+        if ((confirmed & KindBit(kind)) != 0 && id != 0 && (id & ExecuteBuiltId) == 0) {
+            known |= KindBit(kind);
+        }
+    };
+    confirm(BlockKind::Targets, targets.id);
+    confirm(BlockKind::Viewports, viewports.id);
+    confirm(BlockKind::VertexBuffers, vertex_buffers.id);
+    confirm(BlockKind::Programs, programs.id);
+    rebuild = static_cast<KindMask>((rebuild & ~known) | unknown);
+    s.applies.Add();
+    if (timed) {
+        s.apply_time.samples.Add();
+        s.apply_time.nanoseconds.Add(static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count()));
+    }
+}
+
+template <BlockKind kind, typename Block, typename Build>
+BlockId MaxwellFrontend::Current(Slot<Block>& slot, Build&& build) {
+    constexpr KindMask bit = KindBit(kind);
+    const bool must_build = (rebuild & bit) != 0;
+    if (!must_build && GetMode() != Mode::Verify) {
+        return slot.id;
+    }
+    Block block;
+    std::memset(&block, 0, sizeof(block));
+    build(block);
+    Stats& s = GetStats();
+    const bool same = slot.id != 0 && std::memcmp(&block, &slot.block, sizeof(Block)) == 0;
+    if (must_build) {
+        rebuild &= static_cast<KindMask>(~bit);
+        s.built[static_cast<std::size_t>(kind)].Add();
+    } else if (!same) {
+        s.mismatches[static_cast<std::size_t>(kind)].Add();
+    }
+    if (!same) {
+        std::memcpy(&slot.block, &block, sizeof(Block));
+        slot.id = ExecuteBuiltId | ++next_id;
+    }
+    return slot.id;
+}
+
+void MaxwellFrontend::OnDirectDraw(bool indexed, std::uint32_t instance_count) {
+    Stats& s = GetStats();
+    const bool timed = (s.draws.Get() & TIMED_MASK) == 0;
+    const Clock::time_point start = timed ? Clock::now() : Clock::time_point{};
+    const Maxwell& regs = maxwell3d.regs;
+
+    DrawCommand command;
+    std::memset(&command, 0, sizeof(command));
+    auto& ids = command.blocks;
+    ids[static_cast<std::size_t>(BlockKind::Targets)] = Current<BlockKind::Targets>(
+        targets, [&regs](TargetsBlock& b) { BuildTargets(regs, b); });
+    ids[static_cast<std::size_t>(BlockKind::Viewports)] = Current<BlockKind::Viewports>(
+        viewports, [&regs](ViewportsBlock& b) { BuildViewports(regs, b); });
+    ids[static_cast<std::size_t>(BlockKind::VertexBuffers)] = Current<BlockKind::VertexBuffers>(
+        vertex_buffers, [&regs](VertexBuffersBlock& b) { BuildVertexBuffers(regs, b); });
+    ids[static_cast<std::size_t>(BlockKind::Programs)] = Current<BlockKind::Programs>(
+        programs, [&regs](ProgramsBlock& b) { BuildPrograms(regs, b); });
+    command.args = BuildArgs(indexed, instance_count);
+
+    s.stream.push_back(command);
+    s.draws.Add();
+    if (timed) {
+        s.draw_time.samples.Add();
+        s.draw_time.nanoseconds.Add(static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count()));
+    }
+}
+
+void MaxwellFrontend::OnLegacyDraw() {
+    GetStats().legacy_draws.Add();
 }
 
 DrawArgs MaxwellFrontend::BuildArgs(bool indexed, std::uint32_t instance_count) const {
