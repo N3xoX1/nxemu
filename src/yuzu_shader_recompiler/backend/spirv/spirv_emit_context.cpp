@@ -312,6 +312,60 @@ void DefineConstBuffers(EmitContext& ctx, const Info& info, Id UniformDefinition
     }
 }
 
+bool IsStorageWrite(IR::Opcode opcode) {
+    switch (opcode) {
+    case IR::Opcode::WriteStorageU8:
+    case IR::Opcode::WriteStorageS8:
+    case IR::Opcode::WriteStorageU16:
+    case IR::Opcode::WriteStorageS16:
+    case IR::Opcode::WriteStorage32:
+    case IR::Opcode::WriteStorage64:
+    case IR::Opcode::WriteStorage128:
+    case IR::Opcode::StorageAtomicIAdd32:
+    case IR::Opcode::StorageAtomicSMin32:
+    case IR::Opcode::StorageAtomicUMin32:
+    case IR::Opcode::StorageAtomicSMax32:
+    case IR::Opcode::StorageAtomicUMax32:
+    case IR::Opcode::StorageAtomicInc32:
+    case IR::Opcode::StorageAtomicDec32:
+    case IR::Opcode::StorageAtomicAnd32:
+    case IR::Opcode::StorageAtomicOr32:
+    case IR::Opcode::StorageAtomicXor32:
+    case IR::Opcode::StorageAtomicExchange32:
+    case IR::Opcode::StorageAtomicCompareExchange32:
+    case IR::Opcode::StorageAtomicIAdd64:
+    case IR::Opcode::StorageAtomicSMin64:
+    case IR::Opcode::StorageAtomicUMin64:
+    case IR::Opcode::StorageAtomicSMax64:
+    case IR::Opcode::StorageAtomicUMax64:
+    case IR::Opcode::StorageAtomicAnd64:
+    case IR::Opcode::StorageAtomicOr64:
+    case IR::Opcode::StorageAtomicXor64:
+    case IR::Opcode::StorageAtomicExchange64:
+    case IR::Opcode::StorageAtomicCompareExchange64:
+    case IR::Opcode::StorageAtomicIAdd32x2:
+    case IR::Opcode::StorageAtomicSMin32x2:
+    case IR::Opcode::StorageAtomicUMin32x2:
+    case IR::Opcode::StorageAtomicSMax32x2:
+    case IR::Opcode::StorageAtomicUMax32x2:
+    case IR::Opcode::StorageAtomicAnd32x2:
+    case IR::Opcode::StorageAtomicOr32x2:
+    case IR::Opcode::StorageAtomicXor32x2:
+    case IR::Opcode::StorageAtomicExchange32x2:
+    case IR::Opcode::StorageAtomicCompareExchange32x2:
+    case IR::Opcode::StorageAtomicAddF32:
+    case IR::Opcode::StorageAtomicAddF16x2:
+    case IR::Opcode::StorageAtomicAddF32x2:
+    case IR::Opcode::StorageAtomicMinF16x2:
+    case IR::Opcode::StorageAtomicMinF32x2:
+    case IR::Opcode::StorageAtomicMaxF16x2:
+    case IR::Opcode::StorageAtomicMaxF32x2:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
                  Id StorageDefinitions::*member_type, const Info& info, u32 binding, Id type,
                  u32 stride) {
@@ -332,6 +386,10 @@ void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
         ctx.Decorate(id, spv::Decoration::Binding, binding);
         ctx.Decorate(id, spv::Decoration::DescriptorSet, 0U);
         ctx.Name(id, fmt::format("ssbo{}", index));
+        if (ctx.ssbo_read_only[index]) {
+            // Lets the driver read it through its read-only caches
+            ctx.Decorate(id, spv::Decoration::NonWritable);
+        }
         if (ctx.profile.supported_spirv >= 0x00010400) {
             ctx.interfaces.push_back(id);
         }
@@ -553,6 +611,7 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     DefineSharedMemoryFunctions(program);
     DefineConstantBuffers(program.info, uniform_binding);
     DefineConstantBufferIndirectFunctions(program.info);
+    FindReadOnlyStorageBuffers(program);
     DefineStorageBuffers(program.info, storage_binding);
     DefineTextureBuffers(program.info, texture_binding);
     DefineImageBuffers(program.info, image_binding);
@@ -580,8 +639,9 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     DefineInputAttachments(program.info, texture_binding);
     DefineAttributeMemAccess(program.info);
     DefineWriteStorageCasLoopFunction(program);
-    DefineGlobalMemoryFunctions(program);
+    // The global memory functions read the pointer windows from the rescaling push constants
     DefineRescalingInput(program.info);
+    DefineGlobalMemoryFunctions(program);
     DefineWriteTrackingFunction(program.info);
     DefineRenderArea(program.info);
 }
@@ -1135,7 +1195,17 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             }
             Id unaligned_pair{};
             Id ssbo_size_word{};
-            if (!supports_uniform_aliasing) {
+            if (ssbo.is_pointer_window) {
+                // The window's base, aligned by the host, and size are in the push constants
+                const Id window{OpLoad(
+                    U32[NUM_POINTER_WINDOW_WORDS],
+                    OpAccessChain(TypePointer(spv::StorageClass::PushConstant,
+                                              U32[NUM_POINTER_WINDOW_WORDS]),
+                                  rescaling_push_constants, Const(pointer_windows_member_index),
+                                  Const(ssbo.cbuf_offset)))};
+                unaligned_pair = OpVectorShuffle(U32[2], window, window, 0U, 1U);
+                ssbo_size_word = OpCompositeExtract(U32[1], window, 2U);
+            } else if (!supports_uniform_aliasing) {
                 // The canonical uniform view has no U32/U32x2 descriptor aliases.
                 const IR::Value cbuf_index{ssbo.cbuf_index};
                 unaligned_pair = EmitGetCbufU32x2(*this, cbuf_index, IR::Value{ssbo.cbuf_offset});
@@ -1378,18 +1448,19 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
 
 void EmitContext::DefineRescalingInput(const Info& info) {
     if (!info.uses_rescaling_uniform && info.input_attachment_mask == 0 &&
-        info.write_tracking_slots == 0) {
+        info.write_tracking_slots == 0 && !info.uses_pointer_windows) {
         return;
     }
     if (profile.unified_descriptor_binding) {
         DefineRescalingInputPushConstant(info);
-    } else {
+    } else if (info.uses_rescaling_uniform || info.input_attachment_mask != 0 ||
+               info.write_tracking_slots != 0) {
         DefineRescalingInputUniformConstant();
     }
 }
 
 void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
-    boost::container::static_vector<Id, 6> members{};
+    boost::container::static_vector<Id, 7> members{};
     u32 member_index{0};
 
     rescaling_textures_type = TypeArray(U32[1], Const(4u));
@@ -1414,6 +1485,14 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     if (info.uses_render_area) {
         render_are_member_index = member_index++;
         members.push_back(F32[4]);
+    }
+    if (info.uses_pointer_windows) {
+        const Id windows_type{TypeArray(U32[NUM_POINTER_WINDOW_WORDS],
+                                        Const(static_cast<u32>(NUM_POINTER_WINDOWS)))};
+        Decorate(windows_type, spv::Decoration::ArrayStride,
+                 NUM_POINTER_WINDOW_WORDS * static_cast<u32>(sizeof(u32)));
+        pointer_windows_member_index = member_index++;
+        members.push_back(windows_type);
     }
     if (info.write_tracking_slots != 0) {
         const Id slots_type{TypeArray(U32[1], Const(info.write_tracking_slots * 2))};
@@ -1450,6 +1529,11 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
         MemberDecorate(push_constant_struct, render_are_member_index, spv::Decoration::Offset,
                        RENDERAREA_LAYOUT_OFFSET);
         MemberName(push_constant_struct, render_are_member_index, "render_area");
+    }
+    if (info.uses_pointer_windows) {
+        MemberDecorate(push_constant_struct, pointer_windows_member_index, spv::Decoration::Offset,
+                       POINTER_WINDOWS_LAYOUT_OFFSET);
+        MemberName(push_constant_struct, pointer_windows_member_index, "pointer_windows");
     }
     if (info.write_tracking_slots != 0) {
         MemberDecorate(push_constant_struct, write_track_member_index, spv::Decoration::Offset,
@@ -1758,6 +1842,40 @@ void EmitContext::DefineConstantBufferIndirectFunctions(const Info& info) {
     }
     if (!supports_aliasing || True(types & IR::Type::U32x4)) {
         load_const_func_u32x4 = make_accessor(U32[4], &UniformDefinitions::U32x4);
+    }
+}
+
+void EmitContext::FindReadOnlyStorageBuffers(const IR::Program& program) {
+    ssbo_read_only.fill(false);
+    // Flat SSBO index (as storage instructions name it) to its descriptor's first index
+    std::array<u32, Info::MAX_SSBOS> first_of{};
+    u32 flat{};
+    for (const StorageBufferDescriptor& desc : program.info.storage_buffers_descriptors) {
+        for (u32 i = 0; i < desc.count && flat + i < Info::MAX_SSBOS; ++i) {
+            first_of[flat + i] = flat;
+        }
+        if (!desc.is_written && flat < Info::MAX_SSBOS) {
+            ssbo_read_only[flat] = true;
+        }
+        flat += desc.count;
+    }
+    // The descriptors already say which buffers are written. Check the program as well, so a
+    // buffer some later pass writes is never declared read-only.
+    for (const IR::Block* const block : program.blocks) {
+        for (const IR::Inst& inst : block->Instructions()) {
+            if (!IsStorageWrite(inst.GetOpcode())) {
+                continue;
+            }
+            const IR::Value binding{inst.Arg(0)};
+            if (!binding.IsImmediate()) {
+                ssbo_read_only.fill(false);
+                return;
+            }
+            const u32 index{binding.U32()};
+            if (index < flat && index < Info::MAX_SSBOS) {
+                ssbo_read_only[first_of[index]] = false;
+            }
+        }
     }
 }
 

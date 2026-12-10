@@ -17,6 +17,7 @@ public:
 
     Common::UUID GetCreateId() const;
     Nickname GetNickname() const;
+    void SetNickname(const Nickname& nickname);
     FontRegion GetFontRegion() const;
     FavoriteColor GetFavoriteColor() const;
     Gender GetGender() const;

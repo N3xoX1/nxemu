@@ -23,7 +23,6 @@
 #include "yuzu_video_core/textures/decoders.h"
 #include "yuzu_common/polyfill_thread.h"
 #include "yuzu_common/settings.h"
-#include "yuzu_common/scope_exit.h"
 #include "nxemu-video/video_settings.h"
 #include <chrono>
 #include <cstdio>
@@ -280,44 +279,40 @@ struct VideoManager::Impl
                     import_request.file = path;
             }
             NotifyDiskCacheProgress(VideoCore::LoadCallbackStage::Prepare, 0, 0);
+            if (importing && !videoSettings.use_disk_shader_cache)
             {
-                m_gpuCore->ObtainContext();
-                SCOPE_EXIT { m_gpuCore->ReleaseContext(); };
-                if (importing && !videoSettings.use_disk_shader_cache)
-                {
-                    import_request.error = "Turn on the disk shader cache to import shaders";
-                }
-                else if (videoSettings.use_disk_shader_cache && !stop_token.stop_requested())
-                {
-                    const u64 program_id = m_modules.OperatingSystem().GetProgramId();
-                    try {
-                        const VideoCommon::ShaderProfile::LoadedContentDescription content = VideoCommon::ShaderProfile::DescribeLoadedContent(m_modules.Systemloader(), program_id);
-                        if (!content.context.empty()) {
-                            const std::filesystem::path cache = Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir) / fmt::format("{:016x}", program_id);
-                            const bool modded = content.context != content.game_context;
-                            g_settings->SetBool(NXCoreSetting::ShaderRecordingOff, modded);
-                            // Provenance describes the game's own files, which imports target even with mods.
-                            try {
-                                VideoCommon::ShaderProfile::SaveProvenance(cache, content.provenance);
-                            } catch (const std::exception & error) {
-                                LOG_WARNING(Render, "Cannot save captured game version: {}", error.what());
-                            }
-                            LOG_INFO(Render, "Shader capture version: {}{} (context {})",
-                                VideoCommon::ShaderProfile::RecordedVersionLabel(content.provenance),
-                                modded ? " with ExeFS patches or cheats, not recorded" : "", content.context);
+                import_request.error = "Turn on the disk shader cache to import shaders";
+            }
+            else if (videoSettings.use_disk_shader_cache && !stop_token.stop_requested())
+            {
+                const u64 program_id = m_modules.OperatingSystem().GetProgramId();
+                try {
+                    const VideoCommon::ShaderProfile::LoadedContentDescription content = VideoCommon::ShaderProfile::DescribeLoadedContent(m_modules.Systemloader(), program_id);
+                    if (!content.context.empty()) {
+                        const std::filesystem::path cache = Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir) / fmt::format("{:016x}", program_id);
+                        const bool modded = content.context != content.game_context;
+                        g_settings->SetBool(NXCoreSetting::ShaderRecordingOff, modded);
+                        // Provenance describes the game's own files, which imports target even with mods.
+                        try {
+                            VideoCommon::ShaderProfile::SaveProvenance(cache, content.provenance);
+                        } catch (const std::exception & error) {
+                            LOG_WARNING(Render, "Cannot save captured game version: {}", error.what());
                         }
-                        m_gpuCore->Renderer().ReadRasterizer()->LoadDiskResources(
-                            program_id, stop_token, NotifyDiskCacheProgress,
-                            content.context,
-                            g_settings->GetString(NXCoreSetting::GameFile),
-                            content.game_context,
-                            import_request.file.empty() ? nullptr : &import_request);
-                    } catch (const std::exception& exception) {
-                        // std::async stores exceptions in its future. If one escapes here,
-                        // Start is never called and guest GPU requests wait indefinitely.
-                        LOG_ERROR(Render, "Shader cache loading failed: {}", exception.what());
-                        if (importing && import_request.error.empty()) import_request.error = exception.what();
+                        LOG_INFO(Render, "Shader capture version: {}{} (context {})",
+                            VideoCommon::ShaderProfile::RecordedVersionLabel(content.provenance),
+                            modded ? " with ExeFS patches or cheats, not recorded" : "", content.context);
                     }
+                    m_gpuCore->Renderer().ReadRasterizer()->LoadDiskResources(
+                        program_id, stop_token, NotifyDiskCacheProgress,
+                        content.context,
+                        g_settings->GetString(NXCoreSetting::GameFile),
+                        content.game_context,
+                        import_request.file.empty() ? nullptr : &import_request);
+                } catch (const std::exception& exception) {
+                    // std::async stores exceptions in its future. If one escapes here,
+                    // Start is never called and guest GPU requests wait indefinitely.
+                    LOG_ERROR(Render, "Shader cache loading failed: {}", exception.what());
+                    if (importing && import_request.error.empty()) import_request.error = exception.what();
                 }
             }
             NotifyDiskCacheProgress(VideoCore::LoadCallbackStage::Complete, 0, 0);

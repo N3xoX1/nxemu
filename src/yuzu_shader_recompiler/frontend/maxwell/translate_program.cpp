@@ -6,6 +6,7 @@
 #include <vector>
 #include <queue>
 
+#include "yuzu_common/logging/log.h"
 #include "yuzu_common/settings.h"
 #include "nxemu-video/video_settings.h"
 #include "yuzu_shader_recompiler/exception.h"
@@ -125,6 +126,47 @@ void AddNVNStorageBuffers(IR::Program& program) {
     }
 }
 
+// The pointer windows are the last storage buffers, so dropping them moves no other binding
+void AppendPointerWindows(Info& info, bool is_written) {
+    boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>& descs{
+        info.storage_buffers_descriptors};
+    if (descs.size() + NUM_POINTER_WINDOWS > Info::MAX_SSBOS) {
+        LOG_WARNING(Shader, "No storage buffer bindings left for pointer windows");
+        info.uses_pointer_windows = false;
+        info.pointer_table_descriptors.clear();
+        return;
+    }
+    for (u32 window = 0; window < NUM_POINTER_WINDOWS; ++window) {
+        descs.push_back({
+            .cbuf_index = 0,
+            .cbuf_offset = window,
+            .count = 1,
+            .is_written = is_written,
+            .untracked_writes_only = is_written,
+            .is_pointer_window = true,
+        });
+    }
+}
+
+/// Removes the pointer windows and returns whether one was written
+bool RemovePointerWindows(Info& info) {
+    boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>& descs{
+        info.storage_buffers_descriptors};
+    const boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>::iterator
+        windows{std::ranges::find_if(descs, &StorageBufferDescriptor::is_pointer_window)};
+    const bool is_written{std::any_of(windows, descs.end(), [](const auto& desc) {
+        return desc.is_written;
+    })};
+    descs.erase(windows, descs.end());
+    return is_written;
+}
+
+void AddPointerWindowStorageBuffers(IR::Program& program) {
+    if (program.info.uses_pointer_windows) {
+        AppendPointerWindows(program.info, program.info.stores_global_memory);
+    }
+}
+
 bool IsLegacyAttribute(IR::Attribute attribute) {
     return (attribute >= IR::Attribute::ColorFrontDiffuseR &&
             attribute <= IR::Attribute::ColorBackSpecularA) ||
@@ -231,6 +273,58 @@ void LowerGeometryPassthrough(const IR::Program& program, const HostTranslateInf
     }
 }
 
+bool IsSharedMemoryAccess(IR::Opcode opcode) {
+    switch (opcode) {
+    case IR::Opcode::LoadSharedU8:
+    case IR::Opcode::LoadSharedS8:
+    case IR::Opcode::LoadSharedU16:
+    case IR::Opcode::LoadSharedS16:
+    case IR::Opcode::LoadSharedU32:
+    case IR::Opcode::LoadSharedU64:
+    case IR::Opcode::LoadSharedU128:
+    case IR::Opcode::WriteSharedU8:
+    case IR::Opcode::WriteSharedU16:
+    case IR::Opcode::WriteSharedU32:
+    case IR::Opcode::WriteSharedU64:
+    case IR::Opcode::WriteSharedU128:
+    case IR::Opcode::SharedAtomicIAdd32:
+    case IR::Opcode::SharedAtomicSMin32:
+    case IR::Opcode::SharedAtomicUMin32:
+    case IR::Opcode::SharedAtomicSMax32:
+    case IR::Opcode::SharedAtomicUMax32:
+    case IR::Opcode::SharedAtomicInc32:
+    case IR::Opcode::SharedAtomicDec32:
+    case IR::Opcode::SharedAtomicAnd32:
+    case IR::Opcode::SharedAtomicOr32:
+    case IR::Opcode::SharedAtomicXor32:
+    case IR::Opcode::SharedAtomicExchange32:
+    case IR::Opcode::SharedAtomicExchange64:
+    case IR::Opcode::SharedAtomicExchange32x2:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Shared memory is sized only for compute programs. A program without it that still accesses it
+// makes the backends use storage they never declare (invalid SPIR-V, GLSL that does not compile).
+// Refuse it here as a program the recompiler cannot handle. Checked after dead code elimination,
+// so a removed access is not refused.
+void RejectSharedMemoryAccessWithoutSharedMemory(const IR::Program& program) {
+    if (program.shared_memory_size != 0) {
+        return;
+    }
+    for (const IR::Block* const block : program.blocks) {
+        for (const IR::Inst& inst : block->Instructions()) {
+            if (IsSharedMemoryAccess(inst.GetOpcode())) {
+                throw NotImplementedException("Shared memory access ({}) in a program without "
+                                              "shared memory",
+                                              inst.GetOpcode());
+            }
+        }
+    }
+}
+
 } // Anonymous namespace
 
 IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Block>& block_pool,
@@ -310,6 +404,8 @@ IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Blo
 
     CollectInterpolationInfo(env, program);
     AddNVNStorageBuffers(program);
+    RejectSharedMemoryAccessWithoutSharedMemory(program);
+    AddPointerWindowStorageBuffers(program);
     return program;
 }
 
@@ -337,7 +433,13 @@ IR::Program MergeDualVertexPrograms(IR::Program& vertex_a, IR::Program& vertex_b
     result.info.stores.mask |= vertex_b.info.stores.mask;
 
     Optimization::JoinTextureInfo(result.info, vertex_b.info);
+    // The pointer windows join last, so they stay after every other storage buffer
+    bool windows_written{RemovePointerWindows(result.info)};
+    windows_written |= RemovePointerWindows(vertex_b.info);
     Optimization::JoinStorageInfo(result.info, vertex_b.info);
+    if (result.info.uses_pointer_windows) {
+        AppendPointerWindows(result.info, windows_written);
+    }
     Optimization::DeadCodeEliminationPass(result);
     if (videoSettings.renderer_debug) {
         Optimization::VerificationPass(result);

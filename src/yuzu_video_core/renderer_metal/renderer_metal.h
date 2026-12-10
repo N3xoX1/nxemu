@@ -25,7 +25,6 @@
 
 namespace Core::Frontend {
 class EmuWindow;
-class GraphicsContext;
 } // namespace Core::Frontend
 
 namespace Vulkan {
@@ -37,7 +36,6 @@ class RendererMetal final : public VideoCore::RendererBase {
 public:
     explicit RendererMetal(Core::Frontend::EmuWindow& emu_window,
                            Tegra::MaxwellDeviceMemoryManager& device_memory, Tegra::GPU& gpu,
-                           std::unique_ptr<Core::Frontend::GraphicsContext> context,
                            Vulkan::Display& display);
     ~RendererMetal() override;
 

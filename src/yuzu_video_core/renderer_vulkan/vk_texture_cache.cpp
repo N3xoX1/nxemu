@@ -25,6 +25,7 @@
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
+#include "yuzu_video_core/renderer_vulkan/vk_depth_stencil_download.h"
 #include "yuzu_video_core/renderer_vulkan/vk_render_pass_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
@@ -757,6 +758,23 @@ struct RangedBarrierRange {
     return VK_FORMAT_R32_UINT;
 }
 
+[[nodiscard]] u32 BytesPerTexel(Shader::ImageFormat format) {
+    switch (format) {
+    case Shader::ImageFormat::R8_SINT:
+    case Shader::ImageFormat::R8_UINT:
+        return 1;
+    case Shader::ImageFormat::R16_UINT:
+    case Shader::ImageFormat::R16_SINT:
+        return 2;
+    case Shader::ImageFormat::R32G32_UINT:
+        return 8;
+    case Shader::ImageFormat::R32G32B32A32_UINT:
+        return 16;
+    default:
+        return 4;
+    }
+}
+
 void BlitScale(Scheduler& scheduler, VkImage src_image, VkImage dst_image, const ImageInfo& info,
                VkImageAspectFlags aspect_mask, const Settings::ResolutionScalingInfo& resolution,
                bool up_scaling = true) {
@@ -981,6 +999,8 @@ TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& sched
     }
     bl2d_buffer_unswizzle_pass.emplace(device, scheduler, descriptor_pool,
                                        staging_buffer_pool, compute_pass_descriptor_queue);
+    depth_stencil_pack_pass.emplace(device, scheduler, descriptor_pool,
+                                    compute_pass_descriptor_queue);
     if (device.IsStorageImageMultisampleSupported()) {
         msaa_copy_pass = std::make_unique<MSAACopyPass>(
             device, scheduler, descriptor_pool, staging_buffer_pool, compute_pass_descriptor_queue);
@@ -2126,8 +2146,27 @@ void Image::DownloadMemory(VkBuffer buffer, size_t offset,
     DownloadMemory(buffer_handles, buffer_offsets, copies);
 }
 
+VkFormat Image::PackedDepthStencilHostFormat() const {
+    if (info.num_samples != 1 || (info.format != PixelFormat::S8_UINT_D24_UNORM &&
+                                  info.format != PixelFormat::D24_UNORM_S8_UINT)) {
+        return VK_FORMAT_UNDEFINED;
+    }
+    const VkFormat format =
+        MaxwellToVK::SurfaceFormat(runtime->device, FormatType::Optimal, false, info.format).format;
+    return format == VK_FORMAT_D24_UNORM_S8_UINT || format == VK_FORMAT_D32_SFLOAT_S8_UINT
+               ? format
+               : VK_FORMAT_UNDEFINED;
+}
+
+bool Image::CanPackDepthStencil() const {
+    return PackedDepthStencilHostFormat() != VK_FORMAT_UNDEFINED;
+}
+
 void Image::DownloadMemory(std::span<VkBuffer> buffers_span, std::span<size_t> offsets_span,
                            std::span<const VideoCommon::BufferImageCopy> copies) {
+    if (copies.empty()) {
+        return;
+    }
     const bool is_rescaled = True(flags & ImageFlagBits::Rescaled);
     if (is_rescaled) {
         ScaleDown();
@@ -2135,10 +2174,38 @@ void Image::DownloadMemory(std::span<VkBuffer> buffers_span, std::span<size_t> o
     boost::container::small_vector<VkBuffer, 8> buffers_vector{};
     boost::container::small_vector<boost::container::small_vector<VkBufferImageCopy, 16>, 8>
         vk_copies;
-    for (size_t index = 0; index < buffers_span.size(); index++) {
-        buffers_vector.emplace_back(buffers_span[index]);
-        vk_copies.emplace_back(
-            TransformBufferImageCopies(copies, offsets_span[index], aspect_mask));
+    // Vulkan copies the depth and stencil aspects of D24S8 apart: depth as 32-bit words, stencil
+    // as bytes. Written to the same offset, the stencil bytes overwrote the depth. Read both into
+    // their own planes of a scratch buffer, pack them there into the guest's texels, then copy
+    // the packed texels to every destination.
+    const VkFormat packed_format = PackedDepthStencilHostFormat();
+    StagingBufferRef scratch{};
+    boost::container::small_vector<D24S8DownloadPlanes, 8> planes;
+    boost::container::small_vector<VkBufferImageCopy, 16> packed_copies;
+    if (packed_format != VK_FORMAT_UNDEFINED) {
+        packed_copies = TransformBufferImageCopies(copies, 0, VK_IMAGE_ASPECT_DEPTH_BIT);
+        const VkDeviceSize alignment =
+            std::max<VkDeviceSize>(runtime->device.GetStorageBufferAlignment(), 4);
+        VkDeviceSize size = 0;
+        for (const VkBufferImageCopy& copy : packed_copies) {
+            planes.push_back(SplitD24S8Download(copy, size, alignment));
+            size = planes.back().End();
+        }
+        scratch = runtime->staging_buffer_pool.Request(size, MemoryUsage::DeviceLocal);
+        buffers_vector.push_back(scratch.buffer);
+        boost::container::small_vector<VkBufferImageCopy, 16>& regions = vk_copies.emplace_back();
+        for (const D24S8DownloadPlanes& plane : planes) {
+            for (VkBufferImageCopy copy : plane.copies) {
+                copy.bufferOffset += scratch.offset;
+                regions.push_back(copy);
+            }
+        }
+    } else {
+        for (size_t index = 0; index < buffers_span.size(); index++) {
+            buffers_vector.emplace_back(buffers_span[index]);
+            vk_copies.emplace_back(
+                TransformBufferImageCopies(copies, offsets_span[index], aspect_mask));
+        }
     }
     scheduler->RequestOutsideRenderPassOperationContext();
     scheduler->Record([buffers = std::move(buffers_vector), image = *original_image,
@@ -2198,6 +2265,45 @@ void Image::DownloadMemory(std::span<VkBuffer> buffers_span, std::span<size_t> o
         cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                                0, memory_write_barrier, nullptr, image_write_barrier);
     });
+    if (packed_format != VK_FORMAT_UNDEFINED) {
+        for (const D24S8DownloadPlanes& plane : planes) {
+            runtime->depth_stencil_pack_pass->Pack(
+                scratch.buffer, scratch.offset + plane.copies[0].bufferOffset,
+                scratch.offset + plane.copies[1].bufferOffset, plane.texels,
+                packed_format == VK_FORMAT_D32_SFLOAT_S8_UINT,
+                info.format == PixelFormat::S8_UINT_D24_UNORM);
+        }
+        struct Scatter {
+            VkBuffer buffer;
+            boost::container::small_vector<VkBufferCopy, 8> copies;
+        };
+        boost::container::small_vector<Scatter, 2> destinations;
+        for (size_t index = 0; index < buffers_span.size(); ++index) {
+            Scatter& dst = destinations.emplace_back(Scatter{buffers_span[index], {}});
+            for (size_t plane = 0; plane < planes.size(); ++plane) {
+                AppendD24S8DownloadScatter(packed_copies[plane],
+                                           scratch.offset + planes[plane].copies[0].bufferOffset,
+                                           offsets_span[index], dst.copies);
+            }
+        }
+        scheduler->RequestOutsideRenderPassOperationContext();
+        scheduler->Record([src = scratch.buffer,
+                           destinations = std::move(destinations)](vk::CommandBuffer cmdbuf) {
+            for (const Scatter& dst : destinations) {
+                cmdbuf.CopyBuffer(src, dst.buffer, dst.copies);
+            }
+            static constexpr VkMemoryBarrier COPIED{
+                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                .pNext = nullptr,
+                .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT |
+                                 VK_ACCESS_HOST_READ_BIT,
+            };
+            cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                   VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+                                   0, COPIED);
+        });
+    }
     if (is_rescaled) {
         ScaleUp(true);
     }
@@ -2625,6 +2731,13 @@ VkImageView ImageView::StorageView(Shader::TextureType texture_type,
     }
     if (!image_handle) {
         return VK_NULL_HANDLE;
+    }
+    // A typed view must have the texel size of the image to be view compatible. Games can bind an
+    // image of another size than the shader's load or store (Civilization VII binds an
+    // A2B10G10R10 image to a 64-bit load): the view then takes the image format.
+    if (image_format != Shader::ImageFormat::Typeless &&
+        BytesPerTexel(image_format) != VideoCore::Surface::BytesPerBlock(format)) {
+        image_format = Shader::ImageFormat::Typeless;
     }
     const VkFormat view_format =
         image_format == Shader::ImageFormat::Typeless

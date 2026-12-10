@@ -22,7 +22,7 @@ vec4 metrics = vec4(1.0 / textureSize(edges_tex, 0), textureSize(edges_tex, 0));
 #define SMAA_INCLUDE_VS 0
 #define SMAA_INCLUDE_PS 1
 
-#include "opengl_smaa.glsl"
+#include "smaa.glsl"
 
 void main() {
     frag_color = SMAABlendingWeightCalculationPS(tex_coord,

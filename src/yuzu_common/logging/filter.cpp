@@ -151,13 +151,10 @@ bool ParseFilterRule(Filter& instance, Iterator begin, Iterator end) {
     CLS(Frontend)                                                                                  \
     CLS(Render)                                                                                    \
     SUB(Render, Software)                                                                          \
-    SUB(Render, OpenGL)                                                                            \
     SUB(Render, Vulkan)                                                                            \
     SUB(Render, Metal)                                                                             \
     CLS(Shader)                                                                                    \
     SUB(Shader, SPIRV)                                                                             \
-    SUB(Shader, GLASM)                                                                             \
-    SUB(Shader, GLSL)                                                                              \
     SUB(Shader, MSL)                                                                               \
     CLS(Audio)                                                                                     \
     SUB(Audio, DSP)                                                                                \

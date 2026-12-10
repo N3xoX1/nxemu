@@ -352,7 +352,7 @@ public:
         return transform_feedback_bindings;
     }
 
-    [[nodiscard]] std::span<u8> BindMappedUniformBuffer(size_t stage, u32 binding_index, u32 size);
+    [[nodiscard]] std::span<u8> BindMappedUniformBuffer(u32 size);
 
     bool AllocatePrefetch(u32 size, u32& offset, u8*& pointer);
 
@@ -563,23 +563,6 @@ struct BufferCacheParams {
     using Buffer = Metal::Buffer;
     using Async_Buffer = Metal::StagingBufferRef;
     using MemoryTracker = VideoCommon::MemoryTrackerBase<Tegra::MaxwellDeviceMemoryManager>;
-
-    static constexpr bool IS_OPENGL = false;
-    static constexpr bool HAS_PERSISTENT_UNIFORM_BUFFER_BINDINGS = false;
-    static constexpr bool HAS_FULL_INDEX_AND_PRIMITIVE_SUPPORT = false;
-    static constexpr bool NEEDS_BIND_UNIFORM_INDEX = false;
-    static constexpr bool NEEDS_BIND_STORAGE_INDEX = false;
-    static constexpr bool USE_MEMORY_MAPS = true;
-
-    /// Bind and synchronize what the shader declares, not what the guest bound. A trait
-    /// instead of a fix-up in the Metal runtime because the size has to be settled BEFORE
-    /// the synchronize: BindHostGraphicsUniformBuffer synchronizes just the bytes it is
-    /// about to bind, so widening afterwards reads memory we never uploaded for this draw.
-    static constexpr bool NEEDS_UNIFORM_OVER_READ_PROTECTION = true;
-    static constexpr bool SEPARATE_IMAGE_BUFFER_BINDINGS = false;
-    static constexpr bool USE_MEMORY_MAPS_FOR_UPLOADS = true;
-    static constexpr bool STREAM_DIRTY_UNIFORM_BUFFERS = true;
-    static constexpr bool NEEDS_STORAGE_OVERRUN_ROOM = true;
 };
 
 using BufferCache = VideoCommon::BufferCache<BufferCacheParams>;

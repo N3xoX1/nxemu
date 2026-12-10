@@ -25,37 +25,21 @@
   <ItemGroup>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\astc_decoder.comp">
       <FileType>Document</FileType>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h</Outputs>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"
-</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\blit_color_float.frag">
       <FileType>Document</FileType>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h</Outputs>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"
-</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\block_linear_unswizzle_2d.comp">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\block_linear_unswizzle_3d.comp">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_abgr8_to_d24s8.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_abgr8_to_d24s8_depth.frag">
       <FileType>Document</FileType>
@@ -72,50 +56,50 @@
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_abgr8_to_s8d24.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_abgr8_to_d32f.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_d24s8_to_abgr8.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_d32f_to_abgr8.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_depth_to_float.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_float_to_depth.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_msaa_to_non_msaa.comp">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_non_msaa_to_msaa.comp">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\blit_color_msaa.frag">
       <FileType>Document</FileType>
@@ -150,169 +134,111 @@
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_non_msaa_to_msaa.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_non_msaa_to_msaa_sint.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_non_msaa_to_msaa_uint.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_non_msaa_to_msaa_depth.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_non_msaa_to_msaa_depth_stencil.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_packed_depth_to_msaa.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_packed_depth_stencil_to_msaa.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_s8d24_to_abgr8.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\fidelityfx_fsr.frag">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call $(OutDir)string_shader_header.exe "%(FullPath)" "$(SolutionDir)src\yuzu_video_core\host_shaders\source_shader.h.in" "$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h</Outputs>
-    </CustomBuild>
+    <None Include="..\yuzu_video_core\host_shaders\fidelityfx_fsr.frag" />
     <CustomBuild Include="..\yuzu_video_core\host_shaders\fxaa.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\opengl_convert_s8d24.comp">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h</Outputs>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\opengl_copy_bc4.comp">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h</Outputs>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\opengl_fidelityfx_fsr.frag">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h</Outputs>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\opengl_fidelityfx_fsr_easu.frag">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h</Outputs>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\opengl_fidelityfx_fsr_rcas.frag">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call $(OutDir)string_shader_header.exe "%(FullPath)" "$(SolutionDir)src\yuzu_video_core\host_shaders\source_shader.h.in" "$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h</Outputs>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\opengl_lmem_warmup.comp">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h</Outputs>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\opengl_present.frag">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h</Outputs>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\opengl_present_scaleforce.frag">
-      <FileType>Document</FileType>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h</Outputs>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\pitch_unswizzle.comp">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
-    </CustomBuild>
+    <None Include="..\yuzu_video_core\host_shaders\present_scaleforce.frag" />
     <CustomBuild Include="..\yuzu_video_core\host_shaders\present_bicubic.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\present_gaussian.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\queries_prefix_scan_sum.comp">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
       <AdditionalInputs>$(SolutionDir)src\yuzu_video_core\host_shaders\queries_prefix_scan_common.glsl</AdditionalInputs>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\queries_prefix_scan_sum_nosubgroups.comp">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
       <AdditionalInputs>$(SolutionDir)src\yuzu_video_core\host_shaders\queries_prefix_scan_common.glsl</AdditionalInputs>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\resolve_conditional_render.comp">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\smaa_blending_weight_calculation.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"
 call "$(SolutionDir)src\script\generate_smaa_high_spc_header.cmd" "$(IntDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h;$(SolutionDir)src\yuzu_video_core\host_shaders\smaa_high_blending_weight_calculation_frag_spv.h</Outputs>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h;$(SolutionDir)src\yuzu_video_core\host_shaders\smaa_high_blending_weight_calculation_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\smaa_edge_detection.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"
 call "$(SolutionDir)src\script\generate_smaa_high_spc_header.cmd" "$(IntDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h;$(SolutionDir)src\yuzu_video_core\host_shaders\smaa_high_edge_detection_frag_spv.h</Outputs>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h;$(SolutionDir)src\yuzu_video_core\host_shaders\smaa_high_edge_detection_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\smaa_neighborhood_blending.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"
 call "$(SolutionDir)src\script\generate_smaa_high_spc_header.cmd" "$(IntDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h;$(SolutionDir)src\yuzu_video_core\host_shaders\smaa_high_neighborhood_blending_frag_spv.h</Outputs>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h;$(SolutionDir)src\yuzu_video_core\host_shaders\smaa_high_neighborhood_blending_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_blit_depth.frag">
       <FileType>Document</FileType>
@@ -395,21 +321,16 @@ call "$(SolutionDir)src\script\generate_smaa_high_spc_header.cmd" "$(IntDir)" "%
     <CustomBuild Include="..\yuzu_video_core\host_shaders\present_area.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\present_catmull_rom.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\opengl_present_cas.frag">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h</Outputs>
-    </CustomBuild>
+    <None Include="..\yuzu_video_core\host_shaders\present_cas.frag" />
     <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_present_capture.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
@@ -518,6 +439,12 @@ call "$(SolutionDir)src\script\generate_smaa_high_spc_header.cmd" "$(IntDir)" "%
       <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
       <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
     </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_depth_stencil_pack.comp">
+      <FileType>Document</FileType>
+      <Message>Compiling %(Filename)%(Extension)</Message>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
+    </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_vtg_indirect.comp">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
@@ -529,41 +456,35 @@ call "$(SolutionDir)src\script\generate_smaa_high_spc_header.cmd" "$(IntDir)" "%
     <CustomBuild Include="..\yuzu_video_core\host_shaders\full_screen_triangle.vert">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\fxaa.vert">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert_spv.h</Outputs>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\opengl_present.vert">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\smaa_blending_weight_calculation.vert">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"
 call "$(SolutionDir)src\script\generate_smaa_high_spc_header.cmd" "$(IntDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert_spv.h;$(SolutionDir)src\yuzu_video_core\host_shaders\smaa_high_blending_weight_calculation_vert_spv.h</Outputs>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert_spv.h;$(SolutionDir)src\yuzu_video_core\host_shaders\smaa_high_blending_weight_calculation_vert_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\smaa_edge_detection.vert">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"
 call "$(SolutionDir)src\script\generate_smaa_high_spc_header.cmd" "$(IntDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert_spv.h;$(SolutionDir)src\yuzu_video_core\host_shaders\smaa_high_edge_detection_vert_spv.h</Outputs>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert_spv.h;$(SolutionDir)src\yuzu_video_core\host_shaders\smaa_high_edge_detection_vert_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\smaa_neighborhood_blending.vert">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"
 call "$(SolutionDir)src\script\generate_smaa_high_spc_header.cmd" "$(IntDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert_spv.h;$(SolutionDir)src\yuzu_video_core\host_shaders\smaa_high_neighborhood_blending_vert_spv.h</Outputs>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_vert_spv.h;$(SolutionDir)src\yuzu_video_core\host_shaders\smaa_high_neighborhood_blending_vert_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_color_clear.vert">
       <FileType>Document</FileType>
@@ -591,46 +512,21 @@ call "$(SolutionDir)src\script\generate_smaa_high_spc_header.cmd" "$(IntDir)" "%
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\watermark.frag">
       <FileType>Document</FileType>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h</Outputs>
       <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_spc_header.cmd" "$(OutDir)" "%(FullPath)"
-</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag.h;$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
   </ItemGroup>
   <ItemGroup>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\catmull_rom.glsl">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_glsl.h</Outputs>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\queries_prefix_scan_common.glsl">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_glsl.h</Outputs>
-    </CustomBuild>
-    <CustomBuild Include="..\yuzu_video_core\host_shaders\opengl_smaa.glsl">
-      <FileType>Document</FileType>
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_glsl.h</Outputs>
-    </CustomBuild>
+    <None Include="..\yuzu_video_core\host_shaders\catmull_rom.glsl" />
+    <None Include="..\yuzu_video_core\host_shaders\queries_prefix_scan_common.glsl" />
+    <None Include="..\yuzu_video_core\host_shaders\smaa.glsl" />
   </ItemGroup>
   <ItemGroup>
-    <CustomBuild Include="..\3rd_party\fidelityfx_fsr\ffx-fsr\ffx_a.h">
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_h.h</Outputs>
-    </CustomBuild>
+    <None Include="..\3rd_party\fidelityfx_fsr\ffx-fsr\ffx_a.h" />
   </ItemGroup>
   <ItemGroup>
-    <CustomBuild Include="..\3rd_party\fidelityfx_fsr\ffx-fsr\ffx_fsr1.h">
-      <Message>Compiling %(Filename)%(Extension)</Message>
-      <Command>call "$(SolutionDir)src\script\generate_shader_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
-      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_h.h</Outputs>
-    </CustomBuild>
+    <None Include="..\3rd_party\fidelityfx_fsr\ffx-fsr\ffx_fsr1.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

@@ -139,7 +139,7 @@ void MaxwellDMA::CallMultiMethod(u32 method, const u32* base_start, u32 amount,
 }
 
 void MaxwellDMA::Launch() {
-    LOG_TRACE(Render_OpenGL, "DMA copy 0x{:x} -> 0x{:x}", static_cast<GPUVAddr>(regs.offset_in),
+    LOG_TRACE(HW_GPU, "DMA copy 0x{:x} -> 0x{:x}", static_cast<GPUVAddr>(regs.offset_in),
               static_cast<GPUVAddr>(regs.offset_out));
 
     // TODO(Subv): Perform more research and implement all features of this engine.
@@ -318,7 +318,13 @@ void MaxwellDMA::CopyBlockLinearToPitch() {
     const size_t src_size =
         CalculateSize(true, bytes_per_pixel, width, height, depth, block_height, block_depth);
 
-    const size_t dst_size = dst_operand.pitch * regs.line_count;
+    // The swizzle below computes row offsets in 32 bits: a destination past 4 GiB cannot be
+    // written, and its size must not wrap.
+    const u64 dst_size = u64{dst_operand.pitch} * regs.line_count;
+    if (dst_size > (std::numeric_limits<u32>::max)()) [[unlikely]] {
+        LOG_ERROR(HW_GPU, "DMA image to pitch copy of {} bytes is too large", dst_size);
+        return;
+    }
 
     Tegra::Memory::GpuGuestMemory<u8, GuestMemoryFlags::SafeRead> tmp_read_buffer(
         memory_manager, src_operand.address, src_size, &read_buffer);

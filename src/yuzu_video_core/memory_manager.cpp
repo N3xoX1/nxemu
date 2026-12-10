@@ -922,6 +922,11 @@ std::optional<DAddr> MemoryManager::GpuToCpuAddressClamped(GPUVAddr gpu_addr, u3
 
 size_t MemoryManager::MaxContinuousRange(GPUVAddr gpu_addr, size_t size) const
 {
+    if (!IsWithinGPUAddressRange(gpu_addr)) [[unlikely]] {
+        return 0;
+    }
+    // Nothing is mapped past the address space, and the page walk below must not index past it.
+    size = std::min<size_t>(size, address_space_size - gpu_addr);
     if (size <= page_size - (gpu_addr & page_mask)) {
         return IsContinuousRange(gpu_addr, size) ? size : 0;
     }
@@ -1061,6 +1066,9 @@ bool MemoryManager::IsContinuousRange(GPUVAddr gpu_addr, std::size_t size) const
 {
     if (size == 0) {
         return true;
+    }
+    if (!IsWithinGPUAddressRange(gpu_addr) || size > address_space_size - gpu_addr) [[unlikely]] {
+        return false;
     }
     // A range contained in one small page cannot have a discontinuity. Read its
     // mapping directly instead of consulting the multi-page result cache.

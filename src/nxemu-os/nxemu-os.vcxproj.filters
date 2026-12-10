@@ -567,6 +567,9 @@
     <ClInclude Include="core\device_memory.h">
       <Filter>Header Files\core</Filter>
     </ClInclude>
+    <ClInclude Include="core\guest_page_protection.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
     <ClInclude Include="core\cpu_manager.h">
       <Filter>Header Files\core</Filter>
     </ClInclude>

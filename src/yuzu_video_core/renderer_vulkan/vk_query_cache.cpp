@@ -23,6 +23,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
+#include "yuzu_video_core/renderer_vulkan/vk_query_copy.h"
 #include "yuzu_video_core/renderer_vulkan/vk_resource_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
@@ -332,10 +333,12 @@ public:
         for (size_t q : pending_sync) {
             VideoCommon::HostQueryBase* query = GetQuery(q);
             size_t sync_value_slot = 0;
-            if (True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
+            if (query->IsAsyncRewritten() ||
+                True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
                 continue;
             }
-            if (True(query->flags & VideoCommon::QueryFlagBits::IsInvalidated)) {
+            if (query->IsAsyncInvalidated() ||
+                True(query->flags & VideoCommon::QueryFlagBits::IsInvalidated)) {
                 continue;
             }
             if (accumulation_since_last_sync || query->size_slots > 1) {
@@ -406,7 +409,7 @@ public:
             new_query->flags |= VideoCommon::QueryFlagBits::HasTimestamp;
         }
         if (!current_query) {
-            new_query->flags |= VideoCommon::QueryFlagBits::IsFinalValueSynced;
+            new_query->MarkFinalValueSynced();
             return index;
         }
         new_query->start_bank_id = current_query->start_bank_id;
@@ -454,7 +457,7 @@ public:
                 }
             });
             query->value = total;
-            query->flags |= VideoCommon::QueryFlagBits::IsFinalValueSynced;
+            query->MarkFinalValueSynced();
         }
     }
 
@@ -794,10 +797,12 @@ public:
         std::unordered_map<size_t, std::vector<HostSyncValues>> sync_values_stash;
         for (size_t q : pending_sync) {
             VideoCommon::HostQueryBase* query = GetQuery(q);
-            if (True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
+            if (query->IsAsyncRewritten() ||
+                True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
                 continue;
             }
-            if (True(query->flags & VideoCommon::QueryFlagBits::IsInvalidated)) {
+            if (query->IsAsyncInvalidated() ||
+                True(query->flags & VideoCommon::QueryFlagBits::IsInvalidated)) {
                 continue;
             }
             query->flags |= VideoCommon::QueryFlagBits::IsHostSynced;
@@ -826,7 +831,7 @@ public:
             new_query->flags |= VideoCommon::QueryFlagBits::HasTimestamp;
         }
         if (!subreport_) {
-            new_query->flags |= VideoCommon::QueryFlagBits::IsFinalValueSynced;
+            new_query->MarkFinalValueSynced();
             return index;
         }
         const size_t subreport = static_cast<size_t>(*subreport_);
@@ -834,12 +839,12 @@ public:
             // The pipelines writing what transform feedback captures count its bytes on the CPU
             const std::array<BufferCacheRuntime::EmulatedTransformFeedbackBuffer, 4>& buffers{buffer_runtime.EmulatedTransformFeedbackBuffers()};
             new_query->value = subreport < buffers.size() ? buffers[subreport].written : 0;
-            new_query->flags |= VideoCommon::QueryFlagBits::IsFinalValueSynced;
+            new_query->MarkFinalValueSynced();
             return index;
         }
         last_queries[subreport] = address;
         if ((streams_mask & (1ULL << subreport)) == 0) {
-            new_query->flags |= VideoCommon::QueryFlagBits::IsFinalValueSynced;
+            new_query->MarkFinalValueSynced();
             return index;
         }
         std::pair<size_t, size_t> counter;
@@ -931,7 +936,7 @@ public:
             u32 result = 0;
             std::memcpy(&result, staging_ref.mapped_span.data() + offset_base, sizeof(u32));
             query->value = static_cast<u64>(result);
-            query->flags |= VideoCommon::QueryFlagBits::IsFinalValueSynced;
+            query->MarkFinalValueSynced();
             offset_base += TFBQueryBank::QUERY_SIZE;
         }
 
@@ -1182,7 +1187,7 @@ public:
             new_query->flags |= VideoCommon::QueryFlagBits::HasTimestamp;
         }
         if (!subreport_) {
-            new_query->flags |= VideoCommon::QueryFlagBits::IsFinalValueSynced;
+            new_query->MarkFinalValueSynced();
             return index;
         }
         const size_t subreport = static_cast<size_t>(*subreport_);
@@ -1197,11 +1202,11 @@ public:
             new_query->dependant_index =
                 tfb_streamer.WriteCounter(address, has_timestamp, value, subreport_);
             VideoCommon::HostQueryBase* dependant_query = tfb_streamer.GetQuery(new_query->dependant_index);
-            dependant_query->flags |= VideoCommon::QueryFlagBits::IsInvalidated;
+            dependant_query->MarkAsyncInvalidated();
             must_manage_dependance = true;
-            if (True(dependant_query->flags & VideoCommon::QueryFlagBits::IsFinalValueSynced)) {
+            if (dependant_query->IsFinalValueSynced()) {
                 new_query->value = 0;
-                new_query->flags |= VideoCommon::QueryFlagBits::IsFinalValueSynced;
+                new_query->MarkFinalValueSynced();
                 if (must_manage_dependance) {
                     tfb_streamer.Free(new_query->dependant_index);
                 }
@@ -1248,11 +1253,10 @@ public:
 
         for (size_t q : flushed_queries) {
             PrimitivesQueryBase* query = GetQuery(q);
-            if (True(query->flags & VideoCommon::QueryFlagBits::IsFinalValueSynced)) {
+            if (query->IsFinalValueSynced()) {
                 continue;
             }
 
-            query->flags |= VideoCommon::QueryFlagBits::IsFinalValueSynced;
             u64 num_vertices = 0;
             if (query->dependant_manage) {
                 VideoCommon::HostQueryBase* dependant_query = tfb_streamer.GetQuery(query->dependant_index);
@@ -1292,6 +1296,7 @@ public:
                     return num_vertices;
                 }
             }();
+            query->MarkFinalValueSynced();
         }
     }
 
@@ -1665,34 +1670,12 @@ void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, VkBuffer ba
     size_t total_size = 0;
     for (SyncValuesType& sync_val : values) {
         total_size += sync_val.size;
-        bool found = false;
-        DAddr base = Common::AlignDown(sync_val.address, Core::DEVICE_PAGESIZE);
-        DAddr base_end = base + Core::DEVICE_PAGESIZE;
-        for (size_t i = 0; i < impl->little_cache.size(); i++) {
-            const auto set_found = [&] {
-                impl->redirect_cache.push_back(i);
-                found = true;
-            };
-            std::pair<DAddr, DAddr>& loc = impl->little_cache[i];
-            if (base < loc.second && loc.first < base_end) {
-                set_found();
-                break;
-            }
-            if (loc.first == base_end) {
-                loc.first = base;
-                set_found();
-                break;
-            }
-            if (loc.second == base) {
-                loc.second = base_end;
-                set_found();
-                break;
-            }
-        }
-        if (!found) {
-            impl->redirect_cache.push_back(impl->little_cache.size());
-            impl->little_cache.emplace_back(base, base_end);
-        }
+        const DAddr base = Common::AlignDown(sync_val.address, Core::DEVICE_PAGESIZE);
+        // The whole write, also when it crosses into the next page.
+        const DAddr base_end = Common::AlignUp(sync_val.address + sync_val.size, Core::DEVICE_PAGESIZE);
+        const size_t group = FindOrExtendQueryPageGroup(impl->little_cache, base, base_end,
+                                                        impl->redirect_cache);
+        impl->redirect_cache.push_back(group);
     }
 
     // Vulkan part.
@@ -1756,7 +1739,13 @@ void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, VkBuffer ba
         QueryCopyBarrier(cmdbuf, true);
         size_t size = dst_buffers.size();
         for (size_t i = 0; i < size; i++) {
-            cmdbuf.CopyBuffer(src_buffer, dst_buffers[i].first, vk_copies[i]);
+            if (vk_copies[i].size() <= 1) {
+                cmdbuf.CopyBuffer(src_buffer, dst_buffers[i].first, vk_copies[i]);
+            } else {
+                // Two reports to one address in a batch: the regions of one copy must not overlap.
+                const std::vector<VkBufferCopy> copies = NonOverlappingQueryCopies(vk_copies[i]);
+                cmdbuf.CopyBuffer(src_buffer, dst_buffers[i].first, copies);
+            }
         }
         QueryCopyBarrier(cmdbuf, false);
     });

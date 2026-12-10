@@ -4,6 +4,12 @@ on:
   pull_request_target:
     types: [closed]
     branches: [master]
+  # Build workflows save a new compiler snapshot on master whenever it drifts:
+  # drop the one it replaces right away instead of waiting for the nightly sweep.
+  workflow_run:
+    workflows: [Windows, Linux, macOS, Android]
+    types: [completed]
+    branches: [master]
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -25,7 +31,7 @@ concurrency:
 jobs:
   prune:
     # This privileged workflow must never check out or execute pull request code.
-    if: ${{ github.event_name == 'pull_request_target' || github.ref == 'refs/heads/master' }}
+    if: ${{ github.event_name == 'pull_request_target' || (github.ref == 'refs/heads/master' && (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -37,6 +43,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import collections
+          import datetime
           import json
           import os
           import re
@@ -48,9 +55,16 @@ jobs:
           dry_run = os.environ['DRY_RUN'].lower() == 'true'
           master_ref = 'refs/heads/master'
           compiler_key = re.compile(
-              r'^(macos-arm64-release-v2|windows-x64-release-v1|'
+              r'^(macos-arm64-release-v2|windows-x64-release-v1|windows-x64-ccache-v1|'
               r'linux-x64-release-v1|android-arm64-release-v1-Linux)-'
               r'([0-9a-f]{64})-(?:[0-9a-f]{40}|daily-\d{4}-\d{2}-\d{2})$'
+          )
+          singleton_keys = (
+              ('windows-cpu-ltcg', re.compile(r'^windows-cpu-ltcg-v\d+-')),
+              ('android-gradle', re.compile(r'^(?:gradle-v\d+-Linux-|setup-java-Linux-x64-gradle-)')),
+              ('linux-apt', re.compile(r'^apt-ubuntu-24\.04-v\d+-')),
+              ('windows-tools', re.compile(r'^windows-tools-v\d+-')),
+              ('macos-moltenvk', re.compile(r'^macos-moltenvk-v\d+-')),
           )
           pr_ref = re.compile(r'^refs/pull/([1-9][0-9]*)/merge$')
 
@@ -111,6 +125,7 @@ jobs:
               # Take a paginated snapshot before deleting anything.
               caches = list_caches()
               groups = collections.defaultdict(list)
+              singletons = collections.defaultdict(list)
               pull_requests = collections.defaultdict(list)
               for cache in caches:
                   ref = cache['ref']
@@ -118,19 +133,44 @@ jobs:
                       match = compiler_key.fullmatch(cache['key'])
                       if match:
                           groups[match[1], match[2]].append(cache)
+                          continue
+                      for name, pattern in singleton_keys:
+                          if pattern.match(cache['key']):
+                              singletons[name].append(cache)
+                              break
                   else:
                       match = pr_ref.fullmatch(ref)
                       if match:
                           pull_requests[int(match[1])].append(cache)
 
-              # Keep the two newest compiler snapshots per platform and toolchain,
-              # legacy SHA keys included: runner images roll out gradually, so two
-              # toolchains can be live at once. A toolchain no job uses any more
-              # expires after GitHub's 7 days without access. Never prune
-              # dependency caches.
-              for group in groups.values():
+              # Keep the newest compiler snapshot per platform and toolchain: jobs
+              # restore the newest one only. Runner images roll out gradually, so two
+              # toolchains can be live at once; drop a toolchain's snapshot once no
+              # job has read it for 12 hours while a newer toolchain is in use.
+              def parse_time(value):
+                  return datetime.datetime.fromisoformat(value.replace('Z', '+00:00'))
+
+              stale_before = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=12)
+              platforms = collections.defaultdict(list)
+              for (prefix, _), group in groups.items():
+                  # The Windows sccache snapshots were replaced by ccache ones.
+                  platform = 'windows-x64' if prefix.startswith('windows-x64-') else prefix
                   group.sort(key=lambda c: (c['created_at'], int(c['id'])), reverse=True)
-                  for cache in group[2:]:
+                  for cache in group[1:]:
+                      delete(cache)
+                  platforms[platform].append(group[0])
+              for newest in platforms.values():
+                  newest.sort(key=lambda c: parse_time(c['created_at']), reverse=True)
+                  for cache in newest[1:]:
+                      if parse_time(cache['last_accessed_at']) < stale_before:
+                          delete(cache)
+
+              # Keep only the newest entry per secondary master cache (LTCG link
+              # cache, Gradle, apt, Windows tools, MoltenVK) so old versions do
+              # not pile up against the 10 GB repository quota.
+              for group in singletons.values():
+                  group.sort(key=lambda c: (c['created_at'], int(c['id'])), reverse=True)
+                  for cache in group[1:]:
                       delete(cache)
 
               # Recover caches from PRs closed before this workflow was installed,

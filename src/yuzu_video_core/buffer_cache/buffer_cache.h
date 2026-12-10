@@ -39,20 +39,18 @@ BufferCache<P>::BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, R
         device_memory.UpdatePagesGpuModifiedCount(addr, size, delta);
     });
     inline_buffer_id = NULL_BUFFER_ID;
-    if constexpr (!IS_OPENGL) {
-        // Before any GPU command: engine writes made before the import go untracked
-        guest_ram_imported = runtime.InitHostMappedGuestMemory(
-            device_memory.PhysicalBase(), device_memory.PhysicalSize(),
-            [&device_memory = device_memory_](uint64_t offset, uint64_t size, bool pinned) {
-                if (pinned) {
-                    device_memory.MarkBackingPinned(offset, size);
-                } else {
-                    device_memory.UnmarkBackingPinned(offset, size);
-                }
-            });
-        if (guest_ram_imported) {
-            device_memory.EnableInPlaceReads();
-        }
+    // Before any GPU command: engine writes made before the import go untracked
+    guest_ram_imported = runtime.InitHostMappedGuestMemory(
+        device_memory.PhysicalBase(), device_memory.PhysicalSize(),
+        [&device_memory = device_memory_](uint64_t offset, uint64_t size, bool pinned) {
+            if (pinned) {
+                device_memory.MarkBackingPinned(offset, size);
+            } else {
+                device_memory.UnmarkBackingPinned(offset, size);
+            }
+        });
+    if (guest_ram_imported) {
+        device_memory.EnableInPlaceReads();
     }
 
     if (!runtime.CanReportMemoryUsage()) {
@@ -269,14 +267,12 @@ void BufferCache<P>::DownloadMemory(DAddr device_addr, u64 size) {
 
 template <class P>
 void BufferCache<P>::InvalidateReadbackReferences(DAddr device_addr, u64 size) {
-    if constexpr (!IS_OPENGL) {
-        if (!runtime.HasReadbackReferences()) return;
-        ForEachBufferInRange(device_addr, size, [&](BufferId, Buffer& buffer) {
-            const DAddr begin = std::max(device_addr, buffer.CpuAddr());
-            const DAddr end = std::min(device_addr + size, buffer.CpuAddr() + buffer.SizeBytes());
-            if (begin < end) runtime.InvalidateReadbackReference(buffer, begin - buffer.CpuAddr(), end - begin);
-        });
-    }
+    if (!runtime.HasReadbackReferences()) return;
+    ForEachBufferInRange(device_addr, size, [&](BufferId, Buffer& buffer) {
+        const DAddr begin = std::max(device_addr, buffer.CpuAddr());
+        const DAddr end = std::min(device_addr + size, buffer.CpuAddr() + buffer.SizeBytes());
+        if (begin < end) runtime.InvalidateReadbackReference(buffer, begin - buffer.CpuAddr(), end - begin);
+    });
 }
 
 template <class P>
@@ -459,22 +455,20 @@ template <class P>
 void BufferCache<P>::BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr,
                                                u32 size) {
     Binding& binding = channel_state->uniform_buffers[stage][index];
-    if constexpr (!IS_OPENGL) {
-        // Mappings only change under the GPU execution lock: same generation, same translation
-        BufferCacheChannelInfo::UniformSource& source =
-            channel_state->uniform_sources[stage][index];
-        const u64 mapping_generation = gpu_memory->MappingGeneration();
-        if (source.deleted_buffers_epoch != deleted_buffers_epoch) {
-            binding.buffer_id = BufferId{};
-        } else if (source.address == gpu_addr &&
-                   source.mapping_generation == mapping_generation && binding.size == size) {
-            // A clamped or disabled binding never matches the requested size: it is rebuilt
-            return;
-        }
-        source = {.address = gpu_addr,
-                  .mapping_generation = mapping_generation,
-                  .deleted_buffers_epoch = deleted_buffers_epoch};
+    // Mappings only change under the GPU execution lock: same generation, same translation
+    BufferCacheChannelInfo::UniformSource& source =
+        channel_state->uniform_sources[stage][index];
+    const u64 mapping_generation = gpu_memory->MappingGeneration();
+    if (source.deleted_buffers_epoch != deleted_buffers_epoch) {
+        binding.buffer_id = BufferId{};
+    } else if (source.address == gpu_addr &&
+               source.mapping_generation == mapping_generation && binding.size == size) {
+        // A clamped or disabled binding never matches the requested size: it is rebuilt
+        return;
     }
+    source = {.address = gpu_addr,
+              .mapping_generation = mapping_generation,
+              .deleted_buffers_epoch = deleted_buffers_epoch};
     // Games often bind 64 KiB at the end of a smaller allocation. Past the mapped range the
     // device addresses belong to nothing, and uploading them read unmapped memory.
     const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddressClamped(gpu_addr, size);
@@ -482,10 +476,8 @@ void BufferCache<P>::BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr
         binding = NULL_BINDING;
         return;
     }
-    if constexpr (!IS_OPENGL) {
-        if (binding.device_addr == *device_addr && binding.size == size) {
-            return;
-        }
+    if (binding.device_addr == *device_addr && binding.size == size) {
+        return;
     }
     binding = Binding{.device_addr = *device_addr, .size = size};
 }
@@ -498,7 +490,7 @@ void BufferCache<P>::DisableGraphicsUniformBuffer(size_t stage, u32 index) {
 template <class P>
 bool BufferCache<P>::PrefetchUniform(size_t stage, u32 index, DAddr device_addr, u32 max_size,
                                      UniformPrefetch& prefetch) {
-    if constexpr (IS_OPENGL || !UniformPrefetchable<Runtime>) {
+    if constexpr (!UniformPrefetchable<Runtime>) {
         return false;
     } else {
         if (stage >= NUM_STAGES || index >= NUM_GRAPHICS_UNIFORM_BUFFERS) {
@@ -528,7 +520,7 @@ bool BufferCache<P>::PrefetchUniform(size_t stage, u32 index, DAddr device_addr,
 
 template <class P>
 u64 BufferCache<P>::UniformPrefetchPosition() {
-    if constexpr (IS_OPENGL || !UniformPrefetchable<Runtime>) {
+    if constexpr (!UniformPrefetchable<Runtime>) {
         return 0;
     } else {
         return runtime.PrefetchPosition();
@@ -555,7 +547,7 @@ void BufferCache<P>::ResetUniformPrefetch(u64 position) {
         prefetch_slots = {};
         prefetch_slots_used = false;
     }
-    if constexpr (!IS_OPENGL && UniformPrefetchable<Runtime>) {
+    if constexpr (UniformPrefetchable<Runtime>) {
         if (position != 0) {
             runtime.ReleasePrefetch(position);
         }
@@ -582,7 +574,7 @@ template <class P>
 void BufferCache<P>::BindHostGeometryBuffers(bool is_indexed) {
     if (is_indexed) {
         BindHostIndexBuffer();
-    } else if constexpr (!HAS_FULL_INDEX_AND_PRIMITIVE_SUPPORT) {
+    } else {
         const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
         if (draw_state.topology == Maxwell::PrimitiveTopology::Quads ||
             draw_state.topology == Maxwell::PrimitiveTopology::QuadStrip) {
@@ -636,13 +628,7 @@ bool BufferCache<P>::UpdateKeptGraphicsBuffers(bool is_indexed) {
 
 template <class P>
 void BufferCache<P>::BindKeptUniformBuffer(size_t stage, u32 index) {
-    u32 binding_index = 0;
-    if constexpr (NEEDS_BIND_UNIFORM_INDEX) {
-        const u32 lower_slots = (1U << index) - 1;
-        binding_index = static_cast<u32>(
-            std::popcount(channel_state->enabled_uniform_buffer_masks[stage] & lower_slots));
-    }
-    BindHostGraphicsUniformBuffer(stage, index, binding_index, true);
+    BindHostGraphicsUniformBuffer(stage, index);
 }
 
 template <class P>
@@ -715,15 +701,6 @@ void BufferCache<P>::BindHostComputeBuffers() {
 template <class P>
 void BufferCache<P>::SetUniformBuffersState(const std::array<u32, NUM_STAGES>& mask,
                                             const UniformBufferSizes* sizes) {
-    if constexpr (HAS_PERSISTENT_UNIFORM_BUFFER_BINDINGS) {
-        if (channel_state->enabled_uniform_buffer_masks != mask) {
-            if constexpr (IS_OPENGL) {
-                channel_state->fast_bound_uniform_buffers.fill(0);
-            }
-            channel_state->dirty_uniform_buffers.fill(~u32{0});
-            channel_state->uniform_buffer_binding_sizes.fill({});
-        }
-    }
     channel_state->enabled_uniform_buffer_masks = mask;
     channel_state->uniform_buffer_sizes = sizes;
 }
@@ -758,21 +735,42 @@ void BufferCache<P>::BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index, 
 }
 
 template <class P>
+std::pair<GPUVAddr, u32> BufferCache<P>::BindGraphicsStorageBufferRange(size_t stage,
+                                                                        size_t ssbo_index,
+                                                                        GPUVAddr gpu_addr,
+                                                                        u32 size,
+                                                                        bool is_written) {
+    channel_state->enabled_storage_buffers[stage] |= 1U << ssbo_index;
+    const u32 alignment = runtime.GetStorageBufferAlignment();
+    const GPUVAddr aligned_gpu_addr = Common::AlignDown(gpu_addr, alignment);
+    const u32 aligned_size = static_cast<u32>(gpu_addr - aligned_gpu_addr) + size;
+    const std::optional<DAddr> device_addr =
+        size != 0 ? gpu_memory->GpuToCpuAddress(aligned_gpu_addr) : std::nullopt;
+    if (!device_addr ||
+        gpu_memory->MaxContinuousRange(aligned_gpu_addr, aligned_size) != aligned_size) {
+        channel_state->storage_buffers[stage][ssbo_index] = NULL_BINDING;
+        return {0, 0};
+    }
+    channel_state->written_storage_buffers[stage] |= (is_written ? 1U : 0U) << ssbo_index;
+    channel_state->storage_buffers[stage][ssbo_index] = Binding{
+        .device_addr = *device_addr,
+        .size = aligned_size,
+        .buffer_id = BufferId{},
+    };
+    return {aligned_gpu_addr, aligned_size};
+}
+
+template <class P>
 void BufferCache<P>::UnbindGraphicsTextureBuffers(size_t stage) {
     channel_state->enabled_texture_buffers[stage] = 0;
     channel_state->written_texture_buffers[stage] = 0;
-    channel_state->image_texture_buffers[stage] = 0;
 }
 
 template <class P>
 void BufferCache<P>::BindGraphicsTextureBuffer(size_t stage, size_t tbo_index, GPUVAddr gpu_addr,
-                                               u32 size, PixelFormat format, bool is_written,
-                                               bool is_image) {
+                                               u32 size, PixelFormat format, bool is_written) {
     channel_state->enabled_texture_buffers[stage] |= 1U << tbo_index;
     channel_state->written_texture_buffers[stage] |= (is_written ? 1U : 0U) << tbo_index;
-    if constexpr (SEPARATE_IMAGE_BUFFERS_BINDINGS) {
-        channel_state->image_texture_buffers[stage] |= (is_image ? 1U : 0U) << tbo_index;
-    }
     channel_state->texture_buffers[stage][tbo_index] =
         GetTextureBufferBinding(gpu_addr, size, format);
 }
@@ -782,7 +780,6 @@ void BufferCache<P>::UnbindComputeStorageBuffers() {
     channel_state->enabled_compute_storage_buffers = 0;
     channel_state->written_compute_storage_buffers = 0;
     channel_state->untracked_compute_storage_buffers = 0;
-    channel_state->image_compute_texture_buffers = 0;
 }
 
 template <class P>
@@ -811,12 +808,11 @@ template <class P>
 void BufferCache<P>::UnbindComputeTextureBuffers() {
     channel_state->enabled_compute_texture_buffers = 0;
     channel_state->written_compute_texture_buffers = 0;
-    channel_state->image_compute_texture_buffers = 0;
 }
 
 template <class P>
 void BufferCache<P>::BindComputeTextureBuffer(size_t tbo_index, GPUVAddr gpu_addr, u32 size,
-                                              PixelFormat format, bool is_written, bool is_image) {
+                                              PixelFormat format, bool is_written) {
     if (tbo_index >= channel_state->compute_texture_buffers.size()) [[unlikely]] {
         LOG_ERROR(HW_GPU, "Texture buffer index {} exceeds maximum texture buffer count",
                   tbo_index);
@@ -824,9 +820,6 @@ void BufferCache<P>::BindComputeTextureBuffer(size_t tbo_index, GPUVAddr gpu_add
     }
     channel_state->enabled_compute_texture_buffers |= 1U << tbo_index;
     channel_state->written_compute_texture_buffers |= (is_written ? 1U : 0U) << tbo_index;
-    if constexpr (SEPARATE_IMAGE_BUFFERS_BINDINGS) {
-        channel_state->image_compute_texture_buffers |= (is_image ? 1U : 0U) << tbo_index;
-    }
     channel_state->compute_texture_buffers[tbo_index] =
         GetTextureBufferBinding(gpu_addr, size, format);
 }
@@ -882,7 +875,6 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
     // The bool tells that the bitmap of written pages records every GPU write of the copy
     boost::container::small_vector<std::tuple<BufferCopy, BufferId, bool>, 16> downloads;
     u64 total_size_bytes = 0;
-    u64 largest_copy = 0;
     for (const Common::RangeSet<DAddr>& range_set : committed_gpu_modified_ranges) {
         range_set.ForEach([&](DAddr interval_lower, DAddr interval_upper) {
             const std::size_t size = interval_upper - interval_lower;
@@ -922,15 +914,10 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
                             constexpr u64 align = 64ULL;
                             constexpr u64 mask = ~(align - 1ULL);
                             total_size_bytes += (new_size + align - 1) & mask;
-                            largest_copy = std::max(largest_copy, new_size);
                         };
                         // Ranges with untracked writes are downloaded whole, the others only
                         // where compute shaders marked their pages
                         const auto add_download = [&](DAddr start, DAddr end) {
-                            if constexpr (IS_OPENGL) {
-                                add_copy(start, end, false);
-                                return;
-                            }
                             DAddr tracked_start = start;
                             untracked_gpu_writes.ForEachInRange(
                                 start, end - start, [&](DAddr untracked_start, DAddr untracked_end) {
@@ -965,40 +952,36 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
         async_buffers.emplace_back(std::optional<Async_Buffer>{});
         return;
     }
-    if constexpr (!IS_OPENGL) {
-        // Bound the staging memory held by downloads the GPU has not executed yet. Without
-        // this, a CPU that is not waiting for the GPU queues copies faster than it runs them.
-        const auto retire = [this] {
-            incomplete_download_bytes -= incomplete_downloads.front().second;
-            incomplete_downloads.pop_front();
-        };
-        while (!incomplete_downloads.empty() &&
-               runtime.IsFree(incomplete_downloads.front().first)) {
-            retire();
-        }
-        while (!incomplete_downloads.empty() &&
-               incomplete_download_bytes + total_size_bytes > MAX_INCOMPLETE_DOWNLOAD_BYTES) {
-            runtime.Wait(incomplete_downloads.front().first);
-            retire();
-        }
-        incomplete_downloads.emplace_back(runtime.CurrentTick(), total_size_bytes);
-        incomplete_download_bytes += total_size_bytes;
+    // Bound the staging memory held by downloads the GPU has not executed yet. Without
+    // this, a CPU that is not waiting for the GPU queues copies faster than it runs them.
+    const auto retire = [this] {
+        incomplete_download_bytes -= incomplete_downloads.front().second;
+        incomplete_downloads.pop_front();
+    };
+    while (!incomplete_downloads.empty() &&
+           runtime.IsFree(incomplete_downloads.front().first)) {
+        retire();
     }
+    while (!incomplete_downloads.empty() &&
+           incomplete_download_bytes + total_size_bytes > MAX_INCOMPLETE_DOWNLOAD_BYTES) {
+        runtime.Wait(incomplete_downloads.front().first);
+        retire();
+    }
+    incomplete_downloads.emplace_back(runtime.CurrentTick(), total_size_bytes);
+    incomplete_download_bytes += total_size_bytes;
     Async_Buffer download_staging = runtime.DownloadStagingBuffer(total_size_bytes, true);
     std::optional<Async_Buffer> flag_staging;
-    if constexpr (!IS_OPENGL) {
-        u64 flag_bytes = 0;
-        for (auto& [copy, id, tracked] : downloads) {
-            const DAddr device_addr = slot_buffers[id].CpuAddr() + copy.src_offset;
-            tracked = tracked && runtime.CanTrackedReadback(copy, device_addr);
-            if (tracked) {
-                flag_bytes += TrackedPages(device_addr, copy.size) * sizeof(u32);
-            } else if (runtime.CanDifferentialReadback(slot_buffers[id], copy)) {
-                flag_bytes += Common::DivCeil(copy.size, 65536ULL) * sizeof(u32);
-            }
+    u64 flag_bytes = 0;
+    for (auto& [copy, id, tracked] : downloads) {
+        const DAddr device_addr = slot_buffers[id].CpuAddr() + copy.src_offset;
+        tracked = tracked && runtime.CanTrackedReadback(copy, device_addr);
+        if (tracked) {
+            flag_bytes += TrackedPages(device_addr, copy.size) * sizeof(u32);
+        } else if (runtime.CanDifferentialReadback(slot_buffers[id], copy)) {
+            flag_bytes += Common::DivCeil(copy.size, 65536ULL) * sizeof(u32);
         }
-        if (flag_bytes) flag_staging = runtime.DownloadStagingBuffer(flag_bytes, true);
     }
+    if (flag_bytes) flag_staging = runtime.DownloadStagingBuffer(flag_bytes, true);
     std::vector<u64> flag_offsets;
     std::vector<u64> tracked_flag_offsets;
     tracked_flag_offsets.reserve(downloads.size());
@@ -1009,11 +992,9 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
     boost::container::small_vector<BufferCopy, 4> normalized_copies;
     Common::RangeSet<DAddr> download_ranges;
     runtime.PreCopyBarrier();
-    bool any_tracked = false;
-    if constexpr (!IS_OPENGL) {
-        any_tracked = std::ranges::any_of(downloads, [](const auto& d) { return std::get<2>(d); });
-        if (any_tracked) runtime.PreTrackedReadbackBarrier();
-    }
+    const bool any_tracked = std::ranges::any_of(
+        downloads, [](const std::tuple<BufferCopy, BufferId, bool>& d) { return std::get<2>(d); });
+    if (any_tracked) runtime.PreTrackedReadbackBarrier();
     for (auto& [copy, buffer_id, tracked] : downloads) {
         copy.dst_offset += download_staging.offset;
         const std::array copies{copy};
@@ -1025,16 +1006,14 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
         download_ranges.Add(orig_device_addr, copy.size);
         buffer.MarkUsage(copy.src_offset, copy.size);
         bool differential = false;
-        if constexpr (!IS_OPENGL) {
-            if (tracked) {
-                runtime.TrackedReadback(buffer, download_staging, *flag_staging, copy,
-                                        next_flag_offset, orig_device_addr);
-            } else if (flag_staging) {
-                differential = runtime.DifferentialReadback(buffer, download_staging,
-                                                          *flag_staging, copy, next_flag_offset);
-            }
-            if (!differential) runtime.InvalidateReadbackReference(buffer, copy.src_offset, copy.size);
+        if (tracked) {
+            runtime.TrackedReadback(buffer, download_staging, *flag_staging, copy,
+                                    next_flag_offset, orig_device_addr);
+        } else if (flag_staging) {
+            differential = runtime.DifferentialReadback(buffer, download_staging,
+                                                      *flag_staging, copy, next_flag_offset);
         }
+        if (!differential) runtime.InvalidateReadbackReference(buffer, copy.src_offset, copy.size);
         if (!tracked) {
             // This copy downloads whatever the GPU wrote there
             untracked_gpu_writes.Subtract(orig_device_addr, copy.size);
@@ -1047,9 +1026,7 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
             next_flag_offset += TrackedPages(orig_device_addr, copy.size) * sizeof(u32);
         } else if (differential) {
             flag_offsets.push_back(next_flag_offset / sizeof(u32));
-            if constexpr (!IS_OPENGL) {
-                cpu_copies.push_back({runtime.GetReadbackCpuReference(buffer), copy.src_offset});
-            }
+            cpu_copies.push_back({runtime.GetReadbackCpuReference(buffer), copy.src_offset});
             next_flag_offset += Common::DivCeil(copy.size, 65536ULL) * sizeof(u32);
         } else {
             if (flag_staging) flag_offsets.push_back(std::numeric_limits<u64>::max());
@@ -1058,9 +1035,7 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
         }
         normalized_copies.push_back(second_copy);
     }
-    if constexpr (!IS_OPENGL) {
-        if (any_tracked) runtime.PostTrackedReadbackBarrier();
-    }
+    if (any_tracked) runtime.PostTrackedReadbackBarrier();
     runtime.PostCopyBarrier();
     pending_downloads.emplace_back(std::move(normalized_copies));
     pending_readback_flags.emplace_back(std::move(flag_staging));
@@ -1333,20 +1308,14 @@ void BufferCache<P>::BindHostIndexBuffer() {
         Buffer& sparse_buffer = slot_buffers[sparse.buffer_id];
         sparse_buffer.MarkUsage(sparse.offset, sparse.size);
         const Tegra::Engines::DrawManager::State& sparse_draw = maxwell3d->draw_manager->GetDrawState();
-        if constexpr (HAS_FULL_INDEX_AND_PRIMITIVE_SUPPORT) {
-            const u32 first_offset = sparse.offset + sparse_draw.index_buffer.first *
-                                                         sparse_draw.index_buffer.FormatSizeInBytes();
-            runtime.BindIndexBuffer(sparse_buffer, first_offset, sparse.size);
-        } else {
-            const u32 index_bytes = sparse_draw.index_buffer.FormatSizeInBytes();
-            const u32 idx_first = current_draw_indirect ? 0u : sparse_draw.index_buffer.first;
-            const u32 idx_count = current_draw_indirect && index_bytes != 0
-                                      ? sparse.size / index_bytes
-                                      : sparse_draw.index_buffer.count;
-            runtime.BindIndexBuffer(sparse_draw.topology, sparse_draw.index_buffer.format,
-                                    idx_first, idx_count, sparse_buffer, sparse.offset,
-                                    sparse.size);
-        }
+        const u32 index_bytes = sparse_draw.index_buffer.FormatSizeInBytes();
+        const u32 idx_first = current_draw_indirect ? 0u : sparse_draw.index_buffer.first;
+        const u32 idx_count = current_draw_indirect && index_bytes != 0
+                                  ? sparse.size / index_bytes
+                                  : sparse_draw.index_buffer.count;
+        runtime.BindIndexBuffer(sparse_draw.topology, sparse_draw.index_buffer.format,
+                                idx_first, idx_count, sparse_buffer, sparse.offset,
+                                sparse.size);
         return;
     }
     Buffer& buffer = slot_buffers[channel_state->index_buffer.buffer_id];
@@ -1410,33 +1379,23 @@ void BufferCache<P>::BindHostIndexBuffer() {
         }
     }
     if (!draw_state.inline_index_draw_indexes.empty()) [[unlikely]] {
-        if constexpr (USE_MEMORY_MAPS_FOR_UPLOADS) {
-            Async_Buffer upload_staging = runtime.UploadStagingBuffer(size);
-            std::array<BufferCopy, 1> copies{
-                {BufferCopy{.src_offset = upload_staging.offset, .dst_offset = 0, .size = size}}};
-            std::memcpy(upload_staging.mapped_span.data(),
-                        draw_state.inline_index_draw_indexes.data(), size);
-            runtime.CopyBuffer(buffer, upload_staging.buffer, copies, true);
-        } else {
-            buffer.ImmediateUpload(0, draw_state.inline_index_draw_indexes);
-        }
+        Async_Buffer upload_staging = runtime.UploadStagingBuffer(size);
+        std::array<BufferCopy, 1> copies{
+            {BufferCopy{.src_offset = upload_staging.offset, .dst_offset = 0, .size = size}}};
+        std::memcpy(upload_staging.mapped_span.data(),
+                    draw_state.inline_index_draw_indexes.data(), size);
+        runtime.CopyBuffer(buffer, upload_staging.buffer, copies, true);
     } else {
         SynchronizeBuffer(buffer, channel_state->index_buffer.device_addr, size);
     }
-    if constexpr (HAS_FULL_INDEX_AND_PRIMITIVE_SUPPORT) {
-        const u32 new_offset =
-            offset + draw_state.index_buffer.first * draw_state.index_buffer.FormatSizeInBytes();
-        runtime.BindIndexBuffer(buffer, new_offset, size);
-    } else {
-        buffer.MarkUsage(offset, size);
-        const u32 index_bytes = draw_state.index_buffer.FormatSizeInBytes();
-        const u32 idx_first = current_draw_indirect ? 0u : draw_state.index_buffer.first;
-        const u32 idx_count = current_draw_indirect && index_bytes != 0
-                                  ? size / index_bytes
-                                  : draw_state.index_buffer.count;
-        runtime.BindIndexBuffer(draw_state.topology, draw_state.index_buffer.format, idx_first,
-                                idx_count, buffer, offset, size);
-    }
+    buffer.MarkUsage(offset, size);
+    const u32 index_bytes = draw_state.index_buffer.FormatSizeInBytes();
+    const u32 idx_first = current_draw_indirect ? 0u : draw_state.index_buffer.first;
+    const u32 idx_count = current_draw_indirect && index_bytes != 0
+                              ? size / index_bytes
+                              : draw_state.index_buffer.count;
+    runtime.BindIndexBuffer(draw_state.topology, draw_state.index_buffer.format, idx_first,
+                            idx_count, buffer, offset, size);
 }
 
 template <class P>
@@ -1515,78 +1474,41 @@ void BufferCache<P>::BindHostDrawIndirectBuffers() {
 
 template <class P>
 void BufferCache<P>::BindHostGraphicsUniformBuffers(size_t stage) {
-    u32 dirty = ~0U;
-    if constexpr (HAS_PERSISTENT_UNIFORM_BUFFER_BINDINGS) {
-        dirty = std::exchange(channel_state->dirty_uniform_buffers[stage], 0);
-    }
-    u32 binding_index = 0;
-    ForEachEnabledBit(channel_state->enabled_uniform_buffer_masks[stage], [&](u32 index) {
-        const bool needs_bind = ((dirty >> index) & 1) != 0;
-        BindHostGraphicsUniformBuffer(stage, index, binding_index, needs_bind);
-        if constexpr (NEEDS_BIND_UNIFORM_INDEX) {
-            ++binding_index;
-        }
-    });
+    ForEachEnabledBit(channel_state->enabled_uniform_buffer_masks[stage],
+                      [&](u32 index) { BindHostGraphicsUniformBuffer(stage, index); });
 }
 
 template <class P>
-void BufferCache<P>::BindHostGraphicsUniformBuffer(size_t stage, u32 index, u32 binding_index,
-                                                   bool needs_bind) {
+void BufferCache<P>::BindHostGraphicsUniformBuffer(size_t stage, u32 index) {
     const Binding& binding = channel_state->uniform_buffers[stage][index];
     const DAddr device_addr = binding.device_addr;
     const u32 size = std::min(binding.size, (*channel_state->uniform_buffer_sizes)[stage][index]);
     const bool rewritten_every_draw = size <= channel_state->uniform_buffer_skip_cache_size;
     const bool gpu_modified = gpu_write_history.MayHaveWrites(device_addr, size) &&
                               memory_tracker.IsRegionGpuModified(device_addr, size);
-    if constexpr (!IS_OPENGL) {
-        const bool in_place = guest_ram_imported && binding.buffer_id != NULL_BUFFER_ID &&
-                              !rewritten_every_draw && !gpu_modified &&
-                              !device_memory.IsExcludedFromInPlace(device_addr, size);
-        if (in_place) {
-            if (const u8* const pointer = device_memory.GetSpan(device_addr, size);
-                pointer && runtime.BindHostMappedUniformBuffer(pointer, size)) {
-                device_memory.HoldInPlaceRead(device_addr, size, runtime.CurrentTick());
-                return;
-            }
+    const bool in_place = guest_ram_imported && binding.buffer_id != NULL_BUFFER_ID &&
+                          !rewritten_every_draw && !gpu_modified &&
+                          !device_memory.IsExcludedFromInPlace(device_addr, size);
+    if (in_place) {
+        if (const u8* const pointer = device_memory.GetSpan(device_addr, size);
+            pointer && runtime.BindHostMappedUniformBuffer(pointer, size)) {
+            device_memory.HoldInPlaceRead(device_addr, size, runtime.CurrentTick());
+            return;
         }
     }
     Buffer& buffer = slot_buffers[binding.buffer_id];
     TouchBuffer(buffer, binding.buffer_id);
-    bool stream_modified_uniform{};
-    if constexpr (!IS_OPENGL) {
-        // A CPU-written uniform range that an earlier draw of this frame uses cannot be
-        // uploaded ahead of the render pass. Stream a copy instead of ending the pass.
-        stream_modified_uniform = !rewritten_every_draw && !gpu_modified &&
-            binding.buffer_id != NULL_BUFFER_ID &&
-            runtime.ShouldStreamUniformBuffer(buffer, buffer.Offset(device_addr), size) &&
-            memory_tracker.IsRegionCpuModified(device_addr, size);
-    }
+    // A CPU-written uniform range that an earlier draw of this frame uses cannot be
+    // uploaded ahead of the render pass. Stream a copy instead of ending the pass.
+    const bool stream_modified_uniform = !rewritten_every_draw && !gpu_modified &&
+        binding.buffer_id != NULL_BUFFER_ID &&
+        runtime.ShouldStreamUniformBuffer(buffer, buffer.Offset(device_addr), size) &&
+        memory_tracker.IsRegionCpuModified(device_addr, size);
     const bool use_fast_buffer = binding.buffer_id != NULL_BUFFER_ID &&
                                  (rewritten_every_draw || stream_modified_uniform) &&
                                  !gpu_modified;
     if (use_fast_buffer) {
-        if constexpr (IS_OPENGL) {
-            if (runtime.HasFastBufferSubData()) {
-                // Fast path for Nvidia
-                const bool should_fast_bind =
-                    !HasFastUniformBufferBound(stage, binding_index) ||
-                    channel_state->uniform_buffer_binding_sizes[stage][binding_index] != size;
-                if (should_fast_bind) {
-                    // We only have to bind when the currently bound buffer is not the fast version
-                    channel_state->fast_bound_uniform_buffers[stage] |= 1U << binding_index;
-                    channel_state->uniform_buffer_binding_sizes[stage][binding_index] = size;
-                    runtime.BindFastUniformBuffer(stage, binding_index, size);
-                }
-                const std::span<const u8> span = ImmediateBufferWithData(device_addr, size);
-                runtime.PushFastUniformBuffer(stage, binding_index, span);
-                return;
-            }
-        }
-        if constexpr (IS_OPENGL) {
-            channel_state->fast_bound_uniform_buffers[stage] |= 1U << binding_index;
-            channel_state->uniform_buffer_binding_sizes[stage][binding_index] = size;
-        }
-        if constexpr (!IS_OPENGL && UniformPrefetchable<Runtime>) {
+        if constexpr (UniformPrefetchable<Runtime>) {
             if (prefetch_sizes[stage][index].load(std::memory_order_relaxed) < size) {
                 prefetch_sizes[stage][index].store(size, std::memory_order_relaxed);
             }
@@ -1600,58 +1522,29 @@ void BufferCache<P>::BindHostGraphicsUniformBuffer(size_t stage, u32 index, u32 
                 return;
             }
         }
-        // A same-tick allocation can serve repeated, byte-identical small uniforms. On
-        // changing data the adaptive helper falls back to the normal streaming cost.
-        if constexpr (!IS_OPENGL && StreamUniformReusable<Runtime>) {
-            if (uniform_stream_reuse.Bind(runtime, device_memory, stage, index, binding_index,
-                                          device_addr, size)) {
+        if constexpr (StreamUniformReusable<Runtime>) {
+            if (uniform_stream_reuse.Bind(runtime, device_memory, stage, index, device_addr,
+                                          size)) {
                 return;
             }
         }
-        // Stream buffer path to avoid stalling on non-Nvidia drivers or Vulkan
-        const std::span<u8> span = runtime.BindMappedUniformBuffer(stage, binding_index, size);
+        const std::span<u8> span = runtime.BindMappedUniformBuffer(size);
         device_memory.ReadBlockUnsafe(device_addr, span.data(), size);
         return;
     }
-    // Classic cached path
     const bool sync_cached = SynchronizeBuffer(buffer, device_addr, size);
     if (sync_cached) {
         ++channel_state->uniform_cache_hits[0];
     }
     ++channel_state->uniform_cache_shots[0];
 
-    // Skip binding if it's not needed and if the bound buffer is not the fast version
-    // This exists to avoid instances where the fast buffer is bound and a GPU write happens
-    needs_bind |= HasFastUniformBufferBound(stage, binding_index);
-    if constexpr (HAS_PERSISTENT_UNIFORM_BUFFER_BINDINGS) {
-        needs_bind |= channel_state->uniform_buffer_binding_sizes[stage][binding_index] != size;
-    }
-    if (!needs_bind) {
-        return;
-    }
     const u32 offset = buffer.Offset(device_addr);
-    if constexpr (IS_OPENGL) {
-        // Fast buffer will be unbound
-        channel_state->fast_bound_uniform_buffers[stage] &= ~(1U << binding_index);
-
-        // Mark the index as dirty if offset doesn't match
-        const bool is_copy_bind = offset != 0 && !runtime.SupportsNonZeroUniformOffset();
-        channel_state->dirty_uniform_buffers[stage] |= (is_copy_bind ? 1U : 0U) << index;
-    }
-    if constexpr (HAS_PERSISTENT_UNIFORM_BUFFER_BINDINGS) {
-        channel_state->uniform_buffer_binding_sizes[stage][binding_index] = size;
-    }
     buffer.MarkUsage(offset, size);
-    if constexpr (NEEDS_BIND_UNIFORM_INDEX) {
-        runtime.BindUniformBuffer(stage, binding_index, buffer, offset, size);
-    } else {
-        runtime.BindUniformBuffer(buffer, offset, size);
-    }
+    runtime.BindUniformBuffer(buffer, offset, size);
 }
 
 template <class P>
 void BufferCache<P>::BindHostGraphicsStorageBuffers(size_t stage) {
-    u32 binding_index = 0;
     ForEachEnabledBit(channel_state->enabled_storage_buffers[stage], [&](u32 index) {
         const Binding& binding = channel_state->storage_buffers[stage][index];
         const bool is_written = ((channel_state->written_storage_buffers[stage] >> index) & 1) != 0;
@@ -1665,13 +1558,7 @@ void BufferCache<P>::BindHostGraphicsStorageBuffers(size_t stage) {
             if (is_written) {
                 MarkSparseWrite(sparse_addr, binding.size);
             }
-            if constexpr (NEEDS_BIND_STORAGE_INDEX) {
-                runtime.BindStorageBuffer(stage, binding_index, sparse_buffer, sparse.offset,
-                                          sparse.size, is_written);
-                ++binding_index;
-            } else {
-                runtime.BindStorageBuffer(sparse_buffer, sparse.offset, sparse.size, is_written);
-            }
+            runtime.BindStorageBuffer(sparse_buffer, sparse.offset, sparse.size, is_written);
             return;
         }
         Buffer& buffer = slot_buffers[binding.buffer_id];
@@ -1690,12 +1577,7 @@ void BufferCache<P>::BindHostGraphicsStorageBuffers(size_t stage) {
             }
         }
 
-        if constexpr (NEEDS_BIND_STORAGE_INDEX) {
-            runtime.BindStorageBuffer(stage, binding_index, buffer, offset, size, is_written);
-            ++binding_index;
-        } else {
-            runtime.BindStorageBuffer(buffer, offset, size, is_written);
-        }
+        runtime.BindStorageBuffer(buffer, offset, size, is_written);
     });
 }
 
@@ -1723,15 +1605,7 @@ void BufferCache<P>::BindHostGraphicsTextureBuffers(size_t stage) {
         const u32 offset = buffer.Offset(binding.device_addr);
         const PixelFormat format = binding.format;
         buffer.MarkUsage(offset, size);
-        if constexpr (SEPARATE_IMAGE_BUFFERS_BINDINGS) {
-            if (((channel_state->image_texture_buffers[stage] >> index) & 1) != 0) {
-                runtime.BindImageBuffer(buffer, offset, size, format);
-            } else {
-                runtime.BindTextureBuffer(buffer, offset, size, format);
-            }
-        } else {
-            runtime.BindTextureBuffer(buffer, offset, size, format);
-        }
+        runtime.BindTextureBuffer(buffer, offset, size, format);
     });
 }
 
@@ -1767,12 +1641,6 @@ void BufferCache<P>::BindHostTransformFeedbackBuffers() {
 
 template <class P>
 void BufferCache<P>::BindHostComputeUniformBuffers() {
-    if constexpr (HAS_PERSISTENT_UNIFORM_BUFFER_BINDINGS) {
-        // Mark all uniform buffers as dirty
-        channel_state->dirty_uniform_buffers.fill(~u32{0});
-        channel_state->fast_bound_uniform_buffers.fill(0);
-    }
-    u32 binding_index = 0;
     ForEachEnabledBit(channel_state->enabled_compute_uniform_buffer_mask, [&](u32 index) {
         const Binding& binding = channel_state->compute_uniform_buffers[index];
         Buffer& buffer = slot_buffers[binding.buffer_id];
@@ -1784,18 +1652,12 @@ void BufferCache<P>::BindHostComputeUniformBuffers() {
         const u32 offset = buffer.Offset(binding.device_addr);
         buffer.MarkUsage(offset, size);
 
-        if constexpr (NEEDS_BIND_UNIFORM_INDEX) {
-            runtime.BindComputeUniformBuffer(binding_index, buffer, offset, size);
-            ++binding_index;
-        } else {
-            runtime.BindUniformBuffer(buffer, offset, size);
-        }
+        runtime.BindUniformBuffer(buffer, offset, size);
     });
 }
 
 template <class P>
 void BufferCache<P>::BindHostComputeStorageBuffers() {
-    u32 binding_index = 0;
     u32 write_slot = 0;
     ForEachEnabledBit(channel_state->enabled_compute_storage_buffers, [&](u32 index) {
         const Binding& binding = channel_state->compute_storage_buffers[index];
@@ -1812,13 +1674,7 @@ void BufferCache<P>::BindHostComputeStorageBuffers() {
                 ++write_slot;
                 MarkSparseWrite(sparse_addr, binding.size);
             }
-            if constexpr (NEEDS_BIND_STORAGE_INDEX) {
-                runtime.BindComputeStorageBuffer(binding_index, sparse_buffer, sparse.offset,
-                                                 sparse.size, is_written);
-                ++binding_index;
-            } else {
-                runtime.BindStorageBuffer(sparse_buffer, sparse.offset, sparse.size, is_written);
-            }
+            runtime.BindStorageBuffer(sparse_buffer, sparse.offset, sparse.size, is_written);
             return;
         }
         Buffer& buffer = slot_buffers[binding.buffer_id];
@@ -1838,12 +1694,7 @@ void BufferCache<P>::BindHostComputeStorageBuffers() {
             }
         }
 
-        if constexpr (NEEDS_BIND_STORAGE_INDEX) {
-            runtime.BindComputeStorageBuffer(binding_index, buffer, offset, size, is_written);
-            ++binding_index;
-        } else {
-            runtime.BindStorageBuffer(buffer, offset, size, is_written);
-        }
+        runtime.BindStorageBuffer(buffer, offset, size, is_written);
     });
 }
 
@@ -1881,15 +1732,7 @@ void BufferCache<P>::BindHostComputeTextureBuffers() {
         const u32 offset = buffer.Offset(binding.device_addr);
         const PixelFormat format = binding.format;
         buffer.MarkUsage(offset, size);
-        if constexpr (SEPARATE_IMAGE_BUFFERS_BINDINGS) {
-            if (((channel_state->image_compute_texture_buffers >> index) & 1) != 0) {
-                runtime.BindImageBuffer(buffer, offset, size, format);
-            } else {
-                runtime.BindTextureBuffer(buffer, offset, size, format);
-            }
-        } else {
-            runtime.BindTextureBuffer(buffer, offset, size, format);
-        }
+        runtime.BindTextureBuffer(buffer, offset, size, format);
     });
 }
 
@@ -2005,12 +1848,10 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
         return;
     }
     const Maxwell::VertexStream& array = maxwell3d->regs.vertex_streams[index];
-    if constexpr (!IS_OPENGL) {
-        // Rebasing a vertex buffer does not change its input layout. On Vulkan devices
-        // without extended dynamic state, only a changed stride requires a refresh.
-        if (runtime.NeedsVertexInputStrideTracking()) {
-            runtime.NotifyVertexBufferStride(index, array.stride, maxwell3d->dirty.flags);
-        }
+    // Rebasing a vertex buffer does not change its input layout. On Vulkan devices
+    // without extended dynamic state, only a changed stride requires a refresh.
+    if (runtime.NeedsVertexInputStrideTracking()) {
+        runtime.NotifyVertexBufferStride(index, array.stride, maxwell3d->dirty.flags);
     }
     if (array.enable == 0) {
         channel_state->vertex_buffers[index] = NULL_BINDING;
@@ -2064,16 +1905,9 @@ template <class P>
 void BufferCache<P>::UpdateUniformBuffers(size_t stage) {
     ForEachEnabledBit(channel_state->enabled_uniform_buffer_masks[stage], [&](u32 index) {
         Binding& binding = channel_state->uniform_buffers[stage][index];
-        if (binding.buffer_id) {
-            // Already updated
-            return;
+        if (!binding.buffer_id) {
+            binding.buffer_id = FindBuffer(binding.device_addr, binding.size);
         }
-        // Mark as dirty
-        if constexpr (HAS_PERSISTENT_UNIFORM_BUFFER_BINDINGS) {
-            channel_state->dirty_uniform_buffers[stage] |= 1U << index;
-        }
-        // Resolve buffer
-        binding.buffer_id = FindBuffer(binding.device_addr, binding.size);
     });
 }
 
@@ -2119,8 +1953,15 @@ template <class P>
 void BufferCache<P>::UpdateTransformFeedbackBuffer(u32 index) {
     const Maxwell::TransformFeedback::Buffer& binding = maxwell3d->regs.transform_feedback.buffers[index];
     const GPUVAddr gpu_addr = binding.Address() + binding.start_offset;
-    const u32 size = binding.size;
+    u32 size = binding.size;
     const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr);
+    // The size register is signed: a negative size read as unsigned asks for a buffer of nearly
+    // 4 GiB (Metroid Prime Remastered's Morph Ball). Keep a large binding to the range mapped
+    // linearly from its start.
+    if (binding.enable != 0 && device_addr &&
+        (!gpu_memory->IsWithinGPUAddressRange(gpu_addr + size) || size >= 64_MiB)) {
+        size = static_cast<u32>(gpu_memory->MaxContinuousRange(gpu_addr, size));
+    }
     if (binding.enable == 0 || size == 0 || !device_addr) {
         channel_state->transform_feedback_buffers[index] = NULL_BINDING;
         return;
@@ -2458,7 +2299,6 @@ bool BufferCache<P>::SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 si
         return true;
     }
     u64 total_size_bytes = 0;
-    u64 largest_copy = 0;
     DAddr buffer_start = buffer.CpuAddr();
     const auto add_upload = [&](DAddr start, DAddr end) {
         if (start == end) {
@@ -2471,7 +2311,6 @@ bool BufferCache<P>::SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 si
             .size = range_size,
         });
         total_size_bytes += range_size;
-        largest_copy = std::max(largest_copy, range_size);
     };
     memory_tracker.ForEachUploadRange(device_addr, size, [&](u64 device_addr_out, u64 range_size) {
         // What the GPU wrote is newer than guest memory until it is downloaded
@@ -2487,7 +2326,7 @@ bool BufferCache<P>::SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 si
         return true;
     }
     const std::span<BufferCopy> copies_span(copies.data(), copies.size());
-    UploadMemory(buffer, total_size_bytes, largest_copy, copies_span);
+    UploadMemory(buffer, total_size_bytes, copies_span);
     for (const BufferCopy& copy : copies) {
         MarkBufferContentChanged(buffer, buffer_start + copy.dst_offset, copy.size);
     }
@@ -2495,158 +2334,113 @@ bool BufferCache<P>::SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 si
 }
 
 template <class P>
-void BufferCache<P>::UploadMemory(Buffer& buffer, u64 total_size_bytes, u64 largest_copy,
+void BufferCache<P>::UploadMemory(Buffer& buffer, u64 total_size_bytes,
                                   std::span<BufferCopy> copies) {
-    if constexpr (!IS_OPENGL) {
-        if (runtime.HasReadbackReferences()) {
-            for (const BufferCopy& copy : copies) {
-                runtime.InvalidateReadbackReference(buffer, copy.dst_offset, copy.size);
-            }
-        }
-    }
-    if constexpr (USE_MEMORY_MAPS_FOR_UPLOADS) {
-        MappedUploadMemory(buffer, total_size_bytes, copies);
-    } else {
-        ImmediateUploadMemory(buffer, largest_copy, copies);
-    }
-}
-
-template <class P>
-void BufferCache<P>::ImmediateUploadMemory([[maybe_unused]] Buffer& buffer,
-                                           [[maybe_unused]] u64 largest_copy,
-                                           [[maybe_unused]] std::span<const BufferCopy> copies) {
-    if constexpr (!USE_MEMORY_MAPS_FOR_UPLOADS) {
-        std::span<u8> immediate_buffer;
+    if (runtime.HasReadbackReferences()) {
         for (const BufferCopy& copy : copies) {
-            std::span<const u8> upload_span;
-            const DAddr device_addr = buffer.CpuAddr() + copy.dst_offset;
-            if (IsRangeGranular(device_addr, copy.size)) {
-                u8* const ptr = device_memory.GetPointer<u8>(device_addr);
-                if (ptr != nullptr) {
-                    upload_span = std::span(ptr, copy.size);
-                }
-            } else {
-                if (immediate_buffer.empty()) {
-                    immediate_buffer = ImmediateBuffer(largest_copy);
-                }
-                device_memory.ReadBlockUnsafe(device_addr, immediate_buffer.data(), copy.size);
-                upload_span = immediate_buffer.subspan(0, copy.size);
-            }
-            buffer.ImmediateUpload(copy.dst_offset, upload_span);
+            runtime.InvalidateReadbackReference(buffer, copy.dst_offset, copy.size);
         }
     }
+    MappedUploadMemory(buffer, total_size_bytes, copies);
 }
 
 template <class P>
-void BufferCache<P>::MappedUploadMemory([[maybe_unused]] Buffer& buffer,
-                                        [[maybe_unused]] u64 total_size_bytes,
-                                        [[maybe_unused]] std::span<BufferCopy> copies) {
-    if constexpr (USE_MEMORY_MAPS) {
-        // Unified-memory direct CPU upload fast path (e.g. Apple Silicon StorageModeShared):
-        // when the destination buffer is idle (not touched by the open submission or any
-        // in-flight submission), write directly into its mapped memory and skip staging,
-        // GPU DMA copies, StageAll barriers, and the extra upload command buffer.
-        if constexpr (requires(Runtime& r, const Buffer& b) {
-                          { r.CanDirectUpload(b) } -> std::convertible_to<bool>;
-                          { b.Mapped() } -> std::convertible_to<u8*>;
-                      }) {
-            if (runtime.CanDirectUpload(buffer)) {
-                bool in_bounds = true;
-                const u64 buf_size = buffer.SizeBytes();
-                gpu_written_results.clear();
+void BufferCache<P>::MappedUploadMemory(Buffer& buffer, u64 total_size_bytes,
+                                        std::span<BufferCopy> copies) {
+    // Unified memory: a buffer the GPU is not using can be written in place.
+    if constexpr (requires(Runtime& r, const Buffer& b) {
+                      { r.CanDirectUpload(b) } -> std::convertible_to<bool>;
+                      { b.Mapped() } -> std::convertible_to<u8*>;
+                  }) {
+        if (runtime.CanDirectUpload(buffer)) {
+            bool in_bounds = true;
+            const u64 buf_size = buffer.SizeBytes();
+            gpu_written_results.clear();
+            for (const BufferCopy& copy : copies) {
+                if (copy.dst_offset > buf_size || copy.size > buf_size - copy.dst_offset) {
+                    in_bounds = false;
+                    break;
+                }
+                const DAddr device_addr = buffer.CpuAddr() + copy.dst_offset;
+                device_memory.GpuWrittenResults(device_addr, copy.size, gpu_written_results);
+            }
+            if (in_bounds && gpu_written_results.empty()) {
+                u8* const dst_base = buffer.Mapped();
                 for (const BufferCopy& copy : copies) {
-                    if (copy.dst_offset > buf_size || copy.size > buf_size - copy.dst_offset) {
-                        in_bounds = false;
-                        break;
-                    }
                     const DAddr device_addr = buffer.CpuAddr() + copy.dst_offset;
-                    device_memory.GpuWrittenResults(device_addr, copy.size, gpu_written_results);
+                    device_memory.ReadBlockUnsafe(device_addr, dst_base + copy.dst_offset,
+                                                  copy.size);
                 }
-                if (in_bounds && gpu_written_results.empty()) {
-                    u8* const dst_base = buffer.Mapped();
-                    for (const BufferCopy& copy : copies) {
-                        const DAddr device_addr = buffer.CpuAddr() + copy.dst_offset;
-                        device_memory.ReadBlockUnsafe(device_addr, dst_base + copy.dst_offset,
-                                                      copy.size);
-                    }
-                    return;
-                }
-            }
-        }
-        // A cold buffer can have hundreds of MiB to upload, which took one staging buffer of
-        // that size (rounded up to a power of two). Past 64 MiB, split into 32 MiB slices so
-        // uploads avoid power-of-two over-allocation without flushing the command buffer mid-draw
-        // (which would drop already-recorded Vulkan index/vertex bindings and stall the GPU).
-        constexpr u64 SliceThreshold = 64ULL << 20;
-        constexpr u64 SliceSize = 32ULL << 20;
-        if (total_size_bytes <= SliceThreshold) {
-            MappedUploadSlice(buffer, total_size_bytes, copies);
-            return;
-        }
-        std::vector<BufferCopy> slice;
-        u64 slice_bytes = 0;
-        const auto flush_slice = [&]() {
-            if (slice.empty()) {
                 return;
             }
-            MappedUploadSlice(buffer, slice_bytes, slice);
-            slice.clear();
-            slice_bytes = 0;
-        };
-        for (const BufferCopy& copy : copies) {
-            for (u64 done = 0; done < copy.size;) {
-                const u64 size = std::min<u64>(copy.size - done, SliceSize - slice_bytes);
-                slice.push_back(BufferCopy{
-                    .src_offset = slice_bytes,
-                    .dst_offset = copy.dst_offset + done,
-                    .size = size,
-                });
-                slice_bytes += size;
-                done += size;
-                if (slice_bytes == SliceSize) {
-                    flush_slice();
-                }
+        }
+    }
+    // Staging buffers round up to a power of two, so a huge upload is sliced. Never flush between
+    // slices: that would drop the index and vertex bindings already recorded for the draw.
+    constexpr u64 SliceThreshold = 64ULL << 20;
+    constexpr u64 SliceSize = 32ULL << 20;
+    if (total_size_bytes <= SliceThreshold) {
+        MappedUploadSlice(buffer, total_size_bytes, copies);
+        return;
+    }
+    std::vector<BufferCopy> slice;
+    u64 slice_bytes = 0;
+    const auto flush_slice = [&]() {
+        if (slice.empty()) {
+            return;
+        }
+        MappedUploadSlice(buffer, slice_bytes, slice);
+        slice.clear();
+        slice_bytes = 0;
+    };
+    for (const BufferCopy& copy : copies) {
+        for (u64 done = 0; done < copy.size;) {
+            const u64 size = std::min<u64>(copy.size - done, SliceSize - slice_bytes);
+            slice.push_back(BufferCopy{
+                .src_offset = slice_bytes,
+                .dst_offset = copy.dst_offset + done,
+                .size = size,
+            });
+            slice_bytes += size;
+            done += size;
+            if (slice_bytes == SliceSize) {
+                flush_slice();
             }
         }
-        flush_slice();
     }
+    flush_slice();
 }
 
 template <class P>
-void BufferCache<P>::MappedUploadSlice([[maybe_unused]] Buffer& buffer,
-                                       [[maybe_unused]] u64 total_size_bytes,
-                                       [[maybe_unused]] std::span<BufferCopy> copies) {
-    if constexpr (USE_MEMORY_MAPS) {
-        Async_Buffer upload_staging = runtime.UploadStagingBuffer(total_size_bytes);
-        const std::span<u8> staging_pointer = upload_staging.mapped_span;
-        gpu_written_results.clear();
-        for (BufferCopy& copy : copies) {
-            u8* const src_pointer = staging_pointer.data() + copy.src_offset;
-            const DAddr device_addr = buffer.CpuAddr() + copy.dst_offset;
-            device_memory.ReadBlockUnsafe(device_addr, src_pointer, copy.size);
-            device_memory.GpuWrittenResults(device_addr, copy.size, gpu_written_results);
-
-            // Apply the staging offset
-            copy.src_offset += upload_staging.offset;
+void BufferCache<P>::MappedUploadSlice(Buffer& buffer, u64 total_size_bytes,
+                                       std::span<BufferCopy> copies) {
+    Async_Buffer upload_staging = runtime.UploadStagingBuffer(total_size_bytes);
+    const std::span<u8> staging_pointer = upload_staging.mapped_span;
+    gpu_written_results.clear();
+    for (BufferCopy& copy : copies) {
+        u8* const src_pointer = staging_pointer.data() + copy.src_offset;
+        const DAddr device_addr = buffer.CpuAddr() + copy.dst_offset;
+        device_memory.ReadBlockUnsafe(device_addr, src_pointer, copy.size);
+        device_memory.GpuWrittenResults(device_addr, copy.size, gpu_written_results);
+        copy.src_offset += upload_staging.offset;
+    }
+    if (!gpu_written_results.empty()) [[unlikely]] {
+        // Guest memory still holds the old value of a result the GPU already copied into
+        // the buffer: upload around it.
+        split_upload_copies.clear();
+        for (const BufferCopy& copy : copies) {
+            SplitAroundGpuWrittenResults(buffer.CpuAddr(), copy, split_upload_copies);
         }
-        if (!gpu_written_results.empty()) [[unlikely]] {
-            // Guest memory still holds the old value of a result the GPU already copied into
-            // the buffer: upload around it.
-            split_upload_copies.clear();
-            for (const BufferCopy& copy : copies) {
-                SplitAroundGpuWrittenResults(buffer.CpuAddr(), copy, split_upload_copies);
-            }
-            if (split_upload_copies.empty()) {
-                return;
-            }
-            const std::span<BufferCopy> split_copies(split_upload_copies);
-            const bool can_reorder = runtime.CanReorderUpload(buffer, split_copies);
-            runtime.CopyBuffer(buffer, upload_staging.buffer, split_copies, true, can_reorder);
+        if (split_upload_copies.empty()) {
             return;
         }
-        const bool can_reorder = runtime.CanReorderUpload(buffer, copies);
-        runtime.CopyBuffer(buffer, upload_staging.buffer, copies, true, can_reorder);
+        const std::span<BufferCopy> split_copies(split_upload_copies);
+        const bool can_reorder = runtime.CanReorderUpload(buffer, split_copies);
+        runtime.CopyBuffer(buffer, upload_staging.buffer, split_copies, true, can_reorder);
+        return;
     }
+    const bool can_reorder = runtime.CanReorderUpload(buffer, copies);
+    runtime.CopyBuffer(buffer, upload_staging.buffer, copies, true, can_reorder);
 }
 
 template <class P>
@@ -2707,20 +2501,16 @@ void BufferCache<P>::InlineMemoryImplementation(DAddr dest_address, size_t copy_
     Buffer& buffer = slot_buffers[buffer_id];
     SynchronizeBuffer(buffer, dest_address, static_cast<u32>(copy_size));
 
-    if constexpr (USE_MEMORY_MAPS_FOR_UPLOADS) {
-        Async_Buffer upload_staging = runtime.UploadStagingBuffer(copy_size);
-        std::array copies{BufferCopy{
-            .src_offset = upload_staging.offset,
-            .dst_offset = buffer.Offset(dest_address),
-            .size = copy_size,
-        }};
-        u8* const src_pointer = upload_staging.mapped_span.data();
-        std::memcpy(src_pointer, inlined_buffer.data(), copy_size);
-        const bool can_reorder = runtime.CanReorderUpload(buffer, copies);
-        runtime.CopyBuffer(buffer, upload_staging.buffer, copies, true, can_reorder);
-    } else {
-        buffer.ImmediateUpload(buffer.Offset(dest_address), inlined_buffer.first(copy_size));
-    }
+    Async_Buffer upload_staging = runtime.UploadStagingBuffer(copy_size);
+    std::array copies{BufferCopy{
+        .src_offset = upload_staging.offset,
+        .dst_offset = buffer.Offset(dest_address),
+        .size = copy_size,
+    }};
+    u8* const src_pointer = upload_staging.mapped_span.data();
+    std::memcpy(src_pointer, inlined_buffer.data(), copy_size);
+    const bool can_reorder = runtime.CanReorderUpload(buffer, copies);
+    runtime.CopyBuffer(buffer, upload_staging.buffer, copies, true, can_reorder);
     MarkBufferContentChanged(buffer, dest_address, copy_size);
 }
 
@@ -2741,13 +2531,13 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
     }
     device_addr = download_begin;
     size = download_end - download_begin;
-    // Clear the lock-free page filter strictly after guest RAM receives the readback.
+    // Clear the lock-free page filter only after guest RAM receives the readback: until then
+    // other threads must keep taking the buffer cache mutex.
     SCOPE_EXIT {
         ClearGpuModifiedPages(device_addr, size);
     };
     boost::container::small_vector<BufferCopy, 1> copies;
     u64 total_size_bytes = 0;
-    u64 largest_copy = 0;
     memory_tracker.ForEachDownloadRangeAndClear(
         device_addr, size, [&](u64 device_addr_out, u64 range_size) {
             const DAddr buffer_addr = buffer.CpuAddr();
@@ -2763,169 +2553,147 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
                 constexpr u64 align = 64ULL;
                 constexpr u64 mask = ~(align - 1ULL);
                 total_size_bytes += (new_size + align - 1) & mask;
-                largest_copy = std::max(largest_copy, new_size);
             };
 
             gpu_modified_ranges.ForEachInRange(device_addr_out, range_size, add_download);
             ClearDownload(device_addr_out, range_size);
-            // Only subtract from gpu_modified_ranges here; the SCOPE_EXIT above clears
-            // the lock-free gpu_modified_pages filter strictly after guest RAM receives
-            // the readback, so concurrent threads keep taking buffer_cache.mutex.
             gpu_modified_ranges.Subtract(device_addr_out, range_size);
         });
     if (total_size_bytes == 0) {
         return;
     }
 
-    if constexpr (USE_MEMORY_MAPS) {
-        // Unified-memory direct CPU readback fast path: wait only for the buffer's
-        // last GPU tick (without flushing or breaking an open render pass if the write
-        // was in an earlier submission) and copy directly out of StorageModeShared RAM.
-        if constexpr (requires(Runtime& r, const Buffer& b) {
-                          { r.CanDirectDownload(b) } -> std::convertible_to<bool>;
-                          { b.Mapped() } -> std::convertible_to<u8*>;
-                          { b.LastUsageTick() } -> std::convertible_to<u64>;
-                          { b.LastGpuCopyTick() } -> std::convertible_to<u64>;
-                          r.WaitForTick(u64{});
-                      }) {
-            if (runtime.CanDirectDownload(buffer)) {
-                const u64 buf_size = buffer.SizeBytes();
-                bool in_bounds = true;
+    // Unified memory: the buffer can be read in place once its last GPU use completes.
+    if constexpr (requires(Runtime& r, const Buffer& b) {
+                      { r.CanDirectDownload(b) } -> std::convertible_to<bool>;
+                      { b.Mapped() } -> std::convertible_to<u8*>;
+                      { b.LastUsageTick() } -> std::convertible_to<u64>;
+                      { b.LastGpuCopyTick() } -> std::convertible_to<u64>;
+                      r.WaitForTick(u64{});
+                  }) {
+        if (runtime.CanDirectDownload(buffer)) {
+            const u64 buf_size = buffer.SizeBytes();
+            bool in_bounds = true;
+            for (const BufferCopy& copy : copies) {
+                if (copy.src_offset > buf_size || copy.size > buf_size - copy.src_offset) {
+                    in_bounds = false;
+                    break;
+                }
+            }
+            if (in_bounds) {
+                const u64 raw_tick =
+                    std::max(buffer.LastUsageTick(), buffer.LastGpuCopyTick());
+                if (raw_tick != 0) {
+                    const u64 sync_tick = std::min(raw_tick + 1, runtime.CurrentTick());
+                    runtime.WaitForTick(sync_tick);
+                } else {
+                    runtime.Finish();
+                }
+                const u8* const src_base = buffer.Mapped();
                 for (const BufferCopy& copy : copies) {
-                    if (copy.src_offset > buf_size || copy.size > buf_size - copy.src_offset) {
-                        in_bounds = false;
-                        break;
-                    }
+                    const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
+                    device_memory.WriteBlockForGpuReadback(
+                        copy_device_addr, src_base + copy.src_offset, copy.size);
                 }
-                if (in_bounds) {
-                    const u64 raw_tick =
-                        std::max(buffer.LastUsageTick(), buffer.LastGpuCopyTick());
-                    if (raw_tick != 0) {
-                        const u64 sync_tick = std::min(raw_tick + 1, runtime.CurrentTick());
-                        runtime.WaitForTick(sync_tick);
-                    } else {
-                        runtime.Finish();
-                    }
-                    const u8* const src_base = buffer.Mapped();
-                    for (const BufferCopy& copy : copies) {
-                        const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
-                        device_memory.WriteBlockForGpuReadback(
-                            copy_device_addr, src_base + copy.src_offset, copy.size);
-                    }
-                    return;
-                }
+                return;
             }
         }
-        // Preserve the existing one-submit path for ordinary readbacks. A request
-        // above this size otherwise rounds up to a 128 MiB (or larger) allocation.
-        static constexpr u64 MAX_SINGLE_READBACK_BYTES = 64_MiB;
-        if (total_size_bytes <= MAX_SINGLE_READBACK_BYTES) {
-            // Preserve the single submission and single wait for small readbacks.
-            Async_Buffer download_staging = runtime.DownloadStagingBuffer(total_size_bytes);
-            const u8* const mapped_memory = download_staging.mapped_span.data();
-            for (BufferCopy& copy : copies) {
-                copy.dst_offset += download_staging.offset;
-                buffer.MarkUsage(copy.src_offset, copy.size);
-            }
-            runtime.CopyBuffer(download_staging.buffer, buffer, copies, true);
-            runtime.Finish();
-            for (const BufferCopy& copy : copies) {
-                const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
-                const u64 dst_offset = copy.dst_offset - download_staging.offset;
-                device_memory.WriteBlockUnsafe(copy_device_addr, mapped_memory + dst_offset,
-                                               copy.size);
-            }
-        } else {
-            // Large synchronous downloads previously reserved one giant staging
-            // buffer. Pack transfers into two alternating 8 MiB slices instead.
-            // Do not publish or reuse either slice before both GPU copies finish.
-            static constexpr u64 SLICE_BYTES = 8_MiB;
-            struct HostCopy {
-                DAddr address;
-                u64 offset;
-                u64 size;
-            };
-            struct Slice {
-                std::vector<BufferCopy> transfers;
-                std::vector<HostCopy> host_copies;
-                std::optional<Async_Buffer> staging;
-                u64 used = 0;
-            };
-            std::array<Slice, 2> slices;
-            size_t submitted = 0;
-
-            const auto publish_slices = [&] {
-                runtime.Finish();
-                for (size_t i = 0; i < submitted; ++i) {
-                    Slice& slice = slices[i];
-                    for (const HostCopy& copy : slice.host_copies) {
-                        device_memory.WriteBlockUnsafe(
-                            copy.address, slice.staging->mapped_span.data() + copy.offset,
-                            copy.size);
-                    }
-                    // OpenGL download staging has no implicit fence and otherwise
-                    // becomes reusable before the second GPU copy completes.
-                    // Both backends must hold each slice until Finish and host copy.
-                    runtime.FreeDeferredStagingBuffer(*slice.staging);
-                    slice.staging.reset();
-                    slice.transfers.clear();
-                    slice.host_copies.clear();
-                    slice.used = 0;
-                }
-                submitted = 0;
-            };
-            const auto submit_slice = [&] {
-                Slice& slice = slices[submitted];
-                slice.staging = runtime.DownloadStagingBuffer(slice.used, true);
-                for (BufferCopy& transfer : slice.transfers) {
-                    transfer.dst_offset += slice.staging->offset;
-                }
-                runtime.CopyBuffer(slice.staging->buffer, buffer, slice.transfers, true);
-                if (++submitted == slices.size()) {
-                    publish_slices();
-                }
-            };
-
-            for (const BufferCopy& copy : copies) {
-                buffer.MarkUsage(copy.src_offset, copy.size);
-                for (u64 copied = 0; copied < copy.size;) {
-                    Slice& slice = slices[submitted];
-                    const u64 aligned = Common::AlignUp(slice.used, 64ULL);
-                    if (aligned == SLICE_BYTES) {
-                        submit_slice();
-                        continue;
-                    }
-                    const u64 size = std::min(copy.size - copied, SLICE_BYTES - aligned);
-                    slice.transfers.push_back(BufferCopy{
-                        .src_offset = copy.src_offset + copied,
-                        .dst_offset = aligned,
-                        .size = size,
-                    });
-                    slice.host_copies.push_back(HostCopy{
-                        .address = buffer.CpuAddr() + copy.src_offset + copied,
-                        .offset = aligned,
-                        .size = size,
-                    });
-                    slice.used = aligned + size;
-                    copied += size;
-                    if (slice.used == SLICE_BYTES) {
-                        submit_slice();
-                    }
-                }
-            }
-            if (slices[submitted].used != 0) {
-                submit_slice();
-            }
-            if (submitted != 0) {
-                publish_slices();
-            }
+    }
+    // Staging buffers round up to a power of two: a larger readback would take 128 MiB or more.
+    static constexpr u64 MAX_SINGLE_READBACK_BYTES = 64_MiB;
+    if (total_size_bytes <= MAX_SINGLE_READBACK_BYTES) {
+        Async_Buffer download_staging = runtime.DownloadStagingBuffer(total_size_bytes);
+        const u8* const mapped_memory = download_staging.mapped_span.data();
+        for (BufferCopy& copy : copies) {
+            copy.dst_offset += download_staging.offset;
+            buffer.MarkUsage(copy.src_offset, copy.size);
+        }
+        runtime.CopyBuffer(download_staging.buffer, buffer, copies, true);
+        runtime.Finish();
+        for (const BufferCopy& copy : copies) {
+            const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
+            const u64 dst_offset = copy.dst_offset - download_staging.offset;
+            device_memory.WriteBlockUnsafe(copy_device_addr, mapped_memory + dst_offset,
+                                           copy.size);
         }
     } else {
-        const std::span<u8> immediate_buffer = ImmediateBuffer(largest_copy);
+        static constexpr u64 SLICE_BYTES = 8_MiB;
+        struct HostCopy {
+            DAddr address;
+            u64 offset;
+            u64 size;
+        };
+        struct Slice {
+            std::vector<BufferCopy> transfers;
+            std::vector<HostCopy> host_copies;
+            std::optional<Async_Buffer> staging;
+            u64 used = 0;
+        };
+        std::array<Slice, 2> slices;
+        size_t submitted = 0;
+
+        const auto publish_slices = [&] {
+            runtime.Finish();
+            for (size_t i = 0; i < submitted; ++i) {
+                Slice& slice = slices[i];
+                for (const HostCopy& copy : slice.host_copies) {
+                    device_memory.WriteBlockUnsafe(
+                        copy.address, slice.staging->mapped_span.data() + copy.offset,
+                        copy.size);
+                }
+                // Only after the host copy: the pool can reuse a freed slice.
+                runtime.FreeDeferredStagingBuffer(*slice.staging);
+                slice.staging.reset();
+                slice.transfers.clear();
+                slice.host_copies.clear();
+                slice.used = 0;
+            }
+            submitted = 0;
+        };
+        const auto submit_slice = [&] {
+            Slice& slice = slices[submitted];
+            slice.staging = runtime.DownloadStagingBuffer(slice.used, true);
+            for (BufferCopy& transfer : slice.transfers) {
+                transfer.dst_offset += slice.staging->offset;
+            }
+            runtime.CopyBuffer(slice.staging->buffer, buffer, slice.transfers, true);
+            if (++submitted == slices.size()) {
+                publish_slices();
+            }
+        };
+
         for (const BufferCopy& copy : copies) {
-            buffer.ImmediateDownload(copy.src_offset, immediate_buffer.subspan(0, copy.size));
-            const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
-            device_memory.WriteBlockUnsafe(copy_device_addr, immediate_buffer.data(), copy.size);
+            buffer.MarkUsage(copy.src_offset, copy.size);
+            for (u64 copied = 0; copied < copy.size;) {
+                Slice& slice = slices[submitted];
+                const u64 aligned = Common::AlignUp(slice.used, 64ULL);
+                if (aligned == SLICE_BYTES) {
+                    submit_slice();
+                    continue;
+                }
+                const u64 size = std::min(copy.size - copied, SLICE_BYTES - aligned);
+                slice.transfers.push_back(BufferCopy{
+                    .src_offset = copy.src_offset + copied,
+                    .dst_offset = aligned,
+                    .size = size,
+                });
+                slice.host_copies.push_back(HostCopy{
+                    .address = buffer.CpuAddr() + copy.src_offset + copied,
+                    .offset = aligned,
+                    .size = size,
+                });
+                slice.used = aligned + size;
+                copied += size;
+                if (slice.used == SLICE_BYTES) {
+                    submit_slice();
+                }
+            }
+        }
+        if (slices[submitted].used != 0) {
+            submit_slice();
+        }
+        if (submitted != 0) {
+            publish_slices();
         }
     }
 }
@@ -2979,11 +2747,6 @@ void BufferCache<P>::DeleteBuffer(BufferId buffer_id, bool do_not_mark) {
     Unregister(buffer_id);
     delayed_destruction_ring.Push(std::move(slot_buffers[buffer_id]));
     slot_buffers.erase(buffer_id);
-
-    if constexpr (HAS_PERSISTENT_UNIFORM_BUFFER_BINDINGS) {
-        channel_state->dirty_uniform_buffers.fill(~u32{0});
-        channel_state->uniform_buffer_binding_sizes.fill({});
-    }
 
     Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (dirty_index) {
@@ -3462,35 +3225,6 @@ TextureBufferBinding BufferCache<P>::GetTextureBufferBinding(GPUVAddr gpu_addr, 
         }
     }
     return binding;
-}
-
-template <class P>
-std::span<const u8> BufferCache<P>::ImmediateBufferWithData(DAddr device_addr, size_t size) {
-    u8* const base_pointer = device_memory.GetPointer<u8>(device_addr);
-    if (IsRangeGranular(device_addr, size) ||
-        base_pointer + size == device_memory.GetPointer<u8>(device_addr + size)) {
-        return std::span(base_pointer, size);
-    } else {
-        const std::span<u8> span = ImmediateBuffer(size);
-        device_memory.ReadBlockUnsafe(device_addr, span.data(), size);
-        return span;
-    }
-}
-
-template <class P>
-std::span<u8> BufferCache<P>::ImmediateBuffer(size_t wanted_capacity) {
-    immediate_buffer_alloc.resize_destructive(wanted_capacity);
-    return std::span<u8>(immediate_buffer_alloc.data(), wanted_capacity);
-}
-
-template <class P>
-bool BufferCache<P>::HasFastUniformBufferBound(size_t stage, u32 binding_index) const noexcept {
-    if constexpr (IS_OPENGL) {
-        return ((channel_state->fast_bound_uniform_buffers[stage] >> binding_index) & 1) != 0;
-    } else {
-        // Only OpenGL has fast uniform buffers
-        return false;
-    }
 }
 
 template <class P>

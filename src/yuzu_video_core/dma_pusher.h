@@ -166,9 +166,6 @@ private:
     bool IsAcquireMet(u32 method, u32 argument) const;
     void UpdateUniformPrefetchAtAcquire(u32 method, u32 argument) const;
     void FrontSyncpointIncrement(u32 method, u32 argument) const;
-    void KeepPullerSemaphoreOnGpuThread(u32 method, u32 argument) const;
-    void KeepCopySemaphoreOnGpuThread(u32 subchannel_id, u32 method, std::span<const u32> arguments) const;
-    void KeepReleasesOnGpuThread(GPUVAddr address, u64 size) const;
     void WaitForGpuThreadToCatchUp();
     void ResumeUniformPrefetch() const;
 

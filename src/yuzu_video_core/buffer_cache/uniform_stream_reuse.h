@@ -37,12 +37,11 @@ struct UniformPrefetch {
     u32 offset;
 };
 
-// Unsupported backends (including OpenGL) have no additional state or overhead.
 template <class Runtime, bool Supported = StreamUniformReusable<Runtime>>
 class UniformStreamReuse {
 public:
     template <class Memory>
-    [[nodiscard]] bool Bind(Runtime&, Memory&, size_t, u32, u32, u64, u32) {
+    [[nodiscard]] bool Bind(Runtime&, Memory&, size_t, u32, u64, u32) {
         return false;
     }
 };
@@ -61,7 +60,7 @@ public:
 
     template <class Memory>
     [[nodiscard]] bool Bind(Runtime& runtime, Memory& memory, size_t stage, u32 index,
-                            u32 binding_index, u64 device_addr, u32 size) {
+                            u64 device_addr, u32 size) {
         if (!enabled || size == 0 || size > MaxBytes || stage >= NumStages || index >= NumSlots) {
             return false;
         }
@@ -69,7 +68,6 @@ public:
         Slot& slot = slots[stage][index];
         const u64 tick = runtime.CurrentTick();
         if (slot.size == size && slot.tick == tick && slot.misses >= MaxConsecutiveMisses) {
-            // Dynamic uniforms get the original one-read, one-allocation streaming path.
             return false;
         }
         if (slot.size == size && slot.tick == tick && slot.misses < MaxConsecutiveMisses) {
@@ -87,14 +85,14 @@ public:
             ++slot.misses;
             // Upload the snapshot: the next compare must see what the GPU reads
             std::memcpy(slot.bytes.data(), current, size);
-            const std::span<u8> mapped = runtime.BindMappedUniformBuffer(stage, binding_index, size);
+            const std::span<u8> mapped = runtime.BindMappedUniformBuffer(size);
             std::memcpy(mapped.data(), slot.bytes.data(), size);
         } else {
             // A new tick can never reuse the old allocation. Prime the next comparison.
             if (slot.tick != tick || slot.size != size) {
                 slot.misses = 0;
             }
-            const std::span<u8> mapped = runtime.BindMappedUniformBuffer(stage, binding_index, size);
+            const std::span<u8> mapped = runtime.BindMappedUniformBuffer(size);
             // Upload memory may be uncached/write-combined: never read it back on the CPU.
             // Keep the snapshot in ordinary CPU memory and only write to the mapped buffer.
             memory.ReadBlockUnsafe(device_addr, slot.bytes.data(), size);

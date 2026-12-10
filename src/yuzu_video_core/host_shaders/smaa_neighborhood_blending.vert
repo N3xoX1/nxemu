@@ -5,11 +5,7 @@
 
 #extension GL_GOOGLE_include_directive : enable
 
-#ifdef VULKAN
 #define VERTEX_ID gl_VertexIndex
-#else // ^^^ Vulkan ^^^ // vvv OpenGL vvv
-#define VERTEX_ID gl_VertexID
-#endif
 
 out gl_PerVertex {
     vec4 gl_Position;
@@ -31,7 +27,7 @@ vec4 metrics = vec4(1.0 / textureSize(input_tex, 0), textureSize(input_tex, 0));
 #define SMAA_INCLUDE_VS 1
 #define SMAA_INCLUDE_PS 0
 
-#include "opengl_smaa.glsl"
+#include "smaa.glsl"
 
 void main() {
     vec2 vertex = vertices[VERTEX_ID];

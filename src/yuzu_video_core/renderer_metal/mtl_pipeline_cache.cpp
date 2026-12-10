@@ -455,9 +455,8 @@ u64 HashFragmentStageRuntime(const FixedPipelineState& state, const Bindings& bi
     return h;
 }
 
-// Describes Metal to the shader recompiler. Flags the Vulkan backend sets true
-// are false here on purpose, each one drops the recompiler onto an emulation
-// path it already keeps around for OpenGL and older GPUs.
+// Flags that Vulkan sets are false here on purpose: each one selects an emulation path the
+// recompiler already has for older GPUs.
 Shader::Profile MakeProfile(const Device& device) {
     Shader::Profile profile{};
 
@@ -1378,6 +1377,9 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
       serialization_thread{1, "MtlPipelineSerialization", {}, Common::ThreadPriority::Low} {
     graphics_profile = profile;
     graphics_profile.avoid_global_memory_helper_inlining = false;
+    graphics_host_info = host_info;
+    // The window base and size reach the shader through the push constants, as on Vulkan
+    graphics_host_info.support_pointer_windows = host_info.support_int64;
     const size_t hw_threads = std::max<size_t>(1, std::thread::hardware_concurrency());
     const size_t num_workers = std::max<size_t>(1, hw_threads - 1);
     live_background_workers = std::max<size_t>(2, hw_threads / 2);
@@ -3153,7 +3155,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
                 static_cast<u32>(rec_vs.StartAddress() + sizeof(Shader::ProgramHeader))};
             Shader::Maxwell::Flow::CFG cfg(rec_vs, pools.flow_block, cfg_offset, false);
             Shader::IR::Program program =
-                Shader::Maxwell::TranslateProgram(pools.inst, pools.block, rec_vs, cfg, host_info);
+                Shader::Maxwell::TranslateProgram(pools.inst, pools.block, rec_vs, cfg, graphics_host_info);
             const Shader::RuntimeInfo runtime_info =
                 MakeRuntimeInfo(key.state, program, nullptr, /*has_geometry=*/false);
             Shader::Maxwell::ConvertLegacyToGeneric(program, runtime_info);
@@ -3201,7 +3203,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
                     static_cast<u32>(rec_fs.StartAddress() + sizeof(Shader::ProgramHeader))};
                 Shader::Maxwell::Flow::CFG cfg(rec_fs, pools.flow_block, cfg_offset, false);
                 Shader::IR::Program program = Shader::Maxwell::TranslateProgram(pools.inst, pools.block, rec_fs,
-                                                                 cfg, host_info);
+                                                                 cfg, graphics_host_info);
                 Shader::IR::Program prev_stub{};
                 prev_stub.info.stores = infos[VERTEX]->stores;
                 prev_stub.info.legacy_stores_mapping = infos[VERTEX]->legacy_stores_mapping;
@@ -3260,12 +3262,20 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
 
         if (!uses_vertex_a || index != 1) {
             programs[index] = Shader::Maxwell::TranslateProgram(pools.inst, pools.block,
-                                                                env, cfg, host_info);
+                                                                env, cfg, graphics_host_info);
         } else {
             Shader::IR::Program& program_va{programs[0]};
             Shader::IR::Program program_vb{Shader::Maxwell::TranslateProgram(pools.inst, pools.block,
-                                                              env, cfg, host_info)};
+                                                              env, cfg, graphics_host_info)};
             programs[index] = Shader::Maxwell::MergeDualVertexPrograms(program_va, program_vb, env);
+        }
+    }
+
+    // The xfb capture kernel binds no push constants, so its stages do without the pointer
+    // windows, as on Vulkan
+    if (key.state.xfb_enabled) {
+        for (Shader::IR::Program& program : programs) {
+            Shader::DropPointerWindows(program.info);
         }
     }
 

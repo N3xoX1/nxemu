@@ -1,18 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#ifdef VULKAN
 layout(push_constant) uniform PushConstants {
     uint min_accumulation_base;
     uint max_accumulation_base;
     uint accumulation_limit;
     uint buffer_offset;
 };
-#else
-layout(location = 0) uniform uint min_accumulation_base;
-layout(location = 1) uniform uint max_accumulation_base;
-layout(location = 2) uniform uint accumulation_limit;
-layout(location = 3) uniform uint buffer_offset;
-#endif
 
 #define QUERIES_PER_INVOC 2048
 layout(local_size_x = QUERIES_PER_INVOC / LOCAL_RESULTS) in;

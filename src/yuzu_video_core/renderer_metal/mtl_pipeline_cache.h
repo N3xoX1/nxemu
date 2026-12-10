@@ -336,6 +336,9 @@ private:
     /// TOTK flicker (seen through MoltenVK), only compute builds need it.
     Shader::Profile graphics_profile;
     Shader::HostTranslateInfo host_info;
+    /// host_info with the storage buffer windows graphics stages search for global memory reached
+    /// through loaded pointers
+    Shader::HostTranslateInfo graphics_host_info;
 
     FixedPipelineState graphics_state{};
 

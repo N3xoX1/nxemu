@@ -307,6 +307,8 @@ private:
     Shader::Profile profile;
     Shader::Profile vtg_profile;
     Shader::HostTranslateInfo host_info;
+    /// host_info, plus the pointer windows only graphics pipelines bind
+    Shader::HostTranslateInfo graphics_host_info;
 
     std::string capture_context;
     std::string cache_context;

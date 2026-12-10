@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
+#include "yuzu_video_core/gpu_time_status.h"
 
 #include "yuzu_common/spin_lock.h"
 #include "yuzu_common/thread.h"
@@ -47,6 +48,7 @@ void Scheduler::CommandChunk::ExecuteAll(vk::CommandBuffer cmdbuf,
         command = next;
     }
     submit = false;
+    uses_upload = false;
     frame_budget.reset();
     command_offset = 0;
     first = nullptr;
@@ -243,6 +245,9 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
             const bool has_submit = work->HasSubmit();
             {
                 const StallProfile profile{"worker_commands", CurrentTick()};
+                if (work->UsesUpload() && !upload_cmdbuf_open) {
+                    OpenWorkerUploadBuffer();
+                }
                 work->ExecuteAll(current_cmdbuf, current_upload_cmdbuf);
             }
 
@@ -310,6 +315,20 @@ void Scheduler::AllocateWorkerCommandBuffer() {
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
         .pInheritanceInfo = nullptr,
     });
+    // Most submissions upload nothing: their upload command buffer is begun only when a
+    // command uses it, so the queue gets one command buffer instead of two empty ones.
+    current_upload_cmdbuf = vk::CommandBuffer{};
+    upload_cmdbuf_open = false;
+    if (VideoCore::gpu_time_status.Measuring()) {
+        // GPU time starts before the uploads, which run first
+        OpenWorkerUploadBuffer();
+        gpu_timer->Begin(current_upload_cmdbuf);
+    } else {
+        gpu_timer->Begin(current_cmdbuf);
+    }
+}
+
+void Scheduler::OpenWorkerUploadBuffer() {
     current_upload_cmdbuf = vk::CommandBuffer(command_pool->Commit(), device.GetDispatchLoader());
     current_upload_cmdbuf.Begin({
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -317,7 +336,7 @@ void Scheduler::AllocateWorkerCommandBuffer() {
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
         .pInheritanceInfo = nullptr,
     });
-    gpu_timer->Begin(current_upload_cmdbuf);
+    upload_cmdbuf_open = true;
 }
 
 u64 Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
@@ -326,22 +345,33 @@ u64 Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_se
     InvalidateState();
 
     const u64 signal_value = master_semaphore->NextTick();
-    RecordWithUploadBuffer([signal_semaphore, wait_semaphore, signal_value,
-                            this](vk::CommandBuffer cmdbuf, vk::CommandBuffer upload_cmdbuf) {
+    // Does not open the upload command buffer: it is submitted only when a command used it
+    auto submit = [signal_semaphore, wait_semaphore, signal_value,
+                   this](vk::CommandBuffer cmdbuf, vk::CommandBuffer) {
         static constexpr VkMemoryBarrier WRITE_BARRIER{
             .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
             .pNext = nullptr,
             .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
             .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
         };
-        upload_cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                      VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, WRITE_BARRIER);
-        upload_cmdbuf.End();
+        const VkCommandBuffer upload_cmdbuf =
+            upload_cmdbuf_open ? *current_upload_cmdbuf : VK_NULL_HANDLE;
+        if (upload_cmdbuf != VK_NULL_HANDLE) {
+            current_upload_cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                                  VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                                                  WRITE_BARRIER);
+            current_upload_cmdbuf.End();
+        }
         gpu_timer->End(cmdbuf, signal_value);
         cmdbuf.End();
 
         if (on_submit) {
             on_submit();
+        }
+
+        if (device.IsLost()) {
+            master_semaphore->MarkDeviceLost();
+            return;
         }
 
         std::scoped_lock lock{device.QueueMutex()};
@@ -356,7 +386,8 @@ u64 Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_se
             vk::Check(result);
             break;
         }
-    });
+    };
+    RecordCommand(submit, false);
     chunk->MarkSubmit();
     chunk->frame_budget = frame_budget;
     DispatchWork();

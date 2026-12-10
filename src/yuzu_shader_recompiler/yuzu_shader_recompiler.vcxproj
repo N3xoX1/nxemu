@@ -31,14 +31,6 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="backend\bindings.h" />
-    <ClInclude Include="backend\glasm\emit_glasm.h" />
-    <ClInclude Include="backend\glasm\emit_glasm_instructions.h" />
-    <ClInclude Include="backend\glasm\glasm_emit_context.h" />
-    <ClInclude Include="backend\glasm\reg_alloc.h" />
-    <ClInclude Include="backend\glsl\emit_glsl.h" />
-    <ClInclude Include="backend\glsl\emit_glsl_instructions.h" />
-    <ClInclude Include="backend\glsl\glsl_emit_context.h" />
-    <ClInclude Include="backend\glsl\var_alloc.h" />
     <ClInclude Include="backend\spirv\emit_spirv.h" />
     <ClInclude Include="backend\spirv\emit_spirv_instructions.h" />
     <ClInclude Include="backend\spirv\spirv_emit_context.h" />
@@ -92,47 +84,6 @@
     <ClInclude Include="vtg_as_compute.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="backend\glasm\emit_glasm.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_barriers.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_bitwise_conversion.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_composite.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_context_get_set.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_control_flow.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_convert.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_floating_point.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_image.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_integer.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_logical.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_memory.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_not_implemented.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_select.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_shared_memory.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_special.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_undefined.cpp" />
-    <ClCompile Include="backend\glasm\emit_glasm_warp.cpp" />
-    <ClCompile Include="backend\glasm\glasm_emit_context.cpp" />
-    <ClCompile Include="backend\glasm\reg_alloc.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_atomic.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_barriers.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_bitwise_conversion.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_composite.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_context_get_set.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_control_flow.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_convert.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_floating_point.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_image.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_integer.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_logical.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_memory.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_not_implemented.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_select.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_shared_memory.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_special.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_undefined.cpp" />
-    <ClCompile Include="backend\glsl\emit_glsl_warp.cpp" />
-    <ClCompile Include="backend\glsl\glsl_emit_context.cpp" />
-    <ClCompile Include="backend\glsl\var_alloc.cpp" />
     <ClCompile Include="backend\spirv\emit_spirv.cpp" />
     <ClCompile Include="backend\spirv\emit_spirv_atomic.cpp" />
     <ClCompile Include="backend\spirv\emit_spirv_barriers.cpp" />
@@ -210,7 +161,9 @@
     <ClCompile Include="frontend\maxwell\translate\impl\half_floating_point_set.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\half_floating_point_set_predicate.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\impl.cpp" />
+    <ClCompile Include="frontend\maxwell\translate\impl\byte_permute.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\integer_add.cpp" />
+    <ClCompile Include="frontend\maxwell\translate\impl\integer_multiply.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\integer_add_three_input.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\integer_compare.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\integer_compare_and_set.cpp" />

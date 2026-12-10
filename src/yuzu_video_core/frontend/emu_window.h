@@ -54,7 +54,6 @@ public:
 
     /// Data describing host window system information
     struct WindowSystemInfo {
-        // Window system type. Determines which GL context or Vulkan WSI is used.
         WindowSystemType type = WindowSystemType::Headless;
 
         // Connection to a display server. This is used on Wayland.
@@ -75,9 +74,6 @@ public:
     /// Called on successful native submission (not scanout), on the present thread.
     virtual void OnFramePresented(void*, u32) {}
 
-    /**
-     * Returns a GraphicsContext that the frontend provides to be used for rendering.
-     */
     virtual std::unique_ptr<GraphicsContext> CreateSharedContext() const = 0;
 
     /// Returns if window is shown (not minimized)
@@ -90,10 +86,6 @@ public:
      */
     const WindowConfig& GetActiveConfig() const {
         return active_config;
-    }
-
-    bool StrictContextRequired() const {
-        return strict_context_required;
     }
 
     /**
@@ -176,8 +168,6 @@ protected:
     std::pair<u32, u32> ClipToTouchScreen(u32 new_x, u32 new_y) const;
 
     WindowSystemInfo window_info;
-
-    bool strict_context_required = false;
 
 private:
     /**

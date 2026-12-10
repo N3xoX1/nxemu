@@ -19,6 +19,8 @@ enum class GpuInitializationState : int32_t
     Failed,
     // A shader import session: shaders are imported and built, the game never runs.
     Finished,
+    // The graphics device stopped responding while running; stop emulation cleanly.
+    DeviceLost,
 };
 
 enum class DmaAccuracy : int32_t

@@ -38,6 +38,9 @@ public:
 
     void MiiEditOutputForCharInfoEditing(MiiEditResult result, const MiiEditCharInfo & char_info);
 
+    // Called by the frontend, from its own thread, once its screen is closed.
+    void Finish();
+
 private:
     IMiiEditApplet & frontend;
 

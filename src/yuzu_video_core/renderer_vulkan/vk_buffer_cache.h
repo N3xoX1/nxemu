@@ -35,12 +35,14 @@ public:
     explicit Buffer(BufferCacheRuntime&, VideoCommon::NullBufferParams null_params);
     explicit Buffer(BufferCacheRuntime& runtime, VAddr cpu_addr_, u64 size_bytes_);
 
-    [[nodiscard]] VkBufferView View(u32 offset, u32 size, VideoCore::Surface::PixelFormat format);
+    [[nodiscard]] VkBufferView View(u32 offset, u32 size, VideoCore::Surface::PixelFormat format,
+                                    const Scheduler& scheduler);
 
     /// View whose element count is the size the guest bound, the second view of a texel buffer
     /// descriptor when the device needs it (Device::NeedsTexelBufferPad)
     [[nodiscard]] VkBufferView SizeView(u32 offset, u32 size,
-                                        VideoCore::Surface::PixelFormat format);
+                                        VideoCore::Surface::PixelFormat format,
+                                        const Scheduler& scheduler);
 
     [[nodiscard]] VkBuffer Handle() const noexcept {
         return *buffer;
@@ -69,14 +71,23 @@ private:
         VideoCore::Surface::PixelFormat format;
         vk::BufferView handle;
         vk::BufferView size_handle;
+        /// Last tick whose commands may use the view
+        u64 last_use;
     };
 
+    /// Below this many views a buffer keeps them all
+    static constexpr size_t MIN_VIEW_SWEEP = 64;
+
     [[nodiscard]] const BufferView* FindOrCreateView(u32 offset, u32 size,
-                                                     VideoCore::Surface::PixelFormat format);
+                                                     VideoCore::Surface::PixelFormat format,
+                                                     const Scheduler& scheduler);
 
     const Device* device{};
     vk::Buffer buffer;
+    /// Views at offsets that move every frame would pile up for the buffer's whole life and
+    /// fill the driver's view table: the ones the GPU has finished with are dropped
     std::vector<BufferView> views;
+    size_t view_sweep_size{MIN_VIEW_SWEEP};
     VideoCommon::UsageTracker tracker;
     bool is_null{};
     std::shared_ptr<ReadbackShadow> readback_shadow;
@@ -276,8 +287,7 @@ public:
         u32 offset{};
     };
 
-    std::span<u8> BindMappedUniformBuffer([[maybe_unused]] size_t stage,
-                                          [[maybe_unused]] u32 binding_index, u32 size) {
+    std::span<u8> BindMappedUniformBuffer(u32 size) {
         const StagingBufferRef ref = staging_pool.Request(size, MemoryUsage::Upload);
         last_stream_uniform = {ref.buffer, static_cast<u32>(ref.offset)};
         RebindStreamUniform(last_stream_uniform, size);
@@ -312,9 +322,9 @@ public:
 
     void BindTextureBuffer(Buffer& buffer, u32 offset, u32 size,
                            VideoCore::Surface::PixelFormat format) {
-        guest_descriptor_queue.AddTexelBuffer(buffer.View(offset, size, format));
+        guest_descriptor_queue.AddTexelBuffer(buffer.View(offset, size, format, scheduler));
         if (device.NeedsTexelBufferPad()) {
-            guest_descriptor_queue.AddTexelBuffer(buffer.SizeView(offset, size, format));
+            guest_descriptor_queue.AddTexelBuffer(buffer.SizeView(offset, size, format, scheduler));
         }
     }
 
@@ -402,15 +412,6 @@ struct BufferCacheParams {
     using Buffer = Vulkan::Buffer;
     using Async_Buffer = Vulkan::StagingBufferRef;
     using MemoryTracker = VideoCommon::MemoryTrackerBase<Tegra::MaxwellDeviceMemoryManager>;
-
-    static constexpr bool IS_OPENGL = false;
-    static constexpr bool HAS_PERSISTENT_UNIFORM_BUFFER_BINDINGS = false;
-    static constexpr bool HAS_FULL_INDEX_AND_PRIMITIVE_SUPPORT = false;
-    static constexpr bool NEEDS_BIND_UNIFORM_INDEX = false;
-    static constexpr bool NEEDS_BIND_STORAGE_INDEX = false;
-    static constexpr bool USE_MEMORY_MAPS = true;
-    static constexpr bool SEPARATE_IMAGE_BUFFER_BINDINGS = false;
-    static constexpr bool USE_MEMORY_MAPS_FOR_UPLOADS = true;
 };
 
 using BufferCache = VideoCommon::BufferCache<BufferCacheParams>;

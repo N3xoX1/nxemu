@@ -216,19 +216,16 @@ public:
     vk::PipelineLayout CreatePipelineLayout(
         VkDescriptorSetLayout descriptor_set_layout,
         VkDescriptorSetLayout texture_table_set_layout = VK_NULL_HANDLE) const {
+        using Shader::Backend::SPIRV::GRAPHICS_PUSH_CONSTANTS_SIZE;
         using Shader::Backend::SPIRV::MAX_WRITE_TRACK_SLOTS;
-        using Shader::Backend::SPIRV::RenderAreaLayout;
-        using Shader::Backend::SPIRV::RescalingLayout;
         using Shader::Backend::SPIRV::WRITE_TRACK_OFFSET;
-        const u32 size_offset = is_compute ? sizeof(RescalingLayout::down_factor) : 0u;
         const u32 compute_size = WRITE_TRACK_OFFSET + MAX_WRITE_TRACK_SLOTS * 2 * sizeof(u32);
+        // Graphics: the rescaling data, the render area and the pointer windows
         const VkPushConstantRange range{
             .stageFlags = static_cast<VkShaderStageFlags>(
                 is_compute ? VK_SHADER_STAGE_COMPUTE_BIT : VK_SHADER_STAGE_ALL_GRAPHICS),
             .offset = 0,
-            .size = is_compute ? compute_size
-                               : static_cast<u32>(sizeof(RescalingLayout)) - size_offset +
-                                     static_cast<u32>(sizeof(RenderAreaLayout)),
+            .size = is_compute ? compute_size : GRAPHICS_PUSH_CONSTANTS_SIZE,
         };
         const std::array set_layouts{descriptor_set_layout, texture_table_set_layout};
         const u32 num_sets{texture_table_set_layout ? 2U : descriptor_set_layout ? 1U : 0U};

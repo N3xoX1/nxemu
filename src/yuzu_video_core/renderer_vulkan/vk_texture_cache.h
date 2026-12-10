@@ -153,6 +153,7 @@ public:
     RenderPassCache& render_pass_cache;
     std::optional<ASTCDecoderPass> astc_decoder_pass;
     std::optional<BlockLinearUnswizzle2DBufferPass> bl2d_buffer_unswizzle_pass;
+    std::optional<DepthStencilPackPass> depth_stencil_pack_pass;
     std::unique_ptr<MSAACopyPass> msaa_copy_pass;
     const Settings::ResolutionScalingInfo& resolution;
     std::array<std::vector<VkFormat>, VideoCore::Surface::MaxPixelFormat> view_formats;
@@ -231,6 +232,9 @@ public:
     void DownloadMemory(const StagingBufferRef& map,
                         std::span<const VideoCommon::BufferImageCopy> copies);
 
+    /// Whether downloads read depth and stencil apart and pack them into the guest's D24S8 texels.
+    [[nodiscard]] bool CanPackDepthStencil() const;
+
     [[nodiscard]] VkImage Handle() const noexcept {
         return current_image;
     }
@@ -255,6 +259,8 @@ public:
     bool ScaleDown(bool ignore = false);
 
 private:
+    [[nodiscard]] VkFormat PackedDepthStencilHostFormat() const;
+
     struct ScaleHelperTarget {
         std::unique_ptr<ImageView> view;
         std::unique_ptr<Framebuffer> framebuffer;
@@ -515,8 +521,6 @@ private:
 
 struct TextureCacheParams {
     static constexpr bool ENABLE_VALIDATION = true;
-    static constexpr bool FRAMEBUFFER_BLITS = false;
-    static constexpr bool HAS_EMULATED_COPIES = false;
     static constexpr bool HAS_DEVICE_MEMORY_INFO = true;
     static constexpr bool IMPLEMENTS_ASYNC_DOWNLOADS = true;
 

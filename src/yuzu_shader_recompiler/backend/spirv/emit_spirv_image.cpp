@@ -129,6 +129,20 @@ public:
         return mask != spv::ImageOperandsMask{} ? std::make_optional(mask) : std::nullopt;
     }
 
+    /// The mask followed by the operands, as plain words. Sirit's OpImageSparseGather and
+    /// OpImageSparseDrefGather reserve one word less than they write when given a mask: the last
+    /// operand lands past the stream's end and the next reservation zeroes it, which leaves an
+    /// invalid module. Passed as the first operand, the mask is counted, and the words written are
+    /// the same.
+    boost::container::static_vector<Id, 5> MaskAndOperands() const {
+        boost::container::static_vector<Id, 5> words;
+        if (mask != spv::ImageOperandsMask{}) {
+            words.push_back(Id{static_cast<u32>(mask)});
+        }
+        words.insert(words.end(), operands.begin(), operands.end());
+        return words;
+    }
+
     spv::ImageOperandsMask Mask() const noexcept {
         return mask;
     }
@@ -458,7 +472,7 @@ Id IsScaled(EmitContext& ctx, const IR::Value& index, Id member_index, u32 base_
     const Id push_constant_u32{ctx.TypePointer(spv::StorageClass::PushConstant, ctx.U32[1])};
     Id bit{};
     if (index.IsImmediate()) {
-        // Use BitwiseAnd instead of BitfieldExtract for better codegen on Nvidia OpenGL.
+        // Use BitwiseAnd instead of BitfieldExtract for better codegen on Nvidia.
         // LOP32I.NZ is used to set the predicate rather than BFE+ISETP.
         const u32 index_value{index.U32() + base_index};
         const Id word_index{ctx.Const(index_value / 32)};
@@ -763,9 +777,11 @@ Id EmitImageGather(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id 
         });
     }
     const ImageOperands operands(ctx, offset, offset2);
+    const boost::container::static_vector<Id, 5> words{operands.MaskAndOperands()};
     return Emit(&EmitContext::OpImageSparseGather, &EmitContext::OpImageGather, ctx, inst,
                 ctx.F32[4], Texture(ctx, info, index), coords, ctx.Const(info.gather_component),
-                operands.MaskOptional(), operands.Span());
+                std::optional<spv::ImageOperandsMask>{},
+                std::span<const Id>{words.data(), words.size()});
 }
 
 Id EmitImageGatherDref(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords,
@@ -784,9 +800,11 @@ Id EmitImageGatherDref(EmitContext& ctx, IR::Inst* inst, const IR::Value& index,
         });
     }
     const ImageOperands operands(ctx, offset, offset2);
+    const boost::container::static_vector<Id, 5> words{operands.MaskAndOperands()};
     return Emit(&EmitContext::OpImageSparseDrefGather, &EmitContext::OpImageDrefGather, ctx, inst,
-                ctx.F32[4], Texture(ctx, info, index), coords, dref, operands.MaskOptional(),
-                operands.Span());
+                ctx.F32[4], Texture(ctx, info, index), coords, dref,
+                std::optional<spv::ImageOperandsMask>{},
+                std::span<const Id>{words.data(), words.size()});
 }
 
 Id EmitImageFetch(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id coords, Id offset,

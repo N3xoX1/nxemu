@@ -50,10 +50,15 @@ void UpdateRescalingInfo();
 
 } // namespace Settings
 
+#ifdef __APPLE__
+inline constexpr RendererBackend DefaultRendererBackend = RendererBackend::Metal;
+#else
+inline constexpr RendererBackend DefaultRendererBackend = RendererBackend::Vulkan;
+#endif
+
 struct VideoSettings
 {
     RendererBackend renderer_backend;
-    ShaderBackend shader_backend;
     int32_t vulkan_device;
 
     bool use_disk_shader_cache;

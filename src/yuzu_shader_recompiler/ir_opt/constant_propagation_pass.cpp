@@ -161,20 +161,23 @@ void FoldBitwise32(IR::Inst& inst) {
 
 void FoldBitFieldExtract(IR::Inst& inst, bool is_signed) {
     FoldWhenAllImmediatesWithZeroSign(inst, [&](u32 base, u32 shift, u32 count) -> u32 {
-        if (shift > 32 || count > 32 - shift) {
-            throw LogicError("Undefined result in {}({}, {}, {})", inst.GetOpcode(), base, shift,
-                             count);
-        }
-        // A zero-width field is zero even at offset 32. Avoid any shifts by 32.
+        // Folding never throws: the BFE translation emits fields past bit 31 and settles them
+        // with selects of its own, and a throw here failed the whole shader. An empty field is
+        // zero; a field starting past the word is zero, or the sign for a signed extract; a field
+        // running past bit 31 keeps the bits that fit.
         if (count == 0) {
             return 0;
         }
-        const u32 result = (base >> shift) & (~u32{0} >> (32 - count));
+        if (shift >= 32) {
+            return is_signed ? static_cast<u32>(static_cast<s32>(base) >> 31) : 0U;
+        }
+        const u32 width = std::min(count, 32 - shift);
+        const u32 result = (base >> shift) & (~u32{0} >> (32 - width));
         if (!is_signed) {
             return result;
         }
-        // Extend the field's sign using unsigned arithmetic, including count == 32.
-        const u32 sign_bit = 1U << (count - 1);
+        // Extend the field's sign using unsigned arithmetic, including width == 32.
+        const u32 sign_bit = 1U << (width - 1);
         return (result ^ sign_bit) - sign_bit;
     });
 }
@@ -1038,7 +1041,11 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
         FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return a * b; });
         return;
     case IR::Opcode::ShiftRightArithmetic32:
-        FoldWhenAllImmediates(inst, [](s32 a, s32 b) { return static_cast<u32>(a >> b); });
+        // A shift of 32 or more is undefined in SPIR-V and C++; the translators discard such
+        // results through a select. Fill with the sign bit, as the hardware does.
+        FoldWhenAllImmediates(inst, [](s32 a, u32 b) {
+            return static_cast<u32>(a >> std::min(b, 31U));
+        });
         return;
     case IR::Opcode::BitCastF32U32:
         return FoldBitCast<IR::Opcode::BitCastF32U32, f32, u32>(inst, IR::Opcode::BitCastU32F32);
@@ -1117,11 +1124,15 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
         return FoldBitFieldExtract(inst, true);
     case IR::Opcode::BitFieldInsert:
         FoldWhenAllImmediates(inst, [](u32 base, u32 insert, u32 offset, u32 bits) {
-            if (bits >= 32 || offset >= 32) {
-                throw LogicError("Undefined result in {}({}, {}, {}, {})",
-                                 IR::Opcode::BitFieldInsert, base, insert, offset, bits);
+            // Only the low bits of insert go in, as the instruction does. An empty field or one
+            // starting past the word leaves base unchanged; 32 bits at offset 0 is the whole
+            // word (the Maxwell BFI translation emits that for in-range operands).
+            if (bits == 0 || offset >= 32) {
+                return base;
             }
-            return (base & ~(~(~0u << bits) << offset)) | (insert << offset);
+            const u32 width = std::min(bits, 32 - offset);
+            const u32 field = width == 32 ? ~0U : (1U << width) - 1;
+            return (base & ~(field << offset)) | ((insert & field) << offset);
         });
         return;
     case IR::Opcode::CompositeExtractU32x2:

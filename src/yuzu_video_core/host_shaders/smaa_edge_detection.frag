@@ -20,7 +20,7 @@ vec4 metrics = vec4(1.0 / textureSize(input_tex, 0), textureSize(input_tex, 0));
 #define SMAA_INCLUDE_PS 1
 #define SMAA_WRITE_ZERO_EDGES
 
-#include "opengl_smaa.glsl"
+#include "smaa.glsl"
 
 void main() {
     frag_color = SMAAColorEdgeDetectionPS(tex_coord, offset, input_tex);

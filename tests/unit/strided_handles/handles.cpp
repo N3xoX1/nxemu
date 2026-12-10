@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "nxemu-video/video_settings.h"
-#include "yuzu_shader_recompiler/backend/glsl/emit_glsl.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"
@@ -190,10 +189,6 @@ void Case(u32 stride, u32 base, unsigned mode, bool shift = false,
       std::ofstream binary(emit_directory / (name + ".spv"), std::ios::binary);
       binary.write(reinterpret_cast<const char *>(words.data()),
                    words.size() * sizeof(u32));
-      bindings = {};
-      const auto glsl =
-          Backend::GLSL::EmitGLSL(profile, runtime, program, bindings);
-      std::ofstream(emit_directory / (name + ".frag")) << glsl;
     } catch (const std::exception &e) {
       std::fprintf(stderr, "Shader emission: %s\n", e.what());
       std::exit(1);

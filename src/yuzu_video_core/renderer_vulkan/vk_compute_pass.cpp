@@ -25,6 +25,7 @@
 #include "yuzu_video_core/host_shaders/vulkan_readback_delta_comp_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_tracked_readback_comp_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_uint8_comp_spv.h"
+#include "yuzu_video_core/host_shaders/vulkan_depth_stencil_pack_comp_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_indirect_count_comp_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_vtg_indirect_comp_spv.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
@@ -484,6 +485,65 @@ void TrackedReadbackPass::Copy(VkBuffer source, VkBuffer destination, VkBuffer f
             cb.Dispatch(std::min(pages - base, MAX_GROUPS), 1, 1);
         }
     });
+}
+
+DepthStencilPackPass::DepthStencilPackPass(
+    const Device& device_, Scheduler& scheduler_, DescriptorPool& descriptor_pool_,
+    ComputePassDescriptorQueue& compute_pass_descriptor_queue_)
+    : ComputePass(device_, descriptor_pool_, INPUT_OUTPUT_DESCRIPTOR_SET_BINDINGS,
+                  INPUT_OUTPUT_DESCRIPTOR_UPDATE_TEMPLATE, INPUT_OUTPUT_BANK_INFO,
+                  COMPUTE_PUSH_CONSTANT_RANGE<sizeof(u32) * 3>,
+                  VULKAN_DEPTH_STENCIL_PACK_COMP_SPV),
+      scheduler{scheduler_}, compute_pass_descriptor_queue{compute_pass_descriptor_queue_} {}
+
+void DepthStencilPackPass::Pack(VkBuffer buffer, VkDeviceSize depth_offset,
+                                VkDeviceSize stencil_offset, VkDeviceSize texels,
+                                bool float_depth, bool stencil_low) {
+    // A workgroup packs 64 lanes of 4 texels. Dispatches stay within the guaranteed group count
+    // and storage buffer range; the stencil plane of a chunk starts on a 4-texel boundary.
+    static constexpr VkDeviceSize TEXELS_PER_GROUP = 64 * 4;
+    static constexpr VkDeviceSize MAX_GROUPS = 65535;
+    const VkDeviceSize alignment = std::max<VkDeviceSize>(device.GetStorageBufferAlignment(), 4);
+    const VkDeviceSize limit = Common::AlignDown(
+        std::min<VkDeviceSize>(device.GetMaxStorageBufferRange() / 4, MAX_GROUPS * TEXELS_PER_GROUP),
+        std::max<VkDeviceSize>(alignment, TEXELS_PER_GROUP));
+    ASSERT(limit != 0);
+    for (VkDeviceSize base = 0; base < texels; base += limit) {
+        const VkDeviceSize count = std::min(texels - base, limit);
+        compute_pass_descriptor_queue.Acquire(2);
+        compute_pass_descriptor_queue.AddBuffer(buffer, depth_offset + base * 4, count * 4);
+        compute_pass_descriptor_queue.AddBuffer(buffer, stencil_offset + base,
+                                                Common::AlignUp(count, VkDeviceSize{4}));
+        const void* const descriptor_data{compute_pass_descriptor_queue.UpdateData()};
+        const std::array<u32, 3> constants{static_cast<u32>(count), float_depth ? 1U : 0U,
+                                           stencil_low ? 1U : 0U};
+        const u32 groups = static_cast<u32>(Common::DivCeil(count, TEXELS_PER_GROUP));
+        scheduler.RequestOutsideRenderPassOperationContext();
+        scheduler.Record([this, descriptor_data, constants, groups](vk::CommandBuffer cmdbuf) {
+            static constexpr VkMemoryBarrier COPY_TO_SHADER{
+                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                .pNext = nullptr,
+                .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+            };
+            static constexpr VkMemoryBarrier SHADER_TO_COPY{
+                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                .pNext = nullptr,
+                .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+                .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
+            };
+            const VkDescriptorSet set = descriptor_allocator.Commit();
+            device.GetLogical().UpdateDescriptorSet(set, *descriptor_template, descriptor_data);
+            cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, COPY_TO_SHADER);
+            cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, *pipeline);
+            cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, *layout, 0, set, {});
+            cmdbuf.PushConstants(*layout, VK_SHADER_STAGE_COMPUTE_BIT, constants);
+            cmdbuf.Dispatch(groups, 1, 1);
+            cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                   VK_PIPELINE_STAGE_TRANSFER_BIT, 0, SHADER_TO_COPY);
+        });
+    }
 }
 
 Uint8Pass::Uint8Pass(const Device& device_, Scheduler& scheduler_, DescriptorPool& descriptor_pool,

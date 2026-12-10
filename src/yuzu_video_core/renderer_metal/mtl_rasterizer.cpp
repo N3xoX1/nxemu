@@ -855,6 +855,17 @@ constexpr u32 PACK_NEED_FPUSH_BIT = 1u << 11;
 constexpr u32 PACK_NEED_VPUSH_BIT = 1u << 12;
 constexpr u32 PACK_VERTEX_STORAGE_FRAME_BIT = 1u << 13;
 
+static_assert(std::is_same_v<decltype(CommandContext::PushConstantState::pointer_windows),
+                             Shader::Backend::SPIRV::PointerWindowWords>);
+
+/// Bytes of the graphics push constants a draw sends: the pointer windows only when its shaders
+/// search them
+u32 PushConstantsSize(const CommandContext::PushConstantState& state) {
+    return state.has_pointer_windows
+               ? static_cast<u32>(sizeof(Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows))
+               : static_cast<u32>(sizeof(Shader::Backend::SPIRV::GraphicsPushConstants));
+}
+
 [[nodiscard]] RenderEncoder ApplyDrawRenderState(
     CommandContext& context, GraphicsPipeline* pipeline, MTL::DepthStencilState* depth_stencil,
     u32 packed_flags, u32 visibility_slot, u64 vertex_arg_addr, u64 fragment_arg_addr,
@@ -1023,19 +1034,26 @@ constexpr u32 PACK_VERTEX_STORAGE_FRAME_BIT = 1u << 13;
         if ((packed_flags & PACK_NEED_FPUSH_BIT) != 0 &&
             cache.fragment_push_generation != push_state.generation) {
             cache.fragment_push_generation = push_state.generation;
-            const Shader::Backend::SPIRV::GraphicsPushConstants push = Shader::Backend::SPIRV::MakeGraphicsPushConstants(
-                push_state.rescaling_masks, std::bit_cast<f32>(push_state.down_factor_bits),
-                push_state.fragment_attachment_reads, push_state.render_area);
-            encoder->setFragmentBytes(&push, sizeof(push),
+            const Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows push{
+                .base = Shader::Backend::SPIRV::MakeGraphicsPushConstants(
+                    push_state.rescaling_masks, std::bit_cast<f32>(push_state.down_factor_bits),
+                    push_state.fragment_attachment_reads, push_state.render_area),
+                .pointer_windows = push_state.pointer_windows,
+            };
+            encoder->setFragmentBytes(&push, PushConstantsSize(push_state),
                                       BindingMap::FRAGMENT_PUSH_CONSTANT_INDEX);
         }
         if ((packed_flags & PACK_NEED_VPUSH_BIT) != 0 &&
             cache.vertex_push_generation != push_state.generation) {
             cache.vertex_push_generation = push_state.generation;
-            const Shader::Backend::SPIRV::GraphicsPushConstants push = Shader::Backend::SPIRV::MakeGraphicsPushConstants(
-                push_state.rescaling_masks, std::bit_cast<f32>(push_state.down_factor_bits),
-                Shader::Backend::SPIRV::NO_ATTACHMENT_READS, push_state.render_area);
-            encoder->setVertexBytes(&push, sizeof(push), BindingMap::VERTEX_PUSH_CONSTANT_INDEX);
+            const Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows push{
+                .base = Shader::Backend::SPIRV::MakeGraphicsPushConstants(
+                    push_state.rescaling_masks, std::bit_cast<f32>(push_state.down_factor_bits),
+                    Shader::Backend::SPIRV::NO_ATTACHMENT_READS, push_state.render_area),
+                .pointer_windows = push_state.pointer_windows,
+            };
+            encoder->setVertexBytes(&push, PushConstantsSize(push_state),
+                                    BindingMap::VERTEX_PUSH_CONSTANT_INDEX);
         }
     }
 
@@ -2066,9 +2084,15 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
     const bool vertex_uses_rescaling = vs_stage.uses_rescaling && vtg == nullptr;
     const bool vertex_reads_gpu_texture = vs_stage.reads_gpu_texture;
     const bool fragment_uses_rescaling = fs_stage.uses_rescaling;
-    const bool need_fragment_push =
-        fragment_reads_attachments || fragment_uses_render_area || fragment_uses_rescaling;
-    const bool need_vertex_push = vertex_uses_render_area || vertex_uses_rescaling;
+    // Under VTG the vertex stage runs as compute and RecordVtgDispatch sends its windows
+    const bool vertex_uses_pointer_windows =
+        vtg == nullptr && vs_info != nullptr && vs_info->uses_pointer_windows;
+    const bool fragment_uses_pointer_windows = fs_info != nullptr && fs_info->uses_pointer_windows;
+    const bool has_pointer_windows = vertex_uses_pointer_windows || fragment_uses_pointer_windows;
+    const bool need_fragment_push = fragment_reads_attachments || fragment_uses_render_area ||
+                                    fragment_uses_rescaling || fragment_uses_pointer_windows;
+    const bool need_vertex_push =
+        vertex_uses_render_area || vertex_uses_rescaling || vertex_uses_pointer_windows;
     const f32 down_factor =
         m_texture_cache.IsRescaling() ? videoSettings.resolution_info.down_factor : 1.0f;
     // Non-VTG Vertex and Fragment share one rescaling mask array; under VTG,
@@ -2112,13 +2136,19 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
         (!m_push_recorded || m_recorded_attachment_reads != effective_attachment_reads ||
          m_recorded_down_factor_bits != down_factor_bits ||
          m_recorded_render_area != render_area_data ||
-         m_recorded_rescaling_masks != rescaling_masks);
+         m_recorded_rescaling_masks != rescaling_masks ||
+         m_recorded_has_pointer_windows != has_pointer_windows ||
+         (has_pointer_windows && m_recorded_pointer_windows != m_pointer_windows.words));
     if (push_changed) {
         m_push_recorded = true;
         m_recorded_attachment_reads = effective_attachment_reads;
         m_recorded_down_factor_bits = down_factor_bits;
         m_recorded_render_area = render_area_data;
         m_recorded_rescaling_masks = rescaling_masks;
+        m_recorded_has_pointer_windows = has_pointer_windows;
+        if (has_pointer_windows) {
+            m_recorded_pointer_windows = m_pointer_windows.words;
+        }
     }
 
     if (discard_with_vertex_writes) {
@@ -2171,12 +2201,15 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
         }
         if (push_changed) {
             record_fn([att = effective_attachment_reads, df = down_factor_bits,
-                       ra = render_area_data, rm = rescaling_masks](CommandContext& context) {
+                       ra = render_area_data, rm = rescaling_masks, hw = has_pointer_windows,
+                       pw = m_recorded_pointer_windows](CommandContext& context) {
                 CommandContext::PushConstantState& state = context.PushConstants();
                 state.fragment_attachment_reads = att;
                 state.down_factor_bits = df;
                 state.render_area = ra;
                 state.rescaling_masks = rm;
+                state.has_pointer_windows = hw;
+                state.pointer_windows = pw;
                 ++state.generation;
             });
         }
@@ -2354,22 +2387,35 @@ bool RasterizerMetal::RecordVtgDispatch(
 
     const f32 vtg_down_factor =
         m_texture_cache.IsRescaling() ? videoSettings.resolution_info.down_factor : 1.0f;
-    const bool vtg_vs_rescaling = vertex_stage.uses_rescaling;
-    const Shader::Backend::SPIRV::RescalingLayout vtg_vs_push =
-        Shader::Backend::SPIRV::MakeGraphicsPushConstants(
-            vertex_stage.rescaling_masks, vtg_down_factor,
-            Shader::Backend::SPIRV::NO_ATTACHMENT_READS, {})
-            .scaling;
-    const bool vtg_gs_rescaling = geometry_stage.uses_rescaling;
-    const Shader::Backend::SPIRV::RescalingLayout vtg_gs_push =
-        Shader::Backend::SPIRV::MakeGraphicsPushConstants(
-            geometry_stage.rescaling_masks, vtg_down_factor,
-            Shader::Backend::SPIRV::NO_ATTACHMENT_READS, {})
-            .scaling;
+    // The kernels read the rescaling masks at the start of the block and the pointer windows
+    // after the graphics push constants, as the stages they come from do
+    const auto vtg_push_size = [&](PipelineStage stage, bool rescaling) -> u32 {
+        const CompactStageInfo* const info = pipeline.StageInfo(stage);
+        if (info != nullptr && info->uses_pointer_windows) {
+            return static_cast<u32>(
+                sizeof(Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows));
+        }
+        return rescaling ? static_cast<u32>(sizeof(Shader::Backend::SPIRV::RescalingLayout)) : 0;
+    };
+    const auto vtg_push = [&](const StageResources& stage) {
+        return Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows{
+            .base = Shader::Backend::SPIRV::MakeGraphicsPushConstants(
+                stage.rescaling_masks, vtg_down_factor,
+                Shader::Backend::SPIRV::NO_ATTACHMENT_READS, {}),
+            .pointer_windows = m_pointer_windows.words,
+        };
+    };
+    const u32 vtg_vs_push_size = vtg_push_size(PipelineStage::Vertex, vertex_stage.uses_rescaling);
+    const u32 vtg_gs_push_size =
+        vtg_push_size(PipelineStage::Geometry, geometry_stage.uses_rescaling);
+    const Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows vtg_vs_push =
+        vtg_push(vertex_stage);
+    const Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows vtg_gs_push =
+        vtg_push(geometry_stage);
 
     m_scheduler.Record([pipeline_ptr, vertex_arg = vertex_stage.argument_buffer,
                         vertex_table = vertex_stage.table_argument_buffer, vertex_groups,
-                        indirect_commands, vtg_vs_rescaling,
+                        indirect_commands, vtg_vs_push_size,
                         vtg_vs_push](CommandContext& context) {
         pipeline_ptr->WaitBuilt();
         MTL::ComputePipelineState* const state = pipeline_ptr->VtgVertexHandle();
@@ -2389,8 +2435,8 @@ bool RasterizerMetal::RecordVtgDispatch(
             encoder->setBuffer(vertex_table.buffer, vertex_table.offset,
                                BindingMap::COMPUTE_TABLE_ARGUMENT_BUFFER_INDEX);
         }
-        if (vtg_vs_rescaling) {
-            encoder->setBytes(&vtg_vs_push, sizeof(vtg_vs_push),
+        if (vtg_vs_push_size != 0) {
+            encoder->setBytes(&vtg_vs_push, vtg_vs_push_size,
                               BindingMap::COMPUTE_PUSH_CONSTANT_INDEX);
         }
         if (indirect_commands.valid) {
@@ -2416,7 +2462,7 @@ bool RasterizerMetal::RecordVtgDispatch(
 
     m_scheduler.Record([pipeline_ptr, geometry_arg = geometry_stage.argument_buffer,
                         geometry_table = geometry_stage.table_argument_buffer,
-                        geometry_groups, indirect_commands, vtg_gs_rescaling,
+                        geometry_groups, indirect_commands, vtg_gs_push_size,
                         vtg_gs_push](CommandContext& context) {
         pipeline_ptr->WaitBuilt();
         MTL::ComputePipelineState* const state = pipeline_ptr->VtgGeometryHandle();
@@ -2436,8 +2482,8 @@ bool RasterizerMetal::RecordVtgDispatch(
             encoder->setBuffer(geometry_table.buffer, geometry_table.offset,
                                BindingMap::COMPUTE_TABLE_ARGUMENT_BUFFER_INDEX);
         }
-        if (vtg_gs_rescaling) {
-            encoder->setBytes(&vtg_gs_push, sizeof(vtg_gs_push),
+        if (vtg_gs_push_size != 0) {
+            encoder->setBytes(&vtg_gs_push, vtg_gs_push_size,
                               BindingMap::COMPUTE_PUSH_CONSTANT_INDEX);
         }
         if (indirect_commands.valid) {
@@ -3013,7 +3059,7 @@ bool RasterizerMetal::ConfigureComputeResources(
                                                             view.BufferSize(),
                                                             TexelBufferFormat(view.format, is_image,
                                                                               declared),
-                                                            is_written, is_image);
+                                                            is_written);
                 } else {
                     // Unreachable today, FillImageViews always assigns an id.
                     static std::atomic<u32> reported{0};
@@ -3341,6 +3387,21 @@ void RasterizerMetal::ConfigureGraphicsResources(
         }
     };
 
+    // The pointer tables change between draws of the same pipeline, so they are read each draw
+    VideoCommon::PointerWindowBuilder::StageTables pointer_tables{};
+    bool uses_pointer_windows = false;
+    for_each_stage([&](size_t, size_t stage, const CompactStageInfo& info) {
+        if (info.uses_pointer_windows) {
+            pointer_tables[stage] = info.pointer_table_descriptors;
+            uses_pointer_windows = true;
+        }
+    });
+    if (uses_pointer_windows) {
+        m_pointer_window_builder.Build(*gpu_memory, *maxwell3d, pointer_tables,
+                                       m_buffer_cache_runtime.GetStorageBufferAlignment(),
+                                       m_pointer_windows);
+    }
+
     m_sampler_cache.Reset();
     const bool memoize_samplers = m_sampler_cache.Enabled();
     const auto lookup_sampler = [&](u32 index) {
@@ -3379,9 +3440,25 @@ void RasterizerMetal::ConfigureGraphicsResources(
         m_buffer_cache.UnbindGraphicsStorageBuffers(stage);
         u32 ssbo_index = 0;
         for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
-            m_buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
-                                                     desc.cbuf_offset, desc.is_written,
-                                                     desc.untracked_writes_only);
+            if (desc.is_pointer_window) {
+                // An unused window is a null binding the shader searches with a zero size
+                const VideoCommon::PointerWindowRange& window =
+                    m_pointer_windows.ranges[desc.cbuf_offset];
+                const auto [bound_addr, bound_size] = m_buffer_cache.BindGraphicsStorageBufferRange(
+                    stage, ssbo_index, window.gpu_addr, window.size,
+                    desc.is_written && window.size != 0);
+                if (bound_size != window.size) {
+                    // The mapping changed under the window: the shader must not search a null
+                    // buffer
+                    m_pointer_windows.words[desc.cbuf_offset *
+                                                Shader::Backend::SPIRV::NUM_POINTER_WINDOW_WORDS +
+                                            2] = 0;
+                }
+            } else {
+                m_buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
+                                                         desc.cbuf_offset, desc.is_written,
+                                                         desc.untracked_writes_only);
+            }
             ++ssbo_index;
         }
 
@@ -3599,10 +3676,9 @@ void RasterizerMetal::ConfigureGraphicsResources(
                         ImageView& view = m_texture_cache.GetImageView(id);
                         m_buffer_cache.BindGraphicsTextureBuffer(
                             stage, index, view.gpu_addr, view.BufferSize(),
-                            TexelBufferFormat(view.format, is_image, declared), is_written,
-                            is_image);
+                            TexelBufferFormat(view.format, is_image, declared), is_written);
                         } else {
-                        // Unreachable today, see the compute path's copy of this.
+                        // Unreachable today, FillImageViews always assigns an id.
                         static std::atomic<u32> reported{0};
                         if (reported++ < 4) {
                             LOG_ERROR(Render_Metal,

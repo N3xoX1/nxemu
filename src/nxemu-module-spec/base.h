@@ -200,13 +200,10 @@ enum class LogClass : uint8_t
     Frontend,           ///< Emulator UI
     Render,             ///< Emulator video output and hardware acceleration
     Render_Software,    ///< Software renderer backend
-    Render_OpenGL,      ///< OpenGL backend
     Render_Vulkan,      ///< Vulkan backend
     Render_Metal,       ///< Metal backend
     Shader,             ///< Shader recompiler
     Shader_SPIRV,       ///< Shader SPIR-V code generation
-    Shader_GLASM,       ///< Shader GLASM code generation
-    Shader_GLSL,        ///< Shader GLSL code generation
     Shader_MSL,         ///< Shader MSL code generation
     Audio,              ///< Audio emulation
     Audio_DSP,          ///< The HLE implementation of the DSP

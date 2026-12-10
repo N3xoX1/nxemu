@@ -184,6 +184,11 @@ void EmulatorSession::Update(bool releaseStoppedResources)
         Stop();
         ReportError(Tr("The graphics renderer could not be initialized. Check that your GPU drivers are up to date."));
     }
+    if (IsRunning() && SettingsStore::GetInstance().GetInt(NXCoreSetting::GpuInitializationState) == static_cast<int32_t>(GpuInitializationState::DeviceLost))
+    {
+        Stop();
+        ReportError(Tr("The GPU stopped responding, so the game was stopped. Start the game again."));
+    }
     if (releaseStoppedResources && m_releasePending && !IsRunning() &&
         SettingsStore::GetInstance().GetInt(NXCoreSetting::EmulationState) == static_cast<int32_t>(EmulationState::Stopped))
     {
@@ -432,18 +437,19 @@ void EmulatorSession::RegisterSystemCallbacks()
     IOperatingSystem & os = m_modules.Modules().OperatingSystem();
     os.RegisterExecuteProgramCallback(ExecuteProgramCallback, m_callbackContext.get());
     os.RegisterExitCallback(ExitProgramCallback, m_callbackContext.get());
-    if (m_keyboardApplet != nullptr)
+    if (m_keyboardApplet != nullptr || m_miiEditApplet != nullptr)
     {
-        os.SetFrontendApplets(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, m_keyboardApplet, nullptr);
+        os.SetFrontendApplets(nullptr, nullptr, nullptr, m_miiEditApplet, nullptr, nullptr, nullptr, m_keyboardApplet, nullptr);
     }
 }
 
-void EmulatorSession::SetSoftwareKeyboard(ISoftwareKeyboardApplet * keyboard)
+void EmulatorSession::SetAppletHosts(ISoftwareKeyboardApplet * keyboard, IMiiEditApplet * miiEdit)
 {
     m_keyboardApplet = keyboard;
+    m_miiEditApplet = miiEdit;
     if (m_modules.IsValid())
     {
-        m_modules.Modules().OperatingSystem().SetFrontendApplets(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, m_keyboardApplet, nullptr);
+        m_modules.Modules().OperatingSystem().SetFrontendApplets(nullptr, nullptr, nullptr, m_miiEditApplet, nullptr, nullptr, nullptr, m_keyboardApplet, nullptr);
     }
 }
 

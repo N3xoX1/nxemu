@@ -121,15 +121,8 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
     /// Address shift for caching images into a hash table
     static constexpr u64 YUZU_PAGEBITS = 20;
 
-    /// Enables debugging features to the texture cache
     static constexpr bool ENABLE_VALIDATION = P::ENABLE_VALIDATION;
-    /// Implement blits as copies between framebuffers
-    static constexpr bool FRAMEBUFFER_BLITS = P::FRAMEBUFFER_BLITS;
-    /// True when some copies have to be emulated
-    static constexpr bool HAS_EMULATED_COPIES = P::HAS_EMULATED_COPIES;
-    /// True when the API can provide info about the memory of the device.
     static constexpr bool HAS_DEVICE_MEMORY_INFO = P::HAS_DEVICE_MEMORY_INFO;
-    /// True when the API can do asynchronous texture downloads.
     static constexpr bool IMPLEMENTS_ASYNC_DOWNLOADS = P::IMPLEMENTS_ASYNC_DOWNLOADS;
 
     static constexpr size_t UNSET_CHANNEL{std::numeric_limits<size_t>::max()};
@@ -375,6 +368,10 @@ public:
     /// Returns true if the image backing @p id has been modified by the GPU
     /// (render target, shadow map, storage image, etc.) rather than being a
     /// static CPU-uploaded texture.
+    [[nodiscard]] const Image& GetImage(ImageId id) const noexcept {
+        return slot_images[id];
+    }
+
     [[nodiscard]] bool IsImageGpuModified(ImageId id) const noexcept {
         return id && True(slot_images[id].flags & ImageFlagBits::GpuModified);
     }
@@ -858,6 +855,11 @@ private:
     struct BufferDownload {
         GPUVAddr address;
         size_t size;
+        /// Rows written apart (a packed depth-stencil download fills only the texels, not the
+        /// padding between rows): row_pitch is 0 when the whole range is written.
+        size_t row_bytes{};
+        size_t row_pitch{};
+        u32 rows{};
     };
 
     bool PublishObservedReadback(const ImageBase& image, std::span<const BufferImageCopy> copies,

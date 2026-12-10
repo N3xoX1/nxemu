@@ -2052,7 +2052,14 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
             for (auto & [id, map] : downloads)
             {
                 Image & image = slot_images[id];
-                SwizzleImage(*gpu_memory, image.gpu_addr, image.info, FullDownloadCopies(image.info),
+                // Without its address space the image stays unpublished: a later read downloads it again
+                Tegra::MemoryManager * const image_memory = ImageGpuMemory(image);
+                if (image_memory == nullptr)
+                {
+                    runtime.FreeDeferredStagingBuffer(map);
+                    continue;
+                }
+                SwizzleImage(*image_memory, image.gpu_addr, image.info, FullDownloadCopies(image.info),
                              map.mapped_span, swizzle_data_buffer);
                 image.published_tick = image.modification_tick;
                 image.published_observed_pages = false;
@@ -2088,7 +2095,13 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
         const boost::container::small_vector<BufferImageCopy, 16> copies = FullDownloadCopies(image.info);
         image.DownloadMemory(map, copies);
         runtime.Finish();
-        SwizzleImage(*gpu_memory, image.gpu_addr, image.info, copies, map.mapped_span,
+        // Without its address space the image stays unpublished: a later read downloads it again
+        Tegra::MemoryManager * const image_memory = ImageGpuMemory(image);
+        if (image_memory == nullptr)
+        {
+            continue;
+        }
+        SwizzleImage(*image_memory, image.gpu_addr, image.info, copies, map.mapped_span,
                      swizzle_data_buffer);
         image.published_tick = image.modification_tick;
         image.published_observed_pages = false;
@@ -2346,7 +2359,7 @@ bool TextureCache<P>::BlitImage(const Tegra::Engines::Fermi2D::Surface & dst,
     // TODO: Deduplicate
     const SubresourceRange src_range{.base = src_base.value(), .extent = {1, 1}};
     const ImageViewInfo src_view_info(ImageViewType::e2D, images.src_format, src_range);
-    const auto [src_framebuffer_id, src_view_id] = RenderTargetFromImage(src_id, src_view_info);
+    const ImageViewId src_view_id = FindOrEmplaceImageView(src_id, src_view_info);
     const auto [src_samples_x, src_samples_y] = SamplesLog2(src_image.info.num_samples);
     Region2D src_region{
         Offset2D{.x = copy.src_x0 >> src_samples_x, .y = copy.src_y0 >> src_samples_y},
@@ -2370,24 +2383,12 @@ bool TextureCache<P>::BlitImage(const Tegra::Engines::Fermi2D::Surface & dst,
         scale_region(dst_region);
     }
 
-    // Always call this after src_framebuffer_id was queried, as the address might be invalidated.
     Framebuffer * const dst_framebuffer = &slot_framebuffers[dst_framebuffer_id];
-    if constexpr (FRAMEBUFFER_BLITS)
-    {
-        // OpenGL blits from framebuffers, not images
-        Framebuffer * const src_framebuffer = &slot_framebuffers[src_framebuffer_id];
-        runtime.BlitFramebuffer(dst_framebuffer, src_framebuffer, dst_region, src_region,
-                                copy.filter, copy.operation);
-    }
-    else
-    {
-        // Vulkan can blit images, but it lacks format reinterpretations
-        // Provide a framebuffer in case it's necessary
-        ImageView & dst_view = slot_image_views[dst_view_id];
-        ImageView & src_view = slot_image_views[src_view_id];
-        runtime.BlitImage(dst_framebuffer, dst_view, src_view, dst_region, src_region, copy.filter,
-                          copy.operation);
-    }
+    // Image blits cannot reinterpret formats, so BlitImage may draw to the framebuffer instead.
+    ImageView & dst_view = slot_image_views[dst_view_id];
+    ImageView & src_view = slot_image_views[src_view_id];
+    runtime.BlitImage(dst_framebuffer, dst_view, src_view, dst_region, src_region, copy.filter,
+                      copy.operation);
     // Fermi2D already called PrepareImage(dst_id, true, false) -> MarkModification ->
     // QueuePreemptiveDownload, so observed destinations are queued once per batch.
     return true;
@@ -3034,8 +3035,15 @@ void TextureCache<P>::PopAsyncFlushes()
                     else if (!PublishObservedReadback(image, copies, download_span,
                                                       download_info.observation_serial))
                     {
-                        SwizzleImage(*gpu_memory, image.gpu_addr, image.info, copies, download_span,
-                                     swizzle_data_buffer);
+                        if (Tegra::MemoryManager * const image_memory = ImageGpuMemory(image))
+                        {
+                            SwizzleImage(*image_memory, image.gpu_addr, image.info, copies, download_span,
+                                         swizzle_data_buffer);
+                        }
+                        else
+                        {
+                            published = false;
+                        }
                         observed_pages = false;
                     }
                     if (published && download_info.modification_tick >= image.published_tick)
@@ -3051,8 +3059,21 @@ void TextureCache<P>::PopAsyncFlushes()
                 const BufferDownload & buffer_info = slot_buffer_downloads[download_info.object_id];
                 std::span<u8> download_span =
                     download_buffer.mapped_span.subspan(download_buffer.offset);
-                gpu_memory->WriteBlockForGpuReadback(buffer_info.address, download_span.data(),
-                                                     buffer_info.size);
+                if (buffer_info.row_pitch != 0)
+                {
+                    for (u32 row = 0; row < buffer_info.rows; ++row)
+                    {
+                        const size_t row_offset = row * buffer_info.row_pitch;
+                        gpu_memory->WriteBlockForGpuReadback(buffer_info.address + row_offset,
+                                                             download_span.data() + row_offset,
+                                                             buffer_info.row_bytes);
+                    }
+                }
+                else
+                {
+                    gpu_memory->WriteBlockForGpuReadback(buffer_info.address,
+                                                         download_span.data(), buffer_info.size);
+                }
                 slot_buffer_downloads.erase(download_info.object_id);
             }
         }
@@ -3113,8 +3134,11 @@ void TextureCache<P>::PopAsyncFlushes()
                                         download_info.gpu_write_tick};
                 if (!guard.Covered())
                 {
-                    SwizzleImage(*gpu_memory, image.gpu_addr, image.info, copies, download_span,
-                                 swizzle_data_buffer);
+                    if (Tegra::MemoryManager * const image_memory = ImageGpuMemory(image))
+                    {
+                        SwizzleImage(*image_memory, image.gpu_addr, image.info, copies, download_span,
+                                     swizzle_data_buffer);
+                    }
                 }
             }
             download_map.offset += image.unswizzled_size_bytes;
@@ -3399,7 +3423,28 @@ void TextureCache<P>::DownloadImageIntoBuffer(typename TextureCache<P>::Image * 
 {
     if constexpr (IMPLEMENTS_ASYNC_DOWNLOADS)
     {
-        const BufferDownload new_buffer_download{address, size};
+        BufferDownload new_buffer_download{address, size};
+        if constexpr (requires { image->CanPackDepthStencil(); })
+        {
+            // A packed depth-stencil download writes the texels of each row and leaves the
+            // padding of the mirror unwritten: only the rows go back to guest memory.
+            if (image->CanPackDepthStencil() && copies.size() == 1)
+            {
+                const BufferImageCopy & copy = copies.front();
+                const size_t width = size_t{copy.image_extent.width} * sizeof(u32);
+                const size_t pitch = size_t{copy.buffer_row_length} * sizeof(u32);
+                if (width == pitch)
+                {
+                    new_buffer_download.size = width * copy.image_extent.height;
+                }
+                else
+                {
+                    new_buffer_download.row_bytes = width;
+                    new_buffer_download.row_pitch = pitch;
+                    new_buffer_download.rows = copy.image_extent.height;
+                }
+            }
+        }
         Common::SlotId slot = slot_buffer_downloads.insert(new_buffer_download);
         const PendingDownload new_download{false, uncommitted_async_buffers.size(), slot};
         uncommitted_downloads.emplace_back(new_download);
@@ -3985,6 +4030,12 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
             gpu_addr = solution->gpu_addr;
             cpu_addr = solution->cpu_addr;
             new_info.resources = solution->resources;
+            if (new_info.layer_stride == 0 && new_info.resources.layers > 1)
+            {
+                // A joined array keeps the overlap's layer layout
+                new_info.layer_stride = overlap.info.layer_stride;
+                new_info.maybe_unaligned_layer_stride = overlap.info.maybe_unaligned_layer_stride;
+            }
             join_overlap_ids.push_back(overlap_id);
             join_copies_to_do.emplace_back(JoinCopy{false, overlap_id});
             return;
@@ -4451,20 +4502,24 @@ bool TextureCache<P>::CanDiscardOnClear(const ImageInfo & info, bool is_color, s
     bool all_aspects = false;
     if (is_color)
     {
-        all_aspects = index == clear.RT && clear.R && clear.G && clear.B && clear.A;
+        // The clear writes target rt_control.Map(RT): only an unmapped slot is known written.
+        all_aspects = index == clear.RT && clear.R && clear.G && clear.B && clear.A &&
+                      index < regs.rt_control.count && regs.rt_control.Map(index) == index;
     }
     else
     {
+        // A partial stencil write mask keeps the other stencil bits.
+        const bool full_stencil = clear.S && (regs.stencil_front_mask & 0xFF) == 0xFF;
         switch (GetFormatType(info.format))
         {
         case SurfaceType::Depth:
             all_aspects = clear.Z;
             break;
         case SurfaceType::Stencil:
-            all_aspects = clear.S;
+            all_aspects = full_stencil;
             break;
         case SurfaceType::DepthStencil:
-            all_aspects = clear.Z && clear.S;
+            all_aspects = clear.Z && full_stencil;
             break;
         default:
             break;
@@ -5908,13 +5963,6 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
     const SurfaceType src_format_type = GetFormatType(src.info.format);
     if (src_format_type == dst_format_type)
     {
-        if constexpr (HAS_EMULATED_COPIES)
-        {
-            if (!runtime.CanImageBeCopied(dst, src))
-            {
-                return runtime.EmulateCopyImage(dst, src, copies);
-            }
-        }
         return runtime.CopyImage(dst, src, copies);
     }
     UNIMPLEMENTED_IF(dst.info.type != ImageType::e2D);

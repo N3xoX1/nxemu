@@ -5,4 +5,4 @@
 #extension GL_KHR_shader_subgroup_quad : require
 #define CAS_QUAD 1
 #define CAS_CATMULL 1
-#include "opengl_present_cas.frag"
+#include "present_cas.frag"

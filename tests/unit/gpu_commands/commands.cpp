@@ -40,7 +40,6 @@ struct Memory {
     Check(n == sizeof(values[a]), "read size");
     std::memcpy(p, &values[a], n);
   }
-  std::vector<std::pair<DAddr, size_t>> GetSubmappedDeviceRange(GPUVAddr, u64) const { return {}; }
 };
 struct Draw {
   std::function<void()> on_flush = [] {};
@@ -115,9 +114,6 @@ struct Fixture : Engines::EngineInterface {
   struct LongQueryReport {
     u64 value, timestamp;
   };
-  enum class ReleaseWrite : u8 { QueryCache, AtDecode, OnGpuThread };
-  ReleaseWrite release_write{};
-  ReleaseWrite FrontReleaseWrite() { return ReleaseWrite::QueryCache; }
   void FrontMemoryWrite(GPUVAddr address, u64 size) {
     stream_write_ranges.emplace_back(address, address + size);
   }
@@ -130,7 +126,6 @@ struct Fixture : Engines::EngineInterface {
   unsigned refreshes{}, unflushed_refreshes{};
   struct Back {
     template <typename F> void RunExclusive(F&& f) { f(); }
-    void KeepReleasesOnGpuThread(DAddr, DAddr) {}
   } back;
   Back* back_queue = &back;
   void FrontHLEMacro(CachedMacro*, const std::vector<u32>&, u32);
@@ -275,8 +270,6 @@ struct Dma {
   mutable Gpu gpu{{&events}};
   void UpdateUniformPrefetchAtAcquire(u32, u32) const;
   void FrontSyncpointIncrement(u32, u32) const {}
-  void KeepPullerSemaphoreOnGpuThread(u32, u32) const {}
-  void KeepCopySemaphoreOnGpuThread(u32, u32, std::span<const u32>) const {}
   void ResumeUniformPrefetch() const;
   bool threaded{};
   bool IsThreaded() const { return threaded; }

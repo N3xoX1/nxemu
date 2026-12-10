@@ -12,7 +12,6 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
-#include "frontend/graphics_context.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/polyfill_ranges.h"
 #include "yuzu_common/scope_exit.h"
@@ -112,10 +111,9 @@ Device CreateDevice(const vk::Instance & instance, const vk::InstanceDispatch & 
 
 RendererVulkan::RendererVulkan(Core::Frontend::EmuWindow & emu_window,
                                Tegra::MaxwellDeviceMemoryManager & device_memory_, Tegra::GPU & gpu_,
-                               std::unique_ptr<Core::Frontend::GraphicsContext> context_,
                                Display & display_)
 try :
-    RendererBase(emu_window, std::move(context_)),
+    RendererBase(emu_window),
     device_memory(device_memory_), gpu(gpu_), display(display_), device(display.GetDevice()),
     memory_allocator(display.GetAllocator()), swapchain(display.GetSwapchain()), state_tracker(),
     scheduler(device, state_tracker),
@@ -550,7 +548,6 @@ void RendererVulkan::CreateWatermarkPipeline()
         .sampleShadingEnable = VK_FALSE,
     };
 
-    // Enable alpha blending like OpenGL version
     VkPipelineColorBlendAttachmentState color_blend_attachment{
         .blendEnable = VK_TRUE,
         .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,

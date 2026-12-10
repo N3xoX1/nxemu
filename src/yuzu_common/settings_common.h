@@ -145,7 +145,7 @@ public:
      * Returns a string representation of the data. If the data is an enum, it returns a string of
      * the enum value. If the internal data type is not an enum, this is equivalent to ToString.
      *
-     * e.g. renderer_backend.Canonicalize() == "OpenGL"
+     * e.g. renderer_backend.Canonicalize() == "Vulkan"
      *
      * @returns Canonicalized string representation of the internal data
      */

@@ -29,11 +29,6 @@ std::atomic<bool> runtime_use_reactive_flushing{false};
 std::atomic<bool> runtime_background_gpu_readbacks{true};
 constexpr bool kDefaultSkipReadbackWait = true;
 std::atomic<bool> runtime_skip_readback_wait{kDefaultSkipReadbackWait};
-#ifdef __APPLE__
-constexpr RendererBackend DefaultRendererBackend = RendererBackend::Metal;
-#else
-constexpr RendererBackend DefaultRendererBackend = RendererBackend::Vulkan;
-#endif
 std::atomic<RendererBackend> runtime_renderer_backend{DefaultRendererBackend};
 std::atomic<bool> runtime_fsr_legacy{false};
 
@@ -215,7 +210,6 @@ enum class SettingType
     IntValue,
     IntValueRanged,
     RendererBackend,
-    ShaderBackend,
     AstcDecodeMode,
     VSyncMode,
     NvdecEmulation,
@@ -236,7 +230,6 @@ public:
     VideoSetting(const char * id, const char * section, const char * key, int32_t * val, int32_t defaultValue, bool debugSetting = false);
     VideoSetting(const char * id, const char * section, const char * key, int32_t * val, int32_t defaultValue, int32_t minValue, int32_t maxValue, bool debugSetting = false);
     VideoSetting(const char * id, const char * section, const char * key, RendererBackend * val, RendererBackend defaultValue, bool debugSetting = false);
-    VideoSetting(const char * id, const char * section, const char * key, ShaderBackend * val, ShaderBackend defaultValue, bool debugSetting = false);
     VideoSetting(const char * id, const char * section, const char * key, AstcDecodeMode * val, AstcDecodeMode defaultValue, bool debugSetting = false);
     VideoSetting(const char * id, const char * section, const char * key, VSyncMode * val, VSyncMode defaultValue, bool debugSetting = false);
     VideoSetting(const char * id, const char * section, const char * key, NvdecEmulation * val, NvdecEmulation defaultValue, bool debugSetting = false);
@@ -275,7 +268,6 @@ public:
         bool boolValue;
         int32_t intValue;
         RendererBackend rendererBackend;
-        ShaderBackend shaderBackend;
         AstcDecodeMode astcDecodeMode;
         VSyncMode vSyncMode;
         NvdecEmulation nvdecEmulation;
@@ -293,7 +285,6 @@ public:
         bool * boolValue;
         int32_t * intValue;
         RendererBackend * rendererBackend;
-        ShaderBackend * shaderBackend;
         AstcDecodeMode * astcDecodeMode;
         VSyncMode * vSyncMode;
         NvdecEmulation * nvdecEmulation;
@@ -310,7 +301,6 @@ public:
 
 static VideoSetting settings[] = {
     {NXVideoSetting::GraphicsAPI, "video", "renderer_backend", &videoSettings.renderer_backend, DefaultRendererBackend},
-    {NXVideoSetting::ShaderBackend, "video", "shader_backend", &videoSettings.shader_backend, ShaderBackend::Glsl},
     {NXVideoSetting::VulkanDevice, "video", "vulkan_device", &videoSettings.vulkan_device, 0},
     {NXVideoSetting::SystemUseDiskPipelineCache, "video", "use_disk_shader_cache", &videoSettings.global_use_disk_shader_cache, true},
     {NXVideoSetting::RecordShaderRecipes, "video", "record_shader_recipes", &videoSettings.record_shader_recipes, true},
@@ -449,9 +439,6 @@ void LoadStoreSetting(const VideoSetting & videoSetting, const char * setting)
     case SettingType::RendererBackend:
         *videoSetting.value.rendererBackend = (RendererBackend)g_settings->GetInt(setting);
         break;
-    case SettingType::ShaderBackend:
-        *videoSetting.value.shaderBackend = (ShaderBackend)g_settings->GetInt(setting);
-        break;
     case SettingType::AstcDecodeMode:
         *videoSetting.value.astcDecodeMode = (AstcDecodeMode)g_settings->GetInt(setting);
         break;
@@ -559,9 +546,6 @@ void ApplyDefault(const VideoSetting & videoSetting)
     case SettingType::RendererBackend:
         *videoSetting.value.rendererBackend = videoSetting.defaults.rendererBackend;
         break;
-    case SettingType::ShaderBackend:
-        *videoSetting.value.shaderBackend = videoSetting.defaults.shaderBackend;
-        break;
     case SettingType::AstcDecodeMode:
         *videoSetting.value.astcDecodeMode = videoSetting.defaults.astcDecodeMode;
         break;
@@ -627,12 +611,6 @@ void ReadJsonSetting(const VideoSetting & videoSetting, const JsonValue & root)
         if (value.isString())
         {
             *videoSetting.value.rendererBackend = RendererBackendFromString(value.asString());
-        }
-        break;
-    case SettingType::ShaderBackend:
-        if (value.isString())
-        {
-            *videoSetting.value.shaderBackend = ShaderBackendFromString(value.asString());
         }
         break;
     case SettingType::AstcDecodeMode:
@@ -727,10 +705,6 @@ void StoreSetting(const VideoSetting & videoSetting)
         g_settings->SetDefaultInt(videoSetting.identifier, (int32_t)videoSetting.defaults.rendererBackend);
         g_settings->SetInt(videoSetting.identifier, (int32_t)*videoSetting.value.rendererBackend);
         break;
-    case SettingType::ShaderBackend:
-        g_settings->SetDefaultInt(videoSetting.identifier, (int32_t)videoSetting.defaults.shaderBackend);
-        g_settings->SetInt(videoSetting.identifier, (int32_t)*videoSetting.value.shaderBackend);
-        break;
     case SettingType::AstcDecodeMode:
         g_settings->SetDefaultInt(videoSetting.identifier, (int32_t)videoSetting.defaults.astcDecodeMode);
         g_settings->SetInt(videoSetting.identifier, (int32_t)*videoSetting.value.astcDecodeMode);
@@ -801,12 +775,6 @@ void WriteJsonSetting(const VideoSetting & videoSetting, JsonValue & root, bool 
         if (always || *videoSetting.value.rendererBackend != videoSetting.defaults.rendererBackend)
         {
             SetJsonSettingValue(videoSetting, root, RendererBackendToString(*videoSetting.value.rendererBackend));
-        }
-        break;
-    case SettingType::ShaderBackend:
-        if (always || *videoSetting.value.shaderBackend != videoSetting.defaults.shaderBackend)
-        {
-            SetJsonSettingValue(videoSetting, root, ShaderBackendToString(*videoSetting.value.shaderBackend));
         }
         break;
     case SettingType::AstcDecodeMode:
@@ -992,17 +960,6 @@ VideoSetting::VideoSetting(const char * id, const char * section, const char * k
 {
     defaults.rendererBackend = defaultValue;
     value.rendererBackend = val;
-}
-
-VideoSetting::VideoSetting(const char * id, const char * section, const char * key, ShaderBackend * val, ShaderBackend defaultValue, bool debugSetting) :
-    identifier(id),
-    json_section(section),
-    json_key(key),
-    settingType(SettingType::ShaderBackend),
-    debugSetting(debugSetting)
-{
-    defaults.shaderBackend = defaultValue;
-    value.shaderBackend = val;
 }
 
 VideoSetting::VideoSetting(const char * id, const char * section, const char * key, AstcDecodeMode * val, AstcDecodeMode defaultValue, bool debugSetting) :

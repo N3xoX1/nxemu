@@ -11,6 +11,8 @@
 #include <unordered_map>
 #include <utility>
 
+#include <boost/container/small_vector.hpp>
+
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/common_types.h"
@@ -35,6 +37,21 @@ using Maxwell = Tegra::Engines::Maxwell3D;
 inline std::pair<u64, u32> CachingIndex(VAddr address) {
     return std::make_pair<u64, u32>(address >> Core::DEVICE_PAGEBITS,
                                     static_cast<u32>(address & Core::DEVICE_PAGEMASK));
+}
+
+inline void WriteUnmaskedBytes(u8* dst, const u8* src, u16 skip_mask, size_t count) {
+    size_t i = 0;
+    while (i < count) {
+        if ((skip_mask & (1U << i)) != 0) {
+            ++i;
+            continue;
+        }
+        const size_t start = i;
+        while (i < count && (skip_mask & (1U << i)) == 0) {
+            ++i;
+        }
+        std::memcpy(dst + start, src + start, i - start);
+    }
 }
 
 struct SyncValuesStruct {
@@ -74,7 +91,8 @@ public:
         sync_values.reserve(pending_sync.size());
         for (size_t pending_id : pending_sync) {
             GuestQuery& query = slot_queries[pending_id];
-            if (True(query.flags & QueryFlagBits::IsRewritten) ||
+            if (query.IsAsyncRewritten() || query.IsAsyncInvalidated() ||
+                True(query.flags & QueryFlagBits::IsRewritten) ||
                 True(query.flags & QueryFlagBits::IsInvalidated)) {
                 continue;
             }
@@ -174,9 +192,20 @@ struct QueryCacheBase<Traits>::QueryCacheBaseImpl {
     u64 streamer_mask;
     std::mutex flush_guard;
     std::deque<u64> flushes_pending;
+    std::mutex unregister_mutex;
     std::vector<QueryCacheBase<Traits>::QueryLocation> pending_unregister;
-    // Payloads kept behind a readback and not published yet
-    std::atomic<size_t> payloads_behind_readback{};
+    /// Reports UnregisterPending took from pending_unregister, kept to reuse its storage.
+    std::vector<QueryCacheBase<Traits>::QueryLocation> unregistering;
+    // Per-page overflow for queries replaced in cached_queries while still in flight, keyed by
+    // page -> (QueryLocation::raw -> QueryLocation) for O(1) insert/erase and page-scoped scans.
+    std::unordered_map<u64, std::unordered_map<u32, QueryCacheBase<Traits>::QueryLocation>>
+        page_overflow;
+    // Serializes guest RAM writebacks on GPUFencingThread with InvalidateRegion barriers and
+    // conflicting fast_payload publications. Never acquired by CounterReport on the normal hot path.
+    std::mutex writeback_mutex;
+    // Active InvalidateRegion barriers waiting for writeback_mutex (closes concurrent-invalidator
+    // race without taking writeback_mutex on non-query invalidations).
+    std::atomic<u32> pending_invalidate_barriers{};
     // Only the GPU producer reads/writes this flag.
     bool has_unfenced_reports{};
     // Unprotected occlusion results must precede later fast visibility payloads.
@@ -288,31 +317,6 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     query_location.query_id.Assign(static_cast<u32>(new_query_id));
     u8* pointer = impl->device_memory.template GetPointer<u8>(cpu_addr);
     u8* pointer_timestamp = impl->device_memory.template GetPointer<u8>(cpu_addr + 8);
-    std::function<void()> operation([this, streamer, query_base = query, query_location,
-                                     pointer, pointer_timestamp] {
-        if (True(query_base->flags & QueryFlagBits::IsInvalidated)) {
-            impl->pending_unregister.push_back(query_location);
-            return;
-        }
-        if (False(query_base->flags & QueryFlagBits::IsFinalValueSynced)) [[unlikely]] {
-            ASSERT(false);
-            return;
-        }
-        query_base->value += streamer->GetAmendValue();
-        streamer->SetAccumulationValue(query_base->value);
-        const bool with_timestamp = True(query_base->flags & QueryFlagBits::HasTimestamp);
-        if (pointer == nullptr || (with_timestamp && pointer_timestamp == nullptr)) [[unlikely]] {
-            // The guest memory was unmapped before the report, as on exit
-        } else if (with_timestamp) {
-            u64 timestamp = impl->gpu.GetTicks();
-            std::memcpy(pointer_timestamp, &timestamp, sizeof(timestamp));
-            std::memcpy(pointer, &query_base->value, sizeof(query_base->value));
-        } else {
-            u32 value = static_cast<u32>(query_base->value);
-            std::memcpy(pointer, &value, sizeof(value));
-        }
-        impl->pending_unregister.push_back(query_location);
-    });
     // Fast payloads are published even when the report is a fence: waiting for the host GPU
     // here serializes the guest with it. A fence still submits the pending readbacks now, as
     // ordinary fences do, and the slot stays alive until the GPU work submitted with it
@@ -320,10 +324,6 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     // without submitting more work.
     if (fast_payload && !behind_readback) {
         const auto publish = [&] {
-            if (pointer == nullptr || (has_timestamp && pointer_timestamp == nullptr))
-                [[unlikely]] {
-                return;
-            }
             if (has_timestamp) {
                 u64 timestamp = impl->gpu.GetTicks();
                 u64 value = static_cast<u64>(payload);
@@ -333,18 +333,81 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
                 std::memcpy(pointer, &payload, sizeof(payload));
             }
         };
-        if (impl->payloads_behind_readback.load(std::memory_order_acquire) == 0) {
-            publish();
-        } else {
-            // An older payload kept behind a readback must not overwrite this one
-            const auto [cont_addr, base] = CachingIndex(cpu_addr);
-            std::scoped_lock lock(cache_mutex);
-            if (const typename ContentCache::iterator it1 = cached_queries.find(cont_addr); it1 != cached_queries.end()) {
-                if (const typename ContentPage::iterator it = it1->second.find(base); it != it1->second.end()) {
-                    MarkRewritten(it->second, query, cpu_addr);
+        if (pointer != nullptr && (!has_timestamp || pointer_timestamp != nullptr)) [[likely]] {
+            if (!active_async_pages.Any(cpu_addr, report_size)) [[likely]] {
+                publish();
+            } else {
+                // One or more async queries are live on the target page(s): publish the new
+                // payload and mask overlapping older queries in one atomic transaction under
+                // (cache_mutex, writeback_mutex), preserving strict lock order.
+                const u64 addr_begin = cpu_addr;
+                const u64 addr_end = addr_begin + report_size;
+                const u64 first_page =
+                    (addr_begin >= 16 ? (addr_begin - 16) : 0) >> Core::DEVICE_PAGEBITS;
+                const u64 page_end = (addr_end - 1) >> Core::DEVICE_PAGEBITS;
+                std::scoped_lock lock(cache_mutex, impl->writeback_mutex);
+                u8* const current_ptr = impl->device_memory.template GetPointer<u8>(cpu_addr);
+                u8* const current_ts =
+                    has_timestamp ? impl->device_memory.template GetPointer<u8>(cpu_addr + 8)
+                                  : nullptr;
+                if (current_ptr == pointer && (!has_timestamp || current_ts == pointer_timestamp))
+                    [[likely]] {
+                    // Publish first so any observer seeing updated PendingResults sees the new
+                    // bytes already stored in guest RAM.
+                    publish();
+                    const auto mask_if_overlapping = [&](QueryLocation old_loc) {
+                        QueryBase* const old_query = impl->ObtainQuery(old_loc);
+                        if (old_query == nullptr || old_query == query) {
+                            return;
+                        }
+                        const u64 q_begin = old_query->guest_address;
+                        const u64 q_size = old_query->ReportSize();
+                        if (q_begin >= addr_end || addr_begin >= q_begin + q_size) {
+                            return;
+                        }
+                        // The host GPU value sync copies the whole value with no byte mask: skip it
+                        // once any value byte is overwritten. A timestamp-only write keeps it.
+                        if (addr_begin < q_begin + old_query->ValueSize()) {
+                            old_query->MarkAsyncRewritten();
+                        }
+                        old_query->MaskOverlappingBytes(addr_begin, report_size);
+                        pending_results.MaskBytes(q_begin, old_loc.raw, addr_begin, report_size);
+                    };
+                    // Older reports overlapping this one start at most 15 bytes before it. A
+                    // page with many reports is probed at those offsets instead of scanned.
+                    constexpr size_t MaxScannedEntries = 32;
+                    const u64 probe_begin = addr_begin >= 15 ? addr_begin - 15 : 0;
+                    for (u64 page = first_page; page <= page_end; ++page) {
+                        if (const typename ContentCache::iterator it1 = cached_queries.find(page);
+                            it1 != cached_queries.end()) {
+                            const ContentPage& contents = it1->second;
+                            if (contents.size() <= MaxScannedEntries) {
+                                for (const std::pair<const u32, QueryLocation>& entry : contents) {
+                                    mask_if_overlapping(entry.second);
+                                }
+                            } else {
+                                const u64 page_start = page << Core::DEVICE_PAGEBITS;
+                                const u64 begin = (std::max)(probe_begin, page_start);
+                                const u64 end =
+                                    (std::min)(addr_end, page_start + Core::DEVICE_PAGESIZE);
+                                for (u64 probe = begin; probe < end; ++probe) {
+                                    const typename ContentPage::const_iterator it =
+                                        contents.find(static_cast<u32>(probe - page_start));
+                                    if (it != contents.end()) {
+                                        mask_if_overlapping(it->second);
+                                    }
+                                }
+                            }
+                        }
+                        if (const auto oit = impl->page_overflow.find(page);
+                            oit != impl->page_overflow.end()) {
+                            for (const std::pair<const u32, QueryLocation>& entry : oit->second) {
+                                mask_if_overlapping(entry.second);
+                            }
+                        }
+                    }
                 }
             }
-            publish();
         }
         impl->rasterizer.SyncOperation(
             [streamer, new_query_id] { streamer->Free(new_query_id); });
@@ -353,58 +416,131 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
         }
         return;
     }
-    if (behind_readback) {
-        // A later payload to this address may have been published already: semaphores only
-        // move forward.
-        impl->payloads_behind_readback.fetch_add(1, std::memory_order_relaxed);
-        if (order_visibility) {
-            impl->pending_visibility_payloads.fetch_add(1, std::memory_order_relaxed);
-        }
-        operation = [this, op = std::move(operation), query_base = query, query_location,
-                     order_visibility] {
-            {
-                std::scoped_lock lock(cache_mutex);
-                if (True(query_base->flags & QueryFlagBits::IsRewritten)) {
-                    impl->pending_unregister.push_back(query_location);
-                } else {
-                    op();
-                }
-            }
-            impl->payloads_behind_readback.fetch_sub(1, std::memory_order_release);
-            if (order_visibility) {
-                impl->pending_visibility_payloads.fetch_sub(1, std::memory_order_release);
-            }
-        };
-    }
     // An earlier CPU access faults and waits for the write, so the guest signal need not.
-    // Wrapped last: a rewritten held payload skips its write but must still release the page.
     const bool protect = impl->device_memory.ProtectsQueryResults();
-    if (!protect && counter_type == QueryType::ZPassPixelCount64) {
-        impl->pending_unprotected_occlusion_reports.fetch_add(1, std::memory_order_relaxed);
-        operation = [this, op = std::move(operation)] {
-            SCOPE_EXIT {
-                impl->pending_unprotected_occlusion_reports.fetch_sub(1, std::memory_order_release);
-            };
-            op();
-        };
+    const bool track_unprotected_occlusion =
+        !protect && counter_type == QueryType::ZPassPixelCount64;
+    const u64 result_size = has_timestamp ? 16 : 4;
+    if (behind_readback && order_visibility) {
+        impl->pending_visibility_payloads.fetch_add(1, std::memory_order_relaxed);
     }
-    if (protect) {
-        const u64 result_size = has_timestamp ? 16 : 4;
-        {
-            std::scoped_lock lock(cache_mutex);
+    if (track_unprotected_occlusion) {
+        impl->pending_unprotected_occlusion_reports.fetch_add(1, std::memory_order_relaxed);
+    }
+    // Register in cached_queries (and pending_results) before queueing the operation so a
+    // concurrent InvalidateRegion / DeviceMemoryManager::Unmap cannot miss this query.
+    const auto [cont_addr, base] = CachingIndex(cpu_addr);
+    {
+        std::scoped_lock lock(cache_mutex);
+        std::pair<typename ContentCache::iterator, bool> it1 = cached_queries.try_emplace(cont_addr);
+        ContentPage& sub_container = it1.first->second;
+        typename ContentPage::iterator it_current = sub_container.find(base);
+        if (it_current != sub_container.end()) {
+            const QueryLocation old_loc = it_current->second;
+            if (old_loc.raw != query_location.raw) {
+                QueryBase* const old_query = impl->ObtainQuery(old_loc);
+                if (old_query != nullptr && old_query != query &&
+                    old_query->guest_address == cpu_addr) {
+                    // Same start: the new report overwrites at least the first value bytes.
+                    old_query->MarkAsyncRewritten();
+                }
+                impl->page_overflow[cont_addr].emplace(old_loc.raw, old_loc);
+            }
+        }
+        sub_container.insert_or_assign(base, query_location);
+        TrackActiveAsyncPagesLocked(cpu_addr, result_size, 1);
+        if (protect) {
             pending_results.Add(cpu_addr, result_size, query_location.raw, behind_readback);
         }
-        UpdateProtectedResult(cpu_addr, result_size, 1);
-        operation = [this, op = std::move(operation), cpu_addr, result_size, query_location] {
-            op();
-            {
-                // After the write: a CPU read that finds no entry must see the written value
-                std::scoped_lock lock(cache_mutex);
-                pending_results.Completed(cpu_addr, query_location.raw);
-            }
-            UpdateProtectedResult(cpu_addr, result_size, -1);
-        };
     }
+    if (protect) {
+        UpdateProtectedResult(cpu_addr, result_size, 1);
+    }
+    std::function<void()> operation([this, streamer, query_base = query, query_location, cpu_addr,
+                                     pointer, pointer_timestamp, result_size, behind_readback,
+                                     order_visibility, protect, track_unprotected_occlusion] {
+        SCOPE_EXIT {
+            if (behind_readback && order_visibility) {
+                impl->pending_visibility_payloads.fetch_sub(1, std::memory_order_release);
+            }
+            if (track_unprotected_occlusion) {
+                impl->pending_unprotected_occlusion_reports.fetch_sub(1, std::memory_order_release);
+            }
+            if (protect) {
+                {
+                    // After the write: a CPU read that finds no entry must see the written value
+                    std::scoped_lock lock(cache_mutex);
+                    pending_results.Completed(cpu_addr, query_location.raw);
+                }
+                UpdateProtectedResult(cpu_addr, result_size, -1);
+            }
+            // An inline fence signal runs this on the GPU thread, concurrently with
+            // UnregisterPending on the fencing thread.
+            std::scoped_lock unregister_lock(impl->unregister_mutex);
+            impl->pending_unregister.push_back(query_location);
+        };
+        if (query_base->IsAsyncInvalidated() ||
+            True(query_base->flags & QueryFlagBits::IsInvalidated)) {
+            return;
+        }
+        if (!query_base->IsFinalValueSynced()) [[unlikely]] {
+            ASSERT(false);
+            return;
+        }
+        std::scoped_lock wb_lock(impl->writeback_mutex);
+        if (query_base->IsAsyncInvalidated() ||
+            True(query_base->flags & QueryFlagBits::IsInvalidated)) {
+            return;
+        }
+        // Always update streamer counter accumulation even if guest publication is masked out.
+        query_base->value += streamer->GetAmendValue();
+        streamer->SetAccumulationValue(query_base->value);
+        query_base->MarkAsyncPublished();
+        const bool with_timestamp = True(query_base->flags & QueryFlagBits::HasTimestamp);
+        u16 skip_mask = query_base->SkipByteMask();
+        const u16 full_mask = query_base->FullByteMask();
+        if ((skip_mask & full_mask) == full_mask) {
+            return;
+        }
+        // Validate each half's physical mapping independently (supports cross-page 16B reports).
+        u8* const current_ptr = impl->device_memory.template GetPointer<u8>(cpu_addr);
+        if (pointer == nullptr || current_ptr != pointer) [[unlikely]] {
+            skip_mask = static_cast<u16>(skip_mask | (with_timestamp ? 0x00FFU : 0x000FU));
+        }
+        if (with_timestamp) {
+            u8* const current_ts = impl->device_memory.template GetPointer<u8>(cpu_addr + 8);
+            if (pointer_timestamp == nullptr || current_ts != pointer_timestamp) [[unlikely]] {
+                skip_mask = static_cast<u16>(skip_mask | 0xFF00U);
+            }
+        }
+        if ((skip_mask & full_mask) == full_mask) [[unlikely]] {
+            return;
+        }
+        if (skip_mask == 0) [[likely]] {
+            if (with_timestamp) {
+                u64 timestamp = impl->gpu.GetTicks();
+                std::memcpy(pointer_timestamp, &timestamp, sizeof(timestamp));
+                std::memcpy(pointer, &query_base->value, sizeof(query_base->value));
+            } else {
+                u32 value = static_cast<u32>(query_base->value);
+                std::memcpy(pointer, &value, sizeof(value));
+            }
+        } else if (with_timestamp) {
+            if ((skip_mask & 0xFF00U) != 0xFF00U) {
+                u64 timestamp = impl->gpu.GetTicks();
+                WriteUnmaskedBytes(pointer_timestamp, reinterpret_cast<const u8*>(&timestamp),
+                                   static_cast<u16>(skip_mask >> 8), sizeof(timestamp));
+            }
+            if ((skip_mask & 0x00FFU) != 0x00FFU) {
+                WriteUnmaskedBytes(pointer, reinterpret_cast<const u8*>(&query_base->value),
+                                   static_cast<u16>(skip_mask & 0x00FFU), sizeof(query_base->value));
+            }
+        } else {
+            u32 value = static_cast<u32>(query_base->value);
+            WriteUnmaskedBytes(pointer, reinterpret_cast<const u8*>(&value),
+                               static_cast<u16>(skip_mask & 0x000FU), sizeof(value));
+        }
+    });
     if (is_fence && !protect) {
         impl->rasterizer.SignalFence(std::move(operation));
     } else {
@@ -416,19 +552,6 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
         if (is_fence || behind_readback) {
             impl->rasterizer.SignalReference();
         }
-    }
-    auto [cont_addr, base] = CachingIndex(cpu_addr);
-    {
-        std::scoped_lock lock(cache_mutex);
-        std::pair<typename ContentCache::iterator, bool> it1 = cached_queries.try_emplace(cont_addr);
-        ContentPage& sub_container = it1.first->second;
-        typename ContentPage::iterator it_current = sub_container.find(base);
-        if (it_current == sub_container.end()) {
-            sub_container.insert_or_assign(base, query_location);
-            return;
-        }
-        MarkRewritten(it_current->second, query, cpu_addr);
-        sub_container.insert_or_assign(base, query_location);
     }
 }
 
@@ -466,16 +589,29 @@ void QueryCacheBase<Traits>::ReleaseIdleResultPages() {
 }
 
 template <typename Traits>
-void QueryCacheBase<Traits>::MarkRewritten(QueryLocation old_location, const QueryBase* new_query,
-                                           DAddr address) {
-    QueryBase* const old_query = impl->ObtainQuery(old_location);
-    // A cache entry can outlive its query: the slot may now hold the new query, or another
-    // query at a different address
-    if (old_query == nullptr || old_query == new_query || old_query->guest_address != address) {
-        return;
+void QueryCacheBase<Traits>::TrackActiveAsyncPagesLocked(VAddr addr, u64 size, s32 delta) {
+    using PageBits = decltype(active_async_pages);
+    const VAddr end = Common::AlignUp(addr + size, PageBits::PAGE_SIZE);
+    for (VAddr page = Common::AlignDown(addr, PageBits::PAGE_SIZE); page < end;
+         page += PageBits::PAGE_SIZE) {
+        if (delta > 0) {
+            if (active_async_page_counts[page]++ == 0) {
+                active_async_pages.Set(page, PageBits::PAGE_SIZE);
+            }
+            continue;
+        }
+        const std::unordered_map<u64, u32>::iterator it = active_async_page_counts.find(page);
+        ASSERT(it != active_async_page_counts.end());
+        if (--it->second == 0) {
+            active_async_pages.Clear(page, PageBits::PAGE_SIZE);
+            // Retain recurring query page entries up to a bounded cap to avoid per-frame
+            // hash-node allocation churn on 0->1 transitions.
+            constexpr size_t MaxRetainedZeroPages = 1024;
+            if (active_async_page_counts.size() > MaxRetainedZeroPages) {
+                active_async_page_counts.erase(it);
+            }
+        }
     }
-    old_query->flags |= QueryFlagBits::IsRewritten;
-    pending_results.Replaced(address, old_location.raw);
 }
 
 template <typename Traits>
@@ -517,8 +653,15 @@ void QueryCacheBase<Traits>::UpdateProtectedResult(VAddr addr, u64 size, s32 del
 
 template <typename Traits>
 void QueryCacheBase<Traits>::UnregisterPending() {
+    {
+        std::scoped_lock unregister_lock(impl->unregister_mutex);
+        if (impl->pending_unregister.empty()) {
+            return;
+        }
+        impl->unregistering.swap(impl->pending_unregister);
+    }
     std::scoped_lock lock(cache_mutex);
-    for (QueryLocation loc : impl->pending_unregister) {
+    for (QueryLocation loc : impl->unregistering) {
         const auto [streamer_id, query_id] = loc.unpack();
         StreamerInterface* streamer = impl->streamers[streamer_id];
         if (!streamer) [[unlikely]] {
@@ -535,9 +678,17 @@ void QueryCacheBase<Traits>::UnregisterPending() {
                 }
             }
         }
+        if (const auto oit = impl->page_overflow.find(cont_addr);
+            oit != impl->page_overflow.end()) {
+            oit->second.erase(loc.raw);
+            if (oit->second.empty()) {
+                impl->page_overflow.erase(oit);
+            }
+        }
+        TrackActiveAsyncPagesLocked(query->guest_address, query->ReportSize(), -1);
         streamer->Free(query_id);
     }
-    impl->pending_unregister.clear();
+    impl->unregistering.clear();
 }
 
 template <typename Traits>
@@ -561,7 +712,8 @@ void QueryCacheBase<Traits>::HostSyncedResults(VAddr addr, size_t size,
         if (query->guest_address >= addr + size || query->guest_address + sizeof(u32) <= addr) {
             return;
         }
-        if (False(query->flags & QueryFlagBits::IsHostSynced) || True(query->flags & skipped)) {
+        if (False(query->flags & QueryFlagBits::IsHostSynced) || query->IsAsyncRewritten() ||
+            query->IsAsyncInvalidated() || True(query->flags & skipped)) {
             return;
         }
         // The host sync copies the 64-bit value
@@ -767,7 +919,263 @@ void QueryCacheBase<Traits>::PopAsyncFlushes() {
     }
 }
 
-// Invalidation
+// Invalidation & Cache Iteration
+
+template <typename Traits>
+template <bool remove_from_cache, typename Func>
+void QueryCacheBase<Traits>::IterateCache(VAddr addr, std::size_t size, Func&& func) {
+    if (size == 0) {
+        return;
+    }
+    static constexpr bool RETURNS_BOOL =
+        std::is_same_v<std::invoke_result_t<Func, QueryLocation>, bool>;
+    const u64 addr_begin = addr;
+    const u64 addr_end = addr_begin + size;
+    const u64 first_page =
+        (addr_begin >= 16 ? (addr_begin - 16) : 0) >> Core::DEVICE_PAGEBITS;
+    const u64 page_end = (addr_end - 1) >> Core::DEVICE_PAGEBITS;
+    std::scoped_lock lock(cache_mutex);
+    for (u64 page = first_page; page <= page_end; ++page) {
+        if (const typename ContentCache::iterator it = cached_queries.find(page);
+            it != cached_queries.end()) {
+            const u64 page_start = page << Core::DEVICE_PAGEBITS;
+            ContentPage& contents = it->second;
+            for (typename ContentPage::iterator qit = contents.begin(); qit != contents.end();) {
+                const u64 cache_begin = page_start + qit->first;
+                if (cache_begin >= addr_end || cache_begin + 16 <= addr_begin) {
+                    ++qit;
+                    continue;
+                }
+                QueryBase* const query_base = impl->ObtainQuery(qit->second);
+                const u64 query_size = query_base != nullptr ? query_base->ReportSize() : 4ULL;
+                if (cache_begin + query_size <= addr_begin) {
+                    ++qit;
+                    continue;
+                }
+                const QueryLocation loc = qit->second;
+                if constexpr (remove_from_cache) {
+                    qit = contents.erase(qit);
+                } else {
+                    ++qit;
+                }
+                if constexpr (RETURNS_BOOL) {
+                    if (func(loc)) {
+                        return;
+                    }
+                } else {
+                    func(loc);
+                }
+            }
+        }
+        if (const auto oit = impl->page_overflow.find(page); oit != impl->page_overflow.end()) {
+            auto& overflow = oit->second;
+            for (auto qit = overflow.begin(); qit != overflow.end();) {
+                const QueryLocation loc = qit->second;
+                QueryBase* const query_base = impl->ObtainQuery(loc);
+                if (query_base == nullptr) {
+                    qit = overflow.erase(qit);
+                    continue;
+                }
+                const u64 q_begin = query_base->guest_address;
+                const u64 q_size = query_base->ReportSize();
+                if (q_begin >= addr_end || addr_begin >= q_begin + q_size) {
+                    ++qit;
+                    continue;
+                }
+                if constexpr (remove_from_cache) {
+                    qit = overflow.erase(qit);
+                } else {
+                    ++qit;
+                }
+                if constexpr (RETURNS_BOOL) {
+                    if (func(loc)) {
+                        if (overflow.empty()) {
+                            impl->page_overflow.erase(oit);
+                        }
+                        return;
+                    }
+                } else {
+                    func(loc);
+                }
+            }
+            if (overflow.empty()) {
+                impl->page_overflow.erase(oit);
+            }
+        }
+    }
+}
+
+template <typename Traits>
+bool QueryCacheBase<Traits>::TryWriteResults(VAddr addr, std::size_t size) {
+    if (size == 0) {
+        return true;
+    }
+    // Collect active overlapping reports under cache_mutex. If two live reports overlap each
+    // other, fall back to ordered fence retirement (RequestGuestHostSync) so an older report
+    // in page_overflow can never semi-flush over a newer one.
+    struct PendingEntry {
+        QueryLocation loc;
+        u64 begin;
+        u64 end;
+    };
+    boost::container::small_vector<PendingEntry, 4> entries;
+    const u64 addr_begin = addr;
+    const u64 addr_end = addr_begin + size;
+    const u64 first_page =
+        (addr_begin >= 16 ? (addr_begin - 16) : 0) >> Core::DEVICE_PAGEBITS;
+    const u64 page_end = (addr_end - 1) >> Core::DEVICE_PAGEBITS;
+    std::scoped_lock lock(cache_mutex);
+    const auto consider = [&](QueryLocation loc) {
+        QueryBase* const query_base = impl->ObtainQuery(loc);
+        if (query_base == nullptr || query_base->IsAsyncInvalidated() ||
+            query_base->IsAsyncPublished() || query_base->IsFullyMasked() ||
+            True(query_base->flags & QueryFlagBits::IsInvalidated)) {
+            return;
+        }
+        const u64 q_begin = query_base->guest_address;
+        const u64 q_end = q_begin + query_base->ReportSize();
+        if (q_begin >= addr_end || addr_begin >= q_end) {
+            return;
+        }
+        entries.push_back(PendingEntry{loc, q_begin, q_end});
+    };
+    for (u64 page = first_page; page <= page_end; ++page) {
+        if (const typename ContentCache::iterator it = cached_queries.find(page);
+            it != cached_queries.end()) {
+            const u64 page_start = page << Core::DEVICE_PAGEBITS;
+            for (const std::pair<const u32, QueryLocation>& entry : it->second) {
+                const u64 cache_begin = page_start + entry.first;
+                if (cache_begin >= addr_end || cache_begin + 16 <= addr_begin) {
+                    continue;
+                }
+                consider(entry.second);
+            }
+        }
+        if (const auto oit = impl->page_overflow.find(page); oit != impl->page_overflow.end()) {
+            for (const std::pair<const u32, QueryLocation>& entry : oit->second) {
+                consider(entry.second);
+            }
+        }
+    }
+    if (entries.size() > 1) {
+        for (size_t i = 0; i < entries.size(); ++i) {
+            for (size_t j = i + 1; j < entries.size(); ++j) {
+                if (entries[i].begin < entries[j].end && entries[j].begin < entries[i].end) {
+                    return false;
+                }
+            }
+        }
+    }
+    bool awaits_gpu = false;
+    for (const PendingEntry& entry : entries) {
+        awaits_gpu |= SemiFlushQueryDirty(entry.loc);
+    }
+    return !awaits_gpu;
+}
+
+template <typename Traits>
+bool QueryCacheBase<Traits>::IsRegionGpuModified(VAddr addr, size_t size) {
+    bool result = false;
+    IterateCache<false>(addr, size, [this, &result](QueryLocation location) {
+        result |= IsQueryDirty(location);
+        return result;
+    });
+    return result;
+}
+
+template <typename Traits>
+void QueryCacheBase<Traits>::InvalidateRegion(VAddr addr, std::size_t size) {
+    // Every report stays tracked here until its writeback is done and it is unregistered.
+    if (size == 0 || !active_async_pages.Any(addr, size)) [[likely]] {
+        return;
+    }
+    bool invalidated_any = false;
+    const u64 addr_begin = addr;
+    const u64 addr_end = addr_begin + size;
+    // Include the previous page when addr_begin lies in its first 12 bytes, so a 16-byte
+    // timestamp report crossing the page boundary is still covered.
+    const u64 first_page =
+        (addr_begin >= 16 ? (addr_begin - 16) : 0) >> Core::DEVICE_PAGEBITS;
+    const u64 page_end = (addr_end - 1) >> Core::DEVICE_PAGEBITS;
+    {
+        std::scoped_lock lock(cache_mutex);
+        const auto apply_invalidation = [&](QueryLocation loc) -> bool {
+            QueryBase* const query_base = impl->ObtainQuery(loc);
+            if (query_base == nullptr) {
+                return true;
+            }
+            const u64 q_begin = query_base->guest_address;
+            const u64 q_size = query_base->ReportSize();
+            if (q_begin >= addr_end || addr_begin >= q_begin + q_size) {
+                return false;
+            }
+            invalidated_any = true;
+            const bool full_cover = addr_begin <= q_begin && addr_end >= q_begin + q_size;
+            if (full_cover) {
+                InvalidateQuery(loc);
+                return true;
+            }
+            // Partial write (e.g. overwriting only a 16-byte report's timestamp): mask just
+            // the overwritten bytes and preserve unaffected value bytes.
+            if (addr_begin < q_begin + query_base->ValueSize()) {
+                query_base->MarkAsyncRewritten();
+            }
+            if (query_base->MaskOverlappingBytes(addr_begin, size)) {
+                InvalidateQuery(loc);
+                return true;
+            }
+            pending_results.MaskBytes(q_begin, loc.raw, addr_begin, size);
+            return false;
+        };
+        for (u64 page = first_page; page <= page_end; ++page) {
+            if (const typename ContentCache::iterator it = cached_queries.find(page);
+                it != cached_queries.end()) {
+                const u64 page_start = page << Core::DEVICE_PAGEBITS;
+                ContentPage& contents = it->second;
+                for (typename ContentPage::iterator qit = contents.begin();
+                     qit != contents.end();) {
+                    const u64 cache_begin = page_start + qit->first;
+                    if (cache_begin >= addr_end || cache_begin + 16 <= addr_begin) {
+                        ++qit;
+                        continue;
+                    }
+                    if (apply_invalidation(qit->second)) {
+                        qit = contents.erase(qit);
+                    } else {
+                        ++qit;
+                    }
+                }
+            }
+            if (const auto oit = impl->page_overflow.find(page);
+                oit != impl->page_overflow.end()) {
+                auto& overflow = oit->second;
+                for (auto qit = overflow.begin(); qit != overflow.end();) {
+                    if (apply_invalidation(qit->second)) {
+                        qit = overflow.erase(qit);
+                    } else {
+                        ++qit;
+                    }
+                }
+                if (overflow.empty()) {
+                    impl->page_overflow.erase(oit);
+                }
+            }
+        }
+        if (invalidated_any) {
+            // Publish barrier presence before releasing cache_mutex so any concurrent invalidator
+            // on the same region also waits for the in-flight writeback to drain.
+            impl->pending_invalidate_barriers.fetch_add(1, std::memory_order_acq_rel);
+        }
+    }
+    if (invalidated_any) {
+        {
+            std::scoped_lock wb_lock(impl->writeback_mutex);
+        }
+        impl->pending_invalidate_barriers.fetch_sub(1, std::memory_order_release);
+    } else if (impl->pending_invalidate_barriers.load(std::memory_order_acquire) != 0) {
+        std::scoped_lock wb_lock(impl->writeback_mutex);
+    }
+}
 
 template <typename Traits>
 void QueryCacheBase<Traits>::InvalidateQuery(QueryCacheBase<Traits>::QueryLocation location) {
@@ -775,8 +1183,8 @@ void QueryCacheBase<Traits>::InvalidateQuery(QueryCacheBase<Traits>::QueryLocati
     if (!query_base) {
         return;
     }
-    query_base->flags |= QueryFlagBits::IsInvalidated;
-    pending_results.Replaced(query_base->guest_address, location.raw);
+    query_base->MarkAsyncInvalidated();
+    pending_results.Cancel(query_base->guest_address, location.raw);
 }
 
 template <typename Traits>
@@ -785,8 +1193,10 @@ bool QueryCacheBase<Traits>::IsQueryDirty(QueryCacheBase<Traits>::QueryLocation 
     if (!query_base) {
         return false;
     }
+    // A report whose bytes were all overwritten by newer ones writes nothing back.
     return True(query_base->flags & QueryFlagBits::IsHostManaged) &&
-           False(query_base->flags & QueryFlagBits::IsGuestSynced);
+           False(query_base->flags & QueryFlagBits::IsGuestSynced) &&
+           !query_base->IsAsyncInvalidated() && !query_base->IsFullyMasked();
 }
 
 template <typename Traits>
@@ -795,15 +1205,39 @@ bool QueryCacheBase<Traits>::SemiFlushQueryDirty(QueryCacheBase<Traits>::QueryLo
     if (!query_base) {
         return false;
     }
-    if (True(query_base->flags & QueryFlagBits::IsFinalValueSynced) &&
+    std::scoped_lock wb_lock(impl->writeback_mutex);
+    if (query_base->IsAsyncInvalidated() || query_base->IsAsyncPublished() ||
+        query_base->IsFullyMasked() || True(query_base->flags & QueryFlagBits::IsInvalidated)) {
+        return false;
+    }
+    if (query_base->IsFinalValueSynced() &&
         False(query_base->flags & QueryFlagBits::IsGuestSynced)) {
+        const u16 skip_mask = query_base->SkipByteMask();
+        const bool with_timestamp = True(query_base->flags & QueryFlagBits::HasTimestamp);
+        const u16 value_mask = with_timestamp ? 0x00FFU : 0x000FU;
+        if ((skip_mask & value_mask) == value_mask) {
+            return false;
+        }
         u8* ptr = impl->device_memory.template GetPointer<u8>(query_base->guest_address);
-        if (True(query_base->flags & QueryFlagBits::HasTimestamp)) {
-            std::memcpy(ptr, &query_base->value, sizeof(query_base->value));
+        if (ptr == nullptr) [[unlikely]] {
+            return false;
+        }
+        if (with_timestamp) {
+            if ((skip_mask & 0x00FFU) == 0) [[likely]] {
+                std::memcpy(ptr, &query_base->value, sizeof(query_base->value));
+            } else {
+                WriteUnmaskedBytes(ptr, reinterpret_cast<const u8*>(&query_base->value),
+                                   static_cast<u16>(skip_mask & 0x00FFU), sizeof(query_base->value));
+            }
             return false;
         }
         u32 value_l = static_cast<u32>(query_base->value);
-        std::memcpy(ptr, &value_l, sizeof(value_l));
+        if ((skip_mask & 0x000FU) == 0) [[likely]] {
+            std::memcpy(ptr, &value_l, sizeof(value_l));
+        } else {
+            WriteUnmaskedBytes(ptr, reinterpret_cast<const u8*>(&value_l),
+                               static_cast<u16>(skip_mask & 0x000FU), sizeof(value_l));
+        }
         return false;
     }
     return True(query_base->flags & QueryFlagBits::IsHostManaged) &&

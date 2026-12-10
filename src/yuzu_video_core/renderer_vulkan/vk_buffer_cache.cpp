@@ -130,13 +130,15 @@ Buffer::Buffer(BufferCacheRuntime& runtime, DAddr cpu_addr_, u64 size_bytes_)
     }
 }
 
-VkBufferView Buffer::View(u32 offset, u32 size, VideoCore::Surface::PixelFormat format) {
-    const BufferView* view{FindOrCreateView(offset, size, format)};
+VkBufferView Buffer::View(u32 offset, u32 size, VideoCore::Surface::PixelFormat format,
+                          const Scheduler& scheduler) {
+    const BufferView* view{FindOrCreateView(offset, size, format, scheduler)};
     return view ? *view->handle : VK_NULL_HANDLE;
 }
 
-VkBufferView Buffer::SizeView(u32 offset, u32 size, VideoCore::Surface::PixelFormat format) {
-    const BufferView* view{FindOrCreateView(offset, size, format)};
+VkBufferView Buffer::SizeView(u32 offset, u32 size, VideoCore::Surface::PixelFormat format,
+                              const Scheduler& scheduler) {
+    const BufferView* view{FindOrCreateView(offset, size, format, scheduler)};
     if (!view) {
         return VK_NULL_HANDLE;
     }
@@ -144,7 +146,8 @@ VkBufferView Buffer::SizeView(u32 offset, u32 size, VideoCore::Surface::PixelFor
 }
 
 const Buffer::BufferView* Buffer::FindOrCreateView(u32 offset, u32 size,
-                                                   VideoCore::Surface::PixelFormat format) {
+                                                   VideoCore::Surface::PixelFormat format,
+                                                   const Scheduler& scheduler) {
     if (!device) {
         // Null buffer supported, return a null descriptor
         return nullptr;
@@ -156,8 +159,21 @@ const Buffer::BufferView* Buffer::FindOrCreateView(u32 offset, u32 size,
     const std::vector<BufferView>::iterator it{std::ranges::find_if(views, [offset, size, format](const BufferView& view) {
         return offset == view.offset && size == view.size && format == view.format;
     })};
+    // The view is bound now and its descriptor is recorded in this tick
+    const u64 tick{scheduler.CurrentTick()};
     if (it != views.end()) {
+        it->last_use = tick;
         return &*it;
+    }
+    if (views.size() >= view_sweep_size) {
+        // A flush may come between the bind and the recorded descriptor update: keep a view
+        // until the tick after its last use is done as well
+        static constexpr u64 SAFETY_TICKS = 2;
+        std::erase_if(views, [&](const BufferView& view) {
+            return scheduler.IsFree(view.last_use + SAFETY_TICKS);
+        });
+        // Views still in use stay: grow the limit so a busy buffer is not swept every bind
+        view_sweep_size = (std::max)(MIN_VIEW_SWEEP, views.size() * 2);
     }
     MoltenVK::TexelBufferRange range{offset, size, size, true};
     if (device->NeedsTexelBufferPad() && !is_null) {
@@ -189,6 +205,7 @@ const Buffer::BufferView* Buffer::FindOrCreateView(u32 offset, u32 size,
         // Both views are the same unless the range was moved back to an aligned offset
         .size_handle = range.size_view_size != range.size ? create_view(range.size_view_size)
                                                           : vk::BufferView{},
+        .last_use = tick,
     });
     return &views.back();
 }
