@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2023 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <cstring>
 
 #include "yuzu_audio_core/opus/decoder.h"
@@ -33,7 +34,13 @@ OpusDecoder::~OpusDecoder() {
 Result OpusDecoder::Initialize(const OpusParametersEx& params,
                                Kernel::KTransferMemory* transfer_memory, u64 transfer_memory_size) {
     auto frame_size{params.use_large_frame_size ? 5760 : 1920};
-    shared_buffer_size = transfer_memory_size;
+    // The guest buffer can be smaller than the decoder state (GetWorkBufferSizeExEx leaves it
+    // out), so the host buffer holds the decode object, the input and the output frame.
+    const u64 required_size{
+        hardware_opus.GetWorkBufferSize(params.channel_count) +
+        Common::AlignUp((frame_size * params.channel_count) / (48'000 / params.sample_rate), 64) +
+        0x600};
+    shared_buffer_size = (std::max)(transfer_memory_size, required_size);
     shared_buffer = std::make_unique<u8[]>(shared_buffer_size);
     shared_memory_mapped = true;
 

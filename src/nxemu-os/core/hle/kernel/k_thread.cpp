@@ -441,14 +441,18 @@ void KThread::FinishTermination() {
         }
     }
 
-    // Acquire the scheduler lock.
-    KScopedSchedulerLock sl{m_kernel};
+    {
+        // Acquire the scheduler lock.
+        KScopedSchedulerLock sl{m_kernel};
 
-    // Signal.
-    m_signaled = true;
-    KSynchronizationObject::NotifyAvailable();
+        // Signal.
+        m_signaled = true;
+        KSynchronizationObject::NotifyAvailable();
+    }
 
-    // Close the thread.
+    // Close the thread after releasing the scheduler lock. If this is the last reference,
+    // Finalize takes the owner process's list lock, and a KLightLock cannot make the calling
+    // thread wait while the scheduler lock is still held.
     this->Close();
 }
 

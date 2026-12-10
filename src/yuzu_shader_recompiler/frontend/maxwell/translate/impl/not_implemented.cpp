@@ -132,10 +132,6 @@ void TranslatorVisitor::IMUL_imm(u64) {
     ThrowNotImplemented(Opcode::IMUL_imm);
 }
 
-void TranslatorVisitor::IMUL32I(u64) {
-    ThrowNotImplemented(Opcode::IMUL32I);
-}
-
 void TranslatorVisitor::JCAL(u64) {
     ThrowNotImplemented(Opcode::JCAL);
 }
@@ -182,22 +178,6 @@ void TranslatorVisitor::PLONGJMP(u64) {
 
 void TranslatorVisitor::PRET(u64) {
     ThrowNotImplemented(Opcode::PRET);
-}
-
-void TranslatorVisitor::PRMT_reg(u64) {
-    ThrowNotImplemented(Opcode::PRMT_reg);
-}
-
-void TranslatorVisitor::PRMT_rc(u64) {
-    ThrowNotImplemented(Opcode::PRMT_rc);
-}
-
-void TranslatorVisitor::PRMT_cr(u64) {
-    ThrowNotImplemented(Opcode::PRMT_cr);
-}
-
-void TranslatorVisitor::PRMT_imm(u64) {
-    ThrowNotImplemented(Opcode::PRMT_imm);
 }
 
 void TranslatorVisitor::R2B(u64) {
