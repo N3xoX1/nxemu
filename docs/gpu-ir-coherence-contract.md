@@ -745,3 +745,38 @@ before it can be on in release builds; step 3 replaces work, it does not add any
 Next: step 3, a Vulkan consumer of the blocks. It will cache the render pass and framebuffer
 per targets id, the viewport state per viewports id, and the vertex buffer bindings per
 vertex-buffers id.
+
+## 15. Step 3, first part: the backend reads the blocks
+
+Step 3 cuts the backend from the Maxwell registers, one kind at a time. With
+`NXEMU_GPU_IR_USE=1` (on top of `NXEMU_GPU_IR=1` or `verify`, in an `NxGpuIr` build) a direct
+draw takes this state from its blocks:
+
+| Kind | Consumer | From the block |
+|---|---|---|
+| Viewports | `RasterizerVulkan::UpdateViewportsState`, `UpdateScissorsState` | viewport transforms, scissors, origin, depth mode, render area |
+| Vertex buffers | `BufferCache::UpdateVertexBuffer` | address, limit, stride of each stream |
+| Targets | `TextureCache::FindColorBuffer`, `FindDepthBuffer`, `UpdateRenderTargets` | color targets by slot, output map, depth target and its sample count, render area |
+
+`MaxwellFrontend::TakeDraw` hands the rasterizer the blocks of the draw `OnDirectDraw` just
+described; the rasterizer gives each cache a pointer for the length of `Draw`. Clears, compute,
+indirect and legacy draws still read the registers. Both paths stay: the old one is the
+fallback and the reference until the switch.
+
+In verify mode each consumer also computes its state the old way and counts differences
+("backend state differing from the old path" in the report). Blocks gained what the consumers
+needed: the render area in the viewports block; the stride of disabled streams; colors by guest
+slot with the output map, texel widths with a separate pitch, the 3D flag, and the depth sample
+count of target independent rasterization (`anti_alias_raster`, `tir_mode` are now targets
+state).
+
+Results, 5 corpus captures: 0 block differences, 0 backend differences, images match the
+reference (totk-field-night known noise only).
+
+This part moves where the state comes from; it does not yet remove work, so no FPS gain is
+expected. Dirty flags still decide when the caches look again. The next part replaces those
+flags with block ids for the draw path: a draw whose targets, viewports or vertex buffers id
+did not change skips the lookup, then the register reads of the old path are removed once
+`USE` becomes the default.
+
+Programs are not moved yet: the pipeline key still hashes registers beyond the program block.
