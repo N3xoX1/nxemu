@@ -5,9 +5,9 @@
 
 #include "yuzu_common/common_types.h"
 #include "core/hle/result.h"
-#include "yuzu_hid_core/frontend/emulated_console.h"
 #include "yuzu_hid_core/hid_types.h"
 #include "yuzu_hid_core/resources/touch_screen/touch_types.h"
+#include <nxemu-module-spec/input.h>
 
 namespace Core::HID {
 class HIDCore;
@@ -38,10 +38,10 @@ public:
 private:
     bool is_running{};
     TouchScreenState touch_status{};
-    Core::HID::TouchFingerState fingers{};
+    std::array<Core::HID::TouchFinger, MaxFingers> fingers{};
     Core::HID::TouchScreenModeForNx touch_mode{};
 
-    Core::HID::EmulatedConsole* console = nullptr;
+    IInput& input;
 };
 
 } // namespace Service::HID

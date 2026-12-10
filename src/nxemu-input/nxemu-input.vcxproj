@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{38204e1f-b32a-44ee-92af-79ecdae9b1ac}</ProjectGuid>
+    <RootNamespace>nxemuinput</RootNamespace>
+  </PropertyGroup>
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(SolutionDir)property_sheets\platform.$(Configuration).props" />
+  </ImportGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <TargetName>nxemu-input</TargetName>
+    <TargetName Condition="'$(Configuration)'=='Debug'">nxemu-input_d</TargetName>
+    <OutDir>$(SolutionDir)modules\$(Platform)\input\</OutDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(SolutionDir)external\boost;$(SolutionDir)external\fmt\include;$(SolutionDir)external\sdl\include;$(SolutionDir)external\libusb\libusb;$(SolutionDir)external;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <UseStandardPreprocessor>true</UseStandardPreprocessor>
+      <PreprocessorDefinitions>NOMINMAX;BOOST_ALL_NO_LIB;HAVE_SDL;HAVE_LIBUSB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <PreBuildEvent>
+      <Command>"$(SolutionDir)src\script\update_version.cmd" "$(Configuration)" "$(Platform)" "$(SolutionDir)src\nxemu-input\version.h.in" "$(SolutionDir)src\nxemu-input\version.h"</Command>
+    </PreBuildEvent>
+    <Link>
+      <AdditionalDependencies>ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <None Include="version.h.in" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="input_console.cpp" />
+    <ClCompile Include="input_controller.cpp" />
+    <ClCompile Include="input_converter.cpp" />
+    <ClCompile Include="input_devices.cpp" />
+    <ClCompile Include="input_manager.cpp" />
+    <ClCompile Include="input_settings.cpp" />
+    <ClCompile Include="motion_input.cpp" />
+    <ClCompile Include="nxemu-input.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="input_console.h" />
+    <ClInclude Include="input_controller.h" />
+    <ClInclude Include="input_converter.h" />
+    <ClInclude Include="input_devices.h" />
+    <ClInclude Include="input_manager.h" />
+    <ClInclude Include="input_settings.h" />
+    <ClInclude Include="input_settings_identifiers.h" />
+    <ClInclude Include="motion_input.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\external\fmt.vcxproj">
+      <Project>{d58bdfc6-1f1e-4c55-9296-1c2411b0fda7}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\common\common.vcxproj">
+      <Project>{ec81be93-8316-4db6-8a26-b13fb5b13848}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\yuzu_common\yuzu_common.vcxproj">
+      <Project>{250224f2-2e89-410e-8bdb-875959daba2c}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\yuzu_input_common\yuzu_input_common.vcxproj">
+      <Project>{d45cccc7-a1e9-47b5-b9fa-0b599dc8b962}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

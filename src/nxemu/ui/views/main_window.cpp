@@ -536,7 +536,7 @@ void MainWindow::HandleEvent(const SDL_Event & event)
         }
     }
     // While the keyboard is shown it takes the keys and passes them on to the emulated controller itself.
-    if (!DialogOpen() && m_softwareKeyboard->HandleEvent(event, m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules().OperatingSystem() : nullptr))
+    if (!DialogOpen() && m_softwareKeyboard->HandleEvent(event, m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules() : nullptr))
     {
         return;
     }
@@ -608,7 +608,7 @@ void MainWindow::Update()
         m_detailsReload = false;
         RequestSelectedDetails();
     }
-    m_softwareKeyboard->Update(m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules().OperatingSystem() : nullptr);
+    m_softwareKeyboard->Update(m_session.IsValid() && m_session.IsRunning() ? &m_session.Modules() : nullptr);
     m_aboutDialog->Update();
     m_firmwareDialog->Update();
     m_shaderImportDialog->Update();

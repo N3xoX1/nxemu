@@ -57,10 +57,10 @@ public:
     void InlineTextChanged(const InlineTextHostParameters * text_parameters) const override;
     void ExitKeyboard() const override;
 
-    void Update(IOperatingSystem * os);
+    void Update(ISystemModules * modules);
     // Takes the keyboard and text events while the keyboard is shown. Keys reach the emulated controller as
     // well: one mapped to a controller button works the keyboard through it, as on the console, instead of typing.
-    bool HandleEvent(const SDL_Event & event, IOperatingSystem * os);
+    bool HandleEvent(const SDL_Event & event, ISystemModules * modules);
     bool Visible() const { return m_visible; }
     // The emulated system is going away: forget its keyboard without answering it.
     void Abandon();

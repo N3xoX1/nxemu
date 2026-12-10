@@ -6,16 +6,12 @@
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/memory.h"
-#include "yuzu_hid_core/frontend/emulated_console.h"
-#include "yuzu_hid_core/frontend/emulated_devices.h"
 #include "yuzu_hid_core/hid_core.h"
 #include "yuzu_hid_core/resources/six_axis/seven_six_axis.h"
 
 namespace Service::HID {
 SevenSixAxis::SevenSixAxis(Core::System& system_)
-    : ControllerBase{system_.HIDCore()}, system{system_} {
-    console = hid_core.GetEmulatedConsole();
-}
+    : ControllerBase{system_.HIDCore()}, system{system_} {}
 
 SevenSixAxis::~SevenSixAxis() = default;
 
@@ -32,7 +28,9 @@ void SevenSixAxis::OnUpdate(const Core::Timing::CoreTiming& core_timing) {
     const auto& last_entry = seven_sixaxis_lifo.ReadCurrentEntry().state;
     next_seven_sixaxis_state.sampling_number = last_entry.sampling_number + 1;
 
-    const auto motion_status = console->GetMotion();
+    InputConsoleState console_state{};
+    hid_core.Input().GetConsoleState(console_state);
+    const InputConsoleMotion& motion_status = console_state.motion;
     last_global_timestamp = core_timing.GetGlobalTimeNs().count();
 
     // This value increments every time the switch goes to sleep
@@ -42,11 +40,11 @@ void SevenSixAxis::OnUpdate(const Core::Timing::CoreTiming& core_timing) {
     next_seven_sixaxis_state.gyro = Common::Vec3f(motion_status.gyro.x, motion_status.gyro.y, motion_status.gyro.z);
     next_seven_sixaxis_state.quaternion = {
         {
-            motion_status.quaternion.xyz.y,
-            motion_status.quaternion.xyz.x,
-            -motion_status.quaternion.w,
+            motion_status.quaternion[1],
+            motion_status.quaternion[0],
+            -motion_status.quaternion[3],
         },
-        -motion_status.quaternion.xyz.z,
+        -motion_status.quaternion[2],
     };
 
     seven_sixaxis_lifo.WriteNextEntry(next_seven_sixaxis_state);

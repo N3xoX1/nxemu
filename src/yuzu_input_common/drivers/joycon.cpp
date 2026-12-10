@@ -3,7 +3,7 @@
 
 #include <fmt/format.h>
 
-#include "nxemu-os/os_settings.h"
+#include "nxemu-input/input_settings.h"
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/polyfill_ranges.h"
 #include "yuzu_common/polyfill_thread.h"
@@ -19,7 +19,7 @@ Joycons::Joycons(const std::string & input_engine_) :
     InputEngine(input_engine_)
 {
     // Avoid conflicting with SDL driver
-    if (!osSettings.enable_joycon_driver && !osSettings.enable_procon_driver)
+    if (!inputSettings.enable_joycon_driver && !inputSettings.enable_procon_driver)
     {
         return;
     }
@@ -157,7 +157,7 @@ bool Joycons::IsDeviceNew(SDL_hid_device_info * device_info) const
     switch (type)
     {
     case Joycon::ControllerType::Left:
-        if (!osSettings.enable_joycon_driver)
+        if (!inputSettings.enable_joycon_driver)
         {
             return false;
         }
@@ -170,7 +170,7 @@ bool Joycons::IsDeviceNew(SDL_hid_device_info * device_info) const
         }
         break;
     case Joycon::ControllerType::Right:
-        if (!osSettings.enable_joycon_driver)
+        if (!inputSettings.enable_joycon_driver)
         {
             return false;
         }
@@ -183,7 +183,7 @@ bool Joycons::IsDeviceNew(SDL_hid_device_info * device_info) const
         }
         break;
     case Joycon::ControllerType::Pro:
-        if (!osSettings.enable_procon_driver)
+        if (!inputSettings.enable_procon_driver)
         {
             return false;
         }

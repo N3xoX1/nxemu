@@ -5,73 +5,30 @@
 
 #include <array>
 #include <functional>
-#include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
 
-#include <nxemu-module-spec/input.h>
+#include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/input.h"
-#include "yuzu_common/param_package.h"
-#include "yuzu_common/vector_math.h"
-#include "yuzu_hid_core/frontend/motion_input.h"
 #include "yuzu_hid_core/hid_types.h"
 #include "yuzu_hid_core/irsensor/irs_types.h"
-
+#include <nxemu-module-spec/input.h>
 #include <nxemu-module-spec/operating_system.h>
 
 namespace Core::HID {
-const std::size_t max_emulated_controllers = 2;
-const std::size_t output_devices_size = 5;
-struct ControllerMotionInfo {
-    Common::Input::MotionStatus raw_status{};
-    MotionInput emulated{};
-};
-
-using ButtonDevices =
-    std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)NativeButtonValues::NumButtons>;
-using StickDevices =
-    std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)NativeAnalogValues::NumAnalogs>;
-using ControllerMotionDevices =
-    std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)NativeMotionValues::NumMotions>;
-using TriggerDevices =
-    std::array<std::unique_ptr<Common::Input::InputDevice>, static_cast<size_t>(::PadTrigger::NumTriggers)>;
-using ColorDevices =
-    std::array<std::unique_ptr<Common::Input::InputDevice>, max_emulated_controllers>;
-using BatteryDevices =
-    std::array<std::unique_ptr<Common::Input::InputDevice>, max_emulated_controllers>;
-using CameraDevices =
-    std::array<std::unique_ptr<Common::Input::InputDevice>, max_emulated_controllers>;
-using RingAnalogDevices =
-    std::array<std::unique_ptr<Common::Input::InputDevice>, max_emulated_controllers>;
-using NfcDevices =
-    std::array<std::unique_ptr<Common::Input::InputDevice>, max_emulated_controllers>;
-using OutputDevices = std::array<std::unique_ptr<Common::Input::OutputDevice>, output_devices_size>;
-
-using ButtonParams = std::array<Common::ParamPackage, (size_t)NativeButtonValues::NumButtons>;
-using StickParams = std::array<Common::ParamPackage, (size_t)NativeAnalogValues::NumAnalogs>;
-using ControllerMotionParams = std::array<Common::ParamPackage, (size_t)NativeMotionValues::NumMotions>;
-using TriggerParams = std::array<Common::ParamPackage, static_cast<size_t>(::PadTrigger::NumTriggers)>;
-using ColorParams = std::array<Common::ParamPackage, max_emulated_controllers>;
-using BatteryParams = std::array<Common::ParamPackage, max_emulated_controllers>;
-using CameraParams = std::array<Common::ParamPackage, max_emulated_controllers>;
-using RingAnalogParams = std::array<Common::ParamPackage, max_emulated_controllers>;
-using NfcParams = std::array<Common::ParamPackage, max_emulated_controllers>;
-using OutputParams = std::array<Common::ParamPackage, output_devices_size>;
-
-using ButtonValues = std::array<Common::Input::ButtonStatus, (size_t)NativeButtonValues::NumButtons>;
-using TriggerValues = std::array<Common::Input::TriggerStatus, static_cast<size_t>(::PadTrigger::NumTriggers)>;
-using ControllerMotionValues = std::array<ControllerMotionInfo, (size_t)NativeMotionValues::NumMotions>;
-using ColorValues = std::array<Common::Input::BodyColorStatus, max_emulated_controllers>;
-using BatteryValues = std::array<Common::Input::BatteryStatus, max_emulated_controllers>;
-using CameraValues = Common::Input::CameraStatus;
-using NfcValues = Common::Input::NfcStatus;
-using VibrationValues = std::array<Common::Input::VibrationStatus, max_emulated_controllers>;
 
 struct AnalogSticks {
     AnalogStickState left{};
     AnalogStickState right{};
+};
+
+// Buttons, sticks and triggers read together from one sample of the input module
+struct NpadInputState {
+    NpadButtonState buttons{};
+    AnalogSticks sticks{};
+    NpadGcTriggerState triggers{};
 };
 
 struct ControllerColors {
@@ -105,50 +62,19 @@ enum EmulatedDeviceIndex : u8 {
     AllDevices,
 };
 
-struct ControllerStatus {
-    // Data from input_common
-    ButtonValues button_values{};
-    SticksValues stick_values{};
-    ControllerMotionValues motion_values{};
-    TriggerValues trigger_values{};
-    ColorValues color_values{};
-    BatteryValues battery_values{};
-    VibrationValues vibration_values{};
-    CameraValues camera_values{};
-    AnalogStatus ring_analog_value{};
-    NfcValues nfc_values{};
-
-    // Data for HID services
-    HomeButtonState home_button_state{};
-    CaptureButtonState capture_button_state{};
-    NpadButtonState npad_button_state{};
-    DebugPadButton debug_pad_button_state{};
-    AnalogSticks analog_stick_state{};
-    MotionState motion_state{};
-    NpadGcTriggerState gc_trigger_state{};
-    ControllerColors colors_state{};
-    BatteryLevelState battery_state{};
-    CameraState camera_state{};
-    RingSensorForce ring_analog_state{};
-    NfcState nfc_state{};
-    Common::Input::PollingMode left_polling_mode{};
-    Common::Input::PollingMode right_polling_mode{};
-};
-
 struct ControllerUpdateCallback {
     std::function<void(ControllerTriggerType)> on_change;
     bool is_npad_service;
 };
 
-class EmulatedController :
-    public IEmulatedController 
-{
+// The Switch side of an emulated controller. The host input comes from the input module.
+class EmulatedController : public IEmulatedController {
 public:
     /**
-     * Contains all input data (buttons, joysticks, vibration, and motion) within this controller.
      * @param npad_id_type npad id type for this specific controller
+     * @param input the input module controller that holds the mapped host devices
      */
-    explicit EmulatedController(NpadIdType npad_id_type_);
+    EmulatedController(NpadIdType npad_id_type_, IInputController& input_);
     ~EmulatedController();
 
     YUZU_NON_COPYABLE(EmulatedController);
@@ -164,141 +90,31 @@ public:
     NpadIdType GetNpadIdType() const;
 
     /// Sets the NpadStyleIndex for this controller
-    void SetNpadStyleIndex(NpadStyleIndex npad_type) override;
+    void SetNpadStyleIndex(NpadStyleIndex npad_type_) override;
 
-    /**
-     * Gets the NpadStyleIndex for this controller
-     * @param get_temporary_value If true tmp_npad_type will be returned
-     * @return NpadStyleIndex set on the controller
-     */
-    NpadStyleIndex GetNpadStyleIndex(bool get_temporary_value = false) const override;
+    /// Gets the NpadStyleIndex for this controller
+    NpadStyleIndex GetNpadStyleIndex() const override;
 
-    /**
-     * Sets the supported controller types. Disconnects the controller if current type is not
-     * supported
-     * @param supported_styles bitflag with supported types
-     */
+    /// Sets the supported controller types. Disconnects the controller if current type is not supported
     void SetSupportedNpadStyleTag(NpadStyleTag supported_styles);
 
-    /**
-     * Sets the connected status to true
-     * @param use_temporary_value If true tmp_npad_type will be used
-     */
-    void Connect(bool use_temporary_value = false) override;
+    /// Sets the connected status to true
+    void Connect() override;
 
     /// Sets the connected status to false
     void Disconnect() override;
 
-    /**
-     * Is the emulated connected
-     * @param get_temporary_value If true tmp_is_connected will be returned
-     * @return true if the controller has the connected status
-     */
-    bool IsConnected(bool get_temporary_value = false) const override;
+    /// Returns true if the controller has the connected status
+    bool IsConnected() const override;
 
-    /// Removes all callbacks created from input devices
-    void UnloadInput();
+    /// Applies the controller type, connected state and colors from the input settings
+    void ApplySettings();
 
-    /**
-     * Sets the emulated controller into configuring mode
-     * This prevents the modification of the HID state of the emulated controller by input commands
-     */
-    void EnableConfiguration();
-
-    /// Returns the emulated controller into normal mode, allowing the modification of the HID state
-    void DisableConfiguration();
-
-    /// Enables Home and Screenshot buttons
-    void EnableSystemButtons();
-
-    /// Disables Home and Screenshot buttons
-    void DisableSystemButtons();
-
-    /// Sets Home and Screenshot buttons to false
-    void ResetSystemButtons();
-
-    /// Returns true if the emulated controller is in configuring mode
-    bool IsConfiguring() const;
-
-    /// Reload all input devices
-    void ReloadInput();
-
-    /// Overrides current mapped devices with the stored configuration and reloads all input devices
+    /// Reloads the mapping from the input settings, then applies the player settings
     void ReloadFromSettings() override;
 
-    /// Updates current colors with the ones stored in the configuration
-    void ReloadColorsFromSettings();
-
-    /// Saves the current mapped configuration
+    /// Stores the controller type, connected state and mapping in the input settings
     void SaveCurrentConfig() override;
-
-    /// Reverts any mapped changes made that weren't saved
-    void RestoreConfig();
-
-    /// Returns a vector of mapped devices from the mapped button and stick parameters
-    std::vector<Common::ParamPackage> GetMappedDevices() const;
-    IParamPackageList* GetMappedDevicesPtr() const override;
-
-    // Returns the current mapped button device
-    Common::ParamPackage GetButtonParam(std::size_t index) const;
-    IParamPackage * GetButtonParamPtr(uint32_t index) const override;
-
-    // Returns the current mapped stick device
-    Common::ParamPackage GetStickParam(std::size_t index) const;
-    IParamPackage * GetStickParamPtr(uint32_t index) const override;
-
-    // Returns the current mapped motion device
-    Common::ParamPackage GetMotionParam(std::size_t index) const;
-    IParamPackage * GetMotionParamPtr(uint32_t index) const override;
-
-    /**
-     * Updates the current mapped button device
-     * @param param ParamPackage with controller data to be mapped
-     */
-    void SetButtonParam(std::size_t index, Common::ParamPackage param);
-    void SetButtonParam(uint32_t index, const IParamPackage & param) override;
-
-    /**
-     * Updates the current mapped stick device
-     * @param param ParamPackage with controller data to be mapped
-     */
-    void SetStickParam(std::size_t index, Common::ParamPackage param);
-    void SetStickParam(uint32_t index, const IParamPackage & param) override;
-
-    /**
-     * Updates the current mapped motion device
-     * @param param ParamPackage with controller data to be mapped
-     */
-    void SetMotionParam(std::size_t index, Common::ParamPackage param);
-    void SetMotionParam(uint32_t index, const IParamPackage& param) override;
-
-    /// Auto calibrates the current motion devices
-    void StartMotionCalibration();
-
-    /// Returns the latest button status from the controller with parameters
-    ButtonValues GetButtonsValues() const;
-    void GetButtonsStatus(button_status_t* buttons, uint32_t num_buttons) const override;
-
-    /// Returns the latest analog stick status from the controller with parameters
-    SticksValues GetSticksValues() const override;
-
-    /// Returns the latest trigger status from the controller with parameters
-    TriggerValues GetTriggersValues() const;
-
-    /// Returns the latest motion status from the controller with parameters
-    ControllerMotionValues GetMotionValues() const;
-
-    /// Returns the latest color status from the controller with parameters
-    ColorValues GetColorsValues() const;
-
-    /// Returns the latest battery status from the controller with parameters
-    BatteryValues GetBatteryValues() const;
-
-    /// Returns the latest camera status from the controller with parameters
-    CameraValues GetCameraValues() const;
-
-    /// Returns the latest status of analog input from the ring sensor with parameters
-    AnalogStatus GetRingSensorValues() const;
 
     /// Returns the latest status of button input for the hid::HomeButton service
     HomeButtonState GetHomeButtons() const;
@@ -308,6 +124,9 @@ public:
 
     /// Returns the latest status of button input for the hid::Npad service
     NpadButtonState GetNpadButtons() const;
+
+    /// Returns the buttons, sticks and triggers for the hid::Npad service from one read
+    NpadInputState GetNpadInput() const;
 
     /// Returns the latest status of button input for the debug pad service
     DebugPadButton GetDebugPadButtons() const;
@@ -319,7 +138,7 @@ public:
     NpadGcTriggerState GetTriggers() const;
 
     /// Returns the latest status of motion input from the mouse
-    MotionState GetMotions() const override;
+    MotionState GetMotions() const;
 
     /// Returns the latest color value from the controller
     ControllerColors GetColors() const;
@@ -336,65 +155,30 @@ public:
     /// Returns the latest ntag status from the controller
     const NfcState& GetNfc() const;
 
-    /**
-     * Sends an on/off vibration to the left device
-     * @return true if vibration had no errors
-     */
+    /// Sends an on/off vibration to the left device
     bool SetVibration(bool should_vibrate);
 
-    /**
-     * Sends an GC vibration to the left device
-     * @return true if vibration had no errors
-     */
+    /// Sends a GC vibration to the left device
     bool SetVibration(u32 slot, Core::HID::VibrationGcErmCommand erm_command);
 
-    /**
-     * Sends a specific vibration to the output device
-     * @return true if vibration had no errors
-     */
+    /// Sends a specific vibration to the output device
     bool SetVibration(DeviceIndex device_index, const VibrationValue& vibration);
 
-    /**
-     * @return The last sent vibration
-     */
+    /// Gets the last vibration value sent to the output device
     VibrationValue GetActualVibrationValue(DeviceIndex device_index) const;
 
-    /**
-     * Sends a small vibration to the output device
-     * @return true if SetVibration was successful
-     */
+    /// Returns true if the output device supports vibration
     bool IsVibrationEnabled(std::size_t device_index);
 
-    /**
-     * Sets the desired data to be polled from a controller
-     * @param device_index index of the controller to set the polling mode
-     * @param polling_mode type of input desired buttons, gyro, nfc, ir, etc.
-     * @return driver result from this command
-     */
+    /// Sets the desired data to be polled from a controller
     Common::Input::DriverResult SetPollingMode(EmulatedDeviceIndex device_index,
                                                Common::Input::PollingMode polling_mode);
-    /**
-     * Get the current polling mode from a controller
-     * @param device_index index of the controller to set the polling mode
-     * @return current polling mode
-     */
+
+    /// Gets the current polling mode from a controller
     Common::Input::PollingMode GetPollingMode(EmulatedDeviceIndex device_index) const;
 
-    /**
-     * Sets the desired camera format to be polled from a controller
-     * @param camera_format size of each frame
-     * @return true if SetCameraFormat was successful
-     */
+    /// Sets the desired camera format to be polled from a controller
     bool SetCameraFormat(Core::IrSensor::ImageTransferProcessorFormat camera_format);
-
-    // Returns the current mapped ring device
-    Common::ParamPackage GetRingParam() const;
-
-    /**
-     * Updates the current mapped ring device
-     * @param param ParamPackage with ring sensor data to be mapped
-     */
-    void SetRingParam(Common::ParamPackage param);
 
     /// Returns true if the device has nfc support
     bool HasNfc() const;
@@ -449,100 +233,24 @@ public:
     /// Swaps the state of the turbo buttons and updates motion input
     void StatusUpdate();
 
-    void SetControllerEventCallback(ControllerEventCallback cb, void * user) override;
-
 private:
-    /// creates input devices from params
-    void LoadDevices();
+    static void CALL OnInputEvent(ControllerTriggerType type, void* user);
 
-    /// Set the params for TAS devices
-    void LoadTASParams();
+    /// Returns true if the current controller is a fullkey style controller
+    bool IsControllerFullkey() const;
 
-    /// Set the params for virtual pad devices
-    void LoadVirtualGamepadParams();
+    /// Checks the current controller type against the supported_style_tag
+    bool IsControllerSupported() const;
 
-    /**
-     * @param use_temporary_value If true tmp_npad_type will be used
-     * @return true if the controller style is fullkey
-     */
-    bool IsControllerFullkey(bool use_temporary_value = false) const;
+    /// Reads the host input state from the input module
+    InputControllerState InputState() const;
 
-    /**
-     * Checks the current controller type against the supported_style_tag
-     * @param use_temporary_value If true tmp_npad_type will be used
-     * @return true if the controller is supported
-     */
-    bool IsControllerSupported(bool use_temporary_value = false) const;
+    NpadButtonState ToNpadButtons(const InputControllerState& state) const;
+    static AnalogSticks ToSticks(const InputControllerState& state);
+    NpadGcTriggerState ToTriggers(const InputControllerState& state) const;
 
-    /**
-     * Updates the button status of the controller
-     * @param callback A CallbackStatus containing the button status
-     * @param index Button ID of the to be updated
-     */
-    void SetButton(const Common::Input::CallbackStatus& callback, std::size_t index,
-                   Common::UUID uuid);
-
-    /**
-     * Updates the analog stick status of the controller
-     * @param callback A CallbackStatus containing the analog stick status
-     * @param index stick ID of the to be updated
-     */
-    void SetStick(const Common::Input::CallbackStatus& callback, std::size_t index,
-                  Common::UUID uuid);
-
-    /**
-     * Updates the trigger status of the controller
-     * @param callback A CallbackStatus containing the trigger status
-     * @param index trigger ID of the to be updated
-     */
-    void SetTrigger(const Common::Input::CallbackStatus& callback, std::size_t index,
-                    Common::UUID uuid);
-
-    /**
-     * Updates the motion status of the controller
-     * @param callback A CallbackStatus containing gyro and accelerometer data
-     * @param index motion ID of the to be updated
-     */
-    void SetMotion(const Common::Input::CallbackStatus& callback, std::size_t index);
-
-    /**
-     * Updates the color status of the controller
-     * @param callback A CallbackStatus containing the color status
-     * @param index color ID of the to be updated
-     */
-    void SetColors(const Common::Input::CallbackStatus& callback, std::size_t index);
-
-    /**
-     * Updates the battery status of the controller
-     * @param callback A CallbackStatus containing the battery status
-     * @param index battery ID of the to be updated
-     */
-    void SetBattery(const Common::Input::CallbackStatus& callback, std::size_t index);
-
-    /**
-     * Updates the camera status of the controller
-     * @param callback A CallbackStatus containing the camera status
-     */
-    void SetCamera(const Common::Input::CallbackStatus& callback);
-
-    /**
-     * Updates the ring analog sensor status of the ring controller
-     * @param callback A CallbackStatus containing the force status
-     */
-    void SetRingAnalog(const Common::Input::CallbackStatus& callback);
-
-    /**
-     * Updates the nfc status of the controller
-     * @param callback A CallbackStatus containing the nfc status
-     */
-    void SetNfc(const Common::Input::CallbackStatus& callback);
-
-    /**
-     * Converts a color format from bgra to rgba
-     * @param color in bgra format
-     * @return NpadColor in rgba format
-     */
-    NpadColor GetNpadColor(u32 color);
+    /// Handles an event from the input module
+    void HandleInputEvent(ControllerTriggerType type);
 
     /**
      * Triggers a callback that something has changed on the controller status
@@ -551,76 +259,32 @@ private:
      */
     void TriggerOnChange(ControllerTriggerType type, bool is_service_update);
 
-    NpadButton GetTurboButtonMask() const;
-
+    IInputController& input;
     const NpadIdType npad_id_type;
     NpadStyleIndex npad_type{NpadStyleIndex::None};
     NpadStyleIndex original_npad_type{NpadStyleIndex::None};
     NpadStyleTag supported_style_tag{NpadStyleSet::All};
     bool is_connected{false};
-    bool is_configuring{false};
-    bool is_initialized{false};
-    bool system_buttons_enabled{true};
-    f32 motion_sensitivity{Core::HID::MotionInput::IsAtRestStandard};
-    u32 turbo_button_state{0};
     std::size_t nfc_handles{0};
     std::array<VibrationValue, 2> last_vibration_value{DEFAULT_VIBRATION_VALUE,
                                                        DEFAULT_VIBRATION_VALUE};
-    std::array<std::chrono::steady_clock::time_point, 2> last_vibration_timepoint{};
+    Common::Input::PollingMode left_polling_mode{};
+    Common::Input::PollingMode right_polling_mode{};
 
-    // Temporary values to avoid doing changes while the controller is in configuring mode
-    NpadStyleIndex tmp_npad_type{NpadStyleIndex::None};
-    bool tmp_is_connected{false};
+    // Colors from settings, the devices may report their own
+    ControllerColors settings_colors{};
 
-    ButtonParams button_params;
-    StickParams stick_params;
-    ControllerMotionParams motion_params;
-    TriggerParams trigger_params;
-    BatteryParams battery_params;
-    ColorParams color_params;
-    CameraParams camera_params;
-    RingAnalogParams ring_params;
-    NfcParams nfc_params;
-    Common::ParamPackage android_params;
-    OutputParams output_params;
-
-    ButtonDevices button_devices;
-    StickDevices stick_devices;
-    ControllerMotionDevices motion_devices;
-    TriggerDevices trigger_devices;
-    BatteryDevices battery_devices;
-    ColorDevices color_devices;
-    CameraDevices camera_devices;
-    RingAnalogDevices ring_analog_devices;
-    NfcDevices nfc_devices;
-    OutputDevices output_devices;
-
-    // TAS related variables
-    ButtonParams tas_button_params;
-    StickParams tas_stick_params;
-    ButtonDevices tas_button_devices;
-    StickDevices tas_stick_devices;
-
-    // Virtual gamepad related variables
-    ButtonParams virtual_button_params;
-    StickParams virtual_stick_params;
-    ControllerMotionParams virtual_motion_params;
-    ButtonDevices virtual_button_devices;
-    StickDevices virtual_stick_devices;
-    ControllerMotionDevices virtual_motion_devices;
+    // Last values read from the input module, returned by reference
+    mutable CameraState camera_state{};
+    mutable NfcState nfc_state{};
 
     mutable std::mutex mutex;
     mutable std::mutex callback_mutex;
     mutable std::mutex npad_mutex;
     mutable std::mutex connect_mutex;
+    mutable std::mutex camera_mutex;
     std::unordered_map<int, ControllerUpdateCallback> callback_list;
     int last_callback_key = 0;
-    ControllerEventCallback m_controller_event_cb;
-    void * m_controller_event_user;
-    int m_controller_event_key;
-
-    // Stores the current status of all controller input
-    ControllerStatus controller;
 };
 
 } // namespace Core::HID

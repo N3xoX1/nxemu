@@ -3,18 +3,11 @@
 
 #pragma once
 
-namespace Common::Input {
-struct CallbackStatus;
-enum class BatteryLevel : u32;
-using BatteryStatus = BatteryLevel;
-struct AnalogStatus;
-struct ButtonStatus;
-struct MotionStatus;
-struct TouchStatus;
-struct TriggerStatus;
-}; // namespace Common::Input
+#include <nxemu-module-spec/input.h>
+#include "yuzu_common/common_types.h"
+#include "yuzu_common/input.h"
 
-namespace Core::HID {
+namespace InputModule {
 
 /**
  * Converts raw input data into a valid battery status.
@@ -115,4 +108,4 @@ void SanitizeAnalog(AnalogStatus& analog, bool clamp_value);
 void SanitizeStick(AnalogStatus& analog_x, AnalogStatus& analog_y,
                    bool clamp_value);
 
-} // namespace Core::HID
+} // namespace InputModule

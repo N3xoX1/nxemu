@@ -44,6 +44,7 @@
     <ClInclude Include="play_time.h" />
     <ClInclude Include="logging.h" />
     <ClInclude Include="modules\cpu_module.h" />
+    <ClInclude Include="modules\input_module.h" />
     <ClInclude Include="modules\loader_module.h" />
     <ClInclude Include="modules\module_base.h" />
     <ClInclude Include="modules\module_list.h" />
@@ -70,6 +71,7 @@
     <ClCompile Include="play_time.cpp" />
     <ClCompile Include="logging.cpp" />
     <ClCompile Include="modules\cpu_module.cpp" />
+    <ClCompile Include="modules\input_module.cpp" />
     <ClCompile Include="modules\loader_module.cpp" />
     <ClCompile Include="modules\module_base.cpp" />
     <ClCompile Include="modules\module_list.cpp" />

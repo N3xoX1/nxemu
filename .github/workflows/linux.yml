@@ -171,7 +171,7 @@ jobs:
           export LD_LIBRARY_PATH="$check_dir/squashfs-root/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           binaries=("$app/nxemu" "$app/modules/loader/libnxemu-loader.so"
             "$app/modules/cpu/libnxemu-cpu.so" "$app/modules/video/libnxemu-video.so"
-            "$app/modules/operating_system/libnxemu-os.so")
+            "$app/modules/operating_system/libnxemu-os.so" "$app/modules/input/libnxemu-input.so")
           for binary in "${binaries[@]}"; do
             test -s "$binary"
             dependencies=$(ldd "$binary")

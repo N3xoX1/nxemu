@@ -6,9 +6,9 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/quaternion.h"
 #include "yuzu_common/vector_math.h"
-#include <nxemu-module-spec/operating_system.h>
+#include <nxemu-module-spec/input.h>
 
-namespace Core::HID {
+namespace InputModule {
 
 class MotionInput {
 public:
@@ -117,4 +117,4 @@ private:
     std::size_t calibration_counter = 0;
 };
 
-} // namespace Core::HID
+} // namespace InputModule

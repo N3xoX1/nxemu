@@ -37,7 +37,6 @@ add_library(input_common STATIC
 
 target_include_directories(input_common PUBLIC
     ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/nxemu-os
     ${CMAKE_BINARY_DIR}/generated
     ${CMAKE_SOURCE_DIR}/external/fmt/include
 )
@@ -97,7 +96,7 @@ if (ENABLE_LIBUSB)
 endif()
 
 create_target_directory_groups(input_common)
-target_link_libraries(input_common PUBLIC hid_core PRIVATE common)
+target_link_libraries(input_common PUBLIC yuzu_common PRIVATE common)
 
 if (YUZU_USE_PRECOMPILED_HEADERS)
     target_precompile_headers(input_common PRIVATE precompiled_headers.h)

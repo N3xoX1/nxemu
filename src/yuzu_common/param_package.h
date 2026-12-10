@@ -7,7 +7,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <nxemu-module-spec/operating_system.h>
+#include <nxemu-module-spec/input.h>
 
 namespace Common {
 

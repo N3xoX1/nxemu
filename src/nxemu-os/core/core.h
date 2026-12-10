@@ -111,10 +111,6 @@ namespace Tools {
 class RenderdocAPI;
 }
 
-namespace InputCommon {
-class InputSubsystem;
-}
-
 namespace Core {
 
 class CpuManager;
@@ -162,7 +158,6 @@ public:
      * This function will initialize core functionality used for system emulation
      */
     void Initialize();
-    void InitializeInput();
 
     /**
      * Run the OS and Application
@@ -315,8 +310,6 @@ public:
 
     /// The frame step patch sets read (core/frame_step.h)
     [[nodiscard]] Core::FrameStep & FrameStep();
-
-    std::shared_ptr<InputCommon::InputSubsystem> & InputSubsystem() const;
 
     [[nodiscard]] u64 GetApplicationProcessProgramID() const;
 

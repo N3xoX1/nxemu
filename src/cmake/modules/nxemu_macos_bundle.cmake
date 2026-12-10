@@ -1,5 +1,5 @@
 # Packages the RmlUi frontend as a self-contained application bundle.
-foreach(required BUNDLE EXECUTABLE LOADER CPU VIDEO OS MOLTENVK SDL ASSETS LANG_DIR UI_PACK GAME_DEFAULTS CODESIGN INSTALL_NAME_TOOL OTOOL INFO_PLIST ICON VERSION_HEADER MINIMUM_MACOS)
+foreach(required BUNDLE EXECUTABLE LOADER CPU VIDEO OS INPUT MOLTENVK SDL ASSETS LANG_DIR UI_PACK GAME_DEFAULTS CODESIGN INSTALL_NAME_TOOL OTOOL INFO_PLIST ICON VERSION_HEADER MINIMUM_MACOS)
     if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
         message(FATAL_ERROR "Missing bundle input: ${required}")
     endif()
@@ -45,7 +45,7 @@ if(DEFINED MODS AND IS_DIRECTORY "${MODS}")
     endforeach()
 endif()
 
-foreach(pair "LOADER|loader" "CPU|cpu" "VIDEO|video" "OS|operating_system")
+foreach(pair "LOADER|loader" "CPU|cpu" "VIDEO|video" "OS|operating_system" "INPUT|input")
     string(REPLACE "|" ";" parts "${pair}")
     list(GET parts 0 input)
     list(GET parts 1 folder)

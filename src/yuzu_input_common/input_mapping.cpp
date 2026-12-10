@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "nxemu-os/os_settings.h"
+#include "nxemu-input/input_settings.h"
 #include "yuzu_input_common/input_engine.h"
 #include "yuzu_input_common/input_mapping.h"
 
@@ -229,7 +229,7 @@ bool MappingFactory::IsDriverValid(const MappingData & data) const
         return false;
     }
     // To prevent mapping with two devices we disable any UDP except motion
-    if (!osSettings.enable_udp_controller && data.engine == "cemuhookudp" && data.type != EngineInputType::Motion)
+    if (!inputSettings.enable_udp_controller && data.engine == "cemuhookudp" && data.type != EngineInputType::Motion)
     {
         return false;
     }

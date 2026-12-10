@@ -100,6 +100,10 @@ bool ModuleBase::ValidVersion(MODULE_INFO & info)
     {
         return true;
     }
+    if (info.type == MODULE_TYPE_INPUT && info.version == MODULE_INPUT_SPECS_VERSION)
+    {
+        return true;
+    }
     return false;
 }
 

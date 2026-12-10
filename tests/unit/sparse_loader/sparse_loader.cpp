@@ -173,6 +173,10 @@ struct Modules : ISystemModules
     {
         std::abort();
     }
+    IInput &Input() override
+    {
+        std::abort();
+    }
 };
 int main(int argc, char **argv)
 {

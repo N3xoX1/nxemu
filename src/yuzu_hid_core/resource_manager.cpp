@@ -96,7 +96,7 @@ void ResourceManager::Initialize() {
         return;
     }
 
-    system.HIDCore().ReloadInputDevices();
+    system.HIDCore().ApplyPlayerSettings();
 
     input_event = service_context.CreateEvent("ResourceManager:InputEvent");
 

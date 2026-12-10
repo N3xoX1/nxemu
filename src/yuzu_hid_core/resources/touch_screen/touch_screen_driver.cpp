@@ -9,9 +9,9 @@
 namespace Service::HID
 {
 
-TouchDriver::TouchDriver(Core::HID::HIDCore & hid_core)
+TouchDriver::TouchDriver(Core::HID::HIDCore & hid_core) :
+    input(hid_core.Input())
 {
-    console = hid_core.GetEmulatedConsole();
 }
 
 TouchDriver::~TouchDriver() = default;
@@ -47,10 +47,12 @@ Result TouchDriver::WaitForDummyInput()
 Result TouchDriver::WaitForInput()
 {
     touch_status = {};
-    const auto touch_input = console->GetTouch();
+    InputConsoleState console_state{};
+    input.GetConsoleState(console_state);
+    static_assert(MaxFingers <= INPUT_MAX_TOUCH_FINGERS);
     for (std::size_t id = 0; id < touch_status.states.size(); id++)
     {
-        const auto & current_touch = touch_input[id];
+        const InputTouchFinger & current_touch = console_state.touch[id];
         auto & finger = fingers[id];
         finger.id = current_touch.id;
 
@@ -71,7 +73,7 @@ Result TouchDriver::WaitForInput()
         {
             finger.attribute.start_touch.Assign(1);
             finger.pressed = true;
-            finger.position = current_touch.position;
+            finger.position = {current_touch.x, current_touch.y};
             continue;
         }
 
@@ -83,7 +85,7 @@ Result TouchDriver::WaitForInput()
         }
 
         // Only update position if touch is not on a special frame
-        finger.position = current_touch.position;
+        finger.position = {current_touch.x, current_touch.y};
     }
 
     std::array<Core::HID::TouchFinger, MaxFingers> active_fingers;

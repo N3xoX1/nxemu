@@ -29,10 +29,10 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(SolutionDir)src\3rd_party\microprofile;$(SolutionDir)src\3rd_party\nx_tzdb\include;$(SolutionDir)src\3rd_party\stb;$(SolutionDir)external\boost;$(SolutionDir)external\fmt\include;$(SolutionDir)external\libusb\libusb;$(SolutionDir)external\opus\include;$(SolutionDir)external\sdl\include;$(SolutionDir)external\zstd\lib;$(SolutionDir)external;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)src\3rd_party\microprofile;$(SolutionDir)src\3rd_party\nx_tzdb\include;$(SolutionDir)src\3rd_party\stb;$(SolutionDir)external\boost;$(SolutionDir)external\fmt\include;$(SolutionDir)external\opus\include;$(SolutionDir)external\zstd\lib;$(SolutionDir)external;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <WarningLevel>Level3</WarningLevel>
       <UseStandardPreprocessor>true</UseStandardPreprocessor>
-      <PreprocessorDefinitions>NOMINMAX;BOOST_CONTEXT_STATIC_LINK;BOOST_ALL_NO_LIB;HAVE_SDL;HAVE_LIBUSB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NOMINMAX;BOOST_CONTEXT_STATIC_LINK;BOOST_ALL_NO_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <PreBuildEvent>
       <Command>"$(SolutionDir)src\script\update_version.cmd" "$(Configuration)" "$(Platform)" "$(SolutionDir)src\nxemu-os\version.h.in" "$(SolutionDir)src\nxemu-os\version.h"</Command>
@@ -40,7 +40,7 @@
     <Link>
       <AdditionalDependencies Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(SolutionDir)\external\boost\stage\lib\libboost_context-vc143-mt-s-x64-1_87.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalDependencies Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(SolutionDir)\external\boost\stage\lib\libboost_context-vc143-mt-sgd-x64-1_87.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalDependencies>ntdll.lib;Iphlpapi.lib;winmm.lib;ksuser.lib;crypt32.lib;secur32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>ntdll.lib;Iphlpapi.lib;winmm.lib;ksuser.lib;crypt32.lib;secur32.lib;ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -1084,6 +1084,9 @@
     <ProjectReference Include="..\..\external\opus.vcxproj">
       <Project>{b278162f-3ee6-4bcc-af23-8e04a164a4e6}</Project>
     </ProjectReference>
+    <ProjectReference Include="..\..\external\sdl.vcxproj">
+      <Project>{c44840a5-59bc-4ca0-85c2-b51f0ba6e3bd}</Project>
+    </ProjectReference>
     <ProjectReference Include="..\..\external\speex.vcxproj">
       <Project>{2b13a785-82ec-4c96-ae28-9bb738182cf5}</Project>
     </ProjectReference>
@@ -1107,9 +1110,6 @@
     </ProjectReference>
     <ProjectReference Include="..\yuzu_hid_core\yuzu_hid_core.vcxproj">
       <Project>{58ed6cb7-4a88-455e-87da-39e34cd7b1cf}</Project>
-    </ProjectReference>
-    <ProjectReference Include="..\yuzu_input_common\yuzu_input_common.vcxproj">
-      <Project>{d45cccc7-a1e9-47b5-b9fa-0b599dc8b962}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
