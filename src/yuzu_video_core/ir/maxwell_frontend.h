@@ -55,6 +55,11 @@ struct DrawBlocks {
     const VertexBuffersBlock* vertex_buffers;
     const ProgramsBlock* programs;
     const DrawCommand* command;
+    /// Ids of the blocks: an unchanged id is an unchanged block
+    BlockId targets_id;
+    BlockId viewports_id;
+    BlockId vertex_buffers_id;
+    BlockId programs_id;
 };
 
 /// Called once per presented frame on the GPU thread: reports and clears the frame's stream
@@ -126,8 +131,9 @@ public:
             return false;
         }
         draw_ready = false;
-        out = DrawBlocks{&targets.block, &viewports.block, &vertex_buffers.block, &programs.block,
-                         &last_command};
+        out = DrawBlocks{&targets.block,   &viewports.block, &vertex_buffers.block,
+                         &programs.block,  &last_command,    targets.id,
+                         viewports.id,     vertex_buffers.id, programs.id};
         return true;
     }
 

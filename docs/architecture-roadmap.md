@@ -48,6 +48,10 @@ What "faster" means, measured on a game where a recomp exists:
 | JIT: tiering on the core thread costs 8 %; full JIT cache clears made 1–2 s drops | JIT work |
 | Pipeline compile stalls are under 0.5 % of time on NVIDIA with a warm driver cache. A cold import is 96 % driver time | GPL phase 0, static harvest |
 | Host GPU time for a TOTK frame was about 3.9 ms (about 250 FPS) in the track B profile | track B |
+| **Update at ~220 FPS:** the GPU thread waits 20 % of the time, in one ~1 ms block per frame, with no guest syncpoint signal or present inside. The decode thread waits 45 % for guest commands | draw probe 2026-12-10 |
+| GPU thread per draw: ~640 ns in the draw (binding setup ~440 ns, Vulkan command record 8 ns since the worker thread records), ~280 ns of other method work | draw probe 2026-12-10 |
+| Dirty flags already fire only on value changes: skipping by IR block id would avoid 0.1–1.4 % of recomputes | IR probe 2026-12-10 |
+| Guest core threads (3 busy cores): ~46 % guest code (main module 40 %, SDK 6 %), ~35 % waiting (each other, mostly WaitForAddress/SignalToAddress), ~12 % emulated kernel, scheduler, fibers and timing. The guest code profile is flat: the hottest block is 0.5 % | core probe and JIT sampling 2026-12-10 |
 
 Two conclusions follow:
 
@@ -58,6 +62,13 @@ Two conclusions follow:
 2. **One GPU thread is the wall for every path:** hardware, NVN, and any
    recomp-style runtime. The only way past it is to record commands on
    several threads.
+3. **Update 2026-12-10: at ~220 FPS TOTK is now limited by the guest CPU
+   side**, not the GPU thread. GPU tracks keep their value for robustness,
+   Switch 2 and GPU-heavy games, and the GPU thread (80 % busy) becomes the
+   wall again as soon as the CPU side is faster. Raw guest code execution
+   cannot beat a native recomp; NXEmu can beat it on the whole game by
+   removing work a recomp still does (library code, sync and kernel
+   overhead) and by using each host's strengths (T11 to T13).
 
 ## 3. Tracks
 
@@ -210,6 +221,37 @@ it itself, generically:
 - Risk: invalidation correctness, which needs code page tracking and a cache
   keyed by the hash of the game build.
 
+### T11. Guest sync and kernel fast paths
+
+- WaitForAddress and SignalToAddress cost ~1.4 µs each, ~16 000 calls per
+  second per core (~4–5 % of core time). Uncontended and non-blocking calls
+  are handled without a fiber switch or scheduler pass; the 50 µs idle spin
+  and timing reads (`GetTimeNS`, `SharedCpuClock`) are measured against
+  their cost (~5 % of samples together).
+- Cross-core waiting is ~35 % of core time: the critical path runs through
+  guest threads waiting on each other, so every cut in sync latency shortens
+  the frame, not only the waiting thread.
+
+### T12. HLE of guest library code
+
+- The SDK is ~6 % of guest time on TOTK (NVN driver, libc, nn::os). Hot SDK
+  functions (memory copies, math, sync wrappers) are replaced by host
+  implementations by symbol; NVN goes through T3. A recomp usually still
+  runs this code; replacing it is where an emulator can be faster than a
+  recomp.
+
+### T13. Platform strategy
+
+- **ARM64 hosts (Android, Apple Silicon):** guest code runs natively (NCE,
+  `nxemu-cpu/nce`), so guest code speed is close to native and the
+  remaining costs are T11 and T12. Metal on the common rendering core
+  (T1) on Apple.
+- **x86-64 desktop:** JIT plus the optimizing and ahead-of-time tiers of T7,
+  using wide vectors where the guest code allows. More cores feed T2
+  parallel recording and background compilation.
+- Every track keeps one architecture across hosts; only the code execution
+  tier and the graphics backend differ.
+
 ### T8. Threads and locks
 
 - One owner per structure. Pipeline stages (decode, order, record, submit)
@@ -266,6 +308,9 @@ it itself, generically:
   decisions taken before recording and resources whose release does not
   depend on the order threads finish in.
 - T7 is independent of the GPU work and can run in parallel.
+- Since TOTK became CPU-bound (2026-12-10), the CPU tracks T7, T11 and T12
+  run beside phases C and D and come first for TOTK frame rate; T11 is the
+  cheapest start. T13 is the frame for all of them.
 - Order revised 2026-12-10 after an outside review of the plan.
 
 ## 5. Open questions
