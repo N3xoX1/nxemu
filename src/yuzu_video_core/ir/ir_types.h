@@ -113,6 +113,12 @@ struct ViewportsBlock {
     std::uint8_t depth_minus_one_to_one;
     std::uint8_t transform_enabled; ///< 0: the viewport transform is bypassed
     std::uint8_t pad;
+    /// Render area in guest pixels: the viewport and scissor when the transform is bypassed, and
+    /// the height lower-left origins flip around
+    std::uint32_t clip_x;
+    std::uint32_t clip_y;
+    std::uint32_t clip_width;
+    std::uint32_t clip_height;
 };
 
 struct VertexBuffersBlock {

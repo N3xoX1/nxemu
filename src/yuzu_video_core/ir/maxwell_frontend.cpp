@@ -66,6 +66,7 @@ struct Stats {
     Timer apply_time;
     std::array<Counter, NumBlockKinds> built{};      ///< built on the GPU thread
     std::array<Counter, NumBlockKinds> mismatches{}; ///< verify: decode block != registers
+    std::array<Counter, NumBlockKinds> backend_mismatches{}; ///< verify: backend state differs
     std::uint64_t window_commands_max = 0;
     std::vector<DrawCommand> stream; ///< the frame's commands, all channels
 };
@@ -176,6 +177,10 @@ void BuildViewports(const Maxwell& regs, ViewportsBlock& block) {
         regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft ? 1 : 0;
     block.depth_minus_one_to_one = regs.depth_mode == Maxwell::DepthMode::MinusOneToOne ? 1 : 0;
     block.transform_enabled = regs.viewport_scale_offset_enabled != 0 ? 1 : 0;
+    block.clip_x = regs.surface_clip.x;
+    block.clip_y = regs.surface_clip.y;
+    block.clip_width = regs.surface_clip.width;
+    block.clip_height = regs.surface_clip.height;
 }
 
 void BuildVertexBuffers(const Maxwell& regs, VertexBuffersBlock& block) {
@@ -220,9 +225,11 @@ std::string Report(Stats& s) {
 
     for (std::size_t i = 0; i < NumBlockKinds; ++i) {
         out += fmt::format("  {}: sent by decode on {:.1f} % of draws, built on the GPU thread "
-                           "{} times, differing from the GPU thread registers {}\n",
+                           "{} times, differing from the GPU thread registers {}, backend state "
+                           "differing from the old path {}\n",
                            KIND_NAMES[i], 100.0 * static_cast<double>(d.sent[i].Get()) / draws,
-                           s.built[i].Get(), s.mismatches[i].Get());
+                           s.built[i].Get(), s.mismatches[i].Get(),
+                           s.backend_mismatches[i].Get());
     }
     return out;
 }
@@ -275,6 +282,7 @@ std::array<std::uint8_t, Maxwell::NUM_REGS> MakeRegisterKinds() {
     mark(IR_FIELD(window_origin), viewports);
     mark(IR_FIELD(depth_mode), viewports);
     mark(IR_FIELD(viewport_scale_offset_enabled), viewports);
+    mark(IR_FIELD(surface_clip), viewports);
     constexpr std::uint8_t vertex_buffers = KindBit(BlockKind::VertexBuffers);
     mark(IR_FIELD(vertex_streams), vertex_buffers);
     mark(IR_FIELD(vertex_stream_limits), vertex_buffers);
@@ -310,6 +318,28 @@ Mode GetMode() {
         return result;
     }();
     return mode;
+}
+
+bool UseBlocks() {
+    static const bool use = [] {
+        const char* value = std::getenv("NXEMU_GPU_IR_USE");
+        const bool result = GetMode() != Mode::Off && value != nullptr && *value != 0 &&
+                            std::strcmp(value, "0") != 0;
+        if (result) {
+            LOG_INFO(HW_GPU, "GPU IR: the backend takes state from the blocks");
+        }
+        return result;
+    }();
+    return use;
+}
+
+void ReportBackendMismatch(BlockKind kind) {
+    Counter& counter = GetStats().backend_mismatches[static_cast<std::size_t>(kind)];
+    if (counter.Get() == 0) {
+        LOG_WARNING(HW_GPU, "GPU IR: {} from the block differ from the old path",
+                    KIND_NAMES[static_cast<std::size_t>(kind)]);
+    }
+    counter.Add();
 }
 
 const std::uint8_t* RegisterKinds() {
@@ -492,6 +522,8 @@ void MaxwellFrontend::OnDirectDraw(bool indexed, std::uint32_t instance_count) {
     command.args = BuildArgs(indexed, instance_count);
 
     s.stream.push_back(command);
+    last_command = command;
+    draw_ready = true;
     s.draws.Add();
     if (timed) {
         s.draw_time.samples.Add();
@@ -501,6 +533,7 @@ void MaxwellFrontend::OnDirectDraw(bool indexed, std::uint32_t instance_count) {
 }
 
 void MaxwellFrontend::OnLegacyDraw() {
+    draw_ready = false;
     GetStats().legacy_draws.Add();
 }
 

@@ -16,6 +16,10 @@
 //
 // NXEMU_GPU_IR=1 builds the IR, NXEMU_GPU_IR=verify also rebuilds every block from the GPU
 // thread registers on every draw and counts blocks that differ. Unset, nothing is built.
+//
+// NXEMU_GPU_IR_USE=1 has the backend take the state it has moved to the IR from the blocks of
+// the draw instead of the Maxwell registers (step 3). With verify, the backend also computes
+// that state the old way and counts differences.
 
 #include <array>
 #include <cstdint>
@@ -37,6 +41,21 @@ enum class Mode : std::uint8_t {
 
 /// Read once from NXEMU_GPU_IR
 Mode GetMode();
+
+/// Read once from NXEMU_GPU_IR_USE: the backend takes state from the blocks
+bool UseBlocks();
+
+/// The backend computed state from a block that differs from the old path, for verify
+void ReportBackendMismatch(BlockKind kind);
+
+/// Blocks of the direct draw the backend is about to record
+struct DrawBlocks {
+    const TargetsBlock* targets;
+    const ViewportsBlock* viewports;
+    const VertexBuffersBlock* vertex_buffers;
+    const ProgramsBlock* programs;
+    const DrawCommand* command;
+};
 
 /// Called once per presented frame on the GPU thread: reports and clears the frame's stream
 void OnFrame();
@@ -101,6 +120,17 @@ public:
     /// A draw the IR does not describe yet: it runs on the legacy path only
     void OnLegacyDraw();
 
+    /// Backend: the blocks of the draw OnDirectDraw described, once; false after OnLegacyDraw
+    bool TakeDraw(DrawBlocks& out) {
+        if (!draw_ready) {
+            return false;
+        }
+        draw_ready = false;
+        out = DrawBlocks{&targets.block, &viewports.block, &vertex_buffers.block, &programs.block,
+                         &last_command};
+        return true;
+    }
+
 private:
     template <BlockKind kind, typename Block, typename Build>
     BlockId Current(Slot<Block>& slot, Build&& build);
@@ -114,6 +144,8 @@ private:
     Slot<ProgramsBlock> programs;
     /// Kinds to build from this side's registers at the next draw
     KindMask rebuild = AllKinds;
+    DrawCommand last_command{};
+    bool draw_ready = false;
     BlockId next_id = 0;
 };
 

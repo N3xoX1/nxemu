@@ -19,6 +19,7 @@
 
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/logging/log.h"
+#include <cstring>
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/settings.h"
 #include "video_settings.h"
@@ -187,6 +188,86 @@ VkRect2D GetScissorState(const Maxwell& regs, size_t index, u32 up_scale = 1, u3
     }
     return scissor;
 }
+
+#ifdef NXEMU_GPU_IR
+// Step 3 of the GPU IR: the same state, from the neutral viewports block
+VkViewport GetViewportState(const Device& device, const VideoCommon::IR::ViewportsBlock& block,
+                            size_t index, float scale, float depth_offset) {
+    const VideoCommon::IR::ViewportsBlock::Viewport& src = block.viewports[index];
+    const auto conv = [scale](float value) {
+        float new_value = value * scale;
+        if (scale < 1.0f) {
+            const bool sign = std::signbit(value);
+            new_value = std::round(std::abs(new_value));
+            new_value = sign ? -new_value : new_value;
+        }
+        return new_value;
+    };
+    const float x = conv(src.translate[0] - src.scale[0]);
+    const float width = conv(src.scale[0] * 2.0f);
+    float y = conv(src.translate[1] - src.scale[1]);
+    float height = conv(src.scale[1] * 2.0f);
+    const bool y_negate = !device.IsNvViewportSwizzleSupported() &&
+                          src.swizzle[1] == VideoCommon::IR::ViewportSwizzle::NegativeY;
+    if (block.origin_lower_left != 0) {
+        FlipLowerLeftViewportY(y, height, conv(static_cast<f32>(block.clip_height)));
+    }
+    if (y_negate) {
+        y += height;
+        height = -height;
+    }
+    const float reduce_z = block.depth_minus_one_to_one != 0 ? 1.0f : 0.0f;
+    VkViewport viewport{
+        .x = x,
+        .y = y,
+        .width = width != 0.0f ? width : 1.0f,
+        .height = height != 0.0f ? height : 1.0f,
+        .minDepth = src.translate[2] - src.scale[2] * reduce_z + depth_offset,
+        .maxDepth = src.translate[2] + src.scale[2] + depth_offset,
+    };
+    if (!device.IsExtDepthRangeUnrestrictedSupported()) {
+        viewport.minDepth = std::clamp(viewport.minDepth, 0.0f, 1.0f);
+        viewport.maxDepth = std::clamp(viewport.maxDepth, 0.0f, 1.0f);
+    }
+    return viewport;
+}
+
+VkRect2D GetScissorState(const VideoCommon::IR::ViewportsBlock& block, size_t index,
+                         u32 up_scale, u32 down_shift) {
+    const VideoCommon::IR::ViewportsBlock::Scissor& src = block.scissors[index];
+    if (src.enable == 0) {
+        return VkRect2D{.offset = {0, 0},
+                        .extent = {static_cast<u32>(std::numeric_limits<s32>::max()),
+                                   static_cast<u32>(std::numeric_limits<s32>::max())}};
+    }
+    const auto scale_up = [&](s32 value) -> s32 {
+        if (value == 0) {
+            return 0U;
+        }
+        const s32 upset = value * up_scale;
+        s32 acumm = 0;
+        if ((up_scale >> down_shift) == 0) {
+            acumm = upset % 2;
+        }
+        const s32 converted_value = (value * up_scale) >> down_shift;
+        return value < 0 ? std::min<s32>(converted_value - acumm, -1)
+                         : std::max<s32>(converted_value + acumm, 1);
+    };
+    s32 min_y = src.min_y;
+    s32 max_y = src.max_y;
+    if (block.origin_lower_left != 0) {
+        FlipLowerLeftScissorY(min_y, max_y, static_cast<s32>(block.clip_height));
+    }
+    min_y = std::max(min_y, 0);
+    max_y = std::max(max_y, 0);
+    VkRect2D scissor;
+    scissor.offset.x = scale_up(src.min_x);
+    scissor.offset.y = scale_up(min_y);
+    scissor.extent.width = scale_up(src.max_x - src.min_x);
+    scissor.extent.height = scale_up(max_y - min_y);
+    return scissor;
+}
+#endif
 
 DrawParams MakeDrawParams(const MaxwellDrawState& draw_state, u32 num_instances, bool is_indexed) {
     DrawParams params{
@@ -459,6 +540,20 @@ bool RasterizerVulkan::ConfigureFromLastDraw(GraphicsPipeline* pipeline, bool is
 
 void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
     vtg_instance_count = instance_count;
+#ifdef NXEMU_GPU_IR
+    // Step 3 of the GPU IR: the state moved to the IR comes from the draw's blocks
+    ir_viewports = nullptr;
+    VideoCommon::IR::DrawBlocks ir_blocks;
+    if (VideoCommon::IR::UseBlocks()) {
+        if (VideoCommon::IR::MaxwellFrontend* const ir = maxwell3d->draw_manager->IrFrontend();
+            ir != nullptr && ir->TakeDraw(ir_blocks)) {
+            ir_viewports = ir_blocks.viewports;
+        }
+    }
+    SCOPE_EXIT {
+        ir_viewports = nullptr;
+    };
+#endif
     PrepareDraw(is_indexed, DrawArguments::Registers,
                 [this, is_indexed, instance_count](const GraphicsPipeline* pipeline) {
         if (pipeline->IsVtgAsCompute()) {
@@ -1915,30 +2010,45 @@ void RasterizerVulkan::UpdateViewportsState(Tegra::Engines::Maxwell3D::Regs& reg
         return;
     }
     maxwell3d->dirty.flags[Dirty::Scissors] = true;
-    if (!regs.viewport_scale_offset_enabled) {
-        const float scale = texture_cache.IsRescaling() ? videoSettings.resolution_info.up_factor : 1.0f;
-        const VkViewport viewport = SurfaceClipViewport(
-            regs.surface_clip.x, regs.surface_clip.y, regs.surface_clip.width, regs.surface_clip.height,
-            regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft, scale);
-        scheduler.Record([this, viewport](vk::CommandBuffer cmdbuf) {
-            const u32 num_viewports = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
-            std::array<VkViewport, Maxwell::NumViewports> viewport_list{};
-            viewport_list.fill(viewport);
-            const vk::Span<VkViewport> viewports(viewport_list.data(), num_viewports);
-            cmdbuf.SetViewport(0, viewports);
-        });
-        return;
+    const float scale = texture_cache.IsRescaling() ? videoSettings.resolution_info.up_factor : 1.0f;
+    std::array<VkViewport, Maxwell::NumViewports> viewport_list{};
+    const auto from_registers = [&] {
+        if (!regs.viewport_scale_offset_enabled) {
+            viewport_list.fill(SurfaceClipViewport(
+                regs.surface_clip.x, regs.surface_clip.y, regs.surface_clip.width,
+                regs.surface_clip.height,
+                regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft, scale));
+            return;
+        }
+        for (size_t index = 0; index < viewport_list.size(); ++index) {
+            viewport_list[index] = GetViewportState(device, regs, index, scale, depth_offset);
+        }
+    };
+#ifdef NXEMU_GPU_IR
+    if (const VideoCommon::IR::ViewportsBlock* const block = ir_viewports) {
+        if (block->transform_enabled == 0) {
+            viewport_list.fill(SurfaceClipViewport(block->clip_x, block->clip_y, block->clip_width,
+                                                   block->clip_height,
+                                                   block->origin_lower_left != 0, scale));
+        } else {
+            for (size_t index = 0; index < viewport_list.size(); ++index) {
+                viewport_list[index] = GetViewportState(device, *block, index, scale, depth_offset);
+            }
+        }
+        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
+            const std::array<VkViewport, Maxwell::NumViewports> from_block = viewport_list;
+            from_registers();
+            if (std::memcmp(&from_block, &viewport_list, sizeof(viewport_list)) != 0) {
+                VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Viewports);
+            }
+            viewport_list = from_block;
+        }
+    } else {
+        from_registers();
     }
-    const bool is_rescaling{texture_cache.IsRescaling()};
-    const float scale = is_rescaling ? videoSettings.resolution_info.up_factor : 1.0f;
-    const auto viewport = [&](size_t index) {
-        return GetViewportState(device, regs, index, scale, depth_offset);
-    };
-    const std::array viewport_list{
-        viewport(0),  viewport(1),  viewport(2),  viewport(3),  viewport(4),  viewport(5),
-        viewport(6),  viewport(7),  viewport(8),  viewport(9),  viewport(10), viewport(11),
-        viewport(12), viewport(13), viewport(14), viewport(15),
-    };
+#else
+    from_registers();
+#endif
     scheduler.Record([this, viewport_list](vk::CommandBuffer cmdbuf) {
         const u32 num_viewports = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
         const vk::Span<VkViewport> viewports(viewport_list.data(), num_viewports);
@@ -1950,45 +2060,45 @@ void RasterizerVulkan::UpdateScissorsState(Tegra::Engines::Maxwell3D::Regs& regs
     if (!state_tracker.TouchScissors()) {
         return;
     }
-    if (!regs.viewport_scale_offset_enabled) {
-        const bool scaled = texture_cache.IsRescaling();
-        const VkRect2D scissor = SurfaceClipScissor(
-            regs.surface_clip.x, regs.surface_clip.y, regs.surface_clip.width, regs.surface_clip.height,
-            scaled ? videoSettings.resolution_info.up_scale : 1U,
-            scaled ? videoSettings.resolution_info.down_shift : 0U);
-        scheduler.Record([this, scissor](vk::CommandBuffer cmdbuf) {
-            const u32 num_scissors = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
-            std::array<VkRect2D, Maxwell::NumViewports> scissor_list{};
-            scissor_list.fill(scissor);
-            const vk::Span<VkRect2D> scissors(scissor_list.data(), num_scissors);
-            cmdbuf.SetScissor(0, scissors);
-        });
-        return;
-    }
-    u32 up_scale = 1;
-    u32 down_shift = 0;
-    if (texture_cache.IsRescaling()) {
-        up_scale = videoSettings.resolution_info.up_scale;
-        down_shift = videoSettings.resolution_info.down_shift;
-    }
-    const std::array scissor_list{
-        GetScissorState(regs, 0, up_scale, down_shift),
-        GetScissorState(regs, 1, up_scale, down_shift),
-        GetScissorState(regs, 2, up_scale, down_shift),
-        GetScissorState(regs, 3, up_scale, down_shift),
-        GetScissorState(regs, 4, up_scale, down_shift),
-        GetScissorState(regs, 5, up_scale, down_shift),
-        GetScissorState(regs, 6, up_scale, down_shift),
-        GetScissorState(regs, 7, up_scale, down_shift),
-        GetScissorState(regs, 8, up_scale, down_shift),
-        GetScissorState(regs, 9, up_scale, down_shift),
-        GetScissorState(regs, 10, up_scale, down_shift),
-        GetScissorState(regs, 11, up_scale, down_shift),
-        GetScissorState(regs, 12, up_scale, down_shift),
-        GetScissorState(regs, 13, up_scale, down_shift),
-        GetScissorState(regs, 14, up_scale, down_shift),
-        GetScissorState(regs, 15, up_scale, down_shift),
+    const bool scaled = texture_cache.IsRescaling();
+    const u32 up_scale = scaled ? videoSettings.resolution_info.up_scale : 1U;
+    const u32 down_shift = scaled ? videoSettings.resolution_info.down_shift : 0U;
+    std::array<VkRect2D, Maxwell::NumViewports> scissor_list{};
+    const auto from_registers = [&] {
+        if (!regs.viewport_scale_offset_enabled) {
+            scissor_list.fill(SurfaceClipScissor(regs.surface_clip.x, regs.surface_clip.y,
+                                                 regs.surface_clip.width,
+                                                 regs.surface_clip.height, up_scale, down_shift));
+            return;
+        }
+        for (size_t index = 0; index < scissor_list.size(); ++index) {
+            scissor_list[index] = GetScissorState(regs, index, up_scale, down_shift);
+        }
     };
+#ifdef NXEMU_GPU_IR
+    if (const VideoCommon::IR::ViewportsBlock* const block = ir_viewports) {
+        if (block->transform_enabled == 0) {
+            scissor_list.fill(SurfaceClipScissor(block->clip_x, block->clip_y, block->clip_width,
+                                                 block->clip_height, up_scale, down_shift));
+        } else {
+            for (size_t index = 0; index < scissor_list.size(); ++index) {
+                scissor_list[index] = GetScissorState(*block, index, up_scale, down_shift);
+            }
+        }
+        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
+            const std::array<VkRect2D, Maxwell::NumViewports> from_block = scissor_list;
+            from_registers();
+            if (std::memcmp(&from_block, &scissor_list, sizeof(scissor_list)) != 0) {
+                VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Viewports);
+            }
+            scissor_list = from_block;
+        }
+    } else {
+        from_registers();
+    }
+#else
+    from_registers();
+#endif
     scheduler.Record([this, scissor_list](vk::CommandBuffer cmdbuf) {
         const u32 num_scissors = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
         const vk::Span<VkRect2D> scissors(scissor_list.data(), num_scissors);

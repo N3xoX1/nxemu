@@ -44,6 +44,10 @@ class Maxwell3D;
 
 } // namespace Tegra
 
+namespace VideoCommon::IR {
+struct ViewportsBlock;
+}
+
 namespace Vulkan {
 
 struct FramebufferTextureInfo;
@@ -335,6 +339,10 @@ private:
     u32 frame_draws = 0;
     u32 frame_skipped_draws = 0;
     float depth_compare_offset = 0.0f;
+#ifdef NXEMU_GPU_IR
+    /// Viewports block of the direct draw being recorded, with NXEMU_GPU_IR_USE
+    const VideoCommon::IR::ViewportsBlock* ir_viewports{};
+#endif
 };
 
 } // namespace Vulkan
