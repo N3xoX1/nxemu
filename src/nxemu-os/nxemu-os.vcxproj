@@ -1049,6 +1049,7 @@
     <ClInclude Include="core\internal_network\socket_proxy.h" />
     <ClInclude Include="core\loader\loader.h" />
     <ClInclude Include="core\loader\nso.h" />
+    <ClInclude Include="core\guest_page_protection.h" />
     <ClInclude Include="core\memory.h" />
     <ClInclude Include="core\memory\cheat_engine.h" />
     <ClInclude Include="core\memory\cheat_code_journal.h" />
