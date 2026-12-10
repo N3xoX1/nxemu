@@ -7,7 +7,7 @@ on:
   # Build workflows save a new compiler snapshot on master whenever it drifts:
   # drop the one it replaces right away instead of waiting for the nightly sweep.
   workflow_run:
-    workflows: [Windows, Linux, macOS, Android]
+    workflows: [Windows, Windows (Visual Studio), Linux, macOS, Android]
     types: [completed]
     branches: [master]
   schedule:
@@ -55,7 +55,7 @@ jobs:
           dry_run = os.environ['DRY_RUN'].lower() == 'true'
           master_ref = 'refs/heads/master'
           compiler_key = re.compile(
-              r'^(macos-arm64-release-v2|windows-x64-release-v1|windows-x64-ccache-v1|'
+              r'^(macos-arm64-release-v2|windows-x64-release-v1|windows-x64-ccache-v1|windows-vs-ccache-v1|'
               r'linux-x64-release-v1|android-arm64-release-v1-Linux)-'
               r'([0-9a-f]{64})-(?:[0-9a-f]{40}|daily-\d{4}-\d{2}-\d{2})$'
           )
