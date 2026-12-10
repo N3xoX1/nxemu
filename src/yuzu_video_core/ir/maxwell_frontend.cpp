@@ -186,13 +186,13 @@ void BuildViewports(const Maxwell& regs, ViewportsBlock& block) {
 void BuildVertexBuffers(const Maxwell& regs, VertexBuffersBlock& block) {
     for (std::size_t i = 0; i < VertexBuffersBlock::Count; ++i) {
         const Maxwell::VertexStream& stream = regs.vertex_streams[i];
+        VertexBuffersBlock::Buffer& buffer = block.buffers[i];
+        buffer.stride = stream.stride;
         if (!stream.IsEnabled()) {
             continue;
         }
-        VertexBuffersBlock::Buffer& buffer = block.buffers[i];
         buffer.address = stream.Address();
         buffer.limit = regs.vertex_stream_limits[i].Address();
-        buffer.stride = stream.stride;
         buffer.divisor =
             regs.vertex_stream_instances.IsInstancingEnabled(i) ? std::max(stream.frequency, 1U) : 0;
     }

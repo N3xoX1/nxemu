@@ -548,10 +548,12 @@ void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
         if (VideoCommon::IR::MaxwellFrontend* const ir = maxwell3d->draw_manager->IrFrontend();
             ir != nullptr && ir->TakeDraw(ir_blocks)) {
             ir_viewports = ir_blocks.viewports;
+            buffer_cache.ir_vertex_buffers = ir_blocks.vertex_buffers;
         }
     }
     SCOPE_EXIT {
         ir_viewports = nullptr;
+        buffer_cache.ir_vertex_buffers = nullptr;
     };
 #endif
     PrepareDraw(is_indexed, DrawArguments::Registers,

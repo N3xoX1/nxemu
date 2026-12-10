@@ -1888,19 +1888,38 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
         return;
     }
     const Maxwell::VertexStream& array = maxwell3d->regs.vertex_streams[index];
+    u32 stride = array.stride;
+    bool enabled = array.enable != 0;
+    GPUVAddr gpu_addr_begin = array.Address();
+    GPUVAddr gpu_addr_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
+#ifdef NXEMU_GPU_IR
+    if (const VideoCommon::IR::VertexBuffersBlock* const block = ir_vertex_buffers) {
+        // Step 3 of the GPU IR: the stream comes from the draw's block. A stream enabled at
+        // address 0 is no buffer either way.
+        const VideoCommon::IR::VertexBuffersBlock::Buffer& buffer = block->buffers[index];
+        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify &&
+            (buffer.stride != stride ||
+             (buffer.address != 0 && (!enabled || buffer.address != gpu_addr_begin ||
+                                      buffer.limit + 1 != gpu_addr_end)) ||
+             (buffer.address == 0 && enabled && gpu_addr_begin != 0))) {
+            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::VertexBuffers);
+        }
+        stride = buffer.stride;
+        enabled = buffer.address != 0;
+        gpu_addr_begin = buffer.address;
+        gpu_addr_end = buffer.limit + 1;
+    }
+#endif
     // Rebasing a vertex buffer does not change its input layout. On Vulkan devices
     // without extended dynamic state, only a changed stride requires a refresh.
     if (runtime.NeedsVertexInputStrideTracking()) {
-        runtime.NotifyVertexBufferStride(index, array.stride, maxwell3d->dirty.flags);
+        runtime.NotifyVertexBufferStride(index, stride, maxwell3d->dirty.flags);
     }
-    if (array.enable == 0) {
+    if (!enabled) {
         channel_state->vertex_buffers[index] = NULL_BINDING;
         maxwell3d->dirty.flags[Dirty::VertexBuffer0 + index] = false;
         return;
     }
-    const Maxwell::VertexStreamLimit& limit = maxwell3d->regs.vertex_stream_limits[index];
-    const GPUVAddr gpu_addr_begin = array.Address();
-    const GPUVAddr gpu_addr_end = limit.Address() + 1;
     const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr_begin);
     const u32 address_size = static_cast<u32>(gpu_addr_end - gpu_addr_begin);
     u32 size = address_size; // TODO: Analyze stride and number of vertices

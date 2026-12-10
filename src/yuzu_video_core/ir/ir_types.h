@@ -125,8 +125,8 @@ struct VertexBuffersBlock {
     static constexpr std::size_t Count = 32;
     struct Buffer {
         GpuAddress address; ///< 0 when the stream is disabled
-        GpuAddress limit;   ///< last valid byte
-        std::uint32_t stride;
+        GpuAddress limit;   ///< last valid byte, 0 when the stream is disabled
+        std::uint32_t stride; ///< also set on a disabled stream: the input layout keeps it
         std::uint32_t divisor; ///< 0: per vertex; else per instance, step rate
     };
     std::array<Buffer, Count> buffers;

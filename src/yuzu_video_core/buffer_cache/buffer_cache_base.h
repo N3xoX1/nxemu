@@ -38,6 +38,9 @@
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#ifdef NXEMU_GPU_IR
+#include "yuzu_video_core/ir/maxwell_frontend.h"
+#endif
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
@@ -204,6 +207,12 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
     };
 
 public:
+#ifdef NXEMU_GPU_IR
+    /// Vertex buffers block of the direct draw being recorded, set by the rasterizer with
+    /// NXEMU_GPU_IR_USE: the streams come from it instead of the registers
+    const VideoCommon::IR::VertexBuffersBlock* ir_vertex_buffers{};
+#endif
+
     explicit BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, Runtime& runtime_);
 
     ~BufferCache();
