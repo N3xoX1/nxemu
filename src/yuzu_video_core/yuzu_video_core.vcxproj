@@ -37,6 +37,12 @@
       <PreprocessorDefinitions>NXEMU_COHERENCE_OBSERVER=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
+  <!-- msbuild /p:NxGpuIr=true builds the experimental GPU IR, off in release builds (about 1 % FPS) -->
+  <ItemDefinitionGroup Condition="'$(NxGpuIr)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>NXEMU_GPU_IR=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="buffer_cache\buffer_base.h" />
     <ClInclude Include="coherence\contract.h" />

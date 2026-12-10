@@ -734,13 +734,13 @@ Not exercised by the corpus: the GPU thread never had to build a block (0 builds
 kind was sent as unknown. Those paths are covered by verify mode, but no capture needed them
 yet. A live run of games with more HLE macros will.
 
-With the IR off, the remaining cost is:
-
-- one OR per decode register write;
-- one predictable branch on executable decode methods;
-- one branch on HLE register writes on the GPU thread.
-
-An FPS bench of off against the parent commit is still to do.
+**Build option.** The hooks cost FPS even with `NXEMU_GPU_IR` unset: one OR per decode
+register write, branches on executable methods and on HLE writes, and new Maxwell3D fields.
+TOTK, 4 A/B pairs against the commit before the IR (f3133a2600): 216.0 fps against
+218.9 fps, -1.3 %, lower in all 4 pairs. The IR is now compiled only with
+`msbuild /p:NxGpuIr=true` (CMake `-DNXEMU_GPU_IR=ON`). Without it the hooks are compiled
+out: 219.0 fps against 219.7 over 5 pairs, within noise. The IR must reach zero cost
+before it can be on in release builds; step 3 replaces work, it does not add any.
 
 Next: step 3, a Vulkan consumer of the blocks. It will cache the render pass and framebuffer
 per targets id, the viewport state per viewports id, and the vertex buffer bindings per

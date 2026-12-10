@@ -3469,7 +3469,9 @@ private:
             return;
         }
         front_regs.reg_array[method] = value;
+#ifdef NXEMU_GPU_IR
         ir_dirty |= ir_kinds[method];
+#endif
         if (stream_run_open && method == stream_run_next) {
             stream.push_back(value);
             stream[stream_run_pos] += 1U << 8;
@@ -3543,6 +3545,7 @@ private:
 
     VideoCommon::GPUThread::BackQueue* back_queue{};
 
+#ifdef NXEMU_GPU_IR
     /// GPU IR, decode side: per register, the kinds of block that read it (all zero when the
     /// IR is off), and the kinds whose registers changed since the last StreamBlocks entry
     const u8* ir_kinds{};
@@ -3559,6 +3562,7 @@ private:
             ir_dirty |= ir_kinds[reg];
         }
     }
+#endif
     Host1x::SyncpointManager* decode_syncpoints{};
     bool current_macro_payload{};
     std::vector<std::unique_ptr<StreamBlock>> block_storage;

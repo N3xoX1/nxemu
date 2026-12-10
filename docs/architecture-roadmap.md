@@ -230,20 +230,43 @@ it itself, generically:
   - smaller binaries.
 - Module boundaries follow the layers: frontends, IR, core, backends.
 
+### T10. Resource Lifetime Manager (core, before T2)
+
+- Content: one owner for the destruction of every host resource (buffers,
+  images, views, samplers, descriptor sets, staging memory). A resource is
+  freed or reused only after every command that references it has completed:
+  invariant I4 of the contract. Ids and generations of IR blocks are the keys.
+- Why a track of its own: today each cache frees on its own rules (ticks,
+  frame counts, garbage collection passes). With one recording thread that
+  holds; with T2's workers recording in parallel, a resource can be
+  referenced by a batch still being recorded on another thread. A single
+  manager that tracks the last command using each resource is the condition
+  for T2, and later for T4 and T5.
+- Gain: no use-after-free class of crashes (the shader UAF fixed in
+  19cb98ef23 was one), memory freed as soon as it is safe instead of after
+  fixed delays.
+- Risk: the cost of tracking per command. Track per recording batch, not
+  per draw.
+
 ## 4. Order
 
 | Phase | Tracks | Exit criterion |
 |---|---|---|
-| A | T0 (done), contract step 1 (observer, done), observer runs in gameplay and on the bug-history games | no missed case in the corpus games |
-| B | T1 direct draws, then T2 prototype on direct draws | IR draws at or under 1.0 µs; parallel recording scales on TOTK |
-| C | T3 NVN frontend prototype on the IR (TOTK), beside T1's extension to the other command kinds | TOTK image right through NVN on the IR; FPS above the hardware path |
-| D | Coherency manager decides (contract step 5); T4 and T5 | old structures retired one by one per contract 5.9 |
-| E | T6 and T7 | no stutter after install; CPU recomp tier |
+| A | T0: safety net, observer, invariants I1-I6 and GPU resource lifetimes checked in debug builds | no missed case in the corpus games; invariant checks catch the known bug history |
+| B | T1 direct draws (first experimental build, behind `NXEMU_GPU_IR`) | blocks right on the corpus; GPU thread cost of the IR near zero (done for direct draws: 43 ns per draw) |
+| C | Active coherency foundations (contract steps 3 to 5) and T10 Resource Lifetime Manager | coherency decided outside the draw; every host resource freed through one manager |
+| D | T2 parallel recording prototype on direct draws | recording scales on TOTK: first large gain |
+| E | T1 extended to the other command kinds (indirect, clears, compute, transfers) | gains on more games |
+| F | T3 NVN frontend on the IR | TOTK image right through NVN on the IR; FPS above the hardware path |
+| G | T4 and T5 | stability, less memory; old structures retired per contract 5.9 |
+| H | T6 and T7 | no stutter after install; lower CPU cost |
 | ongoing | T8, T9, Ampere frontend, Metal on the core | — |
 
-- Phase B and the start of phase C can overlap. T3 needs only IR direct
-  draws to start.
+- Coherency and resource lifetimes come before T2: parallel workers need
+  decisions taken before recording and resources whose release does not
+  depend on the order threads finish in.
 - T7 is independent of the GPU work and can run in parallel.
+- Order revised 2026-12-10 after an outside review of the plan.
 
 ## 5. Open questions
 
