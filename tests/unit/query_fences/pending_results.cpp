@@ -2,8 +2,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include "yuzu_video_core/query_cache/pending_results.h"
+#include "yuzu_video_core/query_cache/query_base.h"
 
+using VideoCommon::GuestQuery;
 using VideoCommon::PendingResults;
+using VideoCommon::QueryBase;
+using VideoCommon::QueryFlagBits;
 
 namespace {
 int failures = 0;
@@ -74,6 +78,60 @@ void CheckSameAddressEntries() {
     results.Completed(A, 1);
     Check(!results.Any(A, 4), "all written");
 }
+
+void CheckCancelAndByteMask() {
+    PendingResults results;
+    results.Add(A, 16, 1, false);
+    results.Cancel(A, 1);
+    Check(!results.Any(A, 16), "cancelled ordinary report removed");
+
+    GuestQuery long_query(true, A, 0x1122334455667788ULL);
+    Check(long_query.IsFinalValueSynced(), "GuestQuery starts final-value synced");
+    Check(long_query.ReportSize() == 16, "timestamped report is 16 bytes");
+    Check(long_query.SkipByteMask() == 0, "initial skip mask is zero");
+
+    Check(!long_query.MaskOverlappingBytes(A - 4, 4), "adjacent before does not overlap");
+    Check(!long_query.MaskOverlappingBytes(A + 16, 4), "adjacent after does not overlap");
+    Check(long_query.SkipByteMask() == 0, "non-overlapping writes leave mask zero");
+
+    // 4-byte fast payload at offset 0 masks only bytes 0..3; bytes 4..15 remain pending.
+    Check(!long_query.MaskOverlappingBytes(A, 4), "4B over 16B is partial");
+    Check(long_query.SkipByteMask() == 0x000FU, "bytes 0..3 masked");
+
+    // 4-byte fast payload at offset +8 masks bytes 8..11 (inside timestamp).
+    Check(!long_query.MaskOverlappingBytes(A + 8, 4), "offset +8 is still partial");
+    Check(long_query.SkipByteMask() == 0x0F0FU, "bytes 0..3 and 8..11 masked");
+
+    // Independent flags do not disturb the 16-bit byte mask.
+    long_query.MarkAsyncRewritten();
+    long_query.MarkAsyncPublished();
+    Check(long_query.IsAsyncRewritten() && long_query.IsAsyncPublished(), "async bits set");
+    Check(long_query.SkipByteMask() == 0x0F0FU, "flags preserve byte mask");
+
+    // Overwriting full 16 bytes completes the mask.
+    Check(long_query.MaskOverlappingBytes(A, 16), "full 16B completes mask");
+    Check(long_query.SkipByteMask() == 0xFFFFU, "all 16 bytes masked");
+
+    GuestQuery short_query(false, A, 0xCAFEBABEULL);
+    Check(short_query.ReportSize() == 4, "short report is 4 bytes");
+    Check(!short_query.MaskOverlappingBytes(A - 2, 4), "partial head overlap on 4B");
+    Check(short_query.SkipByteMask() == 0x0003U, "bytes 0..1 masked");
+    Check(short_query.MaskOverlappingBytes(A + 2, 4), "tail overlap finishes 4B");
+    Check(short_query.SkipByteMask() == 0x000FU, "all 4 bytes masked");
+
+    // R3-06: PendingResults::MaskBytes clears only published bytes while keeping remaining bytes
+    // protected until they land or are also masked.
+    results.Add(A, 16, 10, false);
+    results.MaskBytes(A, 10, A, 4);
+    Check(!results.Any(A, 4), "published bytes 0..3 no longer pending");
+    Check(results.Any(A + 4, 4), "remaining value bytes 4..7 still pending");
+    Check(results.Any(A + 8, 8), "remaining timestamp bytes 8..15 still pending");
+    results.MaskBytes(A, 10, A + 8, 8);
+    Check(!results.Any(A + 8, 8), "timestamp bytes 8..15 cleared");
+    Check(results.Any(A + 4, 4), "bytes 4..7 still pending");
+    results.MaskBytes(A, 10, A + 4, 4);
+    Check(!results.Any(A, 16), "entry removed once all bytes masked");
+}
 } // namespace
 
 int main() {
@@ -81,6 +139,7 @@ int main() {
     CheckReplacedReportStillWritesTimestamp();
     CheckReplacedHeldPayloadSkipsWrite();
     CheckSameAddressEntries();
+    CheckCancelAndByteMask();
     if (failures != 0) {
         return EXIT_FAILURE;
     }
