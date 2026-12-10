@@ -2,14 +2,10 @@
 #include "rml_events.h"
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Event.h>
-#include <cmath>
 #include <nxemu/ui/i18n/translation.h>
 
 namespace
 {
-constexpr float kScreenWidth = 1280.0f;
-constexpr float kScreenHeight = 720.0f;
-
 std::string Escape(std::string_view text)
 {
     std::string out;
@@ -126,6 +122,7 @@ void MiiEditor::Apply(const Command & command)
 void MiiEditor::Hide()
 {
     m_visible = false;
+    m_screenFit.Reset();
     if (m_screen != nullptr)
     {
         m_screen->SetClass("shown", false);
@@ -179,7 +176,10 @@ void MiiEditor::Update(ISystemModules * modules)
         Abandon();
         return;
     }
-    LayoutScreen();
+    if (m_screen != nullptr)
+    {
+        m_screen->SetClass("shown", m_screenFit.Fit(m_host, m_screen));
+    }
     for (AppletButton button : m_input.Poll(*modules))
     {
         m_closing = m_closing || button == AppletButton::A || button == AppletButton::B;
@@ -195,41 +195,14 @@ void MiiEditor::Update(ISystemModules * modules)
     }
 }
 
-void MiiEditor::LayoutScreen()
-{
-    if (m_screen == nullptr)
-    {
-        return;
-    }
-    const Rml::Vector2f area = m_host->GetBox().GetSize(Rml::BoxArea::Border);
-    if (area.x <= 0.0f || area.y <= 0.0f || (area.x == m_layoutWidth && area.y == m_layoutHeight))
-    {
-        return;
-    }
-    m_layoutWidth = area.x;
-    m_layoutHeight = area.y;
-    float width = area.x;
-    float height = width * kScreenHeight / kScreenWidth;
-    if (height > area.y)
-    {
-        height = area.y;
-        width = height * kScreenWidth / kScreenHeight;
-    }
-    m_screen->SetProperty(Rml::PropertyId::Left, Rml::Property(std::floor((area.x - width) / 2.0f), Rml::Unit::PX));
-    m_screen->SetProperty(Rml::PropertyId::Top, Rml::Property(std::floor((area.y - height) / 2.0f), Rml::Unit::PX));
-    m_screen->SetProperty(Rml::PropertyId::Width, Rml::Property(std::round(width), Rml::Unit::PX));
-    m_screen->SetProperty(Rml::PropertyId::Height, Rml::Property(std::round(height), Rml::Unit::PX));
-    m_screen->SetProperty(Rml::PropertyId::FontSize, Rml::Property(height / kScreenHeight, Rml::Unit::PX));
-}
-
 void MiiEditor::Render()
 {
     if (!m_visible || m_screen == nullptr)
     {
         return;
     }
+    // The screen shows once it has its size (Update).
     m_host->SetClass("shown", true);
-    m_screen->SetClass("shown", true);
     m_title->SetInnerRML(Escape(Tr("Mii")));
     m_body->SetInnerRML("<div class=\"mii-message\"><div class=\"mii-message-title\">" + Escape(Tr("A firmware is required to create or edit Miis.")) +
                         "</div><div class=\"mii-message-text\">" +

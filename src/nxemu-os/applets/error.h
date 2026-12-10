@@ -26,7 +26,7 @@ class DefaultErrorApplet final :
 {
 public:
     void Close() override;
-    void ShowError(uint32_t result_raw, void * user_data, SimpleFinishedFn finished) const override;
-    void ShowErrorWithTimestamp(uint32_t result_raw, int64_t time_unix_seconds, void * user_data, SimpleFinishedFn finished) const override;
-    void ShowCustomErrorText(uint32_t result_raw, const char * dialog_text_utf8, const char * fullscreen_text_utf8, void * user_data, SimpleFinishedFn finished) const override;
+    void ShowError(uint32_t error_category, uint32_t error_number, void * user_data, SimpleFinishedFn finished) const override;
+    void ShowErrorWithTimestamp(uint32_t error_category, uint32_t error_number, int64_t time_unix_seconds, void * user_data, SimpleFinishedFn finished) const override;
+    void ShowCustomErrorText(uint32_t error_category, uint32_t error_number, const char * dialog_text_utf8, const char * fullscreen_text_utf8, void * user_data, SimpleFinishedFn finished) const override;
 };

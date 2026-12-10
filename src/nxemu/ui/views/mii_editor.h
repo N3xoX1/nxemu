@@ -48,7 +48,6 @@ private:
     void Apply(const Command & command);
     void Hide();
     void Render();
-    void LayoutScreen();
     void Done();
 
     Rml::Element * const m_host;
@@ -70,8 +69,7 @@ private:
     bool m_visible = false;
     // A or B was pressed: the screen closes on release, so the game does not see the press.
     bool m_closing = false;
-    float m_layoutWidth = 0.0f;
-    float m_layoutHeight = 0.0f;
+    AppletScreenFit m_screenFit;
     AppletInput m_input;
     NpadIdType m_legendController = NpadIdType::Invalid;
     NpadStyleIndex m_legendStyle = NpadStyleIndex::None;
