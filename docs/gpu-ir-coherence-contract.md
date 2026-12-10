@@ -653,25 +653,28 @@ What this decides:
 
 ### Replay determinism found on the way
 
-Slowing the GPU thread (a pure busy-wait per draw, no IR) changes 3 frames
-of totk-field-night: rain particles and lights on the horizon. Before, that
-looked like an IR regression. It is a timing-dependent path in the renderer,
-present without any IR.
+Slowing the GPU thread (a pure busy-wait per draw, no IR) changed 3 frames
+of totk-field-night: rain particles and lights on the horizon.
 
-What I ruled out:
+- **Cause:** the fast readback path. Without exact readback, query results
+  and buffer downloads reach guest memory when the host GPU finishes. A
+  slower or faster GPU thread therefore changes what later guest work reads.
+  This is the intended speed trade of the High preset, not a coherency bug.
+- **Proof:** with `nxcore:GpuExactReadback` on, the busy-wait run matches
+  the reference (3 runs out of 3). Ruled out on the way: replay timestamps,
+  split GPU thread, reactive flushing, strict compute ordering, GPU command
+  synchronization, fast GPU time, and the other accuracy flags one by one.
+- **Fix:** replays now force exact readback. Captures replay the same
+  whatever the speed of the build under test.
 
-- **Replay GPU timestamps.** They now derive from the record position, not
-  from host time or a call count, and the frames still change.
-- **The speed settings.** Forcing each of these did not remove it:
-  - split GPU thread;
-  - reactive flushing;
-  - strict compute ordering;
-  - GPU command synchronization;
-  - fast GPU time.
+One frame stays random: frame 43 of totk-field-night (whole-scene exposure)
+differs between two replays of the same build in about 1 run out of 7, even
+with exact readback. It looks like an auto-exposure reduction whose result
+depends on host GPU execution order. `gpu-compare.ps1` now reads
+`<capture>.noise` next to a capture: frame numbers listed there are reported
+but do not fail the gate. `totk-field-night.noise` lists 43.
 
-Frame 43 also differs between two replays of the same build.
-
-This is a race to find: either a coherency bug or a missing wait in the
-replayer. The corpus gate must record these frames as known noise until it
-is fixed. For experiments, the replayer accepts `NXEMU_REPLAY_FALSE` and
-`NXEMU_REPLAY_TRUE`: comma-separated setting names to force.
+For experiments, the replayer accepts `NXEMU_REPLAY_FALSE` and
+`NXEMU_REPLAY_TRUE`: comma-separated setting names to force (a short name
+such as `SplitGpuThread` sets both nxvideo scopes, a full identifier such
+as `nxcore:GpuExactReadback` sets that one).

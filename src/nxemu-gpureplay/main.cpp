@@ -671,6 +671,9 @@ int main(int argc, char** argv) {
                                 NXVideoSetting::GameBackgroundGpuReadbacks}) {
         settings.SetBool(setting, false);
     }
+    // Exact readback: without it, query results and buffer downloads reach guest memory when the
+    // host GPU is done, so a slower or faster GPU thread changes what later draws read (TOTK rain)
+    settings.SetBool("nxcore:GpuExactReadback", true);
     // NXEMU_REPLAY_FALSE / NXEMU_REPLAY_TRUE: comma separated setting names (SplitGpuThread for
     // nxvideo:SystemSplitGpuThread and nxvideo:GameSplitGpuThread) to force, for experiments
     for (const auto& [env, value] : {std::pair{"NXEMU_REPLAY_FALSE", false},
@@ -685,8 +688,13 @@ int main(int argc, char** argv) {
             if (name.empty()) {
                 continue;
             }
-            for (const char* scope : {"nxvideo:System", "nxvideo:Game"}) {
-                settings.SetBool((std::string(scope) + name).c_str(), value);
+            if (name.find(':') != std::string::npos) {
+                // A full identifier, such as nxcore:GpuExactReadback
+                settings.SetBool(name.c_str(), value);
+            } else {
+                for (const char* scope : {"nxvideo:System", "nxvideo:Game"}) {
+                    settings.SetBool((std::string(scope) + name).c_str(), value);
+                }
             }
             std::printf("nxgpureplay: %s = %s\n", name.c_str(), value ? "on" : "off");
         }

@@ -6,6 +6,9 @@
 # -A is the reference build, -B the build under test. Each module is copied under -Out first,
 # so the build folders can change while the script runs. Exit code 0 when every capture
 # matches within the tolerance, 1 otherwise.
+#
+# <capture>.noise next to a capture lists frame numbers known to differ between two replays of
+# the same build (one per line, # starts a comment). Those frames are reported, not failed.
 param(
     [Parameter(Mandatory = $true)][string]$A,
     [Parameter(Mandatory = $true)][string]$B,
@@ -43,6 +46,22 @@ foreach ($capture in $captures) {
     $compare = & $Replayer --compare (Join-Path $Out "$name\A") (Join-Path $Out "$name\B") `
         --report (Join-Path $Out "$name\diff") --pixel-tolerance $PixelTolerance --max-pixels $MaxPixels 2>&1 | Out-String
     $code = $LASTEXITCODE
+    if ($code -ne 0) {
+        $noiseFile = [System.IO.Path]::ChangeExtension($capture.FullName, '.noise')
+        $noise = @()
+        if (Test-Path $noiseFile) {
+            $noise = @(Get-Content $noiseFile | ForEach-Object { ($_ -split '#')[0].Trim() } |
+                Where-Object { $_ -ne '' } | ForEach-Object { [int]$_ })
+        }
+        $over = @([regex]::Matches($compare, 'frame (\d+): \d+ pixels over') |
+            ForEach-Object { [int]$_.Groups[1].Value })
+        $missing = $compare -match '[1-9]\d* missing'
+        if ($noise.Count -gt 0 -and $over.Count -gt 0 -and -not $missing -and
+            @($over | Where-Object { $noise -notcontains $_ }).Count -eq 0) {
+            $compare += "known noise only (frames $($over -join ', ') listed in $([System.IO.Path]::GetFileName($noiseFile)))"
+            $code = 0
+        }
+    }
     "== $name"
     "  A: $($result['A'])"
     "  B: $($result['B'])"
