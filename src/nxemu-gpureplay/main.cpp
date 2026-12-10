@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstdio>
@@ -12,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -175,6 +177,10 @@ private:
     std::unordered_map<uint64_t, uint64_t> pages;
 };
 
+// Index of the capture record being replayed. GPU timestamps derive from it, not from host time
+// or from how many times something asked for the time: both change with host speed.
+std::atomic<uint64_t> g_record_index{0};
+
 class ReplayOperatingSystem final : public StubOperatingSystem {
 public:
     explicit ReplayOperatingSystem(ReplayDeviceMemory& memory_) : memory{memory_} {}
@@ -185,13 +191,21 @@ public:
         return true;
     }
     uint64_t GetGPUTicks() override {
-        // Fixed rate from replay start: GPU timestamps do not depend on host speed
-        return ticks += 1000;
+        // One step per record, plus one per call within the record so the time still moves
+        std::scoped_lock lock{ticks_mutex};
+        const uint64_t record = g_record_index.load(std::memory_order_relaxed);
+        if (record != ticks_record) {
+            ticks_record = record;
+            calls_in_record = 0;
+        }
+        return record * 1'000'000 + (++calls_in_record) * 16;
     }
 
 private:
     ReplayDeviceMemory& memory;
-    uint64_t ticks = 0;
+    std::mutex ticks_mutex;
+    uint64_t ticks_record = 0;
+    uint64_t calls_in_record = 0;
 };
 
 class ReplaySystemModules final : public StubSystemModulesBase {
@@ -657,6 +671,26 @@ int main(int argc, char** argv) {
                                 NXVideoSetting::GameBackgroundGpuReadbacks}) {
         settings.SetBool(setting, false);
     }
+    // NXEMU_REPLAY_FALSE / NXEMU_REPLAY_TRUE: comma separated setting names (SplitGpuThread for
+    // nxvideo:SystemSplitGpuThread and nxvideo:GameSplitGpuThread) to force, for experiments
+    for (const auto& [env, value] : {std::pair{"NXEMU_REPLAY_FALSE", false},
+                                     std::pair{"NXEMU_REPLAY_TRUE", true}}) {
+        const char* list = std::getenv(env);
+        std::string names = list != nullptr ? list : "";
+        size_t pos = 0;
+        while (pos < names.size()) {
+            const size_t end = std::min(names.find(',', pos), names.size());
+            const std::string name = names.substr(pos, end - pos);
+            pos = end + 1;
+            if (name.empty()) {
+                continue;
+            }
+            for (const char* scope : {"nxvideo:System", "nxvideo:Game"}) {
+                settings.SetBool((std::string(scope) + name).c_str(), value);
+            }
+            std::printf("nxgpureplay: %s = %s\n", name.c_str(), value ? "on" : "off");
+        }
+    }
     if (video == nullptr || !video->Initialize()) {
         std::fprintf(stderr, "nxgpureplay: the video module failed to start\n");
         AppCleanup();
@@ -685,6 +719,7 @@ int main(int argc, char** argv) {
     while (frames < options.max_frames && reader.Next(record, payload)) {
         PayloadReader in{payload};
         ++record_index;
+        g_record_index.store(record_index, std::memory_order_relaxed);
         if (options.trace) {
             LOG_INFO(Frontend, "replay record {} type {} size {}", record_index, record.type, record.size);
         }

@@ -96,6 +96,9 @@ add_library(video_core STATIC
     renderer_vulkan/guest_recipe_input_cache.h
     buffer_cache/buffer_base.h
     coherence/contract.h
+    ir/ir_types.h
+    ir/maxwell_frontend.cpp
+    ir/maxwell_frontend.h
     coherence/observer.cpp
     coherence/observer.h
     buffer_cache/buffer_cache_base.h

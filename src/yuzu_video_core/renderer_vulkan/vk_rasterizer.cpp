@@ -8,6 +8,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_trace.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_capture.h"
 #include <optional>
@@ -1563,6 +1564,7 @@ RasterizerVulkan::FrameDraws RasterizerVulkan::TakeFrameDraws() {
 
 void RasterizerVulkan::TickFrame() {
     NX_COHERENCE(OnFrame());
+    VideoCommon::IR::OnFrame();
     pipeline_cache.RecordDiagnosticFrame();
     draw_counter = 0;
     fence_manager.TickFrame();

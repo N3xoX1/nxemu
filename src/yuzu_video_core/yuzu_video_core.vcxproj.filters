@@ -52,6 +52,12 @@
     <ClCompile Include="shader_profile_codec.cpp"><Filter>Source Files</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <Filter Include="Header Files\ir">
+      <UniqueIdentifier>{fdae574b-ca2a-4359-9832-874c47f02a41}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\ir">
+      <UniqueIdentifier>{d9c8a2bc-e022-4195-8c9e-188f3e4e37ff}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Header Files\coherence">
       <UniqueIdentifier>{273e13ea-a11b-4cd7-85c5-a49adc5c9a39}</UniqueIdentifier>
     </Filter>
@@ -174,6 +180,12 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="ir\ir_types.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\maxwell_frontend.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
     <ClInclude Include="coherence\contract.h">
       <Filter>Header Files\coherence</Filter>
     </ClInclude>
@@ -754,6 +766,9 @@
     </ClCompile>
     <ClCompile Include="host1x\control.cpp">
       <Filter>Source Files\host1x</Filter>
+    </ClCompile>
+    <ClCompile Include="ir\maxwell_frontend.cpp">
+      <Filter>Source Files\ir</Filter>
     </ClCompile>
     <ClCompile Include="coherence\observer.cpp">
       <Filter>Source Files\coherence</Filter>

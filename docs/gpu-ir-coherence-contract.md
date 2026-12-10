@@ -597,3 +597,81 @@ That first observer build walked every page of every image write under one
 lock per page, and the game ran at about 12 FPS. Image writes now only check
 their first and last page for aliases, and each range takes the lock once.
 
+
+## 13. Step 2, first part: IR of direct draws
+
+Code: `src/yuzu_video_core/ir/` (`ir_types.h`, `maxwell_frontend.h/.cpp`), hooked in
+`DrawManager::ProcessDraw`.
+
+- `NXEMU_GPU_IR=1` builds an IR draw command for every direct draw, on the
+  GPU thread, beside the legacy draw. The command holds:
+  - five neutral blocks (targets, viewports, vertex buffers, programs,
+    uniforms);
+  - the draw arguments.
+- `NXEMU_GPU_IR=verify` also rebuilds every block on every draw, and counts
+  blocks whose content changed while Maxwell's generation counters said
+  nothing changed.
+- Unset, the draw path pays one predictable branch.
+- The report goes to the log every 600 frames, and to
+  `NXEMU_GPU_IR_REPORT`.
+
+### Results on the capture corpus (2026-12-10)
+
+| Capture | draws | block changes missed by generations | cost, build mode |
+|---|---|---|---|
+| mk8-boot | 4.6 k | 0 | — |
+| mk8-title | 10.8 k | 0 | 288 ns per draw |
+| odyssey-menu | 3.2 k | 0 | — |
+| totk-title | 16.6 k | 0 | — |
+| totk-field-night | 462 k | 0 | 136 ns per draw |
+
+Share of draws where each block changes, on TOTK gameplay
+(totk-field-night):
+
+| Block | Changes | Distinct contents |
+|---|---|---|
+| targets | 3.3 % | 251 |
+| viewports | 1.8 % | 35 |
+| vertex buffers | 19.3 % | 2,448 |
+| programs | 9.1 % | 390 |
+| uniforms | 76.2 % | 281,962 |
+
+What this decides:
+
+1. **The generation counters are a safe change signal.** Not one block
+   change was missed. Blocks can be rebuilt only when generations move.
+2. **Building the IR on the GPU thread costs too much:** 136–288 ns per
+   draw, against a wall where +150 ns costs 8–15 % FPS. All five blocks share
+   the same generation, so one register write rebuilds all of them, about
+   3.5 KiB per draw. The IR must be built on the decode thread, with
+   per-block dirty bits set when registers are written. The decode thread
+   is idle 45–60 % of the time.
+3. **Uniforms are not a state block.** They change on 76 % of TOTK draws, and
+   almost every content is new. They become per-slot bindings carried with
+   the draw, as NVN binds them. Targets, viewports and programs are very
+   stable, so backend objects cached per block id will pay off.
+
+### Replay determinism found on the way
+
+Slowing the GPU thread (a pure busy-wait per draw, no IR) changes 3 frames
+of totk-field-night: rain particles and lights on the horizon. Before, that
+looked like an IR regression. It is a timing-dependent path in the renderer,
+present without any IR.
+
+What I ruled out:
+
+- **Replay GPU timestamps.** They now derive from the record position, not
+  from host time or a call count, and the frames still change.
+- **The speed settings.** Forcing each of these did not remove it:
+  - split GPU thread;
+  - reactive flushing;
+  - strict compute ordering;
+  - GPU command synchronization;
+  - fast GPU time.
+
+Frame 43 also differs between two replays of the same build.
+
+This is a race to find: either a coherency bug or a missing wait in the
+replayer. The corpus gate must record these frames as known noise until it
+is fixed. For experiments, the replayer accepts `NXEMU_REPLAY_FALSE` and
+`NXEMU_REPLAY_TRUE`: comma-separated setting names to force.

@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+// GPU IR types, step 2 of docs/gpu-ir-coherence-contract.md: direct draws.
+//
+// Nothing here names a Maxwell register. A frontend (Maxwell, Ampere, NVN HLE) fills these
+// structures; a backend reads them. Blocks are plain values: two blocks are the same state when
+// their bytes are equal, so every block is zero-filled before a frontend writes it.
+
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <type_traits>
+
+#include "yuzu_video_core/surface.h"
+
+namespace VideoCommon::IR {
+
+using GpuAddress = std::uint64_t;
+
+/// 0 is no block. Ids grow for the whole run; a changed block always gets a new id.
+using BlockId = std::uint32_t;
+
+enum class Topology : std::uint8_t {
+    Points,
+    Lines,
+    LineLoop,
+    LineStrip,
+    Triangles,
+    TriangleStrip,
+    TriangleFan,
+    Quads,
+    QuadStrip,
+    Polygon,
+    LinesAdjacency,
+    LineStripAdjacency,
+    TrianglesAdjacency,
+    TriangleStripAdjacency,
+    Patches,
+};
+
+enum class IndexFormat : std::uint8_t {
+    U8,
+    U16,
+    U32,
+};
+
+/// Swizzle of one viewport output component
+enum class ViewportSwizzle : std::uint8_t {
+    PositiveX,
+    NegativeX,
+    PositiveY,
+    NegativeY,
+    PositiveZ,
+    NegativeZ,
+    PositiveW,
+    NegativeW,
+};
+
+/// Memory layout of a surface in guest memory
+struct SurfaceLayout {
+    std::uint8_t pitch_linear; ///< 1: pitch linear, 0: block linear
+    std::uint8_t block_width;  ///< log2 of the block size in GOBs
+    std::uint8_t block_height;
+    std::uint8_t block_depth;
+};
+
+struct TargetsBlock {
+    struct Surface {
+        GpuAddress address;
+        VideoCore::Surface::PixelFormat format;
+        std::uint32_t width;
+        std::uint32_t height;
+        std::uint32_t layers;     ///< array size, or depth of a 3D target
+        std::uint32_t base_layer;
+        std::uint32_t layer_stride; ///< bytes between layers, 0 when unknown
+        SurfaceLayout layout;
+        std::uint8_t volume; ///< the layers are the slices of one 3D surface
+        std::uint8_t pad[3];
+    };
+    static constexpr std::size_t MaxColors = 8;
+
+    std::array<Surface, MaxColors> colors; ///< in shader output order; unused slots are zero
+    Surface depth;                         ///< zero when there is no depth/stencil target
+    std::uint32_t color_count;
+    std::uint32_t samples_mode; ///< Tegra::Texture::MsaaMode of the targets
+    std::uint32_t clip_width;   ///< render area
+    std::uint32_t clip_height;
+};
+
+struct ViewportsBlock {
+    static constexpr std::size_t Count = 16;
+    struct Viewport {
+        float scale[3];
+        float translate[3];
+        float depth_near;
+        float depth_far;
+        std::array<ViewportSwizzle, 4> swizzle;
+    };
+    struct Scissor {
+        std::uint8_t enable;
+        std::uint8_t pad;
+        std::uint16_t min_x;
+        std::uint16_t max_x;
+        std::uint16_t min_y;
+        std::uint16_t max_y;
+        std::uint16_t pad2;
+    };
+
+    std::array<Viewport, Count> viewports;
+    std::array<Scissor, Count> scissors;
+    std::uint8_t origin_lower_left;
+    std::uint8_t depth_minus_one_to_one;
+    std::uint8_t transform_enabled; ///< 0: the viewport transform is bypassed
+    std::uint8_t pad;
+};
+
+struct VertexBuffersBlock {
+    static constexpr std::size_t Count = 32;
+    struct Buffer {
+        GpuAddress address; ///< 0 when the stream is disabled
+        GpuAddress limit;   ///< last valid byte
+        std::uint32_t stride;
+        std::uint32_t divisor; ///< 0: per vertex; else per instance, step rate
+    };
+    std::array<Buffer, Count> buffers;
+};
+
+struct ProgramsBlock {
+    static constexpr std::size_t Count = 6; ///< VertexA, VertexB, TessCtrl, TessEval, Geometry, Fragment
+    std::array<GpuAddress, Count> programs; ///< 0 when the stage is off
+};
+
+struct UniformsBlock {
+    static constexpr std::size_t Stages = 5;
+    static constexpr std::size_t Buffers = 18;
+    struct Buffer {
+        GpuAddress address; ///< 0 when unbound
+        std::uint32_t size;
+        std::uint32_t pad;
+    };
+    std::array<std::array<Buffer, Buffers>, Stages> stages;
+};
+
+enum class BlockKind : std::uint8_t {
+    Targets,
+    Viewports,
+    VertexBuffers,
+    Programs,
+    Uniforms,
+    Count,
+};
+constexpr std::size_t NumBlockKinds = static_cast<std::size_t>(BlockKind::Count);
+
+template <typename T>
+inline constexpr bool IsBlock = std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T>;
+
+/// The arguments of a direct draw
+struct DrawArgs {
+    GpuAddress index_address; ///< first byte of the index buffer, 0 for a non-indexed draw
+    GpuAddress index_limit;   ///< last valid byte of the index buffer
+    std::uint32_t first;      ///< first index, or first vertex
+    std::uint32_t count;      ///< index or vertex count
+    std::int32_t base_vertex;
+    std::uint32_t base_instance;
+    std::uint32_t instance_count;
+    Topology topology;
+    IndexFormat index_format;
+    std::uint8_t indexed;
+    std::uint8_t pad;
+};
+
+struct DrawCommand {
+    std::array<BlockId, NumBlockKinds> blocks;
+    DrawArgs args;
+};
+
+} // namespace VideoCommon::IR
