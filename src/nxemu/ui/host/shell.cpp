@@ -2,17 +2,12 @@
 #include <SDL3/SDL.h>
 #include <cctype>
 
-bool OpenUrl(const std::string & url)
+namespace
 {
-    return !url.empty() && SDL_OpenURL(url.c_str());
-}
 
-bool OpenDirectory(const std::string & utf8Path)
+// A file:// URL for a local path, its special characters escaped.
+std::string FileUrl(const std::string & utf8Path)
 {
-    if (utf8Path.empty())
-    {
-        return false;
-    }
     static const char hex[] = "0123456789ABCDEF";
     std::string url = utf8Path.front() == '/' ? "file://" : "file:///";
     for (const char character : utf8Path)
@@ -33,5 +28,22 @@ bool OpenDirectory(const std::string & utf8Path)
             url += hex[byte & 0xf];
         }
     }
-    return OpenUrl(url);
+    return url;
+}
+
+} // namespace
+
+bool OpenUrl(const std::string & url)
+{
+    return !url.empty() && SDL_OpenURL(url.c_str());
+}
+
+bool OpenDirectory(const std::string & utf8Path)
+{
+    return !utf8Path.empty() && OpenUrl(FileUrl(utf8Path));
+}
+
+bool OpenFile(const std::string & utf8Path)
+{
+    return !utf8Path.empty() && OpenUrl(FileUrl(utf8Path));
 }

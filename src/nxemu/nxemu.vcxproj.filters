@@ -349,6 +349,9 @@
     <ClCompile Include="ui\host\shell.cpp">
       <Filter>Source Files\ui\host</Filter>
     </ClCompile>
+    <ClCompile Include="ui\host\system_browser.cpp">
+      <Filter>Source Files\ui\host</Filter>
+    </ClCompile>
     <ClCompile Include="ui\library\game_directory_notifications.cpp">
       <Filter>Source Files\ui\library</Filter>
     </ClCompile>
@@ -524,6 +527,9 @@
       <Filter>Header Files\ui\host</Filter>
     </ClInclude>
     <ClInclude Include="ui\host\shell.h">
+      <Filter>Header Files\ui\host</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\host\system_browser.h">
       <Filter>Header Files\ui\host</Filter>
     </ClInclude>
     <ClInclude Include="ui\platform\native_window.h">

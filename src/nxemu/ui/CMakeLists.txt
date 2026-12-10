@@ -21,6 +21,8 @@ add_library(nxemu_ui STATIC
     host/sdl_input.h
     host/shell.cpp
     host/shell.h
+    host/system_browser.cpp
+    host/system_browser.h
     host/system_language.cpp
     host/system_language.h
     host/system_fonts.cpp

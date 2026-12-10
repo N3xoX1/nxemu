@@ -28,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <nxemu/ui/emulation/emulator_session.h>
+#include <nxemu/ui/host/system_browser.h>
 #include <nxemu/ui/host/ui_window.h>
 #include <nxemu/ui/library/game_library.h>
 #include <nxemu/ui/library/game_directory_watcher.h>
@@ -288,6 +289,7 @@ private:
     std::unique_ptr<SoftwareKeyboard> m_softwareKeyboard;
     std::unique_ptr<MiiEditor> m_miiEditor;
     std::unique_ptr<AppletMessage> m_appletMessage;
+    SystemBrowser m_systemBrowser;
     std::unique_ptr<GameDetailsPanel> m_detailsPanel;
     GameDetails m_details;
     bool m_detailsDirty = false;

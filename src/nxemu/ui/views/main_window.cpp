@@ -361,6 +361,7 @@ MainWindow::~MainWindow()
     SettingsStore::GetInstance().UnregisterCallback(NXUISetting::EnableDiscordPresence, DiscordSettingChanged, this);
     m_session.SetListener(nullptr);
     m_session.SetAppletHosts(nullptr, nullptr, nullptr);
+    m_session.SetWebBrowser(nullptr);
     SaveIconSize();
     m_window.DetachVideo();
 }
@@ -425,6 +426,7 @@ bool MainWindow::Create()
     if (!m_launchOptions.headless)
     {
         m_session.SetAppletHosts(m_softwareKeyboard.get(), m_miiEditor.get(), m_appletMessage.get());
+        m_session.SetWebBrowser(&m_systemBrowser);
     }
     m_detailsPanel = std::make_unique<GameDetailsPanel>(m_document->GetElementById("games-details"), [this](size_t index) {
         Post(static_cast<Action>(static_cast<int>(Action::AddOnFirst) + static_cast<int>(index)));

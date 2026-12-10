@@ -48,6 +48,7 @@ public:
     void SetListener(Listener * listener) { m_listener = listener; }
     // Handed to every emulated system the session creates.
     void SetAppletHosts(ISoftwareKeyboardApplet * keyboard, IMiiEditApplet * miiEdit, IErrorApplet * error);
+    void SetWebBrowser(IWebBrowserApplet * browser);
 
     bool Initialise();
     bool IsValid() const { return m_modules.IsValid(); }
@@ -117,6 +118,7 @@ private:
     void EndShaderImport();
     bool ResetModules();
     void RegisterSystemCallbacks();
+    void UpdateFrontendApplets();
     void ProcessProgramEvents();
     void ReportError(const std::string & message);
 
@@ -132,6 +134,7 @@ private:
     ISoftwareKeyboardApplet * m_keyboardApplet = nullptr;
     IMiiEditApplet * m_miiEditApplet = nullptr;
     IErrorApplet * m_errorApplet = nullptr;
+    IWebBrowserApplet * m_webBrowserApplet = nullptr;
     SystemModules m_modules;
     std::mutex m_programEventsMutex;
     std::deque<ProgramEvent> m_programEvents;
