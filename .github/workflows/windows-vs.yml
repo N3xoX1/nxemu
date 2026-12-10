@@ -18,13 +18,41 @@ jobs:
       GLSLANG_VERSION: '16.6.0'
       GLSLANG_SHA256: '82bf434e69b9bb4829de7e2b4bc2c5e7a7861e53d66cf75e5cc70f5f694a8d9b'
     steps:
-      - name: Fetch dependencies in parallel
-        run: git config --global submodule.fetchJobs 4
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          submodules: recursive
+      - name: Check whether the change can break the solution
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if ($env:EVENT_NAME -ne 'pull_request') {
+            'build=true' >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+          $range = "$env:BASE_SHA...$env:HEAD_SHA"
+          $addedOrRemoved = @(git diff --name-only --diff-filter=ADR $range -- 'src')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list the files the pull request adds or removes' }
+          $buildFiles = @(git diff --name-only $range -- '*.sln' '*.vcxproj' '*.vcxproj.filters' '*.props' '*.targets' 'CMakeLists.txt' 'src/*CMakeLists.txt' 'src/cmake' 'src/script' 'external' '.github/workflows/windows-vs.yml')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list the build files the pull request changes' }
+          $reasons = $addedOrRemoved + $buildFiles | Sort-Object -Unique
+          if ($reasons.Count -eq 0) {
+            'No files were added, removed or renamed and no build files changed; skipping the solution build.'
+            'build=false' >> $env:GITHUB_OUTPUT
+          } else {
+            'Building the solution because of:'
+            $reasons
+            'build=true' >> $env:GITHUB_OUTPUT
+          }
+      - name: Fetch dependencies
+        if: steps.scope.outputs.build == 'true'
+        run: |
+          git submodule update --init --recursive --jobs 4
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the submodules' }
       - name: Install shader compiler
+        if: steps.scope.outputs.build == 'true'
         run: |
           $version = $env:GLSLANG_VERSION
           $archive = Join-Path $env:RUNNER_TEMP glslang.zip
@@ -38,6 +66,7 @@ jobs:
           Copy-Item (Join-Path $binDir glslang.exe) (Join-Path $binDir glslangValidator.exe)
           $binDir >> $env:GITHUB_PATH
       - name: Build solution
+        if: steps.scope.outputs.build == 'true'
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
           $msbuild = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/MSBuild.exe' | Select-Object -First 1
