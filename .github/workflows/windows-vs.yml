@@ -1,0 +1,46 @@
+name: Windows (Visual Studio)
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-vs-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GLSLANG_VERSION: '16.6.0'
+      GLSLANG_SHA256: '82bf434e69b9bb4829de7e2b4bc2c5e7a7861e53d66cf75e5cc70f5f694a8d9b'
+    steps:
+      - name: Fetch dependencies in parallel
+        run: git config --global submodule.fetchJobs 4
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Install shader compiler
+        run: |
+          $version = $env:GLSLANG_VERSION
+          $archive = Join-Path $env:RUNNER_TEMP glslang.zip
+          $toolDir = Join-Path $env:RUNNER_TEMP glslang
+          Invoke-WebRequest -Uri "https://github.com/KhronosGroup/glslang/releases/download/$version/glslang-$version-windows-x86_64-release.zip" -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:GLSLANG_SHA256) {
+            throw 'The downloaded glslang archive failed its SHA256 check.'
+          }
+          Expand-Archive -Path $archive -DestinationPath $toolDir -Force
+          $binDir = Join-Path $toolDir bin
+          Copy-Item (Join-Path $binDir glslang.exe) (Join-Path $binDir glslangValidator.exe)
+          $binDir >> $env:GITHUB_PATH
+      - name: Build solution
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $msbuild = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild) { throw 'MSBuild was not found' }
+          & $msbuild nxemu.sln -m -nologo -verbosity:minimal -property:Configuration=Release -property:Platform=x64
+          if ($LASTEXITCODE -ne 0) { throw 'The Visual Studio solution failed to build' }
