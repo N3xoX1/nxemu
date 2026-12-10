@@ -79,6 +79,9 @@ void Recorder::StartFromEnvironment(Tegra::MaxwellDeviceMemoryManager& smmu, uin
     const uint64_t max_frames = EnvU64("NXEMU_GPU_CAPTURE_FRAMES", 600);
     instance.reset(new Recorder(smmu, std::move(file), max_frames));
     instance->file_bytes = sizeof(header);
+    instance->output_path = path;
+    std::error_code done_ec;
+    std::filesystem::remove(std::filesystem::u8path(std::string{path} + ".done"), done_ec);
     if (hot) {
         instance->waiting = true;
         instance->trigger_file = std::string{path} + ".start";
@@ -305,6 +308,10 @@ void Recorder::Finish() {
     active.store(nullptr, std::memory_order_release);
     LOG_INFO(Render, "GPU capture finished: {} frames, {} records, {} MiB file", frame_count,
              record_count, file_bytes >> 20);
+    // The game keeps running: give the shadow copy of guest memory back
+    std::vector<std::unique_ptr<uint8_t[]>>{}.swap(shadow);
+    // Marker for scripts waiting on the capture (the log file is written late)
+    std::ofstream{std::filesystem::u8path(output_path + ".done")} << frame_count << '\n';
 }
 
 bool Recorder::PollTrigger() {

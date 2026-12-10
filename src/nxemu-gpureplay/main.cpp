@@ -477,6 +477,15 @@ int main(int argc, char** argv) {
                                 NXVideoSetting::GameUseDiskPipelineCache}) {
         settings.SetBool(setting, false);
     }
+    // Wait for GPU results instead of using whatever is ready (conditional rendering, readbacks)
+    for (const char* setting : {NXVideoSetting::SystemSkipConditionalRenderWait,
+                                NXVideoSetting::GameSkipConditionalRenderWait,
+                                NXVideoSetting::SystemSkipReadbackWait,
+                                NXVideoSetting::GameSkipReadbackWait,
+                                NXVideoSetting::SystemBackgroundGpuReadbacks,
+                                NXVideoSetting::GameBackgroundGpuReadbacks}) {
+        settings.SetBool(setting, false);
+    }
     if (video == nullptr || !video->Initialize()) {
         std::fprintf(stderr, "nxgpureplay: the video module failed to start\n");
         AppCleanup();

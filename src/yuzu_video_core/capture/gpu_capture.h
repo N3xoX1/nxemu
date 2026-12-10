@@ -107,6 +107,7 @@ private:
     uint64_t start_frame = 0;      // frame:N trigger, 0 = hotkey
     uint64_t waited_frames = 0;
     std::string trigger_file;
+    std::string output_path;
     // Last journaled content of each physical page, allocated on first mapping (zero, like
     // the replayer's backing)
     std::vector<std::unique_ptr<uint8_t[]>> shadow;
