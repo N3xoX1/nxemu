@@ -67,24 +67,32 @@ struct SurfaceLayout {
 
 struct TargetsBlock {
     struct Surface {
-        GpuAddress address;
+        GpuAddress address; ///< 0: no target in this slot
         VideoCore::Surface::PixelFormat format;
-        std::uint32_t width;
+        std::uint32_t width; ///< in texels
         std::uint32_t height;
-        std::uint32_t layers;     ///< array size, or depth of a 3D target
+        std::uint32_t pitch;  ///< bytes per row of a pitch linear surface, else 0
+        std::uint32_t layers; ///< array size, or depth of a 3D target
         std::uint32_t base_layer;
         std::uint32_t layer_stride; ///< bytes between layers, 0 when unknown
         SurfaceLayout layout;
-        std::uint8_t volume; ///< the layers are the slices of one 3D surface
-        std::uint8_t pad[3];
+        std::uint8_t volume;  ///< guest volume bit of a color target
+        std::uint8_t three_d; ///< the layers are the slices of one 3D surface
+        std::uint8_t pad[2];
     };
     static constexpr std::size_t MaxColors = 8;
 
-    std::array<Surface, MaxColors> colors; ///< in shader output order; unused slots are zero
-    Surface depth;                         ///< zero when there is no depth/stencil target
+    /// Color targets by guest slot. Slots at or past color_count are zero.
+    std::array<Surface, MaxColors> colors;
+    Surface depth; ///< zero when there is no depth/stencil target
+    /// Slot that shader output i writes
+    std::array<std::uint8_t, MaxColors> output_slots;
     std::uint32_t color_count;
     std::uint32_t samples_mode; ///< Tegra::Texture::MsaaMode of the targets
-    std::uint32_t clip_width;   ///< render area
+    /// Tegra::Texture::MsaaMode of the depth target: the raster sample count when target
+    /// independent rasterization renders single-sample color with multisampled depth
+    std::uint32_t depth_samples_mode;
+    std::uint32_t clip_width; ///< render area
     std::uint32_t clip_height;
 };
 

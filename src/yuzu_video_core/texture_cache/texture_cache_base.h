@@ -158,6 +158,12 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
     };
 
 public:
+#ifdef NXEMU_GPU_IR
+    /// Targets block of the direct draw being recorded, set by the rasterizer with
+    /// NXEMU_GPU_IR_USE: the render targets come from it instead of the registers
+    const VideoCommon::IR::TargetsBlock* ir_targets{};
+#endif
+
     explicit TextureCache(Runtime&, Tegra::MaxwellDeviceMemoryManager&);
     ~TextureCache();
 
@@ -682,6 +688,9 @@ private:
     [[nodiscard]] ImageViewId FindColorBuffer(size_t index, u32 clear_layer_count = 0);
 
     /// Find or create an image view for the depth buffer
+    /// Depth target description and address from the registers, none without one
+    [[nodiscard]] std::optional<std::pair<ImageInfo, GPUVAddr>> DepthBufferInfo() const;
+
     [[nodiscard]] ImageViewId FindDepthBuffer(u32 clear_layer_count = 0);
 
     /// Find or create a view for a render target with the given image parameters

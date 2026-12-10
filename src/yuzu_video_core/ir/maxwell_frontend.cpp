@@ -14,6 +14,7 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/texture_cache/samples_helper.h"
 
 namespace VideoCommon::IR {
 namespace {
@@ -114,38 +115,80 @@ SurfaceLayout ToLayout(const Maxwell::TileMode& mode) {
 }
 
 void BuildTargets(const Maxwell& regs, TargetsBlock& block) {
+    using Tegra::Texture::MsaaMode;
     const std::uint32_t count = regs.rt_control.count;
     block.color_count = count;
-    for (std::uint32_t i = 0; i < count && i < TargetsBlock::MaxColors; ++i) {
-        const Maxwell::RenderTargetConfig& rt = regs.rt[regs.rt_control.Map(i)];
+    for (std::uint32_t slot = 0; slot < count && slot < TargetsBlock::MaxColors; ++slot) {
+        const Maxwell::RenderTargetConfig& rt = regs.rt[slot];
         if (rt.format == Tegra::RenderTargetFormat::NONE || rt.Address() == 0) {
             continue;
         }
-        TargetsBlock::Surface& surface = block.colors[i];
+        TargetsBlock::Surface& surface = block.colors[slot];
         surface.address = rt.Address();
         surface.format = VideoCore::Surface::PixelFormatFromRenderTargetFormat(rt.format);
-        surface.width = rt.width;
+        surface.layout = ToLayout(rt.tile_mode);
+        if (rt.tile_mode.is_pitch_linear != 0) {
+            // The width register holds the row pitch in bytes
+            surface.pitch = rt.width;
+            surface.width = rt.width / VideoCore::Surface::BytesPerBlock(surface.format);
+        } else {
+            surface.width = rt.width;
+        }
         surface.height = rt.height;
         surface.layers = rt.depth;
         surface.base_layer = rt.base_layer;
         surface.layer_stride = rt.array_pitch << 2;
-        surface.layout = ToLayout(rt.tile_mode);
         surface.volume = static_cast<std::uint8_t>(rt.volume.Value());
+        surface.three_d = rt.tile_mode.dim_control ==
+                                  Maxwell::TileMode::DimensionControl::DefineDepthSize
+                              ? 1
+                              : 0;
     }
-    if (regs.zeta_enable != 0) {
+    for (std::uint32_t i = 0; i < TargetsBlock::MaxColors; ++i) {
+        block.output_slots[i] = static_cast<std::uint8_t>(regs.rt_control.Map(i));
+    }
+    block.samples_mode = static_cast<std::uint32_t>(regs.anti_alias_samples_mode);
+    block.depth_samples_mode = block.samples_mode;
+    if (regs.zeta_enable != 0 && regs.zeta.Address() != 0) {
         TargetsBlock::Surface& depth = block.depth;
         depth.address = regs.zeta.Address();
         depth.format = VideoCore::Surface::PixelFormatFromDepthFormat(regs.zeta.format);
         depth.width = regs.zeta_size.width;
         depth.height = regs.zeta_size.height;
-        depth.layers = regs.zeta_size.dim_control ==
-                               Maxwell::ZetaSize::DimensionControl::ArraySizeIsOne
-                           ? 1
-                           : regs.zeta_size.depth.Value();
-        depth.layer_stride = regs.zeta.array_pitch << 2;
         depth.layout = ToLayout(regs.zeta.tile_mode);
+        if (regs.zeta.tile_mode.is_pitch_linear != 0) {
+            depth.pitch = depth.width * VideoCore::Surface::BytesPerBlock(depth.format);
+        }
+        depth.three_d = regs.zeta.tile_mode.is_pitch_linear == 0 &&
+                                regs.zeta.tile_mode.dim_control ==
+                                    Maxwell::TileMode::DimensionControl::DefineDepthSize
+                            ? 1
+                            : 0;
+        depth.layers = depth.three_d != 0 ||
+                               regs.zeta_size.dim_control !=
+                                   Maxwell::ZetaSize::DimensionControl::ArraySizeIsOne
+                           ? regs.zeta_size.depth.Value()
+                           : 1;
+        depth.layer_stride = regs.zeta.array_pitch << 2;
+        // Target independent rasterization: single-sample color, depth at the raster rate
+        if (regs.anti_alias_raster != Maxwell::AntiAliasRaster::Mode1x1 &&
+            regs.anti_alias_samples_mode == MsaaMode::Msaa1x1) {
+            const MsaaMode raster_mode = static_cast<MsaaMode>(regs.anti_alias_raster);
+            bool use_raster = regs.tir_mode == Maxwell::TIRMode::RasterNTargetM;
+            if (!use_raster) {
+                // Clears can come before the mode is set: a depth target sized for the raster
+                // samples stays multisampled
+                const Maxwell::RenderTargetConfig& rt0 = regs.rt[0];
+                use_raster = rt0.Address() != 0 &&
+                             rt0.format != Tegra::RenderTargetFormat::NONE &&
+                             regs.zeta_size.width == rt0.width * NumSamplesX(raster_mode) &&
+                             regs.zeta_size.height == rt0.height * NumSamplesY(raster_mode);
+            }
+            if (use_raster) {
+                block.depth_samples_mode = static_cast<std::uint32_t>(raster_mode);
+            }
+        }
     }
-    block.samples_mode = static_cast<std::uint32_t>(regs.anti_alias_samples_mode);
     block.clip_width = regs.surface_clip.width;
     block.clip_height = regs.surface_clip.height;
 }
@@ -274,6 +317,8 @@ std::array<std::uint8_t, Maxwell::NUM_REGS> MakeRegisterKinds() {
     mark(IR_FIELD(zeta_size), targets);
     mark(IR_FIELD(zeta_enable), targets);
     mark(IR_FIELD(anti_alias_samples_mode), targets);
+    mark(IR_FIELD(anti_alias_raster), targets);
+    mark(IR_FIELD(tir_mode), targets);
     mark(IR_FIELD(surface_clip), targets);
     constexpr std::uint8_t viewports = KindBit(BlockKind::Viewports);
     mark(IR_FIELD(viewport_transform), viewports);
