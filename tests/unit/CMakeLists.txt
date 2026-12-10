@@ -514,6 +514,11 @@ if(NOT MSVC)
 endif()
 nxemu_unit_test(test_nce_write_streams LINUX)
 
+add_executable(test_guest_page_protection guest_page_protection/protection.cpp)
+target_include_directories(test_guest_page_protection PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_features(test_guest_page_protection PRIVATE cxx_std_20)
+nxemu_unit_test(test_guest_page_protection LINUX)
+
 option(NXEMU_BUILD_VTG_GPU_TESTS "Build the manual headless Vulkan test of indirect draws running as compute" OFF)
 if(NXEMU_BUILD_VTG_GPU_TESTS)
     add_executable(test_vtg_indirect_gpu vtg_indirect/vtg_indirect_gpu.cpp
