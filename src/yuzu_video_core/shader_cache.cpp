@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstring>
 #include <algorithm>
 #include <array>
 #include <functional>
@@ -18,6 +19,9 @@
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/shader_cache.h"
 #include "yuzu_video_core/shader_environment.h"
+#ifdef NXEMU_GPU_IR
+#include "yuzu_video_core/ir/maxwell_frontend.h"
+#endif
 
 namespace VideoCommon {
 
@@ -69,20 +73,47 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
     }
     dirty[VideoCommon::Dirty::Shaders] = false;
 
-    const GPUVAddr base_addr{maxwell3d->regs.program_region.Address()};
-    for (size_t index = 0; index < Tegra::Engines::Maxwell3D::Regs::MaxShaderProgram; ++index) {
-        if (!maxwell3d->regs.IsShaderConfigEnabled(index)) {
+    using Regs = Tegra::Engines::Maxwell3D::Regs;
+    const Regs& regs = maxwell3d->regs;
+    // Start of each stage's program, 0 when the stage is off
+    std::array<GPUVAddr, NUM_PROGRAMS> programs{};
+    GPUVAddr base_addr{regs.program_region.Address()};
+    const auto from_registers = [&](std::array<GPUVAddr, NUM_PROGRAMS>& out) {
+        for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
+            const bool off = !regs.IsShaderConfigEnabled(index) ||
+                             (static_cast<Regs::ShaderType>(index) == Regs::ShaderType::Pixel &&
+                              !regs.rasterize_enable);
+            out[index] = off ? 0 : base_addr + regs.pipelines[index].offset;
+        }
+    };
+#ifdef NXEMU_GPU_IR
+    if (const VideoCommon::IR::ProgramsBlock* const block = ir_programs) {
+        // Step 3 of the GPU IR: the stages come from the draw's block
+        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
+            from_registers(programs);
+            if (base_addr != block->region ||
+                std::memcmp(programs.data(), block->programs.data(), sizeof(programs)) != 0) {
+                VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Programs);
+            }
+        }
+        base_addr = block->region;
+        std::memcpy(programs.data(), block->programs.data(), sizeof(programs));
+    } else {
+        from_registers(programs);
+    }
+#else
+    from_registers(programs);
+#endif
+    stage_region = base_addr;
+    for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
+        if (programs[index] == 0) {
             unique_hashes[index] = 0;
             continue;
         }
-        const Tegra::Engines::Maxwell3D::Regs::Pipeline& shader_config{maxwell3d->regs.pipelines[index]};
-        const Tegra::Engines::Maxwell3D::Regs::ShaderType program{static_cast<Tegra::Engines::Maxwell3D::Regs::ShaderType>(index)};
-        if (program == Tegra::Engines::Maxwell3D::Regs::ShaderType::Pixel &&
-            !maxwell3d->regs.rasterize_enable) {
-            unique_hashes[index] = 0;
-            continue;
-        }
-        const GPUVAddr shader_addr{base_addr + shader_config.offset};
+        const Regs::ShaderType program{static_cast<Regs::ShaderType>(index)};
+        const GPUVAddr shader_addr{programs[index]};
+        const u32 start_address{static_cast<u32>(shader_addr - base_addr)};
+        stage_offsets[index] = start_address;
         const std::optional<VAddr> cpu_shader_addr{gpu_memory->GpuToCpuAddress(shader_addr)};
         if (!cpu_shader_addr) {
             LOG_ERROR(HW_GPU, "Invalid GPU address for shader 0x{:016x}", shader_addr);
@@ -91,7 +122,6 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
         }
         const ShaderInfo* shader_info{TryGet(*cpu_shader_addr)};
         if (!shader_info) {
-            const u32 start_address{shader_config.offset};
             GraphicsEnvironment env{*maxwell3d, *gpu_memory, program, base_addr, start_address};
             shader_info = MakeShaderInfo(env, *cpu_shader_addr);
             if (!shader_info) {
@@ -125,14 +155,15 @@ const ShaderInfo* ShaderCache::ComputeShader() {
 void ShaderCache::GetGraphicsEnvironments(GraphicsEnvironments& result,
                                           const std::array<u64, NUM_PROGRAMS>& unique_hashes) {
     size_t env_index{};
-    const GPUVAddr base_addr{maxwell3d->regs.program_region.Address()};
+    // The stages RefreshStages looked up, from the registers or the draw's programs block
+    const GPUVAddr base_addr{stage_region};
     for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
         if (unique_hashes[index] == 0) {
             continue;
         }
         const Tegra::Engines::Maxwell3D::Regs::ShaderType program{static_cast<Tegra::Engines::Maxwell3D::Regs::ShaderType>(index)};
         GraphicsEnvironment& env{result.envs[index]};
-        const u32 start_address{maxwell3d->regs.pipelines[index].offset};
+        const u32 start_address{stage_offsets[index]};
         env = GraphicsEnvironment{*maxwell3d, *gpu_memory, program, base_addr, start_address,
                                   shader_infos[index]->code, shader_infos[index]->size_bytes};
         result.env_ptrs[env_index++] = &env;

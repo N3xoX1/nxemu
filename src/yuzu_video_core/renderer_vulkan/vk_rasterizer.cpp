@@ -550,12 +550,14 @@ void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
             ir_viewports = ir_blocks.viewports;
             buffer_cache.ir_vertex_buffers = ir_blocks.vertex_buffers;
             texture_cache.ir_targets = ir_blocks.targets;
+            pipeline_cache.ir_programs = ir_blocks.programs;
         }
     }
     SCOPE_EXIT {
         ir_viewports = nullptr;
         buffer_cache.ir_vertex_buffers = nullptr;
         texture_cache.ir_targets = nullptr;
+        pipeline_cache.ir_programs = nullptr;
     };
 #endif
     PrepareDraw(is_indexed, DrawArguments::Registers,

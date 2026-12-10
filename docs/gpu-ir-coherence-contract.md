@@ -757,6 +757,7 @@ draw takes this state from its blocks:
 | Viewports | `RasterizerVulkan::UpdateViewportsState`, `UpdateScissorsState` | viewport transforms, scissors, origin, depth mode, render area |
 | Vertex buffers | `BufferCache::UpdateVertexBuffer` | address, limit, stride of each stream |
 | Targets | `TextureCache::FindColorBuffer`, `FindDepthBuffer`, `UpdateRenderTargets` | color targets by slot, output map, depth target and its sample count, render area |
+| Programs | `ShaderCache::RefreshStages`, `GetGraphicsEnvironments` | code region and the start of each stage's program; the fragment stage is off when rasterization is disabled |
 
 `MaxwellFrontend::TakeDraw` hands the rasterizer the blocks of the draw `OnDirectDraw` just
 described; the rasterizer gives each cache a pointer for the length of `Draw`. Clears, compute,
@@ -773,10 +774,16 @@ state).
 Results, 5 corpus captures: 0 block differences, 0 backend differences, images match the
 reference (totk-field-night known noise only).
 
-This part moves where the state comes from; it does not yet remove work, so no FPS gain is
-expected. Dirty flags still decide when the caches look again. The next part replaces those
-flags with block ids for the draw path: a draw whose targets, viewports or vertex buffers id
-did not change skips the lookup, then the register reads of the old path are removed once
-`USE` becomes the default.
+`GetGraphicsEnvironments` now builds shader environments from the stages `RefreshStages`
+looked up (`stage_region`, `stage_offsets`) instead of reading the registers again, on both
+paths: the environment always matches the shader infos it goes with.
 
-Programs are not moved yet: the pipeline key still hashes registers beyond the program block.
+This part moves where the state comes from; it does not remove work, and no FPS gain was
+expected. Skipping lookups by block id was measured and dropped: dirty flags already fire only
+on value changes, so it would avoid 0.1 to 1.4 % of the recomputes.
+
+What step 3 leaves on the registers: the rest of the pipeline key (blend, depth, rasterizer and
+vertex attribute state), dynamic state other than viewports and scissors, uniform buffer
+bindings, textures and samplers. They move with phase E (IR for the other state and command
+kinds). `NXEMU_GPU_IR_USE` becomes the default, and the register reads of the moved state are
+removed, after an outside review of the IR and the backend changes.

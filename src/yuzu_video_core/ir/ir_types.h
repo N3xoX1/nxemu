@@ -142,7 +142,11 @@ struct VertexBuffersBlock {
 
 struct ProgramsBlock {
     static constexpr std::size_t Count = 6; ///< VertexA, VertexB, TessCtrl, TessEval, Geometry, Fragment
-    std::array<GpuAddress, Count> programs; ///< 0 when the stage is off
+    /// Base of the code region the programs are relative to
+    GpuAddress region;
+    /// Start of each stage's program, 0 when the stage is off. The fragment stage is off when
+    /// rasterization is disabled.
+    std::array<GpuAddress, Count> programs;
 };
 
 enum class BlockKind : std::uint8_t {

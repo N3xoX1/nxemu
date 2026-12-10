@@ -18,6 +18,9 @@
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/shader_environment.h"
+#ifdef NXEMU_GPU_IR
+#include "yuzu_video_core/ir/ir_types.h"
+#endif
 
 namespace Tegra {
 class MemoryManager;
@@ -59,6 +62,12 @@ class ShaderCache : public VideoCommon::ChannelSetupCaches<VideoCommon::ChannelI
     };
 
 public:
+#ifdef NXEMU_GPU_IR
+    /// Programs block of the direct draw being recorded, set by the rasterizer with
+    /// NXEMU_GPU_IR_USE: the stages come from it instead of the registers
+    const VideoCommon::IR::ProgramsBlock* ir_programs{};
+#endif
+
     /// @brief Removes shaders inside a given region
     /// @note Checks for ranges
     /// @param addr Start address of the invalidation
@@ -102,6 +111,9 @@ protected:
                                  const std::array<u64, NUM_PROGRAMS>& unique_hashes);
 
     std::array<const ShaderInfo*, NUM_PROGRAMS> shader_infos{};
+    /// Code region and program offset of each stage RefreshStages looked up
+    GPUVAddr stage_region{};
+    std::array<u32, NUM_PROGRAMS> stage_offsets{};
     bool last_shaders_valid = false;
     /// Set when shaders are removed: shader_infos may point to freed shaders
     std::atomic<bool> shader_infos_stale{false};

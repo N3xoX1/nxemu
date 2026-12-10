@@ -243,10 +243,16 @@ void BuildVertexBuffers(const Maxwell& regs, VertexBuffersBlock& block) {
 
 void BuildPrograms(const Maxwell& regs, ProgramsBlock& block) {
     const GpuAddress base = regs.program_region.Address();
+    block.region = base;
     for (std::size_t i = 0; i < ProgramsBlock::Count; ++i) {
-        if (regs.IsShaderConfigEnabled(i)) {
-            block.programs[i] = base + regs.pipelines[i].offset;
+        if (!regs.IsShaderConfigEnabled(i)) {
+            continue;
         }
+        if (i == static_cast<std::size_t>(Maxwell::ShaderType::Pixel) &&
+            regs.rasterize_enable == 0) {
+            continue;
+        }
+        block.programs[i] = base + regs.pipelines[i].offset;
     }
 }
 
@@ -335,6 +341,7 @@ std::array<std::uint8_t, Maxwell::NUM_REGS> MakeRegisterKinds() {
     constexpr std::uint8_t programs = KindBit(BlockKind::Programs);
     mark(IR_FIELD(program_region), programs);
     mark(IR_FIELD(pipelines), programs);
+    mark(IR_FIELD(rasterize_enable), programs);
     // Methods DrawManager draws on, directly or through a deferred instanced draw
     for (const std::size_t method :
          {MAXWELL3D_REG_INDEX(draw.begin), MAXWELL3D_REG_INDEX(draw.end),
