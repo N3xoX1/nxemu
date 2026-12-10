@@ -64,7 +64,6 @@ public:
     /// it has to outlive the renderer.
     explicit RendererVulkan(Core::Frontend::EmuWindow& emu_window,
                             Tegra::MaxwellDeviceMemoryManager& device_memory_, Tegra::GPU& gpu_,
-                            std::unique_ptr<Core::Frontend::GraphicsContext> context_,
                             Display& display_);
     ~RendererVulkan() override;
 

@@ -147,7 +147,6 @@ if(WIN32)
     add_compile_definitions(NOMINMAX BOOST_ALL_NO_LIB)
 endif()
 add_subdirectory(src/3rd_party/lz4)
-add_subdirectory(src/3rd_party/glad)
 add_subdirectory(src/3rd_party/bc_decoder)
 add_subdirectory(src/3rd_party/nx_tzdb)
 if(NOT ANDROID)
@@ -185,7 +184,7 @@ endif()
 if(MSVC)
     foreach(_target nxemu nxemu_ui nxemu_core nxemu-cpu nxemu-loader nxemu-os nxemu-video
             common network yuzu_common hid_core input_common shader_recompiler video_core
-            yuzu_audio_core ui_packer bc_decoder discord-rpc glad lz4 stb_dxt
+            yuzu_audio_core ui_packer bc_decoder discord-rpc lz4 stb_dxt
             fmt nxemu_libusb SDL3-shared rmlui_core freetype enet mcl opus sirit
             libzstd_static zlibstatic minizip Zydis Zycore cubeb speex)
         nxemu_apply_legacy_stack_settings(${_target})

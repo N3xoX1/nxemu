@@ -13,6 +13,7 @@
 #include <numeric>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "yuzu_common/common_types.h"
@@ -149,10 +150,8 @@ public:
 
     std::array<u32, NUM_STAGES> enabled_texture_buffers{};
     std::array<u32, NUM_STAGES> written_texture_buffers{};
-    std::array<u32, NUM_STAGES> image_texture_buffers{};
     u32 enabled_compute_texture_buffers = 0;
     u32 written_compute_texture_buffers = 0;
-    u32 image_compute_texture_buffers = 0;
 
     std::array<u32, 16> uniform_cache_hits{};
     std::array<u32, 16> uniform_cache_shots{};
@@ -160,11 +159,6 @@ public:
     u32 uniform_buffer_skip_cache_size = DEFAULT_SKIP_CACHE_SIZE;
 
     bool has_deleted_buffers = false;
-
-    std::array<u32, NUM_STAGES> dirty_uniform_buffers{};
-    std::array<u32, NUM_STAGES> fast_bound_uniform_buffers{};
-    std::array<std::array<u32, NUM_GRAPHICS_UNIFORM_BUFFERS>, NUM_STAGES>
-        uniform_buffer_binding_sizes{};
 };
 
 template <class P>
@@ -186,22 +180,9 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
         return (device_addr % page_size + size + page_size - 1) / page_size;
     }
 
-    static constexpr bool IS_OPENGL = P::IS_OPENGL;
-    static constexpr bool HAS_PERSISTENT_UNIFORM_BUFFER_BINDINGS =
-        P::HAS_PERSISTENT_UNIFORM_BUFFER_BINDINGS;
-    static constexpr bool HAS_FULL_INDEX_AND_PRIMITIVE_SUPPORT =
-        P::HAS_FULL_INDEX_AND_PRIMITIVE_SUPPORT;
-    static constexpr bool NEEDS_BIND_UNIFORM_INDEX = P::NEEDS_BIND_UNIFORM_INDEX;
-    static constexpr bool NEEDS_BIND_STORAGE_INDEX = P::NEEDS_BIND_STORAGE_INDEX;
-    static constexpr bool USE_MEMORY_MAPS = P::USE_MEMORY_MAPS;
-    static constexpr bool SEPARATE_IMAGE_BUFFERS_BINDINGS = P::SEPARATE_IMAGE_BUFFER_BINDINGS;
-    static constexpr bool USE_MEMORY_MAPS_FOR_UPLOADS = P::USE_MEMORY_MAPS_FOR_UPLOADS;
-
     static constexpr s64 DEFAULT_EXPECTED_MEMORY = 512_MiB;
     static constexpr s64 DEFAULT_CRITICAL_MEMORY = 1_GiB;
     static constexpr s64 TARGET_THRESHOLD = 4_GiB;
-
-    // Debug Flags.
 
     static constexpr bool DISABLE_DOWNLOADS = true;
 
@@ -245,9 +226,7 @@ public:
 
     template <typename Wait>
     void WaitInPlaceReads(DAddr device_addr, u64 size, Wait&& wait) {
-        if constexpr (!IS_OPENGL) {
-            device_memory.ReleaseInPlaceReads(device_addr, size, std::forward<Wait>(wait));
-        }
+        device_memory.ReleaseInPlaceReads(device_addr, size, std::forward<Wait>(wait));
     }
 
     void DownloadMemory(DAddr device_addr, u64 size);
@@ -312,9 +291,7 @@ public:
         return std::span(compute_write_tracking.data(), compute_write_tracking_slots * 2);
     }
 
-    [[nodiscard]] auto WriteTrackBitmap()
-        requires(!IS_OPENGL)
-    {
+    [[nodiscard]] decltype(std::declval<Runtime&>().WriteTrackBitmap()) WriteTrackBitmap() {
         return runtime.WriteTrackBitmap();
     }
 
@@ -353,7 +330,7 @@ public:
     void UnbindGraphicsTextureBuffers(size_t stage);
 
     void BindGraphicsTextureBuffer(size_t stage, size_t tbo_index, GPUVAddr gpu_addr, u32 size,
-                                   PixelFormat format, bool is_written, bool is_image);
+                                   PixelFormat format, bool is_written);
 
     void UnbindComputeStorageBuffers();
 
@@ -363,7 +340,7 @@ public:
     void UnbindComputeTextureBuffers();
 
     void BindComputeTextureBuffer(size_t tbo_index, GPUVAddr gpu_addr, u32 size, PixelFormat format,
-                                  bool is_written, bool is_image);
+                                  bool is_written);
 
     [[nodiscard]] std::pair<Buffer*, u32> ObtainBuffer(GPUVAddr gpu_addr, u32 size,
                                                        ObtainBufferSynchronize sync_info,
@@ -539,11 +516,6 @@ private:
         }
     }
 
-    static bool IsRangeGranular(DAddr device_addr, size_t size) {
-        return (device_addr & ~Core::DEVICE_PAGEMASK) ==
-               ((device_addr + size) & ~Core::DEVICE_PAGEMASK);
-    }
-
     void RunGarbageCollector();
 
     void BindHostIndexBuffer();
@@ -554,7 +526,7 @@ private:
 
     void BindHostGraphicsUniformBuffers(size_t stage);
 
-    void BindHostGraphicsUniformBuffer(size_t stage, u32 index, u32 binding_index, bool needs_bind);
+    void BindHostGraphicsUniformBuffer(size_t stage, u32 index);
 
     void BindHostGraphicsStorageBuffers(size_t stage);
 
@@ -640,11 +612,7 @@ private:
     bool SynchronizeBuffer(Buffer& buffer, DAddr device_addr, u32 size,
                            boost::container::small_vector<BufferCopy, 4>& uploads);
 
-    void UploadMemory(Buffer& buffer, u64 total_size_bytes, u64 largest_copy,
-                      std::span<BufferCopy> copies);
-
-    void ImmediateUploadMemory(Buffer& buffer, u64 largest_copy,
-                               std::span<const BufferCopy> copies);
+    void UploadMemory(Buffer& buffer, u64 total_size_bytes, std::span<BufferCopy> copies);
 
     void SplitAroundGpuWrittenResults(DAddr buffer_addr, const BufferCopy& copy,
                                       std::vector<BufferCopy>& out) const;
@@ -665,12 +633,6 @@ private:
 
     [[nodiscard]] TextureBufferBinding GetTextureBufferBinding(GPUVAddr gpu_addr, u32 size,
                                                                PixelFormat format);
-
-    [[nodiscard]] std::span<const u8> ImmediateBufferWithData(DAddr device_addr, size_t size);
-
-    [[nodiscard]] std::span<u8> ImmediateBuffer(size_t wanted_capacity);
-
-    [[nodiscard]] bool HasFastUniformBufferBound(size_t stage, u32 binding_index) const noexcept;
 
     void ClearDownload(DAddr base_addr, u64 size);
 
@@ -876,8 +838,6 @@ private:
 
     std::deque<Async_Buffer> async_buffers_death_ring;
 
-    size_t immediate_buffer_capacity = 0;
-    Common::ScratchBuffer<u8> immediate_buffer_alloc;
     Common::ScratchBuffer<u8> host_uint8_indices;
     Common::ScratchBuffer<u8> host_quad_indices;
 

@@ -2,4 +2,4 @@
 #version 460
 #extension GL_GOOGLE_include_directive : enable
 #define SCALEFORCE_FAST 1
-#include "opengl_present_scaleforce.frag"
+#include "present_scaleforce.frag"

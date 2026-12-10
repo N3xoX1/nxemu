@@ -472,7 +472,7 @@ Id IsScaled(EmitContext& ctx, const IR::Value& index, Id member_index, u32 base_
     const Id push_constant_u32{ctx.TypePointer(spv::StorageClass::PushConstant, ctx.U32[1])};
     Id bit{};
     if (index.IsImmediate()) {
-        // Use BitwiseAnd instead of BitfieldExtract for better codegen on Nvidia OpenGL.
+        // Use BitwiseAnd instead of BitfieldExtract for better codegen on Nvidia.
         // LOP32I.NZ is used to set the predicate rather than BFE+ISETP.
         const u32 index_value{index.U32() + base_index};
         const Id word_index{ctx.Const(index_value / 32)};

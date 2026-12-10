@@ -3,22 +3,11 @@
 
 #version 450
 
-#ifdef VULKAN
 #define VERTEX_ID gl_VertexIndex
 #define BEGIN_PUSH_CONSTANTS layout(push_constant) uniform PushConstants {
 #define END_PUSH_CONSTANTS };
 #define UNIFORM(n)
 #define FLIPY 1
-#else // ^^^ Vulkan ^^^ // vvv OpenGL vvv
-#define VERTEX_ID gl_VertexID
-#define BEGIN_PUSH_CONSTANTS
-#define END_PUSH_CONSTANTS
-#define FLIPY -1
-#define UNIFORM(n) layout (location = n) uniform
-out gl_PerVertex {
-    vec4 gl_Position;
-};
-#endif
 
 BEGIN_PUSH_CONSTANTS
 UNIFORM(0) vec2 tex_scale;

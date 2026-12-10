@@ -57,7 +57,7 @@ namespace Core::Memory
 static bool ProtectOnlyReadCachedPages()
 {
 #if !defined(__APPLE__)
-    // Vulkan only downloads images on a CPU read, OpenGL also downloads buffers
+    // Vulkan downloads images on a CPU read, never buffers
     static const bool enabled = osSettings.use_reactive_flushing &&
                                 g_settings->GetInt(NXVideoSetting::GraphicsAPI) == static_cast<int32_t>(RendererBackend::Vulkan);
     return enabled;

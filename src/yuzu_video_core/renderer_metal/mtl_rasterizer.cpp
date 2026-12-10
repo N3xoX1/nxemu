@@ -3059,7 +3059,7 @@ bool RasterizerMetal::ConfigureComputeResources(
                                                             view.BufferSize(),
                                                             TexelBufferFormat(view.format, is_image,
                                                                               declared),
-                                                            is_written, is_image);
+                                                            is_written);
                 } else {
                     // Unreachable today, FillImageViews always assigns an id.
                     static std::atomic<u32> reported{0};
@@ -3676,10 +3676,9 @@ void RasterizerMetal::ConfigureGraphicsResources(
                         ImageView& view = m_texture_cache.GetImageView(id);
                         m_buffer_cache.BindGraphicsTextureBuffer(
                             stage, index, view.gpu_addr, view.BufferSize(),
-                            TexelBufferFormat(view.format, is_image, declared), is_written,
-                            is_image);
+                            TexelBufferFormat(view.format, is_image, declared), is_written);
                         } else {
-                        // Unreachable today, see the compute path's copy of this.
+                        // Unreachable today, FillImageViews always assigns an id.
                         static std::atomic<u32> reported{0};
                         if (reported++ < 4) {
                             LOG_ERROR(Render_Metal,

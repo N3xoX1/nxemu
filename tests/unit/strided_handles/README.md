@@ -9,11 +9,10 @@ Optional arguments:
 
 * `--benchmark`: time only TexturePass, with 100 warmup and 10,000 measured passes
   per bounded/unbounded 304-byte case. These are synthetic shader translation costs.
-* `--emit <directory>`: emit 32 SPIR-V and 32 GLSL fragment shaders through the
-  production backends. Validate SPIR-V with `spirv-val --target-env vulkan1.1` and
-  GLSL with `glslangValidator -S frag`. Unbounded fallback cases intentionally use
-  a synthetic descriptor budget of 32768; syntax validation needs a matching GLSL
-  resource configuration. This does not establish real driver resource capacity.
+* `--emit <directory>`: emit 32 SPIR-V fragment shaders through the production
+  backend. Validate them with `spirv-val --target-env vulkan1.1`. Unbounded fallback
+  cases intentionally use a synthetic descriptor budget of 32768. This does not
+  establish real driver resource capacity.
 
 `test_strided_copy_gpu` is manual and requires `NXEMU_BUILD_COPY_GPU_TESTS=ON`.
 It uses the real Vulkan runtime, requires the Khronos validation layer, and compares

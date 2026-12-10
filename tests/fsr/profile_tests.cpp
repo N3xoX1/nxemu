@@ -58,7 +58,7 @@ int main() {
         Require(ScalingFilterFromString(ScalingFilterToString(profile)) == profile);
         Require(ManualFilterForProfile(profile) == (profile == ScalingFilter::AutoQuality
             ? ScalingFilter::Fsr : ScalingFilter::Bilinear));
-        for (const auto backend : {RendererBackend::OpenGL, RendererBackend::Vulkan, RendererBackend::Metal}) {
+        for (const RendererBackend backend : {RendererBackend::Null, RendererBackend::Vulkan, RendererBackend::Metal}) {
             for (const bool compiled : {false, true}) {
                 for (const auto saved_aa : {AntiAliasing::None, AntiAliasing::Smaa, AntiAliasing::Fxaa}) {
                     const bool supports_cmaa2 = backend == RendererBackend::Vulkan || backend == RendererBackend::Metal;

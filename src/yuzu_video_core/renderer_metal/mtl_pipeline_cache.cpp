@@ -455,9 +455,8 @@ u64 HashFragmentStageRuntime(const FixedPipelineState& state, const Bindings& bi
     return h;
 }
 
-// Describes Metal to the shader recompiler. Flags the Vulkan backend sets true
-// are false here on purpose, each one drops the recompiler onto an emulation
-// path it already keeps around for OpenGL and older GPUs.
+// Flags that Vulkan sets are false here on purpose: each one selects an emulation path the
+// recompiler already has for older GPUs.
 Shader::Profile MakeProfile(const Device& device) {
     Shader::Profile profile{};
 

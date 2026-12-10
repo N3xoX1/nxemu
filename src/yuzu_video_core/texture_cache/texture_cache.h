@@ -2359,7 +2359,7 @@ bool TextureCache<P>::BlitImage(const Tegra::Engines::Fermi2D::Surface & dst,
     // TODO: Deduplicate
     const SubresourceRange src_range{.base = src_base.value(), .extent = {1, 1}};
     const ImageViewInfo src_view_info(ImageViewType::e2D, images.src_format, src_range);
-    const auto [src_framebuffer_id, src_view_id] = RenderTargetFromImage(src_id, src_view_info);
+    const ImageViewId src_view_id = FindOrEmplaceImageView(src_id, src_view_info);
     const auto [src_samples_x, src_samples_y] = SamplesLog2(src_image.info.num_samples);
     Region2D src_region{
         Offset2D{.x = copy.src_x0 >> src_samples_x, .y = copy.src_y0 >> src_samples_y},
@@ -2383,24 +2383,12 @@ bool TextureCache<P>::BlitImage(const Tegra::Engines::Fermi2D::Surface & dst,
         scale_region(dst_region);
     }
 
-    // Always call this after src_framebuffer_id was queried, as the address might be invalidated.
     Framebuffer * const dst_framebuffer = &slot_framebuffers[dst_framebuffer_id];
-    if constexpr (FRAMEBUFFER_BLITS)
-    {
-        // OpenGL blits from framebuffers, not images
-        Framebuffer * const src_framebuffer = &slot_framebuffers[src_framebuffer_id];
-        runtime.BlitFramebuffer(dst_framebuffer, src_framebuffer, dst_region, src_region,
-                                copy.filter, copy.operation);
-    }
-    else
-    {
-        // Vulkan can blit images, but it lacks format reinterpretations
-        // Provide a framebuffer in case it's necessary
-        ImageView & dst_view = slot_image_views[dst_view_id];
-        ImageView & src_view = slot_image_views[src_view_id];
-        runtime.BlitImage(dst_framebuffer, dst_view, src_view, dst_region, src_region, copy.filter,
-                          copy.operation);
-    }
+    // Image blits cannot reinterpret formats, so BlitImage may draw to the framebuffer instead.
+    ImageView & dst_view = slot_image_views[dst_view_id];
+    ImageView & src_view = slot_image_views[src_view_id];
+    runtime.BlitImage(dst_framebuffer, dst_view, src_view, dst_region, src_region, copy.filter,
+                      copy.operation);
     // Fermi2D already called PrepareImage(dst_id, true, false) -> MarkModification ->
     // QueuePreemptiveDownload, so observed destinations are queued once per batch.
     return true;
@@ -5975,13 +5963,6 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
     const SurfaceType src_format_type = GetFormatType(src.info.format);
     if (src_format_type == dst_format_type)
     {
-        if constexpr (HAS_EMULATED_COPIES)
-        {
-            if (!runtime.CanImageBeCopied(dst, src))
-            {
-                return runtime.EmulateCopyImage(dst, src, copies);
-            }
-        }
         return runtime.CopyImage(dst, src, copies);
     }
     UNIMPLEMENTED_IF(dst.info.type != ImageType::e2D);

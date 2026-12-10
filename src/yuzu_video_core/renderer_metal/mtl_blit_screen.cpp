@@ -714,7 +714,7 @@ fragment float4 present_fsr_rcas(VertexOut in [[stage_in]],
 }
 
 // ---------------------------------------------------------------------------
-// SMAA 1x, ULTRA preset. Ported from host_shaders/opengl_smaa.glsl, which is
+// SMAA 1x, ULTRA preset. Ported from host_shaders/smaa.glsl, which is
 // Jorge Jimenez et al.'s reference implementation.
 //
 // Three passes, each with its own entry point below: colour edge detection into
@@ -1211,7 +1211,7 @@ fragment float4 present_catmull_rom_fast(VertexOut in [[stage_in]],
 }
 
 // FidelityFX CAS cross kernel operating on linear samples, matching
-// opengl_present_cas.frag. Output is linear for the sRGB drawable.
+// present_cas.frag. Output is linear for the sRGB drawable.
 inline float3 apply_cas_linear(float3 center, float3 n, float3 s, float3 w, float3 e,
                                float strength) {
     const float3 mn = min(min(min(n, s), min(w, e)), center);
@@ -1368,8 +1368,8 @@ fragment float4 present_gaussian(VertexOut in [[stage_in]],
 // --------------------------------------------------------------------------
 // Scaleforce.
 //
-// Ported from BreadFish64's ScaleFish (MIT), by way of the OpenGL backend's
-// opengl_present_scaleforce.frag. Single pass and self-contained.
+// Ported from BreadFish64's ScaleFish (MIT), by way of
+// host_shaders/present_scaleforce.frag. Single pass and self-contained.
 //
 // The original's textureOffset y runs opposite to Metal's, and it derives a
 // *direction* from its neighbourhood rather than just averaging it - so the

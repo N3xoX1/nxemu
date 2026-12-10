@@ -1,4 +1,5 @@
 #include "video_enum_strings.h"
+#include "video_settings.h"
 
 const char* AnisotropyModeToString(AnisotropyMode value)
 {
@@ -99,39 +100,19 @@ VramUsageMode VramUsageModeFromString(std::string_view str)
 const char* RendererBackendToString(RendererBackend value)
 {
     switch (value) {
-    case RendererBackend::OpenGL: return "OpenGL";
     case RendererBackend::Vulkan: return "Vulkan";
     case RendererBackend::Null: return "Null";
     case RendererBackend::Metal: return "Metal";
     }
-    return "OpenGL";
+    return "";
 }
 
 RendererBackend RendererBackendFromString(std::string_view str)
 {
-    if (str == "OpenGL") return RendererBackend::OpenGL;
     if (str == "Vulkan") return RendererBackend::Vulkan;
     if (str == "Null") return RendererBackend::Null;
     if (str == "Metal") return RendererBackend::Metal;
-    return RendererBackend::OpenGL;
-}
-
-const char* ShaderBackendToString(ShaderBackend value)
-{
-    switch (value) {
-    case ShaderBackend::Glsl: return "Glsl";
-    case ShaderBackend::Glasm: return "Glasm";
-    case ShaderBackend::SpirV: return "SpirV";
-    }
-    return "Glsl";
-}
-
-ShaderBackend ShaderBackendFromString(std::string_view str)
-{
-    if (str == "Glsl") return ShaderBackend::Glsl;
-    if (str == "Glasm") return ShaderBackend::Glasm;
-    if (str == "SpirV") return ShaderBackend::SpirV;
-    return ShaderBackend::Glsl;
+    return DefaultRendererBackend;
 }
 
 const char* FullscreenModeToString(FullscreenMode value)

@@ -3,7 +3,6 @@
 namespace NXVideoSetting
 {
     constexpr const char * GraphicsAPI = "nxvideo:GraphicsAPI";
-    constexpr const char * ShaderBackend = "nxvideo:ShaderBackend";
     constexpr const char * VulkanDevice = "nxvideo:VulkanDevice";
     constexpr const char * SystemUseDiskPipelineCache = "nxvideo:SystemUseDiskPipelineCache";
     constexpr const char * RecordShaderRecipes = "nxvideo:RecordShaderRecipes";

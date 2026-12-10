@@ -15,13 +15,11 @@
 
 namespace Core::Frontend {
 class EmuWindow;
-class GraphicsContext;
 } // namespace Core::Frontend
 
 namespace VideoCore {
 
 struct RendererSettings {
-    // Screenshot
     std::atomic<bool> screenshot_requested{false};
     void* screenshot_bits{};
     std::function<void(bool)> screenshot_complete_callback;
@@ -33,8 +31,7 @@ public:
     YUZU_NON_COPYABLE(RendererBase);
     YUZU_NON_MOVEABLE(RendererBase);
 
-    explicit RendererBase(Core::Frontend::EmuWindow& window,
-                          std::unique_ptr<Core::Frontend::GraphicsContext> context);
+    explicit RendererBase(Core::Frontend::EmuWindow& window);
     virtual ~RendererBase();
 
     /// Finalize rendering the guest frame and draw into the presentation texture
@@ -56,14 +53,6 @@ public:
 
     [[nodiscard]] int GetCurrentFrame() const {
         return m_current_frame;
-    }
-
-    [[nodiscard]] Core::Frontend::GraphicsContext& Context() {
-        return *context;
-    }
-
-    [[nodiscard]] const Core::Frontend::GraphicsContext& Context() const {
-        return *context;
     }
 
     [[nodiscard]] Core::Frontend::EmuWindow& GetRenderWindow() {
@@ -93,8 +82,7 @@ public:
                            const Layout::FramebufferLayout& layout);
 
 protected:
-    Core::Frontend::EmuWindow& render_window; ///< Reference to the render window handle.
-    std::unique_ptr<Core::Frontend::GraphicsContext> context;
+    Core::Frontend::EmuWindow& render_window;
     f32 m_current_fps = 0.0f; ///< Current framerate, should be set by the renderer
     int m_current_frame = 0;  ///< Current frame, should be set by the renderer
 

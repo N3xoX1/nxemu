@@ -25,10 +25,10 @@
 
 enum
 {
-    MODULE_LOADER_SPECS_VERSION = 0x013D,
-    MODULE_VIDEO_SPECS_VERSION = 0x0135,
-    MODULE_CPU_SPECS_VERSION = 0x0125,
-    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0132,
+    MODULE_LOADER_SPECS_VERSION = 0x013E,
+    MODULE_VIDEO_SPECS_VERSION = 0x0136,
+    MODULE_CPU_SPECS_VERSION = 0x0126,
+    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0133,
 };
 
 enum MODULE_TYPE : uint16_t
@@ -198,13 +198,10 @@ enum class LogClass : uint8_t
     Frontend,           ///< Emulator UI
     Render,             ///< Emulator video output and hardware acceleration
     Render_Software,    ///< Software renderer backend
-    Render_OpenGL,      ///< OpenGL backend
     Render_Vulkan,      ///< Vulkan backend
     Render_Metal,       ///< Metal backend
     Shader,             ///< Shader recompiler
     Shader_SPIRV,       ///< Shader SPIR-V code generation
-    Shader_GLASM,       ///< Shader GLASM code generation
-    Shader_GLSL,        ///< Shader GLSL code generation
     Shader_MSL,         ///< Shader MSL code generation
     Audio,              ///< Audio emulation
     Audio_DSP,          ///< The HLE implementation of the DSP

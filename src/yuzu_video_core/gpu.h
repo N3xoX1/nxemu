@@ -247,9 +247,6 @@ public:
 
     std::vector<u8> GetAppletCaptureBuffer();
 
-    /// Performs any additional setup necessary in order to begin GPU emulation.
-    /// This can be used to launch any necessary threads and register any necessary
-    /// core timing events.
     void Start();
 
     /// Performs any additional necessary steps to shutdown GPU emulation.
@@ -260,12 +257,6 @@ public:
 
     /// Returns true while the emulated system is powered on.
     [[nodiscard]] bool IsPoweredOn() const;
-
-    /// Obtain the CPU Context
-    void ObtainContext();
-
-    /// Release the CPU Context
-    void ReleaseContext();
 
     /// Push GPU command entries to be processed
     void PushGPUEntries(s32 channel, Tegra::CommandList&& entries);

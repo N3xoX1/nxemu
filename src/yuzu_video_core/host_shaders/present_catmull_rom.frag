@@ -6,11 +6,7 @@ layout(location = 0) in vec2 frag_tex_coord;
 layout(location = 0) out vec4 color;
 layout(binding = 0) uniform sampler2D color_texture;
 // Reconstruction flags: bit 0 = native, bit 1 = five taps, bit 2 = precomputed halo.
-#ifdef VULKAN
 layout(push_constant) uniform CatmullConstants { layout(offset = 84) uint native_bypass; };
-#else
-layout(location = 1) uniform uint native_bypass;
-#endif
 #include "catmull_rom.glsl"
 
 void main() {

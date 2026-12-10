@@ -8,15 +8,7 @@
 
 #version 460
 
-#ifdef VULKAN
-
 #define BINDING_COLOR_TEXTURE 1
-
-#else // ^^^ Vulkan ^^^ // vvv OpenGL vvv
-
-#define BINDING_COLOR_TEXTURE 0
-
-#endif
 
 layout (location = 0) in vec4 posPos;
 
