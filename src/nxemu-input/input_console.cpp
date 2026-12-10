@@ -49,9 +49,6 @@ void InputConsole::SetTouchParams()
         touch_params[index++] = Common::ParamPackage{"engine:mouse,axis_x:0,axis_y:1,button:0,port:2"};
     }
 
-    touch_params[index++] = Common::ParamPackage{"engine:cemuhookudp,axis_x:17,axis_y:18,button:65536"};
-    touch_params[index++] = Common::ParamPackage{"engine:cemuhookudp,axis_x:19,axis_y:20,button:131072"};
-
     for (int i = 0; i < static_cast<int>(INPUT_MAX_TOUCH_FINGERS); i++)
     {
         Common::ParamPackage touchscreen_param{};
@@ -60,40 +57,6 @@ void InputConsole::SetTouchParams()
         touchscreen_param.Set("axis_y", (i * 2) + 1);
         touchscreen_param.Set("button", i);
         touch_params[index++] = std::move(touchscreen_param);
-    }
-
-    if (inputSettings.touch_from_button_maps.empty())
-    {
-        LOG_WARNING(Input, "touch_from_button_maps is unset by frontend config");
-        return;
-    }
-
-    const std::size_t button_index = static_cast<std::size_t>(inputSettings.touch_from_button_map_index);
-    if (button_index >= inputSettings.touch_from_button_maps.size())
-    {
-        return;
-    }
-    const std::vector<std::string> & touch_buttons = inputSettings.touch_from_button_maps[button_index].buttons;
-
-    // Map the rest of the fingers from touch from button configuration
-    for (const std::string & config_entry : touch_buttons)
-    {
-        if (index >= MaxTouchDevices)
-        {
-            continue;
-        }
-        Common::ParamPackage params{config_entry};
-        Common::ParamPackage touch_button_params;
-        const int x = params.Get("x", 0);
-        const int y = params.Get("y", 0);
-        params.Erase("x");
-        params.Erase("y");
-        touch_button_params.Set("engine", "touch_from_button");
-        touch_button_params.Set("button", params.Serialize());
-        touch_button_params.Set("x", x);
-        touch_button_params.Set("y", y);
-        touch_params[index] = std::move(touch_button_params);
-        index++;
     }
 }
 

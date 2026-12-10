@@ -75,7 +75,7 @@ public:
 
 private:
     static constexpr std::size_t max_emulated_controllers = 2;
-    static constexpr std::size_t output_devices_size = 5;
+    static constexpr std::size_t output_devices_size = 4;
 
     using InputDevicePtr = std::unique_ptr<Common::Input::InputDevice>;
     using ButtonDevices = std::array<InputDevicePtr, (size_t)NativeButtonValues::NumButtons>;
@@ -133,7 +133,6 @@ private:
     };
 
     void LoadDevices();
-    void LoadTASParams();
     void LoadVirtualGamepadParams();
     void ReloadInput();
 
@@ -152,7 +151,7 @@ private:
     void TriggerOnChange(ControllerTriggerType type);
 
     const uint32_t player_index;
-    // Virtual devices (camera, amiibo, ring) are only mapped to the first player and handheld
+    // Virtual devices (amiibo, ring) are only mapped to the first player and handheld
     const bool has_virtual_devices;
 
     bool is_initialized{false};
@@ -183,12 +182,6 @@ private:
     EmulatedDevices ring_analog_devices;
     EmulatedDevices nfc_devices;
     OutputDevices output_devices;
-
-    // TAS input devices
-    ButtonParams tas_button_params;
-    StickParams tas_stick_params;
-    ButtonDevices tas_button_devices;
-    StickDevices tas_stick_devices;
 
     // Virtual gamepad devices
     ButtonParams virtual_button_params;

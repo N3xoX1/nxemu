@@ -21,7 +21,8 @@ namespace InputModule
 class InputConsole
 {
 public:
-    static constexpr std::size_t MaxTouchDevices = 32;
+    // The mouse and one device per touch screen finger
+    static constexpr std::size_t MaxTouchDevices = 1 + INPUT_MAX_TOUCH_FINGERS;
 
     InputConsole();
     ~InputConsole();

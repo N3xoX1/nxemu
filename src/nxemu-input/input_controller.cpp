@@ -17,16 +17,14 @@ namespace
 constexpr s32 HID_JOYSTICK_MAX = 0x7fff;
 constexpr s32 HID_TRIGGER_MAX = 0x7fff;
 constexpr u32 TURBO_BUTTON_DELAY = 4;
-// Use a common UUID for TAS and Virtual Gamepad
-constexpr Common::UUID TAS_UUID = Common::UUID{{0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x7, 0xA5, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0}};
+// Identifies input from the virtual gamepad
 constexpr Common::UUID VIRTUAL_UUID = Common::UUID{{0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x7, 0xFF, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0}};
 
 // Output device slots
 constexpr std::size_t OutputLeft = 0;
 constexpr std::size_t OutputRight = 1;
-constexpr std::size_t OutputCamera = 2;
-constexpr std::size_t OutputVirtualNfc = 3;
-constexpr std::size_t OutputAndroid = 4;
+constexpr std::size_t OutputVirtualNfc = 2;
+constexpr std::size_t OutputAndroid = 3;
 
 void UpdateMotionState(ControllerMotion & motion, const MotionInput & emulated, f32 sensitivity)
 {
@@ -170,7 +168,6 @@ void InputController::LoadDevices()
     // Only map virtual devices to the first controller
     if (has_virtual_devices)
     {
-        camera_params[1] = Common::ParamPackage{"engine:camera,camera:1"};
         nfc_params[0] = Common::ParamPackage{"engine:virtual_amiibo,nfc:1"};
 #ifndef ANDROID
         ring_params[1] = Common::ParamPackage{"engine:joycon,axis_x:100,axis_y:101"};
@@ -179,18 +176,15 @@ void InputController::LoadDevices()
 #endif
     }
 
-    output_params[0] = left_joycon;
-    output_params[1] = right_joycon;
-    output_params[2] = camera_params[1];
-    output_params[3] = nfc_params[0];
-    output_params[4] = android_params;
-    output_params[0].Set("output", true);
-    output_params[1].Set("output", true);
-    output_params[2].Set("output", true);
-    output_params[3].Set("output", true);
-    output_params[4].Set("output", true);
+    output_params[OutputLeft] = left_joycon;
+    output_params[OutputRight] = right_joycon;
+    output_params[OutputVirtualNfc] = nfc_params[0];
+    output_params[OutputAndroid] = android_params;
+    for (Common::ParamPackage & param : output_params)
+    {
+        param.Set("output", true);
+    }
 
-    LoadTASParams();
     LoadVirtualGamepadParams();
 
     std::ranges::transform(button_params, button_devices.begin(), Common::Input::CreateInputDevice);
@@ -208,12 +202,6 @@ void InputController::LoadDevices()
     std::ranges::transform(output_params, output_devices.begin(),
                            Common::Input::CreateOutputDevice);
 
-    // Initialize TAS devices
-    std::ranges::transform(tas_button_params, tas_button_devices.begin(),
-                           Common::Input::CreateInputDevice);
-    std::ranges::transform(tas_stick_params, tas_stick_devices.begin(),
-                           Common::Input::CreateInputDevice);
-
     // Initialize virtual gamepad devices
     std::ranges::transform(virtual_button_params, virtual_button_devices.begin(),
                            Common::Input::CreateInputDevice);
@@ -221,57 +209,6 @@ void InputController::LoadDevices()
                            Common::Input::CreateInputDevice);
     std::ranges::transform(virtual_motion_params, virtual_motion_devices.begin(),
                            Common::Input::CreateInputDevice);
-}
-
-void InputController::LoadTASParams()
-{
-    Common::ParamPackage common_params{};
-    common_params.Set("engine", "tas");
-    common_params.Set("port", static_cast<int>(player_index));
-    for (Common::ParamPackage & param : tas_button_params)
-    {
-        param = common_params;
-    }
-    for (Common::ParamPackage & param : tas_stick_params)
-    {
-        param = common_params;
-    }
-
-    // TODO(german77): Replace this with an input profile or something better
-    tas_button_params[(size_t)NativeButtonValues::A].Set("button", 0);
-    tas_button_params[(size_t)NativeButtonValues::B].Set("button", 1);
-    tas_button_params[(size_t)NativeButtonValues::X].Set("button", 2);
-    tas_button_params[(size_t)NativeButtonValues::Y].Set("button", 3);
-    tas_button_params[(size_t)NativeButtonValues::LStick].Set("button", 4);
-    tas_button_params[(size_t)NativeButtonValues::RStick].Set("button", 5);
-    tas_button_params[(size_t)NativeButtonValues::L].Set("button", 6);
-    tas_button_params[(size_t)NativeButtonValues::R].Set("button", 7);
-    tas_button_params[(size_t)NativeButtonValues::ZL].Set("button", 8);
-    tas_button_params[(size_t)NativeButtonValues::ZR].Set("button", 9);
-    tas_button_params[(size_t)NativeButtonValues::Plus].Set("button", 10);
-    tas_button_params[(size_t)NativeButtonValues::Minus].Set("button", 11);
-    tas_button_params[(size_t)NativeButtonValues::DLeft].Set("button", 12);
-    tas_button_params[(size_t)NativeButtonValues::DUp].Set("button", 13);
-    tas_button_params[(size_t)NativeButtonValues::DRight].Set("button", 14);
-    tas_button_params[(size_t)NativeButtonValues::DDown].Set("button", 15);
-    tas_button_params[(size_t)NativeButtonValues::SLLeft].Set("button", 16);
-    tas_button_params[(size_t)NativeButtonValues::SRLeft].Set("button", 17);
-    tas_button_params[(size_t)NativeButtonValues::Home].Set("button", 18);
-    tas_button_params[(size_t)NativeButtonValues::Screenshot].Set("button", 19);
-    tas_button_params[(size_t)NativeButtonValues::SLRight].Set("button", 20);
-    tas_button_params[(size_t)NativeButtonValues::SRRight].Set("button", 21);
-
-    tas_stick_params[(size_t)NativeAnalogValues::LStick].Set("axis_x", 0);
-    tas_stick_params[(size_t)NativeAnalogValues::LStick].Set("axis_y", 1);
-    tas_stick_params[(size_t)NativeAnalogValues::RStick].Set("axis_x", 2);
-    tas_stick_params[(size_t)NativeAnalogValues::RStick].Set("axis_y", 3);
-
-    // set to optimal stick to avoid sanitizing the stick and tweaking the coordinates
-    // making sure they play back in the game as originally written down in the script file
-    tas_stick_params[(size_t)NativeAnalogValues::LStick].Set("deadzone", 0.0f);
-    tas_stick_params[(size_t)NativeAnalogValues::LStick].Set("range", 1.0f);
-    tas_stick_params[(size_t)NativeAnalogValues::RStick].Set("deadzone", 0.0f);
-    tas_stick_params[(size_t)NativeAnalogValues::RStick].Set("range", 1.0f);
 }
 
 void InputController::LoadVirtualGamepadParams()
@@ -475,35 +412,6 @@ void InputController::ReloadInput()
         nfc_devices[index]->ForceUpdate();
     }
 
-    // Register TAS devices. No need to force update
-    for (std::size_t index = 0; index < tas_button_devices.size(); ++index)
-    {
-        if (!tas_button_devices[index])
-        {
-            continue;
-        }
-        tas_button_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetButton(callback, index, TAS_UUID);
-                },
-        });
-    }
-
-    for (std::size_t index = 0; index < tas_stick_devices.size(); ++index)
-    {
-        if (!tas_stick_devices[index])
-        {
-            continue;
-        }
-        tas_stick_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetStick(callback, index, TAS_UUID);
-                },
-        });
-    }
-
     // Register virtual devices. No need to force update
     for (std::size_t index = 0; index < virtual_button_devices.size(); ++index)
     {
@@ -580,14 +488,6 @@ void InputController::UnloadInput()
     for (std::unique_ptr<Common::Input::OutputDevice> & output : output_devices)
     {
         output.reset();
-    }
-    for (InputDevicePtr & button : tas_button_devices)
-    {
-        button.reset();
-    }
-    for (InputDevicePtr & stick : tas_stick_devices)
-    {
-        stick.reset();
     }
     for (InputDevicePtr & button : virtual_button_devices)
     {
@@ -777,14 +677,7 @@ void InputController::SetStick(const Common::Input::CallbackStatus & callback, s
     // Only read stick values that have the same uuid or are over the threshold to avoid flapping
     if (memcmp(&controller.stick_values.status[index].uuid, uuid.uuid.data(), uuid.uuid.size()) != 0)
     {
-        const bool is_tas = uuid == TAS_UUID;
-        if (is_tas && stick_value.x.value == 0 && stick_value.y.value == 0)
-        {
-            trigger_guard.Cancel();
-            return;
-        }
-        if (!is_tas && !stick_value.down && !stick_value.up && !stick_value.left &&
-            !stick_value.right)
+        if (!stick_value.down && !stick_value.up && !stick_value.left && !stick_value.right)
         {
             trigger_guard.Cancel();
             return;
@@ -1283,13 +1176,8 @@ bool InputController::SetCameraFormat(InputCameraFormat format)
         return false;
     }
 
-    if (output_devices[OutputRight]->SetCameraFormat(camera_format) == Common::Input::DriverResult::Success)
-    {
-        return true;
-    }
-
-    // Fallback to Qt camera if native device doesn't have support
-    return output_devices[OutputCamera]->SetCameraFormat(camera_format) == Common::Input::DriverResult::Success;
+    // Only the right Joy-Con has an IR camera
+    return output_devices[OutputRight]->SetCameraFormat(camera_format) == Common::Input::DriverResult::Success;
 }
 
 void InputController::SetLedPattern(bool led1, bool led2, bool led3, bool led4)

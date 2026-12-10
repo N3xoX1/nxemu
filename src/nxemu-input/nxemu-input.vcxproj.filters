@@ -105,12 +105,6 @@
     <ClInclude Include="input_common\drivers\android.h">
       <Filter>Header Files\input_common\drivers</Filter>
     </ClInclude>
-    <ClCompile Include="input_common\drivers\camera.cpp">
-      <Filter>Source Files\input_common\drivers</Filter>
-    </ClCompile>
-    <ClInclude Include="input_common\drivers\camera.h">
-      <Filter>Header Files\input_common\drivers</Filter>
-    </ClInclude>
     <ClCompile Include="input_common\drivers\gc_adapter.cpp">
       <Filter>Source Files\input_common\drivers</Filter>
     </ClCompile>
@@ -141,22 +135,10 @@
     <ClInclude Include="input_common\drivers\sdl_driver.h">
       <Filter>Header Files\input_common\drivers</Filter>
     </ClInclude>
-    <ClCompile Include="input_common\drivers\tas_input.cpp">
-      <Filter>Source Files\input_common\drivers</Filter>
-    </ClCompile>
-    <ClInclude Include="input_common\drivers\tas_input.h">
-      <Filter>Header Files\input_common\drivers</Filter>
-    </ClInclude>
     <ClCompile Include="input_common\drivers\touch_screen.cpp">
       <Filter>Source Files\input_common\drivers</Filter>
     </ClCompile>
     <ClInclude Include="input_common\drivers\touch_screen.h">
-      <Filter>Header Files\input_common\drivers</Filter>
-    </ClInclude>
-    <ClCompile Include="input_common\drivers\udp_client.cpp">
-      <Filter>Source Files\input_common\drivers</Filter>
-    </ClCompile>
-    <ClInclude Include="input_common\drivers\udp_client.h">
       <Filter>Header Files\input_common\drivers</Filter>
     </ClInclude>
     <ClCompile Include="input_common\drivers\virtual_amiibo.cpp">
@@ -232,18 +214,6 @@
       <Filter>Source Files\input_common\helpers</Filter>
     </ClCompile>
     <ClInclude Include="input_common\helpers\stick_from_buttons.h">
-      <Filter>Header Files\input_common\helpers</Filter>
-    </ClInclude>
-    <ClCompile Include="input_common\helpers\touch_from_buttons.cpp">
-      <Filter>Source Files\input_common\helpers</Filter>
-    </ClCompile>
-    <ClInclude Include="input_common\helpers\touch_from_buttons.h">
-      <Filter>Header Files\input_common\helpers</Filter>
-    </ClInclude>
-    <ClCompile Include="input_common\helpers\udp_protocol.cpp">
-      <Filter>Source Files\input_common\helpers</Filter>
-    </ClCompile>
-    <ClInclude Include="input_common\helpers\udp_protocol.h">
       <Filter>Header Files\input_common\helpers</Filter>
     </ClInclude>
     <ClCompile Include="input_common\input_engine.cpp">

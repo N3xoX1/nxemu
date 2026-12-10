@@ -664,10 +664,6 @@ void InitializeInputSettingDefaults()
     inputSettings.enable_raw_input = false;
     inputSettings.enable_joycon_driver = true;
     inputSettings.enable_procon_driver = false;
-    inputSettings.udp_input_servers = "127.0.0.1:26760";
-    inputSettings.enable_udp_controller = false;
-    inputSettings.tas_enable = false;
-    inputSettings.tas_loop = false;
     inputSettings.mouse_panning = false;
     inputSettings.mouse_enabled = false;
     inputSettings.mouse_panning_x_sensitivity = 50;
@@ -676,8 +672,6 @@ void InitializeInputSettingDefaults()
     inputSettings.mouse_panning_decay_strength = 18;
     inputSettings.mouse_panning_min_decay = 6;
     inputSettings.emulate_analog_keyboard = false;
-    inputSettings.touch_device = "min_x:100,min_y:50,max_x:1800,max_y:850";
-    inputSettings.touch_from_button_map_index = 0;
 }
 
 InputSetting::InputSetting(const char * id, const char * path, bool * val, bool defaultValue) :

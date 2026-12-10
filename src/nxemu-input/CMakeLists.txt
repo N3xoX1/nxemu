@@ -27,28 +27,18 @@ set(NXEMU_INPUT_SOURCES
 
 # Host input drivers, taken from yuzu's input_common
 set(INPUT_COMMON_SOURCES
-    input_common/drivers/camera.cpp
-    input_common/drivers/camera.h
     input_common/drivers/keyboard.cpp
     input_common/drivers/keyboard.h
     input_common/drivers/mouse.cpp
     input_common/drivers/mouse.h
-    input_common/drivers/tas_input.cpp
-    input_common/drivers/tas_input.h
     input_common/drivers/touch_screen.cpp
     input_common/drivers/touch_screen.h
-    input_common/drivers/udp_client.cpp
-    input_common/drivers/udp_client.h
     input_common/drivers/virtual_amiibo.cpp
     input_common/drivers/virtual_amiibo.h
     input_common/drivers/virtual_gamepad.cpp
     input_common/drivers/virtual_gamepad.h
     input_common/helpers/stick_from_buttons.cpp
     input_common/helpers/stick_from_buttons.h
-    input_common/helpers/touch_from_buttons.cpp
-    input_common/helpers/touch_from_buttons.h
-    input_common/helpers/udp_protocol.cpp
-    input_common/helpers/udp_protocol.h
     input_common/input_engine.cpp
     input_common/input_engine.h
     input_common/input_mapping.cpp
@@ -116,14 +106,9 @@ target_include_directories(nxemu-input PRIVATE
     ${CMAKE_SOURCE_DIR}/external
     ${CMAKE_BINARY_DIR}/generated
 )
-# Boost is third-party; mark SYSTEM so the drivers' conversion errors do not apply to its headers (e.g. Asio).
-target_include_directories(nxemu-input SYSTEM PRIVATE
-    ${CMAKE_SOURCE_DIR}/external/boost
-)
 
 target_compile_definitions(nxemu-input PRIVATE
     NOMINMAX
-    BOOST_ALL_NO_LIB
 )
 
 target_link_libraries(nxemu-input PRIVATE
@@ -149,8 +134,6 @@ if(ANDROID)
 elseif(APPLE)
     # The module is copied two levels below Contents/Frameworks in the app.
     set_property(TARGET nxemu-input APPEND PROPERTY BUILD_RPATH "@loader_path/../..")
-elseif(WIN32)
-    target_link_libraries(nxemu-input PRIVATE ws2_32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # The module is copied to modules/input beside the executable,
     # two levels below the bundled SDL.

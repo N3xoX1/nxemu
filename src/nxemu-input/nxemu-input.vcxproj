@@ -29,31 +29,25 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(SolutionDir)external\boost;$(SolutionDir)external\fmt\include;$(SolutionDir)external\sdl\include;$(SolutionDir)external\libusb\libusb;$(SolutionDir)external;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)external\fmt\include;$(SolutionDir)external\sdl\include;$(SolutionDir)external\libusb\libusb;$(SolutionDir)external;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <UseStandardPreprocessor>true</UseStandardPreprocessor>
-      <PreprocessorDefinitions>NOMINMAX;BOOST_ALL_NO_LIB;HAVE_SDL;HAVE_LIBUSB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NOMINMAX;HAVE_SDL;HAVE_LIBUSB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <PreBuildEvent>
       <Command>"$(SolutionDir)src\script\update_version.cmd" "$(Configuration)" "$(Platform)" "$(SolutionDir)src\nxemu-input\version.h.in" "$(SolutionDir)src\nxemu-input\version.h"</Command>
     </PreBuildEvent>
-    <Link>
-      <AdditionalDependencies>ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies>
-    </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <None Include="version.h.in" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="input_common\drivers\android.cpp" />
-    <ClCompile Include="input_common\drivers\camera.cpp" />
     <ClCompile Include="input_common\drivers\gc_adapter.cpp" />
     <ClCompile Include="input_common\drivers\joycon.cpp" />
     <ClCompile Include="input_common\drivers\keyboard.cpp" />
     <ClCompile Include="input_common\drivers\mouse.cpp" />
     <ClCompile Include="input_common\drivers\sdl_driver.cpp" />
-    <ClCompile Include="input_common\drivers\tas_input.cpp" />
     <ClCompile Include="input_common\drivers\touch_screen.cpp" />
-    <ClCompile Include="input_common\drivers\udp_client.cpp" />
     <ClCompile Include="input_common\drivers\virtual_amiibo.cpp" />
     <ClCompile Include="input_common\drivers\virtual_gamepad.cpp" />
     <ClCompile Include="input_common\helpers\joycon_driver.cpp" />
@@ -66,8 +60,6 @@
     <ClCompile Include="input_common\helpers\joycon_protocol\ringcon.cpp" />
     <ClCompile Include="input_common\helpers\joycon_protocol\rumble.cpp" />
     <ClCompile Include="input_common\helpers\stick_from_buttons.cpp" />
-    <ClCompile Include="input_common\helpers\touch_from_buttons.cpp" />
-    <ClCompile Include="input_common\helpers\udp_protocol.cpp" />
     <ClCompile Include="input_common\input_engine.cpp" />
     <ClCompile Include="input_common\input_mapping.cpp" />
     <ClCompile Include="input_common\input_poller.cpp" />
@@ -83,15 +75,12 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="input_common\drivers\android.h" />
-    <ClInclude Include="input_common\drivers\camera.h" />
     <ClInclude Include="input_common\drivers\gc_adapter.h" />
     <ClInclude Include="input_common\drivers\joycon.h" />
     <ClInclude Include="input_common\drivers\keyboard.h" />
     <ClInclude Include="input_common\drivers\mouse.h" />
     <ClInclude Include="input_common\drivers\sdl_driver.h" />
-    <ClInclude Include="input_common\drivers\tas_input.h" />
     <ClInclude Include="input_common\drivers\touch_screen.h" />
-    <ClInclude Include="input_common\drivers\udp_client.h" />
     <ClInclude Include="input_common\drivers\virtual_amiibo.h" />
     <ClInclude Include="input_common\drivers\virtual_gamepad.h" />
     <ClInclude Include="input_common\helpers\joycon_driver.h" />
@@ -105,8 +94,6 @@
     <ClInclude Include="input_common\helpers\joycon_protocol\ringcon.h" />
     <ClInclude Include="input_common\helpers\joycon_protocol\rumble.h" />
     <ClInclude Include="input_common\helpers\stick_from_buttons.h" />
-    <ClInclude Include="input_common\helpers\touch_from_buttons.h" />
-    <ClInclude Include="input_common\helpers\udp_protocol.h" />
     <ClInclude Include="input_common\input_engine.h" />
     <ClInclude Include="input_common\input_mapping.h" />
     <ClInclude Include="input_common\input_poller.h" />
