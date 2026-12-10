@@ -14,10 +14,10 @@
 #include "core/memory.h"
 #include "nxemu-os/os_settings.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_hid_core/hid_types.h"
-#include "yuzu_hid_core/hidbus/ringcon.h"
-#include "yuzu_hid_core/hidbus/starlink.h"
-#include "yuzu_hid_core/hidbus/stubbed.h"
+#include "hid_core/hid_types.h"
+#include "hid_core/hidbus/ringcon.h"
+#include "hid_core/hidbus/starlink.h"
+#include "hid_core/hidbus/stubbed.h"
 
 namespace Service::HID
 {

@@ -13,7 +13,7 @@
 #include "core/hle/service/nfc/nfc_types.h"
 #include "core/hle/service/nfp/nfp_types.h"
 #include "core/hle/service/service.h"
-#include "yuzu_hid_core/hid_types.h"
+#include "hid_core/hid_types.h"
 
 namespace Service::Set {
 class ISystemSettingsServer;

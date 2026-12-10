@@ -25,6 +25,18 @@ endif()
 
 add_library(nxemu-os SHARED ${NXEMU_OS_SOURCES})
 
+# hid_core keeps treating lossy conversions as errors, as it did as its own library
+file(GLOB_RECURSE HID_CORE_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/hid_core/*.cpp"
+)
+if(MSVC)
+    set_source_files_properties(${HID_CORE_SOURCES} PROPERTIES COMPILE_OPTIONS
+        "/we4242;/we4244;/we4245;/we4254;/we4800")
+else()
+    set_source_files_properties(${HID_CORE_SOURCES} PROPERTIES COMPILE_OPTIONS
+        "-Werror=conversion;-Wno-sign-conversion;-Wno-cast-function-type;$<$<CXX_COMPILER_ID:Clang>:-fsized-deallocation>")
+endif()
+
 target_sources(nxemu-os PRIVATE ${CMAKE_SOURCE_DIR}/src/3rd_party/tz/tz.cpp)
 
 target_include_directories(nxemu-os PRIVATE
@@ -34,10 +46,13 @@ target_include_directories(nxemu-os PRIVATE
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/external
     ${CMAKE_BINARY_DIR}/generated
-    ${CMAKE_SOURCE_DIR}/external/boost
     ${CMAKE_SOURCE_DIR}/src/3rd_party
     ${CMAKE_SOURCE_DIR}/src/3rd_party/stb
     ${CMAKE_SOURCE_DIR}/external/opus/include
+)
+# Boost is third-party; mark SYSTEM so hid_core's conversion errors do not apply to its headers.
+target_include_directories(nxemu-os SYSTEM PRIVATE
+    ${CMAKE_SOURCE_DIR}/external/boost
 )
 
 target_compile_definitions(nxemu-os PRIVATE
@@ -47,7 +62,6 @@ target_compile_definitions(nxemu-os PRIVATE
 
 target_link_libraries(nxemu-os PRIVATE
     common
-    hid_core
     network
     yuzu_audio_core
     yuzu_common

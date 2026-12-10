@@ -17,7 +17,7 @@
 #include "core/hle/service/nfp/nfp_interface.h"
 #include "core/hle/service/nfp/nfp_result.h"
 #include "core/hle/service/nfp/nfp_types.h"
-#include "yuzu_hid_core/hid_types.h"
+#include "hid_core/hid_types.h"
 
 namespace Service::NFP {
 

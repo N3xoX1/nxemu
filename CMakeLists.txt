@@ -155,8 +155,6 @@ endif()
 add_subdirectory(src/common)
 add_subdirectory(src/network)
 add_subdirectory(src/yuzu_common)
-add_subdirectory(src/yuzu_hid_core)
-add_subdirectory(src/yuzu_input_common)
 add_subdirectory(src/yuzu_shader_recompiler)
 add_subdirectory(src/yuzu_video_core)
 add_subdirectory(src/yuzu_audio_core)
@@ -184,7 +182,7 @@ endif()
 # Do not propagate /GS- to additional dependency targets, examples or tests.
 if(MSVC)
     foreach(_target nxemu nxemu_ui nxemu_core nxemu-cpu nxemu-input nxemu-loader nxemu-os nxemu-video
-            common network yuzu_common hid_core input_common shader_recompiler video_core
+            common network yuzu_common shader_recompiler video_core
             yuzu_audio_core ui_packer bc_decoder discord-rpc lz4 stb_dxt
             fmt nxemu_libusb SDL3-shared rmlui_core freetype enet mcl opus sirit
             libzstd_static zlibstatic minizip Zydis Zycore cubeb speex)

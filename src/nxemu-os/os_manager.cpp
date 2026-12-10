@@ -21,8 +21,8 @@
 #include "yuzu_common/hex_util.h"
 #include "yuzu_common/settings.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_hid_core/frontend/emulated_controller.h"
-#include "yuzu_hid_core/hid_core.h"
+#include "hid_core/frontend/emulated_controller.h"
+#include "hid_core/hid_core.h"
 #ifdef ANDROID
 #include <jni.h>
 #endif

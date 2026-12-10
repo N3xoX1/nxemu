@@ -14,7 +14,7 @@
 #include "core/hle/service/nfp/nfp_result.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "core/hle/service/sm/sm.h"
-#include "yuzu_hid_core/hid_types.h"
+#include "hid_core/hid_types.h"
 
 namespace Service::NFC {
 
