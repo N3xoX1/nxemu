@@ -107,6 +107,9 @@ add_library(video_core STATIC
     cdma_pusher.cpp
     cdma_pusher.h
     composite_request.h
+    capture/gpu_capture.cpp
+    capture/gpu_capture.h
+    capture/gpu_capture_format.h
     compatible_formats.cpp
     compatible_formats.h
     control/channel_state.cpp

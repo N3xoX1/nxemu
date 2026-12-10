@@ -1,0 +1,747 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// nxgpureplay: replays a GPU capture (.nxgcap) through the video module, without the game.
+// See docs/gpu-capture.md.
+
+#include <windows.h>
+
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include <common/path.h>
+#include <nxemu-core/app_init.h>
+#include <nxemu-core/modules/module_notification.h>
+#include <nxemu-core/modules/module_settings.h>
+#include <nxemu-core/modules/video_module.h>
+#include <nxemu-core/settings/core_settings.h>
+#include <nxemu-core/settings/identifiers.h>
+#include <nxemu-core/settings/settings.h>
+#include <nxemu-video/video_settings_identifiers.h>
+#include <yuzu_common/fs/path_util.h>
+#include <yuzu_common/logging/log.h>
+#include <yuzu_common/zstd_compression.h>
+#include <yuzu_video_core/capture/gpu_capture_format.h>
+
+#include "stub_modules.h"
+
+namespace {
+
+using namespace VideoCapture;
+
+constexpr uint64_t PageBits = 12;
+constexpr uint64_t PageSize = uint64_t{1} << PageBits;
+
+// ---------------------------------------------------------------------------------------------
+// Guest physical memory: reserved at the recorded size, committed when a mapping or a diff
+// reaches it (untouched pages read as zero, like the recorder's shadow)
+
+class ReplayDeviceMemory final : public IDeviceMemory {
+public:
+    explicit ReplayDeviceMemory(uint64_t size_) : size{size_} {
+        base = static_cast<uint8_t*>(VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_READWRITE));
+        committed.resize(static_cast<size_t>((size >> PageBits) + 63) / 64);
+    }
+    ~ReplayDeviceMemory() {
+        if (base != nullptr) {
+            VirtualFree(base, 0, MEM_RELEASE);
+        }
+    }
+    bool Valid() const {
+        return base != nullptr;
+    }
+    void Commit(uint64_t offset, uint64_t length) {
+        if (length == 0 || offset >= size) {
+            return;
+        }
+        const uint64_t first = offset >> PageBits;
+        const uint64_t last = (std::min(offset + length, size) - 1) >> PageBits;
+        uint64_t page = first;
+        while (page <= last) {
+            if (committed[page / 64] & (uint64_t{1} << (page % 64))) {
+                ++page;
+                continue;
+            }
+            uint64_t end = page;
+            while (end <= last && !(committed[end / 64] & (uint64_t{1} << (end % 64)))) {
+                committed[end / 64] |= uint64_t{1} << (end % 64);
+                ++end;
+            }
+            VirtualAlloc(base + (page << PageBits), (end - page) << PageBits, MEM_COMMIT,
+                         PAGE_READWRITE);
+            page = end;
+        }
+    }
+    uint8_t* Base() {
+        return base;
+    }
+
+    const uint8_t* BackingBasePointer() const override {
+        return base;
+    }
+    uint64_t BackingSize() const override {
+        return size;
+    }
+    uint8_t* VirtualBasePointer() override {
+        return base;
+    }
+    void EnableDirectMappedAddress() override {}
+    void MarkBackingPinned(uint64_t, uint64_t) const override {}
+    void UnmarkBackingPinned(uint64_t, uint64_t) const override {}
+
+private:
+    uint8_t* base = nullptr;
+    uint64_t size = 0;
+    std::vector<uint64_t> committed;
+};
+
+// ---------------------------------------------------------------------------------------------
+// A guest process as the SMMU sees it: virtual pages resolved to the physical pages recorded
+// with each Host1xMemoryMap
+
+class ReplayProcessMemory final : public StubMemory {
+public:
+    explicit ReplayProcessMemory(ReplayDeviceMemory& memory_) : memory{memory_} {}
+
+    void SetPage(uint64_t vaddr_page, uint64_t physical) {
+        pages[vaddr_page] = physical;
+    }
+
+    bool IsValidVirtualAddressRange(uint64_t, uint64_t) const override {
+        return true;
+    }
+    uint8_t* GetPointerSilent(uint64_t vaddr) override {
+        const auto it = pages.find(vaddr >> PageBits);
+        if (it == pages.end() || it->second == 0) {
+            return nullptr;
+        }
+        return memory.Base() + it->second + (vaddr & (PageSize - 1));
+    }
+    bool NceAccessAllowed(uint64_t, bool) override {
+        return true;
+    }
+    bool ReadBlock(uint64_t src_addr, void* dest_buffer, uint64_t size) override {
+        auto* out = static_cast<uint8_t*>(dest_buffer);
+        while (size > 0) {
+            const uint64_t chunk = std::min(size, PageSize - (src_addr & (PageSize - 1)));
+            const uint8_t* src = GetPointerSilent(src_addr);
+            if (src == nullptr) {
+                std::memset(out, 0, static_cast<size_t>(chunk));
+            } else {
+                std::memcpy(out, src, static_cast<size_t>(chunk));
+            }
+            out += chunk;
+            src_addr += chunk;
+            size -= chunk;
+        }
+        return true;
+    }
+    bool WriteBlock(uint64_t dest_addr, const void* src_buffer, uint64_t size) override {
+        const auto* in = static_cast<const uint8_t*>(src_buffer);
+        while (size > 0) {
+            const uint64_t chunk = std::min(size, PageSize - (dest_addr & (PageSize - 1)));
+            if (uint8_t* dst = GetPointerSilent(dest_addr)) {
+                std::memcpy(dst, in, static_cast<size_t>(chunk));
+            }
+            in += chunk;
+            dest_addr += chunk;
+            size -= chunk;
+        }
+        return true;
+    }
+    bool WriteGpuReadback(uint64_t, uint8_t*, const uint8_t*, uint64_t,
+                          void (*)(uint8_t*, const uint8_t*, uint64_t, void*), void*) override {
+        return false; // The caller writes the whole range itself
+    }
+    bool TryRunInPlaceGpuReadback(uint64_t, uint8_t* dst, uint64_t size,
+                                  void (*fn)(uint8_t*, uint64_t, void*), void* user) override {
+        fn(dst, size, user);
+        return true;
+    }
+
+private:
+    ReplayDeviceMemory& memory;
+    std::unordered_map<uint64_t, uint64_t> pages;
+};
+
+class ReplayOperatingSystem final : public StubOperatingSystem {
+public:
+    explicit ReplayOperatingSystem(ReplayDeviceMemory& memory_) : memory{memory_} {}
+    IDeviceMemory& DeviceMemory() override {
+        return memory;
+    }
+    bool IsPoweredOn() const override {
+        return true;
+    }
+    uint64_t GetGPUTicks() override {
+        // Fixed rate from replay start: GPU timestamps do not depend on host speed
+        return ticks += 1000;
+    }
+
+private:
+    ReplayDeviceMemory& memory;
+    uint64_t ticks = 0;
+};
+
+class ReplaySystemModules final : public StubSystemModulesBase {
+public:
+    ReplaySystemModules(ReplayOperatingSystem& os_) : os{os_} {}
+    bool IsValid() const override {
+        return true;
+    }
+    ISystemloader& Systemloader() override {
+        return loader;
+    }
+    IOperatingSystem& OperatingSystem() override {
+        return os;
+    }
+    IVideo& Video() override {
+        return *video;
+    }
+
+    IVideo* video = nullptr;
+
+private:
+    ReplayOperatingSystem& os;
+    StubSystemLoader loader;
+};
+
+class ReplayWindow final : public IRenderWindow {
+public:
+    explicit ReplayWindow(HWND hwnd_) : hwnd{hwnd_} {}
+    void* RenderSurface() const override {
+        return hwnd;
+    }
+    void* DisplayConnection() const override {
+        return nullptr;
+    }
+    RenderWindowSystem WindowSystem() const override {
+        return RenderWindowSystem::Windows;
+    }
+    float PixelRatio() const override {
+        return 1.0f;
+    }
+    void OnFramePresented(void*, uint32_t) override {}
+
+private:
+    HWND hwnd;
+};
+
+HWND CreateReplayWindow(int width, int height, bool visible) {
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.lpszClassName = L"nxgpureplay";
+    RegisterClassW(&wc);
+    RECT rect{0, 0, width, height};
+    AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+    HWND hwnd = CreateWindowW(wc.lpszClassName, L"NXEmu GPU replay", WS_OVERLAPPEDWINDOW,
+                              CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left,
+                              rect.bottom - rect.top, nullptr, nullptr, wc.hInstance, nullptr);
+    if (hwnd != nullptr && visible) {
+        ShowWindow(hwnd, SW_SHOW);
+    }
+    return hwnd;
+}
+
+void PumpMessages() {
+    MSG msg;
+    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Capture reading
+
+class CaptureReader {
+public:
+    bool Open(const std::filesystem::path& path) {
+        file.open(path, std::ios::binary);
+        if (!file.read(reinterpret_cast<char*>(&header), sizeof(header))) {
+            return false;
+        }
+        if (std::memcmp(header.magic, FileMagic, sizeof(FileMagic)) != 0 ||
+            header.version != FormatVersion) {
+            return false;
+        }
+        file.seekg(header.header_size);
+        return true;
+    }
+    const FileHeader& Header() const {
+        return header;
+    }
+    /// Next record, or false at the end of the file
+    bool Next(RecordHeader& record, const uint8_t*& payload) {
+        if (offset >= chunk.size()) {
+            if (!ReadChunk()) {
+                return false;
+            }
+        }
+        std::memcpy(&record, chunk.data() + offset, sizeof(record));
+        payload = chunk.data() + offset + sizeof(record);
+        offset += sizeof(record) + record.size;
+        return true;
+    }
+
+private:
+    bool ReadChunk() {
+        ChunkHeader chunk_header;
+        if (!file.read(reinterpret_cast<char*>(&chunk_header), sizeof(chunk_header))) {
+            return false;
+        }
+        std::vector<uint8_t> compressed(chunk_header.compressed_size);
+        if (!file.read(reinterpret_cast<char*>(compressed.data()), compressed.size())) {
+            return false;
+        }
+        chunk = Common::Compression::DecompressDataZSTD(compressed);
+        offset = 0;
+        return chunk.size() == chunk_header.raw_size;
+    }
+
+    std::ifstream file;
+    FileHeader header{};
+    std::vector<uint8_t> chunk;
+    size_t offset = 0;
+};
+
+class PayloadReader {
+public:
+    explicit PayloadReader(const uint8_t* data_) : data{data_} {}
+    template <typename T>
+    T Get() {
+        T value;
+        std::memcpy(&value, data, sizeof(T));
+        data += sizeof(T);
+        return value;
+    }
+    const uint8_t* Bytes(size_t size) {
+        const uint8_t* result = data;
+        data += size;
+        return result;
+    }
+
+private:
+    const uint8_t* data;
+};
+
+// FNV-1a 64: stable across builds, enough to tell frames apart
+uint64_t HashBytes(const uint8_t* data, size_t size) {
+    uint64_t hash = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < size; ++i) {
+        hash = (hash ^ data[i]) * 0x100000001b3ull;
+    }
+    return hash;
+}
+
+void WriteTga(const std::filesystem::path& path, const uint8_t* rgba, uint32_t width,
+              uint32_t height) {
+    std::ofstream out{path, std::ios::binary};
+    uint8_t header[18]{};
+    header[2] = 2; // Uncompressed true color
+    header[12] = static_cast<uint8_t>(width);
+    header[13] = static_cast<uint8_t>(width >> 8);
+    header[14] = static_cast<uint8_t>(height);
+    header[15] = static_cast<uint8_t>(height >> 8);
+    header[16] = 32;
+    header[17] = 0x28; // Top-left origin, 8 alpha bits
+    out.write(reinterpret_cast<const char*>(header), sizeof(header));
+    std::vector<uint8_t> bgra(static_cast<size_t>(width) * height * 4);
+    for (size_t i = 0; i < bgra.size(); i += 4) {
+        bgra[i + 0] = rgba[i + 2];
+        bgra[i + 1] = rgba[i + 1];
+        bgra[i + 2] = rgba[i + 0];
+        bgra[i + 3] = 255;
+    }
+    out.write(reinterpret_cast<const char*>(bgra.data()), bgra.size());
+}
+
+struct Options {
+    std::filesystem::path capture;
+    std::filesystem::path out;
+    uint64_t max_frames = ~uint64_t{0};
+    bool images = true;
+    bool async_gpu = false;
+    bool visible = true;
+    bool trace = false;
+};
+
+void PrintUsage() {
+    std::fprintf(stderr,
+                 "usage: nxgpureplay <capture.nxgcap> [--out dir] [--frames N] [--no-images]\n"
+                 "                   [--async-gpu] [--hidden]\n"
+                 "Writes <out>/hashes.txt (one line per frame) and <out>/frame_NNNNN.tga.\n");
+}
+
+bool ParseOptions(int argc, char** argv, Options& options) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--out" && i + 1 < argc) {
+            options.out = std::filesystem::u8path(argv[++i]);
+        } else if (arg == "--frames" && i + 1 < argc) {
+            options.max_frames = std::strtoull(argv[++i], nullptr, 0);
+        } else if (arg == "--no-images") {
+            options.images = false;
+        } else if (arg == "--async-gpu") {
+            options.async_gpu = true;
+        } else if (arg == "--trace") {
+            options.trace = true;
+        } else if (arg == "--hidden") {
+            options.visible = false;
+        } else if (!arg.empty() && arg[0] != '-' && options.capture.empty()) {
+            options.capture = std::filesystem::u8path(arg);
+        } else {
+            return false;
+        }
+    }
+    if (options.capture.empty()) {
+        return false;
+    }
+    if (options.out.empty()) {
+        options.out = options.capture;
+        options.out.replace_extension(".replay");
+    }
+    return true;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    Options options;
+    if (!ParseOptions(argc, argv, options)) {
+        PrintUsage();
+        return 2;
+    }
+    CaptureReader reader;
+    if (!reader.Open(options.capture)) {
+        std::fprintf(stderr, "nxgpureplay: %s is not a capture of this format version\n",
+                     Common::FS::PathToUTF8String(options.capture).c_str());
+        return 1;
+    }
+    const FileHeader& header = reader.Header();
+    if (header.page_bits != PageBits) {
+        std::fprintf(stderr, "nxgpureplay: unsupported page size\n");
+        return 1;
+    }
+    std::filesystem::create_directories(options.out);
+
+    const std::string appDir = Common::FS::GetYuzuPathString(Common::FS::YuzuPath::YuzuDir);
+    const std::string logFile = Common::FS::PathToUTF8String(options.out / "nxgpureplay_log.txt");
+    if (!AppInit(Path(Path::MODULE_DIRECTORY), appDir.c_str(), nullptr, logFile.c_str(), nullptr)) {
+        std::fprintf(stderr, "nxgpureplay: application settings failed to initialize\n");
+        return 1;
+    }
+    const std::filesystem::path modules = Common::FS::GetExeDirectory() / "modules";
+    if (std::filesystem::is_directory(modules)) {
+        coreSettings.moduleDir = Path(Common::FS::PathToUTF8String(modules).c_str(), "");
+    }
+
+    ReplayDeviceMemory memory{header.physical_size};
+    if (!memory.Valid()) {
+        std::fprintf(stderr, "nxgpureplay: cannot reserve %llu MiB of guest memory\n",
+                     static_cast<unsigned long long>(header.physical_size >> 20));
+        AppCleanup();
+        return 1;
+    }
+    ReplayOperatingSystem os{memory};
+    ReplaySystemModules system{os};
+    HWND hwnd = CreateReplayWindow(1280, 720, options.visible);
+    ReplayWindow window{hwnd};
+
+    if (!options.async_gpu) {
+        _putenv_s("NXEMU_GPU_SYNC", "1");
+    }
+    ModuleNotification notification;
+    ModuleSettings moduleSettings;
+    VideoModule videoModule;
+    const Path videoPath((const char*)coreSettings.moduleDir, coreSettings.moduleVideo.c_str());
+    if (!videoModule.Load(videoPath, &notification, &moduleSettings)) {
+        std::fprintf(stderr, "nxgpureplay: cannot load %s\n", (const char*)videoPath);
+        AppCleanup();
+        return 1;
+    }
+    IVideo* video = videoModule.CreateVideo(window, system);
+    system.video = video;
+    // Deterministic replay: shaders built before the draw, no disk cache, GPU in step with the
+    // replay thread unless asked otherwise. Set once the module registered its settings.
+    SettingsStore& settings = SettingsStore::GetInstance();
+    for (const char* setting : {NXVideoSetting::SystemUseAsynchronousShaderBuilding,
+                                NXVideoSetting::GameUseAsynchronousShaderBuilding,
+                                NXVideoSetting::SystemUseDiskPipelineCache,
+                                NXVideoSetting::GameUseDiskPipelineCache}) {
+        settings.SetBool(setting, false);
+    }
+    if (video == nullptr || !video->Initialize()) {
+        std::fprintf(stderr, "nxgpureplay: the video module failed to start\n");
+        AppCleanup();
+        return 1;
+    }
+    videoModule.EmulationStarting();
+
+    std::unordered_map<uint64_t, std::unique_ptr<ReplayProcessMemory>> processes;
+    std::unordered_map<int32_t, IChannelState*> channels;
+    std::ofstream hashes{options.out / "hashes.txt"};
+    std::vector<uint8_t> image;
+
+    RecordHeader record{};
+    const uint8_t* payload = nullptr;
+    uint64_t frames = 0;
+    uint64_t submits = 0;
+    uint64_t record_index = 0;
+    bool complete = false;
+    const auto start = std::chrono::steady_clock::now();
+    while (frames < options.max_frames && reader.Next(record, payload)) {
+        PayloadReader in{payload};
+        ++record_index;
+        if (options.trace) {
+            LOG_INFO(Frontend, "replay record {} type {} size {}", record_index, record.type, record.size);
+        }
+        switch (static_cast<Rec>(record.type)) {
+        case Rec::AllocAs: {
+            const uint32_t id = in.Get<uint32_t>();
+            const uint64_t bits = in.Get<uint64_t>(), split = in.Get<uint64_t>();
+            const uint64_t big = in.Get<uint64_t>(), page = in.Get<uint64_t>();
+            const uint32_t replayed = video->AllocAsEx(bits, split, big, page);
+            if (replayed != id) {
+                std::fprintf(stderr, "nxgpureplay: address space id %u replayed as %u\n", id,
+                             replayed);
+            }
+            break;
+        }
+        case Rec::MapBuffer: {
+            const uint32_t gmmu = in.Get<uint32_t>();
+            const uint64_t gpu = in.Get<uint64_t>(), dev = in.Get<uint64_t>();
+            const uint64_t size = in.Get<uint64_t>();
+            const uint16_t kind = in.Get<uint16_t>();
+            const bool big = in.Get<uint8_t>() != 0;
+            video->MapBufferEx(gmmu, gpu, dev, size, kind, big);
+            break;
+        }
+        case Rec::MapSparse: {
+            const uint32_t gmmu = in.Get<uint32_t>();
+            const uint64_t gpu = in.Get<uint64_t>(), size = in.Get<uint64_t>();
+            const bool big = in.Get<uint8_t>() != 0;
+            video->MapSparse(gmmu, gpu, size, big);
+            break;
+        }
+        case Rec::Unmap: {
+            const uint32_t gmmu = in.Get<uint32_t>();
+            const uint64_t gpu = in.Get<uint64_t>(), size = in.Get<uint64_t>();
+            video->Unmap(gmmu, gpu, size);
+            break;
+        }
+        case Rec::Host1xMemoryAllocate: {
+            const uint64_t result = in.Get<uint64_t>(), size = in.Get<uint64_t>();
+            const uint64_t replayed = video->Host1xMemoryAllocate(size);
+            if (replayed != result) {
+                std::fprintf(stderr, "nxgpureplay: device allocation %llx replayed as %llx\n",
+                             static_cast<unsigned long long>(result),
+                             static_cast<unsigned long long>(replayed));
+            }
+            break;
+        }
+        case Rec::Host1xAllocatorAllocate: {
+            in.Get<uint32_t>();
+            video->Host1xAllocatorAllocate(in.Get<uint32_t>());
+            break;
+        }
+        case Rec::Host1xAllocatorFree: {
+            const uint32_t address = in.Get<uint32_t>(), size = in.Get<uint32_t>();
+            video->Host1xAllocatorFree(address, size);
+            break;
+        }
+        case Rec::Host1xGMMUMap: {
+            const uint64_t address = in.Get<uint64_t>(), vaddr = in.Get<uint64_t>();
+            video->Host1xGMMUMap(address, vaddr, in.Get<uint64_t>());
+            break;
+        }
+        case Rec::Host1xGMMUUnmap: {
+            const uint64_t address = in.Get<uint64_t>();
+            video->Host1xGMMUUnmap(address, in.Get<uint64_t>());
+            break;
+        }
+        case Rec::Host1xMemoryMap: {
+            const uint64_t address = in.Get<uint64_t>(), vaddr = in.Get<uint64_t>();
+            const uint64_t size = in.Get<uint64_t>(), asid = in.Get<uint64_t>();
+            const bool track = in.Get<uint8_t>() != 0;
+            const uint32_t run_count = in.Get<uint32_t>();
+            auto& process = processes[asid];
+            if (!process) {
+                process = std::make_unique<ReplayProcessMemory>(memory);
+            }
+            for (uint32_t i = 0; i < run_count; ++i) {
+                const uint64_t first = in.Get<uint64_t>(), physical = in.Get<uint64_t>();
+                const uint64_t pages = in.Get<uint64_t>();
+                if (physical != 0) {
+                    memory.Commit(physical, pages << PageBits);
+                }
+                for (uint64_t page = 0; page < pages; ++page) {
+                    process->SetPage((vaddr >> PageBits) + first + page,
+                                     physical == 0 ? 0 : physical + (page << PageBits));
+                }
+            }
+            video->Host1xMemoryMap(address, vaddr, size, asid, track);
+            break;
+        }
+        case Rec::Host1xMemoryUnmap: {
+            const uint64_t address = in.Get<uint64_t>();
+            video->Host1xMemoryUnmap(address, in.Get<uint64_t>());
+            break;
+        }
+        case Rec::Host1xFree: {
+            const uint64_t start_address = in.Get<uint64_t>();
+            video->Host1xFree(start_address, in.Get<uint64_t>());
+            break;
+        }
+        case Rec::Host1xTrackContinuity: {
+            const uint64_t address = in.Get<uint64_t>(), vaddr = in.Get<uint64_t>();
+            const uint64_t size = in.Get<uint64_t>(), asid = in.Get<uint64_t>();
+            video->Host1xMemoryTrackContinuity(address, vaddr, size, asid);
+            break;
+        }
+        case Rec::RegisterProcess: {
+            const uint64_t asid = in.Get<uint64_t>();
+            auto& process = processes[asid];
+            if (!process) {
+                process = std::make_unique<ReplayProcessMemory>(memory);
+            }
+            const uint64_t replayed = video->Host1xRegisterProcess(process.get());
+            if (replayed != asid) {
+                std::fprintf(stderr, "nxgpureplay: process %llu replayed as %llu\n",
+                             static_cast<unsigned long long>(asid),
+                             static_cast<unsigned long long>(replayed));
+            }
+            break;
+        }
+        case Rec::UnregisterProcess:
+            video->Host1xUnregisterProcess(in.Get<uint64_t>());
+            break;
+        case Rec::AllocateChannel: {
+            const int32_t bind_id = in.Get<int32_t>();
+            IChannelState* channel = video->AllocateChannel();
+            if (channel->BindId() != bind_id) {
+                std::fprintf(stderr, "nxgpureplay: channel %d replayed as %d\n", bind_id,
+                             channel->BindId());
+            }
+            channels[bind_id] = channel;
+            break;
+        }
+        case Rec::ChannelInit: {
+            const int32_t bind_id = in.Get<int32_t>();
+            const uint64_t program_id = in.Get<uint64_t>();
+            if (IChannelState* channel = channels[bind_id]) {
+                channel->Init(program_id);
+            }
+            break;
+        }
+        case Rec::ChannelSetMemoryManager: {
+            const int32_t bind_id = in.Get<int32_t>();
+            const uint32_t gmmu = in.Get<uint32_t>();
+            if (IChannelState* channel = channels[bind_id]) {
+                channel->SetMemoryManager(gmmu);
+            }
+            break;
+        }
+        case Rec::SyncpointIncrement:
+            video->HostSyncpointIncrement(in.Get<uint32_t>());
+            break;
+        case Rec::FramebufferLayout: {
+            const uint32_t width = in.Get<uint32_t>();
+            video->UpdateFramebufferLayout(width, in.Get<uint32_t>());
+            break;
+        }
+        case Rec::MemDiff: {
+            const uint8_t* const end = payload + record.size;
+            uint8_t* const base = memory.Base();
+            while (in.Bytes(0) < end) {
+                const uint64_t address = in.Get<uint64_t>();
+                const uint32_t size = in.Get<uint32_t>();
+                const uint8_t* bytes = in.Bytes(size);
+                memory.Commit(address, size);
+                std::memcpy(base + address, bytes, size);
+                // Same path as a CPU write the caches learn about
+                video->InvalidateMemory(base + address, size);
+            }
+            break;
+        }
+        case Rec::Submit: {
+            const int32_t bind_id = in.Get<int32_t>();
+            const uint32_t entry_count = in.Get<uint32_t>();
+            const uint32_t prefetch_count = in.Get<uint32_t>();
+            const auto* entries =
+                reinterpret_cast<const uint64_t*>(in.Bytes(sizeof(uint64_t) * entry_count));
+            const auto* prefetch =
+                reinterpret_cast<const uint32_t*>(in.Bytes(sizeof(uint32_t) * prefetch_count));
+            std::vector<uint64_t> entry_copy(entries, entries + entry_count);
+            std::vector<uint32_t> prefetch_copy(prefetch, prefetch + prefetch_count);
+            video->PushGPUEntries(bind_id, entry_copy.data(), entry_count, prefetch_copy.data(),
+                                  prefetch_count);
+            ++submits;
+            break;
+        }
+        case Rec::Composite: {
+            const uint32_t layer_count = in.Get<uint32_t>();
+            const uint32_t fence_count = in.Get<uint32_t>();
+            std::vector<VideoFramebufferConfig> layers(layer_count);
+            std::vector<VideoNvFence> fences(fence_count);
+            std::memcpy(layers.data(), in.Bytes(sizeof(VideoFramebufferConfig) * layer_count),
+                        sizeof(VideoFramebufferConfig) * layer_count);
+            std::memcpy(fences.data(), in.Bytes(sizeof(VideoNvFence) * fence_count),
+                        sizeof(VideoNvFence) * fence_count);
+            video->RequestComposite(layers.data(), layer_count, fences.data(), fence_count);
+            video->WaitForComposite();
+            break;
+        }
+        case Rec::Frame: {
+            const uint64_t index = in.Get<uint64_t>();
+            uint32_t width = 0, height = 0;
+            const uint32_t size = video->GetLinearAppletCaptureBuffer(nullptr, 0, &width, &height);
+            image.resize(size);
+            video->GetLinearAppletCaptureBuffer(image.data(), size, &width, &height);
+            const uint64_t hash = HashBytes(image.data(), image.size());
+            char line[64];
+            std::snprintf(line, sizeof(line), "%05llu %016llx\n",
+                          static_cast<unsigned long long>(index),
+                          static_cast<unsigned long long>(hash));
+            hashes << line;
+            if (options.images) {
+                char name[32];
+                std::snprintf(name, sizeof(name), "frame_%05llu.tga",
+                              static_cast<unsigned long long>(index));
+                WriteTga(options.out / name, image.data(), width, height);
+            }
+            ++frames;
+            PumpMessages();
+            break;
+        }
+        case Rec::End:
+            complete = true;
+            break;
+        default:
+            std::fprintf(stderr, "nxgpureplay: unknown record %u, stopping\n", record.type);
+            frames = options.max_frames;
+            break;
+        }
+    }
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    std::printf("nxgpureplay: %llu frames, %llu submits in %.2f s (%.1f fps)%s\n",
+                static_cast<unsigned long long>(frames), static_cast<unsigned long long>(submits),
+                seconds, seconds > 0 ? frames / seconds : 0.0,
+                complete ? "" : " - capture incomplete");
+
+    videoModule.EmulationStopping(true);
+    video->Shutdown();
+    videoModule.DestroyVideo(video);
+    AppCleanup();
+    if (hwnd != nullptr) {
+        DestroyWindow(hwnd);
+    }
+    return 0;
+}

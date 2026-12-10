@@ -229,6 +229,13 @@ public:
     uint64_t PhysicalSize() const noexcept {
         return static_cast<uint64_t>(compressed_device_addr.size()) << page_bits;
     }
+    static constexpr size_t PageBits() noexcept {
+        return page_bits;
+    }
+    /// Whether a device page maps this physical page (the GPU can read it)
+    bool IsPhysicalPageMapped(size_t physical_page) const noexcept {
+        return compressed_device_addr[physical_page] != 0;
+    }
     void MarkBackingPinned(uint64_t physical_offset, uint64_t length) const {
         backing_memory.MarkBackingPinned(physical_offset, length);
     }
