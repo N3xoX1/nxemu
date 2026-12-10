@@ -204,22 +204,45 @@ Plan:
 ### T7. CPU: emulator-built recompilation
 
 The recomps' CPU advantage is ahead-of-time optimized code. NXEmu can build
-it itself, generically:
+it itself, generically. What is already known (JIT work 2026-11): JIT time is
+guest memory 33 %, integer ALU 36 %, FP 16 %, block entry and exit 7.5 %;
+local code generation cuts are done; on-core tiering cost 8 %; a region JIT
+with the same code generator was neutral. What remains are design limits:
+everything is retranslated every boot and after a cache clear, and there is
+no tier that can spend real optimization time.
 
-- **Persistent code cache.** Translated blocks are saved per game build and
-  reloaded, so there is no warm-up and no recompilation after a cache clear.
-- **Background optimizing tier.** Hot regions are recompiled off the core
-  threads, with whole-function optimization (register allocation across
-  blocks, flag elimination, call inlining) and installed atomically. On-core
-  tiering cost 8 %; off-core it does not touch the critical path.
-- **Ahead-of-time translation.** Profiled hot code from earlier runs is
-  translated and optimized before boot. This is a recomp built by the
-  emulator, with the JIT as fallback for self-modifying and unprofiled code.
-- Gains: startup, 1 % lows, and steady-state CPU time. CPU time decides the
-  frame rate once T2 removes the GPU thread wall, and on Android (NCE
-  aside).
-- Risk: invalidation correctness, which needs code page tracking and a cache
-  keyed by the hash of the game build.
+- **T7.1 Persistent code cache (first).** Translated A64 code is saved per
+  game build with its relocations (block links, dispatch, callbacks, constant
+  pool) and reloaded at boot. Each entry is keyed by the hash of the guest
+  code pages it was built from and dropped when they differ. Removes JIT
+  warm-up stutter and the cost of cache clears; gives a stable code format
+  that later tiers can replace.
+- **T7.2 Background optimizing tier.** Hot code from the cache is recompiled
+  off the core threads or between sessions with a heavier optimizer
+  (whole-function register allocation, flag elimination, memory operation
+  fusion, better ALU and FP selection) and installed atomically through the
+  T7.1 format. The block JIT stays the fallback for unseen and
+  self-modifying code.
+- **T7.3 Ahead-of-time translation.** Profiled hot code from earlier runs
+  is translated and optimized before boot: a recomp built by the emulator.
+- Switch 2 uses the same A64 ISA: every tier carries over. ARM64 hosts run
+  guest code natively (NCE) and use T7.1 only for code NCE cannot run.
+- Risk: invalidation correctness. Needs code page tracking, the build hash
+  key, and the differential fuzzer (`jit_fuzz`) on cached and optimized
+  code.
+
+### T14. Emulated kernel scheduler for N cores
+
+- Today: one global scheduler spinlock, `UpdateHighestPriorityThreads` over
+  every core, a reschedule fan-out that costs ~0.8 µs per wakeup, and
+  `NUM_CPU_CORES = 4` fixed at compile time.
+- Target: per-core run queues and locks, cross-core wakeups that touch only
+  the target core, and a core count given by the platform (4 for Switch 1,
+  more for Switch 2). Same HOS-visible behaviour (priorities, affinity,
+  migration), checked by kernel tests.
+- Gain on TOTK is bounded by the SVC sensitivity (~2 %); the reason is
+  Switch 2, where more cores make the global lock grow, and removing a
+  design limit inherited from yuzu.
 
 ### T11. Guest sync and kernel fast paths
 
@@ -310,16 +333,19 @@ priority. The main CPU lever is the speed of guest code itself (T7).
 | E | T1 extended to the other command kinds (indirect, clears, compute, transfers) | gains on more games |
 | F | T3 NVN frontend on the IR | TOTK image right through NVN on the IR; FPS above the hardware path |
 | G | T4 and T5 | stability, less memory; old structures retired per contract 5.9 |
-| H | T6 and T7 | no stutter after install; lower CPU cost |
+| H | T6, T7.2, T7.3 | no stutter after install; lower CPU cost |
 | ongoing | T8, T9, Ampere frontend, Metal on the core | — |
 
 - Coherency and resource lifetimes come before T2: parallel workers need
   decisions taken before recording and resources whose release does not
   depend on the order threads finish in.
 - T7 is independent of the GPU work and can run in parallel.
-- Since TOTK became CPU-bound (2026-12-10), the CPU tracks T7, T11 and T12
-  run beside phases C and D and come first for TOTK frame rate; T11 is the
-  cheapest start. T13 is the frame for all of them.
+- Since TOTK became CPU-bound (2026-12-10), CPU tracks run beside the GPU
+  phases, in this order: **T7.1 persistent code cache, then T14 scheduler
+  for N cores, then T7.2 optimizing tier and T12 library HLE**. T11 is folded
+  into T14 (measured ceiling ~2 %). T13 is the frame for all of them.
+- Structural changes first: measures decide between designs and check the
+  result, they do not drive a series of micro changes.
 - Order revised 2026-12-10 after an outside review of the plan.
 
 ## 5. Open questions
