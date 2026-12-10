@@ -102,7 +102,7 @@ State& GetState() {
 }
 
 const char* EventName(std::size_t index) {
-    static constexpr std::array<const char*, 6> names{"buffer GPU writes", "image GPU writes",
+    static constexpr std::array<const char*, 6> names{"buffer GPU writes", "image GPU writes (alias check on first and last page)",
                                                       "guest downloads", "engine writes",
                                                       "unmaps", "discarded GPU writes"};
     return names[index];
@@ -151,63 +151,42 @@ Observer& Observer::Instance() {
     return observer;
 }
 
-void Observer::BeginRange(Event event, std::uint64_t device_addr, std::uint64_t size) {
-    State& s = GetState();
-    std::scoped_lock lock{s.mutex};
+namespace {
+
+void CountRange(State& s, Observer::Event event, std::uint64_t device_addr, std::uint64_t size) {
     RangeStats& r = s.ranges[static_cast<std::size_t>(event)];
     const std::uint64_t end = device_addr + size;
     ++r.count;
     r.bytes += size;
-    if (((device_addr | end) & (PAGE_SIZE - 1)) != 0) {
+    if (((device_addr | end) & (Observer::PAGE_SIZE - 1)) != 0) {
         ++r.partial_page;
     }
     if (((device_addr | end) & 63) != 0) {
         ++r.partial_granule;
     }
-    ++r.sizes[size < 256 ? 0 : size < PAGE_SIZE ? 1 : size < 65536 ? 2 : 3];
+    ++r.sizes[size < 256 ? 0 : size < Observer::PAGE_SIZE ? 1 : size < 65536 ? 2 : 3];
 }
 
-void Observer::EndRange(Event event, bool on_aliased_page) {
-    if (!on_aliased_page) {
+void SetGpuData(State& s, std::uint64_t page, std::uint32_t begin, std::uint32_t end) {
+    ForWords(Outer(begin, end), [&mask = s.gpu_data[page]](std::uint32_t word, std::uint64_t bits) {
+        mask[word] |= bits;
+    });
+}
+
+void ClearGpuData(State& s, std::uint64_t page, std::uint32_t begin, std::uint32_t end) {
+    const auto it = s.gpu_data.find(page);
+    if (it == s.gpu_data.end()) {
         return;
     }
-    State& s = GetState();
-    std::scoped_lock lock{s.mutex};
-    ++s.ranges[static_cast<std::size_t>(event)].on_aliased_pages;
-}
-
-bool Observer::Record(Event event, std::uint64_t page, std::uint32_t begin, std::uint32_t end) {
-    State& s = GetState();
-    std::scoped_lock lock{s.mutex};
-    const bool aliased = s.aliased.contains(page);
-    switch (event) {
-    case Event::BufferGpuWrite:
-        ForWords(Outer(begin, end), [&mask = s.gpu_data[page]](std::uint32_t word, std::uint64_t bits) {
-            mask[word] |= bits;
-        });
-        break;
-    case Event::ImageGpuWrite:
-        break;
-    case Event::GuestDownload:
-    case Event::EngineWrite:
-    case Event::Unmap:
-    case Event::DiscardedGpuWrite:
-        if (const auto it = s.gpu_data.find(page); it != s.gpu_data.end()) {
-            ForWords(Inner(begin, end), [&mask = it->second](std::uint32_t word, std::uint64_t bits) {
-                mask[word] &= ~bits;
-            });
-            if (Empty(it->second)) {
-                s.gpu_data.erase(it);
-            }
-        }
-        break;
+    ForWords(Inner(begin, end), [&mask = it->second](std::uint32_t word, std::uint64_t bits) {
+        mask[word] &= ~bits;
+    });
+    if (Empty(it->second)) {
+        s.gpu_data.erase(it);
     }
-    return aliased;
 }
 
-bool Observer::HasGpuData(std::uint64_t page, std::uint32_t begin, std::uint32_t end) {
-    State& s = GetState();
-    std::scoped_lock lock{s.mutex};
+bool HasGpuData(const State& s, std::uint64_t page, std::uint32_t begin, std::uint32_t end) {
     const auto it = s.gpu_data.find(page);
     if (it == s.gpu_data.end()) {
         return false;
@@ -219,15 +198,54 @@ bool Observer::HasGpuData(std::uint64_t page, std::uint32_t begin, std::uint32_t
     return found;
 }
 
-void Observer::ClearGpuData(std::uint64_t page, std::uint32_t begin, std::uint32_t end) {
-    Record(Event::GuestDownload, page, begin, end);
-}
+} // namespace
 
-void Observer::CompareCpuWrite(std::uint64_t device_addr, std::uint64_t size, std::uint64_t page,
-                               bool observed, bool cache_asked, bool cache_has_gpu_data,
-                               bool cache_keeps_gpu_data) {
+void Observer::RecordRange(Event event, std::uint64_t device_addr, std::uint64_t size,
+                           const std::vector<Piece>& pieces) {
     State& s = GetState();
     std::scoped_lock lock{s.mutex};
+    CountRange(s, event, device_addr, size);
+    bool on_aliased_page = false;
+    for (const Piece& piece : pieces) {
+        on_aliased_page = on_aliased_page || s.aliased.contains(piece.page);
+        switch (event) {
+        case Event::BufferGpuWrite:
+            SetGpuData(s, piece.page, piece.begin, piece.end);
+            break;
+        case Event::ImageGpuWrite:
+            break;
+        case Event::GuestDownload:
+        case Event::EngineWrite:
+        case Event::Unmap:
+        case Event::DiscardedGpuWrite:
+            ClearGpuData(s, piece.page, piece.begin, piece.end);
+            break;
+        }
+    }
+    if (on_aliased_page) {
+        ++s.ranges[static_cast<std::size_t>(event)].on_aliased_pages;
+    }
+}
+
+void Observer::CheckCpuWrite(std::uint64_t device_addr, std::uint64_t size,
+                             const std::vector<Piece>& pieces, bool cache_asked,
+                             bool cache_has_gpu_data, bool cache_keeps_gpu_data) {
+    State& s = GetState();
+    std::scoped_lock lock{s.mutex};
+    bool observed = false;
+    std::uint64_t page = 0;
+    for (const Piece& piece : pieces) {
+        if (HasGpuData(s, piece.page, piece.begin, piece.end)) {
+            observed = true;
+            page = piece.page;
+            break;
+        }
+    }
+    if (!cache_keeps_gpu_data) {
+        for (const Piece& piece : pieces) {
+            ClearGpuData(s, piece.page, piece.begin, piece.end);
+        }
+    }
     ++s.cpu_writes;
     if (!observed) {
         if (cache_has_gpu_data) {

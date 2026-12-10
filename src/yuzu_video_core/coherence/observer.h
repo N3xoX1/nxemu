@@ -11,6 +11,7 @@
 #ifdef NXEMU_COHERENCE_OBSERVER
 
 #include <cstdint>
+#include <vector>
 
 #include "yuzu_video_core/coherence/contract.h"
 
@@ -38,13 +39,19 @@ public:
         if (size == 0) {
             return;
         }
-        BeginRange(event, device_addr, size);
-        bool on_aliased_page = false;
-        ForEachPiece(memory, device_addr, size, [&](std::uint64_t page, std::uint32_t begin,
-                                                    std::uint32_t end) {
-            on_aliased_page |= Record(event, page, begin, end);
-        });
-        EndRange(event, on_aliased_page);
+        std::vector<Piece>& pieces = Scratch();
+        if (event == Event::ImageGpuWrite) {
+            // Images are only checked for aliases: their first and last pages are enough, a walk
+            // over every page of every render target write slows games down to a crawl
+            AddPiece(memory, pieces, device_addr, 1);
+            AddPiece(memory, pieces, device_addr + size - 1, 1);
+        } else {
+            ForEachPiece(memory, device_addr, size, [&](std::uint64_t page, std::uint32_t begin,
+                                                        std::uint32_t end) {
+                pieces.push_back({page, begin, end});
+            });
+        }
+        RecordRange(event, device_addr, size, pieces);
     }
 
     /// The CPU writes a range. `cache_has_gpu_data` is the buffer cache answer with its fast path
@@ -55,23 +62,13 @@ public:
         if (size == 0) {
             return;
         }
-        bool observed = false;
-        std::uint64_t first_page = 0;
+        std::vector<Piece>& pieces = Scratch();
         ForEachPiece(memory, device_addr, size, [&](std::uint64_t page, std::uint32_t begin,
                                                     std::uint32_t end) {
-            if (!observed && HasGpuData(page, begin, end)) {
-                observed = true;
-                first_page = page;
-            }
+            pieces.push_back({page, begin, end});
         });
-        CompareCpuWrite(device_addr, size, first_page, observed, cache_asked, cache_has_gpu_data,
-                        cache_keeps_gpu_data);
-        if (!cache_keeps_gpu_data) {
-            ForEachPiece(memory, device_addr, size, [&](std::uint64_t page, std::uint32_t begin,
-                                                        std::uint32_t end) {
-                ClearGpuData(page, begin, end);
-            });
-        }
+        CheckCpuWrite(device_addr, size, pieces, cache_asked, cache_has_gpu_data,
+                      cache_keeps_gpu_data);
     }
 
     void OnAliasMapped(std::uint64_t physical_page);
@@ -80,7 +77,28 @@ public:
     void OnFrame();
 
 private:
+    struct Piece {
+        std::uint64_t page;
+        std::uint32_t begin;
+        std::uint32_t end;
+    };
+
     Observer() = default;
+
+    static std::vector<Piece>& Scratch() {
+        thread_local std::vector<Piece> pieces;
+        pieces.clear();
+        return pieces;
+    }
+
+    template <typename DeviceMemory>
+    static void AddPiece(DeviceMemory& memory, std::vector<Piece>& pieces, std::uint64_t addr,
+                         std::uint64_t size) {
+        ForEachPiece(memory, addr, size, [&](std::uint64_t page, std::uint32_t begin,
+                                             std::uint32_t end) {
+            pieces.push_back({page, begin, end});
+        });
+    }
 
     template <typename DeviceMemory, typename Func>
     static void ForEachPiece(DeviceMemory& memory, std::uint64_t device_addr, std::uint64_t size,
@@ -99,14 +117,11 @@ private:
         }
     }
 
-    void BeginRange(Event event, std::uint64_t device_addr, std::uint64_t size);
-    void EndRange(Event event, bool on_aliased_page);
-    bool Record(Event event, std::uint64_t page, std::uint32_t begin, std::uint32_t end);
-    bool HasGpuData(std::uint64_t page, std::uint32_t begin, std::uint32_t end);
-    void ClearGpuData(std::uint64_t page, std::uint32_t begin, std::uint32_t end);
-    void CompareCpuWrite(std::uint64_t device_addr, std::uint64_t size, std::uint64_t page,
-                         bool observed, bool cache_asked, bool cache_has_gpu_data,
-                         bool cache_keeps_gpu_data);
+    void RecordRange(Event event, std::uint64_t device_addr, std::uint64_t size,
+                     const std::vector<Piece>& pieces);
+    void CheckCpuWrite(std::uint64_t device_addr, std::uint64_t size,
+                       const std::vector<Piece>& pieces, bool cache_asked,
+                       bool cache_has_gpu_data, bool cache_keeps_gpu_data);
 };
 
 } // namespace VideoCommon::Coherence

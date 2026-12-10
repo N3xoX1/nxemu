@@ -580,3 +580,20 @@ What this answers:
 
 Next runs: TOTK and Odyssey gameplay, then the bug-history games of
 section 10.
+
+### Gameplay run (2026-12-10, TOTK, about 400 s played by hand)
+
+| | TOTK gameplay |
+|---|---|
+| CPU writes / over GPU data | 16.6 M / 652 k |
+| cache missed | 0 |
+| cache conservative | 975 k (5.9 %), 834 k from the page tracker |
+| SMMU aliased physical pages | about 3,650 (max 3,908), 608 unmaps touched them |
+| GPU writes on aliased pages | 0 |
+| buffer GPU writes | 1.2 M (107 GiB), 99 % partial page |
+| downloads to guest memory | 1.66 M (5.5 GiB), 99.8 % partial page, mostly under 4 KiB |
+
+That first observer build walked every page of every image write under one
+lock per page, and the game ran at about 12 FPS. Image writes now only check
+their first and last page for aliases, and each range takes the lock once.
+
