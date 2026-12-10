@@ -86,7 +86,7 @@ public:
         }
     }
 
-    // Like RasterizerMarkRegionCached and debug memory: the direct pointer goes away, the backing
+    // Like a GPU-watched page and debug memory: the direct pointer goes away, the backing
     // address stays.
     void Indirect(u64 vpage, u64 count, Common::PageType type) {
         for (u64 page = vpage; page < vpage + count; ++page) {

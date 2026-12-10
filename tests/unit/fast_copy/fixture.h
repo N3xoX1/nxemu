@@ -112,7 +112,6 @@ struct TestMemory : IDeviceMemory, IMemory {
     bool IsValidVirtualAddressRange(uint64_t base, uint64_t size) const override {
         return {};
     }
-    void RasterizerMarkRegionCached(uint64_t vaddr, uint64_t size, bool cached) override {}
     bool InvalidateNCE(uint64_t vaddr, uint64_t size) override {
         return {};
     }
@@ -125,8 +124,7 @@ struct TestMemory : IDeviceMemory, IMemory {
     bool NcePrepareCanonicalWrite(uint64_t vaddr) override {
         return false;
     }
-    void RasterizerMarkRegionReadCached(uint64_t vaddr, uint64_t size, int32_t delta) override {}
-    void RasterizerMarkRegionWriteProtected(uint64_t vaddr, uint64_t size, int32_t delta) override {}
+    void UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch watch, int32_t delta) override {}
     /// CPU reads of read-cached pages fault, as on x64 with fastmem
     bool protects_read_cached{};
     bool ProtectsReadCachedRegions() override {

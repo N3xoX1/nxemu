@@ -540,6 +540,9 @@ private:
     void DetachReadCachedHolds(DAddr address, size_t size);
     // Returns false when no page of the range has a detached hold
     bool ReleaseDetachedHolds(DAddr addr, size_t size, s32 delta);
+    // The OS counts a Cached watch per backed cached device page: it moves with the backing, except
+    // on macOS, where it would clear another alias's flag. Caller holds counter_guard over the range.
+    void MoveCachedWatches(DAddr address, size_t size, bool caching);
     std::mutex detached_holds_mutex;
     std::unordered_map<size_t, s32> detached_read_cached_holds;
     std::atomic<bool> has_detached_holds{false};

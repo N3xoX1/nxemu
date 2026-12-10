@@ -30,16 +30,15 @@ void Check(bool ok, const char* what) {
 }
 
 struct RecordingMemory : TestMemory {
-    std::map<u64, bool> cached;
+    std::map<u64, s32> cached;
     std::map<u64, s32> write_protected;
-    void RasterizerMarkRegionCached(uint64_t vaddr, uint64_t size, bool cached_) override {
-        for (u64 page = vaddr / Page; page < (vaddr + size) / Page; ++page) {
-            cached[page] = cached_;
+    void UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch watch, int32_t delta) override {
+        if (watch == GuestPageWatch::ReadCached) {
+            return;
         }
-    }
-    void RasterizerMarkRegionWriteProtected(uint64_t vaddr, uint64_t size, int32_t delta) override {
+        std::map<u64, s32>& counts = watch == GuestPageWatch::Cached ? cached : write_protected;
         for (u64 page = vaddr / Page; page < (vaddr + size) / Page; ++page) {
-            write_protected[page] += delta;
+            counts[page] += delta;
         }
     }
 };
@@ -68,7 +67,7 @@ struct Fixture {
     }
 
     bool Cached(u64 page = 0) {
-        return memory.cached[CpuBase / Page + page];
+        return memory.cached[CpuBase / Page + page] > 0;
     }
     s32 WriteProtected(u64 page = 0, VAddr cpu_base = CpuBase) {
         return memory.write_protected[cpu_base / Page + page];

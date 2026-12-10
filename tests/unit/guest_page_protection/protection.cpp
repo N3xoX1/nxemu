@@ -11,6 +11,7 @@ namespace {
 
 using Common::MemoryPermission;
 using Core::Memory::GpuPageWatch;
+using Core::Memory::GpuPageWatchCounts;
 using Core::Memory::GuestPermissionCursor;
 using Core::Memory::GuestPermissionRange;
 using Core::Memory::HostPagePermission;
@@ -194,6 +195,200 @@ void TestProtectRuns() {
     Check(calls == expected, "runs split on permission changes, gaps and flushes");
 }
 
+void TestWatchCounts() {
+    GpuPageWatchCounts counts;
+    Check(!counts.Watch(5).cached, "an untouched page is not watched");
+    counts.Add(5, GuestPageWatch::Cached, 1);
+    counts.Add(5, GuestPageWatch::Cached, 1);
+    counts.Add(5, GuestPageWatch::Cached, -1);
+    Check(counts.Watch(5).cached, "a page stays cached while another alias caches it");
+    counts.Add(5, GuestPageWatch::Cached, -1);
+    Check(!counts.Watch(5).cached, "the last release uncaches the page");
+    counts.Add(5, GuestPageWatch::Cached, -1);
+    counts.Add(5, GuestPageWatch::Cached, 1);
+    Check(counts.Watch(5).cached, "a release the page never had does not cancel a later cache");
+
+    const u64 far_page = u64{1} << 24;
+    counts.Add(far_page, GuestPageWatch::ReadCached, 3);
+    counts.Add(far_page, GuestPageWatch::ReadCached, -2);
+    const GpuPageWatch read_cached = counts.Watch(far_page);
+    Check(read_cached.read_cached && !read_cached.cached && !read_cached.write_protected,
+          "each watch counts on its own");
+    counts.Add(far_page, GuestPageWatch::ReadCached, -1);
+    Check(!counts.Watch(far_page).read_cached, "the read-cached count reaches zero");
+
+    counts.Add(9 << 20, GuestPageWatch::WriteProtected, -1);
+    Check(!counts.Watch(9 << 20).write_protected, "a release on an untouched page is dropped");
+}
+
+struct Mode {
+    bool write_tracking;
+    bool read_cached_pages;
+    bool reactive;
+};
+
+HostProtectionMode HostMode(Mode mode) {
+    return {.write_tracking = mode.write_tracking,
+            .deny_cached_reads = mode.reactive && !mode.read_cached_pages};
+}
+
+// One page as the OS kept it before the watch counts: cached as a page type, kept cached while
+// read-cached after the GPU caches released it, and the host permission each path applied
+struct LegacyPage {
+    Mode mode;
+    bool cached_type{};
+    bool deferred_uncache{};
+    s32 read_cached{};
+    s32 write_protected{};
+    MemoryPermission host = ReadWrite;
+
+    MemoryPermission Permission(bool cached, bool now_read_cached) const {
+        return HostPagePermission({cached, now_read_cached, write_protected > 0}, HostMode(mode), ReadWrite);
+    }
+
+    void Cache(bool cached) {
+        if (cached) {
+            cached_type = true;
+            deferred_uncache = false;
+        }
+        if (!mode.write_tracking || read_cached > 0 || write_protected > 0) {
+            host = Permission(cached, read_cached > 0);
+        }
+        if (!cached && cached_type) {
+            deferred_uncache = mode.read_cached_pages && read_cached > 0;
+            cached_type = deferred_uncache;
+        }
+    }
+
+    void ReadCache(s32 delta) {
+        const bool was_read_cached = read_cached > 0;
+        read_cached += delta;
+        const bool now_read_cached = read_cached > 0;
+        if (was_read_cached == now_read_cached) {
+            return;
+        }
+        bool uncache_now = false;
+        if (now_read_cached && !cached_type) {
+            cached_type = true;
+            deferred_uncache = true;
+        } else if (!now_read_cached) {
+            uncache_now = deferred_uncache;
+            deferred_uncache = false;
+        }
+        if (!cached_type) {
+            return;
+        }
+        cached_type = !uncache_now;
+        host = Permission(!uncache_now, now_read_cached);
+    }
+
+    void WriteProtect(s32 delta) {
+        const bool was_protected = write_protected > 0;
+        write_protected += delta;
+        if (was_protected == (write_protected > 0) || read_cached > 0 || !cached_type) {
+            return;
+        }
+        host = Permission(true, false);
+    }
+};
+
+enum class Event { Cache, Uncache, ReadCache, ReadRelease, WriteProtect, WriteRelease };
+
+// The legacy page and a page of the watch counts, after the same events
+struct PagePair {
+    LegacyPage legacy;
+    GpuPageWatchCounts& counts;
+    u64 page;
+    bool video_cached{};
+
+    bool Allows(Event event) const {
+        switch (event) {
+        case Event::Cache:
+            return !video_cached;
+        case Event::Uncache:
+            return video_cached;
+        case Event::ReadCache:
+            return legacy.mode.read_cached_pages;
+        case Event::ReadRelease:
+            return legacy.read_cached > 0;
+        case Event::WriteProtect:
+            return legacy.mode.write_tracking;
+        case Event::WriteRelease:
+            return legacy.write_protected > 0;
+        }
+        return false;
+    }
+
+    void Apply(Event event) {
+        switch (event) {
+        case Event::Cache:
+        case Event::Uncache:
+            video_cached = event == Event::Cache;
+            legacy.Cache(video_cached);
+            counts.Add(page, GuestPageWatch::Cached, video_cached ? 1 : -1);
+            break;
+        case Event::ReadCache:
+        case Event::ReadRelease: {
+            const s32 delta = event == Event::ReadCache ? 1 : -1;
+            legacy.ReadCache(delta);
+            counts.Add(page, GuestPageWatch::ReadCached, delta);
+            break;
+        }
+        case Event::WriteProtect:
+        case Event::WriteRelease: {
+            const s32 delta = event == Event::WriteProtect ? 1 : -1;
+            legacy.WriteProtect(delta);
+            counts.Add(page, GuestPageWatch::WriteProtected, delta);
+            break;
+        }
+        }
+    }
+
+    bool Watched() const {
+        const GpuPageWatch watch = counts.Watch(page);
+        return watch.cached || watch.read_cached;
+    }
+};
+
+struct SequenceWalk {
+    Mode mode;
+    GpuPageWatchCounts counts;
+    u64 next_page{};
+    std::vector<Event> events;
+
+    void Check(unsigned depth) {
+        PagePair pair{.legacy = {.mode = mode}, .counts = counts, .page = next_page++};
+        for (const Event event : events) {
+            pair.Apply(event);
+        }
+        ::Check(pair.legacy.cached_type == pair.Watched(), "the page type matches the legacy one");
+        ::Check(pair.legacy.host == HostPagePermission(counts.Watch(pair.page), HostMode(mode), ReadWrite),
+                "the host permission matches the legacy one");
+        if (depth == 0) {
+            return;
+        }
+        for (const Event event : {Event::Cache, Event::Uncache, Event::ReadCache, Event::ReadRelease,
+                                  Event::WriteProtect, Event::WriteRelease}) {
+            if (pair.Allows(event)) {
+                events.push_back(event);
+                Check(depth - 1);
+                events.pop_back();
+            }
+        }
+    }
+};
+
+// Without aliases the counts reproduce every legacy page state
+void TestLegacyPageStates() {
+    for (const Mode mode : {Mode{.write_tracking = false, .read_cached_pages = true, .reactive = true},
+                            Mode{.write_tracking = true, .read_cached_pages = true, .reactive = true},
+                            Mode{.write_tracking = false, .read_cached_pages = false, .reactive = false},
+                            Mode{.write_tracking = false, .read_cached_pages = false, .reactive = true}}) {
+        SequenceWalk walk{.mode = mode};
+        walk.Check(7);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -206,6 +401,8 @@ int main() {
         TestGuestPermission();
         TestGuestPermissionCursor();
         TestProtectRuns();
+        TestWatchCounts();
+        TestLegacyPageStates();
     } catch (const std::exception& e) {
         std::printf("FAILED: %s\n", e.what());
         return 1;

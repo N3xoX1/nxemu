@@ -19,7 +19,6 @@
 #include <span>
 #include <thread>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 #if defined(__aarch64__)
 #include <arm_neon.h>
@@ -296,12 +295,7 @@ struct Memory::Impl
                 runs.Add(page, YUZU_PAGESIZE, perms);
                 continue;
             }
-            const GpuPageWatch watch{
-                .cached = true,
-                .read_cached = IsReadCachedPage(index),
-                .write_protected = write_protected_counts.Contains(index),
-            };
-            runs.Add(page, YUZU_PAGESIZE, HostPagePermission(watch, mode, perms));
+            runs.Add(page, YUZU_PAGESIZE, HostPagePermission(page_watches.Watch(index), mode, perms));
         }
         runs.Flush();
 #endif
@@ -824,13 +818,13 @@ struct Memory::Impl
         }
     }
 
+#if defined(__APPLE__)
     void RasterizerMarkRegionCached(u64 vaddr, u64 size, bool cached)
     {
         if (vaddr == 0 || size == 0 || !AddressSpaceContains(*current_page_table, vaddr, size))
         {
             return;
         }
-#if defined(__APPLE__)
         std::unique_lock nce_lock{nce_write_mutex};
         if (!cached)
         {
@@ -838,9 +832,6 @@ struct Memory::Impl
                 nce_lock, Common::AlignDown(vaddr, YUZU_PAGESIZE),
                 Common::AlignUp(vaddr + size, YUZU_PAGESIZE));
         }
-#else
-        std::scoped_lock read_cached_lock{read_cached_mutex};
-#endif
 
         // When caching a region, mark page table entries as RasterizerCachedMemory
         // BEFORE tightening NCE page protections so concurrent software Memory::Write*
@@ -849,16 +840,6 @@ struct Memory::Impl
         const u64 num_pages = ((vaddr + size - 1) >> YUZU_PAGEBITS) - (vaddr >> YUZU_PAGEBITS) + 1;
         if (cached)
         {
-#if !defined(__APPLE__)
-            if (!deferred_uncache_pages.empty())
-            {
-                const u64 page_end = (orig_vaddr >> YUZU_PAGEBITS) + num_pages;
-                for (u64 idx = orig_vaddr >> YUZU_PAGEBITS; idx < page_end; ++idx)
-                {
-                    deferred_uncache_pages.erase(idx);
-                }
-            }
-#endif
             u64 page_vaddr = orig_vaddr;
             for (u64 i = 0; i < num_pages; ++i, page_vaddr += YUZU_PAGESIZE)
             {
@@ -880,12 +861,6 @@ struct Memory::Impl
             }
         }
 
-#if !defined(__APPLE__)
-        if (current_page_table->fastmem_arena)
-        {
-            ProtectGpuCachedRegion(vaddr, size, cached);
-        }
-#else
         if (current_page_table->fastmem_arena)
         {
             Common::MemoryPermission perm{};
@@ -957,7 +932,6 @@ struct Memory::Impl
                 buffer->ProtectAccess(vaddr, size, perm);
             }
         }
-#endif
 
         // Iterate over a contiguous CPU address space, which corresponds to the specified GPU
         // address space, marking the region as un/cached. The region is marked un/cached at a
@@ -966,14 +940,6 @@ struct Memory::Impl
 
         if (cached)
         {
-#if !defined(__APPLE__)
-            if (WriteTracking())
-            {
-                // After the pages are cached, so that a harvest keeps the marks of later writes. A
-                // write in between loses its mark, but the caller uploads the region after this.
-                ClearWriteMarks(orig_vaddr, size);
-            }
-#endif
             return;
         }
         for (u64 i = 0; i < num_pages; ++i, vaddr += YUZU_PAGESIZE)
@@ -994,16 +960,6 @@ struct Memory::Impl
                 break;
             case Common::PageType::RasterizerCachedMemory:
             {
-#if !defined(__APPLE__)
-                if (ProtectOnlyReadCachedPages() && IsReadCachedPage(vaddr >> YUZU_PAGEBITS))
-                {
-                    // Keep RasterizerCachedMemory + PAGE_NOACCESS until pending readbacks release
-                    // read_cached_counts; RasterizerMarkRegionReadCached will restore PageType::Memory.
-                    deferred_uncache_pages.insert(vaddr >> YUZU_PAGEBITS);
-                    break;
-                }
-#endif
-#if defined(__APPLE__)
                 if (auto wit = nce_written.find(vaddr & ~YUZU_PAGEMASK);
                     wit != nce_written.end())
                 {
@@ -1015,7 +971,6 @@ struct Memory::Impl
                         has_nce_written.store(false, std::memory_order_release);
                     }
                 }
-#endif
                     u8 * const pointer{GetPointerFromRasterizerCachedMemory(vaddr & ~YUZU_PAGEMASK)};
                     if (pointer == nullptr)
                     {
@@ -1038,6 +993,7 @@ struct Memory::Impl
             }
         }
     }
+#endif
 
     u64 cheat_code_begin_page{};
     u64 cheat_code_end_page{};
@@ -1273,83 +1229,6 @@ struct Memory::Impl
         }
     };
 
-    // Two-level page counter table (4096 pages = 16 MiB per leaf chunk).
-    // Avoids per-page heap allocations and hashing on hot GPU protection paths.
-    struct FlatPageCounters
-    {
-        static constexpr u64 ChunkBits = 12;
-        static constexpr u64 ChunkSize = u64{1} << ChunkBits;
-        static constexpr u64 ChunkMask = ChunkSize - 1;
-
-        struct Chunk
-        {
-            std::array<u32, ChunkSize> counts{};
-        };
-
-        std::vector<std::unique_ptr<Chunk>> chunks;
-        u64 active_pages{};
-
-        bool Empty() const noexcept
-        {
-            return active_pages == 0;
-        }
-
-        bool Contains(u64 index) const noexcept
-        {
-            const u64 chunk_idx = index >> ChunkBits;
-            if (chunk_idx >= chunks.size())
-            {
-                return false;
-            }
-            const Chunk * const chunk = chunks[chunk_idx].get();
-            return chunk != nullptr && chunk->counts[index & ChunkMask] != 0;
-        }
-
-        // Returns {was_nonzero, now_nonzero}.
-        std::pair<bool, bool> Add(u64 index, s32 delta)
-        {
-            const u64 chunk_idx = index >> ChunkBits;
-            if (delta > 0)
-            {
-                if (chunk_idx >= chunks.size())
-                {
-                    chunks.resize(chunk_idx + 1);
-                }
-                auto & chunk = chunks[chunk_idx];
-                if (!chunk)
-                {
-                    chunk = std::make_unique<Chunk>();
-                }
-                u32 & count = chunk->counts[index & ChunkMask];
-                const bool was = count != 0;
-                count += static_cast<u32>(delta);
-                if (!was)
-                {
-                    ++active_pages;
-                }
-                return {was, true};
-            }
-            if (chunk_idx >= chunks.size() || !chunks[chunk_idx])
-            {
-                return {false, false};
-            }
-            u32 & count = chunks[chunk_idx]->counts[index & ChunkMask];
-            if (count == 0)
-            {
-                return {false, false};
-            }
-            const u32 dec = static_cast<u32>(-delta);
-            if (count <= dec)
-            {
-                count = 0;
-                --active_pages;
-                return {true, false};
-            }
-            count -= dec;
-            return {true, true};
-        }
-    };
-
     u64 * ReadCachedBits()
     {
         u64 * bits = read_cached_bits.load(std::memory_order_relaxed);
@@ -1426,10 +1305,58 @@ struct Memory::Impl
                 .deny_cached_reads = osSettings.use_reactive_flushing && !ProtectOnlyReadCachedPages()};
     }
 
-    // Caller holds read_cached_mutex
-    template <typename Watch>
-    void ProtectPages(u64 vaddr, u64 size, Watch && watch)
+    void SetReadCachedBit(u64 page, bool read_cached)
     {
+        if (page >= read_cached_page_count)
+        {
+            return;
+        }
+        std::atomic_ref<u64> word(read_cached_bits.load(std::memory_order_relaxed)[page / 64]);
+        const u64 bit = u64{1} << (page % 64);
+        if (read_cached)
+        {
+            word.fetch_or(bit, std::memory_order_release);
+        }
+        else
+        {
+            word.fetch_and(~bit, std::memory_order_release);
+        }
+    }
+
+    // False when the page lost its backing
+    bool SetPageWatched(u64 vaddr, bool watched)
+    {
+        if (watched)
+        {
+            current_page_table->pointers[vaddr >> YUZU_PAGEBITS].Store(0, Common::PageType::RasterizerCachedMemory);
+            return true;
+        }
+        u8 * const pointer{GetPointerFromRasterizerCachedMemory(vaddr)};
+        if (pointer == nullptr)
+        {
+            // Released while the page table drops an unmapped VMA
+            current_page_table->pointers[vaddr >> YUZU_PAGEBITS].Store(0, Common::PageType::Unmapped);
+            return false;
+        }
+        current_page_table->pointers[vaddr >> YUZU_PAGEBITS].Store(reinterpret_cast<uintptr_t>(pointer) - vaddr,
+                                                                    Common::PageType::Memory);
+        return true;
+    }
+
+    void UpdateGuestPageWatch(u64 vaddr, u64 size, GuestPageWatch watch, s32 delta)
+    {
+        if (vaddr == 0 || size == 0 || delta == 0 || !AddressSpaceContains(*current_page_table, vaddr, size) ||
+            (watch == GuestPageWatch::ReadCached && !ProtectOnlyReadCachedPages()) ||
+            (watch == GuestPageWatch::WriteProtected && !WriteTracking()))
+        {
+            return;
+        }
+        std::scoped_lock lk{read_cached_mutex};
+        if (watch == GuestPageWatch::ReadCached && ReadCachedBits() == nullptr)
+        {
+            return;
+        }
+        const bool protect = current_page_table->fastmem_arena != nullptr;
         const HostProtectionMode mode = ProtectionMode();
         const u64 begin = Common::AlignDown(vaddr, YUZU_PAGESIZE);
         const u64 end = Common::AlignUp(vaddr + size, YUZU_PAGESIZE);
@@ -1438,43 +1365,46 @@ struct Memory::Impl
         ProtectRuns runs{[this](u64 run_begin, u64 run_size, Common::MemoryPermission perm) {
             buffer->Protect(run_begin, run_size, perm);
         }};
+        newly_watched_pages.clear();
         for (u64 page = begin; page < end; page += YUZU_PAGESIZE)
         {
-            const Common::MemoryPermission guest_permission = guest.At(page);
-            const std::optional<GpuPageWatch> page_watch = watch(page, guest_permission);
-            if (!page_watch)
+            const u64 index = page >> YUZU_PAGEBITS;
+            const GpuPageWatch before = page_watches.Watch(index);
+            page_watches.Add(index, watch, delta);
+            const GpuPageWatch after = page_watches.Watch(index);
+            if (after.read_cached != before.read_cached)
             {
-                runs.Flush();
+                SetReadCachedBit(index, after.read_cached);
+            }
+            const Common::PageType type = current_page_table->pointers[index].Type();
+            const bool was_watched = type == Common::PageType::RasterizerCachedMemory;
+            const bool watched = after.cached || after.read_cached;
+            // The page type changes before the host permission tightens, so software writes never
+            // see an unwatched page the GPU caches
+            if (type == Common::PageType::Unmapped || (watched != was_watched && !SetPageWatched(page, watched)))
+            {
                 continue;
             }
-            runs.Add(page, YUZU_PAGESIZE, HostPagePermission(*page_watch, mode, guest_permission));
+            if (mode.write_tracking && watched && !was_watched)
+            {
+                newly_watched_pages.push_back(page);
+            }
+            const Common::MemoryPermission guest_permission = guest.At(page);
+            const Common::MemoryPermission host_before =
+                HostPagePermission(was_watched ? before : GpuPageWatch{}, mode, guest_permission);
+            const Common::MemoryPermission host_after = HostPagePermission(after, mode, guest_permission);
+            if (protect && host_after != host_before)
+            {
+                runs.Add(page, YUZU_PAGESIZE, host_after);
+            }
         }
         runs.Flush();
-    }
-
-    // Caller holds read_cached_mutex
-    void ProtectGpuCachedRegion(u64 vaddr, u64 size, bool cached)
-    {
-        const bool write_tracking = WriteTracking();
-        if (write_tracking && read_cached_bits.load(std::memory_order_acquire) == nullptr &&
-            write_protected_counts.Empty())
+        // After the pages are watched, so that a harvest keeps the marks of later writes. A write
+        // in between loses its mark, but the caller uploads the region after this.
+        for (const u64 page : newly_watched_pages)
         {
-            return;
+            ClearWriteMarks(page, YUZU_PAGESIZE);
         }
-        ProtectPages(vaddr, size, [&](u64 page, Common::MemoryPermission) -> std::optional<GpuPageWatch> {
-            const u64 index = page >> YUZU_PAGEBITS;
-            const GpuPageWatch watch{
-                .cached = cached,
-                .read_cached = IsReadCachedPage(index),
-                .write_protected = write_protected_counts.Contains(index),
-            };
-            // The write map sees CPU writes, so a page watched only for writes keeps the guest's permission
-            if (write_tracking && !watch.read_cached && !watch.write_protected)
-            {
-                return std::nullopt;
-            }
-            return watch;
-        });
     }
 
     // Calls func for each set byte of bytes[begin, end) and clears the byte when it returns true
@@ -1588,106 +1518,6 @@ struct Memory::Impl
             ranges.push_back({it->first, it->second.first, it->second.second});
         }
         return ranges;
-    }
-
-    void RasterizerMarkRegionReadCached(u64 vaddr, u64 size, s32 delta)
-    {
-        if (size == 0 || delta == 0 || !ProtectOnlyReadCachedPages() || !AddressSpaceContains(*current_page_table, vaddr, size))
-        {
-            return;
-        }
-        std::scoped_lock lk{read_cached_mutex};
-        u64 * const bits = ReadCachedBits();
-        if (bits == nullptr)
-        {
-            return;
-        }
-        const bool protect = current_page_table->fastmem_arena != nullptr;
-        ProtectPages(vaddr, size, [&](u64 page, Common::MemoryPermission) -> std::optional<GpuPageWatch> {
-            const u64 index = page >> YUZU_PAGEBITS;
-            const auto [was_cached, now_cached] = read_cached_counts.Add(index, delta);
-            if (was_cached == now_cached || index >= read_cached_page_count)
-            {
-                return std::nullopt;
-            }
-            std::atomic_ref<u64> word(bits[index / 64]);
-            const u64 bit = u64{1} << (index % 64);
-            if (now_cached)
-            {
-                word.fetch_or(bit, std::memory_order_release);
-            }
-            else
-            {
-                word.fetch_and(~bit, std::memory_order_release);
-            }
-            const Common::PageType page_type = current_page_table->pointers[index].Type();
-            bool promote_memory = false;
-            bool uncache_now = false;
-            if (now_cached)
-            {
-                if (page_type == Common::PageType::Memory)
-                {
-                    // Page was uncached when a strict/read-cached download committed: promote it
-                    // to RasterizerCachedMemory + PAGE_NOACCESS until the download releases.
-                    deferred_uncache_pages.insert(index);
-                    current_page_table->pointers[index].Store(0, Common::PageType::RasterizerCachedMemory);
-                    promote_memory = true;
-                }
-            }
-            else if (!deferred_uncache_pages.empty())
-            {
-                uncache_now = deferred_uncache_pages.erase(index) != 0;
-            }
-            if (promote_memory || page_type == Common::PageType::RasterizerCachedMemory)
-            {
-                bool skip_protect = false;
-                if (uncache_now)
-                {
-                    u8 * const pointer{GetPointerFromRasterizerCachedMemory(page)};
-                    if (pointer == nullptr)
-                    {
-                        current_page_table->pointers[index].Store(0, Common::PageType::Unmapped);
-                        skip_protect = true;
-                    }
-                    else
-                    {
-                        current_page_table->pointers[index].Store(
-                            reinterpret_cast<uintptr_t>(pointer) - page, Common::PageType::Memory);
-                    }
-                }
-                if (protect && !skip_protect)
-                {
-                    return GpuPageWatch{
-                        .cached = !uncache_now,
-                        .read_cached = now_cached,
-                        .write_protected = write_protected_counts.Contains(index),
-                    };
-                }
-            }
-            return std::nullopt;
-        });
-    }
-
-    // A harvested page doesn't tell which of its bytes the CPU wrote, so pages holding
-    // GPU-written buffer data deny writes: a write faults and is reported exactly.
-    void RasterizerMarkRegionWriteProtected(u64 vaddr, u64 size, s32 delta)
-    {
-        if (size == 0 || delta == 0 || !WriteTracking() || !AddressSpaceContains(*current_page_table, vaddr, size))
-        {
-            return;
-        }
-        std::scoped_lock lk{read_cached_mutex};
-        ProtectPages(vaddr, size, [&](u64 page, Common::MemoryPermission) -> std::optional<GpuPageWatch> {
-            const u64 index = page >> YUZU_PAGEBITS;
-            const auto [was_protected, now_protected] = write_protected_counts.Add(index, delta);
-            // Read-cached pages deny every access already. Uncached pages are protected when they become cached.
-            if (was_protected == now_protected || IsReadCachedPage(index) ||
-                current_page_table->pointers[index].Type() != Common::PageType::RasterizerCachedMemory)
-            {
-                return std::nullopt;
-            }
-            return GpuPageWatch{.cached = true, .read_cached = false, .write_protected = now_protected};
-        });
     }
 #endif
 
@@ -2799,13 +2629,10 @@ struct Memory::Impl
 
 #if !defined(__APPLE__)
     Common::SpinThenBlockMutex read_cached_mutex;
-    FlatPageCounters read_cached_counts;
-    FlatPageCounters write_protected_counts;
-    // Pages whose GPU cached count dropped to 0 while read_cached_counts > 0 (or that became
-    // read-cached while uncached): kept RasterizerCachedMemory + PAGE_NOACCESS until released.
-    std::unordered_set<u64> deferred_uncache_pages;
+    GpuPageWatchCounts page_watches;
+    std::vector<u64> newly_watched_pages;
     // Fastmem ranges the guest mapped without write access, as [begin, end) -> permission, so a
-    // released deferred page gets the guest permission back. Few ranges: code and read-only data.
+    // released page gets the guest permission back. Few ranges: code and read-only data.
     std::mutex guest_permission_mutex;
     std::map<u64, std::pair<u64, Common::MemoryPermission>> non_writable_ranges;
     std::atomic<bool> has_non_writable_ranges{false};
@@ -3227,15 +3054,22 @@ Result Memory::FlushDataCache(Common::ProcessAddress dest_addr, const std::size_
     return impl->FlushDataCache(dest_addr, size);
 }
 
-void Memory::RasterizerMarkRegionReadCached(uint64_t vaddr, uint64_t size, int32_t delta)
+void Memory::UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch watch, int32_t delta)
 {
-    impl->RasterizerMarkRegionReadCached(vaddr, size, delta);
-}
-
-void Memory::RasterizerMarkRegionWriteProtected(uint64_t vaddr, uint64_t size, int32_t delta)
-{
-#if !defined(__APPLE__)
-    impl->RasterizerMarkRegionWriteProtected(vaddr, size, delta);
+#if defined(__APPLE__)
+    switch (watch)
+    {
+    case GuestPageWatch::Cached:
+        impl->RasterizerMarkRegionCached(vaddr, size, delta > 0);
+        break;
+    case GuestPageWatch::ReadCached:
+        impl->RasterizerMarkRegionReadCached(vaddr, size, delta);
+        break;
+    case GuestPageWatch::WriteProtected:
+        break;
+    }
+#else
+    impl->UpdateGuestPageWatch(vaddr, size, watch, delta);
 #endif
 }
 
@@ -3264,18 +3098,13 @@ bool Memory::ProtectsQueryResults()
 #elif defined(_M_X64) || defined(__x86_64__)
     // Not tied to background readbacks: that setting only lets fences skip download waits.
     // Protected results are exact and cheap, and unprotected ones can be read stale.
-    // Matches where RasterizerMarkRegionReadCached denies access
+    // Matches where a ReadCached watch denies access
     return ProtectOnlyReadCachedPages() && impl->current_page_table &&
            impl->current_page_table->fastmem_arena;
 #else
     // An NCE fault invalidates the page without waiting for the result
     return false;
 #endif
-}
-
-void Memory::RasterizerMarkRegionCached(uint64_t vaddr, uint64_t size, bool cached)
-{
-    impl->RasterizerMarkRegionCached(vaddr, size, cached);
 }
 
 void Memory::MarkRegionDebug(Common::ProcessAddress vaddr, u64 size, bool debug)
