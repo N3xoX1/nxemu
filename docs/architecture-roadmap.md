@@ -39,7 +39,7 @@ What "faster" means, measured on a game where a recomp exists:
 | Fact | Source |
 |---|---|
 | TOTK runs at about 207 FPS, or 227 FPS with PGO | bench 2026-12-03 |
-| On desktop, only the GPU thread limits. +150 ns per draw costs 8–15 %; +1.5 µs per SVC is neutral | sensitivity tests 2026-11-10/11 |
+| At ~150 FPS on desktop, only the GPU thread limited. +150 ns per draw cost 8–15 %; +1.5 µs per SVC was neutral (at ~220 FPS +1 µs per SVC costs 1.9 %, see T11) | sensitivity tests 2026-11-10/11 |
 | The GPU thread spends about 1.4 µs per draw, with a flat profile. Micro-optimizations per draw are exhausted | G2 work |
 | Moving work between threads per draw (G1, G2) was neutral: the handoff ate the gain | G1, G2 |
 | NVN HLE through the Switch2RECOMP runtime, with a null backend: 210–242 FPS against 178 | track B, 2026-11-12 |
@@ -53,17 +53,22 @@ What "faster" means, measured on a game where a recomp exists:
 | Dirty flags already fire only on value changes: skipping by IR block id would avoid 0.1–1.4 % of recomputes | IR probe 2026-12-10 |
 | Guest core threads (3 busy cores): ~46 % guest code (main module 40 %, SDK 6 %), ~35 % waiting (each other, mostly WaitForAddress/SignalToAddress), ~12 % emulated kernel, scheduler, fibers and timing. The guest code profile is flat: the hottest block is 0.5 % | core probe and JIT sampling 2026-12-10 |
 
-Two conclusions follow:
+Three conclusions follow; the third updates the second:
 
 1. **NVN HLE removes the decode cost.** A recomp-style runtime then loses that
    gain again in its own replay, readbacks and copies. NVN HLE must
    therefore feed NXEmu's own core, caches and memory contract, not a second
    engine.
-2. **One GPU thread is the wall for every path:** hardware, NVN, and any
-   recomp-style runtime. The only way past it is to record commands on
-   several threads.
-3. **Update 2026-12-10: at ~220 FPS TOTK is now limited by the guest CPU
-   side**, not the GPU thread. GPU tracks keep their value for robustness,
+2. **One GPU thread was the wall for every path at ~150 FPS:** hardware,
+   NVN, and any recomp-style runtime. Recording on several threads only
+   helps if the work that dominates the GPU thread (binding resolution,
+   ~440 ns of ~640 ns per draw) moves too; recording itself is 8 ns.
+3. **Update 2026-12-10: at ~220 FPS TOTK no longer waits on the GPU thread**
+   (it idles ~1 ms per frame). That the guest CPU side sets the frame rate
+   is likely but **not yet shown**: no critical-path analysis says which
+   guest thread gates the frame, and 35 % of guest core time is threads
+   waiting on each other, so a uniform code speedup may not move FPS. Step
+   T7.0 settles it before CPU work is ordered by expected gain. GPU tracks keep their value for robustness,
    Switch 2 and GPU-heavy games, and the GPU thread (80 % busy) becomes the
    wall again as soon as the CPU side is faster. Raw guest code execution
    cannot beat a native recomp; NXEmu can beat it on the whole game by
@@ -86,9 +91,19 @@ marked **core** are on the critical path to beating recomps.
 
 - Content: sections 4 to 7 of the contract.
 - Gains:
-  - draw cost, with an experimental target of 1.0 µs per direct draw;
-  - backends no longer depend on Maxwell;
-  - one core for Vulkan and Metal.
+  - backends no longer depend on Maxwell; one core for Vulkan and Metal;
+  - the state T2 workers need, decided before recording;
+  - not draw cost by itself: skipping work by block id avoids only 0.1 to
+    1.4 % of recomputes, and the IR hooks cost ~1 % today. That cost must be
+    paid back by removing the register path of the moved state once the IR
+    is the default.
+- Neutrality rule: blocks carry IR concepts, not Maxwell encodings. Known
+  leaks to fix when NVN (T3) or Metal consume them: raw `MsaaMode` sample
+  modes, shader identity as program region plus GPU address (should be a
+  frontend handle or hash), GPU virtual addresses instead of the physical
+  ranges contract 5.1 asks for (needed before ids become cache keys), and
+  the vertex attribute state still split between the pipeline key and the
+  vertex buffers block.
 - Risk: the cost of building the IR on the decode thread.
 - First deliverable: direct draws on the IR, with an A/B setting.
 
@@ -122,7 +137,16 @@ to be recorded on several threads at once.
   time (about 3.9 ms a TOTK frame on the test machine) and the guest CPU
   (T7). The gain is expected, not measured: the T2 prototype must show it
   before anything else depends on it.
-- Prerequisite: T1 state blocks, and coherency decisions that no longer
+- **Before the prototype:** an Amdahl measure of what share of GPU thread
+  time workers can take. Binding resolution (~440 ns per draw) is most of
+  it; if it stays on the ordering thread the parallel part is close to the
+  8 ns already on the worker. The design must resolve descriptors and
+  bindings on the workers per batch (with T6's descriptor model).
+- Host GPU time (~3.9 ms per frame against ~4.5 ms at 220 FPS) caps the
+  TOTK upside of T2 at ~15 % on the test machine; its value is larger on
+  GPU-thread-bound games and slower CPUs (Android).
+- Prerequisite: all draw state of direct draws in IR blocks (workers cannot
+  read mutable Maxwell registers), and coherency decisions that no longer
   happen inside the draw (the contract, step 5).
 
 ### T3. NVN HLE on the IR (core)
@@ -211,7 +235,10 @@ with the same code generator was neutral. What remains are design limits:
 everything is retranslated every boot and after a cache clear, and there is
 no tier that can spend real optimization time.
 
-- **T7.1 Persistent code cache (first).** Translated A64 code is saved per
+- **T7.0 Critical path (first).** Find which guest thread gates the frame
+  and how FPS responds to guest code speed, before choosing between T7.2,
+  T12 and sync work.
+- **T7.1 Persistent code cache.** Translated A64 code is saved per
   game build with its relocations (block links, dispatch, callbacks, constant
   pool) and reloaded at boot. Each entry is keyed by the hash of the guest
   code pages it was built from and dropped when they differ. Removes JIT
@@ -229,7 +256,11 @@ no tier that can spend real optimization time.
   guest code natively (NCE) and use T7.1 only for code NCE cannot run.
 - Risk: invalidation correctness. Needs code page tracking, the build hash
   key, and the differential fuzzer (`jit_fuzz`) on cached and optimized
-  code.
+  code. T7.1 also needs: position-independent code or relocations for every
+  host absolute address (fastmem base, callbacks, ASLR), a key that includes
+  the emulator build and JIT options, a boot cost for hashing code pages
+  that stays below the translation it saves, and integrity checks before
+  executable code is loaded from disk.
 
 ### T14. Emulated kernel scheduler for N cores
 
@@ -265,6 +296,8 @@ So T11 is a small lever (~2 %). Worth doing later as one cheap change
 priority. The main CPU lever is the speed of guest code itself (T7).
 
 ### T12. HLE of guest library code
+
+- Designed for both SDK generations (Switch 1 and Switch 2) from the start.
 
 - The SDK is ~6 % of guest time on TOTK (NVN driver, libc, nn::os). Hot SDK
   functions (memory copies, math, sync wrappers) are replaced by host
@@ -329,8 +362,9 @@ priority. The main CPU lever is the speed of guest code itself (T7).
 | A | T0: safety net, observer, invariants I1-I6 and GPU resource lifetimes checked in debug builds | no missed case in the corpus games; invariant checks catch the known bug history |
 | B | T1 direct draws (first experimental build, behind `NXEMU_GPU_IR`) | blocks right on the corpus; GPU thread cost of the IR near zero (done for direct draws: 43 ns per draw) |
 | C | Active coherency foundations (contract steps 3 to 5) and T10 Resource Lifetime Manager | coherency decided outside the draw; every host resource freed through one manager |
-| D | T2 parallel recording prototype on direct draws | recording scales on TOTK: first large gain |
-| E | T1 extended to the other command kinds (indirect, clears, compute, transfers) | gains on more games |
+| D | T1 completed for direct draws: the rest of the draw state in blocks (pipeline key state, dynamic state, uniform buffers, textures and samplers); `NXEMU_GPU_IR_USE` default and register path of the moved state removed, after an outside review | no register read in the direct draw path; IR on at FPS parity or better |
+| E | T2: Amdahl measure including binding resolution, then the parallel recording prototype on direct draws with bindings resolved on workers | recording scales on TOTK and on a GPU-thread-bound game |
+| E2 | T1 extended to the other command kinds (indirect, clears, compute, transfers) | gains on more games |
 | F | T3 NVN frontend on the IR | TOTK image right through NVN on the IR; FPS above the hardware path |
 | G | T4 and T5 | stability, less memory; old structures retired per contract 5.9 |
 | H | T6, T7.2, T7.3 | no stutter after install; lower CPU cost |
@@ -340,13 +374,21 @@ priority. The main CPU lever is the speed of guest code itself (T7).
   decisions taken before recording and resources whose release does not
   depend on the order threads finish in.
 - T7 is independent of the GPU work and can run in parallel.
-- Since TOTK became CPU-bound (2026-12-10), CPU tracks run beside the GPU
-  phases, in this order: **T7.1 persistent code cache, then T14 scheduler
-  for N cores, then T7.2 optimizing tier and T12 library HLE**. T11 is folded
-  into T14 (measured ceiling ~2 %). T13 is the frame for all of them.
+- CPU tracks run beside the GPU phases, in this order:
+  1. **T7.0 critical path:** which guest thread gates the TOTK frame, and a
+     guest code speed sensitivity test (slow the JIT code by a known factor).
+     This orders the rest by expected gain.
+  2. **T7.1 persistent code cache**, as the foundation of T7.2 (startup and
+     stutter gains only, no steady-state FPS).
+  3. **T7.2 optimizing tier and T12 library HLE**, the FPS levers.
+  4. **T14 scheduler for N cores** (Switch 2 readiness, ~2 % on TOTK); T11
+     is folded into it.
+  T13 is the frame for all of them.
 - Structural changes first: measures decide between designs and check the
   result, they do not drive a series of micro changes.
-- Order revised 2026-12-10 after an outside review of the plan.
+- Order revised 2026-12-10 after two outside reviews of the plan: direct
+  draw state completes before T2, T2 starts with an Amdahl measure, and CPU
+  work starts with the critical path.
 
 ## 5. Open questions
 
