@@ -221,6 +221,42 @@ void TestWatchCounts() {
     Check(!counts.Watch(9 << 20).write_protected, "a release on an untouched page is dropped");
 }
 
+void TestWrittenPages() {
+    GpuPageWatchCounts counts;
+    Check(!counts.MarkWritten(7), "an uncached page can not be written");
+    counts.Add(7, GuestPageWatch::ReadCached, 1);
+    Check(!counts.MarkWritten(7), "a page only read-cached can not be written");
+    counts.Add(7, GuestPageWatch::Cached, 2);
+    Check(counts.MarkWritten(7) && counts.Watch(7).written, "a cached page can be written");
+    Check(counts.TakeWritten(7) && !counts.Watch(7).written, "taking a write clears it");
+    Check(!counts.TakeWritten(7), "a write is taken once");
+
+    counts.MarkWritten(7);
+    counts.Add(7, GuestPageWatch::Cached, -1);
+    Check(counts.Watch(7).written, "a write stays while another cache holds the page");
+    counts.Add(7, GuestPageWatch::Cached, -1);
+    Check(!counts.Watch(7).written, "the last release drops the write");
+    counts.Add(7, GuestPageWatch::Cached, 1);
+    Check(!counts.Watch(7).written && !counts.TakeWritten(7), "caching the page again starts unwritten");
+
+    using Core::Memory::OpensOnWrite;
+    for (const GpuPageWatch watch : AllWatches()) {
+        Check(OpensOnWrite(watch) == (watch.cached && !watch.read_cached && !watch.write_protected),
+              "only a page the GPU caches alone opens on a write");
+    }
+
+    const GpuPageWatch written{.cached = true, .written = true};
+    Check(HostPagePermission(written, {}, ReadWrite) == ReadWrite, "a written page is open");
+    Check(HostPagePermission(written, {}, Read) == Read, "a written page keeps the guest permission");
+    Check(HostPagePermission({.cached = true, .write_protected = true, .written = true}, {}, ReadWrite) == Read,
+          "GPU-written bytes on a written page protect it again");
+    Check(HostPagePermission({.cached = true, .read_cached = true, .written = true}, {}, ReadWrite) == None,
+          "a written page the GPU has newer data for denies access");
+    Check(HostPagePermission(written, {.deny_cached_reads = true}, ReadWrite) == None,
+          "a written page denies reads where cached pages do");
+    Check(HostPagePermission({.written = true}, {}, Read) == Read, "an uncached page has the guest permission");
+}
+
 struct Mode {
     bool write_tracking;
     bool read_cached_pages;
@@ -402,6 +438,7 @@ int main() {
         TestGuestPermissionCursor();
         TestProtectRuns();
         TestWatchCounts();
+        TestWrittenPages();
         TestLegacyPageStates();
     } catch (const std::exception& e) {
         std::printf("FAILED: %s\n", e.what());

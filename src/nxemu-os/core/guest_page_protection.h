@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 #include <nxemu-module-spec/cpu.h>
 #include "yuzu_common/common_types.h"
@@ -16,7 +17,15 @@ struct GpuPageWatch {
     bool cached;
     bool read_cached;
     bool write_protected;
+    // A CPU write opened the page, and the GPU caches learn of it at the next harvest
+    bool written;
 };
+
+// A write fault on a page that only the GPU caches watch can open the page instead of calling
+// the video module: pages holding GPU data not in guest memory need the exact path
+constexpr bool OpensOnWrite(GpuPageWatch watch) {
+    return watch.cached && !watch.read_cached && !watch.write_protected;
+}
 
 class GpuPageWatchCounts {
 public:
@@ -27,7 +36,8 @@ public:
         }
         return {.cached = counts->cached != 0,
                 .read_cached = counts->read_cached != 0,
-                .write_protected = counts->write_protected != 0};
+                .write_protected = counts->write_protected != 0,
+                .written = counts->written};
     }
 
     // A count stops at zero: a remapped page can be released by a cache that never watched it
@@ -47,6 +57,25 @@ public:
         } else {
             count -= std::min(count, static_cast<u32>(-static_cast<s64>(delta)));
         }
+        // No cache holds the page any more: the next one to cache it reads guest memory after
+        if (counts->cached == 0) {
+            counts->written = false;
+        }
+    }
+
+    // Only a cached page can be written: false if it is not
+    bool MarkWritten(u64 page) {
+        Counts* const counts = Find(page);
+        if (counts == nullptr || counts->cached == 0) {
+            return false;
+        }
+        counts->written = true;
+        return true;
+    }
+
+    bool TakeWritten(u64 page) {
+        Counts* const counts = Find(page);
+        return counts != nullptr && std::exchange(counts->written, false);
     }
 
 private:
@@ -54,6 +83,7 @@ private:
         u32 cached;
         u32 read_cached;
         u32 write_protected;
+        bool written;
     };
     static constexpr u64 ChunkBits = 12;
     static constexpr u64 ChunkMask = (u64{1} << ChunkBits) - 1;
@@ -92,8 +122,9 @@ constexpr Common::MemoryPermission HostPagePermission(GpuPageWatch watch, HostPr
     if (watch.read_cached || (watch.cached && mode.deny_cached_reads)) {
         return {};
     }
-    // The JIT's write map sees CPU writes, so only pages holding GPU-written bytes need a write fault
-    if (!watch.cached || (mode.write_tracking && !watch.write_protected)) {
+    // The JIT's write map or the harvest of a written page sees CPU writes: only pages holding
+    // GPU-written bytes need a write fault
+    if (!watch.cached || ((mode.write_tracking || watch.written) && !watch.write_protected)) {
         return guest;
     }
     return guest & (Common::MemoryPermission::Read | Common::MemoryPermission::Execute);

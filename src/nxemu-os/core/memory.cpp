@@ -245,6 +245,10 @@ struct Memory::Impl
             }
         }
 #else
+        if (&page_table == current_page_table)
+        {
+            ReportWrittenPagesBeforeUnmap(base.GetValue(), size);
+        }
         MapPages(page_table, base / YUZU_PAGESIZE, size / YUZU_PAGESIZE, 0,
                  Common::PageType::Unmapped);
 
@@ -1299,6 +1303,16 @@ struct Memory::Impl
         }
     }
 
+    // Native code reports its writes to GPU-cached pages only by faulting
+    bool OpensWrittenPages() const
+    {
+#if defined(__linux__) && defined(__aarch64__)
+        return current_page_table->fastmem_arena != nullptr && !WriteTracking();
+#else
+        return false;
+#endif
+    }
+
     HostProtectionMode ProtectionMode() const
     {
         return {.write_tracking = WriteTracking(),
@@ -1347,7 +1361,7 @@ struct Memory::Impl
     {
         if (vaddr == 0 || size == 0 || delta == 0 || !AddressSpaceContains(*current_page_table, vaddr, size) ||
             (watch == GuestPageWatch::ReadCached && !ProtectOnlyReadCachedPages()) ||
-            (watch == GuestPageWatch::WriteProtected && !WriteTracking()))
+            (watch == GuestPageWatch::WriteProtected && !WriteTracking() && !OpensWrittenPages()))
         {
             return;
         }
@@ -1371,7 +1385,7 @@ struct Memory::Impl
             const u64 index = page >> YUZU_PAGEBITS;
             const GpuPageWatch before = page_watches.Watch(index);
             page_watches.Add(index, watch, delta);
-            const GpuPageWatch after = page_watches.Watch(index);
+            GpuPageWatch after = page_watches.Watch(index);
             if (after.read_cached != before.read_cached)
             {
                 SetReadCachedBit(index, after.read_cached);
@@ -1385,9 +1399,15 @@ struct Memory::Impl
             {
                 continue;
             }
-            if (mode.write_tracking && watched && !was_watched)
+            if (watched && !was_watched)
             {
-                newly_watched_pages.push_back(page);
+                // The caller uploads the page after this, with the older writes in it
+                page_watches.TakeWritten(index);
+                after.written = false;
+                if (mode.write_tracking)
+                {
+                    newly_watched_pages.push_back(page);
+                }
             }
             const Common::MemoryPermission guest_permission = guest.At(page);
             const Common::MemoryPermission host_before =
@@ -1428,18 +1448,125 @@ struct Memory::Impl
         }
     }
 
-    void HarvestCpuWrites()
+    enum class WriteFault
     {
-        if (!WriteTracking())
+        CallVideo,
+        Opened,
+        // Another core's fault opened the page first, or the heap tracker unmapped it since
+        AlreadyOpen,
+    };
+
+    // The caches learn of the write at the next harvest. Pages the GPU holds data for not in
+    // guest memory need the video module now.
+    WriteFault OpenWrittenPage(u64 vaddr)
+    {
+        if (!OpensWrittenPages())
+        {
+            return WriteFault::CallVideo;
+        }
+        std::scoped_lock lk{read_cached_mutex};
+        const HostProtectionMode mode = ProtectionMode();
+        const u64 index = vaddr >> YUZU_PAGEBITS;
+        GpuPageWatch watch = page_watches.Watch(index);
+        if (mode.deny_cached_reads ||
+            current_page_table->pointers[index].Type() != Common::PageType::RasterizerCachedMemory ||
+            !OpensOnWrite(watch))
+        {
+            return WriteFault::CallVideo;
+        }
+        if (watch.written)
+        {
+            return WriteFault::AlreadyOpen;
+        }
+        const std::vector<GuestPermissionRange> guest_ranges = NonWritableGuestRanges(vaddr, vaddr + YUZU_PAGESIZE);
+        const Common::MemoryPermission guest_permission = GuestPermissionCursor{guest_ranges}.At(vaddr);
+        if (False(guest_permission & Common::MemoryPermission::Write) || !page_watches.MarkWritten(index))
+        {
+            return WriteFault::CallVideo;
+        }
+        watch.written = true;
+        written_pages.push_back(index);
+        has_written_pages.store(true, std::memory_order_release);
+        buffer->Protect(vaddr, YUZU_PAGESIZE, HostPagePermission(watch, mode, guest_permission));
+        return WriteFault::Opened;
+    }
+
+    // Protected again before they are reported, so that a later write faults again
+    void HarvestWrittenPages()
+    {
+        if (!has_written_pages.exchange(false, std::memory_order_acquire))
+        {
+            return;
+        }
+        std::scoped_lock lk{read_cached_mutex};
+        harvesting_pages.swap(written_pages);
+        std::sort(harvesting_pages.begin(), harvesting_pages.end());
+        harvesting_pages.erase(std::unique(harvesting_pages.begin(), harvesting_pages.end()), harvesting_pages.end());
+        const HostProtectionMode mode = ProtectionMode();
+        const std::vector<GuestPermissionRange> guest_ranges =
+            harvesting_pages.empty() ? std::vector<GuestPermissionRange>{}
+                                     : NonWritableGuestRanges(harvesting_pages.front() << YUZU_PAGEBITS,
+                                                              (harvesting_pages.back() + 1) << YUZU_PAGEBITS);
+        GuestPermissionCursor guest{guest_ranges};
+        ProtectRuns runs{[this](u64 run_begin, u64 run_size, Common::MemoryPermission perm) {
+            buffer->Protect(run_begin, run_size, perm);
+        }};
+        for (const u64 index : harvesting_pages)
+        {
+            if (!page_watches.TakeWritten(index) ||
+                current_page_table->pointers[index].Type() != Common::PageType::RasterizerCachedMemory)
+            {
+                continue;
+            }
+            const u64 page = index << YUZU_PAGEBITS;
+            const Common::MemoryPermission guest_permission = guest.At(page);
+            const GpuPageWatch watch = page_watches.Watch(index);
+            GpuPageWatch open = watch;
+            open.written = true;
+            const Common::MemoryPermission permission = HostPagePermission(watch, mode, guest_permission);
+            if (permission != HostPagePermission(open, mode, guest_permission))
+            {
+                runs.Add(page, YUZU_PAGESIZE, permission);
+            }
+            harvested_pages.push_back(index);
+        }
+        runs.Flush();
+        harvesting_pages.clear();
+    }
+
+    // An unmapped page can no longer be harvested, and a harvest in progress reports by address
+    void ReportWrittenPagesBeforeUnmap(u64 vaddr, u64 size)
+    {
+        if (!OpensWrittenPages())
         {
             return;
         }
         std::scoped_lock lk{harvest_mutex};
+        std::vector<u64> pages;
+        {
+            std::scoped_lock watch_lk{read_cached_mutex};
+            const u64 first = vaddr >> YUZU_PAGEBITS;
+            const u64 last = (vaddr + size) >> YUZU_PAGEBITS;
+            for (const u64 index : written_pages)
+            {
+                if (index >= first && index < last && page_watches.TakeWritten(index))
+                {
+                    pages.push_back(index);
+                }
+            }
+        }
+        for (const u64 index : pages)
+        {
+            HandleRasterizerWrite(index << YUZU_PAGEBITS, YUZU_PAGESIZE, WriteReport::Coarse);
+        }
+    }
+
+    void HarvestWriteMarks()
+    {
         u8 * const map = current_page_table->write_track_map;
         u8 * const l2 = map + current_page_table->write_track_l2_offset;
         u8 * const l1 = map + current_page_table->write_track_l1_offset;
         const u64 pages = current_page_table->pointers.size();
-        harvested_pages.clear();
         // A summary byte is cleared before the level below is read, so a write that sets it
         // again is found by the next harvest
         ScanMarks(l1, 0, (pages >> 18) + 1, [&](u64 l1_index) {
@@ -1459,6 +1586,18 @@ struct Memory::Impl
             });
             return false;
         });
+    }
+
+    // Another thread's harvest may still be reporting: wait for it, even with no pages left
+    void HarvestCpuWrites()
+    {
+        std::scoped_lock lk{harvest_mutex};
+        harvested_pages.clear();
+        if (WriteTracking())
+        {
+            HarvestWriteMarks();
+        }
+        HarvestWrittenPages();
         for (const u64 page : harvested_pages)
         {
             HandleRasterizerWrite(page << YUZU_PAGEBITS, YUZU_PAGESIZE, WriteReport::Coarse);
@@ -2641,6 +2780,9 @@ struct Memory::Impl
     uint64_t read_cached_page_count{};
     std::mutex harvest_mutex;
     std::vector<u64> harvested_pages;
+    std::vector<u64> written_pages;
+    std::vector<u64> harvesting_pages;
+    std::atomic<bool> has_written_pages{false};
 #endif
 
 #if defined(__APPLE__)
@@ -3140,29 +3282,42 @@ bool Memory::InvalidateNCE(Common::ProcessAddress vaddr, size_t size)
         constinit thread_local Core::NceWriteStreams<> nce_streams{};
         const u64 page_addr = vaddr.GetValue();
         const auto fault = nce_streams.Begin(page_addr);
-        // A read-cached page faults on reads too: that says nothing about the next writes
-        const bool write_fault_only = !impl->IsReadCachedPage(page_addr >> YUZU_PAGEBITS);
-        const u64 window_pages =
-            size == YUZU_PAGESIZE && write_fault_only ? fault.window_pages : 1;
-        size_t max_coalesce = size;
-        for (u64 p = 1; p < window_pages; ++p) {
-            const u64 next_vaddr = page_addr + p * YUZU_PAGESIZE;
-            if (!AddressSpaceContains(*impl->current_page_table, next_vaddr, YUZU_PAGESIZE)) {
-                break;
-            }
-            const u64 next_idx = next_vaddr >> YUZU_PAGEBITS;
-            if (impl->current_page_table->pointers[next_idx].Type() != Common::PageType::RasterizerCachedMemory ||
-                impl->IsReadCachedPage(next_idx)) {
-                break;
-            }
-            bool next_mapped = true;
-            u8* const next_ptr = impl->GetPointerImpl(next_vaddr, [&] { next_mapped = false; }, [] {});
-            if (!next_mapped || next_ptr != ptr + p * YUZU_PAGESIZE) {
-                break;
-            }
-            max_coalesce += YUZU_PAGESIZE;
+        // A write stream keeps the path below, which drops only the buffer cache's copy of the
+        // pages it guesses are written next
+        const Impl::WriteFault opened = size == YUZU_PAGESIZE && fault.window_pages == 1
+                                            ? impl->OpenWrittenPage(page_addr)
+                                            : Impl::WriteFault::CallVideo;
+        if (opened == Impl::WriteFault::AlreadyOpen)
+        {
+            impl->buffer->DeferredMapSeparateHeap(page_addr);
         }
-        const uint64_t invalidated = impl->InvalidateNceGPUMemory(ptr, size, max_coalesce);
+        uint64_t invalidated = size;
+        if (opened == Impl::WriteFault::CallVideo)
+        {
+            // A read-cached page faults on reads too: that says nothing about the next writes
+            const bool write_fault_only = !impl->IsReadCachedPage(page_addr >> YUZU_PAGEBITS);
+            const u64 window_pages =
+                size == YUZU_PAGESIZE && write_fault_only ? fault.window_pages : 1;
+            size_t max_coalesce = size;
+            for (u64 p = 1; p < window_pages; ++p) {
+                const u64 next_vaddr = page_addr + p * YUZU_PAGESIZE;
+                if (!AddressSpaceContains(*impl->current_page_table, next_vaddr, YUZU_PAGESIZE)) {
+                    break;
+                }
+                const u64 next_idx = next_vaddr >> YUZU_PAGEBITS;
+                if (impl->current_page_table->pointers[next_idx].Type() != Common::PageType::RasterizerCachedMemory ||
+                    impl->IsReadCachedPage(next_idx)) {
+                    break;
+                }
+                bool next_mapped = true;
+                u8* const next_ptr = impl->GetPointerImpl(next_vaddr, [&] { next_mapped = false; }, [] {});
+                if (!next_mapped || next_ptr != ptr + p * YUZU_PAGESIZE) {
+                    break;
+                }
+                max_coalesce += YUZU_PAGESIZE;
+            }
+            invalidated = impl->InvalidateNceGPUMemory(ptr, size, max_coalesce);
+        }
         // A page another cache holds stays protected among the invalidated ones, and pages
         // already writable after them do not fault: expect the next fault at the first page
         // still protected, so neither case restarts the stream
