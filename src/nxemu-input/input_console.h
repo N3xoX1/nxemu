@@ -11,7 +11,7 @@
 #include "motion_input.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "input_common/input.h"
+#include "input.h"
 #include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 
@@ -62,7 +62,7 @@ private:
 
     mutable std::mutex mutex;
 
-    // Data from input_common
+    // Data from the host input devices
     Common::Input::MotionStatus motion_raw_status{};
     MotionInput motion_emulated{};
     std::array<Common::Input::TouchStatus, MaxTouchDevices> touch_values{};

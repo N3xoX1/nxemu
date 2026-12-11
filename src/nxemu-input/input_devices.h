@@ -9,7 +9,7 @@
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "input_common/input.h"
+#include "input.h"
 #include "yuzu_common/param_package.h"
 #include "switch_hid_types.h"
 #include <nxemu-module-spec/input.h>
@@ -33,7 +33,7 @@ struct MousePosition {
 };
 
 struct DeviceStatus {
-    // Data from input_common
+    // Data from the host input devices
     KeyboardValues keyboard_values{};
     KeyboardModifierValues keyboard_moddifier_values{};
     MouseButtonValues mouse_button_values{};

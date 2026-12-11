@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <random>
 
-#include "input_common/input.h"
+#include "input.h"
 #include "input_converter.h"
 
 namespace InputModule {

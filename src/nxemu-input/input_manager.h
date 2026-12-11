@@ -3,7 +3,7 @@
 #include "input_console.h"
 #include "input_controller.h"
 #include "input_devices.h"
-#include "input_common/input_mapping.h"
+#include "input_mapping.h"
 #include <array>
 #include <memory>
 #include <vector>
