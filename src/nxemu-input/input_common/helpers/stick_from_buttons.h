@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/input.h"
+#include "input_common/input.h"
 
 namespace InputCommon {
 

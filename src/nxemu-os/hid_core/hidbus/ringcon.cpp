@@ -21,13 +21,13 @@ RingController::~RingController() = default;
 
 void RingController::OnInit() {
     input->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                          Common::Input::PollingMode::Ring);
+                          InputPollingMode::Ring);
     return;
 }
 
 void RingController::OnRelease() {
     input->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                          Common::Input::PollingMode::Active);
+                          InputPollingMode::Active);
     return;
 };
 

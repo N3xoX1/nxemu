@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "yuzu_common/input.h"
+#include "input_common/input.h"
 #include "yuzu_common/logging/log.h"
 #include "input_common/helpers/joycon_protocol/rumble.h"
 

@@ -39,6 +39,7 @@ set(INPUT_COMMON_SOURCES
     input_common/drivers/virtual_gamepad.h
     input_common/helpers/stick_from_buttons.cpp
     input_common/helpers/stick_from_buttons.h
+    input_common/input.h
     input_common/input_engine.cpp
     input_common/input_engine.h
     input_common/input_mapping.cpp

@@ -8,7 +8,7 @@
 #include <unordered_map>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/input.h"
+#include "input_common/input.h"
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/uuid.h"
 #include "input_common/main.h"
