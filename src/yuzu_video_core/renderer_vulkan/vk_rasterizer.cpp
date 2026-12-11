@@ -2017,7 +2017,30 @@ void RasterizerVulkan::UpdateViewportsState(Tegra::Engines::Maxwell3D::Regs& reg
     }
     maxwell3d->dirty.flags[Dirty::Scissors] = true;
     const float scale = texture_cache.IsRescaling() ? videoSettings.resolution_info.up_factor : 1.0f;
-    std::array<VkViewport, Maxwell::NumViewports> viewport_list{};
+#ifdef NXEMU_GPU_IR
+    const VideoCommon::IR::ViewportsBlock* const block = ir_viewports;
+    const bool use_block = block != nullptr;
+    const bool transform_enabled =
+        use_block ? (block->transform_enabled != 0) : (regs.viewport_scale_offset_enabled != 0);
+    if (!transform_enabled && (!use_block || VideoCommon::IR::GetMode() != VideoCommon::IR::Mode::Verify)) {
+        const VkViewport viewport =
+            use_block
+                ? SurfaceClipViewport(block->clip_x, block->clip_y, block->clip_width,
+                                      block->clip_height, block->origin_lower_left != 0, scale)
+                : SurfaceClipViewport(
+                      regs.surface_clip.x, regs.surface_clip.y, regs.surface_clip.width,
+                      regs.surface_clip.height,
+                      regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft, scale);
+        scheduler.Record([this, viewport](vk::CommandBuffer cmdbuf) {
+            const u32 num_viewports = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
+            std::array<VkViewport, Maxwell::NumViewports> viewport_list;
+            viewport_list.fill(viewport);
+            const vk::Span<VkViewport> viewports(viewport_list.data(), num_viewports);
+            cmdbuf.SetViewport(0, viewports);
+        });
+        return;
+    }
+    std::array<VkViewport, Maxwell::NumViewports> viewport_list;
     const auto from_registers = [&] {
         if (!regs.viewport_scale_offset_enabled) {
             viewport_list.fill(SurfaceClipViewport(
@@ -2030,8 +2053,7 @@ void RasterizerVulkan::UpdateViewportsState(Tegra::Engines::Maxwell3D::Regs& reg
             viewport_list[index] = GetViewportState(device, regs, index, scale, depth_offset);
         }
     };
-#ifdef NXEMU_GPU_IR
-    if (const VideoCommon::IR::ViewportsBlock* const block = ir_viewports) {
+    if (use_block) {
         if (block->transform_enabled == 0) {
             viewport_list.fill(SurfaceClipViewport(block->clip_x, block->clip_y, block->clip_width,
                                                    block->clip_height,
@@ -2053,7 +2075,24 @@ void RasterizerVulkan::UpdateViewportsState(Tegra::Engines::Maxwell3D::Regs& reg
         from_registers();
     }
 #else
-    from_registers();
+    if (!regs.viewport_scale_offset_enabled) {
+        const VkViewport viewport = SurfaceClipViewport(
+            regs.surface_clip.x, regs.surface_clip.y, regs.surface_clip.width,
+            regs.surface_clip.height,
+            regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft, scale);
+        scheduler.Record([this, viewport](vk::CommandBuffer cmdbuf) {
+            const u32 num_viewports = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
+            std::array<VkViewport, Maxwell::NumViewports> viewport_list;
+            viewport_list.fill(viewport);
+            const vk::Span<VkViewport> viewports(viewport_list.data(), num_viewports);
+            cmdbuf.SetViewport(0, viewports);
+        });
+        return;
+    }
+    std::array<VkViewport, Maxwell::NumViewports> viewport_list;
+    for (size_t index = 0; index < viewport_list.size(); ++index) {
+        viewport_list[index] = GetViewportState(device, regs, index, scale, depth_offset);
+    }
 #endif
     scheduler.Record([this, viewport_list](vk::CommandBuffer cmdbuf) {
         const u32 num_viewports = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
@@ -2069,7 +2108,29 @@ void RasterizerVulkan::UpdateScissorsState(Tegra::Engines::Maxwell3D::Regs& regs
     const bool scaled = texture_cache.IsRescaling();
     const u32 up_scale = scaled ? videoSettings.resolution_info.up_scale : 1U;
     const u32 down_shift = scaled ? videoSettings.resolution_info.down_shift : 0U;
-    std::array<VkRect2D, Maxwell::NumViewports> scissor_list{};
+#ifdef NXEMU_GPU_IR
+    const VideoCommon::IR::ViewportsBlock* const block = ir_viewports;
+    const bool use_block = block != nullptr;
+    const bool transform_enabled =
+        use_block ? (block->transform_enabled != 0) : (regs.viewport_scale_offset_enabled != 0);
+    if (!transform_enabled && (!use_block || VideoCommon::IR::GetMode() != VideoCommon::IR::Mode::Verify)) {
+        const VkRect2D scissor =
+            use_block
+                ? SurfaceClipScissor(block->clip_x, block->clip_y, block->clip_width,
+                                     block->clip_height, up_scale, down_shift)
+                : SurfaceClipScissor(regs.surface_clip.x, regs.surface_clip.y,
+                                     regs.surface_clip.width, regs.surface_clip.height, up_scale,
+                                     down_shift);
+        scheduler.Record([this, scissor](vk::CommandBuffer cmdbuf) {
+            const u32 num_scissors = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
+            std::array<VkRect2D, Maxwell::NumViewports> scissor_list;
+            scissor_list.fill(scissor);
+            const vk::Span<VkRect2D> scissors(scissor_list.data(), num_scissors);
+            cmdbuf.SetScissor(0, scissors);
+        });
+        return;
+    }
+    std::array<VkRect2D, Maxwell::NumViewports> scissor_list;
     const auto from_registers = [&] {
         if (!regs.viewport_scale_offset_enabled) {
             scissor_list.fill(SurfaceClipScissor(regs.surface_clip.x, regs.surface_clip.y,
@@ -2081,8 +2142,7 @@ void RasterizerVulkan::UpdateScissorsState(Tegra::Engines::Maxwell3D::Regs& regs
             scissor_list[index] = GetScissorState(regs, index, up_scale, down_shift);
         }
     };
-#ifdef NXEMU_GPU_IR
-    if (const VideoCommon::IR::ViewportsBlock* const block = ir_viewports) {
+    if (use_block) {
         if (block->transform_enabled == 0) {
             scissor_list.fill(SurfaceClipScissor(block->clip_x, block->clip_y, block->clip_width,
                                                  block->clip_height, up_scale, down_shift));
@@ -2103,7 +2163,23 @@ void RasterizerVulkan::UpdateScissorsState(Tegra::Engines::Maxwell3D::Regs& regs
         from_registers();
     }
 #else
-    from_registers();
+    if (!regs.viewport_scale_offset_enabled) {
+        const VkRect2D scissor = SurfaceClipScissor(
+            regs.surface_clip.x, regs.surface_clip.y, regs.surface_clip.width,
+            regs.surface_clip.height, up_scale, down_shift);
+        scheduler.Record([this, scissor](vk::CommandBuffer cmdbuf) {
+            const u32 num_scissors = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
+            std::array<VkRect2D, Maxwell::NumViewports> scissor_list;
+            scissor_list.fill(scissor);
+            const vk::Span<VkRect2D> scissors(scissor_list.data(), num_scissors);
+            cmdbuf.SetScissor(0, scissors);
+        });
+        return;
+    }
+    std::array<VkRect2D, Maxwell::NumViewports> scissor_list;
+    for (size_t index = 0; index < scissor_list.size(); ++index) {
+        scissor_list[index] = GetScissorState(regs, index, up_scale, down_shift);
+    }
 #endif
     scheduler.Record([this, scissor_list](vk::CommandBuffer cmdbuf) {
         const u32 num_scissors = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);

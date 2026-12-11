@@ -688,8 +688,8 @@ private:
     [[nodiscard]] ImageViewId FindColorBuffer(size_t index, u32 clear_layer_count = 0);
 
     /// Find or create an image view for the depth buffer
-    /// Depth target description and address from the registers, none without one
-    [[nodiscard]] std::optional<std::pair<ImageInfo, GPUVAddr>> DepthBufferInfo() const;
+    /// Depth target description and address from the registers; false without one
+    [[nodiscard]] bool DepthBufferInfo(ImageInfo& out_info, GPUVAddr& out_addr) const;
 
     [[nodiscard]] ImageViewId FindDepthBuffer(u32 clear_layer_count = 0);
 

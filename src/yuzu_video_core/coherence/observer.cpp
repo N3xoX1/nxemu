@@ -214,9 +214,14 @@ void Observer::RecordRange(Event event, std::uint64_t device_addr, std::uint64_t
             break;
         case Event::ImageGpuWrite:
             break;
+        case Event::Unmap:
+            // Do not clear physical GPU data while another SMMU alias still maps this page
+            if (!s.aliased.contains(piece.page)) {
+                ClearGpuData(s, piece.page, piece.begin, piece.end);
+            }
+            break;
         case Event::GuestDownload:
         case Event::EngineWrite:
-        case Event::Unmap:
         case Event::DiscardedGpuWrite:
             ClearGpuData(s, piece.page, piece.begin, piece.end);
             break;

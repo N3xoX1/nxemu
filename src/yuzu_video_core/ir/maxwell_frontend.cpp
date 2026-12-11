@@ -68,8 +68,8 @@ struct Stats {
     std::array<Counter, NumBlockKinds> built{};      ///< built on the GPU thread
     std::array<Counter, NumBlockKinds> mismatches{}; ///< verify: decode block != registers
     std::array<Counter, NumBlockKinds> backend_mismatches{}; ///< verify: backend state differs
+    std::uint64_t frame_commands = 0; ///< direct draws in the current frame, all channels
     std::uint64_t window_commands_max = 0;
-    std::vector<DrawCommand> stream; ///< the frame's commands, all channels
 };
 
 DecodeStats& GetDecodeStats() {
@@ -361,6 +361,14 @@ std::array<std::uint8_t, Maxwell::NUM_REGS> MakeRegisterKinds() {
           MAXWELL3D_REG_INDEX(vertex_array_instance_subsequent)}) {
         table[method] |= DrawMethodBit;
     }
+    // Methods that may flush a queued deferred instanced draw (ProcessQueryCondition / Clear)
+    for (const std::size_t method :
+         {MAXWELL3D_REG_INDEX(render_enable.address_high),
+          MAXWELL3D_REG_INDEX(render_enable.address_low),
+          MAXWELL3D_REG_INDEX(render_enable_override), MAXWELL3D_REG_INDEX(render_enable.mode),
+          MAXWELL3D_REG_INDEX(clear_surface)}) {
+        table[method] |= DeferredFlushBit;
+    }
 #undef IR_FIELD
     return table;
 }
@@ -426,8 +434,8 @@ void OnFrame() {
         return;
     }
     Stats& s = GetStats();
-    s.window_commands_max = std::max<std::uint64_t>(s.window_commands_max, s.stream.size());
-    s.stream.clear();
+    s.window_commands_max = std::max<std::uint64_t>(s.window_commands_max, s.frame_commands);
+    s.frame_commands = 0;
     if (++s.frames % REPORT_FRAMES == 0) {
         const std::string text = Report(s);
         LOG_INFO(HW_GPU, "{}", text);
@@ -510,12 +518,29 @@ bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask b
     return true;
 }
 
+void DecodeFrontend::Reset() {
+    targets.id = 0;
+    viewports.id = 0;
+    vertex_buffers.id = 0;
+    programs.id = 0;
+    forced = 0;
+}
+
 BlockIds::BlockIds() {
     static std::atomic<BlockId> instances{0};
-    base = ((instances.fetch_add(1, std::memory_order_relaxed) + 1) & 0x7FFF) << 48;
+    base = (BlockId{1} + (instances.fetch_add(1, std::memory_order_relaxed) % 0x7FFF)) << 48;
 }
 
 MaxwellFrontend::MaxwellFrontend(Tegra::Engines::Maxwell3D& maxwell3d_) : maxwell3d{maxwell3d_} {}
+
+void MaxwellFrontend::Reset() {
+    targets.id = 0;
+    viewports.id = 0;
+    vertex_buffers.id = 0;
+    programs.id = 0;
+    rebuild = AllKinds;
+    draw_ready = false;
+}
 
 void MaxwellFrontend::Apply(const std::uint32_t* words, [[maybe_unused]] std::uint32_t count) {
     Stats& s = GetStats();
@@ -606,7 +631,7 @@ void MaxwellFrontend::OnDirectDraw(bool indexed, std::uint32_t instance_count) {
         programs, [&regs](ProgramsBlock& b) { BuildPrograms(regs, b); });
     command.args = BuildArgs(indexed, instance_count);
 
-    s.stream.push_back(command);
+    ++s.frame_commands;
     last_command = command;
     draw_ready = true;
     s.draws.Add();

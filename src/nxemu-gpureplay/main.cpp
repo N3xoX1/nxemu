@@ -614,7 +614,11 @@ int main(int argc, char** argv) {
     }
     std::filesystem::create_directories(options.out);
 
-    const std::string appDir = Common::FS::GetYuzuPathString(Common::FS::YuzuPath::YuzuDir);
+    // Use an isolated config directory so user settings (resolution scale, accuracy flags, etc.)
+    // never leak into replays or get overwritten by SetupVideoSetting.
+    const std::filesystem::path configDir = options.out / "config";
+    std::filesystem::create_directories(configDir);
+    const std::string appDir = Common::FS::PathToUTF8String(configDir);
     const std::string logFile = Common::FS::PathToUTF8String(options.out / "nxgpureplay_log.txt");
     if (!AppInit(Path(Path::MODULE_DIRECTORY), appDir.c_str(), nullptr, logFile.c_str(), nullptr)) {
         std::fprintf(stderr, "nxgpureplay: application settings failed to initialize\n");
@@ -640,6 +644,8 @@ int main(int argc, char** argv) {
     if (!options.async_gpu) {
         _putenv_s("NXEMU_GPU_SYNC", "1");
     }
+    // Never capture the replay itself if NXEMU_GPU_CAPTURE is set in the environment
+    _putenv_s("NXEMU_GPU_CAPTURE", "");
     ModuleNotification notification;
     ModuleSettings moduleSettings;
     VideoModule videoModule;
@@ -666,7 +672,10 @@ int main(int argc, char** argv) {
     for (const char* setting : {NXVideoSetting::SystemUseAsynchronousShaderBuilding,
                                 NXVideoSetting::GameUseAsynchronousShaderBuilding,
                                 NXVideoSetting::SystemUseDiskPipelineCache,
-                                NXVideoSetting::GameUseDiskPipelineCache}) {
+                                NXVideoSetting::GameUseDiskPipelineCache,
+                                NXVideoSetting::SystemUseVulkanPipelineCache,
+                                NXVideoSetting::GameUseVulkanPipelineCache,
+                                NXVideoSetting::RecordShaderRecipes}) {
         settings.SetBool(setting, false);
     }
     // Wait for GPU results instead of using whatever is ready (conditional rendering, readbacks)
@@ -675,7 +684,9 @@ int main(int argc, char** argv) {
                                 NXVideoSetting::SystemSkipReadbackWait,
                                 NXVideoSetting::GameSkipReadbackWait,
                                 NXVideoSetting::SystemBackgroundGpuReadbacks,
-                                NXVideoSetting::GameBackgroundGpuReadbacks}) {
+                                NXVideoSetting::GameBackgroundGpuReadbacks,
+                                NXVideoSetting::SystemSkipUntrackedStoreReadback,
+                                NXVideoSetting::GameSkipUntrackedStoreReadback}) {
         settings.SetBool(setting, false);
     }
     // Exact readback: without it, query results and buffer downloads reach guest memory when the

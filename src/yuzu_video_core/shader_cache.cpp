@@ -104,6 +104,7 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
 #else
     from_registers(programs);
 #endif
+    stage_engine = maxwell3d;
     stage_region = base_addr;
     stage_rasterize = regs.rasterize_enable != 0;
     for (size_t index = 0; index < NUM_PROGRAMS; ++index) {

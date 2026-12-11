@@ -4600,10 +4600,12 @@ ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
         }
         if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
         {
-            const std::optional<std::pair<ImageInfo, GPUVAddr>> reg = DepthBufferInfo();
-            if (reg.has_value() != info.has_value() ||
-                (reg && (reg->second != surface.address ||
-                         !SameRenderTargetInfo(reg->first, *info))))
+            ImageInfo reg_info;
+            GPUVAddr reg_addr{};
+            const bool has_reg = DepthBufferInfo(reg_info, reg_addr);
+            if (has_reg != info.has_value() ||
+                (has_reg && (reg_addr != surface.address ||
+                             !SameRenderTargetInfo(reg_info, *info))))
             {
                 VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
             }
@@ -4616,27 +4618,28 @@ ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
                                     CanDiscardOnClear(*info, false, 0, clear_layer_count));
     }
 #endif
-    const std::optional<std::pair<ImageInfo, GPUVAddr>> reg = DepthBufferInfo();
-    if (!reg)
+    ImageInfo info;
+    GPUVAddr gpu_addr{};
+    if (!DepthBufferInfo(info, gpu_addr))
     {
         return ImageViewId{};
     }
-    return FindRenderTargetView(reg->first, reg->second,
-                                CanDiscardOnClear(reg->first, false, 0, clear_layer_count));
+    return FindRenderTargetView(info, gpu_addr,
+                                CanDiscardOnClear(info, false, 0, clear_layer_count));
 }
 
 template <class P>
-std::optional<std::pair<ImageInfo, GPUVAddr>> TextureCache<P>::DepthBufferInfo() const
+bool TextureCache<P>::DepthBufferInfo(ImageInfo & out_info, GPUVAddr & out_addr) const
 {
     const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
     if (!regs.zeta_enable)
     {
-        return std::nullopt;
+        return false;
     }
     const GPUVAddr gpu_addr = regs.zeta.Address();
     if (gpu_addr == 0)
     {
-        return std::nullopt;
+        return false;
     }
     Tegra::Texture::MsaaMode depth_samples = regs.anti_alias_samples_mode;
     // TIR is only emulated with single-sample color targets.
@@ -4660,7 +4663,9 @@ std::optional<std::pair<ImageInfo, GPUVAddr>> TextureCache<P>::DepthBufferInfo()
             depth_samples = raster_mode;
         }
     }
-    return std::pair{ImageInfo(regs.zeta, regs.zeta_size, depth_samples), gpu_addr};
+    out_info = ImageInfo(regs.zeta, regs.zeta_size, depth_samples);
+    out_addr = gpu_addr;
+    return true;
 }
 
 template <class P>

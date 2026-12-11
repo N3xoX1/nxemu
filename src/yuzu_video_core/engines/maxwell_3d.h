@@ -3557,11 +3557,7 @@ private:
     /// Decode side: queues the changed IR blocks before a method that may draw
     void EmitIrBlocks();
     /// Decode side: these registers became known again
-    void MarkIrKnown(std::span<const u32> registers) {
-        for (const u32 reg : registers) {
-            ir_dirty |= ir_kinds[reg];
-        }
-    }
+    void MarkIrKnown(std::span<const u32> registers);
 #endif
     Host1x::SyncpointManager* decode_syncpoints{};
     bool current_macro_payload{};

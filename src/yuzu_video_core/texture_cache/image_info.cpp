@@ -262,9 +262,9 @@ ImageInfo::ImageInfo(const VideoCommon::IR::TargetsBlock::Surface& surface, bool
 bool SameRenderTargetInfo(const ImageInfo& lhs, const ImageInfo& rhs) noexcept {
     return lhs.format == rhs.format && lhs.type == rhs.type && lhs.resources == rhs.resources &&
            lhs.size.width == rhs.size.width && lhs.size.height == rhs.size.height &&
-           lhs.size.depth == rhs.size.depth && lhs.block.width == rhs.block.width &&
-           lhs.block.height == rhs.block.height && lhs.block.depth == rhs.block.depth &&
-           lhs.layer_stride == rhs.layer_stride &&
+           lhs.size.depth == rhs.size.depth && lhs.pitch == rhs.pitch &&
+           lhs.block.width == rhs.block.width && lhs.block.height == rhs.block.height &&
+           lhs.block.depth == rhs.block.depth && lhs.layer_stride == rhs.layer_stride &&
            lhs.maybe_unaligned_layer_stride == rhs.maybe_unaligned_layer_stride &&
            lhs.num_samples == rhs.num_samples && lhs.rescaleable == rhs.rescaleable &&
            lhs.downscaleable == rhs.downscaleable && lhs.forced_flushed == rhs.forced_flushed &&

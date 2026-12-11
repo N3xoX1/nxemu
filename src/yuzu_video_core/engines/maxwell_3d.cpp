@@ -725,11 +725,24 @@ void Maxwell3D::CallMethod(u32 method, u32 method_argument, bool is_last_call)
         ir_dirty |= kinds & VideoCommon::IR::AllKinds;
         if ((kinds & VideoCommon::IR::DrawMethodBit) != 0)
         {
-            if (ir_dirty != 0)
+            if ((ir_dirty & VideoCommon::IR::AllKinds) != 0)
             {
                 EmitIrBlocks();
             }
             ir_draw_queued = true;
+        }
+        else if ((kinds & VideoCommon::IR::DeferredFlushBit) != 0 && ir_draw_queued)
+        {
+            if ((ir_dirty & VideoCommon::IR::AllKinds) != 0)
+            {
+                EmitIrBlocks();
+            }
+            if (method == MAXWELL3D_REG_INDEX(render_enable_override) ||
+                method == MAXWELL3D_REG_INDEX(render_enable.mode))
+            {
+                // ProcessQueryCondition unconditionally flushes DrawDeferred()
+                ir_draw_queued = false;
+            }
         }
     }
 #endif
@@ -933,9 +946,10 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<u32> & pa
     call.dirty = current_macro_dirty;
     call.recheck = current_macro_payload && IsThreaded();
 #ifdef NXEMU_GPU_IR
-    if (ir_dirty != 0 && program->Draws()) [[unlikely]]
+    if ((ir_dirty & VideoCommon::IR::AllKinds) != 0 && (program->Draws() || ir_draw_queued)) [[unlikely]]
     {
-        // HLE macros draw with the registers queued before them
+        // HLE macros draw with the registers queued before them, and clears (HLE_MultiLayerClear)
+        // can flush a queued deferred draw via ShouldExecuteClear -> DrawDeferred
         EmitIrBlocks();
     }
 #endif
@@ -1020,6 +1034,14 @@ void Maxwell3D::EmitIrBlocks()
     ir_decode->Emit(*this, static_cast<VideoCommon::IR::KindMask>(dirty & ~unknown),
                     static_cast<VideoCommon::IR::KindMask>(dirty & unknown), stream);
 }
+
+void Maxwell3D::MarkIrKnown(std::span<const u32> registers)
+{
+    for (const u32 reg : registers)
+    {
+        ir_dirty |= ir_kinds[reg] & VideoCommon::IR::AllKinds;
+    }
+}
 #endif
 
 void Maxwell3D::FrontEffectsKnown(CachedMacro * program, const std::vector<u32> & parameters,
@@ -1050,7 +1072,7 @@ void Maxwell3D::FrontEffectsKnown(CachedMacro * program, const std::vector<u32> 
         if (front_regs.reg_array[stale_regs[i]] != before[i])
         {
 #ifdef NXEMU_GPU_IR
-            ir_dirty |= ir_kinds[stale_regs[i]];
+            ir_dirty |= ir_kinds[stale_regs[i]] & VideoCommon::IR::AllKinds;
 #endif
             --stale_count;
             stale_regs[i] = stale_regs[stale_count];
@@ -1478,7 +1500,7 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
             call.program->Execute(call.params, call.method);
             back_hle = nullptr;
 #ifdef NXEMU_GPU_IR
-            if (kind != GEN_NONE)
+            if (call.program->ModifiesIrDrawState())
             {
                 // Some write registers directly: the IR builds the blocks again from them
                 if (VideoCommon::IR::MaxwellFrontend * const ir = draw_manager->IrFrontend())

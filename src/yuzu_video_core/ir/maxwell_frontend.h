@@ -72,8 +72,12 @@ void OnFrame();
 /// Bit of RegisterKinds() set on the methods that may draw
 constexpr std::uint8_t DrawMethodBit = 0x80;
 
-/// Per Maxwell3D register: the KindMask of the blocks that read it, and DrawMethodBit. All zero
-/// when the IR is off, so the decode side marks nothing.
+/// Bit of RegisterKinds() set on methods that may flush a queued deferred instanced draw
+/// (ProcessQueryCondition / ShouldExecuteClear -> DrawDeferred)
+constexpr std::uint8_t DeferredFlushBit = 0x40;
+
+/// Per Maxwell3D register: the KindMask of the blocks that read it, plus DrawMethodBit /
+/// DeferredFlushBit. All zero when the IR is off, so the decode side marks nothing.
 const std::uint8_t* RegisterKinds();
 
 /// Kind of the Maxwell3D method stream entry that carries blocks
@@ -94,6 +98,9 @@ public:
     /// stream unchanged, when there is nothing to send.
     bool Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask build, KindMask unknown,
               std::vector<std::uint32_t>& stream);
+
+    /// Drops cached block state so the next Emit sends fresh blocks (e.g. capture restore)
+    void Reset();
 
 private:
     template <BlockKind kind, typename Block, typename Build>
@@ -118,6 +125,9 @@ public:
 
     /// A StreamKindBlocks entry from the decode side
     void Apply(const std::uint32_t* words, std::uint32_t count);
+
+    /// Drops cached block state and forces rebuild from registers (e.g. capture restore)
+    void Reset();
 
     /// An HLE macro on this side wrote registers of these kinds
     void MarkWritten(KindMask kinds) {

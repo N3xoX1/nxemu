@@ -348,6 +348,11 @@ public:
         return false;
     }
 
+    bool ModifiesIrDrawState() const override {
+        // Only touches vertex_id_base and const buffer upload registers in fallback
+        return false;
+    }
+
     void FrontEffects(const std::vector<u32>& parameters, bool) override {
         // Only the fallback leaves registers changed. A safe topology can still fall back when
         // the indirect draw fails, see FrontEffectRegisters.

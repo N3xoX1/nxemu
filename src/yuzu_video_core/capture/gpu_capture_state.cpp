@@ -164,8 +164,11 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     // Both IR sides start again from the restored registers
     m3d.ir_dirty = VideoCommon::IR::AllKinds;
     m3d.ir_draw_queued = false;
+    if (m3d.ir_decode) {
+        m3d.ir_decode->Reset();
+    }
     if (VideoCommon::IR::MaxwellFrontend* const ir = m3d.draw_manager->IrFrontend()) {
-        ir->MarkWritten(VideoCommon::IR::AllKinds);
+        ir->Reset();
     }
 #endif
     for (size_t stage = 0; stage < m3d.front_uniforms.size(); ++stage) {

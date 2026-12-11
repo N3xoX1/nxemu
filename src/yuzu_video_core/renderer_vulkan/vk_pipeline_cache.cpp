@@ -1087,8 +1087,10 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(bool is_indirect) {
 bool PipelineCache::CanReuseLastLookup(
     Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) const {
     const Tegra::Engines::Maxwell3D::DirtyState& dirty = maxwell3d->dirty;
+    // program_region and rasterize_enable are pipeline_key_registers, and fast_lookup_engine
+    // detects channel switches, so StagesMatchRegisters() is redundant on this hot path.
     return !dirty.pipeline_key_changed && !dirty.flags[VideoCommon::Dirty::Shaders] &&
-           !shader_infos_stale.load(std::memory_order_relaxed) && StagesMatchRegisters() &&
+           !shader_infos_stale.load(std::memory_order_relaxed) &&
            fast_lookup_pipeline != nullptr && fast_lookup_pipeline == current_pipeline &&
            fast_lookup_engine == maxwell3d && fast_lookup_topology == topology &&
            fast_lookup_hint == maxwell3d->engine_state &&
