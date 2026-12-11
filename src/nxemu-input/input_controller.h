@@ -13,7 +13,7 @@
 #include "motion_input.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "input_common/input.h"
+#include "input.h"
 #include "yuzu_common/param_package.h"
 #include "switch_hid_types.h"
 #include <nxemu-module-spec/input.h>
@@ -102,7 +102,7 @@ private:
 
     struct ControllerStatus
     {
-        // Data from input_common
+        // Data from the host input devices
         std::array<Common::Input::ButtonStatus, (size_t)NativeButtonValues::NumButtons> button_values{};
         SticksValues stick_values{};
         std::array<ControllerMotionInfo, (size_t)NativeMotionValues::NumMotions> motion_values{};

@@ -5,7 +5,7 @@
 
 #include <nxemu-module-spec/input.h>
 #include "yuzu_common/common_types.h"
-#include "input_common/input.h"
+#include "input.h"
 
 namespace InputModule {
 

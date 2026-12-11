@@ -25,78 +25,77 @@ set(NXEMU_INPUT_SOURCES
     switch_hid_types.h
 )
 
-# Host input drivers, taken from yuzu's input_common
-set(INPUT_COMMON_SOURCES
-    input_common/drivers/keyboard.cpp
-    input_common/drivers/keyboard.h
-    input_common/drivers/mouse.cpp
-    input_common/drivers/mouse.h
-    input_common/drivers/touch_screen.cpp
-    input_common/drivers/touch_screen.h
-    input_common/drivers/virtual_amiibo.cpp
-    input_common/drivers/virtual_amiibo.h
-    input_common/drivers/virtual_gamepad.cpp
-    input_common/drivers/virtual_gamepad.h
-    input_common/helpers/stick_from_buttons.cpp
-    input_common/helpers/stick_from_buttons.h
-    input_common/input.h
-    input_common/input_engine.cpp
-    input_common/input_engine.h
-    input_common/input_mapping.cpp
-    input_common/input_mapping.h
-    input_common/input_poller.cpp
-    input_common/input_poller.h
+set(STRICT_CONVERSION_SOURCES
+    drivers/keyboard.cpp
+    drivers/keyboard.h
+    drivers/mouse.cpp
+    drivers/mouse.h
+    drivers/touch_screen.cpp
+    drivers/touch_screen.h
+    drivers/virtual_amiibo.cpp
+    drivers/virtual_amiibo.h
+    drivers/virtual_gamepad.cpp
+    drivers/virtual_gamepad.h
+    stick_from_buttons.cpp
+    stick_from_buttons.h
+    input.h
+    input_engine.cpp
+    input_engine.h
+    input_mapping.cpp
+    input_mapping.h
+    input_poller.cpp
+    input_poller.h
 )
 
 if(ENABLE_SDL)
-    list(APPEND INPUT_COMMON_SOURCES
-        input_common/drivers/joycon.cpp
-        input_common/drivers/joycon.h
-        input_common/drivers/sdl_driver.cpp
-        input_common/drivers/sdl_driver.h
-        input_common/helpers/joycon_driver.cpp
-        input_common/helpers/joycon_driver.h
-        input_common/helpers/joycon_protocol/calibration.cpp
-        input_common/helpers/joycon_protocol/calibration.h
-        input_common/helpers/joycon_protocol/common_protocol.cpp
-        input_common/helpers/joycon_protocol/common_protocol.h
-        input_common/helpers/joycon_protocol/generic_functions.cpp
-        input_common/helpers/joycon_protocol/generic_functions.h
-        input_common/helpers/joycon_protocol/irs.cpp
-        input_common/helpers/joycon_protocol/irs.h
-        input_common/helpers/joycon_protocol/joycon_types.h
-        input_common/helpers/joycon_protocol/nfc.cpp
-        input_common/helpers/joycon_protocol/nfc.h
-        input_common/helpers/joycon_protocol/poller.cpp
-        input_common/helpers/joycon_protocol/poller.h
-        input_common/helpers/joycon_protocol/ringcon.cpp
-        input_common/helpers/joycon_protocol/ringcon.h
-        input_common/helpers/joycon_protocol/rumble.cpp
-        input_common/helpers/joycon_protocol/rumble.h
+    list(APPEND STRICT_CONVERSION_SOURCES
+        joycon/joycon.cpp
+        joycon/joycon.h
+        drivers/sdl_driver.cpp
+        drivers/sdl_driver.h
+        joycon/joycon_driver.cpp
+        joycon/joycon_driver.h
+        joycon/calibration.cpp
+        joycon/calibration.h
+        joycon/common_protocol.cpp
+        joycon/common_protocol.h
+        joycon/generic_functions.cpp
+        joycon/generic_functions.h
+        joycon/irs.cpp
+        joycon/irs.h
+        joycon/joycon_types.h
+        joycon/nfc.cpp
+        joycon/nfc.h
+        joycon/poller.cpp
+        joycon/poller.h
+        joycon/ringcon.cpp
+        joycon/ringcon.h
+        joycon/rumble.cpp
+        joycon/rumble.h
     )
 endif()
 
 if(ENABLE_LIBUSB)
-    list(APPEND INPUT_COMMON_SOURCES
-        input_common/drivers/gc_adapter.cpp
-        input_common/drivers/gc_adapter.h
+    list(APPEND STRICT_CONVERSION_SOURCES
+        drivers/gc_adapter.cpp
+        drivers/gc_adapter.h
     )
 endif()
 
 if(ANDROID)
-    list(APPEND INPUT_COMMON_SOURCES
-        input_common/drivers/android.cpp
-        input_common/drivers/android.h
+    list(APPEND STRICT_CONVERSION_SOURCES
+        drivers/android.cpp
+        drivers/android.h
     )
 endif()
 
-add_library(nxemu-input SHARED ${NXEMU_INPUT_SOURCES} ${INPUT_COMMON_SOURCES})
+add_library(nxemu-input SHARED ${NXEMU_INPUT_SOURCES} ${STRICT_CONVERSION_SOURCES})
 
-# The drivers keep treating lossy conversions as errors, as they did in input_common
+# Only these sources are known to be free of lossy conversions
 if(MSVC)
-    set_source_files_properties(${INPUT_COMMON_SOURCES} PROPERTIES COMPILE_OPTIONS "/we4242;/we4254;/we4800")
+    set_source_files_properties(${STRICT_CONVERSION_SOURCES} PROPERTIES COMPILE_OPTIONS "/we4242;/we4254;/we4800")
 else()
-    set_source_files_properties(${INPUT_COMMON_SOURCES} PROPERTIES COMPILE_OPTIONS "-Werror=conversion")
+    set_source_files_properties(${STRICT_CONVERSION_SOURCES} PROPERTIES COMPILE_OPTIONS "-Werror=conversion")
 endif()
 
 target_include_directories(nxemu-input PRIVATE

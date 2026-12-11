@@ -1,25 +1,25 @@
 #include "input_manager.h"
-#include "input_common/drivers/keyboard.h"
-#include "input_common/drivers/mouse.h"
-#include "input_common/drivers/touch_screen.h"
-#include "input_common/drivers/virtual_amiibo.h"
-#include "input_common/drivers/virtual_gamepad.h"
-#include "input_common/helpers/stick_from_buttons.h"
-#include "input_common/input_engine.h"
-#include "input_common/input_poller.h"
+#include "drivers/keyboard.h"
+#include "drivers/mouse.h"
+#include "drivers/touch_screen.h"
+#include "drivers/virtual_amiibo.h"
+#include "drivers/virtual_gamepad.h"
+#include "stick_from_buttons.h"
+#include "input_engine.h"
+#include "input_poller.h"
 #include <cstring>
 #include <unordered_map>
 #include <vector>
 
 #ifdef HAVE_LIBUSB
-#include "input_common/drivers/gc_adapter.h"
+#include "drivers/gc_adapter.h"
 #endif
 #ifdef HAVE_SDL
-#include "input_common/drivers/joycon.h"
-#include "input_common/drivers/sdl_driver.h"
+#include "joycon/joycon.h"
+#include "drivers/sdl_driver.h"
 #endif
 #ifdef ANDROID
-#include "input_common/drivers/android.h"
+#include "drivers/android.h"
 #endif
 
 // Sticks made from keys ease toward their target, so they need a callback every PumpEvents, not only on key changes
