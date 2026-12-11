@@ -5,6 +5,7 @@
 
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/threadsafe_queue.h"
+#include <nxemu-module-spec/input.h>
 
 namespace InputCommon {
 class InputEngine;

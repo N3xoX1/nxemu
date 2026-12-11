@@ -529,20 +529,4 @@ ButtonNames GCAdapter::GetUIName(const IParamPackage & params) const {
     return ButtonNames::Invalid;
 }
 
-bool GCAdapter::IsStickInverted(const IParamPackage & params) {
-    if (!params.Has("port")) {
-        return false;
-    }
-
-    const auto x_axis = static_cast<PadAxes>(params.GetInt("axis_x", 0));
-    const auto y_axis = static_cast<PadAxes>(params.GetInt("axis_y", 0));
-    if (x_axis != PadAxes::StickY && x_axis != PadAxes::SubstickY) {
-        return false;
-    }
-    if (y_axis != PadAxes::StickX && y_axis != PadAxes::SubstickX) {
-        return false;
-    }
-    return true;
-}
-
 } // namespace InputCommon

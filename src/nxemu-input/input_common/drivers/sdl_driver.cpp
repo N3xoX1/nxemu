@@ -1339,43 +1339,4 @@ u8 SDLDriver::GetHatButtonId(const std::string & direction_name) const
     return direction;
 }
 
-bool SDLDriver::IsStickInverted(const IParamPackage & params)
-{
-    if (!params.Has("guid") || !params.Has("port"))
-    {
-        return false;
-    }
-    const auto joystick = GetSDLJoystickByGUID(params.GetString("guid", ""), params.GetInt("port", 0));
-    if (joystick == nullptr)
-    {
-        return false;
-    }
-    auto * controller = joystick->GetSDLGameController();
-    if (controller == nullptr)
-    {
-        return false;
-    }
-
-    const auto & axis_x = params.GetInt("axis_x", 0);
-    const auto & axis_y = params.GetInt("axis_y", 0);
-    const auto binding_left_x =
-        GetBindForAxis(controller, SDL_GAMEPAD_AXIS_LEFTX);
-    const auto binding_right_x =
-        GetBindForAxis(controller, SDL_GAMEPAD_AXIS_RIGHTX);
-    const auto binding_left_y =
-        GetBindForAxis(controller, SDL_GAMEPAD_AXIS_LEFTY);
-    const auto binding_right_y =
-        GetBindForAxis(controller, SDL_GAMEPAD_AXIS_RIGHTY);
-
-    if (axis_x != binding_left_y.input.axis.axis && axis_x != binding_right_y.input.axis.axis)
-    {
-        return false;
-    }
-    if (axis_y != binding_left_x.input.axis.axis && axis_y != binding_right_x.input.axis.axis)
-    {
-        return false;
-    }
-    return true;
-}
-
 } // namespace InputCommon

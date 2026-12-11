@@ -237,11 +237,5 @@
     <ClInclude Include="input_common\input_poller.h">
       <Filter>Header Files\input_common</Filter>
     </ClInclude>
-    <ClCompile Include="input_common\main.cpp">
-      <Filter>Source Files\input_common</Filter>
-    </ClCompile>
-    <ClInclude Include="input_common\main.h">
-      <Filter>Header Files\input_common</Filter>
-    </ClInclude>
   </ItemGroup>
 </Project>
