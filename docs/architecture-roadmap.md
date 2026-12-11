@@ -1,6 +1,6 @@
 # NXEmu architecture roadmap
 
-Status: design draft, 2026-12-10. Companion of
+Status: design draft, 2026-12-11 (revised after outside review 2). Companion of
 `docs/gpu-ir-coherence-contract.md`, which defines the GPU IR and the memory
 contract that most tracks below depend on.
 
@@ -71,12 +71,18 @@ Three conclusions follow; the third updates the second:
    0-2, each run 28–49 % and wait 50–68 % on each other, and almost never
    wait for a core (1–3 % ready). The frame is a chain of job handoffs
    (26–58 wakeups per thread per frame), so any guest code speedup on any
-   of them shortens it. GPU tracks keep their value for robustness,
-   Switch 2 and GPU-heavy games, and the GPU thread (80 % busy) becomes the
-   wall again as soon as the CPU side is faster. Raw guest code execution
-   cannot beat a native recomp; NXEmu can beat it on the whole game by
-   removing work a recomp still does (library code, sync and kernel
-   overhead) and by using each host's strengths (T11 to T13).
+   of them shortens it. **Asymmetry:** this ~0.94 elasticity holds downward
+   and only up to ~15 % FPS on the test machine (frame 4.5 ms at 220 FPS
+   against 3.9 ms of host GPU time); beyond that, **host GPU time (3.9 ms,
+   ~256 FPS)** and then the GPU thread (80 % busy, ~3.6 ms) become the hard
+   ceiling. Beating a native recomp therefore requires three simultaneous
+   levers: function-level AOT CPU code + library HLE (T7/T12), parallel GPU
+   recording + bindless descriptors (T2/T6a) once CPU speeds up, and cutting
+   host GPU time via shader codegen and render-graph pass/barrier merging
+   (T15). Raw guest code execution alone cannot beat a native recomp; NXEmu
+   can beat it on the whole game by removing work a recomp still does
+   (library code, sync, decompression, upscaling and kernel overhead) and by
+   using each host's strengths (T11 to T16).
 
 ## 3. Tracks
 
@@ -101,16 +107,26 @@ marked **core** are on the critical path to beating recomps.
     paid back by removing the register path of the moved state once the IR
     is the default.
 - Neutrality rule: blocks carry IR concepts, not Maxwell encodings. Known
-  leaks to fix when NVN (T3) or Metal consume them: raw `MsaaMode` sample
-  modes, shader identity as program region plus GPU address (should be a
-  frontend handle or hash), GPU virtual addresses instead of the physical
-  ranges contract 5.1 asks for (needed before ids become cache keys), and
-  the vertex attribute state still split between the pipeline key and the
-  vertex buffers block.
+  leaks to fix before NVN (T3), Metal or T2 consume them:
+  - raw `MsaaMode` sample modes and Tegra GOB `SurfaceLayout` / unused
+    `volume` / `base_layer` in `TargetsBlock`;
+  - Maxwell `scale`/`translate`/bypass (`transform_enabled`) and `clip_*`
+    conventions in `ViewportsBlock` (frontend should lower to normalized
+    viewports/scissors);
+  - shader identity as program region plus GPU address (should be a
+    frontend handle or hash);
+  - GPU virtual addresses instead of the physical ranges contract 5.1 asks
+    for (needed before ids become cache keys);
+  - vertex attribute state still split between the pipeline key and the
+    vertex buffers block;
+  - backend consumers still gated on `maxwell3d->dirty` flags instead of
+    IR block/slot change masks;
+  - `DrawBlocks` pointing into mutable `MaxwellFrontend` slots instead of
+    an immutable per-batch/frame arena (required for T2 workers).
 - Risk: the cost of building the IR on the decode thread.
 - First deliverable: direct draws on the IR, with an A/B setting.
 
-### T2. Parallel command recording (core, largest lever)
+### T2. Parallel command recording (core, unlocks GPU-thread wall)
 
 The IR's immutable state blocks and declared memory accesses allow commands
 to be recorded on several threads at once.
@@ -132,25 +148,27 @@ to be recorded on several threads at once.
 - The handoff happens once per batch (hundreds per frame), not once per
   draw (about 7,600 per frame in TOTK). That avoids the cost that sank G1
   and G2.
-- Gain: past the single GPU thread wall that bounds every path today. This
-  is the change that can move TOTK well past the current ceiling.
+- Gain: removes the single GPU thread wall. On desktop TOTK at ~220 FPS the
+  GPU thread currently idles ~1 ms per frame (CPU-bound, T7.0), so T2 yields
+  ~0 % until CPU speeds up, and is then capped at ~15 % by host GPU time
+  (3.9 ms) until T15 lowers it. Its largest upside is on Android/slower
+  CPUs, GPU-thread-bound games, Switch 2 (higher draw counts), and once
+  T7.2 removes the CPU bottleneck.
 - Risk: frames with few huge passes (one worker does all the work). Mitigate
   by splitting a pass into several secondaries.
-- Ceiling: once the GPU thread wall is gone, the next limits are host GPU
-  time (about 3.9 ms a TOTK frame on the test machine) and the guest CPU
-  (T7). The gain is expected, not measured: the T2 prototype must show it
-  before anything else depends on it.
+- Ceiling: host GPU time (about 3.9 ms a TOTK frame on the test machine,
+  addressed by T15) and guest CPU (T7). The gain is expected, not measured:
+  the T2 prototype must show it before anything else depends on it.
 - **Before the prototype:** an Amdahl measure of what share of GPU thread
   time workers can take. Binding resolution (~440 ns per draw) is most of
   it; if it stays on the ordering thread the parallel part is close to the
   8 ns already on the worker. The design must resolve descriptors and
-  bindings on the workers per batch (with T6's descriptor model).
-- Host GPU time (~3.9 ms per frame against ~4.5 ms at 220 FPS) caps the
-  TOTK upside of T2 at ~15 % on the test machine; its value is larger on
-  GPU-thread-bound games and slower CPUs (Android).
-- Prerequisite: all draw state of direct draws in IR blocks (workers cannot
-  read mutable Maxwell registers), and coherency decisions that no longer
-  happen inside the draw (the contract, step 5).
+  bindings on the workers per batch, so **T6a (host descriptor model)** is a
+  direct prerequisite of T2 (moved into phase E, not phase H).
+- Prerequisite: all draw state of direct draws in immutable arena-backed IR
+  blocks (workers cannot read mutable Maxwell registers or in-place frontend
+  slots), coherency decisions outside the draw (contract step 5), T10
+  Resource Lifetime Manager, and T6a descriptor model.
 
 ### T3. NVN HLE on the IR (core)
 
@@ -174,8 +192,21 @@ frontend produces IR like the hardware frontends do:
 - Hybrid mode (contract 6.3): unimplemented functions fall back to the
   hardware path at submission boundaries. A game can start with partial NVN
   coverage.
+- Scope rule (maintainability across Switch 1 & 2): TOTK alone uses 533 NVN1
+  entry points, and Switch 2 introduces NVN2 with a new ABI. Do not build
+  two 600-function HLE layers. Target only the **hot path** (immutable state
+  objects + `NVNcommandBuffer` recording of draws, binds, copies and
+  barriers → IR) inside one ABI-parameterized layer for NVN1/NVN2, letting
+  cold setup and exotic calls fall back via hybrid mode.
+- Compatibility pillars:
+  - **Versioned NVN ABI table** (SDK version / NVN1 / NVN2 → entry points
+    and struct offsets) instead of per-game hacks;
+  - **Differential validation (`NVN HLE` vs hardware path)** comparing both
+    emitted IR blocks and rendered frames on the same capture/scene;
+  - **Automatic hybrid fallback detector** at submission boundaries whenever
+    a game mutates command buffers in memory or invokes an uncovered call.
 - Risk:
-  - NVN coverage per game (533 entry points in TOTK);
+  - NVN coverage per game (533 entry points in TOTK) and NVN2 ABI divergence;
   - games that bypass NVN, which the hybrid mode covers.
 
 Plan:
@@ -216,17 +247,20 @@ Plan:
 - Risk: the size of the change, done one format class at a time behind the
   corpus.
 
-### T6. Shaders and pipelines ahead of time
+### T6. Host descriptor model (T6a) & AOT shaders/pipelines (T6b)
 
-- Shader packs (NXShader, static harvest) give recomp-like zero stutter for
-  Nintendo games.
-- NVN programs are known when the game creates them, so with T3, compile at
-  load, as a recomp does.
-- Host descriptor model: descriptor buffers, or bindless where supported. It
-  cuts descriptor writes, which took 12–18 % of track B's replay and about
-  10 % of NXEmu draw cost.
-- Risk: driver support (descriptor buffers on Android and Metal), so a
-  fallback path is needed.
+Split into two independent parts because T2 depends on T6a:
+
+- **T6a. Host descriptor model (prerequisite of T2, phase E):** descriptor
+  buffers / bindless on Vulkan and argument buffers on Metal. Cuts
+  descriptor writes (12–18 % of track B's replay, ~10 % of NXEmu draw cost)
+  and allows T2 workers to resolve bindings without global descriptor-pool
+  locks. Fallback path kept for Android drivers without descriptor buffers.
+- **T6b. Shaders and pipelines ahead of time (independent):**
+  - Shader packs (NXShader, static harvest) give recomp-like zero stutter
+    for Nintendo games.
+  - NVN programs are known when the game creates them, so with T3, compile
+    at load, as a recomp does.
 
 ### T7. CPU: emulator-built recompilation
 
@@ -262,29 +296,70 @@ no tier that can spend real optimization time.
     time. It stays for Switch 2 and the global lock design.
   - Handoff latency (~26–58 wakeups per thread per frame) is where T11
     work would act; its ceiling was measured at ~2 %.
-- **T7.1 Persistent code cache.** Translated A64 code is saved per
-  game build with its relocations (block links, dispatch, callbacks, constant
-  pool) and reloaded at boot. Each entry is keyed by the hash of the guest
-  code pages it was built from and dropped when they differ. Removes JIT
-  warm-up stutter and the cost of cache clears; gives a stable code format
-  that later tiers can replace.
-- **T7.2 Background optimizing tier.** Hot code from the cache is recompiled
-  off the core threads or between sessions with a heavier optimizer
-  (whole-function register allocation, flag elimination, memory operation
-  fusion, better ALU and FP selection) and installed atomically through the
-  T7.1 format. The block JIT stays the fallback for unseen and
-  self-modifying code.
-- **T7.3 Ahead-of-time translation.** Profiled hot code from earlier runs
-  is translated and optimized before boot: a recomp built by the emulator.
-- Switch 2 uses the same A64 ISA: every tier carries over. ARM64 hosts run
-  guest code natively (NCE) and use T7.1 only for code NCE cannot run.
-- Risk: invalidation correctness. Needs code page tracking, the build hash
-  key, and the differential fuzzer (`jit_fuzz`) on cached and optimized
-  code. T7.1 also needs: position-independent code or relocations for every
-  host absolute address (fastmem base, callbacks, ASLR), a key that includes
-  the emulator build and JIT options, a boot cost for hashing code pages
-  that stays below the translation it saves, and integrity checks before
-  executable code is loaded from disk.
+- **T7.1 Persistent code cache.** Translated A64 code is saved per game
+  build with its relocations (block links, dispatch, callbacks, constant
+  pool) and **fastmem fault-table metadata** (host RIP → fallback stub for
+  SEH/VEH GPU page-watch traps, required so cached loads/stores never crash
+  on protected pages). Keyed by `(NSO build_id, module_offset)` (safe across
+  ASLR and dynamic NROs), emulator build, `JitState` ABI hash, JIT options
+  and host CPU ISA flags (AVX2/BMI2/AVX-512), validated by hashing `.text`
+  once per NSO load (XXH3). Removes JIT warm-up stutter and cache-clear
+  drops, and gives a stable native module format that later tiers install
+  into atomically.
+- **T7.2 Background function-level AOT tier (Cranelift — fast SSA backend).** Because a region
+  JIT with Dynarmic's codegen was neutral and 33 % of CPU time is guest
+  memory plus call/dispatch overhead, T7.2 does **not** extend Dynarmic's
+  block IR: Dynarmic stays Tier 0 (instant boot, cold code, SMC), while
+  background workers compile hot functions (~10 % of functions ≈ 85–90 % of
+  CPU time, ~1–2 s on 8–16 cores) using a fast function-level compiler
+  (Cranelift) with:
+  - native `CALL`/`RET` exploiting the host CPU Return Stack Buffer (RSB)
+    for direct calls, and inline caches for `BLR`/jump tables;
+  - guest stack-frame promotion (SROA): `SP`-relative locals become host
+    SSA registers (cuts the 33 % guest memory cost and avoids page-watch
+    traps on locals);
+  - inlined T12 HLE intrinsics (`memcpy`, `memset`, math, sync wrappers)
+    with zero call overhead.
+  Installed atomically through the T7.1 format so gameplay starts at 0 s
+  wait and reaches recomp-class speed within seconds, then loads in tens of
+  ms on subsequent boots.
+  The figures above (function share, compile time) are estimates to
+  measure in C2.0, not results. Correctness guards each optimization needs:
+  - native `RET` checks the guest return address against the pushed one
+    and falls back to dispatch when they differ (guest code rewrites `LR`
+    or the stack: `longjmp`, fibers in `nn::os`, unwinding);
+  - stack promotion only for locals whose address never escapes (passed
+    to a callee, stored to memory, shared with another thread); others stay
+    in guest memory;
+  - inlined HLE intrinsics keep the guest-visible memory effects and
+    faults of the code they replace.
+  **C2.0 spike before C2.2:** Cranelift is a code generator only: it
+  takes its own IR (CLIF) and emits host code, it does not read guest A64
+  code. NXEmu has to write the lifter that turns guest A64 functions into
+  CLIF, either directly or by translating the Dynarmic IR that Dynarmic's
+  A64 frontend already produces (blocks stitched into one function). Only
+  the x86-64 output is needed: ARM64 hosts (Android, Apple Silicon) run
+  guest code through NCE. The spike lifts a few hot TOTK functions and
+  measures compile time and speed against Dynarmic, plus the toolchain
+  cost (Rust/cargo inside MSBuild and CMake, for Windows and Linux x86-64).
+  The other candidate is an own SSA backend fed by the same Dynarmic IR. The
+  measure picks one; the T7.1 format stays neutral (code blob + relocations
+  + fault table + code generator id) so either fits.
+  Ceiling on TOTK desktop: ~15 % FPS until T15 lowers host GPU time;
+  larger on slower CPUs (Android, Steam Deck) and CPU-bound games.
+- **T7.3 Heavy optimizing / pre-compile tier (optional LLVM `-O2`).**
+  Recompiles only the hottest 1–5 % of profiled functions in the background
+  or between sessions (or full NSO on user-triggered pre-compile, like
+  shader warmup) to close the final 5–10 % gap against a C++ recomp.
+- Switch 2 uses A64 (Cortex-A78C, ARMv8.2-A+): every tier carries over once
+  LSE atomics, FP16 and DotProd are supported (T16). ARM64 hosts run guest
+  code natively (NCE) and use T7.1/T12 patching for hot SDK calls and code
+  NCE cannot run.
+- Risk: invalidation correctness (NRO unload, rare RWX/JIT guest pages),
+  fastmem fault-table accuracy, and integrity checks (checksum of each
+  entry; an HMAC adds nothing without a secret the local user cannot read)
+  before loading executable code from disk. Tested with the differential fuzzer
+  (`jit_fuzz`) on cached and AOT code.
 
 ### T14. Emulated kernel scheduler for N cores
 
@@ -350,23 +425,33 @@ priority. The main CPU lever is the speed of guest code itself (T7).
   - fewer waits (the decode thread blocked 13 % on `buffer_cache.mutex`);
   - fewer deadlock classes.
 
-### T9. Maintainability
+### T9. Maintainability & build-enforced architecture
 
 - `RasterizerInterface` (72 virtual functions) shrinks to the contract's
   questions (contract 5.6) plus the IR interface.
 - The 3,000-line template headers (buffer and texture caches) are split
-  into compiled units. This gives:
-  - faster builds;
-  - no stale-template traps in incremental builds;
-  - smaller binaries.
-- Module boundaries follow the layers: frontends, IR, core, backends.
+  into compiled units (faster builds, no stale-template traps, smaller
+  binaries).
+- **Build-enforced module boundaries:** split `yuzu_video_core` into
+  separate targets (`gpu-ir`, `gpu-coherence`, `gpu-frontend-maxwell`,
+  `gpu-frontend-ampere`, `gpu-frontend-nvn`, `gpu-backend-vulkan`,
+  `gpu-backend-metal`) where CMake/MSBuild **forbids** backends and
+  `gpu-coherence` from including `maxwell_3d.h`.
+- **Release build pipeline:** automate PGO + LTO (already measured +10 % on
+  TOTK: 207 → 227 FPS).
 
-### T10. Resource Lifetime Manager (core, before T2)
+### T10. Resource Lifetime & Memory Budget Manager (core, before T2)
 
 - Content: one owner for the destruction of every host resource (buffers,
   images, views, samplers, descriptor sets, staging memory). A resource is
   freed or reused only after every command that references it has completed:
   invariant I4 of the contract. Ids and generations of IR blocks are the keys.
+- **Global RAM/VRAM Memory Budget Manager (built on T10):** replaces ad-hoc
+  per-cache GC with LRU eviction of cold textures/buffers (transparently
+  re-uploaded from guest RAM on reuse), strict RAM caps on resident
+  JIT/AOT code (reloaded on demand from T7.1), and removal of shadow copies
+  once T4 zero-copy lands. Essential for Android (8–12 GB shared), Apple
+  Silicon unified memory, and Switch 2 (12 GB guest RAM).
 - Why a track of its own: today each cache frees on its own rules (ticks,
   frame counts, garbage collection passes). With one recording thread that
   holds; with T2's workers recording in parallel, a resource can be
@@ -375,44 +460,128 @@ priority. The main CPU lever is the speed of guest code itself (T7).
   for T2, and later for T4 and T5.
 - Gain: no use-after-free class of crashes (the shader UAF fixed in
   19cb98ef23 was one), memory freed as soon as it is safe instead of after
-  fixed delays.
+  fixed delays, predictable memory ceiling.
 - Risk: the cost of tracking per command. Track per recording batch, not
-  per draw.
+  per draw. Must be **multi-queue timeline-native** (graphics + async
+  compute) from day 1 for Switch 2.
 
-## 4. Order
+### T15. Host GPU time & shader codegen (core, breaks the 3.9 ms ceiling)
 
-| Phase | Tracks | Exit criterion |
+Even with zero CPU and GPU-thread overhead, host GPU time (~3.9 ms on TOTK)
+caps performance at ~256 FPS. Recomps beat emulators here through cleaner
+shaders and fewer redundant render-pass loads/stores and barriers.
+
+- **T15a. Shader recompiler optimization passes (independent):** refactor
+  towards a shared high-level SSA IR fed by Maxwell SASS and Ampere SASS
+  (Switch 2: mesh/task shaders, VRS, native FP16/DP4A), with real
+  optimization passes (constant folding from known uniforms, dead flag and
+  carry elimination, redundant FP16/FP32 conversion cleanup, CFG
+  simplification, subgroup/wave ops).
+- **T15b. Render Graph pass & barrier merging (on IR batches):** compile each
+  IR recording batch before host encoding to merge compatible render passes,
+  deduce `LOAD_OP_DONT_CARE` / `STORE_OP_DONT_CARE` on transient targets
+  (large gain on both desktop and mobile TBDR GPUs), and emit minimal
+  barriers.
+- **T15c. Device-local VRAM promotion (with T4):** keep zero-copy host
+  memory for streamed/uniform buffers, but automatically promote hot static
+  buffers read every frame to device-local VRAM to avoid PCIe bottlenecks.
+
+### T16. Switch 2 platform & HLE readiness (T239 / Cortex-A78C / 12 GB)
+
+Tracks specific to Switch 2 that do not belong solely to Ampere 3D:
+
+- **ARMv8.2-A+ ISA extensions:** LSE atomics (`LDADD`/`CAS`/`SWP`),
+  `FEAT_FP16`, `DotProd`, `RCpc` across Dynarmic, NCE and T7.2/T7.3.
+- **12+ GB memory scaling:** replace 4 GB-sized flat page tables
+  (`compressed_device_addr`, write trackers, observer maps) with sparse or
+  hierarchical structures that preserve L3 cache footprint.
+- **Multi-queue async compute:** graphics + async compute queues ordered by
+  timeline semaphores in the IR, Coherence Manager and T10.
+- **Switch 2 accelerator HLE & pacing (recomp advantage):**
+  - **FDE (File Decompression Engine):** native multi-threaded decompression
+    for faster streaming/loading than hardware;
+  - **DLSS / Tensor HLE:** intercept NVN2 DLSS calls and route to native
+    host DLSS / FSR / XeSS;
+  - **`audren` SIMD & presentation pacing:** protect 1 % and 0.1 % lows at
+    240+ FPS.
+
+### T17. Reliability, CI, fuzzing & diagnostics (independent)
+
+- **Headless ROM-less unit tests:** coherency state-machine tests (aliases,
+  in-flight remaps, partial writes, readback + CPU write) and synthetic GPU
+  IR frontend/backend tests.
+- **Sanitizers & validation in nightly CI:** run `nxgpureplay` corpus under
+  ASan / UBSan / TSan + Vulkan Validation Layers (essential before T2/T10).
+- **Differential fuzzers:** `jit_fuzz` (Cranelift/LLVM AOT vs Dynarmic) and
+  `shader_fuzz` (new SSA optimization passes vs reference).
+- **Diagnostics & crash resilience:** GPU breadcrumbs
+  (`VK_NV_device_diagnostic_checkpoints` / `VK_AMD_buffer_marker`) tagged
+  with IR batch/command id, GPU watchdog, and lightweight live frame
+  breakdown HUD (guest CPU / decode / GPU thread / host GPU ms / waits).
+
+### T18. Async IO, VFS & decompression (independent)
+
+- Lock-free asynchronous NCA/RomFS read & crypto pipeline, multi-threaded
+  LZ4/Zstd decompression cache (shared foundation for Switch 2 FDE HLE),
+  and parallel boot loading of T7.1 code cache and shader packs for
+  recomp-class boot and load times.
+
+## 4. Independent workstreams and PR-sized milestones
+
+Unrelated tracks are split into **five independent workstreams** so each
+can land as small, reviewable PRs in parallel without blocking the others.
+Large milestones are broken into sequential PR steps inside their stream.
+
+### Workstream 1 — GPU IR, Coherency & Parallel Recording (sequential core)
+
+| Milestone | PR steps | Exit criterion |
 |---|---|---|
-| A | T0: safety net, observer, invariants I1-I6 and GPU resource lifetimes checked in debug builds | no missed case in the corpus games; invariant checks catch the known bug history |
-| B | T1 direct draws (first experimental build, behind `NXEMU_GPU_IR`) | blocks right on the corpus; GPU thread cost of the IR near zero (done for direct draws: 43 ns per draw) |
-| C | Active coherency foundations (contract steps 3 to 5), deterministic fast readback (contract 16), and T10 Resource Lifetime Manager | coherency decided outside the draw; fast readback replays reproducible; every host resource freed through one manager |
-| D | T1 completed for direct draws: the rest of the draw state in blocks (pipeline key state, dynamic state, uniform buffers, textures and samplers); `NXEMU_GPU_IR_USE` default and register path of the moved state removed, after an outside review | no register read in the direct draw path; IR on at FPS parity or better |
-| E | T2: Amdahl measure including binding resolution, then the parallel recording prototype on direct draws with bindings resolved on workers | recording scales on TOTK and on a GPU-thread-bound game |
-| E2 | T1 extended to the other command kinds (indirect, clears, compute, transfers) | gains on more games |
-| F | T3 NVN frontend on the IR | TOTK image right through NVN on the IR; FPS above the hardware path |
-| G | T4 and T5 | stability, less memory; old structures retired per contract 5.9 |
-| H | T6, T7.2, T7.3 | no stutter after install; lower CPU cost |
-| ongoing | T8, T9, Ampere frontend, Metal on the core | — |
+| **G0** (gate) | **G0.1** Review-2 fixes (`DrawDeferred` IR emit, Metal `ShaderCache` channel switch, `LoadChannel` reset, remove `StagesMatchRegisters` from `CanReuseLastLookup`, `SameRenderTargetInfo` pitch, `nxgpureplay` isolation) | IR-off FPS back to parity (0 % regression); corpus & stress pass; replayer independent of user config |
+| **G1** (Phase C) | **G1.1** Multi-queue timeline-native T10 Resource Lifetime Manager + LRU budget hooks · **G1.2** Guest-order deterministic fast readback (`S − k`, never wall-clock) · **G1.3** Active Coherency Manager (contract steps 3–5) behind A/B flag | coherency decided outside the draw; 24 fast replays reproducible; every host resource freed through T10 |
+| **G2** (Phase D) | **G2.1** Neutralize existing 4 blocks (`MsaaMode`, `SurfaceLayout`, normalized `ViewportsBlock`, arena-backed immutable `DrawBlocks`) · **G2.2** Move remaining direct-draw state (pipeline key, dynamic state, textures/samplers) · **G2.3** Replace `maxwell3d->dirty` gating with IR block/slot change masks · **G2.4** Flip `NXEMU_GPU_IR_USE` to default and delete old register path | no register read in direct draw path; IR on at FPS parity or better |
+| **G3** (Phase E) | **G3.1** T6a Host Descriptor Model (Vulkan descriptor buffers / bindless, Metal argument buffers, fallback) · **G3.2** T2 Amdahl measure with worker binding resolution · **G3.3** T2 Parallel Command Recording prototype on direct draws | binding resolution runs on workers; recording scales on TOTK and a GPU-thread-bound game |
+| **G4** (Phase E2 + G) | **G4.1** Extend IR to indirect, compute, clears, copies · **G4.2** T4 Buffer V2 (zero-copy + T15c hot device-local promotion) · **G4.3** T5 Texture V2 (one format class at a time) + retire old structures per contract 5.9 | stability, lower RAM/VRAM; old coherency structures retired |
 
-- Coherency and resource lifetimes come before T2: parallel workers need
-  decisions taken before recording and resources whose release does not
-  depend on the order threads finish in.
-- T7 is independent of the GPU work and can run in parallel.
-- CPU tracks run beside the GPU phases, in this order:
-  1. **T7.0 critical path:** done 2026-12-11. Guest code speed sets the
-     TOTK frame (elasticity ~0.94).
-  2. **T7.1 persistent code cache**, as the foundation of T7.2 (startup and
-     stutter gains only, no steady-state FPS).
-  3. **T7.2 optimizing tier** (main lever: ~9 % FPS per 10 % of guest run
-     time), then **T12 library HLE** (≤ ~5 % on TOTK).
-  4. **T14 scheduler for N cores** (Switch 2 readiness, no TOTK gain); T11
-     is folded into it.
-  T13 is the frame for all of them.
+### Workstream 2 — CPU AOT Recompilation & Kernel (100 % independent of GPU)
+
+| Milestone | PR steps | Exit criterion |
+|---|---|---|
+| **C0** (done) | T7.0 critical path (2026-12-11): guest code speed sets TOTK frame (elasticity ~0.94, ceiling ~15 % FPS on TOTK desktop before T15) | — |
+| **C1** (T7.1) | **C1.1** Native module disk format (`(build_id, offset)` key, ISA/ABI header, XXH3 NSO hash, per-entry checksum, code generator id so Dynarmic blocks and C2 functions share it) · **C1.2** Relocations & **fastmem fault-table serialization** (SEH/VEH) · **C1.3** Dynarmic persistent cache load/save + RAM LRU cap | zero warm-up stutter on 2nd boot; `jit_fuzz` + page-watch stress pass |
+| **C2** (T7.2 + T12) | **C2.0** Spike: A64 → CLIF lifter on a few hot TOTK functions (directly or from Dynarmic IR) vs own SSA backend; x86-64 hosts only, ARM64 hosts use NCE (speed, compile time, cargo in MSBuild/CMake) · **C2.1** Hot-function profiler & function-discovery table (dynamic `BL`/`BLR` + `.eh_frame`) · **C2.2** Background **Cranelift** (or the C2.0 winner) (fast SSA backend) A64 → x86-64 worker (native `CALL`/`RET` with return-address check, stack SROA for non-escaping locals, fastmem traps) installed atomically into C1 · **C2.3** T12 inlined HLE intrinsics (`memcpy`, `memset`, math, `nn::os`) | 0 s boot wait; recomp-class speed within seconds; measurable TOTK FPS gain up to the GPU wall |
+| **C3** (T7.3 + T14/T11) | **C3.1** Optional LLVM `-O2` tier (top 1–5 % hot functions / user pre-compile) · **C3.2** T14 N-core lock-free scheduler (dynamic core count + T11 inline SVC fast paths) · **C3.3** `audren` SIMD & presentation pacing | Switch 2 N-core scalability; improved 1 % / 0.1 % lows |
+
+### Workstream 3 — Host GPU Time & Shader Codegen (mostly independent)
+
+Breaks the 3.9 ms host GPU ceiling on TOTK (~256 FPS) and prepares Ampere:
+
+| Milestone | PR steps | Dependencies | Exit criterion |
+|---|---|---|---|
+| **H1** (T15a + T6b) | **H1.1** `shader_fuzz` differential harness · **H1.2** SSA optimization passes (constant folding, dead flags/carry, FP16/FP32 cleanup, CFG, subgroup ops) · **H1.3** T6b AOT shader packs & load-time compilation | **None** (runs in parallel with G1/C1) | lower host GPU ms on TOTK; zero shader stutter after install |
+| **H2** (T15b) | **H2.1** IR batch Render Graph builder · **H2.2** Pass merging, `LOAD_OP_DONT_CARE` / `STORE_OP_DONT_CARE` deduction, minimal barriers | Needs **G2** | fewer render-pass splits & barriers; lower host GPU time on desktop & TBDR mobile |
+
+### Workstream 4 — Frontends & Switch 2 Readiness (plug-in)
+
+| Milestone | PR steps | Dependencies | Exit criterion |
+|---|---|---|---|
+| **S1** (T3 NVN HLE) | **S1.1** Rebase census/hooks + versioned NVN ABI table · **S1.2** Differential harness (`NVN HLE` vs hardware IR & image) · **S1.3** Hot-path state objects & `NVNcommandBuffer` → IR + automatic hybrid fallback | Needs **G2** | TOTK image matches hardware path; FPS above hardware path |
+| **S2** (T16 Switch 2) | **S2.1** ARMv8.2-A+ ISA (LSE, FP16, DotProd, RCpc) in Dynarmic/NCE/T7.2 · **S2.2** 12+ GB sparse page/coherency tables · **S2.3** FDE multi-thread HLE + DLSS → host DLSS/FSR/XeSS HLE · **S2.4** Ampere 3D/compute/copy frontend & Ampere SM shader ISA | **S2.1–S2.3 independent**; S2.4 plugs into G2/H1 | ready for T239 / Switch 2 workloads |
+
+### Workstream 5 — Reliability, Maintainability & IO (independent PRs anytime)
+
+| Milestone | PR steps | Exit criterion |
+|---|---|---|
+| **Q1** (T17) | **Q1.1** ROM-less coherency & IR unit tests · **Q1.2** Nightly `nxgpureplay` ASan/UBSan/TSan + Vulkan Validation · **Q1.3** GPU breadcrumbs, watchdog & live frame-breakdown HUD | races/UAF caught automatically; instant bottleneck attribution |
+| **Q2** (T8 + T9) | **Q2.1** Lock-order detector & lock-free stage queues · **Q2.2** Split 3k-line cache headers into `.cpp` · **Q2.3** Split `yuzu_video_core` into separate build targets forbidding `maxwell_3d.h` in backends + PGO/LTO CI · **Q2.4** Metal on common IR core | faster builds, zero Maxwell leaks into backends, one core for Vulkan & Metal |
+| **Q3** (T18) | **Q3.1** Lock-free async NCA/RomFS IO + multi-thread LZ4/Zstd cache · **Q3.2** Parallel boot loading of T7.1 + shader packs | recomp-class boot & loading times |
+
 - Structural changes first: measures decide between designs and check the
   result, they do not drive a series of micro changes.
-- Order revised 2026-12-10 after two outside reviews of the plan: direct
-  draw state completes before T2, T2 starts with an Amdahl measure, and CPU
-  work starts with the critical path.
+- Order revised 2026-12-11 after outside review 2: split into 5 independent
+  PR-oriented workstreams with step-level milestones, T6a moved into Phase E
+  before T2, T7.2/T7.3 upgraded to tiered function-level AOT (Cranelift/LLVM)
+  with fastmem fault tables in T7.1, and T15–T18 added (host GPU time,
+  Switch 2 readiness, CI/fuzzing/diagnostics, async IO).
 
 ## 5. Open questions
 
@@ -423,5 +592,7 @@ priority. The main CPU lever is the speed of guest code itself (T7).
 3. How much of NVN do the top games use beyond TOTK's 533 entry points?
 4. Which Android drivers support host memory import and descriptor
    buffers?
-5. How far can a background optimizing tier go before ahead-of-time
-   translation is needed?
+5. How far does Cranelift (T7.2) get against a native recomp before LLVM
+   `-O2` (T7.3) is worth the compile-time budget?
+6. How much of TOTK's 3.9 ms host GPU time comes from shader codegen (T15a)
+   versus redundant render-pass loads/stores and barriers (T15b)?
