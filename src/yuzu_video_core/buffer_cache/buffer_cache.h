@@ -192,8 +192,9 @@ u64 BufferCache<P>::WriteMemoryAhead(DAddr device_addr, u64 size) {
 
 template <class P>
 void BufferCache<P>::CoarseWriteMemory(DAddr device_addr, u64 size) {
+    // The OS keeps watching the harvested pages: untracking would only be undone by the next upload
     gpu_modified_ranges.ForEachNotInRange(device_addr, size, [&](DAddr start, DAddr end) {
-        WriteMemory(start, end - start);
+        EngineWriteMemory(start, end - start);
     });
 }
 
