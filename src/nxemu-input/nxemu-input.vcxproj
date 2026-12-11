@@ -63,7 +63,6 @@
     <ClCompile Include="input_common\input_engine.cpp" />
     <ClCompile Include="input_common\input_mapping.cpp" />
     <ClCompile Include="input_common\input_poller.cpp" />
-    <ClCompile Include="input_common\main.cpp" />
     <ClCompile Include="input_console.cpp" />
     <ClCompile Include="input_controller.cpp" />
     <ClCompile Include="input_converter.cpp" />
@@ -98,7 +97,6 @@
     <ClInclude Include="input_common\input_engine.h" />
     <ClInclude Include="input_common\input_mapping.h" />
     <ClInclude Include="input_common\input_poller.h" />
-    <ClInclude Include="input_common\main.h" />
     <ClInclude Include="input_console.h" />
     <ClInclude Include="input_controller.h" />
     <ClInclude Include="input_converter.h" />

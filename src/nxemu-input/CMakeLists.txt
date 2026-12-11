@@ -46,8 +46,6 @@ set(INPUT_COMMON_SOURCES
     input_common/input_mapping.h
     input_common/input_poller.cpp
     input_common/input_poller.h
-    input_common/main.cpp
-    input_common/main.h
 )
 
 if(ENABLE_SDL)

@@ -11,7 +11,7 @@
 #include "input_common/input.h"
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/uuid.h"
-#include "input_common/main.h"
+#include <nxemu-module-spec/input.h>
 
 // Pad Identifier of data source
 struct PadIdentifier {
@@ -66,6 +66,10 @@ struct hash<PadIdentifier> {
 } // namespace std
 
 namespace InputCommon {
+
+using AnalogMapping = std::unordered_map<NativeAnalogValues, Common::ParamPackage>;
+using ButtonMapping = std::unordered_map<NativeButtonValues, Common::ParamPackage>;
+using MotionMapping = std::unordered_map<NativeMotionValues, Common::ParamPackage>;
 
 // Data from the engine and device needed for creating a ParamPackage
 struct MappingData {
@@ -188,46 +192,34 @@ public:
         return Common::Input::NfcState::NotSupported;
     }
 
-    // Returns the engine name
     [[nodiscard]] const std::string& GetEngineName() const;
 
-    /// Used for automapping features
     virtual std::vector<Common::ParamPackage> GetInputDevices() const {
         return {};
     }
 
-    /// Retrieves the button mappings for the given device
     virtual ButtonMapping GetButtonMappingForDevice(
         [[maybe_unused]] const IParamPackage& params) {
         return {};
     }
 
-    /// Retrieves the analog mappings for the given device
     virtual AnalogMapping GetAnalogMappingForDevice(
         [[maybe_unused]] const IParamPackage& params) {
         return {};
     }
 
-    /// Retrieves the motion mappings for the given device
     virtual MotionMapping GetMotionMappingForDevice(
         [[maybe_unused]] const IParamPackage& params) {
         return {};
     }
 
-    /// Retrieves the name of the given input.
     virtual ButtonNames GetUIName(
         [[maybe_unused]] const IParamPackage& params) const {
         return ButtonNames::Engine;
     }
 
-    /// Retrieves the index number of the given hat button direction
     virtual u8 GetHatButtonId([[maybe_unused]] const std::string& direction_name) const {
         return 0;
-    }
-
-    /// Returns true if axis of a stick aren't mapped in the correct direction
-    virtual bool IsStickInverted([[maybe_unused]] const IParamPackage& params) {
-        return false;
     }
 
     void PreSetController(const PadIdentifier& identifier);
