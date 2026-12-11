@@ -32,7 +32,6 @@
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/input.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/tiny_mt.h"
@@ -118,10 +117,10 @@ void NfcDevice::NpadUpdate(ControllerTriggerType type)
 
     // Ensure nfc mode is always active
     if (npad_device->GetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex) ==
-        Common::Input::PollingMode::Active)
+        InputPollingMode::Active)
     {
         npad_device->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                                    Common::Input::PollingMode::NFC);
+                                    InputPollingMode::NFC);
     }
 
     if (type != ControllerTriggerType::Nfc)
@@ -132,11 +131,11 @@ void NfcDevice::NpadUpdate(ControllerTriggerType type)
     const auto nfc_status = npad_device->GetNfc();
     switch (nfc_status.state)
     {
-    case Common::Input::NfcState::NewAmiibo:
+    case InputNfcState::NewAmiibo:
         LoadNfcTag(nfc_status.protocol, nfc_status.tag_type, nfc_status.uuid_length,
-                   nfc_status.uuid);
+                   std::to_array(nfc_status.uuid));
         break;
-    case Common::Input::NfcState::AmiiboRemoved:
+    case InputNfcState::AmiiboRemoved:
         if (device_state == DeviceState::Initialized || device_state == DeviceState::TagRemoved)
         {
             break;
@@ -395,8 +394,8 @@ Result NfcDevice::ReadMifare(std::span<const MifareReadBlockParameter> parameter
         return ResultInvalidArgument;
     }
 
-    Common::Input::MifareRequest request{};
-    Common::Input::MifareRequest out_data{};
+    InputMifareRequest request{};
+    InputMifareRequest out_data{};
     const auto unknown = parameters[0].sector_key.unknown;
     for (std::size_t i = 0; i < parameters.size(); i++)
     {
@@ -414,8 +413,7 @@ Result NfcDevice::ReadMifare(std::span<const MifareReadBlockParameter> parameter
         }
         request.data[i].command = static_cast<u8>(parameters[i].sector_key.command);
         request.data[i].sector = parameters[i].sector_number;
-        memcpy(request.data[i].key.data(), parameters[i].sector_key.sector_key.data(),
-               sizeof(KeyData));
+        memcpy(request.data[i].key, parameters[i].sector_key.sector_key.data(), sizeof(KeyData));
     }
 
     if (!npad_device->ReadMifareData(request, out_data))
@@ -431,7 +429,7 @@ Result NfcDevice::ReadMifare(std::span<const MifareReadBlockParameter> parameter
         }
 
         read_block_data[i] = {
-            .data = out_data.data[i].data,
+            .data = std::to_array(out_data.data[i].data),
             .sector_number = out_data.data[i].sector,
         };
     }
@@ -470,7 +468,7 @@ Result NfcDevice::WriteMifare(std::span<const MifareWriteBlockParameter> paramet
         }
     }
 
-    Common::Input::MifareRequest request{};
+    InputMifareRequest request{};
     for (std::size_t i = 0; i < parameters.size(); i++)
     {
         if (parameters[i].sector_key.command == MifareCmd::None)
@@ -479,9 +477,8 @@ Result NfcDevice::WriteMifare(std::span<const MifareWriteBlockParameter> paramet
         }
         request.data[i].command = static_cast<u8>(parameters[i].sector_key.command);
         request.data[i].sector = parameters[i].sector_number;
-        memcpy(request.data[i].key.data(), parameters[i].sector_key.sector_key.data(),
-               sizeof(KeyData));
-        memcpy(request.data[i].data.data(), parameters[i].data.data(), sizeof(KeyData));
+        memcpy(request.data[i].key, parameters[i].sector_key.sector_key.data(), sizeof(KeyData));
+        memcpy(request.data[i].data, parameters[i].data.data(), sizeof(DataBlock));
     }
 
     if (!npad_device->WriteMifareData(request))

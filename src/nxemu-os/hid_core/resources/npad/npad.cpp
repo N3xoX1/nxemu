@@ -397,15 +397,15 @@ void NPad::InitNewlyAddedController(u64 aruid, NpadIdType npad_id) {
     if (controller_type == NpadStyleIndex::JoyconDual) {
         if (controller.is_dual_left_connected) {
             controller.device->SetPollingMode(Core::HID::EmulatedDeviceIndex::LeftIndex,
-                                              Common::Input::PollingMode::Active);
+                                              InputPollingMode::Active);
         }
         if (controller.is_dual_right_connected) {
             controller.device->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                                              Common::Input::PollingMode::Active);
+                                              InputPollingMode::Active);
         }
     } else {
         controller.device->SetPollingMode(Core::HID::EmulatedDeviceIndex::AllDevices,
-                                          Common::Input::PollingMode::Active);
+                                          InputPollingMode::Active);
     }
 
     npad_resource.SignalStyleSetUpdateEvent(aruid, npad_id);

@@ -72,7 +72,6 @@
     <ClInclude Include="heap_tracker.h" />
     <ClInclude Include="hex_util.h" />
     <ClInclude Include="host_memory.h" />
-    <ClInclude Include="input.h" />
     <ClInclude Include="interface_pointer.h" />
     <ClInclude Include="interface_pointer_def.h" />
     <ClInclude Include="intrusive_list.h" />

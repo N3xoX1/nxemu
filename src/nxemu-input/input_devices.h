@@ -9,7 +9,7 @@
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/input.h"
+#include "input_common/input.h"
 #include "yuzu_common/param_package.h"
 #include "switch_hid_types.h"
 #include <nxemu-module-spec/input.h>

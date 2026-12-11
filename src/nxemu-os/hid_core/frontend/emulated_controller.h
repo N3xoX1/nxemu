@@ -11,7 +11,6 @@
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/input.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/irsensor/irs_types.h"
 #include <nxemu-module-spec/input.h>
@@ -53,7 +52,6 @@ struct RingSensorForce {
     f32 force;
 };
 
-using NfcState = Common::Input::NfcStatus;
 
 enum EmulatedDeviceIndex : u8 {
     LeftIndex,
@@ -153,7 +151,7 @@ public:
     RingSensorForce GetRingSensorForce() const;
 
     /// Returns the latest ntag status from the controller
-    const NfcState& GetNfc() const;
+    InputNfcStatus GetNfc() const;
 
     /// Sends an on/off vibration to the left device
     bool SetVibration(bool should_vibrate);
@@ -171,11 +169,10 @@ public:
     bool IsVibrationEnabled(std::size_t device_index);
 
     /// Sets the desired data to be polled from a controller
-    Common::Input::DriverResult SetPollingMode(EmulatedDeviceIndex device_index,
-                                               Common::Input::PollingMode polling_mode);
+    InputDriverResult SetPollingMode(EmulatedDeviceIndex device_index, InputPollingMode polling_mode);
 
     /// Gets the current polling mode from a controller
-    Common::Input::PollingMode GetPollingMode(EmulatedDeviceIndex device_index) const;
+    InputPollingMode GetPollingMode(EmulatedDeviceIndex device_index) const;
 
     /// Sets the desired camera format to be polled from a controller
     bool SetCameraFormat(Core::IrSensor::ImageTransferProcessorFormat camera_format);
@@ -202,11 +199,10 @@ public:
     bool WriteNfc(const std::vector<u8>& data);
 
     /// Returns true if the nfc tag was readable
-    bool ReadMifareData(const Common::Input::MifareRequest& request,
-                        Common::Input::MifareRequest& out_data);
+    bool ReadMifareData(const InputMifareRequest& request, InputMifareRequest& out_data);
 
     /// Returns true if the nfc tag was written
-    bool WriteMifareData(const Common::Input::MifareRequest& request);
+    bool WriteMifareData(const InputMifareRequest& request);
 
     /// Returns the led pattern corresponding to this emulated controller
     LedPattern GetLedPattern() const;
@@ -268,15 +264,14 @@ private:
     std::size_t nfc_handles{0};
     std::array<VibrationValue, 2> last_vibration_value{DEFAULT_VIBRATION_VALUE,
                                                        DEFAULT_VIBRATION_VALUE};
-    Common::Input::PollingMode left_polling_mode{};
-    Common::Input::PollingMode right_polling_mode{};
+    InputPollingMode left_polling_mode{};
+    InputPollingMode right_polling_mode{};
 
     // Colors from settings, the devices may report their own
     ControllerColors settings_colors{};
 
     // Last values read from the input module, returned by reference
     mutable CameraState camera_state{};
-    mutable NfcState nfc_state{};
 
     mutable std::mutex mutex;
     mutable std::mutex callback_mutex;

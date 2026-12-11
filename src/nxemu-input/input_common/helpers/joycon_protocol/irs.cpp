@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/input.h"
+#include "input_common/input.h"
 #include "yuzu_common/logging/log.h"
 #include "input_common/helpers/joycon_protocol/irs.h"
 

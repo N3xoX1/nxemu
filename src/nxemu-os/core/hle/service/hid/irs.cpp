@@ -86,7 +86,7 @@ Result IRS::StopImageProcessor(Core::IrSensor::IrCameraHandle camera_handle,
 
     // TODO: Stop Image processor
     npad_device->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                                Common::Input::PollingMode::Active);
+                                InputPollingMode::Active);
     R_SUCCEED();
 }
 
@@ -104,7 +104,7 @@ Result IRS::RunMomentProcessor(
     auto& image_transfer_processor = GetProcessor<MomentProcessor>(camera_handle);
     image_transfer_processor.SetConfig(processor_config);
     npad_device->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                                Common::Input::PollingMode::IR);
+                                InputPollingMode::IR);
 
     R_SUCCEED();
 }
@@ -123,7 +123,7 @@ Result IRS::RunClusteringProcessor(
     auto& image_transfer_processor = GetProcessor<ClusteringProcessor>(camera_handle);
     image_transfer_processor.SetConfig(processor_config);
     npad_device->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                                Common::Input::PollingMode::IR);
+                                InputPollingMode::IR);
 
     R_SUCCEED();
 }
@@ -149,7 +149,7 @@ Result IRS::RunImageTransferProcessor(
     image_transfer_processor.SetConfig(processor_config);
     image_transfer_processor.SetTransferMemoryAddress(t_mem->GetSourceAddress());
     npad_device->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                                Common::Input::PollingMode::IR);
+                                InputPollingMode::IR);
 
     R_SUCCEED();
 }
@@ -191,7 +191,7 @@ Result IRS::RunTeraPluginProcessor(Core::IrSensor::IrCameraHandle camera_handle,
     auto& image_transfer_processor = GetProcessor<TeraPluginProcessor>(camera_handle);
     image_transfer_processor.SetConfig(processor_config);
     npad_device->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                                Common::Input::PollingMode::IR);
+                                InputPollingMode::IR);
 
     R_SUCCEED();
 }
@@ -228,7 +228,7 @@ Result IRS::RunPointingProcessor(
     auto& image_transfer_processor = GetProcessor<PointingProcessor>(camera_handle);
     image_transfer_processor.SetConfig(processor_config);
     npad_device->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                                Common::Input::PollingMode::IR);
+                                InputPollingMode::IR);
 
     R_SUCCEED();
 }
@@ -297,7 +297,7 @@ Result IRS::RunImageTransferExProcessor(
     image_transfer_processor.SetConfig(processor_config);
     image_transfer_processor.SetTransferMemoryAddress(t_mem->GetSourceAddress());
     npad_device->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                                Common::Input::PollingMode::IR);
+                                InputPollingMode::IR);
 
     R_SUCCEED();
 }
@@ -319,7 +319,7 @@ Result IRS::RunIrLedProcessor(Core::IrSensor::IrCameraHandle camera_handle,
     auto& image_transfer_processor = GetProcessor<IrLedProcessor>(camera_handle);
     image_transfer_processor.SetConfig(processor_config);
     npad_device->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                                Common::Input::PollingMode::IR);
+                                InputPollingMode::IR);
 
     R_SUCCEED();
 }
@@ -334,7 +334,7 @@ Result IRS::StopImageProcessorAsync(Core::IrSensor::IrCameraHandle camera_handle
 
     // TODO: Stop image processor async
     npad_device->SetPollingMode(Core::HID::EmulatedDeviceIndex::RightIndex,
-                                Common::Input::PollingMode::Active);
+                                InputPollingMode::Active);
 
     R_SUCCEED();
 }

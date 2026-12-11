@@ -35,14 +35,6 @@ NpadPowerInfo ToNpadPowerInfo(const InputPowerInfo & info)
         .battery_level = static_cast<NpadBatteryLevel>(info.battery_level),
     };
 }
-
-InputMifareRequest ToInputMifareRequest(const Common::Input::MifareRequest & request)
-{
-    static_assert(sizeof(Common::Input::MifareRequest) == sizeof(InputMifareRequest));
-    InputMifareRequest result{};
-    std::memcpy(&result, &request, sizeof(result));
-    return result;
-}
 } // namespace
 
 EmulatedController::EmulatedController(NpadIdType npad_id_type_, IInputController & input_) :
@@ -175,9 +167,9 @@ void EmulatedController::ApplySettings()
     original_npad_type = npad_type;
 
     // Disable special features before disconnecting
-    if (right_polling_mode != Common::Input::PollingMode::Active)
+    if (right_polling_mode != InputPollingMode::Active)
     {
-        SetPollingMode(EmulatedDeviceIndex::RightIndex, Common::Input::PollingMode::Active);
+        SetPollingMode(EmulatedDeviceIndex::RightIndex, InputPollingMode::Active);
     }
 
     Disconnect();
@@ -377,19 +369,11 @@ RingSensorForce EmulatedController::GetRingSensorForce() const
     return {.force = InputState().ring_force};
 }
 
-const NfcState & EmulatedController::GetNfc() const
+InputNfcStatus EmulatedController::GetNfc() const
 {
     InputNfcStatus status{};
     input.GetNfcStatus(status);
-
-    std::scoped_lock lock{mutex};
-    nfc_state.state = static_cast<Common::Input::NfcState>(status.state);
-    nfc_state.uuid_length = status.uuid_length;
-    nfc_state.protocol = status.protocol;
-    nfc_state.tag_type = status.tag_type;
-    static_assert(sizeof(status.uuid) == sizeof(nfc_state.uuid));
-    std::memcpy(nfc_state.uuid.data(), status.uuid, sizeof(status.uuid));
-    return nfc_state;
+    return status;
 }
 
 bool EmulatedController::SetVibration(bool should_vibrate)
@@ -451,7 +435,7 @@ bool EmulatedController::IsVibrationEnabled(std::size_t device_index)
     return input.IsVibrationEnabled(static_cast<InputDeviceIndex>(device_index));
 }
 
-Common::Input::DriverResult EmulatedController::SetPollingMode(EmulatedDeviceIndex device_index, Common::Input::PollingMode polling_mode)
+InputDriverResult EmulatedController::SetPollingMode(EmulatedDeviceIndex device_index, InputPollingMode polling_mode)
 {
     switch (device_index)
     {
@@ -466,10 +450,10 @@ Common::Input::DriverResult EmulatedController::SetPollingMode(EmulatedDeviceInd
         right_polling_mode = polling_mode;
         break;
     }
-    return static_cast<Common::Input::DriverResult>(input.SetPollingMode(static_cast<InputDeviceIndex>(device_index), static_cast<InputPollingMode>(polling_mode)));
+    return input.SetPollingMode(static_cast<InputDeviceIndex>(device_index), polling_mode);
 }
 
-Common::Input::PollingMode EmulatedController::GetPollingMode(EmulatedDeviceIndex device_index) const
+InputPollingMode EmulatedController::GetPollingMode(EmulatedDeviceIndex device_index) const
 {
     if (device_index == EmulatedDeviceIndex::LeftIndex)
     {
@@ -504,7 +488,7 @@ bool EmulatedController::HasNfc() const
 bool EmulatedController::AddNfcHandle()
 {
     nfc_handles++;
-    return SetPollingMode(EmulatedDeviceIndex::RightIndex, Common::Input::PollingMode::NFC) == Common::Input::DriverResult::Success;
+    return SetPollingMode(EmulatedDeviceIndex::RightIndex, InputPollingMode::NFC) == InputDriverResult::Success;
 }
 
 bool EmulatedController::RemoveNfcHandle()
@@ -512,7 +496,7 @@ bool EmulatedController::RemoveNfcHandle()
     nfc_handles--;
     if (nfc_handles <= 0)
     {
-        return SetPollingMode(EmulatedDeviceIndex::RightIndex, Common::Input::PollingMode::Active) == Common::Input::DriverResult::Success;
+        return SetPollingMode(EmulatedDeviceIndex::RightIndex, InputPollingMode::Active) == InputDriverResult::Success;
     }
     return true;
 }
@@ -555,20 +539,14 @@ bool EmulatedController::WriteNfc(const std::vector<u8> & data)
     return input.WriteNfcData(data.data(), static_cast<uint32_t>(data.size()));
 }
 
-bool EmulatedController::ReadMifareData(const Common::Input::MifareRequest & request, Common::Input::MifareRequest & out_data)
+bool EmulatedController::ReadMifareData(const InputMifareRequest & request, InputMifareRequest & out_data)
 {
-    InputMifareRequest out_request{};
-    if (!input.ReadMifareData(ToInputMifareRequest(request), out_request))
-    {
-        return false;
-    }
-    std::memcpy(&out_data, &out_request, sizeof(out_data));
-    return true;
+    return input.ReadMifareData(request, out_data);
 }
 
-bool EmulatedController::WriteMifareData(const Common::Input::MifareRequest & request)
+bool EmulatedController::WriteMifareData(const InputMifareRequest & request)
 {
-    return input.WriteMifareData(ToInputMifareRequest(request));
+    return input.WriteMifareData(request);
 }
 
 void EmulatedController::SetLedPattern()

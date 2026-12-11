@@ -94,6 +94,7 @@
     <ClInclude Include="input_common\helpers\joycon_protocol\ringcon.h" />
     <ClInclude Include="input_common\helpers\joycon_protocol\rumble.h" />
     <ClInclude Include="input_common\helpers\stick_from_buttons.h" />
+    <ClInclude Include="input_common\input.h" />
     <ClInclude Include="input_common\input_engine.h" />
     <ClInclude Include="input_common\input_mapping.h" />
     <ClInclude Include="input_common\input_poller.h" />

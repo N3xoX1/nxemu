@@ -216,6 +216,9 @@
     <ClInclude Include="input_common\helpers\stick_from_buttons.h">
       <Filter>Header Files\input_common\helpers</Filter>
     </ClInclude>
+    <ClInclude Include="input_common\input.h">
+      <Filter>Header Files\input_common</Filter>
+    </ClInclude>
     <ClCompile Include="input_common\input_engine.cpp">
       <Filter>Source Files\input_common</Filter>
     </ClCompile>

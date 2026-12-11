@@ -150,9 +150,6 @@
     <ClInclude Include="host_memory.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="input.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="intrusive_list.h">
       <Filter>Header Files</Filter>
     </ClInclude>

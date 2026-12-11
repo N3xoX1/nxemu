@@ -3,7 +3,7 @@
 
 #include <cstring>
 #include <memory>
-#include "yuzu_common/input.h"
+#include "input_common/input.h"
 #include "yuzu_common/param_package.h"
 #include "input_common/drivers/keyboard.h"
 #include "input_common/drivers/mouse.h"

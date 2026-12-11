@@ -49,7 +49,6 @@ add_library(yuzu_common STATIC
     host_memory.h
     nce_direct_map.cpp
     nce_direct_map.h
-    input.h
     intrusive_red_black_tree.h
     literals.h
     logging/backend.cpp
