@@ -86,33 +86,35 @@ constexpr size_t kNcaMagicOffset = 0x200;
 constexpr size_t kNcaHeaderStart = kNcaMagicOffset + 4;
 constexpr size_t kNcaHeaderSize = 0xC00;
 
-bool HasDecryptedMagic(const uint8_t * start)
+bool CheckDecrypted(std::string_view name, const uint8_t * start)
 {
-    return std::equal(start + kNcaMagicOffset, start + kNcaHeaderStart, "DNCA");
-}
-
-bool IsUndecryptedNca(const FileSys::VirtualFile & file)
-{
-    std::array<uint8_t, kNcaHeaderStart> start{};
-    if (file->GetSize() < kNcaHeaderSize || file->Read(start.data(), start.size(), 0) != start.size())
+    if (std::equal(start + kNcaMagicOffset, start + kNcaHeaderStart, "DNCA"))
     {
-        return false;
+        return true;
     }
-    return !HasDecryptedMagic(start.data());
+    LOG_ERROR(Core, "Firmware install: {} is still encrypted", name);
+    return false;
 }
 
-// The first NCA of a package tells whether it was decrypted, before anything is copied.
-FirmwareInstallStatus RefuseUndecrypted()
+bool HoldsEncryptedNca(const FileSys::VirtualDir & partition)
 {
-    LOG_ERROR(Core, "Firmware install: the package holds NCAs that are still encrypted");
-    return FirmwareInstallStatus::Encrypted;
+    for (const FileSys::VirtualFile & file : partition->GetFiles())
+    {
+        std::array<uint8_t, kNcaHeaderStart> start{};
+        const std::string name = RegisteredName(file->GetName());
+        if (!name.empty() && file->GetSize() >= kNcaHeaderSize && file->Read(start.data(), start.size(), 0) == start.size() &&
+            !CheckDecrypted(name, start.data()))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 struct Inspection
 {
     bool describesSystemUpdate = false;
     bool hasVersion = false;
-    size_t encryptedNcas = 0;
     Version version{};
 
     void Add(const FileSys::VirtualFile & file)
@@ -120,7 +122,6 @@ struct Inspection
         const FileSys::NCA nca(file);
         if (nca.GetStatus() != LoaderResultStatus::Success)
         {
-            encryptedNcas += IsUndecryptedNca(file) ? 1 : 0;
             return;
         }
         if (nca.GetType() == FileSys::NCAContentType::Meta && nca.GetTitleId() == SystemUpdateTitleId)
@@ -183,15 +184,18 @@ FileSys::VirtualDir OpenSourcePartition(const FileSys::VirtualFile & source)
 }
 
 // Kept out of SourceFirmwarePartition: the launch probe would inspect every NCA of each game .dnsp.
-FileSys::VirtualDir DnspFirmwarePartition(const FileSys::VirtualFile & file)
+FileSys::VirtualDir OpenDnsp(const FileSys::VirtualFile & file)
 {
     std::array<uint8_t, 4> magic{};
     if (file->Read(magic.data(), magic.size(), 0) != magic.size() || magic != std::array<uint8_t, 4>{'P', 'F', 'S', '0'}) return nullptr;
-    const FileSys::VirtualDir partition = OpenSourcePartition(file);
-    if (partition == nullptr) return nullptr;
+    return OpenSourcePartition(file);
+}
+
+bool HoldsFirmware(const FileSys::VirtualDir & partition)
+{
     Inspection inspection;
     for (const FileSys::VirtualFile & entry : partition->GetFiles()) inspection.Add(entry);
-    return inspection.IsFirmware() ? partition : nullptr;
+    return inspection.IsFirmware();
 }
 
 FileSys::VirtualDir SourceFirmwarePartition(const FileSys::VirtualFile & file, std::string_view host_path,
@@ -281,16 +285,27 @@ public:
         {
             return FirmwareInstallStatus::SourceUnreadable;
         }
-        FileSys::VirtualDir update = DnspFirmwarePartition(file);
-        if (update == nullptr) update = SourceFirmwarePartition(file, Common::FS::PathToUTF8String(source));
-        if (update != nullptr) return FillFromPartition(update);
+        const FileSys::VirtualDir dnsp = OpenDnsp(file);
+        const FileSys::VirtualDir update = dnsp != nullptr ? dnsp : SourceFirmwarePartition(file, Common::FS::PathToUTF8String(source));
+        if (update != nullptr)
+        {
+            if (HoldsEncryptedNca(update))
+            {
+                return FirmwareInstallStatus::Encrypted;
+            }
+            if (dnsp != nullptr && !HoldsFirmware(dnsp))
+            {
+                return FirmwareInstallStatus::NotFirmware;
+            }
+            return FillFromPartition(update);
+        }
         switch (ExtractFirmwareZip(
             file, m_directory, RegisteredName, [this](uint64_t done, uint64_t total) { return Report(FirmwareInstallStage::Copying, done, total); },
-            kNcaHeaderStart, HasDecryptedMagic))
+            kNcaHeaderSize, CheckDecrypted))
         {
         case FirmwareZipResult::Extracted: return FirmwareInstallStatus::Installed;
         case FirmwareZipResult::Cancelled: return FirmwareInstallStatus::Cancelled;
-        case FirmwareZipResult::Refused: return RefuseUndecrypted();
+        case FirmwareZipResult::Refused: return FirmwareInstallStatus::Encrypted;
         case FirmwareZipResult::NotAnArchive: return FirmwareInstallStatus::NotFirmware;
         default: return FirmwareInstallStatus::CopyFailed;
         }
@@ -320,16 +335,7 @@ public:
                 inspection.Add(file);
             }
         }
-        if (inspection.IsFirmware())
-        {
-            return FirmwareInstallStatus::Installed;
-        }
-        if (inspection.encryptedNcas != 0)
-        {
-            LOG_ERROR(Core, "Firmware install: {} of {} NCAs are still encrypted", inspection.encryptedNcas, files.size());
-            return FirmwareInstallStatus::Encrypted;
-        }
-        return FirmwareInstallStatus::NotFirmware;
+        return inspection.IsFirmware() ? FirmwareInstallStatus::Installed : FirmwareInstallStatus::NotFirmware;
     }
 
     FirmwareInstallStatus Commit(::FileSystemController & fs_controller)
@@ -408,15 +414,14 @@ private:
         {
             return FirmwareInstallStatus::NotFirmware;
         }
-        const std::vector<Entry>::const_iterator first =
-            std::find_if(entries.begin(), entries.end(), [](const Entry & entry) { return entry.size >= kNcaHeaderSize; });
-        if (first != entries.end())
+        for (const Entry & entry : entries)
         {
             std::array<char, kNcaHeaderStart> start{};
-            std::ifstream input(first->path, std::ios::binary);
-            if (input.read(start.data(), start.size()) && !HasDecryptedMagic(reinterpret_cast<const uint8_t *>(start.data())))
+            std::ifstream input(entry.path, std::ios::binary);
+            if (entry.size >= kNcaHeaderSize && input.read(start.data(), start.size()) &&
+                !CheckDecrypted(entry.name, reinterpret_cast<const uint8_t *>(start.data())))
             {
-                return RefuseUndecrypted();
+                return FirmwareInstallStatus::Encrypted;
             }
         }
         uint64_t done = 0;
@@ -461,12 +466,6 @@ private:
         if (entries.empty())
         {
             return FirmwareInstallStatus::NotFirmware;
-        }
-        const std::vector<Entry>::const_iterator first =
-            std::find_if(entries.begin(), entries.end(), [](const Entry & entry) { return entry.file->GetSize() >= kNcaHeaderSize; });
-        if (first != entries.end() && IsUndecryptedNca(first->file))
-        {
-            return RefuseUndecrypted();
         }
         uint64_t done = 0;
         for (const Entry & entry : entries)
