@@ -689,8 +689,8 @@ int main(int argc, char** argv) {
                                 NXVideoSetting::GameSkipUntrackedStoreReadback}) {
         settings.SetBool(setting, false);
     }
-    // Exact readback: without it, query results and buffer downloads reach guest memory when the
-    // host GPU is done, so a slower or faster GPU thread changes what later draws read (TOTK rain)
+    // Exact readback, the accurate path, is what captures are compared on. Fast readback (the
+    // shipping default) replays the same too since guest stores wait as a faulting store does.
     settings.SetBool("nxcore:GpuExactReadback", true);
     // NXEMU_REPLAY_FALSE / NXEMU_REPLAY_TRUE: comma separated setting names (SplitGpuThread for
     // nxvideo:SystemSplitGpuThread and nxvideo:GameSplitGpuThread) to force, for experiments
@@ -906,6 +906,11 @@ int main(int argc, char** argv) {
                 const uint32_t size = in.Get<uint32_t>();
                 const uint8_t* bytes = in.Bytes(size);
                 memory.Commit(address, size);
+                // A guest store faults on pages the GPU reads in place or downloads to, and
+                // lands only after the handler waited for them: same order here
+                uint64_t last_page = ~uint64_t{0};
+                video->HandleRasterizerWrite(base + address, size, &last_page,
+                                             [](uint64_t, uint64_t, void*) {}, nullptr);
                 std::memcpy(base + address, bytes, size);
                 // Same path as a CPU write the caches learn about
                 video->InvalidateMemory(base + address, size);

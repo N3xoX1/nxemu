@@ -129,9 +129,10 @@ written since the last submit.
 - Rendering in a hidden window, or offscreen if available. Synchronous GPU
   mode by default (deterministic), asynchronous mode as an option for
   benches.
-- For each `MemDiff`: write the bytes into the backing and notify the video
-  module of the written ranges (same path as CPU writes:
-  `HandleRasterizerWrite` / `InvalidateMemory`) so caches drop stale data.
+- For each `MemDiff`: call `HandleRasterizerWrite` first, as the fault
+  handler of a guest store does (it waits for GPU work that reads the page in
+  place or downloads to it), then write the bytes into the backing and call
+  `InvalidateMemory` so caches drop stale data.
 - After each `Frame`: read the presented image (`GetLinearAppletCaptureBuffer`
   in v1; the guest framebuffer layer at native size later), store PNG and/or
   xxh3 hash.

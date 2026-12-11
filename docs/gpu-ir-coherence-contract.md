@@ -666,6 +666,14 @@ of totk-field-night: rain particles and lights on the horizon.
   synchronization, fast GPU time, and the other accuracy flags one by one.
 - **Fix:** replays now force exact readback. Captures replay the same
   whatever the speed of the build under test.
+- **Corrected later (G1.2):** the real cause was the replayer, not fast
+  readback. It stored captured guest writes with a plain `memcpy`. In the
+  emulator a guest store to a page the GPU reads in place (host-mapped
+  uniform buffers) or downloads to faults first, and the handler waits for
+  that GPU work before the store lands. Without the wait, a draw recorded
+  before the store read the new data when the GPU thread was slow. The
+  replayer now calls `HandleRasterizerWrite` before each store. With it,
+  fast readback replays match the reference too, also with the busy-wait.
 
 One frame stays random: frame 43 of totk-field-night (whole-scene exposure)
 differs between two replays of the same build in about 1 run out of 7, even
@@ -821,20 +829,20 @@ Checks added:
   pipeline was still building were skipped depending on timing (fixed in the replayer,
   `docs/gpu-capture.md`). With that fixed, exact readback replays differ only by GPU noise (no
   frame over tolerance in 24 runs) and the corpus passes in build mode with no noise list.
-- **What fast readback still changes:** about 1 run in 20 a frame of totk-field-night gets a
+- **What fast readback seemed to change:** about 1 run in 20 a frame of totk-field-night got a
   few thousand pixels of thin lines along silhouettes (frames 6 and 36 seen), never with exact
-  readback (0 in 24 runs). The observer sees no missed case (no late download over newer CPU
-  data); fast runs copy less to guest memory (102 MiB against 117 MiB), so a result is read
-  before or after the GPU wrote it depending on timing. This is the case for the step 5 rule
-  below.
+  readback. Cause found in G1.2: the replayer stored captured guest writes without the wait a
+  faulting store does (see "Replay determinism found on the way" above), and the race showed
+  only with the fast paths' timing. Disabling in-place reads (host-mapped guest memory) removed
+  it; disabling only the decode-thread uniform prefetch did not.
 
-**Rule for phase C (deterministic fast readback):** a fast readback must return a defined
-version of the data (for example the result of the last submission the GPU finished before the
-read's submission), never "whatever is done when the CPU looks". It keeps the speed (no wait on
-the GPU) and makes runs reproducible. Test: 24 fast replays of totk-field-night with no frame
-over tolerance between runs. Switches used to split the four fast paths (puller fence acquire,
-fence delay, query payload at submission, readback wait skip) are kept as a patch outside the
-tree.
+**G1.2 result (deterministic fast readback):** no emulator change was needed, so no speed is
+lost. With the replayer fixed: 48 fast replays of totk-field-night give the same pixels on 8
+frames each (6, 10, 20, 36, 43, 60, 100, 119); the corpus passes in fast mode with IR on and
+off; with a 2 us busy-wait per draw it passes 3 runs out of 3. Making the fast payload wait for
+the GPU (published at retirement) also gave stable replays but cost about 18 % FPS on TOTK, so
+it was not kept. The investigation switches (fast-path split, frame lag gate, payload
+isolation) are kept as patches outside the tree.
 
 Not changed yet, tracked in the roadmap (T1 neutrality rule): raw `MsaaMode` values and GPU
 virtual addresses in blocks, shader identity by address, the unused vertex buffer divisor.
