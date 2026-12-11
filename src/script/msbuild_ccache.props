@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  CI only: run every MSBuild C/C++ compile through ccache.
+  Imported with -p:ForceImportBeforeCppTargets=<this file>, so it comes after the
+  project's own settings and wins over them.
+  NXEMU_CCACHE_CL_DIR is a folder holding ccache.exe renamed to cl.exe; ccache
+  runs the real compiler named by CCACHE_COMPILER.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <CLToolPath>$(NXEMU_CCACHE_CL_DIR)</CLToolPath>
+    <CLToolExe>cl.exe</CLToolExe>
+    <!-- ccache caches one source per compiler run: replace /MP batches with one
+         cl.exe per file, still run in parallel. -->
+    <UseMultiToolTask>true</UseMultiToolTask>
+    <!-- Microsoft.Cpp.Common.props already derived this from UseMultiToolTask. -->
+    <MultiProcCL>true</MultiProcCL>
+    <EnforceProcessCountAcrossBuilds>true</EnforceProcessCountAcrossBuilds>
+    <!-- One clean build per job: no need to record file accesses. -->
+    <TrackFileAccess>false</TrackFileAccess>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <MultiProcessorCompilation>false</MultiProcessorCompilation>
+      <!-- ccache cannot cache /Zi (shared compiler PDB): keep debug info in the objects. -->
+      <DebugInformationFormat>OldStyle</DebugInformationFormat>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>

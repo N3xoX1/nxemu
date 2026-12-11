@@ -1,12 +1,16 @@
 name: Windows (Visual Studio)
 on:
   pull_request:
+  # Master builds keep the shared compiler cache fresh for pull requests.
+  push:
+    branches: [master]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: windows-vs-${{ github.ref }}
-  cancel-in-progress: true
+  # Let master runs finish so they save the shared cache.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 jobs:
   build:
     runs-on: windows-2022
@@ -15,6 +19,11 @@ jobs:
       run:
         shell: pwsh
     env:
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPILERCHECK: content
+      CCACHE_COMPRESSLEVEL: '6'
+      # Precompiled headers are cached only with these.
+      CCACHE_SLOPPINESS: pch_defines,time_macros
       GLSLANG_VERSION: '16.6.0'
       GLSLANG_SHA256: '82bf434e69b9bb4829de7e2b4bc2c5e7a7861e53d66cf75e5cc70f5f694a8d9b'
     steps:
@@ -46,18 +55,29 @@ jobs:
             $reasons
             'build=true' >> $env:GITHUB_OUTPUT
           }
+      # Only the main repository needs its history; submodules come at depth 1.
       - name: Fetch dependencies
         if: steps.scope.outputs.build == 'true'
-        run: |
-          git submodule update --init --recursive --jobs 4
-          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the submodules' }
+        shell: bash
+        run: bash src/script/fetch_submodules.sh 8
+      # The Windows workflow saves these archives on master.
+      - name: Restore verified Windows tool archives
+        if: steps.scope.outputs.build == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/ccache-tools/*.zip
+            ${{ runner.temp }}/glslang.zip
+          key: windows-tools-v2-${{ env.GLSLANG_VERSION }}-${{ env.GLSLANG_SHA256 }}-${{ hashFiles('src/script/setup_ccache_windows.ps1') }}
       - name: Install shader compiler
         if: steps.scope.outputs.build == 'true'
         run: |
           $version = $env:GLSLANG_VERSION
           $archive = Join-Path $env:RUNNER_TEMP glslang.zip
           $toolDir = Join-Path $env:RUNNER_TEMP glslang
-          Invoke-WebRequest -Uri "https://github.com/KhronosGroup/glslang/releases/download/$version/glslang-$version-windows-x86_64-release.zip" -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+          if (!(Test-Path $archive -PathType Leaf) -or (Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:GLSLANG_SHA256) {
+            Invoke-WebRequest -Uri "https://github.com/KhronosGroup/glslang/releases/download/$version/glslang-$version-windows-x86_64-release.zip" -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5
+          }
           if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:GLSLANG_SHA256) {
             throw 'The downloaded glslang archive failed its SHA256 check.'
           }
@@ -65,11 +85,72 @@ jobs:
           $binDir = Join-Path $toolDir bin
           Copy-Item (Join-Path $binDir glslang.exe) (Join-Path $binDir glslangValidator.exe)
           $binDir >> $env:GITHUB_PATH
+      # MSBuild runs cl.exe from CLToolPath: there, cl.exe is ccache, which runs
+      # the real compiler named by CCACHE_COMPILER.
+      - name: Install compiler cache
+        id: compiler-cache
+        if: steps.scope.outputs.build == 'true'
+        run: |
+          ./src/script/setup_ccache_windows.ps1
+          $tools = Join-Path $PWD 'build/ccache-tools'
+          $wrapper = Join-Path $tools 'cl'
+          New-Item -ItemType Directory -Force $wrapper | Out-Null
+          Copy-Item (Join-Path $tools 'ccache.exe') (Join-Path $wrapper 'cl.exe') -Force
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vcTools = (Get-Content (Join-Path $vs 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
+          $cl = Join-Path $vs "VC/Tools/MSVC/$vcTools/bin/Hostx64/x64/cl.exe"
+          if (!(Test-Path $cl -PathType Leaf)) { throw "cl.exe was not found at $cl" }
+          $tools >> $env:GITHUB_PATH
+          "NXEMU_CCACHE_CL_DIR=$wrapper\" >> $env:GITHUB_ENV
+          "CCACHE_COMPILER=$cl" >> $env:GITHUB_ENV
+          "CCACHE_DIR=$(Join-Path $PWD 'build/ccache')" >> $env:GITHUB_ENV
+          "CCACHE_BASEDIR=$PWD" >> $env:GITHUB_ENV
+          $identity = $vcTools + (& (Join-Path $tools 'ccache.exe') --version | Out-String)
+          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identity))).ToLowerInvariant()
+          "fingerprint=$hash" >> $env:GITHUB_OUTPUT
+      - name: Restore compiler cache
+        id: build-cache
+        if: steps.scope.outputs.build == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          # Snapshots are written only on master; Cache maintenance keeps the newest.
+          key: windows-vs-ccache-v1-${{ steps.compiler-cache.outputs.fingerprint }}-${{ github.sha }}
+          restore-keys: |
+            windows-vs-ccache-v1-${{ steps.compiler-cache.outputs.fingerprint }}-
+      - name: Reset compiler cache statistics
+        if: steps.scope.outputs.build == 'true'
+        run: |
+          ccache --zero-stats
+          "NXEMU_CACHE_USE_START=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" >> $env:GITHUB_ENV
       - name: Build solution
         if: steps.scope.outputs.build == 'true'
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
           $msbuild = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/MSBuild.exe' | Select-Object -First 1
           if (-not $msbuild) { throw 'MSBuild was not found' }
-          & $msbuild nxemu.sln -m -nologo -verbosity:minimal -property:Configuration=Release -property:Platform=x64
+          $props = Join-Path $PWD 'src/script/msbuild_ccache.props'
+          & $msbuild nxemu.sln -m -nologo -verbosity:minimal -property:Configuration=Release -property:Platform=x64 "-property:ForceImportBeforeCppTargets=$props"
           if ($LASTEXITCODE -ne 0) { throw 'The Visual Studio solution failed to build' }
+      - name: Compiler cache statistics
+        if: ${{ always() && steps.compiler-cache.outcome == 'success' }}
+        run: ccache --show-stats --verbose
+      - name: Check compiler cache freshness
+        id: cache-freshness
+        if: ${{ steps.build-cache.outcome == 'success' && steps.build-cache.outputs.cache-hit != 'true' }}
+        run: python src/script/ci_cache.py decide --tool ccache --master "${{ github.ref == 'refs/heads/master' }}" --matched-key "${{ steps.build-cache.outputs.cache-matched-key }}" --cache-hit "${{ steps.build-cache.outputs.cache-hit }}"
+      # Keep only what this build used, so the snapshot does not grow day after day.
+      - name: Trim compiler cache
+        if: ${{ steps.cache-freshness.outputs.save == 'true' }}
+        run: |
+          $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$env:NXEMU_CACHE_USE_START + 60
+          ccache --evict-older-than "${age}s"
+          if ($LASTEXITCODE -ne 0) { throw 'ccache eviction failed' }
+          ccache --show-stats
+      - name: Save compiler cache
+        if: ${{ steps.cache-freshness.outputs.save == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
