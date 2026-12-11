@@ -13,13 +13,16 @@
 #include "joycon/common_protocol.h"
 #include "joycon/joycon_types.h"
 
-namespace Common::Input {
+namespace Common::Input
+{
 enum class DriverResult;
 }
 
-namespace InputCommon::Joycon {
+namespace InputCommon::Joycon
+{
 
-class IrsProtocol final : private JoyconCommonProtocol {
+class IrsProtocol final : private JoyconCommonProtocol
+{
 public:
     explicit IrsProtocol(std::shared_ptr<JoyconHandle> handle);
 

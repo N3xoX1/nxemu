@@ -8,25 +8,30 @@
 #include <string>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
 #include "input_engine.h"
+#include "yuzu_common/common_types.h"
 
-namespace Common::FS {
+namespace Common::FS
+{
 class IOFile;
 }
 
-namespace InputCommon {
+namespace InputCommon
+{
 
-class VirtualAmiibo final : public InputEngine {
+class VirtualAmiibo final : public InputEngine
+{
 public:
-    enum class State {
+    enum class State
+    {
         Disabled,
         Initialized,
         WaitingForAmiibo,
         TagNearby,
     };
 
-    enum class Info {
+    enum class Info
+    {
         Success,
         UnableToLoad,
         NotAnAmiibo,
@@ -38,25 +43,19 @@ public:
     ~VirtualAmiibo() override;
 
     // Sets polling mode to a controller
-    Common::Input::DriverResult SetPollingMode(
-        const PadIdentifier& identifier_, const Common::Input::PollingMode polling_mode_) override;
+    Common::Input::DriverResult SetPollingMode(const PadIdentifier & identifier_, const Common::Input::PollingMode polling_mode_) override;
 
-    Common::Input::NfcState SupportsNfc(const PadIdentifier& identifier_) const override;
-    Common::Input::NfcState StartNfcPolling(const PadIdentifier& identifier_) override;
-    Common::Input::NfcState StopNfcPolling(const PadIdentifier& identifier_) override;
-    Common::Input::NfcState ReadAmiiboData(const PadIdentifier& identifier_,
-                                           std::vector<u8>& out_data) override;
-    Common::Input::NfcState WriteNfcData(const PadIdentifier& identifier_,
-                                         const std::vector<u8>& data) override;
-    Common::Input::NfcState ReadMifareData(const PadIdentifier& identifier_,
-                                           const Common::Input::MifareRequest& data,
-                                           Common::Input::MifareRequest& out_data) override;
-    Common::Input::NfcState WriteMifareData(const PadIdentifier& identifier_,
-                                            const Common::Input::MifareRequest& data) override;
+    Common::Input::NfcState SupportsNfc(const PadIdentifier & identifier_) const override;
+    Common::Input::NfcState StartNfcPolling(const PadIdentifier & identifier_) override;
+    Common::Input::NfcState StopNfcPolling(const PadIdentifier & identifier_) override;
+    Common::Input::NfcState ReadAmiiboData(const PadIdentifier & identifier_, std::vector<u8> & out_data) override;
+    Common::Input::NfcState WriteNfcData(const PadIdentifier & identifier_, const std::vector<u8> & data) override;
+    Common::Input::NfcState ReadMifareData(const PadIdentifier & identifier_, const Common::Input::MifareRequest & data, Common::Input::MifareRequest & out_data) override;
+    Common::Input::NfcState WriteMifareData(const PadIdentifier & identifier_, const Common::Input::MifareRequest & data) override;
 
     State GetCurrentState() const;
 
-    Info LoadAmiibo(const std::string& amiibo_file);
+    Info LoadAmiibo(const std::string & amiibo_file);
     Info LoadAmiibo(std::span<u8> data);
     Info ReloadAmiibo();
     Info CloseAmiibo();

@@ -11,10 +11,12 @@
 
 // The nn::hid layouts the input module packs host input into. InputControllerState, InputKeyboardState and
 // InputMouseState carry them as raw values, and the operating system reads them back with its own definitions.
-namespace InputModule::SwitchHid {
+namespace InputModule::SwitchHid
+{
 
 // This is nn::hid::NpadButton
-enum class NpadButton : u64 {
+enum class NpadButton : u64
+{
     None = 0,
     A = 1U << 0,
     B = 1U << 1,
@@ -63,7 +65,8 @@ enum class NpadButton : u64 {
 DECLARE_ENUM_FLAG_OPERATORS(NpadButton);
 
 // This is nn::hid::system::NpadBatteryLevel
-enum class NpadBatteryLevel : u32 {
+enum class NpadBatteryLevel : u32
+{
     Empty,
     Critical,
     Low,
@@ -72,14 +75,17 @@ enum class NpadBatteryLevel : u32 {
 };
 
 // This is nn::hid::AnalogStickState
-struct AnalogStickState {
+struct AnalogStickState
+{
     s32 x{};
     s32 y{};
 };
 static_assert(sizeof(AnalogStickState) == 8, "AnalogStickState is an invalid size");
 
-struct NpadButtonState {
-    union {
+struct NpadButtonState
+{
+    union
+    {
         NpadButton raw{};
 
         // Buttons
@@ -132,8 +138,10 @@ struct NpadButtonState {
 static_assert(sizeof(NpadButtonState) == 0x8, "NpadButtonState has incorrect size.");
 
 // This is nn::hid::DebugPadButton
-struct DebugPadButton {
-    union {
+struct DebugPadButton
+{
+    union
+    {
         u32 raw{};
         BitField<0, 1, u32> a;
         BitField<1, 1, u32> b;
@@ -154,20 +162,25 @@ struct DebugPadButton {
 static_assert(sizeof(DebugPadButton) == 0x4, "DebugPadButton is an invalid size");
 
 // This is nn::hid::VibrationValue
-struct VibrationValue {
+struct VibrationValue
+{
     f32 low_amplitude{};
     f32 low_frequency{};
     f32 high_amplitude{};
     f32 high_frequency{};
-    bool operator==(const VibrationValue& b) {
-        if (low_amplitude != b.low_amplitude || high_amplitude != b.high_amplitude) {
+    bool operator==(const VibrationValue & b)
+    {
+        if (low_amplitude != b.low_amplitude || high_amplitude != b.high_amplitude)
+        {
             return false;
         }
         // Changes in frequency without amplitude don't have any effect
-        if (low_amplitude == 0 && high_amplitude == 0) {
+        if (low_amplitude == 0 && high_amplitude == 0)
+        {
             return true;
         }
-        if (low_frequency != b.low_frequency || high_frequency != b.high_frequency) {
+        if (low_frequency != b.low_frequency || high_frequency != b.high_frequency)
+        {
             return false;
         }
         return true;
@@ -183,8 +196,10 @@ constexpr VibrationValue DEFAULT_VIBRATION_VALUE{
 };
 
 // This is nn::hid::KeyboardModifier
-struct KeyboardModifier {
-    union {
+struct KeyboardModifier
+{
+    union
+    {
         u32 raw{};
         BitField<0, 1, u32> control;
         BitField<1, 1, u32> shift;
@@ -201,15 +216,18 @@ struct KeyboardModifier {
 static_assert(sizeof(KeyboardModifier) == 0x4, "KeyboardModifier is an invalid size");
 
 // This is nn::hid::KeyboardKey
-struct KeyboardKey {
+struct KeyboardKey
+{
     // This should be a 256 bit flag
     std::array<u8, 32> key{};
 };
 static_assert(sizeof(KeyboardKey) == 0x20, "KeyboardKey is an invalid size");
 
 // This is nn::hid::MouseButton
-struct MouseButton {
-    union {
+struct MouseButton
+{
+    union
+    {
         u32_le raw{};
         BitField<0, 1, u32> left;
         BitField<1, 1, u32> right;

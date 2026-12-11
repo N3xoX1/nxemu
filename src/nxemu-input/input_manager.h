@@ -6,8 +6,8 @@
 #include "input_mapping.h"
 #include <array>
 #include <memory>
-#include <vector>
 #include <nxemu-module-spec/input.h>
+#include <vector>
 
 namespace InputCommon
 {

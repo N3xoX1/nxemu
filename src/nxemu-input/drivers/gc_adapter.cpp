@@ -4,92 +4,110 @@
 #include "yuzu_common/format.h"
 #include <libusb.h>
 
+#include "drivers/gc_adapter.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/polyfill_thread.h"
-#include <nxemu-module-spec/input.h>
 #include "yuzu_common/thread.h"
-#include "drivers/gc_adapter.h"
+#include <nxemu-module-spec/input.h>
 
-namespace InputCommon {
+namespace InputCommon
+{
 
-class LibUSBContext {
+class LibUSBContext
+{
 public:
-    explicit LibUSBContext() {
+    explicit LibUSBContext()
+    {
         init_result = libusb_init(&ctx);
     }
 
-    ~LibUSBContext() {
+    ~LibUSBContext()
+    {
         libusb_exit(ctx);
     }
 
-    LibUSBContext& operator=(const LibUSBContext&) = delete;
-    LibUSBContext(const LibUSBContext&) = delete;
+    LibUSBContext & operator=(const LibUSBContext &) = delete;
+    LibUSBContext(const LibUSBContext &) = delete;
 
-    LibUSBContext& operator=(LibUSBContext&&) noexcept = delete;
-    LibUSBContext(LibUSBContext&&) noexcept = delete;
+    LibUSBContext & operator=(LibUSBContext &&) noexcept = delete;
+    LibUSBContext(LibUSBContext &&) noexcept = delete;
 
-    [[nodiscard]] int InitResult() const noexcept {
+    [[nodiscard]] int InitResult() const noexcept
+    {
         return init_result;
     }
 
-    [[nodiscard]] libusb_context* get() noexcept {
+    [[nodiscard]] libusb_context * get() noexcept
+    {
         return ctx;
     }
 
 private:
-    libusb_context* ctx;
+    libusb_context * ctx;
     int init_result{};
 };
 
-class LibUSBDeviceHandle {
+class LibUSBDeviceHandle
+{
 public:
-    explicit LibUSBDeviceHandle(libusb_context* ctx, uint16_t vid, uint16_t pid) noexcept {
+    explicit LibUSBDeviceHandle(libusb_context * ctx, uint16_t vid, uint16_t pid) noexcept
+    {
         handle = libusb_open_device_with_vid_pid(ctx, vid, pid);
     }
 
-    ~LibUSBDeviceHandle() noexcept {
-        if (handle) {
+    ~LibUSBDeviceHandle() noexcept
+    {
+        if (handle)
+        {
             libusb_release_interface(handle, 1);
             libusb_close(handle);
         }
     }
 
-    LibUSBDeviceHandle& operator=(const LibUSBDeviceHandle&) = delete;
-    LibUSBDeviceHandle(const LibUSBDeviceHandle&) = delete;
+    LibUSBDeviceHandle & operator=(const LibUSBDeviceHandle &) = delete;
+    LibUSBDeviceHandle(const LibUSBDeviceHandle &) = delete;
 
-    LibUSBDeviceHandle& operator=(LibUSBDeviceHandle&&) noexcept = delete;
-    LibUSBDeviceHandle(LibUSBDeviceHandle&&) noexcept = delete;
+    LibUSBDeviceHandle & operator=(LibUSBDeviceHandle &&) noexcept = delete;
+    LibUSBDeviceHandle(LibUSBDeviceHandle &&) noexcept = delete;
 
-    [[nodiscard]] libusb_device_handle* get() noexcept {
+    [[nodiscard]] libusb_device_handle * get() noexcept
+    {
         return handle;
     }
 
 private:
-    libusb_device_handle* handle{};
+    libusb_device_handle * handle{};
 };
 
-GCAdapter::GCAdapter(std::string input_engine_) : InputEngine(std::move(input_engine_)) {
-    if (usb_adapter_handle) {
+GCAdapter::GCAdapter(std::string input_engine_) :
+    InputEngine(std::move(input_engine_))
+{
+    if (usb_adapter_handle)
+    {
         return;
     }
     LOG_DEBUG(Input, "Initialization started");
 
     libusb_ctx = std::make_unique<LibUSBContext>();
     const int init_res = libusb_ctx->InitResult();
-    if (init_res == LIBUSB_SUCCESS) {
-        adapter_scan_thread =
-            std::jthread([this](std::stop_token stop_token) { AdapterScanThread(stop_token); });
-    } else {
+    if (init_res == LIBUSB_SUCCESS)
+    {
+        adapter_scan_thread = std::jthread([this](std::stop_token stop_token) { AdapterScanThread(stop_token); });
+    }
+    else
+    {
         LOG_ERROR(Input, "libusb could not be initialized. failed with error = {}", init_res);
     }
 }
 
-GCAdapter::~GCAdapter() {
+GCAdapter::~GCAdapter()
+{
     Reset();
 }
 
-void GCAdapter::AdapterInputThread(std::stop_token stop_token) {
+void GCAdapter::AdapterInputThread(std::stop_token stop_token)
+{
     LOG_DEBUG(Input, "Input thread started");
     Common::SetCurrentThreadName("GCAdapter");
     s32 payload_size{};
@@ -97,29 +115,32 @@ void GCAdapter::AdapterInputThread(std::stop_token stop_token) {
 
     adapter_scan_thread = {};
 
-    while (!stop_token.stop_requested()) {
-        libusb_interrupt_transfer(usb_adapter_handle->get(), input_endpoint, adapter_payload.data(),
-                                  static_cast<s32>(adapter_payload.size()), &payload_size, 16);
-        if (IsPayloadCorrect(adapter_payload, payload_size)) {
+    while (!stop_token.stop_requested())
+    {
+        libusb_interrupt_transfer(usb_adapter_handle->get(), input_endpoint, adapter_payload.data(), static_cast<s32>(adapter_payload.size()), &payload_size, 16);
+        if (IsPayloadCorrect(adapter_payload, payload_size))
+        {
             UpdateControllers(adapter_payload);
             UpdateVibrations();
         }
         std::this_thread::yield();
     }
 
-    if (restart_scan_thread) {
-        adapter_scan_thread =
-            std::jthread([this](std::stop_token token) { AdapterScanThread(token); });
+    if (restart_scan_thread)
+    {
+        adapter_scan_thread = std::jthread([this](std::stop_token token) { AdapterScanThread(token); });
         restart_scan_thread = false;
     }
 }
 
-bool GCAdapter::IsPayloadCorrect(const AdapterPayload& adapter_payload, s32 payload_size) {
+bool GCAdapter::IsPayloadCorrect(const AdapterPayload & adapter_payload, s32 payload_size)
+{
     if (payload_size != static_cast<s32>(adapter_payload.size()) ||
-        adapter_payload[0] != LIBUSB_DT_HID) {
-        LOG_DEBUG(Input, "Error reading payload (size: {}, type: {:02x})", payload_size,
-                  adapter_payload[0]);
-        if (input_error_counter++ > 20) {
+        adapter_payload[0] != LIBUSB_DT_HID)
+    {
+        LOG_DEBUG(Input, "Error reading payload (size: {}, type: {:02x})", payload_size, adapter_payload[0]);
+        if (input_error_counter++ > 20)
+        {
             LOG_ERROR(Input, "Timeout, Is the adapter connected?");
             adapter_input_thread.request_stop();
             restart_scan_thread = true;
@@ -131,12 +152,15 @@ bool GCAdapter::IsPayloadCorrect(const AdapterPayload& adapter_payload, s32 payl
     return true;
 }
 
-void GCAdapter::UpdateControllers(const AdapterPayload& adapter_payload) {
-    for (std::size_t port = 0; port < pads.size(); ++port) {
+void GCAdapter::UpdateControllers(const AdapterPayload & adapter_payload)
+{
+    for (std::size_t port = 0; port < pads.size(); ++port)
+    {
         const std::size_t offset = 1 + (9 * port);
         const auto type = static_cast<ControllerTypes>(adapter_payload[offset] >> 4);
         UpdatePadType(port, type);
-        if (DeviceConnected(port)) {
+        if (DeviceConnected(port))
+        {
             const u8 b1 = adapter_payload[offset + 1];
             const u8 b2 = adapter_payload[offset + 2];
             UpdateStateButtons(port, b1, b2);
@@ -145,8 +169,10 @@ void GCAdapter::UpdateControllers(const AdapterPayload& adapter_payload) {
     }
 }
 
-void GCAdapter::UpdatePadType(std::size_t port, ControllerTypes pad_type) {
-    if (pads[port].type == pad_type) {
+void GCAdapter::UpdatePadType(std::size_t port, ControllerTypes pad_type)
+{
+    if (pads[port].type == pad_type)
+    {
         return;
     }
     // Device changed reset device and set new type
@@ -157,15 +183,22 @@ void GCAdapter::UpdatePadType(std::size_t port, ControllerTypes pad_type) {
     pads[port].type = pad_type;
 }
 
-void GCAdapter::UpdateStateButtons(std::size_t port, [[maybe_unused]] u8 b1,
-                                   [[maybe_unused]] u8 b2) {
-    if (port >= pads.size()) {
+void GCAdapter::UpdateStateButtons(std::size_t port, [[maybe_unused]] u8 b1, [[maybe_unused]] u8 b2)
+{
+    if (port >= pads.size())
+    {
         return;
     }
 
     static constexpr std::array<PadButton, 8> b1_buttons{
-        PadButton::ButtonA,    PadButton::ButtonB,     PadButton::ButtonX,    PadButton::ButtonY,
-        PadButton::ButtonLeft, PadButton::ButtonRight, PadButton::ButtonDown, PadButton::ButtonUp,
+        PadButton::ButtonA,
+        PadButton::ButtonB,
+        PadButton::ButtonX,
+        PadButton::ButtonY,
+        PadButton::ButtonLeft,
+        PadButton::ButtonRight,
+        PadButton::ButtonDown,
+        PadButton::ButtonUp,
     };
 
     static constexpr std::array<PadButton, 4> b2_buttons{
@@ -175,35 +208,46 @@ void GCAdapter::UpdateStateButtons(std::size_t port, [[maybe_unused]] u8 b1,
         PadButton::TriggerL,
     };
 
-    for (std::size_t i = 0; i < b1_buttons.size(); ++i) {
+    for (std::size_t i = 0; i < b1_buttons.size(); ++i)
+    {
         const bool button_status = (b1 & (1U << i)) != 0;
         const int button = static_cast<int>(b1_buttons[i]);
         SetButton(pads[port].identifier, button, button_status);
     }
 
-    for (std::size_t j = 0; j < b2_buttons.size(); ++j) {
+    for (std::size_t j = 0; j < b2_buttons.size(); ++j)
+    {
         const bool button_status = (b2 & (1U << j)) != 0;
         const int button = static_cast<int>(b2_buttons[j]);
         SetButton(pads[port].identifier, button, button_status);
     }
 }
 
-void GCAdapter::UpdateStateAxes(std::size_t port, const AdapterPayload& adapter_payload) {
-    if (port >= pads.size()) {
+void GCAdapter::UpdateStateAxes(std::size_t port, const AdapterPayload & adapter_payload)
+{
+    if (port >= pads.size())
+    {
         return;
     }
 
     const std::size_t offset = 1 + (9 * port);
     static constexpr std::array<PadAxes, 6> axes{
-        PadAxes::StickX,    PadAxes::StickY,      PadAxes::SubstickX,
-        PadAxes::SubstickY, PadAxes::TriggerLeft, PadAxes::TriggerRight,
+        PadAxes::StickX,
+        PadAxes::StickY,
+        PadAxes::SubstickX,
+        PadAxes::SubstickY,
+        PadAxes::TriggerLeft,
+        PadAxes::TriggerRight,
     };
 
-    for (const PadAxes axis : axes) {
+    for (const PadAxes axis : axes)
+    {
         const auto index = static_cast<std::size_t>(axis);
         const u8 axis_value = adapter_payload[offset + 3 + index];
-        if (pads[port].reset_origin_counter <= 18) {
-            if (pads[port].axis_origin[index] != axis_value) {
+        if (pads[port].reset_origin_counter <= 18)
+        {
+            if (pads[port].axis_origin[index] != axis_value)
+            {
                 pads[port].reset_origin_counter = 0;
             }
             pads[port].axis_origin[index] = axis_value;
@@ -214,38 +258,44 @@ void GCAdapter::UpdateStateAxes(std::size_t port, const AdapterPayload& adapter_
     }
 }
 
-void GCAdapter::AdapterScanThread(std::stop_token stop_token) {
+void GCAdapter::AdapterScanThread(std::stop_token stop_token)
+{
     Common::SetCurrentThreadName("ScanGCAdapter");
     usb_adapter_handle = nullptr;
     pads = {};
-    while (!Setup() && Common::StoppableTimedWait(stop_token, std::chrono::seconds{2})) {
+    while (!Setup() && Common::StoppableTimedWait(stop_token, std::chrono::seconds{2}))
+    {
     }
 }
 
-bool GCAdapter::Setup() {
+bool GCAdapter::Setup()
+{
     constexpr u16 nintendo_vid = 0x057e;
     constexpr u16 gc_adapter_pid = 0x0337;
-    usb_adapter_handle =
-        std::make_unique<LibUSBDeviceHandle>(libusb_ctx->get(), nintendo_vid, gc_adapter_pid);
-    if (!usb_adapter_handle->get()) {
+    usb_adapter_handle = std::make_unique<LibUSBDeviceHandle>(libusb_ctx->get(), nintendo_vid, gc_adapter_pid);
+    if (!usb_adapter_handle->get())
+    {
         return false;
     }
-    if (!CheckDeviceAccess()) {
+    if (!CheckDeviceAccess())
+    {
         usb_adapter_handle = nullptr;
         return false;
     }
 
-    libusb_device* const device = libusb_get_device(usb_adapter_handle->get());
+    libusb_device * const device = libusb_get_device(usb_adapter_handle->get());
 
     LOG_INFO(Input, "GC adapter is now connected");
     // GC Adapter found and accessible, registering it
-    if (GetGCEndpoint(device)) {
+    if (GetGCEndpoint(device))
+    {
         rumble_enabled = true;
         input_error_counter = 0;
         output_error_counter = 0;
 
         std::size_t port = 0;
-        for (GCController& pad : pads) {
+        for (GCController & pad : pads)
+        {
             pad.identifier = {
                 .guid = Common::UUID{},
                 .port = port++,
@@ -254,63 +304,73 @@ bool GCAdapter::Setup() {
             PreSetController(pad.identifier);
         }
 
-        adapter_input_thread =
-            std::jthread([this](std::stop_token stop_token) { AdapterInputThread(stop_token); });
+        adapter_input_thread = std::jthread([this](std::stop_token stop_token) { AdapterInputThread(stop_token); });
         return true;
     }
     return false;
 }
 
-bool GCAdapter::CheckDeviceAccess() {
+bool GCAdapter::CheckDeviceAccess()
+{
     s32 kernel_driver_error = libusb_kernel_driver_active(usb_adapter_handle->get(), 0);
-    if (kernel_driver_error == 1) {
+    if (kernel_driver_error == 1)
+    {
         kernel_driver_error = libusb_detach_kernel_driver(usb_adapter_handle->get(), 0);
-        if (kernel_driver_error != 0 && kernel_driver_error != LIBUSB_ERROR_NOT_SUPPORTED) {
-            LOG_ERROR(Input, "libusb_detach_kernel_driver failed with error = {}",
-                      kernel_driver_error);
+        if (kernel_driver_error != 0 && kernel_driver_error != LIBUSB_ERROR_NOT_SUPPORTED)
+        {
+            LOG_ERROR(Input, "libusb_detach_kernel_driver failed with error = {}", kernel_driver_error);
         }
     }
 
-    if (kernel_driver_error && kernel_driver_error != LIBUSB_ERROR_NOT_SUPPORTED) {
+    if (kernel_driver_error && kernel_driver_error != LIBUSB_ERROR_NOT_SUPPORTED)
+    {
         usb_adapter_handle = nullptr;
         return false;
     }
 
     const int interface_claim_error = libusb_claim_interface(usb_adapter_handle->get(), 0);
-    if (interface_claim_error) {
+    if (interface_claim_error)
+    {
         LOG_ERROR(Input, "libusb_claim_interface failed with error = {}", interface_claim_error);
         usb_adapter_handle = nullptr;
         return false;
     }
 
     // This fixes payload problems from offbrand GCAdapters
-    const s32 control_transfer_error =
-        libusb_control_transfer(usb_adapter_handle->get(), 0x21, 11, 0x0001, 0, nullptr, 0, 1000);
-    if (control_transfer_error < 0) {
+    const s32 control_transfer_error = libusb_control_transfer(usb_adapter_handle->get(), 0x21, 11, 0x0001, 0, nullptr, 0, 1000);
+    if (control_transfer_error < 0)
+    {
         LOG_ERROR(Input, "libusb_control_transfer failed with error= {}", control_transfer_error);
     }
 
     return true;
 }
 
-bool GCAdapter::GetGCEndpoint(libusb_device* device) {
-    libusb_config_descriptor* config = nullptr;
+bool GCAdapter::GetGCEndpoint(libusb_device * device)
+{
+    libusb_config_descriptor * config = nullptr;
     const int config_descriptor_return = libusb_get_config_descriptor(device, 0, &config);
-    if (config_descriptor_return != LIBUSB_SUCCESS) {
-        LOG_ERROR(Input, "libusb_get_config_descriptor failed with error = {}",
-                  config_descriptor_return);
+    if (config_descriptor_return != LIBUSB_SUCCESS)
+    {
+        LOG_ERROR(Input, "libusb_get_config_descriptor failed with error = {}", config_descriptor_return);
         return false;
     }
 
-    for (u8 ic = 0; ic < config->bNumInterfaces; ic++) {
-        const libusb_interface* interfaceContainer = &config->interface[ic];
-        for (int i = 0; i < interfaceContainer->num_altsetting; i++) {
-            const libusb_interface_descriptor* interface = &interfaceContainer->altsetting[i];
-            for (u8 e = 0; e < interface->bNumEndpoints; e++) {
-                const libusb_endpoint_descriptor* endpoint = &interface->endpoint[e];
-                if ((endpoint->bEndpointAddress & LIBUSB_ENDPOINT_IN) != 0) {
+    for (u8 ic = 0; ic < config->bNumInterfaces; ic++)
+    {
+        const libusb_interface * interfaceContainer = &config->interface[ic];
+        for (int i = 0; i < interfaceContainer->num_altsetting; i++)
+        {
+            const libusb_interface_descriptor * interface = &interfaceContainer->altsetting[i];
+            for (u8 e = 0; e < interface->bNumEndpoints; e++)
+            {
+                const libusb_endpoint_descriptor * endpoint = &interface->endpoint[e];
+                if ((endpoint->bEndpointAddress & LIBUSB_ENDPOINT_IN) != 0)
+                {
                     input_endpoint = endpoint->bEndpointAddress;
-                } else {
+                }
+                else
+                {
                     output_endpoint = endpoint->bEndpointAddress;
                 }
             }
@@ -319,30 +379,31 @@ bool GCAdapter::GetGCEndpoint(libusb_device* device) {
     // This transfer seems to be responsible for clearing the state of the adapter
     // Used to clear the "busy" state of when the device is unexpectedly unplugged
     unsigned char clear_payload = 0x13;
-    libusb_interrupt_transfer(usb_adapter_handle->get(), output_endpoint, &clear_payload,
-                              sizeof(clear_payload), nullptr, 16);
+    libusb_interrupt_transfer(usb_adapter_handle->get(), output_endpoint, &clear_payload, sizeof(clear_payload), nullptr, 16);
     return true;
 }
 
-Common::Input::DriverResult GCAdapter::SetVibration(
-    const PadIdentifier& identifier, const Common::Input::VibrationStatus& vibration) {
+Common::Input::DriverResult GCAdapter::SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration)
+{
     const auto mean_amplitude = (vibration.low_amplitude + vibration.high_amplitude) * 0.5f;
-    const auto processed_amplitude =
-        static_cast<u8>((mean_amplitude + std::pow(mean_amplitude, 0.3f)) * 0.5f * 0x8);
+    const auto processed_amplitude = static_cast<u8>((mean_amplitude + std::pow(mean_amplitude, 0.3f)) * 0.5f * 0x8);
 
     pads[identifier.port].rumble_amplitude = processed_amplitude;
 
-    if (!rumble_enabled) {
+    if (!rumble_enabled)
+    {
         return Common::Input::DriverResult::Disabled;
     }
     return Common::Input::DriverResult::Success;
 }
 
-bool GCAdapter::IsVibrationEnabled([[maybe_unused]] const PadIdentifier& identifier) {
+bool GCAdapter::IsVibrationEnabled([[maybe_unused]] const PadIdentifier & identifier)
+{
     return rumble_enabled;
 }
 
-void GCAdapter::UpdateVibrations() {
+void GCAdapter::UpdateVibrations()
+{
     // Use 8 states to keep the switching between on/off fast enough for
     // a human to feel different vibration strength
     // More states == more rumble strengths == slower update time
@@ -350,7 +411,8 @@ void GCAdapter::UpdateVibrations() {
 
     vibration_counter = (vibration_counter + 1) % vibration_states;
 
-    for (GCController& pad : pads) {
+    for (GCController & pad : pads)
+    {
         const bool vibrate = pad.rumble_amplitude > vibration_counter;
         vibration_changed |= vibrate != pad.enable_vibration;
         pad.enable_vibration = vibrate;
@@ -358,8 +420,10 @@ void GCAdapter::UpdateVibrations() {
     SendVibrations();
 }
 
-void GCAdapter::SendVibrations() {
-    if (!rumble_enabled || !vibration_changed) {
+void GCAdapter::SendVibrations()
+{
+    if (!rumble_enabled || !vibration_changed)
+    {
         return;
     }
     s32 size{};
@@ -369,12 +433,12 @@ void GCAdapter::SendVibrations() {
     const u8 p3 = pads[2].enable_vibration;
     const u8 p4 = pads[3].enable_vibration;
     std::array<u8, 5> payload = {rumble_command, p1, p2, p3, p4};
-    const int err =
-        libusb_interrupt_transfer(usb_adapter_handle->get(), output_endpoint, payload.data(),
-                                  static_cast<s32>(payload.size()), &size, 16);
-    if (err) {
+    const int err = libusb_interrupt_transfer(usb_adapter_handle->get(), output_endpoint, payload.data(), static_cast<s32>(payload.size()), &size, 16);
+    if (err)
+    {
         LOG_DEBUG(Input, "Libusb write failed: {}", libusb_error_name(err));
-        if (output_error_counter++ > 5) {
+        if (output_error_counter++ > 5)
+        {
             LOG_ERROR(Input, "Output timeout, Rumble disabled");
             rumble_enabled = false;
         }
@@ -384,11 +448,13 @@ void GCAdapter::SendVibrations() {
     vibration_changed = false;
 }
 
-bool GCAdapter::DeviceConnected(std::size_t port) const {
+bool GCAdapter::DeviceConnected(std::size_t port) const
+{
     return pads[port].type != ControllerTypes::None;
 }
 
-void GCAdapter::Reset() {
+void GCAdapter::Reset()
+{
     adapter_scan_thread = {};
     adapter_input_thread = {};
     usb_adapter_handle = nullptr;
@@ -396,10 +462,13 @@ void GCAdapter::Reset() {
     libusb_ctx = nullptr;
 }
 
-std::vector<Common::ParamPackage> GCAdapter::GetInputDevices() const {
+std::vector<Common::ParamPackage> GCAdapter::GetInputDevices() const
+{
     std::vector<Common::ParamPackage> devices;
-    for (std::size_t port = 0; port < pads.size(); ++port) {
-        if (!DeviceConnected(port)) {
+    for (std::size_t port = 0; port < pads.size(); ++port)
+    {
+        if (!DeviceConnected(port))
+        {
             continue;
         }
         Common::ParamPackage identifier{};
@@ -411,7 +480,8 @@ std::vector<Common::ParamPackage> GCAdapter::GetInputDevices() const {
     return devices;
 }
 
-ButtonMapping GCAdapter::GetButtonMappingForDevice(const IParamPackage& params) {
+ButtonMapping GCAdapter::GetButtonMappingForDevice(const IParamPackage & params)
+{
     // This list is missing ZL/ZR since those are not considered buttons.
     // We will add those afterwards
     // This list also excludes any button that can't be really mapped
@@ -432,12 +502,14 @@ ButtonMapping GCAdapter::GetButtonMappingForDevice(const IParamPackage& params) 
             {NativeButtonValues::SRRight, PadButton::TriggerR},
             {NativeButtonValues::R, PadButton::TriggerZ},
         };
-    if (!params.Has("port")) {
+    if (!params.Has("port"))
+    {
         return {};
     }
 
     ButtonMapping mapping{};
-    for (const auto& [switch_button, gcadapter_button] : switch_to_gcadapter_button) {
+    for (const auto & [switch_button, gcadapter_button] : switch_to_gcadapter_button)
+    {
         Common::ParamPackage button_params{};
         button_params.Set("engine", GetEngineName());
         button_params.Set("port", params.GetInt("port", 0));
@@ -451,7 +523,8 @@ ButtonMapping GCAdapter::GetButtonMappingForDevice(const IParamPackage& params) 
             std::tuple{NativeButtonValues::ZL, PadButton::TriggerL, PadAxes::TriggerLeft},
             {NativeButtonValues::ZR, PadButton::TriggerR, PadAxes::TriggerRight},
         };
-    for (const auto& [switch_button, gcadapter_button, gcadapter_axis] : switch_to_gcadapter_axis) {
+    for (const auto & [switch_button, gcadapter_button, gcadapter_axis] : switch_to_gcadapter_axis)
+    {
         Common::ParamPackage button_params{};
         button_params.Set("engine", GetEngineName());
         button_params.Set("port", params.GetInt("port", 0));
@@ -465,8 +538,10 @@ ButtonMapping GCAdapter::GetButtonMappingForDevice(const IParamPackage& params) 
     return mapping;
 }
 
-AnalogMapping GCAdapter::GetAnalogMappingForDevice(const IParamPackage & params) {
-    if (!params.Has("port")) {
+AnalogMapping GCAdapter::GetAnalogMappingForDevice(const IParamPackage & params)
+{
+    if (!params.Has("port"))
+    {
         return {};
     }
 
@@ -486,9 +561,11 @@ AnalogMapping GCAdapter::GetAnalogMappingForDevice(const IParamPackage & params)
     return mapping;
 }
 
-ButtonNames GCAdapter::GetUIButtonName(const IParamPackage & params) const {
+ButtonNames GCAdapter::GetUIButtonName(const IParamPackage & params) const
+{
     PadButton button = static_cast<PadButton>(params.GetInt("button", 0));
-    switch (button) {
+    switch (button)
+    {
     case PadButton::ButtonLeft:
         return ButtonNames::ButtonLeft;
     case PadButton::ButtonRight:
@@ -518,11 +595,14 @@ ButtonNames GCAdapter::GetUIButtonName(const IParamPackage & params) const {
     }
 }
 
-ButtonNames GCAdapter::GetUIName(const IParamPackage & params) const {
-    if (params.Has("button")) {
+ButtonNames GCAdapter::GetUIName(const IParamPackage & params) const
+{
+    if (params.Has("button"))
+    {
         return GetUIButtonName(params);
     }
-    if (params.Has("axis")) {
+    if (params.Has("axis"))
+    {
         return ButtonNames::Value;
     }
 

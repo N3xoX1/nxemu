@@ -7,23 +7,25 @@
 #include <mutex>
 #include <unordered_map>
 
-#include "yuzu_common/common_types.h"
 #include "input.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/uuid.h"
 #include <nxemu-module-spec/input.h>
 
 // Pad Identifier of data source
-struct PadIdentifier {
+struct PadIdentifier
+{
     Common::UUID guid{};
     std::size_t port{};
     std::size_t pad{};
 
-    friend constexpr bool operator==(const PadIdentifier&, const PadIdentifier&) = default;
+    friend constexpr bool operator==(const PadIdentifier &, const PadIdentifier &) = default;
 };
 
 // Basic motion data containing data from the sensors and a timestamp in microseconds
-struct BasicMotion {
+struct BasicMotion
+{
     float gyro_x{};
     float gyro_y{};
     float gyro_z{};
@@ -34,7 +36,8 @@ struct BasicMotion {
 };
 
 // Types of input that are stored in the engine
-enum class EngineInputType {
+enum class EngineInputType
+{
     None,
     Analog,
     Battery,
@@ -46,16 +49,20 @@ enum class EngineInputType {
     Nfc,
 };
 
-struct VibrationRequest {
+struct VibrationRequest
+{
     PadIdentifier identifier;
     Common::Input::VibrationStatus vibration;
 };
 
-namespace std {
+namespace std
+{
 // Hash used to create lists from PadIdentifier data
 template <>
-struct hash<PadIdentifier> {
-    size_t operator()(const PadIdentifier& pad_id) const noexcept {
+struct hash<PadIdentifier>
+{
+    size_t operator()(const PadIdentifier & pad_id) const noexcept
+    {
         u64 hash_value = pad_id.guid.Hash();
         hash_value ^= (static_cast<u64>(pad_id.port) << 32);
         hash_value ^= static_cast<u64>(pad_id.pad);
@@ -65,14 +72,16 @@ struct hash<PadIdentifier> {
 
 } // namespace std
 
-namespace InputCommon {
+namespace InputCommon
+{
 
 using AnalogMapping = std::unordered_map<NativeAnalogValues, Common::ParamPackage>;
 using ButtonMapping = std::unordered_map<NativeButtonValues, Common::ParamPackage>;
 using MotionMapping = std::unordered_map<NativeMotionValues, Common::ParamPackage>;
 
 // Data from the engine and device needed for creating a ParamPackage
-struct MappingData {
+struct MappingData
+{
     std::string engine{};
     PadIdentifier pad{};
     EngineInputType type{};
@@ -84,26 +93,33 @@ struct MappingData {
 };
 
 // Triggered if data changed on the controller
-struct UpdateCallback {
+struct UpdateCallback
+{
     std::function<void()> on_change;
 };
 
 // Triggered if data changed on the controller and the engine is on configuring mode
-struct MappingCallback {
-    std::function<void(const MappingData&)> on_data;
+struct MappingCallback
+{
+    std::function<void(const MappingData &)> on_data;
 };
 
 // Input Identifier of data source
-struct InputIdentifier {
+struct InputIdentifier
+{
     PadIdentifier identifier;
     EngineInputType type;
     int index;
     UpdateCallback callback;
 };
 
-class InputEngine {
+class InputEngine
+{
 public:
-    explicit InputEngine(std::string input_engine_) : input_engine{std::move(input_engine_)} {}
+    explicit InputEngine(std::string input_engine_) :
+        input_engine{std::move(input_engine_)}
+    {
+    }
 
     virtual ~InputEngine() = default;
 
@@ -114,151 +130,148 @@ public:
     void EndConfiguration();
 
     // Sets a led pattern for a controller
-    virtual Common::Input::DriverResult SetLeds(
-        [[maybe_unused]] const PadIdentifier& identifier,
-        [[maybe_unused]] const Common::Input::LedStatus& led_status) {
+    virtual Common::Input::DriverResult SetLeds([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const Common::Input::LedStatus & led_status)
+    {
         return Common::Input::DriverResult::NotSupported;
     }
 
     // Sets rumble to a controller
-    virtual Common::Input::DriverResult SetVibration(
-        [[maybe_unused]] const PadIdentifier& identifier,
-        [[maybe_unused]] const Common::Input::VibrationStatus& vibration) {
+    virtual Common::Input::DriverResult SetVibration([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const Common::Input::VibrationStatus & vibration)
+    {
         return Common::Input::DriverResult::NotSupported;
     }
 
     // Returns true if device supports vibrations
-    virtual bool IsVibrationEnabled([[maybe_unused]] const PadIdentifier& identifier) {
+    virtual bool IsVibrationEnabled([[maybe_unused]] const PadIdentifier & identifier)
+    {
         return false;
     }
 
     // Sets polling mode to a controller
-    virtual Common::Input::DriverResult SetPollingMode(
-        [[maybe_unused]] const PadIdentifier& identifier,
-        [[maybe_unused]] const Common::Input::PollingMode polling_mode) {
+    virtual Common::Input::DriverResult SetPollingMode([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const Common::Input::PollingMode polling_mode)
+    {
         return Common::Input::DriverResult::NotSupported;
     }
 
     // Sets camera format to a controller
-    virtual Common::Input::DriverResult SetCameraFormat(
-        [[maybe_unused]] const PadIdentifier& identifier,
-        [[maybe_unused]] Common::Input::CameraFormat camera_format) {
+    virtual Common::Input::DriverResult SetCameraFormat([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] Common::Input::CameraFormat camera_format)
+    {
         return Common::Input::DriverResult::NotSupported;
     }
 
     // Returns success if nfc is supported
-    virtual Common::Input::NfcState SupportsNfc(
-        [[maybe_unused]] const PadIdentifier& identifier) const {
+    virtual Common::Input::NfcState SupportsNfc([[maybe_unused]] const PadIdentifier & identifier) const
+    {
         return Common::Input::NfcState::NotSupported;
     }
 
     // Start scanning for nfc tags
-    virtual Common::Input::NfcState StartNfcPolling(
-        [[maybe_unused]] const PadIdentifier& identifier_) {
+    virtual Common::Input::NfcState StartNfcPolling([[maybe_unused]] const PadIdentifier & identifier_)
+    {
         return Common::Input::NfcState::NotSupported;
     }
 
     // Start scanning for nfc tags
-    virtual Common::Input::NfcState StopNfcPolling(
-        [[maybe_unused]] const PadIdentifier& identifier_) {
+    virtual Common::Input::NfcState StopNfcPolling([[maybe_unused]] const PadIdentifier & identifier_)
+    {
         return Common::Input::NfcState::NotSupported;
     }
 
     // Reads data from amiibo tag
-    virtual Common::Input::NfcState ReadAmiiboData(
-        [[maybe_unused]] const PadIdentifier& identifier_,
-        [[maybe_unused]] std::vector<u8>& out_data) {
+    virtual Common::Input::NfcState ReadAmiiboData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] std::vector<u8> & out_data)
+    {
         return Common::Input::NfcState::NotSupported;
     }
 
     // Writes data to an nfc tag
-    virtual Common::Input::NfcState WriteNfcData([[maybe_unused]] const PadIdentifier& identifier,
-                                                 [[maybe_unused]] const std::vector<u8>& data) {
+    virtual Common::Input::NfcState WriteNfcData([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const std::vector<u8> & data)
+    {
         return Common::Input::NfcState::NotSupported;
     }
 
     // Reads data from mifare tag
-    virtual Common::Input::NfcState ReadMifareData(
-        [[maybe_unused]] const PadIdentifier& identifier_,
-        [[maybe_unused]] const Common::Input::MifareRequest& request,
-        [[maybe_unused]] Common::Input::MifareRequest& out_data) {
+    virtual Common::Input::NfcState ReadMifareData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] const Common::Input::MifareRequest & request, [[maybe_unused]] Common::Input::MifareRequest & out_data)
+    {
         return Common::Input::NfcState::NotSupported;
     }
 
     // Write data to mifare tag
-    virtual Common::Input::NfcState WriteMifareData(
-        [[maybe_unused]] const PadIdentifier& identifier_,
-        [[maybe_unused]] const Common::Input::MifareRequest& request) {
+    virtual Common::Input::NfcState WriteMifareData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] const Common::Input::MifareRequest & request)
+    {
         return Common::Input::NfcState::NotSupported;
     }
 
-    [[nodiscard]] const std::string& GetEngineName() const;
+    [[nodiscard]] const std::string & GetEngineName() const;
 
-    virtual std::vector<Common::ParamPackage> GetInputDevices() const {
+    virtual std::vector<Common::ParamPackage> GetInputDevices() const
+    {
         return {};
     }
 
-    virtual ButtonMapping GetButtonMappingForDevice(
-        [[maybe_unused]] const IParamPackage& params) {
+    virtual ButtonMapping GetButtonMappingForDevice([[maybe_unused]] const IParamPackage & params)
+    {
         return {};
     }
 
-    virtual AnalogMapping GetAnalogMappingForDevice(
-        [[maybe_unused]] const IParamPackage& params) {
+    virtual AnalogMapping GetAnalogMappingForDevice([[maybe_unused]] const IParamPackage & params)
+    {
         return {};
     }
 
-    virtual MotionMapping GetMotionMappingForDevice(
-        [[maybe_unused]] const IParamPackage& params) {
+    virtual MotionMapping GetMotionMappingForDevice([[maybe_unused]] const IParamPackage & params)
+    {
         return {};
     }
 
-    virtual ButtonNames GetUIName(
-        [[maybe_unused]] const IParamPackage& params) const {
+    virtual ButtonNames GetUIName([[maybe_unused]] const IParamPackage & params) const
+    {
         return ButtonNames::Engine;
     }
 
-    virtual u8 GetHatButtonId([[maybe_unused]] const std::string& direction_name) const {
+    virtual u8 GetHatButtonId([[maybe_unused]] const std::string & direction_name) const
+    {
         return 0;
     }
 
-    void PreSetController(const PadIdentifier& identifier);
-    void PreSetButton(const PadIdentifier& identifier, int button);
-    void PreSetHatButton(const PadIdentifier& identifier, int button);
-    void PreSetAxis(const PadIdentifier& identifier, int axis);
-    void PreSetMotion(const PadIdentifier& identifier, int motion);
+    void PreSetController(const PadIdentifier & identifier);
+    void PreSetButton(const PadIdentifier & identifier, int button);
+    void PreSetHatButton(const PadIdentifier & identifier, int button);
+    void PreSetAxis(const PadIdentifier & identifier, int axis);
+    void PreSetMotion(const PadIdentifier & identifier, int motion);
     void ResetButtonState();
     void ResetAnalogState();
 
-    bool GetButton(const PadIdentifier& identifier, int button) const;
-    bool GetHatButton(const PadIdentifier& identifier, int button, u8 direction) const;
-    f32 GetAxis(const PadIdentifier& identifier, int axis) const;
-    Common::Input::BatteryLevel GetBattery(const PadIdentifier& identifier) const;
-    Common::Input::BodyColorStatus GetColor(const PadIdentifier& identifier) const;
-    BasicMotion GetMotion(const PadIdentifier& identifier, int motion) const;
-    Common::Input::CameraStatus GetCamera(const PadIdentifier& identifier) const;
-    Common::Input::NfcStatus GetNfc(const PadIdentifier& identifier) const;
+    bool GetButton(const PadIdentifier & identifier, int button) const;
+    bool GetHatButton(const PadIdentifier & identifier, int button, u8 direction) const;
+    f32 GetAxis(const PadIdentifier & identifier, int axis) const;
+    Common::Input::BatteryLevel GetBattery(const PadIdentifier & identifier) const;
+    Common::Input::BodyColorStatus GetColor(const PadIdentifier & identifier) const;
+    BasicMotion GetMotion(const PadIdentifier & identifier, int motion) const;
+    Common::Input::CameraStatus GetCamera(const PadIdentifier & identifier) const;
+    Common::Input::NfcStatus GetNfc(const PadIdentifier & identifier) const;
 
     int SetCallback(InputIdentifier input_identifier);
     void SetMappingCallback(MappingCallback callback);
     void DeleteCallback(int key);
 
 protected:
-    void SetButton(const PadIdentifier& identifier, int button, bool value);
-    void SetHatButton(const PadIdentifier& identifier, int button, u8 value);
-    void SetAxis(const PadIdentifier& identifier, int axis, f32 value);
-    void SetBattery(const PadIdentifier& identifier, Common::Input::BatteryLevel value);
-    void SetColor(const PadIdentifier& identifier, Common::Input::BodyColorStatus value);
-    void SetMotion(const PadIdentifier& identifier, int motion, const BasicMotion& value);
-    void SetCamera(const PadIdentifier& identifier, const Common::Input::CameraStatus& value);
-    void SetNfc(const PadIdentifier& identifier, const Common::Input::NfcStatus& value);
+    void SetButton(const PadIdentifier & identifier, int button, bool value);
+    void SetHatButton(const PadIdentifier & identifier, int button, u8 value);
+    void SetAxis(const PadIdentifier & identifier, int axis, f32 value);
+    void SetBattery(const PadIdentifier & identifier, Common::Input::BatteryLevel value);
+    void SetColor(const PadIdentifier & identifier, Common::Input::BodyColorStatus value);
+    void SetMotion(const PadIdentifier & identifier, int motion, const BasicMotion & value);
+    void SetCamera(const PadIdentifier & identifier, const Common::Input::CameraStatus & value);
+    void SetNfc(const PadIdentifier & identifier, const Common::Input::NfcStatus & value);
 
-    virtual std::string GetHatButtonName([[maybe_unused]] u8 direction_value) const {
+    virtual std::string GetHatButtonName([[maybe_unused]] u8 direction_value) const
+    {
         return "Unknown";
     }
 
 private:
-    struct ControllerData {
+    struct ControllerData
+    {
         std::unordered_map<int, bool> buttons;
         std::unordered_map<int, u8> hat_buttons;
         std::unordered_map<int, float> axes;
@@ -269,21 +282,16 @@ private:
         Common::Input::NfcStatus nfc{};
     };
 
-    void TriggerOnButtonChange(const PadIdentifier& identifier, int button, bool value);
-    void TriggerOnHatButtonChange(const PadIdentifier& identifier, int button, u8 value);
-    void TriggerOnAxisChange(const PadIdentifier& identifier, int axis, f32 value);
-    void TriggerOnBatteryChange(const PadIdentifier& identifier, Common::Input::BatteryLevel value);
-    void TriggerOnColorChange(const PadIdentifier& identifier,
-                              Common::Input::BodyColorStatus value);
-    void TriggerOnMotionChange(const PadIdentifier& identifier, int motion,
-                               const BasicMotion& value);
-    void TriggerOnCameraChange(const PadIdentifier& identifier,
-                               const Common::Input::CameraStatus& value);
-    void TriggerOnNfcChange(const PadIdentifier& identifier, const Common::Input::NfcStatus& value);
+    void TriggerOnButtonChange(const PadIdentifier & identifier, int button, bool value);
+    void TriggerOnHatButtonChange(const PadIdentifier & identifier, int button, u8 value);
+    void TriggerOnAxisChange(const PadIdentifier & identifier, int axis, f32 value);
+    void TriggerOnBatteryChange(const PadIdentifier & identifier, Common::Input::BatteryLevel value);
+    void TriggerOnColorChange(const PadIdentifier & identifier, Common::Input::BodyColorStatus value);
+    void TriggerOnMotionChange(const PadIdentifier & identifier, int motion, const BasicMotion & value);
+    void TriggerOnCameraChange(const PadIdentifier & identifier, const Common::Input::CameraStatus & value);
+    void TriggerOnNfcChange(const PadIdentifier & identifier, const Common::Input::NfcStatus & value);
 
-    bool IsInputIdentifierEqual(const InputIdentifier& input_identifier,
-                                const PadIdentifier& identifier, EngineInputType type,
-                                int index) const;
+    bool IsInputIdentifierEqual(const InputIdentifier & input_identifier, const PadIdentifier & identifier, EngineInputType type, int index) const;
 
     mutable std::mutex mutex;
     mutable std::mutex mutex_callback;

@@ -8,10 +8,10 @@
 #include <mutex>
 #include <optional>
 
+#include "input.h"
 #include "motion_input.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "input.h"
 #include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 

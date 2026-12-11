@@ -4,10 +4,10 @@
 #include <math.h>
 #include <thread>
 
+#include "drivers/mouse.h"
 #include "input_settings.h"
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/thread.h"
-#include "drivers/mouse.h"
 
 namespace InputCommon
 {
@@ -119,11 +119,9 @@ void Mouse::UpdateStickInput()
 
 void Mouse::UpdateMotionInput()
 {
-    const float sensitivity =
-        IsMousePanningEnabled() ? default_motion_panning_sensitivity : default_motion_sensitivity;
+    const float sensitivity = IsMousePanningEnabled() ? default_motion_panning_sensitivity : default_motion_sensitivity;
 
-    const float rotation_velocity = std::sqrt(last_motion_change.x * last_motion_change.x +
-                                              last_motion_change.y * last_motion_change.y);
+    const float rotation_velocity = std::sqrt(last_motion_change.x * last_motion_change.x + last_motion_change.y * last_motion_change.y);
 
     // Clamp rotation speed
     if (rotation_velocity > maximum_rotation_speed / sensitivity)
@@ -276,8 +274,7 @@ std::vector<Common::ParamPackage> Mouse::GetInputDevices() const
     return devices;
 }
 
-AnalogMapping Mouse::GetAnalogMappingForDevice(
-    [[maybe_unused]] const IParamPackage & params)
+AnalogMapping Mouse::GetAnalogMappingForDevice([[maybe_unused]] const IParamPackage & params)
 {
     // Only overwrite different buttons from default
     AnalogMapping mapping = {};

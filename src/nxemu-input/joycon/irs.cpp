@@ -1,30 +1,38 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "joycon/irs.h"
 #include "input.h"
 #include "yuzu_common/logging/log.h"
-#include "joycon/irs.h"
 
-namespace InputCommon::Joycon {
+namespace InputCommon::Joycon
+{
 
-IrsProtocol::IrsProtocol(std::shared_ptr<JoyconHandle> handle)
-    : JoyconCommonProtocol(std::move(handle)) {}
+IrsProtocol::IrsProtocol(std::shared_ptr<JoyconHandle> handle) :
+    JoyconCommonProtocol(std::move(handle))
+{
+}
 
-Common::Input::DriverResult IrsProtocol::EnableIrs() {
+Common::Input::DriverResult IrsProtocol::EnableIrs()
+{
     LOG_INFO(Input, "Enable IRS");
     ScopedSetBlocking sb(this);
     Common::Input::DriverResult result{Common::Input::DriverResult::Success};
 
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = SetReportMode(ReportMode::NFC_IR_MODE_60HZ);
     }
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = EnableMCU(true);
     }
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = WaitSetMCUMode(ReportMode::NFC_IR_MODE_60HZ, MCUMode::Standby);
     }
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         const MCUConfig config{
             .command = MCUCommand::ConfigureMCU,
             .sub_command = MCUSubCommand::SetMCUMode,
@@ -34,16 +42,20 @@ Common::Input::DriverResult IrsProtocol::EnableIrs() {
 
         result = ConfigureMCU(config);
     }
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = WaitSetMCUMode(ReportMode::NFC_IR_MODE_60HZ, MCUMode::IR);
     }
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = ConfigureIrs();
     }
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = WriteRegistersStep1();
     }
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = WriteRegistersStep2();
     }
 
@@ -52,12 +64,14 @@ Common::Input::DriverResult IrsProtocol::EnableIrs() {
     return result;
 }
 
-Common::Input::DriverResult IrsProtocol::DisableIrs() {
+Common::Input::DriverResult IrsProtocol::DisableIrs()
+{
     LOG_DEBUG(Input, "Disable IRS");
     ScopedSetBlocking sb(this);
     Common::Input::DriverResult result{Common::Input::DriverResult::Success};
 
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = EnableMCU(false);
     }
 
@@ -66,9 +80,11 @@ Common::Input::DriverResult IrsProtocol::DisableIrs() {
     return result;
 }
 
-Common::Input::DriverResult IrsProtocol::SetIrsConfig(IrsMode mode, IrsResolution format) {
+Common::Input::DriverResult IrsProtocol::SetIrsConfig(IrsMode mode, IrsResolution format)
+{
     irs_mode = mode;
-    switch (format) {
+    switch (format)
+    {
     case IrsResolution::Size320x240:
         resolution_code = IrsResolutionCode::Size320x240;
         fragments = IrsFragments::Size320x240;
@@ -98,7 +114,8 @@ Common::Input::DriverResult IrsProtocol::SetIrsConfig(IrsMode mode, IrsResolutio
     }
 
     // Restart feature
-    if (is_enabled) {
+    if (is_enabled)
+    {
         DisableIrs();
         return EnableIrs();
     }
@@ -106,20 +123,23 @@ Common::Input::DriverResult IrsProtocol::SetIrsConfig(IrsMode mode, IrsResolutio
     return Common::Input::DriverResult::Success;
 }
 
-Common::Input::DriverResult IrsProtocol::RequestImage(std::span<u8> buffer) {
-    const u8 next_packet_fragment =
-        static_cast<u8>((packet_fragment + 1) % (static_cast<u8>(fragments) + 1));
+Common::Input::DriverResult IrsProtocol::RequestImage(std::span<u8> buffer)
+{
+    const u8 next_packet_fragment = static_cast<u8>((packet_fragment + 1) % (static_cast<u8>(fragments) + 1));
 
-    if (buffer[0] == 0x31 && buffer[49] == 0x03) {
+    if (buffer[0] == 0x31 && buffer[49] == 0x03)
+    {
         u8 new_packet_fragment = buffer[52];
-        if (new_packet_fragment == next_packet_fragment) {
+        if (new_packet_fragment == next_packet_fragment)
+        {
             packet_fragment = next_packet_fragment;
             memcpy(buf_image.data() + (300 * packet_fragment), buffer.data() + 59, 300);
 
             return RequestFrame(packet_fragment);
         }
 
-        if (new_packet_fragment == packet_fragment) {
+        if (new_packet_fragment == packet_fragment)
+        {
             return RequestFrame(packet_fragment);
         }
 
@@ -129,7 +149,8 @@ Common::Input::DriverResult IrsProtocol::RequestImage(std::span<u8> buffer) {
     return RequestFrame(packet_fragment);
 }
 
-Common::Input::DriverResult IrsProtocol::ConfigureIrs() {
+Common::Input::DriverResult IrsProtocol::ConfigureIrs()
+{
     LOG_DEBUG(Input, "Configure IRS");
     constexpr std::size_t max_tries = 28;
     SubCommandResponse output{};
@@ -149,13 +170,16 @@ Common::Input::DriverResult IrsProtocol::ConfigureIrs() {
     std::array<u8, sizeof(IrsConfigure)> request_data{};
     memcpy(request_data.data(), &irs_configuration, sizeof(IrsConfigure));
     request_data[37] = CalculateMCU_CRC8(request_data.data() + 1, 36);
-    do {
+    do
+    {
         const auto result = SendSubCommand(SubCommand::SET_MCU_CONFIG, request_data, output);
 
-        if (result != Common::Input::DriverResult::Success) {
+        if (result != Common::Input::DriverResult::Success)
+        {
             return result;
         }
-        if (tries++ >= max_tries) {
+        if (tries++ >= max_tries)
+        {
             return Common::Input::DriverResult::WrongReply;
         }
     } while (output.command_data[0] != 0x0b);
@@ -163,7 +187,8 @@ Common::Input::DriverResult IrsProtocol::ConfigureIrs() {
     return Common::Input::DriverResult::Success;
 }
 
-Common::Input::DriverResult IrsProtocol::WriteRegistersStep1() {
+Common::Input::DriverResult IrsProtocol::WriteRegistersStep1()
+{
     LOG_DEBUG(Input, "WriteRegistersStep1");
     Common::Input::DriverResult result{Common::Input::DriverResult::Success};
     constexpr std::size_t max_tries = 28;
@@ -197,25 +222,31 @@ Common::Input::DriverResult IrsProtocol::WriteRegistersStep1() {
     mcu_request[36] = CalculateMCU_CRC8(mcu_request.data(), 36);
     mcu_request[37] = 0xFF;
 
-    if (result != Common::Input::DriverResult::Success) {
+    if (result != Common::Input::DriverResult::Success)
+    {
         return result;
     }
 
-    do {
+    do
+    {
         result = SendSubCommand(SubCommand::SET_MCU_CONFIG, request_data, output);
 
         // First time we need to set the report mode
-        if (result == Common::Input::DriverResult::Success && tries == 0) {
+        if (result == Common::Input::DriverResult::Success && tries == 0)
+        {
             result = SendMCUCommand(SubCommand::SET_REPORT_MODE, mcu_request);
         }
-        if (result == Common::Input::DriverResult::Success && tries == 0) {
+        if (result == Common::Input::DriverResult::Success && tries == 0)
+        {
             GetSubCommandResponse(SubCommand::SET_MCU_CONFIG, output);
         }
 
-        if (result != Common::Input::DriverResult::Success) {
+        if (result != Common::Input::DriverResult::Success)
+        {
             return result;
         }
-        if (tries++ >= max_tries) {
+        if (tries++ >= max_tries)
+        {
             return Common::Input::DriverResult::WrongReply;
         }
     } while (!(output.command_data[0] == 0x13 && output.command_data[2] == 0x07) &&
@@ -224,7 +255,8 @@ Common::Input::DriverResult IrsProtocol::WriteRegistersStep1() {
     return Common::Input::DriverResult::Success;
 }
 
-Common::Input::DriverResult IrsProtocol::WriteRegistersStep2() {
+Common::Input::DriverResult IrsProtocol::WriteRegistersStep2()
+{
     LOG_DEBUG(Input, "WriteRegistersStep2");
     constexpr std::size_t max_tries = 28;
     SubCommandResponse output{};
@@ -252,13 +284,16 @@ Common::Input::DriverResult IrsProtocol::WriteRegistersStep2() {
     std::array<u8, sizeof(IrsWriteRegisters)> request_data{};
     memcpy(request_data.data(), &irs_registers, sizeof(IrsWriteRegisters));
     request_data[37] = CalculateMCU_CRC8(request_data.data() + 1, 36);
-    do {
+    do
+    {
         const auto result = SendSubCommand(SubCommand::SET_MCU_CONFIG, request_data, output);
 
-        if (result != Common::Input::DriverResult::Success) {
+        if (result != Common::Input::DriverResult::Success)
+        {
             return result;
         }
-        if (tries++ >= max_tries) {
+        if (tries++ >= max_tries)
+        {
             return Common::Input::DriverResult::WrongReply;
         }
     } while (output.command_data[0] != 0x13 && output.command_data[0] != 0x23);
@@ -266,7 +301,8 @@ Common::Input::DriverResult IrsProtocol::WriteRegistersStep2() {
     return Common::Input::DriverResult::Success;
 }
 
-Common::Input::DriverResult IrsProtocol::RequestFrame(u8 frame) {
+Common::Input::DriverResult IrsProtocol::RequestFrame(u8 frame)
+{
     std::array<u8, 38> mcu_request{};
     mcu_request[3] = frame;
     mcu_request[36] = CalculateMCU_CRC8(mcu_request.data(), 36);
@@ -274,7 +310,8 @@ Common::Input::DriverResult IrsProtocol::RequestFrame(u8 frame) {
     return SendMCUCommand(SubCommand::SET_REPORT_MODE, mcu_request);
 }
 
-Common::Input::DriverResult IrsProtocol::ResendFrame(u8 frame) {
+Common::Input::DriverResult IrsProtocol::ResendFrame(u8 frame)
+{
     std::array<u8, 38> mcu_request{};
     mcu_request[1] = 0x1;
     mcu_request[2] = frame;
@@ -284,15 +321,18 @@ Common::Input::DriverResult IrsProtocol::ResendFrame(u8 frame) {
     return SendMCUCommand(SubCommand::SET_REPORT_MODE, mcu_request);
 }
 
-std::vector<u8> IrsProtocol::GetImage() const {
+std::vector<u8> IrsProtocol::GetImage() const
+{
     return buf_image;
 }
 
-IrsResolution IrsProtocol::GetIrsFormat() const {
+IrsResolution IrsProtocol::GetIrsFormat() const
+{
     return resolution;
 }
 
-bool IrsProtocol::IsEnabled() const {
+bool IrsProtocol::IsEnabled() const
+{
     return is_enabled;
 }
 

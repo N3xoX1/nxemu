@@ -3,20 +3,22 @@
 
 #pragma once
 
+#include "yuzu_common/logging/log.h"
+#include "yuzu_common/param_package.h"
+#include "yuzu_common/uuid.h"
 #include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#include "yuzu_common/logging/log.h"
-#include "yuzu_common/param_package.h"
-#include "yuzu_common/uuid.h"
 
-namespace Common::Input {
+namespace Common::Input
+{
 
 // Type of data that is expected to receive or send
-enum class InputType {
+enum class InputType
+{
     None,
     Battery,
     Button,
@@ -32,7 +34,8 @@ enum class InputType {
 };
 
 // Internal battery charge level
-enum class BatteryLevel : u32 {
+enum class BatteryLevel : u32
+{
     None,
     Empty,
     Critical,
@@ -42,7 +45,8 @@ enum class BatteryLevel : u32 {
     Charging,
 };
 
-enum class PollingMode {
+enum class PollingMode
+{
     // Constant polling of buttons, analogs and motion data
     Active,
     // Only update on button change, digital analogs
@@ -55,7 +59,8 @@ enum class PollingMode {
     Ring,
 };
 
-enum class CameraFormat {
+enum class CameraFormat
+{
     Size320x240,
     Size160x120,
     Size80x60,
@@ -65,7 +70,8 @@ enum class CameraFormat {
 };
 
 // Different results that can happen from a device request
-enum class DriverResult {
+enum class DriverResult
+{
     Success,
     WrongReply,
     Timeout,
@@ -83,7 +89,8 @@ enum class DriverResult {
 };
 
 // Nfc reply from the controller
-enum class NfcState {
+enum class NfcState
+{
     Success,
     NewAmiibo,
     WaitingForAmiibo,
@@ -96,13 +103,15 @@ enum class NfcState {
 };
 
 // Hint for amplification curve to be used
-enum class VibrationAmplificationType {
+enum class VibrationAmplificationType
+{
     Linear,
     Exponential,
 };
 
 // Button data
-struct ButtonStatus {
+struct ButtonStatus
+{
     Common::UUID uuid{};
     bool value{};
     // Invert value of the button
@@ -119,21 +128,24 @@ struct ButtonStatus {
 using BatteryStatus = BatteryLevel;
 
 // Analog and digital trigger data
-struct TriggerStatus {
+struct TriggerStatus
+{
     Common::UUID uuid{};
     AnalogStatus analog{};
     ButtonStatus pressed{};
 };
 
 // 3D vector representing motion input
-struct MotionSensor {
+struct MotionSensor
+{
     AnalogStatus x{};
     AnalogStatus y{};
     AnalogStatus z{};
 };
 
 // Motion data used to calculate controller orientation
-struct MotionStatus {
+struct MotionStatus
+{
     // Gyroscope vector measurement in radians/s.
     MotionSensor gyro{};
     // Acceleration vector measurement in G force
@@ -145,7 +157,8 @@ struct MotionStatus {
 };
 
 // Data of a single point on a touch screen
-struct TouchStatus {
+struct TouchStatus
+{
     ButtonStatus pressed{};
     AnalogStatus x{};
     AnalogStatus y{};
@@ -153,7 +166,8 @@ struct TouchStatus {
 };
 
 // Physical controller color in RGB format
-struct BodyColorStatus {
+struct BodyColorStatus
+{
     u32 body{};
     u32 buttons{};
     u32 left_grip{};
@@ -161,7 +175,8 @@ struct BodyColorStatus {
 };
 
 // HD rumble data
-struct VibrationStatus {
+struct VibrationStatus
+{
     f32 low_amplitude{};
     f32 low_frequency{};
     f32 high_amplitude{};
@@ -170,7 +185,8 @@ struct VibrationStatus {
 };
 
 // Physical controller LED pattern
-struct LedStatus {
+struct LedStatus
+{
     bool led_1{};
     bool led_2{};
     bool led_3{};
@@ -178,12 +194,14 @@ struct LedStatus {
 };
 
 // Raw data from camera
-struct CameraStatus {
+struct CameraStatus
+{
     CameraFormat format{CameraFormat::None};
     std::vector<u8> data{};
 };
 
-struct NfcStatus {
+struct NfcStatus
+{
     NfcState state{NfcState::Unknown};
     u8 uuid_length;
     u8 protocol;
@@ -191,19 +209,22 @@ struct NfcStatus {
     std::array<u8, 10> uuid;
 };
 
-struct MifareData {
+struct MifareData
+{
     u8 command;
     u8 sector;
     std::array<u8, 0x6> key;
     std::array<u8, 0x10> data;
 };
 
-struct MifareRequest {
+struct MifareRequest
+{
     std::array<MifareData, 0x10> data;
 };
 
 // Callback data consisting of an input type and the equivalent data status
-struct CallbackStatus {
+struct CallbackStatus
+{
     InputType type{InputType::None};
     ButtonStatus button_status{};
     StickStatus stick_status{};
@@ -220,26 +241,33 @@ struct CallbackStatus {
 };
 
 // Triggered once every input change
-struct InputCallback {
-    std::function<void(const CallbackStatus&)> on_change;
+struct InputCallback
+{
+    std::function<void(const CallbackStatus &)> on_change;
 };
 
 /// An abstract class template for an input device (a button, an analog input, etc.).
-class InputDevice {
+class InputDevice
+{
 public:
     virtual ~InputDevice() = default;
 
     // Force input device to update data regardless of the current state
-    virtual void ForceUpdate() {}
+    virtual void ForceUpdate()
+    {
+    }
 
     // Sets the function to be triggered when input changes
-    void SetCallback(InputCallback callback_) {
+    void SetCallback(InputCallback callback_)
+    {
         callback = std::move(callback_);
     }
 
     // Triggers the function set in the callback
-    void TriggerOnChange(const CallbackStatus& status) {
-        if (callback.on_change) {
+    void TriggerOnChange(const CallbackStatus & status)
+    {
+        if (callback.on_change)
+        {
             callback.on_change(status);
         }
     }
@@ -249,75 +277,90 @@ private:
 };
 
 /// An abstract class template for an output device (rumble, LED pattern, polling mode).
-class OutputDevice {
+class OutputDevice
+{
 public:
     virtual ~OutputDevice() = default;
 
-    virtual DriverResult SetLED([[maybe_unused]] const LedStatus& led_status) {
+    virtual DriverResult SetLED([[maybe_unused]] const LedStatus & led_status)
+    {
         return DriverResult::NotSupported;
     }
 
-    virtual DriverResult SetVibration([[maybe_unused]] const VibrationStatus& vibration_status) {
+    virtual DriverResult SetVibration([[maybe_unused]] const VibrationStatus & vibration_status)
+    {
         return DriverResult::NotSupported;
     }
 
-    virtual bool IsVibrationEnabled() {
+    virtual bool IsVibrationEnabled()
+    {
         return false;
     }
 
-    virtual DriverResult SetPollingMode([[maybe_unused]] PollingMode polling_mode) {
+    virtual DriverResult SetPollingMode([[maybe_unused]] PollingMode polling_mode)
+    {
         return DriverResult::NotSupported;
     }
 
-    virtual DriverResult SetCameraFormat([[maybe_unused]] CameraFormat camera_format) {
+    virtual DriverResult SetCameraFormat([[maybe_unused]] CameraFormat camera_format)
+    {
         return DriverResult::NotSupported;
     }
 
-    virtual NfcState SupportsNfc() const {
+    virtual NfcState SupportsNfc() const
+    {
         return NfcState::NotSupported;
     }
 
-    virtual NfcState StartNfcPolling() {
+    virtual NfcState StartNfcPolling()
+    {
         return NfcState::NotSupported;
     }
 
-    virtual NfcState StopNfcPolling() {
+    virtual NfcState StopNfcPolling()
+    {
         return NfcState::NotSupported;
     }
 
-    virtual NfcState ReadAmiiboData([[maybe_unused]] std::vector<u8>& out_data) {
+    virtual NfcState ReadAmiiboData([[maybe_unused]] std::vector<u8> & out_data)
+    {
         return NfcState::NotSupported;
     }
 
-    virtual NfcState WriteNfcData([[maybe_unused]] const std::vector<u8>& data) {
+    virtual NfcState WriteNfcData([[maybe_unused]] const std::vector<u8> & data)
+    {
         return NfcState::NotSupported;
     }
 
-    virtual NfcState ReadMifareData([[maybe_unused]] const MifareRequest& request,
-                                    [[maybe_unused]] MifareRequest& out_data) {
+    virtual NfcState ReadMifareData([[maybe_unused]] const MifareRequest & request, [[maybe_unused]] MifareRequest & out_data)
+    {
         return NfcState::NotSupported;
     }
 
-    virtual NfcState WriteMifareData([[maybe_unused]] const MifareRequest& request) {
+    virtual NfcState WriteMifareData([[maybe_unused]] const MifareRequest & request)
+    {
         return NfcState::NotSupported;
     }
 };
 
 /// An abstract class template for a factory that can create input devices.
 template <typename InputDeviceType>
-class Factory {
+class Factory
+{
 public:
     virtual ~Factory() = default;
-    virtual std::unique_ptr<InputDeviceType> Create(const Common::ParamPackage&) = 0;
+    virtual std::unique_ptr<InputDeviceType> Create(const Common::ParamPackage &) = 0;
 };
 
-namespace Impl {
+namespace Impl
+{
 
 template <typename InputDeviceType>
 using FactoryListType = std::unordered_map<std::string, std::shared_ptr<Factory<InputDeviceType>>>;
 
 template <typename InputDeviceType>
-struct FactoryList {
+struct FactoryList
+{
     static FactoryListType<InputDeviceType> list;
 };
 
@@ -334,20 +377,22 @@ FactoryListType<InputDeviceType> FactoryList<InputDeviceType>::list;
  * @param factory the factory object to register
  */
 template <typename InputDeviceType>
-void RegisterFactory(const std::string& name, std::shared_ptr<Factory<InputDeviceType>> factory) {
+void RegisterFactory(const std::string & name, std::shared_ptr<Factory<InputDeviceType>> factory)
+{
     auto pair = std::make_pair(name, std::move(factory));
-    if (!Impl::FactoryList<InputDeviceType>::list.insert(std::move(pair)).second) {
+    if (!Impl::FactoryList<InputDeviceType>::list.insert(std::move(pair)).second)
+    {
         LOG_ERROR(Input, "Factory '{}' already registered", name);
     }
 }
 
-inline void RegisterInputFactory(const std::string& name,
-                                 std::shared_ptr<Factory<InputDevice>> factory) {
+inline void RegisterInputFactory(const std::string & name, std::shared_ptr<Factory<InputDevice>> factory)
+{
     RegisterFactory<InputDevice>(name, std::move(factory));
 }
 
-inline void RegisterOutputFactory(const std::string& name,
-                                  std::shared_ptr<Factory<OutputDevice>> factory) {
+inline void RegisterOutputFactory(const std::string & name, std::shared_ptr<Factory<OutputDevice>> factory)
+{
     RegisterFactory<OutputDevice>(name, std::move(factory));
 }
 
@@ -357,17 +402,21 @@ inline void RegisterOutputFactory(const std::string& name,
  * @param name the name of the factory to unregister
  */
 template <typename InputDeviceType>
-void UnregisterFactory(const std::string& name) {
-    if (Impl::FactoryList<InputDeviceType>::list.erase(name) == 0) {
+void UnregisterFactory(const std::string & name)
+{
+    if (Impl::FactoryList<InputDeviceType>::list.erase(name) == 0)
+    {
         LOG_ERROR(Input, "Factory '{}' not registered", name);
     }
 }
 
-inline void UnregisterInputFactory(const std::string& name) {
+inline void UnregisterInputFactory(const std::string & name)
+{
     UnregisterFactory<InputDevice>(name);
 }
 
-inline void UnregisterOutputFactory(const std::string& name) {
+inline void UnregisterOutputFactory(const std::string & name)
+{
     UnregisterFactory<OutputDevice>(name);
 }
 
@@ -378,13 +427,16 @@ inline void UnregisterOutputFactory(const std::string& name) {
  * device
  */
 template <typename InputDeviceType>
-std::unique_ptr<InputDeviceType> CreateDeviceFromString(const std::string& params) {
+std::unique_ptr<InputDeviceType> CreateDeviceFromString(const std::string & params)
+{
     const Common::ParamPackage package(params);
     const std::string engine = package.Get("engine", "null");
-    const auto& factory_list = Impl::FactoryList<InputDeviceType>::list;
+    const auto & factory_list = Impl::FactoryList<InputDeviceType>::list;
     const auto pair = factory_list.find(engine);
-    if (pair == factory_list.end()) {
-        if (engine != "null") {
+    if (pair == factory_list.end())
+    {
+        if (engine != "null")
+        {
             LOG_ERROR(Input, "Unknown engine name: {}", engine);
         }
         return std::make_unique<InputDeviceType>();
@@ -392,11 +444,13 @@ std::unique_ptr<InputDeviceType> CreateDeviceFromString(const std::string& param
     return pair->second->Create(package);
 }
 
-inline std::unique_ptr<InputDevice> CreateInputDeviceFromString(const std::string& params) {
+inline std::unique_ptr<InputDevice> CreateInputDeviceFromString(const std::string & params)
+{
     return CreateDeviceFromString<InputDevice>(params);
 }
 
-inline std::unique_ptr<OutputDevice> CreateOutputDeviceFromString(const std::string& params) {
+inline std::unique_ptr<OutputDevice> CreateOutputDeviceFromString(const std::string & params)
+{
     return CreateDeviceFromString<OutputDevice>(params);
 }
 
@@ -406,12 +460,15 @@ inline std::unique_ptr<OutputDevice> CreateOutputDeviceFromString(const std::str
  * @param package A ParamPackage that contains all parameters for creating the device
  */
 template <typename InputDeviceType>
-std::unique_ptr<InputDeviceType> CreateDevice(const ParamPackage& package) {
+std::unique_ptr<InputDeviceType> CreateDevice(const ParamPackage & package)
+{
     const std::string engine = package.Get("engine", "null");
-    const auto& factory_list = Impl::FactoryList<InputDeviceType>::list;
+    const auto & factory_list = Impl::FactoryList<InputDeviceType>::list;
     const auto pair = factory_list.find(engine);
-    if (pair == factory_list.end()) {
-        if (engine != "null") {
+    if (pair == factory_list.end())
+    {
+        if (engine != "null")
+        {
             LOG_ERROR(Input, "Unknown engine name: {}", engine);
         }
         return std::make_unique<InputDeviceType>();
@@ -419,11 +476,13 @@ std::unique_ptr<InputDeviceType> CreateDevice(const ParamPackage& package) {
     return pair->second->Create(package);
 }
 
-inline std::unique_ptr<InputDevice> CreateInputDevice(const ParamPackage& package) {
+inline std::unique_ptr<InputDevice> CreateInputDevice(const ParamPackage & package)
+{
     return CreateDevice<InputDevice>(package);
 }
 
-inline std::unique_ptr<OutputDevice> CreateOutputDevice(const ParamPackage& package) {
+inline std::unique_ptr<OutputDevice> CreateOutputDevice(const ParamPackage & package)
+{
     return CreateDevice<OutputDevice>(package);
 }
 

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2017 Citra Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "input_settings.h"
 #include "stick_from_buttons.h"
+#include "input_settings.h"
 #include "yuzu_common/math_util.h"
 #include <chrono>
 #include <cmath>
@@ -34,34 +34,29 @@ public:
         modifier_angle(modifier_angle_)
     {
         up->SetCallback({
-            .on_change =
-                [this](const Common::Input::CallbackStatus & callback_) {
-                    UpdateUpButtonStatus(callback_);
-                },
+            .on_change = [this](const Common::Input::CallbackStatus & callback_) {
+                UpdateUpButtonStatus(callback_);
+            },
         });
         down->SetCallback({
-            .on_change =
-                [this](const Common::Input::CallbackStatus & callback_) {
-                    UpdateDownButtonStatus(callback_);
-                },
+            .on_change = [this](const Common::Input::CallbackStatus & callback_) {
+                UpdateDownButtonStatus(callback_);
+            },
         });
         left->SetCallback({
-            .on_change =
-                [this](const Common::Input::CallbackStatus & callback_) {
-                    UpdateLeftButtonStatus(callback_);
-                },
+            .on_change = [this](const Common::Input::CallbackStatus & callback_) {
+                UpdateLeftButtonStatus(callback_);
+            },
         });
         right->SetCallback({
-            .on_change =
-                [this](const Common::Input::CallbackStatus & callback_) {
-                    UpdateRightButtonStatus(callback_);
-                },
+            .on_change = [this](const Common::Input::CallbackStatus & callback_) {
+                UpdateRightButtonStatus(callback_);
+            },
         });
         modifier->SetCallback({
-            .on_change =
-                [this](const Common::Input::CallbackStatus & callback_) {
-                    UpdateModButtonStatus(callback_);
-                },
+            .on_change = [this](const Common::Input::CallbackStatus & callback_) {
+                UpdateModButtonStatus(callback_);
+            },
         });
         updater->SetCallback({
             .on_change = [this]([[maybe_unused]] const Common::Input::CallbackStatus & callback_) { SoftUpdate(); },
@@ -263,8 +258,7 @@ public:
         }
 
         const auto now = std::chrono::steady_clock::now();
-        const auto time_difference = static_cast<u64>(
-            std::chrono::duration_cast<std::chrono::milliseconds>(now - last_update).count());
+        const auto time_difference = static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(now - last_update).count());
 
         if (time_difference < 10)
         {
@@ -364,8 +358,7 @@ private:
     std::chrono::time_point<std::chrono::steady_clock> last_update;
 };
 
-std::unique_ptr<Common::Input::InputDevice> StickFromButton::Create(
-    const Common::ParamPackage & params)
+std::unique_ptr<Common::Input::InputDevice> StickFromButton::Create(const Common::ParamPackage & params)
 {
     const std::string null_engine = Common::ParamPackage{{"engine", "null"}}.Serialize();
     auto up = Common::Input::CreateInputDeviceFromString(params.Get("up", null_engine));

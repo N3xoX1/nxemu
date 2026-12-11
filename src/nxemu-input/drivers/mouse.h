@@ -5,13 +5,15 @@
 
 #include <thread>
 
+#include "input_engine.h"
 #include "yuzu_common/polyfill_thread.h"
 #include "yuzu_common/vector_math.h"
-#include "input_engine.h"
 
-namespace InputCommon {
+namespace InputCommon
+{
 
-enum class MouseButton {
+enum class MouseButton
+{
     Left,
     Right,
     Wheel,
@@ -26,7 +28,8 @@ enum class MouseButton {
  * A button device factory representing a keyboard. It receives keyboard events and forward them
  * to all button devices it created.
  */
-class Mouse final : public InputEngine {
+class Mouse final : public InputEngine
+{
 public:
     explicit Mouse(std::string input_engine_);
 
@@ -91,8 +94,8 @@ public:
     void ReleaseAllButtons();
 
     std::vector<Common::ParamPackage> GetInputDevices() const override;
-    AnalogMapping GetAnalogMappingForDevice(const IParamPackage& params) override;
-    ButtonNames GetUIName(const IParamPackage& params) const override;
+    AnalogMapping GetAnalogMappingForDevice(const IParamPackage & params) override;
+    ButtonNames GetUIName(const IParamPackage & params) const override;
 
 private:
     void UpdateThread(std::stop_token stop_token);
@@ -101,7 +104,7 @@ private:
 
     bool IsMousePanningEnabled();
 
-    ButtonNames GetUIButtonName(const IParamPackage& params) const;
+    ButtonNames GetUIButtonName(const IParamPackage & params) const;
 
     Common::Vec2<int> mouse_origin;
     Common::Vec2<int> last_mouse_position;
