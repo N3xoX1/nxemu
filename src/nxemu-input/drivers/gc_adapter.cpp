@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2014 Dolphin Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include <fmt/format.h>
+#include "yuzu_common/format.h"
 #include <libusb.h>
 
 #include "yuzu_common/logging/log.h"

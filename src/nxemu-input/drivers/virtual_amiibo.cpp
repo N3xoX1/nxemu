@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <fmt/format.h>
 
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"

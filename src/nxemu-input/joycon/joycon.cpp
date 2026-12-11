@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include <fmt/format.h>
+#include "yuzu_common/format.h"
 
 #include "input_settings.h"
 #include "yuzu_common/param_package.h"
