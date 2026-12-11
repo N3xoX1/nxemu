@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <nxemu-module-spec/input.h>
 #include <string>
-#include <vector>
 
 using ButtonsRaw = std::array<std::string, static_cast<size_t>(NativeButtonValues::NumButtons)>;
 using AnalogsRaw = std::array<std::string, static_cast<size_t>(NativeAnalogValues::NumAnalogs)>;
@@ -33,12 +32,6 @@ struct InputPlayer
     bool use_system_vibrator{};
 };
 
-struct TouchFromButtonMap
-{
-    std::string name;
-    std::vector<std::string> buttons;
-};
-
 struct InputSettings
 {
     std::array<InputPlayer, INPUT_MAX_PLAYERS> players;
@@ -52,10 +45,6 @@ struct InputSettings
     bool enable_raw_input;
     bool enable_joycon_driver;
     bool enable_procon_driver;
-    std::string udp_input_servers;
-    bool enable_udp_controller;
-    bool tas_enable;
-    bool tas_loop;
     bool mouse_panning;
     // The mouse is reported to games, so it is not used as a touch screen
     bool mouse_enabled;
@@ -65,9 +54,6 @@ struct InputSettings
     uint8_t mouse_panning_decay_strength;
     uint8_t mouse_panning_min_decay;
     bool emulate_analog_keyboard;
-    std::string touch_device;
-    int32_t touch_from_button_map_index;
-    std::vector<TouchFromButtonMap> touch_from_button_maps;
 };
 
 extern InputSettings inputSettings;

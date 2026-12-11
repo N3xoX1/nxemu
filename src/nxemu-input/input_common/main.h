@@ -15,7 +15,6 @@ class ParamPackage;
 
 namespace InputCommon {
 class Android;
-class Camera;
 class Keyboard;
 class Mouse;
 class TouchScreen;
@@ -23,10 +22,6 @@ class VirtualAmiibo;
 class VirtualGamepad;
 struct MappingData;
 } // namespace InputCommon
-
-namespace InputCommon::TasInput {
-class Tas;
-} // namespace InputCommon::TasInput
 
 namespace InputCommon {
 
@@ -73,18 +68,6 @@ public:
     /// Retrieves the underlying touch screen device.
     [[nodiscard]] const TouchScreen* GetTouchScreen() const;
 
-    /// Retrieves the underlying tas input device.
-    [[nodiscard]] TasInput::Tas* GetTas();
-
-    /// Retrieves the underlying tas input device.
-    [[nodiscard]] const TasInput::Tas* GetTas() const;
-
-    /// Retrieves the underlying camera input device.
-    [[nodiscard]] Camera* GetCamera();
-
-    /// Retrieves the underlying camera input device.
-    [[nodiscard]] const Camera* GetCamera() const;
-
     /// Retrieves the underlying android input device.
     [[nodiscard]] Android* GetAndroid();
 
@@ -128,9 +111,6 @@ public:
 
     /// Returns true if axis of a stick aren't mapped in the correct direction
     [[nodiscard]] bool IsStickInverted(const IParamPackage & device) const;
-
-    /// Reloads the input devices.
-    void ReloadInputDevices();
 
     /// Start polling from all backends for a desired input type.
     void BeginMapping(PollingInputType type);

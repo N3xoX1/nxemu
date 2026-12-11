@@ -228,16 +228,7 @@ bool MappingFactory::IsDriverValid(const MappingData & data) const
     {
         return false;
     }
-    // To prevent mapping with two devices we disable any UDP except motion
-    if (!inputSettings.enable_udp_controller && data.engine == "cemuhookudp" && data.type != EngineInputType::Motion)
-    {
-        return false;
-    }
     // The following drivers don't need to be mapped
-    if (data.engine == "touch_from_button")
-    {
-        return false;
-    }
     if (data.engine == "analog_from_button")
     {
         return false;

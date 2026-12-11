@@ -5,16 +5,12 @@
 #include <memory>
 #include "yuzu_common/input.h"
 #include "yuzu_common/param_package.h"
-#include "input_common/drivers/camera.h"
 #include "input_common/drivers/keyboard.h"
 #include "input_common/drivers/mouse.h"
-#include "input_common/drivers/tas_input.h"
 #include "input_common/drivers/touch_screen.h"
-#include "input_common/drivers/udp_client.h"
 #include "input_common/drivers/virtual_amiibo.h"
 #include "input_common/drivers/virtual_gamepad.h"
 #include "input_common/helpers/stick_from_buttons.h"
-#include "input_common/helpers/touch_from_buttons.h"
 #include "input_common/input_engine.h"
 #include "input_common/input_mapping.h"
 #include "input_common/input_poller.h"
@@ -80,9 +76,6 @@ struct InputSubsystem::Impl {
 #ifdef HAVE_LIBUSB
         RegisterEngine("gcpad", gcadapter);
 #endif
-        RegisterEngine("cemuhookudp", udp_client);
-        RegisterEngine("tas", tas_input);
-        RegisterEngine("camera", camera);
 #ifdef ANDROID
         RegisterEngine("android", android);
 #endif
@@ -93,8 +86,6 @@ struct InputSubsystem::Impl {
         RegisterEngine("joycon", joycon);
 #endif
 
-        Common::Input::RegisterInputFactory("touch_from_button",
-                                            std::make_shared<TouchFromButton>());
         Common::Input::RegisterInputFactory("analog_from_button",
                                             std::make_shared<StickFromButton>());
     }
@@ -114,9 +105,6 @@ struct InputSubsystem::Impl {
 #ifdef HAVE_LIBUSB
         UnregisterEngine(gcadapter);
 #endif
-        UnregisterEngine(udp_client);
-        UnregisterEngine(tas_input);
-        UnregisterEngine(camera);
 #ifdef ANDROID
         UnregisterEngine(android);
 #endif
@@ -127,7 +115,6 @@ struct InputSubsystem::Impl {
         UnregisterEngine(joycon);
 #endif
 
-        Common::Input::UnregisterInputFactory("touch_from_button");
         Common::Input::UnregisterInputFactory("analog_from_button");
     }
 
@@ -150,8 +137,6 @@ struct InputSubsystem::Impl {
         auto gcadapter_devices = gcadapter->GetInputDevices();
         devices.insert(devices.end(), gcadapter_devices.begin(), gcadapter_devices.end());
 #endif
-        auto udp_devices = udp_client->GetInputDevices();
-        devices.insert(devices.end(), udp_devices.begin(), udp_devices.end());
 #ifdef HAVE_SDL
         auto joycon_devices = joycon->GetInputDevices();
         devices.insert(devices.end(), joycon_devices.begin(), joycon_devices.end());
@@ -187,9 +172,6 @@ struct InputSubsystem::Impl {
             return gcadapter;
         }
 #endif
-        if (engine == udp_client->GetEngineName()) {
-            return udp_client;
-        }
 #ifdef HAVE_SDL
         if (engine == sdl->GetEngineName()) {
             return sdl;
@@ -273,12 +255,6 @@ struct InputSubsystem::Impl {
             return true;
         }
 #endif
-        if (engine == udp_client->GetEngineName()) {
-            return true;
-        }
-        if (engine == tas_input->GetEngineName()) {
-            return true;
-        }
         if (engine == virtual_gamepad->GetEngineName()) {
             return true;
         }
@@ -302,7 +278,6 @@ struct InputSubsystem::Impl {
 #ifdef HAVE_LIBUSB
         gcadapter->BeginConfiguration();
 #endif
-        udp_client->BeginConfiguration();
 #ifdef HAVE_SDL
         sdl->BeginConfiguration();
         joycon->BeginConfiguration();
@@ -318,7 +293,6 @@ struct InputSubsystem::Impl {
 #ifdef HAVE_LIBUSB
         gcadapter->EndConfiguration();
 #endif
-        udp_client->EndConfiguration();
 #ifdef HAVE_SDL
         sdl->EndConfiguration();
         joycon->EndConfiguration();
@@ -342,9 +316,6 @@ struct InputSubsystem::Impl {
     std::shared_ptr<Keyboard> keyboard;
     std::shared_ptr<Mouse> mouse;
     std::shared_ptr<TouchScreen> touch_screen;
-    std::shared_ptr<TasInput::Tas> tas_input;
-    std::shared_ptr<CemuhookUDP::UDPClient> udp_client;
-    std::shared_ptr<Camera> camera;
     std::shared_ptr<VirtualAmiibo> virtual_amiibo;
     std::shared_ptr<VirtualGamepad> virtual_gamepad;
 
@@ -396,22 +367,6 @@ TouchScreen* InputSubsystem::GetTouchScreen() {
 
 const TouchScreen* InputSubsystem::GetTouchScreen() const {
     return impl->touch_screen.get();
-}
-
-TasInput::Tas* InputSubsystem::GetTas() {
-    return impl->tas_input.get();
-}
-
-const TasInput::Tas* InputSubsystem::GetTas() const {
-    return impl->tas_input.get();
-}
-
-Camera* InputSubsystem::GetCamera() {
-    return impl->camera.get();
-}
-
-const Camera* InputSubsystem::GetCamera() const {
-    return impl->camera.get();
 }
 
 #ifdef ANDROID
@@ -469,10 +424,6 @@ bool InputSubsystem::IsStickInverted(const IParamPackage & params) const {
         return impl->IsStickInverted(params);
     }
     return false;
-}
-
-void InputSubsystem::ReloadInputDevices() {
-    impl->udp_client.get()->ReloadSockets();
 }
 
 void InputSubsystem::BeginMapping(PollingInputType type) 
