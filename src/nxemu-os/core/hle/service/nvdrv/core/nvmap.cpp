@@ -10,6 +10,7 @@
 #include "core/hle/service/nvdrv/core/nvmap.h"
 #include "core/memory.h"
 #include "yuzu_common/alignment.h"
+#include "yuzu_common/guest_write_journal.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/yuzu_assert.h"
 #include <nxemu-module-spec/video.h>
@@ -71,6 +72,7 @@ NvResult NvMap::Handle::Alloc(Flags pFlags, u32 pAlign, u8 pKind, u64 pAddress,
     owner_process = session->process;
     device_address_space_locked = true;
     allocated = true;
+    Common::GuestWriteJournal::RecordEvent(Common::GuestWriteJournal::Source::NvMapAlloc, address, 0, size, id);
 
     return NvResult::Success;
 }
@@ -118,6 +120,9 @@ void NvMap::AddHandle(std::shared_ptr<Handle> handle_description)
 
 void NvMap::UnmapHandle(Handle & handle_description)
 {
+    Common::GuestWriteJournal::RecordEvent(Common::GuestWriteJournal::Source::NvMapUnmap, handle_description.address, 0,
+                    handle_description.aligned_size, handle_description.id,
+                    handle_description.d_address);
     // Remove pending unmap queue entry if needed
     if (handle_description.unmap_queue_entry)
     {
@@ -429,7 +434,10 @@ std::optional<NvMap::FreeInfo> NvMap::FreeHandle(Handle::Id handle, bool interna
 
     // User and emulator-internal references are equivalent owners of the nvmap allocation. The
     // last one to disappear must perform the same final cleanup.
-    if (FinalizeHandleLocked(*handle_description))
+    const bool finalized = FinalizeHandleLocked(*handle_description);
+    Common::GuestWriteJournal::RecordEvent(Common::GuestWriteJournal::Source::NvMapFree, freeInfo.address, 0, freeInfo.size, handle,
+                    finalized ? 1 : 0);
+    if (finalized)
     {
         LOG_DEBUG(Service_NVDRV, "Removed nvmap handle: {}", handle);
     }

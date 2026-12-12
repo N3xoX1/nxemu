@@ -61,6 +61,7 @@
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/free_region_manager.h"
+#include "yuzu_common/guest_write_journal.h"
 #include "yuzu_common/host_memory.h"
 #include "yuzu_common/logging/log.h"
 
@@ -1199,6 +1200,7 @@ HostMemory::HostMemory(size_t backing_size_, size_t virtual_size_)
     }
     num_granules = (backing_size + (size_t{1} << GranuleShift) - 1) >> GranuleShift;
     granules = std::make_unique<std::atomic<u8>[]>(num_granules);
+    Common::GuestWriteJournal::SetBacking(backing_base, backing_size);
 }
 
 HostMemory::~HostMemory() = default;
@@ -1498,6 +1500,9 @@ void HostMemory::Protect(size_t virtual_offset, size_t length, MemoryPermission 
 }
 
 void HostMemory::ClearBackingRegion(size_t physical_offset, size_t length, u32 fill_value) {
+    Common::GuestWriteJournal::RecordEvent(
+        Common::GuestWriteJournal::Source::HostClear, 0,
+        reinterpret_cast<u64>(backing_base) + physical_offset, length, fill_value, physical_offset);
 #ifdef _WIN32
     CommitBackingRegion(physical_offset, length);
 #endif
@@ -1692,6 +1697,9 @@ bool HostMemory::ReleaseFreeBackingRange(size_t physical_offset, size_t length) 
     if (HasPinnedGranule(physical_offset, length)) {
         return false;
     }
+    Common::GuestWriteJournal::RecordEvent(
+        Common::GuestWriteJournal::Source::HostReclaim, 0,
+        reinterpret_cast<u64>(backing_base) + physical_offset, length, 0, physical_offset);
 #ifdef _WIN32
     // Windows frees an all-zero page that leaves the working set without writing it to the
     // pagefile, so zeroing and trimming returns the RAM (not the commit).

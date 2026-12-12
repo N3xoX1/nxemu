@@ -3,6 +3,7 @@
 #include "resolution_scales.h"
 #include "rml_events.h"
 #include "scaling_filters.h"
+#include "diag_flags.h"
 #include <RmlUi/Core.h>
 #include <algorithm>
 #include <cmath>
@@ -353,6 +354,7 @@ MainWindow::MainWindow(UiWindow & window, EmulatorSession & session, GameLibrary
     m_hotkeyRevision(Hotkeys::Revision())
 {
     m_session.SetListener(this);
+    DiagFlags::Apply();
 }
 
 MainWindow::~MainWindow()
@@ -1003,6 +1005,16 @@ void MainWindow::Run(Action action)
             return;
         }
     }
+    if (action >= Action::DiagFlagFirst && action <= Action::DiagFlagLast)
+    {
+        const size_t index = static_cast<size_t>(static_cast<int>(action) - static_cast<int>(Action::DiagFlagFirst));
+        if (index < DiagFlags::kFlags.size())
+        {
+            DiagFlags::Toggle(index);
+        }
+        m_menuDirty = true;
+        return;
+    }
     switch (action)
     {
     case Action::SelectCustomPresentation:
@@ -1279,6 +1291,7 @@ void MainWindow::Run(Action action)
     }
     case Action::OpenAppDirectory: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::YuzuDir)); break;
     case Action::OpenLogDirectory: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::LogDir)); break;
+    case Action::DiagOpenLogs: OpenDirectory(Common::FS::GetYuzuPathString(Common::FS::YuzuPath::LogDir)); break;
     case Action::ToggleFullscreen:
         if (m_session.IsRunning() || m_window.IsFullscreen())
         {
@@ -1420,7 +1433,7 @@ void MainWindow::BindEvents()
     UiEvents::Listen(m_document->GetElementById("icon-size-slider"), "change", [this](Rml::Event & event) {
         m_pendingIconSize = std::clamp(static_cast<int>(std::lround(event.GetParameter<float>("value", 0.0f))), kGameIconMin, kGameIconMax);
     });
-    for (const char * id : {"games-sort", "docked-mode", "scaling-filter", "speed-settings", "profile", "details-folders", "cheats-menu"})
+    for (const char * id : {"games-sort", "docked-mode", "scaling-filter", "speed-settings", "profile", "details-folders", "cheats-menu", "diag-menu"})
     {
         Rml::Element * select = m_document->GetElementById(id);
         UiEvents::Listen(select, "click", [this, select](Rml::Event &) {
@@ -2632,6 +2645,22 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
     else if (origin->GetId() == "cheats-menu")
     {
         items = CheatMenuItems(false);
+    }
+    else if (origin->GetId() == "diag-menu")
+    {
+        // Processor accuracy Accurate already removes the shortcuts tested here
+        items.push_back(MenuItem::Heading("One test at a time, in order (processor accuracy Automatic, next game launch)"));
+        const auto & values = DiagFlags::Values();
+        for (size_t i = 0; i < DiagFlags::kFlags.size(); ++i)
+        {
+            auto item = MenuItem::Check(static_cast<int>(Action::DiagFlagFirst) + static_cast<int>(i),
+                DiagFlags::kFlags[i].label, values[i]);
+            item.hint = DiagFlags::kFlags[i].hint;
+            item.stays = true;
+            items.push_back(std::move(item));
+        }
+        items.push_back(MenuItem::Separator());
+        items.push_back(MenuItem::Action(static_cast<int>(Action::DiagOpenLogs), "Open log folder"));
     }
     else if (origin->GetId() == "speed-settings")
     {

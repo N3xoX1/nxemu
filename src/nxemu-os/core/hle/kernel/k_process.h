@@ -742,6 +742,8 @@ public:
         return m_memory;
     }
 
+    void DiagnoseCrash(const CpuThreadContext & ctx);
+
     Core::Memory::Memory & GetCoreMemory()
     {
         return m_memory;
