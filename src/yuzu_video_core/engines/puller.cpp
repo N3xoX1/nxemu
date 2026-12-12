@@ -168,6 +168,9 @@ void Puller::ProcessSemaphoreAcquire() {
         regs.acquire_mode = false;
         regs.acquire_source = false;
     }
+
+    // CPU writes wait for a harvest: the commands after the acquire must see the ones made before the release
+    rasterizer->InvalidateGPUCache();
 }
 
 /// Calls a GPU puller method.
