@@ -119,7 +119,6 @@ public:
 
     bool UpdateMotion(SDL_GamepadSensorEvent event)
     {
-        constexpr float gravity_constant = 9.80665f;
         std::scoped_lock lock{m_mutex};
         // Event timestamps are in nanoseconds
         const u64 time_difference = event.timestamp - m_lastMotionUpdate;
@@ -128,9 +127,9 @@ public:
         {
         case SDL_SENSOR_ACCEL:
         {
-            m_motion.accel_x = -event.data[0] / gravity_constant;
-            m_motion.accel_y = event.data[2] / gravity_constant;
-            m_motion.accel_z = -event.data[1] / gravity_constant;
+            m_motion.accel_x = -event.data[0] / SDL_STANDARD_GRAVITY;
+            m_motion.accel_y = event.data[2] / SDL_STANDARD_GRAVITY;
+            m_motion.accel_z = -event.data[1] / SDL_STANDARD_GRAVITY;
             break;
         }
         case SDL_SENSOR_GYRO:
@@ -174,33 +173,33 @@ public:
 
     bool RumblePlay(const VibrationStatus vibration)
     {
-        constexpr u32 rumble_max_duration_ms = 2000;
-        constexpr f32 low_start_sensitivity_limit = 140.0;
-        constexpr f32 low_width_sensitivity_limit = 400.0;
-        constexpr f32 high_start_sensitivity_limit = 200.0;
-        constexpr f32 high_width_sensitivity_limit = 700.0;
+        constexpr u32 RUMBLE_MAX_DURATION_MS = 2000;
+        constexpr f32 LOW_START_SENSITIVITY_LIMIT = 140.0;
+        constexpr f32 LOW_WIDTH_SENSITIVITY_LIMIT = 400.0;
+        constexpr f32 HIGH_START_SENSITIVITY_LIMIT = 200.0;
+        constexpr f32 HIGH_WIDTH_SENSITIVITY_LIMIT = 700.0;
         // Try to provide some feeling of the frequency by reducing the amplitude depending on it.
         f32 low_frequency_scale = 1.0;
-        if (vibration.low_frequency > low_start_sensitivity_limit)
+        if (vibration.low_frequency > LOW_START_SENSITIVITY_LIMIT)
         {
-            low_frequency_scale = std::max(1.0f - (vibration.low_frequency - low_start_sensitivity_limit) / low_width_sensitivity_limit, 0.3f);
+            low_frequency_scale = std::max(1.0f - (vibration.low_frequency - LOW_START_SENSITIVITY_LIMIT) / LOW_WIDTH_SENSITIVITY_LIMIT, 0.3f);
         }
         f32 low_amplitude = vibration.low_amplitude * low_frequency_scale;
 
         f32 high_frequency_scale = 1.0;
-        if (vibration.high_frequency > high_start_sensitivity_limit)
+        if (vibration.high_frequency > HIGH_START_SENSITIVITY_LIMIT)
         {
-            high_frequency_scale = std::max(1.0f - (vibration.high_frequency - high_start_sensitivity_limit) / high_width_sensitivity_limit, 0.3f);
+            high_frequency_scale = std::max(1.0f - (vibration.high_frequency - HIGH_START_SENSITIVITY_LIMIT) / HIGH_WIDTH_SENSITIVITY_LIMIT, 0.3f);
         }
         f32 high_amplitude = vibration.high_amplitude * high_frequency_scale;
 
         if (m_sdlController)
         {
-            return SDL_RumbleGamepad(m_sdlController.get(), static_cast<u16>(low_amplitude), static_cast<u16>(high_amplitude), rumble_max_duration_ms);
+            return SDL_RumbleGamepad(m_sdlController.get(), static_cast<u16>(low_amplitude), static_cast<u16>(high_amplitude), RUMBLE_MAX_DURATION_MS);
         }
         else if (m_sdlJoystick)
         {
-            return SDL_RumbleJoystick(m_sdlJoystick.get(), static_cast<u16>(low_amplitude), static_cast<u16>(high_amplitude), rumble_max_duration_ms);
+            return SDL_RumbleJoystick(m_sdlJoystick.get(), static_cast<u16>(low_amplitude), static_cast<u16>(high_amplitude), RUMBLE_MAX_DURATION_MS);
         }
 
         return false;
@@ -827,7 +826,7 @@ bool SDLDriver::IsVibrationEnabled(const PadIdentifier & identifier)
 {
     const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickByGUID(identifier.guid.RawString(), static_cast<int>(identifier.port));
 
-    static constexpr VibrationStatus test_vibration{
+    static constexpr VibrationStatus RUMBLE_TEST_VIBRATION{
         .low_amplitude = 1,
         .low_frequency = 160.0f,
         .high_amplitude = 1,
@@ -835,7 +834,7 @@ bool SDLDriver::IsVibrationEnabled(const PadIdentifier & identifier)
         .type = VibrationAmplificationType::Exponential,
     };
 
-    static constexpr VibrationStatus zero_vibration{
+    static constexpr VibrationStatus RUMBLE_STOP_VIBRATION{
         .low_amplitude = 0,
         .low_frequency = 160.0f,
         .high_amplitude = 0,
@@ -849,12 +848,12 @@ bool SDLDriver::IsVibrationEnabled(const PadIdentifier & identifier)
     }
 
     // First vibration might fail
-    joystick->RumblePlay(test_vibration);
+    joystick->RumblePlay(RUMBLE_TEST_VIBRATION);
 
     // Wait for about 15ms to ensure the controller is ready for the stop command
     std::this_thread::sleep_for(std::chrono::milliseconds(15));
 
-    if (!joystick->RumblePlay(zero_vibration))
+    if (!joystick->RumblePlay(RUMBLE_STOP_VIBRATION))
     {
         joystick->EnableVibration(false);
         return false;
@@ -985,7 +984,7 @@ ButtonMapping SDLDriver::GetButtonMappingForDevice(const IParamPackage & params)
     switch_to_sdl_button = GetDefaultButtonBinding(joystick);
 
     // Add the missing bindings for ZL/ZR
-    static constexpr ZButtonBindings switch_to_sdl_axis{{
+    static constexpr ZButtonBindings SWITCH_TO_SDL_AXIS{{
         {NativeButtonValues::ZL, SDL_GAMEPAD_AXIS_LEFT_TRIGGER},
         {NativeButtonValues::ZR, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER},
     }};
@@ -997,11 +996,11 @@ ButtonMapping SDLDriver::GetButtonMappingForDevice(const IParamPackage & params)
 
         if (joystick2->GetSDLGameController() != nullptr)
         {
-            return GetDualControllerMapping(joystick, joystick2, switch_to_sdl_button, switch_to_sdl_axis);
+            return GetDualControllerMapping(joystick, joystick2, switch_to_sdl_button, SWITCH_TO_SDL_AXIS);
         }
     }
 
-    return GetSingleControllerMapping(joystick, switch_to_sdl_button, switch_to_sdl_axis);
+    return GetSingleControllerMapping(joystick, switch_to_sdl_button, SWITCH_TO_SDL_AXIS);
 }
 
 ButtonBindings SDLDriver::GetDefaultButtonBinding(const std::shared_ptr<SDLJoystick> & joystick) const

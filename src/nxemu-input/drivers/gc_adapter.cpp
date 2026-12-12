@@ -187,7 +187,7 @@ void GCAdapter::UpdateStateButtons(std::size_t port, [[maybe_unused]] u8 b1, [[m
         return;
     }
 
-    static constexpr std::array<PadButton, 8> b1_buttons{
+    static constexpr std::array<PadButton, 8> GC_BYTE1_BUTTONS{
         PadButton::ButtonA,
         PadButton::ButtonB,
         PadButton::ButtonX,
@@ -198,24 +198,24 @@ void GCAdapter::UpdateStateButtons(std::size_t port, [[maybe_unused]] u8 b1, [[m
         PadButton::ButtonUp,
     };
 
-    static constexpr std::array<PadButton, 4> b2_buttons{
+    static constexpr std::array<PadButton, 4> GC_BYTE2_BUTTONS{
         PadButton::ButtonStart,
         PadButton::TriggerZ,
         PadButton::TriggerR,
         PadButton::TriggerL,
     };
 
-    for (std::size_t i = 0; i < b1_buttons.size(); ++i)
+    for (std::size_t i = 0; i < GC_BYTE1_BUTTONS.size(); ++i)
     {
         const bool button_status = (b1 & (1U << i)) != 0;
-        const int button = static_cast<int>(b1_buttons[i]);
+        const int button = static_cast<int>(GC_BYTE1_BUTTONS[i]);
         SetButton(m_pads[port].identifier, button, button_status);
     }
 
-    for (std::size_t j = 0; j < b2_buttons.size(); ++j)
+    for (std::size_t j = 0; j < GC_BYTE2_BUTTONS.size(); ++j)
     {
         const bool button_status = (b2 & (1U << j)) != 0;
-        const int button = static_cast<int>(b2_buttons[j]);
+        const int button = static_cast<int>(GC_BYTE2_BUTTONS[j]);
         SetButton(m_pads[port].identifier, button, button_status);
     }
 }
@@ -228,7 +228,7 @@ void GCAdapter::UpdateStateAxes(std::size_t port, const AdapterPayload & adapter
     }
 
     const std::size_t offset = 1 + (9 * port);
-    static constexpr std::array<PadAxes, 6> axes{
+    static constexpr std::array<PadAxes, 6> GC_AXES{
         PadAxes::StickX,
         PadAxes::StickY,
         PadAxes::SubstickX,
@@ -237,7 +237,7 @@ void GCAdapter::UpdateStateAxes(std::size_t port, const AdapterPayload & adapter
         PadAxes::TriggerRight,
     };
 
-    for (const PadAxes axis : axes)
+    for (const PadAxes axis : GC_AXES)
     {
         const std::size_t index = static_cast<std::size_t>(axis);
         const u8 axis_value = adapter_payload[offset + 3 + index];
@@ -267,9 +267,9 @@ void GCAdapter::AdapterScanThread(std::stop_token stop_token)
 
 bool GCAdapter::Setup()
 {
-    constexpr u16 nintendo_vid = 0x057e;
-    constexpr u16 gc_adapter_pid = 0x0337;
-    m_usbAdapterHandle = std::make_unique<LibUSBDeviceHandle>(m_libusbCtx->get(), nintendo_vid, gc_adapter_pid);
+    constexpr u16 NINTENDO_VID = 0x057e;
+    constexpr u16 GC_ADAPTER_PID = 0x0337;
+    m_usbAdapterHandle = std::make_unique<LibUSBDeviceHandle>(m_libusbCtx->get(), NINTENDO_VID, GC_ADAPTER_PID);
     if (!m_usbAdapterHandle->get())
     {
         return false;
@@ -404,9 +404,9 @@ void GCAdapter::UpdateVibrations()
     // Use 8 states to keep the switching between on/off fast enough for
     // a human to feel different vibration strength
     // More states == more rumble strengths == slower update time
-    constexpr u8 vibration_states = 8;
+    constexpr u8 GC_VIBRATION_STATES = 8;
 
-    m_vibrationCounter = (m_vibrationCounter + 1) % vibration_states;
+    m_vibrationCounter = (m_vibrationCounter + 1) % GC_VIBRATION_STATES;
 
     for (GCController & pad : m_pads)
     {
@@ -424,12 +424,12 @@ void GCAdapter::SendVibrations()
         return;
     }
     s32 size{};
-    constexpr u8 rumble_command = 0x11;
+    constexpr u8 GC_RUMBLE_COMMAND = 0x11;
     const u8 p1 = m_pads[0].enable_vibration;
     const u8 p2 = m_pads[1].enable_vibration;
     const u8 p3 = m_pads[2].enable_vibration;
     const u8 p4 = m_pads[3].enable_vibration;
-    std::array<u8, 5> payload = {rumble_command, p1, p2, p3, p4};
+    std::array<u8, 5> payload = {GC_RUMBLE_COMMAND, p1, p2, p3, p4};
     const int err = libusb_interrupt_transfer(m_usbAdapterHandle->get(), m_outputEndpoint, payload.data(), static_cast<s32>(payload.size()), &size, 16);
     if (err)
     {
@@ -483,7 +483,7 @@ ButtonMapping GCAdapter::GetButtonMappingForDevice(const IParamPackage & params)
     // We will add those afterwards
     // This list also excludes any button that can't be really mapped
     static constexpr std::array<std::pair<NativeButtonValues, PadButton>, 14>
-        switch_to_gcadapter_button = {
+        SWITCH_TO_GCADAPTER_BUTTON = {
             std::pair{NativeButtonValues::A, PadButton::ButtonA},
             {NativeButtonValues::B, PadButton::ButtonB},
             {NativeButtonValues::X, PadButton::ButtonX},
@@ -505,7 +505,7 @@ ButtonMapping GCAdapter::GetButtonMappingForDevice(const IParamPackage & params)
     }
 
     ButtonMapping mapping{};
-    for (const auto & [switch_button, gcadapter_button] : switch_to_gcadapter_button)
+    for (const auto & [switch_button, gcadapter_button] : SWITCH_TO_GCADAPTER_BUTTON)
     {
         Common::ParamPackage button_params{};
         button_params.Set("engine", GetEngineName());
@@ -516,11 +516,11 @@ ButtonMapping GCAdapter::GetButtonMappingForDevice(const IParamPackage & params)
 
     // Add the missing bindings for ZL/ZR
     static constexpr std::array<std::tuple<NativeButtonValues, PadButton, PadAxes>, 2>
-        switch_to_gcadapter_axis = {
+        SWITCH_TO_GCADAPTER_AXIS = {
             std::tuple{NativeButtonValues::ZL, PadButton::TriggerL, PadAxes::TriggerLeft},
             {NativeButtonValues::ZR, PadButton::TriggerR, PadAxes::TriggerRight},
         };
-    for (const auto & [switch_button, gcadapter_button, gcadapter_axis] : switch_to_gcadapter_axis)
+    for (const auto & [switch_button, gcadapter_button, gcadapter_axis] : SWITCH_TO_GCADAPTER_AXIS)
     {
         Common::ParamPackage button_params{};
         button_params.Set("engine", GetEngineName());

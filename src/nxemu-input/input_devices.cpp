@@ -206,9 +206,9 @@ void InputDevices::SetKeyboardButton(const CallbackStatus & callback, std::size_
 
 void InputDevices::UpdateKey(std::size_t key_index, bool status)
 {
-    constexpr std::size_t KEYS_PER_BYTE = 8;
-    u8 & entry = m_deviceStatus.keyboard_state.key[key_index / KEYS_PER_BYTE];
-    const u8 mask = static_cast<u8>(1 << (key_index % KEYS_PER_BYTE));
+    constexpr std::size_t KEYBOARD_KEYS_PER_BYTE = 8;
+    u8 & entry = m_deviceStatus.keyboard_state.key[key_index / KEYBOARD_KEYS_PER_BYTE];
+    const u8 mask = static_cast<u8>(1 << (key_index % KEYBOARD_KEYS_PER_BYTE));
     if (status)
     {
         entry = entry | mask;

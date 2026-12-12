@@ -11,19 +11,19 @@
 class MotionInput
 {
 public:
-    static constexpr float ThresholdLoose = 0.01f;
-    static constexpr float ThresholdStandard = 0.007f;
-    static constexpr float ThresholdTight = 0.002f;
+    static constexpr float GYRO_THRESHOLD_LOOSE = 0.01f;
+    static constexpr float GYRO_THRESHOLD_STANDARD = 0.007f;
+    static constexpr float GYRO_THRESHOLD_TIGHT = 0.002f;
 
-    static constexpr float IsAtRestRelaxed = 0.05f;
-    static constexpr float IsAtRestLoose = 0.02f;
-    static constexpr float IsAtRestStandard = 0.01f;
-    static constexpr float IsAtRestTight = 0.005f;
+    static constexpr float AT_REST_THRESHOLD_RELAXED = 0.05f;
+    static constexpr float AT_REST_THRESHOLD_LOOSE = 0.02f;
+    static constexpr float AT_REST_THRESHOLD_STANDARD = 0.01f;
+    static constexpr float AT_REST_THRESHOLD_TIGHT = 0.005f;
 
-    static constexpr float GyroMaxValue = 5.0f;
-    static constexpr float AccelMaxValue = 7.0f;
+    static constexpr float GYRO_MAX_VALUE = 5.0f;
+    static constexpr float ACCEL_MAX_VALUE = 7.0f;
 
-    static constexpr std::size_t CalibrationSamples = 300;
+    static constexpr std::size_t MOTION_CALIBRATION_SAMPLES = 300;
 
     explicit MotionInput();
 

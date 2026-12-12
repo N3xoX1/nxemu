@@ -48,8 +48,6 @@ public:
     void ReleaseAllTouch();
 
 private:
-    static constexpr std::size_t MAX_FINGER_COUNT = 16;
-
     struct FingerStatus
     {
         std::size_t finger_id{};
@@ -61,5 +59,5 @@ private:
 
     std::optional<std::size_t> GetNextFreeIndex() const;
 
-    std::array<FingerStatus, MAX_FINGER_COUNT> m_fingers{};
+    std::array<FingerStatus, INPUT_MAX_TOUCH_FINGERS> m_fingers{};
 };

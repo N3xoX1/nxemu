@@ -4,7 +4,7 @@
 #include "drivers/touch_screen.h"
 #include "yuzu_common/param_package.h"
 
-constexpr PadIdentifier identifier = {
+constexpr PadIdentifier TOUCH_SCREEN_IDENTIFIER = {
     .guid = Common::UUID{},
     .port = 0,
     .pad = 0,
@@ -13,7 +13,7 @@ constexpr PadIdentifier identifier = {
 TouchScreenDriver::TouchScreenDriver(std::string input_engine_) :
     InputEngine(std::move(input_engine_))
 {
-    PreSetController(identifier);
+    PreSetController(TOUCH_SCREEN_IDENTIFIER);
     ReleaseAllTouch();
 }
 
@@ -28,9 +28,9 @@ void TouchScreenDriver::TouchMoved(float x, float y, std::size_t finger_id)
     }
     const std::size_t i = index.value();
     m_fingers[i].is_active = true;
-    SetButton(identifier, static_cast<int>(i), true);
-    SetAxis(identifier, static_cast<int>(i * 2), x);
-    SetAxis(identifier, static_cast<int>(i * 2 + 1), y);
+    SetButton(TOUCH_SCREEN_IDENTIFIER, static_cast<int>(i), true);
+    SetAxis(TOUCH_SCREEN_IDENTIFIER, static_cast<int>(i * 2), x);
+    SetAxis(TOUCH_SCREEN_IDENTIFIER, static_cast<int>(i * 2 + 1), y);
 }
 
 void TouchScreenDriver::TouchPressed(float x, float y, std::size_t finger_id)
@@ -62,14 +62,14 @@ void TouchScreenDriver::TouchReleased(std::size_t finger_id)
     }
     const std::size_t i = index.value();
     m_fingers[i].is_enabled = false;
-    SetButton(identifier, static_cast<int>(i), false);
-    SetAxis(identifier, static_cast<int>(i * 2), 0.0f);
-    SetAxis(identifier, static_cast<int>(i * 2 + 1), 0.0f);
+    SetButton(TOUCH_SCREEN_IDENTIFIER, static_cast<int>(i), false);
+    SetAxis(TOUCH_SCREEN_IDENTIFIER, static_cast<int>(i * 2), 0.0f);
+    SetAxis(TOUCH_SCREEN_IDENTIFIER, static_cast<int>(i * 2 + 1), 0.0f);
 }
 
 std::optional<std::size_t> TouchScreenDriver::GetIndexFromFingerId(std::size_t finger_id) const
 {
-    for (std::size_t index = 0; index < MAX_FINGER_COUNT; ++index)
+    for (std::size_t index = 0; index < INPUT_MAX_TOUCH_FINGERS; ++index)
     {
         const FingerStatus & finger = m_fingers[index];
         if (!finger.is_enabled)
@@ -86,7 +86,7 @@ std::optional<std::size_t> TouchScreenDriver::GetIndexFromFingerId(std::size_t f
 
 std::optional<std::size_t> TouchScreenDriver::GetNextFreeIndex() const
 {
-    for (std::size_t index = 0; index < MAX_FINGER_COUNT; ++index)
+    for (std::size_t index = 0; index < INPUT_MAX_TOUCH_FINGERS; ++index)
     {
         if (!m_fingers[index].is_enabled)
         {

@@ -16,9 +16,9 @@
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 
-constexpr u32 Joycon_MaxErrorCount = 50;
-constexpr u32 Joycon_MaxBufferSize = 368;
-constexpr std::array<u8, 8> DefaultVibrationBuffer{0x0, 0x1, 0x40, 0x40, 0x0, 0x1, 0x40, 0x40};
+constexpr u32 JOYCON_MAX_ERROR_COUNT = 50;
+constexpr u32 JOYCON_MAX_BUFFER_SIZE = 368;
+constexpr std::array<u8, 8> JOYCON_DEFAULT_VIBRATION_BUFFER{0x0, 0x1, 0x40, 0x40, 0x0, 0x1, 0x40, 0x40};
 
 using Joycon_MacAddress = std::array<u8, 6>;
 using Joycon_SerialNumber = std::array<u8, 15>;

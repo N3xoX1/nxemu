@@ -150,8 +150,8 @@ void JoyconDriver::InputThread(std::stop_token stop_token)
     m_inputThreadRunning = true;
 
     // Max update rate is 5ms, ensure we are always able to read a bit faster
-    constexpr int ThreadDelay = 3;
-    std::vector<u8> buffer(Joycon_MaxBufferSize);
+    constexpr int JOYCON_INPUT_POLL_MS = 3;
+    std::vector<u8> buffer(JOYCON_MAX_BUFFER_SIZE);
 
     while (!stop_token.stop_requested())
     {
@@ -167,11 +167,11 @@ void JoyconDriver::InputThread(std::stop_token stop_token)
         // skipped
         if (!m_disableInputThread)
         {
-            status = SDL_hid_read_timeout(m_hidapiHandle->handle, buffer.data(), buffer.size(), ThreadDelay);
+            status = SDL_hid_read_timeout(m_hidapiHandle->handle, buffer.data(), buffer.size(), JOYCON_INPUT_POLL_MS);
         }
         else
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(ThreadDelay));
+            std::this_thread::sleep_for(std::chrono::milliseconds(JOYCON_INPUT_POLL_MS));
         }
 
         if (IsPayloadCorrect(status, buffer))
@@ -439,7 +439,7 @@ bool JoyconDriver::IsInputThreadValid() const
         return false;
     }
     // Controller is not responding. Terminate connection
-    if (m_errorCounter > Joycon_MaxErrorCount)
+    if (m_errorCounter > JOYCON_MAX_ERROR_COUNT)
     {
         return false;
     }
@@ -799,20 +799,20 @@ void JoyconDriver::SetCallbacks(const JoyconCallbacks & callbacks)
 
 InputDriverResult JoyconDriver::GetDeviceType(SDL_hid_device_info * device_info, Joycon_ControllerType & controller_type)
 {
-    static constexpr std::array<std::pair<u32, Joycon_ControllerType>, 6> supported_devices{
+    static constexpr std::array<std::pair<u32, Joycon_ControllerType>, 6> JOYCON_SUPPORTED_DEVICES{
         std::pair<u32, Joycon_ControllerType>{0x2006, Joycon_ControllerType::Left},
         {0x2007, Joycon_ControllerType::Right},
         {0x2009, Joycon_ControllerType::Pro},
     };
-    constexpr u16 nintendo_vendor_id = 0x057e;
+    constexpr u16 NINTENDO_VENDOR_ID = 0x057e;
 
     controller_type = Joycon_ControllerType::None;
-    if (device_info->vendor_id != nintendo_vendor_id)
+    if (device_info->vendor_id != NINTENDO_VENDOR_ID)
     {
         return InputDriverResult::UnsupportedControllerType;
     }
 
-    for (const auto & [product_id, type] : supported_devices)
+    for (const auto & [product_id, type] : JOYCON_SUPPORTED_DEVICES)
     {
         if (device_info->product_id == static_cast<u16>(product_id))
         {

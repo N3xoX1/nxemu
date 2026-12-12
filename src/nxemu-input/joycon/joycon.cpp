@@ -94,12 +94,12 @@ void Joycons::Setup()
 
 void Joycons::ScanThread(std::stop_token stop_token)
 {
-    constexpr u16 nintendo_vendor_id = 0x057e;
+    constexpr u16 NINTENDO_VENDOR_ID = 0x057e;
     Common::SetCurrentThreadName("JoyconScanThread");
 
     do
     {
-        SDL_hid_device_info * devs = SDL_hid_enumerate(nintendo_vendor_id, 0x0);
+        SDL_hid_device_info * devs = SDL_hid_enumerate(NINTENDO_VENDOR_ID, 0x0);
         SDL_hid_device_info * cur_dev = devs;
 
         while (cur_dev)
@@ -553,12 +553,12 @@ void Joycons::OnRingConUpdate(f32 ring_data)
 {
     // To simplify ring detection it will always be mapped to an empty identifier for all
     // controllers
-    static constexpr PadIdentifier identifier = {
+    static constexpr PadIdentifier JOYCON_RING_CON_IDENTIFIER = {
         .guid = Common::UUID{},
         .port = 0,
         .pad = 0,
     };
-    SetAxis(identifier, 100, ring_data);
+    SetAxis(JOYCON_RING_CON_IDENTIFIER, 100, ring_data);
 }
 
 void Joycons::OnAmiiboUpdate(std::size_t port, Joycon_ControllerType type, const Joycon_TagInfo & tag_info)
@@ -691,7 +691,7 @@ std::vector<Common::ParamPackage> Joycons::GetInputDevices() const
     }
 
     // List dual joycon pairs
-    for (std::size_t i = 0; i < MaxSupportedControllers; i++)
+    for (std::size_t i = 0; i < JOYCON_MAX_SUPPORTED_CONTROLLERS; i++)
     {
         if (!m_leftJoycons[i] || !m_rightJoycons[i])
         {
@@ -719,7 +719,7 @@ ButtonMapping Joycons::GetButtonMappingForDevice(const IParamPackage & params)
 {
     static constexpr std::array<std::tuple<NativeButtonValues, Joycon_PadButton, bool>,
                                 18>
-        switch_to_joycon_button = {
+        SWITCH_TO_JOYCON_BUTTON = {
             std::tuple{NativeButtonValues::A, Joycon_PadButton::A, true},
             {NativeButtonValues::B, Joycon_PadButton::B, true},
             {NativeButtonValues::X, Joycon_PadButton::X, true},
@@ -746,7 +746,7 @@ ButtonMapping Joycons::GetButtonMappingForDevice(const IParamPackage & params)
     }
 
     ButtonMapping mapping{};
-    for (const auto & [switch_button, joycon_button, side] : switch_to_joycon_button)
+    for (const auto & [switch_button, joycon_button, side] : SWITCH_TO_JOYCON_BUTTON)
     {
         const std::size_t port = static_cast<std::size_t>(params.GetInt("port", 0));
         Joycon_ControllerType pad = static_cast<Joycon_ControllerType>(params.GetInt("pad", 0));

@@ -20,7 +20,7 @@ class InputConsole
 {
 public:
     // The mouse and one device per touch screen finger
-    static constexpr std::size_t MaxTouchDevices = 1 + INPUT_MAX_TOUCH_FINGERS;
+    static constexpr std::size_t MAX_TOUCH_DEVICES = 1 + INPUT_MAX_TOUCH_FINGERS;
 
     InputConsole();
     ~InputConsole();
@@ -53,17 +53,17 @@ private:
     f32 m_motionSensitivity{0.01f};
 
     std::array<Common::ParamPackage, 2> m_motionParams;
-    std::array<Common::ParamPackage, MaxTouchDevices> m_touchParams;
+    std::array<Common::ParamPackage, MAX_TOUCH_DEVICES> m_touchParams;
 
     std::array<std::unique_ptr<InputDevice>, 2> m_motionDevices;
-    std::array<std::unique_ptr<InputDevice>, MaxTouchDevices> m_touchDevices;
+    std::array<std::unique_ptr<InputDevice>, MAX_TOUCH_DEVICES> m_touchDevices;
 
     mutable std::mutex m_mutex;
 
     // Data from the host input devices
     MotionStatus m_motionRawStatus{};
     MotionInput m_motionEmulated{};
-    std::array<TouchStatus, MaxTouchDevices> m_touchValues{};
+    std::array<TouchStatus, MAX_TOUCH_DEVICES> m_touchValues{};
 
     // Data for the operating system
     InputConsoleState m_state{};

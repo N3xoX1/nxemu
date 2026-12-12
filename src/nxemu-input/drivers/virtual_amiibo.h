@@ -60,10 +60,10 @@ public:
     std::string GetLastFilePath() const;
 
 private:
-    static constexpr std::size_t AmiiboSize = 0x21C;
-    static constexpr std::size_t AmiiboSizeWithoutPassword = AmiiboSize - 0x8;
-    static constexpr std::size_t AmiiboSizeWithSignature = AmiiboSize + 0x20;
-    static constexpr std::size_t MifareSize = 0x400;
+    static constexpr std::size_t AMIIBO_SIZE = 0x21C;
+    static constexpr std::size_t AMIIBO_SIZE_WITHOUT_PASSWORD = AMIIBO_SIZE - 0x8;
+    static constexpr std::size_t AMIIBO_SIZE_WITH_SIGNATURE = AMIIBO_SIZE + 0x20;
+    static constexpr std::size_t MIFARE_SIZE = 0x400;
 
     std::string m_filePath{};
     State m_state{State::Disabled};

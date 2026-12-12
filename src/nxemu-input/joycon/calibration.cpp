@@ -145,13 +145,13 @@ InputDriverResult Joycon_CalibrationProtocol::GetImuCalibration(Joycon_MotionCal
 
 InputDriverResult Joycon_CalibrationProtocol::GetRingCalibration(Joycon_RingCalibration & calibration, s16 current_value)
 {
-    constexpr s16 DefaultRingRange{800};
+    constexpr s16 JOYCON_DEFAULT_RING_RANGE{800};
 
     // TODO: Get default calibration form ring itself
     if (m_ringDataMax == 0 && m_ringDataMin == 0)
     {
-        m_ringDataMax = current_value + DefaultRingRange;
-        m_ringDataMin = current_value - DefaultRingRange;
+        m_ringDataMax = current_value + JOYCON_DEFAULT_RING_RANGE;
+        m_ringDataMin = current_value - JOYCON_DEFAULT_RING_RANGE;
         m_ringDataDefault = current_value;
     }
     m_ringDataMax = std::max(m_ringDataMax, current_value);
@@ -188,33 +188,33 @@ u16 Joycon_CalibrationProtocol::GetYAxisCalibrationValue(std::span<u8> block) co
 
 void Joycon_CalibrationProtocol::ValidateCalibration(Joycon_StickCalibration & calibration)
 {
-    constexpr u16 DefaultStickCenter{0x800};
-    constexpr u16 DefaultStickRange{0x6cc};
+    constexpr u16 JOYCON_DEFAULT_STICK_CENTER{0x800};
+    constexpr u16 JOYCON_DEFAULT_STICK_RANGE{0x6cc};
 
-    calibration.x.center = ValidateValue(calibration.x.center, DefaultStickCenter);
-    calibration.x.max = ValidateValue(calibration.x.max, DefaultStickRange);
-    calibration.x.min = ValidateValue(calibration.x.min, DefaultStickRange);
+    calibration.x.center = ValidateValue(calibration.x.center, JOYCON_DEFAULT_STICK_CENTER);
+    calibration.x.max = ValidateValue(calibration.x.max, JOYCON_DEFAULT_STICK_RANGE);
+    calibration.x.min = ValidateValue(calibration.x.min, JOYCON_DEFAULT_STICK_RANGE);
 
-    calibration.y.center = ValidateValue(calibration.y.center, DefaultStickCenter);
-    calibration.y.max = ValidateValue(calibration.y.max, DefaultStickRange);
-    calibration.y.min = ValidateValue(calibration.y.min, DefaultStickRange);
+    calibration.y.center = ValidateValue(calibration.y.center, JOYCON_DEFAULT_STICK_CENTER);
+    calibration.y.max = ValidateValue(calibration.y.max, JOYCON_DEFAULT_STICK_RANGE);
+    calibration.y.min = ValidateValue(calibration.y.min, JOYCON_DEFAULT_STICK_RANGE);
 }
 
 void Joycon_CalibrationProtocol::ValidateCalibration(Joycon_MotionCalibration & calibration)
 {
-    constexpr s16 DefaultAccelerometerScale{0x4000};
-    constexpr s16 DefaultGyroScale{0x3be7};
-    constexpr s16 DefaultOffset{0};
+    constexpr s16 JOYCON_DEFAULT_ACCELEROMETER_SCALE{0x4000};
+    constexpr s16 JOYCON_DEFAULT_GYRO_SCALE{0x3be7};
+    constexpr s16 JOYCON_DEFAULT_MOTION_OFFSET{0};
 
     for (Joycon_MotionSensorCalibration & sensor : calibration.accelerometer)
     {
-        sensor.scale = ValidateValue(sensor.scale, DefaultAccelerometerScale);
-        sensor.offset = ValidateValue(sensor.offset, DefaultOffset);
+        sensor.scale = ValidateValue(sensor.scale, JOYCON_DEFAULT_ACCELEROMETER_SCALE);
+        sensor.offset = ValidateValue(sensor.offset, JOYCON_DEFAULT_MOTION_OFFSET);
     }
     for (Joycon_MotionSensorCalibration & sensor : calibration.gyro)
     {
-        sensor.scale = ValidateValue(sensor.scale, DefaultGyroScale);
-        sensor.offset = ValidateValue(sensor.offset, DefaultOffset);
+        sensor.scale = ValidateValue(sensor.scale, JOYCON_DEFAULT_GYRO_SCALE);
+        sensor.offset = ValidateValue(sensor.offset, JOYCON_DEFAULT_MOTION_OFFSET);
     }
 }
 

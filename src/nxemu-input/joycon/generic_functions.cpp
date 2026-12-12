@@ -130,8 +130,8 @@ InputDriverResult Joycon_GenericProtocol::GetVersionNumber(Joycon_FirmwareVersio
 InputDriverResult Joycon_GenericProtocol::SetHomeLight()
 {
     Joycon_ScopedSetBlocking sb(this);
-    static constexpr std::array<u8, 3> buffer{0x0f, 0xf0, 0x00};
-    return SendSubCommand(Joycon_SubCommand::SET_HOME_LIGHT, buffer);
+    static constexpr std::array<u8, 3> JOYCON_HOME_LIGHT_PATTERN{0x0f, 0xf0, 0x00};
+    return SendSubCommand(Joycon_SubCommand::SET_HOME_LIGHT, JOYCON_HOME_LIGHT_PATTERN);
 }
 
 InputDriverResult Joycon_GenericProtocol::SetLedBusy()
