@@ -53,7 +53,7 @@ public:
     std::string GetHatButtonName(u8 direction_value) const override;
     u8 GetHatButtonId(const std::string & direction_name) const override;
 
-    Common::Input::DriverResult SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration) override;
+    DriverResult SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration) override;
 
     bool IsVibrationEnabled(const PadIdentifier & identifier) override;
 

@@ -13,19 +13,14 @@
 #include "joycon/common_protocol.h"
 #include "joycon/joycon_types.h"
 
-namespace Common::Input
-{
-enum class DriverResult;
-}
-
 class Joycon_RumbleProtocol final : private JoyconCommonProtocol
 {
 public:
     explicit Joycon_RumbleProtocol(std::shared_ptr<JoyconHandle> handle);
 
-    Common::Input::DriverResult EnableRumble(bool is_enabled);
+    DriverResult EnableRumble(bool is_enabled);
 
-    Common::Input::DriverResult SendVibration(const Joycon_VibrationValue & vibration);
+    DriverResult SendVibration(const Joycon_VibrationValue & vibration);
 
 private:
     u16 EncodeHighFrequency(f32 frequency) const;

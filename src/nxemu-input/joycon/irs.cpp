@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "joycon/irs.h"
-#include "input.h"
+#include "device_interface.h"
 #include "yuzu_common/logging/log.h"
 
 Joycon_IrsProtocol::Joycon_IrsProtocol(std::shared_ptr<JoyconHandle> handle) :
@@ -10,25 +10,25 @@ Joycon_IrsProtocol::Joycon_IrsProtocol(std::shared_ptr<JoyconHandle> handle) :
 {
 }
 
-Common::Input::DriverResult Joycon_IrsProtocol::EnableIrs()
+DriverResult Joycon_IrsProtocol::EnableIrs()
 {
     LOG_INFO(Input, "Enable IRS");
     Joycon_ScopedSetBlocking sb(this);
-    Common::Input::DriverResult result{Common::Input::DriverResult::Success};
+    DriverResult result{DriverResult::Success};
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = SetReportMode(Joycon_ReportMode::NFC_IR_MODE_60HZ);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = EnableMCU(true);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = WaitSetMCUMode(Joycon_ReportMode::NFC_IR_MODE_60HZ, Joycon_MCUMode::Standby);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         const Joycon_MCUConfig config{
             .command = Joycon_MCUCommand::ConfigureMCU,
@@ -39,19 +39,19 @@ Common::Input::DriverResult Joycon_IrsProtocol::EnableIrs()
 
         result = ConfigureMCU(config);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = WaitSetMCUMode(Joycon_ReportMode::NFC_IR_MODE_60HZ, Joycon_MCUMode::IR);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = ConfigureIrs();
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = WriteRegistersStep1();
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = WriteRegistersStep2();
     }
@@ -61,13 +61,13 @@ Common::Input::DriverResult Joycon_IrsProtocol::EnableIrs()
     return result;
 }
 
-Common::Input::DriverResult Joycon_IrsProtocol::DisableIrs()
+DriverResult Joycon_IrsProtocol::DisableIrs()
 {
     LOG_DEBUG(Input, "Disable IRS");
     Joycon_ScopedSetBlocking sb(this);
-    Common::Input::DriverResult result{Common::Input::DriverResult::Success};
+    DriverResult result{DriverResult::Success};
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = EnableMCU(false);
     }
@@ -77,7 +77,7 @@ Common::Input::DriverResult Joycon_IrsProtocol::DisableIrs()
     return result;
 }
 
-Common::Input::DriverResult Joycon_IrsProtocol::SetIrsConfig(Joycon_IrsMode mode, Joycon_IrsResolution format)
+DriverResult Joycon_IrsProtocol::SetIrsConfig(Joycon_IrsMode mode, Joycon_IrsResolution format)
 {
     irs_mode = mode;
     switch (format)
@@ -117,10 +117,10 @@ Common::Input::DriverResult Joycon_IrsProtocol::SetIrsConfig(Joycon_IrsMode mode
         return EnableIrs();
     }
 
-    return Common::Input::DriverResult::Success;
+    return DriverResult::Success;
 }
 
-Common::Input::DriverResult Joycon_IrsProtocol::RequestImage(std::span<u8> buffer)
+DriverResult Joycon_IrsProtocol::RequestImage(std::span<u8> buffer)
 {
     const u8 next_packet_fragment = static_cast<u8>((packet_fragment + 1) % (static_cast<u8>(fragments) + 1));
 
@@ -146,7 +146,7 @@ Common::Input::DriverResult Joycon_IrsProtocol::RequestImage(std::span<u8> buffe
     return RequestFrame(packet_fragment);
 }
 
-Common::Input::DriverResult Joycon_IrsProtocol::ConfigureIrs()
+DriverResult Joycon_IrsProtocol::ConfigureIrs()
 {
     LOG_DEBUG(Input, "Configure IRS");
     constexpr std::size_t max_tries = 28;
@@ -171,23 +171,23 @@ Common::Input::DriverResult Joycon_IrsProtocol::ConfigureIrs()
     {
         const auto result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, request_data, output);
 
-        if (result != Common::Input::DriverResult::Success)
+        if (result != DriverResult::Success)
         {
             return result;
         }
         if (tries++ >= max_tries)
         {
-            return Common::Input::DriverResult::WrongReply;
+            return DriverResult::WrongReply;
         }
     } while (output.command_data[0] != 0x0b);
 
-    return Common::Input::DriverResult::Success;
+    return DriverResult::Success;
 }
 
-Common::Input::DriverResult Joycon_IrsProtocol::WriteRegistersStep1()
+DriverResult Joycon_IrsProtocol::WriteRegistersStep1()
 {
     LOG_DEBUG(Input, "WriteRegistersStep1");
-    Common::Input::DriverResult result{Common::Input::DriverResult::Success};
+    DriverResult result{DriverResult::Success};
     constexpr std::size_t max_tries = 28;
     Joycon_SubCommandResponse output{};
     std::size_t tries = 0;
@@ -219,7 +219,7 @@ Common::Input::DriverResult Joycon_IrsProtocol::WriteRegistersStep1()
     mcu_request[36] = CalculateMCU_CRC8(mcu_request.data(), 36);
     mcu_request[37] = 0xFF;
 
-    if (result != Common::Input::DriverResult::Success)
+    if (result != DriverResult::Success)
     {
         return result;
     }
@@ -229,30 +229,30 @@ Common::Input::DriverResult Joycon_IrsProtocol::WriteRegistersStep1()
         result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, request_data, output);
 
         // First time we need to set the report mode
-        if (result == Common::Input::DriverResult::Success && tries == 0)
+        if (result == DriverResult::Success && tries == 0)
         {
             result = SendMCUCommand(Joycon_SubCommand::SET_REPORT_MODE, mcu_request);
         }
-        if (result == Common::Input::DriverResult::Success && tries == 0)
+        if (result == DriverResult::Success && tries == 0)
         {
             GetSubCommandResponse(Joycon_SubCommand::SET_MCU_CONFIG, output);
         }
 
-        if (result != Common::Input::DriverResult::Success)
+        if (result != DriverResult::Success)
         {
             return result;
         }
         if (tries++ >= max_tries)
         {
-            return Common::Input::DriverResult::WrongReply;
+            return DriverResult::WrongReply;
         }
     } while (!(output.command_data[0] == 0x13 && output.command_data[2] == 0x07) &&
              output.command_data[0] != 0x23);
 
-    return Common::Input::DriverResult::Success;
+    return DriverResult::Success;
 }
 
-Common::Input::DriverResult Joycon_IrsProtocol::WriteRegistersStep2()
+DriverResult Joycon_IrsProtocol::WriteRegistersStep2()
 {
     LOG_DEBUG(Input, "WriteRegistersStep2");
     constexpr std::size_t max_tries = 28;
@@ -285,20 +285,20 @@ Common::Input::DriverResult Joycon_IrsProtocol::WriteRegistersStep2()
     {
         const auto result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, request_data, output);
 
-        if (result != Common::Input::DriverResult::Success)
+        if (result != DriverResult::Success)
         {
             return result;
         }
         if (tries++ >= max_tries)
         {
-            return Common::Input::DriverResult::WrongReply;
+            return DriverResult::WrongReply;
         }
     } while (output.command_data[0] != 0x13 && output.command_data[0] != 0x23);
 
-    return Common::Input::DriverResult::Success;
+    return DriverResult::Success;
 }
 
-Common::Input::DriverResult Joycon_IrsProtocol::RequestFrame(u8 frame)
+DriverResult Joycon_IrsProtocol::RequestFrame(u8 frame)
 {
     std::array<u8, 38> mcu_request{};
     mcu_request[3] = frame;
@@ -307,7 +307,7 @@ Common::Input::DriverResult Joycon_IrsProtocol::RequestFrame(u8 frame)
     return SendMCUCommand(Joycon_SubCommand::SET_REPORT_MODE, mcu_request);
 }
 
-Common::Input::DriverResult Joycon_IrsProtocol::ResendFrame(u8 frame)
+DriverResult Joycon_IrsProtocol::ResendFrame(u8 frame)
 {
     std::array<u8, 38> mcu_request{};
     mcu_request[1] = 0x1;

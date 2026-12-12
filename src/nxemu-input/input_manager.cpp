@@ -174,7 +174,7 @@ void InputManager::RegisterEngines()
     RegisterEngine<Joycons>("joycon", {.listDevices = true, .mappable = true, .controller = true});
 #endif
 
-    Common::Input::RegisterInputFactory("analog_from_button", std::make_shared<StickFromButton>());
+    RegisterInputFactory("analog_from_button", std::make_shared<StickFromButton>());
 }
 
 template <typename Engine>
@@ -182,15 +182,15 @@ Engine * InputManager::RegisterEngine(const char * name, InputEngineRole role)
 {
     std::shared_ptr<Engine> engine = std::make_shared<Engine>(name);
     engine->SetMappingCallback({[this](const MappingData & data) { m_mappingFactory.RegisterInput(data); }});
-    Common::Input::RegisterInputFactory(name, std::make_shared<InputFactory>(engine));
-    Common::Input::RegisterOutputFactory(name, std::make_shared<OutputFactory>(engine));
+    RegisterInputFactory(name, std::make_shared<InputFactory>(engine));
+    RegisterOutputFactory(name, std::make_shared<OutputFactory>(engine));
     m_engines.push_back({engine, role});
     return engine.get();
 }
 
 void InputManager::UnregisterEngines()
 {
-    Common::Input::UnregisterInputFactory("analog_from_button");
+    UnregisterInputFactory("analog_from_button");
 
     m_updateEngine = nullptr;
     m_keyboard = nullptr;
@@ -204,8 +204,8 @@ void InputManager::UnregisterEngines()
 
     for (InputEngineEntry & entry : m_engines)
     {
-        Common::Input::UnregisterInputFactory(entry.engine->GetEngineName());
-        Common::Input::UnregisterOutputFactory(entry.engine->GetEngineName());
+        UnregisterInputFactory(entry.engine->GetEngineName());
+        UnregisterOutputFactory(entry.engine->GetEngineName());
         entry.engine.reset();
     }
     m_engines.clear();

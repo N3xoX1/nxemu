@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "joycon/ringcon.h"
-#include "input.h"
+#include "device_interface.h"
 #include "yuzu_common/logging/log.h"
 
 Joycon_RingConProtocol::Joycon_RingConProtocol(std::shared_ptr<JoyconHandle> handle) :
@@ -10,21 +10,21 @@ Joycon_RingConProtocol::Joycon_RingConProtocol(std::shared_ptr<JoyconHandle> han
 {
 }
 
-Common::Input::DriverResult Joycon_RingConProtocol::EnableRingCon()
+DriverResult Joycon_RingConProtocol::EnableRingCon()
 {
     LOG_DEBUG(Input, "Enable Ringcon");
     Joycon_ScopedSetBlocking sb(this);
-    Common::Input::DriverResult result{Common::Input::DriverResult::Success};
+    DriverResult result{DriverResult::Success};
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = SetReportMode(Joycon_ReportMode::STANDARD_FULL_60HZ);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = EnableMCU(true);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         const Joycon_MCUConfig config{
             .command = Joycon_MCUCommand::ConfigureMCU,
@@ -38,13 +38,13 @@ Common::Input::DriverResult Joycon_RingConProtocol::EnableRingCon()
     return result;
 }
 
-Common::Input::DriverResult Joycon_RingConProtocol::DisableRingCon()
+DriverResult Joycon_RingConProtocol::DisableRingCon()
 {
     LOG_DEBUG(Input, "Disable RingCon");
     Joycon_ScopedSetBlocking sb(this);
-    Common::Input::DriverResult result{Common::Input::DriverResult::Success};
+    DriverResult result{DriverResult::Success};
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = EnableMCU(false);
     }
@@ -54,23 +54,23 @@ Common::Input::DriverResult Joycon_RingConProtocol::DisableRingCon()
     return result;
 }
 
-Common::Input::DriverResult Joycon_RingConProtocol::StartRingconPolling()
+DriverResult Joycon_RingConProtocol::StartRingconPolling()
 {
     LOG_DEBUG(Input, "Enable Ringcon");
     Joycon_ScopedSetBlocking sb(this);
-    Common::Input::DriverResult result{Common::Input::DriverResult::Success};
+    DriverResult result{DriverResult::Success};
     bool is_connected = false;
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = IsRingConnected(is_connected);
     }
-    if (result == Common::Input::DriverResult::Success && is_connected)
+    if (result == DriverResult::Success && is_connected)
     {
         LOG_INFO(Input, "Ringcon detected");
         result = ConfigureRing();
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         is_enabled = true;
     }
@@ -78,7 +78,7 @@ Common::Input::DriverResult Joycon_RingConProtocol::StartRingconPolling()
     return result;
 }
 
-Common::Input::DriverResult Joycon_RingConProtocol::IsRingConnected(bool & is_connected)
+DriverResult Joycon_RingConProtocol::IsRingConnected(bool & is_connected)
 {
     LOG_DEBUG(Input, "IsRingConnected");
     constexpr std::size_t max_tries = 42;
@@ -90,23 +90,23 @@ Common::Input::DriverResult Joycon_RingConProtocol::IsRingConnected(bool & is_co
     {
         const auto result = SendSubCommand(Joycon_SubCommand::GET_EXTERNAL_DEVICE_INFO, {}, output);
 
-        if (result != Common::Input::DriverResult::Success &&
-            result != Common::Input::DriverResult::Timeout)
+        if (result != DriverResult::Success &&
+            result != DriverResult::Timeout)
         {
             return result;
         }
 
         if (tries++ >= max_tries)
         {
-            return Common::Input::DriverResult::NoDeviceDetected;
+            return DriverResult::NoDeviceDetected;
         }
     } while (output.external_device_id != Joycon_ExternalDeviceId::RingController);
 
     is_connected = true;
-    return Common::Input::DriverResult::Success;
+    return DriverResult::Success;
 }
 
-Common::Input::DriverResult Joycon_RingConProtocol::ConfigureRing()
+DriverResult Joycon_RingConProtocol::ConfigureRing()
 {
     LOG_DEBUG(Input, "ConfigureRing");
 
@@ -115,9 +115,9 @@ Common::Input::DriverResult Joycon_RingConProtocol::ConfigureRing()
         0x00, 0x00, 0x00, 0x0A, 0x64, 0x0B, 0xE6, 0xA9, 0x22, 0x00, 0x00, 0x04, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x90, 0xA8, 0xE1, 0x34, 0x36};
 
-    const Common::Input::DriverResult result = SendSubCommand(Joycon_SubCommand::SET_EXTERNAL_FORMAT_CONFIG, ring_config);
+    const DriverResult result = SendSubCommand(Joycon_SubCommand::SET_EXTERNAL_FORMAT_CONFIG, ring_config);
 
-    if (result != Common::Input::DriverResult::Success)
+    if (result != DriverResult::Success)
     {
         return result;
     }

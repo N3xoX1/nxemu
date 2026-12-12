@@ -24,7 +24,7 @@ public:
     explicit GCAdapter(std::string input_engine_);
     ~GCAdapter() override;
 
-    Common::Input::DriverResult SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration) override;
+    DriverResult SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration) override;
 
     bool IsVibrationEnabled(const PadIdentifier & identifier) override;
 

@@ -13,9 +13,6 @@
 #include <utility>
 #include <vector>
 
-namespace Common::Input
-{
-
 // Type of data that is expected to receive or send
 enum class InputType
 {
@@ -345,29 +342,24 @@ public:
 
 /// An abstract class template for a factory that can create input devices.
 template <typename InputDeviceType>
-class Factory
+class DeviceFactory
 {
 public:
-    virtual ~Factory() = default;
+    virtual ~DeviceFactory() = default;
     virtual std::unique_ptr<InputDeviceType> Create(const Common::ParamPackage &) = 0;
 };
 
-namespace Impl
-{
+template <typename InputDeviceType>
+using DeviceFactoryListType = std::unordered_map<std::string, std::shared_ptr<DeviceFactory<InputDeviceType>>>;
 
 template <typename InputDeviceType>
-using FactoryListType = std::unordered_map<std::string, std::shared_ptr<Factory<InputDeviceType>>>;
-
-template <typename InputDeviceType>
-struct FactoryList
+struct DeviceFactoryList
 {
-    static FactoryListType<InputDeviceType> list;
+    static DeviceFactoryListType<InputDeviceType> list;
 };
 
 template <typename InputDeviceType>
-FactoryListType<InputDeviceType> FactoryList<InputDeviceType>::list;
-
-} // namespace Impl
+DeviceFactoryListType<InputDeviceType> DeviceFactoryList<InputDeviceType>::list;
 
 /**
  * Registers an input device factory.
@@ -377,23 +369,23 @@ FactoryListType<InputDeviceType> FactoryList<InputDeviceType>::list;
  * @param factory the factory object to register
  */
 template <typename InputDeviceType>
-void RegisterFactory(const std::string & name, std::shared_ptr<Factory<InputDeviceType>> factory)
+void RegisterDeviceFactory(const std::string & name, std::shared_ptr<DeviceFactory<InputDeviceType>> factory)
 {
     auto pair = std::make_pair(name, std::move(factory));
-    if (!Impl::FactoryList<InputDeviceType>::list.insert(std::move(pair)).second)
+    if (!DeviceFactoryList<InputDeviceType>::list.insert(std::move(pair)).second)
     {
         LOG_ERROR(Input, "Factory '{}' already registered", name);
     }
 }
 
-inline void RegisterInputFactory(const std::string & name, std::shared_ptr<Factory<InputDevice>> factory)
+inline void RegisterInputFactory(const std::string & name, std::shared_ptr<DeviceFactory<InputDevice>> factory)
 {
-    RegisterFactory<InputDevice>(name, std::move(factory));
+    RegisterDeviceFactory<InputDevice>(name, std::move(factory));
 }
 
-inline void RegisterOutputFactory(const std::string & name, std::shared_ptr<Factory<OutputDevice>> factory)
+inline void RegisterOutputFactory(const std::string & name, std::shared_ptr<DeviceFactory<OutputDevice>> factory)
 {
-    RegisterFactory<OutputDevice>(name, std::move(factory));
+    RegisterDeviceFactory<OutputDevice>(name, std::move(factory));
 }
 
 /**
@@ -402,9 +394,9 @@ inline void RegisterOutputFactory(const std::string & name, std::shared_ptr<Fact
  * @param name the name of the factory to unregister
  */
 template <typename InputDeviceType>
-void UnregisterFactory(const std::string & name)
+void UnregisterDeviceFactory(const std::string & name)
 {
-    if (Impl::FactoryList<InputDeviceType>::list.erase(name) == 0)
+    if (DeviceFactoryList<InputDeviceType>::list.erase(name) == 0)
     {
         LOG_ERROR(Input, "Factory '{}' not registered", name);
     }
@@ -412,12 +404,12 @@ void UnregisterFactory(const std::string & name)
 
 inline void UnregisterInputFactory(const std::string & name)
 {
-    UnregisterFactory<InputDevice>(name);
+    UnregisterDeviceFactory<InputDevice>(name);
 }
 
 inline void UnregisterOutputFactory(const std::string & name)
 {
-    UnregisterFactory<OutputDevice>(name);
+    UnregisterDeviceFactory<OutputDevice>(name);
 }
 
 /**
@@ -431,7 +423,7 @@ std::unique_ptr<InputDeviceType> CreateDeviceFromString(const std::string & para
 {
     const Common::ParamPackage package(params);
     const std::string engine = package.Get("engine", "null");
-    const auto & factory_list = Impl::FactoryList<InputDeviceType>::list;
+    const auto & factory_list = DeviceFactoryList<InputDeviceType>::list;
     const auto pair = factory_list.find(engine);
     if (pair == factory_list.end())
     {
@@ -460,10 +452,10 @@ inline std::unique_ptr<OutputDevice> CreateOutputDeviceFromString(const std::str
  * @param package A ParamPackage that contains all parameters for creating the device
  */
 template <typename InputDeviceType>
-std::unique_ptr<InputDeviceType> CreateDevice(const ParamPackage & package)
+std::unique_ptr<InputDeviceType> CreateDevice(const Common::ParamPackage & package)
 {
     const std::string engine = package.Get("engine", "null");
-    const auto & factory_list = Impl::FactoryList<InputDeviceType>::list;
+    const auto & factory_list = DeviceFactoryList<InputDeviceType>::list;
     const auto pair = factory_list.find(engine);
     if (pair == factory_list.end())
     {
@@ -476,14 +468,12 @@ std::unique_ptr<InputDeviceType> CreateDevice(const ParamPackage & package)
     return pair->second->Create(package);
 }
 
-inline std::unique_ptr<InputDevice> CreateInputDevice(const ParamPackage & package)
+inline std::unique_ptr<InputDevice> CreateInputDevice(const Common::ParamPackage & package)
 {
     return CreateDevice<InputDevice>(package);
 }
 
-inline std::unique_ptr<OutputDevice> CreateOutputDevice(const ParamPackage & package)
+inline std::unique_ptr<OutputDevice> CreateOutputDevice(const Common::ParamPackage & package)
 {
     return CreateDevice<OutputDevice>(package);
 }
-
-} // namespace Common::Input

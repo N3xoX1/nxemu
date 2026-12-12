@@ -7,7 +7,7 @@
 #include <chrono>
 #include <cmath>
 
-class Stick final : public Common::Input::InputDevice
+class Stick final : public InputDevice
 {
 public:
     // Some games such as EARTH DEFENSE FORCE: WORLD BROTHERS
@@ -18,7 +18,7 @@ public:
     // Use wider angle to ease the transition.
     static constexpr float APERTURE = TAU * 0.15f;
 
-    using Button = std::unique_ptr<Common::Input::InputDevice>;
+    using Button = std::unique_ptr<InputDevice>;
 
     Stick(Button up_, Button down_, Button left_, Button right_, Button modifier_, Button updater_, float modifier_scale_, float modifier_angle_) :
         up(std::move(up_)),
@@ -31,32 +31,32 @@ public:
         modifier_angle(modifier_angle_)
     {
         up->SetCallback({
-            .on_change = [this](const Common::Input::CallbackStatus & callback_) {
+            .on_change = [this](const CallbackStatus & callback_) {
                 UpdateUpButtonStatus(callback_);
             },
         });
         down->SetCallback({
-            .on_change = [this](const Common::Input::CallbackStatus & callback_) {
+            .on_change = [this](const CallbackStatus & callback_) {
                 UpdateDownButtonStatus(callback_);
             },
         });
         left->SetCallback({
-            .on_change = [this](const Common::Input::CallbackStatus & callback_) {
+            .on_change = [this](const CallbackStatus & callback_) {
                 UpdateLeftButtonStatus(callback_);
             },
         });
         right->SetCallback({
-            .on_change = [this](const Common::Input::CallbackStatus & callback_) {
+            .on_change = [this](const CallbackStatus & callback_) {
                 UpdateRightButtonStatus(callback_);
             },
         });
         modifier->SetCallback({
-            .on_change = [this](const Common::Input::CallbackStatus & callback_) {
+            .on_change = [this](const CallbackStatus & callback_) {
                 UpdateModButtonStatus(callback_);
             },
         });
         updater->SetCallback({
-            .on_change = [this]([[maybe_unused]] const Common::Input::CallbackStatus & callback_) { SoftUpdate(); },
+            .on_change = [this]([[maybe_unused]] const CallbackStatus & callback_) { SoftUpdate(); },
         });
         last_x_axis_value = 0.0f;
         last_y_axis_value = 0.0f;
@@ -167,31 +167,31 @@ public:
         }
     }
 
-    void UpdateUpButtonStatus(const Common::Input::CallbackStatus & button_callback)
+    void UpdateUpButtonStatus(const CallbackStatus & button_callback)
     {
         up_status = button_callback.button_status.value;
         UpdateStatus();
     }
 
-    void UpdateDownButtonStatus(const Common::Input::CallbackStatus & button_callback)
+    void UpdateDownButtonStatus(const CallbackStatus & button_callback)
     {
         down_status = button_callback.button_status.value;
         UpdateStatus();
     }
 
-    void UpdateLeftButtonStatus(const Common::Input::CallbackStatus & button_callback)
+    void UpdateLeftButtonStatus(const CallbackStatus & button_callback)
     {
         left_status = button_callback.button_status.value;
         UpdateStatus();
     }
 
-    void UpdateRightButtonStatus(const Common::Input::CallbackStatus & button_callback)
+    void UpdateRightButtonStatus(const CallbackStatus & button_callback)
     {
         right_status = button_callback.button_status.value;
         UpdateStatus();
     }
 
-    void UpdateModButtonStatus(const Common::Input::CallbackStatus & button_callback)
+    void UpdateModButtonStatus(const CallbackStatus & button_callback)
     {
         const auto & new_status = button_callback.button_status;
         const bool new_button_value = new_status.inverted ? !new_status.value : new_status.value;
@@ -270,8 +270,8 @@ public:
         }
 
         last_update = now;
-        Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Stick,
+        CallbackStatus status{
+            .type = InputType::Stick,
             .stick_status = GetStatus(),
         };
         last_x_axis_value = status.stick_status.x.raw_value;
@@ -290,8 +290,8 @@ public:
 
     void SoftUpdate()
     {
-        Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Stick,
+        CallbackStatus status{
+            .type = InputType::Stick,
             .stick_status = GetStatus(),
         };
         if (last_x_axis_value == status.stick_status.x.raw_value &&
@@ -351,19 +351,19 @@ private:
     bool right_status{};
     float last_x_axis_value{};
     float last_y_axis_value{};
-    Common::Input::ButtonStatus modifier_status{};
+    ButtonStatus modifier_status{};
     std::chrono::time_point<std::chrono::steady_clock> last_update;
 };
 
-std::unique_ptr<Common::Input::InputDevice> StickFromButton::Create(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> StickFromButton::Create(const Common::ParamPackage & params)
 {
     const std::string null_engine = Common::ParamPackage{{"engine", "null"}}.Serialize();
-    auto up = Common::Input::CreateInputDeviceFromString(params.Get("up", null_engine));
-    auto down = Common::Input::CreateInputDeviceFromString(params.Get("down", null_engine));
-    auto left = Common::Input::CreateInputDeviceFromString(params.Get("left", null_engine));
-    auto right = Common::Input::CreateInputDeviceFromString(params.Get("right", null_engine));
-    auto modifier = Common::Input::CreateInputDeviceFromString(params.Get("modifier", null_engine));
-    auto updater = Common::Input::CreateInputDeviceFromString("engine:updater,button:0");
+    auto up = CreateInputDeviceFromString(params.Get("up", null_engine));
+    auto down = CreateInputDeviceFromString(params.Get("down", null_engine));
+    auto left = CreateInputDeviceFromString(params.Get("left", null_engine));
+    auto right = CreateInputDeviceFromString(params.Get("right", null_engine));
+    auto modifier = CreateInputDeviceFromString(params.Get("modifier", null_engine));
+    auto updater = CreateInputDeviceFromString("engine:updater,button:0");
     auto modifier_scale = params.Get("modifier_scale", 0.5f);
     auto modifier_angle = params.Get("modifier_angle", 5.5f);
     return std::make_unique<Stick>(std::move(up), std::move(down), std::move(left), std::move(right), std::move(modifier), std::move(updater), modifier_scale, modifier_angle);

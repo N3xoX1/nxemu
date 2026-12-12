@@ -40,15 +40,15 @@ public:
     ~VirtualAmiibo() override;
 
     // Sets polling mode to a controller
-    Common::Input::DriverResult SetPollingMode(const PadIdentifier & identifier_, const Common::Input::PollingMode polling_mode_) override;
+    DriverResult SetPollingMode(const PadIdentifier & identifier_, const PollingMode polling_mode_) override;
 
-    Common::Input::NfcState SupportsNfc(const PadIdentifier & identifier_) const override;
-    Common::Input::NfcState StartNfcPolling(const PadIdentifier & identifier_) override;
-    Common::Input::NfcState StopNfcPolling(const PadIdentifier & identifier_) override;
-    Common::Input::NfcState ReadAmiiboData(const PadIdentifier & identifier_, std::vector<u8> & out_data) override;
-    Common::Input::NfcState WriteNfcData(const PadIdentifier & identifier_, const std::vector<u8> & data) override;
-    Common::Input::NfcState ReadMifareData(const PadIdentifier & identifier_, const Common::Input::MifareRequest & data, Common::Input::MifareRequest & out_data) override;
-    Common::Input::NfcState WriteMifareData(const PadIdentifier & identifier_, const Common::Input::MifareRequest & data) override;
+    NfcState SupportsNfc(const PadIdentifier & identifier_) const override;
+    NfcState StartNfcPolling(const PadIdentifier & identifier_) override;
+    NfcState StopNfcPolling(const PadIdentifier & identifier_) override;
+    NfcState ReadAmiiboData(const PadIdentifier & identifier_, std::vector<u8> & out_data) override;
+    NfcState WriteNfcData(const PadIdentifier & identifier_, const std::vector<u8> & data) override;
+    NfcState ReadMifareData(const PadIdentifier & identifier_, const MifareRequest & data, MifareRequest & out_data) override;
+    NfcState WriteMifareData(const PadIdentifier & identifier_, const MifareRequest & data) override;
 
     State GetCurrentState() const;
 
@@ -68,6 +68,6 @@ private:
     std::string file_path{};
     State state{State::Disabled};
     std::vector<u8> nfc_data;
-    Common::Input::NfcStatus status;
-    Common::Input::PollingMode polling_mode{Common::Input::PollingMode::Passive};
+    NfcStatus status;
+    PollingMode polling_mode{PollingMode::Passive};
 };

@@ -122,13 +122,13 @@ bool Joycons::IsDeviceNew(SDL_hid_device_info * device_info) const
     Joycon_SerialNumber serial_number{};
 
     const auto result = JoyconDriver::GetDeviceType(device_info, type);
-    if (result != Common::Input::DriverResult::Success)
+    if (result != DriverResult::Success)
     {
         return false;
     }
 
     const auto result2 = JoyconDriver::GetSerialNumber(device_info, serial_number);
-    if (result2 != Common::Input::DriverResult::Success)
+    if (result2 != DriverResult::Success)
     {
         return false;
     }
@@ -208,11 +208,11 @@ void Joycons::RegisterNewDevice(SDL_hid_device_info * device_info)
         LOG_WARNING(Input, "No free handles available");
         return;
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = handle->RequestDeviceAccess(device_info);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         LOG_WARNING(Input, "Initialize device");
 
@@ -292,7 +292,7 @@ bool Joycons::IsVibrationEnabled(const PadIdentifier & identifier)
     return handle->IsVibrationEnabled();
 }
 
-Common::Input::DriverResult Joycons::SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration)
+DriverResult Joycons::SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration)
 {
     const Joycon_VibrationValue native_vibration{
         .low_amplitude = vibration.low_amplitude,
@@ -303,19 +303,19 @@ Common::Input::DriverResult Joycons::SetVibration(const PadIdentifier & identifi
     auto handle = GetHandle(identifier);
     if (handle == nullptr)
     {
-        return Common::Input::DriverResult::InvalidHandle;
+        return DriverResult::InvalidHandle;
     }
 
     handle->SetVibration(native_vibration);
-    return Common::Input::DriverResult::Success;
+    return DriverResult::Success;
 }
 
-Common::Input::DriverResult Joycons::SetLeds(const PadIdentifier & identifier, const Common::Input::LedStatus & led_status)
+DriverResult Joycons::SetLeds(const PadIdentifier & identifier, const LedStatus & led_status)
 {
     auto handle = GetHandle(identifier);
     if (handle == nullptr)
     {
-        return Common::Input::DriverResult::InvalidHandle;
+        return DriverResult::InvalidHandle;
     }
     int led_config = led_status.led_1 ? 1 : 0;
     led_config += led_status.led_2 ? 2 : 0;
@@ -325,67 +325,67 @@ Common::Input::DriverResult Joycons::SetLeds(const PadIdentifier & identifier, c
     return handle->SetLedConfig(static_cast<u8>(led_config));
 }
 
-Common::Input::DriverResult Joycons::SetCameraFormat(const PadIdentifier & identifier, Common::Input::CameraFormat camera_format)
+DriverResult Joycons::SetCameraFormat(const PadIdentifier & identifier, CameraFormat camera_format)
 {
     auto handle = GetHandle(identifier);
     if (handle == nullptr)
     {
-        return Common::Input::DriverResult::InvalidHandle;
+        return DriverResult::InvalidHandle;
     }
     return handle->SetIrsConfig(Joycon_IrsMode::ImageTransfer, static_cast<Joycon_IrsResolution>(camera_format));
 };
 
-Common::Input::NfcState Joycons::SupportsNfc([[maybe_unused]] const PadIdentifier & identifier_) const
+NfcState Joycons::SupportsNfc([[maybe_unused]] const PadIdentifier & identifier_) const
 {
-    return Common::Input::NfcState::Success;
+    return NfcState::Success;
 };
 
-Common::Input::NfcState Joycons::StartNfcPolling(const PadIdentifier & identifier)
+NfcState Joycons::StartNfcPolling(const PadIdentifier & identifier)
 {
     auto handle = GetHandle(identifier);
     if (handle == nullptr)
     {
-        return Common::Input::NfcState::Unknown;
+        return NfcState::Unknown;
     }
     return TranslateDriverResult(handle->StartNfcPolling());
 };
 
-Common::Input::NfcState Joycons::StopNfcPolling(const PadIdentifier & identifier)
+NfcState Joycons::StopNfcPolling(const PadIdentifier & identifier)
 {
     auto handle = GetHandle(identifier);
     if (handle == nullptr)
     {
-        return Common::Input::NfcState::Unknown;
+        return NfcState::Unknown;
     }
     return TranslateDriverResult(handle->StopNfcPolling());
 };
 
-Common::Input::NfcState Joycons::ReadAmiiboData(const PadIdentifier & identifier, std::vector<u8> & out_data)
+NfcState Joycons::ReadAmiiboData(const PadIdentifier & identifier, std::vector<u8> & out_data)
 {
     auto handle = GetHandle(identifier);
     if (handle == nullptr)
     {
-        return Common::Input::NfcState::Unknown;
+        return NfcState::Unknown;
     }
     return TranslateDriverResult(handle->ReadAmiiboData(out_data));
 }
 
-Common::Input::NfcState Joycons::WriteNfcData(const PadIdentifier & identifier, const std::vector<u8> & data)
+NfcState Joycons::WriteNfcData(const PadIdentifier & identifier, const std::vector<u8> & data)
 {
     auto handle = GetHandle(identifier);
     if (handle == nullptr)
     {
-        return Common::Input::NfcState::Unknown;
+        return NfcState::Unknown;
     }
     return TranslateDriverResult(handle->WriteNfcData(data));
 };
 
-Common::Input::NfcState Joycons::ReadMifareData(const PadIdentifier & identifier, const Common::Input::MifareRequest & request, Common::Input::MifareRequest & data)
+NfcState Joycons::ReadMifareData(const PadIdentifier & identifier, const MifareRequest & request, MifareRequest & data)
 {
     auto handle = GetHandle(identifier);
     if (handle == nullptr)
     {
-        return Common::Input::NfcState::Unknown;
+        return NfcState::Unknown;
     }
 
     const auto command = static_cast<Joycon_MifareCmd>(request.data[0].command);
@@ -407,7 +407,7 @@ Common::Input::NfcState Joycons::ReadMifareData(const PadIdentifier & identifier
 
     std::vector<Joycon_MifareReadData> read_data(read_request.size());
     const auto result = handle->ReadMifareData(read_request, read_data);
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         for (std::size_t i = 0; i < read_request.size(); i++)
         {
@@ -422,12 +422,12 @@ Common::Input::NfcState Joycons::ReadMifareData(const PadIdentifier & identifier
     return TranslateDriverResult(result);
 };
 
-Common::Input::NfcState Joycons::WriteMifareData(const PadIdentifier & identifier, const Common::Input::MifareRequest & request)
+NfcState Joycons::WriteMifareData(const PadIdentifier & identifier, const MifareRequest & request)
 {
     auto handle = GetHandle(identifier);
     if (handle == nullptr)
     {
-        return Common::Input::NfcState::Unknown;
+        return NfcState::Unknown;
     }
 
     const auto command = static_cast<Joycon_MifareCmd>(request.data[0].command);
@@ -452,29 +452,29 @@ Common::Input::NfcState Joycons::WriteMifareData(const PadIdentifier & identifie
     return TranslateDriverResult(handle->WriteMifareData(write_request));
 };
 
-Common::Input::DriverResult Joycons::SetPollingMode(const PadIdentifier & identifier, const Common::Input::PollingMode polling_mode)
+DriverResult Joycons::SetPollingMode(const PadIdentifier & identifier, const PollingMode polling_mode)
 {
     auto handle = GetHandle(identifier);
     if (handle == nullptr)
     {
         LOG_ERROR(Input, "Invalid handle {}", identifier.port);
-        return Common::Input::DriverResult::InvalidHandle;
+        return DriverResult::InvalidHandle;
     }
 
     switch (polling_mode)
     {
-    case Common::Input::PollingMode::Active:
+    case PollingMode::Active:
         return handle->SetActiveMode();
-    case Common::Input::PollingMode::Passive:
+    case PollingMode::Passive:
         return handle->SetPassiveMode();
-    case Common::Input::PollingMode::IR:
+    case PollingMode::IR:
         return handle->SetIrMode();
-    case Common::Input::PollingMode::NFC:
+    case PollingMode::NFC:
         return handle->SetNfcMode();
-    case Common::Input::PollingMode::Ring:
+    case PollingMode::Ring:
         return handle->SetRingConMode();
     default:
-        return Common::Input::DriverResult::NotSupported;
+        return DriverResult::NotSupported;
     }
 }
 
@@ -483,28 +483,28 @@ void Joycons::OnBatteryUpdate(std::size_t port, Joycon_ControllerType type, Joyc
     const auto identifier = GetIdentifier(port, type);
     if (value.charging != 0)
     {
-        SetBattery(identifier, Common::Input::BatteryLevel::Charging);
+        SetBattery(identifier, BatteryLevel::Charging);
         return;
     }
 
-    Common::Input::BatteryLevel battery{};
+    BatteryLevel battery{};
     switch (value.status)
     {
     case 0:
-        battery = Common::Input::BatteryLevel::Empty;
+        battery = BatteryLevel::Empty;
         break;
     case 1:
-        battery = Common::Input::BatteryLevel::Critical;
+        battery = BatteryLevel::Critical;
         break;
     case 2:
-        battery = Common::Input::BatteryLevel::Low;
+        battery = BatteryLevel::Low;
         break;
     case 3:
-        battery = Common::Input::BatteryLevel::Medium;
+        battery = BatteryLevel::Medium;
         break;
     case 4:
     default:
-        battery = Common::Input::BatteryLevel::Full;
+        battery = BatteryLevel::Full;
         break;
     }
     SetBattery(identifier, battery);
@@ -513,7 +513,7 @@ void Joycons::OnBatteryUpdate(std::size_t port, Joycon_ControllerType type, Joyc
 void Joycons::OnColorUpdate(std::size_t port, Joycon_ControllerType type, const Joycon_Color & value)
 {
     const auto identifier = GetIdentifier(port, type);
-    Common::Input::BodyColorStatus color{
+    BodyColorStatus color{
         .body = value.body,
         .buttons = value.buttons,
         .left_grip = value.left_grip,
@@ -564,9 +564,9 @@ void Joycons::OnRingConUpdate(f32 ring_data)
 void Joycons::OnAmiiboUpdate(std::size_t port, Joycon_ControllerType type, const Joycon_TagInfo & tag_info)
 {
     const auto identifier = GetIdentifier(port, type);
-    const auto nfc_state = tag_info.uuid_length == 0 ? Common::Input::NfcState::AmiiboRemoved : Common::Input::NfcState::NewAmiibo;
+    const auto nfc_state = tag_info.uuid_length == 0 ? NfcState::AmiiboRemoved : NfcState::NewAmiibo;
 
-    const Common::Input::NfcStatus nfc_status{
+    const NfcStatus nfc_status{
         .state = nfc_state,
         .uuid_length = tag_info.uuid_length,
         .protocol = tag_info.protocol,
@@ -580,7 +580,7 @@ void Joycons::OnAmiiboUpdate(std::size_t port, Joycon_ControllerType type, const
 void Joycons::OnCameraUpdate(std::size_t port, const std::vector<u8> & camera_data, Joycon_IrsResolution format)
 {
     const auto identifier = GetIdentifier(port, Joycon_ControllerType::Right);
-    SetCamera(identifier, {static_cast<Common::Input::CameraFormat>(format), camera_data});
+    SetCamera(identifier, {static_cast<CameraFormat>(format), camera_data});
 }
 
 std::shared_ptr<JoyconDriver> Joycons::GetHandle(PadIdentifier identifier) const
@@ -931,17 +931,17 @@ std::string Joycons::JoyconName(Joycon_ControllerType type) const
     }
 }
 
-Common::Input::NfcState Joycons::TranslateDriverResult(Common::Input::DriverResult result) const
+NfcState Joycons::TranslateDriverResult(DriverResult result) const
 {
     switch (result)
     {
-    case Common::Input::DriverResult::Success:
-        return Common::Input::NfcState::Success;
-    case Common::Input::DriverResult::Disabled:
-        return Common::Input::NfcState::WrongDeviceState;
-    case Common::Input::DriverResult::NotSupported:
-        return Common::Input::NfcState::NotSupported;
+    case DriverResult::Success:
+        return NfcState::Success;
+    case DriverResult::Disabled:
+        return NfcState::WrongDeviceState;
+    case DriverResult::NotSupported:
+        return NfcState::NotSupported;
     default:
-        return Common::Input::NfcState::Unknown;
+        return NfcState::Unknown;
     }
 }

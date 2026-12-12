@@ -12,11 +12,6 @@
 
 #include "joycon/common_protocol.h"
 
-namespace Common::Input
-{
-enum class DriverResult;
-}
-
 /// Driver functions related to retrieving calibration data from the device
 class Joycon_CalibrationProtocol final : private JoyconCommonProtocol
 {
@@ -28,30 +23,30 @@ public:
      * @param is_factory_calibration if true factory values will be returned
      * @returns Joycon_JoyStickCalibration of the left joystick
      */
-    Common::Input::DriverResult GetLeftJoyStickCalibration(Joycon_JoyStickCalibration & calibration);
+    DriverResult GetLeftJoyStickCalibration(Joycon_JoyStickCalibration & calibration);
 
     /**
      * Sends a request to obtain the right stick calibration from memory
      * @param is_factory_calibration if true factory values will be returned
      * @returns Joycon_JoyStickCalibration of the right joystick
      */
-    Common::Input::DriverResult GetRightJoyStickCalibration(Joycon_JoyStickCalibration & calibration);
+    DriverResult GetRightJoyStickCalibration(Joycon_JoyStickCalibration & calibration);
 
     /**
      * Sends a request to obtain the motion calibration from memory
      * @returns ImuCalibration of the motion sensor
      */
-    Common::Input::DriverResult GetImuCalibration(Joycon_MotionCalibration & calibration);
+    DriverResult GetImuCalibration(Joycon_MotionCalibration & calibration);
 
     /**
      * Calculates on run time the proper calibration of the ring controller
      * @returns Joycon_RingCalibration of the ring sensor
      */
-    Common::Input::DriverResult GetRingCalibration(Joycon_RingCalibration & calibration, s16 current_value);
+    DriverResult GetRingCalibration(Joycon_RingCalibration & calibration, s16 current_value);
 
 private:
     /// Returns true if the specified address corresponds to the magic value of user calibration
-    Common::Input::DriverResult HasUserCalibration(Joycon_SpiAddress address, bool & has_user_calibration);
+    DriverResult HasUserCalibration(Joycon_SpiAddress address, bool & has_user_calibration);
 
     /// Converts a raw calibration block to an u16 value containing the x axis value
     u16 GetXAxisCalibrationValue(std::span<u8> block) const;

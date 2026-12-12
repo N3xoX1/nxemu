@@ -77,7 +77,7 @@ void InputEngine::SetAxis(const PadIdentifier & identifier, int axis, f32 value)
     TriggerOnAxisChange(identifier, axis, value);
 }
 
-void InputEngine::SetBattery(const PadIdentifier & identifier, Common::Input::BatteryLevel value)
+void InputEngine::SetBattery(const PadIdentifier & identifier, BatteryLevel value)
 {
     {
         std::scoped_lock lock{mutex};
@@ -90,7 +90,7 @@ void InputEngine::SetBattery(const PadIdentifier & identifier, Common::Input::Ba
     TriggerOnBatteryChange(identifier, value);
 }
 
-void InputEngine::SetColor(const PadIdentifier & identifier, Common::Input::BodyColorStatus value)
+void InputEngine::SetColor(const PadIdentifier & identifier, BodyColorStatus value)
 {
     {
         std::scoped_lock lock{mutex};
@@ -116,7 +116,7 @@ void InputEngine::SetMotion(const PadIdentifier & identifier, int motion, const 
     TriggerOnMotionChange(identifier, motion, value);
 }
 
-void InputEngine::SetCamera(const PadIdentifier & identifier, const Common::Input::CameraStatus & value)
+void InputEngine::SetCamera(const PadIdentifier & identifier, const CameraStatus & value)
 {
     {
         std::scoped_lock lock{mutex};
@@ -129,7 +129,7 @@ void InputEngine::SetCamera(const PadIdentifier & identifier, const Common::Inpu
     TriggerOnCameraChange(identifier, value);
 }
 
-void InputEngine::SetNfc(const PadIdentifier & identifier, const Common::Input::NfcStatus & value)
+void InputEngine::SetNfc(const PadIdentifier & identifier, const NfcStatus & value)
 {
     {
         std::scoped_lock lock{mutex};
@@ -199,20 +199,20 @@ f32 InputEngine::GetAxis(const PadIdentifier & identifier, int axis) const
     return axis_iter->second;
 }
 
-Common::Input::BatteryLevel InputEngine::GetBattery(const PadIdentifier & identifier) const
+BatteryLevel InputEngine::GetBattery(const PadIdentifier & identifier) const
 {
     std::scoped_lock lock{mutex};
     const auto controller_iter = controller_list.find(identifier);
     if (controller_iter == controller_list.cend())
     {
         LOG_ERROR(Input, "Invalid identifier guid={}, pad={}, port={}", identifier.guid.RawString(), identifier.pad, identifier.port);
-        return Common::Input::BatteryLevel::Charging;
+        return BatteryLevel::Charging;
     }
     const ControllerData & controller = controller_iter->second;
     return controller.battery;
 }
 
-Common::Input::BodyColorStatus InputEngine::GetColor(const PadIdentifier & identifier) const
+BodyColorStatus InputEngine::GetColor(const PadIdentifier & identifier) const
 {
     std::scoped_lock lock{mutex};
     const auto controller_iter = controller_list.find(identifier);
@@ -238,7 +238,7 @@ BasicMotion InputEngine::GetMotion(const PadIdentifier & identifier, int motion)
     return controller.motions.at(motion);
 }
 
-Common::Input::CameraStatus InputEngine::GetCamera(const PadIdentifier & identifier) const
+CameraStatus InputEngine::GetCamera(const PadIdentifier & identifier) const
 {
     std::scoped_lock lock{mutex};
     const auto controller_iter = controller_list.find(identifier);
@@ -251,7 +251,7 @@ Common::Input::CameraStatus InputEngine::GetCamera(const PadIdentifier & identif
     return controller.camera;
 }
 
-Common::Input::NfcStatus InputEngine::GetNfc(const PadIdentifier & identifier) const
+NfcStatus InputEngine::GetNfc(const PadIdentifier & identifier) const
 {
     std::scoped_lock lock{mutex};
     const auto controller_iter = controller_list.find(identifier);
@@ -392,7 +392,7 @@ void InputEngine::TriggerOnAxisChange(const PadIdentifier & identifier, int axis
     });
 }
 
-void InputEngine::TriggerOnBatteryChange(const PadIdentifier & identifier, [[maybe_unused]] Common::Input::BatteryLevel value)
+void InputEngine::TriggerOnBatteryChange(const PadIdentifier & identifier, [[maybe_unused]] BatteryLevel value)
 {
     std::scoped_lock lock{mutex_callback};
     for (const auto & poller_pair : callback_list)
@@ -409,7 +409,7 @@ void InputEngine::TriggerOnBatteryChange(const PadIdentifier & identifier, [[may
     }
 }
 
-void InputEngine::TriggerOnColorChange(const PadIdentifier & identifier, [[maybe_unused]] Common::Input::BodyColorStatus value)
+void InputEngine::TriggerOnColorChange(const PadIdentifier & identifier, [[maybe_unused]] BodyColorStatus value)
 {
     std::scoped_lock lock{mutex_callback};
     for (const auto & poller_pair : callback_list)
@@ -472,7 +472,7 @@ void InputEngine::TriggerOnMotionChange(const PadIdentifier & identifier, int mo
     });
 }
 
-void InputEngine::TriggerOnCameraChange(const PadIdentifier & identifier, [[maybe_unused]] const Common::Input::CameraStatus & value)
+void InputEngine::TriggerOnCameraChange(const PadIdentifier & identifier, [[maybe_unused]] const CameraStatus & value)
 {
     std::scoped_lock lock{mutex_callback};
     for (const auto & poller_pair : callback_list)
@@ -489,7 +489,7 @@ void InputEngine::TriggerOnCameraChange(const PadIdentifier & identifier, [[mayb
     }
 }
 
-void InputEngine::TriggerOnNfcChange(const PadIdentifier & identifier, [[maybe_unused]] const Common::Input::NfcStatus & value)
+void InputEngine::TriggerOnNfcChange(const PadIdentifier & identifier, [[maybe_unused]] const NfcStatus & value)
 {
     std::scoped_lock lock{mutex_callback};
     for (const auto & poller_pair : callback_list)

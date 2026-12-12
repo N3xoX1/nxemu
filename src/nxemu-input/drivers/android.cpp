@@ -112,13 +112,13 @@ void AndroidDriver::SetMotionState(std::string guid, size_t port, u64 delta_time
     SetMotion(identifier, 0, motion_data);
 }
 
-Common::Input::DriverResult AndroidDriver::SetVibration([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const Common::Input::VibrationStatus & vibration)
+DriverResult AndroidDriver::SetVibration([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const VibrationStatus & vibration)
 {
     vibration_queue.Push(VibrationRequest{
         .identifier = identifier,
         .vibration = vibration,
     });
-    return Common::Input::DriverResult::Success;
+    return DriverResult::Success;
 }
 
 bool AndroidDriver::IsVibrationEnabled([[maybe_unused]] const PadIdentifier & identifier)

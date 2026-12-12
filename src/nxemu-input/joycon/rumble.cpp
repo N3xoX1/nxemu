@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "input.h"
+#include "device_interface.h"
 #include "joycon/rumble.h"
 #include "yuzu_common/logging/log.h"
 
@@ -13,7 +13,7 @@ Joycon_RumbleProtocol::Joycon_RumbleProtocol(std::shared_ptr<JoyconHandle> handl
 {
 }
 
-Common::Input::DriverResult Joycon_RumbleProtocol::EnableRumble(bool is_enabled)
+DriverResult Joycon_RumbleProtocol::EnableRumble(bool is_enabled)
 {
     LOG_DEBUG(Input, "Enable Rumble");
     Joycon_ScopedSetBlocking sb(this);
@@ -21,7 +21,7 @@ Common::Input::DriverResult Joycon_RumbleProtocol::EnableRumble(bool is_enabled)
     return SendSubCommand(Joycon_SubCommand::ENABLE_VIBRATION, buffer);
 }
 
-Common::Input::DriverResult Joycon_RumbleProtocol::SendVibration(const Joycon_VibrationValue & vibration)
+DriverResult Joycon_RumbleProtocol::SendVibration(const Joycon_VibrationValue & vibration)
 {
     std::array<u8, sizeof(DefaultVibrationBuffer)> buffer{};
 

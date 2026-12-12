@@ -204,7 +204,7 @@
     <ClInclude Include="stick_from_buttons.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="input.h">
+    <ClInclude Include="device_interface.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClCompile Include="input_engine.cpp">

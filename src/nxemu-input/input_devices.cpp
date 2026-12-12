@@ -31,7 +31,7 @@ void InputDevices::ReloadInput()
     {
         Common::ParamPackage mouse_button_params = mouse_params;
         mouse_button_params.Set("button", static_cast<int>(key_index));
-        mouse_device = Common::Input::CreateInputDevice(mouse_button_params);
+        mouse_device = CreateInputDevice(mouse_button_params);
         key_index++;
     }
 
@@ -41,7 +41,7 @@ void InputDevices::ReloadInput()
     mouse_position_params.Set("deadzone", 0.0f);
     mouse_position_params.Set("range", 1.0f);
     mouse_position_params.Set("threshold", 0.0f);
-    mouse_stick_device = Common::Input::CreateInputDevice(mouse_position_params);
+    mouse_stick_device = CreateInputDevice(mouse_position_params);
 
     // First two axis are reserved for mouse position
     key_index = 2;
@@ -49,7 +49,7 @@ void InputDevices::ReloadInput()
     {
         Common::ParamPackage mouse_wheel_params = mouse_params;
         mouse_wheel_params.Set("axis", static_cast<int>(key_index));
-        mouse_device = Common::Input::CreateInputDevice(mouse_wheel_params);
+        mouse_device = CreateInputDevice(mouse_wheel_params);
         key_index++;
     }
 
@@ -59,7 +59,7 @@ void InputDevices::ReloadInput()
         Common::ParamPackage keyboard_key_params = keyboard_params;
         keyboard_key_params.Set("button", static_cast<int>(key_index));
         keyboard_key_params.Set("pad", 0);
-        keyboard_device = Common::Input::CreateInputDevice(keyboard_key_params);
+        keyboard_device = CreateInputDevice(keyboard_key_params);
         key_index++;
     }
 
@@ -69,7 +69,7 @@ void InputDevices::ReloadInput()
         Common::ParamPackage keyboard_moddifier_params = keyboard_params;
         keyboard_moddifier_params.Set("button", static_cast<int>(key_index));
         keyboard_moddifier_params.Set("pad", 1);
-        keyboard_device = Common::Input::CreateInputDevice(keyboard_moddifier_params);
+        keyboard_device = CreateInputDevice(keyboard_moddifier_params);
         key_index++;
     }
 
@@ -80,7 +80,7 @@ void InputDevices::ReloadInput()
             continue;
         }
         mouse_button_devices[index]->SetCallback({
-            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index](const CallbackStatus & callback) {
                 SetMouseButton(callback, index);
             },
         });
@@ -93,7 +93,7 @@ void InputDevices::ReloadInput()
             continue;
         }
         mouse_wheel_devices[index]->SetCallback({
-            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index](const CallbackStatus & callback) {
                 SetMouseWheel(callback, index);
             },
         });
@@ -102,7 +102,7 @@ void InputDevices::ReloadInput()
     if (mouse_stick_device)
     {
         mouse_stick_device->SetCallback({
-            .on_change = [this](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this](const CallbackStatus & callback) {
                 SetMousePosition(callback);
             },
         });
@@ -115,7 +115,7 @@ void InputDevices::ReloadInput()
             continue;
         }
         keyboard_devices[index]->SetCallback({
-            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index](const CallbackStatus & callback) {
                 SetKeyboardButton(callback, index);
             },
         });
@@ -128,7 +128,7 @@ void InputDevices::ReloadInput()
             continue;
         }
         keyboard_modifier_devices[index]->SetCallback({
-            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index](const CallbackStatus & callback) {
                 SetKeyboardModifier(callback, index);
             },
         });
@@ -156,7 +156,7 @@ void InputDevices::UnloadInput()
     }
 }
 
-void InputDevices::SetKeyboardButton(const Common::Input::CallbackStatus & callback, std::size_t index)
+void InputDevices::SetKeyboardButton(const CallbackStatus & callback, std::size_t index)
 {
     if (index >= device_status.keyboard_values.size())
     {
@@ -224,7 +224,7 @@ static bool EitherPressed(const KeyboardModifierValues & values, KeyboardModifie
     return values[(std::size_t)left].value || values[(std::size_t)right].value;
 }
 
-void InputDevices::SetKeyboardModifier(const Common::Input::CallbackStatus & callback, std::size_t index)
+void InputDevices::SetKeyboardModifier(const CallbackStatus & callback, std::size_t index)
 {
     if (index >= device_status.keyboard_moddifier_values.size())
     {
@@ -308,7 +308,7 @@ void InputDevices::SetKeyboardModifier(const Common::Input::CallbackStatus & cal
     }
 }
 
-void InputDevices::SetMouseButton(const Common::Input::CallbackStatus & callback, std::size_t index)
+void InputDevices::SetMouseButton(const CallbackStatus & callback, std::size_t index)
 {
     if (index >= device_status.mouse_button_values.size())
     {
@@ -374,7 +374,7 @@ void InputDevices::SetMouseButton(const Common::Input::CallbackStatus & callback
     }
 }
 
-void InputDevices::SetMouseWheel(const Common::Input::CallbackStatus & callback, std::size_t index)
+void InputDevices::SetMouseWheel(const CallbackStatus & callback, std::size_t index)
 {
     if (index >= device_status.mouse_wheel_values.size())
     {
@@ -398,7 +398,7 @@ void InputDevices::SetMouseWheel(const Common::Input::CallbackStatus & callback,
     }
 }
 
-void InputDevices::SetMousePosition(const Common::Input::CallbackStatus & callback)
+void InputDevices::SetMousePosition(const CallbackStatus & callback)
 {
     std::unique_lock lock{mutex};
     const auto touch_value = TransformToTouch(callback);

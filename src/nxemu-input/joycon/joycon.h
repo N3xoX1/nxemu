@@ -27,21 +27,21 @@ public:
     ~Joycons();
 
     bool IsVibrationEnabled(const PadIdentifier & identifier) override;
-    Common::Input::DriverResult SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration) override;
+    DriverResult SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration) override;
 
-    Common::Input::DriverResult SetLeds(const PadIdentifier & identifier, const Common::Input::LedStatus & led_status) override;
+    DriverResult SetLeds(const PadIdentifier & identifier, const LedStatus & led_status) override;
 
-    Common::Input::DriverResult SetCameraFormat(const PadIdentifier & identifier, Common::Input::CameraFormat camera_format) override;
+    DriverResult SetCameraFormat(const PadIdentifier & identifier, CameraFormat camera_format) override;
 
-    Common::Input::NfcState SupportsNfc(const PadIdentifier & identifier) const override;
-    Common::Input::NfcState StartNfcPolling(const PadIdentifier & identifier) override;
-    Common::Input::NfcState StopNfcPolling(const PadIdentifier & identifier) override;
-    Common::Input::NfcState ReadAmiiboData(const PadIdentifier & identifier, std::vector<u8> & out_data) override;
-    Common::Input::NfcState WriteNfcData(const PadIdentifier & identifier, const std::vector<u8> & data) override;
-    Common::Input::NfcState ReadMifareData(const PadIdentifier & identifier, const Common::Input::MifareRequest & request, Common::Input::MifareRequest & out_data) override;
-    Common::Input::NfcState WriteMifareData(const PadIdentifier & identifier, const Common::Input::MifareRequest & request) override;
+    NfcState SupportsNfc(const PadIdentifier & identifier) const override;
+    NfcState StartNfcPolling(const PadIdentifier & identifier) override;
+    NfcState StopNfcPolling(const PadIdentifier & identifier) override;
+    NfcState ReadAmiiboData(const PadIdentifier & identifier, std::vector<u8> & out_data) override;
+    NfcState WriteNfcData(const PadIdentifier & identifier, const std::vector<u8> & data) override;
+    NfcState ReadMifareData(const PadIdentifier & identifier, const MifareRequest & request, MifareRequest & out_data) override;
+    NfcState WriteMifareData(const PadIdentifier & identifier, const MifareRequest & request) override;
 
-    Common::Input::DriverResult SetPollingMode(const PadIdentifier & identifier, const Common::Input::PollingMode polling_mode) override;
+    DriverResult SetPollingMode(const PadIdentifier & identifier, const PollingMode polling_mode) override;
 
     /// Used for automapping features
     std::vector<Common::ParamPackage> GetInputDevices() const override;
@@ -96,7 +96,7 @@ private:
     /// Returns the name of the device in text format
     std::string JoyconName(Joycon_ControllerType type) const;
 
-    Common::Input::NfcState TranslateDriverResult(Common::Input::DriverResult result) const;
+    NfcState TranslateDriverResult(DriverResult result) const;
 
     std::jthread scan_thread;
 

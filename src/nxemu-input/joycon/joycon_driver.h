@@ -9,7 +9,7 @@
 #include <span>
 #include <thread>
 
-#include "input.h"
+#include "device_interface.h"
 #include "joycon/joycon_types.h"
 #include "yuzu_common/threadsafe_queue.h"
 
@@ -28,8 +28,8 @@ public:
 
     ~JoyconDriver();
 
-    Common::Input::DriverResult RequestDeviceAccess(SDL_hid_device_info * device_info);
-    Common::Input::DriverResult InitializeDevice();
+    DriverResult RequestDeviceAccess(SDL_hid_device_info * device_info);
+    DriverResult InitializeDevice();
     void Stop();
 
     bool IsConnected() const;
@@ -43,28 +43,28 @@ public:
     Joycon_SerialNumber GetSerialNumber() const;
     Joycon_SerialNumber GetHandleSerialNumber() const;
 
-    Common::Input::DriverResult SetVibration(const Joycon_VibrationValue & vibration);
-    Common::Input::DriverResult SetLedConfig(u8 led_pattern);
-    Common::Input::DriverResult SetIrsConfig(Joycon_IrsMode mode_, Joycon_IrsResolution format_);
-    Common::Input::DriverResult SetPassiveMode();
-    Common::Input::DriverResult SetActiveMode();
-    Common::Input::DriverResult SetIrMode();
-    Common::Input::DriverResult SetNfcMode();
-    Common::Input::DriverResult SetRingConMode();
-    Common::Input::DriverResult StartNfcPolling();
-    Common::Input::DriverResult StopNfcPolling();
-    Common::Input::DriverResult ReadAmiiboData(std::vector<u8> & out_data);
-    Common::Input::DriverResult WriteNfcData(std::span<const u8> data);
-    Common::Input::DriverResult ReadMifareData(std::span<const Joycon_MifareReadChunk> request, std::span<Joycon_MifareReadData> out_data);
-    Common::Input::DriverResult WriteMifareData(std::span<const Joycon_MifareWriteChunk> request);
+    DriverResult SetVibration(const Joycon_VibrationValue & vibration);
+    DriverResult SetLedConfig(u8 led_pattern);
+    DriverResult SetIrsConfig(Joycon_IrsMode mode_, Joycon_IrsResolution format_);
+    DriverResult SetPassiveMode();
+    DriverResult SetActiveMode();
+    DriverResult SetIrMode();
+    DriverResult SetNfcMode();
+    DriverResult SetRingConMode();
+    DriverResult StartNfcPolling();
+    DriverResult StopNfcPolling();
+    DriverResult ReadAmiiboData(std::vector<u8> & out_data);
+    DriverResult WriteNfcData(std::span<const u8> data);
+    DriverResult ReadMifareData(std::span<const Joycon_MifareReadChunk> request, std::span<Joycon_MifareReadData> out_data);
+    DriverResult WriteMifareData(std::span<const Joycon_MifareWriteChunk> request);
 
     void SetCallbacks(const JoyconCallbacks & callbacks);
 
     // Returns device type from hidapi handle
-    static Common::Input::DriverResult GetDeviceType(SDL_hid_device_info * device_info, Joycon_ControllerType & controller_type);
+    static DriverResult GetDeviceType(SDL_hid_device_info * device_info, Joycon_ControllerType & controller_type);
 
     // Returns serial number from hidapi handle
-    static Common::Input::DriverResult GetSerialNumber(SDL_hid_device_info * device_info, Joycon_SerialNumber & serial_number);
+    static DriverResult GetSerialNumber(SDL_hid_device_info * device_info, Joycon_SerialNumber & serial_number);
 
 private:
     struct SupportedFeatures
@@ -84,7 +84,7 @@ private:
     void OnNewData(std::span<u8> buffer);
 
     /// Updates device configuration to enable or disable features
-    Common::Input::DriverResult SetPollingMode();
+    DriverResult SetPollingMode();
 
     /// Returns true if input thread is valid and doesn't need to be stopped
     bool IsInputThreadValid() const;
@@ -149,7 +149,7 @@ private:
     SupportedFeatures supported_features{};
 
     /// Queue of vibration request to controllers
-    Common::Input::DriverResult last_vibration_result{Common::Input::DriverResult::Success};
+    DriverResult last_vibration_result{DriverResult::Success};
     Common::SPSCQueue<Joycon_VibrationValue> vibration_queue;
 
     // Thread related

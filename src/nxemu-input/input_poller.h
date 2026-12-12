@@ -3,12 +3,12 @@
 
 #pragma once
 
-#include "input.h"
+#include "device_interface.h"
 #include <memory>
 
 class InputEngine;
 
-class OutputFactory final : public Common::Input::Factory<Common::Input::OutputDevice>
+class OutputFactory final : public DeviceFactory<OutputDevice>
 {
 public:
     explicit OutputFactory(std::shared_ptr<InputEngine> input_engine_);
@@ -21,7 +21,7 @@ public:
      *               - "pad": slot of the connected controller
      * @returns a unique output device with the parameters specified
      */
-    std::unique_ptr<Common::Input::OutputDevice> Create(const Common::ParamPackage & params) override;
+    std::unique_ptr<OutputDevice> Create(const Common::ParamPackage & params) override;
 
 private:
     std::shared_ptr<InputEngine> input_engine;
@@ -30,7 +30,7 @@ private:
 /**
  * An Input factory. It receives input events and forward them to all input devices it created.
  */
-class InputFactory final : public Common::Input::Factory<Common::Input::InputDevice>
+class InputFactory final : public DeviceFactory<InputDevice>
 {
 public:
     explicit InputFactory(std::shared_ptr<InputEngine> input_engine_);
@@ -60,7 +60,7 @@ public:
      *               - "battery": Only used as a placeholder to set the input type
      * @returns a unique input device with the parameters specified
      */
-    std::unique_ptr<Common::Input::InputDevice> Create(const Common::ParamPackage & params) override;
+    std::unique_ptr<InputDevice> Create(const Common::ParamPackage & params) override;
 
 private:
     /**
@@ -75,7 +75,7 @@ private:
      *               - "pad": slot of the connected controller
      * @returns a unique input device with the parameters specified
      */
-    std::unique_ptr<Common::Input::InputDevice> CreateButtonDevice(const Common::ParamPackage & params);
+    std::unique_ptr<InputDevice> CreateButtonDevice(const Common::ParamPackage & params);
 
     /**
      * Creates a hat button device from the parameters given.
@@ -89,7 +89,7 @@ private:
      *               - "pad": slot of the connected controller
      * @returns a unique input device with the parameters specified
      */
-    std::unique_ptr<Common::Input::InputDevice> CreateHatButtonDevice(const Common::ParamPackage & params);
+    std::unique_ptr<InputDevice> CreateHatButtonDevice(const Common::ParamPackage & params);
 
     /**
      * Creates a stick device from the parameters given.
@@ -108,7 +108,7 @@ private:
      *               - "pad": slot of the connected controller
      * @returns a unique input device with the parameters specified
      */
-    std::unique_ptr<Common::Input::InputDevice> CreateStickDevice(const Common::ParamPackage & params);
+    std::unique_ptr<InputDevice> CreateStickDevice(const Common::ParamPackage & params);
 
     /**
      * Creates an analog device from the parameters given.
@@ -124,7 +124,7 @@ private:
      *               - "pad": slot of the connected controller
      * @returns a unique input device with the parameters specified
      */
-    std::unique_ptr<Common::Input::InputDevice> CreateAnalogDevice(const Common::ParamPackage & params);
+    std::unique_ptr<InputDevice> CreateAnalogDevice(const Common::ParamPackage & params);
 
     /**
      * Creates a trigger device from the parameters given.
@@ -144,7 +144,7 @@ private:
      *               - "pad": slot of the connected controller
      * @returns a unique input device with the parameters specified
      */
-    std::unique_ptr<Common::Input::InputDevice> CreateTriggerDevice(const Common::ParamPackage & params);
+    std::unique_ptr<InputDevice> CreateTriggerDevice(const Common::ParamPackage & params);
 
     /**
      * Creates a touch device from the parameters given.
@@ -167,7 +167,7 @@ private:
      *               - "pad": slot of the connected controller
      * @returns a unique input device with the parameters specified
      */
-    std::unique_ptr<Common::Input::InputDevice> CreateTouchDevice(const Common::ParamPackage & params);
+    std::unique_ptr<InputDevice> CreateTouchDevice(const Common::ParamPackage & params);
 
     /**
      * Creates a battery device from the parameters given.
@@ -177,7 +177,7 @@ private:
      *               - "pad": slot of the connected controller
      * @returns a unique input device with the parameters specified
      */
-    std::unique_ptr<Common::Input::InputDevice> CreateBatteryDevice(const Common::ParamPackage & params);
+    std::unique_ptr<InputDevice> CreateBatteryDevice(const Common::ParamPackage & params);
 
     /**
      * Creates a color device from the parameters given.
@@ -187,7 +187,7 @@ private:
      *               - "pad": slot of the connected controller
      * @returns a unique input device with the parameters specified
      */
-    std::unique_ptr<Common::Input::InputDevice> CreateColorDevice(const Common::ParamPackage & params);
+    std::unique_ptr<InputDevice> CreateColorDevice(const Common::ParamPackage & params);
 
     /**
      * Creates a motion device from the parameters given.
@@ -208,7 +208,7 @@ private:
      *               - "pad": slot of the connected controller
      * @returns a unique input device with the parameters specified
      */
-    std::unique_ptr<Common::Input::InputDevice> CreateMotionDevice(Common::ParamPackage params);
+    std::unique_ptr<InputDevice> CreateMotionDevice(Common::ParamPackage params);
 
     /**
      * Creates a camera device from the parameters given.
@@ -218,7 +218,7 @@ private:
      *               - "pad": slot of the connected controller
      * @returns a unique input device with the parameters specified
      */
-    std::unique_ptr<Common::Input::InputDevice> CreateCameraDevice(const Common::ParamPackage & params);
+    std::unique_ptr<InputDevice> CreateCameraDevice(const Common::ParamPackage & params);
 
     /**
      * Creates a nfc device from the parameters given.
@@ -228,7 +228,7 @@ private:
      *               - "pad": slot of the connected controller
      * @returns a unique input device with the parameters specified
      */
-    std::unique_ptr<Common::Input::InputDevice> CreateNfcDevice(const Common::ParamPackage & params);
+    std::unique_ptr<InputDevice> CreateNfcDevice(const Common::ParamPackage & params);
 
     std::shared_ptr<InputEngine> input_engine;
 };

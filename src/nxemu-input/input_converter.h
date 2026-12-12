@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "input.h"
+#include "device_interface.h"
 #include "yuzu_common/common_types.h"
 #include <nxemu-module-spec/input.h>
 
@@ -13,7 +13,7 @@
  * @param callback Supported callbacks: Analog, Battery, Trigger.
  * @return A valid BatteryStatus object.
  */
-Common::Input::BatteryStatus TransformToBattery(const Common::Input::CallbackStatus & callback);
+BatteryStatus TransformToBattery(const CallbackStatus & callback);
 
 /**
  * Converts raw input data into a valid button status. Applies invert properties to the output.
@@ -21,7 +21,7 @@ Common::Input::BatteryStatus TransformToBattery(const Common::Input::CallbackSta
  * @param callback Supported callbacks: Analog, Button, Trigger.
  * @return A valid TouchStatus object.
  */
-Common::Input::ButtonStatus TransformToButton(const Common::Input::CallbackStatus & callback);
+ButtonStatus TransformToButton(const CallbackStatus & callback);
 
 /**
  * Converts raw input data into a valid motion status.
@@ -29,7 +29,7 @@ Common::Input::ButtonStatus TransformToButton(const Common::Input::CallbackStatu
  * @param callback Supported callbacks: Motion.
  * @return A valid TouchStatus object.
  */
-Common::Input::MotionStatus TransformToMotion(const Common::Input::CallbackStatus & callback);
+MotionStatus TransformToMotion(const CallbackStatus & callback);
 
 /**
  * Converts raw input data into a valid stick status. Applies offset, deadzone, range and invert
@@ -38,7 +38,7 @@ Common::Input::MotionStatus TransformToMotion(const Common::Input::CallbackStatu
  * @param callback Supported callbacks: Stick.
  * @return A valid StickStatus object.
  */
-StickStatus TransformToStick(const Common::Input::CallbackStatus & callback);
+StickStatus TransformToStick(const CallbackStatus & callback);
 
 /**
  * Converts raw input data into a valid touch status.
@@ -46,7 +46,7 @@ StickStatus TransformToStick(const Common::Input::CallbackStatus & callback);
  * @param callback Supported callbacks: Touch.
  * @return A valid TouchStatus object.
  */
-Common::Input::TouchStatus TransformToTouch(const Common::Input::CallbackStatus & callback);
+TouchStatus TransformToTouch(const CallbackStatus & callback);
 
 /**
  * Converts raw input data into a valid trigger status. Applies offset, deadzone, range and
@@ -55,7 +55,7 @@ Common::Input::TouchStatus TransformToTouch(const Common::Input::CallbackStatus 
  * @param callback Supported callbacks: Analog, Button, Trigger.
  * @return A valid TriggerStatus object.
  */
-Common::Input::TriggerStatus TransformToTrigger(const Common::Input::CallbackStatus & callback);
+TriggerStatus TransformToTrigger(const CallbackStatus & callback);
 
 /**
  * Converts raw input data into a valid analog status. Applies offset, deadzone, range and
@@ -64,7 +64,7 @@ Common::Input::TriggerStatus TransformToTrigger(const Common::Input::CallbackSta
  * @param callback Supported callbacks: Analog.
  * @return A valid AnalogStatus object.
  */
-AnalogStatus TransformToAnalog(const Common::Input::CallbackStatus & callback);
+AnalogStatus TransformToAnalog(const CallbackStatus & callback);
 
 /**
  * Converts raw input data into a valid camera status.
@@ -72,7 +72,7 @@ AnalogStatus TransformToAnalog(const Common::Input::CallbackStatus & callback);
  * @param callback Supported callbacks: Camera.
  * @return A valid CameraObject object.
  */
-Common::Input::CameraStatus TransformToCamera(const Common::Input::CallbackStatus & callback);
+CameraStatus TransformToCamera(const CallbackStatus & callback);
 
 /**
  * Converts raw input data into a valid nfc status.
@@ -80,7 +80,7 @@ Common::Input::CameraStatus TransformToCamera(const Common::Input::CallbackStatu
  * @param callback Supported callbacks: Nfc.
  * @return A valid data tag vector.
  */
-Common::Input::NfcStatus TransformToNfc(const Common::Input::CallbackStatus & callback);
+NfcStatus TransformToNfc(const CallbackStatus & callback);
 
 /**
  * Converts raw input data into a valid color status.
@@ -88,7 +88,7 @@ Common::Input::NfcStatus TransformToNfc(const Common::Input::CallbackStatus & ca
  * @param callback Supported callbacks: Color.
  * @return A valid Color object.
  */
-Common::Input::BodyColorStatus TransformToColor(const Common::Input::CallbackStatus & callback);
+BodyColorStatus TransformToColor(const CallbackStatus & callback);
 
 /**
  * Converts raw analog data into a valid analog value

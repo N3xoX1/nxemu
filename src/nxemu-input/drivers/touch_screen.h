@@ -50,7 +50,7 @@ public:
 private:
     static constexpr std::size_t MAX_FINGER_COUNT = 16;
 
-    struct TouchStatus
+    struct FingerStatus
     {
         std::size_t finger_id{};
         bool is_enabled{};
@@ -61,5 +61,5 @@ private:
 
     std::optional<std::size_t> GetNextFreeIndex() const;
 
-    std::array<TouchStatus, MAX_FINGER_COUNT> fingers{};
+    std::array<FingerStatus, MAX_FINGER_COUNT> fingers{};
 };

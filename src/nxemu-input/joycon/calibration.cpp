@@ -3,7 +3,7 @@
 
 #include <cstring>
 
-#include "input.h"
+#include "device_interface.h"
 #include "joycon/calibration.h"
 #include "joycon/joycon_types.h"
 
@@ -12,32 +12,32 @@ Joycon_CalibrationProtocol::Joycon_CalibrationProtocol(std::shared_ptr<JoyconHan
 {
 }
 
-Common::Input::DriverResult Joycon_CalibrationProtocol::GetLeftJoyStickCalibration(Joycon_JoyStickCalibration & calibration)
+DriverResult Joycon_CalibrationProtocol::GetLeftJoyStickCalibration(Joycon_JoyStickCalibration & calibration)
 {
     Joycon_ScopedSetBlocking sb(this);
-    Common::Input::DriverResult result{Common::Input::DriverResult::Success};
+    DriverResult result{DriverResult::Success};
     Joycon_JoystickLeftSpiCalibration spi_calibration{};
     bool has_user_calibration = false;
     calibration = {};
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = HasUserCalibration(Joycon_SpiAddress::USER_LEFT_MAGIC, has_user_calibration);
     }
 
     // Read User defined calibration
-    if (result == Common::Input::DriverResult::Success && has_user_calibration)
+    if (result == DriverResult::Success && has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::USER_LEFT_DATA, spi_calibration);
     }
 
     // Read Factory calibration
-    if (result == Common::Input::DriverResult::Success && !has_user_calibration)
+    if (result == DriverResult::Success && !has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::FACT_LEFT_DATA, spi_calibration);
     }
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         calibration.x.center = GetXAxisCalibrationValue(spi_calibration.center);
         calibration.y.center = GetYAxisCalibrationValue(spi_calibration.center);
@@ -53,32 +53,32 @@ Common::Input::DriverResult Joycon_CalibrationProtocol::GetLeftJoyStickCalibrati
     return result;
 }
 
-Common::Input::DriverResult Joycon_CalibrationProtocol::GetRightJoyStickCalibration(Joycon_JoyStickCalibration & calibration)
+DriverResult Joycon_CalibrationProtocol::GetRightJoyStickCalibration(Joycon_JoyStickCalibration & calibration)
 {
     Joycon_ScopedSetBlocking sb(this);
-    Common::Input::DriverResult result{Common::Input::DriverResult::Success};
+    DriverResult result{DriverResult::Success};
     Joycon_JoystickRightSpiCalibration spi_calibration{};
     bool has_user_calibration = false;
     calibration = {};
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = HasUserCalibration(Joycon_SpiAddress::USER_RIGHT_MAGIC, has_user_calibration);
     }
 
     // Read User defined calibration
-    if (result == Common::Input::DriverResult::Success && has_user_calibration)
+    if (result == DriverResult::Success && has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::USER_RIGHT_DATA, spi_calibration);
     }
 
     // Read Factory calibration
-    if (result == Common::Input::DriverResult::Success && !has_user_calibration)
+    if (result == DriverResult::Success && !has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::FACT_RIGHT_DATA, spi_calibration);
     }
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         calibration.x.center = GetXAxisCalibrationValue(spi_calibration.center);
         calibration.y.center = GetYAxisCalibrationValue(spi_calibration.center);
@@ -94,32 +94,32 @@ Common::Input::DriverResult Joycon_CalibrationProtocol::GetRightJoyStickCalibrat
     return result;
 }
 
-Common::Input::DriverResult Joycon_CalibrationProtocol::GetImuCalibration(Joycon_MotionCalibration & calibration)
+DriverResult Joycon_CalibrationProtocol::GetImuCalibration(Joycon_MotionCalibration & calibration)
 {
     Joycon_ScopedSetBlocking sb(this);
-    Common::Input::DriverResult result{Common::Input::DriverResult::Success};
+    DriverResult result{DriverResult::Success};
     Joycon_ImuSpiCalibration spi_calibration{};
     bool has_user_calibration = false;
     calibration = {};
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         result = HasUserCalibration(Joycon_SpiAddress::USER_IMU_MAGIC, has_user_calibration);
     }
 
     // Read User defined calibration
-    if (result == Common::Input::DriverResult::Success && has_user_calibration)
+    if (result == DriverResult::Success && has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::USER_IMU_DATA, spi_calibration);
     }
 
     // Read Factory calibration
-    if (result == Common::Input::DriverResult::Success && !has_user_calibration)
+    if (result == DriverResult::Success && !has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::FACT_IMU_DATA, spi_calibration);
     }
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         calibration.accelerometer[0].offset = spi_calibration.accelerometer_offset[0];
         calibration.accelerometer[1].offset = spi_calibration.accelerometer_offset[1];
@@ -143,7 +143,7 @@ Common::Input::DriverResult Joycon_CalibrationProtocol::GetImuCalibration(Joycon
     return result;
 }
 
-Common::Input::DriverResult Joycon_CalibrationProtocol::GetRingCalibration(Joycon_RingCalibration & calibration, s16 current_value)
+DriverResult Joycon_CalibrationProtocol::GetRingCalibration(Joycon_RingCalibration & calibration, s16 current_value)
 {
     constexpr s16 DefaultRingRange{800};
 
@@ -161,15 +161,15 @@ Common::Input::DriverResult Joycon_CalibrationProtocol::GetRingCalibration(Joyco
         .max_value = ring_data_max,
         .min_value = ring_data_min,
     };
-    return Common::Input::DriverResult::Success;
+    return DriverResult::Success;
 }
 
-Common::Input::DriverResult Joycon_CalibrationProtocol::HasUserCalibration(Joycon_SpiAddress address, bool & has_user_calibration)
+DriverResult Joycon_CalibrationProtocol::HasUserCalibration(Joycon_SpiAddress address, bool & has_user_calibration)
 {
     Joycon_MagicSpiCalibration spi_magic{};
-    const Common::Input::DriverResult result{ReadSPI(address, spi_magic)};
+    const DriverResult result{ReadSPI(address, spi_magic)};
     has_user_calibration = false;
-    if (result == Common::Input::DriverResult::Success)
+    if (result == DriverResult::Success)
     {
         has_user_calibration = spi_magic.first == Joycon_CalibrationMagic::USR_MAGIC_0 && spi_magic.second == Joycon_CalibrationMagic::USR_MAGIC_1;
     }
