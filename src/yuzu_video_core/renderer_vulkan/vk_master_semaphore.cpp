@@ -251,7 +251,8 @@ void MasterSemaphore::WaitThread(std::stop_token token) {
             free_queue.push_front(std::move(fence));
             gpu_tick.store(host_tick);
         }
-        free_cv.notify_one();
+        // Waiters wait for different ticks: waking only one can leave the one this tick frees asleep
+        free_cv.notify_all();
     }
 }
 
