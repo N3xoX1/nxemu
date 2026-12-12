@@ -16,14 +16,11 @@ namespace Common::Input
 enum class DriverResult;
 }
 
-namespace InputCommon::Joycon
-{
-
 /// Joycon driver functions that easily implemented
-class GenericProtocol final : private JoyconCommonProtocol
+class Joycon_GenericProtocol final : private JoyconCommonProtocol
 {
 public:
-    explicit GenericProtocol(std::shared_ptr<JoyconHandle> handle);
+    explicit Joycon_GenericProtocol(std::shared_ptr<JoyconHandle> handle);
 
     /// Enables passive mode. This mode only sends button data on change. Sticks will return digital
     /// data instead of analog. Motion will be disabled
@@ -42,13 +39,13 @@ public:
      * Sends a request to obtain the joycon firmware and mac from handle
      * @returns controller device info
      */
-    Common::Input::DriverResult GetDeviceInfo(DeviceInfo & controller_type);
+    Common::Input::DriverResult GetDeviceInfo(Joycon_DeviceInfo & controller_type);
 
     /**
      * Sends a request to obtain the joycon type from handle
      * @returns controller type of the joycon
      */
-    Common::Input::DriverResult GetControllerType(ControllerType & controller_type);
+    Common::Input::DriverResult GetControllerType(Joycon_ControllerType & controller_type);
 
     /**
      * Enables motion input
@@ -63,7 +60,7 @@ public:
      * @param asen accelerometer sensitivity in G force
      * @param afrec accelerometer frequency in hertz
      */
-    Common::Input::DriverResult SetImuConfig(GyroSensitivity gsen, GyroPerformance gfrec, AccelerometerSensitivity asen, AccelerometerPerformance afrec);
+    Common::Input::DriverResult SetImuConfig(Joycon_GyroSensitivity gsen, Joycon_GyroPerformance gfrec, Joycon_AccelerometerSensitivity asen, Joycon_AccelerometerPerformance afrec);
 
     /**
      * Request battery level from the device
@@ -75,13 +72,13 @@ public:
      * Request joycon colors from the device
      * @returns colors of the body and buttons
      */
-    Common::Input::DriverResult GetColor(Color & color);
+    Common::Input::DriverResult GetColor(Joycon_Color & color);
 
     /**
      * Request joycon serial number from the device
      * @returns 16 byte serial number
      */
-    Common::Input::DriverResult GetSerialNumber(SerialNumber & serial_number);
+    Common::Input::DriverResult GetSerialNumber(Joycon_SerialNumber & serial_number);
 
     /**
      * Request joycon serial number from the device
@@ -93,7 +90,7 @@ public:
      * Request joycon serial number from the device
      * @returns 16 byte serial number
      */
-    Common::Input::DriverResult GetVersionNumber(FirmwareVersion & version);
+    Common::Input::DriverResult GetVersionNumber(Joycon_FirmwareVersion & version);
 
     /**
      * Sets home led behaviour
@@ -117,4 +114,3 @@ public:
      */
     Common::Input::DriverResult SetLedBlinkPattern(u8 leds);
 };
-} // namespace InputCommon::Joycon

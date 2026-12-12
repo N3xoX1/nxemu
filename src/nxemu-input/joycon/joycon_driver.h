@@ -13,15 +13,13 @@
 #include "joycon/joycon_types.h"
 #include "yuzu_common/threadsafe_queue.h"
 
-namespace InputCommon::Joycon
-{
-class CalibrationProtocol;
-class GenericProtocol;
-class IrsProtocol;
-class NfcProtocol;
+class Joycon_CalibrationProtocol;
+class Joycon_GenericProtocol;
+class Joycon_IrsProtocol;
+class Joycon_NfcProtocol;
 class JoyconPoller;
-class RingConProtocol;
-class RumbleProtocol;
+class Joycon_RingConProtocol;
+class Joycon_RumbleProtocol;
 
 class JoyconDriver final
 {
@@ -37,17 +35,17 @@ public:
     bool IsConnected() const;
     bool IsVibrationEnabled() const;
 
-    FirmwareVersion GetDeviceVersion() const;
-    Color GetDeviceColor() const;
+    Joycon_FirmwareVersion GetDeviceVersion() const;
+    Joycon_Color GetDeviceColor() const;
     std::size_t GetDevicePort() const;
-    ControllerType GetDeviceType() const;
-    ControllerType GetHandleDeviceType() const;
-    SerialNumber GetSerialNumber() const;
-    SerialNumber GetHandleSerialNumber() const;
+    Joycon_ControllerType GetDeviceType() const;
+    Joycon_ControllerType GetHandleDeviceType() const;
+    Joycon_SerialNumber GetSerialNumber() const;
+    Joycon_SerialNumber GetHandleSerialNumber() const;
 
-    Common::Input::DriverResult SetVibration(const VibrationValue & vibration);
+    Common::Input::DriverResult SetVibration(const Joycon_VibrationValue & vibration);
     Common::Input::DriverResult SetLedConfig(u8 led_pattern);
-    Common::Input::DriverResult SetIrsConfig(IrsMode mode_, IrsResolution format_);
+    Common::Input::DriverResult SetIrsConfig(Joycon_IrsMode mode_, Joycon_IrsResolution format_);
     Common::Input::DriverResult SetPassiveMode();
     Common::Input::DriverResult SetActiveMode();
     Common::Input::DriverResult SetIrMode();
@@ -57,16 +55,16 @@ public:
     Common::Input::DriverResult StopNfcPolling();
     Common::Input::DriverResult ReadAmiiboData(std::vector<u8> & out_data);
     Common::Input::DriverResult WriteNfcData(std::span<const u8> data);
-    Common::Input::DriverResult ReadMifareData(std::span<const MifareReadChunk> request, std::span<MifareReadData> out_data);
-    Common::Input::DriverResult WriteMifareData(std::span<const MifareWriteChunk> request);
+    Common::Input::DriverResult ReadMifareData(std::span<const Joycon_MifareReadChunk> request, std::span<Joycon_MifareReadData> out_data);
+    Common::Input::DriverResult WriteMifareData(std::span<const Joycon_MifareWriteChunk> request);
 
     void SetCallbacks(const JoyconCallbacks & callbacks);
 
     // Returns device type from hidapi handle
-    static Common::Input::DriverResult GetDeviceType(SDL_hid_device_info * device_info, ControllerType & controller_type);
+    static Common::Input::DriverResult GetDeviceType(SDL_hid_device_info * device_info, Joycon_ControllerType & controller_type);
 
     // Returns serial number from hidapi handle
-    static Common::Input::DriverResult GetSerialNumber(SDL_hid_device_info * device_info, SerialNumber & serial_number);
+    static Common::Input::DriverResult GetSerialNumber(SDL_hid_device_info * device_info, Joycon_SerialNumber & serial_number);
 
 private:
     struct SupportedFeatures
@@ -98,13 +96,13 @@ private:
     SupportedFeatures GetSupportedFeatures();
 
     // Protocol Features
-    std::unique_ptr<CalibrationProtocol> calibration_protocol;
-    std::unique_ptr<GenericProtocol> generic_protocol;
-    std::unique_ptr<IrsProtocol> irs_protocol;
-    std::unique_ptr<NfcProtocol> nfc_protocol;
+    std::unique_ptr<Joycon_CalibrationProtocol> calibration_protocol;
+    std::unique_ptr<Joycon_GenericProtocol> generic_protocol;
+    std::unique_ptr<Joycon_IrsProtocol> irs_protocol;
+    std::unique_ptr<Joycon_NfcProtocol> nfc_protocol;
     std::unique_ptr<JoyconPoller> joycon_poller;
-    std::unique_ptr<RingConProtocol> ring_protocol;
-    std::unique_ptr<RumbleProtocol> rumble_protocol;
+    std::unique_ptr<Joycon_RingConProtocol> ring_protocol;
+    std::unique_ptr<Joycon_RumbleProtocol> rumble_protocol;
 
     // Connection status
     std::atomic<bool> is_connected{};
@@ -121,7 +119,7 @@ private:
 
     // Hardware configuration
     u8 leds{};
-    ReportMode mode{};
+    Joycon_ReportMode mode{};
     bool input_only_device{};
     bool passive_enabled{};   // Low power mode, Ideal for multiple controllers at the same time
     bool hidbus_enabled{};    // External device support
@@ -131,28 +129,28 @@ private:
     bool vibration_enabled{}; // Allows vibrations
 
     // Calibration data
-    GyroSensitivity gyro_sensitivity{};
-    GyroPerformance gyro_performance{};
-    AccelerometerSensitivity accelerometer_sensitivity{};
-    AccelerometerPerformance accelerometer_performance{};
-    JoyStickCalibration left_stick_calibration{};
-    JoyStickCalibration right_stick_calibration{};
-    MotionCalibration motion_calibration{};
-    RingCalibration ring_calibration{};
+    Joycon_GyroSensitivity gyro_sensitivity{};
+    Joycon_GyroPerformance gyro_performance{};
+    Joycon_AccelerometerSensitivity accelerometer_sensitivity{};
+    Joycon_AccelerometerPerformance accelerometer_performance{};
+    Joycon_JoyStickCalibration left_stick_calibration{};
+    Joycon_JoyStickCalibration right_stick_calibration{};
+    Joycon_MotionCalibration motion_calibration{};
+    Joycon_RingCalibration ring_calibration{};
 
     // Fixed joycon info
-    FirmwareVersion version{};
-    Color color{};
+    Joycon_FirmwareVersion version{};
+    Joycon_Color color{};
     std::size_t port{};
-    ControllerType device_type{};        // Device type reported by controller
-    ControllerType handle_device_type{}; // Device type reported by hidapi
-    SerialNumber serial_number{};        // Serial number reported by controller
-    SerialNumber handle_serial_number{}; // Serial number type reported by hidapi
+    Joycon_ControllerType device_type{};        // Device type reported by controller
+    Joycon_ControllerType handle_device_type{}; // Device type reported by hidapi
+    Joycon_SerialNumber serial_number{};        // Serial number reported by controller
+    Joycon_SerialNumber handle_serial_number{}; // Serial number type reported by hidapi
     SupportedFeatures supported_features{};
 
     /// Queue of vibration request to controllers
     Common::Input::DriverResult last_vibration_result{Common::Input::DriverResult::Success};
-    Common::SPSCQueue<VibrationValue> vibration_queue;
+    Common::SPSCQueue<Joycon_VibrationValue> vibration_queue;
 
     // Thread related
     mutable std::mutex mutex;
@@ -160,5 +158,3 @@ private:
     bool input_thread_running{};
     bool disable_input_thread{};
 };
-
-} // namespace InputCommon::Joycon

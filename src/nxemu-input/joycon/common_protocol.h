@@ -16,9 +16,6 @@
 #include "joycon/joycon_types.h"
 #include "yuzu_common/common_types.h"
 
-namespace InputCommon::Joycon
-{
-
 /// Joycon driver functions that handle low level communication
 class JoyconCommonProtocol
 {
@@ -41,7 +38,7 @@ public:
      * Sends a request to obtain the joycon type from device
      * @returns controller type of the joycon
      */
-    Common::Input::DriverResult GetDeviceType(ControllerType & controller_type);
+    Common::Input::DriverResult GetDeviceType(Joycon_ControllerType & controller_type);
 
     /**
      * Verifies and sets the joycon_handle if device is valid
@@ -54,7 +51,7 @@ public:
      * Sends a request to set the polling mode of the joycon
      * @param report_mode polling mode to be set
      */
-    Common::Input::DriverResult SetReportMode(Joycon::ReportMode report_mode);
+    Common::Input::DriverResult SetReportMode(Joycon_ReportMode report_mode);
 
     /**
      * Sends data to the joycon device
@@ -76,7 +73,7 @@ public:
      * @param sub_command type of data to be returned
      * @returns a buffer containing the response
      */
-    Common::Input::DriverResult GetSubCommandResponse(SubCommand sub_command, SubCommandResponse & output);
+    Common::Input::DriverResult GetSubCommandResponse(Joycon_SubCommand sub_command, Joycon_SubCommandResponse & output);
 
     /**
      * Sends a sub command to the device and waits for it's reply
@@ -84,21 +81,21 @@ public:
      * @param buffer data to be send
      * @returns output buffer containing the response
      */
-    Common::Input::DriverResult SendSubCommand(SubCommand sc, std::span<const u8> buffer, SubCommandResponse & output);
+    Common::Input::DriverResult SendSubCommand(Joycon_SubCommand sc, std::span<const u8> buffer, Joycon_SubCommandResponse & output);
 
     /**
      * Sends a sub command to the device and waits for it's reply and ignores the output
      * @param sc sub command to be send
      * @param buffer data to be send
      */
-    Common::Input::DriverResult SendSubCommand(SubCommand sc, std::span<const u8> buffer);
+    Common::Input::DriverResult SendSubCommand(Joycon_SubCommand sc, std::span<const u8> buffer);
 
     /**
      * Sends a mcu command to the device
      * @param sc sub command to be send
      * @param buffer data to be send
      */
-    Common::Input::DriverResult SendMCUCommand(SubCommand sc, std::span<const u8> buffer);
+    Common::Input::DriverResult SendMCUCommand(Joycon_SubCommand sc, std::span<const u8> buffer);
 
     /**
      * Sends vibration data to the joycon
@@ -111,7 +108,7 @@ public:
      * @param Initial address location
      * @returns output buffer containing the response
      */
-    Common::Input::DriverResult ReadRawSPI(SpiAddress addr, std::span<u8> output);
+    Common::Input::DriverResult ReadRawSPI(Joycon_SpiAddress addr, std::span<u8> output);
 
     /**
      * Reads the SPI memory stored on the joycon
@@ -120,7 +117,7 @@ public:
      */
     template <typename Output>
         requires std::is_trivially_copyable_v<Output>
-    Common::Input::DriverResult ReadSPI(SpiAddress addr, Output & output)
+    Common::Input::DriverResult ReadSPI(Joycon_SpiAddress addr, Output & output)
     {
         std::array<u8, sizeof(Output)> buffer;
         output = {};
@@ -143,16 +140,16 @@ public:
 
     /**
      * Configures the MCU to the corresponding mode
-     * @param MCUConfig configuration
+     * @param Joycon_MCUConfig configuration
      */
-    Common::Input::DriverResult ConfigureMCU(const MCUConfig & config);
+    Common::Input::DriverResult ConfigureMCU(const Joycon_MCUConfig & config);
 
     /**
      * Waits until there's MCU data available. On timeout returns error
      * @param report mode of the expected reply
      * @returns a buffer containing the response
      */
-    Common::Input::DriverResult GetMCUDataResponse(ReportMode report_mode_, MCUCommandResponse & output);
+    Common::Input::DriverResult GetMCUDataResponse(Joycon_ReportMode report_mode_, Joycon_MCUCommandResponse & output);
 
     /**
      * Sends data to the MCU chip and waits for it's reply
@@ -161,14 +158,14 @@ public:
      * @param buffer data to be send
      * @returns output buffer containing the response
      */
-    Common::Input::DriverResult SendMCUData(ReportMode report_mode, MCUSubCommand sc, std::span<const u8> buffer, MCUCommandResponse & output);
+    Common::Input::DriverResult SendMCUData(Joycon_ReportMode report_mode, Joycon_MCUSubCommand sc, std::span<const u8> buffer, Joycon_MCUCommandResponse & output);
 
     /**
      * Wait's until the MCU chip is on the specified mode
      * @param report mode of the expected reply
-     * @param MCUMode configuration
+     * @param Joycon_MCUMode configuration
      */
-    Common::Input::DriverResult WaitSetMCUMode(ReportMode report_mode, MCUMode mode);
+    Common::Input::DriverResult WaitSetMCUMode(Joycon_ReportMode report_mode, Joycon_MCUMode mode);
 
     /**
      * Calculates the checksum from the MCU data
@@ -189,16 +186,16 @@ private:
     std::shared_ptr<JoyconHandle> hidapi_handle;
 };
 
-class ScopedSetBlocking
+class Joycon_ScopedSetBlocking
 {
 public:
-    explicit ScopedSetBlocking(JoyconCommonProtocol * self) :
+    explicit Joycon_ScopedSetBlocking(JoyconCommonProtocol * self) :
         m_self{self}
     {
         m_self->SetBlocking();
     }
 
-    ~ScopedSetBlocking()
+    ~Joycon_ScopedSetBlocking()
     {
         m_self->SetNonBlocking();
     }
@@ -206,4 +203,3 @@ public:
 private:
     JoyconCommonProtocol * m_self{};
 };
-} // namespace InputCommon::Joycon

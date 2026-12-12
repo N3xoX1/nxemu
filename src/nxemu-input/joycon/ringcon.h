@@ -18,13 +18,10 @@ namespace Common::Input
 enum class DriverResult;
 }
 
-namespace InputCommon::Joycon
-{
-
-class RingConProtocol final : private JoyconCommonProtocol
+class Joycon_RingConProtocol final : private JoyconCommonProtocol
 {
 public:
-    explicit RingConProtocol(std::shared_ptr<JoyconHandle> handle);
+    explicit Joycon_RingConProtocol(std::shared_ptr<JoyconHandle> handle);
 
     Common::Input::DriverResult EnableRingCon();
 
@@ -41,5 +38,3 @@ private:
 
     bool is_enabled{};
 };
-
-} // namespace InputCommon::Joycon
