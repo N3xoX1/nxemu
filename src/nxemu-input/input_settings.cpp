@@ -15,7 +15,7 @@ InputSettings inputSettings{};
 
 namespace
 {
-constexpr const char * SettingsSection = "nxemu-input";
+constexpr const char * INPUT_SETTINGS_SECTION = "nxemu-input";
 
 enum class SettingType
 {
@@ -95,7 +95,7 @@ public:
     } value{};
 };
 
-constexpr const char * VibrationEnabledIds[] = {
+constexpr const char * PLAYER_VIBRATION_ENABLED_IDS[] = {
     NXInputSetting::Player0VibrationEnabled,
     NXInputSetting::Player1VibrationEnabled,
     NXInputSetting::Player2VibrationEnabled,
@@ -106,7 +106,7 @@ constexpr const char * VibrationEnabledIds[] = {
     NXInputSetting::Player7VibrationEnabled,
 };
 
-constexpr const char * VibrationStrengthIds[] = {
+constexpr const char * PLAYER_VIBRATION_STRENGTH_IDS[] = {
     NXInputSetting::Player0VibrationStrength,
     NXInputSetting::Player1VibrationStrength,
     NXInputSetting::Player2VibrationStrength,
@@ -117,14 +117,14 @@ constexpr const char * VibrationStrengthIds[] = {
     NXInputSetting::Player7VibrationStrength,
 };
 
-constexpr size_t PlayerSettingCount = 36;
+constexpr size_t PLAYER_SETTING_COUNT = 36;
 
-std::array<InputSetting, PlayerSettingCount> PlayerSettings(size_t index)
+std::array<InputSetting, PLAYER_SETTING_COUNT> PlayerSettings(size_t index)
 {
     const std::string path = "controller\\player_" + std::to_string(index) + "\\";
     const bool firstPlayer = index == 0;
-    const char * vibrationEnabledId = index < std::size(VibrationEnabledIds) ? VibrationEnabledIds[index] : nullptr;
-    const char * vibrationStrengthId = index < std::size(VibrationStrengthIds) ? VibrationStrengthIds[index] : nullptr;
+    const char * vibrationEnabledId = index < std::size(PLAYER_VIBRATION_ENABLED_IDS) ? PLAYER_VIBRATION_ENABLED_IDS[index] : nullptr;
+    const char * vibrationStrengthId = index < std::size(PLAYER_VIBRATION_STRENGTH_IDS) ? PLAYER_VIBRATION_STRENGTH_IDS[index] : nullptr;
     InputPlayer & player = inputSettings.players[index];
 
     return std::to_array<InputSetting>({
@@ -167,7 +167,7 @@ std::array<InputSetting, PlayerSettingCount> PlayerSettings(size_t index)
     });
 }
 
-const InputSetting CommonSettings[] = {
+const InputSetting COMMON_INPUT_SETTINGS[] = {
     {nullptr, "controller\\ringcon_analogs", &inputSettings.ringcon_analogs, ""},
     {NXInputSetting::SystemVibrationEnabled, "controller\\vibration_enabled", &inputSettings.global_vibration_enabled, true},
     {NXInputSetting::SystemEnableAccurateVibrations, "controller\\enable_accurate_vibrations", &inputSettings.global_enable_accurate_vibrations, false},
@@ -188,13 +188,13 @@ struct InputSettingTable
                 *next++ = std::move(setting);
             }
         }
-        for (const InputSetting & setting : CommonSettings)
+        for (const InputSetting & setting : COMMON_INPUT_SETTINGS)
         {
             *next++ = setting;
         }
     }
 
-    InputSetting rows[INPUT_MAX_PLAYERS * PlayerSettingCount + std::size(CommonSettings)];
+    InputSetting rows[INPUT_MAX_PLAYERS * PLAYER_SETTING_COUNT + std::size(COMMON_INPUT_SETTINGS)];
 };
 
 InputSettingTable settingTable;
@@ -381,12 +381,12 @@ void WriteJsonSetting(const InputSetting & setting, JsonValue & root, bool alway
 
 void InputSettingChanged(const char * setting, void * /*userData*/)
 {
-    ModuleSettingTable::SettingChanged(settingTable.rows, SettingsSection, setting);
+    ModuleSettingTable::SettingChanged(settingTable.rows, INPUT_SETTINGS_SECTION, setting);
 }
 
 void GameSettingsChanged(const char * /*setting*/, void * /*userData*/)
 {
-    ModuleSettingTable::LoadGameSettings(settingTable.rows, SettingsSection);
+    ModuleSettingTable::LoadGameSettings(settingTable.rows, INPUT_SETTINGS_SECTION);
 }
 
 void InitializeInputSettingDefaults()
@@ -461,7 +461,7 @@ InputSetting::InputSetting(const char * id, std::string path, bool * val, const 
 void SetupInputSettings(void)
 {
     InitializeInputSettingDefaults();
-    ModuleSettingTable::SetupSettings(settingTable.rows, SettingsSection, InputSettingChanged, GameSettingsChanged);
+    ModuleSettingTable::SetupSettings(settingTable.rows, INPUT_SETTINGS_SECTION, InputSettingChanged, GameSettingsChanged);
 }
 
 void CleanupInputSettings(void)
@@ -471,5 +471,5 @@ void CleanupInputSettings(void)
 
 void SaveInputSettings(void)
 {
-    ModuleSettingTable::SaveSettings(settingTable.rows, SettingsSection);
+    ModuleSettingTable::SaveSettings(settingTable.rows, INPUT_SETTINGS_SECTION);
 }

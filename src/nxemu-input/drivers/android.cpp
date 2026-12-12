@@ -187,12 +187,12 @@ Common::ParamPackage AndroidDriver::BuildButtonParamPackageForButton(PadIdentifi
     return params;
 }
 
-bool AndroidDriver::MatchVID(Common::UUID device, const std::vector<std::string> & vids) const
+bool AndroidDriver::MatchVID(Common::UUID device, std::span<const std::string_view> vids) const
 {
-    for (size_t i = 0; i < vids.size(); ++i)
+    const std::string guid = device.RawString();
+    for (std::string_view vid : vids)
     {
-        const std::string fucker = device.RawString();
-        if (fucker.find(vids[i]) != std::string::npos)
+        if (guid.find(vid) != std::string::npos)
         {
             return true;
         }
@@ -223,18 +223,18 @@ AnalogMapping AndroidDriver::GetAnalogMappingForDevice(const IParamPackage & par
     }
 
     AnalogMapping mapping = {};
-    if (axes.find(AXIS_X) != axes.end() && axes.find(AXIS_Y) != axes.end())
+    if (axes.find(ANDROID_AXIS_X) != axes.end() && axes.find(ANDROID_AXIS_Y) != axes.end())
     {
-        mapping.insert_or_assign(NativeAnalogValues::LStick, BuildParamPackageForAnalog(identifier, AXIS_X, AXIS_Y));
+        mapping.insert_or_assign(NativeAnalogValues::LStick, BuildParamPackageForAnalog(identifier, ANDROID_AXIS_X, ANDROID_AXIS_Y));
     }
 
-    if (axes.find(AXIS_RX) != axes.end() && axes.find(AXIS_RY) != axes.end())
+    if (axes.find(ANDROID_AXIS_RX) != axes.end() && axes.find(ANDROID_AXIS_RY) != axes.end())
     {
-        mapping.insert_or_assign(NativeAnalogValues::RStick, BuildParamPackageForAnalog(identifier, AXIS_RX, AXIS_RY));
+        mapping.insert_or_assign(NativeAnalogValues::RStick, BuildParamPackageForAnalog(identifier, ANDROID_AXIS_RX, ANDROID_AXIS_RY));
     }
-    else if (axes.find(AXIS_Z) != axes.end() && axes.find(AXIS_RZ) != axes.end())
+    else if (axes.find(ANDROID_AXIS_Z) != axes.end() && axes.find(ANDROID_AXIS_RZ) != axes.end())
     {
-        mapping.insert_or_assign(NativeAnalogValues::RStick, BuildParamPackageForAnalog(identifier, AXIS_Z, AXIS_RZ));
+        mapping.insert_or_assign(NativeAnalogValues::RStick, BuildParamPackageForAnalog(identifier, ANDROID_AXIS_Z, ANDROID_AXIS_RZ));
     }
     return mapping;
 #else
@@ -262,8 +262,8 @@ ButtonMapping AndroidDriver::GetButtonMappingForDevice(const IParamPackage & par
     {
         return {};
     }
-    jintArray j_keys = env->NewIntArray(static_cast<int>(keycode_ids.size()));
-    env->SetIntArrayRegion(j_keys, 0, static_cast<int>(keycode_ids.size()), keycode_ids.data());
+    jintArray j_keys = env->NewIntArray(static_cast<int>(ANDROID_KEYCODE_IDS.size()));
+    env->SetIntArrayRegion(j_keys, 0, static_cast<int>(ANDROID_KEYCODE_IDS.size()), ANDROID_KEYCODE_IDS.data());
     jbooleanArray j_has_keys_object = static_cast<jbooleanArray>(env->CallObjectMethod(j_device, GetNxInputDeviceHasKeys(), j_keys));
     env->DeleteLocalRef(j_keys);
     if (j_has_keys_object == nullptr)
@@ -274,11 +274,11 @@ ButtonMapping AndroidDriver::GetButtonMappingForDevice(const IParamPackage & par
     jboolean * j_has_keys = env->GetBooleanArrayElements(j_has_keys_object, &isCopy);
 
     std::set<s32> available_keys;
-    for (size_t i = 0; i < keycode_ids.size(); ++i)
+    for (size_t i = 0; i < ANDROID_KEYCODE_IDS.size(); ++i)
     {
         if (j_has_keys[i])
         {
-            available_keys.insert(keycode_ids[i]);
+            available_keys.insert(ANDROID_KEYCODE_IDS[i]);
         }
     }
     env->ReleaseBooleanArrayElements(j_has_keys_object, j_has_keys, JNI_ABORT);
@@ -287,82 +287,82 @@ ButtonMapping AndroidDriver::GetButtonMappingForDevice(const IParamPackage & par
     std::set<s32> axes = GetDeviceAxes(env, j_device);
 
     ButtonMapping mapping = {};
-    if (axes.find(AXIS_HAT_X) != axes.end() && axes.find(AXIS_HAT_Y) != axes.end())
+    if (axes.find(ANDROID_AXIS_HAT_X) != axes.end() && axes.find(ANDROID_AXIS_HAT_Y) != axes.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::DUp, BuildAnalogParamPackageForButton(identifier, AXIS_HAT_Y, true));
-        mapping.insert_or_assign(NativeButtonValues::DDown, BuildAnalogParamPackageForButton(identifier, AXIS_HAT_Y, false));
-        mapping.insert_or_assign(NativeButtonValues::DLeft, BuildAnalogParamPackageForButton(identifier, AXIS_HAT_X, true));
-        mapping.insert_or_assign(NativeButtonValues::DRight, BuildAnalogParamPackageForButton(identifier, AXIS_HAT_X, false));
+        mapping.insert_or_assign(NativeButtonValues::DUp, BuildAnalogParamPackageForButton(identifier, ANDROID_AXIS_HAT_Y, true));
+        mapping.insert_or_assign(NativeButtonValues::DDown, BuildAnalogParamPackageForButton(identifier, ANDROID_AXIS_HAT_Y, false));
+        mapping.insert_or_assign(NativeButtonValues::DLeft, BuildAnalogParamPackageForButton(identifier, ANDROID_AXIS_HAT_X, true));
+        mapping.insert_or_assign(NativeButtonValues::DRight, BuildAnalogParamPackageForButton(identifier, ANDROID_AXIS_HAT_X, false));
     }
-    else if (available_keys.find(KEYCODE_DPAD_UP) != available_keys.end() &&
-             available_keys.find(KEYCODE_DPAD_DOWN) != available_keys.end() &&
-             available_keys.find(KEYCODE_DPAD_LEFT) != available_keys.end() &&
-             available_keys.find(KEYCODE_DPAD_RIGHT) != available_keys.end())
+    else if (available_keys.find(ANDROID_KEYCODE_DPAD_UP) != available_keys.end() &&
+             available_keys.find(ANDROID_KEYCODE_DPAD_DOWN) != available_keys.end() &&
+             available_keys.find(ANDROID_KEYCODE_DPAD_LEFT) != available_keys.end() &&
+             available_keys.find(ANDROID_KEYCODE_DPAD_RIGHT) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::DUp, BuildButtonParamPackageForButton(identifier, KEYCODE_DPAD_UP));
-        mapping.insert_or_assign(NativeButtonValues::DDown, BuildButtonParamPackageForButton(identifier, KEYCODE_DPAD_DOWN));
-        mapping.insert_or_assign(NativeButtonValues::DLeft, BuildButtonParamPackageForButton(identifier, KEYCODE_DPAD_LEFT));
-        mapping.insert_or_assign(NativeButtonValues::DRight, BuildButtonParamPackageForButton(identifier, KEYCODE_DPAD_RIGHT));
-    }
-
-    if (axes.find(AXIS_LTRIGGER) != axes.end())
-    {
-        mapping.insert_or_assign(NativeButtonValues::ZL, BuildAnalogParamPackageForButton(identifier, AXIS_LTRIGGER, false));
-    }
-    else if (available_keys.find(KEYCODE_BUTTON_L2) != available_keys.end())
-    {
-        mapping.insert_or_assign(NativeButtonValues::ZL, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_L2));
+        mapping.insert_or_assign(NativeButtonValues::DUp, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_DPAD_UP));
+        mapping.insert_or_assign(NativeButtonValues::DDown, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_DPAD_DOWN));
+        mapping.insert_or_assign(NativeButtonValues::DLeft, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_DPAD_LEFT));
+        mapping.insert_or_assign(NativeButtonValues::DRight, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_DPAD_RIGHT));
     }
 
-    if (axes.find(AXIS_RTRIGGER) != axes.end())
+    if (axes.find(ANDROID_AXIS_LTRIGGER) != axes.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::ZR, BuildAnalogParamPackageForButton(identifier, AXIS_RTRIGGER, false));
+        mapping.insert_or_assign(NativeButtonValues::ZL, BuildAnalogParamPackageForButton(identifier, ANDROID_AXIS_LTRIGGER, false));
     }
-    else if (available_keys.find(KEYCODE_BUTTON_R2) != available_keys.end())
+    else if (available_keys.find(ANDROID_KEYCODE_BUTTON_L2) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::ZR, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_R2));
-    }
-
-    if (available_keys.find(KEYCODE_BUTTON_A) != available_keys.end())
-    {
-        mapping.insert_or_assign(MatchVID(identifier.guid, flipped_ab_vids) ? NativeButtonValues::B : NativeButtonValues::A, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_A));
-    }
-    if (available_keys.find(KEYCODE_BUTTON_B) != available_keys.end())
-    {
-        mapping.insert_or_assign(MatchVID(identifier.guid, flipped_ab_vids) ? NativeButtonValues::A : NativeButtonValues::B, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_B));
-    }
-    if (available_keys.find(KEYCODE_BUTTON_X) != available_keys.end())
-    {
-        mapping.insert_or_assign(MatchVID(identifier.guid, flipped_xy_vids) ? NativeButtonValues::Y : NativeButtonValues::X, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_X));
-    }
-    if (available_keys.find(KEYCODE_BUTTON_Y) != available_keys.end())
-    {
-        mapping.insert_or_assign(MatchVID(identifier.guid, flipped_xy_vids) ? NativeButtonValues::X : NativeButtonValues::Y, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_Y));
+        mapping.insert_or_assign(NativeButtonValues::ZL, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_BUTTON_L2));
     }
 
-    if (available_keys.find(KEYCODE_BUTTON_L1) != available_keys.end())
+    if (axes.find(ANDROID_AXIS_RTRIGGER) != axes.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::L, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_L1));
+        mapping.insert_or_assign(NativeButtonValues::ZR, BuildAnalogParamPackageForButton(identifier, ANDROID_AXIS_RTRIGGER, false));
     }
-    if (available_keys.find(KEYCODE_BUTTON_R1) != available_keys.end())
+    else if (available_keys.find(ANDROID_KEYCODE_BUTTON_R2) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::R, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_R1));
+        mapping.insert_or_assign(NativeButtonValues::ZR, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_BUTTON_R2));
     }
-    if (available_keys.find(KEYCODE_BUTTON_THUMBL) != available_keys.end())
+
+    if (available_keys.find(ANDROID_KEYCODE_BUTTON_A) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::LStick, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_THUMBL));
+        mapping.insert_or_assign(MatchVID(identifier.guid, FLIPPED_AB_VIDS) ? NativeButtonValues::B : NativeButtonValues::A, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_BUTTON_A));
     }
-    if (available_keys.find(KEYCODE_BUTTON_THUMBR) != available_keys.end())
+    if (available_keys.find(ANDROID_KEYCODE_BUTTON_B) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::RStick, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_THUMBR));
+        mapping.insert_or_assign(MatchVID(identifier.guid, FLIPPED_AB_VIDS) ? NativeButtonValues::A : NativeButtonValues::B, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_BUTTON_B));
     }
-    if (available_keys.find(KEYCODE_BUTTON_START) != available_keys.end())
+    if (available_keys.find(ANDROID_KEYCODE_BUTTON_X) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::Plus, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_START));
+        mapping.insert_or_assign(MatchVID(identifier.guid, FLIPPED_XY_VIDS) ? NativeButtonValues::Y : NativeButtonValues::X, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_BUTTON_X));
     }
-    if (available_keys.find(KEYCODE_BUTTON_SELECT) != available_keys.end())
+    if (available_keys.find(ANDROID_KEYCODE_BUTTON_Y) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::Minus, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_SELECT));
+        mapping.insert_or_assign(MatchVID(identifier.guid, FLIPPED_XY_VIDS) ? NativeButtonValues::X : NativeButtonValues::Y, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_BUTTON_Y));
+    }
+
+    if (available_keys.find(ANDROID_KEYCODE_BUTTON_L1) != available_keys.end())
+    {
+        mapping.insert_or_assign(NativeButtonValues::L, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_BUTTON_L1));
+    }
+    if (available_keys.find(ANDROID_KEYCODE_BUTTON_R1) != available_keys.end())
+    {
+        mapping.insert_or_assign(NativeButtonValues::R, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_BUTTON_R1));
+    }
+    if (available_keys.find(ANDROID_KEYCODE_BUTTON_THUMBL) != available_keys.end())
+    {
+        mapping.insert_or_assign(NativeButtonValues::LStick, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_BUTTON_THUMBL));
+    }
+    if (available_keys.find(ANDROID_KEYCODE_BUTTON_THUMBR) != available_keys.end())
+    {
+        mapping.insert_or_assign(NativeButtonValues::RStick, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_BUTTON_THUMBR));
+    }
+    if (available_keys.find(ANDROID_KEYCODE_BUTTON_START) != available_keys.end())
+    {
+        mapping.insert_or_assign(NativeButtonValues::Plus, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_BUTTON_START));
+    }
+    if (available_keys.find(ANDROID_KEYCODE_BUTTON_SELECT) != available_keys.end())
+    {
+        mapping.insert_or_assign(NativeButtonValues::Minus, BuildButtonParamPackageForButton(identifier, ANDROID_KEYCODE_BUTTON_SELECT));
     }
     return mapping;
 #else

@@ -103,7 +103,7 @@ void JoyconPoller::UpdateRing(s16 value, const Joycon_RingStatus & ring_status)
 
 void JoyconPoller::UpdateActiveLeftPadInput(const Joycon_InputReportActive & input, const Joycon_MotionStatus & motion_status)
 {
-    static constexpr std::array<Joycon_PadButton, 11> left_buttons{
+    static constexpr std::array<Joycon_PadButton, 11> JOYCON_LEFT_BUTTONS{
         Joycon_PadButton::Down,
         Joycon_PadButton::Up,
         Joycon_PadButton::Right,
@@ -118,10 +118,10 @@ void JoyconPoller::UpdateActiveLeftPadInput(const Joycon_InputReportActive & inp
     };
 
     const u32 raw_button = static_cast<u32>(input.button_input[2] | ((input.button_input[1] & 0b00101001) << 16));
-    for (std::size_t i = 0; i < left_buttons.size(); ++i)
+    for (std::size_t i = 0; i < JOYCON_LEFT_BUTTONS.size(); ++i)
     {
-        const bool button_status = (raw_button & static_cast<u32>(left_buttons[i])) != 0;
-        const int button = static_cast<int>(left_buttons[i]);
+        const bool button_status = (raw_button & static_cast<u32>(JOYCON_LEFT_BUTTONS[i])) != 0;
+        const int button = static_cast<int>(JOYCON_LEFT_BUTTONS[i]);
         m_callbacks.on_button_data(button, button_status);
     }
 
@@ -145,7 +145,7 @@ void JoyconPoller::UpdateActiveLeftPadInput(const Joycon_InputReportActive & inp
 
 void JoyconPoller::UpdateActiveRightPadInput(const Joycon_InputReportActive & input, const Joycon_MotionStatus & motion_status)
 {
-    static constexpr std::array<Joycon_PadButton, 11> right_buttons{
+    static constexpr std::array<Joycon_PadButton, 11> JOYCON_RIGHT_BUTTONS{
         Joycon_PadButton::Y,
         Joycon_PadButton::X,
         Joycon_PadButton::B,
@@ -160,10 +160,10 @@ void JoyconPoller::UpdateActiveRightPadInput(const Joycon_InputReportActive & in
     };
 
     const u32 raw_button = static_cast<u32>((input.button_input[0] << 8) | (input.button_input[1] << 16));
-    for (std::size_t i = 0; i < right_buttons.size(); ++i)
+    for (std::size_t i = 0; i < JOYCON_RIGHT_BUTTONS.size(); ++i)
     {
-        const bool button_status = (raw_button & static_cast<u32>(right_buttons[i])) != 0;
-        const int button = static_cast<int>(right_buttons[i]);
+        const bool button_status = (raw_button & static_cast<u32>(JOYCON_RIGHT_BUTTONS[i])) != 0;
+        const int button = static_cast<int>(JOYCON_RIGHT_BUTTONS[i]);
         m_callbacks.on_button_data(button, button_status);
     }
 
@@ -187,7 +187,7 @@ void JoyconPoller::UpdateActiveRightPadInput(const Joycon_InputReportActive & in
 
 void JoyconPoller::UpdateActiveProPadInput(const Joycon_InputReportActive & input, const Joycon_MotionStatus & motion_status)
 {
-    static constexpr std::array<Joycon_PadButton, 18> pro_buttons{
+    static constexpr std::array<Joycon_PadButton, 18> JOYCON_PRO_BUTTONS{
         Joycon_PadButton::Down,
         Joycon_PadButton::Up,
         Joycon_PadButton::Right,
@@ -209,10 +209,10 @@ void JoyconPoller::UpdateActiveProPadInput(const Joycon_InputReportActive & inpu
     };
 
     const u32 raw_button = static_cast<u32>(input.button_input[2] | (input.button_input[0] << 8) | (input.button_input[1] << 16));
-    for (std::size_t i = 0; i < pro_buttons.size(); ++i)
+    for (std::size_t i = 0; i < JOYCON_PRO_BUTTONS.size(); ++i)
     {
-        const bool button_status = (raw_button & static_cast<u32>(pro_buttons[i])) != 0;
-        const int button = static_cast<int>(pro_buttons[i]);
+        const bool button_status = (raw_button & static_cast<u32>(JOYCON_PRO_BUTTONS[i])) != 0;
+        const int button = static_cast<int>(JOYCON_PRO_BUTTONS[i]);
         m_callbacks.on_button_data(button, button_status);
     }
 
@@ -243,7 +243,7 @@ void JoyconPoller::UpdateActiveProPadInput(const Joycon_InputReportActive & inpu
 
 void JoyconPoller::UpdatePassiveLeftPadInput(const Joycon_InputReportPassive & input)
 {
-    static constexpr std::array<Joycon_PassivePadButton, 11> left_buttons{
+    static constexpr std::array<Joycon_PassivePadButton, 11> JOYCON_PASSIVE_LEFT_BUTTONS{
         Joycon_PassivePadButton::Down_A,
         Joycon_PassivePadButton::Right_X,
         Joycon_PassivePadButton::Left_B,
@@ -257,7 +257,7 @@ void JoyconPoller::UpdatePassiveLeftPadInput(const Joycon_InputReportPassive & i
         Joycon_PassivePadButton::StickL,
     };
 
-    for (Joycon_PassivePadButton left_button : left_buttons)
+    for (Joycon_PassivePadButton left_button : JOYCON_PASSIVE_LEFT_BUTTONS)
     {
         const bool button_status = (input.button_input & static_cast<u32>(left_button)) != 0;
         const int button = static_cast<int>(left_button);
@@ -271,7 +271,7 @@ void JoyconPoller::UpdatePassiveLeftPadInput(const Joycon_InputReportPassive & i
 
 void JoyconPoller::UpdatePassiveRightPadInput(const Joycon_InputReportPassive & input)
 {
-    static constexpr std::array<Joycon_PassivePadButton, 11> right_buttons{
+    static constexpr std::array<Joycon_PassivePadButton, 11> JOYCON_PASSIVE_RIGHT_BUTTONS{
         Joycon_PassivePadButton::Down_A,
         Joycon_PassivePadButton::Right_X,
         Joycon_PassivePadButton::Left_B,
@@ -285,7 +285,7 @@ void JoyconPoller::UpdatePassiveRightPadInput(const Joycon_InputReportPassive & 
         Joycon_PassivePadButton::StickR,
     };
 
-    for (Joycon_PassivePadButton right_button : right_buttons)
+    for (Joycon_PassivePadButton right_button : JOYCON_PASSIVE_RIGHT_BUTTONS)
     {
         const bool button_status = (input.button_input & static_cast<u32>(right_button)) != 0;
         const int button = static_cast<int>(right_button);
@@ -299,7 +299,7 @@ void JoyconPoller::UpdatePassiveRightPadInput(const Joycon_InputReportPassive & 
 
 void JoyconPoller::UpdatePassiveProPadInput(const Joycon_InputReportPassive & input)
 {
-    static constexpr std::array<Joycon_PassivePadButton, 14> pro_buttons{
+    static constexpr std::array<Joycon_PassivePadButton, 14> JOYCON_PASSIVE_PRO_BUTTONS{
         Joycon_PassivePadButton::Down_A,
         Joycon_PassivePadButton::Right_X,
         Joycon_PassivePadButton::Left_B,
@@ -316,7 +316,7 @@ void JoyconPoller::UpdatePassiveProPadInput(const Joycon_InputReportPassive & in
         Joycon_PassivePadButton::StickR,
     };
 
-    for (Joycon_PassivePadButton pro_button : pro_buttons)
+    for (Joycon_PassivePadButton pro_button : JOYCON_PASSIVE_PRO_BUTTONS)
     {
         const bool button_status = (input.button_input & static_cast<u32>(pro_button)) != 0;
         const int button = static_cast<int>(pro_button);

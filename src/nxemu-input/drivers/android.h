@@ -4,8 +4,11 @@
 #pragma once
 
 #include "input_engine.h"
+#include <array>
 #include <mutex>
 #include <set>
+#include <span>
+#include <string_view>
 #include <yuzu_common/threadsafe_queue.h>
 
 #ifdef ANDROID
@@ -77,7 +80,7 @@ public:
     Common::ParamPackage BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y) const;
     Common::ParamPackage BuildAnalogParamPackageForButton(PadIdentifier identifier, s32 axis, bool invert) const;
     Common::ParamPackage BuildButtonParamPackageForButton(PadIdentifier identifier, s32 button) const;
-    bool MatchVID(Common::UUID device, const std::vector<std::string> & vids) const;
+    bool MatchVID(Common::UUID device, std::span<const std::string_view> vids) const;
     AnalogMapping GetAnalogMappingForDevice(const IParamPackage & params) override;
     ButtonMapping GetButtonMappingForDevice(const IParamPackage & params) override;
     ButtonNames GetUIName(const IParamPackage & params) const override;
@@ -96,60 +99,60 @@ private:
     void SendVibrations(JNIEnv * env, std::stop_token token);
 #endif
 
-    static constexpr s32 AXIS_X = 0;
-    static constexpr s32 AXIS_Y = 1;
-    static constexpr s32 AXIS_Z = 11;
-    static constexpr s32 AXIS_RX = 12;
-    static constexpr s32 AXIS_RY = 13;
-    static constexpr s32 AXIS_RZ = 14;
-    static constexpr s32 AXIS_HAT_X = 15;
-    static constexpr s32 AXIS_HAT_Y = 16;
-    static constexpr s32 AXIS_LTRIGGER = 17;
-    static constexpr s32 AXIS_RTRIGGER = 18;
+    static constexpr s32 ANDROID_AXIS_X = 0;
+    static constexpr s32 ANDROID_AXIS_Y = 1;
+    static constexpr s32 ANDROID_AXIS_Z = 11;
+    static constexpr s32 ANDROID_AXIS_RX = 12;
+    static constexpr s32 ANDROID_AXIS_RY = 13;
+    static constexpr s32 ANDROID_AXIS_RZ = 14;
+    static constexpr s32 ANDROID_AXIS_HAT_X = 15;
+    static constexpr s32 ANDROID_AXIS_HAT_Y = 16;
+    static constexpr s32 ANDROID_AXIS_LTRIGGER = 17;
+    static constexpr s32 ANDROID_AXIS_RTRIGGER = 18;
 
-    static constexpr s32 KEYCODE_DPAD_UP = 19;
-    static constexpr s32 KEYCODE_DPAD_DOWN = 20;
-    static constexpr s32 KEYCODE_DPAD_LEFT = 21;
-    static constexpr s32 KEYCODE_DPAD_RIGHT = 22;
-    static constexpr s32 KEYCODE_BUTTON_A = 96;
-    static constexpr s32 KEYCODE_BUTTON_B = 97;
-    static constexpr s32 KEYCODE_BUTTON_X = 99;
-    static constexpr s32 KEYCODE_BUTTON_Y = 100;
-    static constexpr s32 KEYCODE_BUTTON_L1 = 102;
-    static constexpr s32 KEYCODE_BUTTON_R1 = 103;
-    static constexpr s32 KEYCODE_BUTTON_L2 = 104;
-    static constexpr s32 KEYCODE_BUTTON_R2 = 105;
-    static constexpr s32 KEYCODE_BUTTON_THUMBL = 106;
-    static constexpr s32 KEYCODE_BUTTON_THUMBR = 107;
-    static constexpr s32 KEYCODE_BUTTON_START = 108;
-    static constexpr s32 KEYCODE_BUTTON_SELECT = 109;
-    const std::vector<s32> keycode_ids{
-        KEYCODE_DPAD_UP,
-        KEYCODE_DPAD_DOWN,
-        KEYCODE_DPAD_LEFT,
-        KEYCODE_DPAD_RIGHT,
-        KEYCODE_BUTTON_A,
-        KEYCODE_BUTTON_B,
-        KEYCODE_BUTTON_X,
-        KEYCODE_BUTTON_Y,
-        KEYCODE_BUTTON_L1,
-        KEYCODE_BUTTON_R1,
-        KEYCODE_BUTTON_L2,
-        KEYCODE_BUTTON_R2,
-        KEYCODE_BUTTON_THUMBL,
-        KEYCODE_BUTTON_THUMBR,
-        KEYCODE_BUTTON_START,
-        KEYCODE_BUTTON_SELECT,
+    static constexpr s32 ANDROID_KEYCODE_DPAD_UP = 19;
+    static constexpr s32 ANDROID_KEYCODE_DPAD_DOWN = 20;
+    static constexpr s32 ANDROID_KEYCODE_DPAD_LEFT = 21;
+    static constexpr s32 ANDROID_KEYCODE_DPAD_RIGHT = 22;
+    static constexpr s32 ANDROID_KEYCODE_BUTTON_A = 96;
+    static constexpr s32 ANDROID_KEYCODE_BUTTON_B = 97;
+    static constexpr s32 ANDROID_KEYCODE_BUTTON_X = 99;
+    static constexpr s32 ANDROID_KEYCODE_BUTTON_Y = 100;
+    static constexpr s32 ANDROID_KEYCODE_BUTTON_L1 = 102;
+    static constexpr s32 ANDROID_KEYCODE_BUTTON_R1 = 103;
+    static constexpr s32 ANDROID_KEYCODE_BUTTON_L2 = 104;
+    static constexpr s32 ANDROID_KEYCODE_BUTTON_R2 = 105;
+    static constexpr s32 ANDROID_KEYCODE_BUTTON_THUMBL = 106;
+    static constexpr s32 ANDROID_KEYCODE_BUTTON_THUMBR = 107;
+    static constexpr s32 ANDROID_KEYCODE_BUTTON_START = 108;
+    static constexpr s32 ANDROID_KEYCODE_BUTTON_SELECT = 109;
+    static constexpr std::array<s32, 16> ANDROID_KEYCODE_IDS{
+        ANDROID_KEYCODE_DPAD_UP,
+        ANDROID_KEYCODE_DPAD_DOWN,
+        ANDROID_KEYCODE_DPAD_LEFT,
+        ANDROID_KEYCODE_DPAD_RIGHT,
+        ANDROID_KEYCODE_BUTTON_A,
+        ANDROID_KEYCODE_BUTTON_B,
+        ANDROID_KEYCODE_BUTTON_X,
+        ANDROID_KEYCODE_BUTTON_Y,
+        ANDROID_KEYCODE_BUTTON_L1,
+        ANDROID_KEYCODE_BUTTON_R1,
+        ANDROID_KEYCODE_BUTTON_L2,
+        ANDROID_KEYCODE_BUTTON_R2,
+        ANDROID_KEYCODE_BUTTON_THUMBL,
+        ANDROID_KEYCODE_BUTTON_THUMBR,
+        ANDROID_KEYCODE_BUTTON_START,
+        ANDROID_KEYCODE_BUTTON_SELECT,
     };
 
-    const std::string sony_vid{"054c"};
-    const std::string nintendo_vid{"057e"};
-    const std::string razer_vid{"1532"};
-    const std::string redmagic_vid{"3537"};
-    const std::string backbone_labs_vid{"358a"};
-    const std::string xbox_vid{"045e"};
-    const std::vector<std::string> flipped_ab_vids{sony_vid, nintendo_vid, razer_vid, redmagic_vid, backbone_labs_vid, xbox_vid};
-    const std::vector<std::string> flipped_xy_vids{sony_vid, razer_vid, redmagic_vid, backbone_labs_vid, xbox_vid};
+    static constexpr std::string_view SONY_VID{"054c"};
+    static constexpr std::string_view NINTENDO_VID{"057e"};
+    static constexpr std::string_view RAZER_VID{"1532"};
+    static constexpr std::string_view REDMAGIC_VID{"3537"};
+    static constexpr std::string_view BACKBONE_LABS_VID{"358a"};
+    static constexpr std::string_view XBOX_VID{"045e"};
+    static constexpr std::array<std::string_view, 6> FLIPPED_AB_VIDS{SONY_VID, NINTENDO_VID, RAZER_VID, REDMAGIC_VID, BACKBONE_LABS_VID, XBOX_VID};
+    static constexpr std::array<std::string_view, 5> FLIPPED_XY_VIDS{SONY_VID, RAZER_VID, REDMAGIC_VID, BACKBONE_LABS_VID, XBOX_VID};
 
     /// Queue of vibration request to controllers
     Common::SPSCQueue<VibrationRequest, true> m_vibrationQueue;

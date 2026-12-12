@@ -81,7 +81,7 @@ InputDriverResult Joycon_RingConProtocol::StartRingconPolling()
 InputDriverResult Joycon_RingConProtocol::IsRingConnected(bool & is_connected)
 {
     LOG_DEBUG(Input, "IsRingConnected");
-    constexpr std::size_t max_tries = 42;
+    constexpr std::size_t JOYCON_RING_CON_MAX_TRIES = 42;
     Joycon_SubCommandResponse output{};
     std::size_t tries = 0;
     is_connected = false;
@@ -96,7 +96,7 @@ InputDriverResult Joycon_RingConProtocol::IsRingConnected(bool & is_connected)
             return result;
         }
 
-        if (tries++ >= max_tries)
+        if (tries++ >= JOYCON_RING_CON_MAX_TRIES)
         {
             return InputDriverResult::NoDeviceDetected;
         }
@@ -110,20 +110,20 @@ InputDriverResult Joycon_RingConProtocol::ConfigureRing()
 {
     LOG_DEBUG(Input, "ConfigureRing");
 
-    static constexpr std::array<u8, 37> ring_config{
+    static constexpr std::array<u8, 37> JOYCON_RING_CON_CONFIG{
         0x06, 0x03, 0x25, 0x06, 0x00, 0x00, 0x00, 0x00, 0x1C, 0x16, 0xED, 0x34, 0x36,
         0x00, 0x00, 0x00, 0x0A, 0x64, 0x0B, 0xE6, 0xA9, 0x22, 0x00, 0x00, 0x04, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x90, 0xA8, 0xE1, 0x34, 0x36};
 
-    const InputDriverResult result = SendSubCommand(Joycon_SubCommand::SET_EXTERNAL_FORMAT_CONFIG, ring_config);
+    const InputDriverResult result = SendSubCommand(Joycon_SubCommand::SET_EXTERNAL_FORMAT_CONFIG, JOYCON_RING_CON_CONFIG);
 
     if (result != InputDriverResult::Success)
     {
         return result;
     }
 
-    static constexpr std::array<u8, 4> ringcon_data{0x04, 0x01, 0x01, 0x02};
-    return SendSubCommand(Joycon_SubCommand::ENABLE_EXTERNAL_POLLING, ringcon_data);
+    static constexpr std::array<u8, 4> JOYCON_RING_CON_POLLING_DATA{0x04, 0x01, 0x01, 0x02};
+    return SendSubCommand(Joycon_SubCommand::ENABLE_EXTERNAL_POLLING, JOYCON_RING_CON_POLLING_DATA);
 }
 
 bool Joycon_RingConProtocol::IsEnabled() const

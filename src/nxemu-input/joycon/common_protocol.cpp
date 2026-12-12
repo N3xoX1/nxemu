@@ -84,19 +84,19 @@ InputDriverResult JoyconCommonProtocol::SendRawData(std::span<const u8> buffer)
 
 InputDriverResult JoyconCommonProtocol::GetSubCommandResponse(Joycon_SubCommand sc, Joycon_SubCommandResponse & output)
 {
-    constexpr int timeout_mili = 66;
-    constexpr int MaxTries = 10;
+    constexpr int JOYCON_SUBCOMMAND_READ_TIMEOUT_MS = 66;
+    constexpr int JOYCON_SUBCOMMAND_MAX_TRIES = 10;
     int tries = 0;
 
     do
     {
-        int result = SDL_hid_read_timeout(m_hidapiHandle->handle, reinterpret_cast<u8 *>(&output), sizeof(Joycon_SubCommandResponse), timeout_mili);
+        int result = SDL_hid_read_timeout(m_hidapiHandle->handle, reinterpret_cast<u8 *>(&output), sizeof(Joycon_SubCommandResponse), JOYCON_SUBCOMMAND_READ_TIMEOUT_MS);
 
         if (result < 1)
         {
             LOG_ERROR(Input, "No response from joycon");
         }
-        if (tries++ > MaxTries)
+        if (tries++ > JOYCON_SUBCOMMAND_MAX_TRIES)
         {
             return InputDriverResult::Timeout;
         }
@@ -177,8 +177,8 @@ InputDriverResult JoyconCommonProtocol::SendVibrationReport(std::span<const u8> 
 
 InputDriverResult JoyconCommonProtocol::ReadRawSPI(Joycon_SpiAddress addr, std::span<u8> output)
 {
-    constexpr std::size_t HeaderSize = 5;
-    constexpr std::size_t MaxTries = 5;
+    constexpr std::size_t JOYCON_SPI_READ_HEADER_SIZE = 5;
+    constexpr std::size_t JOYCON_SPI_READ_MAX_TRIES = 5;
     std::size_t tries = 0;
     Joycon_SubCommandResponse response{};
     std::array<u8, sizeof(Joycon_ReadSpiPacket)> buffer{};
@@ -196,19 +196,19 @@ InputDriverResult JoyconCommonProtocol::ReadRawSPI(Joycon_SpiAddress addr, std::
             return result;
         }
 
-        if (tries++ > MaxTries)
+        if (tries++ > JOYCON_SPI_READ_MAX_TRIES)
         {
             return InputDriverResult::Timeout;
         }
     } while (response.spi_address != addr);
 
-    if (response.command_data.size() < packet_data.size + HeaderSize)
+    if (response.command_data.size() < packet_data.size + JOYCON_SPI_READ_HEADER_SIZE)
     {
         return InputDriverResult::WrongReply;
     }
 
     // Remove header from output
-    memcpy(output.data(), response.command_data.data() + HeaderSize, packet_data.size);
+    memcpy(output.data(), response.command_data.data() + JOYCON_SPI_READ_HEADER_SIZE, packet_data.size);
     return InputDriverResult::Success;
 }
 
@@ -244,19 +244,19 @@ InputDriverResult JoyconCommonProtocol::ConfigureMCU(const Joycon_MCUConfig & co
 
 InputDriverResult JoyconCommonProtocol::GetMCUDataResponse(Joycon_ReportMode report_mode, Joycon_MCUCommandResponse & output)
 {
-    constexpr int TimeoutMili = 200;
-    constexpr int MaxTries = 9;
+    constexpr int JOYCON_MCU_READ_TIMEOUT_MS = 200;
+    constexpr int JOYCON_MCU_READ_MAX_TRIES = 9;
     int tries = 0;
 
     do
     {
-        int result = SDL_hid_read_timeout(m_hidapiHandle->handle, reinterpret_cast<u8 *>(&output), sizeof(Joycon_MCUCommandResponse), TimeoutMili);
+        int result = SDL_hid_read_timeout(m_hidapiHandle->handle, reinterpret_cast<u8 *>(&output), sizeof(Joycon_MCUCommandResponse), JOYCON_MCU_READ_TIMEOUT_MS);
 
         if (result < 1)
         {
             LOG_ERROR(Input, "No response from joycon attempt {}", tries);
         }
-        if (tries++ > MaxTries)
+        if (tries++ > JOYCON_MCU_READ_MAX_TRIES)
         {
             return InputDriverResult::Timeout;
         }
@@ -297,7 +297,7 @@ InputDriverResult JoyconCommonProtocol::SendMCUData(Joycon_ReportMode report_mod
 InputDriverResult JoyconCommonProtocol::WaitSetMCUMode(Joycon_ReportMode report_mode, Joycon_MCUMode mode)
 {
     Joycon_MCUCommandResponse output{};
-    constexpr std::size_t MaxTries{16};
+    constexpr std::size_t JOYCON_MCU_MODE_MAX_TRIES{16};
     std::size_t tries{};
 
     do
@@ -309,7 +309,7 @@ InputDriverResult JoyconCommonProtocol::WaitSetMCUMode(Joycon_ReportMode report_
             return result;
         }
 
-        if (tries++ > MaxTries)
+        if (tries++ > JOYCON_MCU_MODE_MAX_TRIES)
         {
             return InputDriverResult::WrongReply;
         }
@@ -320,7 +320,7 @@ InputDriverResult JoyconCommonProtocol::WaitSetMCUMode(Joycon_ReportMode report_
 }
 
 // crc-8-ccitt / polynomial 0x07 look up table
-constexpr std::array<u8, 256> mcu_crc8_table = {
+constexpr std::array<u8, 256> JOYCON_MCU_CRC8_TABLE = {
     0x00, 0x07, 0x0E, 0x09, 0x1C, 0x1B, 0x12, 0x15, 0x38, 0x3F, 0x36, 0x31, 0x24, 0x23, 0x2A, 0x2D,
     0x70, 0x77, 0x7E, 0x79, 0x6C, 0x6B, 0x62, 0x65, 0x48, 0x4F, 0x46, 0x41, 0x54, 0x53, 0x5A, 0x5D,
     0xE0, 0xE7, 0xEE, 0xE9, 0xFC, 0xFB, 0xF2, 0xF5, 0xD8, 0xDF, 0xD6, 0xD1, 0xC4, 0xC3, 0xCA, 0xCD,
@@ -344,7 +344,7 @@ u8 JoyconCommonProtocol::CalculateMCU_CRC8(u8 * buffer, u8 size) const
 
     for (int i = 0; i < size; ++i)
     {
-        crc8 = mcu_crc8_table[static_cast<u8>(crc8 ^ buffer[i])];
+        crc8 = JOYCON_MCU_CRC8_TABLE[static_cast<u8>(crc8 ^ buffer[i])];
     }
     return crc8;
 }

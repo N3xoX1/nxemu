@@ -146,7 +146,7 @@ void InputConsole::SetMotion(const CallbackStatus & callback)
 
 void InputConsole::SetTouch(const CallbackStatus & callback, std::size_t index)
 {
-    if (index >= MaxTouchDevices)
+    if (index >= MAX_TOUCH_DEVICES)
     {
         return;
     }
@@ -206,7 +206,7 @@ void InputConsole::GetState(InputConsoleState & out_state) const
 
 std::optional<std::size_t> InputConsole::GetIndexFromFingerId(std::size_t finger_id) const
 {
-    for (std::size_t index = 0; index < MaxTouchDevices; ++index)
+    for (std::size_t index = 0; index < MAX_TOUCH_DEVICES; ++index)
     {
         const TouchStatus & finger = m_touchValues[index];
         if (!finger.pressed.value)
@@ -223,7 +223,7 @@ std::optional<std::size_t> InputConsole::GetIndexFromFingerId(std::size_t finger
 
 std::optional<std::size_t> InputConsole::GetNextFreeIndex() const
 {
-    for (std::size_t index = 0; index < MaxTouchDevices; ++index)
+    for (std::size_t index = 0; index < MAX_TOUCH_DEVICES; ++index)
     {
         if (!m_touchValues[index].pressed.value)
         {

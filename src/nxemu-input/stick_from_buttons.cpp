@@ -13,10 +13,10 @@ public:
     // Some games such as EARTH DEFENSE FORCE: WORLD BROTHERS
     // do not play nicely with the theoretical maximum range.
     // Using a value one lower from the maximum emulates real stick behavior.
-    static constexpr float MAX_RANGE = 32766.0f / 32767.0f;
+    static constexpr float BUTTON_STICK_MAX_RANGE = 32766.0f / 32767.0f;
     static constexpr float TAU = Common::PI * 2.0f;
     // Use wider angle to ease the transition.
-    static constexpr float APERTURE = TAU * 0.15f;
+    static constexpr float BUTTON_STICK_APERTURE = TAU * 0.15f;
 
     using Button = std::unique_ptr<InputDevice>;
 
@@ -64,13 +64,13 @@ public:
 
     bool IsAngleGreater(float old_angle, float new_angle) const
     {
-        const float top_limit = new_angle + APERTURE;
+        const float top_limit = new_angle + BUTTON_STICK_APERTURE;
         return (old_angle > new_angle && old_angle <= top_limit) || (old_angle + TAU > new_angle && old_angle + TAU <= top_limit);
     }
 
     bool IsAngleSmaller(float old_angle, float new_angle) const
     {
-        const float bottom_limit = new_angle - APERTURE;
+        const float bottom_limit = new_angle - BUTTON_STICK_APERTURE;
         return (old_angle >= bottom_limit && old_angle < new_angle) || (old_angle - TAU >= bottom_limit && old_angle - TAU < new_angle);
     }
 
@@ -247,7 +247,7 @@ public:
         // Move if a key is pressed
         if (r || l || u || d)
         {
-            m_amplitude = m_modifierStatus.value ? m_modifierScale : MAX_RANGE;
+            m_amplitude = m_modifierStatus.value ? m_modifierScale : BUTTON_STICK_MAX_RANGE;
         }
         else
         {
@@ -307,8 +307,8 @@ public:
     StickStatus GetStatus() const
     {
         StickStatus status{};
-        status.x.properties = properties;
-        status.y.properties = properties;
+        status.x.properties = BUTTON_STICK_PROPERTIES;
+        status.y.properties = BUTTON_STICK_PROPERTIES;
 
         if (inputSettings.emulate_analog_keyboard)
         {
@@ -325,7 +325,7 @@ public:
     }
 
 private:
-    static constexpr AnalogProperties properties{
+    static constexpr AnalogProperties BUTTON_STICK_PROPERTIES{
         .deadzone = 0.0f,
         .range = 1.0f,
         .threshold = 0.5f,

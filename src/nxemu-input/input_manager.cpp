@@ -30,17 +30,17 @@ public:
     explicit InputUpdateEngine(std::string name) :
         InputEngine(std::move(name))
     {
-        PreSetController(identifier);
+        PreSetController(UPDATE_ENGINE_IDENTIFIER);
     }
 
     void PumpEvents()
     {
-        SetButton(identifier, 0, m_lastState);
+        SetButton(UPDATE_ENGINE_IDENTIFIER, 0, m_lastState);
         m_lastState = !m_lastState;
     }
 
 private:
-    static constexpr PadIdentifier identifier = {
+    static constexpr PadIdentifier UPDATE_ENGINE_IDENTIFIER = {
         .guid = Common::UUID{},
         .port = 0,
         .pad = 0,
@@ -151,14 +151,14 @@ void InputManager::RegisterEngines()
 {
 #ifdef ANDROID
     // Android offers only controllers as mapping sources
-    constexpr bool listKeyboardAndMouse = false;
+    constexpr bool LIST_KEYBOARD_AND_MOUSE = false;
 #else
-    constexpr bool listKeyboardAndMouse = true;
+    constexpr bool LIST_KEYBOARD_AND_MOUSE = true;
 #endif
 
     m_updateEngine = RegisterEngine<InputUpdateEngine>("updater", {});
-    m_keyboard = RegisterEngine<KeyboardDriver>("keyboard", {.listDevices = listKeyboardAndMouse, .mappable = true});
-    RegisterEngine<MouseDriver>("mouse", {.listDevices = listKeyboardAndMouse, .mappable = true, .controller = true});
+    m_keyboard = RegisterEngine<KeyboardDriver>("keyboard", {.listDevices = LIST_KEYBOARD_AND_MOUSE, .mappable = true});
+    RegisterEngine<MouseDriver>("mouse", {.listDevices = LIST_KEYBOARD_AND_MOUSE, .mappable = true, .controller = true});
     RegisterEngine<TouchScreenDriver>("touch", {});
 #ifdef HAVE_LIBUSB
     RegisterEngine<GCAdapter>("gcpad", {.listDevices = true, .mappable = true, .controller = true});

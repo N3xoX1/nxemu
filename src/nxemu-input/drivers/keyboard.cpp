@@ -5,17 +5,17 @@
 #include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 
-constexpr PadIdentifier key_identifier = {
+constexpr PadIdentifier KEYBOARD_CODE_IDENTIFIER = {
     .guid = Common::UUID{},
     .port = 0,
     .pad = 0,
 };
-constexpr PadIdentifier keyboard_key_identifier = {
+constexpr PadIdentifier KEYBOARD_KEY_IDENTIFIER = {
     .guid = Common::UUID{},
     .port = 1,
     .pad = 0,
 };
-constexpr PadIdentifier keyboard_modifier_identifier = {
+constexpr PadIdentifier KEYBOARD_MODIFIER_IDENTIFIER = {
     .guid = Common::UUID{},
     .port = 1,
     .pad = 1,
@@ -28,19 +28,19 @@ KeyboardDriver::KeyboardDriver(std::string input_engine_) :
     // key: Unfiltered intended for controllers.
     // keyboard_key: KeyboardKey values used for keyboard emulation.
     // keyboard_modifier: KeyboardModifier values used for keyboard emulation.
-    PreSetController(key_identifier);
-    PreSetController(keyboard_key_identifier);
-    PreSetController(keyboard_modifier_identifier);
+    PreSetController(KEYBOARD_CODE_IDENTIFIER);
+    PreSetController(KEYBOARD_KEY_IDENTIFIER);
+    PreSetController(KEYBOARD_MODIFIER_IDENTIFIER);
 }
 
 void KeyboardDriver::PressKey(int key_code)
 {
-    SetButton(key_identifier, key_code, true);
+    SetButton(KEYBOARD_CODE_IDENTIFIER, key_code, true);
 }
 
 void KeyboardDriver::ReleaseKey(int key_code)
 {
-    SetButton(key_identifier, key_code, false);
+    SetButton(KEYBOARD_CODE_IDENTIFIER, key_code, false);
 }
 
 void KeyboardDriver::PressKeyboardKey(int key_index)
@@ -49,7 +49,7 @@ void KeyboardDriver::PressKeyboardKey(int key_index)
     {
         return;
     }
-    SetButton(keyboard_key_identifier, key_index, true);
+    SetButton(KEYBOARD_KEY_IDENTIFIER, key_index, true);
 }
 
 void KeyboardDriver::ReleaseKeyboardKey(int key_index)
@@ -58,7 +58,7 @@ void KeyboardDriver::ReleaseKeyboardKey(int key_index)
     {
         return;
     }
-    SetButton(keyboard_key_identifier, key_index, false);
+    SetButton(KEYBOARD_KEY_IDENTIFIER, key_index, false);
 }
 
 void KeyboardDriver::SetKeyboardModifiers(int key_modifiers)
@@ -66,33 +66,33 @@ void KeyboardDriver::SetKeyboardModifiers(int key_modifiers)
     for (int i = 0; i < 32; ++i)
     {
         bool key_value = ((key_modifiers >> i) & 0x1) != 0;
-        SetButton(keyboard_modifier_identifier, i, key_value);
+        SetButton(KEYBOARD_MODIFIER_IDENTIFIER, i, key_value);
         // Use the modifier to press the key button equivalent
         switch (i)
         {
         case (int)KeyboardModifier::LeftControl:
-            SetButton(keyboard_key_identifier, (int)KeyboardKey::LeftControlKey, key_value);
+            SetButton(KEYBOARD_KEY_IDENTIFIER, (int)KeyboardKey::LeftControlKey, key_value);
             break;
         case (int)KeyboardModifier::LeftShift:
-            SetButton(keyboard_key_identifier, (int)KeyboardKey::LeftShiftKey, key_value);
+            SetButton(KEYBOARD_KEY_IDENTIFIER, (int)KeyboardKey::LeftShiftKey, key_value);
             break;
         case (int)KeyboardModifier::LeftAlt:
-            SetButton(keyboard_key_identifier, (int)KeyboardKey::LeftAltKey, key_value);
+            SetButton(KEYBOARD_KEY_IDENTIFIER, (int)KeyboardKey::LeftAltKey, key_value);
             break;
         case (int)KeyboardModifier::LeftMeta:
-            SetButton(keyboard_key_identifier, (int)KeyboardKey::LeftMetaKey, key_value);
+            SetButton(KEYBOARD_KEY_IDENTIFIER, (int)KeyboardKey::LeftMetaKey, key_value);
             break;
         case (int)KeyboardModifier::RightControl:
-            SetButton(keyboard_key_identifier, (int)KeyboardKey::RightControlKey, key_value);
+            SetButton(KEYBOARD_KEY_IDENTIFIER, (int)KeyboardKey::RightControlKey, key_value);
             break;
         case (int)KeyboardModifier::RightShift:
-            SetButton(keyboard_key_identifier, (int)KeyboardKey::RightShiftKey, key_value);
+            SetButton(KEYBOARD_KEY_IDENTIFIER, (int)KeyboardKey::RightShiftKey, key_value);
             break;
         case (int)KeyboardModifier::RightAlt:
-            SetButton(keyboard_key_identifier, (int)KeyboardKey::RightAltKey, key_value);
+            SetButton(KEYBOARD_KEY_IDENTIFIER, (int)KeyboardKey::RightAltKey, key_value);
             break;
         case (int)KeyboardModifier::RightMeta:
-            SetButton(keyboard_key_identifier, (int)KeyboardKey::RightMetaKey, key_value);
+            SetButton(KEYBOARD_KEY_IDENTIFIER, (int)KeyboardKey::RightMetaKey, key_value);
             break;
         default:
             // Other modifier keys should be pressed with PressKey since they stay enabled until

@@ -149,7 +149,7 @@ InputDriverResult Joycon_IrsProtocol::RequestImage(std::span<u8> buffer)
 InputDriverResult Joycon_IrsProtocol::ConfigureIrs()
 {
     LOG_DEBUG(Input, "Configure IRS");
-    constexpr std::size_t max_tries = 28;
+    constexpr std::size_t JOYCON_IRS_MAX_TRIES = 28;
     Joycon_SubCommandResponse output{};
     std::size_t tries = 0;
 
@@ -175,7 +175,7 @@ InputDriverResult Joycon_IrsProtocol::ConfigureIrs()
         {
             return result;
         }
-        if (tries++ >= max_tries)
+        if (tries++ >= JOYCON_IRS_MAX_TRIES)
         {
             return InputDriverResult::WrongReply;
         }
@@ -188,7 +188,7 @@ InputDriverResult Joycon_IrsProtocol::WriteRegistersStep1()
 {
     LOG_DEBUG(Input, "WriteRegistersStep1");
     InputDriverResult result{InputDriverResult::Success};
-    constexpr std::size_t max_tries = 28;
+    constexpr std::size_t JOYCON_IRS_MAX_TRIES = 28;
     Joycon_SubCommandResponse output{};
     std::size_t tries = 0;
 
@@ -242,7 +242,7 @@ InputDriverResult Joycon_IrsProtocol::WriteRegistersStep1()
         {
             return result;
         }
-        if (tries++ >= max_tries)
+        if (tries++ >= JOYCON_IRS_MAX_TRIES)
         {
             return InputDriverResult::WrongReply;
         }
@@ -255,7 +255,7 @@ InputDriverResult Joycon_IrsProtocol::WriteRegistersStep1()
 InputDriverResult Joycon_IrsProtocol::WriteRegistersStep2()
 {
     LOG_DEBUG(Input, "WriteRegistersStep2");
-    constexpr std::size_t max_tries = 28;
+    constexpr std::size_t JOYCON_IRS_MAX_TRIES = 28;
     Joycon_SubCommandResponse output{};
     std::size_t tries = 0;
 
@@ -289,7 +289,7 @@ InputDriverResult Joycon_IrsProtocol::WriteRegistersStep2()
         {
             return result;
         }
-        if (tries++ >= max_tries)
+        if (tries++ >= JOYCON_IRS_MAX_TRIES)
         {
             return InputDriverResult::WrongReply;
         }

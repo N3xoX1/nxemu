@@ -9,37 +9,37 @@
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/thread.h"
 
-constexpr int update_time = 10;
-constexpr float default_panning_sensitivity = 0.0010f;
-constexpr float default_stick_sensitivity = 0.0006f;
-constexpr float default_deadzone_counterweight = 0.01f;
-constexpr float default_motion_panning_sensitivity = 2.5f;
-constexpr float default_motion_sensitivity = 0.416f;
-constexpr float maximum_rotation_speed = 2.0f;
-constexpr float maximum_stick_range = 1.5f;
-constexpr int mouse_axis_x = 0;
-constexpr int mouse_axis_y = 1;
-constexpr int wheel_axis_x = 2;
-constexpr int wheel_axis_y = 3;
-constexpr PadIdentifier identifier = {
+constexpr int MOUSE_UPDATE_INTERVAL_MS = 10;
+constexpr float MOUSE_DEFAULT_PANNING_SENSITIVITY = 0.0010f;
+constexpr float MOUSE_DEFAULT_STICK_SENSITIVITY = 0.0006f;
+constexpr float MOUSE_DEFAULT_DEADZONE_COUNTERWEIGHT = 0.01f;
+constexpr float MOUSE_DEFAULT_MOTION_PANNING_SENSITIVITY = 2.5f;
+constexpr float MOUSE_DEFAULT_MOTION_SENSITIVITY = 0.416f;
+constexpr float MOUSE_MAXIMUM_ROTATION_SPEED = 2.0f;
+constexpr float MOUSE_MAXIMUM_STICK_RANGE = 1.5f;
+constexpr int MOUSE_AXIS_X = 0;
+constexpr int MOUSE_AXIS_Y = 1;
+constexpr int MOUSE_WHEEL_AXIS_X = 2;
+constexpr int MOUSE_WHEEL_AXIS_Y = 3;
+constexpr PadIdentifier MOUSE_IDENTIFIER = {
     .guid = Common::UUID{},
     .port = 0,
     .pad = 0,
 };
 
-constexpr PadIdentifier motion_identifier = {
+constexpr PadIdentifier MOUSE_MOTION_IDENTIFIER = {
     .guid = Common::UUID{},
     .port = 0,
     .pad = 1,
 };
 
-constexpr PadIdentifier real_mouse_identifier = {
+constexpr PadIdentifier REAL_MOUSE_IDENTIFIER = {
     .guid = Common::UUID{},
     .port = 1,
     .pad = 0,
 };
 
-constexpr PadIdentifier touch_identifier = {
+constexpr PadIdentifier MOUSE_TOUCH_IDENTIFIER = {
     .guid = Common::UUID{},
     .port = 2,
     .pad = 0,
@@ -48,20 +48,20 @@ constexpr PadIdentifier touch_identifier = {
 MouseDriver::MouseDriver(std::string input_engine_) :
     InputEngine(std::move(input_engine_))
 {
-    PreSetController(identifier);
-    PreSetController(real_mouse_identifier);
-    PreSetController(touch_identifier);
-    PreSetController(motion_identifier);
+    PreSetController(MOUSE_IDENTIFIER);
+    PreSetController(REAL_MOUSE_IDENTIFIER);
+    PreSetController(MOUSE_TOUCH_IDENTIFIER);
+    PreSetController(MOUSE_MOTION_IDENTIFIER);
 
     // Initialize all mouse axis
-    PreSetAxis(identifier, mouse_axis_x);
-    PreSetAxis(identifier, mouse_axis_y);
-    PreSetAxis(identifier, wheel_axis_x);
-    PreSetAxis(identifier, wheel_axis_y);
-    PreSetAxis(real_mouse_identifier, mouse_axis_x);
-    PreSetAxis(real_mouse_identifier, mouse_axis_y);
-    PreSetAxis(touch_identifier, mouse_axis_x);
-    PreSetAxis(touch_identifier, mouse_axis_y);
+    PreSetAxis(MOUSE_IDENTIFIER, MOUSE_AXIS_X);
+    PreSetAxis(MOUSE_IDENTIFIER, MOUSE_AXIS_Y);
+    PreSetAxis(MOUSE_IDENTIFIER, MOUSE_WHEEL_AXIS_X);
+    PreSetAxis(MOUSE_IDENTIFIER, MOUSE_WHEEL_AXIS_Y);
+    PreSetAxis(REAL_MOUSE_IDENTIFIER, MOUSE_AXIS_X);
+    PreSetAxis(REAL_MOUSE_IDENTIFIER, MOUSE_AXIS_Y);
+    PreSetAxis(MOUSE_TOUCH_IDENTIFIER, MOUSE_AXIS_X);
+    PreSetAxis(MOUSE_TOUCH_IDENTIFIER, MOUSE_AXIS_Y);
 
     // Initialize variables
     m_mouseOrigin = {};
@@ -82,7 +82,7 @@ void MouseDriver::UpdateThread(std::stop_token stop_token)
         UpdateStickInput();
         UpdateMotionInput();
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(update_time));
+        std::this_thread::sleep_for(std::chrono::milliseconds(MOUSE_UPDATE_INTERVAL_MS));
     }
 }
 
@@ -97,14 +97,14 @@ void MouseDriver::UpdateStickInput()
 
     // Prevent input from exceeding the max range (1.0f) too much,
     // but allow some room to make it easier to sustain
-    if (length > maximum_stick_range)
+    if (length > MOUSE_MAXIMUM_STICK_RANGE)
     {
         m_lastMouseChange /= length;
-        m_lastMouseChange *= maximum_stick_range;
+        m_lastMouseChange *= MOUSE_MAXIMUM_STICK_RANGE;
     }
 
-    SetAxis(identifier, mouse_axis_x, m_lastMouseChange.x);
-    SetAxis(identifier, mouse_axis_y, -m_lastMouseChange.y);
+    SetAxis(MOUSE_IDENTIFIER, MOUSE_AXIS_X, m_lastMouseChange.x);
+    SetAxis(MOUSE_IDENTIFIER, MOUSE_AXIS_Y, -m_lastMouseChange.y);
 
     // Decay input over time
     const float clamped_length = std::min(1.0f, length);
@@ -117,14 +117,14 @@ void MouseDriver::UpdateStickInput()
 
 void MouseDriver::UpdateMotionInput()
 {
-    const float sensitivity = IsMousePanningEnabled() ? default_motion_panning_sensitivity : default_motion_sensitivity;
+    const float sensitivity = IsMousePanningEnabled() ? MOUSE_DEFAULT_MOTION_PANNING_SENSITIVITY : MOUSE_DEFAULT_MOTION_SENSITIVITY;
 
     const float rotation_velocity = std::sqrt(m_lastMotionChange.x * m_lastMotionChange.x + m_lastMotionChange.y * m_lastMotionChange.y);
 
     // Clamp rotation speed
-    if (rotation_velocity > maximum_rotation_speed / sensitivity)
+    if (rotation_velocity > MOUSE_MAXIMUM_ROTATION_SPEED / sensitivity)
     {
-        const float multiplier = maximum_rotation_speed / rotation_velocity / sensitivity;
+        const float multiplier = MOUSE_MAXIMUM_ROTATION_SPEED / rotation_velocity / sensitivity;
         m_lastMotionChange.x = m_lastMotionChange.x * multiplier;
         m_lastMotionChange.y = m_lastMotionChange.y * multiplier;
     }
@@ -136,7 +136,7 @@ void MouseDriver::UpdateMotionInput()
         .accel_x = 0,
         .accel_y = 0,
         .accel_z = 0,
-        .delta_timestamp = update_time * 1000,
+        .delta_timestamp = MOUSE_UPDATE_INTERVAL_MS * 1000,
     };
 
     if (IsMousePanningEnabled())
@@ -146,7 +146,7 @@ void MouseDriver::UpdateMotionInput()
     }
     m_lastMotionChange.z = 0;
 
-    SetMotion(motion_identifier, 0, motion_data);
+    SetMotion(MOUSE_MOTION_IDENTIFIER, 0, motion_data);
 }
 
 void MouseDriver::Move(int x, int y, int center_x, int center_y)
@@ -154,9 +154,9 @@ void MouseDriver::Move(int x, int y, int center_x, int center_y)
     if (IsMousePanningEnabled())
     {
         const Common::Vec2<float> mouse_change = (Common::MakeVec(x, y) - Common::MakeVec(center_x, center_y)).Cast<float>();
-        const float x_sensitivity = inputSettings.mouse_panning_x_sensitivity * default_panning_sensitivity;
-        const float y_sensitivity = inputSettings.mouse_panning_y_sensitivity * default_panning_sensitivity;
-        const float deadzone_counterweight = inputSettings.mouse_panning_deadzone_counterweight * default_deadzone_counterweight;
+        const float x_sensitivity = inputSettings.mouse_panning_x_sensitivity * MOUSE_DEFAULT_PANNING_SENSITIVITY;
+        const float y_sensitivity = inputSettings.mouse_panning_y_sensitivity * MOUSE_DEFAULT_PANNING_SENSITIVITY;
+        const float deadzone_counterweight = inputSettings.mouse_panning_deadzone_counterweight * MOUSE_DEFAULT_DEADZONE_COUNTERWEIGHT;
 
         m_lastMotionChange += {-mouse_change.y * x_sensitivity, -mouse_change.x * y_sensitivity, 0};
         m_lastMouseChange.x += mouse_change.x * x_sensitivity;
@@ -176,10 +176,10 @@ void MouseDriver::Move(int x, int y, int center_x, int center_y)
     if (m_buttonPressed)
     {
         const Common::Vec2<int> mouse_move = Common::MakeVec<int>(x, y) - m_mouseOrigin;
-        const float x_sensitivity = inputSettings.mouse_panning_x_sensitivity * default_stick_sensitivity;
-        const float y_sensitivity = inputSettings.mouse_panning_y_sensitivity * default_stick_sensitivity;
-        SetAxis(identifier, mouse_axis_x, static_cast<float>(mouse_move.x) * x_sensitivity);
-        SetAxis(identifier, mouse_axis_y, static_cast<float>(-mouse_move.y) * y_sensitivity);
+        const float x_sensitivity = inputSettings.mouse_panning_x_sensitivity * MOUSE_DEFAULT_STICK_SENSITIVITY;
+        const float y_sensitivity = inputSettings.mouse_panning_y_sensitivity * MOUSE_DEFAULT_STICK_SENSITIVITY;
+        SetAxis(MOUSE_IDENTIFIER, MOUSE_AXIS_X, static_cast<float>(mouse_move.x) * x_sensitivity);
+        SetAxis(MOUSE_IDENTIFIER, MOUSE_AXIS_Y, static_cast<float>(-mouse_move.y) * y_sensitivity);
 
         m_lastMotionChange = {
             static_cast<float>(-mouse_move.y) * x_sensitivity,
@@ -191,19 +191,19 @@ void MouseDriver::Move(int x, int y, int center_x, int center_y)
 
 void MouseDriver::MouseMove(f32 touch_x, f32 touch_y)
 {
-    SetAxis(real_mouse_identifier, mouse_axis_x, touch_x);
-    SetAxis(real_mouse_identifier, mouse_axis_y, touch_y);
+    SetAxis(REAL_MOUSE_IDENTIFIER, MOUSE_AXIS_X, touch_x);
+    SetAxis(REAL_MOUSE_IDENTIFIER, MOUSE_AXIS_Y, touch_y);
 }
 
 void MouseDriver::TouchMove(f32 touch_x, f32 touch_y)
 {
-    SetAxis(touch_identifier, mouse_axis_x, touch_x);
-    SetAxis(touch_identifier, mouse_axis_y, touch_y);
+    SetAxis(MOUSE_TOUCH_IDENTIFIER, MOUSE_AXIS_X, touch_x);
+    SetAxis(MOUSE_TOUCH_IDENTIFIER, MOUSE_AXIS_Y, touch_y);
 }
 
 void MouseDriver::PressButton(int x, int y, HostMouseButton button)
 {
-    SetButton(identifier, static_cast<int>(button), true);
+    SetButton(MOUSE_IDENTIFIER, static_cast<int>(button), true);
 
     // Set initial analog parameters
     m_mouseOrigin = {x, y};
@@ -213,26 +213,26 @@ void MouseDriver::PressButton(int x, int y, HostMouseButton button)
 
 void MouseDriver::PressMouseButton(HostMouseButton button)
 {
-    SetButton(real_mouse_identifier, static_cast<int>(button), true);
+    SetButton(REAL_MOUSE_IDENTIFIER, static_cast<int>(button), true);
 }
 
 void MouseDriver::PressTouchButton(f32 touch_x, f32 touch_y, HostMouseButton button)
 {
-    SetAxis(touch_identifier, mouse_axis_x, touch_x);
-    SetAxis(touch_identifier, mouse_axis_y, touch_y);
-    SetButton(touch_identifier, static_cast<int>(button), true);
+    SetAxis(MOUSE_TOUCH_IDENTIFIER, MOUSE_AXIS_X, touch_x);
+    SetAxis(MOUSE_TOUCH_IDENTIFIER, MOUSE_AXIS_Y, touch_y);
+    SetButton(MOUSE_TOUCH_IDENTIFIER, static_cast<int>(button), true);
 }
 
 void MouseDriver::ReleaseButton(HostMouseButton button)
 {
-    SetButton(identifier, static_cast<int>(button), false);
-    SetButton(real_mouse_identifier, static_cast<int>(button), false);
-    SetButton(touch_identifier, static_cast<int>(button), false);
+    SetButton(MOUSE_IDENTIFIER, static_cast<int>(button), false);
+    SetButton(REAL_MOUSE_IDENTIFIER, static_cast<int>(button), false);
+    SetButton(MOUSE_TOUCH_IDENTIFIER, static_cast<int>(button), false);
 
     if (!IsMousePanningEnabled())
     {
-        SetAxis(identifier, mouse_axis_x, 0);
-        SetAxis(identifier, mouse_axis_y, 0);
+        SetAxis(MOUSE_IDENTIFIER, MOUSE_AXIS_X, 0);
+        SetAxis(MOUSE_IDENTIFIER, MOUSE_AXIS_Y, 0);
     }
 
     m_lastMotionChange.x = 0;
@@ -246,8 +246,8 @@ void MouseDriver::MouseWheelChange(int x, int y)
     m_wheelPosition.x += x;
     m_wheelPosition.y += y;
     m_lastMotionChange.z += static_cast<f32>(y);
-    SetAxis(identifier, wheel_axis_x, static_cast<f32>(m_wheelPosition.x));
-    SetAxis(identifier, wheel_axis_y, static_cast<f32>(m_wheelPosition.y));
+    SetAxis(MOUSE_IDENTIFIER, MOUSE_WHEEL_AXIS_X, static_cast<f32>(m_wheelPosition.x));
+    SetAxis(MOUSE_IDENTIFIER, MOUSE_WHEEL_AXIS_Y, static_cast<f32>(m_wheelPosition.y));
 }
 
 void MouseDriver::ReleaseAllButtons()

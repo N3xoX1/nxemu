@@ -10,7 +10,7 @@ MotionInput::MotionInput()
 {
     // Initialize PID constants with default values
     SetPID(0.3f, 0.005f, 0.0f);
-    SetGyroThreshold(ThresholdStandard);
+    SetGyroThreshold(GYRO_THRESHOLD_STANDARD);
     ResetQuaternion();
     ResetRotations();
 }
@@ -26,9 +26,9 @@ void MotionInput::SetAcceleration(const vec3f_t & acceleration)
 {
     m_accel = acceleration;
 
-    m_accel.x = std::clamp(m_accel.x, -AccelMaxValue, AccelMaxValue);
-    m_accel.y = std::clamp(m_accel.y, -AccelMaxValue, AccelMaxValue);
-    m_accel.z = std::clamp(m_accel.z, -AccelMaxValue, AccelMaxValue);
+    m_accel.x = std::clamp(m_accel.x, -ACCEL_MAX_VALUE, ACCEL_MAX_VALUE);
+    m_accel.y = std::clamp(m_accel.y, -ACCEL_MAX_VALUE, ACCEL_MAX_VALUE);
+    m_accel.z = std::clamp(m_accel.z, -ACCEL_MAX_VALUE, ACCEL_MAX_VALUE);
 }
 
 void MotionInput::SetGyroscope(const vec3f_t & gyroscope)
@@ -37,12 +37,12 @@ void MotionInput::SetGyroscope(const vec3f_t & gyroscope)
     m_gyro.y = gyroscope.y - m_gyroBias.y;
     m_gyro.z = gyroscope.z - m_gyroBias.z;
 
-    m_gyro.x = std::clamp(m_gyro.x, -GyroMaxValue, GyroMaxValue);
-    m_gyro.y = std::clamp(m_gyro.y, -GyroMaxValue, GyroMaxValue);
-    m_gyro.z = std::clamp(m_gyro.z, -GyroMaxValue, GyroMaxValue);
+    m_gyro.x = std::clamp(m_gyro.x, -GYRO_MAX_VALUE, GYRO_MAX_VALUE);
+    m_gyro.y = std::clamp(m_gyro.y, -GYRO_MAX_VALUE, GYRO_MAX_VALUE);
+    m_gyro.z = std::clamp(m_gyro.z, -GYRO_MAX_VALUE, GYRO_MAX_VALUE);
 
     // Auto adjust gyro_bias to minimize drift
-    if (!IsMoving(IsAtRestRelaxed))
+    if (!IsMoving(AT_REST_THRESHOLD_RELAXED))
     {
         m_gyroBias.x = (m_gyroBias.x * 0.9999f) + (gyroscope.x * 0.0001f);
         m_gyroBias.y = (m_gyroBias.y * 0.9999f) + (gyroscope.y * 0.0001f);
@@ -100,7 +100,7 @@ void MotionInput::SetGyroThreshold(f32 threshold)
 
 void MotionInput::SetUserGyroThreshold(f32 threshold)
 {
-    m_userGyroThreshold = threshold / ThresholdStandard;
+    m_userGyroThreshold = threshold / GYRO_THRESHOLD_STANDARD;
 }
 
 void MotionInput::EnableReset(bool reset)
@@ -153,7 +153,7 @@ void MotionInput::Calibrate()
 
 void MotionInput::StopCalibration()
 {
-    if (m_calibrationCounter++ > CalibrationSamples)
+    if (m_calibrationCounter++ > MOTION_CALIBRATION_SAMPLES)
     {
         m_calibrationMode = false;
         ResetQuaternion();
@@ -352,7 +352,7 @@ void MotionInput::ResetOrientation()
     {
         return;
     }
-    if (!IsMoving(IsAtRestRelaxed) && m_accel.z <= -0.9f)
+    if (!IsMoving(AT_REST_THRESHOLD_RELAXED) && m_accel.z <= -0.9f)
     {
         ++m_resetCounter;
         if (m_resetCounter > 900)

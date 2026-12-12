@@ -72,23 +72,23 @@ public:
     SticksValues GetSticksValues() const override;
 
 private:
-    static constexpr std::size_t max_emulated_controllers = 2;
-    static constexpr std::size_t output_devices_size = 4;
+    static constexpr std::size_t MAX_EMULATED_CONTROLLERS = 2;
+    static constexpr std::size_t OUTPUT_DEVICE_COUNT = 4;
 
     using InputDevicePtr = std::unique_ptr<InputDevice>;
     using ButtonDevices = std::array<InputDevicePtr, (size_t)NativeButtonValues::NumButtons>;
     using StickDevices = std::array<InputDevicePtr, (size_t)NativeAnalogValues::NumAnalogs>;
     using ControllerMotionDevices = std::array<InputDevicePtr, (size_t)NativeMotionValues::NumMotions>;
     using TriggerDevices = std::array<InputDevicePtr, (size_t)PadTrigger::NumTriggers>;
-    using EmulatedDevices = std::array<InputDevicePtr, max_emulated_controllers>;
-    using OutputDevices = std::array<std::unique_ptr<OutputDevice>, output_devices_size>;
+    using EmulatedDevices = std::array<InputDevicePtr, MAX_EMULATED_CONTROLLERS>;
+    using OutputDevices = std::array<std::unique_ptr<OutputDevice>, OUTPUT_DEVICE_COUNT>;
 
     using ButtonParams = std::array<Common::ParamPackage, (size_t)NativeButtonValues::NumButtons>;
     using StickParams = std::array<Common::ParamPackage, (size_t)NativeAnalogValues::NumAnalogs>;
     using ControllerMotionParams = std::array<Common::ParamPackage, (size_t)NativeMotionValues::NumMotions>;
     using TriggerParams = std::array<Common::ParamPackage, (size_t)PadTrigger::NumTriggers>;
-    using EmulatedParams = std::array<Common::ParamPackage, max_emulated_controllers>;
-    using OutputParams = std::array<Common::ParamPackage, output_devices_size>;
+    using EmulatedParams = std::array<Common::ParamPackage, MAX_EMULATED_CONTROLLERS>;
+    using OutputParams = std::array<Common::ParamPackage, OUTPUT_DEVICE_COUNT>;
 
     struct ControllerMotionInfo
     {
@@ -96,7 +96,7 @@ private:
         MotionInput emulated{};
     };
 
-    static constexpr InputPowerInfo FullPowerInfo{false, false, static_cast<uint32_t>(SwitchHid_NpadBatteryLevel::Full)};
+    static constexpr InputPowerInfo BATTERY_FULL_POWER_INFO{false, false, static_cast<uint32_t>(SwitchHid_NpadBatteryLevel::Full)};
 
     struct ControllerStatus
     {
@@ -105,8 +105,8 @@ private:
         SticksValues stick_values{};
         std::array<ControllerMotionInfo, (size_t)NativeMotionValues::NumMotions> motion_values{};
         std::array<TriggerStatus, (size_t)PadTrigger::NumTriggers> trigger_values{};
-        std::array<InputBodyColor, max_emulated_controllers> color_values{};
-        std::array<BatteryStatus, max_emulated_controllers> battery_values{};
+        std::array<InputBodyColor, MAX_EMULATED_CONTROLLERS> color_values{};
+        std::array<BatteryStatus, MAX_EMULATED_CONTROLLERS> battery_values{};
         CameraStatus camera_values{};
         uint64_t camera_sample{};
         InputNfcStatus nfc_values{.state = InputNfcState::Unknown};
@@ -124,7 +124,7 @@ private:
         bool right_trigger_pressed{};
         MotionState motion_state{};
         // Devices that never report a battery read as full, as on the Switch
-        std::array<InputPowerInfo, 3> battery_state{FullPowerInfo, FullPowerInfo, FullPowerInfo};
+        std::array<InputPowerInfo, 3> battery_state{BATTERY_FULL_POWER_INFO, BATTERY_FULL_POWER_INFO, BATTERY_FULL_POWER_INFO};
         float ring_force{};
         InputPollingMode left_polling_mode{};
         InputPollingMode right_polling_mode{};
@@ -153,7 +153,7 @@ private:
     const bool m_hasVirtualDevices;
 
     bool m_isInitialized{false};
-    f32 m_motionSensitivity{MotionInput::IsAtRestStandard};
+    f32 m_motionSensitivity{MotionInput::AT_REST_THRESHOLD_STANDARD};
     u32 m_turboButtonState{0};
     std::array<SwitchHid_VibrationValue, 2> m_lastVibrationValue{SWITCHHID_DEFAULT_VIBRATION_VALUE, SWITCHHID_DEFAULT_VIBRATION_VALUE};
     std::array<std::chrono::steady_clock::time_point, 2> m_lastVibrationTimepoint{};

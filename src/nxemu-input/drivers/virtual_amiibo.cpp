@@ -11,7 +11,7 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/settings.h"
 
-constexpr PadIdentifier identifier = {
+constexpr PadIdentifier VIRTUAL_AMIIBO_IDENTIFIER = {
     .guid = Common::UUID{},
     .port = 0,
     .pad = 0,
@@ -194,18 +194,18 @@ VirtualAmiibo::Info VirtualAmiibo::LoadAmiibo(const std::string & filename)
 
     switch (nfc_file.GetSize())
     {
-    case AmiiboSize:
-    case AmiiboSizeWithoutPassword:
-    case AmiiboSizeWithSignature:
-        data.resize(AmiiboSize);
-        if (nfc_file.Read(data) < AmiiboSizeWithoutPassword)
+    case AMIIBO_SIZE:
+    case AMIIBO_SIZE_WITHOUT_PASSWORD:
+    case AMIIBO_SIZE_WITH_SIGNATURE:
+        data.resize(AMIIBO_SIZE);
+        if (nfc_file.Read(data) < AMIIBO_SIZE_WITHOUT_PASSWORD)
         {
             return Info::NotAnAmiibo;
         }
         break;
-    case MifareSize:
-        data.resize(MifareSize);
-        if (nfc_file.Read(data) < MifareSize)
+    case MIFARE_SIZE:
+        data.resize(MIFARE_SIZE);
+        if (nfc_file.Read(data) < MIFARE_SIZE)
         {
             return Info::NotAnAmiibo;
         }
@@ -227,15 +227,15 @@ VirtualAmiibo::Info VirtualAmiibo::LoadAmiibo(std::span<u8> data)
 
     switch (data.size_bytes())
     {
-    case AmiiboSize:
-    case AmiiboSizeWithoutPassword:
-    case AmiiboSizeWithSignature:
-        m_nfcData.assign(AmiiboSize, 0);
+    case AMIIBO_SIZE:
+    case AMIIBO_SIZE_WITHOUT_PASSWORD:
+    case AMIIBO_SIZE_WITH_SIGNATURE:
+        m_nfcData.assign(AMIIBO_SIZE, 0);
         m_status.tag_type = 1U << 1;
         m_status.uuid_length = 7;
         break;
-    case MifareSize:
-        m_nfcData.resize(MifareSize);
+    case MIFARE_SIZE:
+        m_nfcData.resize(MIFARE_SIZE);
         m_status.tag_type = 1U << 6;
         m_status.uuid_length = 4;
         break;
@@ -249,7 +249,7 @@ VirtualAmiibo::Info VirtualAmiibo::LoadAmiibo(std::span<u8> data)
     m_status.state = InputNfcState::NewAmiibo;
     memcpy(m_nfcData.data(), data.data(), std::min(m_nfcData.size(), data.size_bytes()));
     memcpy(m_status.uuid, m_nfcData.data(), m_status.uuid_length);
-    SetNfc(identifier, m_status);
+    SetNfc(VIRTUAL_AMIIBO_IDENTIFIER, m_status);
     return Info::Success;
 }
 
@@ -257,7 +257,7 @@ VirtualAmiibo::Info VirtualAmiibo::ReloadAmiibo()
 {
     if (m_state == State::TagNearby)
     {
-        SetNfc(identifier, m_status);
+        SetNfc(VIRTUAL_AMIIBO_IDENTIFIER, m_status);
         return Info::Success;
     }
 
@@ -273,7 +273,7 @@ VirtualAmiibo::Info VirtualAmiibo::CloseAmiibo()
 
     m_state = State::WaitingForAmiibo;
     m_status.state = InputNfcState::AmiiboRemoved;
-    SetNfc(identifier, m_status);
+    SetNfc(VIRTUAL_AMIIBO_IDENTIFIER, m_status);
     m_status.tag_type = 0;
     return Info::Success;
 }

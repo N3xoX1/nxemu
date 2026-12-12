@@ -51,9 +51,9 @@ public:
     ButtonNames GetUIName(const IParamPackage & params) const override;
 
 private:
-    static constexpr std::size_t MaxSupportedControllers = 8;
+    static constexpr std::size_t JOYCON_MAX_SUPPORTED_CONTROLLERS = 8;
 
-    using JoyconHandles = std::array<std::shared_ptr<JoyconDriver>, MaxSupportedControllers>;
+    using JoyconHandles = std::array<std::shared_ptr<JoyconDriver>, JOYCON_MAX_SUPPORTED_CONTROLLERS>;
 
     /// For shutting down, clear all data, join all threads, release usb devices
     void Reset();

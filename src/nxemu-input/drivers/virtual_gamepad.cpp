@@ -3,12 +3,10 @@
 
 #include "drivers/virtual_gamepad.h"
 
-constexpr std::size_t PlayerIndexCount = 10;
-
 VirtualGamepad::VirtualGamepad(std::string input_engine_) :
     InputEngine(std::move(input_engine_))
 {
-    for (std::size_t i = 0; i < PlayerIndexCount; i++)
+    for (std::size_t i = 0; i < INPUT_MAX_PLAYERS; i++)
     {
         PreSetController(GetIdentifier(i));
     }
@@ -16,7 +14,7 @@ VirtualGamepad::VirtualGamepad(std::string input_engine_) :
 
 void VirtualGamepad::SetButtonState(std::size_t player_index, int button_id, bool value)
 {
-    if (player_index > PlayerIndexCount)
+    if (player_index > INPUT_MAX_PLAYERS)
     {
         return;
     }
@@ -31,7 +29,7 @@ void VirtualGamepad::SetButtonState(std::size_t player_index, VirtualButton butt
 
 void VirtualGamepad::SetStickPosition(std::size_t player_index, int axis_id, float x_value, float y_value)
 {
-    if (player_index > PlayerIndexCount)
+    if (player_index > INPUT_MAX_PLAYERS)
     {
         return;
     }
@@ -62,7 +60,7 @@ void VirtualGamepad::SetMotionState(std::size_t player_index, u64 delta_timestam
 
 void VirtualGamepad::ResetControllers()
 {
-    for (std::size_t i = 0; i < PlayerIndexCount; i++)
+    for (std::size_t i = 0; i < INPUT_MAX_PLAYERS; i++)
     {
         SetStickPosition(i, VirtualStick::Left, 0.0f, 0.0f);
         SetStickPosition(i, VirtualStick::Right, 0.0f, 0.0f);
