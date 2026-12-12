@@ -21,45 +21,45 @@ public:
     using Button = std::unique_ptr<InputDevice>;
 
     Stick(Button up_, Button down_, Button left_, Button right_, Button modifier_, Button updater_, float modifier_scale_, float modifier_angle_) :
-        up(std::move(up_)),
-        down(std::move(down_)),
-        left(std::move(left_)),
-        right(std::move(right_)),
-        modifier(std::move(modifier_)),
-        updater(std::move(updater_)),
-        modifier_scale(modifier_scale_),
-        modifier_angle(modifier_angle_)
+        m_up(std::move(up_)),
+        m_down(std::move(down_)),
+        m_left(std::move(left_)),
+        m_right(std::move(right_)),
+        m_modifier(std::move(modifier_)),
+        m_updater(std::move(updater_)),
+        m_modifierScale(modifier_scale_),
+        m_modifierAngle(modifier_angle_)
     {
-        up->SetCallback({
+        m_up->SetCallback({
             .on_change = [this](const CallbackStatus & callback_) {
                 UpdateUpButtonStatus(callback_);
             },
         });
-        down->SetCallback({
+        m_down->SetCallback({
             .on_change = [this](const CallbackStatus & callback_) {
                 UpdateDownButtonStatus(callback_);
             },
         });
-        left->SetCallback({
+        m_left->SetCallback({
             .on_change = [this](const CallbackStatus & callback_) {
                 UpdateLeftButtonStatus(callback_);
             },
         });
-        right->SetCallback({
+        m_right->SetCallback({
             .on_change = [this](const CallbackStatus & callback_) {
                 UpdateRightButtonStatus(callback_);
             },
         });
-        modifier->SetCallback({
+        m_modifier->SetCallback({
             .on_change = [this](const CallbackStatus & callback_) {
                 UpdateModButtonStatus(callback_);
             },
         });
-        updater->SetCallback({
+        m_updater->SetCallback({
             .on_change = [this]([[maybe_unused]] const CallbackStatus & callback_) { SoftUpdate(); },
         });
-        last_x_axis_value = 0.0f;
-        last_y_axis_value = 0.0f;
+        m_lastXAxisValue = 0.0f;
+        m_lastYAxisValue = 0.0f;
     }
 
     bool IsAngleGreater(float old_angle, float new_angle) const
@@ -76,42 +76,42 @@ public:
 
     float GetAngle(std::chrono::time_point<std::chrono::steady_clock> now) const
     {
-        float new_angle = angle;
+        float new_angle = m_angle;
 
-        float time_difference = static_cast<float>(std::chrono::duration_cast<std::chrono::milliseconds>(now - last_update).count());
+        float time_difference = static_cast<float>(std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastUpdate).count());
         time_difference /= 1000.0f;
         if (time_difference > 0.5f)
         {
             time_difference = 0.5f;
         }
 
-        if (IsAngleGreater(new_angle, goal_angle))
+        if (IsAngleGreater(new_angle, m_goalAngle))
         {
-            new_angle -= modifier_angle * time_difference;
+            new_angle -= m_modifierAngle * time_difference;
             if (new_angle < 0)
             {
                 new_angle += TAU;
             }
-            if (!IsAngleGreater(new_angle, goal_angle))
+            if (!IsAngleGreater(new_angle, m_goalAngle))
             {
-                return goal_angle;
+                return m_goalAngle;
             }
         }
-        else if (IsAngleSmaller(new_angle, goal_angle))
+        else if (IsAngleSmaller(new_angle, m_goalAngle))
         {
-            new_angle += modifier_angle * time_difference;
+            new_angle += m_modifierAngle * time_difference;
             if (new_angle >= TAU)
             {
                 new_angle -= TAU;
             }
-            if (!IsAngleSmaller(new_angle, goal_angle))
+            if (!IsAngleSmaller(new_angle, m_goalAngle))
             {
-                return goal_angle;
+                return m_goalAngle;
             }
         }
         else
         {
-            return goal_angle;
+            return m_goalAngle;
         }
         return new_angle;
     }
@@ -121,73 +121,73 @@ public:
         // Move to the right
         if (r && !u && !d)
         {
-            goal_angle = 0.0f;
+            m_goalAngle = 0.0f;
         }
 
         // Move to the upper right
         if (r && u && !d)
         {
-            goal_angle = Common::PI * 0.25f;
+            m_goalAngle = Common::PI * 0.25f;
         }
 
         // Move up
         if (u && !l && !r)
         {
-            goal_angle = Common::PI * 0.5f;
+            m_goalAngle = Common::PI * 0.5f;
         }
 
         // Move to the upper left
         if (l && u && !d)
         {
-            goal_angle = Common::PI * 0.75f;
+            m_goalAngle = Common::PI * 0.75f;
         }
 
         // Move to the left
         if (l && !u && !d)
         {
-            goal_angle = Common::PI;
+            m_goalAngle = Common::PI;
         }
 
         // Move to the bottom left
         if (l && !u && d)
         {
-            goal_angle = Common::PI * 1.25f;
+            m_goalAngle = Common::PI * 1.25f;
         }
 
         // Move down
         if (d && !l && !r)
         {
-            goal_angle = Common::PI * 1.5f;
+            m_goalAngle = Common::PI * 1.5f;
         }
 
         // Move to the bottom right
         if (r && !u && d)
         {
-            goal_angle = Common::PI * 1.75f;
+            m_goalAngle = Common::PI * 1.75f;
         }
     }
 
     void UpdateUpButtonStatus(const CallbackStatus & button_callback)
     {
-        up_status = button_callback.button_status.value;
+        m_upStatus = button_callback.button_status.value;
         UpdateStatus();
     }
 
     void UpdateDownButtonStatus(const CallbackStatus & button_callback)
     {
-        down_status = button_callback.button_status.value;
+        m_downStatus = button_callback.button_status.value;
         UpdateStatus();
     }
 
     void UpdateLeftButtonStatus(const CallbackStatus & button_callback)
     {
-        left_status = button_callback.button_status.value;
+        m_leftStatus = button_callback.button_status.value;
         UpdateStatus();
     }
 
     void UpdateRightButtonStatus(const CallbackStatus & button_callback)
     {
-        right_status = button_callback.button_status.value;
+        m_rightStatus = button_callback.button_status.value;
         UpdateStatus();
     }
 
@@ -195,30 +195,30 @@ public:
     {
         const ButtonStatus & new_status = button_callback.button_status;
         const bool new_button_value = new_status.inverted ? !new_status.value : new_status.value;
-        modifier_status.toggle = new_status.toggle;
+        m_modifierStatus.toggle = new_status.toggle;
 
         // Update button status with current
-        if (!modifier_status.toggle)
+        if (!m_modifierStatus.toggle)
         {
-            modifier_status.locked = false;
-            if (modifier_status.value != new_button_value)
+            m_modifierStatus.locked = false;
+            if (m_modifierStatus.value != new_button_value)
             {
-                modifier_status.value = new_button_value;
+                m_modifierStatus.value = new_button_value;
             }
         }
         else
         {
             // Toggle button and lock status
-            if (new_button_value && !modifier_status.locked)
+            if (new_button_value && !m_modifierStatus.locked)
             {
-                modifier_status.locked = true;
-                modifier_status.value = !modifier_status.value;
+                m_modifierStatus.locked = true;
+                m_modifierStatus.value = !m_modifierStatus.value;
             }
 
             // Unlock button ready for next press
-            if (!new_button_value && modifier_status.locked)
+            if (!new_button_value && m_modifierStatus.locked)
             {
-                modifier_status.locked = false;
+                m_modifierStatus.locked = false;
             }
         }
 
@@ -227,10 +227,10 @@ public:
 
     void UpdateStatus()
     {
-        bool r = right_status;
-        bool l = left_status;
-        bool u = up_status;
-        bool d = down_status;
+        bool r = m_rightStatus;
+        bool l = m_leftStatus;
+        bool u = m_upStatus;
+        bool d = m_downStatus;
 
         // Eliminate contradictory movements
         if (r && l)
@@ -247,45 +247,45 @@ public:
         // Move if a key is pressed
         if (r || l || u || d)
         {
-            amplitude = modifier_status.value ? modifier_scale : MAX_RANGE;
+            m_amplitude = m_modifierStatus.value ? m_modifierScale : MAX_RANGE;
         }
         else
         {
-            amplitude = 0;
+            m_amplitude = 0;
         }
 
         const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-        const u64 time_difference = static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(now - last_update).count());
+        const u64 time_difference = static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastUpdate).count());
 
         if (time_difference < 10)
         {
             // Disable analog mode if inputs are too fast
             SetGoalAngle(r, l, u, d);
-            angle = goal_angle;
+            m_angle = m_goalAngle;
         }
         else
         {
-            angle = GetAngle(now);
+            m_angle = GetAngle(now);
             SetGoalAngle(r, l, u, d);
         }
 
-        last_update = now;
+        m_lastUpdate = now;
         CallbackStatus status{
             .type = InputType::Stick,
             .stick_status = GetStatus(),
         };
-        last_x_axis_value = status.stick_status.x.raw_value;
-        last_y_axis_value = status.stick_status.y.raw_value;
+        m_lastXAxisValue = status.stick_status.x.raw_value;
+        m_lastYAxisValue = status.stick_status.y.raw_value;
         TriggerOnChange(status);
     }
 
     void ForceUpdate() override
     {
-        up->ForceUpdate();
-        down->ForceUpdate();
-        left->ForceUpdate();
-        right->ForceUpdate();
-        modifier->ForceUpdate();
+        m_up->ForceUpdate();
+        m_down->ForceUpdate();
+        m_left->ForceUpdate();
+        m_right->ForceUpdate();
+        m_modifier->ForceUpdate();
     }
 
     void SoftUpdate()
@@ -294,13 +294,13 @@ public:
             .type = InputType::Stick,
             .stick_status = GetStatus(),
         };
-        if (last_x_axis_value == status.stick_status.x.raw_value &&
-            last_y_axis_value == status.stick_status.y.raw_value)
+        if (m_lastXAxisValue == status.stick_status.x.raw_value &&
+            m_lastYAxisValue == status.stick_status.y.raw_value)
         {
             return;
         }
-        last_x_axis_value = status.stick_status.x.raw_value;
-        last_y_axis_value = status.stick_status.y.raw_value;
+        m_lastXAxisValue = status.stick_status.x.raw_value;
+        m_lastYAxisValue = status.stick_status.y.raw_value;
         TriggerOnChange(status);
     }
 
@@ -314,13 +314,13 @@ public:
         {
             const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
             const float angle_ = GetAngle(now);
-            status.x.raw_value = std::cos(angle_) * amplitude;
-            status.y.raw_value = std::sin(angle_) * amplitude;
+            status.x.raw_value = std::cos(angle_) * m_amplitude;
+            status.y.raw_value = std::sin(angle_) * m_amplitude;
             return status;
         }
 
-        status.x.raw_value = std::cos(goal_angle) * amplitude;
-        status.y.raw_value = std::sin(goal_angle) * amplitude;
+        status.x.raw_value = std::cos(m_goalAngle) * m_amplitude;
+        status.y.raw_value = std::sin(m_goalAngle) * m_amplitude;
         return status;
     }
 
@@ -334,25 +334,25 @@ private:
         .toggle = false,
     };
 
-    Button up;
-    Button down;
-    Button left;
-    Button right;
-    Button modifier;
-    Button updater;
-    float modifier_scale{};
-    float modifier_angle{};
-    float angle{};
-    float goal_angle{};
-    float amplitude{};
-    bool up_status{};
-    bool down_status{};
-    bool left_status{};
-    bool right_status{};
-    float last_x_axis_value{};
-    float last_y_axis_value{};
-    ButtonStatus modifier_status{};
-    std::chrono::time_point<std::chrono::steady_clock> last_update;
+    Button m_up;
+    Button m_down;
+    Button m_left;
+    Button m_right;
+    Button m_modifier;
+    Button m_updater;
+    float m_modifierScale{};
+    float m_modifierAngle{};
+    float m_angle{};
+    float m_goalAngle{};
+    float m_amplitude{};
+    bool m_upStatus{};
+    bool m_downStatus{};
+    bool m_leftStatus{};
+    bool m_rightStatus{};
+    float m_lastXAxisValue{};
+    float m_lastYAxisValue{};
+    ButtonStatus m_modifierStatus{};
+    std::chrono::time_point<std::chrono::steady_clock> m_lastUpdate;
 };
 
 std::unique_ptr<InputDevice> StickFromButton::Create(const Common::ParamPackage & params)

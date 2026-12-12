@@ -65,9 +65,9 @@ private:
     static constexpr std::size_t AmiiboSizeWithSignature = AmiiboSize + 0x20;
     static constexpr std::size_t MifareSize = 0x400;
 
-    std::string file_path{};
-    State state{State::Disabled};
-    std::vector<u8> nfc_data;
-    InputNfcStatus status{.state = InputNfcState::Unknown};
-    InputPollingMode polling_mode{InputPollingMode::Passive};
+    std::string m_filePath{};
+    State m_state{State::Disabled};
+    std::vector<u8> m_nfcData;
+    InputNfcStatus m_status{.state = InputNfcState::Unknown};
+    InputPollingMode m_pollingMode{InputPollingMode::Passive};
 };

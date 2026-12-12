@@ -32,7 +32,7 @@ void InputConsole::ReloadFromSettings()
 {
     // Using first motion device from player 1. No need to assign any unique config at the moment
     const InputPlayer & player = inputSettings.players[0];
-    motion_params[0] = Common::ParamPackage(player.motions[0]);
+    m_motionParams[0] = Common::ParamPackage(player.motions[0]);
 
     ReloadInput();
 }
@@ -44,7 +44,7 @@ void InputConsole::SetTouchParams()
     // We can't use mouse as touch if native mouse is enabled
     if (!inputSettings.mouse_enabled)
     {
-        touch_params[index++] = Common::ParamPackage{"engine:mouse,axis_x:0,axis_y:1,button:0,port:2"};
+        m_touchParams[index++] = Common::ParamPackage{"engine:mouse,axis_x:0,axis_y:1,button:0,port:2"};
     }
 
     for (int i = 0; i < static_cast<int>(INPUT_MAX_TOUCH_FINGERS); i++)
@@ -54,7 +54,7 @@ void InputConsole::SetTouchParams()
         touchscreen_param.Set("axis_x", i * 2);
         touchscreen_param.Set("axis_y", (i * 2) + 1);
         touchscreen_param.Set("button", i);
-        touch_params[index++] = std::move(touchscreen_param);
+        m_touchParams[index++] = std::move(touchscreen_param);
     }
 }
 
@@ -63,33 +63,33 @@ void InputConsole::ReloadInput()
     // If you load any device here add the equivalent to the UnloadInput() function
     SetTouchParams();
 
-    motion_params[1] = Common::ParamPackage{"engine:virtual_gamepad,port:8,motion:0"};
+    m_motionParams[1] = Common::ParamPackage{"engine:virtual_gamepad,port:8,motion:0"};
 
-    for (std::size_t index = 0; index < motion_devices.size(); ++index)
+    for (std::size_t index = 0; index < m_motionDevices.size(); ++index)
     {
-        motion_devices[index] = CreateInputDevice(motion_params[index]);
-        if (!motion_devices[index])
+        m_motionDevices[index] = CreateInputDevice(m_motionParams[index]);
+        if (!m_motionDevices[index])
         {
             continue;
         }
-        motion_devices[index]->SetCallback({
+        m_motionDevices[index]->SetCallback({
             .on_change = [this](const CallbackStatus & callback) { SetMotion(callback); },
         });
     }
 
     // Restore motion state
     {
-        std::scoped_lock lock{mutex};
-        motion_emulated.ResetRotations();
-        motion_emulated.ResetQuaternion();
-        UpdateConsoleMotion(state.motion, motion_emulated, motion_sensitivity);
+        std::scoped_lock lock{m_mutex};
+        m_motionEmulated.ResetRotations();
+        m_motionEmulated.ResetQuaternion();
+        UpdateConsoleMotion(m_state.motion, m_motionEmulated, m_motionSensitivity);
     }
 
     // Unique index for identifying touch device source
     std::size_t index = 0;
-    for (std::unique_ptr<InputDevice> & touch_device : touch_devices)
+    for (std::unique_ptr<InputDevice> & touch_device : m_touchDevices)
     {
-        touch_device = CreateInputDevice(touch_params[index]);
+        touch_device = CreateInputDevice(m_touchParams[index]);
         if (!touch_device)
         {
             continue;
@@ -105,11 +105,11 @@ void InputConsole::ReloadInput()
 
 void InputConsole::UnloadInput()
 {
-    for (std::unique_ptr<InputDevice> & motion : motion_devices)
+    for (std::unique_ptr<InputDevice> & motion : m_motionDevices)
     {
         motion.reset();
     }
-    for (std::unique_ptr<InputDevice> & touch : touch_devices)
+    for (std::unique_ptr<InputDevice> & touch : m_touchDevices)
     {
         touch.reset();
     }
@@ -117,29 +117,29 @@ void InputConsole::UnloadInput()
 
 void InputConsole::SetMotion(const CallbackStatus & callback)
 {
-    std::scoped_lock lock{mutex};
-    motion_raw_status = TransformToMotion(callback);
-    motion_emulated.SetAcceleration(vec3f_t{
-        motion_raw_status.accel.x.value,
-        motion_raw_status.accel.y.value,
-        motion_raw_status.accel.z.value,
+    std::scoped_lock lock{m_mutex};
+    m_motionRawStatus = TransformToMotion(callback);
+    m_motionEmulated.SetAcceleration(vec3f_t{
+        m_motionRawStatus.accel.x.value,
+        m_motionRawStatus.accel.y.value,
+        m_motionRawStatus.accel.z.value,
     });
-    motion_emulated.SetGyroscope(vec3f_t{
-        motion_raw_status.gyro.x.value,
-        motion_raw_status.gyro.y.value,
-        motion_raw_status.gyro.z.value,
+    m_motionEmulated.SetGyroscope(vec3f_t{
+        m_motionRawStatus.gyro.x.value,
+        m_motionRawStatus.gyro.y.value,
+        m_motionRawStatus.gyro.z.value,
     });
-    motion_emulated.UpdateRotation(motion_raw_status.delta_timestamp);
-    motion_emulated.UpdateOrientation(motion_raw_status.delta_timestamp);
+    m_motionEmulated.UpdateRotation(m_motionRawStatus.delta_timestamp);
+    m_motionEmulated.UpdateOrientation(m_motionRawStatus.delta_timestamp);
 
-    InputConsoleMotion & motion = state.motion;
-    UpdateConsoleMotion(motion, motion_emulated, motion_sensitivity);
-    const Common::Quaternion<f32> quaternion = motion_emulated.GetQuaternion();
+    InputConsoleMotion & motion = m_state.motion;
+    UpdateConsoleMotion(motion, m_motionEmulated, m_motionSensitivity);
+    const Common::Quaternion<f32> quaternion = m_motionEmulated.GetQuaternion();
     motion.quaternion[0] = quaternion.xyz.x;
     motion.quaternion[1] = quaternion.xyz.y;
     motion.quaternion[2] = quaternion.xyz.z;
     motion.quaternion[3] = quaternion.w;
-    motion.gyro_bias = motion_emulated.GetGyroBias();
+    motion.gyro_bias = m_motionEmulated.GetGyroBias();
     // Find what is this value
     motion.verticalization_error = 0.0f;
 }
@@ -150,7 +150,7 @@ void InputConsole::SetTouch(const CallbackStatus & callback, std::size_t index)
     {
         return;
     }
-    std::scoped_lock lock{mutex};
+    std::scoped_lock lock{m_mutex};
 
     const TouchStatus touch_input = TransformToTouch(callback);
     std::optional<std::size_t> touch_index = GetIndexFromFingerId(index);
@@ -168,7 +168,7 @@ void InputConsole::SetTouch(const CallbackStatus & callback, std::size_t index)
         return;
     }
 
-    TouchStatus & touch_value = touch_values[touch_index.value()];
+    TouchStatus & touch_value = m_touchValues[touch_index.value()];
 
     if (is_new_input)
     {
@@ -190,7 +190,7 @@ void InputConsole::SetTouch(const CallbackStatus & callback, std::size_t index)
         return;
     }
 
-    InputTouchFinger & finger = state.touch[touch_index.value()];
+    InputTouchFinger & finger = m_state.touch[touch_index.value()];
     finger = {};
     finger.x = touch_value.x.value;
     finger.y = touch_value.y.value;
@@ -200,15 +200,15 @@ void InputConsole::SetTouch(const CallbackStatus & callback, std::size_t index)
 
 void InputConsole::GetState(InputConsoleState & out_state) const
 {
-    std::scoped_lock lock{mutex};
-    out_state = state;
+    std::scoped_lock lock{m_mutex};
+    out_state = m_state;
 }
 
 std::optional<std::size_t> InputConsole::GetIndexFromFingerId(std::size_t finger_id) const
 {
     for (std::size_t index = 0; index < MaxTouchDevices; ++index)
     {
-        const TouchStatus & finger = touch_values[index];
+        const TouchStatus & finger = m_touchValues[index];
         if (!finger.pressed.value)
         {
             continue;
@@ -225,7 +225,7 @@ std::optional<std::size_t> InputConsole::GetNextFreeIndex() const
 {
     for (std::size_t index = 0; index < MaxTouchDevices; ++index)
     {
-        if (!touch_values[index].pressed.value)
+        if (!m_touchValues[index].pressed.value)
         {
             return index;
         }

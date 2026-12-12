@@ -50,21 +50,21 @@ private:
     std::optional<std::size_t> GetIndexFromFingerId(std::size_t finger_id) const;
     std::optional<std::size_t> GetNextFreeIndex() const;
 
-    f32 motion_sensitivity{0.01f};
+    f32 m_motionSensitivity{0.01f};
 
-    std::array<Common::ParamPackage, 2> motion_params;
-    std::array<Common::ParamPackage, MaxTouchDevices> touch_params;
+    std::array<Common::ParamPackage, 2> m_motionParams;
+    std::array<Common::ParamPackage, MaxTouchDevices> m_touchParams;
 
-    std::array<std::unique_ptr<InputDevice>, 2> motion_devices;
-    std::array<std::unique_ptr<InputDevice>, MaxTouchDevices> touch_devices;
+    std::array<std::unique_ptr<InputDevice>, 2> m_motionDevices;
+    std::array<std::unique_ptr<InputDevice>, MaxTouchDevices> m_touchDevices;
 
-    mutable std::mutex mutex;
+    mutable std::mutex m_mutex;
 
     // Data from the host input devices
-    MotionStatus motion_raw_status{};
-    MotionInput motion_emulated{};
-    std::array<TouchStatus, MaxTouchDevices> touch_values{};
+    MotionStatus m_motionRawStatus{};
+    MotionInput m_motionEmulated{};
+    std::array<TouchStatus, MaxTouchDevices> m_touchValues{};
 
     // Data for the operating system
-    InputConsoleState state{};
+    InputConsoleState m_state{};
 };

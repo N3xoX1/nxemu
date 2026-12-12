@@ -471,34 +471,34 @@ struct Joycon_MagicSpiCalibration
 static_assert(sizeof(Joycon_MagicSpiCalibration) == 0x2, "Joycon_MagicSpiCalibration is an invalid size");
 
 // Output from SPI read command containing left joystick calibration
-struct Joycon_JoystickLeftSpiCalibration
+struct Joycon_LeftStickSpiCalibration
 {
     std::array<u8, 3> max;
     std::array<u8, 3> center;
     std::array<u8, 3> min;
 };
-static_assert(sizeof(Joycon_JoystickLeftSpiCalibration) == 0x9, "Joycon_JoystickLeftSpiCalibration is an invalid size");
+static_assert(sizeof(Joycon_LeftStickSpiCalibration) == 0x9, "Joycon_LeftStickSpiCalibration is an invalid size");
 
 // Output from SPI read command containing right joystick calibration
-struct Joycon_JoystickRightSpiCalibration
+struct Joycon_RightStickSpiCalibration
 {
     std::array<u8, 3> center;
     std::array<u8, 3> min;
     std::array<u8, 3> max;
 };
-static_assert(sizeof(Joycon_JoystickRightSpiCalibration) == 0x9, "Joycon_JoystickRightSpiCalibration is an invalid size");
+static_assert(sizeof(Joycon_RightStickSpiCalibration) == 0x9, "Joycon_RightStickSpiCalibration is an invalid size");
 
-struct Joycon_JoyStickAxisCalibration
+struct Joycon_StickAxisCalibration
 {
     u16 max;
     u16 min;
     u16 center;
 };
 
-struct Joycon_JoyStickCalibration
+struct Joycon_StickCalibration
 {
-    Joycon_JoyStickAxisCalibration x;
-    Joycon_JoyStickAxisCalibration y;
+    Joycon_StickAxisCalibration x;
+    Joycon_StickAxisCalibration y;
 };
 
 struct Joycon_ImuSpiCalibration

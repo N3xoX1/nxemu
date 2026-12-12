@@ -17,7 +17,7 @@
 AndroidDriver::AndroidDriver(std::string input_engine_) :
     InputEngine(std::move(input_engine_))
 {
-    vibration_thread = std::jthread([this]([[maybe_unused]] std::stop_token token) {
+    m_vibrationThread = std::jthread([this]([[maybe_unused]] std::stop_token token) {
         Common::SetCurrentThreadName("Android_Vibration");
 #ifdef ANDROID
         JNIEnv * env = GetEnvForThread();
@@ -56,9 +56,9 @@ void AndroidDriver::RegisterController(jobject j_input_device)
     }
     jobject replaced = nullptr;
     {
-        std::lock_guard lock(input_mutex);
-        std::unordered_map<PadIdentifier, jobject>::iterator existing = input_devices.find(identifier);
-        if (existing != input_devices.end())
+        std::lock_guard lock(m_inputMutex);
+        std::unordered_map<PadIdentifier, jobject>::iterator existing = m_inputDevices.find(identifier);
+        if (existing != m_inputDevices.end())
         {
             if (env->IsSameObject(existing->second, j_input_device))
             {
@@ -72,7 +72,7 @@ void AndroidDriver::RegisterController(jobject j_input_device)
         }
         else
         {
-            input_devices.emplace(identifier, global);
+            m_inputDevices.emplace(identifier, global);
         }
     }
     if (replaced != nullptr)
@@ -114,7 +114,7 @@ void AndroidDriver::SetMotionState(std::string guid, size_t port, u64 delta_time
 
 InputDriverResult AndroidDriver::SetVibration([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const VibrationStatus & vibration)
 {
-    vibration_queue.Push(VibrationRequest{
+    m_vibrationQueue.Push(VibrationRequest{
         .identifier = identifier,
         .vibration = vibration,
     });
@@ -129,9 +129,9 @@ bool AndroidDriver::IsVibrationEnabled([[maybe_unused]] const PadIdentifier & id
         return false;
     }
     return RunJNIOnFiber<bool>([&](JNIEnv * env) {
-        std::lock_guard lock(input_mutex);
-        std::unordered_map<PadIdentifier, jobject>::iterator device = input_devices.find(identifier);
-        if (device == input_devices.end() || device->second == nullptr)
+        std::lock_guard lock(m_inputMutex);
+        std::unordered_map<PadIdentifier, jobject>::iterator device = m_inputDevices.find(identifier);
+        if (device == m_inputDevices.end() || device->second == nullptr)
         {
             return false;
         }
@@ -209,7 +209,7 @@ AnalogMapping AndroidDriver::GetAnalogMappingForDevice(const IParamPackage & par
 
 #ifdef ANDROID
     const PadIdentifier identifier = GetIdentifier(params.GetString("guid", ""), static_cast<size_t>(params.GetInt("port", 0)));
-    jobject & j_device = input_devices[identifier];
+    jobject & j_device = m_inputDevices[identifier];
     if (j_device == nullptr)
     {
         return {};
@@ -251,7 +251,7 @@ ButtonMapping AndroidDriver::GetButtonMappingForDevice(const IParamPackage & par
 
 #ifdef ANDROID
     const PadIdentifier identifier = GetIdentifier(params.GetString("guid", ""), static_cast<size_t>(params.GetInt("port", 0)));
-    jobject & j_device = input_devices[identifier];
+    jobject & j_device = m_inputDevices[identifier];
     if (j_device == nullptr || GetNxInputDeviceHasKeys() == nullptr)
     {
         return {};
@@ -423,9 +423,9 @@ std::vector<Common::ParamPackage> AndroidDriver::GetInputDevices() const
     }
     std::vector<std::pair<PadIdentifier, jobject>> devices_snapshot;
     {
-        std::lock_guard lock(input_mutex);
-        devices_snapshot.reserve(input_devices.size());
-        for (const std::pair<const PadIdentifier, jobject> & device : input_devices)
+        std::lock_guard lock(m_inputMutex);
+        devices_snapshot.reserve(m_inputDevices.size());
+        for (const std::pair<const PadIdentifier, jobject> & device : m_inputDevices)
         {
             if (device.second == nullptr)
             {
@@ -478,16 +478,16 @@ PadIdentifier AndroidDriver::GetIdentifier(const std::string & guid, size_t port
 #ifdef ANDROID
 void AndroidDriver::SendVibrations(JNIEnv * env, std::stop_token token)
 {
-    VibrationRequest request = vibration_queue.PopWait(token);
+    VibrationRequest request = m_vibrationQueue.PopWait(token);
     if (token.stop_requested() || env == nullptr || GetNxInputDeviceVibrate() == nullptr)
     {
         return;
     }
     jobject device = nullptr;
     {
-        std::lock_guard lock(input_mutex);
-        std::unordered_map<PadIdentifier, jobject>::iterator found = input_devices.find(request.identifier);
-        if (found == input_devices.end() || found->second == nullptr)
+        std::lock_guard lock(m_inputMutex);
+        std::unordered_map<PadIdentifier, jobject>::iterator found = m_inputDevices.find(request.identifier);
+        if (found == m_inputDevices.end() || found->second == nullptr)
         {
             return;
         }

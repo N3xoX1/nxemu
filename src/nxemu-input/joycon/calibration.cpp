@@ -12,11 +12,11 @@ Joycon_CalibrationProtocol::Joycon_CalibrationProtocol(std::shared_ptr<JoyconHan
 {
 }
 
-InputDriverResult Joycon_CalibrationProtocol::GetLeftJoyStickCalibration(Joycon_JoyStickCalibration & calibration)
+InputDriverResult Joycon_CalibrationProtocol::GetLeftStickCalibration(Joycon_StickCalibration & calibration)
 {
     Joycon_ScopedSetBlocking sb(this);
     InputDriverResult result{InputDriverResult::Success};
-    Joycon_JoystickLeftSpiCalibration spi_calibration{};
+    Joycon_LeftStickSpiCalibration spi_calibration{};
     bool has_user_calibration = false;
     calibration = {};
 
@@ -53,11 +53,11 @@ InputDriverResult Joycon_CalibrationProtocol::GetLeftJoyStickCalibration(Joycon_
     return result;
 }
 
-InputDriverResult Joycon_CalibrationProtocol::GetRightJoyStickCalibration(Joycon_JoyStickCalibration & calibration)
+InputDriverResult Joycon_CalibrationProtocol::GetRightStickCalibration(Joycon_StickCalibration & calibration)
 {
     Joycon_ScopedSetBlocking sb(this);
     InputDriverResult result{InputDriverResult::Success};
-    Joycon_JoystickRightSpiCalibration spi_calibration{};
+    Joycon_RightStickSpiCalibration spi_calibration{};
     bool has_user_calibration = false;
     calibration = {};
 
@@ -148,18 +148,18 @@ InputDriverResult Joycon_CalibrationProtocol::GetRingCalibration(Joycon_RingCali
     constexpr s16 DefaultRingRange{800};
 
     // TODO: Get default calibration form ring itself
-    if (ring_data_max == 0 && ring_data_min == 0)
+    if (m_ringDataMax == 0 && m_ringDataMin == 0)
     {
-        ring_data_max = current_value + DefaultRingRange;
-        ring_data_min = current_value - DefaultRingRange;
-        ring_data_default = current_value;
+        m_ringDataMax = current_value + DefaultRingRange;
+        m_ringDataMin = current_value - DefaultRingRange;
+        m_ringDataDefault = current_value;
     }
-    ring_data_max = std::max(ring_data_max, current_value);
-    ring_data_min = std::min(ring_data_min, current_value);
+    m_ringDataMax = std::max(m_ringDataMax, current_value);
+    m_ringDataMin = std::min(m_ringDataMin, current_value);
     calibration = {
-        .default_value = ring_data_default,
-        .max_value = ring_data_max,
-        .min_value = ring_data_min,
+        .default_value = m_ringDataDefault,
+        .max_value = m_ringDataMax,
+        .min_value = m_ringDataMin,
     };
     return InputDriverResult::Success;
 }
@@ -186,7 +186,7 @@ u16 Joycon_CalibrationProtocol::GetYAxisCalibrationValue(std::span<u8> block) co
     return static_cast<u16>((block[2] << 4) | (block[1] >> 4));
 }
 
-void Joycon_CalibrationProtocol::ValidateCalibration(Joycon_JoyStickCalibration & calibration)
+void Joycon_CalibrationProtocol::ValidateCalibration(Joycon_StickCalibration & calibration)
 {
     constexpr u16 DefaultStickCenter{0x800};
     constexpr u16 DefaultStickRange{0x6cc};

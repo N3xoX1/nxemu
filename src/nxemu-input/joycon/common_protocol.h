@@ -183,7 +183,7 @@ private:
      */
     u8 GetCounter();
 
-    std::shared_ptr<JoyconHandle> hidapi_handle;
+    std::shared_ptr<JoyconHandle> m_hidapiHandle;
 };
 
 class Joycon_ScopedSetBlocking

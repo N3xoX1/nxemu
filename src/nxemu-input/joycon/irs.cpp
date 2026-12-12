@@ -56,7 +56,7 @@ InputDriverResult Joycon_IrsProtocol::EnableIrs()
         result = WriteRegistersStep2();
     }
 
-    is_enabled = true;
+    m_isEnabled = true;
 
     return result;
 }
@@ -72,46 +72,46 @@ InputDriverResult Joycon_IrsProtocol::DisableIrs()
         result = EnableMCU(false);
     }
 
-    is_enabled = false;
+    m_isEnabled = false;
 
     return result;
 }
 
 InputDriverResult Joycon_IrsProtocol::SetIrsConfig(Joycon_IrsMode mode, Joycon_IrsResolution format)
 {
-    irs_mode = mode;
+    m_irsMode = mode;
     switch (format)
     {
     case Joycon_IrsResolution::Size320x240:
-        resolution_code = Joycon_IrsResolutionCode::Size320x240;
-        fragments = Joycon_IrsFragments::Size320x240;
-        resolution = Joycon_IrsResolution::Size320x240;
+        m_resolutionCode = Joycon_IrsResolutionCode::Size320x240;
+        m_fragments = Joycon_IrsFragments::Size320x240;
+        m_resolution = Joycon_IrsResolution::Size320x240;
         break;
     case Joycon_IrsResolution::Size160x120:
-        resolution_code = Joycon_IrsResolutionCode::Size160x120;
-        fragments = Joycon_IrsFragments::Size160x120;
-        resolution = Joycon_IrsResolution::Size160x120;
+        m_resolutionCode = Joycon_IrsResolutionCode::Size160x120;
+        m_fragments = Joycon_IrsFragments::Size160x120;
+        m_resolution = Joycon_IrsResolution::Size160x120;
         break;
     case Joycon_IrsResolution::Size80x60:
-        resolution_code = Joycon_IrsResolutionCode::Size80x60;
-        fragments = Joycon_IrsFragments::Size80x60;
-        resolution = Joycon_IrsResolution::Size80x60;
+        m_resolutionCode = Joycon_IrsResolutionCode::Size80x60;
+        m_fragments = Joycon_IrsFragments::Size80x60;
+        m_resolution = Joycon_IrsResolution::Size80x60;
         break;
     case Joycon_IrsResolution::Size20x15:
-        resolution_code = Joycon_IrsResolutionCode::Size20x15;
-        fragments = Joycon_IrsFragments::Size20x15;
-        resolution = Joycon_IrsResolution::Size20x15;
+        m_resolutionCode = Joycon_IrsResolutionCode::Size20x15;
+        m_fragments = Joycon_IrsFragments::Size20x15;
+        m_resolution = Joycon_IrsResolution::Size20x15;
         break;
     case Joycon_IrsResolution::Size40x30:
     default:
-        resolution_code = Joycon_IrsResolutionCode::Size40x30;
-        fragments = Joycon_IrsFragments::Size40x30;
-        resolution = Joycon_IrsResolution::Size40x30;
+        m_resolutionCode = Joycon_IrsResolutionCode::Size40x30;
+        m_fragments = Joycon_IrsFragments::Size40x30;
+        m_resolution = Joycon_IrsResolution::Size40x30;
         break;
     }
 
     // Restart feature
-    if (is_enabled)
+    if (m_isEnabled)
     {
         DisableIrs();
         return EnableIrs();
@@ -122,28 +122,28 @@ InputDriverResult Joycon_IrsProtocol::SetIrsConfig(Joycon_IrsMode mode, Joycon_I
 
 InputDriverResult Joycon_IrsProtocol::RequestImage(std::span<u8> buffer)
 {
-    const u8 next_packet_fragment = static_cast<u8>((packet_fragment + 1) % (static_cast<u8>(fragments) + 1));
+    const u8 next_packet_fragment = static_cast<u8>((m_packetFragment + 1) % (static_cast<u8>(m_fragments) + 1));
 
     if (buffer[0] == 0x31 && buffer[49] == 0x03)
     {
         u8 new_packet_fragment = buffer[52];
         if (new_packet_fragment == next_packet_fragment)
         {
-            packet_fragment = next_packet_fragment;
-            memcpy(buf_image.data() + (300 * packet_fragment), buffer.data() + 59, 300);
+            m_packetFragment = next_packet_fragment;
+            memcpy(m_bufImage.data() + (300 * m_packetFragment), buffer.data() + 59, 300);
 
-            return RequestFrame(packet_fragment);
+            return RequestFrame(m_packetFragment);
         }
 
-        if (new_packet_fragment == packet_fragment)
+        if (new_packet_fragment == m_packetFragment)
         {
-            return RequestFrame(packet_fragment);
+            return RequestFrame(m_packetFragment);
         }
 
         return ResendFrame(next_packet_fragment);
     }
 
-    return RequestFrame(packet_fragment);
+    return RequestFrame(m_packetFragment);
 }
 
 InputDriverResult Joycon_IrsProtocol::ConfigureIrs()
@@ -157,12 +157,12 @@ InputDriverResult Joycon_IrsProtocol::ConfigureIrs()
         .command = Joycon_MCUCommand::ConfigureIR,
         .sub_command = Joycon_MCUSubCommand::SetDeviceMode,
         .irs_mode = Joycon_IrsMode::ImageTransfer,
-        .number_of_fragments = fragments,
+        .number_of_fragments = m_fragments,
         .mcu_major_version = 0x0500,
         .mcu_minor_version = 0x1800,
         .crc = {},
     };
-    buf_image.resize((static_cast<u8>(fragments) + 1) * 300);
+    m_bufImage.resize((static_cast<u8>(m_fragments) + 1) * 300);
 
     std::array<u8, sizeof(Joycon_IrsConfigure)> request_data{};
     memcpy(request_data.data(), &irs_configuration, sizeof(Joycon_IrsConfigure));
@@ -198,14 +198,14 @@ InputDriverResult Joycon_IrsProtocol::WriteRegistersStep1()
         .number_of_registers = 0x9,
         .registers =
             {
-                Joycon_IrsRegister{Joycon_IrRegistersAddress::Resolution, static_cast<u8>(resolution_code)},
-                {Joycon_IrRegistersAddress::ExposureLSB, static_cast<u8>(exposure & 0xff)},
-                {Joycon_IrRegistersAddress::ExposureMSB, static_cast<u8>(exposure >> 8)},
+                Joycon_IrsRegister{Joycon_IrRegistersAddress::Resolution, static_cast<u8>(m_resolutionCode)},
+                {Joycon_IrRegistersAddress::ExposureLSB, static_cast<u8>(m_exposure & 0xff)},
+                {Joycon_IrRegistersAddress::ExposureMSB, static_cast<u8>(m_exposure >> 8)},
                 {Joycon_IrRegistersAddress::ExposureTime, 0x00},
-                {Joycon_IrRegistersAddress::Leds, static_cast<u8>(leds)},
-                {Joycon_IrRegistersAddress::DigitalGainLSB, static_cast<u8>((digital_gain & 0x0f) << 4)},
-                {Joycon_IrRegistersAddress::DigitalGainMSB, static_cast<u8>((digital_gain & 0xf0) >> 4)},
-                {Joycon_IrRegistersAddress::LedFilter, static_cast<u8>(led_filter)},
+                {Joycon_IrRegistersAddress::Leds, static_cast<u8>(m_leds)},
+                {Joycon_IrRegistersAddress::DigitalGainLSB, static_cast<u8>((m_digitalGain & 0x0f) << 4)},
+                {Joycon_IrRegistersAddress::DigitalGainMSB, static_cast<u8>((m_digitalGain & 0xf0) >> 4)},
+                {Joycon_IrRegistersAddress::LedFilter, static_cast<u8>(m_ledFilter)},
                 {Joycon_IrRegistersAddress::WhitePixelThreshold, 0xc8},
             },
         .crc = {},
@@ -266,12 +266,12 @@ InputDriverResult Joycon_IrsProtocol::WriteRegistersStep2()
         .registers =
             {
                 Joycon_IrsRegister{Joycon_IrRegistersAddress::LedIntensityMSB,
-                                   static_cast<u8>(led_intensity >> 8)},
-                {Joycon_IrRegistersAddress::LedIntensityLSB, static_cast<u8>(led_intensity & 0xff)},
-                {Joycon_IrRegistersAddress::ImageFlip, static_cast<u8>(image_flip)},
-                {Joycon_IrRegistersAddress::DenoiseSmoothing, static_cast<u8>((denoise >> 16) & 0xff)},
-                {Joycon_IrRegistersAddress::DenoiseEdge, static_cast<u8>((denoise >> 8) & 0xff)},
-                {Joycon_IrRegistersAddress::DenoiseColor, static_cast<u8>(denoise & 0xff)},
+                                   static_cast<u8>(m_ledIntensity >> 8)},
+                {Joycon_IrRegistersAddress::LedIntensityLSB, static_cast<u8>(m_ledIntensity & 0xff)},
+                {Joycon_IrRegistersAddress::ImageFlip, static_cast<u8>(m_imageFlip)},
+                {Joycon_IrRegistersAddress::DenoiseSmoothing, static_cast<u8>((m_denoise >> 16) & 0xff)},
+                {Joycon_IrRegistersAddress::DenoiseEdge, static_cast<u8>((m_denoise >> 8) & 0xff)},
+                {Joycon_IrRegistersAddress::DenoiseColor, static_cast<u8>(m_denoise & 0xff)},
                 {Joycon_IrRegistersAddress::UpdateTime, 0x2d},
                 {Joycon_IrRegistersAddress::FinalizeConfig, 0x01},
             },
@@ -320,15 +320,15 @@ InputDriverResult Joycon_IrsProtocol::ResendFrame(u8 frame)
 
 std::vector<u8> Joycon_IrsProtocol::GetImage() const
 {
-    return buf_image;
+    return m_bufImage;
 }
 
 Joycon_IrsResolution Joycon_IrsProtocol::GetIrsFormat() const
 {
-    return resolution;
+    return m_resolution;
 }
 
 bool Joycon_IrsProtocol::IsEnabled() const
 {
-    return is_enabled;
+    return m_isEnabled;
 }

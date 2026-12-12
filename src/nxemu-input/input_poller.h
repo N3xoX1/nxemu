@@ -24,7 +24,7 @@ public:
     std::unique_ptr<OutputDevice> Create(const Common::ParamPackage & params) override;
 
 private:
-    std::shared_ptr<InputEngine> input_engine;
+    std::shared_ptr<InputEngine> m_inputEngine;
 };
 
 /**
@@ -230,5 +230,5 @@ private:
      */
     std::unique_ptr<InputDevice> CreateNfcDevice(const Common::ParamPackage & params);
 
-    std::shared_ptr<InputEngine> input_engine;
+    std::shared_ptr<InputEngine> m_inputEngine;
 };

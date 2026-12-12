@@ -6,24 +6,24 @@
 #include "yuzu_common/logging/log.h"
 
 JoyconCommonProtocol::JoyconCommonProtocol(std::shared_ptr<JoyconHandle> hidapi_handle_) :
-    hidapi_handle{std::move(hidapi_handle_)}
+    m_hidapiHandle{std::move(hidapi_handle_)}
 {
 }
 
 u8 JoyconCommonProtocol::GetCounter()
 {
-    hidapi_handle->packet_counter = (hidapi_handle->packet_counter + 1) & 0x0F;
-    return hidapi_handle->packet_counter;
+    m_hidapiHandle->packet_counter = (m_hidapiHandle->packet_counter + 1) & 0x0F;
+    return m_hidapiHandle->packet_counter;
 }
 
 void JoyconCommonProtocol::SetBlocking()
 {
-    SDL_hid_set_nonblocking(hidapi_handle->handle, 0);
+    SDL_hid_set_nonblocking(m_hidapiHandle->handle, 0);
 }
 
 void JoyconCommonProtocol::SetNonBlocking()
 {
-    SDL_hid_set_nonblocking(hidapi_handle->handle, 1);
+    SDL_hid_set_nonblocking(m_hidapiHandle->handle, 1);
 }
 
 InputDriverResult JoyconCommonProtocol::GetDeviceType(Joycon_ControllerType & controller_type)
@@ -52,9 +52,9 @@ InputDriverResult JoyconCommonProtocol::CheckDeviceAccess(SDL_hid_device_info * 
         return InputDriverResult::UnsupportedControllerType;
     }
 
-    hidapi_handle->handle = SDL_hid_open(device_info->vendor_id, device_info->product_id, device_info->serial_number);
+    m_hidapiHandle->handle = SDL_hid_open(device_info->vendor_id, device_info->product_id, device_info->serial_number);
 
-    if (!hidapi_handle->handle)
+    if (!m_hidapiHandle->handle)
     {
         LOG_ERROR(Input, "Yuzu can't gain access to this device: ID {:04X}:{:04X}.", device_info->vendor_id, device_info->product_id);
         return InputDriverResult::HandleInUse;
@@ -72,7 +72,7 @@ InputDriverResult JoyconCommonProtocol::SetReportMode(Joycon_ReportMode report_m
 
 InputDriverResult JoyconCommonProtocol::SendRawData(std::span<const u8> buffer)
 {
-    const int result = SDL_hid_write(hidapi_handle->handle, buffer.data(), buffer.size());
+    const int result = SDL_hid_write(m_hidapiHandle->handle, buffer.data(), buffer.size());
 
     if (result == -1)
     {
@@ -90,7 +90,7 @@ InputDriverResult JoyconCommonProtocol::GetSubCommandResponse(Joycon_SubCommand 
 
     do
     {
-        int result = SDL_hid_read_timeout(hidapi_handle->handle, reinterpret_cast<u8 *>(&output), sizeof(Joycon_SubCommandResponse), timeout_mili);
+        int result = SDL_hid_read_timeout(m_hidapiHandle->handle, reinterpret_cast<u8 *>(&output), sizeof(Joycon_SubCommandResponse), timeout_mili);
 
         if (result < 1)
         {
@@ -250,7 +250,7 @@ InputDriverResult JoyconCommonProtocol::GetMCUDataResponse(Joycon_ReportMode rep
 
     do
     {
-        int result = SDL_hid_read_timeout(hidapi_handle->handle, reinterpret_cast<u8 *>(&output), sizeof(Joycon_MCUCommandResponse), TimeoutMili);
+        int result = SDL_hid_read_timeout(m_hidapiHandle->handle, reinterpret_cast<u8 *>(&output), sizeof(Joycon_MCUCommandResponse), TimeoutMili);
 
         if (result < 1)
         {

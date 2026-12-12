@@ -58,7 +58,7 @@ InputDriverResult Joycon_NfcProtocol::EnableNfc()
     }
     if (result == InputDriverResult::Success)
     {
-        is_enabled = true;
+        m_isEnabled = true;
     }
 
     return result;
@@ -75,8 +75,8 @@ InputDriverResult Joycon_NfcProtocol::DisableNfc()
         result = EnableMCU(false);
     }
 
-    is_enabled = false;
-    is_polling = false;
+    m_isEnabled = false;
+    m_isPolling = false;
 
     return result;
 }
@@ -98,7 +98,7 @@ InputDriverResult Joycon_NfcProtocol::StartNFCPollingMode()
     }
     if (result == InputDriverResult::Success)
     {
-        is_polling = true;
+        m_isPolling = true;
     }
 
     return result;
@@ -121,7 +121,7 @@ InputDriverResult Joycon_NfcProtocol::StopNFCPollingMode()
     }
     if (result == InputDriverResult::Success)
     {
-        is_polling = false;
+        m_isPolling = false;
     }
 
     return result;
@@ -129,11 +129,11 @@ InputDriverResult Joycon_NfcProtocol::StopNFCPollingMode()
 
 InputDriverResult Joycon_NfcProtocol::GetTagInfo(Joycon_TagInfo & tag_info)
 {
-    if (update_counter++ < AMIIBO_UPDATE_DELAY)
+    if (m_updateCounter++ < AMIIBO_UPDATE_DELAY)
     {
         return InputDriverResult::Delayed;
     }
-    update_counter = 0;
+    m_updateCounter = 0;
 
     LOG_DEBUG(Input, "Scan for amiibos");
     Joycon_ScopedSetBlocking sb(this);
@@ -325,11 +325,11 @@ InputDriverResult Joycon_NfcProtocol::WriteMifare(std::span<const Joycon_MifareW
 
 bool Joycon_NfcProtocol::HasAmiibo()
 {
-    if (update_counter++ < AMIIBO_UPDATE_DELAY)
+    if (m_updateCounter++ < AMIIBO_UPDATE_DELAY)
     {
         return true;
     }
-    update_counter = 0;
+    m_updateCounter = 0;
 
     Joycon_ScopedSetBlocking sb(this);
     InputDriverResult result{InputDriverResult::Success};
@@ -1079,10 +1079,10 @@ Joycon_TagUUID Joycon_NfcProtocol::GetTagUUID(std::span<const u8> data) const
 
 bool Joycon_NfcProtocol::IsEnabled() const
 {
-    return is_enabled;
+    return m_isEnabled;
 }
 
 bool Joycon_NfcProtocol::IsPolling() const
 {
-    return is_polling;
+    return m_isPolling;
 }

@@ -75,9 +75,9 @@ private:
      */
     bool IsDriverValid(const MappingData & data) const;
 
-    Common::SPSCQueue<Common::ParamPackage> input_queue;
-    PollingInputType input_type{PollingInputType::None};
-    bool is_enabled{};
-    int first_axis = -1;
-    int second_axis = -1;
+    Common::SPSCQueue<Common::ParamPackage> m_inputQueue;
+    PollingInputType m_inputType{PollingInputType::None};
+    bool m_isEnabled{};
+    int m_firstAxis = -1;
+    int m_secondAxis = -1;
 };

@@ -148,51 +148,51 @@ private:
     SwitchHid_NpadButton GetTurboButtonMask() const;
     void TriggerOnChange(ControllerTriggerType type);
 
-    const uint32_t player_index;
+    const uint32_t m_playerIndex;
     // Virtual devices (amiibo, ring) are only mapped to the first player and handheld
-    const bool has_virtual_devices;
+    const bool m_hasVirtualDevices;
 
-    bool is_initialized{false};
-    f32 motion_sensitivity{MotionInput::IsAtRestStandard};
-    u32 turbo_button_state{0};
-    std::array<SwitchHid_VibrationValue, 2> last_vibration_value{SWITCHHID_DEFAULT_VIBRATION_VALUE, SWITCHHID_DEFAULT_VIBRATION_VALUE};
-    std::array<std::chrono::steady_clock::time_point, 2> last_vibration_timepoint{};
+    bool m_isInitialized{false};
+    f32 m_motionSensitivity{MotionInput::IsAtRestStandard};
+    u32 m_turboButtonState{0};
+    std::array<SwitchHid_VibrationValue, 2> m_lastVibrationValue{SWITCHHID_DEFAULT_VIBRATION_VALUE, SWITCHHID_DEFAULT_VIBRATION_VALUE};
+    std::array<std::chrono::steady_clock::time_point, 2> m_lastVibrationTimepoint{};
 
-    ButtonParams button_params;
-    StickParams stick_params;
-    ControllerMotionParams motion_params;
-    TriggerParams trigger_params;
-    EmulatedParams battery_params;
-    EmulatedParams color_params;
-    EmulatedParams camera_params;
-    EmulatedParams ring_params;
-    EmulatedParams nfc_params;
-    Common::ParamPackage android_params;
-    OutputParams output_params;
+    ButtonParams m_buttonParams;
+    StickParams m_stickParams;
+    ControllerMotionParams m_motionParams;
+    TriggerParams m_triggerParams;
+    EmulatedParams m_batteryParams;
+    EmulatedParams m_colorParams;
+    EmulatedParams m_cameraParams;
+    EmulatedParams m_ringParams;
+    EmulatedParams m_nfcParams;
+    Common::ParamPackage m_androidParams;
+    OutputParams m_outputParams;
 
-    ButtonDevices button_devices;
-    StickDevices stick_devices;
-    ControllerMotionDevices motion_devices;
-    TriggerDevices trigger_devices;
-    EmulatedDevices battery_devices;
-    EmulatedDevices color_devices;
-    EmulatedDevices camera_devices;
-    EmulatedDevices ring_analog_devices;
-    EmulatedDevices nfc_devices;
-    OutputDevices output_devices;
+    ButtonDevices m_buttonDevices;
+    StickDevices m_stickDevices;
+    ControllerMotionDevices m_motionDevices;
+    TriggerDevices m_triggerDevices;
+    EmulatedDevices m_batteryDevices;
+    EmulatedDevices m_colorDevices;
+    EmulatedDevices m_cameraDevices;
+    EmulatedDevices m_ringAnalogDevices;
+    EmulatedDevices m_nfcDevices;
+    OutputDevices m_outputDevices;
 
     // Virtual gamepad devices
-    ButtonParams virtual_button_params;
-    StickParams virtual_stick_params;
-    ControllerMotionParams virtual_motion_params;
-    ButtonDevices virtual_button_devices;
-    StickDevices virtual_stick_devices;
-    ControllerMotionDevices virtual_motion_devices;
+    ButtonParams m_virtualButtonParams;
+    StickParams m_virtualStickParams;
+    ControllerMotionParams m_virtualMotionParams;
+    ButtonDevices m_virtualButtonDevices;
+    StickDevices m_virtualStickDevices;
+    ControllerMotionDevices m_virtualMotionDevices;
 
-    mutable std::mutex mutex;
-    mutable std::mutex callback_mutex;
-    std::vector<std::pair<ControllerEventCallback, void *>> callback_list;
+    mutable std::mutex m_mutex;
+    mutable std::mutex m_callbackMutex;
+    std::vector<std::pair<ControllerEventCallback, void *>> m_callbackList;
 
     // Stores the current status of all controller input
-    ControllerStatus controller;
+    ControllerStatus m_controller;
 };

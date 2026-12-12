@@ -114,7 +114,7 @@ class InputEngine
 {
 public:
     explicit InputEngine(std::string input_engine_) :
-        input_engine{std::move(input_engine_)}
+        m_inputEngine{std::move(input_engine_)}
     {
     }
 
@@ -293,12 +293,12 @@ private:
 
     bool IsInputIdentifierEqual(const InputIdentifier & input_identifier, const PadIdentifier & identifier, EngineInputType type, int index) const;
 
-    mutable std::mutex mutex;
-    mutable std::mutex mutex_callback;
-    bool configuring{false};
-    const std::string input_engine;
-    int last_callback_key = 0;
-    ControllerMap controller_list;
-    CallbackMap callback_list;
-    MappingCallback mapping_callback;
+    mutable std::mutex m_mutex;
+    mutable std::mutex m_mutexCallback;
+    bool m_configuring{false};
+    const std::string m_inputEngine;
+    int m_lastCallbackKey = 0;
+    ControllerMap m_controllerList;
+    CallbackMap m_callbackList;
+    MappingCallback m_mappingCallback;
 };

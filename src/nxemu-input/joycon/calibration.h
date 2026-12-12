@@ -21,16 +21,16 @@ public:
     /**
      * Sends a request to obtain the left stick calibration from memory
      * @param is_factory_calibration if true factory values will be returned
-     * @returns Joycon_JoyStickCalibration of the left joystick
+     * @returns Joycon_StickCalibration of the left joystick
      */
-    InputDriverResult GetLeftJoyStickCalibration(Joycon_JoyStickCalibration & calibration);
+    InputDriverResult GetLeftStickCalibration(Joycon_StickCalibration & calibration);
 
     /**
      * Sends a request to obtain the right stick calibration from memory
      * @param is_factory_calibration if true factory values will be returned
-     * @returns Joycon_JoyStickCalibration of the right joystick
+     * @returns Joycon_StickCalibration of the right joystick
      */
-    InputDriverResult GetRightJoyStickCalibration(Joycon_JoyStickCalibration & calibration);
+    InputDriverResult GetRightStickCalibration(Joycon_StickCalibration & calibration);
 
     /**
      * Sends a request to obtain the motion calibration from memory
@@ -55,7 +55,7 @@ private:
     u16 GetYAxisCalibrationValue(std::span<u8> block) const;
 
     /// Ensures that all joystick calibration values are set
-    void ValidateCalibration(Joycon_JoyStickCalibration & calibration);
+    void ValidateCalibration(Joycon_StickCalibration & calibration);
 
     /// Ensures that all motion calibration values are set
     void ValidateCalibration(Joycon_MotionCalibration & calibration);
@@ -66,7 +66,7 @@ private:
     /// Returns the default value if the value is either zero or 0xFFF
     s16 ValidateValue(s16 value, s16 default_value) const;
 
-    s16 ring_data_max = 0;
-    s16 ring_data_default = 0;
-    s16 ring_data_min = 0;
+    s16 m_ringDataMax = 0;
+    s16 m_ringDataDefault = 0;
+    s16 m_ringDataMin = 0;
 };

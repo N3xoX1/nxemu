@@ -170,20 +170,20 @@ public:
     // Sets the function to be triggered when input changes
     void SetCallback(InputCallback callback_)
     {
-        callback = std::move(callback_);
+        m_callback = std::move(callback_);
     }
 
     // Triggers the function set in the callback
     void TriggerOnChange(const CallbackStatus & status)
     {
-        if (callback.on_change)
+        if (m_callback.on_change)
         {
-            callback.on_change(status);
+            m_callback.on_change(status);
         }
     }
 
 private:
-    InputCallback callback;
+    InputCallback m_callback;
 };
 
 /// An abstract class template for an output device (rumble, LED pattern, polling mode).

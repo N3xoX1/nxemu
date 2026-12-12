@@ -9,23 +9,23 @@ MappingFactory::MappingFactory() = default;
 
 void MappingFactory::BeginMapping(PollingInputType type)
 {
-    is_enabled = true;
-    input_type = type;
-    input_queue.Clear();
-    first_axis = -1;
-    second_axis = -1;
+    m_isEnabled = true;
+    m_inputType = type;
+    m_inputQueue.Clear();
+    m_firstAxis = -1;
+    m_secondAxis = -1;
 }
 
 Common::ParamPackage MappingFactory::GetNextInput()
 {
     Common::ParamPackage input;
-    input_queue.Pop(input);
+    m_inputQueue.Pop(input);
     return input;
 }
 
 void MappingFactory::RegisterInput(const MappingData & data)
 {
-    if (!is_enabled)
+    if (!m_isEnabled)
     {
         return;
     }
@@ -34,7 +34,7 @@ void MappingFactory::RegisterInput(const MappingData & data)
         return;
     }
 
-    switch (input_type)
+    switch (m_inputType)
     {
     case PollingInputType::Button:
         RegisterButton(data);
@@ -52,9 +52,9 @@ void MappingFactory::RegisterInput(const MappingData & data)
 
 void MappingFactory::StopMapping()
 {
-    is_enabled = false;
-    input_type = PollingInputType::None;
-    input_queue.Clear();
+    m_isEnabled = false;
+    m_inputType = PollingInputType::None;
+    m_inputQueue.Clear();
 }
 
 void MappingFactory::RegisterButton(const MappingData & data)
@@ -98,7 +98,7 @@ void MappingFactory::RegisterButton(const MappingData & data)
     default:
         return;
     }
-    input_queue.Push(new_input);
+    m_inputQueue.Push(new_input);
 }
 
 void MappingFactory::RegisterStick(const MappingData & data)
@@ -120,7 +120,7 @@ void MappingFactory::RegisterStick(const MappingData & data)
         new_input.Set("threshold", 0.5f);
         new_input.Set("range", 1.0f);
         new_input.Set("deadzone", 0.0f);
-        input_queue.Push(new_input);
+        m_inputQueue.Push(new_input);
         return;
     }
 
@@ -131,16 +131,16 @@ void MappingFactory::RegisterStick(const MappingData & data)
         RegisterButton(data);
         return;
     case EngineInputType::Analog:
-        if (first_axis == data.index)
+        if (m_firstAxis == data.index)
         {
             return;
         }
-        if (first_axis == -1)
+        if (m_firstAxis == -1)
         {
-            first_axis = data.index;
+            m_firstAxis = data.index;
             return;
         }
-        new_input.Set("axis_x", first_axis);
+        new_input.Set("axis_x", m_firstAxis);
         new_input.Set("axis_y", data.index);
         new_input.Set("threshold", 0.5f);
         new_input.Set("range", 0.95f);
@@ -149,7 +149,7 @@ void MappingFactory::RegisterStick(const MappingData & data)
     default:
         return;
     }
-    input_queue.Push(new_input);
+    m_inputQueue.Push(new_input);
 }
 
 void MappingFactory::RegisterMotion(const MappingData & data)
@@ -169,7 +169,7 @@ void MappingFactory::RegisterMotion(const MappingData & data)
         new_input.Set("motion", 0);
         new_input.Set("pad", 1);
         new_input.Set("threshold", 0.001f);
-        input_queue.Push(new_input);
+        m_inputQueue.Push(new_input);
         return;
     }
 
@@ -180,26 +180,26 @@ void MappingFactory::RegisterMotion(const MappingData & data)
         RegisterButton(data);
         return;
     case EngineInputType::Analog:
-        if (first_axis == data.index)
+        if (m_firstAxis == data.index)
         {
             return;
         }
-        if (second_axis == data.index)
+        if (m_secondAxis == data.index)
         {
             return;
         }
-        if (first_axis == -1)
+        if (m_firstAxis == -1)
         {
-            first_axis = data.index;
+            m_firstAxis = data.index;
             return;
         }
-        if (second_axis == -1)
+        if (m_secondAxis == -1)
         {
-            second_axis = data.index;
+            m_secondAxis = data.index;
             return;
         }
-        new_input.Set("axis_x", first_axis);
-        new_input.Set("axis_y", second_axis);
+        new_input.Set("axis_x", m_firstAxis);
+        new_input.Set("axis_y", m_secondAxis);
         new_input.Set("axis_z", data.index);
         new_input.Set("range", 1.0f);
         new_input.Set("deadzone", 0.20f);
@@ -210,7 +210,7 @@ void MappingFactory::RegisterMotion(const MappingData & data)
     default:
         return;
     }
-    input_queue.Push(new_input);
+    m_inputQueue.Push(new_input);
 }
 
 bool MappingFactory::IsDriverValid(const MappingData & data) const
