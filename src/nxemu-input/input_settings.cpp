@@ -1,9 +1,13 @@
 #include "input_settings.h"
 #include "input_settings_identifiers.h"
+#include <array>
 #include <common/json_util.h>
+#include <iterator>
 #include <nxemu-core/settings/module_setting_table.h>
 #include <nxemu-module-spec/base.h>
+#include <string>
 #include <string_view>
+#include <utility>
 
 extern IModuleSettings * g_settings;
 
@@ -59,16 +63,17 @@ ControllerType ControllerTypeFromString(std::string_view str)
 class InputSetting
 {
 public:
-    InputSetting(const char * id, const char * path, bool * val, bool defaultValue);
-    InputSetting(const char * id, const char * path, int32_t * val, int32_t defaultValue);
-    InputSetting(const char * id, const char * path, uint32_t * val, uint32_t defaultValue);
-    InputSetting(const char * id, const char * path, std::string * val, const char * defaultValue);
-    InputSetting(const char * id, const char * path, ControllerType * val, ControllerType defaultValue);
-    InputSetting(const char * id, const char * path, bool * val, const char * fallbackId);
+    InputSetting() = default;
+    InputSetting(const char * id, std::string path, bool * val, bool defaultValue);
+    InputSetting(const char * id, std::string path, int32_t * val, int32_t defaultValue);
+    InputSetting(const char * id, std::string path, uint32_t * val, uint32_t defaultValue);
+    InputSetting(const char * id, std::string path, std::string * val, const char * defaultValue);
+    InputSetting(const char * id, std::string path, ControllerType * val, ControllerType defaultValue);
+    InputSetting(const char * id, std::string path, bool * val, const char * fallbackId);
 
-    const char * identifier;
-    const char * json_path;
-    SettingType settingType;
+    const char * identifier{nullptr};
+    std::string json_path;
+    SettingType settingType{SettingType::Boolean};
     bool debugSetting{false};
     const char * fallback{nullptr};
     bool gameValue{false};
@@ -79,7 +84,7 @@ public:
         uint32_t uintValue;
         const char * stringValue;
         ControllerType controllerType;
-    } defaults;
+    } defaults{};
     union
     {
         bool * boolValue;
@@ -87,385 +92,112 @@ public:
         uint32_t * uintValue;
         std::string * stringValue;
         ControllerType * controllerType;
-    } value;
+    } value{};
 };
 
-InputSetting settings[] = {
-    {nullptr, "controller\\player_0\\Button\\A", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::A], "engine:keyboard,code:67,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\B", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::B], "engine:keyboard,code:88,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\X", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::X], "engine:keyboard,code:86,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\Y", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::Y], "engine:keyboard,code:90,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\LStick", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::LStick], "engine:keyboard,code:70,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\RStick", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::RStick], "engine:keyboard,code:71,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\L", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::L], "engine:keyboard,code:81,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\R", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::R], "engine:keyboard,code:69,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\ZL", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::ZL], "engine:keyboard,code:82,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\ZR", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::ZR], "engine:keyboard,code:84,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\Plus", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::Plus], "engine:keyboard,code:77,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\Minus", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::Minus], "engine:keyboard,code:78,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\DLeft", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::DLeft], "engine:keyboard,code:37,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\DUp", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::DUp], "engine:keyboard,code:38,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\DRight", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::DRight], "engine:keyboard,code:39,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\DDown", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::DDown], "engine:keyboard,code:40,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\SLLeft", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::SLLeft], "engine:keyboard,code:81,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\SRLeft", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::SRLeft], "engine:keyboard,code:69,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\Home", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::Home], "engine:keyboard,code:0,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\Screenshot", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::Screenshot], "engine:keyboard,code:0,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\SLRight", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::SLRight], "engine:keyboard,code:81,toggle:0"},
-    {nullptr, "controller\\player_0\\Button\\SRRight", &inputSettings.players[0].buttons[(size_t)NativeButtonValues::SRRight], "engine:keyboard,code:69,toggle:0"},
-    {nullptr, "controller\\player_0\\Analog\\LStick", &inputSettings.players[0].analogs[(size_t)NativeAnalogValues::LStick], "engine:analog_from_button,up:engine$0keyboard$1code$087$1toggle$00,left:engine$0keyboard$1code$065$1toggle$00,modifier:engine$0keyboard$1code$016$1toggle$00,down:engine$0keyboard$1code$083$1toggle$00,right:engine$0keyboard$1code$068$1toggle$00"},
-    {nullptr, "controller\\player_0\\Analog\\RStick", &inputSettings.players[0].analogs[(size_t)NativeAnalogValues::RStick], "engine:analog_from_button,up:engine$0keyboard$1code$073$1toggle$00,left:engine$0keyboard$1code$074$1toggle$00,modifier:engine$0keyboard$1code$00$1toggle$00,down:engine$0keyboard$1code$075$1toggle$00,right:engine$0keyboard$1code$076$1toggle$00"},
-    {nullptr, "controller\\player_0\\Motion\\Left", &inputSettings.players[0].motions[(size_t)NativeMotionValues::MotionLeft], "engine:keyboard,code:55,toggle:0"},
-    {nullptr, "controller\\player_0\\Motion\\Right", &inputSettings.players[0].motions[(size_t)NativeMotionValues::MotionRight], "engine:keyboard,code:56,toggle:0"},
-    {NXInputSetting::Player0VibrationEnabled, "controller\\player_0\\Vibration\\Enabled", &inputSettings.players[0].vibration_enabled, true},
-    {NXInputSetting::Player0VibrationStrength, "controller\\player_0\\Vibration\\Strength", &inputSettings.players[0].vibration_strength, 100},
-    {nullptr, "controller\\player_0\\ProfileName", &inputSettings.players[0].profile_name, ""},
-    {nullptr, "controller\\player_0\\Vibration\\UseSystem", &inputSettings.players[0].use_system_vibrator, false},
-    {nullptr, "controller\\player_0\\Connected", &inputSettings.players[0].connected, true},
-    {nullptr, "controller\\player_0\\ControllerType", &inputSettings.players[0].controller_type, ControllerType::ProController},
-    {nullptr, "controller\\player_0\\BodyColor\\Left", &inputSettings.players[0].body_color_left, 0u},
-    {nullptr, "controller\\player_0\\BodyColor\\Right", &inputSettings.players[0].body_color_right, 0u},
-    {nullptr, "controller\\player_0\\ButtonColor\\Left", &inputSettings.players[0].button_color_left, 0u},
-    {nullptr, "controller\\player_0\\ButtonColor\\Right", &inputSettings.players[0].button_color_right, 0u},
+constexpr const char * VibrationEnabledIds[] = {
+    NXInputSetting::Player0VibrationEnabled,
+    NXInputSetting::Player1VibrationEnabled,
+    NXInputSetting::Player2VibrationEnabled,
+    NXInputSetting::Player3VibrationEnabled,
+    NXInputSetting::Player4VibrationEnabled,
+    NXInputSetting::Player5VibrationEnabled,
+    NXInputSetting::Player6VibrationEnabled,
+    NXInputSetting::Player7VibrationEnabled,
+};
 
-    {nullptr, "controller\\player_1\\Button\\A", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::A], ""},
-    {nullptr, "controller\\player_1\\Button\\B", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::B], ""},
-    {nullptr, "controller\\player_1\\Button\\X", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::X], ""},
-    {nullptr, "controller\\player_1\\Button\\Y", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::Y], ""},
-    {nullptr, "controller\\player_1\\Button\\LStick", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::LStick], ""},
-    {nullptr, "controller\\player_1\\Button\\RStick", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::RStick], ""},
-    {nullptr, "controller\\player_1\\Button\\L", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::L], ""},
-    {nullptr, "controller\\player_1\\Button\\R", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::R], ""},
-    {nullptr, "controller\\player_1\\Button\\ZL", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::ZL], ""},
-    {nullptr, "controller\\player_1\\Button\\ZR", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::ZR], ""},
-    {nullptr, "controller\\player_1\\Button\\Plus", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::Plus], ""},
-    {nullptr, "controller\\player_1\\Button\\Minus", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::Minus], ""},
-    {nullptr, "controller\\player_1\\Button\\DLeft", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::DLeft], ""},
-    {nullptr, "controller\\player_1\\Button\\DUp", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::DUp], ""},
-    {nullptr, "controller\\player_1\\Button\\DRight", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::DRight], ""},
-    {nullptr, "controller\\player_1\\Button\\DDown", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::DDown], ""},
-    {nullptr, "controller\\player_1\\Button\\SLLeft", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::SLLeft], ""},
-    {nullptr, "controller\\player_1\\Button\\SRLeft", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::SRLeft], ""},
-    {nullptr, "controller\\player_1\\Button\\Home", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::Home], ""},
-    {nullptr, "controller\\player_1\\Button\\Screenshot", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::Screenshot], ""},
-    {nullptr, "controller\\player_1\\Button\\SLRight", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::SLRight], ""},
-    {nullptr, "controller\\player_1\\Button\\SRRight", &inputSettings.players[1].buttons[(size_t)NativeButtonValues::SRRight], ""},
-    {nullptr, "controller\\player_1\\Analog\\LStick", &inputSettings.players[1].analogs[(size_t)NativeAnalogValues::LStick], ""},
-    {nullptr, "controller\\player_1\\Analog\\RStick", &inputSettings.players[1].analogs[(size_t)NativeAnalogValues::RStick], ""},
-    {nullptr, "controller\\player_1\\Motion\\Left", &inputSettings.players[1].motions[(size_t)NativeMotionValues::MotionLeft], ""},
-    {nullptr, "controller\\player_1\\Motion\\Right", &inputSettings.players[1].motions[(size_t)NativeMotionValues::MotionRight], ""},
-    {NXInputSetting::Player1VibrationEnabled, "controller\\player_1\\Vibration\\Enabled", &inputSettings.players[1].vibration_enabled, true},
-    {NXInputSetting::Player1VibrationStrength, "controller\\player_1\\Vibration\\Strength", &inputSettings.players[1].vibration_strength, 100},
-    {nullptr, "controller\\player_1\\ProfileName", &inputSettings.players[1].profile_name, ""},
-    {nullptr, "controller\\player_1\\Vibration\\UseSystem", &inputSettings.players[1].use_system_vibrator, false},
-    {nullptr, "controller\\player_1\\Connected", &inputSettings.players[1].connected, false},
-    {nullptr, "controller\\player_1\\ControllerType", &inputSettings.players[1].controller_type, ControllerType::ProController},
-    {nullptr, "controller\\player_1\\BodyColor\\Left", &inputSettings.players[1].body_color_left, 0u},
-    {nullptr, "controller\\player_1\\BodyColor\\Right", &inputSettings.players[1].body_color_right, 0u},
-    {nullptr, "controller\\player_1\\ButtonColor\\Left", &inputSettings.players[1].button_color_left, 0u},
-    {nullptr, "controller\\player_1\\ButtonColor\\Right", &inputSettings.players[1].button_color_right, 0u},
+constexpr const char * VibrationStrengthIds[] = {
+    NXInputSetting::Player0VibrationStrength,
+    NXInputSetting::Player1VibrationStrength,
+    NXInputSetting::Player2VibrationStrength,
+    NXInputSetting::Player3VibrationStrength,
+    NXInputSetting::Player4VibrationStrength,
+    NXInputSetting::Player5VibrationStrength,
+    NXInputSetting::Player6VibrationStrength,
+    NXInputSetting::Player7VibrationStrength,
+};
 
-    {nullptr, "controller\\player_2\\Button\\A", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::A], ""},
-    {nullptr, "controller\\player_2\\Button\\B", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::B], ""},
-    {nullptr, "controller\\player_2\\Button\\X", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::X], ""},
-    {nullptr, "controller\\player_2\\Button\\Y", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::Y], ""},
-    {nullptr, "controller\\player_2\\Button\\LStick", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::LStick], ""},
-    {nullptr, "controller\\player_2\\Button\\RStick", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::RStick], ""},
-    {nullptr, "controller\\player_2\\Button\\L", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::L], ""},
-    {nullptr, "controller\\player_2\\Button\\R", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::R], ""},
-    {nullptr, "controller\\player_2\\Button\\ZL", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::ZL], ""},
-    {nullptr, "controller\\player_2\\Button\\ZR", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::ZR], ""},
-    {nullptr, "controller\\player_2\\Button\\Plus", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::Plus], ""},
-    {nullptr, "controller\\player_2\\Button\\Minus", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::Minus], ""},
-    {nullptr, "controller\\player_2\\Button\\DLeft", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::DLeft], ""},
-    {nullptr, "controller\\player_2\\Button\\DUp", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::DUp], ""},
-    {nullptr, "controller\\player_2\\Button\\DRight", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::DRight], ""},
-    {nullptr, "controller\\player_2\\Button\\DDown", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::DDown], ""},
-    {nullptr, "controller\\player_2\\Button\\SLLeft", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::SLLeft], ""},
-    {nullptr, "controller\\player_2\\Button\\SRLeft", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::SRLeft], ""},
-    {nullptr, "controller\\player_2\\Button\\Home", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::Home], ""},
-    {nullptr, "controller\\player_2\\Button\\Screenshot", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::Screenshot], ""},
-    {nullptr, "controller\\player_2\\Button\\SLRight", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::SLRight], ""},
-    {nullptr, "controller\\player_2\\Button\\SRRight", &inputSettings.players[2].buttons[(size_t)NativeButtonValues::SRRight], ""},
-    {nullptr, "controller\\player_2\\Analog\\LStick", &inputSettings.players[2].analogs[(size_t)NativeAnalogValues::LStick], ""},
-    {nullptr, "controller\\player_2\\Analog\\RStick", &inputSettings.players[2].analogs[(size_t)NativeAnalogValues::RStick], ""},
-    {nullptr, "controller\\player_2\\Motion\\Left", &inputSettings.players[2].motions[(size_t)NativeMotionValues::MotionLeft], ""},
-    {nullptr, "controller\\player_2\\Motion\\Right", &inputSettings.players[2].motions[(size_t)NativeMotionValues::MotionRight], ""},
-    {NXInputSetting::Player2VibrationEnabled, "controller\\player_2\\Vibration\\Enabled", &inputSettings.players[2].vibration_enabled, true},
-    {NXInputSetting::Player2VibrationStrength, "controller\\player_2\\Vibration\\Strength", &inputSettings.players[2].vibration_strength, 100},
-    {nullptr, "controller\\player_2\\ProfileName", &inputSettings.players[2].profile_name, ""},
-    {nullptr, "controller\\player_2\\Vibration\\UseSystem", &inputSettings.players[2].use_system_vibrator, false},
-    {nullptr, "controller\\player_2\\Connected", &inputSettings.players[2].connected, false},
-    {nullptr, "controller\\player_2\\ControllerType", &inputSettings.players[2].controller_type, ControllerType::ProController},
-    {nullptr, "controller\\player_2\\BodyColor\\Left", &inputSettings.players[2].body_color_left, 0u},
-    {nullptr, "controller\\player_2\\BodyColor\\Right", &inputSettings.players[2].body_color_right, 0u},
-    {nullptr, "controller\\player_2\\ButtonColor\\Left", &inputSettings.players[2].button_color_left, 0u},
-    {nullptr, "controller\\player_2\\ButtonColor\\Right", &inputSettings.players[2].button_color_right, 0u},
+constexpr size_t PlayerSettingCount = 36;
 
-    {nullptr, "controller\\player_3\\Button\\A", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::A], ""},
-    {nullptr, "controller\\player_3\\Button\\B", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::B], ""},
-    {nullptr, "controller\\player_3\\Button\\X", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::X], ""},
-    {nullptr, "controller\\player_3\\Button\\Y", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::Y], ""},
-    {nullptr, "controller\\player_3\\Button\\LStick", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::LStick], ""},
-    {nullptr, "controller\\player_3\\Button\\RStick", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::RStick], ""},
-    {nullptr, "controller\\player_3\\Button\\L", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::L], ""},
-    {nullptr, "controller\\player_3\\Button\\R", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::R], ""},
-    {nullptr, "controller\\player_3\\Button\\ZL", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::ZL], ""},
-    {nullptr, "controller\\player_3\\Button\\ZR", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::ZR], ""},
-    {nullptr, "controller\\player_3\\Button\\Plus", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::Plus], ""},
-    {nullptr, "controller\\player_3\\Button\\Minus", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::Minus], ""},
-    {nullptr, "controller\\player_3\\Button\\DLeft", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::DLeft], ""},
-    {nullptr, "controller\\player_3\\Button\\DUp", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::DUp], ""},
-    {nullptr, "controller\\player_3\\Button\\DRight", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::DRight], ""},
-    {nullptr, "controller\\player_3\\Button\\DDown", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::DDown], ""},
-    {nullptr, "controller\\player_3\\Button\\SLLeft", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::SLLeft], ""},
-    {nullptr, "controller\\player_3\\Button\\SRLeft", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::SRLeft], ""},
-    {nullptr, "controller\\player_3\\Button\\Home", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::Home], ""},
-    {nullptr, "controller\\player_3\\Button\\Screenshot", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::Screenshot], ""},
-    {nullptr, "controller\\player_3\\Button\\SLRight", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::SLRight], ""},
-    {nullptr, "controller\\player_3\\Button\\SRRight", &inputSettings.players[3].buttons[(size_t)NativeButtonValues::SRRight], ""},
-    {nullptr, "controller\\player_3\\Analog\\LStick", &inputSettings.players[3].analogs[(size_t)NativeAnalogValues::LStick], ""},
-    {nullptr, "controller\\player_3\\Analog\\RStick", &inputSettings.players[3].analogs[(size_t)NativeAnalogValues::RStick], ""},
-    {nullptr, "controller\\player_3\\Motion\\Left", &inputSettings.players[3].motions[(size_t)NativeMotionValues::MotionLeft], ""},
-    {nullptr, "controller\\player_3\\Motion\\Right", &inputSettings.players[3].motions[(size_t)NativeMotionValues::MotionRight], ""},
-    {NXInputSetting::Player3VibrationEnabled, "controller\\player_3\\Vibration\\Enabled", &inputSettings.players[3].vibration_enabled, true},
-    {NXInputSetting::Player3VibrationStrength, "controller\\player_3\\Vibration\\Strength", &inputSettings.players[3].vibration_strength, 100},
-    {nullptr, "controller\\player_3\\ProfileName", &inputSettings.players[3].profile_name, ""},
-    {nullptr, "controller\\player_3\\Vibration\\UseSystem", &inputSettings.players[3].use_system_vibrator, false},
-    {nullptr, "controller\\player_3\\Connected", &inputSettings.players[3].connected, false},
-    {nullptr, "controller\\player_3\\ControllerType", &inputSettings.players[3].controller_type, ControllerType::ProController},
-    {nullptr, "controller\\player_3\\BodyColor\\Left", &inputSettings.players[3].body_color_left, 0u},
-    {nullptr, "controller\\player_3\\BodyColor\\Right", &inputSettings.players[3].body_color_right, 0u},
-    {nullptr, "controller\\player_3\\ButtonColor\\Left", &inputSettings.players[3].button_color_left, 0u},
-    {nullptr, "controller\\player_3\\ButtonColor\\Right", &inputSettings.players[3].button_color_right, 0u},
+std::array<InputSetting, PlayerSettingCount> PlayerSettings(size_t index)
+{
+    const std::string path = "controller\\player_" + std::to_string(index) + "\\";
+    const bool firstPlayer = index == 0;
+    const char * vibrationEnabledId = index < std::size(VibrationEnabledIds) ? VibrationEnabledIds[index] : nullptr;
+    const char * vibrationStrengthId = index < std::size(VibrationStrengthIds) ? VibrationStrengthIds[index] : nullptr;
+    InputPlayer & player = inputSettings.players[index];
 
-    {nullptr, "controller\\player_4\\Button\\A", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::A], ""},
-    {nullptr, "controller\\player_4\\Button\\B", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::B], ""},
-    {nullptr, "controller\\player_4\\Button\\X", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::X], ""},
-    {nullptr, "controller\\player_4\\Button\\Y", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::Y], ""},
-    {nullptr, "controller\\player_4\\Button\\LStick", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::LStick], ""},
-    {nullptr, "controller\\player_4\\Button\\RStick", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::RStick], ""},
-    {nullptr, "controller\\player_4\\Button\\L", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::L], ""},
-    {nullptr, "controller\\player_4\\Button\\R", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::R], ""},
-    {nullptr, "controller\\player_4\\Button\\ZL", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::ZL], ""},
-    {nullptr, "controller\\player_4\\Button\\ZR", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::ZR], ""},
-    {nullptr, "controller\\player_4\\Button\\Plus", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::Plus], ""},
-    {nullptr, "controller\\player_4\\Button\\Minus", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::Minus], ""},
-    {nullptr, "controller\\player_4\\Button\\DLeft", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::DLeft], ""},
-    {nullptr, "controller\\player_4\\Button\\DUp", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::DUp], ""},
-    {nullptr, "controller\\player_4\\Button\\DRight", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::DRight], ""},
-    {nullptr, "controller\\player_4\\Button\\DDown", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::DDown], ""},
-    {nullptr, "controller\\player_4\\Button\\SLLeft", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::SLLeft], ""},
-    {nullptr, "controller\\player_4\\Button\\SRLeft", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::SRLeft], ""},
-    {nullptr, "controller\\player_4\\Button\\Home", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::Home], ""},
-    {nullptr, "controller\\player_4\\Button\\Screenshot", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::Screenshot], ""},
-    {nullptr, "controller\\player_4\\Button\\SLRight", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::SLRight], ""},
-    {nullptr, "controller\\player_4\\Button\\SRRight", &inputSettings.players[4].buttons[(size_t)NativeButtonValues::SRRight], ""},
-    {nullptr, "controller\\player_4\\Analog\\LStick", &inputSettings.players[4].analogs[(size_t)NativeAnalogValues::LStick], ""},
-    {nullptr, "controller\\player_4\\Analog\\RStick", &inputSettings.players[4].analogs[(size_t)NativeAnalogValues::RStick], ""},
-    {nullptr, "controller\\player_4\\Motion\\Left", &inputSettings.players[4].motions[(size_t)NativeMotionValues::MotionLeft], ""},
-    {nullptr, "controller\\player_4\\Motion\\Right", &inputSettings.players[4].motions[(size_t)NativeMotionValues::MotionRight], ""},
-    {NXInputSetting::Player4VibrationEnabled, "controller\\player_4\\Vibration\\Enabled", &inputSettings.players[4].vibration_enabled, true},
-    {NXInputSetting::Player4VibrationStrength, "controller\\player_4\\Vibration\\Strength", &inputSettings.players[4].vibration_strength, 100},
-    {nullptr, "controller\\player_4\\ProfileName", &inputSettings.players[4].profile_name, ""},
-    {nullptr, "controller\\player_4\\Vibration\\UseSystem", &inputSettings.players[4].use_system_vibrator, false},
-    {nullptr, "controller\\player_4\\Connected", &inputSettings.players[4].connected, false},
-    {nullptr, "controller\\player_4\\ControllerType", &inputSettings.players[4].controller_type, ControllerType::ProController},
-    {nullptr, "controller\\player_4\\BodyColor\\Left", &inputSettings.players[4].body_color_left, 0u},
-    {nullptr, "controller\\player_4\\BodyColor\\Right", &inputSettings.players[4].body_color_right, 0u},
-    {nullptr, "controller\\player_4\\ButtonColor\\Left", &inputSettings.players[4].button_color_left, 0u},
-    {nullptr, "controller\\player_4\\ButtonColor\\Right", &inputSettings.players[4].button_color_right, 0u},
+    return std::to_array<InputSetting>({
+        {nullptr, path + "Button\\A", &player.buttons[(size_t)NativeButtonValues::A], firstPlayer ? "engine:keyboard,code:67,toggle:0" : ""},
+        {nullptr, path + "Button\\B", &player.buttons[(size_t)NativeButtonValues::B], firstPlayer ? "engine:keyboard,code:88,toggle:0" : ""},
+        {nullptr, path + "Button\\X", &player.buttons[(size_t)NativeButtonValues::X], firstPlayer ? "engine:keyboard,code:86,toggle:0" : ""},
+        {nullptr, path + "Button\\Y", &player.buttons[(size_t)NativeButtonValues::Y], firstPlayer ? "engine:keyboard,code:90,toggle:0" : ""},
+        {nullptr, path + "Button\\LStick", &player.buttons[(size_t)NativeButtonValues::LStick], firstPlayer ? "engine:keyboard,code:70,toggle:0" : ""},
+        {nullptr, path + "Button\\RStick", &player.buttons[(size_t)NativeButtonValues::RStick], firstPlayer ? "engine:keyboard,code:71,toggle:0" : ""},
+        {nullptr, path + "Button\\L", &player.buttons[(size_t)NativeButtonValues::L], firstPlayer ? "engine:keyboard,code:81,toggle:0" : ""},
+        {nullptr, path + "Button\\R", &player.buttons[(size_t)NativeButtonValues::R], firstPlayer ? "engine:keyboard,code:69,toggle:0" : ""},
+        {nullptr, path + "Button\\ZL", &player.buttons[(size_t)NativeButtonValues::ZL], firstPlayer ? "engine:keyboard,code:82,toggle:0" : ""},
+        {nullptr, path + "Button\\ZR", &player.buttons[(size_t)NativeButtonValues::ZR], firstPlayer ? "engine:keyboard,code:84,toggle:0" : ""},
+        {nullptr, path + "Button\\Plus", &player.buttons[(size_t)NativeButtonValues::Plus], firstPlayer ? "engine:keyboard,code:77,toggle:0" : ""},
+        {nullptr, path + "Button\\Minus", &player.buttons[(size_t)NativeButtonValues::Minus], firstPlayer ? "engine:keyboard,code:78,toggle:0" : ""},
+        {nullptr, path + "Button\\DLeft", &player.buttons[(size_t)NativeButtonValues::DLeft], firstPlayer ? "engine:keyboard,code:37,toggle:0" : ""},
+        {nullptr, path + "Button\\DUp", &player.buttons[(size_t)NativeButtonValues::DUp], firstPlayer ? "engine:keyboard,code:38,toggle:0" : ""},
+        {nullptr, path + "Button\\DRight", &player.buttons[(size_t)NativeButtonValues::DRight], firstPlayer ? "engine:keyboard,code:39,toggle:0" : ""},
+        {nullptr, path + "Button\\DDown", &player.buttons[(size_t)NativeButtonValues::DDown], firstPlayer ? "engine:keyboard,code:40,toggle:0" : ""},
+        {nullptr, path + "Button\\SLLeft", &player.buttons[(size_t)NativeButtonValues::SLLeft], firstPlayer ? "engine:keyboard,code:81,toggle:0" : ""},
+        {nullptr, path + "Button\\SRLeft", &player.buttons[(size_t)NativeButtonValues::SRLeft], firstPlayer ? "engine:keyboard,code:69,toggle:0" : ""},
+        {nullptr, path + "Button\\Home", &player.buttons[(size_t)NativeButtonValues::Home], firstPlayer ? "engine:keyboard,code:0,toggle:0" : ""},
+        {nullptr, path + "Button\\Screenshot", &player.buttons[(size_t)NativeButtonValues::Screenshot], firstPlayer ? "engine:keyboard,code:0,toggle:0" : ""},
+        {nullptr, path + "Button\\SLRight", &player.buttons[(size_t)NativeButtonValues::SLRight], firstPlayer ? "engine:keyboard,code:81,toggle:0" : ""},
+        {nullptr, path + "Button\\SRRight", &player.buttons[(size_t)NativeButtonValues::SRRight], firstPlayer ? "engine:keyboard,code:69,toggle:0" : ""},
+        {nullptr, path + "Analog\\LStick", &player.analogs[(size_t)NativeAnalogValues::LStick], firstPlayer ? "engine:analog_from_button,up:engine$0keyboard$1code$087$1toggle$00,left:engine$0keyboard$1code$065$1toggle$00,modifier:engine$0keyboard$1code$016$1toggle$00,down:engine$0keyboard$1code$083$1toggle$00,right:engine$0keyboard$1code$068$1toggle$00" : ""},
+        {nullptr, path + "Analog\\RStick", &player.analogs[(size_t)NativeAnalogValues::RStick], firstPlayer ? "engine:analog_from_button,up:engine$0keyboard$1code$073$1toggle$00,left:engine$0keyboard$1code$074$1toggle$00,modifier:engine$0keyboard$1code$00$1toggle$00,down:engine$0keyboard$1code$075$1toggle$00,right:engine$0keyboard$1code$076$1toggle$00" : ""},
+        {nullptr, path + "Motion\\Left", &player.motions[(size_t)NativeMotionValues::MotionLeft], firstPlayer ? "engine:keyboard,code:55,toggle:0" : ""},
+        {nullptr, path + "Motion\\Right", &player.motions[(size_t)NativeMotionValues::MotionRight], firstPlayer ? "engine:keyboard,code:56,toggle:0" : ""},
+        {vibrationEnabledId, path + "Vibration\\Enabled", &player.vibration_enabled, true},
+        {vibrationStrengthId, path + "Vibration\\Strength", &player.vibration_strength, 100},
+        {nullptr, path + "ProfileName", &player.profile_name, ""},
+        {nullptr, path + "Vibration\\UseSystem", &player.use_system_vibrator, false},
+        {nullptr, path + "Connected", &player.connected, firstPlayer},
+        {nullptr, path + "ControllerType", &player.controller_type, ControllerType::ProController},
+        {nullptr, path + "BodyColor\\Left", &player.body_color_left, 0u},
+        {nullptr, path + "BodyColor\\Right", &player.body_color_right, 0u},
+        {nullptr, path + "ButtonColor\\Left", &player.button_color_left, 0u},
+        {nullptr, path + "ButtonColor\\Right", &player.button_color_right, 0u},
+    });
+}
 
-    {nullptr, "controller\\player_5\\Button\\A", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::A], ""},
-    {nullptr, "controller\\player_5\\Button\\B", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::B], ""},
-    {nullptr, "controller\\player_5\\Button\\X", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::X], ""},
-    {nullptr, "controller\\player_5\\Button\\Y", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::Y], ""},
-    {nullptr, "controller\\player_5\\Button\\LStick", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::LStick], ""},
-    {nullptr, "controller\\player_5\\Button\\RStick", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::RStick], ""},
-    {nullptr, "controller\\player_5\\Button\\L", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::L], ""},
-    {nullptr, "controller\\player_5\\Button\\R", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::R], ""},
-    {nullptr, "controller\\player_5\\Button\\ZL", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::ZL], ""},
-    {nullptr, "controller\\player_5\\Button\\ZR", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::ZR], ""},
-    {nullptr, "controller\\player_5\\Button\\Plus", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::Plus], ""},
-    {nullptr, "controller\\player_5\\Button\\Minus", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::Minus], ""},
-    {nullptr, "controller\\player_5\\Button\\DLeft", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::DLeft], ""},
-    {nullptr, "controller\\player_5\\Button\\DUp", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::DUp], ""},
-    {nullptr, "controller\\player_5\\Button\\DRight", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::DRight], ""},
-    {nullptr, "controller\\player_5\\Button\\DDown", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::DDown], ""},
-    {nullptr, "controller\\player_5\\Button\\SLLeft", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::SLLeft], ""},
-    {nullptr, "controller\\player_5\\Button\\SRLeft", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::SRLeft], ""},
-    {nullptr, "controller\\player_5\\Button\\Home", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::Home], ""},
-    {nullptr, "controller\\player_5\\Button\\Screenshot", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::Screenshot], ""},
-    {nullptr, "controller\\player_5\\Button\\SLRight", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::SLRight], ""},
-    {nullptr, "controller\\player_5\\Button\\SRRight", &inputSettings.players[5].buttons[(size_t)NativeButtonValues::SRRight], ""},
-    {nullptr, "controller\\player_5\\Analog\\LStick", &inputSettings.players[5].analogs[(size_t)NativeAnalogValues::LStick], ""},
-    {nullptr, "controller\\player_5\\Analog\\RStick", &inputSettings.players[5].analogs[(size_t)NativeAnalogValues::RStick], ""},
-    {nullptr, "controller\\player_5\\Motion\\Left", &inputSettings.players[5].motions[(size_t)NativeMotionValues::MotionLeft], ""},
-    {nullptr, "controller\\player_5\\Motion\\Right", &inputSettings.players[5].motions[(size_t)NativeMotionValues::MotionRight], ""},
-    {NXInputSetting::Player5VibrationEnabled, "controller\\player_5\\Vibration\\Enabled", &inputSettings.players[5].vibration_enabled, true},
-    {NXInputSetting::Player5VibrationStrength, "controller\\player_5\\Vibration\\Strength", &inputSettings.players[5].vibration_strength, 100},
-    {nullptr, "controller\\player_5\\ProfileName", &inputSettings.players[5].profile_name, ""},
-    {nullptr, "controller\\player_5\\Vibration\\UseSystem", &inputSettings.players[5].use_system_vibrator, false},
-    {nullptr, "controller\\player_5\\Connected", &inputSettings.players[5].connected, false},
-    {nullptr, "controller\\player_5\\ControllerType", &inputSettings.players[5].controller_type, ControllerType::ProController},
-    {nullptr, "controller\\player_5\\BodyColor\\Left", &inputSettings.players[5].body_color_left, 0u},
-    {nullptr, "controller\\player_5\\BodyColor\\Right", &inputSettings.players[5].body_color_right, 0u},
-    {nullptr, "controller\\player_5\\ButtonColor\\Left", &inputSettings.players[5].button_color_left, 0u},
-    {nullptr, "controller\\player_5\\ButtonColor\\Right", &inputSettings.players[5].button_color_right, 0u},
-
-    {nullptr, "controller\\player_6\\Button\\A", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::A], ""},
-    {nullptr, "controller\\player_6\\Button\\B", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::B], ""},
-    {nullptr, "controller\\player_6\\Button\\X", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::X], ""},
-    {nullptr, "controller\\player_6\\Button\\Y", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::Y], ""},
-    {nullptr, "controller\\player_6\\Button\\LStick", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::LStick], ""},
-    {nullptr, "controller\\player_6\\Button\\RStick", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::RStick], ""},
-    {nullptr, "controller\\player_6\\Button\\L", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::L], ""},
-    {nullptr, "controller\\player_6\\Button\\R", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::R], ""},
-    {nullptr, "controller\\player_6\\Button\\ZL", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::ZL], ""},
-    {nullptr, "controller\\player_6\\Button\\ZR", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::ZR], ""},
-    {nullptr, "controller\\player_6\\Button\\Plus", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::Plus], ""},
-    {nullptr, "controller\\player_6\\Button\\Minus", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::Minus], ""},
-    {nullptr, "controller\\player_6\\Button\\DLeft", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::DLeft], ""},
-    {nullptr, "controller\\player_6\\Button\\DUp", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::DUp], ""},
-    {nullptr, "controller\\player_6\\Button\\DRight", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::DRight], ""},
-    {nullptr, "controller\\player_6\\Button\\DDown", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::DDown], ""},
-    {nullptr, "controller\\player_6\\Button\\SLLeft", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::SLLeft], ""},
-    {nullptr, "controller\\player_6\\Button\\SRLeft", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::SRLeft], ""},
-    {nullptr, "controller\\player_6\\Button\\Home", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::Home], ""},
-    {nullptr, "controller\\player_6\\Button\\Screenshot", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::Screenshot], ""},
-    {nullptr, "controller\\player_6\\Button\\SLRight", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::SLRight], ""},
-    {nullptr, "controller\\player_6\\Button\\SRRight", &inputSettings.players[6].buttons[(size_t)NativeButtonValues::SRRight], ""},
-    {nullptr, "controller\\player_6\\Analog\\LStick", &inputSettings.players[6].analogs[(size_t)NativeAnalogValues::LStick], ""},
-    {nullptr, "controller\\player_6\\Analog\\RStick", &inputSettings.players[6].analogs[(size_t)NativeAnalogValues::RStick], ""},
-    {nullptr, "controller\\player_6\\Motion\\Left", &inputSettings.players[6].motions[(size_t)NativeMotionValues::MotionLeft], ""},
-    {nullptr, "controller\\player_6\\Motion\\Right", &inputSettings.players[6].motions[(size_t)NativeMotionValues::MotionRight], ""},
-    {NXInputSetting::Player6VibrationEnabled, "controller\\player_6\\Vibration\\Enabled", &inputSettings.players[6].vibration_enabled, true},
-    {NXInputSetting::Player6VibrationStrength, "controller\\player_6\\Vibration\\Strength", &inputSettings.players[6].vibration_strength, 100},
-    {nullptr, "controller\\player_6\\ProfileName", &inputSettings.players[6].profile_name, ""},
-    {nullptr, "controller\\player_6\\Vibration\\UseSystem", &inputSettings.players[6].use_system_vibrator, false},
-    {nullptr, "controller\\player_6\\Connected", &inputSettings.players[6].connected, false},
-    {nullptr, "controller\\player_6\\ControllerType", &inputSettings.players[6].controller_type, ControllerType::ProController},
-    {nullptr, "controller\\player_6\\BodyColor\\Left", &inputSettings.players[6].body_color_left, 0u},
-    {nullptr, "controller\\player_6\\BodyColor\\Right", &inputSettings.players[6].body_color_right, 0u},
-    {nullptr, "controller\\player_6\\ButtonColor\\Left", &inputSettings.players[6].button_color_left, 0u},
-    {nullptr, "controller\\player_6\\ButtonColor\\Right", &inputSettings.players[6].button_color_right, 0u},
-
-    {nullptr, "controller\\player_7\\Button\\A", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::A], ""},
-    {nullptr, "controller\\player_7\\Button\\B", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::B], ""},
-    {nullptr, "controller\\player_7\\Button\\X", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::X], ""},
-    {nullptr, "controller\\player_7\\Button\\Y", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::Y], ""},
-    {nullptr, "controller\\player_7\\Button\\LStick", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::LStick], ""},
-    {nullptr, "controller\\player_7\\Button\\RStick", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::RStick], ""},
-    {nullptr, "controller\\player_7\\Button\\L", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::L], ""},
-    {nullptr, "controller\\player_7\\Button\\R", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::R], ""},
-    {nullptr, "controller\\player_7\\Button\\ZL", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::ZL], ""},
-    {nullptr, "controller\\player_7\\Button\\ZR", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::ZR], ""},
-    {nullptr, "controller\\player_7\\Button\\Plus", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::Plus], ""},
-    {nullptr, "controller\\player_7\\Button\\Minus", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::Minus], ""},
-    {nullptr, "controller\\player_7\\Button\\DLeft", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::DLeft], ""},
-    {nullptr, "controller\\player_7\\Button\\DUp", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::DUp], ""},
-    {nullptr, "controller\\player_7\\Button\\DRight", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::DRight], ""},
-    {nullptr, "controller\\player_7\\Button\\DDown", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::DDown], ""},
-    {nullptr, "controller\\player_7\\Button\\SLLeft", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::SLLeft], ""},
-    {nullptr, "controller\\player_7\\Button\\SRLeft", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::SRLeft], ""},
-    {nullptr, "controller\\player_7\\Button\\Home", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::Home], ""},
-    {nullptr, "controller\\player_7\\Button\\Screenshot", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::Screenshot], ""},
-    {nullptr, "controller\\player_7\\Button\\SLRight", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::SLRight], ""},
-    {nullptr, "controller\\player_7\\Button\\SRRight", &inputSettings.players[7].buttons[(size_t)NativeButtonValues::SRRight], ""},
-    {nullptr, "controller\\player_7\\Analog\\LStick", &inputSettings.players[7].analogs[(size_t)NativeAnalogValues::LStick], ""},
-    {nullptr, "controller\\player_7\\Analog\\RStick", &inputSettings.players[7].analogs[(size_t)NativeAnalogValues::RStick], ""},
-    {nullptr, "controller\\player_7\\Motion\\Left", &inputSettings.players[7].motions[(size_t)NativeMotionValues::MotionLeft], ""},
-    {nullptr, "controller\\player_7\\Motion\\Right", &inputSettings.players[7].motions[(size_t)NativeMotionValues::MotionRight], ""},
-    {NXInputSetting::Player7VibrationEnabled, "controller\\player_7\\Vibration\\Enabled", &inputSettings.players[7].vibration_enabled, true},
-    {NXInputSetting::Player7VibrationStrength, "controller\\player_7\\Vibration\\Strength", &inputSettings.players[7].vibration_strength, 100},
-    {nullptr, "controller\\player_7\\ProfileName", &inputSettings.players[7].profile_name, ""},
-    {nullptr, "controller\\player_7\\Vibration\\UseSystem", &inputSettings.players[7].use_system_vibrator, false},
-    {nullptr, "controller\\player_7\\Connected", &inputSettings.players[7].connected, false},
-    {nullptr, "controller\\player_7\\ControllerType", &inputSettings.players[7].controller_type, ControllerType::ProController},
-    {nullptr, "controller\\player_7\\BodyColor\\Left", &inputSettings.players[7].body_color_left, 0u},
-    {nullptr, "controller\\player_7\\BodyColor\\Right", &inputSettings.players[7].body_color_right, 0u},
-    {nullptr, "controller\\player_7\\ButtonColor\\Left", &inputSettings.players[7].button_color_left, 0u},
-    {nullptr, "controller\\player_7\\ButtonColor\\Right", &inputSettings.players[7].button_color_right, 0u},
-
-    {nullptr, "controller\\player_8\\Button\\A", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::A], ""},
-    {nullptr, "controller\\player_8\\Button\\B", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::B], ""},
-    {nullptr, "controller\\player_8\\Button\\X", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::X], ""},
-    {nullptr, "controller\\player_8\\Button\\Y", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::Y], ""},
-    {nullptr, "controller\\player_8\\Button\\LStick", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::LStick], ""},
-    {nullptr, "controller\\player_8\\Button\\RStick", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::RStick], ""},
-    {nullptr, "controller\\player_8\\Button\\L", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::L], ""},
-    {nullptr, "controller\\player_8\\Button\\R", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::R], ""},
-    {nullptr, "controller\\player_8\\Button\\ZL", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::ZL], ""},
-    {nullptr, "controller\\player_8\\Button\\ZR", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::ZR], ""},
-    {nullptr, "controller\\player_8\\Button\\Plus", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::Plus], ""},
-    {nullptr, "controller\\player_8\\Button\\Minus", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::Minus], ""},
-    {nullptr, "controller\\player_8\\Button\\DLeft", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::DLeft], ""},
-    {nullptr, "controller\\player_8\\Button\\DUp", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::DUp], ""},
-    {nullptr, "controller\\player_8\\Button\\DRight", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::DRight], ""},
-    {nullptr, "controller\\player_8\\Button\\DDown", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::DDown], ""},
-    {nullptr, "controller\\player_8\\Button\\SLLeft", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::SLLeft], ""},
-    {nullptr, "controller\\player_8\\Button\\SRLeft", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::SRLeft], ""},
-    {nullptr, "controller\\player_8\\Button\\Home", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::Home], ""},
-    {nullptr, "controller\\player_8\\Button\\Screenshot", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::Screenshot], ""},
-    {nullptr, "controller\\player_8\\Button\\SLRight", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::SLRight], ""},
-    {nullptr, "controller\\player_8\\Button\\SRRight", &inputSettings.players[8].buttons[(size_t)NativeButtonValues::SRRight], ""},
-    {nullptr, "controller\\player_8\\Analog\\LStick", &inputSettings.players[8].analogs[(size_t)NativeAnalogValues::LStick], ""},
-    {nullptr, "controller\\player_8\\Analog\\RStick", &inputSettings.players[8].analogs[(size_t)NativeAnalogValues::RStick], ""},
-    {nullptr, "controller\\player_8\\Motion\\Left", &inputSettings.players[8].motions[(size_t)NativeMotionValues::MotionLeft], ""},
-    {nullptr, "controller\\player_8\\Motion\\Right", &inputSettings.players[8].motions[(size_t)NativeMotionValues::MotionRight], ""},
-    {nullptr, "controller\\player_8\\Vibration\\Enabled", &inputSettings.players[8].vibration_enabled, true},
-    {nullptr, "controller\\player_8\\Vibration\\Strength", &inputSettings.players[8].vibration_strength, 100},
-    {nullptr, "controller\\player_8\\ProfileName", &inputSettings.players[8].profile_name, ""},
-    {nullptr, "controller\\player_8\\Vibration\\UseSystem", &inputSettings.players[8].use_system_vibrator, false},
-    {nullptr, "controller\\player_8\\Connected", &inputSettings.players[8].connected, false},
-    {nullptr, "controller\\player_8\\ControllerType", &inputSettings.players[8].controller_type, ControllerType::ProController},
-    {nullptr, "controller\\player_8\\BodyColor\\Left", &inputSettings.players[8].body_color_left, 0u},
-    {nullptr, "controller\\player_8\\BodyColor\\Right", &inputSettings.players[8].body_color_right, 0u},
-    {nullptr, "controller\\player_8\\ButtonColor\\Left", &inputSettings.players[8].button_color_left, 0u},
-    {nullptr, "controller\\player_8\\ButtonColor\\Right", &inputSettings.players[8].button_color_right, 0u},
-
-    {nullptr, "controller\\player_9\\Button\\A", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::A], ""},
-    {nullptr, "controller\\player_9\\Button\\B", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::B], ""},
-    {nullptr, "controller\\player_9\\Button\\X", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::X], ""},
-    {nullptr, "controller\\player_9\\Button\\Y", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::Y], ""},
-    {nullptr, "controller\\player_9\\Button\\LStick", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::LStick], ""},
-    {nullptr, "controller\\player_9\\Button\\RStick", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::RStick], ""},
-    {nullptr, "controller\\player_9\\Button\\L", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::L], ""},
-    {nullptr, "controller\\player_9\\Button\\R", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::R], ""},
-    {nullptr, "controller\\player_9\\Button\\ZL", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::ZL], ""},
-    {nullptr, "controller\\player_9\\Button\\ZR", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::ZR], ""},
-    {nullptr, "controller\\player_9\\Button\\Plus", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::Plus], ""},
-    {nullptr, "controller\\player_9\\Button\\Minus", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::Minus], ""},
-    {nullptr, "controller\\player_9\\Button\\DLeft", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::DLeft], ""},
-    {nullptr, "controller\\player_9\\Button\\DUp", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::DUp], ""},
-    {nullptr, "controller\\player_9\\Button\\DRight", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::DRight], ""},
-    {nullptr, "controller\\player_9\\Button\\DDown", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::DDown], ""},
-    {nullptr, "controller\\player_9\\Button\\SLLeft", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::SLLeft], ""},
-    {nullptr, "controller\\player_9\\Button\\SRLeft", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::SRLeft], ""},
-    {nullptr, "controller\\player_9\\Button\\Home", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::Home], ""},
-    {nullptr, "controller\\player_9\\Button\\Screenshot", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::Screenshot], ""},
-    {nullptr, "controller\\player_9\\Button\\SLRight", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::SLRight], ""},
-    {nullptr, "controller\\player_9\\Button\\SRRight", &inputSettings.players[9].buttons[(size_t)NativeButtonValues::SRRight], ""},
-    {nullptr, "controller\\player_9\\Analog\\LStick", &inputSettings.players[9].analogs[(size_t)NativeAnalogValues::LStick], ""},
-    {nullptr, "controller\\player_9\\Analog\\RStick", &inputSettings.players[9].analogs[(size_t)NativeAnalogValues::RStick], ""},
-    {nullptr, "controller\\player_9\\Motion\\Left", &inputSettings.players[9].motions[(size_t)NativeMotionValues::MotionLeft], ""},
-    {nullptr, "controller\\player_9\\Motion\\Right", &inputSettings.players[9].motions[(size_t)NativeMotionValues::MotionRight], ""},
-    {nullptr, "controller\\player_9\\Vibration\\Enabled", &inputSettings.players[9].vibration_enabled, true},
-    {nullptr, "controller\\player_9\\Vibration\\Strength", &inputSettings.players[9].vibration_strength, 100},
-    {nullptr, "controller\\player_9\\ProfileName", &inputSettings.players[9].profile_name, ""},
-    {nullptr, "controller\\player_9\\Vibration\\UseSystem", &inputSettings.players[9].use_system_vibrator, false},
-    {nullptr, "controller\\player_9\\Connected", &inputSettings.players[9].connected, false},
-    {nullptr, "controller\\player_9\\ControllerType", &inputSettings.players[9].controller_type, ControllerType::ProController},
-    {nullptr, "controller\\player_9\\BodyColor\\Left", &inputSettings.players[9].body_color_left, 0u},
-    {nullptr, "controller\\player_9\\BodyColor\\Right", &inputSettings.players[9].body_color_right, 0u},
-    {nullptr, "controller\\player_9\\ButtonColor\\Left", &inputSettings.players[9].button_color_left, 0u},
-    {nullptr, "controller\\player_9\\ButtonColor\\Right", &inputSettings.players[9].button_color_right, 0u},
+const InputSetting CommonSettings[] = {
     {nullptr, "controller\\ringcon_analogs", &inputSettings.ringcon_analogs, ""},
     {NXInputSetting::SystemVibrationEnabled, "controller\\vibration_enabled", &inputSettings.global_vibration_enabled, true},
     {NXInputSetting::SystemEnableAccurateVibrations, "controller\\enable_accurate_vibrations", &inputSettings.global_enable_accurate_vibrations, false},
     {NXInputSetting::GameVibrationEnabled, "controller\\vibration_enabled", &inputSettings.vibration_enabled, NXInputSetting::SystemVibrationEnabled},
     {NXInputSetting::GameEnableAccurateVibrations, "controller\\enable_accurate_vibrations", &inputSettings.enable_accurate_vibrations, NXInputSetting::SystemEnableAccurateVibrations},
 };
+
+// ModuleSettingTable takes a plain array, so every row is copied into one
+struct InputSettingTable
+{
+    InputSettingTable()
+    {
+        InputSetting * next = rows;
+        for (size_t player = 0; player < INPUT_MAX_PLAYERS; player++)
+        {
+            for (InputSetting & setting : PlayerSettings(player))
+            {
+                *next++ = std::move(setting);
+            }
+        }
+        for (const InputSetting & setting : CommonSettings)
+        {
+            *next++ = setting;
+        }
+    }
+
+    InputSetting rows[INPUT_MAX_PLAYERS * PlayerSettingCount + std::size(CommonSettings)];
+};
+
+InputSettingTable settingTable;
 
 void LoadStoreSetting(const InputSetting & setting, const char * id)
 {
@@ -504,17 +236,17 @@ StoreKind StoreKindOf(const InputSetting & setting)
 
 bool IsPersisted(const InputSetting & setting)
 {
-    return setting.json_path != nullptr;
+    return !setting.json_path.empty();
 }
 
 JsonValue JsonSettingValue(const InputSetting & setting, const JsonValue & root)
 {
-    return setting.json_path != nullptr ? JsonGetNestedValue(root, setting.json_path) : JsonValue();
+    return IsPersisted(setting) ? JsonGetNestedValue(root, setting.json_path.c_str()) : JsonValue();
 }
 
 void SetJsonSettingValue(const InputSetting & setting, JsonValue & root, const JsonValue & value)
 {
-    JsonSetNestedValue(root, setting.json_path, value);
+    JsonSetNestedValue(root, setting.json_path.c_str(), value);
 }
 
 void InheritFallback(InputSetting & setting, const InputSetting & fallbackSetting)
@@ -547,7 +279,7 @@ void ApplyDefault(const InputSetting & setting)
 
 void ReadJsonSetting(const InputSetting & setting, const JsonValue & root)
 {
-    JsonValue value = JsonGetNestedValue(root, setting.json_path);
+    JsonValue value = JsonGetNestedValue(root, setting.json_path.c_str());
     switch (setting.settingType)
     {
     case SettingType::Boolean:
@@ -617,31 +349,31 @@ void WriteJsonSetting(const InputSetting & setting, JsonValue & root, bool alway
     case SettingType::Boolean:
         if (always || *setting.value.boolValue != setting.defaults.boolValue)
         {
-            JsonSetNestedValue(root, setting.json_path, *setting.value.boolValue);
+            JsonSetNestedValue(root, setting.json_path.c_str(), *setting.value.boolValue);
         }
         break;
     case SettingType::IntValue:
         if (always || *setting.value.intValue != setting.defaults.intValue)
         {
-            JsonSetNestedValue(root, setting.json_path, *setting.value.intValue);
+            JsonSetNestedValue(root, setting.json_path.c_str(), *setting.value.intValue);
         }
         break;
     case SettingType::UIntValue:
         if (always || *setting.value.uintValue != setting.defaults.uintValue)
         {
-            JsonSetNestedValue(root, setting.json_path, *setting.value.uintValue);
+            JsonSetNestedValue(root, setting.json_path.c_str(), *setting.value.uintValue);
         }
         break;
     case SettingType::String:
         if (always || *setting.value.stringValue != setting.defaults.stringValue)
         {
-            JsonSetNestedValue(root, setting.json_path, *setting.value.stringValue);
+            JsonSetNestedValue(root, setting.json_path.c_str(), *setting.value.stringValue);
         }
         break;
     case SettingType::ControllerTypeValue:
         if (always || *setting.value.controllerType != setting.defaults.controllerType)
         {
-            JsonSetNestedValue(root, setting.json_path, ControllerTypeToString(*setting.value.controllerType));
+            JsonSetNestedValue(root, setting.json_path.c_str(), ControllerTypeToString(*setting.value.controllerType));
         }
         break;
     }
@@ -649,12 +381,12 @@ void WriteJsonSetting(const InputSetting & setting, JsonValue & root, bool alway
 
 void InputSettingChanged(const char * setting, void * /*userData*/)
 {
-    ModuleSettingTable::SettingChanged(settings, SettingsSection, setting);
+    ModuleSettingTable::SettingChanged(settingTable.rows, SettingsSection, setting);
 }
 
 void GameSettingsChanged(const char * /*setting*/, void * /*userData*/)
 {
-    ModuleSettingTable::LoadGameSettings(settings, SettingsSection);
+    ModuleSettingTable::LoadGameSettings(settingTable.rows, SettingsSection);
 }
 
 void InitializeInputSettingDefaults()
@@ -674,53 +406,53 @@ void InitializeInputSettingDefaults()
     inputSettings.emulate_analog_keyboard = false;
 }
 
-InputSetting::InputSetting(const char * id, const char * path, bool * val, bool defaultValue) :
+InputSetting::InputSetting(const char * id, std::string path, bool * val, bool defaultValue) :
     identifier(id),
-    json_path(path),
+    json_path(std::move(path)),
     settingType(SettingType::Boolean)
 {
     defaults.boolValue = defaultValue;
     value.boolValue = val;
 }
 
-InputSetting::InputSetting(const char * id, const char * path, int32_t * val, int32_t defaultValue) :
+InputSetting::InputSetting(const char * id, std::string path, int32_t * val, int32_t defaultValue) :
     identifier(id),
-    json_path(path),
+    json_path(std::move(path)),
     settingType(SettingType::IntValue)
 {
     defaults.intValue = defaultValue;
     value.intValue = val;
 }
 
-InputSetting::InputSetting(const char * id, const char * path, uint32_t * val, uint32_t defaultValue) :
+InputSetting::InputSetting(const char * id, std::string path, uint32_t * val, uint32_t defaultValue) :
     identifier(id),
-    json_path(path),
+    json_path(std::move(path)),
     settingType(SettingType::UIntValue)
 {
     defaults.uintValue = defaultValue;
     value.uintValue = val;
 }
 
-InputSetting::InputSetting(const char * id, const char * path, ControllerType * val, ControllerType defaultValue) :
+InputSetting::InputSetting(const char * id, std::string path, ControllerType * val, ControllerType defaultValue) :
     identifier(id),
-    json_path(path),
+    json_path(std::move(path)),
     settingType(SettingType::ControllerTypeValue)
 {
     defaults.controllerType = defaultValue;
     value.controllerType = val;
 }
 
-InputSetting::InputSetting(const char * id, const char * path, std::string * val, const char * defaultValue) :
+InputSetting::InputSetting(const char * id, std::string path, std::string * val, const char * defaultValue) :
     identifier(id),
-    json_path(path),
+    json_path(std::move(path)),
     settingType(SettingType::String)
 {
     defaults.stringValue = defaultValue;
     value.stringValue = val;
 }
 
-InputSetting::InputSetting(const char * id, const char * path, bool * val, const char * fallbackId) :
-    InputSetting(id, path, val, false)
+InputSetting::InputSetting(const char * id, std::string path, bool * val, const char * fallbackId) :
+    InputSetting(id, std::move(path), val, false)
 {
     fallback = fallbackId;
 }
@@ -729,15 +461,15 @@ InputSetting::InputSetting(const char * id, const char * path, bool * val, const
 void SetupInputSettings(void)
 {
     InitializeInputSettingDefaults();
-    ModuleSettingTable::SetupSettings(settings, SettingsSection, InputSettingChanged, GameSettingsChanged);
+    ModuleSettingTable::SetupSettings(settingTable.rows, SettingsSection, InputSettingChanged, GameSettingsChanged);
 }
 
 void CleanupInputSettings(void)
 {
-    ModuleSettingTable::CleanupSettings(settings, InputSettingChanged, GameSettingsChanged);
+    ModuleSettingTable::CleanupSettings(settingTable.rows, InputSettingChanged, GameSettingsChanged);
 }
 
 void SaveInputSettings(void)
 {
-    ModuleSettingTable::SaveSettings(settings, SettingsSection);
+    ModuleSettingTable::SaveSettings(settingTable.rows, SettingsSection);
 }
