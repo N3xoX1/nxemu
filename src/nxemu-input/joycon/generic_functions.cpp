@@ -40,7 +40,7 @@ InputDriverResult Joycon_GenericProtocol::GetDeviceInfo(Joycon_DeviceInfo & devi
     Joycon_ScopedSetBlocking sb(this);
     Joycon_SubCommandResponse output{};
 
-    const auto result = SendSubCommand(Joycon_SubCommand::REQ_DEV_INFO, {}, output);
+    const InputDriverResult result = SendSubCommand(Joycon_SubCommand::REQ_DEV_INFO, {}, output);
 
     device_info = {};
     if (result == InputDriverResult::Success)
@@ -81,7 +81,7 @@ InputDriverResult Joycon_GenericProtocol::GetColor(Joycon_Color & color)
 {
     Joycon_ScopedSetBlocking sb(this);
     std::array<u8, 12> buffer{};
-    const auto result = ReadRawSPI(Joycon_SpiAddress::COLOR_DATA, buffer);
+    const InputDriverResult result = ReadRawSPI(Joycon_SpiAddress::COLOR_DATA, buffer);
 
     color = {};
     if (result == InputDriverResult::Success)
@@ -99,7 +99,7 @@ InputDriverResult Joycon_GenericProtocol::GetSerialNumber(Joycon_SerialNumber & 
 {
     Joycon_ScopedSetBlocking sb(this);
     std::array<u8, 16> buffer{};
-    const auto result = ReadRawSPI(Joycon_SpiAddress::SERIAL_NUMBER, buffer);
+    const InputDriverResult result = ReadRawSPI(Joycon_SpiAddress::SERIAL_NUMBER, buffer);
 
     serial_number = {};
     if (result == InputDriverResult::Success)
@@ -121,7 +121,7 @@ InputDriverResult Joycon_GenericProtocol::GetVersionNumber(Joycon_FirmwareVersio
 {
     Joycon_DeviceInfo device_info{};
 
-    const auto result = GetDeviceInfo(device_info);
+    const InputDriverResult result = GetDeviceInfo(device_info);
     version = device_info.firmware;
 
     return result;

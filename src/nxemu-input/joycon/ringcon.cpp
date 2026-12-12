@@ -88,7 +88,7 @@ InputDriverResult Joycon_RingConProtocol::IsRingConnected(bool & is_connected)
 
     do
     {
-        const auto result = SendSubCommand(Joycon_SubCommand::GET_EXTERNAL_DEVICE_INFO, {}, output);
+        const InputDriverResult result = SendSubCommand(Joycon_SubCommand::GET_EXTERNAL_DEVICE_INFO, {}, output);
 
         if (result != InputDriverResult::Success &&
             result != InputDriverResult::Timeout)

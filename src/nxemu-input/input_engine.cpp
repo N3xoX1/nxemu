@@ -145,14 +145,14 @@ void InputEngine::SetNfc(const PadIdentifier & identifier, const InputNfcStatus 
 bool InputEngine::GetButton(const PadIdentifier & identifier, int button) const
 {
     std::scoped_lock lock{mutex};
-    const auto controller_iter = controller_list.find(identifier);
+    const ControllerMap::const_iterator controller_iter = controller_list.find(identifier);
     if (controller_iter == controller_list.cend())
     {
         LOG_ERROR(Input, "Invalid identifier guid={}, pad={}, port={}", identifier.guid.RawString(), identifier.pad, identifier.port);
         return false;
     }
     const ControllerData & controller = controller_iter->second;
-    const auto button_iter = controller.buttons.find(button);
+    const std::unordered_map<int, bool>::const_iterator button_iter = controller.buttons.find(button);
     if (button_iter == controller.buttons.cend())
     {
         LOG_ERROR(Input, "Invalid button {}", button);
@@ -164,14 +164,14 @@ bool InputEngine::GetButton(const PadIdentifier & identifier, int button) const
 bool InputEngine::GetHatButton(const PadIdentifier & identifier, int button, u8 direction) const
 {
     std::scoped_lock lock{mutex};
-    const auto controller_iter = controller_list.find(identifier);
+    const ControllerMap::const_iterator controller_iter = controller_list.find(identifier);
     if (controller_iter == controller_list.cend())
     {
         LOG_ERROR(Input, "Invalid identifier guid={}, pad={}, port={}", identifier.guid.RawString(), identifier.pad, identifier.port);
         return false;
     }
     const ControllerData & controller = controller_iter->second;
-    const auto hat_iter = controller.hat_buttons.find(button);
+    const std::unordered_map<int, u8>::const_iterator hat_iter = controller.hat_buttons.find(button);
     if (hat_iter == controller.hat_buttons.cend())
     {
         LOG_ERROR(Input, "Invalid hat button {}", button);
@@ -183,14 +183,14 @@ bool InputEngine::GetHatButton(const PadIdentifier & identifier, int button, u8 
 f32 InputEngine::GetAxis(const PadIdentifier & identifier, int axis) const
 {
     std::scoped_lock lock{mutex};
-    const auto controller_iter = controller_list.find(identifier);
+    const ControllerMap::const_iterator controller_iter = controller_list.find(identifier);
     if (controller_iter == controller_list.cend())
     {
         LOG_ERROR(Input, "Invalid identifier guid={}, pad={}, port={}", identifier.guid.RawString(), identifier.pad, identifier.port);
         return 0.0f;
     }
     const ControllerData & controller = controller_iter->second;
-    const auto axis_iter = controller.axes.find(axis);
+    const std::unordered_map<int, float>::const_iterator axis_iter = controller.axes.find(axis);
     if (axis_iter == controller.axes.cend())
     {
         LOG_ERROR(Input, "Invalid axis {}", axis);
@@ -202,7 +202,7 @@ f32 InputEngine::GetAxis(const PadIdentifier & identifier, int axis) const
 BatteryLevel InputEngine::GetBattery(const PadIdentifier & identifier) const
 {
     std::scoped_lock lock{mutex};
-    const auto controller_iter = controller_list.find(identifier);
+    const ControllerMap::const_iterator controller_iter = controller_list.find(identifier);
     if (controller_iter == controller_list.cend())
     {
         LOG_ERROR(Input, "Invalid identifier guid={}, pad={}, port={}", identifier.guid.RawString(), identifier.pad, identifier.port);
@@ -215,7 +215,7 @@ BatteryLevel InputEngine::GetBattery(const PadIdentifier & identifier) const
 InputBodyColor InputEngine::GetColor(const PadIdentifier & identifier) const
 {
     std::scoped_lock lock{mutex};
-    const auto controller_iter = controller_list.find(identifier);
+    const ControllerMap::const_iterator controller_iter = controller_list.find(identifier);
     if (controller_iter == controller_list.cend())
     {
         LOG_ERROR(Input, "Invalid identifier guid={}, pad={}, port={}", identifier.guid.RawString(), identifier.pad, identifier.port);
@@ -228,7 +228,7 @@ InputBodyColor InputEngine::GetColor(const PadIdentifier & identifier) const
 BasicMotion InputEngine::GetMotion(const PadIdentifier & identifier, int motion) const
 {
     std::scoped_lock lock{mutex};
-    const auto controller_iter = controller_list.find(identifier);
+    const ControllerMap::const_iterator controller_iter = controller_list.find(identifier);
     if (controller_iter == controller_list.cend())
     {
         LOG_ERROR(Input, "Invalid identifier guid={}, pad={}, port={}", identifier.guid.RawString(), identifier.pad, identifier.port);
@@ -241,7 +241,7 @@ BasicMotion InputEngine::GetMotion(const PadIdentifier & identifier, int motion)
 CameraStatus InputEngine::GetCamera(const PadIdentifier & identifier) const
 {
     std::scoped_lock lock{mutex};
-    const auto controller_iter = controller_list.find(identifier);
+    const ControllerMap::const_iterator controller_iter = controller_list.find(identifier);
     if (controller_iter == controller_list.cend())
     {
         LOG_ERROR(Input, "Invalid identifier guid={}, pad={}, port={}", identifier.guid.RawString(), identifier.pad, identifier.port);
@@ -254,7 +254,7 @@ CameraStatus InputEngine::GetCamera(const PadIdentifier & identifier) const
 InputNfcStatus InputEngine::GetNfc(const PadIdentifier & identifier) const
 {
     std::scoped_lock lock{mutex};
-    const auto controller_iter = controller_list.find(identifier);
+    const ControllerMap::const_iterator controller_iter = controller_list.find(identifier);
     if (controller_iter == controller_list.cend())
     {
         LOG_ERROR(Input, "Invalid identifier guid={}, pad={}, port={}", identifier.guid.RawString(), identifier.pad, identifier.port);
@@ -266,13 +266,13 @@ InputNfcStatus InputEngine::GetNfc(const PadIdentifier & identifier) const
 
 void InputEngine::ResetButtonState()
 {
-    for (const auto & controller : controller_list)
+    for (const std::pair<const PadIdentifier, ControllerData> & controller : controller_list)
     {
-        for (const auto & button : controller.second.buttons)
+        for (const std::pair<const int, bool> & button : controller.second.buttons)
         {
             SetButton(controller.first, button.first, false);
         }
-        for (const auto & button : controller.second.hat_buttons)
+        for (const std::pair<const int, u8> & button : controller.second.hat_buttons)
         {
             SetHatButton(controller.first, button.first, 0);
         }
@@ -281,9 +281,9 @@ void InputEngine::ResetButtonState()
 
 void InputEngine::ResetAnalogState()
 {
-    for (const auto & controller : controller_list)
+    for (const std::pair<const PadIdentifier, ControllerData> & controller : controller_list)
     {
-        for (const auto & axis : controller.second.axes)
+        for (const std::pair<const int, float> & axis : controller.second.axes)
         {
             SetAxis(controller.first, axis.first, 0.0);
         }
@@ -293,7 +293,7 @@ void InputEngine::ResetAnalogState()
 void InputEngine::TriggerOnButtonChange(const PadIdentifier & identifier, int button, bool value)
 {
     std::scoped_lock lock{mutex_callback};
-    for (const auto & poller_pair : callback_list)
+    for (const std::pair<const int, InputIdentifier> & poller_pair : callback_list)
     {
         const InputIdentifier & poller = poller_pair.second;
         if (!IsInputIdentifierEqual(poller, identifier, EngineInputType::Button, button))
@@ -327,7 +327,7 @@ void InputEngine::TriggerOnButtonChange(const PadIdentifier & identifier, int bu
 void InputEngine::TriggerOnHatButtonChange(const PadIdentifier & identifier, int button, u8 value)
 {
     std::scoped_lock lock{mutex_callback};
-    for (const auto & poller_pair : callback_list)
+    for (const std::pair<const int, InputIdentifier> & poller_pair : callback_list)
     {
         const InputIdentifier & poller = poller_pair.second;
         if (!IsInputIdentifierEqual(poller, identifier, EngineInputType::HatButton, button))
@@ -363,7 +363,7 @@ void InputEngine::TriggerOnHatButtonChange(const PadIdentifier & identifier, int
 void InputEngine::TriggerOnAxisChange(const PadIdentifier & identifier, int axis, f32 value)
 {
     std::scoped_lock lock{mutex_callback};
-    for (const auto & poller_pair : callback_list)
+    for (const std::pair<const int, InputIdentifier> & poller_pair : callback_list)
     {
         const InputIdentifier & poller = poller_pair.second;
         if (!IsInputIdentifierEqual(poller, identifier, EngineInputType::Analog, axis))
@@ -395,7 +395,7 @@ void InputEngine::TriggerOnAxisChange(const PadIdentifier & identifier, int axis
 void InputEngine::TriggerOnBatteryChange(const PadIdentifier & identifier, [[maybe_unused]] BatteryLevel value)
 {
     std::scoped_lock lock{mutex_callback};
-    for (const auto & poller_pair : callback_list)
+    for (const std::pair<const int, InputIdentifier> & poller_pair : callback_list)
     {
         const InputIdentifier & poller = poller_pair.second;
         if (!IsInputIdentifierEqual(poller, identifier, EngineInputType::Battery, 0))
@@ -412,7 +412,7 @@ void InputEngine::TriggerOnBatteryChange(const PadIdentifier & identifier, [[may
 void InputEngine::TriggerOnColorChange(const PadIdentifier & identifier, [[maybe_unused]] InputBodyColor value)
 {
     std::scoped_lock lock{mutex_callback};
-    for (const auto & poller_pair : callback_list)
+    for (const std::pair<const int, InputIdentifier> & poller_pair : callback_list)
     {
         const InputIdentifier & poller = poller_pair.second;
         if (!IsInputIdentifierEqual(poller, identifier, EngineInputType::Color, 0))
@@ -429,7 +429,7 @@ void InputEngine::TriggerOnColorChange(const PadIdentifier & identifier, [[maybe
 void InputEngine::TriggerOnMotionChange(const PadIdentifier & identifier, int motion, const BasicMotion & value)
 {
     std::scoped_lock lock{mutex_callback};
-    for (const auto & poller_pair : callback_list)
+    for (const std::pair<const int, InputIdentifier> & poller_pair : callback_list)
     {
         const InputIdentifier & poller = poller_pair.second;
         if (!IsInputIdentifierEqual(poller, identifier, EngineInputType::Motion, motion))
@@ -445,7 +445,7 @@ void InputEngine::TriggerOnMotionChange(const PadIdentifier & identifier, int mo
     {
         return;
     }
-    const auto old_value = GetMotion(identifier, motion);
+    const BasicMotion old_value = GetMotion(identifier, motion);
     bool is_active = false;
     if (std::abs(value.accel_x - old_value.accel_x) > 1.5f ||
         std::abs(value.accel_y - old_value.accel_y) > 1.5f ||
@@ -475,7 +475,7 @@ void InputEngine::TriggerOnMotionChange(const PadIdentifier & identifier, int mo
 void InputEngine::TriggerOnCameraChange(const PadIdentifier & identifier, [[maybe_unused]] const CameraStatus & value)
 {
     std::scoped_lock lock{mutex_callback};
-    for (const auto & poller_pair : callback_list)
+    for (const std::pair<const int, InputIdentifier> & poller_pair : callback_list)
     {
         const InputIdentifier & poller = poller_pair.second;
         if (!IsInputIdentifierEqual(poller, identifier, EngineInputType::Camera, 0))
@@ -492,7 +492,7 @@ void InputEngine::TriggerOnCameraChange(const PadIdentifier & identifier, [[mayb
 void InputEngine::TriggerOnNfcChange(const PadIdentifier & identifier, [[maybe_unused]] const InputNfcStatus & value)
 {
     std::scoped_lock lock{mutex_callback};
-    for (const auto & poller_pair : callback_list)
+    for (const std::pair<const int, InputIdentifier> & poller_pair : callback_list)
     {
         const InputIdentifier & poller = poller_pair.second;
         if (!IsInputIdentifierEqual(poller, identifier, EngineInputType::Nfc, 0))
@@ -554,7 +554,7 @@ void InputEngine::SetMappingCallback(MappingCallback callback)
 void InputEngine::DeleteCallback(int key)
 {
     std::scoped_lock lock{mutex_callback};
-    const auto & iterator = callback_list.find(key);
+    const CallbackMap::iterator iterator = callback_list.find(key);
     if (iterator == callback_list.end())
     {
         LOG_ERROR(Input, "Tried to delete non-existent callback {}", key);

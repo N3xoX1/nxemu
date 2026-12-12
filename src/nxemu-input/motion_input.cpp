@@ -135,7 +135,7 @@ bool MotionInput::IsCalibrated(f32 sensitivity) const
 
 void MotionInput::UpdateRotation(u64 elapsed_time)
 {
-    const auto sample_period = static_cast<f32>(elapsed_time) / 1000000.0f;
+    const f32 sample_period = static_cast<f32>(elapsed_time) / 1000000.0f;
     if (sample_period > 0.1f)
     {
         return;
@@ -174,7 +174,7 @@ void MotionInput::UpdateOrientation(u64 elapsed_time)
     f32 q2 = quat.xyz[0];
     f32 q3 = quat.xyz[1];
     f32 q4 = quat.xyz[2];
-    const auto sample_period = static_cast<f32>(elapsed_time) / 1000000.0f;
+    const f32 sample_period = static_cast<f32>(elapsed_time) / 1000000.0f;
 
     // Ignore invalid elapsed time
     if (sample_period > 0.1f)
@@ -182,7 +182,7 @@ void MotionInput::UpdateOrientation(u64 elapsed_time)
         return;
     }
 
-    const auto normal_accel = Common::Vec3f(accel.x, accel.y, accel.z).Normalized();
+    const Common::Vec3f normal_accel = Common::Vec3f(accel.x, accel.y, accel.z).Normalized();
     vec3f_t rad_gyro;
     rad_gyro.x = gyro.x * Common::PI * 2;
     rad_gyro.y = gyro.y * Common::PI * 2;
@@ -377,7 +377,7 @@ void MotionInput::SetOrientationFromAccelerometer()
     int iterations = 0;
     const f32 sample_period = 0.015f;
 
-    const auto normal_accel = Common::Vec3f(accel.x, accel.y, accel.z).Normalized();
+    const Common::Vec3f normal_accel = Common::Vec3f(accel.x, accel.y, accel.z).Normalized();
 
     while (!IsCalibrated(0.01f) && ++iterations < 100)
     {

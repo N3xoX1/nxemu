@@ -169,7 +169,7 @@ InputDriverResult Joycon_IrsProtocol::ConfigureIrs()
     request_data[37] = CalculateMCU_CRC8(request_data.data() + 1, 36);
     do
     {
-        const auto result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, request_data, output);
+        const InputDriverResult result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, request_data, output);
 
         if (result != InputDriverResult::Success)
         {
@@ -283,7 +283,7 @@ InputDriverResult Joycon_IrsProtocol::WriteRegistersStep2()
     request_data[37] = CalculateMCU_CRC8(request_data.data() + 1, 36);
     do
     {
-        const auto result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, request_data, output);
+        const InputDriverResult result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, request_data, output);
 
         if (result != InputDriverResult::Success)
         {

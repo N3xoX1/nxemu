@@ -53,6 +53,8 @@ public:
 private:
     static constexpr std::size_t MaxSupportedControllers = 8;
 
+    using JoyconHandles = std::array<std::shared_ptr<JoyconDriver>, MaxSupportedControllers>;
+
     /// For shutting down, clear all data, join all threads, release usb devices
     void Reset();
 
@@ -101,7 +103,7 @@ private:
     std::jthread scan_thread;
 
     // Joycon types are split by type to ease supporting dualjoycon configurations
-    std::array<std::shared_ptr<JoyconDriver>, MaxSupportedControllers> left_joycons{};
-    std::array<std::shared_ptr<JoyconDriver>, MaxSupportedControllers> right_joycons{};
-    std::array<std::shared_ptr<JoyconDriver>, MaxSupportedControllers> pro_controller{};
+    JoyconHandles left_joycons{};
+    JoyconHandles right_joycons{};
+    JoyconHandles pro_controller{};
 };

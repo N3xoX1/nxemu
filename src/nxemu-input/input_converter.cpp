@@ -15,7 +15,7 @@ BatteryStatus TransformToBattery(const CallbackStatus & callback)
     case InputType::Analog:
     case InputType::Trigger:
     {
-        const auto value = TransformToTrigger(callback).analog.value;
+        const float value = TransformToTrigger(callback).analog.value;
         battery = BatteryLevel::Empty;
         if (value > 0.2f)
         {
@@ -175,8 +175,8 @@ StickStatus TransformToStick(const CallbackStatus & callback)
     }
 
     SanitizeStick(status.x, status.y, true);
-    const auto & properties_x = status.x.properties;
-    const auto & properties_y = status.y.properties;
+    const AnalogProperties & properties_x = status.x.properties;
+    const AnalogProperties & properties_y = status.y.properties;
     const float x = status.x.value;
     const float y = status.y.value;
 
@@ -259,7 +259,7 @@ TriggerStatus TransformToTrigger(const CallbackStatus & callback)
     }
 
     SanitizeAnalog(status.analog, true);
-    const auto & properties = status.analog.properties;
+    const AnalogProperties & properties = status.analog.properties;
     float & value = status.analog.value;
 
     // Set button status
@@ -350,7 +350,7 @@ InputBodyColor TransformToColor(const CallbackStatus & callback)
 
 void SanitizeAnalog(AnalogStatus & analog, bool clamp_value)
 {
-    const auto & properties = analog.properties;
+    const AnalogProperties & properties = analog.properties;
     float & raw_value = analog.raw_value;
     float & value = analog.value;
 
@@ -394,8 +394,8 @@ void SanitizeAnalog(AnalogStatus & analog, bool clamp_value)
 
 void SanitizeStick(AnalogStatus & analog_x, AnalogStatus & analog_y, bool clamp_value)
 {
-    const auto & properties_x = analog_x.properties;
-    const auto & properties_y = analog_y.properties;
+    const AnalogProperties & properties_x = analog_x.properties;
+    const AnalogProperties & properties_y = analog_y.properties;
     float & raw_x = analog_x.raw_value;
     float & raw_y = analog_y.raw_value;
     float & x = analog_x.value;

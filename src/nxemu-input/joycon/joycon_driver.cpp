@@ -202,7 +202,7 @@ void JoyconDriver::InputThread(std::stop_token stop_token)
 
 void JoyconDriver::OnNewData(std::span<u8> buffer)
 {
-    const auto report_mode = static_cast<Joycon_ReportMode>(buffer[0]);
+    const Joycon_ReportMode report_mode = static_cast<Joycon_ReportMode>(buffer[0]);
 
     // Packages can be a little bit inconsistent. Average the delta time to provide a smoother
     // motion experience
@@ -212,8 +212,8 @@ void JoyconDriver::OnNewData(std::span<u8> buffer)
     case Joycon_ReportMode::NFC_IR_MODE_60HZ:
     case Joycon_ReportMode::SIMPLE_HID_MODE:
     {
-        const auto now = std::chrono::steady_clock::now();
-        const auto new_delta_time = static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(now - last_update).count());
+        const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+        const u64 new_delta_time = static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(now - last_update).count());
         delta_time = ((delta_time * 8) + (new_delta_time * 2)) / 10;
         last_update = now;
         joycon_poller->UpdateColor(color);
@@ -266,7 +266,7 @@ void JoyconDriver::OnNewData(std::span<u8> buffer)
         if (!amiibo_detected)
         {
             Joycon_TagInfo tag_info;
-            const auto result = nfc_protocol->GetTagInfo(tag_info);
+            const InputDriverResult result = nfc_protocol->GetTagInfo(tag_info);
             if (result == InputDriverResult::Success)
             {
                 joycon_poller->UpdateAmiibo(tag_info);
@@ -339,7 +339,7 @@ InputDriverResult JoyconDriver::SetPollingMode()
 
     if (irs_enabled && supported_features.irs)
     {
-        auto result = irs_protocol->EnableIrs();
+        InputDriverResult result = irs_protocol->EnableIrs();
         if (result == InputDriverResult::Success)
         {
             return result;
@@ -351,7 +351,7 @@ InputDriverResult JoyconDriver::SetPollingMode()
 
     if (nfc_enabled && supported_features.nfc)
     {
-        auto result = nfc_protocol->EnableNfc();
+        InputDriverResult result = nfc_protocol->EnableNfc();
         if (result == InputDriverResult::Success)
         {
             return result;
@@ -363,7 +363,7 @@ InputDriverResult JoyconDriver::SetPollingMode()
 
     if (hidbus_enabled && supported_features.hidbus)
     {
-        auto result = ring_protocol->EnableRingCon();
+        InputDriverResult result = ring_protocol->EnableRingCon();
         if (result == InputDriverResult::Success)
         {
             result = ring_protocol->StartRingconPolling();
@@ -381,7 +381,7 @@ InputDriverResult JoyconDriver::SetPollingMode()
 
     if (passive_enabled && supported_features.passive)
     {
-        const auto result = generic_protocol->EnablePassiveMode();
+        const InputDriverResult result = generic_protocol->EnablePassiveMode();
         if (result == InputDriverResult::Success)
         {
             return result;
@@ -390,7 +390,7 @@ InputDriverResult JoyconDriver::SetPollingMode()
     }
 
     // Default Mode
-    const auto result = generic_protocol->EnableActiveMode();
+    const InputDriverResult result = generic_protocol->EnableActiveMode();
     if (result != InputDriverResult::Success)
     {
         LOG_ERROR(Input, "Error enabling active mode");
@@ -497,7 +497,7 @@ InputDriverResult JoyconDriver::SetIrsConfig(Joycon_IrsMode mode_, Joycon_IrsRes
         return InputDriverResult::HandleInUse;
     }
     disable_input_thread = true;
-    const auto result = irs_protocol->SetIrsConfig(mode_, format_);
+    const InputDriverResult result = irs_protocol->SetIrsConfig(mode_, format_);
     disable_input_thread = false;
     return result;
 }
@@ -585,7 +585,7 @@ InputDriverResult JoyconDriver::SetRingConMode()
     passive_enabled = false;
     irs_enabled = false;
 
-    const auto result = SetPollingMode();
+    const InputDriverResult result = SetPollingMode();
 
     if (!ring_connected)
     {
@@ -609,7 +609,7 @@ InputDriverResult JoyconDriver::StartNfcPolling()
     }
 
     disable_input_thread = true;
-    const auto result = nfc_protocol->StartNFCPollingMode();
+    const InputDriverResult result = nfc_protocol->StartNFCPollingMode();
     disable_input_thread = false;
 
     return result;
@@ -629,7 +629,7 @@ InputDriverResult JoyconDriver::StopNfcPolling()
     }
 
     disable_input_thread = true;
-    const auto result = nfc_protocol->StopNFCPollingMode();
+    const InputDriverResult result = nfc_protocol->StopNFCPollingMode();
     disable_input_thread = false;
 
     if (amiibo_detected)
@@ -660,7 +660,7 @@ InputDriverResult JoyconDriver::ReadAmiiboData(std::vector<u8> & out_data)
 
     out_data.resize(0x21C);
     disable_input_thread = true;
-    const auto result = nfc_protocol->ReadAmiibo(out_data);
+    const InputDriverResult result = nfc_protocol->ReadAmiibo(out_data);
     disable_input_thread = false;
 
     return result;
@@ -684,7 +684,7 @@ InputDriverResult JoyconDriver::WriteNfcData(std::span<const u8> data)
     }
 
     disable_input_thread = true;
-    const auto result = nfc_protocol->WriteAmiibo(data);
+    const InputDriverResult result = nfc_protocol->WriteAmiibo(data);
     disable_input_thread = false;
 
     return result;
@@ -708,7 +708,7 @@ InputDriverResult JoyconDriver::ReadMifareData(std::span<const Joycon_MifareRead
     }
 
     disable_input_thread = true;
-    const auto result = nfc_protocol->ReadMifare(data, out_data);
+    const InputDriverResult result = nfc_protocol->ReadMifare(data, out_data);
     disable_input_thread = false;
 
     return result;
@@ -732,7 +732,7 @@ InputDriverResult JoyconDriver::WriteMifareData(std::span<const Joycon_MifareWri
     }
 
     disable_input_thread = true;
-    const auto result = nfc_protocol->WriteMifare(data);
+    const InputDriverResult result = nfc_protocol->WriteMifare(data);
     disable_input_thread = false;
 
     return result;

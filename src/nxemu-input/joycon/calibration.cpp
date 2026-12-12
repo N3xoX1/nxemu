@@ -206,12 +206,12 @@ void Joycon_CalibrationProtocol::ValidateCalibration(Joycon_MotionCalibration & 
     constexpr s16 DefaultGyroScale{0x3be7};
     constexpr s16 DefaultOffset{0};
 
-    for (auto & sensor : calibration.accelerometer)
+    for (Joycon_MotionSensorCalibration & sensor : calibration.accelerometer)
     {
         sensor.scale = ValidateValue(sensor.scale, DefaultAccelerometerScale);
         sensor.offset = ValidateValue(sensor.offset, DefaultOffset);
     }
-    for (auto & sensor : calibration.gyro)
+    for (Joycon_MotionSensorCalibration & sensor : calibration.gyro)
     {
         sensor.scale = ValidateValue(sensor.scale, DefaultGyroScale);
         sensor.offset = ValidateValue(sensor.offset, DefaultOffset);

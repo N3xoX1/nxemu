@@ -284,7 +284,7 @@ DeviceFactoryListType<InputDeviceType> DeviceFactoryList<InputDeviceType>::list;
 template <typename InputDeviceType>
 void RegisterDeviceFactory(const std::string & name, std::shared_ptr<DeviceFactory<InputDeviceType>> factory)
 {
-    auto pair = std::make_pair(name, std::move(factory));
+    std::pair<std::string, std::shared_ptr<DeviceFactory<InputDeviceType>>> pair = std::make_pair(name, std::move(factory));
     if (!DeviceFactoryList<InputDeviceType>::list.insert(std::move(pair)).second)
     {
         LOG_ERROR(Input, "Factory '{}' already registered", name);
@@ -336,8 +336,8 @@ std::unique_ptr<InputDeviceType> CreateDeviceFromString(const std::string & para
 {
     const Common::ParamPackage package(params);
     const std::string engine = package.Get("engine", "null");
-    const auto & factory_list = DeviceFactoryList<InputDeviceType>::list;
-    const auto pair = factory_list.find(engine);
+    const DeviceFactoryListType<InputDeviceType> & factory_list = DeviceFactoryList<InputDeviceType>::list;
+    const typename DeviceFactoryListType<InputDeviceType>::const_iterator pair = factory_list.find(engine);
     if (pair == factory_list.end())
     {
         if (engine != "null")
@@ -368,8 +368,8 @@ template <typename InputDeviceType>
 std::unique_ptr<InputDeviceType> CreateDevice(const Common::ParamPackage & package)
 {
     const std::string engine = package.Get("engine", "null");
-    const auto & factory_list = DeviceFactoryList<InputDeviceType>::list;
-    const auto pair = factory_list.find(engine);
+    const DeviceFactoryListType<InputDeviceType> & factory_list = DeviceFactoryList<InputDeviceType>::list;
+    const typename DeviceFactoryListType<InputDeviceType>::const_iterator pair = factory_list.find(engine);
     if (pair == factory_list.end())
     {
         if (engine != "null")
