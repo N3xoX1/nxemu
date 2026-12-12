@@ -44,11 +44,11 @@ struct DeviceStatus
     MouseStickValue mouse_stick_value{};
 
     // Data for the operating system
-    SwitchHid::KeyboardKey keyboard_state{};
-    SwitchHid::KeyboardModifier keyboard_moddifier_state{};
-    SwitchHid::MouseButton mouse_button_state{};
+    SwitchHid_KeyboardKey keyboard_state{};
+    SwitchHid_KeyboardModifier keyboard_moddifier_state{};
+    SwitchHid_MouseButton mouse_button_state{};
     MousePosition mouse_position_state{};
-    SwitchHid::AnalogStickState mouse_wheel_state{};
+    SwitchHid_AnalogStickState mouse_wheel_state{};
 };
 
 // The host keyboard and mouse, as reported to games

@@ -11,11 +11,9 @@
 
 // The nn::hid layouts the input module packs host input into. InputControllerState, InputKeyboardState and
 // InputMouseState carry them as raw values, and the operating system reads them back with its own definitions.
-namespace InputModule::SwitchHid
-{
 
 // This is nn::hid::NpadButton
-enum class NpadButton : u64
+enum class SwitchHid_NpadButton : u64
 {
     None = 0,
     A = 1U << 0,
@@ -62,10 +60,10 @@ enum class NpadButton : u64
 
     All = 0xFFFFFFFFFFFFFFFFULL,
 };
-DECLARE_ENUM_FLAG_OPERATORS(NpadButton);
+DECLARE_ENUM_FLAG_OPERATORS(SwitchHid_NpadButton);
 
 // This is nn::hid::system::NpadBatteryLevel
-enum class NpadBatteryLevel : u32
+enum class SwitchHid_NpadBatteryLevel : u32
 {
     Empty,
     Critical,
@@ -75,18 +73,18 @@ enum class NpadBatteryLevel : u32
 };
 
 // This is nn::hid::AnalogStickState
-struct AnalogStickState
+struct SwitchHid_AnalogStickState
 {
     s32 x{};
     s32 y{};
 };
-static_assert(sizeof(AnalogStickState) == 8, "AnalogStickState is an invalid size");
+static_assert(sizeof(SwitchHid_AnalogStickState) == 8, "SwitchHid_AnalogStickState is an invalid size");
 
-struct NpadButtonState
+struct SwitchHid_NpadButtonState
 {
     union
     {
-        NpadButton raw{};
+        SwitchHid_NpadButton raw{};
 
         // Buttons
         BitField<0, 1, u64> a;
@@ -135,10 +133,10 @@ struct NpadButtonState
         BitField<34, 1, u64> lagon_c_down;
     };
 };
-static_assert(sizeof(NpadButtonState) == 0x8, "NpadButtonState has incorrect size.");
+static_assert(sizeof(SwitchHid_NpadButtonState) == 0x8, "SwitchHid_NpadButtonState has incorrect size.");
 
 // This is nn::hid::DebugPadButton
-struct DebugPadButton
+struct SwitchHid_DebugPadButton
 {
     union
     {
@@ -159,16 +157,16 @@ struct DebugPadButton
         BitField<13, 1, u32> d_down;
     };
 };
-static_assert(sizeof(DebugPadButton) == 0x4, "DebugPadButton is an invalid size");
+static_assert(sizeof(SwitchHid_DebugPadButton) == 0x4, "SwitchHid_DebugPadButton is an invalid size");
 
 // This is nn::hid::VibrationValue
-struct VibrationValue
+struct SwitchHid_VibrationValue
 {
     f32 low_amplitude{};
     f32 low_frequency{};
     f32 high_amplitude{};
     f32 high_frequency{};
-    bool operator==(const VibrationValue & b)
+    bool operator==(const SwitchHid_VibrationValue & b)
     {
         if (low_amplitude != b.low_amplitude || high_amplitude != b.high_amplitude)
         {
@@ -186,9 +184,9 @@ struct VibrationValue
         return true;
     }
 };
-static_assert(sizeof(VibrationValue) == 0x10, "VibrationValue has incorrect size.");
+static_assert(sizeof(SwitchHid_VibrationValue) == 0x10, "SwitchHid_VibrationValue has incorrect size.");
 
-constexpr VibrationValue DEFAULT_VIBRATION_VALUE{
+constexpr SwitchHid_VibrationValue SWITCHHID_DEFAULT_VIBRATION_VALUE{
     .low_amplitude = 0.0f,
     .low_frequency = 160.0f,
     .high_amplitude = 0.0f,
@@ -196,7 +194,7 @@ constexpr VibrationValue DEFAULT_VIBRATION_VALUE{
 };
 
 // This is nn::hid::KeyboardModifier
-struct KeyboardModifier
+struct SwitchHid_KeyboardModifier
 {
     union
     {
@@ -213,18 +211,18 @@ struct KeyboardModifier
         BitField<12, 1, u32> hiragana;
     };
 };
-static_assert(sizeof(KeyboardModifier) == 0x4, "KeyboardModifier is an invalid size");
+static_assert(sizeof(SwitchHid_KeyboardModifier) == 0x4, "SwitchHid_KeyboardModifier is an invalid size");
 
 // This is nn::hid::KeyboardKey
-struct KeyboardKey
+struct SwitchHid_KeyboardKey
 {
     // This should be a 256 bit flag
     std::array<u8, 32> key{};
 };
-static_assert(sizeof(KeyboardKey) == 0x20, "KeyboardKey is an invalid size");
+static_assert(sizeof(SwitchHid_KeyboardKey) == 0x20, "SwitchHid_KeyboardKey is an invalid size");
 
 // This is nn::hid::MouseButton
-struct MouseButton
+struct SwitchHid_MouseButton
 {
     union
     {
@@ -236,6 +234,4 @@ struct MouseButton
         BitField<4, 1, u32> back;
     };
 };
-static_assert(sizeof(MouseButton) == 0x4, "MouseButton is an invalid size");
-
-} // namespace InputModule::SwitchHid
+static_assert(sizeof(SwitchHid_MouseButton) == 0x4, "SwitchHid_MouseButton is an invalid size");

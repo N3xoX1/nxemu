@@ -892,31 +892,31 @@ void InputController::SetBattery(const Common::Input::CallbackStatus & callback,
 
     bool is_charging = false;
     bool is_powered = false;
-    SwitchHid::NpadBatteryLevel battery_level = SwitchHid::NpadBatteryLevel::Empty;
+    SwitchHid_NpadBatteryLevel battery_level = SwitchHid_NpadBatteryLevel::Empty;
     switch (controller.battery_values[index])
     {
     case Common::Input::BatteryLevel::Charging:
         is_charging = true;
         is_powered = true;
-        battery_level = SwitchHid::NpadBatteryLevel::Full;
+        battery_level = SwitchHid_NpadBatteryLevel::Full;
         break;
     case Common::Input::BatteryLevel::Medium:
-        battery_level = SwitchHid::NpadBatteryLevel::High;
+        battery_level = SwitchHid_NpadBatteryLevel::High;
         break;
     case Common::Input::BatteryLevel::Low:
-        battery_level = SwitchHid::NpadBatteryLevel::Low;
+        battery_level = SwitchHid_NpadBatteryLevel::Low;
         break;
     case Common::Input::BatteryLevel::Critical:
-        battery_level = SwitchHid::NpadBatteryLevel::Critical;
+        battery_level = SwitchHid_NpadBatteryLevel::Critical;
         break;
     case Common::Input::BatteryLevel::Empty:
-        battery_level = SwitchHid::NpadBatteryLevel::Empty;
+        battery_level = SwitchHid_NpadBatteryLevel::Empty;
         break;
     case Common::Input::BatteryLevel::None:
     case Common::Input::BatteryLevel::Full:
     default:
         is_powered = true;
-        battery_level = SwitchHid::NpadBatteryLevel::Full;
+        battery_level = SwitchHid_NpadBatteryLevel::Full;
         break;
     }
 
@@ -1022,7 +1022,7 @@ bool InputController::SetVibration(InputDeviceIndex device, const InputVibration
     {
         return false;
     }
-    const SwitchHid::VibrationValue vibration{
+    const SwitchHid_VibrationValue vibration{
         .low_amplitude = vibration_value.low_amplitude,
         .low_frequency = vibration_value.low_frequency,
         .high_amplitude = vibration_value.high_amplitude,
@@ -1401,15 +1401,15 @@ void InputController::StatusUpdate()
     }
 }
 
-SwitchHid::NpadButton InputController::GetTurboButtonMask() const
+SwitchHid_NpadButton InputController::GetTurboButtonMask() const
 {
     // Apply no mask when disabled
     if (turbo_button_state < TURBO_BUTTON_DELAY)
     {
-        return SwitchHid::NpadButton::All;
+        return SwitchHid_NpadButton::All;
     }
 
-    SwitchHid::NpadButtonState button_mask{};
+    SwitchHid_NpadButtonState button_mask{};
     for (std::size_t index = 0; index < controller.button_values.size(); ++index)
     {
         if (!controller.button_values[index].turbo)
@@ -1472,7 +1472,7 @@ SwitchHid::NpadButton InputController::GetTurboButtonMask() const
         }
     }
 
-    return static_cast<SwitchHid::NpadButton>(~button_mask.raw);
+    return static_cast<SwitchHid_NpadButton>(~button_mask.raw);
 }
 
 } // namespace InputModule
