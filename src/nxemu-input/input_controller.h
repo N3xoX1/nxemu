@@ -18,8 +18,6 @@
 #include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputModule
-{
 // The host side of one emulated controller: the player settings, the mapped devices and the state
 // they produce. The operating system owns the live Switch side (npad style, connected state,
 // supported styles) and reads its starting values from the player settings.
@@ -198,4 +196,3 @@ private:
     // Stores the current status of all controller input
     ControllerStatus controller;
 };
-} // namespace InputModule

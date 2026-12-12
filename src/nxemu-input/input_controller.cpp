@@ -10,8 +10,6 @@
 #include "input_settings.h"
 #include "yuzu_common/polyfill_ranges.h"
 
-namespace InputModule
-{
 namespace
 {
 constexpr s32 HID_JOYSTICK_MAX = 0x7fff;
@@ -1474,5 +1472,3 @@ SwitchHid_NpadButton InputController::GetTurboButtonMask() const
 
     return static_cast<SwitchHid_NpadButton>(~button_mask.raw);
 }
-
-} // namespace InputModule

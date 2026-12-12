@@ -7,9 +7,6 @@
 #include "input.h"
 #include "input_converter.h"
 
-namespace InputModule
-{
-
 Common::Input::BatteryStatus TransformToBattery(const Common::Input::CallbackStatus & callback)
 {
     Common::Input::BatteryStatus battery{Common::Input::BatteryStatus::None};
@@ -478,5 +475,3 @@ void SanitizeStick(AnalogStatus & analog_x, AnalogStatus & analog_y, bool clamp_
         y /= r;
     }
 }
-
-} // namespace InputModule

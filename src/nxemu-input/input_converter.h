@@ -7,9 +7,6 @@
 #include "yuzu_common/common_types.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputModule
-{
-
 /**
  * Converts raw input data into a valid battery status.
  *
@@ -107,5 +104,3 @@ void SanitizeAnalog(AnalogStatus & analog, bool clamp_value);
  * @param clamp_value bool that determines if the value needs to be clamped into the unit circle.
  */
 void SanitizeStick(AnalogStatus & analog_x, AnalogStatus & analog_y, bool clamp_value);
-
-} // namespace InputModule

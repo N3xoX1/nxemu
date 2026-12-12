@@ -14,18 +14,16 @@
 #include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputModule
-{
-using KeyboardDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)::KeyboardKey::NumKeyboardKeys>;
-using KeyboardModifierDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)::KeyboardModifier::NumKeyboardMods>;
-using MouseButtonDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)::MouseButton::NumMouseButtons>;
-using MouseWheelDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)::MouseWheel::NumMouseWheels>;
+using KeyboardDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)KeyboardKey::NumKeyboardKeys>;
+using KeyboardModifierDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)KeyboardModifier::NumKeyboardMods>;
+using MouseButtonDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)MouseButton::NumMouseButtons>;
+using MouseWheelDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)MouseWheel::NumMouseWheels>;
 using MouseStickDevice = std::unique_ptr<Common::Input::InputDevice>;
 
-using KeyboardValues = std::array<Common::Input::ButtonStatus, (size_t)::KeyboardKey::NumKeyboardKeys>;
-using KeyboardModifierValues = std::array<Common::Input::ButtonStatus, (size_t)::KeyboardModifier::NumKeyboardMods>;
-using MouseButtonValues = std::array<Common::Input::ButtonStatus, (size_t)::MouseButton::NumMouseButtons>;
-using MouseWheelValues = std::array<AnalogStatus, (size_t)::MouseWheel::NumMouseWheels>;
+using KeyboardValues = std::array<Common::Input::ButtonStatus, (size_t)KeyboardKey::NumKeyboardKeys>;
+using KeyboardModifierValues = std::array<Common::Input::ButtonStatus, (size_t)KeyboardModifier::NumKeyboardMods>;
+using MouseButtonValues = std::array<Common::Input::ButtonStatus, (size_t)MouseButton::NumMouseButtons>;
+using MouseWheelValues = std::array<AnalogStatus, (size_t)MouseWheel::NumMouseWheels>;
 using MouseStickValue = Common::Input::TouchStatus;
 
 struct MousePosition
@@ -94,5 +92,3 @@ private:
     // Stores the current status of all external device input
     DeviceStatus device_status;
 };
-
-} // namespace InputModule

@@ -6,8 +6,6 @@
 #include "input_settings.h"
 #include "yuzu_common/logging/log.h"
 
-namespace InputModule
-{
 namespace
 {
 void UpdateConsoleMotion(InputConsoleMotion & motion, const MotionInput & emulated, f32 sensitivity)
@@ -234,4 +232,3 @@ std::optional<std::size_t> InputConsole::GetNextFreeIndex() const
     }
     return std::nullopt;
 }
-} // namespace InputModule

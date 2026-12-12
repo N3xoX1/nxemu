@@ -109,7 +109,7 @@ InputManager::InputManager(ISystemModules & /*modules*/) :
 {
     for (uint32_t player = 0; player < m_controllers.size(); player++)
     {
-        m_controllers[player] = std::make_unique<InputModule::InputController>(player);
+        m_controllers[player] = std::make_unique<InputController>(player);
     }
 }
 
@@ -139,7 +139,7 @@ void InputManager::InitializeInput()
 
 void InputManager::ReloadInputDevices()
 {
-    for (std::unique_ptr<InputModule::InputController> & controller : m_controllers)
+    for (std::unique_ptr<InputController> & controller : m_controllers)
     {
         controller->ReloadFromSettings();
     }
@@ -226,7 +226,7 @@ InputCommon::InputEngine * InputManager::FindMappableEngine(const IParamPackage 
 
 void InputManager::UnloadInputDevices()
 {
-    for (std::unique_ptr<InputModule::InputController> & controller : m_controllers)
+    for (std::unique_ptr<InputController> & controller : m_controllers)
     {
         controller->UnloadInput();
     }

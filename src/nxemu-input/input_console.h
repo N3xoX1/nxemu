@@ -15,8 +15,6 @@
 #include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputModule
-{
 // Touch and motion of the console itself
 class InputConsole
 {
@@ -70,4 +68,3 @@ private:
     // Data for the operating system
     InputConsoleState state{};
 };
-} // namespace InputModule

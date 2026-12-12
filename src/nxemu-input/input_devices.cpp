@@ -7,9 +7,6 @@
 #include "input_converter.h"
 #include "input_devices.h"
 
-namespace InputModule
-{
-
 InputDevices::InputDevices() = default;
 
 InputDevices::~InputDevices() = default;
@@ -222,7 +219,7 @@ void InputDevices::UpdateKey(std::size_t key_index, bool status)
     }
 }
 
-static bool EitherPressed(const KeyboardModifierValues & values, ::KeyboardModifier left, ::KeyboardModifier right)
+static bool EitherPressed(const KeyboardModifierValues & values, KeyboardModifier left, KeyboardModifier right)
 {
     return values[(std::size_t)left].value || values[(std::size_t)right].value;
 }
@@ -271,42 +268,42 @@ void InputDevices::SetKeyboardModifier(const Common::Input::CallbackStatus & cal
         return;
     }
 
-    switch ((::KeyboardModifier)index)
+    switch ((KeyboardModifier)index)
     {
-    case ::KeyboardModifier::LeftControl:
-    case ::KeyboardModifier::RightControl:
-        device_status.keyboard_moddifier_state.control.Assign(EitherPressed(device_status.keyboard_moddifier_values, ::KeyboardModifier::LeftControl, ::KeyboardModifier::RightControl));
+    case KeyboardModifier::LeftControl:
+    case KeyboardModifier::RightControl:
+        device_status.keyboard_moddifier_state.control.Assign(EitherPressed(device_status.keyboard_moddifier_values, KeyboardModifier::LeftControl, KeyboardModifier::RightControl));
         break;
-    case ::KeyboardModifier::LeftShift:
-    case ::KeyboardModifier::RightShift:
-        device_status.keyboard_moddifier_state.shift.Assign(EitherPressed(device_status.keyboard_moddifier_values, ::KeyboardModifier::LeftShift, ::KeyboardModifier::RightShift));
+    case KeyboardModifier::LeftShift:
+    case KeyboardModifier::RightShift:
+        device_status.keyboard_moddifier_state.shift.Assign(EitherPressed(device_status.keyboard_moddifier_values, KeyboardModifier::LeftShift, KeyboardModifier::RightShift));
         break;
-    case ::KeyboardModifier::LeftAlt:
+    case KeyboardModifier::LeftAlt:
         device_status.keyboard_moddifier_state.left_alt.Assign(current_status.value);
         break;
-    case ::KeyboardModifier::RightAlt:
+    case KeyboardModifier::RightAlt:
         device_status.keyboard_moddifier_state.right_alt.Assign(current_status.value);
         break;
-    case ::KeyboardModifier::LeftMeta:
-    case ::KeyboardModifier::RightMeta:
-        device_status.keyboard_moddifier_state.gui.Assign(EitherPressed(device_status.keyboard_moddifier_values, ::KeyboardModifier::LeftMeta, ::KeyboardModifier::RightMeta));
+    case KeyboardModifier::LeftMeta:
+    case KeyboardModifier::RightMeta:
+        device_status.keyboard_moddifier_state.gui.Assign(EitherPressed(device_status.keyboard_moddifier_values, KeyboardModifier::LeftMeta, KeyboardModifier::RightMeta));
         break;
-    case ::KeyboardModifier::CapsLock:
+    case KeyboardModifier::CapsLock:
         device_status.keyboard_moddifier_state.caps_lock.Assign(current_status.value);
         break;
-    case ::KeyboardModifier::ScrollLock:
+    case KeyboardModifier::ScrollLock:
         device_status.keyboard_moddifier_state.scroll_lock.Assign(current_status.value);
         break;
-    case ::KeyboardModifier::NumLock:
+    case KeyboardModifier::NumLock:
         device_status.keyboard_moddifier_state.num_lock.Assign(current_status.value);
         break;
-    case ::KeyboardModifier::Katakana:
+    case KeyboardModifier::Katakana:
         device_status.keyboard_moddifier_state.katakana.Assign(current_status.value);
         break;
-    case ::KeyboardModifier::Hiragana:
+    case KeyboardModifier::Hiragana:
         device_status.keyboard_moddifier_state.hiragana.Assign(current_status.value);
         break;
-    case ::KeyboardModifier::NumKeyboardMods:
+    case KeyboardModifier::NumKeyboardMods:
         break;
     }
 }
@@ -355,24 +352,24 @@ void InputDevices::SetMouseButton(const Common::Input::CallbackStatus & callback
         return;
     }
 
-    switch ((::MouseButton)index)
+    switch ((MouseButton)index)
     {
-    case ::MouseButton::Left:
+    case MouseButton::Left:
         device_status.mouse_button_state.left.Assign(current_status.value);
         break;
-    case ::MouseButton::Right:
+    case MouseButton::Right:
         device_status.mouse_button_state.right.Assign(current_status.value);
         break;
-    case ::MouseButton::Middle:
+    case MouseButton::Middle:
         device_status.mouse_button_state.middle.Assign(current_status.value);
         break;
-    case ::MouseButton::Forward:
+    case MouseButton::Forward:
         device_status.mouse_button_state.forward.Assign(current_status.value);
         break;
-    case ::MouseButton::Back:
+    case MouseButton::Back:
         device_status.mouse_button_state.back.Assign(current_status.value);
         break;
-    case ::MouseButton::NumMouseButtons:
+    case MouseButton::NumMouseButtons:
         break;
     }
 }
@@ -388,15 +385,15 @@ void InputDevices::SetMouseWheel(const Common::Input::CallbackStatus & callback,
 
     device_status.mouse_wheel_values[index] = analog_value;
 
-    switch ((::MouseWheel)index)
+    switch ((MouseWheel)index)
     {
-    case ::MouseWheel::X:
+    case MouseWheel::X:
         device_status.mouse_wheel_state.x = static_cast<s32>(analog_value.value);
         break;
-    case ::MouseWheel::Y:
+    case MouseWheel::Y:
         device_status.mouse_wheel_state.y = static_cast<s32>(analog_value.value);
         break;
-    case ::MouseWheel::NumMouseWheels:
+    case MouseWheel::NumMouseWheels:
         break;
     }
 }
@@ -429,5 +426,3 @@ void InputDevices::GetMouseState(InputMouseState & state) const
     state.wheel_x = device_status.mouse_wheel_state.x;
     state.wheel_y = device_status.mouse_wheel_state.y;
 }
-
-} // namespace InputModule

@@ -103,7 +103,7 @@ private:
     InputCommon::Android * m_android = nullptr;
 #endif
     mutable InputCommon::MappingFactory m_mappingFactory; // GetNextInput is const in the spec but takes from the queue
-    std::array<std::unique_ptr<InputModule::InputController>, INPUT_MAX_PLAYERS> m_controllers;
-    InputModule::InputConsole m_console;
-    InputModule::InputDevices m_devices;
+    std::array<std::unique_ptr<InputController>, INPUT_MAX_PLAYERS> m_controllers;
+    InputConsole m_console;
+    InputDevices m_devices;
 };

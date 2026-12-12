@@ -6,9 +6,6 @@
 #include "motion_input.h"
 #include "yuzu_common/math_util.h"
 
-namespace InputModule
-{
-
 MotionInput::MotionInput()
 {
     // Initialize PID constants with default values
@@ -434,4 +431,3 @@ void MotionInput::SetOrientationFromAccelerometer()
         quat = quat.Normalized();
     }
 }
-} // namespace InputModule
