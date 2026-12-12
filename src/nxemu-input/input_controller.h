@@ -98,7 +98,7 @@ private:
         MotionInput emulated{};
     };
 
-    static constexpr InputPowerInfo FullPowerInfo{false, false, static_cast<uint32_t>(SwitchHid::NpadBatteryLevel::Full)};
+    static constexpr InputPowerInfo FullPowerInfo{false, false, static_cast<uint32_t>(SwitchHid_NpadBatteryLevel::Full)};
 
     struct ControllerStatus
     {
@@ -114,8 +114,8 @@ private:
         Common::Input::NfcStatus nfc_values{};
 
         // Data for the operating system
-        SwitchHid::NpadButtonState npad_button_state{};
-        SwitchHid::DebugPadButton debug_pad_button_state{};
+        SwitchHid_NpadButtonState npad_button_state{};
+        SwitchHid_DebugPadButton debug_pad_button_state{};
         bool home{};
         bool capture{};
         InputStick left_stick{};
@@ -147,7 +147,7 @@ private:
     void SetNfc(const Common::Input::CallbackStatus & callback);
 
     std::vector<Common::ParamPackage> MappedDevices() const;
-    SwitchHid::NpadButton GetTurboButtonMask() const;
+    SwitchHid_NpadButton GetTurboButtonMask() const;
     void TriggerOnChange(ControllerTriggerType type);
 
     const uint32_t player_index;
@@ -157,7 +157,7 @@ private:
     bool is_initialized{false};
     f32 motion_sensitivity{MotionInput::IsAtRestStandard};
     u32 turbo_button_state{0};
-    std::array<SwitchHid::VibrationValue, 2> last_vibration_value{SwitchHid::DEFAULT_VIBRATION_VALUE, SwitchHid::DEFAULT_VIBRATION_VALUE};
+    std::array<SwitchHid_VibrationValue, 2> last_vibration_value{SWITCHHID_DEFAULT_VIBRATION_VALUE, SWITCHHID_DEFAULT_VIBRATION_VALUE};
     std::array<std::chrono::steady_clock::time_point, 2> last_vibration_timepoint{};
 
     ButtonParams button_params;
