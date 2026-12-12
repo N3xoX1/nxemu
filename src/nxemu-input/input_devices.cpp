@@ -27,7 +27,7 @@ void InputDevices::ReloadInput()
     const Common::ParamPackage keyboard_params{"engine:keyboard,port:1"};
 
     std::size_t key_index = 0;
-    for (auto & mouse_device : mouse_button_devices)
+    for (std::unique_ptr<InputDevice> & mouse_device : mouse_button_devices)
     {
         Common::ParamPackage mouse_button_params = mouse_params;
         mouse_button_params.Set("button", static_cast<int>(key_index));
@@ -45,7 +45,7 @@ void InputDevices::ReloadInput()
 
     // First two axis are reserved for mouse position
     key_index = 2;
-    for (auto & mouse_device : mouse_wheel_devices)
+    for (std::unique_ptr<InputDevice> & mouse_device : mouse_wheel_devices)
     {
         Common::ParamPackage mouse_wheel_params = mouse_params;
         mouse_wheel_params.Set("axis", static_cast<int>(key_index));
@@ -54,7 +54,7 @@ void InputDevices::ReloadInput()
     }
 
     key_index = 0;
-    for (auto & keyboard_device : keyboard_devices)
+    for (std::unique_ptr<InputDevice> & keyboard_device : keyboard_devices)
     {
         Common::ParamPackage keyboard_key_params = keyboard_params;
         keyboard_key_params.Set("button", static_cast<int>(key_index));
@@ -64,7 +64,7 @@ void InputDevices::ReloadInput()
     }
 
     key_index = 0;
-    for (auto & keyboard_device : keyboard_modifier_devices)
+    for (std::unique_ptr<InputDevice> & keyboard_device : keyboard_modifier_devices)
     {
         Common::ParamPackage keyboard_moddifier_params = keyboard_params;
         keyboard_moddifier_params.Set("button", static_cast<int>(key_index));
@@ -137,20 +137,20 @@ void InputDevices::ReloadInput()
 
 void InputDevices::UnloadInput()
 {
-    for (auto & button : mouse_button_devices)
+    for (std::unique_ptr<InputDevice> & button : mouse_button_devices)
     {
         button.reset();
     }
-    for (auto & analog : mouse_wheel_devices)
+    for (std::unique_ptr<InputDevice> & analog : mouse_wheel_devices)
     {
         analog.reset();
     }
     mouse_stick_device.reset();
-    for (auto & button : keyboard_devices)
+    for (std::unique_ptr<InputDevice> & button : keyboard_devices)
     {
         button.reset();
     }
-    for (auto & button : keyboard_modifier_devices)
+    for (std::unique_ptr<InputDevice> & button : keyboard_modifier_devices)
     {
         button.reset();
     }
@@ -164,8 +164,8 @@ void InputDevices::SetKeyboardButton(const CallbackStatus & callback, std::size_
     }
     std::unique_lock lock{mutex};
     bool value_changed = false;
-    const auto new_status = TransformToButton(callback);
-    auto & current_status = device_status.keyboard_values[index];
+    const ButtonStatus new_status = TransformToButton(callback);
+    ButtonStatus & current_status = device_status.keyboard_values[index];
     current_status.toggle = new_status.toggle;
 
     // Update button status with current status
@@ -207,7 +207,7 @@ void InputDevices::SetKeyboardButton(const CallbackStatus & callback, std::size_
 void InputDevices::UpdateKey(std::size_t key_index, bool status)
 {
     constexpr std::size_t KEYS_PER_BYTE = 8;
-    auto & entry = device_status.keyboard_state.key[key_index / KEYS_PER_BYTE];
+    u8 & entry = device_status.keyboard_state.key[key_index / KEYS_PER_BYTE];
     const u8 mask = static_cast<u8>(1 << (key_index % KEYS_PER_BYTE));
     if (status)
     {
@@ -232,8 +232,8 @@ void InputDevices::SetKeyboardModifier(const CallbackStatus & callback, std::siz
     }
     std::unique_lock lock{mutex};
     bool value_changed = false;
-    const auto new_status = TransformToButton(callback);
-    auto & current_status = device_status.keyboard_moddifier_values[index];
+    const ButtonStatus new_status = TransformToButton(callback);
+    ButtonStatus & current_status = device_status.keyboard_moddifier_values[index];
     current_status.toggle = new_status.toggle;
 
     // Update button status with current
@@ -316,8 +316,8 @@ void InputDevices::SetMouseButton(const CallbackStatus & callback, std::size_t i
     }
     std::unique_lock lock{mutex};
     bool value_changed = false;
-    const auto new_status = TransformToButton(callback);
-    auto & current_status = device_status.mouse_button_values[index];
+    const ButtonStatus new_status = TransformToButton(callback);
+    ButtonStatus & current_status = device_status.mouse_button_values[index];
     current_status.toggle = new_status.toggle;
 
     // Update button status with current
@@ -381,7 +381,7 @@ void InputDevices::SetMouseWheel(const CallbackStatus & callback, std::size_t in
         return;
     }
     std::unique_lock lock{mutex};
-    const auto analog_value = TransformToAnalog(callback);
+    const AnalogStatus analog_value = TransformToAnalog(callback);
 
     device_status.mouse_wheel_values[index] = analog_value;
 
@@ -401,7 +401,7 @@ void InputDevices::SetMouseWheel(const CallbackStatus & callback, std::size_t in
 void InputDevices::SetMousePosition(const CallbackStatus & callback)
 {
     std::unique_lock lock{mutex};
-    const auto touch_value = TransformToTouch(callback);
+    const TouchStatus touch_value = TransformToTouch(callback);
 
     device_status.mouse_stick_value = touch_value;
 

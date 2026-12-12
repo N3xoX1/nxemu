@@ -60,11 +60,16 @@ SDL_GamepadBinding GetBindForAxis(SDL_Gamepad * controller, SDL_GamepadAxis axis
 {
     return GetBinding(controller, SDL_GAMEPAD_BINDTYPE_AXIS, axis);
 }
+
+f32 ApplyAmplitudeExponent(f32 amplitude, f32 exponent)
+{
+    return (amplitude + std::pow(amplitude, exponent)) * 0.5f * 0xFFFF;
+}
 } // Anonymous namespace
 
 static bool SDLCALL SDLEventWatcher(void * user_data, SDL_Event * event)
 {
-    auto * const sdl_state = static_cast<SDLDriver *>(user_data);
+    SDLDriver * const sdl_state = static_cast<SDLDriver *>(user_data);
 
     sdl_state->HandleGameControllerEvent(*event);
 
@@ -205,7 +210,7 @@ public:
     {
         if (sdl_controller)
         {
-            const auto type = SDL_GetGamepadType(sdl_controller.get());
+            const SDL_GamepadType type = SDL_GetGamepadType(sdl_controller.get());
             return (type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO) ||
                    (type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT) ||
                    (type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT) ||
@@ -353,7 +358,7 @@ public:
             default:
                 break;
             }
-            const auto name = SDL_GetGamepadName(sdl_controller.get());
+            const char * const name = SDL_GetGamepadName(sdl_controller.get());
             if (name)
             {
                 return name;
@@ -362,7 +367,7 @@ public:
 
         if (sdl_joystick)
         {
-            const auto name = SDL_GetJoystickName(sdl_joystick.get());
+            const char * const name = SDL_GetJoystickName(sdl_joystick.get());
             if (name)
             {
                 return name;
@@ -391,20 +396,20 @@ private:
 std::shared_ptr<SDLJoystick> SDLDriver::GetSDLJoystickByGUID(const Common::UUID & guid, int port)
 {
     std::scoped_lock lock{joystick_map_mutex};
-    const auto it = joystick_map.find(guid);
+    const SDLJoystickMap::iterator it = joystick_map.find(guid);
 
     if (it != joystick_map.end())
     {
         while (it->second.size() <= static_cast<std::size_t>(port))
         {
-            auto joystick = std::make_shared<SDLJoystick>(guid, static_cast<int>(it->second.size()), nullptr, nullptr);
+            std::shared_ptr<SDLJoystick> joystick = std::make_shared<SDLJoystick>(guid, static_cast<int>(it->second.size()), nullptr, nullptr);
             it->second.emplace_back(std::move(joystick));
         }
 
         return it->second[static_cast<std::size_t>(port)];
     }
 
-    auto joystick = std::make_shared<SDLJoystick>(guid, 0, nullptr, nullptr);
+    std::shared_ptr<SDLJoystick> joystick = std::make_shared<SDLJoystick>(guid, 0, nullptr, nullptr);
 
     return joystick_map[guid].emplace_back(std::move(joystick));
 }
@@ -416,18 +421,18 @@ std::shared_ptr<SDLJoystick> SDLDriver::GetSDLJoystickByGUID(const std::string &
 
 std::shared_ptr<SDLJoystick> SDLDriver::GetSDLJoystickBySDLID(SDL_JoystickID sdl_id)
 {
-    auto sdl_joystick = SDL_GetJoystickFromID(sdl_id);
-    const auto guid = GetGUID(sdl_joystick);
+    SDL_Joystick * sdl_joystick = SDL_GetJoystickFromID(sdl_id);
+    const Common::UUID guid = GetGUID(sdl_joystick);
 
     std::scoped_lock lock{joystick_map_mutex};
-    const auto map_it = joystick_map.find(guid);
+    const SDLJoystickMap::iterator map_it = joystick_map.find(guid);
 
     if (map_it == joystick_map.end())
     {
         return nullptr;
     }
 
-    const auto vec_it = std::find_if(map_it->second.begin(), map_it->second.end(), [&sdl_joystick](const auto & joystick) {
+    const SDLJoystickList::iterator vec_it = std::find_if(map_it->second.begin(), map_it->second.end(), [&sdl_joystick](const std::shared_ptr<SDLJoystick> & joystick) {
         return joystick->GetSDLJoystick() == sdl_joystick;
     });
 
@@ -460,7 +465,7 @@ void SDLDriver::InitJoystick(SDL_JoystickID instance_id)
         sdl_gamecontroller = SDL_OpenGamepad(instance_id);
     }
 
-    const auto guid = GetGUID(sdl_joystick);
+    const Common::UUID guid = GetGUID(sdl_joystick);
 
     if (inputSettings.enable_joycon_driver)
     {
@@ -488,15 +493,15 @@ void SDLDriver::InitJoystick(SDL_JoystickID instance_id)
     std::scoped_lock lock{joystick_map_mutex};
     if (joystick_map.find(guid) == joystick_map.end())
     {
-        auto joystick = std::make_shared<SDLJoystick>(guid, 0, sdl_joystick, sdl_gamecontroller);
+        std::shared_ptr<SDLJoystick> joystick = std::make_shared<SDLJoystick>(guid, 0, sdl_joystick, sdl_gamecontroller);
         PreSetController(joystick->GetPadIdentifier());
         joystick->EnableMotion();
         joystick_map[guid].emplace_back(std::move(joystick));
         return;
     }
 
-    auto & joystick_guid_list = joystick_map[guid];
-    const auto joystick_it = std::find_if(joystick_guid_list.begin(), joystick_guid_list.end(), [](const auto & joystick) { return !joystick->GetSDLJoystick(); });
+    SDLJoystickList & joystick_guid_list = joystick_map[guid];
+    const SDLJoystickList::iterator joystick_it = std::find_if(joystick_guid_list.begin(), joystick_guid_list.end(), [](const std::shared_ptr<SDLJoystick> & joystick) { return !joystick->GetSDLJoystick(); });
 
     if (joystick_it != joystick_guid_list.end())
     {
@@ -506,7 +511,7 @@ void SDLDriver::InitJoystick(SDL_JoystickID instance_id)
     }
 
     const int port = static_cast<int>(joystick_guid_list.size());
-    auto joystick = std::make_shared<SDLJoystick>(guid, port, sdl_joystick, sdl_gamecontroller);
+    std::shared_ptr<SDLJoystick> joystick = std::make_shared<SDLJoystick>(guid, port, sdl_joystick, sdl_gamecontroller);
     PreSetController(joystick->GetPadIdentifier());
     joystick->EnableMotion();
     joystick_guid_list.emplace_back(std::move(joystick));
@@ -518,12 +523,12 @@ void SDLDriver::CloseJoystick(SDL_Joystick * sdl_joystick)
     {
         return;
     }
-    const auto guid = GetGUID(sdl_joystick);
+    const Common::UUID guid = GetGUID(sdl_joystick);
 
     std::scoped_lock lock{joystick_map_mutex};
     // This call to guid is safe since the joystick is guaranteed to be in the map
-    const auto & joystick_guid_list = joystick_map[guid];
-    const auto joystick_it = std::find_if(joystick_guid_list.begin(), joystick_guid_list.end(), [&sdl_joystick](const auto & joystick) {
+    const SDLJoystickList & joystick_guid_list = joystick_map[guid];
+    const SDLJoystickList::const_iterator joystick_it = std::find_if(joystick_guid_list.begin(), joystick_guid_list.end(), [&sdl_joystick](const std::shared_ptr<SDLJoystick> & joystick) {
         return joystick->GetSDLJoystick() == sdl_joystick;
     });
 
@@ -556,7 +561,7 @@ void SDLDriver::HandleGameControllerEvent(const SDL_Event & event)
     {
     case SDL_EVENT_JOYSTICK_BUTTON_UP:
     {
-        if (const auto joystick = GetSDLJoystickBySDLID(event.jbutton.which))
+        if (const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickBySDLID(event.jbutton.which))
         {
             const PadIdentifier identifier = joystick->GetPadIdentifier();
             SetButton(identifier, event.jbutton.button, false);
@@ -565,7 +570,7 @@ void SDLDriver::HandleGameControllerEvent(const SDL_Event & event)
     }
     case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
     {
-        if (const auto joystick = GetSDLJoystickBySDLID(event.jbutton.which))
+        if (const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickBySDLID(event.jbutton.which))
         {
             const PadIdentifier identifier = joystick->GetPadIdentifier();
             SetButton(identifier, event.jbutton.button, true);
@@ -574,7 +579,7 @@ void SDLDriver::HandleGameControllerEvent(const SDL_Event & event)
     }
     case SDL_EVENT_JOYSTICK_HAT_MOTION:
     {
-        if (const auto joystick = GetSDLJoystickBySDLID(event.jhat.which))
+        if (const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickBySDLID(event.jhat.which))
         {
             const PadIdentifier identifier = joystick->GetPadIdentifier();
             SetHatButton(identifier, event.jhat.hat, event.jhat.value);
@@ -583,7 +588,7 @@ void SDLDriver::HandleGameControllerEvent(const SDL_Event & event)
     }
     case SDL_EVENT_JOYSTICK_AXIS_MOTION:
     {
-        if (const auto joystick = GetSDLJoystickBySDLID(event.jaxis.which))
+        if (const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickBySDLID(event.jaxis.which))
         {
             const PadIdentifier identifier = joystick->GetPadIdentifier();
             SetAxis(identifier, event.jaxis.axis, event.jaxis.value / 32767.0f);
@@ -592,7 +597,7 @@ void SDLDriver::HandleGameControllerEvent(const SDL_Event & event)
     }
     case SDL_EVENT_GAMEPAD_SENSOR_UPDATE:
     {
-        if (auto joystick = GetSDLJoystickBySDLID(event.gsensor.which))
+        if (std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickBySDLID(event.gsensor.which))
         {
             if (joystick->UpdateMotion(event.gsensor))
             {
@@ -604,7 +609,7 @@ void SDLDriver::HandleGameControllerEvent(const SDL_Event & event)
     }
     case SDL_EVENT_JOYSTICK_BATTERY_UPDATED:
     {
-        if (auto joystick = GetSDLJoystickBySDLID(event.jbattery.which))
+        if (std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickBySDLID(event.jbattery.which))
         {
             const PadIdentifier identifier = joystick->GetPadIdentifier();
             SetBattery(identifier, joystick->GetBatteryLevel(event.jbattery.state, event.jbattery.percent));
@@ -736,7 +741,7 @@ std::vector<Common::ParamPackage> SDLDriver::GetInputDevices() const
     std::unordered_map<int, std::shared_ptr<SDLJoystick>> joycon_pairs;
     for (const auto & [key, value] : joystick_map)
     {
-        for (const auto & joystick : value)
+        for (const std::shared_ptr<SDLJoystick> & joystick : value)
         {
             if (!joystick->GetSDLJoystick())
             {
@@ -759,7 +764,7 @@ std::vector<Common::ParamPackage> SDLDriver::GetInputDevices() const
     // Add dual controllers
     for (const auto & [key, value] : joystick_map)
     {
-        for (const auto & joystick : value)
+        for (const std::shared_ptr<SDLJoystick> & joystick : value)
         {
             if (joystick->IsJoyconRight())
             {
@@ -767,7 +772,7 @@ std::vector<Common::ParamPackage> SDLDriver::GetInputDevices() const
                 {
                     continue;
                 }
-                const auto joystick2 = joycon_pairs.at(joystick->GetPort());
+                const std::shared_ptr<SDLJoystick> joystick2 = joycon_pairs.at(joystick->GetPort());
 
                 const std::string name = fmt::format("{} {}", "Nintendo Dual Joy-Con", joystick->GetPort());
                 devices.emplace_back(Common::ParamPackage{
@@ -785,10 +790,7 @@ std::vector<Common::ParamPackage> SDLDriver::GetInputDevices() const
 
 InputDriverResult SDLDriver::SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration)
 {
-    const auto joystick = GetSDLJoystickByGUID(identifier.guid.RawString(), static_cast<int>(identifier.port));
-    const auto process_amplitude_exp = [](f32 amplitude, f32 factor) {
-        return (amplitude + std::pow(amplitude, factor)) * 0.5f * 0xFFFF;
-    };
+    const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickByGUID(identifier.guid.RawString(), static_cast<int>(identifier.port));
 
     // Default exponential curve for rumble
     f32 factor = 0.35f;
@@ -806,9 +808,9 @@ InputDriverResult SDLDriver::SetVibration(const PadIdentifier & identifier, cons
     }
 
     const VibrationStatus new_vibration{
-        .low_amplitude = process_amplitude_exp(vibration.low_amplitude, factor),
+        .low_amplitude = ApplyAmplitudeExponent(vibration.low_amplitude, factor),
         .low_frequency = vibration.low_frequency,
-        .high_amplitude = process_amplitude_exp(vibration.high_amplitude, factor),
+        .high_amplitude = ApplyAmplitudeExponent(vibration.high_amplitude, factor),
         .high_frequency = vibration.high_frequency,
         .type = VibrationAmplificationType::Exponential,
     };
@@ -823,7 +825,7 @@ InputDriverResult SDLDriver::SetVibration(const PadIdentifier & identifier, cons
 
 bool SDLDriver::IsVibrationEnabled(const PadIdentifier & identifier)
 {
-    const auto joystick = GetSDLJoystickByGUID(identifier.guid.RawString(), static_cast<int>(identifier.port));
+    const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickByGUID(identifier.guid.RawString(), static_cast<int>(identifier.port));
 
     static constexpr VibrationStatus test_vibration{
         .low_amplitude = 1,
@@ -869,8 +871,8 @@ void SDLDriver::SendVibrations()
     {
         VibrationRequest request;
         vibration_queue.Pop(request);
-        const auto joystick = GetSDLJoystickByGUID(request.identifier.guid.RawString(), static_cast<int>(request.identifier.port));
-        const auto it = std::find_if(filtered_vibrations.begin(), filtered_vibrations.end(), [request](VibrationRequest vibration) {
+        const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickByGUID(request.identifier.guid.RawString(), static_cast<int>(request.identifier.port));
+        const std::vector<VibrationRequest>::iterator it = std::find_if(filtered_vibrations.begin(), filtered_vibrations.end(), [request](VibrationRequest vibration) {
             return vibration.identifier == request.identifier;
         });
         if (it == filtered_vibrations.end())
@@ -881,9 +883,9 @@ void SDLDriver::SendVibrations()
         *it = request;
     }
 
-    for (const auto & vibration : filtered_vibrations)
+    for (const VibrationRequest & vibration : filtered_vibrations)
     {
-        const auto joystick = GetSDLJoystickByGUID(vibration.identifier.guid.RawString(), static_cast<int>(vibration.identifier.port));
+        const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickByGUID(vibration.identifier.guid.RawString(), static_cast<int>(vibration.identifier.port));
         joystick->RumblePlay(vibration.vibration);
     }
 }
@@ -968,9 +970,9 @@ ButtonMapping SDLDriver::GetButtonMappingForDevice(const IParamPackage & params)
     {
         return {};
     }
-    const auto joystick = GetSDLJoystickByGUID(params.GetString("guid", ""), params.GetInt("port", 0));
+    const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickByGUID(params.GetString("guid", ""), params.GetInt("port", 0));
 
-    auto * controller = joystick->GetSDLGameController();
+    SDL_Gamepad * controller = joystick->GetSDLGameController();
     if (controller == nullptr)
     {
         return {};
@@ -991,7 +993,7 @@ ButtonMapping SDLDriver::GetButtonMappingForDevice(const IParamPackage & params)
     // Parameters contain two joysticks return dual
     if (params.Has("guid2"))
     {
-        const auto joystick2 = GetSDLJoystickByGUID(params.GetString("guid2", ""), params.GetInt("port", 0));
+        const std::shared_ptr<SDLJoystick> joystick2 = GetSDLJoystickByGUID(params.GetString("guid2", ""), params.GetInt("port", 0));
 
         if (joystick2->GetSDLGameController() != nullptr)
         {
@@ -1005,10 +1007,10 @@ ButtonMapping SDLDriver::GetButtonMappingForDevice(const IParamPackage & params)
 ButtonBindings SDLDriver::GetDefaultButtonBinding(const std::shared_ptr<SDLJoystick> & joystick) const
 {
     // Default SL/SR mapping for other controllers
-    auto sll_button = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER;
-    auto srl_button = SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
-    auto slr_button = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER;
-    auto srr_button = SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
+    SDL_GamepadButton sll_button = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER;
+    SDL_GamepadButton srl_button = SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
+    SDL_GamepadButton slr_button = SDL_GAMEPAD_BUTTON_LEFT_SHOULDER;
+    SDL_GamepadButton srr_button = SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER;
 
     if (joystick->IsJoyconLeft())
     {
@@ -1049,16 +1051,16 @@ ButtonMapping SDLDriver::GetSingleControllerMapping(const std::shared_ptr<SDLJoy
 {
     ButtonMapping mapping;
     mapping.reserve(switch_to_sdl_button.size() + switch_to_sdl_axis.size());
-    auto * controller = joystick->GetSDLGameController();
+    SDL_Gamepad * controller = joystick->GetSDLGameController();
 
     for (const auto & [switch_button, sdl_button] : switch_to_sdl_button)
     {
-        const auto binding = GetBindForButton(controller, sdl_button);
+        const SDL_GamepadBinding binding = GetBindForButton(controller, sdl_button);
         mapping.insert_or_assign(switch_button, BuildParamPackageForBinding(joystick->GetPort(), joystick->GetGUID(), binding));
     }
     for (const auto & [switch_button, sdl_axis] : switch_to_sdl_axis)
     {
-        const auto binding = GetBindForAxis(controller, sdl_axis);
+        const SDL_GamepadBinding binding = GetBindForAxis(controller, sdl_axis);
         mapping.insert_or_assign(switch_button, BuildParamPackageForBinding(joystick->GetPort(), joystick->GetGUID(), binding));
     }
 
@@ -1069,29 +1071,29 @@ ButtonMapping SDLDriver::GetDualControllerMapping(const std::shared_ptr<SDLJoyst
 {
     ButtonMapping mapping;
     mapping.reserve(switch_to_sdl_button.size() + switch_to_sdl_axis.size());
-    auto * controller = joystick->GetSDLGameController();
-    auto * controller2 = joystick2->GetSDLGameController();
+    SDL_Gamepad * controller = joystick->GetSDLGameController();
+    SDL_Gamepad * controller2 = joystick2->GetSDLGameController();
 
     for (const auto & [switch_button, sdl_button] : switch_to_sdl_button)
     {
         if (IsButtonOnLeftSide(switch_button))
         {
-            const auto binding = GetBindForButton(controller2, sdl_button);
+            const SDL_GamepadBinding binding = GetBindForButton(controller2, sdl_button);
             mapping.insert_or_assign(switch_button, BuildParamPackageForBinding(joystick2->GetPort(), joystick2->GetGUID(), binding));
             continue;
         }
-        const auto binding = GetBindForButton(controller, sdl_button);
+        const SDL_GamepadBinding binding = GetBindForButton(controller, sdl_button);
         mapping.insert_or_assign(switch_button, BuildParamPackageForBinding(joystick->GetPort(), joystick->GetGUID(), binding));
     }
     for (const auto & [switch_button, sdl_axis] : switch_to_sdl_axis)
     {
         if (IsButtonOnLeftSide(switch_button))
         {
-            const auto binding = GetBindForAxis(controller2, sdl_axis);
+            const SDL_GamepadBinding binding = GetBindForAxis(controller2, sdl_axis);
             mapping.insert_or_assign(switch_button, BuildParamPackageForBinding(joystick2->GetPort(), joystick2->GetGUID(), binding));
             continue;
         }
-        const auto binding = GetBindForAxis(controller, sdl_axis);
+        const SDL_GamepadBinding binding = GetBindForAxis(controller, sdl_axis);
         mapping.insert_or_assign(switch_button, BuildParamPackageForBinding(joystick->GetPort(), joystick->GetGUID(), binding));
     }
 
@@ -1123,45 +1125,45 @@ AnalogMapping SDLDriver::GetAnalogMappingForDevice(const IParamPackage & params)
     {
         return {};
     }
-    const auto joystick = GetSDLJoystickByGUID(params.GetString("guid", ""), params.GetInt("port", 0));
-    const auto joystick2 = GetSDLJoystickByGUID(params.GetString("guid2", ""), params.GetInt("port", 0));
-    auto * controller = joystick->GetSDLGameController();
+    const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickByGUID(params.GetString("guid", ""), params.GetInt("port", 0));
+    const std::shared_ptr<SDLJoystick> joystick2 = GetSDLJoystickByGUID(params.GetString("guid2", ""), params.GetInt("port", 0));
+    SDL_Gamepad * controller = joystick->GetSDLGameController();
     if (controller == nullptr)
     {
         return {};
     }
 
     AnalogMapping mapping = {};
-    const auto binding_left_x = GetBindForAxis(controller, SDL_GAMEPAD_AXIS_LEFTX);
-    const auto binding_left_y = GetBindForAxis(controller, SDL_GAMEPAD_AXIS_LEFTY);
+    const SDL_GamepadBinding binding_left_x = GetBindForAxis(controller, SDL_GAMEPAD_AXIS_LEFTX);
+    const SDL_GamepadBinding binding_left_y = GetBindForAxis(controller, SDL_GAMEPAD_AXIS_LEFTY);
     if (params.Has("guid2"))
     {
-        const auto identifier = joystick2->GetPadIdentifier();
+        const PadIdentifier identifier = joystick2->GetPadIdentifier();
         PreSetController(identifier);
         PreSetAxis(identifier, binding_left_x.input.axis.axis);
         PreSetAxis(identifier, binding_left_y.input.axis.axis);
-        const auto left_offset_x = -GetAxis(identifier, binding_left_x.input.axis.axis);
-        const auto left_offset_y = GetAxis(identifier, binding_left_y.input.axis.axis);
+        const f32 left_offset_x = -GetAxis(identifier, binding_left_x.input.axis.axis);
+        const f32 left_offset_y = GetAxis(identifier, binding_left_y.input.axis.axis);
         mapping.insert_or_assign(NativeAnalogValues::LStick, BuildParamPackageForAnalog(identifier, binding_left_x.input.axis.axis, binding_left_y.input.axis.axis, left_offset_x, left_offset_y));
     }
     else
     {
-        const auto identifier = joystick->GetPadIdentifier();
+        const PadIdentifier identifier = joystick->GetPadIdentifier();
         PreSetController(identifier);
         PreSetAxis(identifier, binding_left_x.input.axis.axis);
         PreSetAxis(identifier, binding_left_y.input.axis.axis);
-        const auto left_offset_x = -GetAxis(identifier, binding_left_x.input.axis.axis);
-        const auto left_offset_y = GetAxis(identifier, binding_left_y.input.axis.axis);
+        const f32 left_offset_x = -GetAxis(identifier, binding_left_x.input.axis.axis);
+        const f32 left_offset_y = GetAxis(identifier, binding_left_y.input.axis.axis);
         mapping.insert_or_assign(NativeAnalogValues::LStick, BuildParamPackageForAnalog(identifier, binding_left_x.input.axis.axis, binding_left_y.input.axis.axis, left_offset_x, left_offset_y));
     }
-    const auto binding_right_x = GetBindForAxis(controller, SDL_GAMEPAD_AXIS_RIGHTX);
-    const auto binding_right_y = GetBindForAxis(controller, SDL_GAMEPAD_AXIS_RIGHTY);
-    const auto identifier = joystick->GetPadIdentifier();
+    const SDL_GamepadBinding binding_right_x = GetBindForAxis(controller, SDL_GAMEPAD_AXIS_RIGHTX);
+    const SDL_GamepadBinding binding_right_y = GetBindForAxis(controller, SDL_GAMEPAD_AXIS_RIGHTY);
+    const PadIdentifier identifier = joystick->GetPadIdentifier();
     PreSetController(identifier);
     PreSetAxis(identifier, binding_right_x.input.axis.axis);
     PreSetAxis(identifier, binding_right_y.input.axis.axis);
-    const auto right_offset_x = -GetAxis(identifier, binding_right_x.input.axis.axis);
-    const auto right_offset_y = GetAxis(identifier, binding_right_y.input.axis.axis);
+    const f32 right_offset_x = -GetAxis(identifier, binding_right_x.input.axis.axis);
+    const f32 right_offset_y = GetAxis(identifier, binding_right_y.input.axis.axis);
     mapping.insert_or_assign(NativeAnalogValues::RStick, BuildParamPackageForAnalog(identifier, binding_right_x.input.axis.axis, binding_right_y.input.axis.axis, right_offset_x, right_offset_y));
     return mapping;
 }
@@ -1172,9 +1174,9 @@ MotionMapping SDLDriver::GetMotionMappingForDevice(const IParamPackage & params)
     {
         return {};
     }
-    const auto joystick = GetSDLJoystickByGUID(params.GetString("guid", ""), params.GetInt("port", 0));
-    const auto joystick2 = GetSDLJoystickByGUID(params.GetString("guid2", ""), params.GetInt("port", 0));
-    auto * controller = joystick->GetSDLGameController();
+    const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickByGUID(params.GetString("guid", ""), params.GetInt("port", 0));
+    const std::shared_ptr<SDLJoystick> joystick2 = GetSDLJoystickByGUID(params.GetString("guid2", ""), params.GetInt("port", 0));
+    SDL_Gamepad * controller = joystick->GetSDLGameController();
     if (controller == nullptr)
     {
         return {};

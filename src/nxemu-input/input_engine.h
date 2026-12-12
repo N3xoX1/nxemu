@@ -279,6 +279,9 @@ private:
         InputNfcStatus nfc{.state = InputNfcState::Unknown};
     };
 
+    using ControllerMap = std::unordered_map<PadIdentifier, ControllerData>;
+    using CallbackMap = std::unordered_map<int, InputIdentifier>;
+
     void TriggerOnButtonChange(const PadIdentifier & identifier, int button, bool value);
     void TriggerOnHatButtonChange(const PadIdentifier & identifier, int button, u8 value);
     void TriggerOnAxisChange(const PadIdentifier & identifier, int axis, f32 value);
@@ -295,7 +298,7 @@ private:
     bool configuring{false};
     const std::string input_engine;
     int last_callback_key = 0;
-    std::unordered_map<PadIdentifier, ControllerData> controller_list;
-    std::unordered_map<int, InputIdentifier> callback_list;
+    ControllerMap controller_list;
+    CallbackMap callback_list;
     MappingCallback mapping_callback;
 };

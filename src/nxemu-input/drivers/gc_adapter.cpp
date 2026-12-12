@@ -154,7 +154,7 @@ void GCAdapter::UpdateControllers(const AdapterPayload & adapter_payload)
     for (std::size_t port = 0; port < pads.size(); ++port)
     {
         const std::size_t offset = 1 + (9 * port);
-        const auto type = static_cast<ControllerTypes>(adapter_payload[offset] >> 4);
+        const ControllerTypes type = static_cast<ControllerTypes>(adapter_payload[offset] >> 4);
         UpdatePadType(port, type);
         if (DeviceConnected(port))
         {
@@ -239,7 +239,7 @@ void GCAdapter::UpdateStateAxes(std::size_t port, const AdapterPayload & adapter
 
     for (const PadAxes axis : axes)
     {
-        const auto index = static_cast<std::size_t>(axis);
+        const std::size_t index = static_cast<std::size_t>(axis);
         const u8 axis_value = adapter_payload[offset + 3 + index];
         if (pads[port].reset_origin_counter <= 18)
         {
@@ -382,8 +382,8 @@ bool GCAdapter::GetGCEndpoint(libusb_device * device)
 
 InputDriverResult GCAdapter::SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration)
 {
-    const auto mean_amplitude = (vibration.low_amplitude + vibration.high_amplitude) * 0.5f;
-    const auto processed_amplitude = static_cast<u8>((mean_amplitude + std::pow(mean_amplitude, 0.3f)) * 0.5f * 0x8);
+    const f32 mean_amplitude = (vibration.low_amplitude + vibration.high_amplitude) * 0.5f;
+    const u8 processed_amplitude = static_cast<u8>((mean_amplitude + std::pow(mean_amplitude, 0.3f)) * 0.5f * 0x8);
 
     pads[identifier.port].rumble_amplitude = processed_amplitude;
 

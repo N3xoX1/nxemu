@@ -153,7 +153,7 @@ void MouseDriver::Move(int x, int y, int center_x, int center_y)
 {
     if (IsMousePanningEnabled())
     {
-        const auto mouse_change = (Common::MakeVec(x, y) - Common::MakeVec(center_x, center_y)).Cast<float>();
+        const Common::Vec2<float> mouse_change = (Common::MakeVec(x, y) - Common::MakeVec(center_x, center_y)).Cast<float>();
         const float x_sensitivity = inputSettings.mouse_panning_x_sensitivity * default_panning_sensitivity;
         const float y_sensitivity = inputSettings.mouse_panning_y_sensitivity * default_panning_sensitivity;
         const float deadzone_counterweight = inputSettings.mouse_panning_deadzone_counterweight * default_deadzone_counterweight;
@@ -175,7 +175,7 @@ void MouseDriver::Move(int x, int y, int center_x, int center_y)
 
     if (button_pressed)
     {
-        const auto mouse_move = Common::MakeVec<int>(x, y) - mouse_origin;
+        const Common::Vec2<int> mouse_move = Common::MakeVec<int>(x, y) - mouse_origin;
         const float x_sensitivity = inputSettings.mouse_panning_x_sensitivity * default_stick_sensitivity;
         const float y_sensitivity = inputSettings.mouse_panning_y_sensitivity * default_stick_sensitivity;
         SetAxis(identifier, mouse_axis_x, static_cast<float>(mouse_move.x) * x_sensitivity);
@@ -289,7 +289,7 @@ AnalogMapping MouseDriver::GetAnalogMappingForDevice([[maybe_unused]] const IPar
 
 ButtonNames MouseDriver::GetUIButtonName(const IParamPackage & params) const
 {
-    const auto button = static_cast<HostMouseButton>(params.GetInt("button", 0));
+    const HostMouseButton button = static_cast<HostMouseButton>(params.GetInt("button", 0));
     switch (button)
     {
     case HostMouseButton::Left:

@@ -16,6 +16,8 @@
 
 class SDLJoystick;
 
+using SDLJoystickList = std::vector<std::shared_ptr<SDLJoystick>>;
+using SDLJoystickMap = std::unordered_map<Common::UUID, SDLJoystickList>;
 using ButtonBindings = std::array<std::pair<NativeButtonValues, SDL_GamepadButton>, 20>;
 using ZButtonBindings = std::array<std::pair<NativeButtonValues, SDL_GamepadAxis>, 2>;
 
@@ -94,7 +96,7 @@ private:
     Common::SPSCQueue<VibrationRequest> vibration_queue;
 
     /// Map of GUID of a list of corresponding virtual Joysticks
-    std::unordered_map<Common::UUID, std::vector<std::shared_ptr<SDLJoystick>>> joystick_map;
+    SDLJoystickMap joystick_map;
     std::mutex joystick_map_mutex;
 
     bool start_thread = false;

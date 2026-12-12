@@ -649,7 +649,7 @@ public:
 
     MotionStatus GetStatus() const
     {
-        const auto basic_motion = input_engine->GetMotion(identifier, motion_sensor);
+        const BasicMotion basic_motion = input_engine->GetMotion(identifier, motion_sensor);
         MotionStatus status{};
         const AnalogProperties properties = {
             .deadzone = 0.0f,
@@ -834,7 +834,7 @@ public:
 
     void OnChange()
     {
-        const auto camera_status = GetStatus();
+        const CameraStatus camera_status = GetStatus();
 
         const CallbackStatus status{
             .type = InputType::IrSensor,
@@ -885,7 +885,7 @@ public:
 
     void OnChange()
     {
-        const auto nfc_status = GetStatus();
+        const InputNfcStatus nfc_status = GetStatus();
 
         const CallbackStatus status{
             .type = InputType::Nfc,
@@ -983,11 +983,11 @@ std::unique_ptr<InputDevice> InputFactory::CreateButtonDevice(const Common::Para
         .pad = static_cast<std::size_t>(params.Get("pad", 0)),
     };
 
-    const auto button_id = params.Get("button", 0);
-    const auto keyboard_key = params.Get("code", 0);
-    const auto toggle = params.Get("toggle", false) != 0;
-    const auto inverted = params.Get("inverted", false) != 0;
-    const auto turbo = params.Get("turbo", false) != 0;
+    const int button_id = params.Get("button", 0);
+    const int keyboard_key = params.Get("code", 0);
+    const bool toggle = params.Get("toggle", false) != 0;
+    const bool inverted = params.Get("inverted", false) != 0;
+    const bool turbo = params.Get("turbo", false) != 0;
     input_engine->PreSetController(identifier);
     input_engine->PreSetButton(identifier, button_id);
     input_engine->PreSetButton(identifier, keyboard_key);
@@ -1006,11 +1006,11 @@ std::unique_ptr<InputDevice> InputFactory::CreateHatButtonDevice(const Common::P
         .pad = static_cast<std::size_t>(params.Get("pad", 0)),
     };
 
-    const auto button_id = params.Get("hat", 0);
-    const auto direction = input_engine->GetHatButtonId(params.Get("direction", ""));
-    const auto toggle = params.Get("toggle", false) != 0;
-    const auto inverted = params.Get("inverted", false) != 0;
-    const auto turbo = params.Get("turbo", false) != 0;
+    const int button_id = params.Get("hat", 0);
+    const u8 direction = input_engine->GetHatButtonId(params.Get("direction", ""));
+    const bool toggle = params.Get("toggle", false) != 0;
+    const bool inverted = params.Get("inverted", false) != 0;
+    const bool turbo = params.Get("turbo", false) != 0;
 
     input_engine->PreSetController(identifier);
     input_engine->PreSetHatButton(identifier, button_id);
@@ -1019,16 +1019,16 @@ std::unique_ptr<InputDevice> InputFactory::CreateHatButtonDevice(const Common::P
 
 std::unique_ptr<InputDevice> InputFactory::CreateStickDevice(const Common::ParamPackage & params)
 {
-    const auto deadzone = std::clamp(params.Get("deadzone", 0.15f), 0.0f, 1.0f);
-    const auto range = std::clamp(params.Get("range", 0.95f), 0.25f, 1.50f);
-    const auto threshold = std::clamp(params.Get("threshold", 0.5f), 0.0f, 1.0f);
+    const float deadzone = std::clamp(params.Get("deadzone", 0.15f), 0.0f, 1.0f);
+    const float range = std::clamp(params.Get("range", 0.95f), 0.25f, 1.50f);
+    const float threshold = std::clamp(params.Get("threshold", 0.5f), 0.0f, 1.0f);
     const PadIdentifier identifier = {
         .guid = Common::UUID{params.Get("guid", "")},
         .port = static_cast<std::size_t>(params.Get("port", 0)),
         .pad = static_cast<std::size_t>(params.Get("pad", 0)),
     };
 
-    const auto axis_x = params.Get("axis_x", 0);
+    const int axis_x = params.Get("axis_x", 0);
     const AnalogProperties properties_x = {
         .deadzone = deadzone,
         .range = range,
@@ -1037,7 +1037,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateStickDevice(const Common::Param
         .inverted = params.Get("invert_x", "+") == "-",
     };
 
-    const auto axis_y = params.Get("axis_y", 1);
+    const int axis_y = params.Get("axis_y", 1);
     const AnalogProperties properties_y = {
         .deadzone = deadzone,
         .range = range,
@@ -1059,7 +1059,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateAnalogDevice(const Common::Para
         .pad = static_cast<std::size_t>(params.Get("pad", 0)),
     };
 
-    const auto axis = params.Get("axis", 0);
+    const int axis = params.Get("axis", 0);
     const AnalogProperties properties = {
         .deadzone = std::clamp(params.Get("deadzone", 0.0f), 0.0f, 1.0f),
         .range = std::clamp(params.Get("range", 1.0f), 0.25f, 1.50f),
@@ -1082,11 +1082,11 @@ std::unique_ptr<InputDevice> InputFactory::CreateTriggerDevice(const Common::Par
         .pad = static_cast<std::size_t>(params.Get("pad", 0)),
     };
 
-    const auto button = params.Get("button", 0);
-    const auto toggle = params.Get("toggle", false) != 0;
-    const auto inverted = params.Get("inverted", false) != 0;
+    const int button = params.Get("button", 0);
+    const bool toggle = params.Get("toggle", false) != 0;
+    const bool inverted = params.Get("inverted", false) != 0;
 
-    const auto axis = params.Get("axis", 0);
+    const int axis = params.Get("axis", 0);
     const AnalogProperties properties = {
         .deadzone = std::clamp(params.Get("deadzone", 0.0f), 0.0f, 1.0f),
         .range = std::clamp(params.Get("range", 1.0f), 0.25f, 2.50f),
@@ -1102,20 +1102,20 @@ std::unique_ptr<InputDevice> InputFactory::CreateTriggerDevice(const Common::Par
 
 std::unique_ptr<InputDevice> InputFactory::CreateTouchDevice(const Common::ParamPackage & params)
 {
-    const auto deadzone = std::clamp(params.Get("deadzone", 0.0f), 0.0f, 1.0f);
-    const auto range = std::clamp(params.Get("range", 1.0f), 0.25f, 1.50f);
-    const auto threshold = std::clamp(params.Get("threshold", 0.5f), 0.0f, 1.0f);
+    const float deadzone = std::clamp(params.Get("deadzone", 0.0f), 0.0f, 1.0f);
+    const float range = std::clamp(params.Get("range", 1.0f), 0.25f, 1.50f);
+    const float threshold = std::clamp(params.Get("threshold", 0.5f), 0.0f, 1.0f);
     const PadIdentifier identifier = {
         .guid = Common::UUID{params.Get("guid", "")},
         .port = static_cast<std::size_t>(params.Get("port", 0)),
         .pad = static_cast<std::size_t>(params.Get("pad", 0)),
     };
 
-    const auto button = params.Get("button", 0);
-    const auto toggle = params.Get("toggle", false) != 0;
-    const auto inverted = params.Get("inverted", false) != 0;
+    const int button = params.Get("button", 0);
+    const bool toggle = params.Get("toggle", false) != 0;
+    const bool inverted = params.Get("inverted", false) != 0;
 
-    const auto axis_x = params.Get("axis_x", 0);
+    const int axis_x = params.Get("axis_x", 0);
     const AnalogProperties properties_x = {
         .deadzone = deadzone,
         .range = range,
@@ -1124,7 +1124,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateTouchDevice(const Common::Param
         .inverted = params.Get("invert_x", "+") == "-",
     };
 
-    const auto axis_y = params.Get("axis_y", 1);
+    const int axis_y = params.Get("axis_y", 1);
     const AnalogProperties properties_y = {
         .deadzone = deadzone,
         .range = range,
@@ -1173,18 +1173,18 @@ std::unique_ptr<InputDevice> InputFactory::CreateMotionDevice(Common::ParamPacka
 
     if (params.Has("motion"))
     {
-        const auto motion_sensor = params.Get("motion", 0);
-        const auto gyro_threshold = params.Get("threshold", 0.007f);
+        const int motion_sensor = params.Get("motion", 0);
+        const float gyro_threshold = params.Get("threshold", 0.007f);
         input_engine->PreSetController(identifier);
         input_engine->PreSetMotion(identifier, motion_sensor);
         return std::make_unique<InputFromMotion>(identifier, motion_sensor, gyro_threshold, input_engine.get());
     }
 
-    const auto deadzone = std::clamp(params.Get("deadzone", 0.15f), 0.0f, 1.0f);
-    const auto range = std::clamp(params.Get("range", 1.0f), 0.25f, 1.50f);
-    const auto threshold = std::clamp(params.Get("threshold", 0.5f), 0.0f, 1.0f);
+    const float deadzone = std::clamp(params.Get("deadzone", 0.15f), 0.0f, 1.0f);
+    const float range = std::clamp(params.Get("range", 1.0f), 0.25f, 1.50f);
+    const float threshold = std::clamp(params.Get("threshold", 0.5f), 0.0f, 1.0f);
 
-    const auto axis_x = params.Get("axis_x", 0);
+    const int axis_x = params.Get("axis_x", 0);
     const AnalogProperties properties_x = {
         .deadzone = deadzone,
         .range = range,
@@ -1193,7 +1193,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateMotionDevice(Common::ParamPacka
         .inverted = params.Get("invert_x", "+") == "-",
     };
 
-    const auto axis_y = params.Get("axis_y", 1);
+    const int axis_y = params.Get("axis_y", 1);
     const AnalogProperties properties_y = {
         .deadzone = deadzone,
         .range = range,
@@ -1202,7 +1202,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateMotionDevice(Common::ParamPacka
         .inverted = params.Get("invert_y", "+") != "+",
     };
 
-    const auto axis_z = params.Get("axis_z", 1);
+    const int axis_z = params.Get("axis_z", 1);
     const AnalogProperties properties_z = {
         .deadzone = deadzone,
         .range = range,

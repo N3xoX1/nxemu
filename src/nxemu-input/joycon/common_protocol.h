@@ -122,7 +122,7 @@ public:
         std::array<u8, sizeof(Output)> buffer;
         output = {};
 
-        const auto result = ReadRawSPI(addr, buffer);
+        const InputDriverResult result = ReadRawSPI(addr, buffer);
         if (result != InputDriverResult::Success)
         {
             return result;

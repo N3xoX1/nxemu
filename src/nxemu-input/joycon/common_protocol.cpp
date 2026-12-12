@@ -28,7 +28,7 @@ void JoyconCommonProtocol::SetNonBlocking()
 
 InputDriverResult JoyconCommonProtocol::GetDeviceType(Joycon_ControllerType & controller_type)
 {
-    const auto result = ReadSPI(Joycon_SpiAddress::DEVICE_TYPE, controller_type);
+    const InputDriverResult result = ReadSPI(Joycon_SpiAddress::DEVICE_TYPE, controller_type);
 
     if (result == InputDriverResult::Success)
     {
@@ -45,7 +45,7 @@ InputDriverResult JoyconCommonProtocol::GetDeviceType(Joycon_ControllerType & co
 InputDriverResult JoyconCommonProtocol::CheckDeviceAccess(SDL_hid_device_info * device_info)
 {
     Joycon_ControllerType controller_type{Joycon_ControllerType::None};
-    const auto result = GetDeviceType(controller_type);
+    const InputDriverResult result = GetDeviceType(controller_type);
 
     if (result != InputDriverResult::Success || controller_type == Joycon_ControllerType::None)
     {
@@ -72,7 +72,7 @@ InputDriverResult JoyconCommonProtocol::SetReportMode(Joycon_ReportMode report_m
 
 InputDriverResult JoyconCommonProtocol::SendRawData(std::span<const u8> buffer)
 {
-    const auto result = SDL_hid_write(hidapi_handle->handle, buffer.data(), buffer.size());
+    const int result = SDL_hid_write(hidapi_handle->handle, buffer.data(), buffer.size());
 
     if (result == -1)
     {
@@ -122,7 +122,7 @@ InputDriverResult JoyconCommonProtocol::SendSubCommand(Joycon_SubCommand sc, std
 
     memcpy(packet.command_data.data(), buffer.data(), buffer.size());
 
-    auto result = SendData(packet);
+    InputDriverResult result = SendData(packet);
 
     if (result != InputDriverResult::Success)
     {
@@ -190,7 +190,7 @@ InputDriverResult JoyconCommonProtocol::ReadRawSPI(Joycon_SpiAddress addr, std::
     memcpy(buffer.data(), &packet_data, sizeof(Joycon_ReadSpiPacket));
     do
     {
-        const auto result = SendSubCommand(Joycon_SubCommand::SPI_FLASH_READ, buffer, response);
+        const InputDriverResult result = SendSubCommand(Joycon_SubCommand::SPI_FLASH_READ, buffer, response);
         if (result != InputDriverResult::Success)
         {
             return result;
@@ -215,7 +215,7 @@ InputDriverResult JoyconCommonProtocol::ReadRawSPI(Joycon_SpiAddress addr, std::
 InputDriverResult JoyconCommonProtocol::EnableMCU(bool enable)
 {
     const std::array<u8, 1> mcu_state{static_cast<u8>(enable ? 1 : 0)};
-    const auto result = SendSubCommand(Joycon_SubCommand::SET_MCU_STATE, mcu_state);
+    const InputDriverResult result = SendSubCommand(Joycon_SubCommand::SET_MCU_STATE, mcu_state);
 
     if (result != InputDriverResult::Success)
     {
@@ -232,7 +232,7 @@ InputDriverResult JoyconCommonProtocol::ConfigureMCU(const Joycon_MCUConfig & co
     memcpy(config_buffer.data(), &config, sizeof(Joycon_MCUConfig));
     config_buffer[37] = CalculateMCU_CRC8(config_buffer.data() + 1, 36);
 
-    const auto result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, config_buffer);
+    const InputDriverResult result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, config_buffer);
 
     if (result != InputDriverResult::Success)
     {
@@ -282,7 +282,7 @@ InputDriverResult JoyconCommonProtocol::SendMCUData(Joycon_ReportMode report_mod
 
     memcpy(packet.command_data.data(), buffer.data(), buffer.size());
 
-    auto result = SendData(packet);
+    InputDriverResult result = SendData(packet);
 
     if (result != InputDriverResult::Success)
     {
@@ -302,7 +302,7 @@ InputDriverResult JoyconCommonProtocol::WaitSetMCUMode(Joycon_ReportMode report_
 
     do
     {
-        const auto result = SendMCUData(report_mode, Joycon_MCUSubCommand::SetDeviceMode, {}, output);
+        const InputDriverResult result = SendMCUData(report_mode, Joycon_MCUSubCommand::SetDeviceMode, {}, output);
 
         if (result != InputDriverResult::Success)
         {

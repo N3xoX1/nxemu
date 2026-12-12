@@ -134,7 +134,7 @@ void JoyconPoller::UpdateActiveLeftPadInput(const Joycon_InputReportActive & inp
 
     if (motion_status.is_enabled)
     {
-        auto left_motion = GetMotionInput(input, motion_status);
+        Joycon_MotionData left_motion = GetMotionInput(input, motion_status);
         // Rotate motion axis to the correct direction
         left_motion.accel_y = -left_motion.accel_y;
         left_motion.accel_z = -left_motion.accel_z;
@@ -176,7 +176,7 @@ void JoyconPoller::UpdateActiveRightPadInput(const Joycon_InputReportActive & in
 
     if (motion_status.is_enabled)
     {
-        auto right_motion = GetMotionInput(input, motion_status);
+        Joycon_MotionData right_motion = GetMotionInput(input, motion_status);
         // Rotate motion axis to the correct direction
         right_motion.accel_x = -right_motion.accel_x;
         right_motion.accel_y = -right_motion.accel_y;
@@ -232,7 +232,7 @@ void JoyconPoller::UpdateActiveProPadInput(const Joycon_InputReportActive & inpu
 
     if (motion_status.is_enabled)
     {
-        auto pro_motion = GetMotionInput(input, motion_status);
+        Joycon_MotionData pro_motion = GetMotionInput(input, motion_status);
         pro_motion.gyro_x = -pro_motion.gyro_x;
         pro_motion.accel_y = -pro_motion.accel_y;
         pro_motion.accel_z = -pro_motion.accel_z;
@@ -257,7 +257,7 @@ void JoyconPoller::UpdatePassiveLeftPadInput(const Joycon_InputReportPassive & i
         Joycon_PassivePadButton::StickL,
     };
 
-    for (auto left_button : left_buttons)
+    for (Joycon_PassivePadButton left_button : left_buttons)
     {
         const bool button_status = (input.button_input & static_cast<u32>(left_button)) != 0;
         const int button = static_cast<int>(left_button);
@@ -285,7 +285,7 @@ void JoyconPoller::UpdatePassiveRightPadInput(const Joycon_InputReportPassive & 
         Joycon_PassivePadButton::StickR,
     };
 
-    for (auto right_button : right_buttons)
+    for (Joycon_PassivePadButton right_button : right_buttons)
     {
         const bool button_status = (input.button_input & static_cast<u32>(right_button)) != 0;
         const int button = static_cast<int>(right_button);
@@ -316,7 +316,7 @@ void JoyconPoller::UpdatePassiveProPadInput(const Joycon_InputReportPassive & in
         Joycon_PassivePadButton::StickR,
     };
 
-    for (auto pro_button : pro_buttons)
+    for (Joycon_PassivePadButton pro_button : pro_buttons)
     {
         const bool button_status = (input.button_input & static_cast<u32>(pro_button)) != 0;
         const int button = static_cast<int>(pro_button);
@@ -409,8 +409,8 @@ s16 JoyconPoller::GetRawIMUValues(std::size_t sensor, size_t axis, const Joycon_
 Joycon_MotionData JoyconPoller::GetMotionInput(const Joycon_InputReportActive & input, const Joycon_MotionStatus & motion_status) const
 {
     Joycon_MotionData motion{};
-    const auto & accel_cal = motion_calibration.accelerometer;
-    const auto & gyro_cal = motion_calibration.gyro;
+    const std::array<Joycon_MotionSensorCalibration, 3> & accel_cal = motion_calibration.accelerometer;
+    const std::array<Joycon_MotionSensorCalibration, 3> & gyro_cal = motion_calibration.gyro;
     const s16 raw_accel_x = input.motion_input[1];
     const s16 raw_accel_y = input.motion_input[0];
     const s16 raw_accel_z = input.motion_input[2];

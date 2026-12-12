@@ -20,7 +20,7 @@ void VirtualGamepad::SetButtonState(std::size_t player_index, int button_id, boo
     {
         return;
     }
-    const auto identifier = GetIdentifier(player_index);
+    const PadIdentifier identifier = GetIdentifier(player_index);
     SetButton(identifier, button_id, value);
 }
 
@@ -35,7 +35,7 @@ void VirtualGamepad::SetStickPosition(std::size_t player_index, int axis_id, flo
     {
         return;
     }
-    const auto identifier = GetIdentifier(player_index);
+    const PadIdentifier identifier = GetIdentifier(player_index);
     SetAxis(identifier, axis_id * 2, x_value);
     SetAxis(identifier, (axis_id * 2) + 1, y_value);
 }
@@ -47,7 +47,7 @@ void VirtualGamepad::SetStickPosition(std::size_t player_index, VirtualStick axi
 
 void VirtualGamepad::SetMotionState(std::size_t player_index, u64 delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z)
 {
-    const auto identifier = GetIdentifier(player_index);
+    const PadIdentifier identifier = GetIdentifier(player_index);
     const BasicMotion motion_data{
         .gyro_x = gyro_x,
         .gyro_y = gyro_y,

@@ -78,7 +78,7 @@ public:
     {
         float new_angle = angle;
 
-        auto time_difference = static_cast<float>(std::chrono::duration_cast<std::chrono::milliseconds>(now - last_update).count());
+        float time_difference = static_cast<float>(std::chrono::duration_cast<std::chrono::milliseconds>(now - last_update).count());
         time_difference /= 1000.0f;
         if (time_difference > 0.5f)
         {
@@ -193,7 +193,7 @@ public:
 
     void UpdateModButtonStatus(const CallbackStatus & button_callback)
     {
-        const auto & new_status = button_callback.button_status;
+        const ButtonStatus & new_status = button_callback.button_status;
         const bool new_button_value = new_status.inverted ? !new_status.value : new_status.value;
         modifier_status.toggle = new_status.toggle;
 
@@ -254,8 +254,8 @@ public:
             amplitude = 0;
         }
 
-        const auto now = std::chrono::steady_clock::now();
-        const auto time_difference = static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(now - last_update).count());
+        const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+        const u64 time_difference = static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(now - last_update).count());
 
         if (time_difference < 10)
         {
@@ -312,7 +312,7 @@ public:
 
         if (inputSettings.emulate_analog_keyboard)
         {
-            const auto now = std::chrono::steady_clock::now();
+            const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
             const float angle_ = GetAngle(now);
             status.x.raw_value = std::cos(angle_) * amplitude;
             status.y.raw_value = std::sin(angle_) * amplitude;
@@ -358,13 +358,13 @@ private:
 std::unique_ptr<InputDevice> StickFromButton::Create(const Common::ParamPackage & params)
 {
     const std::string null_engine = Common::ParamPackage{{"engine", "null"}}.Serialize();
-    auto up = CreateInputDeviceFromString(params.Get("up", null_engine));
-    auto down = CreateInputDeviceFromString(params.Get("down", null_engine));
-    auto left = CreateInputDeviceFromString(params.Get("left", null_engine));
-    auto right = CreateInputDeviceFromString(params.Get("right", null_engine));
-    auto modifier = CreateInputDeviceFromString(params.Get("modifier", null_engine));
-    auto updater = CreateInputDeviceFromString("engine:updater,button:0");
-    auto modifier_scale = params.Get("modifier_scale", 0.5f);
-    auto modifier_angle = params.Get("modifier_angle", 5.5f);
+    std::unique_ptr<InputDevice> up = CreateInputDeviceFromString(params.Get("up", null_engine));
+    std::unique_ptr<InputDevice> down = CreateInputDeviceFromString(params.Get("down", null_engine));
+    std::unique_ptr<InputDevice> left = CreateInputDeviceFromString(params.Get("left", null_engine));
+    std::unique_ptr<InputDevice> right = CreateInputDeviceFromString(params.Get("right", null_engine));
+    std::unique_ptr<InputDevice> modifier = CreateInputDeviceFromString(params.Get("modifier", null_engine));
+    std::unique_ptr<InputDevice> updater = CreateInputDeviceFromString("engine:updater,button:0");
+    float modifier_scale = params.Get("modifier_scale", 0.5f);
+    float modifier_angle = params.Get("modifier_angle", 5.5f);
     return std::make_unique<Stick>(std::move(up), std::move(down), std::move(left), std::move(right), std::move(modifier), std::move(updater), modifier_scale, modifier_angle);
 }
