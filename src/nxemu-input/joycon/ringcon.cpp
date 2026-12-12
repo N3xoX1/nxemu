@@ -1,27 +1,34 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "joycon/ringcon.h"
 #include "input.h"
 #include "yuzu_common/logging/log.h"
-#include "joycon/ringcon.h"
 
-namespace InputCommon::Joycon {
+namespace InputCommon::Joycon
+{
 
-RingConProtocol::RingConProtocol(std::shared_ptr<JoyconHandle> handle)
-    : JoyconCommonProtocol(std::move(handle)) {}
+RingConProtocol::RingConProtocol(std::shared_ptr<JoyconHandle> handle) :
+    JoyconCommonProtocol(std::move(handle))
+{
+}
 
-Common::Input::DriverResult RingConProtocol::EnableRingCon() {
+Common::Input::DriverResult RingConProtocol::EnableRingCon()
+{
     LOG_DEBUG(Input, "Enable Ringcon");
     ScopedSetBlocking sb(this);
     Common::Input::DriverResult result{Common::Input::DriverResult::Success};
 
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = SetReportMode(ReportMode::STANDARD_FULL_60HZ);
     }
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = EnableMCU(true);
     }
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         const MCUConfig config{
             .command = MCUCommand::ConfigureMCU,
             .sub_command = MCUSubCommand::SetDeviceMode,
@@ -34,12 +41,14 @@ Common::Input::DriverResult RingConProtocol::EnableRingCon() {
     return result;
 }
 
-Common::Input::DriverResult RingConProtocol::DisableRingCon() {
+Common::Input::DriverResult RingConProtocol::DisableRingCon()
+{
     LOG_DEBUG(Input, "Disable RingCon");
     ScopedSetBlocking sb(this);
     Common::Input::DriverResult result{Common::Input::DriverResult::Success};
 
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = EnableMCU(false);
     }
 
@@ -48,42 +57,50 @@ Common::Input::DriverResult RingConProtocol::DisableRingCon() {
     return result;
 }
 
-Common::Input::DriverResult RingConProtocol::StartRingconPolling() {
+Common::Input::DriverResult RingConProtocol::StartRingconPolling()
+{
     LOG_DEBUG(Input, "Enable Ringcon");
     ScopedSetBlocking sb(this);
     Common::Input::DriverResult result{Common::Input::DriverResult::Success};
     bool is_connected = false;
 
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = IsRingConnected(is_connected);
     }
-    if (result == Common::Input::DriverResult::Success && is_connected) {
+    if (result == Common::Input::DriverResult::Success && is_connected)
+    {
         LOG_INFO(Input, "Ringcon detected");
         result = ConfigureRing();
     }
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         is_enabled = true;
     }
 
     return result;
 }
 
-Common::Input::DriverResult RingConProtocol::IsRingConnected(bool& is_connected) {
+Common::Input::DriverResult RingConProtocol::IsRingConnected(bool & is_connected)
+{
     LOG_DEBUG(Input, "IsRingConnected");
     constexpr std::size_t max_tries = 42;
     SubCommandResponse output{};
     std::size_t tries = 0;
     is_connected = false;
 
-    do {
+    do
+    {
         const auto result = SendSubCommand(SubCommand::GET_EXTERNAL_DEVICE_INFO, {}, output);
 
         if (result != Common::Input::DriverResult::Success &&
-            result != Common::Input::DriverResult::Timeout) {
+            result != Common::Input::DriverResult::Timeout)
+        {
             return result;
         }
 
-        if (tries++ >= max_tries) {
+        if (tries++ >= max_tries)
+        {
             return Common::Input::DriverResult::NoDeviceDetected;
         }
     } while (output.external_device_id != ExternalDeviceId::RingController);
@@ -92,7 +109,8 @@ Common::Input::DriverResult RingConProtocol::IsRingConnected(bool& is_connected)
     return Common::Input::DriverResult::Success;
 }
 
-Common::Input::DriverResult RingConProtocol::ConfigureRing() {
+Common::Input::DriverResult RingConProtocol::ConfigureRing()
+{
     LOG_DEBUG(Input, "ConfigureRing");
 
     static constexpr std::array<u8, 37> ring_config{
@@ -100,10 +118,10 @@ Common::Input::DriverResult RingConProtocol::ConfigureRing() {
         0x00, 0x00, 0x00, 0x0A, 0x64, 0x0B, 0xE6, 0xA9, 0x22, 0x00, 0x00, 0x04, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x90, 0xA8, 0xE1, 0x34, 0x36};
 
-    const Common::Input::DriverResult result =
-        SendSubCommand(SubCommand::SET_EXTERNAL_FORMAT_CONFIG, ring_config);
+    const Common::Input::DriverResult result = SendSubCommand(SubCommand::SET_EXTERNAL_FORMAT_CONFIG, ring_config);
 
-    if (result != Common::Input::DriverResult::Success) {
+    if (result != Common::Input::DriverResult::Success)
+    {
         return result;
     }
 
@@ -111,7 +129,8 @@ Common::Input::DriverResult RingConProtocol::ConfigureRing() {
     return SendSubCommand(SubCommand::ENABLE_EXTERNAL_POLLING, ringcon_data);
 }
 
-bool RingConProtocol::IsEnabled() const {
+bool RingConProtocol::IsEnabled() const
+{
     return is_enabled;
 }
 

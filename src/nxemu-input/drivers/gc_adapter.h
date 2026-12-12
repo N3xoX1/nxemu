@@ -8,35 +8,37 @@
 #include <string>
 #include <thread>
 
-#include "yuzu_common/polyfill_thread.h"
 #include "input_engine.h"
+#include "yuzu_common/polyfill_thread.h"
 
 struct libusb_context;
 struct libusb_device;
 struct libusb_device_handle;
 
-namespace InputCommon {
+namespace InputCommon
+{
 
 class LibUSBContext;
 class LibUSBDeviceHandle;
 
-class GCAdapter : public InputEngine {
+class GCAdapter : public InputEngine
+{
 public:
     explicit GCAdapter(std::string input_engine_);
     ~GCAdapter() override;
 
-    Common::Input::DriverResult SetVibration(
-        const PadIdentifier& identifier, const Common::Input::VibrationStatus& vibration) override;
+    Common::Input::DriverResult SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration) override;
 
-    bool IsVibrationEnabled(const PadIdentifier& identifier) override;
+    bool IsVibrationEnabled(const PadIdentifier & identifier) override;
 
     std::vector<Common::ParamPackage> GetInputDevices() const override;
-    ButtonMapping GetButtonMappingForDevice(const IParamPackage& params) override;
-    AnalogMapping GetAnalogMappingForDevice(const IParamPackage& params) override;
-    ButtonNames GetUIName(const IParamPackage& params) const override;
+    ButtonMapping GetButtonMappingForDevice(const IParamPackage & params) override;
+    AnalogMapping GetAnalogMappingForDevice(const IParamPackage & params) override;
+    ButtonNames GetUIName(const IParamPackage & params) const override;
 
 private:
-    enum class PadButton {
+    enum class PadButton
+    {
         Undefined = 0x0000,
         ButtonLeft = 0x0001,
         ButtonRight = 0x0002,
@@ -52,7 +54,8 @@ private:
         ButtonStart = 0x1000,
     };
 
-    enum class PadAxes : u8 {
+    enum class PadAxes : u8
+    {
         StickX,
         StickY,
         SubstickX,
@@ -62,13 +65,15 @@ private:
         Undefined,
     };
 
-    enum class ControllerTypes {
+    enum class ControllerTypes
+    {
         None,
         Wired,
         Wireless,
     };
 
-    struct GCController {
+    struct GCController
+    {
         ControllerTypes type = ControllerTypes::None;
         PadIdentifier identifier{};
         bool enable_vibration = false;
@@ -80,15 +85,15 @@ private:
     using AdapterPayload = std::array<u8, 37>;
 
     void UpdatePadType(std::size_t port, ControllerTypes pad_type);
-    void UpdateControllers(const AdapterPayload& adapter_payload);
+    void UpdateControllers(const AdapterPayload & adapter_payload);
     void UpdateStateButtons(std::size_t port, u8 b1, u8 b2);
-    void UpdateStateAxes(std::size_t port, const AdapterPayload& adapter_payload);
+    void UpdateStateAxes(std::size_t port, const AdapterPayload & adapter_payload);
 
     void AdapterInputThread(std::stop_token stop_token);
 
     void AdapterScanThread(std::stop_token stop_token);
 
-    bool IsPayloadCorrect(const AdapterPayload& adapter_payload, s32 payload_size);
+    bool IsPayloadCorrect(const AdapterPayload & adapter_payload, s32 payload_size);
 
     /// For use in initialization, querying devices to find the adapter
     bool Setup();
@@ -98,7 +103,7 @@ private:
 
     /// Captures GC Adapter endpoint address
     /// Returns true if the endpoint was set correctly
-    bool GetGCEndpoint(libusb_device* device);
+    bool GetGCEndpoint(libusb_device * device);
 
     /// Returns true if there is a device connected to port
     bool DeviceConnected(std::size_t port) const;
@@ -111,7 +116,7 @@ private:
     /// Updates vibration state of all controllers
     void SendVibrations();
 
-    ButtonNames GetUIButtonName(const IParamPackage& params) const;
+    ButtonNames GetUIButtonName(const IParamPackage & params) const;
 
     std::unique_ptr<LibUSBDeviceHandle> usb_adapter_handle;
     std::array<GCController, 4> pads;

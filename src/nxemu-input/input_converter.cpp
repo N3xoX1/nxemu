@@ -7,35 +7,43 @@
 #include "input.h"
 #include "input_converter.h"
 
-namespace InputModule {
+namespace InputModule
+{
 
-Common::Input::BatteryStatus TransformToBattery(const Common::Input::CallbackStatus& callback) {
+Common::Input::BatteryStatus TransformToBattery(const Common::Input::CallbackStatus & callback)
+{
     Common::Input::BatteryStatus battery{Common::Input::BatteryStatus::None};
-    switch (callback.type) {
+    switch (callback.type)
+    {
     case Common::Input::InputType::Analog:
-    case Common::Input::InputType::Trigger: {
+    case Common::Input::InputType::Trigger:
+    {
         const auto value = TransformToTrigger(callback).analog.value;
         battery = Common::Input::BatteryLevel::Empty;
-        if (value > 0.2f) {
+        if (value > 0.2f)
+        {
             battery = Common::Input::BatteryLevel::Critical;
         }
-        if (value > 0.4f) {
+        if (value > 0.4f)
+        {
             battery = Common::Input::BatteryLevel::Low;
         }
-        if (value > 0.6f) {
+        if (value > 0.6f)
+        {
             battery = Common::Input::BatteryLevel::Medium;
         }
-        if (value > 0.8f) {
+        if (value > 0.8f)
+        {
             battery = Common::Input::BatteryLevel::Full;
         }
-        if (value >= 0.95f) {
+        if (value >= 0.95f)
+        {
             battery = Common::Input::BatteryLevel::Charging;
         }
         break;
     }
     case Common::Input::InputType::Button:
-        battery = callback.button_status.value ? Common::Input::BatteryLevel::Charging
-                                               : Common::Input::BatteryLevel::Critical;
+        battery = callback.button_status.value ? Common::Input::BatteryLevel::Charging : Common::Input::BatteryLevel::Critical;
         break;
     case Common::Input::InputType::Battery:
         battery = callback.battery_status;
@@ -48,9 +56,11 @@ Common::Input::BatteryStatus TransformToBattery(const Common::Input::CallbackSta
     return battery;
 }
 
-Common::Input::ButtonStatus TransformToButton(const Common::Input::CallbackStatus& callback) {
+Common::Input::ButtonStatus TransformToButton(const Common::Input::CallbackStatus & callback)
+{
     Common::Input::ButtonStatus status{};
-    switch (callback.type) {
+    switch (callback.type)
+    {
     case Common::Input::InputType::Analog:
         status.value = TransformToTrigger(callback).pressed.value;
         status.toggle = callback.analog_status.properties.toggle;
@@ -70,17 +80,21 @@ Common::Input::ButtonStatus TransformToButton(const Common::Input::CallbackStatu
         break;
     }
 
-    if (status.inverted) {
+    if (status.inverted)
+    {
         status.value = !status.value;
     }
 
     return status;
 }
 
-Common::Input::MotionStatus TransformToMotion(const Common::Input::CallbackStatus& callback) {
+Common::Input::MotionStatus TransformToMotion(const Common::Input::CallbackStatus & callback)
+{
     Common::Input::MotionStatus status{};
-    switch (callback.type) {
-    case Common::Input::InputType::Button: {
+    switch (callback.type)
+    {
+    case Common::Input::InputType::Button:
+    {
         AnalogProperties properties{
             .deadzone = 0.0f,
             .range = 1.0f,
@@ -118,7 +132,8 @@ Common::Input::MotionStatus TransformToMotion(const Common::Input::CallbackStatu
             .raw_value = 0.0f,
             .properties = properties,
         };
-        if (TransformToButton(callback).value) {
+        if (TransformToButton(callback).value)
+        {
             std::random_device device;
             std::mt19937 gen(device());
             std::uniform_int_distribution<s16> distribution(-5000, 5000);
@@ -148,10 +163,12 @@ Common::Input::MotionStatus TransformToMotion(const Common::Input::CallbackStatu
     return status;
 }
 
-StickStatus TransformToStick(const Common::Input::CallbackStatus& callback) {
+StickStatus TransformToStick(const Common::Input::CallbackStatus & callback)
+{
     StickStatus status{};
 
-    switch (callback.type) {
+    switch (callback.type)
+    {
     case Common::Input::InputType::Stick:
         status = callback.stick_status;
         break;
@@ -161,8 +178,8 @@ StickStatus TransformToStick(const Common::Input::CallbackStatus& callback) {
     }
 
     SanitizeStick(status.x, status.y, true);
-    const auto& properties_x = status.x.properties;
-    const auto& properties_y = status.y.properties;
+    const auto & properties_x = status.x.properties;
+    const auto & properties_y = status.y.properties;
     const float x = status.x.value;
     const float y = status.y.value;
 
@@ -175,10 +192,12 @@ StickStatus TransformToStick(const Common::Input::CallbackStatus& callback) {
     return status;
 }
 
-Common::Input::TouchStatus TransformToTouch(const Common::Input::CallbackStatus& callback) {
+Common::Input::TouchStatus TransformToTouch(const Common::Input::CallbackStatus & callback)
+{
     Common::Input::TouchStatus status{};
 
-    switch (callback.type) {
+    switch (callback.type)
+    {
     case Common::Input::InputType::Touch:
         status = callback.touch_status;
         break;
@@ -193,8 +212,8 @@ Common::Input::TouchStatus TransformToTouch(const Common::Input::CallbackStatus&
 
     SanitizeAnalog(status.x, true);
     SanitizeAnalog(status.y, true);
-    float& x = status.x.value;
-    float& y = status.y.value;
+    float & x = status.x.value;
+    float & y = status.y.value;
 
     // Adjust if value is inverted
     x = status.x.properties.inverted ? 1.0f + x : x;
@@ -204,19 +223,22 @@ Common::Input::TouchStatus TransformToTouch(const Common::Input::CallbackStatus&
     x = std::clamp(x, 0.0f, 1.0f);
     y = std::clamp(y, 0.0f, 1.0f);
 
-    if (status.pressed.inverted) {
+    if (status.pressed.inverted)
+    {
         status.pressed.value = !status.pressed.value;
     }
 
     return status;
 }
 
-Common::Input::TriggerStatus TransformToTrigger(const Common::Input::CallbackStatus& callback) {
+Common::Input::TriggerStatus TransformToTrigger(const Common::Input::CallbackStatus & callback)
+{
     Common::Input::TriggerStatus status{};
-    float& raw_value = status.analog.raw_value;
+    float & raw_value = status.analog.raw_value;
     bool calculate_button_value = true;
 
-    switch (callback.type) {
+    switch (callback.type)
+    {
     case Common::Input::InputType::Analog:
         status.analog.properties = callback.analog_status.properties;
         raw_value = callback.analog_status.raw_value;
@@ -240,11 +262,12 @@ Common::Input::TriggerStatus TransformToTrigger(const Common::Input::CallbackSta
     }
 
     SanitizeAnalog(status.analog, true);
-    const auto& properties = status.analog.properties;
-    float& value = status.analog.value;
+    const auto & properties = status.analog.properties;
+    float & value = status.analog.value;
 
     // Set button status
-    if (calculate_button_value) {
+    if (calculate_button_value)
+    {
         status.pressed.value = value > properties.threshold;
     }
 
@@ -257,10 +280,12 @@ Common::Input::TriggerStatus TransformToTrigger(const Common::Input::CallbackSta
     return status;
 }
 
-AnalogStatus TransformToAnalog(const Common::Input::CallbackStatus& callback) {
+AnalogStatus TransformToAnalog(const Common::Input::CallbackStatus & callback)
+{
     AnalogStatus status{};
 
-    switch (callback.type) {
+    switch (callback.type)
+    {
     case Common::Input::InputType::Analog:
         status.properties = callback.analog_status.properties;
         status.raw_value = callback.analog_status.raw_value;
@@ -278,9 +303,11 @@ AnalogStatus TransformToAnalog(const Common::Input::CallbackStatus& callback) {
     return status;
 }
 
-Common::Input::CameraStatus TransformToCamera(const Common::Input::CallbackStatus& callback) {
+Common::Input::CameraStatus TransformToCamera(const Common::Input::CallbackStatus & callback)
+{
     Common::Input::CameraStatus camera{};
-    switch (callback.type) {
+    switch (callback.type)
+    {
     case Common::Input::InputType::IrSensor:
         camera = {
             .format = callback.camera_status,
@@ -295,9 +322,11 @@ Common::Input::CameraStatus TransformToCamera(const Common::Input::CallbackStatu
     return camera;
 }
 
-Common::Input::NfcStatus TransformToNfc(const Common::Input::CallbackStatus& callback) {
+Common::Input::NfcStatus TransformToNfc(const Common::Input::CallbackStatus & callback)
+{
     Common::Input::NfcStatus nfc{};
-    switch (callback.type) {
+    switch (callback.type)
+    {
     case Common::Input::InputType::Nfc:
         return callback.nfc_status;
     default:
@@ -308,8 +337,10 @@ Common::Input::NfcStatus TransformToNfc(const Common::Input::CallbackStatus& cal
     return nfc;
 }
 
-Common::Input::BodyColorStatus TransformToColor(const Common::Input::CallbackStatus& callback) {
-    switch (callback.type) {
+Common::Input::BodyColorStatus TransformToColor(const Common::Input::CallbackStatus & callback)
+{
+    switch (callback.type)
+    {
     case Common::Input::InputType::Color:
         return callback.color_status;
         break;
@@ -320,12 +351,14 @@ Common::Input::BodyColorStatus TransformToColor(const Common::Input::CallbackSta
     }
 }
 
-void SanitizeAnalog(AnalogStatus& analog, bool clamp_value) {
-    const auto& properties = analog.properties;
-    float& raw_value = analog.raw_value;
-    float& value = analog.value;
+void SanitizeAnalog(AnalogStatus & analog, bool clamp_value)
+{
+    const auto & properties = analog.properties;
+    float & raw_value = analog.raw_value;
+    float & value = analog.value;
 
-    if (!std::isnormal(raw_value)) {
+    if (!std::isnormal(raw_value))
+    {
         raw_value = 0;
     }
 
@@ -339,40 +372,44 @@ void SanitizeAnalog(AnalogStatus& analog, bool clamp_value) {
     const float r = std::abs(value);
 
     // Return zero if value is smaller than the deadzone
-    if (r <= properties.deadzone || properties.deadzone == 1.0f) {
+    if (r <= properties.deadzone || properties.deadzone == 1.0f)
+    {
         analog.value = 0;
         return;
     }
 
     // Adjust range of value
-    const float deadzone_factor =
-        1.0f / r * (r - properties.deadzone) / (1.0f - properties.deadzone);
+    const float deadzone_factor = 1.0f / r * (r - properties.deadzone) / (1.0f - properties.deadzone);
     value = value * deadzone_factor / properties.range;
 
     // Invert direction if needed
-    if (properties.inverted) {
+    if (properties.inverted)
+    {
         value = -value;
     }
 
     // Clamp value
-    if (clamp_value) {
+    if (clamp_value)
+    {
         value = std::clamp(value, -1.0f, 1.0f);
     }
 }
 
-void SanitizeStick(AnalogStatus& analog_x, AnalogStatus& analog_y,
-                   bool clamp_value) {
-    const auto& properties_x = analog_x.properties;
-    const auto& properties_y = analog_y.properties;
-    float& raw_x = analog_x.raw_value;
-    float& raw_y = analog_y.raw_value;
-    float& x = analog_x.value;
-    float& y = analog_y.value;
+void SanitizeStick(AnalogStatus & analog_x, AnalogStatus & analog_y, bool clamp_value)
+{
+    const auto & properties_x = analog_x.properties;
+    const auto & properties_y = analog_y.properties;
+    float & raw_x = analog_x.raw_value;
+    float & raw_y = analog_y.raw_value;
+    float & x = analog_x.value;
+    float & y = analog_y.value;
 
-    if (!std::isnormal(raw_x)) {
+    if (!std::isnormal(raw_x))
+    {
         raw_x = 0;
     }
-    if (!std::isnormal(raw_y)) {
+    if (!std::isnormal(raw_y))
+    {
         raw_y = 0;
     }
 
@@ -381,19 +418,27 @@ void SanitizeStick(AnalogStatus& analog_x, AnalogStatus& analog_y,
     raw_y += properties_y.offset;
 
     // Apply X scale correction from offset
-    if (std::abs(properties_x.offset) < 0.75f) {
-        if (raw_x > 0) {
+    if (std::abs(properties_x.offset) < 0.75f)
+    {
+        if (raw_x > 0)
+        {
             raw_x /= 1 + properties_x.offset;
-        } else {
+        }
+        else
+        {
             raw_x /= 1 - properties_x.offset;
         }
     }
 
     // Apply Y scale correction from offset
-    if (std::abs(properties_y.offset) < 0.75f) {
-        if (raw_y > 0) {
+    if (std::abs(properties_y.offset) < 0.75f)
+    {
+        if (raw_y > 0)
+        {
             raw_y /= 1 + properties_y.offset;
-        } else {
+        }
+        else
+        {
             raw_y /= 1 - properties_y.offset;
         }
     }
@@ -413,21 +458,22 @@ void SanitizeStick(AnalogStatus& analog_x, AnalogStatus& analog_y,
     // TODO(German77): Use deadzone and range of both axis
 
     // Return zero if values are smaller than the deadzone
-    if (r <= properties_x.deadzone || properties_x.deadzone >= 1.0f) {
+    if (r <= properties_x.deadzone || properties_x.deadzone >= 1.0f)
+    {
         x = 0;
         y = 0;
         return;
     }
 
     // Adjust range of joystick
-    const float deadzone_factor =
-        1.0f / r * (r - properties_x.deadzone) / (1.0f - properties_x.deadzone);
+    const float deadzone_factor = 1.0f / r * (r - properties_x.deadzone) / (1.0f - properties_x.deadzone);
     x = x * deadzone_factor / properties_x.range;
     y = y * deadzone_factor / properties_x.range;
     r = r * deadzone_factor / properties_x.range;
 
     // Normalize joystick
-    if (clamp_value && r > 1.0f) {
+    if (clamp_value && r > 1.0f)
+    {
         x /= r;
         y /= r;
     }

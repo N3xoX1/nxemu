@@ -3,14 +3,15 @@
 
 #pragma once
 
+#include <SDL3/SDL_hidapi.h>
 #include <array>
 #include <span>
 #include <thread>
-#include <SDL3/SDL_hidapi.h>
 
 #include "input_engine.h"
 
-namespace InputCommon::Joycon {
+namespace InputCommon::Joycon
+{
 using SerialNumber = std::array<u8, 15>;
 struct Battery;
 struct Color;
@@ -21,39 +22,32 @@ enum class IrsResolution;
 class JoyconDriver;
 } // namespace InputCommon::Joycon
 
-namespace InputCommon {
+namespace InputCommon
+{
 
-class Joycons final : public InputCommon::InputEngine {
+class Joycons final : public InputCommon::InputEngine
+{
 public:
-    explicit Joycons(const std::string& input_engine_);
+    explicit Joycons(const std::string & input_engine_);
 
     ~Joycons();
 
-    bool IsVibrationEnabled(const PadIdentifier& identifier) override;
-    Common::Input::DriverResult SetVibration(
-        const PadIdentifier& identifier, const Common::Input::VibrationStatus& vibration) override;
+    bool IsVibrationEnabled(const PadIdentifier & identifier) override;
+    Common::Input::DriverResult SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration) override;
 
-    Common::Input::DriverResult SetLeds(const PadIdentifier& identifier,
-                                        const Common::Input::LedStatus& led_status) override;
+    Common::Input::DriverResult SetLeds(const PadIdentifier & identifier, const Common::Input::LedStatus & led_status) override;
 
-    Common::Input::DriverResult SetCameraFormat(const PadIdentifier& identifier,
-                                                Common::Input::CameraFormat camera_format) override;
+    Common::Input::DriverResult SetCameraFormat(const PadIdentifier & identifier, Common::Input::CameraFormat camera_format) override;
 
-    Common::Input::NfcState SupportsNfc(const PadIdentifier& identifier) const override;
-    Common::Input::NfcState StartNfcPolling(const PadIdentifier& identifier) override;
-    Common::Input::NfcState StopNfcPolling(const PadIdentifier& identifier) override;
-    Common::Input::NfcState ReadAmiiboData(const PadIdentifier& identifier,
-                                           std::vector<u8>& out_data) override;
-    Common::Input::NfcState WriteNfcData(const PadIdentifier& identifier,
-                                         const std::vector<u8>& data) override;
-    Common::Input::NfcState ReadMifareData(const PadIdentifier& identifier,
-                                           const Common::Input::MifareRequest& request,
-                                           Common::Input::MifareRequest& out_data) override;
-    Common::Input::NfcState WriteMifareData(const PadIdentifier& identifier,
-                                            const Common::Input::MifareRequest& request) override;
+    Common::Input::NfcState SupportsNfc(const PadIdentifier & identifier) const override;
+    Common::Input::NfcState StartNfcPolling(const PadIdentifier & identifier) override;
+    Common::Input::NfcState StopNfcPolling(const PadIdentifier & identifier) override;
+    Common::Input::NfcState ReadAmiiboData(const PadIdentifier & identifier, std::vector<u8> & out_data) override;
+    Common::Input::NfcState WriteNfcData(const PadIdentifier & identifier, const std::vector<u8> & data) override;
+    Common::Input::NfcState ReadMifareData(const PadIdentifier & identifier, const Common::Input::MifareRequest & request, Common::Input::MifareRequest & out_data) override;
+    Common::Input::NfcState WriteMifareData(const PadIdentifier & identifier, const Common::Input::MifareRequest & request) override;
 
-    Common::Input::DriverResult SetPollingMode(
-        const PadIdentifier& identifier, const Common::Input::PollingMode polling_mode) override;
+    Common::Input::DriverResult SetPollingMode(const PadIdentifier & identifier, const Common::Input::PollingMode polling_mode) override;
 
     /// Used for automapping features
     std::vector<Common::ParamPackage> GetInputDevices() const override;
@@ -75,25 +69,22 @@ private:
     void ScanThread(std::stop_token stop_token);
 
     /// Returns true if device is valid and not registered
-    bool IsDeviceNew(SDL_hid_device_info* device_info) const;
+    bool IsDeviceNew(SDL_hid_device_info * device_info) const;
 
     /// Tries to connect to the new device
-    void RegisterNewDevice(SDL_hid_device_info* device_info);
+    void RegisterNewDevice(SDL_hid_device_info * device_info);
 
     /// Returns the next free handle
     std::shared_ptr<Joycon::JoyconDriver> GetNextFreeHandle(Joycon::ControllerType type) const;
 
     void OnBatteryUpdate(std::size_t port, Joycon::ControllerType type, Joycon::Battery value);
-    void OnColorUpdate(std::size_t port, Joycon::ControllerType type, const Joycon::Color& value);
+    void OnColorUpdate(std::size_t port, Joycon::ControllerType type, const Joycon::Color & value);
     void OnButtonUpdate(std::size_t port, Joycon::ControllerType type, int id, bool value);
     void OnStickUpdate(std::size_t port, Joycon::ControllerType type, int id, f32 value);
-    void OnMotionUpdate(std::size_t port, Joycon::ControllerType type, int id,
-                        const Joycon::MotionData& value);
+    void OnMotionUpdate(std::size_t port, Joycon::ControllerType type, int id, const Joycon::MotionData & value);
     void OnRingConUpdate(f32 ring_data);
-    void OnAmiiboUpdate(std::size_t port, Joycon::ControllerType type,
-                        const Joycon::TagInfo& amiibo_data);
-    void OnCameraUpdate(std::size_t port, const std::vector<u8>& camera_data,
-                        Joycon::IrsResolution format);
+    void OnAmiiboUpdate(std::size_t port, Joycon::ControllerType type, const Joycon::TagInfo & amiibo_data);
+    void OnCameraUpdate(std::size_t port, const std::vector<u8> & camera_data, Joycon::IrsResolution format);
 
     /// Returns a JoyconHandle corresponding to a PadIdentifier
     std::shared_ptr<Joycon::JoyconDriver> GetHandle(PadIdentifier identifier) const;

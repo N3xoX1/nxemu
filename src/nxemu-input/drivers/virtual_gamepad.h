@@ -5,14 +5,17 @@
 
 #include "input_engine.h"
 
-namespace InputCommon {
+namespace InputCommon
+{
 
 /**
  * A virtual controller that is always assigned to the game input
  */
-class VirtualGamepad final : public InputEngine {
+class VirtualGamepad final : public InputEngine
+{
 public:
-    enum class VirtualButton {
+    enum class VirtualButton
+    {
         ButtonA,
         ButtonB,
         ButtonX,
@@ -35,7 +38,8 @@ public:
         ButtonCapture,
     };
 
-    enum class VirtualStick {
+    enum class VirtualStick
+    {
         Left = 0,
         Right = 1,
     };
@@ -59,8 +63,7 @@ public:
      * @param y_value the position of the stick in the y axis
      */
     void SetStickPosition(std::size_t player_index, int axis_id, float x_value, float y_value);
-    void SetStickPosition(std::size_t player_index, VirtualStick axis_id, float x_value,
-                          float y_value);
+    void SetStickPosition(std::size_t player_index, VirtualStick axis_id, float x_value, float y_value);
 
     /**
      * Sets the status of the motion sensor to a specific player index
@@ -69,8 +72,7 @@ public:
      * @param gyro_x,gyro_y,gyro_z the gyro sensor readings
      * @param accel_x,accel_y,accel_z the accelerometer reading
      */
-    void SetMotionState(std::size_t player_index, u64 delta_timestamp, float gyro_x, float gyro_y,
-                        float gyro_z, float accel_x, float accel_y, float accel_z);
+    void SetMotionState(std::size_t player_index, u64 delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z);
 
     /// Restores all inputs into the neutral position
     void ResetControllers();

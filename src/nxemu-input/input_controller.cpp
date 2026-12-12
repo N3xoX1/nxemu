@@ -190,25 +190,18 @@ void InputController::LoadDevices()
     std::ranges::transform(button_params, button_devices.begin(), Common::Input::CreateInputDevice);
     std::ranges::transform(stick_params, stick_devices.begin(), Common::Input::CreateInputDevice);
     std::ranges::transform(motion_params, motion_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(trigger_params, trigger_devices.begin(),
-                           Common::Input::CreateInputDevice);
-    std::ranges::transform(battery_params, battery_devices.begin(),
-                           Common::Input::CreateInputDevice);
+    std::ranges::transform(trigger_params, trigger_devices.begin(), Common::Input::CreateInputDevice);
+    std::ranges::transform(battery_params, battery_devices.begin(), Common::Input::CreateInputDevice);
     std::ranges::transform(color_params, color_devices.begin(), Common::Input::CreateInputDevice);
     std::ranges::transform(camera_params, camera_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(ring_params, ring_analog_devices.begin(),
-                           Common::Input::CreateInputDevice);
+    std::ranges::transform(ring_params, ring_analog_devices.begin(), Common::Input::CreateInputDevice);
     std::ranges::transform(nfc_params, nfc_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(output_params, output_devices.begin(),
-                           Common::Input::CreateOutputDevice);
+    std::ranges::transform(output_params, output_devices.begin(), Common::Input::CreateOutputDevice);
 
     // Initialize virtual gamepad devices
-    std::ranges::transform(virtual_button_params, virtual_button_devices.begin(),
-                           Common::Input::CreateInputDevice);
-    std::ranges::transform(virtual_stick_params, virtual_stick_devices.begin(),
-                           Common::Input::CreateInputDevice);
-    std::ranges::transform(virtual_motion_params, virtual_motion_devices.begin(),
-                           Common::Input::CreateInputDevice);
+    std::ranges::transform(virtual_button_params, virtual_button_devices.begin(), Common::Input::CreateInputDevice);
+    std::ranges::transform(virtual_stick_params, virtual_stick_devices.begin(), Common::Input::CreateInputDevice);
+    std::ranges::transform(virtual_motion_params, virtual_motion_devices.begin(), Common::Input::CreateInputDevice);
 }
 
 void InputController::LoadVirtualGamepadParams()
@@ -282,10 +275,9 @@ void InputController::ReloadInput()
         }
         const Common::UUID uuid{button_params[index].Get("guid", "")};
         button_devices[index]->SetCallback({
-            .on_change =
-                [this, index, uuid](const Common::Input::CallbackStatus & callback) {
-                    SetButton(callback, index, uuid);
-                },
+            .on_change = [this, index, uuid](const Common::Input::CallbackStatus & callback) {
+                SetButton(callback, index, uuid);
+            },
         });
         button_devices[index]->ForceUpdate();
     }
@@ -298,10 +290,9 @@ void InputController::ReloadInput()
         }
         const Common::UUID uuid{stick_params[index].Get("guid", "")};
         stick_devices[index]->SetCallback({
-            .on_change =
-                [this, index, uuid](const Common::Input::CallbackStatus & callback) {
-                    SetStick(callback, index, uuid);
-                },
+            .on_change = [this, index, uuid](const Common::Input::CallbackStatus & callback) {
+                SetStick(callback, index, uuid);
+            },
         });
         stick_devices[index]->ForceUpdate();
     }
@@ -314,10 +305,9 @@ void InputController::ReloadInput()
         }
         const Common::UUID uuid{trigger_params[index].Get("guid", "")};
         trigger_devices[index]->SetCallback({
-            .on_change =
-                [this, index, uuid](const Common::Input::CallbackStatus & callback) {
-                    SetTrigger(callback, index, uuid);
-                },
+            .on_change = [this, index, uuid](const Common::Input::CallbackStatus & callback) {
+                SetTrigger(callback, index, uuid);
+            },
         });
         trigger_devices[index]->ForceUpdate();
     }
@@ -329,10 +319,9 @@ void InputController::ReloadInput()
             continue;
         }
         battery_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetBattery(callback, index);
-                },
+            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+                SetBattery(callback, index);
+            },
         });
         battery_devices[index]->ForceUpdate();
     }
@@ -344,10 +333,9 @@ void InputController::ReloadInput()
             continue;
         }
         color_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetColors(callback, index);
-                },
+            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+                SetColors(callback, index);
+            },
         });
         color_devices[index]->ForceUpdate();
     }
@@ -359,10 +347,9 @@ void InputController::ReloadInput()
             continue;
         }
         motion_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetMotion(callback, index);
-                },
+            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+                SetMotion(callback, index);
+            },
         });
 
         // Restore motion state
@@ -380,8 +367,7 @@ void InputController::ReloadInput()
             continue;
         }
         camera_devices[index]->SetCallback({
-            .on_change =
-                [this](const Common::Input::CallbackStatus & callback) { SetCamera(callback); },
+            .on_change = [this](const Common::Input::CallbackStatus & callback) { SetCamera(callback); },
         });
         camera_devices[index]->ForceUpdate();
     }
@@ -393,8 +379,7 @@ void InputController::ReloadInput()
             continue;
         }
         ring_analog_devices[index]->SetCallback({
-            .on_change =
-                [this](const Common::Input::CallbackStatus & callback) { SetRingAnalog(callback); },
+            .on_change = [this](const Common::Input::CallbackStatus & callback) { SetRingAnalog(callback); },
         });
         ring_analog_devices[index]->ForceUpdate();
     }
@@ -406,8 +391,7 @@ void InputController::ReloadInput()
             continue;
         }
         nfc_devices[index]->SetCallback({
-            .on_change =
-                [this](const Common::Input::CallbackStatus & callback) { SetNfc(callback); },
+            .on_change = [this](const Common::Input::CallbackStatus & callback) { SetNfc(callback); },
         });
         nfc_devices[index]->ForceUpdate();
     }
@@ -420,10 +404,9 @@ void InputController::ReloadInput()
             continue;
         }
         virtual_button_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetButton(callback, index, VIRTUAL_UUID);
-                },
+            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+                SetButton(callback, index, VIRTUAL_UUID);
+            },
         });
     }
 
@@ -434,10 +417,9 @@ void InputController::ReloadInput()
             continue;
         }
         virtual_stick_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetStick(callback, index, VIRTUAL_UUID);
-                },
+            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+                SetStick(callback, index, VIRTUAL_UUID);
+            },
         });
     }
 
@@ -448,10 +430,9 @@ void InputController::ReloadInput()
             continue;
         }
         virtual_motion_devices[index]->SetCallback({
-            .on_change =
-                [this, index](const Common::Input::CallbackStatus & callback) {
-                    SetMotion(callback, index);
-                },
+            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+                SetMotion(callback, index);
+            },
         });
     }
     turbo_button_state = 0;

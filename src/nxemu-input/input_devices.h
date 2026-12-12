@@ -7,14 +7,15 @@
 #include <memory>
 #include <mutex>
 
+#include "input.h"
+#include "switch_hid_types.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "input.h"
 #include "yuzu_common/param_package.h"
-#include "switch_hid_types.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputModule {
+namespace InputModule
+{
 using KeyboardDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)::KeyboardKey::NumKeyboardKeys>;
 using KeyboardModifierDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)::KeyboardModifier::NumKeyboardMods>;
 using MouseButtonDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)::MouseButton::NumMouseButtons>;
@@ -27,12 +28,14 @@ using MouseButtonValues = std::array<Common::Input::ButtonStatus, (size_t)::Mous
 using MouseWheelValues = std::array<AnalogStatus, (size_t)::MouseWheel::NumMouseWheels>;
 using MouseStickValue = Common::Input::TouchStatus;
 
-struct MousePosition {
+struct MousePosition
+{
     f32 x;
     f32 y;
 };
 
-struct DeviceStatus {
+struct DeviceStatus
+{
     // Data from the host input devices
     KeyboardValues keyboard_values{};
     KeyboardModifierValues keyboard_moddifier_values{};
@@ -49,7 +52,8 @@ struct DeviceStatus {
 };
 
 // The host keyboard and mouse, as reported to games
-class InputDevices {
+class InputDevices
+{
 public:
     InputDevices();
     ~InputDevices();
@@ -66,18 +70,18 @@ public:
     /// Overrides current mapped devices with the stored configuration and reloads all input devices
     void ReloadFromSettings();
 
-    void GetKeyboardState(InputKeyboardState& state) const;
-    void GetMouseState(InputMouseState& state) const;
+    void GetKeyboardState(InputKeyboardState & state) const;
+    void GetMouseState(InputMouseState & state) const;
 
 private:
     /// Helps assigning a value to keyboard_state
     void UpdateKey(std::size_t key_index, bool status);
 
-    void SetKeyboardButton(const Common::Input::CallbackStatus& callback, std::size_t index);
-    void SetKeyboardModifier(const Common::Input::CallbackStatus& callback, std::size_t index);
-    void SetMouseButton(const Common::Input::CallbackStatus& callback, std::size_t index);
-    void SetMouseWheel(const Common::Input::CallbackStatus& callback, std::size_t index);
-    void SetMousePosition(const Common::Input::CallbackStatus& callback);
+    void SetKeyboardButton(const Common::Input::CallbackStatus & callback, std::size_t index);
+    void SetKeyboardModifier(const Common::Input::CallbackStatus & callback, std::size_t index);
+    void SetMouseButton(const Common::Input::CallbackStatus & callback, std::size_t index);
+    void SetMouseWheel(const Common::Input::CallbackStatus & callback, std::size_t index);
+    void SetMousePosition(const Common::Input::CallbackStatus & callback);
 
     KeyboardDevices keyboard_devices;
     KeyboardModifierDevices keyboard_modifier_devices;

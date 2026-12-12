@@ -5,13 +5,15 @@
 
 #include "input_engine.h"
 
-namespace InputCommon {
+namespace InputCommon
+{
 
 /**
  * A button device factory representing a keyboard. It receives keyboard events and forward them
  * to all button devices it created.
  */
-class Keyboard final : public InputEngine {
+class Keyboard final : public InputEngine
+{
 public:
     explicit Keyboard(std::string input_engine_);
 

@@ -9,14 +9,12 @@
 #include <span>
 #include <thread>
 
-#include "yuzu_common/threadsafe_queue.h"
+#include "input.h"
 #include "joycon/joycon_types.h"
+#include "yuzu_common/threadsafe_queue.h"
 
-namespace Common::Input {
-enum class DriverResult;
-}
-
-namespace InputCommon::Joycon {
+namespace InputCommon::Joycon
+{
 class CalibrationProtocol;
 class GenericProtocol;
 class IrsProtocol;
@@ -25,13 +23,14 @@ class JoyconPoller;
 class RingConProtocol;
 class RumbleProtocol;
 
-class JoyconDriver final {
+class JoyconDriver final
+{
 public:
     explicit JoyconDriver(std::size_t port_);
 
     ~JoyconDriver();
 
-    Common::Input::DriverResult RequestDeviceAccess(SDL_hid_device_info* device_info);
+    Common::Input::DriverResult RequestDeviceAccess(SDL_hid_device_info * device_info);
     Common::Input::DriverResult InitializeDevice();
     void Stop();
 
@@ -46,7 +45,7 @@ public:
     SerialNumber GetSerialNumber() const;
     SerialNumber GetHandleSerialNumber() const;
 
-    Common::Input::DriverResult SetVibration(const VibrationValue& vibration);
+    Common::Input::DriverResult SetVibration(const VibrationValue & vibration);
     Common::Input::DriverResult SetLedConfig(u8 led_pattern);
     Common::Input::DriverResult SetIrsConfig(IrsMode mode_, IrsResolution format_);
     Common::Input::DriverResult SetPassiveMode();
@@ -56,24 +55,22 @@ public:
     Common::Input::DriverResult SetRingConMode();
     Common::Input::DriverResult StartNfcPolling();
     Common::Input::DriverResult StopNfcPolling();
-    Common::Input::DriverResult ReadAmiiboData(std::vector<u8>& out_data);
+    Common::Input::DriverResult ReadAmiiboData(std::vector<u8> & out_data);
     Common::Input::DriverResult WriteNfcData(std::span<const u8> data);
-    Common::Input::DriverResult ReadMifareData(std::span<const MifareReadChunk> request,
-                                               std::span<MifareReadData> out_data);
+    Common::Input::DriverResult ReadMifareData(std::span<const MifareReadChunk> request, std::span<MifareReadData> out_data);
     Common::Input::DriverResult WriteMifareData(std::span<const MifareWriteChunk> request);
 
-    void SetCallbacks(const JoyconCallbacks& callbacks);
+    void SetCallbacks(const JoyconCallbacks & callbacks);
 
     // Returns device type from hidapi handle
-    static Common::Input::DriverResult GetDeviceType(SDL_hid_device_info* device_info,
-                                                     ControllerType& controller_type);
+    static Common::Input::DriverResult GetDeviceType(SDL_hid_device_info * device_info, ControllerType & controller_type);
 
     // Returns serial number from hidapi handle
-    static Common::Input::DriverResult GetSerialNumber(SDL_hid_device_info* device_info,
-                                                       SerialNumber& serial_number);
+    static Common::Input::DriverResult GetSerialNumber(SDL_hid_device_info * device_info, SerialNumber & serial_number);
 
 private:
-    struct SupportedFeatures {
+    struct SupportedFeatures
+    {
         bool passive{};
         bool hidbus{};
         bool irs{};

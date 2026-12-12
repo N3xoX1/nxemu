@@ -1,7 +1,7 @@
 ---
 BasedOnStyle: Microsoft
 Language: Cpp
-Standard: Cpp11
+Standard: Latest
 AccessModifierOffset: -4
 AllowShortEnumsOnASingleLine: true
 AllowShortCaseLabelsOnASingleLine: true
@@ -24,6 +24,7 @@ BreakBeforeBraces: Custom
 BreakInheritanceList: AfterColon
 BreakConstructorInitializers: AfterColon
 BreakStringLiterals: false
+PackConstructorInitializers: Never
 ColumnLimit:     0
 IndentCaseLabels: false
 IndentWidth:     4

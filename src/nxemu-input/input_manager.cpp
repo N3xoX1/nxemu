@@ -4,9 +4,9 @@
 #include "drivers/touch_screen.h"
 #include "drivers/virtual_amiibo.h"
 #include "drivers/virtual_gamepad.h"
-#include "stick_from_buttons.h"
 #include "input_engine.h"
 #include "input_poller.h"
+#include "stick_from_buttons.h"
 #include <cstring>
 #include <unordered_map>
 #include <vector>
@@ -15,8 +15,8 @@
 #include "drivers/gc_adapter.h"
 #endif
 #ifdef HAVE_SDL
-#include "joycon/joycon.h"
 #include "drivers/sdl_driver.h"
+#include "joycon/joycon.h"
 #endif
 #ifdef ANDROID
 #include "drivers/android.h"

@@ -8,15 +8,16 @@
 
 #pragma once
 
+#include <SDL3/SDL_hidapi.h>
 #include <array>
 #include <functional>
-#include <SDL3/SDL_hidapi.h>
 
 #include "yuzu_common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 
-namespace InputCommon::Joycon {
+namespace InputCommon::Joycon
+{
 constexpr u32 MaxErrorCount = 50;
 constexpr u32 MaxBufferSize = 368;
 constexpr std::array<u8, 8> DefaultVibrationBuffer{0x0, 0x1, 0x40, 0x40, 0x0, 0x1, 0x40, 0x40};
@@ -26,7 +27,8 @@ using SerialNumber = std::array<u8, 15>;
 using TagUUID = std::array<u8, 7>;
 using MifareUUID = std::array<u8, 4>;
 
-enum class ControllerType : u8 {
+enum class ControllerType : u8
+{
     None = 0x00,
     Left = 0x01,
     Right = 0x02,
@@ -41,7 +43,8 @@ enum class ControllerType : u8 {
     Lager = 0x0D,
 };
 
-enum class PadAxes {
+enum class PadAxes
+{
     LeftStickX,
     LeftStickY,
     RightStickX,
@@ -49,13 +52,15 @@ enum class PadAxes {
     Undefined,
 };
 
-enum class PadMotion {
+enum class PadMotion
+{
     LeftMotion,
     RightMotion,
     Undefined,
 };
 
-enum class PadButton : u32 {
+enum class PadButton : u32
+{
     Down = 0x000001,
     Up = 0x000002,
     Right = 0x000004,
@@ -80,7 +85,8 @@ enum class PadButton : u32 {
     Capture = 0x200000,
 };
 
-enum class PassivePadButton : u32 {
+enum class PassivePadButton : u32
+{
     Down_A = 0x0001,
     Right_X = 0x0002,
     Left_B = 0x0004,
@@ -97,7 +103,8 @@ enum class PassivePadButton : u32 {
     ZL_ZR = 0x8000,
 };
 
-enum class PassivePadStick : u8 {
+enum class PassivePadStick : u8
+{
     Right = 0x00,
     RightDown = 0x01,
     Down = 0x02,
@@ -109,7 +116,8 @@ enum class PassivePadStick : u8 {
     Neutral = 0x08,
 };
 
-enum class OutputReport : u8 {
+enum class OutputReport : u8
+{
     RUMBLE_AND_SUBCMD = 0x01,
     FW_UPDATE_PKT = 0x03,
     RUMBLE_ONLY = 0x10,
@@ -117,7 +125,8 @@ enum class OutputReport : u8 {
     USB_CMD = 0x80,
 };
 
-enum class FeatureReport : u8 {
+enum class FeatureReport : u8
+{
     Last_SUBCMD = 0x02,
     OTA_GW_UPGRADE = 0x70,
     SETUP_MEM_READ = 0x71,
@@ -127,7 +136,8 @@ enum class FeatureReport : u8 {
     LAUNCH = 0x75,
 };
 
-enum class SubCommand : u8 {
+enum class SubCommand : u8
+{
     STATE = 0x00,
     MANUAL_BT_PAIRING = 0x01,
     REQ_DEV_INFO = 0x02,
@@ -159,7 +169,8 @@ enum class SubCommand : u8 {
     SET_EXTERNAL_FORMAT_CONFIG = 0x5C,
 };
 
-enum class UsbSubCommand : u8 {
+enum class UsbSubCommand : u8
+{
     CONN_STATUS = 0x01,
     HADSHAKE = 0x02,
     BAUDRATE_3M = 0x03,
@@ -170,12 +181,14 @@ enum class UsbSubCommand : u8 {
     SEND_UART = 0x92,
 };
 
-enum class CalibrationMagic : u8 {
+enum class CalibrationMagic : u8
+{
     USR_MAGIC_0 = 0xB2,
     USR_MAGIC_1 = 0xA1,
 };
 
-enum class SpiAddress : u16 {
+enum class SpiAddress : u16
+{
     MAGIC = 0x0000,
     MAC_ADDRESS = 0x0015,
     PAIRING_INFO = 0x2000,
@@ -197,7 +210,8 @@ enum class SpiAddress : u16 {
     USER_IMU_DATA = 0x8028,
 };
 
-enum class ReportMode : u8 {
+enum class ReportMode : u8
+{
     ACTIVE_POLLING_NFC_IR_CAMERA_DATA = 0x00,
     ACTIVE_POLLING_NFC_IR_CAMERA_CONFIGURATION = 0x01,
     ACTIVE_POLLING_NFC_IR_CAMERA_DATA_CONFIGURATION = 0x02,
@@ -210,43 +224,50 @@ enum class ReportMode : u8 {
     INPUT_USB_RESPONSE = 0x81,
 };
 
-enum class GyroSensitivity : u8 {
+enum class GyroSensitivity : u8
+{
     DPS250,
     DPS500,
     DPS1000,
     DPS2000, // Default
 };
 
-enum class AccelerometerSensitivity : u8 {
+enum class AccelerometerSensitivity : u8
+{
     G8, // Default
     G4,
     G2,
     G16,
 };
 
-enum class GyroPerformance : u8 {
+enum class GyroPerformance : u8
+{
     HZ833,
     HZ208, // Default
 };
 
-enum class AccelerometerPerformance : u8 {
+enum class AccelerometerPerformance : u8
+{
     HZ200,
     HZ100, // Default
 };
 
-enum class MCUCommand : u8 {
+enum class MCUCommand : u8
+{
     ConfigureMCU = 0x21,
     ConfigureIR = 0x23,
 };
 
-enum class MCUSubCommand : u8 {
+enum class MCUSubCommand : u8
+{
     SetMCUMode = 0x0,
     SetDeviceMode = 0x1,
     ReadDeviceMode = 0x02,
     WriteDeviceRegisters = 0x4,
 };
 
-enum class MCUMode : u8 {
+enum class MCUMode : u8
+{
     Suspend = 0,
     Standby = 1,
     Ringcon = 3,
@@ -255,13 +276,15 @@ enum class MCUMode : u8 {
     MaybeFWUpdate = 6,
 };
 
-enum class MCURequest : u8 {
+enum class MCURequest : u8
+{
     GetMCUStatus = 1,
     GetNFCData = 2,
     GetIRData = 3,
 };
 
-enum class MCUReport : u8 {
+enum class MCUReport : u8
+{
     Empty = 0x00,
     StateReport = 0x01,
     IRData = 0x03,
@@ -273,12 +296,14 @@ enum class MCUReport : u8 {
     EmptyAwaitingCmd = 0xff,
 };
 
-enum class MCUPacketFlag : u8 {
+enum class MCUPacketFlag : u8
+{
     MorePacketsRemaining = 0x00,
     LastCommandPacket = 0x08,
 };
 
-enum class NFCCommand : u8 {
+enum class NFCCommand : u8
+{
     CancelAll = 0x00,
     StartPolling = 0x01,
     StopPolling = 0x02,
@@ -288,12 +313,14 @@ enum class NFCCommand : u8 {
     Mifare = 0x0F,
 };
 
-enum class NFCTagType : u8 {
+enum class NFCTagType : u8
+{
     AllTags = 0x00,
     Ntag215 = 0x01,
 };
 
-enum class NFCPages {
+enum class NFCPages
+{
     Block0 = 0,
     Block3 = 3,
     Block45 = 45,
@@ -301,7 +328,8 @@ enum class NFCPages {
     Block231 = 231,
 };
 
-enum class NFCStatus : u8 {
+enum class NFCStatus : u8
+{
     Ready = 0x00,
     Polling = 0x01,
     LastPackage = 0x04,
@@ -311,7 +339,8 @@ enum class NFCStatus : u8 {
     MifareDone = 0x10,
 };
 
-enum class MifareCmd : u8 {
+enum class MifareCmd : u8
+{
     None = 0x00,
     Read = 0x30,
     AuthA = 0x60,
@@ -323,7 +352,8 @@ enum class MifareCmd : u8 {
     Store = 0xC2
 };
 
-enum class IrsMode : u8 {
+enum class IrsMode : u8
+{
     None = 0x02,
     Moment = 0x03,
     Dpd = 0x04,
@@ -334,7 +364,8 @@ enum class IrsMode : u8 {
     SilhouetteTeraImage = 0x0A,
 };
 
-enum class IrsResolution {
+enum class IrsResolution
+{
     Size320x240,
     Size160x120,
     Size80x60,
@@ -343,7 +374,8 @@ enum class IrsResolution {
     None,
 };
 
-enum class IrsResolutionCode : u8 {
+enum class IrsResolutionCode : u8
+{
     Size320x240 = 0x00, // Full pixel array
     Size160x120 = 0x50, // Sensor Binning [2 X 2]
     Size80x60 = 0x64,   // Sensor Binning [4 x 2] and Skipping [1 x 2]
@@ -352,7 +384,8 @@ enum class IrsResolutionCode : u8 {
 };
 
 // Size of image divided by 300
-enum class IrsFragments : u8 {
+enum class IrsFragments : u8
+{
     Size20x15 = 0x00,
     Size40x30 = 0x03,
     Size80x60 = 0x0f,
@@ -360,24 +393,28 @@ enum class IrsFragments : u8 {
     Size320x240 = 0xFF,
 };
 
-enum class IrLeds : u8 {
+enum class IrLeds : u8
+{
     BrightAndDim = 0x00,
     Bright = 0x20,
     Dim = 0x10,
     None = 0x30,
 };
 
-enum class IrExLedFilter : u8 {
+enum class IrExLedFilter : u8
+{
     Disabled = 0x00,
     Enabled = 0x03,
 };
 
-enum class IrImageFlip : u8 {
+enum class IrImageFlip : u8
+{
     Normal = 0x00,
     Inverted = 0x02,
 };
 
-enum class IrRegistersAddress : u16 {
+enum class IrRegistersAddress : u16
+{
     UpdateTime = 0x0400,
     FinalizeConfig = 0x0700,
     LedFilter = 0x0e00,
@@ -397,23 +434,27 @@ enum class IrRegistersAddress : u16 {
     DenoiseColor = 0x6901,
 };
 
-enum class ExternalDeviceId : u16 {
+enum class ExternalDeviceId : u16
+{
     RingController = 0x2000,
     Starlink = 0x2800,
 };
 
-struct MotionSensorCalibration {
+struct MotionSensorCalibration
+{
     s16 offset;
     s16 scale;
 };
 
-struct MotionCalibration {
+struct MotionCalibration
+{
     std::array<MotionSensorCalibration, 3> accelerometer;
     std::array<MotionSensorCalibration, 3> gyro;
 };
 
 // Basic motion data containing data from the sensors and a timestamp in microseconds
-struct MotionData {
+struct MotionData
+{
     float gyro_x{};
     float gyro_y{};
     float gyro_z{};
@@ -424,42 +465,46 @@ struct MotionData {
 };
 
 // Output from SPI read command containing user calibration magic
-struct MagicSpiCalibration {
+struct MagicSpiCalibration
+{
     CalibrationMagic first;
     CalibrationMagic second;
 };
 static_assert(sizeof(MagicSpiCalibration) == 0x2, "MagicSpiCalibration is an invalid size");
 
 // Output from SPI read command containing left joystick calibration
-struct JoystickLeftSpiCalibration {
+struct JoystickLeftSpiCalibration
+{
     std::array<u8, 3> max;
     std::array<u8, 3> center;
     std::array<u8, 3> min;
 };
-static_assert(sizeof(JoystickLeftSpiCalibration) == 0x9,
-              "JoystickLeftSpiCalibration is an invalid size");
+static_assert(sizeof(JoystickLeftSpiCalibration) == 0x9, "JoystickLeftSpiCalibration is an invalid size");
 
 // Output from SPI read command containing right joystick calibration
-struct JoystickRightSpiCalibration {
+struct JoystickRightSpiCalibration
+{
     std::array<u8, 3> center;
     std::array<u8, 3> min;
     std::array<u8, 3> max;
 };
-static_assert(sizeof(JoystickRightSpiCalibration) == 0x9,
-              "JoystickRightSpiCalibration is an invalid size");
+static_assert(sizeof(JoystickRightSpiCalibration) == 0x9, "JoystickRightSpiCalibration is an invalid size");
 
-struct JoyStickAxisCalibration {
+struct JoyStickAxisCalibration
+{
     u16 max;
     u16 min;
     u16 center;
 };
 
-struct JoyStickCalibration {
+struct JoyStickCalibration
+{
     JoyStickAxisCalibration x;
     JoyStickAxisCalibration y;
 };
 
-struct ImuSpiCalibration {
+struct ImuSpiCalibration
+{
     std::array<s16, 3> accelerometer_offset;
     std::array<s16, 3> accelerometer_scale;
     std::array<s16, 3> gyroscope_offset;
@@ -467,21 +512,25 @@ struct ImuSpiCalibration {
 };
 static_assert(sizeof(ImuSpiCalibration) == 0x18, "ImuSpiCalibration is an invalid size");
 
-struct RingCalibration {
+struct RingCalibration
+{
     s16 default_value;
     s16 max_value;
     s16 min_value;
 };
 
-struct Color {
+struct Color
+{
     u32 body;
     u32 buttons;
     u32 left_grip;
     u32 right_grip;
 };
 
-struct Battery {
-    union {
+struct Battery
+{
+    union
+    {
         u8 raw{};
 
         BitField<0, 4, u8> unknown;
@@ -490,19 +539,22 @@ struct Battery {
     };
 };
 
-struct VibrationValue {
+struct VibrationValue
+{
     f32 low_amplitude;
     f32 low_frequency;
     f32 high_amplitude;
     f32 high_frequency;
 };
 
-struct JoyconHandle {
-    SDL_hid_device* handle = nullptr;
+struct JoyconHandle
+{
+    SDL_hid_device * handle = nullptr;
     u8 packet_counter{};
 };
 
-struct MCUConfig {
+struct MCUConfig
+{
     MCUCommand command;
     MCUSubCommand sub_command;
     MCUMode mode;
@@ -512,7 +564,8 @@ struct MCUConfig {
 static_assert(sizeof(MCUConfig) == 0x26, "MCUConfig is an invalid size");
 
 #pragma pack(push, 1)
-struct InputReportPassive {
+struct InputReportPassive
+{
     ReportMode report_mode;
     u16 button_input;
     u8 stick_state;
@@ -520,7 +573,8 @@ struct InputReportPassive {
 };
 static_assert(sizeof(InputReportPassive) == 0xE, "InputReportPassive is an invalid size");
 
-struct InputReportActive {
+struct InputReportActive
+{
     ReportMode report_mode;
     u8 packet_id;
     Battery battery_status;
@@ -534,7 +588,8 @@ struct InputReportActive {
 };
 static_assert(sizeof(InputReportActive) == 0x29, "InputReportActive is an invalid size");
 
-struct InputReportNfcIr {
+struct InputReportNfcIr
+{
     ReportMode report_mode;
     u8 packet_id;
     Battery battery_status;
@@ -548,19 +603,22 @@ struct InputReportNfcIr {
 static_assert(sizeof(InputReportNfcIr) == 0x29, "InputReportNfcIr is an invalid size");
 #pragma pack(pop)
 
-struct NFCReadBlock {
+struct NFCReadBlock
+{
     u8 start;
     u8 end;
 };
 static_assert(sizeof(NFCReadBlock) == 0x2, "NFCReadBlock is an invalid size");
 
-struct NFCReadBlockCommand {
+struct NFCReadBlockCommand
+{
     u8 block_count{};
     std::array<NFCReadBlock, 4> blocks{};
 };
 static_assert(sizeof(NFCReadBlockCommand) == 0x9, "NFCReadBlockCommand is an invalid size");
 
-struct NFCReadCommandData {
+struct NFCReadCommandData
+{
     u8 unknown;
     u8 uuid_length;
     TagUUID uid;
@@ -570,7 +628,8 @@ struct NFCReadCommandData {
 static_assert(sizeof(NFCReadCommandData) == 0x13, "NFCReadCommandData is an invalid size");
 
 #pragma pack(push, 1)
-struct NFCWriteCommandData {
+struct NFCWriteCommandData
+{
     u8 unknown;
     u8 uuid_length;
     TagUUID uid;
@@ -589,7 +648,8 @@ struct NFCWriteCommandData {
 static_assert(sizeof(NFCWriteCommandData) == 0x15, "NFCWriteCommandData is an invalid size");
 #pragma pack(pop)
 
-struct MifareCommandData {
+struct MifareCommandData
+{
     u8 unknown1;
     u8 unknown2;
     u8 number_of_short_bytes;
@@ -597,7 +657,8 @@ struct MifareCommandData {
 };
 static_assert(sizeof(MifareCommandData) == 0x7, "MifareCommandData is an invalid size");
 
-struct NFCPollingCommandData {
+struct NFCPollingCommandData
+{
     u8 enable_mifare;
     u8 unknown_1;
     u8 unknown_2;
@@ -606,13 +667,15 @@ struct NFCPollingCommandData {
 };
 static_assert(sizeof(NFCPollingCommandData) == 0x05, "NFCPollingCommandData is an invalid size");
 
-struct NFCRequestState {
+struct NFCRequestState
+{
     NFCCommand command_argument;
     u8 block_id;
     u8 packet_id;
     MCUPacketFlag packet_flag;
     u8 data_length;
-    union {
+    union
+    {
         std::array<u8, 0x1F> raw_data;
         NFCReadCommandData nfc_read;
         NFCPollingCommandData nfc_polling;
@@ -622,54 +685,63 @@ struct NFCRequestState {
 };
 static_assert(sizeof(NFCRequestState) == 0x26, "NFCRequestState is an invalid size");
 
-struct NFCDataChunk {
+struct NFCDataChunk
+{
     u8 nfc_page;
     u8 data_size;
     std::array<u8, 0xFF> data;
 };
 
-struct NFCWritePackage {
+struct NFCWritePackage
+{
     NFCWriteCommandData command_data;
     u8 number_of_chunks;
     std::array<NFCDataChunk, 4> data_chunks;
 };
 
-struct MifareReadChunk {
+struct MifareReadChunk
+{
     MifareCmd command;
     std::array<u8, 0x6> sector_key;
     u8 sector;
 };
 
-struct MifareWriteChunk {
+struct MifareWriteChunk
+{
     MifareCmd command;
     std::array<u8, 0x6> sector_key;
     u8 sector;
     std::array<u8, 0x10> data;
 };
 
-struct MifareReadData {
+struct MifareReadData
+{
     u8 sector;
     std::array<u8, 0x10> data;
 };
 
-struct MifareReadPackage {
+struct MifareReadPackage
+{
     MifareCommandData command_data;
     std::array<MifareReadChunk, 0x10> data_chunks;
 };
 
-struct MifareWritePackage {
+struct MifareWritePackage
+{
     MifareCommandData command_data;
     std::array<MifareWriteChunk, 0x10> data_chunks;
 };
 
-struct TagInfo {
+struct TagInfo
+{
     u8 uuid_length;
     u8 protocol;
     u8 tag_type;
     std::array<u8, 10> uuid;
 };
 
-struct IrsConfigure {
+struct IrsConfigure
+{
     MCUCommand command;
     MCUSubCommand sub_command;
     IrsMode irs_mode;
@@ -682,13 +754,15 @@ struct IrsConfigure {
 static_assert(sizeof(IrsConfigure) == 0x26, "IrsConfigure is an invalid size");
 
 #pragma pack(push, 1)
-struct IrsRegister {
+struct IrsRegister
+{
     IrRegistersAddress address;
     u8 value;
 };
 static_assert(sizeof(IrsRegister) == 0x3, "IrsRegister is an invalid size");
 
-struct IrsWriteRegisters {
+struct IrsWriteRegisters
+{
     MCUCommand command;
     MCUSubCommand sub_command;
     u8 number_of_registers;
@@ -699,13 +773,15 @@ struct IrsWriteRegisters {
 static_assert(sizeof(IrsWriteRegisters) == 0x26, "IrsWriteRegisters is an invalid size");
 #pragma pack(pop)
 
-struct FirmwareVersion {
+struct FirmwareVersion
+{
     u8 major;
     u8 minor;
 };
 static_assert(sizeof(FirmwareVersion) == 0x2, "FirmwareVersion is an invalid size");
 
-struct DeviceInfo {
+struct DeviceInfo
+{
     FirmwareVersion firmware;
     std::array<u8, 2> unknown_1;
     MacAddress mac_address;
@@ -713,32 +789,37 @@ struct DeviceInfo {
 };
 static_assert(sizeof(DeviceInfo) == 0xC, "DeviceInfo is an invalid size");
 
-struct MotionStatus {
+struct MotionStatus
+{
     bool is_enabled;
     u64 delta_time;
     GyroSensitivity gyro_sensitivity;
     AccelerometerSensitivity accelerometer_sensitivity;
 };
 
-struct RingStatus {
+struct RingStatus
+{
     bool is_enabled;
     s16 default_value;
     s16 max_value;
     s16 min_value;
 };
 
-struct VibrationPacket {
+struct VibrationPacket
+{
     OutputReport output_report;
     u8 packet_counter;
     std::array<u8, 0x8> vibration_data;
 };
 static_assert(sizeof(VibrationPacket) == 0xA, "VibrationPacket is an invalid size");
 
-struct SubCommandPacket {
+struct SubCommandPacket
+{
     OutputReport output_report;
     u8 packet_counter;
     INSERT_PADDING_BYTES(0x8); // This contains vibration data
-    union {
+    union
+    {
         SubCommand sub_command;
         MCUSubCommand mcu_sub_command;
     };
@@ -747,17 +828,20 @@ struct SubCommandPacket {
 static_assert(sizeof(SubCommandPacket) == 0x31, "SubCommandPacket is an invalid size");
 
 #pragma pack(push, 1)
-struct ReadSpiPacket {
+struct ReadSpiPacket
+{
     SpiAddress spi_address;
     INSERT_PADDING_BYTES(0x2);
     u8 size;
 };
 static_assert(sizeof(ReadSpiPacket) == 0x5, "ReadSpiPacket is an invalid size");
 
-struct SubCommandResponse {
+struct SubCommandResponse
+{
     InputReportPassive input_report;
     SubCommand sub_command;
-    union {
+    union
+    {
         std::array<u8, 0x30> command_data;
         SpiAddress spi_address;              // Reply from SPI_FLASH_READ subcommand
         ExternalDeviceId external_device_id; // Reply from GET_EXTERNAL_DEVICE_INFO subcommand
@@ -768,7 +852,8 @@ struct SubCommandResponse {
 static_assert(sizeof(SubCommandResponse) == 0x40, "SubCommandResponse is an invalid size");
 #pragma pack(pop)
 
-struct MCUCommandResponse {
+struct MCUCommandResponse
+{
     InputReportNfcIr input_report;
     INSERT_PADDING_BYTES(0x8);
     MCUReport mcu_report;
@@ -777,15 +862,16 @@ struct MCUCommandResponse {
 };
 static_assert(sizeof(MCUCommandResponse) == 0x170, "MCUCommandResponse is an invalid size");
 
-struct JoyconCallbacks {
+struct JoyconCallbacks
+{
     std::function<void(Battery)> on_battery_data;
     std::function<void(Color)> on_color_data;
     std::function<void(int, bool)> on_button_data;
     std::function<void(int, f32)> on_stick_data;
-    std::function<void(int, const MotionData&)> on_motion_data;
+    std::function<void(int, const MotionData &)> on_motion_data;
     std::function<void(f32)> on_ring_data;
-    std::function<void(const Joycon::TagInfo&)> on_amiibo_data;
-    std::function<void(const std::vector<u8>&, IrsResolution)> on_camera_data;
+    std::function<void(const Joycon::TagInfo &)> on_amiibo_data;
+    std::function<void(const std::vector<u8> &, IrsResolution)> on_camera_data;
 };
 
 } // namespace InputCommon::Joycon

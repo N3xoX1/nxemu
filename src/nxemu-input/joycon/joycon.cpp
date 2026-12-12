@@ -4,13 +4,13 @@
 #include "yuzu_common/format.h"
 
 #include "input_settings.h"
+#include "joycon/joycon.h"
+#include "joycon/joycon_driver.h"
+#include "joycon/joycon_types.h"
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/polyfill_ranges.h"
 #include "yuzu_common/polyfill_thread.h"
 #include "yuzu_common/thread.h"
-#include "joycon/joycon.h"
-#include "joycon/joycon_driver.h"
-#include "joycon/joycon_types.h"
 
 namespace InputCommon
 {
@@ -109,8 +109,7 @@ void Joycons::ScanThread(std::stop_token stop_token)
         {
             if (IsDeviceNew(cur_dev))
             {
-                LOG_DEBUG(Input, "Device Found,type : {:04X} {:04X}", cur_dev->vendor_id,
-                          cur_dev->product_id);
+                LOG_DEBUG(Input, "Device Found,type : {:04X} {:04X}", cur_dev->vendor_id, cur_dev->product_id);
                 RegisterNewDevice(cur_dev);
             }
             cur_dev = cur_dev->next;
@@ -237,12 +236,13 @@ void Joycons::RegisterNewDevice(SDL_hid_device_info * device_info)
             .on_motion_data = {[this, port, type](int id, const Joycon::MotionData & value) {
                 OnMotionUpdate(port, type, id, value);
             }},
-            .on_ring_data = {[this](f32 ring_data) { OnRingConUpdate(ring_data); }},
+            .on_ring_data = {[this](f32 ring_data) {
+                OnRingConUpdate(ring_data);
+            }},
             .on_amiibo_data = {[this, port, type](const Joycon::TagInfo & tag_info) {
                 OnAmiiboUpdate(port, type, tag_info);
             }},
-            .on_camera_data = {[this, port](const std::vector<u8> & camera_data,
-                                            Joycon::IrsResolution format) {
+            .on_camera_data = {[this, port](const std::vector<u8> & camera_data, Joycon::IrsResolution format) {
                 OnCameraUpdate(port, camera_data, format);
             }},
         };
@@ -256,8 +256,7 @@ std::shared_ptr<Joycon::JoyconDriver> Joycons::GetNextFreeHandle(Joycon::Control
 {
     if (type == Joycon::ControllerType::Left)
     {
-        const auto unconnected_device =
-            std::ranges::find_if(left_joycons, [](auto & device) { return !device->IsConnected(); });
+        const auto unconnected_device = std::ranges::find_if(left_joycons, [](auto & device) { return !device->IsConnected(); });
         if (unconnected_device != left_joycons.end())
         {
             return *unconnected_device;
@@ -405,8 +404,7 @@ Common::Input::NfcState Joycons::ReadMifareData(const PadIdentifier & identifier
             .sector_key = {},
             .sector = request_data.sector,
         };
-        memcpy(chunk.sector_key.data(), request_data.key.data(),
-               sizeof(Joycon::MifareReadChunk::sector_key));
+        memcpy(chunk.sector_key.data(), request_data.key.data(), sizeof(Joycon::MifareReadChunk::sector_key));
         read_request.emplace_back(chunk);
     }
 
@@ -449,8 +447,7 @@ Common::Input::NfcState Joycons::WriteMifareData(const PadIdentifier & identifie
             .sector = request_data.sector,
             .data = {},
         };
-        memcpy(chunk.sector_key.data(), request_data.key.data(),
-               sizeof(Joycon::MifareReadChunk::sector_key));
+        memcpy(chunk.sector_key.data(), request_data.key.data(), sizeof(Joycon::MifareReadChunk::sector_key));
         memcpy(chunk.data.data(), request_data.data.data(), sizeof(Joycon::MifareWriteChunk::data));
         write_request.emplace_back(chunk);
     }
@@ -583,8 +580,7 @@ void Joycons::OnAmiiboUpdate(std::size_t port, Joycon::ControllerType type, cons
     SetNfc(identifier, nfc_status);
 }
 
-void Joycons::OnCameraUpdate(std::size_t port, const std::vector<u8> & camera_data,
-                             Joycon::IrsResolution format)
+void Joycons::OnCameraUpdate(std::size_t port, const std::vector<u8> & camera_data, Joycon::IrsResolution format)
 {
     const auto identifier = GetIdentifier(port, Joycon::ControllerType::Right);
     SetCamera(identifier, {static_cast<Common::Input::CameraFormat>(format), camera_data});
@@ -611,8 +607,7 @@ std::shared_ptr<Joycon::JoyconDriver> Joycons::GetHandle(PadIdentifier identifie
 
     if (type == Joycon::ControllerType::Left)
     {
-        const auto matching_device = std::ranges::find_if(
-            left_joycons, [is_handle_active](auto & device) { return is_handle_active(device); });
+        const auto matching_device = std::ranges::find_if(left_joycons, [is_handle_active](auto & device) { return is_handle_active(device); });
 
         if (matching_device != left_joycons.end())
         {
@@ -622,8 +617,7 @@ std::shared_ptr<Joycon::JoyconDriver> Joycons::GetHandle(PadIdentifier identifie
 
     if (type == Joycon::ControllerType::Right)
     {
-        const auto matching_device = std::ranges::find_if(
-            right_joycons, [is_handle_active](auto & device) { return is_handle_active(device); });
+        const auto matching_device = std::ranges::find_if(right_joycons, [is_handle_active](auto & device) { return is_handle_active(device); });
 
         if (matching_device != right_joycons.end())
         {
@@ -633,8 +627,7 @@ std::shared_ptr<Joycon::JoyconDriver> Joycons::GetHandle(PadIdentifier identifie
 
     if (type == Joycon::ControllerType::Pro)
     {
-        const auto matching_device = std::ranges::find_if(
-            pro_controller, [is_handle_active](auto & device) { return is_handle_active(device); });
+        const auto matching_device = std::ranges::find_if(pro_controller, [is_handle_active](auto & device) { return is_handle_active(device); });
 
         if (matching_device != pro_controller.end())
         {
@@ -681,8 +674,7 @@ std::vector<Common::ParamPackage> Joycons::GetInputDevices() const
             return;
         }
         auto param = GetParamPackage(device->GetDevicePort(), device->GetHandleDeviceType());
-        std::string name = fmt::format("{} {}", JoyconName(device->GetHandleDeviceType()),
-                                       device->GetDevicePort() + 1);
+        std::string name = fmt::format("{} {}", JoyconName(device->GetHandleDeviceType()), device->GetDevicePort() + 1);
         param.Set("display", std::move(name));
         devices.emplace_back(param);
     };

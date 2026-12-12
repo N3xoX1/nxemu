@@ -7,11 +7,13 @@
 #include "yuzu_common/threadsafe_queue.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputCommon {
+namespace InputCommon
+{
 class InputEngine;
 struct MappingData;
 
-class MappingFactory {
+class MappingFactory
+{
 public:
     MappingFactory();
 
@@ -29,7 +31,7 @@ public:
      * @param data A struct containing all the information needed to create a proper
      *             ParamPackage
      */
-    void RegisterInput(const MappingData& data);
+    void RegisterInput(const MappingData & data);
 
     /// Stop polling from all backends
     void StopMapping();
@@ -44,7 +46,7 @@ private:
      * @param data A struct containing all the information needed to create a proper
      * ParamPackage
      */
-    void RegisterButton(const MappingData& data);
+    void RegisterButton(const MappingData & data);
 
     /**
      * If provided data satisfies the requirements it will push an element to the input_queue
@@ -54,7 +56,7 @@ private:
      * @param data A struct containing all the information needed to create a proper
      *             ParamPackage
      */
-    void RegisterStick(const MappingData& data);
+    void RegisterStick(const MappingData & data);
 
     /**
      * If provided data satisfies the requirements it will push an element to the input_queue
@@ -66,14 +68,14 @@ private:
      * @param data A struct containing all the information needed to create a proper
      *             ParamPackage
      */
-    void RegisterMotion(const MappingData& data);
+    void RegisterMotion(const MappingData & data);
 
     /**
      * Returns true if driver can be mapped
      * @param data A struct containing all the information needed to create a proper
      *             ParamPackage
      */
-    bool IsDriverValid(const MappingData& data) const;
+    bool IsDriverValid(const MappingData & data) const;
 
     Common::SPSCQueue<Common::ParamPackage> input_queue;
     PollingInputType input_type{PollingInputType::None};

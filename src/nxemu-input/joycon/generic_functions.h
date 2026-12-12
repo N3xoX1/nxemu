@@ -11,14 +11,17 @@
 #include "joycon/common_protocol.h"
 #include "joycon/joycon_types.h"
 
-namespace Common::Input {
+namespace Common::Input
+{
 enum class DriverResult;
 }
 
-namespace InputCommon::Joycon {
+namespace InputCommon::Joycon
+{
 
 /// Joycon driver functions that easily implemented
-class GenericProtocol final : private JoyconCommonProtocol {
+class GenericProtocol final : private JoyconCommonProtocol
+{
 public:
     explicit GenericProtocol(std::shared_ptr<JoyconHandle> handle);
 
@@ -39,13 +42,13 @@ public:
      * Sends a request to obtain the joycon firmware and mac from handle
      * @returns controller device info
      */
-    Common::Input::DriverResult GetDeviceInfo(DeviceInfo& controller_type);
+    Common::Input::DriverResult GetDeviceInfo(DeviceInfo & controller_type);
 
     /**
      * Sends a request to obtain the joycon type from handle
      * @returns controller type of the joycon
      */
-    Common::Input::DriverResult GetControllerType(ControllerType& controller_type);
+    Common::Input::DriverResult GetControllerType(ControllerType & controller_type);
 
     /**
      * Enables motion input
@@ -60,39 +63,37 @@ public:
      * @param asen accelerometer sensitivity in G force
      * @param afrec accelerometer frequency in hertz
      */
-    Common::Input::DriverResult SetImuConfig(GyroSensitivity gsen, GyroPerformance gfrec,
-                                             AccelerometerSensitivity asen,
-                                             AccelerometerPerformance afrec);
+    Common::Input::DriverResult SetImuConfig(GyroSensitivity gsen, GyroPerformance gfrec, AccelerometerSensitivity asen, AccelerometerPerformance afrec);
 
     /**
      * Request battery level from the device
      * @returns battery level
      */
-    Common::Input::DriverResult GetBattery(u32& battery_level);
+    Common::Input::DriverResult GetBattery(u32 & battery_level);
 
     /**
      * Request joycon colors from the device
      * @returns colors of the body and buttons
      */
-    Common::Input::DriverResult GetColor(Color& color);
+    Common::Input::DriverResult GetColor(Color & color);
 
     /**
      * Request joycon serial number from the device
      * @returns 16 byte serial number
      */
-    Common::Input::DriverResult GetSerialNumber(SerialNumber& serial_number);
+    Common::Input::DriverResult GetSerialNumber(SerialNumber & serial_number);
 
     /**
      * Request joycon serial number from the device
      * @returns 16 byte serial number
      */
-    Common::Input::DriverResult GetTemperature(u32& temperature);
+    Common::Input::DriverResult GetTemperature(u32 & temperature);
 
     /**
      * Request joycon serial number from the device
      * @returns 16 byte serial number
      */
-    Common::Input::DriverResult GetVersionNumber(FirmwareVersion& version);
+    Common::Input::DriverResult GetVersionNumber(FirmwareVersion & version);
 
     /**
      * Sets home led behaviour

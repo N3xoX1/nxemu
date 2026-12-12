@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "input_settings.h"
-#include "input_engine.h"
 #include "input_mapping.h"
+#include "input_engine.h"
+#include "input_settings.h"
 
 namespace InputCommon
 {

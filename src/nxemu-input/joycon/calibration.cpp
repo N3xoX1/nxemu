@@ -7,34 +7,41 @@
 #include "joycon/calibration.h"
 #include "joycon/joycon_types.h"
 
-namespace InputCommon::Joycon {
+namespace InputCommon::Joycon
+{
 
-CalibrationProtocol::CalibrationProtocol(std::shared_ptr<JoyconHandle> handle)
-    : JoyconCommonProtocol(std::move(handle)) {}
+CalibrationProtocol::CalibrationProtocol(std::shared_ptr<JoyconHandle> handle) :
+    JoyconCommonProtocol(std::move(handle))
+{
+}
 
-Common::Input::DriverResult CalibrationProtocol::GetLeftJoyStickCalibration(
-    JoyStickCalibration& calibration) {
+Common::Input::DriverResult CalibrationProtocol::GetLeftJoyStickCalibration(JoyStickCalibration & calibration)
+{
     ScopedSetBlocking sb(this);
     Common::Input::DriverResult result{Common::Input::DriverResult::Success};
     JoystickLeftSpiCalibration spi_calibration{};
     bool has_user_calibration = false;
     calibration = {};
 
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = HasUserCalibration(SpiAddress::USER_LEFT_MAGIC, has_user_calibration);
     }
 
     // Read User defined calibration
-    if (result == Common::Input::DriverResult::Success && has_user_calibration) {
+    if (result == Common::Input::DriverResult::Success && has_user_calibration)
+    {
         result = ReadSPI(SpiAddress::USER_LEFT_DATA, spi_calibration);
     }
 
     // Read Factory calibration
-    if (result == Common::Input::DriverResult::Success && !has_user_calibration) {
+    if (result == Common::Input::DriverResult::Success && !has_user_calibration)
+    {
         result = ReadSPI(SpiAddress::FACT_LEFT_DATA, spi_calibration);
     }
 
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         calibration.x.center = GetXAxisCalibrationValue(spi_calibration.center);
         calibration.y.center = GetYAxisCalibrationValue(spi_calibration.center);
         calibration.x.min = GetXAxisCalibrationValue(spi_calibration.min);
@@ -49,29 +56,33 @@ Common::Input::DriverResult CalibrationProtocol::GetLeftJoyStickCalibration(
     return result;
 }
 
-Common::Input::DriverResult CalibrationProtocol::GetRightJoyStickCalibration(
-    JoyStickCalibration& calibration) {
+Common::Input::DriverResult CalibrationProtocol::GetRightJoyStickCalibration(JoyStickCalibration & calibration)
+{
     ScopedSetBlocking sb(this);
     Common::Input::DriverResult result{Common::Input::DriverResult::Success};
     JoystickRightSpiCalibration spi_calibration{};
     bool has_user_calibration = false;
     calibration = {};
 
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = HasUserCalibration(SpiAddress::USER_RIGHT_MAGIC, has_user_calibration);
     }
 
     // Read User defined calibration
-    if (result == Common::Input::DriverResult::Success && has_user_calibration) {
+    if (result == Common::Input::DriverResult::Success && has_user_calibration)
+    {
         result = ReadSPI(SpiAddress::USER_RIGHT_DATA, spi_calibration);
     }
 
     // Read Factory calibration
-    if (result == Common::Input::DriverResult::Success && !has_user_calibration) {
+    if (result == Common::Input::DriverResult::Success && !has_user_calibration)
+    {
         result = ReadSPI(SpiAddress::FACT_RIGHT_DATA, spi_calibration);
     }
 
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         calibration.x.center = GetXAxisCalibrationValue(spi_calibration.center);
         calibration.y.center = GetYAxisCalibrationValue(spi_calibration.center);
         calibration.x.min = GetXAxisCalibrationValue(spi_calibration.min);
@@ -86,28 +97,33 @@ Common::Input::DriverResult CalibrationProtocol::GetRightJoyStickCalibration(
     return result;
 }
 
-Common::Input::DriverResult CalibrationProtocol::GetImuCalibration(MotionCalibration& calibration) {
+Common::Input::DriverResult CalibrationProtocol::GetImuCalibration(MotionCalibration & calibration)
+{
     ScopedSetBlocking sb(this);
     Common::Input::DriverResult result{Common::Input::DriverResult::Success};
     ImuSpiCalibration spi_calibration{};
     bool has_user_calibration = false;
     calibration = {};
 
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         result = HasUserCalibration(SpiAddress::USER_IMU_MAGIC, has_user_calibration);
     }
 
     // Read User defined calibration
-    if (result == Common::Input::DriverResult::Success && has_user_calibration) {
+    if (result == Common::Input::DriverResult::Success && has_user_calibration)
+    {
         result = ReadSPI(SpiAddress::USER_IMU_DATA, spi_calibration);
     }
 
     // Read Factory calibration
-    if (result == Common::Input::DriverResult::Success && !has_user_calibration) {
+    if (result == Common::Input::DriverResult::Success && !has_user_calibration)
+    {
         result = ReadSPI(SpiAddress::FACT_IMU_DATA, spi_calibration);
     }
 
-    if (result == Common::Input::DriverResult::Success) {
+    if (result == Common::Input::DriverResult::Success)
+    {
         calibration.accelerometer[0].offset = spi_calibration.accelerometer_offset[0];
         calibration.accelerometer[1].offset = spi_calibration.accelerometer_offset[1];
         calibration.accelerometer[2].offset = spi_calibration.accelerometer_offset[2];
@@ -130,12 +146,13 @@ Common::Input::DriverResult CalibrationProtocol::GetImuCalibration(MotionCalibra
     return result;
 }
 
-Common::Input::DriverResult CalibrationProtocol::GetRingCalibration(RingCalibration& calibration,
-                                                                    s16 current_value) {
+Common::Input::DriverResult CalibrationProtocol::GetRingCalibration(RingCalibration & calibration, s16 current_value)
+{
     constexpr s16 DefaultRingRange{800};
 
     // TODO: Get default calibration form ring itself
-    if (ring_data_max == 0 && ring_data_min == 0) {
+    if (ring_data_max == 0 && ring_data_min == 0)
+    {
         ring_data_max = current_value + DefaultRingRange;
         ring_data_min = current_value - DefaultRingRange;
         ring_data_default = current_value;
@@ -150,27 +167,30 @@ Common::Input::DriverResult CalibrationProtocol::GetRingCalibration(RingCalibrat
     return Common::Input::DriverResult::Success;
 }
 
-Common::Input::DriverResult CalibrationProtocol::HasUserCalibration(SpiAddress address,
-                                                                    bool& has_user_calibration) {
+Common::Input::DriverResult CalibrationProtocol::HasUserCalibration(SpiAddress address, bool & has_user_calibration)
+{
     MagicSpiCalibration spi_magic{};
     const Common::Input::DriverResult result{ReadSPI(address, spi_magic)};
     has_user_calibration = false;
-    if (result == Common::Input::DriverResult::Success) {
-        has_user_calibration = spi_magic.first == CalibrationMagic::USR_MAGIC_0 &&
-                               spi_magic.second == CalibrationMagic::USR_MAGIC_1;
+    if (result == Common::Input::DriverResult::Success)
+    {
+        has_user_calibration = spi_magic.first == CalibrationMagic::USR_MAGIC_0 && spi_magic.second == CalibrationMagic::USR_MAGIC_1;
     }
     return result;
 }
 
-u16 CalibrationProtocol::GetXAxisCalibrationValue(std::span<u8> block) const {
+u16 CalibrationProtocol::GetXAxisCalibrationValue(std::span<u8> block) const
+{
     return static_cast<u16>(((block[1] & 0x0F) << 8) | block[0]);
 }
 
-u16 CalibrationProtocol::GetYAxisCalibrationValue(std::span<u8> block) const {
+u16 CalibrationProtocol::GetYAxisCalibrationValue(std::span<u8> block) const
+{
     return static_cast<u16>((block[2] << 4) | (block[1] >> 4));
 }
 
-void CalibrationProtocol::ValidateCalibration(JoyStickCalibration& calibration) {
+void CalibrationProtocol::ValidateCalibration(JoyStickCalibration & calibration)
+{
     constexpr u16 DefaultStickCenter{0x800};
     constexpr u16 DefaultStickRange{0x6cc};
 
@@ -183,36 +203,45 @@ void CalibrationProtocol::ValidateCalibration(JoyStickCalibration& calibration) 
     calibration.y.min = ValidateValue(calibration.y.min, DefaultStickRange);
 }
 
-void CalibrationProtocol::ValidateCalibration(MotionCalibration& calibration) {
+void CalibrationProtocol::ValidateCalibration(MotionCalibration & calibration)
+{
     constexpr s16 DefaultAccelerometerScale{0x4000};
     constexpr s16 DefaultGyroScale{0x3be7};
     constexpr s16 DefaultOffset{0};
 
-    for (auto& sensor : calibration.accelerometer) {
+    for (auto & sensor : calibration.accelerometer)
+    {
         sensor.scale = ValidateValue(sensor.scale, DefaultAccelerometerScale);
         sensor.offset = ValidateValue(sensor.offset, DefaultOffset);
     }
-    for (auto& sensor : calibration.gyro) {
+    for (auto & sensor : calibration.gyro)
+    {
         sensor.scale = ValidateValue(sensor.scale, DefaultGyroScale);
         sensor.offset = ValidateValue(sensor.offset, DefaultOffset);
     }
 }
 
-u16 CalibrationProtocol::ValidateValue(u16 value, u16 default_value) const {
-    if (value == 0) {
+u16 CalibrationProtocol::ValidateValue(u16 value, u16 default_value) const
+{
+    if (value == 0)
+    {
         return default_value;
     }
-    if (value == 0xFFF) {
+    if (value == 0xFFF)
+    {
         return default_value;
     }
     return value;
 }
 
-s16 CalibrationProtocol::ValidateValue(s16 value, s16 default_value) const {
-    if (value == 0) {
+s16 CalibrationProtocol::ValidateValue(s16 value, s16 default_value) const
+{
+    if (value == 0)
+    {
         return default_value;
     }
-    if (value == 0xFFF) {
+    if (value == 0xFFF)
+    {
         return default_value;
     }
     return value;

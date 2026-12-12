@@ -8,9 +8,11 @@
 #include "yuzu_common/vector_math.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputModule {
+namespace InputModule
+{
 
-class MotionInput {
+class MotionInput
+{
 public:
     static constexpr float ThresholdLoose = 0.01f;
     static constexpr float ThresholdStandard = 0.007f;
@@ -28,16 +30,16 @@ public:
 
     explicit MotionInput();
 
-    MotionInput(const MotionInput&) = default;
-    MotionInput& operator=(const MotionInput&) = default;
+    MotionInput(const MotionInput &) = default;
+    MotionInput & operator=(const MotionInput &) = default;
 
-    MotionInput(MotionInput&&) = default;
-    MotionInput& operator=(MotionInput&&) = default;
+    MotionInput(MotionInput &&) = default;
+    MotionInput & operator=(MotionInput &&) = default;
 
     void SetPID(f32 new_kp, f32 new_ki, f32 new_kd);
     void SetAcceleration(const vec3f_t & acceleration);
     void SetGyroscope(const vec3f_t & gyroscope);
-    void SetQuaternion(const Common::Quaternion<f32>& quaternion);
+    void SetQuaternion(const Common::Quaternion<f32> & quaternion);
     void SetEulerAngles(const vec3f_t & euler_angles);
     void SetGyroBias(const vec3f_t & bias);
     void SetGyroThreshold(f32 threshold);

@@ -138,8 +138,7 @@ bool Android::IsVibrationEnabled([[maybe_unused]] const PadIdentifier & identifi
         {
             return false;
         }
-        const jboolean supported =
-            env->CallBooleanMethod(device->second, GetNxInputDeviceGetSupportsVibration());
+        const jboolean supported = env->CallBooleanMethod(device->second, GetNxInputDeviceGetSupportsVibration());
         if (env->ExceptionCheck())
         {
             env->ExceptionClear();
@@ -254,8 +253,7 @@ ButtonMapping Android::GetButtonMappingForDevice(const IParamPackage & params)
     }
 
 #ifdef ANDROID
-    const PadIdentifier identifier =
-        GetIdentifier(params.GetString("guid", ""), static_cast<size_t>(params.GetInt("port", 0)));
+    const PadIdentifier identifier = GetIdentifier(params.GetString("guid", ""), static_cast<size_t>(params.GetInt("port", 0)));
     jobject & j_device = input_devices[identifier];
     if (j_device == nullptr || GetNxInputDeviceHasKeys() == nullptr)
     {
@@ -269,8 +267,7 @@ ButtonMapping Android::GetButtonMappingForDevice(const IParamPackage & params)
     }
     jintArray j_keys = env->NewIntArray(static_cast<int>(keycode_ids.size()));
     env->SetIntArrayRegion(j_keys, 0, static_cast<int>(keycode_ids.size()), keycode_ids.data());
-    jbooleanArray j_has_keys_object = static_cast<jbooleanArray>(
-        env->CallObjectMethod(j_device, GetNxInputDeviceHasKeys(), j_keys));
+    jbooleanArray j_has_keys_object = static_cast<jbooleanArray>(env->CallObjectMethod(j_device, GetNxInputDeviceHasKeys(), j_keys));
     env->DeleteLocalRef(j_keys);
     if (j_has_keys_object == nullptr)
     {
@@ -295,106 +292,80 @@ ButtonMapping Android::GetButtonMappingForDevice(const IParamPackage & params)
     ButtonMapping mapping = {};
     if (axes.find(AXIS_HAT_X) != axes.end() && axes.find(AXIS_HAT_Y) != axes.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::DUp,
-                                 BuildAnalogParamPackageForButton(identifier, AXIS_HAT_Y, true));
-        mapping.insert_or_assign(NativeButtonValues::DDown,
-                                 BuildAnalogParamPackageForButton(identifier, AXIS_HAT_Y, false));
-        mapping.insert_or_assign(NativeButtonValues::DLeft,
-                                 BuildAnalogParamPackageForButton(identifier, AXIS_HAT_X, true));
-        mapping.insert_or_assign(NativeButtonValues::DRight,
-                                 BuildAnalogParamPackageForButton(identifier, AXIS_HAT_X, false));
+        mapping.insert_or_assign(NativeButtonValues::DUp, BuildAnalogParamPackageForButton(identifier, AXIS_HAT_Y, true));
+        mapping.insert_or_assign(NativeButtonValues::DDown, BuildAnalogParamPackageForButton(identifier, AXIS_HAT_Y, false));
+        mapping.insert_or_assign(NativeButtonValues::DLeft, BuildAnalogParamPackageForButton(identifier, AXIS_HAT_X, true));
+        mapping.insert_or_assign(NativeButtonValues::DRight, BuildAnalogParamPackageForButton(identifier, AXIS_HAT_X, false));
     }
     else if (available_keys.find(KEYCODE_DPAD_UP) != available_keys.end() &&
              available_keys.find(KEYCODE_DPAD_DOWN) != available_keys.end() &&
              available_keys.find(KEYCODE_DPAD_LEFT) != available_keys.end() &&
              available_keys.find(KEYCODE_DPAD_RIGHT) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::DUp,
-                                 BuildButtonParamPackageForButton(identifier, KEYCODE_DPAD_UP));
-        mapping.insert_or_assign(NativeButtonValues::DDown,
-                                 BuildButtonParamPackageForButton(identifier, KEYCODE_DPAD_DOWN));
-        mapping.insert_or_assign(NativeButtonValues::DLeft,
-                                 BuildButtonParamPackageForButton(identifier, KEYCODE_DPAD_LEFT));
-        mapping.insert_or_assign(NativeButtonValues::DRight,
-                                 BuildButtonParamPackageForButton(identifier, KEYCODE_DPAD_RIGHT));
+        mapping.insert_or_assign(NativeButtonValues::DUp, BuildButtonParamPackageForButton(identifier, KEYCODE_DPAD_UP));
+        mapping.insert_or_assign(NativeButtonValues::DDown, BuildButtonParamPackageForButton(identifier, KEYCODE_DPAD_DOWN));
+        mapping.insert_or_assign(NativeButtonValues::DLeft, BuildButtonParamPackageForButton(identifier, KEYCODE_DPAD_LEFT));
+        mapping.insert_or_assign(NativeButtonValues::DRight, BuildButtonParamPackageForButton(identifier, KEYCODE_DPAD_RIGHT));
     }
 
     if (axes.find(AXIS_LTRIGGER) != axes.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::ZL,
-                                 BuildAnalogParamPackageForButton(identifier, AXIS_LTRIGGER, false));
+        mapping.insert_or_assign(NativeButtonValues::ZL, BuildAnalogParamPackageForButton(identifier, AXIS_LTRIGGER, false));
     }
     else if (available_keys.find(KEYCODE_BUTTON_L2) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::ZL,
-                                 BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_L2));
+        mapping.insert_or_assign(NativeButtonValues::ZL, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_L2));
     }
 
     if (axes.find(AXIS_RTRIGGER) != axes.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::ZR,
-                                 BuildAnalogParamPackageForButton(identifier, AXIS_RTRIGGER, false));
+        mapping.insert_or_assign(NativeButtonValues::ZR, BuildAnalogParamPackageForButton(identifier, AXIS_RTRIGGER, false));
     }
     else if (available_keys.find(KEYCODE_BUTTON_R2) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::ZR,
-                                 BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_R2));
+        mapping.insert_or_assign(NativeButtonValues::ZR, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_R2));
     }
 
     if (available_keys.find(KEYCODE_BUTTON_A) != available_keys.end())
     {
-        mapping.insert_or_assign(
-            MatchVID(identifier.guid, flipped_ab_vids) ? NativeButtonValues::B : NativeButtonValues::A,
-            BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_A));
+        mapping.insert_or_assign(MatchVID(identifier.guid, flipped_ab_vids) ? NativeButtonValues::B : NativeButtonValues::A, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_A));
     }
     if (available_keys.find(KEYCODE_BUTTON_B) != available_keys.end())
     {
-        mapping.insert_or_assign(
-            MatchVID(identifier.guid, flipped_ab_vids) ? NativeButtonValues::A : NativeButtonValues::B,
-            BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_B));
+        mapping.insert_or_assign(MatchVID(identifier.guid, flipped_ab_vids) ? NativeButtonValues::A : NativeButtonValues::B, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_B));
     }
     if (available_keys.find(KEYCODE_BUTTON_X) != available_keys.end())
     {
-        mapping.insert_or_assign(
-            MatchVID(identifier.guid, flipped_xy_vids) ? NativeButtonValues::Y : NativeButtonValues::X,
-            BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_X));
+        mapping.insert_or_assign(MatchVID(identifier.guid, flipped_xy_vids) ? NativeButtonValues::Y : NativeButtonValues::X, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_X));
     }
     if (available_keys.find(KEYCODE_BUTTON_Y) != available_keys.end())
     {
-        mapping.insert_or_assign(
-            MatchVID(identifier.guid, flipped_xy_vids) ? NativeButtonValues::X : NativeButtonValues::Y,
-            BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_Y));
+        mapping.insert_or_assign(MatchVID(identifier.guid, flipped_xy_vids) ? NativeButtonValues::X : NativeButtonValues::Y, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_Y));
     }
 
     if (available_keys.find(KEYCODE_BUTTON_L1) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::L,
-                                 BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_L1));
+        mapping.insert_or_assign(NativeButtonValues::L, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_L1));
     }
     if (available_keys.find(KEYCODE_BUTTON_R1) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::R,
-                                 BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_R1));
+        mapping.insert_or_assign(NativeButtonValues::R, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_R1));
     }
     if (available_keys.find(KEYCODE_BUTTON_THUMBL) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::LStick,
-                                 BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_THUMBL));
+        mapping.insert_or_assign(NativeButtonValues::LStick, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_THUMBL));
     }
     if (available_keys.find(KEYCODE_BUTTON_THUMBR) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::RStick,
-                                 BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_THUMBR));
+        mapping.insert_or_assign(NativeButtonValues::RStick, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_THUMBR));
     }
     if (available_keys.find(KEYCODE_BUTTON_START) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::Plus,
-                                 BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_START));
+        mapping.insert_or_assign(NativeButtonValues::Plus, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_START));
     }
     if (available_keys.find(KEYCODE_BUTTON_SELECT) != available_keys.end())
     {
-        mapping.insert_or_assign(NativeButtonValues::Minus,
-                                 BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_SELECT));
+        mapping.insert_or_assign(NativeButtonValues::Minus, BuildButtonParamPackageForButton(identifier, KEYCODE_BUTTON_SELECT));
     }
     return mapping;
 #else
@@ -416,8 +387,7 @@ std::set<s32> Android::GetDeviceAxes(JNIEnv * env, jobject & j_device) const
     {
         return axes;
     }
-    jobjectArray j_axes =
-        static_cast<jobjectArray>(env->CallObjectMethod(j_device, GetNxInputDeviceGetAxes()));
+    jobjectArray j_axes = static_cast<jobjectArray>(env->CallObjectMethod(j_device, GetNxInputDeviceGetAxes()));
     if (env->ExceptionCheck())
     {
         env->ExceptionClear();
@@ -475,8 +445,7 @@ std::vector<Common::ParamPackage> Android::GetInputDevices() const
     {
         const PadIdentifier & key = device.first;
         const jobject value = device.second;
-        jstring name_object =
-            static_cast<jstring>(env->CallObjectMethod(value, GetNxInputDeviceGetName()));
+        jstring name_object = static_cast<jstring>(env->CallObjectMethod(value, GetNxInputDeviceGetName()));
         std::string name = GetJString(env, name_object) + " " + std::to_string(key.port);
         if (name_object != nullptr)
         {
@@ -531,8 +500,7 @@ void Android::SendVibrations(JNIEnv * env, std::stop_token token)
     {
         return;
     }
-    const float average_intensity = static_cast<float>(
-        (request.vibration.high_amplitude + request.vibration.low_amplitude) / 2.0);
+    const float average_intensity = static_cast<float>((request.vibration.high_amplitude + request.vibration.low_amplitude) / 2.0);
     env->CallVoidMethod(device, GetNxInputDeviceVibrate(), average_intensity);
     if (env->ExceptionCheck())
     {

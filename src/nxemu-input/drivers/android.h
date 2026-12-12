@@ -3,21 +3,23 @@
 
 #pragma once
 
+#include "input_engine.h"
 #include <mutex>
 #include <set>
 #include <yuzu_common/threadsafe_queue.h>
-#include "input_engine.h"
 
 #ifdef ANDROID
-#include<jni.h>
+#include <jni.h>
 #endif
 
-namespace InputCommon {
+namespace InputCommon
+{
 
 /**
  * A virtual controller that is always assigned to the game input
  */
-class Android final : public InputEngine {
+class Android final : public InputEngine
+{
 public:
     explicit Android(std::string input_engine_);
 
@@ -57,11 +59,11 @@ public:
      * @param gyro_x,gyro_y,gyro_z Gyro sensor readings.
      * @param accel_x,accel_y,accel_z Accelerometer sensor readings.
      */
-    void SetMotionState(std::string guid, size_t port, u64 delta_timestamp, float gyro_x,float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z);
+    void SetMotionState(std::string guid, size_t port, u64 delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z);
 
-    Common::Input::DriverResult SetVibration(const PadIdentifier& identifier, const Common::Input::VibrationStatus& vibration) override;
+    Common::Input::DriverResult SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration) override;
 
-    bool IsVibrationEnabled(const PadIdentifier& identifier) override;
+    bool IsVibrationEnabled(const PadIdentifier & identifier) override;
 
     std::vector<Common::ParamPackage> GetInputDevices() const override;
 
@@ -78,8 +80,8 @@ public:
     Common::ParamPackage BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y) const;
     Common::ParamPackage BuildAnalogParamPackageForButton(PadIdentifier identifier, s32 axis, bool invert) const;
     Common::ParamPackage BuildButtonParamPackageForButton(PadIdentifier identifier, s32 button) const;
-    bool MatchVID(Common::UUID device, const std::vector<std::string>& vids) const;
-    AnalogMapping GetAnalogMappingForDevice(const IParamPackage& params) override;
+    bool MatchVID(Common::UUID device, const std::vector<std::string> & vids) const;
+    AnalogMapping GetAnalogMappingForDevice(const IParamPackage & params) override;
     ButtonMapping GetButtonMappingForDevice(const IParamPackage & params) override;
     ButtonNames GetUIName(const IParamPackage & params) const override;
 
@@ -90,7 +92,7 @@ private:
 #endif
 
     /// Returns the correct identifier corresponding to the player index
-    PadIdentifier GetIdentifier(const std::string& guid, size_t port) const;
+    PadIdentifier GetIdentifier(const std::string & guid, size_t port) const;
 
     /// Takes all vibrations from the queue and sends the command to the controller
 #ifdef ANDROID
@@ -125,10 +127,22 @@ private:
     static constexpr s32 KEYCODE_BUTTON_START = 108;
     static constexpr s32 KEYCODE_BUTTON_SELECT = 109;
     const std::vector<s32> keycode_ids{
-        KEYCODE_DPAD_UP,       KEYCODE_DPAD_DOWN,     KEYCODE_DPAD_LEFT,    KEYCODE_DPAD_RIGHT,
-        KEYCODE_BUTTON_A,      KEYCODE_BUTTON_B,      KEYCODE_BUTTON_X,     KEYCODE_BUTTON_Y,
-        KEYCODE_BUTTON_L1,     KEYCODE_BUTTON_R1,     KEYCODE_BUTTON_L2,    KEYCODE_BUTTON_R2,
-        KEYCODE_BUTTON_THUMBL, KEYCODE_BUTTON_THUMBR, KEYCODE_BUTTON_START, KEYCODE_BUTTON_SELECT,
+        KEYCODE_DPAD_UP,
+        KEYCODE_DPAD_DOWN,
+        KEYCODE_DPAD_LEFT,
+        KEYCODE_DPAD_RIGHT,
+        KEYCODE_BUTTON_A,
+        KEYCODE_BUTTON_B,
+        KEYCODE_BUTTON_X,
+        KEYCODE_BUTTON_Y,
+        KEYCODE_BUTTON_L1,
+        KEYCODE_BUTTON_R1,
+        KEYCODE_BUTTON_L2,
+        KEYCODE_BUTTON_R2,
+        KEYCODE_BUTTON_THUMBL,
+        KEYCODE_BUTTON_THUMBR,
+        KEYCODE_BUTTON_START,
+        KEYCODE_BUTTON_SELECT,
     };
 
     const std::string sony_vid{"054c"};
