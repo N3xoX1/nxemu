@@ -586,7 +586,7 @@ public:
         input_engine->DeleteCallback(callback_key);
     }
 
-    BodyColorStatus GetStatus() const
+    InputBodyColor GetStatus() const
     {
         return input_engine->GetColor(identifier);
     }
@@ -619,7 +619,7 @@ public:
 private:
     const PadIdentifier identifier;
     int callback_key;
-    BodyColorStatus last_color_value;
+    InputBodyColor last_color_value;
     InputEngine * input_engine;
 };
 
@@ -873,7 +873,7 @@ public:
         input_engine->DeleteCallback(callback_key);
     }
 
-    NfcStatus GetStatus() const
+    InputNfcStatus GetStatus() const
     {
         return input_engine->GetNfc(identifier);
     }
@@ -910,12 +910,12 @@ public:
     {
     }
 
-    DriverResult SetLED(const LedStatus & led_status) override
+    InputDriverResult SetLED(const LedStatus & led_status) override
     {
         return input_engine->SetLeds(identifier, led_status);
     }
 
-    DriverResult SetVibration(const VibrationStatus & vibration_status) override
+    InputDriverResult SetVibration(const VibrationStatus & vibration_status) override
     {
         return input_engine->SetVibration(identifier, vibration_status);
     }
@@ -925,47 +925,47 @@ public:
         return input_engine->IsVibrationEnabled(identifier);
     }
 
-    DriverResult SetPollingMode(PollingMode polling_mode) override
+    InputDriverResult SetPollingMode(InputPollingMode polling_mode) override
     {
         return input_engine->SetPollingMode(identifier, polling_mode);
     }
 
-    DriverResult SetCameraFormat(CameraFormat camera_format) override
+    InputDriverResult SetCameraFormat(InputCameraFormat camera_format) override
     {
         return input_engine->SetCameraFormat(identifier, camera_format);
     }
 
-    NfcState SupportsNfc() const override
+    InputNfcState SupportsNfc() const override
     {
         return input_engine->SupportsNfc(identifier);
     }
 
-    NfcState StartNfcPolling() override
+    InputNfcState StartNfcPolling() override
     {
         return input_engine->StartNfcPolling(identifier);
     }
 
-    NfcState StopNfcPolling() override
+    InputNfcState StopNfcPolling() override
     {
         return input_engine->StopNfcPolling(identifier);
     }
 
-    NfcState ReadAmiiboData(std::vector<u8> & out_data) override
+    InputNfcState ReadAmiiboData(std::vector<u8> & out_data) override
     {
         return input_engine->ReadAmiiboData(identifier, out_data);
     }
 
-    NfcState WriteNfcData(const std::vector<u8> & data) override
+    InputNfcState WriteNfcData(const std::vector<u8> & data) override
     {
         return input_engine->WriteNfcData(identifier, data);
     }
 
-    NfcState ReadMifareData(const MifareRequest & request, MifareRequest & out_data) override
+    InputNfcState ReadMifareData(const InputMifareRequest & request, InputMifareRequest & out_data) override
     {
         return input_engine->ReadMifareData(identifier, request, out_data);
     }
 
-    NfcState WriteMifareData(const MifareRequest & request) override
+    InputNfcState WriteMifareData(const InputMifareRequest & request) override
     {
         return input_engine->WriteMifareData(identifier, request);
     }

@@ -18,9 +18,9 @@ class Joycon_RumbleProtocol final : private JoyconCommonProtocol
 public:
     explicit Joycon_RumbleProtocol(std::shared_ptr<JoyconHandle> handle);
 
-    DriverResult EnableRumble(bool is_enabled);
+    InputDriverResult EnableRumble(bool is_enabled);
 
-    DriverResult SendVibration(const Joycon_VibrationValue & vibration);
+    InputDriverResult SendVibration(const Joycon_VibrationValue & vibration);
 
 private:
     u16 EncodeHighFrequency(f32 frequency) const;

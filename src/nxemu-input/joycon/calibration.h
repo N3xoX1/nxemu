@@ -23,30 +23,30 @@ public:
      * @param is_factory_calibration if true factory values will be returned
      * @returns Joycon_JoyStickCalibration of the left joystick
      */
-    DriverResult GetLeftJoyStickCalibration(Joycon_JoyStickCalibration & calibration);
+    InputDriverResult GetLeftJoyStickCalibration(Joycon_JoyStickCalibration & calibration);
 
     /**
      * Sends a request to obtain the right stick calibration from memory
      * @param is_factory_calibration if true factory values will be returned
      * @returns Joycon_JoyStickCalibration of the right joystick
      */
-    DriverResult GetRightJoyStickCalibration(Joycon_JoyStickCalibration & calibration);
+    InputDriverResult GetRightJoyStickCalibration(Joycon_JoyStickCalibration & calibration);
 
     /**
      * Sends a request to obtain the motion calibration from memory
      * @returns ImuCalibration of the motion sensor
      */
-    DriverResult GetImuCalibration(Joycon_MotionCalibration & calibration);
+    InputDriverResult GetImuCalibration(Joycon_MotionCalibration & calibration);
 
     /**
      * Calculates on run time the proper calibration of the ring controller
      * @returns Joycon_RingCalibration of the ring sensor
      */
-    DriverResult GetRingCalibration(Joycon_RingCalibration & calibration, s16 current_value);
+    InputDriverResult GetRingCalibration(Joycon_RingCalibration & calibration, s16 current_value);
 
 private:
     /// Returns true if the specified address corresponds to the magic value of user calibration
-    DriverResult HasUserCalibration(Joycon_SpiAddress address, bool & has_user_calibration);
+    InputDriverResult HasUserCalibration(Joycon_SpiAddress address, bool & has_user_calibration);
 
     /// Converts a raw calibration block to an u16 value containing the x axis value
     u16 GetXAxisCalibrationValue(std::span<u8> block) const;

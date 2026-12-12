@@ -32,7 +32,7 @@ void JoyconDriver::Stop()
     input_thread = {};
 }
 
-DriverResult JoyconDriver::RequestDeviceAccess(SDL_hid_device_info * device_info)
+InputDriverResult JoyconDriver::RequestDeviceAccess(SDL_hid_device_info * device_info)
 {
     std::scoped_lock lock{mutex};
 
@@ -40,7 +40,7 @@ DriverResult JoyconDriver::RequestDeviceAccess(SDL_hid_device_info * device_info
     GetDeviceType(device_info, handle_device_type);
     if (handle_device_type == Joycon_ControllerType::None)
     {
-        return DriverResult::UnsupportedControllerType;
+        return InputDriverResult::UnsupportedControllerType;
     }
 
     hidapi_handle->handle = SDL_hid_open(device_info->vendor_id, device_info->product_id, device_info->serial_number);
@@ -48,17 +48,17 @@ DriverResult JoyconDriver::RequestDeviceAccess(SDL_hid_device_info * device_info
     if (!hidapi_handle->handle)
     {
         LOG_ERROR(Input, "Yuzu can't gain access to this device: ID {:04X}:{:04X}.", device_info->vendor_id, device_info->product_id);
-        return DriverResult::HandleInUse;
+        return InputDriverResult::HandleInUse;
     }
     SDL_hid_set_nonblocking(hidapi_handle->handle, 1);
-    return DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-DriverResult JoyconDriver::InitializeDevice()
+InputDriverResult JoyconDriver::InitializeDevice()
 {
     if (!hidapi_handle->handle)
     {
-        return DriverResult::InvalidHandle;
+        return InputDriverResult::InvalidHandle;
     }
     std::scoped_lock lock{mutex};
     disable_input_thread = true;
@@ -94,7 +94,7 @@ DriverResult JoyconDriver::InitializeDevice()
     rumble_protocol = std::make_unique<Joycon_RumbleProtocol>(hidapi_handle);
 
     // Get fixed joycon info
-    if (generic_protocol->GetVersionNumber(version) != DriverResult::Success)
+    if (generic_protocol->GetVersionNumber(version) != InputDriverResult::Success)
     {
         // If this command fails the device doesn't accept configuration commands
         input_only_device = true;
@@ -140,7 +140,7 @@ DriverResult JoyconDriver::InitializeDevice()
     }
 
     disable_input_thread = false;
-    return DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
 void JoyconDriver::InputThread(std::stop_token stop_token)
@@ -267,7 +267,7 @@ void JoyconDriver::OnNewData(std::span<u8> buffer)
         {
             Joycon_TagInfo tag_info;
             const auto result = nfc_protocol->GetTagInfo(tag_info);
-            if (result == DriverResult::Success)
+            if (result == InputDriverResult::Success)
             {
                 joycon_poller->UpdateAmiibo(tag_info);
                 amiibo_detected = true;
@@ -295,7 +295,7 @@ void JoyconDriver::OnNewData(std::span<u8> buffer)
     }
 }
 
-DriverResult JoyconDriver::SetPollingMode()
+InputDriverResult JoyconDriver::SetPollingMode()
 {
     SCOPE_EXIT
     {
@@ -317,7 +317,7 @@ DriverResult JoyconDriver::SetPollingMode()
 
     if (input_only_device)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 
     if (irs_protocol->IsEnabled())
@@ -340,7 +340,7 @@ DriverResult JoyconDriver::SetPollingMode()
     if (irs_enabled && supported_features.irs)
     {
         auto result = irs_protocol->EnableIrs();
-        if (result == DriverResult::Success)
+        if (result == InputDriverResult::Success)
         {
             return result;
         }
@@ -352,7 +352,7 @@ DriverResult JoyconDriver::SetPollingMode()
     if (nfc_enabled && supported_features.nfc)
     {
         auto result = nfc_protocol->EnableNfc();
-        if (result == DriverResult::Success)
+        if (result == InputDriverResult::Success)
         {
             return result;
         }
@@ -364,11 +364,11 @@ DriverResult JoyconDriver::SetPollingMode()
     if (hidbus_enabled && supported_features.hidbus)
     {
         auto result = ring_protocol->EnableRingCon();
-        if (result == DriverResult::Success)
+        if (result == InputDriverResult::Success)
         {
             result = ring_protocol->StartRingconPolling();
         }
-        if (result == DriverResult::Success)
+        if (result == InputDriverResult::Success)
         {
             ring_connected = true;
             return result;
@@ -382,7 +382,7 @@ DriverResult JoyconDriver::SetPollingMode()
     if (passive_enabled && supported_features.passive)
     {
         const auto result = generic_protocol->EnablePassiveMode();
-        if (result == DriverResult::Success)
+        if (result == InputDriverResult::Success)
         {
             return result;
         }
@@ -391,7 +391,7 @@ DriverResult JoyconDriver::SetPollingMode()
 
     // Default Mode
     const auto result = generic_protocol->EnableActiveMode();
-    if (result != DriverResult::Success)
+    if (result != InputDriverResult::Success)
     {
         LOG_ERROR(Input, "Error enabling active mode");
     }
@@ -468,33 +468,33 @@ bool JoyconDriver::IsPayloadCorrect(int status, std::span<const u8> buffer)
     return true;
 }
 
-DriverResult JoyconDriver::SetVibration(const Joycon_VibrationValue & vibration)
+InputDriverResult JoyconDriver::SetVibration(const Joycon_VibrationValue & vibration)
 {
     std::scoped_lock lock{mutex};
     if (disable_input_thread)
     {
-        return DriverResult::HandleInUse;
+        return InputDriverResult::HandleInUse;
     }
     vibration_queue.Push(vibration);
     return last_vibration_result;
 }
 
-DriverResult JoyconDriver::SetLedConfig(u8 led_pattern)
+InputDriverResult JoyconDriver::SetLedConfig(u8 led_pattern)
 {
     std::scoped_lock lock{mutex};
     if (disable_input_thread)
     {
-        return DriverResult::HandleInUse;
+        return InputDriverResult::HandleInUse;
     }
     return generic_protocol->SetLedPattern(led_pattern);
 }
 
-DriverResult JoyconDriver::SetIrsConfig(Joycon_IrsMode mode_, Joycon_IrsResolution format_)
+InputDriverResult JoyconDriver::SetIrsConfig(Joycon_IrsMode mode_, Joycon_IrsResolution format_)
 {
     std::scoped_lock lock{mutex};
     if (disable_input_thread)
     {
-        return DriverResult::HandleInUse;
+        return InputDriverResult::HandleInUse;
     }
     disable_input_thread = true;
     const auto result = irs_protocol->SetIrsConfig(mode_, format_);
@@ -502,7 +502,7 @@ DriverResult JoyconDriver::SetIrsConfig(Joycon_IrsMode mode_, Joycon_IrsResoluti
     return result;
 }
 
-DriverResult JoyconDriver::SetPassiveMode()
+InputDriverResult JoyconDriver::SetPassiveMode()
 {
     std::scoped_lock lock{mutex};
     motion_enabled = false;
@@ -513,7 +513,7 @@ DriverResult JoyconDriver::SetPassiveMode()
     return SetPollingMode();
 }
 
-DriverResult JoyconDriver::SetActiveMode()
+InputDriverResult JoyconDriver::SetActiveMode()
 {
     if (is_ring_disabled_by_irs)
     {
@@ -531,13 +531,13 @@ DriverResult JoyconDriver::SetActiveMode()
     return SetPollingMode();
 }
 
-DriverResult JoyconDriver::SetIrMode()
+InputDriverResult JoyconDriver::SetIrMode()
 {
     std::scoped_lock lock{mutex};
 
     if (!supported_features.irs)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 
     if (ring_connected)
@@ -553,13 +553,13 @@ DriverResult JoyconDriver::SetIrMode()
     return SetPollingMode();
 }
 
-DriverResult JoyconDriver::SetNfcMode()
+InputDriverResult JoyconDriver::SetNfcMode()
 {
     std::scoped_lock lock{mutex};
 
     if (!supported_features.nfc)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 
     motion_enabled = true;
@@ -570,13 +570,13 @@ DriverResult JoyconDriver::SetNfcMode()
     return SetPollingMode();
 }
 
-DriverResult JoyconDriver::SetRingConMode()
+InputDriverResult JoyconDriver::SetRingConMode()
 {
     std::scoped_lock lock{mutex};
 
     if (!supported_features.hidbus)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 
     motion_enabled = true;
@@ -589,23 +589,23 @@ DriverResult JoyconDriver::SetRingConMode()
 
     if (!ring_connected)
     {
-        return DriverResult::NoDeviceDetected;
+        return InputDriverResult::NoDeviceDetected;
     }
 
     return result;
 }
 
-DriverResult JoyconDriver::StartNfcPolling()
+InputDriverResult JoyconDriver::StartNfcPolling()
 {
     std::scoped_lock lock{mutex};
 
     if (!supported_features.nfc)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
     if (!nfc_protocol->IsEnabled())
     {
-        return DriverResult::Disabled;
+        return InputDriverResult::Disabled;
     }
 
     disable_input_thread = true;
@@ -615,17 +615,17 @@ DriverResult JoyconDriver::StartNfcPolling()
     return result;
 }
 
-DriverResult JoyconDriver::StopNfcPolling()
+InputDriverResult JoyconDriver::StopNfcPolling()
 {
     std::scoped_lock lock{mutex};
 
     if (!supported_features.nfc)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
     if (!nfc_protocol->IsEnabled())
     {
-        return DriverResult::Disabled;
+        return InputDriverResult::Disabled;
     }
 
     disable_input_thread = true;
@@ -641,21 +641,21 @@ DriverResult JoyconDriver::StopNfcPolling()
     return result;
 }
 
-DriverResult JoyconDriver::ReadAmiiboData(std::vector<u8> & out_data)
+InputDriverResult JoyconDriver::ReadAmiiboData(std::vector<u8> & out_data)
 {
     std::scoped_lock lock{mutex};
 
     if (!supported_features.nfc)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
     if (!nfc_protocol->IsEnabled())
     {
-        return DriverResult::Disabled;
+        return InputDriverResult::Disabled;
     }
     if (!amiibo_detected)
     {
-        return DriverResult::ErrorWritingData;
+        return InputDriverResult::ErrorWritingData;
     }
 
     out_data.resize(0x21C);
@@ -666,21 +666,21 @@ DriverResult JoyconDriver::ReadAmiiboData(std::vector<u8> & out_data)
     return result;
 }
 
-DriverResult JoyconDriver::WriteNfcData(std::span<const u8> data)
+InputDriverResult JoyconDriver::WriteNfcData(std::span<const u8> data)
 {
     std::scoped_lock lock{mutex};
 
     if (!supported_features.nfc)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
     if (!nfc_protocol->IsEnabled())
     {
-        return DriverResult::Disabled;
+        return InputDriverResult::Disabled;
     }
     if (!amiibo_detected)
     {
-        return DriverResult::ErrorWritingData;
+        return InputDriverResult::ErrorWritingData;
     }
 
     disable_input_thread = true;
@@ -690,21 +690,21 @@ DriverResult JoyconDriver::WriteNfcData(std::span<const u8> data)
     return result;
 }
 
-DriverResult JoyconDriver::ReadMifareData(std::span<const Joycon_MifareReadChunk> data, std::span<Joycon_MifareReadData> out_data)
+InputDriverResult JoyconDriver::ReadMifareData(std::span<const Joycon_MifareReadChunk> data, std::span<Joycon_MifareReadData> out_data)
 {
     std::scoped_lock lock{mutex};
 
     if (!supported_features.nfc)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
     if (!nfc_protocol->IsEnabled())
     {
-        return DriverResult::Disabled;
+        return InputDriverResult::Disabled;
     }
     if (!amiibo_detected)
     {
-        return DriverResult::ErrorWritingData;
+        return InputDriverResult::ErrorWritingData;
     }
 
     disable_input_thread = true;
@@ -714,21 +714,21 @@ DriverResult JoyconDriver::ReadMifareData(std::span<const Joycon_MifareReadChunk
     return result;
 }
 
-DriverResult JoyconDriver::WriteMifareData(std::span<const Joycon_MifareWriteChunk> data)
+InputDriverResult JoyconDriver::WriteMifareData(std::span<const Joycon_MifareWriteChunk> data)
 {
     std::scoped_lock lock{mutex};
 
     if (!supported_features.nfc)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
     if (!nfc_protocol->IsEnabled())
     {
-        return DriverResult::Disabled;
+        return InputDriverResult::Disabled;
     }
     if (!amiibo_detected)
     {
-        return DriverResult::ErrorWritingData;
+        return InputDriverResult::ErrorWritingData;
     }
 
     disable_input_thread = true;
@@ -797,7 +797,7 @@ void JoyconDriver::SetCallbacks(const JoyconCallbacks & callbacks)
     joycon_poller->SetCallbacks(callbacks);
 }
 
-DriverResult JoyconDriver::GetDeviceType(SDL_hid_device_info * device_info, Joycon_ControllerType & controller_type)
+InputDriverResult JoyconDriver::GetDeviceType(SDL_hid_device_info * device_info, Joycon_ControllerType & controller_type)
 {
     static constexpr std::array<std::pair<u32, Joycon_ControllerType>, 6> supported_devices{
         std::pair<u32, Joycon_ControllerType>{0x2006, Joycon_ControllerType::Left},
@@ -809,7 +809,7 @@ DriverResult JoyconDriver::GetDeviceType(SDL_hid_device_info * device_info, Joyc
     controller_type = Joycon_ControllerType::None;
     if (device_info->vendor_id != nintendo_vendor_id)
     {
-        return DriverResult::UnsupportedControllerType;
+        return InputDriverResult::UnsupportedControllerType;
     }
 
     for (const auto & [product_id, type] : supported_devices)
@@ -817,18 +817,18 @@ DriverResult JoyconDriver::GetDeviceType(SDL_hid_device_info * device_info, Joyc
         if (device_info->product_id == static_cast<u16>(product_id))
         {
             controller_type = type;
-            return DriverResult::Success;
+            return InputDriverResult::Success;
         }
     }
-    return DriverResult::UnsupportedControllerType;
+    return InputDriverResult::UnsupportedControllerType;
 }
 
-DriverResult JoyconDriver::GetSerialNumber(SDL_hid_device_info * device_info, Joycon_SerialNumber & serial_number)
+InputDriverResult JoyconDriver::GetSerialNumber(SDL_hid_device_info * device_info, Joycon_SerialNumber & serial_number)
 {
     if (device_info->serial_number == nullptr)
     {
-        return DriverResult::Unknown;
+        return InputDriverResult::Unknown;
     }
     std::memcpy(&serial_number, device_info->serial_number, 15);
-    return DriverResult::Success;
+    return InputDriverResult::Success;
 }

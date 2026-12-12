@@ -18,18 +18,18 @@ class Joycon_RingConProtocol final : private JoyconCommonProtocol
 public:
     explicit Joycon_RingConProtocol(std::shared_ptr<JoyconHandle> handle);
 
-    DriverResult EnableRingCon();
+    InputDriverResult EnableRingCon();
 
-    DriverResult DisableRingCon();
+    InputDriverResult DisableRingCon();
 
-    DriverResult StartRingconPolling();
+    InputDriverResult StartRingconPolling();
 
     bool IsEnabled() const;
 
 private:
-    DriverResult IsRingConnected(bool & is_connected);
+    InputDriverResult IsRingConnected(bool & is_connected);
 
-    DriverResult ConfigureRing();
+    InputDriverResult ConfigureRing();
 
     bool is_enabled{};
 };

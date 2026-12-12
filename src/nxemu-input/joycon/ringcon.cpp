@@ -10,21 +10,21 @@ Joycon_RingConProtocol::Joycon_RingConProtocol(std::shared_ptr<JoyconHandle> han
 {
 }
 
-DriverResult Joycon_RingConProtocol::EnableRingCon()
+InputDriverResult Joycon_RingConProtocol::EnableRingCon()
 {
     LOG_DEBUG(Input, "Enable Ringcon");
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = SetReportMode(Joycon_ReportMode::STANDARD_FULL_60HZ);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = EnableMCU(true);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         const Joycon_MCUConfig config{
             .command = Joycon_MCUCommand::ConfigureMCU,
@@ -38,13 +38,13 @@ DriverResult Joycon_RingConProtocol::EnableRingCon()
     return result;
 }
 
-DriverResult Joycon_RingConProtocol::DisableRingCon()
+InputDriverResult Joycon_RingConProtocol::DisableRingCon()
 {
     LOG_DEBUG(Input, "Disable RingCon");
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = EnableMCU(false);
     }
@@ -54,23 +54,23 @@ DriverResult Joycon_RingConProtocol::DisableRingCon()
     return result;
 }
 
-DriverResult Joycon_RingConProtocol::StartRingconPolling()
+InputDriverResult Joycon_RingConProtocol::StartRingconPolling()
 {
     LOG_DEBUG(Input, "Enable Ringcon");
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
     bool is_connected = false;
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = IsRingConnected(is_connected);
     }
-    if (result == DriverResult::Success && is_connected)
+    if (result == InputDriverResult::Success && is_connected)
     {
         LOG_INFO(Input, "Ringcon detected");
         result = ConfigureRing();
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         is_enabled = true;
     }
@@ -78,7 +78,7 @@ DriverResult Joycon_RingConProtocol::StartRingconPolling()
     return result;
 }
 
-DriverResult Joycon_RingConProtocol::IsRingConnected(bool & is_connected)
+InputDriverResult Joycon_RingConProtocol::IsRingConnected(bool & is_connected)
 {
     LOG_DEBUG(Input, "IsRingConnected");
     constexpr std::size_t max_tries = 42;
@@ -90,23 +90,23 @@ DriverResult Joycon_RingConProtocol::IsRingConnected(bool & is_connected)
     {
         const auto result = SendSubCommand(Joycon_SubCommand::GET_EXTERNAL_DEVICE_INFO, {}, output);
 
-        if (result != DriverResult::Success &&
-            result != DriverResult::Timeout)
+        if (result != InputDriverResult::Success &&
+            result != InputDriverResult::Timeout)
         {
             return result;
         }
 
         if (tries++ >= max_tries)
         {
-            return DriverResult::NoDeviceDetected;
+            return InputDriverResult::NoDeviceDetected;
         }
     } while (output.external_device_id != Joycon_ExternalDeviceId::RingController);
 
     is_connected = true;
-    return DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-DriverResult Joycon_RingConProtocol::ConfigureRing()
+InputDriverResult Joycon_RingConProtocol::ConfigureRing()
 {
     LOG_DEBUG(Input, "ConfigureRing");
 
@@ -115,9 +115,9 @@ DriverResult Joycon_RingConProtocol::ConfigureRing()
         0x00, 0x00, 0x00, 0x0A, 0x64, 0x0B, 0xE6, 0xA9, 0x22, 0x00, 0x00, 0x04, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x90, 0xA8, 0xE1, 0x34, 0x36};
 
-    const DriverResult result = SendSubCommand(Joycon_SubCommand::SET_EXTERNAL_FORMAT_CONFIG, ring_config);
+    const InputDriverResult result = SendSubCommand(Joycon_SubCommand::SET_EXTERNAL_FORMAT_CONFIG, ring_config);
 
-    if (result != DriverResult::Success)
+    if (result != InputDriverResult::Success)
     {
         return result;
     }

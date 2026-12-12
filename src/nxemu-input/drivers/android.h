@@ -58,7 +58,7 @@ public:
      */
     void SetMotionState(std::string guid, size_t port, u64 delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z);
 
-    DriverResult SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration) override;
+    InputDriverResult SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration) override;
 
     bool IsVibrationEnabled(const PadIdentifier & identifier) override;
 

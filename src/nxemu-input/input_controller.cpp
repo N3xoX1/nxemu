@@ -34,24 +34,6 @@ void UpdateMotionState(ControllerMotion & motion, const MotionInput & emulated, 
     std::memcpy(&motion.orientation, orientation.data(), sizeof(motion.orientation));
     motion.atRest = !emulated.IsMoving(sensitivity);
 }
-
-InputDriverResult ToInputResult(DriverResult result)
-{
-    return static_cast<InputDriverResult>(result);
-}
-
-InputNfcState ToInputNfcState(NfcState state)
-{
-    return static_cast<InputNfcState>(state);
-}
-
-MifareRequest ToMifareRequest(const InputMifareRequest & request)
-{
-    static_assert(sizeof(MifareRequest) == sizeof(InputMifareRequest));
-    MifareRequest result{};
-    std::memcpy(&result, &request, sizeof(result));
-    return result;
-}
 } // namespace
 
 InputController::InputController(uint32_t player_index_) :
@@ -109,7 +91,7 @@ void InputController::ReloadFromSettings()
     ring_params[0] = Common::ParamPackage(inputSettings.ringcon_analogs);
 
     // Disable special features before reloading the devices
-    if (controller.right_polling_mode != PollingMode::Active)
+    if (controller.right_polling_mode != InputPollingMode::Active)
     {
         SetPollingMode(InputDeviceIndex::Right, InputPollingMode::Active);
     }
@@ -974,13 +956,7 @@ void InputController::GetState(InputControllerState & state) const
     std::memcpy(state.motion, controller.motion_state.motion, sizeof(state.motion));
     for (std::size_t index = 0; index < controller.color_values.size(); ++index)
     {
-        const BodyColorStatus & color = controller.color_values[index];
-        state.colors[index] = {
-            .body = color.body,
-            .buttons = color.buttons,
-            .left_grip = color.left_grip,
-            .right_grip = color.right_grip,
-        };
+        state.colors[index] = controller.color_values[index];
     }
     for (std::size_t index = 0; index < controller.battery_state.size(); ++index)
     {
@@ -993,7 +969,7 @@ uint32_t InputController::GetCameraData(uint64_t & sample, InputCameraFormat & f
 {
     std::scoped_lock lock{mutex};
     sample = controller.camera_sample;
-    format = static_cast<InputCameraFormat>(controller.camera_values.format);
+    format = controller.camera_values.format;
     const std::vector<u8> & camera_data = controller.camera_values.data;
     if (data != nullptr)
     {
@@ -1005,12 +981,7 @@ uint32_t InputController::GetCameraData(uint64_t & sample, InputCameraFormat & f
 void InputController::GetNfcStatus(InputNfcStatus & status) const
 {
     std::scoped_lock lock{mutex};
-    status.state = ToInputNfcState(controller.nfc_values.state);
-    status.uuid_length = controller.nfc_values.uuid_length;
-    status.protocol = controller.nfc_values.protocol;
-    status.tag_type = controller.nfc_values.tag_type;
-    static_assert(sizeof(status.uuid) == sizeof(controller.nfc_values.uuid));
-    std::memcpy(status.uuid, controller.nfc_values.uuid.data(), sizeof(status.uuid));
+    status = controller.nfc_values;
 }
 
 bool InputController::SetVibration(InputDeviceIndex device, const InputVibration & vibration_value)
@@ -1081,7 +1052,7 @@ bool InputController::SetVibration(InputDeviceIndex device, const InputVibration
     // Send vibrations to Android's input overlay
     output_devices[OutputAndroid]->SetVibration(status);
 
-    return output_devices[index]->SetVibration(status) == DriverResult::Success;
+    return output_devices[index]->SetVibration(status) == InputDriverResult::Success;
 }
 
 bool InputController::IsVibrationEnabled(InputDeviceIndex device) const
@@ -1098,9 +1069,8 @@ bool InputController::IsVibrationEnabled(InputDeviceIndex device) const
     return output_devices[index]->IsVibrationEnabled();
 }
 
-InputDriverResult InputController::SetPollingMode(InputDeviceIndex device, InputPollingMode mode)
+InputDriverResult InputController::SetPollingMode(InputDeviceIndex device, InputPollingMode polling_mode)
 {
-    const PollingMode polling_mode = static_cast<PollingMode>(mode);
     LOG_INFO(Input, "Set polling mode {}, device_index={}", polling_mode, static_cast<uint32_t>(device));
 
     if (!is_initialized)
@@ -1115,26 +1085,26 @@ InputDriverResult InputController::SetPollingMode(InputDeviceIndex device, Input
     if (device == InputDeviceIndex::Left)
     {
         controller.left_polling_mode = polling_mode;
-        return ToInputResult(left_output_device->SetPollingMode(polling_mode));
+        return left_output_device->SetPollingMode(polling_mode);
     }
 
     if (device == InputDeviceIndex::Right)
     {
         controller.right_polling_mode = polling_mode;
-        const DriverResult virtual_nfc_result = nfc_output_device->SetPollingMode(polling_mode);
-        const DriverResult mapped_nfc_result = right_output_device->SetPollingMode(polling_mode);
+        const InputDriverResult virtual_nfc_result = nfc_output_device->SetPollingMode(polling_mode);
+        const InputDriverResult mapped_nfc_result = right_output_device->SetPollingMode(polling_mode);
 
         // Restore previous state
-        if (mapped_nfc_result != DriverResult::Success)
+        if (mapped_nfc_result != InputDriverResult::Success)
         {
-            right_output_device->SetPollingMode(PollingMode::Active);
+            right_output_device->SetPollingMode(InputPollingMode::Active);
         }
 
-        if (virtual_nfc_result == DriverResult::Success)
+        if (virtual_nfc_result == InputDriverResult::Success)
         {
-            return ToInputResult(virtual_nfc_result);
+            return virtual_nfc_result;
         }
-        return ToInputResult(mapped_nfc_result);
+        return mapped_nfc_result;
     }
 
     controller.left_polling_mode = polling_mode;
@@ -1147,7 +1117,6 @@ InputDriverResult InputController::SetPollingMode(InputDeviceIndex device, Input
 
 bool InputController::SetCameraFormat(InputCameraFormat format)
 {
-    const CameraFormat camera_format = static_cast<CameraFormat>(format);
     LOG_INFO(Input, "Set camera format {}", static_cast<uint32_t>(format));
 
     if (!is_initialized)
@@ -1156,7 +1125,7 @@ bool InputController::SetCameraFormat(InputCameraFormat format)
     }
 
     // Only the right Joy-Con has an IR camera
-    return output_devices[OutputRight]->SetCameraFormat(camera_format) == DriverResult::Success;
+    return output_devices[OutputRight]->SetCameraFormat(format) == InputDriverResult::Success;
 }
 
 void InputController::SetLedPattern(bool led1, bool led2, bool led3, bool led4)
@@ -1211,7 +1180,7 @@ InputNfcState InputController::SupportsNfc() const
     {
         return InputNfcState::NotSupported;
     }
-    return ToInputNfcState(output_devices[OutputVirtualNfc]->SupportsNfc());
+    return output_devices[OutputVirtualNfc]->SupportsNfc();
 }
 
 bool InputController::StartNfcPolling()
@@ -1221,10 +1190,10 @@ bool InputController::StartNfcPolling()
         return false;
     }
 
-    const NfcState device_result = output_devices[OutputRight]->StartNfcPolling();
-    const NfcState virtual_device_result = output_devices[OutputVirtualNfc]->StartNfcPolling();
+    const InputNfcState device_result = output_devices[OutputRight]->StartNfcPolling();
+    const InputNfcState virtual_device_result = output_devices[OutputVirtualNfc]->StartNfcPolling();
 
-    return device_result == NfcState::Success || virtual_device_result == NfcState::Success;
+    return device_result == InputNfcState::Success || virtual_device_result == InputNfcState::Success;
 }
 
 bool InputController::StopNfcPolling()
@@ -1234,10 +1203,10 @@ bool InputController::StopNfcPolling()
         return false;
     }
 
-    const NfcState device_result = output_devices[OutputRight]->StopNfcPolling();
-    const NfcState virtual_device_result = output_devices[OutputVirtualNfc]->StopNfcPolling();
+    const InputNfcState device_result = output_devices[OutputRight]->StopNfcPolling();
+    const InputNfcState virtual_device_result = output_devices[OutputVirtualNfc]->StopNfcPolling();
 
-    return device_result == NfcState::Success || virtual_device_result == NfcState::Success;
+    return device_result == InputNfcState::Success || virtual_device_result == InputNfcState::Success;
 }
 
 bool InputController::ReadAmiiboData(uint8_t * data, uint32_t dataSize, uint32_t & readSize)
@@ -1249,8 +1218,8 @@ bool InputController::ReadAmiiboData(uint8_t * data, uint32_t dataSize, uint32_t
     }
 
     std::vector<u8> amiibo;
-    if (output_devices[OutputRight]->ReadAmiiboData(amiibo) != NfcState::Success &&
-        output_devices[OutputVirtualNfc]->ReadAmiiboData(amiibo) != NfcState::Success)
+    if (output_devices[OutputRight]->ReadAmiiboData(amiibo) != InputNfcState::Success &&
+        output_devices[OutputVirtualNfc]->ReadAmiiboData(amiibo) != InputNfcState::Success)
     {
         return false;
     }
@@ -1273,11 +1242,11 @@ bool InputController::WriteNfcData(const uint8_t * data, uint32_t dataSize)
     }
 
     const std::vector<u8> nfc_data(data, data + dataSize);
-    if (output_devices[OutputRight]->SupportsNfc() != NfcState::NotSupported)
+    if (output_devices[OutputRight]->SupportsNfc() != InputNfcState::NotSupported)
     {
-        return output_devices[OutputRight]->WriteNfcData(nfc_data) == NfcState::Success;
+        return output_devices[OutputRight]->WriteNfcData(nfc_data) == InputNfcState::Success;
     }
-    return output_devices[OutputVirtualNfc]->WriteNfcData(nfc_data) == NfcState::Success;
+    return output_devices[OutputVirtualNfc]->WriteNfcData(nfc_data) == InputNfcState::Success;
 }
 
 bool InputController::ReadMifareData(const InputMifareRequest & request, InputMifareRequest & outData)
@@ -1287,14 +1256,13 @@ bool InputController::ReadMifareData(const InputMifareRequest & request, InputMi
         return false;
     }
 
-    const MifareRequest mifare_request = ToMifareRequest(request);
-    MifareRequest out_request{};
-    if (output_devices[OutputRight]->ReadMifareData(mifare_request, out_request) != NfcState::Success &&
-        output_devices[OutputVirtualNfc]->ReadMifareData(mifare_request, out_request) != NfcState::Success)
+    InputMifareRequest out_request{};
+    if (output_devices[OutputRight]->ReadMifareData(request, out_request) != InputNfcState::Success &&
+        output_devices[OutputVirtualNfc]->ReadMifareData(request, out_request) != InputNfcState::Success)
     {
         return false;
     }
-    std::memcpy(&outData, &out_request, sizeof(outData));
+    outData = out_request;
     return true;
 }
 
@@ -1305,12 +1273,11 @@ bool InputController::WriteMifareData(const InputMifareRequest & request)
         return false;
     }
 
-    const MifareRequest mifare_request = ToMifareRequest(request);
-    if (output_devices[OutputRight]->WriteMifareData(mifare_request) == NfcState::Success)
+    if (output_devices[OutputRight]->WriteMifareData(request) == InputNfcState::Success)
     {
         return true;
     }
-    return output_devices[OutputVirtualNfc]->WriteMifareData(mifare_request) == NfcState::Success;
+    return output_devices[OutputVirtualNfc]->WriteMifareData(request) == InputNfcState::Success;
 }
 
 void InputController::RegisterCallback(ControllerEventCallback callback, void * userData)

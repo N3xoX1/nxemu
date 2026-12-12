@@ -42,7 +42,7 @@ public:
     void GetNfcStatus(InputNfcStatus & status) const override;
     bool SetVibration(InputDeviceIndex device, const InputVibration & vibration) override;
     bool IsVibrationEnabled(InputDeviceIndex device) const override;
-    InputDriverResult SetPollingMode(InputDeviceIndex device, InputPollingMode mode) override;
+    InputDriverResult SetPollingMode(InputDeviceIndex device, InputPollingMode polling_mode) override;
     bool SetCameraFormat(InputCameraFormat format) override;
     void SetLedPattern(bool led1, bool led2, bool led3, bool led4) override;
     void SetGyroscopeZeroDriftMode(InputGyroscopeZeroDriftMode mode) override;
@@ -105,11 +105,11 @@ private:
         SticksValues stick_values{};
         std::array<ControllerMotionInfo, (size_t)NativeMotionValues::NumMotions> motion_values{};
         std::array<TriggerStatus, (size_t)PadTrigger::NumTriggers> trigger_values{};
-        std::array<BodyColorStatus, max_emulated_controllers> color_values{};
+        std::array<InputBodyColor, max_emulated_controllers> color_values{};
         std::array<BatteryStatus, max_emulated_controllers> battery_values{};
         CameraStatus camera_values{};
         uint64_t camera_sample{};
-        NfcStatus nfc_values{};
+        InputNfcStatus nfc_values{.state = InputNfcState::Unknown};
 
         // Data for the operating system
         SwitchHid_NpadButtonState npad_button_state{};
@@ -126,8 +126,8 @@ private:
         // Devices that never report a battery read as full, as on the Switch
         std::array<InputPowerInfo, 3> battery_state{FullPowerInfo, FullPowerInfo, FullPowerInfo};
         float ring_force{};
-        PollingMode left_polling_mode{};
-        PollingMode right_polling_mode{};
+        InputPollingMode left_polling_mode{};
+        InputPollingMode right_polling_mode{};
     };
 
     void LoadDevices();

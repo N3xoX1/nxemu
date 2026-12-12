@@ -380,7 +380,7 @@ bool GCAdapter::GetGCEndpoint(libusb_device * device)
     return true;
 }
 
-DriverResult GCAdapter::SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration)
+InputDriverResult GCAdapter::SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration)
 {
     const auto mean_amplitude = (vibration.low_amplitude + vibration.high_amplitude) * 0.5f;
     const auto processed_amplitude = static_cast<u8>((mean_amplitude + std::pow(mean_amplitude, 0.3f)) * 0.5f * 0x8);
@@ -389,9 +389,9 @@ DriverResult GCAdapter::SetVibration(const PadIdentifier & identifier, const Vib
 
     if (!rumble_enabled)
     {
-        return DriverResult::Disabled;
+        return InputDriverResult::Disabled;
     }
-    return DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
 bool GCAdapter::IsVibrationEnabled([[maybe_unused]] const PadIdentifier & identifier)

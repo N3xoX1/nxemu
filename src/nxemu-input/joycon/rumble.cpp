@@ -13,7 +13,7 @@ Joycon_RumbleProtocol::Joycon_RumbleProtocol(std::shared_ptr<JoyconHandle> handl
 {
 }
 
-DriverResult Joycon_RumbleProtocol::EnableRumble(bool is_enabled)
+InputDriverResult Joycon_RumbleProtocol::EnableRumble(bool is_enabled)
 {
     LOG_DEBUG(Input, "Enable Rumble");
     Joycon_ScopedSetBlocking sb(this);
@@ -21,7 +21,7 @@ DriverResult Joycon_RumbleProtocol::EnableRumble(bool is_enabled)
     return SendSubCommand(Joycon_SubCommand::ENABLE_VIBRATION, buffer);
 }
 
-DriverResult Joycon_RumbleProtocol::SendVibration(const Joycon_VibrationValue & vibration)
+InputDriverResult Joycon_RumbleProtocol::SendVibration(const Joycon_VibrationValue & vibration)
 {
     std::array<u8, sizeof(DefaultVibrationBuffer)> buffer{};
 

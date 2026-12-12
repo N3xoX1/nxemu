@@ -127,15 +127,15 @@ public:
     void EndConfiguration();
 
     // Sets a led pattern for a controller
-    virtual DriverResult SetLeds([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const LedStatus & led_status)
+    virtual InputDriverResult SetLeds([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const LedStatus & led_status)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 
     // Sets rumble to a controller
-    virtual DriverResult SetVibration([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const VibrationStatus & vibration)
+    virtual InputDriverResult SetVibration([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const VibrationStatus & vibration)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 
     // Returns true if device supports vibrations
@@ -145,57 +145,57 @@ public:
     }
 
     // Sets polling mode to a controller
-    virtual DriverResult SetPollingMode([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const PollingMode polling_mode)
+    virtual InputDriverResult SetPollingMode([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const InputPollingMode polling_mode)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 
     // Sets camera format to a controller
-    virtual DriverResult SetCameraFormat([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] CameraFormat camera_format)
+    virtual InputDriverResult SetCameraFormat([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] InputCameraFormat camera_format)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 
     // Returns success if nfc is supported
-    virtual NfcState SupportsNfc([[maybe_unused]] const PadIdentifier & identifier) const
+    virtual InputNfcState SupportsNfc([[maybe_unused]] const PadIdentifier & identifier) const
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
     // Start scanning for nfc tags
-    virtual NfcState StartNfcPolling([[maybe_unused]] const PadIdentifier & identifier_)
+    virtual InputNfcState StartNfcPolling([[maybe_unused]] const PadIdentifier & identifier_)
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
     // Start scanning for nfc tags
-    virtual NfcState StopNfcPolling([[maybe_unused]] const PadIdentifier & identifier_)
+    virtual InputNfcState StopNfcPolling([[maybe_unused]] const PadIdentifier & identifier_)
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
     // Reads data from amiibo tag
-    virtual NfcState ReadAmiiboData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] std::vector<u8> & out_data)
+    virtual InputNfcState ReadAmiiboData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] std::vector<u8> & out_data)
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
     // Writes data to an nfc tag
-    virtual NfcState WriteNfcData([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const std::vector<u8> & data)
+    virtual InputNfcState WriteNfcData([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const std::vector<u8> & data)
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
     // Reads data from mifare tag
-    virtual NfcState ReadMifareData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] const MifareRequest & request, [[maybe_unused]] MifareRequest & out_data)
+    virtual InputNfcState ReadMifareData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] const InputMifareRequest & request, [[maybe_unused]] InputMifareRequest & out_data)
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
     // Write data to mifare tag
-    virtual NfcState WriteMifareData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] const MifareRequest & request)
+    virtual InputNfcState WriteMifareData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] const InputMifareRequest & request)
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
     [[nodiscard]] const std::string & GetEngineName() const;
@@ -242,10 +242,10 @@ public:
     bool GetHatButton(const PadIdentifier & identifier, int button, u8 direction) const;
     f32 GetAxis(const PadIdentifier & identifier, int axis) const;
     BatteryLevel GetBattery(const PadIdentifier & identifier) const;
-    BodyColorStatus GetColor(const PadIdentifier & identifier) const;
+    InputBodyColor GetColor(const PadIdentifier & identifier) const;
     BasicMotion GetMotion(const PadIdentifier & identifier, int motion) const;
     CameraStatus GetCamera(const PadIdentifier & identifier) const;
-    NfcStatus GetNfc(const PadIdentifier & identifier) const;
+    InputNfcStatus GetNfc(const PadIdentifier & identifier) const;
 
     int SetCallback(InputIdentifier input_identifier);
     void SetMappingCallback(MappingCallback callback);
@@ -256,10 +256,10 @@ protected:
     void SetHatButton(const PadIdentifier & identifier, int button, u8 value);
     void SetAxis(const PadIdentifier & identifier, int axis, f32 value);
     void SetBattery(const PadIdentifier & identifier, BatteryLevel value);
-    void SetColor(const PadIdentifier & identifier, BodyColorStatus value);
+    void SetColor(const PadIdentifier & identifier, InputBodyColor value);
     void SetMotion(const PadIdentifier & identifier, int motion, const BasicMotion & value);
     void SetCamera(const PadIdentifier & identifier, const CameraStatus & value);
-    void SetNfc(const PadIdentifier & identifier, const NfcStatus & value);
+    void SetNfc(const PadIdentifier & identifier, const InputNfcStatus & value);
 
     virtual std::string GetHatButtonName([[maybe_unused]] u8 direction_value) const
     {
@@ -274,19 +274,19 @@ private:
         std::unordered_map<int, float> axes;
         std::unordered_map<int, BasicMotion> motions;
         BatteryLevel battery{};
-        BodyColorStatus color{};
+        InputBodyColor color{};
         CameraStatus camera{};
-        NfcStatus nfc{};
+        InputNfcStatus nfc{.state = InputNfcState::Unknown};
     };
 
     void TriggerOnButtonChange(const PadIdentifier & identifier, int button, bool value);
     void TriggerOnHatButtonChange(const PadIdentifier & identifier, int button, u8 value);
     void TriggerOnAxisChange(const PadIdentifier & identifier, int axis, f32 value);
     void TriggerOnBatteryChange(const PadIdentifier & identifier, BatteryLevel value);
-    void TriggerOnColorChange(const PadIdentifier & identifier, BodyColorStatus value);
+    void TriggerOnColorChange(const PadIdentifier & identifier, InputBodyColor value);
     void TriggerOnMotionChange(const PadIdentifier & identifier, int motion, const BasicMotion & value);
     void TriggerOnCameraChange(const PadIdentifier & identifier, const CameraStatus & value);
-    void TriggerOnNfcChange(const PadIdentifier & identifier, const NfcStatus & value);
+    void TriggerOnNfcChange(const PadIdentifier & identifier, const InputNfcStatus & value);
 
     bool IsInputIdentifierEqual(const InputIdentifier & input_identifier, const PadIdentifier & identifier, EngineInputType type, int index) const;
 

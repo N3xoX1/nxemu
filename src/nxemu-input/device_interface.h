@@ -8,6 +8,7 @@
 #include "yuzu_common/uuid.h"
 #include <functional>
 #include <memory>
+#include <nxemu-module-spec/input.h>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -40,63 +41,6 @@ enum class BatteryLevel : u32
     Medium,
     Full,
     Charging,
-};
-
-enum class PollingMode
-{
-    // Constant polling of buttons, analogs and motion data
-    Active,
-    // Only update on button change, digital analogs
-    Passive,
-    // Enable near field communication polling
-    NFC,
-    // Enable infrared camera polling
-    IR,
-    // Enable ring controller polling
-    Ring,
-};
-
-enum class CameraFormat
-{
-    Size320x240,
-    Size160x120,
-    Size80x60,
-    Size40x30,
-    Size20x15,
-    None,
-};
-
-// Different results that can happen from a device request
-enum class DriverResult
-{
-    Success,
-    WrongReply,
-    Timeout,
-    UnsupportedControllerType,
-    HandleInUse,
-    ErrorReadingData,
-    ErrorWritingData,
-    NoDeviceDetected,
-    InvalidHandle,
-    InvalidParameters,
-    NotSupported,
-    Disabled,
-    Delayed,
-    Unknown,
-};
-
-// Nfc reply from the controller
-enum class NfcState
-{
-    Success,
-    NewAmiibo,
-    WaitingForAmiibo,
-    AmiiboRemoved,
-    InvalidTagType,
-    NotSupported,
-    WrongDeviceState,
-    WriteFailed,
-    Unknown,
 };
 
 // Hint for amplification curve to be used
@@ -162,15 +106,6 @@ struct TouchStatus
     int id{};
 };
 
-// Physical controller color in RGB format
-struct BodyColorStatus
-{
-    u32 body{};
-    u32 buttons{};
-    u32 left_grip{};
-    u32 right_grip{};
-};
-
 // HD rumble data
 struct VibrationStatus
 {
@@ -193,30 +128,8 @@ struct LedStatus
 // Raw data from camera
 struct CameraStatus
 {
-    CameraFormat format{CameraFormat::None};
+    InputCameraFormat format{InputCameraFormat::None};
     std::vector<u8> data{};
-};
-
-struct NfcStatus
-{
-    NfcState state{NfcState::Unknown};
-    u8 uuid_length;
-    u8 protocol;
-    u8 tag_type;
-    std::array<u8, 10> uuid;
-};
-
-struct MifareData
-{
-    u8 command;
-    u8 sector;
-    std::array<u8, 0x6> key;
-    std::array<u8, 0x10> data;
-};
-
-struct MifareRequest
-{
-    std::array<MifareData, 0x10> data;
 };
 
 // Callback data consisting of an input type and the equivalent data status
@@ -229,11 +142,11 @@ struct CallbackStatus
     TriggerStatus trigger_status{};
     MotionStatus motion_status{};
     TouchStatus touch_status{};
-    BodyColorStatus color_status{};
+    InputBodyColor color_status{};
     BatteryStatus battery_status{};
     VibrationStatus vibration_status{};
-    CameraFormat camera_status{CameraFormat::None};
-    NfcStatus nfc_status{};
+    InputCameraFormat camera_status{InputCameraFormat::None};
+    InputNfcStatus nfc_status{.state = InputNfcState::Unknown};
     std::vector<u8> raw_data{};
 };
 
@@ -279,14 +192,14 @@ class OutputDevice
 public:
     virtual ~OutputDevice() = default;
 
-    virtual DriverResult SetLED([[maybe_unused]] const LedStatus & led_status)
+    virtual InputDriverResult SetLED([[maybe_unused]] const LedStatus & led_status)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 
-    virtual DriverResult SetVibration([[maybe_unused]] const VibrationStatus & vibration_status)
+    virtual InputDriverResult SetVibration([[maybe_unused]] const VibrationStatus & vibration_status)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 
     virtual bool IsVibrationEnabled()
@@ -294,49 +207,49 @@ public:
         return false;
     }
 
-    virtual DriverResult SetPollingMode([[maybe_unused]] PollingMode polling_mode)
+    virtual InputDriverResult SetPollingMode([[maybe_unused]] InputPollingMode polling_mode)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 
-    virtual DriverResult SetCameraFormat([[maybe_unused]] CameraFormat camera_format)
+    virtual InputDriverResult SetCameraFormat([[maybe_unused]] InputCameraFormat camera_format)
     {
-        return DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 
-    virtual NfcState SupportsNfc() const
+    virtual InputNfcState SupportsNfc() const
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
-    virtual NfcState StartNfcPolling()
+    virtual InputNfcState StartNfcPolling()
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
-    virtual NfcState StopNfcPolling()
+    virtual InputNfcState StopNfcPolling()
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
-    virtual NfcState ReadAmiiboData([[maybe_unused]] std::vector<u8> & out_data)
+    virtual InputNfcState ReadAmiiboData([[maybe_unused]] std::vector<u8> & out_data)
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
-    virtual NfcState WriteNfcData([[maybe_unused]] const std::vector<u8> & data)
+    virtual InputNfcState WriteNfcData([[maybe_unused]] const std::vector<u8> & data)
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
-    virtual NfcState ReadMifareData([[maybe_unused]] const MifareRequest & request, [[maybe_unused]] MifareRequest & out_data)
+    virtual InputNfcState ReadMifareData([[maybe_unused]] const InputMifareRequest & request, [[maybe_unused]] InputMifareRequest & out_data)
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 
-    virtual NfcState WriteMifareData([[maybe_unused]] const MifareRequest & request)
+    virtual InputNfcState WriteMifareData([[maybe_unused]] const InputMifareRequest & request)
     {
-        return NfcState::NotSupported;
+        return InputNfcState::NotSupported;
     }
 };
 

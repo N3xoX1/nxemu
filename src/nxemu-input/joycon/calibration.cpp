@@ -12,32 +12,32 @@ Joycon_CalibrationProtocol::Joycon_CalibrationProtocol(std::shared_ptr<JoyconHan
 {
 }
 
-DriverResult Joycon_CalibrationProtocol::GetLeftJoyStickCalibration(Joycon_JoyStickCalibration & calibration)
+InputDriverResult Joycon_CalibrationProtocol::GetLeftJoyStickCalibration(Joycon_JoyStickCalibration & calibration)
 {
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
     Joycon_JoystickLeftSpiCalibration spi_calibration{};
     bool has_user_calibration = false;
     calibration = {};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = HasUserCalibration(Joycon_SpiAddress::USER_LEFT_MAGIC, has_user_calibration);
     }
 
     // Read User defined calibration
-    if (result == DriverResult::Success && has_user_calibration)
+    if (result == InputDriverResult::Success && has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::USER_LEFT_DATA, spi_calibration);
     }
 
     // Read Factory calibration
-    if (result == DriverResult::Success && !has_user_calibration)
+    if (result == InputDriverResult::Success && !has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::FACT_LEFT_DATA, spi_calibration);
     }
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         calibration.x.center = GetXAxisCalibrationValue(spi_calibration.center);
         calibration.y.center = GetYAxisCalibrationValue(spi_calibration.center);
@@ -53,32 +53,32 @@ DriverResult Joycon_CalibrationProtocol::GetLeftJoyStickCalibration(Joycon_JoySt
     return result;
 }
 
-DriverResult Joycon_CalibrationProtocol::GetRightJoyStickCalibration(Joycon_JoyStickCalibration & calibration)
+InputDriverResult Joycon_CalibrationProtocol::GetRightJoyStickCalibration(Joycon_JoyStickCalibration & calibration)
 {
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
     Joycon_JoystickRightSpiCalibration spi_calibration{};
     bool has_user_calibration = false;
     calibration = {};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = HasUserCalibration(Joycon_SpiAddress::USER_RIGHT_MAGIC, has_user_calibration);
     }
 
     // Read User defined calibration
-    if (result == DriverResult::Success && has_user_calibration)
+    if (result == InputDriverResult::Success && has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::USER_RIGHT_DATA, spi_calibration);
     }
 
     // Read Factory calibration
-    if (result == DriverResult::Success && !has_user_calibration)
+    if (result == InputDriverResult::Success && !has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::FACT_RIGHT_DATA, spi_calibration);
     }
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         calibration.x.center = GetXAxisCalibrationValue(spi_calibration.center);
         calibration.y.center = GetYAxisCalibrationValue(spi_calibration.center);
@@ -94,32 +94,32 @@ DriverResult Joycon_CalibrationProtocol::GetRightJoyStickCalibration(Joycon_JoyS
     return result;
 }
 
-DriverResult Joycon_CalibrationProtocol::GetImuCalibration(Joycon_MotionCalibration & calibration)
+InputDriverResult Joycon_CalibrationProtocol::GetImuCalibration(Joycon_MotionCalibration & calibration)
 {
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
     Joycon_ImuSpiCalibration spi_calibration{};
     bool has_user_calibration = false;
     calibration = {};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = HasUserCalibration(Joycon_SpiAddress::USER_IMU_MAGIC, has_user_calibration);
     }
 
     // Read User defined calibration
-    if (result == DriverResult::Success && has_user_calibration)
+    if (result == InputDriverResult::Success && has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::USER_IMU_DATA, spi_calibration);
     }
 
     // Read Factory calibration
-    if (result == DriverResult::Success && !has_user_calibration)
+    if (result == InputDriverResult::Success && !has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::FACT_IMU_DATA, spi_calibration);
     }
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         calibration.accelerometer[0].offset = spi_calibration.accelerometer_offset[0];
         calibration.accelerometer[1].offset = spi_calibration.accelerometer_offset[1];
@@ -143,7 +143,7 @@ DriverResult Joycon_CalibrationProtocol::GetImuCalibration(Joycon_MotionCalibrat
     return result;
 }
 
-DriverResult Joycon_CalibrationProtocol::GetRingCalibration(Joycon_RingCalibration & calibration, s16 current_value)
+InputDriverResult Joycon_CalibrationProtocol::GetRingCalibration(Joycon_RingCalibration & calibration, s16 current_value)
 {
     constexpr s16 DefaultRingRange{800};
 
@@ -161,15 +161,15 @@ DriverResult Joycon_CalibrationProtocol::GetRingCalibration(Joycon_RingCalibrati
         .max_value = ring_data_max,
         .min_value = ring_data_min,
     };
-    return DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-DriverResult Joycon_CalibrationProtocol::HasUserCalibration(Joycon_SpiAddress address, bool & has_user_calibration)
+InputDriverResult Joycon_CalibrationProtocol::HasUserCalibration(Joycon_SpiAddress address, bool & has_user_calibration)
 {
     Joycon_MagicSpiCalibration spi_magic{};
-    const DriverResult result{ReadSPI(address, spi_magic)};
+    const InputDriverResult result{ReadSPI(address, spi_magic)};
     has_user_calibration = false;
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         has_user_calibration = spi_magic.first == Joycon_CalibrationMagic::USR_MAGIC_0 && spi_magic.second == Joycon_CalibrationMagic::USR_MAGIC_1;
     }

@@ -40,15 +40,15 @@ public:
     ~VirtualAmiibo() override;
 
     // Sets polling mode to a controller
-    DriverResult SetPollingMode(const PadIdentifier & identifier_, const PollingMode polling_mode_) override;
+    InputDriverResult SetPollingMode(const PadIdentifier & identifier_, const InputPollingMode polling_mode_) override;
 
-    NfcState SupportsNfc(const PadIdentifier & identifier_) const override;
-    NfcState StartNfcPolling(const PadIdentifier & identifier_) override;
-    NfcState StopNfcPolling(const PadIdentifier & identifier_) override;
-    NfcState ReadAmiiboData(const PadIdentifier & identifier_, std::vector<u8> & out_data) override;
-    NfcState WriteNfcData(const PadIdentifier & identifier_, const std::vector<u8> & data) override;
-    NfcState ReadMifareData(const PadIdentifier & identifier_, const MifareRequest & data, MifareRequest & out_data) override;
-    NfcState WriteMifareData(const PadIdentifier & identifier_, const MifareRequest & data) override;
+    InputNfcState SupportsNfc(const PadIdentifier & identifier_) const override;
+    InputNfcState StartNfcPolling(const PadIdentifier & identifier_) override;
+    InputNfcState StopNfcPolling(const PadIdentifier & identifier_) override;
+    InputNfcState ReadAmiiboData(const PadIdentifier & identifier_, std::vector<u8> & out_data) override;
+    InputNfcState WriteNfcData(const PadIdentifier & identifier_, const std::vector<u8> & data) override;
+    InputNfcState ReadMifareData(const PadIdentifier & identifier_, const InputMifareRequest & data, InputMifareRequest & out_data) override;
+    InputNfcState WriteMifareData(const PadIdentifier & identifier_, const InputMifareRequest & data) override;
 
     State GetCurrentState() const;
 
@@ -68,6 +68,6 @@ private:
     std::string file_path{};
     State state{State::Disabled};
     std::vector<u8> nfc_data;
-    NfcStatus status;
-    PollingMode polling_mode{PollingMode::Passive};
+    InputNfcStatus status{.state = InputNfcState::Unknown};
+    InputPollingMode polling_mode{InputPollingMode::Passive};
 };

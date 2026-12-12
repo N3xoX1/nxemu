@@ -18,13 +18,13 @@ class Joycon_IrsProtocol final : private JoyconCommonProtocol
 public:
     explicit Joycon_IrsProtocol(std::shared_ptr<JoyconHandle> handle);
 
-    DriverResult EnableIrs();
+    InputDriverResult EnableIrs();
 
-    DriverResult DisableIrs();
+    InputDriverResult DisableIrs();
 
-    DriverResult SetIrsConfig(Joycon_IrsMode mode, Joycon_IrsResolution format);
+    InputDriverResult SetIrsConfig(Joycon_IrsMode mode, Joycon_IrsResolution format);
 
-    DriverResult RequestImage(std::span<u8> buffer);
+    InputDriverResult RequestImage(std::span<u8> buffer);
 
     std::vector<u8> GetImage() const;
 
@@ -33,13 +33,13 @@ public:
     bool IsEnabled() const;
 
 private:
-    DriverResult ConfigureIrs();
+    InputDriverResult ConfigureIrs();
 
-    DriverResult WriteRegistersStep1();
-    DriverResult WriteRegistersStep2();
+    InputDriverResult WriteRegistersStep1();
+    InputDriverResult WriteRegistersStep2();
 
-    DriverResult RequestFrame(u8 frame);
-    DriverResult ResendFrame(u8 frame);
+    InputDriverResult RequestFrame(u8 frame);
+    InputDriverResult ResendFrame(u8 frame);
 
     Joycon_IrsMode irs_mode{Joycon_IrsMode::ImageTransfer};
     Joycon_IrsResolution resolution{Joycon_IrsResolution::Size40x30};

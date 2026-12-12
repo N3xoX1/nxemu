@@ -10,25 +10,25 @@ Joycon_NfcProtocol::Joycon_NfcProtocol(std::shared_ptr<JoyconHandle> handle) :
 {
 }
 
-DriverResult Joycon_NfcProtocol::EnableNfc()
+InputDriverResult Joycon_NfcProtocol::EnableNfc()
 {
     LOG_INFO(Input, "Enable NFC");
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = SetReportMode(Joycon_ReportMode::NFC_IR_MODE_60HZ);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = EnableMCU(true);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitSetMCUMode(Joycon_ReportMode::NFC_IR_MODE_60HZ, Joycon_MCUMode::Standby);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         const Joycon_MCUConfig config{
             .command = Joycon_MCUCommand::ConfigureMCU,
@@ -39,24 +39,24 @@ DriverResult Joycon_NfcProtocol::EnableNfc()
 
         result = ConfigureMCU(config);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitSetMCUMode(Joycon_ReportMode::NFC_IR_MODE_60HZ, Joycon_MCUMode::NFC);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitUntilNfcIs(Joycon_NFCStatus::Ready);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         Joycon_MCUCommandResponse output{};
         result = SendStopPollingRequest(output);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitUntilNfcIs(Joycon_NFCStatus::Ready);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         is_enabled = true;
     }
@@ -64,13 +64,13 @@ DriverResult Joycon_NfcProtocol::EnableNfc()
     return result;
 }
 
-DriverResult Joycon_NfcProtocol::DisableNfc()
+InputDriverResult Joycon_NfcProtocol::DisableNfc()
 {
     LOG_DEBUG(Input, "Disable NFC");
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = EnableMCU(false);
     }
@@ -81,22 +81,22 @@ DriverResult Joycon_NfcProtocol::DisableNfc()
     return result;
 }
 
-DriverResult Joycon_NfcProtocol::StartNFCPollingMode()
+InputDriverResult Joycon_NfcProtocol::StartNFCPollingMode()
 {
     LOG_DEBUG(Input, "Start NFC polling Mode");
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         Joycon_MCUCommandResponse output{};
         result = SendStartPollingRequest(output);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitUntilNfcIs(Joycon_NFCStatus::Polling);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         is_polling = true;
     }
@@ -104,22 +104,22 @@ DriverResult Joycon_NfcProtocol::StartNFCPollingMode()
     return result;
 }
 
-DriverResult Joycon_NfcProtocol::StopNFCPollingMode()
+InputDriverResult Joycon_NfcProtocol::StopNFCPollingMode()
 {
     LOG_DEBUG(Input, "Stop NFC polling Mode");
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         Joycon_MCUCommandResponse output{};
         result = SendStopPollingRequest(output);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitUntilNfcIs(Joycon_NFCStatus::WriteReady);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         is_polling = false;
     }
@@ -127,25 +127,25 @@ DriverResult Joycon_NfcProtocol::StopNFCPollingMode()
     return result;
 }
 
-DriverResult Joycon_NfcProtocol::GetTagInfo(Joycon_TagInfo & tag_info)
+InputDriverResult Joycon_NfcProtocol::GetTagInfo(Joycon_TagInfo & tag_info)
 {
     if (update_counter++ < AMIIBO_UPDATE_DELAY)
     {
-        return DriverResult::Delayed;
+        return InputDriverResult::Delayed;
     }
     update_counter = 0;
 
     LOG_DEBUG(Input, "Scan for amiibos");
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
     TagFoundData tag_data{};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = IsTagInRange(tag_data);
     }
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         tag_info = {
             .uuid_length = tag_data.uuid_size,
@@ -173,19 +173,19 @@ DriverResult Joycon_NfcProtocol::GetTagInfo(Joycon_TagInfo & tag_info)
     return result;
 }
 
-DriverResult Joycon_NfcProtocol::ReadAmiibo(std::vector<u8> & data)
+InputDriverResult Joycon_NfcProtocol::ReadAmiibo(std::vector<u8> & data)
 {
     LOG_DEBUG(Input, "Scan for amiibos");
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
     TagFoundData tag_data{};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = IsTagInRange(tag_data, 7);
     }
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = GetAmiiboData(data);
     }
@@ -193,52 +193,52 @@ DriverResult Joycon_NfcProtocol::ReadAmiibo(std::vector<u8> & data)
     return result;
 }
 
-DriverResult Joycon_NfcProtocol::WriteAmiibo(std::span<const u8> data)
+InputDriverResult Joycon_NfcProtocol::WriteAmiibo(std::span<const u8> data)
 {
     LOG_DEBUG(Input, "Write amiibo");
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
     Joycon_TagUUID tag_uuid = GetTagUUID(data);
     TagFoundData tag_data{};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = IsTagInRange(tag_data, 7);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         if (tag_data.uuid != tag_uuid)
         {
-            result = DriverResult::InvalidParameters;
+            result = InputDriverResult::InvalidParameters;
         }
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         Joycon_MCUCommandResponse output{};
         result = SendStopPollingRequest(output);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitUntilNfcIs(Joycon_NFCStatus::Ready);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         Joycon_MCUCommandResponse output{};
         result = SendStartPollingRequest(output, true);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitUntilNfcIs(Joycon_NFCStatus::WriteReady);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WriteAmiiboData(tag_uuid, data);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitUntilNfcIs(Joycon_NFCStatus::WriteDone);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         Joycon_MCUCommandResponse output{};
         result = SendStopPollingRequest(output);
@@ -247,76 +247,76 @@ DriverResult Joycon_NfcProtocol::WriteAmiibo(std::span<const u8> data)
     return result;
 }
 
-DriverResult Joycon_NfcProtocol::ReadMifare(std::span<const Joycon_MifareReadChunk> read_request, std::span<Joycon_MifareReadData> out_data)
+InputDriverResult Joycon_NfcProtocol::ReadMifare(std::span<const Joycon_MifareReadChunk> read_request, std::span<Joycon_MifareReadData> out_data)
 {
     LOG_DEBUG(Input, "Read mifare");
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
     TagFoundData tag_data{};
     Joycon_MifareUUID tag_uuid{};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = IsTagInRange(tag_data, 7);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         memcpy(tag_uuid.data(), tag_data.uuid.data(), sizeof(Joycon_MifareUUID));
         result = GetMifareData(tag_uuid, read_request, out_data);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         Joycon_MCUCommandResponse output{};
         result = SendStopPollingRequest(output);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitUntilNfcIs(Joycon_NFCStatus::Ready);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         Joycon_MCUCommandResponse output{};
         result = SendStartPollingRequest(output, true);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitUntilNfcIs(Joycon_NFCStatus::WriteReady);
     }
     return result;
 }
 
-DriverResult Joycon_NfcProtocol::WriteMifare(std::span<const Joycon_MifareWriteChunk> write_request)
+InputDriverResult Joycon_NfcProtocol::WriteMifare(std::span<const Joycon_MifareWriteChunk> write_request)
 {
     LOG_DEBUG(Input, "Write mifare");
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
     TagFoundData tag_data{};
     Joycon_MifareUUID tag_uuid{};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = IsTagInRange(tag_data, 7);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         memcpy(tag_uuid.data(), tag_data.uuid.data(), sizeof(Joycon_MifareUUID));
         result = WriteMifareData(tag_uuid, write_request);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         Joycon_MCUCommandResponse output{};
         result = SendStopPollingRequest(output);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitUntilNfcIs(Joycon_NFCStatus::Ready);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         Joycon_MCUCommandResponse output{};
         result = SendStartPollingRequest(output, true);
     }
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WaitUntilNfcIs(Joycon_NFCStatus::WriteReady);
     }
@@ -332,18 +332,18 @@ bool Joycon_NfcProtocol::HasAmiibo()
     update_counter = 0;
 
     Joycon_ScopedSetBlocking sb(this);
-    DriverResult result{DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
     TagFoundData tag_data{};
 
-    if (result == DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = IsTagInRange(tag_data, 7);
     }
 
-    return result == DriverResult::Success;
+    return result == InputDriverResult::Success;
 }
 
-DriverResult Joycon_NfcProtocol::WaitUntilNfcIs(Joycon_NFCStatus status)
+InputDriverResult Joycon_NfcProtocol::WaitUntilNfcIs(Joycon_NFCStatus status)
 {
     constexpr std::size_t timeout_limit = 10;
     Joycon_MCUCommandResponse output{};
@@ -353,22 +353,22 @@ DriverResult Joycon_NfcProtocol::WaitUntilNfcIs(Joycon_NFCStatus status)
     {
         auto result = SendNextPackageRequest(output, {});
 
-        if (result != DriverResult::Success)
+        if (result != InputDriverResult::Success)
         {
             return result;
         }
         if (tries++ > timeout_limit)
         {
-            return DriverResult::Timeout;
+            return InputDriverResult::Timeout;
         }
     } while (output.mcu_report != Joycon_MCUReport::NFCState ||
              (output.mcu_data[1] << 8) + output.mcu_data[0] != 0x0500 ||
              output.mcu_data[5] != 0x31 || output.mcu_data[6] != static_cast<u8>(status));
 
-    return DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-DriverResult Joycon_NfcProtocol::IsTagInRange(TagFoundData & data, std::size_t timeout_limit)
+InputDriverResult Joycon_NfcProtocol::IsTagInRange(TagFoundData & data, std::size_t timeout_limit)
 {
     Joycon_MCUCommandResponse output{};
     std::size_t tries = 0;
@@ -376,13 +376,13 @@ DriverResult Joycon_NfcProtocol::IsTagInRange(TagFoundData & data, std::size_t t
     do
     {
         const auto result = SendNextPackageRequest(output, {});
-        if (result != DriverResult::Success)
+        if (result != InputDriverResult::Success)
         {
             return result;
         }
         if (tries++ > timeout_limit)
         {
-            return DriverResult::Timeout;
+            return InputDriverResult::Timeout;
         }
     } while (output.mcu_report != Joycon_MCUReport::NFCState ||
              (output.mcu_data[1] << 8) + output.mcu_data[0] != 0x0500 ||
@@ -392,10 +392,10 @@ DriverResult Joycon_NfcProtocol::IsTagInRange(TagFoundData & data, std::size_t t
     data.uuid_size = std::min(output.mcu_data[14], static_cast<u8>(sizeof(Joycon_TagUUID)));
     memcpy(data.uuid.data(), output.mcu_data.data() + 15, data.uuid.size());
 
-    return DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-DriverResult Joycon_NfcProtocol::GetAmiiboData(std::vector<u8> & ntag_data)
+InputDriverResult Joycon_NfcProtocol::GetAmiiboData(std::vector<u8> & ntag_data)
 {
     constexpr std::size_t timeout_limit = 60;
     Joycon_MCUCommandResponse output{};
@@ -405,7 +405,7 @@ DriverResult Joycon_NfcProtocol::GetAmiiboData(std::vector<u8> & ntag_data)
     std::size_t ntag_buffer_pos = 0;
     auto result = SendReadAmiiboRequest(output, Joycon_NFCPages::Block135);
 
-    if (result != DriverResult::Success)
+    if (result != InputDriverResult::Success)
     {
         return result;
     }
@@ -416,7 +416,7 @@ DriverResult Joycon_NfcProtocol::GetAmiiboData(std::vector<u8> & ntag_data)
         result = SendNextPackageRequest(output, package_index);
         const auto nfc_status = static_cast<Joycon_NFCStatus>(output.mcu_data[6]);
 
-        if (result != DriverResult::Success)
+        if (result != InputDriverResult::Success)
         {
             return result;
         }
@@ -425,7 +425,7 @@ DriverResult Joycon_NfcProtocol::GetAmiiboData(std::vector<u8> & ntag_data)
              output.mcu_report == Joycon_MCUReport::NFCState) &&
             nfc_status == Joycon_NFCStatus::TagLost)
         {
-            return DriverResult::ErrorReadingData;
+            return InputDriverResult::ErrorReadingData;
         }
 
         if (output.mcu_report == Joycon_MCUReport::NFCReadData && output.mcu_data[1] == 0x07)
@@ -447,14 +447,14 @@ DriverResult Joycon_NfcProtocol::GetAmiiboData(std::vector<u8> & ntag_data)
         if (output.mcu_report == Joycon_MCUReport::NFCState && nfc_status == Joycon_NFCStatus::LastPackage)
         {
             LOG_INFO(Input, "Finished reading amiibo");
-            return DriverResult::Success;
+            return InputDriverResult::Success;
         }
     }
 
-    return DriverResult::Timeout;
+    return InputDriverResult::Timeout;
 }
 
-DriverResult Joycon_NfcProtocol::WriteAmiiboData(const Joycon_TagUUID & tag_uuid, std::span<const u8> data)
+InputDriverResult Joycon_NfcProtocol::WriteAmiiboData(const Joycon_TagUUID & tag_uuid, std::span<const u8> data)
 {
     constexpr std::size_t timeout_limit = 60;
     const auto nfc_data = MakeAmiiboWritePackage(tag_uuid, data);
@@ -470,7 +470,7 @@ DriverResult Joycon_NfcProtocol::WriteAmiiboData(const Joycon_TagUUID & tag_uuid
 
     auto result = SendWriteAmiiboRequest(output, tag_uuid);
 
-    if (result != DriverResult::Success)
+    if (result != InputDriverResult::Success)
     {
         return result;
     }
@@ -481,7 +481,7 @@ DriverResult Joycon_NfcProtocol::WriteAmiiboData(const Joycon_TagUUID & tag_uuid
         result = SendNextPackageRequest(output, package_index);
         const auto nfc_status = static_cast<Joycon_NFCStatus>(output.mcu_data[6]);
 
-        if (result != DriverResult::Success)
+        if (result != InputDriverResult::Success)
         {
             return result;
         }
@@ -490,7 +490,7 @@ DriverResult Joycon_NfcProtocol::WriteAmiiboData(const Joycon_TagUUID & tag_uuid
              output.mcu_report == Joycon_MCUReport::NFCState) &&
             nfc_status == Joycon_NFCStatus::TagLost)
         {
-            return DriverResult::ErrorReadingData;
+            return InputDriverResult::ErrorReadingData;
         }
 
         if (output.mcu_report == Joycon_MCUReport::NFCReadData && output.mcu_data[1] == 0x07)
@@ -521,7 +521,7 @@ DriverResult Joycon_NfcProtocol::WriteAmiiboData(const Joycon_TagUUID & tag_uuid
              output.mcu_report == Joycon_MCUReport::NFCState) &&
             nfc_status == Joycon_NFCStatus::TagLost)
         {
-            return DriverResult::ErrorReadingData;
+            return InputDriverResult::ErrorReadingData;
         }
 
         // Increase position when data is confirmed by the joycon
@@ -537,13 +537,13 @@ DriverResult Joycon_NfcProtocol::WriteAmiiboData(const Joycon_TagUUID & tag_uuid
     return result;
 }
 
-DriverResult Joycon_NfcProtocol::GetMifareData(const Joycon_MifareUUID & tag_uuid, std::span<const Joycon_MifareReadChunk> read_request, std::span<Joycon_MifareReadData> out_data)
+InputDriverResult Joycon_NfcProtocol::GetMifareData(const Joycon_MifareUUID & tag_uuid, std::span<const Joycon_MifareReadChunk> read_request, std::span<Joycon_MifareReadData> out_data)
 {
     constexpr std::size_t timeout_limit = 60;
     const auto nfc_data = MakeMifareReadPackage(tag_uuid, read_request);
     const std::vector<u8> nfc_buffer_data = SerializeMifareReadPackage(nfc_data);
     std::span<const u8> buffer(nfc_buffer_data);
-    DriverResult result = DriverResult::Success;
+    InputDriverResult result = InputDriverResult::Success;
     Joycon_MCUCommandResponse output{};
     u8 block_id = 1;
     u8 package_index = 0;
@@ -565,7 +565,7 @@ DriverResult Joycon_NfcProtocol::GetMifareData(const Joycon_MifareUUID & tag_uui
 
         if (output.mcu_report == Joycon_MCUReport::NFCState && nfc_status == Joycon_NFCStatus::TagLost)
         {
-            return DriverResult::ErrorReadingData;
+            return InputDriverResult::ErrorReadingData;
         }
 
         // Increase position when data is confirmed by the joycon
@@ -578,7 +578,7 @@ DriverResult Joycon_NfcProtocol::GetMifareData(const Joycon_MifareUUID & tag_uui
         }
     }
 
-    if (result != DriverResult::Success)
+    if (result != InputDriverResult::Success)
     {
         return result;
     }
@@ -589,14 +589,14 @@ DriverResult Joycon_NfcProtocol::GetMifareData(const Joycon_MifareUUID & tag_uui
         result = SendNextPackageRequest(output, package_index);
         const auto nfc_status = static_cast<Joycon_NFCStatus>(output.mcu_data[6]);
 
-        if (result != DriverResult::Success)
+        if (result != InputDriverResult::Success)
         {
             return result;
         }
 
         if (output.mcu_report == Joycon_MCUReport::NFCState && nfc_status == Joycon_NFCStatus::TagLost)
         {
-            return DriverResult::ErrorReadingData;
+            return InputDriverResult::ErrorReadingData;
         }
 
         if (output.mcu_report == Joycon_MCUReport::NFCState && output.mcu_data[1] == 0x10)
@@ -623,13 +623,13 @@ DriverResult Joycon_NfcProtocol::GetMifareData(const Joycon_MifareUUID & tag_uui
     return result;
 }
 
-DriverResult Joycon_NfcProtocol::WriteMifareData(const Joycon_MifareUUID & tag_uuid, std::span<const Joycon_MifareWriteChunk> write_request)
+InputDriverResult Joycon_NfcProtocol::WriteMifareData(const Joycon_MifareUUID & tag_uuid, std::span<const Joycon_MifareWriteChunk> write_request)
 {
     constexpr std::size_t timeout_limit = 60;
     const auto nfc_data = MakeMifareWritePackage(tag_uuid, write_request);
     const std::vector<u8> nfc_buffer_data = SerializeMifareWritePackage(nfc_data);
     std::span<const u8> buffer(nfc_buffer_data);
-    DriverResult result = DriverResult::Success;
+    InputDriverResult result = InputDriverResult::Success;
     Joycon_MCUCommandResponse output{};
     u8 block_id = 1;
     u8 package_index = 0;
@@ -651,7 +651,7 @@ DriverResult Joycon_NfcProtocol::WriteMifareData(const Joycon_MifareUUID & tag_u
 
         if (output.mcu_report == Joycon_MCUReport::NFCState && nfc_status == Joycon_NFCStatus::TagLost)
         {
-            return DriverResult::ErrorReadingData;
+            return InputDriverResult::ErrorReadingData;
         }
 
         // Increase position when data is confirmed by the joycon
@@ -664,7 +664,7 @@ DriverResult Joycon_NfcProtocol::WriteMifareData(const Joycon_MifareUUID & tag_u
         }
     }
 
-    if (result != DriverResult::Success)
+    if (result != InputDriverResult::Success)
     {
         return result;
     }
@@ -675,14 +675,14 @@ DriverResult Joycon_NfcProtocol::WriteMifareData(const Joycon_MifareUUID & tag_u
         result = SendNextPackageRequest(output, package_index);
         const auto nfc_status = static_cast<Joycon_NFCStatus>(output.mcu_data[6]);
 
-        if (result != DriverResult::Success)
+        if (result != InputDriverResult::Success)
         {
             return result;
         }
 
         if (output.mcu_report == Joycon_MCUReport::NFCState && nfc_status == Joycon_NFCStatus::TagLost)
         {
-            return DriverResult::ErrorReadingData;
+            return InputDriverResult::ErrorReadingData;
         }
 
         if (output.mcu_report == Joycon_MCUReport::NFCState && output.mcu_data[1] == 0x10)
@@ -701,7 +701,7 @@ DriverResult Joycon_NfcProtocol::WriteMifareData(const Joycon_MifareUUID & tag_u
     return result;
 }
 
-DriverResult Joycon_NfcProtocol::SendStartPollingRequest(Joycon_MCUCommandResponse & output, bool is_second_attempt)
+InputDriverResult Joycon_NfcProtocol::SendStartPollingRequest(Joycon_MCUCommandResponse & output, bool is_second_attempt)
 {
     Joycon_NFCRequestState request{
         .command_argument = Joycon_NFCCommand::StartPolling,
@@ -726,7 +726,7 @@ DriverResult Joycon_NfcProtocol::SendStartPollingRequest(Joycon_MCUCommandRespon
     return SendMCUData(Joycon_ReportMode::NFC_IR_MODE_60HZ, Joycon_MCUSubCommand::ReadDeviceMode, request_data, output);
 }
 
-DriverResult Joycon_NfcProtocol::SendStopPollingRequest(Joycon_MCUCommandResponse & output)
+InputDriverResult Joycon_NfcProtocol::SendStopPollingRequest(Joycon_MCUCommandResponse & output)
 {
     Joycon_NFCRequestState request{
         .command_argument = Joycon_NFCCommand::StopPolling,
@@ -744,7 +744,7 @@ DriverResult Joycon_NfcProtocol::SendStopPollingRequest(Joycon_MCUCommandRespons
     return SendMCUData(Joycon_ReportMode::NFC_IR_MODE_60HZ, Joycon_MCUSubCommand::ReadDeviceMode, request_data, output);
 }
 
-DriverResult Joycon_NfcProtocol::SendNextPackageRequest(Joycon_MCUCommandResponse & output, u8 packet_id)
+InputDriverResult Joycon_NfcProtocol::SendNextPackageRequest(Joycon_MCUCommandResponse & output, u8 packet_id)
 {
     Joycon_NFCRequestState request{
         .command_argument = Joycon_NFCCommand::StartWaitingReceive,
@@ -762,7 +762,7 @@ DriverResult Joycon_NfcProtocol::SendNextPackageRequest(Joycon_MCUCommandRespons
     return SendMCUData(Joycon_ReportMode::NFC_IR_MODE_60HZ, Joycon_MCUSubCommand::ReadDeviceMode, request_data, output);
 }
 
-DriverResult Joycon_NfcProtocol::SendReadAmiiboRequest(Joycon_MCUCommandResponse & output, Joycon_NFCPages ntag_pages)
+InputDriverResult Joycon_NfcProtocol::SendReadAmiiboRequest(Joycon_MCUCommandResponse & output, Joycon_NFCPages ntag_pages)
 {
     Joycon_NFCRequestState request{
         .command_argument = Joycon_NFCCommand::ReadNtag,
@@ -787,7 +787,7 @@ DriverResult Joycon_NfcProtocol::SendReadAmiiboRequest(Joycon_MCUCommandResponse
     return SendMCUData(Joycon_ReportMode::NFC_IR_MODE_60HZ, Joycon_MCUSubCommand::ReadDeviceMode, request_data, output);
 }
 
-DriverResult Joycon_NfcProtocol::SendWriteAmiiboRequest(Joycon_MCUCommandResponse & output, const Joycon_TagUUID & tag_uuid)
+InputDriverResult Joycon_NfcProtocol::SendWriteAmiiboRequest(Joycon_MCUCommandResponse & output, const Joycon_TagUUID & tag_uuid)
 {
     Joycon_NFCRequestState request{
         .command_argument = Joycon_NFCCommand::ReadNtag,
@@ -812,7 +812,7 @@ DriverResult Joycon_NfcProtocol::SendWriteAmiiboRequest(Joycon_MCUCommandRespons
     return SendMCUData(Joycon_ReportMode::NFC_IR_MODE_60HZ, Joycon_MCUSubCommand::ReadDeviceMode, request_data, output);
 }
 
-DriverResult Joycon_NfcProtocol::SendWriteDataAmiiboRequest(Joycon_MCUCommandResponse & output, u8 block_id, bool is_last_packet, std::span<const u8> data)
+InputDriverResult Joycon_NfcProtocol::SendWriteDataAmiiboRequest(Joycon_MCUCommandResponse & output, u8 block_id, bool is_last_packet, std::span<const u8> data)
 {
     const auto data_size = std::min(data.size(), sizeof(Joycon_NFCRequestState::raw_data));
     Joycon_NFCRequestState request{
@@ -832,7 +832,7 @@ DriverResult Joycon_NfcProtocol::SendWriteDataAmiiboRequest(Joycon_MCUCommandRes
     return SendMCUData(Joycon_ReportMode::NFC_IR_MODE_60HZ, Joycon_MCUSubCommand::ReadDeviceMode, request_data, output);
 }
 
-DriverResult Joycon_NfcProtocol::SendReadDataMifareRequest(Joycon_MCUCommandResponse & output, u8 block_id, bool is_last_packet, std::span<const u8> data)
+InputDriverResult Joycon_NfcProtocol::SendReadDataMifareRequest(Joycon_MCUCommandResponse & output, u8 block_id, bool is_last_packet, std::span<const u8> data)
 {
     const auto data_size = std::min(data.size(), sizeof(Joycon_NFCRequestState::raw_data));
     Joycon_NFCRequestState request{

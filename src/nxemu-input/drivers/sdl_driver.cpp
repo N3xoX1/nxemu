@@ -783,7 +783,7 @@ std::vector<Common::ParamPackage> SDLDriver::GetInputDevices() const
     return devices;
 }
 
-DriverResult SDLDriver::SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration)
+InputDriverResult SDLDriver::SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration)
 {
     const auto joystick = GetSDLJoystickByGUID(identifier.guid.RawString(), static_cast<int>(identifier.port));
     const auto process_amplitude_exp = [](f32 amplitude, f32 factor) {
@@ -818,7 +818,7 @@ DriverResult SDLDriver::SetVibration(const PadIdentifier & identifier, const Vib
         .vibration = new_vibration,
     });
 
-    return DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
 bool SDLDriver::IsVibrationEnabled(const PadIdentifier & identifier)

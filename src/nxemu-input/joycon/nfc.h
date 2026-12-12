@@ -18,23 +18,23 @@ class Joycon_NfcProtocol final : private JoyconCommonProtocol
 public:
     explicit Joycon_NfcProtocol(std::shared_ptr<JoyconHandle> handle);
 
-    DriverResult EnableNfc();
+    InputDriverResult EnableNfc();
 
-    DriverResult DisableNfc();
+    InputDriverResult DisableNfc();
 
-    DriverResult StartNFCPollingMode();
+    InputDriverResult StartNFCPollingMode();
 
-    DriverResult StopNFCPollingMode();
+    InputDriverResult StopNFCPollingMode();
 
-    DriverResult GetTagInfo(Joycon_TagInfo & tag_info);
+    InputDriverResult GetTagInfo(Joycon_TagInfo & tag_info);
 
-    DriverResult ReadAmiibo(std::vector<u8> & data);
+    InputDriverResult ReadAmiibo(std::vector<u8> & data);
 
-    DriverResult WriteAmiibo(std::span<const u8> data);
+    InputDriverResult WriteAmiibo(std::span<const u8> data);
 
-    DriverResult ReadMifare(std::span<const Joycon_MifareReadChunk> read_request, std::span<Joycon_MifareReadData> out_data);
+    InputDriverResult ReadMifare(std::span<const Joycon_MifareReadChunk> read_request, std::span<Joycon_MifareReadData> out_data);
 
-    DriverResult WriteMifare(std::span<const Joycon_MifareWriteChunk> write_request);
+    InputDriverResult WriteMifare(std::span<const Joycon_MifareWriteChunk> write_request);
 
     bool HasAmiibo();
 
@@ -53,31 +53,31 @@ private:
         Joycon_TagUUID uuid;
     };
 
-    DriverResult WaitUntilNfcIs(Joycon_NFCStatus status);
+    InputDriverResult WaitUntilNfcIs(Joycon_NFCStatus status);
 
-    DriverResult IsTagInRange(TagFoundData & data, std::size_t timeout_limit = 1);
+    InputDriverResult IsTagInRange(TagFoundData & data, std::size_t timeout_limit = 1);
 
-    DriverResult GetAmiiboData(std::vector<u8> & data);
+    InputDriverResult GetAmiiboData(std::vector<u8> & data);
 
-    DriverResult WriteAmiiboData(const Joycon_TagUUID & tag_uuid, std::span<const u8> data);
+    InputDriverResult WriteAmiiboData(const Joycon_TagUUID & tag_uuid, std::span<const u8> data);
 
-    DriverResult GetMifareData(const Joycon_MifareUUID & tag_uuid, std::span<const Joycon_MifareReadChunk> read_request, std::span<Joycon_MifareReadData> out_data);
+    InputDriverResult GetMifareData(const Joycon_MifareUUID & tag_uuid, std::span<const Joycon_MifareReadChunk> read_request, std::span<Joycon_MifareReadData> out_data);
 
-    DriverResult WriteMifareData(const Joycon_MifareUUID & tag_uuid, std::span<const Joycon_MifareWriteChunk> write_request);
+    InputDriverResult WriteMifareData(const Joycon_MifareUUID & tag_uuid, std::span<const Joycon_MifareWriteChunk> write_request);
 
-    DriverResult SendStartPollingRequest(Joycon_MCUCommandResponse & output, bool is_second_attempt = false);
+    InputDriverResult SendStartPollingRequest(Joycon_MCUCommandResponse & output, bool is_second_attempt = false);
 
-    DriverResult SendStopPollingRequest(Joycon_MCUCommandResponse & output);
+    InputDriverResult SendStopPollingRequest(Joycon_MCUCommandResponse & output);
 
-    DriverResult SendNextPackageRequest(Joycon_MCUCommandResponse & output, u8 packet_id);
+    InputDriverResult SendNextPackageRequest(Joycon_MCUCommandResponse & output, u8 packet_id);
 
-    DriverResult SendReadAmiiboRequest(Joycon_MCUCommandResponse & output, Joycon_NFCPages ntag_pages);
+    InputDriverResult SendReadAmiiboRequest(Joycon_MCUCommandResponse & output, Joycon_NFCPages ntag_pages);
 
-    DriverResult SendWriteAmiiboRequest(Joycon_MCUCommandResponse & output, const Joycon_TagUUID & tag_uuid);
+    InputDriverResult SendWriteAmiiboRequest(Joycon_MCUCommandResponse & output, const Joycon_TagUUID & tag_uuid);
 
-    DriverResult SendWriteDataAmiiboRequest(Joycon_MCUCommandResponse & output, u8 block_id, bool is_last_packet, std::span<const u8> data);
+    InputDriverResult SendWriteDataAmiiboRequest(Joycon_MCUCommandResponse & output, u8 block_id, bool is_last_packet, std::span<const u8> data);
 
-    DriverResult SendReadDataMifareRequest(Joycon_MCUCommandResponse & output, u8 block_id, bool is_last_packet, std::span<const u8> data);
+    InputDriverResult SendReadDataMifareRequest(Joycon_MCUCommandResponse & output, u8 block_id, bool is_last_packet, std::span<const u8> data);
 
     std::vector<u8> SerializeWritePackage(const Joycon_NFCWritePackage & package) const;
 

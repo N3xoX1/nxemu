@@ -80,7 +80,7 @@ CameraStatus TransformToCamera(const CallbackStatus & callback);
  * @param callback Supported callbacks: Nfc.
  * @return A valid data tag vector.
  */
-NfcStatus TransformToNfc(const CallbackStatus & callback);
+InputNfcStatus TransformToNfc(const CallbackStatus & callback);
 
 /**
  * Converts raw input data into a valid color status.
@@ -88,7 +88,7 @@ NfcStatus TransformToNfc(const CallbackStatus & callback);
  * @param callback Supported callbacks: Color.
  * @return A valid Color object.
  */
-BodyColorStatus TransformToColor(const CallbackStatus & callback);
+InputBodyColor TransformToColor(const CallbackStatus & callback);
 
 /**
  * Converts raw analog data into a valid analog value

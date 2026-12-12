@@ -319,9 +319,9 @@ CameraStatus TransformToCamera(const CallbackStatus & callback)
     return camera;
 }
 
-NfcStatus TransformToNfc(const CallbackStatus & callback)
+InputNfcStatus TransformToNfc(const CallbackStatus & callback)
 {
-    NfcStatus nfc{};
+    InputNfcStatus nfc{.state = InputNfcState::Unknown};
     switch (callback.type)
     {
     case InputType::Nfc:
@@ -334,7 +334,7 @@ NfcStatus TransformToNfc(const CallbackStatus & callback)
     return nfc;
 }
 
-BodyColorStatus TransformToColor(const CallbackStatus & callback)
+InputBodyColor TransformToColor(const CallbackStatus & callback)
 {
     switch (callback.type)
     {
