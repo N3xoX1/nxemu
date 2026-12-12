@@ -5,9 +5,6 @@
 
 #include "input.h"
 
-namespace InputCommon
-{
-
 /**
  * An analog device factory that takes direction button devices and combines them into a analog
  * device.
@@ -27,5 +24,3 @@ public:
      */
     std::unique_ptr<Common::Input::InputDevice> Create(const Common::ParamPackage & params) override;
 };
-
-} // namespace InputCommon

@@ -14,9 +14,6 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/threadsafe_queue.h"
 
-namespace InputCommon
-{
-
 class SDLJoystick;
 
 using ButtonBindings = std::array<std::pair<NativeButtonValues, SDL_GamepadButton>, 20>;
@@ -105,4 +102,3 @@ private:
 
     std::thread vibration_thread;
 };
-} // namespace InputCommon

@@ -12,9 +12,6 @@
 #include "yuzu_common/polyfill_thread.h"
 #include "yuzu_common/thread.h"
 
-namespace InputCommon
-{
-
 Joycons::Joycons(const std::string & input_engine_) :
     InputEngine(input_engine_)
 {
@@ -948,5 +945,3 @@ Common::Input::NfcState Joycons::TranslateDriverResult(Common::Input::DriverResu
         return Common::Input::NfcState::Unknown;
     }
 }
-
-} // namespace InputCommon

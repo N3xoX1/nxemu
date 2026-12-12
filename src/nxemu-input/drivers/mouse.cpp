@@ -9,8 +9,6 @@
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/thread.h"
 
-namespace InputCommon
-{
 constexpr int update_time = 10;
 constexpr float default_panning_sensitivity = 0.0010f;
 constexpr float default_stick_sensitivity = 0.0006f;
@@ -47,7 +45,7 @@ constexpr PadIdentifier touch_identifier = {
     .pad = 0,
 };
 
-Mouse::Mouse(std::string input_engine_) :
+MouseDriver::MouseDriver(std::string input_engine_) :
     InputEngine(std::move(input_engine_))
 {
     PreSetController(identifier);
@@ -75,7 +73,7 @@ Mouse::Mouse(std::string input_engine_) :
     update_thread = std::jthread([this](std::stop_token stop_token) { UpdateThread(stop_token); });
 }
 
-void Mouse::UpdateThread(std::stop_token stop_token)
+void MouseDriver::UpdateThread(std::stop_token stop_token)
 {
     Common::SetCurrentThreadName("Mouse");
 
@@ -88,7 +86,7 @@ void Mouse::UpdateThread(std::stop_token stop_token)
     }
 }
 
-void Mouse::UpdateStickInput()
+void MouseDriver::UpdateStickInput()
 {
     if (!IsMousePanningEnabled())
     {
@@ -117,7 +115,7 @@ void Mouse::UpdateStickInput()
     last_mouse_change *= clamped_decay;
 }
 
-void Mouse::UpdateMotionInput()
+void MouseDriver::UpdateMotionInput()
 {
     const float sensitivity = IsMousePanningEnabled() ? default_motion_panning_sensitivity : default_motion_sensitivity;
 
@@ -151,7 +149,7 @@ void Mouse::UpdateMotionInput()
     SetMotion(motion_identifier, 0, motion_data);
 }
 
-void Mouse::Move(int x, int y, int center_x, int center_y)
+void MouseDriver::Move(int x, int y, int center_x, int center_y)
 {
     if (IsMousePanningEnabled())
     {
@@ -191,19 +189,19 @@ void Mouse::Move(int x, int y, int center_x, int center_y)
     }
 }
 
-void Mouse::MouseMove(f32 touch_x, f32 touch_y)
+void MouseDriver::MouseMove(f32 touch_x, f32 touch_y)
 {
     SetAxis(real_mouse_identifier, mouse_axis_x, touch_x);
     SetAxis(real_mouse_identifier, mouse_axis_y, touch_y);
 }
 
-void Mouse::TouchMove(f32 touch_x, f32 touch_y)
+void MouseDriver::TouchMove(f32 touch_x, f32 touch_y)
 {
     SetAxis(touch_identifier, mouse_axis_x, touch_x);
     SetAxis(touch_identifier, mouse_axis_y, touch_y);
 }
 
-void Mouse::PressButton(int x, int y, MouseButton button)
+void MouseDriver::PressButton(int x, int y, HostMouseButton button)
 {
     SetButton(identifier, static_cast<int>(button), true);
 
@@ -213,19 +211,19 @@ void Mouse::PressButton(int x, int y, MouseButton button)
     button_pressed = true;
 }
 
-void Mouse::PressMouseButton(MouseButton button)
+void MouseDriver::PressMouseButton(HostMouseButton button)
 {
     SetButton(real_mouse_identifier, static_cast<int>(button), true);
 }
 
-void Mouse::PressTouchButton(f32 touch_x, f32 touch_y, MouseButton button)
+void MouseDriver::PressTouchButton(f32 touch_x, f32 touch_y, HostMouseButton button)
 {
     SetAxis(touch_identifier, mouse_axis_x, touch_x);
     SetAxis(touch_identifier, mouse_axis_y, touch_y);
     SetButton(touch_identifier, static_cast<int>(button), true);
 }
 
-void Mouse::ReleaseButton(MouseButton button)
+void MouseDriver::ReleaseButton(HostMouseButton button)
 {
     SetButton(identifier, static_cast<int>(button), false);
     SetButton(real_mouse_identifier, static_cast<int>(button), false);
@@ -243,7 +241,7 @@ void Mouse::ReleaseButton(MouseButton button)
     button_pressed = false;
 }
 
-void Mouse::MouseWheelChange(int x, int y)
+void MouseDriver::MouseWheelChange(int x, int y)
 {
     wheel_position.x += x;
     wheel_position.y += y;
@@ -252,19 +250,19 @@ void Mouse::MouseWheelChange(int x, int y)
     SetAxis(identifier, wheel_axis_y, static_cast<f32>(wheel_position.y));
 }
 
-void Mouse::ReleaseAllButtons()
+void MouseDriver::ReleaseAllButtons()
 {
     ResetButtonState();
     button_pressed = false;
 }
 
-bool Mouse::IsMousePanningEnabled()
+bool MouseDriver::IsMousePanningEnabled()
 {
     // Disable mouse panning when a real mouse is connected
     return inputSettings.mouse_panning && !inputSettings.mouse_enabled;
 }
 
-std::vector<Common::ParamPackage> Mouse::GetInputDevices() const
+std::vector<Common::ParamPackage> MouseDriver::GetInputDevices() const
 {
     std::vector<Common::ParamPackage> devices;
     devices.emplace_back(Common::ParamPackage{
@@ -274,7 +272,7 @@ std::vector<Common::ParamPackage> Mouse::GetInputDevices() const
     return devices;
 }
 
-AnalogMapping Mouse::GetAnalogMappingForDevice([[maybe_unused]] const IParamPackage & params)
+AnalogMapping MouseDriver::GetAnalogMappingForDevice([[maybe_unused]] const IParamPackage & params)
 {
     // Only overwrite different buttons from default
     AnalogMapping mapping = {};
@@ -289,32 +287,32 @@ AnalogMapping Mouse::GetAnalogMappingForDevice([[maybe_unused]] const IParamPack
     return mapping;
 }
 
-ButtonNames Mouse::GetUIButtonName(const IParamPackage & params) const
+ButtonNames MouseDriver::GetUIButtonName(const IParamPackage & params) const
 {
-    const auto button = static_cast<MouseButton>(params.GetInt("button", 0));
+    const auto button = static_cast<HostMouseButton>(params.GetInt("button", 0));
     switch (button)
     {
-    case MouseButton::Left:
+    case HostMouseButton::Left:
         return ButtonNames::ButtonLeft;
-    case MouseButton::Right:
+    case HostMouseButton::Right:
         return ButtonNames::ButtonRight;
-    case MouseButton::Wheel:
+    case HostMouseButton::Wheel:
         return ButtonNames::ButtonMouseWheel;
-    case MouseButton::Backward:
+    case HostMouseButton::Backward:
         return ButtonNames::ButtonBackward;
-    case MouseButton::Forward:
+    case HostMouseButton::Forward:
         return ButtonNames::ButtonForward;
-    case MouseButton::Task:
+    case HostMouseButton::Task:
         return ButtonNames::ButtonTask;
-    case MouseButton::Extra:
+    case HostMouseButton::Extra:
         return ButtonNames::ButtonExtra;
-    case MouseButton::Undefined:
+    case HostMouseButton::Undefined:
     default:
         return ButtonNames::Undefined;
     }
 }
 
-ButtonNames Mouse::GetUIName(const IParamPackage & params) const
+ButtonNames MouseDriver::GetUIName(const IParamPackage & params) const
 {
     if (params.Has("button"))
     {
@@ -335,5 +333,3 @@ ButtonNames Mouse::GetUIName(const IParamPackage & params) const
 
     return ButtonNames::Invalid;
 }
-
-} // namespace InputCommon

@@ -19,10 +19,7 @@ enum class Joycon_ControllerType : u8;
 enum class Joycon_IrsResolution;
 class JoyconDriver;
 
-namespace InputCommon
-{
-
-class Joycons final : public InputCommon::InputEngine
+class Joycons final : public InputEngine
 {
 public:
     explicit Joycons(const std::string & input_engine_);
@@ -108,5 +105,3 @@ private:
     std::array<std::shared_ptr<JoyconDriver>, MaxSupportedControllers> right_joycons{};
     std::array<std::shared_ptr<JoyconDriver>, MaxSupportedControllers> pro_controller{};
 };
-
-} // namespace InputCommon

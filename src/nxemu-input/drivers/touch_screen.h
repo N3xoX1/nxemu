@@ -7,17 +7,14 @@
 
 #include "input_engine.h"
 
-namespace InputCommon
-{
-
 /**
  * A touch device factory representing a touch screen. It receives touch events and forward them
  * to all touch devices it created.
  */
-class TouchScreen final : public InputEngine
+class TouchScreenDriver final : public InputEngine
 {
 public:
-    explicit TouchScreen(std::string input_engine_);
+    explicit TouchScreenDriver(std::string input_engine_);
 
     /**
      * Signals that touch has moved and marks this touch point as active
@@ -66,5 +63,3 @@ private:
 
     std::array<TouchStatus, MAX_FINGER_COUNT> fingers{};
 };
-
-} // namespace InputCommon

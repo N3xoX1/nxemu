@@ -7,8 +7,6 @@
 #include "yuzu_common/threadsafe_queue.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputCommon
-{
 class InputEngine;
 struct MappingData;
 
@@ -83,5 +81,3 @@ private:
     int first_axis = -1;
     int second_axis = -1;
 };
-
-} // namespace InputCommon

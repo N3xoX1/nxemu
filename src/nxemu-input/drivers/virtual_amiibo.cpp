@@ -11,8 +11,6 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/settings.h"
 
-namespace InputCommon
-{
 constexpr PadIdentifier identifier = {
     .guid = Common::UUID{},
     .port = 0,
@@ -284,5 +282,3 @@ std::string VirtualAmiibo::GetLastFilePath() const
 {
     return file_path;
 }
-
-} // namespace InputCommon

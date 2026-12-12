@@ -72,9 +72,6 @@ struct hash<PadIdentifier>
 
 } // namespace std
 
-namespace InputCommon
-{
-
 using AnalogMapping = std::unordered_map<NativeAnalogValues, Common::ParamPackage>;
 using ButtonMapping = std::unordered_map<NativeButtonValues, Common::ParamPackage>;
 using MotionMapping = std::unordered_map<NativeMotionValues, Common::ParamPackage>;
@@ -302,5 +299,3 @@ private:
     std::unordered_map<int, InputIdentifier> callback_list;
     MappingCallback mapping_callback;
 };
-
-} // namespace InputCommon

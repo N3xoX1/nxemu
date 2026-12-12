@@ -7,9 +7,6 @@
 #include <chrono>
 #include <cmath>
 
-namespace InputCommon
-{
-
 class Stick final : public Common::Input::InputDevice
 {
 public:
@@ -371,5 +368,3 @@ std::unique_ptr<Common::Input::InputDevice> StickFromButton::Create(const Common
     auto modifier_angle = params.Get("modifier_angle", 5.5f);
     return std::make_unique<Stick>(std::move(up), std::move(down), std::move(left), std::move(right), std::move(modifier), std::move(updater), modifier_scale, modifier_angle);
 }
-
-} // namespace InputCommon

@@ -7,9 +7,6 @@
 #include "input_engine.h"
 #include "input_poller.h"
 
-namespace InputCommon
-{
-
 class DummyInput final : public Common::Input::InputDevice
 {
 public:
@@ -1319,5 +1316,3 @@ std::unique_ptr<Common::Input::OutputDevice> OutputFactory::Create(const Common:
     input_engine->PreSetController(identifier);
     return std::make_unique<OutputFromIdentifier>(identifier, input_engine.get());
 }
-
-} // namespace InputCommon

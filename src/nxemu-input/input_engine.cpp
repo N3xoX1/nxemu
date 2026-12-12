@@ -4,9 +4,6 @@
 #include "input_engine.h"
 #include "yuzu_common/logging/log.h"
 
-namespace InputCommon
-{
-
 void InputEngine::PreSetController(const PadIdentifier & identifier)
 {
     std::scoped_lock lock{mutex};
@@ -565,5 +562,3 @@ void InputEngine::DeleteCallback(int key)
     }
     callback_list.erase(iterator);
 }
-
-} // namespace InputCommon

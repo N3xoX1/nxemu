@@ -11,9 +11,6 @@
 #include "yuzu_common/thread.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputCommon
-{
-
 class LibUSBContext
 {
 public:
@@ -608,5 +605,3 @@ ButtonNames GCAdapter::GetUIName(const IParamPackage & params) const
 
     return ButtonNames::Invalid;
 }
-
-} // namespace InputCommon

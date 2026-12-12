@@ -6,8 +6,6 @@
 #include "input.h"
 #include <memory>
 
-namespace InputCommon
-{
 class InputEngine;
 
 class OutputFactory final : public Common::Input::Factory<Common::Input::OutputDevice>
@@ -234,4 +232,3 @@ private:
 
     std::shared_ptr<InputEngine> input_engine;
 };
-} // namespace InputCommon

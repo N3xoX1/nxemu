@@ -15,9 +15,6 @@ struct libusb_context;
 struct libusb_device;
 struct libusb_device_handle;
 
-namespace InputCommon
-{
-
 class LibUSBContext;
 class LibUSBDeviceHandle;
 
@@ -136,4 +133,3 @@ private:
     bool rumble_enabled{true};
     bool vibration_changed{true};
 };
-} // namespace InputCommon

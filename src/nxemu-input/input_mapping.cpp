@@ -5,9 +5,6 @@
 #include "input_engine.h"
 #include "input_settings.h"
 
-namespace InputCommon
-{
-
 MappingFactory::MappingFactory() = default;
 
 void MappingFactory::BeginMapping(PollingInputType type)
@@ -239,5 +236,3 @@ bool MappingFactory::IsDriverValid(const MappingData & data) const
     }
     return true;
 }
-
-} // namespace InputCommon

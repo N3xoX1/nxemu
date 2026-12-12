@@ -9,10 +9,7 @@
 #include "yuzu_common/polyfill_thread.h"
 #include "yuzu_common/vector_math.h"
 
-namespace InputCommon
-{
-
-enum class MouseButton
+enum class HostMouseButton
 {
     Left,
     Right,
@@ -28,10 +25,10 @@ enum class MouseButton
  * A button device factory representing a keyboard. It receives keyboard events and forward them
  * to all button devices it created.
  */
-class Mouse final : public InputEngine
+class MouseDriver final : public InputEngine
 {
 public:
-    explicit Mouse(std::string input_engine_);
+    explicit MouseDriver(std::string input_engine_);
 
     /**
      * Signals that mouse has moved.
@@ -62,13 +59,13 @@ public:
      * @param y the y-coordinate of the cursor
      * @param button the id of the button to press
      */
-    void PressButton(int x, int y, MouseButton button);
+    void PressButton(int x, int y, HostMouseButton button);
 
     /**
      * Sets the status of a mouse button to pressed
      * @param button the id of the button to press
      */
-    void PressMouseButton(MouseButton button);
+    void PressMouseButton(HostMouseButton button);
 
     /**
      * Sets the status of touch finger to pressed
@@ -76,13 +73,13 @@ public:
      * @param y the absolute position on the touchscreen of the cursor
      * @param button the id of the button to press
      */
-    void PressTouchButton(f32 touch_x, f32 touch_y, MouseButton button);
+    void PressTouchButton(f32 touch_x, f32 touch_y, HostMouseButton button);
 
     /**
      * Sets the status of all buttons bound with the key to released
      * @param key_code the code of the key to release
      */
-    void ReleaseButton(MouseButton button);
+    void ReleaseButton(HostMouseButton button);
 
     /**
      * Sets the status of the mouse wheel
@@ -114,5 +111,3 @@ private:
     bool button_pressed;
     std::jthread update_thread;
 };
-
-} // namespace InputCommon

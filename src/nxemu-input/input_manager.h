@@ -9,16 +9,12 @@
 #include <nxemu-module-spec/input.h>
 #include <vector>
 
-namespace InputCommon
-{
-class Android;
+class AndroidDriver;
 class InputEngine;
-class Keyboard;
+class InputUpdateEngine;
+class KeyboardDriver;
 class SDLDriver;
 class VirtualGamepad;
-} // namespace InputCommon
-
-class InputUpdateEngine;
 
 class InputManager :
     public IInput,
@@ -80,7 +76,7 @@ private:
 
     struct InputEngineEntry
     {
-        std::shared_ptr<InputCommon::InputEngine> engine;
+        std::shared_ptr<InputEngine> engine;
         InputEngineRole role;
     };
 
@@ -88,21 +84,21 @@ private:
     void UnregisterEngines();
     template <typename Engine>
     Engine * RegisterEngine(const char * name, InputEngineRole role);
-    InputCommon::InputEngine * FindMappableEngine(const IParamPackage & params) const;
+    InputEngine * FindMappableEngine(const IParamPackage & params) const;
     void UnloadInputDevices();
 
     bool m_inputInitialized;
     std::vector<InputEngineEntry> m_engines;
     InputUpdateEngine * m_updateEngine = nullptr;
-    InputCommon::Keyboard * m_keyboard = nullptr;
-    InputCommon::VirtualGamepad * m_virtualGamepad = nullptr;
+    KeyboardDriver * m_keyboard = nullptr;
+    VirtualGamepad * m_virtualGamepad = nullptr;
 #ifdef HAVE_SDL
-    InputCommon::SDLDriver * m_sdl = nullptr;
+    SDLDriver * m_sdl = nullptr;
 #endif
 #ifdef ANDROID
-    InputCommon::Android * m_android = nullptr;
+    AndroidDriver * m_android = nullptr;
 #endif
-    mutable InputCommon::MappingFactory m_mappingFactory; // GetNextInput is const in the spec but takes from the queue
+    mutable MappingFactory m_mappingFactory; // GetNextInput is const in the spec but takes from the queue
     std::array<std::unique_ptr<InputController>, INPUT_MAX_PLAYERS> m_controllers;
     InputConsole m_console;
     InputDevices m_devices;

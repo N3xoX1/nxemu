@@ -11,9 +11,6 @@
 #include "yuzu_common/thread.h"
 #include "yuzu_common/vector_math.h"
 
-namespace InputCommon
-{
-
 namespace
 {
 Common::UUID GetGUID(SDL_Joystick * joystick)
@@ -1278,5 +1275,3 @@ u8 SDLDriver::GetHatButtonId(const std::string & direction_name) const
     }
     return direction;
 }
-
-} // namespace InputCommon

@@ -16,9 +16,6 @@ namespace Common::FS
 class IOFile;
 }
 
-namespace InputCommon
-{
-
 class VirtualAmiibo final : public InputEngine
 {
 public:
@@ -74,4 +71,3 @@ private:
     Common::Input::NfcStatus status;
     Common::Input::PollingMode polling_mode{Common::Input::PollingMode::Passive};
 };
-} // namespace InputCommon

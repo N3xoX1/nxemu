@@ -12,18 +12,15 @@
 #include <jni.h>
 #endif
 
-namespace InputCommon
-{
-
 /**
  * A virtual controller that is always assigned to the game input
  */
-class Android final : public InputEngine
+class AndroidDriver final : public InputEngine
 {
 public:
-    explicit Android(std::string input_engine_);
+    explicit AndroidDriver(std::string input_engine_);
 
-    ~Android() override;
+    ~AndroidDriver() override;
 
 #ifdef ANDROID
     /**
@@ -158,5 +155,3 @@ private:
     Common::SPSCQueue<VibrationRequest, true> vibration_queue;
     std::jthread vibration_thread;
 };
-
-} // namespace InputCommon
