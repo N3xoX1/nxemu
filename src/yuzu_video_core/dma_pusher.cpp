@@ -52,6 +52,9 @@ void DmaPusher::DispatchCalls()
 {
     dma_pushbuffer_subindex = 0;
 
+    // CPU writes to GPU-cached pages wait for a harvest: the list must see the ones made before it was submitted
+    PostBack([this]() { gpu.InvalidateGPUCache(); }, {BackWrites::Kind::Nothing});
+
     ResumeUniformPrefetch();
 
     dma_state.is_last_call = true;
