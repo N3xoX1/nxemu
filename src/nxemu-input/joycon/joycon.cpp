@@ -39,8 +39,8 @@ Joycons::~Joycons()
 
 void Joycons::Reset()
 {
-    scan_thread = {};
-    for (const std::shared_ptr<JoyconDriver> & device : left_joycons)
+    m_scanThread = {};
+    for (const std::shared_ptr<JoyconDriver> & device : m_leftJoycons)
     {
         if (!device)
         {
@@ -48,7 +48,7 @@ void Joycons::Reset()
         }
         device->Stop();
     }
-    for (const std::shared_ptr<JoyconDriver> & device : right_joycons)
+    for (const std::shared_ptr<JoyconDriver> & device : m_rightJoycons)
     {
         if (!device)
         {
@@ -56,7 +56,7 @@ void Joycons::Reset()
         }
         device->Stop();
     }
-    for (const std::shared_ptr<JoyconDriver> & device : pro_controller)
+    for (const std::shared_ptr<JoyconDriver> & device : m_proController)
     {
         if (!device)
         {
@@ -71,25 +71,25 @@ void Joycons::Setup()
 {
     u32 port = 0;
     PreSetController(GetIdentifier(0, Joycon_ControllerType::None));
-    for (std::shared_ptr<JoyconDriver> & device : left_joycons)
+    for (std::shared_ptr<JoyconDriver> & device : m_leftJoycons)
     {
         PreSetController(GetIdentifier(port, Joycon_ControllerType::Left));
         device = std::make_shared<JoyconDriver>(port++);
     }
     port = 0;
-    for (std::shared_ptr<JoyconDriver> & device : right_joycons)
+    for (std::shared_ptr<JoyconDriver> & device : m_rightJoycons)
     {
         PreSetController(GetIdentifier(port, Joycon_ControllerType::Right));
         device = std::make_shared<JoyconDriver>(port++);
     }
     port = 0;
-    for (std::shared_ptr<JoyconDriver> & device : pro_controller)
+    for (std::shared_ptr<JoyconDriver> & device : m_proController)
     {
         PreSetController(GetIdentifier(port, Joycon_ControllerType::Pro));
         device = std::make_shared<JoyconDriver>(port++);
     }
 
-    scan_thread = std::jthread([this](std::stop_token stop_token) { ScanThread(stop_token); });
+    m_scanThread = std::jthread([this](std::stop_token stop_token) { ScanThread(stop_token); });
 }
 
 void Joycons::ScanThread(std::stop_token stop_token)
@@ -157,7 +157,7 @@ bool Joycons::IsDeviceNew(SDL_hid_device_info * device_info) const
         {
             return false;
         }
-        for (const std::shared_ptr<JoyconDriver> & device : left_joycons)
+        for (const std::shared_ptr<JoyconDriver> & device : m_leftJoycons)
         {
             if (is_handle_identical(device))
             {
@@ -170,7 +170,7 @@ bool Joycons::IsDeviceNew(SDL_hid_device_info * device_info) const
         {
             return false;
         }
-        for (const std::shared_ptr<JoyconDriver> & device : right_joycons)
+        for (const std::shared_ptr<JoyconDriver> & device : m_rightJoycons)
         {
             if (is_handle_identical(device))
             {
@@ -183,7 +183,7 @@ bool Joycons::IsDeviceNew(SDL_hid_device_info * device_info) const
         {
             return false;
         }
-        for (const std::shared_ptr<JoyconDriver> & device : pro_controller)
+        for (const std::shared_ptr<JoyconDriver> & device : m_proController)
         {
             if (is_handle_identical(device))
             {
@@ -253,26 +253,26 @@ std::shared_ptr<JoyconDriver> Joycons::GetNextFreeHandle(Joycon_ControllerType t
 {
     if (type == Joycon_ControllerType::Left)
     {
-        const JoyconHandles::const_iterator unconnected_device = std::ranges::find_if(left_joycons, [](const std::shared_ptr<JoyconDriver> & device) { return !device->IsConnected(); });
-        if (unconnected_device != left_joycons.end())
+        const JoyconHandles::const_iterator unconnected_device = std::ranges::find_if(m_leftJoycons, [](const std::shared_ptr<JoyconDriver> & device) { return !device->IsConnected(); });
+        if (unconnected_device != m_leftJoycons.end())
         {
             return *unconnected_device;
         }
     }
     if (type == Joycon_ControllerType::Right)
     {
-        const JoyconHandles::const_iterator unconnected_device = std::ranges::find_if(right_joycons, [](const std::shared_ptr<JoyconDriver> & device) { return !device->IsConnected(); });
+        const JoyconHandles::const_iterator unconnected_device = std::ranges::find_if(m_rightJoycons, [](const std::shared_ptr<JoyconDriver> & device) { return !device->IsConnected(); });
 
-        if (unconnected_device != right_joycons.end())
+        if (unconnected_device != m_rightJoycons.end())
         {
             return *unconnected_device;
         }
     }
     if (type == Joycon_ControllerType::Pro)
     {
-        const JoyconHandles::const_iterator unconnected_device = std::ranges::find_if(pro_controller, [](const std::shared_ptr<JoyconDriver> & device) { return !device->IsConnected(); });
+        const JoyconHandles::const_iterator unconnected_device = std::ranges::find_if(m_proController, [](const std::shared_ptr<JoyconDriver> & device) { return !device->IsConnected(); });
 
-        if (unconnected_device != pro_controller.end())
+        if (unconnected_device != m_proController.end())
         {
             return *unconnected_device;
         }
@@ -605,9 +605,9 @@ std::shared_ptr<JoyconDriver> Joycons::GetHandle(PadIdentifier identifier) const
 
     if (type == Joycon_ControllerType::Left)
     {
-        const JoyconHandles::const_iterator matching_device = std::ranges::find_if(left_joycons, is_handle_active);
+        const JoyconHandles::const_iterator matching_device = std::ranges::find_if(m_leftJoycons, is_handle_active);
 
-        if (matching_device != left_joycons.end())
+        if (matching_device != m_leftJoycons.end())
         {
             return *matching_device;
         }
@@ -615,9 +615,9 @@ std::shared_ptr<JoyconDriver> Joycons::GetHandle(PadIdentifier identifier) const
 
     if (type == Joycon_ControllerType::Right)
     {
-        const JoyconHandles::const_iterator matching_device = std::ranges::find_if(right_joycons, is_handle_active);
+        const JoyconHandles::const_iterator matching_device = std::ranges::find_if(m_rightJoycons, is_handle_active);
 
-        if (matching_device != right_joycons.end())
+        if (matching_device != m_rightJoycons.end())
         {
             return *matching_device;
         }
@@ -625,9 +625,9 @@ std::shared_ptr<JoyconDriver> Joycons::GetHandle(PadIdentifier identifier) const
 
     if (type == Joycon_ControllerType::Pro)
     {
-        const JoyconHandles::const_iterator matching_device = std::ranges::find_if(pro_controller, is_handle_active);
+        const JoyconHandles::const_iterator matching_device = std::ranges::find_if(m_proController, is_handle_active);
 
-        if (matching_device != pro_controller.end())
+        if (matching_device != m_proController.end())
         {
             return *matching_device;
         }
@@ -677,15 +677,15 @@ std::vector<Common::ParamPackage> Joycons::GetInputDevices() const
         devices.emplace_back(param);
     };
 
-    for (const std::shared_ptr<JoyconDriver> & controller : left_joycons)
+    for (const std::shared_ptr<JoyconDriver> & controller : m_leftJoycons)
     {
         add_entry(controller);
     }
-    for (const std::shared_ptr<JoyconDriver> & controller : right_joycons)
+    for (const std::shared_ptr<JoyconDriver> & controller : m_rightJoycons)
     {
         add_entry(controller);
     }
-    for (const std::shared_ptr<JoyconDriver> & controller : pro_controller)
+    for (const std::shared_ptr<JoyconDriver> & controller : m_proController)
     {
         add_entry(controller);
     }
@@ -693,16 +693,16 @@ std::vector<Common::ParamPackage> Joycons::GetInputDevices() const
     // List dual joycon pairs
     for (std::size_t i = 0; i < MaxSupportedControllers; i++)
     {
-        if (!left_joycons[i] || !right_joycons[i])
+        if (!m_leftJoycons[i] || !m_rightJoycons[i])
         {
             continue;
         }
-        if (!left_joycons[i]->IsConnected() || !right_joycons[i]->IsConnected())
+        if (!m_leftJoycons[i]->IsConnected() || !m_rightJoycons[i]->IsConnected())
         {
             continue;
         }
-        Common::ParamPackage main_param = GetParamPackage(i, left_joycons[i]->GetHandleDeviceType());
-        const Common::ParamPackage second_param = GetParamPackage(i, right_joycons[i]->GetHandleDeviceType());
+        Common::ParamPackage main_param = GetParamPackage(i, m_leftJoycons[i]->GetHandleDeviceType());
+        const Common::ParamPackage second_param = GetParamPackage(i, m_rightJoycons[i]->GetHandleDeviceType());
         const Joycon_ControllerType type = Joycon_ControllerType::Dual;
         std::string name = fmt::format("{} {}", JoyconName(type), i + 1);
 

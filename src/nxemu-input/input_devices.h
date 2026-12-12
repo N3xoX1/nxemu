@@ -36,14 +36,14 @@ struct DeviceStatus
 {
     // Data from the host input devices
     KeyboardValues keyboard_values{};
-    KeyboardModifierValues keyboard_moddifier_values{};
+    KeyboardModifierValues keyboard_modifier_values{};
     MouseButtonValues mouse_button_values{};
     MouseWheelValues mouse_wheel_values{};
     MouseStickValue mouse_stick_value{};
 
     // Data for the operating system
     SwitchHid_KeyboardKey keyboard_state{};
-    SwitchHid_KeyboardModifier keyboard_moddifier_state{};
+    SwitchHid_KeyboardModifier keyboard_modifier_state{};
     SwitchHid_MouseButton mouse_button_state{};
     MousePosition mouse_position_state{};
     SwitchHid_AnalogStickState mouse_wheel_state{};
@@ -81,14 +81,14 @@ private:
     void SetMouseWheel(const CallbackStatus & callback, std::size_t index);
     void SetMousePosition(const CallbackStatus & callback);
 
-    KeyboardDevices keyboard_devices;
-    KeyboardModifierDevices keyboard_modifier_devices;
-    MouseButtonDevices mouse_button_devices;
-    MouseWheelDevices mouse_wheel_devices;
-    MouseStickDevice mouse_stick_device;
+    KeyboardDevices m_keyboardDevices;
+    KeyboardModifierDevices m_keyboardModifierDevices;
+    MouseButtonDevices m_mouseButtonDevices;
+    MouseWheelDevices m_mouseWheelDevices;
+    MouseStickDevice m_mouseStickDevice;
 
-    mutable std::mutex mutex;
+    mutable std::mutex m_mutex;
 
     // Stores the current status of all external device input
-    DeviceStatus device_status;
+    DeviceStatus m_deviceStatus;
 };

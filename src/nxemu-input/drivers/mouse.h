@@ -103,11 +103,11 @@ private:
 
     ButtonNames GetUIButtonName(const IParamPackage & params) const;
 
-    Common::Vec2<int> mouse_origin;
-    Common::Vec2<int> last_mouse_position;
-    Common::Vec2<float> last_mouse_change;
-    Common::Vec3<float> last_motion_change;
-    Common::Vec2<int> wheel_position;
-    bool button_pressed;
-    std::jthread update_thread;
+    Common::Vec2<int> m_mouseOrigin;
+    Common::Vec2<int> m_lastMousePosition;
+    Common::Vec2<float> m_lastMouseChange;
+    Common::Vec3<float> m_lastMotionChange;
+    Common::Vec2<int> m_wheelPosition;
+    bool m_buttonPressed;
+    std::jthread m_updateThread;
 };

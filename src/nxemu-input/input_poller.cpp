@@ -17,36 +17,36 @@ class InputFromButton final : public InputDevice
 {
 public:
     explicit InputFromButton(PadIdentifier identifier_, int button_, bool turbo_, bool toggle_, bool inverted_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        button(button_),
-        turbo(turbo_),
-        toggle(toggle_),
-        inverted(inverted_),
-        input_engine(input_engine_)
+        m_identifier(identifier_),
+        m_button(button_),
+        m_turbo(turbo_),
+        m_toggle(toggle_),
+        m_inverted(inverted_),
+        m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
         const InputIdentifier input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Button,
-            .index = button,
+            .index = m_button,
             .callback = engine_callback,
         };
-        last_button_value = false;
-        callback_key = input_engine->SetCallback(input_identifier);
+        m_lastButtonValue = false;
+        m_callbackKey = m_inputEngine->SetCallback(input_identifier);
     }
 
     ~InputFromButton() override
     {
-        input_engine->DeleteCallback(callback_key);
+        m_inputEngine->DeleteCallback(m_callbackKey);
     }
 
     ButtonStatus GetStatus() const
     {
         return {
-            .value = input_engine->GetButton(identifier, button),
-            .inverted = inverted,
-            .toggle = toggle,
-            .turbo = turbo,
+            .value = m_inputEngine->GetButton(m_identifier, m_button),
+            .inverted = m_inverted,
+            .toggle = m_toggle,
+            .turbo = m_turbo,
         };
     }
 
@@ -57,7 +57,7 @@ public:
             .button_status = GetStatus(),
         };
 
-        last_button_value = status.button_status.value;
+        m_lastButtonValue = status.button_status.value;
         TriggerOnChange(status);
     }
 
@@ -68,59 +68,59 @@ public:
             .button_status = GetStatus(),
         };
 
-        if (status.button_status.value != last_button_value)
+        if (status.button_status.value != m_lastButtonValue)
         {
-            last_button_value = status.button_status.value;
+            m_lastButtonValue = status.button_status.value;
             TriggerOnChange(status);
         }
     }
 
 private:
-    const PadIdentifier identifier;
-    const int button;
-    const bool turbo;
-    const bool toggle;
-    const bool inverted;
-    int callback_key;
-    bool last_button_value;
-    InputEngine * input_engine;
+    const PadIdentifier m_identifier;
+    const int m_button;
+    const bool m_turbo;
+    const bool m_toggle;
+    const bool m_inverted;
+    int m_callbackKey;
+    bool m_lastButtonValue;
+    InputEngine * m_inputEngine;
 };
 
 class InputFromHatButton final : public InputDevice
 {
 public:
     explicit InputFromHatButton(PadIdentifier identifier_, int button_, u8 direction_, bool turbo_, bool toggle_, bool inverted_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        button(button_),
-        direction(direction_),
-        turbo(turbo_),
-        toggle(toggle_),
-        inverted(inverted_),
-        input_engine(input_engine_)
+        m_identifier(identifier_),
+        m_button(button_),
+        m_direction(direction_),
+        m_turbo(turbo_),
+        m_toggle(toggle_),
+        m_inverted(inverted_),
+        m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
         const InputIdentifier input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::HatButton,
-            .index = button,
+            .index = m_button,
             .callback = engine_callback,
         };
-        last_button_value = false;
-        callback_key = input_engine->SetCallback(input_identifier);
+        m_lastButtonValue = false;
+        m_callbackKey = m_inputEngine->SetCallback(input_identifier);
     }
 
     ~InputFromHatButton() override
     {
-        input_engine->DeleteCallback(callback_key);
+        m_inputEngine->DeleteCallback(m_callbackKey);
     }
 
     ButtonStatus GetStatus() const
     {
         return {
-            .value = input_engine->GetHatButton(identifier, button, direction),
-            .inverted = inverted,
-            .toggle = toggle,
-            .turbo = turbo,
+            .value = m_inputEngine->GetHatButton(m_identifier, m_button, m_direction),
+            .inverted = m_inverted,
+            .toggle = m_toggle,
+            .turbo = m_turbo,
         };
     }
 
@@ -131,7 +131,7 @@ public:
             .button_status = GetStatus(),
         };
 
-        last_button_value = status.button_status.value;
+        m_lastButtonValue = status.button_status.value;
         TriggerOnChange(status);
     }
 
@@ -142,76 +142,76 @@ public:
             .button_status = GetStatus(),
         };
 
-        if (status.button_status.value != last_button_value)
+        if (status.button_status.value != m_lastButtonValue)
         {
-            last_button_value = status.button_status.value;
+            m_lastButtonValue = status.button_status.value;
             TriggerOnChange(status);
         }
     }
 
 private:
-    const PadIdentifier identifier;
-    const int button;
-    const u8 direction;
-    const bool turbo;
-    const bool toggle;
-    const bool inverted;
-    int callback_key;
-    bool last_button_value;
-    InputEngine * input_engine;
+    const PadIdentifier m_identifier;
+    const int m_button;
+    const u8 m_direction;
+    const bool m_turbo;
+    const bool m_toggle;
+    const bool m_inverted;
+    int m_callbackKey;
+    bool m_lastButtonValue;
+    InputEngine * m_inputEngine;
 };
 
 class InputFromStick final : public InputDevice
 {
 public:
     explicit InputFromStick(PadIdentifier identifier_, int axis_x_, int axis_y_, AnalogProperties properties_x_, AnalogProperties properties_y_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        axis_x(axis_x_),
-        axis_y(axis_y_),
-        properties_x(properties_x_),
-        properties_y(properties_y_),
-        input_engine(input_engine_),
-        invert_axis_y{input_engine_->GetEngineName() == "sdl"}
+        m_identifier(identifier_),
+        m_axisX(axis_x_),
+        m_axisY(axis_y_),
+        m_propertiesX(properties_x_),
+        m_propertiesY(properties_y_),
+        m_inputEngine(input_engine_),
+        m_invertAxisY{input_engine_->GetEngineName() == "sdl"}
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
         const InputIdentifier x_input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Analog,
-            .index = axis_x,
+            .index = m_axisX,
             .callback = engine_callback,
         };
         const InputIdentifier y_input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Analog,
-            .index = axis_y,
+            .index = m_axisY,
             .callback = engine_callback,
         };
-        last_axis_x_value = 0.0f;
-        last_axis_y_value = 0.0f;
-        callback_key_x = input_engine->SetCallback(x_input_identifier);
-        callback_key_y = input_engine->SetCallback(y_input_identifier);
+        m_lastAxisXValue = 0.0f;
+        m_lastAxisYValue = 0.0f;
+        m_callbackKeyX = m_inputEngine->SetCallback(x_input_identifier);
+        m_callbackKeyY = m_inputEngine->SetCallback(y_input_identifier);
     }
 
     ~InputFromStick() override
     {
-        input_engine->DeleteCallback(callback_key_x);
-        input_engine->DeleteCallback(callback_key_y);
+        m_inputEngine->DeleteCallback(m_callbackKeyX);
+        m_inputEngine->DeleteCallback(m_callbackKeyY);
     }
 
     StickStatus GetStatus() const
     {
         StickStatus status;
         status.x = {
-            .raw_value = input_engine->GetAxis(identifier, axis_x),
-            .properties = properties_x,
+            .raw_value = m_inputEngine->GetAxis(m_identifier, m_axisX),
+            .properties = m_propertiesX,
         };
         status.y = {
-            .raw_value = input_engine->GetAxis(identifier, axis_y),
-            .properties = properties_y,
+            .raw_value = m_inputEngine->GetAxis(m_identifier, m_axisY),
+            .properties = m_propertiesY,
         };
         // This is a workaround to keep compatibility with old yuzu versions. Vertical axis is
         // inverted on SDL compared to Nintendo
-        if (invert_axis_y)
+        if (m_invertAxisY)
         {
             status.y.raw_value = -status.y.raw_value;
         }
@@ -225,8 +225,8 @@ public:
             .stick_status = GetStatus(),
         };
 
-        last_axis_x_value = status.stick_status.x.raw_value;
-        last_axis_y_value = status.stick_status.y.raw_value;
+        m_lastAxisXValue = status.stick_status.x.raw_value;
+        m_lastAxisYValue = status.stick_status.y.raw_value;
         TriggerOnChange(status);
     }
 
@@ -237,92 +237,92 @@ public:
             .stick_status = GetStatus(),
         };
 
-        if (status.stick_status.x.raw_value != last_axis_x_value ||
-            status.stick_status.y.raw_value != last_axis_y_value)
+        if (status.stick_status.x.raw_value != m_lastAxisXValue ||
+            status.stick_status.y.raw_value != m_lastAxisYValue)
         {
-            last_axis_x_value = status.stick_status.x.raw_value;
-            last_axis_y_value = status.stick_status.y.raw_value;
+            m_lastAxisXValue = status.stick_status.x.raw_value;
+            m_lastAxisYValue = status.stick_status.y.raw_value;
             TriggerOnChange(status);
         }
     }
 
 private:
-    const PadIdentifier identifier;
-    const int axis_x;
-    const int axis_y;
-    const AnalogProperties properties_x;
-    const AnalogProperties properties_y;
-    int callback_key_x;
-    int callback_key_y;
-    float last_axis_x_value;
-    float last_axis_y_value;
-    InputEngine * input_engine;
-    const bool invert_axis_y;
+    const PadIdentifier m_identifier;
+    const int m_axisX;
+    const int m_axisY;
+    const AnalogProperties m_propertiesX;
+    const AnalogProperties m_propertiesY;
+    int m_callbackKeyX;
+    int m_callbackKeyY;
+    float m_lastAxisXValue;
+    float m_lastAxisYValue;
+    InputEngine * m_inputEngine;
+    const bool m_invertAxisY;
 };
 
 class InputFromTouch final : public InputDevice
 {
 public:
     explicit InputFromTouch(PadIdentifier identifier_, int button_, bool toggle_, bool inverted_, int axis_x_, int axis_y_, AnalogProperties properties_x_, AnalogProperties properties_y_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        button(button_),
-        toggle(toggle_),
-        inverted(inverted_),
-        axis_x(axis_x_),
-        axis_y(axis_y_),
-        properties_x(properties_x_),
-        properties_y(properties_y_),
-        input_engine(input_engine_)
+        m_identifier(identifier_),
+        m_button(button_),
+        m_toggle(toggle_),
+        m_inverted(inverted_),
+        m_axisX(axis_x_),
+        m_axisY(axis_y_),
+        m_propertiesX(properties_x_),
+        m_propertiesY(properties_y_),
+        m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
         const InputIdentifier button_input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Button,
-            .index = button,
+            .index = m_button,
             .callback = engine_callback,
         };
         const InputIdentifier x_input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Analog,
-            .index = axis_x,
+            .index = m_axisX,
             .callback = engine_callback,
         };
         const InputIdentifier y_input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Analog,
-            .index = axis_y,
+            .index = m_axisY,
             .callback = engine_callback,
         };
-        last_axis_x_value = 0.0f;
-        last_axis_y_value = 0.0f;
-        last_button_value = false;
-        callback_key_button = input_engine->SetCallback(button_input_identifier);
-        callback_key_x = input_engine->SetCallback(x_input_identifier);
-        callback_key_y = input_engine->SetCallback(y_input_identifier);
+        m_lastAxisXValue = 0.0f;
+        m_lastAxisYValue = 0.0f;
+        m_lastButtonValue = false;
+        m_callbackKeyButton = m_inputEngine->SetCallback(button_input_identifier);
+        m_callbackKeyX = m_inputEngine->SetCallback(x_input_identifier);
+        m_callbackKeyY = m_inputEngine->SetCallback(y_input_identifier);
     }
 
     ~InputFromTouch() override
     {
-        input_engine->DeleteCallback(callback_key_button);
-        input_engine->DeleteCallback(callback_key_x);
-        input_engine->DeleteCallback(callback_key_y);
+        m_inputEngine->DeleteCallback(m_callbackKeyButton);
+        m_inputEngine->DeleteCallback(m_callbackKeyX);
+        m_inputEngine->DeleteCallback(m_callbackKeyY);
     }
 
     TouchStatus GetStatus() const
     {
         TouchStatus status{};
         status.pressed = {
-            .value = input_engine->GetButton(identifier, button),
-            .inverted = inverted,
-            .toggle = toggle,
+            .value = m_inputEngine->GetButton(m_identifier, m_button),
+            .inverted = m_inverted,
+            .toggle = m_toggle,
         };
         status.x = {
-            .raw_value = input_engine->GetAxis(identifier, axis_x),
-            .properties = properties_x,
+            .raw_value = m_inputEngine->GetAxis(m_identifier, m_axisX),
+            .properties = m_propertiesX,
         };
         status.y = {
-            .raw_value = input_engine->GetAxis(identifier, axis_y),
-            .properties = properties_y,
+            .raw_value = m_inputEngine->GetAxis(m_identifier, m_axisY),
+            .properties = m_propertiesY,
         };
         return status;
     }
@@ -334,82 +334,82 @@ public:
             .touch_status = GetStatus(),
         };
 
-        if (status.touch_status.x.raw_value != last_axis_x_value ||
-            status.touch_status.y.raw_value != last_axis_y_value ||
-            status.touch_status.pressed.value != last_button_value)
+        if (status.touch_status.x.raw_value != m_lastAxisXValue ||
+            status.touch_status.y.raw_value != m_lastAxisYValue ||
+            status.touch_status.pressed.value != m_lastButtonValue)
         {
-            last_axis_x_value = status.touch_status.x.raw_value;
-            last_axis_y_value = status.touch_status.y.raw_value;
-            last_button_value = status.touch_status.pressed.value;
+            m_lastAxisXValue = status.touch_status.x.raw_value;
+            m_lastAxisYValue = status.touch_status.y.raw_value;
+            m_lastButtonValue = status.touch_status.pressed.value;
             TriggerOnChange(status);
         }
     }
 
 private:
-    const PadIdentifier identifier;
-    const int button;
-    const bool toggle;
-    const bool inverted;
-    const int axis_x;
-    const int axis_y;
-    const AnalogProperties properties_x;
-    const AnalogProperties properties_y;
-    int callback_key_button;
-    int callback_key_x;
-    int callback_key_y;
-    bool last_button_value;
-    float last_axis_x_value;
-    float last_axis_y_value;
-    InputEngine * input_engine;
+    const PadIdentifier m_identifier;
+    const int m_button;
+    const bool m_toggle;
+    const bool m_inverted;
+    const int m_axisX;
+    const int m_axisY;
+    const AnalogProperties m_propertiesX;
+    const AnalogProperties m_propertiesY;
+    int m_callbackKeyButton;
+    int m_callbackKeyX;
+    int m_callbackKeyY;
+    bool m_lastButtonValue;
+    float m_lastAxisXValue;
+    float m_lastAxisYValue;
+    InputEngine * m_inputEngine;
 };
 
 class InputFromTrigger final : public InputDevice
 {
 public:
     explicit InputFromTrigger(PadIdentifier identifier_, int button_, bool toggle_, bool inverted_, int axis_, AnalogProperties properties_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        button(button_),
-        toggle(toggle_),
-        inverted(inverted_),
-        axis(axis_),
-        properties(properties_),
-        input_engine(input_engine_)
+        m_identifier(identifier_),
+        m_button(button_),
+        m_toggle(toggle_),
+        m_inverted(inverted_),
+        m_axis(axis_),
+        m_properties(properties_),
+        m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
         const InputIdentifier button_input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Button,
-            .index = button,
+            .index = m_button,
             .callback = engine_callback,
         };
         const InputIdentifier axis_input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Analog,
-            .index = axis,
+            .index = m_axis,
             .callback = engine_callback,
         };
-        last_axis_value = 0.0f;
-        last_button_value = false;
-        callback_key_button = input_engine->SetCallback(button_input_identifier);
-        axis_callback_key = input_engine->SetCallback(axis_input_identifier);
+        m_lastAxisValue = 0.0f;
+        m_lastButtonValue = false;
+        m_callbackKeyButton = m_inputEngine->SetCallback(button_input_identifier);
+        m_axisCallbackKey = m_inputEngine->SetCallback(axis_input_identifier);
     }
 
     ~InputFromTrigger() override
     {
-        input_engine->DeleteCallback(callback_key_button);
-        input_engine->DeleteCallback(axis_callback_key);
+        m_inputEngine->DeleteCallback(m_callbackKeyButton);
+        m_inputEngine->DeleteCallback(m_axisCallbackKey);
     }
 
     TriggerStatus GetStatus() const
     {
         const AnalogStatus analog_status{
-            .raw_value = input_engine->GetAxis(identifier, axis),
-            .properties = properties,
+            .raw_value = m_inputEngine->GetAxis(m_identifier, m_axis),
+            .properties = m_properties,
         };
         const ButtonStatus button_status{
-            .value = input_engine->GetButton(identifier, button),
-            .inverted = inverted,
-            .toggle = toggle,
+            .value = m_inputEngine->GetButton(m_identifier, m_button),
+            .inverted = m_inverted,
+            .toggle = m_toggle,
         };
         return {
             .analog = analog_status,
@@ -424,59 +424,59 @@ public:
             .trigger_status = GetStatus(),
         };
 
-        if (status.trigger_status.analog.raw_value != last_axis_value ||
-            status.trigger_status.pressed.value != last_button_value)
+        if (status.trigger_status.analog.raw_value != m_lastAxisValue ||
+            status.trigger_status.pressed.value != m_lastButtonValue)
         {
-            last_axis_value = status.trigger_status.analog.raw_value;
-            last_button_value = status.trigger_status.pressed.value;
+            m_lastAxisValue = status.trigger_status.analog.raw_value;
+            m_lastButtonValue = status.trigger_status.pressed.value;
             TriggerOnChange(status);
         }
     }
 
 private:
-    const PadIdentifier identifier;
-    const int button;
-    const bool toggle;
-    const bool inverted;
-    const int axis;
-    const AnalogProperties properties;
-    int callback_key_button;
-    int axis_callback_key;
-    bool last_button_value;
-    float last_axis_value;
-    InputEngine * input_engine;
+    const PadIdentifier m_identifier;
+    const int m_button;
+    const bool m_toggle;
+    const bool m_inverted;
+    const int m_axis;
+    const AnalogProperties m_properties;
+    int m_callbackKeyButton;
+    int m_axisCallbackKey;
+    bool m_lastButtonValue;
+    float m_lastAxisValue;
+    InputEngine * m_inputEngine;
 };
 
 class InputFromAnalog final : public InputDevice
 {
 public:
     explicit InputFromAnalog(PadIdentifier identifier_, int axis_, AnalogProperties properties_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        axis(axis_),
-        properties(properties_),
-        input_engine(input_engine_)
+        m_identifier(identifier_),
+        m_axis(axis_),
+        m_properties(properties_),
+        m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
         const InputIdentifier input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Analog,
-            .index = axis,
+            .index = m_axis,
             .callback = engine_callback,
         };
-        last_axis_value = 0.0f;
-        callback_key = input_engine->SetCallback(input_identifier);
+        m_lastAxisValue = 0.0f;
+        m_callbackKey = m_inputEngine->SetCallback(input_identifier);
     }
 
     ~InputFromAnalog() override
     {
-        input_engine->DeleteCallback(callback_key);
+        m_inputEngine->DeleteCallback(m_callbackKey);
     }
 
     AnalogStatus GetStatus() const
     {
         return {
-            .raw_value = input_engine->GetAxis(identifier, axis),
-            .properties = properties,
+            .raw_value = m_inputEngine->GetAxis(m_identifier, m_axis),
+            .properties = m_properties,
         };
     }
 
@@ -487,48 +487,48 @@ public:
             .analog_status = GetStatus(),
         };
 
-        if (status.analog_status.raw_value != last_axis_value)
+        if (status.analog_status.raw_value != m_lastAxisValue)
         {
-            last_axis_value = status.analog_status.raw_value;
+            m_lastAxisValue = status.analog_status.raw_value;
             TriggerOnChange(status);
         }
     }
 
 private:
-    const PadIdentifier identifier;
-    const int axis;
-    const AnalogProperties properties;
-    int callback_key;
-    float last_axis_value;
-    InputEngine * input_engine;
+    const PadIdentifier m_identifier;
+    const int m_axis;
+    const AnalogProperties m_properties;
+    int m_callbackKey;
+    float m_lastAxisValue;
+    InputEngine * m_inputEngine;
 };
 
 class InputFromBattery final : public InputDevice
 {
 public:
     explicit InputFromBattery(PadIdentifier identifier_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        input_engine(input_engine_)
+        m_identifier(identifier_),
+        m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
         const InputIdentifier input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Battery,
             .index = 0,
             .callback = engine_callback,
         };
-        last_battery_value = BatteryStatus::Charging;
-        callback_key = input_engine->SetCallback(input_identifier);
+        m_lastBatteryValue = BatteryStatus::Charging;
+        m_callbackKey = m_inputEngine->SetCallback(input_identifier);
     }
 
     ~InputFromBattery() override
     {
-        input_engine->DeleteCallback(callback_key);
+        m_inputEngine->DeleteCallback(m_callbackKey);
     }
 
     BatteryStatus GetStatus() const
     {
-        return input_engine->GetBattery(identifier);
+        return m_inputEngine->GetBattery(m_identifier);
     }
 
     void ForceUpdate() override
@@ -538,7 +538,7 @@ public:
             .battery_status = GetStatus(),
         };
 
-        last_battery_value = status.battery_status;
+        m_lastBatteryValue = status.battery_status;
         TriggerOnChange(status);
     }
 
@@ -549,46 +549,46 @@ public:
             .battery_status = GetStatus(),
         };
 
-        if (status.battery_status != last_battery_value)
+        if (status.battery_status != m_lastBatteryValue)
         {
-            last_battery_value = status.battery_status;
+            m_lastBatteryValue = status.battery_status;
             TriggerOnChange(status);
         }
     }
 
 private:
-    const PadIdentifier identifier;
-    int callback_key;
-    BatteryStatus last_battery_value;
-    InputEngine * input_engine;
+    const PadIdentifier m_identifier;
+    int m_callbackKey;
+    BatteryStatus m_lastBatteryValue;
+    InputEngine * m_inputEngine;
 };
 
 class InputFromColor final : public InputDevice
 {
 public:
     explicit InputFromColor(PadIdentifier identifier_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        input_engine(input_engine_)
+        m_identifier(identifier_),
+        m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
         const InputIdentifier input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Color,
             .index = 0,
             .callback = engine_callback,
         };
-        last_color_value = {};
-        callback_key = input_engine->SetCallback(input_identifier);
+        m_lastColorValue = {};
+        m_callbackKey = m_inputEngine->SetCallback(input_identifier);
     }
 
     ~InputFromColor() override
     {
-        input_engine->DeleteCallback(callback_key);
+        m_inputEngine->DeleteCallback(m_callbackKey);
     }
 
     InputBodyColor GetStatus() const
     {
-        return input_engine->GetColor(identifier);
+        return m_inputEngine->GetColor(m_identifier);
     }
 
     void ForceUpdate() override
@@ -598,7 +598,7 @@ public:
             .color_status = GetStatus(),
         };
 
-        last_color_value = status.color_status;
+        m_lastColorValue = status.color_status;
         TriggerOnChange(status);
     }
 
@@ -609,52 +609,52 @@ public:
             .color_status = GetStatus(),
         };
 
-        if (status.color_status.body != last_color_value.body)
+        if (status.color_status.body != m_lastColorValue.body)
         {
-            last_color_value = status.color_status;
+            m_lastColorValue = status.color_status;
             TriggerOnChange(status);
         }
     }
 
 private:
-    const PadIdentifier identifier;
-    int callback_key;
-    InputBodyColor last_color_value;
-    InputEngine * input_engine;
+    const PadIdentifier m_identifier;
+    int m_callbackKey;
+    InputBodyColor m_lastColorValue;
+    InputEngine * m_inputEngine;
 };
 
 class InputFromMotion final : public InputDevice
 {
 public:
     explicit InputFromMotion(PadIdentifier identifier_, int motion_sensor_, float gyro_threshold_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        motion_sensor(motion_sensor_),
-        gyro_threshold(gyro_threshold_),
-        input_engine(input_engine_)
+        m_identifier(identifier_),
+        m_motionSensor(motion_sensor_),
+        m_gyroThreshold(gyro_threshold_),
+        m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
         const InputIdentifier input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Motion,
-            .index = motion_sensor,
+            .index = m_motionSensor,
             .callback = engine_callback,
         };
-        callback_key = input_engine->SetCallback(input_identifier);
+        m_callbackKey = m_inputEngine->SetCallback(input_identifier);
     }
 
     ~InputFromMotion() override
     {
-        input_engine->DeleteCallback(callback_key);
+        m_inputEngine->DeleteCallback(m_callbackKey);
     }
 
     MotionStatus GetStatus() const
     {
-        const BasicMotion basic_motion = input_engine->GetMotion(identifier, motion_sensor);
+        const BasicMotion basic_motion = m_inputEngine->GetMotion(m_identifier, m_motionSensor);
         MotionStatus status{};
         const AnalogProperties properties = {
             .deadzone = 0.0f,
             .range = 1.0f,
-            .threshold = gyro_threshold,
+            .threshold = m_gyroThreshold,
             .offset = 0.0f,
         };
         status.accel.x = {.raw_value = basic_motion.accel_x, .properties = properties};
@@ -678,74 +678,74 @@ public:
     }
 
 private:
-    const PadIdentifier identifier;
-    const int motion_sensor;
-    const float gyro_threshold;
-    int callback_key;
-    InputEngine * input_engine;
+    const PadIdentifier m_identifier;
+    const int m_motionSensor;
+    const float m_gyroThreshold;
+    int m_callbackKey;
+    InputEngine * m_inputEngine;
 };
 
 class InputFromAxisMotion final : public InputDevice
 {
 public:
     explicit InputFromAxisMotion(PadIdentifier identifier_, int axis_x_, int axis_y_, int axis_z_, AnalogProperties properties_x_, AnalogProperties properties_y_, AnalogProperties properties_z_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        axis_x(axis_x_),
-        axis_y(axis_y_),
-        axis_z(axis_z_),
-        properties_x(properties_x_),
-        properties_y(properties_y_),
-        properties_z(properties_z_),
-        input_engine(input_engine_)
+        m_identifier(identifier_),
+        m_axisX(axis_x_),
+        m_axisY(axis_y_),
+        m_axisZ(axis_z_),
+        m_propertiesX(properties_x_),
+        m_propertiesY(properties_y_),
+        m_propertiesZ(properties_z_),
+        m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
         const InputIdentifier x_input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Analog,
-            .index = axis_x,
+            .index = m_axisX,
             .callback = engine_callback,
         };
         const InputIdentifier y_input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Analog,
-            .index = axis_y,
+            .index = m_axisY,
             .callback = engine_callback,
         };
         const InputIdentifier z_input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Analog,
-            .index = axis_z,
+            .index = m_axisZ,
             .callback = engine_callback,
         };
-        last_axis_x_value = 0.0f;
-        last_axis_y_value = 0.0f;
-        last_axis_z_value = 0.0f;
-        callback_key_x = input_engine->SetCallback(x_input_identifier);
-        callback_key_y = input_engine->SetCallback(y_input_identifier);
-        callback_key_z = input_engine->SetCallback(z_input_identifier);
+        m_lastAxisXValue = 0.0f;
+        m_lastAxisYValue = 0.0f;
+        m_lastAxisZValue = 0.0f;
+        m_callbackKeyX = m_inputEngine->SetCallback(x_input_identifier);
+        m_callbackKeyY = m_inputEngine->SetCallback(y_input_identifier);
+        m_callbackKeyZ = m_inputEngine->SetCallback(z_input_identifier);
     }
 
     ~InputFromAxisMotion() override
     {
-        input_engine->DeleteCallback(callback_key_x);
-        input_engine->DeleteCallback(callback_key_y);
-        input_engine->DeleteCallback(callback_key_z);
+        m_inputEngine->DeleteCallback(m_callbackKeyX);
+        m_inputEngine->DeleteCallback(m_callbackKeyY);
+        m_inputEngine->DeleteCallback(m_callbackKeyZ);
     }
 
     MotionStatus GetStatus() const
     {
         MotionStatus status{};
         status.gyro.x = {
-            .raw_value = input_engine->GetAxis(identifier, axis_x),
-            .properties = properties_x,
+            .raw_value = m_inputEngine->GetAxis(m_identifier, m_axisX),
+            .properties = m_propertiesX,
         };
         status.gyro.y = {
-            .raw_value = input_engine->GetAxis(identifier, axis_y),
-            .properties = properties_y,
+            .raw_value = m_inputEngine->GetAxis(m_identifier, m_axisY),
+            .properties = m_propertiesY,
         };
         status.gyro.z = {
-            .raw_value = input_engine->GetAxis(identifier, axis_z),
-            .properties = properties_z,
+            .raw_value = m_inputEngine->GetAxis(m_identifier, m_axisZ),
+            .properties = m_propertiesZ,
         };
         status.delta_timestamp = 1000;
         status.force_update = true;
@@ -759,9 +759,9 @@ public:
             .motion_status = GetStatus(),
         };
 
-        last_axis_x_value = status.motion_status.gyro.x.raw_value;
-        last_axis_y_value = status.motion_status.gyro.y.raw_value;
-        last_axis_z_value = status.motion_status.gyro.z.raw_value;
+        m_lastAxisXValue = status.motion_status.gyro.x.raw_value;
+        m_lastAxisYValue = status.motion_status.gyro.y.raw_value;
+        m_lastAxisZValue = status.motion_status.gyro.z.raw_value;
         TriggerOnChange(status);
     }
 
@@ -772,59 +772,59 @@ public:
             .motion_status = GetStatus(),
         };
 
-        if (status.motion_status.gyro.x.raw_value != last_axis_x_value ||
-            status.motion_status.gyro.y.raw_value != last_axis_y_value ||
-            status.motion_status.gyro.z.raw_value != last_axis_z_value)
+        if (status.motion_status.gyro.x.raw_value != m_lastAxisXValue ||
+            status.motion_status.gyro.y.raw_value != m_lastAxisYValue ||
+            status.motion_status.gyro.z.raw_value != m_lastAxisZValue)
         {
-            last_axis_x_value = status.motion_status.gyro.x.raw_value;
-            last_axis_y_value = status.motion_status.gyro.y.raw_value;
-            last_axis_z_value = status.motion_status.gyro.z.raw_value;
+            m_lastAxisXValue = status.motion_status.gyro.x.raw_value;
+            m_lastAxisYValue = status.motion_status.gyro.y.raw_value;
+            m_lastAxisZValue = status.motion_status.gyro.z.raw_value;
             TriggerOnChange(status);
         }
     }
 
 private:
-    const PadIdentifier identifier;
-    const int axis_x;
-    const int axis_y;
-    const int axis_z;
-    const AnalogProperties properties_x;
-    const AnalogProperties properties_y;
-    const AnalogProperties properties_z;
-    int callback_key_x;
-    int callback_key_y;
-    int callback_key_z;
-    float last_axis_x_value;
-    float last_axis_y_value;
-    float last_axis_z_value;
-    InputEngine * input_engine;
+    const PadIdentifier m_identifier;
+    const int m_axisX;
+    const int m_axisY;
+    const int m_axisZ;
+    const AnalogProperties m_propertiesX;
+    const AnalogProperties m_propertiesY;
+    const AnalogProperties m_propertiesZ;
+    int m_callbackKeyX;
+    int m_callbackKeyY;
+    int m_callbackKeyZ;
+    float m_lastAxisXValue;
+    float m_lastAxisYValue;
+    float m_lastAxisZValue;
+    InputEngine * m_inputEngine;
 };
 
 class InputFromCamera final : public InputDevice
 {
 public:
     explicit InputFromCamera(PadIdentifier identifier_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        input_engine(input_engine_)
+        m_identifier(identifier_),
+        m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
         const InputIdentifier input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Camera,
             .index = 0,
             .callback = engine_callback,
         };
-        callback_key = input_engine->SetCallback(input_identifier);
+        m_callbackKey = m_inputEngine->SetCallback(input_identifier);
     }
 
     ~InputFromCamera() override
     {
-        input_engine->DeleteCallback(callback_key);
+        m_inputEngine->DeleteCallback(m_callbackKey);
     }
 
     CameraStatus GetStatus() const
     {
-        return input_engine->GetCamera(identifier);
+        return m_inputEngine->GetCamera(m_identifier);
     }
 
     void ForceUpdate() override
@@ -846,36 +846,36 @@ public:
     }
 
 private:
-    const PadIdentifier identifier;
-    int callback_key;
-    InputEngine * input_engine;
+    const PadIdentifier m_identifier;
+    int m_callbackKey;
+    InputEngine * m_inputEngine;
 };
 
 class InputFromNfc final : public InputDevice
 {
 public:
     explicit InputFromNfc(PadIdentifier identifier_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        input_engine(input_engine_)
+        m_identifier(identifier_),
+        m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
         const InputIdentifier input_identifier{
-            .identifier = identifier,
+            .identifier = m_identifier,
             .type = EngineInputType::Nfc,
             .index = 0,
             .callback = engine_callback,
         };
-        callback_key = input_engine->SetCallback(input_identifier);
+        m_callbackKey = m_inputEngine->SetCallback(input_identifier);
     }
 
     ~InputFromNfc() override
     {
-        input_engine->DeleteCallback(callback_key);
+        m_inputEngine->DeleteCallback(m_callbackKey);
     }
 
     InputNfcStatus GetStatus() const
     {
-        return input_engine->GetNfc(identifier);
+        return m_inputEngine->GetNfc(m_identifier);
     }
 
     void ForceUpdate() override
@@ -896,83 +896,83 @@ public:
     }
 
 private:
-    const PadIdentifier identifier;
-    int callback_key;
-    InputEngine * input_engine;
+    const PadIdentifier m_identifier;
+    int m_callbackKey;
+    InputEngine * m_inputEngine;
 };
 
 class OutputFromIdentifier final : public OutputDevice
 {
 public:
     explicit OutputFromIdentifier(PadIdentifier identifier_, InputEngine * input_engine_) :
-        identifier(identifier_),
-        input_engine(input_engine_)
+        m_identifier(identifier_),
+        m_inputEngine(input_engine_)
     {
     }
 
     InputDriverResult SetLED(const LedStatus & led_status) override
     {
-        return input_engine->SetLeds(identifier, led_status);
+        return m_inputEngine->SetLeds(m_identifier, led_status);
     }
 
     InputDriverResult SetVibration(const VibrationStatus & vibration_status) override
     {
-        return input_engine->SetVibration(identifier, vibration_status);
+        return m_inputEngine->SetVibration(m_identifier, vibration_status);
     }
 
     bool IsVibrationEnabled() override
     {
-        return input_engine->IsVibrationEnabled(identifier);
+        return m_inputEngine->IsVibrationEnabled(m_identifier);
     }
 
     InputDriverResult SetPollingMode(InputPollingMode polling_mode) override
     {
-        return input_engine->SetPollingMode(identifier, polling_mode);
+        return m_inputEngine->SetPollingMode(m_identifier, polling_mode);
     }
 
     InputDriverResult SetCameraFormat(InputCameraFormat camera_format) override
     {
-        return input_engine->SetCameraFormat(identifier, camera_format);
+        return m_inputEngine->SetCameraFormat(m_identifier, camera_format);
     }
 
     InputNfcState SupportsNfc() const override
     {
-        return input_engine->SupportsNfc(identifier);
+        return m_inputEngine->SupportsNfc(m_identifier);
     }
 
     InputNfcState StartNfcPolling() override
     {
-        return input_engine->StartNfcPolling(identifier);
+        return m_inputEngine->StartNfcPolling(m_identifier);
     }
 
     InputNfcState StopNfcPolling() override
     {
-        return input_engine->StopNfcPolling(identifier);
+        return m_inputEngine->StopNfcPolling(m_identifier);
     }
 
     InputNfcState ReadAmiiboData(std::vector<u8> & out_data) override
     {
-        return input_engine->ReadAmiiboData(identifier, out_data);
+        return m_inputEngine->ReadAmiiboData(m_identifier, out_data);
     }
 
     InputNfcState WriteNfcData(const std::vector<u8> & data) override
     {
-        return input_engine->WriteNfcData(identifier, data);
+        return m_inputEngine->WriteNfcData(m_identifier, data);
     }
 
     InputNfcState ReadMifareData(const InputMifareRequest & request, InputMifareRequest & out_data) override
     {
-        return input_engine->ReadMifareData(identifier, request, out_data);
+        return m_inputEngine->ReadMifareData(m_identifier, request, out_data);
     }
 
     InputNfcState WriteMifareData(const InputMifareRequest & request) override
     {
-        return input_engine->WriteMifareData(identifier, request);
+        return m_inputEngine->WriteMifareData(m_identifier, request);
     }
 
 private:
-    const PadIdentifier identifier;
-    InputEngine * input_engine;
+    const PadIdentifier m_identifier;
+    InputEngine * m_inputEngine;
 };
 
 std::unique_ptr<InputDevice> InputFactory::CreateButtonDevice(const Common::ParamPackage & params)
@@ -988,14 +988,14 @@ std::unique_ptr<InputDevice> InputFactory::CreateButtonDevice(const Common::Para
     const bool toggle = params.Get("toggle", false) != 0;
     const bool inverted = params.Get("inverted", false) != 0;
     const bool turbo = params.Get("turbo", false) != 0;
-    input_engine->PreSetController(identifier);
-    input_engine->PreSetButton(identifier, button_id);
-    input_engine->PreSetButton(identifier, keyboard_key);
+    m_inputEngine->PreSetController(identifier);
+    m_inputEngine->PreSetButton(identifier, button_id);
+    m_inputEngine->PreSetButton(identifier, keyboard_key);
     if (keyboard_key != 0)
     {
-        return std::make_unique<InputFromButton>(identifier, keyboard_key, turbo, toggle, inverted, input_engine.get());
+        return std::make_unique<InputFromButton>(identifier, keyboard_key, turbo, toggle, inverted, m_inputEngine.get());
     }
-    return std::make_unique<InputFromButton>(identifier, button_id, turbo, toggle, inverted, input_engine.get());
+    return std::make_unique<InputFromButton>(identifier, button_id, turbo, toggle, inverted, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateHatButtonDevice(const Common::ParamPackage & params)
@@ -1007,14 +1007,14 @@ std::unique_ptr<InputDevice> InputFactory::CreateHatButtonDevice(const Common::P
     };
 
     const int button_id = params.Get("hat", 0);
-    const u8 direction = input_engine->GetHatButtonId(params.Get("direction", ""));
+    const u8 direction = m_inputEngine->GetHatButtonId(params.Get("direction", ""));
     const bool toggle = params.Get("toggle", false) != 0;
     const bool inverted = params.Get("inverted", false) != 0;
     const bool turbo = params.Get("turbo", false) != 0;
 
-    input_engine->PreSetController(identifier);
-    input_engine->PreSetHatButton(identifier, button_id);
-    return std::make_unique<InputFromHatButton>(identifier, button_id, direction, turbo, toggle, inverted, input_engine.get());
+    m_inputEngine->PreSetController(identifier);
+    m_inputEngine->PreSetHatButton(identifier, button_id);
+    return std::make_unique<InputFromHatButton>(identifier, button_id, direction, turbo, toggle, inverted, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateStickDevice(const Common::ParamPackage & params)
@@ -1045,10 +1045,10 @@ std::unique_ptr<InputDevice> InputFactory::CreateStickDevice(const Common::Param
         .offset = std::clamp(params.Get("offset_y", 0.0f), -1.0f, 1.0f),
         .inverted = params.Get("invert_y", "+") != "+",
     };
-    input_engine->PreSetController(identifier);
-    input_engine->PreSetAxis(identifier, axis_x);
-    input_engine->PreSetAxis(identifier, axis_y);
-    return std::make_unique<InputFromStick>(identifier, axis_x, axis_y, properties_x, properties_y, input_engine.get());
+    m_inputEngine->PreSetController(identifier);
+    m_inputEngine->PreSetAxis(identifier, axis_x);
+    m_inputEngine->PreSetAxis(identifier, axis_y);
+    return std::make_unique<InputFromStick>(identifier, axis_x, axis_y, properties_x, properties_y, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateAnalogDevice(const Common::ParamPackage & params)
@@ -1069,9 +1069,9 @@ std::unique_ptr<InputDevice> InputFactory::CreateAnalogDevice(const Common::Para
         .inverted_button = params.Get("inverted", false) != 0,
         .toggle = params.Get("toggle", false) != 0,
     };
-    input_engine->PreSetController(identifier);
-    input_engine->PreSetAxis(identifier, axis);
-    return std::make_unique<InputFromAnalog>(identifier, axis, properties, input_engine.get());
+    m_inputEngine->PreSetController(identifier);
+    m_inputEngine->PreSetAxis(identifier, axis);
+    return std::make_unique<InputFromAnalog>(identifier, axis, properties, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateTriggerDevice(const Common::ParamPackage & params)
@@ -1094,10 +1094,10 @@ std::unique_ptr<InputDevice> InputFactory::CreateTriggerDevice(const Common::Par
         .offset = std::clamp(params.Get("offset", 0.0f), -1.0f, 1.0f),
         .inverted = params.Get("invert", false) != 0,
     };
-    input_engine->PreSetController(identifier);
-    input_engine->PreSetAxis(identifier, axis);
-    input_engine->PreSetButton(identifier, button);
-    return std::make_unique<InputFromTrigger>(identifier, button, toggle, inverted, axis, properties, input_engine.get());
+    m_inputEngine->PreSetController(identifier);
+    m_inputEngine->PreSetAxis(identifier, axis);
+    m_inputEngine->PreSetButton(identifier, button);
+    return std::make_unique<InputFromTrigger>(identifier, button, toggle, inverted, axis, properties, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateTouchDevice(const Common::ParamPackage & params)
@@ -1132,11 +1132,11 @@ std::unique_ptr<InputDevice> InputFactory::CreateTouchDevice(const Common::Param
         .offset = std::clamp(params.Get("offset_y", 0.0f), -1.0f, 1.0f),
         .inverted = params.Get("invert_y", false) != 0,
     };
-    input_engine->PreSetController(identifier);
-    input_engine->PreSetAxis(identifier, axis_x);
-    input_engine->PreSetAxis(identifier, axis_y);
-    input_engine->PreSetButton(identifier, button);
-    return std::make_unique<InputFromTouch>(identifier, button, toggle, inverted, axis_x, axis_y, properties_x, properties_y, input_engine.get());
+    m_inputEngine->PreSetController(identifier);
+    m_inputEngine->PreSetAxis(identifier, axis_x);
+    m_inputEngine->PreSetAxis(identifier, axis_y);
+    m_inputEngine->PreSetButton(identifier, button);
+    return std::make_unique<InputFromTouch>(identifier, button, toggle, inverted, axis_x, axis_y, properties_x, properties_y, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateBatteryDevice(const Common::ParamPackage & params)
@@ -1147,8 +1147,8 @@ std::unique_ptr<InputDevice> InputFactory::CreateBatteryDevice(const Common::Par
         .pad = static_cast<std::size_t>(params.Get("pad", 0)),
     };
 
-    input_engine->PreSetController(identifier);
-    return std::make_unique<InputFromBattery>(identifier, input_engine.get());
+    m_inputEngine->PreSetController(identifier);
+    return std::make_unique<InputFromBattery>(identifier, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateColorDevice(const Common::ParamPackage & params)
@@ -1159,8 +1159,8 @@ std::unique_ptr<InputDevice> InputFactory::CreateColorDevice(const Common::Param
         .pad = static_cast<std::size_t>(params.Get("pad", 0)),
     };
 
-    input_engine->PreSetController(identifier);
-    return std::make_unique<InputFromColor>(identifier, input_engine.get());
+    m_inputEngine->PreSetController(identifier);
+    return std::make_unique<InputFromColor>(identifier, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateMotionDevice(Common::ParamPackage params)
@@ -1175,9 +1175,9 @@ std::unique_ptr<InputDevice> InputFactory::CreateMotionDevice(Common::ParamPacka
     {
         const int motion_sensor = params.Get("motion", 0);
         const float gyro_threshold = params.Get("threshold", 0.007f);
-        input_engine->PreSetController(identifier);
-        input_engine->PreSetMotion(identifier, motion_sensor);
-        return std::make_unique<InputFromMotion>(identifier, motion_sensor, gyro_threshold, input_engine.get());
+        m_inputEngine->PreSetController(identifier);
+        m_inputEngine->PreSetMotion(identifier, motion_sensor);
+        return std::make_unique<InputFromMotion>(identifier, motion_sensor, gyro_threshold, m_inputEngine.get());
     }
 
     const float deadzone = std::clamp(params.Get("deadzone", 0.15f), 0.0f, 1.0f);
@@ -1210,11 +1210,11 @@ std::unique_ptr<InputDevice> InputFactory::CreateMotionDevice(Common::ParamPacka
         .offset = std::clamp(params.Get("offset_z", 0.0f), -1.0f, 1.0f),
         .inverted = params.Get("invert_z", "+") != "+",
     };
-    input_engine->PreSetController(identifier);
-    input_engine->PreSetAxis(identifier, axis_x);
-    input_engine->PreSetAxis(identifier, axis_y);
-    input_engine->PreSetAxis(identifier, axis_z);
-    return std::make_unique<InputFromAxisMotion>(identifier, axis_x, axis_y, axis_z, properties_x, properties_y, properties_z, input_engine.get());
+    m_inputEngine->PreSetController(identifier);
+    m_inputEngine->PreSetAxis(identifier, axis_x);
+    m_inputEngine->PreSetAxis(identifier, axis_y);
+    m_inputEngine->PreSetAxis(identifier, axis_z);
+    return std::make_unique<InputFromAxisMotion>(identifier, axis_x, axis_y, axis_z, properties_x, properties_y, properties_z, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateCameraDevice(const Common::ParamPackage & params)
@@ -1225,8 +1225,8 @@ std::unique_ptr<InputDevice> InputFactory::CreateCameraDevice(const Common::Para
         .pad = static_cast<std::size_t>(params.Get("pad", 0)),
     };
 
-    input_engine->PreSetController(identifier);
-    return std::make_unique<InputFromCamera>(identifier, input_engine.get());
+    m_inputEngine->PreSetController(identifier);
+    return std::make_unique<InputFromCamera>(identifier, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateNfcDevice(const Common::ParamPackage & params)
@@ -1237,12 +1237,12 @@ std::unique_ptr<InputDevice> InputFactory::CreateNfcDevice(const Common::ParamPa
         .pad = static_cast<std::size_t>(params.Get("pad", 0)),
     };
 
-    input_engine->PreSetController(identifier);
-    return std::make_unique<InputFromNfc>(identifier, input_engine.get());
+    m_inputEngine->PreSetController(identifier);
+    return std::make_unique<InputFromNfc>(identifier, m_inputEngine.get());
 }
 
 InputFactory::InputFactory(std::shared_ptr<InputEngine> input_engine_) :
-    input_engine(std::move(input_engine_))
+    m_inputEngine(std::move(input_engine_))
 {
 }
 
@@ -1301,7 +1301,7 @@ std::unique_ptr<InputDevice> InputFactory::Create(const Common::ParamPackage & p
 }
 
 OutputFactory::OutputFactory(std::shared_ptr<InputEngine> input_engine_) :
-    input_engine(std::move(input_engine_))
+    m_inputEngine(std::move(input_engine_))
 {
 }
 
@@ -1313,6 +1313,6 @@ std::unique_ptr<OutputDevice> OutputFactory::Create(const Common::ParamPackage &
         .pad = static_cast<std::size_t>(params.Get("pad", 0)),
     };
 
-    input_engine->PreSetController(identifier);
-    return std::make_unique<OutputFromIdentifier>(identifier, input_engine.get());
+    m_inputEngine->PreSetController(identifier);
+    return std::make_unique<OutputFromIdentifier>(identifier, m_inputEngine.get());
 }

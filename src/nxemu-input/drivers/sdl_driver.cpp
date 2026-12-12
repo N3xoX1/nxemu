@@ -80,33 +80,33 @@ class SDLJoystick
 {
 public:
     SDLJoystick(Common::UUID guid_, int port_, SDL_Joystick * joystick, SDL_Gamepad * game_controller) :
-        guid{guid_},
-        port{port_},
-        sdl_joystick{joystick, &SDL_CloseJoystick},
-        sdl_controller{game_controller, &SDL_CloseGamepad}
+        m_guid{guid_},
+        m_port{port_},
+        m_sdlJoystick{joystick, &SDL_CloseJoystick},
+        m_sdlController{game_controller, &SDL_CloseGamepad}
     {
         EnableMotion();
     }
 
     void EnableMotion()
     {
-        if (!sdl_controller)
+        if (!m_sdlController)
         {
             return;
         }
-        SDL_Gamepad * controller = sdl_controller.get();
+        SDL_Gamepad * controller = m_sdlController.get();
         if (HasMotion())
         {
             SDL_SetGamepadSensorEnabled(controller, SDL_SENSOR_ACCEL, false);
             SDL_SetGamepadSensorEnabled(controller, SDL_SENSOR_GYRO, false);
         }
-        has_accel = SDL_GamepadHasSensor(controller, SDL_SENSOR_ACCEL);
-        has_gyro = SDL_GamepadHasSensor(controller, SDL_SENSOR_GYRO);
-        if (has_accel)
+        m_hasAccel = SDL_GamepadHasSensor(controller, SDL_SENSOR_ACCEL);
+        m_hasGyro = SDL_GamepadHasSensor(controller, SDL_SENSOR_GYRO);
+        if (m_hasAccel)
         {
             SDL_SetGamepadSensorEnabled(controller, SDL_SENSOR_ACCEL, true);
         }
-        if (has_gyro)
+        if (m_hasGyro)
         {
             SDL_SetGamepadSensorEnabled(controller, SDL_SENSOR_GYRO, true);
         }
@@ -114,30 +114,30 @@ public:
 
     bool HasMotion() const
     {
-        return has_gyro || has_accel;
+        return m_hasGyro || m_hasAccel;
     }
 
     bool UpdateMotion(SDL_GamepadSensorEvent event)
     {
         constexpr float gravity_constant = 9.80665f;
-        std::scoped_lock lock{mutex};
+        std::scoped_lock lock{m_mutex};
         // Event timestamps are in nanoseconds
-        const u64 time_difference = event.timestamp - last_motion_update;
-        last_motion_update = event.timestamp;
+        const u64 time_difference = event.timestamp - m_lastMotionUpdate;
+        m_lastMotionUpdate = event.timestamp;
         switch (event.sensor)
         {
         case SDL_SENSOR_ACCEL:
         {
-            motion.accel_x = -event.data[0] / gravity_constant;
-            motion.accel_y = event.data[2] / gravity_constant;
-            motion.accel_z = -event.data[1] / gravity_constant;
+            m_motion.accel_x = -event.data[0] / gravity_constant;
+            m_motion.accel_y = event.data[2] / gravity_constant;
+            m_motion.accel_z = -event.data[1] / gravity_constant;
             break;
         }
         case SDL_SENSOR_GYRO:
         {
-            motion.gyro_x = event.data[0] / (Common::PI * 2);
-            motion.gyro_y = -event.data[2] / (Common::PI * 2);
-            motion.gyro_z = event.data[1] / (Common::PI * 2);
+            m_motion.gyro_x = event.data[0] / (Common::PI * 2);
+            m_motion.gyro_y = -event.data[2] / (Common::PI * 2);
+            m_motion.gyro_z = event.data[1] / (Common::PI * 2);
             break;
         }
         }
@@ -149,27 +149,27 @@ public:
         }
 
         // Motion data is invalid
-        if (motion.accel_x == 0 && motion.gyro_x == 0 && motion.accel_y == 0 &&
-            motion.gyro_y == 0 && motion.accel_z == 0 && motion.gyro_z == 0)
+        if (m_motion.accel_x == 0 && m_motion.gyro_x == 0 && m_motion.accel_y == 0 &&
+            m_motion.gyro_y == 0 && m_motion.accel_z == 0 && m_motion.gyro_z == 0)
         {
-            if (motion_error_count++ < 200)
+            if (m_motionErrorCount++ < 200)
             {
                 return false;
             }
             // Try restarting the sensor
-            motion_error_count = 0;
+            m_motionErrorCount = 0;
             EnableMotion();
             return false;
         }
 
-        motion_error_count = 0;
-        motion.delta_timestamp = time_difference / 1000;
+        m_motionErrorCount = 0;
+        m_motion.delta_timestamp = time_difference / 1000;
         return true;
     }
 
     const BasicMotion & GetMotion() const
     {
-        return motion;
+        return m_motion;
     }
 
     bool RumblePlay(const VibrationStatus vibration)
@@ -194,13 +194,13 @@ public:
         }
         f32 high_amplitude = vibration.high_amplitude * high_frequency_scale;
 
-        if (sdl_controller)
+        if (m_sdlController)
         {
-            return SDL_RumbleGamepad(sdl_controller.get(), static_cast<u16>(low_amplitude), static_cast<u16>(high_amplitude), rumble_max_duration_ms);
+            return SDL_RumbleGamepad(m_sdlController.get(), static_cast<u16>(low_amplitude), static_cast<u16>(high_amplitude), rumble_max_duration_ms);
         }
-        else if (sdl_joystick)
+        else if (m_sdlJoystick)
         {
-            return SDL_RumbleJoystick(sdl_joystick.get(), static_cast<u16>(low_amplitude), static_cast<u16>(high_amplitude), rumble_max_duration_ms);
+            return SDL_RumbleJoystick(m_sdlJoystick.get(), static_cast<u16>(low_amplitude), static_cast<u16>(high_amplitude), rumble_max_duration_ms);
         }
 
         return false;
@@ -208,9 +208,9 @@ public:
 
     bool HasHDRumble() const
     {
-        if (sdl_controller)
+        if (m_sdlController)
         {
-            const SDL_GamepadType type = SDL_GetGamepadType(sdl_controller.get());
+            const SDL_GamepadType type = SDL_GetGamepadType(m_sdlController.get());
             return (type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO) ||
                    (type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT) ||
                    (type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT) ||
@@ -221,18 +221,18 @@ public:
 
     void EnableVibration(bool is_enabled)
     {
-        has_vibration = is_enabled;
-        is_vibration_tested = true;
+        m_hasVibration = is_enabled;
+        m_isVibrationTested = true;
     }
 
     bool HasVibration() const
     {
-        return has_vibration;
+        return m_hasVibration;
     }
 
     bool IsVibrationTested() const
     {
-        return is_vibration_tested;
+        return m_isVibrationTested;
     }
 
     /**
@@ -241,8 +241,8 @@ public:
     const PadIdentifier GetPadIdentifier() const
     {
         return {
-            .guid = guid,
-            .port = static_cast<std::size_t>(port),
+            .guid = m_guid,
+            .port = static_cast<std::size_t>(m_port),
             .pad = 0,
         };
     }
@@ -252,7 +252,7 @@ public:
      */
     const Common::UUID & GetGUID() const
     {
-        return guid;
+        return m_guid;
     }
 
     /**
@@ -260,23 +260,23 @@ public:
      */
     int GetPort() const
     {
-        return port;
+        return m_port;
     }
 
     SDL_Joystick * GetSDLJoystick() const
     {
-        return sdl_joystick.get();
+        return m_sdlJoystick.get();
     }
 
     SDL_Gamepad * GetSDLGameController() const
     {
-        return sdl_controller.get();
+        return m_sdlController.get();
     }
 
     void SetSDLJoystick(SDL_Joystick * joystick, SDL_Gamepad * controller)
     {
-        sdl_joystick.reset(joystick);
-        sdl_controller.reset(controller);
+        m_sdlJoystick.reset(joystick);
+        m_sdlController.reset(controller);
     }
 
     bool IsJoyconLeft() const
@@ -341,9 +341,9 @@ public:
 
     std::string GetControllerName() const
     {
-        if (sdl_controller)
+        if (m_sdlController)
         {
-            switch (SDL_GetGamepadType(sdl_controller.get()))
+            switch (SDL_GetGamepadType(m_sdlController.get()))
             {
             case SDL_GAMEPAD_TYPE_XBOX360:
                 return "Xbox 360 Controller";
@@ -358,16 +358,16 @@ public:
             default:
                 break;
             }
-            const char * const name = SDL_GetGamepadName(sdl_controller.get());
+            const char * const name = SDL_GetGamepadName(m_sdlController.get());
             if (name)
             {
                 return name;
             }
         }
 
-        if (sdl_joystick)
+        if (m_sdlJoystick)
         {
-            const char * const name = SDL_GetJoystickName(sdl_joystick.get());
+            const char * const name = SDL_GetJoystickName(m_sdlJoystick.get());
             if (name)
             {
                 return name;
@@ -378,27 +378,27 @@ public:
     }
 
 private:
-    Common::UUID guid;
-    int port;
-    std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> sdl_joystick;
-    std::unique_ptr<SDL_Gamepad, decltype(&SDL_CloseGamepad)> sdl_controller;
-    mutable std::mutex mutex;
+    Common::UUID m_guid;
+    int m_port;
+    std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> m_sdlJoystick;
+    std::unique_ptr<SDL_Gamepad, decltype(&SDL_CloseGamepad)> m_sdlController;
+    mutable std::mutex m_mutex;
 
-    u64 last_motion_update{};
-    std::size_t motion_error_count{};
-    bool has_gyro{false};
-    bool has_accel{false};
-    bool has_vibration{false};
-    bool is_vibration_tested{false};
-    BasicMotion motion;
+    u64 m_lastMotionUpdate{};
+    std::size_t m_motionErrorCount{};
+    bool m_hasGyro{false};
+    bool m_hasAccel{false};
+    bool m_hasVibration{false};
+    bool m_isVibrationTested{false};
+    BasicMotion m_motion;
 };
 
 std::shared_ptr<SDLJoystick> SDLDriver::GetSDLJoystickByGUID(const Common::UUID & guid, int port)
 {
-    std::scoped_lock lock{joystick_map_mutex};
-    const SDLJoystickMap::iterator it = joystick_map.find(guid);
+    std::scoped_lock lock{m_joystickMapMutex};
+    const SDLJoystickMap::iterator it = m_joystickMap.find(guid);
 
-    if (it != joystick_map.end())
+    if (it != m_joystickMap.end())
     {
         while (it->second.size() <= static_cast<std::size_t>(port))
         {
@@ -411,7 +411,7 @@ std::shared_ptr<SDLJoystick> SDLDriver::GetSDLJoystickByGUID(const Common::UUID 
 
     std::shared_ptr<SDLJoystick> joystick = std::make_shared<SDLJoystick>(guid, 0, nullptr, nullptr);
 
-    return joystick_map[guid].emplace_back(std::move(joystick));
+    return m_joystickMap[guid].emplace_back(std::move(joystick));
 }
 
 std::shared_ptr<SDLJoystick> SDLDriver::GetSDLJoystickByGUID(const std::string & guid, int port)
@@ -424,10 +424,10 @@ std::shared_ptr<SDLJoystick> SDLDriver::GetSDLJoystickBySDLID(SDL_JoystickID sdl
     SDL_Joystick * sdl_joystick = SDL_GetJoystickFromID(sdl_id);
     const Common::UUID guid = GetGUID(sdl_joystick);
 
-    std::scoped_lock lock{joystick_map_mutex};
-    const SDLJoystickMap::iterator map_it = joystick_map.find(guid);
+    std::scoped_lock lock{m_joystickMapMutex};
+    const SDLJoystickMap::iterator map_it = m_joystickMap.find(guid);
 
-    if (map_it == joystick_map.end())
+    if (map_it == m_joystickMap.end())
     {
         return nullptr;
     }
@@ -490,17 +490,17 @@ void SDLDriver::InitJoystick(SDL_JoystickID instance_id)
         }
     }
 
-    std::scoped_lock lock{joystick_map_mutex};
-    if (joystick_map.find(guid) == joystick_map.end())
+    std::scoped_lock lock{m_joystickMapMutex};
+    if (m_joystickMap.find(guid) == m_joystickMap.end())
     {
         std::shared_ptr<SDLJoystick> joystick = std::make_shared<SDLJoystick>(guid, 0, sdl_joystick, sdl_gamecontroller);
         PreSetController(joystick->GetPadIdentifier());
         joystick->EnableMotion();
-        joystick_map[guid].emplace_back(std::move(joystick));
+        m_joystickMap[guid].emplace_back(std::move(joystick));
         return;
     }
 
-    SDLJoystickList & joystick_guid_list = joystick_map[guid];
+    SDLJoystickList & joystick_guid_list = m_joystickMap[guid];
     const SDLJoystickList::iterator joystick_it = std::find_if(joystick_guid_list.begin(), joystick_guid_list.end(), [](const std::shared_ptr<SDLJoystick> & joystick) { return !joystick->GetSDLJoystick(); });
 
     if (joystick_it != joystick_guid_list.end())
@@ -525,9 +525,9 @@ void SDLDriver::CloseJoystick(SDL_Joystick * sdl_joystick)
     }
     const Common::UUID guid = GetGUID(sdl_joystick);
 
-    std::scoped_lock lock{joystick_map_mutex};
+    std::scoped_lock lock{m_joystickMapMutex};
     // This call to guid is safe since the joystick is guaranteed to be in the map
-    const SDLJoystickList & joystick_guid_list = joystick_map[guid];
+    const SDLJoystickList & joystick_guid_list = m_joystickMap[guid];
     const SDLJoystickList::const_iterator joystick_it = std::find_if(joystick_guid_list.begin(), joystick_guid_list.end(), [&sdl_joystick](const std::shared_ptr<SDLJoystick> & joystick) {
         return joystick->GetSDLJoystick() == sdl_joystick;
     });
@@ -540,7 +540,7 @@ void SDLDriver::CloseJoystick(SDL_Joystick * sdl_joystick)
 
 void SDLDriver::PumpEvents() const
 {
-    if (initialized)
+    if (m_initialized)
     {
 #ifdef __APPLE__
         // The frontend owns the Cocoa event loop; this backend only needs controller
@@ -629,8 +629,8 @@ void SDLDriver::HandleGameControllerEvent(const SDL_Event & event)
 
 void SDLDriver::CloseJoysticks()
 {
-    std::scoped_lock lock{joystick_map_mutex};
-    joystick_map.clear();
+    std::scoped_lock lock{m_joystickMapMutex};
+    m_joystickMap.clear();
 }
 
 SDLDriver::SDLDriver(std::string input_engine_) :
@@ -684,8 +684,8 @@ SDLDriver::SDLDriver(std::string input_engine_) :
 #endif
 
     // If the frontend is going to manage the event loop, then we don't start one here
-    start_thread = SDL_WasInit(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD) == 0;
-    if (start_thread && !SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD))
+    m_startThread = SDL_WasInit(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD) == 0;
+    if (m_startThread && !SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD))
     {
         LOG_CRITICAL(Input, "SDL_Init failed with: {}", SDL_GetError());
         return;
@@ -693,13 +693,13 @@ SDLDriver::SDLDriver(std::string input_engine_) :
 
     SDL_AddEventWatch(&SDLEventWatcher, this);
 
-    initialized = true;
-    if (start_thread)
+    m_initialized = true;
+    if (m_startThread)
     {
-        vibration_thread = std::thread([this] {
+        m_vibrationThread = std::thread([this] {
             Common::SetCurrentThreadName("SDL_Vibration");
             using namespace std::chrono_literals;
-            while (initialized)
+            while (m_initialized)
             {
                 SendVibrations();
                 std::this_thread::sleep_for(10ms);
@@ -724,12 +724,12 @@ SDLDriver::~SDLDriver()
     CloseJoysticks();
     SDL_RemoveEventWatch(&SDLEventWatcher, this);
 
-    initialized = false;
-    if (start_thread)
+    m_initialized = false;
+    if (m_startThread)
     {
-        if (vibration_thread.joinable())
+        if (m_vibrationThread.joinable())
         {
-            vibration_thread.join();
+            m_vibrationThread.join();
         }
         SDL_QuitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
     }
@@ -739,7 +739,7 @@ std::vector<Common::ParamPackage> SDLDriver::GetInputDevices() const
 {
     std::vector<Common::ParamPackage> devices;
     std::unordered_map<int, std::shared_ptr<SDLJoystick>> joycon_pairs;
-    for (const auto & [key, value] : joystick_map)
+    for (const auto & [key, value] : m_joystickMap)
     {
         for (const std::shared_ptr<SDLJoystick> & joystick : value)
         {
@@ -762,7 +762,7 @@ std::vector<Common::ParamPackage> SDLDriver::GetInputDevices() const
     }
 
     // Add dual controllers
-    for (const auto & [key, value] : joystick_map)
+    for (const auto & [key, value] : m_joystickMap)
     {
         for (const std::shared_ptr<SDLJoystick> & joystick : value)
         {
@@ -815,7 +815,7 @@ InputDriverResult SDLDriver::SetVibration(const PadIdentifier & identifier, cons
         .type = VibrationAmplificationType::Exponential,
     };
 
-    vibration_queue.Push(VibrationRequest{
+    m_vibrationQueue.Push(VibrationRequest{
         .identifier = identifier,
         .vibration = new_vibration,
     });
@@ -867,10 +867,10 @@ bool SDLDriver::IsVibrationEnabled(const PadIdentifier & identifier)
 void SDLDriver::SendVibrations()
 {
     std::vector<VibrationRequest> filtered_vibrations{};
-    while (!vibration_queue.Empty())
+    while (!m_vibrationQueue.Empty())
     {
         VibrationRequest request;
-        vibration_queue.Pop(request);
+        m_vibrationQueue.Pop(request);
         const std::shared_ptr<SDLJoystick> joystick = GetSDLJoystickByGUID(request.identifier.guid.RawString(), static_cast<int>(request.identifier.port));
         const std::vector<VibrationRequest>::iterator it = std::find_if(filtered_vibrations.begin(), filtered_vibrations.end(), [request](VibrationRequest vibration) {
             return vibration.identifier == request.identifier;

@@ -41,20 +41,20 @@ private:
     InputDriverResult RequestFrame(u8 frame);
     InputDriverResult ResendFrame(u8 frame);
 
-    Joycon_IrsMode irs_mode{Joycon_IrsMode::ImageTransfer};
-    Joycon_IrsResolution resolution{Joycon_IrsResolution::Size40x30};
-    Joycon_IrsResolutionCode resolution_code{Joycon_IrsResolutionCode::Size40x30};
-    Joycon_IrsFragments fragments{Joycon_IrsFragments::Size40x30};
-    Joycon_IrLeds leds{Joycon_IrLeds::BrightAndDim};
-    Joycon_IrExLedFilter led_filter{Joycon_IrExLedFilter::Enabled};
-    Joycon_IrImageFlip image_flip{Joycon_IrImageFlip::Normal};
-    u8 digital_gain{0x01};
-    u16 exposure{0x2490};
-    u16 led_intensity{0x0f10};
-    u32 denoise{0x012344};
+    Joycon_IrsMode m_irsMode{Joycon_IrsMode::ImageTransfer};
+    Joycon_IrsResolution m_resolution{Joycon_IrsResolution::Size40x30};
+    Joycon_IrsResolutionCode m_resolutionCode{Joycon_IrsResolutionCode::Size40x30};
+    Joycon_IrsFragments m_fragments{Joycon_IrsFragments::Size40x30};
+    Joycon_IrLeds m_leds{Joycon_IrLeds::BrightAndDim};
+    Joycon_IrExLedFilter m_ledFilter{Joycon_IrExLedFilter::Enabled};
+    Joycon_IrImageFlip m_imageFlip{Joycon_IrImageFlip::Normal};
+    u8 m_digitalGain{0x01};
+    u16 m_exposure{0x2490};
+    u16 m_ledIntensity{0x0f10};
+    u32 m_denoise{0x012344};
 
-    u8 packet_fragment{};
-    std::vector<u8> buf_image; // 8bpp greyscale image.
+    u8 m_packetFragment{};
+    std::vector<u8> m_bufImage; // 8bpp greyscale image.
 
-    bool is_enabled{};
+    bool m_isEnabled{};
 };

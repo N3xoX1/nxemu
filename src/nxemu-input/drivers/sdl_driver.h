@@ -93,14 +93,14 @@ private:
     bool IsButtonOnLeftSide(NativeButtonValues button) const;
 
     /// Queue of vibration request to controllers
-    Common::SPSCQueue<VibrationRequest> vibration_queue;
+    Common::SPSCQueue<VibrationRequest> m_vibrationQueue;
 
     /// Map of GUID of a list of corresponding virtual Joysticks
-    SDLJoystickMap joystick_map;
-    std::mutex joystick_map_mutex;
+    SDLJoystickMap m_joystickMap;
+    std::mutex m_joystickMapMutex;
 
-    bool start_thread = false;
-    std::atomic<bool> initialized = false;
+    bool m_startThread = false;
+    std::atomic<bool> m_initialized = false;
 
-    std::thread vibration_thread;
+    std::thread m_vibrationThread;
 };

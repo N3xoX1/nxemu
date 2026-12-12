@@ -70,48 +70,48 @@ private:
     void SetOrientationFromAccelerometer();
 
     // PID constants
-    f32 kp;
-    f32 ki;
-    f32 kd;
+    f32 m_kp;
+    f32 m_ki;
+    f32 m_kd;
 
     // PID errors
-    Common::Vec3f real_error;
-    Common::Vec3f integral_error;
-    Common::Vec3f derivative_error;
+    Common::Vec3f m_realError;
+    Common::Vec3f m_integralError;
+    Common::Vec3f m_derivativeError;
 
     // Quaternion containing the device orientation
-    Common::Quaternion<f32> quat;
+    Common::Quaternion<f32> m_quat;
 
     // Number of full rotations in each axis
-    vec3f_t rotations;
+    vec3f_t m_rotations;
 
     // Acceleration vector measurement in G force
-    vec3f_t accel;
+    vec3f_t m_accel;
 
     // Gyroscope vector measurement in radians/s.
-    vec3f_t gyro;
+    vec3f_t m_gyro;
 
     // Vector to be subtracted from gyro measurements
-    vec3f_t gyro_bias;
+    vec3f_t m_gyroBias;
 
     // Minimum gyro amplitude to detect if the device is moving
-    f32 gyro_threshold = 0.0f;
+    f32 m_gyroThreshold = 0.0f;
 
     // Multiplies gyro_threshold by this value
-    f32 user_gyro_threshold = 0.0f;
+    f32 m_userGyroThreshold = 0.0f;
 
     // Number of invalid sequential data
-    u32 reset_counter = 0;
+    u32 m_resetCounter = 0;
 
     // If the provided data is invalid the device will be autocalibrated
-    bool reset_enabled = true;
+    bool m_resetEnabled = true;
 
     // Use accelerometer values to calculate position
-    bool only_accelerometer = true;
+    bool m_onlyAccelerometer = true;
 
     // When enabled it will aggressively adjust for gyro drift
-    bool calibration_mode = false;
+    bool m_calibrationMode = false;
 
     // Used to auto disable calibration mode
-    std::size_t calibration_counter = 0;
+    std::size_t m_calibrationCounter = 0;
 };

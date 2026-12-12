@@ -23,11 +23,11 @@ void InputDevices::ReloadInput()
     // Native Mouse is mapped on port 1, pad 0
     const Common::ParamPackage mouse_params{"engine:mouse,port:1,pad:0"};
 
-    // Keyboard keys is mapped on port 1, pad 0 for normal keys, pad 1 for moddifier keys
+    // Keyboard keys is mapped on port 1, pad 0 for normal keys, pad 1 for modifier keys
     const Common::ParamPackage keyboard_params{"engine:keyboard,port:1"};
 
     std::size_t key_index = 0;
-    for (std::unique_ptr<InputDevice> & mouse_device : mouse_button_devices)
+    for (std::unique_ptr<InputDevice> & mouse_device : m_mouseButtonDevices)
     {
         Common::ParamPackage mouse_button_params = mouse_params;
         mouse_button_params.Set("button", static_cast<int>(key_index));
@@ -41,11 +41,11 @@ void InputDevices::ReloadInput()
     mouse_position_params.Set("deadzone", 0.0f);
     mouse_position_params.Set("range", 1.0f);
     mouse_position_params.Set("threshold", 0.0f);
-    mouse_stick_device = CreateInputDevice(mouse_position_params);
+    m_mouseStickDevice = CreateInputDevice(mouse_position_params);
 
     // First two axis are reserved for mouse position
     key_index = 2;
-    for (std::unique_ptr<InputDevice> & mouse_device : mouse_wheel_devices)
+    for (std::unique_ptr<InputDevice> & mouse_device : m_mouseWheelDevices)
     {
         Common::ParamPackage mouse_wheel_params = mouse_params;
         mouse_wheel_params.Set("axis", static_cast<int>(key_index));
@@ -54,7 +54,7 @@ void InputDevices::ReloadInput()
     }
 
     key_index = 0;
-    for (std::unique_ptr<InputDevice> & keyboard_device : keyboard_devices)
+    for (std::unique_ptr<InputDevice> & keyboard_device : m_keyboardDevices)
     {
         Common::ParamPackage keyboard_key_params = keyboard_params;
         keyboard_key_params.Set("button", static_cast<int>(key_index));
@@ -64,70 +64,70 @@ void InputDevices::ReloadInput()
     }
 
     key_index = 0;
-    for (std::unique_ptr<InputDevice> & keyboard_device : keyboard_modifier_devices)
+    for (std::unique_ptr<InputDevice> & keyboard_device : m_keyboardModifierDevices)
     {
-        Common::ParamPackage keyboard_moddifier_params = keyboard_params;
-        keyboard_moddifier_params.Set("button", static_cast<int>(key_index));
-        keyboard_moddifier_params.Set("pad", 1);
-        keyboard_device = CreateInputDevice(keyboard_moddifier_params);
+        Common::ParamPackage keyboard_modifier_params = keyboard_params;
+        keyboard_modifier_params.Set("button", static_cast<int>(key_index));
+        keyboard_modifier_params.Set("pad", 1);
+        keyboard_device = CreateInputDevice(keyboard_modifier_params);
         key_index++;
     }
 
-    for (std::size_t index = 0; index < mouse_button_devices.size(); ++index)
+    for (std::size_t index = 0; index < m_mouseButtonDevices.size(); ++index)
     {
-        if (!mouse_button_devices[index])
+        if (!m_mouseButtonDevices[index])
         {
             continue;
         }
-        mouse_button_devices[index]->SetCallback({
+        m_mouseButtonDevices[index]->SetCallback({
             .on_change = [this, index](const CallbackStatus & callback) {
                 SetMouseButton(callback, index);
             },
         });
     }
 
-    for (std::size_t index = 0; index < mouse_wheel_devices.size(); ++index)
+    for (std::size_t index = 0; index < m_mouseWheelDevices.size(); ++index)
     {
-        if (!mouse_wheel_devices[index])
+        if (!m_mouseWheelDevices[index])
         {
             continue;
         }
-        mouse_wheel_devices[index]->SetCallback({
+        m_mouseWheelDevices[index]->SetCallback({
             .on_change = [this, index](const CallbackStatus & callback) {
                 SetMouseWheel(callback, index);
             },
         });
     }
 
-    if (mouse_stick_device)
+    if (m_mouseStickDevice)
     {
-        mouse_stick_device->SetCallback({
+        m_mouseStickDevice->SetCallback({
             .on_change = [this](const CallbackStatus & callback) {
                 SetMousePosition(callback);
             },
         });
     }
 
-    for (std::size_t index = 0; index < keyboard_devices.size(); ++index)
+    for (std::size_t index = 0; index < m_keyboardDevices.size(); ++index)
     {
-        if (!keyboard_devices[index])
+        if (!m_keyboardDevices[index])
         {
             continue;
         }
-        keyboard_devices[index]->SetCallback({
+        m_keyboardDevices[index]->SetCallback({
             .on_change = [this, index](const CallbackStatus & callback) {
                 SetKeyboardButton(callback, index);
             },
         });
     }
 
-    for (std::size_t index = 0; index < keyboard_modifier_devices.size(); ++index)
+    for (std::size_t index = 0; index < m_keyboardModifierDevices.size(); ++index)
     {
-        if (!keyboard_modifier_devices[index])
+        if (!m_keyboardModifierDevices[index])
         {
             continue;
         }
-        keyboard_modifier_devices[index]->SetCallback({
+        m_keyboardModifierDevices[index]->SetCallback({
             .on_change = [this, index](const CallbackStatus & callback) {
                 SetKeyboardModifier(callback, index);
             },
@@ -137,20 +137,20 @@ void InputDevices::ReloadInput()
 
 void InputDevices::UnloadInput()
 {
-    for (std::unique_ptr<InputDevice> & button : mouse_button_devices)
+    for (std::unique_ptr<InputDevice> & button : m_mouseButtonDevices)
     {
         button.reset();
     }
-    for (std::unique_ptr<InputDevice> & analog : mouse_wheel_devices)
+    for (std::unique_ptr<InputDevice> & analog : m_mouseWheelDevices)
     {
         analog.reset();
     }
-    mouse_stick_device.reset();
-    for (std::unique_ptr<InputDevice> & button : keyboard_devices)
+    m_mouseStickDevice.reset();
+    for (std::unique_ptr<InputDevice> & button : m_keyboardDevices)
     {
         button.reset();
     }
-    for (std::unique_ptr<InputDevice> & button : keyboard_modifier_devices)
+    for (std::unique_ptr<InputDevice> & button : m_keyboardModifierDevices)
     {
         button.reset();
     }
@@ -158,14 +158,14 @@ void InputDevices::UnloadInput()
 
 void InputDevices::SetKeyboardButton(const CallbackStatus & callback, std::size_t index)
 {
-    if (index >= device_status.keyboard_values.size())
+    if (index >= m_deviceStatus.keyboard_values.size())
     {
         return;
     }
-    std::unique_lock lock{mutex};
+    std::unique_lock lock{m_mutex};
     bool value_changed = false;
     const ButtonStatus new_status = TransformToButton(callback);
-    ButtonStatus & current_status = device_status.keyboard_values[index];
+    ButtonStatus & current_status = m_deviceStatus.keyboard_values[index];
     current_status.toggle = new_status.toggle;
 
     // Update button status with current status
@@ -207,7 +207,7 @@ void InputDevices::SetKeyboardButton(const CallbackStatus & callback, std::size_
 void InputDevices::UpdateKey(std::size_t key_index, bool status)
 {
     constexpr std::size_t KEYS_PER_BYTE = 8;
-    u8 & entry = device_status.keyboard_state.key[key_index / KEYS_PER_BYTE];
+    u8 & entry = m_deviceStatus.keyboard_state.key[key_index / KEYS_PER_BYTE];
     const u8 mask = static_cast<u8>(1 << (key_index % KEYS_PER_BYTE));
     if (status)
     {
@@ -226,14 +226,14 @@ static bool EitherPressed(const KeyboardModifierValues & values, KeyboardModifie
 
 void InputDevices::SetKeyboardModifier(const CallbackStatus & callback, std::size_t index)
 {
-    if (index >= device_status.keyboard_moddifier_values.size())
+    if (index >= m_deviceStatus.keyboard_modifier_values.size())
     {
         return;
     }
-    std::unique_lock lock{mutex};
+    std::unique_lock lock{m_mutex};
     bool value_changed = false;
     const ButtonStatus new_status = TransformToButton(callback);
-    ButtonStatus & current_status = device_status.keyboard_moddifier_values[index];
+    ButtonStatus & current_status = m_deviceStatus.keyboard_modifier_values[index];
     current_status.toggle = new_status.toggle;
 
     // Update button status with current
@@ -272,36 +272,36 @@ void InputDevices::SetKeyboardModifier(const CallbackStatus & callback, std::siz
     {
     case KeyboardModifier::LeftControl:
     case KeyboardModifier::RightControl:
-        device_status.keyboard_moddifier_state.control.Assign(EitherPressed(device_status.keyboard_moddifier_values, KeyboardModifier::LeftControl, KeyboardModifier::RightControl));
+        m_deviceStatus.keyboard_modifier_state.control.Assign(EitherPressed(m_deviceStatus.keyboard_modifier_values, KeyboardModifier::LeftControl, KeyboardModifier::RightControl));
         break;
     case KeyboardModifier::LeftShift:
     case KeyboardModifier::RightShift:
-        device_status.keyboard_moddifier_state.shift.Assign(EitherPressed(device_status.keyboard_moddifier_values, KeyboardModifier::LeftShift, KeyboardModifier::RightShift));
+        m_deviceStatus.keyboard_modifier_state.shift.Assign(EitherPressed(m_deviceStatus.keyboard_modifier_values, KeyboardModifier::LeftShift, KeyboardModifier::RightShift));
         break;
     case KeyboardModifier::LeftAlt:
-        device_status.keyboard_moddifier_state.left_alt.Assign(current_status.value);
+        m_deviceStatus.keyboard_modifier_state.left_alt.Assign(current_status.value);
         break;
     case KeyboardModifier::RightAlt:
-        device_status.keyboard_moddifier_state.right_alt.Assign(current_status.value);
+        m_deviceStatus.keyboard_modifier_state.right_alt.Assign(current_status.value);
         break;
     case KeyboardModifier::LeftMeta:
     case KeyboardModifier::RightMeta:
-        device_status.keyboard_moddifier_state.gui.Assign(EitherPressed(device_status.keyboard_moddifier_values, KeyboardModifier::LeftMeta, KeyboardModifier::RightMeta));
+        m_deviceStatus.keyboard_modifier_state.gui.Assign(EitherPressed(m_deviceStatus.keyboard_modifier_values, KeyboardModifier::LeftMeta, KeyboardModifier::RightMeta));
         break;
     case KeyboardModifier::CapsLock:
-        device_status.keyboard_moddifier_state.caps_lock.Assign(current_status.value);
+        m_deviceStatus.keyboard_modifier_state.caps_lock.Assign(current_status.value);
         break;
     case KeyboardModifier::ScrollLock:
-        device_status.keyboard_moddifier_state.scroll_lock.Assign(current_status.value);
+        m_deviceStatus.keyboard_modifier_state.scroll_lock.Assign(current_status.value);
         break;
     case KeyboardModifier::NumLock:
-        device_status.keyboard_moddifier_state.num_lock.Assign(current_status.value);
+        m_deviceStatus.keyboard_modifier_state.num_lock.Assign(current_status.value);
         break;
     case KeyboardModifier::Katakana:
-        device_status.keyboard_moddifier_state.katakana.Assign(current_status.value);
+        m_deviceStatus.keyboard_modifier_state.katakana.Assign(current_status.value);
         break;
     case KeyboardModifier::Hiragana:
-        device_status.keyboard_moddifier_state.hiragana.Assign(current_status.value);
+        m_deviceStatus.keyboard_modifier_state.hiragana.Assign(current_status.value);
         break;
     case KeyboardModifier::NumKeyboardMods:
         break;
@@ -310,14 +310,14 @@ void InputDevices::SetKeyboardModifier(const CallbackStatus & callback, std::siz
 
 void InputDevices::SetMouseButton(const CallbackStatus & callback, std::size_t index)
 {
-    if (index >= device_status.mouse_button_values.size())
+    if (index >= m_deviceStatus.mouse_button_values.size())
     {
         return;
     }
-    std::unique_lock lock{mutex};
+    std::unique_lock lock{m_mutex};
     bool value_changed = false;
     const ButtonStatus new_status = TransformToButton(callback);
-    ButtonStatus & current_status = device_status.mouse_button_values[index];
+    ButtonStatus & current_status = m_deviceStatus.mouse_button_values[index];
     current_status.toggle = new_status.toggle;
 
     // Update button status with current
@@ -355,19 +355,19 @@ void InputDevices::SetMouseButton(const CallbackStatus & callback, std::size_t i
     switch ((MouseButton)index)
     {
     case MouseButton::Left:
-        device_status.mouse_button_state.left.Assign(current_status.value);
+        m_deviceStatus.mouse_button_state.left.Assign(current_status.value);
         break;
     case MouseButton::Right:
-        device_status.mouse_button_state.right.Assign(current_status.value);
+        m_deviceStatus.mouse_button_state.right.Assign(current_status.value);
         break;
     case MouseButton::Middle:
-        device_status.mouse_button_state.middle.Assign(current_status.value);
+        m_deviceStatus.mouse_button_state.middle.Assign(current_status.value);
         break;
     case MouseButton::Forward:
-        device_status.mouse_button_state.forward.Assign(current_status.value);
+        m_deviceStatus.mouse_button_state.forward.Assign(current_status.value);
         break;
     case MouseButton::Back:
-        device_status.mouse_button_state.back.Assign(current_status.value);
+        m_deviceStatus.mouse_button_state.back.Assign(current_status.value);
         break;
     case MouseButton::NumMouseButtons:
         break;
@@ -376,22 +376,22 @@ void InputDevices::SetMouseButton(const CallbackStatus & callback, std::size_t i
 
 void InputDevices::SetMouseWheel(const CallbackStatus & callback, std::size_t index)
 {
-    if (index >= device_status.mouse_wheel_values.size())
+    if (index >= m_deviceStatus.mouse_wheel_values.size())
     {
         return;
     }
-    std::unique_lock lock{mutex};
+    std::unique_lock lock{m_mutex};
     const AnalogStatus analog_value = TransformToAnalog(callback);
 
-    device_status.mouse_wheel_values[index] = analog_value;
+    m_deviceStatus.mouse_wheel_values[index] = analog_value;
 
     switch ((MouseWheel)index)
     {
     case MouseWheel::X:
-        device_status.mouse_wheel_state.x = static_cast<s32>(analog_value.value);
+        m_deviceStatus.mouse_wheel_state.x = static_cast<s32>(analog_value.value);
         break;
     case MouseWheel::Y:
-        device_status.mouse_wheel_state.y = static_cast<s32>(analog_value.value);
+        m_deviceStatus.mouse_wheel_state.y = static_cast<s32>(analog_value.value);
         break;
     case MouseWheel::NumMouseWheels:
         break;
@@ -400,29 +400,29 @@ void InputDevices::SetMouseWheel(const CallbackStatus & callback, std::size_t in
 
 void InputDevices::SetMousePosition(const CallbackStatus & callback)
 {
-    std::unique_lock lock{mutex};
+    std::unique_lock lock{m_mutex};
     const TouchStatus touch_value = TransformToTouch(callback);
 
-    device_status.mouse_stick_value = touch_value;
+    m_deviceStatus.mouse_stick_value = touch_value;
 
-    device_status.mouse_position_state.x = touch_value.x.value;
-    device_status.mouse_position_state.y = touch_value.y.value;
+    m_deviceStatus.mouse_position_state.x = touch_value.x.value;
+    m_deviceStatus.mouse_position_state.y = touch_value.y.value;
 }
 
 void InputDevices::GetKeyboardState(InputKeyboardState & state) const
 {
-    std::scoped_lock lock{mutex};
-    static_assert(sizeof(state.keys) == sizeof(device_status.keyboard_state.key));
-    std::memcpy(state.keys, device_status.keyboard_state.key.data(), sizeof(state.keys));
-    state.modifiers = device_status.keyboard_moddifier_state.raw;
+    std::scoped_lock lock{m_mutex};
+    static_assert(sizeof(state.keys) == sizeof(m_deviceStatus.keyboard_state.key));
+    std::memcpy(state.keys, m_deviceStatus.keyboard_state.key.data(), sizeof(state.keys));
+    state.modifiers = m_deviceStatus.keyboard_modifier_state.raw;
 }
 
 void InputDevices::GetMouseState(InputMouseState & state) const
 {
-    std::scoped_lock lock{mutex};
-    state.buttons = device_status.mouse_button_state.raw;
-    state.x = device_status.mouse_position_state.x;
-    state.y = device_status.mouse_position_state.y;
-    state.wheel_x = device_status.mouse_wheel_state.x;
-    state.wheel_y = device_status.mouse_wheel_state.y;
+    std::scoped_lock lock{m_mutex};
+    state.buttons = m_deviceStatus.mouse_button_state.raw;
+    state.x = m_deviceStatus.mouse_position_state.x;
+    state.y = m_deviceStatus.mouse_position_state.y;
+    state.wheel_x = m_deviceStatus.mouse_wheel_state.x;
+    state.wheel_y = m_deviceStatus.mouse_wheel_state.y;
 }

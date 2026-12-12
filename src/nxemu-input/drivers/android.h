@@ -84,8 +84,8 @@ public:
 
 private:
 #ifdef ANDROID
-    std::unordered_map<PadIdentifier, jobject> input_devices;
-    mutable std::mutex input_mutex;
+    std::unordered_map<PadIdentifier, jobject> m_inputDevices;
+    mutable std::mutex m_inputMutex;
 #endif
 
     /// Returns the correct identifier corresponding to the player index
@@ -152,6 +152,6 @@ private:
     const std::vector<std::string> flipped_xy_vids{sony_vid, razer_vid, redmagic_vid, backbone_labs_vid, xbox_vid};
 
     /// Queue of vibration request to controllers
-    Common::SPSCQueue<VibrationRequest, true> vibration_queue;
-    std::jthread vibration_thread;
+    Common::SPSCQueue<VibrationRequest, true> m_vibrationQueue;
+    std::jthread m_vibrationThread;
 };

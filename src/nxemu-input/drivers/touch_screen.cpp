@@ -27,7 +27,7 @@ void TouchScreenDriver::TouchMoved(float x, float y, std::size_t finger_id)
         return;
     }
     const std::size_t i = index.value();
-    fingers[i].is_active = true;
+    m_fingers[i].is_active = true;
     SetButton(identifier, static_cast<int>(i), true);
     SetAxis(identifier, static_cast<int>(i * 2), x);
     SetAxis(identifier, static_cast<int>(i * 2 + 1), y);
@@ -48,8 +48,8 @@ void TouchScreenDriver::TouchPressed(float x, float y, std::size_t finger_id)
         return;
     }
     const std::size_t i = index.value();
-    fingers[i].is_enabled = true;
-    fingers[i].finger_id = finger_id;
+    m_fingers[i].is_enabled = true;
+    m_fingers[i].finger_id = finger_id;
     TouchMoved(x, y, finger_id);
 }
 
@@ -61,7 +61,7 @@ void TouchScreenDriver::TouchReleased(std::size_t finger_id)
         return;
     }
     const std::size_t i = index.value();
-    fingers[i].is_enabled = false;
+    m_fingers[i].is_enabled = false;
     SetButton(identifier, static_cast<int>(i), false);
     SetAxis(identifier, static_cast<int>(i * 2), 0.0f);
     SetAxis(identifier, static_cast<int>(i * 2 + 1), 0.0f);
@@ -71,7 +71,7 @@ std::optional<std::size_t> TouchScreenDriver::GetIndexFromFingerId(std::size_t f
 {
     for (std::size_t index = 0; index < MAX_FINGER_COUNT; ++index)
     {
-        const FingerStatus & finger = fingers[index];
+        const FingerStatus & finger = m_fingers[index];
         if (!finger.is_enabled)
         {
             continue;
@@ -88,7 +88,7 @@ std::optional<std::size_t> TouchScreenDriver::GetNextFreeIndex() const
 {
     for (std::size_t index = 0; index < MAX_FINGER_COUNT; ++index)
     {
-        if (!fingers[index].is_enabled)
+        if (!m_fingers[index].is_enabled)
         {
             return index;
         }
@@ -98,7 +98,7 @@ std::optional<std::size_t> TouchScreenDriver::GetNextFreeIndex() const
 
 void TouchScreenDriver::ClearActiveFlag()
 {
-    for (FingerStatus & finger : fingers)
+    for (FingerStatus & finger : m_fingers)
     {
         finger.is_active = false;
     }
@@ -106,7 +106,7 @@ void TouchScreenDriver::ClearActiveFlag()
 
 void TouchScreenDriver::ReleaseInactiveTouch()
 {
-    for (const FingerStatus & finger : fingers)
+    for (const FingerStatus & finger : m_fingers)
     {
         if (!finger.is_active)
         {
@@ -117,7 +117,7 @@ void TouchScreenDriver::ReleaseInactiveTouch()
 
 void TouchScreenDriver::ReleaseAllTouch()
 {
-    for (const FingerStatus & finger : fingers)
+    for (const FingerStatus & finger : m_fingers)
     {
         if (finger.is_enabled)
         {

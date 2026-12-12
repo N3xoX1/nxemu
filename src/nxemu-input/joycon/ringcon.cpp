@@ -49,7 +49,7 @@ InputDriverResult Joycon_RingConProtocol::DisableRingCon()
         result = EnableMCU(false);
     }
 
-    is_enabled = false;
+    m_isEnabled = false;
 
     return result;
 }
@@ -72,7 +72,7 @@ InputDriverResult Joycon_RingConProtocol::StartRingconPolling()
     }
     if (result == InputDriverResult::Success)
     {
-        is_enabled = true;
+        m_isEnabled = true;
     }
 
     return result;
@@ -128,5 +128,5 @@ InputDriverResult Joycon_RingConProtocol::ConfigureRing()
 
 bool Joycon_RingConProtocol::IsEnabled() const
 {
-    return is_enabled;
+    return m_isEnabled;
 }

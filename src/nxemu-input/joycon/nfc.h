@@ -97,7 +97,7 @@ private:
 
     Joycon_TagUUID GetTagUUID(std::span<const u8> data) const;
 
-    bool is_enabled{};
-    bool is_polling{};
-    std::size_t update_counter{};
+    bool m_isEnabled{};
+    bool m_isPolling{};
+    std::size_t m_updateCounter{};
 };

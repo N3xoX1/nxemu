@@ -31,5 +31,5 @@ private:
 
     InputDriverResult ConfigureRing();
 
-    bool is_enabled{};
+    bool m_isEnabled{};
 };

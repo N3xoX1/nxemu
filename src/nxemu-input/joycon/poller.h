@@ -17,7 +17,7 @@
 class JoyconPoller
 {
 public:
-    JoyconPoller(Joycon_ControllerType device_type_, Joycon_JoyStickCalibration left_stick_calibration_, Joycon_JoyStickCalibration right_stick_calibration_, Joycon_MotionCalibration motion_calibration_);
+    JoyconPoller(Joycon_ControllerType device_type_, Joycon_StickCalibration left_stick_calibration_, Joycon_StickCalibration right_stick_calibration_, Joycon_MotionCalibration motion_calibration_);
 
     void SetCallbacks(const JoyconCallbacks & callbacks_);
 
@@ -45,7 +45,7 @@ private:
     void UpdatePassiveProPadInput(const Joycon_InputReportPassive & buffer);
 
     /// Returns a calibrated joystick axis from raw axis data
-    f32 GetAxisValue(u16 raw_value, Joycon_JoyStickAxisCalibration calibration) const;
+    f32 GetAxisValue(u16 raw_value, Joycon_StickAxisCalibration calibration) const;
 
     /// Returns a digital joystick axis from passive axis data
     std::pair<f32, f32> GetPassiveAxisValue(Joycon_PassivePadStick raw_value) const;
@@ -62,12 +62,12 @@ private:
     /// Returns motion data from a buffer
     Joycon_MotionData GetMotionInput(const Joycon_InputReportActive & input, const Joycon_MotionStatus & motion_status) const;
 
-    Joycon_ControllerType device_type{};
+    Joycon_ControllerType m_deviceType{};
 
     // Device calibration
-    Joycon_JoyStickCalibration left_stick_calibration{};
-    Joycon_JoyStickCalibration right_stick_calibration{};
-    Joycon_MotionCalibration motion_calibration{};
+    Joycon_StickCalibration m_leftStickCalibration{};
+    Joycon_StickCalibration m_rightStickCalibration{};
+    Joycon_MotionCalibration m_motionCalibration{};
 
-    JoyconCallbacks callbacks{};
+    JoyconCallbacks m_callbacks{};
 };

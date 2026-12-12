@@ -115,21 +115,21 @@ private:
 
     ButtonNames GetUIButtonName(const IParamPackage & params) const;
 
-    std::unique_ptr<LibUSBDeviceHandle> usb_adapter_handle;
-    std::array<GCController, 4> pads;
+    std::unique_ptr<LibUSBDeviceHandle> m_usbAdapterHandle;
+    std::array<GCController, 4> m_pads;
 
-    std::jthread adapter_input_thread;
-    std::jthread adapter_scan_thread;
-    bool restart_scan_thread{};
+    std::jthread m_adapterInputThread;
+    std::jthread m_adapterScanThread;
+    bool m_restartScanThread{};
 
-    std::unique_ptr<LibUSBContext> libusb_ctx;
+    std::unique_ptr<LibUSBContext> m_libusbCtx;
 
-    u8 input_endpoint{0};
-    u8 output_endpoint{0};
-    u8 input_error_counter{0};
-    u8 output_error_counter{0};
-    int vibration_counter{0};
+    u8 m_inputEndpoint{0};
+    u8 m_outputEndpoint{0};
+    u8 m_inputErrorCounter{0};
+    u8 m_outputErrorCounter{0};
+    int m_vibrationCounter{0};
 
-    bool rumble_enabled{true};
-    bool vibration_changed{true};
+    bool m_rumbleEnabled{true};
+    bool m_vibrationChanged{true};
 };

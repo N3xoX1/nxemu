@@ -100,10 +100,10 @@ private:
 
     InputNfcState TranslateDriverResult(InputDriverResult result) const;
 
-    std::jthread scan_thread;
+    std::jthread m_scanThread;
 
     // Joycon types are split by type to ease supporting dualjoycon configurations
-    JoyconHandles left_joycons{};
-    JoyconHandles right_joycons{};
-    JoyconHandles pro_controller{};
+    JoyconHandles m_leftJoycons{};
+    JoyconHandles m_rightJoycons{};
+    JoyconHandles m_proController{};
 };

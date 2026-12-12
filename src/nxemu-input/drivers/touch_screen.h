@@ -61,5 +61,5 @@ private:
 
     std::optional<std::size_t> GetNextFreeIndex() const;
 
-    std::array<FingerStatus, MAX_FINGER_COUNT> fingers{};
+    std::array<FingerStatus, MAX_FINGER_COUNT> m_fingers{};
 };

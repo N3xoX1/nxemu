@@ -96,65 +96,65 @@ private:
     SupportedFeatures GetSupportedFeatures();
 
     // Protocol Features
-    std::unique_ptr<Joycon_CalibrationProtocol> calibration_protocol;
-    std::unique_ptr<Joycon_GenericProtocol> generic_protocol;
-    std::unique_ptr<Joycon_IrsProtocol> irs_protocol;
-    std::unique_ptr<Joycon_NfcProtocol> nfc_protocol;
-    std::unique_ptr<JoyconPoller> joycon_poller;
-    std::unique_ptr<Joycon_RingConProtocol> ring_protocol;
-    std::unique_ptr<Joycon_RumbleProtocol> rumble_protocol;
+    std::unique_ptr<Joycon_CalibrationProtocol> m_calibrationProtocol;
+    std::unique_ptr<Joycon_GenericProtocol> m_genericProtocol;
+    std::unique_ptr<Joycon_IrsProtocol> m_irsProtocol;
+    std::unique_ptr<Joycon_NfcProtocol> m_nfcProtocol;
+    std::unique_ptr<JoyconPoller> m_joyconPoller;
+    std::unique_ptr<Joycon_RingConProtocol> m_ringProtocol;
+    std::unique_ptr<Joycon_RumbleProtocol> m_rumbleProtocol;
 
     // Connection status
-    std::atomic<bool> is_connected{};
-    u64 delta_time;
-    std::size_t error_counter{};
-    std::shared_ptr<JoyconHandle> hidapi_handle;
-    std::chrono::time_point<std::chrono::steady_clock> last_update;
+    std::atomic<bool> m_isConnected{};
+    u64 m_deltaTime;
+    std::size_t m_errorCounter{};
+    std::shared_ptr<JoyconHandle> m_hidapiHandle;
+    std::chrono::time_point<std::chrono::steady_clock> m_lastUpdate;
 
     // External device status
-    bool starlink_connected{};
-    bool ring_connected{};
-    bool amiibo_detected{};
-    bool is_ring_disabled_by_irs{};
+    bool m_starlinkConnected{};
+    bool m_ringConnected{};
+    bool m_amiiboDetected{};
+    bool m_isRingDisabledByIrs{};
 
     // Hardware configuration
-    u8 leds{};
-    Joycon_ReportMode mode{};
-    bool input_only_device{};
-    bool passive_enabled{};   // Low power mode, Ideal for multiple controllers at the same time
-    bool hidbus_enabled{};    // External device support
-    bool irs_enabled{};       // Infrared camera input
-    bool motion_enabled{};    // Enables motion input
-    bool nfc_enabled{};       // Enables Amiibo detection
-    bool vibration_enabled{}; // Allows vibrations
+    u8 m_leds{};
+    Joycon_ReportMode m_mode{};
+    bool m_inputOnlyDevice{};
+    bool m_passiveEnabled{};   // Low power mode, Ideal for multiple controllers at the same time
+    bool m_hidbusEnabled{};    // External device support
+    bool m_irsEnabled{};       // Infrared camera input
+    bool m_motionEnabled{};    // Enables motion input
+    bool m_nfcEnabled{};       // Enables Amiibo detection
+    bool m_vibrationEnabled{}; // Allows vibrations
 
     // Calibration data
-    Joycon_GyroSensitivity gyro_sensitivity{};
-    Joycon_GyroPerformance gyro_performance{};
-    Joycon_AccelerometerSensitivity accelerometer_sensitivity{};
-    Joycon_AccelerometerPerformance accelerometer_performance{};
-    Joycon_JoyStickCalibration left_stick_calibration{};
-    Joycon_JoyStickCalibration right_stick_calibration{};
-    Joycon_MotionCalibration motion_calibration{};
-    Joycon_RingCalibration ring_calibration{};
+    Joycon_GyroSensitivity m_gyroSensitivity{};
+    Joycon_GyroPerformance m_gyroPerformance{};
+    Joycon_AccelerometerSensitivity m_accelerometerSensitivity{};
+    Joycon_AccelerometerPerformance m_accelerometerPerformance{};
+    Joycon_StickCalibration m_leftStickCalibration{};
+    Joycon_StickCalibration m_rightStickCalibration{};
+    Joycon_MotionCalibration m_motionCalibration{};
+    Joycon_RingCalibration m_ringCalibration{};
 
     // Fixed joycon info
-    Joycon_FirmwareVersion version{};
-    Joycon_Color color{};
-    std::size_t port{};
-    Joycon_ControllerType device_type{};        // Device type reported by controller
-    Joycon_ControllerType handle_device_type{}; // Device type reported by hidapi
-    Joycon_SerialNumber serial_number{};        // Serial number reported by controller
-    Joycon_SerialNumber handle_serial_number{}; // Serial number type reported by hidapi
-    SupportedFeatures supported_features{};
+    Joycon_FirmwareVersion m_version{};
+    Joycon_Color m_color{};
+    std::size_t m_port{};
+    Joycon_ControllerType m_deviceType{};       // Device type reported by controller
+    Joycon_ControllerType m_handleDeviceType{}; // Device type reported by hidapi
+    Joycon_SerialNumber m_serialNumber{};       // Serial number reported by controller
+    Joycon_SerialNumber m_handleSerialNumber{}; // Serial number type reported by hidapi
+    SupportedFeatures m_supportedFeatures{};
 
     /// Queue of vibration request to controllers
-    InputDriverResult last_vibration_result{InputDriverResult::Success};
-    Common::SPSCQueue<Joycon_VibrationValue> vibration_queue;
+    InputDriverResult m_lastVibrationResult{InputDriverResult::Success};
+    Common::SPSCQueue<Joycon_VibrationValue> m_vibrationQueue;
 
     // Thread related
-    mutable std::mutex mutex;
-    std::jthread input_thread;
-    bool input_thread_running{};
-    bool disable_input_thread{};
+    mutable std::mutex m_mutex;
+    std::jthread m_inputThread;
+    bool m_inputThreadRunning{};
+    bool m_disableInputThread{};
 };
