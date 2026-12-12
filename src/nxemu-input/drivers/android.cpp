@@ -14,10 +14,7 @@
 #include <jni.h>
 #endif
 
-namespace InputCommon
-{
-
-Android::Android(std::string input_engine_) :
+AndroidDriver::AndroidDriver(std::string input_engine_) :
     InputEngine(std::move(input_engine_))
 {
     vibration_thread = std::jthread([this]([[maybe_unused]] std::stop_token token) {
@@ -33,10 +30,10 @@ Android::Android(std::string input_engine_) :
     });
 }
 
-Android::~Android() = default;
+AndroidDriver::~AndroidDriver() = default;
 
 #ifdef ANDROID
-void Android::RegisterController(jobject j_input_device)
+void AndroidDriver::RegisterController(jobject j_input_device)
 {
     if (j_input_device == nullptr || GetNxInputDeviceGetGUID() == nullptr)
     {
@@ -85,21 +82,21 @@ void Android::RegisterController(jobject j_input_device)
 }
 #endif
 
-void Android::SetButtonState(std::string guid, size_t port, int button_id, bool value)
+void AndroidDriver::SetButtonState(std::string guid, size_t port, int button_id, bool value)
 {
     const PadIdentifier identifier = GetIdentifier(guid, port);
     PreSetController(identifier);
     SetButton(identifier, button_id, value);
 }
 
-void Android::SetAxisPosition(std::string guid, size_t port, int axis_id, float value)
+void AndroidDriver::SetAxisPosition(std::string guid, size_t port, int axis_id, float value)
 {
     const PadIdentifier identifier = GetIdentifier(guid, port);
     PreSetController(identifier);
     SetAxis(identifier, axis_id, value);
 }
 
-void Android::SetMotionState(std::string guid, size_t port, u64 delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z)
+void AndroidDriver::SetMotionState(std::string guid, size_t port, u64 delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z)
 {
     const PadIdentifier identifier = GetIdentifier(guid, port);
     PreSetController(identifier);
@@ -115,16 +112,16 @@ void Android::SetMotionState(std::string guid, size_t port, u64 delta_timestamp,
     SetMotion(identifier, 0, motion_data);
 }
 
-Common::Input::DriverResult Android::SetVibration([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const Common::Input::VibrationStatus & vibration)
+InputDriverResult AndroidDriver::SetVibration([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const VibrationStatus & vibration)
 {
     vibration_queue.Push(VibrationRequest{
         .identifier = identifier,
         .vibration = vibration,
     });
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-bool Android::IsVibrationEnabled([[maybe_unused]] const PadIdentifier & identifier)
+bool AndroidDriver::IsVibrationEnabled([[maybe_unused]] const PadIdentifier & identifier)
 {
 #ifdef ANDROID
     if (GetNxInputDeviceGetSupportsVibration() == nullptr)
@@ -151,7 +148,7 @@ bool Android::IsVibrationEnabled([[maybe_unused]] const PadIdentifier & identifi
 #endif
 }
 
-Common::ParamPackage Android::BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y) const
+Common::ParamPackage AndroidDriver::BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y) const
 {
     Common::ParamPackage params;
     params.Set("engine", GetEngineName());
@@ -168,7 +165,7 @@ Common::ParamPackage Android::BuildParamPackageForAnalog(PadIdentifier identifie
     return params;
 }
 
-Common::ParamPackage Android::BuildAnalogParamPackageForButton(PadIdentifier identifier, s32 axis, bool invert) const
+Common::ParamPackage AndroidDriver::BuildAnalogParamPackageForButton(PadIdentifier identifier, s32 axis, bool invert) const
 {
     Common::ParamPackage params{};
     params.Set("engine", GetEngineName());
@@ -180,7 +177,7 @@ Common::ParamPackage Android::BuildAnalogParamPackageForButton(PadIdentifier ide
     return params;
 }
 
-Common::ParamPackage Android::BuildButtonParamPackageForButton(PadIdentifier identifier, s32 button) const
+Common::ParamPackage AndroidDriver::BuildButtonParamPackageForButton(PadIdentifier identifier, s32 button) const
 {
     Common::ParamPackage params{};
     params.Set("engine", GetEngineName());
@@ -190,7 +187,7 @@ Common::ParamPackage Android::BuildButtonParamPackageForButton(PadIdentifier ide
     return params;
 }
 
-bool Android::MatchVID(Common::UUID device, const std::vector<std::string> & vids) const
+bool AndroidDriver::MatchVID(Common::UUID device, const std::vector<std::string> & vids) const
 {
     for (size_t i = 0; i < vids.size(); ++i)
     {
@@ -203,7 +200,7 @@ bool Android::MatchVID(Common::UUID device, const std::vector<std::string> & vid
     return false;
 }
 
-AnalogMapping Android::GetAnalogMappingForDevice(const IParamPackage & params)
+AnalogMapping AndroidDriver::GetAnalogMappingForDevice(const IParamPackage & params)
 {
     if (!params.Has("guid") || !params.Has("port"))
     {
@@ -245,7 +242,7 @@ AnalogMapping Android::GetAnalogMappingForDevice(const IParamPackage & params)
 #endif
 }
 
-ButtonMapping Android::GetButtonMappingForDevice(const IParamPackage & params)
+ButtonMapping AndroidDriver::GetButtonMappingForDevice(const IParamPackage & params)
 {
     if (!params.Has("guid") || !params.Has("port"))
     {
@@ -373,13 +370,13 @@ ButtonMapping Android::GetButtonMappingForDevice(const IParamPackage & params)
 #endif
 }
 
-ButtonNames Android::GetUIName([[maybe_unused]] const IParamPackage & params) const
+ButtonNames AndroidDriver::GetUIName([[maybe_unused]] const IParamPackage & params) const
 {
     return ButtonNames::Value;
 }
 
 #ifdef ANDROID
-std::set<s32> Android::GetDeviceAxes(JNIEnv * env, jobject & j_device) const
+std::set<s32> AndroidDriver::GetDeviceAxes(JNIEnv * env, jobject & j_device) const
 {
     std::set<s32> axes;
     if (env == nullptr || j_device == nullptr || GetNxInputDeviceGetAxes() == nullptr ||
@@ -415,7 +412,7 @@ std::set<s32> Android::GetDeviceAxes(JNIEnv * env, jobject & j_device) const
 }
 #endif
 
-std::vector<Common::ParamPackage> Android::GetInputDevices() const
+std::vector<Common::ParamPackage> AndroidDriver::GetInputDevices() const
 {
 #ifdef ANDROID
     std::vector<Common::ParamPackage> devices;
@@ -469,7 +466,7 @@ std::vector<Common::ParamPackage> Android::GetInputDevices() const
 #endif
 }
 
-PadIdentifier Android::GetIdentifier(const std::string & guid, size_t port) const
+PadIdentifier AndroidDriver::GetIdentifier(const std::string & guid, size_t port) const
 {
     return {
         .guid = Common::UUID{guid},
@@ -479,7 +476,7 @@ PadIdentifier Android::GetIdentifier(const std::string & guid, size_t port) cons
 }
 
 #ifdef ANDROID
-void Android::SendVibrations(JNIEnv * env, std::stop_token token)
+void AndroidDriver::SendVibrations(JNIEnv * env, std::stop_token token)
 {
     VibrationRequest request = vibration_queue.PopWait(token);
     if (token.stop_requested() || env == nullptr || GetNxInputDeviceVibrate() == nullptr)
@@ -509,5 +506,3 @@ void Android::SendVibrations(JNIEnv * env, std::stop_token token)
     env->DeleteLocalRef(device);
 }
 #endif
-
-} // namespace InputCommon

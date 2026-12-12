@@ -7,17 +7,14 @@
 
 #include "input_engine.h"
 
-namespace InputCommon
-{
-
 /**
  * A touch device factory representing a touch screen. It receives touch events and forward them
  * to all touch devices it created.
  */
-class TouchScreen final : public InputEngine
+class TouchScreenDriver final : public InputEngine
 {
 public:
-    explicit TouchScreen(std::string input_engine_);
+    explicit TouchScreenDriver(std::string input_engine_);
 
     /**
      * Signals that touch has moved and marks this touch point as active
@@ -53,7 +50,7 @@ public:
 private:
     static constexpr std::size_t MAX_FINGER_COUNT = 16;
 
-    struct TouchStatus
+    struct FingerStatus
     {
         std::size_t finger_id{};
         bool is_enabled{};
@@ -64,7 +61,5 @@ private:
 
     std::optional<std::size_t> GetNextFreeIndex() const;
 
-    std::array<TouchStatus, MAX_FINGER_COUNT> fingers{};
+    std::array<FingerStatus, MAX_FINGER_COUNT> fingers{};
 };
-
-} // namespace InputCommon

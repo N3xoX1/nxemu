@@ -8,9 +8,6 @@
 #include "yuzu_common/vector_math.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputModule
-{
-
 class MotionInput
 {
 public:
@@ -118,5 +115,3 @@ private:
     // Used to auto disable calibration mode
     std::size_t calibration_counter = 0;
 };
-
-} // namespace InputModule

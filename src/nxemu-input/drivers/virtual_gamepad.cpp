@@ -3,8 +3,6 @@
 
 #include "drivers/virtual_gamepad.h"
 
-namespace InputCommon
-{
 constexpr std::size_t PlayerIndexCount = 10;
 
 VirtualGamepad::VirtualGamepad(std::string input_engine_) :
@@ -100,5 +98,3 @@ PadIdentifier VirtualGamepad::GetIdentifier(std::size_t player_index) const
         .pad = 0,
     };
 }
-
-} // namespace InputCommon

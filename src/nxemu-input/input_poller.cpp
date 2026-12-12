@@ -1,22 +1,19 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "input.h"
+#include "device_interface.h"
 #include "yuzu_common/common_types.h"
 
 #include "input_engine.h"
 #include "input_poller.h"
 
-namespace InputCommon
-{
-
-class DummyInput final : public Common::Input::InputDevice
+class DummyInput final : public InputDevice
 {
 public:
     explicit DummyInput() = default;
 };
 
-class InputFromButton final : public Common::Input::InputDevice
+class InputFromButton final : public InputDevice
 {
 public:
     explicit InputFromButton(PadIdentifier identifier_, int button_, bool turbo_, bool toggle_, bool inverted_, InputEngine * input_engine_) :
@@ -43,7 +40,7 @@ public:
         input_engine->DeleteCallback(callback_key);
     }
 
-    Common::Input::ButtonStatus GetStatus() const
+    ButtonStatus GetStatus() const
     {
         return {
             .value = input_engine->GetButton(identifier, button),
@@ -55,8 +52,8 @@ public:
 
     void ForceUpdate() override
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Button,
+        const CallbackStatus status{
+            .type = InputType::Button,
             .button_status = GetStatus(),
         };
 
@@ -66,8 +63,8 @@ public:
 
     void OnChange()
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Button,
+        const CallbackStatus status{
+            .type = InputType::Button,
             .button_status = GetStatus(),
         };
 
@@ -89,7 +86,7 @@ private:
     InputEngine * input_engine;
 };
 
-class InputFromHatButton final : public Common::Input::InputDevice
+class InputFromHatButton final : public InputDevice
 {
 public:
     explicit InputFromHatButton(PadIdentifier identifier_, int button_, u8 direction_, bool turbo_, bool toggle_, bool inverted_, InputEngine * input_engine_) :
@@ -117,7 +114,7 @@ public:
         input_engine->DeleteCallback(callback_key);
     }
 
-    Common::Input::ButtonStatus GetStatus() const
+    ButtonStatus GetStatus() const
     {
         return {
             .value = input_engine->GetHatButton(identifier, button, direction),
@@ -129,8 +126,8 @@ public:
 
     void ForceUpdate() override
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Button,
+        const CallbackStatus status{
+            .type = InputType::Button,
             .button_status = GetStatus(),
         };
 
@@ -140,8 +137,8 @@ public:
 
     void OnChange()
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Button,
+        const CallbackStatus status{
+            .type = InputType::Button,
             .button_status = GetStatus(),
         };
 
@@ -164,7 +161,7 @@ private:
     InputEngine * input_engine;
 };
 
-class InputFromStick final : public Common::Input::InputDevice
+class InputFromStick final : public InputDevice
 {
 public:
     explicit InputFromStick(PadIdentifier identifier_, int axis_x_, int axis_y_, AnalogProperties properties_x_, AnalogProperties properties_y_, InputEngine * input_engine_) :
@@ -223,8 +220,8 @@ public:
 
     void ForceUpdate() override
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Stick,
+        const CallbackStatus status{
+            .type = InputType::Stick,
             .stick_status = GetStatus(),
         };
 
@@ -235,8 +232,8 @@ public:
 
     void OnChange()
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Stick,
+        const CallbackStatus status{
+            .type = InputType::Stick,
             .stick_status = GetStatus(),
         };
 
@@ -263,7 +260,7 @@ private:
     const bool invert_axis_y;
 };
 
-class InputFromTouch final : public Common::Input::InputDevice
+class InputFromTouch final : public InputDevice
 {
 public:
     explicit InputFromTouch(PadIdentifier identifier_, int button_, bool toggle_, bool inverted_, int axis_x_, int axis_y_, AnalogProperties properties_x_, AnalogProperties properties_y_, InputEngine * input_engine_) :
@@ -311,9 +308,9 @@ public:
         input_engine->DeleteCallback(callback_key_y);
     }
 
-    Common::Input::TouchStatus GetStatus() const
+    TouchStatus GetStatus() const
     {
-        Common::Input::TouchStatus status{};
+        TouchStatus status{};
         status.pressed = {
             .value = input_engine->GetButton(identifier, button),
             .inverted = inverted,
@@ -332,8 +329,8 @@ public:
 
     void OnChange()
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Touch,
+        const CallbackStatus status{
+            .type = InputType::Touch,
             .touch_status = GetStatus(),
         };
 
@@ -366,7 +363,7 @@ private:
     InputEngine * input_engine;
 };
 
-class InputFromTrigger final : public Common::Input::InputDevice
+class InputFromTrigger final : public InputDevice
 {
 public:
     explicit InputFromTrigger(PadIdentifier identifier_, int button_, bool toggle_, bool inverted_, int axis_, AnalogProperties properties_, InputEngine * input_engine_) :
@@ -403,13 +400,13 @@ public:
         input_engine->DeleteCallback(axis_callback_key);
     }
 
-    Common::Input::TriggerStatus GetStatus() const
+    TriggerStatus GetStatus() const
     {
         const AnalogStatus analog_status{
             .raw_value = input_engine->GetAxis(identifier, axis),
             .properties = properties,
         };
-        const Common::Input::ButtonStatus button_status{
+        const ButtonStatus button_status{
             .value = input_engine->GetButton(identifier, button),
             .inverted = inverted,
             .toggle = toggle,
@@ -422,8 +419,8 @@ public:
 
     void OnChange()
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Trigger,
+        const CallbackStatus status{
+            .type = InputType::Trigger,
             .trigger_status = GetStatus(),
         };
 
@@ -450,7 +447,7 @@ private:
     InputEngine * input_engine;
 };
 
-class InputFromAnalog final : public Common::Input::InputDevice
+class InputFromAnalog final : public InputDevice
 {
 public:
     explicit InputFromAnalog(PadIdentifier identifier_, int axis_, AnalogProperties properties_, InputEngine * input_engine_) :
@@ -485,8 +482,8 @@ public:
 
     void OnChange()
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Analog,
+        const CallbackStatus status{
+            .type = InputType::Analog,
             .analog_status = GetStatus(),
         };
 
@@ -506,7 +503,7 @@ private:
     InputEngine * input_engine;
 };
 
-class InputFromBattery final : public Common::Input::InputDevice
+class InputFromBattery final : public InputDevice
 {
 public:
     explicit InputFromBattery(PadIdentifier identifier_, InputEngine * input_engine_) :
@@ -520,7 +517,7 @@ public:
             .index = 0,
             .callback = engine_callback,
         };
-        last_battery_value = Common::Input::BatteryStatus::Charging;
+        last_battery_value = BatteryStatus::Charging;
         callback_key = input_engine->SetCallback(input_identifier);
     }
 
@@ -529,15 +526,15 @@ public:
         input_engine->DeleteCallback(callback_key);
     }
 
-    Common::Input::BatteryStatus GetStatus() const
+    BatteryStatus GetStatus() const
     {
         return input_engine->GetBattery(identifier);
     }
 
     void ForceUpdate() override
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Battery,
+        const CallbackStatus status{
+            .type = InputType::Battery,
             .battery_status = GetStatus(),
         };
 
@@ -547,8 +544,8 @@ public:
 
     void OnChange()
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Battery,
+        const CallbackStatus status{
+            .type = InputType::Battery,
             .battery_status = GetStatus(),
         };
 
@@ -562,11 +559,11 @@ public:
 private:
     const PadIdentifier identifier;
     int callback_key;
-    Common::Input::BatteryStatus last_battery_value;
+    BatteryStatus last_battery_value;
     InputEngine * input_engine;
 };
 
-class InputFromColor final : public Common::Input::InputDevice
+class InputFromColor final : public InputDevice
 {
 public:
     explicit InputFromColor(PadIdentifier identifier_, InputEngine * input_engine_) :
@@ -589,15 +586,15 @@ public:
         input_engine->DeleteCallback(callback_key);
     }
 
-    Common::Input::BodyColorStatus GetStatus() const
+    InputBodyColor GetStatus() const
     {
         return input_engine->GetColor(identifier);
     }
 
     void ForceUpdate() override
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Color,
+        const CallbackStatus status{
+            .type = InputType::Color,
             .color_status = GetStatus(),
         };
 
@@ -607,8 +604,8 @@ public:
 
     void OnChange()
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Color,
+        const CallbackStatus status{
+            .type = InputType::Color,
             .color_status = GetStatus(),
         };
 
@@ -622,11 +619,11 @@ public:
 private:
     const PadIdentifier identifier;
     int callback_key;
-    Common::Input::BodyColorStatus last_color_value;
+    InputBodyColor last_color_value;
     InputEngine * input_engine;
 };
 
-class InputFromMotion final : public Common::Input::InputDevice
+class InputFromMotion final : public InputDevice
 {
 public:
     explicit InputFromMotion(PadIdentifier identifier_, int motion_sensor_, float gyro_threshold_, InputEngine * input_engine_) :
@@ -650,10 +647,10 @@ public:
         input_engine->DeleteCallback(callback_key);
     }
 
-    Common::Input::MotionStatus GetStatus() const
+    MotionStatus GetStatus() const
     {
         const auto basic_motion = input_engine->GetMotion(identifier, motion_sensor);
-        Common::Input::MotionStatus status{};
+        MotionStatus status{};
         const AnalogProperties properties = {
             .deadzone = 0.0f,
             .range = 1.0f,
@@ -672,8 +669,8 @@ public:
 
     void OnChange()
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Motion,
+        const CallbackStatus status{
+            .type = InputType::Motion,
             .motion_status = GetStatus(),
         };
 
@@ -688,7 +685,7 @@ private:
     InputEngine * input_engine;
 };
 
-class InputFromAxisMotion final : public Common::Input::InputDevice
+class InputFromAxisMotion final : public InputDevice
 {
 public:
     explicit InputFromAxisMotion(PadIdentifier identifier_, int axis_x_, int axis_y_, int axis_z_, AnalogProperties properties_x_, AnalogProperties properties_y_, AnalogProperties properties_z_, InputEngine * input_engine_) :
@@ -735,9 +732,9 @@ public:
         input_engine->DeleteCallback(callback_key_z);
     }
 
-    Common::Input::MotionStatus GetStatus() const
+    MotionStatus GetStatus() const
     {
-        Common::Input::MotionStatus status{};
+        MotionStatus status{};
         status.gyro.x = {
             .raw_value = input_engine->GetAxis(identifier, axis_x),
             .properties = properties_x,
@@ -757,8 +754,8 @@ public:
 
     void ForceUpdate() override
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Motion,
+        const CallbackStatus status{
+            .type = InputType::Motion,
             .motion_status = GetStatus(),
         };
 
@@ -770,8 +767,8 @@ public:
 
     void OnChange()
     {
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Motion,
+        const CallbackStatus status{
+            .type = InputType::Motion,
             .motion_status = GetStatus(),
         };
 
@@ -803,7 +800,7 @@ private:
     InputEngine * input_engine;
 };
 
-class InputFromCamera final : public Common::Input::InputDevice
+class InputFromCamera final : public InputDevice
 {
 public:
     explicit InputFromCamera(PadIdentifier identifier_, InputEngine * input_engine_) :
@@ -825,7 +822,7 @@ public:
         input_engine->DeleteCallback(callback_key);
     }
 
-    Common::Input::CameraStatus GetStatus() const
+    CameraStatus GetStatus() const
     {
         return input_engine->GetCamera(identifier);
     }
@@ -839,8 +836,8 @@ public:
     {
         const auto camera_status = GetStatus();
 
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::IrSensor,
+        const CallbackStatus status{
+            .type = InputType::IrSensor,
             .camera_status = camera_status.format,
             .raw_data = camera_status.data,
         };
@@ -854,7 +851,7 @@ private:
     InputEngine * input_engine;
 };
 
-class InputFromNfc final : public Common::Input::InputDevice
+class InputFromNfc final : public InputDevice
 {
 public:
     explicit InputFromNfc(PadIdentifier identifier_, InputEngine * input_engine_) :
@@ -876,7 +873,7 @@ public:
         input_engine->DeleteCallback(callback_key);
     }
 
-    Common::Input::NfcStatus GetStatus() const
+    InputNfcStatus GetStatus() const
     {
         return input_engine->GetNfc(identifier);
     }
@@ -890,8 +887,8 @@ public:
     {
         const auto nfc_status = GetStatus();
 
-        const Common::Input::CallbackStatus status{
-            .type = Common::Input::InputType::Nfc,
+        const CallbackStatus status{
+            .type = InputType::Nfc,
             .nfc_status = nfc_status,
         };
 
@@ -904,7 +901,7 @@ private:
     InputEngine * input_engine;
 };
 
-class OutputFromIdentifier final : public Common::Input::OutputDevice
+class OutputFromIdentifier final : public OutputDevice
 {
 public:
     explicit OutputFromIdentifier(PadIdentifier identifier_, InputEngine * input_engine_) :
@@ -913,12 +910,12 @@ public:
     {
     }
 
-    Common::Input::DriverResult SetLED(const Common::Input::LedStatus & led_status) override
+    InputDriverResult SetLED(const LedStatus & led_status) override
     {
         return input_engine->SetLeds(identifier, led_status);
     }
 
-    Common::Input::DriverResult SetVibration(const Common::Input::VibrationStatus & vibration_status) override
+    InputDriverResult SetVibration(const VibrationStatus & vibration_status) override
     {
         return input_engine->SetVibration(identifier, vibration_status);
     }
@@ -928,47 +925,47 @@ public:
         return input_engine->IsVibrationEnabled(identifier);
     }
 
-    Common::Input::DriverResult SetPollingMode(Common::Input::PollingMode polling_mode) override
+    InputDriverResult SetPollingMode(InputPollingMode polling_mode) override
     {
         return input_engine->SetPollingMode(identifier, polling_mode);
     }
 
-    Common::Input::DriverResult SetCameraFormat(Common::Input::CameraFormat camera_format) override
+    InputDriverResult SetCameraFormat(InputCameraFormat camera_format) override
     {
         return input_engine->SetCameraFormat(identifier, camera_format);
     }
 
-    Common::Input::NfcState SupportsNfc() const override
+    InputNfcState SupportsNfc() const override
     {
         return input_engine->SupportsNfc(identifier);
     }
 
-    Common::Input::NfcState StartNfcPolling() override
+    InputNfcState StartNfcPolling() override
     {
         return input_engine->StartNfcPolling(identifier);
     }
 
-    Common::Input::NfcState StopNfcPolling() override
+    InputNfcState StopNfcPolling() override
     {
         return input_engine->StopNfcPolling(identifier);
     }
 
-    Common::Input::NfcState ReadAmiiboData(std::vector<u8> & out_data) override
+    InputNfcState ReadAmiiboData(std::vector<u8> & out_data) override
     {
         return input_engine->ReadAmiiboData(identifier, out_data);
     }
 
-    Common::Input::NfcState WriteNfcData(const std::vector<u8> & data) override
+    InputNfcState WriteNfcData(const std::vector<u8> & data) override
     {
         return input_engine->WriteNfcData(identifier, data);
     }
 
-    Common::Input::NfcState ReadMifareData(const Common::Input::MifareRequest & request, Common::Input::MifareRequest & out_data) override
+    InputNfcState ReadMifareData(const InputMifareRequest & request, InputMifareRequest & out_data) override
     {
         return input_engine->ReadMifareData(identifier, request, out_data);
     }
 
-    Common::Input::NfcState WriteMifareData(const Common::Input::MifareRequest & request) override
+    InputNfcState WriteMifareData(const InputMifareRequest & request) override
     {
         return input_engine->WriteMifareData(identifier, request);
     }
@@ -978,7 +975,7 @@ private:
     InputEngine * input_engine;
 };
 
-std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateButtonDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateButtonDevice(const Common::ParamPackage & params)
 {
     const PadIdentifier identifier = {
         .guid = Common::UUID{params.Get("guid", "")},
@@ -1001,7 +998,7 @@ std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateButtonDevice(con
     return std::make_unique<InputFromButton>(identifier, button_id, turbo, toggle, inverted, input_engine.get());
 }
 
-std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateHatButtonDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateHatButtonDevice(const Common::ParamPackage & params)
 {
     const PadIdentifier identifier = {
         .guid = Common::UUID{params.Get("guid", "")},
@@ -1020,7 +1017,7 @@ std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateHatButtonDevice(
     return std::make_unique<InputFromHatButton>(identifier, button_id, direction, turbo, toggle, inverted, input_engine.get());
 }
 
-std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateStickDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateStickDevice(const Common::ParamPackage & params)
 {
     const auto deadzone = std::clamp(params.Get("deadzone", 0.15f), 0.0f, 1.0f);
     const auto range = std::clamp(params.Get("range", 0.95f), 0.25f, 1.50f);
@@ -1054,7 +1051,7 @@ std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateStickDevice(cons
     return std::make_unique<InputFromStick>(identifier, axis_x, axis_y, properties_x, properties_y, input_engine.get());
 }
 
-std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateAnalogDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateAnalogDevice(const Common::ParamPackage & params)
 {
     const PadIdentifier identifier = {
         .guid = Common::UUID{params.Get("guid", "")},
@@ -1077,7 +1074,7 @@ std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateAnalogDevice(con
     return std::make_unique<InputFromAnalog>(identifier, axis, properties, input_engine.get());
 }
 
-std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateTriggerDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateTriggerDevice(const Common::ParamPackage & params)
 {
     const PadIdentifier identifier = {
         .guid = Common::UUID{params.Get("guid", "")},
@@ -1103,7 +1100,7 @@ std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateTriggerDevice(co
     return std::make_unique<InputFromTrigger>(identifier, button, toggle, inverted, axis, properties, input_engine.get());
 }
 
-std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateTouchDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateTouchDevice(const Common::ParamPackage & params)
 {
     const auto deadzone = std::clamp(params.Get("deadzone", 0.0f), 0.0f, 1.0f);
     const auto range = std::clamp(params.Get("range", 1.0f), 0.25f, 1.50f);
@@ -1142,7 +1139,7 @@ std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateTouchDevice(cons
     return std::make_unique<InputFromTouch>(identifier, button, toggle, inverted, axis_x, axis_y, properties_x, properties_y, input_engine.get());
 }
 
-std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateBatteryDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateBatteryDevice(const Common::ParamPackage & params)
 {
     const PadIdentifier identifier = {
         .guid = Common::UUID{params.Get("guid", "")},
@@ -1154,7 +1151,7 @@ std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateBatteryDevice(co
     return std::make_unique<InputFromBattery>(identifier, input_engine.get());
 }
 
-std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateColorDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateColorDevice(const Common::ParamPackage & params)
 {
     const PadIdentifier identifier = {
         .guid = Common::UUID{params.Get("guid", "")},
@@ -1166,7 +1163,7 @@ std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateColorDevice(cons
     return std::make_unique<InputFromColor>(identifier, input_engine.get());
 }
 
-std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateMotionDevice(Common::ParamPackage params)
+std::unique_ptr<InputDevice> InputFactory::CreateMotionDevice(Common::ParamPackage params)
 {
     const PadIdentifier identifier = {
         .guid = Common::UUID{params.Get("guid", "")},
@@ -1220,7 +1217,7 @@ std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateMotionDevice(Com
     return std::make_unique<InputFromAxisMotion>(identifier, axis_x, axis_y, axis_z, properties_x, properties_y, properties_z, input_engine.get());
 }
 
-std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateCameraDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateCameraDevice(const Common::ParamPackage & params)
 {
     const PadIdentifier identifier = {
         .guid = Common::UUID{params.Get("guid", "")},
@@ -1232,7 +1229,7 @@ std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateCameraDevice(con
     return std::make_unique<InputFromCamera>(identifier, input_engine.get());
 }
 
-std::unique_ptr<Common::Input::InputDevice> InputFactory::CreateNfcDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateNfcDevice(const Common::ParamPackage & params)
 {
     const PadIdentifier identifier = {
         .guid = Common::UUID{params.Get("guid", "")},
@@ -1249,7 +1246,7 @@ InputFactory::InputFactory(std::shared_ptr<InputEngine> input_engine_) :
 {
 }
 
-std::unique_ptr<Common::Input::InputDevice> InputFactory::Create(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::Create(const Common::ParamPackage & params)
 {
     if (params.Has("battery"))
     {
@@ -1308,7 +1305,7 @@ OutputFactory::OutputFactory(std::shared_ptr<InputEngine> input_engine_) :
 {
 }
 
-std::unique_ptr<Common::Input::OutputDevice> OutputFactory::Create(const Common::ParamPackage & params)
+std::unique_ptr<OutputDevice> OutputFactory::Create(const Common::ParamPackage & params)
 {
     const PadIdentifier identifier = {
         .guid = Common::UUID{params.Get("guid", "")},
@@ -1319,5 +1316,3 @@ std::unique_ptr<Common::Input::OutputDevice> OutputFactory::Create(const Common:
     input_engine->PreSetController(identifier);
     return std::make_unique<OutputFromIdentifier>(identifier, input_engine.get());
 }
-
-} // namespace InputCommon

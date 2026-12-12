@@ -8,15 +8,13 @@
 #include <mutex>
 #include <optional>
 
-#include "input.h"
+#include "device_interface.h"
 #include "motion_input.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputModule
-{
 // Touch and motion of the console itself
 class InputConsole
 {
@@ -42,13 +40,13 @@ public:
 private:
     struct TouchValue
     {
-        Common::Input::TouchStatus status{};
+        TouchStatus status{};
     };
 
     void ReloadInput();
     void SetTouchParams();
-    void SetMotion(const Common::Input::CallbackStatus & callback);
-    void SetTouch(const Common::Input::CallbackStatus & callback, std::size_t index);
+    void SetMotion(const CallbackStatus & callback);
+    void SetTouch(const CallbackStatus & callback, std::size_t index);
     std::optional<std::size_t> GetIndexFromFingerId(std::size_t finger_id) const;
     std::optional<std::size_t> GetNextFreeIndex() const;
 
@@ -57,17 +55,16 @@ private:
     std::array<Common::ParamPackage, 2> motion_params;
     std::array<Common::ParamPackage, MaxTouchDevices> touch_params;
 
-    std::array<std::unique_ptr<Common::Input::InputDevice>, 2> motion_devices;
-    std::array<std::unique_ptr<Common::Input::InputDevice>, MaxTouchDevices> touch_devices;
+    std::array<std::unique_ptr<InputDevice>, 2> motion_devices;
+    std::array<std::unique_ptr<InputDevice>, MaxTouchDevices> touch_devices;
 
     mutable std::mutex mutex;
 
     // Data from the host input devices
-    Common::Input::MotionStatus motion_raw_status{};
+    MotionStatus motion_raw_status{};
     MotionInput motion_emulated{};
-    std::array<Common::Input::TouchStatus, MaxTouchDevices> touch_values{};
+    std::array<TouchStatus, MaxTouchDevices> touch_values{};
 
     // Data for the operating system
     InputConsoleState state{};
 };
-} // namespace InputModule

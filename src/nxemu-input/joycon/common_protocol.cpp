@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "joycon/common_protocol.h"
-#include "input.h"
+#include "device_interface.h"
 #include "yuzu_common/logging/log.h"
 
-namespace InputCommon::Joycon
-{
 JoyconCommonProtocol::JoyconCommonProtocol(std::shared_ptr<JoyconHandle> hidapi_handle_) :
     hidapi_handle{std::move(hidapi_handle_)}
 {
@@ -28,30 +26,30 @@ void JoyconCommonProtocol::SetNonBlocking()
     SDL_hid_set_nonblocking(hidapi_handle->handle, 1);
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::GetDeviceType(ControllerType & controller_type)
+InputDriverResult JoyconCommonProtocol::GetDeviceType(Joycon_ControllerType & controller_type)
 {
-    const auto result = ReadSPI(SpiAddress::DEVICE_TYPE, controller_type);
+    const auto result = ReadSPI(Joycon_SpiAddress::DEVICE_TYPE, controller_type);
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         // Fallback to 3rd party pro controllers
-        if (controller_type == ControllerType::None)
+        if (controller_type == Joycon_ControllerType::None)
         {
-            controller_type = ControllerType::Pro;
+            controller_type = Joycon_ControllerType::Pro;
         }
     }
 
     return result;
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::CheckDeviceAccess(SDL_hid_device_info * device_info)
+InputDriverResult JoyconCommonProtocol::CheckDeviceAccess(SDL_hid_device_info * device_info)
 {
-    ControllerType controller_type{ControllerType::None};
+    Joycon_ControllerType controller_type{Joycon_ControllerType::None};
     const auto result = GetDeviceType(controller_type);
 
-    if (result != Common::Input::DriverResult::Success || controller_type == ControllerType::None)
+    if (result != InputDriverResult::Success || controller_type == Joycon_ControllerType::None)
     {
-        return Common::Input::DriverResult::UnsupportedControllerType;
+        return InputDriverResult::UnsupportedControllerType;
     }
 
     hidapi_handle->handle = SDL_hid_open(device_info->vendor_id, device_info->product_id, device_info->serial_number);
@@ -59,32 +57,32 @@ Common::Input::DriverResult JoyconCommonProtocol::CheckDeviceAccess(SDL_hid_devi
     if (!hidapi_handle->handle)
     {
         LOG_ERROR(Input, "Yuzu can't gain access to this device: ID {:04X}:{:04X}.", device_info->vendor_id, device_info->product_id);
-        return Common::Input::DriverResult::HandleInUse;
+        return InputDriverResult::HandleInUse;
     }
 
     SetNonBlocking();
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::SetReportMode(ReportMode report_mode)
+InputDriverResult JoyconCommonProtocol::SetReportMode(Joycon_ReportMode report_mode)
 {
     const std::array<u8, 1> buffer{static_cast<u8>(report_mode)};
-    return SendSubCommand(SubCommand::SET_REPORT_MODE, buffer);
+    return SendSubCommand(Joycon_SubCommand::SET_REPORT_MODE, buffer);
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::SendRawData(std::span<const u8> buffer)
+InputDriverResult JoyconCommonProtocol::SendRawData(std::span<const u8> buffer)
 {
     const auto result = SDL_hid_write(hidapi_handle->handle, buffer.data(), buffer.size());
 
     if (result == -1)
     {
-        return Common::Input::DriverResult::ErrorWritingData;
+        return InputDriverResult::ErrorWritingData;
     }
 
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::GetSubCommandResponse(SubCommand sc, SubCommandResponse & output)
+InputDriverResult JoyconCommonProtocol::GetSubCommandResponse(Joycon_SubCommand sc, Joycon_SubCommandResponse & output)
 {
     constexpr int timeout_mili = 66;
     constexpr int MaxTries = 10;
@@ -92,7 +90,7 @@ Common::Input::DriverResult JoyconCommonProtocol::GetSubCommandResponse(SubComma
 
     do
     {
-        int result = SDL_hid_read_timeout(hidapi_handle->handle, reinterpret_cast<u8 *>(&output), sizeof(SubCommandResponse), timeout_mili);
+        int result = SDL_hid_read_timeout(hidapi_handle->handle, reinterpret_cast<u8 *>(&output), sizeof(Joycon_SubCommandResponse), timeout_mili);
 
         if (result < 1)
         {
@@ -100,18 +98,18 @@ Common::Input::DriverResult JoyconCommonProtocol::GetSubCommandResponse(SubComma
         }
         if (tries++ > MaxTries)
         {
-            return Common::Input::DriverResult::Timeout;
+            return InputDriverResult::Timeout;
         }
-    } while (output.input_report.report_mode != ReportMode::SUBCMD_REPLY &&
+    } while (output.input_report.report_mode != Joycon_ReportMode::SUBCMD_REPLY &&
              output.sub_command != sc);
 
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::SendSubCommand(SubCommand sc, std::span<const u8> buffer, SubCommandResponse & output)
+InputDriverResult JoyconCommonProtocol::SendSubCommand(Joycon_SubCommand sc, std::span<const u8> buffer, Joycon_SubCommandResponse & output)
 {
-    SubCommandPacket packet{
-        .output_report = OutputReport::RUMBLE_AND_SUBCMD,
+    Joycon_SubCommandPacket packet{
+        .output_report = Joycon_OutputReport::RUMBLE_AND_SUBCMD,
         .packet_counter = GetCounter(),
         .sub_command = sc,
         .command_data = {},
@@ -119,14 +117,14 @@ Common::Input::DriverResult JoyconCommonProtocol::SendSubCommand(SubCommand sc, 
 
     if (buffer.size() > packet.command_data.size())
     {
-        return Common::Input::DriverResult::InvalidParameters;
+        return InputDriverResult::InvalidParameters;
     }
 
     memcpy(packet.command_data.data(), buffer.data(), buffer.size());
 
     auto result = SendData(packet);
 
-    if (result != Common::Input::DriverResult::Success)
+    if (result != InputDriverResult::Success)
     {
         return result;
     }
@@ -134,16 +132,16 @@ Common::Input::DriverResult JoyconCommonProtocol::SendSubCommand(SubCommand sc, 
     return GetSubCommandResponse(sc, output);
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::SendSubCommand(SubCommand sc, std::span<const u8> buffer)
+InputDriverResult JoyconCommonProtocol::SendSubCommand(Joycon_SubCommand sc, std::span<const u8> buffer)
 {
-    SubCommandResponse output{};
+    Joycon_SubCommandResponse output{};
     return SendSubCommand(sc, buffer, output);
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::SendMCUCommand(SubCommand sc, std::span<const u8> buffer)
+InputDriverResult JoyconCommonProtocol::SendMCUCommand(Joycon_SubCommand sc, std::span<const u8> buffer)
 {
-    SubCommandPacket packet{
-        .output_report = OutputReport::MCU_DATA,
+    Joycon_SubCommandPacket packet{
+        .output_report = Joycon_OutputReport::MCU_DATA,
         .packet_counter = GetCounter(),
         .sub_command = sc,
         .command_data = {},
@@ -151,7 +149,7 @@ Common::Input::DriverResult JoyconCommonProtocol::SendMCUCommand(SubCommand sc, 
 
     if (buffer.size() > packet.command_data.size())
     {
-        return Common::Input::DriverResult::InvalidParameters;
+        return InputDriverResult::InvalidParameters;
     }
 
     memcpy(packet.command_data.data(), buffer.data(), buffer.size());
@@ -159,17 +157,17 @@ Common::Input::DriverResult JoyconCommonProtocol::SendMCUCommand(SubCommand sc, 
     return SendData(packet);
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::SendVibrationReport(std::span<const u8> buffer)
+InputDriverResult JoyconCommonProtocol::SendVibrationReport(std::span<const u8> buffer)
 {
-    VibrationPacket packet{
-        .output_report = OutputReport::RUMBLE_ONLY,
+    Joycon_VibrationPacket packet{
+        .output_report = Joycon_OutputReport::RUMBLE_ONLY,
         .packet_counter = GetCounter(),
         .vibration_data = {},
     };
 
     if (buffer.size() > packet.vibration_data.size())
     {
-        return Common::Input::DriverResult::InvalidParameters;
+        return InputDriverResult::InvalidParameters;
     }
 
     memcpy(packet.vibration_data.data(), buffer.data(), buffer.size());
@@ -177,49 +175,49 @@ Common::Input::DriverResult JoyconCommonProtocol::SendVibrationReport(std::span<
     return SendData(packet);
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::ReadRawSPI(SpiAddress addr, std::span<u8> output)
+InputDriverResult JoyconCommonProtocol::ReadRawSPI(Joycon_SpiAddress addr, std::span<u8> output)
 {
     constexpr std::size_t HeaderSize = 5;
     constexpr std::size_t MaxTries = 5;
     std::size_t tries = 0;
-    SubCommandResponse response{};
-    std::array<u8, sizeof(ReadSpiPacket)> buffer{};
-    const ReadSpiPacket packet_data{
+    Joycon_SubCommandResponse response{};
+    std::array<u8, sizeof(Joycon_ReadSpiPacket)> buffer{};
+    const Joycon_ReadSpiPacket packet_data{
         .spi_address = addr,
         .size = static_cast<u8>(output.size()),
     };
 
-    memcpy(buffer.data(), &packet_data, sizeof(ReadSpiPacket));
+    memcpy(buffer.data(), &packet_data, sizeof(Joycon_ReadSpiPacket));
     do
     {
-        const auto result = SendSubCommand(SubCommand::SPI_FLASH_READ, buffer, response);
-        if (result != Common::Input::DriverResult::Success)
+        const auto result = SendSubCommand(Joycon_SubCommand::SPI_FLASH_READ, buffer, response);
+        if (result != InputDriverResult::Success)
         {
             return result;
         }
 
         if (tries++ > MaxTries)
         {
-            return Common::Input::DriverResult::Timeout;
+            return InputDriverResult::Timeout;
         }
     } while (response.spi_address != addr);
 
     if (response.command_data.size() < packet_data.size + HeaderSize)
     {
-        return Common::Input::DriverResult::WrongReply;
+        return InputDriverResult::WrongReply;
     }
 
     // Remove header from output
     memcpy(output.data(), response.command_data.data() + HeaderSize, packet_data.size);
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::EnableMCU(bool enable)
+InputDriverResult JoyconCommonProtocol::EnableMCU(bool enable)
 {
     const std::array<u8, 1> mcu_state{static_cast<u8>(enable ? 1 : 0)};
-    const auto result = SendSubCommand(SubCommand::SET_MCU_STATE, mcu_state);
+    const auto result = SendSubCommand(Joycon_SubCommand::SET_MCU_STATE, mcu_state);
 
-    if (result != Common::Input::DriverResult::Success)
+    if (result != InputDriverResult::Success)
     {
         LOG_ERROR(Input, "Failed with error {}", result);
     }
@@ -227,16 +225,16 @@ Common::Input::DriverResult JoyconCommonProtocol::EnableMCU(bool enable)
     return result;
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::ConfigureMCU(const MCUConfig & config)
+InputDriverResult JoyconCommonProtocol::ConfigureMCU(const Joycon_MCUConfig & config)
 {
     LOG_DEBUG(Input, "ConfigureMCU");
-    std::array<u8, sizeof(MCUConfig)> config_buffer;
-    memcpy(config_buffer.data(), &config, sizeof(MCUConfig));
+    std::array<u8, sizeof(Joycon_MCUConfig)> config_buffer;
+    memcpy(config_buffer.data(), &config, sizeof(Joycon_MCUConfig));
     config_buffer[37] = CalculateMCU_CRC8(config_buffer.data() + 1, 36);
 
-    const auto result = SendSubCommand(SubCommand::SET_MCU_CONFIG, config_buffer);
+    const auto result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, config_buffer);
 
-    if (result != Common::Input::DriverResult::Success)
+    if (result != InputDriverResult::Success)
     {
         LOG_ERROR(Input, "Failed with error {}", result);
     }
@@ -244,7 +242,7 @@ Common::Input::DriverResult JoyconCommonProtocol::ConfigureMCU(const MCUConfig &
     return result;
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::GetMCUDataResponse(ReportMode report_mode, MCUCommandResponse & output)
+InputDriverResult JoyconCommonProtocol::GetMCUDataResponse(Joycon_ReportMode report_mode, Joycon_MCUCommandResponse & output)
 {
     constexpr int TimeoutMili = 200;
     constexpr int MaxTries = 9;
@@ -252,7 +250,7 @@ Common::Input::DriverResult JoyconCommonProtocol::GetMCUDataResponse(ReportMode 
 
     do
     {
-        int result = SDL_hid_read_timeout(hidapi_handle->handle, reinterpret_cast<u8 *>(&output), sizeof(MCUCommandResponse), TimeoutMili);
+        int result = SDL_hid_read_timeout(hidapi_handle->handle, reinterpret_cast<u8 *>(&output), sizeof(Joycon_MCUCommandResponse), TimeoutMili);
 
         if (result < 1)
         {
@@ -260,18 +258,18 @@ Common::Input::DriverResult JoyconCommonProtocol::GetMCUDataResponse(ReportMode 
         }
         if (tries++ > MaxTries)
         {
-            return Common::Input::DriverResult::Timeout;
+            return InputDriverResult::Timeout;
         }
     } while (output.input_report.report_mode != report_mode ||
-             output.mcu_report == MCUReport::EmptyAwaitingCmd);
+             output.mcu_report == Joycon_MCUReport::EmptyAwaitingCmd);
 
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::SendMCUData(ReportMode report_mode, MCUSubCommand sc, std::span<const u8> buffer, MCUCommandResponse & output)
+InputDriverResult JoyconCommonProtocol::SendMCUData(Joycon_ReportMode report_mode, Joycon_MCUSubCommand sc, std::span<const u8> buffer, Joycon_MCUCommandResponse & output)
 {
-    SubCommandPacket packet{
-        .output_report = OutputReport::MCU_DATA,
+    Joycon_SubCommandPacket packet{
+        .output_report = Joycon_OutputReport::MCU_DATA,
         .packet_counter = GetCounter(),
         .mcu_sub_command = sc,
         .command_data = {},
@@ -279,46 +277,46 @@ Common::Input::DriverResult JoyconCommonProtocol::SendMCUData(ReportMode report_
 
     if (buffer.size() > packet.command_data.size())
     {
-        return Common::Input::DriverResult::InvalidParameters;
+        return InputDriverResult::InvalidParameters;
     }
 
     memcpy(packet.command_data.data(), buffer.data(), buffer.size());
 
     auto result = SendData(packet);
 
-    if (result != Common::Input::DriverResult::Success)
+    if (result != InputDriverResult::Success)
     {
         return result;
     }
 
     result = GetMCUDataResponse(report_mode, output);
 
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-Common::Input::DriverResult JoyconCommonProtocol::WaitSetMCUMode(ReportMode report_mode, MCUMode mode)
+InputDriverResult JoyconCommonProtocol::WaitSetMCUMode(Joycon_ReportMode report_mode, Joycon_MCUMode mode)
 {
-    MCUCommandResponse output{};
+    Joycon_MCUCommandResponse output{};
     constexpr std::size_t MaxTries{16};
     std::size_t tries{};
 
     do
     {
-        const auto result = SendMCUData(report_mode, MCUSubCommand::SetDeviceMode, {}, output);
+        const auto result = SendMCUData(report_mode, Joycon_MCUSubCommand::SetDeviceMode, {}, output);
 
-        if (result != Common::Input::DriverResult::Success)
+        if (result != InputDriverResult::Success)
         {
             return result;
         }
 
         if (tries++ > MaxTries)
         {
-            return Common::Input::DriverResult::WrongReply;
+            return InputDriverResult::WrongReply;
         }
-    } while (output.mcu_report != MCUReport::StateReport ||
+    } while (output.mcu_report != Joycon_MCUReport::StateReport ||
              output.mcu_data[6] != static_cast<u8>(mode));
 
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
 // crc-8-ccitt / polynomial 0x07 look up table
@@ -350,5 +348,3 @@ u8 JoyconCommonProtocol::CalculateMCU_CRC8(u8 * buffer, u8 size) const
     }
     return crc8;
 }
-
-} // namespace InputCommon::Joycon

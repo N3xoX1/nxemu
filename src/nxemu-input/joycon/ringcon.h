@@ -13,33 +13,23 @@
 #include "joycon/common_protocol.h"
 #include "joycon/joycon_types.h"
 
-namespace Common::Input
-{
-enum class DriverResult;
-}
-
-namespace InputCommon::Joycon
-{
-
-class RingConProtocol final : private JoyconCommonProtocol
+class Joycon_RingConProtocol final : private JoyconCommonProtocol
 {
 public:
-    explicit RingConProtocol(std::shared_ptr<JoyconHandle> handle);
+    explicit Joycon_RingConProtocol(std::shared_ptr<JoyconHandle> handle);
 
-    Common::Input::DriverResult EnableRingCon();
+    InputDriverResult EnableRingCon();
 
-    Common::Input::DriverResult DisableRingCon();
+    InputDriverResult DisableRingCon();
 
-    Common::Input::DriverResult StartRingconPolling();
+    InputDriverResult StartRingconPolling();
 
     bool IsEnabled() const;
 
 private:
-    Common::Input::DriverResult IsRingConnected(bool & is_connected);
+    InputDriverResult IsRingConnected(bool & is_connected);
 
-    Common::Input::DriverResult ConfigureRing();
+    InputDriverResult ConfigureRing();
 
     bool is_enabled{};
 };
-
-} // namespace InputCommon::Joycon

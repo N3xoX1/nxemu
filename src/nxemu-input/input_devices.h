@@ -7,26 +7,24 @@
 #include <memory>
 #include <mutex>
 
-#include "input.h"
+#include "device_interface.h"
 #include "switch_hid_types.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputModule
-{
-using KeyboardDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)::KeyboardKey::NumKeyboardKeys>;
-using KeyboardModifierDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)::KeyboardModifier::NumKeyboardMods>;
-using MouseButtonDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)::MouseButton::NumMouseButtons>;
-using MouseWheelDevices = std::array<std::unique_ptr<Common::Input::InputDevice>, (size_t)::MouseWheel::NumMouseWheels>;
-using MouseStickDevice = std::unique_ptr<Common::Input::InputDevice>;
+using KeyboardDevices = std::array<std::unique_ptr<InputDevice>, (size_t)KeyboardKey::NumKeyboardKeys>;
+using KeyboardModifierDevices = std::array<std::unique_ptr<InputDevice>, (size_t)KeyboardModifier::NumKeyboardMods>;
+using MouseButtonDevices = std::array<std::unique_ptr<InputDevice>, (size_t)MouseButton::NumMouseButtons>;
+using MouseWheelDevices = std::array<std::unique_ptr<InputDevice>, (size_t)MouseWheel::NumMouseWheels>;
+using MouseStickDevice = std::unique_ptr<InputDevice>;
 
-using KeyboardValues = std::array<Common::Input::ButtonStatus, (size_t)::KeyboardKey::NumKeyboardKeys>;
-using KeyboardModifierValues = std::array<Common::Input::ButtonStatus, (size_t)::KeyboardModifier::NumKeyboardMods>;
-using MouseButtonValues = std::array<Common::Input::ButtonStatus, (size_t)::MouseButton::NumMouseButtons>;
-using MouseWheelValues = std::array<AnalogStatus, (size_t)::MouseWheel::NumMouseWheels>;
-using MouseStickValue = Common::Input::TouchStatus;
+using KeyboardValues = std::array<ButtonStatus, (size_t)KeyboardKey::NumKeyboardKeys>;
+using KeyboardModifierValues = std::array<ButtonStatus, (size_t)KeyboardModifier::NumKeyboardMods>;
+using MouseButtonValues = std::array<ButtonStatus, (size_t)MouseButton::NumMouseButtons>;
+using MouseWheelValues = std::array<AnalogStatus, (size_t)MouseWheel::NumMouseWheels>;
+using MouseStickValue = TouchStatus;
 
 struct MousePosition
 {
@@ -77,11 +75,11 @@ private:
     /// Helps assigning a value to keyboard_state
     void UpdateKey(std::size_t key_index, bool status);
 
-    void SetKeyboardButton(const Common::Input::CallbackStatus & callback, std::size_t index);
-    void SetKeyboardModifier(const Common::Input::CallbackStatus & callback, std::size_t index);
-    void SetMouseButton(const Common::Input::CallbackStatus & callback, std::size_t index);
-    void SetMouseWheel(const Common::Input::CallbackStatus & callback, std::size_t index);
-    void SetMousePosition(const Common::Input::CallbackStatus & callback);
+    void SetKeyboardButton(const CallbackStatus & callback, std::size_t index);
+    void SetKeyboardModifier(const CallbackStatus & callback, std::size_t index);
+    void SetMouseButton(const CallbackStatus & callback, std::size_t index);
+    void SetMouseWheel(const CallbackStatus & callback, std::size_t index);
+    void SetMousePosition(const CallbackStatus & callback);
 
     KeyboardDevices keyboard_devices;
     KeyboardModifierDevices keyboard_modifier_devices;
@@ -94,5 +92,3 @@ private:
     // Stores the current status of all external device input
     DeviceStatus device_status;
 };
-
-} // namespace InputModule

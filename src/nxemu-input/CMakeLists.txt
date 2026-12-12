@@ -38,7 +38,7 @@ set(STRICT_CONVERSION_SOURCES
     drivers/virtual_gamepad.h
     stick_from_buttons.cpp
     stick_from_buttons.h
-    input.h
+    device_interface.h
     input_engine.cpp
     input_engine.h
     input_mapping.cpp

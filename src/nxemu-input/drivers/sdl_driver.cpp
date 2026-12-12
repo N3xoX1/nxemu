@@ -11,9 +11,6 @@
 #include "yuzu_common/thread.h"
 #include "yuzu_common/vector_math.h"
 
-namespace InputCommon
-{
-
 namespace
 {
 Common::UUID GetGUID(SDL_Joystick * joystick)
@@ -170,7 +167,7 @@ public:
         return motion;
     }
 
-    bool RumblePlay(const Common::Input::VibrationStatus vibration)
+    bool RumblePlay(const VibrationStatus vibration)
     {
         constexpr u32 rumble_max_duration_ms = 2000;
         constexpr f32 low_start_sensitivity_limit = 140.0;
@@ -305,7 +302,7 @@ public:
         return false;
     }
 
-    Common::Input::BatteryLevel GetBatteryLevel(SDL_PowerState state, int percent)
+    BatteryLevel GetBatteryLevel(SDL_PowerState state, int percent)
     {
         switch (state)
         {
@@ -313,27 +310,27 @@ public:
             // The thresholds of the power levels SDL 2 reported
             if (percent < 0)
             {
-                return Common::Input::BatteryLevel::None;
+                return BatteryLevel::None;
             }
             if (percent <= 5)
             {
-                return Common::Input::BatteryLevel::Empty;
+                return BatteryLevel::Empty;
             }
             if (percent <= 20)
             {
-                return Common::Input::BatteryLevel::Low;
+                return BatteryLevel::Low;
             }
             if (percent <= 70)
             {
-                return Common::Input::BatteryLevel::Medium;
+                return BatteryLevel::Medium;
             }
-            return Common::Input::BatteryLevel::Full;
+            return BatteryLevel::Full;
         case SDL_POWERSTATE_NO_BATTERY:
         case SDL_POWERSTATE_CHARGING:
         case SDL_POWERSTATE_CHARGED:
-            return Common::Input::BatteryLevel::Charging;
+            return BatteryLevel::Charging;
         default:
-            return Common::Input::BatteryLevel::None;
+            return BatteryLevel::None;
         }
     }
 
@@ -786,7 +783,7 @@ std::vector<Common::ParamPackage> SDLDriver::GetInputDevices() const
     return devices;
 }
 
-Common::Input::DriverResult SDLDriver::SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration)
+InputDriverResult SDLDriver::SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration)
 {
     const auto joystick = GetSDLJoystickByGUID(identifier.guid.RawString(), static_cast<int>(identifier.port));
     const auto process_amplitude_exp = [](f32 amplitude, f32 factor) {
@@ -797,7 +794,7 @@ Common::Input::DriverResult SDLDriver::SetVibration(const PadIdentifier & identi
     f32 factor = 0.35f;
 
     // If vibration is set as a linear output use a flatter value
-    if (vibration.type == Common::Input::VibrationAmplificationType::Linear)
+    if (vibration.type == VibrationAmplificationType::Linear)
     {
         factor = 0.5f;
     }
@@ -808,12 +805,12 @@ Common::Input::DriverResult SDLDriver::SetVibration(const PadIdentifier & identi
         factor = 1.0f;
     }
 
-    const Common::Input::VibrationStatus new_vibration{
+    const VibrationStatus new_vibration{
         .low_amplitude = process_amplitude_exp(vibration.low_amplitude, factor),
         .low_frequency = vibration.low_frequency,
         .high_amplitude = process_amplitude_exp(vibration.high_amplitude, factor),
         .high_frequency = vibration.high_frequency,
-        .type = Common::Input::VibrationAmplificationType::Exponential,
+        .type = VibrationAmplificationType::Exponential,
     };
 
     vibration_queue.Push(VibrationRequest{
@@ -821,27 +818,27 @@ Common::Input::DriverResult SDLDriver::SetVibration(const PadIdentifier & identi
         .vibration = new_vibration,
     });
 
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
 bool SDLDriver::IsVibrationEnabled(const PadIdentifier & identifier)
 {
     const auto joystick = GetSDLJoystickByGUID(identifier.guid.RawString(), static_cast<int>(identifier.port));
 
-    static constexpr Common::Input::VibrationStatus test_vibration{
+    static constexpr VibrationStatus test_vibration{
         .low_amplitude = 1,
         .low_frequency = 160.0f,
         .high_amplitude = 1,
         .high_frequency = 320.0f,
-        .type = Common::Input::VibrationAmplificationType::Exponential,
+        .type = VibrationAmplificationType::Exponential,
     };
 
-    static constexpr Common::Input::VibrationStatus zero_vibration{
+    static constexpr VibrationStatus zero_vibration{
         .low_amplitude = 0,
         .low_frequency = 160.0f,
         .high_amplitude = 0,
         .high_frequency = 320.0f,
-        .type = Common::Input::VibrationAmplificationType::Exponential,
+        .type = VibrationAmplificationType::Exponential,
     };
 
     if (joystick->IsVibrationTested())
@@ -1278,5 +1275,3 @@ u8 SDLDriver::GetHatButtonId(const std::string & direction_name) const
     }
     return direction;
 }
-
-} // namespace InputCommon

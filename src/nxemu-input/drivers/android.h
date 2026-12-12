@@ -12,18 +12,15 @@
 #include <jni.h>
 #endif
 
-namespace InputCommon
-{
-
 /**
  * A virtual controller that is always assigned to the game input
  */
-class Android final : public InputEngine
+class AndroidDriver final : public InputEngine
 {
 public:
-    explicit Android(std::string input_engine_);
+    explicit AndroidDriver(std::string input_engine_);
 
-    ~Android() override;
+    ~AndroidDriver() override;
 
 #ifdef ANDROID
     /**
@@ -61,7 +58,7 @@ public:
      */
     void SetMotionState(std::string guid, size_t port, u64 delta_timestamp, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z);
 
-    Common::Input::DriverResult SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration) override;
+    InputDriverResult SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration) override;
 
     bool IsVibrationEnabled(const PadIdentifier & identifier) override;
 
@@ -158,5 +155,3 @@ private:
     Common::SPSCQueue<VibrationRequest, true> vibration_queue;
     std::jthread vibration_thread;
 };
-
-} // namespace InputCommon

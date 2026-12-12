@@ -15,9 +15,6 @@ struct libusb_context;
 struct libusb_device;
 struct libusb_device_handle;
 
-namespace InputCommon
-{
-
 class LibUSBContext;
 class LibUSBDeviceHandle;
 
@@ -27,7 +24,7 @@ public:
     explicit GCAdapter(std::string input_engine_);
     ~GCAdapter() override;
 
-    Common::Input::DriverResult SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration) override;
+    InputDriverResult SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration) override;
 
     bool IsVibrationEnabled(const PadIdentifier & identifier) override;
 
@@ -136,4 +133,3 @@ private:
     bool rumble_enabled{true};
     bool vibration_changed{true};
 };
-} // namespace InputCommon

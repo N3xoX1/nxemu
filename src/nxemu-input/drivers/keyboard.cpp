@@ -5,9 +5,6 @@
 #include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputCommon
-{
-
 constexpr PadIdentifier key_identifier = {
     .guid = Common::UUID{},
     .port = 0,
@@ -24,7 +21,7 @@ constexpr PadIdentifier keyboard_modifier_identifier = {
     .pad = 1,
 };
 
-Keyboard::Keyboard(std::string input_engine_) :
+KeyboardDriver::KeyboardDriver(std::string input_engine_) :
     InputEngine(std::move(input_engine_))
 {
     // Keyboard is broken into 3 different sets:
@@ -36,17 +33,17 @@ Keyboard::Keyboard(std::string input_engine_) :
     PreSetController(keyboard_modifier_identifier);
 }
 
-void Keyboard::PressKey(int key_code)
+void KeyboardDriver::PressKey(int key_code)
 {
     SetButton(key_identifier, key_code, true);
 }
 
-void Keyboard::ReleaseKey(int key_code)
+void KeyboardDriver::ReleaseKey(int key_code)
 {
     SetButton(key_identifier, key_code, false);
 }
 
-void Keyboard::PressKeyboardKey(int key_index)
+void KeyboardDriver::PressKeyboardKey(int key_index)
 {
     if (key_index == (int)KeyboardKey::None)
     {
@@ -55,7 +52,7 @@ void Keyboard::PressKeyboardKey(int key_index)
     SetButton(keyboard_key_identifier, key_index, true);
 }
 
-void Keyboard::ReleaseKeyboardKey(int key_index)
+void KeyboardDriver::ReleaseKeyboardKey(int key_index)
 {
     if (key_index == (int)KeyboardKey::None)
     {
@@ -64,7 +61,7 @@ void Keyboard::ReleaseKeyboardKey(int key_index)
     SetButton(keyboard_key_identifier, key_index, false);
 }
 
-void Keyboard::SetKeyboardModifiers(int key_modifiers)
+void KeyboardDriver::SetKeyboardModifiers(int key_modifiers)
 {
     for (int i = 0; i < 32; ++i)
     {
@@ -105,12 +102,12 @@ void Keyboard::SetKeyboardModifiers(int key_modifiers)
     }
 }
 
-void Keyboard::ReleaseAllKeys()
+void KeyboardDriver::ReleaseAllKeys()
 {
     ResetButtonState();
 }
 
-std::vector<Common::ParamPackage> Keyboard::GetInputDevices() const
+std::vector<Common::ParamPackage> KeyboardDriver::GetInputDevices() const
 {
     std::vector<Common::ParamPackage> devices;
     devices.emplace_back(Common::ParamPackage{
@@ -119,5 +116,3 @@ std::vector<Common::ParamPackage> Keyboard::GetInputDevices() const
     });
     return devices;
 }
-
-} // namespace InputCommon

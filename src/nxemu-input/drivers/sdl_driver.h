@@ -14,9 +14,6 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/threadsafe_queue.h"
 
-namespace InputCommon
-{
-
 class SDLJoystick;
 
 using ButtonBindings = std::array<std::pair<NativeButtonValues, SDL_GamepadButton>, 20>;
@@ -56,7 +53,7 @@ public:
     std::string GetHatButtonName(u8 direction_value) const override;
     u8 GetHatButtonId(const std::string & direction_name) const override;
 
-    Common::Input::DriverResult SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration) override;
+    InputDriverResult SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration) override;
 
     bool IsVibrationEnabled(const PadIdentifier & identifier) override;
 
@@ -105,4 +102,3 @@ private:
 
     std::thread vibration_thread;
 };
-} // namespace InputCommon

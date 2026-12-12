@@ -2,59 +2,56 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "joycon/irs.h"
-#include "input.h"
+#include "device_interface.h"
 #include "yuzu_common/logging/log.h"
 
-namespace InputCommon::Joycon
-{
-
-IrsProtocol::IrsProtocol(std::shared_ptr<JoyconHandle> handle) :
+Joycon_IrsProtocol::Joycon_IrsProtocol(std::shared_ptr<JoyconHandle> handle) :
     JoyconCommonProtocol(std::move(handle))
 {
 }
 
-Common::Input::DriverResult IrsProtocol::EnableIrs()
+InputDriverResult Joycon_IrsProtocol::EnableIrs()
 {
     LOG_INFO(Input, "Enable IRS");
-    ScopedSetBlocking sb(this);
-    Common::Input::DriverResult result{Common::Input::DriverResult::Success};
+    Joycon_ScopedSetBlocking sb(this);
+    InputDriverResult result{InputDriverResult::Success};
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
-        result = SetReportMode(ReportMode::NFC_IR_MODE_60HZ);
+        result = SetReportMode(Joycon_ReportMode::NFC_IR_MODE_60HZ);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = EnableMCU(true);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
-        result = WaitSetMCUMode(ReportMode::NFC_IR_MODE_60HZ, MCUMode::Standby);
+        result = WaitSetMCUMode(Joycon_ReportMode::NFC_IR_MODE_60HZ, Joycon_MCUMode::Standby);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
-        const MCUConfig config{
-            .command = MCUCommand::ConfigureMCU,
-            .sub_command = MCUSubCommand::SetMCUMode,
-            .mode = MCUMode::IR,
+        const Joycon_MCUConfig config{
+            .command = Joycon_MCUCommand::ConfigureMCU,
+            .sub_command = Joycon_MCUSubCommand::SetMCUMode,
+            .mode = Joycon_MCUMode::IR,
             .crc = {},
         };
 
         result = ConfigureMCU(config);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
-        result = WaitSetMCUMode(ReportMode::NFC_IR_MODE_60HZ, MCUMode::IR);
+        result = WaitSetMCUMode(Joycon_ReportMode::NFC_IR_MODE_60HZ, Joycon_MCUMode::IR);
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = ConfigureIrs();
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WriteRegistersStep1();
     }
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = WriteRegistersStep2();
     }
@@ -64,13 +61,13 @@ Common::Input::DriverResult IrsProtocol::EnableIrs()
     return result;
 }
 
-Common::Input::DriverResult IrsProtocol::DisableIrs()
+InputDriverResult Joycon_IrsProtocol::DisableIrs()
 {
     LOG_DEBUG(Input, "Disable IRS");
-    ScopedSetBlocking sb(this);
-    Common::Input::DriverResult result{Common::Input::DriverResult::Success};
+    Joycon_ScopedSetBlocking sb(this);
+    InputDriverResult result{InputDriverResult::Success};
 
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         result = EnableMCU(false);
     }
@@ -80,36 +77,36 @@ Common::Input::DriverResult IrsProtocol::DisableIrs()
     return result;
 }
 
-Common::Input::DriverResult IrsProtocol::SetIrsConfig(IrsMode mode, IrsResolution format)
+InputDriverResult Joycon_IrsProtocol::SetIrsConfig(Joycon_IrsMode mode, Joycon_IrsResolution format)
 {
     irs_mode = mode;
     switch (format)
     {
-    case IrsResolution::Size320x240:
-        resolution_code = IrsResolutionCode::Size320x240;
-        fragments = IrsFragments::Size320x240;
-        resolution = IrsResolution::Size320x240;
+    case Joycon_IrsResolution::Size320x240:
+        resolution_code = Joycon_IrsResolutionCode::Size320x240;
+        fragments = Joycon_IrsFragments::Size320x240;
+        resolution = Joycon_IrsResolution::Size320x240;
         break;
-    case IrsResolution::Size160x120:
-        resolution_code = IrsResolutionCode::Size160x120;
-        fragments = IrsFragments::Size160x120;
-        resolution = IrsResolution::Size160x120;
+    case Joycon_IrsResolution::Size160x120:
+        resolution_code = Joycon_IrsResolutionCode::Size160x120;
+        fragments = Joycon_IrsFragments::Size160x120;
+        resolution = Joycon_IrsResolution::Size160x120;
         break;
-    case IrsResolution::Size80x60:
-        resolution_code = IrsResolutionCode::Size80x60;
-        fragments = IrsFragments::Size80x60;
-        resolution = IrsResolution::Size80x60;
+    case Joycon_IrsResolution::Size80x60:
+        resolution_code = Joycon_IrsResolutionCode::Size80x60;
+        fragments = Joycon_IrsFragments::Size80x60;
+        resolution = Joycon_IrsResolution::Size80x60;
         break;
-    case IrsResolution::Size20x15:
-        resolution_code = IrsResolutionCode::Size20x15;
-        fragments = IrsFragments::Size20x15;
-        resolution = IrsResolution::Size20x15;
+    case Joycon_IrsResolution::Size20x15:
+        resolution_code = Joycon_IrsResolutionCode::Size20x15;
+        fragments = Joycon_IrsFragments::Size20x15;
+        resolution = Joycon_IrsResolution::Size20x15;
         break;
-    case IrsResolution::Size40x30:
+    case Joycon_IrsResolution::Size40x30:
     default:
-        resolution_code = IrsResolutionCode::Size40x30;
-        fragments = IrsFragments::Size40x30;
-        resolution = IrsResolution::Size40x30;
+        resolution_code = Joycon_IrsResolutionCode::Size40x30;
+        fragments = Joycon_IrsFragments::Size40x30;
+        resolution = Joycon_IrsResolution::Size40x30;
         break;
     }
 
@@ -120,10 +117,10 @@ Common::Input::DriverResult IrsProtocol::SetIrsConfig(IrsMode mode, IrsResolutio
         return EnableIrs();
     }
 
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-Common::Input::DriverResult IrsProtocol::RequestImage(std::span<u8> buffer)
+InputDriverResult Joycon_IrsProtocol::RequestImage(std::span<u8> buffer)
 {
     const u8 next_packet_fragment = static_cast<u8>((packet_fragment + 1) % (static_cast<u8>(fragments) + 1));
 
@@ -149,17 +146,17 @@ Common::Input::DriverResult IrsProtocol::RequestImage(std::span<u8> buffer)
     return RequestFrame(packet_fragment);
 }
 
-Common::Input::DriverResult IrsProtocol::ConfigureIrs()
+InputDriverResult Joycon_IrsProtocol::ConfigureIrs()
 {
     LOG_DEBUG(Input, "Configure IRS");
     constexpr std::size_t max_tries = 28;
-    SubCommandResponse output{};
+    Joycon_SubCommandResponse output{};
     std::size_t tries = 0;
 
-    const IrsConfigure irs_configuration{
-        .command = MCUCommand::ConfigureIR,
-        .sub_command = MCUSubCommand::SetDeviceMode,
-        .irs_mode = IrsMode::ImageTransfer,
+    const Joycon_IrsConfigure irs_configuration{
+        .command = Joycon_MCUCommand::ConfigureIR,
+        .sub_command = Joycon_MCUSubCommand::SetDeviceMode,
+        .irs_mode = Joycon_IrsMode::ImageTransfer,
         .number_of_fragments = fragments,
         .mcu_major_version = 0x0500,
         .mcu_minor_version = 0x1800,
@@ -167,150 +164,150 @@ Common::Input::DriverResult IrsProtocol::ConfigureIrs()
     };
     buf_image.resize((static_cast<u8>(fragments) + 1) * 300);
 
-    std::array<u8, sizeof(IrsConfigure)> request_data{};
-    memcpy(request_data.data(), &irs_configuration, sizeof(IrsConfigure));
+    std::array<u8, sizeof(Joycon_IrsConfigure)> request_data{};
+    memcpy(request_data.data(), &irs_configuration, sizeof(Joycon_IrsConfigure));
     request_data[37] = CalculateMCU_CRC8(request_data.data() + 1, 36);
     do
     {
-        const auto result = SendSubCommand(SubCommand::SET_MCU_CONFIG, request_data, output);
+        const auto result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, request_data, output);
 
-        if (result != Common::Input::DriverResult::Success)
+        if (result != InputDriverResult::Success)
         {
             return result;
         }
         if (tries++ >= max_tries)
         {
-            return Common::Input::DriverResult::WrongReply;
+            return InputDriverResult::WrongReply;
         }
     } while (output.command_data[0] != 0x0b);
 
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-Common::Input::DriverResult IrsProtocol::WriteRegistersStep1()
+InputDriverResult Joycon_IrsProtocol::WriteRegistersStep1()
 {
     LOG_DEBUG(Input, "WriteRegistersStep1");
-    Common::Input::DriverResult result{Common::Input::DriverResult::Success};
+    InputDriverResult result{InputDriverResult::Success};
     constexpr std::size_t max_tries = 28;
-    SubCommandResponse output{};
+    Joycon_SubCommandResponse output{};
     std::size_t tries = 0;
 
-    const IrsWriteRegisters irs_registers{
-        .command = MCUCommand::ConfigureIR,
-        .sub_command = MCUSubCommand::WriteDeviceRegisters,
+    const Joycon_IrsWriteRegisters irs_registers{
+        .command = Joycon_MCUCommand::ConfigureIR,
+        .sub_command = Joycon_MCUSubCommand::WriteDeviceRegisters,
         .number_of_registers = 0x9,
         .registers =
             {
-                IrsRegister{IrRegistersAddress::Resolution, static_cast<u8>(resolution_code)},
-                {IrRegistersAddress::ExposureLSB, static_cast<u8>(exposure & 0xff)},
-                {IrRegistersAddress::ExposureMSB, static_cast<u8>(exposure >> 8)},
-                {IrRegistersAddress::ExposureTime, 0x00},
-                {IrRegistersAddress::Leds, static_cast<u8>(leds)},
-                {IrRegistersAddress::DigitalGainLSB, static_cast<u8>((digital_gain & 0x0f) << 4)},
-                {IrRegistersAddress::DigitalGainMSB, static_cast<u8>((digital_gain & 0xf0) >> 4)},
-                {IrRegistersAddress::LedFilter, static_cast<u8>(led_filter)},
-                {IrRegistersAddress::WhitePixelThreshold, 0xc8},
+                Joycon_IrsRegister{Joycon_IrRegistersAddress::Resolution, static_cast<u8>(resolution_code)},
+                {Joycon_IrRegistersAddress::ExposureLSB, static_cast<u8>(exposure & 0xff)},
+                {Joycon_IrRegistersAddress::ExposureMSB, static_cast<u8>(exposure >> 8)},
+                {Joycon_IrRegistersAddress::ExposureTime, 0x00},
+                {Joycon_IrRegistersAddress::Leds, static_cast<u8>(leds)},
+                {Joycon_IrRegistersAddress::DigitalGainLSB, static_cast<u8>((digital_gain & 0x0f) << 4)},
+                {Joycon_IrRegistersAddress::DigitalGainMSB, static_cast<u8>((digital_gain & 0xf0) >> 4)},
+                {Joycon_IrRegistersAddress::LedFilter, static_cast<u8>(led_filter)},
+                {Joycon_IrRegistersAddress::WhitePixelThreshold, 0xc8},
             },
         .crc = {},
     };
 
-    std::array<u8, sizeof(IrsWriteRegisters)> request_data{};
-    memcpy(request_data.data(), &irs_registers, sizeof(IrsWriteRegisters));
+    std::array<u8, sizeof(Joycon_IrsWriteRegisters)> request_data{};
+    memcpy(request_data.data(), &irs_registers, sizeof(Joycon_IrsWriteRegisters));
     request_data[37] = CalculateMCU_CRC8(request_data.data() + 1, 36);
 
     std::array<u8, 38> mcu_request{0x02};
     mcu_request[36] = CalculateMCU_CRC8(mcu_request.data(), 36);
     mcu_request[37] = 0xFF;
 
-    if (result != Common::Input::DriverResult::Success)
+    if (result != InputDriverResult::Success)
     {
         return result;
     }
 
     do
     {
-        result = SendSubCommand(SubCommand::SET_MCU_CONFIG, request_data, output);
+        result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, request_data, output);
 
         // First time we need to set the report mode
-        if (result == Common::Input::DriverResult::Success && tries == 0)
+        if (result == InputDriverResult::Success && tries == 0)
         {
-            result = SendMCUCommand(SubCommand::SET_REPORT_MODE, mcu_request);
+            result = SendMCUCommand(Joycon_SubCommand::SET_REPORT_MODE, mcu_request);
         }
-        if (result == Common::Input::DriverResult::Success && tries == 0)
+        if (result == InputDriverResult::Success && tries == 0)
         {
-            GetSubCommandResponse(SubCommand::SET_MCU_CONFIG, output);
+            GetSubCommandResponse(Joycon_SubCommand::SET_MCU_CONFIG, output);
         }
 
-        if (result != Common::Input::DriverResult::Success)
+        if (result != InputDriverResult::Success)
         {
             return result;
         }
         if (tries++ >= max_tries)
         {
-            return Common::Input::DriverResult::WrongReply;
+            return InputDriverResult::WrongReply;
         }
     } while (!(output.command_data[0] == 0x13 && output.command_data[2] == 0x07) &&
              output.command_data[0] != 0x23);
 
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-Common::Input::DriverResult IrsProtocol::WriteRegistersStep2()
+InputDriverResult Joycon_IrsProtocol::WriteRegistersStep2()
 {
     LOG_DEBUG(Input, "WriteRegistersStep2");
     constexpr std::size_t max_tries = 28;
-    SubCommandResponse output{};
+    Joycon_SubCommandResponse output{};
     std::size_t tries = 0;
 
-    const IrsWriteRegisters irs_registers{
-        .command = MCUCommand::ConfigureIR,
-        .sub_command = MCUSubCommand::WriteDeviceRegisters,
+    const Joycon_IrsWriteRegisters irs_registers{
+        .command = Joycon_MCUCommand::ConfigureIR,
+        .sub_command = Joycon_MCUSubCommand::WriteDeviceRegisters,
         .number_of_registers = 0x8,
         .registers =
             {
-                IrsRegister{IrRegistersAddress::LedIntensityMSB,
-                            static_cast<u8>(led_intensity >> 8)},
-                {IrRegistersAddress::LedIntensityLSB, static_cast<u8>(led_intensity & 0xff)},
-                {IrRegistersAddress::ImageFlip, static_cast<u8>(image_flip)},
-                {IrRegistersAddress::DenoiseSmoothing, static_cast<u8>((denoise >> 16) & 0xff)},
-                {IrRegistersAddress::DenoiseEdge, static_cast<u8>((denoise >> 8) & 0xff)},
-                {IrRegistersAddress::DenoiseColor, static_cast<u8>(denoise & 0xff)},
-                {IrRegistersAddress::UpdateTime, 0x2d},
-                {IrRegistersAddress::FinalizeConfig, 0x01},
+                Joycon_IrsRegister{Joycon_IrRegistersAddress::LedIntensityMSB,
+                                   static_cast<u8>(led_intensity >> 8)},
+                {Joycon_IrRegistersAddress::LedIntensityLSB, static_cast<u8>(led_intensity & 0xff)},
+                {Joycon_IrRegistersAddress::ImageFlip, static_cast<u8>(image_flip)},
+                {Joycon_IrRegistersAddress::DenoiseSmoothing, static_cast<u8>((denoise >> 16) & 0xff)},
+                {Joycon_IrRegistersAddress::DenoiseEdge, static_cast<u8>((denoise >> 8) & 0xff)},
+                {Joycon_IrRegistersAddress::DenoiseColor, static_cast<u8>(denoise & 0xff)},
+                {Joycon_IrRegistersAddress::UpdateTime, 0x2d},
+                {Joycon_IrRegistersAddress::FinalizeConfig, 0x01},
             },
         .crc = {},
     };
 
-    std::array<u8, sizeof(IrsWriteRegisters)> request_data{};
-    memcpy(request_data.data(), &irs_registers, sizeof(IrsWriteRegisters));
+    std::array<u8, sizeof(Joycon_IrsWriteRegisters)> request_data{};
+    memcpy(request_data.data(), &irs_registers, sizeof(Joycon_IrsWriteRegisters));
     request_data[37] = CalculateMCU_CRC8(request_data.data() + 1, 36);
     do
     {
-        const auto result = SendSubCommand(SubCommand::SET_MCU_CONFIG, request_data, output);
+        const auto result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, request_data, output);
 
-        if (result != Common::Input::DriverResult::Success)
+        if (result != InputDriverResult::Success)
         {
             return result;
         }
         if (tries++ >= max_tries)
         {
-            return Common::Input::DriverResult::WrongReply;
+            return InputDriverResult::WrongReply;
         }
     } while (output.command_data[0] != 0x13 && output.command_data[0] != 0x23);
 
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
-Common::Input::DriverResult IrsProtocol::RequestFrame(u8 frame)
+InputDriverResult Joycon_IrsProtocol::RequestFrame(u8 frame)
 {
     std::array<u8, 38> mcu_request{};
     mcu_request[3] = frame;
     mcu_request[36] = CalculateMCU_CRC8(mcu_request.data(), 36);
     mcu_request[37] = 0xFF;
-    return SendMCUCommand(SubCommand::SET_REPORT_MODE, mcu_request);
+    return SendMCUCommand(Joycon_SubCommand::SET_REPORT_MODE, mcu_request);
 }
 
-Common::Input::DriverResult IrsProtocol::ResendFrame(u8 frame)
+InputDriverResult Joycon_IrsProtocol::ResendFrame(u8 frame)
 {
     std::array<u8, 38> mcu_request{};
     mcu_request[1] = 0x1;
@@ -318,22 +315,20 @@ Common::Input::DriverResult IrsProtocol::ResendFrame(u8 frame)
     mcu_request[3] = 0x0;
     mcu_request[36] = CalculateMCU_CRC8(mcu_request.data(), 36);
     mcu_request[37] = 0xFF;
-    return SendMCUCommand(SubCommand::SET_REPORT_MODE, mcu_request);
+    return SendMCUCommand(Joycon_SubCommand::SET_REPORT_MODE, mcu_request);
 }
 
-std::vector<u8> IrsProtocol::GetImage() const
+std::vector<u8> Joycon_IrsProtocol::GetImage() const
 {
     return buf_image;
 }
 
-IrsResolution IrsProtocol::GetIrsFormat() const
+Joycon_IrsResolution Joycon_IrsProtocol::GetIrsFormat() const
 {
     return resolution;
 }
 
-bool IrsProtocol::IsEnabled() const
+bool Joycon_IrsProtocol::IsEnabled() const
 {
     return is_enabled;
 }
-
-} // namespace InputCommon::Joycon

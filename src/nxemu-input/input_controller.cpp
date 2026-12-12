@@ -10,8 +10,6 @@
 #include "input_settings.h"
 #include "yuzu_common/polyfill_ranges.h"
 
-namespace InputModule
-{
 namespace
 {
 constexpr s32 HID_JOYSTICK_MAX = 0x7fff;
@@ -35,24 +33,6 @@ void UpdateMotionState(ControllerMotion & motion, const MotionInput & emulated, 
     const std::array<vec3f_t, 3> orientation = emulated.GetOrientation();
     std::memcpy(&motion.orientation, orientation.data(), sizeof(motion.orientation));
     motion.atRest = !emulated.IsMoving(sensitivity);
-}
-
-InputDriverResult ToInputResult(Common::Input::DriverResult result)
-{
-    return static_cast<InputDriverResult>(result);
-}
-
-InputNfcState ToInputNfcState(Common::Input::NfcState state)
-{
-    return static_cast<InputNfcState>(state);
-}
-
-Common::Input::MifareRequest ToMifareRequest(const InputMifareRequest & request)
-{
-    static_assert(sizeof(Common::Input::MifareRequest) == sizeof(InputMifareRequest));
-    Common::Input::MifareRequest result{};
-    std::memcpy(&result, &request, sizeof(result));
-    return result;
 }
 } // namespace
 
@@ -111,7 +91,7 @@ void InputController::ReloadFromSettings()
     ring_params[0] = Common::ParamPackage(inputSettings.ringcon_analogs);
 
     // Disable special features before reloading the devices
-    if (controller.right_polling_mode != Common::Input::PollingMode::Active)
+    if (controller.right_polling_mode != InputPollingMode::Active)
     {
         SetPollingMode(InputDeviceIndex::Right, InputPollingMode::Active);
     }
@@ -187,21 +167,21 @@ void InputController::LoadDevices()
 
     LoadVirtualGamepadParams();
 
-    std::ranges::transform(button_params, button_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(stick_params, stick_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(motion_params, motion_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(trigger_params, trigger_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(battery_params, battery_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(color_params, color_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(camera_params, camera_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(ring_params, ring_analog_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(nfc_params, nfc_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(output_params, output_devices.begin(), Common::Input::CreateOutputDevice);
+    std::ranges::transform(button_params, button_devices.begin(), CreateInputDevice);
+    std::ranges::transform(stick_params, stick_devices.begin(), CreateInputDevice);
+    std::ranges::transform(motion_params, motion_devices.begin(), CreateInputDevice);
+    std::ranges::transform(trigger_params, trigger_devices.begin(), CreateInputDevice);
+    std::ranges::transform(battery_params, battery_devices.begin(), CreateInputDevice);
+    std::ranges::transform(color_params, color_devices.begin(), CreateInputDevice);
+    std::ranges::transform(camera_params, camera_devices.begin(), CreateInputDevice);
+    std::ranges::transform(ring_params, ring_analog_devices.begin(), CreateInputDevice);
+    std::ranges::transform(nfc_params, nfc_devices.begin(), CreateInputDevice);
+    std::ranges::transform(output_params, output_devices.begin(), CreateOutputDevice);
 
     // Initialize virtual gamepad devices
-    std::ranges::transform(virtual_button_params, virtual_button_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(virtual_stick_params, virtual_stick_devices.begin(), Common::Input::CreateInputDevice);
-    std::ranges::transform(virtual_motion_params, virtual_motion_devices.begin(), Common::Input::CreateInputDevice);
+    std::ranges::transform(virtual_button_params, virtual_button_devices.begin(), CreateInputDevice);
+    std::ranges::transform(virtual_stick_params, virtual_stick_devices.begin(), CreateInputDevice);
+    std::ranges::transform(virtual_motion_params, virtual_motion_devices.begin(), CreateInputDevice);
 }
 
 void InputController::LoadVirtualGamepadParams()
@@ -275,7 +255,7 @@ void InputController::ReloadInput()
         }
         const Common::UUID uuid{button_params[index].Get("guid", "")};
         button_devices[index]->SetCallback({
-            .on_change = [this, index, uuid](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index, uuid](const CallbackStatus & callback) {
                 SetButton(callback, index, uuid);
             },
         });
@@ -290,7 +270,7 @@ void InputController::ReloadInput()
         }
         const Common::UUID uuid{stick_params[index].Get("guid", "")};
         stick_devices[index]->SetCallback({
-            .on_change = [this, index, uuid](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index, uuid](const CallbackStatus & callback) {
                 SetStick(callback, index, uuid);
             },
         });
@@ -305,7 +285,7 @@ void InputController::ReloadInput()
         }
         const Common::UUID uuid{trigger_params[index].Get("guid", "")};
         trigger_devices[index]->SetCallback({
-            .on_change = [this, index, uuid](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index, uuid](const CallbackStatus & callback) {
                 SetTrigger(callback, index, uuid);
             },
         });
@@ -319,7 +299,7 @@ void InputController::ReloadInput()
             continue;
         }
         battery_devices[index]->SetCallback({
-            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index](const CallbackStatus & callback) {
                 SetBattery(callback, index);
             },
         });
@@ -333,7 +313,7 @@ void InputController::ReloadInput()
             continue;
         }
         color_devices[index]->SetCallback({
-            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index](const CallbackStatus & callback) {
                 SetColors(callback, index);
             },
         });
@@ -347,7 +327,7 @@ void InputController::ReloadInput()
             continue;
         }
         motion_devices[index]->SetCallback({
-            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index](const CallbackStatus & callback) {
                 SetMotion(callback, index);
             },
         });
@@ -367,7 +347,7 @@ void InputController::ReloadInput()
             continue;
         }
         camera_devices[index]->SetCallback({
-            .on_change = [this](const Common::Input::CallbackStatus & callback) { SetCamera(callback); },
+            .on_change = [this](const CallbackStatus & callback) { SetCamera(callback); },
         });
         camera_devices[index]->ForceUpdate();
     }
@@ -379,7 +359,7 @@ void InputController::ReloadInput()
             continue;
         }
         ring_analog_devices[index]->SetCallback({
-            .on_change = [this](const Common::Input::CallbackStatus & callback) { SetRingAnalog(callback); },
+            .on_change = [this](const CallbackStatus & callback) { SetRingAnalog(callback); },
         });
         ring_analog_devices[index]->ForceUpdate();
     }
@@ -391,7 +371,7 @@ void InputController::ReloadInput()
             continue;
         }
         nfc_devices[index]->SetCallback({
-            .on_change = [this](const Common::Input::CallbackStatus & callback) { SetNfc(callback); },
+            .on_change = [this](const CallbackStatus & callback) { SetNfc(callback); },
         });
         nfc_devices[index]->ForceUpdate();
     }
@@ -404,7 +384,7 @@ void InputController::ReloadInput()
             continue;
         }
         virtual_button_devices[index]->SetCallback({
-            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index](const CallbackStatus & callback) {
                 SetButton(callback, index, VIRTUAL_UUID);
             },
         });
@@ -417,7 +397,7 @@ void InputController::ReloadInput()
             continue;
         }
         virtual_stick_devices[index]->SetCallback({
-            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index](const CallbackStatus & callback) {
                 SetStick(callback, index, VIRTUAL_UUID);
             },
         });
@@ -430,7 +410,7 @@ void InputController::ReloadInput()
             continue;
         }
         virtual_motion_devices[index]->SetCallback({
-            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index](const CallbackStatus & callback) {
                 SetMotion(callback, index);
             },
         });
@@ -466,7 +446,7 @@ void InputController::UnloadInput()
     {
         color.reset();
     }
-    for (std::unique_ptr<Common::Input::OutputDevice> & output : output_devices)
+    for (std::unique_ptr<OutputDevice> & output : output_devices)
     {
         output.reset();
     }
@@ -496,7 +476,7 @@ void InputController::UnloadInput()
     }
 }
 
-void InputController::SetButton(const Common::Input::CallbackStatus & callback, std::size_t index, Common::UUID uuid)
+void InputController::SetButton(const CallbackStatus & callback, std::size_t index, Common::UUID uuid)
 {
     if (index >= controller.button_values.size())
     {
@@ -504,8 +484,8 @@ void InputController::SetButton(const Common::Input::CallbackStatus & callback, 
     }
     std::unique_lock lock{mutex};
     bool value_changed = false;
-    const Common::Input::ButtonStatus new_status = TransformToButton(callback);
-    Common::Input::ButtonStatus & current_status = controller.button_values[index];
+    const ButtonStatus new_status = TransformToButton(callback);
+    ButtonStatus & current_status = controller.button_values[index];
 
     // Only read button values that have the same uuid or are pressed once
     if (current_status.uuid != uuid)
@@ -642,7 +622,7 @@ void InputController::SetButton(const Common::Input::CallbackStatus & callback, 
     TriggerOnChange(ControllerTriggerType::Button);
 }
 
-void InputController::SetStick(const Common::Input::CallbackStatus & callback, std::size_t index, Common::UUID uuid)
+void InputController::SetStick(const CallbackStatus & callback, std::size_t index, Common::UUID uuid)
 {
     if (index >= (sizeof(controller.stick_values.status) / sizeof(controller.stick_values.status[0])))
     {
@@ -694,7 +674,7 @@ void InputController::SetStick(const Common::Input::CallbackStatus & callback, s
     }
 }
 
-void InputController::SetMotion(const Common::Input::CallbackStatus & callback, std::size_t index)
+void InputController::SetMotion(const CallbackStatus & callback, std::size_t index)
 {
     if (index >= controller.motion_values.size())
     {
@@ -705,7 +685,7 @@ void InputController::SetMotion(const Common::Input::CallbackStatus & callback, 
         TriggerOnChange(ControllerTriggerType::Motion);
     };
     std::scoped_lock lock{mutex};
-    Common::Input::MotionStatus & raw_status = controller.motion_values[index].raw_status;
+    MotionStatus & raw_status = controller.motion_values[index].raw_status;
     MotionInput & emulated = controller.motion_values[index].emulated;
 
     raw_status = TransformToMotion(callback);
@@ -815,7 +795,7 @@ void InputController::SetMotionParam(uint32_t index, const IParamPackage & param
     ReloadInput();
 }
 
-void InputController::SetTrigger(const Common::Input::CallbackStatus & callback, std::size_t index, Common::UUID uuid)
+void InputController::SetTrigger(const CallbackStatus & callback, std::size_t index, Common::UUID uuid)
 {
     if (index >= controller.trigger_values.size())
     {
@@ -826,7 +806,7 @@ void InputController::SetTrigger(const Common::Input::CallbackStatus & callback,
         TriggerOnChange(ControllerTriggerType::Trigger);
     };
     std::scoped_lock lock{mutex};
-    const Common::Input::TriggerStatus trigger_value = TransformToTrigger(callback);
+    const TriggerStatus trigger_value = TransformToTrigger(callback);
 
     // Only read trigger values that have the same uuid or are pressed once
     if (controller.trigger_values[index].uuid != uuid)
@@ -842,7 +822,7 @@ void InputController::SetTrigger(const Common::Input::CallbackStatus & callback,
     controller.trigger_values[index].uuid = uuid;
 
     // Only GameCube controllers use the analog triggers, the operating system picks them
-    const Common::Input::TriggerStatus & trigger = controller.trigger_values[index];
+    const TriggerStatus & trigger = controller.trigger_values[index];
     switch ((PadTrigger)index)
     {
     case PadTrigger::LTrigger:
@@ -858,7 +838,7 @@ void InputController::SetTrigger(const Common::Input::CallbackStatus & callback,
     }
 }
 
-void InputController::SetColors(const Common::Input::CallbackStatus & callback, std::size_t index)
+void InputController::SetColors(const CallbackStatus & callback, std::size_t index)
 {
     if (index >= controller.color_values.size())
     {
@@ -877,7 +857,7 @@ void InputController::SetColors(const Common::Input::CallbackStatus & callback, 
     }
 }
 
-void InputController::SetBattery(const Common::Input::CallbackStatus & callback, std::size_t index)
+void InputController::SetBattery(const CallbackStatus & callback, std::size_t index)
 {
     if (index >= controller.battery_values.size())
     {
@@ -895,25 +875,25 @@ void InputController::SetBattery(const Common::Input::CallbackStatus & callback,
     SwitchHid_NpadBatteryLevel battery_level = SwitchHid_NpadBatteryLevel::Empty;
     switch (controller.battery_values[index])
     {
-    case Common::Input::BatteryLevel::Charging:
+    case BatteryLevel::Charging:
         is_charging = true;
         is_powered = true;
         battery_level = SwitchHid_NpadBatteryLevel::Full;
         break;
-    case Common::Input::BatteryLevel::Medium:
+    case BatteryLevel::Medium:
         battery_level = SwitchHid_NpadBatteryLevel::High;
         break;
-    case Common::Input::BatteryLevel::Low:
+    case BatteryLevel::Low:
         battery_level = SwitchHid_NpadBatteryLevel::Low;
         break;
-    case Common::Input::BatteryLevel::Critical:
+    case BatteryLevel::Critical:
         battery_level = SwitchHid_NpadBatteryLevel::Critical;
         break;
-    case Common::Input::BatteryLevel::Empty:
+    case BatteryLevel::Empty:
         battery_level = SwitchHid_NpadBatteryLevel::Empty;
         break;
-    case Common::Input::BatteryLevel::None:
-    case Common::Input::BatteryLevel::Full:
+    case BatteryLevel::None:
+    case BatteryLevel::Full:
     default:
         is_powered = true;
         battery_level = SwitchHid_NpadBatteryLevel::Full;
@@ -927,7 +907,7 @@ void InputController::SetBattery(const Common::Input::CallbackStatus & callback,
     };
 }
 
-void InputController::SetCamera(const Common::Input::CallbackStatus & callback)
+void InputController::SetCamera(const CallbackStatus & callback)
 {
     SCOPE_EXIT
     {
@@ -938,7 +918,7 @@ void InputController::SetCamera(const Common::Input::CallbackStatus & callback)
     controller.camera_sample++;
 }
 
-void InputController::SetRingAnalog(const Common::Input::CallbackStatus & callback)
+void InputController::SetRingAnalog(const CallbackStatus & callback)
 {
     SCOPE_EXIT
     {
@@ -949,7 +929,7 @@ void InputController::SetRingAnalog(const Common::Input::CallbackStatus & callba
     controller.ring_force = force_value.x.value;
 }
 
-void InputController::SetNfc(const Common::Input::CallbackStatus & callback)
+void InputController::SetNfc(const CallbackStatus & callback)
 {
     SCOPE_EXIT
     {
@@ -976,13 +956,7 @@ void InputController::GetState(InputControllerState & state) const
     std::memcpy(state.motion, controller.motion_state.motion, sizeof(state.motion));
     for (std::size_t index = 0; index < controller.color_values.size(); ++index)
     {
-        const Common::Input::BodyColorStatus & color = controller.color_values[index];
-        state.colors[index] = {
-            .body = color.body,
-            .buttons = color.buttons,
-            .left_grip = color.left_grip,
-            .right_grip = color.right_grip,
-        };
+        state.colors[index] = controller.color_values[index];
     }
     for (std::size_t index = 0; index < controller.battery_state.size(); ++index)
     {
@@ -995,7 +969,7 @@ uint32_t InputController::GetCameraData(uint64_t & sample, InputCameraFormat & f
 {
     std::scoped_lock lock{mutex};
     sample = controller.camera_sample;
-    format = static_cast<InputCameraFormat>(controller.camera_values.format);
+    format = controller.camera_values.format;
     const std::vector<u8> & camera_data = controller.camera_values.data;
     if (data != nullptr)
     {
@@ -1007,12 +981,7 @@ uint32_t InputController::GetCameraData(uint64_t & sample, InputCameraFormat & f
 void InputController::GetNfcStatus(InputNfcStatus & status) const
 {
     std::scoped_lock lock{mutex};
-    status.state = ToInputNfcState(controller.nfc_values.state);
-    status.uuid_length = controller.nfc_values.uuid_length;
-    status.protocol = controller.nfc_values.protocol;
-    status.tag_type = controller.nfc_values.tag_type;
-    static_assert(sizeof(status.uuid) == sizeof(controller.nfc_values.uuid));
-    std::memcpy(status.uuid, controller.nfc_values.uuid.data(), sizeof(status.uuid));
+    status = controller.nfc_values;
 }
 
 bool InputController::SetVibration(InputDeviceIndex device, const InputVibration & vibration_value)
@@ -1071,8 +1040,8 @@ bool InputController::SetVibration(InputDeviceIndex device, const InputVibration
 
     // Exponential amplification is too strong at low amplitudes. Switch to a linear
     // amplification if strength is set below 0.7f
-    const Common::Input::VibrationAmplificationType type = strength > 0.7f ? Common::Input::VibrationAmplificationType::Exponential : Common::Input::VibrationAmplificationType::Linear;
-    const Common::Input::VibrationStatus status = {
+    const VibrationAmplificationType type = strength > 0.7f ? VibrationAmplificationType::Exponential : VibrationAmplificationType::Linear;
+    const VibrationStatus status = {
         .low_amplitude = std::min(vibration.low_amplitude * strength, 1.0f),
         .low_frequency = vibration.low_frequency,
         .high_amplitude = std::min(vibration.high_amplitude * strength, 1.0f),
@@ -1083,7 +1052,7 @@ bool InputController::SetVibration(InputDeviceIndex device, const InputVibration
     // Send vibrations to Android's input overlay
     output_devices[OutputAndroid]->SetVibration(status);
 
-    return output_devices[index]->SetVibration(status) == Common::Input::DriverResult::Success;
+    return output_devices[index]->SetVibration(status) == InputDriverResult::Success;
 }
 
 bool InputController::IsVibrationEnabled(InputDeviceIndex device) const
@@ -1100,9 +1069,8 @@ bool InputController::IsVibrationEnabled(InputDeviceIndex device) const
     return output_devices[index]->IsVibrationEnabled();
 }
 
-InputDriverResult InputController::SetPollingMode(InputDeviceIndex device, InputPollingMode mode)
+InputDriverResult InputController::SetPollingMode(InputDeviceIndex device, InputPollingMode polling_mode)
 {
-    const Common::Input::PollingMode polling_mode = static_cast<Common::Input::PollingMode>(mode);
     LOG_INFO(Input, "Set polling mode {}, device_index={}", polling_mode, static_cast<uint32_t>(device));
 
     if (!is_initialized)
@@ -1110,33 +1078,33 @@ InputDriverResult InputController::SetPollingMode(InputDeviceIndex device, Input
         return InputDriverResult::InvalidHandle;
     }
 
-    std::unique_ptr<Common::Input::OutputDevice> & left_output_device = output_devices[OutputLeft];
-    std::unique_ptr<Common::Input::OutputDevice> & right_output_device = output_devices[OutputRight];
-    std::unique_ptr<Common::Input::OutputDevice> & nfc_output_device = output_devices[OutputVirtualNfc];
+    std::unique_ptr<OutputDevice> & left_output_device = output_devices[OutputLeft];
+    std::unique_ptr<OutputDevice> & right_output_device = output_devices[OutputRight];
+    std::unique_ptr<OutputDevice> & nfc_output_device = output_devices[OutputVirtualNfc];
 
     if (device == InputDeviceIndex::Left)
     {
         controller.left_polling_mode = polling_mode;
-        return ToInputResult(left_output_device->SetPollingMode(polling_mode));
+        return left_output_device->SetPollingMode(polling_mode);
     }
 
     if (device == InputDeviceIndex::Right)
     {
         controller.right_polling_mode = polling_mode;
-        const Common::Input::DriverResult virtual_nfc_result = nfc_output_device->SetPollingMode(polling_mode);
-        const Common::Input::DriverResult mapped_nfc_result = right_output_device->SetPollingMode(polling_mode);
+        const InputDriverResult virtual_nfc_result = nfc_output_device->SetPollingMode(polling_mode);
+        const InputDriverResult mapped_nfc_result = right_output_device->SetPollingMode(polling_mode);
 
         // Restore previous state
-        if (mapped_nfc_result != Common::Input::DriverResult::Success)
+        if (mapped_nfc_result != InputDriverResult::Success)
         {
-            right_output_device->SetPollingMode(Common::Input::PollingMode::Active);
+            right_output_device->SetPollingMode(InputPollingMode::Active);
         }
 
-        if (virtual_nfc_result == Common::Input::DriverResult::Success)
+        if (virtual_nfc_result == InputDriverResult::Success)
         {
-            return ToInputResult(virtual_nfc_result);
+            return virtual_nfc_result;
         }
-        return ToInputResult(mapped_nfc_result);
+        return mapped_nfc_result;
     }
 
     controller.left_polling_mode = polling_mode;
@@ -1149,7 +1117,6 @@ InputDriverResult InputController::SetPollingMode(InputDeviceIndex device, Input
 
 bool InputController::SetCameraFormat(InputCameraFormat format)
 {
-    const Common::Input::CameraFormat camera_format = static_cast<Common::Input::CameraFormat>(format);
     LOG_INFO(Input, "Set camera format {}", static_cast<uint32_t>(format));
 
     if (!is_initialized)
@@ -1158,7 +1125,7 @@ bool InputController::SetCameraFormat(InputCameraFormat format)
     }
 
     // Only the right Joy-Con has an IR camera
-    return output_devices[OutputRight]->SetCameraFormat(camera_format) == Common::Input::DriverResult::Success;
+    return output_devices[OutputRight]->SetCameraFormat(format) == InputDriverResult::Success;
 }
 
 void InputController::SetLedPattern(bool led1, bool led2, bool led3, bool led4)
@@ -1168,13 +1135,13 @@ void InputController::SetLedPattern(bool led1, bool led2, bool led3, bool led4)
         return;
     }
 
-    const Common::Input::LedStatus status = {
+    const LedStatus status = {
         .led_1 = led1,
         .led_2 = led2,
         .led_3 = led3,
         .led_4 = led4,
     };
-    for (std::unique_ptr<Common::Input::OutputDevice> & device : output_devices)
+    for (std::unique_ptr<OutputDevice> & device : output_devices)
     {
         if (device)
         {
@@ -1213,7 +1180,7 @@ InputNfcState InputController::SupportsNfc() const
     {
         return InputNfcState::NotSupported;
     }
-    return ToInputNfcState(output_devices[OutputVirtualNfc]->SupportsNfc());
+    return output_devices[OutputVirtualNfc]->SupportsNfc();
 }
 
 bool InputController::StartNfcPolling()
@@ -1223,10 +1190,10 @@ bool InputController::StartNfcPolling()
         return false;
     }
 
-    const Common::Input::NfcState device_result = output_devices[OutputRight]->StartNfcPolling();
-    const Common::Input::NfcState virtual_device_result = output_devices[OutputVirtualNfc]->StartNfcPolling();
+    const InputNfcState device_result = output_devices[OutputRight]->StartNfcPolling();
+    const InputNfcState virtual_device_result = output_devices[OutputVirtualNfc]->StartNfcPolling();
 
-    return device_result == Common::Input::NfcState::Success || virtual_device_result == Common::Input::NfcState::Success;
+    return device_result == InputNfcState::Success || virtual_device_result == InputNfcState::Success;
 }
 
 bool InputController::StopNfcPolling()
@@ -1236,10 +1203,10 @@ bool InputController::StopNfcPolling()
         return false;
     }
 
-    const Common::Input::NfcState device_result = output_devices[OutputRight]->StopNfcPolling();
-    const Common::Input::NfcState virtual_device_result = output_devices[OutputVirtualNfc]->StopNfcPolling();
+    const InputNfcState device_result = output_devices[OutputRight]->StopNfcPolling();
+    const InputNfcState virtual_device_result = output_devices[OutputVirtualNfc]->StopNfcPolling();
 
-    return device_result == Common::Input::NfcState::Success || virtual_device_result == Common::Input::NfcState::Success;
+    return device_result == InputNfcState::Success || virtual_device_result == InputNfcState::Success;
 }
 
 bool InputController::ReadAmiiboData(uint8_t * data, uint32_t dataSize, uint32_t & readSize)
@@ -1251,8 +1218,8 @@ bool InputController::ReadAmiiboData(uint8_t * data, uint32_t dataSize, uint32_t
     }
 
     std::vector<u8> amiibo;
-    if (output_devices[OutputRight]->ReadAmiiboData(amiibo) != Common::Input::NfcState::Success &&
-        output_devices[OutputVirtualNfc]->ReadAmiiboData(amiibo) != Common::Input::NfcState::Success)
+    if (output_devices[OutputRight]->ReadAmiiboData(amiibo) != InputNfcState::Success &&
+        output_devices[OutputVirtualNfc]->ReadAmiiboData(amiibo) != InputNfcState::Success)
     {
         return false;
     }
@@ -1275,11 +1242,11 @@ bool InputController::WriteNfcData(const uint8_t * data, uint32_t dataSize)
     }
 
     const std::vector<u8> nfc_data(data, data + dataSize);
-    if (output_devices[OutputRight]->SupportsNfc() != Common::Input::NfcState::NotSupported)
+    if (output_devices[OutputRight]->SupportsNfc() != InputNfcState::NotSupported)
     {
-        return output_devices[OutputRight]->WriteNfcData(nfc_data) == Common::Input::NfcState::Success;
+        return output_devices[OutputRight]->WriteNfcData(nfc_data) == InputNfcState::Success;
     }
-    return output_devices[OutputVirtualNfc]->WriteNfcData(nfc_data) == Common::Input::NfcState::Success;
+    return output_devices[OutputVirtualNfc]->WriteNfcData(nfc_data) == InputNfcState::Success;
 }
 
 bool InputController::ReadMifareData(const InputMifareRequest & request, InputMifareRequest & outData)
@@ -1289,14 +1256,13 @@ bool InputController::ReadMifareData(const InputMifareRequest & request, InputMi
         return false;
     }
 
-    const Common::Input::MifareRequest mifare_request = ToMifareRequest(request);
-    Common::Input::MifareRequest out_request{};
-    if (output_devices[OutputRight]->ReadMifareData(mifare_request, out_request) != Common::Input::NfcState::Success &&
-        output_devices[OutputVirtualNfc]->ReadMifareData(mifare_request, out_request) != Common::Input::NfcState::Success)
+    InputMifareRequest out_request{};
+    if (output_devices[OutputRight]->ReadMifareData(request, out_request) != InputNfcState::Success &&
+        output_devices[OutputVirtualNfc]->ReadMifareData(request, out_request) != InputNfcState::Success)
     {
         return false;
     }
-    std::memcpy(&outData, &out_request, sizeof(outData));
+    outData = out_request;
     return true;
 }
 
@@ -1307,12 +1273,11 @@ bool InputController::WriteMifareData(const InputMifareRequest & request)
         return false;
     }
 
-    const Common::Input::MifareRequest mifare_request = ToMifareRequest(request);
-    if (output_devices[OutputRight]->WriteMifareData(mifare_request) == Common::Input::NfcState::Success)
+    if (output_devices[OutputRight]->WriteMifareData(request) == InputNfcState::Success)
     {
         return true;
     }
-    return output_devices[OutputVirtualNfc]->WriteMifareData(mifare_request) == Common::Input::NfcState::Success;
+    return output_devices[OutputVirtualNfc]->WriteMifareData(request) == InputNfcState::Success;
 }
 
 void InputController::RegisterCallback(ControllerEventCallback callback, void * userData)
@@ -1354,7 +1319,7 @@ void InputController::GetButtonsStatus(button_status_t * buttons, uint32_t num_b
     const uint32_t toCopy = std::min(num_buttons, (uint32_t)controller.button_values.size());
     for (uint32_t i = 0; i < toCopy; ++i)
     {
-        const Common::Input::ButtonStatus & src = controller.button_values[i];
+        const ButtonStatus & src = controller.button_values[i];
         button_status_t & dst = buttons[i];
 
         std::memcpy(dst.uuid, &src.uuid, sizeof(dst.uuid));
@@ -1474,5 +1439,3 @@ SwitchHid_NpadButton InputController::GetTurboButtonMask() const
 
     return static_cast<SwitchHid_NpadButton>(~button_mask.raw);
 }
-
-} // namespace InputModule

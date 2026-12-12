@@ -24,7 +24,7 @@
 
 // Sticks made from keys ease toward their target, so they need a callback every PumpEvents, not only on key changes
 class InputUpdateEngine final :
-    public InputCommon::InputEngine
+    public InputEngine
 {
 public:
     explicit InputUpdateEngine(std::string name) :
@@ -109,7 +109,7 @@ InputManager::InputManager(ISystemModules & /*modules*/) :
 {
     for (uint32_t player = 0; player < m_controllers.size(); player++)
     {
-        m_controllers[player] = std::make_unique<InputModule::InputController>(player);
+        m_controllers[player] = std::make_unique<InputController>(player);
     }
 }
 
@@ -139,7 +139,7 @@ void InputManager::InitializeInput()
 
 void InputManager::ReloadInputDevices()
 {
-    for (std::unique_ptr<InputModule::InputController> & controller : m_controllers)
+    for (std::unique_ptr<InputController> & controller : m_controllers)
     {
         controller->ReloadFromSettings();
     }
@@ -157,40 +157,40 @@ void InputManager::RegisterEngines()
 #endif
 
     m_updateEngine = RegisterEngine<InputUpdateEngine>("updater", {});
-    m_keyboard = RegisterEngine<InputCommon::Keyboard>("keyboard", {.listDevices = listKeyboardAndMouse, .mappable = true});
-    RegisterEngine<InputCommon::Mouse>("mouse", {.listDevices = listKeyboardAndMouse, .mappable = true, .controller = true});
-    RegisterEngine<InputCommon::TouchScreen>("touch", {});
+    m_keyboard = RegisterEngine<KeyboardDriver>("keyboard", {.listDevices = listKeyboardAndMouse, .mappable = true});
+    RegisterEngine<MouseDriver>("mouse", {.listDevices = listKeyboardAndMouse, .mappable = true, .controller = true});
+    RegisterEngine<TouchScreenDriver>("touch", {});
 #ifdef HAVE_LIBUSB
-    RegisterEngine<InputCommon::GCAdapter>("gcpad", {.listDevices = true, .mappable = true, .controller = true});
+    RegisterEngine<GCAdapter>("gcpad", {.listDevices = true, .mappable = true, .controller = true});
 #endif
 #ifdef ANDROID
-    m_android = RegisterEngine<InputCommon::Android>("android", {.listDevices = true, .mappable = true, .controller = true});
+    m_android = RegisterEngine<AndroidDriver>("android", {.listDevices = true, .mappable = true, .controller = true});
 #endif
-    RegisterEngine<InputCommon::VirtualAmiibo>("virtual_amiibo", {});
-    m_virtualGamepad = RegisterEngine<InputCommon::VirtualGamepad>("virtual_gamepad", {.controller = true});
+    RegisterEngine<VirtualAmiibo>("virtual_amiibo", {});
+    m_virtualGamepad = RegisterEngine<VirtualGamepad>("virtual_gamepad", {.controller = true});
 #ifdef HAVE_SDL
     // SDL must start before the Joy-Con driver, which uses SDL's HID API
-    m_sdl = RegisterEngine<InputCommon::SDLDriver>("sdl", {.listDevices = true, .mappable = true, .controller = true});
-    RegisterEngine<InputCommon::Joycons>("joycon", {.listDevices = true, .mappable = true, .controller = true});
+    m_sdl = RegisterEngine<SDLDriver>("sdl", {.listDevices = true, .mappable = true, .controller = true});
+    RegisterEngine<Joycons>("joycon", {.listDevices = true, .mappable = true, .controller = true});
 #endif
 
-    Common::Input::RegisterInputFactory("analog_from_button", std::make_shared<InputCommon::StickFromButton>());
+    RegisterInputFactory("analog_from_button", std::make_shared<StickFromButton>());
 }
 
 template <typename Engine>
 Engine * InputManager::RegisterEngine(const char * name, InputEngineRole role)
 {
     std::shared_ptr<Engine> engine = std::make_shared<Engine>(name);
-    engine->SetMappingCallback({[this](const InputCommon::MappingData & data) { m_mappingFactory.RegisterInput(data); }});
-    Common::Input::RegisterInputFactory(name, std::make_shared<InputCommon::InputFactory>(engine));
-    Common::Input::RegisterOutputFactory(name, std::make_shared<InputCommon::OutputFactory>(engine));
+    engine->SetMappingCallback({[this](const MappingData & data) { m_mappingFactory.RegisterInput(data); }});
+    RegisterInputFactory(name, std::make_shared<InputFactory>(engine));
+    RegisterOutputFactory(name, std::make_shared<OutputFactory>(engine));
     m_engines.push_back({engine, role});
     return engine.get();
 }
 
 void InputManager::UnregisterEngines()
 {
-    Common::Input::UnregisterInputFactory("analog_from_button");
+    UnregisterInputFactory("analog_from_button");
 
     m_updateEngine = nullptr;
     m_keyboard = nullptr;
@@ -204,14 +204,14 @@ void InputManager::UnregisterEngines()
 
     for (InputEngineEntry & entry : m_engines)
     {
-        Common::Input::UnregisterInputFactory(entry.engine->GetEngineName());
-        Common::Input::UnregisterOutputFactory(entry.engine->GetEngineName());
+        UnregisterInputFactory(entry.engine->GetEngineName());
+        UnregisterOutputFactory(entry.engine->GetEngineName());
         entry.engine.reset();
     }
     m_engines.clear();
 }
 
-InputCommon::InputEngine * InputManager::FindMappableEngine(const IParamPackage & params) const
+InputEngine * InputManager::FindMappableEngine(const IParamPackage & params) const
 {
     const char * name = params.GetString("engine", "");
     for (const InputEngineEntry & entry : m_engines)
@@ -226,7 +226,7 @@ InputCommon::InputEngine * InputManager::FindMappableEngine(const IParamPackage 
 
 void InputManager::UnloadInputDevices()
 {
-    for (std::unique_ptr<InputModule::InputController> & controller : m_controllers)
+    for (std::unique_ptr<InputController> & controller : m_controllers)
     {
         controller->UnloadInput();
     }
@@ -368,7 +368,7 @@ ButtonNames InputManager::GetButtonName(const IParamPackage & param) const
     {
         return ButtonNames::Undefined;
     }
-    InputCommon::InputEngine * engine = FindMappableEngine(param);
+    InputEngine * engine = FindMappableEngine(param);
     return engine != nullptr ? engine->GetUIName(param) : ButtonNames::Invalid;
 }
 
@@ -387,20 +387,20 @@ bool InputManager::IsController(const IParamPackage & param) const
 
 IButtonMappingList * InputManager::GetButtonMappingForDevice(const IParamPackage & device) const
 {
-    InputCommon::InputEngine * engine = FindMappableEngine(device);
-    return new IButtonMappingListImpl(engine != nullptr ? engine->GetButtonMappingForDevice(device) : InputCommon::ButtonMapping{});
+    InputEngine * engine = FindMappableEngine(device);
+    return new IButtonMappingListImpl(engine != nullptr ? engine->GetButtonMappingForDevice(device) : ButtonMapping{});
 }
 
 IButtonMappingList * InputManager::GetAnalogMappingForDevice(const IParamPackage & device) const
 {
-    InputCommon::InputEngine * engine = FindMappableEngine(device);
-    return new IButtonMappingListImpl(engine != nullptr ? engine->GetAnalogMappingForDevice(device) : InputCommon::AnalogMapping{});
+    InputEngine * engine = FindMappableEngine(device);
+    return new IButtonMappingListImpl(engine != nullptr ? engine->GetAnalogMappingForDevice(device) : AnalogMapping{});
 }
 
 IButtonMappingList * InputManager::GetMotionMappingForDevice(const IParamPackage & device) const
 {
-    InputCommon::InputEngine * engine = FindMappableEngine(device);
-    return new IButtonMappingListImpl(engine != nullptr ? engine->GetMotionMappingForDevice(device) : InputCommon::MotionMapping{});
+    InputEngine * engine = FindMappableEngine(device);
+    return new IButtonMappingListImpl(engine != nullptr ? engine->GetMotionMappingForDevice(device) : MotionMapping{});
 }
 
 void InputManager::BeginMapping(PollingInputType type)

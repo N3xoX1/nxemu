@@ -5,9 +5,6 @@
 
 #include "input_engine.h"
 
-namespace InputCommon
-{
-
 /**
  * A virtual controller that is always assigned to the game input
  */
@@ -81,5 +78,3 @@ private:
     /// Returns the correct identifier corresponding to the player index
     PadIdentifier GetIdentifier(std::size_t player_index) const;
 };
-
-} // namespace InputCommon

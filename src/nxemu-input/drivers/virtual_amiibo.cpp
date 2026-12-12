@@ -11,8 +11,6 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/settings.h"
 
-namespace InputCommon
-{
 constexpr PadIdentifier identifier = {
     .guid = Common::UUID{},
     .port = 0,
@@ -26,104 +24,104 @@ VirtualAmiibo::VirtualAmiibo(std::string input_engine_) :
 
 VirtualAmiibo::~VirtualAmiibo() = default;
 
-Common::Input::DriverResult VirtualAmiibo::SetPollingMode([[maybe_unused]] const PadIdentifier & identifier_, const Common::Input::PollingMode polling_mode_)
+InputDriverResult VirtualAmiibo::SetPollingMode([[maybe_unused]] const PadIdentifier & identifier_, const InputPollingMode polling_mode_)
 {
     polling_mode = polling_mode_;
 
     switch (polling_mode)
     {
-    case Common::Input::PollingMode::NFC:
+    case InputPollingMode::NFC:
         state = State::Initialized;
-        return Common::Input::DriverResult::Success;
+        return InputDriverResult::Success;
     default:
         if (state == State::TagNearby)
         {
             CloseAmiibo();
         }
         state = State::Disabled;
-        return Common::Input::DriverResult::NotSupported;
+        return InputDriverResult::NotSupported;
     }
 }
 
-Common::Input::NfcState VirtualAmiibo::SupportsNfc([[maybe_unused]] const PadIdentifier & identifier_) const
+InputNfcState VirtualAmiibo::SupportsNfc([[maybe_unused]] const PadIdentifier & identifier_) const
 {
-    return Common::Input::NfcState::Success;
+    return InputNfcState::Success;
 }
-Common::Input::NfcState VirtualAmiibo::StartNfcPolling([[maybe_unused]] const PadIdentifier & identifier_)
+InputNfcState VirtualAmiibo::StartNfcPolling([[maybe_unused]] const PadIdentifier & identifier_)
 {
     if (state != State::Initialized)
     {
-        return Common::Input::NfcState::WrongDeviceState;
+        return InputNfcState::WrongDeviceState;
     }
     state = State::WaitingForAmiibo;
-    return Common::Input::NfcState::Success;
+    return InputNfcState::Success;
 }
 
-Common::Input::NfcState VirtualAmiibo::StopNfcPolling([[maybe_unused]] const PadIdentifier & identifier_)
+InputNfcState VirtualAmiibo::StopNfcPolling([[maybe_unused]] const PadIdentifier & identifier_)
 {
     if (state == State::Disabled)
     {
-        return Common::Input::NfcState::WrongDeviceState;
+        return InputNfcState::WrongDeviceState;
     }
     if (state == State::TagNearby)
     {
         CloseAmiibo();
     }
     state = State::Initialized;
-    return Common::Input::NfcState::Success;
+    return InputNfcState::Success;
 }
 
-Common::Input::NfcState VirtualAmiibo::ReadAmiiboData([[maybe_unused]] const PadIdentifier & identifier_, std::vector<u8> & out_data)
+InputNfcState VirtualAmiibo::ReadAmiiboData([[maybe_unused]] const PadIdentifier & identifier_, std::vector<u8> & out_data)
 {
     if (state != State::TagNearby)
     {
-        return Common::Input::NfcState::WrongDeviceState;
+        return InputNfcState::WrongDeviceState;
     }
 
     if (status.tag_type != 1U << 1)
     {
-        return Common::Input::NfcState::InvalidTagType;
+        return InputNfcState::InvalidTagType;
     }
 
     out_data.resize(nfc_data.size());
     memcpy(out_data.data(), nfc_data.data(), nfc_data.size());
-    return Common::Input::NfcState::Success;
+    return InputNfcState::Success;
 }
 
-Common::Input::NfcState VirtualAmiibo::WriteNfcData([[maybe_unused]] const PadIdentifier & identifier_, const std::vector<u8> & data)
+InputNfcState VirtualAmiibo::WriteNfcData([[maybe_unused]] const PadIdentifier & identifier_, const std::vector<u8> & data)
 {
     const Common::FS::IOFile nfc_file{file_path, Common::FS::FileAccessMode::ReadWrite, Common::FS::FileType::BinaryFile};
 
     if (!nfc_file.IsOpen())
     {
         LOG_ERROR(Core, "Amiibo is already on use");
-        return Common::Input::NfcState::WriteFailed;
+        return InputNfcState::WriteFailed;
     }
 
     if (!nfc_file.Write(data))
     {
         LOG_ERROR(Service_NFP, "Error writing to file");
-        return Common::Input::NfcState::WriteFailed;
+        return InputNfcState::WriteFailed;
     }
 
     nfc_data = data;
 
-    return Common::Input::NfcState::Success;
+    return InputNfcState::Success;
 }
 
-Common::Input::NfcState VirtualAmiibo::ReadMifareData([[maybe_unused]] const PadIdentifier & identifier_, const Common::Input::MifareRequest & request, Common::Input::MifareRequest & out_data)
+InputNfcState VirtualAmiibo::ReadMifareData([[maybe_unused]] const PadIdentifier & identifier_, const InputMifareRequest & request, InputMifareRequest & out_data)
 {
     if (state != State::TagNearby)
     {
-        return Common::Input::NfcState::WrongDeviceState;
+        return InputNfcState::WrongDeviceState;
     }
 
     if (status.tag_type != 1U << 6)
     {
-        return Common::Input::NfcState::InvalidTagType;
+        return InputNfcState::InvalidTagType;
     }
 
-    for (std::size_t i = 0; i < request.data.size(); i++)
+    for (std::size_t i = 0; i < INPUT_MIFARE_BLOCKS; i++)
     {
         if (request.data[i].command == 0)
         {
@@ -132,51 +130,51 @@ Common::Input::NfcState VirtualAmiibo::ReadMifareData([[maybe_unused]] const Pad
         out_data.data[i].command = request.data[i].command;
         out_data.data[i].sector = request.data[i].sector;
 
-        const std::size_t sector_index = request.data[i].sector * sizeof(Common::Input::MifareData::data);
+        const std::size_t sector_index = request.data[i].sector * sizeof(InputMifareData::data);
 
-        if (nfc_data.size() < sector_index + sizeof(Common::Input::MifareData::data))
+        if (nfc_data.size() < sector_index + sizeof(InputMifareData::data))
         {
-            return Common::Input::NfcState::WriteFailed;
+            return InputNfcState::WriteFailed;
         }
 
         // Ignore the sector key as we don't support it
-        memcpy(out_data.data[i].data.data(), nfc_data.data() + sector_index, sizeof(Common::Input::MifareData::data));
+        memcpy(out_data.data[i].data, nfc_data.data() + sector_index, sizeof(InputMifareData::data));
     }
 
-    return Common::Input::NfcState::Success;
+    return InputNfcState::Success;
 }
 
-Common::Input::NfcState VirtualAmiibo::WriteMifareData([[maybe_unused]] const PadIdentifier & identifier_, const Common::Input::MifareRequest & request)
+InputNfcState VirtualAmiibo::WriteMifareData([[maybe_unused]] const PadIdentifier & identifier_, const InputMifareRequest & request)
 {
     if (state != State::TagNearby)
     {
-        return Common::Input::NfcState::WrongDeviceState;
+        return InputNfcState::WrongDeviceState;
     }
 
     if (status.tag_type != 1U << 6)
     {
-        return Common::Input::NfcState::InvalidTagType;
+        return InputNfcState::InvalidTagType;
     }
 
-    for (std::size_t i = 0; i < request.data.size(); i++)
+    for (std::size_t i = 0; i < INPUT_MIFARE_BLOCKS; i++)
     {
         if (request.data[i].command == 0)
         {
             continue;
         }
 
-        const std::size_t sector_index = request.data[i].sector * sizeof(Common::Input::MifareData::data);
+        const std::size_t sector_index = request.data[i].sector * sizeof(InputMifareData::data);
 
-        if (nfc_data.size() < sector_index + sizeof(Common::Input::MifareData::data))
+        if (nfc_data.size() < sector_index + sizeof(InputMifareData::data))
         {
-            return Common::Input::NfcState::WriteFailed;
+            return InputNfcState::WriteFailed;
         }
 
         // Ignore the sector key as we don't support it
-        memcpy(nfc_data.data() + sector_index, request.data[i].data.data(), sizeof(Common::Input::MifareData::data));
+        memcpy(nfc_data.data() + sector_index, request.data[i].data, sizeof(InputMifareData::data));
     }
 
-    return Common::Input::NfcState::Success;
+    return InputNfcState::Success;
 }
 
 VirtualAmiibo::State VirtualAmiibo::GetCurrentState() const
@@ -245,12 +243,12 @@ VirtualAmiibo::Info VirtualAmiibo::LoadAmiibo(std::span<u8> data)
         return Info::NotAnAmiibo;
     }
 
-    status.uuid = {};
+    memset(status.uuid, 0, sizeof(status.uuid));
     status.protocol = 1;
     state = State::TagNearby;
-    status.state = Common::Input::NfcState::NewAmiibo;
+    status.state = InputNfcState::NewAmiibo;
     memcpy(nfc_data.data(), data.data(), std::min(nfc_data.size(), data.size_bytes()));
-    memcpy(status.uuid.data(), nfc_data.data(), status.uuid_length);
+    memcpy(status.uuid, nfc_data.data(), status.uuid_length);
     SetNfc(identifier, status);
     return Info::Success;
 }
@@ -274,7 +272,7 @@ VirtualAmiibo::Info VirtualAmiibo::CloseAmiibo()
     }
 
     state = State::WaitingForAmiibo;
-    status.state = Common::Input::NfcState::AmiiboRemoved;
+    status.state = InputNfcState::AmiiboRemoved;
     SetNfc(identifier, status);
     status.tag_type = 0;
     return Info::Success;
@@ -284,5 +282,3 @@ std::string VirtualAmiibo::GetLastFilePath() const
 {
     return file_path;
 }
-
-} // namespace InputCommon

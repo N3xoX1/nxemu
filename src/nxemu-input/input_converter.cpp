@@ -4,48 +4,45 @@
 #include <algorithm>
 #include <random>
 
-#include "input.h"
+#include "device_interface.h"
 #include "input_converter.h"
 
-namespace InputModule
+BatteryStatus TransformToBattery(const CallbackStatus & callback)
 {
-
-Common::Input::BatteryStatus TransformToBattery(const Common::Input::CallbackStatus & callback)
-{
-    Common::Input::BatteryStatus battery{Common::Input::BatteryStatus::None};
+    BatteryStatus battery{BatteryStatus::None};
     switch (callback.type)
     {
-    case Common::Input::InputType::Analog:
-    case Common::Input::InputType::Trigger:
+    case InputType::Analog:
+    case InputType::Trigger:
     {
         const auto value = TransformToTrigger(callback).analog.value;
-        battery = Common::Input::BatteryLevel::Empty;
+        battery = BatteryLevel::Empty;
         if (value > 0.2f)
         {
-            battery = Common::Input::BatteryLevel::Critical;
+            battery = BatteryLevel::Critical;
         }
         if (value > 0.4f)
         {
-            battery = Common::Input::BatteryLevel::Low;
+            battery = BatteryLevel::Low;
         }
         if (value > 0.6f)
         {
-            battery = Common::Input::BatteryLevel::Medium;
+            battery = BatteryLevel::Medium;
         }
         if (value > 0.8f)
         {
-            battery = Common::Input::BatteryLevel::Full;
+            battery = BatteryLevel::Full;
         }
         if (value >= 0.95f)
         {
-            battery = Common::Input::BatteryLevel::Charging;
+            battery = BatteryLevel::Charging;
         }
         break;
     }
-    case Common::Input::InputType::Button:
-        battery = callback.button_status.value ? Common::Input::BatteryLevel::Charging : Common::Input::BatteryLevel::Critical;
+    case InputType::Button:
+        battery = callback.button_status.value ? BatteryLevel::Charging : BatteryLevel::Critical;
         break;
-    case Common::Input::InputType::Battery:
+    case InputType::Battery:
         battery = callback.battery_status;
         break;
     default:
@@ -56,23 +53,23 @@ Common::Input::BatteryStatus TransformToBattery(const Common::Input::CallbackSta
     return battery;
 }
 
-Common::Input::ButtonStatus TransformToButton(const Common::Input::CallbackStatus & callback)
+ButtonStatus TransformToButton(const CallbackStatus & callback)
 {
-    Common::Input::ButtonStatus status{};
+    ButtonStatus status{};
     switch (callback.type)
     {
-    case Common::Input::InputType::Analog:
+    case InputType::Analog:
         status.value = TransformToTrigger(callback).pressed.value;
         status.toggle = callback.analog_status.properties.toggle;
         status.inverted = callback.analog_status.properties.inverted_button;
         break;
-    case Common::Input::InputType::Trigger:
+    case InputType::Trigger:
         status.value = TransformToTrigger(callback).pressed.value;
         break;
-    case Common::Input::InputType::Button:
+    case InputType::Button:
         status = callback.button_status;
         break;
-    case Common::Input::InputType::Motion:
+    case InputType::Motion:
         status.value = std::abs(callback.motion_status.gyro.x.raw_value) > 1.0f;
         break;
     default:
@@ -88,12 +85,12 @@ Common::Input::ButtonStatus TransformToButton(const Common::Input::CallbackStatu
     return status;
 }
 
-Common::Input::MotionStatus TransformToMotion(const Common::Input::CallbackStatus & callback)
+MotionStatus TransformToMotion(const CallbackStatus & callback)
 {
-    Common::Input::MotionStatus status{};
+    MotionStatus status{};
     switch (callback.type)
     {
-    case Common::Input::InputType::Button:
+    case InputType::Button:
     {
         AnalogProperties properties{
             .deadzone = 0.0f,
@@ -146,7 +143,7 @@ Common::Input::MotionStatus TransformToMotion(const Common::Input::CallbackStatu
         }
         break;
     }
-    case Common::Input::InputType::Motion:
+    case InputType::Motion:
         status = callback.motion_status;
         break;
     default:
@@ -163,13 +160,13 @@ Common::Input::MotionStatus TransformToMotion(const Common::Input::CallbackStatu
     return status;
 }
 
-StickStatus TransformToStick(const Common::Input::CallbackStatus & callback)
+StickStatus TransformToStick(const CallbackStatus & callback)
 {
     StickStatus status{};
 
     switch (callback.type)
     {
-    case Common::Input::InputType::Stick:
+    case InputType::Stick:
         status = callback.stick_status;
         break;
     default:
@@ -192,16 +189,16 @@ StickStatus TransformToStick(const Common::Input::CallbackStatus & callback)
     return status;
 }
 
-Common::Input::TouchStatus TransformToTouch(const Common::Input::CallbackStatus & callback)
+TouchStatus TransformToTouch(const CallbackStatus & callback)
 {
-    Common::Input::TouchStatus status{};
+    TouchStatus status{};
 
     switch (callback.type)
     {
-    case Common::Input::InputType::Touch:
+    case InputType::Touch:
         status = callback.touch_status;
         break;
-    case Common::Input::InputType::Stick:
+    case InputType::Stick:
         status.x = callback.stick_status.x;
         status.y = callback.stick_status.y;
         break;
@@ -231,28 +228,28 @@ Common::Input::TouchStatus TransformToTouch(const Common::Input::CallbackStatus 
     return status;
 }
 
-Common::Input::TriggerStatus TransformToTrigger(const Common::Input::CallbackStatus & callback)
+TriggerStatus TransformToTrigger(const CallbackStatus & callback)
 {
-    Common::Input::TriggerStatus status{};
+    TriggerStatus status{};
     float & raw_value = status.analog.raw_value;
     bool calculate_button_value = true;
 
     switch (callback.type)
     {
-    case Common::Input::InputType::Analog:
+    case InputType::Analog:
         status.analog.properties = callback.analog_status.properties;
         raw_value = callback.analog_status.raw_value;
         break;
-    case Common::Input::InputType::Button:
+    case InputType::Button:
         status.analog.properties.range = 1.0f;
         status.analog.properties.inverted = callback.button_status.inverted;
         raw_value = callback.button_status.value ? 1.0f : 0.0f;
         break;
-    case Common::Input::InputType::Trigger:
+    case InputType::Trigger:
         status = callback.trigger_status;
         calculate_button_value = false;
         break;
-    case Common::Input::InputType::Motion:
+    case InputType::Motion:
         status.analog.properties.range = 1.0f;
         raw_value = callback.motion_status.accel.x.raw_value;
         break;
@@ -280,13 +277,13 @@ Common::Input::TriggerStatus TransformToTrigger(const Common::Input::CallbackSta
     return status;
 }
 
-AnalogStatus TransformToAnalog(const Common::Input::CallbackStatus & callback)
+AnalogStatus TransformToAnalog(const CallbackStatus & callback)
 {
     AnalogStatus status{};
 
     switch (callback.type)
     {
-    case Common::Input::InputType::Analog:
+    case InputType::Analog:
         status.properties = callback.analog_status.properties;
         status.raw_value = callback.analog_status.raw_value;
         break;
@@ -303,12 +300,12 @@ AnalogStatus TransformToAnalog(const Common::Input::CallbackStatus & callback)
     return status;
 }
 
-Common::Input::CameraStatus TransformToCamera(const Common::Input::CallbackStatus & callback)
+CameraStatus TransformToCamera(const CallbackStatus & callback)
 {
-    Common::Input::CameraStatus camera{};
+    CameraStatus camera{};
     switch (callback.type)
     {
-    case Common::Input::InputType::IrSensor:
+    case InputType::IrSensor:
         camera = {
             .format = callback.camera_status,
             .data = callback.raw_data,
@@ -322,12 +319,12 @@ Common::Input::CameraStatus TransformToCamera(const Common::Input::CallbackStatu
     return camera;
 }
 
-Common::Input::NfcStatus TransformToNfc(const Common::Input::CallbackStatus & callback)
+InputNfcStatus TransformToNfc(const CallbackStatus & callback)
 {
-    Common::Input::NfcStatus nfc{};
+    InputNfcStatus nfc{.state = InputNfcState::Unknown};
     switch (callback.type)
     {
-    case Common::Input::InputType::Nfc:
+    case InputType::Nfc:
         return callback.nfc_status;
     default:
         LOG_ERROR(Input, "Conversion from type {} to NFC not implemented", callback.type);
@@ -337,11 +334,11 @@ Common::Input::NfcStatus TransformToNfc(const Common::Input::CallbackStatus & ca
     return nfc;
 }
 
-Common::Input::BodyColorStatus TransformToColor(const Common::Input::CallbackStatus & callback)
+InputBodyColor TransformToColor(const CallbackStatus & callback)
 {
     switch (callback.type)
     {
-    case Common::Input::InputType::Color:
+    case InputType::Color:
         return callback.color_status;
         break;
     default:
@@ -478,5 +475,3 @@ void SanitizeStick(AnalogStatus & analog_x, AnalogStatus & analog_y, bool clamp_
         y /= r;
     }
 }
-
-} // namespace InputModule

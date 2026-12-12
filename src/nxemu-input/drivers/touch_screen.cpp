@@ -4,23 +4,20 @@
 #include "drivers/touch_screen.h"
 #include "yuzu_common/param_package.h"
 
-namespace InputCommon
-{
-
 constexpr PadIdentifier identifier = {
     .guid = Common::UUID{},
     .port = 0,
     .pad = 0,
 };
 
-TouchScreen::TouchScreen(std::string input_engine_) :
+TouchScreenDriver::TouchScreenDriver(std::string input_engine_) :
     InputEngine(std::move(input_engine_))
 {
     PreSetController(identifier);
     ReleaseAllTouch();
 }
 
-void TouchScreen::TouchMoved(float x, float y, std::size_t finger_id)
+void TouchScreenDriver::TouchMoved(float x, float y, std::size_t finger_id)
 {
     const auto index = GetIndexFromFingerId(finger_id);
     if (!index)
@@ -36,7 +33,7 @@ void TouchScreen::TouchMoved(float x, float y, std::size_t finger_id)
     SetAxis(identifier, static_cast<int>(i * 2 + 1), y);
 }
 
-void TouchScreen::TouchPressed(float x, float y, std::size_t finger_id)
+void TouchScreenDriver::TouchPressed(float x, float y, std::size_t finger_id)
 {
     if (GetIndexFromFingerId(finger_id))
     {
@@ -56,7 +53,7 @@ void TouchScreen::TouchPressed(float x, float y, std::size_t finger_id)
     TouchMoved(x, y, finger_id);
 }
 
-void TouchScreen::TouchReleased(std::size_t finger_id)
+void TouchScreenDriver::TouchReleased(std::size_t finger_id)
 {
     const auto index = GetIndexFromFingerId(finger_id);
     if (!index)
@@ -70,7 +67,7 @@ void TouchScreen::TouchReleased(std::size_t finger_id)
     SetAxis(identifier, static_cast<int>(i * 2 + 1), 0.0f);
 }
 
-std::optional<std::size_t> TouchScreen::GetIndexFromFingerId(std::size_t finger_id) const
+std::optional<std::size_t> TouchScreenDriver::GetIndexFromFingerId(std::size_t finger_id) const
 {
     for (std::size_t index = 0; index < MAX_FINGER_COUNT; ++index)
     {
@@ -87,7 +84,7 @@ std::optional<std::size_t> TouchScreen::GetIndexFromFingerId(std::size_t finger_
     return std::nullopt;
 }
 
-std::optional<std::size_t> TouchScreen::GetNextFreeIndex() const
+std::optional<std::size_t> TouchScreenDriver::GetNextFreeIndex() const
 {
     for (std::size_t index = 0; index < MAX_FINGER_COUNT; ++index)
     {
@@ -99,7 +96,7 @@ std::optional<std::size_t> TouchScreen::GetNextFreeIndex() const
     return std::nullopt;
 }
 
-void TouchScreen::ClearActiveFlag()
+void TouchScreenDriver::ClearActiveFlag()
 {
     for (auto & finger : fingers)
     {
@@ -107,7 +104,7 @@ void TouchScreen::ClearActiveFlag()
     }
 }
 
-void TouchScreen::ReleaseInactiveTouch()
+void TouchScreenDriver::ReleaseInactiveTouch()
 {
     for (const auto & finger : fingers)
     {
@@ -118,7 +115,7 @@ void TouchScreen::ReleaseInactiveTouch()
     }
 }
 
-void TouchScreen::ReleaseAllTouch()
+void TouchScreenDriver::ReleaseAllTouch()
 {
     for (const auto & finger : fingers)
     {
@@ -128,5 +125,3 @@ void TouchScreen::ReleaseAllTouch()
         }
     }
 }
-
-} // namespace InputCommon

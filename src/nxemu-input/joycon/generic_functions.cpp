@@ -2,51 +2,48 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "joycon/generic_functions.h"
-#include "input.h"
+#include "device_interface.h"
 #include "yuzu_common/logging/log.h"
 
-namespace InputCommon::Joycon
-{
-
-GenericProtocol::GenericProtocol(std::shared_ptr<JoyconHandle> handle) :
+Joycon_GenericProtocol::Joycon_GenericProtocol(std::shared_ptr<JoyconHandle> handle) :
     JoyconCommonProtocol(std::move(handle))
 {
 }
 
-Common::Input::DriverResult GenericProtocol::EnablePassiveMode()
+InputDriverResult Joycon_GenericProtocol::EnablePassiveMode()
 {
-    ScopedSetBlocking sb(this);
-    return SetReportMode(ReportMode::SIMPLE_HID_MODE);
+    Joycon_ScopedSetBlocking sb(this);
+    return SetReportMode(Joycon_ReportMode::SIMPLE_HID_MODE);
 }
 
-Common::Input::DriverResult GenericProtocol::EnableActiveMode()
+InputDriverResult Joycon_GenericProtocol::EnableActiveMode()
 {
-    ScopedSetBlocking sb(this);
-    return SetReportMode(ReportMode::STANDARD_FULL_60HZ);
+    Joycon_ScopedSetBlocking sb(this);
+    return SetReportMode(Joycon_ReportMode::STANDARD_FULL_60HZ);
 }
 
-Common::Input::DriverResult GenericProtocol::SetLowPowerMode(bool enable)
+InputDriverResult Joycon_GenericProtocol::SetLowPowerMode(bool enable)
 {
-    ScopedSetBlocking sb(this);
+    Joycon_ScopedSetBlocking sb(this);
     const std::array<u8, 1> buffer{static_cast<u8>(enable ? 1 : 0)};
-    return SendSubCommand(SubCommand::LOW_POWER_MODE, buffer);
+    return SendSubCommand(Joycon_SubCommand::LOW_POWER_MODE, buffer);
 }
 
-Common::Input::DriverResult GenericProtocol::TriggersElapsed()
+InputDriverResult Joycon_GenericProtocol::TriggersElapsed()
 {
-    ScopedSetBlocking sb(this);
-    return SendSubCommand(SubCommand::TRIGGERS_ELAPSED, {});
+    Joycon_ScopedSetBlocking sb(this);
+    return SendSubCommand(Joycon_SubCommand::TRIGGERS_ELAPSED, {});
 }
 
-Common::Input::DriverResult GenericProtocol::GetDeviceInfo(DeviceInfo & device_info)
+InputDriverResult Joycon_GenericProtocol::GetDeviceInfo(Joycon_DeviceInfo & device_info)
 {
-    ScopedSetBlocking sb(this);
-    SubCommandResponse output{};
+    Joycon_ScopedSetBlocking sb(this);
+    Joycon_SubCommandResponse output{};
 
-    const auto result = SendSubCommand(SubCommand::REQ_DEV_INFO, {}, output);
+    const auto result = SendSubCommand(Joycon_SubCommand::REQ_DEV_INFO, {}, output);
 
     device_info = {};
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         device_info = output.device_info;
     }
@@ -54,40 +51,40 @@ Common::Input::DriverResult GenericProtocol::GetDeviceInfo(DeviceInfo & device_i
     return result;
 }
 
-Common::Input::DriverResult GenericProtocol::GetControllerType(ControllerType & controller_type)
+InputDriverResult Joycon_GenericProtocol::GetControllerType(Joycon_ControllerType & controller_type)
 {
     return GetDeviceType(controller_type);
 }
 
-Common::Input::DriverResult GenericProtocol::EnableImu(bool enable)
+InputDriverResult Joycon_GenericProtocol::EnableImu(bool enable)
 {
-    ScopedSetBlocking sb(this);
+    Joycon_ScopedSetBlocking sb(this);
     const std::array<u8, 1> buffer{static_cast<u8>(enable ? 1 : 0)};
-    return SendSubCommand(SubCommand::ENABLE_IMU, buffer);
+    return SendSubCommand(Joycon_SubCommand::ENABLE_IMU, buffer);
 }
 
-Common::Input::DriverResult GenericProtocol::SetImuConfig(GyroSensitivity gsen, GyroPerformance gfrec, AccelerometerSensitivity asen, AccelerometerPerformance afrec)
+InputDriverResult Joycon_GenericProtocol::SetImuConfig(Joycon_GyroSensitivity gsen, Joycon_GyroPerformance gfrec, Joycon_AccelerometerSensitivity asen, Joycon_AccelerometerPerformance afrec)
 {
-    ScopedSetBlocking sb(this);
+    Joycon_ScopedSetBlocking sb(this);
     const std::array<u8, 4> buffer{static_cast<u8>(gsen), static_cast<u8>(asen), static_cast<u8>(gfrec), static_cast<u8>(afrec)};
-    return SendSubCommand(SubCommand::SET_IMU_SENSITIVITY, buffer);
+    return SendSubCommand(Joycon_SubCommand::SET_IMU_SENSITIVITY, buffer);
 }
 
-Common::Input::DriverResult GenericProtocol::GetBattery(u32 & battery_level)
+InputDriverResult Joycon_GenericProtocol::GetBattery(u32 & battery_level)
 {
     // This function is meant to request the high resolution battery status
     battery_level = 0;
-    return Common::Input::DriverResult::NotSupported;
+    return InputDriverResult::NotSupported;
 }
 
-Common::Input::DriverResult GenericProtocol::GetColor(Color & color)
+InputDriverResult Joycon_GenericProtocol::GetColor(Joycon_Color & color)
 {
-    ScopedSetBlocking sb(this);
+    Joycon_ScopedSetBlocking sb(this);
     std::array<u8, 12> buffer{};
-    const auto result = ReadRawSPI(SpiAddress::COLOR_DATA, buffer);
+    const auto result = ReadRawSPI(Joycon_SpiAddress::COLOR_DATA, buffer);
 
     color = {};
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
         color.body = static_cast<u32>((buffer[0] << 16) | (buffer[1] << 8) | buffer[2]);
         color.buttons = static_cast<u32>((buffer[3] << 16) | (buffer[4] << 8) | buffer[5]);
@@ -98,31 +95,31 @@ Common::Input::DriverResult GenericProtocol::GetColor(Color & color)
     return result;
 }
 
-Common::Input::DriverResult GenericProtocol::GetSerialNumber(SerialNumber & serial_number)
+InputDriverResult Joycon_GenericProtocol::GetSerialNumber(Joycon_SerialNumber & serial_number)
 {
-    ScopedSetBlocking sb(this);
+    Joycon_ScopedSetBlocking sb(this);
     std::array<u8, 16> buffer{};
-    const auto result = ReadRawSPI(SpiAddress::SERIAL_NUMBER, buffer);
+    const auto result = ReadRawSPI(Joycon_SpiAddress::SERIAL_NUMBER, buffer);
 
     serial_number = {};
-    if (result == Common::Input::DriverResult::Success)
+    if (result == InputDriverResult::Success)
     {
-        memcpy(serial_number.data(), buffer.data() + 1, sizeof(SerialNumber));
+        memcpy(serial_number.data(), buffer.data() + 1, sizeof(Joycon_SerialNumber));
     }
 
     return result;
 }
 
-Common::Input::DriverResult GenericProtocol::GetTemperature(u32 & temperature)
+InputDriverResult Joycon_GenericProtocol::GetTemperature(u32 & temperature)
 {
     // Not all devices have temperature sensor
     temperature = 25;
-    return Common::Input::DriverResult::NotSupported;
+    return InputDriverResult::NotSupported;
 }
 
-Common::Input::DriverResult GenericProtocol::GetVersionNumber(FirmwareVersion & version)
+InputDriverResult Joycon_GenericProtocol::GetVersionNumber(Joycon_FirmwareVersion & version)
 {
-    DeviceInfo device_info{};
+    Joycon_DeviceInfo device_info{};
 
     const auto result = GetDeviceInfo(device_info);
     version = device_info.firmware;
@@ -130,28 +127,26 @@ Common::Input::DriverResult GenericProtocol::GetVersionNumber(FirmwareVersion & 
     return result;
 }
 
-Common::Input::DriverResult GenericProtocol::SetHomeLight()
+InputDriverResult Joycon_GenericProtocol::SetHomeLight()
 {
-    ScopedSetBlocking sb(this);
+    Joycon_ScopedSetBlocking sb(this);
     static constexpr std::array<u8, 3> buffer{0x0f, 0xf0, 0x00};
-    return SendSubCommand(SubCommand::SET_HOME_LIGHT, buffer);
+    return SendSubCommand(Joycon_SubCommand::SET_HOME_LIGHT, buffer);
 }
 
-Common::Input::DriverResult GenericProtocol::SetLedBusy()
+InputDriverResult Joycon_GenericProtocol::SetLedBusy()
 {
-    return Common::Input::DriverResult::NotSupported;
+    return InputDriverResult::NotSupported;
 }
 
-Common::Input::DriverResult GenericProtocol::SetLedPattern(u8 leds)
+InputDriverResult Joycon_GenericProtocol::SetLedPattern(u8 leds)
 {
-    ScopedSetBlocking sb(this);
+    Joycon_ScopedSetBlocking sb(this);
     const std::array<u8, 1> buffer{leds};
-    return SendSubCommand(SubCommand::SET_PLAYER_LIGHTS, buffer);
+    return SendSubCommand(Joycon_SubCommand::SET_PLAYER_LIGHTS, buffer);
 }
 
-Common::Input::DriverResult GenericProtocol::SetLedBlinkPattern(u8 leds)
+InputDriverResult Joycon_GenericProtocol::SetLedBlinkPattern(u8 leds)
 {
     return SetLedPattern(static_cast<u8>(leds << 4));
 }
-
-} // namespace InputCommon::Joycon

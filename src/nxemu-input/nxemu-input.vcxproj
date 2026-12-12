@@ -93,7 +93,7 @@
     <ClInclude Include="joycon\ringcon.h" />
     <ClInclude Include="joycon\rumble.h" />
     <ClInclude Include="stick_from_buttons.h" />
-    <ClInclude Include="input.h" />
+    <ClInclude Include="device_interface.h" />
     <ClInclude Include="input_engine.h" />
     <ClInclude Include="input_mapping.h" />
     <ClInclude Include="input_poller.h" />

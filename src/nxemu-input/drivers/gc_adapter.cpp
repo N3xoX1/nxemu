@@ -11,9 +11,6 @@
 #include "yuzu_common/thread.h"
 #include <nxemu-module-spec/input.h>
 
-namespace InputCommon
-{
-
 class LibUSBContext
 {
 public:
@@ -383,7 +380,7 @@ bool GCAdapter::GetGCEndpoint(libusb_device * device)
     return true;
 }
 
-Common::Input::DriverResult GCAdapter::SetVibration(const PadIdentifier & identifier, const Common::Input::VibrationStatus & vibration)
+InputDriverResult GCAdapter::SetVibration(const PadIdentifier & identifier, const VibrationStatus & vibration)
 {
     const auto mean_amplitude = (vibration.low_amplitude + vibration.high_amplitude) * 0.5f;
     const auto processed_amplitude = static_cast<u8>((mean_amplitude + std::pow(mean_amplitude, 0.3f)) * 0.5f * 0x8);
@@ -392,9 +389,9 @@ Common::Input::DriverResult GCAdapter::SetVibration(const PadIdentifier & identi
 
     if (!rumble_enabled)
     {
-        return Common::Input::DriverResult::Disabled;
+        return InputDriverResult::Disabled;
     }
-    return Common::Input::DriverResult::Success;
+    return InputDriverResult::Success;
 }
 
 bool GCAdapter::IsVibrationEnabled([[maybe_unused]] const PadIdentifier & identifier)
@@ -608,5 +605,3 @@ ButtonNames GCAdapter::GetUIName(const IParamPackage & params) const
 
     return ButtonNames::Invalid;
 }
-
-} // namespace InputCommon

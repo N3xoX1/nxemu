@@ -16,9 +16,6 @@ namespace Common::FS
 class IOFile;
 }
 
-namespace InputCommon
-{
-
 class VirtualAmiibo final : public InputEngine
 {
 public:
@@ -43,15 +40,15 @@ public:
     ~VirtualAmiibo() override;
 
     // Sets polling mode to a controller
-    Common::Input::DriverResult SetPollingMode(const PadIdentifier & identifier_, const Common::Input::PollingMode polling_mode_) override;
+    InputDriverResult SetPollingMode(const PadIdentifier & identifier_, const InputPollingMode polling_mode_) override;
 
-    Common::Input::NfcState SupportsNfc(const PadIdentifier & identifier_) const override;
-    Common::Input::NfcState StartNfcPolling(const PadIdentifier & identifier_) override;
-    Common::Input::NfcState StopNfcPolling(const PadIdentifier & identifier_) override;
-    Common::Input::NfcState ReadAmiiboData(const PadIdentifier & identifier_, std::vector<u8> & out_data) override;
-    Common::Input::NfcState WriteNfcData(const PadIdentifier & identifier_, const std::vector<u8> & data) override;
-    Common::Input::NfcState ReadMifareData(const PadIdentifier & identifier_, const Common::Input::MifareRequest & data, Common::Input::MifareRequest & out_data) override;
-    Common::Input::NfcState WriteMifareData(const PadIdentifier & identifier_, const Common::Input::MifareRequest & data) override;
+    InputNfcState SupportsNfc(const PadIdentifier & identifier_) const override;
+    InputNfcState StartNfcPolling(const PadIdentifier & identifier_) override;
+    InputNfcState StopNfcPolling(const PadIdentifier & identifier_) override;
+    InputNfcState ReadAmiiboData(const PadIdentifier & identifier_, std::vector<u8> & out_data) override;
+    InputNfcState WriteNfcData(const PadIdentifier & identifier_, const std::vector<u8> & data) override;
+    InputNfcState ReadMifareData(const PadIdentifier & identifier_, const InputMifareRequest & data, InputMifareRequest & out_data) override;
+    InputNfcState WriteMifareData(const PadIdentifier & identifier_, const InputMifareRequest & data) override;
 
     State GetCurrentState() const;
 
@@ -71,7 +68,6 @@ private:
     std::string file_path{};
     State state{State::Disabled};
     std::vector<u8> nfc_data;
-    Common::Input::NfcStatus status;
-    Common::Input::PollingMode polling_mode{Common::Input::PollingMode::Passive};
+    InputNfcStatus status{.state = InputNfcState::Unknown};
+    InputPollingMode polling_mode{InputPollingMode::Passive};
 };
-} // namespace InputCommon

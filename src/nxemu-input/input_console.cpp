@@ -6,8 +6,6 @@
 #include "input_settings.h"
 #include "yuzu_common/logging/log.h"
 
-namespace InputModule
-{
 namespace
 {
 void UpdateConsoleMotion(InputConsoleMotion & motion, const MotionInput & emulated, f32 sensitivity)
@@ -69,13 +67,13 @@ void InputConsole::ReloadInput()
 
     for (std::size_t index = 0; index < motion_devices.size(); ++index)
     {
-        motion_devices[index] = Common::Input::CreateInputDevice(motion_params[index]);
+        motion_devices[index] = CreateInputDevice(motion_params[index]);
         if (!motion_devices[index])
         {
             continue;
         }
         motion_devices[index]->SetCallback({
-            .on_change = [this](const Common::Input::CallbackStatus & callback) { SetMotion(callback); },
+            .on_change = [this](const CallbackStatus & callback) { SetMotion(callback); },
         });
     }
 
@@ -89,15 +87,15 @@ void InputConsole::ReloadInput()
 
     // Unique index for identifying touch device source
     std::size_t index = 0;
-    for (std::unique_ptr<Common::Input::InputDevice> & touch_device : touch_devices)
+    for (std::unique_ptr<InputDevice> & touch_device : touch_devices)
     {
-        touch_device = Common::Input::CreateInputDevice(touch_params[index]);
+        touch_device = CreateInputDevice(touch_params[index]);
         if (!touch_device)
         {
             continue;
         }
         touch_device->SetCallback({
-            .on_change = [this, index](const Common::Input::CallbackStatus & callback) {
+            .on_change = [this, index](const CallbackStatus & callback) {
                 SetTouch(callback, index);
             },
         });
@@ -107,17 +105,17 @@ void InputConsole::ReloadInput()
 
 void InputConsole::UnloadInput()
 {
-    for (std::unique_ptr<Common::Input::InputDevice> & motion : motion_devices)
+    for (std::unique_ptr<InputDevice> & motion : motion_devices)
     {
         motion.reset();
     }
-    for (std::unique_ptr<Common::Input::InputDevice> & touch : touch_devices)
+    for (std::unique_ptr<InputDevice> & touch : touch_devices)
     {
         touch.reset();
     }
 }
 
-void InputConsole::SetMotion(const Common::Input::CallbackStatus & callback)
+void InputConsole::SetMotion(const CallbackStatus & callback)
 {
     std::scoped_lock lock{mutex};
     motion_raw_status = TransformToMotion(callback);
@@ -146,7 +144,7 @@ void InputConsole::SetMotion(const Common::Input::CallbackStatus & callback)
     motion.verticalization_error = 0.0f;
 }
 
-void InputConsole::SetTouch(const Common::Input::CallbackStatus & callback, std::size_t index)
+void InputConsole::SetTouch(const CallbackStatus & callback, std::size_t index)
 {
     if (index >= MaxTouchDevices)
     {
@@ -154,7 +152,7 @@ void InputConsole::SetTouch(const Common::Input::CallbackStatus & callback, std:
     }
     std::scoped_lock lock{mutex};
 
-    const Common::Input::TouchStatus touch_input = TransformToTouch(callback);
+    const TouchStatus touch_input = TransformToTouch(callback);
     std::optional<std::size_t> touch_index = GetIndexFromFingerId(index);
     bool is_new_input = false;
 
@@ -170,7 +168,7 @@ void InputConsole::SetTouch(const Common::Input::CallbackStatus & callback, std:
         return;
     }
 
-    Common::Input::TouchStatus & touch_value = touch_values[touch_index.value()];
+    TouchStatus & touch_value = touch_values[touch_index.value()];
 
     if (is_new_input)
     {
@@ -210,7 +208,7 @@ std::optional<std::size_t> InputConsole::GetIndexFromFingerId(std::size_t finger
 {
     for (std::size_t index = 0; index < MaxTouchDevices; ++index)
     {
-        const Common::Input::TouchStatus & finger = touch_values[index];
+        const TouchStatus & finger = touch_values[index];
         if (!finger.pressed.value)
         {
             continue;
@@ -234,4 +232,3 @@ std::optional<std::size_t> InputConsole::GetNextFreeIndex() const
     }
     return std::nullopt;
 }
-} // namespace InputModule

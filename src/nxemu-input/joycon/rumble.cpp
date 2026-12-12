@@ -4,27 +4,24 @@
 #include <algorithm>
 #include <cmath>
 
-#include "input.h"
+#include "device_interface.h"
 #include "joycon/rumble.h"
 #include "yuzu_common/logging/log.h"
 
-namespace InputCommon::Joycon
-{
-
-RumbleProtocol::RumbleProtocol(std::shared_ptr<JoyconHandle> handle) :
+Joycon_RumbleProtocol::Joycon_RumbleProtocol(std::shared_ptr<JoyconHandle> handle) :
     JoyconCommonProtocol(std::move(handle))
 {
 }
 
-Common::Input::DriverResult RumbleProtocol::EnableRumble(bool is_enabled)
+InputDriverResult Joycon_RumbleProtocol::EnableRumble(bool is_enabled)
 {
     LOG_DEBUG(Input, "Enable Rumble");
-    ScopedSetBlocking sb(this);
+    Joycon_ScopedSetBlocking sb(this);
     const std::array<u8, 1> buffer{static_cast<u8>(is_enabled ? 1 : 0)};
-    return SendSubCommand(SubCommand::ENABLE_VIBRATION, buffer);
+    return SendSubCommand(Joycon_SubCommand::ENABLE_VIBRATION, buffer);
 }
 
-Common::Input::DriverResult RumbleProtocol::SendVibration(const VibrationValue & vibration)
+InputDriverResult Joycon_RumbleProtocol::SendVibration(const Joycon_VibrationValue & vibration)
 {
     std::array<u8, sizeof(DefaultVibrationBuffer)> buffer{};
 
@@ -55,19 +52,19 @@ Common::Input::DriverResult RumbleProtocol::SendVibration(const VibrationValue &
     return SendVibrationReport(buffer);
 }
 
-u16 RumbleProtocol::EncodeHighFrequency(f32 frequency) const
+u16 Joycon_RumbleProtocol::EncodeHighFrequency(f32 frequency) const
 {
     const u8 new_frequency = static_cast<u8>(std::clamp(std::log2(frequency / 10.0f) * 32.0f, 0.0f, 255.0f));
     return static_cast<u16>((new_frequency - 0x60) * 4);
 }
 
-u8 RumbleProtocol::EncodeLowFrequency(f32 frequency) const
+u8 Joycon_RumbleProtocol::EncodeLowFrequency(f32 frequency) const
 {
     const u8 new_frequency = static_cast<u8>(std::clamp(std::log2(frequency / 10.0f) * 32.0f, 0.0f, 255.0f));
     return static_cast<u8>(new_frequency - 0x40);
 }
 
-u8 RumbleProtocol::EncodeHighAmplitude(f32 amplitude) const
+u8 Joycon_RumbleProtocol::EncodeHighAmplitude(f32 amplitude) const
 {
     // More information about these values can be found here:
     // https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering/blob/master/rumble_data_table.md
@@ -187,7 +184,7 @@ u8 RumbleProtocol::EncodeHighAmplitude(f32 amplitude) const
     return static_cast<u8>(high_frequency_amplitude[high_frequency_amplitude.size() - 1].second);
 }
 
-u16 RumbleProtocol::EncodeLowAmplitude(f32 amplitude) const
+u16 Joycon_RumbleProtocol::EncodeLowAmplitude(f32 amplitude) const
 {
     // More information about these values can be found here:
     // https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering/blob/master/rumble_data_table.md
@@ -306,5 +303,3 @@ u16 RumbleProtocol::EncodeLowAmplitude(f32 amplitude) const
 
     return static_cast<u16>(high_frequency_amplitude[high_frequency_amplitude.size() - 1].second);
 }
-
-} // namespace InputCommon::Joycon
