@@ -65,6 +65,8 @@
     <ClCompile Include="input_poller.cpp" />
     <ClCompile Include="input_console.cpp" />
     <ClCompile Include="input_controller.cpp" />
+    <ClCompile Include="input_controller_output.cpp" />
+    <ClCompile Include="input_controller_state.cpp" />
     <ClCompile Include="input_converter.cpp" />
     <ClCompile Include="input_devices.cpp" />
     <ClCompile Include="input_manager.cpp" />

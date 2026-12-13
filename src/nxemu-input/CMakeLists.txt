@@ -11,6 +11,8 @@ set(NXEMU_INPUT_SOURCES
     input_console.h
     input_controller.cpp
     input_controller.h
+    input_controller_output.cpp
+    input_controller_state.cpp
     input_converter.cpp
     input_converter.h
     input_devices.cpp

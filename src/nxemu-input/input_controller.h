@@ -73,6 +73,10 @@ public:
 
 private:
     static constexpr std::size_t MAX_EMULATED_CONTROLLERS = 2;
+    static constexpr std::size_t OUTPUT_DEVICE_LEFT = 0;
+    static constexpr std::size_t OUTPUT_DEVICE_RIGHT = 1;
+    static constexpr std::size_t OUTPUT_DEVICE_VIRTUAL_NFC = 2;
+    static constexpr std::size_t OUTPUT_DEVICE_ANDROID = 3;
     static constexpr std::size_t OUTPUT_DEVICE_COUNT = 4;
 
     using InputDevicePtr = std::unique_ptr<InputDevice>;
@@ -143,6 +147,7 @@ private:
     void SetCamera(const CallbackStatus & callback);
     void SetRingAnalog(const CallbackStatus & callback);
     void SetNfc(const CallbackStatus & callback);
+    void UpdateMotionState(std::size_t index);
 
     std::vector<Common::ParamPackage> MappedDevices() const;
     SwitchHid_NpadButton GetTurboButtonMask() const;
