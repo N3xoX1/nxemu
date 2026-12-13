@@ -136,28 +136,25 @@ struct SwitchHid_NpadButtonState
 static_assert(sizeof(SwitchHid_NpadButtonState) == 0x8, "SwitchHid_NpadButtonState has incorrect size.");
 
 // This is nn::hid::DebugPadButton
-struct SwitchHid_DebugPadButton
+enum class SwitchHid_DebugPadButton : u32
 {
-    union
-    {
-        u32 raw{};
-        BitField<0, 1, u32> a;
-        BitField<1, 1, u32> b;
-        BitField<2, 1, u32> x;
-        BitField<3, 1, u32> y;
-        BitField<4, 1, u32> l;
-        BitField<5, 1, u32> r;
-        BitField<6, 1, u32> zl;
-        BitField<7, 1, u32> zr;
-        BitField<8, 1, u32> plus;
-        BitField<9, 1, u32> minus;
-        BitField<10, 1, u32> d_left;
-        BitField<11, 1, u32> d_up;
-        BitField<12, 1, u32> d_right;
-        BitField<13, 1, u32> d_down;
-    };
+    None = 0,
+    A = 1U << 0,
+    B = 1U << 1,
+    X = 1U << 2,
+    Y = 1U << 3,
+    L = 1U << 4,
+    R = 1U << 5,
+    ZL = 1U << 6,
+    ZR = 1U << 7,
+    Plus = 1U << 8,
+    Minus = 1U << 9,
+    Left = 1U << 10,
+    Up = 1U << 11,
+    Right = 1U << 12,
+    Down = 1U << 13,
 };
-static_assert(sizeof(SwitchHid_DebugPadButton) == 0x4, "SwitchHid_DebugPadButton is an invalid size");
+DECLARE_ENUM_FLAG_OPERATORS(SwitchHid_DebugPadButton);
 
 // This is nn::hid::VibrationValue
 struct SwitchHid_VibrationValue

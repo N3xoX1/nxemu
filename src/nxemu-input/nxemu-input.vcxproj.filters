@@ -38,6 +38,12 @@
     <ClCompile Include="input_controller.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="input_controller_output.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="input_controller_state.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="input_converter.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
