@@ -1,6 +1,6 @@
 # NXEmu architecture roadmap
 
-Status: design draft, 2026-12-11 (revised after outside review 2). Companion of
+Status: active roadmap, updated 2026-12-13 (post-C2 AOT delivery; GPU-limited shift). Companion of
 `docs/gpu-ir-coherence-contract.md`, which defines the GPU IR and the memory
 contract that most tracks below depend on.
 
@@ -528,60 +528,95 @@ Tracks specific to Switch 2 that do not belong solely to Ampere 3D:
 
 ## 4. Independent workstreams and PR-sized milestones
 
-Unrelated tracks are split into **five independent workstreams** so each
+Unrelated tracks are split into **six independent workstreams** so each
 can land as small, reviewable PRs in parallel without blocking the others.
 Large milestones are broken into sequential PR steps inside their stream.
 
+### Execution order & dependencies (post-AOT, GPU-limited)
+
+With the CPU AOT tier (`C1–C2`) implemented and verified across games (97–100 %
+AOT hit rate, 0 crashes on the 20-game batch), heavy titles like TOTK are now
+primarily **GPU-limited** (host GPU shader/pass time ~3.9 ms + GPU-thread prep).
+
+#### Strict dependencies (must follow order)
+- **GPU core chain:** `G1.1` (Lifetime T10) → `G1.3` (Coherency Manager) → `G2.1–G2.4` (Direct-draw GPU IR default) → unlocks **`H2`** (Render Graph), **`S1`** (NVN HLE on IR), **`G3`** (Parallel recording), **`G4`** (Buffer/Texture V2), **`S2.4`** (Ampere frontend).
+- **AOT follow-up chain:** `C2.PR` (rebase & merge AOT PR on `master`) → `C2.4` (backend split & single source of truth) → `S2.1` (ARMv8.2+ ISA in AOT).
+
+#### Anytime / independent PRs (0 dependency — schedule whenever convenient)
+- **`H1` (Shaders SSA + AOT shader packs):** **#1 immediate FPS lever** now that CPU AOT is done; completely independent of `G1/G2`.
+- **`K1` (`nxemu-os` IPC / `nvdrv` / teardown):** independent; improves 1 % lows, boot/stop reliability and Switch 2 readiness.
+- **`Q1` / `Q2` / `Q3` (CI/fuzzing, `yuzu_video_core` split, async NCA/RomFS IO):** independent PRs anytime; `Q3` cuts loading times immediately.
+- **`C2.3b` (extra SDK HLE: `memmove`, `memcmp`, math, zlib/lz4/zstd) & `C3.2–C3.3` (N-core scheduler, `audren` SIMD):** independent of GPU work.
+- **`S2.1–S2.3` (ARMv8.2 ISA, >4 GB sparse memory/fastmem, FDE/DLSS HLE):** independent of `G2`.
+
+#### Recommended PR waves
+1. **Wave 1 — Land CPU gains & break the GPU wall (immediate FPS):**
+   `C2.PR` (AOT PR rebased on `master`) · `H1.1` (`shader_fuzz`) → `H1.2` (shader SSA opts) → `H1.3` (AOT shader packs).
+2. **Wave 2 — Reliability, 1 % lows & maintainability (parallel):**
+   `G1.1` (T10 Resource Lifetime) → `G1.3` (Active Coherency Manager) · `C2.4` (modularize & deduplicate AOT backend + compiler invariants) · `K1.1–K1.2` (`nvdrv` lock-free + session teardown) · `Q3.1` (async IO).
+3. **Wave 3 — GPU IR default & Render Graph:**
+   `G2.1–G2.4` (Direct-draw IR default) → `H2.1–H2.2` (Render Graph pass merging & minimal barriers) · `Q3.2` (parallel boot warm-up, peanuts-native style).
+4. **Wave 4 — High-level shortcuts, parallel GPU & Switch 2:**
+   `S1.1–S1.3` (surgical NVN HLE on top 10–15 hot calls + unnecessary CPU fence elimination, ScarletNX style) · `G3.1–G3.3` (T6a descriptors + T2 parallel recording) · `G4.1–G4.3` (Buffer/Texture V2) · `S2.1–S2.4` (Switch 2).
+
+---
+
 ### Workstream 1 — GPU IR, Coherency & Parallel Recording (sequential core)
 
-| Milestone | PR steps | Exit criterion |
-|---|---|---|
-| **G0** (gate) | **G0.1** Review-2 fixes (`DrawDeferred` IR emit, Metal `ShaderCache` channel switch, `LoadChannel` reset, remove `StagesMatchRegisters` from `CanReuseLastLookup`, `SameRenderTargetInfo` pitch, `nxgpureplay` isolation) | IR-off FPS back to parity (0 % regression); corpus & stress pass; replayer independent of user config |
-| **G1** (Phase C) | **G1.1** Multi-queue timeline-native T10 Resource Lifetime Manager + LRU budget hooks · **G1.2** Deterministic fast readback: done, the race was in the replayer (guest stores now wait like a faulting store), no emulator change · **G1.3** Active Coherency Manager (contract steps 3–5) behind A/B flag | coherency decided outside the draw; 24 fast replays reproducible; every host resource freed through T10 |
-| **G2** (Phase D) | **G2.1** Neutralize existing 4 blocks (`MsaaMode`, `SurfaceLayout`, normalized `ViewportsBlock`, arena-backed immutable `DrawBlocks`) · **G2.2** Move remaining direct-draw state (pipeline key, dynamic state, textures/samplers) · **G2.3** Replace `maxwell3d->dirty` gating with IR block/slot change masks · **G2.4** Flip `NXEMU_GPU_IR_USE` to default and delete old register path | no register read in direct draw path; IR on at FPS parity or better |
-| **G3** (Phase E) | **G3.1** T6a Host Descriptor Model (Vulkan descriptor buffers / bindless, Metal argument buffers, fallback) · **G3.2** T2 Amdahl measure with worker binding resolution · **G3.3** T2 Parallel Command Recording prototype on direct draws | binding resolution runs on workers; recording scales on TOTK and a GPU-thread-bound game |
-| **G4** (Phase E2 + G) | **G4.1** Extend IR to indirect, compute, clears, copies · **G4.2** T4 Buffer V2 (zero-copy + T15c hot device-local promotion) · **G4.3** T5 Texture V2 (one format class at a time) + retire old structures per contract 5.9 | stability, lower RAM/VRAM; old coherency structures retired |
+| Milestone | Status | PR steps | Exit criterion |
+|---|---|---|---|
+| **G0** (gate) | **Done** (`ff03b4109c`) | **G0.1** Review-2 fixes (`DrawDeferred` IR emit, Metal `ShaderCache` channel switch, `LoadChannel` reset, remove `StagesMatchRegisters`, `SameRenderTargetInfo` pitch, `nxgpureplay` isolation) | IR-off FPS back to parity (0 % regression); replayer independent of user config |
+| **G1** (Phase C) | **G1.2 Done** (`79565e48d6`) | **G1.1** Multi-queue timeline-native T10 Resource Lifetime Manager + LRU budget hooks · **G1.2** *(done)* Deterministic fast readback in replayer · **G1.3** Active Coherency Manager (contract steps 3–5) behind A/B flag | coherency decided outside the draw; 24 fast replays reproducible; every host resource freed through T10 |
+| **G2** (Phase D) | Open (needs G1) | **G2.1** Neutralize existing 4 blocks (`MsaaMode`, `SurfaceLayout`, normalized `ViewportsBlock`, arena-backed immutable `DrawBlocks`) · **G2.2** Move remaining direct-draw state (pipeline key, dynamic state, textures/samplers) · **G2.3** Replace `maxwell3d->dirty` gating with IR block/slot change masks · **G2.4** Flip `NXEMU_GPU_IR_USE` to default and delete old register path | no register read in direct draw path; IR on at FPS parity or better |
+| **G3** (Phase E) | Open (needs G2) | **G3.1** T6a Host Descriptor Model (Vulkan descriptor buffers / bindless, Metal argument buffers, fallback) · **G3.2** T2 Amdahl measure with worker binding resolution · **G3.3** T2 Parallel Command Recording prototype on direct draws | binding resolution runs on workers; recording scales on TOTK and GPU-thread-bound games |
+| **G4** (Phase E2 + G) | Open (needs G2) | **G4.1** Extend IR to indirect, compute, clears, copies · **G4.2** T4 Buffer V2 (zero-copy + T15c hot device-local promotion) · **G4.3** T5 Texture V2 (one format class at a time) + retire old structures per contract 5.9 | stability, lower RAM/VRAM; old coherency structures retired |
 
 ### Workstream 2 — CPU AOT Recompilation & Kernel (100 % independent of GPU)
 
-| Milestone | PR steps | Exit criterion |
-|---|---|---|
-| **C0** (done) | T7.0 critical path (2026-12-11): guest code speed sets TOTK frame (elasticity ~0.94, ceiling ~15 % FPS on TOTK desktop before T15) | — |
-| **C1** (T7.1) | **C1.1** Native module disk format (`(build_id, offset)` key, ISA/ABI header, XXH3 NSO hash, per-entry checksum, code generator id so Dynarmic blocks and C2 functions share it) · **C1.2** Relocations & **fastmem fault-table serialization** (SEH/VEH) · **C1.3** Dynarmic persistent cache load/save + RAM LRU cap | zero warm-up stutter on 2nd boot; `jit_fuzz` + page-watch stress pass |
-| **C2** (T7.2 + T12) | **C2.0** Spike: A64 → CLIF lifter on a few hot TOTK functions (directly or from Dynarmic IR) vs own SSA backend; x86-64 hosts only, ARM64 hosts use NCE (speed, compile time, cargo in MSBuild/CMake) · **C2.1** Hot-function profiler & function-discovery table (dynamic `BL`/`BLR` + `.eh_frame`) · **C2.2** Background **Cranelift** (or the C2.0 winner) (fast SSA backend) A64 → x86-64 worker (native `CALL`/`RET` with return-address check, stack SROA for non-escaping locals, fastmem traps) installed atomically into C1 · **C2.3** T12 inlined HLE intrinsics (`memcpy`, `memset`, math, `nn::os`) | 0 s boot wait; recomp-class speed within seconds; measurable TOTK FPS gain up to the GPU wall |
-| **C3** (T7.3 + T14/T11) | **C3.1** Optional LLVM `-O2` tier (top 1–5 % hot functions / user pre-compile) · **C3.2** T14 N-core lock-free scheduler (dynamic core count + T11 inline SVC fast paths) · **C3.3** `audren` SIMD & presentation pacing | Switch 2 N-core scalability; improved 1 % / 0.1 % lows |
-
-### Workstream 3 — Host GPU Time & Shader Codegen (mostly independent)
-
-Breaks the 3.9 ms host GPU ceiling on TOTK (~256 FPS) and prepares Ampere:
-
-| Milestone | PR steps | Dependencies | Exit criterion |
+| Milestone | Status | PR steps | Exit criterion |
 |---|---|---|---|
-| **H1** (T15a + T6b) | **H1.1** `shader_fuzz` differential harness · **H1.2** SSA optimization passes (constant folding, dead flags/carry, FP16/FP32 cleanup, CFG, subgroup ops) · **H1.3** T6b AOT shader packs & load-time compilation | **None** (runs in parallel with G1/C1) | lower host GPU ms on TOTK; zero shader stutter after install |
-| **H2** (T15b) | **H2.1** IR batch Render Graph builder · **H2.2** Pass merging, `LOAD_OP_DONT_CARE` / `STORE_OP_DONT_CARE` deduction, minimal barriers | Needs **G2** | fewer render-pass splits & barriers; lower host GPU time on desktop & TBDR mobile |
+| **C0** | **Done** | T7.0 critical path (2026-12-11): guest code speed sets TOTK frame (elasticity ~0.94, ceiling ~15 % FPS on TOTK desktop before T15) | — |
+| **C1 + C2** | **Done (local, ready for PR)** | **C1** `.nxaot` disk cache format, XXH3/checksums, relocations, VEH/SIGSEGV fastmem fault tables · **C2.0–C2.3** Own SSA x64 backend (won C2.0 spike), hot-function profiler, background worker, HLE `memcpy`/`memset`, FPCR FZ, inline leaves, local BR, preemption, invalidation, enabled by default, differential fuzzer (`--fuzz` + `--pool-slices`) · **C2.PR** Rebase the 55 AOT files cleanly onto `upstream/master` and open PR | 0 s boot wait; 97–100 % AOT hit rate; 0 crashes across multi-game batch; CI green Windows + Linux x64 |
+| **C2.4** (AOT hygiene) | Open (after C2.PR) | **C2.4a** Deduplicate `tools/c20-spike/src/own_backend.cpp` and `src/nxemu-cpu/aot/aot_x64_backend.cpp` into a single shared source · **C2.4b** Split 8k-line `aot_x64_backend.cpp` into modular files (lowering, regalloc/pins, peephole/mem-fusion, emit) + debug compiler invariants (forbid `AllocGpr`/`AllocXmm` after unjoined internal branch, forbid skipping already-fused stores) · **C2.4c** Extra SDK HLE intrinsics (`memmove`, `memcmp`, vector math, zlib/lz4/zstd — T12 / peanuts-native) | single backend copy; invariants catch codegen bugs at compile time; `--pool-slices` in CI |
+| **C3** (T7.3 + T14/T11) | Partial (fast SVC `CNTPCT_EL0` + idle policy done) | **C3.1** Optional LLVM `-O2` tier (top 1–5 % hot functions, only if CPU-bound games still justify it) · **C3.2** T14 N-core lock-free scheduler (dynamic core count + T11 inline SVC fast paths) · **C3.3** `audren` SIMD & presentation pacing | Switch 2 N-core scalability; improved 1 % / 0.1 % lows |
+
+### Workstream 3 — Host GPU Time & Shader Codegen (priority #1 post-AOT)
+
+Breaks the ~3.9 ms host GPU ceiling on TOTK (~256 FPS) and prepares Ampere:
+
+| Milestone | Status | PR steps | Dependencies | Exit criterion |
+|---|---|---|---|---|
+| **H1** (T15a + T6b) | **Open — High Priority** | **H1.1** `shader_fuzz` differential harness · **H1.2** SSA optimization passes (constant folding, dead flags/carry, FP16/FP32 cleanup, CFG, subgroup ops) · **H1.3** T6b AOT shader packs & load-time parallel warm-up | **None** (anytime) | lower host GPU ms on TOTK; zero shader stutter after install |
+| **H2** (T15b) | Open | **H2.1** IR batch Render Graph builder · **H2.2** Pass merging, `LOAD_OP_DONT_CARE` / `STORE_OP_DONT_CARE` deduction, minimal barriers | Needs **G2** | fewer render-pass splits & barriers; lower host GPU time on desktop & TBDR mobile |
 
 ### Workstream 4 — Frontends & Switch 2 Readiness (plug-in)
 
-| Milestone | PR steps | Dependencies | Exit criterion |
-|---|---|---|---|
-| **S1** (T3 NVN HLE) | **S1.1** Rebase census/hooks + versioned NVN ABI table · **S1.2** Differential harness (`NVN HLE` vs hardware IR & image) · **S1.3** Hot-path state objects & `NVNcommandBuffer` → IR + automatic hybrid fallback | Needs **G2** | TOTK image matches hardware path; FPS above hardware path |
-| **S2** (T16 Switch 2) | **S2.1** ARMv8.2-A+ ISA (LSE, FP16, DotProd, RCpc) in Dynarmic/NCE/T7.2 · **S2.2** 12+ GB sparse page/coherency tables · **S2.3** FDE multi-thread HLE + DLSS → host DLSS/FSR/XeSS HLE · **S2.4** Ampere 3D/compute/copy frontend & Ampere SM shader ISA | **S2.1–S2.3 independent**; S2.4 plugs into G2/H1 | ready for T239 / Switch 2 workloads |
+| Milestone | Status | PR steps | Dependencies | Exit criterion |
+|---|---|---|---|---|
+| **S1** (T3 NVN HLE) | Open | **S1.1** Rebase census/hooks + versioned NVN ABI table · **S1.2** Differential harness (`NVN HLE` vs hardware IR & image) · **S1.3** Surgical hot-path NVN HLE on top 10–15 calls (`BindVertexBuffer`, `BindUniformBuffer`, `BindTexture`, `DrawElements`, `CopyBuffer`, `SyncWait` — ScarletNX style) → GPU IR + skip unnecessary CPU fence/syncpoint waits when IR proves no CPU consumer + automatic hybrid fallback | Needs **G2** | TOTK image matches hardware path; FPS above hardware path without per-game hacks |
+| **S2** (T16 Switch 2) | Open | **S2.1** ARMv8.2-A+ ISA (LSE, FP16, DotProd, RCpc) in Dynarmic/NCE/AOT · **S2.2** 12+ GB sparse page/coherency tables + >4 GB fastmem / `write_track_map` / `flat_disp` scaling · **S2.3** FDE multi-thread HLE + DLSS → host DLSS/FSR/XeSS HLE · **S2.4** Ampere 3D/compute/copy frontend & Ampere SM shader ISA | **S2.1–S2.3 independent**; S2.4 plugs into G2/H1 | ready for T239 / Switch 2 workloads |
 
 ### Workstream 5 — Reliability, Maintainability & IO (independent PRs anytime)
 
-| Milestone | PR steps | Exit criterion |
-|---|---|---|
-| **Q1** (T17) | **Q1.1** ROM-less coherency & IR unit tests · **Q1.2** Nightly `nxgpureplay` ASan/UBSan/TSan + Vulkan Validation · **Q1.3** GPU breadcrumbs, watchdog & live frame-breakdown HUD | races/UAF caught automatically; instant bottleneck attribution |
-| **Q2** (T8 + T9) | **Q2.1** Lock-order detector & lock-free stage queues · **Q2.2** Split 3k-line cache headers into `.cpp` · **Q2.3** Split `yuzu_video_core` into separate build targets forbidding `maxwell_3d.h` in backends + PGO/LTO CI · **Q2.4** Metal on common IR core | faster builds, zero Maxwell leaks into backends, one core for Vulkan & Metal |
-| **Q3** (T18) | **Q3.1** Lock-free async NCA/RomFS IO + multi-thread LZ4/Zstd cache · **Q3.2** Parallel boot loading of T7.1 + shader packs | recomp-class boot & loading times |
+| Milestone | Status | PR steps | Exit criterion |
+|---|---|---|---|
+| **Q1** (T17) | Partial (CPU fuzz + game batch done) | **Q1.1** ROM-less coherency & IR unit tests · **Q1.2** Nightly `nxgpureplay` ASan/UBSan/TSan + Vulkan Validation · **Q1.3** GPU breadcrumbs, watchdog & live frame-breakdown HUD | races/UAF caught automatically; instant bottleneck attribution |
+| **Q2** (T8 + T9) | Open | **Q2.1** Lock-order detector & lock-free stage queues · **Q2.2** Split 3k-line cache headers into `.cpp` · **Q2.3** Split `yuzu_video_core` into separate build targets forbidding `maxwell_3d.h` in backends + PGO/LTO CI · **Q2.4** Metal on common IR core | faster builds, zero Maxwell leaks into backends, one core for Vulkan & Metal |
+| **Q3** (T18) | Open | **Q3.1** Lock-free async NCA/RomFS IO + multi-thread LZ4/Zstd cache · **Q3.2** Parallel boot loading & asset/shader warm-up (peanuts-native style) | recomp-class boot & loading times |
+
+### Workstream 6 — HOS Kernel, IPC & `nvdrv` (`nxemu-os`, independent PRs anytime)
+
+| Milestone | Status | PR steps | Exit criterion |
+|---|---|---|---|
+| **K1** (IPC / `nvdrv` / Teardown) | Open | **K1.1** Remove global mutex contention in `nvdrv` ioctl/channel paths & fence polling · **K1.2** Typed zero-copy IPC buffers, transaction lifetime & clean cancellation · **K1.3** Whole-session teardown & repeated start/stop stress test (0 leaked threads, handles or VRAM) | lower 1 % low spikes; 50× consecutive launch/stop passes cleanly |
 
 - Structural changes first: measures decide between designs and check the
   result, they do not drive a series of micro changes.
-- Order revised 2026-12-11 after outside review 2: split into 5 independent
-  PR-oriented workstreams with step-level milestones, T6a moved into Phase E
-  before T2, T7.2/T7.3 upgraded to tiered function-level AOT (Cranelift/LLVM)
-  with fastmem fault tables in T7.1, and T15–T18 added (host GPU time,
-  Switch 2 readiness, CI/fuzzing/diagnostics, async IO).
+- Order revised 2026-12-13 after C2 AOT delivery: split into 6 independent
+  PR-oriented workstreams, explicit strict-dependency vs anytime PR matrix,
+  `H1` promoted to Wave 1 (GPU-limited post-AOT), `C2.4` AOT modularization/dedup
+  and `K1` (`nxemu-os` IPC/`nvdrv`/teardown) added, and surgical ScarletNX /
+  peanuts-native ideas integrated without per-game hacks.
 
 ## 5. Open questions
 
