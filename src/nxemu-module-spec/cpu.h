@@ -46,19 +46,16 @@ enum class GuestPageWatch : uint32_t
     WriteProtected, // CPU writes must be reported exactly: the page holds GPU-written buffer bytes
 };
 
-enum class CpuHaltReason
+enum class CpuHaltReason : uint32_t
 {
-    StepThread,
-    CacheInvalidation,
-    DataAbort,
-    BreakLoop,
-    SupervisorCall,
-    SupervisorCallBreakLoop,
-    InstructionBreakpoint,
-    PrefetchAbort,
-    PrefetchAbortBreakLoop,
-    // A cycle-counted CPU run can exhaust its budget without an exceptional halt.
-    None,
+    None = 0,
+    StepThread = 0x01,
+    CacheInvalidation = 0x02,
+    DataAbort = 0x04,
+    BreakLoop = 0x08,
+    SupervisorCall = 0x10,
+    InstructionBreakpoint = 0x20,
+    PrefetchAbort = 0x40,
 };
 
 struct CpuDebugWatchpoint

@@ -179,7 +179,6 @@
     <ClInclude Include="patch\patch_collection.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="arm_dynarmic.cpp" />
     <ClCompile Include="arm_dynarmic_32.cpp" />
     <ClCompile Include="arm_dynarmic_64.cpp" />
     <ClCompile Include="cpu_manager.cpp" />

@@ -28,6 +28,7 @@
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/location_descriptor.h"
 #include "dynarmic/ir/opt/passes.h"
+#include "cpu_halt_reason.h"
 
 namespace Dynarmic::A32 {
 
@@ -72,9 +73,9 @@ struct Jit::Impl {
 
     ~Impl() = default;
 
-    HaltReason Run() {
+    CpuHaltReason Run() {
         ASSERT(!jit_interface->is_executing);
-        PerformRequestedCacheInvalidation(static_cast<HaltReason>(Atomic::Load(&jit_state.halt_reason)));
+        PerformRequestedCacheInvalidation(static_cast<CpuHaltReason>(Atomic::Load(&jit_state.halt_reason)));
 
         jit_interface->is_executing = true;
         SCOPE_EXIT {
@@ -92,23 +93,23 @@ struct Jit::Impl {
             return GetCurrentBlock();
         }();
 
-        const HaltReason hr = block_of_code.RunCode(&jit_state, current_codeptr);
+        const CpuHaltReason hr = block_of_code.RunCode(&jit_state, current_codeptr);
 
         PerformRequestedCacheInvalidation(hr);
 
         return hr;
     }
 
-    HaltReason Step() {
+    CpuHaltReason Step() {
         ASSERT(!jit_interface->is_executing);
-        PerformRequestedCacheInvalidation(static_cast<HaltReason>(Atomic::Load(&jit_state.halt_reason)));
+        PerformRequestedCacheInvalidation(static_cast<CpuHaltReason>(Atomic::Load(&jit_state.halt_reason)));
 
         jit_interface->is_executing = true;
         SCOPE_EXIT {
             jit_interface->is_executing = false;
         };
 
-        const HaltReason hr = block_of_code.StepCode(&jit_state, GetCurrentSingleStep());
+        const CpuHaltReason hr = block_of_code.StepCode(&jit_state, GetCurrentSingleStep());
 
         PerformRequestedCacheInvalidation(hr);
 
@@ -118,13 +119,13 @@ struct Jit::Impl {
     void ClearCache() {
         std::unique_lock lock{invalidation_mutex};
         invalidate_entire_cache = true;
-        HaltExecution(HaltReason::CacheInvalidation);
+        HaltExecution(CpuHaltReason::CacheInvalidation);
     }
 
     void InvalidateCacheRange(std::uint32_t start_address, std::size_t length) {
         std::unique_lock lock{invalidation_mutex};
         invalid_cache_ranges.add(boost::icl::discrete_interval<u32>::closed(start_address, static_cast<u32>(start_address + length - 1)));
-        HaltExecution(HaltReason::CacheInvalidation);
+        HaltExecution(CpuHaltReason::CacheInvalidation);
     }
 
     void Reset() {
@@ -133,11 +134,11 @@ struct Jit::Impl {
         SetCoreContext();
     }
 
-    void HaltExecution(HaltReason hr) {
+    void HaltExecution(CpuHaltReason hr) {
         Atomic::Or(&jit_state.halt_reason, static_cast<u32>(hr));
     }
 
-    void ClearHalt(HaltReason hr) {
+    void ClearHalt(CpuHaltReason hr) {
         Atomic::And(&jit_state.halt_reason, ~static_cast<u32>(hr));
     }
 
@@ -224,7 +225,7 @@ private:
         constexpr size_t MINIMUM_REMAINING_CODESIZE = 1 * 1024 * 1024;
         if (block_of_code.SpaceRemaining() < MINIMUM_REMAINING_CODESIZE) {
             invalidate_entire_cache = true;
-            PerformRequestedCacheInvalidation(HaltReason::CacheInvalidation);
+            PerformRequestedCacheInvalidation(CpuHaltReason::CacheInvalidation);
         }
         block_of_code.EnsureMemoryCommitted(MINIMUM_REMAINING_CODESIZE);
 
@@ -247,11 +248,11 @@ private:
         return emitter.Emit(ir_block);
     }
 
-    void PerformRequestedCacheInvalidation(HaltReason hr) {
-        if (Has(hr, HaltReason::CacheInvalidation)) {
+    void PerformRequestedCacheInvalidation(CpuHaltReason hr) {
+        if (HasHaltReason(hr, CpuHaltReason::CacheInvalidation)) {
             std::unique_lock lock{invalidation_mutex};
 
-            ClearHalt(HaltReason::CacheInvalidation);
+            ClearHalt(CpuHaltReason::CacheInvalidation);
 
             if (!invalidate_entire_cache && invalid_cache_ranges.empty()) {
                 return;
@@ -289,11 +290,11 @@ Jit::Jit(UserConfig conf)
 
 Jit::~Jit() = default;
 
-HaltReason Jit::Run() {
+CpuHaltReason Jit::Run() {
     return impl->Run();
 }
 
-HaltReason Jit::Step() {
+CpuHaltReason Jit::Step() {
     return impl->Step();
 }
 
@@ -309,11 +310,11 @@ void Jit::Reset() {
     impl->Reset();
 }
 
-void Jit::HaltExecution(HaltReason hr) {
+void Jit::HaltExecution(CpuHaltReason hr) {
     impl->HaltExecution(hr);
 }
 
-void Jit::ClearHalt(HaltReason hr) {
+void Jit::ClearHalt(CpuHaltReason hr) {
     impl->ClearHalt(hr);
 }
 

@@ -22,7 +22,7 @@
 #include <signal.h>
 #include <sys/ucontext.h>
 
-#include "arm_dynarmic.h"
+#include <nxemu-module-spec/cpu.h>
 #include "nce/arm_nce.h"
 #include "nce/interpreter_visitor.h"
 #include "nce/patcher.h"
@@ -580,7 +580,7 @@ void ArmNce::ExitGuestSignalHandler(int sig, siginfo_t * info, void * raw_contex
     else
     {
         // The interrupter, which holds the lock, already set BreakLoop.
-        guest_ctx->esr_el1.fetch_or((uint64_t)TranslateDynarmicHaltReason(CpuHaltReason::PrefetchAbort));
+        guest_ctx->esr_el1.fetch_or((uint64_t)CpuHaltReason::PrefetchAbort);
         std::atomic_ref<u32>(params->lock).store(SpinLockLocked, std::memory_order_release);
     }
     SaveGuestContext(guest_ctx, raw_context);
@@ -588,10 +588,10 @@ void ArmNce::ExitGuestSignalHandler(int sig, siginfo_t * info, void * raw_contex
 
 CpuHaltReason ArmNce::RunThread(IKernelThread * thread)
 {
-    Dynarmic::HaltReason hr = static_cast<Dynarmic::HaltReason>(m_guest_ctx.esr_el1.exchange(0));
+    CpuHaltReason hr = static_cast<CpuHaltReason>(m_guest_ctx.esr_el1.exchange(0));
     if (static_cast<uint32_t>(hr) != 0)
     {
-        return TranslateHaltReason(hr);
+        return hr;
     }
 
     NativeExecutionParameters * thread_params = &thread->GetNativeExecutionParameters();
@@ -624,7 +624,7 @@ CpuHaltReason ArmNce::RunThread(IKernelThread * thread)
     // A break that arrived in host code was dropped as spurious.
     m_break_pending.store(false, std::memory_order_release);
 
-    return TranslateHaltReason(hr);
+    return hr;
 }
 
 void ArmNce::Initialize()
@@ -673,7 +673,7 @@ void ArmNce::Initialize()
 
 void ArmNce::SignalInterrupt(IKernelThread * thread)
 {
-    m_guest_ctx.esr_el1.fetch_or((uint64_t)TranslateDynarmicHaltReason(CpuHaltReason::BreakLoop));
+    m_guest_ctx.esr_el1.fetch_or((uint64_t)CpuHaltReason::BreakLoop);
 
     // The pending signal will stop the core and the halt reason is already set. Its sender
     // holds the lock until the core receives it, possibly after a fault that waits on the GPU.

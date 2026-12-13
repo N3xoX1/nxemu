@@ -299,7 +299,7 @@ void A32AddressSpace::EmitPrelude() {
         code.l(step_hr_loop);
         code.LDAXR(Wscratch0, Xhalt);
         code.CBNZ(Wscratch0, return_from_run_code);
-        code.ORR(Wscratch0, Wscratch0, static_cast<u32>(HaltReason::Step));
+        code.ORR(Wscratch0, Wscratch0, static_cast<u32>(CpuHaltReason::StepThread));
         code.STLXR(Wscratch1, Wscratch0, Xhalt);
         code.CBNZ(Wscratch1, step_hr_loop);
 
