@@ -303,7 +303,6 @@ void InputController::ReloadInput()
     ConnectDevices(m_virtualStickDevices, [this](const CallbackStatus & callback, std::size_t index) { SetStick(callback, index, VIRTUAL_GAMEPAD_UUID); });
     ConnectDevices(m_virtualMotionDevices, std::bind_front(&InputController::SetMotion, this));
 
-    m_turboButtonState = 0;
     m_isInitialized = true;
 }
 

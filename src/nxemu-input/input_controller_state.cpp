@@ -12,7 +12,6 @@ namespace
 {
 constexpr s32 HID_JOYSTICK_MAX = 0x7fff;
 constexpr s32 HID_TRIGGER_MAX = 0x7fff;
-constexpr u32 TURBO_BUTTON_DELAY = 4;
 
 // The Switch buttons each NativeButtonValues sets. Home and Screenshot aren't npad buttons, so SetButton handles them itself.
 struct InputController_ButtonFlags
@@ -20,32 +19,31 @@ struct InputController_ButtonFlags
     NativeButtonValues button;
     SwitchHid_NpadButton npad;
     SwitchHid_DebugPadButton debug_pad;
-    bool turbo_allowed;
 };
 
 constexpr std::array<InputController_ButtonFlags, (size_t)NativeButtonValues::NumButtons> NATIVE_BUTTON_FLAGS{{
-    {NativeButtonValues::A, SwitchHid_NpadButton::A, SwitchHid_DebugPadButton::A, true},
-    {NativeButtonValues::B, SwitchHid_NpadButton::B, SwitchHid_DebugPadButton::B, true},
-    {NativeButtonValues::X, SwitchHid_NpadButton::X, SwitchHid_DebugPadButton::X, true},
-    {NativeButtonValues::Y, SwitchHid_NpadButton::Y, SwitchHid_DebugPadButton::Y, true},
-    {NativeButtonValues::LStick, SwitchHid_NpadButton::StickL, SwitchHid_DebugPadButton::None, false},
-    {NativeButtonValues::RStick, SwitchHid_NpadButton::StickR, SwitchHid_DebugPadButton::None, false},
-    {NativeButtonValues::L, SwitchHid_NpadButton::L, SwitchHid_DebugPadButton::L, true},
-    {NativeButtonValues::R, SwitchHid_NpadButton::R, SwitchHid_DebugPadButton::R, true},
-    {NativeButtonValues::ZL, SwitchHid_NpadButton::ZL, SwitchHid_DebugPadButton::ZL, true},
-    {NativeButtonValues::ZR, SwitchHid_NpadButton::ZR, SwitchHid_DebugPadButton::ZR, true},
-    {NativeButtonValues::Plus, SwitchHid_NpadButton::Plus, SwitchHid_DebugPadButton::Plus, false},
-    {NativeButtonValues::Minus, SwitchHid_NpadButton::Minus, SwitchHid_DebugPadButton::Minus, false},
-    {NativeButtonValues::DLeft, SwitchHid_NpadButton::Left, SwitchHid_DebugPadButton::Left, true},
-    {NativeButtonValues::DUp, SwitchHid_NpadButton::Up, SwitchHid_DebugPadButton::Up, true},
-    {NativeButtonValues::DRight, SwitchHid_NpadButton::Right, SwitchHid_DebugPadButton::Right, true},
-    {NativeButtonValues::DDown, SwitchHid_NpadButton::Down, SwitchHid_DebugPadButton::Down, true},
-    {NativeButtonValues::SLLeft, SwitchHid_NpadButton::LeftSL, SwitchHid_DebugPadButton::None, true},
-    {NativeButtonValues::SRLeft, SwitchHid_NpadButton::LeftSR, SwitchHid_DebugPadButton::None, true},
-    {NativeButtonValues::Home, SwitchHid_NpadButton::None, SwitchHid_DebugPadButton::None, false},
-    {NativeButtonValues::Screenshot, SwitchHid_NpadButton::None, SwitchHid_DebugPadButton::None, false},
-    {NativeButtonValues::SLRight, SwitchHid_NpadButton::RightSL, SwitchHid_DebugPadButton::None, true},
-    {NativeButtonValues::SRRight, SwitchHid_NpadButton::RightSR, SwitchHid_DebugPadButton::None, true},
+    {NativeButtonValues::A, SwitchHid_NpadButton::A, SwitchHid_DebugPadButton::A},
+    {NativeButtonValues::B, SwitchHid_NpadButton::B, SwitchHid_DebugPadButton::B},
+    {NativeButtonValues::X, SwitchHid_NpadButton::X, SwitchHid_DebugPadButton::X},
+    {NativeButtonValues::Y, SwitchHid_NpadButton::Y, SwitchHid_DebugPadButton::Y},
+    {NativeButtonValues::LStick, SwitchHid_NpadButton::StickL, SwitchHid_DebugPadButton::None},
+    {NativeButtonValues::RStick, SwitchHid_NpadButton::StickR, SwitchHid_DebugPadButton::None},
+    {NativeButtonValues::L, SwitchHid_NpadButton::L, SwitchHid_DebugPadButton::L},
+    {NativeButtonValues::R, SwitchHid_NpadButton::R, SwitchHid_DebugPadButton::R},
+    {NativeButtonValues::ZL, SwitchHid_NpadButton::ZL, SwitchHid_DebugPadButton::ZL},
+    {NativeButtonValues::ZR, SwitchHid_NpadButton::ZR, SwitchHid_DebugPadButton::ZR},
+    {NativeButtonValues::Plus, SwitchHid_NpadButton::Plus, SwitchHid_DebugPadButton::Plus},
+    {NativeButtonValues::Minus, SwitchHid_NpadButton::Minus, SwitchHid_DebugPadButton::Minus},
+    {NativeButtonValues::DLeft, SwitchHid_NpadButton::Left, SwitchHid_DebugPadButton::Left},
+    {NativeButtonValues::DUp, SwitchHid_NpadButton::Up, SwitchHid_DebugPadButton::Up},
+    {NativeButtonValues::DRight, SwitchHid_NpadButton::Right, SwitchHid_DebugPadButton::Right},
+    {NativeButtonValues::DDown, SwitchHid_NpadButton::Down, SwitchHid_DebugPadButton::Down},
+    {NativeButtonValues::SLLeft, SwitchHid_NpadButton::LeftSL, SwitchHid_DebugPadButton::None},
+    {NativeButtonValues::SRLeft, SwitchHid_NpadButton::LeftSR, SwitchHid_DebugPadButton::None},
+    {NativeButtonValues::Home, SwitchHid_NpadButton::None, SwitchHid_DebugPadButton::None},
+    {NativeButtonValues::Screenshot, SwitchHid_NpadButton::None, SwitchHid_DebugPadButton::None},
+    {NativeButtonValues::SLRight, SwitchHid_NpadButton::RightSL, SwitchHid_DebugPadButton::None},
+    {NativeButtonValues::SRRight, SwitchHid_NpadButton::RightSR, SwitchHid_DebugPadButton::None},
 }};
 
 constexpr bool NativeButtonFlagsInOrder()
@@ -75,7 +73,6 @@ void InputController::SetButton(const CallbackStatus & callback, std::size_t ind
         return;
     }
     std::unique_lock lock{m_mutex};
-    bool value_changed = false;
     const ButtonStatus new_status = TransformToButton(callback);
     ButtonStatus & current_status = m_controller.button_values[index];
 
@@ -88,41 +85,12 @@ void InputController::SetButton(const CallbackStatus & callback, std::size_t ind
         }
     }
 
-    current_status.toggle = new_status.toggle;
-    current_status.turbo = new_status.turbo;
     current_status.uuid = uuid;
-
-    // Update button status with current
-    if (!current_status.toggle)
-    {
-        current_status.locked = false;
-        if (current_status.value != new_status.value)
-        {
-            current_status.value = new_status.value;
-            value_changed = true;
-        }
-    }
-    else
-    {
-        // Toggle button and lock status
-        if (new_status.value && !current_status.locked)
-        {
-            current_status.locked = true;
-            current_status.value = !current_status.value;
-            value_changed = true;
-        }
-
-        // Unlock button ready for next press
-        if (!new_status.value && current_status.locked)
-        {
-            current_status.locked = false;
-        }
-    }
-
-    if (!value_changed)
+    if (current_status.value == new_status.value)
     {
         return;
     }
+    current_status.value = new_status.value;
 
     const InputController_ButtonFlags & flags = NATIVE_BUTTON_FLAGS[index];
     AssignFlags(m_controller.npad_button_state.raw, flags.npad, current_status.value);
@@ -384,7 +352,7 @@ void InputController::SetNfc(const CallbackStatus & callback)
 void InputController::GetState(InputControllerState & state) const
 {
     std::scoped_lock lock{m_mutex};
-    state.npad_buttons = static_cast<uint64_t>(m_controller.npad_button_state.raw & GetTurboButtonMask());
+    state.npad_buttons = static_cast<uint64_t>(m_controller.npad_button_state.raw);
     state.debug_pad_buttons = static_cast<uint32_t>(m_controller.debug_pad_button_state);
     state.home = m_controller.home;
     state.capture = m_controller.capture;
@@ -466,10 +434,6 @@ void InputController::GetButtonsStatus(button_status_t * buttons, uint32_t num_b
 
         std::memcpy(dst.uuid, &src.uuid, sizeof(dst.uuid));
         dst.value = src.value;
-        dst.inverted = src.inverted;
-        dst.toggle = src.toggle;
-        dst.turbo = src.turbo;
-        dst.locked = src.locked;
     }
 }
 
@@ -481,8 +445,6 @@ SticksValues InputController::GetSticksValues() const
 
 void InputController::StatusUpdate()
 {
-    m_turboButtonState = (m_turboButtonState + 1) % (TURBO_BUTTON_DELAY * 2);
-
     std::array<bool, (size_t)NativeMotionValues::NumMotions> force_update{};
     {
         std::scoped_lock lock{m_mutex};
@@ -506,23 +468,4 @@ void InputController::StatusUpdate()
         }
         device->ForceUpdate();
     }
-}
-
-SwitchHid_NpadButton InputController::GetTurboButtonMask() const
-{
-    // Apply no mask when disabled
-    if (m_turboButtonState < TURBO_BUTTON_DELAY)
-    {
-        return SwitchHid_NpadButton::All;
-    }
-
-    SwitchHid_NpadButton turbo_buttons = SwitchHid_NpadButton::None;
-    for (std::size_t index = 0; index < m_controller.button_values.size(); ++index)
-    {
-        if (m_controller.button_values[index].turbo && NATIVE_BUTTON_FLAGS[index].turbo_allowed)
-        {
-            turbo_buttons |= NATIVE_BUTTON_FLAGS[index].npad;
-        }
-    }
-    return ~turbo_buttons;
 }

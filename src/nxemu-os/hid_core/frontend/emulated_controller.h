@@ -226,7 +226,7 @@ public:
      */
     void DeleteCallback(int key);
 
-    /// Swaps the state of the turbo buttons and updates motion input
+    /// Updates motion input that needs polling
     void StatusUpdate();
 
 private:

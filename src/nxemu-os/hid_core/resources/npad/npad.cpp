@@ -451,7 +451,7 @@ void NPad::RequestPadStateUpdate(u64 aruid, NpadIdType npad_id) {
         InitNewlyAddedController(aruid, npad_id);
     }
 
-    // This function is unique to yuzu for the turbo buttons and motion to work properly
+    // Polls the motion devices that need constant refreshing
     controller.device->StatusUpdate();
 
     auto& pad_entry = controller.npad_pad_state;

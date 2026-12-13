@@ -66,14 +66,10 @@ std::string InputText::Binding(const IInputConfig & input, const IParamPackage &
     {
         return std::string();
     }
-    std::string text = params.GetBool("turbo", false) ? Tr("Turbo") + " " : std::string();
-    text += params.GetBool("toggle", false) ? Tr("Toggle") + " " : std::string();
-    text += params.GetBool("inverted", false) ? Tr("Not") + " " : std::string();
 
     if (Is(params, "engine", "keyboard"))
     {
-        const std::string key = VirtualKeyName(params.GetInt("code", 0));
-        return key.empty() ? std::string() : text + key;
+        return VirtualKeyName(params.GetInt("code", 0));
     }
     const ButtonNames name = input.GetButtonName(params);
     if (name == ButtonNames::Invalid)
@@ -88,23 +84,23 @@ std::string InputText::Binding(const IInputConfig & input, const IParamPackage &
     const std::string common = marked != nullptr ? Tr(marked) : std::string();
     if (params.Has("hat"))
     {
-        return text + Tr("Hat %1", {!common.empty() ? common : params.GetString("direction", "")});
+        return Tr("Hat %1", {!common.empty() ? common : params.GetString("direction", "")});
     }
     if (params.Has("axis"))
     {
-        return text + Tr("Axis %1", {!common.empty() ? common : params.GetString("axis", "") + std::string(Is(params, "invert", "-") ? "-" : "+")});
+        return Tr("Axis %1", {!common.empty() ? common : params.GetString("axis", "") + std::string(Is(params, "invert", "-") ? "-" : "+")});
     }
     if (params.Has("axis_x") && params.Has("axis_y") && params.Has("axis_z"))
     {
-        return text + Tr("Axes %1, %2, %3", {params.GetString("axis_x", ""), params.GetString("axis_y", ""), params.GetString("axis_z", "")});
+        return Tr("Axes %1, %2, %3", {params.GetString("axis_x", ""), params.GetString("axis_y", ""), params.GetString("axis_z", "")});
     }
     if (params.Has("motion"))
     {
-        return text + Tr("Motion %1", {!common.empty() ? common : params.GetString("motion", "")});
+        return Tr("Motion %1", {!common.empty() ? common : params.GetString("motion", "")});
     }
     if (params.Has("button"))
     {
-        return text + (!common.empty() ? common : Tr("Button %1", {params.GetString("button", "")}));
+        return !common.empty() ? common : Tr("Button %1", {params.GetString("button", "")});
     }
     return Tr("Unknown");
 }

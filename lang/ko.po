@@ -1441,18 +1441,6 @@ msgid "Extra"
 msgstr "별도"
 
 #: src/nxemu/ui/input/input_text.cpp
-msgid "Turbo"
-msgstr "터보"
-
-#: src/nxemu/ui/input/input_text.cpp
-msgid "Toggle"
-msgstr "전환"
-
-#: src/nxemu/ui/input/input_text.cpp
-msgid "Not"
-msgstr "아니요"
-
-#: src/nxemu/ui/input/input_text.cpp
 #: src/android/app/src/main/java/org/nxemu/features/input/InputBindingDisplay.kt
 msgid "Invalid"
 msgstr "무효"
