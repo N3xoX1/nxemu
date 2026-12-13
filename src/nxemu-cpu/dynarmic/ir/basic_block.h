@@ -168,4 +168,8 @@ private:
 /// Returns a string representation of the contents of block. Intended for debugging.
 std::string DumpBlock(const IR::Block& block);
 
+std::string DumpInst(const IR::Inst& inst);
+
+std::string DumpTerminal(const IR::Block& block);
+
 }  // namespace Dynarmic::IR

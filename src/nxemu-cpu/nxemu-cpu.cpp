@@ -1,5 +1,6 @@
 #include "cpu_manager.h"
 #include "cpu_settings.h"
+#include "recompiler_log.h"
 #include <cstring>
 #include <memory>
 #include <stdio.h>
@@ -74,6 +75,7 @@ Output: None
 */
 void CALL ModuleCleanup()
 {
+    RecompilerLog::Close();
     if (g_settings != nullptr)
     {
         g_settings->UnregisterCallback(NXCoreSetting::LogFilter, LoggingSettingChanged, nullptr);

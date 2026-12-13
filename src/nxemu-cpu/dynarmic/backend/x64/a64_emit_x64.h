@@ -25,6 +25,7 @@
 namespace Dynarmic::Backend::X64 {
 
 class RegAlloc;
+struct A64BlockLog;
 
 struct A64EmitContext final : public EmitContext {
     A64EmitContext(const A64::UserConfig& conf, RegAlloc& reg_alloc, IR::Block& block);
@@ -48,8 +49,9 @@ public:
     /**
      * Emit host machine code for a basic block with intermediate representation `block`.
      * @note block is modified.
+     * If `log` is given, the host address of each part of the block is stored there.
      */
-    BlockDescriptor Emit(IR::Block& block);
+    BlockDescriptor Emit(IR::Block& block, A64BlockLog* log = nullptr);
 
     void ClearCache() override;
 

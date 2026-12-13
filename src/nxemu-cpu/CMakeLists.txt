@@ -45,6 +45,8 @@ add_library(nxemu-cpu SHARED
     cpu_settings.cpp
     cpu_settings.h
     cpu_settings_identifiers.h
+    recompiler_log.cpp
+    recompiler_log.h
     patch/runtime_code_patch.h
     patch/patch_collection.cpp
     patch/patch_collection.h
@@ -346,6 +348,8 @@ if(ARCHITECTURE_x86_64)
         dynarmic/backend/x64/a32_emit_x64_memory.cpp
         dynarmic/backend/x64/a32_interface.cpp
         dynarmic/backend/x64/a32_jitstate.cpp
+        dynarmic/backend/x64/a64_block_log.cpp
+        dynarmic/backend/x64/a64_block_log.h
         dynarmic/backend/x64/a64_emit_x64.cpp
         dynarmic/backend/x64/a64_emit_x64_memory.cpp
         dynarmic/backend/x64/a64_interface.cpp

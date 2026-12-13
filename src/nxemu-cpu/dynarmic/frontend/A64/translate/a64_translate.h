@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <optional>
+#include <vector>
 
 #include <mcl/stdint.hpp>
 
@@ -20,6 +21,12 @@ namespace A64 {
 class LocationDescriptor;
 
 using MemoryReadCodeFuncType = std::function<std::optional<u32>(u64 vaddr)>;
+
+struct TranslatedInstruction {
+    u64 pc;
+    std::optional<u32> word;
+    const char* name;
+};
 
 struct TranslationOptions {
     /// This changes what IR we emit when we translate an unpredictable instruction.
@@ -39,6 +46,8 @@ struct TranslationOptions {
     /// This lets the translator go on after a forward conditional branch. The taken path
     /// becomes an A64SideExit instruction, so the backend must support it.
     bool side_exits = false;
+
+    std::vector<TranslatedInstruction>* guest_log = nullptr;
 };
 
 /**
