@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "cpu_settings.h"
+#include "recompiler_log.h"
 #include <array>
 #include <atomic>
 #include <limits>
@@ -70,6 +71,10 @@ public:
     void OnCompilation(bool compiling) override
     {
         m_system.Timing().CpuCompilation(m_parent.m_coreIndex, compiling);
+    }
+    void OnBlockCompiled(uint64_t start_pc, const std::string & block_log) override
+    {
+        RecompilerLog::Write(m_parent.m_coreIndex, m_process.IsApplication(), start_pc, block_log);
     }
     std::optional<u32> MemoryReadCode(uint64_t vaddr) override
     {

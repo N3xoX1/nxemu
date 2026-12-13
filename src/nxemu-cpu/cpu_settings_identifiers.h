@@ -7,6 +7,7 @@ namespace NXCpuSetting
     constexpr const char * GameCpuBackend = "nxcpu:GameCpuBackend";
     constexpr const char * GameCpuAccuracy = "nxcpu:GameCpuAccuracy";
     constexpr const char * CpuDebugMode = "nxcpu:CpuDebugMode";
+    constexpr const char * RecordRecompilerAsm = "nxcpu:RecordRecompilerAsm";
     constexpr const char * CpuoptPageTables = "nxcpu:CpuoptPageTables";
     constexpr const char * CpuoptBlockLinking = "nxcpu:CpuoptBlockLinking";
     constexpr const char * CpuoptReturnStackBuffer = "nxcpu:CpuoptReturnStackBuffer";

@@ -16,6 +16,9 @@
 #include <mcl/bit_cast.hpp>
 #include <mcl/scope_exit.hpp>
 
+#include "cpu_settings.h"
+#include "recompiler_log.h"
+#include "dynarmic/backend/x64/a64_block_log.h"
 #include "dynarmic/backend/x64/a64_emit_x64.h"
 #include "dynarmic/backend/x64/a64_jitstate.h"
 #include "dynarmic/backend/x64/block_of_code.h"
@@ -483,7 +486,15 @@ private:
         A64::TranslationOptions options{conf.define_unpredictable_behaviour, conf.wall_clock_cntpct};
         // Test variant bit 64 turns side exits off (the translation before them)
         options.side_exits = conf.HasOptimization(OptimizationFlag::BlockLinking) && (conf.test_variant & 64) == 0;
+        const bool log_block = cpuSettings.record_recompiler_asm && RecompilerLog::CanRecord();
+        A64BlockLog block_log;
+        if (log_block) {
+            options.guest_log = &block_log.guest;
+        }
         A64::Translate(ir_block, descriptor, get_code, options);
+        if (log_block) {
+            block_log.ir_after_translation = ir_block.size();
+        }
         Optimization::PolyfillPass(ir_block, shared->polyfill_options);
         Optimization::A64CallbackConfigPass(ir_block, conf);
         Optimization::NamingPass(ir_block);
@@ -501,7 +512,10 @@ private:
         if (!conf.HasOptimization(OptimizationFlag::DisableVerification)) {
             Optimization::VerificationPass(ir_block);
         }
-        const CodePtr entrypoint = emitter.Emit(ir_block).entrypoint;
+        const CodePtr entrypoint = emitter.Emit(ir_block, log_block ? &block_log : nullptr).entrypoint;
+        if (log_block) {
+            conf.callbacks->OnBlockCompiled(descriptor.PC(), FormatA64BlockLog(ir_block, block_log));
+        }
         emitter.InsertFastDispatch(fast_dispatch_table.get(), current_location.Value(), entrypoint);
         return entrypoint;
     }

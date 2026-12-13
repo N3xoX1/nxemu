@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include "dynarmic/interface/optimization_flags.h"
 
@@ -89,6 +90,9 @@ struct UserCallbacks {
     virtual std::optional<std::uint32_t> MemoryReadCode(VAddr vaddr) { return MemoryRead32(vaddr); }
     // Cold compilation must not advance the executing CPU timeline.
     virtual void OnCompilation(bool) {}
+
+    // Only the x64 backend calls this, and only while cpuSettings.record_recompiler_asm is on.
+    virtual void OnBlockCompiled(VAddr /*start_pc*/, const std::string& /*block_log*/) {}
 
     // Reads through these callbacks may not be aligned.
     virtual std::uint8_t MemoryRead8(VAddr vaddr) = 0;
