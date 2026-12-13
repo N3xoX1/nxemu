@@ -30,7 +30,6 @@ InputConsole::~InputConsole() = default;
 
 void InputConsole::ReloadFromSettings()
 {
-    // Using first motion device from player 1. No need to assign any unique config at the moment
     const InputPlayer & player = inputSettings.players[0];
     m_motionParams[0] = Common::ParamPackage(player.motions[0]);
 
@@ -41,7 +40,7 @@ void InputConsole::SetTouchParams()
 {
     std::size_t index = 0;
 
-    // We can't use mouse as touch if native mouse is enabled
+    // A native mouse can't double as touch
     if (!inputSettings.mouse_enabled)
     {
         m_touchParams[index++] = Common::ParamPackage{"engine:mouse,axis_x:0,axis_y:1,button:0,port:2"};
@@ -77,7 +76,6 @@ void InputConsole::ReloadInput()
         });
     }
 
-    // Restore motion state
     {
         std::scoped_lock lock{m_mutex};
         m_motionEmulated.ResetRotations();
@@ -85,7 +83,6 @@ void InputConsole::ReloadInput()
         UpdateConsoleMotion(m_state.motion, m_motionEmulated, m_motionSensitivity);
     }
 
-    // Unique index for identifying touch device source
     std::size_t index = 0;
     for (std::unique_ptr<InputDevice> & touch_device : m_touchDevices)
     {
@@ -140,7 +137,7 @@ void InputConsole::SetMotion(const CallbackStatus & callback)
     motion.quaternion[2] = quaternion.xyz.z;
     motion.quaternion[3] = quaternion.w;
     motion.gyro_bias = m_motionEmulated.GetGyroBias();
-    // Find what is this value
+    // TODO: Find out what verticalization_error is
     motion.verticalization_error = 0.0f;
 }
 
@@ -162,7 +159,6 @@ void InputConsole::SetTouch(const CallbackStatus & callback, std::size_t index)
         is_new_input = true;
     }
 
-    // No free entries or invalid state. Ignore input
     if (!touch_index.has_value())
     {
         return;
@@ -184,7 +180,6 @@ void InputConsole::SetTouch(const CallbackStatus & callback, std::size_t index)
         touch_value.pressed.value = false;
     }
 
-    // Touch outside allowed range. Ignore input
     if (touch_index.value() >= INPUT_MAX_TOUCH_FINGERS)
     {
         return;

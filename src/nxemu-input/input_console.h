@@ -28,13 +28,10 @@ public:
     YUZU_NON_COPYABLE(InputConsole);
     YUZU_NON_MOVEABLE(InputConsole);
 
-    /// Removes all callbacks created from input devices
     void UnloadInput();
 
-    /// Overrides current mapped devices with the stored configuration and reloads all input devices
     void ReloadFromSettings();
 
-    /// Returns the latest motion and touch state of the console
     void GetState(InputConsoleState & state) const;
 
 private:
@@ -60,11 +57,9 @@ private:
 
     mutable std::mutex m_mutex;
 
-    // Data from the host input devices
     MotionStatus m_motionRawStatus{};
     MotionInput m_motionEmulated{};
     std::array<TouchStatus, MAX_TOUCH_DEVICES> m_touchValues{};
 
-    // Data for the operating system
     InputConsoleState m_state{};
 };

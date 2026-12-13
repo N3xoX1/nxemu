@@ -8,7 +8,6 @@
 
 MotionInput::MotionInput()
 {
-    // Initialize PID constants with default values
     SetPID(0.3f, 0.005f, 0.0f);
     SetGyroThreshold(GYRO_THRESHOLD_STANDARD);
     ResetQuaternion();
@@ -41,7 +40,7 @@ void MotionInput::SetGyroscope(const vec3f_t & gyroscope)
     m_gyro.y = std::clamp(m_gyro.y, -GYRO_MAX_VALUE, GYRO_MAX_VALUE);
     m_gyro.z = std::clamp(m_gyro.z, -GYRO_MAX_VALUE, GYRO_MAX_VALUE);
 
-    // Auto adjust gyro_bias to minimize drift
+    // At rest, any gyro reading is drift
     if (!IsMoving(AT_REST_THRESHOLD_RELAXED))
     {
         m_gyroBias.x = (m_gyroBias.x * 0.9999f) + (gyroscope.x * 0.0001f);
@@ -49,7 +48,6 @@ void MotionInput::SetGyroscope(const vec3f_t & gyroscope)
         m_gyroBias.z = (m_gyroBias.z * 0.9999f) + (gyroscope.z * 0.0001f);
     }
 
-    // Adjust drift when calibration mode is enabled
     if (m_calibrationMode)
     {
         m_gyroBias.x = (m_gyroBias.x * 0.99f) + (gyroscope.x * 0.01f);
@@ -161,7 +159,7 @@ void MotionInput::StopCalibration()
     }
 }
 
-// Based on Madgwick's implementation of Mayhony's AHRS algorithm.
+// Based on Madgwick's implementation of Mahony's AHRS algorithm
 // https://github.com/xioTechnologies/Open-Source-AHRS-With-x-IMU/blob/master/x-IMU%20IMU%20and%20AHRS%20Algorithms/x-IMU%20IMU%20and%20AHRS%20Algorithms/AHRS/MahonyAHRS.cs
 void MotionInput::UpdateOrientation(u64 elapsed_time)
 {
@@ -169,14 +167,12 @@ void MotionInput::UpdateOrientation(u64 elapsed_time)
     {
         ResetOrientation();
     }
-    // Short name local variable for readability
     f32 q1 = m_quat.w;
     f32 q2 = m_quat.xyz[0];
     f32 q3 = m_quat.xyz[1];
     f32 q4 = m_quat.xyz[2];
     const f32 sample_period = static_cast<f32>(elapsed_time) / 1000000.0f;
 
-    // Ignore invalid elapsed time
     if (sample_period > 0.1f)
     {
         return;
@@ -192,7 +188,6 @@ void MotionInput::UpdateOrientation(u64 elapsed_time)
     rad_gyro.y = -swap;
     rad_gyro.z = -rad_gyro.z;
 
-    // Clear gyro values if there is no gyro present
     if (m_onlyAccelerometer)
     {
         rad_gyro.x = 0;
@@ -200,7 +195,7 @@ void MotionInput::UpdateOrientation(u64 elapsed_time)
         rad_gyro.z = 0;
     }
 
-    // Ignore drift correction if acceleration is not reliable
+    // Away from 1 G the controller is accelerating, so the reading isn't gravity alone
     const float accel_length = Common::Vec3f(m_accel.x, m_accel.y, m_accel.z).Length();
     if (accel_length >= 0.75f && accel_length <= 1.25f)
     {
@@ -381,7 +376,6 @@ void MotionInput::SetOrientationFromAccelerometer()
 
     while (!IsCalibrated(0.01f) && ++iterations < 100)
     {
-        // Short name local variable for readability
         f32 q1 = m_quat.w;
         f32 q2 = m_quat.xyz[0];
         f32 q3 = m_quat.xyz[1];

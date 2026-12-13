@@ -43,7 +43,7 @@ public:
     bool IsPolling() const;
 
 private:
-    // Number of times the function will be delayed until it outputs valid data
+    // Calls to wait before the tag data is valid
     static constexpr std::size_t JOYCON_AMIIBO_UPDATE_DELAY = 15;
 
     struct TagFoundData

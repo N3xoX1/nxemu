@@ -72,7 +72,7 @@ InputDriverResult Joycon_GenericProtocol::SetImuConfig(Joycon_GyroSensitivity gs
 
 InputDriverResult Joycon_GenericProtocol::GetBattery(u32 & battery_level)
 {
-    // This function is meant to request the high resolution battery status
+    // TODO: Request the high resolution battery status
     battery_level = 0;
     return InputDriverResult::NotSupported;
 }

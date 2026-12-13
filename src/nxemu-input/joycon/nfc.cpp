@@ -156,7 +156,7 @@ InputDriverResult Joycon_NfcProtocol::GetTagInfo(Joycon_TagInfo & tag_info)
 
         memcpy(tag_info.uuid.data(), tag_data.uuid.data(), tag_data.uuid_size);
 
-        // Investigate why mifare type is not correct
+        // TODO: Find out why Mifare tags report type 144
         if (tag_info.tag_type == 144)
         {
             tag_info.tag_type = 1U << 6;
@@ -410,7 +410,6 @@ InputDriverResult Joycon_NfcProtocol::GetAmiiboData(std::vector<u8> & ntag_data)
         return result;
     }
 
-    // Read Tag data
     while (tries++ < JOYCON_NFC_TRANSFER_MAX_TRIES)
     {
         result = SendNextPackageRequest(output, package_index);
@@ -475,7 +474,6 @@ InputDriverResult Joycon_NfcProtocol::WriteAmiiboData(const Joycon_TagUUID & tag
         return result;
     }
 
-    // Read Tag data but ignore the actual sent data
     while (tries++ < JOYCON_NFC_TRANSFER_MAX_TRIES)
     {
         result = SendNextPackageRequest(output, package_index);
@@ -506,7 +504,6 @@ InputDriverResult Joycon_NfcProtocol::WriteAmiiboData(const Joycon_TagUUID & tag
         }
     }
 
-    // Send Data. Nfc buffer size is 31, Send the data in smaller packages
     while (current_position < buffer.size() && tries++ < JOYCON_NFC_TRANSFER_MAX_TRIES)
     {
         const std::size_t next_position = std::min(current_position + sizeof(Joycon_NFCRequestState::raw_data), buffer.size());
@@ -524,7 +521,6 @@ InputDriverResult Joycon_NfcProtocol::WriteAmiiboData(const Joycon_TagUUID & tag
             return InputDriverResult::ErrorReadingData;
         }
 
-        // Increase position when data is confirmed by the joycon
         if (output.mcu_report == Joycon_MCUReport::NFCState &&
             (output.mcu_data[1] << 8) + output.mcu_data[0] == 0x0500 &&
             output.mcu_data[3] == block_id)
@@ -552,7 +548,6 @@ InputDriverResult Joycon_NfcProtocol::GetMifareData(const Joycon_MifareUUID & ta
 
     LOG_INFO(Input, "Reading Mifare data");
 
-    // Send data request. Nfc buffer size is 31, Send the data in smaller packages
     while (current_position < buffer.size() && tries++ < JOYCON_NFC_TRANSFER_MAX_TRIES)
     {
         const std::size_t next_position = std::min(current_position + sizeof(Joycon_NFCRequestState::raw_data), buffer.size());
@@ -568,7 +563,6 @@ InputDriverResult Joycon_NfcProtocol::GetMifareData(const Joycon_MifareUUID & ta
             return InputDriverResult::ErrorReadingData;
         }
 
-        // Increase position when data is confirmed by the joycon
         if (output.mcu_report == Joycon_MCUReport::NFCState &&
             (output.mcu_data[1] << 8) + output.mcu_data[0] == 0x0500 &&
             output.mcu_data[3] == block_id)
@@ -583,7 +577,6 @@ InputDriverResult Joycon_NfcProtocol::GetMifareData(const Joycon_MifareUUID & ta
         return result;
     }
 
-    // Wait for reply and save the output data
     while (tries++ < JOYCON_NFC_TRANSFER_MAX_TRIES)
     {
         result = SendNextPackageRequest(output, package_index);
@@ -638,7 +631,6 @@ InputDriverResult Joycon_NfcProtocol::WriteMifareData(const Joycon_MifareUUID & 
 
     LOG_INFO(Input, "Writing Mifare data");
 
-    // Send data request. Nfc buffer size is 31, Send the data in smaller packages
     while (current_position < buffer.size() && tries++ < JOYCON_NFC_TRANSFER_MAX_TRIES)
     {
         const std::size_t next_position = std::min(current_position + sizeof(Joycon_NFCRequestState::raw_data), buffer.size());
@@ -654,7 +646,6 @@ InputDriverResult Joycon_NfcProtocol::WriteMifareData(const Joycon_MifareUUID & 
             return InputDriverResult::ErrorReadingData;
         }
 
-        // Increase position when data is confirmed by the joycon
         if (output.mcu_report == Joycon_MCUReport::NFCState &&
             (output.mcu_data[1] << 8) + output.mcu_data[0] == 0x0500 &&
             output.mcu_data[3] == block_id)
@@ -669,7 +660,6 @@ InputDriverResult Joycon_NfcProtocol::WriteMifareData(const Joycon_MifareUUID & 
         return result;
     }
 
-    // Wait for reply and ignore the output data
     while (tries++ < JOYCON_NFC_TRANSFER_MAX_TRIES)
     {
         result = SendNextPackageRequest(output, package_index);

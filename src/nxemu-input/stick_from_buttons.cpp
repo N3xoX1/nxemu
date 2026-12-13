@@ -10,12 +10,10 @@
 class Stick final : public InputDevice
 {
 public:
-    // Some games such as EARTH DEFENSE FORCE: WORLD BROTHERS
-    // do not play nicely with the theoretical maximum range.
-    // Using a value one lower from the maximum emulates real stick behavior.
+    // A real stick stops one short of the maximum, and EARTH DEFENSE FORCE: WORLD BROTHERS breaks without that
     static constexpr float BUTTON_STICK_MAX_RANGE = 32766.0f / 32767.0f;
     static constexpr float TAU = Common::PI * 2.0f;
-    // Use wider angle to ease the transition.
+    // Wider than the gap between directions, to ease the transition
     static constexpr float BUTTON_STICK_APERTURE = TAU * 0.15f;
 
     using Button = std::unique_ptr<InputDevice>;
@@ -118,49 +116,41 @@ public:
 
     void SetGoalAngle(bool r, bool l, bool u, bool d)
     {
-        // Move to the right
         if (r && !u && !d)
         {
             m_goalAngle = 0.0f;
         }
 
-        // Move to the upper right
         if (r && u && !d)
         {
             m_goalAngle = Common::PI * 0.25f;
         }
 
-        // Move up
         if (u && !l && !r)
         {
             m_goalAngle = Common::PI * 0.5f;
         }
 
-        // Move to the upper left
         if (l && u && !d)
         {
             m_goalAngle = Common::PI * 0.75f;
         }
 
-        // Move to the left
         if (l && !u && !d)
         {
             m_goalAngle = Common::PI;
         }
 
-        // Move to the bottom left
         if (l && !u && d)
         {
             m_goalAngle = Common::PI * 1.25f;
         }
 
-        // Move down
         if (d && !l && !r)
         {
             m_goalAngle = Common::PI * 1.5f;
         }
 
-        // Move to the bottom right
         if (r && !u && d)
         {
             m_goalAngle = Common::PI * 1.75f;
@@ -204,7 +194,6 @@ public:
         bool u = m_upStatus;
         bool d = m_downStatus;
 
-        // Eliminate contradictory movements
         if (r && l)
         {
             r = false;
@@ -216,7 +205,6 @@ public:
             d = false;
         }
 
-        // Move if a key is pressed
         if (r || l || u || d)
         {
             m_amplitude = m_modifierStatus.value ? m_modifierScale : BUTTON_STICK_MAX_RANGE;
@@ -231,7 +219,7 @@ public:
 
         if (time_difference < 10)
         {
-            // Disable analog mode if inputs are too fast
+            // Too fast to animate, so jump straight to the goal angle
             SetGoalAngle(r, l, u, d);
             m_angle = m_goalAngle;
         }

@@ -13,7 +13,6 @@
 #include "yuzu_common/uuid.h"
 #include <nxemu-module-spec/input.h>
 
-// Pad Identifier of data source
 struct PadIdentifier
 {
     Common::UUID guid{};
@@ -23,7 +22,6 @@ struct PadIdentifier
     friend constexpr bool operator==(const PadIdentifier &, const PadIdentifier &) = default;
 };
 
-// Basic motion data containing data from the sensors and a timestamp in microseconds
 struct BasicMotion
 {
     float gyro_x{};
@@ -32,10 +30,10 @@ struct BasicMotion
     float accel_x{};
     float accel_y{};
     float accel_z{};
+    // Microseconds since the last sample
     u64 delta_timestamp{};
 };
 
-// Types of input that are stored in the engine
 enum class EngineInputType
 {
     None,
@@ -57,7 +55,6 @@ struct VibrationRequest
 
 namespace std
 {
-// Hash used to create lists from PadIdentifier data
 template <>
 struct hash<PadIdentifier>
 {
@@ -76,7 +73,6 @@ using AnalogMapping = std::unordered_map<NativeAnalogValues, Common::ParamPackag
 using ButtonMapping = std::unordered_map<NativeButtonValues, Common::ParamPackage>;
 using MotionMapping = std::unordered_map<NativeMotionValues, Common::ParamPackage>;
 
-// Data from the engine and device needed for creating a ParamPackage
 struct MappingData
 {
     std::string engine{};
@@ -89,19 +85,16 @@ struct MappingData
     BasicMotion motion_value{};
 };
 
-// Triggered if data changed on the controller
 struct UpdateCallback
 {
     std::function<void()> on_change;
 };
 
-// Triggered if data changed on the controller and the engine is on configuring mode
 struct MappingCallback
 {
     std::function<void(const MappingData &)> on_data;
 };
 
-// Input Identifier of data source
 struct InputIdentifier
 {
     PadIdentifier identifier;
@@ -120,79 +113,65 @@ public:
 
     virtual ~InputEngine() = default;
 
-    // Enable configuring mode for mapping
     void BeginConfiguration();
 
-    // Disable configuring mode for mapping
     void EndConfiguration();
 
-    // Sets a led pattern for a controller
     virtual InputDriverResult SetLeds([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const LedStatus & led_status)
     {
         return InputDriverResult::NotSupported;
     }
 
-    // Sets rumble to a controller
     virtual InputDriverResult SetVibration([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const VibrationStatus & vibration)
     {
         return InputDriverResult::NotSupported;
     }
 
-    // Returns true if device supports vibrations
     virtual bool IsVibrationEnabled([[maybe_unused]] const PadIdentifier & identifier)
     {
         return false;
     }
 
-    // Sets polling mode to a controller
     virtual InputDriverResult SetPollingMode([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const InputPollingMode polling_mode)
     {
         return InputDriverResult::NotSupported;
     }
 
-    // Sets camera format to a controller
     virtual InputDriverResult SetCameraFormat([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] InputCameraFormat camera_format)
     {
         return InputDriverResult::NotSupported;
     }
 
-    // Returns success if nfc is supported
     virtual InputNfcState SupportsNfc([[maybe_unused]] const PadIdentifier & identifier) const
     {
         return InputNfcState::NotSupported;
     }
 
-    // Start scanning for nfc tags
     virtual InputNfcState StartNfcPolling([[maybe_unused]] const PadIdentifier & identifier_)
     {
         return InputNfcState::NotSupported;
     }
 
-    // Start scanning for nfc tags
     virtual InputNfcState StopNfcPolling([[maybe_unused]] const PadIdentifier & identifier_)
     {
         return InputNfcState::NotSupported;
     }
 
-    // Reads data from amiibo tag
     virtual InputNfcState ReadAmiiboData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] std::vector<u8> & out_data)
     {
         return InputNfcState::NotSupported;
     }
 
-    // Writes data to an nfc tag
     virtual InputNfcState WriteNfcData([[maybe_unused]] const PadIdentifier & identifier, [[maybe_unused]] const std::vector<u8> & data)
     {
         return InputNfcState::NotSupported;
     }
 
-    // Reads data from mifare tag
     virtual InputNfcState ReadMifareData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] const InputMifareRequest & request, [[maybe_unused]] InputMifareRequest & out_data)
     {
         return InputNfcState::NotSupported;
     }
 
-    // Write data to mifare tag
     virtual InputNfcState WriteMifareData([[maybe_unused]] const PadIdentifier & identifier_, [[maybe_unused]] const InputMifareRequest & request)
     {
         return InputNfcState::NotSupported;

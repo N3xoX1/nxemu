@@ -22,7 +22,6 @@ void TouchScreenDriver::TouchMoved(float x, float y, std::size_t finger_id)
     const std::optional<std::size_t> index = GetIndexFromFingerId(finger_id);
     if (!index)
     {
-        // Touch doesn't exist handle it as a new one
         TouchPressed(x, y, finger_id);
         return;
     }
@@ -37,14 +36,12 @@ void TouchScreenDriver::TouchPressed(float x, float y, std::size_t finger_id)
 {
     if (GetIndexFromFingerId(finger_id))
     {
-        // Touch already exist. Just update the data
         TouchMoved(x, y, finger_id);
         return;
     }
     const std::optional<std::size_t> index = GetNextFreeIndex();
     if (!index)
     {
-        // No free entries. Ignore input
         return;
     }
     const std::size_t i = index.value();

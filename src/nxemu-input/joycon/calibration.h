@@ -12,58 +12,32 @@
 
 #include "joycon/common_protocol.h"
 
-/// Driver functions related to retrieving calibration data from the device
 class Joycon_CalibrationProtocol final : private JoyconCommonProtocol
 {
 public:
     explicit Joycon_CalibrationProtocol(std::shared_ptr<JoyconHandle> handle);
 
-    /**
-     * Sends a request to obtain the left stick calibration from memory
-     * @param is_factory_calibration if true factory values will be returned
-     * @returns Joycon_StickCalibration of the left joystick
-     */
     InputDriverResult GetLeftStickCalibration(Joycon_StickCalibration & calibration);
 
-    /**
-     * Sends a request to obtain the right stick calibration from memory
-     * @param is_factory_calibration if true factory values will be returned
-     * @returns Joycon_StickCalibration of the right joystick
-     */
     InputDriverResult GetRightStickCalibration(Joycon_StickCalibration & calibration);
 
-    /**
-     * Sends a request to obtain the motion calibration from memory
-     * @returns ImuCalibration of the motion sensor
-     */
     InputDriverResult GetImuCalibration(Joycon_MotionCalibration & calibration);
 
-    /**
-     * Calculates on run time the proper calibration of the ring controller
-     * @returns Joycon_RingCalibration of the ring sensor
-     */
     InputDriverResult GetRingCalibration(Joycon_RingCalibration & calibration, s16 current_value);
 
 private:
-    /// Returns true if the specified address corresponds to the magic value of user calibration
     InputDriverResult HasUserCalibration(Joycon_SpiAddress address, bool & has_user_calibration);
 
-    /// Converts a raw calibration block to an u16 value containing the x axis value
     u16 GetXAxisCalibrationValue(std::span<u8> block) const;
 
-    /// Converts a raw calibration block to an u16 value containing the y axis value
     u16 GetYAxisCalibrationValue(std::span<u8> block) const;
 
-    /// Ensures that all joystick calibration values are set
     void ValidateCalibration(Joycon_StickCalibration & calibration);
 
-    /// Ensures that all motion calibration values are set
     void ValidateCalibration(Joycon_MotionCalibration & calibration);
 
-    /// Returns the default value if the value is either zero or 0xFFF
     u16 ValidateValue(u16 value, u16 default_value) const;
 
-    /// Returns the default value if the value is either zero or 0xFFF
     s16 ValidateValue(s16 value, s16 default_value) const;
 
     s16 m_ringDataMax = 0;

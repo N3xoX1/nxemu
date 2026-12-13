@@ -15,7 +15,7 @@
 Joycons::Joycons(const std::string & input_engine_) :
     InputEngine(input_engine_)
 {
-    // Avoid conflicting with SDL driver
+    // Otherwise these controllers are left to the SDL driver
     if (!inputSettings.enable_joycon_driver && !inputSettings.enable_procon_driver)
     {
         return;
@@ -149,7 +149,6 @@ bool Joycons::IsDeviceNew(SDL_hid_device_info * device_info) const
         return true;
     };
 
-    // Check if device already exist
     switch (type)
     {
     case Joycon_ControllerType::Left:
@@ -551,8 +550,7 @@ void Joycons::OnMotionUpdate(std::size_t port, Joycon_ControllerType type, int i
 
 void Joycons::OnRingConUpdate(f32 ring_data)
 {
-    // To simplify ring detection it will always be mapped to an empty identifier for all
-    // controllers
+    // The Ring-Con maps to one empty identifier on every controller, to simplify detecting it
     static constexpr PadIdentifier JOYCON_RING_CON_IDENTIFIER = {
         .guid = Common::UUID{},
         .port = 0,
@@ -690,7 +688,6 @@ std::vector<Common::ParamPackage> Joycons::GetInputDevices() const
         add_entry(controller);
     }
 
-    // List dual joycon pairs
     for (std::size_t i = 0; i < JOYCON_MAX_SUPPORTED_CONTROLLERS; i++)
     {
         if (!m_leftJoycons[i] || !m_rightJoycons[i])
@@ -760,7 +757,6 @@ ButtonMapping Joycons::GetButtonMappingForDevice(const IParamPackage & params)
         mapping.insert_or_assign(switch_button, std::move(button_params));
     }
 
-    // Map SL and SR buttons for left joycons
     if (params.GetInt("pad", 0) == static_cast<int>(Joycon_ControllerType::Left))
     {
         const std::size_t port = static_cast<std::size_t>(params.GetInt("port", 0));
@@ -774,7 +770,6 @@ ButtonMapping Joycons::GetButtonMappingForDevice(const IParamPackage & params)
         mapping.insert_or_assign(NativeButtonValues::SRLeft, std::move(sr_button_params));
     }
 
-    // Map SL and SR buttons for right joycons
     if (params.GetInt("pad", 0) == static_cast<int>(Joycon_ControllerType::Right))
     {
         const std::size_t port = static_cast<std::size_t>(params.GetInt("port", 0));

@@ -110,7 +110,6 @@ InputDriverResult Joycon_IrsProtocol::SetIrsConfig(Joycon_IrsMode mode, Joycon_I
         break;
     }
 
-    // Restart feature
     if (m_isEnabled)
     {
         DisableIrs();
@@ -228,7 +227,6 @@ InputDriverResult Joycon_IrsProtocol::WriteRegistersStep1()
     {
         result = SendSubCommand(Joycon_SubCommand::SET_MCU_CONFIG, request_data, output);
 
-        // First time we need to set the report mode
         if (result == InputDriverResult::Success && tries == 0)
         {
             result = SendMCUCommand(Joycon_SubCommand::SET_REPORT_MODE, mcu_request);

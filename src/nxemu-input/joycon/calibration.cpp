@@ -25,13 +25,11 @@ InputDriverResult Joycon_CalibrationProtocol::GetLeftStickCalibration(Joycon_Sti
         result = HasUserCalibration(Joycon_SpiAddress::USER_LEFT_MAGIC, has_user_calibration);
     }
 
-    // Read User defined calibration
     if (result == InputDriverResult::Success && has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::USER_LEFT_DATA, spi_calibration);
     }
 
-    // Read Factory calibration
     if (result == InputDriverResult::Success && !has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::FACT_LEFT_DATA, spi_calibration);
@@ -47,7 +45,6 @@ InputDriverResult Joycon_CalibrationProtocol::GetLeftStickCalibration(Joycon_Sti
         calibration.y.max = GetYAxisCalibrationValue(spi_calibration.max);
     }
 
-    // Set a valid default calibration if data is missing
     ValidateCalibration(calibration);
 
     return result;
@@ -66,13 +63,11 @@ InputDriverResult Joycon_CalibrationProtocol::GetRightStickCalibration(Joycon_St
         result = HasUserCalibration(Joycon_SpiAddress::USER_RIGHT_MAGIC, has_user_calibration);
     }
 
-    // Read User defined calibration
     if (result == InputDriverResult::Success && has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::USER_RIGHT_DATA, spi_calibration);
     }
 
-    // Read Factory calibration
     if (result == InputDriverResult::Success && !has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::FACT_RIGHT_DATA, spi_calibration);
@@ -88,7 +83,6 @@ InputDriverResult Joycon_CalibrationProtocol::GetRightStickCalibration(Joycon_St
         calibration.y.max = GetYAxisCalibrationValue(spi_calibration.max);
     }
 
-    // Set a valid default calibration if data is missing
     ValidateCalibration(calibration);
 
     return result;
@@ -107,13 +101,11 @@ InputDriverResult Joycon_CalibrationProtocol::GetImuCalibration(Joycon_MotionCal
         result = HasUserCalibration(Joycon_SpiAddress::USER_IMU_MAGIC, has_user_calibration);
     }
 
-    // Read User defined calibration
     if (result == InputDriverResult::Success && has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::USER_IMU_DATA, spi_calibration);
     }
 
-    // Read Factory calibration
     if (result == InputDriverResult::Success && !has_user_calibration)
     {
         result = ReadSPI(Joycon_SpiAddress::FACT_IMU_DATA, spi_calibration);
@@ -147,7 +139,7 @@ InputDriverResult Joycon_CalibrationProtocol::GetRingCalibration(Joycon_RingCali
 {
     constexpr s16 JOYCON_DEFAULT_RING_RANGE{800};
 
-    // TODO: Get default calibration form ring itself
+    // TODO: Get default calibration from ring itself
     if (m_ringDataMax == 0 && m_ringDataMin == 0)
     {
         m_ringDataMax = current_value + JOYCON_DEFAULT_RING_RANGE;

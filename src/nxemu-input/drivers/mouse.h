@@ -21,71 +21,25 @@ enum class HostMouseButton
     Undefined,
 };
 
-/**
- * A button device factory representing a keyboard. It receives keyboard events and forward them
- * to all button devices it created.
- */
 class MouseDriver final : public InputEngine
 {
 public:
     explicit MouseDriver(std::string input_engine_);
 
-    /**
-     * Signals that mouse has moved.
-     * @param x the x-coordinate of the cursor
-     * @param y the y-coordinate of the cursor
-     * @param center_x the x-coordinate of the middle of the screen
-     * @param center_y the y-coordinate of the middle of the screen
-     */
     void Move(int x, int y, int center_x, int center_y);
 
-    /**
-     * Signals that real mouse has moved.
-     * @param x the absolute position on the touchscreen of the cursor
-     * @param y the absolute position on the touchscreen of the cursor
-     */
     void MouseMove(f32 touch_x, f32 touch_y);
 
-    /**
-     * Signals that touch finger has moved.
-     * @param x the absolute position on the touchscreen of the cursor
-     * @param y the absolute position on the touchscreen of the cursor
-     */
     void TouchMove(f32 touch_x, f32 touch_y);
 
-    /**
-     * Sets the status of a button to pressed
-     * @param x the x-coordinate of the cursor
-     * @param y the y-coordinate of the cursor
-     * @param button the id of the button to press
-     */
     void PressButton(int x, int y, HostMouseButton button);
 
-    /**
-     * Sets the status of a mouse button to pressed
-     * @param button the id of the button to press
-     */
     void PressMouseButton(HostMouseButton button);
 
-    /**
-     * Sets the status of touch finger to pressed
-     * @param x the absolute position on the touchscreen of the cursor
-     * @param y the absolute position on the touchscreen of the cursor
-     * @param button the id of the button to press
-     */
     void PressTouchButton(f32 touch_x, f32 touch_y, HostMouseButton button);
 
-    /**
-     * Sets the status of all buttons bound with the key to released
-     * @param key_code the code of the key to release
-     */
     void ReleaseButton(HostMouseButton button);
 
-    /**
-     * Sets the status of the mouse wheel
-     * @param x delta movement in the x direction
-     * @param y delta movement in the y direction
-     */
     void MouseWheelChange(int x, int y);
 
     void ReleaseAllButtons();
