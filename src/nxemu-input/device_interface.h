@@ -55,14 +55,6 @@ struct ButtonStatus
 {
     Common::UUID uuid{};
     bool value{};
-    // Invert value of the button
-    bool inverted{};
-    // Press once to activate, press again to release
-    bool toggle{};
-    // Spams the button when active
-    bool turbo{};
-    // Internal lock for the toggle status
-    bool locked{};
 };
 
 // Internal battery data

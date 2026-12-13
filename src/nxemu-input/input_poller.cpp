@@ -16,12 +16,9 @@ public:
 class InputFromButton final : public InputDevice
 {
 public:
-    explicit InputFromButton(PadIdentifier identifier_, int button_, bool turbo_, bool toggle_, bool inverted_, InputEngine * input_engine_) :
+    explicit InputFromButton(PadIdentifier identifier_, int button_, InputEngine * input_engine_) :
         m_identifier(identifier_),
         m_button(button_),
-        m_turbo(turbo_),
-        m_toggle(toggle_),
-        m_inverted(inverted_),
         m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
@@ -44,9 +41,6 @@ public:
     {
         return {
             .value = m_inputEngine->GetButton(m_identifier, m_button),
-            .inverted = m_inverted,
-            .toggle = m_toggle,
-            .turbo = m_turbo,
         };
     }
 
@@ -78,9 +72,6 @@ public:
 private:
     const PadIdentifier m_identifier;
     const int m_button;
-    const bool m_turbo;
-    const bool m_toggle;
-    const bool m_inverted;
     int m_callbackKey;
     bool m_lastButtonValue;
     InputEngine * m_inputEngine;
@@ -89,13 +80,10 @@ private:
 class InputFromHatButton final : public InputDevice
 {
 public:
-    explicit InputFromHatButton(PadIdentifier identifier_, int button_, u8 direction_, bool turbo_, bool toggle_, bool inverted_, InputEngine * input_engine_) :
+    explicit InputFromHatButton(PadIdentifier identifier_, int button_, u8 direction_, InputEngine * input_engine_) :
         m_identifier(identifier_),
         m_button(button_),
         m_direction(direction_),
-        m_turbo(turbo_),
-        m_toggle(toggle_),
-        m_inverted(inverted_),
         m_inputEngine(input_engine_)
     {
         UpdateCallback engine_callback{[this]() { OnChange(); }};
@@ -118,9 +106,6 @@ public:
     {
         return {
             .value = m_inputEngine->GetHatButton(m_identifier, m_button, m_direction),
-            .inverted = m_inverted,
-            .toggle = m_toggle,
-            .turbo = m_turbo,
         };
     }
 
@@ -153,9 +138,6 @@ private:
     const PadIdentifier m_identifier;
     const int m_button;
     const u8 m_direction;
-    const bool m_turbo;
-    const bool m_toggle;
-    const bool m_inverted;
     int m_callbackKey;
     bool m_lastButtonValue;
     InputEngine * m_inputEngine;
@@ -263,11 +245,9 @@ private:
 class InputFromTouch final : public InputDevice
 {
 public:
-    explicit InputFromTouch(PadIdentifier identifier_, int button_, bool toggle_, bool inverted_, int axis_x_, int axis_y_, AnalogProperties properties_x_, AnalogProperties properties_y_, InputEngine * input_engine_) :
+    explicit InputFromTouch(PadIdentifier identifier_, int button_, int axis_x_, int axis_y_, AnalogProperties properties_x_, AnalogProperties properties_y_, InputEngine * input_engine_) :
         m_identifier(identifier_),
         m_button(button_),
-        m_toggle(toggle_),
-        m_inverted(inverted_),
         m_axisX(axis_x_),
         m_axisY(axis_y_),
         m_propertiesX(properties_x_),
@@ -313,8 +293,6 @@ public:
         TouchStatus status{};
         status.pressed = {
             .value = m_inputEngine->GetButton(m_identifier, m_button),
-            .inverted = m_inverted,
-            .toggle = m_toggle,
         };
         status.x = {
             .raw_value = m_inputEngine->GetAxis(m_identifier, m_axisX),
@@ -348,8 +326,6 @@ public:
 private:
     const PadIdentifier m_identifier;
     const int m_button;
-    const bool m_toggle;
-    const bool m_inverted;
     const int m_axisX;
     const int m_axisY;
     const AnalogProperties m_propertiesX;
@@ -366,11 +342,9 @@ private:
 class InputFromTrigger final : public InputDevice
 {
 public:
-    explicit InputFromTrigger(PadIdentifier identifier_, int button_, bool toggle_, bool inverted_, int axis_, AnalogProperties properties_, InputEngine * input_engine_) :
+    explicit InputFromTrigger(PadIdentifier identifier_, int button_, int axis_, AnalogProperties properties_, InputEngine * input_engine_) :
         m_identifier(identifier_),
         m_button(button_),
-        m_toggle(toggle_),
-        m_inverted(inverted_),
         m_axis(axis_),
         m_properties(properties_),
         m_inputEngine(input_engine_)
@@ -408,8 +382,6 @@ public:
         };
         const ButtonStatus button_status{
             .value = m_inputEngine->GetButton(m_identifier, m_button),
-            .inverted = m_inverted,
-            .toggle = m_toggle,
         };
         return {
             .analog = analog_status,
@@ -436,8 +408,6 @@ public:
 private:
     const PadIdentifier m_identifier;
     const int m_button;
-    const bool m_toggle;
-    const bool m_inverted;
     const int m_axis;
     const AnalogProperties m_properties;
     int m_callbackKeyButton;
@@ -985,17 +955,14 @@ std::unique_ptr<InputDevice> InputFactory::CreateButtonDevice(const Common::Para
 
     const int button_id = params.Get("button", 0);
     const int keyboard_key = params.Get("code", 0);
-    const bool toggle = params.Get("toggle", false) != 0;
-    const bool inverted = params.Get("inverted", false) != 0;
-    const bool turbo = params.Get("turbo", false) != 0;
     m_inputEngine->PreSetController(identifier);
     m_inputEngine->PreSetButton(identifier, button_id);
     m_inputEngine->PreSetButton(identifier, keyboard_key);
     if (keyboard_key != 0)
     {
-        return std::make_unique<InputFromButton>(identifier, keyboard_key, turbo, toggle, inverted, m_inputEngine.get());
+        return std::make_unique<InputFromButton>(identifier, keyboard_key, m_inputEngine.get());
     }
-    return std::make_unique<InputFromButton>(identifier, button_id, turbo, toggle, inverted, m_inputEngine.get());
+    return std::make_unique<InputFromButton>(identifier, button_id, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateHatButtonDevice(const Common::ParamPackage & params)
@@ -1008,13 +975,10 @@ std::unique_ptr<InputDevice> InputFactory::CreateHatButtonDevice(const Common::P
 
     const int button_id = params.Get("hat", 0);
     const u8 direction = m_inputEngine->GetHatButtonId(params.Get("direction", ""));
-    const bool toggle = params.Get("toggle", false) != 0;
-    const bool inverted = params.Get("inverted", false) != 0;
-    const bool turbo = params.Get("turbo", false) != 0;
 
     m_inputEngine->PreSetController(identifier);
     m_inputEngine->PreSetHatButton(identifier, button_id);
-    return std::make_unique<InputFromHatButton>(identifier, button_id, direction, turbo, toggle, inverted, m_inputEngine.get());
+    return std::make_unique<InputFromHatButton>(identifier, button_id, direction, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateStickDevice(const Common::ParamPackage & params)
@@ -1066,8 +1030,6 @@ std::unique_ptr<InputDevice> InputFactory::CreateAnalogDevice(const Common::Para
         .threshold = std::clamp(params.Get("threshold", 0.5f), 0.0f, 1.0f),
         .offset = std::clamp(params.Get("offset", 0.0f), -1.0f, 1.0f),
         .inverted = params.Get("invert", "+") == "-",
-        .inverted_button = params.Get("inverted", false) != 0,
-        .toggle = params.Get("toggle", false) != 0,
     };
     m_inputEngine->PreSetController(identifier);
     m_inputEngine->PreSetAxis(identifier, axis);
@@ -1083,8 +1045,6 @@ std::unique_ptr<InputDevice> InputFactory::CreateTriggerDevice(const Common::Par
     };
 
     const int button = params.Get("button", 0);
-    const bool toggle = params.Get("toggle", false) != 0;
-    const bool inverted = params.Get("inverted", false) != 0;
 
     const int axis = params.Get("axis", 0);
     const AnalogProperties properties = {
@@ -1097,7 +1057,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateTriggerDevice(const Common::Par
     m_inputEngine->PreSetController(identifier);
     m_inputEngine->PreSetAxis(identifier, axis);
     m_inputEngine->PreSetButton(identifier, button);
-    return std::make_unique<InputFromTrigger>(identifier, button, toggle, inverted, axis, properties, m_inputEngine.get());
+    return std::make_unique<InputFromTrigger>(identifier, button, axis, properties, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateTouchDevice(const Common::ParamPackage & params)
@@ -1112,8 +1072,6 @@ std::unique_ptr<InputDevice> InputFactory::CreateTouchDevice(const Common::Param
     };
 
     const int button = params.Get("button", 0);
-    const bool toggle = params.Get("toggle", false) != 0;
-    const bool inverted = params.Get("inverted", false) != 0;
 
     const int axis_x = params.Get("axis_x", 0);
     const AnalogProperties properties_x = {
@@ -1136,7 +1094,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateTouchDevice(const Common::Param
     m_inputEngine->PreSetAxis(identifier, axis_x);
     m_inputEngine->PreSetAxis(identifier, axis_y);
     m_inputEngine->PreSetButton(identifier, button);
-    return std::make_unique<InputFromTouch>(identifier, button, toggle, inverted, axis_x, axis_y, properties_x, properties_y, m_inputEngine.get());
+    return std::make_unique<InputFromTouch>(identifier, button, axis_x, axis_y, properties_x, properties_y, m_inputEngine.get());
 }
 
 std::unique_ptr<InputDevice> InputFactory::CreateBatteryDevice(const Common::ParamPackage & params)

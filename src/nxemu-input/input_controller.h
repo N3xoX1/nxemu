@@ -150,7 +150,6 @@ private:
     void UpdateMotionState(std::size_t index);
 
     std::vector<Common::ParamPackage> MappedDevices() const;
-    SwitchHid_NpadButton GetTurboButtonMask() const;
     void TriggerOnChange(ControllerTriggerType type);
 
     const uint32_t m_playerIndex;
@@ -159,7 +158,6 @@ private:
 
     bool m_isInitialized{false};
     f32 m_motionSensitivity{MotionInput::AT_REST_THRESHOLD_STANDARD};
-    u32 m_turboButtonState{0};
     std::array<SwitchHid_VibrationValue, 2> m_lastVibrationValue{SWITCHHID_DEFAULT_VIBRATION_VALUE, SWITCHHID_DEFAULT_VIBRATION_VALUE};
     std::array<std::chrono::steady_clock::time_point, 2> m_lastVibrationTimepoint{};
 

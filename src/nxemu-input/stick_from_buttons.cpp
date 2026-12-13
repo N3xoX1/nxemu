@@ -193,35 +193,7 @@ public:
 
     void UpdateModButtonStatus(const CallbackStatus & button_callback)
     {
-        const ButtonStatus & new_status = button_callback.button_status;
-        const bool new_button_value = new_status.inverted ? !new_status.value : new_status.value;
-        m_modifierStatus.toggle = new_status.toggle;
-
-        // Update button status with current
-        if (!m_modifierStatus.toggle)
-        {
-            m_modifierStatus.locked = false;
-            if (m_modifierStatus.value != new_button_value)
-            {
-                m_modifierStatus.value = new_button_value;
-            }
-        }
-        else
-        {
-            // Toggle button and lock status
-            if (new_button_value && !m_modifierStatus.locked)
-            {
-                m_modifierStatus.locked = true;
-                m_modifierStatus.value = !m_modifierStatus.value;
-            }
-
-            // Unlock button ready for next press
-            if (!new_button_value && m_modifierStatus.locked)
-            {
-                m_modifierStatus.locked = false;
-            }
-        }
-
+        m_modifierStatus.value = button_callback.button_status.value;
         UpdateStatus();
     }
 
@@ -331,7 +303,6 @@ private:
         .threshold = 0.5f,
         .offset = 0.0f,
         .inverted = false,
-        .toggle = false,
     };
 
     Button m_up;

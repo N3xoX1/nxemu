@@ -60,8 +60,6 @@ ButtonStatus TransformToButton(const CallbackStatus & callback)
     {
     case InputType::Analog:
         status.value = TransformToTrigger(callback).pressed.value;
-        status.toggle = callback.analog_status.properties.toggle;
-        status.inverted = callback.analog_status.properties.inverted_button;
         break;
     case InputType::Trigger:
         status.value = TransformToTrigger(callback).pressed.value;
@@ -75,11 +73,6 @@ ButtonStatus TransformToButton(const CallbackStatus & callback)
     default:
         LOG_ERROR(Input, "Conversion from type {} to button not implemented", callback.type);
         break;
-    }
-
-    if (status.inverted)
-    {
-        status.value = !status.value;
     }
 
     return status;
@@ -220,11 +213,6 @@ TouchStatus TransformToTouch(const CallbackStatus & callback)
     x = std::clamp(x, 0.0f, 1.0f);
     y = std::clamp(y, 0.0f, 1.0f);
 
-    if (status.pressed.inverted)
-    {
-        status.pressed.value = !status.pressed.value;
-    }
-
     return status;
 }
 
@@ -242,7 +230,6 @@ TriggerStatus TransformToTrigger(const CallbackStatus & callback)
         break;
     case InputType::Button:
         status.analog.properties.range = 1.0f;
-        status.analog.properties.inverted = callback.button_status.inverted;
         raw_value = callback.button_status.value ? 1.0f : 0.0f;
         break;
     case InputType::Trigger:

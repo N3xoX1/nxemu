@@ -1441,18 +1441,6 @@ msgid "Extra"
 msgstr "额外按键"
 
 #: src/nxemu/ui/input/input_text.cpp
-msgid "Turbo"
-msgstr "加速"
-
-#: src/nxemu/ui/input/input_text.cpp
-msgid "Toggle"
-msgstr "切换"
-
-#: src/nxemu/ui/input/input_text.cpp
-msgid "Not"
-msgstr "否"
-
-#: src/nxemu/ui/input/input_text.cpp
 #: src/android/app/src/main/java/org/nxemu/features/input/InputBindingDisplay.kt
 msgid "Invalid"
 msgstr "无效"

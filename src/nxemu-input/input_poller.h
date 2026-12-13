@@ -68,8 +68,6 @@ private:
      * @param params contains parameters for creating the device:
      *               - "code": the code of the keyboard key to bind with the input
      *               - "button": same as "code" but for controller buttons
-     *               - "toggle": press once to enable, press again to disable
-     *               - "inverted": inverts the output of the button
      *               - "guid": text string for identifying controllers
      *               - "port": port of the connected device
      *               - "pad": slot of the connected controller
@@ -82,8 +80,6 @@ private:
      * @param params contains parameters for creating the device:
      *               - "button": the controller hat id to bind with the input
      *               - "direction": the direction id to be detected
-     *               - "toggle": press once to enable, press again to disable
-     *               - "inverted": inverts the output of the button
      *               - "guid": text string for identifying controllers
      *               - "port": port of the connected device
      *               - "pad": slot of the connected controller
@@ -131,8 +127,6 @@ private:
      * @param params contains parameters for creating the device:
      *               - "button": the controller hat id to bind with the input
      *               - "direction": the direction id to be detected
-     *               - "toggle": press once to enable, press again to disable
-     *               - "inverted": inverts the output of the button
      *               - "axis": the controller axis id to bind with the input
      *               - "deadzone": the minimum required value to be detected
      *               - "range": the maximum value required to reach 100%
@@ -151,8 +145,6 @@ private:
      * @param params contains parameters for creating the device:
      *               - "button": the controller hat id to bind with the input
      *               - "direction": the direction id to be detected
-     *               - "toggle": press once to enable, press again to disable
-     *               - "inverted": inverts the output of the button
      *               - "axis_x": the controller horizontal axis id to bind with the input
      *               - "axis_y": the controller vertical axis id to bind with the input
      *               - "deadzone": the minimum required value to be detected
