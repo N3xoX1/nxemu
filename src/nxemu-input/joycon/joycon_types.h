@@ -450,7 +450,6 @@ struct Joycon_MotionCalibration
     std::array<Joycon_MotionSensorCalibration, 3> gyro;
 };
 
-// Basic motion data containing data from the sensors and a timestamp in microseconds
 struct Joycon_MotionData
 {
     float gyro_x{};
@@ -459,10 +458,10 @@ struct Joycon_MotionData
     float accel_x{};
     float accel_y{};
     float accel_z{};
+    // Microseconds since the last sample
     u64 delta_timestamp{};
 };
 
-// Output from SPI read command containing user calibration magic
 struct Joycon_MagicSpiCalibration
 {
     Joycon_CalibrationMagic first;
@@ -470,7 +469,6 @@ struct Joycon_MagicSpiCalibration
 };
 static_assert(sizeof(Joycon_MagicSpiCalibration) == 0x2, "Joycon_MagicSpiCalibration is an invalid size");
 
-// Output from SPI read command containing left joystick calibration
 struct Joycon_LeftStickSpiCalibration
 {
     std::array<u8, 3> max;
@@ -479,7 +477,6 @@ struct Joycon_LeftStickSpiCalibration
 };
 static_assert(sizeof(Joycon_LeftStickSpiCalibration) == 0x9, "Joycon_LeftStickSpiCalibration is an invalid size");
 
-// Output from SPI read command containing right joystick calibration
 struct Joycon_RightStickSpiCalibration
 {
     std::array<u8, 3> center;
@@ -845,7 +842,7 @@ struct Joycon_SubCommandResponse
         Joycon_ExternalDeviceId external_device_id; // Reply from GET_EXTERNAL_DEVICE_INFO subcommand
         Joycon_DeviceInfo device_info;              // Reply from REQ_DEV_INFO subcommand
     };
-    u8 crc; // This is never used
+    u8 crc;
 };
 static_assert(sizeof(Joycon_SubCommandResponse) == 0x40, "Joycon_SubCommandResponse is an invalid size");
 #pragma pack(pop)

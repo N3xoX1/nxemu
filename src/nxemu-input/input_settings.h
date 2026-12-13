@@ -27,8 +27,7 @@ struct InputPlayer
     int32_t vibration_strength{};
     std::string profile_name;
 
-    // Tells platform frontends (e.g. Android) whether to use a device vibrator or the
-    // controller's rumble.
+    // Tells frontends such as Android to use the device vibrator instead of the controller's rumble
     bool use_system_vibrator{};
 };
 

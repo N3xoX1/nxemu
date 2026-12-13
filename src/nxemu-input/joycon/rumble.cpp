@@ -30,7 +30,7 @@ InputDriverResult Joycon_RumbleProtocol::SendVibration(const Joycon_VibrationVal
         return SendVibrationReport(JOYCON_DEFAULT_VIBRATION_BUFFER);
     }
 
-    // Protect joycons from damage from strong vibrations
+    // Strong vibrations can damage the Joy-Con
     const f32 clamp_amplitude = 1.0f / std::max(1.0f, vibration.high_amplitude + vibration.low_amplitude);
 
     const u16 encoded_high_frequency = EncodeHighFrequency(vibration.high_frequency);
@@ -66,9 +66,7 @@ u8 Joycon_RumbleProtocol::EncodeLowFrequency(f32 frequency) const
 
 u8 Joycon_RumbleProtocol::EncodeHighAmplitude(f32 amplitude) const
 {
-    // More information about these values can be found here:
-    // https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering/blob/master/rumble_data_table.md
-
+    // Values from https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering/blob/master/rumble_data_table.md
     static constexpr std::array<std::pair<f32, int>, 101> JOYCON_HIGH_AMPLITUDE_CODES{
         std::pair<f32, int>{0.0f, 0x0},
         {0.01f, 0x2},
@@ -186,9 +184,7 @@ u8 Joycon_RumbleProtocol::EncodeHighAmplitude(f32 amplitude) const
 
 u16 Joycon_RumbleProtocol::EncodeLowAmplitude(f32 amplitude) const
 {
-    // More information about these values can be found here:
-    // https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering/blob/master/rumble_data_table.md
-
+    // Values from https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering/blob/master/rumble_data_table.md
     static constexpr std::array<std::pair<f32, int>, 101> JOYCON_LOW_AMPLITUDE_CODES{
         std::pair<f32, int>{0.0f, 0x0040},
         {0.01f, 0x8040},

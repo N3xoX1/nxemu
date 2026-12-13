@@ -18,9 +18,8 @@
 #include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 
-// The host side of one emulated controller: the player settings, the mapped devices and the state
-// they produce. The operating system owns the live Switch side (npad style, connected state,
-// supported styles) and reads its starting values from the player settings.
+// The host side of one emulated controller: player settings, mapped devices and the state they produce.
+// The operating system owns the live Switch side and reads its starting values from the player settings.
 class InputController :
     public IInputController,
     public IInputMapping
@@ -32,7 +31,6 @@ public:
     YUZU_NON_COPYABLE(InputController);
     YUZU_NON_MOVEABLE(InputController);
 
-    /// Removes all callbacks created from input devices
     void UnloadInput();
 
     // IInputController
@@ -104,7 +102,6 @@ private:
 
     struct ControllerStatus
     {
-        // Data from the host input devices
         std::array<ButtonStatus, (size_t)NativeButtonValues::NumButtons> button_values{};
         SticksValues stick_values{};
         std::array<ControllerMotionInfo, (size_t)NativeMotionValues::NumMotions> motion_values{};
@@ -115,7 +112,6 @@ private:
         uint64_t camera_sample{};
         InputNfcStatus nfc_values{.state = InputNfcState::Unknown};
 
-        // Data for the operating system
         SwitchHid_NpadButtonState npad_button_state{};
         SwitchHid_DebugPadButton debug_pad_button_state{};
         bool home{};
@@ -184,7 +180,6 @@ private:
     EmulatedDevices m_nfcDevices;
     OutputDevices m_outputDevices;
 
-    // Virtual gamepad devices
     ButtonParams m_virtualButtonParams;
     StickParams m_virtualStickParams;
     ControllerMotionParams m_virtualMotionParams;
@@ -196,6 +191,5 @@ private:
     mutable std::mutex m_callbackMutex;
     std::vector<std::pair<ControllerEventCallback, void *>> m_callbackList;
 
-    // Stores the current status of all controller input
     ControllerStatus m_controller;
 };

@@ -160,7 +160,7 @@ Common::ParamPackage AndroidDriver::BuildParamPackageForAnalog(PadIdentifier ide
     params.Set("offset_y", 0);
     params.Set("invert_x", "+");
 
-    // Invert Y-Axis by default
+    // Android's vertical axis points the opposite way to Nintendo's
     params.Set("invert_y", "-");
     return params;
 }

@@ -39,7 +39,6 @@ public:
     explicit VirtualAmiibo(std::string input_engine_);
     ~VirtualAmiibo() override;
 
-    // Sets polling mode to a controller
     InputDriverResult SetPollingMode(const PadIdentifier & identifier_, const InputPollingMode polling_mode_) override;
 
     InputNfcState SupportsNfc(const PadIdentifier & identifier_) const override;

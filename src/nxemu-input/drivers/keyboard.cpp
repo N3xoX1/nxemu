@@ -24,10 +24,7 @@ constexpr PadIdentifier KEYBOARD_MODIFIER_IDENTIFIER = {
 KeyboardDriver::KeyboardDriver(std::string input_engine_) :
     InputEngine(std::move(input_engine_))
 {
-    // Keyboard is broken into 3 different sets:
-    // key: Unfiltered intended for controllers.
-    // keyboard_key: KeyboardKey values used for keyboard emulation.
-    // keyboard_modifier: KeyboardModifier values used for keyboard emulation.
+    // Host key codes feed controllers; Switch keyboard keys and modifiers feed keyboard emulation
     PreSetController(KEYBOARD_CODE_IDENTIFIER);
     PreSetController(KEYBOARD_KEY_IDENTIFIER);
     PreSetController(KEYBOARD_MODIFIER_IDENTIFIER);
@@ -67,7 +64,6 @@ void KeyboardDriver::SetKeyboardModifiers(int key_modifiers)
     {
         bool key_value = ((key_modifiers >> i) & 0x1) != 0;
         SetButton(KEYBOARD_MODIFIER_IDENTIFIER, i, key_value);
-        // Use the modifier to press the key button equivalent
         switch (i)
         {
         case (int)KeyboardModifier::LeftControl:
@@ -95,8 +91,7 @@ void KeyboardDriver::SetKeyboardModifiers(int key_modifiers)
             SetButton(KEYBOARD_KEY_IDENTIFIER, (int)KeyboardKey::RightMetaKey, key_value);
             break;
         default:
-            // Other modifier keys should be pressed with PressKey since they stay enabled until
-            // next press
+            // The lock modifiers stay on until pressed again, so PressKey handles them
             break;
         }
     }

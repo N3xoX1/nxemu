@@ -23,7 +23,6 @@ bool InputController::SetVibration(InputDeviceIndex device, const InputVibration
         .high_frequency = vibration_value.high_frequency,
     };
 
-    // Skip duplicated vibrations
     if (index < m_lastVibrationValue.size())
     {
         if (m_lastVibrationValue[index] == vibration)
@@ -54,7 +53,7 @@ bool InputController::SetVibration(InputDeviceIndex device, const InputVibration
 
         const steady_clock::time_point now = steady_clock::now();
 
-        // Filter out non-zero vibrations that are within 15ms of each other.
+        // Filter out non-zero vibrations that are within 15 ms of each other
         if ((vibration.low_amplitude != 0.0f || vibration.high_amplitude != 0.0f) && duration_cast<milliseconds>(now - m_lastVibrationTimepoint[index]) < milliseconds(15))
         {
             return false;
@@ -63,8 +62,7 @@ bool InputController::SetVibration(InputDeviceIndex device, const InputVibration
         m_lastVibrationTimepoint[index] = now;
     }
 
-    // Exponential amplification is too strong at low amplitudes. Switch to a linear
-    // amplification if strength is set below 0.7f
+    // Exponential amplification is too strong at low strengths, so below 0.7 it's linear
     const VibrationAmplificationType type = strength > 0.7f ? VibrationAmplificationType::Exponential : VibrationAmplificationType::Linear;
     const VibrationStatus status = {
         .low_amplitude = std::min(vibration.low_amplitude * strength, 1.0f),
@@ -74,7 +72,6 @@ bool InputController::SetVibration(InputDeviceIndex device, const InputVibration
         .type = type,
     };
 
-    // Send vibrations to Android's input overlay
     m_outputDevices[OUTPUT_DEVICE_ANDROID]->SetVibration(status);
 
     return m_outputDevices[index]->SetVibration(status) == InputDriverResult::Success;
@@ -119,7 +116,7 @@ InputDriverResult InputController::SetPollingMode(InputDeviceIndex device, Input
         const InputDriverResult virtual_nfc_result = nfc_output_device->SetPollingMode(polling_mode);
         const InputDriverResult mapped_nfc_result = right_output_device->SetPollingMode(polling_mode);
 
-        // Restore previous state
+        // A controller that refused the mode goes back to active
         if (mapped_nfc_result != InputDriverResult::Success)
         {
             right_output_device->SetPollingMode(InputPollingMode::Active);

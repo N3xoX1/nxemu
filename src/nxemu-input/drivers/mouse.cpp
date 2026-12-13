@@ -53,7 +53,6 @@ MouseDriver::MouseDriver(std::string input_engine_) :
     PreSetController(MOUSE_TOUCH_IDENTIFIER);
     PreSetController(MOUSE_MOTION_IDENTIFIER);
 
-    // Initialize all mouse axis
     PreSetAxis(MOUSE_IDENTIFIER, MOUSE_AXIS_X);
     PreSetAxis(MOUSE_IDENTIFIER, MOUSE_AXIS_Y);
     PreSetAxis(MOUSE_IDENTIFIER, MOUSE_WHEEL_AXIS_X);
@@ -63,7 +62,6 @@ MouseDriver::MouseDriver(std::string input_engine_) :
     PreSetAxis(MOUSE_TOUCH_IDENTIFIER, MOUSE_AXIS_X);
     PreSetAxis(MOUSE_TOUCH_IDENTIFIER, MOUSE_AXIS_Y);
 
-    // Initialize variables
     m_mouseOrigin = {};
     m_lastMousePosition = {};
     m_wheelPosition = {};
@@ -95,8 +93,7 @@ void MouseDriver::UpdateStickInput()
 
     const float length = m_lastMouseChange.Length();
 
-    // Prevent input from exceeding the max range (1.0f) too much,
-    // but allow some room to make it easier to sustain
+    // Input may overshoot the 1.0 range a little, so a held direction is easier to sustain
     if (length > MOUSE_MAXIMUM_STICK_RANGE)
     {
         m_lastMouseChange /= length;
@@ -121,7 +118,6 @@ void MouseDriver::UpdateMotionInput()
 
     const float rotation_velocity = std::sqrt(m_lastMotionChange.x * m_lastMotionChange.x + m_lastMotionChange.y * m_lastMotionChange.y);
 
-    // Clamp rotation speed
     if (rotation_velocity > MOUSE_MAXIMUM_ROTATION_SPEED / sensitivity)
     {
         const float multiplier = MOUSE_MAXIMUM_ROTATION_SPEED / rotation_velocity / sensitivity;
@@ -162,7 +158,6 @@ void MouseDriver::Move(int x, int y, int center_x, int center_y)
         m_lastMouseChange.x += mouse_change.x * x_sensitivity;
         m_lastMouseChange.y += mouse_change.y * y_sensitivity;
 
-        // Bind the mouse change to [0 <= deadzone_counterweight <= 1.0]
         const float length = m_lastMouseChange.Length();
         if (length < deadzone_counterweight && length != 0.0f)
         {
@@ -205,7 +200,6 @@ void MouseDriver::PressButton(int x, int y, HostMouseButton button)
 {
     SetButton(MOUSE_IDENTIFIER, static_cast<int>(button), true);
 
-    // Set initial analog parameters
     m_mouseOrigin = {x, y};
     m_lastMousePosition = {x, y};
     m_buttonPressed = true;
@@ -258,7 +252,6 @@ void MouseDriver::ReleaseAllButtons()
 
 bool MouseDriver::IsMousePanningEnabled()
 {
-    // Disable mouse panning when a real mouse is connected
     return inputSettings.mouse_panning && !inputSettings.mouse_enabled;
 }
 
