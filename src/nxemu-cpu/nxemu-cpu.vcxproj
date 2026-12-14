@@ -178,6 +178,8 @@
     <ClInclude Include="nce\patcher.h" />
     <ClInclude Include="nce\visitor_base.h" />
     <ClInclude Include="patch\patch_collection.h" />
+    <ClInclude Include="disasm\Arm64Instruction.h" />
+    <ClInclude Include="disasm\arm64_reg_name.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="arm_dynarmic.cpp" />
@@ -188,6 +190,8 @@
     <ClCompile Include="cpu_enum_strings.cpp" />
     <ClCompile Include="cpu_settings.cpp" />
     <ClCompile Include="recompiler_log.cpp" />
+    <ClCompile Include="disasm\Arm64Instruction.cpp" />
+    <ClCompile Include="disasm\arm64_reg_name.cpp" />
     <ClCompile Include="dynarmic\backend\block_range_information.cpp" />
     <ClCompile Include="dynarmic\backend\x64\a32_emit_x64.cpp" />
     <ClCompile Include="dynarmic\backend\x64\a32_emit_x64_memory.cpp" />

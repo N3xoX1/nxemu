@@ -47,6 +47,10 @@ add_library(nxemu-cpu SHARED
     cpu_settings_identifiers.h
     recompiler_log.cpp
     recompiler_log.h
+    disasm/Arm64Instruction.cpp
+    disasm/Arm64Instruction.h
+    disasm/arm64_reg_name.cpp
+    disasm/arm64_reg_name.h
     patch/runtime_code_patch.h
     patch/patch_collection.cpp
     patch/patch_collection.h

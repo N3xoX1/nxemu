@@ -10,6 +10,7 @@
 #include "dynarmic/frontend/A64/a64_location_descriptor.h"
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/microinstruction.h"
+#include <nxemu-cpu/disasm/Arm64Instruction.h>
 
 namespace Dynarmic::Backend::X64 {
 
@@ -34,7 +35,15 @@ void AppendGuest(std::string& out, const A64::TranslatedInstruction& instruction
         out += fmt::format("{:016X}  ????????  <unreadable>\n", instruction.pc);
         return;
     }
-    out += fmt::format("{:016X}  {:08X}  {}\n", instruction.pc, *instruction.word, instruction.name ? instruction.name : "<unallocated>");
+    const Arm64Instruction disassembled(instruction.pc, *instruction.word);
+    std::string text = disassembled.Name();
+    const std::string param = disassembled.Param();
+    if (text.empty()) {
+        text = "<invalid>";
+    } else if (!param.empty()) {
+        text += " " + param;
+    }
+    out += fmt::format("{:016X}  {:08X}  {:<40} ; {}\n", instruction.pc, *instruction.word, text, instruction.name ? instruction.name : "<unallocated>");
 }
 
 void AppendGuestUpTo(std::string& out, const std::vector<A64::TranslatedInstruction>& guest, size_t& next_guest, size_t last_index) {
