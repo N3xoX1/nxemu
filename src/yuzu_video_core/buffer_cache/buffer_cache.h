@@ -1128,14 +1128,12 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
                           protects_read_cached);
         const bool mark_read_cached = pending_downloads_protected && !skip_wait;
         if (pending_downloads_protected) {
-            {
-                std::scoped_lock lk{protected_downloads_mutex};
-                for (const BufferCopy& copy : pending_downloads.back()) {
-                    const DAddr addr = static_cast<DAddr>(copy.src_offset);
-                    protected_downloads.Add(addr, copy.size);
-                    protected_download_pages.Set(addr, copy.size);
-                    protected_ranges.emplace_back(addr, copy.size);
-                }
+            for (const BufferCopy& copy : pending_downloads.back()) {
+                protected_ranges.emplace_back(static_cast<DAddr>(copy.src_offset), copy.size);
+            }
+            if (coherence_manager) {
+                coherence_manager->ProtectDownloads(Coherence::Manager::ProtectedDomain::Buffer,
+                                                    protected_ranges);
             }
             if (mark_read_cached) {
                 VideoCommon::CoalescePageRanges(read_cached_ranges, protected_ranges);
@@ -1299,32 +1297,13 @@ void BufferCache<P>::PopAsyncBuffers() {
         device_memory.QueueReadCachedRelease(addr, size);
     }
     if (!released_ranges.empty()) {
-        {
-            std::scoped_lock lk{protected_downloads_mutex};
-            using PageBits = decltype(protected_download_pages);
-            for (const auto& [addr, size] : released_ranges) {
-                protected_downloads.Subtract(addr, size);
-                // Clear the pages between the downloads still in flight, which keep theirs.
-                const DAddr end = Common::AlignUp(addr + size, PageBits::PAGE_SIZE);
-                DAddr cursor = Common::AlignDown(addr, PageBits::PAGE_SIZE);
-                protected_downloads.ForEachInRange(cursor, end - cursor,
-                                                   [&](DAddr begin, DAddr last, s32) {
-                    const DAddr kept = Common::AlignDown(begin, PageBits::PAGE_SIZE);
-                    if (kept > cursor) {
-                        protected_download_pages.Clear(cursor, kept - cursor);
-                    }
-                    cursor = std::max(cursor, Common::AlignUp(last, PageBits::PAGE_SIZE));
-                });
-                if (cursor < end) {
-                    protected_download_pages.Clear(cursor, end - cursor);
-                }
-            }
+        if (coherence_manager) {
+            coherence_manager->ReleaseProtectedDownloads(
+                Coherence::Manager::ProtectedDomain::Buffer, released_ranges);
         }
         if (release_read_cached) {
             full_read_cached_batches.fetch_sub(1, std::memory_order_release);
         }
-        protected_download_epoch.fetch_add(1, std::memory_order_release);
-        protected_download_epoch.notify_all();
     } else if (release_read_cached) {
         full_read_cached_batches.fetch_sub(1, std::memory_order_release);
     }
@@ -1341,17 +1320,14 @@ bool BufferCache<P>::IsRegionGpuModified(DAddr addr, size_t size) {
 
 template <class P>
 bool BufferCache<P>::IsGpuModifiedRegionProtected(DAddr addr, size_t size) {
-    std::scoped_lock lk{protected_downloads_mutex};
-    bool covered = true;
-    gpu_modified_ranges.ForEachInRange(addr, size, [&](DAddr start, DAddr end) {
-        DAddr cursor = start;
-        protected_downloads.ForEachInRange(start, end - start, [&](DAddr begin, DAddr last, s32) {
-            if (begin > cursor) covered = false;
-            cursor = std::max(cursor, last);
+    if (!coherence_manager) {
+        return false;
+    }
+    return coherence_manager->AreAllRangesProtected(
+        Coherence::Manager::ProtectedDomain::Buffer, addr, size,
+        [this](std::uint64_t a, std::uint64_t s, auto&& cb) {
+            gpu_modified_ranges.ForEachInRange(a, s, cb);
         });
-        if (cursor < end) covered = false;
-    });
-    return covered;
 }
 
 template <class P>

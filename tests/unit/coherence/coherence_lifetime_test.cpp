@@ -321,6 +321,30 @@ void TestCoherenceInvariantsI1ToI7() {
     cm.ClearGpuModifiedDevicePages(0x400000, 4096);
     assert(!cm.AnyGpuModifiedDevicePages(0x400000, 4096));
 
+    // Wave R3: unified protected-download lanes (Buffer + Image).
+    const std::array<std::pair<std::uint64_t, std::uint64_t>, 2> p_ranges{
+        std::pair<std::uint64_t, std::uint64_t>{0x500000, 128},
+        std::pair<std::uint64_t, std::uint64_t>{0x500200, 128},
+    };
+    assert(!cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Buffer, 0x500000, 64));
+    cm.ProtectDownloads(Manager::ProtectedDomain::Buffer, p_ranges);
+    assert(cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Buffer, 0x500000, 64));
+    assert(cm.AwaitsAnyProtectedDownload(0x500000, 64));
+    assert(!cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Image, 0x500000, 64));
+    assert(cm.IsRangeProtected(Manager::ProtectedDomain::Buffer, 0x500000, 0x500080));
+    assert(!cm.IsRangeProtected(Manager::ProtectedDomain::Buffer, 0x500000, 0x500100));
+
+    // Releasing only the first sub-range MUST keep the page protected because the second sub-range
+    // on the same 4 KiB page is still in flight!
+    const std::array<std::pair<std::uint64_t, std::uint64_t>, 1> r_first{p_ranges[0]};
+    const std::array<std::pair<std::uint64_t, std::uint64_t>, 1> r_second{p_ranges[1]};
+    cm.ReleaseProtectedDownloads(Manager::ProtectedDomain::Buffer, r_first);
+    assert(cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Buffer, 0x500200, 64));
+    assert(!cm.IsRangeProtected(Manager::ProtectedDomain::Buffer, 0x500000, 0x500080));
+    // Releasing the second sub-range clears the page completely.
+    cm.ReleaseProtectedDownloads(Manager::ProtectedDomain::Buffer, r_second);
+    assert(!cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Buffer, 0x500000, 4096));
+
     // Switch 2 >4 GiB physical address support.
     const PhysRange hi_phys{0x1'8000'0000ull, 64};
     assert(!cm.MayBeGpuWritten(hi_phys));

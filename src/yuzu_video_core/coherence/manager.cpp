@@ -10,6 +10,7 @@
 #include <string>
 
 #include "yuzu_common/logging/log.h"
+#include "yuzu_common/range_sets.inc"
 
 namespace VideoCommon::Coherence {
 namespace {
@@ -98,6 +99,12 @@ Manager::Manager(ResourceLifetimeManager* lifetime)
     m_gpu_write_history = std::make_unique<GpuWriteHistory<>>();
     m_compute_writes = std::make_unique<ComputeWriteHistory>();
     m_gpu_modified_device_pages = std::make_unique<AtomicPageBits<>>();
+    for (ProtectedLane& lane : m_protected) {
+        std::scoped_lock lk{lane.mutex};
+        lane.ranges.Clear();
+        lane.pages = std::make_unique<AtomicPageBits<34, 12>>();
+        lane.epoch.fetch_add(1, std::memory_order_release);
+    }
     for (std::size_t i = 0; i < kBitmapWords; ++i) {
         m_active_page_bits[i].store(0, std::memory_order_relaxed);
         m_alias_page_bits[i].store(0, std::memory_order_relaxed);
@@ -833,6 +840,103 @@ TimelinePoint Manager::PendingUnknownWrites(PhysRange range) const {
     return merged;
 }
 
+void Manager::ProtectDownloads(ProtectedDomain domain,
+                               std::span<const std::pair<std::uint64_t, std::uint64_t>> ranges) {
+    if (ranges.empty()) {
+        return;
+    }
+    ProtectedLane& lane = m_protected[static_cast<std::size_t>(domain)];
+    std::scoped_lock lk{lane.mutex};
+    for (const auto& [addr, size] : ranges) {
+        if (size == 0) {
+            continue;
+        }
+        lane.ranges.Add(addr, size);
+        lane.pages->Set(addr, size);
+    }
+}
+
+void Manager::ReleaseProtectedDownloads(
+    ProtectedDomain domain, std::span<const std::pair<std::uint64_t, std::uint64_t>> ranges) {
+    if (ranges.empty()) {
+        return;
+    }
+    ProtectedLane& lane = m_protected[static_cast<std::size_t>(domain)];
+    {
+        std::scoped_lock lk{lane.mutex};
+        constexpr std::uint64_t page_size = AtomicPageBits<34, 12>::PAGE_SIZE;
+        for (const auto& [addr, size] : ranges) {
+            if (size == 0) {
+                continue;
+            }
+            lane.ranges.Subtract(addr, size);
+            // Clear only pages between downloads still in flight so lock-free readers never see a
+            // transient clear on a page that remains protected.
+            const std::uint64_t end = Common::AlignUp(addr + size, page_size);
+            std::uint64_t cursor = Common::AlignDown(addr, page_size);
+            lane.ranges.ForEachInRange(cursor, end - cursor,
+                                       [&](std::uint64_t begin, std::uint64_t last, std::int32_t) {
+                                           const std::uint64_t kept =
+                                               Common::AlignDown(begin, page_size);
+                                           if (kept > cursor) {
+                                               lane.pages->Clear(cursor, kept - cursor);
+                                           }
+                                           cursor = std::max(cursor, Common::AlignUp(last, page_size));
+                                       });
+            if (cursor < end) {
+                lane.pages->Clear(cursor, end - cursor);
+            }
+        }
+    }
+    lane.epoch.fetch_add(1, std::memory_order_release);
+    lane.epoch.notify_all();
+}
+
+bool Manager::AwaitsProtectedDownload(ProtectedDomain domain, std::uint64_t device_addr,
+                                      std::uint64_t size) const noexcept {
+    const ProtectedLane& lane = m_protected[static_cast<std::size_t>(domain)];
+    return lane.pages->Any(device_addr, size);
+}
+
+void Manager::WaitProtectedDownload(ProtectedDomain domain, std::uint64_t device_addr,
+                                    std::uint64_t size) const noexcept {
+    const ProtectedLane& lane = m_protected[static_cast<std::size_t>(domain)];
+    while (lane.pages->Any(device_addr, size)) {
+        const std::uint64_t epoch = lane.epoch.load(std::memory_order_acquire);
+        bool hit = false;
+        {
+            std::scoped_lock lk{lane.mutex};
+            lane.ranges.ForEachInRange(device_addr, size,
+                                       [&](std::uint64_t, std::uint64_t, std::int32_t) {
+                                           hit = true;
+                                       });
+        }
+        if (!hit) {
+            return;
+        }
+        lane.epoch.wait(epoch, std::memory_order_acquire);
+    }
+}
+
+bool Manager::IsRangeProtected(ProtectedDomain domain, std::uint64_t start,
+                               std::uint64_t end) const {
+    if (end <= start) {
+        return true;
+    }
+    const ProtectedLane& lane = m_protected[static_cast<std::size_t>(domain)];
+    std::scoped_lock lk{lane.mutex};
+    std::uint64_t cursor = start;
+    lane.ranges.ForEachInRange(start, end - start,
+                               [&](std::uint64_t begin, std::uint64_t last, std::int32_t) {
+                                   if (begin > cursor) {
+                                       cursor = 0; // force failure
+                                   } else {
+                                       cursor = std::max(cursor, last);
+                                   }
+                               });
+    return cursor >= end;
+}
+
 void Manager::OnFrame(std::uint64_t report_interval) {
     const std::uint64_t f = m_frames.fetch_add(1, std::memory_order_relaxed) + 1;
     if (report_interval != 0 && (f % report_interval) == 0) {
@@ -880,6 +984,12 @@ void Manager::Reset() {
     m_gpu_write_history = std::make_unique<GpuWriteHistory<>>();
     m_compute_writes = std::make_unique<ComputeWriteHistory>();
     m_gpu_modified_device_pages = std::make_unique<AtomicPageBits<>>();
+    for (ProtectedLane& lane : m_protected) {
+        std::scoped_lock lk{lane.mutex};
+        lane.ranges.Clear();
+        lane.pages = std::make_unique<AtomicPageBits<34, 12>>();
+        lane.epoch.fetch_add(1, std::memory_order_release);
+    }
     for (std::size_t i = 0; i < kBitmapWords; ++i) {
         m_active_page_bits[i].store(0, std::memory_order_release);
         m_alias_page_bits[i].store(0, std::memory_order_release);

@@ -2539,16 +2539,13 @@ void TextureCache<P>::ProtectCommittedDownloads() {
     if (!is_protected) {
         return;
     }
-    {
-        std::scoped_lock lk{protected_downloads_mutex};
-        for (const PendingDownload& download : uncommitted_downloads) {
-            const ImageBase& image = slot_images[download.object_id];
-            const DAddr addr = image.cpu_addr;
-            const u64 size = image.guest_size_bytes;
-            protected_downloads.Add(addr, size);
-            protected_download_pages.Set(addr, size);
-            protected_ranges.emplace_back(addr, size);
-        }
+    for (const PendingDownload& download : uncommitted_downloads) {
+        const ImageBase& image = slot_images[download.object_id];
+        protected_ranges.emplace_back(image.cpu_addr, image.guest_size_bytes);
+    }
+    if (coherence_manager) {
+        coherence_manager->ProtectDownloads(Coherence::Manager::ProtectedDomain::Image,
+                                            protected_ranges);
     }
     if (mark_read_cached) {
         VideoCommon::CoalescePageRanges(read_cached_ranges, protected_ranges);
@@ -2580,35 +2577,15 @@ void TextureCache<P>::ReleaseDownloadProtection() {
     }
 #endif
     if (!released_ranges.empty()) {
-        {
-            std::scoped_lock lk{protected_downloads_mutex};
-            using PageBits = decltype(protected_download_pages);
-            for (const auto& [addr, size] : released_ranges) {
-                protected_downloads.Subtract(addr, size);
-                // Clear the pages between the downloads still in flight, which keep theirs. Readers
-                // test the pages without a lock, so a kept page is never cleared, even briefly.
-                const DAddr end = Common::AlignUp(addr + size, PageBits::PAGE_SIZE);
-                DAddr cursor = Common::AlignDown(addr, PageBits::PAGE_SIZE);
-                protected_downloads.ForEachInRange(cursor, end - cursor,
-                                                   [&](DAddr begin, DAddr last, s32) {
-                    const DAddr kept = Common::AlignDown(begin, PageBits::PAGE_SIZE);
-                    if (kept > cursor) {
-                        protected_download_pages.Clear(cursor, kept - cursor);
-                    }
-                    cursor = std::max(cursor, Common::AlignUp(last, PageBits::PAGE_SIZE));
-                });
-                if (cursor < end) {
-                    protected_download_pages.Clear(cursor, end - cursor);
-                }
-            }
+        if (coherence_manager) {
+            coherence_manager->ReleaseProtectedDownloads(
+                Coherence::Manager::ProtectedDomain::Image, released_ranges);
         }
 #if !defined(__APPLE__)
         if (release_read_cached) {
             full_read_cached_batches.fetch_sub(1, std::memory_order_release);
         }
 #endif
-        protected_download_epoch.fetch_add(1, std::memory_order_release);
-        protected_download_epoch.notify_all();
     }
 #if !defined(__APPLE__)
     else if (release_read_cached) {

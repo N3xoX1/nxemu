@@ -19,7 +19,7 @@ add_executable(test_coherence_lifetime coherence/coherence_lifetime_test.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/manager.cpp")
 target_include_directories(test_coherence_lifetime PRIVATE "${CMAKE_SOURCE_DIR}/src"
-    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+    "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
 target_link_libraries(test_coherence_lifetime PRIVATE yuzu_common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_coherence_lifetime LINUX)
 

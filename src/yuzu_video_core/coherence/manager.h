@@ -20,9 +20,13 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
+#include "yuzu_common/alignment.h"
+#include "yuzu_common/range_sets.h"
 #include "yuzu_video_core/coherence/contract.h"
 #include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
@@ -332,6 +336,57 @@ public:
         return m_gpu_modified_device_pages->Any(device_addr, size);
     }
 
+    // --- Wave R3: Unified protected-download tracker (replaces duplicated protected_downloads,
+    //     protected_download_pages, protected_downloads_mutex and protected_download_epoch in both
+    //     BufferCache and TextureCache) ---
+
+    enum class ProtectedDomain : std::uint8_t {
+        Buffer = 0,
+        Image = 1,
+        Count = 2,
+    };
+
+    void ProtectDownloads(ProtectedDomain domain,
+                          std::span<const std::pair<std::uint64_t, std::uint64_t>> ranges);
+    void ReleaseProtectedDownloads(ProtectedDomain domain,
+                                   std::span<const std::pair<std::uint64_t, std::uint64_t>> ranges);
+    [[nodiscard]] bool AwaitsProtectedDownload(ProtectedDomain domain, std::uint64_t device_addr,
+                                               std::uint64_t size) const noexcept;
+    [[nodiscard]] bool AwaitsAnyProtectedDownload(std::uint64_t device_addr,
+                                                  std::uint64_t size) const noexcept {
+        return AwaitsProtectedDownload(ProtectedDomain::Buffer, device_addr, size) ||
+               AwaitsProtectedDownload(ProtectedDomain::Image, device_addr, size);
+    }
+    void WaitProtectedDownload(ProtectedDomain domain, std::uint64_t device_addr,
+                               std::uint64_t size) const noexcept;
+    [[nodiscard]] bool IsRangeProtected(ProtectedDomain domain, std::uint64_t start,
+                                        std::uint64_t end) const;
+    template <typename RangeIterator>
+    [[nodiscard]] bool AreAllRangesProtected(ProtectedDomain domain, std::uint64_t device_addr,
+                                             std::uint64_t size,
+                                             RangeIterator&& for_each_range) const {
+        const ProtectedLane& lane = m_protected[static_cast<std::size_t>(domain)];
+        std::scoped_lock lk{lane.mutex};
+        bool covered = true;
+        for_each_range(device_addr, size, [&](std::uint64_t start, std::uint64_t end) {
+            if (!covered) {
+                return;
+            }
+            std::uint64_t cursor = start;
+            lane.ranges.ForEachInRange(start, end - start,
+                                       [&](std::uint64_t begin, std::uint64_t last, std::int32_t) {
+                                           if (begin > cursor) {
+                                               covered = false;
+                                           }
+                                           cursor = std::max(cursor, last);
+                                       });
+            if (cursor < end) {
+                covered = false;
+            }
+        });
+        return covered;
+    }
+
     // --- Device-Memory View Helpers (for BufferCache / TextureCache / DeviceMemoryManager) ---
 
     template <typename DeviceMemory>
@@ -531,6 +586,16 @@ private:
     std::unique_ptr<GpuWriteHistory<>> m_gpu_write_history;
     std::unique_ptr<ComputeWriteHistory> m_compute_writes;
     std::unique_ptr<AtomicPageBits<>> m_gpu_modified_device_pages;
+
+    // Wave R3: Unified protected-download lanes (Buffer & Image).
+    struct ProtectedLane {
+        mutable std::mutex mutex;
+        Common::OverlapRangeSet<std::uint64_t> ranges;
+        std::unique_ptr<AtomicPageBits<34, 12>> pages =
+            std::make_unique<AtomicPageBits<34, 12>>();
+        std::atomic<std::uint64_t> epoch{0};
+    };
+    std::array<ProtectedLane, static_cast<std::size_t>(ProtectedDomain::Count)> m_protected;
 
     // Exact 4 KiB per-page lock-free bitmaps (128 KiB each for 4 GiB, plus >4 GiB overflow counters).
     std::unique_ptr<std::atomic<std::uint64_t>[]> m_active_page_bits;
