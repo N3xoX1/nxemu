@@ -858,21 +858,11 @@ void FoldSelect(IR::Inst& inst) {
     }
 }
 
-void FoldFPAdd32(IR::Inst& inst) {
-    if (FoldWhenAllImmediates(inst, [](f32 a, f32 b) { return a + b; })) {
-        return;
-    }
-    const IR::Value lhs_value{inst.Arg(0)};
-    const IR::Value rhs_value{inst.Arg(1)};
-    const auto check_neutral = [](const IR::Value& one_operand) {
-        return one_operand.IsImmediate() && std::abs(one_operand.F32()) == 0.0f;
-    };
-    if (check_neutral(lhs_value)) {
-        inst.ReplaceUsesWith(rhs_value);
-    }
-    if (check_neutral(rhs_value)) {
-        inst.ReplaceUsesWith(lhs_value);
-    }
+// Host arithmetic cannot model directed rounding or explicit denormal flushing.
+bool CanFoldFloat(const IR::Inst& inst) {
+    const auto control = inst.Flags<IR::FpControl>();
+    return (control.rounding == IR::FpRounding::DontCare || control.rounding == IR::FpRounding::RN) &&
+           (control.fmz_mode == IR::FmzMode::DontCare || control.fmz_mode == IR::FmzMode::None);
 }
 
 bool FoldDerivativeYFromCorrection(IR::Inst& inst) {
@@ -898,7 +888,7 @@ bool FoldDerivativeYFromCorrection(IR::Inst& inst) {
 }
 
 void FoldFPMul32(IR::Inst& inst) {
-    if (FoldWhenAllImmediates(inst, [](f32 a, f32 b) { return a * b; })) {
+    if (CanFoldFloat(inst) && FoldWhenAllImmediates(inst, [](f32 a, f32 b) { return a * b; })) {
         return;
     }
     const IR::FpControl control{inst.Flags<IR::FpControl>()};
@@ -1554,7 +1544,10 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
         FoldWhenAllImmediates(inst, [](f32 a) { return -a; });
         return;
     case IR::Opcode::FPAdd32:
-        FoldFPAdd32(inst);
+        // Adding +0 to -0 changes the sign bit. Only fold two known operands.
+        if (CanFoldFloat(inst)) {
+            FoldWhenAllImmediates(inst, [](f32 a, f32 b) { return a + b; });
+        }
         return;
     case IR::Opcode::FPMul32:
         return FoldFPMul32(inst);
@@ -1623,7 +1616,7 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
         if (env.HasHLEMacroState()) {
             FoldConstBuffer(env, block, inst);
         }
-        if (env.IsProprietaryDriver()) {
+        if (env.IsProprietaryDriver() && inst.GetOpcode() != IR::Opcode::Identity) {
             FoldDriverConstBuffer(env, block, inst, 1);
         }
         break;

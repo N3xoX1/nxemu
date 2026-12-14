@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <utility>
@@ -37,13 +38,6 @@ bool IsUndefOpcode(IR::Opcode op) noexcept {
     }
 }
 
-bool IsUndefValue(const IR::Value& v) noexcept {
-    if (v.IsImmediate() || v.IsEmpty()) {
-        return false;
-    }
-    return IsUndefOpcode(v.Inst()->GetOpcode());
-}
-
 bool IsCommutativeCseOpcode(IR::Opcode op) noexcept {
     switch (op) {
     case IR::Opcode::IAdd32:
@@ -57,12 +51,7 @@ bool IsCommutativeCseOpcode(IR::Opcode op) noexcept {
     case IR::Opcode::LogicalXor:
     case IR::Opcode::IEqual:
     case IR::Opcode::INotEqual:
-    case IR::Opcode::FPAdd16:
-    case IR::Opcode::FPAdd32:
-    case IR::Opcode::FPAdd64:
-    case IR::Opcode::FPMul16:
-    case IR::Opcode::FPMul32:
-    case IR::Opcode::FPMul64:
+    // Keep arithmetic operand order: NaN payloads can be observed through bitcasts.
     case IR::Opcode::FPOrdEqual16:
     case IR::Opcode::FPOrdEqual32:
     case IR::Opcode::FPOrdEqual64:
@@ -390,113 +379,54 @@ struct ExprKeyHash {
     }
 };
 
-/// Zero-allocation open-addressed hash table with backward-shift deletion (reused thread-locally).
-class FlatExprTable {
+// Dominator scopes close in reverse insertion order. Each bucket is a chain of
+// indices into the active scope stack, so leaving a scope needs no lookup.
+class ExpressionTable {
 public:
-    struct Entry {
-        ExprKey key{};
-        IR::Inst* inst = nullptr; // nullptr == empty slot
-        u64 hash = 0;
-    };
-
-    void Reset(std::size_t expected_entries) {
-        std::size_t cap = 64;
-        while (cap < expected_entries * 2) {
-            cap <<= 1;
-        }
-        if (m_entries.size() < cap) {
-            m_entries.assign(cap, Entry{});
-        } else {
-            for (Entry& e : m_entries) {
-                e.inst = nullptr;
-            }
-        }
-        m_size = 0;
+    void Reset(std::size_t count) {
+        entries.clear();
+        entries.reserve(count);
+        heads.assign(std::bit_ceil(std::max<std::size_t>(32, count)), 0);
     }
 
-    /// Returns existing IR::Inst* if found, otherwise inserts `inst` and returns nullptr.
+    std::size_t Mark() const {
+        return entries.size();
+    }
+
     IR::Inst* FindOrInsert(const ExprKey& key, IR::Inst* inst) {
-        if ((m_size + 1) * 10 >= m_entries.size() * 7) {
-            Rehash(m_entries.size() * 2);
-        }
-        const u64 h = ExprKeyHash::Hash(key);
-        const std::size_t mask = m_entries.size() - 1;
-        std::size_t pos = static_cast<std::size_t>(h) & mask;
-        while (true) {
-            Entry& e = m_entries[pos];
-            if (e.inst == nullptr) {
-                e.key = key;
-                e.inst = inst;
-                e.hash = h;
-                ++m_size;
-                return nullptr;
+        const std::size_t bucket = static_cast<std::size_t>(ExprKeyHash::Hash(key)) & (heads.size() - 1);
+        auto& head = heads[bucket];
+        for (auto index = head; index != 0; index = entries[index - 1].previous) {
+            const auto& entry = entries[index - 1];
+            if (entry.key == key) {
+                return entry.inst;
             }
-            if (e.hash == h && e.key == key) {
-                return e.inst;
-            }
-            pos = (pos + 1) & mask;
         }
+        entries.push_back({key, inst, bucket, head});
+        head = entries.size();
+        return nullptr;
     }
 
-    void Erase(const ExprKey& key) noexcept {
-        if (m_size == 0) {
-            return;
-        }
-        const u64 h = ExprKeyHash::Hash(key);
-        const std::size_t mask = m_entries.size() - 1;
-        std::size_t pos = static_cast<std::size_t>(h) & mask;
-        while (true) {
-            Entry& e = m_entries[pos];
-            if (e.inst == nullptr) {
-                return;
-            }
-            if (e.hash == h && e.key == key) {
-                --m_size;
-                std::size_t hole = pos;
-                std::size_t cur = (hole + 1) & mask;
-                while (m_entries[cur].inst != nullptr) {
-                    const std::size_t ideal = static_cast<std::size_t>(m_entries[cur].hash) & mask;
-                    if (((cur - ideal) & mask) >= ((cur - hole) & mask)) {
-                        m_entries[hole] = m_entries[cur];
-                        hole = cur;
-                    }
-                    cur = (cur + 1) & mask;
-                }
-                m_entries[hole].inst = nullptr;
-                return;
-            }
-            pos = (pos + 1) & mask;
+    void Restore(std::size_t mark) {
+        while (entries.size() > mark) {
+            const auto& entry = entries.back();
+            heads[entry.bucket] = entry.previous;
+            entries.pop_back();
         }
     }
 
 private:
-    void Rehash(std::size_t new_cap) {
-        std::vector<Entry> next(new_cap);
-        const std::size_t mask = new_cap - 1;
-        for (const Entry& e : m_entries) {
-            if (e.inst == nullptr) {
-                continue;
-            }
-            std::size_t pos = static_cast<std::size_t>(e.hash) & mask;
-            while (next[pos].inst != nullptr) {
-                pos = (pos + 1) & mask;
-            }
-            next[pos] = e;
-        }
-        m_entries.swap(next);
-    }
-
-    std::vector<Entry> m_entries;
-    std::size_t m_size = 0;
+    struct Entry {
+        ExprKey key;
+        IR::Inst* inst;
+        std::size_t bucket;
+        std::size_t previous;
+    };
+    std::vector<Entry> entries;
+    std::vector<std::size_t> heads;
 };
 
-void VisitDomTree(std::size_t rpo_idx, const std::vector<IR::Block*>& rpo_blocks,
-                  const std::vector<std::vector<std::size_t>>& dom_children, FlatExprTable& table,
-                  std::vector<ExprKey>& undo_stack, bool allow_input_attr) {
-    IR::Block* const block = rpo_blocks[rpo_idx];
-    const std::size_t undo_mark = undo_stack.size();
-    const bool has_children = !dom_children[rpo_idx].empty();
-
+void ProcessBlock(IR::Block* block, ExpressionTable& table, bool allow_input_attr) {
     for (IR::Inst& inst : block->Instructions()) {
         const IR::Opcode op = inst.GetOpcode();
         if (op == IR::Opcode::Phi || op == IR::Opcode::Void || op == IR::Opcode::Identity) {
@@ -526,28 +456,8 @@ void VisitDomTree(std::size_t rpo_idx, const std::vector<IR::Block*>& rpo_blocks
         if (num_args == 2 && IsCommutativeCseOpcode(op) && key.args[1] < key.args[0]) {
             std::swap(key.args[0], key.args[1]);
         }
-        // For FPFma*, arg0 * arg1 + arg2 is commutative in (arg0, arg1).
-        if (num_args == 3 &&
-            (op == IR::Opcode::FPFma16 || op == IR::Opcode::FPFma32 || op == IR::Opcode::FPFma64) &&
-            key.args[1] < key.args[0]) {
-            std::swap(key.args[0], key.args[1]);
-        }
-
         if (IR::Inst* const existing = table.FindOrInsert(key, &inst)) {
             inst.ReplaceUsesWith(IR::Value{existing});
-        } else if (has_children || rpo_blocks.size() > 1) {
-            undo_stack.push_back(key);
-        }
-    }
-
-    for (const std::size_t child : dom_children[rpo_idx]) {
-        VisitDomTree(child, rpo_blocks, dom_children, table, undo_stack, allow_input_attr);
-    }
-
-    if (rpo_blocks.size() > 1) {
-        while (undo_stack.size() > undo_mark) {
-            table.Erase(undo_stack.back());
-            undo_stack.pop_back();
         }
     }
 }
@@ -555,31 +465,22 @@ void VisitDomTree(std::size_t rpo_idx, const std::vector<IR::Block*>& rpo_blocks
 } // namespace
 
 void SsaCsePass(IR::Program& program) {
-    const std::size_t n_blocks =
-        !program.syntax_list.empty() ? program.blocks.size() : program.post_order_blocks.size();
-    if (n_blocks == 0) {
+    const auto& scan_blocks =
+        program.syntax_list.empty() ? program.post_order_blocks : program.blocks;
+    if (scan_blocks.empty()) {
         return;
     }
-
-    thread_local FlatExprTable table;
-    thread_local std::vector<ExprKey> undo_stack;
-    undo_stack.clear();
-
-    const IR::BlockList& scan_blocks =
-        !program.syntax_list.empty() ? program.blocks : program.post_order_blocks;
+    thread_local ExpressionTable table;
     std::size_t total_insts = 0;
     for (const IR::Block* b : scan_blocks) {
         total_insts += b->size();
     }
-    table.Reset(std::max<std::size_t>(32, total_insts));
+    table.Reset(total_insts);
 
     const bool allow_input_attr = program.stage != Stage::TessellationControl;
 
-    // Fast path for single-block programs (no dominator tree needed!).
-    if (n_blocks == 1) {
-        std::vector<IR::Block*> single{scan_blocks[0]};
-        std::vector<std::vector<std::size_t>> children(1);
-        VisitDomTree(0, single, children, table, undo_stack, allow_input_attr);
+    if (scan_blocks.size() == 1) {
+        ProcessBlock(scan_blocks.front(), table, allow_input_attr);
         return;
     }
 
@@ -786,8 +687,29 @@ void SsaCsePass(IR::Program& program) {
         }
     }
 
-    for (const std::size_t root : roots) {
-        VisitDomTree(root, rpo_blocks, dom_children, table, undo_stack, allow_input_attr);
+    // Deep linear shaders must not consume the compiler thread's call stack.
+    struct Frame {
+        std::size_t block;
+        std::size_t mark;
+        std::size_t next_child{};
+    };
+    std::vector<Frame> stack;
+    const auto enter = [&](std::size_t index) {
+        stack.push_back({index, table.Mark()});
+        ProcessBlock(rpo_blocks[index], table, allow_input_attr);
+    };
+    for (const auto root : roots) {
+        enter(root);
+        while (!stack.empty()) {
+            auto& frame = stack.back();
+            const auto& children = dom_children[frame.block];
+            if (frame.next_child < children.size()) {
+                enter(children[frame.next_child++]);
+            } else {
+                table.Restore(frame.mark);
+                stack.pop_back();
+            }
+        }
     }
 }
 

@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: Copyright 2026 NXEmu Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// H1.1: Differential SSA IR fuzzer and bit-exact evaluator for yuzu_shader_recompiler
+// Differential SSA IR fuzzer and evaluator for yuzu_shader_recompiler
 // optimization passes. Builds randomized single- and multi-block SSA IR programs
 // (with integer, bitwise, shift, bitfield, logical, select, IEEE-754 FP32, composite,
 // CC pseudo-ops, cbuf loads, and Phi nodes), evaluates them BEFORE and AFTER optimization
-// on edge-case + random inputs, and verifies bit-exact equivalence + IR VerificationPass.
+// on edge cases and random inputs. Compare exact bits except for NaN payloads.
 
 #include <algorithm>
 #include <array>
@@ -136,15 +136,7 @@ bool FloatBitsEquivalent(f32 a, f32 b) {
     if (std::isnan(a) && std::isnan(b)) {
         return true;
     }
-    const u32 ba = Common::BitCast<u32>(a);
-    const u32 bb = Common::BitCast<u32>(b);
-    // Treat +0.0f and -0.0f as equivalent ONLY if both are zero? NO: check strict bit equality
-    // first; our optimizer preserves signed-zero semantics except where FoldFPAdd32 (upstream)
-    // already folds `x + 0.0f -> x` (note: `-0.0f + 0.0f = +0.0f` vs `-0.0f`).
-    if (ba == bb) {
-        return true;
-    }
-    return a == 0.0f && b == 0.0f;
+    return Common::BitCast<u32>(a) == Common::BitCast<u32>(b);
 }
 
 bool ValuesEqual(const EvalValue& a, const EvalValue& b) {
@@ -1127,6 +1119,53 @@ void TargetedRegressionTests() {
                 "ConvertF32F16(ConvertF16F32(x)) must not fold away FP16 rounding");
     }
 
+    // Signed zero, explicit flushing and directed rounding are visible in shader results.
+    {
+        Shader::ObjectPool<IR::Inst> pool{32};
+        IR::Block b{pool};
+        IR::Program prog;
+        prog.blocks = {&b};
+        prog.post_order_blocks = {&b};
+        DummyEnv env;
+        b.AppendNewInst(IR::Opcode::GetAttribute, {IR::Value{IR::Attribute::Generic0X}, IR::Value{0U}});
+        IR::Inst& x = b.back();
+        b.AppendNewInst(IR::Opcode::FPAdd32, {IR::Value{&x}, IR::Value{0.0f}});
+        IR::Inst& add = b.back();
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&add}});
+        b.AppendNewInst(IR::Opcode::FPMul32, {IR::Value{0x1p-127f}, IR::Value{2.0f}});
+        IR::Inst& mul = b.back();
+        mul.SetFlags(IR::FpControl{.fmz_mode = IR::FmzMode::FTZ});
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&mul}});
+        b.AppendNewInst(IR::Opcode::FPAdd32, {IR::Value{1.0f}, IR::Value{0x1p-24f}});
+        IR::Inst& rounded = b.back();
+        rounded.SetFlags(IR::FpControl{.rounding = IR::FpRounding::RP});
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&rounded}});
+        RunOptPipeline(env, prog);
+        Require(add.GetOpcode() == IR::Opcode::FPAdd32, "x + 0 must preserve signed zero");
+        Require(mul.GetOpcode() == IR::Opcode::FPMul32, "FTZ must flush subnormal inputs");
+        Require(rounded.GetOpcode() == IR::Opcode::FPAdd32, "directed rounding must survive");
+    }
+
+    // Sibling blocks cannot reuse one another's expressions.
+    {
+        Shader::ObjectPool<IR::Inst> pool{32};
+        IR::Block entry{pool}, left{pool}, right{pool};
+        entry.AddBranch(&left);
+        entry.AddBranch(&right);
+        IR::Program prog;
+        prog.post_order_blocks = {&right, &left, &entry};
+        entry.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{0U}});
+        for (auto* block : {&left, &right}) {
+            block->AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{0U}});
+            block->AppendNewInst(IR::Opcode::IAdd32, {IR::Value{&block->back()}, IR::Value{1U}});
+        }
+        Opt::SsaCsePass(prog);
+        for (auto* block : {&left, &right}) {
+            Require(block->back().GetOpcode() == IR::Opcode::IAdd32, "CSE escaped a sibling");
+            Require(block->back().Arg(0).Resolve() == IR::Value{&entry.back()}, "missed dominator");
+        }
+    }
+
     // 9. FPMul32 with FmzMode::FTZ and 1.0f must not elide denorm flushing.
     {
         Shader::ObjectPool<IR::Inst> pool{32};
@@ -1186,7 +1225,7 @@ int main() {
         TargetedRegressionTests();
         FuzzSingleBlockPrograms(0x20261214ULL, 8000);
         FuzzDiamondPhiPrograms(0x20261215ULL, 1000);
-        std::printf("shader_fuzz: 9000 randomized SSA programs + regressions verified bit-exact\n");
+        std::printf("shader_fuzz: 9000 randomized SSA programs + regressions verified (NaNs equivalent)\n");
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "shader_fuzz EXCEPTION: %s\n", e.what());
