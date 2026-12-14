@@ -11,9 +11,11 @@
 #include <boost/container/static_vector.hpp>
 
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
@@ -282,6 +284,9 @@ private:
     MemoryAllocator& memory_allocator;
     StateTracker& state_tracker;
     Scheduler& scheduler;
+    VideoCommon::ResourceLifetimeManager lifetime_manager;
+    VideoCommon::Coherence::ManagerMode coherence_mode = VideoCommon::Coherence::ManagerMode::Off;
+    std::unique_ptr<VideoCommon::Coherence::Manager> coherence_manager;
 
     StagingBufferPool staging_pool;
     VtgScratchAllocator indirect_scratch;

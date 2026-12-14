@@ -20,6 +20,7 @@
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/gpu_write_history.h"
+#include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_metal/mtl_argument_buffer.h"
@@ -436,6 +437,7 @@ private:
     const Device& m_device;
     MemoryAllocator& m_memory_allocator;
     Scheduler& m_scheduler;
+    VideoCommon::ResourceLifetimeManager m_lifetime_manager;
     StagingBufferPool& m_staging_pool;
 
     /// Declared before the caches, which hold a reference to it.

@@ -321,12 +321,36 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
       fence_manager(*this, gpu, texture_cache, buffer_cache, query_cache, device, scheduler) {
     scheduler.SetQueryCache(query_cache);
     pipeline_cache.SetBeforeBlockingLookup([this] { ReleaseDrawLocks(); });
+    MasterSemaphore& master_semaphore = scheduler.GetMasterSemaphore();
+    lifetime_manager.BindQueueAtomics(
+        VideoCommon::QueueId::Graphics, master_semaphore.CurrentTickPtr(),
+        master_semaphore.KnownGpuTickPtr(), [&master_semaphore]() -> u64 {
+            master_semaphore.Refresh();
+            return master_semaphore.KnownGpuTick();
+        });
+    texture_cache.SetLifetimeManager(&lifetime_manager);
+    buffer_cache.SetLifetimeManager(&lifetime_manager);
+    fence_manager.SetLifetimeManager(&lifetime_manager);
+    coherence_mode = VideoCommon::Coherence::Manager::ParseEnvMode();
+    if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) {
+        coherence_manager = std::make_unique<VideoCommon::Coherence::Manager>(&lifetime_manager);
+        buffer_cache.SetCoherenceManager(coherence_manager.get(), coherence_mode);
+        texture_cache.SetCoherenceManager(coherence_manager.get());
+        device_memory.SetCoherenceManager(coherence_manager.get());
+    }
 }
 
 RasterizerVulkan::~RasterizerVulkan() {
+    if (coherence_manager) {
+        device_memory.SetCoherenceManager(nullptr);
+        buffer_cache.SetCoherenceManager(nullptr, VideoCommon::Coherence::ManagerMode::Off);
+        texture_cache.SetCoherenceManager(nullptr);
+        coherence_manager->OnFrame(1);
+    }
     // Query and buffer caches are destroyed before texture_cache. Drain while
     // all scheduler callbacks and resources are still alive.
     texture_cache.DrainGCReadbacks();
+    lifetime_manager.DrainAll();
 }
 
 template <typename Func>
@@ -1405,6 +1429,11 @@ bool RasterizerVulkan::OnCPUWrite(DAddr addr, u64 size) {
     const VideoCommon::CacheType caches = device_memory.FilterFlushCaches(addr, size, requested);
     if (False(caches & VideoCommon::CacheType::BufferCache)) {
         NX_COHERENCE(OnCpuWrite(device_memory, addr, size, false, false, false));
+        if (coherence_manager) [[unlikely]] {
+            (void)coherence_manager->CheckDeviceCpuWrite(
+                device_memory, addr, size, false, false,
+                coherence_mode == VideoCommon::Coherence::ManagerMode::Verify);
+        }
     }
 
     if (True(caches & VideoCommon::CacheType::BufferCache)) {
@@ -1667,11 +1696,18 @@ RasterizerVulkan::FrameDraws RasterizerVulkan::TakeFrameDraws() {
 
 void RasterizerVulkan::TickFrame() {
     NX_COHERENCE(OnFrame());
+    if (coherence_manager) [[unlikely]] {
+        coherence_manager->OnFrame();
+    }
 #ifdef NXEMU_GPU_IR
     VideoCommon::IR::OnFrame();
 #endif
     pipeline_cache.RecordDiagnosticFrame();
     draw_counter = 0;
+    if (lifetime_manager.GetStats().pending_objects != 0) {
+        lifetime_manager.RefreshTimelines();
+    }
+    lifetime_manager.Collect(false);
     fence_manager.TickFrame();
     staging_pool.TickFrame();
     query_cache.ReleaseIdleResultPages();

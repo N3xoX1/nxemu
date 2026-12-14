@@ -20,6 +20,7 @@
 #include "yuzu_common/scope_exit.h"
 #include <nxemu-module-spec/operating_system.h>
 
+#include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/coherence/observer.h"
 #include "host1x/gpu_device_memory_manager.h"
 #include "rasterizer_interface.h"
@@ -328,6 +329,9 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
     size_t start_page_d = address >> DEVICE_PAGEBITS;
     size_t num_pages = Common::AlignUp(size, DEVICE_PAGESIZE) >> DEVICE_PAGEBITS;
     NX_COHERENCE(OnMap());
+    if (auto* cm = coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
+        cm->OnMappingChanged({address, size});
+    }
     if (InPlaceReadsEnabled())
     {
         // Holds protect the CPU page behind each device page: release them before it changes
@@ -374,6 +378,9 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
         }
         impl->multi_dev_address.Register(new_dev, start_id);
         NX_COHERENCE(OnAliasMapped(phys_addr - 1U));
+        if (auto* cm = coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
+            cm->OnAliasMapped(phys_addr - 1U);
+        }
     }
     if (num_pages != 0)
     {
@@ -397,6 +404,9 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
     size_t start_page_d = address >> DEVICE_PAGEBITS;
     size_t num_pages = Common::AlignUp(size, DEVICE_PAGESIZE) >> DEVICE_PAGEBITS;
     NX_COHERENCE(OnRange(*this, VideoCommon::Coherence::Observer::Event::Unmap, address, size));
+    if (auto* cm = coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
+        cm->OnDeviceRange(*this, VideoCommon::Coherence::Manager::RangeEvent::Unmap, address, size);
+    }
     device_inter->InvalidateRegion(address, size);
     device_inter->WaitInPlaceReads(address, size);
     // After the invalidation: the caches queue nothing more for the region, and what they
@@ -425,6 +435,9 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
             if (!more_entries)
             {
                 NX_COHERENCE(OnAliasReleased(phys_addr - 1U));
+                if (auto* cm = coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
+                    cm->OnAliasReleased(phys_addr - 1U);
+                }
                 compressed_device_addr[phys_addr - 1] = impl->multi_dev_address.ReleaseEntry(new_start);
                 continue;
             }

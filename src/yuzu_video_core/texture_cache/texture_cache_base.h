@@ -30,7 +30,7 @@
 #include "yuzu_common/thread_worker.h"
 #include "yuzu_video_core/compatible_formats.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
-#include "yuzu_video_core/delayed_destruction_ring.h"
+#include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/descriptor_table.h"
@@ -39,6 +39,7 @@
 #include "yuzu_video_core/texture_cache/image_info.h"
 #include "yuzu_video_core/texture_cache/image_view_base.h"
 #include "yuzu_video_core/texture_cache/render_targets.h"
+#include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/coherence/observer.h"
 #include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/texture_cache/readback_page_tracker.h"
@@ -171,6 +172,16 @@ public:
     void DrainGCReadbacks();
 
     /// Notify the cache that a new frame has been queued
+    void SetLifetimeManager(ResourceLifetimeManager* manager) noexcept {
+        sentenced_images.Attach(manager);
+        sentenced_image_view.Attach(manager);
+        sentenced_framebuffers.Attach(manager);
+    }
+
+    void SetCoherenceManager(Coherence::Manager* manager) noexcept {
+        coherence_manager = manager;
+    }
+
     void TickFrame();
 
     /// Return a constant reference to the given image view id
@@ -950,9 +961,10 @@ private:
     Common::LeastRecentlyUsedCache<LRUItemParams> lru_cache;
 
     static constexpr size_t TICKS_TO_DESTROY = 8;
-    DelayedDestructionRing<Image, TICKS_TO_DESTROY> sentenced_images;
-    DelayedDestructionRing<ImageView, TICKS_TO_DESTROY> sentenced_image_view;
-    DelayedDestructionRing<Framebuffer, TICKS_TO_DESTROY> sentenced_framebuffers;
+    TimelineDestructionQueue<Image, TICKS_TO_DESTROY> sentenced_images;
+    TimelineDestructionQueue<ImageView, TICKS_TO_DESTROY> sentenced_image_view;
+    TimelineDestructionQueue<Framebuffer, TICKS_TO_DESTROY> sentenced_framebuffers;
+    Coherence::Manager* coherence_manager = nullptr;
 
     std::unordered_map<GPUVAddr, ImageAllocId> image_allocs_table;
 

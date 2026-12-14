@@ -120,6 +120,10 @@ void BufferCache<P>::TickFrame() {
     const bool skip_preferred = hits * 256 < shots * 251;
     channel_state->uniform_buffer_skip_cache_size = skip_preferred ? DEFAULT_SKIP_CACHE_SIZE : 0;
 
+    // Reclaim GPU-completed retired buffers before checking GC pressure so dead VRAM is freed first.
+    const bool near_memory_limit = total_used_memory >= minimum_memory;
+    delayed_destruction_ring.Tick(near_memory_limit);
+
     // If we can obtain the memory info, use it instead of the estimate.
     if (runtime.CanReportMemoryUsage()) {
         total_used_memory = runtime.GetDeviceMemoryUsage();
@@ -128,7 +132,6 @@ void BufferCache<P>::TickFrame() {
         RunGarbageCollector();
     }
     ++frame_tick;
-    delayed_destruction_ring.Tick();
     RemoveUnusedSparseBuffers();
 
     for (Async_Buffer& buffer : async_buffers_death_ring) {
@@ -162,9 +165,16 @@ void BufferCache<P>::DiscardOverwrittenGpuData(DAddr device_addr, u64 size) {
     // A preceding CPU write can untrack this whole page while other byte ranges
     // still belong to an older GPU download. Cancel those ranges independently
     // of the coarse page predicate before marking another CPU write.
-    if (memory_tracker.IsRegionGpuModified(device_addr, size) ||
-        (!gpu_modified_ranges.Empty() && gpu_modified_pages.Any(device_addr, size) &&
-         IsRegionGpuModified(device_addr, size))) {
+    const bool tracker_gpu = memory_tracker.IsRegionGpuModified(device_addr, size);
+    const bool has_gpu = tracker_gpu || (!gpu_modified_ranges.Empty() &&
+                                         gpu_modified_pages.Any(device_addr, size) &&
+                                         IsRegionGpuModified(device_addr, size));
+    if (coherence_manager) [[unlikely]] {
+        (void)coherence_manager->CheckDeviceCpuWrite(
+            device_memory, device_addr, size, has_gpu, false,
+            coherence_mode == Coherence::ManagerMode::Verify);
+    }
+    if (has_gpu) {
         ClearDownload(device_addr, size);
         SubtractGpuModifiedRange(device_addr, size);
     } else {
@@ -239,13 +249,40 @@ bool BufferCache<P>::OnCPUWrite(DAddr device_addr, u64 size) {
     if (!is_dirty) {
         return false;
     }
-    if (memory_tracker.IsRegionGpuModified(device_addr, size)) {
+    const bool tracker_gpu = memory_tracker.IsRegionGpuModified(device_addr, size);
+    if (tracker_gpu) {
+        if (coherence_manager) [[unlikely]] {
+            const auto check = coherence_manager->CheckDeviceCpuWrite(
+                device_memory, device_addr, size, true, true,
+                coherence_mode == Coherence::ManagerMode::Verify);
+            if (coherence_mode == Coherence::ManagerMode::Active && check.can_skip_coarse_flush &&
+                !AwaitsProtectedDownload(device_addr, size)) {
+                // Coherency manager proved no active GPU data exists on the touched 4 KiB page(s)
+                // (Invariant I7 preserved for WordManager). Avoid the stale coarse flush stall.
+                if (!gpu_modified_ranges.Empty() && gpu_modified_pages.Any(device_addr, size) &&
+                    IsRegionGpuModified(device_addr, size)) {
+                    ClearDownload(device_addr, size);
+                    SubtractGpuModifiedRange(device_addr, size);
+                } else {
+                    InvalidateReadbackReferences(device_addr, size);
+                }
+                memory_tracker.MarkRegionAsCpuModified(device_addr, size);
+                return false;
+            }
+        }
         return true;
     }
     // We already verified memory_tracker.IsRegionGpuModified() is false; avoid
     // scanning the page tracker a second time inside WriteMemory().
-    if (!gpu_modified_ranges.Empty() && gpu_modified_pages.Any(device_addr, size) &&
-        IsRegionGpuModified(device_addr, size)) {
+    const bool ranges_gpu = !gpu_modified_ranges.Empty() &&
+                            gpu_modified_pages.Any(device_addr, size) &&
+                            IsRegionGpuModified(device_addr, size);
+    if (coherence_manager) [[unlikely]] {
+        (void)coherence_manager->CheckDeviceCpuWrite(
+            device_memory, device_addr, size, ranges_gpu, false,
+            coherence_mode == Coherence::ManagerMode::Verify);
+    }
+    if (ranges_gpu) {
         ClearDownload(device_addr, size);
         SubtractGpuModifiedRange(device_addr, size);
     } else {
@@ -376,6 +413,10 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
     gpu_modified_ranges.ForEachInRange(*cpu_src_address, amount, mirror);
     // This subtraction in this order is important for overlapping copies.
     gpu_modified_ranges.Subtract(*cpu_dest_address, amount);
+    if (coherence_manager) [[unlikely]] {
+        coherence_manager->OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::EngineWrite,
+                                         *cpu_dest_address, amount);
+    }
     const bool has_new_downloads = tmp_intervals.size() != 0;
     for (const std::pair<DAddr, size_t>& pair : tmp_intervals) {
         AddGpuModifiedRange(pair.first, pair.second);
@@ -411,6 +452,10 @@ bool BufferCache<P>::DMAClear(GPUVAddr dst_address, u64 amount, u32 value) {
 
     const size_t size = amount * sizeof(u32);
     NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::EngineWrite, *cpu_dst_address, size));
+    if (coherence_manager) [[unlikely]] {
+        coherence_manager->OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::EngineWrite,
+                                         *cpu_dst_address, size);
+    }
     ClearDownload(*cpu_dst_address, size);
     SubtractGpuModifiedRange(*cpu_dst_address, size);
 
@@ -480,6 +525,10 @@ std::pair<typename P::Buffer*, u32> BufferCache<P>::ObtainCPUBuffer(
         break;
     case ObtainBufferOperation::DiscardWrite: {
         NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::DiscardedGpuWrite, device_addr, size));
+        if (coherence_manager) [[unlikely]] {
+            coherence_manager->OnDeviceRange(
+                device_memory, Coherence::Manager::RangeEvent::DiscardedGpuWrite, device_addr, size);
+        }
         ClearDownload(device_addr, size);
         SubtractGpuModifiedRange(device_addr, size);
         break;
@@ -1218,6 +1267,11 @@ void BufferCache<P>::PopAsyncBuffers() {
                                      [&](DAddr start, DAddr end) {
                 const u64 size = end - start;
                 if (uncommitted_gpu_modified_ranges.Empty() && committed_gpu_modified_ranges.empty()) {
+                    if (coherence_manager) [[unlikely]] {
+                        coherence_manager->OnDeviceRange(
+                            device_memory, Coherence::Manager::RangeEvent::GuestDownload, start,
+                            size);
+                    }
                     SubtractGpuModifiedRange(start, size);
                     return;
                 }
@@ -1233,6 +1287,11 @@ void BufferCache<P>::PopAsyncBuffers() {
                     committed.ForEachInRange(start, size, keep);
                 }
                 downloaded_ranges.ForEach([&](DAddr clean_start, DAddr clean_end) {
+                    if (coherence_manager) [[unlikely]] {
+                        coherence_manager->OnDeviceRange(
+                            device_memory, Coherence::Manager::RangeEvent::GuestDownload,
+                            clean_start, clean_end - clean_start);
+                    }
                     SubtractGpuModifiedRange(clean_start, clean_end - clean_start);
                 });
             });
@@ -2567,6 +2626,10 @@ template <class P>
 void BufferCache<P>::InlineMemoryImplementation(DAddr dest_address, size_t copy_size,
                                                 std::span<const u8> inlined_buffer) {
     NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::EngineWrite, dest_address, copy_size));
+    if (coherence_manager) [[unlikely]] {
+        coherence_manager->OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::InlineWrite,
+                                         dest_address, copy_size);
+    }
     ClearDownload(dest_address, copy_size);
     SubtractGpuModifiedRange(dest_address, copy_size);
 
@@ -2687,6 +2750,11 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
             const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
             const u64 dst_offset = copy.dst_offset - download_staging.offset;
             NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::GuestDownload, copy_device_addr, copy.size));
+            if (coherence_manager) [[unlikely]] {
+                coherence_manager->OnDeviceRange(
+                    device_memory, Coherence::Manager::RangeEvent::GuestDownload, copy_device_addr,
+                    copy.size);
+            }
             device_memory.WriteBlockUnsafe(copy_device_addr, mapped_memory + dst_offset,
                                            copy.size);
         }
@@ -2712,6 +2780,11 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
                 Slice& slice = slices[i];
                 for (const HostCopy& copy : slice.host_copies) {
                     NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::GuestDownload, copy.address, copy.size));
+                    if (coherence_manager) [[unlikely]] {
+                        coherence_manager->OnDeviceRange(
+                            device_memory, Coherence::Manager::RangeEvent::GuestDownload,
+                            copy.address, copy.size);
+                    }
                     device_memory.WriteBlockUnsafe(
                         copy.address, slice.staging->mapped_span.data() + copy.offset,
                         copy.size);
@@ -2820,7 +2893,8 @@ void BufferCache<P>::DeleteBuffer(BufferId buffer_id, bool do_not_mark) {
     }
 
     Unregister(buffer_id);
-    delayed_destruction_ring.Push(std::move(slot_buffers[buffer_id]));
+    const u64 retired_bytes = slot_buffers[buffer_id].SizeBytes();
+    delayed_destruction_ring.Push(std::move(slot_buffers[buffer_id]), retired_bytes);
     slot_buffers.erase(buffer_id);
 
     Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
@@ -2987,7 +3061,8 @@ typename BufferCache<P>::SparseBuffer& BufferCache<P>::FindSparseBuffer(GPUVAddr
 template <class P>
 void BufferCache<P>::ResizeSparseBuffer(SparseBuffer& sparse, u32 capacity) {
     if (sparse.buffer_id) {
-        delayed_destruction_ring.Push(std::move(slot_buffers[sparse.buffer_id]));
+        const u64 retired_bytes = slot_buffers[sparse.buffer_id].SizeBytes();
+        delayed_destruction_ring.Push(std::move(slot_buffers[sparse.buffer_id]), retired_bytes);
         slot_buffers.erase(sparse.buffer_id);
     }
     sparse.buffer_id = slot_buffers.insert(runtime, DAddr{}, capacity);
@@ -3272,7 +3347,8 @@ void BufferCache<P>::RemoveUnusedSparseBuffers() {
             return false;
         }
         if (sparse.buffer_id) {
-            delayed_destruction_ring.Push(std::move(slot_buffers[sparse.buffer_id]));
+            const u64 retired_bytes = slot_buffers[sparse.buffer_id].SizeBytes();
+        delayed_destruction_ring.Push(std::move(slot_buffers[sparse.buffer_id]), retired_bytes);
             slot_buffers.erase(sparse.buffer_id);
         }
         return true;

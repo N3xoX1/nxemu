@@ -46,9 +46,11 @@
   <ItemGroup>
     <ClInclude Include="buffer_cache\buffer_base.h" />
     <ClInclude Include="coherence\contract.h" />
+    <ClInclude Include="coherence\manager.h" />
     <ClInclude Include="ir\ir_types.h" />
     <ClInclude Include="ir\maxwell_frontend.h" />
     <ClInclude Include="coherence\observer.h" />
+    <ClInclude Include="lifetime\resource_lifetime.h" />
     <ClInclude Include="shader_profile_export.h" />
     <ClInclude Include="shader_profile_discovery.h" />
     <ClInclude Include="shader_profile_harvest.h" />
@@ -298,7 +300,9 @@
     <ClCompile Include="host1x\codecs\vp9.cpp" />
     <ClCompile Include="host1x\control.cpp" />
     <ClCompile Include="host1x\ffmpeg\ffmpeg.cpp" />
+    <ClCompile Include="coherence\manager.cpp" />
     <ClCompile Include="coherence\observer.cpp" />
+    <ClCompile Include="lifetime\resource_lifetime.cpp" />
     <ClCompile Include="ir\maxwell_frontend.cpp" />
     <ClCompile Include="host1x\gpu_device_memory_manager.cpp" />
     <ClCompile Include="host1x\host1x.cpp" />

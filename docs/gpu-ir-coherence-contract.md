@@ -848,3 +848,50 @@ Not changed yet, tracked in the roadmap (T1 neutrality rule): raw `MsaaMode` val
 virtual addresses in blocks, shader identity by address, the unused vertex buffer divisor.
 `NXEMU_GPU_IR_USE` stays opt-in until the rest of the direct draw state is in blocks and the
 register path of the moved state is removed (roadmap phase D).
+
+## 17. G1 delivery: T10 Resource Lifetime & Active Coherency Manager (2026-12-14)
+
+### G1.1 — Multi-queue timeline-native Resource Lifetime Manager (T10)
+
+Code: `src/yuzu_video_core/lifetime/resource_lifetime.h/.cpp`.
+
+- `ResourceLifetimeManager` tracks up to 4 host queue timelines (`Graphics`, `AsyncCompute`,
+  `Transfer`, `Auxiliary`) via lock-free atomic views of `MasterSemaphore::current_tick` and
+  `gpu_tick` (`BindQueueAtomics`), plus `BatchLease` guards for future T2 parallel batch recorders
+  and `MemoryBudget` / `MemoryPressure` hooks for LRU eviction.
+- `TimelineDestructionQueue<T, FALLBACK_TICKS>` replaces fixed 8-frame `DelayedDestructionRing`
+  in `BufferCache`, `TextureCache` (`sentenced_framebuffers` → `sentenced_image_view` →
+  `sentenced_images`, dependency order) and `FenceManager` on both Vulkan and Metal, keeping the
+  fixed-tick fallback when unattached (Null renderer / standalone tests).
+- Completed dead VRAM resources are reclaimed before `RunGarbageCollector()` checks memory
+  pressure, avoiding unnecessary GC stalls and improving frame-time lows.
+
+### G1.3 — Active Coherency Manager (`NXEMU_COHERENCE_MANAGER=1|verify`)
+
+Code: `src/yuzu_video_core/coherence/manager.h/.cpp`.
+
+- Physical-page keyed (`PhysRange`), 64-shard concurrent state machine with a lock-free 8 KiB
+  64 KiB-block summary bitmap (plus >4 GiB overflow counter for Switch 2) and 4-byte granule masks
+  on active GPU-written pages.
+- Implements all five contract 5.6 questions (`MayBeGpuWritten`, `PendingWrites`, `MakeVisible`,
+  `OnAgentWrite`, `Declare`) and enforces invariants I1–I7 plus section 5.7 unknown-extent bounds
+  and SMMU alias preservation on unmap.
+- Opt-in behind `NXEMU_COHERENCE_MANAGER`: `Off` by default (zero cost), `verify` for shadow
+  checking, `1`/`active` for active stale-flush filtering (preserving 4 KiB `WordManager` page
+  safety per I7 and hooking `GuestDownload` inside `PopAsyncBuffers` so overlapping newer GPU
+  writes are never cleared prematurely).
+
+### Validation (2026-12-14, Windows, NVIDIA)
+
+- **ROM-less unit suite** (`tests/unit/coherence/coherence_lifetime_test.cpp`, `/W4` clean):
+  multi-queue timeline retirement, `BatchLease`, memory budget pressure, fallback ring, invariants
+  I1–I7, overlapping async download vs newer GPU write regression, Switch 2 >4 GiB physical ranges,
+  and concurrent stress — all passed.
+- **GPU capture corpus** (`tools/gpu-compare.ps1` with updated G1.2 replayer):
+  - **G1.1 default:** **5/5 captures match** (`mk8-boot` 300/300 exact, `mk8-title` 120/120 exact,
+    `odyssey-menu` 90/90 exact, `totk-field-night` 120/120 match / 0 over, `totk-title` 60/60 match / 0 over).
+  - **G1.3 active (`NXEMU_COHERENCE_MANAGER=1`):** **5/5 captures match** (0 frames over tolerance).
+- **TOTK A/B (75 s, Vulkan, unlocked, 40–70 s window):**
+  - Baseline: 216.84 avg / 220.76 med / 169.19 min FPS, 27.64 CPU ms/frame, 5 169 MiB RAM.
+  - **G1.1 default:** **220.64 avg (+1.8 %) / 222.98 med / 197.40 min FPS (+28.2)**, 27.20 CPU ms/frame (-0.44 ms), 5 171 MiB RAM.
+  - **G1.3 active (side-by-side with legacy structures):** 210.69 avg / 214.60 med FPS, 28.55 CPU ms/frame (remains opt-in behind `NXEMU_COHERENCE_MANAGER` until legacy cache structures retire per section 5.9).

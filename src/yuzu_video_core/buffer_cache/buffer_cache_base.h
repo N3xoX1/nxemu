@@ -31,8 +31,9 @@
 #include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
-#include "yuzu_video_core/delayed_destruction_ring.h"
+#include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/dirty_flags.h"
+#include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/coherence/observer.h"
 #include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/engines/draw_manager.h"
@@ -216,6 +217,15 @@ public:
     explicit BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, Runtime& runtime_);
 
     ~BufferCache();
+
+    void SetLifetimeManager(ResourceLifetimeManager* manager) noexcept {
+        delayed_destruction_ring.Attach(manager);
+    }
+
+    void SetCoherenceManager(Coherence::Manager* manager, Coherence::ManagerMode mode) noexcept {
+        coherence_manager = manager;
+        coherence_mode = mode;
+    }
 
     void TickFrame();
 
@@ -670,7 +680,9 @@ private:
     const void* prefetch_channel{};
 
     Common::SlotVector<Buffer> slot_buffers;
-    DelayedDestructionRing<Buffer, 8> delayed_destruction_ring;
+    TimelineDestructionQueue<Buffer, 8> delayed_destruction_ring;
+    Coherence::Manager* coherence_manager = nullptr;
+    Coherence::ManagerMode coherence_mode = Coherence::ManagerMode::Off;
 
     const Tegra::Engines::DrawManager::IndirectParams* current_draw_indirect{};
 
@@ -773,6 +785,11 @@ private:
             return;
         }
         NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::BufferGpuWrite, addr, size));
+        if (coherence_manager) [[unlikely]] {
+            coherence_manager->OnDeviceRange(device_memory,
+                                             Coherence::Manager::RangeEvent::BufferGpuWrite, addr,
+                                             size);
+        }
         gpu_modified_ranges.Add(addr, size);
         gpu_modified_pages.Set(addr, size);
     }

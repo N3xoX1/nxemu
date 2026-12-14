@@ -499,9 +499,21 @@ RasterizerMetal::RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryMana
       m_accelerate_dma{m_buffer_cache, m_texture_cache, scheduler} {
     m_query_cache.BindOcclusionState(&m_scheduler, &m_last_occlusion_tick,
                                      &m_pending_occlusion_count, &m_occlusion_needs_fence);
+    MasterSemaphore& master_semaphore = m_scheduler.GetMasterSemaphore();
+    m_lifetime_manager.BindQueueAtomics(
+        VideoCommon::QueueId::Graphics, master_semaphore.CurrentTickPtr(),
+        master_semaphore.KnownGpuTickPtr(), [&master_semaphore]() -> u64 {
+            master_semaphore.Refresh();
+            return master_semaphore.KnownGpuTick();
+        });
+    m_texture_cache.SetLifetimeManager(&m_lifetime_manager);
+    m_buffer_cache.SetLifetimeManager(&m_lifetime_manager);
+    m_fence_manager.SetLifetimeManager(&m_lifetime_manager);
 }
 
-RasterizerMetal::~RasterizerMetal() = default;
+RasterizerMetal::~RasterizerMetal() {
+    m_lifetime_manager.DrainAll();
+}
 
 bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& aspects) {
     if (maxwell3d == nullptr) {
@@ -6527,6 +6539,10 @@ void RasterizerMetal::TickFrame() {
     m_frame_had_vertex_storage_writes = false;
     m_flush_work_counter = 0;
     ResolveOcclusionQueries(false);
+    if (m_lifetime_manager.GetStats().pending_objects != 0) {
+        m_lifetime_manager.RefreshTimelines();
+    }
+    m_lifetime_manager.Collect(false);
     m_fence_manager.TickFrame();
     // Required, or the bucketed staging cache holds its high-water mark for the
     // rest of the session - every converted index buffer takes one.

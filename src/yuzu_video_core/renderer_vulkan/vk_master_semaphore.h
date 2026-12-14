@@ -35,6 +35,14 @@ public:
         return gpu_tick.load(std::memory_order_acquire);
     }
 
+    /// Lock-free atomic views for ResourceLifetimeManager (G1.1 / T10).
+    [[nodiscard]] const std::atomic<u64>* CurrentTickPtr() const noexcept {
+        return &current_tick;
+    }
+    [[nodiscard]] const std::atomic<u64>* KnownGpuTickPtr() const noexcept {
+        return &gpu_tick;
+    }
+
     /// Returns true when a tick has been hit by the GPU.
     [[nodiscard]] bool IsFree(u64 tick) const noexcept {
         return KnownGpuTick() >= tick;

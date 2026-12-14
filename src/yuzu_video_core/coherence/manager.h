@@ -1,0 +1,364 @@
+// SPDX-FileCopyrightText: Copyright 2026 NXEmu Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// G1.3: Active Memory Coherency Manager (docs/gpu-ir-coherence-contract.md, sections 5.1-5.9).
+//
+// Physical-page keyed, 64-shard concurrent state machine with a lock-free 64 KiB summary bitmap
+// and 4-byte granule masks on active GPU-written pages. Answers the five contract questions:
+//   - MayBeGpuWritten(range)      [lock-free fast path]
+//   - PendingWrites(range)        [timeline frontier of in-flight writes]
+//   - MakeVisible(range, consumer)[per-consumer visibility actions without widening partial writes]
+//   - OnAgentWrite(range, agent)  [CPU/DMA/inline/download/discard/unmap updates, alias-safe]
+//   - Declare(writer, accesses)   [command/batch-level coherency decision outside the draw]
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
+
+#include "yuzu_video_core/coherence/contract.h"
+#include "yuzu_video_core/lifetime/resource_lifetime.h"
+
+namespace VideoCommon::Coherence {
+
+enum class ManagerMode : std::uint8_t {
+    Off = 0,
+    Verify = 1,
+    Active = 2,
+};
+
+/// Piece of a physical page touched by a translated device range.
+struct PhysPiece {
+    std::uint64_t page = 0;   ///< physical address >> 12
+    std::uint32_t begin = 0;  ///< byte offset in [0, 4096)
+    std::uint32_t end = 0;    ///< byte offset in (begin, 4096]
+};
+
+/// Declared memory accesses for a command or IR recording batch (contract section 5.6 & 5.7).
+struct MemoryAccessSet {
+    std::vector<PhysRange> reads;
+    std::vector<PhysRange> writes;
+    std::vector<PhysRange> unknown_writes; ///< Conservative bounds for unknown-extent stores (5.7)
+};
+
+/// Coherency decision produced outside the draw by Declare().
+struct CoherencyDecision {
+    bool needs_gpu_barrier = false;
+    bool needs_alias_invalidation = false;
+    bool has_unknown_write = false;
+    TimelinePoint wait_point{};
+    MappingGeneration mapping_generation = 0;
+};
+
+/// Visibility actions computed by MakeVisible(range, consumer).
+struct VisibilityAction {
+    bool needs_timeline_wait = false;
+    bool needs_guest_download = false;
+    bool needs_gpu_barrier = false;
+    bool needs_alias_invalidation = false;
+    bool covered_by_unknown_write = false;
+    TimelinePoint wait_point{};
+    RepresentationState state = RepresentationState::Valid;
+};
+
+struct ManagerStats {
+    std::uint64_t gpu_writes = 0;
+    std::uint64_t unknown_writes = 0;
+    std::uint64_t guest_downloads = 0;
+    std::uint64_t cpu_writes = 0;
+    std::uint64_t cpu_writes_over_gpu = 0;
+    std::uint64_t conservative_avoided = 0;
+    std::uint64_t verify_missed = 0;
+    std::uint64_t alias_invalidations = 0;
+    std::uint64_t mapping_changes = 0;
+    std::uint64_t declarations = 0;
+    std::uint64_t active_gpu_pages = 0;
+};
+
+class Manager {
+public:
+    static constexpr std::uint64_t kPageBits = 12;
+    static constexpr std::uint64_t kPageSize = std::uint64_t{1} << kPageBits;
+    static constexpr std::uint32_t kGranuleBits = 2; // 4-byte granules (1024 per 4 KiB page)
+    static constexpr std::uint32_t kGranulesPerPage = 4096 >> kGranuleBits;
+    static constexpr std::size_t kShardCount = 64;
+    // Lock-free 64 KiB summary bitmap covering the first 4 GiB of physical address space (8 KiB).
+    static constexpr std::uint64_t kSummaryShift = 16;
+    static constexpr std::size_t kSummaryPages = 1u << (32 - kSummaryShift); // 65536 blocks = 4 GiB
+    static constexpr std::size_t kSummaryWords = kSummaryPages / 64;         // 1024 u64s = 8 KiB
+
+    enum class RangeEvent : std::uint8_t {
+        BufferGpuWrite,
+        ImageGpuWrite,
+        QueryReportWrite,
+        GuestDownload,
+        EngineWrite,
+        InlineWrite,
+        DiscardedGpuWrite,
+        Unmap,
+    };
+
+    explicit Manager(ResourceLifetimeManager* lifetime = nullptr) noexcept;
+    ~Manager() = default;
+
+    Manager(const Manager&) = delete;
+    Manager& operator=(const Manager&) = delete;
+
+    /// Parses NXEMU_COHERENCE_MANAGER (unset/0 -> Off, verify -> Verify, 1/active -> Active).
+    [[nodiscard]] static ManagerMode ParseEnvMode() noexcept;
+
+    void AttachLifetimeManager(ResourceLifetimeManager* lifetime) noexcept {
+        m_lifetime = lifetime;
+    }
+
+    // --- Contract 5.6 Questions (Physical Address Space) ---
+
+    /// Lock-free conservative query: false guarantees no active GPU/query/unknown write overlaps `range`.
+    [[nodiscard]] bool MayBeGpuWritten(PhysRange range) const noexcept;
+
+    /// Exact granule-level query across shards: true iff any 4-byte granule or unknown-write bound overlaps `range`.
+    [[nodiscard]] bool HasGpuDataExact(PhysRange range) const;
+
+    /// Returns the merged timeline point of all pending GPU/Query/DMA/Unknown writes overlapping `range`.
+    [[nodiscard]] TimelinePoint PendingWrites(PhysRange range) const;
+
+    /// Computes required visibility actions for `consumer` reading `range` (contract 5.3 & 5.6).
+    /// When `commit_visibility` is true and `consumer == Agent::GuestCpu` with `completed_now`
+    /// satisfying pending writes, marks fully covered granules visible to guest memory (Invariant I7).
+    [[nodiscard]] VisibilityAction MakeVisible(PhysRange range, Agent consumer,
+                                               const TimelinePoint& completed_now,
+                                               bool commit_visibility = false);
+
+    /// Declares reads, exact writes, and unknown-extent writes for a command/batch outside the draw.
+    [[nodiscard]] CoherencyDecision Declare(Agent writer, const MemoryAccessSet& accesses,
+                                            const TimelinePoint& completion);
+
+    /// Records a write or lifecycle event on a physical range (enforces I1, I2, I5, I6, I7).
+    void OnAgentWrite(PhysRange range, Agent writer, const TimelinePoint& completion = {});
+
+    /// Records an unknown-extent conservative write bound (contract 5.7).
+    void RecordUnknownWrite(PhysRange bound, const TimelinePoint& completion);
+
+    /// Clears unknown-extent bounds that have completed and been downloaded/invalidated.
+    void ClearUnknownWritesOverlapping(PhysRange range);
+
+    /// Records a mapping change (map/unmap/remap) and bumps the mapping generation (Invariant I3).
+    MappingGeneration OnMappingChanged(PhysRange range);
+    [[nodiscard]] MappingGeneration CurrentMappingGeneration() const noexcept {
+        return m_mapping_generation.load(std::memory_order_acquire);
+    }
+
+    /// Tracks SMMU multi-mapping aliases per physical page (Invariant I5).
+    void OnAliasMapped(std::uint64_t physical_page);
+    void OnAliasReleased(std::uint64_t physical_page);
+    [[nodiscard]] bool IsAliasedPage(std::uint64_t physical_page) const;
+
+    // --- Device-Memory View Helpers (for BufferCache / TextureCache / DeviceMemoryManager) ---
+
+    template <typename DeviceMemory>
+    void OnDeviceRange(DeviceMemory& memory, RangeEvent event, std::uint64_t device_addr,
+                       std::uint64_t size, const TimelinePoint& completion = {}) {
+        if (size == 0) {
+            return;
+        }
+        if (event == RangeEvent::ImageGpuWrite) {
+            // Fast path: skip page translation entirely when no SMMU aliases exist.
+            if (m_aliased_page_count.load(std::memory_order_acquire) == 0) {
+                return;
+            }
+            std::vector<PhysPiece>& pieces = ThreadScratch();
+            CollectPieces(memory, device_addr, 1, pieces);
+            if (size > 1) {
+                CollectPieces(memory, device_addr + size - 1, 1, pieces);
+            }
+            RecordPieces(event, pieces, completion);
+            return;
+        }
+        // Fast path: clear/unmap events on a completely clean manager need no page walk.
+        if (event != RangeEvent::BufferGpuWrite && event != RangeEvent::QueryReportWrite &&
+            event != RangeEvent::Unmap && m_active_gpu_pages.load(std::memory_order_acquire) == 0) {
+            if (event == RangeEvent::GuestDownload) {
+                m_guest_downloads.fetch_add(1, std::memory_order_relaxed);
+            }
+            return;
+        }
+        // Single-page stack fast path (covers >95% of buffer writes/downloads with zero TLS vector touch).
+        const std::uint64_t page_end = (device_addr | (kPageSize - 1)) + 1;
+        if (device_addr + size <= page_end) {
+            const std::uint64_t physical = memory.GetPhysicalRawAddressFromDAddr(device_addr);
+            if (physical != 0) {
+                const PhysPiece piece{
+                    .page = physical >> kPageBits,
+                    .begin = static_cast<std::uint32_t>(device_addr & (kPageSize - 1)),
+                    .end = static_cast<std::uint32_t>(
+                        (((device_addr + size - 1) & (kPageSize - 1)) + 1)),
+                };
+                RecordSinglePiece(event, piece, completion);
+            }
+            return;
+        }
+        std::vector<PhysPiece>& pieces = ThreadScratch();
+        CollectPieces(memory, device_addr, size, pieces);
+        RecordPieces(event, pieces, completion);
+    }
+
+    /// Evaluates a guest CPU write on a device range.
+    /// `can_skip_coarse_flush` is set to true ONLY when the entire 4 KiB page(s) touched by the
+    /// write have NO active GPU data and NO unknown-write bound (preserving Invariant I7 for
+    /// BufferCache's 4 KiB page-granularity WordManager).
+    struct CpuWriteCheck {
+        bool has_exact_gpu_data = false;
+        bool has_page_gpu_data = false;
+        bool can_skip_coarse_flush = false;
+    };
+
+    template <typename DeviceMemory>
+    CpuWriteCheck CheckDeviceCpuWrite(DeviceMemory& memory, std::uint64_t device_addr,
+                                      std::uint64_t size, bool legacy_tracker_gpu_modified,
+                                      bool legacy_keeps_gpu_data, bool verify_mode) {
+        CpuWriteCheck out{};
+        if (size == 0) {
+            return out;
+        }
+        // Lock-free fast path: when no active GPU pages or unknown bounds exist at all.
+        if (m_active_gpu_pages.load(std::memory_order_acquire) == 0 &&
+            m_unknown_write_count.load(std::memory_order_acquire) == 0) {
+            m_cpu_writes.fetch_add(1, std::memory_order_relaxed);
+            if (legacy_tracker_gpu_modified) {
+                out.can_skip_coarse_flush = true;
+                m_conservative_avoided.fetch_add(1, std::memory_order_relaxed);
+            }
+            return out;
+        }
+        // Single-page stack fast path (avoids TLS vector traffic on >95% of CPU writes).
+        const std::uint64_t page_end = (device_addr | (kPageSize - 1)) + 1;
+        if (device_addr + size <= page_end) {
+            const std::uint64_t physical = memory.GetPhysicalRawAddressFromDAddr(device_addr);
+            if (physical == 0) {
+                m_cpu_writes.fetch_add(1, std::memory_order_relaxed);
+                return out;
+            }
+            const PhysPiece piece{
+                .page = physical >> kPageBits,
+                .begin = static_cast<std::uint32_t>(device_addr & (kPageSize - 1)),
+                .end = static_cast<std::uint32_t>(
+                    (((device_addr + size - 1) & (kPageSize - 1)) + 1)),
+            };
+            return EvaluateSingleCpuWrite(piece, legacy_tracker_gpu_modified, legacy_keeps_gpu_data,
+                                          verify_mode);
+        }
+        std::vector<PhysPiece>& pieces = ThreadScratch();
+        CollectPieces(memory, device_addr, size, pieces);
+        return EvaluateCpuWritePieces(pieces, legacy_tracker_gpu_modified, legacy_keeps_gpu_data,
+                                      verify_mode);
+    }
+
+    void OnFrame(std::uint64_t report_interval = 600);
+    [[nodiscard]] ManagerStats GetStats() const noexcept;
+    void Reset();
+
+private:
+    using GranuleMask = std::array<std::uint64_t, kGranulesPerPage / 64>; // 16 * 8 = 128 bytes
+
+    struct PageState {
+        GranuleMask gpu_granules{};
+        TimelinePoint pending_write{};
+        WriteState write_state = WriteState::Visible;
+        Agent last_writer = Agent::GuestCpu;
+    };
+
+    struct Shard {
+        mutable std::mutex mutex;
+        std::atomic<std::uint32_t> active_pages{0};
+        std::atomic<std::uint32_t> active_aliases{0};
+        std::unordered_map<std::uint64_t, PageState> pages;
+        std::unordered_map<std::uint64_t, std::uint32_t> alias_counts;
+    };
+
+    struct UnknownBound {
+        PhysRange range;
+        TimelinePoint completion;
+    };
+
+    static std::vector<PhysPiece>& ThreadScratch() {
+        thread_local std::vector<PhysPiece> pieces;
+        pieces.clear();
+        return pieces;
+    }
+
+    template <typename DeviceMemory>
+    static void CollectPieces(DeviceMemory& memory, std::uint64_t device_addr, std::uint64_t size,
+                              std::vector<PhysPiece>& out) {
+        std::uint64_t cursor = device_addr;
+        const std::uint64_t end = device_addr + size;
+        while (cursor < end) {
+            const std::uint64_t page_end = (cursor | (kPageSize - 1)) + 1;
+            const std::uint64_t piece_end = page_end < end ? page_end : end;
+            const std::uint64_t physical = memory.GetPhysicalRawAddressFromDAddr(cursor);
+            if (physical != 0) {
+                out.push_back(PhysPiece{
+                    .page = physical >> kPageBits,
+                    .begin = static_cast<std::uint32_t>(cursor & (kPageSize - 1)),
+                    .end = static_cast<std::uint32_t>(((piece_end - 1) & (kPageSize - 1)) + 1),
+                });
+            }
+            cursor = piece_end;
+        }
+    }
+
+    [[nodiscard]] static std::size_t ShardIndex(std::uint64_t page) noexcept {
+        // Mix bits so sequential pages spread across shards.
+        return static_cast<std::size_t>((page ^ (page >> 6)) & (kShardCount - 1));
+    }
+
+    void MarkSummaryBit(std::uint64_t page) noexcept;
+    [[nodiscard]] bool TestSummaryPage(std::uint64_t page) const noexcept;
+    [[nodiscard]] bool TestSummaryRange(PhysRange range) const noexcept;
+    void RecordSinglePiece(RangeEvent event, const PhysPiece& piece,
+                           const TimelinePoint& completion);
+    void RecordPieces(RangeEvent event, const std::vector<PhysPiece>& pieces,
+                      const TimelinePoint& completion);
+    CpuWriteCheck EvaluateSingleCpuWrite(const PhysPiece& piece, bool legacy_tracker_gpu_modified,
+                                         bool legacy_keeps_gpu_data, bool verify_mode);
+    CpuWriteCheck EvaluateCpuWritePieces(const std::vector<PhysPiece>& pieces,
+                                         bool legacy_tracker_gpu_modified,
+                                         bool legacy_keeps_gpu_data, bool verify_mode);
+    void SetPageGranules(Shard& shard, std::uint64_t page, std::uint32_t begin, std::uint32_t end,
+                         Agent writer, const TimelinePoint& completion);
+    void ClearPageGranules(Shard& shard, std::uint64_t page, std::uint32_t begin,
+                           std::uint32_t end);
+    [[nodiscard]] bool HasUnknownWriteOverlapping(PhysRange range) const;
+    [[nodiscard]] TimelinePoint PendingUnknownWrites(PhysRange range) const;
+
+    ResourceLifetimeManager* m_lifetime = nullptr;
+    std::array<Shard, kShardCount> m_shards;
+
+    // Lock-free 64 KiB summary bitmap (never cleared on hot path -> monotonic "never GPU written" proof).
+    std::array<std::atomic<std::uint64_t>, kSummaryWords> m_summary_bits{};
+    std::atomic<std::uint64_t> m_high_phys_pages{0}; // pages >= 4 GiB (Switch 2 >4 GB physical space)
+
+    mutable std::mutex m_unknown_mutex;
+    std::vector<UnknownBound> m_unknown_writes;
+    std::atomic<std::uint32_t> m_unknown_write_count{0};
+
+    std::atomic<MappingGeneration> m_mapping_generation{1};
+    std::atomic<std::uint64_t> m_active_gpu_pages{0};
+    std::atomic<std::uint64_t> m_aliased_page_count{0};
+    std::atomic<std::uint64_t> m_gpu_writes{0};
+    std::atomic<std::uint64_t> m_unknown_write_events{0};
+    std::atomic<std::uint64_t> m_guest_downloads{0};
+    std::atomic<std::uint64_t> m_cpu_writes{0};
+    std::atomic<std::uint64_t> m_cpu_writes_over_gpu{0};
+    std::atomic<std::uint64_t> m_conservative_avoided{0};
+    std::atomic<std::uint64_t> m_verify_missed{0};
+    std::atomic<std::uint64_t> m_alias_invalidations{0};
+    std::atomic<std::uint64_t> m_mapping_changes{0};
+    std::atomic<std::uint64_t> m_declarations{0};
+    std::atomic<std::uint64_t> m_frames{0};
+};
+
+} // namespace VideoCommon::Coherence

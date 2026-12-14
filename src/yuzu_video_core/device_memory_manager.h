@@ -25,6 +25,10 @@
 #include <nxemu-module-spec/cpu.h>
 #include <nxemu-module-spec/operating_system.h>
 
+namespace VideoCommon::Coherence {
+class Manager;
+}
+
 namespace Core {
 
 constexpr size_t DEVICE_PAGEBITS = 12ULL;
@@ -219,6 +223,14 @@ public:
     [[nodiscard]] VideoCommon::CacheType FilterFlushCaches(
         DAddr addr, u64 size, VideoCommon::CacheType requested) const {
         return flush_cache_filter.Filter(addr, size, requested);
+    }
+
+    void SetCoherenceManager(VideoCommon::Coherence::Manager* manager) noexcept {
+        coherence_manager.store(manager, std::memory_order_release);
+    }
+
+    [[nodiscard]] VideoCommon::Coherence::Manager* GetCoherenceManager() const noexcept {
+        return coherence_manager.load(std::memory_order_acquire);
     }
 
     static constexpr size_t AS_BITS = Traits::device_virtual_bits;
@@ -571,6 +583,7 @@ private:
     std::mutex detached_holds_mutex;
     std::unordered_map<size_t, s32> detached_read_cached_holds;
     std::atomic<bool> has_detached_holds{false};
+    std::atomic<VideoCommon::Coherence::Manager*> coherence_manager{nullptr};
 };
 
 } // namespace Core

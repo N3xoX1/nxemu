@@ -96,11 +96,15 @@ add_library(video_core STATIC
     renderer_vulkan/guest_recipe_input_cache.h
     buffer_cache/buffer_base.h
     coherence/contract.h
+    coherence/manager.cpp
+    coherence/manager.h
     ir/ir_types.h
     ir/maxwell_frontend.cpp
     ir/maxwell_frontend.h
     coherence/observer.cpp
     coherence/observer.h
+    lifetime/resource_lifetime.cpp
+    lifetime/resource_lifetime.h
     buffer_cache/buffer_cache_base.h
     buffer_cache/buffer_cache.cpp
     buffer_cache/buffer_cache.h

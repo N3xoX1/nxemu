@@ -575,6 +575,11 @@ void TextureCache<P>::TickFrame()
 {
     BumpDescriptorEpoch();
     ++runtime_table_epoch;
+    // Reclaim GPU-completed retired resources before checking GC pressure.
+    const bool near_memory_limit = total_used_memory > minimum_memory;
+    sentenced_framebuffers.Tick(near_memory_limit);
+    sentenced_image_view.Tick(false);
+    sentenced_images.Tick(false);
     // If we can obtain the memory info, use it instead of the estimate.
     if (runtime.CanReportMemoryUsage())
     {
@@ -584,9 +589,6 @@ void TextureCache<P>::TickFrame()
     {
         RunGarbageCollector();
     }
-    sentenced_images.Tick();
-    sentenced_framebuffers.Tick();
-    sentenced_image_view.Tick();
     TickAsyncDecode();
 
     runtime.TickFrame();
@@ -5339,7 +5341,8 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
     }
     if (!immediate_delete)
     {
-        sentenced_images.Push(std::move(slot_images[image_id]));
+        const u64 retired_bytes = slot_images[image_id].guest_size_bytes;
+        sentenced_images.Push(std::move(slot_images[image_id]), retired_bytes);
     }
     slot_images.erase(image_id);
 
@@ -5564,6 +5567,12 @@ void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id)
     }
     image.flags |= ImageFlagBits::GpuModified;
     NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::ImageGpuWrite, image.cpu_addr, image.guest_size_bytes));
+    if (coherence_manager) [[unlikely]]
+    {
+        coherence_manager->OnDeviceRange(device_memory,
+                                         Coherence::Manager::RangeEvent::ImageGpuWrite,
+                                         image.cpu_addr, image.guest_size_bytes);
+    }
     // Render targets are marked on every draw, only check them when an alias reads them
     SetImageModificationTick(image, ++modification_tick,
                              !binding_compute && HasAliasReaders(image) &&
