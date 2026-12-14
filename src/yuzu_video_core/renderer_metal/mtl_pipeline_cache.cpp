@@ -2711,8 +2711,8 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         return pipeline;
     };
 
-    const bool shaders_dirty =
-        maxwell3d->dirty.flags[VideoCommon::Dirty::Shaders] || !StagesMatchRegisters();
+    // RefreshStages can also replace invalidated shader code at unchanged addresses.
+    const auto previous_hashes = graphics_key.unique_hashes;
     if (!RefreshStages(graphics_key.unique_hashes)) {
         current_graphics_pipeline = nullptr;
         looked_up_generation = 0;
@@ -2732,7 +2732,8 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         graphics_key.texture_pool = {pool.num_textures,
                                      pool.linked_samplers ? 0U : pool.num_samplers};
     }
-    if (!shaders_dirty && looked_up_generation == graphics_state_generation &&
+    if (previous_hashes == graphics_key.unique_hashes &&
+        looked_up_generation == graphics_state_generation &&
         hle_replacements == graphics_key.hle_replacements &&
         prev_cbuf_sizes == graphics_key.cbuf_sizes &&
         prev_texture_pool == graphics_key.texture_pool && last_graphics_entry != nullptr) {

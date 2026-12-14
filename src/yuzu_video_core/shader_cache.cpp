@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include <cstring>
 #include <algorithm>
 #include <array>
 #include <functional>
@@ -91,19 +90,17 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
         // Step 3 of the GPU IR: the stages come from the draw's block
         if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
             from_registers(programs);
-            if (base_addr != block->region ||
-                std::memcmp(programs.data(), block->programs.data(), sizeof(programs)) != 0) {
+            if (base_addr != block->region || programs != block->programs) {
                 VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Programs);
             }
         }
         base_addr = block->region;
-        std::memcpy(programs.data(), block->programs.data(), sizeof(programs));
-    } else {
+        programs = block->programs;
+    } else
+#endif
+    {
         from_registers(programs);
     }
-#else
-    from_registers(programs);
-#endif
     stage_engine = maxwell3d;
     stage_region = base_addr;
     stage_rasterize = regs.rasterize_enable != 0;

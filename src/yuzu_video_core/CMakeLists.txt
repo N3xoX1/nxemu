@@ -405,7 +405,8 @@ endif()
 # Off in release builds: the hooks cost about 1 % FPS in TOTK even when NXEMU_GPU_IR is unset
 option(NXEMU_GPU_IR "Build the experimental GPU IR (NXEMU_GPU_IR=1|verify at run time)" OFF)
 if(NXEMU_GPU_IR)
-    target_compile_definitions(video_core PRIVATE NXEMU_GPU_IR=1)
+    # Changes the layout of engine classes in public headers.
+    target_compile_definitions(video_core PUBLIC NXEMU_GPU_IR=1)
 endif()
 target_include_directories(video_core PRIVATE ${CMAKE_SOURCE_DIR}/src/nxemu-video)
 if(ANDROID AND NXEMU_ENABLE_ANDROID_ADPF)
