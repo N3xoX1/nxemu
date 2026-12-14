@@ -98,23 +98,23 @@ void TestRoundTripAndMismatch() {
     assert(stats.header_valid && !stats.config_matched);
 
     // Mismatched ABI / codegen version / NSO hash / build_id MUST reject
-    auto bad_abi = cfg; bad_abi.abi_id = AbiId::OwnStrict;
+    AotCacheConfig bad_abi = cfg; bad_abi.abi_id = AbiId::OwnStrict;
     assert(!DeserializeModule(blob.data(), blob.size(), bad_abi, key, loaded));
-    auto bad_ver = cfg; bad_ver.codegen_version = 2;
+    AotCacheConfig bad_ver = cfg; bad_ver.codegen_version = 2;
     assert(!DeserializeModule(blob.data(), blob.size(), bad_ver, key, loaded));
-    auto bad_key = key; bad_key.nso_hash ^= 1;
+    AotModuleKey bad_key = key; bad_key.nso_hash ^= 1;
     assert(!DeserializeModule(blob.data(), blob.size(), cfg, bad_key, loaded));
-    auto bad_bid = key; bad_bid.build_id[5] ^= 0x80;
+    AotModuleKey bad_bid = key; bad_bid.build_id[5] ^= 0x80;
     assert(!DeserializeModule(blob.data(), blob.size(), cfg, bad_bid, loaded));
 
     // Single-bit header corruption -> header_valid == false
-    auto corrupt_hdr = blob;
+    std::vector<uint8_t> corrupt_hdr = blob;
     corrupt_hdr[12] ^= 0x01;
     assert(!DeserializeModule(corrupt_hdr.data(), corrupt_hdr.size(), cfg, key, loaded, &stats));
     assert(!stats.header_valid);
 
     // Single-bit corruption inside entry #1 payload -> entry #1 skipped, entries #0 and #2 still load!
-    auto corrupt_entry = blob;
+    std::vector<uint8_t> corrupt_entry = blob;
     corrupt_entry[blob.size() / 2] ^= 0x40;
     assert(DeserializeModule(corrupt_entry.data(), corrupt_entry.size(), cfg, key, loaded, &stats));
     assert(stats.entries_loaded == 2 && stats.entries_corrupt == 1);
@@ -138,9 +138,9 @@ void TestDiskLruAndInvalidation() {
     // Cross multiple streaming boundaries and verify the wire format.
     {
         AotCacheStore store(dir, cfg, 64ull << 20);
-        const auto large = MakeKey(0x33, 995);
-        auto a = MakeSampleEntry(0x1000, 1100000);
-        auto b = MakeSampleEntry(0x4000, 1200000);
+        const AotModuleKey large = MakeKey(0x33, 995);
+        AotEntry a = MakeSampleEntry(0x1000, 1100000);
+        AotEntry b = MakeSampleEntry(0x4000, 1200000);
         store.Put(large, a);
         store.Put(large, b);
         assert(store.SaveModule(large));
@@ -161,7 +161,7 @@ void TestDiskLruAndInvalidation() {
         assert(loaded.LoadModule(large, &stats));
         assert(stats.entries_loaded == 1 && stats.entries_corrupt == 1);
         assert(!loaded.Get(large, 0x1000) && loaded.Get(large, 0x4000));
-        auto stale = cfg;
+        AotCacheConfig stale = cfg;
         ++stale.codegen_version;
         AotCacheStore incompatible(dir, stale);
         assert(!incompatible.LoadModule(large, &stats));
@@ -182,7 +182,7 @@ void TestDiskLruAndInvalidation() {
         LoadModuleStats stats{};
         assert(store.LoadModule(key, &stats));
         assert(stats.entries_loaded == 3 && stats.entries_corrupt == 0);
-        auto e = store.Get(key, 0x3000);
+        std::shared_ptr<const AotEntry> e = store.Get(key, 0x3000);
         assert(e && e->code.size() == 2048 && e->trap_sites.size() == 2);
         // Invalidate non-contiguous second guest range of 0x1000 (at 0x2000..0x2080)
         const size_t inv = store.InvalidateRange(key, 0x2010, 16);
@@ -243,7 +243,7 @@ void TestConcurrency() {
             (void)store.SaveModule(key);
         }
     });
-    for (auto& th : threads) th.join();
+    for (std::thread& th : threads) th.join();
     stop.store(true, std::memory_order_relaxed);
     saver.join();
 
@@ -263,7 +263,7 @@ int main() {
     std::array<uint8_t, 65> text{};
     for (size_t i = 0; i < text.size(); ++i) text[i] = static_cast<uint8_t>(i);
     for (size_t n = 0; n <= text.size(); ++n) {
-        auto key = MakeModuleKey(text.data(), n, 0x80000000);
+        AotModuleKey key = MakeModuleKey(text.data(), n, 0x80000000);
         assert(key == MakeModuleKey(text.data(), n, 0x80000000));
         for (size_t j = 0; j < n; ++j) {
             text[j] ^= 0x80;

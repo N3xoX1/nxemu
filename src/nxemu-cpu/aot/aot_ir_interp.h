@@ -97,9 +97,9 @@ inline u32 LogicFlags(u64 r, bool is64) {
 template <typename FunctionIR, typename BlockKindT>
 bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
     using namespace Detail;
-    auto& val = st.val;
-    auto& hi = st.hi;
-    auto& flags = st.flags;
+    std::vector<u64>& val = st.val;
+    std::vector<u64>& hi = st.hi;
+    std::vector<u32>& flags = st.flags;
     val.assign(fn.insts.size(), 0);
     hi.assign(fn.insts.size(), 0);
     flags.assign(fn.insts.size(), 0);
@@ -127,11 +127,11 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
     u64 steps = 0;
     while (bi >= 0) {
         if (++steps > max_steps) return false; // also bound cycles of empty blocks
-        auto& seen = st.coverage[static_cast<size_t>(bi)];
-        const auto& b = fn.blocks[static_cast<size_t>(bi)];
+        u8& seen = st.coverage[static_cast<size_t>(bi)];
+        const typename decltype(fn.blocks)::value_type& b = fn.blocks[static_cast<size_t>(bi)];
         for (u32 k = b.first_inst; k < b.first_inst + b.num_insts; ++k) {
             if (++steps > max_steps) return false;
-            const auto& i = fn.insts[k];
+            const typename decltype(fn.insts)::value_type& i = fn.insts[k];
             u64 r = 0;
             switch (static_cast<Op>(i.opcode)) {
             case Op::Void: case Op::A64SetPC: case Op::PushRSB: case Op::A64SetCheckBit: break;
@@ -268,7 +268,7 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
         }
         case BlockKindT::CheckBit: {
             if (b.term_value == ~0u) return false;
-            const auto& t = fn.insts[b.term_value];
+            const typename decltype(fn.insts)::value_type& t = fn.insts[b.term_value];
             const u64 bit = t.args[0].kind == 1 ? val[t.args[0].ref] : t.args[0].imm;
             const unsigned edge = (bit & 1) ? 0 : 1;
             seen |= static_cast<u8>(1u << edge);
@@ -279,7 +279,7 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
         case BlockKindT::Return: {
             seen = 3;
             if (b.term_value == ~0u) return false;
-            const auto& t = fn.insts[b.term_value];
+            const typename decltype(fn.insts)::value_type& t = fn.insts[b.term_value];
             st.return_target = t.args[0].kind == 1 ? val[t.args[0].ref] : t.args[0].imm;
             return true;
         }
@@ -318,8 +318,8 @@ bool BehavesAsMemcpy(const FunctionIR& fn) {
     u64 seed = 12345;
     std::vector<u8> expected;
     const auto sample = [&](u64 len, u64 so, u64 doff, bool alias) {
-        auto& dst = st.mem[1].bytes;
-        auto& src = alias ? dst : st.mem[0].bytes;
+        std::vector<u8>& dst = st.mem[1].bytes;
+        std::vector<u8>& src = alias ? dst : st.mem[0].bytes;
         FillSample(seed, src.data() + kGuard + so, len);
         FillSample(seed, dst.data() + kGuard + doff, len);
         expected = dst;

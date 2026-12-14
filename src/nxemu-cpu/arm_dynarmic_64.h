@@ -63,7 +63,7 @@ private:
     ArmDynarmic64(const ArmDynarmic64 &) = delete;
     ArmDynarmic64 & operator=(const ArmDynarmic64 &) = delete;
 
-    std::shared_ptr<Dynarmic::A64::Jit> MakeJit(IKernelProcess & process) const;
+    std::shared_ptr<Dynarmic::A64::Jit> MakeJit(IKernelProcess & process);
     void EnsureJitOwnsState();
 
     std::shared_ptr<Dynarmic::A64::Jit> m_jit{};
@@ -74,6 +74,7 @@ private:
     std::unique_ptr<NxCpu::Aot::AotGuestState> m_aot_state;
     // Lazy state ownership: avoids 880-byte SyncFrom/ToDynarmic copies across SVC and Preempt exits.
     bool m_aot_state_owner{false};
+    bool m_aot_config_compatible{false};
     uint32_t m_aot_pstate_low{0};
 #endif
     bool m_uses_wall_clock;

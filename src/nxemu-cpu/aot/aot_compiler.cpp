@@ -37,7 +37,7 @@ Internal::ByteLoop RecognizeByteLoop(const Internal::FunctionIR& fn, const std::
     if (w[0] == 0x38001401 && w[1] == dec && w[2] == 0x54ffffc1 && block(0, 3)) return Loop::Fill;
     if (w[0] == 0xf8008401 && w[1] == dec && w[2] == 0x54ffffc1 && block(0, 3)) return Loop::Fill64;
     if (w[0] == 0xf800841f && w[1] == dec && w[2] == 0x54ffffc1 && block(0, 3)) return Loop::Zero64;
-    const auto a = w[0] & 31, b = w[1] & 31;
+    const uint32_t a = w[0] & 31, b = w[1] & 31;
     if (a < 3 || a == 31) return Loop::None;
     if (w[2] == dec && w[3] == 0x54ffffa1 && block(0, 4)) {
         if (w[0] == 0x38401420 + a && w[1] == 0x38001400 + a) return Loop::Copy;
@@ -57,6 +57,7 @@ Internal::ByteLoop RecognizeByteLoop(const Internal::FunctionIR& fn, const std::
 }
 
 thread_local uint32_t g_active_fpcr = 0;
+thread_local uint32_t* g_active_fpsr = nullptr;
 
 uint64_t NanOne(uint64_t a, uint64_t b, uint64_t c, uint64_t r, unsigned bits, bool three) {
     (void)r;
@@ -78,10 +79,10 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
     Internal::SlotTable slots;
     const bool strict_regs = !m_opts.verified_abi && !m_opts.aapcs_abi;
     const auto boundary = [&](uint64_t pc) {
-        const auto offset = pc - job.module_base;
+        const uint64_t offset = pc - job.module_base;
         if (job.module_size && offset >= job.module_size) return true;
         if (is_start && is_start(pc)) return true;
-        const auto word = offset >> 8;
+        const uint64_t word = offset >> 8;
         return job.targets && word < job.targets->size() &&
                ((*job.targets)[word] & (uint64_t{1} << ((offset >> 2) & 63))) != 0;
     };
@@ -102,7 +103,7 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
     };
     std::array<uint32_t, 6> header{};
     const auto bounded_read = [&](uint64_t pc) -> std::optional<uint32_t> {
-        const auto offset = pc - job.module_base;
+        const uint64_t offset = pc - job.module_base;
         if (!budget || (pc & 3) || (job.module_size && (job.module_size < 4 || offset > job.module_size - 4))) {
             truncated = true;
             return std::nullopt;
@@ -147,7 +148,7 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
             uint8_t* out = static_cast<uint8_t*>(dst);
             for (size_t off = 0; off < size; ) {
                 const uint64_t aligned = (addr + off) & ~uint64_t{3};
-                const auto w = read(aligned);
+                const std::optional<uint32_t> w = read(aligned);
                 if (!w) return false;
                 const size_t shift = static_cast<size_t>((addr + off) & 3u);
                 const size_t take = std::min<size_t>(4u - shift, size - off);
@@ -180,10 +181,10 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
             // Never infer dead registers from a partial caller index.
             constexpr uint64_t chunk = 64 * 1024;
             for (uint64_t off = 0; off < size; off += chunk) {
-                const auto bytes = std::min(chunk, size - off);
+                const uint64_t bytes = std::min(chunk, size - off);
                 if (read_block && read_block(base + off, code.data() + off, bytes)) continue;
                 for (uint64_t i = off; i < off + bytes; i += 4) {
-                    const auto w = read(base + i);
+                    const std::optional<uint32_t> w = read(base + i);
                     if (!w) return false;
                     std::memcpy(code.data() + i, &*w, 4);
                 }
@@ -200,7 +201,7 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
         AbiScan::Annotate<Internal::FunctionIR, Internal::BlockKind>(fn, *scan);
     }
     Internal::CompiledBlob blob;
-    const auto guest_insts = fn.guest_insts;
+    const uint32_t guest_insts = fn.guest_insts;
     std::string err = Internal::CompileFunctionX64(std::move(fn), m_opts, blob);
     if (!err.empty()) {
         if (out_error) *out_error = std::move(err);
@@ -212,7 +213,7 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
     out_entry.entry_offset = blob.entry_offset;
     out_entry.guest_inst_count = guest_insts;
     out_entry.code = std::move(blob.code);
-    for (auto& site : blob.resumes) site.guest_pc_offset -= job.module_base;
+    for (AotResumeSite& site : blob.resumes) site.guest_pc_offset -= job.module_base;
     out_entry.resume_sites = std::move(blob.resumes);
 
     finish_range();
@@ -253,7 +254,7 @@ CompileCallback AotCompiler::MakeCompileCallback(CodeReader read, StartPredicate
 
 uint64_t NXEMU_AOT_CALLBACK AotCompiler::NanFixup(uint64_t a, uint64_t b, uint64_t c, uint64_t r, uint64_t info) {
     if (FpHelper::OpOf(info) != 0) {
-        FpHelper::Run(reinterpret_cast<uint8_t*>(a), info, g_active_fpcr);
+        FpHelper::Run(reinterpret_cast<uint8_t*>(a), info, g_active_fpcr, g_active_fpsr);
         return 0;
     }
     const unsigned bits = static_cast<unsigned>(info & 0xFF);
@@ -374,14 +375,17 @@ uint64_t AotCompiler::Execute(AotBackgroundTier& tier, AotGuestState& st, uint8_
         st.wt_pages = st.wt_l2_offset;
     }
     const uint32_t prev_fpcr = g_active_fpcr;
+    uint32_t* const prev_fpsr = g_active_fpsr;
     g_active_fpcr = st.fpcr;
+    g_active_fpsr = &st.fpsr;
     const uint64_t ret = tier.ExecuteRaw(&st, membase, host_entry);
     g_active_fpcr = prev_fpcr;
+    g_active_fpsr = prev_fpsr;
     return ret;
 }
 
 void AotCompiler::SyncFromDynarmic(Dynarmic::A64::Jit& jit, uint64_t tpidrro, AotGuestState& st) {
-    const auto gpr = jit.GetRegisters();
+    const std::array<uint64_t, 31> gpr = jit.GetRegisters();
     for (size_t i = 0; i < 31; ++i) {
         st.x[i] = gpr[i];
     }

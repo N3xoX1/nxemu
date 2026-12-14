@@ -24,30 +24,30 @@ std::optional<LocalBranch> ResolveLocalBranch(Dynarmic::IR::Block& block, Local 
     namespace IR = Dynarmic::IR;
     using Op = IR::Opcode;
     const IR::Inst* pc = nullptr;
-    for (const auto& inst : block) {
+    for (const Dynarmic::IR::Inst& inst : block) {
         if (inst.GetOpcode() == Op::A64SetPC) {
             if (pc) return {};
             pc = &inst;
         }
     }
     if (!pc) return {};
-    const auto target = pc->GetArg(0);
+    const Dynarmic::IR::Value target = pc->GetArg(0);
     const auto valid = [&](u64 address) { return address && !(address & 3) && local(address); };
     if (target.IsImmediate()) {
-        const auto address = target.GetImmediateAsU64();
+        const u64 address = target.GetImmediateAsU64();
         if (valid(address)) return LocalBranch{address, address, 0};
         return {};
     }
-    const auto* select = target.GetInstRecursive();
+    const Dynarmic::IR::Inst* select = target.GetInstRecursive();
     if (select->GetOpcode() != Op::ConditionalSelect64 ||
         !select->GetArg(1).IsImmediate() || !select->GetArg(2).IsImmediate()) return {};
-    const auto yes = select->GetArg(1).GetImmediateAsU64();
-    const auto no = select->GetArg(2).GetImmediateAsU64();
+    const u64 yes = select->GetArg(1).GetImmediateAsU64();
+    const u64 no = select->GetArg(2).GetImmediateAsU64();
     if (!valid(yes) || !valid(no)) return {};
     // Re-evaluate the condition at the terminal only if guest flags cannot
     // have changed. Keep the original select for the visible scratch GPR.
     bool seen = false;
-    for (const auto& inst : block) {
+    for (const Dynarmic::IR::Inst& inst : block) {
         if (&inst == select) seen = true;
         else if (seen && inst.GetOpcode() != Op::A64SetX && inst.GetOpcode() != Op::A64SetPC &&
                  inst.GetOpcode() != Op::Identity) return {};
@@ -66,7 +66,7 @@ inline uint32_t ExtractSwitchBound(Dynarmic::IR::Block& block, u32 cond, bool br
     const bool is_hs = (cond == 2 && !branch_taken_is_in_bounds) || (cond == 3 && branch_taken_is_in_bounds);
     if (!is_hi && !is_hs) return 0;
     const IR::Inst* set_nzcv = nullptr;
-    for (const auto& inst : block) {
+    for (const Dynarmic::IR::Inst& inst : block) {
         if (inst.GetOpcode() == Op::A64SetNZCV || inst.GetOpcode() == Op::A64SetNZCVRaw) {
             set_nzcv = &inst;
         }
@@ -96,7 +96,7 @@ std::vector<u64> ResolveLocalJumpTable(Dynarmic::IR::Block& block, uint32_t coun
     using Op = IR::Opcode;
     if (count < 2 || count > 256) return {};
     const IR::Inst* pc = nullptr;
-    for (const auto& inst : block) {
+    for (const Dynarmic::IR::Inst& inst : block) {
         if (inst.GetOpcode() == Op::A64SetPC) {
             if (pc) return {};
             pc = &inst;

@@ -130,10 +130,15 @@ inline std::uint64_t ProcessNaNsBits(std::uint64_t a, std::uint64_t b, std::uint
 
 // FPMax / FPMin / FPMaxNum / FPMinNum (no default NaN; flushes denormals when fz is set)
 template<typename T>
-T MinMax(T a, T b, std::uint64_t op, bool fz = false) {
+T MinMax(T a, T b, std::uint64_t op, bool fz = false, Dynarmic::FP::FPSR* fpsr = nullptr) {
     if (fz) {
-        a = FlushDenorm(a);
-        b = FlushDenorm(b);
+        const T fa_flushed = FlushDenorm(a);
+        const T fb_flushed = FlushDenorm(b);
+        if (fpsr && (fa_flushed != a || fb_flushed != b)) {
+            fpsr->IDC(true);
+        }
+        a = fa_flushed;
+        b = fb_flushed;
     }
     const bool is_max = op == kMax || op == kMaxNum;
     if (op == kMaxNum || op == kMinNum) {
@@ -144,11 +149,17 @@ T MinMax(T a, T b, std::uint64_t op, bool fz = false) {
             b = inf;
         }
     }
-    if (IsSNan(a)) return a | Fmt<T>::quiet;
-    if (IsSNan(b)) return b | Fmt<T>::quiet;
+    if (IsSNan(a)) {
+        if (fpsr) fpsr->IOC(true);
+        return a | Fmt<T>::quiet;
+    }
+    if (IsSNan(b)) {
+        if (fpsr) fpsr->IOC(true);
+        return b | Fmt<T>::quiet;
+    }
     if (IsNan(a)) return a;
     if (IsNan(b)) return b;
-    const auto fa = Fmt<T>::F(a), fb = Fmt<T>::F(b);
+    const std::conditional_t<sizeof(T) == 4, float, double> fa = Fmt<T>::F(a), fb = Fmt<T>::F(b);
     if (fa == fb) {
         return is_max ? (a & b) : (a | b);  // +0 / -0
     }
@@ -156,48 +167,67 @@ T MinMax(T a, T b, std::uint64_t op, bool fz = false) {
 }
 
 template<typename T>
-std::uint64_t Lane(std::uint64_t info, T a, T b, T c, std::uint32_t fpcr_val = 0) {
+std::uint64_t Lane(std::uint64_t info, T a, T b, T c, std::uint32_t fpcr_val = 0,
+                   std::uint32_t* fpsr_out = nullptr) {
     using namespace Dynarmic::FP;
     FPCR fpcr{fpcr_val};
     FPSR fpsr{};
-    const auto rounding = static_cast<RoundingMode>((info >> kRoundShift) & 7);
+    const RoundingMode rounding = static_cast<RoundingMode>((info >> kRoundShift) & 7);
+    std::uint64_t res = 0;
     switch (OpOf(info)) {
     case kToFixed: {
         const std::size_t ibits = (info & kDst64) ? 64 : 32;
         const std::size_t fbits = (info >> kFbitsShift) & 0x7F;
-        return FPToFixed<T>(ibits, a, fbits, (info & kUnsigned) != 0, fpcr, rounding, fpsr);
+        res = FPToFixed<T>(ibits, a, fbits, (info & kUnsigned) != 0, fpcr, rounding, fpsr);
+        break;
     }
     case kMax: case kMin: case kMaxNum: case kMinNum:
-        return MinMax<T>(a, b, OpOf(info), (fpcr_val & 0x01000000u) != 0);
+        res = MinMax<T>(a, b, OpOf(info), (fpcr_val & 0x01000000u) != 0, &fpsr);
+        break;
     case kRecipEst:
-        return FPRecipEstimate<T>(a, fpcr, fpsr);
+        res = FPRecipEstimate<T>(a, fpcr, fpsr);
+        break;
     case kRSqrtEst:
-        return FPRSqrtEstimate<T>(a, fpcr, fpsr);
+        res = FPRSqrtEstimate<T>(a, fpcr, fpsr);
+        break;
     case kRecipStep:
-        return FPRecipStepFused<T>(a, b, fpcr, fpsr);
+        res = FPRecipStepFused<T>(a, b, fpcr, fpsr);
+        break;
     case kRSqrtStep:
-        return FPRSqrtStepFused<T>(a, b, fpcr, fpsr);
+        res = FPRSqrtStepFused<T>(a, b, fpcr, fpsr);
+        break;
     case kRoundInt:
-        return FPRoundInt<T>(a, fpcr, rounding, ((info >> kFbitsShift) & 1) != 0, fpsr);
+        res = FPRoundInt<T>(a, fpcr, rounding, ((info >> kFbitsShift) & 1) != 0, fpsr);
+        break;
     case kMulAdd:
-        return FPMulAdd<T>(a, b, c, fpcr, fpsr);
+        res = FPMulAdd<T>(a, b, c, fpcr, fpsr);
+        break;
     case kMulSub:
-        return FPMulSub<T>(a, b, c, fpcr, fpsr);
+        res = FPMulSub<T>(a, b, c, fpcr, fpsr);
+        break;
     default:
-        return 0;
+        break;
     }
+    if (fpsr_out) {
+        *fpsr_out |= fpsr.Value();
+    }
+    return res;
 }
 
 // Buffer mode: p holds op1, op2, op3 and the result (16 bytes each)
-inline void Run(std::uint8_t* p, std::uint64_t info, std::uint32_t fpcr_val = 0) {
+inline void Run(std::uint8_t* p, std::uint64_t info, std::uint32_t fpcr_val = 0,
+                std::uint32_t* fpsr_out = nullptr) {
     const unsigned bits = static_cast<unsigned>(info & kBitsMask);
     if (OpOf(info) == kDoubleToSingle) {
         using namespace Dynarmic::FP;
         FPSR fpsr{};
-        const auto rounding = static_cast<RoundingMode>((info >> kRoundShift) & 7);
+        const RoundingMode rounding = static_cast<RoundingMode>((info >> kRoundShift) & 7);
         std::uint64_t in;
         std::memcpy(&in, p, 8);
         const std::uint32_t out = FPConvert<std::uint32_t, std::uint64_t>(in, FPCR{fpcr_val}, rounding, fpsr);
+        if (fpsr_out) {
+            *fpsr_out |= fpsr.Value();
+        }
         std::memset(p + 48, 0, 16);
         std::memcpy(p + 48, &out, 4);
         return;
@@ -212,13 +242,13 @@ inline void Run(std::uint8_t* p, std::uint64_t info, std::uint32_t fpcr_val = 0)
             std::memcpy(&a, p + 4 * i, 4);
             std::memcpy(&b, p + 16 + 4 * i, 4);
             std::memcpy(&c, p + 32 + 4 * i, 4);
-            r = Lane<std::uint32_t>(info, a, b, c, fpcr_val);
+            r = Lane<std::uint32_t>(info, a, b, c, fpcr_val, fpsr_out);
         } else {
             std::uint64_t a, b, c;
             std::memcpy(&a, p + 8 * i, 8);
             std::memcpy(&b, p + 16 + 8 * i, 8);
             std::memcpy(&c, p + 32 + 8 * i, 8);
-            r = Lane<std::uint64_t>(info, a, b, c, fpcr_val);
+            r = Lane<std::uint64_t>(info, a, b, c, fpcr_val, fpsr_out);
         }
         if (to_fixed && !(info & kDst64)) {
             r &= 0xFFFFFFFFull;

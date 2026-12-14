@@ -150,6 +150,14 @@ void KProcess::Finalize()
     // Get the used memory size.
     const size_t used_memory_size = this->GetUsedNonSystemUserPhysicalMemorySize();
 
+    // Stop CPU cores (and any background AOT compilation workers reading process
+    // memory) before finalizing the page table.
+    for (auto & interface : m_cpucore)
+    {
+        interface.reset();
+    }
+    m_exclusive_monitor.reset();
+
     // Finalize the page table.
     m_page_table.Finalize();
 
@@ -196,13 +204,6 @@ void KProcess::Finalize()
         m_resource_limit->Release(Svc::LimitableResource::PhysicalMemoryMax, used_memory_size, used_memory_size - m_memory_release_hint);
         m_resource_limit->Close();
     }
-
-    // Clear expensive resources, as the destructor is not called for guest objects.
-    for (auto & interface : m_cpucore)
-    {
-        interface.reset();
-    }
-    m_exclusive_monitor.reset();
 
     // Perform inherited finalization.
     KSynchronizationObject::Finalize();

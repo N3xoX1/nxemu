@@ -98,7 +98,7 @@ void OwnCompiler::ChoosePins() {
     std::vector<std::vector<size_t>> preds(nb);
     std::vector<std::vector<size_t>> succs(nb);
     for (size_t bi = 0; bi < nb; ++bi) {
-        const auto kind = static_cast<BlockKind>(fn.blocks[bi].kind);
+        const BlockKind kind = static_cast<BlockKind>(fn.blocks[bi].kind);
         const int ns = (kind == BlockKind::Jump || kind == BlockKind::Call || kind == BlockKind::CallIndirect) ? 1
                        : (kind == BlockKind::Cond || kind == BlockKind::CheckBit) ? 2 : 0;
         for (int s = 0; s < ns; ++s) {
@@ -109,7 +109,7 @@ void OwnCompiler::ChoosePins() {
             }
         }
         if (kind == BlockKind::IndirectJump) {
-            if (auto it = fn.indirect_targets.find(fn.blocks[bi].end_pc); it != fn.indirect_targets.end()) {
+            if (std::map<u64, std::vector<u64>>::const_iterator it = fn.indirect_targets.find(fn.blocks[bi].end_pc); it != fn.indirect_targets.end()) {
                 for (u64 tgt : it->second) {
                     const int t = BlockIndex(tgt);
                     if (t >= 0) {
@@ -154,7 +154,7 @@ void OwnCompiler::ChoosePins() {
     for (size_t bi = 0; bi < nb; ++bi) {
         const BlockRec& b = fn.blocks[bi];
         const int wt = in_loop[bi] ? 16 : 1;
-        const auto bkind = static_cast<BlockKind>(b.kind);
+        const BlockKind bkind = static_cast<BlockKind>(b.kind);
         if (bkind == BlockKind::Call || bkind == BlockKind::CallIndirect) {
             call_weight_sum += wt;
         }
@@ -296,7 +296,7 @@ void OwnCompiler::ChoosePins() {
 
     const bool prune = CallLiveness() && has_calls;
     const auto is_call = [&](size_t bi) {
-        const auto kind = static_cast<BlockKind>(fn.blocks[bi].kind);
+        const BlockKind kind = static_cast<BlockKind>(fn.blocks[bi].kind);
         return kind == BlockKind::Call || kind == BlockKind::CallIndirect;
     };
     // 3. Function-wide live_in, may_def_out, and must_def_out dataflow for guest GPRs 0..30
@@ -417,7 +417,7 @@ void OwnCompiler::ChoosePins() {
         bool any_may = false, all_must = true;
         for (size_t bi = 0; bi < nb; ++bi) {
             if (!reachable[bi]) continue;
-            const auto kind = static_cast<BlockKind>(fn.blocks[bi].kind);
+            const BlockKind kind = static_cast<BlockKind>(fn.blocks[bi].kind);
             const bool is_exit = kind == BlockKind::Return || kind == BlockKind::TailCall ||
                                  kind == BlockKind::IndirectJump || kind == BlockKind::Exit ||
                                  blk_has_early_exit[bi];
@@ -538,7 +538,7 @@ void OwnCompiler::ChoosePins() {
 
         static constexpr int kXmmGprPool[5] = {6, 5, 4, 3, 2};  // xmm7..15 hold global Q0..Q8 pins
         size_t pool_idx = 0;
-        for (const auto& pc : pcands) {
+        for (const PairCand& pc : pcands) {
             if (pool_idx >= 5) break;
             if (gpr_xmm_pin[pc.g1] >= 0 || gpr_xmm_pin[pc.g2] >= 0) continue;
             const int hx = kXmmGprPool[pool_idx++];
@@ -578,7 +578,7 @@ void OwnCompiler::ChoosePins() {
     bool has_abnormal_exit = false;
     for (size_t bi = 0; bi < nb; ++bi) {
         if (!reachable[bi]) continue;
-        const auto bk = static_cast<BlockKind>(fn.blocks[bi].kind);
+        const BlockKind bk = static_cast<BlockKind>(fn.blocks[bi].kind);
         if (bk == BlockKind::IndirectJump || bk == BlockKind::Exit || bk == BlockKind::TailCall || blk_has_early_exit[bi]) {
             has_abnormal_exit = true;
             break;
@@ -622,7 +622,7 @@ void OwnCompiler::ChoosePins() {
             return global_used[a.second] != global_used[b.second] ? global_used[a.second] < global_used[b.second]
                                                                   : a.second < b.second;
         });
-        for (const auto& gc : glob_cands) {
+        for (const std::pair<int, int>& gc : glob_cands) {
             host_pool.push_back(gc);
         }
     }
@@ -655,10 +655,10 @@ void OwnCompiler::ChoosePins() {
 
     if (HasLocalPins()) {
         bool all_skip = !has_calls;
-        for (const auto& p : local_gpr_pins) {
+        for (const LocalGprPin& p : local_gpr_pins) {
             if (p.borrowed_global >= 0 || !p.skip_entry_load) all_skip = false;
         }
-        for (const auto& p : xmm_gpr_pins) {
+        for (const XmmGprPin& p : xmm_gpr_pins) {
             if (!p.skip_entry_lo || (p.g_hi >= 0 && !p.skip_entry_hi)) all_skip = false;
         }
         per_exit_flush = all_skip;
@@ -703,7 +703,7 @@ void OwnCompiler::ChoosePins() {
     use_self_entry = false;
     if (!host_entry && HasLocalPins() && needs_entry_prologue && wt_map_reg < 0) {
         bool any_borrow = false;
-        for (const auto& p : local_gpr_pins) {
+        for (const LocalGprPin& p : local_gpr_pins) {
             if (p.borrowed_global >= 0) any_borrow = true;
         }
         use_self_entry = !any_borrow && !opts.preempt_check;
@@ -715,7 +715,7 @@ void OwnCompiler::FlowFlags() {
     std::vector<Fusion> fus(nb);
     std::vector<bool> barrier(nb);
     for (size_t k = 0; k < nb; ++k) {
-        const auto& b = fn.blocks[k];
+        const BlockRec& b = fn.blocks[k];
         fus[k] = ScanFusion(b);
         for (u32 j = 0; j < b.num_insts; ++j) {
             const u16 o = fn.insts[b.first_inst + j].opcode;

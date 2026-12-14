@@ -93,7 +93,7 @@ void TestPromotionExecuteAndSecondBoot() {
 
 #if defined(_M_X64) || defined(__x86_64__)
         using Fn = int (*)(int);
-        const auto fn = reinterpret_cast<Fn>(const_cast<uint8_t*>(code));
+        const Fn fn = reinterpret_cast<Fn>(const_cast<uint8_t*>(code));
         assert(fn(100) == 105);
         assert(fn(-5) == 0);
 #endif
@@ -119,7 +119,7 @@ void TestPromotionExecuteAndSecondBoot() {
         assert(code != nullptr);
 #if defined(_M_X64) || defined(__x86_64__)
         using Fn = int (*)(int);
-        const auto fn = reinterpret_cast<Fn>(const_cast<uint8_t*>(code));
+        const Fn fn = reinterpret_cast<Fn>(const_cast<uint8_t*>(code));
         assert(fn(37) == 42);
 #endif
         // Invalidate guest range -> revoked immediately from dispatch table
@@ -148,8 +148,8 @@ void TestTrapLookupAfterInvalidation() {
     tier.LookupOrProfile(base + 4);
     tier.WaitIdle();
     assert(tier.Lookup(base) && tier.Lookup(base + 4));
-    const auto first = reinterpret_cast<uintptr_t>(tier.Lookup(base)) - 16;
-    const auto second = reinterpret_cast<uintptr_t>(tier.Lookup(base + 4)) - 16;
+    const uintptr_t first = reinterpret_cast<uintptr_t>(tier.Lookup(base)) - 16;
+    const uintptr_t second = reinterpret_cast<uintptr_t>(tier.Lookup(base + 4)) - 16;
     uintptr_t owner{};
     Fault::Site site{};
     assert(tier.FindTrapSite(first + 4, owner, site) && owner == first);
@@ -261,7 +261,7 @@ void TestConcurrentDispatchAndPromotion() {
             }
         });
     }
-    for (auto& th : cores) th.join();
+    for (std::thread& th : cores) th.join();
     tier.WaitIdle();
 
     const BackgroundTierStats st = tier.GetStats();
@@ -279,7 +279,7 @@ void TestConcurrentDispatchAndPromotion() {
 }  // namespace
 
 void TestPlacedCodeReleasedFromHeap() {
-    const auto dir = std::filesystem::temp_directory_path() / "nxemu_aot_runtime_ram_test";
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nxemu_aot_runtime_ram_test";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
 
@@ -317,7 +317,7 @@ void TestPlacedCodeReleasedFromHeap() {
         }
         tier.WaitIdle();
         assert(tier.Lookup(base + 0x1000) != nullptr);
-        const auto stats = tier.GetStats();
+        const BackgroundTierStats stats = tier.GetStats();
         assert(stats.arena_used_bytes >= kCodeSize);
         // Heap store must NOT retain the duplicate 64 KiB code buffer after arena placement.
         assert(stats.store.resident_bytes < 4096);
@@ -332,7 +332,7 @@ void TestPlacedCodeReleasedFromHeap() {
         const uint8_t* host = tier.Lookup(base + 0x1000);
         assert(host != nullptr);
         assert(host[0] == 0x90 && host[kCodeSize - 1] == 0xC3);
-        const auto stats = tier.GetStats();
+        const BackgroundTierStats stats = tier.GetStats();
         assert(stats.store.resident_bytes < 4096);
     }
 
@@ -369,7 +369,7 @@ int main() {
         const AotDispatchTable::Target a{0x80000000, bytes};
         const AotDispatchTable::Target b{a.pc + 65536, bytes + 1};
         const AotDispatchTable::Target c{a.pc + 4 * AotDispatchTable::kFastCount, bytes + 2};
-        const auto* slots = static_cast<const std::atomic<const AotDispatchTable::Target*>*>(table.FastTable());
+        const std::atomic<const AotDispatchTable::Target*>* slots = static_cast<const std::atomic<const AotDispatchTable::Target*>*>(table.FastTable());
         table.Publish(a);
         table.Publish(b);
         assert(slots[0].load() == &a && slots[16384].load() == &b);
@@ -392,6 +392,54 @@ int main() {
     TestInvalidationDuringCompile();
     TestConcurrentDispatchAndPromotion();
     TestPlacedCodeReleasedFromHeap();
+    // Regression: page-indexed InvalidateRange revokes overlapping multi-page entries without touching other pages,
+    // and Shutdown() is idempotent and updates IsShutdown().
+    {
+        const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nxemu_aot_page_inval_test";
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        BackgroundTierOptions opts;
+        opts.cache_dir = dir;
+        opts.hot_threshold = 2;
+        opts.worker_threads = 1;
+        opts.cache_config = MakeDefaultHostConfig(CodegenId::OwnSsaV1, 33, AbiId::OwnStrict, 0);
+        AotBackgroundTier tier(opts, [](const HotFunctionJob& job, AotEntry& out) {
+            out.module_offset = job.module_offset;
+            out.entry_offset = 0;
+            out.guest_inst_count = 4;
+            out.code = {0x90, 0xC3};
+            out.guest_ranges.push_back(AotCodeRange{job.module_offset, 16, 1});
+            if (job.module_offset == 0) {
+                out.guest_ranges.push_back(AotCodeRange{0x3000, 128, 2});
+            }
+            return true;
+        });
+        assert(!tier.IsShutdown());
+        tier.RegisterModule(0x80000000, 0x10000, MakeKey(0x99));
+        for (int k = 0; k < 2; ++k) {
+            (void)tier.LookupOrProfile(0x80000000);
+            (void)tier.LookupOrProfile(0x80001000);
+            (void)tier.LookupOrProfile(0x80002000);
+        }
+        tier.WaitIdle();
+        assert(tier.Lookup(0x80000000) != nullptr);
+        assert(tier.Lookup(0x80001000) != nullptr);
+        assert(tier.Lookup(0x80002000) != nullptr);
+        // 64-byte IC IVAU on page 3 revokes only 0x80000000 (whose second range is at +0x3000)
+        assert(tier.InvalidateRange(0x80003040, 64) == 1);
+        assert(tier.Lookup(0x80000000) == nullptr);
+        assert(tier.Lookup(0x80001000) != nullptr);
+        assert(tier.Lookup(0x80002000) != nullptr);
+        // Non-overlapping 64-byte invalidation on page 5 revokes 0
+        assert(tier.InvalidateRange(0x80005000, 64) == 0);
+        assert(tier.Lookup(0x80001000) != nullptr);
+        assert(tier.Lookup(0x80002000) != nullptr);
+        tier.Shutdown();
+        assert(tier.IsShutdown());
+        tier.Shutdown();  // idempotent
+        assert(tier.IsShutdown());
+        std::filesystem::remove_all(dir, ec);
+    }
     std::printf("ALL T7.2 AOT RUNTIME TESTS PASSED\n");
     return 0;
 }

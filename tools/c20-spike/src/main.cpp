@@ -89,8 +89,8 @@ std::vector<TestCase> MakeTests() {
             t.entry = release ? 0x8429b9f0 : 0x8429b90c;
             t.setup = [release](GuestMemory& m, TestCase& t) {
                 Heap h;
-                const auto lock = h.Alloc(16);
-                const auto thread = h.Alloc(512);
+                const u64 lock = h.Alloc(16);
+                const u64 thread = h.Alloc(512);
                 m.Write64(kTls + 0x1f8, thread);
                 m.Write32(thread + 0x1b0, 0x1234);
                 t.args = {lock, release ? 0x1234ull : 0ull};
@@ -107,11 +107,11 @@ std::vector<TestCase> MakeTests() {
         t.extra_functions = {kDriver + 0x240, kDriver + 0x280};
         t.setup = [](GuestMemory& m, TestCase& t) {
             Heap h;
-            const auto buffer = h.Alloc(32);
+            const u64 buffer = h.Alloc(32);
             t.args = {buffer};
             m.Write64(buffer, 20);
             m.Write64(buffer + 8, 22);
-            const auto load = t.extra_functions[0], store = t.extra_functions[1];
+            const u64 load = t.extra_functions[0], store = t.extra_functions[1];
             m.Write32(t.entry, MovX(10, 30));
             m.Write32(t.entry + 4, Bl(t.entry + 4, load));
             m.Write32(t.entry + 8, Bl(t.entry + 8, store));
@@ -299,11 +299,11 @@ struct FunctionTable {
     }
     bool IsStart(u64 pc) const { return ranges.count(pc) != 0 || pc == 0x7F000000; }
     u64 End(u64 start) const {
-        const auto it = ranges.find(start);
+        const std::map<u64, u64>::const_iterator it = ranges.find(start);
         if (it != ranges.end()) {
             return it->second;
         }
-        const auto next = ranges.upper_bound(start);
+        const std::map<u64, u64>::const_iterator next = ranges.upper_bound(start);
         return next != ranges.end() ? next->first : start + 0x10000;
     }
 };
@@ -319,7 +319,7 @@ struct Runtime {
     NxCpu::Aot::AotDispatchTable dispatch;
     void Register(u64 pc, const u8* host) {
         entries[pc] = host;
-        auto& t = targets.emplace_back();
+        NxCpu::Aot::AotDispatchTable::Target& t = targets.emplace_back();
         t.pc = pc;
         t.host = host;
         dispatch.Publish(t);
@@ -491,10 +491,10 @@ std::string CompareStates(const GuestState& a, const GuestState& b, bool aapcs =
 bool BenchSlices(DynarmicRunner& dyn, GuestMemory& mem, const TestCase& t, const CodeReader& read,
                  const FunctionTable& table, const std::set<u64>& seen, int reps, const std::function<void()>& restore) {
     using namespace NxCpu::Aot;
-    auto opts = AotCompilerOptions::Recomp();
+    NxCpu::Aot::AotCompilerOptions opts = AotCompilerOptions::Recomp();
     opts.preempt_check = opts.fastmem_traps = true;
     opts.hw_write_track = false;
-    const auto* groups = std::getenv("NXEMU_AOT_GROUP_LEAVES");
+    const char* groups = std::getenv("NXEMU_AOT_GROUP_LEAVES");
     opts.group_leaves = groups && std::strcmp(groups, "1") == 0;
     BackgroundTierOptions cfg;
     cfg.cache_config.ir_options = opts.ToIrOptionFlags();
@@ -506,10 +506,10 @@ bool BenchSlices(DynarmicRunner& dyn, GuestMemory& mem, const TestCase& t, const
     AotBackgroundTier tier(cfg, compiler.MakeCompileCallback(read, [&](u64 pc) { return table.IsStart(pc); }));
     if (!AotCompiler::InstallTrampoline(tier)) return false;
     tier.RegisterModule(kDriver, 0x10000000, {});
-    for (auto pc : seen) tier.LookupOrProfile(pc);
+    for (u64 pc : seen) tier.LookupOrProfile(pc);
     tier.WaitIdle();
     const auto run = [&](bool native, u64 calls, GuestState& st) {
-        auto& jit = dyn.Load(st);
+        Dynarmic::A64::Jit& jit = dyn.Load(st);
         AotGuestState state{};
         const double start = Now();
         for (u64 n = 0; n < calls; n += st.x[19]) {
@@ -517,7 +517,7 @@ bool BenchSlices(DynarmicRunner& dyn, GuestMemory& mem, const TestCase& t, const
             jit.SetRegister(19, st.x[19]);
             jit.ClearExclusiveState();
             if (native) {
-                const auto* entry = tier.Lookup(jit.GetPC());
+                const u8* entry = tier.Lookup(jit.GetPC());
                 if (!entry) return -1.0;
                 state.excl_addr = ~u64{0};
                 AotCompiler::SyncFromDynarmic(jit, st.tpidrro, state);
@@ -546,7 +546,7 @@ bool BenchSlices(DynarmicRunner& dyn, GuestMemory& mem, const TestCase& t, const
             for (int j = 0; j < 2; ++j) {
                 const int engine = j ^ (rep & 1);
                 restore();
-                auto& st = states[engine];
+                GuestState& st = states[engine];
                 InitState(st, t, batch, mem);
                 st.fpcr = 0x01000000;
                 const double ns = run(engine != 0, calls, st);
@@ -557,7 +557,7 @@ bool BenchSlices(DynarmicRunner& dyn, GuestMemory& mem, const TestCase& t, const
             }
             // Native memcpy is allowed to clobber AAPCS scratch registers.
             const bool hle = opts.hle_mem && t.name.starts_with("memcpy_");
-            if (const auto diff = CompareStates(states[0], states[1], hle); !diff.empty()) {
+            if (const std::string diff = CompareStates(states[0], states[1], hle); !diff.empty()) {
                 std::fprintf(stderr, "slice register mismatch: %s\n", diff.c_str());
                 valid = false;
             }
@@ -604,7 +604,7 @@ int RunCorpus(const std::string& path, const std::string& dump, const CodeReader
     std::FILE* out = std::fopen(csv.c_str(), "w");
     if (out) {
         std::fprintf(out, "entry,samples,blocks,guest_insts,ir_insts,front_ms,front_error");
-        for (auto& be : backends) {
+        for (std::unique_ptr<Backend>& be : backends) {
             std::fprintf(out, ",%s_ok,%s_ms,%s_bytes,%s_error", be->Name(), be->Name(), be->Name(), be->Name());
         }
         std::fprintf(out, "\n");
@@ -656,7 +656,7 @@ int RunCorpus(const std::string& path, const std::string& dump, const CodeReader
                          fn.insts.size(), fn.front_ms, fn.error.c_str());
         }
         if (!fn.error.empty()) {
-            auto& r = front_reasons[fn.error];
+            std::pair<u32, u64>& r = front_reasons[fn.error];
             r.first++;
             r.second += samples;
             if (out) {
@@ -669,7 +669,7 @@ int RunCorpus(const std::string& path, const std::string& dump, const CodeReader
         front_ms += fn.front_ms;
         front_guest += fn.guest_insts;
         for (const auto& [name, count] : OpcodeHistogram(fn)) {
-            auto& o = opcodes[name];
+            std::pair<u64, u64>& o = opcodes[name];
             o.first += count;
             o.second += samples;
         }
@@ -687,7 +687,7 @@ int RunCorpus(const std::string& path, const std::string& dump, const CodeReader
                 a.guest += fn.guest_insts;
                 a.bytes += static_cast<double>(cc.size);
             } else {
-                auto& r = a.reasons[clean(err)];
+                std::pair<u32, u64>& r = a.reasons[clean(err)];
                 r.first++;
                 r.second += samples;
             }
@@ -928,7 +928,7 @@ struct FaultGuard : Xbyak::CodeGenerator {
     PVOID handler = nullptr;
     explicit FaultGuard(const CodeArena& a) : CodeGenerator(4096, Xbyak::AutoGrow) {
         using namespace Xbyak::util;
-        for (const auto& r : {rbx, rbp, rsi, rdi, r12, r13, r14, r15}) push(r);
+        for (const Xbyak::Reg64& r : {rbx, rbp, rsi, rdi, r12, r13, r14, r15}) push(r);
         sub(rsp, 200);
         for (int k = 0; k < 10; ++k) movups(ptr[rsp + 32 + 16 * k], Xbyak::Xmm(6 + k));
         mov(rax, reinterpret_cast<u64>(&saved_rsp));
@@ -938,7 +938,7 @@ struct FaultGuard : Xbyak::CodeGenerator {
         L(out);
         for (int k = 0; k < 10; ++k) movups(Xbyak::Xmm(6 + k), ptr[rsp + 32 + 16 * k]);
         add(rsp, 200);
-        for (const auto& r : {r15, r14, r13, r12, rdi, rsi, rbp, rbx}) pop(r);
+        for (const Xbyak::Reg64& r : {r15, r14, r13, r12, rdi, rsi, rbp, rbx}) pop(r);
         ret();
         ready(Xbyak::CodeGenerator::PROTECT_RWE);
         entry = getCode<Fn>();
@@ -1115,7 +1115,7 @@ int RunFuzz(GuestMemory& mem, CodeArena& arena, Backend& be, u64 count, u64 seed
         ref.sp = jit.GetSP();
         ref.nzcv = jit.GetPstate() & 0xF0000000;
         for (size_t i = 0; i < 32; ++i) {
-            const auto v = jit.GetVector(i);
+            const Dynarmic::A64::Vector v = jit.GetVector(i);
             ref.v[i][0] = v[0];
             ref.v[i][1] = v[1];
         }
@@ -1158,7 +1158,7 @@ int RunFuzz(GuestMemory& mem, CodeArena& arena, Backend& be, u64 count, u64 seed
             rt.Register(fn->entry, cc.code);
         }
         for (size_t i = 0; i < slots.pcs.size(); ++i) {
-            if (const auto it = rt.entries.find(slots.pcs[i]); it != rt.entries.end()) {
+            if (const std::map<u64, const u8*>::iterator it = rt.entries.find(slots.pcs[i]); it != rt.entries.end()) {
                 rt.slots[i] = reinterpret_cast<u64>(it->second);
             }
         }
@@ -1495,7 +1495,7 @@ int RunNvnProto(GuestMemory& mem, CodeArena& arena, const CodeReader& read, cons
         t.entry = 0x8463fca0;
         t.args = {cmdbuf, static_cast<u64>(static_cast<u32>(count)), entries, buffer};
         WriteDriver(mem, t);
-        const auto clean = mem.Capture();
+        const std::vector<std::vector<u8>> clean = mem.Capture();
 
         // Reference: Dynarmic
         if (tight) {
@@ -1585,7 +1585,7 @@ int RunNvnProto(GuestMemory& mem, CodeArena& arena, const CodeReader& read, cons
         t.args = {cmdbuf, static_cast<u64>(streams), entries, buffer};
         t.prologue = {StrX(23, 20, 0)};
         WriteDriver(mem, t);
-        const auto clean = mem.Capture();
+        const std::vector<std::vector<u8>> clean = mem.Capture();
         const auto restore = [&] {
             for (size_t i = 0; i < mem.regions.size(); ++i) {
                 std::memcpy(mem.base + mem.regions[i].base, clean[i].data(), clean[i].size());
@@ -1619,7 +1619,7 @@ int RunNvnProto(GuestMemory& mem, CodeArena& arena, const CodeReader& read, cons
         rt.Register(kDriver, cc_drv.code);
         rt.Register(t.entry, cc_nvn.code);
         for (size_t i = 0; i < slots.pcs.size(); ++i) {
-            auto it = rt.entries.find(slots.pcs[i]);
+            std::map<u64, const u8*>::iterator it = rt.entries.find(slots.pcs[i]);
             if (it != rt.entries.end()) {
                 rt.slots[i] = reinterpret_cast<u64>(it->second);
             }
@@ -1700,7 +1700,7 @@ int main(int argc, char** argv) {
         HANDLE proc = GetCurrentProcess();
         SymInitialize(proc, nullptr, TRUE);
         alignas(SYMBOL_INFO) char buf[sizeof(SYMBOL_INFO) + 256] = {};
-        auto* sym = reinterpret_cast<SYMBOL_INFO*>(buf);
+        SYMBOL_INFO* sym = reinterpret_cast<SYMBOL_INFO*>(buf);
         sym->SizeOfStruct = sizeof(SYMBOL_INFO);
         sym->MaxNameLen = 255;
         DWORD64 disp = 0;
@@ -1857,7 +1857,7 @@ int main(int argc, char** argv) {
         }
         if (!scan_abi) return;
         for (Image& im : images) {
-            const auto t0 = std::chrono::steady_clock::now();
+            const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
             im.scan = std::make_unique<NxCpu::Aot::AbiScan::Scanner>(mem.base + im.base, im.base, im.size, summarize);
             std::printf("abi scan %llx: %zu function starts, index %.1f ms\n", (unsigned long long)im.base, im.scan->NumStarts(),
                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
@@ -1871,20 +1871,20 @@ int main(int argc, char** argv) {
         load_images(false);
         if (images.empty()) return 1;
         Aot::HotFunctionProfiler profiler;
-        const auto start = Clock::now();
+        const std::chrono::steady_clock::time_point start = Clock::now();
         size_t index_bytes = 0;
         for (const Image& im : images) {
-            const auto* text = mem.base + im.base;
-            auto bits = Aot::IndexCallTargets(text, im.size);
+            const u8* text = mem.base + im.base;
+            NxCpu::Aot::CallTargets bits = Aot::IndexCallTargets(text, im.size);
             index_bytes += bits->size() * sizeof(uint64_t);
             profiler.RegisterModule(im.base, im.size, Aot::MakeModuleKey(text, im.size, im.base), std::move(bits));
         }
-        const auto indexed = Clock::now();
-        auto opts = run_recomp ? Aot::AotCompilerOptions::Recomp() : Aot::AotCompilerOptions::Strict();
+        const std::chrono::steady_clock::time_point indexed = Clock::now();
+        NxCpu::Aot::AotCompilerOptions opts = run_recomp ? Aot::AotCompilerOptions::Recomp() : Aot::AotCompilerOptions::Strict();
         opts.preempt_check = opts.fastmem_traps = true;
         opts.hw_write_track = false;
         const auto enabled = [](const char* name) {
-            const auto* value = std::getenv(name);
+            const char* value = std::getenv(name);
             return value && std::strcmp(value, "1") == 0;
         };
         opts.inline_leaves = enabled("NXEMU_AOT_INLINE_LEAVES");
@@ -1912,7 +1912,7 @@ int main(int argc, char** argv) {
         while (hot >> std::hex >> pc >> std::dec >> samples) {
             ++count;
             total += samples;
-            auto job = profiler.ResolveAddress(pc);
+            std::optional<NxCpu::Aot::HotFunctionJob> job = profiler.ResolveAddress(pc);
             Aot::AotEntry entry;
             std::string err;
             if (!job || !compiler.CompileFunction(*job, read, {}, 0, entry, &err, nullptr, read_block)) {
@@ -1938,7 +1938,7 @@ int main(int argc, char** argv) {
     const auto annotate = [&](FunctionIR& fn) {
         for (Image& im : images) {
             if (fn.entry < im.base || fn.entry >= im.base + im.size) continue;
-            const auto t0 = std::chrono::steady_clock::now();
+            const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
             NxCpu::Aot::AbiScan::Annotate<FunctionIR, BlockKind>(fn, *im.scan);
             int calls = 0, calls_clean = 0;
             for (const auto& [ret_pc, r] : fn.call_keep) {
@@ -2024,7 +2024,7 @@ int main(int argc, char** argv) {
         return RunMassiveFuzz(massive_cfg, mem, real_pcs, hot_pool);
     }
     if (fuzz_count > 0) {
-        for (auto& be : backends) {
+        for (std::unique_ptr<Backend>& be : backends) {
             if (fuzz_backend == be->Name()) {
                 std::vector<u32> pool;
                 if (fuzz_pool) {  // the instructions of the hottest functions (hot.txt)
@@ -2062,7 +2062,7 @@ int main(int argc, char** argv) {
         mem.Restore();
         t.setup(mem, t);
         WriteDriver(mem, t);
-        const auto clean = mem.Capture();
+        const std::vector<std::vector<u8>> clean = mem.Capture();
         const auto restore = [&] {
             for (size_t i = 0; i < mem.regions.size(); ++i) {
                 std::memcpy(mem.base + mem.regions[i].base, clean[i].data(), clean[i].size());
@@ -2079,7 +2079,7 @@ int main(int argc, char** argv) {
             std::printf("  dynarmic failed: %s\n", e.c_str());
             continue;
         }
-        const auto ref_mem = mem.Capture();
+        const std::vector<std::vector<u8>> ref_mem = mem.Capture();
         double best = 1e30;
         for (int r = 0; r < reps; ++r) {
             restore();
@@ -2146,7 +2146,7 @@ int main(int argc, char** argv) {
             }
         }
 
-        for (auto& be : backends) {
+        for (std::unique_ptr<Backend>& be : backends) {
             Result r;
             r.test = t.name;
             r.backend = be->Name();
@@ -2190,12 +2190,12 @@ int main(int argc, char** argv) {
                 continue;
             }
             for (size_t i = 0; i < slots.pcs.size(); ++i) {
-                if (const auto it = rt.entries.find(slots.pcs[i]); it != rt.entries.end()) {
+                if (const std::map<u64, const u8*>::iterator it = rt.entries.find(slots.pcs[i]); it != rt.entries.end()) {
                     rt.slots[i] = reinterpret_cast<u64>(it->second);
                 }
             }
             arena.SyncSlots(rt.slots);
-            const auto driver = reinterpret_cast<CompiledFn>(rt.entries.at(kDriver));
+            const CompiledFn driver = reinterpret_cast<CompiledFn>(rt.entries.at(kDriver));
             // Check
             restore();
             GuestState st{};

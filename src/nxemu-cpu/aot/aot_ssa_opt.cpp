@@ -133,7 +133,7 @@ void BuildCFG(const FunctionIR& fn, std::vector<std::vector<size_t>>& succs, std
             }
         }
         if (static_cast<BlockKind>(fn.blocks[bi].kind) == BlockKind::IndirectJump) {
-            if (auto it = fn.indirect_targets.find(fn.blocks[bi].end_pc); it != fn.indirect_targets.end()) {
+            if (std::map<u64, std::vector<u64>>::const_iterator it = fn.indirect_targets.find(fn.blocks[bi].end_pc); it != fn.indirect_targets.end()) {
                 for (u64 tgt : it->second) {
                     const int t = NxCpu::Aot::Cfg::Find(fn.blocks, tgt);
                     if (t >= 0) {
@@ -649,7 +649,7 @@ void InterBlockConstProp(FunctionIR& fn) {
                 }
             }
         }
-        const auto kind = static_cast<BlockKind>(b.kind);
+        const BlockKind kind = static_cast<BlockKind>(b.kind);
         if (kind == BlockKind::Call || kind == BlockKind::CallIndirect) {
             st.tag.fill(Lat::Varying);
             st.val.fill(0);
@@ -771,11 +771,11 @@ void SimplifyAlgebraic(FunctionIR& fn) {
             // Let the emitter consume its scalar producer directly.
             if ((o == O(Op::A64SetQ) || o == O(Op::A64SetD) || o == O(Op::A64SetS)) &&
                 i.args[1].kind == 1 && i.args[1].ref >= base && i.args[1].ref < base + k) {
-                const auto& q = fn.insts[i.args[1].ref];
+                const InstRec& q = fn.insts[i.args[1].ref];
                 if (q.opcode == O(Op::ZeroExtendLongToQuad) && q.args[0].kind == 1) {
                     i.args[1] = q.args[0];
                     i.opcode = o == O(Op::A64SetS) ? o : O(Op::A64SetD);
-                    const auto& d = fn.insts[i.args[1].ref];
+                    const InstRec& d = fn.insts[i.args[1].ref];
                     if (d.opcode == O(Op::ZeroExtendWordToLong) && d.args[0].kind == 1) {
                         i.opcode = O(Op::A64SetS);
                         i.args[1] = d.args[0];
@@ -802,8 +802,8 @@ void SimplifyAlgebraic(FunctionIR& fn) {
                         continue;
                     }
                 }
-                const auto key = std::make_pair((u64{o} << 8) | (i.args[1].imm & 0xFF), i.args[0].ref);
-                if (const auto it = lanes.find(key); it != lanes.end()) {
+                const std::pair<u64, u32> key = std::make_pair((u64{o} << 8) | (i.args[1].imm & 0xFF), i.args[0].ref);
+                if (const std::map<std::pair<u64, u32>, u32>::iterator it = lanes.find(key); it != lanes.end()) {
                     fwd_ref[k] = it->second;
                     continue;
                 }
@@ -948,11 +948,11 @@ void DeadStoreAndCodeElim(FunctionIR& fn, bool aapcs_abi, bool preempt) {
     // ABI facts (fn.abi_known): the AAPCS sets plus what AbiScan found readers for.
     const bool verified = !aapcs_abi && fn.abi_known;
     const auto call_keep = [&](size_t bi) -> AbiRegs {
-        const auto it = fn.call_keep.find(fn.blocks[bi].end_pc);
+        const std::map<u64, NxCpu::Aot::AbiScan::Regs>::iterator it = fn.call_keep.find(fn.blocks[bi].end_pc);
         return it == fn.call_keep.end() ? AbiRegs::All() : it->second;
     };
     const auto term_live_gpr = [&](size_t bi) -> u32 {
-        const auto bk = static_cast<BlockKind>(fn.blocks[bi].kind);
+        const BlockKind bk = static_cast<BlockKind>(fn.blocks[bi].kind);
         if (bk == BlockKind::Jump || bk == BlockKind::Cond || bk == BlockKind::CheckBit) return 0u;
         if (aapcs_abi || verified) {
             if (bk == BlockKind::Return) return 0xFFF8010Fu | (verified ? fn.ret_keep.x : 0u);  // X0..X3, X8, X19..X31
@@ -963,7 +963,7 @@ void DeadStoreAndCodeElim(FunctionIR& fn, bool aapcs_abi, bool preempt) {
         return ~0u;
     };
     const auto term_live_q = [&](size_t bi) -> u32 {
-        const auto bk = static_cast<BlockKind>(fn.blocks[bi].kind);
+        const BlockKind bk = static_cast<BlockKind>(fn.blocks[bi].kind);
         if (bk == BlockKind::Jump || bk == BlockKind::Cond || bk == BlockKind::CheckBit) return 0u;
         if (aapcs_abi || verified) {
             if (bk == BlockKind::Return) return 0x0000FF0Fu | (verified ? fn.ret_keep.q : 0u);  // Q0..Q3, Q8..Q15

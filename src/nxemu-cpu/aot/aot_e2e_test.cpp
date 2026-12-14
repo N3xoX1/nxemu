@@ -150,7 +150,7 @@ AOT_TEST_NOINLINE void TestDispatch(const std::filesystem::path& dir) {
         std::memcpy(&w, mem.data() + (pc - base), 4);
         return w;
     };
-    auto opts = AotCompilerOptions::Recomp();
+    AotCompilerOptions opts = AotCompilerOptions::Recomp();
     opts.preempt_check = opts.fastmem_traps = true;
     BackgroundTierOptions cfg;
     cfg.cache_dir = dir / "dispatch";
@@ -164,7 +164,7 @@ AOT_TEST_NOINLINE void TestDispatch(const std::filesystem::path& dir) {
     for (uint32_t off : {0x200u, 0x300u, 0x10300u}) tier.LookupOrProfile(base + off);
     tier.WaitIdle();
     CHECK(tier.GetStats().dispatch_entries == count + 4);
-    const auto* entry = tier.Lookup(base);
+    const uint8_t* entry = tier.Lookup(base);
     AotGuestState st{};
     st.x[30] = base;
     CHECK(AotCompiler::Execute(tier, st, mem.data(), entry, count + 1) == 0);
@@ -173,7 +173,7 @@ AOT_TEST_NOINLINE void TestDispatch(const std::filesystem::path& dir) {
     for (int chain : {1, count}) {
         constexpr int rounds = 100000;
         st.x[0] = 0;
-        const auto start = std::chrono::steady_clock::now();
+        const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
         for (int i = 0; i < rounds; ++i) {
             uint64_t pc = st.x[30] = base;
             for (int j = 0; j < count; j += chain) {
@@ -181,7 +181,7 @@ AOT_TEST_NOINLINE void TestDispatch(const std::filesystem::path& dir) {
             }
             CHECK(pc == base + 16 * count);
         }
-        const auto ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count();
+        const double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count();
         CHECK(st.x[0] == rounds * count);
         std::printf("chain %d: %.2f ns/function\n", chain, ns / (rounds * count));
     }
@@ -263,14 +263,14 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
     cfg.cache_dir = dir / "promotion";
     cfg.hot_threshold = 16;
     cfg.worker_threads = 1;
-    auto opts = AotCompilerOptions::Strict();
+    AotCompilerOptions opts = AotCompilerOptions::Strict();
     opts.preempt_check = opts.fastmem_traps = true;
     AotCompiler compiler(opts);
     AotBackgroundTier tier(cfg, compiler.MakeCompileCallback(read, {}));
     CHECK(AotCompiler::InstallTrampoline(tier));
     tier.RegisterModule(base, mem.size(), MakeKey(0x43), IndexCallTargets(mem.data(), mem.size()));
     for (unsigned i = 0; i < cfg.hot_threshold; ++i) {
-        for (auto off : {0x600, 0x700, 0x800, 0xA00, 0xB00, 0xC00, 0xD00}) tier.LookupOrProfile(base + off);
+        for (int off : {0x600, 0x700, 0x800, 0xA00, 0xB00, 0xC00, 0xD00}) tier.LookupOrProfile(base + off);
     }
     tier.WaitIdle();
     CHECK(tier.GetStats().dispatch_entries == 7);
@@ -281,7 +281,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
     st.sp = 0x1000;
     st.x[0] = 5;
     st.fpcr = 0x03000000;
-    for (auto off : {0xC00, 0xD00}) {
+    for (int off : {0xC00, 0xD00}) {
         CHECK(!AotCompiler::Execute(tier, st, mem.data(), tier.Lookup(base + off)));
         CHECK(st.exit == AotExitFpcr && st.pc == base + 0xC00);
     }
@@ -321,7 +321,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
     CHECK(AotCompiler::Execute(tier, st, mem.data(), tier.Lookup(base + 0xB00)) == 0x1234);
     CHECK(st.x[9] == 1 && st.nzcv == 0x20000000 && !marks[2]);
     for (unsigned i = 0; i < cfg.hot_threshold; ++i) {
-        for (auto off : {0x1000, 0x1100, 0x1200, 0x1300}) tier.LookupOrProfile(base + off);
+        for (int off : {0x1000, 0x1100, 0x1200, 0x1300}) tier.LookupOrProfile(base + off);
     }
     tier.WaitIdle();
     CHECK(tier.Lookup(base + 0x1000) && tier.Lookup(base + 0x1100) && tier.Lookup(base + 0x1200));
@@ -342,7 +342,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         std::memcpy(half, st.v[6], 16);
         for (unsigned j = 0; j < 4; ++j) {
             const int shift = static_cast<int8_t>(shifts[j]);
-            const auto v = shift <= -32 || shift >= 32 ? 0u :
+            const uint32_t v = shift <= -32 || shift >= 32 ? 0u :
                            shift < 0 ? src[j] >> -shift : src[j] << shift;
             CHECK(result[j] == v && product[j] == v * scale[j]);
             CHECK(half[2*j] == uint16_t(v * scale[j]));
@@ -371,10 +371,10 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         WriteU32(mem, 0x1800, 0xB4000040u); // cbz x0,+8
         WriteU32(mem, 0x1804, 0xD65F03C0u);
         WriteU32(mem, 0x1808, 0xD65F03C0u);
-        auto small = opts;
+        AotCompilerOptions small = opts;
         small.compact_regions = true;
         CHECK(small.ToIrOptionFlags() != opts.ToIrOptionFlags());
-        auto regions = cfg;
+        BackgroundTierOptions regions = cfg;
         regions.hot_threshold = 1;
         regions.cache_dir = dir / "regions";
         regions.cache_config.ir_options = small.ToIrOptionFlags();
@@ -383,7 +383,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         split.RegisterModule(base, mem.size(), MakeKey(0x66), IndexCallTargets(mem.data(), mem.size()));
         split.LookupOrProfile(base + 0x1400);
         split.WaitIdle();
-        auto entry = split.Lookup(base + 0x1400);
+        const uint8_t* entry = split.Lookup(base + 0x1400);
         st.x[0] = st.x[1] = 0;
         CHECK(entry && !AotCompiler::Execute(split, st, mem.data(), entry));
         CHECK(st.x[1] == 256 && st.exit == AotExitUnsupported && st.pc == base + 0x1808);
@@ -403,19 +403,19 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         WriteU32(mem, 0x1910, 0xd65f03c0);
         WriteU32(mem, 0x1a00, 0x91000400);
         WriteU32(mem, 0x1a04, 0xd65f03c0);
-        auto join = cfg;
+        BackgroundTierOptions join = cfg;
         join.cache_dir = dir / "join";
         join.hot_threshold = 1;
         join.cache_config.ir_options = opts.ToIrOptionFlags() | IrOptShareRegions;
         AotBackgroundTier shared(join, compiler.MakeCompileCallback(read, {}));
         CHECK(AotCompiler::InstallTrampoline(shared));
         shared.RegisterModule(base, mem.size(), MakeKey(0x67), IndexCallTargets(mem.data(), mem.size()));
-        for (auto off : {0x1908, 0x1a00, 0x1900}) {
+        for (int off : {0x1908, 0x1a00, 0x1900}) {
             shared.LookupOrProfile(base + off);
             shared.WaitIdle();
             CHECK(shared.Lookup(base + off));
         }
-        auto caller = shared.Lookup(base + 0x1900);
+        const uint8_t* caller = shared.Lookup(base + 0x1900);
         st.x[0] = 0;
         CHECK(AotCompiler::Execute(shared, st, mem.data(), caller) == 0x1234 && st.x[0] == 2);
         CHECK(shared.InvalidateRange(base + 0x1908, 4) == 1);
@@ -431,9 +431,9 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
     {
         // Enter the post-call block directly with a different caller state.
         // On the second boot the prologue and block addresses must relocate.
-        auto multi = opts;
+        AotCompilerOptions multi = opts;
         multi.resume_entries = true;
-        auto settings = cfg;
+        BackgroundTierOptions settings = cfg;
         settings.cache_dir = dir / "resume";
         settings.hot_threshold = 1;
         settings.cache_config.ir_options = multi.ToIrOptionFlags();
@@ -442,13 +442,13 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
             CHECK(AotCompiler::InstallTrampoline(resumed));
             const uint64_t loaded = base + boot * 0x100000ull;
             CHECK(resumed.RegisterModule(loaded, mem.size(), MakeKey(0x75), {}) == boot * 2);
-            for (auto off : {0x1900, 0x1908, 0x600, 0x604}) {
+            for (int off : {0x1900, 0x1908, 0x600, 0x604}) {
                 resumed.LookupOrProfile(loaded + off);
                 resumed.WaitIdle();
                 CHECK(resumed.Lookup(loaded + off));
             }
             CHECK(resumed.GetStats().compiled_ok == 2 * (1 - boot));
-            auto adapter = resumed.Lookup(loaded + 0x1908);
+            const uint8_t* adapter = resumed.Lookup(loaded + 0x1908);
             AotGuestState state{};
             state.x[0] = 33;
             state.x[20] = 0x4321;
@@ -486,24 +486,24 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
             {0x38401424, 0x38001404, 0xf1000442, 0x54ffffa1},
             {0x385ffc24, 0x381ffc04, 0xf1000442, 0x54ffffa1},
         };
-        auto fast = opts;
+        AotCompilerOptions fast = opts;
         fast.hle_mem = true;
-        auto conf = cfg;
+        BackgroundTierOptions conf = cfg;
         conf.hot_threshold = 1;
         conf.cache_dir = dir / "loops";
         AotCompiler simd(fast);
         AotBackgroundTier vec(conf, simd.MakeCompileCallback(read, {}));
         AotBackgroundTier ref(conf, compiler.MakeCompileCallback(read, {}));
         CHECK(AotCompiler::InstallTrampoline(vec) && AotCompiler::InstallTrampoline(ref));
-        for (auto* t : {&vec, &ref}) t->RegisterModule(base, 0x2000, MakeKey(0x68), {});
+        for (AotBackgroundTier* t : {&vec, &ref}) t->RegisterModule(base, 0x2000, MakeKey(0x68), {});
         unsigned off = 0x1b00;
         unsigned kind = 0;
-        for (auto& body : bodies) {
+        for (const std::vector<uint32_t>& body : bodies) {
             HotFunctionJob job{};
             job.module_base = base;
             job.module_size = 0x2000;
             job.guest_pc = base + off;
-            for (auto w : body) { WriteU32(mem, off, w); off += 4; }
+            for (uint32_t w : body) { WriteU32(mem, off, w); off += 4; }
             WriteU32(mem, off, 0xd65f03c0);
             off += 4;
             AotEntry a, b;
@@ -511,7 +511,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
             CHECK(compiler.CompileFunction(job, read, {}, 0, b));
             if (DetectHostIsaFlags() & IsaAvx2) CHECK(a.trap_sites.size() > b.trap_sites.size());
             else CHECK(a.trap_sites.size() == b.trap_sites.size());
-            for (auto* t : {&vec, &ref}) {
+            for (AotBackgroundTier* t : {&vec, &ref}) {
                 t->LookupOrProfile(job.guest_pc);
                 t->WaitIdle();
                 CHECK(t->Lookup(job.guest_pc));
@@ -531,11 +531,11 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
                     if (kind == 1 && delta == 2048) x.x[1] += 256;
                     x.x[2] = n;
                     x.nzcv = 0xb0000000;
-                    auto y = x;
+                    AotGuestState y = x;
                     uint8_t mx[4]{}, my[4]{};
                     x.write_track_map = reinterpret_cast<uint64_t>(mx);
                     y.write_track_map = reinterpret_cast<uint64_t>(my);
-                    auto data = mem;
+                    std::vector<uint8_t> data = mem;
                     CHECK(AotCompiler::Execute(ref, x, data.data(), ref.Lookup(job.guest_pc)) == 0x1234);
                     CHECK(AotCompiler::Execute(vec, y, mem.data(), vec.Lookup(job.guest_pc)) == 0x1234);
                     CHECK(mem == data && !std::memcmp(mx, my, sizeof(mx)));
@@ -545,13 +545,13 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
             if (std::getenv("C20_BENCH_BYTES")) {
                 constexpr const char* names[]{"scan", "find", "strcmp", "memcmp", "fill", "forward", "reverse"};
                 const auto bench = [&](AotBackgroundTier& t, unsigned len) {
-                    const auto entry = t.Lookup(job.guest_pc);
+                    const uint8_t* const entry = t.Lookup(job.guest_pc);
                     std::memset(mem.data() + 0x2000, 7, 0x2000);
                     mem[0x2000 + len] = mem[0x3000 + len] = 0;
                     AotGuestState state{};
                     state.write_track_map = reinterpret_cast<uint64_t>(marks);
                     state.x[30] = 0x1234;
-                    const auto start = std::chrono::steady_clock::now();
+                    const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
                     constexpr unsigned reps = 5000;
                     for (unsigned i = 0; i < reps; ++i) {
                         state.x[0] = 0x2000 + (kind == 6 ? len : 0);
@@ -562,8 +562,8 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
                     return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() / reps;
                 };
                 for (unsigned len : {8, 2048}) {
-                    const auto scalar = bench(ref, len);
-                    const auto vector = bench(vec, len);
+                    const double scalar = bench(ref, len);
+                    const double vector = bench(vec, len);
                     std::printf("bytes %-7s %4u scalar %.1f ns SIMD %.1f ns speedup %.2f\n",
                                 names[kind], len, scalar, vector, scalar / vector);
                 }
@@ -580,7 +580,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         WriteU32(mem, 0x1d0c, 0x91000529); // add x9,x9,#1
         WriteU32(mem, 0x1d10, 0xd53b442a); // mrs x10,fpsr
         WriteU32(mem, 0x1d14, 0xd65f03c0);
-        auto conf = cfg;
+        BackgroundTierOptions conf = cfg;
         conf.cache_dir = dir / "fpsr";
         conf.hot_threshold = 1;
         AotBackgroundTier exits(conf, compiler.MakeCompileCallback(read, {}));
@@ -589,7 +589,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         exits.LookupOrProfile(base + 0x1d00);
         exits.LookupOrProfile(base + 0x1d0c);
         exits.WaitIdle();
-        auto entry = exits.Lookup(base + 0x1d00);
+        const uint8_t* entry = exits.Lookup(base + 0x1d00);
         CHECK(entry && !exits.Lookup(base + 0x1d0c));
         st.x[0] = 2;
         st.x[30] = 0x1234;
@@ -600,21 +600,21 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
     }
     {
         constexpr uint64_t stride = AotDispatchTable::kFastCount * 4;
-        auto conf = cfg;
+        BackgroundTierOptions conf = cfg;
         conf.cache_dir = dir / "collision";
         conf.hot_threshold = 1;
         auto alias = [&](uint64_t pc) { return read(base + (pc - base) % stride); };
         AotBackgroundTier two(conf, compiler.MakeCompileCallback(alias, {}));
         CHECK(AotCompiler::InstallTrampoline(two));
         two.RegisterModule(base, stride + mem.size(), MakeKey(0x70), {});
-        for (auto pc : {base + 0x1300, base + stride + 0x900, base + 0x900}) {
+        for (uint64_t pc : {base + 0x1300, base + stride + 0x900, base + 0x900}) {
             two.LookupOrProfile(pc);
             two.WaitIdle();
             CHECK(two.Lookup(pc));
         }
         st.x[8] = base + 0x900;
         st.x[30] = 0x1234;
-        auto jump = two.Lookup(base + 0x1300);
+        const uint8_t* jump = two.Lookup(base + 0x1300);
         CHECK(AotCompiler::Execute(two, st, mem.data(), jump, 2) == 0x1234);
         CHECK(two.InvalidateRange(st.x[8], 4) == 1);
         CHECK(!AotCompiler::Execute(two, st, mem.data(), jump, 2));
@@ -623,9 +623,9 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         CHECK(AotCompiler::Execute(two, st, mem.data(), jump, 2) == 0x1234);
     }
     {
-        auto continuous = opts;
+        AotCompilerOptions continuous = opts;
         continuous.run_until_exit = true;
-        auto conf = cfg;
+        BackgroundTierOptions conf = cfg;
         conf.cache_config.ir_options = continuous.ToIrOptionFlags();
         conf.hot_threshold = 1;
         conf.cache_dir = dir / "continuous";
@@ -635,16 +635,16 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         run.LookupOrProfile(base + 0x1300); // BR X8
         run.LookupOrProfile(base + 0x900);  // RET
         run.WaitIdle();
-        for (auto off : {0x900, 0x1300}) {
+        for (int off : {0x900, 0x1300}) {
             AotGuestState state{};
             state.x[8] = state.x[30] = base + off;
-            auto entry = run.Lookup(base + off);
+            const uint8_t* entry = run.Lookup(base + off);
             CHECK(entry);
             std::thread stop([&] {
                 std::this_thread::sleep_for(std::chrono::milliseconds(3));
                 std::atomic_ref<uint32_t>(state.halt).store(1, std::memory_order_release);
             });
-            const auto next = AotCompiler::Execute(run, state, mem.data(), entry);
+            const uint64_t next = AotCompiler::Execute(run, state, mem.data(), entry);
             CHECK(std::atomic_ref<uint32_t>(state.halt).load(std::memory_order_acquire));
             stop.join();
             CHECK((next ? next : state.pc) == base + off);
@@ -659,9 +659,9 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         WriteU32(mem, 0x1f04, 0x9b017c00); // mul x0,x0,x1
         for (int i = 0; i < 6; ++i) WriteU32(mem, 0x1f08 + i * 4, 0x91000400);
         WriteU32(mem, 0x1f20, 0xd65f03c0);
-        auto group = opts;
+        AotCompilerOptions group = opts;
         group.inline_leaves = true;
-        auto conf = cfg;
+        BackgroundTierOptions conf = cfg;
         conf.cache_dir = dir / "group";
         conf.hot_threshold = 1;
         conf.cache_config.ir_options = group.ToIrOptionFlags();
@@ -670,7 +670,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         grouped.RegisterModule(base, mem.size(), MakeKey(0x72), IndexCallTargets(mem.data(), mem.size()));
         grouped.LookupOrProfile(base + 0x1e00);
         grouped.WaitIdle();
-        auto entry = grouped.Lookup(base + 0x1e00);
+        const uint8_t* entry = grouped.Lookup(base + 0x1e00);
         CHECK(entry && !grouped.Lookup(base + 0x1f00));
         st.x[0] = 9;
         st.x[1] = 7;
@@ -731,16 +731,16 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         AotBackgroundTier imports(conf, AotCompiler(group).MakeCompileCallback(read, {}));
         CHECK(AotCompiler::InstallTrampoline(imports));
         imports.RegisterModule(base, mem.size(), MakeKey(0x79), IndexCallTargets(mem.data(), mem.size()));
-        for (auto off : {0x1e00, 0x1f80, 0x1fa0}) imports.LookupOrProfile(base + off);
+        for (int off : {0x1e00, 0x1f80, 0x1fa0}) imports.LookupOrProfile(base + off);
         imports.WaitIdle();
-        auto caller = imports.Lookup(base + 0x1e00);
+        const uint8_t* caller = imports.Lookup(base + 0x1e00);
         CHECK(caller && !imports.Lookup(base + 0x1f00));
-        for (auto off : {0x1f80, 0x1fa0, 0x1fc0}) {
+        for (int off : {0x1f80, 0x1fa0, 0x1fc0}) {
             state = {};
             state.x[30] = 0x1234;
             const uint64_t dst = base + off;
             std::memcpy(mem.data() + 128, &dst, 8);
-            auto pc = AotCompiler::Execute(imports, state, mem.data(), caller);
+            uint64_t pc = AotCompiler::Execute(imports, state, mem.data(), caller);
             CHECK(state.x[16] == 128 && state.x[17] == dst);
             if (off == 0x1fc0) {
                 CHECK(!pc && state.pc == dst && state.exit == AotExitIndirect);
@@ -785,7 +785,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         branches.RegisterModule(base, mem.size(), MakeKey(0x7a), IndexCallTargets(mem.data(), mem.size()));
         branches.LookupOrProfile(base + 0x1d00);
         branches.WaitIdle();
-        auto br = branches.Lookup(base + 0x1d00);
+        const uint8_t* br = branches.Lookup(base + 0x1d00);
         CHECK(br);
         for (unsigned x : {0u, 1u}) {
             state = {};
@@ -807,7 +807,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         WriteU32(mem, 0x1b94, 0xd61f0060); // br x3
         branches.LookupOrProfile(base + 0x1b80);
         branches.WaitIdle();
-        auto br_clobber = branches.Lookup(base + 0x1b80);
+        const uint8_t* br_clobber = branches.Lookup(base + 0x1b80);
         CHECK(br_clobber);
         for (unsigned x : {0u, 1u}) {
             state = {};
@@ -843,7 +843,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         mem[0x43] = 0;
         branches.LookupOrProfile(base + 0x1c00);
         branches.WaitIdle();
-        auto jt = branches.Lookup(base + 0x1c00);
+        const uint8_t* jt = branches.Lookup(base + 0x1c00);
         CHECK(jt);
         const uint64_t expected_jt[4] = {10, 20, 30, 99};
         for (uint64_t x = 0; x < 4; ++x) {
@@ -872,7 +872,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         WriteU32(mem, 0x1c00, 0x4eb1b800); // addv s0,v0.4s
         WriteU32(mem, 0x1c04, 0x6e20fc20); // fdiv v0.4s,v1.4s,v0.4s
         WriteU32(mem, 0x1c08, 0xd65f03c0);
-        auto conf = cfg;
+        BackgroundTierOptions conf = cfg;
         conf.cache_dir = dir / "nan";
         conf.hot_threshold = 1;
         AotBackgroundTier nan(conf, compiler.MakeCompileCallback(read, {}));
@@ -884,7 +884,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         state.x[30] = 0x1234;
         state.v[0][0] = 0x3f800000;
         state.v[1][0] = 0xbf80000080000000ull;
-        auto entry = nan.Lookup(base + 0x1c00);
+        const uint8_t* entry = nan.Lookup(base + 0x1c00);
         CHECK(entry && AotCompiler::Execute(nan, state, mem.data(), entry) == 0x1234);
         CHECK(state.v[0][0] == 0xff80000080000000ull && state.v[0][1] == 0x7fc000007fc00000ull);
     }
@@ -906,21 +906,21 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         WriteU32(mem, 0x1bc0, 0x91000508); // add x8,x8,1
         WriteU32(mem, 0x1bc4, 0xd63f0060); // blr x3
         WriteU32(mem, 0x1bc8, 0xd65f0280); // ret x20
-        auto pins = opts;
+        AotCompilerOptions pins = opts;
         pins.call_liveness = pins.pin_x8 = true;
-        auto settings = cfg;
+        BackgroundTierOptions settings = cfg;
         settings.hot_threshold = 1;
         settings.cache_dir = dir / "pins";
         settings.cache_config.ir_options = pins.ToIrOptionFlags();
         AotBackgroundTier calls(settings, AotCompiler(pins).MakeCompileCallback(read, {}));
         CHECK(AotCompiler::InstallTrampoline(calls));
         calls.RegisterModule(base, mem.size(), MakeKey(0x77), {});
-        for (auto off : {0x1b00, 0x1b80, 0x1bc0}) {
+        for (int off : {0x1b00, 0x1b80, 0x1bc0}) {
             calls.LookupOrProfile(base + off);
             calls.WaitIdle();
             CHECK(calls.Lookup(base + off));
         }
-        for (auto input : {0, 1}) {
+        for (int input : {0, 1}) {
             AotGuestState state{};
             state.x[0] = input;
             state.x[1] = 4;
@@ -930,7 +930,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
             CHECK(AotCompiler::Execute(calls, state, mem.data(), calls.Lookup(base + 0x1b00)) == 0x1234);
             CHECK(state.x[8] == 42 && state.x[9] == (input ? 43 : 17));
             state.x[3] = base + (input ? 0x1a80 : 0x1b80);
-            auto pc = AotCompiler::Execute(calls, state, mem.data(), calls.Lookup(base + 0x1bc0));
+            uint64_t pc = AotCompiler::Execute(calls, state, mem.data(), calls.Lookup(base + 0x1bc0));
             if (input) {
                 CHECK(!pc && state.exit == AotExitIndirect && state.pc == state.x[3]);
                 CHECK(state.x[8] == 43 && state.x[30] == base + 0x1bc8);
@@ -954,16 +954,16 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         WriteU32(mem, 0x2184, 0xd65f0080); // ret x4
         WriteU32(mem, 0x21a0, 0x91001529); // add x9,x9,5
         WriteU32(mem, 0x21a4, 0xd65f00a0); // ret x5
-        auto pins = opts;
+        AotCompilerOptions pins = opts;
         pins.call_liveness = pins.resume_entries = pins.inline_leaves = pins.group_leaves = true;
-        auto settings = cfg;
+        BackgroundTierOptions settings = cfg;
         settings.hot_threshold = 1;
         settings.cache_dir = dir / "call-boundaries";
         settings.cache_config.ir_options = pins.ToIrOptionFlags();
         AotBackgroundTier calls(settings, AotCompiler(pins).MakeCompileCallback(read, {}));
         CHECK(AotCompiler::InstallTrampoline(calls));
         calls.RegisterModule(base, mem.size(), MakeKey(0x79), IndexCallTargets(mem.data(), mem.size()));
-        for (auto off : {0x2100, 0x2180, 0x21a0, 0x2118}) {
+        for (int off : {0x2100, 0x2180, 0x21a0, 0x2118}) {
             calls.LookupOrProfile(base + off);
             calls.WaitIdle();
             CHECK(calls.Lookup(base + off));
@@ -977,7 +977,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
             state.x[5] = mode == 2 ? 0x5678 : base + 0x2118;
             state.x[9] = 10;
             state.x[30] = 0x1234;
-            const auto pc = AotCompiler::Execute(calls, state, mem.data(), calls.Lookup(base + 0x2100));
+            const uint64_t pc = AotCompiler::Execute(calls, state, mem.data(), calls.Lookup(base + 0x2100));
             CHECK(state.x[9] == (mode == 1 || mode == 3 ? 17 : 22));
             CHECK(state.x[30] == (mode == 1 ? base + 0x2114 : base + 0x2118));
             if (!mode) {
@@ -1000,9 +1000,9 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         WriteU32(mem, 0x1c24, 0x91000400);
         WriteU32(mem, 0x1c28, 0x91000421);
         WriteU32(mem, 0x1c2c, 0xd65f03c0);
-        auto join = opts;
+        AotCompilerOptions join = opts;
         join.join_suffixes = true;
-        auto settings = cfg;
+        BackgroundTierOptions settings = cfg;
         settings.cache_dir = dir / "suffix";
         settings.hot_threshold = 1;
         settings.cache_config.ir_options = join.ToIrOptionFlags();
@@ -1019,7 +1019,7 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         suffix.RegisterModule(base, mem.size(), MakeKey(0x76), {});
         suffix.LookupOrProfile(job.guest_pc);
         suffix.WaitIdle();
-        for (auto input : {0, 7}) {
+        for (int input : {0, 7}) {
             AotGuestState state{};
             state.x[0] = input;
             state.x[30] = 0x1234;
@@ -1245,7 +1245,7 @@ AOT_TEST_NOINLINE void RunAllTests(const std::filesystem::path& dir) {
         DWORD old_prot = 0;
         CHECK(VirtualProtect(va_mem + 0x40000, 0x1000, PAGE_NOACCESS, &old_prot));
 #else
-        auto* va_mem = static_cast<uint8_t*>(mmap(nullptr, kMemSize, PROT_READ | PROT_WRITE,
+        uint8_t* va_mem = static_cast<uint8_t*>(mmap(nullptr, kMemSize, PROT_READ | PROT_WRITE,
                                                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
         CHECK(va_mem != MAP_FAILED);
         CHECK(mprotect(va_mem + 0x40000, 0x1000, PROT_NONE) == 0);
@@ -1339,7 +1339,7 @@ AOT_TEST_NOINLINE void RunAllTests(const std::filesystem::path& dir) {
             uint32_t write_faults = 0;
         } soft_ctx;
         auto soft_fallback = [](AotGuestState* st, uint64_t vaddr, uint64_t info, uint64_t* buf) -> uint32_t {
-            auto* ctx = reinterpret_cast<SoftMemCtx*>(st->mem_ctx);
+            SoftMemCtx* ctx = reinterpret_cast<SoftMemCtx*>(st->mem_ctx);
             const bool is_write = (info & 0x100u) != 0;
             if (!is_write) {
                 ++ctx->read_faults;
@@ -1860,7 +1860,7 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
             // Directly confirm HleMemsetEligible + BehavesAsMemset matched
             {
                 Internal::SlotTable st_slots;
-                auto fn_ir = Internal::BuildFunction(ms_pc, 0, read_va, st_slots, [](uint64_t) { return false; });
+                Internal::FunctionIR fn_ir = Internal::BuildFunction(ms_pc, 0, read_va, st_slots, [](uint64_t) { return false; });
                 CHECK(fn_ir.error.empty());
                 AotCompilerOptions co = AotCompilerOptions::Recomp();
                 co.hw_write_track = false;
@@ -1880,7 +1880,7 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                     std::memcpy(mem + bad_pc + i * 4, &bad_fn[i], 4);
                 }
                 Internal::SlotTable st_slots;
-                auto fn_ir = Internal::BuildFunction(bad_pc, 0, read_va, st_slots, [](uint64_t) { return false; });
+                Internal::FunctionIR fn_ir = Internal::BuildFunction(bad_pc, 0, read_va, st_slots, [](uint64_t) { return false; });
                 CHECK(fn_ir.error.empty());
                 AotCompilerOptions co = AotCompilerOptions::Recomp();
                 co.hw_write_track = false;
@@ -1899,7 +1899,7 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                 std::memcpy(mem + special_pc + sizeof(prefix), neon_memset_fn, sizeof(neon_memset_fn));
                 std::memcpy(mem + special_pc + sizeof(prefix) + sizeof(neon_memset_fn), &ret, sizeof(ret));
                 Internal::SlotTable slots;
-                auto fn_ir = Internal::BuildFunction(special_pc, 0, read_va, slots, [](uint64_t) { return false; });
+                Internal::FunctionIR fn_ir = Internal::BuildFunction(special_pc, 0, read_va, slots, [](uint64_t) { return false; });
                 CHECK(fn_ir.error.empty());
                 Internal::CompiledBlob blob;
                 CHECK(Internal::CompileFunctionX64(std::move(fn_ir), AotCompilerOptions::Recomp(), blob).empty());
@@ -2080,7 +2080,7 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
             safe_tier_opts.cache_config = MakeDefaultHostConfig(
                 CodegenId::OwnSsaV1, 31, safe_opts.ToAbiId(), safe_opts.ToIrOptionFlags());
             AotCompiler safe_comp(safe_opts);
-            auto safe_tier_ptr = std::make_unique<AotBackgroundTier>(safe_tier_opts, safe_comp.MakeCompileCallback(read_va, {}, 0, read_blk));
+            std::unique_ptr<AotBackgroundTier> safe_tier_ptr = std::make_unique<AotBackgroundTier>(safe_tier_opts, safe_comp.MakeCompileCallback(read_va, {}, 0, read_blk));
             AotBackgroundTier& safe_tier = *safe_tier_ptr;
             CHECK(AotCompiler::InstallTrampoline(safe_tier));
             AotModuleKey safe_key{};
@@ -2102,7 +2102,7 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
             CHECK(safe_tier.Lookup(est_pc) != nullptr);
 
             // Swallow-unmapped fallback matching production AotCompiler::MemFallback
-            static auto swallow_fb = +[](void*, uint64_t, uint64_t info, uint64_t* buf) -> uint32_t {
+            static Fault::MemFallbackFn swallow_fb = +[](void*, uint64_t, uint64_t info, uint64_t* buf) -> uint32_t {
                 if ((info & 0x100u) == 0 && (info & 0x200u) == 0 && buf) {
                     buf[0] = 0;
                     buf[1] = 0;
@@ -2267,7 +2267,7 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
             }
             // Test 7: ADDV S16, V16.4S must zero bits 32..127 even when spilled across GPR pressure
             {
-                auto st = std::make_unique<AotGuestState>();
+                std::unique_ptr<AotGuestState> st = std::make_unique<AotGuestState>();
                 const uint32_t v16[4] = {0x10000001u, 0x20000002u, 0x10618BC0u, 0x00000001u};
                 std::memcpy(st->v[16], v16, 16);
                 std::memset(st->v[18], 0xAA, 16);
@@ -2283,7 +2283,7 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
             }
             // Test 8: VectorZeroUpper under high XMM pressure must preserve -qNaN in V5
             {
-                auto st = std::make_unique<AotGuestState>();
+                std::unique_ptr<AotGuestState> st = std::make_unique<AotGuestState>();
                 const uint32_t qnan_pos[4] = {0x7FE00002u, 0x3F800000u, 0, 0};
                 const uint32_t one[4] = {0x3F800000u, 0x3F800000u, 0x3F800000u, 0x3F800000u};
                 std::memcpy(st->v[1], qnan_pos, 16);  // fneg s1 -> 0xFFE00002 (-qNaN)
@@ -2311,14 +2311,14 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                 fast_tier_opts.cache_config = MakeDefaultHostConfig(
                     CodegenId::OwnSsaV1, 31, fast_opts.ToAbiId(), fast_opts.ToIrOptionFlags());
                 AotCompiler fast_comp(fast_opts);
-                auto fast_tier = std::make_unique<AotBackgroundTier>(
+                std::unique_ptr<AotBackgroundTier> fast_tier = std::make_unique<AotBackgroundTier>(
                     fast_tier_opts, fast_comp.MakeCompileCallback(read_va, {}, 0, read_blk));
                 CHECK(AotCompiler::InstallTrampoline(*fast_tier));
                 fast_tier->RegisterModule(kModBase, kModSize, safe_key);
                 for (int k = 0; k < 3; ++k) (void)fast_tier->LookupOrProfile(fma_fz_pc);
                 fast_tier->WaitIdle();
                 CHECK(fast_tier->Lookup(fma_fz_pc) != nullptr);
-                auto st = std::make_unique<AotGuestState>();
+                std::unique_ptr<AotGuestState> st = std::make_unique<AotGuestState>();
                 const float v1[4] = {1.5f, 2.0f, -3.0f, 4.0f};
                 const float v2[4] = {2.0f, 3.0f, 4.0f, -0.5f};
                 const float v3[4] = {0.5f, 1.0f, 2.0f, 10.0f};
@@ -2344,7 +2344,7 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                 const uint32_t edge_s[4] = {0x00000000u, 0x7E800000u, 0x7F800000u, 0x00400000u};  // +0, exp=253, +Inf, subnormal
                 const uint32_t edge_p[4] = {0xBF800000u, 0x00000000u, 0x7F800000u, 0x7FC00001u};  // -1.0, +0, +Inf, qNaN
                 for (int round = 0; round < 2; ++round) {
-                    auto st = std::make_unique<AotGuestState>();
+                    std::unique_ptr<AotGuestState> st = std::make_unique<AotGuestState>();
                     const uint32_t* in_r = round == 0 ? norm_s : edge_s;
                     const uint32_t* in_q = round == 0 ? norm_p : edge_p;
                     const uint64_t in_d = round == 0 ? 0x4010000000000000ull : 0xBFF0000000000000ull;  // 4.0 vs -1.0
@@ -2373,6 +2373,113 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                         CHECK(o8[k] == FpHelper::Lane<uint32_t>(FpHelper::Info(FpHelper::kRSqrtEst, 32, false), in_q[k], 0, 0, st->fpcr));
                     }
                 }
+            }
+            // Regression: cumulative FPSR exception flags (hardware MXCSR + FpHelper) must survive AOT exit
+            {
+                const uint64_t fdiv_pc = 0x108A0;
+                const uint32_t fdiv_code[] = {
+                    0x1E211800u,  // fdiv s0, s0, s1
+                    0xD65F03C0u,  // ret
+                };
+                std::memcpy(mem + fdiv_pc, fdiv_code, sizeof(fdiv_code));
+                for (int k = 0; k < 4; ++k) (void)safe_tier.LookupOrProfile(fdiv_pc);
+                safe_tier.WaitIdle();
+                CHECK(safe_tier.Lookup(fdiv_pc) != nullptr);
+
+                // 1.0f / 0.0f -> DZC (bit 1)
+                {
+                    std::unique_ptr<AotGuestState> st = std::make_unique<AotGuestState>();
+                    const uint32_t one = 0x3F800000u, zero = 0x00000000u;
+                    std::memcpy(st->v[0], &one, 4);
+                    std::memcpy(st->v[1], &zero, 4);
+                    st->fpsr = 0;
+                    st->x[30] = 0xDEAD3010ull;
+                    st->sp = 0x80000;
+                    CHECK(AotCompiler::Execute(safe_tier, *st, mem, safe_tier.Lookup(fdiv_pc)) == 0xDEAD3010ull);
+                    CHECK((st->fpsr & 0x02u) != 0);
+                }
+                // 0.0f / 0.0f -> IOC (bit 0), preserving pre-existing IXC (bit 4)
+                {
+                    std::unique_ptr<AotGuestState> st = std::make_unique<AotGuestState>();
+                    const uint32_t zero = 0x00000000u;
+                    std::memcpy(st->v[0], &zero, 4);
+                    std::memcpy(st->v[1], &zero, 4);
+                    st->fpsr = 0x10u;
+                    st->x[30] = 0xDEAD3011ull;
+                    st->sp = 0x80000;
+                    CHECK(AotCompiler::Execute(safe_tier, *st, mem, safe_tier.Lookup(fdiv_pc)) == 0xDEAD3011ull);
+                    CHECK((st->fpsr & 0x01u) != 0);
+                    CHECK((st->fpsr & 0x10u) != 0);
+                }
+                // Cold FpHelper (FRECPE of 0.0f) -> DZC (bit 1)
+                {
+                    const uint64_t rec_pc = 0x108C0;
+                    const uint32_t rec_code[] = {
+                        0x5EA1D820u,  // frecpe s0, s1
+                        0xD65F03C0u,  // ret
+                    };
+                    std::memcpy(mem + rec_pc, rec_code, sizeof(rec_code));
+                    for (int k = 0; k < 4; ++k) (void)safe_tier.LookupOrProfile(rec_pc);
+                    safe_tier.WaitIdle();
+                    CHECK(safe_tier.Lookup(rec_pc) != nullptr);
+                    std::unique_ptr<AotGuestState> st = std::make_unique<AotGuestState>();
+                    const uint32_t zero = 0x00000000u;
+                    std::memcpy(st->v[1], &zero, 4);
+                    st->fpsr = 0;
+                    st->x[30] = 0xDEAD3012ull;
+                    st->sp = 0x80000;
+                    CHECK(AotCompiler::Execute(safe_tier, *st, mem, safe_tier.Lookup(rec_pc)) == 0xDEAD3012ull);
+                    CHECK((st->fpsr & 0x02u) != 0);
+                }
+            }
+            // Regression: ordered scalar stores (STLR / STLRW / STLRH / STLRB) via xchg must preserve
+            // source guest registers and store exact values
+            {
+                const uint64_t stlr_pc = 0x108E0;
+                const uint32_t stlr_code[] = {
+                    0xC89FFC01u,  // stlr  x1, [x0]
+                    0xC8DFFC02u,  // ldar  x2, [x0]
+                    0x91002004u,  // add   x4, x0, #8
+                    0x889FFC83u,  // stlr  w3, [x4]
+                    0x88DFFC85u,  // ldar  w5, [x4]
+                    0x91003004u,  // add   x4, x0, #12
+                    0x489FFC86u,  // stlrh w6, [x4]
+                    0x48DFFC88u,  // ldarh w8, [x4]
+                    0x91003804u,  // add   x4, x0, #14
+                    0x089FFC87u,  // stlrb w7, [x4]
+                    0x08DFFC89u,  // ldarb w9, [x4]
+                    0xD65F03C0u,  // ret
+                };
+                std::memcpy(mem + stlr_pc, stlr_code, sizeof(stlr_code));
+                for (int k = 0; k < 4; ++k) (void)safe_tier.LookupOrProfile(stlr_pc);
+                safe_tier.WaitIdle();
+                CHECK(safe_tier.Lookup(stlr_pc) != nullptr);
+
+                std::unique_ptr<AotGuestState> st = std::make_unique<AotGuestState>();
+                const uint64_t buf_va = 0x52020ull;
+                std::memset(mem + buf_va, 0xCC, 32);
+                st->x[0] = buf_va;
+                st->x[1] = 0x0123456789ABCDEFull;
+                st->x[3] = 0xDEADBEEFull;
+                st->x[6] = 0x1234u;
+                st->x[7] = 0x5Au;
+                st->x[30] = 0xDEAD3013ull;
+                st->sp = 0x80000;
+                st->write_track_map = reinterpret_cast<uint64_t>(wt_map.data());
+                st->wt_l2_offset = static_cast<uint32_t>(kWtL2);
+                st->wt_l1_offset = static_cast<uint32_t>(kWtL1);
+                st->wt_pages = kWtL2;
+                CHECK(AotCompiler::Execute(safe_tier, *st, mem, safe_tier.Lookup(stlr_pc)) == 0xDEAD3013ull);
+                CHECK(st->exit == AotExitNone);
+                // Loaded values match stored values, and source registers were NOT clobbered by xchg
+                CHECK(st->x[1] == 0x0123456789ABCDEFull);
+                CHECK(st->x[2] == 0x0123456789ABCDEFull);
+                CHECK(st->x[3] == 0xDEADBEEFull);
+                CHECK(st->x[5] == 0xDEADBEEFull);
+                CHECK(st->x[6] == 0x1234u);
+                CHECK(st->x[8] == 0x1234u);
+                CHECK(st->x[7] == 0x5Au);
+                CHECK(st->x[9] == 0x5Au);
             }
             safe_tier.Shutdown();
         }

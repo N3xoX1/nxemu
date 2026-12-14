@@ -40,7 +40,7 @@ namespace NxCpu::Aot {
 ExecutableArena::ExecutableArena(size_t capacity_bytes, size_t slot_bytes)
     : m_slot_bytes(slot_bytes), m_capacity(capacity_bytes) {
     if (!m_capacity || m_slot_bytes > SIZE_MAX - m_capacity) return;
-    const auto bytes = m_slot_bytes + m_capacity;
+    const size_t bytes = m_slot_bytes + m_capacity;
 #ifdef _WIN32
     m_reservation = static_cast<uint8_t*>(VirtualAlloc(nullptr, bytes, MEM_RESERVE, PAGE_NOACCESS));
     if (!m_reservation) return;
@@ -90,11 +90,11 @@ const uint8_t* ExecutableArena::Place(const uint8_t* code, size_t size, std::spa
 #endif
     uint8_t* dst = m_base + aligned;
     std::memcpy(dst, code, size);
-    for (const auto& fix : fixups) {
+    for (const SlotFixup& fix : fixups) {
         if (size_t(fix.offset) + 4 > size || fix.slot >= m_slot_bytes / sizeof(uint64_t)) return nullptr;
-        const auto delta = reinterpret_cast<const uint8_t*>(SlotBase() + fix.slot) - (dst + fix.offset + 4);
+        const std::ptrdiff_t delta = reinterpret_cast<const uint8_t*>(SlotBase() + fix.slot) - (dst + fix.offset + 4);
         if (delta < INT32_MIN || delta > INT32_MAX) return nullptr;
-        const auto disp = static_cast<int32_t>(delta);
+        const int32_t disp = static_cast<int32_t>(delta);
         std::memcpy(dst + fix.offset, &disp, sizeof(disp));
     }
 #ifdef _WIN32
@@ -114,7 +114,7 @@ size_t ExecutableArena::UsedBytes() const {
 // ---- AotDispatchTable ------------------------------------------------------------------------
 
 const AotDispatchTable::Target* AotDispatchTable::Find(uint64_t pc) const noexcept {
-    auto* node = Bucket(pc).load(std::memory_order_acquire);
+    const Target* node = Bucket(pc).load(std::memory_order_acquire);
     while (node && node->pc != pc) node = node->next.load(std::memory_order_acquire);
     return node;
 }
@@ -141,7 +141,7 @@ void AotDispatchTable::Publish(const Target& target) {
 void AotDispatchTable::Revoke(uint64_t pc) {
     std::lock_guard lock(m_write_mutex);
     Link* link = &Bucket(pc);
-    while (const auto* node = link->load(std::memory_order_relaxed)) {
+    while (const Target* node = link->load(std::memory_order_relaxed)) {
         if (node->pc == pc) {
             link->store(node->next.load(std::memory_order_relaxed), std::memory_order_release);
             --m_count;
@@ -157,7 +157,7 @@ size_t AotDispatchTable::RevokeRange(uint64_t guest_addr, uint64_t size) {
     size_t removed = 0;
     for (size_t i = 0; i < kFastCount; ++i) {
         Link* link = &m_fast[i];
-        while (const auto* node = link->load(std::memory_order_relaxed)) {
+        while (const Target* node = link->load(std::memory_order_relaxed)) {
             if (node->pc >= guest_addr && node->pc - guest_addr < size) {
                 link->store(node->next.load(std::memory_order_relaxed), std::memory_order_release);
                 ++removed;
@@ -247,7 +247,7 @@ struct sigaction g_prev_sa_bus{};
 void AotPosixSigAction(int sig, siginfo_t* info, void* raw_ctx) {
     if (raw_ctx != nullptr) {
         if (AotBackgroundTier* tier = g_active_tier) {
-            auto* uc = static_cast<ucontext_t*>(raw_ctx);
+            ucontext_t* uc = static_cast<ucontext_t*>(raw_ctx);
 #if defined(__APPLE__)
             const uintptr_t rip = static_cast<uintptr_t>(uc->uc_mcontext->__ss.__rip);
 #else
@@ -323,7 +323,7 @@ void UninstallPosixFaultHandler() {
 uint32_t AotSlotTable::GetOrAllocDirectSlot(uint64_t target_pc, ExecutableArena& arena,
                                             const AotDispatchTable& dispatch) {
     std::lock_guard lock(m_mutex);
-    if (auto it = m_direct_by_pc.find(target_pc); it != m_direct_by_pc.end()) {
+    if (std::unordered_map<uint64_t, DirectEntry>::iterator it = m_direct_by_pc.find(target_pc); it != m_direct_by_pc.end()) {
         return it->second.slot;
     }
     if (!m_slots || m_next_slot >= kMaxSlots) {
@@ -346,7 +346,7 @@ uint32_t AotSlotTable::GetOrAllocDirectSlot(uint64_t target_pc, ExecutableArena&
 void AotSlotTable::BindTarget(uint64_t guest_pc, const uint8_t* host_ptr) {
     if (!host_ptr) return;
     std::lock_guard lock(m_mutex);
-    if (auto it = m_direct_by_pc.find(guest_pc); it != m_direct_by_pc.end()) {
+    if (std::unordered_map<uint64_t, DirectEntry>::iterator it = m_direct_by_pc.find(guest_pc); it != m_direct_by_pc.end()) {
         std::atomic_ref<uint64_t>(m_slots[it->second.slot])
             .store(reinterpret_cast<uint64_t>(host_ptr), std::memory_order_release);
     }
@@ -354,8 +354,8 @@ void AotSlotTable::BindTarget(uint64_t guest_pc, const uint8_t* host_ptr) {
 
 void AotSlotTable::UnbindTarget(uint64_t pc) {
     std::lock_guard lock(m_mutex);
-    if (auto it = m_direct_by_pc.find(pc); it != m_direct_by_pc.end()) {
-        const auto& entry = it->second;
+    if (std::unordered_map<uint64_t, DirectEntry>::iterator it = m_direct_by_pc.find(pc); it != m_direct_by_pc.end()) {
+        const DirectEntry& entry = it->second;
         std::atomic_ref<uint64_t>(m_slots[entry.slot])
             .store(reinterpret_cast<uint64_t>(entry.fallback_stub), std::memory_order_release);
     }
@@ -381,7 +381,7 @@ struct AotBackgroundTier::HostSampler {
     explicit HostSampler(FILE* out) : file(out), worker([this] { Run(); }) {}
     ~HostSampler() {
         Stop();
-        for (auto handle : threads) CloseHandle(handle);
+        for (HANDLE handle : threads) CloseHandle(handle);
         std::fclose(file);
     }
 
@@ -414,7 +414,7 @@ struct AotBackgroundTier::HostSampler {
                 std::lock_guard lock(mutex);
                 current = threads;
             }
-            for (auto handle : current) {
+            for (HANDLE handle : current) {
                 CONTEXT ctx{};
                 ctx.ContextFlags = CONTEXT_CONTROL;
                 if (WaitForSingleObject(handle, 0) != WAIT_TIMEOUT || SuspendThread(handle) == DWORD(-1)) continue;
@@ -426,19 +426,19 @@ struct AotBackgroundTier::HostSampler {
                 const PlacedCode* placement;
                 {
                     std::lock_guard lock(mutex);
-                    auto it = regions.upper_bound(ctx.Rip);
+                    std::map<uintptr_t, const PlacedCode*>::iterator it = regions.upper_bound(ctx.Rip);
                     if (it == regions.begin()) continue;
                     --it;
                     start = it->first;
                     placement = it->second;
                 }
-                const auto offset = ctx.Rip - start;
-                const auto size = size_t(placement->entry->CodeSize());
+                const uint64_t offset = ctx.Rip - start;
+                const size_t size = size_t(placement->entry->CodeSize());
                 if (offset >= size) continue;
                 std::fprintf(file, "%.6f,%llx,%zu,%u,%zu,", time, (unsigned long long)placement->target.pc,
                              size, placement->target.guest_insts, size_t(offset));
-                const auto* code = reinterpret_cast<const uint8_t*>(start);
-                for (auto pos = offset; pos < size && pos < offset + 15; ++pos)
+                const uint8_t* code = reinterpret_cast<const uint8_t*>(start);
+                for (uint64_t pos = offset; pos < size && pos < offset + 15; ++pos)
                     std::fprintf(file, "%02x", unsigned(code[pos]));
                 std::fputc('\n', file);
             }
@@ -472,7 +472,7 @@ AotBackgroundTier::AotBackgroundTier(BackgroundTierOptions opts, CompileCallback
     }
 #if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
     if (const char* path = std::getenv("NXEMU_AOT_HOST_PROFILE"); path && *path) {
-        if (auto* file = std::fopen(path, "a")) m_sampler = std::make_unique<HostSampler>(file);
+        if (std::FILE* file = std::fopen(path, "a")) m_sampler = std::make_unique<HostSampler>(file);
     }
     // Register last (First == 0) so HostMemory's GPU page-fault handler runs first.
     m_veh_handle = AddVectoredExceptionHandler(0, &AotVectoredExceptionHandler);
@@ -489,20 +489,20 @@ AotBackgroundTier::~AotBackgroundTier() {
 // No native body, trap table or disk cache entry is copied for an adapter.
 void AotBackgroundTier::IndexResumes(const PlacedCode& owner) {
     if (!(m_opts.cache_config.ir_options & IrOptResumeEntries)) return;
-    for (const auto& site : owner.entry->resume_sites) {
-        const auto pc = owner.module_base + site.guest_pc_offset;
+    for (const AotResumeSite& site : owner.entry->resume_sites) {
+        const uint64_t pc = owner.module_base + site.guest_pc_offset;
         if (!m_dispatch.Lookup(pc)) m_resumes.try_emplace(pc, ResumeCandidate{&owner, &site});
     }
 }
 
 bool AotBackgroundTier::BindResume(uint64_t guest_pc) {
-    const auto it = m_resumes.find(guest_pc);
+    const std::unordered_map<uint64_t, ResumeCandidate>::iterator it = m_resumes.find(guest_pc);
     if (it == m_resumes.end() || m_dispatch.Lookup(guest_pc)) return false;
-    auto& candidate = it->second;
-    const auto& owner = *candidate.owner;
-    const auto* base = owner.target.host - owner.entry->entry_offset;
-    const auto block = reinterpret_cast<uint64_t>(base + candidate.site->block_offset);
-    const auto prologue = reinterpret_cast<uint64_t>(base + candidate.site->prologue_offset);
+    ResumeCandidate& candidate = it->second;
+    const PlacedCode& owner = *candidate.owner;
+    const uint8_t* base = owner.target.host - owner.entry->entry_offset;
+    const uint64_t block = reinterpret_cast<uint64_t>(base + candidate.site->block_offset);
+    const uint64_t prologue = reinterpret_cast<uint64_t>(base + candidate.site->prologue_offset);
     // mov rax,block / mov rcx,guest_pc / mov rdx,prologue / jmp rdx
     uint8_t adapter[32]{};
     adapter[0] = adapter[10] = adapter[20] = 0x48;
@@ -514,9 +514,9 @@ bool AotBackgroundTier::BindResume(uint64_t guest_pc) {
     std::memcpy(adapter + 2, &block, 8);
     std::memcpy(adapter + 12, &guest_pc, 8);
     std::memcpy(adapter + 22, &prologue, 8);
-    const auto* host = m_arena.Place(adapter, sizeof(adapter));
+    const uint8_t* host = m_arena.Place(adapter, sizeof(adapter));
     if (!host) return false;
-    auto& target = m_adapters.emplace_back();
+    AotDispatchTable::Target& target = m_adapters.emplace_back();
     target.pc = guest_pc;
     target.host = host;
     candidate.bound = &target;
@@ -527,9 +527,9 @@ bool AotBackgroundTier::BindResume(uint64_t guest_pc) {
 }
 
 void AotBackgroundTier::DropResumes(const PlacedCode& owner) {
-    for (const auto& site : owner.entry->resume_sites) {
-        const auto pc = owner.module_base + site.guest_pc_offset;
-        const auto it = m_resumes.find(pc);
+    for (const AotResumeSite& site : owner.entry->resume_sites) {
+        const uint64_t pc = owner.module_base + site.guest_pc_offset;
+        const std::unordered_map<uint64_t, ResumeCandidate>::iterator it = m_resumes.find(pc);
         if (it == m_resumes.end() || it->second.owner != &owner) continue;
         if (it->second.bound && m_dispatch.Find(pc) == it->second.bound) {
             m_dispatch.Revoke(pc);
@@ -541,7 +541,7 @@ void AotBackgroundTier::DropResumes(const PlacedCode& owner) {
 }
 
 bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, std::shared_ptr<AotEntry>& shared) {
-    auto& entry = *shared;
+    AotEntry& entry = *shared;
     if (entry.code.empty() || entry.entry_offset >= entry.code.size()) return false;
     // Validate relocations and normalize their 4-byte placeholders before hashing/placement so
     // code reloaded from disk and code reconstructed from ExecutableArena are identical.
@@ -564,7 +564,7 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
 
     // The arena is never freed (other cores may still run its code), so the same compiled
     // function published again (after ClearAll) reuses its placed copy and its slots.
-    auto& placed_list = m_placed[guest_pc];
+    std::deque<PlacedCode>& placed_list = m_placed[guest_pc];
     for (const PlacedCode& pc : placed_list) {
         if (pc.module_base == module_base && pc.entry->SameCompiledBody(entry)) {
             entry.placed_code = pc.entry->placed_code;
@@ -573,7 +573,12 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
             m_dispatch.Publish(pc.target);
             m_slot_table.BindTarget(guest_pc, pc.target.host);
             m_profiler.MarkCompiled(guest_pc);
+            const std::unordered_map<uint64_t, const PlacedCode*>::iterator prev = m_live.find(guest_pc);
+            if (prev != m_live.end()) {
+                UnindexLivePages(guest_pc, *prev->second);
+            }
             m_live[guest_pc] = &pc;
+            IndexLivePages(guest_pc, pc);
             IndexResumes(pc);
             return true;
         }
@@ -585,7 +590,7 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
     for (const AotRelocation& r : entry.relocations) {
         const AotSlot& slot = entry.slots[r.target_index];
         const uint64_t target_pc = (slot.reserved ? module_base : 0) + slot.target_module_offset;
-        const auto global = m_slot_table.GetOrAllocDirectSlot(target_pc, m_arena, m_dispatch);
+        const uint32_t global = m_slot_table.GetOrAllocDirectSlot(target_pc, m_arena, m_dispatch);
         if (global == ~uint32_t{0}) return false;
         fixups.push_back({r.code_offset, global});
     }
@@ -604,7 +609,7 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
     entry.exit_sites.shrink_to_fit();
 
     const uint8_t* host_entry = placed + entry.entry_offset;
-    auto& placed_code = placed_list.emplace_back();
+    PlacedCode& placed_code = placed_list.emplace_back();
     placed_code.module_base = module_base;
     placed_code.entry = shared;
     placed_code.target.pc = guest_pc;
@@ -622,7 +627,12 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
 #if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
     if (m_sampler) m_sampler->Record(placed, &placed_code);
 #endif
+    const std::unordered_map<uint64_t, const PlacedCode*>::iterator prev = m_live.find(guest_pc);
+    if (prev != m_live.end()) {
+        UnindexLivePages(guest_pc, *prev->second);
+    }
     m_live[guest_pc] = &placed_list.back();
+    IndexLivePages(guest_pc, placed_list.back());
     m_dispatch.Publish(placed_list.back().target);
     IndexResumes(placed_code);
     m_slot_table.BindTarget(guest_pc, host_entry);
@@ -655,7 +665,7 @@ size_t AotBackgroundTier::RegisterModule(uint64_t base_addr, uint64_t size, cons
             })) return;
         if (e.module_offset < size && std::all_of(e.guest_ranges.begin(), e.guest_ranges.end(), valid_range)) {
             const uint64_t guest_pc = base_addr + e.module_offset;
-            auto shared = std::make_shared<AotEntry>(std::move(e));
+            std::shared_ptr<AotEntry> shared = std::make_shared<AotEntry>(std::move(e));
             if (!PublishEntry(guest_pc, base_addr, shared)) return;
             m_store.PutShared(key, std::move(shared));
             ++published;
@@ -669,8 +679,8 @@ const uint8_t* AotBackgroundTier::LookupOrProfile(uint64_t guest_pc, bool from_c
     if (const uint8_t* ptr = m_dispatch.Lookup(guest_pc)) {
         return ptr;
     }
-    const auto generation = m_generation.load();
-    if (auto job = m_profiler.RecordCall(guest_pc, from_compiled)) {
+    const uint64_t generation = m_generation.load();
+    if (std::optional<HotFunctionJob> job = m_profiler.RecordCall(guest_pc, from_compiled)) {
         std::lock_guard lock(m_queue_mutex);
         if (!m_stop && generation == m_generation.load() && m_queue.size() < m_opts.max_pending_jobs) {
             m_queue.push_back(std::move(*job));
@@ -698,6 +708,48 @@ bool AotBackgroundTier::Change::Affects(uint64_t pc, uint64_t base, const AotEnt
     });
 }
 
+void AotBackgroundTier::IndexLivePages(uint64_t guest_pc, const PlacedCode& placed) {
+    std::vector<uint64_t> pages;
+    pages.push_back(guest_pc >> 12);
+    for (const AotCodeRange& r : placed.entry->guest_ranges) {
+        if (!r.size) continue;
+        const uint64_t start = placed.module_base + r.module_offset;
+        const uint64_t last = start + r.size - 1;
+        for (uint64_t p = start >> 12; p <= (last >> 12); ++p) {
+            pages.push_back(p);
+        }
+    }
+    std::sort(pages.begin(), pages.end());
+    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+    for (uint64_t p : pages) {
+        m_page_live[p].push_back(guest_pc);
+    }
+}
+
+void AotBackgroundTier::UnindexLivePages(uint64_t guest_pc, const PlacedCode& placed) {
+    std::vector<uint64_t> pages;
+    pages.push_back(guest_pc >> 12);
+    for (const AotCodeRange& r : placed.entry->guest_ranges) {
+        if (!r.size) continue;
+        const uint64_t start = placed.module_base + r.module_offset;
+        const uint64_t last = start + r.size - 1;
+        for (uint64_t p = start >> 12; p <= (last >> 12); ++p) {
+            pages.push_back(p);
+        }
+    }
+    std::sort(pages.begin(), pages.end());
+    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+    for (uint64_t p : pages) {
+        const std::unordered_map<uint64_t, std::vector<uint64_t>>::iterator it = m_page_live.find(p);
+        if (it == m_page_live.end()) continue;
+        std::vector<uint64_t>& vec = it->second;
+        vec.erase(std::remove(vec.begin(), vec.end(), guest_pc), vec.end());
+        if (vec.empty()) {
+            m_page_live.erase(it);
+        }
+    }
+}
+
 size_t AotBackgroundTier::InvalidateLocked(uint64_t guest_addr, uint64_t size) {
     if (!size) return 0;
     if ((m_opts.cache_config.ir_options & IrOptVerifiedAbi) && !m_abi_revoked &&
@@ -710,26 +762,58 @@ size_t AotBackgroundTier::InvalidateLocked(uint64_t guest_addr, uint64_t size) {
     }
     const Change change{guest_addr, size};
     size_t revoked = 0;
-    // A patched block may be far from the function entry. Revoke its caller's
-    // slot as well as dispatch, even if the RAM store has evicted this entry.
-    for (auto it = m_live.begin(); it != m_live.end();) {
-        const auto& placed = *it->second;
-        const uint64_t pc = it->first;
-        if (!change.Affects(pc, placed.module_base, *placed.entry)) {
-            ++it;
-            continue;
-        }
+    const auto revoke_pc = [&](uint64_t pc, const PlacedCode& placed) {
         DropResumes(placed);
+        UnindexLivePages(pc, placed);
         m_dispatch.Revoke(pc);
         m_slot_table.UnbindTarget(pc);
         m_profiler.Forget(pc);
-        if (auto mod = m_profiler.ResolveAddress(pc)) {
+        if (std::optional<HotFunctionJob> mod = m_profiler.ResolveAddress(pc)) {
             m_store.Erase(mod->module_key, mod->module_offset);
             std::lock_guard lock(m_dirty_mutex);
             m_dirty_modules[mod->module_key] = true;
         }
-        it = m_live.erase(it);
         ++revoked;
+    };
+    // A patched block may be far from the function entry. For small/medium ranges
+    // (such as 64-byte IC IVAU invalidations), consult the 4 KiB page index instead
+    // of scanning every live function.
+    const uint64_t end = (guest_addr > (std::numeric_limits<uint64_t>::max)() - size)
+                             ? (std::numeric_limits<uint64_t>::max)()
+                             : guest_addr + size;
+    const uint64_t first_page = guest_addr >> 12;
+    const uint64_t last_page = (end - 1) >> 12;
+    if (last_page - first_page < 256) {
+        std::vector<uint64_t> candidates;
+        for (uint64_t p = first_page; p <= last_page; ++p) {
+            const std::unordered_map<uint64_t, std::vector<uint64_t>>::const_iterator pit = m_page_live.find(p);
+            if (pit != m_page_live.end()) {
+                candidates.insert(candidates.end(), pit->second.begin(), pit->second.end());
+            }
+        }
+        if (candidates.size() > 1) {
+            std::sort(candidates.begin(), candidates.end());
+            candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+        }
+        for (uint64_t pc : candidates) {
+            const std::unordered_map<uint64_t, const PlacedCode*>::iterator it = m_live.find(pc);
+            if (it == m_live.end()) continue;
+            const PlacedCode& placed = *it->second;
+            if (!change.Affects(pc, placed.module_base, *placed.entry)) continue;
+            revoke_pc(pc, placed);
+            m_live.erase(it);
+        }
+    } else {
+        for (std::unordered_map<uint64_t, const PlacedCode*>::iterator it = m_live.begin(); it != m_live.end();) {
+            const PlacedCode& placed = *it->second;
+            const uint64_t pc = it->first;
+            if (!change.Affects(pc, placed.module_base, *placed.entry)) {
+                ++it;
+                continue;
+            }
+            revoke_pc(pc, placed);
+            it = m_live.erase(it);
+        }
     }
     m_profiler.InvalidateRange(guest_addr, size);
     {
@@ -759,6 +843,7 @@ void AotBackgroundTier::ClearLocked() {
     m_dispatch.Clear();
     m_slot_table.UnbindAll();
     m_live.clear();
+    m_page_live.clear();
     m_resumes.clear();
     m_profiler.ResetTracking();
 }
@@ -793,18 +878,18 @@ uint64_t AotBackgroundTier::ExecuteRaw(void* guest_state, uint8_t* membase, cons
 }
 
 bool AotBackgroundTier::FindTrapSite(uintptr_t faulting_rip, uintptr_t& code_base, Fault::Site& site) const {
-    const auto relative = faulting_rip - reinterpret_cast<uintptr_t>(m_arena.Base());
+    const uintptr_t relative = faulting_rip - reinterpret_cast<uintptr_t>(m_arena.Base());
     if (!m_arena.Base() || relative >= m_arena.CapacityBytes()) return false;
-    const auto* blob = m_trap_heads[relative / kTrapBucketBytes].load(std::memory_order_acquire);
+    const PlacedCode* blob = m_trap_heads[relative / kTrapBucketBytes].load(std::memory_order_acquire);
     while (blob) {
         code_base = reinterpret_cast<uintptr_t>(blob->target.host) - blob->entry->entry_offset;
         if (code_base <= faulting_rip) break;
         blob = blob->previous_trapped;
     }
     if (!blob) return false;
-    const auto offset = faulting_rip - code_base;
-    const auto& sites = blob->entry->trap_sites;
-    const auto ts = std::lower_bound(sites.begin(), sites.end(), offset,
+    const uintptr_t offset = faulting_rip - code_base;
+    const std::vector<AotTrapSite>& sites = blob->entry->trap_sites;
+    const std::vector<AotTrapSite>::const_iterator ts = std::lower_bound(sites.begin(), sites.end(), offset,
                                      [](const AotTrapSite& t, uintptr_t off) { return t.host_offset < off; });
     if (ts == sites.end() || ts->host_offset != offset) return false;
     site = {ts->host_offset, ts->resume_offset, ts->kind, ts->bytes, ts->va_reg, ts->data_reg, ts->disp, ts->imm};
@@ -830,7 +915,7 @@ size_t AotBackgroundTier::FlushToDisk() {
     }
     size_t saved = 0;
     for (const AotModuleKey& k : to_save) {
-        const auto start = std::chrono::steady_clock::now();
+        const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
         const bool ok = m_store.SaveModule(k);
         if (ok) {
             ++saved;
@@ -841,8 +926,8 @@ size_t AotBackgroundTier::FlushToDisk() {
         if (const char* path = std::getenv("NXEMU_AOT_CACHE_STATS"); path && *path) {
             const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             std::error_code ec;
-            const auto bytes = ok ? std::filesystem::file_size(m_store.ModulePath(k), ec) : 0;
-            if (auto* file = std::fopen(path, "a")) {
+            const std::uintmax_t bytes = ok ? std::filesystem::file_size(m_store.ModulePath(k), ec) : 0;
+            if (std::FILE* file = std::fopen(path, "a")) {
                 std::fprintf(file, "save,%d,%.6f,%llu\n", int(ok), seconds,
                              (unsigned long long)(ec ? 0 : bytes));
                 std::fclose(file);
@@ -853,10 +938,12 @@ size_t AotBackgroundTier::FlushToDisk() {
 }
 
 void AotBackgroundTier::Shutdown() {
+    std::lock_guard shutdown_lock(m_shutdown_mutex);
     {
         std::lock_guard lock(m_queue_mutex);
         if (m_stop) return;
         m_stop = true;
+        m_is_shutdown.store(true, std::memory_order_release);
         m_queue.clear();
     }
     m_idle_cv.notify_all();
@@ -902,7 +989,7 @@ void AotBackgroundTier::WorkerLoop() {
         AotEntry entry;
         if (m_opts.cache_config.ir_options & IrOptShareRegions) job.linked = &m_dispatch;
         entry.module_offset = job.module_offset;
-        const auto start = std::chrono::steady_clock::now();
+        const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
         bool resumed = false;
         if (m_opts.cache_config.ir_options & IrOptResumeEntries) {
             std::lock_guard lock(m_placed_mutex);
@@ -912,13 +999,13 @@ void AotBackgroundTier::WorkerLoop() {
         m_compile_us.fetch_add(std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - start).count(), std::memory_order_relaxed);
         std::lock_guard publish(m_placed_mutex);
-        const auto current = m_generation.load();
+        const uint64_t current = m_generation.load();
         bool stale = current - generation > m_changes.size();
         for (; !stale && generation != current; ++generation) {
             // A failed job has no reliable list of guest ranges.
             stale = !ok || m_changes[generation % m_changes.size()].Affects(job.guest_pc, job.module_base, entry);
         }
-        auto shared = ok && !stale ? std::make_shared<AotEntry>(std::move(entry)) : nullptr;
+        std::shared_ptr<AotEntry> shared = ok && !stale ? std::make_shared<AotEntry>(std::move(entry)) : nullptr;
         if (resumed) {
             // Already published under the placement lock. Any intervening
             // invalidation revoked it together with its owner.

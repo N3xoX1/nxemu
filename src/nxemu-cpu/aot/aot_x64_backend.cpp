@@ -35,7 +35,7 @@ void OwnCompiler::AfterCall(const BlockRec& b, size_t bi) {
     CheckReturn(b.end_pc);
     const int successor = block_of_pc_index[bi * 2];
     if (!host_entry && successor >= 0) {
-        const auto& next = fn.blocks[successor];
+        const BlockRec& next = fn.blocks[successor];
         if (!next.num_insts && next.kind == static_cast<u32>(BlockKind::TailCall) &&
             next.pc == b.end_pc && next.call_target == next.pc) {
             // Callers already flushed their pins. Transfer directly using
@@ -55,7 +55,7 @@ void OwnCompiler::AfterCall(const BlockRec& b, size_t bi) {
 // A collision or concurrent invalidation always has a slow path.
 static void EmitTargetProbe(CodeGenerator& c, Reg64 pc, Reg64 descriptor, Reg64 index, Label& miss,
                             std::vector<std::function<void()>>* cold = nullptr) {
-    constexpr auto mask = static_cast<u32>((AotDispatchTable::kFastCount - 1) << 2);
+    constexpr u32 mask = static_cast<u32>((AotDispatchTable::kFastCount - 1) << 2);
     static_assert(sizeof(std::atomic<const AotDispatchTable::Target*>) == 8);
     c.mov(descriptor, qword[r15 + offsetof(AotGuestState, fast_table)]);
     c.mov(index.cvt32(), pc.cvt32());
@@ -136,7 +136,7 @@ void OwnCompiler::Terminal(size_t bi) {
                 Label exit, interrupted;
                 Jcc(taken ? CC(cc ^ 1) : cc, other_live ? exit : labels[other]);
                 c.mov(ecx, dword[r15 + kStHalt]);
-                const auto* body = after_poll[loop].getAddress();
+                const uint8_t* body = after_poll[loop].getAddress();
                 if (body && c.getCurr() - body <= 120) {
                     c.jrcxz(after_poll[loop]);
                     c.jmp(interrupted, CodeGenerator::T_NEAR);
@@ -291,7 +291,7 @@ void OwnCompiler::Terminal(size_t bi) {
         if (HasLocalPins()) {
             u32 mask = may_def_out[bi];
             if (VerifiedAbi()) {
-                if (const auto it = fn.call_keep.find(b.end_pc); it != fn.call_keep.end()) {
+                if (const std::map<u64, NxCpu::Aot::AbiScan::Regs>::const_iterator it = fn.call_keep.find(b.end_pc); it != fn.call_keep.end()) {
                     const u32 dead_scratch = NxCpu::Aot::AbiScan::kCallDropped.x & ~it->second.x;
                     mask &= ~dead_scratch;
                 }
@@ -408,7 +408,7 @@ void OwnCompiler::Terminal(size_t bi) {
     case BlockKind::IndirectJump: {
         const Reg64 t = target();
         bool target_in_rdx = false;
-        if (auto it = fn.indirect_targets.find(b.end_pc); it != fn.indirect_targets.end() && !it->second.empty()) {
+        if (std::map<u64, std::vector<u64>>::const_iterator it = fn.indirect_targets.find(b.end_pc); it != fn.indirect_targets.end() && !it->second.empty()) {
             std::vector<std::pair<u64, int>> entries;
             entries.reserve(it->second.size());
             for (u64 tgt : it->second) {
@@ -581,7 +581,7 @@ bool OwnCompiler::HleMemcpyEligible() {
     if (!has_any_loop) return false;
     for (size_t bi = 0; bi < fn.blocks.size(); ++bi) {
         const BlockRec& b = fn.blocks[bi];
-        const auto bk = static_cast<BlockKind>(b.kind);
+        const BlockKind bk = static_cast<BlockKind>(b.kind);
         if (bk != BlockKind::Jump && bk != BlockKind::Cond && bk != BlockKind::CheckBit && bk != BlockKind::Return) {
             return false;
         }
@@ -687,7 +687,7 @@ bool OwnCompiler::HleMemsetEligible() {
     bool has_bulk_step = false;
     for (size_t bi = 0; bi < fn.blocks.size(); ++bi) {
         const BlockRec& b = fn.blocks[bi];
-        const auto bk = static_cast<BlockKind>(b.kind);
+        const BlockKind bk = static_cast<BlockKind>(b.kind);
         if (bk != BlockKind::Jump && bk != BlockKind::Cond && bk != BlockKind::CheckBit && bk != BlockKind::Return) {
             return false;
         }
@@ -740,7 +740,7 @@ void OwnCompiler::EmitByteLoop(ByteLoop loop) {
     const int iters = wide64 ? 4 : 32;
     const int probe_span = wide64 ? 40 : 33;
     Label scalar;
-    const auto first = trap_records.size();
+    const size_t first = trap_records.size();
     const auto access = [&] {
         if (!opts.fastmem_traps) return;
         NxCpu::Aot::Fault::Site site{};
@@ -1174,7 +1174,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
     labels.resize(nb);
     block_of_pc_index.assign(nb * 2, -1);
     for (size_t k = 0; k < nb; ++k) {
-        const auto kind = static_cast<BlockKind>(fn.blocks[k].kind);
+        const BlockKind kind = static_cast<BlockKind>(fn.blocks[k].kind);
         if (kind == BlockKind::Call || kind == BlockKind::CallIndirect || (host_entry && kind == BlockKind::TailCall)) {
             has_calls = true;
         }
@@ -1260,7 +1260,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
     }
 
     zero_frame = !host_entry && !has_calls && max_slots == 0;
-    for (auto& d : deferred) {
+    for (std::function<void()>& d : deferred) {
         d();
     }
     if (has_calls) {
@@ -1436,14 +1436,14 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         std::vector<bool> candidate = is_loop_header;
         candidate.resize(nb);
         for (size_t bi = 0; bi < nb; ++bi) {
-            const auto kind = static_cast<BlockKind>(fn.blocks[bi].kind);
+            const BlockKind kind = static_cast<BlockKind>(fn.blocks[bi].kind);
             const int next = block_of_pc_index[2 * bi];
             if ((kind == BlockKind::Call || kind == BlockKind::CallIndirect) && next > 0) candidate[next] = true;
         }
         u32 resume_live = 0;
         const u32 prologue = static_cast<u32>(c.getSize());
         for (size_t bi = 1; bi < nb; ++bi) {
-            const auto& b = fn.blocks[bi];
+            const BlockRec& b = fn.blocks[bi];
             if (!candidate[bi] || !b.independent_inputs || !b.guest_insts ||
                 b.kind == static_cast<u32>(BlockKind::Exit)) continue;
             resume_live |= gpr_live_in[bi];
@@ -1631,6 +1631,16 @@ bool EmitHostEntryTrampoline(std::vector<u8>& out_code, bool run_until_exit, boo
         for (const auto& [q, hx] : kGlobalXmmPins) {
             c.vmovdqu(ptr[r15 + kStV + 16 * q], Xmm(hx));
         }
+        // Accumulate guest MXCSR sticky exception flags into AotGuestState::fpsr
+        // (matching Dynarmic A64JitState::GetFpsr: IE->IOC, ZE/OE/UE/PE->DZC/OFC/UFC/IXC).
+        c.vstmxcsr(dword[rsp + kGuestMxcsrOff]);
+        c.mov(ecx, dword[rsp + kGuestMxcsrOff]);
+        c.mov(edx, ecx);
+        c.and_(ecx, 0x01u);
+        c.and_(edx, 0x3Cu);
+        c.shr(edx, 1);
+        c.or_(ecx, edx);
+        c.or_(dword[r15 + offsetof(AotGuestState, fpsr)], ecx);
         c.vldmxcsr(dword[rsp + kHostMxcsrOff]);
 #ifdef _WIN32
         for (int k = 0; k < 10; ++k) {

@@ -27,7 +27,7 @@ namespace NxCpu::Aot::Internal {
 using namespace Dynarmic;
 
 u32 SlotTable::Get(u64 pc) {
-    const auto it = index.find(pc);
+    const std::map<u64, u32>::iterator it = index.find(pc);
     if (it != index.end()) {
         return it->second;
     }
@@ -82,7 +82,7 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
                          bool integer_regions, const CodeReader& peek_leaf, u32 region_budget,
                          const AotDispatchTable* linked, bool precise_exits, bool join_suffixes, bool group_leaves,
                          bool group_imports, bool inline_registers, bool local_branch, const CodeBlockReader& read_table) {
-    const auto t0 = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
     FunctionIR fn;
     fn.entry = entry;
 
@@ -95,10 +95,10 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
     fn.needs_default_fpcr = false;
     bool sensitive = false;
     const auto get_code = [&](u64 vaddr) {
-        auto word = read(vaddr);
+        std::optional<uint32_t> word = read(vaddr);
         if (word) {
             // A64 SIMD/FP (op0 = x111), SVE (0010), and system instructions.
-            const auto group = (*word >> 25) & 15;
+            const u32 group = (*word >> 25) & 15;
             sensitive |= (group & 7) == 7 || group == 2 || (*word >> 22) == (0xD5000000u >> 22);
         }
         return word;
@@ -115,8 +115,8 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
     unsigned group_budget = 128; // bound expansion per region, including returns
     const auto inline_leaf = [&](IR::Block& block, BlockRec& rec) {
         if (!peek_leaf || !attempts) return false;
-        const auto terminal = block.GetTerminal();
-        const auto* link = boost::get<IR::Term::LinkBlock>(&terminal);
+        const IR::Terminal terminal = block.GetTerminal();
+        const IR::Term::LinkBlock* link = boost::get<IR::Term::LinkBlock>(&terminal);
         if (!link || std::none_of(block.begin(), block.end(), [](const IR::Inst& i) {
                 return i.GetOpcode() == IR::Opcode::PushRSB;
             })) return false;
@@ -128,18 +128,18 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
         // Never specialize on a resolved address. Verify all four words
         // through the normal range hasher before changing the caller IR.
         if (group_imports && group_budget >= 4) {
-            const auto first = peek_leaf(target);
+            const std::optional<uint32_t> first = peek_leaf(target);
             if (first && (*first & 0x9f00001fu) == 0x90000010u) {
-                const auto load = peek_leaf(target + 4);
-                const auto add = peek_leaf(target + 8);
-                const auto jump = peek_leaf(target + 12);
+                const std::optional<uint32_t> load = peek_leaf(target + 4);
+                const std::optional<uint32_t> add = peek_leaf(target + 8);
+                const std::optional<uint32_t> jump = peek_leaf(target + 12);
                 if (load && (*load & 0xffc003ffu) == 0xf9400211u &&
                     add && (*add & 0xffc003ffu) == 0x91000210u &&
                     jump && *jump == 0xd61f0220u) {
                     const std::array<u32, 4> stub{*first, *load, *add, *jump};
                     for (size_t j = 0; j < stub.size(); ++j)
                         if (read(target + 4 * j) != stub[j]) return false;
-                    const auto continuation = block.EndLocation();
+                    const IR::LocationDescriptor continuation = block.EndLocation();
                     block.ReplaceTerminal(IR::Term::Invalid{});
                     for (size_t j = 0; j < stub.size(); ++j) {
                         if (A64::TranslateSingleInstruction(block, callee.AdvancePC(static_cast<int>(4 * j)), stub[j]) != (j < 3)) {
@@ -158,13 +158,13 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
         std::array<u32, 17> words;
         const size_t limit = group_leaves ? std::min<size_t>(words.size(), group_budget) : 9;
         for (size_t i = 0; i < limit; ++i) {
-            const auto word = peek_leaf(target + 4 * i);
+            const std::optional<uint32_t> word = peek_leaf(target + 4 * i);
             if (!word) return false;
             const u32 w = words[i] = *word;
             if (w == 0xD65F03C0u) {
                 for (size_t j = 0; j <= i; ++j)
                     if (read(target + 4 * j) != words[j]) return false;
-                const auto continuation = block.EndLocation();
+                const IR::LocationDescriptor continuation = block.EndLocation();
                 for (size_t j = 0; j < i; ++j) {
                     if (!A64::TranslateSingleInstruction(block, callee.AdvancePC(static_cast<int>(4 * j)), words[j])) {
                         fn.error = "unexpected control flow in inline leaf";
@@ -195,7 +195,7 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
             // fastmem fault records and dirty tracking are emitted normally.
             // Integer unsigned offsets only, no writeback, exclusive or SIMD.
             const bool scalar = (w & 0x3f800000u) == 0x39000000u;
-            const auto rt2 = (w >> 10) & 31;
+            const u32 rt2 = (w >> 10) & 31;
             const bool pair = (w & 0x7f800000u) == 0x29000000u && rt2 != 30 &&
                               (!(w & (1u << 22)) || rt2 != (w & 31));
             const bool select = (w & 0x3fe00800u) == 0x1a800000u;
@@ -214,7 +214,7 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
         uint8_t* out = static_cast<uint8_t*>(dst);
         for (size_t off = 0; off < size; ) {
             const u64 aligned = (addr + off) & ~u64{3};
-            const auto w = read(aligned);
+            const std::optional<uint32_t> w = read(aligned);
             if (!w) return false;
             const size_t shift = static_cast<size_t>((addr + off) & 3u);
             const size_t take = std::min<size_t>(4u - shift, size - off);
@@ -249,7 +249,7 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
         // The taken successor is often translated before the fallthrough,
         // which may end in the same sequence. Join at an existing local
         // header, preserving a normal CFG edge with no ABI transition.
-        const auto next_block = std::next(it);
+        const std::map<u64, Pending>::iterator next_block = std::next(it);
         if (join_suffixes && next_block != blocks.end() && next_block->second.rec.guest_insts) {
             A64::TranslateUntil(*block, loc, get_code, options, next_block->first);
         } else {
@@ -300,11 +300,11 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
         }
         const IR::Terminal& term = block->GetTerminal();
         const auto link_pc = [](const IR::Terminal& t, bool& ok) -> u64 {
-            if (const auto* l = boost::get<IR::Term::LinkBlock>(&t)) {
+            if (const IR::Term::LinkBlock* l = boost::get<IR::Term::LinkBlock>(&t)) {
                 ok = true;
                 return A64::LocationDescriptor{l->next}.PC();
             }
-            if (const auto* l = boost::get<IR::Term::LinkBlockFast>(&t)) {
+            if (const IR::Term::LinkBlockFast* l = boost::get<IR::Term::LinkBlockFast>(&t)) {
                 ok = true;
                 return A64::LocationDescriptor{l->next}.PC();
             }
@@ -330,7 +330,7 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
                 rec.call_target = next;
                 rec.call_slot = slots.Get(next);
             }
-        } else if (const auto* t = boost::get<IR::Term::If>(&term)) {
+        } else if (const IR::Term::If* t = boost::get<IR::Term::If>(&term)) {
             bool a = false, b = false;
             rec.succ[0] = link_pc(t->then_, a);
             rec.succ[1] = link_pc(t->else_, b);
@@ -350,7 +350,7 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
                     switch_bounds[rec.succ[0]] = c;
                 }
             }
-        } else if (const auto* cb = boost::get<IR::Term::CheckBit>(&term)) {
+        } else if (const IR::Term::CheckBit* cb = boost::get<IR::Term::CheckBit>(&term)) {
             bool a = false, b = false;
             rec.succ[0] = link_pc(cb->then_, a);
             rec.succ[1] = link_pc(cb->else_, b);
@@ -377,9 +377,9 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
             } else if (set_pc) {
                 rec.kind = static_cast<u32>(BlockKind::IndirectJump);
                 if (local_branch && rec.end_pc >= 4) {
-                    const auto word = read(rec.end_pc - 4);
+                    const std::optional<uint32_t> word = read(rec.end_pc - 4);
                     if (word && (*word & 0xfffffc1fu) == 0xd61f0000u) {
-                        if (auto edge = NxCpu::Aot::ResolveLocalBranch(*block, local)) {
+                        if (std::optional<NxCpu::Aot::LocalBranch> edge = NxCpu::Aot::ResolveLocalBranch(*block, local)) {
                             rec.kind = static_cast<u32>(BlockKind::Jump);
                             rec.succ[0] = edge->yes;
                             work.push_back(edge->yes);
@@ -389,8 +389,8 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
                                 rec.succ[1] = edge->no;
                                 work.push_back(edge->no);
                             }
-                        } else if (auto bit = switch_bounds.find(pc); bit != switch_bounds.end()) {
-                            auto targets = NxCpu::Aot::ResolveLocalJumpTable(*block, bit->second, read_table_bytes, local);
+                        } else if (std::map<u64, uint32_t>::iterator bit = switch_bounds.find(pc); bit != switch_bounds.end()) {
+                            std::vector<u64> targets = NxCpu::Aot::ResolveLocalJumpTable(*block, bit->second, read_table_bytes, local);
                             if (!targets.empty()) {
                                 for (u64 tgt : targets) work.push_back(tgt);
                                 fn.indirect_targets[rec.end_pc] = std::move(targets);
@@ -508,8 +508,8 @@ bool SummarizeBlock(u64 pc, const CodeReader& read, NxCpu::Aot::AbiScan::Block& 
     A64::Translate(block, loc, get_code, options);
 
     out = NxCpu::Aot::AbiScan::Block{};
-    auto& use = out.use;
-    auto& def = out.def;
+    NxCpu::Aot::AbiScan::Regs& use = out.use;
+    NxCpu::Aot::AbiScan::Regs& def = out.def;
     const auto read_nzcv = [&] {
         if (!def.nzcv) use.nzcv = true;
     };
@@ -521,17 +521,17 @@ bool SummarizeBlock(u64 pc, const CodeReader& read, NxCpu::Aot::AbiScan::Block& 
         }
         switch (op) {
         case IR::Opcode::A64GetW: case IR::Opcode::A64GetX: {
-            const auto r = static_cast<u32>(inst.GetArg(0).GetA64RegRef());
+            const u32 r = static_cast<u32>(inst.GetArg(0).GetA64RegRef());
             if (r < 31 && !((def.x >> r) & 1)) use.x |= 1u << r;
             break;
         }
         case IR::Opcode::A64SetW: case IR::Opcode::A64SetX: {
-            const auto r = static_cast<u32>(inst.GetArg(0).GetA64RegRef());
+            const u32 r = static_cast<u32>(inst.GetArg(0).GetA64RegRef());
             if (r < 31) def.x |= 1u << r;
             break;
         }
         case IR::Opcode::A64GetS: case IR::Opcode::A64GetD: case IR::Opcode::A64GetQ: {
-            const auto v = static_cast<u32>(inst.GetArg(0).GetA64VecRef());
+            const u32 v = static_cast<u32>(inst.GetArg(0).GetA64VecRef());
             if (!((def.q >> v) & 1)) use.q |= 1u << v;
             break;
         }
@@ -568,11 +568,11 @@ bool SummarizeBlock(u64 pc, const CodeReader& read, NxCpu::Aot::AbiScan::Block& 
     }
     const IR::Terminal& term = block.GetTerminal();
     const auto link_pc = [](const IR::Terminal& t, bool& ok) -> u64 {
-        if (const auto* l = boost::get<IR::Term::LinkBlock>(&t)) {
+        if (const IR::Term::LinkBlock* l = boost::get<IR::Term::LinkBlock>(&t)) {
             ok = true;
             return A64::LocationDescriptor{l->next}.PC();
         }
-        if (const auto* l = boost::get<IR::Term::LinkBlockFast>(&t)) {
+        if (const IR::Term::LinkBlockFast* l = boost::get<IR::Term::LinkBlockFast>(&t)) {
             ok = true;
             return A64::LocationDescriptor{l->next}.PC();
         }
@@ -591,7 +591,7 @@ bool SummarizeBlock(u64 pc, const CodeReader& read, NxCpu::Aot::AbiScan::Block& 
             out.kind = Kind::Jump;
             out.succ[0] = next;
         }
-    } else if (const auto* t = boost::get<IR::Term::If>(&term)) {
+    } else if (const IR::Term::If* t = boost::get<IR::Term::If>(&term)) {
         bool a = false, b = false;
         out.succ[0] = link_pc(t->then_, a);
         out.succ[1] = link_pc(t->else_, b);
@@ -601,7 +601,7 @@ bool SummarizeBlock(u64 pc, const CodeReader& read, NxCpu::Aot::AbiScan::Block& 
             out.switch_bound[1] = NxCpu::Aot::ExtractSwitchBound(block, static_cast<u32>(t->if_), false);
         }
         if (t->if_ != IR::Cond::AL && t->if_ != IR::Cond::NV) read_nzcv();
-    } else if (const auto* cb = boost::get<IR::Term::CheckBit>(&term)) {
+    } else if (const IR::Term::CheckBit* cb = boost::get<IR::Term::CheckBit>(&term)) {
         bool a = false, b = false;
         out.succ[0] = link_pc(cb->then_, a);
         out.succ[1] = link_pc(cb->else_, b);
@@ -617,7 +617,7 @@ bool SummarizeBlock(u64 pc, const CodeReader& read, NxCpu::Aot::AbiScan::Block& 
                 if (inst.GetOpcode() != IR::Opcode::A64SetPC || inst.GetArg(0).IsImmediate()) continue;
                 const IR::Inst* target = inst.GetArg(0).GetInstRecursive();
                 if (target->GetOpcode() == IR::Opcode::A64GetX) {
-                    const auto r = static_cast<u32>(target->GetArg(0).GetA64RegRef());
+                    const u32 r = static_cast<u32>(target->GetArg(0).GetA64RegRef());
                     if (r == 16 || r == 17) out.kind = Kind::IndirectTail;
                 }
             }
@@ -659,7 +659,7 @@ std::vector<u64> ResolveSwitchBlock(u64 pc, u32 bound, const CodeReader& read, c
         uint8_t* out = static_cast<uint8_t*>(dst);
         for (size_t off = 0; off < sz; ) {
             const u64 aligned = (addr + off) & ~u64{3};
-            const auto w = read(aligned);
+            const std::optional<uint32_t> w = read(aligned);
             if (!w) return false;
             const size_t shift = static_cast<size_t>((addr + off) & 3u);
             const size_t take = std::min<size_t>(4u - shift, sz - off);

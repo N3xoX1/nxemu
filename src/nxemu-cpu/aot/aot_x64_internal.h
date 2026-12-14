@@ -387,7 +387,7 @@ private:
     }
 
     void Jcc(CC cc, const Label& l) {
-        const auto jt = JType(l);
+        const CodeGenerator::LabelType jt = JType(l);
         switch (cc) {
         case kO: c.jo(l, jt); break;
         case kNO: c.jno(l, jt); break;
@@ -918,7 +918,7 @@ private:
         }
     }
     void LoadLocalPins() {
-        for (const auto& p : local_gpr_pins) {
+        for (const LocalGprPin& p : local_gpr_pins) {
             if (p.borrowed_global >= 0) {
                 c.mov(qword[r15 + GprOffset(p.borrowed_global)], R(p.host));
             }
@@ -926,7 +926,7 @@ private:
                 c.mov(R(p.host), qword[r15 + GprOffset(p.guest)]);
             }
         }
-        for (const auto& p : xmm_gpr_pins) {
+        for (const XmmGprPin& p : xmm_gpr_pins) {
             EmitLoadXmmPin(p, !p.skip_entry_lo, p.g_hi >= 0 && !p.skip_entry_hi);
         }
         if (wt_map_reg >= 0) {
@@ -937,7 +937,7 @@ private:
         }
     }
     void ReloadLocalPins(u32 live_mask) {
-        for (const auto& p : local_gpr_pins) {
+        for (const LocalGprPin& p : local_gpr_pins) {
             if (p.borrowed_global >= 0) {
                 c.mov(qword[r15 + GprOffset(p.borrowed_global)], R(p.host));
             }
@@ -945,7 +945,7 @@ private:
                 c.mov(R(p.host), qword[r15 + GprOffset(p.guest)]);
             }
         }
-        for (const auto& p : xmm_gpr_pins) {
+        for (const XmmGprPin& p : xmm_gpr_pins) {
             const bool lo = (p.written_lo && !CallLiveness()) || ((live_mask >> p.g_lo) & 1u);
             const bool hi = p.g_hi >= 0 && ((p.written_hi && !CallLiveness()) || ((live_mask >> p.g_hi) & 1u));
             EmitLoadXmmPin(p, lo, hi);
@@ -958,7 +958,7 @@ private:
         }
     }
     void FlushLocalPins(u32 mask = ~0u) {
-        for (const auto& p : local_gpr_pins) {
+        for (const LocalGprPin& p : local_gpr_pins) {
             if (p.written && ((mask >> p.guest) & 1u)) {
                 c.mov(qword[r15 + GprOffset(p.guest)], R(p.host));
             }
@@ -966,7 +966,7 @@ private:
                 c.mov(R(p.host), qword[r15 + GprOffset(p.borrowed_global)]);
             }
         }
-        for (const auto& p : xmm_gpr_pins) {
+        for (const XmmGprPin& p : xmm_gpr_pins) {
             const bool lo = p.written_lo && ((mask >> p.g_lo) & 1u);
             const bool hi = p.g_hi >= 0 && p.written_hi && ((mask >> p.g_hi) & 1u);
             EmitFlushXmmPin(p, lo, hi);
@@ -1511,16 +1511,16 @@ private:
 
     bool TermReadsFlags(const BlockRec& b) const {
         if (VerifiedAbi()) {
-            const auto bk = static_cast<BlockKind>(b.kind);
+            const BlockKind bk = static_cast<BlockKind>(b.kind);
             if (bk == BlockKind::Return) return fn.ret_keep.nzcv;
             if (bk == BlockKind::CallIndirect) return CallContinuationReadsFlags(b);
             if (bk == BlockKind::Call) {
-                const auto it = fn.call_keep.find(b.end_pc);
+                const std::map<u64, NxCpu::Aot::AbiScan::Regs>::const_iterator it = fn.call_keep.find(b.end_pc);
                 return it == fn.call_keep.end() || it->second.nzcv || CallContinuationReadsFlags(b);
             }
         }
         if (opts.aapcs_abi) {
-            const auto bk = static_cast<BlockKind>(b.kind);
+            const BlockKind bk = static_cast<BlockKind>(b.kind);
             if (bk == BlockKind::Call || bk == BlockKind::CallIndirect || bk == BlockKind::TailCall || bk == BlockKind::Return) {
                 return false;
             }

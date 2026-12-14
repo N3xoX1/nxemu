@@ -10,9 +10,11 @@ built and deployed together because the loader calls `ICpu::RegisterCodeModule`.
   selects write tracking from the process page table, and registers application
   code. The entry trampoline and fault handler must be available before a core
   can use the tier.
-* `arm_dynarmic_64.cpp` owns the switch between engines. Debugging, unsupported
-  FPCR modes, missing fastmem and non-wall-clock execution stay on Dynarmic.
-  AArch32 and non-x86-64 hosts keep their existing execution paths.
+* `arm_dynarmic_64.cpp` owns the switch between engines. Debugging, `Accurate`
+  and `Paranoid` CPU accuracy modes, strict memory-abort checks, global exclusive
+  monitor enforcement, unsupported FPCR modes, missing fastmem and non-wall-clock
+  execution stay on Dynarmic. AArch32 and non-x86-64 hosts keep their existing
+  execution paths.
 * `aot_profiler.cpp` samples scheduler entries and misses from compiled code.
   `aot_compiler.cpp` builds function IR using the Dynarmic frontend, then applies
   SSA optimizations and emits x86-64 code. Direct calls use RIP-relative slots.
@@ -38,16 +40,17 @@ current memory before publication. A truncated final record leaves earlier valid
 functions usable.
 
 Bump the codegen version in `CpuInterface::CreateCpuCore` when changing generated
-code assumptions, state offsets or callback contracts. Version 29 updates
-call-boundary register liveness, shared cold exits and leaf frame omission.
-A cache miss triggers ordinary profiling.
+code assumptions, state offsets or callback contracts. Version 33 uses `xchg`
+for ordered scalar stores and preserves cumulative FPSR exception flags across
+tier exits. A cache miss triggers ordinary profiling.
 
 ## Reproducing a result
 
 | Environment variable | Default | Effect |
 | --- | --- | --- |
 | `NXEMU_AOT_TIER` | CPU setting, on | Set to `0` for the Dynarmic baseline. |
-| `NXEMU_AOT_STRICT` | off | Set to `1` to skip whole-function memcpy and memset substitutions. |
+| `NXEMU_AOT_RECOMP` | off (`Unsafe` enables) | Set to `1` to enable sampled whole-function memcpy/memset substitutions. |
+| `NXEMU_AOT_STRICT` | off | Set to `1` to force-disable whole-function memcpy/memset substitutions. |
 | `NXEMU_AOT_CACHE_DIR` | `aot` under the cache directory | Use a separate directory per comparison. |
 | `NXEMU_AOT_HOT_THRESHOLD` | 16 | Scheduler samples for ordinary promotion. |
 | `NXEMU_AOT_CHAIN_THRESHOLD` | 2 | Samples for a target reached from compiled code. |

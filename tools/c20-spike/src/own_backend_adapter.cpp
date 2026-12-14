@@ -50,7 +50,7 @@ public:
     bool HwWriteTrack() const override { return opts.hw_write_track; }
 
     std::string Compile(const FunctionIR& fn, CompiledCode& out) override {
-        const auto t0 = std::chrono::steady_clock::now();
+        const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
         NxCpu::Aot::Internal::CompiledBlob blob;
         const bool host_entry = (fn.entry == 0x7F000000);
         const std::string err = NxCpu::Aot::Internal::CompileFunctionX64(fn, ToCompilerOptions(opts), blob, host_entry);
@@ -71,16 +71,16 @@ public:
         if (!p) {
             return "code arena full";
         }
-        for (const auto& rel : blob.relocs) {
+        for (const NxCpu::Aot::Internal::RelocRec& rel : blob.relocs) {
             if (size_t(rel.code_offset) + 4 > blob.code.size() || rel.slot_index >= arena.SlotCount()) {
                 return "slot relocation out of range";
             }
-            const auto target = reinterpret_cast<const u8*>(arena.SlotBase() + rel.slot_index) + rel.addend;
-            const auto delta = target - (p + rel.code_offset + 4);
+            const u8* const target = reinterpret_cast<const u8*>(arena.SlotBase() + rel.slot_index) + rel.addend;
+            const std::ptrdiff_t delta = target - (p + rel.code_offset + 4);
             if (delta < INT32_MIN || delta > INT32_MAX) {
                 return "slot relocation displacement overflow";
             }
-            const auto disp = static_cast<s32>(delta);
+            const s32 disp = static_cast<s32>(delta);
             std::memcpy(p + rel.code_offset, &disp, sizeof(disp));
         }
         for (const NxCpu::Aot::Fault::Site& site : blob.traps) {
@@ -116,7 +116,7 @@ std::map<std::string, u64> OpcodeHistogram(const FunctionIR& fn) {
 }
 
 bool FindFaultSite(uintptr_t rip, uintptr_t& code_base, NxCpu::Aot::Fault::Site& site) {
-    const auto it = g_fault_sites.find(rip);
+    const std::unordered_map<uintptr_t, std::pair<uintptr_t, NxCpu::Aot::Fault::Site>>::iterator it = g_fault_sites.find(rip);
     if (it == g_fault_sites.end()) return false;
     code_base = it->second.first;
     site = it->second.second;

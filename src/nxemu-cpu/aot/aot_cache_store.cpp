@@ -108,7 +108,7 @@ public:
 
     const uint8_t* ReadPayload(size_t n) {
         if (Remaining() < n) return nullptr;
-        const auto* ptr = m_data + m_pos;
+        const uint8_t* ptr = m_data + m_pos;
         m_pos += n;
         return ptr;
     }
@@ -252,7 +252,7 @@ bool AtomicReplaceFile(const std::filesystem::path& tmp_path, const std::filesys
 }  // namespace
 
 uint64_t HashBytes64(const void* data, size_t size, uint64_t seed) {
-    const auto* p = static_cast<const uint8_t*>(data);
+    const uint8_t* p = static_cast<const uint8_t*>(data);
     uint64_t h = seed ^ (size * 0x9E3779B97F4A7C15ull);
     size_t i = 0;
     while (i + 8 <= size) {
@@ -285,14 +285,14 @@ AotModuleKey MakeModuleKey(const uint8_t* text, size_t size, uint64_t base) {
     for (; off + 8 <= size; off += 8) {
         uint64_t v;
         std::memcpy(&v, text + off, 8);
-        for (auto& hash : h) hash = Mix64(hash ^ v);
+        for (uint64_t& hash : h) hash = Mix64(hash ^ v);
     }
     if (off != size) {
         uint64_t tail = 0;
         std::memcpy(&tail, text + off, size - off);
-        for (auto& hash : h) hash = Mix64(hash ^ tail);
+        for (uint64_t& hash : h) hash = Mix64(hash ^ tail);
     }
-    for (auto& hash : h) hash = Mix64(hash);
+    for (uint64_t& hash : h) hash = Mix64(hash);
     AotModuleKey key;
     std::memcpy(key.build_id.data(), h, sizeof(h));
     // ADRP, return PCs and exception exits embed absolute guest addresses.
@@ -610,7 +610,7 @@ bool AotCacheStore::SaveModule(const AotModuleKey& key) const {
 #else
     const unsigned long pid = static_cast<unsigned long>(getpid());
 #endif
-    auto tmp = dst;
+    std::filesystem::path tmp = dst;
     tmp += ".tmp." + std::to_string(pid);
     {
         std::ofstream ofs(tmp, std::ios::binary | std::ios::trunc);
@@ -643,11 +643,11 @@ void AotCacheStore::Put(const AotModuleKey& key, AotEntry entry) {
 
 void AotCacheStore::PutShared(const AotModuleKey& key, std::shared_ptr<const AotEntry> shared) {
     if (!shared) return;
-    const auto& entry = *shared;
+    const AotEntry& entry = *shared;
     std::lock_guard lock(m_mutex);
     const EntryKey ek{key, entry.module_offset};
     const size_t bytes = entry.ApproxBytes();
-    if (const auto it = m_index.find(ek); it != m_index.end()) {
+    if (const std::unordered_map<EntryKey, std::list<LruNode>::iterator, EntryKeyHash>::iterator it = m_index.find(ek); it != m_index.end()) {
         m_resident_bytes -= it->second->bytes;
         m_lru.erase(it->second);
         m_index.erase(it);
@@ -661,7 +661,7 @@ void AotCacheStore::PutShared(const AotModuleKey& key, std::shared_ptr<const Aot
 std::shared_ptr<const AotEntry> AotCacheStore::Get(const AotModuleKey& key, uint64_t module_offset) {
     std::lock_guard lock(m_mutex);
     const EntryKey ek{key, module_offset};
-    const auto it = m_index.find(ek);
+    const std::unordered_map<EntryKey, std::list<LruNode>::iterator, EntryKeyHash>::iterator it = m_index.find(ek);
     if (it == m_index.end()) {
         ++m_misses;
         return nullptr;
@@ -678,7 +678,7 @@ size_t AotCacheStore::InvalidateRange(const AotModuleKey& key, uint64_t module_o
                                : module_offset + size;
     std::lock_guard lock(m_mutex);
     size_t removed = 0;
-    for (auto it = m_lru.begin(); it != m_lru.end();) {
+    for (std::list<LruNode>::iterator it = m_lru.begin(); it != m_lru.end();) {
         bool hit = false;
         if (it->key.mod == key) {
             if (it->entry->guest_ranges.empty()) {
@@ -708,7 +708,7 @@ size_t AotCacheStore::InvalidateRange(const AotModuleKey& key, uint64_t module_o
 
 void AotCacheStore::Erase(const AotModuleKey& key, uint64_t module_offset) {
     std::lock_guard lock(m_mutex);
-    const auto it = m_index.find(EntryKey{key, module_offset});
+    const std::unordered_map<EntryKey, std::list<LruNode>::iterator, EntryKeyHash>::iterator it = m_index.find(EntryKey{key, module_offset});
     if (it == m_index.end()) return;
     m_resident_bytes -= it->second->bytes;
     m_lru.erase(it->second);
@@ -718,7 +718,7 @@ void AotCacheStore::Erase(const AotModuleKey& key, uint64_t module_offset) {
 
 void AotCacheStore::ClearModule(const AotModuleKey& key) {
     std::lock_guard lock(m_mutex);
-    for (auto it = m_lru.begin(); it != m_lru.end();) {
+    for (std::list<LruNode>::iterator it = m_lru.begin(); it != m_lru.end();) {
         if (it->key.mod == key) {
             m_resident_bytes -= it->bytes;
             m_index.erase(it->key);

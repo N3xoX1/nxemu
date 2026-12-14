@@ -200,7 +200,7 @@ struct GuardTrampoline : Xbyak::CodeGenerator {
 
     GuardTrampoline() : CodeGenerator(4096, Xbyak::AutoGrow) {
         using namespace Xbyak::util;
-        for (const auto& r : {rbx, rbp, rsi, rdi, r12, r13, r14, r15}) push(r);
+        for (const Xbyak::Reg64& r : {rbx, rbp, rsi, rdi, r12, r13, r14, r15}) push(r);
         sub(rsp, 200);
         for (int k = 0; k < 10; ++k) movups(ptr[rsp + 32 + 16 * k], Xbyak::Xmm(6 + k));
 #ifdef _WIN32
@@ -216,7 +216,7 @@ struct GuardTrampoline : Xbyak::CodeGenerator {
         L(out);
         for (int k = 0; k < 10; ++k) movups(Xbyak::Xmm(6 + k), ptr[rsp + 32 + 16 * k]);
         add(rsp, 200);
-        for (const auto& r : {r15, r14, r13, r12, rdi, rsi, rbp, rbx}) pop(r);
+        for (const Xbyak::Reg64& r : {r15, r14, r13, r12, rdi, rsi, rbp, rbx}) pop(r);
         ret();
         ready(Xbyak::CodeGenerator::PROTECT_RWE);
         entry = getCode<Fn>();
@@ -299,7 +299,7 @@ private:
 #endif
     static void PosixHandler(int sig, siginfo_t* info, void* raw_ctx) {
         if (t_fctx.active && t_fctx.arena && raw_ctx) {
-            auto* uc = static_cast<ucontext_t*>(raw_ctx);
+            ucontext_t* uc = static_cast<ucontext_t*>(raw_ctx);
 #if defined(__APPLE__)
             const uintptr_t rip = static_cast<uintptr_t>(uc->uc_mcontext->__ss.__rip);
             const u64 r14 = uc->uc_mcontext->__ss.__r14;
@@ -329,9 +329,9 @@ private:
             return;
         }
 #ifdef __APPLE__
-        const auto& prev = (sig == SIGBUS) ? prev_bus_ : prev_segv_;
+        const struct sigaction& prev = (sig == SIGBUS) ? prev_bus_ : prev_segv_;
 #else
-        const auto& prev = prev_segv_;
+        const struct sigaction& prev = prev_segv_;
 #endif
         if ((prev.sa_flags & SA_SIGINFO) && prev.sa_sigaction) {
             prev.sa_sigaction(sig, info, raw_ctx);
@@ -719,7 +719,7 @@ struct FuzzRuntime {
     NxCpu::Aot::AotDispatchTable dispatch;
     void Register(u64 pc, const u8* host) {
         entries[pc] = host;
-        auto& t = targets.emplace_back();
+        NxCpu::Aot::AotDispatchTable::Target& t = targets.emplace_back();
         t.pc = pc;
         t.host = host;
         dispatch.Publish(t);
@@ -963,14 +963,14 @@ bool TouchesReservedReg(u32 inst) {
 }
 
 u32 PickSafeInst(std::mt19937_64& rng, const std::vector<u32>& alu_fp_pool, const std::vector<u32>& mem_pool) {
-    const auto& pool = (!alu_fp_pool.empty() && ((rng() % 12) != 0 || mem_pool.empty())) ? alu_fp_pool : mem_pool;
+    const std::vector<u32>& pool = (!alu_fp_pool.empty() && ((rng() % 12) != 0 || mem_pool.empty())) ? alu_fp_pool : mem_pool;
     if (!pool.empty()) {
         for (int tries = 0; tries < 8; ++tries) {
             const u32 inst = pool[rng() % pool.size()];
             if (!TouchesReservedReg(inst)) return inst;
         }
     }
-    const auto& pats = SafePatterns();
+    const std::vector<PatInfo>& pats = SafePatterns();
     const PatInfo& p = pats[rng() % pats.size()];
     u32 inst = (static_cast<u32>(rng()) & ~p.mask) | p.expected;
     if ((inst & 0x1Fu) >= 19) inst = (inst & ~0x1Fu) | (static_cast<u32>(rng() % 16));
@@ -1603,7 +1603,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
     WorkerStats stats;
     std::atomic<u64> next_prog{start_iter};
     std::atomic<bool> stop_flag{false};
-    const auto t_start = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point t_start = std::chrono::steady_clock::now();
 
     std::printf("massive fuzz: threads=%d states/prog=%d mode=%s fault_pages=%d unmapped_writes=%d count=%llu sec=%.0f alu_pool=%zu mem_pool=%zu real_funcs=%zu\n",
                 nthreads, cfg.states_per_prog, cfg.mode.c_str(), cfg.fault_pages ? 1 : 0,
@@ -1631,7 +1631,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
         }
 
         CodeArena arena;
-        auto be = MakeOwnBackend(arena, cfg.backend_opts);
+        std::unique_ptr<Backend> be = MakeOwnBackend(arena, cfg.backend_opts);
         const size_t arena_mark = arena.Mark();
         const CodeReader read = [&](u64 pc) -> std::optional<u32> { return mem.Read32(pc); };
 
@@ -1803,7 +1803,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 stats.hle_verified.fetch_add(1, std::memory_order_relaxed);
             }
             for (size_t i = 0; i < slots.pcs.size(); ++i) {
-                if (const auto it = rt.entries.find(slots.pcs[i]); it != rt.entries.end()) {
+                if (const std::map<u64, const u8*>::iterator it = rt.entries.find(slots.pcs[i]); it != rt.entries.end()) {
                     rt.slots[i] = reinterpret_cast<u64>(it->second);
                 }
             }
@@ -1865,7 +1865,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 ref.sp = jit.GetSP();
                 ref.nzcv = jit.GetPstate() & 0xF0000000u;
                 for (size_t i = 0; i < 32; ++i) {
-                    const auto v = jit.GetVector(i);
+                    const Dynarmic::A64::Vector v = jit.GetVector(i);
                     ref.v[i][0] = v[0];
                     ref.v[i][1] = v[1];
                 }
@@ -1964,8 +1964,8 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 } else {
                     for (int w = 0; w < 2 && diff.empty(); ++w) {
                         const u64 base = w ? kMStackBase : kMDataBase;
-                        const auto& r  = w ? ref_stack : ref_data;
-                        const auto& b0 = w ? stack_init : data_init;
+                        const std::vector<u8>& r  = w ? ref_stack : ref_data;
+                        const std::vector<u8>& b0 = w ? stack_init : data_init;
                         const u64 dmask = w ? env.dirty_stack : env.dirty_data;
                         const u64 cmask = full_scan ? ~u64{0} : (w ? check_stack : check_data);
                         for (u64 m = cmask; m; m &= m - 1) {
@@ -2045,7 +2045,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
     std::vector<std::thread> workers;
     workers.reserve(nthreads);
     for (int t = 0; t < nthreads; ++t) workers.emplace_back(worker_fn, t);
-    for (auto& th : workers) th.join();
+    for (std::thread& th : workers) th.join();
 
     const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count();
     const u64 progs = stats.programs.load();

@@ -214,7 +214,7 @@ DynarmicRunner::DynarmicRunner(GuestMemory& mem) : impl(std::make_unique<Impl>()
 DynarmicRunner::~DynarmicRunner() = default;
 
 Dynarmic::A64::Jit& DynarmicRunner::Load(const GuestState& st) {
-    auto& jit = *impl->jit;
+    Dynarmic::A64::Jit& jit = *impl->jit;
     impl->env.error.clear();
     impl->env.svc = false;
     for (size_t i = 0; i < 31; ++i) {
@@ -240,7 +240,7 @@ bool DynarmicRunner::RunSlice() {
 }
 
 void DynarmicRunner::Save(GuestState& st) const {
-    auto& jit = *impl->jit;
+    Dynarmic::A64::Jit& jit = *impl->jit;
     for (size_t i = 0; i < 31; ++i) {
         st.x[i] = jit.GetRegister(i);
     }
@@ -248,7 +248,7 @@ void DynarmicRunner::Save(GuestState& st) const {
     st.pc = jit.GetPC();
     st.nzcv = jit.GetPstate() & 0xF0000000;
     for (size_t i = 0; i < 32; ++i) {
-        const auto v = jit.GetVector(i);
+        const Dynarmic::A64::Vector v = jit.GetVector(i);
         st.v[i][0] = v[0];
         st.v[i][1] = v[1];
     }

@@ -45,8 +45,8 @@ public:
     size_t CapacityBytes() const { return m_capacity; }
     bool Contains(const void* p) const noexcept {
         if (!m_base || !p) return false;
-        const auto addr = reinterpret_cast<uintptr_t>(p);
-        const auto base = reinterpret_cast<uintptr_t>(m_base);
+        const uintptr_t addr = reinterpret_cast<uintptr_t>(p);
+        const uintptr_t base = reinterpret_cast<uintptr_t>(m_base);
         return addr >= base && addr < base + m_capacity;
     }
 
@@ -85,7 +85,7 @@ public:
     // Hot path: expected O(1) lookup. Returns nullptr on miss.
     const Target* Find(uint64_t guest_pc) const noexcept;
     const uint8_t* Lookup(uint64_t guest_pc) const noexcept {
-        const auto* found = Find(guest_pc);
+        const Target* found = Find(guest_pc);
         return found ? found->host : nullptr;
     }
 
@@ -195,7 +195,7 @@ public:
     // Lock-free hit. Misses take the profiler shard lock and enqueue hot jobs.
     const uint8_t* LookupOrProfile(uint64_t guest_pc, bool from_compiled = false);
     bool PreferReentry(uint64_t pc) const {
-        const auto* target = m_dispatch.Find(pc);
+        const AotDispatchTable::Target* target = m_dispatch.Find(pc);
         return target && target->guest_insts >= 128;
     }
 
@@ -206,7 +206,7 @@ public:
 
     bool PinX8() const noexcept { return (m_opts.cache_config.ir_options & IrOptPinX8) != 0; }
     bool RunUntilExit() const noexcept {
-        constexpr auto required = IrOptRunUntilExit | IrOptPreemptCheck;
+        constexpr uint32_t required = IrOptRunUntilExit | IrOptPreemptCheck;
         return (m_opts.cache_config.ir_options & required) == required;
     }
 
@@ -234,6 +234,7 @@ public:
     size_t FlushToDisk();
 
     void Shutdown();
+    bool IsShutdown() const noexcept { return m_is_shutdown.load(std::memory_order_acquire); }
     BackgroundTierStats GetStats() const;
 
 private:
@@ -274,6 +275,8 @@ private:
     void IndexResumes(const PlacedCode& owner);
     bool BindResume(uint64_t guest_pc);
     void DropResumes(const PlacedCode& owner);
+    void IndexLivePages(uint64_t guest_pc, const PlacedCode& placed);
+    void UnindexLivePages(uint64_t guest_pc, const PlacedCode& placed);
     std::unordered_map<uint64_t, ResumeCandidate> m_resumes;
     std::deque<AotDispatchTable::Target> m_adapters;
     // Serialize publication with revocation, never hold this lock while compiling.
@@ -289,6 +292,7 @@ private:
     std::array<Change, 16> m_changes{};
     std::atomic<uint64_t> m_generation{0};
     std::unordered_map<uint64_t, const PlacedCode*> m_live;
+    std::unordered_map<uint64_t, std::vector<uint64_t>> m_page_live;
     std::unordered_map<uint64_t, std::deque<PlacedCode>> m_placed;
 
     // Place() is monotonic. A signal handler can walk back from the newest
@@ -312,7 +316,9 @@ private:
     std::condition_variable m_idle_cv;
     std::deque<HotFunctionJob> m_queue;
     size_t m_active_workers = 0;
+    std::mutex m_shutdown_mutex;
     bool m_stop = false;
+    std::atomic<bool> m_is_shutdown{false};
 
     mutable std::mutex m_dirty_mutex;
     std::unordered_map<AotModuleKey, bool, DirtyModuleKeyHash> m_dirty_modules;

@@ -133,14 +133,14 @@ public:
     std::vector<std::pair<std::uint64_t, Regs>> ExplainRetKeep(std::uint64_t f) {
         std::vector<std::pair<std::uint64_t, Regs>> out;
         m_budget = kMaxBlocksPerQuery;
-        if (const auto bl = m_bl.find(f); bl != m_bl.end()) {
+        if (const std::unordered_map<uint64_t, std::vector<uint64_t>>::iterator bl = m_bl.find(f); bl != m_bl.end()) {
             for (std::uint64_t site : bl->second) {
                 std::uint64_t c = 0;
                 const Regs at_ret = Container(site, c) ? RetKeepAt(c, 1) : Regs{};
                 out.emplace_back(site, Walk(site + 4, kRetDropped, at_ret));
             }
         }
-        if (const auto tail = m_tail.find(f); tail != m_tail.end()) {
+        if (const std::unordered_map<uint64_t, std::vector<uint64_t>>::iterator tail = m_tail.find(f); tail != m_tail.end()) {
             for (std::uint64_t site : tail->second) {
                 std::uint64_t c = 0;
                 if (Container(site, c) && c != f) out.emplace_back(site | (std::uint64_t{1} << 63), RetKeepAt(c, 1));
@@ -163,14 +163,14 @@ private:
 
     // Function that contains pc: the closest BL target at or below it
     bool Container(std::uint64_t pc, std::uint64_t& out) const {
-        auto it = std::upper_bound(m_starts.begin(), m_starts.end(), pc);
+        std::vector<uint64_t>::const_iterator it = std::upper_bound(m_starts.begin(), m_starts.end(), pc);
         if (it == m_starts.begin()) return false;
         out = *--it;
         return true;
     }
 
     const Block* GetBlock(std::uint64_t pc) {
-        if (const auto it = m_blocks.find(pc); it != m_blocks.end()) {
+        if (const std::unordered_map<uint64_t, Block>::iterator it = m_blocks.find(pc); it != m_blocks.end()) {
             return &it->second;
         }
         if (m_budget == 0) return nullptr;
@@ -225,8 +225,8 @@ private:
             case Kind::Call: case Kind::CallIndirect: add(b->succ[0]); break;
             case Kind::Unknown:
                 if (b->why == 2 && m_resolve_switch) {
-                    if (const auto sbit = switch_bounds.find(order[i]); sbit != switch_bounds.end()) {
-                        auto targets = m_resolve_switch(order[i], sbit->second);
+                    if (const std::unordered_map<uint64_t, uint32_t>::iterator sbit = switch_bounds.find(order[i]); sbit != switch_bounds.end()) {
+                        std::vector<uint64_t> targets = m_resolve_switch(order[i], sbit->second);
                         if (!targets.empty()) {
                             for (std::uint64_t t : targets) follow(t);
                             resolved_switches.emplace(i, std::move(targets));
@@ -243,7 +243,7 @@ private:
             if (t != start && IsStart(t)) {
                 return (EntryAt(t) | at_return) & cand;
             }
-            const auto it = index.find(t);
+            const std::unordered_map<uint64_t, size_t>::iterator it = index.find(t);
             return it == index.end() ? cand : live[it->second];
         };
         for (bool changed = true; changed;) {
@@ -262,7 +262,7 @@ private:
                     case Kind::IndirectTail: out = (kAapcsEntryReads | at_return) & cand; break;
                     case Kind::Trap: out = Regs{}; break;
                     default:
-                        if (const auto sw = resolved_switches.find(i); sw != resolved_switches.end()) {
+                        if (const std::unordered_map<size_t, std::vector<uint64_t>>::iterator sw = resolved_switches.find(i); sw != resolved_switches.end()) {
                             for (std::uint64_t t : sw->second) out = out | live_at(t);
                         } else {
                             out = cand;
@@ -289,7 +289,7 @@ private:
     };
     template<class Map, class Key, class Compute>
     Regs Fix(Map& memo, const Key& key, const Regs& give_up, Compute compute) {
-        if (const auto it = memo.find(key); it != memo.end()) {
+        if (const typename Map::iterator it = memo.find(key); it != memo.end()) {
             if (it->second.stack >= 0) m_low = std::min(m_low, it->second.stack);
             return it->second.value;
         }
@@ -333,8 +333,8 @@ private:
 
     Regs RetKeepOnce(std::uint64_t f, int depth) {
         Regs r;
-        const auto bl = m_bl.find(f);
-        const auto tail = m_tail.find(f);
+        const std::unordered_map<uint64_t, std::vector<uint64_t>>::iterator bl = m_bl.find(f);
+        const std::unordered_map<uint64_t, std::vector<uint64_t>>::iterator tail = m_tail.find(f);
         const std::size_t n = (bl != m_bl.end() ? bl->second.size() : 0) + (tail != m_tail.end() ? tail->second.size() : 0);
         if (n > kMaxSites) {
             return kRetDropped;
@@ -382,7 +382,7 @@ void Annotate(FunctionIR& fn, Scanner& scan) {
     fn.abi_known = true;
     fn.ret_keep = scan.RetKeep(fn.entry);
     fn.call_keep.clear();
-    for (const auto& b : fn.blocks) {
+    for (const typename decltype(fn.blocks)::value_type& b : fn.blocks) {
         if (b.kind == static_cast<std::uint32_t>(BlockKindT::Call)) {
             fn.call_keep[b.end_pc] = scan.EntryReads(b.call_target) & kCallDropped;
         }

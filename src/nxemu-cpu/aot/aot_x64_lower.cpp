@@ -1283,13 +1283,49 @@ bool OwnCompiler::LowerInst(u32 g) {
         default: break;
         }
         const auto [va, disp] = MemOperand(i, bytes, true);
-        if (acc == 5 || acc == 6) {
-            c.mfence();
-        }
+        const bool ordered = (acc == 5 || acc == 6);
         const bool vx = i.args[2].kind == 1 &&
                         (bytes == 16 || (bytes == 8 && L(Ref(i, 2)).xmm >= 0) ||
                          (bytes == 4 && L(Ref(i, 2)).xmm >= 0 && L(Ref(i, 2)).xmm_lane == 0));
-        if (vx) {
+        if (ordered && bytes <= 8) {
+            // ARM64 STLR/ordered scalar store requires full StoreLoad ordering so a subsequent
+            // LDAR/load cannot pass this store. x86 xchg [mem], reg has an implicit LOCK prefix
+            // and provides full sequential consistency in one instruction; copy into a dead
+            // scratch GPR so xchg never overwrites a live/pinned guest register.
+            locked_gpr |= 1u << va.getIdx();
+            Reg64 tmp = rax;
+            if (vx) {
+                const Xmm v = ValXmm(Ref(i, 2));
+                tmp = ScratchGpr();
+                if (bytes == 8 && L(Ref(i, 2)).xmm_lane == 1) {
+                    c.vpextrq(tmp, v, 1);
+                } else if (bytes == 8) {
+                    c.vmovq(tmp, v);
+                } else {
+                    c.vmovd(tmp.cvt32(), v);
+                }
+            } else if (IsImm(i, 2) && bytes <= 4) {
+                const u32 im = static_cast<u32>(Imm(i, 2));
+                tmp = ScratchGpr();
+                c.mov(tmp.cvt32(), bytes == 1 ? (im & 0xFFu) : bytes == 2 ? (im & 0xFFFFu) : im);
+            } else {
+                const Reg64 v = ArgGpr(i, 2);
+                if (gpr_owner[v.getIdx()] == kScratchOwner && v.getIdx() != va.getIdx()) {
+                    tmp = v;
+                } else {
+                    tmp = ScratchGpr();
+                    c.mov(tmp, v);
+                }
+            }
+            const u32 trap_off = static_cast<u32>(c.getSize());
+            switch (bytes) {
+            case 1: c.xchg(Mem(va, 8, disp), tmp.cvt8()); break;
+            case 2: c.xchg(Mem(va, 16, disp), tmp.cvt16()); break;
+            case 4: c.xchg(Mem(va, 32, disp), tmp.cvt32()); break;
+            default: c.xchg(Mem(va, 64, disp), tmp); break;
+            }
+            EmitFastmemStoreFallback(trap_off, va, disp, bytes, 0, tmp.getIdx(), 0);
+        } else if (vx) {
             const Xmm v = ValXmm(Ref(i, 2));
             const u32 trap_off = static_cast<u32>(c.getSize());
             if (bytes == 8 && L(Ref(i, 2)).xmm_lane == 1) {
@@ -1298,6 +1334,9 @@ bool OwnCompiler::LowerInst(u32 g) {
             } else {
                 bytes == 16 ? c.vmovups(Mem(va, 128, disp), v) : bytes == 8 ? c.vmovq(Mem(va, 64, disp), v) : c.vmovd(Mem(va, 32, disp), v);
                 EmitFastmemStoreFallback(trap_off, va, disp, bytes, 1, v.getIdx(), 0);
+            }
+            if (ordered) {
+                c.mfence();
             }
         } else if (IsImm(i, 2) && bytes <= 4) {
             const u32 im = static_cast<u32>(Imm(i, 2));
@@ -2305,8 +2344,8 @@ bool OwnCompiler::LowerInst(u32 g) {
         break;
     }
     case Op::VectorSignExtend8: case Op::VectorSignExtend16: case Op::VectorSignExtend32: {
-        const auto a = ArgXmm(i, 0);
-        const auto d = DefXmm(g);
+        const Xmm a = ArgXmm(i, 0);
+        const Xmm d = DefXmm(g);
         if (o == O(Op::VectorSignExtend8)) c.vpmovsxbw(d, a);
         else if (o == O(Op::VectorSignExtend16)) c.vpmovsxwd(d, a);
         else c.vpmovsxdq(d, a);
@@ -2315,9 +2354,9 @@ bool OwnCompiler::LowerInst(u32 g) {
     case Op::VectorCountLeadingZeros32: {
         static const Xbyak::util::Cpu cpu;
         if (!cpu.has(Xbyak::util::Cpu::tLZCNT)) return Fail("LZCNT unavailable");
-        const auto a = ArgXmm(i, 0);
-        const auto d = DefXmm(g);
-        const auto tmp = ScratchGpr().cvt32();
+        const Xmm a = ArgXmm(i, 0);
+        const Xmm d = DefXmm(g);
+        const Reg32 tmp = ScratchGpr().cvt32();
         for (int lane = 0; lane < 4; ++lane) {
             c.vpextrd(tmp, a, lane);
             c.lzcnt(tmp, tmp);
@@ -2327,9 +2366,9 @@ bool OwnCompiler::LowerInst(u32 g) {
         break;
     }
     case Op::VectorDeinterleaveEvenLower16: case Op::VectorDeinterleaveOddLower16: {
-        const auto a = ArgXmm(i, 0);
-        const auto b = ArgXmm(i, 1);
-        const auto d = DefXmm(g);
+        const Xmm a = ArgXmm(i, 0);
+        const Xmm b = ArgXmm(i, 1);
+        const Xmm d = DefXmm(g);
         c.vpunpcklqdq(d, a, b);
         if (o == O(Op::VectorDeinterleaveEvenLower16)) c.vpslld(d, d, 16);
         c.vpsrad(d, d, 16);
@@ -2338,12 +2377,12 @@ bool OwnCompiler::LowerInst(u32 g) {
         break;
     }
     case Op::VectorPairedAddLower8: case Op::VectorPairedAddLower16: case Op::VectorPairedAddLower32: {
-        const auto a = ArgXmm(i, 0);
-        const auto b = ArgXmm(i, 1);
-        const auto d = DefXmm(g);
+        const Xmm a = ArgXmm(i, 0);
+        const Xmm b = ArgXmm(i, 1);
+        const Xmm d = DefXmm(g);
         c.vpunpcklqdq(d, a, b);
         if (o == O(Op::VectorPairedAddLower8)) {
-            const auto temp = ScratchXmm();
+            const Xmm temp = ScratchXmm();
             c.vpsllw(temp, d, 8);
             c.vpaddw(d, d, temp);
             c.vpsrlw(d, d, 8);
@@ -2688,11 +2727,11 @@ bool OwnCompiler::LowerInst(u32 g) {
     case Op::AESMixColumns: case Op::AESInverseMixColumns: {
         static const Xbyak::util::Cpu cpu;
         if (!cpu.has(Xbyak::util::Cpu::tAESNI)) return Fail("AES-NI unavailable");
-        const auto d = DefXmm(g, 0);
+        const Xmm d = DefXmm(g, 0);
         if (o == O(Op::AESInverseMixColumns)) {
             c.aesimc(d, d);
         } else {
-            const auto zero = ScratchXmm();
+            const Xmm zero = ScratchXmm();
             c.vpxor(zero, zero, zero);
             if (o == O(Op::AESEncryptSingleRound)) c.aesenclast(d, zero);
             else {
@@ -2706,16 +2745,16 @@ bool OwnCompiler::LowerInst(u32 g) {
     case Op::SHA256Hash: case Op::SHA256MessageSchedule0: case Op::SHA256MessageSchedule1: {
         static const Xbyak::util::Cpu cpu;
         if (!cpu.has(Xbyak::util::Cpu::tSHA)) return Fail("SHA extensions unavailable");
-        const auto a = ArgXmm(i, 0);
-        const auto b = ArgXmm(i, 1);
+        const Xmm a = ArgXmm(i, 0);
+        const Xmm b = ArgXmm(i, 1);
         if (o == O(Op::SHA256MessageSchedule0)) {
-            const auto d = DefXmm(g, 0);
+            const Xmm d = DefXmm(g, 0);
             c.sha256msg1(d, b);
             break;
         }
-        const auto w = ArgXmm(i, 2);
+        const Xmm w = ArgXmm(i, 2);
         if (o == O(Op::SHA256MessageSchedule1)) {
-            const auto d = DefXmm(g);
+            const Xmm d = DefXmm(g);
             c.vpalignr(d, w, b, 4);
             c.vpaddd(d, a, d);
             c.sha256msg2(d, w);
@@ -2726,9 +2765,9 @@ bool OwnCompiler::LowerInst(u32 g) {
         const bool save = xmm_owner[0] != kFree;
         if (!save) xmm_owner[0] = kScratchOwner;
         locked_xmm |= 1;
-        const auto saved = ScratchXmm();
-        const auto x = ScratchXmm();
-        const auto d = DefXmm(g);
+        const Xmm saved = ScratchXmm();
+        const Xmm x = ScratchXmm();
+        const Xmm d = DefXmm(g);
         if (save) c.vmovaps(saved, xmm0);
         c.vshufps(x, b, a, 0xBB);
         c.vshufps(d, b, a, 0x11);
@@ -2741,9 +2780,9 @@ bool OwnCompiler::LowerInst(u32 g) {
         break;
     }
     case Op::VectorTranspose32: case Op::VectorTranspose64: {
-        const auto a = ArgXmm(i, 0);
-        const auto b = ArgXmm(i, 1);
-        const auto d = DefXmm(g);
+        const Xmm a = ArgXmm(i, 0);
+        const Xmm b = ArgXmm(i, 1);
+        const Xmm d = DefXmm(g);
         if (o == O(Op::VectorTranspose32)) {
             c.vshufps(d, a, b, Imm(i, 2) ? 0xDD : 0x88);
             c.vpshufd(d, d, 0xD8);
@@ -2751,10 +2790,10 @@ bool OwnCompiler::LowerInst(u32 g) {
         break;
     }
     case Op::VectorSignedSaturatedAdd16: {
-        const auto a = ArgXmm(i, 0);
-        const auto b = ArgXmm(i, 1);
-        const auto wrap = ScratchXmm();
-        const auto d = DefXmm(g);
+        const Xmm a = ArgXmm(i, 0);
+        const Xmm b = ArgXmm(i, 1);
+        const Xmm wrap = ScratchXmm();
+        const Xmm d = DefXmm(g);
         c.vpaddw(wrap, a, b);
         c.vpaddsw(d, a, b);
         c.vpxor(wrap, wrap, d);
@@ -2807,12 +2846,12 @@ bool OwnCompiler::LowerInst(u32 g) {
         break;
     }
     case Op::VectorPopulationCount: {
-        const auto a = ArgXmm(i, 0);
-        const auto table = ScratchXmm();
-        const auto mask = ScratchXmm();
-        const auto hi = ScratchXmm();
-        const auto d = DefXmm(g);
-        const auto bits = ScratchGpr();
+        const Xmm a = ArgXmm(i, 0);
+        const Xmm table = ScratchXmm();
+        const Xmm mask = ScratchXmm();
+        const Xmm hi = ScratchXmm();
+        const Xmm d = DefXmm(g);
+        const Reg64 bits = ScratchGpr();
         c.mov(bits, 0x0302020102010100ull);
         c.vmovq(table, bits);
         c.mov(bits, 0x0403030203020201ull);

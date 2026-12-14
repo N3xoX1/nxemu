@@ -14,7 +14,7 @@ template<class Blocks>
 int Find(const Blocks& blocks, uint64_t pc) {
     if (blocks.empty()) return -1;
     if (blocks.front().pc == pc) return 0;
-    auto it = std::lower_bound(blocks.begin() + 1, blocks.end(), pc,
+    typename Blocks::const_iterator it = std::lower_bound(blocks.begin() + 1, blocks.end(), pc,
                                [](const auto& b, uint64_t addr) { return b.pc < addr; });
     return it != blocks.end() && it->pc == pc ? static_cast<int>(it - blocks.begin()) : -1;
 }

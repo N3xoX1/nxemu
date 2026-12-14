@@ -101,7 +101,7 @@ SigHandler::SigHandler() {
     struct sigaction sa;
     sa.sa_handler = nullptr;
     sa.sa_sigaction = &SigHandler::SigAction;
-    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART | SA_NODEFER;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART;
     sigemptyset(&sa.sa_mask);
     if (sigaction(SIGSEGV, &sa, &old_sa_segv) != 0) {
         fmt::print(stderr, "dynarmic: POSIX SigHandler: could not set SIGSEGV handler\n");

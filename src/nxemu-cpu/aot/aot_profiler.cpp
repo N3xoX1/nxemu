@@ -10,7 +10,7 @@
 namespace NxCpu::Aot {
 
 CallTargets IndexCallTargets(const uint8_t* text, size_t bytes) {
-    auto bits = std::make_shared<std::vector<uint64_t>>((bytes / 4 + 63) / 64);
+    std::shared_ptr<std::vector<uint64_t>> bits = std::make_shared<std::vector<uint64_t>>((bytes / 4 + 63) / 64);
     for (size_t i = 0; i < bytes / 4; ++i) {
         uint32_t insn;
         std::memcpy(&insn, text + 4 * i, 4);
@@ -31,17 +31,17 @@ HotFunctionProfiler::HotFunctionProfiler(uint32_t hot_threshold, size_t max_trac
 // misses in a bounded filter and replace only a less popular cold PC. Never
 // evict a queued, failed or published translation. Limit work per admission.
 bool HotFunctionProfiler::Shard::AdmitLate(uint64_t pc, uint32_t threshold) {
-    auto& candidate = candidates[((pc >> 2) * 0x9E3779B97F4A7C15ull >> 53) & 31];
+    Candidate& candidate = candidates[((pc >> 2) * 0x9E3779B97F4A7C15ull >> 53) & 31];
     if (candidate.pc != pc) candidate = {pc, 0};
     if (++candidate.hits < threshold) return false;
     candidate = {};
     for (size_t n = 0; n < 16; ++n) {
         if (cursor >= map.bucket_count()) cursor = 0;
-        const auto bucket = cursor++;
-        const auto it = map.begin(bucket);
+        const size_t bucket = cursor++;
+        const std::unordered_map<uint64_t, Entry>::local_iterator it = map.begin(bucket);
         if (it == map.end(bucket) || it->second.state != FuncState::Cold || it->second.hits >= threshold)
             continue;
-        const auto victim = it->first;
+        const uint64_t victim = it->first;
         map.erase(victim);
         return true;
     }
@@ -54,7 +54,7 @@ void HotFunctionProfiler::RegisterModule(uint64_t base_addr, uint64_t size, cons
                              ? (std::numeric_limits<uint64_t>::max)()
                              : base_addr + size;
     std::lock_guard lock(m_mod_mutex);
-    auto it = std::remove_if(m_modules.begin(), m_modules.end(), [&](const RegisteredModule& m) {
+    std::vector<RegisteredModule>::iterator it = std::remove_if(m_modules.begin(), m_modules.end(), [&](const RegisteredModule& m) {
         const uint64_t m_end = (m.base_addr > (std::numeric_limits<uint64_t>::max)() - m.size)
                                    ? (std::numeric_limits<uint64_t>::max)()
                                    : m.base_addr + m.size;
@@ -76,7 +76,7 @@ bool HotFunctionProfiler::OverlapsModule(uint64_t address, uint64_t size) const 
 
 void HotFunctionProfiler::UnregisterModule(uint64_t base_addr) {
     std::lock_guard lock(m_mod_mutex);
-    auto it = std::remove_if(m_modules.begin(), m_modules.end(),
+    std::vector<RegisteredModule>::iterator it = std::remove_if(m_modules.begin(), m_modules.end(),
                              [&](const RegisteredModule& m) { return m.base_addr == base_addr; });
     m_modules.erase(it, m_modules.end());
 }
@@ -84,7 +84,7 @@ void HotFunctionProfiler::UnregisterModule(uint64_t base_addr) {
 std::optional<HotFunctionJob> HotFunctionProfiler::ResolveAddress(uint64_t guest_pc) const {
     std::lock_guard lock(m_mod_mutex);
     if (m_modules.empty()) return std::nullopt;
-    auto it = std::upper_bound(m_modules.begin(), m_modules.end(), guest_pc,
+    std::vector<RegisteredModule>::const_iterator it = std::upper_bound(m_modules.begin(), m_modules.end(), guest_pc,
                                [](uint64_t pc, const RegisteredModule& m) { return pc < m.base_addr; });
     if (it == m_modules.begin()) return std::nullopt;
     --it;
@@ -96,16 +96,16 @@ std::optional<HotFunctionJob> HotFunctionProfiler::ResolveAddress(uint64_t guest
 
 std::optional<HotFunctionJob> HotFunctionProfiler::RecordCall(uint64_t guest_pc, bool from_compiled) {
     // A transfer from code already known to be hot merits earlier compilation.
-    const auto threshold = from_compiled ? m_chain_threshold : m_hot_threshold;
+    const uint32_t threshold = from_compiled ? m_chain_threshold : m_hot_threshold;
     m_calls_recorded.fetch_add(1, std::memory_order_relaxed);
     Shard& sh = m_shards[ShardIndex(guest_pc)];
     bool promoted = false;
     {
         std::lock_guard lock(sh.mutex);
-        auto it = sh.map.find(guest_pc);
+        std::unordered_map<uint64_t, Entry>::iterator it = sh.map.find(guest_pc);
         if (it == sh.map.end()) {
             Entry e{1, FuncState::Cold};
-            const auto capacity = m_max_tracked / kNumShards;
+            const size_t capacity = m_max_tracked / kNumShards;
             if (sh.map.size() >= capacity) {
                 if (!m_late_threshold || !capacity || sh.map.size() > capacity ||
                     !sh.AdmitLate(guest_pc, m_late_threshold)) return std::nullopt;
@@ -130,11 +130,11 @@ std::optional<HotFunctionJob> HotFunctionProfiler::RecordCall(uint64_t guest_pc,
     if (!promoted) {
         return std::nullopt;
     }
-    auto job = ResolveAddress(guest_pc);
+    std::optional<HotFunctionJob> job = ResolveAddress(guest_pc);
     if (!job) {
         // Not inside a registered executable module; mark failed so we don't keep retrying.
         std::lock_guard lock(sh.mutex);
-        if (auto it = sh.map.find(guest_pc); it != sh.map.end()) {
+        if (std::unordered_map<uint64_t, Entry>::iterator it = sh.map.find(guest_pc); it != sh.map.end()) {
             it->second.state = FuncState::Failed;
         }
         return std::nullopt;
@@ -156,7 +156,7 @@ void HotFunctionProfiler::MarkCompiled(uint64_t guest_pc) {
 void HotFunctionProfiler::Retry(uint64_t guest_pc) {
     Shard& sh = m_shards[ShardIndex(guest_pc)];
     std::lock_guard lock(sh.mutex);
-    auto it = sh.map.find(guest_pc);
+    std::unordered_map<uint64_t, Entry>::iterator it = sh.map.find(guest_pc);
     if (it != sh.map.end() && it->second.state == FuncState::Queued)
         it->second = Entry{m_hot_threshold - 1, FuncState::Cold};
 }
@@ -183,12 +183,37 @@ size_t HotFunctionProfiler::InvalidateRange(uint64_t guest_addr, uint64_t size) 
                              ? (std::numeric_limits<uint64_t>::max)()
                              : guest_addr + size;
     size_t removed = 0;
+    // Small ranges (e.g. 64-byte IC IVAU cache-line invalidations) only touch a handful of
+    // 4-byte aligned A64 PCs: probe those PCs directly instead of scanning every shard map.
+    if (size <= 1024) {
+        const uint64_t first_pc = (guest_addr + 3ull) & ~3ull;
+        uint64_t shard_mask = 0;
+        for (uint64_t pc = first_pc; pc < end; pc += 4) {
+            shard_mask |= uint64_t{1} << ShardIndex(pc);
+            if (pc > (std::numeric_limits<uint64_t>::max)() - 4) break;
+        }
+        for (size_t s = 0; s < kNumShards; ++s) {
+            if ((shard_mask & (uint64_t{1} << s)) == 0) continue;
+            Shard& sh = m_shards[s];
+            std::lock_guard lock(sh.mutex);
+            for (Shard::Candidate& c : sh.candidates) {
+                if (c.pc >= guest_addr && c.pc < end) c = {};
+            }
+            for (uint64_t pc = first_pc; pc < end; pc += 4) {
+                if (ShardIndex(pc) == s && sh.map.erase(pc) != 0) {
+                    ++removed;
+                }
+                if (pc > (std::numeric_limits<uint64_t>::max)() - 4) break;
+            }
+        }
+        return removed;
+    }
     for (Shard& sh : m_shards) {
         std::lock_guard lock(sh.mutex);
-        for (auto& c : sh.candidates) {
+        for (Shard::Candidate& c : sh.candidates) {
             if (c.pc >= guest_addr && c.pc < end) c = {};
         }
-        for (auto it = sh.map.begin(); it != sh.map.end();) {
+        for (std::unordered_map<uint64_t, Entry>::iterator it = sh.map.begin(); it != sh.map.end();) {
             if (it->first >= guest_addr && it->first < end) {
                 it = sh.map.erase(it);
                 ++removed;

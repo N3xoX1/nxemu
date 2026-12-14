@@ -347,11 +347,18 @@ ArmDynarmic64::ArmDynarmic64(ICoreSystem & system, bool uses_wall_clock, IKernel
 
 ArmDynarmic64::~ArmDynarmic64()
 {
+    // Stop shared AOT compilation workers before process memory/page table teardown.
+#if defined(_M_X64) || defined(__x86_64__)
+    if (m_aot_tier)
+    {
+        m_aot_tier->Shutdown();
+    }
+#endif
     // The shared code cache may still use the callbacks until the jit is detached
     m_jit.reset();
 }
 
-std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & process) const
+std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & process)
 {
     IKProcessPageTable & page_table = process.GetPageTable();
 
@@ -507,6 +514,17 @@ std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & proc
         }
     }
 
+#if defined(_M_X64) || defined(__x86_64__)
+    // Only use the AOT tier when the active CPU configuration matches its fastmem
+    // and exclusive-store assumptions (64-bit fastmem, ignored memory aborts, and
+    // per-core exclusives). Accurate, Paranoid, debug, and strict memory-abort
+    // configurations remain on Dynarmic.
+    m_aot_config_compatible = !cpuSettings.cpu_debug_mode &&
+                              !m_cb->m_check_memory_access &&
+                              config.fastmem_address_space_bits == 64 &&
+                              config.HasOptimization(Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor);
+#endif
+
     return std::make_shared<Dynarmic::A64::Jit>(config);
 }
 
@@ -544,15 +562,15 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
     bool matches_lr = false;
     double aot_seconds = 0;
     Clock::time_point jit_start{};
-    const auto start = trace ? Clock::now() : Clock::time_point{};
+    const Clock::time_point start = trace ? Clock::now() : Clock::time_point{};
     SCOPE_EXIT {
         if (trace) {
-            const auto end = Clock::now();
-            auto& counters = m_run_stats;
+            const Clock::time_point end = Clock::now();
+            RunStats& counters = m_run_stats;
             counters.total += std::chrono::duration<double>(end - start).count();
             ++counters.runs;
             if (trace_exits) {
-                auto& row = counters.exits.at(reason)[resume_pc];
+                ExitCost& row = counters.exits.at(reason)[resume_pc];
                 ++row.count;
                 row.lr_matches += matches_lr;
                 row.aot_seconds += aot_seconds;
@@ -564,11 +582,11 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
             const double now = std::chrono::duration<double>(end.time_since_epoch()).count();
             if (now - counters.last >= 1.0) {
                 counters.last = now;
-                const auto stats = m_aot_tier->GetStats();
+                const NxCpu::Aot::BackgroundTierStats stats = m_aot_tier->GetStats();
                 static std::mutex log_mutex;
                 std::lock_guard lock(log_mutex);
                 if (trace_exits) {
-                    if (auto* file = std::fopen(exits_path, "a")) {
+                    if (std::FILE* file = std::fopen(exits_path, "a")) {
                         // Interval deltas, per core. Include zero-PC exits.
                         for (unsigned r = 0; r < counters.exits.size(); ++r) {
                             for (const auto& [pc, cost] : counters.exits[r]) {
@@ -580,9 +598,9 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
                         }
                         std::fclose(file);
                     }
-                    for (auto& rows : counters.exits) rows.clear();
+                    for (std::unordered_map<uint64_t, ExitCost>& rows : counters.exits) rows.clear();
                 }
-                if (auto* file = stats_path && *stats_path ? std::fopen(stats_path, "a") : nullptr) {
+                if (std::FILE* file = stats_path && *stats_path ? std::fopen(stats_path, "a") : nullptr) {
                     std::fprintf(file, "%.6f,%u,%.9f,%.9f,%llu,%llu,%llu,%llu,%llu,%zu,%zu,%llu,%u,%u,%llu,%zu,%zu,%llu,%llu,%llu,%llu,%llu\n",
                         now, m_coreIndex, counters.total, counters.aot,
                         (unsigned long long)counters.runs, (unsigned long long)counters.hits,
@@ -601,13 +619,13 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
         }
     };
     const uint32_t cur_fpcr = m_aot_state_owner ? m_aot_state->fpcr : m_jit->GetFpcr();
-    if (m_aot_tier && m_aot_tier->HasTrampoline() && m_uses_wall_clock && !m_system.DebuggerEnabled() &&
-        (cur_fpcr & ~0x01000000u) == 0)
+    if (m_aot_tier && m_aot_config_compatible && m_aot_tier->HasTrampoline() && m_uses_wall_clock &&
+        !m_system.DebuggerEnabled() && (cur_fpcr & ~0x01000000u) == 0)
     {
         IKProcessPageTable & page_table = m_process.GetPageTable();
         if (uint8_t * membase = page_table.FastmemArena(); membase != nullptr)
         {
-            const auto initial_pc = m_aot_state_owner ? m_aot_state->pc : m_jit->GetPC();
+            const uint64_t initial_pc = m_aot_state_owner ? m_aot_state->pc : m_jit->GetPC();
             reason = 8;
             resume_pc = initial_pc;
             if (const uint8_t * entry = m_aot_tier->LookupOrProfile(initial_pc, false); entry != nullptr)
@@ -709,7 +727,7 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
         jit_start = Clock::now();
     }
 #endif
-    auto result = [&] {
+    Dynarmic::HaltReason result = [&] {
         if (m_track_guest_clock) m_system.Timing().BeginCpuRun(m_coreIndex);
         SCOPE_EXIT {
             if (m_track_guest_clock) m_system.Timing().EndCpuRun(m_coreIndex);
@@ -746,7 +764,7 @@ CpuHaltReason ArmDynarmic64::StepThread(IKernelThread * thread)
 
     EnsureJitOwnsState();
     m_jit->ClearExclusiveState();
-    auto result = [&] {
+    Dynarmic::HaltReason result = [&] {
         if (m_track_guest_clock) m_system.Timing().BeginCpuRun(m_coreIndex);
         SCOPE_EXIT {
             if (m_track_guest_clock) m_system.Timing().EndCpuRun(m_coreIndex);

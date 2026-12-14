@@ -73,7 +73,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
         }
         if (i.opcode == O(Op::VectorTableLookup128) && i.args[1].kind == 1) {
             // VectorTable is a list of operands, materialized only at the lookup.
-            for (const auto& a : I(i.args[1].ref).args) {
+            for (const ArgRec& a : I(i.args[1].ref).args) {
                 if (a.kind == 1) use(a.ref, static_cast<int>(k));
             }
         }
@@ -201,7 +201,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
             needed[k] = true;
         }
     }
-    for (auto& v : pseudo_of) {
+    for (std::vector<u32>& v : pseudo_of) {
         v.erase(std::remove_if(v.begin(), v.end(), [&](u32 p) { return !needed[p - base]; }), v.end());
     }
 
@@ -965,7 +965,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
             if (addr > 0xFFFFFFFFull) return;
             const u64 p = addr & ~0xFFFull;
             if (p == 0) return;
-            for (auto& ps : pages) {
+            for (PageStat& ps : pages) {
                 if (ps.page == p) {
                     ++ps.count;
                     ps.last = pos;
@@ -1203,7 +1203,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
             if (ldp_pair[v1 - base].hx >= 0) {
                 hx = ldp_pair[v1 - base].hx;
                 from_ldp = true;
-                for (const auto& xp : xmm_gpr_pins) {
+                for (const XmmGprPin& xp : xmm_gpr_pins) {
                     if (xp.host_xmm == hx) {
                         g_lo = xp.g_lo;
                         g_hi = xp.g_hi;

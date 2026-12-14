@@ -46,11 +46,11 @@ constexpr int kStMemFallbackOffset = 880;
 
 // Ctx is the Windows x64 CONTEXT (a template, so this header needs no windows.h).
 template <class Ctx>
-auto& Gpr(Ctx& ctx, int idx) {
+decltype(Ctx::Rax)& Gpr(Ctx& ctx, int idx) {
     return (&ctx.Rax)[idx];  // Rax, Rcx, Rdx, Rbx, Rsp, Rbp, Rsi, Rdi, R8..R15 (x86 encoding order)
 }
 template <class Ctx>
-auto& Xmm(Ctx& ctx, int idx) {
+decltype(Ctx::Xmm0)& Xmm(Ctx& ctx, int idx) {
     return (&ctx.Xmm0)[idx];
 }
 
@@ -62,7 +62,7 @@ bool Emulate(Ctx& ctx, const Site& site, uintptr_t code_base) {
         ctx.Rip = code_base + site.resume_offset;
         return true;
     }
-    const auto* state = reinterpret_cast<uint8_t*>(ctx.R15);
+    const uint8_t* state = reinterpret_cast<uint8_t*>(ctx.R15);
     MemFallbackFn fb = nullptr;
     std::memcpy(&fb, state + kStMemFallbackOffset, sizeof(fb));
     if (fb == nullptr) {
@@ -79,7 +79,7 @@ bool Emulate(Ctx& ctx, const Site& site, uintptr_t code_base) {
         if (site.kind == LoadGpr) {
             Gpr(ctx, site.data_reg) = buf[0] & mask;
         } else {
-            auto& x = Xmm(ctx, site.data_reg);
+            decltype(Ctx::Xmm0)& x = Xmm(ctx, site.data_reg);
             x.Low = buf[0] & mask;
             x.High = bytes == 16 ? static_cast<int64_t>(buf[1]) : 0;
         }
@@ -90,7 +90,7 @@ bool Emulate(Ctx& ctx, const Site& site, uintptr_t code_base) {
         break;
     case StoreXmm:
     case StoreXmmHi: {
-        const auto& x = Xmm(ctx, site.data_reg);
+        const decltype(Ctx::Xmm0)& x = Xmm(ctx, site.data_reg);
         if (site.kind == StoreXmmHi) {
             buf[0] = static_cast<uint64_t>(x.High);
         } else {
@@ -142,7 +142,7 @@ inline bool EmulatePosix(ucontext_t& uc, const Site& site, uintptr_t code_base) 
         REG_RAX, REG_RCX, REG_RDX, REG_RBX, REG_RSP, REG_RBP, REG_RSI, REG_RDI,
         REG_R8,  REG_R9,  REG_R10, REG_R11, REG_R12, REG_R13, REG_R14, REG_R15,
     };
-    const auto& gregs = uc.uc_mcontext.gregs;
+    const gregset_t& gregs = uc.uc_mcontext.gregs;
     for (int i = 0; i < 16; ++i) {
         Gpr(ctx, i) = static_cast<uint64_t>(gregs[kLinuxGpr[i]]);
     }
@@ -154,15 +154,15 @@ inline bool EmulatePosix(ucontext_t& uc, const Site& site, uintptr_t code_base) 
         }
     }
 #elif defined(__APPLE__)
-    auto& ss = uc.uc_mcontext->__ss;
-    auto& fs = uc.uc_mcontext->__fs;
+    decltype(uc.uc_mcontext->__ss)& ss = uc.uc_mcontext->__ss;
+    decltype(uc.uc_mcontext->__fs)& fs = uc.uc_mcontext->__fs;
     ctx.Rax = ss.__rax; ctx.Rcx = ss.__rcx; ctx.Rdx = ss.__rdx; ctx.Rbx = ss.__rbx;
     ctx.Rsp = ss.__rsp; ctx.Rbp = ss.__rbp; ctx.Rsi = ss.__rsi; ctx.Rdi = ss.__rdi;
     ctx.R8  = ss.__r8;  ctx.R9  = ss.__r9;  ctx.R10 = ss.__r10; ctx.R11 = ss.__r11;
     ctx.R12 = ss.__r12; ctx.R13 = ss.__r13; ctx.R14 = ss.__r14; ctx.R15 = ss.__r15;
     ctx.Rip = ss.__rip;
     ctx.EFlags = static_cast<uint32_t>(ss.__rflags);
-    auto* xmm_ptrs[16] = {
+    decltype(fs.__fpu_xmm0)* xmm_ptrs[16] = {
         &fs.__fpu_xmm0,  &fs.__fpu_xmm1,  &fs.__fpu_xmm2,  &fs.__fpu_xmm3,
         &fs.__fpu_xmm4,  &fs.__fpu_xmm5,  &fs.__fpu_xmm6,  &fs.__fpu_xmm7,
         &fs.__fpu_xmm8,  &fs.__fpu_xmm9,  &fs.__fpu_xmm10, &fs.__fpu_xmm11,
@@ -178,7 +178,7 @@ inline bool EmulatePosix(ucontext_t& uc, const Site& site, uintptr_t code_base) 
     }
 
 #if defined(__linux__)
-    auto& out_gregs = uc.uc_mcontext.gregs;
+    gregset_t& out_gregs = uc.uc_mcontext.gregs;
     out_gregs[REG_RIP] = static_cast<greg_t>(ctx.Rip);
     out_gregs[REG_EFL] = static_cast<greg_t>((static_cast<uint64_t>(out_gregs[REG_EFL]) & ~uint64_t{0xFFFFFFFFu}) | ctx.EFlags);
     if (site.kind == LoadGpr && site.data_reg < 16) {
