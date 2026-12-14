@@ -8,8 +8,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <limits>
+#include <map>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -60,7 +60,6 @@ ExecutableArena::ExecutableArena(size_t capacity_bytes, size_t slot_bytes)
     }
 #endif
     m_base = m_reservation + slot_bytes;
-    m_used = 16;  // reserve offset 0 so valid arena-relative 32-bit offsets are always non-zero
     if (slot_bytes) ::new (m_reservation) uint64_t[slot_bytes / sizeof(uint64_t)]{};
 }
 
@@ -114,68 +113,6 @@ size_t ExecutableArena::UsedBytes() const {
 
 // ---- AotDispatchTable ------------------------------------------------------------------------
 
-AotDispatchTable::~AotDispatchTable() {
-    for (const auto& fb : m_flat_bufs) {
-        if (!fb.ptr) continue;
-#ifdef _WIN32
-        VirtualFree(fb.ptr, 0, MEM_RELEASE);
-#else
-        munmap(fb.ptr, fb.bytes);
-#endif
-    }
-}
-
-void AotDispatchTable::UpdateFlatLocked(uint64_t pc, const uint8_t* host) {
-    if (pc & 3u) return;
-    for (auto& fb : m_flat_bufs) {
-        if (!fb.ptr || pc < fb.lo || pc - fb.lo >= fb.span) continue;
-        uint32_t off = 0;
-        if (host && fb.arena_base) {
-            const auto a = reinterpret_cast<uintptr_t>(host);
-            const auto b = reinterpret_cast<uintptr_t>(fb.arena_base);
-            if (a > b && a - b <= 0xFFFFFFFFull) {
-                off = static_cast<uint32_t>(a - b);
-            }
-        }
-        std::atomic_ref<uint32_t>(fb.ptr[(pc - fb.lo) >> 2]).store(off, std::memory_order_release);
-    }
-}
-
-void AotDispatchTable::ConfigureFlatRange(uint64_t base, uint64_t size, const uint8_t* arena_base) {
-    constexpr uint64_t kMaxFlatBytes = 256ull << 20;
-    const uint64_t aligned_size = size & ~uint64_t{3};
-    if (!arena_base || aligned_size < 4096 || aligned_size > kMaxFlatBytes || (base & 3u)) return;
-    std::lock_guard lock(m_write_mutex);
-    if (const auto* cur = m_flat_view.load(std::memory_order_relaxed)) {
-        if (aligned_size <= cur->span) return;
-    }
-    const size_t bytes = static_cast<size_t>(aligned_size);
-    uint32_t* ptr = nullptr;
-#ifdef _WIN32
-    ptr = static_cast<uint32_t*>(VirtualAlloc(nullptr, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
-#else
-    void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (p != MAP_FAILED) ptr = static_cast<uint32_t*>(p);
-#endif
-    if (!ptr) return;
-    FlatBuf fb{ptr, bytes, base, aligned_size, arena_base};
-    const auto base_addr = reinterpret_cast<uintptr_t>(arena_base);
-    for (size_t i = 0; i < kFastCount; ++i) {
-        for (const auto* node = m_fast[i].load(std::memory_order_relaxed); node;
-             node = node->next.load(std::memory_order_relaxed)) {
-            if (node->pc >= base && node->pc - base < aligned_size && !(node->pc & 3u) && node->host) {
-                const auto a = reinterpret_cast<uintptr_t>(node->host);
-                if (a > base_addr && a - base_addr <= 0xFFFFFFFFull) {
-                    ptr[(node->pc - base) >> 2] = static_cast<uint32_t>(a - base_addr);
-                }
-            }
-        }
-    }
-    m_flat_bufs.push_back(fb);
-    m_flat_views.push_back(FlatView{ptr, base, aligned_size, static_cast<uint64_t>(base_addr)});
-    m_flat_view.store(&m_flat_views.back(), std::memory_order_release);
-}
-
 const AotDispatchTable::Target* AotDispatchTable::Find(uint64_t pc) const noexcept {
     auto* node = Bucket(pc).load(std::memory_order_acquire);
     while (node && node->pc != pc) node = node->next.load(std::memory_order_acquire);
@@ -192,7 +129,6 @@ void AotDispatchTable::Publish(const Target& target) {
         node = link->load(std::memory_order_relaxed);
     }
     if (node == &target) {
-        UpdateFlatLocked(target.pc, target.host);
         return;
     }
     if (!node) ++m_count;
@@ -200,12 +136,10 @@ void AotDispatchTable::Publish(const Target& target) {
     // so readers see either complete descriptor with no transient gap.
     target.next.store(node ? node->next.load(std::memory_order_relaxed) : nullptr, std::memory_order_relaxed);
     link->store(&target, std::memory_order_release);
-    UpdateFlatLocked(target.pc, target.host);
 }
 
 void AotDispatchTable::Revoke(uint64_t pc) {
     std::lock_guard lock(m_write_mutex);
-    UpdateFlatLocked(pc, nullptr);
     Link* link = &Bucket(pc);
     while (const auto* node = link->load(std::memory_order_relaxed)) {
         if (node->pc == pc) {
@@ -225,7 +159,6 @@ size_t AotDispatchTable::RevokeRange(uint64_t guest_addr, uint64_t size) {
         Link* link = &m_fast[i];
         while (const auto* node = link->load(std::memory_order_relaxed)) {
             if (node->pc >= guest_addr && node->pc - guest_addr < size) {
-                UpdateFlatLocked(node->pc, nullptr);
                 link->store(node->next.load(std::memory_order_relaxed), std::memory_order_release);
                 ++removed;
             } else {
@@ -241,10 +174,6 @@ void AotDispatchTable::Clear() {
     std::lock_guard lock(m_write_mutex);
     if (!m_count) return;
     for (size_t i = 0; i < kFastCount; ++i) {
-        for (const auto* node = m_fast[i].load(std::memory_order_relaxed); node;
-             node = node->next.load(std::memory_order_relaxed)) {
-            UpdateFlatLocked(node->pc, nullptr);
-        }
         m_fast[i].store(nullptr, std::memory_order_release);
     }
     m_count = 0;
@@ -391,16 +320,13 @@ void UninstallPosixFaultHandler() {
 
 }  // namespace
 
-AotSlotTable::AotSlotTable(uint64_t* slots)
-    : m_owned(slots ? nullptr : std::make_unique<uint64_t[]>(kMaxSlots)), m_slots(slots ? slots : m_owned.get()) {}
-
 uint32_t AotSlotTable::GetOrAllocDirectSlot(uint64_t target_pc, ExecutableArena& arena,
                                             const AotDispatchTable& dispatch) {
     std::lock_guard lock(m_mutex);
     if (auto it = m_direct_by_pc.find(target_pc); it != m_direct_by_pc.end()) {
         return it->second.slot;
     }
-    if (m_next_slot >= kMaxSlots) {
+    if (!m_slots || m_next_slot >= kMaxSlots) {
         return ~uint32_t{0};
     }
     uint8_t stub_bytes[31]{};
@@ -417,43 +343,12 @@ uint32_t AotSlotTable::GetOrAllocDirectSlot(uint64_t target_pc, ExecutableArena&
     return slot;
 }
 
-uint32_t AotSlotTable::AllocIndirectSlotPair() {
-    std::lock_guard lock(m_mutex);
-    if (m_next_slot + 2 > kMaxSlots) {
-        return ~uint32_t{0};
-    }
-    const uint32_t slot = static_cast<uint32_t>(m_next_slot);
-    m_next_slot += 2;
-    std::atomic_ref<uint64_t>(m_slots[slot]).store(0, std::memory_order_release);
-    std::atomic_ref<uint64_t>(m_slots[slot + 1]).store(0, std::memory_order_release);
-    m_indirect_pairs.push_back(slot);
-    return slot;
-}
-
 void AotSlotTable::BindTarget(uint64_t guest_pc, const uint8_t* host_ptr) {
     if (!host_ptr) return;
     std::lock_guard lock(m_mutex);
     if (auto it = m_direct_by_pc.find(guest_pc); it != m_direct_by_pc.end()) {
         std::atomic_ref<uint64_t>(m_slots[it->second.slot])
             .store(reinterpret_cast<uint64_t>(host_ptr), std::memory_order_release);
-    }
-}
-
-void AotSlotTable::UnbindRange(uint64_t guest_addr, uint64_t size) {
-    if (size == 0) return;
-    const uint64_t end = (guest_addr > (std::numeric_limits<uint64_t>::max)() - size)
-                             ? (std::numeric_limits<uint64_t>::max)()
-                             : guest_addr + size;
-    std::lock_guard lock(m_mutex);
-    for (const auto& [pc, entry] : m_direct_by_pc) {
-        if (pc >= guest_addr && pc < end) {
-            std::atomic_ref<uint64_t>(m_slots[entry.slot])
-                .store(reinterpret_cast<uint64_t>(entry.fallback_stub), std::memory_order_release);
-        }
-    }
-    for (uint32_t slot : m_indirect_pairs) {
-        std::atomic_ref<uint64_t>(m_slots[slot]).store(0, std::memory_order_release);
-        std::atomic_ref<uint64_t>(m_slots[slot + 1]).store(0, std::memory_order_release);
     }
 }
 
@@ -473,15 +368,6 @@ void AotSlotTable::UnbindAll() {
         std::atomic_ref<uint64_t>(m_slots[entry.slot])
             .store(reinterpret_cast<uint64_t>(entry.fallback_stub), std::memory_order_release);
     }
-    for (uint32_t slot : m_indirect_pairs) {
-        std::atomic_ref<uint64_t>(m_slots[slot]).store(0, std::memory_order_release);
-        std::atomic_ref<uint64_t>(m_slots[slot + 1]).store(0, std::memory_order_release);
-    }
-}
-
-size_t AotSlotTable::AllocatedSlots() const {
-    std::lock_guard lock(m_mutex);
-    return m_next_slot;
 }
 
 // ---- AotBackgroundTier -----------------------------------------------------------------------
@@ -577,7 +463,8 @@ AotBackgroundTier::AotBackgroundTier(BackgroundTierOptions opts, CompileCallback
       m_store(m_opts.cache_dir, m_opts.cache_config, m_opts.max_ram_cache_bytes),
       m_profiler(m_opts.hot_threshold, m_opts.max_tracked, m_opts.chain_threshold, m_opts.late_threshold),
       m_arena(m_opts.code_arena_bytes, AotSlotTable::kMaxSlots * sizeof(uint64_t)),
-      m_slot_table(m_arena.SlotBase()) {
+      m_slot_table(m_arena.SlotBase()),
+      m_trap_heads(std::make_unique<TrapHead[]>(m_arena.Base() ? m_arena.CapacityBytes() / kTrapBucketBytes + 1 : 0)) {
     const uint32_t nworkers = std::max<uint32_t>(1, m_opts.worker_threads);
     m_workers.reserve(nworkers);
     for (uint32_t i = 0; i < nworkers; ++i) {
@@ -669,45 +556,20 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
             return true;
         }
     }
-    const uint8_t* src_code = entry.code.data();
-    std::vector<uint8_t> patched;
+    // The compiler numbers slots densely. Resolve only referenced targets:
+    // inlining can leave unused slots, which need neither a stub nor a binding.
     std::vector<ExecutableArena::SlotFixup> fixups;
-    if (!entry.relocations.empty()) {
-        // Resolve each local slot in `entry.slots` to a process-wide global slot index.
-        std::unordered_map<uint32_t, uint32_t> local_to_global;
-        local_to_global.reserve(entry.slots.size());
-        for (const AotSlot& s : entry.slots) {
-            uint32_t gslot = ~uint32_t{0};
-            if (s.kind == SlotKind::IndirectCache) {
-                gslot = m_slot_table.AllocIndirectSlotPair();
-            } else {
-                const uint64_t target_pc = (s.reserved != 0) ? (module_base + s.target_module_offset)
-                                                             : s.target_module_offset;
-                gslot = m_slot_table.GetOrAllocDirectSlot(target_pc, m_arena, m_dispatch);
-            }
-            if (gslot == ~uint32_t{0}) {
-                return false;
-            }
-            local_to_global.emplace(s.slot_index, gslot);
-        }
-        fixups.reserve(entry.relocations.size());
-        for (const AotRelocation& r : entry.relocations) {
-            if (r.kind != RelocKind::SlotTable && r.kind != RelocKind::RipSlot) return false;
-            if (static_cast<size_t>(r.code_offset) + 4 > entry.code.size()) return false;
-            auto it = local_to_global.find(r.target_index);
-            if (it == local_to_global.end()) return false;
-            if (r.kind == RelocKind::RipSlot) {
-                if (r.addend != 0) return false;
-                fixups.push_back({r.code_offset, it->second});
-                continue;
-            }
-            if (patched.empty()) patched = entry.code;
-            const int64_t value = int64_t(it->second) * 8 + r.addend;
-            if (value < INT32_MIN || value > INT32_MAX) return false;
-            const auto disp = static_cast<int32_t>(value);
-            std::memcpy(patched.data() + r.code_offset, &disp, sizeof(disp));
-        }
-        if (!patched.empty()) src_code = patched.data();
+    fixups.reserve(entry.relocations.size());
+    for (const AotRelocation& r : entry.relocations) {
+        if (r.kind != RelocKind::RipSlot || r.addend != 0 || r.target_index >= entry.slots.size() ||
+            size_t(r.code_offset) + 4 > entry.code.size()) return false;
+        const AotSlot& slot = entry.slots[r.target_index];
+        if (slot.slot_index != r.target_index || slot.reserved > 1 ||
+            (slot.kind != SlotKind::DirectCall && slot.kind != SlotKind::TailCall)) return false;
+        const uint64_t target_pc = (slot.reserved ? module_base : 0) + slot.target_module_offset;
+        const auto global = m_slot_table.GetOrAllocDirectSlot(target_pc, m_arena, m_dispatch);
+        if (global == ~uint32_t{0}) return false;
+        fixups.push_back({r.code_offset, global});
     }
     uint32_t previous = 0;
     for (const AotTrapSite& ts : entry.trap_sites) {
@@ -715,7 +577,7 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
             ts.resume_offset >= entry.code.size() || ts.va_reg >= 16 || ts.data_reg >= 16) return false;
         previous = ts.host_offset + 1;
     }
-    const uint8_t* placed = m_arena.Place(src_code, entry.code.size(), fixups);
+    const uint8_t* placed = m_arena.Place(entry.code.data(), entry.code.size(), fixups);
     if (!placed) return false;
     const uint8_t* host_entry = placed + entry.entry_offset;
     auto& placed_code = placed_list.emplace_back();
@@ -725,8 +587,13 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
     placed_code.target.host = host_entry;
     placed_code.target.guest_insts = entry.guest_inst_count;
     if (!entry.trap_sites.empty()) {
-        std::lock_guard tlock(m_trap_mutex);
-        m_trap_map.emplace(reinterpret_cast<uintptr_t>(placed), &placed_list.back());
+        placed_code.previous_trapped = m_last_trapped;
+        m_last_trapped = &placed_code;
+        const size_t start = placed - m_arena.Base();
+        const size_t last = (start + entry.code.size() - 1) / kTrapBucketBytes;
+        for (size_t i = start / kTrapBucketBytes; i <= last; ++i) {
+            m_trap_heads[i].store(&placed_code, std::memory_order_release);
+        }
     }
 #if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
     if (m_sampler) m_sampler->Record(placed, &placed_code);
@@ -746,23 +613,6 @@ size_t AotBackgroundTier::RegisterModule(uint64_t base_addr, uint64_t size, cons
     m_profiler.RegisterModule(base_addr, size, key, std::move(targets));
     // Per-function hashes cannot validate callers outside the compiled ranges.
     if (m_opts.cache_config.ir_options & IrOptVerifiedAbi) return 0;
-    const std::filesystem::path path = m_store.ModulePath(key);
-    std::ifstream ifs(path, std::ios::binary | std::ios::ate);
-    if (!ifs) {
-        return 0;
-    }
-    const std::streamsize sz = ifs.tellg();
-    if (sz <= 0) return 0;
-    std::vector<uint8_t> buf(static_cast<size_t>(sz));
-    ifs.seekg(0, std::ios::beg);
-    if (!ifs.read(reinterpret_cast<char*>(buf.data()), sz)) return 0;
-
-    std::vector<AotEntry> entries;
-    LoadModuleStats stats{};
-    if (!DeserializeModule(buf.data(), buf.size(), m_opts.cache_config, key, entries, &stats)) {
-        return 0;
-    }
-    std::vector<uint8_t>().swap(buf);
     std::vector<uint8_t> text;
     const auto valid_range = [&](const AotCodeRange& r) {
         if (!r.size || r.size > size || r.module_offset > size - r.size) return false;
@@ -773,20 +623,20 @@ size_t AotBackgroundTier::RegisterModule(uint64_t base_addr, uint64_t size, cons
                HashBytes64(text.data(), text.size()) == r.content_hash;
     };
     size_t published = 0;
-    for (AotEntry& e : entries) {
-        if (m_opts.read_code_block && e.guest_ranges.empty()) continue;
+    m_store.ReadModule(key, [&](AotEntry&& e) {
+        if (m_opts.read_code_block && e.guest_ranges.empty()) return;
         if (std::any_of(e.resume_sites.begin(), e.resume_sites.end(), [&](const AotResumeSite& site) {
                 return site.guest_pc_offset >= size || (site.guest_pc_offset & 3) ||
                        site.block_offset >= e.code.size() || site.prologue_offset >= e.code.size();
-            })) continue;
+            })) return;
         if (e.module_offset < size && std::all_of(e.guest_ranges.begin(), e.guest_ranges.end(), valid_range)) {
             const uint64_t guest_pc = base_addr + e.module_offset;
             auto shared = std::make_shared<const AotEntry>(std::move(e));
-            if (!PublishEntry(guest_pc, base_addr, shared)) continue;
+            if (!PublishEntry(guest_pc, base_addr, shared)) return;
             m_store.PutShared(key, std::move(shared));
             ++published;
         }
-    }
+    });
     m_loaded_from_disk.fetch_add(published, std::memory_order_relaxed);
     return published;
 }
@@ -890,16 +740,20 @@ void AotBackgroundTier::ClearLocked() {
 }
 
 bool AotBackgroundTier::InstallTrampoline(const uint8_t* code, size_t size) {
+    // Never enter code that depends on a fault handler we failed to install.
+    if (m_opts.cache_config.ir_options & IrOptFastmemTrap) {
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+        if (!m_veh_handle) return false;
+#elif (defined(__linux__) || defined(__APPLE__)) && defined(__x86_64__)
+        if (!m_posix_fault_installed) return false;
+#else
+        return false;
+#endif
+    }
     const uint8_t* placed = m_arena.Place(code, size);
     if (!placed) return false;
     m_trampoline = reinterpret_cast<HostTrampolineFn>(const_cast<uint8_t*>(placed));
     return true;
-}
-
-const void* AotBackgroundTier::LookupCallback(void*, uint64_t guest_pc) noexcept {
-    AotBackgroundTier* tier = g_active_tier;
-    if (!tier) return nullptr;
-    return tier->Lookup(guest_pc); // RunThread profiles the miss once on exit
 }
 
 uint64_t AotBackgroundTier::ExecuteRaw(void* guest_state, uint8_t* membase, const uint8_t* host_entry) {
@@ -915,13 +769,17 @@ uint64_t AotBackgroundTier::ExecuteRaw(void* guest_state, uint8_t* membase, cons
 }
 
 bool AotBackgroundTier::FindTrapSite(uintptr_t faulting_rip, uintptr_t& code_base, Fault::Site& site) const {
-    std::lock_guard lock(m_trap_mutex);
-    auto it = m_trap_map.upper_bound(faulting_rip);
-    if (it == m_trap_map.begin()) return false;
-    --it;
-    code_base = it->first;
+    const auto relative = faulting_rip - reinterpret_cast<uintptr_t>(m_arena.Base());
+    if (!m_arena.Base() || relative >= m_arena.CapacityBytes()) return false;
+    const auto* blob = m_trap_heads[relative / kTrapBucketBytes].load(std::memory_order_acquire);
+    while (blob) {
+        code_base = reinterpret_cast<uintptr_t>(blob->target.host) - blob->entry->entry_offset;
+        if (code_base <= faulting_rip) break;
+        blob = blob->previous_trapped;
+    }
+    if (!blob) return false;
     const auto offset = faulting_rip - code_base;
-    const auto& sites = it->second->entry->trap_sites;
+    const auto& sites = blob->entry->trap_sites;
     const auto ts = std::lower_bound(sites.begin(), sites.end(), offset,
                                      [](const AotTrapSite& t, uintptr_t off) { return t.host_offset < off; });
     if (ts == sites.end() || ts->host_offset != offset) return false;
@@ -977,6 +835,7 @@ void AotBackgroundTier::Shutdown() {
         m_stop = true;
         m_queue.clear();
     }
+    m_idle_cv.notify_all();
     m_queue_cv.notify_all();
     for (std::thread& t : m_workers) {
         if (t.joinable()) t.join();

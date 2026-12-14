@@ -111,7 +111,6 @@ struct AotCodeRange {
 enum class SlotKind : uint16_t {
     DirectCall = 0,
     TailCall = 1,
-    IndirectCache = 2,  // occupies 2 consecutive slots: (expected_guest_pc, host_ptr)
 };
 
 struct AotSlot {
@@ -121,7 +120,7 @@ struct AotSlot {
     uint64_t target_module_offset = 0;
 
     bool operator==(const AotSlot& o) const {
-        return slot_index == o.slot_index && kind == o.kind && target_module_offset == o.target_module_offset;
+        return slot_index == o.slot_index && kind == o.kind && reserved == o.reserved && target_module_offset == o.target_module_offset;
     }
 };
 

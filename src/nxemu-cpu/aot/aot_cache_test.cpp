@@ -40,7 +40,7 @@ AotEntry MakeSampleEntry(uint64_t mod_off, size_t code_len) {
     };
     e.slots = {
         {0, SlotKind::DirectCall, 0, mod_off + 0x400},
-        {1, SlotKind::IndirectCache, 0, 0},
+        {1, SlotKind::TailCall, 0, 0},
     };
     e.relocations = {
         {32, RelocKind::Rel32, 0, 0, -4},
@@ -149,6 +149,23 @@ void TestDiskLruAndInvalidation() {
         std::ifstream in(store.ModulePath(large), std::ios::binary);
         const std::vector<uint8_t> saved((std::istreambuf_iterator<char>(in)), {});
         assert(saved == expected);
+        in.close();
+        LoadModuleStats stats{};
+        AotCacheStore loaded(dir, cfg);
+        assert(loaded.LoadModule(large, &stats));
+        assert(stats.entries_loaded == 2 && stats.entries_corrupt == 0);
+        assert(loaded.Get(large, 0x1000)->code == a.code);
+        assert(loaded.Get(large, 0x4000)->code == b.code);
+        std::filesystem::resize_file(store.ModulePath(large), saved.size() - 1);
+        loaded.ClearAll();
+        assert(loaded.LoadModule(large, &stats));
+        assert(stats.entries_loaded == 1 && stats.entries_corrupt == 1);
+        assert(!loaded.Get(large, 0x1000) && loaded.Get(large, 0x4000));
+        auto stale = cfg;
+        ++stale.codegen_version;
+        AotCacheStore incompatible(dir, stale);
+        assert(!incompatible.LoadModule(large, &stats));
+        assert(stats.header_valid && !stats.config_matched && !stats.entries_loaded);
     }
     // 1. Save & reload across store instances
     {

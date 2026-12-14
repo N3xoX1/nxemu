@@ -28,7 +28,7 @@ target_include_directories(c20-dynarmic PUBLIC
     ${C20_EXTERNAL}/fmt/include
     ${C20_EXTERNAL}/robin-map/include
     ${C20_EXTERNAL}/xbyak)
-target_compile_definitions(c20-dynarmic PUBLIC DYNARMIC_ENABLE_CPU_FEATURE_DETECTION=1 MCL_IGNORE_ASSERTS=1 FMT_USE_USER_DEFINED_LITERALS=1 BOOST_ALL_NO_LIB)
+target_compile_definitions(c20-dynarmic PUBLIC $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:ARCHITECTURE_x86_64=1> DYNARMIC_ENABLE_CPU_FEATURE_DETECTION=1 MCL_IGNORE_ASSERTS=1 FMT_USE_USER_DEFINED_LITERALS=1 BOOST_ALL_NO_LIB)
 if (MSVC)
     target_compile_definitions(c20-dynarmic PUBLIC NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00 _HAS_DEPRECATED_RESULT_OF)
     target_compile_options(c20-dynarmic PUBLIC /bigobj /utf-8 /Zc:__cplusplus /permissive- /W1)
@@ -76,6 +76,7 @@ include(CTest)
 if (BUILD_TESTING)
     foreach(test IN ITEMS aot_cache_test aot_runtime_test aot_e2e_test)
         add_executable(${test} ${AOT_DIR}/${test}.cpp)
+        target_compile_definitions(${test} PRIVATE C20_STANDALONE=1)
         target_link_libraries(${test} PRIVATE c20-aot)
         target_compile_options(${test} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
         add_test(NAME ${test} COMMAND ${test})

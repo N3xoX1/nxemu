@@ -32,7 +32,7 @@ bool CanUseAot()
     using namespace NxCpu::Aot;
     constexpr uint32_t required = IsaSse42 | IsaAvx2 | IsaFma | IsaBmi1 | IsaBmi2 | IsaLzcnt;
     static const bool supported = (DetectHostIsaFlags() & required) == required;
-    return supported && IsAotTierEnabled();
+    return supported && IsFastmemEnabled() && IsAotTierEnabled();
 }
 }
 #endif
@@ -135,7 +135,7 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                     }
                 }
                 tier_opts.cache_config = NxCpu::Aot::MakeDefaultHostConfig(
-                    NxCpu::Aot::CodegenId::OwnSsaV1, 27, comp_opts.ToAbiId(), comp_opts.ToIrOptionFlags());
+                    NxCpu::Aot::CodegenId::OwnSsaV1, 28, comp_opts.ToAbiId(), comp_opts.ToIrOptionFlags());
                 tier_opts.cache_config.ir_options |= NxCpu::Aot::IrOptShareRegions;
                 IMemory & mem = process.GetMemory();
                 NxCpu::Aot::AotCompiler compiler(comp_opts);
@@ -151,7 +151,11 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                 };
                 auto compile = compiler.MakeCompileCallback(std::move(read_code), {}, 0, tier_opts.read_code_block);
                 m_aot_tier = std::make_shared<NxCpu::Aot::AotBackgroundTier>(std::move(tier_opts), std::move(compile));
-                (void)NxCpu::Aot::AotCompiler::InstallTrampoline(*m_aot_tier);
+                if (!NxCpu::Aot::AotCompiler::InstallTrampoline(*m_aot_tier))
+                {
+                    m_aot_tier.reset();
+                    return core;
+                }
                 for (const PendingAotModule & mod : m_pending_aot_modules)
                 {
                     NxCpu::Aot::AotModuleKey key;

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -31,6 +32,10 @@ struct AotStoreStats {
 class AotCacheStore {
 public:
     AotCacheStore(std::filesystem::path cache_dir, AotCacheConfig config, size_t max_ram_bytes = 256ull << 20);
+
+    // Streams valid entries in file order. The visitor runs without holding the store lock.
+    bool ReadModule(const AotModuleKey& key, const std::function<void(AotEntry&&)>& visit,
+                    LoadModuleStats* stats = nullptr) const;
 
     // Loads a module's persistent cache file from disk into the RAM LRU store.
     // Returns false if the file does not exist or fails header/config/key validation.

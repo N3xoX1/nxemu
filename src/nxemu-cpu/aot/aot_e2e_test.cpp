@@ -26,12 +26,16 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#elif defined(__linux__) && defined(__x86_64__)
+#include <sys/mman.h>
 #endif
 
+#ifdef C20_STANDALONE
 namespace Dynarmic::Common {
 void DumpDisassembledX64(const void*, size_t) {}
 std::vector<std::string> DisassembleX64(const void*, size_t) { return {}; }
 }  // namespace Dynarmic::Common
+#endif
 
 using namespace NxCpu::Aot;
 
@@ -44,6 +48,11 @@ using namespace NxCpu::Aot;
     } while (0)
 
 namespace {
+
+uint64_t NXEMU_AOT_CALLBACK TestClock(AotGuestState* state, uint32_t num) noexcept {
+    if (num != 0x1E) return 0;
+    return state->svc_ctx ? *reinterpret_cast<uint64_t*>(state->svc_ctx) : 0x1122334455667788ull;
+}
 
 AotModuleKey MakeKey(uint8_t tag) {
     AotModuleKey k;
@@ -1166,15 +1175,19 @@ void RunAllTests(const std::filesystem::path& dir) {
     std::printf("PASS TestLoopAndWriteTracking + TestCallSlotFallbackAndPatching + TestSecondBootAslrReload\n");
 
     // ---- Test 4: Cooperative Preemption + Test 5: Real Fastmem Hardware Fault Recovery + Test 6: ClearAll ----
-#ifdef _WIN32
+#if defined(_WIN32) || (defined(__linux__) && defined(__x86_64__))
     {
+#ifdef _WIN32
         uint8_t* va_mem = static_cast<uint8_t*>(VirtualAlloc(nullptr, kMemSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
         CHECK(va_mem != nullptr);
-        std::memset(va_mem, 0, kMemSize);
-
-        // Protect page 0x40000 as PAGE_NOACCESS so any fastmem load/store raises EXCEPTION_ACCESS_VIOLATION!
         DWORD old_prot = 0;
         CHECK(VirtualProtect(va_mem + 0x40000, 0x1000, PAGE_NOACCESS, &old_prot));
+#else
+        auto* va_mem = static_cast<uint8_t*>(mmap(nullptr, kMemSize, PROT_READ | PROT_WRITE,
+                                                  MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+        CHECK(va_mem != MAP_FAILED);
+        CHECK(mprotect(va_mem + 0x40000, 0x1000, PROT_NONE) == 0);
+#endif
 
         // 1) Long loop at base + 0x400: while (x0 != 0) { x0 -= 1; x1 += 1; } ret
         const uint32_t spin_fn[] = {
@@ -1255,7 +1268,7 @@ void RunAllTests(const std::filesystem::path& dir) {
         CHECK(st4.x[1] > 0);
         CHECK(st4.x[0] + st4.x[1] == 0xFFFFFFFFull);  // exact loop invariant preserved!
 
-        // Test 5: Real hardware PAGE_NOACCESS load & store recovered via VEH + fault table
+        // Test 5: Recover a read and a write on a protected page via the OS fault handler
         struct SoftMemCtx {
             uint64_t read_val = 0x123456789ABCDEF0ull;
             uint64_t written_addr = 0;
@@ -1277,8 +1290,8 @@ void RunAllTests(const std::filesystem::path& dir) {
             return 0;
         };
         AotGuestState st5{};
-        st5.x[0] = 0x40000;  // PAGE_NOACCESS!
-        st5.x[1] = 0x40008;  // PAGE_NOACCESS!
+        st5.x[0] = 0x40000;
+        st5.x[1] = 0x40008;
         st5.x[30] = 0xDEAD2000ull;
         st5.sp = 0x80000;
         st5.pc = fault_pc;
@@ -1299,7 +1312,11 @@ void RunAllTests(const std::filesystem::path& dir) {
         CHECK(prod_tier.Lookup(fault_pc) == nullptr);
 
         prod_tier.Shutdown();
-        VirtualFree(va_mem, 0, MEM_RELEASE);
+#ifdef _WIN32
+        CHECK(VirtualFree(va_mem, 0, MEM_RELEASE));
+#else
+        CHECK(munmap(va_mem, kMemSize) == 0);
+#endif
         std::printf("PASS TestPreemption + TestFastmemFaultRecovery + TestClearAll\n");
     }
 #endif
@@ -1367,7 +1384,7 @@ void RunAllTests(const std::filesystem::path& dir) {
         put32(0x10240, 0xf9000001u);  // str x1, [x0]
         put32(0x10244, 0xd65f03c0u);  // ret
 
-        // 5) Indirect BLR caller -> targets via flat dispatch table (preserve X30 in X19)
+        // 5) Indirect BLR caller -> targets via shared dispatch table (preserve X30 in X19)
         put32(0x10260, 0xaa1e03f3u);  // mov x19, x30
         put32(0x10264, 0xd63f0020u);  // blr x1
         put32(0x10268, 0x91000400u);  // add x0, x0, #1
@@ -1421,9 +1438,7 @@ void RunAllTests(const std::filesystem::path& dir) {
             st.x[30] = 0xDEAD2710ull;
             st.sp = 0x80000;
             st.core_index = 2;
-            st.fast_svc = reinterpret_cast<uint64_t>(+[](AotGuestState*, uint32_t n) noexcept -> uint64_t {
-                return n == 0x1Eu ? 0x1122334455667788ull : 0ull;
-            });
+            st.fast_svc = &TestClock;
             st.write_track_map = reinterpret_cast<uint64_t>(wt_map.data());
             CHECK(AotCompiler::Execute(s27_tier, st, mem, s27_tier.Lookup(0x10200)) == 0xDEAD2710ull);
             CHECK(st.exit == AotExitNone);
@@ -1482,7 +1497,7 @@ void RunAllTests(const std::filesystem::path& dir) {
             CHECK(wt_map[0x51] == 1);
         }
 
-        // Verify flat direct-mapped BLR dispatch + revocation
+        // Verify BLR dispatch + revocation
         {
             AotGuestState st{};
             st.x[0] = 5;
@@ -1493,7 +1508,7 @@ void RunAllTests(const std::filesystem::path& dir) {
             CHECK(AotCompiler::Execute(s27_tier, st, mem, s27_tier.Lookup(0x10260)) == 0xDEAD2760ull);
             CHECK(st.exit == AotExitNone);
             CHECK(st.x[0] == 16);  // switch(5) = 15, +1 = 16
-            // Revoke target and confirm flat entry is zeroed so BLR exits cleanly
+            // Revoke target and confirm entry is revoked so BLR exits cleanly
             s27_tier.InvalidateRange(0x10100, 4);
             st.x[0] = 5;
             st.x[1] = 0x10100;
@@ -1590,9 +1605,7 @@ void RunAllTests(const std::filesystem::path& dir) {
             st.x[30] = 0xDEAD2790ull;
             st.sp = 0x80000;
             st.svc_ctx = reinterpret_cast<uint64_t>(&fake_ticks);
-            st.fast_svc = reinterpret_cast<uint64_t>(+[](AotGuestState* s, uint32_t num) noexcept -> uint64_t {
-                return (num == 0x1Eu && s && s->svc_ctx) ? *reinterpret_cast<uint64_t*>(s->svc_ctx) : 0;
-            });
+            st.fast_svc = &TestClock;
             CHECK(AotCompiler::Execute(s27_tier, st, mem, s27_tier.Lookup(cntpct_pc)) == 0xDEAD2790ull);
             CHECK(st.exit == AotExitNone);
             CHECK(st.x[0] == fake_ticks);
@@ -1753,7 +1766,7 @@ void RunAllTests(const std::filesystem::path& dir) {
         }
 
         // HLE memset recognizer & native AVX2/AVX-512 emitter:
-        // Verify a multi-block AArch64 NEON memset(x0=dst, w1=byte, x2=len) is proven by IrInterp::BehavesAsMemset,
+        // Verify a multi-block AArch64 NEON memset(x0=dst, w1=byte, x2=len) matches IrInterp::BehavesAsMemset,
         // runs natively with exact write-track marks across lengths/alignments, and rejects non-byte fill routines.
         {
             const uint32_t neon_memset_fn[] = {
@@ -1806,6 +1819,23 @@ void RunAllTests(const std::filesystem::path& dir) {
                 co.hw_write_track = false;
                 Internal::CompiledBlob blob;
                 CHECK(Internal::CompileFunctionX64(std::move(fn_ir), co, blob).empty());
+                CHECK(!blob.hle_memcpy);
+            }
+
+            // This routine returns immediately for lengths >= 2048. Every old
+            // sample passed because the largest tested length was only 1025.
+            {
+                const uint64_t special_pc = 0x105C0;
+                const uint32_t prefix[] = {0xF120005Fu, 0x54000202u}; // cmp x2,#2048; b.hs extra_ret
+                const uint32_t ret = 0xD65F03C0u;
+                std::memcpy(mem + special_pc, prefix, sizeof(prefix));
+                std::memcpy(mem + special_pc + sizeof(prefix), neon_memset_fn, sizeof(neon_memset_fn));
+                std::memcpy(mem + special_pc + sizeof(prefix) + sizeof(neon_memset_fn), &ret, sizeof(ret));
+                Internal::SlotTable slots;
+                auto fn_ir = Internal::BuildFunction(special_pc, 0, read_va, slots, [](uint64_t) { return false; });
+                CHECK(fn_ir.error.empty());
+                Internal::CompiledBlob blob;
+                CHECK(Internal::CompileFunctionX64(std::move(fn_ir), AotCompilerOptions::Recomp(), blob).empty());
                 CHECK(!blob.hle_memcpy);
             }
 
@@ -1870,7 +1900,7 @@ void RunAllTests(const std::filesystem::path& dir) {
         }
 
         s27_tier.Shutdown();
-        std::printf("PASS TestSeries27Features (jtab, fast-svc, rbit, rev16, cross-page-wt, flat-blr, xmm-gpr-narrow-stores, cntpct, ucvtf-spill, stp-triple-store, mem64-xmm-alias, hle-memset)\n");
+        std::printf("PASS TestSeries27Features (jtab, fast-svc, rbit, rev16, cross-page-wt, blr, xmm-gpr-narrow-stores, cntpct, ucvtf-spill, stp-triple-store, mem64-xmm-alias, hle-memset)\n");
     }
 }
 

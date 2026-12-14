@@ -17,7 +17,6 @@
 #include <deque>
 #include <functional>
 #include <memory>
-#include <map>
 #include <mutex>
 #include <thread>
 #include <span>
@@ -66,23 +65,9 @@ private:
 class AotDispatchTable {
 public:
     AotDispatchTable() = default;
-    ~AotDispatchTable();
 
     AotDispatchTable(const AotDispatchTable&) = delete;
     AotDispatchTable& operator=(const AotDispatchTable&) = delete;
-
-    // Immutable flat direct-mapped dispatch view for O(1) inline BLR/BR lookup.
-    // Each 4-byte aligned guest PC in [lo, lo + span) maps to a 32-bit offset
-    // relative to arena_base (0 = uncompiled). Backing pages are demand-paged.
-    struct FlatView {
-        const uint32_t* disp = nullptr;
-        uint64_t lo = 0;
-        uint64_t span = 0;
-        uint64_t arena_base = 0;
-    };
-
-    void ConfigureFlatRange(uint64_t base, uint64_t size, const uint8_t* arena_base);
-    const FlatView* CurrentFlatView() const noexcept { return m_flat_view.load(std::memory_order_acquire); }
 
     // The trampoline and BLR sites read one pointer, then check the full PC.
     // Each target belongs to one table and outlives all its readers. Only
@@ -121,18 +106,7 @@ private:
 
     using Link = std::atomic<const Target*>;
     Link& Bucket(uint64_t pc) const { return m_fast[(pc >> 2) & (kFastCount - 1)]; }
-    struct FlatBuf {
-        uint32_t* ptr = nullptr;
-        size_t bytes = 0;
-        uint64_t lo = 0;
-        uint64_t span = 0;
-        const uint8_t* arena_base = nullptr;
-    };
-    void UpdateFlatLocked(uint64_t pc, const uint8_t* host);
     std::unique_ptr<Link[]> m_fast = std::make_unique<Link[]>(kFastCount);
-    std::vector<FlatBuf> m_flat_bufs;
-    std::deque<FlatView> m_flat_views;
-    std::atomic<const FlatView*> m_flat_view{nullptr};
     mutable std::mutex m_write_mutex;
     size_t m_count = 0;
 };
@@ -144,7 +118,7 @@ class AotSlotTable {
 public:
     static constexpr size_t kMaxSlots = 524288;
 
-    explicit AotSlotTable(uint64_t* slots = nullptr);
+    explicit AotSlotTable(uint64_t* slots) : m_slots(slots) {}
     ~AotSlotTable() = default;
 
     AotSlotTable(const AotSlotTable&) = delete;
@@ -153,20 +127,11 @@ public:
     // Returns the global slot index for a direct/tail call to `target_pc` (or ~0u if table is full).
     uint32_t GetOrAllocDirectSlot(uint64_t target_pc, ExecutableArena& arena, const AotDispatchTable& dispatch);
 
-    // Allocates 2 consecutive slots for an indirect-call inline cache (expected_pc, host_ptr).
-    uint32_t AllocIndirectSlotPair();
-
     // Atomically patches the direct-call slot for `guest_pc` (if allocated) to `host_ptr`.
     void BindTarget(uint64_t guest_pc, const uint8_t* host_ptr);
 
-    // Atomically reverts all direct-call slots in [guest_addr, guest_addr + size) to their fallback stubs,
-    // and clears indirect-call inline caches.
-    void UnbindRange(uint64_t guest_addr, uint64_t size);
     void UnbindTarget(uint64_t pc);
     void UnbindAll();
-
-    uint64_t* RawPtr() noexcept { return m_slots; }
-    size_t AllocatedSlots() const;
 
 private:
     struct DirectEntry {
@@ -175,11 +140,9 @@ private:
     };
 
     mutable std::mutex m_mutex;
-    std::unique_ptr<uint64_t[]> m_owned;
     uint64_t* m_slots;
     size_t m_next_slot = 0;
     std::unordered_map<uint64_t, DirectEntry> m_direct_by_pc;
-    std::vector<uint32_t> m_indirect_pairs;
 };
 
 // Pluggable compiler callback invoked on background worker threads.
@@ -240,7 +203,7 @@ public:
     const uint8_t* Lookup(uint64_t guest_pc) const noexcept { return m_dispatch.Lookup(guest_pc); }
 
     const void* FastTable() const noexcept { return m_dispatch.FastTable(); }
-    const AotDispatchTable::FlatView* FlatView() const noexcept { return m_dispatch.CurrentFlatView(); }
+
     bool PinX8() const noexcept { return (m_opts.cache_config.ir_options & IrOptPinX8) != 0; }
     bool RunUntilExit() const noexcept {
         constexpr auto required = IrOptRunUntilExit | IrOptPreemptCheck;
@@ -257,16 +220,10 @@ public:
     bool InstallTrampoline(const uint8_t* code, size_t size);
     bool HasTrampoline() const noexcept { return m_trampoline != nullptr; }
 
-    // Fixed-base call slot table pointer for AotGuestState::slots.
-    uint64_t* SlotTableBase() noexcept { return m_slot_table.RawPtr(); }
-
-    // Indirect-call lookup helper wired into AotGuestState::lookup (Win64 / ms_abi calling convention).
-    static const void* LookupCallback(void* guest_state, uint64_t guest_pc) noexcept;
-
     // Invokes a compiled AOT host entry via the installed trampoline. Returns next guest PC (or 0 on exit).
     uint64_t ExecuteRaw(void* guest_state, uint8_t* membase, const uint8_t* host_entry);
 
-    // Fault table lookup used by the OS fault handler (VEH). False if `faulting_rip` is no access site.
+    // The OS fault handler only recovers accesses at an exact recorded instruction offset.
     bool FindTrapSite(uintptr_t faulting_rip, uintptr_t& code_base, Fault::Site& site) const;
     bool ContainsCodeAddress(const void* p) const noexcept { return m_arena.Contains(p); }
 
@@ -307,6 +264,7 @@ private:
         uint64_t module_base = 0;
         std::shared_ptr<const AotEntry> entry;  // include slots, relocations and fault sites in the identity
         AotDispatchTable::Target target;
+        const PlacedCode* previous_trapped = nullptr;
     };
     struct ResumeCandidate {
         const PlacedCode* owner;
@@ -333,10 +291,13 @@ private:
     std::unordered_map<uint64_t, const PlacedCode*> m_live;
     std::unordered_map<uint64_t, std::deque<PlacedCode>> m_placed;
 
-    mutable std::mutex m_trap_mutex;
-    // One node per blob. Sites are sorted by host offset, and the deque keeps
-    // the owning PlacedCode stable for the arena lifetime.
-    std::map<uintptr_t, const PlacedCode*> m_trap_map;
+    // Place() is monotonic. A signal handler can walk back from the newest
+    // overlapping blob without taking a lock or observing a mutating container.
+    static constexpr size_t kTrapBucketBytes = 16384;
+    using TrapHead = std::atomic<const PlacedCode*>;
+    static_assert(TrapHead::is_always_lock_free);
+    std::unique_ptr<TrapHead[]> m_trap_heads;
+    const PlacedCode* m_last_trapped = nullptr;
     void* m_veh_handle = nullptr;
 #if (defined(__linux__) || defined(__APPLE__)) && defined(__x86_64__)
     bool m_posix_fault_installed = false;

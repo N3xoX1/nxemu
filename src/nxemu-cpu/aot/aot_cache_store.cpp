@@ -12,6 +12,7 @@
 #include <fstream>
 #include <limits>
 #include <system_error>
+#include <type_traits>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -58,6 +59,12 @@ public:
         std::memcpy(m_out.data() + pos, &v, sizeof(T));
     }
 
+    template <typename T>
+    void WriteTable(const std::vector<T>& table) {
+        static_assert(std::is_trivially_copyable_v<T>);
+        WriteBytes(table.data(), table.size() * sizeof(T));
+    }
+
     void WriteBytes(const void* ptr, size_t n) {
         if (n == 0) return;
         const size_t pos = m_out.size();
@@ -74,15 +81,20 @@ public:
     Reader(const uint8_t* data, size_t size) : m_data(data), m_size(size) {}
 
     size_t Remaining() const { return m_size - m_pos; }
-    size_t Pos() const { return m_pos; }
-    const uint8_t* Cur() const { return m_data + m_pos; }
-
     template <typename T>
     bool ReadPod(T& out) {
         if (Remaining() < sizeof(T)) return false;
         std::memcpy(&out, m_data + m_pos, sizeof(T));
         m_pos += sizeof(T);
         return true;
+    }
+
+    template <typename T>
+    bool ReadTable(std::vector<T>& table, size_t count) {
+        static_assert(std::is_trivially_copyable_v<T>);
+        if (count > Remaining() / sizeof(T)) return false;
+        table.resize(count);
+        return ReadBytes(table.data(), count * sizeof(T));
     }
 
     bool ReadBytes(void* dst, size_t n) {
@@ -94,16 +106,39 @@ public:
         return true;
     }
 
-    bool Skip(size_t n) {
-        if (Remaining() < n) return false;
+    const uint8_t* ReadPayload(size_t n) {
+        if (Remaining() < n) return nullptr;
+        const auto* ptr = m_data + m_pos;
         m_pos += n;
-        return true;
+        return ptr;
     }
 
 private:
     const uint8_t* m_data;
     size_t m_size;
     size_t m_pos = 0;
+};
+
+// One reusable payload buffer regardless of module size. Validate the header
+// before reading code, including for caches written by an older compiler.
+class FileReader {
+public:
+    explicit FileReader(const std::filesystem::path& path) : m_file(path, std::ios::binary) {}
+
+    template <typename T>
+    bool ReadPod(T& out) {
+        return static_cast<bool>(m_file.read(reinterpret_cast<char*>(&out), sizeof(T)));
+    }
+
+    const uint8_t* ReadPayload(size_t n) {
+        m_payload.resize(n);
+        if (!m_file.read(reinterpret_cast<char*>(m_payload.data()), n)) return nullptr;
+        return m_payload.data();
+    }
+
+private:
+    std::ifstream m_file;
+    std::vector<uint8_t> m_payload;
 };
 
 #pragma pack(push, 1)
@@ -152,15 +187,15 @@ bool WriteEntryPayload(const AotEntry& e, std::vector<uint8_t>& out) {
     w.WritePod(e.unwind.saved_xmm_mask);
     w.WritePod(static_cast<uint32_t>(e.unwind.platform_data.size()));
 
-    w.WriteBytes(e.code.data(), e.code.size());
-    for (const auto& r : e.guest_ranges) w.WritePod(r);
-    for (const auto& s : e.slots) w.WritePod(s);
-    for (const auto& r : e.relocations) w.WritePod(r);
-    for (const auto& t : e.trap_sites) w.WritePod(t);
-    for (const auto& c : e.resume_sites) w.WritePod(c);
-    for (const auto& x : e.exit_sites) w.WritePod(x);
-    w.WriteBytes(e.unwind.platform_data.data(), e.unwind.platform_data.size());
-    return true;
+    w.WriteTable(e.code);
+    w.WriteTable(e.guest_ranges);
+    w.WriteTable(e.slots);
+    w.WriteTable(e.relocations);
+    w.WriteTable(e.trap_sites);
+    w.WriteTable(e.resume_sites);
+    w.WriteTable(e.exit_sites);
+    w.WriteTable(e.unwind.platform_data);
+    return out.size() <= kMaxEntryPayloadBytes;
 }
 
 bool ReadEntryPayload(const uint8_t* data, size_t size, AotEntry& e) {
@@ -185,36 +220,11 @@ bool ReadEntryPayload(const uint8_t* data, size_t size, AotEntry& e) {
     if (expected_rem != r.Remaining()) {
         return false;
     }
-    e.code.resize(code_sz);
-    if (!r.ReadBytes(e.code.data(), code_sz)) return false;
-
-    e.guest_ranges.resize(nranges);
-    for (uint32_t i = 0; i < nranges; ++i) {
-        if (!r.ReadPod(e.guest_ranges[i])) return false;
-    }
-    e.slots.resize(nslots);
-    for (uint32_t i = 0; i < nslots; ++i) {
-        if (!r.ReadPod(e.slots[i])) return false;
-    }
-    e.relocations.resize(nrelocs);
-    for (uint32_t i = 0; i < nrelocs; ++i) {
-        if (!r.ReadPod(e.relocations[i])) return false;
-    }
-    e.trap_sites.resize(ntraps);
-    for (uint32_t i = 0; i < ntraps; ++i) {
-        if (!r.ReadPod(e.trap_sites[i])) return false;
-    }
-    e.resume_sites.resize(ncalls);
-    for (uint32_t i = 0; i < ncalls; ++i) {
-        if (!r.ReadPod(e.resume_sites[i])) return false;
-    }
-    e.exit_sites.resize(nexits);
-    for (uint32_t i = 0; i < nexits; ++i) {
-        if (!r.ReadPod(e.exit_sites[i])) return false;
-    }
-    e.unwind.platform_data.resize(nunwind);
-    if (!r.ReadBytes(e.unwind.platform_data.data(), nunwind)) return false;
-    return r.Remaining() == 0;
+    return r.ReadTable(e.code, code_sz) && r.ReadTable(e.guest_ranges, nranges) &&
+           r.ReadTable(e.slots, nslots) && r.ReadTable(e.relocations, nrelocs) &&
+           r.ReadTable(e.trap_sites, ntraps) && r.ReadTable(e.resume_sites, ncalls) &&
+           r.ReadTable(e.exit_sites, nexits) && r.ReadTable(e.unwind.platform_data, nunwind) &&
+           r.Remaining() == 0;
 }
 
 bool AtomicReplaceFile(const std::filesystem::path& tmp_path, const std::filesystem::path& dst_path) {
@@ -424,19 +434,14 @@ bool SerializeModule(const AotCacheConfig& cfg, const AotModuleKey& key, const s
                         out_bytes, [] { return true; });
 }
 
-bool DeserializeModule(const uint8_t* data, size_t size, const AotCacheConfig& expected_cfg,
-                       const AotModuleKey& expected_key, std::vector<AotEntry>& out_entries,
-                       LoadModuleStats* stats) {
-    out_entries.clear();
+template <typename Source, typename Visitor>
+static bool DecodeModule(Source& r, const AotCacheConfig& expected_cfg, const AotModuleKey& expected_key,
+                         Visitor&& visit, LoadModuleStats* stats) {
     LoadModuleStats local_stats{};
     const auto finish = [&](bool ok) {
         if (stats) *stats = local_stats;
         return ok;
     };
-    if (!data || size < sizeof(RawFileHeader)) {
-        return finish(false);
-    }
-    Reader r(data, size);
     RawFileHeader hdr{};
     if (!r.ReadPod(hdr)) {
         return finish(false);
@@ -465,10 +470,9 @@ bool DeserializeModule(const uint8_t* data, size_t size, const AotCacheConfig& e
     }
     local_stats.config_matched = true;
 
-    out_entries.reserve(std::min<size_t>(hdr.entry_count, 4096));
 #ifdef NXEMU_AOT_HAS_ZSTD
     std::vector<uint8_t> decompressed;
-    ZSTD_DCtx* dctx = nullptr;
+    std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> dctx(nullptr, &ZSTD_freeDCtx);
 #endif
     for (uint32_t idx = 0; idx < hdr.entry_count; ++idx) {
         uint32_t size_word = 0;
@@ -479,12 +483,12 @@ bool DeserializeModule(const uint8_t* data, size_t size, const AotCacheConfig& e
         }
         const bool is_zstd = (size_word & kEntryZstdFlag) != 0;
         const uint32_t payload_size = size_word & ~kEntryZstdFlag;
-        if (payload_size > r.Remaining()) {
+        if (!payload_size || payload_size > kMaxEntryPayloadBytes) {
             ++local_stats.entries_corrupt;
             break;
         }
-        const uint8_t* payload_ptr = r.Cur();
-        if (!r.Skip(payload_size)) {
+        const uint8_t* payload_ptr = r.ReadPayload(payload_size);
+        if (!payload_ptr) {
             ++local_stats.entries_corrupt;
             break;
         }
@@ -501,13 +505,13 @@ bool DeserializeModule(const uint8_t* data, size_t size, const AotCacheConfig& e
                 ++local_stats.entries_corrupt;
                 continue;
             }
-            if (!dctx) dctx = ZSTD_createDCtx();
+            if (!dctx) dctx.reset(ZSTD_createDCtx());
             if (!dctx) {
                 ++local_stats.entries_corrupt;
                 continue;
             }
             decompressed.resize(static_cast<size_t>(fsz));
-            const size_t dsz = ZSTD_decompressDCtx(dctx, decompressed.data(), decompressed.size(),
+            const size_t dsz = ZSTD_decompressDCtx(dctx.get(), decompressed.data(), decompressed.size(),
                                                    payload_ptr, payload_size);
             if (ZSTD_isError(dsz) || dsz != decompressed.size()) {
                 ++local_stats.entries_corrupt;
@@ -525,13 +529,19 @@ bool DeserializeModule(const uint8_t* data, size_t size, const AotCacheConfig& e
             ++local_stats.entries_corrupt;
             continue;
         }
-        out_entries.push_back(std::move(entry));
+        visit(std::move(entry));
         ++local_stats.entries_loaded;
     }
-#ifdef NXEMU_AOT_HAS_ZSTD
-    if (dctx) ZSTD_freeDCtx(dctx);
-#endif
     return finish(true);
+}
+
+bool DeserializeModule(const uint8_t* data, size_t size, const AotCacheConfig& expected_cfg,
+                       const AotModuleKey& expected_key, std::vector<AotEntry>& out_entries,
+                       LoadModuleStats* stats) {
+    out_entries.clear();
+    Reader reader(data, data ? size : 0);
+    return DecodeModule(reader, expected_cfg, expected_key,
+                        [&](AotEntry&& entry) { out_entries.push_back(std::move(entry)); }, stats);
 }
 
 // ---- AotCacheStore ---------------------------------------------------------------------------
@@ -555,43 +565,14 @@ std::filesystem::path AotCacheStore::ModulePath(const AotModuleKey& key) const {
     return m_cache_dir / (std::string(hex) + suffix);
 }
 
+bool AotCacheStore::ReadModule(const AotModuleKey& key, const std::function<void(AotEntry&&)>& visit,
+                               LoadModuleStats* stats) const {
+    FileReader reader(ModulePath(key));
+    return DecodeModule(reader, m_config, key, visit, stats);
+}
+
 bool AotCacheStore::LoadModule(const AotModuleKey& key, LoadModuleStats* stats) {
-    const std::filesystem::path path = ModulePath(key);
-    std::ifstream ifs(path, std::ios::binary | std::ios::ate);
-    if (!ifs) {
-        if (stats) *stats = LoadModuleStats{};
-        return false;
-    }
-    const std::streamsize sz = ifs.tellg();
-    if (sz <= 0) {
-        if (stats) *stats = LoadModuleStats{};
-        return false;
-    }
-    std::vector<uint8_t> buf(static_cast<size_t>(sz));
-    ifs.seekg(0, std::ios::beg);
-    if (!ifs.read(reinterpret_cast<char*>(buf.data()), sz)) {
-        if (stats) *stats = LoadModuleStats{};
-        return false;
-    }
-    std::vector<AotEntry> entries;
-    if (!DeserializeModule(buf.data(), buf.size(), m_config, key, entries, stats)) {
-        return false;
-    }
-    std::lock_guard lock(m_mutex);
-    for (AotEntry& e : entries) {
-        const EntryKey ek{key, e.module_offset};
-        const size_t bytes = e.ApproxBytes();
-        if (const auto it = m_index.find(ek); it != m_index.end()) {
-            m_resident_bytes -= it->second->bytes;
-            m_lru.erase(it->second);
-            m_index.erase(it);
-        }
-        m_lru.push_front(LruNode{ek, std::make_shared<AotEntry>(std::move(e)), bytes});
-        m_index.emplace(ek, m_lru.begin());
-        m_resident_bytes += bytes;
-    }
-    EvictIfNeededLocked();
-    return true;
+    return ReadModule(key, [&](AotEntry&& entry) { Put(key, std::move(entry)); }, stats);
 }
 
 bool AotCacheStore::SaveModule(const AotModuleKey& key) const {
@@ -617,7 +598,8 @@ bool AotCacheStore::SaveModule(const AotModuleKey& key) const {
 #else
     const unsigned long pid = static_cast<unsigned long>(getpid());
 #endif
-    const std::filesystem::path tmp = dst.string() + ".tmp." + std::to_string(pid);
+    auto tmp = dst;
+    tmp += ".tmp." + std::to_string(pid);
     {
         std::ofstream ofs(tmp, std::ios::binary | std::ios::trunc);
         if (!ofs) return false;

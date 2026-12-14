@@ -83,11 +83,10 @@ struct RegSet {
 constexpr u16 kU1 = 1 << 5, kU8 = 1 << 6, kU16 = 1 << 7, kU32 = 1 << 8, kU64 = 1 << 9, kU128 = 1 << 10, kNZCV = 1 << 12;
 
 // GuestState offsets (spike.h)
-constexpr int kStX = 0, kStSP = 248, kStPC = 256, kStNZCV = 264, kStExit = 268, kStLookup = 280,
+constexpr int kStX = 0, kStSP = 248, kStPC = 256, kStNZCV = 264, kStExit = 268,
               kStWtMap = 288, kStMark = 296, kStExclAddr = 304, kStExclValue = 312, kStTpidrro = 320, kStTpidr = 328, kStNan = 336, kStV = 352,
               kStHalt = 872, kStMemFallback = 880, kStMemCtx = 888,
-              kStFlatDisp = 912, kStFlatLo = 920, kStFlatSpan = 928, kStArenaBase = 936,
-              kStFastSvc = 944, kStSvcCtx = 952, kStCoreIndex = 960;
+              kStFastSvc = offsetof(AotGuestState, fast_svc), kStCoreIndex = offsetof(AotGuestState, core_index);
 
 // Frame offsets inside cold helper stubs (after `sub rsp, cold_sub`, rsp % 16 == 0)
 constexpr int kArg5 = 32;       // 5th helper argument
@@ -1521,10 +1520,6 @@ private:
     };
     Fusion ScanFusion(const BlockRec& b) const;
 };
-
-
-void EmitFlatProbe(CodeGenerator& c, Reg64 pc, Reg64 out_host, Reg64 tmp, Label& miss);
-void EmitTargetProbe(CodeGenerator& c, Reg64 pc, Reg64 descriptor, Reg64 index, Label& miss);
 
 }  // namespace NxCpu::Aot::Internal::X64
 #endif

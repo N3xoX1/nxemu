@@ -324,14 +324,7 @@ struct Runtime {
         dispatch.Publish(t);
     }
 };
-Runtime* g_runtime = nullptr;
-
-void* Lookup(GuestState*, u64 pc) {
-    const auto it = g_runtime->entries.find(pc);
-    return it != g_runtime->entries.end() ? const_cast<u8*>(it->second) : nullptr;
-}
-
-void MarkPage(GuestState* st, u64 page) {
+void NXEMU_AOT_CALLBACK MarkPage(GuestState* st, u64 page) {
     u8* map = reinterpret_cast<u8*>(st->write_track_map);
     map[page] = 1;
     map[kWriteTrackL2 + (page >> 9)] = 1;
@@ -387,7 +380,7 @@ u32 SpikeMemFallback(GuestState*, u64 vaddr, u64 info, u64* buf) {
 
 thread_local u32 g_active_fpcr = 0;
 
-u64 NanFixup(u64 a, u64 b, u64 c, u64 r, u64 info) {
+u64 NXEMU_AOT_CALLBACK NanFixup(u64 a, u64 b, u64 c, u64 r, u64 info) {
     if (NxCpu::Aot::FpHelper::OpOf(info) != 0) {
         NxCpu::Aot::FpHelper::Run(reinterpret_cast<u8*>(a), info, g_active_fpcr);
         return 0;
@@ -436,9 +429,8 @@ void InitState(GuestState& st, const TestCase& t, u64 iterations, GuestMemory& m
     st.write_track_map = reinterpret_cast<u64>(mem.write_track.data());
     st.wt_l2_offset = kWriteTrackL2;
     st.wt_l1_offset = kWriteTrackL1;
-    st.mark_page = reinterpret_cast<u64>(&MarkPage);
-    st.lookup = reinterpret_cast<u64>(&Lookup);
-    st.nan_fixup = reinterpret_cast<u64>(&NanFixup);
+    st.mark_page = &MarkPage;
+    st.nan_fixup = &NanFixup;
     st.mem_fallback = reinterpret_cast<u64>(&SpikeMemFallback);
 }
 
@@ -1063,9 +1055,8 @@ int RunFuzz(GuestMemory& mem, CodeArena& arena, Backend& be, u64 count, u64 seed
         st.write_track_map = reinterpret_cast<u64>(mem.write_track.data());
         st.wt_l2_offset = kWriteTrackL2;
         st.wt_l1_offset = kWriteTrackL1;
-        st.mark_page = reinterpret_cast<u64>(&MarkPage);
-        st.lookup = reinterpret_cast<u64>(&Lookup);
-        st.nan_fixup = reinterpret_cast<u64>(&NanFixup);
+        st.mark_page = &MarkPage;
+        st.nan_fixup = &NanFixup;
         st.mem_fallback = reinterpret_cast<u64>(&SpikeMemFallback);
         if (const char* fz_env = std::getenv("C20_FUZZ_FPCR"); fz_env && *fz_env) {
             st.fpcr = static_cast<u32>(std::strtoul(fz_env, nullptr, 0));
@@ -1167,11 +1158,9 @@ int RunFuzz(GuestMemory& mem, CodeArena& arena, Backend& be, u64 count, u64 seed
             }
         }
         arena.SyncSlots(rt.slots);
-        g_runtime = &rt;
         fill_memory();
         std::fill(mem.write_track.begin(), mem.write_track.end(), u8{0});
         GuestState st = init;
-        st.slots = reinterpret_cast<u64>(arena.SlotBase());
         st.fast_table = rt.dispatch.FastTable();
         g_fuzz_seq = &seq;
         if (trace) std::fprintf(stderr, "  backend\n");
@@ -1196,11 +1185,10 @@ int RunFuzz(GuestMemory& mem, CodeArena& arena, Backend& be, u64 count, u64 seed
         }
 #else
         reinterpret_cast<CompiledFn>(rt.entries.at(kDriver))(&st, mem.base);
-        const bool ran_ok = true;
 #endif
         g_fuzz_seq = nullptr;
+#ifdef _WIN32
         if (!ran_ok) {
-            g_runtime = nullptr;
             char fbuf[160];
             std::snprintf(fbuf, sizeof(fbuf), "backend fault (rip=%p off=%lld va=%llx)",
                           reinterpret_cast<void*>(FaultGuard::fault_rip),
@@ -1208,7 +1196,7 @@ int RunFuzz(GuestMemory& mem, CodeArena& arena, Backend& be, u64 count, u64 seed
                           static_cast<unsigned long long>(FaultGuard::fault_addr - FaultGuard::fault_r14));
             return fbuf;
         }
-        g_runtime = nullptr;
+#endif
         std::string diff;
         if (st.exit != ExitSvc) {
             diff = "exit " + std::to_string(st.exit);
@@ -1637,7 +1625,6 @@ int RunNvnProto(GuestMemory& mem, CodeArena& arena, const CodeReader& read, cons
             restore();
             GuestState st{};
             InitState(st, t, t.iterations, mem);
-            st.slots = reinterpret_cast<u64>(arena.SlotBase());
             st.fast_table = rt.dispatch.FastTable();
             const double t0 = Now();
             reinterpret_cast<void (*)(GuestState*, u8*)>(cc_drv.code)(&st, mem.base);
@@ -2145,13 +2132,11 @@ int main(int argc, char** argv) {
                 }
             }
             arena.SyncSlots(rt.slots);
-            g_runtime = &rt;
             const auto driver = reinterpret_cast<CompiledFn>(rt.entries.at(kDriver));
             // Check
             restore();
             GuestState st{};
             InitState(st, t, check_iters, mem);
-            st.slots = reinterpret_cast<u64>(arena.SlotBase());
             st.fast_table = rt.dispatch.FastTable();
             bool check_marks = !be->HwWriteTrack();
             if (check_marks) {
@@ -2193,7 +2178,6 @@ int main(int argc, char** argv) {
                 for (int rep = 0; rep < reps; ++rep) {
                     restore();
                     InitState(st, t, t.iterations, mem);
-                    st.slots = reinterpret_cast<u64>(arena.SlotBase());
                     st.fast_table = rt.dispatch.FastTable();
                     const double t0 = Now();
                     driver(&st, mem.base);
@@ -2205,7 +2189,6 @@ int main(int argc, char** argv) {
                         r.ns_per_call, r.ns_per_call > 0 ? dr.ns_per_call / r.ns_per_call : 0.0, r.compile_ms, r.code_bytes, r.trap_sites,
                         r.call_sites, r.relocations, r.check.c_str());
             results.push_back(r);
-            g_runtime = nullptr;
         }
         restore();
     }

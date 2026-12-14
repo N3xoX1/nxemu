@@ -25,12 +25,17 @@ AotModuleKey MakeKey(uint8_t tag) {
     return k;
 }
 
-// Tiny real x86-64 function (Win64 ABI: int fn(int x) -> x + imm8):
-//   89 C8        mov eax, ecx
+// Tiny host-ABI function returning x + imm8.
+//   89 C8 / F8   mov eax, ecx (Win64) or edi (SysV)
 //   83 C0 <imm>  add eax, imm8
 //   C3           ret
 std::vector<uint8_t> EmitAddImmX64(uint8_t imm) {
-    return {0x89, 0xC8, 0x83, 0xC0, imm, 0xC3};
+#ifdef _WIN32
+    constexpr uint8_t src = 0xC8;
+#else
+    constexpr uint8_t src = 0xF8;
+#endif
+    return {0x89, src, 0x83, 0xC0, imm, 0xC3};
 }
 
 void TestPromotionExecuteAndSecondBoot() {
@@ -87,12 +92,10 @@ void TestPromotionExecuteAndSecondBoot() {
         assert(compile_calls.load() == 1);
 
 #if defined(_M_X64) || defined(__x86_64__)
-#ifdef _WIN32
         using Fn = int (*)(int);
         const auto fn = reinterpret_cast<Fn>(const_cast<uint8_t*>(code));
         assert(fn(100) == 105);
         assert(fn(-5) == 0);
-#endif
 #endif
         assert(tier.FlushToDisk() == 1);
     }
@@ -115,11 +118,9 @@ void TestPromotionExecuteAndSecondBoot() {
         const uint8_t* code = tier.Lookup(fn_hot_aslr);
         assert(code != nullptr);
 #if defined(_M_X64) || defined(__x86_64__)
-#ifdef _WIN32
         using Fn = int (*)(int);
         const auto fn = reinterpret_cast<Fn>(const_cast<uint8_t*>(code));
         assert(fn(37) == 42);
-#endif
 #endif
         // Invalidate guest range -> revoked immediately from dispatch table
         assert(tier.InvalidateRange(fn_hot_aslr, 16) == 1);
@@ -128,6 +129,37 @@ void TestPromotionExecuteAndSecondBoot() {
 
     std::filesystem::remove_all(dir, ec);
     std::printf("[PASS] TestPromotionExecuteAndSecondBoot\n");
+}
+
+void TestTrapLookupAfterInvalidation() {
+    BackgroundTierOptions opts;
+    opts.cache_config.ir_options |= IrOptVerifiedAbi; // memory only
+    opts.hot_threshold = opts.worker_threads = 1;
+    AotBackgroundTier tier(opts, [](const HotFunctionJob& job, AotEntry& entry) {
+        entry.entry_offset = 16;
+        entry.code.resize(job.module_offset == 0 ? 32784 : 64);
+        entry.trap_sites.push_back({4, 8, Fault::LoadGpr, 4});
+        if (!job.module_offset) entry.trap_sites.push_back({32768, 32772, Fault::StoreGpr, 4});
+        return true;
+    });
+    constexpr uint64_t base = 0x80000000;
+    tier.RegisterModule(base, 0x1000, MakeKey(0x49));
+    tier.LookupOrProfile(base);
+    tier.LookupOrProfile(base + 4);
+    tier.WaitIdle();
+    assert(tier.Lookup(base) && tier.Lookup(base + 4));
+    const auto first = reinterpret_cast<uintptr_t>(tier.Lookup(base)) - 16;
+    const auto second = reinterpret_cast<uintptr_t>(tier.Lookup(base + 4)) - 16;
+    uintptr_t owner{};
+    Fault::Site site{};
+    assert(tier.FindTrapSite(first + 4, owner, site) && owner == first);
+    assert(tier.FindTrapSite(second + 4, owner, site) && owner == second);
+    assert(!tier.FindTrapSite(second + 5, owner, site));
+    assert(!tier.FindTrapSite(first - 1, owner, site));
+    tier.ClearAll();
+    // Revocation cannot discard trap metadata for code another core still runs.
+    assert(tier.FindTrapSite(first + 32768, owner, site));
+    assert(owner == first && site.kind == Fault::StoreGpr && site.resume_offset == 32772);
 }
 
 void TestCallerPatch() {
@@ -294,6 +326,7 @@ int main() {
         assert(table.RevokeRange(c.pc, d.pc - c.pc + 1) == 2);
         assert(!slots[0].load() && table.Lookup(b.pc) == bytes + 1);
     }
+    TestTrapLookupAfterInvalidation();
     TestCallerPatch();
     TestInvalidationDuringCompile();
     TestConcurrentDispatchAndPromotion();

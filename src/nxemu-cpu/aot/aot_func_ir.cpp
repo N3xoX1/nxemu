@@ -371,10 +371,6 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
             if (push_rsb) {
                 rec.kind = static_cast<u32>(BlockKind::CallIndirect);
                 rec.succ[0] = rec.end_pc;
-                // Inline cache: two consecutive slots per call site, last guest target then its
-                // host code. Keys with bit 63 set never name a guest pc.
-                rec.call_slot = slots.Get(rec.end_pc | (u64{1} << 63));
-                slots.Get(rec.end_pc | (u64{3} << 62));
                 if (linked && !blocks.count(rec.end_pc) && linked->Lookup(rec.end_pc))
                     continuations.insert(rec.end_pc);
                 work.push_back(rec.end_pc);

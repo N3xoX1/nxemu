@@ -35,6 +35,14 @@ enum AotExitReason : uint32_t {
     AotExitFpcr = 7,
 };
 
+// Emitted calls use the Win64 register convention and shadow space on
+// every x86-64 host. The entry trampoline itself uses the host C++ ABI.
+#if defined(__x86_64__) && !defined(_WIN32)
+#define NXEMU_AOT_CALLBACK __attribute__((ms_abi))
+#else
+#define NXEMU_AOT_CALLBACK
+#endif
+
 // Guest state ABI shared with compiled x86-64 functions (r15 = AotGuestState*, r14 = fastmem base).
 struct alignas(16) AotGuestState {
     uint64_t x[31]{};           // 0
@@ -42,15 +50,15 @@ struct alignas(16) AotGuestState {
     uint64_t pc = 0;            // 256
     uint32_t nzcv = 0;          // 264 (ARM layout: N=31, Z=30, C=29, V=28)
     uint32_t exit = 0;          // 268 (AotExitReason)
-    uint64_t slots = 0;         // 272 (uint64_t* host entry per call slot)
-    uint64_t lookup = 0;        // 280 (void* (*)(AotGuestState*, uint64_t pc))
+    const void* fast_table = nullptr; // 272 (indirect dispatch buckets)
+    uint64_t (NXEMU_AOT_CALLBACK *fast_svc)(AotGuestState*, uint32_t) noexcept = nullptr; // 280
     uint64_t write_track_map = 0;  // 288
-    uint64_t mark_page = 0;     // 296
+    void (NXEMU_AOT_CALLBACK *mark_page)(AotGuestState*, uint64_t) = nullptr; // 296
     uint64_t excl_addr = ~uint64_t{0};  // 304
     uint64_t excl_value = 0;    // 312
     uint64_t tpidrro = 0;       // 320
     uint64_t tpidr = 0;         // 328
-    uint64_t nan_fixup = 0;     // 336
+    uint64_t (NXEMU_AOT_CALLBACK *nan_fixup)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) = nullptr; // 336
     uint32_t wt_l2_offset = 0;  // 344
     uint32_t wt_l1_offset = 0;  // 348
     alignas(16) uint64_t v[32][2]{};  // 352
@@ -60,31 +68,19 @@ struct alignas(16) AotGuestState {
     uint32_t svc_number = 0;
     uint64_t mem_fallback = 0;  // 880 (Fault::MemFallbackFn, called by the fault handler)
     uint64_t mem_ctx = 0;       // 888 (IMemory* or host context for mem_fallback)
-    const void* fast_table = nullptr;
     uint32_t chain_left = 0;
     uint32_t pad_chain = 0;
-    const uint32_t* flat_disp = nullptr;  // 912 (4-byte arena-relative offset per guest instruction)
-    uint64_t flat_lo = 0;                 // 920
-    uint64_t flat_span = 0;               // 928
-    uint64_t arena_base = 0;              // 936
-    uint64_t fast_svc = 0;                // 944 (uint64_t (*)(AotGuestState*, uint32_t svc_num))
-    uint64_t svc_ctx = 0;                 // 952
-    uint32_t core_index = 0;              // 960
-    uint32_t pad_tail = 0;                // 964
+    uint64_t svc_ctx = 0;
+    uint32_t core_index = 0;
+    uint32_t pad_tail = 0;
 };
 static_assert(offsetof(AotGuestState, svc_number) == 876);
 static_assert(offsetof(AotGuestState, fpsr) == 868);
-static_assert(offsetof(AotGuestState, fast_table) == 896);
-static_assert(offsetof(AotGuestState, chain_left) == 904);
-static_assert(offsetof(AotGuestState, flat_disp) == 912);
-static_assert(offsetof(AotGuestState, flat_lo) == 920);
-static_assert(offsetof(AotGuestState, flat_span) == 928);
-static_assert(offsetof(AotGuestState, arena_base) == 936);
-static_assert(offsetof(AotGuestState, fast_svc) == 944);
-static_assert(offsetof(AotGuestState, svc_ctx) == 952);
-static_assert(offsetof(AotGuestState, core_index) == 960);
+static_assert(offsetof(AotGuestState, fast_table) == 272);
+static_assert(offsetof(AotGuestState, chain_left) == 896);
+static_assert(offsetof(AotGuestState, fast_svc) == 280);
+static_assert(offsetof(AotGuestState, mark_page) == 296);
 static_assert(offsetof(AotGuestState, sp) == 248);
-static_assert(offsetof(AotGuestState, slots) == 272);
 static_assert(offsetof(AotGuestState, excl_addr) == 304);
 static_assert(offsetof(AotGuestState, excl_value) == 312);
 static_assert(offsetof(AotGuestState, nan_fixup) == 336);
@@ -178,10 +174,10 @@ public:
                                         CodeBlockReader read_block = {}) const;
 
     // ARM NaN payload fixup helper called from cold paths in strict mode.
-    static uint64_t NanFixup(uint64_t a, uint64_t b, uint64_t c, uint64_t r, uint64_t info);
+    static uint64_t NXEMU_AOT_CALLBACK NanFixup(uint64_t a, uint64_t b, uint64_t c, uint64_t r, uint64_t info);
 
     // GPU write-tracking helper called from cold paths when a page's dirty byte is 0.
-    static void MarkWriteTrackPage(AotGuestState* st, uint64_t page);
+    static void NXEMU_AOT_CALLBACK MarkWriteTrackPage(AotGuestState* st, uint64_t page);
 
     // Memory callback of the fault handler (Fault::MemFallbackFn). Returns 0 on success.
     static uint32_t MemFallback(AotGuestState* st, uint64_t vaddr, uint64_t info, uint64_t* buf);
@@ -189,7 +185,7 @@ public:
     // Installs the x86-64 host -> AOT execution trampoline into `tier`.
     static bool InstallTrampoline(AotBackgroundTier& tier);
 
-    // Executes a compiled AOT host entry with full runtime wiring (slots, lookup, write-track, NaN fixup).
+    // Executes a compiled AOT host entry with full runtime wiring (dispatch, write-track, NaN fixup).
     // A tier compiled with IrOptRunUntilExit uses the halt flag instead of max_chain.
     static uint64_t Execute(AotBackgroundTier& tier, AotGuestState& st, uint8_t* membase, const uint8_t* host_entry,
                             uint32_t max_chain = 1);

@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2026 NXEmu Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// A small interpreter for the integer subset of the stitched-function IR. The backends use it to
-// prove, by testing, that a function they want to replace with native code (HLE memcpy) behaves as
-// expected. Header-only and templated on the IR types, so the C2.0 spike and nxemu-cpu share it.
+// Both the harness and nxemu-cpu use this bounded interpreter to screen native
+// memcpy/memset candidates. The samples are a heuristic, not a proof of equivalence.
 #pragma once
 
 #include <cstdint>
@@ -34,6 +33,18 @@ struct State {
     u64 v[32][2]{};
     std::vector<Window> mem;
     u64 return_target = 0;
+    // Accumulate both outcomes of each conditional across all samples. Keep
+    // scratch capacity between runs, including the hundreds of short tails.
+    std::vector<u8> coverage;
+    std::vector<u64> val, hi;
+    std::vector<u32> flags;
+
+    bool CoveredAllEdges() const {
+        for (u8 mask : coverage) {
+            if (mask != 3) return false;
+        }
+        return !coverage.empty();
+    }
 };
 
 namespace Detail {
@@ -86,8 +97,14 @@ inline u32 LogicFlags(u64 r, bool is64) {
 template <typename FunctionIR, typename BlockKindT>
 bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
     using namespace Detail;
-    std::vector<u64> val(fn.insts.size(), 0), hi(fn.insts.size(), 0);
-    std::vector<u32> flags(fn.insts.size(), 0);
+    auto& val = st.val;
+    auto& hi = st.hi;
+    auto& flags = st.flags;
+    val.assign(fn.insts.size(), 0);
+    hi.assign(fn.insts.size(), 0);
+    flags.assign(fn.insts.size(), 0);
+    st.coverage.resize(fn.blocks.size(), 0);
+    const u64 dst = st.x[0], src = st.x[1], len = st.x[2];
     const auto arg = [&](const auto& i, int k) -> u64 { return i.args[k].kind == 1 ? val[i.args[k].ref] : i.args[k].imm; };
     const auto find_block = [&](u64 pc) -> int {
         for (size_t b = 0; b < fn.blocks.size(); ++b) {
@@ -96,6 +113,9 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
         return -1;
     };
     const auto win = [&](u64 a, u64 n, bool write) -> u8* {
+        // Reject even transient out-of-bounds stores and overreads, which
+        // comparing only the final image (including guards) cannot detect.
+        if (n > len || a - (write ? dst : src) > len - n) return nullptr;
         for (Window& w : st.mem) {
             if (w.Contains(a, n)) {
                 return (write && !w.writable) ? nullptr : w.bytes.data() + (a - w.base);
@@ -106,6 +126,8 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
     int bi = fn.blocks.empty() ? -1 : 0;
     u64 steps = 0;
     while (bi >= 0) {
+        if (++steps > max_steps) return false; // also bound cycles of empty blocks
+        auto& seen = st.coverage[static_cast<size_t>(bi)];
         const auto& b = fn.blocks[static_cast<size_t>(bi)];
         for (u32 k = b.first_inst; k < b.first_inst + b.num_insts; ++k) {
             if (++steps > max_steps) return false;
@@ -135,9 +157,8 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
                 break;
             }
             case Op::VectorBroadcast8: {
-                const u64 b = u8(arg(i, 0)) * 0x0101010101010101ull;
-                r = b;
-                hi[k] = b;
+                r = u8(arg(i, 0)) * 0x0101010101010101ull;
+                hi[k] = r;
                 break;
             }
             case Op::VectorBroadcast64: {
@@ -234,22 +255,29 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
         }
         switch (static_cast<BlockKindT>(b.kind)) {
         case BlockKindT::Jump:
+            seen = 3;
             bi = find_block(b.succ[0]);
             if (bi < 0) return false;
             break;
-        case BlockKindT::Cond:
-            bi = find_block(b.succ[CondHolds(b.cond, st.nzcv) ? 0 : 1]);
+        case BlockKindT::Cond: {
+            const unsigned edge = CondHolds(b.cond, st.nzcv) ? 0 : 1;
+            seen |= static_cast<u8>(1u << edge);
+            bi = find_block(b.succ[edge]);
             if (bi < 0) return false;
             break;
+        }
         case BlockKindT::CheckBit: {
             if (b.term_value == ~0u) return false;
             const auto& t = fn.insts[b.term_value];
             const u64 bit = t.args[0].kind == 1 ? val[t.args[0].ref] : t.args[0].imm;
-            bi = find_block(b.succ[(bit & 1) ? 0 : 1]);
+            const unsigned edge = (bit & 1) ? 0 : 1;
+            seen |= static_cast<u8>(1u << edge);
+            bi = find_block(b.succ[edge]);
             if (bi < 0) return false;
             break;
         }
         case BlockKindT::Return: {
+            seen = 3;
             if (b.term_value == ~0u) return false;
             const auto& t = fn.insts[b.term_value];
             st.return_target = t.args[0].kind == 1 ? val[t.args[0].ref] : t.args[0].imm;
@@ -262,6 +290,18 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
     return false;
 }
 
+// Vary every byte the interpreter can access, without refilling the maximum
+// test window for each short length. Run() also checks every access directly.
+inline void FillSample(u64& seed, u8* data, size_t size) {
+    for (size_t i = 0; i < size; i += 8) {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        const size_t n = size - i;
+        std::memcpy(data + i, &seed, n < 8 ? n : 8);
+    }
+}
+
 // True when `fn` behaves as memcpy(dst = X0, src = X1, len = X2) returning to X30 with X0 = dst, on
 // a set of lengths and alignments, writes nothing outside [dst, dst + len), and keeps SP and
 // X19..X30. Registers the AAPCS lets a callee clobber are not checked.
@@ -272,48 +312,49 @@ bool BehavesAsMemcpy(const FunctionIR& fn) {
     static const u64 src_offs[] = {0, 3, 13};
     static const u64 dst_offs[] = {0, 7};
     constexpr u64 kSrc = 0x10000000, kDst = 0x20000000, kGuard = 64, kMax = 4099 + 64;
-    // Generate independent test bytes a word at a time. Reuse the two windows
-    // and compare against a complete reference image, including both guards.
-    u64 seed = 12345;
-    const auto fill = [&](std::vector<u8>& data) {
-        for (size_t i = 0; i < data.size(); i += 8) {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            const size_t n = data.size() - i;
-            std::memcpy(data.data() + i, &seed, n < 8 ? n : 8);
-        }
-    };
     State st;
     st.mem.push_back(Window{kSrc, std::vector<u8>(kMax + 2 * kGuard), false});
     st.mem.push_back(Window{kDst, std::vector<u8>(kMax + 2 * kGuard), true});
-    std::vector<u8> expected(st.mem[1].bytes.size());
+    u64 seed = 12345;
+    std::vector<u8> expected;
+    const auto sample = [&](u64 len, u64 so, u64 doff, bool alias) {
+        auto& dst = st.mem[1].bytes;
+        auto& src = alias ? dst : st.mem[0].bytes;
+        FillSample(seed, src.data() + kGuard + so, len);
+        FillSample(seed, dst.data() + kGuard + doff, len);
+        expected = dst;
+        std::memcpy(expected.data() + kGuard + doff, src.data() + kGuard + so, len);
+        const u64 d = kDst + kGuard + doff;
+        for (int r = 0; r < 31; ++r) st.x[r] = 0x5A5A000000000000ull + static_cast<u64>(r) * 0x1111;
+        st.x[0] = d;
+        st.x[1] = (alias ? kDst : kSrc) + kGuard + so;
+        st.x[2] = len;
+        st.x[30] = 0x7000ABC0;
+        st.sp = 0x30000000;
+        st.nzcv = 0x60000000;
+        st.return_target = 0;
+        if (!Run<FunctionIR, BlockKindT>(fn, st, 200000)) return false;
+        if (st.return_target != 0x7000ABC0 || st.x[0] != d || st.sp != 0x30000000) return false;
+        for (int r = 19; r < 31; ++r) {
+            if (st.x[r] != (r == 30 ? 0x7000ABC0ull : 0x5A5A000000000000ull + u64(r) * 0x1111)) return false;
+        }
+        return dst == expected;
+    };
     for (u64 len : lens) {
         for (u64 so : src_offs) {
             for (u64 doff : dst_offs) {
-                fill(st.mem[0].bytes);
-                fill(st.mem[1].bytes);
-                expected = st.mem[1].bytes;
-                std::memcpy(expected.data() + kGuard + doff, st.mem[0].bytes.data() + kGuard + so, len);
-                const u64 s = kSrc + kGuard + so, d = kDst + kGuard + doff;
-                for (int r = 0; r < 31; ++r) st.x[r] = 0x5A5A000000000000ull + static_cast<u64>(r) * 0x1111;
-                st.x[0] = d;
-                st.x[1] = s;
-                st.x[2] = len;
-                st.x[30] = 0x7000ABC0;
-                st.sp = 0x30000000;
-                st.nzcv = 0x60000000;
-                st.return_target = 0;
-                if (!Run<FunctionIR, BlockKindT>(fn, st, 200000)) return false;
-                if (st.return_target != 0x7000ABC0 || st.x[0] != d || st.sp != 0x30000000) return false;
-                for (int r = 19; r < 31; ++r) {
-                    if (st.x[r] != (r == 30 ? 0x7000ABC0ull : 0x5A5A000000000000ull + u64(r) * 0x1111)) return false;
-                }
-                if (st.mem[1].bytes != expected) return false;
+                if (!sample(len, so, doff, false)) return false;
             }
         }
     }
-    return true;
+    // A shared memcpy/memmove implementation may have backward-copy and
+    // equal-pointer branches. The emitter still delegates overlap to the guest.
+    if (!st.CoveredAllEdges()) {
+        for (u64 len : {129u, 256u, 4099u}) {
+            if (!sample(len, 0, 0, true) || !sample(len, 0, 7, true) || !sample(len, 7, 0, true)) return false;
+        }
+    }
+    return st.CoveredAllEdges();
 }
 
 // True when `fn` behaves as memset(dst = X0, byte = W1, len = X2) returning to X30 with X0 = dst,
@@ -326,19 +367,10 @@ bool BehavesAsMemset(const FunctionIR& fn) {
     static const u64 dst_offs[] = {0, 1, 3, 7, 15};
     static const u64 vals[] = {0x00, 0x5A, 0xFF, 0x123456A5ull};
     constexpr u64 kDst = 0x20000000, kGuard = 64, kMax = 1025 + 64;
-    u64 seed = 98765;
-    const auto fill = [&](std::vector<u8>& data) {
-        for (size_t i = 0; i < data.size(); i += 8) {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            const size_t n = data.size() - i;
-            std::memcpy(data.data() + i, &seed, n < 8 ? n : 8);
-        }
-    };
     State st;
     st.mem.push_back(Window{kDst, std::vector<u8>(kMax + 2 * kGuard), true});
-    std::vector<u8> expected(st.mem[0].bytes.size());
+    u64 seed = 98765;
+    std::vector<u8> expected;
     for (u64 len : lens) {
         for (u64 doff : dst_offs) {
             // Test all fill values on key boundary sizes; cycle across the rest to keep compile-time < 1 ms.
@@ -346,7 +378,7 @@ bool BehavesAsMemset(const FunctionIR& fn) {
             const size_t nvals = full_vals ? 4u : 1u;
             for (size_t vi = 0; vi < nvals; ++vi) {
                 const u64 val = vals[full_vals ? vi : ((len + doff) % 4u)];
-                fill(st.mem[0].bytes);
+                FillSample(seed, st.mem[0].bytes.data() + kGuard + doff, len);
                 expected = st.mem[0].bytes;
                 if (len > 0) {
                     std::memset(expected.data() + kGuard + doff, static_cast<int>(val & 0xFFu), len);
@@ -376,7 +408,7 @@ bool BehavesAsMemset(const FunctionIR& fn) {
             }
         }
     }
-    return true;
+    return st.CoveredAllEdges();
 }
 
 }  // namespace NxCpu::Aot::IrInterp

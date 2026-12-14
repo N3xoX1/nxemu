@@ -519,6 +519,13 @@ ProcessorArchitecture ArmDynarmic64::GetArchitecture() const
     return ProcessorArchitecture::AArch64;
 }
 
+#if defined(_M_X64) || defined(__x86_64__)
+static uint64_t NXEMU_AOT_CALLBACK ReadAotClock(NxCpu::Aot::AotGuestState* state, uint32_t num) noexcept
+{
+    return num == 0x1E ? reinterpret_cast<ICoreTiming*>(state->svc_ctx)->GetClockTicks() : 0;
+}
+#endif
+
 CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
 {
     ScopedJitExecution sj(thread->GetOwnerProcess());
@@ -627,12 +634,7 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
                 st.mem_ctx = reinterpret_cast<uint64_t>(&m_process.GetMemory());
                 st.core_index = m_coreIndex;
                 st.svc_ctx = reinterpret_cast<uint64_t>(&m_system.Timing());
-                st.fast_svc = reinterpret_cast<uint64_t>(+[](NxCpu::Aot::AotGuestState* s, uint32_t num) noexcept -> uint64_t {
-                    if (num == 0x1Eu && s && s->svc_ctx) {
-                        return reinterpret_cast<ICoreTiming*>(s->svc_ctx)->GetClockTicks();
-                    }
-                    return 0;
-                });
+                st.fast_svc = &ReadAotClock;
                 {
                     if (m_track_guest_clock) m_system.Timing().BeginCpuRun(m_coreIndex);
                     SCOPE_EXIT {

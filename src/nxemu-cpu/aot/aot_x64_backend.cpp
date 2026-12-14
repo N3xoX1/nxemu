@@ -56,25 +56,10 @@ void OwnCompiler::AfterCall(const BlockRec& b, size_t bi) {
     JumpTo(b.succ[0], bi);
 }
 
-// O(1) inline flat PC-indexed lookup (4-byte arena-relative offset, zero shift/scale).
-// Preserves `pc` on miss so slow fallback can probe the hash table or call LookupCallback.
-void EmitFlatProbe(CodeGenerator& c, Reg64 pc, Reg64 out_host, Reg64 tmp, Label& miss) {
-    c.mov(out_host, pc);
-    c.sub(out_host, qword[r15 + kStFlatLo]);
-    c.cmp(out_host, qword[r15 + kStFlatSpan]);
-    c.jae(miss, CodeGenerator::T_NEAR);
-    c.test(out_host.cvt8(), 3);
-    c.jnz(miss, CodeGenerator::T_NEAR);
-    c.mov(tmp, qword[r15 + kStFlatDisp]);
-    c.mov(out_host.cvt32(), dword[tmp + out_host]);
-    c.test(out_host.cvt32(), out_host.cvt32());
-    c.jz(miss, CodeGenerator::T_NEAR);
-    c.add(out_host, qword[r15 + kStArenaBase]);
-}
-
 // One acquire load (ordinary MOV on x86) gives a coherent immutable PC/host pair.
 // A collision or concurrent invalidation always has a slow path.
-void EmitTargetProbe(CodeGenerator& c, Reg64 pc, Reg64 descriptor, Reg64 index, Label& miss) {
+static void EmitTargetProbe(CodeGenerator& c, Reg64 pc, Reg64 descriptor, Reg64 index, Label& miss,
+                            std::vector<std::function<void()>>* cold = nullptr) {
     constexpr auto mask = static_cast<u32>((AotDispatchTable::kFastCount - 1) << 2);
     static_assert(sizeof(std::atomic<const AotDispatchTable::Target*>) == 8);
     c.mov(descriptor, qword[r15 + offsetof(AotGuestState, fast_table)]);
@@ -86,6 +71,18 @@ void EmitTargetProbe(CodeGenerator& c, Reg64 pc, Reg64 descriptor, Reg64 index, 
     c.test(descriptor, descriptor);
     c.jz(miss, CodeGenerator::T_NEAR);
     c.cmp(qword[descriptor + offsetof(AotDispatchTable::Target, pc)], pc);
+    if (cold) {
+        // Fall through on a first-bucket hit. Collisions rejoin at the null
+        // check so the whole chain still uses the same acquire-load protocol.
+        Label collision;
+        c.jne(collision, CodeGenerator::T_NEAR);
+        cold->push_back([&c, collision, descriptor, check]() mutable {
+            c.L(collision);
+            c.mov(descriptor, qword[descriptor + offsetof(AotDispatchTable::Target, next)]);
+            c.jmp(check, CodeGenerator::T_NEAR);
+        });
+        return;
+    }
     c.je(hit);
     // Acquire on x86. Walk the same chain as AotDispatchTable::Find
     // without saving pins or leaving the current native call stack.
@@ -343,8 +340,9 @@ void OwnCompiler::Terminal(size_t bi) {
             Label miss;
             c.cmp(dword[r15 + kStHalt], 0);
             c.jne(miss, CodeGenerator::T_NEAR);
-            EmitTargetProbe(c, rdx, rax, rcx, miss);
-            c.call(qword[rax + offsetof(AotDispatchTable::Target, host)]);
+            EmitTargetProbe(c, rdx, rax, rcx, miss, &deferred);
+            c.mov(rax, qword[rax + offsetof(AotDispatchTable::Target, host)]);
+            c.call(rax);
             ++call_sites;
             AfterCall(b, bi);
             deferred.push_back([this, miss]() mutable {
@@ -373,35 +371,13 @@ void OwnCompiler::Terminal(size_t bi) {
             deferred.push_back([this, non_self, after_self, succ_bi]() mutable {
                 c.L(non_self);
                 FlushLocalPins();
-                Label slow_probe, miss, do_call;
-                EmitFlatProbe(c, rdx, rax, rcx, slow_probe);
-                c.L(do_call);
+                Label miss;
+                EmitTargetProbe(c, rdx, rax, rcx, miss);
+                c.mov(rax, qword[rax + offsetof(AotDispatchTable::Target, host)]);
                 c.call(rax);
                 ReloadLocalPins(succ_bi);
                 c.jmp(after_self, CodeGenerator::T_NEAR);
-                c.L(slow_probe);
-                EmitTargetProbe(c, rdx, rax, rcx, miss);
-                c.mov(rax, qword[rax + offsetof(AotDispatchTable::Target, host)]);
-                c.jmp(do_call, CodeGenerator::T_NEAR);
                 c.L(miss);
-                const int cold_sub = ColdSub();
-                c.sub(rsp, cold_sub);
-                c.mov(qword[rsp + kScratch], rdx);
-                c.mov(qword[rsp + kGprSave + 0], r8);
-                c.mov(qword[rsp + kGprSave + 8], r9);
-                if (PinX8()) c.mov(qword[rsp + kGprSave + 16], r11);
-                c.mov(rcx, r15);
-                c.call(qword[r15 + kStLookup]);
-                c.mov(r8, qword[rsp + kGprSave + 0]);
-                c.mov(r9, qword[rsp + kGprSave + 8]);
-                if (PinX8()) c.mov(r11, qword[rsp + kGprSave + 16]);
-                c.mov(rdx, qword[rsp + kScratch]);
-                c.add(rsp, cold_sub);
-                Label missing;
-                c.test(rax, rax);
-                c.jz(missing, CodeGenerator::T_NEAR);
-                c.jmp(do_call, CodeGenerator::T_NEAR);
-                c.L(missing);
                 c.mov(qword[r15 + kStPC], rdx);
                 SetExit(AotExitIndirect);
                 c.xor_(eax, eax);
@@ -432,33 +408,15 @@ void OwnCompiler::Terminal(size_t bi) {
         if (HasLocalPins()) {
             FlushLocalPins(CallLiveness() ? may_def_out[bi] : ~0u);
         }
-        Label miss, do_call;
-        EmitTargetProbe(c, rdx, rax, rcx, miss);
+        Label miss;
+        EmitTargetProbe(c, rdx, rax, rcx, miss, &deferred);
         c.mov(rax, qword[rax + offsetof(AotDispatchTable::Target, host)]);
-        c.L(do_call);
         c.call(rax);
         ++call_sites;
-        deferred.push_back([this, miss, do_call]() mutable {
+        // A miss returns to RunThread, which rechecks publication and
+        // profiles the PC. A callback here would walk the same chain twice.
+        deferred.push_back([this, miss]() mutable {
             c.L(miss);
-            const int cold_sub = ColdSub();
-            c.sub(rsp, cold_sub);
-            c.mov(qword[rsp + kScratch], rdx);
-            c.mov(qword[rsp + kGprSave + 0], r8);
-            c.mov(qword[rsp + kGprSave + 8], r9);
-            if (PinX8()) c.mov(qword[rsp + kGprSave + 16], r11);
-            c.mov(rcx, r15);
-            // rdx already holds guest target PC
-            c.call(qword[r15 + kStLookup]);
-            c.mov(r8, qword[rsp + kGprSave + 0]);
-            c.mov(r9, qword[rsp + kGprSave + 8]);
-            if (PinX8()) c.mov(r11, qword[rsp + kGprSave + 16]);
-            c.mov(rdx, qword[rsp + kScratch]);
-            c.add(rsp, cold_sub);
-            Label missing;
-            c.test(rax, rax);
-            c.jz(missing, CodeGenerator::T_NEAR);
-            c.jmp(do_call, CodeGenerator::T_NEAR);
-            c.L(missing);
             c.mov(qword[r15 + kStPC], rdx);
             SetExit(AotExitIndirect);
             c.xor_(eax, eax);
@@ -600,7 +558,7 @@ void OwnCompiler::Terminal(size_t bi) {
             }
             c.cmp(dword[r15 + kStHalt], 0);
             c.jne(miss, CodeGenerator::T_NEAR);
-            EmitTargetProbe(c, rdx, rax, rcx, miss);
+            EmitTargetProbe(c, rdx, rax, rcx, miss, &deferred);
             if (bounded) c.dec(dword[r15 + offsetof(AotGuestState, chain_left)]);
             c.mov(rax, qword[rax + offsetof(AotDispatchTable::Target, host)]);
             tail_patches.push_back(c.getSize());

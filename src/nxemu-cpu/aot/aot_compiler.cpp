@@ -218,11 +218,10 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
     finish_range();
     out_entry.guest_ranges = std::move(ranges);
 
-    // Record slot table relative to module_base (bit 63 marks indirect call inline-cache pairs)
+    // Record slot table relative to module_base
     out_entry.slots.reserve(slots.pcs.size());
     for (size_t i = 0; i < slots.pcs.size(); ++i) {
         const uint64_t raw = slots.pcs[i];
-        if (raw >> 63) continue;  // BLR uses the shared immutable target table
         const bool is_rel = raw >= job.module_base && (!job.module_size || raw - job.module_base < job.module_size);
         const uint64_t target_off = is_rel ? (raw - job.module_base) : raw;
         out_entry.slots.push_back(
@@ -252,7 +251,7 @@ CompileCallback AotCompiler::MakeCompileCallback(CodeReader read, StartPredicate
     };
 }
 
-uint64_t AotCompiler::NanFixup(uint64_t a, uint64_t b, uint64_t c, uint64_t r, uint64_t info) {
+uint64_t NXEMU_AOT_CALLBACK AotCompiler::NanFixup(uint64_t a, uint64_t b, uint64_t c, uint64_t r, uint64_t info) {
     if (FpHelper::OpOf(info) != 0) {
         FpHelper::Run(reinterpret_cast<uint8_t*>(a), info, g_active_fpcr);
         return 0;
@@ -279,7 +278,7 @@ uint64_t AotCompiler::NanFixup(uint64_t a, uint64_t b, uint64_t c, uint64_t r, u
     return 0;
 }
 
-void AotCompiler::MarkWriteTrackPage(AotGuestState* st, uint64_t page) {
+void NXEMU_AOT_CALLBACK AotCompiler::MarkWriteTrackPage(AotGuestState* st, uint64_t page) {
     if (!st || !st->write_track_map) return;
     uint8_t* map = reinterpret_cast<uint8_t*>(st->write_track_map);
     std::atomic_ref<uint8_t>(map[page]).store(1, std::memory_order_release);
@@ -363,22 +362,9 @@ uint64_t AotCompiler::Execute(AotBackgroundTier& tier, AotGuestState& st, uint8_
                               uint32_t max_chain) {
     st.exit = AotExitNone;
     st.fast_table = tier.FastTable();
-    if (const auto* fv = tier.FlatView()) {
-        st.flat_disp = fv->disp;
-        st.flat_lo = fv->lo;
-        st.flat_span = fv->span;
-        st.arena_base = fv->arena_base;
-    } else {
-        st.flat_disp = nullptr;
-        st.flat_lo = 0;
-        st.flat_span = 0;
-        st.arena_base = 0;
-    }
     st.chain_left = max_chain ? max_chain : 1;
-    st.slots = reinterpret_cast<uint64_t>(tier.SlotTableBase());
-    st.lookup = reinterpret_cast<uint64_t>(&AotBackgroundTier::LookupCallback);
-    st.mark_page = reinterpret_cast<uint64_t>(&AotCompiler::MarkWriteTrackPage);
-    st.nan_fixup = reinterpret_cast<uint64_t>(&AotCompiler::NanFixup);
+    st.mark_page = &AotCompiler::MarkWriteTrackPage;
+    st.nan_fixup = &AotCompiler::NanFixup;
     if (st.mem_fallback == 0) {
         st.mem_fallback = reinterpret_cast<uint64_t>(&AotCompiler::MemFallback);
     }
@@ -399,7 +385,7 @@ void AotCompiler::SyncFromDynarmic(Dynarmic::A64::Jit& jit, uint64_t tpidrro, Ao
     st.nzcv = jit.GetPstate() & 0xF0000000u;
     st.exit = AotExitNone;
     st.tpidrro = tpidrro;
-    st.nan_fixup = reinterpret_cast<uint64_t>(&NanFixup);
+    st.nan_fixup = &NanFixup;
     std::memcpy(st.v, jit.GetVectorData(), sizeof(st.v));
     st.fpcr = jit.GetFpcr();
     st.fpsr = jit.GetFpsr();
