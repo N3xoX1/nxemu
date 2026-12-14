@@ -121,6 +121,15 @@ EXPORT void CALL FlushSettings()
     SaveVideoSettings();
 }
 
+// The async replayer must wait before overwriting memory containing queued commands.
+EXPORT void CALL GpuCaptureWaitForSubmissions()
+{
+    if (g_videoManager)
+    {
+        g_videoManager->CaptureWaitForSubmissions();
+    }
+}
+
 /*
 Function: GpuCaptureLoadState
 Purpose: GPU capture replay: loads a SyncpointState or ChannelState record into the video module

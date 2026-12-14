@@ -45,9 +45,9 @@ struct RecordHeader {
 enum class Rec : uint16_t {
     // u32 result, u64 address_space_bits, u64 split_address, u64 big_page_bits, u64 page_bits
     AllocAs = 1,
-    // u64 result, u32 gmmu, u64 gpu_addr, u64 device_addr, u64 size, u16 kind, u8 big_pages
+    // u32 gmmu, u64 gpu_addr, u64 device_addr, u64 size, u16 kind, u8 big_pages
     MapBuffer,
-    // u64 result, u32 gmmu, u64 gpu_addr, u64 size, u8 big_pages
+    // u32 gmmu, u64 gpu_addr, u64 size, u8 big_pages
     MapSparse,
     // u32 gmmu, u64 gpu_addr, u64 size
     Unmap,
@@ -96,7 +96,7 @@ enum class Rec : uint16_t {
     // u64 record_count. Last record of a complete capture.
     End,
     // Hot start only, written once before the first MemDiff (the full memory snapshot):
-    // u32 count, u32 guest[count], u32 host[count]
+    // u32 count, u32 guest[count], u32 host[count], optional u32 completed[count]
     SyncpointState,
     // s32 bind_id, then the engine state of the channel (StateAccess::SaveChannel)
     ChannelState,

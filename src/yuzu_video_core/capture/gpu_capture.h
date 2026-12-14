@@ -18,6 +18,9 @@
 
 namespace Tegra {
 class GPU;
+namespace Host1x {
+class SyncpointManager;
+}
 }
 
 namespace VideoCapture {
@@ -33,18 +36,32 @@ public:
     /// Finishes the file of a running capture
     static void Shutdown();
 
-    /// The running capture, or nullptr. Cheap: one relaxed load.
-    static Recorder* Active() noexcept {
-        return active.load(std::memory_order_acquire);
-    }
+    /// Before a hot start, increments are included in the snapshot. They must be
+    /// able to unblock the GPU while the capture thread drains its queue.
+    static bool IncrementBeforeSnapshot(Tegra::Host1x::SyncpointManager& syncpoints, uint32_t id);
 
-    /// Serializes records. Held across the call execution where the order between
-    /// threads matters (submissions); taken briefly otherwise.
-    [[nodiscard]] std::unique_lock<std::mutex> Lock() {
-        return std::unique_lock{mutex};
-    }
+    /// One lock protects both the session lifetime and the order of its records.
+    /// Always take it before the Host1x memory lock. Disabled capture costs one load.
+    class Session {
+    public:
+        explicit operator bool() const { return recorder != nullptr; }
+        Recorder* operator->() const { return recorder; }
 
-    /// Writes one record made of the given trivially copyable fields. Requires Lock().
+    private:
+        friend class Recorder;
+        Session() : lock{mutex, std::defer_lock} {
+            if (active.load(std::memory_order_acquire)) {
+                lock.lock();
+                recorder = instance.get();
+            }
+        }
+        std::unique_lock<std::mutex> lock;
+        Recorder* recorder{};
+    };
+
+    [[nodiscard]] static Session Acquire() { return {}; }
+
+    /// Writes one record made of the given trivially copyable fields. Requires a session.
     template <typename... Fields>
     void Write(Rec type, const Fields&... fields) {
         if (finished) {
@@ -54,17 +71,17 @@ public:
         (Append(&fields, sizeof(Fields)), ...);
         EndRecord();
     }
-    /// Writes one record from raw parts. Requires Lock().
+    /// Writes one record from raw parts. Requires a session.
     void WriteParts(Rec type, std::initializer_list<std::pair<const void*, size_t>> parts);
 
-    /// Journals the guest memory changed since the last call. Requires Lock().
+    /// Journals the guest memory changed since the last call. Requires a session.
     void DiffMemory();
 
-    /// Records a device mapping with the physical pages it resolved to. Requires Lock().
+    /// Records a device mapping with the physical pages it resolved to. Requires a session.
     void WriteMemoryMap(uint64_t address, uint64_t virtual_address, uint64_t size, uint64_t asid,
                         bool track);
 
-    /// Counts a presented frame; finishes the capture after the requested count. Requires Lock().
+    /// Counts a presented frame; finishes the capture after the requested count. Requires a session.
     void FrameDone();
 
     /// True once frames are recorded (always for a boot start)
@@ -74,10 +91,10 @@ public:
     bool Waiting() const noexcept {
         return waiting && !finished;
     }
-    /// Hot start: checks the trigger at a composite. Requires Lock().
+    /// Hot start: checks the trigger at a composite. Requires a session.
     bool PollTrigger();
     /// Hot start: saves the GPU state once the GPU ran all pushed work, then records frames.
-    /// Requires Lock(), and no submission in flight from this thread.
+    /// Requires a session, and no submission in flight from this thread.
     void StartHot(Tegra::GPU& gpu);
 
 private:
@@ -89,10 +106,12 @@ private:
     void FlushChunk();
     void Finish();
 
-    static inline std::atomic<Recorder*> active{};
+    static inline std::atomic<bool> active{};
+    static inline std::atomic<bool> snapshot_pending{};
+    static inline std::mutex snapshot_mutex;
+    static inline std::mutex mutex;
     static inline std::unique_ptr<Recorder> instance;
 
-    std::mutex mutex;
     Tegra::MaxwellDeviceMemoryManager& smmu;
     std::ofstream file;
     std::vector<uint8_t> chunk;

@@ -78,10 +78,10 @@ int32_t IChannelStatePtr::BindId() const
 
 void IChannelStatePtr::Init(uint64_t programId)
 {
-    if (VideoCapture::Recorder * capture = VideoCapture::Recorder::Active())
+    const auto capture = VideoCapture::Recorder::Acquire();
+    if (capture)
     {
         const int32_t bind_id = m_channelState->bind_id;
-        auto lock = capture->Lock();
         capture->Write(VideoCapture::Rec::ChannelInit, bind_id, programId);
     }
     m_gpu.InitChannel(*m_channelState, programId);
@@ -89,10 +89,10 @@ void IChannelStatePtr::Init(uint64_t programId)
 
 void IChannelStatePtr::SetMemoryManager(uint32_t id)
 {
-    if (VideoCapture::Recorder * capture = VideoCapture::Recorder::Active())
+    const auto capture = VideoCapture::Recorder::Acquire();
+    if (capture)
     {
         const int32_t bind_id = m_channelState->bind_id;
-        auto lock = capture->Lock();
         capture->Write(VideoCapture::Rec::ChannelSetMemoryManager, bind_id, id);
     }
     m_channelState->memory_manager = m_registry.GetMemoryManager(id);

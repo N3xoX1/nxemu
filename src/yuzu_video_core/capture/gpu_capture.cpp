@@ -3,6 +3,7 @@
 #include "yuzu_video_core/capture/gpu_capture.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
@@ -51,6 +52,7 @@ Recorder::Recorder(Tegra::MaxwellDeviceMemoryManager& smmu_, std::ofstream&& fil
 }
 
 void Recorder::StartFromEnvironment(Tegra::MaxwellDeviceMemoryManager& smmu, uint64_t program_id) {
+    std::scoped_lock lock{mutex};
     const char* path = std::getenv("NXEMU_GPU_CAPTURE");
     if (path == nullptr || *path == '\0' || instance != nullptr) {
         return;
@@ -91,31 +93,26 @@ void Recorder::StartFromEnvironment(Tegra::MaxwellDeviceMemoryManager& smmu, uin
         std::error_code ec;
         std::filesystem::remove(std::filesystem::u8path(instance->trigger_file), ec);
     }
-    active.store(instance.get(), std::memory_order_release);
+    snapshot_pending.store(hot, std::memory_order_release);
+    active.store(true, std::memory_order_release);
     LOG_INFO(Render, "GPU capture: recording to {} ({} frames, {} MiB backing, start {})", path,
              max_frames, header.physical_size >> 20, start_mode);
 }
 
 void Recorder::Shutdown() {
-    Recorder* recorder = instance.get();
-    if (recorder == nullptr) {
+    std::scoped_lock lock{mutex};
+    if (!instance) {
         return;
     }
-    active.store(nullptr, std::memory_order_release);
-    {
-        auto lock = recorder->Lock();
-        if (recorder->frame_count == 0 && !recorder->finished) {
-            // The video module also starts and stops before a game runs (startup checks):
-            // drop that capture so the game's own start records into the file again
-            recorder->finished = true;
-            recorder->file.close();
-            LOG_INFO(Render, "GPU capture: no frame before shutdown, restarting with the next start");
-        } else {
-            recorder->Finish();
-        }
+    active.store(false, std::memory_order_release);
+    if (instance->frame_count == 0 && !instance->finished) {
+        // Startup probes also load and unload the video module before a game starts.
+        LOG_INFO(Render, "GPU capture: no frame before shutdown, restarting with the next start");
+    } else {
+        instance->Finish();
     }
-    // Callers may still hold the pointer from Active(): the object lives until process exit
-    static_cast<void>(instance.release());
+    snapshot_pending.store(false, std::memory_order_release);
+    instance.reset();
 }
 
 void Recorder::BeginRecord(Rec type) {
@@ -125,6 +122,9 @@ void Recorder::BeginRecord(Rec type) {
 }
 
 void Recorder::Append(const void* data, size_t size) {
+    if (size == 0) {
+        return;
+    }
     const auto* bytes = static_cast<const uint8_t*>(data);
     chunk.insert(chunk.end(), bytes, bytes + size);
 }
@@ -156,6 +156,11 @@ void Recorder::FlushChunk() {
     }
     const std::vector<uint8_t> compressed =
         Common::Compression::CompressDataZSTD(chunk.data(), chunk.size(), 3);
+    if (compressed.empty()) {
+        file.setstate(std::ios::failbit);
+        chunk.clear();
+        return;
+    }
     const ChunkHeader header{static_cast<uint32_t>(compressed.size()),
                              static_cast<uint32_t>(chunk.size())};
     file.write(reinterpret_cast<const char*>(&header), sizeof(header));
@@ -177,6 +182,7 @@ void Recorder::DiffMemory() {
         shadow.resize(page_count);
     }
 
+    static constexpr std::array<uint8_t, page_size> zero_page{};
     bool open = false;
     size_t payload = 0;
     alignas(64) uint8_t snapshot[page_size];
@@ -186,11 +192,11 @@ void Recorder::DiffMemory() {
         }
         const uint8_t* const current = base + (page << page_bits);
         std::unique_ptr<uint8_t[]>& old = shadow[page];
-        if (!old) {
-            old = std::make_unique<uint8_t[]>(page_size); // Zeroed
-        }
-        if (std::memcmp(current, old.get(), page_size) == 0) {
+        if (std::memcmp(current, old ? old.get() : zero_page.data(), page_size) == 0) {
             continue;
+        }
+        if (!old) {
+            old = std::make_unique<uint8_t[]>(page_size);
         }
         // One stable copy: guest cores may write the page while it is scanned
         std::memcpy(snapshot, current, page_size);
@@ -305,11 +311,15 @@ void Recorder::Finish() {
     file.flush();
     file.close();
     finished = true;
-    active.store(nullptr, std::memory_order_release);
+    active.store(false, std::memory_order_release);
+    std::vector<std::unique_ptr<uint8_t[]>>{}.swap(shadow);
+    std::vector<uint8_t>{}.swap(chunk);
+    if (!file) {
+        LOG_ERROR(Render, "GPU capture: failed to write {}", output_path);
+        return;
+    }
     LOG_INFO(Render, "GPU capture finished: {} frames, {} records, {} MiB file", frame_count,
              record_count, file_bytes >> 20);
-    // The game keeps running: give the shadow copy of guest memory back
-    std::vector<std::unique_ptr<uint8_t[]>>{}.swap(shadow);
     // Marker for scripts waiting on the capture (the log file is written late)
     std::ofstream{std::filesystem::u8path(output_path + ".done")} << frame_count << '\n';
 }
@@ -336,6 +346,19 @@ bool Recorder::PollTrigger() {
     return false;
 }
 
+bool Recorder::IncrementBeforeSnapshot(Tegra::Host1x::SyncpointManager& syncpoints, uint32_t id) {
+    if (!snapshot_pending.load(std::memory_order_acquire)) {
+        return false;
+    }
+    std::scoped_lock lock{snapshot_mutex};
+    if (!snapshot_pending.load(std::memory_order_relaxed)) {
+        return false;
+    }
+    syncpoints.IncrementGuest(id);
+    syncpoints.IncrementHost(id);
+    return true;
+}
+
 void Recorder::StartHot(Tegra::GPU& gpu) {
     if (!Waiting()) {
         return;
@@ -347,7 +370,6 @@ void Recorder::StartHot(Tegra::GPU& gpu) {
     gpu.RunOnGpuThread([&] {
         // GPU results the guest has not read back yet are part of the start state
         gpu.FlushAllToGuest();
-        StateAccess::SaveSyncpoints(gpu.Host1x().GetSyncpointManager(), syncpoints);
         for (const auto& channel : gpu.ChannelStates()) {
             if (!channel->initialized || !channel->maxwell_3d) {
                 continue;
@@ -356,6 +378,9 @@ void Recorder::StartHot(Tegra::GPU& gpu) {
             StateAccess::SaveChannel(*channel, state);
             channels.emplace_back(channel->bind_id, std::move(state));
         }
+        std::scoped_lock lock{snapshot_mutex};
+        StateAccess::SaveSyncpoints(gpu.Host1x().GetSyncpointManager(), syncpoints);
+        snapshot_pending.store(false, std::memory_order_release);
     });
     WriteParts(Rec::SyncpointState, {{syncpoints.data(), syncpoints.size()}});
     for (const auto& [bind_id, state] : channels) {

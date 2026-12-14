@@ -242,6 +242,12 @@ struct GPU::Impl :
     /// Runs the action on the GPU thread after every command pushed so far, and waits for it
     void RunOnGpuThread(std::function<void()> && action)
     {
+        // TickWork also runs inside draws. Wait for older command lists before
+        // making the callback visible, including work queued on the decode thread.
+        if (is_async)
+        {
+            gpu_thread.WaitForSubmittedCommands();
+        }
         const uint64_t fence = RequestSyncOperation(std::move(action));
         gpu_thread.TickGPU();
         WaitForSyncOperation(fence);
@@ -1000,6 +1006,11 @@ bool GPU::IsPoweredOn() const
 void GPU::RunOnGpuThread(std::function<void()> action)
 {
     impl->RunOnGpuThread(std::move(action));
+}
+
+void GPU::WaitForSubmittedCommands()
+{
+    impl->gpu_thread.WaitForSubmittedCommands();
 }
 
 void GPU::FlushAllToGuest()

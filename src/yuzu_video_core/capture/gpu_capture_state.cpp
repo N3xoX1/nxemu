@@ -33,6 +33,9 @@ public:
     explicit Writer(std::vector<uint8_t>& out_) : out{out_} {}
 
     void Raw(const void* data, size_t size) {
+        if (size == 0) {
+            return;
+        }
         const auto* bytes = static_cast<const uint8_t*>(data);
         out.insert(out.end(), bytes, bytes + size);
     }
@@ -147,12 +150,15 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     for (uint32_t i = 0; i < macro_count && !r.Failed(); ++i) {
         uint32_t method = 0;
         uint32_t size = 0;
-        r.Value(method);
-        r.Value(size);
-        std::vector<u32> code(size);
-        r.Raw(code.data(), size * sizeof(u32));
+        if (!r.Value(method) || !r.Value(size)) {
+            return false;
+        }
         m3d.macro_engine->ClearCode(method);
-        for (const u32 word : code) {
+        for (uint32_t j = 0; j < size; ++j) {
+            u32 word;
+            if (!r.Value(word)) {
+                return false;
+            }
             m3d.macro_engine->AddCode(method, word);
         }
     }
@@ -224,6 +230,9 @@ void StateAccess::SaveSyncpoints(const Tegra::Host1x::SyncpointManager& syncpoin
     for (const auto& value : syncpoints.syncpoints_host) {
         w.Value(value.load(std::memory_order_acquire));
     }
+    for (const auto& value : syncpoints.syncpoints_completed) {
+        w.Value(value.load(std::memory_order_acquire));
+    }
 }
 
 bool StateAccess::LoadSyncpoints(Tegra::Host1x::SyncpointManager& syncpoints,
@@ -231,6 +240,10 @@ bool StateAccess::LoadSyncpoints(Tegra::Host1x::SyncpointManager& syncpoints,
     Reader r{data};
     uint32_t count = 0;
     if (!r.Value(count) || count != syncpoints.syncpoints_guest.size()) {
+        return false;
+    }
+    const size_t legacy_size = sizeof(u32) * (1 + 2 * count);
+    if (data.size() != legacy_size && data.size() != legacy_size + sizeof(u32) * count) {
         return false;
     }
     for (auto& value : syncpoints.syncpoints_guest) {
@@ -242,7 +255,14 @@ bool StateAccess::LoadSyncpoints(Tegra::Host1x::SyncpointManager& syncpoints,
         u32 v = 0;
         r.Value(v);
         value.store(v, std::memory_order_release);
-        // Nothing to signal: a replay starts with no waiter
+    }
+    for (size_t i = 0; i < count; ++i) {
+        // Older captures only carried the host counter at this drained boundary.
+        u32 v = syncpoints.syncpoints_host[i].load(std::memory_order_relaxed);
+        if (data.size() != legacy_size) {
+            r.Value(v);
+        }
+        syncpoints.syncpoints_completed[i].store(v, std::memory_order_release);
     }
     return !r.Failed();
 }

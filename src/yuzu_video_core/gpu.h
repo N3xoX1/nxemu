@@ -264,6 +264,9 @@ public:
     /// waits for it (GPU capture snapshots)
     void RunOnGpuThread(std::function<void()> action);
 
+    /// Wait until the GPU thread has consumed all queued command lists.
+    void WaitForSubmittedCommands();
+
     /// Writes every GPU-modified cache back to guest memory. GPU thread only.
     void FlushAllToGuest();
 

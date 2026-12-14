@@ -1,6 +1,6 @@
 # GPU capture and replay
 
-Status: design, v1 in progress (branch `feature/gpu-capture`).
+The recorder lives in the video module. The standalone `nxgpureplay` target currently builds on Windows.
 
 ## Goal
 
@@ -38,12 +38,11 @@ feeds the calls back.
 One file, zstd-compressed chunks, little endian.
 
 ```
-header      magic "NXGCAP01", format version, NXEmu build hash, program id,
-            title version, renderer settings that change output
-            (resolution scale, accuracy, ASTC mode, ...)
-state       start state (see below)
-records...  ordered records, each: u16 type, u32 payload size, payload
-end         record count, xxh3 of the uncompressed stream
+header      magic "NXGCAP01", version, header size, program id, physical size,
+            page bits, flags, build timestamp
+chunks...   u32 compressed size, u32 raw size, zstd-compressed records
+records...  u16 type, u16 reserved, u32 payload size, payload
+end         u64 record count including the End record
 ```
 
 ### Start state (hot start, taken at a composite, GPU idle)
@@ -52,7 +51,7 @@ end         record count, xxh3 of the uncompressed stream
 (Ctrl+Shift+F12, or create the file `<capture>.start`) or `frame:N`.
 
 Before the start, only the calls that build GPU state are journaled (address
-spaces, mappings, processes, channels, syncpoint increments): they are small.
+spaces, mappings, processes, channels): they are small.
 Submissions, composites and memory are not.
 
 At the start, under the capture lock (no submission can enter), the recorder
@@ -62,7 +61,8 @@ runs on the GPU thread once all pushed work has executed
 - `GPU::FlushAllToGuest`: every GPU-modified cache of mapped device memory is
   written back to guest memory, so results the guest never read back are part
   of the start state.
-- `SyncpointState`: guest and host syncpoint values.
+- `SyncpointState` includes guest, host and completed counters. Older v1 files omit
+  the last array, so the reader uses their host counters for completion.
 - `ChannelState` per initialized channel (`VideoCapture::StateAccess`):
   Maxwell3D registers (execute side), shadow state, bound constant buffers,
   macro positions and uploaded macro code, render enable; Fermi2D,
@@ -82,19 +82,18 @@ Not saved: inline uploads in progress, inline index arrays and query or
 transform feedback counters of the host. Captures start at a composite, where
 these are normally idle.
 
-Known risk: the capture lock is held while waiting for the GPU. A command list
-that waits for a syncpoint only a guest thread blocked on that lock would
-increment would deadlock the start. Not seen so far.
+Before the snapshot, CPU syncpoint increments can still unblock the GPU as it
+drains the queue. A separate lock serializes those increments with the snapshot.
+Subsequent increments go into the journal.
 
 ### Records
 
 | Record | Payload |
 |---|---|
-| `Call` | one `IVideo` call that changes GPU-visible state: `AllocAsEx`, `MapBufferEx`, `MapSparse`, `Unmap`, `Host1x*` map/unmap/allocate, `AllocateChannel`, channel `Init`/`SetMemoryManager`/`Release`, `HostSyncpointIncrement`, `RequestComposite` (layers + fences), `UpdateFramebufferLayout` |
+| `Call` | one `IVideo` call that changes GPU-visible state: `AllocAsEx`, `MapBufferEx`, `MapSparse`, `Unmap`, `Host1x*` map/unmap/allocate, `AllocateChannel`, channel `Init`/`SetMemoryManager`, `HostSyncpointIncrement`, `RequestComposite` (layers + fences), `UpdateFramebufferLayout` |
 | `Submit` | `PushGPUEntries`: channel bind id, command list entries, prefetch list words |
 | `MemDiff` | guest memory changes since the previous record: list of (physical address, byte run). Always written right before a `Submit` or `RequestComposite` |
 | `Frame` | marker after a composite: frame index, host timestamp (for info only) |
-| `CpuInvalidate` | `InvalidateMemory` / rasterizer write notifications, kept for diagnosis; replay derives invalidations from `MemDiff` |
 
 Calls that only query state (`HostSyncpointValue`, `IsSyncpointCompleted`,
 `WaitHost`, shader progress, presentation state) are not recorded.
@@ -126,25 +125,24 @@ written since the last submit.
 - Loads `nxemu-video` like the emulator does, with stub modules:
   `IDeviceMemory` backed by a buffer of the recorded size, a stub `IMemory`,
   `GetGPUTicks` from the record stream, no-op `GameFrameEnd`.
-- Rendering in a hidden window, or offscreen if available. Synchronous GPU
-  mode by default (deterministic), asynchronous mode as an option for
-  benches.
+- Use `--hidden` to hide the window. Synchronous replay is the default.
+  `--async-gpu` requires the video module export `GpuCaptureWaitForSubmissions`.
+  It allows consecutive submissions to queue together and waits before reusing
+  their guest memory or changing mappings.
 - For each `MemDiff`: call `HandleRasterizerWrite` first, as the fault
   handler of a guest store does (it waits for GPU work that reads the page in
   place or downloads to it), then write the bytes into the backing and call
   `InvalidateMemory` so caches drop stale data.
-- After each `Frame`: read the presented image (`GetLinearAppletCaptureBuffer`
-  in v1; the guest framebuffer layer at native size later), store PNG and/or
-  xxh3 hash.
-- Outputs: `frames/NNNN.png`, `hashes.txt`, timing summary (wall time,
-  GPU-thread time per draw if the profile counters are enabled).
-
-Modes:
+- Each `Frame` reads the presented image through `GetLinearAppletCaptureBuffer`.
+  The output directory contains `hashes.txt` (FNV-1a 64), the log and optional
+  `frame_NNNNN.tga` images. Comparison uses RGB for the pixel tolerance test.
+- A full replay requires an `End` record with the correct count. An explicit
+  `--frames N` may stop early. Missing output or malformed records fail the run.
 
 ```
-nxgpureplay capture.nxgcap --out dir            # replay, write images + hashes
-nxgpureplay capture.nxgcap --compare ref_dir    # exit 1 on any differing frame
-nxgpureplay capture.nxgcap --bench --loops 5    # timing only, no image readback
+nxgpureplay capture.nxgcap --out dir --hidden
+nxgpureplay capture.nxgcap --out short --frames 60 --no-images
+nxgpureplay --compare ref_dir dir
 ```
 
 ## Determinism checks
@@ -195,7 +193,9 @@ differ by more than `pixel-tolerance` on a channel. Failing frames get
 `tools/gpu-compare.ps1 -A <reference nxemu-video.dll> -B <tested dll>` replays
 every capture of a corpus folder (default `D:\nxcapture\corpus`) with both
 modules (`nxgpureplay --video`) and compares them. Frames of passing captures
-are deleted (3.6 MB each); the script refuses to start under 4 GB free.
+are deleted (3.6 MB each). Use a fresh output directory with at least 4 GB
+free. The optional `.noise` list only applies to measured pixel differences.
+Missing images and failed replays always fail the comparison.
 
 Corpus on the reference machine (RTX, 2026-12-10): `mk8-boot` (300 frames
 from boot), `mk8-title`, `odyssey-menu`, `totk-title` (hot starts at a fixed
@@ -207,7 +207,7 @@ that drops one draw in 97 fails on all five captures.
 
 1. Recorder: `IVideo` call journal + memory diffs, capture from boot only,
    env `NXEMU_GPU_CAPTURE=<path>`, start/stop frames.
-2. Replayer: stub modules, replay from boot captures, PNG + hashes.
+2. Replayer: stub modules, replay from boot captures, TGA + hashes.
 3. Determinism check (1) on TOTK title screen, Odyssey, MK8.
 4. Start state snapshot (hot start), from a hotkey, a trigger file or a frame
    number. Done; validated on MK8 (title screen, `frame:400`, deterministic).
