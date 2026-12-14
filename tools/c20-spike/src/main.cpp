@@ -2002,6 +2002,7 @@ int main(int argc, char** argv) {
         massive_cfg.backend_opts.fastmem_traps = true;
         massive_cfg.backend_opts.call_liveness = true;
         massive_cfg.backend_opts.pin_x8 = true;
+        massive_cfg.backend_opts.local_branch = true;
         massive_cfg.backend_opts.name = "prod-aot";
 
         std::vector<u32> hot_pool;

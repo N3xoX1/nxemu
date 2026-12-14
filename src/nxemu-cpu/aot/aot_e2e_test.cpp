@@ -117,9 +117,15 @@ void LoadTestProgram(std::vector<uint8_t>& mem, uint64_t base) {
     }
 }
 
+#ifdef _MSC_VER
+#define AOT_TEST_NOINLINE __declspec(noinline)
+#else
+#define AOT_TEST_NOINLINE __attribute__((noinline))
+#endif
+
 // Separate compiled functions, each returning to the next PC in X30. Compare
 // one host round trip per function with a single bounded native chain.
-void TestDispatch(const std::filesystem::path& dir) {
+AOT_TEST_NOINLINE void TestDispatch(const std::filesystem::path& dir) {
     constexpr uint64_t base = 0x100100000ull;
     constexpr int count = 16;
     std::vector<uint8_t> mem(0x20000);
@@ -200,7 +206,7 @@ void TestDispatch(const std::filesystem::path& dir) {
     std::printf("PASS TestDispatch\n");
 }
 
-void TestPromotionAndExclusiveSpills(const std::filesystem::path& dir) {
+AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::path& dir) {
     constexpr uint64_t base = 0x81000000;
     std::vector<uint8_t> mem(0x4000);
     // X9 is defined on every exit and hot in the loop. Its initial value
@@ -1038,7 +1044,7 @@ void TestPromotionAndExclusiveSpills(const std::filesystem::path& dir) {
     std::printf("PASS TestPromotionAndExclusiveSpills\n");
 }
 
-void RunAllTests(const std::filesystem::path& dir) {
+AOT_TEST_NOINLINE void RunAllTests(const std::filesystem::path& dir) {
     TestPromotionAndExclusiveSpills(dir);
     TestDispatch(dir);
     constexpr uint64_t kMemSize = 8ull << 20;  // 8 MiB guest RAM
@@ -1375,7 +1381,12 @@ void RunAllTests(const std::filesystem::path& dir) {
         std::printf("PASS TestPreemption + TestFastmemFaultRecovery + TestClearAll\n");
     }
 #endif
-    // ---- Series 27 tests: O(1) RIP-rel jump table, fast direct SVC, GFNI/AVX2 RBIT, REV16, cross-page write-track ----
+}
+
+// ---- Series 27 tests: O(1) RIP-rel jump table, fast direct SVC, GFNI/AVX2 RBIT, REV16, cross-page write-track ----
+AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
+    constexpr uint32_t kWtL2 = 2048;
+    constexpr uint32_t kWtL1 = 2100;
     {
         constexpr uint64_t kMemSize = 0x100000;
         std::vector<uint8_t> mem_buf(kMemSize, 0);
@@ -2000,6 +2011,51 @@ void RunAllTests(const std::filesystem::path& dir) {
                 0xD65F03C0u,  // ret
             };
             for (size_t i = 0; i < std::size(pbase_fn); ++i) std::memcpy(mem + pbase_pc + i * 4, &pbase_fn[i], 4);
+            // Function 6: FMA tininess-before-rounding under FPCR.FZ=1 (2^-126 - 2^-151 -> +0.0, NOT +FLT_MIN!)
+            const uint64_t fma_fz_pc = 0x107A0;
+            const uint32_t fma_fz_fn[] = {
+                0x1F020C20u,  // fmadd s0, s1, s2, s3  (s0 = s3 + s1 * s2)
+                0x4E22CC24u,  // fmla v4.4s, v1.4s, v2.4s
+                0xD65F03C0u,  // ret
+            };
+            for (size_t i = 0; i < std::size(fma_fz_fn); ++i) std::memcpy(mem + fma_fz_pc + i * 4, &fma_fz_fn[i], 4);
+
+            // Function 7: ADDV S16, V16.4S (VectorReduceAdd32 returns U128; spilling through GPR corrupted bits 64..127)
+            const uint64_t addv_pc = 0x107C0;
+            const uint32_t addv_fn[] = {
+                0x4EB1BA10u,  // addv s16, v16.4s
+                0x4FA6188Bu,  // fmla v11.4s, v4.4s, v6.s[3]
+                0x8B364F89u,  // add x9, x28, w22, uxtw #3
+                0x0A680788u,  // bic w8, w28, w8, lsr #1
+                0x9A890149u,  // csel x9, x10, x9, eq
+                0x4B0B012Au,  // sub w10, w9, w11
+                0x2A095969u,  // orr w9, w11, w9, lsl #22
+                0x8B000E10u,  // add x16, x16, x0, lsl #3
+                0x8B0A018Au,  // add x10, x12, x10
+                0x4EB01E12u,  // mov v18.16b, v16.16b
+                0xD65F03C0u,  // ret
+            };
+            for (size_t i = 0; i < std::size(addv_fn); ++i) std::memcpy(mem + addv_pc + i * 4, &addv_fn[i], 4);
+
+            // Function 8: VectorZeroUpper under high XMM register pressure (dangling non-pinned XMM alias)
+            const uint64_t vzu_pc = 0x10800;
+            const uint32_t vzu_fn[] = {
+                0x1E2B28A5u,  // fadd s5, s5, s11
+                0x4E24CEA0u,  // fmla v0.4s, v21.4s, v4.4s
+                0x0E1404D6u,  // dup v22.2s, v6.s[2]
+                0x1E214021u,  // fneg s1, s1
+                0x1E203842u,  // fsub s2, s2, s0
+                0x1E2238E0u,  // fsub s0, s7, s2
+                0x1E2128E4u,  // fadd s4, s7, s1
+                0x0E21CC45u,  // fmla v5.2s, v2.2s, v1.2s
+                0x6E180652u,  // mov v18.d[1], v18.d[0]
+                0x1F020040u,  // fmadd s0, s2, s2, s0
+                0x4E24CEA1u,  // fmla v1.4s, v21.4s, v4.4s
+                0x1E301A31u,  // fdiv s17, s17, s16
+                0x1F0010A4u,  // fmadd s4, s5, s0, s4
+                0xD65F03C0u,  // ret
+            };
+            for (size_t i = 0; i < std::size(vzu_fn); ++i) std::memcpy(mem + vzu_pc + i * 4, &vzu_fn[i], 4);
 
             AotCompilerOptions safe_opts = AotCompilerOptions::Recomp();
             safe_opts.hw_write_track = false;
@@ -2009,15 +2065,16 @@ void RunAllTests(const std::filesystem::path& dir) {
             safe_tier_opts.hot_threshold = 2;
             safe_tier_opts.cache_dir = dir / "wt_excl_cache";
             safe_tier_opts.cache_config = MakeDefaultHostConfig(
-                CodegenId::OwnSsaV1, 30, safe_opts.ToAbiId(), safe_opts.ToIrOptionFlags());
+                CodegenId::OwnSsaV1, 31, safe_opts.ToAbiId(), safe_opts.ToIrOptionFlags());
             AotCompiler safe_comp(safe_opts);
-            AotBackgroundTier safe_tier(safe_tier_opts, safe_comp.MakeCompileCallback(read_va, {}, 0, read_blk));
+            auto safe_tier_ptr = std::make_unique<AotBackgroundTier>(safe_tier_opts, safe_comp.MakeCompileCallback(read_va, {}, 0, read_blk));
+            AotBackgroundTier& safe_tier = *safe_tier_ptr;
             CHECK(AotCompiler::InstallTrampoline(safe_tier));
             AotModuleKey safe_key{};
             safe_key.build_id[0] = 0x30;
             safe_key.nso_hash = 0x30303030ull;
             safe_tier.RegisterModule(kModBase, kModSize, safe_key);
-            for (uint64_t pc : {oob_pc, alias_pc, mismatch_pc, rsqrts_pc, pbase_pc}) {
+            for (uint64_t pc : {oob_pc, alias_pc, mismatch_pc, rsqrts_pc, pbase_pc, fma_fz_pc, addv_pc, vzu_pc}) {
                 for (int k = 0; k < 3; ++k) (void)safe_tier.LookupOrProfile(pc);
             }
             safe_tier.WaitIdle();
@@ -2026,6 +2083,9 @@ void RunAllTests(const std::filesystem::path& dir) {
             CHECK(safe_tier.Lookup(mismatch_pc) != nullptr);
             CHECK(safe_tier.Lookup(rsqrts_pc) != nullptr);
             CHECK(safe_tier.Lookup(pbase_pc) != nullptr);
+            CHECK(safe_tier.Lookup(fma_fz_pc) != nullptr);
+            CHECK(safe_tier.Lookup(addv_pc) != nullptr);
+            CHECK(safe_tier.Lookup(vzu_pc) != nullptr);
 
             // Swallow-unmapped fallback matching production AotCompiler::MemFallback
             static auto swallow_fb = +[](void*, uint64_t, uint64_t info, uint64_t* buf) -> uint32_t {
@@ -2164,6 +2224,67 @@ void RunAllTests(const std::filesystem::path& dir) {
                 CHECK(st.v[6][0] == kQ6[0] && st.v[6][1] == kQ6[1]);
                 CHECK(st.v[4][0] == kQ4[0] && st.v[4][1] == kQ4[1]);
             }
+
+            // FMA tininess-before-rounding under FPCR.FZ=1 regression (caught by fpedge adversarial deck):
+            // s3 = +FLT_MIN (2^-126), s1 = -2^-100, s2 = +2^-51 -> s3 + s1*s2 = 2^-126 - 2^-151 < FLT_MIN
+            // ARM64 FPCR.FZ=1 flushes BEFORE rounding -> +0.0 (NOT +FLT_MIN 0x00800000)!
+            {
+                AotGuestState st{};
+                const uint32_t v1[4] = {0x8D800000u, 0x8D800000u, 0x3F800000u, 0x00800000u};  // -2^-100, -2^-100, 1.0, FLT_MIN
+                const uint32_t v2[4] = {0x26000000u, 0x26000000u, 0x40000000u, 0x3F800000u};  // +2^-51, +2^-51, 2.0, 1.0
+                const uint32_t v3[4] = {0x00800000u, 0x00800000u, 0x3F800000u, 0x00000000u};  // +FLT_MIN, +FLT_MIN, 1.0, 0.0
+                std::memcpy(st.v[1], v1, 16);
+                std::memcpy(st.v[2], v2, 16);
+                std::memcpy(st.v[3], v3, 16);
+                std::memcpy(st.v[4], v3, 16);
+                st.fpcr = 0x01000000u;  // FZ=1 (TOTK)
+                st.x[30] = 0xDEAD3005ull;
+                st.sp = 0x80000;
+                CHECK(AotCompiler::Execute(safe_tier, st, mem, safe_tier.Lookup(fma_fz_pc)) == 0xDEAD3005ull);
+                CHECK(st.exit == AotExitNone);
+                uint32_t out0[4]{}, out4[4]{};
+                std::memcpy(out0, st.v[0], 16);
+                std::memcpy(out4, st.v[4], 16);
+                CHECK(out0[0] == 0x00000000u);  // +0.0 (flushed before rounding, NOT 0x00800000!)
+                CHECK(out4[0] == 0x00000000u);  // vector lane 0 flushed before rounding
+                CHECK(out4[1] == 0x00000000u);  // vector lane 1 flushed before rounding
+                CHECK(out4[2] == 0x40400000u);  // 1.0 + 1.0 * 2.0 = 3.0f
+                CHECK(out4[3] == 0x00800000u);  // exact +FLT_MIN (not tiny!) MUST stay +FLT_MIN!
+            }
+            // Test 7: ADDV S16, V16.4S must zero bits 32..127 even when spilled across GPR pressure
+            {
+                auto st = std::make_unique<AotGuestState>();
+                const uint32_t v16[4] = {0x10000001u, 0x20000002u, 0x10618BC0u, 0x00000001u};
+                std::memcpy(st->v[16], v16, 16);
+                std::memset(st->v[18], 0xAA, 16);
+                st->x[30] = 0xDEAD3006ull;
+                st->sp = 0x80000;
+                CHECK(AotCompiler::Execute(safe_tier, *st, mem, safe_tier.Lookup(addv_pc)) == 0xDEAD3006ull);
+                CHECK(st->exit == AotExitNone);
+                uint32_t out16[4]{}, out18[4]{};
+                std::memcpy(out16, st->v[16], 16);
+                std::memcpy(out18, st->v[18], 16);
+                CHECK(out16[0] == 0x40618BC4u && out16[1] == 0 && out16[2] == 0 && out16[3] == 0);
+                CHECK(out18[0] == 0x40618BC4u && out18[1] == 0 && out18[2] == 0 && out18[3] == 0);
+            }
+            // Test 8: VectorZeroUpper under high XMM pressure must preserve -qNaN in V5
+            {
+                auto st = std::make_unique<AotGuestState>();
+                const uint32_t qnan_pos[4] = {0x7FE00002u, 0x3F800000u, 0, 0};
+                const uint32_t one[4] = {0x3F800000u, 0x3F800000u, 0x3F800000u, 0x3F800000u};
+                std::memcpy(st->v[1], qnan_pos, 16);  // fneg s1 -> 0xFFE00002 (-qNaN)
+                std::memcpy(st->v[2], one, 16);
+                std::memcpy(st->v[5], one, 16);
+                std::memcpy(st->v[7], one, 16);
+                std::memcpy(st->v[11], one, 16);
+                st->x[30] = 0xDEAD3007ull;
+                st->sp = 0x80000;
+                CHECK(AotCompiler::Execute(safe_tier, *st, mem, safe_tier.Lookup(vzu_pc)) == 0xDEAD3007ull);
+                CHECK(st->exit == AotExitNone);
+                uint32_t out5[4]{};
+                std::memcpy(out5, st->v[5], 16);
+                CHECK(out5[0] == 0xFFE00002u && out5[2] == 0 && out5[3] == 0);
+            }
             safe_tier.Shutdown();
         }
 
@@ -2175,10 +2296,12 @@ void RunAllTests(const std::filesystem::path& dir) {
 }  // namespace
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nxemu_aot_e2e_test";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     RunAllTests(dir);
+    TestSeries27Features(dir);
     std::filesystem::remove_all(dir, ec);
     std::printf("ALL E2E AOT TESTS PASSED\n");
     return 0;

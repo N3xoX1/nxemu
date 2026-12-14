@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -389,6 +390,20 @@ inline u32 EncAdd64Reg(u32 rd, u32 rn, u32 rm) {
 inline u32 EncEor64Reg(u32 rd, u32 rn, u32 rm) {
     return 0xCA000000u | ((rm & 31u) << 16) | ((rn & 31u) << 5) | (rd & 31u);
 }
+inline u32 EncAdrp(u64 pc, u64 target_page, u32 rd) {
+    const s64 dp = static_cast<s64>(target_page >> 12) - static_cast<s64>(pc >> 12);
+    const u32 immlo = static_cast<u32>(dp) & 3u;
+    const u32 immhi = static_cast<u32>(dp >> 2) & 0x7FFFFu;
+    return 0x90000000u | (immlo << 29) | (immhi << 5) | (rd & 31u);
+}
+inline u32 EncAdr(u64 pc, u64 target, u32 rd) {
+    const s64 d = static_cast<s64>(target) - static_cast<s64>(pc);
+    const u32 immlo = static_cast<u32>(d) & 3u;
+    const u32 immhi = static_cast<u32>(d >> 2) & 0x7FFFFu;
+    return 0x10000000u | (immlo << 29) | (immhi << 5) | (rd & 31u);
+}
+inline u32 EncSvc(u32 imm16) { return 0xD4000001u | ((imm16 & 0xFFFFu) << 5); }
+inline u32 EncBr(u32 rn) { return 0xD61F0000u | ((rn & 31u) << 5); }
 inline void EmitMovImm64(std::vector<u32>& out, u32 rd, u64 val) {
     out.push_back(EncMovz64(rd, static_cast<u32>(val & 0xFFFFu), 0));
     if ((val >> 16) & 0xFFFFu) out.push_back(EncMovk64(rd, static_cast<u32>((val >> 16) & 0xFFFFu), 1));
@@ -501,9 +516,25 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
     bool has_hole = false;
     bool allow_unmapped = false;
     bool real_images = false;
+    u32 core_index = 0;
+    u64 dirty_data = 0;
+    u64 dirty_stack = 0;
     std::string error;
     bool svc = false;
     u64 ticks_left = kMaxDynSteps;
+
+    void MarkDirty(u64 a, size_t n) {
+        if (n == 0 || a + n < a) return;
+        const u64 p0 = a >> 12;
+        const u64 p1 = (a + n - 1) >> 12;
+        for (u64 p = p0; p <= p1; ++p) {
+            if (p >= (kMDataBase >> 12) && p < ((kMDataBase + kMDataSize) >> 12)) {
+                dirty_data |= u64{1} << (p - (kMDataBase >> 12));
+            } else if (p >= (kMStackBase >> 12) && p < ((kMStackBase + kMStackSize) >> 12)) {
+                dirty_stack |= u64{1} << (p - (kMStackBase >> 12));
+            }
+        }
+    }
 
     bool IsCodeRange(u64 a, size_t n) const {
         if (a + n < a) return false;
@@ -544,6 +575,7 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
             return;
         }
         std::memcpy(mem->base + a, &v, sizeof(T));
+        MarkDirty(a, sizeof(T));
     }
 
     std::optional<u32> MemoryReadCode(u64 a) override {
@@ -585,6 +617,7 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
         }
         std::memcpy(mem->base + a, &v[0], 8);
         std::memcpy(mem->base + a + 8, &v[1], 8);
+        MarkDirty(a, 16);
     }
 
     template <typename T>
@@ -599,6 +632,7 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
         std::memcpy(&cur, mem->base + a, sizeof(T));
         if (cur != exp) return false;
         std::memcpy(mem->base + a, &val, sizeof(T));
+        MarkDirty(a, sizeof(T));
         return true;
     }
     bool MemoryWriteExclusive8(u64 a, u8 v, u8 e) override { return WrExcl(a, v, e); }
@@ -612,7 +646,18 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
     }
 
     void InterpreterFallback(u64, size_t) override { error = "interpreter"; jit->HaltExecution(); }
-    void CallSVC(u32) override { svc = true; jit->HaltExecution(); }
+    void CallSVC(u32 swi) override {
+        if (swi == 0x10u) {
+            jit->SetRegister(0, core_index);
+            return;
+        }
+        if (swi == 0x1Eu) {
+            jit->SetRegister(0, 0x12345678ull);
+            return;
+        }
+        svc = true;
+        jit->HaltExecution();
+    }
     void ExceptionRaised(u64, Dynarmic::A64::Exception ex) override {
         error = "exception:" + std::to_string(static_cast<int>(ex));
         jit->HaltExecution();
@@ -699,6 +744,7 @@ struct ProgramSpec {
     u64 entry_pc = kMCodeBase;
     std::vector<u64> extra_pcs;
     std::vector<std::pair<u64, std::vector<u32>>> code_chunks;  // (va, words)
+    std::vector<std::pair<u64, std::vector<u8>>> byte_chunks;   // (va, bytes) e.g. jump tables
     bool has_hole = false;
     bool allow_unmapped = false;
     bool aapcs_only = false;
@@ -706,6 +752,7 @@ struct ProgramSpec {
     bool is_hle_memcpy = false;
     bool is_hle_memset = false;
     bool is_real = false;
+    bool is_fpedge = false;
 };
 
 void SaveRepro(const std::string& dir, const ProgramSpec& spec, u64 seed, u64 iter, int state_idx,
@@ -848,24 +895,47 @@ void MakeRandomState(GuestState& st, std::mt19937_64& rng, const GuestMemory& me
         }
     }
 
+    if (spec.mode == "stress") {
+        // Keep X21/X22 as valid aligned data pointers inside kMDataBase for LDP/STP/LDXR/STXR
+        st.x[21] = kMDataBase + 0x4000 + 16ull * (rng() % 512);
+        st.x[22] = kMDataBase + 0x8000 + 16ull * (rng() % 512);
+    } else if (spec.mode == "cfg") {
+        // Switch index X0: 0..9 (0..7 hit jump-table cases, 8..9 hit default!)
+        st.x[0] = rng() % 10;
+    }
+
     static const u64 fp64[] = {
-        0ull, 0x8000000000000000ull, 0x3FF0000000000000ull, 0x7FF0000000000000ull,
-        0x7FF8000000000001ull, 0x7FF4000000000000ull, 0x0000000000000001ull, 0xC00921FB54442D18ull
+        0ull, 0x8000000000000000ull, 0x3FF0000000000000ull, 0xBFF0000000000000ull,
+        0x3FE0000000000000ull, 0x3FF8000000000000ull, 0x4008000000000000ull,
+        0x7FF0000000000000ull, 0xFFF0000000000000ull, 0x7FF8000000000001ull,
+        0x7FF4000000000002ull, 0xFFF8000000000003ull, 0x0000000000000001ull,
+        0x8000000000000001ull, 0x0010000000000000ull, 0x7FEFFFFFFFFFFFFFull,
+        0x43E0000000000000ull, 0xC3E0000000000000ull, 0x43F0000000000000ull,
+        0x41E0000000000000ull, 0xC1E0000000000000ull, 0xC00921FB54442D18ull
     };
     static const u32 fp32[] = {
-        0u, 0x80000000u, 0x3F800000u, 0x7F800000u, 0x7FC00001u, 0x7FA00000u, 0x00000001u, 0xC0490FDBu
+        0u, 0x80000000u, 0x3F800000u, 0xBF800000u, 0x3F000000u, 0xBF000000u,
+        0x3FC00000u, 0x40400000u, 0x7F800000u, 0xFF800000u, 0x7FC00001u,
+        0x7FA00002u, 0xFFC00003u, 0x00000001u, 0x80000001u, 0x00800000u,
+        0x7F7FFFFFu, 0xFF7FFFFFu, 0x7F000000u, 0xFF000000u, 0x7F400000u,
+        0x4F000000u, 0xCF000000u, 0x4F800000u, 0x5F000000u, 0xDF000000u,
+        0xC0490FDBu
     };
     for (int i = 0; i < 32; ++i) {
         for (int h = 0; h < 2; ++h) {
-            switch (rng() % 4) {
-            case 0: st.v[i][h] = fp64[rng() % std::size(fp64)]; break;
-            case 1: st.v[i][h] = (u64{fp32[rng() % std::size(fp32)]} << 32) | fp32[rng() % std::size(fp32)]; break;
-            default: st.v[i][h] = rng(); break;
+            const u64 pick = spec.is_fpedge ? (rng() % 5) : (rng() % 4);
+            if (pick == 0 || (spec.is_fpedge && pick == 2)) {
+                st.v[i][h] = fp64[rng() % std::size(fp64)];
+            } else if (pick == 1 || (spec.is_fpedge && pick == 3)) {
+                st.v[i][h] = (u64{fp32[rng() % std::size(fp32)]} << 32) | fp32[rng() % std::size(fp32)];
+            } else {
+                st.v[i][h] = rng();
             }
         }
     }
     st.nzcv = static_cast<u32>(rng() % 16) << 28;
     st.fpcr = (rng() & 1) ? 0x01000000u : 0u;  // Test BOTH FPCR=0 and FPCR=FZ (TOTK)!
+    st.core_index = static_cast<u32>(rng() % 4);
     st.tpidrro = kMTls;
     st.excl_addr = ~u64{0};
     st.write_track_map = reinterpret_cast<u64>(mem.write_track.data());
@@ -1121,6 +1191,357 @@ ProgramSpec GenReal(std::mt19937_64& rng, const std::vector<u64>& real_func_pcs)
     return spec;
 }
 
+// Mode 6: High register pressure + ADRP page_base_reg + EvictGpr (UDIV/SDIV/UMULH/LSLV/STXR/CNTPCT/SVC)
+//         + adjacent LDP/STP pairs + FpCold + Spill interactions inside a counted loop!
+ProgramSpec GenStress(std::mt19937_64& rng) {
+    ProgramSpec spec;
+    spec.mode = "stress";
+    spec.entry_pc = kMCodeBase;
+    std::vector<u32> w;
+    w.push_back(kStpFpLrPre);
+    w.push_back(EncMovz32(19, 1 + static_cast<u32>(rng() % 5)));  // loop trips
+
+    const u64 data_pg = kMDataBase + 0x2000ull + 0x1000ull * (rng() % 8);
+    const size_t loop_hdr = w.size();
+    // ADRP x9, data_pg -> activates page_base_val optimization across multiple [x9 + off] ops!
+    w.push_back(EncAdrp(kMCodeBase + 4 * w.size(), data_pg, 9));
+    // Adjacent LDP/STP pairs from [x9] and [x21] -> triggers ldp_pair, stp_pair, mem64_to_xmm_gpr, direct_pin_q
+    w.push_back(0xA9400D22u);  // ldp x2, x3, [x9, #0]
+    w.push_back(0xA9411524u);  // ldp x4, x5, [x9, #16]
+    w.push_back(0xAD411526u);  // ldp q6, q5, [x9, #32]
+    w.push_back(0xA94022A7u);  // ldp x7, x8, [x21, #0]
+    w.push_back(0xA9412EAau);  // ldp x10, x11, [x21, #16]
+
+    // Random sequence of EvictGpr / Spill / FpCold / fast-SVC triggers while 10+ regs + page_base_reg are live!
+    static const u32 stress_ops[] = {
+        0x9AC3084Cu,  // udiv x12, x2, x3         (EvictGpr 0 & 2)
+        0x9AC50C8Du,  // sdiv x13, x4, x5         (EvictGpr 0 & 2)
+        0x9BC77CCEu,  // umulh x14, x6, x7        (EvictGpr 0 & 2)
+        0x9B487D6Fu,  // smulh x15, x11, x8       (EvictGpr 0 & 2)
+        0x9AC3204Cu,  // lslv x12, x2, x3         (EvictGpr 1)
+        0x9AC5248Du,  // lsrv x13, x4, x5         (EvictGpr 1)
+        0x9AC728AEu,  // asrv x14, x5, x7         (EvictGpr 1)
+        0x9AC82CEFu,  // rorv x15, x7, x8         (EvictGpr 1)
+        0xD53BE02Cu,  // mrs x12, cntpct_el0      (EvictGpr 0 + LiveVolatile)
+        0xD4000201u,  // svc #0x10                (GetCurrentProcessorNumber inline)
+        0xD40003C1u,  // svc #0x1E                (GetSystemTick inline + LiveVolatile)
+        0x4EA5FC64u,  // frsqrts v4.4s, v3.4s, v5.4s (FpCold)
+        0x4E25F4C4u,  // fmax v4.4s, v6.4s, v5.4s    (FpCold)
+        0x4EA5F4C4u,  // fmin v4.4s, v6.4s, v5.4s    (FpCold)
+        0x1E3800A0u,  // fcvtzs w0, s5               (FpCold)
+        0x9E6000A1u,  // fcvtns x1, d5               (FpCold)
+        0x8B02006Eu,  // add x14, x3, x2
+        0xCB0400AFu,  // sub x15, x5, x4
+        0x9B07210Cu,  // madd x12, x8, x7, x8
+        0x1E212800u,  // fadd s0, s0, s1
+        0x1E224020u,  // fcvt d0, s1? no: 0x1E22C020 = fcvt d0, s1
+        0x1E26000Au,  // fmov w10, s0
+        0x9E66000Bu,  // fmov x11, d0
+    };
+    const int nops = 6 + static_cast<int>(rng() % 7);
+    for (int k = 0; k < nops; ++k) {
+        if ((rng() % 6) == 0) {
+            // Matched LDXR/STXR on [x21] (EvictGpr 0 + exclusive fallback)
+            if (rng() & 1) {
+                w.push_back(0xC85F7EA6u);  // ldxr x6, [x21]
+                w.push_back(0xC80C7EA7u);  // stxr w12, x7, [x21]
+            } else {
+                w.push_back(0x885F7EA6u);  // ldxr w6, [x21]
+                w.push_back(0x880C7EA7u);  // stxr w12, w7, [x21]
+            }
+            continue;
+        }
+        u32 op = stress_ops[rng() % std::size(stress_ops)];
+        if (op == 0x1E224020u) op = 0x1E22C020u;  // fcvt d0, s1
+        w.push_back(op);
+    }
+
+    // Re-use the SAME ADRP page base [x9] AFTER EvictGpr/Spill/SVC/FpCold (catches page_base_reg corruption!)
+    w.push_back(0xAD421124u);  // ldp q4, q4? no: rt1=4, rt2=4 -> use rt1=7, rt2=4: 0xAD421127
+    w.back() = 0xAD421127u;    // ldp q7, q4, [x9, #64]
+    w.push_back(0xA9033AAEu);  // stp x14, x14 -> rt1=14, rt2=15: 0xA9033EAeu = stp x14, x15, [x21, #48]
+    w.back() = 0xA9033EAEu;    // stp x14, x15, [x21, #48]
+    w.push_back(0xA904312Cu);  // stp x12, x12 -> rt1=12, rt2=13: 0xA904352Cu = stp x12, x13, [x9, #64]
+    w.back() = 0xA904352Cu;    // stp x12, x13, [x9, #64] (writes to ADRP page -> write_track check!)
+    w.push_back(0x8B0C0000u);  // add x0, x0, x12
+    w.push_back(0xCA0D0000u);  // eor x0, x0, x13
+    w.push_back(0x8B0E0021u);  // add x1, x1, x14
+    w.push_back(0xCA0F0021u);  // eor x1, x1, x15
+
+    w.push_back(EncSubs32Imm(19, 19, 1));
+    w.push_back(EncBCond(kMCodeBase + 4 * w.size(), kMCodeBase + 4 * loop_hdr, 1 /*NE*/));
+    w.push_back(kLdpFpLrPost);
+    w.push_back(kRet);
+    spec.code_chunks.push_back({kMCodeBase, std::move(w)});
+    return spec;
+}
+
+// Mode 7: Curated adversarial FP / Fixed-point / Rare SIMD / Crypto edge-case arsenal!
+ProgramSpec GenFpEdge(std::mt19937_64& rng) {
+    ProgramSpec spec;
+    spec.mode = "fpedge";
+    spec.is_fpedge = true;
+    spec.entry_pc = kMCodeBase;
+
+    static const u32 fp_edge_pool[] = {
+        // Recip / RSqrt estimates & fused steps (scalar + vector 32/64)
+        0x5EA1D820u,  // frecpe s0, s1
+        0x5EE1D842u,  // frsqrte s2, s2
+        0x7EE1D863u,  // frsqrte d3, d3
+        0x0EA1D820u,  // frecpe v0.2s, v1.2s
+        0x4EA1D820u,  // frecpe v0.4s, v1.4s
+        0x2EA1D842u,  // frsqrte v2.2s, v2.2s
+        0x6EA1D842u,  // frsqrte v2.4s, v2.4s
+        0x5E22FC20u,  // frecps s0, s1, s2
+        0x5E62FC20u,  // frecps d0, d1, d2
+        0x5EA2FC20u,  // frsqrts s0, s1, s2
+        0x0E22FC20u,  // frecps v0.2s, v1.2s, v2.2s
+        0x4E22FC20u,  // frecps v0.4s, v1.4s, v2.4s
+        0x4E62FC20u,  // frecps v0.2d, v1.2d, v2.2d
+        0x0EA2FC20u,  // frsqrts v0.2s, v1.2s, v2.2s
+        0x4EA2FC20u,  // frsqrts v0.4s, v1.4s, v2.4s
+        // FMIN / FMAX / FMINNM / FMAXNM (scalar + vector 32/64)
+        0x1E224820u,  // fmax s0, s1, s2
+        0x1E225820u,  // fmin s0, s1, s2
+        0x1E226820u,  // fmaxnm s0, s1, s2
+        0x1E227820u,  // fminnm s0, s1, s2
+        0x1E624820u,  // fmax d0, d1, d2
+        0x1E625820u,  // fmin d0, d1, d2
+        0x1E626820u,  // fmaxnm d0, d1, d2
+        0x1E627820u,  // fminnm d0, d1, d2
+        0x4E22F420u,  // fmax v0.4s, v1.4s, v2.4s
+        0x4EA2F420u,  // fmin v0.4s, v1.4s, v2.4s
+        0x4E22C420u,  // fmaxnm v0.4s, v1.4s, v2.4s
+        0x4EA2C420u,  // fminnm v0.4s, v1.4s, v2.4s
+        0x4E62F420u,  // fmax v0.2d, v1.2d, v2.2d
+        0x4EE2F420u,  // fmin v0.2d, v1.2d, v2.2d
+        0x4E62C420u,  // fmaxnm v0.2d, v1.2d, v2.2d
+        0x4EE2C420u,  // fminnm v0.2d, v1.2d, v2.2d
+        // FRINT* (N, P, M, Z, A, X) scalar + vector
+        0x1E244020u,  // frintn s0, s1
+        0x1E24C020u,  // frintp s0, s1
+        0x1E254020u,  // frintm s0, s1
+        0x1E25C020u,  // frintz s0, s1
+        0x1E264020u,  // frinta s0, s1
+        0x1E274020u,  // frintx s0, s1
+        0x1E644020u,  // frintn d0, d1
+        0x1E654020u,  // frintm d0, d1
+        0x1E664020u,  // frinta d0, d1
+        0x4E218820u,  // frintn v0.4s, v1.4s
+        0x4E219820u,  // frintm v0.4s, v1.4s
+        0x4EA18820u,  // frintp v0.4s, v1.4s
+        0x4EA19820u,  // frintz v0.4s, v1.4s
+        0x6E218820u,  // frinta v0.4s, v1.4s
+        0x4E618820u,  // frintn v0.2d, v1.2d
+        // FP -> Int / Fixed conversions (all rounding modes, signed/unsigned, 32/64, fbits)
+        0x1E380020u,  // fcvtzs w0, s1
+        0x1E390021u,  // fcvtzu w1, s1
+        0x9E380022u,  // fcvtzs x2, s1
+        0x9E390023u,  // fcvtzu x3, s1
+        0x1E780024u,  // fcvtzs w4, d1
+        0x1E790025u,  // fcvtzu w5, d1
+        0x9E780026u,  // fcvtzs x6, d1
+        0x9E790027u,  // fcvtzu x7, d1
+        0x1E200020u,  // fcvtns w0, s1
+        0x1E210021u,  // fcvtnu w1, s1
+        0x1E280022u,  // fcvtps w2, s1
+        0x1E290023u,  // fcvtpu w3, s1
+        0x1E300024u,  // fcvtms w4, s1
+        0x1E310025u,  // fcvtmu w5, s1
+        0x1E240026u,  // fcvtas w6, s1
+        0x1E250027u,  // fcvtau w7, s1
+        0x9E600028u,  // fcvtns x8, d1
+        0x9E640029u,  // fcvtas x9, d1
+        0x1E18E020u,  // fcvtzs w0, s1, #8 (fixed-point fbits=8!)
+        0x1E19C021u,  // fcvtzu w1, s1, #16
+        0x9E58E022u,  // fcvtzs x2, d1, #8
+        0x9E59A023u,  // fcvtzu x3, d1, #24
+        0x4EA1B820u,  // fcvtzs v0.4s, v1.4s
+        0x6EA1B823u,  // fcvtzu v3.4s, v1.4s
+        0x4E21A824u,  // fcvtns v4.4s, v1.4s
+        0x4EA1A825u,  // fcvtps v5.4s, v1.4s
+        0x4E21B826u,  // fcvtms v6.4s, v1.4s
+        0x6E21A827u,  // fcvtas v7.4s, v1.4s
+        // Int/Fixed -> FP + FCVT S<->D + FMOV GPR<->FPR (tests vmovd/vmovq zero-extension!)
+        0x1E220000u,  // scvtf s0, w0
+        0x1E230021u,  // ucvtf s1, w1
+        0x9E220042u,  // scvtf s2, x2
+        0x9E230063u,  // ucvtf s3, x3
+        0x1E620084u,  // scvtf d4, w4
+        0x1E6300A5u,  // ucvtf d5, w5
+        0x9E6200C6u,  // scvtf d6, x6
+        0x9E6300E7u,  // ucvtf d7, x7
+        0x1E02E000u,  // scvtf s0, w0, #8
+        0x9E43C021u,  // ucvtf d1, x1, #16
+        0x4E21D820u,  // scvtf v0.4s, v1.4s
+        0x6E21D842u,  // ucvtf v2.4s, v2.4s
+        0x1E624020u,  // fcvt s0, d1  (FPDoubleToSingle)
+        0x1E22C021u,  // fcvt d1, s1  (FPSingleToDouble)
+        0x1E260000u,  // fmov w0, s0
+        0x9E660021u,  // fmov x1, d1
+        // Core FP arith + FMA + sqrt + compare + fcsel
+        0x1E222820u,  // fadd s0, s1, s2
+        0x1E223820u,  // fsub s0, s1, s2
+        0x1E220820u,  // fmul s0, s1, s2
+        0x1E221820u,  // fdiv s0, s1, s2
+        0x1E21C020u,  // fsqrt s0, s1
+        0x1E622820u,  // fadd d0, d1, d2
+        0x1E621820u,  // fdiv d0, d1, d2
+        0x1E61C020u,  // fsqrt d0, d1
+        0x1F020C20u,  // fmadd s0, s1, s2, s3
+        0x1F028C20u,  // fmsub s0, s1, s2, s3
+        0x1F220C20u,  // fnmadd s0, s1, s2, s3
+        0x1F228C20u,  // fnmsub s0, s1, s2, s3
+        0x1F420C20u,  // fmadd d0, d1, d2, d3
+        0x1F428C20u,  // fmsub d0, d1, d2, d3
+        0x4E22D420u,  // fadd v0.4s, v1.4s, v2.4s
+        0x4E22DC20u,  // fmul v0.4s, v1.4s, v2.4s
+        0x4E22CC20u,  // fmla v0.4s, v1.4s, v2.4s
+        0x4EA2CC20u,  // fmls v0.4s, v1.4s, v2.4s
+        0x1E222020u,  // fcmp s1, s2
+        0x1E622020u,  // fcmp d1, d2
+        0x1E220C20u,  // fcsel s0, s1, s2, eq
+        // Rare SIMD: TBL/TBX, RBIT, CNT, CLZ, USHL, SSHL, SQXTN/SQXTUN/SQADD, TRN/ZIP/UZP, REV16/REV
+        0x4E040020u,  // tbl v0.16b, {v1.16b}, v4.16b
+        0x4E042020u,  // tbl v0.16b, {v1.16b, v2.16b}, v4.16b
+        0x4E054020u,  // tbl v0.16b, {v1.16b, v2.16b, v3.16b}, v5.16b
+        0x4E056020u,  // tbl v0.16b, {v1.16b..v4.16b}, v5.16b
+        0x4E041020u,  // tbx v0.16b, {v1.16b}, v4.16b
+        0x4E043020u,  // tbx v0.16b, {v1.16b, v2.16b}, v4.16b
+        0x6E605820u,  // rbit v0.16b, v1.16b
+        0x4E205820u,  // cnt v0.16b, v1.16b
+        0x6EA04820u,  // clz v0.4s, v1.4s
+        0x6EA24420u,  // ushl v0.4s, v1.4s, v2.4s
+        0x4EA24420u,  // sshl v0.4s, v1.4s, v2.4s
+        0x0E214820u,  // sqxtn v0.8b, v1.8h
+        0x0E614820u,  // sqxtn v0.4h, v1.4s
+        0x2E212820u,  // sqxtun v0.8b, v1.8h
+        0x2E612820u,  // sqxtun v0.4h, v1.4s
+        0x4E620C20u,  // sqadd v0.8h, v1.8h, v2.8h
+        0x4E822820u,  // trn1 v0.4s, v1.4s, v2.4s
+        0x4E826820u,  // trn2 v0.4s, v1.4s, v2.4s
+        0x4E823820u,  // zip1 v0.4s, v1.4s, v2.4s
+        0x4E821820u,  // uzp1 v0.4s, v1.4s, v2.4s
+        0x4EB1B820u,  // addv s0, v1.4s
+        0x0E22BC20u,  // addp v0.8b, v1.8b, v2.8b
+        0x0E62BC20u,  // addp v0.4h, v1.4h, v2.4h
+        0x0EA2BC20u,  // addp v0.2s, v1.2s, v2.2s
+        0x5AC00400u,  // rev16 w0, w0
+        0x5AC00821u,  // rev w1, w1
+        0xDAC00C42u,  // rev x2, x2
+        // AES (executed when CPU supports AES-NI)
+        0x4E284820u,  // aese v0.16b, v1.16b
+        0x4E285820u,  // aesd v0.16b, v1.16b
+        0x4E286820u,  // aesmc v0.16b, v1.16b
+        0x4E287820u,  // aesimc v0.16b, v1.16b
+    };
+
+    std::vector<u32> w;
+    const int n = 8 + static_cast<int>(rng() % 14);
+    for (int k = 0; k < n; ++k) {
+        u32 op = fp_edge_pool[rng() % std::size(fp_edge_pool)];
+        // Randomize destination register v0..v7 / x0..x7 on pure SIMD/FP ops occasionally to test aliasing!
+        if ((rng() % 3) == 0 && (op & 0x1E000000u) == 0x0E000000u && (op & 0x00C00000u) != 0x00000000u) {
+            op = (op & ~0x1Fu) | static_cast<u32>(rng() % 8);
+        }
+        w.push_back(op);
+        // Occasionally force GPR view immediately after FP op (tests vmovd/vmovq + zero-extension!)
+        if ((rng() % 6) == 0) {
+            w.push_back((rng() & 1) ? 0x1E260000u /*fmov w0, s0*/ : 0x9E660000u /*fmov x0, d0*/);
+        }
+    }
+    w.push_back(kRet);
+    spec.code_chunks.push_back({kMCodeBase, std::move(w)});
+    return spec;
+}
+
+// Mode 8: Dense ARM64 switch jump tables (local_branch + O(1) RIP-rel jump table) + polymorphic BLR + live NZCV!
+ProgramSpec GenCfg(std::mt19937_64& rng) {
+    ProgramSpec spec;
+    spec.mode = "cfg";
+    spec.entry_pc = kMCodeBase;
+
+    const bool use_switch = (rng() % 3) != 0;
+    if (use_switch) {
+        // Dense 8-case switch at kMCodeBase, byte offset table at kMCodeBase + 0x200 (same 4KB page as kMDriver!)
+        const u64 tbl_va = kMCodeBase + 0x200ull;  // 0x7F000300
+        const u64 cases_va = kMCodeBase + 0x40ull; // 0x7F000140 (8 cases x 12 bytes = 96 bytes -> 0x140..0x1A0)
+        const u64 def_va = cases_va + 8 * 12;      // 0x7F0001A0
+        const u64 merge_va = def_va + 12;          // 0x7F0001AC
+
+        std::vector<u8> tbl(8);
+        for (int i = 0; i < 8; ++i) tbl[i] = static_cast<u8>(i * 3);  // 3 insts (12 bytes) per case, shifted by lsl #2
+        spec.byte_chunks.push_back({tbl_va, std::move(tbl)});
+
+        std::vector<u32> w;
+        w.push_back(0xF1001C1Fu);  // cmp x0, #7
+        w.push_back(EncBCond(kMCodeBase + 4 * w.size(), def_va, 8 /*HI*/));
+        w.push_back(EncAdrp(kMCodeBase + 4 * w.size(), tbl_va & ~0xFFFull, 1));
+        w.push_back(EncAdd64Imm(1, 1, static_cast<u32>(tbl_va & 0xFFFu)));
+        w.push_back(0x38606822u);  // ldrb w2, [x1, x0]
+        w.push_back(EncAdr(kMCodeBase + 4 * w.size(), cases_va, 3));
+        w.push_back(0x8B020863u);  // add x3, x3, x2, lsl #2
+        w.push_back(EncBr(3));     // br x3  (resolved by ResolveLocalJumpTable!)
+        while (kMCodeBase + 4 * w.size() < cases_va) w.push_back(kNop);
+
+        for (int c = 0; c < 8; ++c) {
+            const u32 imm = 10 + static_cast<u32>(rng() % 500);
+            if (c & 1) {
+                w.push_back(EncSubs64Imm(8, 8, imm));
+                w.push_back(EncAdd64Imm(0, 0, imm + c));
+            } else {
+                w.push_back(EncAdd64Imm(8, 8, imm));
+                w.push_back(0xEB08001Fu);  // cmp x0, x8 (sets NZCV live across merge!)
+            }
+            w.push_back(EncB(kMCodeBase + 4 * w.size(), merge_va));
+        }
+        // Default case at def_va:
+        w.push_back(EncMovz64(0, 999));
+        w.push_back(0xEB01001Fu);  // cmp x0, x1
+        w.push_back(EncB(kMCodeBase + 4 * w.size(), merge_va));
+        // Merge block: consumes NZCV from whichever switch arm ran!
+        w.push_back(0x9A88B000u);  // csel x0, x0, x8, lt
+        w.push_back(EncAdd64Reg(0, 0, 8));
+        w.push_back(kRet);
+        spec.code_chunks.push_back({kMCodeBase, std::move(w)});
+        return spec;
+    }
+
+    // Polymorphic BLR loop alternating across 4 distinct callees (stresses BLR inline cache + dispatch table!)
+    const u64 fn0 = kMCodeBase;
+    const u64 fn1 = kMCodeBase + 0x400;
+    const u64 fn2 = kMCodeBase + 0x500;
+    const u64 fn3 = kMCodeBase + 0x600;
+    const u64 fn4 = kMCodeBase + 0x700;
+    spec.extra_pcs = {fn1, fn2, fn3, fn4};
+
+    const u64 fns_va[4] = {fn1, fn2, fn3, fn4};
+    for (int f = 0; f < 4; ++f) {
+        std::vector<u32> c;
+        c.push_back(EncAdd64Imm(0, 0, 17 * (f + 1)));
+        c.push_back(EncAdd64Imm(8, 8, 31 * (f + 1)));
+        c.push_back(0xEB08001Fu);  // cmp x0, x8
+        c.push_back(kRet);
+        spec.code_chunks.push_back({fns_va[f], std::move(c)});
+    }
+    std::vector<u32> c0;
+    c0.push_back(kStpFpLrPre);
+    c0.push_back(EncMovz32(19, 4 + static_cast<u32>(rng() % 5)));
+    const size_t hdr = c0.size();
+    // Pick callee dynamically: fn1 + ((x19 & 3) << 8)
+    EmitMovImm64(c0, 16, fn1);
+    c0.push_back(0x92400671u);  // and x17, x19, #3
+    c0.push_back(0x8B112210u);  // add x16, x16, x17, lsl #8
+    c0.push_back(EncBlr(16));   // polymorphic BLR (changes target every iteration!)
+    c0.push_back(0x9A881000u);  // csel x0, x0, x8, ne  (uses callee's live NZCV!)
+    c0.push_back(EncSubs32Imm(19, 19, 1));
+    c0.push_back(EncBCond(fn0 + 4 * c0.size(), fn0 + 4 * hdr, 1 /*NE*/));
+    c0.push_back(kLdpFpLrPost);
+    c0.push_back(kRet);
+    spec.code_chunks.push_back({fn0, std::move(c0)});
+    return spec;
+}
+
 }  // namespace
 
 int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
@@ -1154,15 +1575,33 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
     const bool use_real = !real_func_pcs.empty() && (cfg.mode == "all" || cfg.mode == "real");
     std::vector<std::string> active_modes;
     if (cfg.mode == "all") {
-        active_modes = {"structured", "calls", "memory", "hle"};
+        active_modes = {"structured", "calls", "memory", "hle", "stress", "fpedge", "cfg"};
         if (use_real) active_modes.push_back("real");
     } else {
         active_modes.push_back(cfg.mode);
     }
 
+#ifndef _WIN32
+    // Prime Dynarmic's singleton POSIX SIGSEGV handler before installing GlobalFaultHandler so
+    // AOT's handler sits on top of Dynarmic (matching production CpuInterface::CreateCpuCore).
+    {
+        MassiveDynEnv prime_env;
+        Dynarmic::ExclusiveMonitor prime_mon{1};
+        Dynarmic::A64::UserConfig pcfg;
+        pcfg.callbacks = &prime_env;
+        pcfg.global_monitor = &prime_mon;
+        pcfg.code_cache_size = 32u * 1024 * 1024;
+        Dynarmic::A64::Jit prime_jit{pcfg};
+    }
+#endif
+
     GlobalFaultHandler global_handler;
+    u64 start_iter = 0;
+    if (const char* s = std::getenv("C20_FUZZ_START_ITER"); s && *s) {
+        start_iter = std::strtoull(s, nullptr, 0);
+    }
     WorkerStats stats;
-    std::atomic<u64> next_prog{0};
+    std::atomic<u64> next_prog{start_iter};
     std::atomic<bool> stop_flag{false};
     const auto t_start = std::chrono::steady_clock::now();
 
@@ -1214,9 +1653,8 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
         dcfg.wall_clock_cntpct = true;
         dcfg.enable_cycle_counting = true;
         dcfg.code_cache_size = 32u * 1024 * 1024;
-        dcfg.unsafe_optimizations = true;
-        dcfg.optimizations |= Dynarmic::OptimizationFlag::Unsafe_UnfuseFMA;
-        dcfg.optimizations |= Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor;
+        dcfg.unsafe_optimizations = false;
+        dcfg.optimizations &= ~Dynarmic::OptimizationFlag::Unsafe_UnfuseFMA;
         dcfg.optimizations &= ~Dynarmic::OptimizationFlag::GetSetElimination;
         Dynarmic::A64::Jit jit{dcfg};
         env.jit = &jit;
@@ -1226,6 +1664,33 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
 
         std::vector<u8> data_init(kMDataSize), stack_init(kMStackSize);
         std::vector<u8> ref_data(kMDataSize), ref_stack(kMStackSize);
+        std::fill(mem.write_track.begin(), mem.write_track.end(), u8{0});
+
+        const NxCpu::Aot::CodeBlockReader read_table = [&](u64 va, void* dst, size_t n) -> bool {
+            if (!env.IsCodeRange(va, n)) return false;
+            std::memcpy(dst, mem.base + va, n);
+            return true;
+        };
+
+        auto clear_wt_windows = [&]() {
+            constexpr u64 d0 = kMDataBase >> 12;
+            constexpr u64 s0 = kMStackBase >> 12;
+            std::memset(mem.write_track.data() + d0, 0, kMDataSize / 4096);
+            std::memset(mem.write_track.data() + s0, 0, kMStackSize / 4096);
+            mem.write_track[kWriteTrackL2 + (d0 >> 9)] = 0;
+            mem.write_track[kWriteTrackL2 + ((d0 + 63) >> 9)] = 0;
+            mem.write_track[kWriteTrackL2 + (s0 >> 9)] = 0;
+            mem.write_track[kWriteTrackL2 + ((s0 + 63) >> 9)] = 0;
+            mem.write_track[kWriteTrackL1 + (d0 >> 18)] = 0;
+            mem.write_track[kWriteTrackL1 + (s0 >> 18)] = 0;
+        };
+
+        std::map<std::string, u64> local_mode_execs;
+        std::map<std::string, u64> local_skips;
+        u64 local_execs = 0;
+        u64 local_progs = 0;
+        u64 local_comp = 0;
+        u64 local_recs = 0;
 
         while (!stop_flag.load(std::memory_order_relaxed)) {
             if (cfg.seconds > 0.0) {
@@ -1236,7 +1701,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 }
             }
             const u64 iter = next_prog.fetch_add(1, std::memory_order_relaxed);
-            if (cfg.count > 0 && iter >= cfg.count) break;
+            if (cfg.count > 0 && iter >= start_iter + cfg.count) break;
 
             std::mt19937_64 rng(cfg.seed * 0x9E3779B97F4A7C15ull ^ (iter + 1) * 0xBF58476D1CE4E5B9ull);
             const std::string& chosen = active_modes[iter % active_modes.size()];
@@ -1246,14 +1711,20 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
             else if (chosen == "calls") spec = GenCalls(rng, alu_fp_pool, mem_pool);
             else if (chosen == "memory") spec = GenMemory(rng, cfg.test_unmapped_writes);
             else if (chosen == "hle") spec = GenHle(rng);
+            else if (chosen == "stress") spec = GenStress(rng);
+            else if (chosen == "fpedge") spec = GenFpEdge(rng);
+            else if (chosen == "cfg") spec = GenCfg(rng);
             else if (chosen == "real") spec = GenReal(rng, real_func_pcs);
             else continue;
 
-            stats.programs.fetch_add(1, std::memory_order_relaxed);
+            ++local_progs;
 
-            // Install code chunks & driver: bl entry; svc
+            // Install code chunks, data tables, & driver: bl entry; svc
             for (const auto& [addr, words] : spec.code_chunks) {
                 for (size_t i = 0; i < words.size(); ++i) mem.Write32(addr + 4 * i, words[i]);
+            }
+            for (const auto& [addr, bytes] : spec.byte_chunks) {
+                if (!bytes.empty()) std::memcpy(mem.base + addr, bytes.data(), bytes.size());
             }
             mem.Write32(kMDriver, EncBl(kMDriver, spec.entry_pc));
             mem.Write32(kMDriver + 4, kSvc);
@@ -1276,7 +1747,9 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 const u64 e = work.back();
                 work.pop_back();
                 if (!seen.insert(e).second) continue;
-                FunctionIR fn = BuildFunction(e, 0, read, slots, is_start);
+                FunctionIR fn = BuildFunction(e, 0, read, slots, is_start,
+                                              false, {}, 0, nullptr, false, false, false, false,
+                                              true, cfg.backend_opts.local_branch, read_table);
                 if (!fn.error.empty()) {
                     if (e == spec.entry_pc || e == kMDriver) { comp_err = "front:" + fn.error; break; }
                     continue;
@@ -1294,8 +1767,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 fns.push_back(std::move(fn));
             }
             if (!comp_err.empty()) {
-                std::lock_guard lk(stats.mu);
-                stats.skips[spec.mode + ":" + comp_err]++;
+                local_skips[spec.mode + ":" + comp_err]++;
                 continue;
             }
 
@@ -1316,8 +1788,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 rt.Register(fn.entry, cc.code);
             }
             if (!comp_err.empty()) {
-                std::lock_guard lk(stats.mu);
-                stats.skips[spec.mode + ":" + comp_err]++;
+                local_skips[spec.mode + ":" + comp_err]++;
                 continue;
             }
             if (spec.require_hle) {
@@ -1337,7 +1808,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 }
             }
             arena.SyncSlots(rt.slots);
-            stats.compiled.fetch_add(1, std::memory_order_relaxed);
+            ++local_comp;
 
             // Invalidate Dynarmic's cached driver/code blocks so it executes the new program!
             if (spec.is_real) {
@@ -1346,18 +1817,23 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 jit.ClearCache();
             }
 
+            // Initialize 512 KiB guest RAM once per program; per-state loops restore ONLY dirty pages!
+            FillRandomBytes(data_init, rng, spec.is_real);
+            FillRandomBytes(stack_init, rng, spec.is_real);
+            std::memcpy(mem.base + kMDataBase, data_init.data(), kMDataSize);
+            std::memcpy(mem.base + kMStackBase, stack_init.data(), kMStackSize);
+
             const int nstates = std::max(1, cfg.states_per_prog);
             for (int si = 0; si < nstates; ++si) {
-                FillRandomBytes(data_init, rng, spec.is_real);
-                FillRandomBytes(stack_init, rng, spec.is_real);
                 GuestState init;
                 MakeRandomState(init, rng, mem, spec, cfg.test_unmapped_writes);
 
                 // ---- Reference run (Dynarmic callbacks-only) ----
-                std::memcpy(mem.base + kMDataBase, data_init.data(), kMDataSize);
-                std::memcpy(mem.base + kMStackBase, stack_init.data(), kMStackSize);
                 env.has_hole = spec.has_hole;
                 env.allow_unmapped = spec.allow_unmapped;
+                env.core_index = init.core_index;
+                env.dirty_data = 0;
+                env.dirty_stack = 0;
                 env.error.clear();
                 env.svc = false;
                 env.ticks_left = (spec.is_hle_memcpy || spec.is_hle_memset) ? 500000 : kMaxDynSteps;
@@ -1371,8 +1847,16 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 jit.ClearExclusiveState();
                 jit.Run();
                 if (!env.error.empty() || !env.svc) {
-                    std::lock_guard lk(stats.mu);
-                    stats.skips[spec.mode + ":" + (env.error.empty() ? "no_svc" : env.error)]++;
+                    // Restore any pages Dynarmic dirtied before halting
+                    for (u64 m = env.dirty_data; m; m &= m - 1) {
+                        const u64 p = static_cast<u64>(std::countr_zero(m));
+                        std::memcpy(mem.base + kMDataBase + p * 4096, data_init.data() + p * 4096, 4096);
+                    }
+                    for (u64 m = env.dirty_stack; m; m &= m - 1) {
+                        const u64 p = static_cast<u64>(std::countr_zero(m));
+                        std::memcpy(mem.base + kMStackBase + p * 4096, stack_init.data() + p * 4096, 4096);
+                    }
+                    local_skips[spec.mode + ":" + (env.error.empty() ? "no_svc" : env.error)]++;
                     continue;
                 }
 
@@ -1385,21 +1869,26 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                     ref.v[i][0] = v[0];
                     ref.v[i][1] = v[1];
                 }
-                std::memcpy(ref_data.data(), mem.base + kMDataBase, kMDataSize);
-                std::memcpy(ref_stack.data(), mem.base + kMStackBase, kMStackSize);
+                // Snapshot ONLY dirty pages from Dynarmic and restore them to data_init/stack_init for AOT
+                for (u64 m = env.dirty_data; m; m &= m - 1) {
+                    const u64 p = static_cast<u64>(std::countr_zero(m));
+                    std::memcpy(ref_data.data() + p * 4096, mem.base + kMDataBase + p * 4096, 4096);
+                    std::memcpy(mem.base + kMDataBase + p * 4096, data_init.data() + p * 4096, 4096);
+                }
+                for (u64 m = env.dirty_stack; m; m &= m - 1) {
+                    const u64 p = static_cast<u64>(std::countr_zero(m));
+                    std::memcpy(ref_stack.data() + p * 4096, mem.base + kMStackBase + p * 4096, 4096);
+                    std::memcpy(mem.base + kMStackBase + p * 4096, stack_init.data() + p * 4096, 4096);
+                }
 
                 // ---- Candidate run (Production AOT backend) ----
-                std::memcpy(mem.base + kMDataBase, data_init.data(), kMDataSize);
-                std::memcpy(mem.base + kMStackBase, stack_init.data(), kMStackSize);
-                std::fill(mem.write_track.begin(), mem.write_track.end(), u8{0});
+                clear_wt_windows();
                 GuestState st = init;
                 st.fast_table = rt.dispatch.FastTable();
 
                 t_fctx.active_fpcr = init.fpcr;
                 t_fctx.has_hole = spec.has_hole;
                 t_fctx.allow_unmapped = spec.allow_unmapped;
-                // Protect either all pages (fault_pages), or the unmapped hole page 14, or a random mid-page in HLE mode!
-                const bool hle_mid_fault = (spec.mode == "hle") && cfg.fault_pages;
                 t_fctx.fault_pages = cfg.fault_pages;
                 if (cfg.fault_pages) {
                     ProtectRange(mem.base + kMDataBase, kMDataSize, false);
@@ -1410,11 +1899,10 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
 
                 const u64 rec_before = t_fctx.recoveries;
                 const unsigned int prev_mxcsr = _mm_getcsr();
-                // Mirror production EmitHostEntryTrampoline: load guest MXCSR (0x9FC0 when FPCR.FZ set).
                 _mm_setcsr((init.fpcr & 0x01000000u) ? 0x9FC0u : 0x1F80u);
                 const bool ran_ok = global_handler.RunProtected(rt.entries.at(kMDriver), &st, mem.base);
                 _mm_setcsr(prev_mxcsr);
-                stats.recoveries.fetch_add(t_fctx.recoveries - rec_before, std::memory_order_relaxed);
+                local_recs += (t_fctx.recoveries - rec_before);
 
                 if (cfg.fault_pages) {
                     ProtectRange(mem.base + kMDataBase, kMDataSize, true);
@@ -1422,21 +1910,43 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 } else if (spec.has_hole) {
                     ProtectRange(mem.base + kMHoleAddr, 4096, true);
                 }
-                (void)hle_mid_fault;
 
-                // If real function hit an uncompiled callee or FPCR exit, treat as skip (not mismatch)
-                if (ran_ok && spec.is_real &&
-                    (st.exit == ExitUnsupported || st.exit == ExitIndirect || st.exit == NxCpu::Aot::AotExitFpcr)) {
-                    std::lock_guard lk(stats.mu);
-                    stats.skips[spec.mode + ":aot_exit_" + std::to_string(st.exit)]++;
+                // Collect AOT-marked pages from write_track (64+64 bytes = 2 cache lines!)
+                u64 aot_data = 0, aot_stack = 0;
+                for (u64 p = 0; p < kMDataSize / 4096; ++p) {
+                    if (mem.write_track[(kMDataBase >> 12) + p]) aot_data |= u64{1} << p;
+                }
+                for (u64 p = 0; p < kMStackSize / 4096; ++p) {
+                    if (mem.write_track[(kMStackBase >> 12) + p]) aot_stack |= u64{1} << p;
+                }
+                const u64 check_data = env.dirty_data | aot_data;
+                const u64 check_stack = env.dirty_stack | aot_stack;
+                const bool full_scan = cfg.backend_opts.hw_write_track || (si == nstates - 1);
+
+                // If real function hit an uncompiled callee/FPCR exit, or guest overwrote saved X30 on the stack
+                // (e.g. corrupting byte 7 TBI tag or changing 0x7F000004 -> 0x7F000000), AOT safely hands st.pc
+                // back to Dynarmic via AotExitReturnMismatch (arm_dynarmic_64.cpp:643) — restore & skip.
+                const u64 pc56 = st.pc & 0x00FFFFFFFFFFFFFFull;
+                const bool ret_mismatch_fallback =
+                    ran_ok && st.exit == NxCpu::Aot::AotExitReturnMismatch &&
+                    (pc56 == kMDriver + 4 || pc56 == kMDriver);
+                if (ret_mismatch_fallback ||
+                    (ran_ok && spec.is_real &&
+                     (st.exit == ExitUnsupported || st.exit == ExitIndirect || st.exit == NxCpu::Aot::AotExitFpcr))) {
+                    for (u64 m = aot_data; m; m &= m - 1) {
+                        const u64 p = static_cast<u64>(std::countr_zero(m));
+                        std::memcpy(mem.base + kMDataBase + p * 4096, data_init.data() + p * 4096, 4096);
+                    }
+                    for (u64 m = aot_stack; m; m &= m - 1) {
+                        const u64 p = static_cast<u64>(std::countr_zero(m));
+                        std::memcpy(mem.base + kMStackBase + p * 4096, stack_init.data() + p * 4096, 4096);
+                    }
+                    local_skips[spec.mode + (ret_mismatch_fallback ? ":ret_mismatch_fallback" : (":aot_exit_" + std::to_string(st.exit)))]++;
                     continue;
                 }
 
-                stats.executions.fetch_add(1, std::memory_order_relaxed);
-                {
-                    std::lock_guard lk(stats.mu);
-                    stats.mode_execs[spec.mode]++;
-                }
+                ++local_execs;
+                local_mode_execs[spec.mode]++;
 
                 std::string diff;
                 if (!ran_ok) {
@@ -1452,27 +1962,32 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 } else if (std::string d = DiffStates(ref, st, spec.aapcs_only || saw_hle || cfg.backend_opts.aapcs_abi); !d.empty()) {
                     diff = d;
                 } else {
-                    // Compare all 512 KiB of data+stack memory AND L0/L1/L2 write_track_map!
                     for (int w = 0; w < 2 && diff.empty(); ++w) {
                         const u64 base = w ? kMStackBase : kMDataBase;
-                        const u64 sz   = w ? kMStackSize : kMDataSize;
                         const auto& r  = w ? ref_stack : ref_data;
                         const auto& b0 = w ? stack_init : data_init;
-                        if (std::memcmp(mem.base + base, r.data(), sz) != 0) {
-                            for (u64 off = 0; off < sz; ++off) {
-                                if (mem.base[base + off] != r[off]) {
-                                    char mbuf[96];
-                                    std::snprintf(mbuf, sizeof(mbuf), "mem @0x%llx ref=%02x got=%02x",
-                                                  static_cast<unsigned long long>(base + off), r[off], mem.base[base + off]);
-                                    diff = mbuf;
-                                    break;
+                        const u64 dmask = w ? env.dirty_stack : env.dirty_data;
+                        const u64 cmask = full_scan ? ~u64{0} : (w ? check_stack : check_data);
+                        for (u64 m = cmask; m; m &= m - 1) {
+                            const u64 pg_i = static_cast<u64>(std::countr_zero(m));
+                            if (!w && spec.has_hole && pg_i == kMHolePage) continue;
+                            const u8* exp_p = ((dmask >> pg_i) & 1) ? (r.data() + pg_i * 4096) : (b0.data() + pg_i * 4096);
+                            const u8* got_p = mem.base + base + pg_i * 4096;
+                            if (std::memcmp(got_p, exp_p, 4096) != 0) {
+                                for (u64 off = 0; off < 4096; ++off) {
+                                    if (got_p[off] != exp_p[off]) {
+                                        char mbuf[96];
+                                        std::snprintf(mbuf, sizeof(mbuf), "mem @0x%llx ref=%02x got=%02x",
+                                                      static_cast<unsigned long long>(base + pg_i * 4096 + off),
+                                                      exp_p[off], got_p[off]);
+                                        diff = mbuf;
+                                        break;
+                                    }
                                 }
+                                break;
                             }
-                        }
-                        if (diff.empty() && !cfg.backend_opts.hw_write_track) {
-                            for (u64 pg_i = 0; pg_i < sz / 4096; ++pg_i) {
-                                if (!w && spec.has_hole && pg_i == kMHolePage) continue;
-                                if (std::memcmp(r.data() + pg_i * 4096, b0.data() + pg_i * 4096, 4096) == 0) continue;
+                            if (!cfg.backend_opts.hw_write_track && ((dmask >> pg_i) & 1) &&
+                                std::memcmp(exp_p, b0.data() + pg_i * 4096, 4096) != 0) {
                                 const u64 pg = (base >> 12) + pg_i;
                                 const bool m0 = mem.write_track[pg] != 0;
                                 const bool m2 = mem.write_track[kWriteTrackL2 + (pg >> 9)] != 0;
@@ -1489,6 +2004,16 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                     }
                 }
 
+                // Restore any pages modified by AOT so next state starts clean
+                for (u64 m = check_data; m; m &= m - 1) {
+                    const u64 p = static_cast<u64>(std::countr_zero(m));
+                    std::memcpy(mem.base + kMDataBase + p * 4096, data_init.data() + p * 4096, 4096);
+                }
+                for (u64 m = check_stack; m; m &= m - 1) {
+                    const u64 p = static_cast<u64>(std::countr_zero(m));
+                    std::memcpy(mem.base + kMStackBase + p * 4096, stack_init.data() + p * 4096, 4096);
+                }
+
                 if (!diff.empty()) {
                     stats.failures.fetch_add(1, std::memory_order_relaxed);
                     const std::string key = spec.mode + "|" + diff.substr(0, 32);
@@ -1503,6 +2028,15 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                     break;  // move on to next program after first failing state
                 }
             }
+        }
+        stats.programs.fetch_add(local_progs, std::memory_order_relaxed);
+        stats.compiled.fetch_add(local_comp, std::memory_order_relaxed);
+        stats.executions.fetch_add(local_execs, std::memory_order_relaxed);
+        stats.recoveries.fetch_add(local_recs, std::memory_order_relaxed);
+        {
+            std::lock_guard lk(stats.mu);
+            for (const auto& [m, c] : local_mode_execs) stats.mode_execs[m] += c;
+            for (const auto& [k, c] : local_skips) stats.skips[k] += c;
         }
         t_fctx.arena = nullptr;
         t_fctx.membase = nullptr;

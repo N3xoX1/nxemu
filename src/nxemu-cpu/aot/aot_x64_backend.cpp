@@ -1471,6 +1471,23 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
             if (fn.needs_default_fpcr) stop(fpcr, AotExitFpcr);
         }
     }
+    if (needs_fma_const32 || needs_fma_const64) {
+        c.align(16);
+        if (needs_fma_const32) {
+            c.L(const_fma_abs32);
+            for (int k = 0; k < 4; ++k) c.dd(0x7FFFFFFFu);
+            c.L(const_fma_min32);
+            for (int k = 0; k < 4; ++k) c.dd(0x00800000u);
+        }
+        if (needs_fma_const64) {
+            c.L(const_fma_abs64);
+            c.dq(0x7FFFFFFFFFFFFFFFull);
+            c.dq(0x7FFFFFFFFFFFFFFFull);
+            c.L(const_fma_min64);
+            c.dq(0x0010000000000000ull);
+            c.dq(0x0010000000000000ull);
+        }
+    }
     code_size = c.getSize();
     traps = trap_sites;
     calls = call_sites;

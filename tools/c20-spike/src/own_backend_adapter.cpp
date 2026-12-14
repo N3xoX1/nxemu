@@ -31,6 +31,7 @@ NxCpu::Aot::AotCompilerOptions ToCompilerOptions(const OwnOptions& o) {
     co.fastmem_traps = o.fastmem_traps;
     co.call_liveness = o.call_liveness;
     co.pin_x8 = o.pin_x8;
+    co.local_branch = o.local_branch;
     return co;
 }
 

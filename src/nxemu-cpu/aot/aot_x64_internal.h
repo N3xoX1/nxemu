@@ -254,6 +254,8 @@ private:
     Label return_mismatch, indirect_miss;
     bool needs_indirect_miss = false;
     Label wt_mark_thunk, cold_save_thunk, cold_restore_thunk;
+    Label const_fma_abs32, const_fma_min32, const_fma_abs64, const_fma_min64;
+    bool needs_fma_const32 = false, needs_fma_const64 = false;
     u32 wt_cold_count = 0, fp_cold_count = 0;
     bool has_calls = false;
     bool PinX8() const { return (opts.ToIrOptionFlags() & IrOptPinX8) != 0; }
@@ -653,9 +655,7 @@ private:
             return rax;
         }
         if (l.gpr >= 0) {
-            if (!l.alias) {
-                locked_gpr |= 1u << l.gpr;
-            }
+            locked_gpr |= 1u << l.gpr;
             return R(l.gpr);
         }
         if (l.xmm >= 0) {  // an XMM class value read as an integer
@@ -696,9 +696,7 @@ private:
             return xmm0;
         }
         if (l.xmm >= 0) {
-            if (!l.alias) {
-                locked_xmm |= 1u << l.xmm;
-            }
+            locked_xmm |= 1u << l.xmm;
             return X(l.xmm);
         }
         if (l.gpr >= 0) {

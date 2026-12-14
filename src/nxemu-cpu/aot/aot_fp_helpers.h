@@ -15,6 +15,7 @@
 #include "dynarmic/common/fp/fpcr.h"
 #include "dynarmic/common/fp/fpsr.h"
 #include "dynarmic/common/fp/op/FPConvert.h"
+#include "dynarmic/common/fp/op/FPMulAdd.h"
 #include "dynarmic/common/fp/op/FPRSqrtEstimate.h"
 #include "dynarmic/common/fp/op/FPRSqrtStepFused.h"
 #include "dynarmic/common/fp/op/FPRecipEstimate.h"
@@ -49,6 +50,8 @@ enum Op : std::uint64_t {
     kRSqrtStep = 9,
     kRoundInt = 10,      // fbits field = exact flag
     kDoubleToSingle = 11,
+    kMulAdd = 12,
+    kMulSub = 13,
 };
 
 constexpr std::uint64_t Info(Op op, unsigned bits, bool scalar) {
@@ -153,7 +156,7 @@ T MinMax(T a, T b, std::uint64_t op, bool fz = false) {
 }
 
 template<typename T>
-std::uint64_t Lane(std::uint64_t info, T a, T b, std::uint32_t fpcr_val = 0) {
+std::uint64_t Lane(std::uint64_t info, T a, T b, T c, std::uint32_t fpcr_val = 0) {
     using namespace Dynarmic::FP;
     FPCR fpcr{fpcr_val};
     FPSR fpsr{};
@@ -176,6 +179,10 @@ std::uint64_t Lane(std::uint64_t info, T a, T b, std::uint32_t fpcr_val = 0) {
         return FPRSqrtStepFused<T>(a, b, fpcr, fpsr);
     case kRoundInt:
         return FPRoundInt<T>(a, fpcr, rounding, ((info >> kFbitsShift) & 1) != 0, fpsr);
+    case kMulAdd:
+        return FPMulAdd<T>(a, b, c, fpcr, fpsr);
+    case kMulSub:
+        return FPMulSub<T>(a, b, c, fpcr, fpsr);
     default:
         return 0;
     }
@@ -201,15 +208,17 @@ inline void Run(std::uint8_t* p, std::uint64_t info, std::uint32_t fpcr_val = 0)
     for (unsigned i = 0; i < lanes; ++i) {
         std::uint64_t r;
         if (bits == 32) {
-            std::uint32_t a, b;
+            std::uint32_t a, b, c;
             std::memcpy(&a, p + 4 * i, 4);
             std::memcpy(&b, p + 16 + 4 * i, 4);
-            r = Lane<std::uint32_t>(info, a, b, fpcr_val);
+            std::memcpy(&c, p + 32 + 4 * i, 4);
+            r = Lane<std::uint32_t>(info, a, b, c, fpcr_val);
         } else {
-            std::uint64_t a, b;
+            std::uint64_t a, b, c;
             std::memcpy(&a, p + 8 * i, 8);
             std::memcpy(&b, p + 16 + 8 * i, 8);
-            r = Lane<std::uint64_t>(info, a, b, fpcr_val);
+            std::memcpy(&c, p + 32 + 8 * i, 8);
+            r = Lane<std::uint64_t>(info, a, b, c, fpcr_val);
         }
         if (to_fixed && !(info & kDst64)) {
             r &= 0xFFFFFFFFull;

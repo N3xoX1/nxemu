@@ -21,11 +21,13 @@ namespace C20 {
 // ---- GuestMemory ------------------------------------------------------------------------------
 
 bool GuestMemory::Init() {
+    constexpr u64 kLowGuard = u64{16} << 20;  // guard below r14 so small negative offsets (e.g. [0 - 8]) fault cleanly
 #ifdef _WIN32
-    base = static_cast<u8*>(VirtualAlloc(nullptr, kGuestSpace, MEM_RESERVE, PAGE_NOACCESS));
+    u8* raw = static_cast<u8*>(VirtualAlloc(nullptr, kLowGuard + kGuestSpace, MEM_RESERVE, PAGE_NOACCESS));
+    base = raw ? raw + kLowGuard : nullptr;
 #else
-    void* p = mmap(nullptr, kGuestSpace, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    base = p == MAP_FAILED ? nullptr : static_cast<u8*>(p);
+    void* p = mmap(nullptr, kLowGuard + kGuestSpace, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    base = p == MAP_FAILED ? nullptr : static_cast<u8*>(p) + kLowGuard;
 #endif
     write_track.assign(kWriteTrackL1 + 64, 1);  // steady state: every page already marked
     return base != nullptr;

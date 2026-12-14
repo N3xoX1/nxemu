@@ -1433,7 +1433,34 @@ bool OwnCompiler::LowerInst(u32 g) {
             default: c.vfnmadd231sd(d, b, cc); break;
             }
             if (!opts.fast_nan) {
-                NanFixScalar(g, d, wide, three ? 3 : 2, o == O(Op::FPMulSub32) || o == O(Op::FPMulSub64));
+                if (three) {
+                    // Under FPCR.FZ=1, ARM64 flushes tininess BEFORE rounding whereas x86 vfmadd
+                    // flushes AFTER rounding (observable when |d| == FLT_MIN / DBL_MIN). Route both
+                    // NaN and |d| == smallest_normal to FpHelper::kMulAdd / kMulSub (0 extra XMMs).
+                    const Reg64 t = ScratchGpr();
+                    Label cold, back;
+                    if (wide) {
+                        c.vucomisd(d, d);
+                        c.jp(cold, CodeGenerator::T_NEAR);
+                        c.vmovq(t, d);
+                        c.add(t, t);
+                        c.ror(t, 53);
+                        c.cmp(t, 1);
+                        c.je(cold, CodeGenerator::T_NEAR);
+                    } else {
+                        c.vmovd(t.cvt32(), d);
+                        c.add(t.cvt32(), t.cvt32());
+                        c.cmp(t.cvt32(), 0x01000000u);
+                        c.je(cold, CodeGenerator::T_NEAR);
+                        c.cmp(t.cvt32(), 0xFF000000u);
+                        c.ja(cold, CodeGenerator::T_NEAR);
+                    }
+                    c.L(back);
+                    FpCold(cold, back, {a.getIdx(), b.getIdx(), cc.getIdx()}, d.getIdx(), wide ? 2 : 1,
+                           FpHelper::Info(is_sub_fma ? FpHelper::kMulSub : FpHelper::kMulAdd, wide ? 64 : 32, true));
+                } else {
+                    NanFixScalar(g, d, wide, 2, false);
+                }
             }
         }
         if (!xmm_class[Pos(g)]) {  // the integer view is wanted: keep it in a GPR
@@ -2189,11 +2216,10 @@ bool OwnCompiler::LowerInst(u32 g) {
     }
     case Op::VectorReduceAdd32: {
         const Xmm a = ArgXmm(i, 0);
-        const Xmm t = ScratchXmm();
-        c.vphaddd(t, a, a);
-        c.vphaddd(t, t, t);
-        const Reg64 d = DefGpr(g);
-        c.vmovd(d.cvt32(), t);
+        const Xmm d = DefXmm(g);
+        c.vphaddd(d, a, a);
+        c.vphaddd(d, d, d);
+        c.vinsertps(d, d, d, 0x0E);  // zero lanes 1..3 (U128 result)
         break;
     }
     case Op::VectorSignExtend8: case Op::VectorSignExtend16: case Op::VectorSignExtend32: {
@@ -2545,7 +2571,8 @@ bool OwnCompiler::LowerInst(u32 g) {
         if (skip_xmm_zext[Pos(g)]) {
             if (i.args[0].kind == 1) {
                 const u32 r0 = Ref(i, 0);
-                if (r0 >= base && r0 < base + loc.size() && L(r0).xmm >= 0 && last[r0 - base] > Pos(g) &&
+                if (r0 >= base && r0 < base + loc.size() && L(r0).xmm >= 0 &&
+                    xmm_owner[L(r0).xmm] == kPinned && last[r0 - base] > Pos(g) &&
                     last[Pos(g)] <= last[r0 - base]) {
                     Alias(g, L(r0).xmm, true, L(r0).xmm_lane);
                     break;
@@ -2866,8 +2893,29 @@ bool OwnCompiler::LowerInst(u32 g) {
             Alias(g, q_pin[direct_pin_q[Pos(g)]], true);
         }
         if (!opts.fast_nan) {
-            if (three) NanFixVectorRegs(d, wide, {a.getIdx(), b.getIdx(), cc.getIdx()});
-            else NanFixVectorRegs(d, wide, {a.getIdx(), b.getIdx()});
+            if (three) {
+                // Route NaN OR any lane with |lane| == smallest_normal (FPCR.FZ before-rounding flush)
+                // to exact FpHelper::kMulAdd using pure AVX (1 scratch XMM, 0 GPRs, 1 branch).
+                // Predicate 8 (EQ_UQ) yields all-ones for |d[k]| == FLT_MIN/DBL_MIN OR NaN.
+                const Xmm tmp = ScratchXmm();
+                Label cold, back;
+                if (wide) {
+                    needs_fma_const64 = true;
+                    c.vandpd(tmp, d, ptr[rip + const_fma_abs64]);
+                    c.vcmppd(tmp, tmp, ptr[rip + const_fma_min64], 8);
+                } else {
+                    needs_fma_const32 = true;
+                    c.vandps(tmp, d, ptr[rip + const_fma_abs32]);
+                    c.vcmpps(tmp, tmp, ptr[rip + const_fma_min32], 8);
+                }
+                c.vptest(tmp, tmp);
+                c.jnz(cold, CodeGenerator::T_NEAR);
+                c.L(back);
+                FpCold(cold, back, {a.getIdx(), b.getIdx(), cc.getIdx()}, d.getIdx(), 0,
+                       FpHelper::Info(FpHelper::kMulAdd, wide ? 64 : 32, false));
+            } else {
+                NanFixVectorRegs(d, wide, {a.getIdx(), b.getIdx()});
+            }
         }
         break;
     }

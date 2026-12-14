@@ -62,6 +62,7 @@ struct OwnOptions {
     bool fastmem_traps = false;
     bool call_liveness = false;
     bool pin_x8 = false;
+    bool local_branch = false;
     const char* name = "own";
 };
 
