@@ -177,7 +177,7 @@ foreach(source attribute basic_block condition flow_test ir_emitter microinstruc
     target_sources(test_shader_fuzz PRIVATE
         "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/frontend/ir/${source}.cpp")
 endforeach()
-foreach(source constant_propagation_pass dead_code_elimination_pass identity_removal_pass verification_pass)
+foreach(source constant_propagation_pass dead_code_elimination_pass identity_removal_pass ssa_cse_pass verification_pass)
     target_sources(test_shader_fuzz PRIVATE
         "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/ir_opt/${source}.cpp")
 endforeach()

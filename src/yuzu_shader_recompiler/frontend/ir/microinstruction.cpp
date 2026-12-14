@@ -307,10 +307,11 @@ void Inst::SetArg(size_t index, Value value) {
     if (!value.IsImmediate()) {
         Use(value);
     }
+    const IR::Value normalized{PhiOperand(value)};
     if (op == Opcode::Phi) {
-        phi_args[index].second = PhiOperand(value);
+        phi_args[index].second = normalized;
     } else {
-        args[index] = value;
+        args[index] = normalized;
     }
 }
 
@@ -377,7 +378,7 @@ void Inst::ReplaceUsesWith(Value replacement) {
     if (!replacement.IsImmediate()) {
         Use(replacement);
     }
-    args[0] = replacement;
+    args[0] = PhiOperand(replacement);
 }
 
 void Inst::ReplaceOpcode(IR::Opcode opcode) {
@@ -458,7 +459,13 @@ void Inst::UndoUse(const Value& value) {
         RemovePseudoInstruction(assoc_inst->in_bounds_inst, Opcode::GetInBoundsFromOp);
         break;
     default:
-        break;
+        return;
+    }
+    // Release associated_insts when no pseudo-operation remains attached so
+    // HasAssociatedPseudoOperation() accurately reflects live pseudo-ops after DCE.
+    if (assoc_inst && assoc_inst->zero_inst == nullptr && assoc_inst->sign_inst == nullptr &&
+        assoc_inst->carry_inst == nullptr && assoc_inst->overflow_inst == nullptr) {
+        assoc_inst.reset();
     }
 }
 

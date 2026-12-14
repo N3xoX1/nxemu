@@ -502,7 +502,9 @@ std::vector<EvalValue> EvaluateProgram(const IR::Program& program,
 void RunOptPipeline(DummyEnv& env, IR::Program& program) {
     Opt::DeadCodeEliminationPass(program);
     Opt::ConstantPropagationPass(env, program);
-    Opt::IdentityRemovalPass(program);
+    Opt::VerificationPass(program);
+    Opt::ConstantPropagationPass(env, program);
+    Opt::SsaCsePass(program);
     Opt::DeadCodeEliminationPass(program);
     Opt::VerificationPass(program);
 }
@@ -858,11 +860,336 @@ void FuzzDiamondPhiPrograms(u64 seed, int count) {
     }
 }
 
+void TargetedRegressionTests() {
+    // 1. Dead CC flag pseudo-op must NOT block IAdd32 folding after DCE.
+    {
+        Shader::ObjectPool<IR::Inst> pool{32};
+        IR::Block b{pool};
+        IR::Program prog;
+        prog.blocks = {&b};
+        prog.post_order_blocks = {&b};
+        DummyEnv env;
+
+        b.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{0U}});
+        IR::Inst& x = b.back();
+        b.AppendNewInst(IR::Opcode::IAdd32, {IR::Value{&x}, IR::Value{0U}});
+        IR::Inst& add = b.back();
+        b.AppendNewInst(IR::Opcode::GetCarryFromOp, {IR::Value{&add}}); // intentionally dead!
+        b.AppendNewInst(IR::Opcode::GetOverflowFromOp, {IR::Value{&add}}); // intentionally dead!
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&add}});
+        IR::Inst& ref = b.back();
+
+        RunOptPipeline(env, prog);
+        Require(ref.Arg(0).Resolve() == IR::Value{&x}, "dead CC flags blocked IAdd32(x, 0) -> x");
+    }
+
+    // 2. Predicate-via-SelectU32 collapse: INotEqual(SelectU32(cond, 1, 0), 0) -> cond.
+    {
+        Shader::ObjectPool<IR::Inst> pool{32};
+        IR::Block b{pool};
+        IR::Program prog;
+        prog.blocks = {&b};
+        prog.post_order_blocks = {&b};
+        DummyEnv env;
+
+        b.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{0U}});
+        IR::Inst& x = b.back();
+        b.AppendNewInst(IR::Opcode::ULessThan, {IR::Value{&x}, IR::Value{42U}});
+        IR::Inst& cond = b.back();
+        b.AppendNewInst(IR::Opcode::SelectU32, {IR::Value{&cond}, IR::Value{1U}, IR::Value{0U}});
+        IR::Inst& sel = b.back();
+        b.AppendNewInst(IR::Opcode::INotEqual, {IR::Value{&sel}, IR::Value{0U}});
+        IR::Inst& cmp = b.back();
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&cmp}});
+        IR::Inst& ref = b.back();
+
+        RunOptPipeline(env, prog);
+        Require(ref.Arg(0).Resolve() == IR::Value{&cond},
+                "SelectU32 predicate roundtrip did not collapse to cond");
+    }
+
+    // 3. Dominator CSE eliminates duplicate GetCbufU32 + arithmetic + trivial Phi.
+    {
+        Shader::ObjectPool<IR::Inst> pool{64};
+        IR::Block entry{pool}, left{pool}, right{pool}, merge{pool};
+        entry.AddBranch(&left);
+        entry.AddBranch(&right);
+        left.AddBranch(&merge);
+        right.AddBranch(&merge);
+        IR::Program prog;
+        prog.blocks = {&entry, &left, &right, &merge};
+        prog.post_order_blocks = {&merge, &right, &left, &entry};
+        DummyEnv env;
+
+        entry.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{8U}});
+        IR::Inst& c0 = entry.back();
+        entry.AppendNewInst(IR::Opcode::IMul32, {IR::Value{&c0}, IR::Value{16U}});
+        IR::Inst& mul_e = entry.back();
+        entry.AppendNewInst(IR::Opcode::Reference, {IR::Value{&mul_e}});
+
+        left.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{8U}});
+        IR::Inst& c0_l = left.back();
+        left.AppendNewInst(IR::Opcode::ShiftLeftLogical32, {IR::Value{&c0_l}, IR::Value{4U}});
+        IR::Inst& shl_l = left.back();
+
+        right.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{8U}});
+        IR::Inst& c0_r = right.back();
+        right.AppendNewInst(IR::Opcode::IMul32, {IR::Value{16U}, IR::Value{&c0_r}});
+        IR::Inst& mul_r = right.back();
+
+        merge.AppendNewInst(IR::Opcode::Phi, {});
+        IR::Inst& phi = merge.back();
+        phi.SetFlags(IR::Type::U32);
+        phi.AddPhiOperand(&left, IR::Value{&shl_l});
+        phi.AddPhiOperand(&right, IR::Value{&mul_r});
+        merge.AppendNewInst(IR::Opcode::Reference, {IR::Value{&phi}});
+
+        RunOptPipeline(env, prog);
+        Require(phi.Arg(0).Resolve() == IR::Value{&mul_e} &&
+                    phi.Arg(1).Resolve() == IR::Value{&mul_e},
+                "dominator CSE + power-of-2 mul did not unify dominated branches");
+    }
+
+    // 4. IEEE-754 safety: FPMul32(inf, 0.0f) must NOT be mis-folded to 0.0f!
+    {
+        Shader::ObjectPool<IR::Inst> pool{32};
+        IR::Block b{pool};
+        IR::Program prog;
+        prog.blocks = {&b};
+        prog.post_order_blocks = {&b};
+        DummyEnv env;
+
+        b.AppendNewInst(IR::Opcode::GetAttribute, {IR::Value{IR::Attribute::Generic0X}, IR::Value{0U}});
+        IR::Inst& x = b.back();
+        b.AppendNewInst(IR::Opcode::FPMul32, {IR::Value{&x}, IR::Value{0.0f}});
+        IR::Inst& mul = b.back();
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&mul}});
+        IR::Inst& ref = b.back();
+
+        RunOptPipeline(env, prog);
+        Require(!ref.Arg(0).IsImmediate(), "FPMul32(x, 0.0f) must not fold for unknown x (inf*0=NaN)");
+    }
+
+    // 5. Upstream FoldISub32 non-commutativity regression: cbuf - (x + cbuf) == -x, NOT +x!
+    {
+        Shader::ObjectPool<IR::Inst> pool{32};
+        IR::Block b{pool};
+        IR::Program prog;
+        prog.blocks = {&b};
+        prog.post_order_blocks = {&b};
+        DummyEnv env;
+
+        b.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{0U}});
+        IR::Inst& c0 = b.back();
+        b.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{12U}});
+        IR::Inst& x = b.back();
+        b.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{0U}});
+        IR::Inst& c0_dup = b.back();
+        b.AppendNewInst(IR::Opcode::IAdd32, {IR::Value{&x}, IR::Value{&c0_dup}});
+        IR::Inst& sum = b.back();
+        b.AppendNewInst(IR::Opcode::ISub32, {IR::Value{&c0}, IR::Value{&sum}});
+        IR::Inst& sub = b.back();
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&sub}});
+
+        EvalInputs in;
+        in.cbuf[0] = 100U;
+        in.cbuf[3] = 7U;
+        const auto before = EvaluateProgram(prog, {&b}, {nullptr}, in);
+        RunOptPipeline(env, prog);
+        const auto after = EvaluateProgram(prog, {&b}, {nullptr}, in);
+        Require(before.size() == 1 && after.size() == 1 && ValuesEqual(before[0], after[0]),
+                "FoldISub32 miscompiled cbuf - (x + cbuf)");
+    }
+
+    // 6. Interleaved trivial Phi between two non-trivial Phis must stay contiguous for PatchPhiNodes.
+    {
+        Shader::ObjectPool<IR::Inst> pool{64};
+        IR::Block entry{pool}, left{pool}, right{pool}, merge{pool};
+        entry.AddBranch(&left);
+        entry.AddBranch(&right);
+        left.AddBranch(&merge);
+        right.AddBranch(&merge);
+        IR::Program prog;
+        prog.blocks = {&entry, &left, &right, &merge};
+        prog.post_order_blocks = {&merge, &right, &left, &entry};
+        DummyEnv env;
+
+        entry.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{0U}});
+        IR::Inst& c0 = entry.back();
+        left.AppendNewInst(IR::Opcode::IAdd32, {IR::Value{&c0}, IR::Value{1U}});
+        IR::Inst& l1 = left.back();
+        left.AppendNewInst(IR::Opcode::IAdd32, {IR::Value{&c0}, IR::Value{2U}});
+        IR::Inst& l3 = left.back();
+        right.AppendNewInst(IR::Opcode::IAdd32, {IR::Value{&c0}, IR::Value{3U}});
+        IR::Inst& r1 = right.back();
+        right.AppendNewInst(IR::Opcode::IAdd32, {IR::Value{&c0}, IR::Value{4U}});
+        IR::Inst& r3 = right.back();
+
+        merge.AppendNewInst(IR::Opcode::Phi, {});
+        IR::Inst& phi1 = merge.back();
+        phi1.SetFlags(IR::Type::U32);
+        phi1.AddPhiOperand(&left, IR::Value{&l1});
+        phi1.AddPhiOperand(&right, IR::Value{&r1});
+
+        merge.AppendNewInst(IR::Opcode::Phi, {});
+        IR::Inst& phi2_trivial = merge.back();
+        phi2_trivial.SetFlags(IR::Type::U32);
+        phi2_trivial.AddPhiOperand(&left, IR::Value{&c0});
+        phi2_trivial.AddPhiOperand(&right, IR::Value{&c0});
+
+        merge.AppendNewInst(IR::Opcode::Phi, {});
+        IR::Inst& phi3 = merge.back();
+        phi3.SetFlags(IR::Type::U32);
+        phi3.AddPhiOperand(&left, IR::Value{&l3});
+        phi3.AddPhiOperand(&right, IR::Value{&r3});
+
+        merge.AppendNewInst(IR::Opcode::Reference, {IR::Value{&phi1}});
+        merge.AppendNewInst(IR::Opcode::Reference, {IR::Value{&phi2_trivial}});
+        IR::Inst& ref2 = merge.back();
+        merge.AppendNewInst(IR::Opcode::Reference, {IR::Value{&phi3}});
+
+        RunOptPipeline(env, prog);
+        Require(phi1.GetOpcode() == IR::Opcode::Phi &&
+                    phi2_trivial.GetOpcode() == IR::Opcode::Phi &&
+                    phi3.GetOpcode() == IR::Opcode::Phi &&
+                    ref2.Arg(0).Resolve() == IR::Value{&phi2_trivial},
+                "SsaCsePass must preserve contiguous Phi nodes for SPIR-V PatchPhiNodes");
+    }
+
+    // 7. DemoteCombinationPass-style AbstractSyntaxNode::If holding LogicalOr(false, cond)
+    // with DestructiveAddUsage(1) must NEVER be invalidated to Void.
+    {
+        Shader::ObjectPool<IR::Inst> pool{32};
+        IR::Block entry{pool}, body{pool}, merge{pool};
+        entry.AddBranch(&body);
+        entry.AddBranch(&merge);
+        body.AddBranch(&merge);
+
+        entry.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{0U}});
+        IR::Inst& x = entry.back();
+        entry.AppendNewInst(IR::Opcode::IEqual, {IR::Value{&x}, IR::Value{0U}});
+        IR::Inst& cmp = entry.back();
+        entry.AppendNewInst(IR::Opcode::LogicalOr, {IR::Value{false}, IR::Value{&cmp}});
+        IR::Inst& demote_cond = entry.back();
+        demote_cond.DestructiveAddUsage(1);
+
+        IR::Program prog;
+        prog.blocks = {&entry, &body, &merge};
+        prog.post_order_blocks = {&merge, &body, &entry};
+        IR::AbstractSyntaxNode n0{};
+        n0.type = IR::AbstractSyntaxNode::Type::Block;
+        n0.data.block = &entry;
+        IR::AbstractSyntaxNode n1{};
+        n1.type = IR::AbstractSyntaxNode::Type::If;
+        n1.data.if_node = {IR::U1{IR::Value{&demote_cond}}, &body, &merge};
+        IR::AbstractSyntaxNode n2{};
+        n2.type = IR::AbstractSyntaxNode::Type::Block;
+        n2.data.block = &body;
+        IR::AbstractSyntaxNode n3{};
+        n3.type = IR::AbstractSyntaxNode::Type::EndIf;
+        n3.data.end_if = {&merge};
+        IR::AbstractSyntaxNode n4{};
+        n4.type = IR::AbstractSyntaxNode::Type::Block;
+        n4.data.block = &merge;
+        prog.syntax_list = {n0, n1, n2, n3, n4};
+
+        DummyEnv env;
+        Opt::DeadCodeEliminationPass(prog);
+        Opt::ConstantPropagationPass(env, prog);
+        Opt::SsaCsePass(prog);
+        Opt::ConstantPropagationPass(env, prog);
+        Opt::SsaCsePass(prog);
+        Opt::DeadCodeEliminationPass(prog);
+        Require(prog.syntax_list[1].data.if_node.cond.Resolve() == IR::Value{&cmp},
+                "DemoteCombinationPass syntax_list condition was invalidated");
+    }
+
+    // 8. ConvertF32F16(ConvertF16F32(x)) is lossy FP16 quantization and must NOT fold to x.
+    {
+        Shader::ObjectPool<IR::Inst> pool{32};
+        IR::Block b{pool};
+        IR::Program prog;
+        prog.blocks = {&b};
+        prog.post_order_blocks = {&b};
+        DummyEnv env;
+
+        b.AppendNewInst(IR::Opcode::GetAttribute, {IR::Value{IR::Attribute::Generic0X}, IR::Value{0U}});
+        IR::Inst& x = b.back();
+        b.AppendNewInst(IR::Opcode::ConvertF16F32, {IR::Value{&x}});
+        IR::Inst& h = b.back();
+        b.AppendNewInst(IR::Opcode::ConvertF32F16, {IR::Value{&h}});
+        IR::Inst& back = b.back();
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&back}});
+        IR::Inst& ref = b.back();
+
+        RunOptPipeline(env, prog);
+        Require(ref.Arg(0).Resolve() == IR::Value{&back},
+                "ConvertF32F16(ConvertF16F32(x)) must not fold away FP16 rounding");
+    }
+
+    // 9. FPMul32 with FmzMode::FTZ and 1.0f must not elide denorm flushing.
+    {
+        Shader::ObjectPool<IR::Inst> pool{32};
+        IR::Block b{pool};
+        IR::Program prog;
+        prog.blocks = {&b};
+        prog.post_order_blocks = {&b};
+        DummyEnv env;
+
+        b.AppendNewInst(IR::Opcode::GetAttribute, {IR::Value{IR::Attribute::Generic0X}, IR::Value{0U}});
+        IR::Inst& x = b.back();
+        b.AppendNewInst(IR::Opcode::FPMul32, {IR::Value{&x}, IR::Value{1.0f}});
+        IR::Inst& mul = b.back();
+        IR::FpControl ftz{};
+        ftz.fmz_mode = IR::FmzMode::FTZ;
+        mul.SetFlags(ftz);
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&mul}});
+        IR::Inst& ref = b.back();
+
+        RunOptPipeline(env, prog);
+        Require(ref.Arg(0).Resolve() == IR::Value{&mul},
+                "FPMul32.FTZ(x, 1.0f) must not be elided");
+    }
+
+    // 10. LogicalNot(IntCompare) must remain LogicalNot (not rewritten in-place to an inverted
+    // comparison opcode, which triggers NVIDIA VK_ERROR_DEVICE_LOST on TOTK world-load shaders).
+    {
+        Shader::ObjectPool<IR::Inst> pool{32};
+        IR::Block b{pool};
+        IR::Program prog;
+        prog.blocks = {&b};
+        prog.post_order_blocks = {&b};
+        DummyEnv env;
+
+        b.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{0U}});
+        IR::Inst& a = b.back();
+        b.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{4U}});
+        IR::Inst& c = b.back();
+        b.AppendNewInst(IR::Opcode::SLessThan, {IR::Value{&a}, IR::Value{&c}});
+        IR::Inst& cmp = b.back();
+        b.AppendNewInst(IR::Opcode::LogicalNot, {IR::Value{&cmp}});
+        IR::Inst& neg = b.back();
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&neg}});
+        IR::Inst& ref = b.back();
+
+        RunOptPipeline(env, prog);
+        Require(neg.GetOpcode() == IR::Opcode::LogicalNot &&
+                    ref.Arg(0).Resolve() == IR::Value{&neg},
+                "LogicalNot(SLessThan) must not be rewritten in-place");
+    }
+}
+
 } // namespace
 
 int main() {
-    FuzzSingleBlockPrograms(0x20261214ULL, 4000);
-    FuzzDiamondPhiPrograms(0x20261215ULL, 500);
-    std::printf("shader_fuzz: 4500 randomized SSA programs verified bit-exact\n");
-    return 0;
+    try {
+        TargetedRegressionTests();
+        FuzzSingleBlockPrograms(0x20261214ULL, 8000);
+        FuzzDiamondPhiPrograms(0x20261215ULL, 1000);
+        std::printf("shader_fuzz: 9000 randomized SSA programs + regressions verified bit-exact\n");
+        return 0;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "shader_fuzz EXCEPTION: %s\n", e.what());
+        return 1;
+    }
 }

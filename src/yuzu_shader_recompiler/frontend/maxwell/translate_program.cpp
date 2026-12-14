@@ -384,6 +384,7 @@ IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Blo
     }
     Optimization::SsaRewritePass(program);
 
+    Optimization::DeadCodeEliminationPass(program);
     Optimization::ConstantPropagationPass(env, program);
 
     Optimization::PositionPass(env, program);
@@ -394,6 +395,8 @@ IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Blo
     if (videoSettings.resolution_info.active) {
         Optimization::RescalingPass(program);
     }
+    Optimization::ConstantPropagationPass(env, program);
+    Optimization::SsaCsePass(program);
     Optimization::DeadCodeEliminationPass(program);
     if (videoSettings.renderer_debug) {
         Optimization::VerificationPass(program);
