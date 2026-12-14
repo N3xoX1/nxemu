@@ -181,7 +181,7 @@ std::vector<EvalValue> EvaluateProgram(const IR::Program& program,
                 throw std::runtime_error("Unsupported immediate type in shader_fuzz");
             }
         }
-        auto it = vals.find(rv.Inst());
+        std::unordered_map<const IR::Inst*, EvalValue>::iterator it = vals.find(rv.Inst());
         if (it == vals.end()) {
             throw std::runtime_error("Unresolved SSA value during shader_fuzz evaluation");
         }
@@ -538,7 +538,7 @@ void FuzzSingleBlockPrograms(u64 seed, int count) {
     Rng rng(seed);
     static constexpr std::array<u32, 10> kImmsU = {0U, 1U, 2U, 4U, 8U, 16U, 31U, 32U, 0xffffU, 0xffffffffU};
     static constexpr std::array<f32, 6> kImmsF = {0.0f, -0.0f, 1.0f, -1.0f, 0.5f, 2.0f};
-    const auto inputs = BuildTestInputs(rng);
+    const std::vector<EvalInputs> inputs = BuildTestInputs(rng);
 
     for (int iter = 0; iter < count; ++iter) {
         Shader::ObjectPool<IR::Inst> pool{64};
@@ -758,7 +758,7 @@ void FuzzSingleBlockPrograms(u64 seed, int count) {
         RunOptPipeline(env, program);
 
         for (std::size_t i = 0; i < inputs.size(); ++i) {
-            const auto after = EvaluateProgram(program, exec, prev, inputs[i]);
+            const std::vector<EvalValue> after = EvaluateProgram(program, exec, prev, inputs[i]);
             Require(after.size() == before[i].size(), "output count mismatch");
             for (std::size_t j = 0; j < after.size(); ++j) {
                 if (!ValuesEqual(before[i][j], after[j])) {
@@ -774,7 +774,7 @@ void FuzzSingleBlockPrograms(u64 seed, int count) {
 
 void FuzzDiamondPhiPrograms(u64 seed, int count) {
     Rng rng(seed);
-    const auto inputs = BuildTestInputs(rng);
+    const std::vector<EvalInputs> inputs = BuildTestInputs(rng);
     for (int iter = 0; iter < count; ++iter) {
         Shader::ObjectPool<IR::Inst> pool{64};
         IR::Block entry{pool}, left{pool}, right{pool}, merge{pool};
@@ -841,7 +841,8 @@ void FuzzDiamondPhiPrograms(u64 seed, int count) {
 
         for (int p = 0; p < 2; ++p) {
             for (std::size_t i = 0; i < inputs.size(); ++i) {
-                const auto after = EvaluateProgram(program, paths[p], prevs[p], inputs[i]);
+                const std::vector<EvalValue> after =
+                    EvaluateProgram(program, paths[p], prevs[p], inputs[i]);
                 Require(after.size() == before[p][i].size(), "phi output count mismatch");
                 for (std::size_t j = 0; j < after.size(); ++j) {
                     Require(ValuesEqual(before[p][i][j], after[j]),
@@ -921,8 +922,8 @@ void TargetedRegressionTests() {
 
         left.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{8U}});
         IR::Inst& c0_l = left.back();
-        left.AppendNewInst(IR::Opcode::ShiftLeftLogical32, {IR::Value{&c0_l}, IR::Value{4U}});
-        IR::Inst& shl_l = left.back();
+        left.AppendNewInst(IR::Opcode::IMul32, {IR::Value{&c0_l}, IR::Value{16U}});
+        IR::Inst& mul_l = left.back();
 
         right.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{8U}});
         IR::Inst& c0_r = right.back();
@@ -932,14 +933,14 @@ void TargetedRegressionTests() {
         merge.AppendNewInst(IR::Opcode::Phi, {});
         IR::Inst& phi = merge.back();
         phi.SetFlags(IR::Type::U32);
-        phi.AddPhiOperand(&left, IR::Value{&shl_l});
+        phi.AddPhiOperand(&left, IR::Value{&mul_l});
         phi.AddPhiOperand(&right, IR::Value{&mul_r});
         merge.AppendNewInst(IR::Opcode::Reference, {IR::Value{&phi}});
 
         RunOptPipeline(env, prog);
         Require(phi.Arg(0).Resolve() == IR::Value{&mul_e} &&
                     phi.Arg(1).Resolve() == IR::Value{&mul_e},
-                "dominator CSE + power-of-2 mul did not unify dominated branches");
+                "dominator CSE + commutative mul did not unify dominated branches");
     }
 
     // 4. IEEE-754 safety: FPMul32(inf, 0.0f) must NOT be mis-folded to 0.0f!
@@ -986,9 +987,9 @@ void TargetedRegressionTests() {
         EvalInputs in;
         in.cbuf[0] = 100U;
         in.cbuf[3] = 7U;
-        const auto before = EvaluateProgram(prog, {&b}, {nullptr}, in);
+        const std::vector<EvalValue> before = EvaluateProgram(prog, {&b}, {nullptr}, in);
         RunOptPipeline(env, prog);
-        const auto after = EvaluateProgram(prog, {&b}, {nullptr}, in);
+        const std::vector<EvalValue> after = EvaluateProgram(prog, {&b}, {nullptr}, in);
         Require(before.size() == 1 && after.size() == 1 && ValuesEqual(before[0], after[0]),
                 "FoldISub32 miscompiled cbuf - (x + cbuf)");
     }
@@ -1155,12 +1156,12 @@ void TargetedRegressionTests() {
         IR::Program prog;
         prog.post_order_blocks = {&right, &left, &entry};
         entry.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{0U}});
-        for (auto* block : {&left, &right}) {
+        for (IR::Block* block : {&left, &right}) {
             block->AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{0U}});
             block->AppendNewInst(IR::Opcode::IAdd32, {IR::Value{&block->back()}, IR::Value{1U}});
         }
         Opt::SsaCsePass(prog);
-        for (auto* block : {&left, &right}) {
+        for (IR::Block* block : {&left, &right}) {
             Require(block->back().GetOpcode() == IR::Opcode::IAdd32, "CSE escaped a sibling");
             Require(block->back().Arg(0).Resolve() == IR::Value{&entry.back()}, "missed dominator");
         }
@@ -1215,6 +1216,75 @@ void TargetedRegressionTests() {
         Require(neg.GetOpcode() == IR::Opcode::LogicalNot &&
                     ref.Arg(0).Resolve() == IR::Value{&neg},
                 "LogicalNot(SLessThan) must not be rewritten in-place");
+    }
+
+    // 11. Power-of-two XMAD multiply pattern must still collapse to IMul32(a, 16) so
+    // bindless handle tracking (FindStridedIndex) and XMAD matchers continue to fire.
+    {
+        Shader::ObjectPool<IR::Inst> pool{32};
+        IR::Block b{pool};
+        IR::Program prog;
+        prog.blocks = {&b};
+        prog.post_order_blocks = {&b};
+        DummyEnv env;
+
+        b.AppendNewInst(IR::Opcode::GetCbufU32, {IR::Value{0U}, IR::Value{0U}});
+        IR::Inst& a = b.back();
+        b.AppendNewInst(IR::Opcode::BitFieldUExtract, {IR::Value{&a}, IR::Value{16U}, IR::Value{16U}});
+        IR::Inst& hi = b.back();
+        b.AppendNewInst(IR::Opcode::IMul32, {IR::Value{&hi}, IR::Value{16U}});
+        IR::Inst& hi_mul = b.back();
+        b.AppendNewInst(IR::Opcode::ShiftLeftLogical32, {IR::Value{&hi_mul}, IR::Value{16U}});
+        IR::Inst& hi_shl = b.back();
+        b.AppendNewInst(IR::Opcode::BitFieldUExtract, {IR::Value{&a}, IR::Value{0U}, IR::Value{16U}});
+        IR::Inst& lo = b.back();
+        b.AppendNewInst(IR::Opcode::IMul32, {IR::Value{&lo}, IR::Value{16U}});
+        IR::Inst& lo_mul = b.back();
+        b.AppendNewInst(IR::Opcode::IAdd32, {IR::Value{&hi_shl}, IR::Value{&lo_mul}});
+        IR::Inst& xmad = b.back();
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&xmad}});
+        IR::Inst& ref = b.back();
+
+        Opt::ConstantPropagationPass(env, prog);
+        const IR::Value collapsed = ref.Arg(0).Resolve();
+        IR::Inst* const collapsed_inst = collapsed.TryInstRecursive();
+        Require(collapsed_inst != nullptr && collapsed_inst->GetOpcode() == IR::Opcode::IMul32 &&
+                    collapsed_inst->Arg(0).Resolve() == IR::Value{&a} &&
+                    collapsed_inst->Arg(1).Resolve().IsImmediate() &&
+                    collapsed_inst->Arg(1).Resolve().U32() == 16U,
+                "Power-of-two XMAD multiply failed to collapse to IMul32(a, 16)");
+    }
+
+    // 12. Geometry shader Layer reads around SetAttribute(Layer, ...) must NOT be CSE'd,
+    // since SPIR-V aliases ctx.layer between input reads and output writes.
+    {
+        Shader::ObjectPool<IR::Inst> pool{32};
+        IR::Block b{pool};
+        IR::Program prog;
+        prog.stage = Shader::Stage::Geometry;
+        prog.blocks = {&b};
+        prog.post_order_blocks = {&b};
+
+        b.AppendNewInst(IR::Opcode::SetAttribute,
+                        {IR::Value{IR::Attribute::Layer}, IR::Value{1U}, IR::Value{0U}});
+        b.AppendNewInst(IR::Opcode::GetAttributeU32,
+                        {IR::Value{IR::Attribute::Layer}, IR::Value{0U}});
+        IR::Inst& read1 = b.back();
+        b.AppendNewInst(IR::Opcode::SetAttribute,
+                        {IR::Value{IR::Attribute::Layer}, IR::Value{2U}, IR::Value{0U}});
+        b.AppendNewInst(IR::Opcode::GetAttributeU32,
+                        {IR::Value{IR::Attribute::Layer}, IR::Value{0U}});
+        IR::Inst& read2 = b.back();
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&read1}});
+        IR::Inst& ref1 = b.back();
+        b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&read2}});
+        IR::Inst& ref2 = b.back();
+
+        Opt::SsaCsePass(prog);
+        Require(ref1.Arg(0).Resolve() == IR::Value{&read1} &&
+                    ref2.Arg(0).Resolve() == IR::Value{&read2} &&
+                    read2.GetOpcode() == IR::Opcode::GetAttributeU32,
+                "SsaCsePass must not reuse Geometry Layer read across SetAttribute(Layer)");
     }
 }
 

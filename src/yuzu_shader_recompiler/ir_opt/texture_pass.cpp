@@ -1362,6 +1362,12 @@ std::optional<ConstBufferAddr> TryGetConstBuffer(const IR::Inst* inst, Environme
     } else {
         return std::nullopt;
     }
+    // Maxwell constant buffers are at most 64 KiB. Reject wrapped negative offsets
+    // (such as ISub32(x, c) canonicalized to IAdd32(x, -c)) instead of passing them to hosts.
+    constexpr u32 MAX_CBUF_OFFSET = 0x10000U;
+    if (base_offset >= MAX_CBUF_OFFSET) {
+        return std::nullopt;
+    }
     const std::optional<UniformHandleIndex> uniform_index = TrackUniformHandleIndex(dynamic_offset);
     return ConstBufferAddr{
         .index = index.U32(),

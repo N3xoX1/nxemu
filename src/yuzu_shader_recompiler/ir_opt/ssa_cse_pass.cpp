@@ -82,7 +82,14 @@ bool IsCseEligible(const IR::Inst& inst, bool allow_input_attr) noexcept {
     // Immutable uniform & built-in reads
     case IR::Opcode::GetAttribute:
     case IR::Opcode::GetAttributeU32:
-        return allow_input_attr;
+        if (!allow_input_attr) {
+            return false;
+        }
+        // Geometry shaders can alias input/output ctx.layer in SPIR-V; never CSE across writes.
+        if (inst.Arg(0).Attribute() == IR::Attribute::Layer) {
+            return false;
+        }
+        return true;
     case IR::Opcode::GetCbufU8:
     case IR::Opcode::GetCbufS8:
     case IR::Opcode::GetCbufU16:
@@ -389,15 +396,28 @@ public:
         heads.assign(std::bit_ceil(std::max<std::size_t>(32, count)), 0);
     }
 
+    void TrimOversized() {
+        constexpr std::size_t kMaxRetainedEntries = 4096;
+        constexpr std::size_t kMaxRetainedHeads = 8192;
+        if (entries.capacity() > kMaxRetainedEntries) {
+            std::vector<Entry>{}.swap(entries);
+        } else {
+            entries.clear();
+        }
+        if (heads.capacity() > kMaxRetainedHeads) {
+            std::vector<std::size_t>{}.swap(heads);
+        }
+    }
+
     std::size_t Mark() const {
         return entries.size();
     }
 
     IR::Inst* FindOrInsert(const ExprKey& key, IR::Inst* inst) {
         const std::size_t bucket = static_cast<std::size_t>(ExprKeyHash::Hash(key)) & (heads.size() - 1);
-        auto& head = heads[bucket];
-        for (auto index = head; index != 0; index = entries[index - 1].previous) {
-            const auto& entry = entries[index - 1];
+        std::size_t& head = heads[bucket];
+        for (std::size_t index = head; index != 0; index = entries[index - 1].previous) {
+            const Entry& entry = entries[index - 1];
             if (entry.key == key) {
                 return entry.inst;
             }
@@ -409,7 +429,7 @@ public:
 
     void Restore(std::size_t mark) {
         while (entries.size() > mark) {
-            const auto& entry = entries.back();
+            const Entry& entry = entries.back();
             heads[entry.bucket] = entry.previous;
             entries.pop_back();
         }
@@ -465,12 +485,18 @@ void ProcessBlock(IR::Block* block, ExpressionTable& table, bool allow_input_att
 } // namespace
 
 void SsaCsePass(IR::Program& program) {
-    const auto& scan_blocks =
+    const IR::BlockList& scan_blocks =
         program.syntax_list.empty() ? program.post_order_blocks : program.blocks;
     if (scan_blocks.empty()) {
         return;
     }
     thread_local ExpressionTable table;
+    struct TableTrimGuard {
+        ExpressionTable& ref;
+        ~TableTrimGuard() {
+            ref.TrimOversized();
+        }
+    } trim_guard{table};
     std::size_t total_insts = 0;
     for (const IR::Block* b : scan_blocks) {
         total_insts += b->size();
@@ -500,9 +526,10 @@ void SsaCsePass(IR::Program& program) {
         std::sort(blk_index.begin(), blk_index.end(),
                   [](const auto& a, const auto& b) { return a.first < b.first; });
         auto find_blk = [&](const IR::Block* b) -> std::size_t {
-            const auto it = std::lower_bound(
-                blk_index.begin(), blk_index.end(), b,
-                [](const auto& entry, const IR::Block* key) { return entry.first < key; });
+            const std::vector<std::pair<const IR::Block*, std::size_t>>::iterator it =
+                std::lower_bound(
+                    blk_index.begin(), blk_index.end(), b,
+                    [](const auto& entry, const IR::Block* key) { return entry.first < key; });
             return (it != blk_index.end() && it->first == b) ? it->second : ~std::size_t{0};
         };
 
@@ -620,9 +647,10 @@ void SsaCsePass(IR::Program& program) {
         std::sort(rpo_pairs.begin(), rpo_pairs.end(),
                   [](const auto& a, const auto& b) { return a.first < b.first; });
         auto find_rpo = [&](const IR::Block* b) -> std::size_t {
-            const auto it = std::lower_bound(
-                rpo_pairs.begin(), rpo_pairs.end(), b,
-                [](const auto& entry, const IR::Block* key) { return entry.first < key; });
+            const std::vector<std::pair<const IR::Block*, std::size_t>>::iterator it =
+                std::lower_bound(
+                    rpo_pairs.begin(), rpo_pairs.end(), b,
+                    [](const auto& entry, const IR::Block* key) { return entry.first < key; });
             return (it != rpo_pairs.end() && it->first == b) ? it->second : ~std::size_t{0};
         };
         preds.resize(n);
@@ -698,11 +726,11 @@ void SsaCsePass(IR::Program& program) {
         stack.push_back({index, table.Mark()});
         ProcessBlock(rpo_blocks[index], table, allow_input_attr);
     };
-    for (const auto root : roots) {
+    for (const std::size_t root : roots) {
         enter(root);
         while (!stack.empty()) {
-            auto& frame = stack.back();
-            const auto& children = dom_children[frame.block];
+            Frame& frame = stack.back();
+            const std::vector<std::size_t>& children = dom_children[frame.block];
             if (frame.next_child < children.size()) {
                 enter(children[frame.next_child++]);
             } else {

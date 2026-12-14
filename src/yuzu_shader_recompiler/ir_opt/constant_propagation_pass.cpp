@@ -317,13 +317,6 @@ void FoldIMul32(IR::Inst& inst) {
         inst.ReplaceUsesWith(IR::Value{0U});
     } else if (c == 1U) {
         inst.ReplaceUsesWith(inst.Arg(0));
-    } else if (std::has_single_bit(c)) {
-        const IR::Value lhs = inst.Arg(0);
-        inst.ClearArgs();
-        inst.ReplaceOpcode(IR::Opcode::ShiftLeftLogical32);
-        inst.SetFlags(u32{0});
-        inst.SetArg(0, lhs);
-        inst.SetArg(1, IR::Value{static_cast<u32>(std::countr_zero(c))});
     }
 }
 
@@ -860,7 +853,7 @@ void FoldSelect(IR::Inst& inst) {
 
 // Host arithmetic cannot model directed rounding or explicit denormal flushing.
 bool CanFoldFloat(const IR::Inst& inst) {
-    const auto control = inst.Flags<IR::FpControl>();
+    const IR::FpControl control = inst.Flags<IR::FpControl>();
     return (control.rounding == IR::FpRounding::DontCare || control.rounding == IR::FpRounding::RN) &&
            (control.fmz_mode == IR::FmzMode::DontCare || control.fmz_mode == IR::FmzMode::None);
 }
