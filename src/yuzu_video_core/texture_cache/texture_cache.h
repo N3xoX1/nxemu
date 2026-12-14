@@ -5561,12 +5561,12 @@ void TextureCache<P>::SetImageModificationTick(ImageBase& image, u64 tick, bool 
 template <class P>
 void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id)
 {
-    if (binding_compute)
+    if (binding_compute && coherence_manager)
     {
-        compute_writes.Mark(image.cpu_addr, image.guest_size_bytes);
+        coherence_manager->MarkComputeWrite(image.cpu_addr, image.guest_size_bytes);
     }
     image.flags |= ImageFlagBits::GpuModified;
-    if (coherence_manager) [[unlikely]]
+    if (coherence_manager && coherence_mode != Coherence::ManagerMode::Off) [[unlikely]]
     {
         coherence_manager->OnDeviceRange(device_memory,
                                          Coherence::Manager::RangeEvent::ImageGpuWrite,

@@ -177,8 +177,10 @@ public:
         sentenced_framebuffers.Attach(manager);
     }
 
-    void SetCoherenceManager(Coherence::Manager* manager) noexcept {
+    void SetCoherenceManager(Coherence::Manager* manager,
+                             Coherence::ManagerMode mode = Coherence::ManagerMode::Off) noexcept {
         coherence_manager = manager;
+        coherence_mode = mode;
     }
 
     void TickFrame();
@@ -559,12 +561,12 @@ public:
     /// Lock-free: false proves that no image the guest reads back has unpublished data here.
     /// Lock-free: false proves that no compute dispatch ever wrote an image in this memory
     [[nodiscard]] bool MayHaveComputeWrites(DAddr addr, size_t size) const noexcept {
-        return compute_writes.MayHaveWrites(addr, size);
+        return coherence_manager ? coherence_manager->MayHaveComputeWrites(addr, size) : true;
     }
 
     /// Lock-free: changes when a dispatch writes an image page no dispatch wrote before
     [[nodiscard]] u64 ComputeWriteEpoch() const noexcept {
-        return compute_writes.Epoch();
+        return coherence_manager ? coherence_manager->ComputeWriteEpoch() : 0;
     }
 
     /// The images marked modified meanwhile are written by a compute dispatch
@@ -947,8 +949,7 @@ private:
     Common::OverlapRangeSet<DAddr> protected_downloads;
     AtomicPageBits<34, 12> protected_download_pages;
     std::atomic<u64> protected_download_epoch{0};
-    /// Images compute dispatches wrote, probed by the decode thread
-    ComputeWriteHistory compute_writes;
+    /// Images compute dispatches wrote, tracked in Coherence::Manager
     bool binding_compute{};
     std::deque<std::vector<AsyncBuffer>> async_buffers;
     std::deque<AsyncBuffer> async_buffers_death_ring;
@@ -964,6 +965,7 @@ private:
     TimelineDestructionQueue<ImageView, TICKS_TO_DESTROY> sentenced_image_view;
     TimelineDestructionQueue<Framebuffer, TICKS_TO_DESTROY> sentenced_framebuffers;
     Coherence::Manager* coherence_manager = nullptr;
+    Coherence::ManagerMode coherence_mode = Coherence::ManagerMode::Off;
 
     std::unordered_map<GPUVAddr, ImageAllocId> image_allocs_table;
 

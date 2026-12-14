@@ -303,6 +303,24 @@ void TestCoherenceInvariantsI1ToI7() {
         assert(flat.Size() == 0);
     }
 
+    // Wave R1: unified lock-free device-space hints (gpu_write_history, compute_writes, gpu_modified_pages).
+    assert(!cm.MayHaveGpuWriteHistory(0x100000, 4096));
+    cm.MarkGpuWriteHistory(0x100000, 4096);
+    assert(cm.MayHaveGpuWriteHistory(0x100000, 4096));
+    assert(!cm.MayHaveGpuWriteHistory(0x200000, 4096));
+
+    const std::uint64_t ce0 = cm.ComputeWriteEpoch();
+    assert(!cm.MayHaveComputeWrites(0x300000, 4096));
+    cm.MarkComputeWrite(0x300000, 4096);
+    assert(cm.MayHaveComputeWrites(0x300000, 4096));
+    assert(cm.ComputeWriteEpoch() > ce0);
+
+    assert(!cm.AnyGpuModifiedDevicePages(0x400000, 4096));
+    cm.SetGpuModifiedDevicePages(0x400000, 4096);
+    assert(cm.AnyGpuModifiedDevicePages(0x400000, 4096));
+    cm.ClearGpuModifiedDevicePages(0x400000, 4096);
+    assert(!cm.AnyGpuModifiedDevicePages(0x400000, 4096));
+
     // Switch 2 >4 GiB physical address support.
     const PhysRange hi_phys{0x1'8000'0000ull, 64};
     assert(!cm.MayBeGpuWritten(hi_phys));

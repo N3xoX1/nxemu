@@ -160,9 +160,9 @@ void BufferCache<P>::DiscardOverwrittenGpuData(DAddr device_addr, u64 size) {
     // of the coarse page predicate before marking another CPU write.
     const bool tracker_gpu = memory_tracker.IsRegionGpuModified(device_addr, size);
     const bool has_gpu = tracker_gpu || (!gpu_modified_ranges.Empty() &&
-                                         gpu_modified_pages.Any(device_addr, size) &&
+                                         MayHaveGpuWrites(device_addr, size) &&
                                          IsRegionGpuModified(device_addr, size));
-    if (coherence_manager) [[unlikely]] {
+    if (CoherenceGranulesActive()) [[unlikely]] {
         (void)coherence_manager->CheckDeviceCpuWrite(
             device_memory, device_addr, size, has_gpu, false,
             coherence_mode == Coherence::ManagerMode::Verify);
@@ -180,7 +180,7 @@ u64 BufferCache<P>::WriteMemoryAhead(DAddr device_addr, u64 size) {
     const auto holds_gpu_data = [&](DAddr addr, u64 length) {
         return memory_tracker.IsRegionGpuModified(addr, length) ||
                AwaitsProtectedDownload(addr, length) ||
-               (!gpu_modified_ranges.Empty() && gpu_write_history.MayHaveWrites(addr, length) &&
+               (!gpu_modified_ranges.Empty() && MayHaveGpuWriteHistory(addr, length) &&
                 IsRegionGpuModified(addr, length));
     };
     u64 clean = size;
@@ -235,7 +235,7 @@ bool BufferCache<P>::OnCPUWrite(DAddr device_addr, u64 size) {
     }
     const bool tracker_gpu = memory_tracker.IsRegionGpuModified(device_addr, size);
     if (tracker_gpu) {
-        if (coherence_manager) [[unlikely]] {
+        if (CoherenceGranulesActive()) [[unlikely]] {
             const auto check = coherence_manager->CheckDeviceCpuWrite(
                 device_memory, device_addr, size, true, true,
                 coherence_mode == Coherence::ManagerMode::Verify);
@@ -243,7 +243,7 @@ bool BufferCache<P>::OnCPUWrite(DAddr device_addr, u64 size) {
                 !AwaitsProtectedDownload(device_addr, size)) {
                 // Coherency manager proved no active GPU data exists on the touched 4 KiB page(s)
                 // (Invariant I7 preserved for WordManager). Avoid the stale coarse flush stall.
-                if (!gpu_modified_ranges.Empty() && gpu_modified_pages.Any(device_addr, size) &&
+                if (!gpu_modified_ranges.Empty() && MayHaveGpuWrites(device_addr, size) &&
                     IsRegionGpuModified(device_addr, size)) {
                     ClearDownload(device_addr, size);
                     SubtractGpuModifiedRange(device_addr, size);
@@ -259,9 +259,9 @@ bool BufferCache<P>::OnCPUWrite(DAddr device_addr, u64 size) {
     // We already verified memory_tracker.IsRegionGpuModified() is false; avoid
     // scanning the page tracker a second time inside WriteMemory().
     const bool ranges_gpu = !gpu_modified_ranges.Empty() &&
-                            gpu_modified_pages.Any(device_addr, size) &&
+                            MayHaveGpuWrites(device_addr, size) &&
                             IsRegionGpuModified(device_addr, size);
-    if (coherence_manager) [[unlikely]] {
+    if (CoherenceGranulesActive()) [[unlikely]] {
         (void)coherence_manager->CheckDeviceCpuWrite(
             device_memory, device_addr, size, ranges_gpu, false,
             coherence_mode == Coherence::ManagerMode::Verify);
@@ -397,7 +397,7 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
     gpu_modified_ranges.ForEachInRange(*cpu_src_address, amount, mirror);
     // This subtraction in this order is important for overlapping copies.
     gpu_modified_ranges.Subtract(*cpu_dest_address, amount);
-    if (coherence_manager) [[unlikely]] {
+    if (CoherenceGranulesActive()) [[unlikely]] {
         coherence_manager->OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::EngineWrite,
                                          *cpu_dest_address, amount);
     }
@@ -434,7 +434,7 @@ bool BufferCache<P>::DMAClear(GPUVAddr dst_address, u64 amount, u32 value) {
     }
 
     const size_t size = amount * sizeof(u32);
-    if (coherence_manager) [[unlikely]] {
+    if (CoherenceGranulesActive()) [[unlikely]] {
         coherence_manager->OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::EngineWrite,
                                          *cpu_dst_address, size);
     }
@@ -506,7 +506,7 @@ std::pair<typename P::Buffer*, u32> BufferCache<P>::ObtainCPUBuffer(
         MarkWrittenBuffer(buffer_id, device_addr, size);
         break;
     case ObtainBufferOperation::DiscardWrite: {
-        if (coherence_manager) [[unlikely]] {
+        if (CoherenceGranulesActive()) [[unlikely]] {
             coherence_manager->OnDeviceRange(
                 device_memory, Coherence::Manager::RangeEvent::DiscardedGpuWrite, device_addr, size);
         }
@@ -1248,7 +1248,7 @@ void BufferCache<P>::PopAsyncBuffers() {
                                      [&](DAddr start, DAddr end) {
                 const u64 size = end - start;
                 if (uncommitted_gpu_modified_ranges.Empty() && committed_gpu_modified_ranges.empty()) {
-                    if (coherence_manager) [[unlikely]] {
+                    if (CoherenceGranulesActive()) [[unlikely]] {
                         coherence_manager->OnDeviceRange(
                             device_memory, Coherence::Manager::RangeEvent::GuestDownload, start,
                             size);
@@ -1268,7 +1268,7 @@ void BufferCache<P>::PopAsyncBuffers() {
                     committed.ForEachInRange(start, size, keep);
                 }
                 downloaded_ranges.ForEach([&](DAddr clean_start, DAddr clean_end) {
-                    if (coherence_manager) [[unlikely]] {
+                    if (CoherenceGranulesActive()) [[unlikely]] {
                         coherence_manager->OnDeviceRange(
                             device_memory, Coherence::Manager::RangeEvent::GuestDownload,
                             clean_start, clean_end - clean_start);
@@ -1564,7 +1564,7 @@ void BufferCache<P>::BindHostGraphicsUniformBuffer(size_t stage, u32 index) {
     const DAddr device_addr = binding.device_addr;
     const u32 size = std::min(binding.size, (*channel_state->uniform_buffer_sizes)[stage][index]);
     const bool rewritten_every_draw = size <= channel_state->uniform_buffer_skip_cache_size;
-    const bool gpu_modified = gpu_write_history.MayHaveWrites(device_addr, size) &&
+    const bool gpu_modified = MayHaveGpuWriteHistory(device_addr, size) &&
                               memory_tracker.IsRegionGpuModified(device_addr, size);
     const bool in_place = guest_ram_imported && binding.buffer_id != NULL_BUFFER_ID &&
                           !rewritten_every_draw && !gpu_modified &&
@@ -2606,7 +2606,7 @@ bool BufferCache<P>::InlineMemory(DAddr dest_address, size_t copy_size,
 template <class P>
 void BufferCache<P>::InlineMemoryImplementation(DAddr dest_address, size_t copy_size,
                                                 std::span<const u8> inlined_buffer) {
-    if (coherence_manager) [[unlikely]] {
+    if (CoherenceGranulesActive()) [[unlikely]] {
         coherence_manager->OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::InlineWrite,
                                          dest_address, copy_size);
     }
@@ -2729,7 +2729,7 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
         for (const BufferCopy& copy : copies) {
             const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
             const u64 dst_offset = copy.dst_offset - download_staging.offset;
-            if (coherence_manager) [[unlikely]] {
+            if (CoherenceGranulesActive()) [[unlikely]] {
                 coherence_manager->OnDeviceRange(
                     device_memory, Coherence::Manager::RangeEvent::GuestDownload, copy_device_addr,
                     copy.size);
@@ -2758,7 +2758,7 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
             for (size_t i = 0; i < submitted; ++i) {
                 Slice& slice = slices[i];
                 for (const HostCopy& copy : slice.host_copies) {
-                    if (coherence_manager) [[unlikely]] {
+                    if (CoherenceGranulesActive()) [[unlikely]] {
                         coherence_manager->OnDeviceRange(
                             device_memory, Coherence::Manager::RangeEvent::GuestDownload,
                             copy.address, copy.size);

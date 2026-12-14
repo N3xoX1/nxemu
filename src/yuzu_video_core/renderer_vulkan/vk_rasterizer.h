@@ -286,7 +286,7 @@ private:
     Scheduler& scheduler;
     VideoCommon::ResourceLifetimeManager lifetime_manager;
     VideoCommon::Coherence::ManagerMode coherence_mode = VideoCommon::Coherence::ManagerMode::Off;
-    std::unique_ptr<VideoCommon::Coherence::Manager> coherence_manager;
+    VideoCommon::Coherence::Manager coherence_manager{&lifetime_manager};
 
     StagingBufferPool staging_pool;
     VtgScratchAllocator indirect_scratch;

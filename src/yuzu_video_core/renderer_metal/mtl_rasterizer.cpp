@@ -509,9 +509,18 @@ RasterizerMetal::RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryMana
     m_texture_cache.SetLifetimeManager(&m_lifetime_manager);
     m_buffer_cache.SetLifetimeManager(&m_lifetime_manager);
     m_fence_manager.SetLifetimeManager(&m_lifetime_manager);
+    m_coherence_mode = VideoCommon::Coherence::Manager::ParseEnvMode();
+    m_buffer_cache.SetCoherenceManager(&m_coherence_manager, m_coherence_mode);
+    m_texture_cache.SetCoherenceManager(&m_coherence_manager, m_coherence_mode);
+    if (m_coherence_mode != VideoCommon::Coherence::ManagerMode::Off) {
+        m_device_memory.SetCoherenceManager(&m_coherence_manager);
+    }
 }
 
 RasterizerMetal::~RasterizerMetal() {
+    m_device_memory.SetCoherenceManager(nullptr);
+    m_buffer_cache.SetCoherenceManager(nullptr, VideoCommon::Coherence::ManagerMode::Off);
+    m_texture_cache.SetCoherenceManager(nullptr, VideoCommon::Coherence::ManagerMode::Off);
     m_lifetime_manager.DrainAll();
 }
 
@@ -5906,12 +5915,11 @@ bool RasterizerMetal::MayFlushSharedPage(DAddr addr, u64 size) {
 }
 
 bool RasterizerMetal::MayHaveComputeWrites(DAddr addr, u64 size) {
-    return m_buffer_cache.MayHaveComputeWrites(addr, size) ||
-           m_texture_cache.MayHaveComputeWrites(addr, size);
+    return m_coherence_manager.MayHaveComputeWrites(addr, size);
 }
 
 u64 RasterizerMetal::ComputeWriteEpoch() {
-    return m_buffer_cache.ComputeWriteEpoch() + m_texture_cache.ComputeWriteEpoch();
+    return m_coherence_manager.ComputeWriteEpoch();
 }
 
 bool RasterizerMetal::AwaitsProtectedDownload(DAddr addr, u64 size) {

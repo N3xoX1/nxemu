@@ -17,6 +17,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/gpu_write_history.h"
@@ -438,6 +439,8 @@ private:
     MemoryAllocator& m_memory_allocator;
     Scheduler& m_scheduler;
     VideoCommon::ResourceLifetimeManager m_lifetime_manager;
+    VideoCommon::Coherence::ManagerMode m_coherence_mode = VideoCommon::Coherence::ManagerMode::Off;
+    VideoCommon::Coherence::Manager m_coherence_manager{&m_lifetime_manager};
     StagingBufferPool& m_staging_pool;
 
     /// Declared before the caches, which hold a reference to it.

@@ -90,8 +90,14 @@ void ForEachPhysPagePiece(PhysRange range, Func&& func) {
 
 Manager::Manager(ResourceLifetimeManager* lifetime)
     : m_lifetime(lifetime),
+      m_gpu_write_history(std::make_unique<GpuWriteHistory<>>()),
+      m_compute_writes(std::make_unique<ComputeWriteHistory>()),
+      m_gpu_modified_device_pages(std::make_unique<AtomicPageBits<>>()),
       m_active_page_bits(std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords)),
       m_alias_page_bits(std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords)) {
+    m_gpu_write_history = std::make_unique<GpuWriteHistory<>>();
+    m_compute_writes = std::make_unique<ComputeWriteHistory>();
+    m_gpu_modified_device_pages = std::make_unique<AtomicPageBits<>>();
     for (std::size_t i = 0; i < kBitmapWords; ++i) {
         m_active_page_bits[i].store(0, std::memory_order_relaxed);
         m_alias_page_bits[i].store(0, std::memory_order_relaxed);
@@ -871,6 +877,9 @@ void Manager::Reset() {
         shard.pages.Clear();
         shard.alias_counts.clear();
     }
+    m_gpu_write_history = std::make_unique<GpuWriteHistory<>>();
+    m_compute_writes = std::make_unique<ComputeWriteHistory>();
+    m_gpu_modified_device_pages = std::make_unique<AtomicPageBits<>>();
     for (std::size_t i = 0; i < kBitmapWords; ++i) {
         m_active_page_bits[i].store(0, std::memory_order_release);
         m_alias_page_bits[i].store(0, std::memory_order_release);

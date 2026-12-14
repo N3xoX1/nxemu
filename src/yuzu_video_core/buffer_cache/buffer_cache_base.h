@@ -455,17 +455,21 @@ public:
     }
 
     [[nodiscard]] bool MayHaveGpuWrites(DAddr addr, size_t size) const noexcept {
-        return gpu_modified_pages.Any(addr, size);
+        return coherence_manager ? coherence_manager->AnyGpuModifiedDevicePages(addr, size) : true;
+    }
+
+    [[nodiscard]] bool MayHaveGpuWriteHistory(DAddr addr, u64 size) const noexcept {
+        return coherence_manager ? coherence_manager->MayHaveGpuWriteHistory(addr, size) : true;
     }
 
     /// Lock-free: false proves that no compute dispatch ever wrote this memory
     [[nodiscard]] bool MayHaveComputeWrites(DAddr addr, size_t size) const noexcept {
-        return compute_writes.MayHaveWrites(addr, size);
+        return coherence_manager ? coherence_manager->MayHaveComputeWrites(addr, size) : true;
     }
 
     /// Lock-free: changes when a dispatch writes a page no dispatch wrote before
     [[nodiscard]] u64 ComputeWriteEpoch() const noexcept {
-        return compute_writes.Epoch();
+        return coherence_manager ? coherence_manager->ComputeWriteEpoch() : 0;
     }
 
     /// Return true when a region is registered on the cache
@@ -599,14 +603,16 @@ private:
     void MarkWrittenWithoutReadback(BufferId buffer_id, DAddr device_addr, u32 size);
 
     void MarkGpuWriteHistory(DAddr device_addr, u64 size) noexcept {
-        gpu_write_history.Mark(device_addr, size);
+        if (coherence_manager) {
+            coherence_manager->MarkGpuWriteHistory(device_addr, size);
+        }
         ++gpu_write_epoch;
     }
 
     void MarkRegionAsGpuModified(DAddr device_addr, u64 size) {
         MarkGpuWriteHistory(device_addr, size);
-        if (binding_compute) {
-            compute_writes.Mark(device_addr, size);
+        if (binding_compute && coherence_manager) {
+            coherence_manager->MarkComputeWrite(device_addr, size);
         }
         memory_tracker.MarkRegionAsGpuModified(device_addr, size);
     }
@@ -779,28 +785,34 @@ private:
     u64 gpu_write_epoch = 0;
     u64 content_version = 0;
 
+    [[nodiscard]] bool CoherenceGranulesActive() const noexcept {
+        return coherence_manager != nullptr && coherence_mode != Coherence::ManagerMode::Off;
+    }
+
     void AddGpuModifiedRange(DAddr addr, u64 size) {
         if (size == 0) {
             return;
         }
-        if (coherence_manager) [[unlikely]] {
+        if (CoherenceGranulesActive()) [[unlikely]] {
             coherence_manager->OnDeviceRange(device_memory,
                                              Coherence::Manager::RangeEvent::BufferGpuWrite, addr,
                                              size);
         }
         gpu_modified_ranges.Add(addr, size);
-        gpu_modified_pages.Set(addr, size);
+        if (coherence_manager) {
+            coherence_manager->SetGpuModifiedDevicePages(addr, size);
+        }
     }
 
     void ClearGpuModifiedPages(DAddr addr, u64 size) {
-        if (size == 0 || addr > std::numeric_limits<DAddr>::max() - size) {
+        if (!coherence_manager || size == 0 || addr > std::numeric_limits<DAddr>::max() - size) {
             return;
         }
-        constexpr u64 PAGE_SIZE = decltype(gpu_modified_pages)::PAGE_SIZE;
+        constexpr u64 PAGE_SIZE = AtomicPageBits<>::PAGE_SIZE;
         const DAddr first_page = Common::AlignDown(addr, PAGE_SIZE);
         const DAddr last_end = Common::AlignUp(addr + size, PAGE_SIZE);
         if (gpu_modified_ranges.Empty()) {
-            gpu_modified_pages.Clear(first_page, last_end - first_page);
+            coherence_manager->ClearGpuModifiedDevicePages(first_page, last_end - first_page);
             return;
         }
         DAddr cursor = first_page;
@@ -808,12 +820,12 @@ private:
             first_page, last_end - first_page, [&](DAddr start, DAddr end) {
                 const DAddr start_page = Common::AlignDown(start, PAGE_SIZE);
                 if (start_page > cursor) {
-                    gpu_modified_pages.Clear(cursor, start_page - cursor);
+                    coherence_manager->ClearGpuModifiedDevicePages(cursor, start_page - cursor);
                 }
                 cursor = std::max(cursor, Common::AlignUp(end, PAGE_SIZE));
             });
         if (cursor < last_end) {
-            gpu_modified_pages.Clear(cursor, last_end - cursor);
+            coherence_manager->ClearGpuModifiedDevicePages(cursor, last_end - cursor);
         }
     }
 
@@ -824,11 +836,7 @@ private:
 
     Common::RangeSet<DAddr> uncommitted_gpu_modified_ranges;
     GpuModifiedRanges<DAddr, Core::DEVICE_PAGESIZE> gpu_modified_ranges;
-    GpuWriteHistory<> gpu_write_history;
-    /// Buffers compute dispatches wrote, finer than gpu_write_history
-    ComputeWriteHistory compute_writes;
     bool binding_compute{};
-    AtomicPageBits<> gpu_modified_pages;
     /// Page releases are queued while PopAsyncBuffers runs under the cache mutex
     bool queue_count_releases = false;
 

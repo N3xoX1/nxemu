@@ -332,20 +332,19 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
     buffer_cache.SetLifetimeManager(&lifetime_manager);
     fence_manager.SetLifetimeManager(&lifetime_manager);
     coherence_mode = VideoCommon::Coherence::Manager::ParseEnvMode();
+    buffer_cache.SetCoherenceManager(&coherence_manager, coherence_mode);
+    texture_cache.SetCoherenceManager(&coherence_manager, coherence_mode);
     if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) {
-        coherence_manager = std::make_unique<VideoCommon::Coherence::Manager>(&lifetime_manager);
-        buffer_cache.SetCoherenceManager(coherence_manager.get(), coherence_mode);
-        texture_cache.SetCoherenceManager(coherence_manager.get());
-        device_memory.SetCoherenceManager(coherence_manager.get());
+        device_memory.SetCoherenceManager(&coherence_manager);
     }
 }
 
 RasterizerVulkan::~RasterizerVulkan() {
-    if (coherence_manager) {
-        device_memory.SetCoherenceManager(nullptr);
-        buffer_cache.SetCoherenceManager(nullptr, VideoCommon::Coherence::ManagerMode::Off);
-        texture_cache.SetCoherenceManager(nullptr);
-        coherence_manager->OnFrame(1);
+    device_memory.SetCoherenceManager(nullptr);
+    buffer_cache.SetCoherenceManager(nullptr, VideoCommon::Coherence::ManagerMode::Off);
+    texture_cache.SetCoherenceManager(nullptr, VideoCommon::Coherence::ManagerMode::Off);
+    if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) {
+        coherence_manager.OnFrame(1);
     }
     // Query and buffer caches are destroyed before texture_cache. Drain while
     // all scheduler callbacks and resources are still alive.
@@ -1133,13 +1132,11 @@ bool RasterizerVulkan::MayFlushSharedPage(DAddr addr, u64 size) {
 }
 
 bool RasterizerVulkan::MayHaveComputeWrites(DAddr addr, u64 size) {
-    return buffer_cache.MayHaveComputeWrites(addr, size) ||
-           texture_cache.MayHaveComputeWrites(addr, size);
+    return coherence_manager.MayHaveComputeWrites(addr, size);
 }
 
 u64 RasterizerVulkan::ComputeWriteEpoch() {
-    // Both only grow, so the sum changes whenever one does
-    return buffer_cache.ComputeWriteEpoch() + texture_cache.ComputeWriteEpoch();
+    return coherence_manager.ComputeWriteEpoch();
 }
 
 bool RasterizerVulkan::AwaitsProtectedDownload(DAddr addr, u64 size) {
@@ -1428,10 +1425,9 @@ bool RasterizerVulkan::OnCPUWrite(DAddr addr, u64 size) {
     const VideoCommon::CacheType requested = VideoCommon::CacheType::BufferCache | VideoCommon::CacheType::TextureCache;
     const VideoCommon::CacheType caches = device_memory.FilterFlushCaches(addr, size, requested);
     if (False(caches & VideoCommon::CacheType::BufferCache)) {
-        if (coherence_manager && coherence_mode == VideoCommon::Coherence::ManagerMode::Verify)
-            [[unlikely]] {
-            (void)coherence_manager->CheckDeviceCpuWrite(device_memory, addr, size, false, false,
-                                                         true);
+        if (coherence_mode == VideoCommon::Coherence::ManagerMode::Verify) [[unlikely]] {
+            (void)coherence_manager.CheckDeviceCpuWrite(device_memory, addr, size, false, false,
+                                                        true);
         }
     }
 
@@ -1694,8 +1690,8 @@ RasterizerVulkan::FrameDraws RasterizerVulkan::TakeFrameDraws() {
 }
 
 void RasterizerVulkan::TickFrame() {
-    if (coherence_manager) [[unlikely]] {
-        coherence_manager->OnFrame();
+    if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) [[unlikely]] {
+        coherence_manager.OnFrame();
     }
 #ifdef NXEMU_GPU_IR
     VideoCommon::IR::OnFrame();

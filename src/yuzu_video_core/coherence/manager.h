@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "yuzu_video_core/coherence/contract.h"
+#include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 
 namespace VideoCommon::Coherence {
@@ -298,6 +299,39 @@ public:
     void OnAliasReleased(std::uint64_t physical_page);
     [[nodiscard]] bool IsAliasedPage(std::uint64_t physical_page) const noexcept;
 
+    // --- Wave R1: Unified lock-free device-space hints (replaces BufferCache::gpu_write_history,
+    //     BufferCache::gpu_modified_pages, and dual BufferCache/TextureCache::compute_writes) ---
+
+    void MarkGpuWriteHistory(std::uint64_t device_addr, std::uint64_t size) noexcept {
+        m_gpu_write_history->Mark(device_addr, size);
+    }
+    [[nodiscard]] bool MayHaveGpuWriteHistory(std::uint64_t device_addr,
+                                              std::uint64_t size) const noexcept {
+        return m_gpu_write_history->MayHaveWrites(device_addr, size);
+    }
+
+    void MarkComputeWrite(std::uint64_t device_addr, std::uint64_t size) noexcept {
+        m_compute_writes->Mark(device_addr, size);
+    }
+    [[nodiscard]] bool MayHaveComputeWrites(std::uint64_t device_addr,
+                                            std::uint64_t size) const noexcept {
+        return m_compute_writes->MayHaveWrites(device_addr, size);
+    }
+    [[nodiscard]] std::uint64_t ComputeWriteEpoch() const noexcept {
+        return m_compute_writes->Epoch();
+    }
+
+    void SetGpuModifiedDevicePages(std::uint64_t device_addr, std::uint64_t size) noexcept {
+        m_gpu_modified_device_pages->Set(device_addr, size);
+    }
+    void ClearGpuModifiedDevicePages(std::uint64_t device_addr, std::uint64_t size) noexcept {
+        m_gpu_modified_device_pages->Clear(device_addr, size);
+    }
+    [[nodiscard]] bool AnyGpuModifiedDevicePages(std::uint64_t device_addr,
+                                                 std::uint64_t size) const noexcept {
+        return m_gpu_modified_device_pages->Any(device_addr, size);
+    }
+
     // --- Device-Memory View Helpers (for BufferCache / TextureCache / DeviceMemoryManager) ---
 
     template <typename DeviceMemory>
@@ -492,6 +526,11 @@ private:
 
     ResourceLifetimeManager* m_lifetime = nullptr;
     std::array<Shard, kShardCount> m_shards;
+
+    // Wave R1: Single shared lock-free device-space hint bitmaps (replaces 4 legacy cache bitmaps).
+    std::unique_ptr<GpuWriteHistory<>> m_gpu_write_history;
+    std::unique_ptr<ComputeWriteHistory> m_compute_writes;
+    std::unique_ptr<AtomicPageBits<>> m_gpu_modified_device_pages;
 
     // Exact 4 KiB per-page lock-free bitmaps (128 KiB each for 4 GiB, plus >4 GiB overflow counters).
     std::unique_ptr<std::atomic<std::uint64_t>[]> m_active_page_bits;
