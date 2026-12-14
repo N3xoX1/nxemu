@@ -191,7 +191,8 @@ if(NOT MSVC)
 endif()
 nxemu_unit_test(test_session_lifecycle)
 
-add_executable(test_query_fences query_fences/fences.cpp)
+add_executable(test_query_fences query_fences/fences.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp")
 target_include_directories(test_query_fences BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/query_fences/stubs" "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
