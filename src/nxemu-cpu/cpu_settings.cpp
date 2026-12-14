@@ -81,6 +81,8 @@ static CpuSetting settings[] = {
     {NXCpuSetting::CpuoptUnsafeInaccurateNan, "cpu", "cpuopt_unsafe_inaccurate_nan", &cpuSettings.cpuopt_unsafe_inaccurate_nan, true},
     {NXCpuSetting::CpuoptUnsafeFastmemCheck, "cpu", "cpuopt_unsafe_fastmem_check", &cpuSettings.cpuopt_unsafe_fastmem_check, true},
     {NXCpuSetting::CpuoptUnsafeIgnoreGlobalMonitor, "cpu", "cpuopt_unsafe_ignore_global_monitor", &cpuSettings.cpuopt_unsafe_ignore_global_monitor, true},
+    {NXCpuSetting::CpuoptAotTier, "cpu", "cpuopt_aot_tier", &cpuSettings.cpuopt_aot_tier, true},
+    {NXCpuSetting::CpuoptAotRecomp, "cpu", "cpuopt_aot_recomp", &cpuSettings.cpuopt_aot_recomp, true},
     {NXCpuSetting::GameCpuBackend, "cpu", "cpu_backend", &cpuSettings.cpu_backend, NXCpuSetting::SystemCpuBackend},
     {NXCpuSetting::GameCpuAccuracy, "cpu", "cpu_accuracy", &cpuSettings.cpu_accuracy, NXCpuSetting::SystemCpuAccuracy},
 };
@@ -139,6 +141,27 @@ bool IsFastmemEnabled()
         return cpuSettings.cpuopt_fastmem;
     }
     return true;
+}
+
+bool IsAotTierEnabled()
+{
+    if (const char * env = std::getenv("NXEMU_AOT_TIER"))
+    {
+        return env[0] != '\0' && env[0] != '0';
+    }
+    return cpuSettings.cpuopt_aot_tier;
+}
+
+bool IsAotRecompEnabled()
+{
+    if (const char * env = std::getenv("NXEMU_AOT_STRICT"))
+    {
+        if (env[0] != '\0' && env[0] != '0')
+        {
+            return false;
+        }
+    }
+    return cpuSettings.cpuopt_aot_recomp;
 }
 
 #if defined(NXEMU_HAS_NCE) && defined(__APPLE__)

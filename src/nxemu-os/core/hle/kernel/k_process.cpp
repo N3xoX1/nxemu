@@ -1430,6 +1430,18 @@ void KProcess::LoadModule(const IModuleInfo & module, KProcessAddress base_addr)
     m_page_table.SetProcessMemoryPermission((KProcessAddress)(module.RODataSegmentAddr()) + base_addr, module.RODataSegmentSize(), Svc::MemoryPermission::Read);
     m_page_table.SetProcessMemoryPermission((KProcessAddress)(module.DataSegmentAddr()) + base_addr, module.DataSegmentSize(), Svc::MemoryPermission::ReadWrite);
 
+    if (this->IsApplication() && this->Is64Bit() && module.CodeSegmentSize() != 0)
+    {
+        const uint64_t code_va = base_addr.GetValue() + module.CodeSegmentAddr();
+        const uint64_t code_off = module.CodeSegmentOffset();
+        const uint64_t code_sz = module.CodeSegmentSize();
+        const uint8_t * code_bytes = (code_off <= module.DataSize() && code_sz <= module.DataSize() - code_off)
+                                         ? (module.Data() + code_off)
+                                         : nullptr;
+        m_kernel.System().GetSystemModules().Cpu().RegisterCodeModule(
+            code_va, code_sz, code_bytes, code_bytes ? static_cast<uint32_t>(code_sz) : 0);
+    }
+
 #if defined(_M_ARM64) || defined(ARCHITECTURE_arm64)
     const uint64_t cave_size = module.CaveSegmentSize();
     if (this->IsApplication() && g_settings->GetBool(NXCpuSetting::NceEnabled) && cave_size != 0)

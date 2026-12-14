@@ -79,6 +79,26 @@ if(ARCHITECTURE_x86_64)
     target_include_directories(test_dynarmic_ties_away PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
     target_link_libraries(test_dynarmic_ties_away PRIVATE common yuzu_common fmt merry::mcl Zydis)
     nxemu_unit_test(test_dynarmic_ties_away LINUX)
+
+    foreach(_aot_test aot_cache aot_runtime aot_e2e)
+        add_executable(test_${_aot_test} "${CMAKE_SOURCE_DIR}/src/nxemu-cpu/aot/${_aot_test}_test.cpp"
+            $<TARGET_OBJECTS:nxemu-cpu>)
+        target_include_directories(test_${_aot_test} PRIVATE
+            "${CMAKE_SOURCE_DIR}/src"
+            "${CMAKE_SOURCE_DIR}/src/nxemu-cpu"
+            "${CMAKE_SOURCE_DIR}/external/boost"
+            "${CMAKE_SOURCE_DIR}/external/mcl/include"
+            "${CMAKE_SOURCE_DIR}/external/fmt/include"
+            "${CMAKE_SOURCE_DIR}/external/robin-map/include"
+            "${CMAKE_SOURCE_DIR}/external/xbyak")
+        target_compile_options(test_${_aot_test} PRIVATE
+            $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+        target_link_libraries(test_${_aot_test} PRIVATE common yuzu_common fmt merry::mcl Zydis)
+        if(TARGET zstd::zstd)
+            target_link_libraries(test_${_aot_test} PRIVATE zstd::zstd)
+        endif()
+        nxemu_unit_test(test_${_aot_test} LINUX)
+    endforeach()
 endif()
 
 if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
