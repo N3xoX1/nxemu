@@ -757,6 +757,67 @@ bool OwnCompiler::HleMemcpyEligible() {
     return NxCpu::Aot::IrInterp::BehavesAsMemcpy<FunctionIR, BlockKind>(fn);
 }
 
+bool OwnCompiler::HleMemsetEligible() {
+    if (host_entry || !opts.hle_mem || has_calls || fn.blocks.empty()) {
+        return false;
+    }
+    // General structural IR signature for pure leaf memset(dst=X0, byte=W1, len=X2) -> X0:
+    // 1. Only Jump/Cond/CheckBit/Return blocks; no syscalls/barriers/FP scalar/memory reads; SP, X0, X19..X30 untouched.
+    // 2. Unpinned live-in at entry is empty (or X30 only); X0, X1, X2 are read.
+    // 3. Contains a loop with bulk 64/128-bit stores (>= 4 wide stores and Sub64 by >= 32).
+    if (gpr_live_in.empty() || (gpr_live_in[0] & ~(1u << 30)) != 0) {
+        return false;
+    }
+    bool has_any_loop = false;
+    for (bool h : is_loop_header) {
+        if (h) has_any_loop = true;
+    }
+    if (!has_any_loop) return false;
+
+    u32 read_gprs_mask = 0;
+    int total_stores_wide = 0;
+    bool has_bulk_step = false;
+    for (size_t bi = 0; bi < fn.blocks.size(); ++bi) {
+        const BlockRec& b = fn.blocks[bi];
+        const auto bk = static_cast<BlockKind>(b.kind);
+        if (bk != BlockKind::Jump && bk != BlockKind::Cond && bk != BlockKind::CheckBit && bk != BlockKind::Return) {
+            return false;
+        }
+        for (u32 k = 0; k < b.num_insts; ++k) {
+            const InstRec& i = fn.insts[b.first_inst + k];
+            const u16 o = i.opcode;
+            if (o == O(Op::Void) || o == O(Op::Identity)) continue;
+            if (o == O(Op::A64CallSupervisor) || o == O(Op::A64ExceptionRaised) ||
+                o == O(Op::A64DataMemoryBarrier) || o == O(Op::A64DataSynchronizationBarrier) ||
+                o == O(Op::A64SetSP) || IsFpScalar(o) ||
+                o == O(Op::A64ReadMemory8) || o == O(Op::A64ReadMemory16) || o == O(Op::A64ReadMemory32) ||
+                o == O(Op::A64ReadMemory64) || o == O(Op::A64ReadMemory128)) {
+                return false;
+            }
+            const int gg_any = GuestGprOf(i);
+            if (gg_any >= 0 && gg_any < 31 && !IsGuestWrite(i)) {
+                read_gprs_mask |= 1u << gg_any;
+            }
+            if (IsGuestWrite(i)) {
+                const int gg = GuestGprOf(i);
+                if (gg == 0 || gg >= 19) return false;
+                const int gq = GuestQOf(i);
+                if (gq >= 8 && gq < 16) return false;  // AAPCS64 callee-saved Q8..Q15
+            }
+            if (o == O(Op::A64WriteMemory64) || o == O(Op::A64WriteMemory128)) {
+                ++total_stores_wide;
+            } else if (o == O(Op::Sub64) && i.args[1].kind == 2 && i.args[1].imm >= 32) {
+                has_bulk_step = true;
+            }
+        }
+    }
+    if ((read_gprs_mask & 7u) != 7u || !has_bulk_step || total_stores_wide < 4) {
+        return false;
+    }
+
+    return NxCpu::Aot::IrInterp::BehavesAsMemset<FunctionIR, BlockKind>(fn);
+}
+
 // Skip at most 32 known-continuing iterations per poll. Always run the
 // scalar iteration immediately afterwards to define the exact temps,
 // flags and control flow. Keep that iteration in the same page as the probe.
@@ -1046,6 +1107,152 @@ void OwnCompiler::EmitHleMemcpy(Label& generic) {
     }
 }
 
+void OwnCompiler::EmitHleMemset(Label& generic) {
+    // Only scratch registers are modified, and memset is idempotent so replaying
+    // from `generic` on a protected/unmapped page fault is always exact.
+    const auto access = [&] {
+        if (!opts.fastmem_traps) return;
+        NxCpu::Aot::Fault::Site site;
+        site.kind = NxCpu::Aot::Fault::RetryCopy;
+        site.host_offset = static_cast<u32>(c.getSize());
+        site.resume_offset = static_cast<u32>(generic.getAddress() - buf_ptr);
+        trap_records.push_back(site);
+        ++trap_sites;
+    };
+    if (opts.preempt_check) {
+        c.cmp(dword[r15 + kStHalt], 0);
+        c.jne(generic, CodeGenerator::T_NEAR);
+        c.cmp(rsi, 65536);  // bound time until the next cooperative poll
+        c.ja(generic, CodeGenerator::T_NEAR);
+    }
+    // Zero-frame leaf: rbx=X0=dst, rbp=X1=byte, rsi=X2=len, r13=LR, r14=membase.
+    Label lt32, lt16, lt8, lt4, gt64, loop128, tail64, tail_final, ret_zero, finish;
+    c.test(rsi, rsi);
+    c.jz(ret_zero, CodeGenerator::T_NEAR);
+    c.lea(rcx, ptr[r14 + rbx]);
+    c.vmovd(xmm0, ebp);
+    c.vpbroadcastb(ymm0, xmm0);
+    c.cmp(rsi, 32);
+    c.jb(lt32, CodeGenerator::T_NEAR);
+    c.cmp(rsi, 64);
+    c.ja(gt64, CodeGenerator::T_NEAR);
+    // 32..64 bytes: 2 overlapping 32-byte AVX2 stores
+    access(); c.vmovdqu(yword[rcx], ymm0);
+    access(); c.vmovdqu(yword[rcx + rsi - 32], ymm0);
+    c.jmp(finish, CodeGenerator::T_NEAR);
+
+    // > 64 bytes: 128-byte unrolled loop (2 x zmm or 4 x ymm) + overlapping 64-byte tail
+    c.L(gt64);
+    static const Xbyak::util::Cpu cpu;
+    if (cpu.has(Xbyak::util::Cpu::tAVX512F)) {
+        c.vinserti64x4(zmm0, zmm0, ymm0, 1);
+    }
+    c.mov(r9, rsi);
+    c.cmp(r9, 128);
+    c.jb(tail64, CodeGenerator::T_NEAR);
+    c.align(16);
+    c.L(loop128);
+    if (cpu.has(Xbyak::util::Cpu::tAVX512F)) {
+        access(); c.vmovdqu64(zword[rcx], zmm0);
+        access(); c.vmovdqu64(zword[rcx + 64], zmm0);
+    } else {
+        access(); c.vmovdqu(yword[rcx], ymm0);
+        access(); c.vmovdqu(yword[rcx + 32], ymm0);
+        access(); c.vmovdqu(yword[rcx + 64], ymm0);
+        access(); c.vmovdqu(yword[rcx + 96], ymm0);
+    }
+    c.add(rcx, 128);
+    c.sub(r9, 128);
+    c.cmp(r9, 128);
+    c.jae(loop128, CodeGenerator::T_AUTO);
+    c.L(tail64);
+    c.test(r9, r9);
+    c.jz(finish, CodeGenerator::T_AUTO);
+    c.cmp(r9, 64);
+    c.jbe(tail_final, CodeGenerator::T_AUTO);
+    access(); c.vmovdqu(yword[rcx], ymm0);
+    access(); c.vmovdqu(yword[rcx + 32], ymm0);
+    c.L(tail_final);
+    c.lea(rcx, ptr[r14 + rbx]);
+    access(); c.vmovdqu(yword[rcx + rsi - 64], ymm0);
+    access(); c.vmovdqu(yword[rcx + rsi - 32], ymm0);
+    c.jmp(finish, CodeGenerator::T_NEAR);
+
+    // 1..31 bytes
+    c.L(lt32);
+    c.cmp(rsi, 16);
+    c.jb(lt16, CodeGenerator::T_AUTO);
+    access(); c.vmovups(xword[rcx], xmm0);
+    access(); c.vmovups(xword[rcx + rsi - 16], xmm0);
+    c.jmp(finish, CodeGenerator::T_NEAR);
+
+    c.L(lt16);
+    c.cmp(rsi, 8);
+    c.jb(lt8, CodeGenerator::T_AUTO);
+    c.vmovq(rax, xmm0);
+    access(); c.mov(qword[rcx], rax);
+    access(); c.mov(qword[rcx + rsi - 8], rax);
+    c.jmp(finish, CodeGenerator::T_NEAR);
+
+    c.L(lt8);
+    c.cmp(rsi, 4);
+    c.jb(lt4, CodeGenerator::T_AUTO);
+    c.vmovd(eax, xmm0);
+    access(); c.mov(dword[rcx], eax);
+    access(); c.mov(dword[rcx + rsi - 4], eax);
+    c.jmp(finish, CodeGenerator::T_NEAR);
+
+    c.L(lt4);
+    c.mov(eax, ebp);
+    access(); c.mov(byte[rcx], al);
+    c.mov(r9, rsi);
+    c.shr(r9, 1);
+    access(); c.mov(byte[rcx + r9], al);
+    access(); c.mov(byte[rcx + rsi - 1], al);
+
+    // Clear upper YMM/ZMM state and mark GPU write-track pages
+    c.L(finish);
+    c.vzeroupper();
+    if (!opts.hw_write_track) {
+        Label loop, cold, back;
+        c.mov(r9, rbx);
+        c.shr(r9, 12);
+        c.lea(r10, ptr[rbx + rsi - 1]);
+        c.shr(r10, 12);
+        c.mov(rax, qword[r15 + kStWtMap]);
+        c.L(loop);
+        c.cmp(byte[rax + r9], 0);
+        c.je(cold, CodeGenerator::T_NEAR);
+        c.L(back);
+        c.add(r9, 1);
+        c.cmp(r9, r10);
+        c.jbe(loop, CodeGenerator::T_NEAR);
+        c.L(ret_zero);
+        c.mov(rax, r13);
+        c.ret();
+        c.L(cold);  // from the function entry: rsp % 16 == 8
+        c.sub(rsp, kColdSubZero);
+        c.mov(qword[rsp + 0x60], r8);
+        c.mov(qword[rsp + 0x68], r9);
+        c.mov(qword[rsp + 0x70], r10);
+        if (PinX8()) c.mov(qword[rsp + 0x78], r11);
+        c.mov(rcx, r15);
+        c.mov(rdx, r9);
+        c.call(qword[r15 + kStMark]);
+        c.mov(r8, qword[rsp + 0x60]);
+        c.mov(r9, qword[rsp + 0x68]);
+        c.mov(r10, qword[rsp + 0x70]);
+        if (PinX8()) c.mov(r11, qword[rsp + 0x78]);
+        c.mov(rax, qword[r15 + kStWtMap]);
+        c.add(rsp, kColdSubZero);
+        c.jmp(back, CodeGenerator::T_NEAR);
+    } else {
+        c.L(ret_zero);
+        c.mov(rax, r13);
+        c.ret();
+    }
+}
+
 std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps, u32& calls) {
     const size_t nb = fn.blocks.size();
     labels.resize(nb);
@@ -1061,6 +1268,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
     }
     ChoosePins();
     hle_memcpy = HleMemcpyEligible();
+    hle_memset = !hle_memcpy && HleMemsetEligible();
     FlowFlags();
 
     // Inline prologue at offset 0 for guest functions (avoids `jmp labels[0]` on every call).
@@ -1256,12 +1464,15 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         c.ret();
     }
     Label hle_entry;
-    if (hle_memcpy) {
-        // Native copy in front of the guest routine, which stays for overlapping buffers
+    if (hle_memcpy || hle_memset) {
         c.align(16);
         c.L(hle_entry);
         const size_t hle_off = c.getSize();
-        EmitHleMemcpy(zero_frame ? labels[0] : fn_entry);
+        if (hle_memcpy) {
+            EmitHleMemcpy(zero_frame ? labels[0] : fn_entry);
+        } else {
+            EmitHleMemset(zero_frame ? labels[0] : fn_entry);
+        }
         entry_offset = hle_off;
     }
     if (!host_entry && fn.needs_default_fpcr) {
@@ -1270,7 +1481,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         c.align(16);
         entry_offset = c.getSize();
         c.test(dword[r15 + offsetof(AotGuestState, fpcr)], ~0x01000000u);
-        c.jz(hle_memcpy ? hle_entry : (zero_frame ? labels[0] : fn_entry), CodeGenerator::T_NEAR);
+        c.jz((hle_memcpy || hle_memset) ? hle_entry : (zero_frame ? labels[0] : fn_entry), CodeGenerator::T_NEAR);
         c.mov(rax, fn.entry);
         c.mov(qword[r15 + kStPC], rax);
         SetExit(AotExitFpcr);
@@ -1346,7 +1557,7 @@ std::string CompileFunctionX64(FunctionIR src, const AotCompilerOptions& opts, C
         if (!err.empty()) {
             return err;
         }
-        hle_memcpy = oc.hle_memcpy;
+        hle_memcpy = oc.hle_memcpy || oc.hle_memset;
         out.resumes = std::move(oc.resumes);
         relocs = oc.TakeSlotRelocs();
         trap_list = oc.TakeTrapSites();

@@ -31,6 +31,7 @@ struct State {
     u64 x[31]{};
     u64 sp = 0;
     u32 nzcv = 0;  // ARM layout: N 31, Z 30, C 29, V 28
+    u64 v[32][2]{};
     std::vector<Window> mem;
     u64 return_target = 0;
 };
@@ -119,6 +120,33 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
             case Op::A64SetW: st.x[i.args[0].imm] = u32(arg(i, 1)); break;
             case Op::A64GetSP: r = st.sp; break;
             case Op::A64SetSP: st.sp = arg(i, 0); break;
+            case Op::A64GetQ: {
+                const u64 q = i.args[0].imm;
+                if (q >= 32) return false;
+                r = st.v[q][0];
+                hi[k] = st.v[q][1];
+                break;
+            }
+            case Op::A64SetQ: {
+                const u64 q = i.args[0].imm;
+                if (q >= 32) return false;
+                st.v[q][0] = arg(i, 1);
+                st.v[q][1] = i.args[1].kind == 1 ? hi[i.args[1].ref] : 0;
+                break;
+            }
+            case Op::VectorBroadcast8: {
+                const u64 b = u8(arg(i, 0)) * 0x0101010101010101ull;
+                r = b;
+                hi[k] = b;
+                break;
+            }
+            case Op::VectorBroadcast64: {
+                const u64 v64 = arg(i, 0);
+                r = v64;
+                hi[k] = v64;
+                break;
+            }
+            case Op::ZeroExtendLongToQuad: r = arg(i, 0); hi[k] = 0; break;
             case Op::A64GetCFlag: r = (st.nzcv >> 29) & 1; break;
             case Op::A64GetNZCVRaw: r = st.nzcv; break;
             case Op::A64SetNZCVRaw: st.nzcv = u32(arg(i, 0)) & 0xF0000000u; break;
@@ -142,6 +170,8 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
             case Op::And64: r = arg(i, 0) & arg(i, 1); flags[k] = LogicFlags(r, true); break;
             case Op::AndNot32: r = u32(arg(i, 0) & ~arg(i, 1)); flags[k] = LogicFlags(r, false); break;
             case Op::AndNot64: r = arg(i, 0) & ~arg(i, 1); flags[k] = LogicFlags(r, true); break;
+            case Op::Mul32: r = u32(arg(i, 0) * arg(i, 1)); break;
+            case Op::Mul64: r = arg(i, 0) * arg(i, 1); break;
             case Op::Or32: r = u32(arg(i, 0) | arg(i, 1)); break;
             case Op::Or64: r = arg(i, 0) | arg(i, 1); break;
             case Op::Eor32: r = u32(arg(i, 0) ^ arg(i, 1)); break;
@@ -280,6 +310,69 @@ bool BehavesAsMemcpy(const FunctionIR& fn) {
                     if (st.x[r] != (r == 30 ? 0x7000ABC0ull : 0x5A5A000000000000ull + u64(r) * 0x1111)) return false;
                 }
                 if (st.mem[1].bytes != expected) return false;
+            }
+        }
+    }
+    return true;
+}
+
+// True when `fn` behaves as memset(dst = X0, byte = W1, len = X2) returning to X30 with X0 = dst,
+// on a set of lengths, alignments, and byte values (including non-zero upper bits in X1), writes
+// nothing outside [dst, dst + len), and preserves SP, X19..X30, and Q8..Q15.
+template <typename FunctionIR, typename BlockKindT>
+bool BehavesAsMemset(const FunctionIR& fn) {
+    static const u64 lens[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 15, 16, 17, 23, 24, 31, 32, 33, 47, 48, 49, 63, 64, 65,
+                               96, 127, 128, 129, 255, 256, 257, 513, 1025};
+    static const u64 dst_offs[] = {0, 1, 3, 7, 15};
+    static const u64 vals[] = {0x00, 0x5A, 0xFF, 0x123456A5ull};
+    constexpr u64 kDst = 0x20000000, kGuard = 64, kMax = 1025 + 64;
+    u64 seed = 98765;
+    const auto fill = [&](std::vector<u8>& data) {
+        for (size_t i = 0; i < data.size(); i += 8) {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            const size_t n = data.size() - i;
+            std::memcpy(data.data() + i, &seed, n < 8 ? n : 8);
+        }
+    };
+    State st;
+    st.mem.push_back(Window{kDst, std::vector<u8>(kMax + 2 * kGuard), true});
+    std::vector<u8> expected(st.mem[0].bytes.size());
+    for (u64 len : lens) {
+        for (u64 doff : dst_offs) {
+            // Test all fill values on key boundary sizes; cycle across the rest to keep compile-time < 1 ms.
+            const bool full_vals = (len <= 65 || len == 128 || len == 256 || len == 1025) && (doff == 0 || doff == 7);
+            const size_t nvals = full_vals ? 4u : 1u;
+            for (size_t vi = 0; vi < nvals; ++vi) {
+                const u64 val = vals[full_vals ? vi : ((len + doff) % 4u)];
+                fill(st.mem[0].bytes);
+                expected = st.mem[0].bytes;
+                if (len > 0) {
+                    std::memset(expected.data() + kGuard + doff, static_cast<int>(val & 0xFFu), len);
+                }
+                const u64 d = kDst + kGuard + doff;
+                for (int r = 0; r < 31; ++r) st.x[r] = 0x5A5A000000000000ull + static_cast<u64>(r) * 0x1111;
+                for (int q = 0; q < 32; ++q) {
+                    st.v[q][0] = 0xC3C3000000000000ull + static_cast<u64>(q);
+                    st.v[q][1] = 0x3C3C000000000000ull + static_cast<u64>(q);
+                }
+                st.x[0] = d;
+                st.x[1] = val;
+                st.x[2] = len;
+                st.x[30] = 0x7000ABC0;
+                st.sp = 0x30000000;
+                st.nzcv = 0x60000000;
+                st.return_target = 0;
+                if (!Run<FunctionIR, BlockKindT>(fn, st, 200000)) return false;
+                if (st.return_target != 0x7000ABC0 || st.x[0] != d || st.sp != 0x30000000) return false;
+                for (int r = 19; r < 31; ++r) {
+                    if (st.x[r] != (r == 30 ? 0x7000ABC0ull : 0x5A5A000000000000ull + u64(r) * 0x1111)) return false;
+                }
+                for (int q = 8; q < 16; ++q) {
+                    if (st.v[q][0] != 0xC3C3000000000000ull + u64(q)) return false;
+                }
+                if (st.mem[0].bytes != expected) return false;
             }
         }
     }

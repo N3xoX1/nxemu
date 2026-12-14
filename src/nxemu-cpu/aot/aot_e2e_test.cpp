@@ -6,6 +6,7 @@
 //   2. Direct call slot fallback stub (AotExitUnsupported) -> background compile -> native patched call
 //   3. 2nd-boot ASLR disk cache reload with slot relocations (0 compiles)
 #include "aot_compiler.h"
+#include "aot_ir_types.h"
 #include "aot_runtime.h"
 
 #include <atomic>
@@ -1751,8 +1752,125 @@ void RunAllTests(const std::filesystem::path& dir) {
             CHECK(st.x[20] == 0x1111000000000003ull);
         }
 
+        // HLE memset recognizer & native AVX2/AVX-512 emitter:
+        // Verify a multi-block AArch64 NEON memset(x0=dst, w1=byte, x2=len) is proven by IrInterp::BehavesAsMemset,
+        // runs natively with exact write-track marks across lengths/alignments, and rejects non-byte fill routines.
+        {
+            const uint32_t neon_memset_fn[] = {
+                0x4E010C20u,  // dup v0.16b, w1
+                0xAA0003E3u,  // mov x3, x0
+                0xAA0203E4u,  // mov x4, x2
+                0xF101009Fu,  // cmp x4, #64
+                0x540000C3u,  // b.lo tail
+                0xAC810060u,  // stp q0, q0, [x3], #32
+                0xAC810060u,  // stp q0, q0, [x3], #32
+                0xF1010084u,  // subs x4, x4, #64
+                0xF101009Fu,  // cmp x4, #64
+                0x54FFFF82u,  // b.hs loop64
+                0xB4000084u,  // cbz x4, done
+                0x38001461u,  // strb w1, [x3], #1
+                0xF1000484u,  // subs x4, x4, #1
+                0x54FFFFC1u,  // b.ne tail_loop
+                0xD65F03C0u,  // ret
+            };
+            const uint64_t ms_pc = 0x10500;
+            for (size_t i = 0; i < std::size(neon_memset_fn); ++i) {
+                std::memcpy(mem + ms_pc + i * 4, &neon_memset_fn[i], 4);
+            }
+            // Directly confirm HleMemsetEligible + BehavesAsMemset matched
+            {
+                Internal::SlotTable st_slots;
+                auto fn_ir = Internal::BuildFunction(ms_pc, 0, read_va, st_slots, [](uint64_t) { return false; });
+                CHECK(fn_ir.error.empty());
+                AotCompilerOptions co = AotCompilerOptions::Recomp();
+                co.hw_write_track = false;
+                co.preempt_check = true;
+                co.fastmem_traps = true;
+                Internal::CompiledBlob blob;
+                CHECK(Internal::CompileFunctionX64(std::move(fn_ir), co, blob).empty());
+                CHECK(blob.hle_memcpy);  // true when HLE memcpy or HLE memset fast path was emitted
+            }
+            // Negative test: dup v0.2d, x1 (0x4E080C20) is a 64-bit fill, NOT byte memset -> must be rejected
+            {
+                const uint64_t bad_pc = 0x10560;
+                uint32_t bad_fn[15];
+                std::memcpy(bad_fn, neon_memset_fn, sizeof(bad_fn));
+                bad_fn[0] = 0x4E080C20u;  // dup v0.2d, x1
+                for (size_t i = 0; i < std::size(bad_fn); ++i) {
+                    std::memcpy(mem + bad_pc + i * 4, &bad_fn[i], 4);
+                }
+                Internal::SlotTable st_slots;
+                auto fn_ir = Internal::BuildFunction(bad_pc, 0, read_va, st_slots, [](uint64_t) { return false; });
+                CHECK(fn_ir.error.empty());
+                AotCompilerOptions co = AotCompilerOptions::Recomp();
+                co.hw_write_track = false;
+                Internal::CompiledBlob blob;
+                CHECK(Internal::CompileFunctionX64(std::move(fn_ir), co, blob).empty());
+                CHECK(!blob.hle_memcpy);
+            }
+
+            // Execute through a tier with hle_mem=true across lengths & alignments + verify write-track marks
+            AotCompilerOptions hle_opts = AotCompilerOptions::Recomp();
+            hle_opts.hw_write_track = false;
+            hle_opts.preempt_check = true;
+            hle_opts.fastmem_traps = true;
+            BackgroundTierOptions hle_tier_opts;
+            hle_tier_opts.hot_threshold = 2;
+            hle_tier_opts.cache_dir = dir / "hle_memset_cache";
+            hle_tier_opts.cache_config = MakeDefaultHostConfig(
+                CodegenId::OwnSsaV1, 27, hle_opts.ToAbiId(), hle_opts.ToIrOptionFlags());
+            AotCompiler hle_comp(hle_opts);
+            AotBackgroundTier hle_tier(hle_tier_opts, hle_comp.MakeCompileCallback(read_va, {}, 0, read_blk));
+            CHECK(AotCompiler::InstallTrampoline(hle_tier));
+            AotModuleKey hle_key{};
+            hle_key.build_id[0] = 0x27;
+            hle_key.nso_hash = 0x27272727ull;
+            hle_tier.RegisterModule(kModBase, kModSize, hle_key);
+            for (uint32_t i = 0; i < 2; ++i) (void)hle_tier.LookupOrProfile(ms_pc);
+            hle_tier.WaitIdle();
+            CHECK(hle_tier.Lookup(ms_pc) != nullptr);
+
+            const uint64_t test_lens[] = {0, 1, 2, 3, 4, 7, 8, 15, 16, 31, 32, 48, 64, 65, 127, 128, 129, 256, 513, 4099};
+            const uint64_t test_offs[] = {0, 3, 7};
+            for (uint64_t len : test_lens) {
+                for (uint64_t off : test_offs) {
+                    const uint64_t buf_base = 0x50000;
+                    const uint64_t guard = 64;
+                    const uint64_t dst = buf_base + guard + off;
+                    std::memset(mem + buf_base, 0xEE, len + 2 * guard + 16);
+                    std::fill(wt_map.begin(), wt_map.end(), uint8_t{0});
+                    AotGuestState st{};
+                    st.x[0] = dst;
+                    st.x[1] = 0xDEAD005Aull;  // non-zero upper bits; must fill with 0x5A
+                    st.x[2] = len;
+                    st.x[19] = 0x19191919ull;
+                    st.x[30] = 0xDEAD27E0ull;
+                    st.sp = 0x80000;
+                    st.write_track_map = reinterpret_cast<uint64_t>(wt_map.data());
+                    st.wt_l2_offset = static_cast<uint32_t>(kWtL2);
+                    st.wt_l1_offset = static_cast<uint32_t>(kWtL1);
+                    CHECK(AotCompiler::Execute(hle_tier, st, mem, hle_tier.Lookup(ms_pc)) == 0xDEAD27E0ull);
+                    CHECK(st.exit == AotExitNone);
+                    CHECK(st.x[0] == dst);
+                    CHECK(st.x[19] == 0x19191919ull);
+                    CHECK(st.sp == 0x80000);
+                    for (uint64_t k = 0; k < guard + off; ++k) CHECK(mem[buf_base + k] == 0xEE);
+                    for (uint64_t k = 0; k < len; ++k) CHECK(mem[dst + k] == 0x5A);
+                    for (uint64_t k = 0; k < guard; ++k) CHECK(mem[dst + len + k] == 0xEE);
+                    if (len > 0) {
+                        for (uint64_t pg = dst >> 12; pg <= (dst + len - 1) >> 12; ++pg) {
+                            CHECK(wt_map[pg] != 0);
+                            CHECK(wt_map[kWtL2 + (pg >> 9)] != 0);
+                            CHECK(wt_map[kWtL1 + (pg >> 18)] != 0);
+                        }
+                    }
+                }
+            }
+            hle_tier.Shutdown();
+        }
+
         s27_tier.Shutdown();
-        std::printf("PASS TestSeries27Features (jtab, fast-svc, rbit, rev16, cross-page-wt, flat-blr, xmm-gpr-narrow-stores, cntpct, ucvtf-spill, stp-triple-store, mem64-xmm-alias)\n");
+        std::printf("PASS TestSeries27Features (jtab, fast-svc, rbit, rev16, cross-page-wt, flat-blr, xmm-gpr-narrow-stores, cntpct, ucvtf-spill, stp-triple-store, mem64-xmm-alias, hle-memset)\n");
     }
 }
 

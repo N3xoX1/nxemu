@@ -198,6 +198,7 @@ public:
 
     std::string Run(size_t& entry_offset, size_t& code_size, u32& traps, u32& calls);
     bool hle_memcpy = false;
+    bool hle_memset = false;
     std::vector<AotResumeSite> resumes;
     std::vector<RelocRec> TakeSlotRelocs() { return std::move(slot_relocs); }
     std::vector<NxCpu::Aot::Fault::Site> TakeTrapSites() { return std::move(trap_records); }
@@ -1465,8 +1466,10 @@ private:
     // ---- analysis ------------------------------------------------------------------------------------------
     void ChoosePins();
     bool HleMemcpyEligible();
+    bool HleMemsetEligible();
     void EmitByteLoop(ByteLoop loop);
     void EmitHleMemcpy(Label& generic);
+    void EmitHleMemset(Label& generic);
     void FlowFlags();
     void PrepareBlock(size_t bi);
     bool LowerInst(u32 g);
