@@ -78,7 +78,7 @@ int32_t IChannelStatePtr::BindId() const
 
 void IChannelStatePtr::Init(uint64_t programId)
 {
-    const auto capture = VideoCapture::Recorder::Acquire();
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     if (capture)
     {
         const int32_t bind_id = m_channelState->bind_id;
@@ -89,7 +89,7 @@ void IChannelStatePtr::Init(uint64_t programId)
 
 void IChannelStatePtr::SetMemoryManager(uint32_t id)
 {
-    const auto capture = VideoCapture::Recorder::Acquire();
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     if (capture)
     {
         const int32_t bind_id = m_channelState->bind_id;

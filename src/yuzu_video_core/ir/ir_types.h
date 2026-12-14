@@ -149,6 +149,9 @@ struct ProgramsBlock {
     /// Start of each stage's program, 0 when the stage is off. The fragment stage is off when
     /// rasterization is disabled.
     std::array<GpuAddress, Count> programs;
+    /// Bit i is set when stage i is enabled (independent of address, e.g. VertexB at 0).
+    std::uint8_t enabled_mask;
+    std::uint8_t pad[7];
 };
 
 enum class BlockKind : std::uint8_t {

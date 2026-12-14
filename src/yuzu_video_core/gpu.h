@@ -235,6 +235,7 @@ public:
     void RequestComposite(std::vector<Tegra::FramebufferConfig>&& layers,
                           std::vector<Service::Nvidia::NvFence>&& fences);
 
+    [[nodiscard]] bool IsCompositePending() const noexcept;
     void WaitForComposite();
     void CancelPendingComposite();
 

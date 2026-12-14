@@ -184,7 +184,7 @@ VkRect2D MakeScissor(bool enabled, s32 min_x, s32 max_x, s32 min_y, s32 max_y, b
 
 VkViewport GetViewportState(const Device& device, const Maxwell& regs, size_t index, float scale,
                             float depth_offset) {
-    const auto& src = regs.viewport_transform[index];
+    const Maxwell::ViewportTransform& src = regs.viewport_transform[index];
     return MakeViewport(device,
                         {src.scale_x, src.scale_y, src.scale_z,
                          src.translate_x, src.translate_y, src.translate_z,
@@ -198,7 +198,7 @@ VkViewport GetViewportState(const Device& device, const Maxwell& regs, size_t in
 namespace {
 
 VkRect2D GetScissorState(const Maxwell& regs, size_t index, u32 up_scale = 1, u32 down_shift = 0) {
-    const auto& src = regs.scissor_test[index];
+    const Maxwell::ScissorTest& src = regs.scissor_test[index];
     return MakeScissor(src.enable != 0, src.min_x, src.max_x, src.min_y, src.max_y,
                        regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft,
                        regs.surface_clip.height, up_scale, down_shift);
@@ -207,7 +207,7 @@ VkRect2D GetScissorState(const Maxwell& regs, size_t index, u32 up_scale = 1, u3
 #ifdef NXEMU_GPU_IR
 VkViewport GetViewportState(const Device& device, const VideoCommon::IR::ViewportsBlock& block,
                             size_t index, float scale, float depth_offset) {
-    const auto& src = block.viewports[index];
+    const VideoCommon::IR::ViewportsBlock::Viewport& src = block.viewports[index];
     return MakeViewport(device,
                         {src.scale[0], src.scale[1], src.scale[2],
                          src.translate[0], src.translate[1], src.translate[2],
@@ -219,7 +219,7 @@ VkViewport GetViewportState(const Device& device, const VideoCommon::IR::Viewpor
 
 VkRect2D GetScissorState(const VideoCommon::IR::ViewportsBlock& block, size_t index,
                          u32 up_scale, u32 down_shift) {
-    const auto& src = block.scissors[index];
+    const VideoCommon::IR::ViewportsBlock::Scissor& src = block.scissors[index];
     return MakeScissor(src.enable != 0, src.min_x, src.max_x, src.min_y, src.max_y,
                        block.origin_lower_left != 0, block.clip_height, up_scale, down_shift);
 }
@@ -266,7 +266,7 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
       texture_cache(texture_cache_runtime, device_memory),
       buffer_cache_runtime(device, memory_allocator, scheduler, staging_pool,
                            guest_descriptor_queue, compute_pass_descriptor_queue, descriptor_pool),
-      buffer_cache(device_memory, buffer_cache_runtime),
+      buffer_cache(device_memory, buffer_cache_runtime, coherence_manager, coherence_mode),
       query_cache_runtime(this, device_memory, buffer_cache, device, memory_allocator, scheduler,
                           staging_pool, compute_pass_descriptor_queue, descriptor_pool),
       query_cache(gpu, *this, device_memory, query_cache_runtime),
@@ -287,8 +287,6 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
     texture_cache.SetLifetimeManager(&lifetime_manager);
     buffer_cache.SetLifetimeManager(&lifetime_manager);
     fence_manager.SetLifetimeManager(&lifetime_manager);
-    coherence_mode = VideoCommon::Coherence::Manager::ParseEnvMode();
-    buffer_cache.SetCoherenceManager(&coherence_manager, coherence_mode);
     texture_cache.SetCoherenceManager(&coherence_manager, coherence_mode);
     query_cache.SetCoherenceManager(&coherence_manager);
     if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) {
@@ -305,7 +303,6 @@ RasterizerVulkan::~RasterizerVulkan() {
     // Query and buffer caches are destroyed before texture_cache. Drain while
     // all scheduler callbacks and resources are still alive.
     texture_cache.DrainGCReadbacks();
-    lifetime_manager.DrainAll();
 }
 
 template <typename Func>
@@ -1656,7 +1653,6 @@ void RasterizerVulkan::TickFrame() {
     if (lifetime_manager.GetStats().pending_objects != 0) {
         lifetime_manager.RefreshTimelines();
     }
-    lifetime_manager.Collect(false);
     fence_manager.TickFrame();
     staging_pool.TickFrame();
     query_cache.ReleaseIdleResultPages();

@@ -285,8 +285,10 @@ private:
     StateTracker& state_tracker;
     Scheduler& scheduler;
     VideoCommon::ResourceLifetimeManager lifetime_manager;
-    VideoCommon::Coherence::ManagerMode coherence_mode = VideoCommon::Coherence::ManagerMode::Off;
-    VideoCommon::Coherence::Manager coherence_manager{&lifetime_manager};
+    VideoCommon::Coherence::ManagerMode coherence_mode =
+        VideoCommon::Coherence::Manager::DefaultMode();
+    VideoCommon::Coherence::Manager coherence_manager{
+        coherence_mode == VideoCommon::Coherence::ManagerMode::Verify};
 
     StagingBufferPool staging_pool;
     VtgScratchAllocator indirect_scratch;

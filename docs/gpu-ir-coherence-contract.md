@@ -398,7 +398,7 @@ A structure from section 2.3 is removed only when all of these hold:
 - Differences are absorbed by optional blocks and commands (section 4.6), not
   by forks of the backend.
 - The Ampere method layout, descriptor formats and copy engine need real
-  Switch 2 data, which belongs to the Eglantine fork.
+  Switch 2 hardware data and bring-up traces.
 
 ### 6.3 NVN HLE
 

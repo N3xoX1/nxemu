@@ -33,7 +33,6 @@ namespace {
 
 constexpr size_t ChunkLimit = 8u << 20;      // Raw bytes per compressed chunk
 constexpr size_t MemDiffRecordLimit = 4u << 20; // Payload bytes per MemDiff record
-constexpr size_t RunMergeGap = 32;            // Equal bytes kept inside a run
 
 uint64_t EnvU64(const char* name, uint64_t fallback) {
     const char* value = std::getenv(name);
@@ -125,7 +124,7 @@ void Recorder::Append(const void* data, size_t size) {
     if (size == 0) {
         return;
     }
-    const auto* bytes = static_cast<const uint8_t*>(data);
+    const uint8_t* bytes = static_cast<const uint8_t*>(data);
     chunk.insert(chunk.end(), bytes, bytes + size);
 }
 
@@ -207,16 +206,13 @@ void Recorder::DiffMemory() {
                 ++i;
                 continue;
             }
+            // Emit only contiguous changed bytes: merging across unchanged gaps would cause
+            // replay to overwrite and invalidate bytes the GPU wrote in the gap.
             const size_t start = i;
-            size_t last = i;
-            for (size_t j = i + 1; j < page_size; ++j) {
-                if (snapshot[j] != previous[j]) {
-                    last = j;
-                } else if (j - last > RunMergeGap) {
-                    break;
-                }
+            while (i < page_size && snapshot[i] != previous[i]) {
+                ++i;
             }
-            const uint32_t length = static_cast<uint32_t>(last - start + 1);
+            const uint32_t length = static_cast<uint32_t>(i - start);
             const size_t run_bytes = sizeof(uint64_t) + sizeof(uint32_t) + length;
             if (open && payload + run_bytes > MemDiffRecordLimit) {
                 EndRecord();
@@ -234,7 +230,6 @@ void Recorder::DiffMemory() {
             std::memcpy(previous + start, snapshot + start, length);
             payload += run_bytes;
             diff_bytes += length;
-            i = last + 1;
         }
     }
     if (open) {
@@ -364,13 +359,13 @@ void Recorder::StartHot(Tegra::GPU& gpu) {
         return;
     }
     LOG_INFO(Render, "GPU capture: hot start after {} frames, saving GPU state", waited_frames);
-    const auto begin = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point begin = std::chrono::steady_clock::now();
     std::vector<uint8_t> syncpoints;
     std::vector<std::pair<int32_t, std::vector<uint8_t>>> channels;
     gpu.RunOnGpuThread([&] {
         // GPU results the guest has not read back yet are part of the start state
         gpu.FlushAllToGuest();
-        for (const auto& channel : gpu.ChannelStates()) {
+        for (const std::shared_ptr<Tegra::Control::ChannelState>& channel : gpu.ChannelStates()) {
             if (!channel->initialized || !channel->maxwell_3d) {
                 continue;
             }
@@ -389,9 +384,10 @@ void Recorder::StartHot(Tegra::GPU& gpu) {
     waiting = false;
     // The first diff against the zero shadow is the full memory snapshot
     DiffMemory();
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::steady_clock::now() - begin)
-                        .count();
+    const std::chrono::milliseconds::rep ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
+                                                              begin)
+            .count();
     LOG_INFO(Render, "GPU capture: start state of {} channels, {} MiB memory, in {} ms",
              channels.size(), diff_bytes >> 20, ms);
 }

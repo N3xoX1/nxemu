@@ -244,6 +244,7 @@ void BuildVertexBuffers(const Maxwell& regs, VertexBuffersBlock& block) {
 void BuildPrograms(const Maxwell& regs, ProgramsBlock& block) {
     const GpuAddress base = regs.program_region.Address();
     block.region = base;
+    block.enabled_mask = 0;
     for (std::size_t i = 0; i < ProgramsBlock::Count; ++i) {
         if (!regs.IsShaderConfigEnabled(i)) {
             continue;
@@ -252,6 +253,7 @@ void BuildPrograms(const Maxwell& regs, ProgramsBlock& block) {
             regs.rasterize_enable == 0) {
             continue;
         }
+        block.enabled_mask |= static_cast<std::uint8_t>(1U << i);
         block.programs[i] = base + regs.pipelines[i].offset;
     }
 }
@@ -620,7 +622,7 @@ void MaxwellFrontend::OnDirectDraw(bool indexed, std::uint32_t instance_count) {
 
     DrawCommand command;
     std::memset(&command, 0, sizeof(command));
-    auto& ids = command.blocks;
+    std::array<BlockId, NumBlockKinds>& ids = command.blocks;
     ids[static_cast<std::size_t>(BlockKind::Targets)] = Current<BlockKind::Targets>(
         targets, [&regs](TargetsBlock& b) { BuildTargets(regs, b); });
     ids[static_cast<std::size_t>(BlockKind::Viewports)] = Current<BlockKind::Viewports>(

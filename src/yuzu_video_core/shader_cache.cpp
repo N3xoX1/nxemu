@@ -74,38 +74,49 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
 
     using Regs = Tegra::Engines::Maxwell3D::Regs;
     const Regs& regs = maxwell3d->regs;
-    // Start of each stage's program, 0 when the stage is off
+    // Start of each stage's program and enabled bitmask (tracked independently so an
+    // enabled stage with address 0, such as VertexB, is still resolved and rejected).
     std::array<GPUVAddr, NUM_PROGRAMS> programs{};
+    u8 enabled_mask{0};
     GPUVAddr base_addr{regs.program_region.Address()};
-    const auto from_registers = [&](std::array<GPUVAddr, NUM_PROGRAMS>& out) {
+    const auto from_registers = [&](std::array<GPUVAddr, NUM_PROGRAMS>& out, u8& out_enabled) {
+        out_enabled = 0;
         for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
             const bool off = !regs.IsShaderConfigEnabled(index) ||
                              (static_cast<Regs::ShaderType>(index) == Regs::ShaderType::Pixel &&
                               !regs.rasterize_enable);
-            out[index] = off ? 0 : base_addr + regs.pipelines[index].offset;
+            if (off) {
+                out[index] = 0;
+            } else {
+                out_enabled |= static_cast<u8>(1U << index);
+                out[index] = base_addr + regs.pipelines[index].offset;
+            }
         }
     };
 #ifdef NXEMU_GPU_IR
     if (const VideoCommon::IR::ProgramsBlock* const block = ir_programs) {
         // Step 3 of the GPU IR: the stages come from the draw's block
         if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
-            from_registers(programs);
-            if (base_addr != block->region || programs != block->programs) {
+            from_registers(programs, enabled_mask);
+            if (base_addr != block->region || programs != block->programs ||
+                enabled_mask != block->enabled_mask) {
                 VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Programs);
             }
         }
         base_addr = block->region;
         programs = block->programs;
+        enabled_mask = block->enabled_mask;
     } else
 #endif
     {
-        from_registers(programs);
+        from_registers(programs, enabled_mask);
     }
     stage_engine = maxwell3d;
     stage_region = base_addr;
     stage_rasterize = regs.rasterize_enable != 0;
     for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
-        if (programs[index] == 0) {
+        if ((enabled_mask & (1U << index)) == 0) {
+            shader_infos[index] = nullptr;
             unique_hashes[index] = 0;
             continue;
         }
@@ -116,6 +127,8 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
         const std::optional<VAddr> cpu_shader_addr{gpu_memory->GpuToCpuAddress(shader_addr)};
         if (!cpu_shader_addr) {
             LOG_ERROR(HW_GPU, "Invalid GPU address for shader 0x{:016x}", shader_addr);
+            shader_infos[index] = nullptr;
+            unique_hashes[index] = 0;
             last_shaders_valid = false;
             return false;
         }
@@ -124,6 +137,8 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
             GraphicsEnvironment env{*maxwell3d, *gpu_memory, program, base_addr, start_address};
             shader_info = MakeShaderInfo(env, *cpu_shader_addr);
             if (!shader_info) {
+                shader_infos[index] = nullptr;
+                unique_hashes[index] = 0;
                 last_shaders_valid = false;
                 return false;
             }

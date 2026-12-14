@@ -15,8 +15,8 @@
 #include <map>
 #include <mutex>
 #include <memory>
+#include <optional>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -102,7 +102,7 @@ public:
         return true;
     }
     uint8_t* GetPointerSilent(uint64_t vaddr) override {
-        const auto it = pages.find(vaddr >> PageBits);
+        const std::unordered_map<uint64_t, uint64_t>::iterator it = pages.find(vaddr >> PageBits);
         if (it == pages.end() || it->second == 0) {
             return nullptr;
         }
@@ -112,7 +112,7 @@ public:
         return true;
     }
     bool ReadBlock(uint64_t src_addr, void* dest_buffer, uint64_t size) override {
-        auto* out = static_cast<uint8_t*>(dest_buffer);
+        uint8_t* out = static_cast<uint8_t*>(dest_buffer);
         while (size > 0) {
             const uint64_t chunk = std::min(size, PageSize - (src_addr & (PageSize - 1)));
             const uint8_t* src = GetPointerSilent(src_addr);
@@ -128,7 +128,7 @@ public:
         return true;
     }
     bool WriteBlock(uint64_t dest_addr, const void* src_buffer, uint64_t size) override {
-        const auto* in = static_cast<const uint8_t*>(src_buffer);
+        const uint8_t* in = static_cast<const uint8_t*>(src_buffer);
         while (size > 0) {
             const uint64_t chunk = std::min(size, PageSize - (dest_addr & (PageSize - 1)));
             if (uint8_t* dst = GetPointerSilent(dest_addr)) {
@@ -329,18 +329,29 @@ public:
     explicit PayloadReader(std::span<const uint8_t> payload) : data{payload} {}
 
     bool Empty() const { return data.empty(); }
+    bool Failed() const { return failed; }
 
     template <typename T>
     T Get() {
-        T value;
-        std::memcpy(&value, Bytes(sizeof(T)), sizeof(T));
+        T value{};
+        const uint8_t* src = Bytes(sizeof(T));
+        if (src != nullptr) {
+            std::memcpy(&value, src, sizeof(T));
+        }
         return value;
     }
 
     template <typename T>
     std::vector<T> Array(uint32_t count) {
+        if (count > data.size() / sizeof(T)) {
+            failed = true;
+            return {};
+        }
         const size_t size = sizeof(T) * count;
-        const auto* src = Bytes(size);
+        const uint8_t* src = Bytes(size);
+        if (src == nullptr) {
+            return {};
+        }
         std::vector<T> values(count);
         if (size != 0) {
             std::memcpy(values.data(), src, size);
@@ -349,8 +360,9 @@ public:
     }
 
     const uint8_t* Bytes(size_t size) {
-        if (size > data.size()) {
-            throw std::runtime_error("truncated record");
+        if (failed || size > data.size()) {
+            failed = true;
+            return nullptr;
         }
         const uint8_t* result = data.data();
         data = data.subspan(size);
@@ -359,6 +371,7 @@ public:
 
 private:
     std::span<const uint8_t> data;
+    bool failed = false;
 };
 
 // FNV-1a 64: stable across builds, enough to tell frames apart
@@ -457,7 +470,7 @@ int CompareReplays(const CompareOptions& options) {
     std::vector<uint8_t> image_a;
     std::vector<uint8_t> image_b;
     for (const auto& [frame, hash] : hashes_a) {
-        const auto other = hashes_b.find(frame);
+        const std::map<uint64_t, uint64_t>::const_iterator other = hashes_b.find(frame);
         if (other == hashes_b.end()) {
             ++missing;
             continue;
@@ -660,7 +673,6 @@ int main(int argc, char** argv) {
     HWND hwnd = CreateReplayWindow(1280, 720, options.visible);
     ReplayWindow window{hwnd};
 
-    _putenv_s("NXEMU_GPU_SYNC", options.async_gpu ? "0" : "1");
     // Never capture the replay itself if NXEMU_GPU_CAPTURE is set in the environment
     _putenv_s("NXEMU_GPU_CAPTURE", "");
     ModuleNotification notification;
@@ -686,6 +698,8 @@ int main(int argc, char** argv) {
     // saved by the user and would replace these, and before EmulationStarting, which creates the
     // GPU that reads them.
     SettingsStore& settings = SettingsStore::GetInstance();
+    settings.SetBool(NXVideoSetting::SystemUseAsynchronousGPUEmulation, options.async_gpu);
+    settings.SetBool(NXVideoSetting::GameUseAsynchronousGPUEmulation, options.async_gpu);
     for (const char* setting : {NXVideoSetting::SystemUseAsynchronousShaderBuilding,
                                 NXVideoSetting::GameUseAsynchronousShaderBuilding,
                                 NXVideoSetting::SystemUseDiskPipelineCache,
@@ -738,11 +752,15 @@ int main(int argc, char** argv) {
 
     // Hot-start captures carry the GPU state at their start, loaded by the video module
     using LoadStateFn = bool(__cdecl*)(uint16_t, const uint8_t*, uint32_t);
-    const auto module = GetModuleHandleW(std::filesystem::u8path((const char*)videoPath).c_str());
-    const auto load_state = reinterpret_cast<LoadStateFn>(GetProcAddress(module, "GpuCaptureLoadState"));
+    const HMODULE module = GetModuleHandleW(std::filesystem::u8path((const char*)videoPath).c_str());
+    const LoadStateFn load_state =
+        reinterpret_cast<LoadStateFn>(GetProcAddress(module, "GpuCaptureLoadState"));
     using WaitFn = void(__cdecl*)();
-    const auto wait_for_submissions = reinterpret_cast<WaitFn>(
-        GetProcAddress(module, "GpuCaptureWaitForSubmissions"));
+    const WaitFn wait_for_submissions =
+        reinterpret_cast<WaitFn>(GetProcAddress(module, "GpuCaptureWaitForSubmissions"));
+    using IsCompositePendingFn = bool(__cdecl*)();
+    const IsCompositePendingFn is_composite_pending = reinterpret_cast<IsCompositePendingFn>(
+        GetProcAddress(module, "GpuCaptureIsCompositePending"));
 
     std::unordered_map<uint64_t, std::unique_ptr<ReplayProcessMemory>> processes;
     std::unordered_map<int32_t, IChannelState*> channels;
@@ -756,15 +774,71 @@ int main(int argc, char** argv) {
     uint64_t record_index = 0;
     bool complete = false;
     bool pending_submissions = false;
-    const auto start = std::chrono::steady_clock::now();
-    const auto replay_record = [&] {
+    bool pending_composite = false;
+    std::optional<uint64_t> pending_frame_index;
+    const char* error_message = nullptr;
+    const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+
+    const auto fail = [&](const char* message) -> bool {
+        error_message = message;
+        return false;
+    };
+    const auto emit_frame = [&](uint64_t index) -> bool {
+        uint32_t width = 0, height = 0;
+        const uint32_t size = video->GetLinearAppletCaptureBuffer(nullptr, 0, &width, &height);
+        image.resize(size);
+        if (size == 0 ||
+            video->GetLinearAppletCaptureBuffer(image.data(), size, &width, &height) != size ||
+            uint64_t{width} * height * 4 != size) {
+            return fail("invalid frame buffer");
+        }
+        const uint64_t hash = HashBytes(image.data(), image.size());
+        char line[64];
+        std::snprintf(line, sizeof(line), "%05llu %016llx\n",
+                      static_cast<unsigned long long>(index),
+                      static_cast<unsigned long long>(hash));
+        hashes << line;
+        if (options.images) {
+            char name[32];
+            std::snprintf(name, sizeof(name), "frame_%05llu.tga",
+                          static_cast<unsigned long long>(index));
+            if (!WriteTga(options.out / name, image.data(), width, height)) {
+                return fail("cannot write frame image");
+            }
+        }
+        ++frames;
+        PumpMessages();
+        return true;
+    };
+    const auto try_complete_composite = [&](bool block) -> bool {
+        if (!pending_composite) {
+            return true;
+        }
+        if (wait_for_submissions != nullptr) {
+            wait_for_submissions();
+            pending_submissions = false;
+        }
+        if (!block && is_composite_pending != nullptr && is_composite_pending()) {
+            return true;
+        }
+        video->WaitForComposite();
+        pending_composite = false;
+        if (pending_frame_index.has_value()) {
+            const uint64_t index = *pending_frame_index;
+            pending_frame_index.reset();
+            return emit_frame(index);
+        }
+        return true;
+    };
+
+    const auto replay_record = [&]() -> bool {
         PayloadReader in{{payload, record.size}};
         ++record_index;
         g_record_index.store(record_index, std::memory_order_relaxed);
         if (options.trace) {
             LOG_INFO(Frontend, "replay record {} type {} size {}", record_index, record.type, record.size);
         }
-        const auto type = static_cast<Rec>(record.type);
+        const Rec type = static_cast<Rec>(record.type);
         // A later MemDiff can reuse the same pushbuffer, and remapping can replace
         // its backing. Keep consecutive submissions queued until the next boundary.
         if (pending_submissions && type != Rec::Submit && type != Rec::SyncpointIncrement) {
@@ -776,9 +850,12 @@ int main(int argc, char** argv) {
             const uint32_t id = in.Get<uint32_t>();
             const uint64_t bits = in.Get<uint64_t>(), split = in.Get<uint64_t>();
             const uint64_t big = in.Get<uint64_t>(), page = in.Get<uint64_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
             const uint32_t replayed = video->AllocAsEx(bits, split, big, page);
             if (replayed != id) {
-                throw std::runtime_error("address space id diverged");
+                return fail("address space id diverged");
             }
             break;
         }
@@ -788,6 +865,9 @@ int main(int argc, char** argv) {
             const uint64_t size = in.Get<uint64_t>();
             const uint16_t kind = in.Get<uint16_t>();
             const bool big = in.Get<uint8_t>() != 0;
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
             video->MapBufferEx(gmmu, gpu, dev, size, kind, big);
             break;
         }
@@ -795,43 +875,67 @@ int main(int argc, char** argv) {
             const uint32_t gmmu = in.Get<uint32_t>();
             const uint64_t gpu = in.Get<uint64_t>(), size = in.Get<uint64_t>();
             const bool big = in.Get<uint8_t>() != 0;
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
             video->MapSparse(gmmu, gpu, size, big);
             break;
         }
         case Rec::Unmap: {
             const uint32_t gmmu = in.Get<uint32_t>();
             const uint64_t gpu = in.Get<uint64_t>(), size = in.Get<uint64_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
             video->Unmap(gmmu, gpu, size);
             break;
         }
         case Rec::Host1xMemoryAllocate: {
             const uint64_t result = in.Get<uint64_t>(), size = in.Get<uint64_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
             const uint64_t replayed = video->Host1xMemoryAllocate(size);
             if (replayed != result) {
-                throw std::runtime_error("device allocation diverged");
+                return fail("device allocation diverged");
             }
             break;
         }
         case Rec::Host1xAllocatorAllocate: {
-            const auto expected = in.Get<uint32_t>();
-            if (video->Host1xAllocatorAllocate(in.Get<uint32_t>()) != expected) {
-                throw std::runtime_error("Host1x allocator diverged");
+            const uint32_t expected = in.Get<uint32_t>();
+            const uint32_t size = in.Get<uint32_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            if (video->Host1xAllocatorAllocate(size) != expected) {
+                return fail("Host1x allocator diverged");
             }
             break;
         }
         case Rec::Host1xAllocatorFree: {
             const uint32_t address = in.Get<uint32_t>(), size = in.Get<uint32_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
             video->Host1xAllocatorFree(address, size);
             break;
         }
         case Rec::Host1xGMMUMap: {
             const uint64_t address = in.Get<uint64_t>(), vaddr = in.Get<uint64_t>();
-            video->Host1xGMMUMap(address, vaddr, in.Get<uint64_t>());
+            const uint64_t size = in.Get<uint64_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            video->Host1xGMMUMap(address, vaddr, size);
             break;
         }
         case Rec::Host1xGMMUUnmap: {
             const uint64_t address = in.Get<uint64_t>();
-            video->Host1xGMMUUnmap(address, in.Get<uint64_t>());
+            const uint64_t size = in.Get<uint64_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            video->Host1xGMMUUnmap(address, size);
             break;
         }
         case Rec::Host1xMemoryMap: {
@@ -839,7 +943,10 @@ int main(int argc, char** argv) {
             const uint64_t size = in.Get<uint64_t>(), asid = in.Get<uint64_t>();
             const bool track = in.Get<uint8_t>() != 0;
             const uint32_t run_count = in.Get<uint32_t>();
-            auto& process = processes[asid];
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            std::unique_ptr<ReplayProcessMemory>& process = processes[asid];
             if (!process) {
                 process = std::make_unique<ReplayProcessMemory>(memory);
             }
@@ -848,10 +955,13 @@ int main(int argc, char** argv) {
             for (uint32_t i = 0; i < run_count; ++i) {
                 const uint64_t first = in.Get<uint64_t>(), physical = in.Get<uint64_t>();
                 const uint64_t pages = in.Get<uint64_t>();
+                if (in.Failed()) {
+                    return fail("truncated record");
+                }
                 if (first != next_page || pages == 0 || pages > page_count - first ||
                     physical % PageSize != 0 || physical > memory.BackingSize() ||
                     pages > (memory.BackingSize() - physical) / PageSize) {
-                    throw std::runtime_error("invalid physical page run");
+                    return fail("invalid physical page run");
                 }
                 next_page += pages;
                 for (uint64_t page = 0; page < pages; ++page) {
@@ -860,77 +970,123 @@ int main(int argc, char** argv) {
                 }
             }
             if (next_page != page_count) {
-                throw std::runtime_error("incomplete page map");
+                return fail("incomplete page map");
             }
             video->Host1xMemoryMap(address, vaddr, size, asid, track);
             break;
         }
         case Rec::Host1xMemoryUnmap: {
             const uint64_t address = in.Get<uint64_t>();
-            video->Host1xMemoryUnmap(address, in.Get<uint64_t>());
+            const uint64_t size = in.Get<uint64_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            video->Host1xMemoryUnmap(address, size);
             break;
         }
         case Rec::Host1xFree: {
             const uint64_t start_address = in.Get<uint64_t>();
-            video->Host1xFree(start_address, in.Get<uint64_t>());
+            const uint64_t size = in.Get<uint64_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            video->Host1xFree(start_address, size);
             break;
         }
         case Rec::Host1xTrackContinuity: {
             const uint64_t address = in.Get<uint64_t>(), vaddr = in.Get<uint64_t>();
             const uint64_t size = in.Get<uint64_t>(), asid = in.Get<uint64_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
             video->Host1xMemoryTrackContinuity(address, vaddr, size, asid);
             break;
         }
         case Rec::RegisterProcess: {
             const uint64_t asid = in.Get<uint64_t>();
-            auto& process = processes[asid];
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            std::unique_ptr<ReplayProcessMemory>& process = processes[asid];
             if (!process) {
                 process = std::make_unique<ReplayProcessMemory>(memory);
             }
             const uint64_t replayed = video->Host1xRegisterProcess(process.get());
             if (replayed != asid) {
-                throw std::runtime_error("process diverged");
+                return fail("process diverged");
             }
             break;
         }
-        case Rec::UnregisterProcess:
-            video->Host1xUnregisterProcess(in.Get<uint64_t>());
+        case Rec::UnregisterProcess: {
+            const uint64_t asid = in.Get<uint64_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            video->Host1xUnregisterProcess(asid);
             break;
+        }
         case Rec::AllocateChannel: {
             const int32_t bind_id = in.Get<int32_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
             if (channels.contains(bind_id)) {
-                throw std::runtime_error("duplicate channel id");
+                return fail("duplicate channel id");
             }
             IChannelState* channel = video->AllocateChannel();
             channels.emplace(bind_id, channel);
             if (!channel || channel->BindId() != bind_id) {
-                throw std::runtime_error("channel id diverged");
+                return fail("channel id diverged");
             }
             break;
         }
         case Rec::ChannelInit: {
             const int32_t bind_id = in.Get<int32_t>();
             const uint64_t program_id = in.Get<uint64_t>();
-            channels.at(bind_id)->Init(program_id);
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            const std::unordered_map<int32_t, IChannelState*>::iterator it = channels.find(bind_id);
+            if (it == channels.end() || it->second == nullptr) {
+                return fail("unknown channel in ChannelInit");
+            }
+            it->second->Init(program_id);
             break;
         }
         case Rec::ChannelSetMemoryManager: {
             const int32_t bind_id = in.Get<int32_t>();
             const uint32_t gmmu = in.Get<uint32_t>();
-            channels.at(bind_id)->SetMemoryManager(gmmu);
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            const std::unordered_map<int32_t, IChannelState*>::iterator it = channels.find(bind_id);
+            if (it == channels.end() || it->second == nullptr) {
+                return fail("unknown channel in ChannelSetMemoryManager");
+            }
+            it->second->SetMemoryManager(gmmu);
             break;
         }
         case Rec::SyncpointIncrement: {
-            const auto id = in.Get<uint32_t>();
+            const uint32_t id = in.Get<uint32_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
             if (id >= Service::Nvidia::MaxSyncPoints) {
-                throw std::runtime_error("invalid syncpoint id");
+                return fail("invalid syncpoint id");
             }
             video->HostSyncpointIncrement(id);
+            if (pending_composite && !try_complete_composite(false)) {
+                return false;
+            }
             break;
         }
         case Rec::FramebufferLayout: {
             const uint32_t width = in.Get<uint32_t>();
-            video->UpdateFramebufferLayout(width, in.Get<uint32_t>());
+            const uint32_t height = in.Get<uint32_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            video->UpdateFramebufferLayout(width, height);
             break;
         }
         case Rec::MemDiff: {
@@ -939,8 +1095,11 @@ int main(int argc, char** argv) {
                 const uint64_t address = in.Get<uint64_t>();
                 const uint32_t size = in.Get<uint32_t>();
                 const uint8_t* bytes = in.Bytes(size);
+                if (in.Failed() || bytes == nullptr) {
+                    return fail("truncated record");
+                }
                 if (address >= memory.BackingSize() || size > memory.BackingSize() - address) {
-                    throw std::runtime_error("memory diff outside backing");
+                    return fail("memory diff outside backing");
                 }
                 // A guest store faults on pages the GPU reads in place or downloads to, and
                 // lands only after the handler waited for them: same order here
@@ -957,90 +1116,138 @@ int main(int argc, char** argv) {
             const int32_t bind_id = in.Get<int32_t>();
             const uint32_t entry_count = in.Get<uint32_t>();
             const uint32_t prefetch_count = in.Get<uint32_t>();
-            if (!channels.contains(bind_id)) {
-                throw std::runtime_error("submission on unknown channel");
+            if (in.Failed()) {
+                return fail("truncated record");
             }
-            const auto entry_copy = in.Array<uint64_t>(entry_count);
-            const auto prefetch_copy = in.Array<uint32_t>(prefetch_count);
+            if (!channels.contains(bind_id)) {
+                return fail("submission on unknown channel");
+            }
+            const std::vector<uint64_t> entry_copy = in.Array<uint64_t>(entry_count);
+            const std::vector<uint32_t> prefetch_copy = in.Array<uint32_t>(prefetch_count);
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
             video->PushGPUEntries(bind_id, entry_copy.data(), entry_count, prefetch_copy.data(),
                                   prefetch_count);
             pending_submissions = options.async_gpu;
             ++submits;
+            if (pending_composite && !try_complete_composite(false)) {
+                return false;
+            }
             break;
         }
         case Rec::Composite: {
             const uint32_t layer_count = in.Get<uint32_t>();
             const uint32_t fence_count = in.Get<uint32_t>();
-            auto layers = in.Array<VideoFramebufferConfig>(layer_count);
-            auto fences = in.Array<VideoNvFence>(fence_count);
+            std::vector<VideoFramebufferConfig> layers =
+                in.Array<VideoFramebufferConfig>(layer_count);
+            std::vector<VideoNvFence> fences = in.Array<VideoNvFence>(fence_count);
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            if (pending_composite && !try_complete_composite(true)) {
+                return false;
+            }
             video->RequestComposite(layers.data(), layer_count, fences.data(), fence_count);
-            video->WaitForComposite();
+            pending_composite = true;
+            // Only wait immediately if the acquire fences already fired; otherwise keep
+            // dispatching subsequent records that signal the fence.
+            if (!try_complete_composite(false)) {
+                return false;
+            }
             break;
         }
         case Rec::Frame: {
             const uint64_t index = in.Get<uint64_t>();
             in.Get<uint64_t>(); // Host timestamp
-            if (index != frames) {
-                throw std::runtime_error("unexpected frame index");
+            if (in.Failed()) {
+                return fail("truncated record");
             }
-            uint32_t width = 0, height = 0;
-            const uint32_t size = video->GetLinearAppletCaptureBuffer(nullptr, 0, &width, &height);
-            image.resize(size);
-            if (size == 0 ||
-                video->GetLinearAppletCaptureBuffer(image.data(), size, &width, &height) != size ||
-                uint64_t{width} * height * 4 != size) {
-                throw std::runtime_error("invalid frame buffer");
+            const uint64_t expected_index = frames + (pending_frame_index.has_value() ? 1 : 0);
+            if (index != expected_index) {
+                return fail("unexpected frame index");
             }
-            const uint64_t hash = HashBytes(image.data(), image.size());
-            char line[64];
-            std::snprintf(line, sizeof(line), "%05llu %016llx\n",
-                          static_cast<unsigned long long>(index),
-                          static_cast<unsigned long long>(hash));
-            hashes << line;
-            if (options.images) {
-                char name[32];
-                std::snprintf(name, sizeof(name), "frame_%05llu.tga",
-                              static_cast<unsigned long long>(index));
-                if (!WriteTga(options.out / name, image.data(), width, height)) {
-                    throw std::runtime_error("cannot write frame image");
+            if (pending_composite) {
+                if (!try_complete_composite(false)) {
+                    return false;
+                }
+                if (pending_composite) {
+                    if (pending_frame_index.has_value()) {
+                        return fail("multiple frames queued on one pending composite");
+                    }
+                    pending_frame_index = index;
+                    break;
                 }
             }
-            ++frames;
-            PumpMessages();
+            if (!emit_frame(index)) {
+                return false;
+            }
             break;
         }
         case Rec::SyncpointState:
         case Rec::ChannelState:
             if (load_state == nullptr || !load_state(record.type, payload, record.size)) {
-                throw std::runtime_error("cannot load the start state");
+                return fail("cannot load the start state");
             }
             break;
-        case Rec::End:
-            if (in.Get<uint64_t>() != record_index) {
-                throw std::runtime_error("incorrect record count");
+        case Rec::End: {
+            const uint64_t expected_count = in.Get<uint64_t>();
+            if (in.Failed()) {
+                return fail("truncated record");
+            }
+            if (expected_count != record_index) {
+                return fail("incorrect record count");
+            }
+            if (pending_composite) {
+                if (!try_complete_composite(false)) {
+                    return false;
+                }
+                if (pending_composite) {
+                    video->CancelPendingComposite();
+                    pending_composite = false;
+                    return fail("pending composite never signaled before end of capture");
+                }
             }
             complete = true;
             break;
-        default:
-            throw std::runtime_error("unknown record type");
         }
+        default:
+            return fail("unknown record type");
+        }
+        return true;
     };
     bool success = false;
-    try {
-        if (options.async_gpu && !wait_for_submissions) {
-            throw std::runtime_error("async replay requires GpuCaptureWaitForSubmissions");
+    if (options.async_gpu && !wait_for_submissions) {
+        error_message = "async replay requires GpuCaptureWaitForSubmissions";
+    } else {
+        bool ok = true;
+        while (ok && !complete && frames < options.max_frames && reader.Next(record, payload)) {
+            ok = replay_record();
         }
-        while (!complete && frames < options.max_frames && reader.Next(record, payload)) {
-            replay_record();
+        if (pending_composite) {
+            if (ok && try_complete_composite(false) && pending_composite) {
+                video->CancelPendingComposite();
+                pending_composite = false;
+                if (frames < options.max_frames) {
+                    ok = false;
+                    error_message = "pending composite never signaled";
+                }
+            } else if (pending_composite) {
+                video->CancelPendingComposite();
+                pending_composite = false;
+            }
         }
         hashes.close();
-        success = hashes && frames != 0 && (complete || frames == options.max_frames);
-        if (!success) {
-            std::fprintf(stderr, "nxgpureplay: incomplete capture or missing frame output\n");
+        if (ok) {
+            success = hashes && frames != 0 && (complete || frames == options.max_frames);
+            if (!success) {
+                std::fprintf(stderr, "nxgpureplay: incomplete capture or missing frame output\n");
+            }
         }
-    } catch (const std::exception& e) {
+    }
+    if (error_message != nullptr) {
         std::fprintf(stderr, "nxgpureplay: record %llu (type %u): %s\n",
-                     static_cast<unsigned long long>(record_index), record.type, e.what());
+                     static_cast<unsigned long long>(record_index), record.type, error_message);
     }
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();

@@ -95,7 +95,6 @@ add_library(video_core STATIC
     renderer_vulkan/guest_pipeline_recorder.h
     renderer_vulkan/guest_recipe_input_cache.h
     buffer_cache/buffer_base.h
-    coherence/contract.h
     coherence/manager.cpp
     coherence/manager.h
     ir/ir_types.h

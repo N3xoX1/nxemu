@@ -327,8 +327,9 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
     IMemory * process_memory = GetRegisteredProcess(asid);
     size_t start_page_d = address >> DEVICE_PAGEBITS;
     size_t num_pages = Common::AlignUp(size, DEVICE_PAGESIZE) >> DEVICE_PAGEBITS;
-    if (auto* cm = coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
-        cm->OnMappingChanged({address, size});
+    if (VideoCommon::Coherence::Manager* cm =
+            coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
+        cm->OnMappingChanged();
     }
     if (InPlaceReadsEnabled())
     {
@@ -375,7 +376,8 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
             compressed_device_addr[phys_addr - 1U] = MULTI_FLAG | start_id;
         }
         impl->multi_dev_address.Register(new_dev, start_id);
-        if (auto* cm = coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
+        if (VideoCommon::Coherence::Manager* cm =
+                coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
             cm->OnAliasMapped(phys_addr - 1U);
         }
     }
@@ -391,6 +393,7 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
     {
         // The caches may have synchronized these pages while nothing backed them. Their contents
         // are unknown and the guest pages were never write protected, start over.
+        VideoCommon::Coherence::Manager::ScopedMappingInvalidation mapping_invalidation;
         device_inter->InvalidateRegion(address, size);
     }
 }
@@ -400,10 +403,14 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
 {
     size_t start_page_d = address >> DEVICE_PAGEBITS;
     size_t num_pages = Common::AlignUp(size, DEVICE_PAGESIZE) >> DEVICE_PAGEBITS;
-    if (auto* cm = coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
+    if (VideoCommon::Coherence::Manager* cm =
+            coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
         cm->OnDeviceRange(*this, VideoCommon::Coherence::Manager::RangeEvent::Unmap, address, size);
     }
-    device_inter->InvalidateRegion(address, size);
+    {
+        VideoCommon::Coherence::Manager::ScopedMappingInvalidation mapping_invalidation;
+        device_inter->InvalidateRegion(address, size);
+    }
     device_inter->WaitInPlaceReads(address, size);
     // After the invalidation: the caches queue nothing more for the region, and what they
     // queued before, even a batch another thread is applying, must reach the pages it was
@@ -429,7 +436,8 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
             }
             const auto [more_entries, new_start] = impl->multi_dev_address.Unregister(static_cast<u32>(start_page_d + i), base_dev & MULTI_MASK);
             // Each extra mapping increments the count, including the third and later views.
-            if (auto* cm = coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
+            if (VideoCommon::Coherence::Manager* cm =
+                    coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
                 cm->OnAliasReleased(phys_addr - 1U);
             }
             if (!more_entries)

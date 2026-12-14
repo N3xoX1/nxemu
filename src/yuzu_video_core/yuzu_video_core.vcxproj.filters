@@ -192,9 +192,6 @@
     <ClInclude Include="ir\maxwell_frontend.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
-    <ClInclude Include="coherence\contract.h">
-      <Filter>Header Files\coherence</Filter>
-    </ClInclude>
     <ClInclude Include="coherence\manager.h">
       <Filter>Header Files\coherence</Filter>
     </ClInclude>

@@ -131,6 +131,10 @@ public:
         }
     }
 
+    [[nodiscard]] bool HasPending() const noexcept {
+        return has_pending.load(std::memory_order_acquire);
+    }
+
     void Wait() {
         if (!has_pending.load(std::memory_order_acquire)) {
             return;

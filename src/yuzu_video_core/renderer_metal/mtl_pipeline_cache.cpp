@@ -2712,7 +2712,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
     };
 
     // RefreshStages can also replace invalidated shader code at unchanged addresses.
-    const auto previous_hashes = graphics_key.unique_hashes;
+    const std::array<u64, 6> previous_hashes = graphics_key.unique_hashes;
     if (!RefreshStages(graphics_key.unique_hashes)) {
         current_graphics_pipeline = nullptr;
         looked_up_generation = 0;

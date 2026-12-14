@@ -1,17 +1,17 @@
 // SPDX-FileCopyrightText: Copyright 2026 NXEmu Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// G1.3: Active Memory Coherency Manager (docs/gpu-ir-coherence-contract.md, sections 5.1-5.9).
+// G1.3: Unified GPU/CPU Memory Coherency Manager.
 //
-// Physical-page keyed, 64-shard concurrent state machine with:
-//   - exact 4 KiB per-page lock-free atomic bitmaps (active GPU pages & SMMU aliases, 128 KiB each
-//     for 4 GiB + overflow atomics for >4 GiB Switch 2 physical space), cleared immediately when a
-//     page becomes clean so clean pages never touch a shard lock or hash table;
-//   - flat open-addressed shard maps with backward-shift deletion and slot reuse;
-//   - byte masks on active GPU-written pages (Invariant I7).
+// Always-on device-space tracking:
+//   - Wave R1: lock-free device write history, compute write history, and GPU-modified page bitmap
+//   - Wave R2: buffer GPU-modified and pending-download byte ranges
+//   - Wave R3: unified protected-download lanes (Buffer & Image)
+//   - Wave R5: lock-free query result page bitmaps
 //
-// Replaces the standalone debug Observer: `ManagerMode::Verify` (or build flag
-// `NXEMU_COHERENCE_OBSERVER`) runs side-by-side verification and reports to `NXEMU_COHERENCE_REPORT`.
+// Optional physical-page verification (`ManagerMode::Verify`, enabled by `NXEMU_COHERENCE_OBSERVER`):
+//   - 64-shard physical-page byte masks and SMMU alias tracking with 4 KiB lock-free bitmaps
+//     lazily allocated only when verify mode is used.
 #pragma once
 
 #include <array>
@@ -30,16 +30,13 @@
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/range_sets.h"
 #include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
-#include "yuzu_video_core/coherence/contract.h"
 #include "yuzu_video_core/gpu_write_history.h"
-#include "yuzu_video_core/lifetime/resource_lifetime.h"
 
 namespace VideoCommon::Coherence {
 
 enum class ManagerMode : std::uint8_t {
     Off = 0,
     Verify = 1,
-    Active = 2,
 };
 
 /// Piece of a physical page touched by a translated device range.
@@ -49,36 +46,8 @@ struct PhysPiece {
     std::uint32_t end = 0;   ///< byte offset in (begin, 4096]
 };
 
-/// Declared memory accesses for a command or IR recording batch (contract sections 5.6 & 5.7).
-struct MemoryAccessSet {
-    std::vector<PhysRange> reads;
-    std::vector<PhysRange> writes;
-    std::vector<PhysRange> unknown_writes; ///< Conservative bounds for unknown-extent stores (5.7)
-};
-
-/// Coherency decision produced outside the draw by Declare().
-struct CoherencyDecision {
-    bool needs_gpu_barrier = false;
-    bool needs_alias_invalidation = false;
-    bool has_unknown_write = false;
-    TimelinePoint wait_point{};
-    MappingGeneration mapping_generation = 0;
-};
-
-/// Visibility actions computed by MakeVisible(range, consumer).
-struct VisibilityAction {
-    bool needs_timeline_wait = false;
-    bool needs_guest_download = false;
-    bool needs_gpu_barrier = false;
-    bool needs_alias_invalidation = false;
-    bool covered_by_unknown_write = false;
-    TimelinePoint wait_point{};
-    RepresentationState state = RepresentationState::Valid;
-};
-
 struct ManagerStats {
     std::uint64_t gpu_writes = 0;
-    std::uint64_t unknown_writes = 0;
     std::uint64_t guest_downloads = 0;
     std::uint64_t cpu_writes = 0;
     std::uint64_t cpu_writes_over_gpu = 0;
@@ -86,7 +55,6 @@ struct ManagerStats {
     std::uint64_t verify_missed = 0;
     std::uint64_t alias_invalidations = 0;
     std::uint64_t mapping_changes = 0;
-    std::uint64_t declarations = 0;
     std::uint64_t active_gpu_pages = 0;
 };
 
@@ -250,54 +218,41 @@ public:
         Unmap,
     };
 
-    explicit Manager(ResourceLifetimeManager* lifetime = nullptr);
+    /// RAII guard distinguishing SMMU map/unmap cache invalidations from guest CPU overwrites
+    /// so dropping one virtual view preserves physical GPU tracking held through another alias.
+    class ScopedMappingInvalidation {
+    public:
+        ScopedMappingInvalidation() noexcept {
+            ++MappingInvalidationDepth();
+        }
+        ~ScopedMappingInvalidation() {
+            --MappingInvalidationDepth();
+        }
+        ScopedMappingInvalidation(const ScopedMappingInvalidation&) = delete;
+        ScopedMappingInvalidation& operator=(const ScopedMappingInvalidation&) = delete;
+    };
+
+    [[nodiscard]] static bool IsMappingInvalidationActive() noexcept {
+        return MappingInvalidationDepth() != 0;
+    }
+
+    explicit Manager(bool enable_verify_tracking = DefaultMode() == ManagerMode::Verify);
     ~Manager() = default;
 
     Manager(const Manager&) = delete;
     Manager& operator=(const Manager&) = delete;
 
-    /// Parses NXEMU_COHERENCE_MANAGER (unset/0 -> Off unless NXEMU_COHERENCE_OBSERVER is defined,
-    /// verify -> Verify, 1/active -> Active).
-    [[nodiscard]] static ManagerMode ParseEnvMode() noexcept;
-
-    void AttachLifetimeManager(ResourceLifetimeManager* lifetime) noexcept {
-        m_lifetime = lifetime;
+    /// Returns Verify when built with NXEMU_COHERENCE_OBSERVER, otherwise Off.
+    [[nodiscard]] static constexpr ManagerMode DefaultMode() noexcept {
+#ifdef NXEMU_COHERENCE_OBSERVER
+        return ManagerMode::Verify;
+#else
+        return ManagerMode::Off;
+#endif
     }
-
-    // --- Contract 5.6 Questions (Physical Address Space) ---
-
-    /// Lock-free exact-page conservative query: false guarantees no active GPU/query/unknown write overlaps `range`.
-    [[nodiscard]] bool MayBeGpuWritten(PhysRange range) const noexcept;
-
-    /// Exact byte query across shards.
-    [[nodiscard]] bool HasGpuDataExact(PhysRange range) const;
-
-    /// Merged timeline point of all pending GPU/Query/DMA/Unknown writes overlapping `range`.
-    [[nodiscard]] TimelinePoint PendingWrites(PhysRange range) const;
-
-    /// Computes required visibility actions for `consumer` reading `range` (contract 5.3 & 5.6).
-    [[nodiscard]] VisibilityAction MakeVisible(PhysRange range, Agent consumer,
-                                               const TimelinePoint& completed_now,
-                                               bool commit_visibility = false);
-
-    /// Declares reads, exact writes, and unknown-extent writes for a command/batch outside the draw.
-    [[nodiscard]] CoherencyDecision Declare(Agent writer, const MemoryAccessSet& accesses,
-                                            const TimelinePoint& completion);
-
-    /// Records a write or lifecycle event on a physical range (enforces I1, I2, I5, I6, I7).
-    void OnAgentWrite(PhysRange range, Agent writer, const TimelinePoint& completion = {});
-
-    /// Records an unknown-extent conservative write bound (contract 5.7).
-    void RecordUnknownWrite(PhysRange bound, const TimelinePoint& completion);
-
-    /// Clears unknown-extent bounds that have completed and been downloaded/invalidated.
-    void ClearUnknownWritesOverlapping(PhysRange range);
 
     /// Records a mapping change (map/unmap/remap) and bumps the mapping generation (Invariant I3).
-    MappingGeneration OnMappingChanged(PhysRange range);
-    [[nodiscard]] MappingGeneration CurrentMappingGeneration() const noexcept {
-        return m_mapping_generation.load(std::memory_order_acquire);
-    }
+    std::uint64_t OnMappingChanged();
 
     /// Tracks SMMU multi-mapping aliases per physical page (Invariant I5).
     void OnAliasMapped(std::uint64_t physical_page);
@@ -331,9 +286,7 @@ public:
         return m_gpu_modified_device_pages->Any(device_addr, size);
     }
 
-    // --- Wave R2: Unified BufferCache GPU-modified & pending-download ranges (replaces
-    //     gpu_modified_ranges, uncommitted_gpu_modified_ranges, committed_gpu_modified_ranges,
-    //     downloaded_ranges, and untracked_gpu_writes in BufferCache) ---
+    // --- Wave R2: Unified BufferCache GPU-modified & pending-download ranges ---
 
     using BufferModifiedPagesCallback =
         GpuModifiedRanges<std::uint64_t, kPageSize>::OnPages;
@@ -473,9 +426,7 @@ public:
             });
     }
 
-    // --- Wave R3: Unified protected-download tracker (replaces duplicated protected_downloads,
-    //     protected_download_pages, protected_downloads_mutex and protected_download_epoch in both
-    //     BufferCache and TextureCache) ---
+    // --- Wave R3: Unified protected-download tracker (Buffer & Image) ---
 
     enum class ProtectedDomain : std::uint8_t {
         Buffer = 0,
@@ -500,9 +451,7 @@ public:
                AnyQueryProtectedResultPages(device_addr, size);
     }
 
-    // --- Wave R5: Unified query-result page tracking (replaces QueryCache::active_async_pages,
-    //     QueryCache::protected_result_pages, QueryCache::held_result_pages, and
-    //     RasterizerMetal::m_protected_result_pages) ---
+    // --- Wave R5: Unified query-result page tracking ---
 
     void SetQueryActiveAsyncPage(std::uint64_t page) noexcept {
         m_query_active_async_pages->Set(page, kPageSize);
@@ -565,12 +514,12 @@ public:
         return covered;
     }
 
-    // --- Device-Memory View Helpers (for BufferCache / TextureCache / DeviceMemoryManager) ---
+    // --- Verify-mode physical-page tracking helpers (used when ManagerMode::Verify is active) ---
 
     template <typename DeviceMemory>
     void OnDeviceRange(DeviceMemory& memory, RangeEvent event, std::uint64_t device_addr,
-                       std::uint64_t size, const TimelinePoint& completion = {}) {
-        if (size == 0) {
+                       std::uint64_t size) {
+        if (size == 0 || !m_active_page_bits) {
             return;
         }
         if (event == RangeEvent::ImageGpuWrite) {
@@ -609,18 +558,15 @@ public:
                     .end = static_cast<std::uint32_t>(
                         (((device_addr + size - 1) & (kPageSize - 1)) + 1)),
                 };
-                RecordPieces(event, {&piece, 1}, completion);
+                RecordPieces(event, {&piece, 1});
             }
             return;
         }
         std::vector<PhysPiece>& pieces = ThreadScratch();
         CollectPieces(memory, device_addr, size, pieces);
-        RecordPieces(event, pieces, completion);
+        RecordPieces(event, pieces);
     }
 
-    /// Evaluates a guest CPU write on a device range.
-    /// `can_skip_coarse_flush` is true ONLY when the entire 4 KiB page(s) touched by the write
-    /// have NO active GPU data and NO unknown-write bound (preserving Invariant I7 for WordManager).
     struct CpuWriteCheck {
         bool has_exact_gpu_data = false;
         bool has_page_gpu_data = false;
@@ -632,11 +578,15 @@ public:
                                       std::uint64_t size, bool legacy_tracker_gpu_modified,
                                       bool legacy_keeps_gpu_data, bool verify_mode) {
         CpuWriteCheck out{};
-        if (size == 0) {
+        if (size == 0 || !m_active_page_bits) {
             return out;
         }
-        if (m_active_gpu_pages.load(std::memory_order_acquire) == 0 &&
-            m_unknown_write_count.load(std::memory_order_acquire) == 0) {
+        // Mapping invalidations (Map/Unmap) drop one virtual view without overwriting guest RAM;
+        // Unmap already updated physical state while preserving aliased pages.
+        if (IsMappingInvalidationActive()) {
+            return out;
+        }
+        if (m_active_gpu_pages.load(std::memory_order_acquire) == 0) {
             m_cpu_writes.fetch_add(1, std::memory_order_relaxed);
             if (legacy_tracker_gpu_modified) {
                 out.can_skip_coarse_flush = true;
@@ -652,10 +602,7 @@ public:
                 return out;
             }
             const std::uint64_t page = physical >> kPageBits;
-            // Exact 4 KiB lock-free fast path: if this page has no active GPU bit and no unknown
-            // writes exist, skip shard locking and map lookup completely (~1 ns).
-            if (!TestActivePage(page) &&
-                m_unknown_write_count.load(std::memory_order_acquire) == 0) {
+            if (!TestActivePage(page)) {
                 m_cpu_writes.fetch_add(1, std::memory_order_relaxed);
                 if (legacy_tracker_gpu_modified) {
                     out.can_skip_coarse_flush = true;
@@ -680,8 +627,6 @@ public:
 
     void OnFrame(std::uint64_t report_interval = 600);
     [[nodiscard]] ManagerStats GetStats() const noexcept;
-    /// Requires exclusive access, as it replaces the lock-free device bitmaps.
-    void Reset();
 
 private:
     struct PageState {
@@ -691,10 +636,6 @@ private:
         std::unique_ptr<ByteMask> bytes;
         void Update(std::uint32_t begin, std::uint32_t end, bool written);
         bool Overlaps(std::uint32_t begin, std::uint32_t end) const;
-
-        TimelinePoint pending_write{};
-        WriteState write_state = WriteState::Visible;
-        Agent last_writer = Agent::GuestCpu;
     };
 
     struct Shard {
@@ -703,10 +644,10 @@ private:
         std::unordered_map<std::uint64_t, std::uint32_t> alias_counts;
     };
 
-    struct UnknownBound {
-        PhysRange range;
-        TimelinePoint completion;
-    };
+    static std::uint32_t& MappingInvalidationDepth() noexcept {
+        thread_local std::uint32_t depth = 0;
+        return depth;
+    }
 
     static std::vector<PhysPiece>& ThreadScratch() {
         thread_local std::vector<PhysPiece> pieces;
@@ -741,31 +682,21 @@ private:
     void SetActivePageBit(std::uint64_t page) noexcept;
     void ClearActivePageBit(std::uint64_t page) noexcept;
     [[nodiscard]] bool TestActivePage(std::uint64_t page) const noexcept;
-    [[nodiscard]] bool TestActiveRange(PhysRange range) const noexcept;
 
     void SetAliasPageBit(std::uint64_t page) noexcept;
     void ClearAliasPageBit(std::uint64_t page) noexcept;
 
-    void RecordPieces(RangeEvent event, std::span<const PhysPiece> pieces,
-                      const TimelinePoint& completion);
+    void RecordPieces(RangeEvent event, std::span<const PhysPiece> pieces);
     CpuWriteCheck EvaluateCpuWritePieces(std::span<const PhysPiece> pieces,
                                          bool legacy_tracker_gpu_modified,
                                          bool legacy_keeps_gpu_data, bool verify_mode);
-    void SetPageBytes(Shard& shard, std::uint64_t page, std::uint32_t begin, std::uint32_t end,
-                      Agent writer, const TimelinePoint& completion);
-    void ClearPageBytes(Shard& shard, std::uint64_t page, std::uint32_t begin,
-                        std::uint32_t end);
-    [[nodiscard]] bool HasUnknownWriteOverlapping(PhysRange range) const;
-    [[nodiscard]] TimelinePoint PendingUnknownWrites(PhysRange range) const;
-
-    void ClearUnknownWritesLocked(PhysRange range, const TimelinePoint* completed,
-                                  TimelinePoint* pending);
+    void SetPageBytes(Shard& shard, std::uint64_t page, std::uint32_t begin, std::uint32_t end);
+    void ClearPageBytes(Shard& shard, std::uint64_t page, std::uint32_t begin, std::uint32_t end);
     void InstallBufferRangePageCallback();
 
-    ResourceLifetimeManager* m_lifetime = nullptr;
     std::array<Shard, kShardCount> m_shards;
 
-    // Wave R1: Single shared lock-free device-space hint bitmaps (replaces 4 legacy cache bitmaps).
+    // Wave R1: Single shared lock-free device-space hint bitmaps.
     std::unique_ptr<GpuWriteHistory<>> m_gpu_write_history;
     std::unique_ptr<ComputeWriteHistory> m_compute_writes;
     std::unique_ptr<AtomicPageBits<>> m_gpu_modified_device_pages;
@@ -789,26 +720,21 @@ private:
     };
     std::array<ProtectedLane, static_cast<std::size_t>(ProtectedDomain::Count)> m_protected;
 
-    // Wave R5: Unified lock-free query result page bitmaps (replaces 4 cache/rasterizer bitmaps).
+    // Wave R5: Unified lock-free query result page bitmaps.
     std::unique_ptr<AtomicPageBits<34, 12>> m_query_active_async_pages;
     std::unique_ptr<AtomicPageBits<34, 12>> m_query_protected_result_pages;
     std::unique_ptr<AtomicPageBits<34, 12>> m_query_held_result_pages;
 
-    // Exact 4 KiB per-page lock-free bitmaps (128 KiB each for 4 GiB, plus >4 GiB overflow counters).
+    // Allocated only when Verify tracking is enabled (saves 256 KiB in default builds).
     std::unique_ptr<std::atomic<std::uint64_t>[]> m_active_page_bits;
     std::unique_ptr<std::atomic<std::uint64_t>[]> m_alias_page_bits;
     std::atomic<std::uint64_t> m_high_active_pages{0};
     std::atomic<std::uint64_t> m_high_alias_pages{0};
 
-    mutable std::mutex m_unknown_mutex;
-    std::vector<UnknownBound> m_unknown_writes;
-    std::atomic<std::uint32_t> m_unknown_write_count{0};
-
-    std::atomic<MappingGeneration> m_mapping_generation{1};
+    std::atomic<std::uint64_t> m_mapping_generation{1};
     std::atomic<std::uint64_t> m_active_gpu_pages{0};
     std::atomic<std::uint64_t> m_aliased_page_count{0};
     std::atomic<std::uint64_t> m_gpu_writes{0};
-    std::atomic<std::uint64_t> m_unknown_write_events{0};
     std::atomic<std::uint64_t> m_guest_downloads{0};
     std::atomic<std::uint64_t> m_cpu_writes{0};
     std::atomic<std::uint64_t> m_cpu_writes_over_gpu{0};
@@ -816,7 +742,6 @@ private:
     std::atomic<std::uint64_t> m_verify_missed{0};
     std::atomic<std::uint64_t> m_alias_invalidations{0};
     std::atomic<std::uint64_t> m_mapping_changes{0};
-    std::atomic<std::uint64_t> m_declarations{0};
     std::atomic<std::uint64_t> m_frames{0};
 };
 

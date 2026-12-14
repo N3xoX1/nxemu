@@ -670,6 +670,11 @@ struct GPU::Impl :
         });
     }
 
+    [[nodiscard]] bool IsCompositePending() const noexcept
+    {
+        return composite_requests.HasPending();
+    }
+
     void WaitForComposite()
     {
         composite_requests.Wait();
@@ -939,6 +944,11 @@ const VideoCore::ShaderNotify & GPU::ShaderNotify() const
 void GPU::RequestComposite(std::vector<Tegra::FramebufferConfig> && layers, std::vector<Service::Nvidia::NvFence> && fences)
 {
     impl->RequestComposite(std::move(layers), std::move(fences));
+}
+
+bool GPU::IsCompositePending() const noexcept
+{
+    return impl->IsCompositePending();
 }
 
 void GPU::WaitForComposite()

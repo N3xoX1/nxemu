@@ -490,7 +490,7 @@ RasterizerMetal::RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryMana
       m_texture_cache_runtime{device, scheduler, memory_allocator, staging_pool, m_blit_image},
       m_texture_cache{m_texture_cache_runtime, device_memory},
       m_buffer_cache_runtime{device, memory_allocator, scheduler, staging_pool},
-      m_buffer_cache{device_memory, m_buffer_cache_runtime},
+      m_buffer_cache{device_memory, m_buffer_cache_runtime, m_coherence_manager, m_coherence_mode},
       m_pipeline_cache{device_memory, device, scheduler, gpu.ShaderNotify()},
       m_argument_buffer{device, scheduler, staging_pool},
       m_transform_feedback{device, scheduler, memory_allocator},
@@ -509,8 +509,6 @@ RasterizerMetal::RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryMana
     m_texture_cache.SetLifetimeManager(&m_lifetime_manager);
     m_buffer_cache.SetLifetimeManager(&m_lifetime_manager);
     m_fence_manager.SetLifetimeManager(&m_lifetime_manager);
-    m_coherence_mode = VideoCommon::Coherence::Manager::ParseEnvMode();
-    m_buffer_cache.SetCoherenceManager(&m_coherence_manager, m_coherence_mode);
     m_texture_cache.SetCoherenceManager(&m_coherence_manager, m_coherence_mode);
     if (m_coherence_mode != VideoCommon::Coherence::ManagerMode::Off) {
         m_device_memory.SetCoherenceManager(&m_coherence_manager);
@@ -519,7 +517,6 @@ RasterizerMetal::RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryMana
 
 RasterizerMetal::~RasterizerMetal() {
     m_device_memory.SetCoherenceManager(nullptr);
-    m_lifetime_manager.DrainAll();
 }
 
 bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& aspects) {
@@ -6547,7 +6544,6 @@ void RasterizerMetal::TickFrame() {
     if (m_lifetime_manager.GetStats().pending_objects != 0) {
         m_lifetime_manager.RefreshTimelines();
     }
-    m_lifetime_manager.Collect(false);
     m_fence_manager.TickFrame();
     // Required, or the bucketed staging cache holds its high-water mark for the
     // rest of the session - every converted index buffer takes one.

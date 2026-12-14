@@ -275,7 +275,7 @@ void PresentManager::RethrowPresentError() const {
 
 void PresentManager::SetImageCount() {
     // We cannot have more than 7 images in flight at any given time.
-    // FRAMES_IN_FLIGHT is 8, and the cache TICKS_TO_DESTROY is 8.
+    // FRAMES_IN_FLIGHT is 8 (cache retirement is timeline-tracked).
     // Mali drivers will give us 6.
     // The interface retains the last game frame while the next one is rendered.
     // A single-image surface must not leave the producer without a free frame.

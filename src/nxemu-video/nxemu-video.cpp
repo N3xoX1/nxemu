@@ -130,6 +130,11 @@ EXPORT void CALL GpuCaptureWaitForSubmissions()
     }
 }
 
+EXPORT bool CALL GpuCaptureIsCompositePending()
+{
+    return g_videoManager && g_videoManager->CaptureIsCompositePending();
+}
+
 /*
 Function: GpuCaptureLoadState
 Purpose: GPU capture replay: loads a SyncpointState or ChannelState record into the video module

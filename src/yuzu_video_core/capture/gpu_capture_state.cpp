@@ -36,7 +36,7 @@ public:
         if (size == 0) {
             return;
         }
-        const auto* bytes = static_cast<const uint8_t*>(data);
+        const uint8_t* bytes = static_cast<const uint8_t*>(data);
         out.insert(out.end(), bytes, bytes + size);
     }
     template <typename T>
@@ -106,7 +106,8 @@ void StateAccess::SaveChannel(Tegra::Control::ChannelState& channel, std::vector
     w.Block(m3d.state);
     w.Block(m3d.macro_positions);
     w.Value(static_cast<uint8_t>(m3d.execute_on ? 1 : 0));
-    const auto& macro_code = m3d.macro_engine->uploaded_macro_code;
+    const std::unordered_map<u32, std::vector<u32>>& macro_code =
+        m3d.macro_engine->uploaded_macro_code;
     w.Value(static_cast<uint32_t>(macro_code.size()));
     for (const auto& [method, code] : macro_code) {
         w.Value(method);
@@ -179,7 +180,8 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
 #endif
     for (size_t stage = 0; stage < m3d.front_uniforms.size(); ++stage) {
         for (size_t index = 0; index < m3d.front_uniforms[stage].size(); ++index) {
-            const auto& buffer = m3d.state.shader_stages[stage].const_buffers[index];
+            const Tegra::Engines::ConstBufferInfo& buffer =
+                m3d.state.shader_stages[stage].const_buffers[index];
             m3d.front_uniforms[stage][index] =
                 buffer.enabled ? Tegra::Engines::Maxwell3D::FrontUniform{buffer.address, buffer.size}
                                : Tegra::Engines::Maxwell3D::FrontUniform{};
@@ -224,13 +226,13 @@ void StateAccess::SaveSyncpoints(const Tegra::Host1x::SyncpointManager& syncpoin
     Writer w{out};
     const uint32_t count = static_cast<uint32_t>(syncpoints.syncpoints_guest.size());
     w.Value(count);
-    for (const auto& value : syncpoints.syncpoints_guest) {
+    for (const std::atomic<u32>& value : syncpoints.syncpoints_guest) {
         w.Value(value.load(std::memory_order_acquire));
     }
-    for (const auto& value : syncpoints.syncpoints_host) {
+    for (const std::atomic<u32>& value : syncpoints.syncpoints_host) {
         w.Value(value.load(std::memory_order_acquire));
     }
-    for (const auto& value : syncpoints.syncpoints_completed) {
+    for (const std::atomic<u32>& value : syncpoints.syncpoints_completed) {
         w.Value(value.load(std::memory_order_acquire));
     }
 }
@@ -246,12 +248,12 @@ bool StateAccess::LoadSyncpoints(Tegra::Host1x::SyncpointManager& syncpoints,
     if (data.size() != legacy_size && data.size() != legacy_size + sizeof(u32) * count) {
         return false;
     }
-    for (auto& value : syncpoints.syncpoints_guest) {
+    for (std::atomic<u32>& value : syncpoints.syncpoints_guest) {
         u32 v = 0;
         r.Value(v);
         value.store(v, std::memory_order_release);
     }
-    for (auto& value : syncpoints.syncpoints_host) {
+    for (std::atomic<u32>& value : syncpoints.syncpoints_host) {
         u32 v = 0;
         r.Value(v);
         value.store(v, std::memory_order_release);

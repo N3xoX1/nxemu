@@ -211,32 +211,14 @@ public:
     const VideoCommon::IR::VertexBuffersBlock* ir_vertex_buffers{};
 #endif
 
-    explicit BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, Runtime& runtime_);
+    explicit BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, Runtime& runtime_,
+                         Coherence::Manager& coherence_manager_,
+                         Coherence::ManagerMode coherence_mode_ = Coherence::Manager::DefaultMode());
 
     ~BufferCache();
 
     void SetLifetimeManager(ResourceLifetimeManager* manager) noexcept {
         delayed_destruction_ring.Attach(manager);
-    }
-
-    void SetCoherenceManager(Coherence::Manager* manager, Coherence::ManagerMode mode) {
-        if (coherence_manager != nullptr && coherence_manager != manager) {
-            coherence_manager->SetBufferGpuModifiedOnPages({});
-        }
-        coherence_manager = manager;
-        coherence_mode = mode;
-        if (coherence_manager != nullptr) {
-            coherence_manager->SetBufferGpuModifiedOnPages([this](DAddr addr, u64 size, s32 delta) {
-                if (delta < 0) {
-                    memory_tracker.UnmarkRegionAsGpuModified(addr, size);
-                    if (queue_count_releases) {
-                        device_memory.QueueGpuModifiedRelease(addr, size);
-                        return;
-                    }
-                }
-                device_memory.UpdatePagesGpuModifiedCount(addr, size, delta);
-            });
-        }
     }
 
     void TickFrame();
@@ -426,17 +408,14 @@ public:
     /// Lock-free: true when the region may hold a download that keeps it unreadable by the
     /// CPU until it is published.
     [[nodiscard]] bool AwaitsProtectedDownload(DAddr addr, size_t size) const noexcept {
-        return coherence_manager &&
-               coherence_manager->AwaitsProtectedDownload(
-                   Coherence::Manager::ProtectedDomain::Buffer, addr, size);
+        return coherence_manager.AwaitsProtectedDownload(
+            Coherence::Manager::ProtectedDomain::Buffer, addr, size);
     }
 
     /// Wait until every protected download overlapping the exact byte range is published.
     void WaitProtectedDownload(DAddr addr, size_t size) const noexcept {
-        if (coherence_manager) {
-            coherence_manager->WaitProtectedDownload(
-                Coherence::Manager::ProtectedDomain::Buffer, addr, size);
-        }
+        coherence_manager.WaitProtectedDownload(
+            Coherence::Manager::ProtectedDomain::Buffer, addr, size);
     }
 
     /// Lock-free: true when at least one committed batch marked its pages read-cached.
@@ -461,21 +440,21 @@ public:
     }
 
     [[nodiscard]] bool MayHaveGpuWrites(DAddr addr, size_t size) const noexcept {
-        return coherence_manager ? coherence_manager->AnyGpuModifiedDevicePages(addr, size) : true;
+        return coherence_manager.AnyGpuModifiedDevicePages(addr, size);
     }
 
     [[nodiscard]] bool MayHaveGpuWriteHistory(DAddr addr, u64 size) const noexcept {
-        return coherence_manager ? coherence_manager->MayHaveGpuWriteHistory(addr, size) : true;
+        return coherence_manager.MayHaveGpuWriteHistory(addr, size);
     }
 
     /// Lock-free: false proves that no compute dispatch ever wrote this memory
     [[nodiscard]] bool MayHaveComputeWrites(DAddr addr, size_t size) const noexcept {
-        return coherence_manager ? coherence_manager->MayHaveComputeWrites(addr, size) : true;
+        return coherence_manager.MayHaveComputeWrites(addr, size);
     }
 
     /// Lock-free: changes when a dispatch writes a page no dispatch wrote before
     [[nodiscard]] u64 ComputeWriteEpoch() const noexcept {
-        return coherence_manager ? coherence_manager->ComputeWriteEpoch() : 0;
+        return coherence_manager.ComputeWriteEpoch();
     }
 
     /// Return true when a region is registered on the cache
@@ -609,16 +588,14 @@ private:
     void MarkWrittenWithoutReadback(BufferId buffer_id, DAddr device_addr, u32 size);
 
     void MarkGpuWriteHistory(DAddr device_addr, u64 size) noexcept {
-        if (coherence_manager) {
-            coherence_manager->MarkGpuWriteHistory(device_addr, size);
-        }
+        coherence_manager.MarkGpuWriteHistory(device_addr, size);
         ++gpu_write_epoch;
     }
 
     void MarkRegionAsGpuModified(DAddr device_addr, u64 size) {
         MarkGpuWriteHistory(device_addr, size);
-        if (binding_compute && coherence_manager) {
-            coherence_manager->MarkComputeWrite(device_addr, size);
+        if (binding_compute) {
+            coherence_manager.MarkComputeWrite(device_addr, size);
         }
         memory_tracker.MarkRegionAsGpuModified(device_addr, size);
     }
@@ -692,7 +669,7 @@ private:
 
     Common::SlotVector<Buffer> slot_buffers;
     TimelineDestructionQueue<Buffer, 8> delayed_destruction_ring;
-    Coherence::Manager* coherence_manager = nullptr;
+    Coherence::Manager& coherence_manager;
     Coherence::ManagerMode coherence_mode = Coherence::ManagerMode::Off;
 
     const Tegra::Engines::DrawManager::IndirectParams* current_draw_indirect{};
@@ -792,12 +769,12 @@ private:
     u64 content_version = 0;
 
     [[nodiscard]] bool CoherenceGranulesActive() const noexcept {
-        return coherence_manager != nullptr && coherence_mode != Coherence::ManagerMode::Off;
+        return coherence_mode != Coherence::ManagerMode::Off;
     }
 
     void NotifyDiscardedGpuWrite(DAddr addr, u64 size) {
         if (CoherenceGranulesActive()) [[unlikely]] {
-            coherence_manager->OnDeviceRange(
+            coherence_manager.OnDeviceRange(
                 device_memory, Coherence::Manager::RangeEvent::DiscardedGpuWrite, addr, size);
         }
     }
@@ -807,43 +784,32 @@ private:
             return;
         }
         if (CoherenceGranulesActive()) [[unlikely]] {
-            coherence_manager->OnDeviceRange(device_memory,
-                                             Coherence::Manager::RangeEvent::BufferGpuWrite, addr,
-                                             size);
+            coherence_manager.OnDeviceRange(device_memory,
+                                            Coherence::Manager::RangeEvent::BufferGpuWrite, addr,
+                                            size);
         }
-        if (coherence_manager) {
-            coherence_manager->AddBufferGpuModifiedRange(addr, size);
-        }
+        coherence_manager.AddBufferGpuModifiedRange(addr, size);
     }
 
     void SubtractGpuModifiedRange(DAddr addr, u64 size) {
-        if (coherence_manager) {
-            coherence_manager->SubtractBufferGpuModifiedRange(addr, size);
-        }
+        coherence_manager.SubtractBufferGpuModifiedRange(addr, size);
     }
 
     [[nodiscard]] bool HasGpuModifiedRanges() const noexcept {
-        return coherence_manager && coherence_manager->HasBufferGpuModifiedRanges();
+        return coherence_manager.HasBufferGpuModifiedRanges();
     }
 
     template <typename Func>
     void ForEachGpuModifiedInRange(DAddr addr, u64 size, Func&& func) const {
-        if (coherence_manager) {
-            coherence_manager->ForEachBufferGpuModifiedInRange(addr, size,
-                                                               std::forward<Func>(func));
-        }
+        coherence_manager.ForEachBufferGpuModifiedInRange(addr, size, std::forward<Func>(func));
     }
 
     void AddUncommittedGpuModifiedRange(DAddr addr, u64 size) {
-        if (coherence_manager) {
-            coherence_manager->AddBufferUncommittedGpuWrite(addr, size);
-        }
+        coherence_manager.AddBufferUncommittedGpuWrite(addr, size);
     }
 
     void AddUntrackedGpuWrite(DAddr addr, u64 size) {
-        if (coherence_manager) {
-            coherence_manager->AddBufferUntrackedGpuWrite(addr, size);
-        }
+        coherence_manager.AddBufferUntrackedGpuWrite(addr, size);
     }
 
     bool binding_compute{};

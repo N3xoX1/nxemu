@@ -1106,7 +1106,8 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
     graphics_key.state.Refresh(*maxwell3d, dynamic_features);
     graphics_key.state.SaveMaskedFields(unmasked_fields);
     // A vertex A program also reads attributes; its inputs are not in the vertex B header
-    const u64 vertex_inputs{shader_infos[1] && graphics_key.unique_hashes[0] == 0
+    const u64 vertex_inputs{shader_infos[1] && graphics_key.unique_hashes[1] != 0 &&
+                                    graphics_key.unique_hashes[0] == 0
                                 ? shader_infos[1]->vertex_input_type_mask
                                 : ~0ULL};
     graphics_key.state.MaskUnusedState(vertex_inputs);
