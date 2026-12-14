@@ -38,8 +38,9 @@ current memory before publication. A truncated final record leaves earlier valid
 functions usable.
 
 Bump the codegen version in `CpuInterface::CreateCpuCore` when changing generated
-code assumptions, state offsets or callback contracts. Version 28 invalidates
-the old dispatch and guest-state layout. A cache miss triggers ordinary profiling.
+code assumptions, state offsets or callback contracts. Version 29 updates
+call-boundary register liveness, shared cold exits and leaf frame omission.
+A cache miss triggers ordinary profiling.
 
 ## Reproducing a result
 

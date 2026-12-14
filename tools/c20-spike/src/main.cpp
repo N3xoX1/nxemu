@@ -1953,6 +1953,8 @@ int main(int argc, char** argv) {
         ro.aggressive_alloc = has("aggr");
         ro.verified_abi = has("vabi");
         ro.preempt_check = ro.fastmem_traps = has("safe");
+        ro.call_liveness = has("calllive");
+        ro.pin_x8 = has("pinx8");
         ro.name = "own-recomp";
         if (ro.verified_abi) {
             load_images(true);

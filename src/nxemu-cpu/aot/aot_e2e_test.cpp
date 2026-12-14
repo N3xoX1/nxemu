@@ -933,6 +933,61 @@ void TestPromotionAndExclusiveSpills(const std::filesystem::path& dir) {
         }
     }
     {
+        // X9 is hot before BL, untouched between BL and BLR, and read
+        // afterwards. Neither shared exit may overwrite the callee's value.
+        WriteU32(mem, 0x2100, 0xaa1e03f4); // mov x20,x30
+        WriteU32(mem, 0x2104, 0x91000529); // add x9,x9,1
+        WriteU32(mem, 0x2108, 0xd1000421); // sub x1,x1,1
+        WriteU32(mem, 0x210c, 0xb5ffffc1); // cbnz x1,2104
+        WriteU32(mem, 0x2110, 0x9400001c); // bl 2180
+        WriteU32(mem, 0x2114, 0xd63f0060); // blr x3
+        WriteU32(mem, 0x2118, 0x91000520); // add x0,x9,1
+        WriteU32(mem, 0x211c, 0xd65f0280); // ret x20
+        WriteU32(mem, 0x2180, 0x91000d29); // add x9,x9,3
+        WriteU32(mem, 0x2184, 0xd65f0080); // ret x4
+        WriteU32(mem, 0x21a0, 0x91001529); // add x9,x9,5
+        WriteU32(mem, 0x21a4, 0xd65f00a0); // ret x5
+        auto pins = opts;
+        pins.call_liveness = pins.resume_entries = pins.inline_leaves = pins.group_leaves = true;
+        auto settings = cfg;
+        settings.hot_threshold = 1;
+        settings.cache_dir = dir / "call-boundaries";
+        settings.cache_config.ir_options = pins.ToIrOptionFlags();
+        AotBackgroundTier calls(settings, AotCompiler(pins).MakeCompileCallback(read, {}));
+        CHECK(AotCompiler::InstallTrampoline(calls));
+        calls.RegisterModule(base, mem.size(), MakeKey(0x79), IndexCallTargets(mem.data(), mem.size()));
+        for (auto off : {0x2100, 0x2180, 0x21a0, 0x2118}) {
+            calls.LookupOrProfile(base + off);
+            calls.WaitIdle();
+            CHECK(calls.Lookup(base + off));
+        }
+        CHECK(calls.GetStats().compiled_ok == 3); // the fourth PC uses a resume adapter
+        for (unsigned mode = 0; mode < 4; ++mode) {
+            AotGuestState state{};
+            state.x[1] = 4;
+            state.x[3] = mode == 3 ? base + 0x21c0 : base + 0x21a0;
+            state.x[4] = mode == 1 ? 0x4321 : base + 0x2114;
+            state.x[5] = mode == 2 ? 0x5678 : base + 0x2118;
+            state.x[9] = 10;
+            state.x[30] = 0x1234;
+            const auto pc = AotCompiler::Execute(calls, state, mem.data(), calls.Lookup(base + 0x2100));
+            CHECK(state.x[9] == (mode == 1 || mode == 3 ? 17 : 22));
+            CHECK(state.x[30] == (mode == 1 ? base + 0x2114 : base + 0x2118));
+            if (!mode) {
+                CHECK(pc == 0x1234 && state.x[0] == 23);
+            } else if (mode == 3) {
+                CHECK(!pc && state.exit == AotExitIndirect && state.pc == state.x[3]);
+            } else {
+                CHECK(!pc && state.exit == AotExitReturnMismatch && state.pc == state.x[mode + 3]);
+            }
+        }
+        AotGuestState resumed{};
+        resumed.x[9] = 200;
+        resumed.x[20] = 0x9878;
+        CHECK(AotCompiler::Execute(calls, resumed, mem.data(), calls.Lookup(base + 0x2118)) == 0x9878);
+        CHECK(resumed.x[0] == 201 && resumed.x[9] == 200);
+    }
+    {
         // Both paths share the increment of X1. Only fallthrough changes X0.
         WriteU32(mem, 0x1c20, 0xb4000040); // cbz x0,+8
         WriteU32(mem, 0x1c24, 0x91000400);

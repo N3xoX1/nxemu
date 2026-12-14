@@ -5,6 +5,8 @@
 #if defined(_M_X64) || defined(__x86_64__)
 #include "aot_x64_internal.h"
 
+#include <bit>
+
 namespace NxCpu::Aot::Internal::X64 {
 
 OwnCompiler::Fusion OwnCompiler::ScanFusion(const BlockRec& b) const {
@@ -360,7 +362,10 @@ void OwnCompiler::ChoosePins() {
             changed = false;
             for (size_t bi = nb; bi-- > 0;) {
                 u32 out = 0;
-                if (is_call(bi) || succs[bi].empty() || blk_has_early_exit[bi]) {
+                // A guarded switch still has an observable fallback to any
+                // address, even when every known successor overwrites a pin.
+                const bool indirect = fn.blocks[bi].kind == static_cast<u32>(BlockKind::IndirectJump);
+                if (is_call(bi) || indirect || succs[bi].empty() || blk_has_early_exit[bi]) {
                     out = may_def_out[bi];
                 }
                 if (!is_call(bi)) {
@@ -373,6 +378,22 @@ void OwnCompiler::ChoosePins() {
                     changed = true;
                 }
             }
+        }
+    }
+
+    // Score local pins by the traffic they remove. A register used once
+    // on either side of many calls can be cheaper to leave in guest state.
+    // Charge only the stores and reloads the emitter will actually generate.
+    if (prune) {
+        const auto charge = [&](u32 mask, int weight) {
+            for (; mask; mask &= mask - 1) gpr_score[std::countr_zero(mask)] -= weight;
+        };
+        charge(gpr_live_in[0], 1);
+        for (size_t bi = 0; bi < nb; ++bi) {
+            if (!reachable[bi] || !is_call(bi)) continue;
+            const int weight = in_loop[bi] ? 16 : 1;
+            charge(may_def_out[bi], weight);
+            for (size_t next : succs[bi]) charge(gpr_live_in[next], weight);
         }
     }
 
@@ -503,7 +524,7 @@ void OwnCompiler::ChoosePins() {
             if (!eligible_copy64(g1)) continue;
             for (int g2 = 0; g2 < 31; ++g2) {
                 if (g2 == g1 || !eligible_copy64(g2)) continue;
-                if (pair_score[g1][g2] >= 4) {
+                if (pair_score[g1][g2] >= 4 && (!prune || gpr_score[g1] + gpr_score[g2] > 0)) {
                     pcands.push_back(PairCand{g1, g2, pair_score[g1][g2]});
                 }
             }
@@ -535,7 +556,7 @@ void OwnCompiler::ChoosePins() {
         // Remaining solo copy64 candidates
         std::vector<int> cands;
         for (int g = 0; g < 31; ++g) {
-            if (eligible_copy64(g)) {
+            if (eligible_copy64(g) && (!prune || gpr_score[g] > 0)) {
                 cands.push_back(g);
             }
         }
@@ -572,7 +593,7 @@ void OwnCompiler::ChoosePins() {
     };
 
     std::vector<int> gpr_cands;
-    const int min_score = has_calls
+    const int min_score = has_calls && !prune
                               ? (opts.aggressive_alloc ? std::max(6, call_weight_sum / 2) : std::max(4, 2 * (1 + call_weight_sum)))
                               : (any_loop ? 3 : 4);
     for (int g = 0; g < 31; ++g) {

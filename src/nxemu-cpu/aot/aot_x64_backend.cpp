@@ -19,25 +19,20 @@ void OwnCompiler::JumpTo(u64 pc, size_t bi) {
     }
 }
 
-void OwnCompiler::AfterCall(const BlockRec& b, size_t bi) {
-    // Callee returns target PC in rax (0 on abnormal exit). One compare checks both exit and return PC.
-    if (b.end_pc <= 0xFFFFFFFFull) {
-        c.mov(ecx, static_cast<u32>(b.end_pc));
+// All call sites have published their dirty pins. On an unexpected return
+// the callee owns the entire guest state, so one cold exit serves the region.
+void OwnCompiler::CheckReturn(u64 expected) {
+    if (expected <= INT32_MAX) {
+        c.cmp(rax, static_cast<u32>(expected));
     } else {
-        c.mov(rcx, b.end_pc);
+        c.mov(rcx, expected);
+        c.cmp(rax, rcx);
     }
-    c.cmp(rax, rcx);
-    Label slow;
-    c.jne(slow, CodeGenerator::T_NEAR);
-    deferred.push_back([this, slow]() mutable {
-        c.L(slow);
-        c.test(rax, rax);
-        c.jz(epi_raw, CodeGenerator::T_NEAR);
-        c.mov(qword[r15 + kStPC], rax);
-        SetExit(AotExitReturnMismatch);
-        c.xor_(eax, eax);
-        c.jmp(epi_raw, CodeGenerator::T_NEAR);
-    });
+    c.jne(return_mismatch, CodeGenerator::T_NEAR);
+}
+
+void OwnCompiler::AfterCall(const BlockRec& b, size_t bi) {
+    CheckReturn(b.end_pc);
     const int successor = block_of_pc_index[bi * 2];
     if (!host_entry && successor >= 0) {
         const auto& next = fn.blocks[successor];
@@ -52,7 +47,7 @@ void OwnCompiler::AfterCall(const BlockRec& b, size_t bi) {
             return;
         }
     }
-    if (HasLocalPins()) ReloadLocalPins(successor);
+    if (HasLocalPins()) ReloadLocalPins(successor >= 0 ? gpr_live_in[successor] : ~0u);
     JumpTo(b.succ[0], bi);
 }
 
@@ -329,6 +324,7 @@ void OwnCompiler::Terminal(size_t bi) {
         break;
     }
     case BlockKind::CallIndirect: {
+        needs_indirect_miss = true;
         const Reg64 t = target();
         if (t.getIdx() != rdx.getIdx()) {
             c.mov(rdx, t);
@@ -337,21 +333,13 @@ void OwnCompiler::Terminal(size_t bi) {
             // The import's dynamic branch usually hits another module.
             // Reuse the BR miss semantics and keep the hit on the hot path.
             if (HasLocalPins()) FlushLocalPins(may_def_out[bi]);
-            Label miss;
             c.cmp(dword[r15 + kStHalt], 0);
-            c.jne(miss, CodeGenerator::T_NEAR);
-            EmitTargetProbe(c, rdx, rax, rcx, miss, &deferred);
+            c.jne(indirect_miss, CodeGenerator::T_NEAR);
+            EmitTargetProbe(c, rdx, rax, rcx, indirect_miss, &deferred);
             c.mov(rax, qword[rax + offsetof(AotDispatchTable::Target, host)]);
             c.call(rax);
             ++call_sites;
             AfterCall(b, bi);
-            deferred.push_back([this, miss]() mutable {
-                c.L(miss);
-                c.mov(qword[r15 + kStPC], rdx);
-                SetExit(AotExitIndirect);
-                c.xor_(eax, eax);
-                c.jmp(epi_raw, CodeGenerator::T_NEAR);
-            });
             break;
         }
         const bool self_no_flush = use_self_entry;
@@ -371,36 +359,13 @@ void OwnCompiler::Terminal(size_t bi) {
             deferred.push_back([this, non_self, after_self, succ_bi]() mutable {
                 c.L(non_self);
                 FlushLocalPins();
-                Label miss;
-                EmitTargetProbe(c, rdx, rax, rcx, miss);
+                EmitTargetProbe(c, rdx, rax, rcx, indirect_miss);
                 c.mov(rax, qword[rax + offsetof(AotDispatchTable::Target, host)]);
                 c.call(rax);
-                ReloadLocalPins(succ_bi);
+                ReloadLocalPins(succ_bi >= 0 ? gpr_live_in[succ_bi] : ~0u);
                 c.jmp(after_self, CodeGenerator::T_NEAR);
-                c.L(miss);
-                c.mov(qword[r15 + kStPC], rdx);
-                SetExit(AotExitIndirect);
-                c.xor_(eax, eax);
-                c.jmp(epi_raw, CodeGenerator::T_NEAR);
             });
-            // Local pins already preserved across self-call (and reloaded on non_self path).
-            if (b.end_pc <= 0xFFFFFFFFull) {
-                c.mov(ecx, static_cast<u32>(b.end_pc));
-            } else {
-                c.mov(rcx, b.end_pc);
-            }
-            c.cmp(rax, rcx);
-            Label slow;
-            c.jne(slow, CodeGenerator::T_NEAR);
-            deferred.push_back([this, slow]() mutable {
-                c.L(slow);
-                c.test(rax, rax);
-                c.jz(epi_raw, CodeGenerator::T_NEAR);
-                c.mov(qword[r15 + kStPC], rax);
-                SetExit(AotExitReturnMismatch);
-                c.xor_(eax, eax);
-                c.jmp(epi_raw, CodeGenerator::T_NEAR);
-            });
+            CheckReturn(b.end_pc);
             JumpTo(b.succ[0], bi);
             break;
         }
@@ -408,20 +373,10 @@ void OwnCompiler::Terminal(size_t bi) {
         if (HasLocalPins()) {
             FlushLocalPins(CallLiveness() ? may_def_out[bi] : ~0u);
         }
-        Label miss;
-        EmitTargetProbe(c, rdx, rax, rcx, miss, &deferred);
+        EmitTargetProbe(c, rdx, rax, rcx, indirect_miss, &deferred);
         c.mov(rax, qword[rax + offsetof(AotDispatchTable::Target, host)]);
         c.call(rax);
         ++call_sites;
-        // A miss returns to RunThread, which rechecks publication and
-        // profiles the PC. A callback here would walk the same chain twice.
-        deferred.push_back([this, miss]() mutable {
-            c.L(miss);
-            c.mov(qword[r15 + kStPC], rdx);
-            SetExit(AotExitIndirect);
-            c.xor_(eax, eax);
-            c.jmp(epi_raw, CodeGenerator::T_NEAR);
-        });
         AfterCall(b, bi);
         break;
     }
@@ -550,24 +505,19 @@ void OwnCompiler::Terminal(size_t bi) {
             // original native return address and discard this guest frame.
             if (!target_in_rdx && t.getIdx() != rdx.getIdx()) c.mov(rdx, t);
             if (HasLocalPins()) FlushLocalPins(may_def_out[bi]);
-            Label miss;
+            needs_indirect_miss = true;
             const bool bounded = !opts.run_until_exit || !opts.preempt_check;
             if (bounded) {
                 c.cmp(dword[r15 + offsetof(AotGuestState, chain_left)], 1);
-                c.jbe(miss, CodeGenerator::T_NEAR);
+                c.jbe(indirect_miss, CodeGenerator::T_NEAR);
             }
             c.cmp(dword[r15 + kStHalt], 0);
-            c.jne(miss, CodeGenerator::T_NEAR);
-            EmitTargetProbe(c, rdx, rax, rcx, miss, &deferred);
+            c.jne(indirect_miss, CodeGenerator::T_NEAR);
+            EmitTargetProbe(c, rdx, rax, rcx, indirect_miss, &deferred);
             if (bounded) c.dec(dword[r15 + offsetof(AotGuestState, chain_left)]);
             c.mov(rax, qword[rax + offsetof(AotDispatchTable::Target, host)]);
             tail_patches.push_back(c.getSize());
             c.jmp(tail_epi, CodeGenerator::T_NEAR);
-            c.L(miss);
-            c.mov(qword[r15 + kStPC], rdx);
-            SetExit(AotExitIndirect);
-            c.xor_(eax, eax);
-            c.jmp(epi_raw, CodeGenerator::T_NEAR);
             break;
         }
         c.mov(qword[r15 + kStPC], target_in_rdx ? rdx : t);
@@ -1231,11 +1181,15 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
 
     // Inline prologue at offset 0 for guest functions (avoids `jmp labels[0]` on every call).
     // If zero_frame ends up true, entry_offset skips the 7-byte `sub rsp, imm32`.
+    Label fn_entry_nosub;
+    size_t nosub_off = 0;
     size_t labels0_off = 0;
     if (!host_entry) {
         c.L(fn_entry);
         sub_rsp_patches.push_back(c.getSize());
         c.sub(rsp, 0x12345678);  // 7 bytes: 48 81 EC <imm32>
+        c.L(fn_entry_nosub);
+        nosub_off = c.getSize();
         if (needs_entry_prologue) {
             LoadLocalPins();
             if (use_self_entry) {
@@ -1297,9 +1251,25 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         return error;
     }
 
-    zero_frame = !host_entry && !has_calls && max_slots == 0 && !needs_entry_prologue;
+    zero_frame = !host_entry && !has_calls && max_slots == 0;
     for (auto& d : deferred) {
         d();
+    }
+    if (has_calls) {
+        c.L(return_mismatch);
+        c.test(rax, rax);
+        c.jz(epi_raw, CodeGenerator::T_NEAR); // propagate the callee's exit unchanged
+        c.mov(qword[r15 + kStPC], rax);
+        SetExit(AotExitReturnMismatch);
+        c.xor_(eax, eax);
+        c.jmp(epi_raw, CodeGenerator::T_NEAR);
+    }
+    if (needs_indirect_miss) {
+        c.L(indirect_miss);
+        c.mov(qword[r15 + kStPC], rdx);
+        SetExit(AotExitIndirect);
+        c.xor_(eax, eax);
+        c.jmp(epi_raw, CodeGenerator::T_NEAR);
     }
     if (wt_cold_count >= 2) {
         c.L(wt_mark_thunk);
@@ -1338,9 +1308,12 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
     }
 
     if (zero_frame) {
-        // Zero-frame leaf function: entry is directly at labels[0] (skipping placeholder `sub rsp`),
-        // and every normal Return executes `ret` inline without a prologue/epilogue jump.
+        // Zero-frame leaf function: entry skips placeholder `sub rsp` (directly at LoadLocalPins or labels[0]),
+        // and every normal Return executes `ret` inline without a stack frame adjustment.
         c.L(epi);
+        if (HasLocalPins() && !per_exit_flush) {
+            FlushLocalPins();
+        }
         c.L(epi_raw);
         c.ret();
         if (!tail_patches.empty()) {
@@ -1357,7 +1330,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         for (size_t off : return_patches) {
             buf_ptr[off] = 0xC3;  // ret
         }
-        entry_offset = labels0_off;
+        entry_offset = needs_entry_prologue ? nosub_off : labels0_off;
     } else if (!host_entry) {
         // Framed guest function: patch inline `sub rsp, frame` prologues and inline `add rsp, frame; ret`.
         const u32 frame = static_cast<u32>(8 + 16 * max_slots);
@@ -1422,14 +1395,15 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         c.ret();
     }
     Label hle_entry;
+    Label& guest_entry = zero_frame ? (needs_entry_prologue ? fn_entry_nosub : labels[0]) : fn_entry;
     if (hle_memcpy || hle_memset) {
         c.align(16);
         c.L(hle_entry);
         const size_t hle_off = c.getSize();
         if (hle_memcpy) {
-            EmitHleMemcpy(zero_frame ? labels[0] : fn_entry);
+            EmitHleMemcpy(guest_entry);
         } else {
-            EmitHleMemset(zero_frame ? labels[0] : fn_entry);
+            EmitHleMemset(guest_entry);
         }
         entry_offset = hle_off;
     }
@@ -1439,7 +1413,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         c.align(16);
         entry_offset = c.getSize();
         c.test(dword[r15 + offsetof(AotGuestState, fpcr)], ~0x01000000u);
-        c.jz((hle_memcpy || hle_memset) ? hle_entry : (zero_frame ? labels[0] : fn_entry), CodeGenerator::T_NEAR);
+        c.jz((hle_memcpy || hle_memset) ? hle_entry : guest_entry, CodeGenerator::T_NEAR);
         c.mov(rax, fn.entry);
         c.mov(qword[r15 + kStPC], rax);
         SetExit(AotExitFpcr);
@@ -1447,7 +1421,8 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         c.ret();
     }
     // A cold entry adapter supplies the block address in RAX and guest PC
-    // in RCX. Reload *all* local pins: skip-entry facts only apply at block 0.
+    // in RCX. A shared adapter needs the union of live inputs at all resume
+    // sites, independent of which pins are initialized by the main entry.
     // The guest ABI reserves RAX as scratch throughout ReloadLocalPins.
     if (!host_entry && (opts.ToIrOptionFlags() & IrOptResumeEntries)) {
         std::vector<bool> candidate = is_loop_header;
@@ -1457,11 +1432,13 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
             const int next = block_of_pc_index[2 * bi];
             if ((kind == BlockKind::Call || kind == BlockKind::CallIndirect) && next > 0) candidate[next] = true;
         }
+        u32 resume_live = 0;
         const u32 prologue = static_cast<u32>(c.getSize());
         for (size_t bi = 1; bi < nb; ++bi) {
             const auto& b = fn.blocks[bi];
             if (!candidate[bi] || !b.independent_inputs || !b.guest_insts ||
                 b.kind == static_cast<u32>(BlockKind::Exit)) continue;
+            resume_live |= gpr_live_in[bi];
             resumes.push_back({static_cast<u32>(labels[bi].getAddress() - buf_ptr), prologue, b.pc});
         }
         if (!resumes.empty()) {
@@ -1473,7 +1450,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
                 c.jne(fpcr, CodeGenerator::T_NEAR);
             }
             if (!zero_frame) c.sub(rsp, static_cast<u32>(8 + 16 * max_slots));
-            if (HasLocalPins()) ReloadLocalPins();
+            if (HasLocalPins()) ReloadLocalPins(CallLiveness() && has_calls ? resume_live : ~0u);
             c.jmp(rax);
             const auto stop = [&](Label& label, AotExitReason reason) {
                 c.L(label);

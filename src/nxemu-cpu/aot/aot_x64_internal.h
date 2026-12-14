@@ -250,6 +250,8 @@ private:
     std::vector<bool> poll_only;
     std::vector<int> block_of_pc_index;
     Label fn_entry, fn_self_entry, epi, epi_raw, tail_epi;
+    Label return_mismatch, indirect_miss;
+    bool needs_indirect_miss = false;
     Label wt_mark_thunk, cold_save_thunk, cold_restore_thunk;
     u32 wt_cold_count = 0, fp_cold_count = 0;
     bool has_calls = false;
@@ -845,6 +847,7 @@ private:
         for (const auto& [g, h] : kGlobalGprPins) {
             c.mov(qword[r15 + GprOffset(g)], R(h));
         }
+        if (PinX8()) c.mov(qword[r15 + GprOffset(8)], r11);
         for (const auto& [q, h] : kGlobalXmmPins) {
             c.vmovups(ptr[r15 + kStV + 16 * q], X(h));
         }
@@ -853,6 +856,7 @@ private:
         for (const auto& [g, h] : kGlobalGprPins) {
             c.mov(R(h), qword[r15 + GprOffset(g)]);
         }
+        if (PinX8()) c.mov(r11, qword[r15 + GprOffset(8)]);
         for (const auto& [q, h] : kGlobalXmmPins) {
             c.vmovups(X(h), ptr[r15 + kStV + 16 * q]);
         }
@@ -909,8 +913,7 @@ private:
             c.mov(R(wt_map_reg), qword[r15 + kStWtMap]);
         }
     }
-    void ReloadLocalPins(int succ_bi = -1) {
-        const u32 live_mask = (succ_bi >= 0 && static_cast<size_t>(succ_bi) < gpr_live_in.size()) ? gpr_live_in[succ_bi] : ~0u;
+    void ReloadLocalPins(u32 live_mask) {
         for (const auto& p : local_gpr_pins) {
             if (p.borrowed_global >= 0) {
                 c.mov(qword[r15 + GprOffset(p.borrowed_global)], R(p.host));
@@ -1474,6 +1477,7 @@ private:
     bool LowerInst(u32 g);
     void Terminal(size_t bi);
     void JumpTo(u64 pc, size_t bi);
+    void CheckReturn(u64 expected);
     void AfterCall(const BlockRec& b, size_t bi);
 
     // Verified ABI facts (AbiScan) in use: exits keep only what someone can read there

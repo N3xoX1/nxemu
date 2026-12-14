@@ -29,6 +29,8 @@ NxCpu::Aot::AotCompilerOptions ToCompilerOptions(const OwnOptions& o) {
     co.verified_abi = o.verified_abi;
     co.preempt_check = o.preempt_check;
     co.fastmem_traps = o.fastmem_traps;
+    co.call_liveness = o.call_liveness;
+    co.pin_x8 = o.pin_x8;
     return co;
 }
 
