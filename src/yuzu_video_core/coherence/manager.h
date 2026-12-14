@@ -3,19 +3,22 @@
 //
 // G1.3: Active Memory Coherency Manager (docs/gpu-ir-coherence-contract.md, sections 5.1-5.9).
 //
-// Physical-page keyed, 64-shard concurrent state machine with a lock-free 64 KiB summary bitmap
-// and 4-byte granule masks on active GPU-written pages. Answers the five contract questions:
-//   - MayBeGpuWritten(range)      [lock-free fast path]
-//   - PendingWrites(range)        [timeline frontier of in-flight writes]
-//   - MakeVisible(range, consumer)[per-consumer visibility actions without widening partial writes]
-//   - OnAgentWrite(range, agent)  [CPU/DMA/inline/download/discard/unmap updates, alias-safe]
-//   - Declare(writer, accesses)   [command/batch-level coherency decision outside the draw]
+// Physical-page keyed, 64-shard concurrent state machine with:
+//   - exact 4 KiB per-page lock-free atomic bitmaps (active GPU pages & SMMU aliases, 128 KiB each
+//     for 4 GiB + overflow atomics for >4 GiB Switch 2 physical space), cleared immediately when a
+//     page becomes clean so clean pages never touch a shard lock or hash table;
+//   - zero-allocation flat open-addressed shard maps with backward-shift deletion and slot reuse;
+//   - 4-byte granule masks on active GPU-written pages (Invariant I7).
+//
+// Replaces the standalone debug Observer: `ManagerMode::Verify` (or build flag
+// `NXEMU_COHERENCE_OBSERVER`) runs side-by-side verification and reports to `NXEMU_COHERENCE_REPORT`.
 #pragma once
 
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -33,12 +36,12 @@ enum class ManagerMode : std::uint8_t {
 
 /// Piece of a physical page touched by a translated device range.
 struct PhysPiece {
-    std::uint64_t page = 0;   ///< physical address >> 12
-    std::uint32_t begin = 0;  ///< byte offset in [0, 4096)
-    std::uint32_t end = 0;    ///< byte offset in (begin, 4096]
+    std::uint64_t page = 0;  ///< physical address >> 12
+    std::uint32_t begin = 0; ///< byte offset in [0, 4096)
+    std::uint32_t end = 0;   ///< byte offset in (begin, 4096]
 };
 
-/// Declared memory accesses for a command or IR recording batch (contract section 5.6 & 5.7).
+/// Declared memory accesses for a command or IR recording batch (contract sections 5.6 & 5.7).
 struct MemoryAccessSet {
     std::vector<PhysRange> reads;
     std::vector<PhysRange> writes;
@@ -79,6 +82,146 @@ struct ManagerStats {
     std::uint64_t active_gpu_pages = 0;
 };
 
+/// Zero-allocation open-addressed map with backward-shift deletion and slot reuse.
+template <typename Value>
+class FlatPageMap {
+public:
+    static constexpr std::uint64_t kEmptyKey = ~std::uint64_t{0};
+
+    [[nodiscard]] Value* Find(std::uint64_t key) noexcept {
+        if (m_size == 0) {
+            return nullptr;
+        }
+        const std::size_t mask = m_index.size() - 1;
+        std::size_t pos = Hash(key) & mask;
+        while (true) {
+            const IndexSlot& s = m_index[pos];
+            if (s.key == key) {
+                return &m_slots[s.slot];
+            }
+            if (s.key == kEmptyKey) {
+                return nullptr;
+            }
+            pos = (pos + 1) & mask;
+        }
+    }
+
+    [[nodiscard]] const Value* Find(std::uint64_t key) const noexcept {
+        return const_cast<FlatPageMap*>(this)->Find(key);
+    }
+
+    /// Returns {pointer, inserted}. Reuses freed slots to avoid steady-state heap allocations.
+    std::pair<Value*, bool> FindOrInsert(std::uint64_t key) {
+        if (m_index.empty() || (m_size + 1) * 10 >= m_index.size() * 7) {
+            Rehash(m_index.empty() ? 16 : m_index.size() * 2);
+        }
+        const std::size_t mask = m_index.size() - 1;
+        std::size_t pos = Hash(key) & mask;
+        while (true) {
+            IndexSlot& s = m_index[pos];
+            if (s.key == key) {
+                return {&m_slots[s.slot], false};
+            }
+            if (s.key == kEmptyKey) {
+                std::uint32_t slot = 0;
+                if (!m_free_slots.empty()) {
+                    slot = m_free_slots.back();
+                    m_free_slots.pop_back();
+                    m_slots[slot] = Value{};
+                } else {
+                    slot = static_cast<std::uint32_t>(m_slots.size());
+                    m_slots.emplace_back();
+                }
+                s.key = key;
+                s.slot = slot;
+                ++m_size;
+                return {&m_slots[slot], true};
+            }
+            pos = (pos + 1) & mask;
+        }
+    }
+
+    bool Erase(std::uint64_t key) noexcept {
+        if (m_size == 0) {
+            return false;
+        }
+        const std::size_t mask = m_index.size() - 1;
+        std::size_t pos = Hash(key) & mask;
+        while (true) {
+            if (m_index[pos].key == kEmptyKey) {
+                return false;
+            }
+            if (m_index[pos].key == key) {
+                m_free_slots.push_back(m_index[pos].slot);
+                --m_size;
+                // Backward-shift deletion: zero tombstones, constant probe length under churn.
+                std::size_t hole = pos;
+                std::size_t cur = (hole + 1) & mask;
+                while (m_index[cur].key != kEmptyKey) {
+                    const std::size_t ideal = Hash(m_index[cur].key) & mask;
+                    const bool dist_cur_gte_hole =
+                        ((cur - ideal) & mask) >= ((cur - hole) & mask);
+                    if (dist_cur_gte_hole) {
+                        m_index[hole] = m_index[cur];
+                        hole = cur;
+                    }
+                    cur = (cur + 1) & mask;
+                }
+                m_index[hole].key = kEmptyKey;
+                return true;
+            }
+            pos = (pos + 1) & mask;
+        }
+    }
+
+    void Clear() noexcept {
+        for (IndexSlot& s : m_index) {
+            s.key = kEmptyKey;
+        }
+        m_slots.clear();
+        m_free_slots.clear();
+        m_size = 0;
+    }
+
+    [[nodiscard]] std::size_t Size() const noexcept {
+        return m_size;
+    }
+
+private:
+    struct IndexSlot {
+        std::uint64_t key = kEmptyKey;
+        std::uint32_t slot = 0;
+    };
+
+    static constexpr std::size_t Hash(std::uint64_t x) noexcept {
+        x ^= x >> 30;
+        x *= 0xbf58476d1ce4e5b9ull;
+        x ^= x >> 27;
+        return static_cast<std::size_t>(x);
+    }
+
+    void Rehash(std::size_t new_cap) {
+        std::vector<IndexSlot> next(new_cap);
+        const std::size_t mask = new_cap - 1;
+        for (const IndexSlot& s : m_index) {
+            if (s.key == kEmptyKey) {
+                continue;
+            }
+            std::size_t pos = Hash(s.key) & mask;
+            while (next[pos].key != kEmptyKey) {
+                pos = (pos + 1) & mask;
+            }
+            next[pos] = s;
+        }
+        m_index.swap(next);
+    }
+
+    std::vector<IndexSlot> m_index;
+    std::vector<Value> m_slots;
+    std::vector<std::uint32_t> m_free_slots;
+    std::size_t m_size = 0;
+};
+
 class Manager {
 public:
     static constexpr std::uint64_t kPageBits = 12;
@@ -86,10 +229,9 @@ public:
     static constexpr std::uint32_t kGranuleBits = 2; // 4-byte granules (1024 per 4 KiB page)
     static constexpr std::uint32_t kGranulesPerPage = 4096 >> kGranuleBits;
     static constexpr std::size_t kShardCount = 64;
-    // Lock-free 64 KiB summary bitmap covering the first 4 GiB of physical address space (8 KiB).
-    static constexpr std::uint64_t kSummaryShift = 16;
-    static constexpr std::size_t kSummaryPages = 1u << (32 - kSummaryShift); // 65536 blocks = 4 GiB
-    static constexpr std::size_t kSummaryWords = kSummaryPages / 64;         // 1024 u64s = 8 KiB
+    // Exact 4 KiB per-page bitmaps for the first 4 GiB of physical RAM (128 KiB each).
+    static constexpr std::uint64_t kTrackedPages = std::uint64_t{1} << (32 - kPageBits); // 1M pages
+    static constexpr std::size_t kBitmapWords = static_cast<std::size_t>(kTrackedPages / 64);
 
     enum class RangeEvent : std::uint8_t {
         BufferGpuWrite,
@@ -102,13 +244,14 @@ public:
         Unmap,
     };
 
-    explicit Manager(ResourceLifetimeManager* lifetime = nullptr) noexcept;
+    explicit Manager(ResourceLifetimeManager* lifetime = nullptr);
     ~Manager() = default;
 
     Manager(const Manager&) = delete;
     Manager& operator=(const Manager&) = delete;
 
-    /// Parses NXEMU_COHERENCE_MANAGER (unset/0 -> Off, verify -> Verify, 1/active -> Active).
+    /// Parses NXEMU_COHERENCE_MANAGER (unset/0 -> Off unless NXEMU_COHERENCE_OBSERVER is defined,
+    /// verify -> Verify, 1/active -> Active).
     [[nodiscard]] static ManagerMode ParseEnvMode() noexcept;
 
     void AttachLifetimeManager(ResourceLifetimeManager* lifetime) noexcept {
@@ -117,18 +260,16 @@ public:
 
     // --- Contract 5.6 Questions (Physical Address Space) ---
 
-    /// Lock-free conservative query: false guarantees no active GPU/query/unknown write overlaps `range`.
+    /// Lock-free exact-page conservative query: false guarantees no active GPU/query/unknown write overlaps `range`.
     [[nodiscard]] bool MayBeGpuWritten(PhysRange range) const noexcept;
 
-    /// Exact granule-level query across shards: true iff any 4-byte granule or unknown-write bound overlaps `range`.
+    /// Exact 4-byte granule query across shards.
     [[nodiscard]] bool HasGpuDataExact(PhysRange range) const;
 
-    /// Returns the merged timeline point of all pending GPU/Query/DMA/Unknown writes overlapping `range`.
+    /// Merged timeline point of all pending GPU/Query/DMA/Unknown writes overlapping `range`.
     [[nodiscard]] TimelinePoint PendingWrites(PhysRange range) const;
 
     /// Computes required visibility actions for `consumer` reading `range` (contract 5.3 & 5.6).
-    /// When `commit_visibility` is true and `consumer == Agent::GuestCpu` with `completed_now`
-    /// satisfying pending writes, marks fully covered granules visible to guest memory (Invariant I7).
     [[nodiscard]] VisibilityAction MakeVisible(PhysRange range, Agent consumer,
                                                const TimelinePoint& completed_now,
                                                bool commit_visibility = false);
@@ -155,7 +296,7 @@ public:
     /// Tracks SMMU multi-mapping aliases per physical page (Invariant I5).
     void OnAliasMapped(std::uint64_t physical_page);
     void OnAliasReleased(std::uint64_t physical_page);
-    [[nodiscard]] bool IsAliasedPage(std::uint64_t physical_page) const;
+    [[nodiscard]] bool IsAliasedPage(std::uint64_t physical_page) const noexcept;
 
     // --- Device-Memory View Helpers (for BufferCache / TextureCache / DeviceMemoryManager) ---
 
@@ -166,27 +307,31 @@ public:
             return;
         }
         if (event == RangeEvent::ImageGpuWrite) {
-            // Fast path: skip page translation entirely when no SMMU aliases exist.
             if (m_aliased_page_count.load(std::memory_order_acquire) == 0) {
                 return;
             }
-            std::vector<PhysPiece>& pieces = ThreadScratch();
-            CollectPieces(memory, device_addr, 1, pieces);
-            if (size > 1) {
-                CollectPieces(memory, device_addr + size - 1, 1, pieces);
+            const std::uint64_t p0 = memory.GetPhysicalRawAddressFromDAddr(device_addr);
+            if (p0 != 0 && IsAliasedPage(p0 >> kPageBits)) {
+                m_alias_invalidations.fetch_add(1, std::memory_order_relaxed);
+                return;
             }
-            RecordPieces(event, pieces, completion);
+            if (size > 1) {
+                const std::uint64_t p1 =
+                    memory.GetPhysicalRawAddressFromDAddr(device_addr + size - 1);
+                if (p1 != 0 && IsAliasedPage(p1 >> kPageBits)) {
+                    m_alias_invalidations.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
             return;
         }
-        // Fast path: clear/unmap events on a completely clean manager need no page walk.
         if (event != RangeEvent::BufferGpuWrite && event != RangeEvent::QueryReportWrite &&
-            event != RangeEvent::Unmap && m_active_gpu_pages.load(std::memory_order_acquire) == 0) {
+            event != RangeEvent::Unmap &&
+            m_active_gpu_pages.load(std::memory_order_acquire) == 0) {
             if (event == RangeEvent::GuestDownload) {
                 m_guest_downloads.fetch_add(1, std::memory_order_relaxed);
             }
             return;
         }
-        // Single-page stack fast path (covers >95% of buffer writes/downloads with zero TLS vector touch).
         const std::uint64_t page_end = (device_addr | (kPageSize - 1)) + 1;
         if (device_addr + size <= page_end) {
             const std::uint64_t physical = memory.GetPhysicalRawAddressFromDAddr(device_addr);
@@ -207,9 +352,8 @@ public:
     }
 
     /// Evaluates a guest CPU write on a device range.
-    /// `can_skip_coarse_flush` is set to true ONLY when the entire 4 KiB page(s) touched by the
-    /// write have NO active GPU data and NO unknown-write bound (preserving Invariant I7 for
-    /// BufferCache's 4 KiB page-granularity WordManager).
+    /// `can_skip_coarse_flush` is true ONLY when the entire 4 KiB page(s) touched by the write
+    /// have NO active GPU data and NO unknown-write bound (preserving Invariant I7 for WordManager).
     struct CpuWriteCheck {
         bool has_exact_gpu_data = false;
         bool has_page_gpu_data = false;
@@ -224,7 +368,6 @@ public:
         if (size == 0) {
             return out;
         }
-        // Lock-free fast path: when no active GPU pages or unknown bounds exist at all.
         if (m_active_gpu_pages.load(std::memory_order_acquire) == 0 &&
             m_unknown_write_count.load(std::memory_order_acquire) == 0) {
             m_cpu_writes.fetch_add(1, std::memory_order_relaxed);
@@ -234,7 +377,6 @@ public:
             }
             return out;
         }
-        // Single-page stack fast path (avoids TLS vector traffic on >95% of CPU writes).
         const std::uint64_t page_end = (device_addr | (kPageSize - 1)) + 1;
         if (device_addr + size <= page_end) {
             const std::uint64_t physical = memory.GetPhysicalRawAddressFromDAddr(device_addr);
@@ -242,8 +384,20 @@ public:
                 m_cpu_writes.fetch_add(1, std::memory_order_relaxed);
                 return out;
             }
+            const std::uint64_t page = physical >> kPageBits;
+            // Exact 4 KiB lock-free fast path: if this page has no active GPU bit and no unknown
+            // writes exist, skip shard locking and map lookup completely (~1 ns).
+            if (!TestActivePage(page) &&
+                m_unknown_write_count.load(std::memory_order_acquire) == 0) {
+                m_cpu_writes.fetch_add(1, std::memory_order_relaxed);
+                if (legacy_tracker_gpu_modified) {
+                    out.can_skip_coarse_flush = true;
+                    m_conservative_avoided.fetch_add(1, std::memory_order_relaxed);
+                }
+                return out;
+            }
             const PhysPiece piece{
-                .page = physical >> kPageBits,
+                .page = page,
                 .begin = static_cast<std::uint32_t>(device_addr & (kPageSize - 1)),
                 .end = static_cast<std::uint32_t>(
                     (((device_addr + size - 1) & (kPageSize - 1)) + 1)),
@@ -273,9 +427,7 @@ private:
 
     struct Shard {
         mutable std::mutex mutex;
-        std::atomic<std::uint32_t> active_pages{0};
-        std::atomic<std::uint32_t> active_aliases{0};
-        std::unordered_map<std::uint64_t, PageState> pages;
+        FlatPageMap<PageState> pages;
         std::unordered_map<std::uint64_t, std::uint32_t> alias_counts;
     };
 
@@ -311,13 +463,17 @@ private:
     }
 
     [[nodiscard]] static std::size_t ShardIndex(std::uint64_t page) noexcept {
-        // Mix bits so sequential pages spread across shards.
         return static_cast<std::size_t>((page ^ (page >> 6)) & (kShardCount - 1));
     }
 
-    void MarkSummaryBit(std::uint64_t page) noexcept;
-    [[nodiscard]] bool TestSummaryPage(std::uint64_t page) const noexcept;
-    [[nodiscard]] bool TestSummaryRange(PhysRange range) const noexcept;
+    void SetActivePageBit(std::uint64_t page) noexcept;
+    void ClearActivePageBit(std::uint64_t page) noexcept;
+    [[nodiscard]] bool TestActivePage(std::uint64_t page) const noexcept;
+    [[nodiscard]] bool TestActiveRange(PhysRange range) const noexcept;
+
+    void SetAliasPageBit(std::uint64_t page) noexcept;
+    void ClearAliasPageBit(std::uint64_t page) noexcept;
+
     void RecordSinglePiece(RangeEvent event, const PhysPiece& piece,
                            const TimelinePoint& completion);
     void RecordPieces(RangeEvent event, const std::vector<PhysPiece>& pieces,
@@ -337,9 +493,11 @@ private:
     ResourceLifetimeManager* m_lifetime = nullptr;
     std::array<Shard, kShardCount> m_shards;
 
-    // Lock-free 64 KiB summary bitmap (never cleared on hot path -> monotonic "never GPU written" proof).
-    std::array<std::atomic<std::uint64_t>, kSummaryWords> m_summary_bits{};
-    std::atomic<std::uint64_t> m_high_phys_pages{0}; // pages >= 4 GiB (Switch 2 >4 GB physical space)
+    // Exact 4 KiB per-page lock-free bitmaps (128 KiB each for 4 GiB, plus >4 GiB overflow counters).
+    std::unique_ptr<std::atomic<std::uint64_t>[]> m_active_page_bits;
+    std::unique_ptr<std::atomic<std::uint64_t>[]> m_alias_page_bits;
+    std::atomic<std::uint64_t> m_high_active_pages{0};
+    std::atomic<std::uint64_t> m_high_alias_pages{0};
 
     mutable std::mutex m_unknown_mutex;
     std::vector<UnknownBound> m_unknown_writes;

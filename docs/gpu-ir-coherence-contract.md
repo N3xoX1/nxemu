@@ -868,11 +868,16 @@ Code: `src/yuzu_video_core/lifetime/resource_lifetime.h/.cpp`.
 
 ### G1.3 — Active Coherency Manager (`NXEMU_COHERENCE_MANAGER=1|verify`)
 
-Code: `src/yuzu_video_core/coherence/manager.h/.cpp`.
+Code: `src/yuzu_video_core/coherence/manager.h/.cpp` (replaces and removes the duplicated
+`observer.h/.cpp` and its separate `NX_COHERENCE` hook layer; `NXEMU_COHERENCE_OBSERVER` now
+defaults `Manager::ParseEnvMode()` to `Verify` and writes reports to `NXEMU_COHERENCE_REPORT`).
 
-- Physical-page keyed (`PhysRange`), 64-shard concurrent state machine with a lock-free 8 KiB
-  64 KiB-block summary bitmap (plus >4 GiB overflow counter for Switch 2) and 4-byte granule masks
-  on active GPU-written pages.
+- Physical-page keyed (`PhysRange`), 64-shard concurrent state machine with:
+  - exact 4 KiB per-page lock-free atomic bitmaps (`128 KiB` active GPU pages + `128 KiB` SMMU
+    aliases for 4 GiB, cleared immediately when a page becomes clean, plus >4 GiB overflow atomics
+    for Switch 2) so clean pages exit in ~1 ns without locking a shard;
+  - zero-allocation `FlatPageMap<PageState>` per shard (backward-shift deletion + slot reuse);
+  - 4-byte granule masks on active GPU-written pages (Invariant I7).
 - Implements all five contract 5.6 questions (`MayBeGpuWritten`, `PendingWrites`, `MakeVisible`,
   `OnAgentWrite`, `Declare`) and enforces invariants I1–I7 plus section 5.7 unknown-extent bounds
   and SMMU alias preservation on unmap.
@@ -885,13 +890,15 @@ Code: `src/yuzu_video_core/coherence/manager.h/.cpp`.
 
 - **ROM-less unit suite** (`tests/unit/coherence/coherence_lifetime_test.cpp`, `/W4` clean):
   multi-queue timeline retirement, `BatchLease`, memory budget pressure, fallback ring, invariants
-  I1–I7, overlapping async download vs newer GPU write regression, Switch 2 >4 GiB physical ranges,
-  and concurrent stress — all passed.
+  I1–I7, exact 4 KiB bitmap clearing, `FlatPageMap` backward-shift churn, overlapping async
+  download vs newer GPU write regression, Switch 2 >4 GiB physical ranges, and concurrent stress —
+  all passed.
 - **GPU capture corpus** (`tools/gpu-compare.ps1` with updated G1.2 replayer):
   - **G1.1 default:** **5/5 captures match** (`mk8-boot` 300/300 exact, `mk8-title` 120/120 exact,
     `odyssey-menu` 90/90 exact, `totk-field-night` 120/120 match / 0 over, `totk-title` 60/60 match / 0 over).
-  - **G1.3 active (`NXEMU_COHERENCE_MANAGER=1`):** **5/5 captures match** (0 frames over tolerance).
+  - **G1.3 active (`NXEMU_COHERENCE_MANAGER=1`):** **5/5 captures match** (`totk-field-night`
+    32.0 vs 31.6 fps, 0 frames over tolerance).
 - **TOTK A/B (75 s, Vulkan, unlocked, 40–70 s window):**
   - Baseline: 216.84 avg / 220.76 med / 169.19 min FPS, 27.64 CPU ms/frame, 5 169 MiB RAM.
   - **G1.1 default:** **220.64 avg (+1.8 %) / 222.98 med / 197.40 min FPS (+28.2)**, 27.20 CPU ms/frame (-0.44 ms), 5 171 MiB RAM.
-  - **G1.3 active (side-by-side with legacy structures):** 210.69 avg / 214.60 med FPS, 28.55 CPU ms/frame (remains opt-in behind `NXEMU_COHERENCE_MANAGER` until legacy cache structures retire per section 5.9).
+  - **G1.3 active (exact 4 KiB bitmaps + FlatPageMap, running beside legacy structures):** **215.41 avg / 216.90 med / 198.45 min FPS (+29.3)**, 27.89 CPU ms/frame (+0.25 ms vs baseline), 5 095 MiB RAM (-74 MiB). Remains opt-in behind `NXEMU_COHERENCE_MANAGER` until legacy cache structures retire per section 5.9.

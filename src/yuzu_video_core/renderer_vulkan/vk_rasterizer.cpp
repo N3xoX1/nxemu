@@ -1428,11 +1428,10 @@ bool RasterizerVulkan::OnCPUWrite(DAddr addr, u64 size) {
     const VideoCommon::CacheType requested = VideoCommon::CacheType::BufferCache | VideoCommon::CacheType::TextureCache;
     const VideoCommon::CacheType caches = device_memory.FilterFlushCaches(addr, size, requested);
     if (False(caches & VideoCommon::CacheType::BufferCache)) {
-        NX_COHERENCE(OnCpuWrite(device_memory, addr, size, false, false, false));
-        if (coherence_manager) [[unlikely]] {
-            (void)coherence_manager->CheckDeviceCpuWrite(
-                device_memory, addr, size, false, false,
-                coherence_mode == VideoCommon::Coherence::ManagerMode::Verify);
+        if (coherence_manager && coherence_mode == VideoCommon::Coherence::ManagerMode::Verify)
+            [[unlikely]] {
+            (void)coherence_manager->CheckDeviceCpuWrite(device_memory, addr, size, false, false,
+                                                         true);
         }
     }
 
@@ -1695,7 +1694,6 @@ RasterizerVulkan::FrameDraws RasterizerVulkan::TakeFrameDraws() {
 }
 
 void RasterizerVulkan::TickFrame() {
-    NX_COHERENCE(OnFrame());
     if (coherence_manager) [[unlikely]] {
         coherence_manager->OnFrame();
     }

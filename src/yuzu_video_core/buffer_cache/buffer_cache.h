@@ -155,13 +155,6 @@ void BufferCache<P>::EngineWriteMemory(DAddr device_addr, u64 size) {
 
 template <class P>
 void BufferCache<P>::DiscardOverwrittenGpuData(DAddr device_addr, u64 size) {
-    NX_COHERENCE_CODE({
-        // The CPU overwrote the range: a pending download of older GPU data must be cancelled
-        const bool tracker = memory_tracker.IsRegionGpuModified(device_addr, size);
-        const bool ranges = !gpu_modified_ranges.Empty() && gpu_modified_pages.Any(device_addr, size) &&
-                            IsRegionGpuModified(device_addr, size);
-        NX_COHERENCE(OnCpuWrite(device_memory, device_addr, size, true, tracker || ranges, false));
-    })
     // A preceding CPU write can untrack this whole page while other byte ranges
     // still belong to an older GPU download. Cancel those ranges independently
     // of the coarse page predicate before marking another CPU write.
@@ -236,15 +229,6 @@ void BufferCache<P>::CachedWriteMemory(DAddr device_addr, u64 size) {
 
 template <class P>
 bool BufferCache<P>::OnCPUWrite(DAddr device_addr, u64 size) {
-    NX_COHERENCE_CODE({
-        // The same questions the code below asks, with its fast path gates
-        const bool registered = IsRegionRegistered(device_addr, size);
-        const bool tracker = registered && memory_tracker.IsRegionGpuModified(device_addr, size);
-        const bool ranges = registered && !gpu_modified_ranges.Empty() &&
-                            gpu_modified_pages.Any(device_addr, size) &&
-                            IsRegionGpuModified(device_addr, size);
-        NX_COHERENCE(OnCpuWrite(device_memory, device_addr, size, true, tracker || ranges, tracker));
-    })
     const bool is_dirty = IsRegionRegistered(device_addr, size);
     if (!is_dirty) {
         return false;
@@ -434,7 +418,6 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
 
     Tegra::Memory::DeviceGuestMemory<u8, GuestMemoryFlags::UnsafeRead> tmp(device_memory, *cpu_src_address, amount, &tmp_buffer);
     device_memory.PrepareEngineWrite(*cpu_dest_address, amount);
-    NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::EngineWrite, *cpu_dest_address, amount));
     device_memory.WriteBlockUnsafe(*cpu_dest_address, tmp.data(), amount);
     return true;
 }
@@ -451,7 +434,6 @@ bool BufferCache<P>::DMAClear(GPUVAddr dst_address, u64 amount, u32 value) {
     }
 
     const size_t size = amount * sizeof(u32);
-    NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::EngineWrite, *cpu_dst_address, size));
     if (coherence_manager) [[unlikely]] {
         coherence_manager->OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::EngineWrite,
                                          *cpu_dst_address, size);
@@ -524,7 +506,6 @@ std::pair<typename P::Buffer*, u32> BufferCache<P>::ObtainCPUBuffer(
         MarkWrittenBuffer(buffer_id, device_addr, size);
         break;
     case ObtainBufferOperation::DiscardWrite: {
-        NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::DiscardedGpuWrite, device_addr, size));
         if (coherence_manager) [[unlikely]] {
             coherence_manager->OnDeviceRange(
                 device_memory, Coherence::Manager::RangeEvent::DiscardedGpuWrite, device_addr, size);
@@ -2625,7 +2606,6 @@ bool BufferCache<P>::InlineMemory(DAddr dest_address, size_t copy_size,
 template <class P>
 void BufferCache<P>::InlineMemoryImplementation(DAddr dest_address, size_t copy_size,
                                                 std::span<const u8> inlined_buffer) {
-    NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::EngineWrite, dest_address, copy_size));
     if (coherence_manager) [[unlikely]] {
         coherence_manager->OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::InlineWrite,
                                          dest_address, copy_size);
@@ -2749,7 +2729,6 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
         for (const BufferCopy& copy : copies) {
             const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
             const u64 dst_offset = copy.dst_offset - download_staging.offset;
-            NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::GuestDownload, copy_device_addr, copy.size));
             if (coherence_manager) [[unlikely]] {
                 coherence_manager->OnDeviceRange(
                     device_memory, Coherence::Manager::RangeEvent::GuestDownload, copy_device_addr,
@@ -2779,7 +2758,6 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
             for (size_t i = 0; i < submitted; ++i) {
                 Slice& slice = slices[i];
                 for (const HostCopy& copy : slice.host_copies) {
-                    NX_COHERENCE(OnRange(device_memory, Coherence::Observer::Event::GuestDownload, copy.address, copy.size));
                     if (coherence_manager) [[unlikely]] {
                         coherence_manager->OnDeviceRange(
                             device_memory, Coherence::Manager::RangeEvent::GuestDownload,

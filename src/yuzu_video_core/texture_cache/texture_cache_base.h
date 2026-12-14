@@ -40,7 +40,6 @@
 #include "yuzu_video_core/texture_cache/image_view_base.h"
 #include "yuzu_video_core/texture_cache/render_targets.h"
 #include "yuzu_video_core/coherence/manager.h"
-#include "yuzu_video_core/coherence/observer.h"
 #include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/texture_cache/readback_page_tracker.h"
 #include "yuzu_video_core/texture_cache/types.h"

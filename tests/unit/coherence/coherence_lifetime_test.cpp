@@ -273,6 +273,36 @@ void TestCoherenceInvariantsI1ToI7() {
     assert(v_final.state == RepresentationState::Valid);
     assert(!cm.HasGpuDataExact(r_overlap));
 
+    // Exact 4 KiB lock-free bitmap precision + zero-alloc FlatPageMap churn:
+    // Writing page 0x10 must NOT mark neighboring page 0x11 in the same 64 KiB block!
+    cm.OnAgentWrite(PhysRange{0x10000, 64}, Agent::Gpu, t10);
+    assert(cm.MayBeGpuWritten(PhysRange{0x10000, 64}));
+    assert(!cm.MayBeGpuWritten(PhysRange{0x11000, 64}));
+    cm.OnAgentWrite(PhysRange{0x10000, 64}, Agent::GuestCpu);
+    // Clearing the page clears the exact 4 KiB bitmap bit immediately.
+    assert(!cm.MayBeGpuWritten(PhysRange{0x10000, 64}));
+
+    // FlatPageMap backward-shift erase & slot reuse stress.
+    FlatPageMap<int> flat;
+    for (std::uint64_t round = 0; round < 4; ++round) {
+        for (std::uint64_t k = 0; k < 200; ++k) {
+            auto [ptr, ins] = flat.FindOrInsert(round * 1000 + k);
+            assert(ins);
+            *ptr = static_cast<int>(k);
+        }
+        assert(flat.Size() == 200);
+        for (std::uint64_t k = 0; k < 200; k += 2) {
+            assert(flat.Erase(round * 1000 + k));
+        }
+        assert(flat.Size() == 100);
+        for (std::uint64_t k = 1; k < 200; k += 2) {
+            const int* v = flat.Find(round * 1000 + k);
+            assert(v != nullptr && *v == static_cast<int>(k));
+            assert(flat.Erase(round * 1000 + k));
+        }
+        assert(flat.Size() == 0);
+    }
+
     // Switch 2 >4 GiB physical address support.
     const PhysRange hi_phys{0x1'8000'0000ull, 64};
     assert(!cm.MayBeGpuWritten(hi_phys));
