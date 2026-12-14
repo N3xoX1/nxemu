@@ -119,6 +119,8 @@ public:
      */
     void UpdateCurrentFramebufferLayout(u32 width, u32 height);
 
+    std::pair<f32, f32> MapToTouchScreen(u32 framebuffer_x, u32 framebuffer_y) const;
+
 protected:
     explicit EmuWindow();
     virtual ~EmuWindow();
@@ -156,11 +158,6 @@ protected:
         client_area_width = size.first;
         client_area_height = size.second;
     }
-
-    /**
-     * Converts a screen position into the equivalent touchscreen position.
-     */
-    std::pair<f32, f32> MapToTouchScreen(u32 framebuffer_x, u32 framebuffer_y) const;
 
     /**
      * Clip the provided coordinates to be inside the touchscreen area.

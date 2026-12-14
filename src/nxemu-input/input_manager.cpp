@@ -159,7 +159,7 @@ void InputManager::RegisterEngines()
     m_updateEngine = RegisterEngine<InputUpdateEngine>("updater", {});
     m_keyboard = RegisterEngine<KeyboardDriver>("keyboard", {.listDevices = LIST_KEYBOARD_AND_MOUSE, .mappable = true});
     RegisterEngine<MouseDriver>("mouse", {.listDevices = LIST_KEYBOARD_AND_MOUSE, .mappable = true, .controller = true});
-    RegisterEngine<TouchScreenDriver>("touch", {});
+    m_touchScreen = RegisterEngine<TouchScreenDriver>("touch", {});
 #ifdef HAVE_LIBUSB
     RegisterEngine<GCAdapter>("gcpad", {.listDevices = true, .mappable = true, .controller = true});
 #endif
@@ -194,6 +194,7 @@ void InputManager::UnregisterEngines()
 
     m_updateEngine = nullptr;
     m_keyboard = nullptr;
+    m_touchScreen = nullptr;
     m_virtualGamepad = nullptr;
 #ifdef HAVE_SDL
     m_sdl = nullptr;
@@ -334,6 +335,38 @@ void InputManager::SetVirtualAnalogState(uint32_t player, uint32_t stick, float 
     if (m_virtualGamepad != nullptr)
     {
         m_virtualGamepad->SetStickPosition(player, static_cast<int>(stick), x, y);
+    }
+}
+
+void InputManager::SetVirtualMotionState(uint32_t player, uint64_t deltaMicroseconds, float gyroX, float gyroY, float gyroZ, float accelX, float accelY, float accelZ)
+{
+    if (m_virtualGamepad != nullptr)
+    {
+        m_virtualGamepad->SetMotionState(player, deltaMicroseconds, gyroX, gyroY, gyroZ, accelX, accelY, accelZ);
+    }
+}
+
+void InputManager::TouchPressed(uint32_t finger, float x, float y)
+{
+    if (m_touchScreen != nullptr)
+    {
+        m_touchScreen->TouchPressed(x, y, finger);
+    }
+}
+
+void InputManager::TouchMoved(uint32_t finger, float x, float y)
+{
+    if (m_touchScreen != nullptr)
+    {
+        m_touchScreen->TouchMoved(x, y, finger);
+    }
+}
+
+void InputManager::TouchReleased(uint32_t finger)
+{
+    if (m_touchScreen != nullptr)
+    {
+        m_touchScreen->TouchReleased(finger);
     }
 }
 

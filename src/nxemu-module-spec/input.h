@@ -754,6 +754,12 @@ nxinterface IInputHost
     // The on screen gamepad
     virtual void SetVirtualButtonState(uint32_t player, uint32_t button, bool pressed) = 0;
     virtual void SetVirtualAnalogState(uint32_t player, uint32_t stick, float x, float y) = 0;
+    // The device's own sensors: gyro in rotations per second, accelerometer in G
+    virtual void SetVirtualMotionState(uint32_t player, uint64_t deltaMicroseconds, float gyroX, float gyroY, float gyroZ, float accelX, float accelY, float accelZ) = 0;
+    // Positions from 0 to 1 across the emulated touch screen
+    virtual void TouchPressed(uint32_t finger, float x, float y) = 0;
+    virtual void TouchMoved(uint32_t finger, float x, float y) = 0;
+    virtual void TouchReleased(uint32_t finger) = 0;
 };
 
 // Gamepads the Android frontend reports

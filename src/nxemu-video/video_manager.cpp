@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <future>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 extern IModuleSettings * g_settings;
@@ -551,6 +552,18 @@ void VideoManager::UpdateFramebufferLayout(uint32_t width, uint32_t height)
     RenderWindow & emuWindow = impl->EnsureEmuWindow();
     emuWindow.RefreshRenderSurface();
     emuWindow.UpdateCurrentFramebufferLayout(width, height);
+}
+
+bool VideoManager::MapToTouchScreen(float windowX, float windowY, float & touchX, float & touchY) const
+{
+    if (impl->m_emuWindow == nullptr || impl->m_emuWindow->GetFramebufferLayout().screen.IsEmpty())
+    {
+        return false;
+    }
+    const u32 framebufferX = static_cast<u32>(std::max(windowX, 0.0f));
+    const u32 framebufferY = static_cast<u32>(std::max(windowY, 0.0f));
+    std::tie(touchX, touchY) = impl->m_emuWindow->MapToTouchScreen(framebufferX, framebufferY);
+    return true;
 }
 
 uint32_t VideoManager::GetLinearAppletCaptureBuffer(uint8_t * out, uint32_t out_size, uint32_t * out_width, uint32_t * out_height)
