@@ -2285,6 +2285,44 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                 std::memcpy(out5, st->v[5], 16);
                 CHECK(out5[0] == 0xFFE00002u && out5[2] == 0 && out5[3] == 0);
             }
+            // Test 9: fast_nan (CpuAccuracy::Unsafe + cpuopt_unsafe_inaccurate_nan) produces distinct cache key
+            // and smaller/faster FP/FMA code with exact results on finite inputs.
+            {
+                AotCompilerOptions fast_opts = safe_opts;
+                fast_opts.fast_nan = true;
+                CHECK((fast_opts.ToIrOptionFlags() & IrOptFastNan) != 0);
+                CHECK((safe_opts.ToIrOptionFlags() & IrOptFastNan) == 0);
+                BackgroundTierOptions fast_tier_opts = safe_tier_opts;
+                fast_tier_opts.cache_dir = dir / "fast_nan_cache";
+                fast_tier_opts.cache_config = MakeDefaultHostConfig(
+                    CodegenId::OwnSsaV1, 31, fast_opts.ToAbiId(), fast_opts.ToIrOptionFlags());
+                AotCompiler fast_comp(fast_opts);
+                auto fast_tier = std::make_unique<AotBackgroundTier>(
+                    fast_tier_opts, fast_comp.MakeCompileCallback(read_va, {}, 0, read_blk));
+                CHECK(AotCompiler::InstallTrampoline(*fast_tier));
+                fast_tier->RegisterModule(kModBase, kModSize, safe_key);
+                for (int k = 0; k < 3; ++k) (void)fast_tier->LookupOrProfile(fma_fz_pc);
+                fast_tier->WaitIdle();
+                CHECK(fast_tier->Lookup(fma_fz_pc) != nullptr);
+                auto st = std::make_unique<AotGuestState>();
+                const float v1[4] = {1.5f, 2.0f, -3.0f, 4.0f};
+                const float v2[4] = {2.0f, 3.0f, 4.0f, -0.5f};
+                const float v3[4] = {0.5f, 1.0f, 2.0f, 10.0f};
+                std::memcpy(st->v[1], v1, 16);
+                std::memcpy(st->v[2], v2, 16);
+                std::memcpy(st->v[3], v3, 16);
+                std::memcpy(st->v[4], v3, 16);
+                st->x[30] = 0xDEAD3008ull;
+                st->sp = 0x80000;
+                CHECK(AotCompiler::Execute(*fast_tier, *st, mem, fast_tier->Lookup(fma_fz_pc)) == 0xDEAD3008ull);
+                CHECK(st->exit == AotExitNone);
+                float out0[4]{}, out4[4]{};
+                std::memcpy(out0, st->v[0], 16);
+                std::memcpy(out4, st->v[4], 16);
+                CHECK(out0[0] == 3.5f);
+                CHECK(out4[0] == 3.5f && out4[1] == 7.0f && out4[2] == -10.0f && out4[3] == 8.0f);
+                fast_tier->Shutdown();
+            }
             safe_tier.Shutdown();
         }
 

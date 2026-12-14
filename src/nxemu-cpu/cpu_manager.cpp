@@ -103,6 +103,9 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                 comp_opts.resume_entries = true;
                 comp_opts.run_until_exit = true;
                 comp_opts.fastmem_traps = true;
+                comp_opts.fast_nan = !cpuSettings.cpu_debug_mode &&
+                                     cpuSettings.cpu_accuracy == CpuAccuracy::Unsafe &&
+                                     cpuSettings.cpuopt_unsafe_inaccurate_nan;
                 uint32_t wt_l2 = 0, wt_l1 = 0;
                 comp_opts.hw_write_track = process.GetPageTable().WriteTrackMap(wt_l2, wt_l1) == nullptr;
                 NxCpu::Aot::BackgroundTierOptions tier_opts;
