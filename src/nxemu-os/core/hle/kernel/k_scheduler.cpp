@@ -807,6 +807,13 @@ void KScheduler::YieldWithoutCoreMigration(KernelCore & kernel)
     KThread & cur_thread = GetCurrentThread(kernel);
     KProcess & cur_process = GetCurrentProcess(kernel);
 
+    // Fast path: if no scheduling change has occurred in this process since this
+    // thread's last no-op yield, skip acquiring the global scheduler lock.
+    if (cur_thread.GetYieldScheduleCount() == cur_process.GetScheduledCount())
+    {
+        return;
+    }
+
     // Get a reference to the priority queue.
     auto & priority_queue = GetPriorityQueue(kernel);
 
@@ -825,17 +832,17 @@ void KScheduler::YieldWithoutCoreMigration(KernelCore & kernel)
         {
             // Put the current thread at the back of the queue.
             KThread * next_thread = priority_queue.MoveToScheduledBack(std::addressof(cur_thread));
-            IncrementScheduledCount(std::addressof(cur_thread));
 
             // If the next thread is different, we have an update to perform.
             if (next_thread != std::addressof(cur_thread))
             {
+                IncrementScheduledCount(std::addressof(cur_thread));
                 SetSchedulerUpdateNeeded(kernel);
             }
             else
             {
-                // Otherwise, set the thread's yield count so that we won't waste work until the
-                // process is scheduled again.
+                // Otherwise, nothing changed in the queue: record the current schedule count
+                // without bumping it so other yielding cores are not invalidated.
                 cur_thread.SetYieldScheduleCount(cur_process.GetScheduledCount());
             }
         }
@@ -851,6 +858,13 @@ void KScheduler::YieldWithCoreMigration(KernelCore & kernel)
     // Get the current thread and process.
     KThread & cur_thread = GetCurrentThread(kernel);
     KProcess & cur_process = GetCurrentProcess(kernel);
+
+    // Fast path: if no scheduling change has occurred in this process since this
+    // thread's last no-op yield, skip acquiring the global scheduler lock.
+    if (cur_thread.GetYieldScheduleCount() == cur_process.GetScheduledCount())
+    {
+        return;
+    }
 
     // Get a reference to the priority queue.
     auto & priority_queue = GetPriorityQueue(kernel);
@@ -873,7 +887,6 @@ void KScheduler::YieldWithCoreMigration(KernelCore & kernel)
 
             // Put the current thread at the back of the queue.
             KThread * next_thread = priority_queue.MoveToScheduledBack(std::addressof(cur_thread));
-            IncrementScheduledCount(std::addressof(cur_thread));
 
             // While we have a suggested thread, try to migrate it!
             bool recheck = false;
@@ -930,12 +943,13 @@ void KScheduler::YieldWithCoreMigration(KernelCore & kernel)
             // perform.
             if (suggested != nullptr || next_thread != std::addressof(cur_thread))
             {
+                IncrementScheduledCount(std::addressof(cur_thread));
                 SetSchedulerUpdateNeeded(kernel);
             }
             else if (!recheck)
             {
-                // Otherwise if we don't need to re-check, set the thread's yield count so that we
-                // won't waste work until the process is scheduled again.
+                // Otherwise if we don't need to re-check, record the current schedule count
+                // without bumping it so other yielding cores are not invalidated.
                 cur_thread.SetYieldScheduleCount(cur_process.GetScheduledCount());
             }
         }
@@ -951,6 +965,13 @@ void KScheduler::YieldToAnyThread(KernelCore & kernel)
     // Get the current thread and process.
     KThread & cur_thread = GetCurrentThread(kernel);
     KProcess & cur_process = GetCurrentProcess(kernel);
+
+    // Fast path: if no scheduling change has occurred in this process since this
+    // thread's last no-op yield, skip acquiring the global scheduler lock.
+    if (cur_thread.GetYieldScheduleCount() == cur_process.GetScheduledCount())
+    {
+        return;
+    }
 
     // Get a reference to the priority queue.
     auto & priority_queue = GetPriorityQueue(kernel);
@@ -974,7 +995,6 @@ void KScheduler::YieldToAnyThread(KernelCore & kernel)
             // Migrate the current thread to core -1.
             cur_thread.SetActiveCore(-1);
             priority_queue.ChangeCore(core_id, std::addressof(cur_thread));
-            IncrementScheduledCount(std::addressof(cur_thread));
 
             // If there's nothing scheduled, we can try to perform a migration.
             if (priority_queue.GetScheduledFront(core_id) == nullptr)
@@ -997,7 +1017,10 @@ void KScheduler::YieldToAnyThread(KernelCore & kernel)
                         {
                             suggested->SetActiveCore(core_id);
                             priority_queue.ChangeCore(suggested_core, suggested);
-                            IncrementScheduledCount(suggested);
+                            if (suggested != std::addressof(cur_thread))
+                            {
+                                IncrementScheduledCount(suggested);
+                            }
                         }
 
                         // Regardless of whether we migrated, we had a candidate, so we're done.
@@ -1012,18 +1035,20 @@ void KScheduler::YieldToAnyThread(KernelCore & kernel)
                 // update.
                 if (suggested != std::addressof(cur_thread))
                 {
+                    IncrementScheduledCount(std::addressof(cur_thread));
                     SetSchedulerUpdateNeeded(kernel);
                 }
                 else
                 {
-                    // Otherwise, set the thread's yield count so that we won't waste work until the
-                    // process is scheduled again.
+                    // Otherwise, nothing changed in the queue: record the current schedule count
+                    // without bumping it so other yielding cores are not invalidated.
                     cur_thread.SetYieldScheduleCount(cur_process.GetScheduledCount());
                 }
             }
             else
             {
                 // Otherwise, we have an update to perform.
+                IncrementScheduledCount(std::addressof(cur_thread));
                 SetSchedulerUpdateNeeded(kernel);
             }
         }

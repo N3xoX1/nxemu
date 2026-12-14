@@ -59,6 +59,11 @@ static void MWAITX() {
 }
 #endif
 
+bool HasLowPowerMicroSleep() {
+    static const bool has_low_power_wait = GetCPUCaps().waitpkg || GetCPUCaps().monitorx;
+    return has_low_power_wait;
+}
+
 void MicroSleep() {
     static const bool has_waitpkg = GetCPUCaps().waitpkg;
     static const bool has_monitorx = GetCPUCaps().monitorx;
