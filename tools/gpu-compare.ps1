@@ -35,18 +35,29 @@ $failed = @()
 foreach ($capture in $captures) {
     $name = $capture.BaseName
     $result = [ordered]@{ capture = $name }
+    $replayFailed = $false
     foreach ($side in 'A', 'B') {
         $dir = Join-Path $Out "$name\$side"
-        Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $dir) { throw "replay output already exists: $dir" }
         $dll = if ($side -eq 'A') { $dllA } else { $dllB }
         $line = & $Replayer $capture.FullName --out $dir --video $dll --hidden 2>&1 | Out-String
         $result[$side] = $line.Trim()
-        if ($LASTEXITCODE -ne 0) { $result[$side] += " (exit $LASTEXITCODE)" }
+        if ($LASTEXITCODE -ne 0) {
+            $result[$side] += " (exit $LASTEXITCODE)"
+            $replayFailed = $true
+        }
+    }
+    "== $name"
+    "  A: $($result['A'])"
+    "  B: $($result['B'])"
+    if ($replayFailed) {
+        $failed += $name
+        continue
     }
     $compare = & $Replayer --compare (Join-Path $Out "$name\A") (Join-Path $Out "$name\B") `
         --report (Join-Path $Out "$name\diff") --pixel-tolerance $PixelTolerance --max-pixels $MaxPixels 2>&1 | Out-String
     $code = $LASTEXITCODE
-    if ($code -ne 0) {
+    if ($code -eq 3) {
         $noiseFile = [System.IO.Path]::ChangeExtension($capture.FullName, '.noise')
         $noise = @()
         if (Test-Path $noiseFile) {
@@ -55,16 +66,13 @@ foreach ($capture in $captures) {
         }
         $over = @([regex]::Matches($compare, 'frame (\d+): \d+ pixels over') |
             ForEach-Object { [int]$_.Groups[1].Value })
-        $missing = $compare -match '[1-9]\d* missing'
+        $missing = $compare -match '[1-9]\d* missing|no comparable images'
         if ($noise.Count -gt 0 -and $over.Count -gt 0 -and -not $missing -and
             @($over | Where-Object { $noise -notcontains $_ }).Count -eq 0) {
             $compare += "known noise only (frames $($over -join ', ') listed in $([System.IO.Path]::GetFileName($noiseFile)))"
             $code = 0
         }
     }
-    "== $name"
-    "  A: $($result['A'])"
-    "  B: $($result['B'])"
     ($compare.Trim() -split "`r?`n") | ForEach-Object { "  $_" }
     if ($code -ne 0) {
         $failed += $name

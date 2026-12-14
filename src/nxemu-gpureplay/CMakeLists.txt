@@ -17,6 +17,7 @@ target_link_libraries(nxgpureplay PRIVATE
     yuzu_common
     nxemu_core
     fmt::fmt
+    zstd::zstd
     ${CMAKE_DL_LIBS}
 )
 nxemu_set_app_output(nxgpureplay)

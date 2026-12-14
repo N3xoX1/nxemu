@@ -140,4 +140,3 @@ struct StubSystemModulesBase : public ISystemModules
     ICpu & Cpu() override { std::abort(); }
     IInput & Input() override { std::abort(); }
 };
-
