@@ -149,50 +149,33 @@ if(NOT MSVC)
 endif()
 
 # Compile the production integer folding pass and IR with sanitizers as well as the test.
-add_executable(test_shader_constant_folding shader_constant_folding/folding.cpp)
+add_library(shader_test_ir STATIC)
 foreach(source attribute basic_block condition flow_test ir_emitter microinstruction opcodes patch program type value)
-    target_sources(test_shader_constant_folding PRIVATE
-        "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/frontend/ir/${source}.cpp")
-endforeach()
-foreach(source constant_propagation_pass dead_code_elimination_pass identity_removal_pass verification_pass)
-    target_sources(test_shader_constant_folding PRIVATE
-        "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/ir_opt/${source}.cpp")
-endforeach()
-target_include_directories(test_shader_constant_folding PRIVATE "${CMAKE_SOURCE_DIR}/src"
-    "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_shader_constant_folding PRIVATE FMT_HEADER_ONLY)
-target_link_libraries(test_shader_constant_folding PRIVATE nxemu_test_support)
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    target_compile_options(test_shader_constant_folding PRIVATE -fbracket-depth=1024)
-endif()
-if(NOT MSVC)
-    target_compile_options(test_shader_constant_folding PRIVATE -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(test_shader_constant_folding PRIVATE -fsanitize=address,undefined)
-endif()
-nxemu_unit_test(test_shader_constant_folding LINUX)
-
-# H1.1: Differential SSA IR fuzzer for shader optimization passes (under ASan/UBSan on Linux).
-add_executable(test_shader_fuzz shader_fuzz/shader_fuzz.cpp)
-foreach(source attribute basic_block condition flow_test ir_emitter microinstruction opcodes patch program type value)
-    target_sources(test_shader_fuzz PRIVATE
+    target_sources(shader_test_ir PRIVATE
         "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/frontend/ir/${source}.cpp")
 endforeach()
 foreach(source constant_propagation_pass dead_code_elimination_pass identity_removal_pass ssa_cse_pass verification_pass)
-    target_sources(test_shader_fuzz PRIVATE
+    target_sources(shader_test_ir PRIVATE
         "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/ir_opt/${source}.cpp")
 endforeach()
-target_include_directories(test_shader_fuzz PRIVATE "${CMAKE_SOURCE_DIR}/src"
+target_include_directories(shader_test_ir PUBLIC "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_shader_fuzz PRIVATE FMT_HEADER_ONLY)
-target_link_libraries(test_shader_fuzz PRIVATE nxemu_test_support)
+target_compile_definitions(shader_test_ir PUBLIC FMT_HEADER_ONLY)
+target_link_libraries(shader_test_ir PUBLIC nxemu_test_support)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    target_compile_options(test_shader_fuzz PRIVATE -fbracket-depth=1024)
+    target_compile_options(shader_test_ir PUBLIC -fbracket-depth=1024)
 endif()
 if(NOT MSVC)
-    target_compile_options(test_shader_fuzz PRIVATE -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(test_shader_fuzz PRIVATE -fsanitize=address,undefined)
+    target_compile_options(shader_test_ir PUBLIC -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(shader_test_ir INTERFACE -fsanitize=address,undefined)
 endif()
-nxemu_unit_test(test_shader_fuzz LINUX)
+
+add_executable(test_shader_constant_folding shader_constant_folding/folding.cpp)
+add_executable(test_shader_fuzz shader_fuzz/shader_fuzz.cpp)
+foreach(target test_shader_constant_folding test_shader_fuzz)
+    target_link_libraries(${target} PRIVATE shader_test_ir)
+    nxemu_unit_test(${target} LINUX)
+endforeach()
 
 # Host thread state and Host1x syncpoint cancellation, under ASan and UBSan.
 add_executable(test_session_lifecycle
