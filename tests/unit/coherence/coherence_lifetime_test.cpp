@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "yuzu_common/range_sets.inc"
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 
@@ -390,6 +391,71 @@ void TestConcurrentCoherenceStress() {
     reader.join();
 }
 
+void TestWaveR2BufferRangeRetirement() {
+    Coherence::Manager cm;
+    int page_add_count = 0;
+    int page_sub_count = 0;
+    cm.SetBufferGpuModifiedOnPages([&](std::uint64_t, std::uint64_t size, std::int32_t delta) {
+        if (delta > 0) {
+            page_add_count += static_cast<int>(size / 4096);
+        } else if (delta < 0) {
+            page_sub_count += static_cast<int>(size / 4096);
+        }
+    });
+
+    // Two disjoint sub-ranges on the same 4 KiB page: page stays marked until both are subtracted.
+    cm.AddBufferGpuModifiedRange(0x40000, 128);
+    cm.AddBufferGpuModifiedRange(0x40200, 128);
+    assert(page_add_count == 1);
+    assert(page_sub_count == 0);
+    assert(cm.HasBufferGpuModifiedRanges());
+    assert(cm.AnyGpuModifiedDevicePages(0x40000, 4096));
+    assert(cm.IsBufferRegionGpuModified(0x40000, 64));
+    assert(!cm.IsBufferRegionGpuModified(0x40100, 64));
+
+    cm.SubtractBufferGpuModifiedRange(0x40000, 128);
+    assert(page_sub_count == 0);
+    assert(cm.AnyGpuModifiedDevicePages(0x40000, 4096));
+    assert(!cm.IsBufferRegionGpuModified(0x40000, 128));
+    assert(cm.IsBufferRegionGpuModified(0x40200, 128));
+
+    // Pending flush accumulation, coalescing, and download retirement preserving newer GPU writes.
+    cm.AddBufferUncommittedGpuWrite(0x40200, 128);
+    assert(cm.HasUncommittedBufferFlushes());
+    cm.AccumulateBufferFlushes();
+    assert(cm.HasCommittedBufferFlushes());
+    // Newer overlapping write on [0x40240, 0x40280) must survive retirement of older download.
+    cm.AddBufferUncommittedGpuWrite(0x40240, 64);
+    cm.CoalesceCommittedBufferFlushes();
+    cm.ClearCommittedBufferFlushes();
+
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> retired;
+    cm.RetireBufferDownloadedRange(0x40200, 128, [&](std::uint64_t a, std::uint64_t b) {
+        retired.emplace_back(a, b);
+    });
+    assert(retired.size() == 1);
+    assert(retired[0].first == 0x40200 && retired[0].second == 0x40240);
+
+    // Deferred subtract keeps lock-free device-page bitmap set until explicit Sync (DownloadBufferMemory).
+    cm.CancelBufferPendingGpuRanges(0x40200, 128);
+    assert(!cm.HasUncommittedBufferFlushes());
+    cm.SubtractBufferGpuModifiedRangeDeferred(0x40200, 128);
+    assert(page_sub_count == 1);
+    assert(!cm.HasBufferGpuModifiedRanges());
+    assert(cm.AnyGpuModifiedDevicePages(0x40000, 4096));
+    cm.SyncBufferGpuModifiedDevicePages(0x40200, 128);
+    assert(!cm.AnyGpuModifiedDevicePages(0x40000, 4096));
+
+    // Protected download coverage query over GPU-modified buffer ranges.
+    cm.AddBufferGpuModifiedRange(0x50000, 256);
+    assert(!cm.IsBufferGpuModifiedRegionProtected(0x50000, 256));
+    const std::array<std::pair<std::uint64_t, std::uint64_t>, 1> prot{{{0x50000, 256}}};
+    cm.ProtectDownloads(Coherence::Manager::ProtectedDomain::Buffer, prot);
+    assert(cm.IsBufferGpuModifiedRegionProtected(0x50000, 256));
+    cm.ReleaseProtectedDownloads(Coherence::Manager::ProtectedDomain::Buffer, prot);
+    assert(!cm.IsBufferGpuModifiedRegionProtected(0x50000, 256));
+}
+
 } // namespace
 
 int main() {
@@ -398,6 +464,7 @@ int main() {
     TestFallbackRingWithoutManager();
     TestCoherenceInvariantsI1ToI7();
     TestConcurrentCoherenceStress();
+    TestWaveR2BufferRangeRetirement();
     std::printf("ALL G1 LIFETIME AND COHERENCE TESTS PASSED\n");
     return 0;
 }

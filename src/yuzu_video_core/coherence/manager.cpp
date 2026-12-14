@@ -96,18 +96,84 @@ Manager::Manager(ResourceLifetimeManager* lifetime)
       m_gpu_modified_device_pages(std::make_unique<AtomicPageBits<>>()),
       m_active_page_bits(std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords)),
       m_alias_page_bits(std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords)) {
-    m_gpu_write_history = std::make_unique<GpuWriteHistory<>>();
-    m_compute_writes = std::make_unique<ComputeWriteHistory>();
-    m_gpu_modified_device_pages = std::make_unique<AtomicPageBits<>>();
-    for (ProtectedLane& lane : m_protected) {
-        std::scoped_lock lk{lane.mutex};
-        lane.ranges.Clear();
-        lane.pages = std::make_unique<AtomicPageBits<34, 12>>();
-        lane.epoch.fetch_add(1, std::memory_order_release);
-    }
+    InstallBufferRangePageCallback();
     for (std::size_t i = 0; i < kBitmapWords; ++i) {
         m_active_page_bits[i].store(0, std::memory_order_relaxed);
         m_alias_page_bits[i].store(0, std::memory_order_relaxed);
+    }
+}
+
+void Manager::InstallBufferRangePageCallback() {
+    m_buffer_gpu_modified_ranges.SetOnPages(
+        [this](std::uint64_t addr, std::uint64_t size, std::int32_t delta) {
+            if (delta > 0) {
+                m_gpu_modified_device_pages->Set(addr, size);
+            } else if (delta < 0 && !m_defer_device_page_clear) {
+                m_gpu_modified_device_pages->Clear(addr, size);
+            }
+            if (m_buffer_on_pages) {
+                m_buffer_on_pages(addr, size, delta);
+            }
+        });
+}
+
+void Manager::SyncBufferGpuModifiedDevicePages(std::uint64_t addr, std::uint64_t size) {
+    if (size == 0 || addr > std::numeric_limits<std::uint64_t>::max() - size) {
+        return;
+    }
+    const std::uint64_t first_page = Common::AlignDown(addr, kPageSize);
+    const std::uint64_t last_end = Common::AlignUp(addr + size, kPageSize);
+    if (m_buffer_gpu_modified_ranges.Empty()) {
+        m_gpu_modified_device_pages->Clear(first_page, last_end - first_page);
+        return;
+    }
+    std::uint64_t cursor = first_page;
+    m_buffer_gpu_modified_ranges.ForEachInRange(
+        first_page, last_end - first_page, [&](std::uint64_t start, std::uint64_t end) {
+            const std::uint64_t start_page = Common::AlignDown(start, kPageSize);
+            if (start_page > cursor) {
+                m_gpu_modified_device_pages->Clear(cursor, start_page - cursor);
+            }
+            cursor = std::max(cursor, Common::AlignUp(end, kPageSize));
+        });
+    if (cursor < last_end) {
+        m_gpu_modified_device_pages->Clear(cursor, last_end - cursor);
+    }
+}
+
+void Manager::SetBufferGpuModifiedOnPages(BufferModifiedPagesCallback on_pages) {
+    m_buffer_on_pages = std::move(on_pages);
+}
+
+void Manager::CancelBufferPendingGpuRanges(std::uint64_t addr, std::uint64_t size) {
+    if (size == 0) {
+        return;
+    }
+    m_buffer_uncommitted_gpu_ranges.Subtract(addr, size);
+    for (Common::RangeSet<std::uint64_t>& interval_set : m_buffer_committed_gpu_ranges) {
+        interval_set.Subtract(addr, size);
+    }
+}
+
+void Manager::AccumulateBufferFlushes() {
+    if (m_buffer_uncommitted_gpu_ranges.Empty()) {
+        return;
+    }
+    m_buffer_committed_gpu_ranges.emplace_back(std::move(m_buffer_uncommitted_gpu_ranges));
+}
+
+void Manager::CoalesceCommittedBufferFlushes() {
+    auto it = m_buffer_committed_gpu_ranges.begin();
+    while (it != m_buffer_committed_gpu_ranges.end()) {
+        Common::RangeSet<std::uint64_t>& current_intervals = *it;
+        auto next_it = std::next(it);
+        while (next_it != m_buffer_committed_gpu_ranges.end()) {
+            next_it->ForEach([&current_intervals](std::uint64_t start, std::uint64_t end) {
+                current_intervals.Subtract(start, end - start);
+            });
+            ++next_it;
+        }
+        ++it;
     }
 }
 
@@ -984,6 +1050,11 @@ void Manager::Reset() {
     m_gpu_write_history = std::make_unique<GpuWriteHistory<>>();
     m_compute_writes = std::make_unique<ComputeWriteHistory>();
     m_gpu_modified_device_pages = std::make_unique<AtomicPageBits<>>();
+    m_buffer_gpu_modified_ranges.Clear();
+    m_buffer_uncommitted_gpu_ranges.Clear();
+    m_buffer_committed_gpu_ranges.clear();
+    m_buffer_downloaded_scratch.Clear();
+    m_buffer_untracked_gpu_writes.Clear();
     for (ProtectedLane& lane : m_protected) {
         std::scoped_lock lk{lane.mutex};
         lane.ranges.Clear();

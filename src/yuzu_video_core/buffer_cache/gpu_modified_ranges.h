@@ -55,6 +55,11 @@ public:
         pages.Subtract(pages_start, pages_end - pages_start);
     }
 
+    void Clear() {
+        ranges.Clear();
+        pages.Clear();
+    }
+
     [[nodiscard]] bool Empty() const {
         return ranges.Empty();
     }

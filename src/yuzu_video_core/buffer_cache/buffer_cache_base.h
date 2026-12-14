@@ -28,7 +28,6 @@
 #include "yuzu_common/slot_vector.h"
 #include "yuzu_video_core/buffer_cache/buffer_base.h"
 #include "yuzu_video_core/buffer_cache/empty_storage_buffer_warning.h"
-#include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
@@ -221,9 +220,21 @@ public:
         delayed_destruction_ring.Attach(manager);
     }
 
-    void SetCoherenceManager(Coherence::Manager* manager, Coherence::ManagerMode mode) noexcept {
+    void SetCoherenceManager(Coherence::Manager* manager, Coherence::ManagerMode mode) {
+        if (coherence_manager != nullptr && coherence_manager != manager) {
+            coherence_manager->SetBufferGpuModifiedOnPages({});
+        }
         coherence_manager = manager;
         coherence_mode = mode;
+        if (coherence_manager != nullptr) {
+            coherence_manager->SetBufferGpuModifiedOnPages([this](DAddr addr, u64 size, s32 delta) {
+                if (delta < 0 && queue_count_releases) {
+                    device_memory.QueueGpuModifiedRelease(addr, size);
+                    return;
+                }
+                device_memory.UpdatePagesGpuModifiedCount(addr, size, delta);
+            });
+        }
     }
 
     void TickFrame();
@@ -782,6 +793,13 @@ private:
         return coherence_manager != nullptr && coherence_mode != Coherence::ManagerMode::Off;
     }
 
+    void NotifyDiscardedGpuWrite(DAddr addr, u64 size) {
+        if (CoherenceGranulesActive()) [[unlikely]] {
+            coherence_manager->OnDeviceRange(
+                device_memory, Coherence::Manager::RangeEvent::DiscardedGpuWrite, addr, size);
+        }
+    }
+
     void AddGpuModifiedRange(DAddr addr, u64 size) {
         if (size == 0) {
             return;
@@ -791,53 +809,47 @@ private:
                                              Coherence::Manager::RangeEvent::BufferGpuWrite, addr,
                                              size);
         }
-        gpu_modified_ranges.Add(addr, size);
         if (coherence_manager) {
-            coherence_manager->SetGpuModifiedDevicePages(addr, size);
-        }
-    }
-
-    void ClearGpuModifiedPages(DAddr addr, u64 size) {
-        if (!coherence_manager || size == 0 || addr > std::numeric_limits<DAddr>::max() - size) {
-            return;
-        }
-        constexpr u64 PAGE_SIZE = AtomicPageBits<>::PAGE_SIZE;
-        const DAddr first_page = Common::AlignDown(addr, PAGE_SIZE);
-        const DAddr last_end = Common::AlignUp(addr + size, PAGE_SIZE);
-        if (gpu_modified_ranges.Empty()) {
-            coherence_manager->ClearGpuModifiedDevicePages(first_page, last_end - first_page);
-            return;
-        }
-        DAddr cursor = first_page;
-        gpu_modified_ranges.ForEachInRange(
-            first_page, last_end - first_page, [&](DAddr start, DAddr end) {
-                const DAddr start_page = Common::AlignDown(start, PAGE_SIZE);
-                if (start_page > cursor) {
-                    coherence_manager->ClearGpuModifiedDevicePages(cursor, start_page - cursor);
-                }
-                cursor = std::max(cursor, Common::AlignUp(end, PAGE_SIZE));
-            });
-        if (cursor < last_end) {
-            coherence_manager->ClearGpuModifiedDevicePages(cursor, last_end - cursor);
+            coherence_manager->AddBufferGpuModifiedRange(addr, size);
         }
     }
 
     void SubtractGpuModifiedRange(DAddr addr, u64 size) {
-        gpu_modified_ranges.Subtract(addr, size);
-        ClearGpuModifiedPages(addr, size);
+        if (coherence_manager) {
+            coherence_manager->SubtractBufferGpuModifiedRange(addr, size);
+        }
     }
 
-    Common::RangeSet<DAddr> uncommitted_gpu_modified_ranges;
-    GpuModifiedRanges<DAddr, Core::DEVICE_PAGESIZE> gpu_modified_ranges;
+    [[nodiscard]] bool HasGpuModifiedRanges() const noexcept {
+        return coherence_manager && coherence_manager->HasBufferGpuModifiedRanges();
+    }
+
+    template <typename Func>
+    void ForEachGpuModifiedInRange(DAddr addr, u64 size, Func&& func) const {
+        if (coherence_manager) {
+            coherence_manager->ForEachBufferGpuModifiedInRange(addr, size,
+                                                               std::forward<Func>(func));
+        }
+    }
+
+    void AddUncommittedGpuModifiedRange(DAddr addr, u64 size) {
+        if (coherence_manager) {
+            coherence_manager->AddBufferUncommittedGpuWrite(addr, size);
+        }
+    }
+
+    void AddUntrackedGpuWrite(DAddr addr, u64 size) {
+        if (coherence_manager) {
+            coherence_manager->AddBufferUntrackedGpuWrite(addr, size);
+        }
+    }
+
     bool binding_compute{};
     /// Page releases are queued while PopAsyncBuffers runs under the cache mutex
     bool queue_count_releases = false;
 
-    std::deque<Common::RangeSet<DAddr>> committed_gpu_modified_ranges;
-
     // Async Buffers
     Common::OverlapRangeSet<DAddr> async_downloads;
-    Common::RangeSet<DAddr> downloaded_ranges;
     std::deque<std::optional<Async_Buffer>> async_buffers;
     std::deque<boost::container::small_vector<BufferCopy, 4>> pending_downloads;
     /// Separate flags keep data staging allocations at their original sizes.
@@ -859,8 +871,6 @@ private:
     bool pending_downloads_protected = true;
     std::deque<std::pair<u64, u64>> incomplete_downloads;
     u64 incomplete_download_bytes = 0;
-    /// GPU writes since their last download that the bitmap of written pages does not record
-    Common::RangeSet<DAddr> untracked_gpu_writes;
     u32 compute_write_tracking_slots = 0;
     std::array<u32, MAX_WRITE_TRACK_SLOTS * 2> compute_write_tracking{};
     std::optional<Async_Buffer> current_buffer;

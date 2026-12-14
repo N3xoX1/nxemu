@@ -18,6 +18,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <span>
@@ -27,6 +29,7 @@
 
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/range_sets.h"
+#include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
 #include "yuzu_video_core/coherence/contract.h"
 #include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
@@ -336,6 +339,148 @@ public:
         return m_gpu_modified_device_pages->Any(device_addr, size);
     }
 
+    // --- Wave R2: Unified BufferCache GPU-modified & pending-download ranges (replaces
+    //     gpu_modified_ranges, uncommitted_gpu_modified_ranges, committed_gpu_modified_ranges,
+    //     downloaded_ranges, and untracked_gpu_writes in BufferCache) ---
+
+    using BufferModifiedPagesCallback =
+        GpuModifiedRanges<std::uint64_t, kPageSize>::OnPages;
+
+    void SetBufferGpuModifiedOnPages(BufferModifiedPagesCallback on_pages);
+
+    void AddBufferGpuModifiedRange(std::uint64_t addr, std::uint64_t size) {
+        if (size == 0) {
+            return;
+        }
+        m_buffer_gpu_modified_ranges.Add(addr, size);
+    }
+
+    void SubtractBufferGpuModifiedRange(std::uint64_t addr, std::uint64_t size) {
+        if (size == 0) {
+            return;
+        }
+        m_buffer_gpu_modified_ranges.Subtract(addr, size);
+    }
+
+    void SubtractBufferGpuModifiedRangeDeferred(std::uint64_t addr, std::uint64_t size) {
+        if (size == 0) {
+            return;
+        }
+        m_defer_device_page_clear = true;
+        m_buffer_gpu_modified_ranges.Subtract(addr, size);
+        m_defer_device_page_clear = false;
+    }
+
+    void SyncBufferGpuModifiedDevicePages(std::uint64_t addr, std::uint64_t size);
+
+    [[nodiscard]] bool HasBufferGpuModifiedRanges() const noexcept {
+        return !m_buffer_gpu_modified_ranges.Empty();
+    }
+
+    [[nodiscard]] bool IsBufferRegionGpuModified(std::uint64_t addr, std::uint64_t size) const {
+        if (m_buffer_gpu_modified_ranges.Empty() || size == 0) {
+            return false;
+        }
+        bool is_dirty = false;
+        m_buffer_gpu_modified_ranges.ForEachInRange(
+            addr, size, [&](std::uint64_t, std::uint64_t) { is_dirty = true; });
+        return is_dirty;
+    }
+
+    template <typename Func>
+    void ForEachBufferGpuModifiedInRange(std::uint64_t addr, std::uint64_t size,
+                                         Func&& func) const {
+        m_buffer_gpu_modified_ranges.ForEachInRange(addr, size, std::forward<Func>(func));
+    }
+
+    template <typename Func>
+    void ForEachBufferGpuModifiedNotInRange(std::uint64_t addr, std::uint64_t size,
+                                            Func&& func) const {
+        m_buffer_gpu_modified_ranges.ForEachNotInRange(addr, size, std::forward<Func>(func));
+    }
+
+    void AddBufferUncommittedGpuWrite(std::uint64_t addr, std::uint64_t size) {
+        if (size != 0) {
+            m_buffer_uncommitted_gpu_ranges.Add(addr, size);
+        }
+    }
+
+    void AddBufferUntrackedGpuWrite(std::uint64_t addr, std::uint64_t size) {
+        if (size != 0) {
+            m_buffer_untracked_gpu_writes.Add(addr, size);
+        }
+    }
+
+    void SubtractBufferUntrackedGpuWrite(std::uint64_t addr, std::uint64_t size) {
+        if (size != 0) {
+            m_buffer_untracked_gpu_writes.Subtract(addr, size);
+        }
+    }
+
+    template <typename Func>
+    void ForEachBufferUntrackedGpuWriteInRange(std::uint64_t addr, std::uint64_t size,
+                                               Func&& func) const {
+        m_buffer_untracked_gpu_writes.ForEachInRange(addr, size, std::forward<Func>(func));
+    }
+
+    void CancelBufferPendingGpuRanges(std::uint64_t addr, std::uint64_t size);
+
+    [[nodiscard]] bool HasUncommittedBufferFlushes() const noexcept {
+        return !m_buffer_uncommitted_gpu_ranges.Empty() || !m_buffer_committed_gpu_ranges.empty();
+    }
+
+    void AccumulateBufferFlushes();
+
+    [[nodiscard]] bool HasCommittedBufferFlushes() const noexcept {
+        return !m_buffer_committed_gpu_ranges.empty();
+    }
+
+    void CoalesceCommittedBufferFlushes();
+
+    template <typename Func>
+    void ForEachCommittedBufferFlush(Func&& func) const {
+        for (const Common::RangeSet<std::uint64_t>& range_set : m_buffer_committed_gpu_ranges) {
+            range_set.ForEach(func);
+        }
+    }
+
+    void ClearCommittedBufferFlushes() {
+        m_buffer_committed_gpu_ranges.clear();
+    }
+
+    /// Retires a downloaded buffer range against any newer uncommitted/committed GPU writes,
+    /// calling `on_clean_range(clean_start, clean_end)` for each byte range truly synced to guest.
+    template <typename Func>
+    void RetireBufferDownloadedRange(std::uint64_t start, std::uint64_t size,
+                                     Func&& on_clean_range) {
+        if (size == 0) {
+            return;
+        }
+        if (!HasUncommittedBufferFlushes()) {
+            on_clean_range(start, start + size);
+            return;
+        }
+        m_buffer_downloaded_scratch.Clear();
+        m_buffer_downloaded_scratch.Add(start, size);
+        const auto keep = [&](std::uint64_t keep_start, std::uint64_t keep_end) {
+            m_buffer_downloaded_scratch.Subtract(keep_start, keep_end - keep_start);
+        };
+        m_buffer_uncommitted_gpu_ranges.ForEachInRange(start, size, keep);
+        for (const Common::RangeSet<std::uint64_t>& committed : m_buffer_committed_gpu_ranges) {
+            committed.ForEachInRange(start, size, keep);
+        }
+        m_buffer_downloaded_scratch.ForEach(std::forward<Func>(on_clean_range));
+    }
+
+    [[nodiscard]] bool IsBufferGpuModifiedRegionProtected(std::uint64_t addr,
+                                                          std::uint64_t size) const {
+        return AreAllRangesProtected(
+            ProtectedDomain::Buffer, addr, size,
+            [this](std::uint64_t a, std::uint64_t s, auto&& cb) {
+                m_buffer_gpu_modified_ranges.ForEachInRange(a, s, cb);
+            });
+    }
+
     // --- Wave R3: Unified protected-download tracker (replaces duplicated protected_downloads,
     //     protected_download_pages, protected_downloads_mutex and protected_download_epoch in both
     //     BufferCache and TextureCache) ---
@@ -579,6 +724,8 @@ private:
     [[nodiscard]] bool HasUnknownWriteOverlapping(PhysRange range) const;
     [[nodiscard]] TimelinePoint PendingUnknownWrites(PhysRange range) const;
 
+    void InstallBufferRangePageCallback();
+
     ResourceLifetimeManager* m_lifetime = nullptr;
     std::array<Shard, kShardCount> m_shards;
 
@@ -586,6 +733,15 @@ private:
     std::unique_ptr<GpuWriteHistory<>> m_gpu_write_history;
     std::unique_ptr<ComputeWriteHistory> m_compute_writes;
     std::unique_ptr<AtomicPageBits<>> m_gpu_modified_device_pages;
+
+    // Wave R2: Unified buffer GPU-modified and pending-download ranges.
+    GpuModifiedRanges<std::uint64_t, kPageSize> m_buffer_gpu_modified_ranges;
+    BufferModifiedPagesCallback m_buffer_on_pages;
+    bool m_defer_device_page_clear = false;
+    Common::RangeSet<std::uint64_t> m_buffer_uncommitted_gpu_ranges;
+    std::deque<Common::RangeSet<std::uint64_t>> m_buffer_committed_gpu_ranges;
+    Common::RangeSet<std::uint64_t> m_buffer_downloaded_scratch;
+    Common::RangeSet<std::uint64_t> m_buffer_untracked_gpu_writes;
 
     // Wave R3: Unified protected-download lanes (Buffer & Image).
     struct ProtectedLane {
