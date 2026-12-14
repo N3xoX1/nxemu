@@ -519,8 +519,6 @@ RasterizerMetal::RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryMana
 
 RasterizerMetal::~RasterizerMetal() {
     m_device_memory.SetCoherenceManager(nullptr);
-    m_buffer_cache.SetCoherenceManager(nullptr, VideoCommon::Coherence::ManagerMode::Off);
-    m_texture_cache.SetCoherenceManager(nullptr, VideoCommon::Coherence::ManagerMode::Off);
     m_lifetime_manager.DrainAll();
 }
 

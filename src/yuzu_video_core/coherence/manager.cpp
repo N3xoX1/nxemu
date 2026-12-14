@@ -16,48 +16,10 @@
 namespace VideoCommon::Coherence {
 namespace {
 
-constexpr std::uint32_t kGranuleSize = 1u << Manager::kGranuleBits;
-
-/// Granules touched by [begin, end): conservative outer cover (what a write may have changed).
-std::pair<std::uint32_t, std::uint32_t> OuterGranules(std::uint32_t begin, std::uint32_t end) {
-    return {begin >> Manager::kGranuleBits, ((end - 1) >> Manager::kGranuleBits) + 1};
-}
-
-/// Granules completely covered by [begin, end): inner cover (what a write surely replaced, I7).
-std::pair<std::uint32_t, std::uint32_t> InnerGranules(std::uint32_t begin, std::uint32_t end) {
-    return {(begin + kGranuleSize - 1) >> Manager::kGranuleBits, end >> Manager::kGranuleBits};
-}
-
-template <typename Func>
-void ForGranuleWords(std::pair<std::uint32_t, std::uint32_t> range, Func&& func) {
-    for (std::uint32_t g = range.first; g < range.second;) {
-        const std::uint32_t word = g / 64;
-        const std::uint32_t bit = g % 64;
-        const std::uint32_t count = std::min<std::uint32_t>(64 - bit, range.second - g);
-        const std::uint64_t bits =
-            count == 64 ? ~std::uint64_t{0} : ((std::uint64_t{1} << count) - 1) << bit;
-        func(word, bits);
-        g += count;
-    }
-}
-
-template <typename Mask>
-bool IsMaskEmpty(const Mask& mask) noexcept {
-    for (const std::uint64_t w : mask) {
-        if (w != 0) {
-            return false;
-        }
-    }
-    return true;
-}
-
-template <typename Mask>
-bool MaskHasOverlap(const Mask& mask, std::uint32_t begin, std::uint32_t end) noexcept {
-    bool found = false;
-    ForGranuleWords(OuterGranules(begin, end), [&](std::uint32_t word, std::uint64_t bits) {
-        found |= (mask[word] & bits) != 0;
-    });
-    return found;
+// A nonempty half-open range within one 64-bit word.
+constexpr std::uint64_t BitRange(std::uint32_t begin, std::uint32_t end) {
+    constexpr auto all = ~std::uint64_t{0};
+    return (all << begin) & (all >> (64 - end));
 }
 
 bool RangesOverlap(PhysRange a, PhysRange b) noexcept {
@@ -101,10 +63,6 @@ Manager::Manager(ResourceLifetimeManager* lifetime)
       m_active_page_bits(std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords)),
       m_alias_page_bits(std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords)) {
     InstallBufferRangePageCallback();
-    for (std::size_t i = 0; i < kBitmapWords; ++i) {
-        m_active_page_bits[i].store(0, std::memory_order_relaxed);
-        m_alias_page_bits[i].store(0, std::memory_order_relaxed);
-    }
 }
 
 void Manager::InstallBufferRangePageCallback() {
@@ -328,7 +286,7 @@ bool Manager::HasGpuDataExact(PhysRange range) const {
         const Shard& shard = m_shards[ShardIndex(page)];
         std::scoped_lock lock{shard.mutex};
         if (const PageState* ps = shard.pages.Find(page);
-            ps != nullptr && MaskHasOverlap(ps->gpu_granules, begin, end)) {
+            ps != nullptr && ps->Overlaps(begin, end)) {
             found = true;
         }
     });
@@ -353,7 +311,7 @@ TimelinePoint Manager::PendingWrites(PhysRange range) const {
         const Shard& shard = m_shards[ShardIndex(page)];
         std::scoped_lock lock{shard.mutex};
         if (const PageState* ps = shard.pages.Find(page);
-            ps != nullptr && MaskHasOverlap(ps->gpu_granules, begin, end)) {
+            ps != nullptr && ps->Overlaps(begin, end)) {
             merged.Merge(ps->pending_write);
         }
     });
@@ -385,7 +343,7 @@ VisibilityAction Manager::MakeVisible(PhysRange range, Agent consumer,
         const Shard& shard = m_shards[ShardIndex(page)];
         std::scoped_lock lock{shard.mutex};
         if (const PageState* ps = shard.pages.Find(page);
-            ps != nullptr && MaskHasOverlap(ps->gpu_granules, begin, end)) {
+            ps != nullptr && ps->Overlaps(begin, end)) {
             any_gpu_data = true;
             action.wait_point.Merge(ps->pending_write);
         }
@@ -415,10 +373,23 @@ VisibilityAction Manager::MakeVisible(PhysRange range, Agent consumer,
                     }
                     Shard& shard = m_shards[ShardIndex(page)];
                     std::scoped_lock lock{shard.mutex};
-                    ClearPageGranules(shard, page, begin, end);
+                    // A newer write can arrive between the query and this commit.
+                    const auto* ps = shard.pages.Find(page);
+                    if (ps && ps->Overlaps(begin, end)) {
+                        action.wait_point.Merge(ps->pending_write);
+                        if (ps->pending_write.IsSatisfiedBy(completed_now)) {
+                            ClearPageBytes(shard, page, begin, end);
+                        }
+                    }
                 });
-            if (unknown_hit) {
-                ClearUnknownWritesOverlapping(range);
+            if (m_unknown_write_count.load(std::memory_order_acquire) != 0) {
+                std::scoped_lock lock{m_unknown_mutex};
+                ClearUnknownWritesLocked(range, &completed_now, &action.wait_point);
+            }
+            if (!action.wait_point.IsSatisfiedBy(completed_now)) {
+                action.needs_timeline_wait = true;
+                action.state = RepresentationState::Pending;
+                return action;
             }
             m_guest_downloads.fetch_add(1, std::memory_order_relaxed);
             action.state = RepresentationState::Valid;
@@ -468,7 +439,7 @@ CoherencyDecision Manager::Declare(Agent writer, const MemoryAccessSet& accesses
             }
             Shard& shard = m_shards[ShardIndex(page)];
             std::scoped_lock lock{shard.mutex};
-            SetPageGranules(shard, page, begin, end, writer, effective_point);
+            SetPageBytes(shard, page, begin, end, writer, effective_point);
         });
     }
 
@@ -501,7 +472,7 @@ void Manager::OnAgentWrite(PhysRange range, Agent writer, const TimelinePoint& c
             }
             Shard& shard = m_shards[ShardIndex(page)];
             std::scoped_lock lock{shard.mutex};
-            SetPageGranules(shard, page, begin, end, writer, pt);
+            SetPageBytes(shard, page, begin, end, writer, pt);
         });
         break;
     }
@@ -518,7 +489,7 @@ void Manager::OnAgentWrite(PhysRange range, Agent writer, const TimelinePoint& c
             }
             Shard& shard = m_shards[ShardIndex(page)];
             std::scoped_lock lock{shard.mutex};
-            ClearPageGranules(shard, page, begin, end);
+            ClearPageBytes(shard, page, begin, end);
         });
         break;
     case Agent::Presentation:
@@ -552,6 +523,11 @@ void Manager::ClearUnknownWritesOverlapping(PhysRange range) {
         return;
     }
     std::scoped_lock lock{m_unknown_mutex};
+    ClearUnknownWritesLocked(range, nullptr, nullptr);
+}
+
+void Manager::ClearUnknownWritesLocked(PhysRange range, const TimelinePoint* completed,
+                                       TimelinePoint* pending) {
     const std::uint64_t clr_start = range.address;
     const std::uint64_t clr_end = range.address + range.size;
     std::vector<UnknownBound> remaining;
@@ -560,6 +536,11 @@ void Manager::ClearUnknownWritesOverlapping(PhysRange range) {
         const std::uint64_t b_start = b.range.address;
         const std::uint64_t b_end = b.range.address + b.range.size;
         if (clr_end <= b_start || clr_start >= b_end) {
+            remaining.push_back(b);
+            continue;
+        }
+        if (completed && !b.completion.IsSatisfiedBy(*completed)) {
+            pending->Merge(b.completion);
             remaining.push_back(b);
             continue;
         }
@@ -609,101 +590,75 @@ void Manager::OnAliasReleased(std::uint64_t physical_page) {
     m_mapping_generation.fetch_add(1, std::memory_order_acq_rel);
 }
 
-void Manager::SetPageGranules(Shard& shard, std::uint64_t page, std::uint32_t begin,
+void Manager::PageState::Update(std::uint32_t begin, std::uint32_t end, bool written) {
+    const auto first = begin / 64;
+    const auto last = (end - 1) / 64;
+    const auto touched = BitRange(first, last + 1);
+    if (!written && !(blocks & touched)) {
+        return;
+    }
+    if (!bytes) {
+        if ((begin | end) % 64 == 0) {
+            blocks = written ? blocks | touched : blocks & ~touched;
+            return;
+        }
+        bytes = std::make_unique_for_overwrite<ByteMask>();
+        for (size_t i = 0; i < bytes->size(); ++i) {
+            (*bytes)[i] = (blocks >> i) & 1 ? ~std::uint64_t{0} : 0;
+        }
+    }
+    for (auto i = first; i <= last; ++i) {
+        auto& word = (*bytes)[i];
+        const auto mask = BitRange(i == first ? begin % 64 : 0, i == last ? (end - 1) % 64 + 1 : 64);
+        word = written ? word | mask : word & ~mask;
+        const auto bit = std::uint64_t{1} << i;
+        blocks = word ? blocks | bit : blocks & ~bit;
+    }
+}
+
+bool Manager::PageState::Overlaps(std::uint32_t begin, std::uint32_t end) const {
+    const auto first = begin / 64;
+    const auto last = (end - 1) / 64;
+    auto hits = blocks & BitRange(first, last + 1);
+    if (!bytes || !hits) {
+        return hits != 0;
+    }
+    if (first == last) {
+        return ((*bytes)[first] & BitRange(begin % 64, (end - 1) % 64 + 1)) != 0;
+    }
+    hits &= ~(std::uint64_t{1} << first | std::uint64_t{1} << last);
+    return hits || ((*bytes)[first] & BitRange(begin % 64, 64)) ||
+           ((*bytes)[last] & BitRange(0, (end - 1) % 64 + 1));
+}
+
+void Manager::SetPageBytes(Shard& shard, std::uint64_t page, std::uint32_t begin,
                               std::uint32_t end, Agent writer, const TimelinePoint& completion) {
     auto [ps, inserted] = shard.pages.FindOrInsert(page);
     if (inserted) {
         SetActivePageBit(page);
         m_active_gpu_pages.fetch_add(1, std::memory_order_release);
     }
-    ForGranuleWords(OuterGranules(begin, end), [&](std::uint32_t word, std::uint64_t bits) {
-        ps->gpu_granules[word] |= bits;
-    });
+    ps->Update(begin, end, true);
     ps->pending_write.Merge(completion);
     ps->write_state = completion.Empty() ? WriteState::Declared : WriteState::Submitted;
     ps->last_writer = writer;
 }
 
-void Manager::ClearPageGranules(Shard& shard, std::uint64_t page, std::uint32_t begin,
+void Manager::ClearPageBytes(Shard& shard, std::uint64_t page, std::uint32_t begin,
                                 std::uint32_t end) {
     PageState* ps = shard.pages.Find(page);
     if (ps == nullptr) {
         return;
     }
-    ForGranuleWords(InnerGranules(begin, end), [&](std::uint32_t word, std::uint64_t bits) {
-        ps->gpu_granules[word] &= ~bits;
-    });
-    if (IsMaskEmpty(ps->gpu_granules)) {
+    ps->Update(begin, end, false);
+    if (ps->blocks == 0) {
         shard.pages.Erase(page);
         ClearActivePageBit(page);
         m_active_gpu_pages.fetch_sub(1, std::memory_order_release);
     }
 }
 
-void Manager::RecordSinglePiece(RangeEvent event, const PhysPiece& piece,
-                                const TimelinePoint& completion) {
-    switch (event) {
-    case RangeEvent::BufferGpuWrite: {
-        m_gpu_writes.fetch_add(1, std::memory_order_relaxed);
-        const TimelinePoint effective =
-            !completion.Empty() ? completion
-                                : (m_lifetime ? m_lifetime->CaptureCurrentPoint() : TimelinePoint{});
-        if (IsAliasedPage(piece.page)) {
-            m_alias_invalidations.fetch_add(1, std::memory_order_relaxed);
-        }
-        Shard& shard = m_shards[ShardIndex(piece.page)];
-        std::scoped_lock lock{shard.mutex};
-        SetPageGranules(shard, piece.page, piece.begin, piece.end, Agent::Gpu, effective);
-        return;
-    }
-    case RangeEvent::QueryReportWrite: {
-        m_gpu_writes.fetch_add(1, std::memory_order_relaxed);
-        const TimelinePoint effective =
-            !completion.Empty() ? completion
-                                : (m_lifetime ? m_lifetime->CaptureCurrentPoint() : TimelinePoint{});
-        Shard& shard = m_shards[ShardIndex(piece.page)];
-        std::scoped_lock lock{shard.mutex};
-        SetPageGranules(shard, piece.page, piece.begin, piece.end, Agent::QueryUnit, effective);
-        return;
-    }
-    case RangeEvent::ImageGpuWrite:
-        if (IsAliasedPage(piece.page)) {
-            m_alias_invalidations.fetch_add(1, std::memory_order_relaxed);
-        }
-        return;
-    case RangeEvent::Unmap:
-        m_mapping_changes.fetch_add(1, std::memory_order_relaxed);
-        m_mapping_generation.fetch_add(1, std::memory_order_acq_rel);
-        if (!TestActivePage(piece.page) || IsAliasedPage(piece.page)) {
-            return;
-        }
-        {
-            Shard& shard = m_shards[ShardIndex(piece.page)];
-            std::scoped_lock lock{shard.mutex};
-            if (!shard.alias_counts.contains(piece.page)) {
-                ClearPageGranules(shard, piece.page, piece.begin, piece.end);
-            }
-        }
-        return;
-    case RangeEvent::GuestDownload:
-        m_guest_downloads.fetch_add(1, std::memory_order_relaxed);
-        [[fallthrough]];
-    case RangeEvent::EngineWrite:
-    case RangeEvent::InlineWrite:
-    case RangeEvent::DiscardedGpuWrite:
-        if (!TestActivePage(piece.page)) {
-            return;
-        }
-        {
-            Shard& shard = m_shards[ShardIndex(piece.page)];
-            std::scoped_lock lock{shard.mutex};
-            ClearPageGranules(shard, piece.page, piece.begin, piece.end);
-        }
-        return;
-    }
-}
-
-void Manager::RecordPieces(RangeEvent event, const std::vector<PhysPiece>& pieces,
+void Manager::RecordPieces(RangeEvent event, std::span<const PhysPiece> pieces,
                            const TimelinePoint& completion) {
     if (pieces.empty()) {
         return;
@@ -739,13 +694,13 @@ void Manager::RecordPieces(RangeEvent event, const std::vector<PhysPiece>& piece
             }
             Shard& shard = m_shards[ShardIndex(piece.page)];
             std::scoped_lock lock{shard.mutex};
-            SetPageGranules(shard, piece.page, piece.begin, piece.end, Agent::Gpu, effective);
+            SetPageBytes(shard, piece.page, piece.begin, piece.end, Agent::Gpu, effective);
             break;
         }
         case RangeEvent::QueryReportWrite: {
             Shard& shard = m_shards[ShardIndex(piece.page)];
             std::scoped_lock lock{shard.mutex};
-            SetPageGranules(shard, piece.page, piece.begin, piece.end, Agent::QueryUnit, effective);
+            SetPageBytes(shard, piece.page, piece.begin, piece.end, Agent::QueryUnit, effective);
             break;
         }
         case RangeEvent::ImageGpuWrite:
@@ -758,7 +713,7 @@ void Manager::RecordPieces(RangeEvent event, const std::vector<PhysPiece>& piece
                 Shard& shard = m_shards[ShardIndex(piece.page)];
                 std::scoped_lock lock{shard.mutex};
                 if (!shard.alias_counts.contains(piece.page)) {
-                    ClearPageGranules(shard, piece.page, piece.begin, piece.end);
+                    ClearPageBytes(shard, piece.page, piece.begin, piece.end);
                 }
             }
             break;
@@ -769,68 +724,14 @@ void Manager::RecordPieces(RangeEvent event, const std::vector<PhysPiece>& piece
             if (TestActivePage(piece.page)) {
                 Shard& shard = m_shards[ShardIndex(piece.page)];
                 std::scoped_lock lock{shard.mutex};
-                ClearPageGranules(shard, piece.page, piece.begin, piece.end);
+                ClearPageBytes(shard, piece.page, piece.begin, piece.end);
             }
             break;
         }
     }
 }
 
-Manager::CpuWriteCheck Manager::EvaluateSingleCpuWrite(const PhysPiece& piece,
-                                                       bool legacy_tracker_gpu_modified,
-                                                       bool legacy_keeps_gpu_data,
-                                                       bool verify_mode) {
-    CpuWriteCheck out{};
-    m_cpu_writes.fetch_add(1, std::memory_order_relaxed);
-
-    if (m_unknown_write_count.load(std::memory_order_acquire) != 0) {
-        const PhysRange page_range{piece.page << kPageBits, kPageSize};
-        if (HasUnknownWriteOverlapping(page_range)) {
-            out.has_page_gpu_data = true;
-            const PhysRange piece_range{(piece.page << kPageBits) + piece.begin,
-                                        piece.end - piece.begin};
-            if (HasUnknownWriteOverlapping(piece_range)) {
-                out.has_exact_gpu_data = true;
-            }
-        }
-    }
-
-    if (TestActivePage(piece.page)) {
-        Shard& shard = m_shards[ShardIndex(piece.page)];
-        std::scoped_lock lock{shard.mutex};
-        if (PageState* ps = shard.pages.Find(piece.page); ps != nullptr) {
-            out.has_page_gpu_data = true;
-            if (!out.has_exact_gpu_data &&
-                MaskHasOverlap(ps->gpu_granules, piece.begin, piece.end)) {
-                out.has_exact_gpu_data = true;
-            }
-            if (!legacy_keeps_gpu_data) {
-                ForGranuleWords(InnerGranules(piece.begin, piece.end),
-                                [&](std::uint32_t word, std::uint64_t bits) {
-                                    ps->gpu_granules[word] &= ~bits;
-                                });
-                if (IsMaskEmpty(ps->gpu_granules)) {
-                    shard.pages.Erase(piece.page);
-                    ClearActivePageBit(piece.page);
-                    m_active_gpu_pages.fetch_sub(1, std::memory_order_release);
-                }
-            }
-        }
-    }
-
-    if (out.has_exact_gpu_data) {
-        m_cpu_writes_over_gpu.fetch_add(1, std::memory_order_relaxed);
-        if (verify_mode && !legacy_tracker_gpu_modified && !legacy_keeps_gpu_data) {
-            m_verify_missed.fetch_add(1, std::memory_order_relaxed);
-        }
-    } else if (legacy_tracker_gpu_modified && !out.has_page_gpu_data) {
-        out.can_skip_coarse_flush = true;
-        m_conservative_avoided.fetch_add(1, std::memory_order_relaxed);
-    }
-    return out;
-}
-
-Manager::CpuWriteCheck Manager::EvaluateCpuWritePieces(const std::vector<PhysPiece>& pieces,
+Manager::CpuWriteCheck Manager::EvaluateCpuWritePieces(std::span<const PhysPiece> pieces,
                                                        bool legacy_tracker_gpu_modified,
                                                        bool legacy_keeps_gpu_data,
                                                        bool verify_mode) {
@@ -861,19 +762,11 @@ Manager::CpuWriteCheck Manager::EvaluateCpuWritePieces(const std::vector<PhysPie
         }
         out.has_page_gpu_data = true;
         if (!out.has_exact_gpu_data &&
-            MaskHasOverlap(ps->gpu_granules, piece.begin, piece.end)) {
+            ps->Overlaps(piece.begin, piece.end)) {
             out.has_exact_gpu_data = true;
         }
         if (!legacy_keeps_gpu_data) {
-            ForGranuleWords(InnerGranules(piece.begin, piece.end),
-                            [&](std::uint32_t word, std::uint64_t bits) {
-                                ps->gpu_granules[word] &= ~bits;
-                            });
-            if (IsMaskEmpty(ps->gpu_granules)) {
-                shard.pages.Erase(piece.page);
-                ClearActivePageBit(piece.page);
-                m_active_gpu_pages.fetch_sub(1, std::memory_order_release);
-            }
+            ClearPageBytes(shard, piece.page, piece.begin, piece.end);
         }
     }
 
@@ -1089,6 +982,7 @@ void Manager::Reset() {
     m_conservative_avoided.store(0, std::memory_order_relaxed);
     m_verify_missed.store(0, std::memory_order_relaxed);
     m_alias_invalidations.store(0, std::memory_order_relaxed);
+    m_mapping_generation.fetch_add(1, std::memory_order_acq_rel);
     m_mapping_changes.store(0, std::memory_order_relaxed);
     m_declarations.store(0, std::memory_order_relaxed);
     m_frames.store(0, std::memory_order_relaxed);

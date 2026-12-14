@@ -50,6 +50,8 @@ void ResourceLifetimeManager::BindQueue(QueueId queue, CurrentTickFn current_fn,
         return;
     }
     std::scoped_lock lock{m_binding_mutex};
+    m_current_ptrs[idx].store(nullptr, std::memory_order_release);
+    m_completed_ptrs[idx].store(nullptr, std::memory_order_release);
     m_bindings[idx] = QueueBinding{
         .current_fn = std::move(current_fn),
         .completed_fn = std::move(completed_fn),
@@ -184,9 +186,7 @@ void ResourceLifetimeManager::Retire(TimelinePoint point, Destroyer destroyer,
     }
     RetiredEntry entry{
         .point = point,
-        .recorder_epoch = m_active_recorders.load(std::memory_order_acquire) != 0
-                              ? m_recorder_epoch.load(std::memory_order_acquire)
-                              : 0,
+        .recorder_epoch = CaptureRecorderEpochIfActive(),
         .bytes_hint = bytes_hint,
         .destroyer = std::move(destroyer),
     };
@@ -208,16 +208,14 @@ std::size_t ResourceLifetimeManager::Collect(bool refresh_if_pending) {
 
     auto extract_ready = [&] {
         std::scoped_lock lock{m_retired_mutex};
-        auto it = m_retired.begin();
-        while (it != m_retired.end()) {
-            if (IsComplete(it->point, it->recorder_epoch)) {
-                freed_bytes += it->bytes_hint;
-                ready.push_back(std::move(it->destroyer));
-                it = m_retired.erase(it);
-            } else {
-                ++it;
+        std::erase_if(m_retired, [&](RetiredEntry& entry) {
+            if (!IsComplete(entry.point, entry.recorder_epoch)) {
+                return false;
             }
-        }
+            freed_bytes += entry.bytes_hint;
+            ready.push_back(std::move(entry.destroyer));
+            return true;
+        });
         return !m_retired.empty();
     };
 

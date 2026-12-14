@@ -876,15 +876,20 @@ defaults `Manager::ParseEnvMode()` to `Verify` and writes reports to `NXEMU_COHE
   - exact 4 KiB per-page lock-free atomic bitmaps (`128 KiB` active GPU pages + `128 KiB` SMMU
     aliases for 4 GiB, cleared immediately when a page becomes clean, plus >4 GiB overflow atomics
     for Switch 2) so clean pages exit in ~1 ns without locking a shard;
-  - zero-allocation `FlatPageMap<PageState>` per shard (backward-shift deletion + slot reuse);
-  - 4-byte granule masks on active GPU-written pages (Invariant I7).
+  - `FlatPageMap<PageState>` per shard with backward-shift deletion and slot reuse,
+  - one bit per 64-byte block on aligned pages. The first partial block update
+    expands the page to a byte mask so repeated invalidations preserve sibling
+    bytes and can retire a single byte exactly (Invariant I7).
 - Implements all five contract 5.6 questions (`MayBeGpuWritten`, `PendingWrites`, `MakeVisible`,
   `OnAgentWrite`, `Declare`) and enforces invariants I1–I7 plus section 5.7 unknown-extent bounds
   and SMMU alias preservation on unmap.
-- Opt-in behind `NXEMU_COHERENCE_MANAGER`: `Off` by default (zero cost), `verify` for shadow
-  checking, `1`/`active` for active stale-flush filtering (preserving 4 KiB `WordManager` page
-  safety per I7 and hooking `GuestDownload` inside `PopAsyncBuffers` so overlapping newer GPU
-  writes are never cleared prematurely).
+- Device-space ranges, hints and protected downloads are always active after
+  R1–R5. `NXEMU_COHERENCE_MANAGER` controls the additional physical-page tracker.
+  It defaults to off. `1` or `active` tracks physical writes and downloads,
+  and `verify` also counts discrepancies with the cache. The buffer cache
+  bases flush decisions on device ranges and page bits in all three modes.
+  `Declare` and `MakeVisible` are exercised by the unit suite. Connecting
+  them to command batches is still planned.
 
 ### Validation (2026-12-14, Windows, NVIDIA)
 
@@ -907,13 +912,13 @@ defaults `Manager::ParseEnvMode()` to `Verify` and writes reports to `NXEMU_COHE
 
 `Coherence::Manager` is now instantiated unconditionally on both Vulkan and Metal rasterizers and replaces **21 legacy coherency structures** across five gated waves:
 
-| Wave | Commit | Retired legacy structures | Validation |
-|---|---|---|---|
-| **R1** | `8e2573b8ee` | `BufferCache::gpu_write_history`, `BufferCache::gpu_modified_pages`, `BufferCache::compute_writes`, `TextureCache::compute_writes` (unified into 1 `ComputeWriteHistory`, -512 KiB) | Unit tests + 5/5 GPU captures (`compare-g1-r1`) |
-| **R3** | `e5032a1852` | Duplicated `protected_downloads_mutex`, `protected_downloads`, `protected_download_pages`, `protected_download_epoch` in both `BufferCache` and `TextureCache` (8 fields → unified `ProtectedLane`) | Unit tests + 5/5 GPU captures (`compare-g1-r3`, `totk-field-night` 30.4 vs 26.9 fps) |
-| **R2** | `cc92983c37` | `BufferCache::gpu_modified_ranges`, `uncommitted_gpu_modified_ranges`, `committed_gpu_modified_ranges`, `downloaded_ranges`, `untracked_gpu_writes` + `ClearGpuModifiedPages` (5 containers → single owner in `Coherence::Manager` with auto-synced lock-free page bitmap + deferred sync for `DownloadBufferMemory`) | 3 unit suites (`coherence_lifetime`, `buffer_bounds`, `nce_write_streams`) + 5/5 GPU captures (`compare-g1-r2`, `totk-field-night` 31.1 vs 30.0 fps) |
-| **R4** | `aaf9b90b8e` | Replaced stale coarse 4 KiB `WordManager::Type::GPU` queries in `OnCPUWrite`, `DiscardOverwrittenGpuData`, `CachedWriteMemory`, `GetFlushArea`, `BindHostIndexBuffer`, and `BindHostGraphicsUniformBuffer` with live `Coherence::Manager` state; synced `memory_tracker.UnmarkRegionAsGpuModified` on `OnPages(-1)` | 3 unit suites + 5/5 GPU captures (`compare-g1-r4`, `totk-field-night` 32.0 vs 31.3 fps) |
-| **R5** | `029ae743b9` | `QueryCache::active_async_pages`, `QueryCache::protected_result_pages`, `QueryCache::held_result_pages`, and `RasterizerMetal::m_protected_result_pages` (4 bitmaps → unified in `Coherence::Manager`) | 3 unit suites + 5/5 GPU captures (`compare-g1-r5`, `totk-field-night` 31.4 vs 30.8 fps) |
+| Wave | Retired legacy structures | Validation |
+|---|---|---|
+| **R1** | `BufferCache::gpu_write_history`, `BufferCache::gpu_modified_pages`, `BufferCache::compute_writes`, `TextureCache::compute_writes` (unified into 1 `ComputeWriteHistory`, -512 KiB) | Unit tests + 5/5 GPU captures (`compare-g1-r1`) |
+| **R3** | Duplicated `protected_downloads_mutex`, `protected_downloads`, `protected_download_pages`, `protected_download_epoch` in both `BufferCache` and `TextureCache` (8 fields → unified `ProtectedLane`) | Unit tests + 5/5 GPU captures (`compare-g1-r3`, `totk-field-night` 30.4 vs 26.9 fps) |
+| **R2** | `BufferCache::gpu_modified_ranges`, `uncommitted_gpu_modified_ranges`, `committed_gpu_modified_ranges`, `downloaded_ranges`, `untracked_gpu_writes` + `ClearGpuModifiedPages` (5 containers → single owner in `Coherence::Manager` with auto-synced lock-free page bitmap + deferred sync for `DownloadBufferMemory`) | 3 unit suites (`coherence_lifetime`, `buffer_bounds`, `nce_write_streams`) + 5/5 GPU captures (`compare-g1-r2`, `totk-field-night` 31.1 vs 30.0 fps) |
+| **R4** | Replaced stale coarse 4 KiB `WordManager::Type::GPU` queries in `OnCPUWrite`, `DiscardOverwrittenGpuData`, `CachedWriteMemory`, `GetFlushArea`, `BindHostIndexBuffer`, and `BindHostGraphicsUniformBuffer` with live `Coherence::Manager` state; synced `memory_tracker.UnmarkRegionAsGpuModified` on `OnPages(-1)` | 3 unit suites + 5/5 GPU captures (`compare-g1-r4`, `totk-field-night` 32.0 vs 31.3 fps) |
+| **R5** | `QueryCache::active_async_pages`, `QueryCache::protected_result_pages`, `QueryCache::held_result_pages`, and `RasterizerMetal::m_protected_result_pages` (4 bitmaps → unified in `Coherence::Manager`) | 3 unit suites + 5/5 GPU captures (`compare-g1-r5`, `totk-field-night` 31.4 vs 30.8 fps) |
 
 - **Final paired TOTK A/B (back-to-back, 75 s, Vulkan unlocked, 40–70 s window, default settings — no env flags):**
   - Baseline (`baseline-nxemu-video.dll`): 195.37 avg / 195.40 med / 174.86 min FPS, 30.05 CPU ms/frame, 5 110 MiB median / 5 135 MiB peak RAM.

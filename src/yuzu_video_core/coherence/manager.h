@@ -7,8 +7,8 @@
 //   - exact 4 KiB per-page lock-free atomic bitmaps (active GPU pages & SMMU aliases, 128 KiB each
 //     for 4 GiB + overflow atomics for >4 GiB Switch 2 physical space), cleared immediately when a
 //     page becomes clean so clean pages never touch a shard lock or hash table;
-//   - zero-allocation flat open-addressed shard maps with backward-shift deletion and slot reuse;
-//   - 4-byte granule masks on active GPU-written pages (Invariant I7).
+//   - flat open-addressed shard maps with backward-shift deletion and slot reuse;
+//   - byte masks on active GPU-written pages (Invariant I7).
 //
 // Replaces the standalone debug Observer: `ManagerMode::Verify` (or build flag
 // `NXEMU_COHERENCE_OBSERVER`) runs side-by-side verification and reports to `NXEMU_COHERENCE_REPORT`.
@@ -90,7 +90,7 @@ struct ManagerStats {
     std::uint64_t active_gpu_pages = 0;
 };
 
-/// Zero-allocation open-addressed map with backward-shift deletion and slot reuse.
+/// Open-addressed map with backward-shift deletion and slot reuse.
 template <typename Value>
 class FlatPageMap {
 public:
@@ -234,8 +234,6 @@ class Manager {
 public:
     static constexpr std::uint64_t kPageBits = 12;
     static constexpr std::uint64_t kPageSize = std::uint64_t{1} << kPageBits;
-    static constexpr std::uint32_t kGranuleBits = 2; // 4-byte granules (1024 per 4 KiB page)
-    static constexpr std::uint32_t kGranulesPerPage = 4096 >> kGranuleBits;
     static constexpr std::size_t kShardCount = 64;
     // Exact 4 KiB per-page bitmaps for the first 4 GiB of physical RAM (128 KiB each).
     static constexpr std::uint64_t kTrackedPages = std::uint64_t{1} << (32 - kPageBits); // 1M pages
@@ -271,7 +269,7 @@ public:
     /// Lock-free exact-page conservative query: false guarantees no active GPU/query/unknown write overlaps `range`.
     [[nodiscard]] bool MayBeGpuWritten(PhysRange range) const noexcept;
 
-    /// Exact 4-byte granule query across shards.
+    /// Exact byte query across shards.
     [[nodiscard]] bool HasGpuDataExact(PhysRange range) const;
 
     /// Merged timeline point of all pending GPU/Query/DMA/Unknown writes overlapping `range`.
@@ -611,7 +609,7 @@ public:
                     .end = static_cast<std::uint32_t>(
                         (((device_addr + size - 1) & (kPageSize - 1)) + 1)),
                 };
-                RecordSinglePiece(event, piece, completion);
+                RecordPieces(event, {&piece, 1}, completion);
             }
             return;
         }
@@ -671,8 +669,8 @@ public:
                 .end = static_cast<std::uint32_t>(
                     (((device_addr + size - 1) & (kPageSize - 1)) + 1)),
             };
-            return EvaluateSingleCpuWrite(piece, legacy_tracker_gpu_modified, legacy_keeps_gpu_data,
-                                          verify_mode);
+            return EvaluateCpuWritePieces({&piece, 1}, legacy_tracker_gpu_modified,
+                                          legacy_keeps_gpu_data, verify_mode);
         }
         std::vector<PhysPiece>& pieces = ThreadScratch();
         CollectPieces(memory, device_addr, size, pieces);
@@ -682,13 +680,18 @@ public:
 
     void OnFrame(std::uint64_t report_interval = 600);
     [[nodiscard]] ManagerStats GetStats() const noexcept;
+    /// Requires exclusive access, as it replaces the lock-free device bitmaps.
     void Reset();
 
 private:
-    using GranuleMask = std::array<std::uint64_t, kGranulesPerPage / 64>; // 16 * 8 = 128 bytes
-
     struct PageState {
-        GranuleMask gpu_granules{};
+        // Most writes cover whole 64-byte blocks. Expand only on sub-block updates.
+        std::uint64_t blocks = 0;
+        using ByteMask = std::array<std::uint64_t, kPageSize / 64>;
+        std::unique_ptr<ByteMask> bytes;
+        void Update(std::uint32_t begin, std::uint32_t end, bool written);
+        bool Overlaps(std::uint32_t begin, std::uint32_t end) const;
+
         TimelinePoint pending_write{};
         WriteState write_state = WriteState::Visible;
         Agent last_writer = Agent::GuestCpu;
@@ -743,22 +746,20 @@ private:
     void SetAliasPageBit(std::uint64_t page) noexcept;
     void ClearAliasPageBit(std::uint64_t page) noexcept;
 
-    void RecordSinglePiece(RangeEvent event, const PhysPiece& piece,
-                           const TimelinePoint& completion);
-    void RecordPieces(RangeEvent event, const std::vector<PhysPiece>& pieces,
+    void RecordPieces(RangeEvent event, std::span<const PhysPiece> pieces,
                       const TimelinePoint& completion);
-    CpuWriteCheck EvaluateSingleCpuWrite(const PhysPiece& piece, bool legacy_tracker_gpu_modified,
-                                         bool legacy_keeps_gpu_data, bool verify_mode);
-    CpuWriteCheck EvaluateCpuWritePieces(const std::vector<PhysPiece>& pieces,
+    CpuWriteCheck EvaluateCpuWritePieces(std::span<const PhysPiece> pieces,
                                          bool legacy_tracker_gpu_modified,
                                          bool legacy_keeps_gpu_data, bool verify_mode);
-    void SetPageGranules(Shard& shard, std::uint64_t page, std::uint32_t begin, std::uint32_t end,
-                         Agent writer, const TimelinePoint& completion);
-    void ClearPageGranules(Shard& shard, std::uint64_t page, std::uint32_t begin,
-                           std::uint32_t end);
+    void SetPageBytes(Shard& shard, std::uint64_t page, std::uint32_t begin, std::uint32_t end,
+                      Agent writer, const TimelinePoint& completion);
+    void ClearPageBytes(Shard& shard, std::uint64_t page, std::uint32_t begin,
+                        std::uint32_t end);
     [[nodiscard]] bool HasUnknownWriteOverlapping(PhysRange range) const;
     [[nodiscard]] TimelinePoint PendingUnknownWrites(PhysRange range) const;
 
+    void ClearUnknownWritesLocked(PhysRange range, const TimelinePoint* completed,
+                                  TimelinePoint* pending);
     void InstallBufferRangePageCallback();
 
     ResourceLifetimeManager* m_lifetime = nullptr;

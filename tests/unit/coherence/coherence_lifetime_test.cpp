@@ -4,6 +4,11 @@
 // Standalone ROM-less unit tests for G1.1 (T10 ResourceLifetimeManager) and
 // G1.3 (Active Coherency Manager, contract invariants I1-I7 & section 5.7).
 
+// These standalone checks must also run in Release builds.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
 #include <array>
 #include <atomic>
 #include <cassert>
@@ -113,6 +118,28 @@ void TestMultiQueueTimelineLifetime() {
     assert(mgr.GetStats().pending_objects == 0);
 }
 
+void TestTimelineRebindAndRetirementOrder() {
+    ResourceLifetimeManager mgr;
+    std::atomic<std::uint64_t> current{1}, done{0};
+    mgr.BindQueueAtomics(QueueId::Graphics, &current, &done);
+    std::uint64_t completed = 0;
+    mgr.BindQueue(QueueId::Graphics, [] { return 3; }, [&] { return completed; });
+    // The old timeline may be reused after rebinding.
+    current = done = 100;
+    std::vector<int> freed;
+    TimelineDestructionQueue<TrackedObject> queue(&mgr);
+    queue.Push(TrackedObject{3, &freed});
+    queue.PushAt(TimelinePoint::Single(QueueId::Graphics, 1), TrackedObject{1, &freed});
+    queue.PushAt(TimelinePoint::Single(QueueId::Graphics, 2), TrackedObject{2, &freed});
+    assert(queue.Tick(true) == 0);
+    completed = 2;
+    assert(queue.Tick(true) == 2);
+    assert(queue.PendingCount() == 1);
+    completed = 3;
+    assert(queue.Tick(true) == 1);
+    assert(freed.size() == 3 && freed.back() == 3);
+}
+
 void TestParallelBatchRecorderLeaseAndBudget() {
     ResourceLifetimeManager mgr;
     mgr.UpdateTimeline(QueueId::Graphics, 5, 5);
@@ -212,6 +239,8 @@ void TestCoherenceInvariantsI1ToI7() {
     mem.MapPage(0x200000, 0x30000); // Alias A -> phys page 0x30
     mem.MapPage(0x400000, 0x30000); // Alias B -> phys page 0x30
     cm.OnAliasMapped(0x30);
+    cm.OnAliasMapped(0x30); // Third view, then back to two.
+    cm.OnAliasReleased(0x30);
     assert(cm.IsAliasedPage(0x30));
 
     cm.OnDeviceRange(mem, Manager::RangeEvent::BufferGpuWrite, 0x200000, 32, t10);
@@ -357,6 +386,32 @@ void TestCoherenceInvariantsI1ToI7() {
     assert(!cm.HasGpuDataExact(hi_phys));
 }
 
+void TestPartialWrites() {
+    Manager cm;
+    FakeDeviceMemory mem;
+    mem.MapPage(0x1000, 0x2000);
+    cm.OnDeviceRange(mem, Manager::RangeEvent::BufferGpuWrite, 0x1000, 4096);
+    // A one-byte write can be reported twice, first by the fault and then by invalidation.
+    for (int i = 0; i < 2; ++i) {
+        const auto check = cm.CheckDeviceCpuWrite(mem, 0x1040, 1, i == 0, false, true);
+        assert(check.has_exact_gpu_data == (i == 0));
+        assert(check.has_page_gpu_data);
+    }
+    assert(cm.GetStats().verify_missed == 0);
+    assert(cm.HasGpuDataExact({0x2041, 1}));
+    cm.OnAgentWrite({0x2001, 4094}, Agent::GuestCpu);
+    assert(!cm.HasGpuDataExact({0x2001, 4094}));
+    assert(cm.HasGpuDataExact({0x2000, 1}));
+    assert(cm.HasGpuDataExact({0x2fff, 1}));
+    cm.OnAgentWrite({0x2000, 4096}, Agent::GuestCpu);
+    assert(!cm.MayBeGpuWritten({0x2000, 4096}));
+    cm.OnAgentWrite({0x203f, 2}, Agent::Gpu);
+    assert(!cm.HasGpuDataExact({0x2000, 63}));
+    assert(cm.HasGpuDataExact({0x203f, 1}));
+    assert(cm.HasGpuDataExact({0x2040, 1}));
+    assert(!cm.HasGpuDataExact({0x2041, 63}));
+}
+
 void TestConcurrentCoherenceStress() {
     ResourceLifetimeManager lifetime;
     lifetime.UpdateTimeline(QueueId::Graphics, 1, 0);
@@ -488,9 +543,11 @@ void TestWaveR5QueryPageTracking() {
 
 int main() {
     TestMultiQueueTimelineLifetime();
+    TestTimelineRebindAndRetirementOrder();
     TestParallelBatchRecorderLeaseAndBudget();
     TestFallbackRingWithoutManager();
     TestCoherenceInvariantsI1ToI7();
+    TestPartialWrites();
     TestConcurrentCoherenceStress();
     TestWaveR2BufferRangeRetirement();
     TestWaveR5QueryPageTracking();

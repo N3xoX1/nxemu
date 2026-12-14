@@ -428,11 +428,12 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
                 continue;
             }
             const auto [more_entries, new_start] = impl->multi_dev_address.Unregister(static_cast<u32>(start_page_d + i), base_dev & MULTI_MASK);
+            // Each extra mapping increments the count, including the third and later views.
+            if (auto* cm = coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
+                cm->OnAliasReleased(phys_addr - 1U);
+            }
             if (!more_entries)
             {
-                if (auto* cm = coherence_manager.load(std::memory_order_acquire)) [[unlikely]] {
-                    cm->OnAliasReleased(phys_addr - 1U);
-                }
                 compressed_device_addr[phys_addr - 1] = impl->multi_dev_address.ReleaseEntry(new_start);
                 continue;
             }

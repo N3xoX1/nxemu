@@ -223,23 +223,15 @@ bool BufferCache<P>::OnCPUWrite(DAddr device_addr, u64 size) {
     if (!is_dirty) {
         return false;
     }
-    // Wave R4: Query Coherence::Manager's live 4 KiB GPU-modified page bitmap directly instead
-    // of stale WordManager::Type::GPU bits. Pages whose async download already retired clear
-    // their bitmap bit immediately, eliminating false-positive flush/inline-write stalls while
-    // still preserving sibling GPU bytes on partially GPU-modified 4 KiB pages (Invariant I7).
+    // A partial CPU write must preserve GPU bytes elsewhere on the same page.
     const bool page_gpu = HasGpuModifiedRanges() && MayHaveGpuWrites(device_addr, size);
-    if (page_gpu) {
-        if (CoherenceGranulesActive()) [[unlikely]] {
-            (void)coherence_manager->CheckDeviceCpuWrite(
-                device_memory, device_addr, size, true, true,
-                coherence_mode == Coherence::ManagerMode::Verify);
-        }
-        return true;
-    }
     if (CoherenceGranulesActive()) [[unlikely]] {
         (void)coherence_manager->CheckDeviceCpuWrite(
-            device_memory, device_addr, size, false, false,
+            device_memory, device_addr, size, page_gpu, page_gpu,
             coherence_mode == Coherence::ManagerMode::Verify);
+    }
+    if (page_gpu) {
+        return true;
     }
     InvalidateReadbackReferences(device_addr, size);
     memory_tracker.MarkRegionAsCpuModified(device_addr, size);
@@ -2588,6 +2580,12 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
         return;
     }
 
+    const auto record_download = [&](DAddr addr, u64 bytes) {
+        if (CoherenceGranulesActive()) [[unlikely]] {
+            coherence_manager->OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::GuestDownload,
+                                             addr, bytes);
+        }
+    };
     // Unified memory: the buffer can be read in place once its last GPU use completes.
     if constexpr (requires(Runtime& r, const Buffer& b) {
                       { r.CanDirectDownload(b) } -> std::convertible_to<bool>;
@@ -2619,6 +2617,7 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
                     const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
                     device_memory.WriteBlockForGpuReadback(
                         copy_device_addr, src_base + copy.src_offset, copy.size);
+                    record_download(copy_device_addr, copy.size);
                 }
                 return;
             }
@@ -2638,13 +2637,9 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
         for (const BufferCopy& copy : copies) {
             const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
             const u64 dst_offset = copy.dst_offset - download_staging.offset;
-            if (CoherenceGranulesActive()) [[unlikely]] {
-                coherence_manager->OnDeviceRange(
-                    device_memory, Coherence::Manager::RangeEvent::GuestDownload, copy_device_addr,
-                    copy.size);
-            }
             device_memory.WriteBlockUnsafe(copy_device_addr, mapped_memory + dst_offset,
                                            copy.size);
+            record_download(copy_device_addr, copy.size);
         }
     } else {
         static constexpr u64 SLICE_BYTES = 8_MiB;
@@ -2667,14 +2662,10 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, u64
             for (size_t i = 0; i < submitted; ++i) {
                 Slice& slice = slices[i];
                 for (const HostCopy& copy : slice.host_copies) {
-                    if (CoherenceGranulesActive()) [[unlikely]] {
-                        coherence_manager->OnDeviceRange(
-                            device_memory, Coherence::Manager::RangeEvent::GuestDownload,
-                            copy.address, copy.size);
-                    }
                     device_memory.WriteBlockUnsafe(
                         copy.address, slice.staging->mapped_span.data() + copy.offset,
                         copy.size);
+                    record_download(copy.address, copy.size);
                 }
                 // Only after the host copy: the pool can reuse a freed slice.
                 runtime.FreeDeferredStagingBuffer(*slice.staging);

@@ -251,7 +251,9 @@ private:
     std::array<QueueBinding, kMaxLifetimeQueues> m_bindings{};
 
     std::atomic<std::uint32_t> m_active_recorders{0};
-    std::atomic<std::uint64_t> m_recorder_epoch{0};
+    // Zero means no lease. A retirement can observe the first active recorder
+    // before BeginRecordingBatch increments the epoch.
+    std::atomic<std::uint64_t> m_recorder_epoch{1};
 
     std::mutex m_retired_mutex;
     std::deque<RetiredEntry> m_retired;
@@ -265,7 +267,7 @@ private:
     std::atomic<std::uint64_t> m_refresh_count{0};
 };
 
-/// Zero-allocation typed deferred-destruction queue backed by `ResourceLifetimeManager`.
+/// Typed deferred-destruction queue backed by `ResourceLifetimeManager`.
 /// Replaces fixed-tick `DelayedDestructionRing<T, N>` in BufferCache, TextureCache and FenceManager.
 ///
 /// When attached to a `ResourceLifetimeManager`, objects are freed as soon as their exact GPU
@@ -294,30 +296,12 @@ public:
     }
 
     void Push(T&& object, std::uint64_t bytes_hint = 0) {
-        if (m_manager) {
-            const TimelinePoint pt = m_manager->CaptureCurrentPoint();
-            const std::uint64_t epoch = m_manager->CaptureRecorderEpochIfActive();
-            m_manager->AccountRetired(1);
-            if (bytes_hint != 0) {
-                m_manager->AccountPendingBytes(static_cast<std::int64_t>(bytes_hint));
-            }
-            m_timeline_entries.push_back(Entry{pt, epoch, bytes_hint, std::move(object)});
-        } else {
-            m_fallback_rings[m_fallback_index].push_back(std::move(object));
-        }
+        Enqueue(m_manager ? m_manager->CaptureCurrentPoint() : TimelinePoint{}, std::move(object),
+                bytes_hint);
     }
 
     void PushAt(TimelinePoint point, T&& object, std::uint64_t bytes_hint = 0) {
-        if (m_manager) {
-            const std::uint64_t epoch = m_manager->CaptureRecorderEpochIfActive();
-            m_manager->AccountRetired(1);
-            if (bytes_hint != 0) {
-                m_manager->AccountPendingBytes(static_cast<std::int64_t>(bytes_hint));
-            }
-            m_timeline_entries.push_back(Entry{point, epoch, bytes_hint, std::move(object)});
-        } else {
-            m_fallback_rings[m_fallback_index].push_back(std::move(object));
-        }
+        Enqueue(point, std::move(object), bytes_hint);
     }
 
     /// Reclaims all objects whose timeline point has completed (or advances the fallback ring).
@@ -351,6 +335,7 @@ public:
             }
         }
         m_timeline_entries.clear();
+        m_ordered = true;
         for (auto& bucket : m_fallback_rings) {
             bucket.clear();
         }
@@ -375,6 +360,23 @@ private:
         T object;
     };
 
+    void Enqueue(TimelinePoint point, T&& object, std::uint64_t bytes_hint) {
+        if (!m_manager) {
+            m_fallback_rings[m_fallback_index].push_back(std::move(object));
+            return;
+        }
+        const auto epoch = m_manager->CaptureRecorderEpochIfActive();
+        if (m_ordered && !m_timeline_entries.empty()) {
+            const Entry& prev = m_timeline_entries.back();
+            m_ordered = prev.point.IsSatisfiedBy(point) && (!prev.recorder_epoch || epoch);
+        }
+        m_timeline_entries.push_back(Entry{point, epoch, bytes_hint, std::move(object)});
+        m_manager->AccountRetired();
+        if (bytes_hint != 0) {
+            m_manager->AccountPendingBytes(static_cast<std::int64_t>(bytes_hint));
+        }
+    }
+
     std::size_t ReclaimReady() {
         std::size_t freed = 0;
         std::uint64_t freed_bytes = 0;
@@ -388,19 +390,18 @@ private:
             m_timeline_entries.pop_front();
             ++freed;
         }
-        // Out-of-order multi-queue entries: scan remaining items only if any remain and multi-queue
-        // retirement could have placed an earlier-completing entry behind a slower queue.
-        if (m_timeline_entries.size() > 1) {
-            auto it = m_timeline_entries.begin() + 1;
-            while (it != m_timeline_entries.end()) {
-                if (m_manager->IsComplete(it->point, it->recorder_epoch)) {
-                    freed_bytes += it->bytes_hint;
-                    it = m_timeline_entries.erase(it);
-                    ++freed;
-                } else {
-                    ++it;
+        // A blocked head also blocks every later entry on a monotonic timeline.
+        if (!m_ordered && m_timeline_entries.size() > 1) {
+            freed += std::erase_if(m_timeline_entries, [&](const Entry& entry) {
+                if (!m_manager->IsComplete(entry.point, entry.recorder_epoch)) {
+                    return false;
                 }
-            }
+                freed_bytes += entry.bytes_hint;
+                return true;
+            });
+        }
+        if (m_timeline_entries.size() < 2) {
+            m_ordered = true;
         }
         if (freed != 0) {
             m_manager->AccountReclaimed(freed);
@@ -413,6 +414,7 @@ private:
 
     ResourceLifetimeManager* m_manager = nullptr;
     std::deque<Entry> m_timeline_entries;
+    bool m_ordered = true;
     std::size_t m_fallback_index = 0;
     std::array<std::vector<T>, FALLBACK_TICKS> m_fallback_rings;
 };
