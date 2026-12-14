@@ -110,6 +110,7 @@ struct CompiledBlob {
     u32 entry_offset = 0;
     u32 trap_sites = 0;
     u32 call_sites = 0;
+    bool hle_memcpy = false;
     std::vector<AotResumeSite> resumes;
 };
 
@@ -123,7 +124,8 @@ bool SummarizeBlock(u64 pc, const CodeReader& read, NxCpu::Aot::AbiScan::Block& 
 std::vector<u64> ResolveSwitchBlock(u64 pc, u32 bound, const CodeReader& read, const CodeBlockReader& read_table,
                                     u64 module_base, u64 module_size);
 FunctionIR OptimizeFunctionIR(FunctionIR fn, bool aapcs_abi = false, bool preempt = false);
-std::string CompileFunctionX64(FunctionIR src, const AotCompilerOptions& opts, CompiledBlob& out);
+std::string CompileFunctionX64(FunctionIR src, const AotCompilerOptions& opts, CompiledBlob& out,
+                               bool host_entry = false);
 bool EmitHostEntryTrampoline(std::vector<u8>& out_code, bool run_until_exit, bool pin_x8);
 bool EmitMissingTargetStub(u64 target_pc, std::vector<u8>& out_code);
 

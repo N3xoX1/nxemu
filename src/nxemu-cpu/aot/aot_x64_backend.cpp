@@ -190,10 +190,11 @@ public:
 
 class OwnCompiler {
 public:
-    OwnCompiler(const FunctionIR& f, u8* buf, size_t size, AotCompilerOptions o = {})
-        : fn(f), c(buf, size), opts(o), host_entry(false), buf_ptr(buf) {}
+    OwnCompiler(const FunctionIR& f, u8* buf, size_t size, AotCompilerOptions o = {}, bool host_entry_ = false)
+        : fn(f), c(buf, size), opts(o), host_entry(host_entry_), buf_ptr(buf) {}
 
     std::string Run(size_t& entry_offset, size_t& code_size, u32& traps, u32& calls);
+    bool hle_memcpy = false;
     std::vector<AotResumeSite> resumes;
     std::vector<RelocRec> TakeSlotRelocs() { return std::move(slot_relocs); }
     std::vector<NxCpu::Aot::Fault::Site> TakeTrapSites() { return std::move(trap_records); }
@@ -7675,7 +7676,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         }
     }
     ChoosePins();
-    const bool hle_memcpy = HleMemcpyEligible();
+    hle_memcpy = HleMemcpyEligible();
     FlowFlags();
 
     // Inline prologue at offset 0 for guest functions (avoids `jmp labels[0]` on every call).
@@ -7940,21 +7941,24 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
 
 }  // namespace
 
-std::string CompileFunctionX64(FunctionIR src, const AotCompilerOptions& opts, CompiledBlob& out) {
+std::string CompileFunctionX64(FunctionIR src, const AotCompilerOptions& opts, CompiledBlob& out, bool host_entry) {
     // Xbyak writes only the emitted prefix. Reuse the workspace across jobs on this worker.
     static thread_local std::vector<u8> buffer(4u << 20);
     size_t entry = 0, size = 0;
     u32 traps = 0, calls = 0;
+    bool hle_memcpy = false;
     std::vector<RelocRec> relocs;
     std::vector<NxCpu::Aot::Fault::Site> trap_list;
     try {
         src.abi_known = src.abi_known && opts.verified_abi;  // facts only with the option
-        const FunctionIR opt = OptimizeFunctionIR(std::move(src), opts.aapcs_abi, opts.preempt_check);
-        OwnCompiler oc(opt, buffer.data(), buffer.size(), opts);
+        const FunctionIR opt = host_entry ? std::move(src)
+                                          : OptimizeFunctionIR(std::move(src), opts.aapcs_abi, opts.preempt_check);
+        OwnCompiler oc(opt, buffer.data(), buffer.size(), opts, host_entry);
         std::string err = oc.Run(entry, size, traps, calls);
         if (!err.empty()) {
             return err;
         }
+        hle_memcpy = oc.hle_memcpy;
         out.resumes = std::move(oc.resumes);
         relocs = oc.TakeSlotRelocs();
         trap_list = oc.TakeTrapSites();
@@ -7967,6 +7971,7 @@ std::string CompileFunctionX64(FunctionIR src, const AotCompilerOptions& opts, C
     out.entry_offset = static_cast<u32>(entry);
     out.trap_sites = traps;
     out.call_sites = calls;
+    out.hle_memcpy = hle_memcpy;
     return {};
 }
 
@@ -8086,7 +8091,7 @@ bool EmitMissingTargetStub(u64 target_pc, std::vector<u8>& out_code) {
 #else
 #include "aot_ir_types.h"
 namespace NxCpu::Aot::Internal {
-std::string CompileFunctionX64(FunctionIR, const AotCompilerOptions&, CompiledBlob&) { return "x86-64 host required"; }
+std::string CompileFunctionX64(FunctionIR, const AotCompilerOptions&, CompiledBlob&, bool) { return "x86-64 host required"; }
 bool EmitHostEntryTrampoline(std::vector<u8>&, bool, bool) { return false; }
 bool EmitMissingTargetStub(u64, std::vector<u8>&) { return false; }
 }
