@@ -6,6 +6,7 @@
 //   2. Direct call slot fallback stub (AotExitUnsupported) -> background compile -> native patched call
 //   3. 2nd-boot ASLR disk cache reload with slot relocations (0 compiles)
 #include "aot_compiler.h"
+#include "aot_fp_helpers.h"
 #include "aot_ir_types.h"
 #include "aot_runtime.h"
 
@@ -2057,6 +2058,18 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
             };
             for (size_t i = 0; i < std::size(vzu_fn); ++i) std::memcpy(mem + vzu_pc + i * 4, &vzu_fn[i], 4);
 
+            // Function 9: Inline exact FRECPE & FRSQRTE (scalar f32, scalar f64, vector 4xf32)
+            const uint64_t est_pc = 0x10860;
+            const uint32_t est_fn[] = {
+                0x5EA1D820u,  // frecpe s0, s1
+                0x7EA1D862u,  // frsqrte s2, s3
+                0x7EE1D8A4u,  // frsqrte d4, d5
+                0x4EA1D8E6u,  // frecpe v6.4s, v7.4s
+                0x6EA1D928u,  // frsqrte v8.4s, v9.4s
+                0xD65F03C0u,  // ret
+            };
+            for (size_t i = 0; i < std::size(est_fn); ++i) std::memcpy(mem + est_pc + i * 4, &est_fn[i], 4);
+
             AotCompilerOptions safe_opts = AotCompilerOptions::Recomp();
             safe_opts.hw_write_track = false;
             safe_opts.preempt_check = true;
@@ -2074,7 +2087,7 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
             safe_key.build_id[0] = 0x30;
             safe_key.nso_hash = 0x30303030ull;
             safe_tier.RegisterModule(kModBase, kModSize, safe_key);
-            for (uint64_t pc : {oob_pc, alias_pc, mismatch_pc, rsqrts_pc, pbase_pc, fma_fz_pc, addv_pc, vzu_pc}) {
+            for (uint64_t pc : {oob_pc, alias_pc, mismatch_pc, rsqrts_pc, pbase_pc, fma_fz_pc, addv_pc, vzu_pc, est_pc}) {
                 for (int k = 0; k < 3; ++k) (void)safe_tier.LookupOrProfile(pc);
             }
             safe_tier.WaitIdle();
@@ -2086,6 +2099,7 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
             CHECK(safe_tier.Lookup(fma_fz_pc) != nullptr);
             CHECK(safe_tier.Lookup(addv_pc) != nullptr);
             CHECK(safe_tier.Lookup(vzu_pc) != nullptr);
+            CHECK(safe_tier.Lookup(est_pc) != nullptr);
 
             // Swallow-unmapped fallback matching production AotCompiler::MemFallback
             static auto swallow_fb = +[](void*, uint64_t, uint64_t info, uint64_t* buf) -> uint32_t {
@@ -2322,6 +2336,43 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                 CHECK(out0[0] == 3.5f);
                 CHECK(out4[0] == 3.5f && out4[1] == 7.0f && out4[2] == -10.0f && out4[3] == 8.0f);
                 fast_tier->Shutdown();
+            }
+            // Test 10: Inline exact FRECPE & FRSQRTE (fast normal path + cold fallback for 0/neg/subnormal/exp253/Inf/NaN)
+            {
+                const uint32_t norm_s[4] = {0x3F800000u, 0x40400000u, 0xBF400000u, 0x7E000000u};  // 1.0, 3.0, -0.75, exp=252
+                const uint32_t norm_p[4] = {0x3F800000u, 0x40800000u, 0x00800000u, 0x7F7FFFFFu};  // 1.0, 4.0, FLT_MIN, FLT_MAX
+                const uint32_t edge_s[4] = {0x00000000u, 0x7E800000u, 0x7F800000u, 0x00400000u};  // +0, exp=253, +Inf, subnormal
+                const uint32_t edge_p[4] = {0xBF800000u, 0x00000000u, 0x7F800000u, 0x7FC00001u};  // -1.0, +0, +Inf, qNaN
+                for (int round = 0; round < 2; ++round) {
+                    auto st = std::make_unique<AotGuestState>();
+                    const uint32_t* in_r = round == 0 ? norm_s : edge_s;
+                    const uint32_t* in_q = round == 0 ? norm_p : edge_p;
+                    const uint64_t in_d = round == 0 ? 0x4010000000000000ull : 0xBFF0000000000000ull;  // 4.0 vs -1.0
+                    std::memcpy(st->v[1], &in_r[1], 4);
+                    std::memcpy(st->v[3], &in_q[1], 4);
+                    std::memcpy(st->v[5], &in_d, 8);
+                    std::memcpy(st->v[7], in_r, 16);
+                    std::memcpy(st->v[9], in_q, 16);
+                    st->fpcr = round == 0 ? 0x01000000u : 0x00000000u;
+                    st->x[30] = 0xDEAD3009ull;
+                    st->sp = 0x80000;
+                    CHECK(AotCompiler::Execute(safe_tier, *st, mem, safe_tier.Lookup(est_pc)) == 0xDEAD3009ull);
+                    CHECK(st->exit == AotExitNone);
+                    uint32_t o0 = 0, o2 = 0, o6[4]{}, o8[4]{};
+                    uint64_t o4 = 0;
+                    std::memcpy(&o0, st->v[0], 4);
+                    std::memcpy(&o2, st->v[2], 4);
+                    std::memcpy(&o4, st->v[4], 8);
+                    std::memcpy(o6, st->v[6], 16);
+                    std::memcpy(o8, st->v[8], 16);
+                    CHECK(o0 == FpHelper::Lane<uint32_t>(FpHelper::Info(FpHelper::kRecipEst, 32, true), in_r[1], 0, 0, st->fpcr));
+                    CHECK(o2 == FpHelper::Lane<uint32_t>(FpHelper::Info(FpHelper::kRSqrtEst, 32, true), in_q[1], 0, 0, st->fpcr));
+                    CHECK(o4 == FpHelper::Lane<uint64_t>(FpHelper::Info(FpHelper::kRSqrtEst, 64, true), in_d, 0, 0, st->fpcr));
+                    for (int k = 0; k < 4; ++k) {
+                        CHECK(o6[k] == FpHelper::Lane<uint32_t>(FpHelper::Info(FpHelper::kRecipEst, 32, false), in_r[k], 0, 0, st->fpcr));
+                        CHECK(o8[k] == FpHelper::Lane<uint32_t>(FpHelper::Info(FpHelper::kRSqrtEst, 32, false), in_q[k], 0, 0, st->fpcr));
+                    }
+                }
             }
             safe_tier.Shutdown();
         }

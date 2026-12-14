@@ -255,7 +255,10 @@ private:
     bool needs_indirect_miss = false;
     Label wt_mark_thunk, cold_save_thunk, cold_restore_thunk;
     Label const_fma_abs32, const_fma_min32, const_fma_abs64, const_fma_min64;
+    Label const_est_min32, const_est_max32, const_est_exp32, const_est_rmax32;
+    Label const_est_mask32, const_est_half32, const_est_bit15, const_est_one32;
     bool needs_fma_const32 = false, needs_fma_const64 = false;
+    bool needs_rsqrt_vec32 = false, needs_recip_vec32 = false;
     u32 wt_cold_count = 0, fp_cold_count = 0;
     bool has_calls = false;
     bool PinX8() const { return (opts.ToIrOptionFlags() & IrOptPinX8) != 0; }

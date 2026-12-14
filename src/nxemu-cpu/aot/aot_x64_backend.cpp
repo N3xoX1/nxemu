@@ -1471,7 +1471,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
             if (fn.needs_default_fpcr) stop(fpcr, AotExitFpcr);
         }
     }
-    if (needs_fma_const32 || needs_fma_const64) {
+    if (needs_fma_const32 || needs_fma_const64 || needs_rsqrt_vec32 || needs_recip_vec32) {
         c.align(16);
         if (needs_fma_const32) {
             c.L(const_fma_abs32);
@@ -1486,6 +1486,28 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
             c.L(const_fma_min64);
             c.dq(0x0010000000000000ull);
             c.dq(0x0010000000000000ull);
+        }
+        if (needs_rsqrt_vec32 || needs_recip_vec32) {
+            c.L(const_est_min32);
+            for (int k = 0; k < 4; ++k) c.dd(0x00800000u);
+            c.L(const_est_mask32);
+            for (int k = 0; k < 4; ++k) c.dd(0xFFFF8000u);
+            c.L(const_est_half32);
+            for (int k = 0; k < 4; ++k) c.dd(0x00004000u);
+            c.L(const_est_one32);
+            for (int k = 0; k < 4; ++k) c.dd(0x3F800000u);
+            if (needs_rsqrt_vec32) {
+                c.L(const_est_max32);
+                for (int k = 0; k < 4; ++k) c.dd(0x7F7FFFFFu);
+                c.L(const_est_bit15);
+                for (int k = 0; k < 4; ++k) c.dd(0x00008000u);
+            }
+            if (needs_recip_vec32) {
+                c.L(const_est_exp32);
+                for (int k = 0; k < 4; ++k) c.dd(0x7F800000u);
+                c.L(const_est_rmax32);
+                for (int k = 0; k < 4; ++k) c.dd(0x7E000000u);
+            }
         }
     }
     code_size = c.getSize();

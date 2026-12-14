@@ -1525,12 +1525,32 @@ bool OwnCompiler::LowerInst(u32 g) {
         const Xmm x = ArgXmm(i, 0);
         const Xmm d = DefXmm(g);
         {
+            // Exact ARMv8 FRECPE inline fast path for normal input & normal result (biased exp in [1, 252]):
+            // 1.0f / ((x & 0xFFFF8000) | 0x4000), rounded half-up to 8 mantissa bits. Zero exceptions/FZ impact.
+            const Reg64 t = ScratchGpr();
+            const Xmm v = ScratchXmm();
             Label cold, back;
-            c.jmp(cold, CodeGenerator::T_NEAR);
+            c.vmovd(t.cvt32(), x);
+            c.and_(t.cvt32(), 0x7F800000u);
+            c.sub(t.cvt32(), 0x00800000u);
+            c.cmp(t.cvt32(), 0x7D800000u);  // 0x7E000000 - 0x00800000
+            c.ja(cold, CodeGenerator::T_NEAR);
+            c.vmovd(t.cvt32(), x);
+            c.and_(t.cvt32(), 0xFFFF8000u);
+            c.or_(t.cvt32(), 0x00004000u);
+            c.vmovd(v, t.cvt32());
+            c.mov(t.cvt32(), 0x3F800000u);  // 1.0f
+            c.vmovd(d, t.cvt32());
+            c.vdivss(d, d, v);
+            c.vmovd(t.cvt32(), d);
+            c.add(t.cvt32(), 0x00004000u);
+            c.and_(t.cvt32(), 0xFFFF8000u);
+            c.vmovd(d, t.cvt32());
             c.L(back);
             FpCold(cold, back, {x.getIdx()}, d.getIdx(), 1, FpHelper::Info(FpHelper::kRecipEst, 32, true));
         }
         if (!xmm_class[Pos(g)]) {
+            locked_gpr = 0;
             const Reg64 r = R(AllocGpr(static_cast<int>(g)));
             c.vmovd(r.cvt32(), d);
             xmm_owner[d.getIdx()] = kFree;
@@ -1544,12 +1564,58 @@ bool OwnCompiler::LowerInst(u32 g) {
         const Xmm x = ArgXmm(i, 0);
         const Xmm d = DefXmm(g);
         {
+            // Exact ARMv8 FRSQRTE inline fast path for positive normals (exp in [1, 254] / [1, 2046]):
+            // 1.0 / sqrt((x & mask) | bit), rounded half-up to 8 mantissa bits. Zero exceptions/FZ impact.
+            const Reg64 t = ScratchGpr();
+            const Xmm v = ScratchXmm();
             Label cold, back;
-            c.jmp(cold, CodeGenerator::T_NEAR);
+            if (wide) {
+                const Reg64 m = ScratchGpr();
+                c.vmovq(t, x);
+                c.mov(m, 0x0010000000000000ull);
+                c.sub(t, m);
+                c.mov(m, 0x7FDFFFFFFFFFFFFFull);  // 0x7FEFFFFFFFFFFFFF - 0x0010000000000000
+                c.cmp(t, m);
+                c.ja(cold, CodeGenerator::T_NEAR);
+                c.vmovq(t, x);
+                c.mov(m, 0xFFFFF00000000000ull);
+                c.and_(t, m);
+                c.mov(m, 0x0000100000000000ull);
+                c.or_(t, m);
+                c.vmovq(v, t);
+                c.vsqrtsd(v, v, v);
+                c.mov(t, 0x3FF0000000000000ull);  // 1.0
+                c.vmovq(d, t);
+                c.vdivsd(d, d, v);
+                c.vmovq(t, d);
+                c.mov(m, 0x0000080000000000ull);
+                c.add(t, m);
+                c.mov(m, 0xFFFFF00000000000ull);
+                c.and_(t, m);
+                c.vmovq(d, t);
+            } else {
+                c.vmovd(t.cvt32(), x);
+                c.sub(t.cvt32(), 0x00800000u);
+                c.cmp(t.cvt32(), 0x7EFFFFFFu);  // 0x7F7FFFFF - 0x00800000
+                c.ja(cold, CodeGenerator::T_NEAR);
+                c.vmovd(t.cvt32(), x);
+                c.and_(t.cvt32(), 0xFFFF8000u);
+                c.or_(t.cvt32(), 0x00008000u);
+                c.vmovd(v, t.cvt32());
+                c.vsqrtss(v, v, v);
+                c.mov(t.cvt32(), 0x3F800000u);  // 1.0f
+                c.vmovd(d, t.cvt32());
+                c.vdivss(d, d, v);
+                c.vmovd(t.cvt32(), d);
+                c.add(t.cvt32(), 0x00004000u);
+                c.and_(t.cvt32(), 0xFFFF8000u);
+                c.vmovd(d, t.cvt32());
+            }
             c.L(back);
             FpCold(cold, back, {x.getIdx()}, d.getIdx(), wide ? 2 : 1, FpHelper::Info(FpHelper::kRSqrtEst, wide ? 64 : 32, true));
         }
         if (!xmm_class[Pos(g)]) {
+            locked_gpr = 0;
             const Reg64 r = R(AllocGpr(static_cast<int>(g)));
             wide ? c.vmovq(r, d) : c.vmovd(r.cvt32(), d);
             xmm_owner[d.getIdx()] = kFree;
@@ -2158,8 +2224,24 @@ bool OwnCompiler::LowerInst(u32 g) {
     case Op::FPVectorRSqrtEstimate32: {
         const Xmm a = ArgXmm(i, 0);
         const Xmm d = DefXmm(g);
+        const Xmm v = ScratchXmm();
+        needs_rsqrt_vec32 = true;
         Label cold, back;
-        c.jmp(cold, CodeGenerator::T_NEAR);
+        // Positive normal check on all 4 lanes: 0x00800000 <= signed(a[k]) <= 0x7F7FFFFF
+        c.vmovdqu(d, ptr[rip + const_est_min32]);
+        c.vpcmpgtd(d, d, a);
+        c.vpcmpgtd(v, a, ptr[rip + const_est_max32]);
+        c.vpor(d, d, v);
+        c.vptest(d, d);
+        c.jnz(cold, CodeGenerator::T_NEAR);
+        // Exact ARMv8 FRSQRTE inline on all 4 lanes
+        c.vpand(v, a, ptr[rip + const_est_mask32]);
+        c.vpor(v, v, ptr[rip + const_est_bit15]);
+        c.vsqrtps(v, v);
+        c.vmovups(d, ptr[rip + const_est_one32]);
+        c.vdivps(d, d, v);
+        c.vpaddd(d, d, ptr[rip + const_est_half32]);
+        c.vpand(d, d, ptr[rip + const_est_mask32]);
         c.L(back);
         FpCold(cold, back, {a.getIdx()}, d.getIdx(), 0, FpHelper::Info(FpHelper::kRSqrtEst, 32, false));
         break;
@@ -2480,8 +2562,24 @@ bool OwnCompiler::LowerInst(u32 g) {
     case Op::FPVectorRecipEstimate32: {
         const Xmm a = ArgXmm(i, 0);
         const Xmm d = DefXmm(g);
+        const Xmm v = ScratchXmm();
+        needs_recip_vec32 = true;
         Label cold, back;
-        c.jmp(cold, CodeGenerator::T_NEAR);
+        // Normal input & normal result check on all 4 lanes: 0x00800000 <= (a[k] & 0x7F800000) <= 0x7E000000
+        c.vpand(v, a, ptr[rip + const_est_exp32]);
+        c.vmovdqu(d, ptr[rip + const_est_min32]);
+        c.vpcmpgtd(d, d, v);
+        c.vpcmpgtd(v, v, ptr[rip + const_est_rmax32]);
+        c.vpor(d, d, v);
+        c.vptest(d, d);
+        c.jnz(cold, CodeGenerator::T_NEAR);
+        // Exact ARMv8 FRECPE inline on all 4 lanes
+        c.vpand(v, a, ptr[rip + const_est_mask32]);
+        c.vpor(v, v, ptr[rip + const_est_half32]);
+        c.vmovups(d, ptr[rip + const_est_one32]);
+        c.vdivps(d, d, v);
+        c.vpaddd(d, d, ptr[rip + const_est_half32]);
+        c.vpand(d, d, ptr[rip + const_est_mask32]);
         c.L(back);
         FpCold(cold, back, {a.getIdx()}, d.getIdx(), 0, FpHelper::Info(FpHelper::kRecipEst, 32, false));
         break;
