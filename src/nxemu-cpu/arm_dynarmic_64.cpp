@@ -194,7 +194,7 @@ public:
             break;
         case Dynarmic::A64::InstructionCacheOperation::InvalidateAllToPoUInnerSharable:
         default:
-            LOG_DEBUG(Core_ARM, "Unprocesseed instruction cache operation: {}", op);
+            LOG_DEBUG(Core_ARM, "Unprocessed instruction cache operation: {}", op);
             break;
         }
 
@@ -212,7 +212,7 @@ public:
         case Dynarmic::A64::Exception::Yield:
             return;
         case Dynarmic::A64::Exception::NoExecuteFault:
-            LOG_CRITICAL(Core_ARM, "Cannot execute instruction at unmapped address {:#016x}", pc);
+            LOG_CRITICAL(Core_ARM, "Cannot execute instruction at unmapped address {:#018x}", pc);
             ReturnException(pc, TranslateDynarmicHaltReason(CpuHaltReason::PrefetchAbort));
             return;
         default:
@@ -223,7 +223,7 @@ public:
             else
             {
                 m_process.LogBacktrace(m_parent);
-                LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:08X}, code = {:08X})", static_cast<std::size_t>(exception), pc, m_memory.Read32(pc));
+                LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:#018x}, code = {:#010x})", static_cast<std::size_t>(exception), pc, m_memory.Read32(pc));
             }
         }
     }
