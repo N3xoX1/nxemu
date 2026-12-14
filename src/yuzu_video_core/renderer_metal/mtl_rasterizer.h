@@ -20,7 +20,6 @@
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
-#include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/rasterizer_interface.h"

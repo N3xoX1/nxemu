@@ -328,12 +328,6 @@ public:
         return m_compute_writes->Epoch();
     }
 
-    void SetGpuModifiedDevicePages(std::uint64_t device_addr, std::uint64_t size) noexcept {
-        m_gpu_modified_device_pages->Set(device_addr, size);
-    }
-    void ClearGpuModifiedDevicePages(std::uint64_t device_addr, std::uint64_t size) noexcept {
-        m_gpu_modified_device_pages->Clear(device_addr, size);
-    }
     [[nodiscard]] bool AnyGpuModifiedDevicePages(std::uint64_t device_addr,
                                                  std::uint64_t size) const noexcept {
         return m_gpu_modified_device_pages->Any(device_addr, size);

@@ -4,6 +4,7 @@
 // Standalone ROM-less unit tests for G1.1 (T10 ResourceLifetimeManager) and
 // G1.3 (Active Coherency Manager, contract invariants I1-I7 & section 5.7).
 
+#include <array>
 #include <atomic>
 #include <cassert>
 #include <cstdint>
@@ -317,9 +318,9 @@ void TestCoherenceInvariantsI1ToI7() {
     assert(cm.ComputeWriteEpoch() > ce0);
 
     assert(!cm.AnyGpuModifiedDevicePages(0x400000, 4096));
-    cm.SetGpuModifiedDevicePages(0x400000, 4096);
+    cm.AddBufferGpuModifiedRange(0x400000, 4096);
     assert(cm.AnyGpuModifiedDevicePages(0x400000, 4096));
-    cm.ClearGpuModifiedDevicePages(0x400000, 4096);
+    cm.SubtractBufferGpuModifiedRange(0x400000, 4096);
     assert(!cm.AnyGpuModifiedDevicePages(0x400000, 4096));
 
     // Wave R3: unified protected-download lanes (Buffer + Image).

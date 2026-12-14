@@ -14,7 +14,6 @@
 #include "yuzu_common/range_sets.inc"
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
-#include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "video_settings.h"

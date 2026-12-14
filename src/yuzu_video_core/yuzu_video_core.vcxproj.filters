@@ -64,6 +64,12 @@
     <Filter Include="Source Files\coherence">
       <UniqueIdentifier>{f08af8cf-ec49-44e1-8c2b-12e9b9ae7519}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Header Files\lifetime">
+      <UniqueIdentifier>{4c8d1f2a-6b3e-4e9a-9f12-8a7c3d5e6b01}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\lifetime">
+      <UniqueIdentifier>{7e3a9c1b-2d4f-4a8c-8b21-5f6e9d0c4a02}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files">
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
@@ -189,8 +195,11 @@
     <ClInclude Include="coherence\contract.h">
       <Filter>Header Files\coherence</Filter>
     </ClInclude>
-    <ClInclude Include="coherence\observer.h">
+    <ClInclude Include="coherence\manager.h">
       <Filter>Header Files\coherence</Filter>
+    </ClInclude>
+    <ClInclude Include="lifetime\resource_lifetime.h">
+      <Filter>Header Files\lifetime</Filter>
     </ClInclude>
     <ClInclude Include="buffer_cache\buffer_base.h">
       <Filter>Header Files\buffer_cache</Filter>
@@ -770,8 +779,11 @@
     <ClCompile Include="ir\maxwell_frontend.cpp">
       <Filter>Source Files\ir</Filter>
     </ClCompile>
-    <ClCompile Include="coherence\observer.cpp">
+    <ClCompile Include="coherence\manager.cpp">
       <Filter>Source Files\coherence</Filter>
+    </ClCompile>
+    <ClCompile Include="lifetime\resource_lifetime.cpp">
+      <Filter>Source Files\lifetime</Filter>
     </ClCompile>
     <ClCompile Include="host1x\gpu_device_memory_manager.cpp">
       <Filter>Source Files\host1x</Filter>

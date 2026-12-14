@@ -33,7 +33,6 @@
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/coherence/manager.h"
-#include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
