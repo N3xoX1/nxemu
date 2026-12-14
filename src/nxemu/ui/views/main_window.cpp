@@ -405,20 +405,21 @@ bool MainWindow::Create()
         {
             return {};
         }
-        // The picture the console keeps of the game for its applets, 1280x720 RGBA.
-        IVideo & video = m_session.Modules().Video();
         uint32_t width = 0, height = 0;
-        const uint32_t size = video.GetLinearAppletCaptureBuffer(nullptr, 0, &width, &height);
-        std::vector<uint8_t> pixels(size);
-        if (size == 0 || video.GetLinearAppletCaptureBuffer(pixels.data(), size, &width, &height) != size)
-        {
-            return {};
-        }
-        constexpr int kBlurRadius = 8;
-        return m_window.Renderer().AddPixelImage(std::move(pixels), width, height, kBlurRadius);
+        std::vector<uint8_t> pixels = ReadGamePicture(m_session.Modules().Video(), width, height);
+        return m_window.Renderer().AddPixelImage(std::move(pixels), width, height, kAppletBackdropBlurRadius);
     };
     const std::function<void(const std::string &)> releaseBackdrop = [this](const std::string & source) { m_window.Renderer().RemoveMemoryImage(source); };
     m_softwareKeyboard->SetBackdrop(captureBackdrop, releaseBackdrop);
+    m_softwareKeyboard->SetHostTextInput([](bool on) {
+        SDL_Window * window = SDL_GetKeyboardFocus();
+        if (window == nullptr)
+        {
+            return false;
+        }
+        on ? SDL_StartTextInput(window) : SDL_StopTextInput(window);
+        return true;
+    });
     m_miiEditor = std::make_unique<MiiEditor>(m_document->GetElementById("mii-layer"));
     m_appletMessage = std::make_unique<AppletMessage>(m_document->GetElementById("msg-layer"));
     m_appletMessage->SetBackdrop(captureBackdrop, releaseBackdrop);

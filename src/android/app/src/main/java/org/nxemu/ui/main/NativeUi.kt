@@ -21,6 +21,9 @@ object NativeUi {
     external fun create(host: UiHost, mode: Int): Long
     external fun destroy(screen: Long)
 
+    /** The screen of the applets games open, the same for the life of the app: never destroyed. */
+    external fun openApplets(dark: Boolean): Long
+
     external fun setSurface(screen: Long, surface: Surface?, width: Int, height: Int)
     external fun setMetrics(screen: Long, density: Float, left: Int, top: Int, right: Int, bottom: Int)
     external fun touch(screen: Long, action: Int, x: Float, y: Float)

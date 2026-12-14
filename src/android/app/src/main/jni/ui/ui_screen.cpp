@@ -1,5 +1,4 @@
 #include "ui_screen.h"
-#include "ui_host.h"
 #include "ui_renderer.h"
 #include "ui_thread.h"
 
@@ -12,9 +11,8 @@ namespace
     int s_nextContext = 0;
 }
 
-UiScreen::UiScreen(std::unique_ptr<UiHost> host, UiActivity::Mode mode) :
-    m_host(std::move(host)),
-    m_mode(mode)
+UiScreen::UiScreen(MakeView makeView) :
+    m_makeView(std::move(makeView))
 {
 }
 
@@ -22,7 +20,7 @@ UiScreen::~UiScreen()
 {
     UiThread::Instance().RemoveScreen(this);
     SetWindow(nullptr, 0, 0);
-    m_activity.reset();
+    m_view.reset();
     if (m_context != nullptr)
     {
         Rml::RemoveContext(m_context->GetName());
@@ -41,8 +39,8 @@ bool UiScreen::Create()
     {
         return false;
     }
-    m_activity = std::make_unique<UiActivity>(*m_context, *m_host, thread.Renderer(), m_mode);
-    if (!m_activity->Load())
+    m_view = m_makeView(*m_context);
+    if (!m_view->Load())
     {
         return false;
     }
@@ -73,9 +71,9 @@ void UiScreen::SetWindow(ANativeWindow * window, int width, int height)
     if (m_context != nullptr && width > 0 && height > 0)
     {
         m_context->SetDimensions({width, height});
-        if (m_activity)
+        if (m_view)
         {
-            m_activity->Resized();
+            m_view->Resized();
         }
     }
 }
@@ -87,7 +85,7 @@ void UiScreen::SetMetrics(float density, int insetLeft, int insetTop, int insetR
         return;
     }
     m_context->SetDensityIndependentPixelRatio(density);
-    m_activity->SetInsets(insetLeft, insetTop, insetRight, insetBottom);
+    m_view->SetInsets(insetLeft, insetTop, insetRight, insetBottom);
 }
 
 void UiScreen::Touch(int action, float x, float y)
@@ -135,15 +133,15 @@ void UiScreen::Touch(int action, float x, float y)
 
 void UiScreen::Event(const std::string & name, const std::string & payload)
 {
-    if (m_activity)
+    if (m_view)
     {
-        m_activity->Event(name, payload);
+        m_view->Event(name, payload);
     }
 }
 
 bool UiScreen::Animating() const
 {
-    return m_activity && m_activity->Animating();
+    return m_view && m_view->Animating();
 }
 
 void UiScreen::Render(UiRenderer & renderer)
@@ -152,11 +150,10 @@ void UiScreen::Render(UiRenderer & renderer)
     {
         return;
     }
-    m_activity->Update();
+    m_view->Update();
     m_context->Update();
     renderer.SetViewport(m_width, m_height);
-    renderer.BeginFrame();
-    renderer.Clear();
+    renderer.BeginTransparentFrame();
     m_context->Render();
     renderer.EndFrame();
 }

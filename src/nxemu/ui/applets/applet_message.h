@@ -1,6 +1,5 @@
 #pragma once
 #include "applet_input.h"
-#include <SDL3/SDL.h>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -12,6 +11,7 @@ namespace Rml
 {
 class Element;
 } // namespace Rml
+union SDL_Event;
 
 // Shown in place of the console's error applet. The game carries on once the player closes it.
 class AppletMessage final :
@@ -28,12 +28,15 @@ public:
     void ShowCustomErrorText(uint32_t error_category, uint32_t error_number, const char * dialog_text_utf8, const char * fullscreen_text_utf8, void * user_data, SimpleFinishedFn finished) const override;
 
     void Update(ISystemModules * modules);
+    // Desktop only: defined with the other SDL key handling in views/applet_keys.cpp.
     bool HandleEvent(const SDL_Event & event);
     bool Visible() const { return m_visible; }
     // The emulated system is going away: forget its applet without answering it.
     void Abandon();
     // Where the error dialogs' background comes from, as for the software keyboard.
     void SetBackdrop(std::function<std::string()> capture, std::function<void(const std::string &)> release);
+    // As for the software keyboard.
+    void SetWake(std::function<void()> wake) { m_wake = std::move(wake); }
 
 private:
     AppletMessage(const AppletMessage &) = delete;
@@ -88,6 +91,7 @@ private:
     mutable uint64_t m_generation = 0;
     mutable void * m_user = nullptr;
     mutable SimpleFinishedFn m_finished = nullptr;
+    std::function<void()> m_wake;
 
     // Interface thread state.
     Command m_shown{Command::Type::Show};

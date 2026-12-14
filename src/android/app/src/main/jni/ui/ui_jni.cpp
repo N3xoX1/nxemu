@@ -1,4 +1,6 @@
 #include "ui_activity.h"
+#include "ui_applets.h"
+#include "ui_files.h"
 #include "ui_host.h"
 #include "ui_language.h"
 #include "ui_screen.h"
@@ -33,6 +35,19 @@ namespace
             }
         });
     }
+
+    jlong CreateScreen(UiScreen::MakeView makeView)
+    {
+        const jlong handle = s_nextScreen++;
+        UiThread::Instance().Post([handle, makeView = std::move(makeView)] {
+            std::unique_ptr<UiScreen> screen = std::make_unique<UiScreen>(makeView);
+            if (screen->Create())
+            {
+                s_screens[handle] = std::move(screen);
+            }
+        });
+        return handle;
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL Java_org_nxemu_ui_main_NativeUi_start(JNIEnv * env, jobject /*thiz*/, jobject assetManager)
@@ -42,16 +57,23 @@ extern "C" JNIEXPORT void JNICALL Java_org_nxemu_ui_main_NativeUi_start(JNIEnv *
 
 extern "C" JNIEXPORT jlong JNICALL Java_org_nxemu_ui_main_NativeUi_create(JNIEnv * env, jobject /*thiz*/, jobject host, jint mode)
 {
-    const jlong handle = s_nextScreen++;
-    auto screen = std::make_shared<std::unique_ptr<UiScreen>>(
-        std::make_unique<UiScreen>(std::make_unique<UiHost>(env, host), static_cast<UiActivity::Mode>(mode)));
-    UiThread::Instance().Post([handle, screen] {
-        if ((*screen)->Create())
+    const std::shared_ptr<UiHost> uiHost = std::make_shared<UiHost>(env, host);
+    return CreateScreen([uiHost, mode](Rml::Context & context) {
+        return std::make_unique<UiActivity>(context, *uiHost, UiThread::Instance().Renderer(), static_cast<UiActivity::Mode>(mode));
+    });
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_org_nxemu_ui_main_NativeUi_openApplets(JNIEnv * /*env*/, jobject /*thiz*/, jboolean dark)
+{
+    UiThread::Instance().Post([dark] {
+        if (UiThread::Instance().Ready())
         {
-            s_screens[handle] = std::move(*screen);
+            UiThread::Instance().Files().SetDark(dark);
         }
     });
-    return handle;
+    static const jlong s_applets = CreateScreen([](Rml::Context & context) { return std::make_unique<UiApplets>(context, UiThread::Instance().Renderer()); });
+    WithScreen(s_applets, [](UiScreen & screen) { screen.Event("opened", ""); });
+    return s_applets;
 }
 
 extern "C" JNIEXPORT void JNICALL Java_org_nxemu_ui_main_NativeUi_destroy(JNIEnv * /*env*/, jobject /*thiz*/, jlong handle)

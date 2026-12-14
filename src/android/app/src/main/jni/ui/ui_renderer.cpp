@@ -2,6 +2,7 @@
 
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/FileInterface.h>
+#include <GLES3/gl3.h>
 #include <stb_image.h>
 
 namespace
@@ -24,16 +25,37 @@ namespace
     }
 }
 
+void UiRenderer::BeginTransparentFrame()
+{
+    // BeginFrame draws to a layer that EndFrame blends over the surface, whose contents are undefined until cleared.
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    BeginFrame();
+}
+
+std::string UiRenderer::NextMemorySource()
+{
+    return kMemoryScheme + std::to_string(m_nextMemoryImage++);
+}
+
 std::string UiRenderer::AddMemoryImage(std::vector<uint8_t> encoded)
 {
-    std::string source = kMemoryScheme + std::to_string(m_nextMemoryImage++);
+    std::string source = NextMemorySource();
     m_memoryImages.emplace(source, std::move(encoded));
+    return source;
+}
+
+std::string UiRenderer::AddPixelImage(std::vector<uint8_t> rgba, int width, int height)
+{
+    std::string source = NextMemorySource();
+    m_pixelImages.emplace(source, PixelImage{std::move(rgba), width, height});
     return source;
 }
 
 void UiRenderer::RemoveMemoryImage(const std::string & source)
 {
-    if (m_memoryImages.erase(source) != 0)
+    if (m_memoryImages.erase(source) != 0 || m_pixelImages.erase(source) != 0)
     {
         Rml::ReleaseTexture(source);
     }
@@ -41,9 +63,15 @@ void UiRenderer::RemoveMemoryImage(const std::string & source)
 
 Rml::TextureHandle UiRenderer::LoadTexture(Rml::Vector2i & dimensions, const Rml::String & source)
 {
+    if (const std::unordered_map<std::string, PixelImage>::iterator itr = m_pixelImages.find(source); itr != m_pixelImages.end())
+    {
+        const PixelImage & image = itr->second;
+        dimensions = {image.width, image.height};
+        return GenerateTexture({reinterpret_cast<const Rml::byte *>(image.rgba.data()), image.rgba.size()}, dimensions);
+    }
     std::vector<uint8_t> file;
     const std::vector<uint8_t> * encoded = &file;
-    if (const auto itr = m_memoryImages.find(source); itr != m_memoryImages.end())
+    if (const std::unordered_map<std::string, std::vector<uint8_t>>::iterator itr = m_memoryImages.find(source); itr != m_memoryImages.end())
     {
         encoded = &itr->second;
     }

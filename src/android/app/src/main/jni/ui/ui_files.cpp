@@ -2,6 +2,7 @@
 
 #include <android/asset_manager.h>
 #include <cstdio>
+#include <nxemu/ui/applets/applet_palette.h>
 #include <RmlUi/Core/Log.h>
 
 namespace
@@ -170,7 +171,12 @@ std::string UiFiles::Resolve(std::string_view source) const
         resolved.append(source.substr(cursor, at - cursor));
         const std::string_view name = source.substr(at + 6, end - at - 6);
         const auto colour = std::find_if(std::begin(kColours), std::end(kColours), [&](const auto & item) { return name == item.name; });
-        if (colour == std::end(kColours))
+        const AppletColour * const appletColour = colour == std::end(kColours) ? FindAppletColour(name) : nullptr;
+        if (appletColour != nullptr)
+        {
+            resolved.append(m_dark ? appletColour->dark : appletColour->light);
+        }
+        else if (colour == std::end(kColours))
         {
             Rml::Log::Message(Rml::Log::LT_ERROR, "Unknown UI palette colour: %.*s", static_cast<int>(name.size()), name.data());
             resolved.append(source.substr(at, end - at + 1));

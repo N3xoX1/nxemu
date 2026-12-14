@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.nxemu.NXUISetting
 import org.nxemu.NativeLibrary
 
@@ -34,5 +36,12 @@ object ThemeHelper {
         val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         controller.isAppearanceLightStatusBars = !dark
         controller.isAppearanceLightNavigationBars = !dark
+    }
+
+    fun hideSystemBars(activity: ComponentActivity) {
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
     }
 }

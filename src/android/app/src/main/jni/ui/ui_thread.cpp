@@ -4,26 +4,50 @@
 #include "ui_screen.h"
 
 #include <android/log.h>
+#include <fcntl.h>
 #include <future>
 #include <RmlUi_Renderer_GL3.h>
 #include <RmlUi/Core.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <thread>
+#include <unistd.h>
 
 namespace
 {
     constexpr const char * kLogTag = "NxEmu-UI";
     constexpr auto kBusyTime = std::chrono::milliseconds(1000);
 
-    constexpr const char * kFallbackFonts[] = {
-        "/system/fonts/Roboto-Regular.ttf",
-        "/system/fonts/NotoSansCJK-Regular.ttc",
-    };
+    constexpr const char * kSystemFont = "/system/fonts/Roboto-Regular.ttf";
+    constexpr const char * kSystemBoldFont = "/system/fonts/Roboto-Bold.ttf";
+    constexpr const char * kCjkFont = "/system/fonts/NotoSansCJK-Regular.ttc";
+    constexpr const char * kAppletFontFamily = "NxSystem";
 
-    bool FileExists(const char * path)
+    // Never unmapped: RmlUi reads the fonts for as long as it runs.
+    Rml::Span<const Rml::byte> MapFont(const char * path)
     {
+        const int file = open(path, O_RDONLY | O_CLOEXEC);
+        if (file < 0)
+        {
+            return {};
+        }
         struct stat info{};
-        return stat(path, &info) == 0;
+        void * data = MAP_FAILED;
+        if (fstat(file, &info) == 0 && info.st_size > 0)
+        {
+            data = mmap(nullptr, static_cast<size_t>(info.st_size), PROT_READ, MAP_PRIVATE, file, 0);
+        }
+        close(file);
+        if (data == MAP_FAILED)
+        {
+            return {};
+        }
+        return {static_cast<const Rml::byte *>(data), static_cast<size_t>(info.st_size)};
+    }
+
+    bool LoadFont(Rml::Span<const Rml::byte> font, const char * family, Rml::Style::FontWeight weight, bool fallback)
+    {
+        return !font.empty() && Rml::LoadFontFace(font, family, Rml::Style::FontStyle::Normal, weight, fallback);
     }
 }
 
@@ -217,12 +241,18 @@ void UiThread::LoadFonts()
             __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Unable to load font %s", font);
         }
     }
-    for (const char * font : kFallbackFonts)
+    const Rml::Span<const Rml::byte> systemFont = MapFont(kSystemFont);
+    LoadFont(systemFont, "", Rml::Style::FontWeight::Auto, true);
+    LoadFont(MapFont(kCjkFont), "", Rml::Style::FontWeight::Auto, true);
+
+    if (!LoadFont(systemFont, kAppletFontFamily, Rml::Style::FontWeight::Normal, false))
     {
-        if (FileExists(font))
-        {
-            Rml::LoadFontFace(font, true);
-        }
+        Rml::LoadFontFace("ui/fonts/LatoLatin-Regular.ttf", kAppletFontFamily, Rml::Style::FontStyle::Normal, Rml::Style::FontWeight::Normal);
+    }
+    // A font with one weight loads as any weight asked for, so the bold file must win where the system has one.
+    if (!LoadFont(MapFont(kSystemBoldFont), kAppletFontFamily, Rml::Style::FontWeight::Bold, false))
+    {
+        LoadFont(systemFont, kAppletFontFamily, Rml::Style::FontWeight::Bold, false);
     }
 }
 

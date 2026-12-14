@@ -1,6 +1,5 @@
 #pragma once
 #include "applet_input.h"
-#include <SDL3/SDL.h>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -15,6 +14,7 @@ namespace Rml
 class Element;
 class Event;
 } // namespace Rml
+union SDL_Event;
 
 // The console's software keyboard, drawn over the game as its firmware applet is: the full keyboard a game opens to ask
 // for text, and the inline one a game shows under its own text field. The emulated system calls the
@@ -60,6 +60,7 @@ public:
     void Update(ISystemModules * modules);
     // Takes the keyboard and text events while the keyboard is shown. Keys reach the emulated controller as
     // well: one mapped to a controller button works the keyboard through it, as on the console, instead of typing.
+    // Desktop only: defined with the other SDL key handling in views/applet_keys.cpp.
     bool HandleEvent(const SDL_Event & event, ISystemModules * modules);
     bool Visible() const { return m_visible; }
     // The emulated system is going away: forget its keyboard without answering it.
@@ -69,6 +70,11 @@ public:
     // Where the full keyboard's background comes from: capture returns an image source holding the game's last
     // picture, blurred (empty when there is none), and release frees it when the keyboard closes.
     void SetBackdrop(std::function<std::string()> capture, std::function<void(const std::string &)> release);
+    // Turns the host's text input on or off while the keyboard shows; returns whether it is on.
+    void SetHostTextInput(std::function<bool(bool on)> textInput) { m_hostTextInput = std::move(textInput); }
+    // Called on the emulated system's thread after each request it queues, for a host that does not update the
+    // applet every frame. Set before the applet is handed to the emulated system.
+    void SetWake(std::function<void()> wake) { m_wake = std::move(wake); }
 
 private:
     SoftwareKeyboard(const SoftwareKeyboard &) = delete;
@@ -195,6 +201,7 @@ private:
     Rml::Element * m_dialogText = nullptr;
     Rml::Element * m_dialogButtons = nullptr;
     Rml::Element * m_layouts = nullptr;
+    Rml::Element * m_layoutsTitle = nullptr;
     Rml::Element * m_layoutList = nullptr;
     Rml::Element * m_layoutScrollBar = nullptr;
     Rml::Element * m_backdrop = nullptr;
@@ -208,6 +215,7 @@ private:
     mutable SwkbdSubmitNormalFn m_submitNormal = nullptr;
     mutable void * m_inlineUser = nullptr;
     mutable SwkbdSubmitInlineFn m_submitInline = nullptr;
+    std::function<void()> m_wake;
 
     // Interface thread state.
     uint64_t m_shownGeneration = 0;
@@ -250,8 +258,10 @@ private:
     AppletInput m_input;
     NpadIdType m_legendController = NpadIdType::Invalid;
     NpadStyleIndex m_legendStyle = NpadStyleIndex::None;
+    std::function<bool(bool on)> m_hostTextInput;
     bool m_textInput = false;
-    std::set<SDL_Scancode> m_controllerKeys;
+    // Scan codes of the host keys that pressed a controller button.
+    std::set<int> m_controllerKeys;
     bool m_dropText = false;
     // Whether a player plays with the host keyboard (-1: not read yet): then the keyboard only drives the controller.
     int m_keyboardPad = -1;

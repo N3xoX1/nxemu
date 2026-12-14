@@ -41,6 +41,19 @@ T RunJNIOnFiber(F&& work) {
     }
 }
 
+// Calls a static void method of org.nxemu.NativeLibrary.
+template <typename... Args>
+void CallNativeLibrary(JNIEnv* env, const char* name, const char* signature, Args... args) {
+    const jclass clazz = static_cast<jclass>(GetNativeLibraryGlobalRef());
+    if (const jmethodID method = env->GetStaticMethodID(clazz, name, signature)) {
+        env->CallStaticVoidMethod(clazz, method, args...);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
+}
+
 std::string GetJString(JNIEnv* env, jstring jstr);
 jstring ToJString(JNIEnv* env, std::string_view str);
 jstring ToJString(JNIEnv* env, std::u16string_view str);
