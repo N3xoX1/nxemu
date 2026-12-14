@@ -188,6 +188,7 @@
     <ClInclude Include="aot\aot_fp_helpers.h" />
     <ClInclude Include="aot\aot_ir_interp.h" />
     <ClInclude Include="aot\aot_ir_types.h" />
+    <ClInclude Include="aot\aot_x64_internal.h" />
     <ClInclude Include="aot\aot_compiler.h" />
   </ItemGroup>
   <ItemGroup>
@@ -395,6 +396,9 @@
     <ClCompile Include="aot\aot_compiler.cpp" />
     <ClCompile Include="aot\aot_func_ir.cpp" />
     <ClCompile Include="aot\aot_ssa_opt.cpp" />
+    <ClCompile Include="aot\aot_x64_pins.cpp" />
+    <ClCompile Include="aot\aot_x64_prepare.cpp" />
+    <ClCompile Include="aot\aot_x64_lower.cpp" />
     <ClCompile Include="aot\aot_x64_backend.cpp" />
   </ItemGroup>
   <ItemGroup>

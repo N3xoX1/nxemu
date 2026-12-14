@@ -50,9 +50,12 @@ add_library(c20-aot STATIC
     ${AOT_DIR}/aot_compiler.cpp
     ${AOT_DIR}/aot_func_ir.cpp
     ${AOT_DIR}/aot_ssa_opt.cpp
+    ${AOT_DIR}/aot_x64_pins.cpp
+    ${AOT_DIR}/aot_x64_prepare.cpp
+    ${AOT_DIR}/aot_x64_lower.cpp
     ${AOT_DIR}/aot_x64_backend.cpp)
 target_include_directories(c20-aot PUBLIC ${REPO_ROOT}/src)
-target_compile_definitions(c20-aot PRIVATE NXEMU_AOT_HAS_ZSTD=1)
+target_compile_definitions(c20-aot PRIVATE NXEMU_AOT_HAS_ZSTD=1 NXEMU_AOT_CHECK_INVARIANTS=1)
 target_link_libraries(c20-aot PUBLIC c20-dynarmic c20-zstd)
 
 add_executable(c20-spike

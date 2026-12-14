@@ -359,6 +359,10 @@ if(ARCHITECTURE_x86_64)
         aot/aot_compiler.cpp
         aot/aot_func_ir.cpp
         aot/aot_ssa_opt.cpp
+        aot/aot_x64_internal.h
+        aot/aot_x64_pins.cpp
+        aot/aot_x64_prepare.cpp
+        aot/aot_x64_lower.cpp
         aot/aot_x64_backend.cpp
         aot/local_branch.h
         dynarmic/common/spin_lock_x64.cpp
