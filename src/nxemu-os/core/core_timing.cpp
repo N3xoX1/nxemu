@@ -13,10 +13,9 @@
 #include <Windows.h>
 #undef CreateEvent
 #include "yuzu_common/windows/timer_resolution.h"
-#endif
-
 #if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
 #include "yuzu_common/x64/cpu_wait.h"
+#endif
 #endif
 
 #include "core/core_timing.h"
@@ -454,7 +453,7 @@ void CoreTiming::ThreadLoop() {
                                 std::this_thread::yield();
 #endif
                             }
-                        } else if (wait_time >= timer_resolution_ns) {
+                        } else if (wait_time >= timer_resolution_ns.load(std::memory_order_relaxed)) {
                             Common::Windows::SleepForOneTick();
                         } else {
 #if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
@@ -543,15 +542,18 @@ std::chrono::microseconds CoreTiming::GetGlobalTimeUs() const {
 
 #ifdef _WIN32
 s64 CoreTiming::MaxTimerWaitMarginNs() const {
+    const s64 res_ns = timer_resolution_ns.load(std::memory_order_relaxed);
     if (HasLowPowerMicroSleep()) {
-        return timer_resolution_ns;
+        return res_ns;
     }
-    return std::min(timer_resolution_ns, max_busy_spin_margin_ns);
+    return std::min(res_ns, max_busy_spin_margin_ns);
 }
 
 void CoreTiming::SetTimerResolutionNs(std::chrono::nanoseconds ns) {
-    timer_resolution_ns = ns.count();
-    timer_wait_margin_ns = MaxTimerWaitMarginNs();
+    timer_resolution_ns.store(ns.count(), std::memory_order_relaxed);
+    if (!has_started) {
+        timer_wait_margin_ns = MaxTimerWaitMarginNs();
+    }
 }
 #endif
 

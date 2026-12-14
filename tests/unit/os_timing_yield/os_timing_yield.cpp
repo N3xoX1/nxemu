@@ -28,7 +28,7 @@ void Require(bool condition, const char* message) {
 
 void TestLowPowerMicroSleepFlag() {
 #if defined(_M_X64) || defined(__x86_64__) || defined(ARCHITECTURE_x86_64)
-    const auto& caps = Common::GetCPUCaps();
+    const Common::CPUCaps& caps = Common::GetCPUCaps();
     const bool expected = caps.waitpkg || caps.monitorx;
     Require(Common::X64::HasLowPowerMicroSleep() == expected,
             "HasLowPowerMicroSleep() must match waitpkg || monitorx");
@@ -52,7 +52,7 @@ void RunCoreTimingScenario(bool allow_cpu_hle) {
         std::condition_variable cv;
         int fired = 0;
         constexpr int target = 15;
-        auto evt = Core::Timing::CreateEvent(
+        std::shared_ptr<Core::Timing::EventType> evt = Core::Timing::CreateEvent(
             "Periodic140us",
             [&](s64, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                 std::scoped_lock lk{m};
@@ -77,7 +77,7 @@ void RunCoreTimingScenario(bool allow_cpu_hle) {
         std::mutex m;
         std::condition_variable cv;
         bool fired = false;
-        auto evt = Core::Timing::CreateEvent(
+        std::shared_ptr<Core::Timing::EventType> evt = Core::Timing::CreateEvent(
             "RescheduleEarly",
             [&](s64, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                 std::scoped_lock lk{m};
@@ -99,7 +99,7 @@ void RunCoreTimingScenario(bool allow_cpu_hle) {
         std::mutex m;
         std::condition_variable cv;
         bool fired = false;
-        auto evt = Core::Timing::CreateEvent(
+        std::shared_ptr<Core::Timing::EventType> evt = Core::Timing::CreateEvent(
             "AfterCompile",
             [&](s64, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                 std::scoped_lock lk{m};
@@ -177,7 +177,7 @@ void TestYieldScheduleCountProtocol() {
                 }
             });
         }
-        for (auto& t : workers) {
+        for (std::thread& t : workers) {
             t.join();
         }
         Require(proc.GetScheduledCount() == 0,
@@ -225,7 +225,7 @@ void TestYieldScheduleCountProtocol() {
             }
         }
         done.store(true, std::memory_order_release);
-        for (auto& t : workers) {
+        for (std::thread& t : workers) {
             t.join();
         }
         for (int c = 0; c < num_cores; ++c) {
