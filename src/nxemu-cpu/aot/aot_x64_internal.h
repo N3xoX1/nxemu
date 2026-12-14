@@ -86,7 +86,8 @@ constexpr u16 kU1 = 1 << 5, kU8 = 1 << 6, kU16 = 1 << 7, kU32 = 1 << 8, kU64 = 1
 constexpr int kStX = 0, kStSP = 248, kStPC = 256, kStNZCV = 264, kStExit = 268,
               kStWtMap = 288, kStMark = 296, kStExclAddr = 304, kStExclValue = 312, kStTpidrro = 320, kStTpidr = 328, kStNan = 336, kStV = 352,
               kStHalt = 872, kStMemFallback = 880, kStMemCtx = 888,
-              kStFastSvc = offsetof(AotGuestState, fast_svc), kStCoreIndex = offsetof(AotGuestState, core_index);
+              kStFastSvc = offsetof(AotGuestState, fast_svc), kStCoreIndex = offsetof(AotGuestState, core_index),
+              kStExclSize = offsetof(AotGuestState, excl_size), kStWtPages = offsetof(AotGuestState, wt_pages);
 
 // Frame offsets inside cold helper stubs (after `sub rsp, cold_sub`, rsp % 16 == 0)
 constexpr int kArg5 = 32;       // 5th helper argument
@@ -482,6 +483,13 @@ private:
             }
         }
         if (best < 0) {
+            // page_base_reg holds a rematerializable 4KB page constant; drop it before failing.
+            if (!xmm && page_base_reg >= 0 && !(locked_gpr & (1u << page_base_reg))) {
+                const int r = page_base_reg;
+                gpr_owner[r] = kFree;
+                page_base_reg = -1;
+                return r;
+            }
             Fail("out of registers");
             return xmm ? 0 : 0;
         }
@@ -557,6 +565,20 @@ private:
 #if NXEMU_AOT_INVARIANTS
         AotInvariantCheck(internal_branch_depth == 0, "EvictGpr forbidden inside an unjoined internal branch");
 #endif
+        if (gpr_owner[r] == kPageBaseOwner) {
+            for (int nr : kFreeGpr) {
+                if (nr != r && gpr_owner[nr] == kFree && !(locked_gpr & (1u << nr))) {
+                    c.mov(R(nr), R(r));
+                    gpr_owner[nr] = kPageBaseOwner;
+                    gpr_owner[r] = kFree;
+                    page_base_reg = nr;
+                    return;
+                }
+            }
+            gpr_owner[r] = kFree;
+            page_base_reg = -1;
+            return;
+        }
         if (gpr_owner[r] < 0) return;
         const u32 v = static_cast<u32>(gpr_owner[r]);
         for (int nr : kFreeGpr) {
@@ -1231,8 +1253,11 @@ private:
             c.mov(page, va);
         }
         c.shr(page, 12);
-        c.cmp(byte[map + page], 0);
         Label cold, back;
+        // Guard against out-of-range/unmapped stores swallowed by MemFallback (e.g. va >= address space)
+        c.cmp(page, qword[r15 + kStWtPages]);
+        c.jae(back, CodeGenerator::T_AUTO);
+        c.cmp(byte[map + page], 0);
         c.je(cold, CodeGenerator::T_NEAR);
         c.L(back);
         // A dirty-page miss needs two scratch registers, not a host call and a

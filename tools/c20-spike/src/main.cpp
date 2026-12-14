@@ -24,6 +24,7 @@
 #endif
 #include "backends.h"
 #include "harness.h"
+#include "massive_fuzz.h"
 #include "xbyak/xbyak.h"
 #include "aot/aot_fp_helpers.h"
 #include "dynarmic/interface/A64/a64.h"
@@ -429,6 +430,7 @@ void InitState(GuestState& st, const TestCase& t, u64 iterations, GuestMemory& m
     st.write_track_map = reinterpret_cast<u64>(mem.write_track.data());
     st.wt_l2_offset = kWriteTrackL2;
     st.wt_l1_offset = kWriteTrackL1;
+    st.wt_pages = kPages;
     st.mark_page = &MarkPage;
     st.nan_fixup = &NanFixup;
     st.mem_fallback = reinterpret_cast<u64>(&SpikeMemFallback);
@@ -522,6 +524,7 @@ bool BenchSlices(DynarmicRunner& dyn, GuestMemory& mem, const TestCase& t, const
                 state.write_track_map = st.write_track_map;
                 state.wt_l2_offset = st.wt_l2_offset;
                 state.wt_l1_offset = st.wt_l1_offset;
+                state.wt_pages = st.wt_pages;
                 AotCompiler::Execute(tier, state, mem.base, entry, 64);
                 if (state.exit != AotExitSvc) return -1.0;
                 AotCompiler::SyncToDynarmic(state, jit);
@@ -1055,6 +1058,7 @@ int RunFuzz(GuestMemory& mem, CodeArena& arena, Backend& be, u64 count, u64 seed
         st.write_track_map = reinterpret_cast<u64>(mem.write_track.data());
         st.wt_l2_offset = kWriteTrackL2;
         st.wt_l1_offset = kWriteTrackL1;
+        st.wt_pages = kPages;
         st.mark_page = &MarkPage;
         st.nan_fixup = &NanFixup;
         st.mem_fallback = reinterpret_cast<u64>(&SpikeMemFallback);
@@ -1120,6 +1124,7 @@ int RunFuzz(GuestMemory& mem, CodeArena& arena, Backend& be, u64 count, u64 seed
 
         // Backend
         arena.Rewind(arena_mark);
+        ClearFaultSites();
         SlotTable slots;
         const auto is_start = [](u64 pc) { return pc == kDriver || pc == kFuzzCode; };
         FunctionIR fd = BuildFunction(kDriver, 0, read, slots, is_start);
@@ -1722,6 +1727,8 @@ int main(int argc, char** argv) {
     bool fuzz_minimize = true;
     bool fuzz_pool = false;
     bool fuzz_slices = false;
+    bool massive_fuzz = false;
+    MassiveFuzzConfig massive_cfg;
     bool dump_ir = false;
     bool full_closure = false;  // also compile direct callees the test does not reach
     bool run_recomp = false;    // also benchmark own-recomp (HW-WT + Fast-NaN + AAPCS64 + HLE memcpy + global alloc)
@@ -1771,11 +1778,31 @@ int main(int argc, char** argv) {
             fuzz_slices = true;
         } else if (a == "--no-minimize") {
             fuzz_minimize = false;
+        } else if (a == "--fuzz-massive" && i + 1 < argc) {
+            massive_fuzz = true;
+            massive_cfg.count = std::strtoull(argv[++i], nullptr, 10);
+        } else if (a == "--fuzz-seconds" && i + 1 < argc) {
+            massive_fuzz = true;
+            massive_cfg.seconds = std::atof(argv[++i]);
+        } else if (a == "--fuzz-mode" && i + 1 < argc) {
+            massive_cfg.mode = argv[++i];
+        } else if (a == "--threads" && i + 1 < argc) {
+            massive_cfg.threads = std::atoi(argv[++i]);
+        } else if (a == "--states" && i + 1 < argc) {
+            massive_cfg.states_per_prog = std::atoi(argv[++i]);
+        } else if (a == "--fault-pages") {
+            massive_cfg.fault_pages = true;
+        } else if (a == "--test-unmapped") {
+            massive_cfg.test_unmapped_writes = true;
+        } else if (a == "--out-repro" && i + 1 < argc) {
+            massive_cfg.out_repro = argv[++i];
         }
     }
 #ifdef _WIN32
-    SetThreadAffinityMask(GetCurrentThread(), 1ull << 2);
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    if (!massive_fuzz) {
+        SetThreadAffinityMask(GetCurrentThread(), 1ull << 2);
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    }
 #endif
 
     GuestMemory mem;
@@ -1962,6 +1989,39 @@ int main(int argc, char** argv) {
         backends.push_back(MakeOwnBackend(arena, ro));
     }
 
+    if (massive_fuzz) {
+        massive_cfg.seed = fuzz_seed;
+        // Exact production options from cpu_manager.cpp (Recomp + safe + call_liveness + pin_x8 + hle)
+        massive_cfg.backend_opts.hw_write_track = false;
+        massive_cfg.backend_opts.fast_nan = false;
+        massive_cfg.backend_opts.aapcs_abi = false;
+        massive_cfg.backend_opts.hle_mem = true;
+        massive_cfg.backend_opts.aggressive_alloc = true;
+        massive_cfg.backend_opts.verified_abi = false;
+        massive_cfg.backend_opts.preempt_check = true;
+        massive_cfg.backend_opts.fastmem_traps = true;
+        massive_cfg.backend_opts.call_liveness = true;
+        massive_cfg.backend_opts.pin_x8 = true;
+        massive_cfg.backend_opts.name = "prod-aot";
+
+        std::vector<u32> hot_pool;
+        std::vector<u64> real_pcs;
+        if (std::FILE* hf = std::fopen((dump + "/hot.txt").c_str(), "r")) {
+            unsigned long long e, cnt;
+            while (std::fscanf(hf, "%llx %llu", &e, &cnt) == 2) {
+                real_pcs.push_back(e);
+                for (u64 pc = e; pc < table.End(e) && pc < e + 0x40000; pc += 4) {
+                    hot_pool.push_back(mem.Read32(pc));
+                }
+            }
+            std::fclose(hf);
+        }
+        for (const auto& [fn_pc, fn_end] : table.ranges) {
+            const u64 sz = fn_end > fn_pc ? (fn_end - fn_pc) : 0;
+            if (sz >= 8 && sz <= 1600) real_pcs.push_back(fn_pc);
+        }
+        return RunMassiveFuzz(massive_cfg, mem, real_pcs, hot_pool);
+    }
     if (fuzz_count > 0) {
         for (auto& be : backends) {
             if (fuzz_backend == be->Name()) {

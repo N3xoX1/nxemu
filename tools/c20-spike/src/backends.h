@@ -67,5 +67,6 @@ struct OwnOptions {
 
 std::unique_ptr<Backend> MakeOwnBackend(CodeArena& arena, OwnOptions opts = {});
 bool FindFaultSite(uintptr_t rip, uintptr_t& code_base, NxCpu::Aot::Fault::Site& site);
+void ClearFaultSites();
 
 }  // namespace C20

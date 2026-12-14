@@ -17,7 +17,7 @@
 namespace C20 {
 namespace {
 
-std::unordered_map<uintptr_t, std::pair<uintptr_t, NxCpu::Aot::Fault::Site>> g_fault_sites;
+thread_local std::unordered_map<uintptr_t, std::pair<uintptr_t, NxCpu::Aot::Fault::Site>> g_fault_sites;
 
 NxCpu::Aot::AotCompilerOptions ToCompilerOptions(const OwnOptions& o) {
     NxCpu::Aot::AotCompilerOptions co;
@@ -120,6 +120,10 @@ bool FindFaultSite(uintptr_t rip, uintptr_t& code_base, NxCpu::Aot::Fault::Site&
     code_base = it->second.first;
     site = it->second.second;
     return true;
+}
+
+void ClearFaultSites() {
+    g_fault_sites.clear();
 }
 
 std::unique_ptr<Backend> MakeOwnBackend(CodeArena& arena, OwnOptions opts) {

@@ -60,6 +60,7 @@ target_link_libraries(c20-aot PUBLIC c20-dynarmic c20-zstd)
 
 add_executable(c20-spike
     src/main.cpp
+    src/massive_fuzz.cpp
     src/harness.cpp
     src/code_arena.cpp
     src/own_backend_adapter.cpp

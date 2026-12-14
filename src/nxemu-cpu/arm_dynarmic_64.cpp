@@ -631,6 +631,7 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
                 st.write_track_map = reinterpret_cast<uint64_t>(page_table.WriteTrackMap(wt_l2, wt_l1));
                 st.wt_l2_offset = wt_l2;
                 st.wt_l1_offset = wt_l1;
+                st.wt_pages = wt_l2;
                 st.mem_ctx = reinterpret_cast<uint64_t>(&m_process.GetMemory());
                 st.core_index = m_coreIndex;
                 st.svc_ctx = reinterpret_cast<uint64_t>(&m_system.Timing());

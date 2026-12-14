@@ -69,15 +69,18 @@ struct alignas(16) AotGuestState {
     uint64_t mem_fallback = 0;  // 880 (Fault::MemFallbackFn, called by the fault handler)
     uint64_t mem_ctx = 0;       // 888 (IMemory* or host context for mem_fallback)
     uint32_t chain_left = 0;
-    uint32_t pad_chain = 0;
+    uint32_t excl_size = 0;     // 900 (bytes of active LDXR reservation: 1/2/4/8)
     uint64_t svc_ctx = 0;
     uint32_t core_index = 0;
     uint32_t pad_tail = 0;
+    uint64_t wt_pages = ~uint64_t{0};  // 920 (valid L0 page count in write_track_map)
 };
 static_assert(offsetof(AotGuestState, svc_number) == 876);
 static_assert(offsetof(AotGuestState, fpsr) == 868);
 static_assert(offsetof(AotGuestState, fast_table) == 272);
 static_assert(offsetof(AotGuestState, chain_left) == 896);
+static_assert(offsetof(AotGuestState, excl_size) == 900);
+static_assert(offsetof(AotGuestState, wt_pages) == 920);
 static_assert(offsetof(AotGuestState, fast_svc) == 280);
 static_assert(offsetof(AotGuestState, mark_page) == 296);
 static_assert(offsetof(AotGuestState, sp) == 248);

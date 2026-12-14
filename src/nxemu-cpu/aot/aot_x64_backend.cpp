@@ -982,6 +982,10 @@ void OwnCompiler::EmitHleMemcpy(Label& generic) {
         c.shr(r9, 12);
         c.lea(r10, ptr[rbx + rsi - 1]);
         c.shr(r10, 12);
+        c.cmp(r10, r9);
+        c.jb(skip, CodeGenerator::T_NEAR);
+        c.cmp(r10, qword[r15 + kStWtPages]);
+        c.jae(skip, CodeGenerator::T_NEAR);
         c.mov(rax, qword[r15 + kStWtMap]);
         c.L(loop);
         c.cmp(byte[rax + r9], 0);
@@ -1127,6 +1131,10 @@ void OwnCompiler::EmitHleMemset(Label& generic) {
         c.shr(r9, 12);
         c.lea(r10, ptr[rbx + rsi - 1]);
         c.shr(r10, 12);
+        c.cmp(r10, r9);
+        c.jb(ret_zero, CodeGenerator::T_NEAR);
+        c.cmp(r10, qword[r15 + kStWtPages]);
+        c.jae(ret_zero, CodeGenerator::T_NEAR);
         c.mov(rax, qword[r15 + kStWtMap]);
         c.L(loop);
         c.cmp(byte[rax + r9], 0);

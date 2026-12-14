@@ -364,7 +364,12 @@ bool OwnCompiler::LowerInst(u32 g) {
     case Op::A64ExclusiveReadMemory8: case Op::A64ExclusiveReadMemory16:
     case Op::A64ExclusiveReadMemory32: case Op::A64ExclusiveReadMemory64: {
         const Reg64 va = ArgGpr(i, 1);
+        // Keep va alive across the load so DefGpr(g) cannot alias va (e.g. LDXR X0, [X0]).
+        locked_gpr |= 1u << va.getIdx();
         const Reg64 d = DefGpr(g);
+        const int bytes = o == O(Op::A64ExclusiveReadMemory8) ? 1
+                        : o == O(Op::A64ExclusiveReadMemory16) ? 2
+                        : o == O(Op::A64ExclusiveReadMemory32) ? 4 : 8;
         const u32 trap_off = static_cast<u32>(c.getSize());
         switch (static_cast<Op>(o)) {
         case Op::A64ExclusiveReadMemory8: c.movzx(d.cvt32(), Mem(va, 8, 0)); break;
@@ -372,12 +377,10 @@ bool OwnCompiler::LowerInst(u32 g) {
         case Op::A64ExclusiveReadMemory32: c.mov(d.cvt32(), Mem(va, 32, 0)); break;
         default: c.mov(d, Mem(va, 64, 0)); break;
         }
-        EmitFastmemLoadFallback(trap_off, va, 0, o == O(Op::A64ExclusiveReadMemory8) ? 1
-                                               : o == O(Op::A64ExclusiveReadMemory16) ? 2
-                                               : o == O(Op::A64ExclusiveReadMemory32) ? 4 : 8,
-                                false, d.getIdx());
+        EmitFastmemLoadFallback(trap_off, va, 0, bytes, false, d.getIdx());
         c.mov(qword[r15 + kStExclAddr], va);
         c.mov(qword[r15 + kStExclValue], d);
+        c.mov(dword[r15 + kStExclSize], static_cast<u32>(bytes));
         break;
     }
     case Op::A64ExclusiveWriteMemory8: case Op::A64ExclusiveWriteMemory16:
@@ -387,10 +390,15 @@ bool OwnCompiler::LowerInst(u32 g) {
         locked_gpr |= 1u << 0;
         const Reg64 va = ArgGpr(i, 1);
         const Reg64 val = ArgGpr(i, 2);
+        const int bytes = o == O(Op::A64ExclusiveWriteMemory8) ? 1
+                        : o == O(Op::A64ExclusiveWriteMemory16) ? 2
+                        : o == O(Op::A64ExclusiveWriteMemory32) ? 4 : 8;
         c.mov(rax, qword[r15 + kStExclAddr]);
         c.mov(qword[r15 + kStExclAddr], -1);
         c.cmp(rax, va);
         Label fail_excl, done_excl;
+        c.jne(fail_excl, CodeGenerator::T_AUTO);
+        c.cmp(dword[r15 + kStExclSize], static_cast<u32>(bytes));
         c.jne(fail_excl, CodeGenerator::T_AUTO);
         c.mov(rax, qword[r15 + kStExclValue]);
         const u32 xtrap_off = static_cast<u32>(c.getSize());  // the lock prefix starts the instruction
@@ -401,10 +409,7 @@ bool OwnCompiler::LowerInst(u32 g) {
         case Op::A64ExclusiveWriteMemory32: c.cmpxchg(Mem(va, 32, 0), val.cvt32()); break;
         default: c.cmpxchg(Mem(va, 64, 0), val); break;
         }
-        EmitFastmemExclusiveFallback(xtrap_off, va, o == O(Op::A64ExclusiveWriteMemory8) ? 1
-                                                 : o == O(Op::A64ExclusiveWriteMemory16) ? 2
-                                                 : o == O(Op::A64ExclusiveWriteMemory32) ? 4 : 8,
-                                     val.getIdx());
+        EmitFastmemExclusiveFallback(xtrap_off, va, bytes, val.getIdx());
         c.setne(al);
         c.movzx(eax, al);
         c.jmp(done_excl, CodeGenerator::T_AUTO);
@@ -422,9 +427,6 @@ bool OwnCompiler::LowerInst(u32 g) {
         if (d.getIdx() != 0) c.mov(d.cvt32(), eax);
         gpr_owner[0] = (d.getIdx() == 0) ? static_cast<int>(g) : kFree;
         locked_gpr = ((gpr_owner[va.getIdx()] != kPinned) ? (1u << va.getIdx()) : 0u) | (1u << d.getIdx());
-        const int bytes = o == O(Op::A64ExclusiveWriteMemory8) ? 1
-                        : o == O(Op::A64ExclusiveWriteMemory16) ? 2
-                        : o == O(Op::A64ExclusiveWriteMemory32) ? 4 : 8;
         StoreTracked(i, va, bytes, 0, d.getIdx());
         break;
     }
@@ -444,8 +446,9 @@ bool OwnCompiler::LowerInst(u32 g) {
                 if (gpr_pin[0] >= 0) {
                     c.mov(R(gpr_pin[0]).cvt32(), dword[r15 + kStCoreIndex]);
                 } else {
-                    c.mov(eax, dword[r15 + kStCoreIndex]);
-                    c.mov(qword[r15 + kStX], rax);
+                    const Reg64 t = ScratchGpr();
+                    c.mov(t.cvt32(), dword[r15 + kStCoreIndex]);
+                    c.mov(qword[r15 + kStX], t);
                 }
             } else {
                 // GetSystemTick: direct C++ callback without unwinding the AOT trampoline.
@@ -1435,7 +1438,7 @@ bool OwnCompiler::LowerInst(u32 g) {
         }
         if (!xmm_class[Pos(g)]) {  // the integer view is wanted: keep it in a GPR
             const Reg64 r = R(AllocGpr(static_cast<int>(g)));
-            c.vmovq(r, d);
+            wide ? c.vmovq(r, d) : c.vmovd(r.cvt32(), d);
             xmm_owner[d.getIdx()] = kFree;
             L(g).xmm = -1;
             L(g).gpr = static_cast<s8>(r.getIdx());
@@ -1639,7 +1642,7 @@ bool OwnCompiler::LowerInst(u32 g) {
         }
         if (!xmm_class[Pos(g)]) {
             const Reg64 r = R(AllocGpr(static_cast<int>(g)));
-            c.vmovq(r, d);
+            o == O(Op::FPDoubleToSingle) ? c.vmovd(r.cvt32(), d) : c.vmovq(r, d);
             xmm_owner[d.getIdx()] = kFree;
             L(g).xmm = -1;
             L(g).gpr = static_cast<s8>(r.getIdx());
@@ -2348,14 +2351,18 @@ bool OwnCompiler::LowerInst(u32 g) {
         is_vec ? c.vmulps(d, d, half) : c.vmulss(d, d, half);
         {
             Label cold, back;
-            is_vec ? c.vcmpunordps(half, d, d) : c.vcmpunordss(half, d, d);
+            // d - d is NaN iff d is NaN or +/-Inf. Catching +/-Inf ensures inputs where
+            // a*b overflows float (e.g. FLT_MAX < |a*b| <= 2*FLT_MAX) fall back to the
+            // exact fused helper instead of returning +/-Inf when (3.0 - a*b)/2 is finite.
             if (is_vec) {
+                c.vsubps(half, d, d);
+                c.vcmpunordps(half, half, half);
                 c.vptest(half, half);
                 c.jnz(cold, CodeGenerator::T_NEAR);
             } else {
-                c.vmovd(t.cvt32(), half);
-                c.test(t.cvt32(), t.cvt32());
-                c.jnz(cold, CodeGenerator::T_NEAR);
+                c.vsubss(half, d, d);
+                c.vucomiss(half, half);
+                c.jp(cold, CodeGenerator::T_NEAR);
             }
             c.L(back);
             FpCold(cold, back, {a.getIdx(), b.getIdx()}, d.getIdx(), is_vec ? 0 : 1, FpHelper::Info(FpHelper::kRSqrtStep, 32, !is_vec));

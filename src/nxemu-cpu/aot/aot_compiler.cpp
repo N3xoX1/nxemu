@@ -280,6 +280,8 @@ uint64_t NXEMU_AOT_CALLBACK AotCompiler::NanFixup(uint64_t a, uint64_t b, uint64
 
 void NXEMU_AOT_CALLBACK AotCompiler::MarkWriteTrackPage(AotGuestState* st, uint64_t page) {
     if (!st || !st->write_track_map) return;
+    const uint64_t max_pages = (st->wt_pages != ~uint64_t{0}) ? st->wt_pages : static_cast<uint64_t>(st->wt_l2_offset);
+    if (max_pages != 0 && page >= max_pages) return;
     uint8_t* map = reinterpret_cast<uint8_t*>(st->write_track_map);
     std::atomic_ref<uint8_t>(map[page]).store(1, std::memory_order_release);
     if (st->wt_l2_offset != 0) {
@@ -367,6 +369,9 @@ uint64_t AotCompiler::Execute(AotBackgroundTier& tier, AotGuestState& st, uint8_
     st.nan_fixup = &AotCompiler::NanFixup;
     if (st.mem_fallback == 0) {
         st.mem_fallback = reinterpret_cast<uint64_t>(&AotCompiler::MemFallback);
+    }
+    if (st.wt_pages == ~uint64_t{0} && st.wt_l2_offset != 0) {
+        st.wt_pages = st.wt_l2_offset;
     }
     const uint32_t prev_fpcr = g_active_fpcr;
     g_active_fpcr = st.fpcr;

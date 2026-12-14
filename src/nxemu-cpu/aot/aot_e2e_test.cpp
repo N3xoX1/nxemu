@@ -1954,6 +1954,219 @@ void RunAllTests(const std::filesystem::path& dir) {
             hle_tier.Shutdown();
         }
 
+        // ---- Test: Unmapped high-address store swallowed by MemFallback must not OOB WriteTrackWithMap,
+        //            plus LDXR X0,[X0] aliasing & LDXR/STXR size-mismatch safety ----
+        {
+            // Function 1: str x1, [x0]; ret
+            const uint64_t oob_pc = 0x10700;
+            const uint32_t oob_fn[] = {
+                0xF9000001u,  // str x1, [x0]
+                0xD65F03C0u,  // ret
+            };
+            for (size_t i = 0; i < std::size(oob_fn); ++i) std::memcpy(mem + oob_pc + i * 4, &oob_fn[i], 4);
+            // Function 2: mov x3, x0; ldxr x0, [x0]; stxr w2, x1, [x3]; ret
+            const uint64_t alias_pc = 0x10720;
+            const uint32_t alias_fn[] = {
+                0xAA0003E3u,  // mov x3, x0
+                0xC85F7C00u,  // ldxr x0, [x0]  (va == dst aliasing!)
+                0xC8027C61u,  // stxr w2, x1, [x3]
+                0xD65F03C0u,  // ret
+            };
+            for (size_t i = 0; i < std::size(alias_fn); ++i) std::memcpy(mem + alias_pc + i * 4, &alias_fn[i], 4);
+            // Function 3: ldxr w0, [x3]; stxr w2, x1, [x3]; ret  (size mismatch -> must fail with w2==1!)
+            const uint64_t mismatch_pc = 0x10740;
+            const uint32_t mismatch_fn[] = {
+                0x885F7C60u,  // ldxr w0, [x3]
+                0xC8027C61u,  // stxr w2, x1, [x3]
+                0xD65F03C0u,  // ret
+            };
+            for (size_t i = 0; i < std::size(mismatch_fn); ++i) std::memcpy(mem + mismatch_pc + i * 4, &mismatch_fn[i], 4);
+            // Function 4: frsqrts v0.4s, v1.4s, v2.4s; ret  (intermediate a*b > FLT_MAX but (3-a*b)/2 finite!)
+            const uint64_t rsqrts_pc = 0x10760;
+            const uint32_t rsqrts_fn[] = {
+                0x4EA2FC20u,  // frsqrts v0.4s, v1.4s, v2.4s
+                0xD65F03C0u,  // ret
+            };
+            for (size_t i = 0; i < std::size(rsqrts_fn); ++i) std::memcpy(mem + rsqrts_pc + i * 4, &rsqrts_fn[i], 4);
+            // Function 5: page_base_reg + EvictGpr(0) (STXR/UDIV) + subsequent LDP from same ADRP page!
+            // ADRP x9, 0x52000 (from PC=0x10780 -> page delta +0x42 = 0x42<<12; immlo=2, immhi=0x10)
+            const uint64_t pbase_pc = 0x10780;
+            const uint32_t pbase_fn[] = {
+                0xD0000209u,  // adrp x9, #0x52000 (PC=0x10780 -> 0x10000 + 0x42000 = 0x52000)
+                0xF9400120u,  // ldr x0, [x9, #0]       (allocates page_base_reg = rax)
+                0x880BFD2Au,  // stxr w11, w10, [x9]    (calls EvictGpr(0)!)
+                0x9AC10800u,  // udiv x0, x0, x1        (calls EvictGpr(0) & EvictGpr(2)!)
+                0xAD411126u,  // ldp q6, q4, [x9, #0x20] (must still use 0x52000, NOT clobbered rax!)
+                0xD65F03C0u,  // ret
+            };
+            for (size_t i = 0; i < std::size(pbase_fn); ++i) std::memcpy(mem + pbase_pc + i * 4, &pbase_fn[i], 4);
+
+            AotCompilerOptions safe_opts = AotCompilerOptions::Recomp();
+            safe_opts.hw_write_track = false;
+            safe_opts.preempt_check = true;
+            safe_opts.fastmem_traps = true;
+            BackgroundTierOptions safe_tier_opts;
+            safe_tier_opts.hot_threshold = 2;
+            safe_tier_opts.cache_dir = dir / "wt_excl_cache";
+            safe_tier_opts.cache_config = MakeDefaultHostConfig(
+                CodegenId::OwnSsaV1, 30, safe_opts.ToAbiId(), safe_opts.ToIrOptionFlags());
+            AotCompiler safe_comp(safe_opts);
+            AotBackgroundTier safe_tier(safe_tier_opts, safe_comp.MakeCompileCallback(read_va, {}, 0, read_blk));
+            CHECK(AotCompiler::InstallTrampoline(safe_tier));
+            AotModuleKey safe_key{};
+            safe_key.build_id[0] = 0x30;
+            safe_key.nso_hash = 0x30303030ull;
+            safe_tier.RegisterModule(kModBase, kModSize, safe_key);
+            for (uint64_t pc : {oob_pc, alias_pc, mismatch_pc, rsqrts_pc, pbase_pc}) {
+                for (int k = 0; k < 3; ++k) (void)safe_tier.LookupOrProfile(pc);
+            }
+            safe_tier.WaitIdle();
+            CHECK(safe_tier.Lookup(oob_pc) != nullptr);
+            CHECK(safe_tier.Lookup(alias_pc) != nullptr);
+            CHECK(safe_tier.Lookup(mismatch_pc) != nullptr);
+            CHECK(safe_tier.Lookup(rsqrts_pc) != nullptr);
+            CHECK(safe_tier.Lookup(pbase_pc) != nullptr);
+
+            // Swallow-unmapped fallback matching production AotCompiler::MemFallback
+            static auto swallow_fb = +[](void*, uint64_t, uint64_t info, uint64_t* buf) -> uint32_t {
+                if ((info & 0x100u) == 0 && (info & 0x200u) == 0 && buf) {
+                    buf[0] = 0;
+                    buf[1] = 0;
+                }
+                return 0;
+            };
+            // Reserve a PAGE_NOACCESS / PROT_NONE window around oob_base so negative/high bad_va
+            // (including 0xFFFFFFFFFFFFFFF8 = oob_base - 8) deterministically traps into MemFallback.
+            constexpr size_t kGuardSpan = 0x20000;
+#ifdef _WIN32
+            uint8_t* guard_mem = static_cast<uint8_t*>(
+                VirtualAlloc(nullptr, kGuardSpan, MEM_RESERVE | MEM_COMMIT, PAGE_NOACCESS));
+            CHECK(guard_mem != nullptr);
+#else
+            void* gm = mmap(nullptr, kGuardSpan, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            CHECK(gm != MAP_FAILED);
+            uint8_t* guard_mem = static_cast<uint8_t*>(gm);
+#endif
+            uint8_t* oob_base = guard_mem + 0x10000;
+            for (uint64_t bad_va : {0xFFFFFFFFFFFFFFF8ull, 0x000000015059F000ull, 0x0000008000000000ull}) {
+                std::fill(wt_map.begin(), wt_map.end(), uint8_t{0});
+                AotGuestState st{};
+                st.x[0] = bad_va;
+                st.x[1] = 0x1122334455667788ull;
+                st.x[30] = 0xDEAD3000ull;
+                st.sp = 0x80000;
+                st.write_track_map = reinterpret_cast<uint64_t>(wt_map.data());
+                st.wt_l2_offset = static_cast<uint32_t>(kWtL2);
+                st.wt_l1_offset = static_cast<uint32_t>(kWtL1);
+                st.wt_pages = kWtL2;
+                st.mem_fallback = reinterpret_cast<uint64_t>(swallow_fb);
+                CHECK(AotCompiler::Execute(safe_tier, st, oob_base, safe_tier.Lookup(oob_pc)) == 0xDEAD3000ull);
+                CHECK(st.exit == AotExitNone);
+                // No page inside wt_map should be spuriously marked
+                for (uint8_t b : wt_map) CHECK(b == 0);
+            }
+#ifdef _WIN32
+            CHECK(VirtualFree(guard_mem, 0, MEM_RELEASE));
+#else
+            CHECK(munmap(guard_mem, kGuardSpan) == 0);
+#endif
+
+            // LDXR x0,[x0] aliasing: must keep excl_addr == va and let STXR succeed!
+            {
+                const uint64_t cell = 0x52000;
+                const uint64_t orig = 0x123456789ABCDEF0ull;
+                const uint64_t next = 0xCAFEBABEDEADBEEFull;
+                std::memcpy(mem + cell, &orig, 8);
+                std::fill(wt_map.begin(), wt_map.end(), uint8_t{0});
+                AotGuestState st{};
+                st.x[0] = cell;
+                st.x[1] = next;
+                st.x[30] = 0xDEAD3001ull;
+                st.sp = 0x80000;
+                st.write_track_map = reinterpret_cast<uint64_t>(wt_map.data());
+                st.wt_l2_offset = static_cast<uint32_t>(kWtL2);
+                st.wt_l1_offset = static_cast<uint32_t>(kWtL1);
+                st.wt_pages = kWtL2;
+                CHECK(AotCompiler::Execute(safe_tier, st, mem, safe_tier.Lookup(alias_pc)) == 0xDEAD3001ull);
+                CHECK(st.exit == AotExitNone);
+                CHECK(st.x[0] == orig);
+                CHECK(st.x[2] == 0);
+                uint64_t after = 0;
+                std::memcpy(&after, mem + cell, 8);
+                CHECK(after == next);
+            }
+
+            // LDXR w0,[x3] (32-bit) followed by STXR x1,[x3] (64-bit) must fail cleanly (w2==1)
+            {
+                const uint64_t cell = 0x52008;
+                const uint64_t orig = 0x0000000012345678ull;  // upper 32 bits == 0!
+                std::memcpy(mem + cell, &orig, 8);
+                AotGuestState st{};
+                st.x[3] = cell;
+                st.x[1] = 0x9999999999999999ull;
+                st.x[30] = 0xDEAD3002ull;
+                st.sp = 0x80000;
+                st.write_track_map = reinterpret_cast<uint64_t>(wt_map.data());
+                st.wt_l2_offset = static_cast<uint32_t>(kWtL2);
+                st.wt_l1_offset = static_cast<uint32_t>(kWtL1);
+                st.wt_pages = kWtL2;
+                CHECK(AotCompiler::Execute(safe_tier, st, mem, safe_tier.Lookup(mismatch_pc)) == 0xDEAD3002ull);
+                CHECK(st.exit == AotExitNone);
+                CHECK(st.x[2] == 1);
+                uint64_t after = 0;
+                std::memcpy(&after, mem + cell, 8);
+                CHECK(after == orig);
+            }
+
+            // FRSQRTS intermediate overflow regression (caught by massive fuzzer @ 1.67M execs):
+            // a = 2^127 (0x7f000000), b = 3.0 (0x40400000) -> a*b = 3*2^127 > FLT_MAX,
+            // but exact fused (3.0 - a*b)/2 = -1.5 * 2^127 = 0xff400000 (finite, NOT -Inf!).
+            {
+                AotGuestState st{};
+                const uint32_t v1[4] = {0x7F000000u, 0x00000000u, 0xFF000000u, 0x3F800000u};
+                const uint32_t v2[4] = {0x40400000u, 0x7F800000u, 0x40400000u, 0x3F800000u};
+                std::memcpy(st.v[1], v1, 16);
+                std::memcpy(st.v[2], v2, 16);
+                st.x[30] = 0xDEAD3003ull;
+                st.sp = 0x80000;
+                CHECK(AotCompiler::Execute(safe_tier, st, mem, safe_tier.Lookup(rsqrts_pc)) == 0xDEAD3003ull);
+                CHECK(st.exit == AotExitNone);
+                uint32_t out[4]{};
+                std::memcpy(out, st.v[0], 16);
+                CHECK(out[0] == 0xFF400000u);  // -1.5 * 2^127 (finite, not -Inf)
+                CHECK(out[1] == 0x3FC00000u);  // 0 * Inf -> +1.5f
+                CHECK(out[2] == 0x7F400000u);  // +1.5 * 2^127 (finite, not +Inf)
+                CHECK(out[3] == 0x3F800000u);  // (3 - 1*1)/2 = 1.0f
+            }
+
+            // page_base_reg eviction regression (caught by massive fuzzer @ 2.79M execs):
+            // EvictGpr(0) during STXR/UDIV must evict/invalidate page_base_reg so subsequent
+            // loads from the same ADRP page do not read from a clobbered rax!
+            {
+                const uint64_t kVal0 = 100ull;
+                const uint64_t kQ6[2] = {0x1122334455667788ull, 0x99AABBCCDDEEFF00ull};
+                const uint64_t kQ4[2] = {0x36000328AA0003F3ull, 0x911BE108B0008D28ull};
+                std::memcpy(mem + 0x52000, &kVal0, 8);
+                std::memcpy(mem + 0x52020, kQ6, 16);
+                std::memcpy(mem + 0x52030, kQ4, 16);
+                AotGuestState st{};
+                st.x[1] = 5ull;
+                st.x[30] = 0xDEAD3004ull;
+                st.sp = 0x80000;
+                st.write_track_map = reinterpret_cast<uint64_t>(wt_map.data());
+                st.wt_l2_offset = static_cast<uint32_t>(kWtL2);
+                st.wt_l1_offset = static_cast<uint32_t>(kWtL1);
+                st.wt_pages = kWtL2;
+                CHECK(AotCompiler::Execute(safe_tier, st, mem, safe_tier.Lookup(pbase_pc)) == 0xDEAD3004ull);
+                CHECK(st.exit == AotExitNone);
+                CHECK(st.x[0] == 20ull);
+                CHECK(st.x[11] == 1ull);
+                CHECK(st.v[6][0] == kQ6[0] && st.v[6][1] == kQ6[1]);
+                CHECK(st.v[4][0] == kQ4[0] && st.v[4][1] == kQ4[1]);
+            }
+            safe_tier.Shutdown();
+        }
+
         s27_tier.Shutdown();
         std::printf("PASS TestSeries27Features (jtab, fast-svc, rbit, rev16, cross-page-wt, blr, xmm-gpr-narrow-stores, cntpct, ucvtf-spill, stp-triple-store, mem64-xmm-alias, hle-memset)\n");
     }

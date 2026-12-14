@@ -291,7 +291,7 @@ bool InstallPosixFaultHandler() {
     }
     struct sigaction sa{};
     sa.sa_sigaction = &AotPosixSigAction;
-    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART | SA_NODEFER;
     sigemptyset(&sa.sa_mask);
     if (sigaction(SIGSEGV, &sa, &g_prev_sa_segv) != 0) {
         return false;
