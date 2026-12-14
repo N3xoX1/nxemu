@@ -148,13 +148,10 @@ void BufferCache<P>::EngineWriteMemory(DAddr device_addr, u64 size) {
 
 template <class P>
 void BufferCache<P>::DiscardOverwrittenGpuData(DAddr device_addr, u64 size) {
-    // A preceding CPU write can untrack this whole page while other byte ranges
-    // still belong to an older GPU download. Cancel those ranges independently
-    // of the coarse page predicate before marking another CPU write.
-    const bool tracker_gpu = memory_tracker.IsRegionGpuModified(device_addr, size);
-    const bool has_gpu = tracker_gpu || (HasGpuModifiedRanges() &&
-                                         MayHaveGpuWrites(device_addr, size) &&
-                                         IsRegionGpuModified(device_addr, size));
+    // Query Coherence::Manager directly instead of coarse WordManager::Type::GPU so
+    // disjoint byte ranges and already-retired async downloads do not trigger redundant clears.
+    const bool has_gpu = HasGpuModifiedRanges() && MayHaveGpuWrites(device_addr, size) &&
+                         IsRegionGpuModified(device_addr, size);
     if (CoherenceGranulesActive()) [[unlikely]] {
         (void)coherence_manager->CheckDeviceCpuWrite(
             device_memory, device_addr, size, has_gpu, false,
@@ -210,9 +207,7 @@ void BufferCache<P>::CachedWriteMemory(DAddr device_addr, u64 size) {
     if (!is_dirty) {
         return;
     }
-    DAddr aligned_start = Common::AlignDown(device_addr, DEVICE_PAGESIZE);
-    DAddr aligned_end = Common::AlignUp(device_addr + size, DEVICE_PAGESIZE);
-    if (!IsRegionGpuModified(aligned_start, aligned_end - aligned_start)) {
+    if (!HasGpuModifiedRanges() || !MayHaveGpuWrites(device_addr, size)) {
         WriteMemory(device_addr, size);
         return;
     }
@@ -229,45 +224,25 @@ bool BufferCache<P>::OnCPUWrite(DAddr device_addr, u64 size) {
     if (!is_dirty) {
         return false;
     }
-    const bool tracker_gpu = memory_tracker.IsRegionGpuModified(device_addr, size);
-    if (tracker_gpu) {
+    // Wave R4: Query Coherence::Manager's live 4 KiB GPU-modified page bitmap directly instead
+    // of stale WordManager::Type::GPU bits. Pages whose async download already retired clear
+    // their bitmap bit immediately, eliminating false-positive flush/inline-write stalls while
+    // still preserving sibling GPU bytes on partially GPU-modified 4 KiB pages (Invariant I7).
+    const bool page_gpu = HasGpuModifiedRanges() && MayHaveGpuWrites(device_addr, size);
+    if (page_gpu) {
         if (CoherenceGranulesActive()) [[unlikely]] {
-            const auto check = coherence_manager->CheckDeviceCpuWrite(
+            (void)coherence_manager->CheckDeviceCpuWrite(
                 device_memory, device_addr, size, true, true,
                 coherence_mode == Coherence::ManagerMode::Verify);
-            if (coherence_mode == Coherence::ManagerMode::Active && check.can_skip_coarse_flush &&
-                !AwaitsProtectedDownload(device_addr, size)) {
-                // Coherency manager proved no active GPU data exists on the touched 4 KiB page(s)
-                // (Invariant I7 preserved for WordManager). Avoid the stale coarse flush stall.
-                if (HasGpuModifiedRanges() && MayHaveGpuWrites(device_addr, size) &&
-                    IsRegionGpuModified(device_addr, size)) {
-                    ClearDownload(device_addr, size);
-                    SubtractGpuModifiedRange(device_addr, size);
-                } else {
-                    InvalidateReadbackReferences(device_addr, size);
-                }
-                memory_tracker.MarkRegionAsCpuModified(device_addr, size);
-                return false;
-            }
         }
         return true;
     }
-    // We already verified memory_tracker.IsRegionGpuModified() is false; avoid
-    // scanning the page tracker a second time inside WriteMemory().
-    const bool ranges_gpu = HasGpuModifiedRanges() &&
-                            MayHaveGpuWrites(device_addr, size) &&
-                            IsRegionGpuModified(device_addr, size);
     if (CoherenceGranulesActive()) [[unlikely]] {
         (void)coherence_manager->CheckDeviceCpuWrite(
-            device_memory, device_addr, size, ranges_gpu, false,
+            device_memory, device_addr, size, false, false,
             coherence_mode == Coherence::ManagerMode::Verify);
     }
-    if (ranges_gpu) {
-        ClearDownload(device_addr, size);
-        SubtractGpuModifiedRange(device_addr, size);
-    } else {
-        InvalidateReadbackReferences(device_addr, size);
-    }
+    InvalidateReadbackReferences(device_addr, size);
     memory_tracker.MarkRegionAsCpuModified(device_addr, size);
     return false;
 }
@@ -285,8 +260,9 @@ std::optional<RasterizerDownloadArea> BufferCache<P>::GetFlushArea(DAddr device_
         area->preemtive = true;
         return area;
     };
-    area->preemtive = !IsRegionGpuModified(device_addr_start_aligned,
-                                           device_addr_end_aligned - device_addr_start_aligned);
+    area->preemtive = !(HasGpuModifiedRanges() &&
+                        MayHaveGpuWrites(device_addr_start_aligned,
+                                         device_addr_end_aligned - device_addr_start_aligned));
     memory_tracker.MarkRegionAsPreflushable(device_addr_start_aligned,
                                             device_addr_end_aligned - device_addr_start_aligned);
     return area;
@@ -1350,8 +1326,8 @@ void BufferCache<P>::BindHostIndexBuffer() {
             draw_state.inline_index_draw_indexes.empty() && quad_bytes_64 <= u64{size} &&
             quad_bytes_64 <= HOST_QUAD_LIMIT) {
             const u32 quad_bytes = static_cast<u32>(quad_bytes_64);
-            if (!memory_tracker.IsRegionGpuModified(address, quad_bytes) &&
-                !IsRegionGpuModified(address, quad_bytes)) {
+            if (!(HasGpuModifiedRanges() && MayHaveGpuWrites(address, quad_bytes) &&
+                  IsRegionGpuModified(address, quad_bytes))) {
                 host_quad_indices.resize_destructive(quad_bytes);
                 device_memory.ReadBlockUnsafe(address, host_quad_indices.data(), quad_bytes);
                 runtime.BindHostQuadIndexBuffer(
@@ -1377,8 +1353,8 @@ void BufferCache<P>::BindHostIndexBuffer() {
             draw_state.inline_index_draw_indexes.empty() && widen_size != 0 &&
             widen_size <= HOST_WIDEN_LIMIT && size <= HOST_WIDEN_MAX_BINDING &&
             runtime.WidensUint8IndicesOnHost() &&
-            !memory_tracker.IsRegionGpuModified(address, widen_size) &&
-            !IsRegionGpuModified(address, widen_size)) {
+            !(HasGpuModifiedRanges() && MayHaveGpuWrites(address, widen_size) &&
+              IsRegionGpuModified(address, widen_size))) {
             host_uint8_indices.resize_destructive(widen_size);
             device_memory.ReadBlockUnsafe(address, host_uint8_indices.data(), widen_size);
             runtime.BindHostUint8IndexBuffer(
@@ -1493,8 +1469,8 @@ void BufferCache<P>::BindHostGraphicsUniformBuffer(size_t stage, u32 index) {
     const DAddr device_addr = binding.device_addr;
     const u32 size = std::min(binding.size, (*channel_state->uniform_buffer_sizes)[stage][index]);
     const bool rewritten_every_draw = size <= channel_state->uniform_buffer_skip_cache_size;
-    const bool gpu_modified = MayHaveGpuWriteHistory(device_addr, size) &&
-                              memory_tracker.IsRegionGpuModified(device_addr, size);
+    const bool gpu_modified = HasGpuModifiedRanges() && MayHaveGpuWrites(device_addr, size) &&
+                              IsRegionGpuModified(device_addr, size);
     const bool in_place = guest_ram_imported && binding.buffer_id != NULL_BUFFER_ID &&
                           !rewritten_every_draw && !gpu_modified &&
                           !device_memory.IsExcludedFromInPlace(device_addr, size);

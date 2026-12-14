@@ -228,9 +228,12 @@ public:
         coherence_mode = mode;
         if (coherence_manager != nullptr) {
             coherence_manager->SetBufferGpuModifiedOnPages([this](DAddr addr, u64 size, s32 delta) {
-                if (delta < 0 && queue_count_releases) {
-                    device_memory.QueueGpuModifiedRelease(addr, size);
-                    return;
+                if (delta < 0) {
+                    memory_tracker.UnmarkRegionAsGpuModified(addr, size);
+                    if (queue_count_releases) {
+                        device_memory.QueueGpuModifiedRelease(addr, size);
+                        return;
+                    }
                 }
                 device_memory.UpdatePagesGpuModifiedCount(addr, size, delta);
             });
