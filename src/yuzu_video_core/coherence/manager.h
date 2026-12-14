@@ -497,10 +497,51 @@ public:
                                    std::span<const std::pair<std::uint64_t, std::uint64_t>> ranges);
     [[nodiscard]] bool AwaitsProtectedDownload(ProtectedDomain domain, std::uint64_t device_addr,
                                                std::uint64_t size) const noexcept;
-    [[nodiscard]] bool AwaitsAnyProtectedDownload(std::uint64_t device_addr,
-                                                  std::uint64_t size) const noexcept {
+    [[nodiscard]] bool AwaitsProtectedBufferOrImageDownload(std::uint64_t device_addr,
+                                                            std::uint64_t size) const noexcept {
         return AwaitsProtectedDownload(ProtectedDomain::Buffer, device_addr, size) ||
                AwaitsProtectedDownload(ProtectedDomain::Image, device_addr, size);
+    }
+    [[nodiscard]] bool AwaitsAnyProtectedDownload(std::uint64_t device_addr,
+                                                  std::uint64_t size) const noexcept {
+        return AwaitsProtectedBufferOrImageDownload(device_addr, size) ||
+               AnyQueryProtectedResultPages(device_addr, size);
+    }
+
+    // --- Wave R5: Unified query-result page tracking (replaces QueryCache::active_async_pages,
+    //     QueryCache::protected_result_pages, QueryCache::held_result_pages, and
+    //     RasterizerMetal::m_protected_result_pages) ---
+
+    void SetQueryActiveAsyncPage(std::uint64_t page) noexcept {
+        m_query_active_async_pages->Set(page, kPageSize);
+    }
+    void ClearQueryActiveAsyncPage(std::uint64_t page) noexcept {
+        m_query_active_async_pages->Clear(page, kPageSize);
+    }
+    [[nodiscard]] bool AnyQueryActiveAsyncPages(std::uint64_t device_addr,
+                                                std::uint64_t size) const noexcept {
+        return m_query_active_async_pages->Any(device_addr, size);
+    }
+
+    void SetQueryProtectedResultPage(std::uint64_t page) noexcept {
+        m_query_protected_result_pages->Set(page, kPageSize);
+    }
+    void ClearQueryProtectedResultPage(std::uint64_t page) noexcept {
+        m_query_protected_result_pages->Clear(page, kPageSize);
+    }
+    [[nodiscard]] bool AnyQueryProtectedResultPages(std::uint64_t device_addr,
+                                                    std::uint64_t size) const noexcept {
+        return m_query_protected_result_pages->Any(device_addr, size);
+    }
+
+    void SetQueryHeldResultPage(std::uint64_t page) noexcept {
+        m_query_held_result_pages->Set(page, kPageSize);
+    }
+    void ClearQueryHeldResultPage(std::uint64_t page) noexcept {
+        m_query_held_result_pages->Clear(page, kPageSize);
+    }
+    [[nodiscard]] bool IsQueryHeldResultPage(std::uint64_t page) const noexcept {
+        return m_query_held_result_pages->Any(page, 1);
     }
     void WaitProtectedDownload(ProtectedDomain domain, std::uint64_t device_addr,
                                std::uint64_t size) const noexcept;
@@ -752,6 +793,11 @@ private:
         std::atomic<std::uint64_t> epoch{0};
     };
     std::array<ProtectedLane, static_cast<std::size_t>(ProtectedDomain::Count)> m_protected;
+
+    // Wave R5: Unified lock-free query result page bitmaps (replaces 4 cache/rasterizer bitmaps).
+    std::unique_ptr<AtomicPageBits<34, 12>> m_query_active_async_pages;
+    std::unique_ptr<AtomicPageBits<34, 12>> m_query_protected_result_pages;
+    std::unique_ptr<AtomicPageBits<34, 12>> m_query_held_result_pages;
 
     // Exact 4 KiB per-page lock-free bitmaps (128 KiB each for 4 GiB, plus >4 GiB overflow counters).
     std::unique_ptr<std::atomic<std::uint64_t>[]> m_active_page_bits;

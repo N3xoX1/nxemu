@@ -94,6 +94,9 @@ Manager::Manager(ResourceLifetimeManager* lifetime)
       m_gpu_write_history(std::make_unique<GpuWriteHistory<>>()),
       m_compute_writes(std::make_unique<ComputeWriteHistory>()),
       m_gpu_modified_device_pages(std::make_unique<AtomicPageBits<>>()),
+      m_query_active_async_pages(std::make_unique<AtomicPageBits<34, 12>>()),
+      m_query_protected_result_pages(std::make_unique<AtomicPageBits<34, 12>>()),
+      m_query_held_result_pages(std::make_unique<AtomicPageBits<34, 12>>()),
       m_active_page_bits(std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords)),
       m_alias_page_bits(std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords)) {
     InstallBufferRangePageCallback();
@@ -1055,6 +1058,9 @@ void Manager::Reset() {
     m_buffer_committed_gpu_ranges.clear();
     m_buffer_downloaded_scratch.Clear();
     m_buffer_untracked_gpu_writes.Clear();
+    m_query_active_async_pages = std::make_unique<AtomicPageBits<34, 12>>();
+    m_query_protected_result_pages = std::make_unique<AtomicPageBits<34, 12>>();
+    m_query_held_result_pages = std::make_unique<AtomicPageBits<34, 12>>();
     for (ProtectedLane& lane : m_protected) {
         std::scoped_lock lk{lane.mutex};
         lane.ranges.Clear();

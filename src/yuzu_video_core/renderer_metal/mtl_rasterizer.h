@@ -207,8 +207,7 @@ private:
     void ProtectResult(DAddr addr, u64 size, s32 delta);
     /// Latest submission tick of a pending occlusion result overlapping the range, or 0.
     u64 PendingOcclusionTickAt(DAddr addr, u64 size);
-    /// Pages holding pending results, lock-free for the CPU fault path, with their counts.
-    VideoCommon::AtomicPageBits<34, 12> m_protected_result_pages;
+    /// Counts of protected query result pages (lock-free bitmap lives in m_coherence_manager).
     std::unordered_map<u64, u32> m_protected_result_counts;
     std::mutex m_protected_result_mutex;
     static constexpr u32 VISIBILITY_SLOTS = 16384;

@@ -456,6 +456,33 @@ void TestWaveR2BufferRangeRetirement() {
     assert(!cm.IsBufferGpuModifiedRegionProtected(0x50000, 256));
 }
 
+void TestWaveR5QueryPageTracking() {
+    Coherence::Manager cm;
+    assert(!cm.AnyQueryActiveAsyncPages(0x60000, 4096));
+    assert(!cm.AnyQueryProtectedResultPages(0x60000, 4096));
+    assert(!cm.IsQueryHeldResultPage(0x60000));
+    assert(!cm.AwaitsAnyProtectedDownload(0x60000, 16));
+
+    cm.SetQueryActiveAsyncPage(0x60000);
+    cm.SetQueryHeldResultPage(0x60000);
+    cm.SetQueryProtectedResultPage(0x60000);
+    assert(cm.AnyQueryActiveAsyncPages(0x60000, 16));
+    assert(cm.AnyQueryProtectedResultPages(0x60000, 16));
+    assert(cm.IsQueryHeldResultPage(0x60000));
+    assert(cm.AwaitsAnyProtectedDownload(0x60000, 16));
+    assert(!cm.AwaitsProtectedBufferOrImageDownload(0x60000, 16));
+
+    cm.ClearQueryProtectedResultPage(0x60000);
+    assert(!cm.AnyQueryProtectedResultPages(0x60000, 16));
+    assert(!cm.AwaitsAnyProtectedDownload(0x60000, 16));
+    assert(cm.IsQueryHeldResultPage(0x60000));
+
+    cm.ClearQueryHeldResultPage(0x60000);
+    cm.ClearQueryActiveAsyncPage(0x60000);
+    assert(!cm.IsQueryHeldResultPage(0x60000));
+    assert(!cm.AnyQueryActiveAsyncPages(0x60000, 4096));
+}
+
 } // namespace
 
 int main() {
@@ -465,6 +492,7 @@ int main() {
     TestCoherenceInvariantsI1ToI7();
     TestConcurrentCoherenceStress();
     TestWaveR2BufferRangeRetirement();
+    TestWaveR5QueryPageTracking();
     std::printf("ALL G1 LIFETIME AND COHERENCE TESTS PASSED\n");
     return 0;
 }

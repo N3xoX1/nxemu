@@ -334,7 +334,8 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
             }
         };
         if (pointer != nullptr && (!has_timestamp || pointer_timestamp != nullptr)) [[likely]] {
-            if (!active_async_pages.Any(cpu_addr, report_size)) [[likely]] {
+            if (!coherence_manager ||
+                !coherence_manager->AnyQueryActiveAsyncPages(cpu_addr, report_size)) [[likely]] {
                 publish();
             } else {
                 // One or more async queries are live on the target page(s): publish the new
@@ -560,15 +561,13 @@ void QueryCacheBase<Traits>::RearmHeldResultPage([[maybe_unused]] VAddr page) {
 #if defined(__APPLE__)
     // A CPU read can reopen an NCE page once its result is written, and only a new read-cached
     // count closes it again: without it a native load would see the previous result
-    using PageBits = decltype(held_result_pages);
-    impl->device_memory.UpdatePagesReadCachedCount(page, PageBits::PAGE_SIZE, 1);
-    impl->device_memory.UpdatePagesReadCachedCount(page, PageBits::PAGE_SIZE, -1);
+    impl->device_memory.UpdatePagesReadCachedCount(page, Core::DEVICE_PAGESIZE, 1);
+    impl->device_memory.UpdatePagesReadCachedCount(page, Core::DEVICE_PAGESIZE, -1);
 #endif
 }
 
 template <typename Traits>
 void QueryCacheBase<Traits>::ReleaseIdleResultPages() {
-    using PageBits = decltype(held_result_pages);
     constexpr std::chrono::milliseconds idle_time = std::chrono::milliseconds(250);
     std::scoped_lock lock{protected_result_mutex};
     if (idle_result_pages.empty()) {
@@ -581,29 +580,32 @@ void QueryCacheBase<Traits>::ReleaseIdleResultPages() {
             continue;
         }
         const u64 page = it->first;
-        held_result_pages.Clear(page, PageBits::PAGE_SIZE);
-        impl->device_memory.UpdatePagesReadCachedCount(page, PageBits::PAGE_SIZE, -1);
-        impl->device_memory.UpdatePagesCachedCount(page, PageBits::PAGE_SIZE, -1);
+        if (coherence_manager) {
+            coherence_manager->ClearQueryHeldResultPage(page);
+        }
+        impl->device_memory.UpdatePagesReadCachedCount(page, Core::DEVICE_PAGESIZE, -1);
+        impl->device_memory.UpdatePagesCachedCount(page, Core::DEVICE_PAGESIZE, -1);
         it = idle_result_pages.erase(it);
     }
 }
 
 template <typename Traits>
 void QueryCacheBase<Traits>::TrackActiveAsyncPagesLocked(VAddr addr, u64 size, s32 delta) {
-    using PageBits = decltype(active_async_pages);
-    const VAddr end = Common::AlignUp(addr + size, PageBits::PAGE_SIZE);
-    for (VAddr page = Common::AlignDown(addr, PageBits::PAGE_SIZE); page < end;
-         page += PageBits::PAGE_SIZE) {
+    const VAddr end = Common::AlignUp(addr + size, Core::DEVICE_PAGESIZE);
+    for (VAddr page = Common::AlignDown(addr, Core::DEVICE_PAGESIZE); page < end;
+         page += Core::DEVICE_PAGESIZE) {
         if (delta > 0) {
-            if (active_async_page_counts[page]++ == 0) {
-                active_async_pages.Set(page, PageBits::PAGE_SIZE);
+            if (active_async_page_counts[page]++ == 0 && coherence_manager) {
+                coherence_manager->SetQueryActiveAsyncPage(page);
             }
             continue;
         }
         const std::unordered_map<u64, u32>::iterator it = active_async_page_counts.find(page);
         ASSERT(it != active_async_page_counts.end());
         if (--it->second == 0) {
-            active_async_pages.Clear(page, PageBits::PAGE_SIZE);
+            if (coherence_manager) {
+                coherence_manager->ClearQueryActiveAsyncPage(page);
+            }
             // Retain recurring query page entries up to a bounded cap to avoid per-frame
             // hash-node allocation churn on 0->1 transitions.
             constexpr size_t MaxRetainedZeroPages = 1024;
@@ -618,26 +620,29 @@ template <typename Traits>
 void QueryCacheBase<Traits>::UpdateProtectedResult(VAddr addr, u64 size, s32 delta) {
     // A CPU access to a neighbouring guest page of the same host page must not open the
     // page before the result is written: the guest-visible signal does not wait for it.
-    using PageBits = decltype(protected_result_pages);
     // A page with pending results stays cached and unreadable by the CPU. It holds one cached
     // and one read-cached count, added before its held bit is set and removed after it is
     // cleared, so a held bit and a count of one mean no other cache tracks it. The page stays
     // held once its last result is written, until ReleaseIdleResultPages finds it unused.
     std::scoped_lock lock{protected_result_mutex};
-    const VAddr end = Common::AlignUp(addr + size, PageBits::PAGE_SIZE);
-    for (VAddr page = Common::AlignDown(addr, PageBits::PAGE_SIZE); page < end;
-         page += PageBits::PAGE_SIZE) {
+    const VAddr end = Common::AlignUp(addr + size, Core::DEVICE_PAGESIZE);
+    for (VAddr page = Common::AlignDown(addr, Core::DEVICE_PAGESIZE); page < end;
+         page += Core::DEVICE_PAGESIZE) {
         if (delta > 0) {
             if (protected_result_counts[page]++ == 0) {
                 if (idle_result_pages.erase(page) == 0) {
                     // Only cached pages fault: the page may hold nothing else the caches track
-                    impl->device_memory.UpdatePagesCachedCount(page, PageBits::PAGE_SIZE, 1);
-                    impl->device_memory.UpdatePagesReadCachedCount(page, PageBits::PAGE_SIZE, 1);
-                    held_result_pages.Set(page, PageBits::PAGE_SIZE);
+                    impl->device_memory.UpdatePagesCachedCount(page, Core::DEVICE_PAGESIZE, 1);
+                    impl->device_memory.UpdatePagesReadCachedCount(page, Core::DEVICE_PAGESIZE, 1);
+                    if (coherence_manager) {
+                        coherence_manager->SetQueryHeldResultPage(page);
+                    }
                 } else {
                     RearmHeldResultPage(page);
                 }
-                protected_result_pages.Set(page, PageBits::PAGE_SIZE);
+                if (coherence_manager) {
+                    coherence_manager->SetQueryProtectedResultPage(page);
+                }
             }
             continue;
         }
@@ -645,7 +650,9 @@ void QueryCacheBase<Traits>::UpdateProtectedResult(VAddr addr, u64 size, s32 del
         ASSERT(it != protected_result_counts.end());
         if (--it->second == 0) {
             protected_result_counts.erase(it);
-            protected_result_pages.Clear(page, PageBits::PAGE_SIZE);
+            if (coherence_manager) {
+                coherence_manager->ClearQueryProtectedResultPage(page);
+            }
             idle_result_pages.emplace(page, std::chrono::steady_clock::now());
         }
     }
@@ -1086,7 +1093,8 @@ bool QueryCacheBase<Traits>::IsRegionGpuModified(VAddr addr, size_t size) {
 template <typename Traits>
 void QueryCacheBase<Traits>::InvalidateRegion(VAddr addr, std::size_t size) {
     // Every report stays tracked here until its writeback is done and it is unregistered.
-    if (size == 0 || !active_async_pages.Any(addr, size)) [[likely]] {
+    if (size == 0 || !coherence_manager ||
+        !coherence_manager->AnyQueryActiveAsyncPages(addr, size)) [[likely]] {
         return;
     }
     bool invalidated_any = false;

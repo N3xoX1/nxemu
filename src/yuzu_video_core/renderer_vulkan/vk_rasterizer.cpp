@@ -334,6 +334,7 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
     coherence_mode = VideoCommon::Coherence::Manager::ParseEnvMode();
     buffer_cache.SetCoherenceManager(&coherence_manager, coherence_mode);
     texture_cache.SetCoherenceManager(&coherence_manager, coherence_mode);
+    query_cache.SetCoherenceManager(&coherence_manager);
     if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) {
         device_memory.SetCoherenceManager(&coherence_manager);
     }
@@ -341,6 +342,7 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
 
 RasterizerVulkan::~RasterizerVulkan() {
     device_memory.SetCoherenceManager(nullptr);
+    query_cache.SetCoherenceManager(nullptr);
     buffer_cache.SetCoherenceManager(nullptr, VideoCommon::Coherence::ManagerMode::Off);
     texture_cache.SetCoherenceManager(nullptr, VideoCommon::Coherence::ManagerMode::Off);
     if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) {
@@ -1146,8 +1148,7 @@ bool RasterizerVulkan::AwaitsProtectedDownload(DAddr addr, u64 size) {
 }
 
 bool RasterizerVulkan::AwaitsProtectedBufferDownload(DAddr addr, u64 size) {
-    return buffer_cache.AwaitsProtectedDownload(addr, size) ||
-           texture_cache.AwaitsProtectedDownload(addr, size);
+    return coherence_manager.AwaitsProtectedBufferOrImageDownload(addr, size);
 }
 
 bool RasterizerVulkan::HasReadCachedProtectedDownloads() const {
