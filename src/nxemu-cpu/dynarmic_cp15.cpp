@@ -146,11 +146,11 @@ std::optional<Callback> DynarmicCP15::CompileLoadWords(bool two, bool long_trans
 {
     if (option)
     {
-        LOG_CRITICAL(Core_ARM, "CP15: mrrc{}{} p15, {}, [...], {}", two ? "2" : "", long_transfer ? "l" : "", CRd, *option);
+        LOG_CRITICAL(Core_ARM, "CP15: ldc{}{} p15, {}, [...], {}", two ? "2" : "", long_transfer ? "l" : "", CRd, *option);
     }
     else
     {
-        LOG_CRITICAL(Core_ARM, "CP15: mrrc{}{} p15, {}, [...]", two ? "2" : "", long_transfer ? "l" : "", CRd);
+        LOG_CRITICAL(Core_ARM, "CP15: ldc{}{} p15, {}, [...]", two ? "2" : "", long_transfer ? "l" : "", CRd);
     }
     return std::nullopt;
 }
@@ -159,11 +159,11 @@ std::optional<Callback> DynarmicCP15::CompileStoreWords(bool two, bool long_tran
 {
     if (option)
     {
-        LOG_CRITICAL(Core_ARM, "CP15: mrrc{}{} p15, {}, [...], {}", two ? "2" : "", long_transfer ? "l" : "", CRd, *option);
+        LOG_CRITICAL(Core_ARM, "CP15: stc{}{} p15, {}, [...], {}", two ? "2" : "", long_transfer ? "l" : "", CRd, *option);
     }
     else
     {
-        LOG_CRITICAL(Core_ARM, "CP15: mrrc{}{} p15, {}, [...]", two ? "2" : "", long_transfer ? "l" : "", CRd);
+        LOG_CRITICAL(Core_ARM, "CP15: stc{}{} p15, {}, [...]", two ? "2" : "", long_transfer ? "l" : "", CRd);
     }
     return std::nullopt;
 }
