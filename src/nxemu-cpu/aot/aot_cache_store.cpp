@@ -163,7 +163,8 @@ struct RawFileHeader {
 static_assert(sizeof(RawFileHeader) == 88);
 
 bool WriteEntryPayload(const AotEntry& e, std::vector<uint8_t>& out) {
-    if (e.code.size() > kMaxCodeBytesPerEntry || e.entry_offset > e.code.size() ||
+    const uint32_t code_size = e.CodeSize();
+    if (code_size > kMaxCodeBytesPerEntry || e.entry_offset > code_size ||
         e.guest_ranges.size() > kMaxTableCount || e.slots.size() > kMaxTableCount ||
         e.relocations.size() > kMaxTableCount || e.trap_sites.size() > kMaxTableCount ||
         e.resume_sites.size() > kMaxTableCount || e.exit_sites.size() > kMaxTableCount ||
@@ -174,7 +175,7 @@ bool WriteEntryPayload(const AotEntry& e, std::vector<uint8_t>& out) {
     w.WritePod(e.module_offset);
     w.WritePod(e.entry_offset);
     w.WritePod(e.guest_inst_count);
-    w.WritePod(static_cast<uint32_t>(e.code.size()));
+    w.WritePod(code_size);
     w.WritePod(static_cast<uint32_t>(e.guest_ranges.size()));
     w.WritePod(static_cast<uint32_t>(e.slots.size()));
     w.WritePod(static_cast<uint32_t>(e.relocations.size()));
@@ -187,7 +188,18 @@ bool WriteEntryPayload(const AotEntry& e, std::vector<uint8_t>& out) {
     w.WritePod(e.unwind.saved_xmm_mask);
     w.WritePod(static_cast<uint32_t>(e.unwind.platform_data.size()));
 
-    w.WriteTable(e.code);
+    if (!e.code.empty() || !e.placed_code || e.placed_code_size == 0) {
+        w.WriteTable(e.code);
+    } else {
+        std::vector<uint8_t> code_buf(e.placed_code, e.placed_code + e.placed_code_size);
+        static constexpr uint32_t kZeroDisp = 0;
+        for (const AotRelocation& rel : e.relocations) {
+            if (rel.kind == RelocKind::RipSlot && size_t(rel.code_offset) + sizeof(kZeroDisp) <= code_buf.size()) {
+                std::memcpy(code_buf.data() + rel.code_offset, &kZeroDisp, sizeof(kZeroDisp));
+            }
+        }
+        w.WriteTable(code_buf);
+    }
     w.WriteTable(e.guest_ranges);
     w.WriteTable(e.slots);
     w.WriteTable(e.relocations);

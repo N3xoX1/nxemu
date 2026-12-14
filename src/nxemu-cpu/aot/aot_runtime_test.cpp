@@ -278,6 +278,67 @@ void TestConcurrentDispatchAndPromotion() {
 
 }  // namespace
 
+void TestPlacedCodeReleasedFromHeap() {
+    const auto dir = std::filesystem::temp_directory_path() / "nxemu_aot_runtime_ram_test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+
+    AotModuleKey mod{};
+    mod.build_id[0] = 0x5A;
+    mod.nso_hash = 0x123456789ABCDEF0ull;
+    const uint64_t base = 0x80000000ull;
+
+    BackgroundTierOptions opts;
+    opts.cache_dir = dir;
+    opts.cache_config = MakeDefaultHostConfig(CodegenId::OwnSsaV1, 29, AbiId::OwnStrict, IrOptNone);
+    opts.hot_threshold = 2;
+    opts.worker_threads = 1;
+
+    constexpr size_t kCodeSize = 64 * 1024;
+    auto compile = [](const HotFunctionJob& job, AotEntry& out) -> bool {
+        out.module_offset = job.module_offset;
+        out.entry_offset = 0;
+        out.guest_inst_count = 4;
+        out.code.assign(kCodeSize, 0x90);
+        // Simulate a RIP-relative call slot relocation at offset 8 with non-zero placeholder.
+        const uint32_t placeholder = 0x12345678u;
+        std::memcpy(out.code.data() + 8, &placeholder, sizeof(placeholder));
+        out.code[kCodeSize - 1] = 0xC3;
+        out.slots.push_back(AotSlot{0, SlotKind::DirectCall, 1, 0x2000});
+        out.relocations.push_back(AotRelocation{8, RelocKind::RipSlot, 0, 0, 0});
+        return true;
+    };
+
+    {
+        AotBackgroundTier tier(opts, compile);
+        tier.RegisterModule(base, 0x100000, mod);
+        for (int i = 0; i < 4; ++i) {
+            (void)tier.LookupOrProfile(base + 0x1000);
+        }
+        tier.WaitIdle();
+        assert(tier.Lookup(base + 0x1000) != nullptr);
+        const auto stats = tier.GetStats();
+        assert(stats.arena_used_bytes >= kCodeSize);
+        // Heap store must NOT retain the duplicate 64 KiB code buffer after arena placement.
+        assert(stats.store.resident_bytes < 4096);
+        assert(tier.FlushToDisk() == 1);
+    }
+
+    // Reload from disk into a fresh tier and verify the reconstructed code loads and drops heap copy again.
+    {
+        AotBackgroundTier tier(opts, nullptr);
+        const size_t loaded = tier.RegisterModule(base, 0x100000, mod);
+        assert(loaded == 1);
+        const uint8_t* host = tier.Lookup(base + 0x1000);
+        assert(host != nullptr);
+        assert(host[0] == 0x90 && host[kCodeSize - 1] == 0xC3);
+        const auto stats = tier.GetStats();
+        assert(stats.store.resident_bytes < 4096);
+    }
+
+    std::filesystem::remove_all(dir, ec);
+}
+
 int main() {
     TestPromotionExecuteAndSecondBoot();
     {
@@ -330,6 +391,7 @@ int main() {
     TestCallerPatch();
     TestInvalidationDuringCompile();
     TestConcurrentDispatchAndPromotion();
+    TestPlacedCodeReleasedFromHeap();
     std::printf("ALL T7.2 AOT RUNTIME TESTS PASSED\n");
     return 0;
 }

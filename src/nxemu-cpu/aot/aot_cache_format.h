@@ -209,11 +209,30 @@ struct AotEntry {
     std::vector<AotExitSite> exit_sites;
     AotUnwindInfo unwind;
 
+    // Non-serialized view of machine code already placed in ExecutableArena.
+    // Once placed, `code` is released from heap RAM and cache serialization
+    // reconstructs the unpatched bytes from this arena slice.
+    const uint8_t* placed_code = nullptr;
+    uint32_t placed_code_size = 0;
+    uint64_t code_hash = 0;
+
+    uint32_t CodeSize() const noexcept {
+        return !code.empty() ? static_cast<uint32_t>(code.size()) : placed_code_size;
+    }
+
     size_t ApproxBytes() const {
         return code.size() + guest_ranges.size() * sizeof(AotCodeRange) + slots.size() * sizeof(AotSlot) +
                relocations.size() * sizeof(AotRelocation) + trap_sites.size() * sizeof(AotTrapSite) +
                resume_sites.size() * sizeof(AotResumeSite) + exit_sites.size() * sizeof(AotExitSite) +
                unwind.platform_data.size() + sizeof(AotEntry);
+    }
+
+    bool SameCompiledBody(const AotEntry& o) const {
+        return module_offset == o.module_offset && entry_offset == o.entry_offset &&
+               guest_inst_count == o.guest_inst_count && CodeSize() == o.CodeSize() && code_hash == o.code_hash &&
+               guest_ranges == o.guest_ranges && slots == o.slots && relocations == o.relocations &&
+               trap_sites == o.trap_sites && resume_sites == o.resume_sites && exit_sites == o.exit_sites &&
+               unwind == o.unwind;
     }
 
     bool operator==(const AotEntry& o) const {

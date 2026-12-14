@@ -247,15 +247,15 @@ private:
     void ClearLocked();
     bool m_abi_revoked = false; // written with both placement and queue locks held
     size_t InvalidateLocked(uint64_t guest_addr, uint64_t size);
-    bool PublishEntry(uint64_t guest_pc, uint64_t module_base, std::shared_ptr<const AotEntry> shared);
+    bool PublishEntry(uint64_t guest_pc, uint64_t module_base, std::shared_ptr<AotEntry>& shared);
 
     using HostTrampolineFn = uint64_t (*)(void* guest_state, uint8_t* membase, const void* target_fn);
 
     BackgroundTierOptions m_opts;
     CompileCallback m_compile_fn;
+    ExecutableArena m_arena;
     AotCacheStore m_store;
     HotFunctionProfiler m_profiler;
-    ExecutableArena m_arena;
     AotDispatchTable m_dispatch;
     AotSlotTable m_slot_table;
     HostTrampolineFn m_trampoline = nullptr;

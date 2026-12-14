@@ -433,7 +433,7 @@ struct AotBackgroundTier::HostSampler {
                     placement = it->second;
                 }
                 const auto offset = ctx.Rip - start;
-                const auto size = placement->entry->code.size();
+                const auto size = size_t(placement->entry->CodeSize());
                 if (offset >= size) continue;
                 std::fprintf(file, "%.6f,%llx,%zu,%u,%zu,", time, (unsigned long long)placement->target.pc,
                              size, placement->target.guest_insts, size_t(offset));
@@ -460,9 +460,9 @@ struct AotBackgroundTier::HostSampler {
 AotBackgroundTier::AotBackgroundTier(BackgroundTierOptions opts, CompileCallback compile_fn)
     : m_opts(std::move(opts)),
       m_compile_fn(std::move(compile_fn)),
+      m_arena(m_opts.code_arena_bytes, AotSlotTable::kMaxSlots * sizeof(uint64_t)),
       m_store(m_opts.cache_dir, m_opts.cache_config, m_opts.max_ram_cache_bytes),
       m_profiler(m_opts.hot_threshold, m_opts.max_tracked, m_opts.chain_threshold, m_opts.late_threshold),
-      m_arena(m_opts.code_arena_bytes, AotSlotTable::kMaxSlots * sizeof(uint64_t)),
       m_slot_table(m_arena.SlotBase()),
       m_trap_heads(std::make_unique<TrapHead[]>(m_arena.Base() ? m_arena.CapacityBytes() / kTrapBucketBytes + 1 : 0)) {
     const uint32_t nworkers = std::max<uint32_t>(1, m_opts.worker_threads);
@@ -540,14 +540,36 @@ void AotBackgroundTier::DropResumes(const PlacedCode& owner) {
     }
 }
 
-bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, std::shared_ptr<const AotEntry> shared) {
-    const auto& entry = *shared;
+bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, std::shared_ptr<AotEntry>& shared) {
+    auto& entry = *shared;
     if (entry.code.empty() || entry.entry_offset >= entry.code.size()) return false;
+    // Validate relocations and normalize their 4-byte placeholders before hashing/placement so
+    // code reloaded from disk and code reconstructed from ExecutableArena are identical.
+    for (const AotRelocation& r : entry.relocations) {
+        if (r.kind != RelocKind::RipSlot || r.addend != 0 || r.target_index >= entry.slots.size() ||
+            size_t(r.code_offset) + 4 > entry.code.size()) return false;
+        const AotSlot& slot = entry.slots[r.target_index];
+        if (slot.slot_index != r.target_index || slot.reserved > 1 ||
+            (slot.kind != SlotKind::DirectCall && slot.kind != SlotKind::TailCall)) return false;
+        static constexpr uint32_t kZeroDisp = 0;
+        std::memcpy(entry.code.data() + r.code_offset, &kZeroDisp, sizeof(kZeroDisp));
+    }
+    uint32_t previous = 0;
+    for (const AotTrapSite& ts : entry.trap_sites) {
+        if (ts.host_offset < previous || ts.host_offset >= entry.code.size() ||
+            ts.resume_offset >= entry.code.size() || ts.va_reg >= 16 || ts.data_reg >= 16) return false;
+        previous = ts.host_offset + 1;
+    }
+    entry.code_hash = HashBytes64(entry.code.data(), entry.code.size());
+
     // The arena is never freed (other cores may still run its code), so the same compiled
     // function published again (after ClearAll) reuses its placed copy and its slots.
     auto& placed_list = m_placed[guest_pc];
     for (const PlacedCode& pc : placed_list) {
-        if (pc.module_base == module_base && *pc.entry == entry) {
+        if (pc.module_base == module_base && pc.entry->SameCompiledBody(entry)) {
+            entry.placed_code = pc.entry->placed_code;
+            entry.placed_code_size = pc.entry->placed_code_size;
+            std::vector<uint8_t>{}.swap(entry.code);
             m_dispatch.Publish(pc.target);
             m_slot_table.BindTarget(guest_pc, pc.target.host);
             m_profiler.MarkCompiled(guest_pc);
@@ -561,28 +583,30 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
     std::vector<ExecutableArena::SlotFixup> fixups;
     fixups.reserve(entry.relocations.size());
     for (const AotRelocation& r : entry.relocations) {
-        if (r.kind != RelocKind::RipSlot || r.addend != 0 || r.target_index >= entry.slots.size() ||
-            size_t(r.code_offset) + 4 > entry.code.size()) return false;
         const AotSlot& slot = entry.slots[r.target_index];
-        if (slot.slot_index != r.target_index || slot.reserved > 1 ||
-            (slot.kind != SlotKind::DirectCall && slot.kind != SlotKind::TailCall)) return false;
         const uint64_t target_pc = (slot.reserved ? module_base : 0) + slot.target_module_offset;
         const auto global = m_slot_table.GetOrAllocDirectSlot(target_pc, m_arena, m_dispatch);
         if (global == ~uint32_t{0}) return false;
         fixups.push_back({r.code_offset, global});
     }
-    uint32_t previous = 0;
-    for (const AotTrapSite& ts : entry.trap_sites) {
-        if (ts.host_offset < previous || ts.host_offset >= entry.code.size() ||
-            ts.resume_offset >= entry.code.size() || ts.va_reg >= 16 || ts.data_reg >= 16) return false;
-        previous = ts.host_offset + 1;
-    }
-    const uint8_t* placed = m_arena.Place(entry.code.data(), entry.code.size(), fixups);
+    const size_t code_size = entry.code.size();
+    const uint8_t* placed = m_arena.Place(entry.code.data(), code_size, fixups);
     if (!placed) return false;
+    // Release the duplicate heap code buffer now that the arena owns the placed bytes.
+    entry.placed_code = placed;
+    entry.placed_code_size = static_cast<uint32_t>(code_size);
+    std::vector<uint8_t>{}.swap(entry.code);
+    entry.guest_ranges.shrink_to_fit();
+    entry.slots.shrink_to_fit();
+    entry.relocations.shrink_to_fit();
+    entry.trap_sites.shrink_to_fit();
+    entry.resume_sites.shrink_to_fit();
+    entry.exit_sites.shrink_to_fit();
+
     const uint8_t* host_entry = placed + entry.entry_offset;
     auto& placed_code = placed_list.emplace_back();
     placed_code.module_base = module_base;
-    placed_code.entry = std::move(shared);
+    placed_code.entry = shared;
     placed_code.target.pc = guest_pc;
     placed_code.target.host = host_entry;
     placed_code.target.guest_insts = entry.guest_inst_count;
@@ -590,7 +614,7 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
         placed_code.previous_trapped = m_last_trapped;
         m_last_trapped = &placed_code;
         const size_t start = placed - m_arena.Base();
-        const size_t last = (start + entry.code.size() - 1) / kTrapBucketBytes;
+        const size_t last = (start + code_size - 1) / kTrapBucketBytes;
         for (size_t i = start / kTrapBucketBytes; i <= last; ++i) {
             m_trap_heads[i].store(&placed_code, std::memory_order_release);
         }
@@ -631,7 +655,7 @@ size_t AotBackgroundTier::RegisterModule(uint64_t base_addr, uint64_t size, cons
             })) return;
         if (e.module_offset < size && std::all_of(e.guest_ranges.begin(), e.guest_ranges.end(), valid_range)) {
             const uint64_t guest_pc = base_addr + e.module_offset;
-            auto shared = std::make_shared<const AotEntry>(std::move(e));
+            auto shared = std::make_shared<AotEntry>(std::move(e));
             if (!PublishEntry(guest_pc, base_addr, shared)) return;
             m_store.PutShared(key, std::move(shared));
             ++published;
@@ -894,7 +918,7 @@ void AotBackgroundTier::WorkerLoop() {
             // A failed job has no reliable list of guest ranges.
             stale = !ok || m_changes[generation % m_changes.size()].Affects(job.guest_pc, job.module_base, entry);
         }
-        auto shared = ok && !stale ? std::make_shared<const AotEntry>(std::move(entry)) : nullptr;
+        auto shared = ok && !stale ? std::make_shared<AotEntry>(std::move(entry)) : nullptr;
         if (resumed) {
             // Already published under the placement lock. Any intervening
             // invalidation revoked it together with its owner.
