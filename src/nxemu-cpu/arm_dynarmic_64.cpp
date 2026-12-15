@@ -727,7 +727,7 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
         jit_start = Clock::now();
     }
 #endif
-    Dynarmic::HaltReason result = [&] {
+    CpuHaltReason result = [&] {
         if (m_track_guest_clock) m_system.Timing().BeginCpuRun(m_coreIndex);
         SCOPE_EXIT {
             if (m_track_guest_clock) m_system.Timing().EndCpuRun(m_coreIndex);
@@ -764,7 +764,7 @@ CpuHaltReason ArmDynarmic64::StepThread(IKernelThread * thread)
 
     EnsureJitOwnsState();
     m_jit->ClearExclusiveState();
-    Dynarmic::HaltReason result = [&] {
+    CpuHaltReason result = [&] {
         if (m_track_guest_clock) m_system.Timing().BeginCpuRun(m_coreIndex);
         SCOPE_EXIT {
             if (m_track_guest_clock) m_system.Timing().EndCpuRun(m_coreIndex);
