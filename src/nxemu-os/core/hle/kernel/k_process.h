@@ -112,7 +112,7 @@ private:
     std::atomic<u16> m_num_running_threads{};
     Svc::CreateProcessFlag m_flags{};
     KMemoryManager::Pool m_memory_pool{};
-    s64 m_schedule_count{};
+    std::atomic<s64> m_schedule_count{};
     KCapabilities m_capabilities{};
     u64 m_program_id{};
     u64 m_process_id{};
@@ -436,11 +436,13 @@ public:
 
     s64 GetScheduledCount() const
     {
-        return m_schedule_count;
+        return m_schedule_count.load(std::memory_order_acquire);
     }
     void IncrementScheduledCount()
     {
-        ++m_schedule_count;
+        // Mutated only under the global scheduler lock; release-store publishes
+        // updates to lock-free yield fast-path checks on other cores.
+        m_schedule_count.store(m_schedule_count.load(std::memory_order_relaxed) + 1, std::memory_order_release);
     }
 
     void IncrementRunningThreadCount();
