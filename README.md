@@ -27,6 +27,27 @@ On macOS with Xcode installed, use `sh src/script/build_macos.sh Release`.
 For Android, use `sh src/script/build_android.sh Release` with JDK 17, Android SDK 36 and NDK 30.0.16248370.
 Each script accepts a build directory after the configuration; the desktop scripts also accept extra CMake options.
 
+### Profile guided optimization (Windows)
+
+The released Windows builds optimize the CPU, video and OS modules with MSVC profile guided optimization (PGO).
+To build the same way, with the published profiles (downloaded on first use):
+
+```powershell
+./src/script/build_windows.ps1 Release build/windows-x64-ninja -DNXEMU_PGO=USE
+```
+
+To train new profiles, build the instrumented modules, play each game long enough to reach real gameplay, then build with the result:
+
+```powershell
+./src/script/build_windows.ps1 Release build/windows-x64-ninja -DNXEMU_PGO=GENERATE
+./src/script/pgo_train.ps1 -Game <game file> -Seconds 900
+./src/script/build_windows.ps1 Release build/windows-x64-ninja -DNXEMU_PGO=USE -DNXEMU_PGO_DIR=build/windows-x64-ninja/pgo
+```
+
+Linking GENERATE again resets the profiles, so keep a copy of trained ones.
+To publish them, pack the `.pgd` files with `cmake -E tar cJf windows-x64.tar.xz nxemu-cpu.pgd nxemu-video.pgd nxemu-os.pgd`,
+attach the archive to a new release of [nxemu_pgo](https://github.com/N3xoX1/nxemu_pgo), and update the URL and SHA256 in `src/cmake/modules/nxemu_pgo.cmake`.
+
 To generate a separate Visual Studio 2022 solution manually, run:
 
 ```powershell
