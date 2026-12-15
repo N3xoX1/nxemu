@@ -46,6 +46,7 @@ class InputOverlay(context: Context, attrs: AttributeSet?) :
     private val overlayButtons: MutableSet<InputOverlayDrawableButton> = HashSet()
     private val overlayDpads: MutableSet<InputOverlayDrawableDpad> = HashSet()
     private val overlayJoysticks: MutableSet<InputOverlayDrawableJoystick> = HashSet()
+    private val screenTouches: MutableSet<Int> = HashSet()
 
     private var inEditMode = false
     private var buttonBeingConfigured: InputOverlayDrawableButton? = null
@@ -165,12 +166,49 @@ class InputOverlay(context: Context, attrs: AttributeSet?) :
             shouldUpdateView = true
         }
 
+        passTouchesToScreen(event)
+
         if (shouldUpdateView) {
             invalidate()
         }
 
         return true
     }
+
+    // Fingers that didn't go down on an overlay control touch the emulated screen
+    private fun passTouchesToScreen(event: MotionEvent) {
+        val pointerIndex = event.actionIndex
+        val pointerId = event.getPointerId(pointerIndex)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN -> if (!isTrackedByControl(pointerId)) {
+                screenTouches.add(pointerId)
+                NativeInput.onTouchPressed(pointerId, event.getX(pointerIndex), event.getY(pointerIndex))
+            }
+
+            MotionEvent.ACTION_MOVE -> for (i in 0 until event.pointerCount) {
+                val fingerId = event.getPointerId(i)
+                if (fingerId in screenTouches) {
+                    NativeInput.onTouchMoved(fingerId, event.getX(i), event.getY(i))
+                }
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> if (screenTouches.remove(pointerId)) {
+                NativeInput.onTouchReleased(pointerId)
+            }
+
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL -> {
+                screenTouches.forEach { NativeInput.onTouchReleased(it) }
+                screenTouches.clear()
+            }
+        }
+    }
+
+    private fun isTrackedByControl(pointerId: Int): Boolean =
+        overlayButtons.any { it.trackId == pointerId } ||
+            overlayDpads.any { it.trackId == pointerId } ||
+            overlayJoysticks.any { it.trackId == pointerId }
 
     private fun playHaptics(event: MotionEvent) {
         when (event.actionMasked) {

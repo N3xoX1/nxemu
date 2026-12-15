@@ -43,6 +43,7 @@ public:
     void EndInterfaceFrame(const VideoInterfaceArea * gameArea) override;
     void WaitInterfaceIdle() override;
     void UpdateFramebufferLayout(uint32_t width, uint32_t height) override;
+    bool MapToTouchScreen(float windowX, float windowY, float & touchX, float & touchY) const override;
     IChannelState * AllocateChannel() override;
     void PushGPUEntries(int32_t bindId, const uint64_t * commandList, uint32_t commandListSize, const uint32_t * prefetchCommandlist, uint32_t prefetchCommandlistSize) override;
     void PushCommandBuffer(int32_t bindId, const uint32_t * commandList, uint32_t commandListSize) override;

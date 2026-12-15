@@ -38,6 +38,25 @@ object NativeInput {
         yAxis: Float,
     )
 
+    // Gyro in rotations per second, accelerometer in G
+    external fun onDeviceMotionEvent(
+        port: Int,
+        deltaMicroseconds: Long,
+        gyroX: Float,
+        gyroY: Float,
+        gyroZ: Float,
+        accelX: Float,
+        accelY: Float,
+        accelZ: Float,
+    )
+
+    // Positions are view pixels; the native side maps them onto the emulated screen
+    external fun onTouchPressed(fingerId: Int, x: Float, y: Float)
+
+    external fun onTouchMoved(fingerId: Int, x: Float, y: Float)
+
+    external fun onTouchReleased(fingerId: Int)
+
     external fun registerController(device: NxEmuInputDevice)
 
     external fun getInputDevices(): Array<String>

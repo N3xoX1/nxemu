@@ -14,6 +14,7 @@ class InputEngine;
 class InputUpdateEngine;
 class KeyboardDriver;
 class SDLDriver;
+class TouchScreenDriver;
 class VirtualGamepad;
 
 class InputManager :
@@ -44,6 +45,10 @@ public:
     void PumpEvents() override;
     void SetVirtualButtonState(uint32_t player, uint32_t button, bool pressed) override;
     void SetVirtualAnalogState(uint32_t player, uint32_t stick, float x, float y) override;
+    void SetVirtualMotionState(uint32_t player, uint64_t deltaMicroseconds, float gyroX, float gyroY, float gyroZ, float accelX, float accelY, float accelZ) override;
+    void TouchPressed(uint32_t finger, float x, float y) override;
+    void TouchMoved(uint32_t finger, float x, float y) override;
+    void TouchReleased(uint32_t finger) override;
 
     // IInputConfig
     IInputMapping & Mapping(uint32_t player) override;
@@ -91,6 +96,7 @@ private:
     std::vector<InputEngineEntry> m_engines;
     InputUpdateEngine * m_updateEngine = nullptr;
     KeyboardDriver * m_keyboard = nullptr;
+    TouchScreenDriver * m_touchScreen = nullptr;
     VirtualGamepad * m_virtualGamepad = nullptr;
 #ifdef HAVE_SDL
     SDLDriver * m_sdl = nullptr;

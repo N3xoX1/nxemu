@@ -238,6 +238,26 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_onOverlayJoysti
     EmulationSession::GetInstance().SetOverlayJoystick(j_port, j_stick_id, j_x, j_y);
 }
 
+JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_onDeviceMotionEvent(JNIEnv * /*env*/, jobject /*obj*/, jint j_port, jlong j_delta_microseconds, jfloat j_gyro_x, jfloat j_gyro_y, jfloat j_gyro_z, jfloat j_accel_x, jfloat j_accel_y, jfloat j_accel_z)
+{
+    EmulationSession::GetInstance().SetDeviceMotion(j_port, (uint64_t)j_delta_microseconds, j_gyro_x, j_gyro_y, j_gyro_z, j_accel_x, j_accel_y, j_accel_z);
+}
+
+JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_onTouchPressed(JNIEnv * /*env*/, jobject /*obj*/, jint j_finger, jfloat j_x, jfloat j_y)
+{
+    EmulationSession::GetInstance().TouchPressed(j_finger, j_x, j_y);
+}
+
+JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_onTouchMoved(JNIEnv * /*env*/, jobject /*obj*/, jint j_finger, jfloat j_x, jfloat j_y)
+{
+    EmulationSession::GetInstance().TouchMoved(j_finger, j_x, j_y);
+}
+
+JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_onTouchReleased(JNIEnv * /*env*/, jobject /*obj*/, jint j_finger)
+{
+    EmulationSession::GetInstance().TouchReleased(j_finger);
+}
+
 JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_registerController(JNIEnv * /*env*/, jobject /*obj*/, jobject j_device)
 {
     IInputAndroid * input = CurrentAndroidInput();
