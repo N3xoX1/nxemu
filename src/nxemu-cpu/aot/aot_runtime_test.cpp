@@ -3,6 +3,8 @@
 //
 // End-to-end test for T7.2: HotFunctionProfiler + ExecutableArena +
 // lock-free AotDispatchTable + AotBackgroundTier + T7.1 disk persistence.
+// Release builds define NDEBUG: the checks below must still run.
+#undef NDEBUG
 #include "aot_runtime.h"
 
 #include <atomic>
@@ -407,6 +409,18 @@ int main() {
         assert(slot_data[second] == reinterpret_cast<uint64_t>(normal.host));
         slots.UnbindTarget(fast.pc);
         assert(arena.Contains(reinterpret_cast<const void*>(slot_data[first])));
+    }
+    {
+        // A resume adapter is no function boundary: the compiler must not link to it.
+        AotDispatchTable table;
+        const uint8_t bytes[2]{};
+        AotDispatchTable::Target function{0x82000000, bytes};
+        AotDispatchTable::Target adapter{function.pc + 0x40, bytes + 1};
+        adapter.resume = true;
+        table.Publish(function);
+        table.Publish(adapter);
+        assert(table.Lookup(adapter.pc) == bytes + 1 && table.LookupFunction(adapter.pc) == nullptr);
+        assert(table.LookupFunction(function.pc) == bytes);
     }
     TestTrapLookupAfterInvalidation();
     TestCallerPatch();

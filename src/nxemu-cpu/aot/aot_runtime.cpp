@@ -525,6 +525,7 @@ bool AotBackgroundTier::BindResume(uint64_t guest_pc) {
     AotDispatchTable::Target& target = m_adapters.emplace_back();
     target.pc = guest_pc;
     target.host = host;
+    target.resume = true;
     candidate.bound = &target;
     m_dispatch.Publish(target);
     m_slot_table.BindTarget(guest_pc, host);
@@ -695,8 +696,9 @@ const uint8_t* AotBackgroundTier::LookupOrProfile(uint64_t guest_pc, bool from_c
         return ptr;
     }
     // A prepared resume site (loop header, after a call) is bound at once: the core stopped
-    // there (preemption, chain budget) and would otherwise go on in Dynarmic.
-    if (!from_compiled && HasEntryOrResume(guest_pc)) {
+    // there (preemption, chain budget, return without a native frame) and would otherwise go on
+    // in Dynarmic.
+    if (HasEntryOrResume(guest_pc)) {
         return m_dispatch.Lookup(guest_pc);
     }
     const uint64_t generation = m_generation.load();

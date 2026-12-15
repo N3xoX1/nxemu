@@ -78,6 +78,8 @@ public:
         uint32_t guest_insts = 0;
         mutable std::atomic<const Target*> next{nullptr};
         const uint8_t* fast_host = nullptr;
+        // A resume adapter: an entry inside another function, not a function of its own
+        bool resume = false;
     };
     // 2 MiB per tier. A collision never requires a host callback.
     static constexpr size_t kFastCount = 1u << 18;
@@ -88,6 +90,12 @@ public:
     const uint8_t* Lookup(uint64_t guest_pc) const noexcept {
         const Target* found = Find(guest_pc);
         return found ? found->host : nullptr;
+    }
+    // Compiled functions only. The compiler links to these: a resume adapter is no function
+    // boundary, and code that jumps to one as if it were would leave the function's frame.
+    const uint8_t* LookupFunction(uint64_t guest_pc) const noexcept {
+        const Target* found = Find(guest_pc);
+        return found && !found->resume ? found->host : nullptr;
     }
 
     // Owned by PlacedCode and stable across revocation and republication.

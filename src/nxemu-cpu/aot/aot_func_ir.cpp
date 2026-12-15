@@ -308,7 +308,7 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
                 rec.call_target = next;
                 rec.succ[0] = rec.end_pc;
                 rec.call_slot = slots.Get(next);
-                if (linked && !blocks.count(rec.end_pc) && linked->Lookup(rec.end_pc))
+                if (linked && !blocks.count(rec.end_pc) && linked->LookupFunction(rec.end_pc))
                     continuations.insert(rec.end_pc);
                 work.push_back(rec.end_pc);
             } else if (local(next)) {
@@ -361,7 +361,7 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
             if (push_rsb) {
                 rec.kind = static_cast<u32>(BlockKind::CallIndirect);
                 rec.succ[0] = rec.end_pc;
-                if (linked && !blocks.count(rec.end_pc) && linked->Lookup(rec.end_pc))
+                if (linked && !blocks.count(rec.end_pc) && linked->LookupFunction(rec.end_pc))
                     continuations.insert(rec.end_pc);
                 work.push_back(rec.end_pc);
             } else if (set_pc) {

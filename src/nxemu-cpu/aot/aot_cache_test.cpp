@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Standalone unit & stress test for T7.1 persistent AOT code cache.
+// Release builds define NDEBUG: the checks below must still run.
+#undef NDEBUG
 #include "aot_cache_store.h"
 
 #include <atomic>
