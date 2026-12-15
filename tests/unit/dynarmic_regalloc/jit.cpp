@@ -52,7 +52,7 @@ struct Environment final : UserCallbacks {
     }
     void CallSVC(std::uint32_t) override {
         ++svc_calls;
-        jit->HaltExecution();
+        jit->HaltExecution(CpuHaltReason::SupervisorCall);
     }
     void InterpreterFallback(VAddr, size_t) override { Require(false, "interpreter fallback"); }
     void ExceptionRaised(VAddr, Exception) override { Require(false, "unexpected exception"); }
@@ -101,7 +101,7 @@ void Run(size_t blocks, size_t rounds, OptimizationFlag optimizations) {
                             vectors[(d + 1 + block % 29) % 32][lane] + vectors[(d + 7) % 32][lane];
             }
             expected[0] = expected[0] == expected[1] ? expected[1] : expected[2];
-            jit.ClearHalt();
+            jit.ClearHalt(CpuHaltReason::SupervisorCall);
             jit.SetPC(block * 4096);
             jit.Run();
             Require(jit.GetRegisters() == expected, "GPR differential result");
@@ -119,7 +119,7 @@ void Run(size_t blocks, size_t rounds, OptimizationFlag optimizations) {
     // Invalidation must rebuild the block and retain correct semantics.
     const auto before_invalidation = jit.GetRegisters();
     jit.InvalidateCacheRange(0, 4096);
-    jit.ClearHalt();
+    jit.ClearHalt(CpuHaltReason::SupervisorCall);
     jit.SetPC(0);
     jit.Run();
     Require(env.compilations == blocks + 1, "range invalidation must recompile");
