@@ -4,6 +4,12 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      pgo:
+        description: USE builds with the published PGO profiles, GENERATE builds the instrumented package to train new ones
+        type: choice
+        options: [USE, GENERATE]
+        default: USE
 permissions:
   contents: read
 concurrency:
@@ -23,6 +29,8 @@ jobs:
       CCACHE_DEPEND: '1'
       CCACHE_COMPRESSLEVEL: '6'
       NXEMU_BUILD_JOBS: '4'
+      PGO: ${{ inputs.pgo || 'USE' }}
+      PACKAGE: ${{ inputs.pgo == 'GENERATE' && 'NxEmu-windows-x64-pgo-instrumented' || 'NxEmu-windows-x64' }}
       GLSLANG_VERSION: '16.6.0'
       GLSLANG_SHA256: '82bf434e69b9bb4829de7e2b4bc2c5e7a7861e53d66cf75e5cc70f5f694a8d9b'
     steps:
@@ -93,14 +101,6 @@ jobs:
           $identity = (Get-Content $versionFile -Raw) + (& cmake --version | Out-String) + (& ninja --version | Out-String) + (& ccache --version | Out-String)
           $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identity))).ToLowerInvariant()
           "fingerprint=$hash" >> $env:GITHUB_OUTPUT
-          # Git object IDs of what the /GL JIT objects of nxemu-cpu are built from:
-          # dynarmic includes only itself and these submodules (zydis and zycore for
-          # common/x64_disassemble.cpp). A change elsewhere (nxemu-os, yuzu_common...)
-          # keeps the .iobj and the link incremental.
-          $cpu = git ls-tree HEAD -- CMakeLists.txt src/cmake src/nxemu-cpu/CMakeLists.txt src/nxemu-cpu/dynarmic external/mcl external/fmt external/xbyak external/boost external/robin-map external/oaknut external/zydis external/zycore | Out-String
-          if ($LASTEXITCODE -ne 0 -or -not $cpu) { throw 'Could not list the CPU sources' }
-          $cpuHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($cpu))).ToLowerInvariant()
-          "cpu=$cpuHash" >> $env:GITHUB_OUTPUT
       - name: Restore compiler cache
         id: build-cache
         uses: actions/cache/restore@v4
@@ -111,43 +111,12 @@ jobs:
           key: windows-x64-ccache-v1-${{ steps.toolchain.outputs.fingerprint }}-${{ github.sha }}
           restore-keys: |
             windows-x64-ccache-v1-${{ steps.toolchain.outputs.fingerprint }}-
-      # MSVC validates these intermediate optimization results at link time.
-      # Keep them separate so existing compiler cache archives remain reusable.
-      # Reuse them only for the same JIT sources: an incremental LTCG link over
-      # an .iobj made from older JIT objects fails with LNK1103. A restored one
-      # saves ~2 min of LTCG code generation on the critical path.
-      - name: Restore CPU link cache
-        id: cpu-link-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            modules/x64/cpu/Release/nxemu-cpu.iobj
-            modules/x64/cpu/Release/nxemu-cpu.ipdb
-          # Never an exact hit: the newest entry for these JIT sources is restored, so
-          # one that master rebuilt after a rejected link replaces the rejected one.
-          key: windows-cpu-ltcg-v4-${{ steps.toolchain.outputs.fingerprint }}-${{ steps.toolchain.outputs.cpu }}-${{ github.sha }}
-          restore-keys: |
-            windows-cpu-ltcg-v4-${{ steps.toolchain.outputs.fingerprint }}-${{ steps.toolchain.outputs.cpu }}-
       - name: Reset compiler cache statistics
         run: |
           ccache --zero-stats
           "NXEMU_CACHE_USE_START=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" >> $env:GITHUB_ENV
       - name: Build
-        run: |
-          $arguments = @('-DCMAKE_CONFIGURATION_TYPES=Release', '-DNXEMU_USE_SCCACHE=OFF', '-DNXEMU_USE_CCACHE=ON', '-DNXEMU_BUILD_UI_SETTINGS_TESTS=ON')
-          $logPath = Join-Path $env:RUNNER_TEMP 'windows-build.log'
-          try {
-            ./src/script/build_windows.ps1 Release -CMakeArguments $arguments *>&1 | Tee-Object -FilePath $logPath
-          } catch {
-            $ltcgFailure = (Test-Path $logPath) -and (Select-String -Path $logPath -Pattern 'LNK1103|LNK1257|nxemu-cpu\.iobj' -Quiet)
-            if (-not '${{ steps.cpu-link-cache.outputs.cache-matched-key }}' -or -not $ltcgFailure) { throw }
-            # If the key ever misses a JIT input, do not fail: link once without the .iobj.
-            Write-Output "::warning::Build failed with a restored nxemu-cpu.iobj; retrying with a full LTCG link"
-            Remove-Item modules/x64/cpu/Release/nxemu-cpu.iobj, modules/x64/cpu/Release/nxemu-cpu.ipdb -Force -ErrorAction SilentlyContinue
-            # Master saves the rebuilt link cache so later builds stop restoring this one.
-            "NXEMU_LTCG_REJECTED=true" >> $env:GITHUB_ENV
-            ./src/script/build_windows.ps1 Release -CMakeArguments $arguments
-          }
+        run: ./src/script/build_windows.ps1 Release -CMakeArguments @('-DCMAKE_CONFIGURATION_TYPES=Release', '-DNXEMU_USE_SCCACHE=OFF', '-DNXEMU_USE_CCACHE=ON', '-DNXEMU_BUILD_UI_SETTINGS_TESTS=ON', "-DNXEMU_PGO=$env:PGO")
       - name: Test
         run: |
           # Each step starts a fresh shell; initialise MSVC before further builds.
@@ -183,29 +152,22 @@ jobs:
           path: |
             ${{ env.CCACHE_DIR }}
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
-      - name: Save CPU link cache
-        if: ${{ github.ref == 'refs/heads/master' && steps.cpu-link-cache.outcome == 'success' && (steps.cpu-link-cache.outputs.cache-matched-key == '' || env.NXEMU_LTCG_REJECTED == 'true') }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            modules/x64/cpu/Release/nxemu-cpu.iobj
-            modules/x64/cpu/Release/nxemu-cpu.ipdb
-          key: ${{ steps.cpu-link-cache.outputs.cache-primary-key }}
-
       - name: Package
         run: |
           New-Item -ItemType Directory -Force package | Out-Null
           # The bundled mods: each game's folder in the mods repo is named "<game> [<title id>]"
           $mods = New-Item -ItemType Directory -Force build/package/mods
           Get-ChildItem external/nxemu-switch-mods -Directory | Where-Object { $_.Name.EndsWith(']') } | Copy-Item -Destination $mods -Recurse
-          Compress-Archive -Path bin/x64/Release/nxemu.exe, bin/x64/Release/SDL3.dll, bin/x64/Release/nxemu.lang, config/game_defaults.json, bin/x64/Release/modules, bin/x64/Release/ui, $mods -DestinationPath package/NxEmu-windows-x64.zip -Force
+          $files = @('bin/x64/Release/nxemu.exe', 'bin/x64/Release/SDL3.dll', 'bin/x64/Release/nxemu.lang', 'config/game_defaults.json', 'bin/x64/Release/modules', 'bin/x64/Release/ui', $mods)
+          if ($env:PGO -eq 'GENERATE') { $files += 'build/windows-x64-ninja/pgo' }
+          Compress-Archive -Path $files -DestinationPath "package/$env:PACKAGE.zip" -Force
           $symbols = @(Get-ChildItem bin/x64/Release, modules/x64 -Recurse -Filter *.pdb)
           if ($symbols.Count -eq 0) { throw 'Linker debug symbols were not generated' }
-          Compress-Archive -Path $symbols.FullName -DestinationPath package/NxEmu-windows-x64-symbols.zip -Force
+          Compress-Archive -Path $symbols.FullName -DestinationPath "package/$env:PACKAGE-symbols.zip" -Force
       - name: Check package contents
         run: |
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path package/NxEmu-windows-x64.zip))
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path "package/$env:PACKAGE.zip"))
           $files = @($zip.Entries | Where-Object Length -gt 0 | ForEach-Object FullName)
           $zip.Dispose()
           foreach ($required in 'nxemu.exe', 'SDL3.dll', 'nxemu.lang', 'game_defaults.json') {
@@ -213,6 +175,6 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: NxEmu-windows-x64
-          path: package/NxEmu-windows-x64*.zip
+          name: ${{ env.PACKAGE }}
+          path: package/${{ env.PACKAGE }}*.zip
           if-no-files-found: error
