@@ -640,10 +640,19 @@ void VideoManager::WaitForComposite()
 
 void VideoManager::CancelPendingComposite()
 {
-    if (impl->m_gpuCore)
+    if (!impl->m_gpuCore)
     {
-        impl->m_gpuCore->CancelPendingComposite();
+        return;
     }
+    if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
+    {
+        // The submissions that signal this frame may never come: the replay must drop it too.
+        if (capture->Recording() && impl->m_gpuCore->CompositeAwaitsFences())
+        {
+            capture->Write(VideoCapture::Rec::CancelComposite);
+        }
+    }
+    impl->m_gpuCore->CancelPendingComposite();
 }
 
 void VideoManager::UpdateFramebufferLayout(uint32_t width, uint32_t height)
@@ -677,9 +686,9 @@ void VideoManager::CaptureWaitForSubmissions()
     }
 }
 
-bool VideoManager::CaptureIsCompositePending() const
+bool VideoManager::CaptureCompositeAwaitsFences()
 {
-    return impl->m_gpuCore && impl->m_gpuCore->IsCompositePending();
+    return impl->m_gpuCore && impl->m_gpuCore->CompositeAwaitsFences();
 }
 
 bool VideoManager::CaptureLoadState(uint16_t type, const uint8_t * data, uint32_t size)

@@ -1054,7 +1054,8 @@ StagingBufferRef TextureCacheRuntime::DownloadStagingBuffer(size_t size, bool de
 }
 
 void TextureCacheRuntime::FreeDeferredStagingBuffer(StagingBufferRef& ref) {
-    staging_buffer_pool.FreeDeferred(ref);
+    // The cache only frees readbacks it waited for and copied to guest memory.
+    staging_buffer_pool.FreeCompleted(ref);
 }
 
 bool TextureCacheRuntime::ShouldReinterpret(Image& dst, Image& src) {

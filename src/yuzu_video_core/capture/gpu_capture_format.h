@@ -100,6 +100,9 @@ enum class Rec : uint16_t {
     SyncpointState,
     // s32 bind_id, then the engine state of the channel (StateAccess::SaveChannel)
     ChannelState,
+    // No payload. A layer was removed while the last Composite still waited for its fences:
+    // that frame is never composed.
+    CancelComposite,
 };
 
 } // namespace VideoCapture

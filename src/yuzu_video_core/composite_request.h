@@ -83,6 +83,11 @@ public:
         return cancelled;
     }
 
+    bool AwaitsFences() {
+        std::scoped_lock lk{mutex};
+        return !ready && !completed && !cancelled;
+    }
+
 private:
     std::vector<Tegra::FramebufferConfig> layers;
     size_t remaining_fences;
@@ -131,8 +136,10 @@ public:
         }
     }
 
-    [[nodiscard]] bool HasPending() const noexcept {
-        return has_pending.load(std::memory_order_acquire);
+    /// A frame whose fences all fired is about to be consumed, so waiting for it returns.
+    [[nodiscard]] bool AwaitsFences() {
+        const std::shared_ptr<CompositeRequest> request = Pending();
+        return request && request->AwaitsFences();
     }
 
     void Wait() {

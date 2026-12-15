@@ -130,9 +130,9 @@ EXPORT void CALL GpuCaptureWaitForSubmissions()
     }
 }
 
-EXPORT bool CALL GpuCaptureIsCompositePending()
+EXPORT bool CALL GpuCaptureCompositeAwaitsFences()
 {
-    return g_videoManager && g_videoManager->CaptureIsCompositePending();
+    return g_videoManager && g_videoManager->CaptureCompositeAwaitsFences();
 }
 
 /*

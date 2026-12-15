@@ -34,7 +34,13 @@ public:
     ~StagingBufferPool();
 
     StagingBufferRef Request(size_t size, MemoryUsage usage, bool deferred = false);
-    void FreeDeferred(StagingBufferRef& ref);
+
+    /// Frees a deferred buffer that commands up to the current tick may still use.
+    void FreeDeferred(const StagingBufferRef& ref);
+
+    /// Frees a deferred buffer for immediate reuse. The GPU must have completed every command
+    /// that uses it, and the CPU must be done reading it.
+    void FreeCompleted(const StagingBufferRef& ref);
 
     [[nodiscard]] VkBuffer StreamBuf() const noexcept {
         return *stream_buffer;
@@ -89,6 +95,9 @@ private:
 
     static constexpr size_t NUM_LEVELS = sizeof(size_t) * CHAR_BIT;
     using StagingBuffersCache = std::array<StagingBuffers, NUM_LEVELS>;
+
+    /// Returns the position of the buffer in its level.
+    size_t ReleaseDeferred(const StagingBufferRef& ref, u64 tick);
 
     StagingBufferRef GetStreamBuffer(size_t size);
 

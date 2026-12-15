@@ -18,6 +18,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -697,7 +698,9 @@ int main(int argc, char** argv) {
     // replay thread unless asked otherwise. Set after Initialize: it loads the video settings
     // saved by the user and would replace these, and before EmulationStarting, which creates the
     // GPU that reads them.
+    // Some of them are debug settings, locked to their default until those are enabled.
     SettingsStore& settings = SettingsStore::GetInstance();
+    settings.SetDebugSettingsEnabled(true);
     settings.SetBool(NXVideoSetting::SystemUseAsynchronousGPUEmulation, options.async_gpu);
     settings.SetBool(NXVideoSetting::GameUseAsynchronousGPUEmulation, options.async_gpu);
     for (const char* setting : {NXVideoSetting::SystemUseAsynchronousShaderBuilding,
@@ -758,9 +761,10 @@ int main(int argc, char** argv) {
     using WaitFn = void(__cdecl*)();
     const WaitFn wait_for_submissions =
         reinterpret_cast<WaitFn>(GetProcAddress(module, "GpuCaptureWaitForSubmissions"));
-    using IsCompositePendingFn = bool(__cdecl*)();
-    const IsCompositePendingFn is_composite_pending = reinterpret_cast<IsCompositePendingFn>(
-        GetProcAddress(module, "GpuCaptureIsCompositePending"));
+    using CompositeAwaitsFencesFn = bool(__cdecl*)();
+    const CompositeAwaitsFencesFn composite_awaits_fences =
+        reinterpret_cast<CompositeAwaitsFencesFn>(
+            GetProcAddress(module, "GpuCaptureCompositeAwaitsFences"));
 
     std::unordered_map<uint64_t, std::unique_ptr<ReplayProcessMemory>> processes;
     std::unordered_map<int32_t, IChannelState*> channels;
@@ -810,25 +814,45 @@ int main(int argc, char** argv) {
         PumpMessages();
         return true;
     };
-    const auto try_complete_composite = [&](bool block) -> bool {
-        if (!pending_composite) {
+    const auto emit_pending_frame = [&]() -> bool {
+        pending_composite = false;
+        if (!pending_frame_index.has_value()) {
             return true;
         }
+        const uint64_t index = *pending_frame_index;
+        pending_frame_index.reset();
+        return emit_frame(index);
+    };
+    // Completes the pending composite if its fences fired, and leaves it pending otherwise.
+    const auto try_complete_composite = [&]() -> bool {
         if (wait_for_submissions != nullptr) {
             wait_for_submissions();
             pending_submissions = false;
         }
-        if (!block && is_composite_pending != nullptr && is_composite_pending()) {
+        // Older modules cannot tell: wait for the composite itself
+        if (composite_awaits_fences != nullptr && composite_awaits_fences()) {
             return true;
         }
         video->WaitForComposite();
-        pending_composite = false;
-        if (pending_frame_index.has_value()) {
-            const uint64_t index = *pending_frame_index;
-            pending_frame_index.reset();
-            return emit_frame(index);
+        return emit_pending_frame();
+    };
+    // Nothing left to replay can signal the pending composite. The host GPU may still be on its
+    // way to the fence, so give it time, then fail: waiting for the composite would never return.
+    const auto finish_composite = [&]() -> bool {
+        const std::chrono::steady_clock::time_point deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds{10};
+        while (true) {
+            if (!try_complete_composite()) {
+                return false;
+            }
+            if (!pending_composite) {
+                return true;
+            }
+            if (std::chrono::steady_clock::now() >= deadline) {
+                return fail("the acquire fences of a composite never fired");
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
         }
-        return true;
     };
 
     const auto replay_record = [&]() -> bool {
@@ -1075,7 +1099,7 @@ int main(int argc, char** argv) {
                 return fail("invalid syncpoint id");
             }
             video->HostSyncpointIncrement(id);
-            if (pending_composite && !try_complete_composite(false)) {
+            if (pending_composite && !try_complete_composite()) {
                 return false;
             }
             break;
@@ -1131,7 +1155,7 @@ int main(int argc, char** argv) {
                                   prefetch_count);
             pending_submissions = options.async_gpu;
             ++submits;
-            if (pending_composite && !try_complete_composite(false)) {
+            if (pending_composite && !try_complete_composite()) {
                 return false;
             }
             break;
@@ -1145,18 +1169,28 @@ int main(int argc, char** argv) {
             if (in.Failed()) {
                 return fail("truncated record");
             }
-            if (pending_composite && !try_complete_composite(true)) {
+            // Live, a composite is only requested once the previous one completed
+            if (pending_composite && !finish_composite()) {
                 return false;
             }
             video->RequestComposite(layers.data(), layer_count, fences.data(), fence_count);
             pending_composite = true;
             // Only wait immediately if the acquire fences already fired; otherwise keep
             // dispatching subsequent records that signal the fence.
-            if (!try_complete_composite(false)) {
+            if (!try_complete_composite()) {
                 return false;
             }
             break;
         }
+        case Rec::CancelComposite:
+            if (pending_composite) {
+                video->CancelPendingComposite();
+                // The screen keeps its image
+                if (!emit_pending_frame()) {
+                    return false;
+                }
+            }
+            break;
         case Rec::Frame: {
             const uint64_t index = in.Get<uint64_t>();
             in.Get<uint64_t>(); // Host timestamp
@@ -1168,7 +1202,7 @@ int main(int argc, char** argv) {
                 return fail("unexpected frame index");
             }
             if (pending_composite) {
-                if (!try_complete_composite(false)) {
+                if (!try_complete_composite()) {
                     return false;
                 }
                 if (pending_composite) {
@@ -1198,15 +1232,8 @@ int main(int argc, char** argv) {
             if (expected_count != record_index) {
                 return fail("incorrect record count");
             }
-            if (pending_composite) {
-                if (!try_complete_composite(false)) {
-                    return false;
-                }
-                if (pending_composite) {
-                    video->CancelPendingComposite();
-                    pending_composite = false;
-                    return fail("pending composite never signaled before end of capture");
-                }
+            if (pending_composite && !finish_composite()) {
+                return false;
             }
             complete = true;
             break;
@@ -1225,17 +1252,7 @@ int main(int argc, char** argv) {
             ok = replay_record();
         }
         if (pending_composite) {
-            if (ok && try_complete_composite(false) && pending_composite) {
-                video->CancelPendingComposite();
-                pending_composite = false;
-                if (frames < options.max_frames) {
-                    ok = false;
-                    error_message = "pending composite never signaled";
-                }
-            } else if (pending_composite) {
-                video->CancelPendingComposite();
-                pending_composite = false;
-            }
+            video->CancelPendingComposite();
         }
         hashes.close();
         if (ok) {

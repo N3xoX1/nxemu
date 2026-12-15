@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "nxemu-os/core/hle/kernel/host_thread_state.h"
+#include "yuzu_video_core/composite_request.h"
 #include "yuzu_video_core/host1x/syncpoint_manager.h"
 
 using namespace std::chrono_literals;
@@ -102,6 +103,47 @@ static void TestFenceCancellation() {
     manager->IncrementHost(1);
 }
 
+static void TestCompositeFences() {
+    VideoCommon::CompositeRequestQueue queue;
+    std::shared_ptr<VideoCommon::CompositeRequest> request;
+    int composed = 0;
+    const auto submit = [&](size_t fences) {
+        queue.Submit({}, fences, [&](const std::shared_ptr<VideoCommon::CompositeRequest>& value) {
+            request = value;
+        });
+    };
+    const auto compose = [&] {
+        queue.Composite([&](const std::vector<Tegra::FramebufferConfig>&) { ++composed; });
+    };
+    assert(!queue.AwaitsFences());
+
+    // Only unsignaled fences count: the worker is about to consume a ready frame.
+    submit(2);
+    assert(queue.AwaitsFences());
+    request->Signal();
+    compose();
+    assert(queue.AwaitsFences() && composed == 0);
+    request->Signal();
+    assert(!queue.AwaitsFences() && composed == 0);
+    compose();
+    queue.Wait();
+    assert(!queue.AwaitsFences() && composed == 1);
+
+    // Layer removal drops a frame whose fences never fire, and the next one goes through.
+    submit(1);
+    queue.CancelPending();
+    assert(!queue.AwaitsFences());
+    request->Signal();
+    compose();
+    assert(composed == 1);
+    submit(1);
+    assert(queue.AwaitsFences());
+    request->Signal();
+    compose();
+    queue.Wait();
+    assert(composed == 2);
+}
+
 int main() {
     // Bound hangs even when they occur inside a mutex or future destructor.
     std::mutex mutex;
@@ -116,10 +158,11 @@ int main() {
     });
     TestHostThreadSessions();
     TestFenceCancellation();
+    TestCompositeFences();
     {
         std::lock_guard lock(mutex);
         done = true;
     }
     cv.notify_all();
-    std::puts("PASS: host-thread session lifetime and GPU fence shutdown (300 races)");
+    std::puts("PASS: host-thread session lifetime, GPU fence shutdown (300 races) and composite fences");
 }
