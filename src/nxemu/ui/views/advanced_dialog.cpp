@@ -82,6 +82,7 @@ constexpr Toggle kToggles[] = {
     {"limit", NXOsSetting::UseSpeedLimit, Store::Module, true},
     {"multicore", NXOsSetting::SystemUseMultiCore, Store::Module, false},
     {"cpu-hle", NXOsSetting::SystemCpuHleSynchronization, Store::Module, false},
+    {"aot-tier", NXCpuSetting::CpuoptAotTier, Store::Module, false},
     {"native-zstd", NXOsSetting::SystemNativeZstd, Store::Module, false},
     {"vibration", NXInputSetting::SystemVibrationEnabled, Store::Module, true},
     {"accurate-vibration", NXInputSetting::SystemEnableAccurateVibrations, Store::Module, true},

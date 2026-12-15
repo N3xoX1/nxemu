@@ -388,6 +388,15 @@
                     </div>
                     <select id="cpu-backend" />
                   </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">AOT compilation</div>
+                      <div class="row-text">Compiles hot Dynarmic functions ahead of time.</div>
+                    </div>
+                    <div id="aot-tier" class="switch" data-command="toggle:aot-tier" title="Turn off to test pure Dynarmic without AOT.">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
                 </div>
               </div>
               <div class="cards-column">
