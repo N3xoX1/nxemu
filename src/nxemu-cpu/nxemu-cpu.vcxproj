@@ -29,9 +29,9 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(SolutionDir)src\3rd_party\SoftFloat-3e\source\include;$(SolutionDir)external\boost;$(SolutionDir)external\mcl\include;$(SolutionDir)external\fmt\include;$(SolutionDir)external\robin-map\include;$(SolutionDir)external\xbyak;$(SolutionDir)external\zydis\include;$(SolutionDir)external\oaknut\include;$(SolutionDir)external\zycore\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)src\3rd_party\SoftFloat-3e\source\include;$(SolutionDir)external\boost;$(SolutionDir)external\mcl\include;$(SolutionDir)external\fmt\include;$(SolutionDir)external\robin-map\include;$(SolutionDir)external\xbyak;$(SolutionDir)external\zydis\include;$(SolutionDir)external\oaknut\include;$(SolutionDir)external\zycore\include;$(SolutionDir)external\zstd\lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <UseStandardPreprocessor>true</UseStandardPreprocessor>
-      <PreprocessorDefinitions>NOMINMAX;DYNARMIC_ENABLE_CPU_FEATURE_DETECTION=1;MCL_IGNORE_ASSERTS=1;FMT_STATIC_LINK;FMT_USE_WINDOWS_H=0;FMT_USE_USER_DEFINED_LITERALS=1;BOOST_ASIO_DISABLE_CONCEPTS;_HAS_DEPRECATED_RESULT_OF;_WIN32_WINNT=0x0A00;WINVER=0x0A00;BOOST_ALL_NO_LIB;ZYDIS_STATIC_BUILD;ZYCORE_STATIC_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NOMINMAX;NXEMU_AOT_HAS_ZSTD=1;DYNARMIC_ENABLE_CPU_FEATURE_DETECTION=1;MCL_IGNORE_ASSERTS=1;FMT_STATIC_LINK;FMT_USE_WINDOWS_H=0;FMT_USE_USER_DEFINED_LITERALS=1;BOOST_ASIO_DISABLE_CONCEPTS;_HAS_DEPRECATED_RESULT_OF;_WIN32_WINNT=0x0A00;WINVER=0x0A00;BOOST_ALL_NO_LIB;ZYDIS_STATIC_BUILD;ZYCORE_STATIC_BUILD;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions> /bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <PreBuildEvent>
@@ -178,6 +178,18 @@
     <ClInclude Include="nce\patcher.h" />
     <ClInclude Include="nce\visitor_base.h" />
     <ClInclude Include="patch\patch_collection.h" />
+    <ClInclude Include="aot\aot_cache_format.h" />
+    <ClInclude Include="aot\aot_cfg.h" />
+    <ClInclude Include="aot\aot_cache_store.h" />
+    <ClInclude Include="aot\aot_profiler.h" />
+    <ClInclude Include="aot\aot_runtime.h" />
+    <ClInclude Include="aot\aot_abi_scan.h" />
+    <ClInclude Include="aot\aot_fault_site.h" />
+    <ClInclude Include="aot\aot_fp_helpers.h" />
+    <ClInclude Include="aot\aot_ir_interp.h" />
+    <ClInclude Include="aot\aot_ir_types.h" />
+    <ClInclude Include="aot\aot_x64_internal.h" />
+    <ClInclude Include="aot\aot_compiler.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="arm_dynarmic_32.cpp" />
@@ -378,6 +390,16 @@
     <ClCompile Include="exclusive_monitor_interface.cpp" />
     <ClCompile Include="nxemu-cpu.cpp" />
     <ClCompile Include="patch\patch_collection.cpp" />
+    <ClCompile Include="aot\aot_cache_store.cpp" />
+    <ClCompile Include="aot\aot_profiler.cpp" />
+    <ClCompile Include="aot\aot_runtime.cpp" />
+    <ClCompile Include="aot\aot_compiler.cpp" />
+    <ClCompile Include="aot\aot_func_ir.cpp" />
+    <ClCompile Include="aot\aot_ssa_opt.cpp" />
+    <ClCompile Include="aot\aot_x64_pins.cpp" />
+    <ClCompile Include="aot\aot_x64_prepare.cpp" />
+    <ClCompile Include="aot\aot_x64_lower.cpp" />
+    <ClCompile Include="aot\aot_x64_backend.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="dynarmic\backend\x64\emit_x64_memory.cpp.inc" />
@@ -388,6 +410,9 @@
     </ProjectReference>
     <ProjectReference Include="..\..\external\mcl.vcxproj">
       <Project>{a059b52a-fb13-4060-ac89-128570938d5d}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\external\zstd.vcxproj">
+      <Project>{808d773c-086c-4e17-a195-b4af30eee86e}</Project>
     </ProjectReference>
     <ProjectReference Include="..\..\external\zydis.vcxproj">
       <Project>{9dec236b-f924-4166-a1b1-002f3bf8f0ec}</Project>

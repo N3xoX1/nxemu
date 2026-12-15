@@ -2,10 +2,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
+#include <array>
 #include <atomic>
+#include <memory>
+#include <unordered_map>
 #include "dynarmic/interface/A64/a64.h"
 #include <yuzu_common/hardware_properties.h>
 #include <nxemu-module-spec/cpu.h>
+
+#if defined(_M_X64) || defined(__x86_64__)
+namespace NxCpu::Aot {
+class AotBackgroundTier;
+struct AotGuestState;
+}
+#endif
 
 class DynarmicCallbacks64;
 
@@ -42,15 +52,31 @@ public:
     void Release() override;
     CpuBackend GetBackend() const override;
 
+#if defined(_M_X64) || defined(__x86_64__)
+    // Attach a shared process-wide AOT background tier (optional; null = pure Dynarmic).
+    void SetAotTier(std::shared_ptr<NxCpu::Aot::AotBackgroundTier> tier);
+    const std::shared_ptr<NxCpu::Aot::AotBackgroundTier>& GetAotTier() const { return m_aot_tier; }
+#endif
+
 private:
     ArmDynarmic64() = delete;
     ArmDynarmic64(const ArmDynarmic64 &) = delete;
     ArmDynarmic64 & operator=(const ArmDynarmic64 &) = delete;
 
-    std::shared_ptr<Dynarmic::A64::Jit> MakeJit(IKernelProcess & process) const;
+    std::shared_ptr<Dynarmic::A64::Jit> MakeJit(IKernelProcess & process);
+    void EnsureJitOwnsState();
 
     std::shared_ptr<Dynarmic::A64::Jit> m_jit{};
     std::unique_ptr<DynarmicCallbacks64> m_cb{};
+#if defined(_M_X64) || defined(__x86_64__)
+    std::shared_ptr<NxCpu::Aot::AotBackgroundTier> m_aot_tier{};
+    // Lives as long as the core: SignalInterrupt sets its `halt` from another thread
+    std::unique_ptr<NxCpu::Aot::AotGuestState> m_aot_state;
+    // Lazy state ownership: avoids 880-byte SyncFrom/ToDynarmic copies across SVC and Preempt exits.
+    bool m_aot_state_owner{false};
+    bool m_aot_config_compatible{false};
+    uint32_t m_aot_pstate_low{0};
+#endif
     bool m_uses_wall_clock;
 
     // Watchpoint info
@@ -62,5 +88,19 @@ private:
     uint32_t m_svc;
     IKernelProcess & m_process;
     uint32_t m_coreIndex;
+#if defined(_M_X64) || defined(__x86_64__)
+    struct ExitCost {
+        uint64_t count{}, jit_runs{}, lr_matches{};
+        double aot_seconds{}, jit_seconds{};
+    };
+    struct RunStats {
+        // Indexed by AotExitReason, then by the PC where execution resumes.
+        // 8 = initial dispatch miss, 9 = ineligible run.
+        std::array<std::unordered_map<uint64_t, ExitCost>, 10> exits;
+        double last = 0, total = 0, aot = 0;
+        uint64_t runs = 0, hits = 0, native_entries = 0;
+        uint64_t budget_hits = 0, indirect_hits = 0, mismatch_hits = 0, return_hits = 0;
+    } m_run_stats;
+#endif
     bool m_track_guest_clock{};
 };

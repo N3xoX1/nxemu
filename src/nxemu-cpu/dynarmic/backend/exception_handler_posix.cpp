@@ -190,6 +190,11 @@ void SigHandler::SigAction(int sig, siginfo_t* info, void* raw_context) {
         }
     }
 
+    struct sigaction* retry_sa = sig == SIGSEGV ? &sig_handler->old_sa_segv : &sig_handler->old_sa_bus;
+    if ((retry_sa->sa_flags & SA_SIGINFO) && retry_sa->sa_sigaction != nullptr) {
+        retry_sa->sa_sigaction(sig, info, raw_context);
+        return;
+    }
     fmt::print(stderr, "Unhandled {} at rip {:#018x}\n", sig == SIGSEGV ? "SIGSEGV" : "SIGBUS", CTX_RIP);
 
 #elif defined(MCL_ARCHITECTURE_ARM64)
@@ -249,6 +254,11 @@ void SigHandler::SigAction(int sig, siginfo_t* info, void* raw_context) {
         }
     }
 
+    struct sigaction* retry_sa = sig == SIGSEGV ? &sig_handler->old_sa_segv : &sig_handler->old_sa_bus;
+    if ((retry_sa->sa_flags & SA_SIGINFO) && retry_sa->sa_sigaction != nullptr) {
+        retry_sa->sa_sigaction(sig, info, raw_context);
+        return;
+    }
     fmt::print(stderr, "Unhandled {} at pc {:#018x}\n", sig == SIGSEGV ? "SIGSEGV" : "SIGBUS", CTX_PC);
 
 #else
@@ -257,11 +267,6 @@ void SigHandler::SigAction(int sig, siginfo_t* info, void* raw_context) {
 
 #endif
 
-    struct sigaction* retry_sa = sig == SIGSEGV ? &sig_handler->old_sa_segv : &sig_handler->old_sa_bus;
-    if (retry_sa->sa_flags & SA_SIGINFO) {
-        retry_sa->sa_sigaction(sig, info, raw_context);
-        return;
-    }
     if (retry_sa->sa_handler == SIG_DFL) {
         signal(sig, SIG_DFL);
         return;

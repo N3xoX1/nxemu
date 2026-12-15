@@ -1,0 +1,4 @@
+clift/target/
+build*/
+*.bin
+*.segs

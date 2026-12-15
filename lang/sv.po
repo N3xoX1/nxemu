@@ -5214,3 +5214,31 @@ msgstr "Fel som inträffade %1"
 #: src/nxemu/ui/views/applet_message.cpp
 msgid "%m/%d/%Y %H:%M"
 msgstr "%Y-%m-%d %H:%M"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "AOT compilation"
+msgstr "AOT-kompilering"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Compiles frequently used code in the background."
+msgstr "Kompilerar ofta använd kod i bakgrunden."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "CPU HLE"
+msgstr "CPU-HLE"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Uses native functions to speed up AOT code."
+msgstr "Snabbar upp AOT-kod med inbyggda funktioner."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Airplane mode"
+msgstr "Flygplansläge"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Off: games and applets can use the internet."
+msgstr "Om det är avstängt kan spel och miniprogram använda internet."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The GPU stopped responding, so the game was stopped. Start the game again."
+msgstr "Grafikprocessorn slutade svara och spelet stoppades. Starta spelet igen."
