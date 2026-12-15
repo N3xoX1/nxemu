@@ -198,7 +198,7 @@ public:
             break;
         }
 
-        m_parent.m_jit->HaltExecution(Dynarmic::HaltReason::CacheInvalidation);
+        m_parent.m_jit->HaltExecution(CpuHaltReason::CacheInvalidation);
     }
 
     void ExceptionRaised(uint64_t pc, Dynarmic::A64::Exception exception) override
@@ -213,7 +213,7 @@ public:
             return;
         case Dynarmic::A64::Exception::NoExecuteFault:
             LOG_CRITICAL(Core_ARM, "Cannot execute instruction at unmapped address {:#018x}", pc);
-            ReturnException(pc, TranslateDynarmicHaltReason(CpuHaltReason::PrefetchAbort));
+            ReturnException(pc, CpuHaltReason::PrefetchAbort);
             return;
         default:
             if (m_debugger_enabled)
@@ -231,7 +231,7 @@ public:
     void CallSVC(uint32_t svc) override
     {
         m_parent.m_svc = svc;
-        m_parent.m_jit->HaltExecution(TranslateDynarmicHaltReason(CpuHaltReason::SupervisorCall));
+        m_parent.m_jit->HaltExecution(CpuHaltReason::SupervisorCall);
     }
 
     void AddTicks(uint64_t ticks) override
@@ -276,7 +276,7 @@ public:
         if (!m_memory.IsValidVirtualAddressRange(addr, size))
         {
             LOG_CRITICAL(Core_ARM, "Stopping execution due to unmapped memory access at {:#x}", addr);
-            m_parent.m_jit->HaltExecution(TranslateDynarmicHaltReason(CpuHaltReason::DataAbort));
+            m_parent.m_jit->HaltExecution(CpuHaltReason::DataAbort);
             return false;
         }
         if (!m_debugger_enabled)
@@ -287,7 +287,7 @@ public:
         return true;
     }
 
-    void ReturnException(uint64_t pc, Dynarmic::HaltReason reason)
+    void ReturnException(uint64_t pc, CpuHaltReason reason)
     {
         m_parent.GetContext(m_parent.m_breakpoint_context);
         m_parent.m_breakpoint_context.pc = pc;
@@ -517,7 +517,7 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
         };
         return m_jit->Run();
     }();
-    return TranslateHaltReason(result);
+    return result;
 }
 
 
@@ -533,7 +533,7 @@ CpuHaltReason ArmDynarmic64::StepThread(IKernelThread * thread)
         };
         return m_jit->Step();
     }();
-    return TranslateHaltReason(result);
+    return result;
 }
 
 void ArmDynarmic64::LockThread(IKernelThread * /*thread*/)
@@ -638,7 +638,7 @@ void ArmDynarmic64::SetWatchpointArray(const CpuDebugWatchpoint * watchpoints, u
 
 void ArmDynarmic64::SignalInterrupt(IKernelThread * /*thread*/)
 {
-    m_jit->HaltExecution(TranslateDynarmicHaltReason(CpuHaltReason::BreakLoop));
+    m_jit->HaltExecution(CpuHaltReason::BreakLoop);
 }
 
 void ArmDynarmic64::ClearInstructionCache()

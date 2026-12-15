@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <array>
 
-#include "arm_dynarmic.h"
+#include <nxemu-module-spec/cpu.h>
 #include "nce/decode.h"
 #include "nce/guest_context.h"
 #include "nce/instructions.h"
@@ -1084,7 +1084,7 @@ void Patcher::WriteSvcTrampoline(ModuleDestLabel module_dest, u32 svc_id)
     c.STR(W2, X1, offsetof(GuestContext, svc));
 
     // We are calling a SVC. Clear esr_el1 and return it.
-    static_assert(sizeof(std::underlying_type_t<Dynarmic::HaltReason>) <= sizeof(u64));
+    static_assert(sizeof(std::underlying_type_t<CpuHaltReason>) <= sizeof(u64));
     oaknut::Label retry;
     c.ADD(X2, X1, offsetof(GuestContext, esr_el1));
     c.l(retry);
@@ -1093,7 +1093,7 @@ void Patcher::WriteSvcTrampoline(ModuleDestLabel module_dest, u32 svc_id)
     c.CBNZ(W3, retry);
 
     // Add "calling SVC" flag. Since this is X0, this is now our return value.
-    c.ORR(X0, X0, static_cast<u64>(TranslateDynarmicHaltReason(CpuHaltReason::SupervisorCall)));
+    c.ORR(X0, X0, static_cast<u64>(CpuHaltReason::SupervisorCall));
 
     // Offset the GuestContext pointer to the HostContext member.
     // STP has limited range of [-512, 504] which we can't reach otherwise

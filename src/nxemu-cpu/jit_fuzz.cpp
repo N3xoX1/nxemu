@@ -132,7 +132,7 @@ struct Env final : A64::UserCallbacks {
         }
         bad = true;
         done = true;
-        jit->HaltExecution();
+        jit->HaltExecution(CpuHaltReason::BreakLoop);
     }
 
     u8 Read(u64 a) {
@@ -196,7 +196,7 @@ struct Env final : A64::UserCallbacks {
     }
     void CallSVC(u32) override {
         done = true;
-        jit->HaltExecution();
+        jit->HaltExecution(CpuHaltReason::SupervisorCall);
     }
     void ExceptionRaised(u64 pc, A64::Exception e) override {
         const size_t i = (pc - code_base) / 4;
@@ -838,7 +838,7 @@ extern "C"
                 invalidations++;
             }
             if (rng() % 4 == 0) {
-                target.jit->HaltExecution(HaltReason::UserDefined1);
+                target.jit->HaltExecution(CpuHaltReason::BreakLoop);
             }
         }
         for (std::thread& thread : threads) {

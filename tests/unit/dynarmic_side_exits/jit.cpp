@@ -33,10 +33,10 @@ struct Environment final : UserCallbacks {
         const size_t index = address / 4;
         return index < code.size() ? code[index] : SVC_0;
     }
-    void CallSVC(std::uint32_t) override { jit->HaltExecution(); }
+    void CallSVC(std::uint32_t) override { jit->HaltExecution(CpuHaltReason::SupervisorCall); }
     void InterpreterFallback(VAddr, size_t) override {
         interpreted = true;
-        jit->HaltExecution();
+        jit->HaltExecution(CpuHaltReason::BreakLoop);
     }
     void ExceptionRaised(VAddr, Exception) override { Require(false, "unexpected exception"); }
     void AddTicks(std::uint64_t count) override { ticks += count; }

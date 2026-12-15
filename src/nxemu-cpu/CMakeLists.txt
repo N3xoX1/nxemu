@@ -32,7 +32,6 @@ if (CXX_CLANG)
 endif()
 
 add_library(nxemu-cpu SHARED
-    arm_dynarmic.cpp
     arm_dynarmic.h
     arm_dynarmic_32.cpp
     arm_dynarmic_64.cpp
@@ -43,6 +42,7 @@ add_library(nxemu-cpu SHARED
     jit_fuzz.cpp
     cpu_manager.h
     cpu_settings.cpp
+    cpu_halt_reason.h
     cpu_settings.h
     cpu_settings_identifiers.h
     recompiler_log.cpp

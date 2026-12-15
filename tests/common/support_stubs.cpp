@@ -1,5 +1,3 @@
-// Minimal definitions so the real nce/patcher.cpp and arm_dynarmic.cpp link without
-// the rest of NXEmu.
 #include <cstdio>
 #include <cstdlib>
 

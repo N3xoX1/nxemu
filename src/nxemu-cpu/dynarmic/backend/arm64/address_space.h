@@ -17,7 +17,7 @@
 #include "dynarmic/backend/arm64/emit_arm64.h"
 #include "dynarmic/backend/arm64/fastmem.h"
 #include "dynarmic/backend/arm64/stack_layout.h"
-#include "dynarmic/interface/halt_reason.h"
+#include <nxemu-module-spec/cpu.h>
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/location_descriptor.h"
 
@@ -93,7 +93,7 @@ protected:
     struct PreludeInfo {
         std::ptrdiff_t end_of_prelude;
 
-        using RunCodeFuncType = HaltReason (*)(CodePtr entry_point, void* jit_state, volatile u32* halt_reason);
+        using RunCodeFuncType = CpuHaltReason (*)(CodePtr entry_point, void* jit_state, volatile u32* halt_reason);
         RunCodeFuncType run_code;
         RunCodeFuncType step_code;
         void* return_to_dispatcher;

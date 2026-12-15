@@ -244,7 +244,7 @@ void A32EmitX64::EmitCheckMemoryAbort(A32EmitContext& ctx, IR::Inst* inst, Xbyak
 
     const A32::LocationDescriptor current_location{IR::LocationDescriptor{inst->GetArg(0).GetU64()}};
 
-    code.test(dword[r15 + offsetof(A32JitState, halt_reason)], static_cast<u32>(HaltReason::MemoryAbort));
+    code.test(dword[r15 + offsetof(A32JitState, halt_reason)], static_cast<u32>(CpuHaltReason::DataAbort));
     if (end) {
         code.jz(*end, code.T_NEAR);
     } else {

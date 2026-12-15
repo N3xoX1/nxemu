@@ -11,7 +11,7 @@
 
 .text
 
-/* static Dynarmic::HaltReason Core::ArmNce::ReturnToRunCodeByTrampoline(void* tpidr, Core::GuestContext* ctx, u64 trampoline_addr) */
+/* static CpuHaltReason Core::ArmNce::ReturnToRunCodeByTrampoline(void* tpidr, Core::GuestContext* ctx, u64 trampoline_addr) */
     .globl __ZN4Core6ArmNce27ReturnToRunCodeByTrampolineEPvPNS_12GuestContextEy
     .p2align 2
 __ZN4Core6ArmNce27ReturnToRunCodeByTrampolineEPvPNS_12GuestContextEy:
@@ -51,7 +51,7 @@ __ZN4Core6ArmNce27ReturnToRunCodeByTrampolineEPvPNS_12GuestContextEy:
     br      x2
 
 
-/* static Dynarmic::HaltReason Core::ArmNce::ReturnToRunCodeByExceptionLevelChange(mach_port_t thread, Core::GuestContext* ctx) */
+/* static CpuHaltReason Core::ArmNce::ReturnToRunCodeByExceptionLevelChange(mach_port_t thread, Core::GuestContext* ctx) */
     .globl __ZN4Core6ArmNce37ReturnToRunCodeByExceptionLevelChangeEjPNS_12GuestContextE
     .p2align 2
 __ZN4Core6ArmNce37ReturnToRunCodeByExceptionLevelChangeEjPNS_12GuestContextE:

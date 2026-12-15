@@ -17,6 +17,14 @@
 
 namespace Kernel {
 
+namespace
+{
+bool HasHaltReason(CpuHaltReason reasons, CpuHaltReason reason)
+{
+    return (static_cast<uint32_t>(reasons) & static_cast<uint32_t>(reason)) != 0;
+}
+} // namespace
+
 PhysicalCore::PhysicalCore(KernelCore & kernel, uint32_t core_index) :
     m_kernel{kernel}, 
     m_core_index{core_index}
@@ -99,7 +107,7 @@ void PhysicalCore::RunThread(Kernel::KThread * thread)
             {
                 hr = interface->StepThread(thread);
 
-                if (hr == CpuHaltReason::StepThread)
+                if (HasHaltReason(hr, CpuHaltReason::StepThread))
                 {
                     thread->SetStepState(StepState::StepPerformed);
                 }
@@ -113,11 +121,11 @@ void PhysicalCore::RunThread(Kernel::KThread * thread)
         }
 
         // Determine why we stopped.
-        const bool supervisor_call = hr == CpuHaltReason::SupervisorCall || hr == CpuHaltReason::SupervisorCallBreakLoop;
-        const bool prefetch_abort = hr == CpuHaltReason::PrefetchAbort || hr == CpuHaltReason::PrefetchAbortBreakLoop;
-        const bool breakpoint = hr == CpuHaltReason::InstructionBreakpoint;
-        const bool data_abort = hr == CpuHaltReason::DataAbort;
-        const bool interrupt = hr == CpuHaltReason::BreakLoop || hr == CpuHaltReason::SupervisorCallBreakLoop || hr == CpuHaltReason::PrefetchAbortBreakLoop;
+        const bool supervisor_call = HasHaltReason(hr, CpuHaltReason::SupervisorCall);
+        const bool prefetch_abort = HasHaltReason(hr, CpuHaltReason::PrefetchAbort);
+        const bool breakpoint = HasHaltReason(hr, CpuHaltReason::InstructionBreakpoint);
+        const bool data_abort = HasHaltReason(hr, CpuHaltReason::DataAbort);
+        const bool interrupt = HasHaltReason(hr, CpuHaltReason::BreakLoop);
 
         // Since scheduling may occur here, we cannot use any cached
         // state after returning from calls we make.

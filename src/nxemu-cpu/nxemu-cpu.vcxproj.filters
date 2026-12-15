@@ -1073,9 +1073,6 @@
     <ClCompile Include="exclusive_monitor_interface.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="arm_dynarmic.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="cpu_manager.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

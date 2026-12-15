@@ -12,7 +12,7 @@
 #include <vector>
 #endif
 
-#include "dynarmic/interface/halt_reason.h"
+#include <nxemu-module-spec/cpu.h>
 #include "nce/guest_context.h"
 #include "yuzu_common/common_types.h"
 
@@ -66,9 +66,9 @@ public:
 
 private:
     // Assembly definitions.
-    static Dynarmic::HaltReason ReturnToRunCodeByTrampoline(void * tpidr, GuestContext * ctx, uint64_t trampoline_addr);
+    static CpuHaltReason ReturnToRunCodeByTrampoline(void * tpidr, GuestContext * ctx, uint64_t trampoline_addr);
 #if defined(__APPLE__)
-    static Dynarmic::HaltReason ReturnToRunCodeByExceptionLevelChange(mach_port_t thread, GuestContext * ctx);
+    static CpuHaltReason ReturnToRunCodeByExceptionLevelChange(mach_port_t thread, GuestContext * ctx);
 
     static void LockThreadParameters(void * tpidr);
     static void UnlockThreadParameters(void * tpidr);
@@ -97,7 +97,7 @@ public:
     std::vector<std::pair<uint64_t, uint64_t>> m_guest_windows;
 };
 #else
-    static Dynarmic::HaltReason ReturnToRunCodeByExceptionLevelChange(int tid, void * tpidr);
+    static CpuHaltReason ReturnToRunCodeByExceptionLevelChange(int tid, void * tpidr);
 
     static void ReturnToRunCodeByExceptionLevelChangeSignalHandler(int sig, void * info, void * raw_context);
     static void BreakFromRunCodeSignalHandler(int sig, void * info, void * raw_context);

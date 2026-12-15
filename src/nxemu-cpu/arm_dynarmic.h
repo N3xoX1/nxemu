@@ -2,11 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-#include "dynarmic/interface/halt_reason.h"
 #include <nxemu-module-spec/cpu.h>
-
-Dynarmic::HaltReason TranslateDynarmicHaltReason(CpuHaltReason hr);
-CpuHaltReason TranslateHaltReason(Dynarmic::HaltReason hr);
 
 #if defined(__linux__) && !defined(__ANDROID__)
 
