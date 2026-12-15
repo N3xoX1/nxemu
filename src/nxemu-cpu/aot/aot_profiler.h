@@ -43,6 +43,8 @@ struct HotFunctionJob {
     bool allow_abi = true;
     // Worker-only hints. No host addresses are embedded in compiled code.
     const AotDispatchTable* linked = nullptr;
+    // Set to recompile a published function whose accesses keep faulting (Fault::SiteId)
+    std::vector<uint32_t> checked_sites;
 };
 
 enum class FuncState : uint8_t {

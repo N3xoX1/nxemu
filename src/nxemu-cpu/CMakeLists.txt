@@ -363,6 +363,7 @@ if(ARCHITECTURE_x86_64)
         aot/aot_x64_pins.cpp
         aot/aot_x64_prepare.cpp
         aot/aot_x64_lower.cpp
+        aot/aot_op_helpers.cpp
         aot/aot_x64_backend.cpp
         aot/local_branch.h
         dynarmic/common/spin_lock_x64.cpp

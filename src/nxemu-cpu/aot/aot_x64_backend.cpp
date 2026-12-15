@@ -656,7 +656,8 @@ void OwnCompiler::Terminal(size_t bi) {
         break;
     }
     default: {
-        c.mov(rax, b.pc);
+        // Back to the dispatcher after the block (MSR FPCR, IC IVAU): its body has run here
+        c.mov(rax, b.end_pc);
         c.mov(qword[r15 + kStPC], rax);
         SetExit(AotExitUnsupported);
         c.xor_(eax, eax);
@@ -996,11 +997,53 @@ void OwnCompiler::RecordHleAccess(const Label& generic) {
     ++trap_sites;
 }
 
+// The callback finishes the whole block, so every access of the copy leads to one fault at most.
+// The registers it needs (rbx, rbp, rsi) stay intact through the native routine.
+void OwnCompiler::RecordHleBlock(NxCpu::Aot::Fault::Kind kind, const Label& generic) {
+    if (!opts.fastmem_traps) return;
+    RecordHleAccess(generic);
+    trap_records.back().kind = kind;
+    trap_records.back().id = NxCpu::Aot::Fault::kSiteHle;
+}
+
+// After a few of those faults: test the first and last page of each side before the first access
+void OwnCompiler::EmitHleHeldTest(NxCpu::Aot::Fault::Kind kind, const Label& generic) {
+    if (!WantsCheck(NxCpu::Aot::Fault::kSiteHle)) return;
+    Label held, clear;
+    const auto test = [&](const Reg64& start, bool write) {
+        TestHeldPage(start, 0, write, rcx, rdx);
+        c.jc(held, CodeGenerator::T_NEAR);
+        c.lea(rax, ptr[start + rsi - 1]);
+        TestHeldPage(rax, 0, write, rcx, rdx);
+        c.jc(held, CodeGenerator::T_NEAR);
+    };
+    test(rbx, true);
+    if (kind == NxCpu::Aot::Fault::HleCopy) test(rbp, false);
+    c.jmp(clear, CodeGenerator::T_NEAR);
+    c.L(held);
+    c.call(qword[r15 + kStCheckedAccess]);
+    RecordHleBlock(kind, generic);
+    trap_records.back().id |= NxCpu::Aot::Fault::kSiteChecked;
+    c.nop();
+    c.L(clear);
+}
+
+void OwnCompiler::BindHleBlock(size_t first, Label& finish) {
+    if (first == trap_records.size()) return;
+    const u32 done = static_cast<u32>(c.getSize());
+    c.vzeroupper();
+    c.jmp(finish, CodeGenerator::T_NEAR);
+    for (size_t i = first; i < trap_records.size(); ++i) {
+        trap_records[i].imm = done;
+    }
+}
+
 void OwnCompiler::EmitHleMemcpy(Label& generic, bool is_memmove) {
     // Only scratch registers (rax, rcx, rdx, r9, r10, ymm0..5, zmm0..1) are modified.
-    // For disjoint copies, replaying from `generic` on a protected/unmapped page fault is always exact.
+    // For disjoint copies, replaying the whole block on a protected/unmapped page fault is always exact.
     // Multi-page overlapping moves probe all pages before the first destructive store.
-    const auto access = [&] { RecordHleAccess(generic); };
+    const size_t first_trap = trap_records.size();
+    const auto access = [&] { RecordHleBlock(NxCpu::Aot::Fault::HleCopy, generic); };
     Label ret_now, forward_entry, overlap;
     if (opts.preempt_check) {
         c.cmp(dword[r15 + kStHalt], 0);
@@ -1014,6 +1057,7 @@ void OwnCompiler::EmitHleMemcpy(Label& generic, bool is_memmove) {
         c.cmp(rbx, rbp);
         c.je(ret_now, CodeGenerator::T_NEAR);
     }
+    EmitHleHeldTest(NxCpu::Aot::Fault::HleCopy, generic);
     // Check overlap: dst - src < len (backward overlap) or src - dst < len (forward overlap).
     c.mov(rax, rbx);
     c.sub(rax, rbp);
@@ -1288,12 +1332,14 @@ void OwnCompiler::EmitHleMemcpy(Label& generic, bool is_memmove) {
     c.L(ret_now);
     c.mov(rax, r13);
     c.ret();
+    BindHleBlock(first_trap, finish);
 }
 
 void OwnCompiler::EmitHleMemset(Label& generic) {
     // Only scratch registers are modified, and memset is idempotent so replaying
     // from `generic` on a protected/unmapped page fault is always exact.
-    const auto access = [&] { RecordHleAccess(generic); };
+    const size_t first_trap = trap_records.size();
+    const auto access = [&] { RecordHleBlock(NxCpu::Aot::Fault::HleFill, generic); };
     if (opts.preempt_check) {
         c.cmp(dword[r15 + kStHalt], 0);
         c.jne(generic, CodeGenerator::T_NEAR);
@@ -1304,6 +1350,7 @@ void OwnCompiler::EmitHleMemset(Label& generic) {
     Label lt32, lt16, lt8, lt4, gt64, loop128, tail64, tail_final, ret_zero, finish;
     c.test(rsi, rsi);
     c.jz(ret_zero, CodeGenerator::T_NEAR);
+    EmitHleHeldTest(NxCpu::Aot::Fault::HleFill, generic);
     c.lea(rcx, ptr[r14 + rbx]);
     c.vmovd(xmm0, ebp);
     c.vpbroadcastb(ymm0, xmm0);
@@ -1391,6 +1438,7 @@ void OwnCompiler::EmitHleMemset(Label& generic) {
     c.L(ret_zero);
     c.mov(rax, r13);
     c.ret();
+    BindHleBlock(first_trap, finish);
 }
 
 // X0 is the destination. On preemption rcx points just beyond the copied
@@ -2424,7 +2472,9 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         if (!bi && !host_entry && fn.byte_loop != ByteLoop::None && !HasLocalPins() &&
             cpu.has(Xbyak::util::Cpu::tAVX2)) EmitByteLoop(fn.byte_loop);
         bool open = true;
+        cur_block_pc = b.pc;
         for (u32 k = 0; k < b.num_insts && error.empty(); ++k) {
+            BeginAccess(fn.insts[b.first_inst + k], k);
             if (!LowerInst(b.first_inst + k)) {
                 open = false;
                 break;
@@ -2771,7 +2821,7 @@ namespace NxCpu::Aot::Internal {
 using namespace X64;
 
 std::string CompileFunctionX64(FunctionIR src, const AotCompilerOptions& opts, CompiledBlob& out, bool host_entry,
-                               const CodeBlockReader& read_ro) {
+                               const CodeBlockReader& read_ro, const AccessChecks* checks) {
     // Xbyak writes only the emitted prefix. Reuse the workspace across jobs on this worker.
     static thread_local std::vector<u8> buffer(4u << 20);
     size_t entry = 0, fast_entry = 0, size = 0;
@@ -2783,16 +2833,21 @@ std::string CompileFunctionX64(FunctionIR src, const AotCompilerOptions& opts, C
         src.abi_known = src.abi_known && opts.verified_abi;  // facts only with the option
         const FunctionIR opt = host_entry ? std::move(src)
                                           : OptimizeFunctionIR(std::move(src), opts.aapcs_abi, opts.preempt_check);
-        OwnCompiler oc(opt, buffer.data(), buffer.size(), opts, host_entry, read_ro ? &read_ro : nullptr);
-        std::string err = oc.Run(entry, size, traps, calls);
-        if (!err.empty()) {
-            return err;
+        for (const bool spare_scratch : {false, true}) {
+            OwnCompiler oc(opt, buffer.data(), buffer.size(), opts, host_entry, read_ro ? &read_ro : nullptr, checks);
+            if (spare_scratch) oc.SpareScratch();
+            std::string err = oc.Run(entry, size, traps, calls);
+            if (err == OwnCompiler::kOutOfRegisters && !spare_scratch) continue;  // too many pins for one instruction
+            if (!err.empty()) {
+                return err;
+            }
+            fast_entry = host_entry ? entry : oc.fast_entry_offset;
+            hle_kind = static_cast<u8>(oc.hle_kind);
+            out.resumes = std::move(oc.resumes);
+            relocs = oc.TakeSlotRelocs();
+            trap_list = oc.TakeTrapSites();
+            break;
         }
-        fast_entry = host_entry ? entry : oc.fast_entry_offset;
-        hle_kind = static_cast<u8>(oc.hle_kind);
-        out.resumes = std::move(oc.resumes);
-        relocs = oc.TakeSlotRelocs();
-        trap_list = oc.TakeTrapSites();
     } catch (const std::exception& e) {
         return std::string("xbyak: ") + e.what();
     }
@@ -2914,6 +2969,55 @@ bool EmitHostEntryTrampoline(std::vector<u8>& out_code, bool run_until_exit, boo
     }
 }
 
+// Called right before an access whose page the GPU holds. Redoes that access, which starts at the
+// return address, through the memory system as its fault would, and returns after it.
+bool EmitCheckedAccessThunk(std::vector<u8>& out_code, CheckedAccessFn redo) {
+    using NxCpu::Aot::Fault::PortableContext;
+    u8 buf[1024]{};
+    try {
+        CodeGenerator c(sizeof(buf), buf);
+        constexpr int kXmm = offsetof(PortableContext, Xmm0);
+        constexpr int kFrame = sizeof(PortableContext);
+        static_assert(kFrame % 16 == 0 && kXmm % 16 == 0);
+        c.pushfq();
+        c.sub(rsp, kFrame);
+        for (int r = 0; r < 16; ++r) {
+            c.mov(ptr[rsp + 8 * r], Reg64(r));
+            c.vmovups(ptr[rsp + kXmm + 16 * r], Xmm(r));
+        }
+        c.mov(rax, ptr[rsp + kFrame]);
+        c.mov(ptr[rsp + offsetof(PortableContext, EFlags)], rax);
+        c.mov(rax, ptr[rsp + kFrame + 8]);
+        c.mov(ptr[rsp + offsetof(PortableContext, Rip)], rax);
+        c.mov(rbp, rsp);
+        c.and_(rsp, -16);
+#ifdef _WIN32
+        c.sub(rsp, 32);
+        c.mov(rcx, rbp);
+#else
+        c.mov(rdi, rbp);
+#endif
+        c.mov(rax, reinterpret_cast<uint64_t>(redo));
+        c.call(rax);
+        c.mov(rsp, rbp);
+        c.mov(rax, ptr[rsp + offsetof(PortableContext, Rip)]);
+        c.mov(ptr[rsp + kFrame + 8], rax);
+        c.mov(rax, ptr[rsp + offsetof(PortableContext, EFlags)]);
+        c.mov(ptr[rsp + kFrame], rax);
+        for (int r = 0; r < 16; ++r) {
+            c.vmovups(Xmm(r), ptr[rsp + kXmm + 16 * r]);
+            if (r != 4) c.mov(Reg64(r), ptr[rsp + 8 * r]);
+        }
+        c.add(rsp, kFrame);
+        c.popfq();
+        c.ret();
+        out_code.assign(buf, buf + c.getSize());
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 bool EmitMissingTargetStub(u64 target_pc, std::vector<u8>& out_code) {
     u8 buf[64]{};
     try {
@@ -2937,5 +3041,6 @@ namespace NxCpu::Aot::Internal {
 std::string CompileFunctionX64(FunctionIR, const AotCompilerOptions&, CompiledBlob&, bool) { return "x86-64 host required"; }
 bool EmitHostEntryTrampoline(std::vector<u8>&, bool, bool) { return false; }
 bool EmitMissingTargetStub(u64, std::vector<u8>&) { return false; }
+bool EmitCheckedAccessThunk(std::vector<u8>&, CheckedAccessFn) { return false; }
 }
 #endif

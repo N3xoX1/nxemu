@@ -222,6 +222,12 @@ public:
         case Dynarmic::A64::Exception::SendEventLocal:
         case Dynarmic::A64::Exception::Yield:
             return;
+#if defined(_M_X64) || defined(__x86_64__)
+        case Dynarmic::A64::Exception::ExternalEntry:
+            // Stub block: the AOT tier has this function. RunThread goes back to it.
+            m_parent.m_jit->HaltExecution(ArmDynarmic64::kAotEntryHalt);
+            return;
+#endif
         case Dynarmic::A64::Exception::NoExecuteFault:
             LOG_CRITICAL(Core_ARM, "Cannot execute instruction at unmapped address {:#018x}", pc);
             ReturnException(pc, CpuHaltReason::PrefetchAbort);
@@ -238,6 +244,13 @@ public:
             }
         }
     }
+
+#if defined(_M_X64) || defined(__x86_64__)
+    bool IsExternalEntry(uint64_t pc, uint32_t fpcr) override
+    {
+        return m_parent.AotEligible(fpcr) && m_parent.m_aot_tier->HasEntryOrResume(pc);
+    }
+#endif
 
     void CallSVC(uint32_t svc) override
     {
@@ -618,18 +631,38 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
             }
         }
     };
+    // Set when Dynarmic stopped on a stub block of an AOT function (see IsExternalEntry)
+    bool from_stub = false;
+aot_entry:
     const uint32_t cur_fpcr = m_aot_state_owner ? m_aot_state->fpcr : m_jit->GetFpcr();
-    if (m_aot_tier && m_aot_config_compatible && m_aot_tier->HasTrampoline() && m_uses_wall_clock &&
-        !m_system.DebuggerEnabled() && (cur_fpcr & ~0x01000000u) == 0)
+    if (AotEligible(cur_fpcr))
     {
         IKProcessPageTable & page_table = m_process.GetPageTable();
         if (uint8_t * membase = page_table.FastmemArena(); membase != nullptr)
         {
-            const uint64_t initial_pc = m_aot_state_owner ? m_aot_state->pc : m_jit->GetPC();
-            reason = 8;
+            uint64_t initial_pc = m_aot_state_owner ? m_aot_state->pc : m_jit->GetPC();
+            reason = from_stub ? 10 : 8;
             resume_pc = initial_pc;
-            if (const uint8_t * entry = m_aot_tier->LookupOrProfile(initial_pc, false); entry != nullptr)
+            const uint8_t * entry = m_aot_tier->LookupOrProfile(initial_pc, false);
+            bool take_ret = false;
+            if (entry == nullptr)
             {
+                // A blocking SVC wrapper (svc #n; ret) resumes on its RET, which has no entry. Its
+                // caller resumes after the call, which has one: run the RET here.
+                if (m_process.GetMemory().Read32(initial_pc) == 0xD65F03C0u)
+                {
+                    const uint64_t lr = m_aot_state_owner ? m_aot_state->x[30] : m_jit->GetRegister(30);
+                    entry = m_aot_tier->LookupOrProfile(lr, false);
+                    take_ret = entry != nullptr;
+                    if (take_ret)
+                    {
+                        initial_pc = lr;
+                    }
+                }
+            }
+            if (entry != nullptr)
+            {
+                from_stub = false;
                 // Sync overwrites the architectural state. Preserve the asynchronous halt.
                 NxCpu::Aot::AotGuestState & st = *m_aot_state;
                 st.excl_addr = ~uint64_t{0};
@@ -645,12 +678,18 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
                     st.tpidrro = m_cb->m_tpidrro_el0;
                     st.exit = NxCpu::Aot::AotExitNone;
                 }
+                if (take_ret)
+                {
+                    st.pc = initial_pc;
+                }
                 uint32_t wt_l2 = 0, wt_l1 = 0;
                 st.write_track_map = reinterpret_cast<uint64_t>(page_table.WriteTrackMap(wt_l2, wt_l1));
                 st.wt_l2_offset = wt_l2;
                 st.wt_l1_offset = wt_l1;
                 st.wt_pages = wt_l2;
                 st.mem_ctx = reinterpret_cast<uint64_t>(&m_process.GetMemory());
+                st.held_page_bits = m_process.GetMemory().GpuHeldPages(false, st.held_page_count);
+                st.held_write_bits = m_process.GetMemory().GpuHeldPages(true, st.held_page_count);
                 st.core_index = m_coreIndex;
                 st.svc_ctx = reinterpret_cast<uint64_t>(&m_system.Timing());
                 st.fast_svc = &ReadAotClock;
@@ -690,6 +729,12 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
                         }
                     }
                 }
+                if (st.cache_op != 0)
+                {
+                    const auto op = static_cast<Dynarmic::A64::InstructionCacheOperation>(st.cache_op - 1);
+                    st.cache_op = 0;
+                    m_cb->InstructionCacheOperationRaised(op, st.cache_op_value);
+                }
                 if (trace) {
                     ++m_run_stats.hits;
                     aot_seconds = std::chrono::duration<double>(Clock::now() - start).count();
@@ -722,6 +767,18 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
         }
     }
     EnsureJitOwnsState();
+    // At an AOT entry the Dynarmic block may be a stub, which would send the core straight back
+    // here: the AOT code could not run (FPCR, removed function, or it exited at once with an
+    // unsupported operation). A single step runs the real first instruction, then Dynarmic goes on.
+    if (from_stub || (m_aot_tier && m_aot_tier->Lookup(m_jit->GetPC()) != nullptr))
+    {
+        from_stub = false;
+        const uint32_t step_result = static_cast<uint32_t>(m_jit->Step()) & ~static_cast<uint32_t>(kAotEntryHalt);
+        if (step_result != 0)
+        {
+            return static_cast<CpuHaltReason>(step_result);
+        }
+    }
     if (trace_exits) {
         if (reason == 9) resume_pc = m_jit->GetPC();
         jit_start = Clock::now();
@@ -735,6 +792,22 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
         return m_jit->Run();
     }();
 #if defined(_M_X64) || defined(__x86_64__)
+    if ((static_cast<uint32_t>(result) & static_cast<uint32_t>(kAotEntryHalt)) != 0)
+    {
+        result = static_cast<CpuHaltReason>(static_cast<uint32_t>(result) & ~static_cast<uint32_t>(kAotEntryHalt));
+        if (result == CpuHaltReason::None)
+        {
+            if (trace_exits)
+            {
+                ExitCost& row = m_run_stats.exits.at(reason)[resume_pc];
+                ++row.jit_runs;
+                row.jit_seconds += std::chrono::duration<double>(Clock::now() - jit_start).count();
+                jit_start = {};
+            }
+            from_stub = true;
+            goto aot_entry;
+        }
+    }
     if ((static_cast<uint32_t>(result) & static_cast<uint32_t>(CpuHaltReason::BreakLoop)) != 0)
     {
         std::atomic_ref<uint32_t>(m_aot_state->halt).store(0, std::memory_order_relaxed);
@@ -743,6 +816,14 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
     return result;
 }
 
+
+#if defined(_M_X64) || defined(__x86_64__)
+bool ArmDynarmic64::AotEligible(uint32_t fpcr) const
+{
+    return m_aot_tier && m_aot_config_compatible && m_aot_tier->HasTrampoline() && m_uses_wall_clock &&
+           !m_system.DebuggerEnabled() && (fpcr & ~0x01000000u) == 0;
+}
+#endif
 
 void ArmDynarmic64::EnsureJitOwnsState()
 {

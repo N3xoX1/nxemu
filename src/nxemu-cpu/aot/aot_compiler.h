@@ -118,9 +118,21 @@ struct alignas(16) AotGuestState {
     const void* const* hle_math_table = AotHleMathTable();   // 936 (AotHleMathIndex function pointers)
     int64_t (NXEMU_AOT_CALLBACK *hle_lz4_decompress)(AotGuestState*, uint8_t*, const AotHleLz4Args*) noexcept =
         &AotHleLz4DecompressSafe;                            // 944 (LZ4_decompress_safe host fast-path)
+    // One bit per guest page that faults until the GPU data in flight reaches guest memory. Only a
+    // hint: a page that changes after the test still faults. No page when the map is absent.
+    const uint64_t* held_page_bits = nullptr;                // 952
+    uint64_t held_page_count = 0;                            // 960
+    const void* checked_access = nullptr;                    // 968 (redoes the access at its return address)
+    uint64_t check_save[2]{};                                // 976
+    const uint64_t* held_write_bits = nullptr;               // 992 (pages that only writes fault on too)
+    uint64_t excl_value_hi = 0;                              // 1000 (high half of a 16-byte LDXP reservation)
+    uint32_t cache_op = 0;                                   // 1008 (IC operation + 1 for the host, 0 = none)
+    uint32_t pad_cache = 0;
+    uint64_t cache_op_value = 0;                             // 1016
 };
 static_assert(offsetof(AotGuestState, svc_number) == 876);
 static_assert(offsetof(AotGuestState, fpsr) == 868);
+static_assert(offsetof(AotGuestState, excl_value_hi) == 1000);
 static_assert(offsetof(AotGuestState, fast_table) == 272);
 static_assert(offsetof(AotGuestState, chain_left) == 896);
 static_assert(offsetof(AotGuestState, excl_size) == 900);

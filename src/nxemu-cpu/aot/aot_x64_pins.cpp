@@ -338,8 +338,8 @@ void OwnCompiler::ChoosePins() {
 
     // 2. Scan instructions: FP/SIMD presence, per-block use/def masks, scratch pressure, and weighted register scores
     bool fn_has_xmm = false;
-    int min_free_gpr_needed = 3;
-    int min_free_xmm_needed = 4;
+    int min_free_gpr_needed = spare_scratch ? 4 : 3;
+    int min_free_xmm_needed = spare_scratch ? 7 : 4;
     std::vector<u32> blk_use(nb, 0), blk_def(nb, 0);
     std::vector<u32> blk_q_use(nb, 0), blk_q_def(nb, 0);
     std::vector<bool> blk_has_early_exit(nb, false);
@@ -407,7 +407,7 @@ void OwnCompiler::ChoosePins() {
                  i.args[2].kind == 1)) {
                 min_free_gpr_needed = 4;
             }
-            if (o == O(Op::VectorTableLookup128) || o == O(Op::VectorReverseBits)) {
+            if (o == O(Op::VectorTableLookup128) || o == O(Op::VectorTableLookup64) || o == O(Op::VectorReverseBits)) {
                 min_free_xmm_needed = 7;
             } else if (min_free_xmm_needed < 6 &&
                        (o == O(Op::FPVectorFromSignedFixed32) || o == O(Op::FPVectorFromUnsignedFixed32) ||
@@ -445,7 +445,7 @@ void OwnCompiler::ChoosePins() {
                 } else {
                     const bool is_qwr = IsGuestWrite(i);
                     if (is_qwr) {
-                        q_written[qq] = true;
+                        if (reachable[bi]) q_written[qq] = true;
                         q_def_so_far |= 1u << qq;
                         blk_q_def[bi] |= 1u << qq;
                     } else if (!((q_def_so_far >> qq) & 1u)) {
@@ -532,7 +532,7 @@ void OwnCompiler::ChoosePins() {
             if (gg >= 31) continue;
             const bool is_wr = IsGuestWrite(i);
             if (is_wr) {
-                gpr_written[gg] = true;
+                if (reachable[bi]) gpr_written[gg] = true;
                 def_so_far |= 1u << gg;
                 blk_def[bi] |= 1u << gg;
             } else {
@@ -827,7 +827,7 @@ void OwnCompiler::ChoosePins() {
 
     if (fn.byte_loop != ByteLoop::None) return; // the vector probe needs the global pin layout
     // 4. Assign XMM-backed GPR pins (preferring 128-bit LDP/STP pairs) in integer-only functions
-    if (!fn_has_xmm) {
+    if (!fn_has_xmm && !spare_scratch) {
         // Score contiguous (base+off, base+off+8) LDP/STP guest register pairs across the function
         int pair_score[32][32] = {};
         const auto split_raw = [&](u32 bfirst, u32 bn, const ArgRec& arg) -> std::pair<u32, s64> {
@@ -1308,7 +1308,7 @@ void OwnCompiler::ChoosePins() {
                  i.args[2].kind == 1)) {
                 mg = 4;
             }
-            if (o == O(Op::VectorTableLookup128) || o == O(Op::VectorReverseBits)) {
+            if (o == O(Op::VectorTableLookup128) || o == O(Op::VectorTableLookup64) || o == O(Op::VectorReverseBits)) {
                 mx = 7;
             } else if (mx < 6 &&
                        (o == O(Op::FPVectorFromSignedFixed32) || o == O(Op::FPVectorFromUnsignedFixed32) ||
@@ -1371,8 +1371,8 @@ void OwnCompiler::ChoosePins() {
                                        int& out_calls) -> bool {
         if (lblocks.empty() || lblocks.size() > 768) return false;
         int n_calls = 0;
-        u8 lmin_gpr = 3;
-        u8 lmin_xmm = 4;
+        u8 lmin_gpr = spare_scratch ? 4 : 3;
+        u8 lmin_xmm = spare_scratch ? 7 : 4;
         bool lhas_xmm = false;
         int lg_score[32] = {};
         int lq_score[32] = {};

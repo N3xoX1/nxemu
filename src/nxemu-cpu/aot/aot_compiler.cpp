@@ -464,7 +464,8 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
             return true;
         };
     }
-    std::string err = Internal::CompileFunctionX64(std::move(fn), m_opts, blob, false, read_literal);
+    const Internal::AccessChecks checks{job.module_base, job.checked_sites, false};
+    std::string err = Internal::CompileFunctionX64(std::move(fn), m_opts, blob, false, read_literal, &checks);
     if (!err.empty()) {
         if (out_error) *out_error = std::move(err);
         return false;
@@ -520,7 +521,7 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
     out_entry.trap_sites.reserve(blob.traps.size());
     for (const Fault::Site& t : blob.traps) {
         out_entry.trap_sites.push_back(
-            AotTrapSite{t.host_offset, t.resume_offset, t.kind, t.bytes, t.va_reg, t.data_reg, t.disp, t.imm});
+            AotTrapSite{t.host_offset, t.resume_offset, t.kind, t.bytes, t.va_reg, t.data_reg, t.disp, t.imm, t.id});
     }
     return true;
 }
@@ -577,14 +578,41 @@ void NXEMU_AOT_CALLBACK AotCompiler::MarkWriteTrackPage(AotGuestState* st, uint6
     }
 }
 
+// The rest of a native memcpy or memset that met a page the GPU holds: one call for the whole
+// block, where the scalar guest routine would go through the memory system for every access.
+// Nonzero sends the caller to that routine.
+static uint32_t HleBlock(AotGuestState* st, IMemory& mem, uint64_t dst, uint64_t info, uint64_t src, uint64_t size) {
+    constexpr uint64_t kMaxBytes = 262144;  // bounds the time until the next cooperative poll
+    if (size == 0 || size > kMaxBytes || !mem.IsValidVirtualAddressRange(dst, size)) return 1;
+    alignas(64) uint8_t block[4096];
+    const bool copy = (info & Fault::kInfoCopy) != 0;
+    if (copy) {
+        // Part of the destination may be written already, which an overlap would read back
+        if (dst - src < size || src - dst < size || !mem.IsValidVirtualAddressRange(src, size)) return 1;
+    } else {
+        std::memset(block, static_cast<int>(src & 0xFF), sizeof(block));
+    }
+    for (uint64_t done = 0; done < size;) {
+        const uint64_t part = std::min<uint64_t>(size - done, sizeof(block));
+        if (copy && !mem.ReadBlock(src + done, block, part)) return 1;
+        if (!mem.WriteBlock(dst + done, block, part)) return 1;
+        done += part;
+    }
+    return 0;
+}
+
 uint32_t AotCompiler::MemFallback(AotGuestState* st, uint64_t vaddr, uint64_t info, uint64_t* buf) {
     if (!st || !buf) return 1;
     IMemory* mem = reinterpret_cast<IMemory*>(st->mem_ctx);
     if (!mem) return 1;
+    if ((info & (Fault::kInfoCopy | Fault::kInfoFill)) != 0) {
+        return HleBlock(st, *mem, vaddr, info, buf[0], buf[1]);
+    }
     const uint32_t bytes = static_cast<uint32_t>(info & 0xFFu);
     const bool is_write = (info & 0x100u) != 0;
     if ((info & 0x200u) != 0) {
-        // Exclusive store: buf[0] = new value, buf[1] = expected; buf[1] = 1 when stored
+        // Exclusive store: buf[0] = new value, buf[1] = expected; buf[1] = 1 when stored.
+        // 16 bytes: buf[2] and buf[3] are the high halves of the value and of the expected one.
         const uint64_t value = buf[0];
         const uint64_t expected = buf[1];
         bool stored = false;
@@ -594,6 +622,7 @@ uint32_t AotCompiler::MemFallback(AotGuestState* st, uint64_t vaddr, uint64_t in
             case 2: stored = mem->WriteExclusive16(vaddr, static_cast<uint16_t>(value), static_cast<uint16_t>(expected)); break;
             case 4: stored = mem->WriteExclusive32(vaddr, static_cast<uint32_t>(value), static_cast<uint32_t>(expected)); break;
             case 8: stored = mem->WriteExclusive64(vaddr, value, expected); break;
+            case 16: stored = mem->WriteExclusive128(vaddr, buf[2], value, buf[3], expected); break;
             default: break;
             }
         }
@@ -642,7 +671,11 @@ bool AotCompiler::InstallTrampoline(AotBackgroundTier& tier) {
     if (!Internal::EmitHostEntryTrampoline(code, tier.RunUntilExit(), tier.PinX8()) || code.empty()) {
         return false;
     }
-    return tier.InstallTrampoline(code.data(), code.size());
+    std::vector<uint8_t> access;
+    if (!Internal::EmitCheckedAccessThunk(access, &AotBackgroundTier::CheckedAccess)) {
+        return false;
+    }
+    return tier.InstallTrampoline(code.data(), code.size(), access);
 }
 
 uint64_t AotCompiler::Execute(AotBackgroundTier& tier, AotGuestState& st, uint8_t* membase, const uint8_t* host_entry,
@@ -651,6 +684,7 @@ uint64_t AotCompiler::Execute(AotBackgroundTier& tier, AotGuestState& st, uint8_
     st.fast_table = tier.FastTable();
     st.chain_left = max_chain ? max_chain : 1;
     st.mark_page = &AotCompiler::MarkWriteTrackPage;
+    st.checked_access = tier.CheckedAccessThunk();
     st.nan_fixup = &AotCompiler::NanFixup;
     if (!st.hle_math_table) st.hle_math_table = AotHleMathTable();
     if (!st.hle_lz4_decompress) st.hle_lz4_decompress = &AotHleLz4DecompressSafe;

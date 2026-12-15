@@ -142,17 +142,17 @@ struct Env final : Dynarmic::A64::UserCallbacks {
     bool MemoryWriteExclusive64(u64 a, u64 v, u64 e) override { return Exclusive(a, v, e); }
     void InterpreterFallback(u64 pc, size_t) override {
         error = "interpreter fallback at " + std::to_string(pc);
-        jit->HaltExecution();
+        jit->HaltExecution(CpuHaltReason::BreakLoop);
     }
     void CallSVC(u32) override {
         svc = true;
-        jit->HaltExecution();
+        jit->HaltExecution(CpuHaltReason::BreakLoop);
     }
     void ExceptionRaised(u64 pc, Dynarmic::A64::Exception e) override {
         char buf[96];
         std::snprintf(buf, sizeof(buf), "exception %d at %llx", static_cast<int>(e), static_cast<unsigned long long>(pc));
         error = buf;
-        jit->HaltExecution();
+        jit->HaltExecution(CpuHaltReason::BreakLoop);
     }
     void AddTicks(u64) override {}
     u64 GetTicksRemaining() override { return ~u64{0} >> 1; }

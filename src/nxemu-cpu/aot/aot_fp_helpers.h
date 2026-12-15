@@ -31,6 +31,8 @@ constexpr std::uint64_t kBitsMask = 0xFF;  // element bits (32 or 64), source bi
 constexpr int kOpShift = 8;                 // 4 bits, 0 = legacy NaN fixup
 constexpr std::uint64_t kVec = 1u << 16;    // legacy: buffer mode for the NaN fixup
 constexpr std::uint64_t kThree = 1u << 17;  // legacy: three operands
+constexpr std::uint64_t kHostResult = 1u << 12;  // kMulAdd, kMulSub: +48 holds the host result, right except
+                                                 // in NaN lanes and on the smallest normal (flush to zero)
 constexpr int kFbitsShift = 18;             // 7 bits
 constexpr int kRoundShift = 25;             // 3 bits, Dynarmic::FP::RoundingMode
 constexpr std::uint64_t kUnsigned = 1u << 28;
@@ -52,7 +54,15 @@ enum Op : std::uint64_t {
     kDoubleToSingle = 11,
     kMulAdd = 12,
     kMulSub = 13,
+    kIrOp = 14,  // any other IR operation, see RunIrOp
 };
+
+constexpr int kIrOpShift = 16;     // 10 bits, IR opcode
+constexpr int kIrTableShift = 26;  // 3 bits, registers of a table lookup
+
+// Runs an IR operation that has no inline code (aot_op_helpers.cpp). False if it is not known.
+bool RunIrOp(std::uint8_t* p, std::uint64_t info, std::uint32_t fpcr_val, std::uint32_t* fpsr_out);
+bool HasIrOp(std::uint32_t opcode);
 
 constexpr std::uint64_t Info(Op op, unsigned bits, bool scalar) {
     return (static_cast<std::uint64_t>(op) << kOpShift) | bits | (scalar ? kScalar : 0);
@@ -214,9 +224,25 @@ std::uint64_t Lane(std::uint64_t info, T a, T b, T c, std::uint32_t fpcr_val = 0
     return res;
 }
 
+template<typename T>
+std::uint64_t HostMulAddLane(std::uint64_t info, T a, T b, T c, T host, std::uint32_t fpcr_val, std::uint32_t* fpsr_out) {
+    const T mag = host & static_cast<T>(~Fmt<T>::sign);
+    const bool has_nan = IsNan(a) || IsNan(b) || IsNan(c);
+    if (mag != static_cast<T>(Fmt<T>::frac + 1) && !IsNan(host)) return host;
+    if (!has_nan || IsSNan(a) || IsSNan(b) || IsSNan(c)) {
+        return Lane<T>(info, a, b, c, fpcr_val, fpsr_out);  // sets the exception flags too
+    }
+    const T product = OpOf(info) == kMulSub ? static_cast<T>(b ^ Fmt<T>::sign) : b;
+    return ProcessNaNs<T>(a, product, c, true, (fpcr_val & 0x01000000u) != 0);
+}
+
 // Buffer mode: p holds op1, op2, op3 and the result (16 bytes each)
 inline void Run(std::uint8_t* p, std::uint64_t info, std::uint32_t fpcr_val = 0,
                 std::uint32_t* fpsr_out = nullptr) {
+    if (OpOf(info) == kIrOp) {
+        (void)RunIrOp(p, info, fpcr_val, fpsr_out);
+        return;
+    }
     const unsigned bits = static_cast<unsigned>(info & kBitsMask);
     if (OpOf(info) == kDoubleToSingle) {
         using namespace Dynarmic::FP;
@@ -242,13 +268,25 @@ inline void Run(std::uint8_t* p, std::uint64_t info, std::uint32_t fpcr_val = 0,
             std::memcpy(&a, p + 4 * i, 4);
             std::memcpy(&b, p + 16 + 4 * i, 4);
             std::memcpy(&c, p + 32 + 4 * i, 4);
-            r = Lane<std::uint32_t>(info, a, b, c, fpcr_val, fpsr_out);
+            if (info & kHostResult) {
+                std::uint32_t host;
+                std::memcpy(&host, p + 48 + 4 * i, 4);
+                r = HostMulAddLane<std::uint32_t>(info, a, b, c, host, fpcr_val, fpsr_out);
+            } else {
+                r = Lane<std::uint32_t>(info, a, b, c, fpcr_val, fpsr_out);
+            }
         } else {
             std::uint64_t a, b, c;
             std::memcpy(&a, p + 8 * i, 8);
             std::memcpy(&b, p + 16 + 8 * i, 8);
             std::memcpy(&c, p + 32 + 8 * i, 8);
-            r = Lane<std::uint64_t>(info, a, b, c, fpcr_val, fpsr_out);
+            if (info & kHostResult) {
+                std::uint64_t host;
+                std::memcpy(&host, p + 48 + 8 * i, 8);
+                r = HostMulAddLane<std::uint64_t>(info, a, b, c, host, fpcr_val, fpsr_out);
+            } else {
+                r = Lane<std::uint64_t>(info, a, b, c, fpcr_val, fpsr_out);
+            }
         }
         if (to_fixed && !(info & kDst64)) {
             r &= 0xFFFFFFFFull;

@@ -10,6 +10,7 @@ namespace C20 {
 struct CompiledCode {
     const u8* code = nullptr;  // host entry, in executable memory
     size_t size = 0;           // bytes of host code (with constant pools)
+    size_t entry_offset = 0;   // of `code` from the start of the host code
     double compile_ms = 0.0;   // backend time only (front end excluded)
     u32 trap_sites = 0;        // guest memory accesses: host offset -> fallback (fastmem fault table)
     u32 call_sites = 0;        // calls through RIP-relative slot table / lookup
@@ -63,6 +64,7 @@ struct OwnOptions {
     bool call_liveness = false;
     bool pin_x8 = false;
     bool local_branch = false;
+    bool checked_access = false;  // test for a held page before every access
     const char* name = "own";
 };
 

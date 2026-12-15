@@ -112,6 +112,9 @@ nxinterface IMemory
     virtual void UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch watch, int32_t delta) = 0;
     // Whether a CPU access to a read-cached region faults until the cache releases it.
     virtual bool ProtectsReadCachedRegions() = 0;
+    // One bit per guest page that a CPU read (or write) faults on while the GPU holds newer data for
+    // it. Null when no page was ever held. The map stays at its address for the life of the process.
+    virtual const uint64_t * GpuHeldPages(bool write, uint64_t & page_count) const = 0;
     // A CPU access to a pending query result must fault and wait until the result is written.
     virtual bool ProtectsQueryResults() = 0;
     virtual bool NceTrackReads(uint64_t vaddr) = 0;

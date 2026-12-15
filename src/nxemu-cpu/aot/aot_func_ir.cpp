@@ -255,18 +255,8 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
         } else {
             A64::Translate(*block, loc, get_code, options);
         }
-        // FPSR reads require cumulative floating-point exception state.
-        // Leave this whole basic block to Dynarmic, including instructions
-        // before MRS. Never re-enter the tier at an empty entry block.
-        if (precise_exits && pc != entry && sensitive &&
-            std::any_of(block->begin(), block->end(), [](const IR::Inst& inst) {
-                return inst.GetOpcode() == IR::Opcode::A64GetFPSR;
-            })) {
-            block = std::make_unique<IR::Block>(loc);
-            rec.kind = static_cast<u32>(BlockKind::Exit);
-            rec.end_pc = pc;
-            continue;
-        }
+        // MRS FPSR is compiled: it adds the sticky host flags like the exit does
+        (void)precise_exits;
         if (integer_regions && sensitive) {
             // Avoid translating the rest of the graph and emitting machine
             // code that an FPCR guard would immediately reject on this tier.

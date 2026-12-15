@@ -4,6 +4,7 @@
 #include "aot_runtime.h"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -226,14 +227,16 @@ LONG CALLBACK AotVectoredExceptionHandler(EXCEPTION_POINTERS* ep) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     uintptr_t code_base = 0;
+    uint64_t owner_pc = 0;
     Fault::Site site;
-    if (!tier->FindTrapSite(rip, code_base, site)) {
+    if (!tier->FindTrapSite(rip, code_base, site, &owner_pc)) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     // Redo the access through the memory system and step over it
     if (!Fault::Emulate(*ep->ContextRecord, site, code_base)) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
+    tier->NoteFault(rip, owner_pc, site);
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 #elif (defined(__linux__) || defined(__APPLE__)) && defined(__x86_64__)
@@ -255,8 +258,10 @@ void AotPosixSigAction(int sig, siginfo_t* info, void* raw_ctx) {
 #endif
             if (tier->ContainsCodeAddress(reinterpret_cast<const void*>(rip))) {
                 uintptr_t code_base = 0;
+                uint64_t owner_pc = 0;
                 Fault::Site site;
-                if (tier->FindTrapSite(rip, code_base, site) && Fault::EmulatePosix(*uc, site, code_base)) {
+                if (tier->FindTrapSite(rip, code_base, site, &owner_pc) && Fault::EmulatePosix(*uc, site, code_base)) {
+                    tier->NoteFault(rip, owner_pc, site);
                     return;
                 }
             }
@@ -527,6 +532,13 @@ bool AotBackgroundTier::BindResume(uint64_t guest_pc) {
     return true;
 }
 
+bool AotBackgroundTier::HasEntryOrResume(uint64_t guest_pc) {
+    if (m_dispatch.Lookup(guest_pc)) return true;
+    if (!(m_opts.cache_config.ir_options & IrOptResumeEntries)) return false;
+    std::lock_guard lock(m_placed_mutex);
+    return BindResume(guest_pc);
+}
+
 void AotBackgroundTier::DropResumes(const PlacedCode& owner) {
     for (const AotResumeSite& site : owner.entry->resume_sites) {
         const uint64_t pc = owner.module_base + site.guest_pc_offset;
@@ -681,6 +693,11 @@ size_t AotBackgroundTier::RegisterModule(uint64_t base_addr, uint64_t size, cons
 const uint8_t* AotBackgroundTier::LookupOrProfile(uint64_t guest_pc, bool from_compiled) {
     if (const uint8_t* ptr = m_dispatch.Lookup(guest_pc)) {
         return ptr;
+    }
+    // A prepared resume site (loop header, after a call) is bound at once: the core stopped
+    // there (preemption, chain budget) and would otherwise go on in Dynarmic.
+    if (!from_compiled && HasEntryOrResume(guest_pc)) {
+        return m_dispatch.Lookup(guest_pc);
     }
     const uint64_t generation = m_generation.load();
     if (std::optional<HotFunctionJob> job = m_profiler.RecordCall(guest_pc, from_compiled)) {
@@ -851,7 +868,7 @@ void AotBackgroundTier::ClearLocked() {
     m_profiler.ResetTracking();
 }
 
-bool AotBackgroundTier::InstallTrampoline(const uint8_t* code, size_t size) {
+bool AotBackgroundTier::InstallTrampoline(const uint8_t* code, size_t size, std::span<const uint8_t> checked_access) {
     // Never enter code that depends on a fault handler we failed to install.
     if (m_opts.cache_config.ir_options & IrOptFastmemTrap) {
 #if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
@@ -864,6 +881,10 @@ bool AotBackgroundTier::InstallTrampoline(const uint8_t* code, size_t size) {
     }
     const uint8_t* placed = m_arena.Place(code, size);
     if (!placed) return false;
+    if (!checked_access.empty()) {
+        m_checked_access = m_arena.Place(checked_access.data(), checked_access.size());
+        if (!m_checked_access) return false;
+    }
     m_trampoline = reinterpret_cast<HostTrampolineFn>(const_cast<uint8_t*>(placed));
     return true;
 }
@@ -880,7 +901,8 @@ uint64_t AotBackgroundTier::ExecuteRaw(void* guest_state, uint8_t* membase, cons
     return next_pc;
 }
 
-bool AotBackgroundTier::FindTrapSite(uintptr_t faulting_rip, uintptr_t& code_base, Fault::Site& site) const {
+bool AotBackgroundTier::FindTrapSite(uintptr_t faulting_rip, uintptr_t& code_base, Fault::Site& site,
+                                     uint64_t* owner_pc) const {
     const uintptr_t relative = faulting_rip - reinterpret_cast<uintptr_t>(m_arena.Base());
     if (!m_arena.Base() || relative >= m_arena.CapacityBytes()) return false;
     const PlacedCode* blob = m_trap_heads[relative / kTrapBucketBytes].load(std::memory_order_acquire);
@@ -895,8 +917,71 @@ bool AotBackgroundTier::FindTrapSite(uintptr_t faulting_rip, uintptr_t& code_bas
     const std::vector<AotTrapSite>::const_iterator ts = std::lower_bound(sites.begin(), sites.end(), offset,
                                      [](const AotTrapSite& t, uintptr_t off) { return t.host_offset < off; });
     if (ts == sites.end() || ts->host_offset != offset) return false;
-    site = {ts->host_offset, ts->resume_offset, ts->kind, ts->bytes, ts->va_reg, ts->data_reg, ts->disp, ts->imm};
+    site = {ts->host_offset, ts->resume_offset, ts->kind, ts->bytes, ts->va_reg, ts->data_reg, ts->disp, ts->imm,
+            ts->id};
+    if (owner_pc) *owner_pc = blob->target.pc;
     return true;
+}
+
+void AotBackgroundTier::NoteFault(uintptr_t rip, uint64_t owner_pc, const Fault::Site& site) {
+    if (!site.id || (site.id & Fault::kSiteChecked) || !m_checked_access) return;
+    const size_t start = static_cast<size_t>(uint64_t{rip} * 0x9E3779B97F4A7C15ull >> 52);
+    static_assert(kFaultCounts == size_t{1} << 12);
+    for (size_t probe = 0; probe < 8; ++probe) {
+        FaultCount& slot = m_fault_counts[(start + probe) & (kFaultCounts - 1)];
+        uintptr_t seen = slot.rip.load(std::memory_order_relaxed);
+        if (seen == 0 && slot.rip.compare_exchange_strong(seen, rip, std::memory_order_relaxed)) seen = rip;
+        if (seen != rip) continue;
+        // Ask again now and then: a patch can drop the request, or code can stay in the old copy
+        const uint32_t count = slot.count.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (count >= kFaultsBeforeCheck && std::has_single_bit(count)) RequestCheck(owner_pc, site.id);
+        return;
+    }
+}
+
+// Runs on the faulting guest thread. Compiled code holds no lock of this tier.
+void AotBackgroundTier::RequestCheck(uint64_t owner_pc, uint32_t id) {
+    std::optional<HotFunctionJob> job = m_profiler.ResolveAddress(owner_pc);
+    if (!job) return;
+    std::lock_guard lock(m_queue_mutex);
+    if (m_stop) return;
+    for (HotFunctionJob& queued : m_queue) {
+        if (queued.guest_pc == owner_pc && !queued.checked_sites.empty()) {
+            queued.checked_sites.push_back(id);
+            return;
+        }
+    }
+    if (m_queue.size() >= m_opts.max_pending_jobs) return;
+    job->checked_sites.push_back(id);
+    m_queue.push_back(std::move(*job));
+    m_queue_cv.notify_one();
+}
+
+// Adds the checks the published copy already has. False when it has them all, or was revoked.
+bool AotBackgroundTier::MergeChecks(HotFunctionJob& job) {
+    std::lock_guard lock(m_placed_mutex);
+    const std::unordered_map<uint64_t, const PlacedCode*>::iterator live = m_live.find(job.guest_pc);
+    if (live == m_live.end()) return false;
+    std::vector<uint32_t> present;
+    for (const AotTrapSite& site : live->second->entry->trap_sites) {
+        if (site.id & Fault::kSiteChecked) present.push_back(site.id & ~Fault::kSiteChecked);
+    }
+    const bool missing = std::any_of(job.checked_sites.begin(), job.checked_sites.end(), [&](uint32_t id) {
+        return std::find(present.begin(), present.end(), id) == present.end();
+    });
+    job.checked_sites.insert(job.checked_sites.end(), present.begin(), present.end());
+    std::sort(job.checked_sites.begin(), job.checked_sites.end());
+    job.checked_sites.erase(std::unique(job.checked_sites.begin(), job.checked_sites.end()), job.checked_sites.end());
+    return missing;
+}
+
+void AotBackgroundTier::CheckedAccess(Fault::PortableContext* ctx) noexcept {
+    uintptr_t code_base = 0;
+    Fault::Site site;
+    // Without a site the access runs as it is, and faults into the usual path
+    if (g_active_tier && g_active_tier->FindTrapSite(static_cast<uintptr_t>(ctx->Rip), code_base, site)) {
+        (void)Fault::Emulate(*ctx, site, code_base);
+    }
 }
 
 void AotBackgroundTier::WaitIdle() {
@@ -993,12 +1078,14 @@ void AotBackgroundTier::WorkerLoop() {
         if (m_opts.cache_config.ir_options & IrOptShareRegions) job.linked = &m_dispatch;
         entry.module_offset = job.module_offset;
         const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        const bool recheck = !job.checked_sites.empty();
+        const bool wanted = !recheck || MergeChecks(job);
         bool resumed = false;
-        if (m_opts.cache_config.ir_options & IrOptResumeEntries) {
+        if (!recheck && (m_opts.cache_config.ir_options & IrOptResumeEntries)) {
             std::lock_guard lock(m_placed_mutex);
             resumed = m_generation.load() == generation && BindResume(job.guest_pc);
         }
-        const bool ok = !resumed && m_compile_fn && m_compile_fn(job, entry) && !entry.code.empty();
+        const bool ok = wanted && !resumed && m_compile_fn && m_compile_fn(job, entry) && !entry.code.empty();
         m_compile_us.fetch_add(std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now() - start).count(), std::memory_order_relaxed);
         std::lock_guard publish(m_placed_mutex);
@@ -1009,7 +1096,19 @@ void AotBackgroundTier::WorkerLoop() {
             stale = !ok || m_changes[generation % m_changes.size()].Affects(job.guest_pc, job.module_base, entry);
         }
         std::shared_ptr<AotEntry> shared = ok && !stale ? std::make_shared<AotEntry>(std::move(entry)) : nullptr;
-        if (resumed) {
+        if (recheck) {
+            const std::unordered_map<uint64_t, const PlacedCode*>::iterator live = m_live.find(job.guest_pc);
+            // Keep the published copy if anything went wrong: it is correct, only slower
+            if (shared && live != m_live.end()) {
+                DropResumes(*live->second);
+                if (PublishEntry(job.guest_pc, job.module_base, shared)) {
+                    m_store.PutShared(job.module_key, std::move(shared));
+                    std::lock_guard dlock(m_dirty_mutex);
+                    m_dirty_modules[job.module_key] = true;
+                    m_checked_functions.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+        } else if (resumed) {
             // Already published under the placement lock. Any intervening
             // invalidation revoked it together with its owner.
         } else if (stale) {
@@ -1053,6 +1152,7 @@ BackgroundTierStats AotBackgroundTier::GetStats() const {
         m_compiled_fail.load(std::memory_order_relaxed),
         m_loaded_from_disk.load(std::memory_order_relaxed),
         m_compile_us.load(std::memory_order_relaxed),
+        m_checked_functions.load(std::memory_order_relaxed),
     };
 }
 

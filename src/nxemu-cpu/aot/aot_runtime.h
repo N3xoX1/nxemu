@@ -177,6 +177,7 @@ struct BackgroundTierStats {
     uint64_t compiled_fail = 0;
     uint64_t loaded_from_disk = 0;
     uint64_t compile_us = 0;
+    uint64_t checked_functions = 0;  // recompiled for accesses that kept faulting
 };
 
 // Orchestrates T7.1 disk cache + C2.1 hot-function profiler + C2.2 background workers
@@ -200,6 +201,10 @@ public:
         return target && target->guest_insts >= 128;
     }
 
+    // True when pc has native code. A prepared resume site at pc (loop header, after a call) is
+    // bound first, so another engine can stop there and hand the core back.
+    bool HasEntryOrResume(uint64_t guest_pc);
+
     // Lock-free lookup only (no profiling).
     const uint8_t* Lookup(uint64_t guest_pc) const noexcept { return m_dispatch.Lookup(guest_pc); }
 
@@ -218,14 +223,19 @@ public:
     void ClearAll();
 
     // Installs the host -> AOT execution trampoline into the executable arena.
-    bool InstallTrampoline(const uint8_t* code, size_t size);
+    bool InstallTrampoline(const uint8_t* code, size_t size, std::span<const uint8_t> checked_access = {});
+    const void* CheckedAccessThunk() const noexcept { return m_checked_access; }
     bool HasTrampoline() const noexcept { return m_trampoline != nullptr; }
 
     // Invokes a compiled AOT host entry via the installed trampoline. Returns next guest PC (or 0 on exit).
     uint64_t ExecuteRaw(void* guest_state, uint8_t* membase, const uint8_t* host_entry);
 
     // The OS fault handler only recovers accesses at an exact recorded instruction offset.
-    bool FindTrapSite(uintptr_t faulting_rip, uintptr_t& code_base, Fault::Site& site) const;
+    bool FindTrapSite(uintptr_t faulting_rip, uintptr_t& code_base, Fault::Site& site, uint64_t* owner_pc = nullptr) const;
+    // An access that faults on and on sits on pages the GPU keeps writing. Each fault costs an
+    // exception round trip, so its function is compiled again with a test before that access.
+    void NoteFault(uintptr_t rip, uint64_t owner_pc, const Fault::Site& site);
+    static void CheckedAccess(Fault::PortableContext* ctx) noexcept;
     bool ContainsCodeAddress(const void* p) const noexcept { return m_arena.Contains(p); }
 
     // Waits until all currently queued background jobs finish (useful for tests/shutdown).
@@ -261,6 +271,7 @@ private:
     AotDispatchTable m_dispatch;
     AotSlotTable m_slot_table;
     HostTrampolineFn m_trampoline = nullptr;
+    const void* m_checked_access = nullptr;
 
     struct PlacedCode {
         uint64_t module_base = 0;
@@ -303,6 +314,17 @@ private:
     static_assert(TrapHead::is_always_lock_free);
     std::unique_ptr<TrapHead[]> m_trap_heads;
     const PlacedCode* m_last_trapped = nullptr;
+
+    // Fault counts by host address, filled from the fault handler: fixed size, no lock
+    struct FaultCount {
+        std::atomic<uintptr_t> rip{0};
+        std::atomic<uint32_t> count{0};
+    };
+    static constexpr size_t kFaultCounts = 4096;
+    static constexpr uint32_t kFaultsBeforeCheck = 64;
+    std::unique_ptr<FaultCount[]> m_fault_counts = std::make_unique<FaultCount[]>(kFaultCounts);
+    void RequestCheck(uint64_t owner_pc, uint32_t id);
+    bool MergeChecks(HotFunctionJob& job);
     void* m_veh_handle = nullptr;
 #if (defined(__linux__) || defined(__APPLE__)) && defined(__x86_64__)
     bool m_posix_fault_installed = false;
@@ -329,6 +351,7 @@ private:
     std::atomic<uint64_t> m_compiled_fail{0};
     std::atomic<uint64_t> m_loaded_from_disk{0};
     std::atomic<uint64_t> m_compile_us{0};
+    std::atomic<uint64_t> m_checked_functions{0};
 };
 
 }  // namespace NxCpu::Aot

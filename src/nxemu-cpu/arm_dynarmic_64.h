@@ -64,6 +64,11 @@ private:
     ArmDynarmic64 & operator=(const ArmDynarmic64 &) = delete;
 
     std::shared_ptr<Dynarmic::A64::Jit> MakeJit(IKernelProcess & process);
+#if defined(_M_X64) || defined(__x86_64__)
+    // Internal halt bit: Dynarmic reached a stub block of a compiled AOT function
+    static constexpr CpuHaltReason kAotEntryHalt = static_cast<CpuHaltReason>(0x80000000u);
+    bool AotEligible(uint32_t fpcr) const;
+#endif
     void EnsureJitOwnsState();
 
     std::shared_ptr<Dynarmic::A64::Jit> m_jit{};
@@ -96,7 +101,8 @@ private:
     struct RunStats {
         // Indexed by AotExitReason, then by the PC where execution resumes.
         // 8 = initial dispatch miss, 9 = ineligible run.
-        std::array<std::unordered_map<uint64_t, ExitCost>, 10> exits;
+        // 10 = back to AOT from a Dynarmic stub block that had no entry after all.
+        std::array<std::unordered_map<uint64_t, ExitCost>, 11> exits;
         double last = 0, total = 0, aot = 0;
         uint64_t runs = 0, hits = 0, native_entries = 0;
         uint64_t budget_hits = 0, indirect_hits = 0, mismatch_hits = 0, return_hits = 0;

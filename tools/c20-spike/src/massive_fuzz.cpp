@@ -18,6 +18,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -72,6 +73,7 @@ struct ThreadFaultCtx {
     u64 fault_addr = 0;
     u64 fault_r14 = 0;
     u64 recoveries = 0;
+    u64 checked = 0;
     u32 active_fpcr = 0;
 };
 
@@ -99,7 +101,33 @@ bool InValidDataOrStack(u64 va, u64 bytes, bool has_hole) {
     return va >= kMStackBase && end <= kMStackBase + kMStackSize;
 }
 
+// The rest of a native memcpy / memset, as AotCompiler::MemFallback does it
+u32 MassiveHleBlock(u64 dst, u64 info, u64 src, u64 size) {
+    const bool copy = (info & NxCpu::Aot::Fault::kInfoCopy) != 0;
+    if (!InValidDataOrStack(dst, size, t_fctx.has_hole) ||
+        (copy && (dst - src < size || src - dst < size || !InValidDataOrStack(src, size, t_fctx.has_hole)))) {
+        return 1;
+    }
+    const auto open = [&](u64 va, bool rw) {
+        const u64 first = va & ~u64{0xFFF};
+        if (t_fctx.fault_pages) ProtectRange(t_fctx.membase + first, ((va + size + 0xFFF) & ~u64{0xFFF}) - first, rw);
+    };
+    open(dst, true);
+    if (copy) {
+        open(src, true);
+        std::memcpy(t_fctx.membase + dst, t_fctx.membase + src, size);
+        open(src, false);
+    } else {
+        std::memset(t_fctx.membase + dst, static_cast<int>(src & 0xFF), size);
+    }
+    open(dst, false);
+    return 0;
+}
+
 u32 MassiveMemFallback(GuestState*, u64 vaddr, u64 info, u64* buf) {
+    if ((info & (NxCpu::Aot::Fault::kInfoCopy | NxCpu::Aot::Fault::kInfoFill)) != 0) {
+        return t_fctx.membase ? MassiveHleBlock(vaddr, info, buf[0], buf[1]) : 1;
+    }
     const int bytes = static_cast<int>(info & 0xFF);
     if (bytes <= 0 || bytes > 16 || !t_fctx.membase) return 1;
     const bool is_write = (info & 0x100) != 0;
@@ -129,10 +157,14 @@ u32 MassiveMemFallback(GuestState*, u64 vaddr, u64 info, u64* buf) {
     if (t_fctx.fault_pages) mprotect(page, span, PROT_READ | PROT_WRITE);
 #endif
     if (is_excl) {
-        u64 cur = 0;
-        std::memcpy(&cur, host, bytes);
-        const bool stored = (cur == buf[1]);
-        if (stored) std::memcpy(host, &buf[0], bytes);
+        // 16 bytes: buf = value low, expected low, value high, expected high
+        u64 cur[2] = {};
+        std::memcpy(cur, host, bytes);
+        const bool stored = cur[0] == buf[1] && (bytes != 16 || cur[1] == buf[3]);
+        if (stored) {
+            const u64 value[2] = {buf[0], buf[2]};
+            std::memcpy(host, value, bytes);
+        }
         buf[1] = stored ? 1 : 0;
     } else if (is_write) {
         std::memcpy(host, buf, bytes);
@@ -189,6 +221,14 @@ u64 NXEMU_AOT_CALLBACK MassiveNanFixup(u64 a, u64 b, u64 c, u64 r, u64 info) {
         }
     }
     return 0;
+}
+
+void MassiveCheckedAccess(NxCpu::Aot::Fault::PortableContext* ctx) {
+    uintptr_t base = 0;
+    NxCpu::Aot::Fault::Site site;
+    if (FindFaultSite(static_cast<uintptr_t>(ctx->Rip), base, site) && NxCpu::Aot::Fault::Emulate(*ctx, site, base)) {
+        ++t_fctx.checked;
+    }
 }
 
 // ---- Global cross-platform fault handler + Xbyak trampoline (thread-safe, no longjmp!) ---------
@@ -558,7 +598,7 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
         if (!CanAccess(a, sizeof(T), false)) {
             if (allow_unmapped) return T{};
             error = "unmapped read";
-            jit->HaltExecution();
+            jit->HaltExecution(CpuHaltReason::BreakLoop);
             return T{};
         }
         T v{};
@@ -571,7 +611,7 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
         if (!CanAccess(a, sizeof(T), true)) {
             if (allow_unmapped) return;
             error = "unmapped write";
-            jit->HaltExecution();
+            jit->HaltExecution(CpuHaltReason::BreakLoop);
             return;
         }
         std::memcpy(mem->base + a, &v, sizeof(T));
@@ -581,7 +621,7 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
     std::optional<u32> MemoryReadCode(u64 a) override {
         if (!IsCodeRange(a, 4)) {
             error = "unmapped code";
-            jit->HaltExecution();
+            jit->HaltExecution(CpuHaltReason::BreakLoop);
             return std::nullopt;
         }
         u32 v = 0;
@@ -596,7 +636,7 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
         if (!CanAccess(a, 16, false)) {
             if (allow_unmapped) return {0, 0};
             error = "unmapped read128";
-            jit->HaltExecution();
+            jit->HaltExecution(CpuHaltReason::BreakLoop);
             return {0, 0};
         }
         u64 lo = 0, hi = 0;
@@ -612,7 +652,7 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
         if (!CanAccess(a, 16, true)) {
             if (allow_unmapped) return;
             error = "unmapped write128";
-            jit->HaltExecution();
+            jit->HaltExecution(CpuHaltReason::BreakLoop);
             return;
         }
         std::memcpy(mem->base + a, &v[0], 8);
@@ -625,7 +665,7 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
         if (!CanAccess(a, sizeof(T), true)) {
             if (allow_unmapped) return false;
             error = "unmapped excl";
-            jit->HaltExecution();
+            jit->HaltExecution(CpuHaltReason::BreakLoop);
             return false;
         }
         T cur{};
@@ -641,11 +681,11 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
     bool MemoryWriteExclusive64(u64 a, u64 v, u64 e) override { return WrExcl(a, v, e); }
     bool MemoryWriteExclusive128(u64, Dynarmic::A64::Vector, Dynarmic::A64::Vector) override {
         error = "excl128";
-        jit->HaltExecution();
+        jit->HaltExecution(CpuHaltReason::BreakLoop);
         return false;
     }
 
-    void InterpreterFallback(u64, size_t) override { error = "interpreter"; jit->HaltExecution(); }
+    void InterpreterFallback(u64, size_t) override { error = "interpreter"; jit->HaltExecution(CpuHaltReason::BreakLoop); }
     void CallSVC(u32 swi) override {
         if (swi == 0x10u) {
             jit->SetRegister(0, core_index);
@@ -656,17 +696,17 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
             return;
         }
         svc = true;
-        jit->HaltExecution();
+        jit->HaltExecution(CpuHaltReason::BreakLoop);
     }
     void ExceptionRaised(u64, Dynarmic::A64::Exception ex) override {
         error = "exception:" + std::to_string(static_cast<int>(ex));
-        jit->HaltExecution();
+        jit->HaltExecution(CpuHaltReason::BreakLoop);
     }
     void AddTicks(u64 t) override {
         if (t >= ticks_left) {
             ticks_left = 0;
             error = "step limit";
-            jit->HaltExecution();
+            jit->HaltExecution(CpuHaltReason::BreakLoop);
         } else {
             ticks_left -= t;
         }
@@ -732,6 +772,7 @@ struct WorkerStats {
     std::atomic<u64> executions{0};
     std::atomic<u64> failures{0};
     std::atomic<u64> recoveries{0};
+    std::atomic<u64> checked{0};
     std::atomic<u64> hle_verified{0};
     std::mutex mu;
     std::map<std::string, u64> mode_execs;
@@ -1634,6 +1675,13 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
 
         CodeArena arena;
         std::unique_ptr<Backend> be = MakeOwnBackend(arena, cfg.backend_opts);
+        std::vector<u8> thunk;
+        if (!NxCpu::Aot::Internal::EmitCheckedAccessThunk(thunk, &MassiveCheckedAccess)) {
+            std::fprintf(stderr, "worker %d: no checked access thunk\n", tid);
+            return;
+        }
+        const u8* const checked_access = arena.Place(thunk.data(), thunk.size());
+        std::vector<u64> held_pages(kPages / 64), held_writes(kPages / 64);
         const size_t arena_mark = arena.Mark();
         const CodeReader read = [&](u64 pc) -> std::optional<u32> { return mem.Read32(pc); };
 
@@ -1693,6 +1741,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
         u64 local_progs = 0;
         u64 local_comp = 0;
         u64 local_recs = 0;
+        u64 local_checked = 0;
 
         while (!stop_flag.load(std::memory_order_relaxed)) {
             if (cfg.seconds > 0.0) {
@@ -1756,7 +1805,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                     if (e == spec.entry_pc || e == kMDriver) { comp_err = "front:" + fn.error; break; }
                     continue;
                 }
-                if (spec.is_real && e != kMDriver && fn.guest_insts > 400) {
+                if (spec.is_real && e != kMDriver && fn.guest_insts > 2000) {
                     comp_err = "real_too_large";
                     break;
                 }
@@ -1777,9 +1826,19 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
             const u64 missing_fn = be->MissingStub() ? reinterpret_cast<u64>(be->MissingStub()) : 0ull;
             rt.slots.assign(slots.pcs.size(), missing_fn);
             bool saw_hle = false;
+            CompiledCode entry_code;
             for (const FunctionIR& fn : fns) {
                 CompiledCode cc;
                 if (std::string e = be->Compile(fn, cc); !e.empty()) {
+                    // Valid reasons to leave a function out: an opcode without a lowering, and the 3 and 4 register
+                    // table lookups that fpedge packs next to each other
+                    if (!e.starts_with("unsupported opcode") && !(spec.is_fpedge && e == "out of registers")) {
+                        std::lock_guard lk(stats.mu);
+                        stats.failures.fetch_add(1, std::memory_order_relaxed);
+                        std::printf("FAIL [%s] iter=%llu pc=%llx: %s\n", spec.mode.c_str(),
+                                    static_cast<unsigned long long>(iter), static_cast<unsigned long long>(fn.entry), e.c_str());
+                        SaveRepro(cfg.out_repro, spec, cfg.seed, iter, -1, GuestState{}, e);
+                    }
                     if (!spec.is_real || fn.entry == spec.entry_pc || fn.entry == kMDriver) {
                         comp_err = "be:" + e;
                         break;
@@ -1788,6 +1847,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 }
                 if (fn.entry == spec.entry_pc && cc.hle_memcpy) saw_hle = true;
                 rt.Register(fn.entry, cc.code);
+                if (fn.entry == spec.entry_pc) entry_code = cc;
             }
             if (!comp_err.empty()) {
                 local_skips[spec.mode + ":" + comp_err]++;
@@ -1887,6 +1947,17 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 clear_wt_windows();
                 GuestState st = init;
                 st.fast_table = rt.dispatch.FastTable();
+                st.checked_access = checked_access;
+                st.held_page_bits = held_pages.data();
+                st.held_write_bits = held_writes.data();
+                st.held_page_count = kPages;
+                if (cfg.backend_opts.checked_access) {
+                    // All, none or a random part of the pages: the map is only a hint
+                    for (const u64 first : {kMDataBase >> 12, kMStackBase >> 12}) {
+                        held_pages[first / 64] = si % 3 == 0 ? ~u64{0} : si % 3 == 1 ? rng() : u64{0};
+                        held_writes[first / 64] = held_pages[first / 64] | (si % 3 == 2 ? rng() : u64{0});
+                    }
+                }
 
                 t_fctx.active_fpcr = init.fpcr;
                 t_fctx.has_hole = spec.has_hole;
@@ -1905,6 +1976,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 const bool ran_ok = global_handler.RunProtected(rt.entries.at(kMDriver), &st, mem.base);
                 _mm_setcsr(prev_mxcsr);
                 local_recs += (t_fctx.recoveries - rec_before);
+                local_checked += std::exchange(t_fctx.checked, 0);
 
                 if (cfg.fault_pages) {
                     ProtectRange(mem.base + kMDataBase, kMDataSize, true);
@@ -2026,6 +2098,10 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                                     init.fpcr, static_cast<unsigned long long>(spec.entry_pc), diff.c_str());
                         std::fflush(stdout);
                         SaveRepro(cfg.out_repro, spec, cfg.seed, iter, si, init, diff);
+                        if (!cfg.out_repro.empty()) {  // the host code of the entry function, for a disassembler
+                            std::ofstream host(cfg.out_repro + "/host_i" + std::to_string(iter) + ".bin", std::ios::binary);
+                            host.write(reinterpret_cast<const char*>(entry_code.code - entry_code.entry_offset), static_cast<std::streamsize>(entry_code.size));
+                        }
                     }
                     break;  // move on to next program after first failing state
                 }
@@ -2035,6 +2111,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
         stats.compiled.fetch_add(local_comp, std::memory_order_relaxed);
         stats.executions.fetch_add(local_execs, std::memory_order_relaxed);
         stats.recoveries.fetch_add(local_recs, std::memory_order_relaxed);
+        stats.checked.fetch_add(local_checked, std::memory_order_relaxed);
         {
             std::lock_guard lk(stats.mu);
             for (const auto& [m, c] : local_mode_execs) stats.mode_execs[m] += c;
@@ -2058,10 +2135,10 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
     const u64 hles  = stats.hle_verified.load();
 
     std::printf("\n=== MASSIVE FUZZ SUMMARY (%.2fs) ===\n", elapsed);
-    std::printf("  programs=%llu compiled=%llu executions=%llu (%.0f exec/s) failures=%llu fault_recoveries=%llu hle_fast=%llu\n",
+    std::printf("  programs=%llu compiled=%llu executions=%llu (%.0f exec/s) failures=%llu fault_recoveries=%llu checked_accesses=%llu hle_fast=%llu\n",
                 static_cast<unsigned long long>(progs), static_cast<unsigned long long>(comp),
                 static_cast<unsigned long long>(execs), elapsed > 0 ? execs / elapsed : 0.0,
-                static_cast<unsigned long long>(fails), static_cast<unsigned long long>(recs),
+                static_cast<unsigned long long>(fails), static_cast<unsigned long long>(recs), static_cast<unsigned long long>(stats.checked.load()),
                 static_cast<unsigned long long>(hles));
     for (const auto& [m, c] : stats.mode_execs) {
         std::printf("  mode %-12s %llu verified executions\n", m.c_str(), static_cast<unsigned long long>(c));

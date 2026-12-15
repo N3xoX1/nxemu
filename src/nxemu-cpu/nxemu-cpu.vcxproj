@@ -399,6 +399,7 @@
     <ClCompile Include="aot\aot_x64_pins.cpp" />
     <ClCompile Include="aot\aot_x64_prepare.cpp" />
     <ClCompile Include="aot\aot_x64_lower.cpp" />
+    <ClCompile Include="aot\aot_op_helpers.cpp" />
     <ClCompile Include="aot\aot_x64_backend.cpp" />
   </ItemGroup>
   <ItemGroup>

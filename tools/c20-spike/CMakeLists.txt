@@ -22,6 +22,7 @@ endif()
 
 add_library(c20-dynarmic STATIC ${DYN_SRCS} ${C20_EXTERNAL}/mcl/src/assert.cpp ${C20_EXTERNAL}/fmt/src/format.cc)
 target_include_directories(c20-dynarmic PUBLIC
+    ${REPO_ROOT}/src
     ${REPO_ROOT}/src/nxemu-cpu
     ${C20_EXTERNAL}/boost
     ${C20_EXTERNAL}/mcl/include
@@ -53,6 +54,7 @@ add_library(c20-aot STATIC
     ${AOT_DIR}/aot_x64_pins.cpp
     ${AOT_DIR}/aot_x64_prepare.cpp
     ${AOT_DIR}/aot_x64_lower.cpp
+    ${AOT_DIR}/aot_op_helpers.cpp
     ${AOT_DIR}/aot_x64_backend.cpp)
 target_include_directories(c20-aot PUBLIC ${REPO_ROOT}/src)
 target_compile_definitions(c20-aot PRIVATE NXEMU_AOT_HAS_ZSTD=1 NXEMU_AOT_CHECK_INVARIANTS=1)
@@ -76,8 +78,7 @@ endif()
 include(CTest)
 if (BUILD_TESTING)
     foreach(test IN ITEMS aot_cache_test aot_runtime_test aot_e2e_test)
-        add_executable(${test} ${AOT_DIR}/${test}.cpp)
-        target_compile_definitions(${test} PRIVATE C20_STANDALONE=1)
+        add_executable(${test} ${AOT_DIR}/${test}.cpp src/stubs.cpp)
         target_link_libraries(${test} PRIVATE c20-aot)
         target_compile_options(${test} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
         add_test(NAME ${test} COMMAND ${test})

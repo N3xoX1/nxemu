@@ -53,7 +53,9 @@ public:
         const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
         NxCpu::Aot::Internal::CompiledBlob blob;
         const bool host_entry = (fn.entry == 0x7F000000);
-        const std::string err = NxCpu::Aot::Internal::CompileFunctionX64(fn, ToCompilerOptions(opts), blob, host_entry);
+        const NxCpu::Aot::Internal::AccessChecks checks{0, {}, true};
+        const std::string err = NxCpu::Aot::Internal::CompileFunctionX64(fn, ToCompilerOptions(opts), blob, host_entry, {},
+                                                                         opts.checked_access ? &checks : nullptr);
         out.compile_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         if (!err.empty()) {
             return err;
@@ -87,6 +89,7 @@ public:
             g_fault_sites[reinterpret_cast<uintptr_t>(p) + site.host_offset] = {reinterpret_cast<uintptr_t>(p), site};
         }
         out.code = p + blob.entry_offset;
+        out.entry_offset = blob.entry_offset;
         out.size = blob.code.size();
         out.trap_sites = blob.trap_sites;
         out.call_sites = blob.call_sites;

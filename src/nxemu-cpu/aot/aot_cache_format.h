@@ -153,10 +153,12 @@ struct AotTrapSite {
     uint8_t data_reg = 0;        // host GPR or XMM
     int32_t disp = 0;
     uint32_t imm = 0;
+    uint32_t id = 0;             // Fault::SiteId, Fault::kSiteChecked
 
     bool operator==(const AotTrapSite& o) const {
         return host_offset == o.host_offset && resume_offset == o.resume_offset && kind == o.kind &&
-               bytes == o.bytes && va_reg == o.va_reg && data_reg == o.data_reg && disp == o.disp && imm == o.imm;
+               bytes == o.bytes && va_reg == o.va_reg && data_reg == o.data_reg && disp == o.disp && imm == o.imm &&
+               id == o.id;
     }
 };
 

@@ -362,10 +362,14 @@ u32 SpikeMemFallback(GuestState*, u64 vaddr, u64 info, u64* buf) {
     VirtualProtect(page, span, PAGE_READWRITE, &old);
 #endif
     if ((info & 0x200) != 0) {
-        u64 cur = 0;
-        std::memcpy(&cur, host, bytes);
-        const bool stored = cur == buf[1];
-        if (stored) std::memcpy(host, &buf[0], bytes);
+        // 16 bytes: buf = value low, expected low, value high, expected high
+        u64 cur[2] = {};
+        std::memcpy(cur, host, bytes);
+        const bool stored = cur[0] == buf[1] && (bytes != 16 || cur[1] == buf[3]);
+        if (stored) {
+            const u64 value[2] = {buf[0], buf[2]};
+            std::memcpy(host, value, bytes);
+        }
         buf[1] = stored ? 1 : 0;
     } else if ((info & 0x100) != 0) {
         std::memcpy(host, buf, bytes);
@@ -829,7 +833,7 @@ struct FuzzEnv final : Dynarmic::A64::UserCallbacks {
         if (error.empty()) {
             error = why;
         }
-        jit->HaltExecution();
+        jit->HaltExecution(CpuHaltReason::BreakLoop);
     }
     template<typename T>
     T Load(u64 a) {
@@ -904,7 +908,7 @@ struct FuzzEnv final : Dynarmic::A64::UserCallbacks {
     void InterpreterFallback(u64, size_t) override { Bad("interpreter fallback"); }
     void CallSVC(u32) override {
         svc = true;
-        jit->HaltExecution();
+        jit->HaltExecution(CpuHaltReason::BreakLoop);
     }
     void ExceptionRaised(u64, Dynarmic::A64::Exception) override { Bad("exception"); }
     void AddTicks(u64) override {}
@@ -1796,6 +1800,8 @@ int main(int argc, char** argv) {
             massive_cfg.states_per_prog = std::atoi(argv[++i]);
         } else if (a == "--fault-pages") {
             massive_cfg.fault_pages = true;
+        } else if (a == "--checked-access") {
+            massive_cfg.backend_opts.checked_access = true;
         } else if (a == "--test-unmapped") {
             massive_cfg.test_unmapped_writes = true;
         } else if (a == "--out-repro" && i + 1 < argc) {
@@ -2011,9 +2017,18 @@ int main(int argc, char** argv) {
 
         std::vector<u32> hot_pool;
         std::vector<u64> real_pcs;
+        // Dynarmic runs its C++ block lookup under the guest MXCSR, so MRS FPSR may see a host
+        // inexact flag the guest never raised. The tier reads the exact value: skip those functions.
+        const auto reads_fpsr = [&](u64 pc, u64 end) {
+            for (; pc < end; pc += 4) {
+                if ((mem.Read32(pc) & 0xFFFFFFE0u) == 0xD53B4420u) return true;
+            }
+            return false;
+        };
         if (std::FILE* hf = std::fopen((dump + "/hot.txt").c_str(), "r")) {
             unsigned long long e, cnt;
             while (std::fscanf(hf, "%llx %llu", &e, &cnt) == 2) {
+                if (reads_fpsr(e, std::min<u64>(table.End(e), e + 0x40000))) continue;
                 real_pcs.push_back(e);
                 for (u64 pc = e; pc < table.End(e) && pc < e + 0x40000; pc += 4) {
                     hot_pool.push_back(mem.Read32(pc));
@@ -2021,9 +2036,11 @@ int main(int argc, char** argv) {
             }
             std::fclose(hf);
         }
+        // C20_REAL_HOT_ONLY: fuzz only the functions of hot.txt (a targeted list)
         for (const auto& [fn_pc, fn_end] : table.ranges) {
+            if (std::getenv("C20_REAL_HOT_ONLY")) break;
             const u64 sz = fn_end > fn_pc ? (fn_end - fn_pc) : 0;
-            if (sz >= 8 && sz <= 1600) real_pcs.push_back(fn_pc);
+            if (sz >= 8 && sz <= 1600 && !reads_fpsr(fn_pc, fn_end)) real_pcs.push_back(fn_pc);
         }
         return RunMassiveFuzz(massive_cfg, mem, real_pcs, hot_pool);
     }

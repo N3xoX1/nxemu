@@ -1707,7 +1707,7 @@ bool OwnCompiler::LowerInst(u32 g) {
                     }
                     c.L(back);
                     FpCold(cold, back, {a.getIdx(), b.getIdx(), cc.getIdx()}, d.getIdx(), wide ? 2 : 1,
-                           FpHelper::Info(is_sub_fma ? FpHelper::kMulSub : FpHelper::kMulAdd, wide ? 64 : 32, true));
+                           FpHelper::Info(is_sub_fma ? FpHelper::kMulSub : FpHelper::kMulAdd, wide ? 64 : 32, true) | FpHelper::kHostResult);
                 } else {
                     NanFixScalar(g, d, wide, 2, false);
                 }
@@ -1889,7 +1889,34 @@ bool OwnCompiler::LowerInst(u32 g) {
         static const u8 mode[4] = {0, 2, 1, 3};  // nearest, +inf, -inf, towards zero
         const Xmm x = ArgXmm(i, 0);
         const Xmm d = DefXmm(g);
-        if (rounding >= 4) {
+        if (rounding == static_cast<u32>(Dynarmic::FP::RoundingMode::ToNearest_TieAwayFromZero)) {
+            // trunc(x + copysign(h, x)) with h the largest value below 0.5: 0.5 itself would round the
+            // value just under a half up
+            const Xmm sign = ScratchXmm();
+            const Reg64 half = ScratchGpr();
+            if (wide) {
+                c.mov(half, 0x3FDFFFFFFFFFFFFFull);
+                c.vmovq(d, half);
+                if (vec) c.vpunpcklqdq(d, d, d);
+                c.vpcmpeqd(sign, sign, sign);
+                c.vpsllq(sign, sign, 63);
+            } else {
+                c.mov(half.cvt32(), 0x3EFFFFFFu);
+                c.vmovd(d, half.cvt32());
+                if (vec) c.vpshufd(d, d, 0);
+                c.vpcmpeqd(sign, sign, sign);
+                c.vpslld(sign, sign, 31);
+            }
+            c.vandps(sign, sign, x);
+            c.vorps(d, d, sign);
+            if (vec) {
+                wide ? c.vaddpd(d, d, x) : c.vaddps(d, d, x);
+                wide ? c.vroundpd(d, d, 3) : c.vroundps(d, d, 3);
+            } else {
+                wide ? c.vaddsd(d, d, x) : c.vaddss(d, d, x);
+                wide ? c.vroundsd(d, d, d, 3) : c.vroundss(d, d, d, 3);
+            }
+        } else if (rounding >= 4) {
             Label cold, back;
             c.jmp(cold, CodeGenerator::T_NEAR);
             c.L(back);
@@ -2753,7 +2780,6 @@ bool OwnCompiler::LowerInst(u32 g) {
         const Xmm d = DefXmm(g);
         const Xmm bias = ScratchXmm();
         const Xmm idx = ScratchXmm();
-        const Xmm part = ScratchXmm();
         const Reg32 t = ScratchGpr().cvt32();
         auto splat = [&](Xmm x, int v) {
             c.mov(t, v);
@@ -2771,8 +2797,14 @@ bool OwnCompiler::LowerInst(u32 g) {
                 c.vpsubb(idx, indices, idx);
             }
             c.vpaddusb(idx, n ? idx : indices, bias);
-            c.vpshufb(n ? part : d, source, idx);
-            if (n) c.vpor(d, d, part);
+            c.vpshufb(n ? idx : d, source, idx);
+            if (n) c.vpor(d, d, idx);
+            // A four register table must not hold every source at once: the next load may spill it
+            const int si = source.getIdx();
+            if (si != indices.getIdx() && si != d.getIdx()) {
+                if (xmm_owner[si] == kScratchOwner) xmm_owner[si] = kFree;
+                locked_xmm &= ~(1u << si);
+            }
         }
         if (!n) return Fail("empty vector table");
         if (i.args[0].kind != 1 || !IsZeroVec(Ref(i, 0))) {
@@ -3271,15 +3303,145 @@ bool OwnCompiler::LowerInst(u32 g) {
                 c.jnz(cold, CodeGenerator::T_NEAR);
                 c.L(back);
                 FpCold(cold, back, {a.getIdx(), b.getIdx(), cc.getIdx()}, d.getIdx(), 0,
-                       FpHelper::Info(FpHelper::kMulAdd, wide ? 64 : 32, false));
+                       FpHelper::Info(FpHelper::kMulAdd, wide ? 64 : 32, false) | FpHelper::kHostResult);
             } else {
                 NanFixVectorRegs(d, wide, {a.getIdx(), b.getIdx()});
             }
         }
         break;
     }
-    default:
-        return Fail(std::string("unsupported opcode ") + std::to_string(o));
+    case Op::A64GetFPSR: {
+        // Same as the flush at exit: sticky MXCSR flags IE -> IOC, ZE/OE/UE/PE -> DZC/OFC/UFC/IXC
+        const Reg64 d = DefGpr(g);
+        const Reg64 t = ScratchGpr();
+        c.vstmxcsr(dword[r15 + offsetof(AotGuestState, pad_tail)]);
+        c.mov(d.cvt32(), dword[r15 + offsetof(AotGuestState, pad_tail)]);
+        c.mov(t.cvt32(), d.cvt32());
+        c.and_(d.cvt32(), 0x01u);
+        c.and_(t.cvt32(), 0x3Cu);
+        c.shr(t.cvt32(), 1);
+        c.or_(d.cvt32(), t.cvt32());
+        c.or_(d.cvt32(), dword[r15 + offsetof(AotGuestState, fpsr)]);
+        break;
+    }
+    case Op::A64SetFPSR: {
+        const Reg64 v = ArgGpr(i, 0);
+        c.mov(dword[r15 + offsetof(AotGuestState, fpsr)], v.cvt32());
+        // The sticky host flags belong to the old value
+        c.vstmxcsr(dword[r15 + offsetof(AotGuestState, pad_tail)]);
+        c.and_(dword[r15 + offsetof(AotGuestState, pad_tail)], ~0x3Fu);
+        c.vldmxcsr(dword[r15 + offsetof(AotGuestState, pad_tail)]);
+        break;
+    }
+    case Op::A64SetFPCR: {
+        // MSR FPCR ends the block with a return to the dispatcher, which picks the code for the
+        // new value; nothing after it runs with the old one.
+        const Reg64 v = ArgGpr(i, 0);
+        c.mov(dword[r15 + offsetof(AotGuestState, fpcr)], v.cvt32());
+        break;
+    }
+    case Op::A64InstructionCacheOperationRaised: {
+        // The host runs it when the block returns to the dispatcher, right after
+        if (IsImm(i, 1)) {
+            const Reg64 t = ScratchGpr();
+            c.mov(t, Imm(i, 1));
+            c.mov(qword[r15 + offsetof(AotGuestState, cache_op_value)], t);
+        } else {
+            c.mov(qword[r15 + offsetof(AotGuestState, cache_op_value)], ArgGpr(i, 1));
+        }
+        c.mov(dword[r15 + offsetof(AotGuestState, cache_op)], static_cast<u32>(Imm(i, 0) + 1));
+        break;
+    }
+    case Op::A64GetCNTFRQ: {
+        const Reg64 d = DefGpr(g);
+        c.mov(d.cvt32(), 19200000u);  // Hardware::CNTFREQ, as configured for Dynarmic
+        break;
+    }
+    case Op::A64GetDCZID: {
+        const Reg64 d = DefGpr(g);
+        c.mov(d.cvt32(), 4u);  // dczid_el0 of the translation config: 64-byte DC ZVA
+        break;
+    }
+    case Op::Pack2x64To1x128: {
+        const Reg64 lo = ArgGpr(i, 0);
+        const Reg64 hi = ArgGpr(i, 1);
+        const Xmm d = DefXmm(g);
+        c.vmovq(d, lo);
+        c.vpinsrq(d, d, hi, 1);
+        break;
+    }
+    case Op::A64ExclusiveReadMemory128: {
+        const Reg64 va = ArgGpr(i, 1);
+        locked_gpr |= 1u << va.getIdx();
+        const Xmm d = DefXmm(g);
+        const u32 trap_off = static_cast<u32>(c.getSize());
+        c.vmovups(d, Mem(va, 128, 0));
+        EmitFastmemLoadFallback(trap_off, va, 0, 16, true, d.getIdx());
+        const Reg64 t = ScratchGpr();
+        c.mov(qword[r15 + kStExclAddr], va);
+        c.vmovq(t, d);
+        c.mov(qword[r15 + kStExclValue], t);
+        c.vpextrq(t, d, 1);
+        c.mov(qword[r15 + offsetof(AotGuestState, excl_value_hi)], t);
+        c.mov(dword[r15 + kStExclSize], 16u);
+        break;
+    }
+    default: {
+        // Rare operations run in C++ through a cold call; a function never leaves the tier for one
+        if (!FpHelper::HasIrOp(o)) {
+            return Fail(std::string("unsupported opcode ") + std::to_string(o));
+        }
+        std::vector<IrArg> args;
+        u64 info = (static_cast<u64>(FpHelper::kIrOp) << FpHelper::kOpShift) |
+                   (static_cast<u64>(o) << FpHelper::kIrOpShift);
+        const auto value_arg = [&](const InstRec& in, int a, int off, bool force_xmm) {
+            if (in.args[a].kind != 1) {
+                args.push_back({IrArg::kImm, -1, in.args[a].imm, off});
+            } else if (I(Ref(in, a)).type & kU128) {
+                args.push_back({IrArg::kXmm128, ArgXmm(in, a).getIdx(), 0, off});
+            } else if (force_xmm || xmm_class[Ref(in, a) - base]) {
+                args.push_back({IrArg::kXmm64, ArgXmm(in, a).getIdx(), 0, off});
+            } else {
+                args.push_back({IrArg::kGpr, ArgGpr(in, a).getIdx(), 0, off});
+            }
+        };
+        if (o == O(Op::A64ExclusiveWriteMemory128)) {
+            value_arg(i, 1, 0, false);
+            value_arg(i, 2, 16, false);
+        } else if (o == O(Op::VectorTableLookup64)) {
+            // defaults and indices share operand 0, the table registers fill the next 32 bytes
+            const InstRec& table = I(Ref(i, 1));
+            int n = 0;
+            for (; n < 4 && table.args[n].kind; ++n) value_arg(table, n, 16 + 8 * n, true);
+            value_arg(i, 0, 0, true);
+            value_arg(i, 2, 8, true);
+            info |= static_cast<u64>(n) << FpHelper::kIrTableShift;
+        } else {
+            for (int a = 0; a < i.nargs && a < 3; ++a) value_arg(i, a, 16 * a, false);
+        }
+        int res_kind = -1;
+        int ridx = -1;
+        if (I(g).type & kU128) {
+            res_kind = 0;
+            ridx = DefXmm(g).getIdx();
+        } else if (xmm_class[Pos(g)]) {
+            res_kind = 2;
+            ridx = DefXmm(g).getIdx();
+        } else {
+            res_kind = 3;
+            ridx = DefGpr(g).getIdx();
+        }
+        Label cold, back;
+        c.jmp(cold, CodeGenerator::T_NEAR);
+        c.L(back);
+        IrCold(cold, back, std::move(args), ridx, res_kind, info);
+        if (o == O(Op::VectorTableLookup64)) {
+            for (const auto& a : I(Ref(i, 1)).args) {
+                if (a.kind == 1 && last[a.ref - base] == Pos(g) && L(a.ref).defined) FreeValue(a.ref);
+            }
+        }
+        break;
+    }
     }
 
     // values that die here

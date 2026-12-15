@@ -90,6 +90,9 @@ constexpr int kStX = 0, kStSP = 248, kStPC = 256, kStNZCV = 264, kStExit = 268,
               kStFastSvc = offsetof(AotGuestState, fast_svc), kStCoreIndex = offsetof(AotGuestState, core_index),
               kStExclSize = offsetof(AotGuestState, excl_size), kStWtPages = offsetof(AotGuestState, wt_pages),
               kStCrc32Table = offsetof(AotGuestState, crc32_ieee_table),
+              kStHeldBits = offsetof(AotGuestState, held_page_bits), kStHeldCount = offsetof(AotGuestState, held_page_count),
+              kStHeldWriteBits = offsetof(AotGuestState, held_write_bits),
+              kStCheckedAccess = offsetof(AotGuestState, checked_access), kStCheckSave = offsetof(AotGuestState, check_save),
               kStHleMath = offsetof(AotGuestState, hle_math_table),
               kStHleLz4 = offsetof(AotGuestState, hle_lz4_decompress);
 
@@ -248,9 +251,11 @@ public:
 class OwnCompiler {
 public:
     OwnCompiler(const FunctionIR& f, u8* buf, size_t size, AotCompilerOptions o = {}, bool host_entry_ = false,
-                const CodeBlockReader* read_ro_ = nullptr)
-        : fn(f), c(buf, size), opts(o), host_entry(host_entry_), buf_ptr(buf), read_ro(read_ro_) {}
+                const CodeBlockReader* read_ro_ = nullptr, const AccessChecks* checks_ = nullptr)
+        : fn(f), c(buf, size), opts(o), host_entry(host_entry_), buf_ptr(buf), read_ro(read_ro_), checks(checks_) {}
 
+    void SpareScratch() { spare_scratch = true; }
+    static constexpr const char* kOutOfRegisters = "out of registers";
     std::string Run(size_t& entry_offset, size_t& code_size, u32& traps, u32& calls);
     size_t fast_entry_offset = 0;
     HleKind hle_kind = HleKind::None;
@@ -262,9 +267,13 @@ private:
     const FunctionIR& fn;
     Emitter c;
     AotCompilerOptions opts;
+    bool spare_scratch = false;  // pin no host register an instruction could need as scratch
     bool host_entry;  // called from C++ (the test driver at 0x7f000000)
     u8* buf_ptr;
     const CodeBlockReader* read_ro = nullptr;
+    const AccessChecks* checks = nullptr;
+    u32 access_id = 0;      // Fault::SiteId of the op being lowered, with kSiteChecked
+    bool access_write = false;
     std::string error;
 
     // function wide
@@ -355,6 +364,8 @@ private:
     bool use_self_entry = false;
     int max_slots = 0;
     u32 trap_sites = 0;
+    u32 checked_off = 0;    // last access behind a check
+    u64 cur_block_pc = 0;
     u32 call_sites = 0;
     std::vector<RelocRec> slot_relocs;
     std::vector<NxCpu::Aot::Fault::Site> trap_records;
@@ -632,7 +643,7 @@ private:
                 page_base_reg = -1;
                 return r;
             }
-            Fail("out of registers");
+            Fail(kOutOfRegisters);
             return xmm ? 0 : 0;
         }
         const u32 v = static_cast<u32>(xmm ? xmm_owner[best] : gpr_owner[best]);
@@ -1512,6 +1523,8 @@ private:
         s.data_reg = static_cast<u8>(data_idx);
         s.disp = disp;
         s.imm = imm;
+        if (access_id & NxCpu::Aot::Fault::kSiteChecked) s.host_offset = checked_off;
+        if (kind != NxCpu::Aot::Fault::ExclStore) s.id = access_id;
         trap_records.push_back(s);
     }
     void EmitFastmemLoadFallback(u32 trap_off, const Reg64& va, s32 disp, int bytes, bool dst_is_xmm, int dst_idx) {
@@ -1530,8 +1543,56 @@ private:
         RecordFault(trap_off, kKinds[src_kind], bytes, va.getIdx(), src_idx, disp, static_cast<u32>(src_imm));
     }
 
+    bool WantsCheck(u32 id) const {
+        return checks != nullptr && opts.fastmem_traps &&
+               (checks->all || std::find(checks->ids.begin(), checks->ids.end(), id) != checks->ids.end());
+    }
+
+    void BeginAccess(const InstRec& i, u32 op) {
+        access_id = 0;
+        switch (static_cast<Op>(i.opcode)) {
+        case Op::A64ReadMemory8: case Op::A64ReadMemory16: case Op::A64ReadMemory32: case Op::A64ReadMemory64:
+        case Op::A64ReadMemory128: case Op::A64WriteMemory8: case Op::A64WriteMemory16: case Op::A64WriteMemory32:
+        case Op::A64WriteMemory64: case Op::A64WriteMemory128:
+            access_id = NxCpu::Aot::Fault::SiteId(cur_block_pc - (checks ? checks->module_base : 0), op);
+            if (WantsCheck(access_id)) access_id |= NxCpu::Aot::Fault::kSiteChecked;
+            access_write = static_cast<Op>(i.opcode) >= Op::A64WriteMemory8;
+            break;
+        default:
+            break;
+        }
+    }
+
+    // CF = the page of [va + disp] is held by the GPU. Keeps va, clobbers page and map.
+    void TestHeldPage(const Reg64& va, s32 disp, bool write, const Reg64& page, const Reg64& map) {
+        Label absent;
+        c.lea(page, ptr[va + disp]);
+        c.shr(page, 12);
+        c.cmp(page, qword[r15 + kStHeldCount]);
+        c.jae(absent);  // CF = 0
+        c.mov(map, qword[r15 + (write ? kStHeldWriteBits : kStHeldBits)]);
+        c.bt(qword[map], page);
+        c.L(absent);
+    }
+
+    // The thunk redoes the access at its return address, then returns after that access. Host
+    // flags hold no value across a guest access.
+    void EmitAccessCheck(const Reg64& va, s32 disp) {
+        Label direct;
+        c.mov(qword[r15 + kStCheckSave], rax);
+        c.mov(qword[r15 + kStCheckSave + 8], rcx);
+        TestHeldPage(va, disp, access_write, rax, rcx);
+        c.mov(rcx, qword[r15 + kStCheckSave + 8]);
+        c.mov(rax, qword[r15 + kStCheckSave]);
+        c.jnc(direct);
+        c.call(qword[r15 + kStCheckedAccess]);
+        c.L(direct);
+        checked_off = static_cast<u32>(c.getSize());
+    }
+
     Address Mem(const Reg64& va, int size_bits, s32 disp = 0) {
         ++trap_sites;
+        if (access_id & NxCpu::Aot::Fault::kSiteChecked) EmitAccessCheck(va, disp);
         const RegExp addr = disp != 0 ? (r14 + va + disp) : (r14 + va);
         switch (size_bits) {
         case 8: return byte[addr];
@@ -1812,6 +1873,7 @@ private:
                     c.mov(qword[rsp + kNanBuf + 16 * k + 8], 0);
                 }
             }
+            if (info & FpHelper::kHostResult) c.vmovups(ptr[rsp + kNanBuf + 48], X(ridx));
             c.lea(rcx, ptr[rsp + kNanBuf]);
             c.xor_(edx, edx);
             c.xor_(r8d, r8d);
@@ -1831,11 +1893,109 @@ private:
         });
     }
 
+    // An operand of an IR operation run by FpHelper::RunIrOp: its bytes go at off in the buffer
+    struct IrArg {
+        enum Kind : u8 { kXmm128, kXmm64, kGpr, kImm } kind;
+        int reg = -1;
+        u64 imm = 0;
+        int off = 0;
+    };
+
+    // Cold call that runs an IR operation in C++ (aot_op_helpers.cpp). The buffer starts zeroed,
+    // the guest state follows the result at +64. res_kind: 0 xmm 128 bits, 2 xmm low 64, 3 gpr,
+    // -1 none. Call with the registers as they are at the jump to cold.
+    void IrCold(Label cold, Label back, std::vector<IrArg> args, int ridx, int res_kind, u64 info) {
+        const SaveSet s = LiveVolatile();
+        ++fp_cold_count;
+        deferred.push_back([this, s, args, ridx, res_kind, info, cold, back]() mutable {
+            c.L(cold);
+            const int cold_sub = ColdSub();
+            c.sub(rsp, cold_sub);
+            if (fp_cold_count >= 2) c.call(cold_save_thunk);
+            else Save(s);
+            for (int k = 0; k < 8; ++k) c.mov(qword[rsp + kNanBuf + 8 * k], 0);
+            for (const IrArg& a : args) {
+                const Address at = ptr[rsp + kNanBuf + a.off];
+                switch (a.kind) {
+                case IrArg::kXmm128: c.vmovups(at, X(a.reg)); break;
+                case IrArg::kXmm64: c.vmovq(at, X(a.reg)); break;
+                case IrArg::kGpr: c.mov(at, R(a.reg)); break;
+                default: break;
+                }
+            }
+            // rax last: it may hold an operand
+            for (const IrArg& a : args) {
+                if (a.kind != IrArg::kImm) continue;
+                const s64 v = static_cast<s64>(a.imm);
+                if (v >= INT32_MIN && v <= INT32_MAX) {
+                    c.mov(qword[rsp + kNanBuf + a.off], static_cast<u32>(v));
+                } else {
+                    c.mov(rax, a.imm);
+                    c.mov(qword[rsp + kNanBuf + a.off], rax);
+                }
+            }
+            c.mov(qword[rsp + kNanBuf + 64], r15);
+            c.lea(rcx, ptr[rsp + kNanBuf]);
+            c.xor_(edx, edx);
+            c.xor_(r8d, r8d);
+            c.xor_(r9d, r9d);
+            c.mov(qword[rsp + kArg5], static_cast<u32>(info));
+            c.call(qword[r15 + kStNan]);
+            if (fp_cold_count >= 2) c.call(cold_restore_thunk);
+            else Restore(s);
+            switch (res_kind) {
+            case 0: c.vmovups(X(ridx), ptr[rsp + kNanBuf + 48]); break;
+            case 2: c.vmovq(X(ridx), qword[rsp + kNanBuf + 48]); break;
+            case 3: c.mov(R(ridx), qword[rsp + kNanBuf + 48]); break;
+            default: break;
+            }
+            c.add(rsp, cold_sub);
+            c.jmp(back, CodeGenerator::T_NEAR);
+        });
+    }
+
+    // r = a op b has a NaN lane. x86 takes the first NaN operand like ARM, and differs in two ways:
+    // the NaN an operation makes itself is negative, and a signalling b does not win over a quiet a.
+    // Guests keep NaNs in unused lanes, so the first is fixed here and only the second needs the
+    // helper: falls through with every register as it was, except t.
+    void FixTwoOperandNaNs(const Xmm& r, const Xmm& t, const Xmm& a, const Xmm& b, bool wide, const Label& back) {
+        const auto unordered = [&](const Xmm& out, const Xmm& x, const Xmm& y) {
+            wide ? c.vcmpunordpd(out, x, y) : c.vcmpunordps(out, x, y);
+        };
+        int free_xmm = 0;
+        while (free_xmm == r.getIdx() || free_xmm == t.getIdx() || free_xmm == a.getIdx() || free_xmm == b.getIdx()) ++free_xmm;
+        const Xmm u = X(free_xmm);
+        Label helper;
+        c.sub(rsp, 16);
+        c.vmovups(ptr[rsp], u);
+        if (a.getIdx() != b.getIdx()) {
+            unordered(u, a, a);
+            unordered(t, b, b);
+            c.vandnps(t, b, t);  // the quiet bit of a signalling NaN is clear
+            wide ? c.vpsllq(t, t, 12) : c.vpslld(t, t, 9);
+            c.vandps(u, u, t);
+            wide ? c.vtestpd(u, u) : c.vtestps(u, u);
+            c.jnz(helper);
+        }
+        unordered(u, a, b);
+        unordered(t, r, r);
+        c.vandnps(u, u, t);  // lanes where the operation made the NaN
+        wide ? c.vpsllq(u, u, 63) : c.vpslld(u, u, 31);
+        c.vxorps(r, r, u);
+        c.vmovups(u, ptr[rsp]);
+        c.add(rsp, 16);
+        c.jmp(back, CodeGenerator::T_NEAR);
+        c.L(helper);
+        c.vmovups(u, ptr[rsp]);
+        c.add(rsp, 16);
+    }
+
     // Capture the actual operands, including scratch copies of spilled
     // values. Looking up the SSA location later can substitute the x86
     // NaN result for an input and incorrectly preserve its sign.
     void NanFixVectorRegs(const Xmm& r, bool wide, std::vector<int> ops) {
         const Xmm t = ScratchXmm();
+        const int tidx = t.getIdx();
         wide ? c.vcmpunordpd(t, r, r) : c.vcmpunordps(t, r, r);
         c.vptest(t, t);
         Label cold, back;
@@ -1845,8 +2005,9 @@ private:
         const int ridx = r.getIdx();
         const u64 info = kNanVec | (wide ? 64 : 32) | (ops.size() == 3 ? kNanThree : 0);
         ++fp_cold_count;
-        deferred.push_back([this, s, ops, ridx, info, cold, back]() mutable {
+        deferred.push_back([this, s, ops, ridx, tidx, wide, info, cold, back]() mutable {
             c.L(cold);
+            if (ops.size() == 2) FixTwoOperandNaNs(X(ridx), X(tidx), X(ops[0]), X(ops[1]), wide, back);
             const int cold_sub = ColdSub();
             c.sub(rsp, cold_sub);
             if (fp_cold_count >= 2) c.call(cold_save_thunk);
@@ -1877,6 +2038,9 @@ private:
     void EmitByteLoop(ByteLoop loop);
     void TrackHleWrites(bool partial);
     void RecordHleAccess(const Label& generic);
+    void RecordHleBlock(NxCpu::Aot::Fault::Kind kind, const Label& generic);
+    void EmitHleHeldTest(NxCpu::Aot::Fault::Kind kind, const Label& generic);
+    void BindHleBlock(size_t first, Label& finish);
     void EmitHleMemcpy(Label& generic, bool is_memmove);
     void EmitHleMemset(Label& generic);
     void EmitHleStrlen(Label& generic);

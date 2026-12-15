@@ -32,13 +32,6 @@
 #include <sys/mman.h>
 #endif
 
-#ifdef C20_STANDALONE
-namespace Dynarmic::Common {
-void DumpDisassembledX64(const void*, size_t) {}
-std::vector<std::string> DisassembleX64(const void*, size_t) { return {}; }
-}  // namespace Dynarmic::Common
-#endif
-
 using namespace NxCpu::Aot;
 
 #define CHECK(cond)                                                                         \
@@ -573,14 +566,17 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         }
     }
     {
-        // A rare path reads FPSR. The side exit must precede all effects of
-        // its block, and must preserve writes committed by its predecessor.
+        // A rare path reads FPSR: compiled, it sees the stored flags. MSR FPCR returns to the
+        // dispatcher after its block, which must not run again.
         WriteU32(mem, 0x1d00, 0x91000409); // add x9,x0,#1
         WriteU32(mem, 0x1d04, 0xb4000040); // cbz x0,+8
         WriteU32(mem, 0x1d08, 0xd65f03c0);
         WriteU32(mem, 0x1d0c, 0x91000529); // add x9,x9,#1
         WriteU32(mem, 0x1d10, 0xd53b442a); // mrs x10,fpsr
         WriteU32(mem, 0x1d14, 0xd65f03c0);
+        WriteU32(mem, 0x3f00, 0x91000529); // add x9,x9,#1
+        WriteU32(mem, 0x3f04, 0xd51b440b); // msr fpcr,x11
+        WriteU32(mem, 0x3f08, 0xd65f03c0);
         BackgroundTierOptions conf = cfg;
         conf.cache_dir = dir / "fpsr";
         conf.hot_threshold = 1;
@@ -588,16 +584,25 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         CHECK(AotCompiler::InstallTrampoline(exits));
         exits.RegisterModule(base, mem.size(), MakeKey(0x69), {});
         exits.LookupOrProfile(base + 0x1d00);
-        exits.LookupOrProfile(base + 0x1d0c);
+        exits.LookupOrProfile(base + 0x3f00);
         exits.WaitIdle();
         const uint8_t* entry = exits.Lookup(base + 0x1d00);
-        CHECK(entry && !exits.Lookup(base + 0x1d0c));
+        const uint8_t* fpcr_entry = exits.Lookup(base + 0x3f00);
+        CHECK(entry && fpcr_entry);
         st.x[0] = 2;
         st.x[30] = 0x1234;
         CHECK(AotCompiler::Execute(exits, st, mem.data(), entry) == 0x1234 && st.x[9] == 3);
         st.x[0] = 0;
-        CHECK(!AotCompiler::Execute(exits, st, mem.data(), entry));
-        CHECK(st.exit == AotExitUnsupported && st.pc == base + 0x1d0c && st.x[9] == 1);
+        st.fpsr = 0x08000000u;  // QC
+        CHECK(AotCompiler::Execute(exits, st, mem.data(), entry) == 0x1234 && st.x[9] == 2);
+        CHECK((st.x[10] & 0x08000000u) != 0);
+        st.fpsr = 0;
+        st.x[9] = 5;
+        st.x[11] = 0x00400000u;  // RMode = toward plus infinity
+        CHECK(!AotCompiler::Execute(exits, st, mem.data(), fpcr_entry));
+        CHECK(st.exit == AotExitIndirect && st.pc == base + 0x3f08 && st.x[9] == 6 && st.fpcr == 0x00400000u);
+        st.fpcr = 0;
+        st.exit = AotExitNone;
     }
     {
         constexpr uint64_t stride = AotDispatchTable::kFastCount * 4;
@@ -1046,9 +1051,275 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
     std::printf("PASS TestPromotionAndExclusiveSpills\n");
 }
 
+// An access that keeps faulting is compiled again with a test for a page the GPU holds. A native
+// copy that meets such a page finishes in one call.
+AOT_TEST_NOINLINE void TestCheckedAccess(const std::filesystem::path& dir) {
+#if defined(_WIN32) || (defined(__linux__) && defined(__x86_64__))
+    constexpr uint64_t kSize = 0x100000, kBase = 0x10000, kModule = 0x10000;
+    constexpr uint64_t kHeld = 0x40000, kFree = 0x50000;
+#ifdef _WIN32
+    uint8_t* const mem = static_cast<uint8_t*>(VirtualAlloc(nullptr, kSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    CHECK(mem != nullptr);
+#else
+    uint8_t* const mem = static_cast<uint8_t*>(mmap(nullptr, kSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    CHECK(mem != MAP_FAILED);
+#endif
+    struct Context {
+        uint8_t* mem;
+        uint32_t reads = 0, writes = 0, copies = 0, fills = 0;
+        bool leave_open = false;
+
+        static void Protect(uint8_t* page, bool open) {
+#ifdef _WIN32
+            DWORD old = 0;
+            CHECK(VirtualProtect(page, 0x1000, open ? PAGE_READWRITE : PAGE_NOACCESS, &old));
+#else
+            CHECK(mprotect(page, 0x1000, open ? PROT_READ | PROT_WRITE : PROT_NONE) == 0);
+#endif
+        }
+        static uint32_t Access(AotGuestState* st, uint64_t vaddr, uint64_t info, uint64_t* buf) {
+            Context& ctx = *reinterpret_cast<Context*>(st->mem_ctx);
+            Protect(ctx.mem + kHeld, true);
+            if (info & Fault::kInfoCopy) {
+                ++ctx.copies;
+                std::memcpy(ctx.mem + vaddr, ctx.mem + buf[0], buf[1]);
+            } else if (info & Fault::kInfoFill) {
+                ++ctx.fills;
+                std::memset(ctx.mem + vaddr, static_cast<int>(buf[0] & 0xFF), buf[1]);
+            } else if (info & 0x100) {
+                ++ctx.writes;
+                std::memcpy(ctx.mem + vaddr, buf, info & 0xFF);
+            } else {
+                ++ctx.reads;
+                std::memcpy(buf, ctx.mem + vaddr, info & 0xFF);
+            }
+            Protect(ctx.mem + kHeld, ctx.leave_open);
+            return 0;
+        }
+    } ctx{mem};
+
+    const uint32_t access[] = {
+        0xF9400002u,  // ldr x2, [x0]
+        0x91001C42u,  // add x2, x2, #7
+        0xF9000022u,  // str x2, [x1]
+        0xAA0203E0u,  // mov x0, x2
+        0xD65F03C0u,  // ret
+    };
+    // The bulk loop of nnSdk, taken as memcpy
+    const uint32_t copy[] = {
+        0xAA0003E3u,  // mov x3, x0
+        0xAA0103E4u,  // mov x4, x1
+        0xAA0203E5u,  // mov x5, x2
+        0xF10100BFu,  // cmp x5, #64
+        0x54000103u,  // b.lo tail (+32 bytes -> cbz)
+        0xACC10480u,  // ldp q0, q1, [x4], #32
+        0xACC10C82u,  // ldp q2, q3, [x4], #32
+        0xAC810460u,  // stp q0, q1, [x3], #32
+        0xAC810C62u,  // stp q2, q3, [x3], #32
+        0xF10100A5u,  // subs x5, x5, #64
+        0xF10100BFu,  // cmp x5, #64
+        0x54FFFF42u,  // b.hs loop64 (-24 bytes)
+        0xB40000A5u,  // cbz x5, done (+20 bytes)
+        0x38401486u,  // ldrb w6, [x4], #1
+        0x38001466u,  // strb w6, [x3], #1
+        0xF10004A5u,  // subs x5, x5, #1
+        0x54FFFFA1u,  // b.ne tail_loop (-12 bytes)
+        0xD65F03C0u,  // ret
+    };
+    const uint64_t access_pc = kBase + 0x100, copy_pc = kBase + 0x200;
+    std::memcpy(mem + access_pc, access, sizeof(access));
+    std::memcpy(mem + copy_pc, copy, sizeof(copy));
+    const auto read = [&](uint64_t pc) -> std::optional<uint32_t> {
+        if (pc + 4 > kSize) return std::nullopt;
+        uint32_t word = 0;
+        std::memcpy(&word, mem + pc, 4);
+        return word;
+    };
+
+    AotCompilerOptions opts = AotCompilerOptions::Recomp();
+    opts.hw_write_track = true;
+    opts.fastmem_traps = true;
+    BackgroundTierOptions tier_opts;
+    tier_opts.cache_dir = dir / "checked";
+    tier_opts.cache_config = MakeDefaultHostConfig(CodegenId::OwnSsaV1, 1, opts.ToAbiId(), opts.ToIrOptionFlags());
+    tier_opts.hot_threshold = 1;
+    tier_opts.worker_threads = 1;
+    AotCompiler compiler(opts);
+    std::array<uint64_t, (kSize >> 12) / 64 + 1> held{}, held_writes{};
+    const auto run = [&](AotBackgroundTier& tier, uint64_t pc, uint64_t x0, uint64_t x1, uint64_t x2) {
+        AotGuestState st{};
+        st.x[0] = x0;
+        st.x[1] = x1;
+        st.x[2] = x2;
+        for (uint64_t r = 5; r < 29; ++r) st.x[r] = r * 0x1111;
+        for (uint64_t q = 0; q < 32; ++q) st.v[q][0] = st.v[q][1] = q * 0x0101010101010101ull;
+        st.x[30] = 0xDEAD2000ull;
+        st.sp = 0x80000;
+        st.pc = pc;
+        st.mem_ctx = reinterpret_cast<uint64_t>(&ctx);
+        st.mem_fallback = reinterpret_cast<uint64_t>(&Context::Access);
+        st.held_page_bits = held.data();
+        st.held_write_bits = held_writes.data();
+        st.held_page_count = kSize >> 12;
+        const uint8_t* const entry = tier.Lookup(pc);
+        CHECK(entry != nullptr);
+        CHECK(AotCompiler::Execute(tier, st, mem, entry) == 0xDEAD2000ull && st.exit == AotExitNone);
+        for (uint64_t r = 5; r < 29; ++r) CHECK(st.x[r] == r * 0x1111);
+        for (uint64_t q = 8; q < 16; ++q) CHECK(st.v[q][0] == q * 0x0101010101010101ull);
+        return st.x[0];
+    };
+    // With the page open, only the test in the compiled code can reach the callback
+    const auto verify = [&](AotBackgroundTier& tier) {
+        ctx.leave_open = true;
+        Context::Protect(mem + kHeld, true);
+        const uint64_t value = 5;
+        std::memcpy(mem + kHeld, &value, 8);
+        for (uint32_t hold = 0; hold < 4; ++hold) {  // bit 0: held for reads, bit 1: for writes
+            held.fill(0);
+            held_writes.fill(0);
+            if (hold & 1) held[(kHeld >> 12) / 64] = uint64_t{1} << ((kHeld >> 12) & 63);
+            if (hold & 2) held_writes[(kHeld >> 12) / 64] = uint64_t{1} << ((kHeld >> 12) & 63);
+            ctx.reads = ctx.writes = ctx.copies = 0;
+            CHECK(run(tier, access_pc, kHeld, kHeld + 8, 0) == 12);
+            CHECK(ctx.reads == (hold & 1) && ctx.writes == hold >> 1);
+            run(tier, copy_pc, kFree, kHeld, 300);
+            CHECK(ctx.copies == (hold & 1));
+            CHECK(std::memcmp(mem + kFree, mem + kHeld, 300) == 0);
+            ctx.copies = 0;
+            run(tier, copy_pc, kHeld, kFree, 300);
+            CHECK(ctx.copies == hold >> 1);
+            CHECK(std::memcmp(mem + kFree, mem + kHeld, 300) == 0);
+            std::memcpy(mem + kHeld, &value, 8);
+        }
+        held.fill(0);
+        held_writes.fill(0);
+        ctx.leave_open = false;
+    };
+    {
+        AotBackgroundTier tier(tier_opts, compiler.MakeCompileCallback(read, {}));
+        CHECK(AotCompiler::InstallTrampoline(tier));
+        tier.RegisterModule(kBase, kModule, MakeKey(0x7C));
+        (void)tier.LookupOrProfile(access_pc);
+        (void)tier.LookupOrProfile(copy_pc);
+        tier.WaitIdle();
+        for (uint32_t i = 0; i < 300; ++i) mem[kHeld + i] = static_cast<uint8_t>(i * 7);
+        Context::Protect(mem + kHeld, false);
+        const uint8_t* const first = tier.Lookup(access_pc);
+        for (uint32_t i = 0; i < 64; ++i) {
+            CHECK(tier.GetStats().checked_functions == 0);
+            run(tier, access_pc, kHeld, kHeld + 8, 0);
+        }
+        CHECK(ctx.reads == 64 && ctx.writes == 64);
+        for (uint32_t i = 0; i < 64; ++i) {
+            for (const uint64_t size : {1, 3, 8, 17, 40, 100, 300}) {
+                ctx.copies = 0;
+                mem[kFree + size] = 0xEE;
+                run(tier, copy_pc, kFree, kHeld, size);
+                CHECK(ctx.copies == 1 && mem[kFree + size] == 0xEE);  // one call for the whole block
+                Context::Protect(mem + kHeld, true);
+                CHECK(std::memcmp(mem + kFree, mem + kHeld, size) == 0);
+                Context::Protect(mem + kHeld, false);
+            }
+        }
+        tier.WaitIdle();
+        CHECK(tier.GetStats().checked_functions >= 2);
+        CHECK(tier.Lookup(access_pc) != first);
+        verify(tier);
+        tier.Shutdown();
+    }
+    {
+        // The checks come back with the disk cache
+        AotBackgroundTier tier(tier_opts, [](const HotFunctionJob&, AotEntry&) { return false; });
+        CHECK(AotCompiler::InstallTrampoline(tier));
+        CHECK(tier.RegisterModule(kBase, kModule, MakeKey(0x7C)) == 2);
+        verify(tier);
+        tier.Shutdown();
+    }
+#ifdef _WIN32
+    CHECK(VirtualFree(mem, 0, MEM_RELEASE));
+#else
+    CHECK(munmap(mem, kSize) == 0);
+#endif
+    std::printf("PASS TestCheckedAccess\n");
+#else
+    (void)dir;
+#endif
+}
+
+// Address bases with other users, and pins written only in a block that constants make unreachable
+AOT_TEST_NOINLINE void TestFoldingAndDeadWrites() {
+    const uint32_t scaled[] = {
+        0x8B010C08u,  // add x8, x0, x1, lsl #3
+        0x91004108u,  // add x8, x8, #0x10
+        0xF9400102u,  // ldr x2, [x8]
+        0x8B020100u,  // add x0, x8, x2
+        0xD65F03C0u,  // ret
+    };
+    const uint32_t self_store[] = {
+        0x91002008u,  // add x8, x0, #8
+        0xA9017C08u,  // stp x8, xzr, [x0, #0x10]
+        0xA9002009u,  // stp x9, x8, [x0]
+        0xD65F03C0u,  // ret
+    };
+    const uint32_t dead_write[] = {
+        0x5280008Au,  // mov w10, #4
+        0x5280014Du,  // mov w13, #0xa
+        0xB500004Du,  // cbnz x13, #8
+        0x6E1806B5u,  // mov v21.d[1], v21.d[0]
+        0x91000529u,  // add x9, x9, #1
+        0x7100054Au,  // subs w10, w10, #1
+        0x54FFFF81u,  // b.ne #-0x10
+        0xD65F03C0u,  // ret
+    };
+    constexpr uint64_t kPc = 0x1000, kData = 0x2000;
+    const auto run = [&](std::span<const uint32_t> code, uint64_t x0, uint64_t x1, uint64_t x9, std::vector<uint8_t>& mem) {
+        std::memcpy(mem.data() + kPc, code.data(), code.size_bytes());
+        const auto read = [&](uint64_t pc) -> std::optional<uint32_t> {
+            uint32_t word = 0;
+            std::memcpy(&word, mem.data() + pc, 4);
+            return word;
+        };
+        BackgroundTierOptions tier_opts;
+        tier_opts.hot_threshold = 1;
+        tier_opts.worker_threads = 1;
+        AotCompiler compiler(AotCompilerOptions::Recomp());
+        AotBackgroundTier tier(tier_opts, compiler.MakeCompileCallback(read, {}));
+        CHECK(AotCompiler::InstallTrampoline(tier));
+        tier.RegisterModule(kPc, 0x1000, MakeKey(0x7D));
+        (void)tier.LookupOrProfile(kPc);
+        tier.WaitIdle();
+        CHECK(tier.GetStats().compiled_fail == 0);
+        AotGuestState st{};
+        st.x[0] = x0;
+        st.x[1] = x1;
+        st.x[9] = x9;
+        st.v[21][0] = 0x1122334455667788ull;
+        st.v[21][1] = 0x99AABBCCDDEEFF00ull;
+        st.x[30] = 0xDEAD0000;
+        st.pc = kPc;
+        const uint8_t* const entry = tier.Lookup(kPc);
+        CHECK(entry != nullptr && AotCompiler::Execute(tier, st, mem.data(), entry) == 0xDEAD0000);
+        CHECK(st.v[21][0] == 0x1122334455667788ull && st.v[21][1] == 0x99AABBCCDDEEFF00ull);
+        if (code.data() == dead_write) CHECK(st.x[9] == x9 + 4);
+        return st.x[0];
+    };
+    std::vector<uint8_t> mem(0x4000);
+    const uint64_t value = 0x123456789ull;
+    std::memcpy(mem.data() + kData + 3 * 8 + 16, &value, 8);
+    CHECK(run(scaled, kData, 3, 0, mem) == kData + 3 * 8 + 16 + value);
+    CHECK(run(self_store, kData, 0, 77, mem) == kData);
+    CHECK(run(dead_write, kData, 0, 0x5A5A5A5A5A5Aull, mem) == kData);
+    uint64_t out[4];
+    std::memcpy(out, mem.data() + kData, sizeof(out));
+    CHECK(out[0] == 77 && out[1] == kData + 8 && out[2] == kData + 8 && out[3] == 0);
+    std::printf("PASS TestFoldingAndDeadWrites\n");
+}
+
 AOT_TEST_NOINLINE void RunAllTests(const std::filesystem::path& dir) {
     TestPromotionAndExclusiveSpills(dir);
     TestDispatch(dir);
+    TestCheckedAccess(dir);
+    TestFoldingAndDeadWrites();
     constexpr uint64_t kMemSize = 8ull << 20;  // 8 MiB guest RAM
     std::vector<uint8_t> guest_mem(kMemSize, 0);
 

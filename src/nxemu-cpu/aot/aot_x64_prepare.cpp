@@ -110,7 +110,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
                 use(i.args[a].ref, static_cast<int>(k));
             }
         }
-        if (i.opcode == O(Op::VectorTableLookup128) && i.args[1].kind == 1) {
+        if ((i.opcode == O(Op::VectorTableLookup128) || i.opcode == O(Op::VectorTableLookup64)) && i.args[1].kind == 1) {
             // VectorTable is a list of operands, materialized only at the lookup.
             for (const ArgRec& a : I(i.args[1].ref).args) {
                 if (a.kind == 1) use(a.ref, static_cast<int>(k));
@@ -501,12 +501,13 @@ void OwnCompiler::PrepareBlock(size_t bi) {
             const InstRec& ui = fn.insts[u];
             bool is_r = false, is_w = false;
             const int bytes = mem_bytes(ui.opcode, is_r, is_w);
+            // Every access MemOperand folds reads the base there, even a store of the address itself
             const bool folded_here = (is_r || is_w) && ui.args[1].kind == 1 && ui.args[1].ref == base + k &&
-                                     !(is_w && ui.args[2].kind == 1 && ui.args[2].ref == base + k) &&
                                      CanFoldMem(ui, addr_fold[k].disp, bytes, is_w);
             if (folded_here) {
                 use(addr_fold[k].base_ref, static_cast<int>(u - base));
-            } else {
+            }
+            if (!folded_here || (is_w && ui.args[2].kind == 1 && ui.args[2].ref == base + k)) {
                 all_folded = false;
             }
         }
@@ -753,6 +754,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
                         const s32 disp = is_sub ? -static_cast<s32>(static_cast<u32>(Imm(i, 1)))
                                                 : static_cast<s32>(static_cast<u32>(Imm(i, 1)));
                         skip_inst[pk] = true;
+                        addr_fold[k] = AddrFold{};  // its base is gone: accesses use the result itself
                         lea_scale_fold[k] = LeaScaleFold{pf.base_ref, pf.idx_ref, pf.scale, disp};
                         use(pf.base_ref, static_cast<int>(k));
                         use(pf.idx_ref, static_cast<int>(k));

@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -126,8 +127,17 @@ bool SummarizeBlock(u64 pc, const CodeReader& read, NxCpu::Aot::AbiScan::Block& 
 std::vector<u64> ResolveSwitchBlock(u64 pc, u32 bound, const CodeReader& read, const CodeBlockReader& read_table,
                                     u64 module_base, u64 module_size);
 FunctionIR OptimizeFunctionIR(FunctionIR fn, bool aapcs_abi = false, bool preempt = false);
+// Accesses that keep meeting pages the GPU holds: they test for one instead of faulting
+struct AccessChecks {
+    u64 module_base = 0;
+    std::span<const u32> ids;  // Fault::SiteId
+    bool all = false;          // tests
+};
 std::string CompileFunctionX64(FunctionIR src, const AotCompilerOptions& opts, CompiledBlob& out,
-                               bool host_entry = false, const CodeBlockReader& read_ro = {});
+                               bool host_entry = false, const CodeBlockReader& read_ro = {},
+                               const AccessChecks* checks = nullptr);
+using CheckedAccessFn = void (*)(Fault::PortableContext*);
+bool EmitCheckedAccessThunk(std::vector<u8>& out_code, CheckedAccessFn redo);
 bool EmitHostEntryTrampoline(std::vector<u8>& out_code, bool run_until_exit, bool pin_x8);
 bool EmitMissingTargetStub(u64 target_pc, std::vector<u8>& out_code);
 

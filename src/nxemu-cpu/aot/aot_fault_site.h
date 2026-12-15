@@ -26,7 +26,18 @@ enum Kind : uint8_t {
     StoreImm = 5,    // imm = value
     ExclStore = 6,   // lock cmpxchg [va], data with rax = expected; sets ZF when stored
     StoreXmmLane = 8,// data = source XMM, imm = byte offset (0..15) of lane
+    HleCopy = 9,     // finish memcpy(rbx, rbp, rsi) in the memory callback: imm = offset after the copy,
+                     // resume_offset = scalar guest routine when the callback declines
+    HleFill = 10,    // same for memset(rbx, bpl, rsi)
 };
+
+// Stable name of an access across two compilations of one function, 0 = none
+constexpr uint32_t kSiteHle = 0x7FFFFFFF;
+constexpr uint32_t kSiteChecked = 0x80000000;  // the code tests for a GPU-held page before this access
+
+constexpr uint32_t SiteId(uint64_t block_offset, uint32_t op) {
+    return (static_cast<uint32_t>((block_offset >> 2) & 0xFFFFF) << 11 | (op & 0x7FF)) + 1;
+}
 
 struct Site {
     uint32_t host_offset = 0;    // faulting instruction, from the code blob start
@@ -37,13 +48,17 @@ struct Site {
     uint8_t data_reg = 0;  // host GPR or XMM index
     int32_t disp = 0;
     uint32_t imm = 0;
+    uint32_t id = 0;       // SiteId, kSiteChecked
 };
 
 // Memory callback stored in the guest state (`mem_fallback`): buf[0..1] holds the data.
 // info = bytes | 0x100 (write) | 0x200 (exclusive write: buf[0] = value, buf[1] = expected,
-// buf[1] = 1 on return when stored). Returns 0 on success.
+// buf[1] = 1 on return when stored) | kInfoCopy (buf = source, size) | kInfoFill (buf = byte, size).
+// Returns 0 on success.
 using MemFallbackFn = uint32_t (*)(void* state, uint64_t vaddr, uint64_t info, uint64_t* buf);
 constexpr int kStMemFallbackOffset = 880;
+constexpr uint64_t kInfoCopy = 0x400;
+constexpr uint64_t kInfoFill = 0x800;
 
 // Ctx is the Windows x64 CONTEXT (a template, so this header needs no windows.h).
 template <class Ctx>
@@ -68,6 +83,12 @@ bool Emulate(Ctx& ctx, const Site& site, uintptr_t code_base) {
     std::memcpy(&fb, state + kStMemFallbackOffset, sizeof(fb));
     if (fb == nullptr) {
         return false;
+    }
+    if (site.kind == HleCopy || site.kind == HleFill) {
+        uint64_t args[2]{static_cast<uint64_t>(ctx.Rbp), static_cast<uint64_t>(ctx.Rsi)};
+        const bool done = fb(const_cast<uint8_t*>(state), ctx.Rbx, site.kind == HleCopy ? kInfoCopy : kInfoFill, args) == 0;
+        ctx.Rip = code_base + (done ? site.imm : site.resume_offset);
+        return true;
     }
     const uint64_t va = Gpr(ctx, site.va_reg) + static_cast<int64_t>(site.disp);
     const int bytes = site.bytes;
@@ -141,7 +162,7 @@ struct PortableContext {
     uint64_t Rax = 0, Rcx = 0, Rdx = 0, Rbx = 0, Rsp = 0, Rbp = 0, Rsi = 0, Rdi = 0;
     uint64_t R8 = 0, R9 = 0, R10 = 0, R11 = 0, R12 = 0, R13 = 0, R14 = 0, R15 = 0;
     uint64_t Rip = 0;
-    uint32_t EFlags = 0;
+    uint64_t EFlags = 0;
     PortableXmm Xmm0{}, Xmm1{}, Xmm2{}, Xmm3{}, Xmm4{}, Xmm5{}, Xmm6{}, Xmm7{};
     PortableXmm Xmm8{}, Xmm9{}, Xmm10{}, Xmm11{}, Xmm12{}, Xmm13{}, Xmm14{}, Xmm15{};
 };
