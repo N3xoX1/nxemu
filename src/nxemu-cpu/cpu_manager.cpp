@@ -147,7 +147,7 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                     }
                 }
                 tier_opts.cache_config = NxCpu::Aot::MakeDefaultHostConfig(
-                    NxCpu::Aot::CodegenId::OwnSsaV1, 44, comp_opts.ToAbiId(), comp_opts.ToIrOptionFlags());
+                    NxCpu::Aot::CodegenId::OwnSsaV1, 45, comp_opts.ToAbiId(), comp_opts.ToIrOptionFlags());
                 tier_opts.cache_config.ir_options |= NxCpu::Aot::IrOptShareRegions;
                 IMemory & mem = process.GetMemory();
                 NxCpu::Aot::AotCompiler compiler(comp_opts);

@@ -238,6 +238,7 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     std::optional<HleZstdPatcher::Plan> local_zstd_plan;
     const HleZstdPatcher::Plan * hle_zstd_plan = nullptr;
     u32 hle_zstd_cave = image_size;
+    u32 hle_zstd_cave_bytes = 0;
     const bool module_has_mods =
         (pm && pm->HasNSOPatch(nso_header.build_id, nso_file.GetName())) ||
         (patch_sets && !patch_sets->Empty());
@@ -286,6 +287,7 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
             {
                 const u32 cave_bytes = PageAlignSize(static_cast<u32>(hle_zstd_plan->sites.size() * HleZstdPatcher::kTrampolineBytes));
                 hle_zstd_cave = image_size;
+                hle_zstd_cave_bytes = cave_bytes;
                 codeset.DataSegment().size += cave_bytes;
                 image_size += cave_bytes;
             }
@@ -365,6 +367,14 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
         program_image.resize((std::max)(program_image.size(), static_cast<size_t>(image_size)));
         const std::span<u8> module_image(program_image.data() + module_start, image_size - module_start);
         HleZstdPatcher::Apply(*hle_zstd_plan, module_image, static_cast<u32>(hle_zstd_cave - module_start));
+        // The trampolines are code: the cave segment tells the CPU about them. A patch set cave
+        // needs native code, which the Zstd trampolines never use, so the two never meet.
+        Kernel::CodeSet::Segment & cave_segment = codeset.CaveSegment();
+        if (cave_segment.size == 0)
+        {
+            cave_segment.addr = hle_zstd_cave;
+            cave_segment.size = hle_zstd_cave_bytes;
+        }
     }
 
     if (patch_collection && patch_index >= 0)

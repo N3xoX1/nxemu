@@ -396,20 +396,21 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
             if (boost::get<IR::Term::Interpret>(&term)) {
                 fn.error = "interpreter fallback";
             } else if (boost::get<IR::Term::CheckHalt>(&term) && local(rec.end_pc)) {
-                // Stitch pure read-only SVCs (GetCurrentProcessorNumber 0x10, GetSystemTick 0x1E)
-                // into the function so AOT can serve them directly without leaving the trampoline.
-                bool fast_svc_ok = false;
+                // Stitch the code after an SVC into the function. Pure read-only SVCs
+                // (GetCurrentProcessorNumber 0x10, GetSystemTick 0x1E) are served without leaving
+                // the trampoline. The others still exit, and the code after them gets a resume
+                // entry: the core comes back there once the kernel is done.
+                bool svc_ok = false;
                 for (const IR::Inst& inst : *block) {
                     const IR::Opcode op = inst.GetOpcode();
                     if (op == IR::Opcode::A64CallSupervisor && inst.GetArg(0).IsImmediate()) {
-                        const u64 num = inst.GetArg(0).GetImmediateAsU64();
-                        fast_svc_ok = (num == 0x10u || num == 0x1Eu);
+                        svc_ok = true;
                     } else if (op == IR::Opcode::A64ExceptionRaised) {
-                        fast_svc_ok = false;
+                        svc_ok = false;
                         break;
                     }
                 }
-                if (fast_svc_ok) {
+                if (svc_ok) {
                     rec.kind = static_cast<u32>(BlockKind::Jump);
                     rec.succ[0] = rec.end_pc;
                     work.push_back(rec.end_pc);

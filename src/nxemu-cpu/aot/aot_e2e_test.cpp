@@ -423,6 +423,40 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         CHECK(AotCompiler::Execute(shared, st, mem.data(), caller) == 0x1234 && st.x[0] == 6);
     }
     {
+        // The code after an SVC is part of the function and has a resume entry: the core comes
+        // back there once the kernel is done, with X0 changed by the kernel.
+        AotCompilerOptions multi = opts;
+        multi.resume_entries = true;
+        BackgroundTierOptions settings = cfg;
+        settings.cache_dir = dir / "svc-resume";
+        settings.hot_threshold = 1;
+        settings.cache_config.ir_options = multi.ToIrOptionFlags();
+        WriteU32(mem, 0x3f40, 0xd28000a9); // mov x9,#5
+        WriteU32(mem, 0x3f44, 0xd4000441); // svc #0x22
+        WriteU32(mem, 0x3f48, 0x8b000129); // add x9,x9,x0
+        WriteU32(mem, 0x3f4c, 0xaa0903e0); // mov x0,x9
+        WriteU32(mem, 0x3f50, 0xd65f03c0); // ret
+        AotBackgroundTier svc_tier(settings, AotCompiler(multi).MakeCompileCallback(read, {}));
+        CHECK(AotCompiler::InstallTrampoline(svc_tier));
+        svc_tier.RegisterModule(base, mem.size(), MakeKey(0x77), {});
+        svc_tier.LookupOrProfile(base + 0x3f40);
+        svc_tier.WaitIdle();
+        const uint8_t* svc_entry = svc_tier.Lookup(base + 0x3f40);
+        CHECK(svc_entry);
+        AotGuestState state{};
+        state.x[0] = 1;
+        state.x[30] = 0x5678;
+        CHECK(!AotCompiler::Execute(svc_tier, state, mem.data(), svc_entry));
+        CHECK(state.exit == AotExitSvc && state.svc_number == 0x22 && state.pc == base + 0x3f48 && state.x[9] == 5);
+        // The kernel returns 10 in X0 and clobbers X9's host copy: the resume entry reloads it
+        state.x[0] = 10;
+        state.exit = AotExitNone;
+        const uint8_t* after = svc_tier.LookupOrProfile(base + 0x3f48);
+        CHECK(after && after != svc_entry);
+        CHECK(AotCompiler::Execute(svc_tier, state, mem.data(), after) == 0x5678);
+        CHECK(state.x[0] == 15 && state.x[9] == 15);
+    }
+    {
         // Enter the post-call block directly with a different caller state.
         // On the second boot the prologue and block addresses must relocate.
         AotCompilerOptions multi = opts;

@@ -1441,6 +1441,15 @@ void KProcess::LoadModule(const IModuleInfo & module, KProcessAddress base_addr)
                                          : nullptr;
         m_kernel.System().GetSystemModules().Cpu().RegisterCodeModule(
             code_va, code_sz, code_bytes, code_bytes ? static_cast<uint32_t>(code_sz) : 0);
+        // Code written at load (HLE Zstd trampolines) lives in a cave after the data. Without its
+        // own module the AOT tier cannot compile it, and every call would run in the JIT.
+        const uint64_t cave_off = module.CaveSegmentAddr();
+        const uint64_t cave_sz = module.CaveSegmentSize();
+        if (cave_sz != 0 && cave_off <= module.DataSize() && cave_sz <= module.DataSize() - cave_off)
+        {
+            m_kernel.System().GetSystemModules().Cpu().RegisterCodeModule(
+                base_addr.GetValue() + cave_off, cave_sz, module.Data() + cave_off, static_cast<uint32_t>(cave_sz));
+        }
     }
 
 #if defined(_M_ARM64) || defined(ARCHITECTURE_arm64)

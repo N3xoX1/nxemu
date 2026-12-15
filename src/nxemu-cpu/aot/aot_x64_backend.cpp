@@ -2694,6 +2694,16 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
             const BlockKind kind = static_cast<BlockKind>(fn.blocks[bi].kind);
             const int next = block_of_pc_index[2 * bi];
             if ((kind == BlockKind::Call || kind == BlockKind::CallIndirect) && next > 0) candidate[next] = true;
+            // After an SVC: the block exits to the kernel, and the core comes back at its end
+            if (kind == BlockKind::Jump && next > 0 && fn.blocks[bi].num_insts != 0) {
+                const BlockRec& b = fn.blocks[bi];
+                for (u32 k = 0; k < b.num_insts; ++k) {
+                    if (fn.insts[b.first_inst + k].opcode == O(Op::A64CallSupervisor)) {
+                        candidate[next] = true;
+                        break;
+                    }
+                }
+            }
         }
         const size_t nreg = std::max<size_t>(1, regions.size());
         std::vector<std::vector<size_t>> region_resumes(nreg);
