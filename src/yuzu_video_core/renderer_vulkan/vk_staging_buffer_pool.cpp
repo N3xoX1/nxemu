@@ -92,16 +92,18 @@ StagingBufferRef StagingBufferPool::Request(size_t size, MemoryUsage usage, bool
 }
 
 void StagingBufferPool::FreeDeferred(StagingBufferRef& ref) {
-    std::vector<StagingBuffer>& entries = GetCache(ref.usage)[ref.log2_level].entries;
+    StagingBuffers& level = GetCache(ref.usage)[ref.log2_level];
+    std::vector<StagingBuffer>& entries = level.entries;
     const auto is_this_one = [&ref](const StagingBuffer& entry) {
         return entry.index == ref.index;
     };
     std::vector<StagingBuffer>::iterator it = std::find_if(entries.begin(), entries.end(), is_this_one);
     ASSERT(it != entries.end());
     ASSERT(it->deferred);
-    it->tick = scheduler.CurrentTick();
+    it->tick = 0;
     it->frame = frame;
     it->deferred = false;
+    level.scan_index = 0;
 }
 
 void StagingBufferPool::TickFrame() {

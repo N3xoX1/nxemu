@@ -2737,6 +2737,12 @@ void TextureCache<P>::CommitAsyncFlushes()
             download_info.async_buffer_id = 0;
         }
 
+        for (AsyncBuffer & buffer : async_buffers_death_ring)
+        {
+            runtime.FreeDeferredStagingBuffer(buffer);
+        }
+        async_buffers_death_ring.clear();
+
         AsyncBuffer download_map = runtime.DownloadStagingBuffer(total_size_bytes, true);
         for (PendingDownload & download_info : download_ids)
         {

@@ -997,6 +997,10 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
         runtime.Wait(incomplete_downloads.front().first);
         retire();
     }
+    for (Async_Buffer& buffer : async_buffers_death_ring) {
+        runtime.FreeDeferredStagingBuffer(buffer);
+    }
+    async_buffers_death_ring.clear();
     incomplete_downloads.emplace_back(runtime.CurrentTick(), total_size_bytes);
     incomplete_download_bytes += total_size_bytes;
     Async_Buffer download_staging = runtime.DownloadStagingBuffer(total_size_bytes, true);
