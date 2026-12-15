@@ -86,7 +86,6 @@ struct SwitchHid_NpadButtonState
     {
         SwitchHid_NpadButton raw{};
 
-        // Buttons
         BitField<0, 1, u64> a;
         BitField<1, 1, u64> b;
         BitField<2, 1, u64> x;
@@ -100,19 +99,16 @@ struct SwitchHid_NpadButtonState
         BitField<10, 1, u64> plus;
         BitField<11, 1, u64> minus;
 
-        // D-Pad
         BitField<12, 1, u64> left;
         BitField<13, 1, u64> up;
         BitField<14, 1, u64> right;
         BitField<15, 1, u64> down;
 
-        // Left JoyStick
         BitField<16, 1, u64> stick_l_left;
         BitField<17, 1, u64> stick_l_up;
         BitField<18, 1, u64> stick_l_right;
         BitField<19, 1, u64> stick_l_down;
 
-        // Right JoyStick
         BitField<20, 1, u64> stick_r_left;
         BitField<21, 1, u64> stick_r_up;
         BitField<22, 1, u64> stick_r_right;

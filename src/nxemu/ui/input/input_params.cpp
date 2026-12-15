@@ -85,7 +85,6 @@ InputParams InputParams::Key(int keyCode)
     InputParams params;
     params.Set("engine", "keyboard");
     params.Set("code", keyCode);
-    params.Set("toggle", 0);
     return params;
 }
 

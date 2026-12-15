@@ -15,6 +15,7 @@
 #include <mcl/stdint.hpp>
 #include <mcl/type_traits/integer_of_size.hpp>
 
+#include "dynarmic/backend/x64/a64_block_log.h"
 #include "dynarmic/backend/x64/a64_jitstate.h"
 #include "dynarmic/backend/x64/abi.h"
 #include "dynarmic/backend/x64/block_of_code.h"
@@ -376,7 +377,8 @@ void A64EmitX64::PlanRegistersAtExits(A64EmitContext& ctx) const {
         while (&*after_last != exits.back()) {
             ++after_last;
         }
-        block.PrependNewInst(std::next(after_last), IR::Opcode::A64SetRegAtExits, {pending.value});
+        const IR::Block::iterator set_at_exits = block.PrependNewInst(std::next(after_last), IR::Opcode::A64SetRegAtExits, {pending.value});
+        set_at_exits->SetGuestIndex(after_last->GetGuestIndex());
         set.Invalidate();
     }
 }
@@ -436,7 +438,7 @@ void A64EmitX64::PlanWriteTracking(A64EmitContext& ctx) const {
     close();
 }
 
-A64EmitX64::BlockDescriptor A64EmitX64::Emit(IR::Block& block) {
+A64EmitX64::BlockDescriptor A64EmitX64::Emit(IR::Block& block, A64BlockLog* log) {
     if (conf.very_verbose_debugging_output) {
         std::puts(IR::DumpBlock(block).c_str());
     }
@@ -490,11 +492,17 @@ A64EmitX64::BlockDescriptor A64EmitX64::Emit(IR::Block& block) {
     // Start emitting.
     code.align();
     const u8* const entrypoint = code.getCurr();
+    if (log) {
+        log->entrypoint = entrypoint;
+    }
 
     ASSERT(block.GetCondition() == IR::Cond::AL);
 
     for (auto iter = block.begin(); iter != block.end(); ++iter) {
         IR::Inst* inst = &*iter;
+        if (log) {
+            log->inst_starts.push_back(code.getCurr());
+        }
         const IR::Opcode op = inst->GetOpcode();
         const bool flag_producer = op == IR::Opcode::Add32 || op == IR::Opcode::Add64 || op == IR::Opcode::Sub32 || op == IR::Opcode::Sub64
                                    || op == IR::Opcode::FPCompare32 || op == IR::Opcode::FPCompare64;
@@ -575,6 +583,9 @@ A64EmitX64::BlockDescriptor A64EmitX64::Emit(IR::Block& block) {
     }
 
     reg_alloc.AssertNoMoreUses();
+    if (log) {
+        log->exit_begin = code.getCurr();
+    }
 
     if (ctx.nzcv_pending) {
         // The last NZCV of the block is still only in the host flags (PlanNZCVAtExits)
@@ -594,17 +605,26 @@ A64EmitX64::BlockDescriptor A64EmitX64::Emit(IR::Block& block) {
     terminal_flags.reset();
     code.int3();
     const size_t size = static_cast<size_t>(code.getCurr() - entrypoint);
+    if (log) {
+        log->exit_end = code.getCurr();
+    }
 
     // The cold code goes to the far area, so the hot code of consecutive blocks stays dense
     const bool far_code = code.HasFarCode();
     if (far_code) {
         code.SwitchToFarCode();
     }
+    if (log) {
+        log->far_begin = code.getCurr();
+    }
     for (auto& deferred_emit : ctx.deferred_emits) {
         deferred_emit();
     }
     EmitLinkStubs();
     code.int3();
+    if (log) {
+        log->far_end = code.getCurr();
+    }
     if (far_code) {
         code.SwitchToNearCode();
     }

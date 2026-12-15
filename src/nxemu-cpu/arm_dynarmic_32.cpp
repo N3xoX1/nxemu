@@ -103,7 +103,7 @@ public:
     void InterpreterFallback(u32 pc, std::size_t num_instructions) override
     {
         m_process.LogBacktrace(m_parent);
-        LOG_ERROR(Core_ARM, "Unimplemented instruction @ 0x{:X} for {} instructions (instr = {:08X})", pc, num_instructions, m_memory.Read32(pc));
+        LOG_ERROR(Core_ARM, "Unimplemented instruction at {:#010x} for {} instructions (code = {:#010x})", pc, num_instructions, m_memory.Read32(pc));
     }
 
     void ExceptionRaised(u32 pc, Dynarmic::A32::Exception exception) override
@@ -111,7 +111,7 @@ public:
         switch (exception)
         {
         case Dynarmic::A32::Exception::NoExecuteFault:
-            LOG_CRITICAL(Core_ARM, "Cannot execute instruction at unmapped address {:#08x}", pc);
+            LOG_CRITICAL(Core_ARM, "Cannot execute instruction at unmapped address {:#010x}", pc);
             ReturnException(pc, CpuHaltReason::PrefetchAbort);
             return;
         default:
@@ -122,7 +122,7 @@ public:
             }
 
             m_process.LogBacktrace(m_parent);
-            LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:08X}, code = {:08X}, thumb = {})", exception, pc, m_memory.Read32(pc), m_parent.IsInThumbMode());
+            LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:#010x}, code = {:#010x}, thumb = {})", exception, pc, m_memory.Read32(pc), m_parent.IsInThumbMode());
         }
     }
 

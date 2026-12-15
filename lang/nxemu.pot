@@ -1750,18 +1750,6 @@ msgid "Extra"
 msgstr ""
 
 #: src/nxemu/ui/input/input_text.cpp
-msgid "Turbo"
-msgstr ""
-
-#: src/nxemu/ui/input/input_text.cpp
-msgid "Toggle"
-msgstr ""
-
-#: src/nxemu/ui/input/input_text.cpp
-msgid "Not"
-msgstr ""
-
-#: src/nxemu/ui/input/input_text.cpp
 #: src/android/app/src/main/java/org/nxemu/features/input/InputBindingDisplay.kt
 msgid "Invalid"
 msgstr ""

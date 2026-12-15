@@ -10,7 +10,6 @@
 
 namespace
 {
-// Identifies input from the virtual gamepad
 constexpr Common::UUID VIRTUAL_GAMEPAD_UUID = Common::UUID{{0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x7, 0xFF, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0}};
 
 template <typename Devices, typename OnChange>
@@ -112,7 +111,7 @@ void InputController::ReloadFromSettings()
 
     m_ringParams[0] = Common::ParamPackage(inputSettings.ringcon_analogs);
 
-    // Disable special features before reloading the devices
+    // Leave NFC or IR mode before the devices are reloaded
     if (m_controller.right_polling_mode != InputPollingMode::Active)
     {
         SetPollingMode(InputDeviceIndex::Right, InputPollingMode::Active);
@@ -167,7 +166,6 @@ void InputController::LoadDevices()
     m_nfcParams[1] = right_joycon;
     m_nfcParams[1].Set("nfc", true);
 
-    // Only map virtual devices to the first controller
     if (m_hasVirtualDevices)
     {
         m_nfcParams[0] = Common::ParamPackage{"engine:virtual_amiibo,nfc:1"};
@@ -200,7 +198,6 @@ void InputController::LoadDevices()
     std::ranges::transform(m_nfcParams, m_nfcDevices.begin(), CreateInputDevice);
     std::ranges::transform(m_outputParams, m_outputDevices.begin(), CreateOutputDevice);
 
-    // Initialize virtual gamepad devices
     std::ranges::transform(m_virtualButtonParams, m_virtualButtonDevices.begin(), CreateInputDevice);
     std::ranges::transform(m_virtualStickParams, m_virtualStickDevices.begin(), CreateInputDevice);
     std::ranges::transform(m_virtualMotionParams, m_virtualMotionDevices.begin(), CreateInputDevice);
@@ -298,12 +295,11 @@ void InputController::ReloadInput()
     ConnectDevices(m_nfcDevices, [this](const CallbackStatus & callback, std::size_t) { SetNfc(callback); });
     ForceUpdateDevices(m_nfcDevices);
 
-    // Register virtual devices. No need to force update
+    // Virtual devices are deliberately not force updated
     ConnectDevices(m_virtualButtonDevices, [this](const CallbackStatus & callback, std::size_t index) { SetButton(callback, index, VIRTUAL_GAMEPAD_UUID); });
     ConnectDevices(m_virtualStickDevices, [this](const CallbackStatus & callback, std::size_t index) { SetStick(callback, index, VIRTUAL_GAMEPAD_UUID); });
     ConnectDevices(m_virtualMotionDevices, std::bind_front(&InputController::SetMotion, this));
 
-    m_turboButtonState = 0;
     m_isInitialized = true;
 }
 

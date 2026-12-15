@@ -54,7 +54,7 @@ private:
     u32 m_denoise{0x012344};
 
     u8 m_packetFragment{};
-    std::vector<u8> m_bufImage; // 8bpp greyscale image.
+    std::vector<u8> m_bufImage; // 8bpp greyscale
 
     bool m_isEnabled{};
 };

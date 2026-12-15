@@ -16,20 +16,32 @@ namespace Dynarmic::A64 {
 void Translate(IR::Block& block, LocationDescriptor descriptor, MemoryReadCodeFuncType memory_read_code, TranslationOptions options) {
     const bool single_step = descriptor.SingleStepping();
 
+    std::vector<TranslatedInstruction>* const guest_log = options.guest_log;
     TranslatorVisitor visitor{block, descriptor, std::move(options)};
 
     bool should_continue = true;
     do {
         const u64 pc = visitor.ir.current_location->PC();
 
-        if (const auto instruction = memory_read_code(pc)) {
+        const std::optional<u32> instruction = memory_read_code(pc);
+        const char* name = nullptr;
+        if (instruction) {
             if (auto decoder = Decode<TranslatorVisitor>(*instruction)) {
+                name = decoder->get().GetName();
                 should_continue = decoder->get().call(visitor, *instruction);
             } else {
                 should_continue = visitor.RaiseException(Exception::UnallocatedEncoding);
             }
         } else {
             should_continue = visitor.RaiseException(Exception::NoExecuteFault);
+        }
+
+        if (guest_log) {
+            const unsigned guest_index = static_cast<unsigned>(guest_log->size());
+            guest_log->push_back({pc, instruction, name});
+            for (IR::Block::reverse_iterator it = block.rbegin(); it != block.rend() && it->GetGuestIndex() == IR::Inst::no_guest_index; ++it) {
+                it->SetGuestIndex(guest_index);
+            }
         }
 
         visitor.ir.current_location = visitor.ir.current_location->AdvancePC(4);

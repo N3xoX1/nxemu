@@ -92,25 +92,18 @@ private:
 
     bool IsPayloadCorrect(const AdapterPayload & adapter_payload, s32 payload_size);
 
-    /// For use in initialization, querying devices to find the adapter
     bool Setup();
 
-    /// Returns true if we successfully gain access to GC Adapter
     bool CheckDeviceAccess();
 
-    /// Captures GC Adapter endpoint address
-    /// Returns true if the endpoint was set correctly
     bool GetGCEndpoint(libusb_device * device);
 
-    /// Returns true if there is a device connected to port
     bool DeviceConnected(std::size_t port) const;
 
-    /// For shutting down, clear all data, join all threads, release usb
     void Reset();
 
     void UpdateVibrations();
 
-    /// Updates vibration state of all controllers
     void SendVibrations();
 
     ButtonNames GetUIButtonName(const IParamPackage & params) const;

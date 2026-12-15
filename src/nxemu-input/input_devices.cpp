@@ -20,10 +20,9 @@ void InputDevices::ReloadInput()
 {
     // If you load any device here add the equivalent to the UnloadInput() function
 
-    // Native Mouse is mapped on port 1, pad 0
     const Common::ParamPackage mouse_params{"engine:mouse,port:1,pad:0"};
 
-    // Keyboard keys is mapped on port 1, pad 0 for normal keys, pad 1 for modifier keys
+    // Pad 0 carries the keys and pad 1 the modifiers
     const Common::ParamPackage keyboard_params{"engine:keyboard,port:1"};
 
     std::size_t key_index = 0;
@@ -163,44 +162,15 @@ void InputDevices::SetKeyboardButton(const CallbackStatus & callback, std::size_
         return;
     }
     std::unique_lock lock{m_mutex};
-    bool value_changed = false;
     const ButtonStatus new_status = TransformToButton(callback);
     ButtonStatus & current_status = m_deviceStatus.keyboard_values[index];
-    current_status.toggle = new_status.toggle;
-
-    // Update button status with current status
-    if (!current_status.toggle)
-    {
-        current_status.locked = false;
-        if (current_status.value != new_status.value)
-        {
-            current_status.value = new_status.value;
-            value_changed = true;
-        }
-    }
-    else
-    {
-        // Toggle button and lock status
-        if (new_status.value && !current_status.locked)
-        {
-            current_status.locked = true;
-            current_status.value = !current_status.value;
-            value_changed = true;
-        }
-
-        // Unlock button, ready for next press
-        if (!new_status.value && current_status.locked)
-        {
-            current_status.locked = false;
-        }
-    }
-
-    if (!value_changed)
+    if (current_status.value == new_status.value)
     {
         return;
     }
+    current_status.value = new_status.value;
 
-    // Index should be converted from NativeKeyboard to KeyboardKeyIndex
+    // TODO: Convert the index from NativeKeyboard to KeyboardKeyIndex
     UpdateKey(index, current_status.value);
 }
 
@@ -231,42 +201,13 @@ void InputDevices::SetKeyboardModifier(const CallbackStatus & callback, std::siz
         return;
     }
     std::unique_lock lock{m_mutex};
-    bool value_changed = false;
     const ButtonStatus new_status = TransformToButton(callback);
     ButtonStatus & current_status = m_deviceStatus.keyboard_modifier_values[index];
-    current_status.toggle = new_status.toggle;
-
-    // Update button status with current
-    if (!current_status.toggle)
-    {
-        current_status.locked = false;
-        if (current_status.value != new_status.value)
-        {
-            current_status.value = new_status.value;
-            value_changed = true;
-        }
-    }
-    else
-    {
-        // Toggle button and lock status
-        if (new_status.value && !current_status.locked)
-        {
-            current_status.locked = true;
-            current_status.value = !current_status.value;
-            value_changed = true;
-        }
-
-        // Unlock button ready for next press
-        if (!new_status.value && current_status.locked)
-        {
-            current_status.locked = false;
-        }
-    }
-
-    if (!value_changed)
+    if (current_status.value == new_status.value)
     {
         return;
     }
+    current_status.value = new_status.value;
 
     switch ((KeyboardModifier)index)
     {
@@ -315,42 +256,13 @@ void InputDevices::SetMouseButton(const CallbackStatus & callback, std::size_t i
         return;
     }
     std::unique_lock lock{m_mutex};
-    bool value_changed = false;
     const ButtonStatus new_status = TransformToButton(callback);
     ButtonStatus & current_status = m_deviceStatus.mouse_button_values[index];
-    current_status.toggle = new_status.toggle;
-
-    // Update button status with current
-    if (!current_status.toggle)
-    {
-        current_status.locked = false;
-        if (current_status.value != new_status.value)
-        {
-            current_status.value = new_status.value;
-            value_changed = true;
-        }
-    }
-    else
-    {
-        // Toggle button and lock status
-        if (new_status.value && !current_status.locked)
-        {
-            current_status.locked = true;
-            current_status.value = !current_status.value;
-            value_changed = true;
-        }
-
-        // Unlock button ready for next press
-        if (!new_status.value && current_status.locked)
-        {
-            current_status.locked = false;
-        }
-    }
-
-    if (!value_changed)
+    if (current_status.value == new_status.value)
     {
         return;
     }
+    current_status.value = new_status.value;
 
     switch ((MouseButton)index)
     {

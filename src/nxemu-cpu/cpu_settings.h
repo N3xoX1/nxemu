@@ -9,6 +9,7 @@ struct CpuSettings
     CpuBackend global_cpu_backend;
     CpuAccuracy global_cpu_accuracy;
     bool cpu_debug_mode;
+    bool record_recompiler_asm;
 
     bool cpuopt_page_tables;
     bool cpuopt_block_linking;

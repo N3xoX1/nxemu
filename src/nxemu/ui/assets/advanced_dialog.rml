@@ -962,6 +962,15 @@
                   </div>
                   <div class="row">
                     <div class="row-texts">
+                      <div class="row-label">Record recompiled code</div>
+                      <div class="row-text">Each block the recompiler compiles, as guest code, IR and host code, to recompiler.log in the log folder. Slows compilation.</div>
+                    </div>
+                    <div id="recompiler-log" class="switch" data-command="toggle:recompiler-log">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
                       <div class="row-label">Log filter</div>
                       <div class="row-text">What is written, as class:level.</div>
                     </div>

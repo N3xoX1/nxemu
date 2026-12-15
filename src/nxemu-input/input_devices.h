@@ -34,14 +34,12 @@ struct MousePosition
 
 struct DeviceStatus
 {
-    // Data from the host input devices
     KeyboardValues keyboard_values{};
     KeyboardModifierValues keyboard_modifier_values{};
     MouseButtonValues mouse_button_values{};
     MouseWheelValues mouse_wheel_values{};
     MouseStickValue mouse_stick_value{};
 
-    // Data for the operating system
     SwitchHid_KeyboardKey keyboard_state{};
     SwitchHid_KeyboardModifier keyboard_modifier_state{};
     SwitchHid_MouseButton mouse_button_state{};
@@ -59,20 +57,16 @@ public:
     YUZU_NON_COPYABLE(InputDevices);
     YUZU_NON_MOVEABLE(InputDevices);
 
-    /// Removes all callbacks created from input devices
     void UnloadInput();
 
-    /// Reload all input devices
     void ReloadInput();
 
-    /// Overrides current mapped devices with the stored configuration and reloads all input devices
     void ReloadFromSettings();
 
     void GetKeyboardState(InputKeyboardState & state) const;
     void GetMouseState(InputMouseState & state) const;
 
 private:
-    /// Helps assigning a value to keyboard_state
     void UpdateKey(std::size_t key_index, bool status);
 
     void SetKeyboardButton(const CallbackStatus & callback, std::size_t index);
@@ -89,6 +83,5 @@ private:
 
     mutable std::mutex m_mutex;
 
-    // Stores the current status of all external device input
     DeviceStatus m_deviceStatus;
 };

@@ -148,6 +148,10 @@ public:
     void SetName(unsigned value) { name = value; }
     unsigned GetName() const { return name; }
 
+    static constexpr unsigned no_guest_index = ~0u;
+    void SetGuestIndex(unsigned value) { guest_index = value; }
+    unsigned GetGuestIndex() const { return guest_index; }
+
 private:
     void Use(const Value& value);
     void UndoUse(const Value& value);
@@ -155,6 +159,7 @@ private:
     Opcode op;
     unsigned use_count = 0;
     unsigned name = 0;
+    unsigned guest_index = no_guest_index;
     std::array<Value, max_arg_count> args;
 
     // Linked list of pseudooperations associated with this instruction.

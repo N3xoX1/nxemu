@@ -41,7 +41,6 @@ public:
     void SetGyroBias(const vec3f_t & bias);
     void SetGyroThreshold(f32 threshold);
 
-    /// Applies a modifier on top of the normal gyro threshold
     void SetUserGyroThreshold(f32 threshold);
 
     void EnableReset(bool reset);
@@ -79,39 +78,18 @@ private:
     Common::Vec3f m_integralError;
     Common::Vec3f m_derivativeError;
 
-    // Quaternion containing the device orientation
     Common::Quaternion<f32> m_quat;
-
-    // Number of full rotations in each axis
     vec3f_t m_rotations;
-
-    // Acceleration vector measurement in G force
+    // G
     vec3f_t m_accel;
-
-    // Gyroscope vector measurement in radians/s.
+    // Full rotations per second
     vec3f_t m_gyro;
-
-    // Vector to be subtracted from gyro measurements
     vec3f_t m_gyroBias;
-
-    // Minimum gyro amplitude to detect if the device is moving
     f32 m_gyroThreshold = 0.0f;
-
-    // Multiplies gyro_threshold by this value
     f32 m_userGyroThreshold = 0.0f;
-
-    // Number of invalid sequential data
     u32 m_resetCounter = 0;
-
-    // If the provided data is invalid the device will be autocalibrated
     bool m_resetEnabled = true;
-
-    // Use accelerometer values to calculate position
     bool m_onlyAccelerometer = true;
-
-    // When enabled it will aggressively adjust for gyro drift
     bool m_calibrationMode = false;
-
-    // Used to auto disable calibration mode
     std::size_t m_calibrationCounter = 0;
 };

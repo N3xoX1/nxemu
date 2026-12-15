@@ -7,8 +7,10 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <iterator>
 #include <map>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 #include <fmt/format.h>
@@ -17,6 +19,7 @@
 #include "dynarmic/common/memory_pool.h"
 #include "dynarmic/frontend/A32/a32_types.h"
 #include "dynarmic/frontend/A64/a64_types.h"
+#include "dynarmic/ir/acc_type.h"
 #include "dynarmic/ir/cond.h"
 #include "dynarmic/ir/opcodes.h"
 
@@ -62,6 +65,9 @@ Block::iterator Block::PrependNewInst(iterator insertion_point, Opcode opcode, s
         inst->SetArg(index, arg);
         index++;
     });
+    if (insertion_point != instructions.end()) {
+        inst->SetGuestIndex(insertion_point->GetGuestIndex());
+    }
 
     return instructions.insert_before(insertion_point, inst);
 }
@@ -177,6 +183,86 @@ static std::string TerminalToString(const Terminal& terminal_variant) {
     return boost::apply_visitor(visitor, terminal_variant);
 }
 
+static std::string ArgToString(const IR::Value& arg) {
+    if (arg.IsEmpty()) {
+        return "<null>";
+    } else if (!arg.IsImmediate()) {
+        if (const unsigned name = arg.GetInst()->GetName()) {
+            return fmt::format("%{}", name);
+        }
+        return fmt::format("%<unnamed inst {:016x}>", reinterpret_cast<u64>(arg.GetInst()));
+    }
+    switch (arg.GetType()) {
+    case Type::U1:
+        return fmt::format("#{}", arg.GetU1() ? '1' : '0');
+    case Type::U8:
+        return fmt::format("#{}", arg.GetU8());
+    case Type::U16:
+        return fmt::format("#{:#x}", arg.GetU16());
+    case Type::U32:
+        return fmt::format("#{:#x}", arg.GetU32());
+    case Type::U64:
+        return fmt::format("#{:#x}", arg.GetU64());
+    case Type::A32Reg:
+        return A32::RegToString(arg.GetA32RegRef());
+    case Type::A32ExtReg:
+        return A32::ExtRegToString(arg.GetA32ExtRegRef());
+    case Type::A64Reg:
+        return A64::RegToString(arg.GetA64RegRef());
+    case Type::A64Vec:
+        return A64::VecToString(arg.GetA64VecRef());
+    case Type::Cond:
+        return A64::CondToString(arg.GetCond());
+    case Type::AccType: {
+        static constexpr const char* names[] = {"NORMAL", "VEC", "STREAM", "VECSTREAM", "ATOMIC", "ORDERED", "ORDEREDRW", "LIMITEDORDERED",
+                                                "UNPRIV", "IFETCH", "PTW", "DC", "IC", "DCZVA", "AT", "SWAP"};
+        const size_t index = static_cast<size_t>(arg.GetAccType());
+        return index < std::size(names) ? names[index] : "<unknown access type>";
+    }
+    default:
+        return "<unknown immediate type>";
+    }
+}
+
+std::string DumpInst(const IR::Inst& inst) {
+    std::string ret;
+    const Opcode op = inst.GetOpcode();
+
+    if (GetTypeOf(op) != Type::Void) {
+        if (inst.GetName()) {
+            ret += fmt::format("%{:<5} = ", inst.GetName());
+        } else {
+            ret += "noname = ";
+        }
+    } else {
+        ret += std::string(std::string_view{"%00000 = "}.size(), ' ');
+    }
+
+    ret += GetNameOf(op);
+
+    const size_t arg_count = GetNumArgsOf(op);
+    for (size_t arg_index = 0; arg_index < arg_count; arg_index++) {
+        const Value arg = inst.GetArg(arg_index);
+
+        ret += arg_index != 0 ? ", " : " ";
+        ret += ArgToString(arg);
+
+        Type actual_type = arg.GetType();
+        Type expected_type = GetArgTypeOf(op, arg_index);
+        if (!AreTypesCompatible(actual_type, expected_type)) {
+            ret += fmt::format("<type error: {} != {}>", GetNameOf(actual_type), GetNameOf(expected_type));
+        }
+    }
+
+    ret += fmt::format(" (uses: {})", inst.UseCount());
+
+    return ret;
+}
+
+std::string DumpTerminal(const IR::Block& block) {
+    return TerminalToString(block.GetTerminal());
+}
+
 std::string DumpBlock(const IR::Block& block) {
     std::string ret;
 
@@ -188,71 +274,9 @@ std::string DumpBlock(const IR::Block& block) {
     }
     ret += '\n';
 
-    const auto arg_to_string = [](const IR::Value& arg) -> std::string {
-        if (arg.IsEmpty()) {
-            return "<null>";
-        } else if (!arg.IsImmediate()) {
-            if (const unsigned name = arg.GetInst()->GetName()) {
-                return fmt::format("%{}", name);
-            }
-            return fmt::format("%<unnamed inst {:016x}>", reinterpret_cast<u64>(arg.GetInst()));
-        }
-        switch (arg.GetType()) {
-        case Type::U1:
-            return fmt::format("#{}", arg.GetU1() ? '1' : '0');
-        case Type::U8:
-            return fmt::format("#{}", arg.GetU8());
-        case Type::U16:
-            return fmt::format("#{:#x}", arg.GetU16());
-        case Type::U32:
-            return fmt::format("#{:#x}", arg.GetU32());
-        case Type::U64:
-            return fmt::format("#{:#x}", arg.GetU64());
-        case Type::A32Reg:
-            return A32::RegToString(arg.GetA32RegRef());
-        case Type::A32ExtReg:
-            return A32::ExtRegToString(arg.GetA32ExtRegRef());
-        case Type::A64Reg:
-            return A64::RegToString(arg.GetA64RegRef());
-        case Type::A64Vec:
-            return A64::VecToString(arg.GetA64VecRef());
-        default:
-            return "<unknown immediate type>";
-        }
-    };
-
-    for (const auto& inst : block) {
-        const Opcode op = inst.GetOpcode();
-
+    for (const IR::Inst& inst : block) {
         ret += fmt::format("[{:016x}] ", reinterpret_cast<u64>(&inst));
-        if (GetTypeOf(op) != Type::Void) {
-            if (inst.GetName()) {
-                ret += fmt::format("%{:<5} = ", inst.GetName());
-            } else {
-                ret += "noname = ";
-            }
-        } else {
-            ret += "         ";  // '%00000 = ' -> 1 + 5 + 3 = 9 spaces
-        }
-
-        ret += GetNameOf(op);
-
-        const size_t arg_count = GetNumArgsOf(op);
-        for (size_t arg_index = 0; arg_index < arg_count; arg_index++) {
-            const Value arg = inst.GetArg(arg_index);
-
-            ret += arg_index != 0 ? ", " : " ";
-            ret += arg_to_string(arg);
-
-            Type actual_type = arg.GetType();
-            Type expected_type = GetArgTypeOf(op, arg_index);
-            if (!AreTypesCompatible(actual_type, expected_type)) {
-                ret += fmt::format("<type error: {} != {}>", GetNameOf(actual_type), GetNameOf(expected_type));
-            }
-        }
-
-        ret += fmt::format(" (uses: {})", inst.UseCount());
-
+        ret += DumpInst(inst);
         ret += '\n';
     }
 

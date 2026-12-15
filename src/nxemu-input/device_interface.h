@@ -14,7 +14,6 @@
 #include <utility>
 #include <vector>
 
-// Type of data that is expected to receive or send
 enum class InputType
 {
     None,
@@ -31,7 +30,6 @@ enum class InputType
     IrSensor,
 };
 
-// Internal battery charge level
 enum class BatteryLevel : u32
 {
     None,
@@ -43,32 +41,20 @@ enum class BatteryLevel : u32
     Charging,
 };
 
-// Hint for amplification curve to be used
 enum class VibrationAmplificationType
 {
     Linear,
     Exponential,
 };
 
-// Button data
 struct ButtonStatus
 {
     Common::UUID uuid{};
     bool value{};
-    // Invert value of the button
-    bool inverted{};
-    // Press once to activate, press again to release
-    bool toggle{};
-    // Spams the button when active
-    bool turbo{};
-    // Internal lock for the toggle status
-    bool locked{};
 };
 
-// Internal battery data
 using BatteryStatus = BatteryLevel;
 
-// Analog and digital trigger data
 struct TriggerStatus
 {
     Common::UUID uuid{};
@@ -76,7 +62,6 @@ struct TriggerStatus
     ButtonStatus pressed{};
 };
 
-// 3D vector representing motion input
 struct MotionSensor
 {
     AnalogStatus x{};
@@ -84,20 +69,17 @@ struct MotionSensor
     AnalogStatus z{};
 };
 
-// Motion data used to calculate controller orientation
 struct MotionStatus
 {
-    // Gyroscope vector measurement in radians/s.
+    // Full rotations per second
     MotionSensor gyro{};
-    // Acceleration vector measurement in G force
+    // G
     MotionSensor accel{};
-    // Time since last measurement in microseconds
+    // Microseconds since the last sample
     u64 delta_timestamp{};
-    // Request to update after reading the value
     bool force_update{};
 };
 
-// Data of a single point on a touch screen
 struct TouchStatus
 {
     ButtonStatus pressed{};
@@ -106,7 +88,6 @@ struct TouchStatus
     int id{};
 };
 
-// HD rumble data
 struct VibrationStatus
 {
     f32 low_amplitude{};
@@ -116,7 +97,6 @@ struct VibrationStatus
     VibrationAmplificationType type;
 };
 
-// Physical controller LED pattern
 struct LedStatus
 {
     bool led_1{};
@@ -125,14 +105,12 @@ struct LedStatus
     bool led_4{};
 };
 
-// Raw data from camera
 struct CameraStatus
 {
     InputCameraFormat format{InputCameraFormat::None};
     std::vector<u8> data{};
 };
 
-// Callback data consisting of an input type and the equivalent data status
 struct CallbackStatus
 {
     InputType type{InputType::None};
@@ -150,30 +128,25 @@ struct CallbackStatus
     std::vector<u8> raw_data{};
 };
 
-// Triggered once every input change
 struct InputCallback
 {
     std::function<void(const CallbackStatus &)> on_change;
 };
 
-/// An abstract class template for an input device (a button, an analog input, etc.).
 class InputDevice
 {
 public:
     virtual ~InputDevice() = default;
 
-    // Force input device to update data regardless of the current state
     virtual void ForceUpdate()
     {
     }
 
-    // Sets the function to be triggered when input changes
     void SetCallback(InputCallback callback_)
     {
         m_callback = std::move(callback_);
     }
 
-    // Triggers the function set in the callback
     void TriggerOnChange(const CallbackStatus & status)
     {
         if (m_callback.on_change)
@@ -186,7 +159,6 @@ private:
     InputCallback m_callback;
 };
 
-/// An abstract class template for an output device (rumble, LED pattern, polling mode).
 class OutputDevice
 {
 public:
@@ -253,7 +225,6 @@ public:
     }
 };
 
-/// An abstract class template for a factory that can create input devices.
 template <typename InputDeviceType>
 class DeviceFactory
 {
@@ -274,13 +245,6 @@ struct DeviceFactoryList
 template <typename InputDeviceType>
 DeviceFactoryListType<InputDeviceType> DeviceFactoryList<InputDeviceType>::list;
 
-/**
- * Registers an input device factory.
- * @tparam InputDeviceType the type of input devices the factory can create
- * @param name the name of the factory. Will be used to match the "engine" parameter when creating
- *     a device
- * @param factory the factory object to register
- */
 template <typename InputDeviceType>
 void RegisterDeviceFactory(const std::string & name, std::shared_ptr<DeviceFactory<InputDeviceType>> factory)
 {
@@ -301,11 +265,6 @@ inline void RegisterOutputFactory(const std::string & name, std::shared_ptr<Devi
     RegisterDeviceFactory<OutputDevice>(name, std::move(factory));
 }
 
-/**
- * Unregisters an input device factory.
- * @tparam InputDeviceType the type of input devices the factory can create
- * @param name the name of the factory to unregister
- */
 template <typename InputDeviceType>
 void UnregisterDeviceFactory(const std::string & name)
 {
@@ -325,12 +284,6 @@ inline void UnregisterOutputFactory(const std::string & name)
     UnregisterDeviceFactory<OutputDevice>(name);
 }
 
-/**
- * Create an input device from given parameters.
- * @tparam InputDeviceType the type of input devices to create
- * @param params a serialized ParamPackage string that contains all parameters for creating the
- * device
- */
 template <typename InputDeviceType>
 std::unique_ptr<InputDeviceType> CreateDeviceFromString(const std::string & params)
 {
@@ -359,11 +312,6 @@ inline std::unique_ptr<OutputDevice> CreateOutputDeviceFromString(const std::str
     return CreateDeviceFromString<OutputDevice>(params);
 }
 
-/**
- * Create an input device from given parameters.
- * @tparam InputDeviceType the type of input devices to create
- * @param package A ParamPackage that contains all parameters for creating the device
- */
 template <typename InputDeviceType>
 std::unique_ptr<InputDeviceType> CreateDevice(const Common::ParamPackage & package)
 {

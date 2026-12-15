@@ -63,6 +63,7 @@
     <ClInclude Include="dynarmic\backend\exception_handler.h" />
     <ClInclude Include="dynarmic\backend\x64\a32_emit_x64.h" />
     <ClInclude Include="dynarmic\backend\x64\a32_jitstate.h" />
+    <ClInclude Include="dynarmic\backend\x64\a64_block_log.h" />
     <ClInclude Include="dynarmic\backend\x64\a64_emit_x64.h" />
     <ClInclude Include="dynarmic\backend\x64\a64_jitstate.h" />
     <ClInclude Include="dynarmic\backend\x64\abi.h" />
@@ -185,11 +186,13 @@
     <ClCompile Include="jit_fuzz.cpp" />
     <ClCompile Include="cpu_enum_strings.cpp" />
     <ClCompile Include="cpu_settings.cpp" />
+    <ClCompile Include="recompiler_log.cpp" />
     <ClCompile Include="dynarmic\backend\block_range_information.cpp" />
     <ClCompile Include="dynarmic\backend\x64\a32_emit_x64.cpp" />
     <ClCompile Include="dynarmic\backend\x64\a32_emit_x64_memory.cpp" />
     <ClCompile Include="dynarmic\backend\x64\a32_interface.cpp" />
     <ClCompile Include="dynarmic\backend\x64\a32_jitstate.cpp" />
+    <ClCompile Include="dynarmic\backend\x64\a64_block_log.cpp" />
     <ClCompile Include="dynarmic\backend\x64\a64_emit_x64.cpp" />
     <ClCompile Include="dynarmic\backend\x64\a64_emit_x64_memory.cpp" />
     <ClCompile Include="dynarmic\backend\x64\a64_interface.cpp" />

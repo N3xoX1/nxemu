@@ -60,8 +60,6 @@ ButtonStatus TransformToButton(const CallbackStatus & callback)
     {
     case InputType::Analog:
         status.value = TransformToTrigger(callback).pressed.value;
-        status.toggle = callback.analog_status.properties.toggle;
-        status.inverted = callback.analog_status.properties.inverted_button;
         break;
     case InputType::Trigger:
         status.value = TransformToTrigger(callback).pressed.value;
@@ -75,11 +73,6 @@ ButtonStatus TransformToButton(const CallbackStatus & callback)
     default:
         LOG_ERROR(Input, "Conversion from type {} to button not implemented", callback.type);
         break;
-    }
-
-    if (status.inverted)
-    {
-        status.value = !status.value;
     }
 
     return status;
@@ -180,7 +173,6 @@ StickStatus TransformToStick(const CallbackStatus & callback)
     const float x = status.x.value;
     const float y = status.y.value;
 
-    // Set directional buttons
     status.right = x > properties_x.threshold;
     status.left = x < -properties_x.threshold;
     status.up = y > properties_y.threshold;
@@ -212,18 +204,11 @@ TouchStatus TransformToTouch(const CallbackStatus & callback)
     float & x = status.x.value;
     float & y = status.y.value;
 
-    // Adjust if value is inverted
     x = status.x.properties.inverted ? 1.0f + x : x;
     y = status.y.properties.inverted ? 1.0f + y : y;
 
-    // clamp value
     x = std::clamp(x, 0.0f, 1.0f);
     y = std::clamp(y, 0.0f, 1.0f);
-
-    if (status.pressed.inverted)
-    {
-        status.pressed.value = !status.pressed.value;
-    }
 
     return status;
 }
@@ -242,7 +227,6 @@ TriggerStatus TransformToTrigger(const CallbackStatus & callback)
         break;
     case InputType::Button:
         status.analog.properties.range = 1.0f;
-        status.analog.properties.inverted = callback.button_status.inverted;
         raw_value = callback.button_status.value ? 1.0f : 0.0f;
         break;
     case InputType::Trigger:
@@ -262,16 +246,13 @@ TriggerStatus TransformToTrigger(const CallbackStatus & callback)
     const AnalogProperties & properties = status.analog.properties;
     float & value = status.analog.value;
 
-    // Set button status
     if (calculate_button_value)
     {
         status.pressed.value = value > properties.threshold;
     }
 
-    // Adjust if value is inverted
     value = properties.inverted ? 1.0f + value : value;
 
-    // clamp value
     value = std::clamp(value, 0.0f, 1.0f);
 
     return status;
@@ -294,7 +275,6 @@ AnalogStatus TransformToAnalog(const CallbackStatus & callback)
 
     SanitizeAnalog(status, false);
 
-    // Adjust if value is inverted
     status.value = status.properties.inverted ? -status.value : status.value;
 
     return status;
@@ -359,33 +339,26 @@ void SanitizeAnalog(AnalogStatus & analog, bool clamp_value)
         raw_value = 0;
     }
 
-    // Apply center offset
     raw_value -= properties.offset;
 
-    // Set initial values to be formatted
     value = raw_value;
 
-    // Calculate vector size
     const float r = std::abs(value);
 
-    // Return zero if value is smaller than the deadzone
     if (r <= properties.deadzone || properties.deadzone == 1.0f)
     {
         analog.value = 0;
         return;
     }
 
-    // Adjust range of value
     const float deadzone_factor = 1.0f / r * (r - properties.deadzone) / (1.0f - properties.deadzone);
     value = value * deadzone_factor / properties.range;
 
-    // Invert direction if needed
     if (properties.inverted)
     {
         value = -value;
     }
 
-    // Clamp value
     if (clamp_value)
     {
         value = std::clamp(value, -1.0f, 1.0f);
@@ -410,11 +383,10 @@ void SanitizeStick(AnalogStatus & analog_x, AnalogStatus & analog_y, bool clamp_
         raw_y = 0;
     }
 
-    // Apply center offset
     raw_x += properties_x.offset;
     raw_y += properties_y.offset;
 
-    // Apply X scale correction from offset
+    // Rescale each side so the stick still reaches full deflection after the centre shift
     if (std::abs(properties_x.offset) < 0.75f)
     {
         if (raw_x > 0)
@@ -427,7 +399,6 @@ void SanitizeStick(AnalogStatus & analog_x, AnalogStatus & analog_y, bool clamp_
         }
     }
 
-    // Apply Y scale correction from offset
     if (std::abs(properties_y.offset) < 0.75f)
     {
         if (raw_y > 0)
@@ -440,21 +411,17 @@ void SanitizeStick(AnalogStatus & analog_x, AnalogStatus & analog_y, bool clamp_
         }
     }
 
-    // Invert direction if needed
     raw_x = properties_x.inverted ? -raw_x : raw_x;
     raw_y = properties_y.inverted ? -raw_y : raw_y;
 
-    // Set initial values to be formatted
     x = raw_x;
     y = raw_y;
 
-    // Calculate vector size
     float r = x * x + y * y;
     r = std::sqrt(r);
 
     // TODO(German77): Use deadzone and range of both axis
 
-    // Return zero if values are smaller than the deadzone
     if (r <= properties_x.deadzone || properties_x.deadzone >= 1.0f)
     {
         x = 0;
@@ -462,13 +429,11 @@ void SanitizeStick(AnalogStatus & analog_x, AnalogStatus & analog_y, bool clamp_
         return;
     }
 
-    // Adjust range of joystick
     const float deadzone_factor = 1.0f / r * (r - properties_x.deadzone) / (1.0f - properties_x.deadzone);
     x = x * deadzone_factor / properties_x.range;
     y = y * deadzone_factor / properties_x.range;
     r = r * deadzone_factor / properties_x.range;
 
-    // Normalize joystick
     if (clamp_value && r > 1.0f)
     {
         x /= r;

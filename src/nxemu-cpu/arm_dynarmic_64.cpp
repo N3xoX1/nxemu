@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "cpu_settings.h"
+#include "recompiler_log.h"
 #include <array>
 #include <atomic>
 #include <limits>
@@ -70,6 +71,10 @@ public:
     void OnCompilation(bool compiling) override
     {
         m_system.Timing().CpuCompilation(m_parent.m_coreIndex, compiling);
+    }
+    void OnBlockCompiled(uint64_t start_pc, const std::string & block_log) override
+    {
+        RecompilerLog::Write(m_parent.m_coreIndex, m_process.IsApplication(), start_pc, block_log);
     }
     std::optional<u32> MemoryReadCode(uint64_t vaddr) override
     {
@@ -189,7 +194,7 @@ public:
             break;
         case Dynarmic::A64::InstructionCacheOperation::InvalidateAllToPoUInnerSharable:
         default:
-            LOG_DEBUG(Core_ARM, "Unprocesseed instruction cache operation: {}", op);
+            LOG_DEBUG(Core_ARM, "Unprocessed instruction cache operation: {}", op);
             break;
         }
 
@@ -207,7 +212,7 @@ public:
         case Dynarmic::A64::Exception::Yield:
             return;
         case Dynarmic::A64::Exception::NoExecuteFault:
-            LOG_CRITICAL(Core_ARM, "Cannot execute instruction at unmapped address {:#016x}", pc);
+            LOG_CRITICAL(Core_ARM, "Cannot execute instruction at unmapped address {:#018x}", pc);
             ReturnException(pc, CpuHaltReason::PrefetchAbort);
             return;
         default:
@@ -218,7 +223,7 @@ public:
             else
             {
                 m_process.LogBacktrace(m_parent);
-                LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:08X}, code = {:08X})", static_cast<std::size_t>(exception), pc, m_memory.Read32(pc));
+                LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:#018x}, code = {:#010x})", static_cast<std::size_t>(exception), pc, m_memory.Read32(pc));
             }
         }
     }

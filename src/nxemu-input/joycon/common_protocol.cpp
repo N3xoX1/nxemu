@@ -32,7 +32,7 @@ InputDriverResult JoyconCommonProtocol::GetDeviceType(Joycon_ControllerType & co
 
     if (result == InputDriverResult::Success)
     {
-        // Fallback to 3rd party pro controllers
+        // Third-party Pro Controllers report no type
         if (controller_type == Joycon_ControllerType::None)
         {
             controller_type = Joycon_ControllerType::Pro;
@@ -207,7 +207,6 @@ InputDriverResult JoyconCommonProtocol::ReadRawSPI(Joycon_SpiAddress addr, std::
         return InputDriverResult::WrongReply;
     }
 
-    // Remove header from output
     memcpy(output.data(), response.command_data.data() + JOYCON_SPI_READ_HEADER_SIZE, packet_data.size);
     return InputDriverResult::Success;
 }

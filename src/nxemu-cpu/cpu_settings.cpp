@@ -62,6 +62,7 @@ static CpuSetting settings[] = {
 #endif
     {NXCpuSetting::SystemCpuAccuracy, "cpu", "cpu_accuracy", &cpuSettings.global_cpu_accuracy, CpuAccuracy::Auto, false},
     {NXCpuSetting::CpuDebugMode, "cpu", "cpu_debug_mode", &cpuSettings.cpu_debug_mode, false},
+    {NXCpuSetting::RecordRecompilerAsm, "cpu", "record_recompiler_asm", &cpuSettings.record_recompiler_asm, false, true},
     {NXCpuSetting::CpuoptPageTables, "cpu", "cpuopt_page_tables", &cpuSettings.cpuopt_page_tables, true},
     {NXCpuSetting::CpuoptBlockLinking, "cpu", "cpuopt_block_linking", &cpuSettings.cpuopt_block_linking, true},
     {NXCpuSetting::CpuoptReturnStackBuffer, "cpu", "cpuopt_return_stack_buffer", &cpuSettings.cpuopt_return_stack_buffer, true},

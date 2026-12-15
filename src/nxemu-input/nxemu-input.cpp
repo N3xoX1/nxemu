@@ -23,12 +23,6 @@ void LoggingSettingChanged(const char * setting, void * /*userData*/)
     }
 }
 
-/*
-Function: GetModuleInfo
-Purpose: Fills the MODULE_INFO structure with information about the DLL.
-Input: A pointer to a MODULE_INFO structure to be populated.
-Output: none
-*/
 void CALL GetModuleInfo(MODULE_INFO * info)
 {
     info->version = MODULE_INPUT_SPECS_VERSION;
@@ -40,12 +34,6 @@ void CALL GetModuleInfo(MODULE_INFO * info)
 #endif
 }
 
-/*
-Function: ModuleInitialize
-Purpose: Initializes the module for global use.
-Input: None
-Output: Returns 0 on success
-*/
 int CALL ModuleInitialize(ModuleInterfaces & interfaces)
 {
     g_notify = interfaces.notification;
@@ -65,12 +53,6 @@ int CALL ModuleInitialize(ModuleInterfaces & interfaces)
     return 0;
 }
 
-/*
-Function: ModuleCleanup
-Purpose: Cleans up global resources used by the module.
-Input: None
-Output: None
-*/
 void CALL ModuleCleanup()
 {
     if (g_inputManager)
@@ -86,32 +68,14 @@ void CALL ModuleCleanup()
     g_notify = nullptr;
 }
 
-/*
-Function: EmulationStarting
-Purpose: Called when emulation is starting
-Input: None.
-Output: None.
-*/
 void CALL EmulationStarting()
 {
 }
 
-/*
-Function: EmulationStopping
-Purpose: Called when emulation is stopping
-Input: None
-Output: None
-*/
 void CALL EmulationStopping(bool /*wait*/)
 {
 }
 
-/*
-Function: FlushSettings
-Purpose: Called when emulation is saving settings
-Input: None
-Output: None
-*/
 EXPORT void CALL FlushSettings()
 {
     SaveInputSettings();

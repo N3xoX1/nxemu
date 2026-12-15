@@ -10,10 +10,7 @@ object InputBindingDisplay {
             return tr("Not set")
         }
 
-        val toggle = if (param.get("toggle", false)) "~" else ""
-        val inverted = if (param.get("inverted", false)) "!" else ""
         val invert = if (param.get("invert", "+") == "-") "-" else ""
-        val turbo = if (param.get("turbo", false)) "$" else ""
         val commonButtonName = NativeInput.getButtonName(param)
 
         if (commonButtonName == ButtonName.Invalid) {
@@ -25,15 +22,15 @@ object InputBindingDisplay {
         if (commonButtonName == ButtonName.Value) {
             if (param.has("hat")) {
                 val hat = directionName(param.get("direction", ""))
-                return turbo + toggle + inverted + tr("Hat %1", hat)
+                return tr("Hat %1", hat)
             }
             if (param.has("axis")) {
                 val axis = param.get("axis", "")
-                return toggle + inverted + invert + tr("Axis %1", axis)
+                return invert + tr("Axis %1", axis)
             }
             if (param.has("button")) {
                 val button = param.get("button", "")
-                return turbo + toggle + inverted + tr("Button %1", button)
+                return tr("Button %1", button)
             }
         }
         return tr("Unknown")
