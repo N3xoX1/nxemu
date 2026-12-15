@@ -286,12 +286,9 @@ bool IsCseEligible(const IR::Inst& inst, bool allow_input_attr) noexcept {
 }
 
 struct ValKey {
-    u64 bits = 0;
-    u32 tag = 0; // 0 = SSA inst ptr, else 1 + static_cast<u32>(IR::Type)
+    u64 bits;
+    u32 tag; // 0 = SSA inst ptr, else 1 + static_cast<u32>(IR::Type)
 
-    bool operator==(const ValKey& o) const noexcept {
-        return bits == o.bits && tag == o.tag;
-    }
     bool operator<(const ValKey& o) const noexcept {
         return tag != o.tag ? tag < o.tag : bits < o.bits;
     }
@@ -352,60 +349,75 @@ bool EncodeValue(const IR::Value& raw, ValKey& out) noexcept {
     }
 }
 
-struct ExprKey {
-    IR::Opcode op{};
-    u32 flags = 0;
-    u32 num_args = 0;
-    std::array<ValKey, 5> args{};
-
-    bool operator==(const ExprKey& o) const noexcept {
-        if (op != o.op || flags != o.flags || num_args != o.num_args) {
+// Returns false when an argument cannot be shared, such as an undefined value.
+bool HashExpression(const IR::Inst& inst, u32& hash) noexcept {
+    std::array<ValKey, 5> args;
+    const std::size_t num_args = inst.NumArgs();
+    if (num_args > args.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < num_args; ++i) {
+        if (!EncodeValue(inst.Arg(i), args[i])) {
             return false;
         }
-        for (u32 i = 0; i < num_args; ++i) {
-            if (!(args[i] == o.args[i])) {
-                return false;
-            }
-        }
-        return true;
     }
-};
+    const IR::Opcode op = inst.GetOpcode();
+    if (num_args == 2 && args[1] < args[0] && IsCommutativeCseOpcode(op)) {
+        std::swap(args[0], args[1]);
+    }
+    u64 h = static_cast<u64>(op) * 0x9e3779b97f4a7c15ULL;
+    h ^= (static_cast<u64>(inst.Flags<u32>()) << 16) ^ num_args;
+    for (std::size_t i = 0; i < num_args; ++i) {
+        h ^= args[i].bits + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+        h ^= static_cast<u64>(args[i].tag) * 0xbf58476d1ce4e5b9ULL;
+    }
+    h ^= h >> 30;
+    h *= 0xbf58476d1ce4e5b9ULL;
+    h ^= h >> 27;
+    hash = static_cast<u32>(h);
+    return true;
+}
 
-struct ExprKeyHash {
-    static u64 Hash(const ExprKey& k) noexcept {
-        u64 h = static_cast<u64>(k.op) * 0x9e3779b97f4a7c15ULL;
-        h ^= (static_cast<u64>(k.flags) << 16) ^ k.num_args;
-        for (u32 i = 0; i < k.num_args; ++i) {
-            h ^= k.args[i].bits + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
-            h ^= static_cast<u64>(k.args[i].tag) * 0xbf58476d1ce4e5b9ULL;
-        }
-        h ^= h >> 30;
-        h *= 0xbf58476d1ce4e5b9ULL;
-        h ^= h >> 27;
-        return h;
+// Both instructions passed HashExpression. Immediates compare by bits, so NaNs match themselves
+// and the two zeros stay distinct.
+bool SameExpression(const IR::Inst& a, const IR::Inst& b) {
+    if (a.GetOpcode() != b.GetOpcode() || a.Flags<u32>() != b.Flags<u32>()) {
+        return false;
     }
-};
+    const auto same = [&](std::size_t i, std::size_t j) {
+        return a.Arg(i).Resolve() == b.Arg(j).Resolve();
+    };
+    const std::size_t num_args = a.NumArgs();
+    std::size_t matching = 0;
+    while (matching < num_args && same(matching, matching)) {
+        ++matching;
+    }
+    return matching == num_args ||
+           (num_args == 2 && IsCommutativeCseOpcode(a.GetOpcode()) && same(0, 1) && same(1, 0));
+}
 
 // Dominator scopes close in reverse insertion order. Each bucket is a chain of
 // indices into the active scope stack, so leaving a scope needs no lookup.
+// Entries only keep the hash: a hash match compares the instructions.
 class ExpressionTable {
 public:
     void Reset(std::size_t count) {
+        const std::size_t capacity = std::bit_ceil(std::max<std::size_t>(32, count));
         entries.clear();
-        entries.reserve(count);
-        heads.assign(std::bit_ceil(std::max<std::size_t>(32, count)), 0);
+        entries.reserve(capacity);
+        heads.assign(capacity, 0);
     }
 
+    // Keep up to 320 KiB per compiler thread, enough for 16384 instructions.
     void TrimOversized() {
-        constexpr std::size_t kMaxRetainedEntries = 4096;
-        constexpr std::size_t kMaxRetainedHeads = 8192;
-        if (entries.capacity() > kMaxRetainedEntries) {
+        constexpr std::size_t kMaxRetained = 16384;
+        if (entries.capacity() > kMaxRetained) {
             std::vector<Entry>{}.swap(entries);
         } else {
             entries.clear();
         }
-        if (heads.capacity() > kMaxRetainedHeads) {
-            std::vector<std::size_t>{}.swap(heads);
+        if (heads.capacity() > kMaxRetained) {
+            std::vector<u32>{}.swap(heads);
         }
     }
 
@@ -413,70 +425,48 @@ public:
         return entries.size();
     }
 
-    IR::Inst* FindOrInsert(const ExprKey& key, IR::Inst* inst) {
-        const std::size_t bucket = static_cast<std::size_t>(ExprKeyHash::Hash(key)) & (heads.size() - 1);
-        std::size_t& head = heads[bucket];
-        for (std::size_t index = head; index != 0; index = entries[index - 1].previous) {
+    IR::Inst* FindOrInsert(u32 hash, IR::Inst* inst) {
+        u32& head = heads[hash & (heads.size() - 1)];
+        for (u32 index = head; index != 0; index = entries[index - 1].previous) {
             const Entry& entry = entries[index - 1];
-            if (entry.key == key) {
+            if (entry.hash == hash && SameExpression(*entry.inst, *inst)) {
                 return entry.inst;
             }
         }
-        entries.push_back({key, inst, bucket, head});
-        head = entries.size();
+        entries.push_back({inst, hash, head});
+        head = static_cast<u32>(entries.size());
         return nullptr;
     }
 
     void Restore(std::size_t mark) {
         while (entries.size() > mark) {
             const Entry& entry = entries.back();
-            heads[entry.bucket] = entry.previous;
+            heads[entry.hash & (heads.size() - 1)] = entry.previous;
             entries.pop_back();
         }
     }
 
 private:
     struct Entry {
-        ExprKey key;
         IR::Inst* inst;
-        std::size_t bucket;
-        std::size_t previous;
+        u32 hash;
+        u32 previous;
     };
     std::vector<Entry> entries;
-    std::vector<std::size_t> heads;
+    std::vector<u32> heads;
 };
 
 void ProcessBlock(IR::Block* block, ExpressionTable& table, bool allow_input_attr) {
     for (IR::Inst& inst : block->Instructions()) {
-        const IR::Opcode op = inst.GetOpcode();
-        if (op == IR::Opcode::Phi || op == IR::Opcode::Void || op == IR::Opcode::Identity) {
-            continue;
-        }
+        // Phi, Void and Identity are not eligible.
         if (!IsCseEligible(inst, allow_input_attr)) {
             continue;
         }
-        const std::size_t num_args = inst.NumArgs();
-        if (num_args > 5) {
+        u32 hash;
+        if (!HashExpression(inst, hash)) {
             continue;
         }
-        ExprKey key{};
-        key.op = op;
-        key.flags = inst.Flags<u32>();
-        key.num_args = static_cast<u32>(num_args);
-        bool ok = true;
-        for (std::size_t i = 0; i < num_args; ++i) {
-            if (!EncodeValue(inst.Arg(i), key.args[i])) {
-                ok = false;
-                break;
-            }
-        }
-        if (!ok) {
-            continue;
-        }
-        if (num_args == 2 && IsCommutativeCseOpcode(op) && key.args[1] < key.args[0]) {
-            std::swap(key.args[0], key.args[1]);
-        }
-        if (IR::Inst* const existing = table.FindOrInsert(key, &inst)) {
+        if (IR::Inst* const existing = table.FindOrInsert(hash, &inst)) {
             inst.ReplaceUsesWith(IR::Value{existing});
         }
     }

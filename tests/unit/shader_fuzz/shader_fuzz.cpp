@@ -1266,13 +1266,13 @@ void TargetedRegressionTests() {
         prog.post_order_blocks = {&b};
 
         b.AppendNewInst(IR::Opcode::SetAttribute,
-                        {IR::Value{IR::Attribute::Layer}, IR::Value{1U}, IR::Value{0U}});
-        b.AppendNewInst(IR::Opcode::GetAttributeU32,
+                        {IR::Value{IR::Attribute::Layer}, IR::Value{1.0f}, IR::Value{0U}});
+        b.AppendNewInst(IR::Opcode::GetAttribute,
                         {IR::Value{IR::Attribute::Layer}, IR::Value{0U}});
         IR::Inst& read1 = b.back();
         b.AppendNewInst(IR::Opcode::SetAttribute,
-                        {IR::Value{IR::Attribute::Layer}, IR::Value{2U}, IR::Value{0U}});
-        b.AppendNewInst(IR::Opcode::GetAttributeU32,
+                        {IR::Value{IR::Attribute::Layer}, IR::Value{2.0f}, IR::Value{0U}});
+        b.AppendNewInst(IR::Opcode::GetAttribute,
                         {IR::Value{IR::Attribute::Layer}, IR::Value{0U}});
         IR::Inst& read2 = b.back();
         b.AppendNewInst(IR::Opcode::Reference, {IR::Value{&read1}});
@@ -1283,7 +1283,7 @@ void TargetedRegressionTests() {
         Opt::SsaCsePass(prog);
         Require(ref1.Arg(0).Resolve() == IR::Value{&read1} &&
                     ref2.Arg(0).Resolve() == IR::Value{&read2} &&
-                    read2.GetOpcode() == IR::Opcode::GetAttributeU32,
+                    read2.GetOpcode() == IR::Opcode::GetAttribute,
                 "SsaCsePass must not reuse Geometry Layer read across SetAttribute(Layer)");
     }
 }

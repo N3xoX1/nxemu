@@ -5,7 +5,10 @@
 #include "yuzu_shader_recompiler/frontend/ir/program.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <exception>
 #include <vector>
 
 using namespace Shader;
@@ -17,6 +20,7 @@ public:
     stage = Stage::Fragment;
   }
   TextureType bound_type;
+  u32 cbuf_size{0x1000};
   u32 bound_samples{1};
   unsigned sample_reads{};
   u32 ReadTextureSamples(u32) override {
@@ -25,7 +29,7 @@ public:
   }
   u64 ReadInstruction(u32) override { return 0; }
   u32 ReadCbufValue(u32, u32) override { return 0; }
-  u32 ReadCbufSize(u32) override { return 0x1000; }
+  u32 ReadCbufSize(u32) override { return cbuf_size; }
   TextureType ReadTextureType(u32) override { return bound_type; }
   TexturePixelFormat ReadTexturePixelFormat(u32) override { return {}; }
   bool IsTexturePixelFormatInteger(u32) override { return false; }
@@ -174,6 +178,71 @@ void CheckSamples(const char *name, SamplesUse use, u32 bound_samples,
   }
 }
 
+u32 Evaluate(IR::Value value, u32 lane) {
+  value = value.Resolve();
+  if (value.IsImmediate())
+    return value.U32();
+  const IR::Inst *const inst = value.Inst();
+  if (inst->GetOpcode() == IR::Opcode::LaneId)
+    return lane;
+  const u32 lhs = Evaluate(inst->Arg(0), lane);
+  const u32 rhs = Evaluate(inst->Arg(1), lane);
+  switch (inst->GetOpcode()) {
+  case IR::Opcode::IAdd32:
+    return lhs + rhs;
+  case IR::Opcode::ShiftLeftLogical32:
+    return lhs << rhs;
+  case IR::Opcode::ShiftRightLogical32:
+    return lhs >> rhs;
+  case IR::Opcode::UMin32:
+    return std::min(lhs, rhs);
+  default:
+    std::abort();
+  }
+}
+
+// LDC sign-extends its displacement, so c1[((lane + 1) << 4) - 16] is a valid handle
+// array. A size query has no runtime fallback: the handle must be tracked.
+void CheckNegativeDisplacement() {
+  ObjectPool<IR::Inst> pool;
+  IR::Block block{pool};
+  IR::IREmitter ir{block};
+  ir.Prologue();
+  const IR::U32 next_lane{ir.IAdd(ir.LaneId(), ir.Imm32(1))};
+  const IR::U32 offset{
+      ir.IAdd(ir.ShiftLeftLogical(next_lane, ir.Imm32(4)), ir.Imm32(-16))};
+  const IR::Value query{ir.ImageQueryDimension(ir.GetCbuf(ir.Imm32(1), offset),
+                                               ir.Imm32(0), ir.Imm1(false))};
+  ir.Epilogue();
+  IR::Program program{};
+  program.stage = Stage::Fragment;
+  program.blocks = {&block};
+  program.post_order_blocks = {&block};
+  ::Environment env{TextureType::Color2D};
+  env.cbuf_size = 512;
+  HostTranslateInfo host{};
+  host.support_separate_sampler = true;
+  host.max_bindless_descriptors_per_stage = 4096;
+  try {
+    Optimization::TexturePass(env, program, host);
+  } catch (const std::exception &e) {
+    ++failures;
+    std::fprintf(stderr, "FAIL: negative displacement: %s\n", e.what());
+    return;
+  }
+  bool valid = program.info.texture_descriptors.size() == 1;
+  if (valid) {
+    const TextureDescriptor &desc = program.info.texture_descriptors.front();
+    valid = desc.cbuf_offset == 0 && desc.count == 32 && desc.stride == 16;
+    for (u32 lane = 0; valid && lane < 32; ++lane)
+      valid = Evaluate(query.Inst()->Arg(0), lane) == lane;
+  }
+  if (!valid) {
+    ++failures;
+    std::fputs("FAIL: negative displacement selects another handle\n", stderr);
+  }
+}
+
 int main() {
   using enum TextureType;
   CheckSamples("query only, 1x texture", SamplesUse::QueryOnly, 1, false, true);
@@ -210,6 +279,7 @@ int main() {
          {Op::Query},
          {Op::Sample, Color2D}},
         Color1D, Color2D);
+  CheckNegativeDisplacement();
   if (failures != 0)
     return 1;
   std::puts("texture query type tests passed");
