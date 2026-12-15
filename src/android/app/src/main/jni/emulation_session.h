@@ -18,6 +18,7 @@
 #include "android_render_window.h"
 
 struct ANativeWindow;
+class UiApplets;
 
 class EmulationSession
 {
@@ -151,6 +152,7 @@ private:
     std::unique_ptr<SystemModules> m_system_modules;
     ANativeWindow * m_native_window = nullptr;
     float m_pixel_ratio = 1.0f;
+    UiApplets * m_applets = nullptr;
 
     // Programs in a multi-program title (e.g. a collection's menu and its games) ask the frontend to load
     // another program from the same file, or to go back when they exit. See EmulatorSession on desktop.

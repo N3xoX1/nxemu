@@ -11,15 +11,12 @@
 #include "hotkeys.h"
 #include "loading_screen.h"
 #include "menu_bar.h"
-#include "applet_message.h"
-#include "mii_editor.h"
 #include "popup_menu.h"
 #include "profiles_dialog.h"
 #include "settings_context.h"
 #include <nxemu-core/settings/gpu_accuracy.h>
 #include "performance_overlay.h"
 #include "settings_page.h"
-#include "software_keyboard.h"
 #include "tooltip.h"
 #include "user_profiles.h"
 #include "volume_control.h"
@@ -27,8 +24,12 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <nxemu/ui/applets/applet_message.h>
+#include <nxemu/ui/applets/mii_editor.h>
+#include <nxemu/ui/applets/software_keyboard.h>
+#include <nxemu/ui/applets/system_browser.h>
 #include <nxemu/ui/emulation/emulator_session.h>
-#include <nxemu/ui/host/system_browser.h>
+#include <nxemu/ui/host/shell.h>
 #include <nxemu/ui/host/ui_window.h>
 #include <nxemu/ui/library/game_library.h>
 #include <nxemu/ui/library/game_directory_watcher.h>
@@ -289,7 +290,8 @@ private:
     std::unique_ptr<SoftwareKeyboard> m_softwareKeyboard;
     std::unique_ptr<MiiEditor> m_miiEditor;
     std::unique_ptr<AppletMessage> m_appletMessage;
-    SystemBrowser m_systemBrowser;
+    // The system's browser opens a page's file without the arguments after its '?'.
+    SystemBrowser m_systemBrowser{[](const std::string & target, bool file, const std::string &) { QueueOpen(target, file); }};
     std::unique_ptr<GameDetailsPanel> m_detailsPanel;
     GameDetails m_details;
     bool m_detailsDirty = false;

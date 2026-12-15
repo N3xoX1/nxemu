@@ -1,9 +1,5 @@
 #include "system_browser.h"
-#include "shell.h"
-#include <SDL3/SDL.h>
 #include <filesystem>
-#include <memory>
-#include <string>
 #include <string_view>
 
 namespace
@@ -52,37 +48,19 @@ std::string LocalPage(std::string_view url)
     return std::filesystem::symlink_status(path, error).type() == std::filesystem::file_type::regular ? std::string(file) : std::string();
 }
 
-struct Launch
+// The page reads these from its own address, such as which of the game's actions the player has unlocked.
+std::string PageArguments(std::string_view url)
 {
-    std::string target;
-    bool file;
-};
-
-void SDLCALL LaunchOnMainThread(void * user_data)
-{
-    const std::unique_ptr<Launch> launch(static_cast<Launch *>(user_data));
-    if (launch->file)
-    {
-        OpenFile(launch->target);
-    }
-    else
-    {
-        OpenUrl(launch->target);
-    }
-}
-
-// SDL opens URLs from the main thread only. The applet runs on a guest core: the launch waits there for the
-// UI loop, so a slow browser start never holds the game.
-void QueueLaunch(std::string target, bool file)
-{
-    std::unique_ptr<Launch> launch = std::make_unique<Launch>(Launch{std::move(target), file});
-    if (SDL_RunOnMainThread(LaunchOnMainThread, launch.get(), false))
-    {
-        launch.release();
-    }
+    const size_t start = url.find('?');
+    return start == std::string_view::npos ? std::string() : std::string(url.substr(start + 1));
 }
 
 } // namespace
+
+SystemBrowser::SystemBrowser(Open open) :
+    m_open(std::move(open))
+{
+}
 
 void SystemBrowser::Close()
 {
@@ -95,10 +73,11 @@ void SystemBrowser::OpenLocalWebPage(const char * local_url_utf8, void * extract
     {
         extract_romfs(extract_user_data);
     }
-    const std::string page = LocalPage(local_url_utf8 != nullptr ? local_url_utf8 : "");
+    const std::string_view url = local_url_utf8 != nullptr ? local_url_utf8 : "";
+    const std::string page = LocalPage(url);
     if (!page.empty())
     {
-        QueueLaunch(page, true);
+        m_open(page, true, PageArguments(url));
     }
     if (open_callback != nullptr)
     {
@@ -111,7 +90,7 @@ void SystemBrowser::OpenExternalWebPage(const char * external_url_utf8, void * u
     const std::string url = external_url_utf8 != nullptr ? external_url_utf8 : "";
     if (IsWebUrl(url))
     {
-        QueueLaunch(url, false);
+        m_open(url, false, std::string());
     }
     if (callback != nullptr)
     {

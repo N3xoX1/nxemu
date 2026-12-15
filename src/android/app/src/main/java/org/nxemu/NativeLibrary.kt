@@ -1,10 +1,14 @@
 package org.nxemu
 
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
+import org.nxemu.utils.WebPages
+import java.io.File
 import java.net.URLDecoder
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -15,6 +19,7 @@ object NativeLibrary {
 
     private val settingChangedListeners = CopyOnWriteArrayList<(String) -> Unit>()
     private val programEventListeners = CopyOnWriteArrayList<() -> Unit>()
+    private val appletsShownListeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
 
     // EmulationSession::ProgramEventResult in jni/emulation_session.h
     const val PROGRAM_EVENT_NONE = 0
@@ -34,6 +39,32 @@ object NativeLibrary {
     @JvmStatic
     fun onProgramEvent() {
         programEventListeners.forEach { listener -> listener() }
+    }
+
+    fun addAppletsShownListener(listener: (Boolean) -> Unit) {
+        appletsShownListeners.add(listener)
+    }
+
+    fun removeAppletsShownListener(listener: (Boolean) -> Unit) {
+        appletsShownListeners.remove(listener)
+    }
+
+    /** Called from the native interface thread when the game opens an applet or the last one closes. */
+    @JvmStatic
+    fun onAppletsShown(shown: Boolean) {
+        appletsShownListeners.forEach { listener -> listener(shown) }
+    }
+
+    /** Called from the native interface thread when the game opens a web page, or an HTML file it holds. */
+    @JvmStatic
+    fun openWebPage(target: String, file: Boolean, pageArguments: String) {
+        Handler(Looper.getMainLooper()).post {
+            if (file) {
+                WebPages.openOfflinePage(NxEmuApplication.appContext, File(target), pageArguments)
+            } else {
+                WebPages.openInBrowser(NxEmuApplication.appContext, Uri.parse(target))
+            }
+        }
     }
 
     fun addSettingChangedListener(listener: (String) -> Unit) {

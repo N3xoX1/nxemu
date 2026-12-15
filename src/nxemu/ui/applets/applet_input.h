@@ -1,11 +1,11 @@
 #pragma once
-#include <SDL3/SDL.h>
 #include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
 #include <nxemu-module-spec/input.h>
 #include <nxemu-module-spec/operating_system.h>
+#include <nxemu-module-spec/video.h>
 #include <vector>
 
 namespace Rml
@@ -64,6 +64,12 @@ IInputMapping & AppletMapping(ISystemModules & modules, NpadIdType id);
 std::string AppletControllerRml(NpadIdType id, NpadStyleIndex style);
 // Button badge: a, b, x, y, l, r or plus.
 std::string AppletButtonRml(const char * button, const char * extraClass = "");
+
+// How much the applets blur the game's picture behind them, in its pixels.
+constexpr int kAppletBackdropBlurRadius = 8;
+
+// The picture the console keeps of the game for its applets, as RGBA; empty when there is none.
+std::vector<uint8_t> ReadGamePicture(IVideo & video, uint32_t & width, uint32_t & height);
 
 // The game's last picture, blurred, that some applets draw behind them. capture returns an image source holding it
 // (empty when there is none), release frees it once the applet closes.

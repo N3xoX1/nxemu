@@ -1,6 +1,5 @@
 package org.nxemu.ui.main
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
@@ -19,13 +18,10 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.ViewConfiguration
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -50,10 +46,10 @@ import org.nxemu.utils.GpuDriverHelper
 import org.nxemu.utils.InputHandler
 import org.nxemu.utils.ThemeHelper
 import org.nxemu.utils.Translation.tr
-import kotlin.math.abs
 
 open class MainActivity : ComponentActivity() {
     private lateinit var surfaceView: SurfaceView
+    private lateinit var uiSurface: UiSurface
     private lateinit var textInput: EditText
     private var settingTextInput = false
     private var screen = 0L
@@ -61,16 +57,6 @@ open class MainActivity : ComponentActivity() {
     private var emulationLaunchPending = false
     private val firmware = FirmwareInstallFlow(this) { dispatchUiEvent("firmware", "") }
     val gameData = GameDataActions(this) { dispatchUiEvent("gameDataChanged", "") }
-    private var touchPointer = MotionEvent.INVALID_POINTER_ID
-    private var touchDownX = 0f
-    private var touchDownY = 0f
-    private var longPressed = false
-    private val longPress = Runnable {
-        longPressed = true
-        NativeUi.touch(screen, NativeUi.TOUCH_CANCEL, touchDownX, touchDownY)
-        surfaceView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        dispatchUiEvent("longPress", "$touchDownX $touchDownY")
-    }
     private var stickX = 0
     private var stickY = 0
 
@@ -147,7 +133,6 @@ open class MainActivity : ComponentActivity() {
         uri?.let { firmware.install(it.toString()) }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         if (this !is SettingsActivity) {
             installSplashScreen()
@@ -164,21 +149,7 @@ open class MainActivity : ComponentActivity() {
         }
         screen = NativeUi.create(UiHost(this), mode)
         surfaceView = SurfaceView(this)
-        surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) {}
-
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                NativeUi.setSurface(screen, holder.surface, width, height)
-            }
-
-            override fun surfaceDestroyed(holder: SurfaceHolder) {
-                NativeUi.setSurface(screen, null, 0, 0)
-            }
-        })
-        surfaceView.setOnTouchListener { _, event ->
-            forwardTouch(event)
-            true
-        }
+        uiSurface = UiSurface(surfaceView, screen, onLongPress = { x, y -> dispatchUiEvent("longPress", "$x $y") })
         ViewCompat.setOnApplyWindowInsetsListener(surfaceView) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             NativeUi.setMetrics(screen, resources.displayMetrics.density, bars.left, bars.top, bars.right, bars.bottom)
@@ -296,48 +267,9 @@ open class MainActivity : ComponentActivity() {
         firmware.dismiss()
         NativeLibrary.removeSettingChangedListener(settingChangedForwarder)
         surfaceView.removeCallbacks(stickRepeat)
-        surfaceView.removeCallbacks(longPress)
+        uiSurface.release()
         NativeUi.destroy(screen)
         super.onDestroy()
-    }
-
-    private fun forwardTouch(event: MotionEvent) {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                touchPointer = event.getPointerId(0)
-                touchDownX = event.x
-                touchDownY = event.y
-                longPressed = false
-                surfaceView.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
-                NativeUi.touch(screen, NativeUi.TOUCH_DOWN, event.x, event.y)
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val index = event.findPointerIndex(touchPointer)
-                if (index >= 0 && !longPressed) {
-                    val slop = ViewConfiguration.get(this).scaledTouchSlop
-                    if (abs(event.getX(index) - touchDownX) > slop || abs(event.getY(index) - touchDownY) > slop) {
-                        surfaceView.removeCallbacks(longPress)
-                    }
-                    NativeUi.touch(screen, NativeUi.TOUCH_MOVE, event.getX(index), event.getY(index))
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                if (event.getPointerId(event.actionIndex) == touchPointer) {
-                    surfaceView.removeCallbacks(longPress)
-                    if (!longPressed) {
-                        NativeUi.touch(screen, NativeUi.TOUCH_UP, event.getX(event.actionIndex), event.getY(event.actionIndex))
-                    }
-                    touchPointer = MotionEvent.INVALID_POINTER_ID
-                }
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                surfaceView.removeCallbacks(longPress)
-                if (!longPressed) {
-                    NativeUi.touch(screen, NativeUi.TOUCH_CANCEL, event.x, event.y)
-                }
-                touchPointer = MotionEvent.INVALID_POINTER_ID
-            }
-        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

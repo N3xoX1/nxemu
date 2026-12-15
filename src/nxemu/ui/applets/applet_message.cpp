@@ -1,11 +1,11 @@
 #include "applet_message.h"
-#include "rml_events.h"
+#include <nxemu/ui/views/rml_events.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Event.h>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
-#include <nxemu/ui/i18n/translation.h>
+#include <nxemu-core/i18n/translation.h>
 
 namespace
 {
@@ -62,7 +62,7 @@ std::string ErrorTimeText(int64_t time)
         return {};
     }
 #endif
-    // TRANSLATORS: strftime format of the date and time an error occurred.
+    // Translators: strftime format of the date and time an error occurred.
     const std::string format = Tr("%m/%d/%Y %H:%M");
     char text[64];
     const size_t length = std::strftime(text, sizeof(text), format.c_str(), &local);
@@ -137,8 +137,14 @@ void AppletMessage::SetBackdrop(std::function<std::string()> capture, std::funct
 
 void AppletMessage::Push(Command command) const
 {
-    std::lock_guard<std::mutex> lock(m_queueMutex);
-    m_commands.push_back(std::move(command));
+    {
+        std::lock_guard<std::mutex> lock(m_queueMutex);
+        m_commands.push_back(std::move(command));
+    }
+    if (m_wake)
+    {
+        m_wake();
+    }
 }
 
 void AppletMessage::Close()
@@ -401,44 +407,4 @@ void AppletMessage::Render()
                               "</span></div>");
     }
     m_body->SetInnerRML(ErrorRml());
-}
-
-bool AppletMessage::HandleEvent(const SDL_Event & event)
-{
-    if (!m_visible)
-    {
-        return false;
-    }
-    if (event.type == SDL_EVENT_TEXT_INPUT)
-    {
-        return true;
-    }
-    if (event.type != SDL_EVENT_KEY_DOWN)
-    {
-        return false;
-    }
-    switch (event.key.key)
-    {
-    case SDLK_RETURN:
-    case SDLK_KP_ENTER:
-    case SDLK_SPACE:
-        if (m_shown.kind != Kind::ErrorPage)
-        {
-            Activate();
-        }
-        return true;
-    case SDLK_ESCAPE:
-    case SDLK_BACKSPACE:
-        Done();
-        return true;
-    case SDLK_LEFT:
-        MoveFocus(-1);
-        return true;
-    case SDLK_RIGHT:
-        MoveFocus(1);
-        return true;
-    default:
-        // Other keys reach the emulated controller, which this screen also reads.
-        return false;
-    }
 }

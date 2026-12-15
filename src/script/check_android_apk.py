@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 EXPECTED = {f"libnxemu-{name}.so" for name in ("android", "cpu", "input", "loader", "os", "video")}
-EXPECTED_ASSETS = {"assets/game_defaults.json"}
+EXPECTED_ASSETS = {"assets/game_defaults.json", "assets/ui/applets.rcss", "assets/ui/images/osk/shift.png"}
 SYSTEM = {
     "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so",
     "libvulkan.so", "libmediandk.so", "libOpenSLES.so", "libEGL.so",

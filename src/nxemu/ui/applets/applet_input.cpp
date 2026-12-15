@@ -1,5 +1,6 @@
 #include "applet_input.h"
 #include <RmlUi/Core/Element.h>
+#include <chrono>
 #include <cmath>
 #include <nxemu-module-spec/operating_system.h>
 
@@ -108,7 +109,7 @@ std::array<bool, static_cast<size_t>(AppletButton::Count)> AppletInput::ReadButt
 std::vector<AppletButton> AppletInput::Poll(ISystemModules & modules)
 {
     const std::array<bool, static_cast<size_t>(AppletButton::Count)> down = ReadButtons(modules);
-    const uint64_t now = SDL_GetTicks();
+    const uint64_t now = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
     std::vector<AppletButton> pressed;
     for (size_t index = 0; index < down.size(); ++index)
     {
@@ -173,6 +174,19 @@ std::string AppletControllerRml(NpadIdType id, NpadStyleIndex style)
 std::string AppletButtonRml(const char * button, const char * extraClass)
 {
     return std::string("<img class=\"osk-badge ") + extraClass + "\" src=\"images/osk/button-" + button + ".png\" />";
+}
+
+std::vector<uint8_t> ReadGamePicture(IVideo & video, uint32_t & width, uint32_t & height)
+{
+    width = 0;
+    height = 0;
+    std::vector<uint8_t> pixels(video.GetLinearAppletCaptureBuffer(nullptr, 0, &width, &height));
+    const uint32_t size = static_cast<uint32_t>(pixels.size());
+    if (size == 0 || video.GetLinearAppletCaptureBuffer(pixels.data(), size, &width, &height) != size || size < static_cast<size_t>(width) * height * 4)
+    {
+        return {};
+    }
+    return pixels;
 }
 
 void AppletBackdrop::SetSource(std::function<std::string()> capture, std::function<void(const std::string &)> release)

@@ -12,12 +12,11 @@ import android.widget.Button
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import org.nxemu.R
 import org.nxemu.overlay.InputOverlay
 import org.nxemu.overlay.model.OverlayLayout
 import org.nxemu.utils.NativeConfig
+import org.nxemu.utils.ThemeHelper
 import org.nxemu.utils.Translation.tr
 
 class OverlayLayoutActivity : ComponentActivity() {
@@ -31,10 +30,7 @@ class OverlayLayoutActivity : ComponentActivity() {
         setContentView(R.layout.activity_overlay_layout)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        ThemeHelper.hideSystemBars(this)
 
         surfaceInputOverlay = findViewById(R.id.surface_input_overlay)
         surfaceInputOverlay.holder.addCallback(object : SurfaceHolder.Callback {
@@ -76,11 +72,7 @@ class OverlayLayoutActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            WindowCompat.getInsetsController(window, window.decorView).apply {
-                hide(WindowInsetsCompat.Type.systemBars())
-                systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
+            ThemeHelper.hideSystemBars(this)
         }
     }
 

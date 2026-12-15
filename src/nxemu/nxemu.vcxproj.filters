@@ -73,6 +73,12 @@
     <Filter Include="Header Files\ui\library">
       <UniqueIdentifier>{b83e2c57-61fa-4d09-9c4e-2a7f5d0e1b93}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\ui\applets">
+      <UniqueIdentifier>{a8d9fbae-71a0-4617-9431-d89a2c457817}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\ui\applets">
+      <UniqueIdentifier>{ca1e13ba-9a21-45ac-b6d2-38ebd2eb7ee0}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="cli_options.cpp">
@@ -238,18 +244,6 @@
     <ClCompile Include="ui\views\message_dialog.cpp">
       <Filter>Source Files\ui\views</Filter>
     </ClCompile>
-    <ClCompile Include="ui\views\applet_input.cpp">
-      <Filter>Source Files\ui\views</Filter>
-    </ClCompile>
-    <ClCompile Include="ui\views\mii_editor.cpp">
-      <Filter>Source Files\ui\views</Filter>
-    </ClCompile>
-    <ClCompile Include="ui\views\applet_message.cpp">
-      <Filter>Source Files\ui\views</Filter>
-    </ClCompile>
-    <ClCompile Include="ui\views\software_keyboard.cpp">
-      <Filter>Source Files\ui\views</Filter>
-    </ClCompile>
     <ClCompile Include="ui\views\performance_overlay.cpp">
       <Filter>Source Files\ui\views</Filter>
     </ClCompile>
@@ -257,6 +251,30 @@
       <Filter>Source Files\ui\views</Filter>
     </ClCompile>
     <ClCompile Include="ui\views\rml_events.cpp">
+      <Filter>Source Files\ui\views</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\applets\applet_input.cpp">
+      <Filter>Source Files\ui\applets</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\applets\applet_message.cpp">
+      <Filter>Source Files\ui\applets</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\applets\applet_palette.cpp">
+      <Filter>Source Files\ui\applets</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\applets\image_blur.cpp">
+      <Filter>Source Files\ui\applets</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\applets\mii_editor.cpp">
+      <Filter>Source Files\ui\applets</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\applets\software_keyboard.cpp">
+      <Filter>Source Files\ui\applets</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\applets\system_browser.cpp">
+      <Filter>Source Files\ui\applets</Filter>
+    </ClCompile>
+    <ClCompile Include="ui\views\applet_keys.cpp">
       <Filter>Source Files\ui\views</Filter>
     </ClCompile>
     <ClCompile Include="ui\views\advanced_dialog.cpp">
@@ -349,9 +367,6 @@
     <ClCompile Include="ui\host\shell.cpp">
       <Filter>Source Files\ui\host</Filter>
     </ClCompile>
-    <ClCompile Include="ui\host\system_browser.cpp">
-      <Filter>Source Files\ui\host</Filter>
-    </ClCompile>
     <ClCompile Include="ui\library\game_directory_notifications.cpp">
       <Filter>Source Files\ui\library</Filter>
     </ClCompile>
@@ -406,18 +421,6 @@
     <ClInclude Include="ui\views\message_dialog.h">
       <Filter>Header Files\ui\views</Filter>
     </ClInclude>
-    <ClInclude Include="ui\views\applet_input.h">
-      <Filter>Header Files\ui\views</Filter>
-    </ClInclude>
-    <ClInclude Include="ui\views\mii_editor.h">
-      <Filter>Header Files\ui\views</Filter>
-    </ClInclude>
-    <ClInclude Include="ui\views\applet_message.h">
-      <Filter>Header Files\ui\views</Filter>
-    </ClInclude>
-    <ClInclude Include="ui\views\software_keyboard.h">
-      <Filter>Header Files\ui\views</Filter>
-    </ClInclude>
     <ClInclude Include="ui\views\performance_overlay.h">
       <Filter>Header Files\ui\views</Filter>
     </ClInclude>
@@ -426,6 +429,27 @@
     </ClInclude>
     <ClInclude Include="ui\views\rml_events.h">
       <Filter>Header Files\ui\views</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\applets\applet_input.h">
+      <Filter>Header Files\ui\applets</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\applets\applet_message.h">
+      <Filter>Header Files\ui\applets</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\applets\applet_palette.h">
+      <Filter>Header Files\ui\applets</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\applets\image_blur.h">
+      <Filter>Header Files\ui\applets</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\applets\mii_editor.h">
+      <Filter>Header Files\ui\applets</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\applets\software_keyboard.h">
+      <Filter>Header Files\ui\applets</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\applets\system_browser.h">
+      <Filter>Header Files\ui\applets</Filter>
     </ClInclude>
     <ClInclude Include="ui\views\advanced_dialog.h">
       <Filter>Header Files\ui\views</Filter>
@@ -527,9 +551,6 @@
       <Filter>Header Files\ui\host</Filter>
     </ClInclude>
     <ClInclude Include="ui\host\shell.h">
-      <Filter>Header Files\ui\host</Filter>
-    </ClInclude>
-    <ClInclude Include="ui\host\system_browser.h">
       <Filter>Header Files\ui\host</Filter>
     </ClInclude>
     <ClInclude Include="ui\platform\native_window.h">

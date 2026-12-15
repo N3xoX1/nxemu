@@ -1,8 +1,8 @@
 #include "mii_editor.h"
-#include "rml_events.h"
+#include <nxemu/ui/views/rml_events.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Event.h>
-#include <nxemu/ui/i18n/translation.h>
+#include <nxemu-core/i18n/translation.h>
 
 namespace
 {
@@ -59,8 +59,14 @@ MiiEditor::~MiiEditor()
 
 void MiiEditor::Push(Command command) const
 {
-    std::lock_guard<std::mutex> lock(m_queueMutex);
-    m_commands.push_back(command);
+    {
+        std::lock_guard<std::mutex> lock(m_queueMutex);
+        m_commands.push_back(command);
+    }
+    if (m_wake)
+    {
+        m_wake();
+    }
 }
 
 void MiiEditor::Close()
@@ -213,33 +219,4 @@ void MiiEditor::Render()
     m_legend->SetInnerRML(AppletControllerRml(m_legendController, m_legendStyle) +
                           "<div class=\"osk-legend-spacer\" /><div class=\"osk-legend-item\">" + AppletButtonRml("a") + "<span>" + Escape(Tr("Done")) +
                           "</span></div>");
-}
-
-bool MiiEditor::HandleEvent(const SDL_Event & event)
-{
-    if (!m_visible)
-    {
-        return false;
-    }
-    if (event.type == SDL_EVENT_TEXT_INPUT)
-    {
-        return true;
-    }
-    if (event.type != SDL_EVENT_KEY_DOWN)
-    {
-        return false;
-    }
-    switch (event.key.key)
-    {
-    case SDLK_RETURN:
-    case SDLK_KP_ENTER:
-    case SDLK_SPACE:
-    case SDLK_ESCAPE:
-    case SDLK_BACKSPACE:
-        Done();
-        return true;
-    default:
-        // Other keys reach the emulated controller, which this screen also reads.
-        return false;
-    }
 }
