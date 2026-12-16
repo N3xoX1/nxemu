@@ -620,7 +620,7 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
                     for (std::unordered_map<uint64_t, ExitCost>& rows : counters.exits) rows.clear();
                 }
                 if (std::FILE* file = stats_path && *stats_path ? std::fopen(stats_path, "a") : nullptr) {
-                    std::fprintf(file, "%.6f,%u,%.9f,%.9f,%llu,%llu,%llu,%llu,%llu,%zu,%zu,%llu,%u,%u,%llu,%zu,%zu,%llu,%llu,%llu,%llu,%llu\n",
+                    std::fprintf(file, "%.6f,%u,%.9f,%.9f,%llu,%llu,%llu,%llu,%llu,%zu,%zu,%llu,%u,%u,%llu,%zu,%zu,%llu,%llu,%llu,%llu,%llu,%zu,%llu\n",
                         now, m_coreIndex, counters.total, counters.aot,
                         (unsigned long long)counters.runs, (unsigned long long)counters.hits,
                         (unsigned long long)stats.compiled_ok, (unsigned long long)stats.compiled_fail,
@@ -631,7 +631,8 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
                         size_t(stats.profiler.functions_tracked), stats.arena_used_bytes,
                         (unsigned long long)counters.native_entries,
                         (unsigned long long)counters.budget_hits, (unsigned long long)counters.indirect_hits,
-                        (unsigned long long)counters.mismatch_hits, (unsigned long long)counters.return_hits);
+                        (unsigned long long)counters.mismatch_hits, (unsigned long long)counters.return_hits,
+                        stats.recipe_pending, (unsigned long long)stats.compiled_from_recipe);
                     std::fclose(file);
                 }
             }

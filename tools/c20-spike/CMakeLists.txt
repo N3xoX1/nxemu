@@ -46,6 +46,7 @@ target_compile_definitions(c20-zstd PRIVATE ZSTD_DISABLE_ASM=1)
 set(AOT_DIR ${REPO_ROOT}/src/nxemu-cpu/aot)
 add_library(c20-aot STATIC
     ${AOT_DIR}/aot_cache_store.cpp
+    ${AOT_DIR}/aot_recipe.cpp
     ${AOT_DIR}/aot_profiler.cpp
     ${AOT_DIR}/aot_runtime.cpp
     ${AOT_DIR}/aot_compiler.cpp

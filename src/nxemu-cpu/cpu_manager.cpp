@@ -4,6 +4,7 @@
 #include "cpu_settings.h"
 #if defined(_M_X64) || defined(__x86_64__)
 #include "aot/aot_compiler.h"
+#include "aot/aot_recipe.h"
 #include "aot/aot_runtime.h"
 #endif
 #include "patch/patch_collection.h"
@@ -40,6 +41,20 @@ bool CanUseAot()
           cpuSettings.cpuopt_unsafe_fastmem_check &&
           cpuSettings.cpuopt_unsafe_ignore_global_monitor));
     return supported && config_compatible && IsFastmemEnabled() && IsAotTierEnabled();
+}
+
+std::filesystem::path AotCacheDir()
+{
+    if (const char * dir = std::getenv("NXEMU_AOT_CACHE_DIR"); dir && dir[0] != '\0')
+    {
+        return dir;
+    }
+    std::filesystem::path cache_root = Common::FS::GetYuzuPath(Common::FS::YuzuPath::CacheDir);
+    if (!cache_root.empty())
+    {
+        return cache_root / "aot";
+    }
+    return std::filesystem::temp_directory_path() / "nxemu-aot-cache";
 }
 }
 #endif
@@ -130,22 +145,7 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                 tier_opts.late_threshold = threshold("NXEMU_AOT_LATE_THRESHOLD", 128, true);
                 tier_opts.max_tracked = threshold("NXEMU_AOT_MAX_TRACKED", 262144);
                 tier_opts.chain_threshold = threshold("NXEMU_AOT_CHAIN_THRESHOLD", 2);
-                if (const char * dir = std::getenv("NXEMU_AOT_CACHE_DIR"); dir && dir[0] != '\0')
-                {
-                    tier_opts.cache_dir = dir;
-                }
-                else
-                {
-                    std::filesystem::path cache_root = Common::FS::GetYuzuPath(Common::FS::YuzuPath::CacheDir);
-                    if (!cache_root.empty())
-                    {
-                        tier_opts.cache_dir = cache_root / "aot";
-                    }
-                    else
-                    {
-                        tier_opts.cache_dir = std::filesystem::temp_directory_path() / "nxemu-aot-cache";
-                    }
-                }
+                tier_opts.cache_dir = AotCacheDir();
                 tier_opts.cache_config = NxCpu::Aot::MakeDefaultHostConfig(
                     NxCpu::Aot::CodegenId::OwnSsaV1, 46, comp_opts.ToAbiId(), comp_opts.ToIrOptionFlags());
                 tier_opts.cache_config.ir_options |= NxCpu::Aot::IrOptShareRegions;
@@ -176,6 +176,10 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                     (void)m_aot_tier->RegisterModule(mod.code_base, mod.code_size, key, mod.targets);
                 }
                 m_pending_aot_modules.clear();
+                if (m_title_id != 0)
+                {
+                    m_aot_tier->SetApplication(m_title_id, m_title_version);
+                }
             }
             core->SetAotTier(m_aot_tier);
         }
@@ -212,6 +216,53 @@ void CpuInterface::RegisterCodeModule(uint64_t code_base, uint64_t code_size, co
     (void)code_size;
     (void)code_bytes;
     (void)code_bytes_size;
+#endif
+}
+
+void CpuInterface::SetApplication(uint64_t title_id, const char * display_version)
+{
+#if defined(_M_X64) || defined(__x86_64__)
+    std::lock_guard lock(m_aot_mutex);
+    m_title_id = title_id;
+    m_title_version = display_version ? display_version : "";
+    if (m_aot_tier)
+    {
+        m_aot_tier->SetApplication(m_title_id, m_title_version);
+    }
+#else
+    (void)title_id;
+    (void)display_version;
+#endif
+}
+
+uint64_t CpuInterface::ExportAotRecipes(uint64_t title_id, const char * display_version, const char * pack_path)
+{
+#if defined(_M_X64) || defined(__x86_64__)
+    if (!pack_path || !*pack_path)
+    {
+        return 0;
+    }
+    return NxCpu::Aot::ExportRecipePack(AotCacheDir(), title_id, display_version ? display_version : "", std::filesystem::u8path(pack_path));
+#else
+    (void)title_id;
+    (void)display_version;
+    (void)pack_path;
+    return 0;
+#endif
+}
+
+int64_t CpuInterface::ImportAotRecipes(const char * pack_path, uint64_t title_id)
+{
+#if defined(_M_X64) || defined(__x86_64__)
+    if (!pack_path || !*pack_path)
+    {
+        return NxCpu::Aot::kImportInvalid;
+    }
+    return NxCpu::Aot::ImportRecipePack(AotCacheDir(), std::filesystem::u8path(pack_path), nullptr, title_id);
+#else
+    (void)pack_path;
+    (void)title_id;
+    return -1;
 #endif
 }
 

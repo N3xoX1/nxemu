@@ -279,6 +279,13 @@ nxinterface ICpu
     virtual ICpuCore * CreateCpuCore(ICoreSystem & system, bool is64Bit, bool usesWallClock, IKernelProcess & process, uint32_t coreIndex) = 0;
     virtual void RegisterCodeModule(uint64_t code_base, uint64_t code_size, const uint8_t * code_bytes, uint32_t code_bytes_size) = 0;
     virtual void UnregisterCodeModule(uint64_t code_base, uint64_t code_size) = 0;
+    // The running game and its display version: AOT recipes are exported per version
+    virtual void SetApplication(uint64_t title_id, const char * display_version) = 0;
+    // Writes the AOT recipes of one game version to pack_path. Returns the number of functions, 0 if none.
+    virtual uint64_t ExportAotRecipes(uint64_t title_id, const char * display_version, const char * pack_path) = 0;
+    // Merges an AOT recipe pack of title_id into the cache. Returns the functions added,
+    // -1 if the pack is not valid, -2 if it belongs to another game (nothing imported).
+    virtual int64_t ImportAotRecipes(const char * pack_path, uint64_t title_id) = 0;
 };
 
 EXPORT ICpu * CALL CreateCpu(ISystemModules & modules);

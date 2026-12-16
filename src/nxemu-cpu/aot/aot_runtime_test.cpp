@@ -6,6 +6,7 @@
 // Release builds define NDEBUG: the checks below must still run.
 #undef NDEBUG
 #include "aot_runtime.h"
+#include "aot_recipe.h"
 
 #include <atomic>
 #include <cassert>
@@ -341,8 +342,99 @@ void TestPlacedCodeReleasedFromHeap() {
     std::filesystem::remove_all(dir, ec);
 }
 
+// A recipe rebuilds the functions of a deleted cache without waiting for them to become hot
+void TestRecipeRebuild() {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nxemu_t72_recipe_test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    const AotCacheConfig cfg = MakeDefaultHostConfig(CodegenId::OwnSsaV1, 7, AbiId::OwnStrict, 0);
+    const AotModuleKey key = MakeKey(0x44);
+    constexpr uint64_t kBase = 0x80006000ull;
+    constexpr uint64_t kSize = 0x100000ull;
+    std::atomic<uint32_t> compile_calls{0};
+    std::atomic<uint32_t> recipe_checks{0};
+    auto compiler = [&](const HotFunctionJob& job, AotEntry& out) -> bool {
+        compile_calls.fetch_add(1, std::memory_order_relaxed);
+        if (job.from_recipe && job.checked_sites == std::vector<uint32_t>{0x123}) recipe_checks.fetch_add(1);
+        out.module_offset = job.module_offset;
+        out.guest_inst_count = 4;
+        out.code = EmitAddImmX64(1);
+        out.guest_ranges.push_back(AotCodeRange{job.module_offset, 16, 0, job.module_offset});
+        if (job.module_offset == 0x700) {
+            AotTrapSite site;
+            site.resume_offset = 2;
+            site.bytes = 4;
+            site.id = 0x123u | Fault::kSiteChecked;
+            out.trap_sites.push_back(site);
+        }
+        return true;
+    };
+    BackgroundTierOptions opts;
+    opts.cache_dir = dir;
+    opts.cache_config = cfg;
+    opts.hot_threshold = 16;
+    {
+        AotBackgroundTier tier(opts, compiler);
+        tier.RegisterModule(kBase, kSize, key);
+        for (const uint64_t off : {0x500ull, 0x600ull, 0x700ull}) {
+            for (int i = 0; i < 16; ++i) (void)tier.LookupOrProfile(kBase + off);
+        }
+        tier.WaitIdle();
+        assert(compile_calls.load() == 3);
+        assert(tier.FlushToDisk() == 1);
+    }
+    const std::filesystem::path recipe_path = dir / RecipeFileName(key);
+    AotRecipe recipe;
+    assert(ReadRecipeFile(recipe_path, recipe) && recipe.entries.size() == 3);
+    assert((recipe.entries[2] == AotRecipeEntry{0x700, {0x123}}));
+    // A new build: no compiled code left, only the recipe
+    for (const std::filesystem::directory_entry& f : std::filesystem::directory_iterator(dir)) {
+        if (f.path().extension() == ".nxaot") std::filesystem::remove(f.path());
+    }
+    compile_calls.store(0);
+    {
+        AotBackgroundTier tier(opts, compiler);
+        assert(tier.RegisterModule(kBase + 0x10000000ull, kSize, key) == 0);
+        tier.WaitIdle();
+        assert(compile_calls.load() == 3 && recipe_checks.load() == 1);
+        assert(tier.GetStats().compiled_from_recipe == 3);
+        for (const uint64_t off : {0x500ull, 0x600ull, 0x700ull}) assert(tier.Lookup(kBase + 0x10000000ull + off));
+        assert(tier.FlushToDisk() == 1);
+    }
+    // Warm: the cache serves everything, the recipe asks for nothing. A cache made
+    // before recipes gets its recipe and title manifest at shutdown.
+    std::filesystem::remove(recipe_path);
+    compile_calls.store(0);
+    {
+        AotBackgroundTier tier(opts, compiler);
+        tier.SetApplication(0x0100F2C0115B6000ull, "1.2.1");
+        assert(tier.RegisterModule(kBase, kSize, key) == 3);
+        tier.WaitIdle();
+        assert(compile_calls.load() == 0);
+    }
+    assert(ReadRecipeFile(recipe_path, recipe) && recipe.entries.size() == 3);
+    AotTitleManifest manifest;
+    assert(ReadTitleManifest(TitleManifestPath(dir, 0x0100F2C0115B6000ull, "1.2.1"), manifest));
+    assert(manifest.modules == std::vector<AotModuleKey>{key});
+    assert(ExportRecipePack(dir, 0x0100F2C0115B6000ull, "1.2.1", dir / "game.nxaotpack") == 3);
+    // Recipes off: nothing compiled at load
+    for (const std::filesystem::directory_entry& f : std::filesystem::directory_iterator(dir)) {
+        if (f.path().extension() == ".nxaot") std::filesystem::remove(f.path());
+    }
+    opts.use_recipes = false;
+    {
+        AotBackgroundTier tier(opts, compiler);
+        tier.RegisterModule(kBase, kSize, key);
+        tier.WaitIdle();
+        assert(compile_calls.load() == 0);
+    }
+    std::filesystem::remove_all(dir, ec);
+    std::printf("[PASS] TestRecipeRebuild\n");
+}
+
 int main() {
     TestPromotionExecuteAndSecondBoot();
+    TestRecipeRebuild();
     {
         HotFunctionProfiler profiler(4, 64, 2, 8);
         profiler.RegisterModule(0x80000000, 0x20000, MakeKey(0x79));

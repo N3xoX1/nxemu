@@ -20,6 +20,7 @@
 #include <mutex>
 #include <thread>
 #include <span>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -172,6 +173,8 @@ struct BackgroundTierOptions {
     uint32_t worker_threads = 2;
     size_t max_pending_jobs = 2048;
     uint32_t late_threshold = 0;
+    // Compile the functions of each module's recipe at load, after the hot ones (see aot_recipe.h)
+    bool use_recipes = true;
 };
 
 struct BackgroundTierStats {
@@ -186,6 +189,8 @@ struct BackgroundTierStats {
     uint64_t loaded_from_disk = 0;
     uint64_t compile_us = 0;
     uint64_t checked_functions = 0;  // recompiled for accesses that kept faulting
+    size_t recipe_pending = 0;        // recipe functions not compiled yet
+    uint64_t compiled_from_recipe = 0;
 };
 
 // Orchestrates T7.1 disk cache + C2.1 hot-function profiler + C2.2 background workers
@@ -256,6 +261,10 @@ public:
     // Atomically saves all modules that gained newly compiled functions since last flush.
     size_t FlushToDisk();
 
+    // The game and version these modules belong to: at shutdown the tier lists them in its
+    // title manifest, which an export of the recipes reads (see aot_recipe.h).
+    void SetApplication(uint64_t title_id, const std::string& version);
+
     void Shutdown();
     bool IsShutdown() const noexcept { return m_is_shutdown.load(std::memory_order_acquire); }
     BackgroundTierStats GetStats() const;
@@ -269,6 +278,12 @@ private:
 
     void WorkerLoop();
     void ClearLocked();
+    // Queues the recipe functions of a module that are not published yet
+    void QueueRecipe(uint64_t base_addr, uint64_t size, const AotModuleKey& key);
+    // Adds the module's resident functions to its recipe file
+    bool SaveRecipe(const AotModuleKey& key);
+    // Takes the next job, hot ones first. Called with m_queue_mutex held.
+    bool PopJobLocked(HotFunctionJob& job);
     bool m_abi_revoked = false; // written with both placement and queue locks held
     size_t InvalidateLocked(uint64_t guest_addr, uint64_t size);
     bool PublishEntry(uint64_t guest_pc, uint64_t module_base, std::shared_ptr<AotEntry>& shared);
@@ -350,6 +365,18 @@ private:
     std::condition_variable m_queue_cv;
     std::condition_variable m_idle_cv;
     std::deque<HotFunctionJob> m_queue;
+    struct RecipeWork {
+        uint64_t guest_pc = 0;
+        AotModuleKey key;
+        std::vector<uint32_t> checked_sites;
+    };
+    std::deque<RecipeWork> m_recipe_queue;  // compiled only while m_queue is empty
+
+    std::mutex m_app_mutex;
+    uint64_t m_title_id = 0;
+    std::string m_title_version;
+    std::vector<AotModuleKey> m_session_modules;
+    void SaveTitleManifest();
     size_t m_active_workers = 0;
     std::mutex m_shutdown_mutex;
     bool m_stop = false;
@@ -364,6 +391,7 @@ private:
     std::atomic<uint64_t> m_loaded_from_disk{0};
     std::atomic<uint64_t> m_compile_us{0};
     std::atomic<uint64_t> m_checked_functions{0};
+    std::atomic<uint64_t> m_compiled_from_recipe{0};
 };
 
 }  // namespace NxCpu::Aot

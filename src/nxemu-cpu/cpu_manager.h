@@ -2,6 +2,7 @@
 #include <array>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 #include <nxemu-module-spec/cpu.h>
 #include "dynarmic/interface/exclusive_monitor.h"
@@ -27,6 +28,9 @@ public:
     ICpuCore * CreateCpuCore(ICoreSystem & system, bool is64Bit, bool usesWallClock, IKernelProcess & process, uint32_t coreIndex) override;
     void RegisterCodeModule(uint64_t code_base, uint64_t code_size, const uint8_t * code_bytes, uint32_t code_bytes_size) override;
     void UnregisterCodeModule(uint64_t code_base, uint64_t code_size) override;
+    void SetApplication(uint64_t title_id, const char * display_version) override;
+    uint64_t ExportAotRecipes(uint64_t title_id, const char * display_version, const char * pack_path) override;
+    int64_t ImportAotRecipes(const char * pack_path, uint64_t title_id) override;
 
 private:
 #if defined(_M_X64) || defined(__x86_64__)
@@ -48,5 +52,7 @@ private:
     std::mutex m_aot_mutex;
     std::shared_ptr<NxCpu::Aot::AotBackgroundTier> m_aot_tier;
     std::vector<PendingAotModule> m_pending_aot_modules;
+    uint64_t m_title_id = 0;
+    std::string m_title_version;
 #endif
 };

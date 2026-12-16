@@ -63,6 +63,10 @@ public:
 
     AotStoreStats GetStats() const;
     std::filesystem::path ModulePath(const AotModuleKey& key) const;
+    // The module's recipe: shared by every code generator and ABI
+    std::filesystem::path RecipePath(const AotModuleKey& key) const;
+    // Calls visit for each resident entry of the module, with the store lock held
+    void ForEachEntry(const AotModuleKey& key, const std::function<void(const AotEntry&)>& visit) const;
 
 private:
     struct EntryKey {

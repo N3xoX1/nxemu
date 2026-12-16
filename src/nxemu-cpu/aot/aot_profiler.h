@@ -45,6 +45,8 @@ struct HotFunctionJob {
     const AotDispatchTable* linked = nullptr;
     // Set to recompile a published function whose accesses keep faulting (Fault::SiteId)
     std::vector<uint32_t> checked_sites;
+    // A first compilation asked by a recipe: checked_sites are the checks to build in, not a recheck
+    bool from_recipe = false;
 };
 
 enum class FuncState : uint8_t {

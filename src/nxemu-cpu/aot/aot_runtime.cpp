@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "aot_runtime.h"
+#include "aot_recipe.h"
 
 #include <algorithm>
 #include <bit>
@@ -658,6 +659,12 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
 
 size_t AotBackgroundTier::RegisterModule(uint64_t base_addr, uint64_t size, const AotModuleKey& key, CallTargets targets) {
     // Revoke any previously published functions if a module is reloaded over an overlapping VA range.
+    {
+        std::lock_guard app_lock(m_app_mutex);
+        if (std::find(m_session_modules.begin(), m_session_modules.end(), key) == m_session_modules.end()) {
+            m_session_modules.push_back(key);
+        }
+    }
     std::lock_guard lock(m_placed_mutex);
     (void)InvalidateLocked(base_addr, size);
     m_profiler.RegisterModule(base_addr, size, key, std::move(targets));
@@ -688,7 +695,76 @@ size_t AotBackgroundTier::RegisterModule(uint64_t base_addr, uint64_t size, cons
         }
     });
     m_loaded_from_disk.fetch_add(published, std::memory_order_relaxed);
+    QueueRecipe(base_addr, size, key);
     return published;
+}
+
+void AotBackgroundTier::QueueRecipe(uint64_t base_addr, uint64_t size, const AotModuleKey& key) {
+    if (!m_opts.use_recipes) return;
+    AotRecipe recipe;
+    if (!ReadRecipeFile(m_store.RecipePath(key), recipe) || recipe.key != key) return;
+    // Checks name accesses of one code generator's translation
+    const bool same_codegen = recipe.codegen_id == m_opts.cache_config.codegen_id &&
+                              recipe.codegen_version == m_opts.cache_config.codegen_version;
+    std::lock_guard lock(m_queue_mutex);
+    if (m_stop) return;
+    for (AotRecipeEntry& e : recipe.entries) {
+        if (e.module_offset >= size || m_dispatch.Lookup(base_addr + e.module_offset)) continue;
+        RecipeWork work{base_addr + e.module_offset, key, {}};
+        if (same_codegen) work.checked_sites = std::move(e.checked_sites);
+        m_recipe_queue.push_back(std::move(work));
+    }
+    m_queue_cv.notify_all();
+}
+
+bool AotBackgroundTier::PopJobLocked(HotFunctionJob& job) {
+    if (!m_queue.empty()) {
+        job = std::move(m_queue.front());
+        m_queue.pop_front();
+        return true;
+    }
+    while (!m_recipe_queue.empty()) {
+        RecipeWork work = std::move(m_recipe_queue.front());
+        m_recipe_queue.pop_front();
+        // Already compiled because it became hot, or its module left
+        if (m_dispatch.Lookup(work.guest_pc)) continue;
+        std::optional<HotFunctionJob> resolved = m_profiler.ResolveAddress(work.guest_pc);
+        if (!resolved || resolved->module_key != work.key) continue;
+        job = std::move(*resolved);
+        job.from_recipe = true;
+        job.checked_sites = std::move(work.checked_sites);
+        return true;
+    }
+    return false;
+}
+
+bool AotBackgroundTier::SaveRecipe(const AotModuleKey& key) {
+    AotRecipe recipe;
+    recipe.key = key;
+    recipe.codegen_id = m_opts.cache_config.codegen_id;
+    recipe.codegen_version = m_opts.cache_config.codegen_version;
+    m_store.ForEachEntry(key, [&](const AotEntry& e) {
+        AotRecipeEntry r{e.module_offset, {}};
+        for (const AotTrapSite& site : e.trap_sites) {
+            if (site.id & Fault::kSiteChecked) r.checked_sites.push_back(site.id & ~Fault::kSiteChecked);
+        }
+        std::sort(r.checked_sites.begin(), r.checked_sites.end());
+        r.checked_sites.erase(std::unique(r.checked_sites.begin(), r.checked_sites.end()), r.checked_sites.end());
+        recipe.entries.push_back(std::move(r));
+    });
+    std::sort(recipe.entries.begin(), recipe.entries.end(),
+              [](const AotRecipeEntry& a, const AotRecipeEntry& b) { return a.module_offset < b.module_offset; });
+    const std::filesystem::path path = m_store.RecipePath(key);
+    // Functions evicted from RAM, or compiled by an older build, stay in the recipe
+    AotRecipe on_disk;
+    if (ReadRecipeFile(path, on_disk) && on_disk.key == key) {
+        MergeRecipe(recipe, on_disk);
+        if (recipe.entries == on_disk.entries && recipe.codegen_id == on_disk.codegen_id &&
+            recipe.codegen_version == on_disk.codegen_version) {
+            return true;
+        }
+    }
+    return !recipe.entries.empty() && WriteRecipeFile(path, recipe);
 }
 
 void AotBackgroundTier::UnregisterModule(uint64_t base_addr, uint64_t size) {
@@ -696,6 +772,8 @@ void AotBackgroundTier::UnregisterModule(uint64_t base_addr, uint64_t size) {
     // Leave the profiler first: the invalidation then finds no module to erase from the cache.
     m_profiler.UnregisterModule(base_addr);
     (void)InvalidateLocked(base_addr, size);
+    std::lock_guard qlock(m_queue_mutex);
+    std::erase_if(m_recipe_queue, [&](const RecipeWork& w) { return w.guest_pc - base_addr < size; });
 }
 
 const uint8_t* AotBackgroundTier::LookupOrProfile(uint64_t guest_pc, bool from_compiled) {
@@ -867,6 +945,7 @@ void AotBackgroundTier::ClearLocked() {
         m_changes[m_generation.load() % m_changes.size()] = {};
         ++m_generation;
         m_queue.clear();
+        m_recipe_queue.clear();
         if (!m_active_workers) m_idle_cv.notify_all();
     }
     m_dispatch.Clear();
@@ -995,7 +1074,7 @@ void AotBackgroundTier::CheckedAccess(Fault::PortableContext* ctx) noexcept {
 
 void AotBackgroundTier::WaitIdle() {
     std::unique_lock lock(m_queue_mutex);
-    m_idle_cv.wait(lock, [&] { return m_queue.empty() && m_active_workers == 0; });
+    m_idle_cv.wait(lock, [&] { return m_queue.empty() && m_recipe_queue.empty() && m_active_workers == 0; });
 }
 
 size_t AotBackgroundTier::FlushToDisk() {
@@ -1016,6 +1095,7 @@ size_t AotBackgroundTier::FlushToDisk() {
         const bool ok = m_store.SaveModule(k);
         if (ok) {
             ++saved;
+            (void)SaveRecipe(k);
         } else {
             std::lock_guard lock(m_dirty_mutex);
             m_dirty_modules[k] = true;
@@ -1042,6 +1122,7 @@ void AotBackgroundTier::Shutdown() {
         m_stop = true;
         m_is_shutdown.store(true, std::memory_order_release);
         m_queue.clear();
+        m_recipe_queue.clear();
     }
     m_idle_cv.notify_all();
     m_queue_cv.notify_all();
@@ -1062,6 +1143,32 @@ void AotBackgroundTier::Shutdown() {
     }
 #endif
     (void)FlushToDisk();
+    SaveTitleManifest();
+}
+
+void AotBackgroundTier::SetApplication(uint64_t title_id, const std::string& version) {
+    std::lock_guard lock(m_app_mutex);
+    m_title_id = title_id;
+    m_title_version = version.substr(0, 31);
+}
+
+void AotBackgroundTier::SaveTitleManifest() {
+    if (m_opts.cache_dir.empty()) return;
+    std::vector<AotModuleKey> modules;
+    AotTitleManifest manifest;
+    {
+        std::lock_guard lock(m_app_mutex);
+        modules = m_session_modules;
+        manifest = AotTitleManifest{m_title_id, m_title_version, {}};
+    }
+    for (const AotModuleKey& key : modules) {
+        std::error_code ec;
+        // A cache made before recipes, or a run that compiled nothing new, has none yet
+        if (!std::filesystem::exists(m_store.RecipePath(key), ec)) (void)SaveRecipe(key);
+        if (std::filesystem::exists(m_store.RecipePath(key), ec)) manifest.modules.push_back(key);
+    }
+    // Only the modules with a recipe: an export finds nothing else
+    if (manifest.title_id != 0 && !manifest.modules.empty()) (void)UpdateTitleManifest(m_opts.cache_dir, manifest);
 }
 
 void AotBackgroundTier::WorkerLoop() {
@@ -1074,12 +1181,14 @@ void AotBackgroundTier::WorkerLoop() {
         uint64_t generation;
         {
             std::unique_lock lock(m_queue_mutex);
-            m_queue_cv.wait(lock, [&] { return m_stop || !m_queue.empty(); });
+            m_queue_cv.wait(lock, [&] { return m_stop || !m_queue.empty() || !m_recipe_queue.empty(); });
             if (m_stop) return;
             generation = m_generation.load();
-            job = std::move(m_queue.front());
+            if (!PopJobLocked(job)) {
+                if (m_active_workers == 0) m_idle_cv.notify_all();
+                continue;
+            }
             job.allow_abi = !m_abi_revoked;
-            m_queue.pop_front();
             ++m_active_workers;
         }
 
@@ -1087,7 +1196,7 @@ void AotBackgroundTier::WorkerLoop() {
         if (m_opts.cache_config.ir_options & IrOptShareRegions) job.linked = &m_dispatch;
         entry.module_offset = job.module_offset;
         const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-        const bool recheck = !job.checked_sites.empty();
+        const bool recheck = !job.from_recipe && !job.checked_sites.empty();
         const bool wanted = !recheck || MergeChecks(job);
         bool resumed = false;
         if (!recheck && (m_opts.cache_config.ir_options & IrOptResumeEntries)) {
@@ -1129,6 +1238,7 @@ void AotBackgroundTier::WorkerLoop() {
                 m_dirty_modules[job.module_key] = true;
             }
             m_compiled_ok.fetch_add(1, std::memory_order_relaxed);
+            if (job.from_recipe) m_compiled_from_recipe.fetch_add(1, std::memory_order_relaxed);
         } else {
             m_profiler.MarkFailed(job.guest_pc);
             m_compiled_fail.fetch_add(1, std::memory_order_relaxed);
@@ -1137,7 +1247,7 @@ void AotBackgroundTier::WorkerLoop() {
         {
             std::lock_guard lock(m_queue_mutex);
             --m_active_workers;
-            if (m_queue.empty() && m_active_workers == 0) {
+            if (m_queue.empty() && m_recipe_queue.empty() && m_active_workers == 0) {
                 m_idle_cv.notify_all();
             }
         }
@@ -1145,10 +1255,11 @@ void AotBackgroundTier::WorkerLoop() {
 }
 
 BackgroundTierStats AotBackgroundTier::GetStats() const {
-    size_t pending = 0;
+    size_t pending = 0, recipe_pending = 0;
     {
         std::lock_guard lock(m_queue_mutex);
         pending = m_queue.size() + m_active_workers;
+        recipe_pending = m_recipe_queue.size();
     }
     return BackgroundTierStats{
         m_store.GetStats(),
@@ -1162,6 +1273,8 @@ BackgroundTierStats AotBackgroundTier::GetStats() const {
         m_loaded_from_disk.load(std::memory_order_relaxed),
         m_compile_us.load(std::memory_order_relaxed),
         m_checked_functions.load(std::memory_order_relaxed),
+        recipe_pending,
+        m_compiled_from_recipe.load(std::memory_order_relaxed),
     };
 }
 

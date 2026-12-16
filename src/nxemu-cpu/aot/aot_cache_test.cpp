@@ -5,6 +5,7 @@
 // Release builds define NDEBUG: the checks below must still run.
 #undef NDEBUG
 #include "aot_cache_store.h"
+#include "aot_recipe.h"
 
 #include <atomic>
 #include <cassert>
@@ -309,6 +310,115 @@ void TestConcurrency() {
 
 }  // namespace
 
+void TestRecipe() {
+    AotRecipe r;
+    r.key = MakeKey(0x5A, 0x0123456789ABCDEFull);
+    r.codegen_id = CodegenId::OwnSsaV1;
+    r.codegen_version = 46;
+    for (uint64_t i = 0; i < 5000; ++i) {
+        AotRecipeEntry e{0x1000 + i * 0x40 + (i % 7) * 4, {}};
+        if (i % 9 == 0) e.checked_sites = {3, 17, 0xFFFFFFFFu};
+        r.entries.push_back(e);
+    }
+    std::vector<uint8_t> bytes;
+    assert(EncodeRecipe(r, bytes));
+    const size_t recipe_bytes = bytes.size();
+    AotRecipe back;
+    assert(DecodeRecipe(bytes.data(), bytes.size(), back));
+    assert(back.key == r.key && back.codegen_version == 46 && back.entries == r.entries);
+    // Every flipped bit and every truncation is refused
+    for (size_t i = 0; i < bytes.size(); i += 13) {
+        std::vector<uint8_t> bad = bytes;
+        bad[i] ^= 0x04;
+        assert(!DecodeRecipe(bad.data(), bad.size(), back));
+    }
+    for (size_t len = 0; len < bytes.size(); len += 11) assert(!DecodeRecipe(bytes.data(), len, back));
+    // Unsorted, duplicate or unaligned offsets are not written
+    AotRecipe bad = r;
+    std::swap(bad.entries[3], bad.entries[4]);
+    assert(!EncodeRecipe(bad, bytes));
+    bad = r;
+    bad.entries[5].module_offset = bad.entries[4].module_offset;
+    assert(!EncodeRecipe(bad, bytes));
+    bad = r;
+    bad.entries[0].module_offset |= 2;
+    assert(!EncodeRecipe(bad, bytes));
+
+    // Merge: union of functions; checks only from the same code generator
+    AotRecipe a;
+    a.key = r.key;
+    a.codegen_version = 46;
+    a.entries = {{0x100, {1}}, {0x200, {}}};
+    AotRecipe b = a;
+    b.entries = {{0x100, {2}}, {0x180, {5}}};
+    assert(MergeRecipe(a, b));
+    assert((a.entries == std::vector<AotRecipeEntry>{{0x100, {1, 2}}, {0x180, {5}}, {0x200, {}}}));
+    assert(!MergeRecipe(a, b));
+    AotRecipe old = b;
+    old.codegen_version = 45;
+    old.entries = {{0x100, {9}}, {0x300, {9}}};
+    assert(MergeRecipe(a, old));
+    assert((a.entries == std::vector<AotRecipeEntry>{{0x100, {1, 2}}, {0x180, {5}}, {0x200, {}}, {0x300, {}}}));
+    AotRecipe other = old;
+    other.key.nso_hash ^= 1;
+    assert(!MergeRecipe(a, other) && a.entries.size() == 4);
+
+    // Pack: several modules of one game version
+    AotRecipePack pack;
+    pack.title_id = 0x0100F2C0115B6000ull;
+    pack.version = "1.2.1";
+    pack.modules = {r, a};
+    assert(EncodeRecipePack(pack, bytes));
+    AotRecipePack pack_back;
+    assert(DecodeRecipePack(bytes.data(), bytes.size(), pack_back));
+    assert(pack_back.title_id == pack.title_id && pack_back.version == "1.2.1" && pack_back.modules.size() == 2);
+    assert(pack_back.modules[1].entries == a.entries && pack_back.modules[0].key == r.key);
+    bytes[bytes.size() / 2] ^= 1;
+    assert(!DecodeRecipePack(bytes.data(), bytes.size(), pack_back));
+    pack.version = std::string(32, 'x');
+    assert(!EncodeRecipePack(pack, bytes));
+
+    // File: atomic write and read back, one name for every code generator
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nxemu_aot_recipe_test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    const std::filesystem::path path = dir / RecipeFileName(r.key);
+    assert(WriteRecipeFile(path, r));
+    assert(ReadRecipeFile(path, back) && back.entries == r.entries);
+    AotCacheStore store(dir, MakeDefaultHostConfig(CodegenId::OwnSsaV1, 46, AbiId::OwnStrict, 0));
+    assert(store.RecipePath(r.key) == path);
+
+    // Export one game version, import it in an empty cache, import again: nothing new
+    a.key = MakeKey(0x6B, 0x42);
+    assert(WriteRecipeFile(dir / RecipeFileName(a.key), a));
+    const AotTitleManifest manifest{0x0100F2C0115B6000ull, "1.2.1", {r.key, a.key}};
+    assert(UpdateTitleManifest(dir, manifest));
+    assert(UpdateTitleManifest(dir, AotTitleManifest{manifest.title_id, "1.2.1", {r.key}}));
+    AotTitleManifest read_back;
+    assert(ReadTitleManifest(TitleManifestPath(dir, manifest.title_id, "1.2.1"), read_back));
+    assert(read_back.version == "1.2.1" && read_back.modules == manifest.modules);
+    assert(ListTitleManifests(dir).size() == 1);
+    const std::filesystem::path pack_path = dir / "export" / "game.nxaotpack";
+    assert(ExportRecipePack(dir, manifest.title_id, "1.2.1", pack_path) == r.entries.size() + a.entries.size());
+    assert(ExportRecipePack(dir, manifest.title_id, "9.9.9", pack_path) == 0);
+    const std::filesystem::path other_dir = dir / "other";
+    AotRecipePack info;
+    assert(ImportRecipePack(other_dir, pack_path, &info) == static_cast<int64_t>(r.entries.size() + a.entries.size()));
+    assert(info.title_id == manifest.title_id && info.version == "1.2.1");
+    assert(ImportRecipePack(other_dir, pack_path) == 0);
+    assert(ImportRecipePack(dir / "third", pack_path, nullptr, 0x0100000000010000ull) == kImportOtherTitle);
+    assert(!std::filesystem::exists(dir / "third"));
+    assert(ReadRecipeFile(other_dir / RecipeFileName(a.key), back) && back.entries == a.entries);
+    assert(ListTitleManifests(other_dir).size() == 1);
+    {
+        std::ofstream junk(dir / "junk.nxaotpack", std::ios::binary);
+        junk << "not a pack";
+    }
+    assert(ImportRecipePack(other_dir, dir / "junk.nxaotpack") == -1);
+    std::filesystem::remove_all(dir, ec);
+    std::printf("[PASS] TestRecipe (%zu functions in %zu bytes)\n", r.entries.size(), recipe_bytes);
+}
+
 int main() {
     std::array<uint8_t, 65> text{};
     for (size_t i = 0; i < text.size(); ++i) text[i] = static_cast<uint8_t>(i);
@@ -325,6 +435,7 @@ int main() {
     TestRoundTripAndMismatch();
     TestDiskLruAndInvalidation();
     TestConcurrency();
+    TestRecipe();
     std::printf("ALL T7.1 AOT CACHE TESTS PASSED (host_arch=%u isa=0x%x)\n",
                 static_cast<unsigned>(DetectHostArch()), DetectHostIsaFlags());
     return 0;

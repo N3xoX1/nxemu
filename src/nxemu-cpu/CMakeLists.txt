@@ -344,8 +344,11 @@ if(ARCHITECTURE_x86_64)
     target_sources(nxemu-cpu PRIVATE
         aot/aot_cache_format.h
         aot/aot_cfg.h
+        aot/aot_byte_io.h
         aot/aot_cache_store.h
         aot/aot_cache_store.cpp
+        aot/aot_recipe.h
+        aot/aot_recipe.cpp
         aot/aot_profiler.h
         aot/aot_profiler.cpp
         aot/aot_runtime.h

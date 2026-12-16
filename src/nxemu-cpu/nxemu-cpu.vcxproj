@@ -180,7 +180,9 @@
     <ClInclude Include="patch\patch_collection.h" />
     <ClInclude Include="aot\aot_cache_format.h" />
     <ClInclude Include="aot\aot_cfg.h" />
+    <ClInclude Include="aot\aot_byte_io.h" />
     <ClInclude Include="aot\aot_cache_store.h" />
+    <ClInclude Include="aot\aot_recipe.h" />
     <ClInclude Include="aot\aot_profiler.h" />
     <ClInclude Include="aot\aot_runtime.h" />
     <ClInclude Include="aot\aot_abi_scan.h" />
@@ -391,6 +393,7 @@
     <ClCompile Include="nxemu-cpu.cpp" />
     <ClCompile Include="patch\patch_collection.cpp" />
     <ClCompile Include="aot\aot_cache_store.cpp" />
+    <ClCompile Include="aot\aot_recipe.cpp" />
     <ClCompile Include="aot\aot_profiler.cpp" />
     <ClCompile Include="aot\aot_runtime.cpp" />
     <ClCompile Include="aot\aot_compiler.cpp" />
