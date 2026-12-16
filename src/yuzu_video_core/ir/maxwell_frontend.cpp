@@ -14,7 +14,6 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#include "yuzu_video_core/texture_cache/samples_helper.h"
 
 namespace VideoCommon::IR {
 namespace {
@@ -101,163 +100,6 @@ IndexFormat ToIndexFormat(Maxwell::IndexFormat format) {
     }
 }
 
-ViewportSwizzle ToSwizzle(Maxwell::ViewportSwizzle swizzle) {
-    return static_cast<ViewportSwizzle>(static_cast<std::uint32_t>(swizzle) & 7);
-}
-
-SurfaceLayout ToLayout(const Maxwell::TileMode& mode) {
-    return SurfaceLayout{
-        .pitch_linear = static_cast<std::uint8_t>(mode.is_pitch_linear.Value()),
-        .block_width = static_cast<std::uint8_t>(mode.block_width.Value()),
-        .block_height = static_cast<std::uint8_t>(mode.block_height.Value()),
-        .block_depth = static_cast<std::uint8_t>(mode.block_depth.Value()),
-    };
-}
-
-void BuildTargets(const Maxwell& regs, TargetsBlock& block) {
-    using Tegra::Texture::MsaaMode;
-    const std::uint32_t count = regs.rt_control.count;
-    block.color_count = count;
-    for (std::uint32_t slot = 0; slot < count && slot < TargetsBlock::MaxColors; ++slot) {
-        const Maxwell::RenderTargetConfig& rt = regs.rt[slot];
-        if (rt.format == Tegra::RenderTargetFormat::NONE || rt.Address() == 0) {
-            continue;
-        }
-        TargetsBlock::Surface& surface = block.colors[slot];
-        surface.address = rt.Address();
-        surface.format = VideoCore::Surface::PixelFormatFromRenderTargetFormat(rt.format);
-        surface.layout = ToLayout(rt.tile_mode);
-        if (rt.tile_mode.is_pitch_linear != 0) {
-            // The width register holds the row pitch in bytes
-            surface.pitch = rt.width;
-            surface.width = rt.width / VideoCore::Surface::BytesPerBlock(surface.format);
-        } else {
-            surface.width = rt.width;
-        }
-        surface.height = rt.height;
-        surface.layers = rt.depth;
-        surface.base_layer = rt.base_layer;
-        surface.layer_stride = rt.array_pitch << 2;
-        surface.volume = static_cast<std::uint8_t>(rt.volume.Value());
-        surface.three_d = rt.tile_mode.dim_control ==
-                                  Maxwell::TileMode::DimensionControl::DefineDepthSize
-                              ? 1
-                              : 0;
-    }
-    for (std::uint32_t i = 0; i < TargetsBlock::MaxColors; ++i) {
-        block.output_slots[i] = static_cast<std::uint8_t>(regs.rt_control.Map(i));
-    }
-    block.samples_mode = static_cast<std::uint32_t>(regs.anti_alias_samples_mode);
-    block.depth_samples_mode = block.samples_mode;
-    if (regs.zeta_enable != 0 && regs.zeta.Address() != 0) {
-        TargetsBlock::Surface& depth = block.depth;
-        depth.address = regs.zeta.Address();
-        depth.format = VideoCore::Surface::PixelFormatFromDepthFormat(regs.zeta.format);
-        depth.width = regs.zeta_size.width;
-        depth.height = regs.zeta_size.height;
-        depth.layout = ToLayout(regs.zeta.tile_mode);
-        if (regs.zeta.tile_mode.is_pitch_linear != 0) {
-            depth.pitch = depth.width * VideoCore::Surface::BytesPerBlock(depth.format);
-        }
-        depth.three_d = regs.zeta.tile_mode.is_pitch_linear == 0 &&
-                                regs.zeta.tile_mode.dim_control ==
-                                    Maxwell::TileMode::DimensionControl::DefineDepthSize
-                            ? 1
-                            : 0;
-        depth.layers = depth.three_d != 0 ||
-                               regs.zeta_size.dim_control !=
-                                   Maxwell::ZetaSize::DimensionControl::ArraySizeIsOne
-                           ? regs.zeta_size.depth.Value()
-                           : 1;
-        depth.layer_stride = regs.zeta.array_pitch << 2;
-        // Target independent rasterization: single-sample color, depth at the raster rate
-        if (regs.anti_alias_raster != Maxwell::AntiAliasRaster::Mode1x1 &&
-            regs.anti_alias_samples_mode == MsaaMode::Msaa1x1) {
-            const MsaaMode raster_mode = static_cast<MsaaMode>(regs.anti_alias_raster);
-            bool use_raster = regs.tir_mode == Maxwell::TIRMode::RasterNTargetM;
-            if (!use_raster) {
-                // Clears can come before the mode is set: a depth target sized for the raster
-                // samples stays multisampled
-                const Maxwell::RenderTargetConfig& rt0 = regs.rt[0];
-                use_raster = rt0.Address() != 0 &&
-                             rt0.format != Tegra::RenderTargetFormat::NONE &&
-                             regs.zeta_size.width == rt0.width * NumSamplesX(raster_mode) &&
-                             regs.zeta_size.height == rt0.height * NumSamplesY(raster_mode);
-            }
-            if (use_raster) {
-                block.depth_samples_mode = static_cast<std::uint32_t>(raster_mode);
-            }
-        }
-    }
-    block.clip_width = regs.surface_clip.width;
-    block.clip_height = regs.surface_clip.height;
-}
-
-void BuildViewports(const Maxwell& regs, ViewportsBlock& block) {
-    for (std::size_t i = 0; i < ViewportsBlock::Count; ++i) {
-        const Maxwell::ViewportTransform& transform = regs.viewport_transform[i];
-        ViewportsBlock::Viewport& viewport = block.viewports[i];
-        viewport.scale[0] = transform.scale_x;
-        viewport.scale[1] = transform.scale_y;
-        viewport.scale[2] = transform.scale_z;
-        viewport.translate[0] = transform.translate_x;
-        viewport.translate[1] = transform.translate_y;
-        viewport.translate[2] = transform.translate_z;
-        viewport.depth_near = regs.viewports[i].depth_range_near;
-        viewport.depth_far = regs.viewports[i].depth_range_far;
-        viewport.swizzle = {ToSwizzle(transform.swizzle.x), ToSwizzle(transform.swizzle.y),
-                            ToSwizzle(transform.swizzle.z), ToSwizzle(transform.swizzle.w)};
-
-        const Maxwell::ScissorTest& src = regs.scissor_test[i];
-        ViewportsBlock::Scissor& scissor = block.scissors[i];
-        scissor.enable = src.enable != 0 ? 1 : 0;
-        scissor.min_x = static_cast<std::uint16_t>(src.min_x.Value());
-        scissor.max_x = static_cast<std::uint16_t>(src.max_x.Value());
-        scissor.min_y = static_cast<std::uint16_t>(src.min_y.Value());
-        scissor.max_y = static_cast<std::uint16_t>(src.max_y.Value());
-    }
-    block.origin_lower_left =
-        regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft ? 1 : 0;
-    block.depth_minus_one_to_one = regs.depth_mode == Maxwell::DepthMode::MinusOneToOne ? 1 : 0;
-    block.transform_enabled = regs.viewport_scale_offset_enabled != 0 ? 1 : 0;
-    block.clip_x = regs.surface_clip.x;
-    block.clip_y = regs.surface_clip.y;
-    block.clip_width = regs.surface_clip.width;
-    block.clip_height = regs.surface_clip.height;
-}
-
-void BuildVertexBuffers(const Maxwell& regs, VertexBuffersBlock& block) {
-    for (std::size_t i = 0; i < VertexBuffersBlock::Count; ++i) {
-        const Maxwell::VertexStream& stream = regs.vertex_streams[i];
-        VertexBuffersBlock::Buffer& buffer = block.buffers[i];
-        buffer.stride = stream.stride;
-        if (!stream.IsEnabled()) {
-            continue;
-        }
-        buffer.address = stream.Address();
-        buffer.limit = regs.vertex_stream_limits[i].Address();
-        buffer.divisor =
-            regs.vertex_stream_instances.IsInstancingEnabled(i) ? std::max(stream.frequency, 1U) : 0;
-    }
-}
-
-void BuildPrograms(const Maxwell& regs, ProgramsBlock& block) {
-    const GpuAddress base = regs.program_region.Address();
-    block.region = base;
-    block.enabled_mask = 0;
-    for (std::size_t i = 0; i < ProgramsBlock::Count; ++i) {
-        if (!regs.IsShaderConfigEnabled(i)) {
-            continue;
-        }
-        if (i == static_cast<std::size_t>(Maxwell::ShaderType::Pixel) &&
-            regs.rasterize_enable == 0) {
-            continue;
-        }
-        block.enabled_mask |= static_cast<std::uint8_t>(1U << i);
-        block.programs[i] = base + regs.pipelines[i].offset;
-    }
-}
-
 std::string Report(Stats& s) {
     const DecodeStats& d = GetDecodeStats();
     const double draws = static_cast<double>(std::max<std::uint64_t>(s.draws.Get(), 1));
@@ -309,49 +151,8 @@ void AppendBlock(std::vector<std::uint32_t>& stream, const Block& block) {
     std::memcpy(stream.data() + at, &block, sizeof(Block));
 }
 
-template <typename Block>
-const std::uint32_t* ReadBlock(const std::uint32_t* words, Slot<Block>& slot) {
-    std::memcpy(&slot.id, words, sizeof(BlockId));
-    std::memcpy(&slot.block, words + 2, sizeof(Block));
-    return words + 2 + sizeof(Block) / 4;
-}
-
 std::array<std::uint8_t, Maxwell::NUM_REGS> MakeRegisterKinds() {
-    std::array<std::uint8_t, Maxwell::NUM_REGS> table{};
-    const auto mark = [&table](std::size_t first, std::size_t bytes, std::uint8_t bits) {
-        for (std::size_t i = first; i < first + (bytes + 3) / 4; ++i) {
-            table[i] |= bits;
-        }
-    };
-#define IR_FIELD(field)                                                                            \
-    MAXWELL3D_REG_INDEX(field), sizeof(static_cast<const Maxwell*>(nullptr)->field)
-    // Every register the Build functions read, so a write marks the block
-    constexpr std::uint8_t targets = KindBit(BlockKind::Targets);
-    mark(IR_FIELD(rt), targets);
-    mark(IR_FIELD(rt_control), targets);
-    mark(IR_FIELD(zeta), targets);
-    mark(IR_FIELD(zeta_size), targets);
-    mark(IR_FIELD(zeta_enable), targets);
-    mark(IR_FIELD(anti_alias_samples_mode), targets);
-    mark(IR_FIELD(anti_alias_raster), targets);
-    mark(IR_FIELD(tir_mode), targets);
-    mark(IR_FIELD(surface_clip), targets);
-    constexpr std::uint8_t viewports = KindBit(BlockKind::Viewports);
-    mark(IR_FIELD(viewport_transform), viewports);
-    mark(IR_FIELD(viewports), viewports);
-    mark(IR_FIELD(scissor_test), viewports);
-    mark(IR_FIELD(window_origin), viewports);
-    mark(IR_FIELD(depth_mode), viewports);
-    mark(IR_FIELD(viewport_scale_offset_enabled), viewports);
-    mark(IR_FIELD(surface_clip), viewports);
-    constexpr std::uint8_t vertex_buffers = KindBit(BlockKind::VertexBuffers);
-    mark(IR_FIELD(vertex_streams), vertex_buffers);
-    mark(IR_FIELD(vertex_stream_limits), vertex_buffers);
-    mark(IR_FIELD(vertex_stream_instances), vertex_buffers);
-    constexpr std::uint8_t programs = KindBit(BlockKind::Programs);
-    mark(IR_FIELD(program_region), programs);
-    mark(IR_FIELD(pipelines), programs);
-    mark(IR_FIELD(rasterize_enable), programs);
+    std::array<std::uint8_t, Maxwell::NUM_REGS> table = LoweredRegisterKinds();
     // Methods DrawManager draws on, directly or through a deferred instanced draw
     for (const std::size_t method :
          {MAXWELL3D_REG_INDEX(draw.begin), MAXWELL3D_REG_INDEX(draw.end),
@@ -371,7 +172,6 @@ std::array<std::uint8_t, Maxwell::NUM_REGS> MakeRegisterKinds() {
           MAXWELL3D_REG_INDEX(clear_surface)}) {
         table[method] |= DeferredFlushBit;
     }
-#undef IR_FIELD
     return table;
 }
 
@@ -485,20 +285,24 @@ bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask b
     std::uint32_t sent = 0;
     if (build & KindBit(BlockKind::Targets)) {
         Send<BlockKind::Targets>(
-            targets, [&regs](TargetsBlock& b) { BuildTargets(regs, b); }, stream, sent);
+            targets, [&regs](TargetsBlock& b) { LowerTargets(regs, b); }, stream, sent);
     }
     if (build & KindBit(BlockKind::Viewports)) {
         Send<BlockKind::Viewports>(
-            viewports, [&regs](ViewportsBlock& b) { BuildViewports(regs, b); }, stream, sent);
+            viewports, [&regs](ViewportsBlock& b) { LowerViewports(regs, b); }, stream, sent);
     }
     if (build & KindBit(BlockKind::VertexBuffers)) {
         Send<BlockKind::VertexBuffers>(
-            vertex_buffers, [&regs](VertexBuffersBlock& b) { BuildVertexBuffers(regs, b); },
+            vertex_buffers, [&regs](VertexBuffersBlock& b) { LowerVertexBuffers(regs, b); },
             stream, sent);
     }
     if (build & KindBit(BlockKind::Programs)) {
         Send<BlockKind::Programs>(
-            programs, [&regs](ProgramsBlock& b) { BuildPrograms(regs, b); }, stream, sent);
+            programs,
+            [this, &regs](ProgramsBlock& b) {
+                LowerPrograms(regs, program_table, program_names, b);
+            },
+            stream, sent);
     }
     forced = static_cast<KindMask>((forced & ~sent) | unknown);
     // Built and unchanged: the GPU thread registers hold the block decode sent last
@@ -542,6 +346,33 @@ void MaxwellFrontend::Reset() {
     programs.id = 0;
     rebuild = AllKinds;
     draw_ready = false;
+}
+
+template <typename Block>
+void MaxwellFrontend::Store(Slot<Block>& slot, BlockId id, const void* bytes) {
+    if (!arena.Fits<Block>()) [[unlikely]] {
+        // The other current blocks follow: the blocks of a draw are always in one chunk
+        arena.NextChunk();
+        const auto keep = [this]<typename Other>(Slot<Other>& other) {
+            if (other.block != nullptr) {
+                other.block = arena.Place<Other>(other.block);
+            }
+        };
+        keep(targets);
+        keep(viewports);
+        keep(vertex_buffers);
+        keep(programs);
+    }
+    slot.block = arena.Place<Block>(bytes);
+    slot.id = id;
+}
+
+template <typename Block>
+const std::uint32_t* MaxwellFrontend::ReadBlock(const std::uint32_t* words, Slot<Block>& slot) {
+    BlockId id;
+    std::memcpy(&id, words, sizeof(id));
+    Store(slot, id, words + 2);
+    return words + 2 + sizeof(Block) / 4;
 }
 
 void MaxwellFrontend::Apply(const std::uint32_t* words, [[maybe_unused]] std::uint32_t count) {
@@ -597,7 +428,7 @@ BlockId MaxwellFrontend::Current(Slot<Block>& slot, Build&& build) {
     std::memset(&block, 0, sizeof(block));
     build(block);
     Stats& s = GetStats();
-    const bool same = slot.id != 0 && std::memcmp(&block, &slot.block, sizeof(Block)) == 0;
+    const bool same = slot.id != 0 && std::memcmp(&block, slot.block, sizeof(Block)) == 0;
     if (must_build) {
         rebuild &= static_cast<KindMask>(~bit);
         s.built[static_cast<std::size_t>(kind)].Add();
@@ -605,8 +436,7 @@ BlockId MaxwellFrontend::Current(Slot<Block>& slot, Build&& build) {
         s.mismatches[static_cast<std::size_t>(kind)].Add();
     }
     if (!same) {
-        std::memcpy(&slot.block, &block, sizeof(Block));
-        slot.id = ExecuteBuiltId | id_source.Next();
+        Store(slot, ExecuteBuiltId | id_source.Next(), &block);
     }
     return slot.id;
 }
@@ -624,13 +454,15 @@ void MaxwellFrontend::OnDirectDraw(bool indexed, std::uint32_t instance_count) {
     std::memset(&command, 0, sizeof(command));
     std::array<BlockId, NumBlockKinds>& ids = command.blocks;
     ids[static_cast<std::size_t>(BlockKind::Targets)] = Current<BlockKind::Targets>(
-        targets, [&regs](TargetsBlock& b) { BuildTargets(regs, b); });
+        targets, [&regs](TargetsBlock& b) { LowerTargets(regs, b); });
     ids[static_cast<std::size_t>(BlockKind::Viewports)] = Current<BlockKind::Viewports>(
-        viewports, [&regs](ViewportsBlock& b) { BuildViewports(regs, b); });
+        viewports, [&regs](ViewportsBlock& b) { LowerViewports(regs, b); });
     ids[static_cast<std::size_t>(BlockKind::VertexBuffers)] = Current<BlockKind::VertexBuffers>(
-        vertex_buffers, [&regs](VertexBuffersBlock& b) { BuildVertexBuffers(regs, b); });
+        vertex_buffers, [&regs](VertexBuffersBlock& b) { LowerVertexBuffers(regs, b); });
     ids[static_cast<std::size_t>(BlockKind::Programs)] = Current<BlockKind::Programs>(
-        programs, [&regs](ProgramsBlock& b) { BuildPrograms(regs, b); });
+        programs, [this, &regs](ProgramsBlock& b) {
+            LowerPrograms(regs, program_table, program_names, b);
+        });
     command.args = BuildArgs(indexed, instance_count);
 
     ++s.frame_commands;

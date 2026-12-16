@@ -68,7 +68,7 @@ Maxwell3D::Maxwell3D(MemoryManager & memory_manager_) :
     ir_kinds = VideoCommon::IR::RegisterKinds();
     if (VideoCommon::IR::GetMode() != VideoCommon::IR::Mode::Off)
     {
-        ir_decode = std::make_unique<VideoCommon::IR::DecodeFrontend>();
+        ir_decode = std::make_unique<VideoCommon::IR::DecodeFrontend>(draw_manager->IrFrontend()->Programs());
         ir_dirty = VideoCommon::IR::AllKinds;
     }
 #endif

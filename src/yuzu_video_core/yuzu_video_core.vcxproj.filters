@@ -186,10 +186,19 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="ir\block_arena.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
     <ClInclude Include="ir\ir_types.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
     <ClInclude Include="ir\maxwell_frontend.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\maxwell_lowering.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\program_table.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
     <ClInclude Include="coherence\manager.h">
@@ -774,6 +783,9 @@
       <Filter>Source Files\host1x</Filter>
     </ClCompile>
     <ClCompile Include="ir\maxwell_frontend.cpp">
+      <Filter>Source Files\ir</Filter>
+    </ClCompile>
+    <ClCompile Include="ir\maxwell_lowering.cpp">
       <Filter>Source Files\ir</Filter>
     </ClCompile>
     <ClCompile Include="coherence\manager.cpp">

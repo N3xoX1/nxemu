@@ -1652,7 +1652,7 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
     if (const VideoCommon::IR::TargetsBlock * const block = ir_targets)
     {
         // Step 3 of the GPU IR: output slots and render area come from the draw's block
-        bool differs = clip_width != block->clip_width || clip_height != block->clip_height;
+        bool differs = clip_width != block->render_width || clip_height != block->render_height;
         for (size_t index = 0; index < NUM_RT; ++index)
         {
             differs |= render_targets.draw_buffers[index] != block->output_slots[index];
@@ -1662,8 +1662,8 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
         {
             VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
         }
-        clip_width = block->clip_width;
-        clip_height = block->clip_height;
+        clip_width = block->render_width;
+        clip_height = block->render_height;
     }
 #endif
     u32 up_scale = 1;
@@ -4524,7 +4524,7 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count
         std::optional<ImageInfo> info;
         if (surface.address != 0)
         {
-            info.emplace(surface, true, static_cast<Tegra::Texture::MsaaMode>(block->samples_mode));
+            info.emplace(surface, true, block->color_samples);
         }
         if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
         {
@@ -4579,8 +4579,7 @@ ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
         std::optional<ImageInfo> info;
         if (surface.address != 0)
         {
-            info.emplace(surface, false,
-                         static_cast<Tegra::Texture::MsaaMode>(block->depth_samples_mode));
+            info.emplace(surface, false, block->depth_samples);
         }
         if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
         {

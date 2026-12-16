@@ -59,99 +59,97 @@ enum class ViewportSwizzle : std::uint8_t {
     NegativeW,
 };
 
-/// Memory layout of a surface in guest memory
-struct SurfaceLayout {
-    std::uint8_t pitch_linear; ///< 1: pitch linear, 0: block linear
-    std::uint8_t block_width;  ///< log2 of the block size in GOBs
-    std::uint8_t block_height;
-    std::uint8_t block_depth;
+/// How the texels of a surface are ordered in guest memory
+enum class SurfaceTiling : std::uint8_t {
+    Linear, ///< rows of `pitch` bytes
+    Block,  ///< block linear: the block sizes say how
+};
+
+enum class SurfaceKind : std::uint8_t {
+    Layered, ///< a 2D surface, or an array of them
+    Volume,  ///< slices of one 3D surface
 };
 
 struct TargetsBlock {
     struct Surface {
         GpuAddress address; ///< 0: no target in this slot
         VideoCore::Surface::PixelFormat format;
-        std::uint32_t width; ///< in texels
-        std::uint32_t height;
-        std::uint32_t pitch;  ///< bytes per row of a pitch linear surface, else 0
-        std::uint32_t layers; ///< array size, or depth of a 3D target
-        std::uint32_t base_layer;
+        std::uint32_t width;  ///< in texels, in samples when the target is multisampled
+        std::uint32_t height; ///< same
+        std::uint32_t pitch;  ///< bytes per row of a linear surface, else 0
+        std::uint32_t layers; ///< array layers, or slices of a volume
         std::uint32_t layer_stride; ///< bytes between layers, 0 when unknown
-        SurfaceLayout layout;
-        std::uint8_t volume;  ///< guest volume bit of a color target
-        std::uint8_t three_d; ///< the layers are the slices of one 3D surface
-        std::uint8_t pad[2];
+        SurfaceTiling tiling;
+        SurfaceKind kind;
+        /// Log2 of the size of a block: bytes in a row, rows and slices. 0 when linear.
+        std::uint8_t block_bytes_log2;
+        std::uint8_t block_rows_log2;
+        std::uint8_t block_slices_log2;
+        std::uint8_t pad[3];
     };
     static constexpr std::size_t MaxColors = 8;
 
-    /// Color targets by guest slot. Slots at or past color_count are zero.
+    /// Color targets by slot, zero when the slot has none
     std::array<Surface, MaxColors> colors;
     Surface depth; ///< zero when there is no depth/stencil target
     /// Slot that shader output i writes
     std::array<std::uint8_t, MaxColors> output_slots;
-    std::uint32_t color_count;
-    std::uint32_t samples_mode; ///< Tegra::Texture::MsaaMode of the targets
-    /// Tegra::Texture::MsaaMode of the depth target: the raster sample count when target
-    /// independent rasterization renders single-sample color with multisampled depth
-    std::uint32_t depth_samples_mode;
-    std::uint32_t clip_width; ///< render area
-    std::uint32_t clip_height;
+    std::uint32_t color_samples; ///< samples per pixel of the color targets
+    /// Samples per pixel of the depth target. More than color_samples when single-sample color
+    /// is rendered with multisampled depth.
+    std::uint32_t depth_samples;
+    std::uint32_t render_width; ///< render area
+    std::uint32_t render_height;
 };
 
+/// Rectangles in guest pixels, from the top left corner of the targets, rows going down
 struct ViewportsBlock {
     static constexpr std::size_t Count = 16;
     struct Viewport {
-        float scale[3];
-        float translate[3];
-        float depth_near;
-        float depth_far;
+        float x;
+        float y;
+        float width;
+        float height; ///< negative: clip space is upside down and y is the bottom row
+        float min_depth; ///< depth of clip space z = 0
+        float max_depth; ///< depth of clip space z = 1
         std::array<ViewportSwizzle, 4> swizzle;
     };
     struct Scissor {
-        std::uint8_t enable;
-        std::uint8_t pad;
-        std::uint16_t min_x;
-        std::uint16_t max_x;
-        std::uint16_t min_y;
-        std::uint16_t max_y;
-        std::uint16_t pad2;
+        std::int32_t min_x;
+        std::int32_t min_y;
+        std::int32_t max_x; ///< exclusive
+        std::int32_t max_y;
     };
 
     std::array<Viewport, Count> viewports;
     std::array<Scissor, Count> scissors;
-    std::uint8_t origin_lower_left;
-    std::uint8_t depth_minus_one_to_one;
-    std::uint8_t transform_enabled; ///< 0: the viewport transform is bypassed
-    std::uint8_t pad;
-    /// Render area in guest pixels: the viewport and scissor when the transform is bypassed, and
-    /// the height lower-left origins flip around
-    std::uint32_t clip_x;
-    std::uint32_t clip_y;
-    std::uint32_t clip_width;
-    std::uint32_t clip_height;
+    /// Bit i is set when scissor i cuts. The rectangles of the others are zero.
+    std::uint32_t scissor_mask;
+    /// 1: shaders output pixels, not clip space, and every viewport and scissor is the whole
+    /// render area. A host that scales it rounds outwards, so the area stays covered.
+    std::uint32_t whole_render_area;
 };
 
 struct VertexBuffersBlock {
     static constexpr std::size_t Count = 32;
     struct Buffer {
-        GpuAddress address; ///< 0 when the stream is disabled
-        GpuAddress limit;   ///< last valid byte, 0 when the stream is disabled
-        std::uint32_t stride; ///< also set on a disabled stream: the input layout keeps it
-        std::uint32_t divisor; ///< 0: per vertex; else per instance, step rate
+        GpuAddress address;   ///< 0 when there is no buffer
+        std::uint64_t size;   ///< bytes
+        std::uint32_t stride; ///< also set without a buffer: the input layout keeps it
+        std::uint32_t pad;
     };
     std::array<Buffer, Count> buffers;
 };
 
+/// Names a shader program of the frontend, 0 is no program. The same program always has the
+/// same handle (see program_table.h).
+using ProgramHandle = std::uint32_t;
+
 struct ProgramsBlock {
     static constexpr std::size_t Count = 6; ///< VertexA, VertexB, TessCtrl, TessEval, Geometry, Fragment
-    /// Base of the code region the programs are relative to
-    GpuAddress region;
-    /// Start of each stage's program, 0 when the stage is off. The fragment stage is off when
+    /// Program of each stage, 0 when the stage is off. The fragment stage is off when
     /// rasterization is disabled.
-    std::array<GpuAddress, Count> programs;
-    /// Bit i is set when stage i is enabled (independent of address, e.g. VertexB at 0).
-    std::uint8_t enabled_mask;
-    std::uint8_t pad[7];
+    std::array<ProgramHandle, Count> programs;
 };
 
 enum class BlockKind : std::uint8_t {

@@ -25,7 +25,10 @@
 #include <cstdint>
 #include <vector>
 
+#include "yuzu_video_core/ir/block_arena.h"
 #include "yuzu_video_core/ir/ir_types.h"
+#include "yuzu_video_core/ir/maxwell_lowering.h"
+#include "yuzu_video_core/ir/program_table.h"
 
 namespace Tegra::Engines {
 class Maxwell3D;
@@ -52,13 +55,15 @@ bool Stress();
 /// The backend computed state from a block that differs from the old path, for verify
 void ReportBackendMismatch(BlockKind kind);
 
-/// Blocks of the direct draw the backend is about to record
+/// Blocks of the direct draw the backend is about to record. Blocks never change once they are
+/// here: they stay readable as long as the arena of the frontend says (see block_arena.h).
 struct DrawBlocks {
     const TargetsBlock* targets;
     const ViewportsBlock* viewports;
     const VertexBuffersBlock* vertex_buffers;
     const ProgramsBlock* programs;
-    const DrawCommand* command;
+    const ProgramTable* program_table; ///< names the programs of the programs block
+    DrawCommand command;
     /// Ids of the blocks: an unchanged id is an unchanged block
     BlockId targets_id;
     BlockId viewports_id;
@@ -83,15 +88,12 @@ const std::uint8_t* RegisterKinds();
 /// Kind of the Maxwell3D method stream entry that carries blocks
 constexpr std::uint32_t StreamKindBlocks = 8;
 
-template <typename Block>
-struct Slot {
-    Block block{};
-    BlockId id = 0;
-};
-
 /// Decode thread side
 class DecodeFrontend {
 public:
+    /// The table must outlive the decode side, which only names programs in it
+    explicit DecodeFrontend(ProgramTable& program_table_) : program_table{program_table_} {}
+
     /// Appends a StreamKindBlocks entry to the method stream. Kinds in `build` are rebuilt from
     /// the decode registers and sent when they changed; kinds in `unknown` have a register the
     /// decode side does not know: the GPU thread builds them itself. Returns false, with the
@@ -103,10 +105,19 @@ public:
     void Reset();
 
 private:
+    /// The block sent last
+    template <typename Block>
+    struct Slot {
+        Block block{};
+        BlockId id = 0;
+    };
+
     template <BlockKind kind, typename Block, typename Build>
     void Send(Slot<Block>& slot, Build&& build, std::vector<std::uint32_t>& stream,
               std::uint32_t& sent);
 
+    ProgramTable& program_table;
+    ProgramNames program_names;
     Slot<TargetsBlock> targets;
     Slot<ViewportsBlock> viewports;
     Slot<VertexBuffersBlock> vertex_buffers;
@@ -146,19 +157,42 @@ public:
             return false;
         }
         draw_ready = false;
-        out = DrawBlocks{&targets.block,   &viewports.block, &vertex_buffers.block,
-                         &programs.block,  &last_command,    targets.id,
-                         viewports.id,     vertex_buffers.id, programs.id};
+        out = DrawBlocks{targets.block,  viewports.block,   vertex_buffers.block,
+                         programs.block, &program_table,    last_command,
+                         targets.id,     viewports.id,      vertex_buffers.id,
+                         programs.id};
         return true;
     }
 
+    /// Programs of this channel, the decode side names them in the same table
+    ProgramTable& Programs() {
+        return program_table;
+    }
+
 private:
+    /// The current block, in the arena
+    template <typename Block>
+    struct Slot {
+        const Block* block = nullptr;
+        BlockId id = 0;
+    };
+
     template <BlockKind kind, typename Block, typename Build>
     BlockId Current(Slot<Block>& slot, Build&& build);
+
+    /// Makes a copy of these bytes the current block
+    template <typename Block>
+    void Store(Slot<Block>& slot, BlockId id, const void* bytes);
+
+    template <typename Block>
+    const std::uint32_t* ReadBlock(const std::uint32_t* words, Slot<Block>& slot);
 
     DrawArgs BuildArgs(bool indexed, std::uint32_t instance_count) const;
 
     Tegra::Engines::Maxwell3D& maxwell3d;
+    ProgramTable program_table;
+    ProgramNames program_names;
+    BlockArena arena;
     Slot<TargetsBlock> targets;
     Slot<ViewportsBlock> viewports;
     Slot<VertexBuffersBlock> vertex_buffers;

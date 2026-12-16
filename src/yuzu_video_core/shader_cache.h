@@ -18,9 +18,7 @@
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/shader_environment.h"
-#ifdef NXEMU_GPU_IR
-#include "yuzu_video_core/ir/ir_types.h"
-#endif
+#include "yuzu_video_core/ir/program_table.h"
 
 namespace Tegra {
 class MemoryManager;
@@ -66,6 +64,8 @@ public:
     /// Programs block of the direct draw being recorded, set by the rasterizer with
     /// NXEMU_GPU_IR_USE: the stages come from it instead of the registers
     const VideoCommon::IR::ProgramsBlock* ir_programs{};
+    /// Where the programs the block names are
+    const VideoCommon::IR::ProgramTable* ir_program_table{};
 #endif
 
     /// @brief Removes shaders inside a given region
@@ -111,10 +111,11 @@ protected:
                                  const std::array<u64, NUM_PROGRAMS>& unique_hashes);
 
     std::array<const ShaderInfo*, NUM_PROGRAMS> shader_infos{};
-    /// Channel, code region and program offset of each stage RefreshStages looked up
+    /// Where the code of each stage RefreshStages looked up is
+    std::array<IR::ProgramSource, NUM_PROGRAMS> stage_sources{};
+    /// Channel and code region register the stages were looked up with
     const Tegra::Engines::Maxwell3D* stage_engine{};
     GPUVAddr stage_region{};
-    std::array<u32, NUM_PROGRAMS> stage_offsets{};
     /// Rasterization state the stages were looked up with: the fragment stage is off without it
     bool stage_rasterize = false;
 

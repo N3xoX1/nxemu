@@ -97,9 +97,13 @@ add_library(video_core STATIC
     buffer_cache/buffer_base.h
     coherence/manager.cpp
     coherence/manager.h
+    ir/block_arena.h
     ir/ir_types.h
     ir/maxwell_frontend.cpp
     ir/maxwell_frontend.h
+    ir/maxwell_lowering.cpp
+    ir/maxwell_lowering.h
+    ir/program_table.h
     lifetime/resource_lifetime.cpp
     lifetime/resource_lifetime.h
     buffer_cache/buffer_cache_base.h

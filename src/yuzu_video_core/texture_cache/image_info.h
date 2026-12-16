@@ -30,7 +30,7 @@ struct ImageInfo {
 #ifdef NXEMU_GPU_IR
     /// A render target of the GPU IR targets block
     explicit ImageInfo(const VideoCommon::IR::TargetsBlock::Surface& surface, bool is_color,
-                       Tegra::Texture::MsaaMode msaa_mode) noexcept;
+                       u32 samples) noexcept;
 #endif
 
     PixelFormat format = PixelFormat::Invalid;

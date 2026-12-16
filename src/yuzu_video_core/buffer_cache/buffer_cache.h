@@ -1852,7 +1852,7 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
             const GPUVAddr reg_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
             if (buffer.stride != stride ||
                 (buffer.address != 0 && (!enabled || buffer.address != reg_begin ||
-                                         buffer.limit + 1 != reg_end)) ||
+                                         buffer.address + buffer.size != reg_end)) ||
                 (buffer.address == 0 && enabled && reg_begin != 0)) {
                 VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::VertexBuffers);
             }
@@ -1860,7 +1860,7 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
         stride = buffer.stride;
         enabled = buffer.address != 0;
         gpu_addr_begin = buffer.address;
-        gpu_addr_end = buffer.limit + 1;
+        gpu_addr_end = buffer.address + buffer.size;
     }
 #endif
     // Rebasing a vertex buffer does not change its input layout. On Vulkan devices
