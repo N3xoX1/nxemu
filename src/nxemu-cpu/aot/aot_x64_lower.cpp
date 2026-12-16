@@ -2812,7 +2812,7 @@ bool OwnCompiler::LowerInst(u32 g) {
             c.vpaddusb(idx, indices, bias);
             c.vpblendvb(d, d, ArgXmm(i, 0), idx);
         }
-        for (const auto& a : table.args) {
+        for (const ArgRec& a : table.args) {
             if (a.kind == 1 && last[a.ref - base] == Pos(g) && L(a.ref).defined) FreeValue(a.ref);
         }
         break;
@@ -3436,7 +3436,7 @@ bool OwnCompiler::LowerInst(u32 g) {
         c.L(back);
         IrCold(cold, back, std::move(args), ridx, res_kind, info);
         if (o == O(Op::VectorTableLookup64)) {
-            for (const auto& a : I(Ref(i, 1)).args) {
+            for (const ArgRec& a : I(Ref(i, 1)).args) {
                 if (a.kind == 1 && last[a.ref - base] == Pos(g) && L(a.ref).defined) FreeValue(a.ref);
             }
         }

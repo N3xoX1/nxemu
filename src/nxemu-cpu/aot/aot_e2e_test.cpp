@@ -884,7 +884,9 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         exits.RegisterModule(base, mem.size(), MakeKey(0x69), {});
         exits.LookupOrProfile(base + 0x1d00);
         exits.LookupOrProfile(base + 0x3f00);
+        exits.LookupOrProfile(base + 0x3f08);  // a compiled successor must not be chained to
         exits.WaitIdle();
+        CHECK(exits.Lookup(base + 0x3f08));
         const uint8_t* entry = exits.Lookup(base + 0x1d00);
         const uint8_t* fpcr_entry = exits.Lookup(base + 0x3f00);
         CHECK(entry && fpcr_entry);
@@ -899,7 +901,11 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         st.x[9] = 5;
         st.x[11] = 0x00400000u;  // RMode = toward plus infinity
         CHECK(!AotCompiler::Execute(exits, st, mem.data(), fpcr_entry));
-        CHECK(st.exit == AotExitIndirect && st.pc == base + 0x3f08 && st.x[9] == 6 && st.fpcr == 0x00400000u);
+        CHECK(st.exit == AotExitUnsupported && st.pc == base + 0x3f08 && st.x[9] == 6 && st.fpcr == 0x00400000u);
+        st.fpcr = 0;
+        st.x[11] = 0x01000000u;  // FZ: supported, but the host MXCSR must be reloaded
+        CHECK(!AotCompiler::Execute(exits, st, mem.data(), fpcr_entry));
+        CHECK(st.exit == AotExitUnsupported && st.pc == base + 0x3f08 && st.fpcr == 0x01000000u);
         st.fpcr = 0;
         st.exit = AotExitNone;
     }
@@ -2559,6 +2565,18 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                     CHECK(Internal::CompileFunctionX64(std::move(ir), hle_opts, b).empty());
                     CHECK(b.hle_kind != 0);
                 }
+                {
+                    // Same function returning a 9-bit count: equal on every short string, not strlen
+                    const uint32_t masked_fn[] = {0xAA0003E3u, 0x38401464u, 0x35FFFFE4u, 0xCB000060u,
+                                                  0xD1000400u, 0x92402000u /* and x0, x0, #0x1ff */, 0xD65F03C0u};
+                    const uint64_t masked_pc = 0x10F40;
+                    std::memcpy(mem + masked_pc, masked_fn, sizeof(masked_fn));
+                    Internal::SlotTable s;
+                    Internal::FunctionIR ir = Internal::BuildFunction(masked_pc, 0, read_va, s, [](uint64_t) { return false; });
+                    Internal::CompiledBlob b;
+                    CHECK(Internal::CompileFunctionX64(std::move(ir), hle_opts, b).empty());
+                    CHECK(b.hle_kind == 0);
+                }
                 for (uint32_t i = 0; i < 2; ++i) (void)hle_tier.LookupOrProfile(sl_pc);
                 hle_tier.WaitIdle();
                 const uint8_t* sl_entry = hle_tier.Lookup(sl_pc);
@@ -2752,7 +2770,7 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                     AotCompiler compiler(hle_opts);
                     CHECK(compiler.CompileFunction(job, read_va, {}, 0, entry, nullptr, nullptr, read_blk));
                     bool covered = false;
-                    for (const auto& range : entry.guest_ranges) {
+                    for (const AotCodeRange& range : entry.guest_ranges) {
                         if (literal - range.module_offset >= range.size) continue;
                         CHECK(range.content_hash == HashBytes64(mem + range.module_offset, range.size));
                         mem[literal] ^= 1;
@@ -2973,7 +2991,7 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                         return pc == lz4_pc + 91 * 4 ? 0xD65F03C0u : read_va(pc);
                     };
                     Internal::SlotTable slots;
-                    auto ir = Internal::BuildFunction(lz4_pc, 0, variant, slots, [](uint64_t) { return false; });
+                    Internal::FunctionIR ir = Internal::BuildFunction(lz4_pc, 0, variant, slots, [](uint64_t) { return false; });
                     Internal::CompiledBlob blob;
                     CHECK(Internal::CompileFunctionX64(std::move(ir), hle_opts, blob).empty());
                     CHECK(blob.hle_kind == 0);

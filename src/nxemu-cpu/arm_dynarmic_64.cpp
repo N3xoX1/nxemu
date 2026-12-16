@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <cstddef>
 #include <charconv>
 #include <chrono>
@@ -699,8 +700,17 @@ aot_entry:
                 st.wt_l1_offset = wt_l1;
                 st.wt_pages = wt_l2;
                 st.mem_ctx = reinterpret_cast<uint64_t>(&m_process.GetMemory());
-                st.held_page_bits = m_process.GetMemory().GpuHeldPages(false, st.held_page_count);
-                st.held_write_bits = m_process.GetMemory().GpuHeldPages(true, st.held_page_count);
+                {
+                    // The GPU may publish its map between the two reads: a count without its map would
+                    // send compiled code to a null bitmap. Both maps or neither, each within its own size.
+                    uint64_t read_pages = 0, write_pages = 0;
+                    const uint64_t * read_bits = m_process.GetMemory().GpuHeldPages(false, read_pages);
+                    const uint64_t * write_bits = m_process.GetMemory().GpuHeldPages(true, write_pages);
+                    const bool both = read_bits != nullptr && write_bits != nullptr;
+                    st.held_page_bits = both ? read_bits : nullptr;
+                    st.held_write_bits = both ? write_bits : nullptr;
+                    st.held_page_count = both ? std::min(read_pages, write_pages) : 0;
+                }
                 st.core_index = m_coreIndex;
                 st.svc_ctx = reinterpret_cast<uint64_t>(&m_system.Timing());
                 st.fast_svc = &ReadAotClock;
@@ -743,7 +753,7 @@ aot_entry:
                 }
                 if (st.cache_op != 0)
                 {
-                    const auto op = static_cast<Dynarmic::A64::InstructionCacheOperation>(st.cache_op - 1);
+                    const Dynarmic::A64::InstructionCacheOperation op = static_cast<Dynarmic::A64::InstructionCacheOperation>(st.cache_op - 1);
                     st.cache_op = 0;
                     m_cb->InstructionCacheOperationRaised(op, st.cache_op_value);
                 }

@@ -355,7 +355,7 @@ bool Inapplicable(const Toggle & toggle, const SettingsContext & settings)
     if (id == "aot-tier" || id == "aot-hle")
     {
 #if defined(_M_X64) || defined(__x86_64__)
-        const auto accuracy = static_cast<CpuAccuracy>(settings.GetInt(NXCpuSetting::SystemCpuAccuracy));
+        const CpuAccuracy accuracy = static_cast<CpuAccuracy>(settings.GetInt(NXCpuSetting::SystemCpuAccuracy));
         return (accuracy != CpuAccuracy::Auto && accuracy != CpuAccuracy::Unsafe) ||
                (id == "aot-hle" && !settings.GetBool(NXCpuSetting::CpuoptAotTier));
 #else

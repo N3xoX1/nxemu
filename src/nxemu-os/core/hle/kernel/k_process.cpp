@@ -152,7 +152,7 @@ void KProcess::Finalize()
 
     // Stop CPU cores (and any background AOT compilation workers reading process
     // memory) before finalizing the page table.
-    for (auto & interface : m_cpucore)
+    for (std::unique_ptr<ICpuCore, CpuCoreReleaser> & interface : m_cpucore)
     {
         interface.reset();
     }

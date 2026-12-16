@@ -611,6 +611,8 @@ target_link_libraries(nxemu-cpu PRIVATE
     merry::mcl
     yuzu_common
 )
+# dladdr names the module file for the AOT cache build hash
+target_link_libraries(nxemu-cpu PRIVATE ${CMAKE_DL_LIBS})
 
 # libstdc++'s std::array deduction guide instantiates a fold over the full
 # opcode table (more than Clang's default 256 expression nesting levels).

@@ -79,10 +79,14 @@ struct AotCacheConfig {
     uint16_t codegen_version = 1;
     AbiId abi_id = AbiId::OwnStrict;
     uint32_t ir_options = IrOptFmaFusion;
+    // Hash of the emulator build that generated the code. Native code depends on guest state offsets
+    // and helper ABIs that codegen_version, bumped by hand, can miss: another build never loads it.
+    uint64_t build_hash = 0;
 
     bool operator==(const AotCacheConfig& o) const {
         return host_arch == o.host_arch && host_isa_flags == o.host_isa_flags && codegen_id == o.codegen_id &&
-               codegen_version == o.codegen_version && abi_id == o.abi_id && ir_options == o.ir_options;
+               codegen_version == o.codegen_version && abi_id == o.abi_id && ir_options == o.ir_options &&
+               build_hash == o.build_hash;
     }
     bool operator!=(const AotCacheConfig& o) const { return !(*this == o); }
 };

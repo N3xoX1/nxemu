@@ -12,7 +12,23 @@
 #include <charconv>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <vector>
 #include <yuzu_common/fs/path_util.h>
+#if defined(_M_X64) || defined(__x86_64__)
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+#endif
 #if defined(_M_X64) || defined(ARCHITECTURE_x86_64) || defined(_M_ARM64) || defined(ARCHITECTURE_arm64)
 #include "exclusive_monitor_interface.h"
 #endif
@@ -41,6 +57,47 @@ bool CanUseAot()
           cpuSettings.cpuopt_unsafe_fastmem_check &&
           cpuSettings.cpuopt_unsafe_ignore_global_monitor));
     return supported && config_compatible && IsFastmemEnabled() && IsAotTierEnabled();
+}
+
+// Hash of this module's file. Native code in the AOT cache only runs with the build that made it.
+uint64_t AotBuildHash()
+{
+    static const uint64_t hash = [] {
+        std::filesystem::path path;
+#ifdef _WIN32
+        HMODULE module = nullptr;
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCWSTR>(&AotBuildHash), &module))
+        {
+            std::vector<wchar_t> name(32768);
+            const DWORD length = GetModuleFileNameW(module, name.data(), static_cast<DWORD>(name.size()));
+            if (length != 0 && length < name.size())
+            {
+                path = std::wstring(name.data(), length);
+            }
+        }
+#else
+        Dl_info info{};
+        if (dladdr(reinterpret_cast<void *>(&AotBuildHash), &info) != 0 && info.dli_fname != nullptr)
+        {
+            path = info.dli_fname;
+        }
+#endif
+        std::vector<uint8_t> bytes;
+        if (!path.empty())
+        {
+            std::ifstream in(path, std::ios::binary);
+            bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        if (bytes.empty())
+        {
+            // No file to read: the compile time still tells builds apart
+            static constexpr char stamp[] = __DATE__ " " __TIME__;
+            return NxCpu::Aot::HashBytes64(stamp, sizeof(stamp)) | 1;
+        }
+        return NxCpu::Aot::HashBytes64(bytes.data(), bytes.size()) | 1;
+    }();
+    return hash;
 }
 
 std::filesystem::path AotCacheDir()
@@ -147,8 +204,9 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                 tier_opts.chain_threshold = threshold("NXEMU_AOT_CHAIN_THRESHOLD", 2);
                 tier_opts.cache_dir = AotCacheDir();
                 tier_opts.cache_config = NxCpu::Aot::MakeDefaultHostConfig(
-                    NxCpu::Aot::CodegenId::OwnSsaV1, 46, comp_opts.ToAbiId(), comp_opts.ToIrOptionFlags());
+                    NxCpu::Aot::CodegenId::OwnSsaV1, 47, comp_opts.ToAbiId(), comp_opts.ToIrOptionFlags());
                 tier_opts.cache_config.ir_options |= NxCpu::Aot::IrOptShareRegions;
+                tier_opts.cache_config.build_hash = AotBuildHash();
                 IMemory & mem = process.GetMemory();
                 NxCpu::Aot::AotCompiler compiler(comp_opts);
                 auto read_code = [&mem](uint64_t pc) -> std::optional<uint32_t> {

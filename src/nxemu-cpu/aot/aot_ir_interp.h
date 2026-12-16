@@ -862,7 +862,27 @@ bool BehavesAsStrlen(const FunctionIR& fn) {
             if (!Detail::CheckCalleeSaved(st) || st.x[0] != len) return false;
         }
     }
-    return st.CoveredAllEdgesExceptDeadAlign<FunctionIR, BlockKindT>(fn);
+    if (!st.CoveredAllEdgesExceptDeadAlign<FunctionIR, BlockKindT>(fn)) return false;
+    // The host strlen returns the full length. A guest that masks or wraps its count only differs
+    // on long strings: one bit of every result from 2^9 to 2^16 must reach X0.
+    static const u64 long_lens[] = {511, 512, 513, 1000, 2048, 4097, 8191, 16384, 32769, 65535, 65536 + 13};
+    constexpr u64 kLongMax = 65536 + 13 + 16;
+    State big;
+    big.enforce_memcpy_bounds = false;
+    big.mem.push_back(Window{kSrc, std::vector<u8>(kLongMax + 2 * kGuard, u8{0x41}), false});
+    for (u64 len : long_lens) {
+        const u64 off = len & 7u;
+        std::vector<u8>& buf = big.mem[0].bytes;
+        std::fill(buf.begin(), buf.end(), u8{0x41});
+        buf[kGuard + off + len] = 0;
+        Detail::InitCalleeSaved(big);
+        big.x[0] = kSrc + kGuard + off;
+        big.x[1] = 1;
+        big.x[2] = 0;
+        if (!Run<FunctionIR, BlockKindT>(fn, big, 200000 + 8 * len)) return false;
+        if (!Detail::CheckCalleeSaved(big) || big.x[0] != len) return false;
+    }
+    return true;
 }
 
 // True when `fn` behaves as memchr(s = X0, c = W1, n = X2) -> X0.
@@ -1352,7 +1372,7 @@ MathMatch IdentifyMath(State& st, const Evaluate& run) {
     const auto binary = [&](Binary ref) {
         if (!Detail::NearUlp(first, ref(x0, y0), 0)) return false;
         st.coverage.clear();
-        for (const auto& pair : pairs) {
+        for (const Float (&pair)[2] : pairs) {
             Float got;
             if (!run(pair[0], pair[1], got) || !Detail::NearUlp(got, ref(pair[0], pair[1]), 0)) return false;
         }
@@ -1528,7 +1548,7 @@ bool BehavesAsLz4Decompress(const FunctionIR& fn, RoReader ro = {}) {
     using namespace Detail;
     for (size_t i = 0; i < st.coverage.size(); ++i) {
         if (st.coverage[i]) continue;
-        const auto& b = fn.blocks[i];
+        const typename std::remove_cvref_t<decltype(fn.blocks)>::value_type& b = fn.blocks[i];
         if (static_cast<BlockKindT>(b.kind) != BlockKindT::Cond || b.end_pc >= b.pc) return false;
         for (u32 j = b.first_inst; j < b.first_inst + b.num_insts; ++j) {
             switch (static_cast<Op>(fn.insts[j].opcode)) {
@@ -1539,7 +1559,7 @@ bool BehavesAsLz4Decompress(const FunctionIR& fn, RoReader ro = {}) {
         }
         bool tested = false;
         for (size_t j = 0; j < st.coverage.size(); ++j) {
-            const auto& other = fn.blocks[j];
+            const typename std::remove_cvref_t<decltype(fn.blocks)>::value_type& other = fn.blocks[j];
             if (st.coverage[j] == 3 && other.end_pc == b.end_pc && other.kind == b.kind &&
                 other.cond == b.cond && other.succ[0] == b.succ[0] && other.succ[1] == b.succ[1]) {
                 tested = true;

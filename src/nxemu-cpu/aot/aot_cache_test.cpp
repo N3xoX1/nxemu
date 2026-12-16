@@ -115,6 +115,8 @@ void TestRoundTripAndMismatch() {
     assert(!DeserializeModule(blob.data(), blob.size(), bad_abi, key, loaded));
     AotCacheConfig bad_ver = cfg; bad_ver.codegen_version = 2;
     assert(!DeserializeModule(blob.data(), blob.size(), bad_ver, key, loaded));
+    AotCacheConfig other_build = cfg; other_build.build_hash = 0x1234;
+    assert(!DeserializeModule(blob.data(), blob.size(), other_build, key, loaded));
     AotModuleKey bad_key = key; bad_key.nso_hash ^= 1;
     assert(!DeserializeModule(blob.data(), blob.size(), cfg, bad_key, loaded));
     AotModuleKey bad_bid = key; bad_bid.build_id[5] ^= 0x80;

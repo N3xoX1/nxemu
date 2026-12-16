@@ -355,10 +355,16 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
             rec.kind = static_cast<u32>(BlockKind::Return);
         } else if (boost::get<IR::Term::FastDispatchHint>(&term) || boost::get<IR::Term::ReturnToDispatch>(&term)) {
             bool set_pc = false;
+            bool set_fpcr = false;
             for (const IR::Inst& inst : *block) {
                 set_pc |= inst.GetOpcode() == IR::Opcode::A64SetPC;
+                set_fpcr |= inst.GetOpcode() == IR::Opcode::A64SetFPCR;
             }
-            if (push_rsb) {
+            if (set_fpcr) {
+                // MSR FPCR: native code runs with the host MXCSR the trampoline loaded for the old
+                // value, and a compiled successor would keep it. Leave so the next entry reloads it.
+                rec.kind = static_cast<u32>(BlockKind::Exit);
+            } else if (push_rsb) {
                 rec.kind = static_cast<u32>(BlockKind::CallIndirect);
                 rec.succ[0] = rec.end_pc;
                 if (linked && !blocks.count(rec.end_pc) && linked->LookupFunction(rec.end_pc))

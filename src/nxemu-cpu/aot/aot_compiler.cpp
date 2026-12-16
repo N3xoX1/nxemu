@@ -475,7 +475,7 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
             if (!size || size > job.module_size || offset > job.module_size - size) return false;
             const uint64_t base = offset & ~uint64_t{page_bytes - 1};
             if (size > page_bytes - (offset - base)) return false;
-            auto it = std::find_if(literals.begin(), literals.end(), [base](const LiteralPage& p) {
+            std::vector<LiteralPage>::iterator it = std::find_if(literals.begin(), literals.end(), [base](const LiteralPage& p) {
                 return p.offset == base;
             });
             if (it == literals.end()) {
@@ -647,6 +647,8 @@ static uint32_t HleBlock(AotGuestState* st, IMemory& mem, uint64_t dst, uint64_t
 
 uint32_t AotCompiler::MemFallback(AotGuestState* st, uint64_t vaddr, uint64_t info, uint64_t* buf) {
     if (!st || !buf) return 1;
+    // A tagged pointer: the memory system ignores the upper 16 bits on its scalar path, so this one does too
+    vaddr &= 0x0000FFFFFFFFFFFFull;
     IMemory* mem = reinterpret_cast<IMemory*>(st->mem_ctx);
     if (!mem) return 1;
     if ((info & (Fault::kInfoCopy | Fault::kInfoFill)) != 0) {

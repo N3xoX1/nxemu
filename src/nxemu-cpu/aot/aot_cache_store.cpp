@@ -94,8 +94,7 @@ struct RawFileHeader {
     uint8_t build_id[32];
     uint64_t nso_hash;
     uint32_t entry_count;
-    uint32_t reserved;
-    uint32_t reserved2;
+    uint64_t build_hash;  // AotCacheConfig::build_hash (zero in caches made before it)
     uint64_t header_checksum;
 };
 #pragma pack(pop)
@@ -438,7 +437,7 @@ static bool EncodeModule(const AotCacheConfig& cfg, const AotModuleKey& key, siz
     std::memcpy(hdr.build_id, key.build_id.data(), sizeof(hdr.build_id));
     hdr.nso_hash = key.nso_hash;
     hdr.entry_count = static_cast<uint32_t>(count);
-    hdr.reserved = 0;
+    hdr.build_hash = cfg.build_hash;
     hdr.header_checksum = HashBytes64(&hdr, sizeof(hdr) - sizeof(hdr.header_checksum));
 
     Writer w(buffer);
@@ -527,7 +526,7 @@ static bool DecodeModule(Source& r, const AotCacheConfig& expected_cfg, const Ao
                         hdr.codegen_id == static_cast<uint16_t>(expected_cfg.codegen_id) &&
                         hdr.codegen_version == expected_cfg.codegen_version &&
                         hdr.abi_id == static_cast<uint16_t>(expected_cfg.abi_id) &&
-                        hdr.ir_options == expected_cfg.ir_options &&
+                        hdr.ir_options == expected_cfg.ir_options && hdr.build_hash == expected_cfg.build_hash &&
                         std::memcmp(hdr.build_id, expected_key.build_id.data(), sizeof(hdr.build_id)) == 0 &&
                         hdr.nso_hash == expected_key.nso_hash;
     if (!cfg_ok) {
