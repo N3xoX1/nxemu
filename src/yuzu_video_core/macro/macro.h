@@ -10,6 +10,10 @@
 #include "yuzu_common/bit_field.h"
 #include "yuzu_common/common_types.h"
 
+namespace VideoCapture {
+class StateAccess;
+}
+
 namespace Tegra {
 
 namespace Engines {
@@ -152,6 +156,17 @@ public:
         return true;
     }
 
+    /// HLE macros only. False when Execute never draws: the GPU IR queues its blocks before
+    /// the macros that draw only.
+    virtual bool Draws() const {
+        return true;
+    }
+
+    /// HLE macros only. True when Execute may directly write registers covered by GPU IR blocks.
+    virtual bool ModifiesIrDrawState() const {
+        return ChangesDrawState();
+    }
+
     /// Passes every write Execute makes to Maxwell3D::FrontMemoryWrite, false when it can't name them
     virtual bool FrontMemoryWrites([[maybe_unused]] const std::vector<u32>& parameters,
                                    [[maybe_unused]] bool params_final) {
@@ -161,6 +176,7 @@ public:
 
 class MacroEngine {
 public:
+    friend class ::VideoCapture::StateAccess;
     explicit MacroEngine(Engines::Maxwell3D& maxwell3d);
     virtual ~MacroEngine();
 

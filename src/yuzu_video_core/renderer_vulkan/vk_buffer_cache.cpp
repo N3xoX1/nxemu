@@ -556,7 +556,8 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
 }
 
 void BufferCacheRuntime::FreeDeferredStagingBuffer(StagingBufferRef& ref) {
-    staging_pool.FreeDeferred(ref);
+    // The cache only frees readbacks it waited for and copied to guest memory.
+    staging_pool.FreeCompleted(ref);
 }
 
 BufferCacheRuntime::~BufferCacheRuntime() {

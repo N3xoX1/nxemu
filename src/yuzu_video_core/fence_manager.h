@@ -19,7 +19,7 @@
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/settings.h"
 #include "yuzu_common/thread.h"
-#include "yuzu_video_core/delayed_destruction_ring.h"
+#include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/host1x/syncpoint_manager.h"
@@ -52,6 +52,11 @@ class FenceManager {
     static constexpr bool can_async_check = Traits::HAS_ASYNC_CHECK;
 
 public:
+    void SetLifetimeManager(ResourceLifetimeManager* manager) {
+        std::unique_lock lock(ring_guard);
+        delayed_destruction_ring.Attach(manager);
+    }
+
     /// Notify the fence manager about a new frame
     void TickFrame() {
         std::unique_lock lock(ring_guard);
@@ -433,7 +438,7 @@ private:
 
     std::jthread fence_thread;
 
-    DelayedDestructionRing<TFence, 8> delayed_destruction_ring;
+    TimelineDestructionQueue<TFence, 8> delayed_destruction_ring;
 };
 
 } // namespace VideoCommon

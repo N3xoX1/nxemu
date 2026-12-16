@@ -28,15 +28,17 @@
 #include "yuzu_common/slot_vector.h"
 #include "yuzu_video_core/buffer_cache/buffer_base.h"
 #include "yuzu_video_core/buffer_cache/empty_storage_buffer_warning.h"
-#include "yuzu_video_core/buffer_cache/gpu_modified_ranges.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
-#include "yuzu_video_core/delayed_destruction_ring.h"
+#include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/gpu_write_history.h"
+#include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#ifdef NXEMU_GPU_IR
+#include "yuzu_video_core/ir/maxwell_frontend.h"
+#endif
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
@@ -203,9 +205,21 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
     };
 
 public:
-    explicit BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, Runtime& runtime_);
+#ifdef NXEMU_GPU_IR
+    /// Vertex buffers block of the direct draw being recorded, set by the rasterizer with
+    /// NXEMU_GPU_IR_USE: the streams come from it instead of the registers
+    const VideoCommon::IR::VertexBuffersBlock* ir_vertex_buffers{};
+#endif
+
+    explicit BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, Runtime& runtime_,
+                         Coherence::Manager& coherence_manager_,
+                         Coherence::ManagerMode coherence_mode_ = Coherence::Manager::DefaultMode());
 
     ~BufferCache();
+
+    void SetLifetimeManager(ResourceLifetimeManager* manager) noexcept {
+        delayed_destruction_ring.Attach(manager);
+    }
 
     void TickFrame();
 
@@ -394,24 +408,14 @@ public:
     /// Lock-free: true when the region may hold a download that keeps it unreadable by the
     /// CPU until it is published.
     [[nodiscard]] bool AwaitsProtectedDownload(DAddr addr, size_t size) const noexcept {
-        return protected_download_pages.Any(addr, size);
+        return coherence_manager.AwaitsProtectedDownload(
+            Coherence::Manager::ProtectedDomain::Buffer, addr, size);
     }
 
     /// Wait until every protected download overlapping the exact byte range is published.
     void WaitProtectedDownload(DAddr addr, size_t size) const noexcept {
-        while (protected_download_pages.Any(addr, size)) {
-            const u64 epoch = protected_download_epoch.load(std::memory_order_acquire);
-            bool hit = false;
-            {
-                std::scoped_lock lk{protected_downloads_mutex};
-                protected_downloads.ForEachInRange(addr, size,
-                                                   [&](DAddr, DAddr, s32) { hit = true; });
-            }
-            if (!hit) {
-                return;
-            }
-            protected_download_epoch.wait(epoch, std::memory_order_acquire);
-        }
+        coherence_manager.WaitProtectedDownload(
+            Coherence::Manager::ProtectedDomain::Buffer, addr, size);
     }
 
     /// Lock-free: true when at least one committed batch marked its pages read-cached.
@@ -436,17 +440,21 @@ public:
     }
 
     [[nodiscard]] bool MayHaveGpuWrites(DAddr addr, size_t size) const noexcept {
-        return gpu_modified_pages.Any(addr, size);
+        return coherence_manager.AnyGpuModifiedDevicePages(addr, size);
+    }
+
+    [[nodiscard]] bool MayHaveGpuWriteHistory(DAddr addr, u64 size) const noexcept {
+        return coherence_manager.MayHaveGpuWriteHistory(addr, size);
     }
 
     /// Lock-free: false proves that no compute dispatch ever wrote this memory
     [[nodiscard]] bool MayHaveComputeWrites(DAddr addr, size_t size) const noexcept {
-        return compute_writes.MayHaveWrites(addr, size);
+        return coherence_manager.MayHaveComputeWrites(addr, size);
     }
 
     /// Lock-free: changes when a dispatch writes a page no dispatch wrote before
     [[nodiscard]] u64 ComputeWriteEpoch() const noexcept {
-        return compute_writes.Epoch();
+        return coherence_manager.ComputeWriteEpoch();
     }
 
     /// Return true when a region is registered on the cache
@@ -580,14 +588,14 @@ private:
     void MarkWrittenWithoutReadback(BufferId buffer_id, DAddr device_addr, u32 size);
 
     void MarkGpuWriteHistory(DAddr device_addr, u64 size) noexcept {
-        gpu_write_history.Mark(device_addr, size);
+        coherence_manager.MarkGpuWriteHistory(device_addr, size);
         ++gpu_write_epoch;
     }
 
     void MarkRegionAsGpuModified(DAddr device_addr, u64 size) {
         MarkGpuWriteHistory(device_addr, size);
         if (binding_compute) {
-            compute_writes.Mark(device_addr, size);
+            coherence_manager.MarkComputeWrite(device_addr, size);
         }
         memory_tracker.MarkRegionAsGpuModified(device_addr, size);
     }
@@ -660,7 +668,9 @@ private:
     const void* prefetch_channel{};
 
     Common::SlotVector<Buffer> slot_buffers;
-    DelayedDestructionRing<Buffer, 8> delayed_destruction_ring;
+    TimelineDestructionQueue<Buffer, 8> delayed_destruction_ring;
+    Coherence::Manager& coherence_manager;
+    Coherence::ManagerMode coherence_mode = Coherence::ManagerMode::Off;
 
     const Tegra::Engines::DrawManager::IndirectParams* current_draw_indirect{};
 
@@ -758,59 +768,56 @@ private:
     u64 gpu_write_epoch = 0;
     u64 content_version = 0;
 
+    [[nodiscard]] bool CoherenceGranulesActive() const noexcept {
+        return coherence_mode != Coherence::ManagerMode::Off;
+    }
+
+    void NotifyDiscardedGpuWrite(DAddr addr, u64 size) {
+        if (CoherenceGranulesActive()) [[unlikely]] {
+            coherence_manager.OnDeviceRange(
+                device_memory, Coherence::Manager::RangeEvent::DiscardedGpuWrite, addr, size);
+        }
+    }
+
     void AddGpuModifiedRange(DAddr addr, u64 size) {
         if (size == 0) {
             return;
         }
-        gpu_modified_ranges.Add(addr, size);
-        gpu_modified_pages.Set(addr, size);
-    }
-
-    void ClearGpuModifiedPages(DAddr addr, u64 size) {
-        if (size == 0 || addr > std::numeric_limits<DAddr>::max() - size) {
-            return;
+        if (CoherenceGranulesActive()) [[unlikely]] {
+            coherence_manager.OnDeviceRange(device_memory,
+                                            Coherence::Manager::RangeEvent::BufferGpuWrite, addr,
+                                            size);
         }
-        constexpr u64 PAGE_SIZE = decltype(gpu_modified_pages)::PAGE_SIZE;
-        const DAddr first_page = Common::AlignDown(addr, PAGE_SIZE);
-        const DAddr last_end = Common::AlignUp(addr + size, PAGE_SIZE);
-        if (gpu_modified_ranges.Empty()) {
-            gpu_modified_pages.Clear(first_page, last_end - first_page);
-            return;
-        }
-        DAddr cursor = first_page;
-        gpu_modified_ranges.ForEachInRange(
-            first_page, last_end - first_page, [&](DAddr start, DAddr end) {
-                const DAddr start_page = Common::AlignDown(start, PAGE_SIZE);
-                if (start_page > cursor) {
-                    gpu_modified_pages.Clear(cursor, start_page - cursor);
-                }
-                cursor = std::max(cursor, Common::AlignUp(end, PAGE_SIZE));
-            });
-        if (cursor < last_end) {
-            gpu_modified_pages.Clear(cursor, last_end - cursor);
-        }
+        coherence_manager.AddBufferGpuModifiedRange(addr, size);
     }
 
     void SubtractGpuModifiedRange(DAddr addr, u64 size) {
-        gpu_modified_ranges.Subtract(addr, size);
-        ClearGpuModifiedPages(addr, size);
+        coherence_manager.SubtractBufferGpuModifiedRange(addr, size);
     }
 
-    Common::RangeSet<DAddr> uncommitted_gpu_modified_ranges;
-    GpuModifiedRanges<DAddr, Core::DEVICE_PAGESIZE> gpu_modified_ranges;
-    GpuWriteHistory<> gpu_write_history;
-    /// Buffers compute dispatches wrote, finer than gpu_write_history
-    ComputeWriteHistory compute_writes;
+    [[nodiscard]] bool HasGpuModifiedRanges() const noexcept {
+        return coherence_manager.HasBufferGpuModifiedRanges();
+    }
+
+    template <typename Func>
+    void ForEachGpuModifiedInRange(DAddr addr, u64 size, Func&& func) const {
+        coherence_manager.ForEachBufferGpuModifiedInRange(addr, size, std::forward<Func>(func));
+    }
+
+    void AddUncommittedGpuModifiedRange(DAddr addr, u64 size) {
+        coherence_manager.AddBufferUncommittedGpuWrite(addr, size);
+    }
+
+    void AddUntrackedGpuWrite(DAddr addr, u64 size) {
+        coherence_manager.AddBufferUntrackedGpuWrite(addr, size);
+    }
+
     bool binding_compute{};
-    AtomicPageBits<> gpu_modified_pages;
     /// Page releases are queued while PopAsyncBuffers runs under the cache mutex
     bool queue_count_releases = false;
 
-    std::deque<Common::RangeSet<DAddr>> committed_gpu_modified_ranges;
-
     // Async Buffers
     Common::OverlapRangeSet<DAddr> async_downloads;
-    Common::RangeSet<DAddr> downloaded_ranges;
     std::deque<std::optional<Async_Buffer>> async_buffers;
     std::deque<boost::container::small_vector<BufferCopy, 4>> pending_downloads;
     /// Separate flags keep data staging allocations at their original sizes.
@@ -830,14 +837,8 @@ private:
     std::deque<bool> pending_unprotected_downloads;
     size_t unprotected_downloads = 0;
     bool pending_downloads_protected = true;
-    mutable std::mutex protected_downloads_mutex;
-    Common::OverlapRangeSet<DAddr> protected_downloads;
-    VideoCommon::AtomicPageBits<34, 12> protected_download_pages;
-    std::atomic<u64> protected_download_epoch{0};
     std::deque<std::pair<u64, u64>> incomplete_downloads;
     u64 incomplete_download_bytes = 0;
-    /// GPU writes since their last download that the bitmap of written pages does not record
-    Common::RangeSet<DAddr> untracked_gpu_writes;
     u32 compute_write_tracking_slots = 0;
     std::array<u32, MAX_WRITE_TRACK_SLOTS * 2> compute_write_tracking{};
     std::optional<Async_Buffer> current_buffer;

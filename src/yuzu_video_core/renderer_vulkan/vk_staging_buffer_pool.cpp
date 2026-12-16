@@ -91,17 +91,29 @@ StagingBufferRef StagingBufferPool::Request(size_t size, MemoryUsage usage, bool
     return GetStagingBuffer(size, usage, deferred);
 }
 
-void StagingBufferPool::FreeDeferred(StagingBufferRef& ref) {
+void StagingBufferPool::FreeDeferred(const StagingBufferRef& ref) {
+    ReleaseDeferred(ref, scheduler.CurrentTick());
+}
+
+void StagingBufferPool::FreeCompleted(const StagingBufferRef& ref) {
+    StagingBuffers& level = GetCache(ref.usage)[ref.log2_level];
+    // Free right now: let the next request find it without waiting for another GPU tick.
+    level.scan_index = std::min(level.scan_index, ReleaseDeferred(ref, 0));
+}
+
+size_t StagingBufferPool::ReleaseDeferred(const StagingBufferRef& ref, u64 tick) {
     std::vector<StagingBuffer>& entries = GetCache(ref.usage)[ref.log2_level].entries;
     const auto is_this_one = [&ref](const StagingBuffer& entry) {
         return entry.index == ref.index;
     };
-    std::vector<StagingBuffer>::iterator it = std::find_if(entries.begin(), entries.end(), is_this_one);
+    const std::vector<StagingBuffer>::iterator it =
+        std::find_if(entries.begin(), entries.end(), is_this_one);
     ASSERT(it != entries.end());
     ASSERT(it->deferred);
-    it->tick = scheduler.CurrentTick();
+    it->tick = tick;
     it->frame = frame;
     it->deferred = false;
+    return static_cast<size_t>(std::distance(entries.begin(), it));
 }
 
 void StagingBufferPool::TickFrame() {

@@ -7,8 +7,10 @@
 #include <chrono>
 #include <functional>
 #endif
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 #include "yuzu_common/bit_field.h"
 #include "yuzu_common/common_types.h"
@@ -233,6 +235,8 @@ public:
     void RequestComposite(std::vector<Tegra::FramebufferConfig>&& layers,
                           std::vector<Service::Nvidia::NvFence>&& fences);
 
+    /// True while the requested frame waits for its acquire fences.
+    [[nodiscard]] bool CompositeAwaitsFences();
     void WaitForComposite();
     void CancelPendingComposite();
 
@@ -257,6 +261,19 @@ public:
 
     /// Returns true while the emulated system is powered on.
     [[nodiscard]] bool IsPoweredOn() const;
+
+    /// Runs the action on the GPU thread once every command pushed so far has executed, and
+    /// waits for it (GPU capture snapshots)
+    void RunOnGpuThread(std::function<void()> action);
+
+    /// Wait until the GPU thread has consumed all queued command lists.
+    void WaitForSubmittedCommands();
+
+    /// Writes every GPU-modified cache back to guest memory. GPU thread only.
+    void FlushAllToGuest();
+
+    /// The allocated channels, by bind id
+    [[nodiscard]] std::vector<std::shared_ptr<Control::ChannelState>> ChannelStates();
 
     /// Push GPU command entries to be processed
     void PushGPUEntries(s32 channel, Tegra::CommandList&& entries);

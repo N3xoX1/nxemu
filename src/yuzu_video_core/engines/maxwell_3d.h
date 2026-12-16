@@ -27,6 +27,10 @@
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/textures/texture.h"
 
+namespace VideoCapture {
+class StateAccess;
+}
+
 namespace Core {
 class System;
 }
@@ -40,6 +44,10 @@ class SyncpointManager;
 
 namespace VideoCore {
 class RasterizerInterface;
+}
+
+namespace VideoCommon::IR {
+class DecodeFrontend;
 }
 
 namespace Tegra::Engines {
@@ -60,6 +68,7 @@ class DrawManager;
 
 class Maxwell3D final : public EngineInterface {
 public:
+    friend class ::VideoCapture::StateAccess;
     explicit Maxwell3D(MemoryManager& memory_manager);
     ~Maxwell3D();
 
@@ -3436,6 +3445,7 @@ private:
         StreamDeferred = 5, ///< end of a macro, runs the deferred instanced draw
         StreamPrefetch = 6, ///< count is stage | index << 3; device address (2 words), size, offset
         StreamPrefetchReset = 7, ///< prefetch ring position (2 words)
+        StreamBlocks = 8,  ///< GPU IR blocks from the decode side, see ir/maxwell_frontend.h
     };
 
     struct FrontUniform {
@@ -3459,6 +3469,9 @@ private:
             return;
         }
         front_regs.reg_array[method] = value;
+#ifdef NXEMU_GPU_IR
+        ir_dirty |= ir_kinds[method];
+#endif
         if (stream_run_open && method == stream_run_next) {
             stream.push_back(value);
             stream[stream_run_pos] += 1U << 8;
@@ -3531,6 +3544,21 @@ private:
     void VerifyAgainst(const Regs& front, std::span<const u32> stale = {});
 
     VideoCommon::GPUThread::BackQueue* back_queue{};
+
+#ifdef NXEMU_GPU_IR
+    /// GPU IR, decode side: per register, the kinds of block that read it (all zero when the
+    /// IR is off), and the kinds whose registers changed since the last StreamBlocks entry
+    const u8* ir_kinds{};
+    u8 ir_dirty{};
+    /// A method that may draw was queued since the last blocks: a deferred instanced draw at the
+    /// end of a macro may run with the registers of then
+    bool ir_draw_queued{};
+    std::unique_ptr<VideoCommon::IR::DecodeFrontend> ir_decode;
+    /// Decode side: queues the changed IR blocks before a method that may draw
+    void EmitIrBlocks();
+    /// Decode side: these registers became known again
+    void MarkIrKnown(std::span<const u32> registers);
+#endif
     Host1x::SyncpointManager* decode_syncpoints{};
     bool current_macro_payload{};
     std::vector<std::unique_ptr<StreamBlock>> block_storage;

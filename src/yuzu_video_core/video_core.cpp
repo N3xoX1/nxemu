@@ -88,6 +88,7 @@ std::unique_ptr<Tegra::GPU> CreateGPU(ISystemModules & modules, Core::Frontend::
     const NvdecEmulation nvdec_value = videoSettings.nvdec_emulation;
     const bool use_nvdec = nvdec_value != NvdecEmulation::Off;
     const bool use_async = videoSettings.use_asynchronous_gpu_emulation;
+    LOG_INFO(Render, "GPU emulation: {}", use_async ? "asynchronous" : "synchronous");
     std::unique_ptr<Tegra::GPU> gpu = std::make_unique<Tegra::GPU>(modules, host1x, use_async, use_nvdec);
     try {
         std::unique_ptr<RendererBase> renderer = CreateRenderer(host1x, emu_window, *gpu, display);

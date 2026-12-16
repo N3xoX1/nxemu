@@ -490,7 +490,7 @@ RasterizerMetal::RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryMana
       m_texture_cache_runtime{device, scheduler, memory_allocator, staging_pool, m_blit_image},
       m_texture_cache{m_texture_cache_runtime, device_memory},
       m_buffer_cache_runtime{device, memory_allocator, scheduler, staging_pool},
-      m_buffer_cache{device_memory, m_buffer_cache_runtime},
+      m_buffer_cache{device_memory, m_buffer_cache_runtime, m_coherence_manager, m_coherence_mode},
       m_pipeline_cache{device_memory, device, scheduler, gpu.ShaderNotify()},
       m_argument_buffer{device, scheduler, staging_pool},
       m_transform_feedback{device, scheduler, memory_allocator},
@@ -499,9 +499,25 @@ RasterizerMetal::RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryMana
       m_accelerate_dma{m_buffer_cache, m_texture_cache, scheduler} {
     m_query_cache.BindOcclusionState(&m_scheduler, &m_last_occlusion_tick,
                                      &m_pending_occlusion_count, &m_occlusion_needs_fence);
+    MasterSemaphore& master_semaphore = m_scheduler.GetMasterSemaphore();
+    m_lifetime_manager.BindQueueAtomics(
+        VideoCommon::QueueId::Graphics, master_semaphore.CurrentTickPtr(),
+        master_semaphore.KnownGpuTickPtr(), [&master_semaphore]() -> u64 {
+            master_semaphore.Refresh();
+            return master_semaphore.KnownGpuTick();
+        });
+    m_texture_cache.SetLifetimeManager(&m_lifetime_manager);
+    m_buffer_cache.SetLifetimeManager(&m_lifetime_manager);
+    m_fence_manager.SetLifetimeManager(&m_lifetime_manager);
+    m_texture_cache.SetCoherenceManager(&m_coherence_manager, m_coherence_mode);
+    if (m_coherence_mode != VideoCommon::Coherence::ManagerMode::Off) {
+        m_device_memory.SetCoherenceManager(&m_coherence_manager);
+    }
 }
 
-RasterizerMetal::~RasterizerMetal() = default;
+RasterizerMetal::~RasterizerMetal() {
+    m_device_memory.SetCoherenceManager(nullptr);
+}
 
 bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& aspects) {
     if (maxwell3d == nullptr) {
@@ -5894,23 +5910,21 @@ bool RasterizerMetal::MayFlushSharedPage(DAddr addr, u64 size) {
 }
 
 bool RasterizerMetal::MayHaveComputeWrites(DAddr addr, u64 size) {
-    return m_buffer_cache.MayHaveComputeWrites(addr, size) ||
-           m_texture_cache.MayHaveComputeWrites(addr, size);
+    return m_coherence_manager.MayHaveComputeWrites(addr, size);
 }
 
 u64 RasterizerMetal::ComputeWriteEpoch() {
-    return m_buffer_cache.ComputeWriteEpoch() + m_texture_cache.ComputeWriteEpoch();
+    return m_coherence_manager.ComputeWriteEpoch();
 }
 
 bool RasterizerMetal::AwaitsProtectedDownload(DAddr addr, u64 size) {
     return ((!Settings::IsReadbackWaitSkipped() || m_buffer_cache.HasReadCachedProtectedDownloads()) &&
             m_buffer_cache.AwaitsProtectedDownload(addr, size)) ||
-           m_protected_result_pages.Any(addr, size);
+           m_coherence_manager.AnyQueryProtectedResultPages(addr, size);
 }
 
 bool RasterizerMetal::AwaitsProtectedBufferDownload(DAddr addr, u64 size) {
-    return m_buffer_cache.AwaitsProtectedDownload(addr, size) ||
-           m_texture_cache.AwaitsProtectedDownload(addr, size);
+    return m_coherence_manager.AwaitsProtectedBufferOrImageDownload(addr, size);
 }
 
 bool RasterizerMetal::HasReadCachedProtectedDownloads() const {
@@ -5927,7 +5941,8 @@ u64 RasterizerMetal::PendingOcclusionTickAt(DAddr addr, u64 size) {
     if (m_pending_occlusion_count.load(std::memory_order_acquire) == 0) {
         return 0;
     }
-    if (m_device_memory.ProtectsQueryResults() && !m_protected_result_pages.Any(addr, size)) {
+    if (m_device_memory.ProtectsQueryResults() &&
+        !m_coherence_manager.AnyQueryProtectedResultPages(addr, size)) {
         return 0;
     }
     u64 tick = 0;
@@ -5946,7 +5961,7 @@ u64 RasterizerMetal::PendingOcclusionTickAt(DAddr addr, u64 size) {
 }
 
 bool RasterizerMetal::HasPendingResult(DAddr addr, u64 size) {
-    if (!m_protected_result_pages.Any(addr, size)) {
+    if (!m_coherence_manager.AnyQueryProtectedResultPages(addr, size)) {
         return false;
     }
     const u64 tick = PendingOcclusionTickAt(addr, size);
@@ -5970,20 +5985,19 @@ void RasterizerMetal::ProtectResult(DAddr addr, u64 size, s32 delta) {
     // and native code reads guest memory directly. Read before the answer lands, Tears of
     // the Kingdom saw the previous value and culled grass for a frame. A CPU access to a
     // neighbouring guest page of the same host page must not open it early either.
-    using PageBits = decltype(m_protected_result_pages);
-    // For delta > 0, set m_protected_result_pages BEFORE applying PROT_NONE so a faulting
+    // For delta > 0, set protected result page bit BEFORE applying PROT_NONE so a faulting
     // guest CPU never observes PROT_NONE while HasPendingResult/PendingOcclusionTickAt is false.
-    // For delta < 0, clear m_protected_result_pages before releasing PROT_NONE.
+    // For delta < 0, clear protected result page bit before releasing PROT_NONE.
     // Only update host page protections on 0 <-> 1 count transitions per 4 KiB page.
     boost::container::small_vector<u64, 4> transitioned_pages;
     {
         std::scoped_lock lock{m_protected_result_mutex};
-        const u64 end = Common::AlignUp(addr + size, PageBits::PAGE_SIZE);
-        for (u64 page = Common::AlignDown(addr, PageBits::PAGE_SIZE); page < end;
-             page += PageBits::PAGE_SIZE) {
+        const u64 end = Common::AlignUp(addr + size, Core::DEVICE_PAGESIZE);
+        for (u64 page = Common::AlignDown(addr, Core::DEVICE_PAGESIZE); page < end;
+             page += Core::DEVICE_PAGESIZE) {
             if (delta > 0) {
                 if (m_protected_result_counts[page]++ == 0) {
-                    m_protected_result_pages.Set(page, PageBits::PAGE_SIZE);
+                    m_coherence_manager.SetQueryProtectedResultPage(page);
                     transitioned_pages.push_back(page);
                 }
                 continue;
@@ -5991,14 +6005,14 @@ void RasterizerMetal::ProtectResult(DAddr addr, u64 size, s32 delta) {
             const std::unordered_map<u64, u32>::iterator it = m_protected_result_counts.find(page);
             if (it != m_protected_result_counts.end() && --it->second == 0) {
                 m_protected_result_counts.erase(it);
-                m_protected_result_pages.Clear(page, PageBits::PAGE_SIZE);
+                m_coherence_manager.ClearQueryProtectedResultPage(page);
                 transitioned_pages.push_back(page);
             }
         }
     }
     const s32 page_delta = delta > 0 ? 1 : -1;
     for (const u64 page : transitioned_pages) {
-        m_device_memory.UpdatePagesReadCachedCount(page, PageBits::PAGE_SIZE, page_delta);
+        m_device_memory.UpdatePagesReadCachedCount(page, Core::DEVICE_PAGESIZE, page_delta);
     }
 }
 
@@ -6167,7 +6181,7 @@ bool RasterizerMetal::IsReadCachedOnlyForQueryResults(DAddr addr, u64 size) cons
     const DAddr end = addr + size;
     for (DAddr page = Common::AlignDown(addr, Core::DEVICE_PAGESIZE); page < end;
          page += Core::DEVICE_PAGESIZE) {
-        if (!m_protected_result_pages.Any(page, Core::DEVICE_PAGESIZE) ||
+        if (!m_coherence_manager.AnyQueryProtectedResultPages(page, Core::DEVICE_PAGESIZE) ||
             !m_device_memory.IsReadCachedOnce(page, Core::DEVICE_PAGESIZE)) {
             return false;
         }
@@ -6527,6 +6541,9 @@ void RasterizerMetal::TickFrame() {
     m_frame_had_vertex_storage_writes = false;
     m_flush_work_counter = 0;
     ResolveOcclusionQueries(false);
+    if (m_lifetime_manager.GetStats().pending_objects != 0) {
+        m_lifetime_manager.RefreshTimelines();
+    }
     m_fence_manager.TickFrame();
     // Required, or the bucketed staging cache holds its high-water mark for the
     // rest of the session - every converted index buffer takes one.

@@ -250,6 +250,11 @@ public:
 
     void TickGPU();
 
+    /// Fence the command queue before publishing a capture callback to TickWork.
+    void WaitForSubmittedCommands() {
+        PushCommand(GPUTickCommand{}, true);
+    }
+
     void WakeForService() {
         state->NotifyService();
     }

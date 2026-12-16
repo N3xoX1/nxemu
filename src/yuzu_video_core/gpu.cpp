@@ -4,6 +4,7 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <optional>
 #include <array>
 #include <atomic>
@@ -236,6 +237,39 @@ struct GPU::Impl :
         const uint64_t fence = last_sync_fence.fetch_add(1, std::memory_order_relaxed) + 1;
         sync_requests.emplace_back(std::forward<Func>(action));
         return fence;
+    }
+
+    /// Runs the action on the GPU thread after every command pushed so far, and waits for it
+    void RunOnGpuThread(std::function<void()> && action)
+    {
+        // TickWork also runs inside draws. Wait for older command lists before
+        // making the callback visible, including work queued on the decode thread.
+        if (is_async)
+        {
+            gpu_thread.WaitForSubmittedCommands();
+        }
+        const uint64_t fence = RequestSyncOperation(std::move(action));
+        gpu_thread.TickGPU();
+        WaitForSyncOperation(fence);
+    }
+
+    /// Writes every GPU-modified cache of mapped device memory back to guest memory
+    void FlushAllToGuest()
+    {
+        host1x.MemoryManager().ForEachMappedDeviceRange(
+            [this](DAddr addr, u64 size) { rasterizer->FlushRegion(addr, size); });
+    }
+
+    std::vector<std::shared_ptr<Control::ChannelState>> ChannelStates()
+    {
+        std::vector<std::shared_ptr<Control::ChannelState>> result;
+        result.reserve(channels.size());
+        for (const auto & [id, channel] : channels)
+        {
+            result.push_back(channel);
+        }
+        std::sort(result.begin(), result.end(), [](const auto & a, const auto & b) { return a->bind_id < b->bind_id; });
+        return result;
     }
 
     /// Obtains current flush request fence id.
@@ -636,6 +670,11 @@ struct GPU::Impl :
         });
     }
 
+    [[nodiscard]] bool CompositeAwaitsFences()
+    {
+        return composite_requests.AwaitsFences();
+    }
+
     void WaitForComposite()
     {
         composite_requests.Wait();
@@ -907,6 +946,11 @@ void GPU::RequestComposite(std::vector<Tegra::FramebufferConfig> && layers, std:
     impl->RequestComposite(std::move(layers), std::move(fences));
 }
 
+bool GPU::CompositeAwaitsFences()
+{
+    return impl->CompositeAwaitsFences();
+}
+
 void GPU::WaitForComposite()
 {
     impl->WaitForComposite();
@@ -967,6 +1011,26 @@ void GPU::NotifyShutdown()
 bool GPU::IsPoweredOn() const
 {
     return impl->IsPoweredOn();
+}
+
+void GPU::RunOnGpuThread(std::function<void()> action)
+{
+    impl->RunOnGpuThread(std::move(action));
+}
+
+void GPU::WaitForSubmittedCommands()
+{
+    impl->gpu_thread.WaitForSubmittedCommands();
+}
+
+void GPU::FlushAllToGuest()
+{
+    impl->FlushAllToGuest();
+}
+
+std::vector<std::shared_ptr<Control::ChannelState>> GPU::ChannelStates()
+{
+    return impl->ChannelStates();
 }
 
 ExecutionLock GPU::LockExecution() {

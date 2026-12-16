@@ -217,6 +217,61 @@ ImageInfo::ImageInfo(const Maxwell3D::Regs::Zeta& zt, const Maxwell3D::Regs::Zet
     }
 }
 
+#ifdef NXEMU_GPU_IR
+ImageInfo::ImageInfo(const VideoCommon::IR::TargetsBlock::Surface& surface, bool is_color,
+                     Tegra::Texture::MsaaMode msaa_mode) noexcept {
+    // Mirrors the render target and zeta constructors above
+    const bool linear = surface.layout.pitch_linear != 0;
+    forced_flushed = linear && !videoSettings.use_reactive_flushing;
+    dma_downloaded = forced_flushed;
+    format = surface.format;
+    rescaleable = false;
+    if (is_color && linear) {
+        type = ImageType::Linear;
+        pitch = surface.pitch;
+        size = Extent3D{.width = surface.width, .height = surface.height, .depth = 1};
+        return;
+    }
+    if (!is_color) {
+        resources.levels = 1;
+    }
+    size.width = surface.width;
+    size.height = surface.height;
+    layer_stride = surface.layer_stride;
+    maybe_unaligned_layer_stride = layer_stride;
+    num_samples = NumSamples(msaa_mode);
+    block = Extent3D{
+        .width = surface.layout.block_width,
+        .height = surface.layout.block_height,
+        .depth = surface.layout.block_depth,
+    };
+    if (linear) {
+        type = ImageType::Linear;
+        pitch = surface.pitch;
+    } else if (surface.three_d != 0) {
+        type = ImageType::e3D;
+        size.depth = surface.layers;
+    } else {
+        rescaleable = block.depth == 0 && size.height > RescaleHeightThreshold;
+        downscaleable = size.height > DownscaleHeightThreshold;
+        type = ImageType::e2D;
+        resources.layers = surface.layers;
+    }
+}
+
+bool SameRenderTargetInfo(const ImageInfo& lhs, const ImageInfo& rhs) noexcept {
+    return lhs.format == rhs.format && lhs.type == rhs.type && lhs.resources == rhs.resources &&
+           lhs.size.width == rhs.size.width && lhs.size.height == rhs.size.height &&
+           lhs.size.depth == rhs.size.depth && lhs.pitch == rhs.pitch &&
+           lhs.block.width == rhs.block.width && lhs.block.height == rhs.block.height &&
+           lhs.block.depth == rhs.block.depth && lhs.layer_stride == rhs.layer_stride &&
+           lhs.maybe_unaligned_layer_stride == rhs.maybe_unaligned_layer_stride &&
+           lhs.num_samples == rhs.num_samples && lhs.rescaleable == rhs.rescaleable &&
+           lhs.downscaleable == rhs.downscaleable && lhs.forced_flushed == rhs.forced_flushed &&
+           lhs.dma_downloaded == rhs.dma_downloaded;
+}
+#endif
+
 ImageInfo::ImageInfo(const Fermi2D::Surface& config) noexcept {
     UNIMPLEMENTED_IF_MSG(config.layer != 0, "Surface layer is not zero");
     forced_flushed = config.linear == Fermi2D::MemoryLayout::Pitch &&

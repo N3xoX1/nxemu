@@ -32,6 +32,9 @@
 #include "yuzu_video_core/texture_cache/texture_cache_base.h"
 #include "yuzu_video_core/texture_cache/util.h"
 #include "yuzu_video_core/textures/swizzle_range.h"
+#ifdef NXEMU_GPU_IR
+#include "yuzu_video_core/ir/maxwell_frontend.h"
+#endif
 
 namespace VideoCommon
 {
@@ -572,6 +575,11 @@ void TextureCache<P>::TickFrame()
 {
     BumpDescriptorEpoch();
     ++runtime_table_epoch;
+    // Reclaim GPU-completed retired resources before checking GC pressure.
+    const bool near_memory_limit = total_used_memory > minimum_memory;
+    sentenced_framebuffers.Tick(near_memory_limit);
+    sentenced_image_view.Tick(false);
+    sentenced_images.Tick(false);
     // If we can obtain the memory info, use it instead of the estimate.
     if (runtime.CanReportMemoryUsage())
     {
@@ -581,9 +589,6 @@ void TextureCache<P>::TickFrame()
     {
         RunGarbageCollector();
     }
-    sentenced_images.Tick();
-    sentenced_framebuffers.Tick();
-    sentenced_image_view.Tick();
     TickAsyncDecode();
 
     runtime.TickFrame();
@@ -1638,10 +1643,30 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
         ++alias_dirty_epoch;
     }
 
+    u32 clip_width = maxwell3d->regs.surface_clip.width;
+    u32 clip_height = maxwell3d->regs.surface_clip.height;
     for (size_t index = 0; index < NUM_RT; ++index)
     {
         render_targets.draw_buffers[index] = static_cast<u8>(maxwell3d->regs.rt_control.Map(index));
     }
+#ifdef NXEMU_GPU_IR
+    if (const VideoCommon::IR::TargetsBlock * const block = ir_targets)
+    {
+        // Step 3 of the GPU IR: output slots and render area come from the draw's block
+        bool differs = clip_width != block->clip_width || clip_height != block->clip_height;
+        for (size_t index = 0; index < NUM_RT; ++index)
+        {
+            differs |= render_targets.draw_buffers[index] != block->output_slots[index];
+            render_targets.draw_buffers[index] = block->output_slots[index];
+        }
+        if (differs && VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
+        {
+            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
+        }
+        clip_width = block->clip_width;
+        clip_height = block->clip_height;
+    }
+#endif
     u32 up_scale = 1;
     u32 down_shift = 0;
     if (is_rescaling)
@@ -1650,8 +1675,8 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
         down_shift = videoSettings.resolution_info.down_shift;
     }
     render_targets.size = Extent2D{
-        (maxwell3d->regs.surface_clip.width * up_scale) >> down_shift,
-        (maxwell3d->regs.surface_clip.height * up_scale) >> down_shift,
+        (clip_width * up_scale) >> down_shift,
+        (clip_height * up_scale) >> down_shift,
     };
     render_targets.is_rescaled = is_rescaling;
 
@@ -2514,16 +2539,13 @@ void TextureCache<P>::ProtectCommittedDownloads() {
     if (!is_protected) {
         return;
     }
-    {
-        std::scoped_lock lk{protected_downloads_mutex};
-        for (const PendingDownload& download : uncommitted_downloads) {
-            const ImageBase& image = slot_images[download.object_id];
-            const DAddr addr = image.cpu_addr;
-            const u64 size = image.guest_size_bytes;
-            protected_downloads.Add(addr, size);
-            protected_download_pages.Set(addr, size);
-            protected_ranges.emplace_back(addr, size);
-        }
+    for (const PendingDownload& download : uncommitted_downloads) {
+        const ImageBase& image = slot_images[download.object_id];
+        protected_ranges.emplace_back(image.cpu_addr, image.guest_size_bytes);
+    }
+    if (coherence_manager) {
+        coherence_manager->ProtectDownloads(Coherence::Manager::ProtectedDomain::Image,
+                                            protected_ranges);
     }
     if (mark_read_cached) {
         VideoCommon::CoalescePageRanges(read_cached_ranges, protected_ranges);
@@ -2555,35 +2577,15 @@ void TextureCache<P>::ReleaseDownloadProtection() {
     }
 #endif
     if (!released_ranges.empty()) {
-        {
-            std::scoped_lock lk{protected_downloads_mutex};
-            using PageBits = decltype(protected_download_pages);
-            for (const auto& [addr, size] : released_ranges) {
-                protected_downloads.Subtract(addr, size);
-                // Clear the pages between the downloads still in flight, which keep theirs. Readers
-                // test the pages without a lock, so a kept page is never cleared, even briefly.
-                const DAddr end = Common::AlignUp(addr + size, PageBits::PAGE_SIZE);
-                DAddr cursor = Common::AlignDown(addr, PageBits::PAGE_SIZE);
-                protected_downloads.ForEachInRange(cursor, end - cursor,
-                                                   [&](DAddr begin, DAddr last, s32) {
-                    const DAddr kept = Common::AlignDown(begin, PageBits::PAGE_SIZE);
-                    if (kept > cursor) {
-                        protected_download_pages.Clear(cursor, kept - cursor);
-                    }
-                    cursor = std::max(cursor, Common::AlignUp(last, PageBits::PAGE_SIZE));
-                });
-                if (cursor < end) {
-                    protected_download_pages.Clear(cursor, end - cursor);
-                }
-            }
+        if (coherence_manager) {
+            coherence_manager->ReleaseProtectedDownloads(
+                Coherence::Manager::ProtectedDomain::Image, released_ranges);
         }
 #if !defined(__APPLE__)
         if (release_read_cached) {
             full_read_cached_batches.fetch_sub(1, std::memory_order_release);
         }
 #endif
-        protected_download_epoch.fetch_add(1, std::memory_order_release);
-        protected_download_epoch.notify_all();
     }
 #if !defined(__APPLE__)
     else if (release_read_cached) {
@@ -2734,6 +2736,12 @@ void TextureCache<P>::CommitAsyncFlushes()
             total_size_bytes += download_info.staging_bytes;
             download_info.async_buffer_id = 0;
         }
+
+        for (AsyncBuffer & buffer : async_buffers_death_ring)
+        {
+            runtime.FreeDeferredStagingBuffer(buffer);
+        }
+        async_buffers_death_ring.clear();
 
         AsyncBuffer download_map = runtime.DownloadStagingBuffer(total_size_bytes, true);
         for (PendingDownload & download_info : download_ids)
@@ -4509,6 +4517,37 @@ template <class P>
 ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count)
 {
     const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
+#ifdef NXEMU_GPU_IR
+    if (const VideoCommon::IR::TargetsBlock * const block = ir_targets)
+    {
+        // Step 3 of the GPU IR: the target comes from the draw's block
+        const VideoCommon::IR::TargetsBlock::Surface & surface = block->colors[index];
+        std::optional<ImageInfo> info;
+        if (surface.address != 0)
+        {
+            info.emplace(surface, true, static_cast<Tegra::Texture::MsaaMode>(block->samples_mode));
+        }
+        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
+        {
+            const Tegra::Engines::Maxwell3D::Regs::RenderTargetConfig & rt = regs.rt[index];
+            const bool reg_target = index < regs.rt_control.count && rt.Address() != 0 &&
+                                    rt.format != Tegra::RenderTargetFormat::NONE;
+            if (reg_target != info.has_value() ||
+                (reg_target &&
+                 (rt.Address() != surface.address ||
+                  !SameRenderTargetInfo(ImageInfo(rt, regs.anti_alias_samples_mode), *info))))
+            {
+                VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
+            }
+        }
+        if (!info)
+        {
+            return ImageViewId{};
+        }
+        return FindRenderTargetView(*info, surface.address,
+                                    CanDiscardOnClear(*info, true, index, clear_layer_count));
+    }
+#endif
     if (index >= regs.rt_control.count)
     {
         return ImageViewId{};
@@ -4532,14 +4571,60 @@ template <class P>
 ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
 {
     const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-    if (!regs.zeta_enable)
+#ifdef NXEMU_GPU_IR
+    if (const VideoCommon::IR::TargetsBlock * const block = ir_targets)
+    {
+        // Step 3 of the GPU IR: the target comes from the draw's block. Verify compares it
+        // with the register path below.
+        const VideoCommon::IR::TargetsBlock::Surface & surface = block->depth;
+        std::optional<ImageInfo> info;
+        if (surface.address != 0)
+        {
+            info.emplace(surface, false,
+                         static_cast<Tegra::Texture::MsaaMode>(block->depth_samples_mode));
+        }
+        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
+        {
+            ImageInfo reg_info;
+            GPUVAddr reg_addr{};
+            const bool has_reg = DepthBufferInfo(reg_info, reg_addr);
+            if (has_reg != info.has_value() ||
+                (has_reg && (reg_addr != surface.address ||
+                             !SameRenderTargetInfo(reg_info, *info))))
+            {
+                VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
+            }
+        }
+        if (!info)
+        {
+            return ImageViewId{};
+        }
+        return FindRenderTargetView(*info, surface.address,
+                                    CanDiscardOnClear(*info, false, 0, clear_layer_count));
+    }
+#endif
+    ImageInfo info;
+    GPUVAddr gpu_addr{};
+    if (!DepthBufferInfo(info, gpu_addr))
     {
         return ImageViewId{};
+    }
+    return FindRenderTargetView(info, gpu_addr,
+                                CanDiscardOnClear(info, false, 0, clear_layer_count));
+}
+
+template <class P>
+bool TextureCache<P>::DepthBufferInfo(ImageInfo & out_info, GPUVAddr & out_addr) const
+{
+    const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
+    if (!regs.zeta_enable)
+    {
+        return false;
     }
     const GPUVAddr gpu_addr = regs.zeta.Address();
     if (gpu_addr == 0)
     {
-        return ImageViewId{};
+        return false;
     }
     Tegra::Texture::MsaaMode depth_samples = regs.anti_alias_samples_mode;
     // TIR is only emulated with single-sample color targets.
@@ -4563,9 +4648,9 @@ ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
             depth_samples = raster_mode;
         }
     }
-    const ImageInfo info(regs.zeta, regs.zeta_size, depth_samples);
-    return FindRenderTargetView(info, gpu_addr,
-                                CanDiscardOnClear(info, false, 0, clear_layer_count));
+    out_info = ImageInfo(regs.zeta, regs.zeta_size, depth_samples);
+    out_addr = gpu_addr;
+    return true;
 }
 
 template <class P>
@@ -5239,7 +5324,8 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
     }
     if (!immediate_delete)
     {
-        sentenced_images.Push(std::move(slot_images[image_id]));
+        const u64 retired_bytes = slot_images[image_id].guest_size_bytes;
+        sentenced_images.Push(std::move(slot_images[image_id]), retired_bytes);
     }
     slot_images.erase(image_id);
 
@@ -5458,11 +5544,17 @@ void TextureCache<P>::SetImageModificationTick(ImageBase& image, u64 tick, bool 
 template <class P>
 void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id)
 {
-    if (binding_compute)
+    if (binding_compute && coherence_manager)
     {
-        compute_writes.Mark(image.cpu_addr, image.guest_size_bytes);
+        coherence_manager->MarkComputeWrite(image.cpu_addr, image.guest_size_bytes);
     }
     image.flags |= ImageFlagBits::GpuModified;
+    if (coherence_manager && coherence_mode != Coherence::ManagerMode::Off) [[unlikely]]
+    {
+        coherence_manager->OnDeviceRange(device_memory,
+                                         Coherence::Manager::RangeEvent::ImageGpuWrite,
+                                         image.cpu_addr, image.guest_size_bytes);
+    }
     // Render targets are marked on every draw, only check them when an alias reads them
     SetImageModificationTick(image, ++modification_tick,
                              !binding_compute && HasAliasReaders(image) &&

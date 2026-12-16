@@ -14,8 +14,8 @@
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/bit_field.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
-#include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/query_cache/pending_results.h"
 #include "yuzu_video_core/query_cache/query_base.h"
@@ -75,15 +75,20 @@ public:
         return mask;
     }
 
+    void SetCoherenceManager(Coherence::Manager* manager) noexcept {
+        coherence_manager = manager;
+    }
+
     /// Lock-free: true when the region may hold a result that stays unreadable by the CPU
     /// until it is written.
     [[nodiscard]] bool AwaitsProtectedResult(VAddr addr, size_t size) const noexcept {
-        return protected_result_pages.Any(addr, size);
+        return coherence_manager != nullptr &&
+               coherence_manager->AnyQueryProtectedResultPages(addr, size);
     }
 
     /// Lock-free: true when the page is kept cached for query results, pending or not.
     [[nodiscard]] bool HoldsResultPage(VAddr page) const noexcept {
-        return held_result_pages.Any(page, 1);
+        return coherence_manager != nullptr && coherence_manager->IsQueryHeldResultPage(page);
     }
 
     /// Releases the pages no result used for a while
@@ -157,17 +162,13 @@ protected:
 
     PendingResults pending_results;
 
-    /// Lock-free: pages that currently have at least one live async query report in flight.
-    /// Updated under cache_mutex only on 0->1 and 1->0 per-page transitions.
-    AtomicPageBits<34, 12> active_async_pages;
+    Coherence::Manager* coherence_manager = nullptr;
+
+    /// Counts of live async query reports per 4 KiB page (lock-free bitmap lives in Coherence::Manager).
     std::unordered_map<u64, u32> active_async_page_counts;
 
-    /// Pages of results kept unreadable by the CPU, with the count of each page
-    AtomicPageBits<34, 12> protected_result_pages;
+    /// Counts of protected/held query result pages (lock-free bitmaps live in Coherence::Manager).
     std::unordered_map<u64, u32> protected_result_counts;
-    /// Pages that stay cached after their last pending result: reports come back to the same
-    /// pages every frame, and each protection change is a system call
-    AtomicPageBits<34, 12> held_result_pages;
     std::unordered_map<u64, std::chrono::steady_clock::time_point> idle_result_pages;
     std::mutex protected_result_mutex;
 

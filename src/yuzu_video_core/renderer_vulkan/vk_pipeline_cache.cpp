@@ -1087,6 +1087,8 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(bool is_indirect) {
 bool PipelineCache::CanReuseLastLookup(
     Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) const {
     const Tegra::Engines::Maxwell3D::DirtyState& dirty = maxwell3d->dirty;
+    // program_region and rasterize_enable are pipeline_key_registers, and fast_lookup_engine
+    // detects channel switches, so StagesMatchRegisters() is redundant on this hot path.
     return !dirty.pipeline_key_changed && !dirty.flags[VideoCommon::Dirty::Shaders] &&
            !shader_infos_stale.load(std::memory_order_relaxed) &&
            fast_lookup_pipeline != nullptr && fast_lookup_pipeline == current_pipeline &&
@@ -1104,7 +1106,8 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
     graphics_key.state.Refresh(*maxwell3d, dynamic_features);
     graphics_key.state.SaveMaskedFields(unmasked_fields);
     // A vertex A program also reads attributes; its inputs are not in the vertex B header
-    const u64 vertex_inputs{shader_infos[1] && graphics_key.unique_hashes[0] == 0
+    const u64 vertex_inputs{shader_infos[1] && graphics_key.unique_hashes[1] != 0 &&
+                                    graphics_key.unique_hashes[0] == 0
                                 ? shader_infos[1]->vertex_input_type_mask
                                 : ~0ULL};
     graphics_key.state.MaskUnusedState(vertex_inputs);

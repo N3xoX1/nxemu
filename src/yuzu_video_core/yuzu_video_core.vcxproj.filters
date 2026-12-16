@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <ClInclude Include="shader_profile_export.h"><Filter>Header Files</Filter></ClInclude>
@@ -52,6 +52,24 @@
     <ClCompile Include="shader_profile_codec.cpp"><Filter>Source Files</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <Filter Include="Header Files\ir">
+      <UniqueIdentifier>{fdae574b-ca2a-4359-9832-874c47f02a41}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\ir">
+      <UniqueIdentifier>{d9c8a2bc-e022-4195-8c9e-188f3e4e37ff}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\coherence">
+      <UniqueIdentifier>{273e13ea-a11b-4cd7-85c5-a49adc5c9a39}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\coherence">
+      <UniqueIdentifier>{f08af8cf-ec49-44e1-8c2b-12e9b9ae7519}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\lifetime">
+      <UniqueIdentifier>{4c8d1f2a-6b3e-4e9a-9f12-8a7c3d5e6b01}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\lifetime">
+      <UniqueIdentifier>{7e3a9c1b-2d4f-4a8c-8b21-5f6e9d0c4a02}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files">
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
@@ -168,6 +186,18 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="ir\ir_types.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\maxwell_frontend.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="coherence\manager.h">
+      <Filter>Header Files\coherence</Filter>
+    </ClInclude>
+    <ClInclude Include="lifetime\resource_lifetime.h">
+      <Filter>Header Files\lifetime</Filter>
+    </ClInclude>
     <ClInclude Include="buffer_cache\buffer_base.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>
@@ -185,6 +215,15 @@
     </ClInclude>
     <ClInclude Include="buffer_cache\word_manager.h">
       <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="capture\gpu_capture.h">
+      <Filter>Header Files\control</Filter>
+    </ClInclude>
+    <ClInclude Include="capture\gpu_capture_format.h">
+      <Filter>Header Files\control</Filter>
+    </ClInclude>
+    <ClInclude Include="capture\gpu_capture_state.h">
+      <Filter>Header Files\control</Filter>
     </ClInclude>
     <ClInclude Include="control\channel_state.h">
       <Filter>Header Files\control</Filter>
@@ -692,6 +731,12 @@
     <ClCompile Include="buffer_cache\buffer_cache.cpp">
       <Filter>Source Files\buffer_cache</Filter>
     </ClCompile>
+    <ClCompile Include="capture\gpu_capture.cpp">
+      <Filter>Source Files\control</Filter>
+    </ClCompile>
+    <ClCompile Include="capture\gpu_capture_state.cpp">
+      <Filter>Source Files\control</Filter>
+    </ClCompile>
     <ClCompile Include="control\channel_state.cpp">
       <Filter>Source Files\control</Filter>
     </ClCompile>
@@ -727,6 +772,15 @@
     </ClCompile>
     <ClCompile Include="host1x\control.cpp">
       <Filter>Source Files\host1x</Filter>
+    </ClCompile>
+    <ClCompile Include="ir\maxwell_frontend.cpp">
+      <Filter>Source Files\ir</Filter>
+    </ClCompile>
+    <ClCompile Include="coherence\manager.cpp">
+      <Filter>Source Files\coherence</Filter>
+    </ClCompile>
+    <ClCompile Include="lifetime\resource_lifetime.cpp">
+      <Filter>Source Files\lifetime</Filter>
     </ClCompile>
     <ClCompile Include="host1x\gpu_device_memory_manager.cpp">
       <Filter>Source Files\host1x</Filter>
