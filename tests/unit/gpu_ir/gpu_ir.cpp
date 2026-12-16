@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // GPU IR without a game: Maxwell registers lowered to blocks, against the formulas the register
-// path of the rasterizer uses, then the block storage and the program handles.
+// path of the rasterizer uses, then how blocks are sent and the program handles.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "video_settings.h"
-#include "yuzu_video_core/ir/block_arena.h"
+#include "yuzu_video_core/ir/block_delta.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
 #include "yuzu_video_core/ir/program_table.h"
 #include "yuzu_video_core/ir/state_changes.h"
@@ -517,16 +517,18 @@ void TestRegisterKinds() {
                     const StateChanges changes = ChangesBetween(before, after);
                     Check((changes.groups == 0) == same,
                           "a changed register is a change of the block");
-                    if constexpr (std::is_same_v<Block, VertexBuffersBlock> ||
-                                  std::is_same_v<Block, VertexInputBlock>) {
+                    if constexpr (HasParts<Block>) {
                         // Only lowering the parts of the register gives the same block
-                        Block partial;
+                        Block partial = before;
                         ProgramNames names;
-                        const StateChanges updated = LowerParts(
-                            {*regs, table, names}, before,
-                            static_cast<std::uint32_t>(uses[reg] >> UsePartsShift), partial);
+                        StateChanges updated{};
+                        const std::uint32_t changed = LowerParts(
+                            {*regs, table, names},
+                            static_cast<std::uint32_t>(uses[reg] >> UsePartsShift), partial,
+                            updated);
                         Check(std::memcmp(&partial, &after, sizeof(Block)) == 0 &&
-                                  std::memcmp(&updated, &changes, sizeof(changes)) == 0,
+                                  std::memcmp(&updated, &changes, sizeof(changes)) == 0 &&
+                                  (changed == 0) == same,
                               "the parts of a register are all it changes");
                     }
                     return same || (uses[reg] >> kind & 1) != 0;
@@ -603,120 +605,65 @@ void TestStateChanges() {
     Check((changes.groups & GroupBit(StateGroup::VertexStrides)) != 0, "a removed vertex buffer");
 }
 
-struct TestBlock {
-    std::array<std::uint32_t, 250> words;
-};
-
-TestBlock Filled(std::uint32_t value) {
-    TestBlock block;
-    block.words.fill(value);
-    return block;
+/// Sends a block as decode does and returns whether the copy of the receiver is the same
+template <typename Block>
+bool SendBlock(const Block& block, std::uint32_t parts, Block& copy) {
+    constexpr std::uint32_t Guard = 0xDEADBEEF;
+    std::vector<std::uint32_t> words(MaxBlockWords<Block>() + 1, Guard);
+    const std::uint32_t* end;
+    if constexpr (HasParts<Block>) {
+        end = WriteParts(block, parts, words.data());
+    } else {
+        end = WriteBlock(block, words.data());
+    }
+    return words.back() == Guard && ReadBlock(copy, words.data()) == end &&
+           std::memcmp(&copy, &block, sizeof(Block)) == 0;
 }
 
-void TestArena() {
-    BlockArena arena;
-    // Drawing at once: two chunks for ever
-    for (std::uint32_t i = 0; i < 10000; ++i) {
-        if (!arena.Fits<TestBlock>()) {
-            arena.NextChunk();
+/// The copy of the GPU thread follows the block of the decode thread through partial updates
+void TestBlockWords() {
+    const std::array<RegisterUse, Regs::NUM_REGS> uses = LoweredRegisterUses();
+    std::vector<std::size_t> vertex_registers;
+    for (std::size_t reg = 0; reg < Regs::NUM_REGS; ++reg) {
+        if ((uses[reg] >> UsePartsShift) != 0) {
+            vertex_registers.push_back(reg);
         }
-        const TestBlock source = Filled(i);
-        const TestBlock* const placed = arena.Place(source);
-        Check(placed->words[0] == i && placed->words[249] == i, "a block holds what was placed");
     }
-    Check(arena.NumChunks() == 2, "without leases two chunks are enough");
+    std::mt19937 random{1234};
+    std::unique_ptr<Regs> regs = EmptyRegs();
+    ProgramTable table;
+    ProgramNames names;
+    const LoweringSource source{*regs, table, names};
+    VertexBuffersBlock buffers{};
+    VertexBuffersBlock buffers_copy{};
+    VertexInputBlock input{};
+    VertexInputBlock input_copy{};
+    StateChanges changes{};
+    // The first one has every part, in copies that can hold anything
+    std::memset(static_cast<void*>(&input_copy), 0x5A, sizeof(input_copy));
+    LowerParts(source, ~0U, buffers, changes);
+    LowerParts(source, ~0U, input, changes);
+    Check(SendBlock(buffers, ~0U, buffers_copy) && SendBlock(input, ~0U, input_copy),
+          "a block sent whole");
+    bool same = true;
+    for (int draw = 0; draw < 20000; ++draw) {
+        RegisterUse written = 0;
+        for (std::uint32_t i = random() % 6; i != 0; --i) {
+            const std::size_t reg = vertex_registers[random() % vertex_registers.size()];
+            // Small values too: they enable streams and instances, and repeat
+            regs->reg_array[reg] = random() % 2 != 0 ? random() % 3 : random();
+            written |= uses[reg];
+        }
+        const std::uint32_t parts = static_cast<std::uint32_t>(written >> UsePartsShift);
+        same &= SendBlock(buffers, LowerParts(source, parts, buffers, changes), buffers_copy);
+        same &= SendBlock(input, LowerParts(source, parts, input, changes), input_copy);
+    }
+    Check(same, "the parts that changed are enough to follow a block");
 
-    // A consumer thread reads blocks long after the owner moved on
-    struct Work {
-        const TestBlock* block;
-        std::uint32_t value;
-        BlockArena::Lease lease;
-    };
-    constexpr std::size_t Draws = 20000;
-    std::vector<Work> queue(Draws);
-    std::atomic<std::size_t> ready{0};
-    std::atomic<std::size_t> done{0};
-    std::atomic<std::uint32_t> wrong{0};
-    std::thread consumer([&] {
-        for (std::size_t i = 0; i < Draws; ++i) {
-            while (ready.load(std::memory_order_acquire) <= i) {
-                std::this_thread::yield();
-            }
-            for (const std::uint32_t word : queue[i].block->words) {
-                wrong += word != queue[i].value ? 1 : 0;
-            }
-            queue[i].lease.reset();
-            done.store(i + 1, std::memory_order_release);
-        }
-    });
-    for (std::size_t i = 0; i < Draws; ++i) {
-        while (i - done.load(std::memory_order_acquire) > 1000) {
-            std::this_thread::yield();
-        }
-        if (!arena.Fits<TestBlock>()) {
-            arena.NextChunk();
-        }
-        const std::uint32_t value = static_cast<std::uint32_t>(i * 2654435761U);
-        const TestBlock source = Filled(value);
-        queue[i] = {arena.Place(source), value, arena.CurrentLease()};
-        ready.store(i + 1, std::memory_order_release);
-    }
-    consumer.join();
-    Check(wrong == 0, "a leased block never changes");
-    // 1000 waiting blocks of 1000 bytes are 32 chunks
-    Check(arena.NumChunks() <= 48, "chunks are reused once their leases are gone");
-}
-
-/// The decode side of a frontend: blocks go to another thread as a chunk and an offset
-void TestHandOver() {
-    BlockArena arena;
-    struct Entry {
-        BlockArena::Chunk* chunk; ///< null when it is the one of the entry before
-        std::uint32_t offset;
-        std::uint32_t value;
-    };
-    constexpr std::size_t Entries = 20000;
-    std::vector<Entry> queue(Entries);
-    std::atomic<std::size_t> ready{0};
-    std::atomic<std::size_t> done{0};
-    std::uint32_t wrong = 0;
-    std::thread reader([&] {
-        BlockArena::Chunk* chunk = nullptr;
-        BlockArena::Lease lease;
-        for (std::size_t i = 0; i < Entries; ++i) {
-            while (ready.load(std::memory_order_acquire) <= i) {
-                std::this_thread::yield();
-            }
-            if (queue[i].chunk != nullptr) {
-                chunk = queue[i].chunk;
-                lease = BlockArena::TakeOver(chunk);
-            }
-            for (const std::uint32_t word :
-                 BlockArena::At<TestBlock>(chunk, queue[i].offset)->words) {
-                wrong += word != queue[i].value ? 1 : 0;
-            }
-            done.store(i + 1, std::memory_order_release);
-        }
-    });
-    bool new_chunk = true;
-    for (std::size_t i = 0; i < Entries; ++i) {
-        while (i - done.load(std::memory_order_acquire) > 1000) {
-            std::this_thread::yield();
-        }
-        if (!arena.Fits<TestBlock>()) {
-            arena.NextChunk();
-            new_chunk = true;
-        }
-        const std::uint32_t value = static_cast<std::uint32_t>(i * 2654435761U);
-        *arena.Next<TestBlock>() = Filled(value);
-        const std::uint32_t offset = arena.Commit<TestBlock>();
-        queue[i] = {new_chunk ? arena.HandOver() : nullptr, offset, value};
-        new_chunk = false;
-        ready.store(i + 1, std::memory_order_release);
-    }
-    reader.join();
-    Check(wrong == 0, "a block handed over never changes before its reader is done");
-    Check(arena.NumChunks() <= 48, "chunks handed over are used again");
+    RasterBlock raster{};
+    raster.line_width = 2.0f;
+    RasterBlock raster_copy{};
+    Check(SendBlock(raster, 0, raster_copy), "a block without parts is sent whole");
 }
 
 void TestProgramTable() {
@@ -753,7 +700,7 @@ void TestProgramTable() {
 int main() {
     TestViewportsMatchRegisters();
     TestStateChanges();
-    TestHandOver();
+    TestBlockWords();
     TestWholeRenderArea();
     TestTargets();
     TestVertexBuffers();
@@ -764,7 +711,6 @@ int main() {
     TestVertexInput();
     TestResourceTables();
     TestRegisterKinds();
-    TestArena();
     TestProgramTable();
     if (failures != 0) {
         std::fprintf(stderr, "%u checks failed\n", failures);

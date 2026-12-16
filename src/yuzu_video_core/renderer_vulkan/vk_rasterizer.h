@@ -258,6 +258,10 @@ private:
     /// of the blocks set them instead of the register writes
     void TakeBlockChanges();
 
+    /// The state comes from these blocks until the next call, or from the registers when null.
+    /// Everything that uses the state calls it first.
+    void SetDrawBlocks(const VideoCommon::IR::DrawBlocks* blocks);
+
     // The same state from the blocks of a direct draw (vk_draw_state.cpp)
     void UpdateDynamicStates(const VideoCommon::IR::DrawBlocks& blocks);
     void UpdateViewportsState(const VideoCommon::IR::DrawBlocks& blocks);

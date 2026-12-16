@@ -30,35 +30,15 @@ constexpr std::array<const char*, NumBlockKinds> KIND_NAMES{
     "depth stencil", "blend",     "vertex input",   "resource tables"};
 
 /// Word 1 of a StreamKindBlocks entry: the kinds sent, then the unknown and the confirmed ones.
-/// The StateChanges of the kinds sent follow. With NewChunkBit, the address of the chunk of the
-/// decode arena the blocks are in from now on is next. Then SentWords words for each kind sent:
-/// the id of the block and its offset in the chunk.
+/// The StateChanges of the kinds sent follow, then the words of each of them (block_delta.h).
 constexpr std::uint32_t MaskBits = 10;
-constexpr std::uint32_t NewChunkBit = 1U << 31;
-constexpr std::size_t ChangesWords = sizeof(StateChanges) / 4;
-constexpr std::size_t ChunkWords = sizeof(BlockArena::Chunk*) / 4;
-constexpr std::size_t SentWords = 3;
+constexpr std::size_t HeaderWords = 2 + sizeof(StateChanges) / 4;
 static_assert(NumBlockKinds <= MaskBits);
 
-/// A chunk of the decode arena starts with the blocks sent last, in BlockKind order
-constexpr std::array<std::size_t, NumBlockKinds + 1> CHUNK_START =
-    []<typename... Blocks>(const std::tuple<Blocks...>*) {
-        std::array<std::size_t, NumBlockKinds + 1> offsets{};
-        std::size_t kind = 0;
-        ((offsets[kind + 1] = offsets[kind] + BlockArena::Padded<Blocks>(), ++kind), ...);
-        return offsets;
+constexpr std::size_t MaxEntryWords =
+    HeaderWords + []<typename... Blocks>(const std::tuple<Blocks...>*) {
+        return (MaxBlockWords<Blocks>() + ...);
     }(static_cast<const BlockTypes*>(nullptr));
-/// Room for one block of each kind
-constexpr std::size_t AllBlocksBytes = CHUNK_START[NumBlockKinds];
-static_assert(AllBlocksBytes * 4 <= BlockArena::ChunkBytes);
-
-/// Calls func(slot, bit of its kind) for each kind of block, in BlockKind order
-template <typename Slots, typename Func>
-void ForEachSlot(Slots& slots, Func&& func) {
-    [&]<std::size_t... kinds>(std::index_sequence<kinds...>) {
-        (func(std::get<kinds>(slots), static_cast<KindMask>(1U << kinds)), ...);
-    }(std::make_index_sequence<NumBlockKinds>{});
-}
 
 constexpr std::size_t KindIndex(KindMask bit) {
     return static_cast<std::size_t>(std::countr_zero(static_cast<unsigned>(bit)));
@@ -82,7 +62,7 @@ constexpr std::tuple DRAW_BLOCKS{
     &DrawBlocks::programs,      &DrawBlocks::raster,       &DrawBlocks::depth_stencil,
     &DrawBlocks::blend,         &DrawBlocks::vertex_input, &DrawBlocks::resource_tables};
 
-/// One draw, block entry or emit in 64 is timed: two clock reads each would weigh on the cost
+/// One block entry or emit in 64 is timed: two clock reads each would weigh on the cost
 constexpr std::uint64_t TIMED_MASK = 63;
 
 /// Written by one thread, read by the report: a relaxed load and store, not a locked add
@@ -118,7 +98,6 @@ struct Stats {
     std::uint64_t frames = 0;
     Counter draws;
     Counter legacy_draws;
-    Timer draw_time;
     Counter applies;
     Timer apply_time;
     std::array<Counter, NumBlockKinds> built{};      ///< built on the GPU thread
@@ -155,16 +134,14 @@ IndexFormat ToIndexFormat(Maxwell::IndexFormat format) {
 std::string Report(Stats& s) {
     const DecodeStats& d = DECODE_STATS;
     const double draws = static_cast<double>(std::max<std::uint64_t>(s.draws.Get(), 1));
-    const double gpu_thread = s.draw_time.Average() +
-                              s.apply_time.Average() * static_cast<double>(s.applies.Get()) / draws;
     const double decode =
         d.emit_time.Average() * static_cast<double>(d.emits.Get()) / draws;
     std::string out = fmt::format(
         "GPU IR, {} frames: {} direct draws, {} legacy draws, up to {} commands a frame\n"
-        "  per draw: GPU thread {:.0f} ns (draw {:.0f} ns, block entries {:.0f} ns each on "
-        "{:.1f} % of draws), decode thread {:.0f} ns\n",
-        s.frames, s.draws.Get(), s.legacy_draws.Get(), s.window_commands_max, gpu_thread,
-        s.draw_time.Average(), s.apply_time.Average(),
+        "  block entries: {:.0f} ns each on the GPU thread, on {:.1f} % of draws; decode thread "
+        "{:.0f} ns per draw\n",
+        s.frames, s.draws.Get(), s.legacy_draws.Get(), s.window_commands_max,
+        s.apply_time.Average(),
         100.0 * static_cast<double>(s.applies.Get()) / draws, decode);
     out += fmt::format("  kinds sent as unknown by decode: {}\n", d.unknown.Get());
 
@@ -280,53 +257,40 @@ void OnFrame() {
 }
 
 template <typename Block>
-std::uint32_t* DecodeFrontend::Send(Slot<Block>& slot, KindMask bit, const LoweringSource& source,
+std::uint32_t* DecodeFrontend::Send(KindMask bit, const LoweringSource& source,
                                     std::uint32_t parts, StateChanges& changes,
                                     std::uint32_t* words) {
-    const bool resend = (forced & bit) != 0 || slot.id == 0;
-    StateChanges block_changes = AllChanges(KindOf(bit));
-    Block& block = *arena.Next<Block>();
-    if constexpr (std::is_same_v<Block, VertexBuffersBlock> ||
-                  std::is_same_v<Block, VertexInputBlock>) {
+    const bool first = (valid & bit) == 0;
+    Block& sent = std::get<Block>(blocks);
+    if constexpr (HasParts<Block>) {
         // The blocks that change most often, and few of their parts do
-        const StateChanges updated =
-            LowerParts(source, *slot.block, resend ? ~0U : parts, block);
-        if (!resend && updated.groups == 0) {
+        const bool all = first || (all_parts & bit) != 0;
+        std::uint32_t changed = LowerParts(source, all ? ~0U : parts, sent, changes);
+        if (first) {
+            changed = ~0U;
+        } else if (changed == 0) {
             return words;
         }
-        if (slot.id != 0) {
-            block_changes = updated;
-        }
+        words = WriteParts(sent, changed, words);
     } else {
+        Block block;
         std::memset(&block, 0, sizeof(block));
         Lower(source, block);
-        if (slot.id != 0) {
-            const bool same = std::memcmp(&block, slot.block, sizeof(Block)) == 0;
-            if (same && !resend) {
+        if (!first) {
+            if (std::memcmp(&block, &sent, sizeof(Block)) == 0) {
                 return words;
             }
-            if (same || !std::has_single_bit(block_changes.groups)) {
-                block_changes = ChangesBetween(*slot.block, block);
-            }
+            changes.Add(ChangesBetween(sent, block));
         }
+        std::memcpy(&sent, &block, sizeof(Block));
+        words = WriteBlock(block, words);
     }
-    changes.Add(block_changes);
-    slot.block = &block;
-    slot.id = id_source.Next();
-    words[0] = static_cast<std::uint32_t>(slot.id);
-    words[1] = static_cast<std::uint32_t>(slot.id >> 32);
-    words[2] = arena.Commit<Block>();
+    if (first) {
+        changes.Add(AllChanges(KindOf(bit)));
+        valid |= bit;
+    }
     DECODE_STATS.sent[KindIndex(bit)].Add();
-    return words + SentWords;
-}
-
-void DecodeFrontend::NextChunk() {
-    // The chunk the blocks are in stays readable until the next call
-    arena.NextChunk();
-    new_chunk = true;
-    ForEachSlot(slots, [this]<typename Block>(Slot<Block>& slot, KindMask) {
-        slot.block = arena.Place(slot.block != nullptr ? *slot.block : Block{});
-    });
+    return words;
 }
 
 bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask build,
@@ -343,39 +307,27 @@ bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask b
     const bool timed = (d.emits.Get() & TIMED_MASK) == 0;
     const Clock::time_point start = timed ? Clock::now() : Clock::time_point{};
     const LoweringSource source{maxwell3d.front_regs, program_table, program_names};
-    if (new_chunk || !arena.Fits(AllBlocksBytes)) [[unlikely]] {
-        NextChunk();
-    }
-    const std::size_t at = stream.size();
-    // The longest entry. The header, the kinds (see MaskBits) and the changes are written last.
-    stream.resize(at + 2 + ChangesWords + ChunkWords + NumBlockKinds * SentWords);
-    std::uint32_t* const entry = stream.data() + at;
-    std::uint32_t* next = entry + 2 + ChangesWords;
-    const std::uint32_t chunk_bit = new_chunk ? NewChunkBit : 0;
-    if (new_chunk) [[unlikely]] {
-        BlockArena::Chunk* const chunk = arena.HandOver();
-        std::memcpy(next, &chunk, sizeof(chunk));
-        next += ChunkWords;
-        new_chunk = false;
-    }
+    std::array<std::uint32_t, MaxEntryWords> entry;
+    std::uint32_t* next = entry.data() + HeaderWords;
     StateChanges changes{};
     std::uint32_t sent = 0;
-    ForEachSlot(slots, [&]<typename Block>(Slot<Block>& slot, KindMask bit) {
+    ForEachKind([&]<typename Block>(std::size_t kind) {
+        const KindMask bit = KindBit(static_cast<BlockKind>(kind));
         if ((build & bit) != 0) {
-            std::uint32_t* const end = Send(slot, bit, source, parts, changes, next);
+            std::uint32_t* const end = Send<Block>(bit, source, parts, changes, next);
             sent |= end != next ? bit : 0;
             next = end;
         }
     });
-    forced = static_cast<KindMask>((forced & ~sent) | unknown);
+    all_parts = static_cast<KindMask>((all_parts & ~build) | unknown);
     // Built and unchanged: the GPU thread registers hold the block decode sent last
     const KindMask confirmed = static_cast<KindMask>(build & ~sent);
-    entry[1] = sent | static_cast<std::uint32_t>(unknown) << MaskBits |
-               static_cast<std::uint32_t>(confirmed) << (2 * MaskBits) | chunk_bit;
-    std::memcpy(entry + 2, &changes, sizeof(changes));
-    const std::size_t words = static_cast<std::size_t>(next - entry);
+    const std::size_t words = static_cast<std::size_t>(next - entry.data());
     entry[0] = StreamKindBlocks | static_cast<std::uint32_t>((words - 1) << 8);
-    stream.resize(at + words);
+    entry[1] = sent | static_cast<std::uint32_t>(unknown) << MaskBits |
+               static_cast<std::uint32_t>(confirmed) << (2 * MaskBits);
+    std::memcpy(entry.data() + 2, &changes, sizeof(changes));
+    stream.insert(stream.end(), entry.data(), next);
     d.unknown.Add(static_cast<std::uint64_t>(std::popcount(static_cast<unsigned>(unknown))));
     d.emits.Add();
     if (timed) {
@@ -387,10 +339,8 @@ bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask b
 }
 
 void DecodeFrontend::Reset() {
-    ForEachSlot(slots, []<typename Block>(Slot<Block>& slot, KindMask) { slot.id = 0; });
-    forced = 0;
-    // An entry that names the current chunk may never be read
-    new_chunk = true;
+    valid = 0;
+    all_parts = 0;
 }
 
 BlockIds::BlockIds() {
@@ -407,6 +357,7 @@ MaxwellFrontend::MaxwellFrontend(Tegra::Engines::Maxwell3D& maxwell3d_) : maxwel
 
 void MaxwellFrontend::Reset() {
     draw_blocks.command.blocks = {};
+    from_decode = 0;
     rebuild = AllKinds;
     draw_ready = false;
     index_range_known = false;
@@ -419,34 +370,13 @@ const Block*& MaxwellFrontend::Current() {
 }
 
 template <typename Block>
-void MaxwellFrontend::Reserve() {
-    if (arena.Fits<Block>()) [[likely]] {
-        return;
-    }
-    // The current blocks of this arena follow: the blocks of a draw are in its last chunk or in
-    // the one of the decode side
-    arena.NextChunk();
-    ForEachKind([this]<typename Other>(std::size_t kind) {
-        const Other*& other = Current<Other>();
-        if ((CurrentId(kind) & ExecuteBuiltId) != 0) {
-            other = arena.Place(*other);
-        }
-    });
-}
-
-template <typename Block>
-void MaxwellFrontend::Replace(std::size_t kind, BlockId id, const Block* block,
-                              const StateChanges* known) {
-    BlockId& current_id = CurrentId(kind);
+void MaxwellFrontend::Replace(std::size_t kind, const Block& block) {
+    BlockId& id = draw_blocks.command.blocks[kind];
     const Block*& current = Current<Block>();
-    if (known != nullptr) {
-        changes.Add(known->Only(static_cast<BlockKind>(kind)));
-    } else {
-        changes.Add(current_id != 0 ? ChangesBetween(*current, *block)
-                                    : AllChanges(static_cast<BlockKind>(kind)));
-    }
-    current = block;
-    current_id = id;
+    changes.Add(id != 0 ? ChangesBetween(*current, block)
+                        : AllChanges(static_cast<BlockKind>(kind)));
+    current = &block;
+    id = id_source.Next();
 }
 
 void MaxwellFrontend::Apply(const std::uint32_t* words, [[maybe_unused]] std::uint32_t count) {
@@ -458,41 +388,29 @@ void MaxwellFrontend::Apply(const std::uint32_t* words, [[maybe_unused]] std::ui
     const KindMask confirmed = static_cast<KindMask>((words[0] >> (2 * MaskBits)) & AllKinds);
     StateChanges sent_changes;
     std::memcpy(&sent_changes, words + 1, sizeof(sent_changes));
-    const std::uint32_t* next = words + 1 + ChangesWords;
-    if ((words[0] & NewChunkBit) != 0) [[unlikely]] {
-        std::memcpy(&decode_chunk, next, sizeof(decode_chunk));
-        next += ChunkWords;
-        // The blocks decode sent last are at the start of the new chunk, under the same ids
-        ForEachKind([this]<typename Block>(std::size_t kind) {
-            if (FromDecode(kind)) {
-                Current<Block>() = BlockArena::At<Block>(decode_chunk, CHUNK_START[kind]);
-            }
-        });
-        decode_lease = BlockArena::TakeOver(decode_chunk);
-    }
-    // A decode block holds what this side's registers hold here, HLE writes included: decode
-    // marks the kinds an HLE macro changes, or sends them as unknown
-    KindMask known = sent;
+    // The words here start after the header of the stream entry
+    const std::uint32_t* next = words + HeaderWords - 1;
+    // The blocks of these kinds hold what this side's registers hold here, HLE writes included:
+    // decode marks the kinds an HLE macro changes, or sends them as unknown
     ForEachKind([&]<typename Block>(std::size_t kind) {
         const KindMask bit = KindBit(static_cast<BlockKind>(kind));
         if (((sent | confirmed) & bit) == 0) {
             return;
         }
-        // Does this side hold the block decode sent last, or one it built?
-        const bool from_decode = FromDecode(kind);
-        if ((sent & bit) == 0) {
-            known |= from_decode ? bit : KindMask{0};
-            return;
+        Block& block = std::get<Block>(decode_blocks);
+        if ((sent & bit) != 0) {
+            next = ReadBlock(block, next);
         }
-        BlockId id;
-        std::memcpy(&id, next, sizeof(id));
-        const std::uint32_t offset = next[2];
-        next += SentWords;
-        // Decode compared it with the block it sent before
-        Replace(kind, id, BlockArena::At<Block>(decode_chunk, offset),
-                from_decode ? &sent_changes : nullptr);
+        if ((from_decode & bit) == 0) {
+            // This side built one since
+            Replace(kind, block);
+            from_decode |= bit;
+        } else if ((sent & bit) != 0) {
+            changes.Add(sent_changes.Only(static_cast<BlockKind>(kind)));
+            draw_blocks.command.blocks[kind] = id_source.Next();
+        }
     });
-    rebuild = static_cast<KindMask>((rebuild & ~known) | unknown);
+    rebuild = static_cast<KindMask>((rebuild & ~(sent | confirmed)) | unknown);
     s.applies.Add();
     if (timed) {
         s.apply_time.samples.Add();
@@ -507,17 +425,23 @@ void MaxwellFrontend::Refresh(std::size_t kind, const LoweringSource& source) {
     std::memset(&block, 0, sizeof(block));
     Lower(source, block);
     Stats& s = STATS;
-    const bool same =
-        CurrentId(kind) != 0 && std::memcmp(&block, Current<Block>(), sizeof(Block)) == 0;
-    if ((rebuild & KindBit(static_cast<BlockKind>(kind))) != 0) {
+    const KindMask bit = KindBit(static_cast<BlockKind>(kind));
+    const bool same = draw_blocks.command.blocks[kind] != 0 &&
+                      std::memcmp(&block, Current<Block>(), sizeof(Block)) == 0;
+    if ((rebuild & bit) != 0) {
         s.built[kind].Add();
     } else if (!same) {
         s.mismatches[kind].Add();
     }
-    if (!same) {
-        Reserve<Block>();
-        Replace(kind, ExecuteBuiltId | id_source.Next(), arena.Place(block), nullptr);
+    if (same) {
+        return;
     }
+    // The current block may be the one built here before: compared before it is written
+    Block& built = std::get<Block>(built_blocks);
+    Replace(kind, block);
+    std::memcpy(&built, &block, sizeof(Block));
+    Current<Block>() = &built;
+    from_decode = static_cast<KindMask>(from_decode & ~bit);
 }
 
 void MaxwellFrontend::Update() {
@@ -561,8 +485,6 @@ void MaxwellFrontend::Sync() {
 
 void MaxwellFrontend::OnDirectDraw(bool indexed, std::uint32_t instance_count) {
     Stats& s = STATS;
-    const bool timed = (s.draws.Get() & TIMED_MASK) == 0;
-    const Clock::time_point start = timed ? Clock::now() : Clock::time_point{};
     if (Stress() && ++stress_count % 5 == 0) [[unlikely]] {
         rebuild = AllKinds;
     }
@@ -573,11 +495,6 @@ void MaxwellFrontend::OnDirectDraw(bool indexed, std::uint32_t instance_count) {
     ++s.frame_commands;
     draw_ready = true;
     s.draws.Add();
-    if (timed) {
-        s.draw_time.samples.Add();
-        s.draw_time.nanoseconds.Add(static_cast<std::uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count()));
-    }
 }
 
 void MaxwellFrontend::OnLegacyDraw() {

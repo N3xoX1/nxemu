@@ -3074,6 +3074,11 @@ public:
         return generations[GEN_BUFFERS];
     }
 
+    /// For state whose changes are not told by the register writes (the GPU IR blocks)
+    void AddGeneration(GenerationKind kind) noexcept {
+        ++generations[kind];
+    }
+
     /// Writes are device ranges, so every GPU address mapping the memory sees them
     struct BufferChanges {
         static constexpr size_t MAX_WRITES = 8;

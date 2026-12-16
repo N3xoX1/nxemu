@@ -186,7 +186,7 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="ir\block_arena.h">
+    <ClInclude Include="ir\block_delta.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
     <ClInclude Include="ir\ir_types.h">

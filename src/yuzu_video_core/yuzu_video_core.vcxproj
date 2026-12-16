@@ -46,7 +46,7 @@
   <ItemGroup>
     <ClInclude Include="buffer_cache\buffer_base.h" />
     <ClInclude Include="coherence\manager.h" />
-    <ClInclude Include="ir\block_arena.h" />
+    <ClInclude Include="ir\block_delta.h" />
     <ClInclude Include="ir\ir_types.h" />
     <ClInclude Include="ir\maxwell_frontend.h" />
     <ClInclude Include="ir\maxwell_lowering.h" />

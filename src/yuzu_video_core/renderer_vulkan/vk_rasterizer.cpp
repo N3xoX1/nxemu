@@ -686,9 +686,22 @@ void RasterizerVulkan::TakeBlockChanges() {
     }
     if (VideoCommon::IR::MaxwellFrontend* const ir = maxwell3d->draw_manager->IrFrontend()) {
         if (ir->HasChanges()) {
-            StateTracker::AddChanges(maxwell3d->dirty, ir->TakeChanges());
+            StateTracker::AddChanges(*maxwell3d, ir->TakeChanges());
         }
     }
+}
+#endif
+
+#ifdef NXEMU_GPU_IR
+void RasterizerVulkan::SetDrawBlocks(const VideoCommon::IR::DrawBlocks* blocks) {
+    // Direct draws of a channel come in long runs and share one DrawBlocks
+    if (ir_draw == blocks) [[likely]] {
+        return;
+    }
+    ir_draw = blocks;
+    buffer_cache.ir_draw = blocks;
+    texture_cache.ir_draw = blocks;
+    pipeline_cache.ir_draw = blocks;
 }
 #endif
 
@@ -696,25 +709,15 @@ void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
     vtg_instance_count = instance_count;
 #ifdef NXEMU_GPU_IR
     TakeBlockChanges();
-    // The state of the draw comes from its blocks instead of the registers
-    const auto set_blocks = [this](const VideoCommon::IR::DrawBlocks* blocks) {
-        ir_draw = blocks;
-        buffer_cache.ir_draw = blocks;
-        texture_cache.ir_draw = blocks;
-        pipeline_cache.ir_draw = blocks;
-    };
     if (VideoCommon::IR::UseBlocks()) {
         if (VideoCommon::IR::MaxwellFrontend* const ir = maxwell3d->draw_manager->IrFrontend()) {
-            set_blocks(ir->TakeDraw());
+            SetDrawBlocks(ir->TakeDraw());
         }
         if (ir_draw != nullptr &&
             VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
             VerifyBlocks(*ir_draw);
         }
     }
-    SCOPE_EXIT {
-        set_blocks(nullptr);
-    };
 #endif
     PrepareDraw(is_indexed, DrawArguments::Registers,
                 [this, is_indexed, instance_count](const GraphicsPipeline* pipeline) {
@@ -755,6 +758,7 @@ bool RasterizerVulkan::SupportsNativeIndexedIndirect() const {
 bool RasterizerVulkan::DrawIndirect() {
 #ifdef NXEMU_GPU_IR
     TakeBlockChanges();
+    SetDrawBlocks(nullptr);
 #endif
     const Tegra::Engines::DrawManager::IndirectParams& params = maxwell3d->draw_manager->GetIndirectParams();
     if (params.is_byte_count && !device.IsExtTransformFeedbackSupported()) {
@@ -884,6 +888,7 @@ bool RasterizerVulkan::DrawIndirect() {
 void RasterizerVulkan::DrawTexture() {
 #ifdef NXEMU_GPU_IR
     TakeBlockChanges();
+    SetDrawBlocks(nullptr);
 #endif
     SCOPE_EXIT {
         gpu.TickWork();
@@ -955,6 +960,7 @@ void RasterizerVulkan::DrawTexture() {
 void RasterizerVulkan::Clear(u32 layer_count) {
 #ifdef NXEMU_GPU_IR
     TakeBlockChanges();
+    SetDrawBlocks(nullptr);
 #endif
     FlushWork();
     gpu_memory->FlushCaching();
@@ -2840,6 +2846,10 @@ void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) 
 }
 
 void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
+#ifdef NXEMU_GPU_IR
+    // They belong to the channel
+    SetDrawBlocks(nullptr);
+#endif
     const s32 channel_id = channel.bind_id;
     BindToChannel(channel_id);
     {
@@ -2856,6 +2866,10 @@ void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
 }
 
 void RasterizerVulkan::ReleaseChannel(s32 channel_id) {
+#ifdef NXEMU_GPU_IR
+    // They belong to the channel
+    SetDrawBlocks(nullptr);
+#endif
     EraseChannel(channel_id);
     {
         std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};

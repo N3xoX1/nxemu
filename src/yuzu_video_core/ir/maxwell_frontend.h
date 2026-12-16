@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_video_core/ir/block_arena.h"
+#include "yuzu_video_core/ir/block_delta.h"
 #include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
 #include "yuzu_video_core/ir/program_table.h"
@@ -72,8 +72,8 @@ inline bool Stress() {
 /// The backend computed state from a block that differs from the old path, for verify
 void ReportBackendMismatch(BlockKind kind);
 
-/// Blocks of the direct draw the backend is about to record. Blocks never change once they are
-/// here: they stay readable as long as the arena of the frontend says (see block_arena.h).
+/// Blocks of the direct draw the backend is about to record. They are copies of the GPU thread,
+/// which no other thread writes, and stay the same until the next draw.
 /// An unchanged id in the command is an unchanged block.
 struct DrawBlocks {
     const TargetsBlock* targets;
@@ -111,14 +111,6 @@ const RegisterUse* RegisterUses();
 /// Kind of the Maxwell3D method stream entry that carries blocks
 constexpr std::uint32_t StreamKindBlocks = 8;
 
-/// One Slot<Block> for each kind of block, in BlockKind order
-template <template <typename> typename Slot, typename Types>
-struct SlotsOf;
-template <template <typename> typename Slot, typename... Blocks>
-struct SlotsOf<Slot, std::tuple<Blocks...>> {
-    using Type = std::tuple<Slot<Blocks>...>;
-};
-
 /// Decode thread side
 class DecodeFrontend {
 public:
@@ -137,34 +129,21 @@ public:
     void Reset();
 
 private:
-    /// The block sent last, in the arena
+    /// Builds the block and writes its words when it is not the one sent last. Returns where the
+    /// next words go.
     template <typename Block>
-    struct Slot {
-        const Block* block = nullptr;
-        BlockId id = 0;
-    };
-
-    /// Builds the block and writes its SentWords words when it is not the one sent last. Returns
-    /// where the next words go.
-    template <typename Block>
-    std::uint32_t* Send(Slot<Block>& slot, KindMask bit, const LoweringSource& source,
-                        std::uint32_t parts, StateChanges& changes, std::uint32_t* words);
-
-    /// Moves to a new chunk, which starts with a copy of the blocks sent last
-    void NextChunk();
+    std::uint32_t* Send(KindMask bit, const LoweringSource& source, std::uint32_t parts,
+                        StateChanges& changes, std::uint32_t* words);
 
     ProgramTable& program_table;
     ProgramNames program_names;
-    /// The GPU thread reads the blocks where they were built
-    BlockArena arena;
-    /// The GPU thread does not know the current chunk of the arena
-    bool new_chunk = true;
-    SlotsOf<Slot, BlockTypes>::Type slots;
-    BlockIds id_source;
+    /// The blocks sent last
+    BlockTypes blocks{};
+    /// Kinds sent since the last Reset()
+    KindMask valid = 0;
+    /// Kinds sent as unknown: the parts written then are not known, their next build does all
+    KindMask all_parts = 0;
     std::uint32_t stress_count = 0;
-    /// Kinds sent as unknown: their next build is sent even when it matches the slot, the GPU
-    /// thread may hold another block for them
-    KindMask forced = 0;
 };
 
 /// GPU thread side
@@ -214,31 +193,19 @@ public:
     }
 
 private:
-    /// The current block of a kind, in the arena. It is the one of draw_blocks, so a draw only
-    /// has to add its arguments.
+    /// The current block of a kind. It is the one of draw_blocks, so a draw only has to add its
+    /// arguments.
     template <typename Block>
     const Block*& Current();
-    BlockId& CurrentId(std::size_t kind) {
-        return draw_blocks.command.blocks[kind];
-    }
-    /// The current block is the one the decode side sent last, not one built here
-    bool FromDecode(std::size_t kind) const {
-        const BlockId id = draw_blocks.command.blocks[kind];
-        return id != 0 && (id & ExecuteBuiltId) == 0;
-    }
+
+    /// Makes the block the current one, and finds the changes by comparing it with the one it
+    /// replaces
+    template <typename Block>
+    void Replace(std::size_t kind, const Block& block);
 
     /// Makes the block of this kind the one of the registers, when it may not be
     template <typename Block>
     void Refresh(std::size_t kind, const LoweringSource& source);
-
-    /// Room in the arena for a new block
-    template <typename Block>
-    void Reserve();
-
-    /// Makes the block the current one. Without `known` the changes are found by comparing it
-    /// with the one it replaces.
-    template <typename Block>
-    void Replace(std::size_t kind, BlockId id, const Block* block, const StateChanges* known);
 
     /// Builds the blocks of the rebuild mask, all of them in verify mode
     void Update();
@@ -251,11 +218,12 @@ private:
     Tegra::Engines::Maxwell3D& maxwell3d;
     ProgramTable program_table;
     ProgramNames program_names;
-    /// Blocks built on this side
-    BlockArena arena;
-    /// Where the blocks the decode side sent last are
-    BlockArena::Chunk* decode_chunk = nullptr;
-    BlockArena::Lease decode_lease;
+    /// The blocks decode sent last. They follow its registers: an entry tells all that changed.
+    BlockTypes decode_blocks{};
+    /// Blocks built here, from the registers of this side
+    BlockTypes built_blocks{};
+    /// Kinds whose current block is the one of decode_blocks
+    KindMask from_decode = 0;
     /// Kinds to build from this side's registers at the next draw
     KindMask rebuild = AllKinds;
     DrawBlocks draw_blocks{};

@@ -1850,8 +1850,10 @@ void BufferCache<P>::UpdateVertexBuffers() {
     }
     flags[Dirty::VertexBuffers] = false;
 
-    for (u32 index = 0; index < NUM_VERTEX_BUFFERS; ++index) {
-        UpdateVertexBuffer(index);
+    using Flags = Tegra::Engines::Maxwell3D::DirtyState::Flags;
+    const Flags buffers = (flags >> Dirty::VertexBuffer0) & Flags{(u64{1} << NUM_VERTEX_BUFFERS) - 1};
+    for (u64 left = buffers.to_ullong(); left != 0; left &= left - 1) {
+        UpdateVertexBuffer(static_cast<u32>(std::countr_zero(left)));
     }
 }
 

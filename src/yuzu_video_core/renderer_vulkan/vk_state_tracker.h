@@ -262,7 +262,7 @@ public:
 #ifdef NXEMU_GPU_IR
     /// Adds the state that changed to what the command buffer lacks. With NXEMU_GPU_IR_USE this
     /// replaces the tables: register writes mark nothing.
-    static void AddChanges(Tegra::Engines::Maxwell3D::DirtyState& dirty,
+    static void AddChanges(Tegra::Engines::Maxwell3D& maxwell3d,
                            const VideoCommon::IR::StateChanges& changes);
 #endif
 

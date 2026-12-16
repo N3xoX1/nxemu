@@ -281,11 +281,23 @@ constexpr IR::GroupMask NOT_IN_PIPELINE_KEY =
     IR::GroupBit(IR::StateGroup::DepthBias) | IR::GroupBit(IR::StateGroup::SampleCounter) |
     IR::GroupBit(IR::StateGroup::StencilValues) | IR::GroupBit(IR::StateGroup::DepthBounds) |
     IR::GroupBit(IR::StateGroup::BlendConstants) | IR::GroupBit(IR::StateGroup::IndexBuffer);
+
+constexpr IR::GroupMask VERTEX_BUFFER_GROUPS = IR::GroupsOf(IR::BlockKind::VertexBuffers);
+
+/// Groups that only reach the pipeline and the dynamic state, which every draw updates: a draw
+/// can keep the bindings of the last one when they change
+constexpr IR::GroupMask NOT_IN_BINDINGS =
+    IR::GroupBit(IR::StateGroup::Scissors) | IR::GroupBit(IR::StateGroup::LineWidth) |
+    IR::GroupBit(IR::StateGroup::DepthBias) | IR::GroupBit(IR::StateGroup::SampleCounter) |
+    IR::GroupBit(IR::StateGroup::StencilValues) | IR::GroupBit(IR::StateGroup::DepthBounds) |
+    IR::GroupBit(IR::StateGroup::BlendConstants) | IR::GroupBit(IR::StateGroup::VertexInput) |
+    IR::GroupBit(IR::StateGroup::IndexBuffer);
 #endif
 } // Anonymous namespace
 
 #ifdef NXEMU_GPU_IR
-void StateTracker::AddChanges(Maxwell3D::DirtyState& dirty, const IR::StateChanges& changes) {
+void StateTracker::AddChanges(Maxwell3D& maxwell3d, const IR::StateChanges& changes) {
+    Maxwell3D::DirtyState& dirty = maxwell3d.dirty;
     if (changes.groups == IR::GroupBit(IR::StateGroup::IndexBuffer)) [[likely]] {
         dirty.flags[IndexBuffer] = true;
         return;
@@ -295,6 +307,12 @@ void StateTracker::AddChanges(Maxwell3D::DirtyState& dirty, const IR::StateChang
         added |= GROUP_FLAGS[static_cast<size_t>(std::countr_zero(groups))];
     }
     dirty.flags |= added;
+    if ((changes.groups & VERTEX_BUFFER_GROUPS) != 0) {
+        maxwell3d.AddGeneration(Maxwell3D::GEN_BUFFERS);
+    }
+    if ((changes.groups & ~(VERTEX_BUFFER_GROUPS | NOT_IN_BINDINGS)) != 0) {
+        maxwell3d.AddGeneration(Maxwell3D::GEN_STATE);
+    }
     dirty.pipeline_key_changed |= (changes.groups & ~NOT_IN_PIPELINE_KEY) != 0;
 }
 #endif
@@ -305,9 +323,11 @@ void StateTracker::SetupTables(Tegra::Control::ChannelState& channel_state) {
         // The changes of the blocks tell what the registers they are made from would
         const IR::RegisterUse* const uses = IR::RegisterUses();
         Table& key_registers = channel_state.maxwell_3d->dirty.pipeline_key_registers;
+        Table& generation_kinds = channel_state.maxwell_3d->dirty.generation_kinds;
         for (size_t method = 0; method < Regs::NUM_REGS; ++method) {
             if ((uses[method] & IR::AllKinds) != 0) {
                 key_registers[method] = 0;
+                generation_kinds[method] = Maxwell3D::GEN_NONE;
             }
         }
         channel_state.maxwell_3d->dirty.UpdateRegisterEffects();

@@ -42,13 +42,13 @@ void Lower(const LoweringSource& source, BlendBlock& block);
 void Lower(const LoweringSource& source, VertexInputBlock& block);
 void Lower(const LoweringSource& source, ResourceTablesBlock& block);
 
-/// For the blocks made of 32 parts, one per vertex buffer or attribute: only lowers the parts of
-/// the mask, the others are the ones of `from`. Returns what changed from that block. The block
-/// can hold anything before.
-StateChanges LowerParts(const LoweringSource& source, const VertexBuffersBlock& from,
-                        std::uint32_t parts, VertexBuffersBlock& block);
-StateChanges LowerParts(const LoweringSource& source, const VertexInputBlock& from,
-                        std::uint32_t parts, VertexInputBlock& block);
+/// For the blocks made of 32 parts, one per vertex buffer or attribute: lowers the parts of the
+/// mask again and leaves the others as they are. Returns the parts that changed and adds what
+/// did to `changes`.
+std::uint32_t LowerParts(const LoweringSource& source, std::uint32_t parts,
+                         VertexBuffersBlock& block, StateChanges& changes);
+std::uint32_t LowerParts(const LoweringSource& source, std::uint32_t parts,
+                         VertexInputBlock& block, StateChanges& changes);
 
 /// The blocks that read a register, see RegisterUse
 std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses();

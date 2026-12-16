@@ -428,14 +428,14 @@ void Lower(const LoweringSource& source, ViewportsBlock& block) {
 }
 
 void Lower(const LoweringSource& source, VertexBuffersBlock& block) {
-    LowerParts(source, VertexBuffersBlock{}, ~0U, block);
+    StateChanges changes{};
+    LowerParts(source, ~0U, block, changes);
 }
 
-StateChanges LowerParts(const LoweringSource& source, const VertexBuffersBlock& from,
-                        std::uint32_t parts, VertexBuffersBlock& block) {
+std::uint32_t LowerParts(const LoweringSource& source, std::uint32_t parts,
+                         VertexBuffersBlock& block, StateChanges& changes) {
     const MaxwellRegs& regs = source.regs;
-    StateChanges changes{};
-    std::memcpy(&block, &from, sizeof(block));
+    StateChanges found{};
     for (; parts != 0; parts &= parts - 1) {
         const std::size_t i = static_cast<std::size_t>(std::countr_zero(parts));
         const MaxwellRegs::VertexStream& stream = regs.vertex_streams[i];
@@ -445,10 +445,11 @@ StateChanges LowerParts(const LoweringSource& source, const VertexBuffersBlock& 
             // The limit register is the last valid byte
             buffer.size = regs.vertex_stream_limits[i].Address() + 1 - buffer.address;
         }
-        changes.AddBuffer(i, from.buffers[i], buffer);
+        found.AddBuffer(i, block.buffers[i], buffer);
         block.buffers[i] = buffer;
     }
-    return changes;
+    changes.Add(found);
+    return found.vertex_buffers;
 }
 
 void Lower(const LoweringSource& source, ProgramsBlock& block) {
@@ -584,15 +585,16 @@ void Lower(const LoweringSource& source, BlendBlock& block) {
 }
 
 void Lower(const LoweringSource& source, VertexInputBlock& block) {
-    LowerParts(source, VertexInputBlock{}, ~0U, block);
+    StateChanges changes{};
+    LowerParts(source, ~0U, block, changes);
 }
 
-StateChanges LowerParts(const LoweringSource& source, const VertexInputBlock& from,
-                        std::uint32_t parts, VertexInputBlock& block) {
+std::uint32_t LowerParts(const LoweringSource& source, std::uint32_t parts,
+                         VertexInputBlock& block, StateChanges& changes) {
     const MaxwellRegs& regs = source.regs;
-    std::memcpy(&block, &from, sizeof(block));
-    for (std::uint32_t left = parts; left != 0; left &= left - 1) {
-        const std::size_t i = static_cast<std::size_t>(std::countr_zero(left));
+    std::uint32_t changed = 0;
+    for (; parts != 0; parts &= parts - 1) {
+        const std::size_t i = static_cast<std::size_t>(std::countr_zero(parts));
         const MaxwellRegs::VertexAttribute& src = regs.vertex_attrib_format[i];
         VertexInputBlock::Attribute attribute{};
         if (src.constant == 0) {
@@ -604,12 +606,20 @@ StateChanges LowerParts(const LoweringSource& source, const VertexInputBlock& fr
             attribute.numeric =
                 static_cast<VertexNumeric>(static_cast<std::uint32_t>(src.type.Value()));
         }
-        block.attributes[i] = attribute;
         const bool instanced = regs.vertex_stream_instances.IsInstancingEnabled(i);
-        block.divisors[i] = instanced ? regs.vertex_streams[i].frequency : 0;
-        block.instanced_mask = (block.instanced_mask & ~(1U << i)) | (instanced ? 1U : 0U) << i;
+        const std::uint32_t divisor = instanced ? regs.vertex_streams[i].frequency : 0;
+        const std::uint32_t instanced_mask =
+            (block.instanced_mask & ~(1U << i)) | (instanced ? 1U : 0U) << i;
+        const bool same =
+            std::memcmp(&block.attributes[i], &attribute, sizeof(attribute)) == 0 &&
+            block.divisors[i] == divisor && block.instanced_mask == instanced_mask;
+        changed |= (same ? 0U : 1U) << i;
+        block.attributes[i] = attribute;
+        block.divisors[i] = divisor;
+        block.instanced_mask = instanced_mask;
     }
-    return ChangesBetween(from, block);
+    changes.AddIf(changed != 0, StateGroup::VertexInput);
+    return changed;
 }
 
 void Lower(const LoweringSource& source, ResourceTablesBlock& block) {

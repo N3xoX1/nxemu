@@ -518,9 +518,6 @@ struct DrawCommand {
     DrawArgs args;
 };
 
-/// Decode thread ids are below this bit, ids of blocks the GPU thread built have it
-constexpr BlockId ExecuteBuiltId = BlockId{1} << 63;
-
 /// Ids of one frontend instance: its range in bits 48 to 62, a counter below
 class BlockIds {
 public:
