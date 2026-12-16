@@ -28,6 +28,11 @@ struct ProgramSource {
     bool operator==(const ProgramSource&) const = default;
 };
 
+inline std::size_t ProgramHash(const ProgramSource& source) noexcept {
+    return static_cast<std::size_t>((source.address ^ (source.code_base << 20)) *
+                                    0x9E3779B97F4A7C15ULL >> 16);
+}
+
 /// One per channel, shared by the decode and GPU sides of its frontend: the same source always
 /// has the same handle. Entries never change or go away.
 class ProgramTable {
@@ -68,8 +73,7 @@ public:
 private:
     struct Hash {
         std::size_t operator()(const ProgramSource& source) const noexcept {
-            return static_cast<std::size_t>((source.address ^ (source.code_base << 20)) *
-                                            0x9E3779B97F4A7C15ULL >> 16);
+            return ProgramHash(source);
         }
     };
     using Map = std::unordered_map<ProgramSource, ProgramHandle, Hash>;

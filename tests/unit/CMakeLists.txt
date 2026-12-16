@@ -25,6 +25,7 @@ nxemu_unit_test(test_coherence_lifetime LINUX)
 
 add_executable(test_gpu_ir gpu_ir/gpu_ir.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp")
 target_include_directories(test_gpu_ir PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/fmt/include"

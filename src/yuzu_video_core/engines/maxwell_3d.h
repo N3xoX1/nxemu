@@ -3249,6 +3249,23 @@ public:
         Table pipeline_key_registers{};
         bool pipeline_key_changed{true};
         Table generation_kinds{};
+
+        /// What a new value of each register does, in one lookup: its generation kind, and
+        /// whether one of the other tables has the register
+        static constexpr u8 GenerationKindMask = 3;
+        static constexpr u8 InOtherTables = 4;
+        Table register_effects{};
+
+        /// Optional: without it every register looks at the other tables. Once called, call it
+        /// again after a change to them.
+        void UpdateRegisterEffects() noexcept {
+            for (size_t i = 0; i < register_effects.size(); ++i) {
+                const bool other = (tables[0][i] | tables[1][i] | shader_profile_registers[i] |
+                                    pipeline_key_registers[i]) != 0;
+                register_effects[i] =
+                    static_cast<u8>(generation_kinds[i] | (other ? InOtherTables : 0));
+            }
+        }
     } dirty;
 
     std::unique_ptr<DrawManager> draw_manager;
@@ -3473,7 +3490,7 @@ private:
         }
         front_regs.reg_array[method] = value;
 #ifdef NXEMU_GPU_IR
-        ir_dirty |= ir_kinds[method];
+        ir_dirty |= ir_uses[method];
 #endif
         if (stream_run_open && method == stream_run_next) {
             stream.push_back(value);
@@ -3551,8 +3568,8 @@ private:
 #ifdef NXEMU_GPU_IR
     /// GPU IR, decode side: per register, the kinds of block that read it (all zero when the
     /// IR is off), and the kinds whose registers changed since the last StreamBlocks entry
-    const VideoCommon::IR::KindMask* ir_kinds{};
-    VideoCommon::IR::KindMask ir_dirty{};
+    const VideoCommon::IR::RegisterUse* ir_uses{};
+    VideoCommon::IR::RegisterUse ir_dirty{};
     /// A method that may draw was queued since the last blocks: a deferred instanced draw at the
     /// end of a macro may run with the registers of then
     bool ir_draw_queued{};

@@ -18,6 +18,7 @@
 #include "yuzu_video_core/ir/block_arena.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
 #include "yuzu_video_core/ir/program_table.h"
+#include "yuzu_video_core/ir/state_changes.h"
 
 VideoSettings videoSettings{}; // surface.cpp reads it
 
@@ -433,10 +434,37 @@ void TestResourceTables() {
           "linked samplers are indexed by the image");
 }
 
+/// Other values for a register. Formats and sample modes are ones that exist: converting others
+/// asserts.
+std::array<std::uint32_t, 5> OtherValues(std::size_t reg, std::uint32_t old) {
+    for (std::size_t i = 0; i < Regs::NumRenderTargets; ++i) {
+        if (reg == (offsetof(Regs, rt) + i * sizeof(Regs::RenderTargetConfig) +
+                    offsetof(Regs::RenderTargetConfig, format)) / 4) {
+            using enum Tegra::RenderTargetFormat;
+            return {static_cast<std::uint32_t>(NONE),
+                    static_cast<std::uint32_t>(A8B8G8R8_SRGB),
+                    static_cast<std::uint32_t>(R16G16B16A16_FLOAT),
+                    static_cast<std::uint32_t>(R16G16B16X16_FLOAT),
+                    static_cast<std::uint32_t>(R8_UINT)};
+        }
+    }
+    if (reg == (offsetof(Regs, zeta) + offsetof(Regs::Zeta, format)) / 4) {
+        using enum Tegra::DepthFormat;
+        return {static_cast<std::uint32_t>(Z16_UNORM), static_cast<std::uint32_t>(Z24_UNORM_S8_UINT),
+                static_cast<std::uint32_t>(X8Z24_UNORM), static_cast<std::uint32_t>(S8Z24_UNORM),
+                static_cast<std::uint32_t>(Z32_FLOAT_X24S8_UINT)};
+    }
+    if (reg == offsetof(Regs, anti_alias_raster) / 4 ||
+        reg == offsetof(Regs, anti_alias_samples_mode) / 4) {
+        return {1, 2, 3, 5, 6};
+    }
+    return {old ^ 0x1U, old ^ 0x2U, old ^ 0x10U, old ^ 0x10000U, old ^ 0x80000000U};
+}
+
 /// A write to a register outside the table must not change its block: the decode side would send
 /// nothing and the draw would use an old block
 void TestRegisterKinds() {
-    const std::array<KindMask, Regs::NUM_REGS> kinds = LoweredRegisterKinds();
+    const std::array<RegisterUse, Regs::NUM_REGS> uses = LoweredRegisterUses();
     ProgramTable table;
     for (const bool transform : {false, true}) {
         // A state where every field matters: two targets, depth, streams and stages enabled
@@ -484,16 +512,29 @@ void TestRegisterKinds() {
             bool ok = true;
             const auto unchanged = [&]<std::size_t... index>(std::index_sequence<index...>) {
                 const auto check = [&]<typename Block>(const Block& before, std::size_t kind) {
-                    if ((kinds[reg] >> kind & 1) != 0) {
-                        return true;
-                    }
                     const Block after = Lowered<Block>(*regs, table);
-                    return std::memcmp(&before, &after, sizeof(Block)) == 0;
+                    const bool same = std::memcmp(&before, &after, sizeof(Block)) == 0;
+                    const StateChanges changes = ChangesBetween(before, after);
+                    Check((changes.groups == 0) == same,
+                          "a changed register is a change of the block");
+                    if constexpr (std::is_same_v<Block, VertexBuffersBlock> ||
+                                  std::is_same_v<Block, VertexInputBlock>) {
+                        // Only lowering the parts of the register gives the same block
+                        Block partial;
+                        ProgramNames names;
+                        const StateChanges updated = LowerParts(
+                            {*regs, table, names}, before,
+                            static_cast<std::uint32_t>(uses[reg] >> UsePartsShift), partial);
+                        Check(std::memcmp(&partial, &after, sizeof(Block)) == 0 &&
+                                  std::memcmp(&updated, &changes, sizeof(changes)) == 0,
+                              "the parts of a register are all it changes");
+                    }
+                    return same || (uses[reg] >> kind & 1) != 0;
                 };
                 return (check(std::get<index>(blocks), index) && ...);
             };
-            for (const std::uint32_t bits : {0x1U, 0x2U, 0x10U, 0x10000U, 0x80000000U}) {
-                regs->reg_array[reg] = old ^ bits;
+            for (const std::uint32_t value : OtherValues(reg, old)) {
+                regs->reg_array[reg] = value;
                 ok &= unchanged(std::make_index_sequence<NumBlockKinds>{});
             }
             regs->reg_array[reg] = old;
@@ -503,6 +544,63 @@ void TestRegisterKinds() {
             }
         }
     }
+}
+
+/// Flips each byte of a block: the groups of its kind must tell, unless it is padding the compare skips
+template <typename Block>
+void TestBytes(BlockKind kind, std::size_t padding) {
+    const Block zero = ZeroBlock<Block>();
+    Check(ChangesBetween(zero, zero).groups == 0, "equal blocks have no change");
+    const StateChanges all = AllChanges(kind);
+    StateChanges seen{};
+    std::size_t silent = 0;
+    for (std::size_t i = 0; i < sizeof(Block); ++i) {
+        Block block = zero;
+        reinterpret_cast<unsigned char*>(&block)[i] = 1;
+        const StateChanges changes = ChangesBetween(zero, block);
+        const StateChanges back = ChangesBetween(block, zero);
+        Check(changes.groups == back.groups && changes.vertex_buffers == back.vertex_buffers,
+              "a change is the same both ways");
+        Check(all.Covers(changes), "a block changes the groups of its kind only");
+        silent += changes.groups == 0 ? 1 : 0;
+        seen.Add(changes);
+    }
+    Check(silent == padding, "every field of a block is in a group");
+    Check(seen.Covers(all), "every group of a kind has a field");
+}
+
+void TestStateChanges() {
+    TestBytes<TargetsBlock>(BlockKind::Targets, 0);
+    TestBytes<ViewportsBlock>(BlockKind::Viewports, 0);
+    TestBytes<VertexBuffersBlock>(BlockKind::VertexBuffers, VertexBuffersBlock::Count * 4);
+    TestBytes<ProgramsBlock>(BlockKind::Programs, 0);
+    TestBytes<RasterBlock>(BlockKind::Raster, 3);
+    TestBytes<DepthStencilBlock>(BlockKind::DepthStencil, 2);
+    TestBytes<BlendBlock>(BlockKind::Blend, 1);
+    TestBytes<VertexInputBlock>(BlockKind::VertexInput, 0);
+    TestBytes<ResourceTablesBlock>(BlockKind::ResourceTables, 0);
+
+    // The groups of the kinds do not overlap, and only the index buffer has no block
+    GroupMask groups = GroupBit(StateGroup::IndexBuffer);
+    for (std::size_t kind = 0; kind < NumBlockKinds; ++kind) {
+        const GroupMask added = GroupsOf(static_cast<BlockKind>(kind));
+        Check(added != 0 && (groups & added) == 0, "a group belongs to one kind");
+        groups |= added;
+    }
+    Check(groups == (GroupMask{1} << NumStateGroups) - 1, "every group belongs to a kind");
+
+    // One buffer moves: only that one is bound again, and its stride is not touched
+    VertexBuffersBlock from = ZeroBlock<VertexBuffersBlock>();
+    from.buffers[5] = {0x1000, 64, 16, 0};
+    VertexBuffersBlock to = from;
+    to.buffers[5].address = 0x2000;
+    StateChanges changes = ChangesBetween(from, to);
+    Check(changes.vertex_buffers == 1U << 5 &&
+              changes.groups == GroupBit(StateGroup::VertexBuffers),
+          "a moved vertex buffer");
+    to.buffers[5].address = 0;
+    changes = ChangesBetween(from, to);
+    Check((changes.groups & GroupBit(StateGroup::VertexStrides)) != 0, "a removed vertex buffer");
 }
 
 struct TestBlock {
@@ -523,7 +621,7 @@ void TestArena() {
             arena.NextChunk();
         }
         const TestBlock source = Filled(i);
-        const TestBlock* const placed = arena.Place<TestBlock>(&source);
+        const TestBlock* const placed = arena.Place(source);
         Check(placed->words[0] == i && placed->words[249] == i, "a block holds what was placed");
     }
     Check(arena.NumChunks() == 2, "without leases two chunks are enough");
@@ -560,13 +658,65 @@ void TestArena() {
         }
         const std::uint32_t value = static_cast<std::uint32_t>(i * 2654435761U);
         const TestBlock source = Filled(value);
-        queue[i] = {arena.Place<TestBlock>(&source), value, arena.CurrentLease()};
+        queue[i] = {arena.Place(source), value, arena.CurrentLease()};
         ready.store(i + 1, std::memory_order_release);
     }
     consumer.join();
     Check(wrong == 0, "a leased block never changes");
-    // 1000 waiting blocks of 1000 bytes are 16 chunks
-    Check(arena.NumChunks() <= 24, "chunks are reused once their leases are gone");
+    // 1000 waiting blocks of 1000 bytes are 32 chunks
+    Check(arena.NumChunks() <= 48, "chunks are reused once their leases are gone");
+}
+
+/// The decode side of a frontend: blocks go to another thread as a chunk and an offset
+void TestHandOver() {
+    BlockArena arena;
+    struct Entry {
+        BlockArena::Chunk* chunk; ///< null when it is the one of the entry before
+        std::uint32_t offset;
+        std::uint32_t value;
+    };
+    constexpr std::size_t Entries = 20000;
+    std::vector<Entry> queue(Entries);
+    std::atomic<std::size_t> ready{0};
+    std::atomic<std::size_t> done{0};
+    std::uint32_t wrong = 0;
+    std::thread reader([&] {
+        BlockArena::Chunk* chunk = nullptr;
+        BlockArena::Lease lease;
+        for (std::size_t i = 0; i < Entries; ++i) {
+            while (ready.load(std::memory_order_acquire) <= i) {
+                std::this_thread::yield();
+            }
+            if (queue[i].chunk != nullptr) {
+                chunk = queue[i].chunk;
+                lease = BlockArena::TakeOver(chunk);
+            }
+            for (const std::uint32_t word :
+                 BlockArena::At<TestBlock>(chunk, queue[i].offset)->words) {
+                wrong += word != queue[i].value ? 1 : 0;
+            }
+            done.store(i + 1, std::memory_order_release);
+        }
+    });
+    bool new_chunk = true;
+    for (std::size_t i = 0; i < Entries; ++i) {
+        while (i - done.load(std::memory_order_acquire) > 1000) {
+            std::this_thread::yield();
+        }
+        if (!arena.Fits<TestBlock>()) {
+            arena.NextChunk();
+            new_chunk = true;
+        }
+        const std::uint32_t value = static_cast<std::uint32_t>(i * 2654435761U);
+        *arena.Next<TestBlock>() = Filled(value);
+        const std::uint32_t offset = arena.Commit<TestBlock>();
+        queue[i] = {new_chunk ? arena.HandOver() : nullptr, offset, value};
+        new_chunk = false;
+        ready.store(i + 1, std::memory_order_release);
+    }
+    reader.join();
+    Check(wrong == 0, "a block handed over never changes before its reader is done");
+    Check(arena.NumChunks() <= 48, "chunks handed over are used again");
 }
 
 void TestProgramTable() {
@@ -602,6 +752,8 @@ void TestProgramTable() {
 
 int main() {
     TestViewportsMatchRegisters();
+    TestStateChanges();
+    TestHandOver();
     TestWholeRenderArea();
     TestTargets();
     TestVertexBuffers();

@@ -679,9 +679,23 @@ bool RasterizerVulkan::ConfigureFromLastDraw(GraphicsPipeline* pipeline, bool is
     return pipeline->ConfigureKeptBuffers(is_indexed);
 }
 
+#ifdef NXEMU_GPU_IR
+void RasterizerVulkan::TakeBlockChanges() {
+    if (!VideoCommon::IR::UseBlocks()) {
+        return;
+    }
+    if (VideoCommon::IR::MaxwellFrontend* const ir = maxwell3d->draw_manager->IrFrontend()) {
+        if (ir->HasChanges()) {
+            StateTracker::AddChanges(maxwell3d->dirty, ir->TakeChanges());
+        }
+    }
+}
+#endif
+
 void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
     vtg_instance_count = instance_count;
 #ifdef NXEMU_GPU_IR
+    TakeBlockChanges();
     // The state of the draw comes from its blocks instead of the registers
     const auto set_blocks = [this](const VideoCommon::IR::DrawBlocks* blocks) {
         ir_draw = blocks;
@@ -739,6 +753,9 @@ bool RasterizerVulkan::SupportsNativeIndexedIndirect() const {
 }
 
 bool RasterizerVulkan::DrawIndirect() {
+#ifdef NXEMU_GPU_IR
+    TakeBlockChanges();
+#endif
     const Tegra::Engines::DrawManager::IndirectParams& params = maxwell3d->draw_manager->GetIndirectParams();
     if (params.is_byte_count && !device.IsExtTransformFeedbackSupported()) {
         // The macro draws the vertices counted by the byte count it reads on the CPU
@@ -865,6 +882,9 @@ bool RasterizerVulkan::DrawIndirect() {
 }
 
 void RasterizerVulkan::DrawTexture() {
+#ifdef NXEMU_GPU_IR
+    TakeBlockChanges();
+#endif
     SCOPE_EXIT {
         gpu.TickWork();
     };
@@ -933,6 +953,9 @@ void RasterizerVulkan::DrawTexture() {
 }
 
 void RasterizerVulkan::Clear(u32 layer_count) {
+#ifdef NXEMU_GPU_IR
+    TakeBlockChanges();
+#endif
     FlushWork();
     gpu_memory->FlushCaching();
 

@@ -121,6 +121,9 @@ private:
 
     void DrawTexture();
 
+    /// The rasterizer is about to use the registers without a direct draw
+    void SyncIr();
+
     void UpdateTopology();
 
     void ProcessDraw(bool draw_indexed, u32 instance_count);

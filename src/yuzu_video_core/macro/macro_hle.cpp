@@ -10,6 +10,7 @@
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/macro/macro_hle.h"
 #include "yuzu_video_core/macro/indirect_draw_count.h"
@@ -82,6 +83,10 @@ template <bool extended>
 class HLE_DrawArraysIndirect final : public HLEMacroImpl {
 public:
     explicit HLE_DrawArraysIndirect(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    u32 WrittenIrKinds() const override {
+        return 0;
+    }
 
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         return true;
@@ -203,6 +208,10 @@ class HLE_DrawIndexedIndirect final : public HLEMacroImpl {
 public:
     explicit HLE_DrawIndexedIndirect(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    u32 WrittenIrKinds() const override {
+        return 0;
+    }
+
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         return true;
     }
@@ -307,8 +316,8 @@ class HLE_MultiLayerClear final : public HLEMacroImpl {
 public:
     explicit HLE_MultiLayerClear(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
-    bool Draws() const override {
-        return false;
+    u32 WrittenIrKinds() const override {
+        return 0;
     }
 
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
@@ -337,6 +346,10 @@ class HLE_MultiDrawIndexedIndirectCount final : public HLEMacroImpl {
 public:
     explicit HLE_MultiDrawIndexedIndirectCount(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    u32 WrittenIrKinds() const override {
+        return 0;
+    }
+
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         constexpr u32 FallbackDrawIndexOffset = 0x648;
         maxwell3d.FrontMemoryWrite(
@@ -345,11 +358,6 @@ public:
     }
 
     bool FrontEffectsUseParameters() const override {
-        return false;
-    }
-
-    bool ModifiesIrDrawState() const override {
-        // Only touches vertex_id_base and const buffer upload registers in fallback
         return false;
     }
 
@@ -519,6 +527,10 @@ class HLE_DrawIndirectByteCount final : public HLEMacroImpl {
 public:
     explicit HLE_DrawIndirectByteCount(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    u32 WrittenIrKinds() const override {
+        return 0;
+    }
+
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         return true;
     }
@@ -577,6 +589,10 @@ class HLE_C713C83D8F63CCF3 final : public HLEMacroImpl {
 public:
     explicit HLE_C713C83D8F63CCF3(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    u32 WrittenIrKinds() const override {
+        return 0;
+    }
+
     bool Draws() const override {
         return false;
     }
@@ -620,6 +636,10 @@ class HLE_D7333D26E0A93EDE final : public HLEMacroImpl {
 public:
     explicit HLE_D7333D26E0A93EDE(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    u32 WrittenIrKinds() const override {
+        return 0;
+    }
+
     bool Draws() const override {
         return false;
     }
@@ -662,6 +682,10 @@ private:
 class HLE_BindShader final : public HLEMacroImpl {
 public:
     explicit HLE_BindShader(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    u32 WrittenIrKinds() const override {
+        return VideoCommon::IR::KindBit(VideoCommon::IR::BlockKind::Programs);
+    }
 
     bool Draws() const override {
         return false;
@@ -717,6 +741,10 @@ class HLE_SetRasterBoundingBox final : public HLEMacroImpl {
 public:
     explicit HLE_SetRasterBoundingBox(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    u32 WrittenIrKinds() const override {
+        return 0;
+    }
+
     bool Draws() const override {
         return false;
     }
@@ -748,6 +776,10 @@ template <size_t base_size>
 class HLE_ClearConstBuffer final : public HLEMacroImpl {
 public:
     explicit HLE_ClearConstBuffer(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    u32 WrittenIrKinds() const override {
+        return 0;
+    }
 
     bool Draws() const override {
         return false;
@@ -785,6 +817,10 @@ public:
 class HLE_ClearMemory final : public HLEMacroImpl {
 public:
     explicit HLE_ClearMemory(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    u32 WrittenIrKinds() const override {
+        return 0;
+    }
 
     bool Draws() const override {
         return false;
@@ -831,6 +867,10 @@ private:
 class HLE_TransformFeedbackSetup final : public HLEMacroImpl {
 public:
     explicit HLE_TransformFeedbackSetup(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    u32 WrittenIrKinds() const override {
+        return 0;
+    }
 
     bool Draws() const override {
         return false;

@@ -3,7 +3,9 @@
 #include "yuzu_video_core/ir/maxwell_lowering.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
+#include <cstring>
 
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/textures/decoders.h"
@@ -426,23 +428,32 @@ void Lower(const LoweringSource& source, ViewportsBlock& block) {
 }
 
 void Lower(const LoweringSource& source, VertexBuffersBlock& block) {
+    LowerParts(source, VertexBuffersBlock{}, ~0U, block);
+}
+
+StateChanges LowerParts(const LoweringSource& source, const VertexBuffersBlock& from,
+                        std::uint32_t parts, VertexBuffersBlock& block) {
     const MaxwellRegs& regs = source.regs;
-    for (std::size_t i = 0; i < VertexBuffersBlock::Count; ++i) {
+    StateChanges changes{};
+    std::memcpy(&block, &from, sizeof(block));
+    for (; parts != 0; parts &= parts - 1) {
+        const std::size_t i = static_cast<std::size_t>(std::countr_zero(parts));
         const MaxwellRegs::VertexStream& stream = regs.vertex_streams[i];
-        VertexBuffersBlock::Buffer& buffer = block.buffers[i];
-        buffer.stride = stream.stride;
-        if (!stream.IsEnabled()) {
-            continue;
+        VertexBuffersBlock::Buffer buffer{0, 0, stream.stride, 0};
+        if (stream.IsEnabled()) {
+            buffer.address = stream.Address();
+            // The limit register is the last valid byte
+            buffer.size = regs.vertex_stream_limits[i].Address() + 1 - buffer.address;
         }
-        buffer.address = stream.Address();
-        // The limit register is the last valid byte
-        buffer.size = regs.vertex_stream_limits[i].Address() + 1 - buffer.address;
+        changes.AddBuffer(i, from.buffers[i], buffer);
+        block.buffers[i] = buffer;
     }
+    return changes;
 }
 
 void Lower(const LoweringSource& source, ProgramsBlock& block) {
     const MaxwellRegs& regs = source.regs;
-    ProgramNames& names = source.program_names;
+    constexpr std::size_t NumNames = std::tuple_size_v<decltype(ProgramNames::entries)>;
     const GpuAddress code_base = regs.program_region.Address();
     for (std::size_t i = 0; i < ProgramsBlock::Count; ++i) {
         if (!regs.IsShaderConfigEnabled(i)) {
@@ -453,11 +464,12 @@ void Lower(const LoweringSource& source, ProgramsBlock& block) {
             continue;
         }
         const ProgramSource program{code_base, code_base + regs.pipelines[i].offset};
-        if (names.handles[i] == 0 || names.sources[i] != program) {
-            names.sources[i] = program;
-            names.handles[i] = source.program_table.Handle(program);
+        ProgramNames::Entry& name = source.program_names.entries[ProgramHash(program) %
+                                                                 NumNames];
+        if (name.handle == 0 || name.source != program) {
+            name = {program, source.program_table.Handle(program)};
         }
-        block.programs[i] = names.handles[i];
+        block.programs[i] = name.handle;
     }
 }
 
@@ -572,11 +584,18 @@ void Lower(const LoweringSource& source, BlendBlock& block) {
 }
 
 void Lower(const LoweringSource& source, VertexInputBlock& block) {
+    LowerParts(source, VertexInputBlock{}, ~0U, block);
+}
+
+StateChanges LowerParts(const LoweringSource& source, const VertexInputBlock& from,
+                        std::uint32_t parts, VertexInputBlock& block) {
     const MaxwellRegs& regs = source.regs;
-    for (std::size_t i = 0; i < VertexInputBlock::Count; ++i) {
+    std::memcpy(&block, &from, sizeof(block));
+    for (std::uint32_t left = parts; left != 0; left &= left - 1) {
+        const std::size_t i = static_cast<std::size_t>(std::countr_zero(left));
         const MaxwellRegs::VertexAttribute& src = regs.vertex_attrib_format[i];
+        VertexInputBlock::Attribute attribute{};
         if (src.constant == 0) {
-            VertexInputBlock::Attribute& attribute = block.attributes[i];
             attribute.offset = static_cast<std::uint16_t>(src.offset);
             attribute.buffer = static_cast<std::uint8_t>(src.buffer);
             attribute.enable = 1;
@@ -585,11 +604,12 @@ void Lower(const LoweringSource& source, VertexInputBlock& block) {
             attribute.numeric =
                 static_cast<VertexNumeric>(static_cast<std::uint32_t>(src.type.Value()));
         }
-        if (regs.vertex_stream_instances.IsInstancingEnabled(i)) {
-            block.divisors[i] = regs.vertex_streams[i].frequency;
-            block.instanced_mask |= 1U << i;
-        }
+        block.attributes[i] = attribute;
+        const bool instanced = regs.vertex_stream_instances.IsInstancingEnabled(i);
+        block.divisors[i] = instanced ? regs.vertex_streams[i].frequency : 0;
+        block.instanced_mask = (block.instanced_mask & ~(1U << i)) | (instanced ? 1U : 0U) << i;
     }
+    return ChangesBetween(from, block);
 }
 
 void Lower(const LoweringSource& source, ResourceTablesBlock& block) {
@@ -603,8 +623,8 @@ void Lower(const LoweringSource& source, ResourceTablesBlock& block) {
     block.linked_samplers = linked ? 1 : 0;
 }
 
-std::array<KindMask, MaxwellRegs::NUM_REGS> LoweredRegisterKinds() {
-    std::array<KindMask, MaxwellRegs::NUM_REGS> table{};
+std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses() {
+    std::array<RegisterUse, MaxwellRegs::NUM_REGS> table{};
     const auto mark = [&table](std::size_t first, std::size_t bytes, BlockKind kind) {
         for (std::size_t i = first; i < first + (bytes + 3) / 4; ++i) {
             table[i] |= KindBit(kind);
@@ -638,6 +658,21 @@ std::array<KindMask, MaxwellRegs::NUM_REGS> LoweredRegisterKinds() {
         table[frequency] = KindBit(BlockKind::VertexInput);
     }
     mark(IR_FIELD(vertex_stream_limits), BlockKind::VertexBuffers);
+    mark(IR_FIELD(vertex_attrib_format), BlockKind::VertexInput);
+    mark(IR_FIELD(vertex_stream_instances), BlockKind::VertexInput);
+    // These four arrays have one element per part of the blocks
+    const auto mark_parts = [&table](std::size_t first, std::size_t bytes) {
+        const std::size_t words = bytes / 4 / 32;
+        for (std::size_t i = 0; i < words * 32; ++i) {
+            table[first + i] |= RegisterUse{1U << (i / words)} << UsePartsShift;
+        }
+    };
+    static_assert(MaxwellRegs::NumVertexArrays == 32 && VertexInputBlock::Count == 32 &&
+                  VertexBuffersBlock::Count == 32);
+    mark_parts(IR_FIELD(vertex_streams));
+    mark_parts(IR_FIELD(vertex_stream_limits));
+    mark_parts(IR_FIELD(vertex_attrib_format));
+    mark_parts(IR_FIELD(vertex_stream_instances));
 
     mark(IR_FIELD(program_region), BlockKind::Programs);
     mark(IR_FIELD(pipelines), BlockKind::Programs);
@@ -701,9 +736,6 @@ std::array<KindMask, MaxwellRegs::NUM_REGS> LoweredRegisterKinds() {
     mark(IR_FIELD(alpha_test_func), BlockKind::Blend);
     mark(IR_FIELD(alpha_test_ref), BlockKind::Blend);
     mark(IR_FIELD(logic_op), BlockKind::Blend);
-
-    mark(IR_FIELD(vertex_attrib_format), BlockKind::VertexInput);
-    mark(IR_FIELD(vertex_stream_instances), BlockKind::VertexInput);
 
     mark(IR_FIELD(tex_header), BlockKind::ResourceTables);
     mark(IR_FIELD(tex_sampler), BlockKind::ResourceTables);

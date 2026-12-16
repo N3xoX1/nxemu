@@ -9,6 +9,9 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#ifdef NXEMU_GPU_IR
+#include "yuzu_video_core/ir/state_changes.h"
+#endif
 
 namespace Tegra {
 namespace Control {
@@ -255,6 +258,13 @@ public:
     }
 
     void SetupTables(Tegra::Control::ChannelState& channel_state);
+
+#ifdef NXEMU_GPU_IR
+    /// Adds the state that changed to what the command buffer lacks. With NXEMU_GPU_IR_USE this
+    /// replaces the tables: register writes mark nothing.
+    static void AddChanges(Tegra::Engines::Maxwell3D::DirtyState& dirty,
+                           const VideoCommon::IR::StateChanges& changes);
+#endif
 
     void ChangeChannel(Tegra::Control::ChannelState& channel_state);
 

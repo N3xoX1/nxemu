@@ -3,12 +3,17 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
+#include <initializer_list>
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#ifdef NXEMU_GPU_IR
+#include "yuzu_video_core/ir/maxwell_frontend.h"
+#endif
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
 
 #define OFF(field_name) MAXWELL3D_REG_INDEX(field_name)
@@ -214,9 +219,101 @@ void SetupDirtyVertexBindings(Tables& tables) {
         tables[1][OFF(vertex_streams) + i * NUM(vertex_streams[0]) + divisor_offset] = flag;
     }
 }
+
+#ifdef NXEMU_GPU_IR
+namespace IR = VideoCommon::IR;
+
+/// Flags each state group sets
+std::array<Flags, IR::NumStateGroups> MakeGroupFlags() {
+    std::array<Flags, IR::NumStateGroups> table{};
+    const auto set = [&table](IR::StateGroup group, std::initializer_list<int> flags) {
+        for (const int flag : flags) {
+            table[static_cast<size_t>(group)][flag] = true;
+        }
+    };
+    for (int i = 0; i < static_cast<int>(Regs::NumRenderTargets); ++i) {
+        set(static_cast<IR::StateGroup>(static_cast<int>(IR::StateGroup::Color0) + i),
+            {RenderTargets, ColorBuffer0 + i});
+    }
+    set(IR::StateGroup::Depth, {RenderTargets, ZetaBuffer});
+    set(IR::StateGroup::RenderArea, {RenderTargets});
+    set(IR::StateGroup::OutputSlots, {RenderTargets, RenderTargetControl});
+    set(IR::StateGroup::ViewportRects, {Viewports});
+    set(IR::StateGroup::Scissors, {Scissors});
+    set(IR::StateGroup::ViewportSwizzles, {ViewportSwizzles});
+    set(IR::StateGroup::VertexBuffers, {VertexBuffers});
+    set(IR::StateGroup::Programs, {Shaders});
+    set(IR::StateGroup::LineWidth, {LineWidth});
+    set(IR::StateGroup::DepthBias, {DepthBias});
+    set(IR::StateGroup::DepthBiasEnable, {DepthBiasEnable, StateEnable});
+    set(IR::StateGroup::CullMode, {CullMode});
+    set(IR::StateGroup::FrontFace, {FrontFace});
+    set(IR::StateGroup::DepthClamp, {DepthClampEnable, StateEnable});
+    set(IR::StateGroup::Discard, {RasterizerDiscardEnable, StateEnable});
+    set(IR::StateGroup::PrimitiveRestart, {PrimitiveRestartEnable, StateEnable});
+    set(IR::StateGroup::StencilValues,
+        {StencilProperties, StencilReference, StencilWriteMask, StencilCompare});
+    set(IR::StateGroup::StencilOps, {StencilOp});
+    set(IR::StateGroup::StencilTest, {StencilTestEnable, StateEnable});
+    set(IR::StateGroup::DepthBounds, {DepthBounds});
+    set(IR::StateGroup::DepthBoundsTest, {DepthBoundsEnable, StateEnable});
+    set(IR::StateGroup::DepthCompare, {DepthCompareOp});
+    set(IR::StateGroup::DepthTest, {DepthTestEnable, StateEnable});
+    set(IR::StateGroup::DepthWrite, {DepthWriteEnable, StateEnable});
+    set(IR::StateGroup::ColorMasks, {Blending, ColorMask});
+    set(IR::StateGroup::BlendEnables, {Blending, BlendEnable});
+    set(IR::StateGroup::BlendEquations, {Blending, BlendEquations});
+    set(IR::StateGroup::BlendConstants, {BlendConstants});
+    set(IR::StateGroup::LogicOp, {LogicOp});
+    set(IR::StateGroup::LogicOpEnable, {LogicOpEnable, StateEnable});
+    set(IR::StateGroup::VertexInput, {VertexInput});
+    set(IR::StateGroup::IndexBuffer, {IndexBuffer});
+    return table;
+}
+
+const std::array<Flags, IR::NumStateGroups> GROUP_FLAGS = MakeGroupFlags();
+
+/// Groups that no pipeline key reads, on any device
+constexpr IR::GroupMask NOT_IN_PIPELINE_KEY =
+    IR::GroupRange(IR::StateGroup::Color0, IR::StateGroup::OutputSlots) |
+    IR::GroupRange(IR::StateGroup::ViewportRects, IR::StateGroup::Scissors) |
+    IR::GroupBit(IR::StateGroup::VertexBuffers) | IR::GroupBit(IR::StateGroup::LineWidth) |
+    IR::GroupBit(IR::StateGroup::DepthBias) | IR::GroupBit(IR::StateGroup::SampleCounter) |
+    IR::GroupBit(IR::StateGroup::StencilValues) | IR::GroupBit(IR::StateGroup::DepthBounds) |
+    IR::GroupBit(IR::StateGroup::BlendConstants) | IR::GroupBit(IR::StateGroup::IndexBuffer);
+#endif
 } // Anonymous namespace
 
+#ifdef NXEMU_GPU_IR
+void StateTracker::AddChanges(Maxwell3D::DirtyState& dirty, const IR::StateChanges& changes) {
+    if (changes.groups == IR::GroupBit(IR::StateGroup::IndexBuffer)) [[likely]] {
+        dirty.flags[IndexBuffer] = true;
+        return;
+    }
+    Flags added = Flags{changes.vertex_buffers} << VertexBuffer0;
+    for (IR::GroupMask groups = changes.groups; groups != 0; groups &= groups - 1) {
+        added |= GROUP_FLAGS[static_cast<size_t>(std::countr_zero(groups))];
+    }
+    dirty.flags |= added;
+    dirty.pipeline_key_changed |= (changes.groups & ~NOT_IN_PIPELINE_KEY) != 0;
+}
+#endif
+
 void StateTracker::SetupTables(Tegra::Control::ChannelState& channel_state) {
+#ifdef NXEMU_GPU_IR
+    if (IR::UseBlocks()) {
+        // The changes of the blocks tell what the registers they are made from would
+        const IR::RegisterUse* const uses = IR::RegisterUses();
+        Table& key_registers = channel_state.maxwell_3d->dirty.pipeline_key_registers;
+        for (size_t method = 0; method < Regs::NUM_REGS; ++method) {
+            if ((uses[method] & IR::AllKinds) != 0) {
+                key_registers[method] = 0;
+            }
+        }
+        channel_state.maxwell_3d->dirty.UpdateRegisterEffects();
+        return;
+    }
+#endif
     Tegra::Engines::Maxwell3D::DirtyState::Tables& tables{channel_state.maxwell_3d->dirty.tables};
     SetupDirtyFlags(tables);
     SetupDirtyViewports(tables);
@@ -236,6 +333,7 @@ void StateTracker::SetupTables(Tegra::Control::ChannelState& channel_state) {
     SetupDirtyVertexAttributes(tables);
     SetupDirtyVertexBindings(tables);
     SetupDirtySpecialOps(tables);
+    channel_state.maxwell_3d->dirty.UpdateRegisterEffects();
 }
 
 void StateTracker::ChangeChannel(Tegra::Control::ChannelState& channel_state) {

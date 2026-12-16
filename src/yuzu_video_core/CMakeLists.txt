@@ -103,6 +103,8 @@ add_library(video_core STATIC
     ir/maxwell_frontend.h
     ir/maxwell_lowering.cpp
     ir/maxwell_lowering.h
+    ir/state_changes.cpp
+    ir/state_changes.h
     ir/program_table.h
     lifetime/resource_lifetime.cpp
     lifetime/resource_lifetime.h

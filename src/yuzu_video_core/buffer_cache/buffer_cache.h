@@ -1861,8 +1861,8 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
         return;
     }
     const Maxwell::VertexStream& array = maxwell3d->regs.vertex_streams[index];
-    u32 stride = array.stride;
-    bool enabled = array.enable != 0;
+    u32 stride{};
+    bool enabled{};
 #ifdef NXEMU_GPU_IR
     GPUVAddr gpu_addr_begin{};
     GPUVAddr gpu_addr_end{};
@@ -1875,10 +1875,11 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
         if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
             const GPUVAddr reg_begin = array.Address();
             const GPUVAddr reg_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
-            if (buffer.stride != stride ||
-                (buffer.address != 0 && (!enabled || buffer.address != reg_begin ||
+            const bool reg_enabled = array.enable != 0;
+            if (buffer.stride != array.stride ||
+                (buffer.address != 0 && (!reg_enabled || buffer.address != reg_begin ||
                                          buffer.address + buffer.size != reg_end)) ||
-                (buffer.address == 0 && enabled && reg_begin != 0)) {
+                (buffer.address == 0 && reg_enabled && reg_begin != 0)) {
                 VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::VertexBuffers);
             }
         }
@@ -1886,8 +1887,12 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
         enabled = buffer.address != 0;
         gpu_addr_begin = buffer.address;
         gpu_addr_end = buffer.address + buffer.size;
-    }
+    } else
 #endif
+    {
+        stride = array.stride;
+        enabled = array.enable != 0;
+    }
     // Rebasing a vertex buffer does not change its input layout. On Vulkan devices
     // without extended dynamic state, only a changed stride requires a refresh.
     if (runtime.NeedsVertexInputStrideTracking()) {

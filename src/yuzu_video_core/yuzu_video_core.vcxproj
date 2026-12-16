@@ -50,6 +50,7 @@
     <ClInclude Include="ir\ir_types.h" />
     <ClInclude Include="ir\maxwell_frontend.h" />
     <ClInclude Include="ir\maxwell_lowering.h" />
+    <ClInclude Include="ir\state_changes.h" />
     <ClInclude Include="ir\program_table.h" />
     <ClInclude Include="lifetime\resource_lifetime.h" />
     <ClInclude Include="shader_profile_export.h" />
@@ -306,6 +307,7 @@
     <ClCompile Include="lifetime\resource_lifetime.cpp" />
     <ClCompile Include="ir\maxwell_frontend.cpp" />
     <ClCompile Include="ir\maxwell_lowering.cpp" />
+    <ClCompile Include="ir\state_changes.cpp" />
     <ClCompile Include="host1x\gpu_device_memory_manager.cpp" />
     <ClCompile Include="host1x\host1x.cpp" />
     <ClCompile Include="host1x\nvdec.cpp" />

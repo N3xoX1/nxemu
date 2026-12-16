@@ -254,6 +254,10 @@ private:
     void UpdateDynamicStates();
 
 #ifdef NXEMU_GPU_IR
+    /// Before anything that reads or clears the dirty flags: with NXEMU_GPU_IR_USE, the changes
+    /// of the blocks set them instead of the register writes
+    void TakeBlockChanges();
+
     // The same state from the blocks of a direct draw (vk_draw_state.cpp)
     void UpdateDynamicStates(const VideoCommon::IR::DrawBlocks& blocks);
     void UpdateViewportsState(const VideoCommon::IR::DrawBlocks& blocks);

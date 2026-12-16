@@ -444,7 +444,18 @@ constexpr KindMask KindBit(BlockKind kind) {
     return static_cast<KindMask>(1U << static_cast<unsigned>(kind));
 }
 
-/// Blocks travel as 32-bit words from the decode thread to the GPU thread
+/// What a write to a register changes: the KindMask of the blocks that read it in the low bits,
+/// and for the blocks made of 32 parts (vertex buffers, vertex input) the parts in the high half.
+/// The frontend has other bits in between, see maxwell_frontend.h.
+using RegisterUse = std::uint64_t;
+constexpr unsigned UsePartsShift = 32;
+constexpr RegisterUse AllUses = RegisterUse{AllKinds} | RegisterUse{~0U} << UsePartsShift;
+/// For a writer that only knows the kinds
+constexpr RegisterUse UsesOf(KindMask kinds) {
+    return kinds != 0 ? kinds | RegisterUse{~0U} << UsePartsShift : 0;
+}
+
+/// Blocks are compared and copied as bytes
 template <typename T>
 inline constexpr bool IsBlock = std::is_trivially_copyable_v<T> &&
                                 std::is_standard_layout_v<T> && sizeof(T) % 4 == 0;

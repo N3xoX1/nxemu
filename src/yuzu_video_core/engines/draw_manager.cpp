@@ -79,6 +79,7 @@ void DrawManager::ProcessMethodCall(u32 method, u32 argument) {
 
 void DrawManager::Clear(u32 layer_count) {
     if (maxwell3d->ShouldExecuteClear()) {
+        SyncIr();
         maxwell3d->rasterizer->Clear(layer_count);
     }
 }
@@ -244,7 +245,16 @@ void DrawManager::DrawTexture() {
         draw_texture_state.src_y0;
     draw_texture_state.src_sampler = regs.draw_texture.src_sampler;
     draw_texture_state.src_texture = regs.draw_texture.src_texture;
+    SyncIr();
     maxwell3d->rasterizer->DrawTexture();
+}
+
+void DrawManager::SyncIr() {
+#ifdef NXEMU_GPU_IR
+    if (ir_frontend) [[unlikely]] {
+        ir_frontend->Sync();
+    }
+#endif
 }
 
 void DrawManager::UpdateTopology() {
@@ -305,6 +315,7 @@ bool DrawManager::ProcessDrawIndirect() {
     UpdateTopology();
 
     if (maxwell3d->ShouldExecute()) {
+        SyncIr();
         return maxwell3d->rasterizer->DrawIndirect();
     }
     return true;

@@ -690,6 +690,7 @@ void GuestPipelineState::Track(Tegra::Engines::Maxwell3D::DirtyState & dirty)
         mask[(offsetof(Regs, viewport_transform) + i * sizeof(Regs{}.viewport_transform[0]) + offsetof(std::remove_reference_t<decltype(Regs{}.viewport_transform[0])>, swizzle)) / 4] = Viewport;
 #undef TRACK
 #undef TRACK_GROUP
+    dirty.UpdateRegisterEffects();
 }
 
 GuestPipelineState GuestPipelineState::Capture(const Maxwell & regs,

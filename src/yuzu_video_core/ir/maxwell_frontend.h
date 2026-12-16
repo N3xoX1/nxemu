@@ -23,6 +23,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -31,6 +32,7 @@
 #include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
 #include "yuzu_video_core/ir/program_table.h"
+#include "yuzu_video_core/ir/state_changes.h"
 
 namespace Tegra::Engines {
 class Maxwell3D;
@@ -44,15 +46,28 @@ enum class Mode : std::uint8_t {
     Verify,
 };
 
-/// Read once from NXEMU_GPU_IR
-Mode GetMode();
+/// Read when the module loads
+namespace Options {
+extern const Mode MODE;
+extern const bool USE_BLOCKS;
+extern const bool STRESS;
+} // namespace Options
 
-/// Read once from NXEMU_GPU_IR_USE: the backend takes state from the blocks
-bool UseBlocks();
+/// From NXEMU_GPU_IR
+inline Mode GetMode() {
+    return Options::MODE;
+}
+
+/// From NXEMU_GPU_IR_USE: the backend takes state from the blocks
+inline bool UseBlocks() {
+    return Options::USE_BLOCKS;
+}
 
 /// Test mode (env NXEMU_GPU_IR_STRESS=1): decode sends every third emit as unknown and the GPU
 /// thread rebuilds every block on every fifth draw, so the paths games rarely take run often
-bool Stress();
+inline bool Stress() {
+    return Options::STRESS;
+}
 
 /// The backend computed state from a block that differs from the old path, for verify
 void ReportBackendMismatch(BlockKind kind);
@@ -77,17 +92,21 @@ struct DrawBlocks {
 /// Called once per presented frame on the GPU thread: reports and clears the frame's stream
 void OnFrame();
 
-/// Bit of RegisterKinds() set on the methods that may draw
+/// Bit of RegisterUses() set on the methods that may draw
 constexpr KindMask DrawMethodBit = 0x8000;
 
-/// Bit of RegisterKinds() set on methods that may flush a queued deferred instanced draw
-/// (ProcessQueryCondition / ShouldExecuteClear -> DrawDeferred)
+/// Bit of RegisterUses() set on methods that may flush a queued deferred instanced draw
+/// (ProcessQueryCondition -> DrawDeferred)
 constexpr KindMask DeferredFlushBit = 0x4000;
-static_assert((AllKinds & (DrawMethodBit | DeferredFlushBit)) == 0);
+
+/// Bit of RegisterUses() set on the methods that use the state without a draw call of the guest
+/// geometry: clears (they can also flush a deferred draw) and texture draws
+constexpr KindMask StateUseBit = 0x2000;
+static_assert((AllKinds & (DrawMethodBit | DeferredFlushBit | StateUseBit)) == 0);
 
 /// Per Maxwell3D register: the KindMask of the blocks that read it, plus DrawMethodBit /
-/// DeferredFlushBit. All zero when the IR is off, so the decode side marks nothing.
-const KindMask* RegisterKinds();
+/// DeferredFlushBit / StateUseBit. All zero when the IR is off, so the decode side marks nothing.
+const RegisterUse* RegisterUses();
 
 /// Kind of the Maxwell3D method stream entry that carries blocks
 constexpr std::uint32_t StreamKindBlocks = 8;
@@ -110,27 +129,36 @@ public:
     /// the decode registers and sent when they changed; kinds in `unknown` have a register the
     /// decode side does not know: the GPU thread builds them itself. Returns false, with the
     /// stream unchanged, when there is nothing to send.
+    /// `parts` are the parts (see RegisterUse) written since the last call.
     bool Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask build, KindMask unknown,
-              std::vector<std::uint32_t>& stream);
+              std::uint32_t parts, std::vector<std::uint32_t>& stream);
 
     /// Drops cached block state so the next Emit sends fresh blocks (e.g. capture restore)
     void Reset();
 
 private:
-    /// The block sent last
+    /// The block sent last, in the arena
     template <typename Block>
     struct Slot {
-        Block block{};
+        const Block* block = nullptr;
         BlockId id = 0;
     };
 
-    /// Builds the block and appends it to the stream when it is not the one sent last
+    /// Builds the block and writes its SentWords words when it is not the one sent last. Returns
+    /// where the next words go.
     template <typename Block>
-    bool Send(Slot<Block>& slot, KindMask bit, const LoweringSource& source,
-              std::vector<std::uint32_t>& stream);
+    std::uint32_t* Send(Slot<Block>& slot, KindMask bit, const LoweringSource& source,
+                        std::uint32_t parts, StateChanges& changes, std::uint32_t* words);
+
+    /// Moves to a new chunk, which starts with a copy of the blocks sent last
+    void NextChunk();
 
     ProgramTable& program_table;
     ProgramNames program_names;
+    /// The GPU thread reads the blocks where they were built
+    BlockArena arena;
+    /// The GPU thread does not know the current chunk of the arena
+    bool new_chunk = true;
     SlotsOf<Slot, BlockTypes>::Type slots;
     BlockIds id_source;
     std::uint32_t stress_count = 0;
@@ -161,6 +189,19 @@ public:
     /// A draw the IR does not describe yet: it runs on the legacy path only
     void OnLegacyDraw();
 
+    /// The backend is about to use the current registers for something else than a direct draw:
+    /// brings the blocks, so the changes TakeChanges() tells, up to date with them
+    void Sync();
+
+    bool HasChanges() const {
+        return changes.groups != 0;
+    }
+
+    /// Backend: what changed since the last call, for the blocks and the index buffer
+    StateChanges TakeChanges() {
+        return std::exchange(changes, StateChanges{});
+    }
+
     /// Backend: the blocks of the draw OnDirectDraw described, once; null after OnLegacyDraw.
     /// They stay there until the next draw.
     const DrawBlocks* TakeDraw() {
@@ -173,32 +214,57 @@ public:
     }
 
 private:
-    /// The current block, in the arena
+    /// The current block of a kind, in the arena. It is the one of draw_blocks, so a draw only
+    /// has to add its arguments.
     template <typename Block>
-    struct Slot {
-        const Block* block = nullptr;
-        BlockId id = 0;
-    };
+    const Block*& Current();
+    BlockId& CurrentId(std::size_t kind) {
+        return draw_blocks.command.blocks[kind];
+    }
+    /// The current block is the one the decode side sent last, not one built here
+    bool FromDecode(std::size_t kind) const {
+        const BlockId id = draw_blocks.command.blocks[kind];
+        return id != 0 && (id & ExecuteBuiltId) == 0;
+    }
 
     /// Makes the block of this kind the one of the registers, when it may not be
     template <typename Block>
-    void Refresh(Slot<Block>& slot, KindMask bit, const LoweringSource& source);
+    void Refresh(std::size_t kind, const LoweringSource& source);
 
-    /// Makes a copy of these bytes the current block
+    /// Room in the arena for a new block
     template <typename Block>
-    void Store(Slot<Block>& slot, BlockId id, const void* bytes);
+    void Reserve();
 
-    DrawArgs BuildArgs(bool indexed, std::uint32_t instance_count) const;
+    /// Makes the block the current one. Without `known` the changes are found by comparing it
+    /// with the one it replaces.
+    template <typename Block>
+    void Replace(std::size_t kind, BlockId id, const Block* block, const StateChanges* known);
+
+    /// Builds the blocks of the rebuild mask, all of them in verify mode
+    void Update();
+
+    /// Verify mode: the changes tell everything that differs from the last verified blocks
+    void VerifyChanges();
+
+    void SetArgs(bool indexed, std::uint32_t instance_count);
 
     Tegra::Engines::Maxwell3D& maxwell3d;
     ProgramTable program_table;
     ProgramNames program_names;
+    /// Blocks built on this side
     BlockArena arena;
-    SlotsOf<Slot, BlockTypes>::Type slots;
+    /// Where the blocks the decode side sent last are
+    BlockArena::Chunk* decode_chunk = nullptr;
+    BlockArena::Lease decode_lease;
     /// Kinds to build from this side's registers at the next draw
     KindMask rebuild = AllKinds;
     DrawBlocks draw_blocks{};
     bool draw_ready = false;
+    StateChanges changes{};
+    /// The index range in draw_blocks is the one the backend was told about last
+    bool index_range_known = false;
+    /// Verify mode: the blocks at the last VerifyChanges()
+    std::unique_ptr<BlockTypes> verified_blocks;
     BlockIds id_source;
     std::uint32_t stress_count = 0;
 };

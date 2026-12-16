@@ -169,7 +169,7 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     m3d.stale_count = 0;
 #ifdef NXEMU_GPU_IR
     // Both IR sides start again from the restored registers
-    m3d.ir_dirty = VideoCommon::IR::AllKinds;
+    m3d.ir_dirty = VideoCommon::IR::AllUses;
     m3d.ir_draw_queued = false;
     if (m3d.ir_decode) {
         m3d.ir_decode->Reset();
