@@ -774,6 +774,7 @@ struct WorkerStats {
     std::atomic<u64> recoveries{0};
     std::atomic<u64> checked{0};
     std::atomic<u64> hle_verified{0};
+    std::atomic<u64> fpsr_verified{0};
     std::mutex mu;
     std::map<std::string, u64> mode_execs;
     std::map<std::string, u64> skips;
@@ -1822,6 +1823,18 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 continue;
             }
 
+            // MRS FPSR reads the cumulative flags. Dynarmic compiles a block (C++) under the guest
+            // MXCSR, which can raise a host inexact flag the guest never raised: such programs get
+            // a warm-up reference run so the compared run finds every block already compiled.
+            bool prog_reads_fpsr = false;
+            for (const FunctionIR& fn : fns) {
+                for (const BlockRec& b : fn.blocks) {
+                    for (u64 pc = b.pc; pc < b.end_pc && !prog_reads_fpsr; pc += 4) {
+                        prog_reads_fpsr = (mem.Read32(pc) & 0xFFFFFFE0u) == 0xD53B4420u;
+                    }
+                }
+            }
+
             FuzzRuntime rt;
             const u64 missing_fn = be->MissingStub() ? reinterpret_cast<u64>(be->MissingStub()) : 0ull;
             rt.slots.assign(slots.pcs.size(), missing_fn);
@@ -1891,6 +1904,17 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 MakeRandomState(init, rng, mem, spec, cfg.test_unmapped_writes);
 
                 // ---- Reference run (Dynarmic callbacks-only) ----
+                for (int pass = prog_reads_fpsr ? 0 : 1; pass < 2; ++pass) {
+                if (pass == 1 && prog_reads_fpsr) {
+                    for (u64 m = env.dirty_data; m; m &= m - 1) {
+                        const u64 p = static_cast<u64>(std::countr_zero(m));
+                        std::memcpy(mem.base + kMDataBase + p * 4096, data_init.data() + p * 4096, 4096);
+                    }
+                    for (u64 m = env.dirty_stack; m; m &= m - 1) {
+                        const u64 p = static_cast<u64>(std::countr_zero(m));
+                        std::memcpy(mem.base + kMStackBase + p * 4096, stack_init.data() + p * 4096, 4096);
+                    }
+                }
                 env.has_hole = spec.has_hole;
                 env.allow_unmapped = spec.allow_unmapped;
                 env.core_index = init.core_index;
@@ -1908,6 +1932,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 jit.SetFpsr(0);
                 jit.ClearExclusiveState();
                 jit.Run();
+                }
                 if (!env.error.empty() || !env.svc) {
                     // Restore any pages Dynarmic dirtied before halting
                     for (u64 m = env.dirty_data; m; m &= m - 1) {
@@ -2021,6 +2046,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
 
                 ++local_execs;
                 local_mode_execs[spec.mode]++;
+                if (prog_reads_fpsr) stats.fpsr_verified.fetch_add(1, std::memory_order_relaxed);
 
                 std::string diff;
                 if (!ran_ok) {
@@ -2143,6 +2169,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
     for (const auto& [m, c] : stats.mode_execs) {
         std::printf("  mode %-12s %llu verified executions\n", m.c_str(), static_cast<unsigned long long>(c));
     }
+    std::printf("  fpsr-reading programs verified: %llu\n", static_cast<unsigned long long>(stats.fpsr_verified.load()));
     std::vector<std::pair<u64, std::string>> sk;
     for (const auto& [k, v] : stats.skips) sk.emplace_back(v, k);
     std::sort(sk.rbegin(), sk.rend());

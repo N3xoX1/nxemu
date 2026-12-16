@@ -2017,8 +2017,7 @@ int main(int argc, char** argv) {
 
         std::vector<u32> hot_pool;
         std::vector<u64> real_pcs;
-        // Dynarmic runs its C++ block lookup under the guest MXCSR, so MRS FPSR may see a host
-        // inexact flag the guest never raised. The tier reads the exact value: skip those functions.
+        // C20_ONLY_FPSR: fuzz only the functions that read FPSR (MRS FPSR)
         const auto reads_fpsr = [&](u64 pc, u64 end) {
             for (; pc < end; pc += 4) {
                 if ((mem.Read32(pc) & 0xFFFFFFE0u) == 0xD53B4420u) return true;
@@ -2028,7 +2027,7 @@ int main(int argc, char** argv) {
         if (std::FILE* hf = std::fopen((dump + "/hot.txt").c_str(), "r")) {
             unsigned long long e, cnt;
             while (std::fscanf(hf, "%llx %llu", &e, &cnt) == 2) {
-                if (reads_fpsr(e, std::min<u64>(table.End(e), e + 0x40000))) continue;
+                if (std::getenv("C20_ONLY_FPSR") && !reads_fpsr(e, std::min<u64>(table.End(e), e + 0x40000))) continue;
                 real_pcs.push_back(e);
                 for (u64 pc = e; pc < table.End(e) && pc < e + 0x40000; pc += 4) {
                     hot_pool.push_back(mem.Read32(pc));
@@ -2040,7 +2039,7 @@ int main(int argc, char** argv) {
         for (const auto& [fn_pc, fn_end] : table.ranges) {
             if (std::getenv("C20_REAL_HOT_ONLY")) break;
             const u64 sz = fn_end > fn_pc ? (fn_end - fn_pc) : 0;
-            if (sz >= 8 && sz <= 1600 && !reads_fpsr(fn_pc, fn_end)) real_pcs.push_back(fn_pc);
+            if (sz >= 8 && sz <= 1600 && (!std::getenv("C20_ONLY_FPSR") || reads_fpsr(fn_pc, fn_end))) real_pcs.push_back(fn_pc);
         }
         return RunMassiveFuzz(massive_cfg, mem, real_pcs, hot_pool);
     }
