@@ -230,6 +230,9 @@ public:
 #endif
         case Dynarmic::A64::Exception::NoExecuteFault:
             LOG_CRITICAL(Core_ARM, "Cannot execute instruction at unmapped address {:#018x}", pc);
+#if defined(_M_X64) || defined(__x86_64__)
+            m_parent.LogHandovers("prefetch abort");
+#endif
             ReturnException(pc, CpuHaltReason::PrefetchAbort);
             return;
         default:
@@ -241,6 +244,9 @@ public:
             {
                 m_process.LogBacktrace(m_parent);
                 LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:#018x}, code = {:#010x})", static_cast<std::size_t>(exception), pc, m_memory.Read32(pc));
+#if defined(_M_X64) || defined(__x86_64__)
+                m_parent.LogHandovers("exception");
+#endif
             }
         }
     }
@@ -633,6 +639,8 @@ CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
     };
     // Set when Dynarmic stopped on a stub block of an AOT function (see IsExternalEntry)
     bool from_stub = false;
+    RecordHandover(Handover::RunThread, m_aot_state_owner ? m_aot_state->pc : m_jit->GetPC(),
+                   m_aot_state_owner ? m_aot_state->x[30] : m_jit->GetRegister(30), reinterpret_cast<uint64_t>(thread), 0);
 aot_entry:
     const uint32_t cur_fpcr = m_aot_state_owner ? m_aot_state->fpcr : m_jit->GetFpcr();
     if (AotEligible(cur_fpcr))
@@ -662,6 +670,7 @@ aot_entry:
             }
             if (entry != nullptr)
             {
+                const bool entered_from_stub = from_stub;
                 from_stub = false;
                 // Sync overwrites the architectural state. Preserve the asynchronous halt.
                 NxCpu::Aot::AotGuestState & st = *m_aot_state;
@@ -682,6 +691,7 @@ aot_entry:
                 {
                     st.pc = initial_pc;
                 }
+                RecordHandover(Handover::AotEnter, st.pc, st.x[30], (entered_from_stub ? 1u : 0u) | (take_ret ? 2u : 0u), 0);
                 uint32_t wt_l2 = 0, wt_l1 = 0;
                 st.write_track_map = reinterpret_cast<uint64_t>(page_table.WriteTrackMap(wt_l2, wt_l1));
                 st.wt_l2_offset = wt_l2;
@@ -702,6 +712,7 @@ aot_entry:
                     {
                         if (trace) ++m_run_stats.native_entries;
                         uint64_t next_pc = NxCpu::Aot::AotCompiler::Execute(*m_aot_tier, st, membase, entry, 64);
+                        RecordHandover(Handover::AotExit, st.pc, st.x[30], next_pc, st.exit);
                         if (st.exit == NxCpu::Aot::AotExitIndirect || st.exit == NxCpu::Aot::AotExitReturnMismatch)
                         {
                             next_pc = st.pc;
@@ -752,6 +763,7 @@ aot_entry:
                 }
                 if (st.exit == NxCpu::Aot::AotExitDataAbort)
                 {
+                    LogHandovers("data abort");
                     return CpuHaltReason::DataAbort;
                 }
                 if (st.exit == NxCpu::Aot::AotExitSvc)
@@ -773,6 +785,7 @@ aot_entry:
     if (from_stub || (m_aot_tier && m_aot_tier->Lookup(m_jit->GetPC()) != nullptr))
     {
         from_stub = false;
+        RecordHandover(Handover::JitStep, m_jit->GetPC(), m_jit->GetRegister(30), 0, 0);
         const uint32_t step_result = static_cast<uint32_t>(m_jit->Step()) & ~static_cast<uint32_t>(kAotEntryHalt);
         if (step_result != 0)
         {
@@ -783,6 +796,7 @@ aot_entry:
         if (reason == 9) resume_pc = m_jit->GetPC();
         jit_start = Clock::now();
     }
+    RecordHandover(Handover::JitRun, m_jit->GetPC(), m_jit->GetRegister(30), 0, 0);
 #endif
     CpuHaltReason result = [&] {
         if (m_track_guest_clock) m_system.Timing().BeginCpuRun(m_coreIndex);
@@ -792,6 +806,7 @@ aot_entry:
         return m_jit->Run();
     }();
 #if defined(_M_X64) || defined(__x86_64__)
+    RecordHandover(Handover::JitStop, m_jit->GetPC(), m_jit->GetRegister(30), 0, static_cast<uint32_t>(result));
     if ((static_cast<uint32_t>(result) & static_cast<uint32_t>(kAotEntryHalt)) != 0)
     {
         result = static_cast<CpuHaltReason>(static_cast<uint32_t>(result) & ~static_cast<uint32_t>(kAotEntryHalt));
@@ -818,6 +833,20 @@ aot_entry:
 
 
 #if defined(_M_X64) || defined(__x86_64__)
+void ArmDynarmic64::LogHandovers(const char * why) const
+{
+    static constexpr const char * kNames[] = {"?", "run-thread", "aot-enter", "aot-exit", "jit-step", "jit-run", "jit-stop"};
+    LOG_CRITICAL(Core_ARM, "Core {} {}: last AOT/JIT hand-overs, oldest first", m_coreIndex, why);
+    const uint32_t count = m_handover_next < kHandoverEvents ? m_handover_next : kHandoverEvents;
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const HandoverEvent & event = m_handovers[(m_handover_next - count + i) % kHandoverEvents];
+        const uint32_t kind = static_cast<uint32_t>(event.kind);
+        LOG_CRITICAL(Core_ARM, "  {:<10} pc={:#018x} x30={:#018x} aux={:#018x} exit={:#x}",
+                     kNames[kind < std::size(kNames) ? kind : 0], event.pc, event.x30, event.aux, event.exit);
+    }
+}
+
 bool ArmDynarmic64::AotEligible(uint32_t fpcr) const
 {
     return m_aot_tier && m_aot_config_compatible && m_aot_tier->HasTrampoline() && m_uses_wall_clock &&

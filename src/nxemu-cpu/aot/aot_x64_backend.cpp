@@ -2709,8 +2709,10 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         std::vector<std::vector<size_t>> region_resumes(nreg);
         for (size_t bi = 1; bi < nb; ++bi) {
             const BlockRec& b = fn.blocks[bi];
+            // A block the entry cannot reach (a branch folded to a constant, the other way in a
+            // linked continuation) has no may-def facts: its calls would not store the pins it writes.
             if (!candidate[bi] || !b.independent_inputs || !b.guest_insts ||
-                b.kind == static_cast<u32>(BlockKind::Exit)) continue;
+                b.kind == static_cast<u32>(BlockKind::Exit) || bi >= blk_reachable.size() || !blk_reachable[bi]) continue;
             region_resumes[static_cast<size_t>(BlockRegion(bi))].push_back(bi);
         }
         Label resume_halt, resume_fpcr;

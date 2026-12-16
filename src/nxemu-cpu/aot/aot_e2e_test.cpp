@@ -201,6 +201,271 @@ AOT_TEST_NOINLINE void TestDispatch(const std::filesystem::path& dir) {
     std::printf("PASS TestDispatch\n");
 }
 
+// A branch the compiler proves never taken leaves translated code that the entry cannot
+// reach. That code has no register definition facts, so its calls would not store the pinned
+// registers it writes: it must never become a resume entry (TOTK 0x80ac7070, lost X21).
+AOT_TEST_NOINLINE void TestDeadBranchNoResume(const std::filesystem::path& dir) {
+    constexpr uint64_t base = 0x81000000;
+    std::vector<uint8_t> mem(0x4000);
+    auto read = [&](uint64_t pc) -> std::optional<uint32_t> {
+        if (pc - base > mem.size() - 4) return std::nullopt;
+        uint32_t w;
+        std::memcpy(&w, mem.data() + (pc - base), 4);
+        return w;
+    };
+    WriteU32(mem, 0x100, 0x5280003b); // mov w27,#1
+    WriteU32(mem, 0x104, 0x14000002); // b 0x10c
+    WriteU32(mem, 0x108, 0xd503201f); // nop
+    WriteU32(mem, 0x10c, 0x71000769); // subs w9,w27,#1
+    WriteU32(mem, 0x110, 0x54000081); // b.ne 0x120 (never taken)
+    WriteU32(mem, 0x114, 0xd65f03c0); // ret
+    WriteU32(mem, 0x120, 0xd28000f5); // mov x21,#7
+    WriteU32(mem, 0x124, 0x940013b7); // bl 0x5000 (outside the module, a real call)
+    WriteU32(mem, 0x128, 0x910006a0); // add x0,x21,#1
+    WriteU32(mem, 0x12c, 0x940013b5); // bl 0x5000
+    WriteU32(mem, 0x130, 0x8b150000); // add x0,x0,x21
+    WriteU32(mem, 0x134, 0xd65f03c0); // ret
+    AotCompilerOptions prod = AotCompilerOptions::Recomp();
+    prod.inline_leaves = prod.group_leaves = prod.call_liveness = prod.preempt_check = true;
+    prod.local_branch = prod.join_suffixes = prod.resume_entries = prod.run_until_exit = true;
+    prod.fastmem_traps = true;
+    HotFunctionJob job{};
+    job.module_base = base;
+    job.module_size = mem.size();
+    job.guest_pc = base + 0x100;
+    AotEntry entry;
+    CHECK(AotCompiler(prod).CompileFunction(job, read, {}, 0, entry));
+    bool dead_translated = false;
+    for (const AotCodeRange& r : entry.guest_ranges) dead_translated |= r.module_offset <= 0x128 && 0x128 < r.module_offset + r.size;
+    for (const AotResumeSite& site : entry.resume_sites) {
+        std::printf("dead branch: resume site %#llx\n", static_cast<unsigned long long>(site.guest_pc_offset));
+        CHECK(site.guest_pc_offset < 0x120 || site.guest_pc_offset > 0x134);
+    }
+    std::printf("PASS TestDeadBranchNoResume (dead code translated: %d, %zu resume sites)\n", dead_translated ? 1 : 0, entry.resume_sites.size());
+    (void)dir;
+}
+
+// A compiled caller calls an HLE Zstd trampoline in another module, as in TOTK: the SVC exit and
+// the way back must hold the caller's registers, also with a warm cache and a pending preemption.
+// Several cores decrement one counter with LDAXR/STLXR in compiled code: no update may be lost.
+// LDXR into WZR then STXR (an atomic store): the reservation value has no other user.
+AOT_TEST_NOINLINE void TestExclusiveZeroRegister(const std::filesystem::path& dir) {
+    constexpr uint64_t base = 0x81000000;
+    std::vector<uint8_t> mem(0x4000);
+    auto read = [&](uint64_t pc) -> std::optional<uint32_t> {
+        if (pc - base > mem.size() - 4) return std::nullopt;
+        uint32_t w;
+        std::memcpy(&w, mem.data() + (pc - base), 4);
+        return w;
+    };
+    WriteU32(mem, 0x100, 0x52800029); // mov w9,#1
+    WriteU32(mem, 0x104, 0x885f7c1f); // ldxr wzr,[x0]
+    WriteU32(mem, 0x108, 0x880b7c09); // stxr w11,w9,[x0]
+    WriteU32(mem, 0x10c, 0x35ffffab); // cbnz w11,0x100
+    WriteU32(mem, 0x110, 0xd65f03c0); // ret
+    AotCompilerOptions prod = AotCompilerOptions::Recomp();
+    prod.inline_leaves = prod.group_leaves = prod.call_liveness = prod.preempt_check = true;
+    prod.local_branch = prod.join_suffixes = prod.resume_entries = prod.run_until_exit = true;
+    prod.fastmem_traps = true;
+    BackgroundTierOptions settings;
+    settings.worker_threads = 1;
+    settings.cache_dir = dir / "excl-wzr";
+    settings.hot_threshold = 1;
+    settings.cache_config.ir_options = prod.ToIrOptionFlags();
+    AotBackgroundTier tier(settings, AotCompiler(prod).MakeCompileCallback(read, {}));
+    CHECK(AotCompiler::InstallTrampoline(tier));
+    tier.RegisterModule(base, mem.size(), MakeKey(0x7c), {});
+    tier.LookupOrProfile(base + 0x100);
+    tier.WaitIdle();
+    const uint8_t* entry = tier.Lookup(base + 0x100);
+    CHECK(entry);
+    for (uint32_t initial : {0u, 1u, 0x12345678u, 0xffffffffu}) {
+        std::vector<uint8_t> data(0x10000);
+        std::memcpy(data.data() + 0x2000, &initial, 4);
+        AotGuestState st{};
+        st.x[0] = 0x2000;
+        st.x[30] = 0x5678;
+        st.sp = 0x8000;
+        st.halt = 0;
+        uint64_t next = AotCompiler::Execute(tier, st, data.data(), entry, 1000);
+        int hops = 0;
+        for (; next != 0x5678 && hops < 1000; ++hops) {
+            const uint64_t at = (st.exit == AotExitNone && next) ? next : st.pc;
+            st.pc = at;
+            st.exit = AotExitNone;
+            const uint8_t* e = tier.LookupOrProfile(at);
+            CHECK(e);
+            next = AotCompiler::Execute(tier, st, data.data(), e, 1000);
+        }
+        uint32_t now;
+        std::memcpy(&now, data.data() + 0x2000, 4);
+        std::printf("ldxr wzr: initial %#x -> %#x, hops %d\n", initial, now, hops);
+        CHECK(next == 0x5678);
+        CHECK(now == 1);
+    }
+}
+
+AOT_TEST_NOINLINE void TestExclusiveContention(const std::filesystem::path& dir) {
+    constexpr uint64_t base = 0x81000000;
+    std::vector<uint8_t> mem(0x4000);
+    auto read = [&](uint64_t pc) -> std::optional<uint32_t> {
+        if (pc - base > mem.size() - 4) return std::nullopt;
+        uint32_t w;
+        std::memcpy(&w, mem.data() + (pc - base), 4);
+        return w;
+    };
+    WriteU32(mem, 0x100, 0x885ffc08); // ldaxr w8,[x0]
+    WriteU32(mem, 0x104, 0x51000508); // sub w8,w8,#1
+    WriteU32(mem, 0x108, 0x8809fc08); // stlxr w9,w8,[x0]
+    WriteU32(mem, 0x10c, 0x35ffffa9); // cbnz w9,0x100
+    WriteU32(mem, 0x110, 0xf1000421); // subs x1,x1,#1
+    WriteU32(mem, 0x114, 0x54ffff61); // b.ne 0x100
+    WriteU32(mem, 0x118, 0xd65f03c0); // ret
+    AotCompilerOptions prod = AotCompilerOptions::Recomp();
+    prod.inline_leaves = prod.group_leaves = prod.call_liveness = prod.preempt_check = true;
+    prod.local_branch = prod.join_suffixes = prod.resume_entries = prod.run_until_exit = true;
+    prod.fastmem_traps = true;
+    BackgroundTierOptions settings;
+    settings.worker_threads = 1;
+    settings.cache_dir = dir / "contention";
+    settings.hot_threshold = 1;
+    settings.cache_config.ir_options = prod.ToIrOptionFlags();
+    AotBackgroundTier tier(settings, AotCompiler(prod).MakeCompileCallback(read, {}));
+    CHECK(AotCompiler::InstallTrampoline(tier));
+    tier.RegisterModule(base, mem.size(), MakeKey(0x7b), {});
+    tier.LookupOrProfile(base + 0x100);
+    tier.WaitIdle();
+    const uint8_t* entry = tier.Lookup(base + 0x100);
+    CHECK(entry);
+    constexpr unsigned kThreads = 4;
+    constexpr uint64_t kIters = 300000;
+    std::vector<uint8_t> data(0x10000);
+    const uint32_t start = kThreads * kIters;
+    std::memcpy(data.data() + 0x2000, &start, 4);
+    std::vector<std::thread> cores;
+    for (unsigned t = 0; t < kThreads; ++t) {
+        cores.emplace_back([&, t] {
+            AotGuestState st{};
+            st.x[0] = 0x2000;
+            st.x[1] = kIters;
+            st.x[30] = 0x5678;
+            st.sp = 0x8000 + 0x1000 * t;
+            uint64_t next = AotCompiler::Execute(tier, st, data.data(), entry);
+            for (int hop = 0; next != 0x5678 && hop < 1000000; ++hop) {
+                const uint64_t at = (st.exit == AotExitNone && next) ? next : st.pc;
+                st.pc = at;
+                st.exit = AotExitNone;
+                const uint8_t* e = tier.LookupOrProfile(at);
+                CHECK(e);
+                next = AotCompiler::Execute(tier, st, data.data(), e);
+            }
+            CHECK(next == 0x5678);
+        });
+    }
+    for (std::thread& c : cores) c.join();
+    uint32_t left;
+    std::memcpy(&left, data.data() + 0x2000, 4);
+    std::printf("exclusive contention: %u threads x %llu, left %u\n", kThreads, (unsigned long long)kIters, left);
+    CHECK(left == 0);
+}
+
+AOT_TEST_NOINLINE void TestZstdTrampolineCall(const std::filesystem::path& dir) {
+    constexpr uint64_t base = 0x81000000;
+    BackgroundTierOptions cfg;
+    cfg.worker_threads = 1;
+    {
+        // A compiled caller calls an HLE Zstd trampoline (mov x16,x0; svc; cmn; b.eq; ret), with
+        // the production options. The SVC exit must hold every argument and the return address.
+        AotCompilerOptions prod = AotCompilerOptions::Recomp();
+        prod.inline_leaves = prod.group_leaves = prod.call_liveness = prod.preempt_check = true;
+        prod.local_branch = prod.join_suffixes = prod.resume_entries = prod.run_until_exit = true;
+        prod.fastmem_traps = true;
+        // Its own memory: the code and the stack must not change the other tests' code.
+        std::vector<uint8_t> zmem(0x4000);
+        auto zread = [&](uint64_t pc) -> std::optional<uint32_t> {
+            if (pc - base > zmem.size() - 4) return std::nullopt;
+            uint32_t w;
+            std::memcpy(&w, zmem.data() + (pc - base), 4);
+            return w;
+        };
+        BackgroundTierOptions settings = cfg;
+        settings.cache_dir = dir / "zstd-thunk";
+        settings.hot_threshold = 1;
+        settings.cache_config.ir_options = prod.ToIrOptionFlags();
+        const uint32_t caller[] = {
+            0xa9bf7bfd, // stp x29,x30,[sp,#-16]!
+            0xd28000e9, // mov x9,#7
+            0xd2800c80, // mov x0,#100
+            0xd2800ca1, // mov x1,#101
+            0xd2800cc2, // mov x2,#102
+            0xd2800ce3, // mov x3,#103
+            0xd2800d04, // mov x4,#104
+            0xd2800d25, // mov x5,#105
+            0x94000010, // bl +0x40 (thunk at 0x3e80)
+            0x8b090000, // add x0,x0,x9
+            0xa8c17bfd, // ldp x29,x30,[sp],#16
+            0xd65f03c0, // ret
+        };
+        for (uint32_t k = 0; k < std::size(caller); ++k) WriteU32(zmem, 0x3e20 + 4 * k, caller[k]);
+        WriteU32(zmem, 0x3e80, 0xaa0003f0); // mov x16,x0
+        WriteU32(zmem, 0x3e84, 0xd409cb41); // svc #0x4e5a
+        WriteU32(zmem, 0x3e88, 0xb100041f); // cmn x0,#1
+        WriteU32(zmem, 0x3e8c, 0x54000060); // b.eq +12
+        WriteU32(zmem, 0x3e90, 0xd65f03c0); // ret
+        WriteU32(zmem, 0x3e94, 0xaa1003e0); // mov x0,x16
+        WriteU32(zmem, 0x3e98, 0x14000002); // b +8
+        WriteU32(zmem, 0x3ea0, 0xd2800000); // mov x0,#0
+        WriteU32(zmem, 0x3ea4, 0xd65f03c0); // ret
+        // Rounds: 0 plain, 1 the code after the SVC is a function of its own (as in the game),
+        // 2 the trampoline is its own module, 3 a preemption is pending when the caller starts.
+        for (int round = 0; round < 4; ++round) {
+            AotBackgroundTier zt(settings, AotCompiler(prod).MakeCompileCallback(zread, {}));
+            CHECK(AotCompiler::InstallTrampoline(zt));
+            if (round == 2) {
+                zt.RegisterModule(base, 0x3e80, MakeKey(0x79), IndexCallTargets(zmem.data(), 0x3e80));
+                zt.RegisterModule(base + 0x3e80, 0x100, MakeKey(0x7a), {});
+            } else {
+                zt.RegisterModule(base, zmem.size(), MakeKey(0x78), IndexCallTargets(zmem.data(), zmem.size()));
+            }
+            for (uint64_t off : {0x3e80, 0x3e20, round == 1 ? 0x3e88 : 0x3e80}) {
+                zt.LookupOrProfile(base + off);
+                zt.WaitIdle();
+            }
+            AotGuestState state{};
+            state.sp = 0x3d00;
+            state.x[30] = 0x5678;
+            state.x[16] = 0xdead;
+            state.halt = round == 3 ? 1 : 0;
+            // Drive the core like RunThread: dispatcher hops until the SVC exit
+            uint64_t next = AotCompiler::Execute(zt, state, zmem.data(), zt.Lookup(base + 0x3e20));
+            for (int hop = 0; state.exit != AotExitSvc && hop < 8; ++hop) {
+                if (state.exit == AotExitPreempt) state.halt = 0;
+                const uint64_t at = (state.exit == AotExitNone && next) ? next : state.pc;
+                state.pc = at;
+                state.exit = AotExitNone;
+                const uint8_t* e = zt.LookupOrProfile(at);
+                CHECK(e);
+                next = AotCompiler::Execute(zt, state, zmem.data(), e);
+            }
+            CHECK(state.exit == AotExitSvc && state.svc_number == 0x4e5a && state.pc == base + 0x3e88);
+            for (uint32_t r = 0; r < 6; ++r) CHECK(state.x[r] == 100 + r);
+            CHECK(state.x[16] == 100 && state.x[9] == 7 && state.x[30] == base + 0x3e44 && state.sp == 0x3cf0);
+            state.x[0] = 55; // the kernel's result
+            state.exit = AotExitNone;
+            next = 0;
+            for (int hop = 0; next != 0x5678 && hop < 8; ++hop) {
+                const uint64_t at = next ? next : state.pc;
+                state.pc = at;
+                state.exit = AotExitNone;
+                const uint8_t* e = zt.LookupOrProfile(at);
+                CHECK(e);
+                next = AotCompiler::Execute(zt, state, zmem.data(), e);
+            }
+            CHECK(next == 0x5678 && state.x[0] == 62 && state.sp == 0x3d00);
+        }
+    }
+}
+
 AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::path& dir) {
     constexpr uint64_t base = 0x81000000;
     std::vector<uint8_t> mem(0x4000);
@@ -1351,6 +1616,10 @@ AOT_TEST_NOINLINE void TestFoldingAndDeadWrites() {
 
 AOT_TEST_NOINLINE void RunAllTests(const std::filesystem::path& dir) {
     TestPromotionAndExclusiveSpills(dir);
+    TestZstdTrampolineCall(dir);
+    TestExclusiveZeroRegister(dir);
+    TestDeadBranchNoResume(dir);
+    TestExclusiveContention(dir);
     TestDispatch(dir);
     TestCheckedAccess(dir);
     TestFoldingAndDeadWrites();

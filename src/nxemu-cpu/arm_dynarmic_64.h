@@ -68,6 +68,37 @@ private:
     // Internal halt bit: Dynarmic reached a stub block of a compiled AOT function
     static constexpr CpuHaltReason kAotEntryHalt = static_cast<CpuHaltReason>(0x80000000u);
     bool AotEligible(uint32_t fpcr) const;
+
+    // Flight recorder: the last hand-overs between the AOT tier and Dynarmic, written to the log
+    // when the guest crashes, to tell where a bad PC came from. A few stores per hand-over.
+    enum class Handover : uint8_t
+    {
+        RunThread = 1, // pc, aux = thread
+        AotEnter,      // pc, aux = 1 from stub, 2 RET of an SVC wrapper
+        AotExit,       // pc = state pc, aux = returned pc, exit = AOT exit
+        JitStep,       // pc
+        JitRun,        // pc
+        JitStop,       // pc, exit = halt reason (low bits)
+    };
+    struct HandoverEvent
+    {
+        uint64_t pc;
+        uint64_t x30;
+        uint64_t aux;
+        uint32_t exit;
+        Handover kind;
+    };
+    static constexpr uint32_t kHandoverEvents = 32;
+    void RecordHandover(Handover kind, uint64_t pc, uint64_t x30, uint64_t aux, uint32_t exit)
+    {
+        HandoverEvent & event = m_handovers[m_handover_next++ % kHandoverEvents];
+        event.pc = pc;
+        event.x30 = x30;
+        event.aux = aux;
+        event.exit = exit;
+        event.kind = kind;
+    }
+    void LogHandovers(const char * why) const;
 #endif
     void EnsureJitOwnsState();
 
@@ -81,6 +112,8 @@ private:
     bool m_aot_state_owner{false};
     bool m_aot_config_compatible{false};
     uint32_t m_aot_pstate_low{0};
+    std::array<HandoverEvent, kHandoverEvents> m_handovers{};
+    uint32_t m_handover_next{0};
 #endif
     bool m_uses_wall_clock;
 
