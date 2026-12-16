@@ -23,6 +23,8 @@
 
 #include <array>
 #include <cstdint>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "yuzu_video_core/ir/block_arena.h"
@@ -57,36 +59,46 @@ void ReportBackendMismatch(BlockKind kind);
 
 /// Blocks of the direct draw the backend is about to record. Blocks never change once they are
 /// here: they stay readable as long as the arena of the frontend says (see block_arena.h).
+/// An unchanged id in the command is an unchanged block.
 struct DrawBlocks {
     const TargetsBlock* targets;
     const ViewportsBlock* viewports;
     const VertexBuffersBlock* vertex_buffers;
     const ProgramsBlock* programs;
+    const RasterBlock* raster;
+    const DepthStencilBlock* depth_stencil;
+    const BlendBlock* blend;
+    const VertexInputBlock* vertex_input;
+    const ResourceTablesBlock* resource_tables;
     const ProgramTable* program_table; ///< names the programs of the programs block
     DrawCommand command;
-    /// Ids of the blocks: an unchanged id is an unchanged block
-    BlockId targets_id;
-    BlockId viewports_id;
-    BlockId vertex_buffers_id;
-    BlockId programs_id;
 };
 
 /// Called once per presented frame on the GPU thread: reports and clears the frame's stream
 void OnFrame();
 
 /// Bit of RegisterKinds() set on the methods that may draw
-constexpr std::uint8_t DrawMethodBit = 0x80;
+constexpr KindMask DrawMethodBit = 0x8000;
 
 /// Bit of RegisterKinds() set on methods that may flush a queued deferred instanced draw
 /// (ProcessQueryCondition / ShouldExecuteClear -> DrawDeferred)
-constexpr std::uint8_t DeferredFlushBit = 0x40;
+constexpr KindMask DeferredFlushBit = 0x4000;
+static_assert((AllKinds & (DrawMethodBit | DeferredFlushBit)) == 0);
 
 /// Per Maxwell3D register: the KindMask of the blocks that read it, plus DrawMethodBit /
 /// DeferredFlushBit. All zero when the IR is off, so the decode side marks nothing.
-const std::uint8_t* RegisterKinds();
+const KindMask* RegisterKinds();
 
 /// Kind of the Maxwell3D method stream entry that carries blocks
 constexpr std::uint32_t StreamKindBlocks = 8;
+
+/// One Slot<Block> for each kind of block, in BlockKind order
+template <template <typename> typename Slot, typename Types>
+struct SlotsOf;
+template <template <typename> typename Slot, typename... Blocks>
+struct SlotsOf<Slot, std::tuple<Blocks...>> {
+    using Type = std::tuple<Slot<Blocks>...>;
+};
 
 /// Decode thread side
 class DecodeFrontend {
@@ -112,16 +124,14 @@ private:
         BlockId id = 0;
     };
 
-    template <BlockKind kind, typename Block, typename Build>
-    void Send(Slot<Block>& slot, Build&& build, std::vector<std::uint32_t>& stream,
-              std::uint32_t& sent);
+    /// Builds the block and appends it to the stream when it is not the one sent last
+    template <typename Block>
+    bool Send(Slot<Block>& slot, KindMask bit, const LoweringSource& source,
+              std::vector<std::uint32_t>& stream);
 
     ProgramTable& program_table;
     ProgramNames program_names;
-    Slot<TargetsBlock> targets;
-    Slot<ViewportsBlock> viewports;
-    Slot<VertexBuffersBlock> vertex_buffers;
-    Slot<ProgramsBlock> programs;
+    SlotsOf<Slot, BlockTypes>::Type slots;
     BlockIds id_source;
     std::uint32_t stress_count = 0;
     /// Kinds sent as unknown: their next build is sent even when it matches the slot, the GPU
@@ -151,17 +161,10 @@ public:
     /// A draw the IR does not describe yet: it runs on the legacy path only
     void OnLegacyDraw();
 
-    /// Backend: the blocks of the draw OnDirectDraw described, once; false after OnLegacyDraw
-    bool TakeDraw(DrawBlocks& out) {
-        if (!draw_ready) {
-            return false;
-        }
-        draw_ready = false;
-        out = DrawBlocks{targets.block,  viewports.block,   vertex_buffers.block,
-                         programs.block, &program_table,    last_command,
-                         targets.id,     viewports.id,      vertex_buffers.id,
-                         programs.id};
-        return true;
+    /// Backend: the blocks of the draw OnDirectDraw described, once; null after OnLegacyDraw.
+    /// They stay there until the next draw.
+    const DrawBlocks* TakeDraw() {
+        return std::exchange(draw_ready, false) ? &draw_blocks : nullptr;
     }
 
     /// Programs of this channel, the decode side names them in the same table
@@ -177,15 +180,13 @@ private:
         BlockId id = 0;
     };
 
-    template <BlockKind kind, typename Block, typename Build>
-    BlockId Current(Slot<Block>& slot, Build&& build);
+    /// Makes the block of this kind the one of the registers, when it may not be
+    template <typename Block>
+    void Refresh(Slot<Block>& slot, KindMask bit, const LoweringSource& source);
 
     /// Makes a copy of these bytes the current block
     template <typename Block>
     void Store(Slot<Block>& slot, BlockId id, const void* bytes);
-
-    template <typename Block>
-    const std::uint32_t* ReadBlock(const std::uint32_t* words, Slot<Block>& slot);
 
     DrawArgs BuildArgs(bool indexed, std::uint32_t instance_count) const;
 
@@ -193,13 +194,10 @@ private:
     ProgramTable program_table;
     ProgramNames program_names;
     BlockArena arena;
-    Slot<TargetsBlock> targets;
-    Slot<ViewportsBlock> viewports;
-    Slot<VertexBuffersBlock> vertex_buffers;
-    Slot<ProgramsBlock> programs;
+    SlotsOf<Slot, BlockTypes>::Type slots;
     /// Kinds to build from this side's registers at the next draw
     KindMask rebuild = AllKinds;
-    DrawCommand last_command{};
+    DrawBlocks draw_blocks{};
     bool draw_ready = false;
     BlockIds id_source;
     std::uint32_t stress_count = 0;

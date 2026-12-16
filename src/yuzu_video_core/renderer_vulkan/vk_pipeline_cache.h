@@ -188,7 +188,8 @@ private:
                                        GraphicsEnvironments& environments);
 
     [[nodiscard]] bool CanReuseLastLookup(
-        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) const;
+        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology,
+        Tegra::Engines::Maxwell3D::EngineHint hint) const;
     [[nodiscard]] GraphicsPipeline* LookupGraphicsPipeline();
 
     [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipelineSlowPath();

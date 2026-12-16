@@ -68,6 +68,32 @@ struct DrawParams {
 /// Returns the depth offset that lets ordered depth tests pass on values a 24-bit buffer would
 /// store as equal, for hosts that keep those buffers in a floating point format
 // TODO: confirm on AMD for safety
+#ifdef NXEMU_GPU_IR
+float EmulatedDepthCompareOffset(const Device& device, const VideoCommon::IR::DrawBlocks& blocks) {
+    const VideoCommon::IR::DepthStencilBlock& state = *blocks.depth_stencil;
+    if (device.SupportsD24DepthBuffer() || state.depth_test == 0 || state.depth_write != 0) {
+        return 0.0f;
+    }
+    switch (blocks.targets->depth_format) {
+    case VideoCore::Surface::PixelFormat::S8_UINT_D24_UNORM:
+    case VideoCore::Surface::PixelFormat::D24_UNORM_S8_UINT:
+    case VideoCore::Surface::PixelFormat::X8_D24_UNORM:
+        break;
+    default:
+        return 0.0f;
+    }
+    static constexpr float step = 1.0f / 16777215.0f;
+    switch (state.depth_compare) {
+    case VideoCommon::IR::CompareOp::GreaterEqual:
+        return step;
+    case VideoCommon::IR::CompareOp::LessEqual:
+        return -step;
+    default:
+        return 0.0f;
+    }
+}
+#endif
+
 float EmulatedDepthCompareOffset(const Device& device, const Maxwell& regs) {
     if (device.SupportsD24DepthBuffer() || regs.depth_test_enable == 0 ||
         regs.depth_write_enabled != 0) {
@@ -201,6 +227,18 @@ VkViewport GetViewportState(const Device& device, const Maxwell& regs, size_t in
                         scale, depth_offset);
 }
 
+#ifdef NXEMU_GPU_IR
+VkViewport GetViewportState(const Device& device, const VideoCommon::IR::ViewportsBlock& block,
+                            size_t index, float scale, float depth_offset) {
+    const VideoCommon::IR::ViewportsBlock::Viewport& src = block.viewports[index];
+    return MakeHostViewport(device, ScaleViewportValue(src.x, scale),
+                            ScaleViewportValue(src.y, scale), ScaleViewportValue(src.width, scale),
+                            ScaleViewportValue(src.height, scale), src.min_depth + depth_offset,
+                            src.max_depth + depth_offset,
+                            src.swizzle[1] == VideoCommon::IR::ViewportSwizzle::NegativeY);
+}
+#endif
+
 namespace {
 
 VkRect2D GetScissorState(const Maxwell& regs, size_t index, u32 up_scale = 1, u32 down_shift = 0) {
@@ -228,12 +266,7 @@ ViewportList BlockViewports(const Device& device, const VideoCommon::IR::Viewpor
         return list;
     }
     for (size_t index = 0; index < list.size(); ++index) {
-        const VideoCommon::IR::ViewportsBlock::Viewport& src = block.viewports[index];
-        list[index] = MakeHostViewport(
-            device, ScaleViewportValue(src.x, scale), ScaleViewportValue(src.y, scale),
-            ScaleViewportValue(src.width, scale), ScaleViewportValue(src.height, scale),
-            src.min_depth + depth_offset, src.max_depth + depth_offset,
-            src.swizzle[1] == VideoCommon::IR::ViewportSwizzle::NegativeY);
+        list[index] = GetViewportState(device, block, index, scale, depth_offset);
     }
     return list;
 }
@@ -300,6 +333,30 @@ ScissorList RegisterScissors(const Maxwell& regs, u32 up_scale, u32 down_shift) 
         list[index] = GetScissorState(regs, index, up_scale, down_shift);
     }
     return list;
+}
+#endif
+
+#ifdef NXEMU_GPU_IR
+DrawParams MakeDrawParams(const VideoCommon::IR::DrawArgs& args) {
+    DrawParams params{
+        .base_instance = args.base_instance,
+        .num_instances = args.instance_count,
+        .base_vertex = args.indexed != 0 ? static_cast<u32>(args.base_vertex) : args.first,
+        .num_vertices = args.count,
+        .first_index = args.indexed != 0 ? args.first : 0,
+        .is_indexed = args.indexed != 0,
+    };
+    // 6 triangle vertices per quad, see the other MakeDrawParams
+    if (args.topology == VideoCommon::IR::Topology::Quads) {
+        params.num_vertices = (params.num_vertices / 4) * 6;
+        params.base_vertex = 0;
+        params.is_indexed = true;
+    } else if (args.topology == VideoCommon::IR::Topology::QuadStrip) {
+        params.num_vertices = (params.num_vertices - 2) / 2 * 6;
+        params.base_vertex = 0;
+        params.is_indexed = true;
+    }
+    return params;
 }
 #endif
 
@@ -411,9 +468,16 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
         // draws it again. A target not drawn in most recent frames may be drawn only this once
         // (a texture the game renders once and keeps), so the draw waits for its pipeline.
         const Tegra::Engines::DrawManager::State& draw = maxwell3d->draw_manager->GetDrawState();
-        const u32 count = draw.draw_indexed ? draw.index_buffer.count : draw.vertex_buffer.count;
-        const bool is_3d_or_large_draw =
-            maxwell3d->regs.zeta_enable != 0 || is_indirect_draw || count > 6;
+        u32 count = draw.draw_indexed ? draw.index_buffer.count : draw.vertex_buffer.count;
+        bool has_depth = maxwell3d->regs.zeta_enable != 0;
+#ifdef NXEMU_GPU_IR
+        if (ir_draw != nullptr) {
+            count = ir_draw->command.args.count;
+            has_depth =
+                ir_draw->targets->depth_format != VideoCore::Surface::PixelFormat::Invalid;
+        }
+#endif
+        const bool is_3d_or_large_draw = has_depth || is_indirect_draw || count > 6;
         bool can_skip{};
         if (is_3d_or_large_draw) {
             std::scoped_lock lock{texture_cache.mutex};
@@ -443,17 +507,30 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
     pipeline->SetEngine(maxwell3d, gpu_memory);
     pipeline->SetVtgInstanceCount(std::exchange(vtg_instance_count, 0));
     pipeline->SetVtgIndirect(std::exchange(vtg_indirect, false), vtg_indirect_instance_mask);
+    bool count_samples = maxwell3d->regs.zpass_pixel_count_enable != 0;
+#ifdef NXEMU_GPU_IR
+    pipeline->SetBlocks(ir_draw);
+    if (ir_draw != nullptr) {
+        count_samples = ir_draw->raster->count_samples != 0;
+    }
+#endif
     // Update the guest counter state before Configure opens the draw's render pass.
     // Host queries begin/end within that pass and accumulate across pass boundaries.
-    query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64,
-                              maxwell3d->regs.zpass_pixel_count_enable);
+    query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64, count_samples);
     const bool can_keep_bindings = arguments == DrawArguments::Registers;
     if (!can_keep_bindings || !ConfigureFromLastDraw(pipeline, is_indexed)) {
         pipeline->Configure(is_indexed);
     }
     image_write_stages |= pipeline->ImageWriteStages();
 
-    UpdateDynamicStates();
+#ifdef NXEMU_GPU_IR
+    if (ir_draw != nullptr) {
+        UpdateDynamicStates(*ir_draw);
+    } else
+#endif
+    {
+        UpdateDynamicStates();
+    }
 
     HandleTransformFeedback();
     draw_func(pipeline);
@@ -465,16 +542,26 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
     last_draw_buffer_generation = maxwell3d->BufferGeneration();
     maxwell3d->ClearBufferChanges();
 
-    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     u32 color_mask = 0;
-    for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
-        const Maxwell::ColorMask& mask = regs.color_mask[regs.color_mask_common ? 0 : index];
-        if (mask.R || mask.G || mask.B || mask.A) {
-            color_mask |= 1U << index;
+    bool writes_depth;
+#ifdef NXEMU_GPU_IR
+    if (ir_draw != nullptr) {
+        color_mask = VideoCommon::IR::WrittenOutputs(*ir_draw->blend);
+        writes_depth = ir_draw->depth_stencil->depth_write != 0 ||
+                       ir_draw->depth_stencil->stencil_test != 0;
+    } else
+#endif
+    {
+        const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
+        for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
+            const Maxwell::ColorMask& mask = regs.color_mask[regs.color_mask_common ? 0 : index];
+            if (mask.R || mask.G || mask.B || mask.A) {
+                color_mask |= 1U << index;
+            }
         }
+        writes_depth = regs.depth_write_enabled != 0 || regs.stencil_enable != 0;
     }
-    texture_cache.MarkRenderTargetsWritten(color_mask,
-                                           regs.depth_write_enabled != 0 || regs.stencil_enable != 0);
+    texture_cache.MarkRenderTargetsWritten(color_mask, writes_depth);
     if (std::exchange(ScaleTrace::capture_pending, false)) {
         // Keep one matching draw per request. Sampled inputs that alias a render target
         // cannot be read after the draw without confusing them with the output.
@@ -595,24 +682,24 @@ bool RasterizerVulkan::ConfigureFromLastDraw(GraphicsPipeline* pipeline, bool is
 void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
     vtg_instance_count = instance_count;
 #ifdef NXEMU_GPU_IR
-    // Step 3 of the GPU IR: the state moved to the IR comes from the draw's blocks
-    ir_viewports = nullptr;
-    VideoCommon::IR::DrawBlocks ir_blocks;
+    // The state of the draw comes from its blocks instead of the registers
+    const auto set_blocks = [this](const VideoCommon::IR::DrawBlocks* blocks) {
+        ir_draw = blocks;
+        buffer_cache.ir_draw = blocks;
+        texture_cache.ir_draw = blocks;
+        pipeline_cache.ir_draw = blocks;
+    };
     if (VideoCommon::IR::UseBlocks()) {
-        if (VideoCommon::IR::MaxwellFrontend* const ir = maxwell3d->draw_manager->IrFrontend();
-            ir != nullptr && ir->TakeDraw(ir_blocks)) {
-            ir_viewports = ir_blocks.viewports;
-            buffer_cache.ir_vertex_buffers = ir_blocks.vertex_buffers;
-            texture_cache.ir_targets = ir_blocks.targets;
-            pipeline_cache.ir_programs = ir_blocks.programs;
-            pipeline_cache.ir_program_table = ir_blocks.program_table;
+        if (VideoCommon::IR::MaxwellFrontend* const ir = maxwell3d->draw_manager->IrFrontend()) {
+            set_blocks(ir->TakeDraw());
+        }
+        if (ir_draw != nullptr &&
+            VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
+            VerifyBlocks(*ir_draw);
         }
     }
     SCOPE_EXIT {
-        ir_viewports = nullptr;
-        buffer_cache.ir_vertex_buffers = nullptr;
-        texture_cache.ir_targets = nullptr;
-        pipeline_cache.ir_programs = nullptr;
+        set_blocks(nullptr);
     };
 #endif
     PrepareDraw(is_indexed, DrawArguments::Registers,
@@ -623,7 +710,13 @@ void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
         }
         const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
         const u32 num_instances{instance_count};
+#ifdef NXEMU_GPU_IR
+        const DrawParams draw_params{ir_draw != nullptr
+                                         ? MakeDrawParams(ir_draw->command.args)
+                                         : MakeDrawParams(draw_state, num_instances, is_indexed)};
+#else
         const DrawParams draw_params{MakeDrawParams(draw_state, num_instances, is_indexed)};
+#endif
         scheduler.Record([pipeline, draw_params](vk::CommandBuffer cmdbuf) {
             if (!pipeline->IsBuilt()) {
                 return;
@@ -2066,31 +2159,63 @@ void RasterizerVulkan::HandleTransformFeedback() {
     }
 }
 
-void RasterizerVulkan::UpdateViewportsState(Tegra::Engines::Maxwell3D::Regs& regs) {
-    const float depth_offset = EmulatedDepthCompareOffset(device, regs);
-    if (depth_compare_offset != depth_offset) {
-        depth_compare_offset = depth_offset;
+void RasterizerVulkan::SetDepthCompareOffset(float offset) {
+    if (depth_compare_offset != offset) {
+        depth_compare_offset = offset;
         state_tracker.InvalidateViewports();
     }
+}
+
+#ifdef NXEMU_GPU_IR
+void RasterizerVulkan::UpdateViewportsState(const VideoCommon::IR::DrawBlocks& blocks) {
+    const float depth_offset = EmulatedDepthCompareOffset(device, blocks);
+    SetDepthCompareOffset(depth_offset);
     if (!state_tracker.TouchViewports()) {
         return;
     }
     maxwell3d->dirty.flags[Dirty::Scissors] = true;
     const float scale = texture_cache.IsRescaling() ? videoSettings.resolution_info.up_factor : 1.0f;
-#ifdef NXEMU_GPU_IR
-    if (ir_viewports != nullptr) {
-        const ViewportList list = BlockViewports(device, *ir_viewports, scale, depth_offset);
-        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify &&
-            !SameViewports(list, RegisterViewports(device, regs, scale, depth_offset), scale)) {
-            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Viewports);
-        }
-        scheduler.Record([this, list](vk::CommandBuffer cmdbuf) {
-            const u32 num_viewports = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
-            cmdbuf.SetViewport(0, vk::Span<VkViewport>(list.data(), num_viewports));
-        });
+    const ViewportList list = BlockViewports(device, *blocks.viewports, scale, depth_offset);
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify &&
+        !SameViewports(list, RegisterViewports(device, maxwell3d->regs, scale, depth_offset),
+                       scale)) {
+        VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Viewports);
+    }
+    scheduler.Record([this, list](vk::CommandBuffer cmdbuf) {
+        const u32 num_viewports = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
+        cmdbuf.SetViewport(0, vk::Span<VkViewport>(list.data(), num_viewports));
+    });
+}
+
+void RasterizerVulkan::UpdateScissorsState(const VideoCommon::IR::ViewportsBlock& block) {
+    if (!state_tracker.TouchScissors()) {
         return;
     }
+    const bool scaled = texture_cache.IsRescaling();
+    const u32 up_scale = scaled ? videoSettings.resolution_info.up_scale : 1U;
+    const u32 down_shift = scaled ? videoSettings.resolution_info.down_shift : 0U;
+    const ScissorList list = BlockScissors(block, up_scale, down_shift);
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
+        const ScissorList from_registers = RegisterScissors(maxwell3d->regs, up_scale, down_shift);
+        if (std::memcmp(&list, &from_registers, sizeof(list)) != 0) {
+            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Viewports);
+        }
+    }
+    scheduler.Record([this, list](vk::CommandBuffer cmdbuf) {
+        const u32 num_scissors = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
+        cmdbuf.SetScissor(0, vk::Span<VkRect2D>(list.data(), num_scissors));
+    });
+}
 #endif
+
+void RasterizerVulkan::UpdateViewportsState(Tegra::Engines::Maxwell3D::Regs& regs) {
+    const float depth_offset = EmulatedDepthCompareOffset(device, regs);
+    SetDepthCompareOffset(depth_offset);
+    if (!state_tracker.TouchViewports()) {
+        return;
+    }
+    maxwell3d->dirty.flags[Dirty::Scissors] = true;
+    const float scale = texture_cache.IsRescaling() ? videoSettings.resolution_info.up_factor : 1.0f;
     if (!regs.viewport_scale_offset_enabled) {
         const VkViewport viewport = SurfaceClipViewport(
             regs.surface_clip.x, regs.surface_clip.y, regs.surface_clip.width,
@@ -2123,22 +2248,6 @@ void RasterizerVulkan::UpdateScissorsState(Tegra::Engines::Maxwell3D::Regs& regs
     const bool scaled = texture_cache.IsRescaling();
     const u32 up_scale = scaled ? videoSettings.resolution_info.up_scale : 1U;
     const u32 down_shift = scaled ? videoSettings.resolution_info.down_shift : 0U;
-#ifdef NXEMU_GPU_IR
-    if (ir_viewports != nullptr) {
-        const ScissorList list = BlockScissors(*ir_viewports, up_scale, down_shift);
-        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
-            const ScissorList from_registers = RegisterScissors(regs, up_scale, down_shift);
-            if (std::memcmp(&list, &from_registers, sizeof(list)) != 0) {
-                VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Viewports);
-            }
-        }
-        scheduler.Record([this, list](vk::CommandBuffer cmdbuf) {
-            const u32 num_scissors = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
-            cmdbuf.SetScissor(0, vk::Span<VkRect2D>(list.data(), num_scissors));
-        });
-        return;
-    }
-#endif
     if (!regs.viewport_scale_offset_enabled) {
         const VkRect2D scissor = SurfaceClipScissor(
             regs.surface_clip.x, regs.surface_clip.y, regs.surface_clip.width,
@@ -2163,6 +2272,18 @@ void RasterizerVulkan::UpdateScissorsState(Tegra::Engines::Maxwell3D::Regs& regs
     });
 }
 
+float RasterizerVulkan::ScaleD24DepthBias(float units) const {
+    if (device.SupportsD24DepthBuffer() || program_id != 0x1006A800016E000ULL) {
+        return units;
+    }
+    // Only activate this in Super Smash Brothers Ultimate
+    // the base formulas can be obtained from here:
+    //   https://docs.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-output-merger-stage-depth-bias
+    const double rescale_factor =
+        static_cast<double>(1ULL << (32 - 24)) / (static_cast<double>(0x1.ep+127));
+    return static_cast<float>(static_cast<double>(units) * rescale_factor);
+}
+
 void RasterizerVulkan::UpdateDepthBias(Tegra::Engines::Maxwell3D::Regs& regs) {
     if (!state_tracker.TouchDepthBias()) {
         return;
@@ -2172,13 +2293,8 @@ void RasterizerVulkan::UpdateDepthBias(Tegra::Engines::Maxwell3D::Regs& regs) {
                         regs.zeta.format == Tegra::DepthFormat::X8Z24_UNORM ||
                         regs.zeta.format == Tegra::DepthFormat::S8Z24_UNORM ||
                         regs.zeta.format == Tegra::DepthFormat::V8Z24_UNORM;
-    if (is_d24 && !device.SupportsD24DepthBuffer() && program_id == 0x1006A800016E000ULL) {
-        // Only activate this in Super Smash Brothers Ultimate
-        // the base formulas can be obtained from here:
-        //   https://docs.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-output-merger-stage-depth-bias
-        const double rescale_factor =
-            static_cast<double>(1ULL << (32 - 24)) / (static_cast<double>(0x1.ep+127));
-        units = static_cast<float>(static_cast<double>(units) * rescale_factor);
+    if (is_d24) {
+        units = ScaleD24DepthBias(units);
     }
     scheduler.Record([constant = units, clamp = regs.depth_bias_clamp,
                       factor = regs.slope_scale_depth_bias](vk::CommandBuffer cmdbuf) {
@@ -2620,9 +2736,6 @@ void RasterizerVulkan::UpdateVertexInput(Tegra::Engines::Maxwell3D::Regs& regs) 
 }
 
 void RasterizerVulkan::RefreshVertexInput(Tegra::Engines::Maxwell3D::Regs& regs) {
-    Tegra::Engines::Maxwell3D::DirtyState::Flags& dirty{maxwell3d->dirty.flags};
-    dirty[Dirty::VertexInput] = false;
-
     boost::container::static_vector<VkVertexInputBindingDescription2EXT, 32> bindings;
     boost::container::static_vector<VkVertexInputAttributeDescription2EXT, 32> attributes;
 
@@ -2668,10 +2781,18 @@ void RasterizerVulkan::RefreshVertexInput(Tegra::Engines::Maxwell3D::Regs& regs)
             .divisor = is_instanced ? input_binding.frequency : 1,
         });
     }
+    ClearVertexInputFlags();
+    scheduler.Record([bindings, attributes](vk::CommandBuffer cmdbuf) {
+        cmdbuf.SetVertexInputEXT(bindings, attributes);
+    });
+}
+
+void RasterizerVulkan::ClearVertexInputFlags() {
     // Clear the per-slot flags together instead of 64 read/modify/write operations.
     static const Tegra::Engines::Maxwell3D::DirtyState::Flags clean_mask = [] {
         Tegra::Engines::Maxwell3D::DirtyState::Flags mask;
         mask.set();
+        mask.reset(Dirty::VertexInput);
         for (size_t index = 0; index < Maxwell::NumVertexAttributes; ++index) {
             mask.reset(Dirty::VertexAttribute0 + index);
         }
@@ -2680,10 +2801,7 @@ void RasterizerVulkan::RefreshVertexInput(Tegra::Engines::Maxwell3D::Regs& regs)
         }
         return mask;
     }();
-    dirty &= clean_mask;
-    scheduler.Record([bindings, attributes](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetVertexInputEXT(bindings, attributes);
-    });
+    maxwell3d->dirty.flags &= clean_mask;
 }
 
 void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) {

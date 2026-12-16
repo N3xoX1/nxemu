@@ -24,6 +24,9 @@
 #include "yuzu_video_core/engines/engine_interface.h"
 #include "yuzu_video_core/engines/engine_upload.h"
 #include "yuzu_video_core/gpu.h"
+#ifdef NXEMU_GPU_IR
+#include "yuzu_video_core/ir/ir_types.h"
+#endif
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/textures/texture.h"
 
@@ -3548,8 +3551,8 @@ private:
 #ifdef NXEMU_GPU_IR
     /// GPU IR, decode side: per register, the kinds of block that read it (all zero when the
     /// IR is off), and the kinds whose registers changed since the last StreamBlocks entry
-    const u8* ir_kinds{};
-    u8 ir_dirty{};
+    const VideoCommon::IR::KindMask* ir_kinds{};
+    VideoCommon::IR::KindMask ir_dirty{};
     /// A method that may draw was queued since the last blocks: a deferred instanced draw at the
     /// end of a macro may run with the registers of then
     bool ir_draw_queued{};

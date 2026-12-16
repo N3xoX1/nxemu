@@ -92,12 +92,13 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
         }
     };
 #ifdef NXEMU_GPU_IR
-    if (const IR::ProgramsBlock* const block = ir_programs) {
+    if (ir_draw != nullptr) {
+        const IR::ProgramsBlock* const block = ir_draw->programs;
         // Step 3 of the GPU IR: the stages come from the draw's block
         for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
             if (block->programs[index] != 0) {
                 enabled_mask |= static_cast<u8>(1U << index);
-                sources[index] = ir_program_table->Source(block->programs[index]);
+                sources[index] = ir_draw->program_table->Source(block->programs[index]);
             }
         }
         if (IR::GetMode() == IR::Mode::Verify) {

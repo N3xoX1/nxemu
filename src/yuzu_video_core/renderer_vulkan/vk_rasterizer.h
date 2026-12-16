@@ -47,6 +47,10 @@ class Maxwell3D;
 } // namespace Tegra
 
 namespace VideoCommon::IR {
+struct DepthStencilBlock;
+struct DrawBlocks;
+struct VertexBuffersBlock;
+struct VertexInputBlock;
 struct ViewportsBlock;
 }
 
@@ -61,6 +65,11 @@ class StateTracker;
 [[nodiscard]] VkViewport GetViewportState(const Device& device,
                                           const Tegra::Engines::Maxwell3D::Regs& regs,
                                           size_t index, float scale, float depth_offset);
+#ifdef NXEMU_GPU_IR
+[[nodiscard]] VkViewport GetViewportState(const Device& device,
+                                          const VideoCommon::IR::ViewportsBlock& block,
+                                          size_t index, float scale, float depth_offset);
+#endif
 
 class AccelerateDMA : public Tegra::Engines::AccelerateDMAInterface {
 public:
@@ -244,6 +253,25 @@ private:
 
     void UpdateDynamicStates();
 
+#ifdef NXEMU_GPU_IR
+    // The same state from the blocks of a direct draw (vk_draw_state.cpp)
+    void UpdateDynamicStates(const VideoCommon::IR::DrawBlocks& blocks);
+    void UpdateViewportsState(const VideoCommon::IR::DrawBlocks& blocks);
+    void UpdateScissorsState(const VideoCommon::IR::ViewportsBlock& block);
+    void UpdateStencilFaces(const VideoCommon::IR::DepthStencilBlock& block);
+    void UpdateStateEnables(const VideoCommon::IR::DrawBlocks& blocks);
+    void UpdateBlending(const VideoCommon::IR::DrawBlocks& blocks);
+    void RefreshVertexInput(const VideoCommon::IR::VertexInputBlock& input,
+                            const VideoCommon::IR::VertexBuffersBlock& buffers);
+    /// Compares the blocks with the registers, with NXEMU_GPU_IR=verify
+    void VerifyBlocks(const VideoCommon::IR::DrawBlocks& blocks) const;
+#endif
+    /// Viewport depths include the offset: a new one means new viewports
+    void SetDepthCompareOffset(float offset);
+    /// Units of the depth bias on a device without 24 bit depth buffers
+    [[nodiscard]] float ScaleD24DepthBias(float units) const;
+    void ClearVertexInputFlags();
+
     void HandleTransformFeedback();
 
     void UpdateViewportsState(Tegra::Engines::Maxwell3D::Regs& regs);
@@ -347,8 +375,8 @@ private:
     u32 frame_skipped_draws = 0;
     float depth_compare_offset = 0.0f;
 #ifdef NXEMU_GPU_IR
-    /// Viewports block of the direct draw being recorded, with NXEMU_GPU_IR_USE
-    const VideoCommon::IR::ViewportsBlock* ir_viewports{};
+    /// Blocks of the direct draw being recorded, with NXEMU_GPU_IR_USE
+    const VideoCommon::IR::DrawBlocks* ir_draw{};
 #endif
 };
 

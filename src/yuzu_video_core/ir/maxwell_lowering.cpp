@@ -3,6 +3,7 @@
 #include "yuzu_video_core/ir/maxwell_lowering.h"
 
 #include <algorithm>
+#include <cstddef>
 
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/textures/decoders.h"
@@ -60,9 +61,251 @@ MsaaMode DepthSamplesMode(const MaxwellRegs& regs) {
     return sized_for_raster ? raster_mode : regs.anti_alias_samples_mode;
 }
 
+bool HasPaddingComponent(Tegra::RenderTargetFormat format) {
+    switch (format) {
+    case Tegra::RenderTargetFormat::R32G32B32X32_FLOAT:
+    case Tegra::RenderTargetFormat::R32G32B32X32_SINT:
+    case Tegra::RenderTargetFormat::R32G32B32X32_UINT:
+    case Tegra::RenderTargetFormat::R16G16B16X16_FLOAT:
+    case Tegra::RenderTargetFormat::X8R8G8B8_UNORM:
+    case Tegra::RenderTargetFormat::X8R8G8B8_SRGB:
+    case Tegra::RenderTargetFormat::X8B8G8R8_UNORM:
+    case Tegra::RenderTargetFormat::X8B8G8R8_SRGB:
+    case Tegra::RenderTargetFormat::X1R5G5B5_UNORM:
+        return true;
+    default:
+        return false;
+    }
+}
+
+std::uint8_t ToFlag(std::uint32_t value) {
+    return value != 0 ? 1 : 0;
+}
+
+// Maxwell takes both the Direct3D and the OpenGL numbers of most enums
+
+CompareOp ToCompareOp(MaxwellRegs::ComparisonOp op) {
+    const std::uint32_t value = static_cast<std::uint32_t>(op);
+    const std::uint32_t first =
+        static_cast<std::uint32_t>(value >= 0x200 ? MaxwellRegs::ComparisonOp::Never_GL
+                                                  : MaxwellRegs::ComparisonOp::Never_D3D);
+    return static_cast<CompareOp>((value - first) & 7);
+}
+
+StencilOp ToStencilOp(MaxwellRegs::StencilOp::Op op) {
+    using Op = MaxwellRegs::StencilOp::Op;
+    switch (op) {
+    case Op::Keep_D3D:
+    case Op::Keep_GL:
+        return StencilOp::Keep;
+    case Op::Zero_D3D:
+    case Op::Zero_GL:
+        return StencilOp::Zero;
+    case Op::Replace_D3D:
+    case Op::Replace_GL:
+        return StencilOp::Replace;
+    case Op::IncrSaturate_D3D:
+    case Op::IncrSaturate_GL:
+        return StencilOp::IncrementClamp;
+    case Op::DecrSaturate_D3D:
+    case Op::DecrSaturate_GL:
+        return StencilOp::DecrementClamp;
+    case Op::Invert_D3D:
+    case Op::Invert_GL:
+        return StencilOp::Invert;
+    case Op::Incr_D3D:
+    case Op::Incr_GL:
+        return StencilOp::IncrementWrap;
+    case Op::Decr_D3D:
+    case Op::Decr_GL:
+        return StencilOp::DecrementWrap;
+    }
+    return StencilOp::Keep;
+}
+
+BlendOp ToBlendOp(MaxwellRegs::Blend::Equation equation) {
+    using Equation = MaxwellRegs::Blend::Equation;
+    switch (equation) {
+    case Equation::Add_D3D:
+    case Equation::Add_GL:
+        return BlendOp::Add;
+    case Equation::Subtract_D3D:
+    case Equation::Subtract_GL:
+        return BlendOp::Subtract;
+    case Equation::ReverseSubtract_D3D:
+    case Equation::ReverseSubtract_GL:
+        return BlendOp::ReverseSubtract;
+    case Equation::Min_D3D:
+    case Equation::Min_GL:
+        return BlendOp::Min;
+    case Equation::Max_D3D:
+    case Equation::Max_GL:
+        return BlendOp::Max;
+    }
+    return BlendOp::Add;
+}
+
+BlendFactor ToBlendFactor(MaxwellRegs::Blend::Factor factor) {
+    using Factor = MaxwellRegs::Blend::Factor;
+    switch (factor) {
+    case Factor::Zero_D3D:
+    case Factor::Zero_GL:
+        return BlendFactor::Zero;
+    case Factor::One_D3D:
+    case Factor::One_GL:
+        return BlendFactor::One;
+    case Factor::SourceColor_D3D:
+    case Factor::SourceColor_GL:
+        return BlendFactor::SrcColor;
+    case Factor::OneMinusSourceColor_D3D:
+    case Factor::OneMinusSourceColor_GL:
+        return BlendFactor::OneMinusSrcColor;
+    case Factor::SourceAlpha_D3D:
+    case Factor::SourceAlpha_GL:
+        return BlendFactor::SrcAlpha;
+    case Factor::OneMinusSourceAlpha_D3D:
+    case Factor::OneMinusSourceAlpha_GL:
+        return BlendFactor::OneMinusSrcAlpha;
+    case Factor::DestAlpha_D3D:
+    case Factor::DestAlpha_GL:
+        return BlendFactor::DstAlpha;
+    case Factor::OneMinusDestAlpha_D3D:
+    case Factor::OneMinusDestAlpha_GL:
+        return BlendFactor::OneMinusDstAlpha;
+    case Factor::DestColor_D3D:
+    case Factor::DestColor_GL:
+        return BlendFactor::DstColor;
+    case Factor::OneMinusDestColor_D3D:
+    case Factor::OneMinusDestColor_GL:
+        return BlendFactor::OneMinusDstColor;
+    case Factor::SourceAlphaSaturate_D3D:
+    case Factor::SourceAlphaSaturate_GL:
+        return BlendFactor::SrcAlphaSaturate;
+    case Factor::Source1Color_D3D:
+    case Factor::Source1Color_GL:
+        return BlendFactor::Src1Color;
+    case Factor::OneMinusSource1Color_D3D:
+    case Factor::OneMinusSource1Color_GL:
+        return BlendFactor::OneMinusSrc1Color;
+    case Factor::Source1Alpha_D3D:
+    case Factor::Source1Alpha_GL:
+        return BlendFactor::Src1Alpha;
+    case Factor::OneMinusSource1Alpha_D3D:
+    case Factor::OneMinusSource1Alpha_GL:
+        return BlendFactor::OneMinusSrc1Alpha;
+    case Factor::BlendFactor_D3D:
+    case Factor::ConstantColor_GL:
+        return BlendFactor::ConstantColor;
+    case Factor::OneMinusBlendFactor_D3D:
+    case Factor::OneMinusConstantColor_GL:
+        return BlendFactor::OneMinusConstantColor;
+    case Factor::BothSourceAlpha_D3D:
+    case Factor::ConstantAlpha_GL:
+        return BlendFactor::ConstantAlpha;
+    case Factor::OneMinusBothSourceAlpha_D3D:
+    case Factor::OneMinusConstantAlpha_GL:
+        return BlendFactor::OneMinusConstantAlpha;
+    }
+    return BlendFactor::Zero;
+}
+
+CullFace ToCullFace(MaxwellRegs::CullFace face) {
+    switch (face) {
+    case MaxwellRegs::CullFace::Back:
+        return CullFace::Back;
+    case MaxwellRegs::CullFace::FrontAndBack:
+        return CullFace::FrontAndBack;
+    case MaxwellRegs::CullFace::Front:
+    default:
+        return CullFace::Front;
+    }
+}
+
+DepthStencilBlock::Face ToStencilFace(const MaxwellRegs::StencilOp& op, std::uint32_t reference,
+                                      std::uint32_t write_mask, std::uint32_t compare_mask) {
+    return DepthStencilBlock::Face{
+        .reference = reference,
+        .write_mask = write_mask,
+        .compare_mask = compare_mask,
+        .fail = ToStencilOp(op.fail),
+        .depth_fail = ToStencilOp(op.zfail),
+        .pass = ToStencilOp(op.zpass),
+        .compare = ToCompareOp(op.func),
+    };
+}
+
+template <typename Equations>
+void LowerBlendTarget(const Equations& src, BlendBlock::Target& target) {
+    target.color_op = ToBlendOp(src.color_op);
+    target.src_color = ToBlendFactor(src.color_source);
+    target.dst_color = ToBlendFactor(src.color_dest);
+    target.alpha_op = ToBlendOp(src.alpha_op);
+    target.src_alpha = ToBlendFactor(src.alpha_source);
+    target.dst_alpha = ToBlendFactor(src.alpha_dest);
+}
+
+// Enums that follow the hardware numbers, checked here so a reorder breaks the build
+template <auto Ir, auto Guest>
+constexpr bool SameNumber = static_cast<std::uint32_t>(Ir) == static_cast<std::uint32_t>(Guest);
+using GuestLayout = MaxwellRegs::VertexAttribute::Size;
+static_assert(SameNumber<VertexLayout::None, GuestLayout::Invalid> &&
+              SameNumber<VertexLayout::R32G32B32A32, GuestLayout::Size_R32_G32_B32_A32> &&
+              SameNumber<VertexLayout::R32G32B32, GuestLayout::Size_R32_G32_B32> &&
+              SameNumber<VertexLayout::R16G16B16A16, GuestLayout::Size_R16_G16_B16_A16> &&
+              SameNumber<VertexLayout::R32G32, GuestLayout::Size_R32_G32> &&
+              SameNumber<VertexLayout::R16G16B16, GuestLayout::Size_R16_G16_B16> &&
+              SameNumber<VertexLayout::R8G8B8A8, GuestLayout::Size_R8_G8_B8_A8> &&
+              SameNumber<VertexLayout::R16G16, GuestLayout::Size_R16_G16> &&
+              SameNumber<VertexLayout::R32, GuestLayout::Size_R32> &&
+              SameNumber<VertexLayout::R8G8B8, GuestLayout::Size_R8_G8_B8> &&
+              SameNumber<VertexLayout::R8G8, GuestLayout::Size_R8_G8> &&
+              SameNumber<VertexLayout::R16, GuestLayout::Size_R16> &&
+              SameNumber<VertexLayout::R8, GuestLayout::Size_R8> &&
+              SameNumber<VertexLayout::A2B10G10R10, GuestLayout::Size_A2_B10_G10_R10> &&
+              SameNumber<VertexLayout::B10G11R11, GuestLayout::Size_B10_G11_R11> &&
+              SameNumber<VertexLayout::G8R8, GuestLayout::Size_G8_R8> &&
+              SameNumber<VertexLayout::X8B8G8R8, GuestLayout::Size_X8_B8_G8_R8> &&
+              SameNumber<VertexLayout::A8, GuestLayout::Size_A8>);
+using GuestNumeric = MaxwellRegs::VertexAttribute::Type;
+static_assert(SameNumber<VertexNumeric::SNorm, GuestNumeric::SNorm> &&
+              SameNumber<VertexNumeric::UNorm, GuestNumeric::UNorm> &&
+              SameNumber<VertexNumeric::SInt, GuestNumeric::SInt> &&
+              SameNumber<VertexNumeric::UInt, GuestNumeric::UInt> &&
+              SameNumber<VertexNumeric::UScaled, GuestNumeric::UScaled> &&
+              SameNumber<VertexNumeric::SScaled, GuestNumeric::SScaled> &&
+              SameNumber<VertexNumeric::Float, GuestNumeric::Float>);
+static_assert(SameNumber<SamplePattern::X1, MsaaMode::Msaa1x1> &&
+              SameNumber<SamplePattern::X2, MsaaMode::Msaa2x1> &&
+              SameNumber<SamplePattern::X4, MsaaMode::Msaa2x2> &&
+              SameNumber<SamplePattern::X8, MsaaMode::Msaa4x2> &&
+              SameNumber<SamplePattern::X8Direct3D, MsaaMode::Msaa4x2_D3D> &&
+              SameNumber<SamplePattern::X2Direct3D, MsaaMode::Msaa2x1_D3D> &&
+              SameNumber<SamplePattern::X16, MsaaMode::Msaa4x4> &&
+              SameNumber<SamplePattern::X4Coverage8, MsaaMode::Msaa2x2_VC4> &&
+              SameNumber<SamplePattern::X4Coverage16, MsaaMode::Msaa2x2_VC12> &&
+              SameNumber<SamplePattern::X8Coverage16, MsaaMode::Msaa4x2_VC8> &&
+              SameNumber<SamplePattern::X8Coverage32, MsaaMode::Msaa4x2_VC24>);
+using GuestDomain = MaxwellRegs::Tessellation::DomainType;
+using GuestSpacing = MaxwellRegs::Tessellation::Spacing;
+static_assert(SameNumber<TessPrimitive::Isolines, GuestDomain::Isolines> &&
+              SameNumber<TessPrimitive::Triangles, GuestDomain::Triangles> &&
+              SameNumber<TessPrimitive::Quads, GuestDomain::Quads> &&
+              SameNumber<TessSpacing::Equal, GuestSpacing::Integer> &&
+              SameNumber<TessSpacing::FractionalOdd, GuestSpacing::FractionalOdd> &&
+              SameNumber<TessSpacing::FractionalEven, GuestSpacing::FractionalEven>);
+
+constexpr std::uint32_t FirstLogicOp = static_cast<std::uint32_t>(MaxwellRegs::LogicOp::Op::Clear);
+static_assert(static_cast<std::uint32_t>(LogicOp::Set) + FirstLogicOp ==
+              static_cast<std::uint32_t>(MaxwellRegs::LogicOp::Op::Set));
+constexpr std::uint32_t FirstPolygonMode =
+    static_cast<std::uint32_t>(MaxwellRegs::PolygonMode::Point);
+static_assert(static_cast<std::uint32_t>(PolygonMode::Fill) + FirstPolygonMode ==
+              static_cast<std::uint32_t>(MaxwellRegs::PolygonMode::Fill));
+
 } // namespace
 
-void LowerTargets(const MaxwellRegs& regs, TargetsBlock& block) {
+void Lower(const LoweringSource& source, TargetsBlock& block) {
+    const MaxwellRegs& regs = source.regs;
     const std::uint32_t count = regs.rt_control.count;
     for (std::uint32_t slot = 0; slot < count && slot < TargetsBlock::MaxColors; ++slot) {
         const MaxwellRegs::RenderTargetConfig& rt = regs.rt[slot];
@@ -108,9 +351,21 @@ void LowerTargets(const MaxwellRegs& regs, TargetsBlock& block) {
     }
     block.render_width = regs.surface_clip.width;
     block.render_height = regs.surface_clip.height;
+    for (std::uint32_t slot = 0; slot < TargetsBlock::MaxColors; ++slot) {
+        const Tegra::RenderTargetFormat format = regs.rt[slot].format;
+        block.output_formats[slot] =
+            format == Tegra::RenderTargetFormat::NONE
+                ? VideoCore::Surface::PixelFormat::Invalid
+                : VideoCore::Surface::PixelFormatFromRenderTargetFormat(format);
+        block.opaque_outputs |= (HasPaddingComponent(format) ? 1U : 0U) << slot;
+    }
+    block.depth_format = regs.zeta_enable != 0
+                             ? VideoCore::Surface::PixelFormatFromDepthFormat(regs.zeta.format)
+                             : VideoCore::Surface::PixelFormat::Invalid;
 }
 
-void LowerViewports(const MaxwellRegs& regs, ViewportsBlock& block) {
+void Lower(const LoweringSource& source, ViewportsBlock& block) {
+    const MaxwellRegs& regs = source.regs;
     const bool lower_left = regs.window_origin.mode != MaxwellRegs::WindowOrigin::Mode::UpperLeft;
     const MaxwellRegs::SurfaceClip& clip = regs.surface_clip;
     const std::int32_t clip_height = static_cast<std::int32_t>(clip.height.Value());
@@ -170,7 +425,8 @@ void LowerViewports(const MaxwellRegs& regs, ViewportsBlock& block) {
     }
 }
 
-void LowerVertexBuffers(const MaxwellRegs& regs, VertexBuffersBlock& block) {
+void Lower(const LoweringSource& source, VertexBuffersBlock& block) {
+    const MaxwellRegs& regs = source.regs;
     for (std::size_t i = 0; i < VertexBuffersBlock::Count; ++i) {
         const MaxwellRegs::VertexStream& stream = regs.vertex_streams[i];
         VertexBuffersBlock::Buffer& buffer = block.buffers[i];
@@ -184,8 +440,9 @@ void LowerVertexBuffers(const MaxwellRegs& regs, VertexBuffersBlock& block) {
     }
 }
 
-void LowerPrograms(const MaxwellRegs& regs, ProgramTable& table, ProgramNames& names,
-                   ProgramsBlock& block) {
+void Lower(const LoweringSource& source, ProgramsBlock& block) {
+    const MaxwellRegs& regs = source.regs;
+    ProgramNames& names = source.program_names;
     const GpuAddress code_base = regs.program_region.Address();
     for (std::size_t i = 0; i < ProgramsBlock::Count; ++i) {
         if (!regs.IsShaderConfigEnabled(i)) {
@@ -195,17 +452,159 @@ void LowerPrograms(const MaxwellRegs& regs, ProgramTable& table, ProgramNames& n
             regs.rasterize_enable == 0) {
             continue;
         }
-        const ProgramSource source{code_base, code_base + regs.pipelines[i].offset};
-        if (names.handles[i] == 0 || names.sources[i] != source) {
-            names.sources[i] = source;
-            names.handles[i] = table.Handle(source);
+        const ProgramSource program{code_base, code_base + regs.pipelines[i].offset};
+        if (names.handles[i] == 0 || names.sources[i] != program) {
+            names.sources[i] = program;
+            names.handles[i] = source.program_table.Handle(program);
         }
         block.programs[i] = names.handles[i];
     }
 }
 
-std::array<std::uint8_t, MaxwellRegs::NUM_REGS> LoweredRegisterKinds() {
-    std::array<std::uint8_t, MaxwellRegs::NUM_REGS> table{};
+void Lower(const LoweringSource& source, RasterBlock& block) {
+    const MaxwellRegs& regs = source.regs;
+    block.smooth_lines = ToFlag(regs.line_anti_alias_enable);
+    block.line_width = block.smooth_lines != 0 ? regs.line_width_smooth : regs.line_width_aliased;
+    block.point_size = regs.point_size;
+    // The register counts in half units
+    block.depth_bias_constant = regs.depth_bias / 2.0f;
+    block.depth_bias_clamp = regs.depth_bias_clamp;
+    block.depth_bias_slope = regs.slope_scale_depth_bias;
+    block.polygon_mode = static_cast<PolygonMode>(
+        (static_cast<std::uint32_t>(regs.polygon_mode_front) - FirstPolygonMode) & 3);
+    block.cull_face = ToCullFace(regs.gl_cull_face);
+    block.cull_enable = ToFlag(regs.gl_cull_test_enabled);
+    const bool counter_clockwise =
+        regs.gl_front_face == MaxwellRegs::FrontFace::CounterClockWise;
+    block.front_face = counter_clockwise != (regs.window_origin.flip_y != 0)
+                           ? FrontFace::CounterClockwise
+                           : FrontFace::Clockwise;
+    block.depth_bias_points = ToFlag(regs.polygon_offset_point_enable);
+    block.depth_bias_lines = ToFlag(regs.polygon_offset_line_enable);
+    block.depth_bias_polygons = ToFlag(regs.polygon_offset_fill_enable);
+    using GeometryClip = MaxwellRegs::ViewportClipControl::GeometryClip;
+    const GeometryClip clip = regs.viewport_clip_control.geometry_clip;
+    block.depth_clamp = clip != GeometryClip::Passthrough && clip != GeometryClip::FrustumXYZ &&
+                                clip != GeometryClip::FrustumZ
+                            ? 1
+                            : 0;
+    block.discard = regs.rasterize_enable == 0 ? 1 : 0;
+    block.primitive_restart = ToFlag(regs.primitive_restart.enabled);
+    block.provoking_vertex_last =
+        regs.provoking_vertex == MaxwellRegs::ProvokingVertex::Last ? 1 : 0;
+    block.conservative = ToFlag(regs.conservative_raster_enable);
+    block.negative_one_to_one = regs.depth_mode == MaxwellRegs::DepthMode::MinusOneToOne ? 1 : 0;
+    block.lower_left_origin =
+        regs.window_origin.mode != MaxwellRegs::WindowOrigin::Mode::UpperLeft ? 1 : 0;
+    block.count_samples = ToFlag(regs.zpass_pixel_count_enable);
+    // Target independent rasterization over one sample colors: only depth takes the raster
+    // samples, and without depth the draw keeps the color samples
+    const bool resolves = regs.tir_mode == MaxwellRegs::TIRMode::RasterNTargetM &&
+                          regs.anti_alias_raster != MaxwellRegs::AntiAliasRaster::Mode1x1 &&
+                          regs.zeta_enable != 0 &&
+                          regs.anti_alias_samples_mode == MsaaMode::Msaa1x1;
+    block.resolve_color = resolves ? 1 : 0;
+    block.samples = static_cast<SamplePattern>(
+        resolves ? static_cast<std::uint32_t>(regs.anti_alias_raster)
+                 : static_cast<std::uint32_t>(regs.anti_alias_samples_mode));
+    block.alpha_to_coverage = ToFlag(regs.anti_alias_alpha_control.alpha_to_coverage);
+    block.alpha_to_coverage_dither =
+        block.alpha_to_coverage != 0 && regs.alpha_to_coverage_dither ==
+                                            MaxwellRegs::AlphaToCoverageDither::Footprint_2x2
+            ? 1
+            : 0;
+    block.alpha_to_one = ToFlag(regs.anti_alias_alpha_control.alpha_to_one);
+    const MaxwellRegs::Tessellation::Parameters& tess = regs.tessellation.params;
+    block.tess_primitive =
+        static_cast<TessPrimitive>(static_cast<std::uint32_t>(tess.domain_type.Value()));
+    block.tess_spacing =
+        static_cast<TessSpacing>(static_cast<std::uint32_t>(tess.spacing.Value()));
+    block.tess_clockwise = tess.output_primitives.Value() ==
+                                   MaxwellRegs::Tessellation::OutputPrimitives::Triangles_CW
+                               ? 1
+                               : 0;
+    block.patch_vertices = static_cast<std::uint8_t>(regs.patch_vertices);
+}
+
+void Lower(const LoweringSource& source, DepthStencilBlock& block) {
+    const MaxwellRegs& regs = source.regs;
+    block.front = ToStencilFace(regs.stencil_front_op, regs.stencil_front_ref,
+                                regs.stencil_front_mask, regs.stencil_front_func_mask);
+    block.back = regs.stencil_two_side_enable != 0
+                     ? ToStencilFace(regs.stencil_back_op, regs.stencil_back_ref,
+                                     regs.stencil_back_mask, regs.stencil_back_func_mask)
+                     : block.front;
+    block.min_bounds = regs.depth_bounds[0];
+    block.max_bounds = regs.depth_bounds[1];
+    block.depth_compare = ToCompareOp(regs.depth_test_func);
+    block.depth_test = ToFlag(regs.depth_test_enable);
+    block.depth_write = ToFlag(regs.depth_write_enabled);
+    block.bounds_test = ToFlag(regs.depth_bounds_enable);
+    block.stencil_test = ToFlag(regs.stencil_enable);
+    block.early_tests = ToFlag(regs.mandated_early_z);
+}
+
+void Lower(const LoweringSource& source, BlendBlock& block) {
+    const MaxwellRegs& regs = source.regs;
+    for (std::size_t i = 0; i < block.targets.size(); ++i) {
+        BlendBlock::Target& target = block.targets[i];
+        const MaxwellRegs::ColorMask& mask = regs.color_mask[regs.color_mask_common != 0 ? 0 : i];
+        target.write_mask = static_cast<std::uint8_t>(mask.R | mask.G << 1 | mask.B << 2 |
+                                                      mask.A << 3);
+        target.enable = ToFlag(regs.blend.enable[i]);
+        if (regs.blend_per_target_enabled != 0) {
+            LowerBlendTarget(regs.blend_per_target[i], target);
+        } else {
+            LowerBlendTarget(regs.blend, target);
+        }
+    }
+    block.constants = {regs.blend_color.r, regs.blend_color.g, regs.blend_color.b,
+                       regs.blend_color.a};
+    block.alpha_reference = regs.alpha_test_ref;
+    block.alpha_compare =
+        regs.alpha_test_enabled != 0 ? ToCompareOp(regs.alpha_test_func) : CompareOp::Always;
+    const std::uint32_t logic_op = static_cast<std::uint32_t>(regs.logic_op.op) - FirstLogicOp;
+    block.logic_op_enable = ToFlag(regs.logic_op.enable);
+    // An unknown operation leaves the target alone when it is used
+    block.logic_op = logic_op > 15 && block.logic_op_enable != 0
+                         ? LogicOp::NoOp
+                         : static_cast<LogicOp>(logic_op & 15);
+}
+
+void Lower(const LoweringSource& source, VertexInputBlock& block) {
+    const MaxwellRegs& regs = source.regs;
+    for (std::size_t i = 0; i < VertexInputBlock::Count; ++i) {
+        const MaxwellRegs::VertexAttribute& src = regs.vertex_attrib_format[i];
+        if (src.constant == 0) {
+            VertexInputBlock::Attribute& attribute = block.attributes[i];
+            attribute.offset = static_cast<std::uint16_t>(src.offset);
+            attribute.buffer = static_cast<std::uint8_t>(src.buffer);
+            attribute.enable = 1;
+            attribute.layout =
+                static_cast<VertexLayout>(static_cast<std::uint32_t>(src.size.Value()));
+            attribute.numeric =
+                static_cast<VertexNumeric>(static_cast<std::uint32_t>(src.type.Value()));
+        }
+        if (regs.vertex_stream_instances.IsInstancingEnabled(i)) {
+            block.divisors[i] = regs.vertex_streams[i].frequency;
+            block.instanced_mask |= 1U << i;
+        }
+    }
+}
+
+void Lower(const LoweringSource& source, ResourceTablesBlock& block) {
+    const MaxwellRegs& regs = source.regs;
+    const bool linked =
+        regs.sampler_binding == MaxwellRegs::SamplerBinding::ViaHeaderBinding;
+    block.images = regs.tex_header.Address();
+    block.samplers = regs.tex_sampler.Address();
+    block.last_image = regs.tex_header.limit;
+    block.last_sampler = linked ? regs.tex_header.limit : regs.tex_sampler.limit;
+    block.linked_samplers = linked ? 1 : 0;
+}
+
+std::array<KindMask, MaxwellRegs::NUM_REGS> LoweredRegisterKinds() {
+    std::array<KindMask, MaxwellRegs::NUM_REGS> table{};
     const auto mark = [&table](std::size_t first, std::size_t bytes, BlockKind kind) {
         for (std::size_t i = first; i < first + (bytes + 3) / 4; ++i) {
             table[i] |= KindBit(kind);
@@ -231,11 +630,84 @@ std::array<std::uint8_t, MaxwellRegs::NUM_REGS> LoweredRegisterKinds() {
     mark(IR_FIELD(surface_clip), BlockKind::Viewports);
 
     mark(IR_FIELD(vertex_streams), BlockKind::VertexBuffers);
+    for (std::size_t i = 0; i < MaxwellRegs::NumVertexArrays; ++i) {
+        const std::size_t frequency =
+            MAXWELL3D_REG_INDEX(vertex_streams) +
+            (i * sizeof(MaxwellRegs::VertexStream) +
+             offsetof(MaxwellRegs::VertexStream, frequency)) / 4;
+        table[frequency] = KindBit(BlockKind::VertexInput);
+    }
     mark(IR_FIELD(vertex_stream_limits), BlockKind::VertexBuffers);
 
     mark(IR_FIELD(program_region), BlockKind::Programs);
     mark(IR_FIELD(pipelines), BlockKind::Programs);
     mark(IR_FIELD(rasterize_enable), BlockKind::Programs);
+
+    mark(IR_FIELD(line_anti_alias_enable), BlockKind::Raster);
+    mark(IR_FIELD(line_width_smooth), BlockKind::Raster);
+    mark(IR_FIELD(line_width_aliased), BlockKind::Raster);
+    mark(IR_FIELD(point_size), BlockKind::Raster);
+    mark(IR_FIELD(depth_bias), BlockKind::Raster);
+    mark(IR_FIELD(depth_bias_clamp), BlockKind::Raster);
+    mark(IR_FIELD(slope_scale_depth_bias), BlockKind::Raster);
+    mark(IR_FIELD(polygon_mode_front), BlockKind::Raster);
+    mark(IR_FIELD(gl_cull_face), BlockKind::Raster);
+    mark(IR_FIELD(gl_cull_test_enabled), BlockKind::Raster);
+    mark(IR_FIELD(gl_front_face), BlockKind::Raster);
+    mark(IR_FIELD(window_origin), BlockKind::Raster);
+    mark(IR_FIELD(polygon_offset_point_enable), BlockKind::Raster);
+    mark(IR_FIELD(polygon_offset_line_enable), BlockKind::Raster);
+    mark(IR_FIELD(polygon_offset_fill_enable), BlockKind::Raster);
+    mark(IR_FIELD(viewport_clip_control), BlockKind::Raster);
+    mark(IR_FIELD(rasterize_enable), BlockKind::Raster);
+    mark(IR_FIELD(primitive_restart), BlockKind::Raster);
+    mark(IR_FIELD(provoking_vertex), BlockKind::Raster);
+    mark(IR_FIELD(conservative_raster_enable), BlockKind::Raster);
+    mark(IR_FIELD(depth_mode), BlockKind::Raster);
+    mark(IR_FIELD(zpass_pixel_count_enable), BlockKind::Raster);
+    mark(IR_FIELD(tir_mode), BlockKind::Raster);
+    mark(IR_FIELD(anti_alias_raster), BlockKind::Raster);
+    mark(IR_FIELD(anti_alias_samples_mode), BlockKind::Raster);
+    mark(IR_FIELD(zeta_enable), BlockKind::Raster);
+    mark(IR_FIELD(anti_alias_alpha_control), BlockKind::Raster);
+    mark(IR_FIELD(alpha_to_coverage_dither), BlockKind::Raster);
+    mark(IR_FIELD(tessellation.params), BlockKind::Raster);
+    mark(IR_FIELD(patch_vertices), BlockKind::Raster);
+
+    mark(IR_FIELD(stencil_front_op), BlockKind::DepthStencil);
+    mark(IR_FIELD(stencil_back_op), BlockKind::DepthStencil);
+    mark(IR_FIELD(stencil_front_ref), BlockKind::DepthStencil);
+    mark(IR_FIELD(stencil_back_ref), BlockKind::DepthStencil);
+    mark(IR_FIELD(stencil_front_mask), BlockKind::DepthStencil);
+    mark(IR_FIELD(stencil_back_mask), BlockKind::DepthStencil);
+    mark(IR_FIELD(stencil_front_func_mask), BlockKind::DepthStencil);
+    mark(IR_FIELD(stencil_back_func_mask), BlockKind::DepthStencil);
+    mark(IR_FIELD(stencil_two_side_enable), BlockKind::DepthStencil);
+    mark(IR_FIELD(stencil_enable), BlockKind::DepthStencil);
+    mark(IR_FIELD(depth_bounds), BlockKind::DepthStencil);
+    mark(IR_FIELD(depth_bounds_enable), BlockKind::DepthStencil);
+    mark(IR_FIELD(depth_test_func), BlockKind::DepthStencil);
+    mark(IR_FIELD(depth_test_enable), BlockKind::DepthStencil);
+    mark(IR_FIELD(depth_write_enabled), BlockKind::DepthStencil);
+    mark(IR_FIELD(mandated_early_z), BlockKind::DepthStencil);
+
+    mark(IR_FIELD(blend), BlockKind::Blend);
+    mark(IR_FIELD(blend_per_target), BlockKind::Blend);
+    mark(IR_FIELD(blend_per_target_enabled), BlockKind::Blend);
+    mark(IR_FIELD(color_mask), BlockKind::Blend);
+    mark(IR_FIELD(color_mask_common), BlockKind::Blend);
+    mark(IR_FIELD(blend_color), BlockKind::Blend);
+    mark(IR_FIELD(alpha_test_enabled), BlockKind::Blend);
+    mark(IR_FIELD(alpha_test_func), BlockKind::Blend);
+    mark(IR_FIELD(alpha_test_ref), BlockKind::Blend);
+    mark(IR_FIELD(logic_op), BlockKind::Blend);
+
+    mark(IR_FIELD(vertex_attrib_format), BlockKind::VertexInput);
+    mark(IR_FIELD(vertex_stream_instances), BlockKind::VertexInput);
+
+    mark(IR_FIELD(tex_header), BlockKind::ResourceTables);
+    mark(IR_FIELD(tex_sampler), BlockKind::ResourceTables);
+    mark(IR_FIELD(sampler_binding), BlockKind::ResourceTables);
 #undef IR_FIELD
     return table;
 }

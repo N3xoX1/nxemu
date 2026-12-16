@@ -51,6 +51,10 @@ struct ChannelState;
 }
 } // namespace Tegra
 
+namespace VideoCommon::IR {
+struct DrawBlocks;
+}
+
 namespace VideoCommon {
 
 using Tegra::Texture::TICEntry;
@@ -159,9 +163,9 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
 
 public:
 #ifdef NXEMU_GPU_IR
-    /// Targets block of the direct draw being recorded, set by the rasterizer with
-    /// NXEMU_GPU_IR_USE: the render targets come from it instead of the registers
-    const VideoCommon::IR::TargetsBlock* ir_targets{};
+    /// Blocks of the direct draw being recorded, set by the rasterizer with NXEMU_GPU_IR_USE:
+    /// the render targets and the descriptor tables come from them instead of the registers
+    const VideoCommon::IR::DrawBlocks* ir_draw{};
 #endif
 
     explicit TextureCache(Runtime&, Tegra::MaxwellDeviceMemoryManager&);
@@ -258,10 +262,19 @@ public:
             std::min<size_t>(std::max(min_tics, runtime_tracked_tic_count), tic_entries);
         const size_t tsc_count =
             std::min<size_t>(std::max(min_tscs, runtime_tracked_tsc_count), tsc_entries);
-        TrackRuntimeDescriptorTables(maxwell3d->regs.tex_header.Address(), tic_count,
-                                     maxwell3d->regs.tex_sampler.Address(), tsc_count,
+        const GraphicsTables tables = CurrentGraphicsTables();
+        TrackRuntimeDescriptorTables(tables.images, tic_count, tables.samplers, tsc_count,
                                      gpu_memory->MappingGeneration());
     }
+
+    /// Where the image and sampler descriptors of graphics draws are
+    struct GraphicsTables {
+        GPUVAddr images;
+        GPUVAddr samplers;
+        u32 last_image;
+        u32 last_sampler;
+    };
+    [[nodiscard]] GraphicsTables CurrentGraphicsTables() const;
 
     [[nodiscard]] const RenderTargets& CurrentRenderTargets() const noexcept {
         return render_targets;

@@ -719,7 +719,7 @@ void Maxwell3D::CallMethod(u32 method, u32 method_argument, bool is_last_call)
     }
     front_regs.reg_array[method] = argument;
 #ifdef NXEMU_GPU_IR
-    if (const u8 kinds = ir_kinds[method]; kinds != 0) [[unlikely]]
+    if (const VideoCommon::IR::KindMask kinds = ir_kinds[method]; kinds != 0) [[unlikely]]
     {
         ir_dirty |= kinds & VideoCommon::IR::AllKinds;
         if ((kinds & VideoCommon::IR::DrawMethodBit) != 0)
@@ -1387,7 +1387,7 @@ void Maxwell3D::RunBlock(StreamBlock * block)
 void Maxwell3D::BackCallMethod(u32 method, u32 argument, bool is_last_call)
 {
 #ifdef NXEMU_GPU_IR
-    if (const u8 kinds = ir_kinds[method] & VideoCommon::IR::AllKinds; kinds != 0) [[unlikely]]
+    if (const VideoCommon::IR::KindMask kinds = ir_kinds[method] & VideoCommon::IR::AllKinds; kinds != 0) [[unlikely]]
     {
         if (VideoCommon::IR::MaxwellFrontend * const ir = draw_manager->IrFrontend())
         {

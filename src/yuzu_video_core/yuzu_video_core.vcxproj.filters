@@ -465,6 +465,9 @@
     <ClInclude Include="renderer_vulkan\fixed_pipeline_state.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="renderer_vulkan\ir_to_vk.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
     <ClInclude Include="renderer_vulkan\maxwell_to_vk.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
@@ -930,6 +933,9 @@
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_descriptor_pool.cpp">
+      <Filter>Source Files\renderer_vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer_vulkan\vk_draw_state.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_fence_manager.cpp">

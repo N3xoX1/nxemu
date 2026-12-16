@@ -205,9 +205,9 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
 
 public:
 #ifdef NXEMU_GPU_IR
-    /// Vertex buffers block of the direct draw being recorded, set by the rasterizer with
-    /// NXEMU_GPU_IR_USE: the streams come from it instead of the registers
-    const VideoCommon::IR::VertexBuffersBlock* ir_vertex_buffers{};
+    /// Blocks of the direct draw being recorded, set by the rasterizer with NXEMU_GPU_IR_USE:
+    /// the vertex and index buffers come from them instead of the registers
+    const VideoCommon::IR::DrawBlocks* ir_draw{};
 #endif
 
     explicit BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, Runtime& runtime_,
@@ -556,6 +556,37 @@ private:
     void DoUpdateGraphicsBuffers(bool is_indexed);
 
     void DoUpdateComputeBuffers();
+
+    /// Index buffer of the current draw and the part of it the draw reads
+    struct IndexRange {
+        GPUVAddr begin;
+        GPUVAddr end;
+        u32 first;
+        u32 count;
+        u32 index_bytes;
+        Tegra::Engines::Maxwell3D::Regs::IndexFormat format;
+        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology;
+        /// Indices the guest wrote in its command list, not in a buffer. Empty with blocks.
+        std::span<const u8> inline_indices;
+    };
+    [[nodiscard]] IndexRange CurrentIndexRange() const;
+    /// Does the index with all bits set start a new primitive
+    [[nodiscard]] bool RestartsPrimitives() const {
+#ifdef NXEMU_GPU_IR
+        if (ir_draw != nullptr) {
+            return ir_draw->raster->primitive_restart != 0;
+        }
+#endif
+        return maxwell3d->regs.primitive_restart.enabled != 0;
+    }
+    [[nodiscard]] u32 VertexStride(size_t index) const {
+#ifdef NXEMU_GPU_IR
+        if (ir_draw != nullptr) {
+            return ir_draw->vertex_buffers->buffers[index].stride;
+        }
+#endif
+        return maxwell3d->regs.vertex_streams[index].stride;
+    }
 
     void UpdateIndexBuffer();
 

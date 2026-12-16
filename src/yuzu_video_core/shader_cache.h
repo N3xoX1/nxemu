@@ -28,6 +28,10 @@ namespace Tegra::Control {
 struct ChannelState;
 }
 
+namespace VideoCommon::IR {
+struct DrawBlocks;
+}
+
 namespace VideoCommon {
 
 class GenericEnvironment;
@@ -61,11 +65,9 @@ class ShaderCache : public VideoCommon::ChannelSetupCaches<VideoCommon::ChannelI
 
 public:
 #ifdef NXEMU_GPU_IR
-    /// Programs block of the direct draw being recorded, set by the rasterizer with
-    /// NXEMU_GPU_IR_USE: the stages come from it instead of the registers
-    const VideoCommon::IR::ProgramsBlock* ir_programs{};
-    /// Where the programs the block names are
-    const VideoCommon::IR::ProgramTable* ir_program_table{};
+    /// Blocks of the direct draw being recorded, set by the rasterizer with NXEMU_GPU_IR_USE:
+    /// the stages and the pipeline key come from them instead of the registers
+    const VideoCommon::IR::DrawBlocks* ir_draw{};
 #endif
 
     /// @brief Removes shaders inside a given region

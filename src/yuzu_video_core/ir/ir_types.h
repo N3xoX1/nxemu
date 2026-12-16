@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <tuple>
 #include <type_traits>
 
 #include "yuzu_video_core/surface.h"
@@ -45,6 +46,157 @@ enum class IndexFormat : std::uint8_t {
     U8,
     U16,
     U32,
+};
+
+// Pipeline caches on disk store the numbers of the enums below: never renumber them.
+
+enum class CompareOp : std::uint8_t {
+    Never,
+    Less,
+    Equal,
+    LessEqual,
+    Greater,
+    NotEqual,
+    GreaterEqual,
+    Always,
+};
+
+enum class StencilOp : std::uint8_t {
+    Keep,
+    Zero,
+    Replace,
+    IncrementClamp,
+    DecrementClamp,
+    Invert,
+    IncrementWrap,
+    DecrementWrap,
+};
+
+enum class BlendOp : std::uint8_t {
+    Add,
+    Subtract,
+    ReverseSubtract,
+    Min,
+    Max,
+};
+
+enum class BlendFactor : std::uint8_t {
+    Zero,
+    One,
+    SrcColor,
+    OneMinusSrcColor,
+    SrcAlpha,
+    OneMinusSrcAlpha,
+    DstAlpha,
+    OneMinusDstAlpha,
+    DstColor,
+    OneMinusDstColor,
+    SrcAlphaSaturate,
+    Src1Color,
+    OneMinusSrc1Color,
+    Src1Alpha,
+    OneMinusSrc1Alpha,
+    ConstantColor,
+    OneMinusConstantColor,
+    ConstantAlpha,
+    OneMinusConstantAlpha,
+};
+
+enum class LogicOp : std::uint8_t {
+    Clear,
+    And,
+    AndReverse,
+    Copy,
+    AndInverted,
+    NoOp,
+    Xor,
+    Or,
+    Nor,
+    Equivalent,
+    Invert,
+    OrReverse,
+    CopyInverted,
+    OrInverted,
+    Nand,
+    Set,
+};
+
+enum class PolygonMode : std::uint8_t {
+    Point,
+    Line,
+    Fill,
+};
+
+enum class CullFace : std::uint8_t {
+    Front,
+    Back,
+    FrontAndBack,
+};
+
+enum class FrontFace : std::uint8_t {
+    Clockwise,
+    CounterClockwise,
+};
+
+enum class TessPrimitive : std::uint8_t {
+    Isolines,
+    Triangles,
+    Quads,
+};
+
+enum class TessSpacing : std::uint8_t {
+    Equal,
+    FractionalOdd,
+    FractionalEven,
+};
+
+/// Samples of a pixel and where they are. The last four have more coverage than color samples.
+enum class SamplePattern : std::uint8_t {
+    X1 = 0,
+    X2 = 1,
+    X4 = 2,
+    X8 = 3,
+    X8Direct3D = 4,
+    X2Direct3D = 5,
+    X16 = 6,
+    X4Coverage8 = 8,
+    X4Coverage16 = 9,
+    X8Coverage16 = 10,
+    X8Coverage32 = 11,
+};
+
+/// Components of a vertex attribute, from the lowest bits up
+enum class VertexLayout : std::uint8_t {
+    None = 0x00,
+    R32G32B32A32 = 0x01,
+    R32G32B32 = 0x02,
+    R16G16B16A16 = 0x03,
+    R32G32 = 0x04,
+    R16G16B16 = 0x05,
+    R8G8B8A8 = 0x0A,
+    R16G16 = 0x0F,
+    R32 = 0x12,
+    R8G8B8 = 0x13,
+    R8G8 = 0x18,
+    R16 = 0x1B,
+    R8 = 0x1D,
+    A2B10G10R10 = 0x30,
+    B10G11R11 = 0x31,
+    G8R8 = 0x32,
+    X8B8G8R8 = 0x33,
+    A8 = 0x34,
+};
+
+/// How the bits of a vertex attribute become the number the shader reads
+enum class VertexNumeric : std::uint8_t {
+    None,
+    SNorm,
+    UNorm,
+    SInt,
+    UInt,
+    UScaled,
+    SScaled,
+    Float,
 };
 
 /// Swizzle of one viewport output component
@@ -100,6 +252,12 @@ struct TargetsBlock {
     std::uint32_t depth_samples;
     std::uint32_t render_width; ///< render area
     std::uint32_t render_height;
+    /// Format each slot is declared with, Invalid when it is not. Pipelines are made for these: a
+    /// slot can have a format and no target.
+    std::array<VideoCore::Surface::PixelFormat, MaxColors> output_formats;
+    VideoCore::Surface::PixelFormat depth_format; ///< same, Invalid without depth/stencil
+    /// Bit i is set when the fourth component of output i is padding, not alpha
+    std::uint32_t opaque_outputs;
 };
 
 /// Rectangles in guest pixels, from the top left corner of the targets, rows going down
@@ -152,17 +310,135 @@ struct ProgramsBlock {
     std::array<ProgramHandle, Count> programs;
 };
 
+/// Primitive assembly and rasterization. Fields named as a question are 0 or 1.
+struct RasterBlock {
+    float line_width;
+    float point_size;
+    float depth_bias_constant; ///< in units of the depth format
+    float depth_bias_clamp;
+    float depth_bias_slope;
+    PolygonMode polygon_mode;
+    CullFace cull_face;
+    std::uint8_t cull_enable;
+    FrontFace front_face; ///< as seen in the targets, rows going down
+    std::uint8_t depth_bias_points; ///< is the bias applied to points
+    std::uint8_t depth_bias_lines;
+    std::uint8_t depth_bias_polygons;
+    std::uint8_t depth_clamp; ///< clamps depth instead of clipping
+    std::uint8_t discard;     ///< nothing is rasterized
+    std::uint8_t primitive_restart;
+    std::uint8_t smooth_lines;
+    std::uint8_t provoking_vertex_last;
+    std::uint8_t conservative;
+    std::uint8_t negative_one_to_one; ///< clip space depth goes from -1 to 1, not 0 to 1
+    std::uint8_t lower_left_origin;   ///< shaders count rows from the bottom
+    std::uint8_t count_samples;       ///< occlusion counter
+    SamplePattern samples;            ///< of the rasterizer
+    std::uint8_t resolve_color; ///< color has one sample: the draw is averaged into it
+    std::uint8_t alpha_to_coverage;
+    std::uint8_t alpha_to_coverage_dither; ///< over 2x2 pixels, 0 without alpha to coverage
+    std::uint8_t alpha_to_one;
+    TessPrimitive tess_primitive;
+    TessSpacing tess_spacing;
+    std::uint8_t tess_clockwise;
+    std::uint8_t patch_vertices;
+    std::uint8_t pad[3];
+};
+
+struct DepthStencilBlock {
+    struct Face {
+        std::uint32_t reference;
+        std::uint32_t write_mask;
+        std::uint32_t compare_mask;
+        StencilOp fail;
+        StencilOp depth_fail;
+        StencilOp pass;
+        CompareOp compare;
+    };
+    Face front;
+    Face back; ///< the front face when the state has one face
+    float min_bounds;
+    float max_bounds;
+    CompareOp depth_compare;
+    std::uint8_t depth_test;
+    std::uint8_t depth_write;
+    std::uint8_t bounds_test;
+    std::uint8_t stencil_test;
+    std::uint8_t early_tests; ///< tests run before the fragment shader even if it has side effects
+    std::uint8_t pad[2];
+};
+
+struct BlendBlock {
+    struct Target {
+        std::uint8_t enable;
+        std::uint8_t write_mask; ///< bits 0 to 3: red, green, blue, alpha
+        BlendOp color_op;
+        BlendFactor src_color;
+        BlendFactor dst_color;
+        BlendOp alpha_op;
+        BlendFactor src_alpha;
+        BlendFactor dst_alpha;
+    };
+    std::array<Target, TargetsBlock::MaxColors> targets;
+    std::array<float, 4> constants;
+    float alpha_reference;
+    CompareOp alpha_compare; ///< Always without alpha test
+    std::uint8_t logic_op_enable;
+    LogicOp logic_op;
+    std::uint8_t pad;
+};
+
+/// What vertex attributes are made of. Strides are with the vertex buffers.
+struct VertexInputBlock {
+    static constexpr std::size_t Count = 32;
+    /// All zero for an attribute that reads no buffer
+    struct Attribute {
+        std::uint16_t offset;
+        std::uint8_t buffer;
+        std::uint8_t enable;
+        VertexLayout layout;
+        VertexNumeric numeric;
+        std::uint8_t pad[2];
+    };
+    std::array<Attribute, Count> attributes;
+    /// Instances per step of each buffer, 0 when it steps per vertex
+    std::array<std::uint32_t, Count> divisors;
+    std::uint32_t instanced_mask; ///< bit i: buffer i steps per instance
+};
+
+/// Tables that texture and sampler handles index
+struct ResourceTablesBlock {
+    GpuAddress images;
+    GpuAddress samplers;
+    std::uint32_t last_image;   ///< last valid index
+    std::uint32_t last_sampler; ///< same, the one of images when they are linked
+    /// 1: the sampler index of a handle is its image index
+    std::uint32_t linked_samplers;
+    std::uint32_t pad;
+};
+
 enum class BlockKind : std::uint8_t {
     Targets,
     Viewports,
     VertexBuffers,
     Programs,
+    Raster,
+    DepthStencil,
+    Blend,
+    VertexInput,
+    ResourceTables,
     Count,
 };
 constexpr std::size_t NumBlockKinds = static_cast<std::size_t>(BlockKind::Count);
 
+/// Block type of each kind, in BlockKind order
+using BlockTypes = std::tuple<TargetsBlock, ViewportsBlock, VertexBuffersBlock, ProgramsBlock,
+                              RasterBlock, DepthStencilBlock, BlendBlock, VertexInputBlock,
+                              ResourceTablesBlock>;
+static_assert(std::tuple_size_v<BlockTypes> == NumBlockKinds);
+
 /// One bit per BlockKind
-using KindMask = std::uint8_t;
+using KindMask = std::uint16_t;
 constexpr KindMask AllKinds = (1U << NumBlockKinds) - 1;
 constexpr KindMask KindBit(BlockKind kind) {
     return static_cast<KindMask>(1U << static_cast<unsigned>(kind));
@@ -172,8 +448,13 @@ constexpr KindMask KindBit(BlockKind kind) {
 template <typename T>
 inline constexpr bool IsBlock = std::is_trivially_copyable_v<T> &&
                                 std::is_standard_layout_v<T> && sizeof(T) % 4 == 0;
-static_assert(IsBlock<TargetsBlock> && IsBlock<ViewportsBlock> && IsBlock<VertexBuffersBlock> &&
-              IsBlock<ProgramsBlock>);
+static_assert([]<typename... Blocks>(const std::tuple<Blocks...>*) {
+    return (IsBlock<Blocks> && ...);
+}(static_cast<const BlockTypes*>(nullptr)));
+static_assert(sizeof(RasterBlock) == 48 && sizeof(DepthStencilBlock) == 48 &&
+                  sizeof(BlendBlock) == 88 && sizeof(VertexInputBlock) == 388 &&
+                  sizeof(ResourceTablesBlock) == 32,
+              "Blocks have no hidden padding");
 
 // Uniform buffers are not a block: they change on most draws (76 % in TOTK, nearly every
 // content new) and are bound one slot at a time, as NVN binds them. The backend keeps the
@@ -191,8 +472,35 @@ struct DrawArgs {
     Topology topology;
     IndexFormat index_format;
     std::uint8_t indexed;
-    std::uint8_t pad;
+    /// 1: shaders read the draw parameters from the draw, not from a uniform buffer the guest
+    /// fills (a frontend that replaces a guest macro sets it)
+    std::uint8_t host_draw_parameters;
 };
+
+/// Is the depth bias applied to draws of this topology
+inline bool DepthBiasApplies(const RasterBlock& raster, Topology topology) {
+    switch (topology) {
+    case Topology::Points:
+        return raster.depth_bias_points != 0;
+    case Topology::Lines:
+    case Topology::LineLoop:
+    case Topology::LineStrip:
+    case Topology::LinesAdjacency:
+    case Topology::LineStripAdjacency:
+        return raster.depth_bias_lines != 0;
+    default:
+        return raster.depth_bias_polygons != 0;
+    }
+}
+
+/// Bit i is set when the draw writes a component of color output i
+inline std::uint32_t WrittenOutputs(const BlendBlock& blend) {
+    std::uint32_t outputs = 0;
+    for (std::size_t i = 0; i < blend.targets.size(); ++i) {
+        outputs |= (blend.targets[i].write_mask != 0 ? 1U : 0U) << i;
+    }
+    return outputs;
+}
 
 struct DrawCommand {
     std::array<BlockId, NumBlockKinds> blocks;

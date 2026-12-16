@@ -990,8 +990,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         UpdatePointerWindows();
     }
 
-    const Tegra::Engines::Maxwell3D::Regs& regs{maxwell3d->regs};
-    const bool via_header_index{regs.sampler_binding == Maxwell::SamplerBinding::ViaHeaderBinding};
+    const bool via_header_index{HasLinkedSamplers()};
     size_t attachment_read_slot{};
 
     const bool use_large_cache = !Spec::has_texture_buffers && !Spec::has_image_buffers &&
@@ -1377,8 +1376,9 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         }
         if (info.uses_render_area) {
             render_area.uses_render_area = true;
-            render_area.words = {static_cast<float>(regs.surface_clip.width),
-                                 static_cast<float>(regs.surface_clip.height)};
+            const VkExtent2D extent{GuestRenderArea()};
+            render_area.words = {static_cast<float>(extent.width),
+                                 static_cast<float>(extent.height)};
         }
     }};
     if constexpr (Spec::enabled_stages[0]) {
@@ -1758,8 +1758,7 @@ bool GraphicsPipeline::ReadTextureHandles() {
     DrawCache& cache = EnsureDrawCache();
     boost::container::small_vector<VideoCommon::ImageViewInOut, 8>& views = cache.descriptor_views;
     boost::container::small_vector<u32, 8>& sampler_handles = cache.sampler_handles;
-    const bool via_header_index{maxwell3d->regs.sampler_binding ==
-                                Maxwell::SamplerBinding::ViaHeaderBinding};
+    const bool via_header_index{HasLinkedSamplers()};
     size_t view_index{};
     size_t sampler_index{};
     for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
@@ -1840,26 +1839,19 @@ u32 GraphicsPipeline::SelectAttachmentReads(std::span<VideoCommon::ImageViewInOu
     // sharing its image with another one written by the draw no longer holds what was sampled
     const u32 written{framebuffer->DuplicateColorAttachmentMask() != 0 ? ColorWriteMask() : 0};
     const u32 scratch{framebuffer->ColorScratchMask(written)};
-    const Tegra::Engines::Maxwell3D::Regs& regs{maxwell3d->regs};
-    const Maxwell::ViewportTransform& viewport{regs.viewport_transform[0]};
+    const bool lower_left{HasLowerLeftOrigin()};
     // The viewport maps the screen position varying to the texel of the pixel being shaded
     const auto covers{[&](const VideoCommon::Extent3D& size) {
-        if (regs.viewport_scale_offset_enabled == 0 ||
-            viewport.swizzle.x != Maxwell::ViewportSwizzle::PositiveX ||
-            (viewport.swizzle.y != Maxwell::ViewportSwizzle::PositiveY &&
-             (device.IsNvViewportSwizzleSupported() ||
-              viewport.swizzle.y != Maxwell::ViewportSwizzle::NegativeY))) {
-            return false;
-        }
-        const VkViewport host{GetViewportState(device, regs, 0, 1.0f, 0.0f)};
+        const std::optional<VkViewport> host{PlainViewport()};
         const f32 width{static_cast<f32>(size.width)};
         const f32 height{static_cast<f32>(size.height)};
-        return host.x == 0.0f && host.width == width && host.y == height && host.height == -height;
+        return host && host->x == 0.0f && host->width == width && host->y == height &&
+               host->height == -height;
     }};
     const u32 mask{StageInfo(NUM_STAGES - 1).input_attachment_mask};
     u32 reads{NO_ATTACHMENT_READS};
     for (size_t slot = 0; slot < attachment_read_kinds.size(); ++slot) {
-        if (regs.window_origin.mode == Maxwell::WindowOrigin::Mode::LowerLeft &&
+        if (lower_left &&
             attachment_read_kinds[slot] == Shader::PixelLocalRead::FragCoord) {
             // The reflected coordinate may read a different row than the current fragment.
             continue;
@@ -1925,7 +1917,7 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
         {FRAGMENT_STAGE, &StageInfo(FRAGMENT_STAGE)},
     }};
     const Tegra::Engines::Maxwell3D::Regs& regs{maxwell3d->regs};
-    const bool via_header_index{regs.sampler_binding == Maxwell::SamplerBinding::ViaHeaderBinding};
+    const bool via_header_index{HasLinkedSamplers()};
     for (const auto& [stage, info_pointer] : stages) {
         const CompactStageInfo& info{*info_pointer};
         buffer_cache.UnbindGraphicsStorageBuffers(stage);
@@ -2184,9 +2176,23 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
     words[DrawInfo::INDEX_MASK] =
         index_bytes == 1 ? 0xffU : (index_bytes == 2 ? 0xffffU : 0xffffffffU);
     for (size_t index = 0; index < DrawInfo::NUM_ATTRIBUTES; ++index) {
+        u32* const attribute_words{&words[DrawInfo::ATTRIBUTES + index * DrawInfo::ATTRIBUTE_WORDS]};
+#ifdef NXEMU_GPU_IR
+        if (ir_draw != nullptr) {
+            const VideoCommon::IR::VertexInputBlock& input{*ir_draw->vertex_input};
+            const VideoCommon::IR::VertexInputBlock::Attribute& source{input.attributes[index]};
+            attribute_words[DrawInfo::ATTRIBUTE_OFFSET] =
+                misalignments[source.buffer] + source.offset;
+            attribute_words[DrawInfo::ATTRIBUTE_STRIDE] =
+                ir_draw->vertex_buffers->buffers[source.buffer].stride;
+            attribute_words[DrawInfo::ATTRIBUTE_INSTANCED] =
+                (input.instanced_mask >> source.buffer) & 1;
+            attribute_words[DrawInfo::ATTRIBUTE_DIVISOR] = input.divisors[source.buffer];
+            continue;
+        }
+#endif
         const Maxwell::VertexAttribute& attribute{regs.vertex_attrib_format[index]};
         const u32 stream{attribute.buffer};
-        u32* const attribute_words{&words[DrawInfo::ATTRIBUTES + index * DrawInfo::ATTRIBUTE_WORDS]};
         attribute_words[DrawInfo::ATTRIBUTE_OFFSET] = misalignments[stream] + attribute.offset;
         attribute_words[DrawInfo::ATTRIBUTE_STRIDE] = regs.vertex_streams[stream].stride;
         attribute_words[DrawInfo::ATTRIBUTE_INSTANCED] =
@@ -2391,8 +2397,8 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
                          rescaling, samplers_it, views_it, &texture_table_scratch);
     if (fragment_info.uses_render_area) {
         render_area.uses_render_area = true;
-        render_area.words = {static_cast<float>(regs.surface_clip.width),
-                             static_cast<float>(regs.surface_clip.height)};
+        const VkExtent2D extent{GuestRenderArea()};
+        render_area.words = {static_cast<float>(extent.width), static_cast<float>(extent.height)};
     }
     texture_cache.UpdateRenderTargets(false);
     if (ScaleTrace::Active())
@@ -2675,7 +2681,76 @@ VkDescriptorSet GraphicsPipeline::WorkerDescriptorSet(const void* data, u64 tick
     return set;
 }
 
+bool GraphicsPipeline::HasLinkedSamplers() const {
+#ifdef NXEMU_GPU_IR
+    if (ir_draw != nullptr) {
+        return ir_draw->resource_tables->linked_samplers != 0;
+    }
+#endif
+    return maxwell3d->regs.sampler_binding == Maxwell::SamplerBinding::ViaHeaderBinding;
+}
+
+bool GraphicsPipeline::HasLowerLeftOrigin() const {
+#ifdef NXEMU_GPU_IR
+    if (ir_draw != nullptr) {
+        return ir_draw->raster->lower_left_origin != 0;
+    }
+#endif
+    return maxwell3d->regs.window_origin.mode == Maxwell::WindowOrigin::Mode::LowerLeft;
+}
+
+VkExtent2D GraphicsPipeline::GuestRenderArea() const {
+#ifdef NXEMU_GPU_IR
+    if (ir_draw != nullptr) {
+        return {ir_draw->targets->render_width, ir_draw->targets->render_height};
+    }
+#endif
+    const Maxwell& regs{maxwell3d->regs};
+    return {regs.surface_clip.width, regs.surface_clip.height};
+}
+
+Maxwell::PrimitiveTopology GraphicsPipeline::DrawTopology() const {
+#ifdef NXEMU_GPU_IR
+    if (ir_draw != nullptr) {
+        return static_cast<Maxwell::PrimitiveTopology>(ir_draw->command.args.topology);
+    }
+#endif
+    return maxwell3d->draw_manager->GetDrawState().topology;
+}
+
+std::optional<VkViewport> GraphicsPipeline::PlainViewport() const {
+#ifdef NXEMU_GPU_IR
+    if (ir_draw != nullptr) {
+        using VideoCommon::IR::ViewportSwizzle;
+        const VideoCommon::IR::ViewportsBlock& block{*ir_draw->viewports};
+        const std::array<ViewportSwizzle, 4>& swizzle{block.viewports[0].swizzle};
+        const bool plain_y{swizzle[1] == ViewportSwizzle::PositiveY ||
+                           (swizzle[1] == ViewportSwizzle::NegativeY &&
+                            !device.IsNvViewportSwizzleSupported())};
+        if (block.whole_render_area != 0 || swizzle[0] != ViewportSwizzle::PositiveX || !plain_y) {
+            return std::nullopt;
+        }
+        return GetViewportState(device, block, 0, 1.0f, 0.0f);
+    }
+#endif
+    const Maxwell& regs{maxwell3d->regs};
+    const Maxwell::ViewportTransform& viewport{regs.viewport_transform[0]};
+    if (regs.viewport_scale_offset_enabled == 0 ||
+        viewport.swizzle.x != Maxwell::ViewportSwizzle::PositiveX ||
+        (viewport.swizzle.y != Maxwell::ViewportSwizzle::PositiveY &&
+         (device.IsNvViewportSwizzleSupported() ||
+          viewport.swizzle.y != Maxwell::ViewportSwizzle::NegativeY))) {
+        return std::nullopt;
+    }
+    return GetViewportState(device, regs, 0, 1.0f, 0.0f);
+}
+
 u32 GraphicsPipeline::ColorWriteMask() const {
+#ifdef NXEMU_GPU_IR
+    if (ir_draw != nullptr) {
+        return VideoCommon::IR::WrittenOutputs(*ir_draw->blend) & fragment_color_write_mask;
+    }
+#endif
     u32 color_write_mask{};
     const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
@@ -2780,9 +2855,8 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
     }
     const bool is_rescaling{texture_cache.IsRescaling()};
     std::array<f32, 4> render_area_data = render_area.words;
-    if (render_area.uses_render_area &&
-        maxwell3d->regs.window_origin.mode == Maxwell::WindowOrigin::Mode::LowerLeft) {
-        const u32 height = maxwell3d->regs.surface_clip.height;
+    if (render_area.uses_render_area && HasLowerLeftOrigin()) {
+        const u32 height = GuestRenderArea().height;
         render_area_data[2] = static_cast<f32>(
             is_rescaling ? videoSettings.resolution_info.ScaleUp(height) : height);
         render_area_data[3] = 1.0f;
@@ -2942,8 +3016,7 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
     }
     if (dynamic_topology) {
         // Binding a pipeline with a static topology leaves the dynamic one undefined
-        const VkPrimitiveTopology topology{MaxwellToVK::PrimitiveTopology(
-            device, maxwell3d->draw_manager->GetDrawState().topology)};
+        const VkPrimitiveTopology topology{MaxwellToVK::PrimitiveTopology(device, DrawTopology())};
         if (bind_pipeline || topology != bound_topology) {
             bound_topology = topology;
             scheduler.Record([topology](vk::CommandBuffer cmdbuf) {
@@ -2954,12 +3027,17 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
     if (bind_pipeline && device.GetDriverID() == VK_DRIVER_ID_MOLTENVK &&
         key.state.extended_dynamic_state_3_blend != 0) {
         std::array<VkBool32, Maxwell::NumRenderTargets> setup_enables{};
-        const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
         for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
+#ifdef NXEMU_GPU_IR
+            const bool enabled = ir_draw != nullptr ? ir_draw->blend->targets[index].enable != 0
+                                                    : maxwell3d->regs.blend.enable[index] != 0;
+#else
+            const bool enabled = maxwell3d->regs.blend.enable[index] != 0;
+#endif
             const bool integer_format = VideoCore::Surface::IsPixelFormatInteger(
                 DecodeFormat(key.state.color_formats[index]));
             setup_enables[index] =
-                regs.blend.enable[index] != 0 && !integer_format ? VK_TRUE : VK_FALSE;
+                enabled && !integer_format ? VK_TRUE : VK_FALSE;
         }
         scheduler.Record([setup_enables](vk::CommandBuffer cmdbuf) {
             cmdbuf.SetColorBlendEnableEXT(0, setup_enables);

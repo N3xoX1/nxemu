@@ -1066,8 +1066,17 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(bool is_indirect) {
     if (progressive_warmup) progressive_warmup->PublishReady();
     skipped_unfinished = false;
 
-    const Tegra::Engines::PrimitiveTopology topology = maxwell3d->draw_manager->GetDrawState().topology;
-    if (CanReuseLastLookup(topology)) {
+    Tegra::Engines::PrimitiveTopology topology = maxwell3d->draw_manager->GetDrawState().topology;
+    Tegra::Engines::Maxwell3D::EngineHint hint = maxwell3d->engine_state;
+#ifdef NXEMU_GPU_IR
+    if (ir_draw != nullptr) {
+        const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
+        topology = static_cast<Tegra::Engines::PrimitiveTopology>(args.topology);
+        hint = args.host_draw_parameters != 0 ? Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro
+                                              : Tegra::Engines::Maxwell3D::EngineHint::None;
+    }
+#endif
+    if (CanReuseLastLookup(topology, hint)) {
         return BuiltPipeline(current_pipeline);
     }
     before_blocking_lookup();
@@ -1078,14 +1087,15 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(bool is_indirect) {
         fast_lookup_pipeline = pipeline;
         fast_lookup_engine = maxwell3d;
         fast_lookup_topology = topology;
-        fast_lookup_hint = maxwell3d->engine_state;
+        fast_lookup_hint = hint;
         fast_lookup_revision = cbuf_size_dependencies.Revision();
     }
     return pipeline;
 }
 
 bool PipelineCache::CanReuseLastLookup(
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) const {
+    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology,
+    Tegra::Engines::Maxwell3D::EngineHint hint) const {
     const Tegra::Engines::Maxwell3D::DirtyState& dirty = maxwell3d->dirty;
     // program_region and rasterize_enable are pipeline_key_registers, and fast_lookup_engine
     // detects channel switches, so StagesMatchRegisters() is redundant on this hot path.
@@ -1093,7 +1103,7 @@ bool PipelineCache::CanReuseLastLookup(
            !shader_infos_stale.load(std::memory_order_relaxed) &&
            fast_lookup_pipeline != nullptr && fast_lookup_pipeline == current_pipeline &&
            fast_lookup_engine == maxwell3d && fast_lookup_topology == topology &&
-           fast_lookup_hint == maxwell3d->engine_state &&
+           fast_lookup_hint == hint &&
            fast_lookup_revision == cbuf_size_dependencies.Revision();
 }
 
@@ -1103,7 +1113,14 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
         return nullptr;
     }
     graphics_key.state.RestoreMaskedFields(unmasked_fields);
-    graphics_key.state.Refresh(*maxwell3d, dynamic_features);
+#ifdef NXEMU_GPU_IR
+    if (ir_draw != nullptr) {
+        graphics_key.state.Refresh(*maxwell3d, *ir_draw, dynamic_features);
+    } else
+#endif
+    {
+        graphics_key.state.Refresh(*maxwell3d, dynamic_features);
+    }
     graphics_key.state.SaveMaskedFields(unmasked_fields);
     // A vertex A program also reads attributes; its inputs are not in the vertex B header
     const u64 vertex_inputs{shader_infos[1] && graphics_key.unique_hashes[1] != 0 &&
@@ -1118,7 +1135,13 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
         });
     graphics_key.texture_pool = {};
     if ((graphics_cbuf_size_state.ExtraMask() & VideoCommon::TEXTURE_POOL_SIZE_BIT) != 0) {
+#ifdef NXEMU_GPU_IR
+        const Shader::TexturePoolInfo pool =
+            ir_draw != nullptr ? VideoCommon::GraphicsTexturePoolInfo(*ir_draw->resource_tables)
+                               : VideoCommon::GraphicsTexturePoolInfo(maxwell3d->regs);
+#else
         const Shader::TexturePoolInfo pool = VideoCommon::GraphicsTexturePoolInfo(maxwell3d->regs);
+#endif
         graphics_key.texture_pool = {pool.num_textures,
                                      pool.linked_samplers ? 0U : pool.num_samplers};
     }
@@ -2466,6 +2489,13 @@ bool PipelineCache::ShouldWaitForAsyncPipeline() const noexcept {
     if (wait_for_current_draw) {
         return true;
     }
+#ifdef NXEMU_GPU_IR
+    if (ir_draw != nullptr) {
+        // Such a draw has no transform feedback and is not indirect
+        return ir_draw->targets->depth_format == VideoCore::Surface::PixelFormat::Invalid &&
+               ir_draw->command.args.count <= 6;
+    }
+#endif
     // Transform feedback writes buffers that later draws read, so skipping it is not temporary.
     if (maxwell3d->regs.transform_feedback_enabled != 0) {
         return true;

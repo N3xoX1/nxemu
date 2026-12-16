@@ -174,6 +174,7 @@
     <ClInclude Include="renderer_null\renderer_null.h" />
     <ClInclude Include="renderer_vulkan\blit_image.h" />
     <ClInclude Include="renderer_vulkan\fixed_pipeline_state.h" />
+    <ClInclude Include="renderer_vulkan\ir_to_vk.h" />
     <ClInclude Include="renderer_vulkan\maxwell_to_vk.h" />
     <ClInclude Include="renderer_vulkan\pipeline_helper.h" />
     <ClInclude Include="renderer_vulkan\pipeline_statistics.h" />
@@ -357,6 +358,7 @@
     <ClCompile Include="renderer_vulkan\vk_compute_pipeline.cpp" />
     <ClCompile Include="renderer_vulkan\vk_descriptor_pool.cpp" />
     <ClCompile Include="renderer_vulkan\vk_display.cpp" />
+    <ClCompile Include="renderer_vulkan\vk_draw_state.cpp" />
     <ClCompile Include="renderer_vulkan\vk_fence_manager.cpp" />
     <ClCompile Include="renderer_vulkan\vk_gpu_timer.cpp" />
     <ClCompile Include="renderer_vulkan\vk_graphics_pipeline.cpp" />

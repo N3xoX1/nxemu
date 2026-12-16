@@ -686,9 +686,9 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
         std::min(std::max<size_t>(images, new_channel ? 0 : runtime_tics.size()), max_images);
     const size_t sampler_count =
         std::min(std::max<size_t>(samplers, new_channel ? 0 : runtime_tscs.size()), max_samplers);
-    TrackRuntimeDescriptorTables(maxwell3d->regs.tex_header.Address(), image_count,
-                                 maxwell3d->regs.tex_sampler.Address(), sampler_count,
-                                 mapping_generation);
+    const GraphicsTables descriptor_tables = CurrentGraphicsTables();
+    TrackRuntimeDescriptorTables(descriptor_tables.images, image_count, descriptor_tables.samplers,
+                                 sampler_count, mapping_generation);
     const bool need_snapshot = new_channel || mapping_changed || !runtime_tables_tracked ||
                                runtime_snapshot_epoch != runtime_table_epoch ||
                                image_count != runtime_tics.size() ||
@@ -1117,24 +1117,37 @@ typename P::Sampler & TextureCache<P>::GetSampler(SamplerId id) noexcept
 }
 
 template <class P>
+typename TextureCache<P>::GraphicsTables TextureCache<P>::CurrentGraphicsTables() const
+{
+#ifdef NXEMU_GPU_IR
+    if (ir_draw != nullptr)
+    {
+        const VideoCommon::IR::ResourceTablesBlock & block = *ir_draw->resource_tables;
+        return {block.images, block.samplers, block.last_image, block.last_sampler};
+    }
+#endif
+    using SamplerBinding = Tegra::Engines::Maxwell3D::Regs::SamplerBinding;
+    const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
+    const bool linked_tsc = regs.sampler_binding == SamplerBinding::ViaHeaderBinding;
+    return {regs.tex_header.Address(), regs.tex_sampler.Address(), regs.tex_header.limit,
+            linked_tsc ? regs.tex_header.limit : regs.tex_sampler.limit};
+}
+
+template <class P>
 void TextureCache<P>::SynchronizeGraphicsDescriptors()
 {
-    using SamplerBinding = Tegra::Engines::Maxwell3D::Regs::SamplerBinding;
-    const bool linked_tsc = maxwell3d->regs.sampler_binding == SamplerBinding::ViaHeaderBinding;
-    const u32 tic_limit = maxwell3d->regs.tex_header.limit;
-    const u32 tsc_limit = linked_tsc ? tic_limit : maxwell3d->regs.tex_sampler.limit;
-    if (channel_state->graphics_sampler_table.Synchronize(maxwell3d->regs.tex_sampler.Address(),
-                                                          tsc_limit))
+    const GraphicsTables tables = CurrentGraphicsTables();
+    const u32 tic_limit = tables.last_image;
+    const u32 tsc_limit = tables.last_sampler;
+    if (channel_state->graphics_sampler_table.Synchronize(tables.samplers, tsc_limit))
     {
         channel_state->graphics_sampler_ids.resize(tsc_limit + 1, CORRUPT_ID);
     }
-    if (channel_state->graphics_image_table.Synchronize(maxwell3d->regs.tex_header.Address(),
-                                                        tic_limit))
+    if (channel_state->graphics_image_table.Synchronize(tables.images, tic_limit))
     {
         channel_state->graphics_image_view_ids.resize(tic_limit + 1, CORRUPT_ID);
     }
-    TrackGraphicsDescriptorTables(maxwell3d->regs.tex_header.Address(), tic_limit,
-                                  maxwell3d->regs.tex_sampler.Address(), tsc_limit);
+    TrackGraphicsDescriptorTables(tables.images, tic_limit, tables.samplers, tsc_limit);
 }
 
 template <class P>
@@ -1649,7 +1662,7 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
         render_targets.draw_buffers[index] = static_cast<u8>(maxwell3d->regs.rt_control.Map(index));
     }
 #ifdef NXEMU_GPU_IR
-    if (const VideoCommon::IR::TargetsBlock * const block = ir_targets)
+    if (const VideoCommon::IR::TargetsBlock * const block = ir_draw != nullptr ? ir_draw->targets : nullptr)
     {
         // Step 3 of the GPU IR: output slots and render area come from the draw's block
         bool differs = clip_width != block->render_width || clip_height != block->render_height;
@@ -4517,7 +4530,7 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count
 {
     const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
 #ifdef NXEMU_GPU_IR
-    if (const VideoCommon::IR::TargetsBlock * const block = ir_targets)
+    if (const VideoCommon::IR::TargetsBlock * const block = ir_draw != nullptr ? ir_draw->targets : nullptr)
     {
         // Step 3 of the GPU IR: the target comes from the draw's block
         const VideoCommon::IR::TargetsBlock::Surface & surface = block->colors[index];
@@ -4571,7 +4584,7 @@ ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
 {
     const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
 #ifdef NXEMU_GPU_IR
-    if (const VideoCommon::IR::TargetsBlock * const block = ir_targets)
+    if (const VideoCommon::IR::TargetsBlock * const block = ir_draw != nullptr ? ir_draw->targets : nullptr)
     {
         // Step 3 of the GPU IR: the target comes from the draw's block. Verify compares it
         // with the register path below.

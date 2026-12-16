@@ -10,6 +10,8 @@
 #include <memory>
 #include <random>
 #include <thread>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "video_settings.h"
@@ -47,29 +49,31 @@ Block ZeroBlock() {
     return block;
 }
 
-ViewportsBlock Viewports(const Regs& regs) {
-    ViewportsBlock block = ZeroBlock<ViewportsBlock>();
-    LowerViewports(regs, block);
+template <typename Block>
+Block Lowered(const Regs& regs, ProgramTable& table) {
+    ProgramNames names;
+    Block block = ZeroBlock<Block>();
+    Lower(LoweringSource{regs, table, names}, block);
     return block;
+}
+
+/// For the blocks that name no program
+template <typename Block>
+Block Lowered(const Regs& regs) {
+    ProgramTable table;
+    return Lowered<Block>(regs, table);
+}
+
+ViewportsBlock Viewports(const Regs& regs) {
+    return Lowered<ViewportsBlock>(regs);
 }
 
 TargetsBlock Targets(const Regs& regs) {
-    TargetsBlock block = ZeroBlock<TargetsBlock>();
-    LowerTargets(regs, block);
-    return block;
+    return Lowered<TargetsBlock>(regs);
 }
 
 VertexBuffersBlock VertexBuffers(const Regs& regs) {
-    VertexBuffersBlock block = ZeroBlock<VertexBuffersBlock>();
-    LowerVertexBuffers(regs, block);
-    return block;
-}
-
-ProgramsBlock Programs(const Regs& regs, ProgramTable& table) {
-    ProgramNames names;
-    ProgramsBlock block = ZeroBlock<ProgramsBlock>();
-    LowerPrograms(regs, table, names, block);
-    return block;
+    return Lowered<VertexBuffersBlock>(regs);
 }
 
 void TestViewportsMatchRegisters() {
@@ -284,27 +288,155 @@ void TestPrograms() {
     ProgramNames decode_names;
     ProgramNames gpu_names;
     ProgramsBlock block = ZeroBlock<ProgramsBlock>();
-    LowerPrograms(*regs, table, decode_names, block);
+    Lower(LoweringSource{*regs, table, decode_names}, block);
     Check(block.programs[0] == 0 && block.programs[1] != 0 && block.programs[5] == 0,
           "VertexB is always on, the fragment stage is off without rasterization");
     Check(table.Source(block.programs[1]) == ProgramSource{0x100000, 0x100030}, "program source");
     regs->rasterize_enable = 1;
     ProgramsBlock other = ZeroBlock<ProgramsBlock>();
-    LowerPrograms(*regs, table, gpu_names, other);
+    Lower(LoweringSource{*regs, table, gpu_names}, other);
     Check(other.programs[1] == block.programs[1], "both sides give a program the same handle");
     Check(table.Source(other.programs[5]) == ProgramSource{0x100000, 0x100500}, "fragment program");
     // Another region with the same first byte is another program: branches have another base
     regs->program_region.address_low = 0x100010;
     regs->pipelines[1].offset = 0x20;
     other = ZeroBlock<ProgramsBlock>();
-    LowerPrograms(*regs, table, gpu_names, other);
+    Lower(LoweringSource{*regs, table, gpu_names}, other);
     Check(other.programs[1] != block.programs[1], "the code region is part of the name");
+}
+
+void TestRaster() {
+    std::unique_ptr<Regs> regs = EmptyRegs();
+    regs->line_width_aliased = 2.0f;
+    regs->line_width_smooth = 3.0f;
+    regs->depth_bias = 8.0f;
+    regs->gl_cull_test_enabled = 1;
+    regs->gl_cull_face = Regs::CullFace::FrontAndBack;
+    regs->gl_front_face = Regs::FrontFace::ClockWise;
+    regs->polygon_mode_front = Regs::PolygonMode::Line;
+    regs->rasterize_enable = 1;
+    regs->polygon_offset_line_enable = 1;
+    RasterBlock block = Lowered<RasterBlock>(*regs);
+    Check(block.line_width == 2.0f && block.smooth_lines == 0, "aliased line width");
+    Check(block.depth_bias_constant == 4.0f, "the depth bias register counts in half units");
+    Check(block.cull_enable == 1 && block.cull_face == CullFace::FrontAndBack, "culling");
+    Check(block.front_face == FrontFace::Clockwise && block.polygon_mode == PolygonMode::Line,
+          "front face and polygon mode");
+    Check(block.discard == 0 && block.resolve_color == 0, "rasterizes");
+    Check(DepthBiasApplies(block, Topology::LineStrip) &&
+              !DepthBiasApplies(block, Topology::Triangles) &&
+              !DepthBiasApplies(block, Topology::Points),
+          "the depth bias follows the topology");
+    regs->line_anti_alias_enable = 1;
+    regs->window_origin.flip_y.Assign(1);
+    regs->rasterize_enable = 0;
+    block = Lowered<RasterBlock>(*regs);
+    Check(block.line_width == 3.0f, "smooth line width");
+    Check(block.front_face == FrontFace::CounterClockwise, "a flipped window flips the faces");
+    Check(block.discard == 1, "no rasterization");
+}
+
+void TestDepthStencil() {
+    std::unique_ptr<Regs> regs = EmptyRegs();
+    regs->stencil_enable = 1;
+    regs->stencil_front_ref = 7;
+    regs->stencil_front_mask = 0xF0;
+    regs->stencil_front_func_mask = 0x0F;
+    regs->stencil_back_ref = 9;
+    // Both ways to write an operation: Direct3D and OpenGL
+    regs->stencil_front_op.fail = Regs::StencilOp::Op::Zero_D3D;
+    regs->stencil_front_op.zpass = Regs::StencilOp::Op::Replace_GL;
+    regs->stencil_front_op.zfail = Regs::StencilOp::Op::Keep_GL;
+    regs->stencil_front_op.func = Regs::ComparisonOp::GreaterEqual_GL;
+    regs->depth_test_func = Regs::ComparisonOp::Less_D3D;
+    regs->depth_test_enable = 1;
+    DepthStencilBlock block = Lowered<DepthStencilBlock>(*regs);
+    Check(block.front.reference == 7 && block.front.write_mask == 0xF0 &&
+              block.front.compare_mask == 0x0F,
+          "stencil values");
+    Check(block.front.fail == StencilOp::Zero && block.front.pass == StencilOp::Replace &&
+              block.front.depth_fail == StencilOp::Keep,
+          "stencil operations");
+    Check(block.front.compare == CompareOp::GreaterEqual &&
+              block.depth_compare == CompareOp::Less && block.depth_test == 1,
+          "comparisons");
+    Check(std::memcmp(&block.front, &block.back, sizeof(block.front)) == 0,
+          "one sided stencil uses the front face on both sides");
+    regs->stencil_two_side_enable = 1;
+    block = Lowered<DepthStencilBlock>(*regs);
+    Check(block.back.reference == 9, "two sided stencil");
+}
+
+void TestBlend() {
+    std::unique_ptr<Regs> regs = EmptyRegs();
+    regs->color_mask_common = 1;
+    regs->color_mask[0].R.Assign(1);
+    regs->color_mask[0].A.Assign(1);
+    regs->color_mask[1].G.Assign(1);
+    regs->blend.enable[2] = 1;
+    regs->blend.color_op = Regs::Blend::Equation::Max_GL;
+    regs->blend.color_source = Regs::Blend::Factor::SourceAlpha_GL;
+    regs->blend.color_dest = Regs::Blend::Factor::OneMinusSourceAlpha_D3D;
+    BlendBlock block = Lowered<BlendBlock>(*regs);
+    Check(block.targets[0].write_mask == 0b1001 && block.targets[7].write_mask == 0b1001,
+          "one color mask for every target");
+    Check(WrittenOutputs(block) == 0xFF, "every output is written");
+    Check(block.targets[2].enable == 1 && block.targets[3].enable == 0, "blend enables");
+    Check(block.targets[0].color_op == BlendOp::Max &&
+              block.targets[0].src_color == BlendFactor::SrcAlpha &&
+              block.targets[0].dst_color == BlendFactor::OneMinusSrcAlpha,
+          "blend function");
+    Check(block.alpha_compare == CompareOp::Always, "no alpha test");
+    regs->color_mask_common = 0;
+    regs->alpha_test_enabled = 1;
+    regs->alpha_test_func = Regs::ComparisonOp::Greater_GL;
+    block = Lowered<BlendBlock>(*regs);
+    Check(WrittenOutputs(block) == 0b11, "a color mask per target");
+    Check(block.alpha_compare == CompareOp::Greater, "alpha test");
+}
+
+void TestVertexInput() {
+    std::unique_ptr<Regs> regs = EmptyRegs();
+    for (std::size_t i = 0; i < VertexInputBlock::Count; ++i) {
+        regs->vertex_attrib_format[i].constant.Assign(1);
+        regs->vertex_attrib_format[i].offset.Assign(0x44);
+    }
+    regs->vertex_attrib_format[3].constant.Assign(0);
+    regs->vertex_attrib_format[3].buffer.Assign(5);
+    regs->vertex_streams[5].frequency = 2;
+    regs->vertex_streams[6].frequency = 3;
+    regs->vertex_stream_instances.is_instanced[5] = 1;
+    const VertexInputBlock block = Lowered<VertexInputBlock>(*regs);
+    Check(block.attributes[3].enable == 1 && block.attributes[3].buffer == 5 &&
+              block.attributes[3].offset == 0x44,
+          "vertex attribute");
+    Check(block.attributes[2].enable == 0 && block.attributes[2].offset == 0,
+          "a constant attribute reads nothing");
+    Check(block.instanced_mask == 1U << 5 && block.divisors[5] == 2 && block.divisors[6] == 0,
+          "only instanced buffers have a divisor");
+}
+
+void TestResourceTables() {
+    std::unique_ptr<Regs> regs = EmptyRegs();
+    regs->tex_header.address_low = 0x1000;
+    regs->tex_header.limit = 99;
+    regs->tex_sampler.address_low = 0x2000;
+    regs->tex_sampler.limit = 9;
+    regs->sampler_binding = Regs::SamplerBinding::Independently;
+    ResourceTablesBlock block = Lowered<ResourceTablesBlock>(*regs);
+    Check(block.images == 0x1000 && block.samplers == 0x2000 && block.last_image == 99 &&
+              block.last_sampler == 9 && block.linked_samplers == 0,
+          "image and sampler tables");
+    regs->sampler_binding = Regs::SamplerBinding::ViaHeaderBinding;
+    block = Lowered<ResourceTablesBlock>(*regs);
+    Check(block.last_sampler == 99 && block.linked_samplers == 1,
+          "linked samplers are indexed by the image");
 }
 
 /// A write to a register outside the table must not change its block: the decode side would send
 /// nothing and the draw would use an old block
 void TestRegisterKinds() {
-    const std::array<std::uint8_t, Regs::NUM_REGS> kinds = LoweredRegisterKinds();
+    const std::array<KindMask, Regs::NUM_REGS> kinds = LoweredRegisterKinds();
     ProgramTable table;
     for (const bool transform : {false, true}) {
         // A state where every field matters: two targets, depth, streams and stages enabled
@@ -330,27 +462,39 @@ void TestRegisterKinds() {
         for (std::size_t i = 0; i < ProgramsBlock::Count; ++i) {
             regs->pipelines[i].enable.Assign(1);
         }
+        regs->line_anti_alias_enable = transform ? 1 : 0;
+        regs->stencil_two_side_enable = 1;
+        regs->alpha_test_enabled = 1;
+        regs->logic_op.enable = 1;
+        regs->blend_per_target_enabled = transform ? 1 : 0;
+        regs->blend.separate_alpha = 1;
+        for (std::size_t i = 0; i < 8; ++i) {
+            regs->blend_per_target[i].separate_alpha = 1;
+        }
+        regs->anti_alias_alpha_control.alpha_to_coverage.Assign(1);
+        for (std::size_t i = 0; i < Regs::NumVertexArrays; ++i) {
+            regs->vertex_stream_instances.is_instanced[i] = 1;
+        }
         // Lowers again after each write every block the register is not marked for
-        const TargetsBlock targets = Targets(*regs);
-        const ViewportsBlock viewports = Viewports(*regs);
-        const VertexBuffersBlock vertex_buffers = VertexBuffers(*regs);
-        const ProgramsBlock programs = Programs(*regs, table);
-        const auto same = [](const auto& a, const auto& b) {
-            return std::memcmp(&a, &b, sizeof(a)) == 0;
-        };
+        const BlockTypes blocks = [&regs, &table]<typename... Blocks>(const std::tuple<Blocks...>*) {
+            return BlockTypes{Lowered<Blocks>(*regs, table)...};
+        }(static_cast<const BlockTypes*>(nullptr));
         for (std::size_t reg = 0; reg < Regs::NUM_REGS; ++reg) {
             const std::uint32_t old = regs->reg_array[reg];
-            const auto marked = [&kinds, reg](BlockKind kind) {
-                return (kinds[reg] & KindBit(kind)) != 0;
-            };
             bool ok = true;
-            for (const std::uint32_t bits : {0x1U, 0x10U, 0x10000U}) {
+            const auto unchanged = [&]<std::size_t... index>(std::index_sequence<index...>) {
+                const auto check = [&]<typename Block>(const Block& before, std::size_t kind) {
+                    if ((kinds[reg] >> kind & 1) != 0) {
+                        return true;
+                    }
+                    const Block after = Lowered<Block>(*regs, table);
+                    return std::memcmp(&before, &after, sizeof(Block)) == 0;
+                };
+                return (check(std::get<index>(blocks), index) && ...);
+            };
+            for (const std::uint32_t bits : {0x1U, 0x2U, 0x10U, 0x10000U, 0x80000000U}) {
                 regs->reg_array[reg] = old ^ bits;
-                ok &= marked(BlockKind::Targets) || same(targets, Targets(*regs));
-                ok &= marked(BlockKind::Viewports) || same(viewports, Viewports(*regs));
-                ok &= marked(BlockKind::VertexBuffers) ||
-                      same(vertex_buffers, VertexBuffers(*regs));
-                ok &= marked(BlockKind::Programs) || same(programs, Programs(*regs, table));
+                ok &= unchanged(std::make_index_sequence<NumBlockKinds>{});
             }
             regs->reg_array[reg] = old;
             if (!ok) {
@@ -462,6 +606,11 @@ int main() {
     TestTargets();
     TestVertexBuffers();
     TestPrograms();
+    TestRaster();
+    TestDepthStencil();
+    TestBlend();
+    TestVertexInput();
+    TestResourceTables();
     TestRegisterKinds();
     TestArena();
     TestProgramTable();
