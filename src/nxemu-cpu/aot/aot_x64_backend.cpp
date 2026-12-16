@@ -656,8 +656,13 @@ void OwnCompiler::Terminal(size_t bi) {
         break;
     }
     default: {
-        // Back to the dispatcher after the block (MSR FPCR, IC IVAU): its body has run here
-        c.mov(rax, b.end_pc);
+        // Back to the dispatcher after the block (MSR FPCR, IC IVAU): its body has run here.
+        // A branch to address 0 goes on there instead.
+        if (b.exit_to_zero) {
+            c.xor_(eax, eax);
+        } else {
+            c.mov(rax, b.end_pc);
+        }
         c.mov(qword[r15 + kStPC], rax);
         SetExit(AotExitUnsupported);
         c.xor_(eax, eax);

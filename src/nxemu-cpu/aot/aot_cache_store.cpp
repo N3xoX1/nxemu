@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <system_error>
 #include <type_traits>
 
@@ -38,6 +39,11 @@ constexpr uint32_t kMaxCodeBytesPerEntry = 32u << 20;
 constexpr uint32_t kMaxTableCount = 1u << 20;
 constexpr uint32_t kEntryZstdFlag = 0x80000000u;
 constexpr uint32_t kMaxEntryPayloadBytes = 64u << 20;
+// Entries are grouped into chunks of about this many raw bytes, compressed together: the native
+// code of different functions repeats a lot, a single function is too small for zstd to see it.
+constexpr size_t kChunkTargetBytes = 1u << 20;
+constexpr uint32_t kMaxChunkRawBytes = kMaxEntryPayloadBytes + (2u << 20);
+constexpr int kChunkZstdLevel = 3;
 
 uint64_t Mix64(uint64_t x) {
     x ^= x >> 30;
@@ -70,6 +76,24 @@ public:
         const size_t pos = m_out.size();
         m_out.resize(pos + n);
         std::memcpy(m_out.data() + pos, ptr, n);
+    }
+
+    // LEB128, and zigzag for signed values
+    void WriteVar(uint64_t v) {
+        while (v >= 0x80) {
+            m_out.push_back(static_cast<uint8_t>(v | 0x80));
+            v >>= 7;
+        }
+        m_out.push_back(static_cast<uint8_t>(v));
+    }
+
+    void WriteSigned(int64_t v) {
+        WriteVar((static_cast<uint64_t>(v) << 1) ^ static_cast<uint64_t>(v >> 63));
+    }
+
+    // Difference of two unsigned values, wrapping
+    void WriteDelta(uint64_t value, uint64_t prev) {
+        WriteSigned(static_cast<int64_t>(value - prev));
     }
 
 private:
@@ -111,6 +135,51 @@ public:
         const uint8_t* ptr = m_data + m_pos;
         m_pos += n;
         return ptr;
+    }
+
+    bool ReadVar(uint64_t& out) {
+        out = 0;
+        for (unsigned shift = 0; shift < 64; shift += 7) {
+            if (m_pos >= m_size) return false;
+            const uint8_t b = m_data[m_pos++];
+            out |= static_cast<uint64_t>(b & 0x7f) << shift;
+            if (!(b & 0x80)) return shift < 63 || b <= 1;
+        }
+        return false;
+    }
+
+    template <typename T>
+    bool ReadVarAs(T& out) {
+        uint64_t v;
+        if (!ReadVar(v) || v > static_cast<uint64_t>(std::numeric_limits<T>::max())) return false;
+        out = static_cast<T>(v);
+        return true;
+    }
+
+    bool ReadSigned(int64_t& out) {
+        uint64_t v;
+        if (!ReadVar(v)) return false;
+        out = static_cast<int64_t>((v >> 1) ^ (~(v & 1) + 1));
+        return true;
+    }
+
+    template <typename T>
+    bool ReadSignedAs(T& out) {
+        int64_t v;
+        if (!ReadSigned(v) || v < std::numeric_limits<T>::min() || v > std::numeric_limits<T>::max()) return false;
+        out = static_cast<T>(v);
+        return true;
+    }
+
+    // value = prev + signed delta, wrapping; T bounds the result
+    template <typename T>
+    bool ReadDelta(T& out, uint64_t prev) {
+        int64_t d;
+        if (!ReadSigned(d)) return false;
+        const uint64_t v = prev + static_cast<uint64_t>(d);
+        if (v > static_cast<uint64_t>(std::numeric_limits<T>::max())) return false;
+        out = static_cast<T>(v);
+        return true;
     }
 
 private:
@@ -201,12 +270,57 @@ bool WriteEntryPayload(const AotEntry& e, std::vector<uint8_t>& out) {
         }
         w.WriteTable(code_buf);
     }
-    w.WriteTable(e.guest_ranges);
-    w.WriteTable(e.slots);
-    w.WriteTable(e.relocations);
-    w.WriteTable(e.trap_sites);
-    w.WriteTable(e.resume_sites);
-    w.WriteTable(e.exit_sites);
+    // Tables: offsets as differences from the previous row, small fields as LEB128
+    uint64_t prev = 0;
+    for (const AotCodeRange& r : e.guest_ranges) {
+        w.WriteDelta(r.module_offset, prev);
+        w.WriteVar(r.size);
+        w.WriteVar(r.reserved);
+        w.WritePod(r.content_hash);
+        prev = r.module_offset + r.size;
+    }
+    for (const AotSlot& slot : e.slots) {
+        w.WriteVar(slot.slot_index);
+        w.WriteVar(static_cast<uint16_t>(slot.kind));
+        w.WriteVar(slot.reserved);
+        w.WriteVar(slot.target_module_offset);
+    }
+    prev = 0;
+    for (const AotRelocation& rel : e.relocations) {
+        w.WriteDelta(rel.code_offset, prev);
+        w.WriteVar(static_cast<uint16_t>(rel.kind));
+        w.WriteVar(rel.reserved);
+        w.WriteVar(rel.target_index);
+        w.WriteSigned(rel.addend);
+        prev = rel.code_offset;
+    }
+    prev = 0;
+    for (const AotTrapSite& t : e.trap_sites) {
+        w.WriteDelta(t.host_offset, prev);
+        w.WriteDelta(t.resume_offset, t.host_offset);
+        const uint8_t regs[4] = {t.kind, t.bytes, t.va_reg, t.data_reg};
+        w.WriteBytes(regs, sizeof(regs));
+        w.WriteSigned(t.disp);
+        w.WriteVar(t.imm);
+        w.WriteVar(t.id);
+        prev = t.host_offset;
+    }
+    prev = 0;
+    uint64_t prev_pc = 0;
+    for (const AotResumeSite& site : e.resume_sites) {
+        w.WriteDelta(site.block_offset, prev);
+        w.WriteDelta(site.prologue_offset, site.block_offset);
+        w.WriteDelta(site.guest_pc_offset, prev_pc);
+        prev = site.block_offset;
+        prev_pc = site.guest_pc_offset;
+    }
+    prev = 0;
+    for (const AotExitSite& x : e.exit_sites) {
+        w.WriteDelta(x.host_offset, prev);
+        w.WriteVar(x.reason);
+        w.WriteVar(x.guest_pc_offset);
+        prev = x.host_offset;
+    }
     w.WriteTable(e.unwind.platform_data);
     return out.size() <= kMaxEntryPayloadBytes;
 }
@@ -228,18 +342,74 @@ bool ReadEntryPayload(const uint8_t* data, size_t size, AotEntry& e) {
         ncalls > kMaxTableCount || nexits > kMaxTableCount || nunwind > kMaxTableCount) {
         return false;
     }
-    const uint64_t expected_rem = uint64_t{code_sz} + uint64_t{nranges} * sizeof(AotCodeRange) +
-                                  uint64_t{nslots} * sizeof(AotSlot) + uint64_t{nrelocs} * sizeof(AotRelocation) +
-                                  uint64_t{ntraps} * sizeof(AotTrapSite) + uint64_t{ncalls} * sizeof(AotResumeSite) +
-                                  uint64_t{nexits} * sizeof(AotExitSite) + uint64_t{nunwind};
-    if (expected_rem != r.Remaining()) {
+    // Every row takes at least one byte: bound the tables before allocating them.
+    const uint64_t min_rem = uint64_t{code_sz} + nranges + nslots + nrelocs + ntraps + ncalls + nexits + nunwind;
+    if (min_rem > r.Remaining() || !r.ReadTable(e.code, code_sz)) {
         return false;
     }
-    return r.ReadTable(e.code, code_sz) && r.ReadTable(e.guest_ranges, nranges) &&
-           r.ReadTable(e.slots, nslots) && r.ReadTable(e.relocations, nrelocs) &&
-           r.ReadTable(e.trap_sites, ntraps) && r.ReadTable(e.resume_sites, ncalls) &&
-           r.ReadTable(e.exit_sites, nexits) && r.ReadTable(e.unwind.platform_data, nunwind) &&
-           r.Remaining() == 0;
+    uint64_t prev = 0;
+    e.guest_ranges.resize(nranges);
+    for (AotCodeRange& range : e.guest_ranges) {
+        if (!r.ReadDelta(range.module_offset, prev) || !r.ReadVarAs(range.size) || !r.ReadVarAs(range.reserved) ||
+            !r.ReadPod(range.content_hash)) {
+            return false;
+        }
+        prev = range.module_offset + range.size;
+    }
+    e.slots.resize(nslots);
+    for (AotSlot& slot : e.slots) {
+        uint16_t kind = 0;
+        if (!r.ReadVarAs(slot.slot_index) || !r.ReadVarAs(kind) || !r.ReadVarAs(slot.reserved) ||
+            !r.ReadVar(slot.target_module_offset)) {
+            return false;
+        }
+        slot.kind = static_cast<SlotKind>(kind);
+    }
+    prev = 0;
+    e.relocations.resize(nrelocs);
+    for (AotRelocation& rel : e.relocations) {
+        uint16_t kind = 0;
+        if (!r.ReadDelta(rel.code_offset, prev) || !r.ReadVarAs(kind) || !r.ReadVarAs(rel.reserved) ||
+            !r.ReadVarAs(rel.target_index) || !r.ReadSignedAs(rel.addend)) {
+            return false;
+        }
+        rel.kind = static_cast<RelocKind>(kind);
+        prev = rel.code_offset;
+    }
+    prev = 0;
+    e.trap_sites.resize(ntraps);
+    for (AotTrapSite& t : e.trap_sites) {
+        uint8_t regs[4];
+        if (!r.ReadDelta(t.host_offset, prev) || !r.ReadDelta(t.resume_offset, t.host_offset) ||
+            !r.ReadBytes(regs, sizeof(regs)) || !r.ReadSignedAs(t.disp) || !r.ReadVarAs(t.imm) || !r.ReadVarAs(t.id)) {
+            return false;
+        }
+        t.kind = regs[0];
+        t.bytes = regs[1];
+        t.va_reg = regs[2];
+        t.data_reg = regs[3];
+        prev = t.host_offset;
+    }
+    prev = 0;
+    uint64_t prev_pc = 0;
+    e.resume_sites.resize(ncalls);
+    for (AotResumeSite& site : e.resume_sites) {
+        if (!r.ReadDelta(site.block_offset, prev) || !r.ReadDelta(site.prologue_offset, site.block_offset) ||
+            !r.ReadDelta(site.guest_pc_offset, prev_pc)) {
+            return false;
+        }
+        prev = site.block_offset;
+        prev_pc = site.guest_pc_offset;
+    }
+    prev = 0;
+    e.exit_sites.resize(nexits);
+    for (AotExitSite& x : e.exit_sites) {
+        if (!r.ReadDelta(x.host_offset, prev) || !r.ReadVarAs(x.reason) || !r.ReadVar(x.guest_pc_offset)) {
+            return false;
+        }
+        prev = x.host_offset;
+    }
+    return r.ReadTable(e.unwind.platform_data, nunwind) && r.Remaining() == 0;
 }
 
 bool AtomicReplaceFile(const std::filesystem::path& tmp_path, const std::filesystem::path& dst_path) {
@@ -396,51 +566,53 @@ static bool EncodeModule(const AotCacheConfig& cfg, const AotModuleKey& key, siz
     Writer w(buffer);
     w.WritePod(hdr);
 
+    // Chunks: u32 size (| kEntryZstdFlag), u32 raw size, u32 entry count, u64 checksum of the
+    // stored bytes, then the bytes. Raw chunk: per entry, LEB128 length then the entry payload.
     std::vector<uint8_t> payload;
+    std::vector<uint8_t> chunk;
+    uint32_t chunk_entries = 0;
 #ifdef NXEMU_AOT_HAS_ZSTD
     std::vector<uint8_t> compressed;
-    ZSTD_CCtx* cctx = ZSTD_createCCtx();
+    std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> cctx(ZSTD_createCCtx(), &ZSTD_freeCCtx);
 #endif
-    for (size_t i = 0; i < count; ++i) {
-        const AotEntry& e = get(i);
-        payload.clear();
-        if (!WriteEntryPayload(e, payload)) {
-#ifdef NXEMU_AOT_HAS_ZSTD
-            if (cctx) ZSTD_freeCCtx(cctx);
-#endif
-            return false;
-        }
-        const uint8_t* write_ptr = payload.data();
-        uint32_t write_size = static_cast<uint32_t>(payload.size());
+    const auto emit_chunk = [&]() -> bool {
+        if (!chunk_entries) return true;
+        if (chunk.size() > kMaxChunkRawBytes) return false;
+        const uint8_t* write_ptr = chunk.data();
+        uint32_t write_size = static_cast<uint32_t>(chunk.size());
         uint32_t size_word = write_size;
 #ifdef NXEMU_AOT_HAS_ZSTD
-        if (cctx && payload.size() >= 128 && payload.size() <= kMaxEntryPayloadBytes) {
-            const size_t bound = ZSTD_compressBound(payload.size());
+        if (cctx && chunk.size() >= 128) {
+            const size_t bound = ZSTD_compressBound(chunk.size());
             if (compressed.size() < bound) compressed.resize(bound);
-            const size_t csz = ZSTD_compressCCtx(cctx, compressed.data(), compressed.size(),
-                                                 payload.data(), payload.size(), 1);
-            if (!ZSTD_isError(csz) && csz + 16 < payload.size() && csz <= kMaxEntryPayloadBytes) {
+            const size_t csz = ZSTD_compressCCtx(cctx.get(), compressed.data(), compressed.size(),
+                                                 chunk.data(), chunk.size(), kChunkZstdLevel);
+            if (!ZSTD_isError(csz) && csz + 16 < chunk.size()) {
                 write_ptr = compressed.data();
                 write_size = static_cast<uint32_t>(csz);
                 size_word = write_size | kEntryZstdFlag;
             }
         }
 #endif
-        const uint64_t checksum = HashBytes64(write_ptr, write_size);
         w.WritePod(size_word);
-        w.WritePod(checksum);
+        w.WritePod(static_cast<uint32_t>(chunk.size()));
+        w.WritePod(chunk_entries);
+        w.WritePod(HashBytes64(write_ptr, write_size));
         w.WriteBytes(write_ptr, write_size);
-        if (buffer.size() >= (1u << 20) && !flush()) {
-#ifdef NXEMU_AOT_HAS_ZSTD
-            if (cctx) ZSTD_freeCCtx(cctx);
-#endif
-            return false;
-        }
+        chunk.clear();
+        chunk_entries = 0;
+        return buffer.size() < (1u << 20) || flush();
+    };
+    for (size_t i = 0; i < count; ++i) {
+        payload.clear();
+        if (!WriteEntryPayload(get(i), payload)) return false;
+        Writer cw(chunk);
+        cw.WriteVar(payload.size());
+        cw.WriteBytes(payload.data(), payload.size());
+        ++chunk_entries;
+        if (chunk.size() >= kChunkTargetBytes && !emit_chunk()) return false;
     }
-#ifdef NXEMU_AOT_HAS_ZSTD
-    if (cctx) ZSTD_freeCCtx(cctx);
-#endif
-    return flush();
+    return emit_chunk() && flush();
 }
 
 bool SerializeModule(const AotCacheConfig& cfg, const AotModuleKey& key, const std::vector<AotEntry>& entries,
@@ -489,64 +661,67 @@ static bool DecodeModule(Source& r, const AotCacheConfig& expected_cfg, const Ao
     std::vector<uint8_t> decompressed;
     std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> dctx(nullptr, &ZSTD_freeDCtx);
 #endif
-    for (uint32_t idx = 0; idx < hdr.entry_count; ++idx) {
-        uint32_t size_word = 0;
+    uint32_t seen = 0;
+    while (seen < hdr.entry_count) {
+        uint32_t size_word = 0, raw_size = 0, chunk_entries = 0;
         uint64_t checksum = 0;
-        if (!r.ReadPod(size_word) || !r.ReadPod(checksum)) {
-            ++local_stats.entries_corrupt;
+        if (!r.ReadPod(size_word) || !r.ReadPod(raw_size) || !r.ReadPod(chunk_entries) || !r.ReadPod(checksum) ||
+            !chunk_entries || chunk_entries > hdr.entry_count - seen) {
             break;
         }
+        seen += chunk_entries;
         const bool is_zstd = (size_word & kEntryZstdFlag) != 0;
         const uint32_t payload_size = size_word & ~kEntryZstdFlag;
-        if (!payload_size || payload_size > kMaxEntryPayloadBytes) {
-            ++local_stats.entries_corrupt;
+        if (!payload_size || payload_size > kMaxChunkRawBytes || !raw_size || raw_size > kMaxChunkRawBytes ||
+            (!is_zstd && payload_size != raw_size)) {
+            local_stats.entries_corrupt += chunk_entries;
             break;
         }
         const uint8_t* payload_ptr = r.ReadPayload(payload_size);
         if (!payload_ptr) {
-            ++local_stats.entries_corrupt;
+            local_stats.entries_corrupt += chunk_entries;
             break;
         }
         if (HashBytes64(payload_ptr, payload_size) != checksum) {
-            ++local_stats.entries_corrupt;
-            continue;  // skip corrupt entry, keep scanning remaining intact entries
+            local_stats.entries_corrupt += chunk_entries;
+            continue;  // skip the corrupt chunk, keep the intact ones
         }
         const uint8_t* raw_ptr = payload_ptr;
-        size_t raw_size = payload_size;
         if (is_zstd) {
 #ifdef NXEMU_AOT_HAS_ZSTD
-            const unsigned long long fsz = ZSTD_getFrameContentSize(payload_ptr, payload_size);
-            if (fsz == ZSTD_CONTENTSIZE_ERROR || fsz == ZSTD_CONTENTSIZE_UNKNOWN || fsz > kMaxEntryPayloadBytes) {
-                ++local_stats.entries_corrupt;
-                continue;
-            }
             if (!dctx) dctx.reset(ZSTD_createDCtx());
-            if (!dctx) {
-                ++local_stats.entries_corrupt;
-                continue;
-            }
-            decompressed.resize(static_cast<size_t>(fsz));
-            const size_t dsz = ZSTD_decompressDCtx(dctx.get(), decompressed.data(), decompressed.size(),
-                                                   payload_ptr, payload_size);
-            if (ZSTD_isError(dsz) || dsz != decompressed.size()) {
-                ++local_stats.entries_corrupt;
+            decompressed.resize(raw_size);
+            const size_t dsz = dctx ? ZSTD_decompressDCtx(dctx.get(), decompressed.data(), decompressed.size(),
+                                                          payload_ptr, payload_size)
+                                    : 0;
+            if (!dctx || ZSTD_isError(dsz) || dsz != raw_size) {
+                local_stats.entries_corrupt += chunk_entries;
                 continue;
             }
             raw_ptr = decompressed.data();
-            raw_size = decompressed.size();
 #else
-            ++local_stats.entries_corrupt;
+            local_stats.entries_corrupt += chunk_entries;
             continue;
 #endif
         }
-        AotEntry entry;
-        if (!ReadEntryPayload(raw_ptr, raw_size, entry)) {
-            ++local_stats.entries_corrupt;
-            continue;
+        Reader chunk(raw_ptr, raw_size);
+        for (uint32_t i = 0; i < chunk_entries; ++i) {
+            uint64_t len = 0;
+            const uint8_t* entry_ptr = nullptr;
+            if (!chunk.ReadVar(len) || len > kMaxEntryPayloadBytes || !(entry_ptr = chunk.ReadPayload(len))) {
+                local_stats.entries_corrupt += chunk_entries - i;
+                break;
+            }
+            AotEntry entry;
+            if (!ReadEntryPayload(entry_ptr, static_cast<size_t>(len), entry)) {
+                ++local_stats.entries_corrupt;
+                continue;
+            }
+            visit(std::move(entry));
+            ++local_stats.entries_loaded;
         }
-        visit(std::move(entry));
-        ++local_stats.entries_loaded;
     }
+    if (seen < hdr.entry_count) local_stats.entries_corrupt += hdr.entry_count - seen;
     return finish(true);
 }
 

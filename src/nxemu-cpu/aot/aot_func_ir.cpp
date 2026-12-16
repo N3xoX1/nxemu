@@ -453,7 +453,10 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
                 // ArgGpr materializes constant targets. A zero return is
                 // reserved for abnormal exits by the native calling convention.
                 if (r.args[0].kind == 2 && !r.args[0].imm) {
-                    fn.error = "zero indirect target";
+                    // A branch to a constant 0 (a deliberate null call): the block runs here, then
+                    // the core goes on at address 0 outside native code, as the console would.
+                    rec.kind = static_cast<u32>(BlockKind::Exit);
+                    rec.exit_to_zero = true;
                 }
                 rec.term_value = inst.GetName() - 1;  // backends read the target from arg 0
             }

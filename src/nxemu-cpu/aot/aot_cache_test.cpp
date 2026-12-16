@@ -125,11 +125,43 @@ void TestRoundTripAndMismatch() {
     assert(!DeserializeModule(corrupt_hdr.data(), corrupt_hdr.size(), cfg, key, loaded, &stats));
     assert(!stats.header_valid);
 
-    // Single-bit corruption inside entry #1 payload -> entry #1 skipped, entries #0 and #2 still load!
+    // Single-bit corruption inside a chunk -> its entries are skipped (the three small entries share one)
     std::vector<uint8_t> corrupt_entry = blob;
     corrupt_entry[blob.size() / 2] ^= 0x40;
     assert(DeserializeModule(corrupt_entry.data(), corrupt_entry.size(), cfg, key, loaded, &stats));
-    assert(stats.entries_loaded == 2 && stats.entries_corrupt == 1);
+    assert(stats.entries_loaded == 0 && stats.entries_corrupt == 3);
+
+    // Chunks are independent: corrupting the first of several only loses its own entries
+    {
+        std::vector<AotEntry> big = {MakeSampleEntry(0x1000, 1100000), MakeSampleEntry(0x4000, 64),
+                                     MakeSampleEntry(0x8000, 1200000), MakeSampleEntry(0xC000, 128)};
+        std::vector<uint8_t> chunked;
+        assert(SerializeModule(cfg, key, big, chunked));
+        assert(DeserializeModule(chunked.data(), chunked.size(), cfg, key, loaded, &stats));
+        assert(stats.entries_loaded == 4 && stats.entries_corrupt == 0 && loaded == big);
+        // A chunk closes once it passes 1 MiB: {#0}, {#1, #2}, {#3}
+        chunked[88 + 20 + 100] ^= 0x10;  // inside the first chunk
+        assert(DeserializeModule(chunked.data(), chunked.size(), cfg, key, loaded, &stats));
+        assert(stats.entries_loaded == 3 && stats.entries_corrupt == 1);
+        assert(loaded.size() == 3 && loaded[0] == big[1] && loaded[1] == big[2] && loaded[2] == big[3]);
+    }
+
+    // Compact tables keep extreme and unsorted values exactly
+    {
+        AotEntry x = MakeSampleEntry(0xFFFFFFFFFFFFF000ull, 64);
+        x.guest_ranges = {{0xFFFFFFFFFFFFFF00ull, 0xFFFFFFFFu, 0xFFFFFFFFu, ~0ull}, {0, 4, 0, 1}, {0x1000, 8, 0, 2}};
+        x.slots = {{0xFFFFFFFFu, SlotKind::TailCall, 0xFFFF, ~0ull}};
+        x.relocations = {{60, RelocKind::RipSlot, 0xFFFF, 0xFFFFFFFFu, INT32_MIN}, {0, RelocKind::Abs64, 0, 0, INT32_MAX}};
+        x.trap_sites = {{63, 0, 0xFF, 16, 15, 31, INT32_MIN, 0xFFFFFFFFu, 0xFFFFFFFFu}, {0, 63, 1, 1, 0, 0, INT32_MAX, 0, 0}};
+        x.resume_sites = {{63, 0, ~0ull}, {0, 63, 0}};
+        x.exit_sites = {{63, 0xFFFFFFFFu, ~0ull}, {0, 0, 0}};
+        std::vector<uint8_t> xb;
+        std::vector<AotEntry> xl;
+        assert(SerializeModule(cfg, key, {x}, xb));
+        assert(DeserializeModule(xb.data(), xb.size(), cfg, key, xl, &stats));
+        assert(stats.entries_loaded == 1 && xl.size() == 1 && xl[0] == x);
+        assert(xl[0].guest_ranges[0].reserved == 0xFFFFFFFFu && xl[0].relocations[0].reserved == 0xFFFF);
+    }
 
     // Truncated buffers at every prefix length -> never crash
     for (size_t len = 0; len < std::min<size_t>(blob.size(), 256); len += 7) {

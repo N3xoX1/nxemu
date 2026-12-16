@@ -26,6 +26,7 @@ public:
     IPatchCollection * CreatePatchCollection(bool is_application) override;
     ICpuCore * CreateCpuCore(ICoreSystem & system, bool is64Bit, bool usesWallClock, IKernelProcess & process, uint32_t coreIndex) override;
     void RegisterCodeModule(uint64_t code_base, uint64_t code_size, const uint8_t * code_bytes, uint32_t code_bytes_size) override;
+    void UnregisterCodeModule(uint64_t code_base, uint64_t code_size) override;
 
 private:
 #if defined(_M_X64) || defined(__x86_64__)

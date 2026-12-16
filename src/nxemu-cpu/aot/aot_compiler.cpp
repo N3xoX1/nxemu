@@ -324,19 +324,41 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
     uint64_t cached_page = ~uint64_t{0};
     uint32_t budget = 65536;
     bool truncated = false;
+    const char* truncated_why = "";
+    uint64_t truncated_pc = 0;
     // Hash exactly what the translator saw. A patch can be applied after module
     // registration and thus never participate in the original module key.
+    // Every word read, by module offset. The ranges are built from them once translation is done:
+    // contiguous words share one range, so a function has a few ranges instead of one per jump.
+    std::vector<std::pair<uint64_t, uint32_t>> reads;
     std::vector<AotCodeRange> ranges;
-    std::vector<uint32_t> words;
-    const auto finish_range = [&] {
-        if (words.empty()) return;
-        ranges.back().content_hash = HashBytes64(words.data(), ranges.back().size);
-        words.clear();
+    const auto finish_ranges = [&]() -> bool {
+        std::sort(reads.begin(), reads.end());
+        std::vector<uint32_t> words;
+        for (size_t i = 0; i < reads.size(); ++i) {
+            if (i > 0 && reads[i].first == reads[i - 1].first) {
+                if (reads[i].second != reads[i - 1].second) return false;  // the code changed while read
+                continue;
+            }
+            if (ranges.empty() || ranges.back().module_offset + ranges.back().size != reads[i].first) {
+                if (!words.empty()) ranges.back().content_hash = HashBytes64(words.data(), ranges.back().size);
+                words.clear();
+                ranges.push_back({reads[i].first, 0, 0, 0});
+            }
+            words.push_back(reads[i].second);
+            ranges.back().size += 4;
+        }
+        if (!words.empty()) ranges.back().content_hash = HashBytes64(words.data(), ranges.back().size);
+        return true;
     };
     std::array<uint32_t, 6> header{};
     const auto bounded_read = [&](uint64_t pc) -> std::optional<uint32_t> {
         const uint64_t offset = pc - job.module_base;
         if (!budget || (pc & 3) || (job.module_size && (job.module_size < 4 || offset > job.module_size - 4))) {
+            if (!truncated) {
+                truncated_why = !budget ? "instruction budget" : (pc & 3) ? "unaligned pc" : "outside module";
+                truncated_pc = pc;
+            }
             truncated = true;
             return std::nullopt;
         }
@@ -350,17 +372,16 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
         if (cached_page == base) word = page[(pc - base) / 4];
         else word = read(pc);
         if (!word) {
+            if (!truncated) {
+                truncated_why = "unreadable code";
+                truncated_pc = pc;
+            }
             truncated = true;
             return std::nullopt;
         }
-        if (ranges.empty() || ranges.back().module_offset + ranges.back().size != offset) {
-            finish_range();
-            ranges.push_back({offset, 0, 0, 0});
-        }
         if (m_opts.hle_mem && pc - job.guest_pc < sizeof(header))
             header[(pc - job.guest_pc) / 4] = *word;
-        words.push_back(*word);
-        ranges.back().size += 4;
+        reads.emplace_back(offset, *word);
         return word;
     };
     CodeReader peek;
@@ -399,7 +420,12 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
                                                        table_reader);
     if (strict_regs && m_opts.hle_mem) fn.byte_loop = RecognizeByteLoop(fn, header);
     fn.needs_default_fpcr |= !strict_regs;
-    if (truncated) fn.error = "function exceeds module or translation budget";
+    if (truncated) {
+        char why[96];
+        std::snprintf(why, sizeof(why), "function exceeds module or translation budget (%s at %llx)", truncated_why,
+                      static_cast<unsigned long long>(truncated_pc));
+        fn.error = why;
+    }
     if (!fn.error.empty()) {
         if (out_error) *out_error = fn.error;
         return false;
@@ -470,7 +496,10 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
         if (out_error) *out_error = std::move(err);
         return false;
     }
-    finish_range();
+    if (!finish_ranges()) {
+        if (out_error) *out_error = "guest code changed during translation";
+        return false;
+    }
     if (blob.hle_kind != 0) {
         for (const LiteralPage& literal : literals) {
             ranges.push_back({literal.offset, static_cast<uint32_t>(literal.data.size()), 0,
@@ -533,7 +562,22 @@ CompileCallback AotCompiler::MakeCompileCallback(CodeReader read, StartPredicate
     return [opts, abi, read = std::move(read), is_start = std::move(is_start), fpcr,
             read_block = std::move(read_block)](const HotFunctionJob& job, AotEntry& out_entry) {
         AotCompiler compiler(opts);
-        return compiler.CompileFunction(job, read, is_start, fpcr, out_entry, nullptr, abi.get(), read_block);
+        // NXEMU_AOT_FAIL_LOG=<file>: one line per failed function, "pc|reason|module base"
+        static const char* const fail_log = std::getenv("NXEMU_AOT_FAIL_LOG");
+        std::string error;
+        const bool ok = compiler.CompileFunction(job, read, is_start, fpcr, out_entry, fail_log ? &error : nullptr,
+                                                 abi.get(), read_block);
+        if (!ok && fail_log) {
+            static std::mutex log_mutex;
+            std::lock_guard lock(log_mutex);
+            if (std::FILE* out = std::fopen(fail_log, "a")) {
+                std::fprintf(out, "%llx|%s|%llx\n", static_cast<unsigned long long>(job.guest_pc),
+                             error.empty() ? "no reason" : error.c_str(),
+                             static_cast<unsigned long long>(job.module_base));
+                std::fclose(out);
+            }
+        }
+        return ok;
     };
 }
 

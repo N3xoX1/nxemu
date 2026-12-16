@@ -202,6 +202,10 @@ public:
     // Returns number of functions restored from the persistent disk cache.
     size_t RegisterModule(uint64_t base_addr, uint64_t size, const AotModuleKey& key, CallTargets targets = {});
 
+    // Removes an unloaded module (NRO): its functions leave the dispatch table but stay in the
+    // cache, ready for the next load of the same code at the same address.
+    void UnregisterModule(uint64_t base_addr, uint64_t size);
+
     // Lock-free hit. Misses take the profiler shard lock and enqueue hot jobs.
     const uint8_t* LookupOrProfile(uint64_t guest_pc, bool from_compiled = false);
     bool PreferReentry(uint64_t pc) const {

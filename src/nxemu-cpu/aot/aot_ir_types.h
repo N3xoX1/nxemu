@@ -70,6 +70,7 @@ struct BlockRec {
     u32 term_value = ~0u;
     bool independent_inputs = false;
     bool import_call = false;
+    bool exit_to_zero = false;  // Exit block whose branch goes to address 0 (null pointer call)
 };
 
 enum class ByteLoop : u8 { None, Scan, Find, CompareString, Compare, Fill, Copy, Reverse, Fill64, Zero64, Copy64 };

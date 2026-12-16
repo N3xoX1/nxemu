@@ -278,6 +278,7 @@ nxinterface ICpu
     virtual IPatchCollection * CreatePatchCollection(bool is_application) = 0;
     virtual ICpuCore * CreateCpuCore(ICoreSystem & system, bool is64Bit, bool usesWallClock, IKernelProcess & process, uint32_t coreIndex) = 0;
     virtual void RegisterCodeModule(uint64_t code_base, uint64_t code_size, const uint8_t * code_bytes, uint32_t code_bytes_size) = 0;
+    virtual void UnregisterCodeModule(uint64_t code_base, uint64_t code_size) = 0;
 };
 
 EXPORT ICpu * CALL CreateCpu(ISystemModules & modules);

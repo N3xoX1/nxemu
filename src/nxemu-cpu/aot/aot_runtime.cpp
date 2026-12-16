@@ -691,6 +691,13 @@ size_t AotBackgroundTier::RegisterModule(uint64_t base_addr, uint64_t size, cons
     return published;
 }
 
+void AotBackgroundTier::UnregisterModule(uint64_t base_addr, uint64_t size) {
+    std::lock_guard lock(m_placed_mutex);
+    // Leave the profiler first: the invalidation then finds no module to erase from the cache.
+    m_profiler.UnregisterModule(base_addr);
+    (void)InvalidateLocked(base_addr, size);
+}
+
 const uint8_t* AotBackgroundTier::LookupOrProfile(uint64_t guest_pc, bool from_compiled) {
     if (const uint8_t* ptr = m_dispatch.Lookup(guest_pc)) {
         return ptr;

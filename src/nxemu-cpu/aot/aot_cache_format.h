@@ -13,7 +13,7 @@
 namespace NxCpu::Aot {
 
 inline constexpr std::array<char, 8> kAotMagic = {'N', 'X', 'A', 'O', 'T', '0', '1', '\0'};
-inline constexpr uint32_t kAotFormatVersion = 3;  // 3: dual fast AOT->AOT entry offset
+inline constexpr uint32_t kAotFormatVersion = 4;  // 4: entries in compressed chunks, compact tables
 
 enum class HostArch : uint16_t {
     Unknown = 0,

@@ -215,6 +215,25 @@ void CpuInterface::RegisterCodeModule(uint64_t code_base, uint64_t code_size, co
 #endif
 }
 
+void CpuInterface::UnregisterCodeModule(uint64_t code_base, uint64_t code_size)
+{
+#if defined(_M_X64) || defined(__x86_64__)
+    if (code_size == 0)
+    {
+        return;
+    }
+    std::lock_guard lock(m_aot_mutex);
+    if (m_aot_tier && !m_aot_tier->IsShutdown())
+    {
+        m_aot_tier->UnregisterModule(code_base, code_size);
+    }
+    std::erase_if(m_pending_aot_modules, [code_base](const PendingAotModule & mod) { return mod.code_base == code_base; });
+#else
+    (void)code_base;
+    (void)code_size;
+#endif
+}
+
 IRuntimeCodePatch* CpuInterface::CreateRuntimeCodePatch(const uint8_t* text, uint32_t size, uint64_t atomic_table)
 {
 #if defined(NXEMU_HAS_NCE)
