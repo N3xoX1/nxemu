@@ -648,6 +648,9 @@
     <ClCompile Include="ir_opt\shared_memory_packing_pass.cpp">
       <Filter>Source Files\ir_opt</Filter>
     </ClCompile>
+    <ClCompile Include="ir_opt\ssa_cse_pass.cpp">
+      <Filter>Source Files\ir_opt</Filter>
+    </ClCompile>
     <ClCompile Include="ir_opt\ssa_rewrite_pass.cpp">
       <Filter>Source Files\ir_opt</Filter>
     </ClCompile>

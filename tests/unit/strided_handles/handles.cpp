@@ -149,7 +149,8 @@ void Case(u32 stride, u32 base, unsigned mode, bool shift = false,
   Check(u64(desc.cbuf_offset) + u64(desc.count - 1) * desc.stride + 4 <=
             env.size,
         "all uploaded handles fit the cbuf");
-  if (mode == 1 || (mode == 2 && base == 0)) {
+  // A wrapped (negative) base needs the whole buffer enumerated at the index alignment.
+  if ((mode == 1 && base < env.size) || (mode == 2 && base == 0)) {
     Check(desc.stride == stride && desc.count == 32, "compact bounded array");
   }
   const auto test = [&](u32 input) {
@@ -206,8 +207,14 @@ int main(int argc, char **argv) {
       for (unsigned mode = 0; mode < 3; ++mode)
         Case(stride, base, mode);
   }
+  for (u32 stride : {4U, 16U, 304U}) {
+    for (unsigned mode = 0; mode < 3; ++mode)
+      Case(stride, ~0U - 15U, mode);
+    Case(stride, ~0U - 511U, 0);
+  }
   Case(16, 0, 0, true);
   Case(16, 512, 0, true);
+  Case(16, ~0U - 15U, 0, true);
   Case(192, 48, 1, false, HandlePacking::Or);
   Case(16, 12, 1, false, HandlePacking::Add);
   using Optimization::BindlessDescriptorCountStrided;

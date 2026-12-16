@@ -1362,6 +1362,8 @@ std::optional<ConstBufferAddr> TryGetConstBuffer(const IR::Inst* inst, Environme
     } else {
         return std::nullopt;
     }
+    // A wrapped base (c[x - 16], or a negative LDC displacement) is valid: TexturePass folds
+    // it back into the dynamic offset, so hosts only see the phase inside the buffer.
     const std::optional<UniformHandleIndex> uniform_index = TrackUniformHandleIndex(dynamic_offset);
     return ConstBufferAddr{
         .index = index.U32(),
