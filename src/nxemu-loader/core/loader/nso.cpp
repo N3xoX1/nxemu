@@ -422,6 +422,17 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     {
         operatingSystem.SetFrameStepAddress(load_base + patch_page);
     }
+    // Without native code the patch set caves stay in the data segment, and only the JIT ran
+    // them: every call from AOT code left it. Their own code module lets the AOT tier compile them.
+    if (patch_sets && !native_code && is_application && is_64bit && patch_sets->CaveSize() != 0)
+    {
+        const uint64_t cave_start = static_cast<uint64_t>(patch_page) + patch_sets->CaveOffset();
+        const uint64_t cave_bytes = patch_sets->CaveSize();
+        if (cave_start <= codeset.memory.size() && cave_bytes <= codeset.memory.size() - cave_start)
+        {
+            systemModules.Cpu().RegisterCodeModule(load_base + cave_start, cave_bytes, codeset.memory.data() + cave_start, static_cast<uint32_t>(cave_bytes));
+        }
+    }
     return load_base + image_size;
 }
 
