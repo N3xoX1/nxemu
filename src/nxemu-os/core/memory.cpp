@@ -3245,9 +3245,16 @@ bool Memory::ProtectsReadCachedRegions()
 
 const uint64_t * Memory::GpuHeldPages(bool write, uint64_t & page_count) const
 {
+#if defined(__APPLE__)
+    // No read-cached page map on Apple: nothing is held.
+    (void)write;
+    page_count = 0;
+    return nullptr;
+#else
     const u64 * const bits = impl->read_cached_bits.load(std::memory_order_acquire);
     page_count = bits != nullptr ? impl->read_cached_page_count : 0;
     return bits != nullptr && write ? bits + (page_count + 63) / 64 : bits;
+#endif
 }
 
 bool Memory::ProtectsQueryResults()
