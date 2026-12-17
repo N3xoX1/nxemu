@@ -23,7 +23,8 @@ target_include_directories(test_coherence_lifetime PRIVATE "${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_coherence_lifetime PRIVATE yuzu_common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_coherence_lifetime LINUX)
 
-add_executable(test_lazy_page_tables memory_reclaim/lazy_page_tables.cpp)
+add_executable(test_lazy_page_tables memory_reclaim/lazy_page_tables.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/multi_level_page_table.cpp")
 target_link_libraries(test_lazy_page_tables PRIVATE nxemu_test_support yuzu_common common)
 nxemu_unit_test(test_lazy_page_tables LINUX)
 

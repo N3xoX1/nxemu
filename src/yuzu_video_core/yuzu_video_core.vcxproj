@@ -49,6 +49,14 @@
     <ClInclude Include="ir\ir_types.h" />
     <ClInclude Include="ir\maxwell_frontend.h" />
     <ClInclude Include="lifetime\resource_lifetime.h" />
+    <ClInclude Include="coalesced_memory_copy.h" />
+    <ClInclude Include="differential_memory_copy.h" />
+    <ClInclude Include="lru_cache.h" />
+    <ClInclude Include="multi_level_page_table.h" />
+    <ClInclude Include="parallel_readback_copy.h" />
+    <ClInclude Include="range_map.h" />
+    <ClInclude Include="range_mutex.h" />
+    <ClInclude Include="recursive_mutex.h" />
     <ClInclude Include="shader_profile_export.h" />
     <ClInclude Include="shader_profile_discovery.h" />
     <ClInclude Include="shader_profile_harvest.h" />
@@ -86,12 +94,14 @@
     <ClInclude Include="shader_profile_resources.h" />
     <ClInclude Include="shader_profile_search.h" />
     <ClInclude Include="shader_profile_versions.h" />
+    <ClInclude Include="slot_vector.h" />
     <ClInclude Include="snapshot_memory_budget.h" />
     <ClInclude Include="shader_profile_codec.h" />
     <ClInclude Include="renderer_vulkan\guest_pipeline_recipe_probe.h" />
     <ClInclude Include="buffer_cache\buffer_cache.h" />
     <ClInclude Include="buffer_cache\buffer_cache_base.h" />
     <ClInclude Include="buffer_cache\memory_tracker_base.h" />
+    <ClInclude Include="buffer_cache\readback_reference.h" />
     <ClInclude Include="buffer_cache\usage_tracker.h" />
     <ClInclude Include="buffer_cache\word_manager.h" />
     <ClInclude Include="cache_types.h" />
@@ -109,6 +119,7 @@
     <ClInclude Include="delayed_destruction_ring.h" />
     <ClInclude Include="dirty_flags.h" />
     <ClInclude Include="dma_pusher.h" />
+    <ClInclude Include="engines\algorithm.h" />
     <ClInclude Include="engines\const_buffer_info.h" />
     <ClInclude Include="engines\draw_manager.h" />
     <ClInclude Include="engines\engine_interface.h" />
@@ -133,6 +144,7 @@
     <ClInclude Include="guest_memory.h" />
     <ClInclude Include="host1x\codecs\codec.h" />
     <ClInclude Include="host1x\codecs\h264.h" />
+    <ClInclude Include="host1x\codecs\stream.h" />
     <ClInclude Include="host1x\codecs\vp8.h" />
     <ClInclude Include="host1x\codecs\vp9.h" />
     <ClInclude Include="host1x\codecs\vp9_types.h" />
@@ -146,10 +158,13 @@
     <ClInclude Include="host1x\sync_manager.h" />
     <ClInclude Include="host1x\vic.h" />
     <ClInclude Include="invalidation_accumulator.h" />
+    <ClInclude Include="macro\container_hash.h" />
     <ClInclude Include="macro\macro.h" />
     <ClInclude Include="macro\macro_hle.h" />
     <ClInclude Include="macro\macro_interpreter.h" />
     <ClInclude Include="macro\macro_jit_x64.h" />
+    <ClInclude Include="macro\xbyak_abi.h" />
+    <ClInclude Include="macro\xbyak_util.h" />
     <ClInclude Include="memory_manager.h" />
     <ClInclude Include="pointer_windows.h" />
     <ClInclude Include="precompiled_headers.h" />
@@ -237,6 +252,7 @@
     <ClInclude Include="texture_cache\descriptor_table.h" />
     <ClInclude Include="texture_cache\formatter.h" />
     <ClInclude Include="texture_cache\format_lookup_table.h" />
+    <ClInclude Include="texture_cache\hash.h" />
     <ClInclude Include="texture_cache\image_base.h" />
     <ClInclude Include="texture_cache\image_info.h" />
     <ClInclude Include="texture_cache\expand_format.h" />
@@ -294,6 +310,7 @@
     <ClCompile Include="gpu_thread.cpp" />
     <ClCompile Include="host1x\codecs\codec.cpp" />
     <ClCompile Include="host1x\codecs\h264.cpp" />
+    <ClCompile Include="host1x\codecs\stream.cpp" />
     <ClCompile Include="host1x\codecs\vp8.cpp" />
     <ClCompile Include="host1x\codecs\vp9.cpp" />
     <ClCompile Include="host1x\control.cpp" />
@@ -312,6 +329,7 @@
     <ClCompile Include="macro\macro_interpreter.cpp" />
     <ClCompile Include="macro\macro_jit_x64.cpp" />
     <ClCompile Include="memory_manager.cpp" />
+    <ClCompile Include="multi_level_page_table.cpp" />
     <ClCompile Include="pointer_windows.cpp" />
     <ClCompile Include="renderer_base.cpp" />
     <ClCompile Include="renderer_null\null_rasterizer.cpp" />

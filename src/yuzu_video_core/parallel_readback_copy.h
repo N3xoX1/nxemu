@@ -5,7 +5,7 @@
 #include <memory>
 #include <system_error>
 #include <thread>
-#include "yuzu_common/differential_memory_copy.h"
+#include "yuzu_video_core/differential_memory_copy.h"
 
 namespace Common {
 // The caller retains its original memory/cache locks until every partition has

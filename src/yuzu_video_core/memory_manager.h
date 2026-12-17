@@ -13,8 +13,8 @@
 #include <boost/container/small_vector.hpp>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/multi_level_page_table.h"
-#include "yuzu_common/range_map.h"
+#include "yuzu_video_core/multi_level_page_table.h"
+#include "yuzu_video_core/range_map.h"
 #include "yuzu_common/scratch_buffer.h"
 #include "yuzu_common/virtual_buffer.h"
 #include "yuzu_video_core/cache_types.h"

@@ -19,14 +19,14 @@
 #include <queue>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/hash.h"
+#include "yuzu_video_core/texture_cache/hash.h"
 #include "yuzu_common/literals.h"
-#include "yuzu_common/lru_cache.h"
+#include "yuzu_video_core/lru_cache.h"
 #include "yuzu_common/polyfill_ranges.h"
 #include "yuzu_common/range_sets.h"
-#include "yuzu_common/recursive_mutex.h"
+#include "yuzu_video_core/recursive_mutex.h"
 #include "yuzu_common/scratch_buffer.h"
-#include "yuzu_common/slot_vector.h"
+#include "yuzu_video_core/slot_vector.h"
 #include "yuzu_common/thread_worker.h"
 #include "yuzu_video_core/compatible_formats.h"
 #include "yuzu_video_core/control/channel_state_cache.h"

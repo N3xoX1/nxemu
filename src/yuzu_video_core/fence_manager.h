@@ -15,7 +15,7 @@
 #include <queue>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/parallel_readback_copy.h"
+#include "yuzu_video_core/parallel_readback_copy.h"
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/thread.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"

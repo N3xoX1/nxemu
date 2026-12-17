@@ -3,7 +3,7 @@
 
 #include <stdexcept>
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/stream.h"
+#include "yuzu_video_core/host1x/codecs/stream.h"
 
 namespace Common {
 

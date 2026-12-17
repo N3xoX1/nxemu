@@ -6,7 +6,7 @@
 #include <optional>
 #include <span>
 
-#include "yuzu_common/algorithm.h"
+#include "yuzu_video_core/engines/algorithm.h"
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/polyfill_ranges.h"
