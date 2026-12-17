@@ -702,6 +702,9 @@ public:
     }
 
     bool LowerToWrites(const std::vector<u32>& parameters) override {
+        if (parameters.size() < 5) {
+            return false;
+        }
         const u32 index = parameters[0];
         const u32 bind_group = parameters[3] & 0x7F;
         if (index >= NUM_PROGRAMS || bind_group >= Maxwell3D::Regs::MaxShaderStage) {

@@ -243,7 +243,8 @@ std::array<Flags, IR::NumStateGroups> MakeGroupFlags() {
     set(IR::StateGroup::OutputFormats, {Blending, BlendEnable});
     set(IR::StateGroup::ViewportRects, {Viewports});
     set(IR::StateGroup::Scissors, {Scissors});
-    set(IR::StateGroup::ViewportSwizzles, {ViewportSwizzles});
+    // Hosts without viewport swizzles flip the viewport itself
+    set(IR::StateGroup::ViewportSwizzles, {ViewportSwizzles, Viewports});
     set(IR::StateGroup::VertexBuffers, {VertexBuffers});
     set(IR::StateGroup::Programs, {Shaders});
     set(IR::StateGroup::LineWidth, {LineWidth});
@@ -380,6 +381,7 @@ void StateTracker::SetupTables(Tegra::Control::ChannelState& channel_state) {
                 generation_kinds[method] = Maxwell3D::GEN_NONE;
             }
         }
+        channel_state.maxwell_3d->dirty.blocks_tell_changes = true;
         channel_state.maxwell_3d->dirty.UpdateRegisterEffects();
         return;
     }

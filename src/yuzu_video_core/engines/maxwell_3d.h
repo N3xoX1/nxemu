@@ -3259,6 +3259,8 @@ public:
         bool pipeline_key_changed{true};
         // GPU IR: state that would change the key of another device, for the recipe recorder
         bool dynamic_state_changed{};
+        // GPU IR: the backend sets flags from the blocks, so writers of their registers need not
+        bool blocks_tell_changes{};
         Table generation_kinds{};
 
         /// What a new value of each register does, in one lookup: its generation kind, and

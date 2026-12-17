@@ -1568,7 +1568,8 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
             // Execute writes registers directly, before and after its draws
             const GenerationKind kind = call.program->ChangesDrawState() ? GEN_STATE : GEN_NONE;
             ++generations[kind];
-            if (kind != GEN_NONE)
+            // Reading parameters the GPU wrote may wait for it
+            if (kind != GEN_NONE || call.dirty)
             {
                 rasterizer->ReleaseDrawLocks();
             }
@@ -1902,7 +1903,7 @@ void Maxwell3D::ProcessSyncPoint()
 void Maxwell3D::OnProgramWritten()
 {
 #ifdef NXEMU_GPU_IR
-    if (VideoCommon::IR::UseBlocks())
+    if (dirty.blocks_tell_changes)
     {
         // The blocks tell if the program is still another one when a draw comes
         return;
