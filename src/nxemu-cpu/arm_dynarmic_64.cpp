@@ -793,11 +793,14 @@ aot_entry:
     // At an AOT entry the Dynarmic block may be a stub, which would send the core straight back
     // here: the AOT code could not run (FPCR, removed function, or it exited at once with an
     // unsupported operation). A single step runs the real first instruction, then Dynarmic goes on.
+    // Step always reports StepThread: drop it, or the core leaves here after one instruction and the
+    // next RunThread clears the exclusive monitor between a LDXR at the entry and its STXR.
     if (from_stub || (m_aot_tier && m_aot_tier->Lookup(m_jit->GetPC()) != nullptr))
     {
         from_stub = false;
         RecordHandover(Handover::JitStep, m_jit->GetPC(), m_jit->GetRegister(30), 0, 0);
-        const uint32_t step_result = static_cast<uint32_t>(m_jit->Step()) & ~static_cast<uint32_t>(kAotEntryHalt);
+        constexpr uint32_t kStepOnly = static_cast<uint32_t>(kAotEntryHalt) | static_cast<uint32_t>(CpuHaltReason::StepThread);
+        const uint32_t step_result = static_cast<uint32_t>(m_jit->Step()) & ~kStepOnly;
         if (step_result != 0)
         {
             return static_cast<CpuHaltReason>(step_result);

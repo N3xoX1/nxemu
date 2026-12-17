@@ -590,6 +590,7 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
             m_profiler.MarkCompiled(guest_pc);
             const std::unordered_map<uint64_t, const PlacedCode*>::iterator prev = m_live.find(guest_pc);
             if (prev != m_live.end()) {
+                if (prev->second != &pc) DropResumes(*prev->second);
                 UnindexLivePages(guest_pc, *prev->second);
             }
             m_live[guest_pc] = &pc;
@@ -646,6 +647,8 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
 #endif
     const std::unordered_map<uint64_t, const PlacedCode*>::iterator prev = m_live.find(guest_pc);
     if (prev != m_live.end()) {
+        // The replaced copy owns resume adapters: an invalidation of the new copy would miss them
+        DropResumes(*prev->second);
         UnindexLivePages(guest_pc, *prev->second);
     }
     m_live[guest_pc] = &placed_list.back();
@@ -1218,7 +1221,6 @@ void AotBackgroundTier::WorkerLoop() {
             const std::unordered_map<uint64_t, const PlacedCode*>::iterator live = m_live.find(job.guest_pc);
             // Keep the published copy if anything went wrong: it is correct, only slower
             if (shared && live != m_live.end()) {
-                DropResumes(*live->second);
                 if (PublishEntry(job.guest_pc, job.module_base, shared)) {
                     m_store.PutShared(job.module_key, std::move(shared));
                     std::lock_guard dlock(m_dirty_mutex);
