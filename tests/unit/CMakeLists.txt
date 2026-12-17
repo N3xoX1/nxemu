@@ -484,6 +484,12 @@ target_link_libraries(test_narrow_storage PRIVATE nxemu_test_support
     $<TARGET_FILE:shader_recompiler> $<TARGET_FILE:sirit> $<TARGET_FILE:fmt> $<TARGET_FILE:common>)
 nxemu_unit_test(test_narrow_storage)
 
+# Compute write tracking: merge placement and decorations of interned array types.
+add_executable(test_spirv_write_tracking spirv_write_tracking/write_tracking.cpp)
+target_include_directories(test_spirv_write_tracking PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_spirv_write_tracking PRIVATE shader_recompiler yuzu_common)
+nxemu_unit_test(test_spirv_write_tracking)
+
 # Compile unchanged conditional-rendering method bodies with fake GPU dependencies.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(_vertex_input_generated "${CMAKE_CURRENT_BINARY_DIR}/vertex_input")
