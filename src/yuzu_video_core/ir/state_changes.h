@@ -40,6 +40,7 @@ enum class StateGroup : std::uint8_t {
     DepthClamp,
     Discard,
     PrimitiveRestart,
+    RestartIndex,
     SampleCounter,
     RasterPipeline, ///< the rest of the block, part of the pipeline everywhere
     // Depth stencil

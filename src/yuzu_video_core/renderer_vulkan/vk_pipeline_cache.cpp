@@ -1092,8 +1092,8 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(bool is_indirect) {
 bool PipelineCache::CanReuseLastLookup(VideoCommon::IR::Topology topology,
                                        bool host_draw_parameters) const {
     const Tegra::Engines::Maxwell3D::DirtyState& dirty = maxwell3d->dirty;
-    // program_region and rasterize_enable are pipeline_key_registers, and fast_lookup_engine
-    // detects channel switches, so StagesMatchRegisters() is redundant on this hot path.
+    // The Shaders flag tells every other program of this channel, and fast_lookup_engine
+    // detects channel switches.
     // Recipes hold the state that is dynamic here: the frames the recorder looks at need all of it
     const bool observed = dirty.dynamic_state_changed && guest_recipe_recorder &&
                           guest_recipe_recorder->IsObserving();

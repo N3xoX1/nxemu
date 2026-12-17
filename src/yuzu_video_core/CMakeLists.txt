@@ -575,6 +575,8 @@ if (APPLE)
         metal_common/metal_wrapper.h
         renderer_metal/fixed_pipeline_state.cpp
         renderer_metal/fixed_pipeline_state.h
+        renderer_metal/ir_to_mtl.cpp
+        renderer_metal/ir_to_mtl.h
         renderer_metal/maxwell_to_mtl.cpp
         renderer_metal/maxwell_to_mtl.h
         renderer_metal/mtl_argument_buffer.cpp

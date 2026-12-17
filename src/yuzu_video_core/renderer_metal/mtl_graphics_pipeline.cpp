@@ -17,7 +17,7 @@
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
-#include "yuzu_video_core/renderer_metal/maxwell_to_mtl.h"
+#include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
 #include "yuzu_video_core/shader_notify.h"
 #include "yuzu_video_core/renderer_metal/mtl_graphics_pipeline.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
@@ -224,7 +224,7 @@ Owned<MTL::VertexDescriptor> GraphicsPipeline::BuildVertexDescriptor() const {
 
         if (attribute.buffer_index < min_strides.size()) {
             u32& min_stride = min_strides[attribute.buffer_index];
-            min_stride = std::max(min_stride, attribute.offset + VertexFormatSize(attribute.format));
+            min_stride = std::max(min_stride, attribute.offset + IrToMTL::VertexFormatSize(attribute.format));
         }
     }
 
@@ -312,7 +312,7 @@ Owned<MTL::StageInputOutputDescriptor> GraphicsPipeline::BuildStageInputDescript
         if (attribute.buffer_index < min_strides.size()) {
             u32& min_stride = min_strides[attribute.buffer_index];
             min_stride =
-                std::max(min_stride, attribute.offset + VertexFormatSize(attribute.format));
+                std::max(min_stride, attribute.offset + IrToMTL::VertexFormatSize(attribute.format));
         }
     }
 

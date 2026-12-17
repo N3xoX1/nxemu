@@ -334,6 +334,7 @@ struct RasterBlock {
     float depth_bias_constant; ///< in units of the depth format
     float depth_bias_clamp;
     float depth_bias_slope;
+    std::uint32_t restart_index; ///< 0 without primitive restart
     PolygonMode polygon_mode;
     CullFace cull_face;
     std::uint8_t cull_enable;
@@ -404,6 +405,15 @@ struct BlendBlock {
     LogicOp logic_op;
     std::uint8_t written_outputs; ///< bit i: the draw writes a component of color output i
 };
+
+/// Does blending read the second color output of the fragment shader
+constexpr bool UsesSecondSource(const BlendBlock::Target& target) {
+    const auto is_second = [](BlendFactor factor) {
+        return factor >= BlendFactor::Src1Color && factor <= BlendFactor::OneMinusSrc1Alpha;
+    };
+    return is_second(target.src_color) || is_second(target.dst_color) ||
+           is_second(target.src_alpha) || is_second(target.dst_alpha);
+}
 
 /// What vertex attributes are made of. Strides are with the vertex buffers.
 struct VertexInputBlock {
@@ -544,7 +554,7 @@ inline constexpr bool IsBlock = std::is_trivially_copyable_v<T> &&
 static_assert([]<typename... Blocks>(const std::tuple<Blocks...>*) {
     return (IsBlock<Blocks> && ...);
 }(static_cast<const BlockTypes*>(nullptr)));
-static_assert(sizeof(RasterBlock) == 48 && sizeof(DepthStencilBlock) == 48 &&
+static_assert(sizeof(RasterBlock) == 52 && sizeof(DepthStencilBlock) == 48 &&
                   sizeof(BlendBlock) == 88 && sizeof(VertexInputBlock) == 388 &&
                   sizeof(ResourceTablesBlock) == 32 && sizeof(TransformFeedbackBlock) == 648,
               "Blocks have no hidden padding");

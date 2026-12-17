@@ -587,16 +587,10 @@ private:
 
     /// Does the index with all bits set start a new primitive
     [[nodiscard]] bool RestartsPrimitives() const {
-        if (ir_draw != nullptr) {
-            return ir_draw->raster->primitive_restart != 0;
-        }
-        return maxwell3d->regs.primitive_restart.enabled != 0;
+        return ir_draw->raster->primitive_restart != 0;
     }
     [[nodiscard]] u32 VertexStride(size_t index) const {
-        if (ir_draw != nullptr) {
-            return ir_draw->vertex_buffers->buffers[index].stride;
-        }
-        return maxwell3d->regs.vertex_streams[index].stride;
+        return ir_draw->vertex_buffers->buffers[index].stride;
     }
 
     void UpdateIndexBuffer();

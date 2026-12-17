@@ -62,7 +62,9 @@ Maxwell3D::Maxwell3D(MemoryManager & memory_manager_) :
     upload_state(memory_manager, regs.upload)
 {
     // Before anything writes the decode registers
-    ir_uses = VideoCommon::IR::DecodeRegisterUses(false);
+    ir_uses = VideoCommon::IR::DecodeRegisterUses();
+    ir_dirty = VideoCommon::IR::AllUses;
+    ir_decode = std::make_unique<VideoCommon::IR::DecodeFrontend>(draw_manager->IrFrontend().Programs());
     dirty.flags.flip();
     InitializePipelineKeyRegisters();
     InitializeGenerationKinds();
@@ -94,13 +96,6 @@ void Maxwell3D::BindRasterizer(VideoCore::RasterizerInterface * rasterizer_)
 {
     rasterizer = rasterizer_;
     upload_state.BindRasterizer(rasterizer_);
-    if (rasterizer->TakesIrBlocks() && !ir_decode)
-    {
-        // Every block is unknown to the backend, so the registers written before do not matter
-        ir_decode = std::make_unique<VideoCommon::IR::DecodeFrontend>(draw_manager->CreateIrFrontend().Programs());
-        ir_uses = VideoCommon::IR::DecodeRegisterUses(true);
-        ir_dirty = VideoCommon::IR::AllUses;
-    }
 }
 
 void Maxwell3D::InitializePipelineKeyRegisters()
@@ -1086,10 +1081,6 @@ void Maxwell3D::EmitIrBlocks()
     ir_dirty = 0;
     // ir_draw_queued stays: an instanced draw queued before these blocks is still pending until
     // the end of the next macro runs it, and registers written after this point must reach it
-    if (!ir_decode)
-    {
-        return;
-    }
     stream_run_open = false;
     ir_decode->Emit(*this, static_cast<VideoCommon::IR::KindMask>(dirty & ~unknown & VideoCommon::IR::AllKinds),
                     static_cast<VideoCommon::IR::KindMask>(dirty & unknown), dirty, stream);
@@ -1106,11 +1097,8 @@ void Maxwell3D::MarkIrKnown(std::span<const u32> registers)
 void Maxwell3D::FrontEffectsKnown(CachedMacro * program, const std::vector<u32> & parameters,
                                   bool dirty)
 {
-    if (ir_decode)
-    {
-        // Its effects write the decode registers directly, without FrontWrite
-        ir_dirty |= VideoCommon::IR::UsesOf(static_cast<VideoCommon::IR::KindMask>(program->WrittenIrKinds() & VideoCommon::IR::AllKinds));
-    }
+    // Its effects write the decode registers directly, without FrontWrite
+    ir_dirty |= VideoCommon::IR::UsesOf(static_cast<VideoCommon::IR::KindMask>(program->WrittenIrKinds() & VideoCommon::IR::AllKinds));
     if (stale_count == 0) [[likely]]
     {
         program->FrontEffects(parameters, dirty);
@@ -1440,10 +1428,7 @@ void Maxwell3D::BackCallMethod(u32 method, u32 argument, bool is_last_call)
 {
     if (const VideoCommon::IR::KindMask kinds = static_cast<VideoCommon::IR::KindMask>(ir_uses[method] & VideoCommon::IR::AllKinds); kinds != 0) [[unlikely]]
     {
-        if (VideoCommon::IR::MaxwellFrontend * const ir = draw_manager->IrFrontend())
-        {
-            ir->MarkWritten(kinds);
-        }
+        draw_manager->IrFrontend().MarkWritten(kinds);
     }
     ProcessDirtyRegisters(method, argument);
     ProcessMethodCall(method, argument);
@@ -1549,11 +1534,8 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
             call.program->Execute(call.params, call.method);
             back_hle = nullptr;
             // It writes registers directly: the IR builds their blocks again
-            if (VideoCommon::IR::MaxwellFrontend * const ir = draw_manager->IrFrontend())
-            {
-                ir->MarkWritten(static_cast<VideoCommon::IR::KindMask>(
-                    call.program->WrittenIrKinds() & VideoCommon::IR::AllKinds));
-            }
+            draw_manager->IrFrontend().MarkWritten(static_cast<VideoCommon::IR::KindMask>(
+                call.program->WrittenIrKinds() & VideoCommon::IR::AllKinds));
             ++generations[kind];
             break;
         }
@@ -1561,10 +1543,7 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
             draw_manager->DrawDeferred();
             break;
         case StreamBlocks:
-            if (VideoCommon::IR::MaxwellFrontend * const ir = draw_manager->IrFrontend())
-            {
-                ir->Apply(words + pos, count);
-            }
+            draw_manager->IrFrontend().Apply(words + pos, count);
             pos += count;
             break;
         case StreamPrefetch:
@@ -1866,17 +1845,6 @@ void Maxwell3D::ProcessSyncPoint()
         return;
     }
     rasterizer->SignalSyncPoint(sync_point);
-}
-
-void Maxwell3D::OnProgramWritten()
-{
-    if (dirty.blocks_tell_changes)
-    {
-        // The blocks tell if the program is still another one when a draw comes
-        return;
-    }
-    dirty.flags[VideoCommon::Dirty::Shaders] = true;
-    ++generations[GEN_STATE];
 }
 
 void Maxwell3D::ProcessCBBind(size_t stage_index)

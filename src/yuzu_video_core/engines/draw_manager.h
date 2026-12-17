@@ -70,12 +70,9 @@ public:
 
     void ProcessMethodCall(u32 method, u32 argument);
 
-    /// Before any draw, for backends that take the state of draws from the GPU IR
-    VideoCommon::IR::MaxwellFrontend& CreateIrFrontend();
-
-    /// GPU thread side of the GPU IR, null when the backend does not take it
-    VideoCommon::IR::MaxwellFrontend* IrFrontend() const {
-        return ir_frontend.get();
+    /// GPU thread side of the GPU IR
+    VideoCommon::IR::MaxwellFrontend& IrFrontend() const {
+        return *ir_frontend;
     }
 
     void Clear(u32 layer_count);
@@ -123,7 +120,6 @@ private:
     void DrawTexture();
 
     /// The rasterizer is about to use the state without a draw
-    void UpdateIr();
 
     void UpdateTopology();
 

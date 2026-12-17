@@ -50,20 +50,6 @@ void RefreshXfbState(VideoCommon::TransformFeedbackState& state, const Maxwell& 
     state.varyings = regs.stream_out_layout;
 }
 
-void RefreshXfbState(VideoCommon::TransformFeedbackState& state,
-                     const IR::TransformFeedbackBlock& block) {
-    std::ranges::transform(block.buffers, state.layouts.begin(),
-                           [](const IR::TransformFeedbackBlock::Buffer& buffer) {
-                               return VideoCommon::TransformFeedbackState::Layout{
-                                   .stream = buffer.stream,
-                                   .varying_count = buffer.output_count,
-                                   .stride = buffer.stride,
-                               };
-                           });
-    static_assert(sizeof(state.varyings) == sizeof(block.outputs));
-    std::memcpy(&state.varyings, &block.outputs, sizeof(state.varyings));
-}
-
 bool IsSecondSourceFactor(Maxwell::Blend::Factor factor) {
     using Factor = Maxwell::Blend::Factor;
     switch (factor) {
@@ -152,14 +138,6 @@ u32 DepthFormatNumber(PixelFormat format) {
     default:
         return 0;
     }
-}
-
-bool UsesSecondSource(const IR::BlendBlock::Target& target) {
-    const std::array factors{target.src_color, target.dst_color, target.src_alpha,
-                             target.dst_alpha};
-    return std::ranges::any_of(factors, [](IR::BlendFactor factor) {
-        return factor >= IR::BlendFactor::Src1Color && factor <= IR::BlendFactor::OneMinusSrc1Alpha;
-    });
 }
 
 template <typename Face>
@@ -389,7 +367,7 @@ void FixedPipelineState::RefreshFromBlocks(const IR::DrawBlocks& blocks,
     dynamic_vertex_input.Assign(features.has_dynamic_vertex_input ? 1 : 0);
     xfb_enabled.Assign(blocks.transform_feedback->enable);
     if (xfb_enabled) {
-        RefreshXfbState(xfb_state, *blocks.transform_feedback);
+        VideoCommon::RefreshTransformFeedbackState(xfb_state, *blocks.transform_feedback);
     }
     ndc_minus_one_to_one.Assign(raster.negative_one_to_one);
     polygon_mode.Assign(static_cast<u32>(raster.polygon_mode));

@@ -3078,9 +3078,6 @@ public:
         ++generations[kind];
     }
 
-    /// An HLE macro wrote another program in the registers
-    void OnProgramWritten();
-
     /// Writes are device ranges, so every GPU address mapping the memory sees them
     struct BufferChanges {
         static constexpr size_t MAX_WRITES = 8;
@@ -3257,8 +3254,6 @@ public:
         bool pipeline_key_changed{true};
         // GPU IR: state that would change the key of another device, for the recipe recorder
         bool dynamic_state_changed{};
-        // GPU IR: the backend sets flags from the blocks, so writers of their registers need not
-        bool blocks_tell_changes{};
         Table generation_kinds{};
 
         /// What a new value of each register does, in one lookup: its generation kind, and

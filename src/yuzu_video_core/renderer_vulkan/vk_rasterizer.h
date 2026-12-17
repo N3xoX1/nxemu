@@ -168,7 +168,6 @@ public:
     void ReleaseDrawLocks() override;
     void WaitForIdle() override;
     void FragmentBarrier() override;
-    bool TakesIrBlocks() const override;
     void TiledCacheBarrier() override;
     void FlushCommands() override;
     void TickFrame() override;

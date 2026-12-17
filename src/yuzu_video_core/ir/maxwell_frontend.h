@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-// Maxwell frontend of the GPU IR: draws become IR draw commands, and the backend takes their
+// Maxwell frontend of the GPU IR: draws become IR draw commands, and the backends take their
 // state from the blocks instead of the Maxwell registers, as clears and texture draws do for the
-// state they share with draws. The backends without TakesIrBlocks() read the registers.
+// state they share with draws.
 //
 // The state blocks are built on the decode thread, from the decode side registers. A register
 // write marks the kinds of block that read it; before a method that may draw, the decode side
@@ -64,8 +64,8 @@ static_assert((AllKinds & (DrawMethodBit | DeferredFlushBit | StateUseBit)) == 0
 /// Per Maxwell3D register: the KindMask of the blocks that read it, plus DrawMethodBit /
 /// DeferredFlushBit / StateUseBit
 const RegisterUse* RegisterUses();
-/// The same for the decode thread. All zero when not active, so it marks nothing.
-RegisterUseTable DecodeRegisterUses(bool active);
+/// The same for the decode thread
+RegisterUseTable DecodeRegisterUses();
 
 
 /// Kind of the Maxwell3D method stream entry that carries blocks

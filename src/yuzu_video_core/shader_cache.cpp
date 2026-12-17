@@ -65,53 +65,44 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
     // Removed shaders are freed: the stages that used them must be looked up again
     const bool stale = shader_infos_stale.load(std::memory_order_relaxed) &&
                        shader_infos_stale.exchange(false, std::memory_order_acquire);
-    if (!dirty[VideoCommon::Dirty::Shaders] && !stale && StagesMatchRegisters()) {
+    if (!dirty[VideoCommon::Dirty::Shaders] && !stale && stage_engine == maxwell3d) {
         return last_shaders_valid;
     }
     dirty[VideoCommon::Dirty::Shaders] = false;
 
-    using Regs = Tegra::Engines::Maxwell3D::Regs;
-    const Regs& regs = maxwell3d->regs;
     // Where each stage's program is and the enabled stages, tracked apart so an enabled stage
     // with address 0, such as VertexB, is still resolved and rejected
     using StageSources = std::array<IR::ProgramSource, NUM_PROGRAMS>;
     StageSources sources{};
     u8 enabled_mask{0};
-    const GPUVAddr region{regs.program_region.Address()};
-    const auto from_registers = [&regs, region](StageSources& out, u8& out_enabled) {
+    const IR::ProgramsBlock& block = *ir_draw->programs;
+    for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
+        if (block.programs[index] != 0) {
+            enabled_mask |= static_cast<u8>(1U << index);
+            sources[index] = ir_draw->program_table->Source(block.programs[index]);
+        }
+    }
+    using Regs = Tegra::Engines::Maxwell3D::Regs;
+    if (IR::GetMode() == IR::Mode::Verify) {
+        const Regs& regs = maxwell3d->regs;
+        const GPUVAddr region{regs.program_region.Address()};
+        StageSources reg_sources{};
+        u8 reg_enabled{0};
         for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
             const bool off = !regs.IsShaderConfigEnabled(index) ||
                              (static_cast<Regs::ShaderType>(index) == Regs::ShaderType::Pixel &&
                               !regs.rasterize_enable);
             if (!off) {
-                out_enabled |= static_cast<u8>(1U << index);
-                out[index] = {region, region + regs.pipelines[index].offset};
+                reg_enabled |= static_cast<u8>(1U << index);
+                reg_sources[index] = {region, region + regs.pipelines[index].offset};
             }
         }
-    };
-    if (ir_draw != nullptr) {
-        const IR::ProgramsBlock* const block = ir_draw->programs;
-        for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
-            if (block->programs[index] != 0) {
-                enabled_mask |= static_cast<u8>(1U << index);
-                sources[index] = ir_draw->program_table->Source(block->programs[index]);
-            }
+        if (sources != reg_sources || enabled_mask != reg_enabled) {
+            IR::ReportBackendMismatch(IR::BlockKind::Programs);
         }
-        if (IR::GetMode() == IR::Mode::Verify) {
-            StageSources reg_sources{};
-            u8 reg_enabled{0};
-            from_registers(reg_sources, reg_enabled);
-            if (sources != reg_sources || enabled_mask != reg_enabled) {
-                IR::ReportBackendMismatch(IR::BlockKind::Programs);
-            }
-        }
-    } else {
-        from_registers(sources, enabled_mask);
     }
     stage_engine = maxwell3d;
-    stage_region = region;
     stage_sources = sources;
-    stage_rasterize = regs.rasterize_enable != 0;
     for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
         if ((enabled_mask & (1U << index)) == 0) {
             shader_infos[index] = nullptr;

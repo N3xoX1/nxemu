@@ -39,25 +39,30 @@ struct LoweringSource {
     const MaxwellRegs& regs;
     ProgramTable& program_table;
     ProgramNames& program_names;
+
+    /// All the blocks but the programs one only need the registers
+    operator const MaxwellRegs&() const {
+        return regs;
+    }
 };
 
-void Lower(const LoweringSource& source, TargetsBlock& block);
-void Lower(const LoweringSource& source, ViewportsBlock& block);
-void Lower(const LoweringSource& source, VertexBuffersBlock& block);
+void Lower(const MaxwellRegs& regs, TargetsBlock& block);
+void Lower(const MaxwellRegs& regs, ViewportsBlock& block);
+void Lower(const MaxwellRegs& regs, VertexBuffersBlock& block);
 void Lower(const LoweringSource& source, ProgramsBlock& block);
-void Lower(const LoweringSource& source, RasterBlock& block);
-void Lower(const LoweringSource& source, DepthStencilBlock& block);
-void Lower(const LoweringSource& source, BlendBlock& block);
-void Lower(const LoweringSource& source, VertexInputBlock& block);
-void Lower(const LoweringSource& source, ResourceTablesBlock& block);
-void Lower(const LoweringSource& source, TransformFeedbackBlock& block);
+void Lower(const MaxwellRegs& regs, RasterBlock& block);
+void Lower(const MaxwellRegs& regs, DepthStencilBlock& block);
+void Lower(const MaxwellRegs& regs, BlendBlock& block);
+void Lower(const MaxwellRegs& regs, VertexInputBlock& block);
+void Lower(const MaxwellRegs& regs, ResourceTablesBlock& block);
+void Lower(const MaxwellRegs& regs, TransformFeedbackBlock& block);
 
 /// For the blocks made of 32 parts, one per vertex buffer or attribute: lowers the parts of the
 /// mask again and leaves the others as they are. Returns the parts that changed and adds what
 /// did to `changes`.
-std::uint32_t LowerParts(const LoweringSource& source, std::uint32_t parts,
+std::uint32_t LowerParts(const MaxwellRegs& regs, std::uint32_t parts,
                          VertexBuffersBlock& block, StateChanges& changes);
-std::uint32_t LowerParts(const LoweringSource& source, std::uint32_t parts,
+std::uint32_t LowerParts(const MaxwellRegs& regs, std::uint32_t parts,
                          VertexInputBlock& block, StateChanges& changes);
 
 /// The blocks that read a register, see RegisterUse

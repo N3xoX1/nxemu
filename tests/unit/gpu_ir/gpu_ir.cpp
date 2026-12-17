@@ -574,12 +574,9 @@ void TestRegisterKinds() {
                     if constexpr (HasParts<Block>) {
                         // Only lowering the parts of the register gives the same block
                         Block partial = before;
-                        ProgramNames names;
                         StateChanges updated{};
-                        const std::uint32_t changed = LowerParts(
-                            {*regs, table, names},
-                            PartsOf<Block>(uses[reg]), partial,
-                            updated);
+                        const std::uint32_t changed =
+                            LowerParts(*regs, PartsOf<Block>(uses[reg]), partial, updated);
                         Check(std::memcmp(&partial, &after, sizeof(Block)) == 0 &&
                                   std::memcmp(&updated, &changes, sizeof(changes)) == 0 &&
                                   (changed == 0) == same,

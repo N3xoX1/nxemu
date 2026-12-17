@@ -113,20 +113,8 @@ protected:
     std::array<const ShaderInfo*, NUM_PROGRAMS> shader_infos{};
     /// Where the code of each stage RefreshStages looked up is
     std::array<IR::ProgramSource, NUM_PROGRAMS> stage_sources{};
-    /// Channel and code region register the stages were looked up with
+    /// Channel the stages were looked up for: its Shaders flag knows nothing of the others
     const Tegra::Engines::Maxwell3D* stage_engine{};
-    GPUVAddr stage_region{};
-    /// Rasterization state the stages were looked up with: the fragment stage is off without it
-    bool stage_rasterize = false;
-
-    /// True when the stages RefreshStages looked up still apply to the current channel and
-    /// registers: rasterization has no Shaders dirty flag of its own, and Metal does not mark
-    /// Shaders dirty on channel switch
-    [[nodiscard]] bool StagesMatchRegisters() const {
-        return maxwell3d == stage_engine &&
-               maxwell3d->regs.program_region.Address() == stage_region &&
-               (maxwell3d->regs.rasterize_enable != 0) == stage_rasterize;
-    }
     bool last_shaders_valid = false;
     /// Set when shaders are removed: shader_infos may point to freed shaders
     std::atomic<bool> shader_infos_stale{false};

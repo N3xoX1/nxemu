@@ -92,6 +92,7 @@ StateChanges ChangesBetween(const RasterBlock& from, const RasterBlock& to) {
     changes.AddIf(from.depth_clamp != to.depth_clamp, StateGroup::DepthClamp);
     changes.AddIf(from.discard != to.discard, StateGroup::Discard);
     changes.AddIf(from.primitive_restart != to.primitive_restart, StateGroup::PrimitiveRestart);
+    changes.AddIf(from.restart_index != to.restart_index, StateGroup::RestartIndex);
     changes.AddIf(from.count_samples != to.count_samples, StateGroup::SampleCounter);
     changes.AddIf(Differ(from.point_size, to.point_size) ||
                       from.polygon_mode != to.polygon_mode ||

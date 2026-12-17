@@ -759,7 +759,6 @@ public:
         }
 
         regs.pipelines[index & 0xF].offset = parameters[2];
-        maxwell3d.OnProgramWritten();
         regs.shadow_scratch[28 + index] = parameters[1];
         regs.shadow_scratch[34 + index] = parameters[2];
 

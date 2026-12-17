@@ -354,7 +354,7 @@ bool RasterizerVulkan::ConfigureFromLastDraw(GraphicsPipeline* pipeline) {
 }
 
 void RasterizerVulkan::TakeBlockChanges() {
-    VideoCommon::IR::MaxwellFrontend& frontend = *maxwell3d->draw_manager->IrFrontend();
+    VideoCommon::IR::MaxwellFrontend& frontend = maxwell3d->draw_manager->IrFrontend();
     if (frontend.HasChanges()) {
         StateTracker::AddChanges(*maxwell3d, frontend.TakeChanges(),
                                  pipeline_cache.DynamicGroups());
@@ -1499,10 +1499,6 @@ void RasterizerVulkan::FragmentBarrier() {
     });
 }
 
-bool RasterizerVulkan::TakesIrBlocks() const {
-    return true;
-}
-
 void RasterizerVulkan::TiledCacheBarrier() {
     // EndRenderPass publishes previous attachment writes before subsequent guest reads.
     if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
@@ -1837,7 +1833,7 @@ void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
     }
     pipeline_cache.BindToChannel(channel_id);
     query_cache.BindToChannel(channel_id);
-    SetDrawBlocks(&channel.maxwell_3d->draw_manager->IrFrontend()->Blocks());
+    SetDrawBlocks(&channel.maxwell_3d->draw_manager->IrFrontend().Blocks());
     state_tracker.ChangeChannel(channel);
     state_tracker.InvalidateState();
     // The buffer changes of another channel are not recorded in this one

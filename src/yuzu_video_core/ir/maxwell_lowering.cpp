@@ -306,8 +306,7 @@ static_assert(static_cast<std::uint32_t>(PolygonMode::Fill) + FirstPolygonMode =
 
 } // namespace
 
-void Lower(const LoweringSource& source, TargetsBlock& block) {
-    const MaxwellRegs& regs = source.regs;
+void Lower(const MaxwellRegs& regs, TargetsBlock& block) {
     const std::uint32_t count = regs.rt_control.count;
     for (std::uint32_t slot = 0; slot < count && slot < TargetsBlock::MaxColors; ++slot) {
         const MaxwellRegs::RenderTargetConfig& rt = regs.rt[slot];
@@ -366,8 +365,7 @@ void Lower(const LoweringSource& source, TargetsBlock& block) {
                              : VideoCore::Surface::PixelFormat::Invalid;
 }
 
-void Lower(const LoweringSource& source, ViewportsBlock& block) {
-    const MaxwellRegs& regs = source.regs;
+void Lower(const MaxwellRegs& regs, ViewportsBlock& block) {
     const bool lower_left = regs.window_origin.mode != MaxwellRegs::WindowOrigin::Mode::UpperLeft;
     const MaxwellRegs::SurfaceClip& clip = regs.surface_clip;
     const std::int32_t clip_height = static_cast<std::int32_t>(clip.height.Value());
@@ -422,14 +420,13 @@ void Lower(const LoweringSource& source, ViewportsBlock& block) {
     }
 }
 
-void Lower(const LoweringSource& source, VertexBuffersBlock& block) {
+void Lower(const MaxwellRegs& regs, VertexBuffersBlock& block) {
     StateChanges changes{};
-    LowerParts(source, ~0U, block, changes);
+    LowerParts(regs, ~0U, block, changes);
 }
 
-std::uint32_t LowerParts(const LoweringSource& source, std::uint32_t parts,
+std::uint32_t LowerParts(const MaxwellRegs& regs, std::uint32_t parts,
                          VertexBuffersBlock& block, StateChanges& changes) {
-    const MaxwellRegs& regs = source.regs;
     StateChanges found{};
     for (; parts != 0; parts &= parts - 1) {
         const std::size_t i = static_cast<std::size_t>(std::countr_zero(parts));
@@ -468,8 +465,7 @@ void Lower(const LoweringSource& source, ProgramsBlock& block) {
     }
 }
 
-void Lower(const LoweringSource& source, RasterBlock& block) {
-    const MaxwellRegs& regs = source.regs;
+void Lower(const MaxwellRegs& regs, RasterBlock& block) {
     block.smooth_lines = ToFlag(regs.line_anti_alias_enable);
     block.line_width = block.smooth_lines != 0 ? regs.line_width_smooth : regs.line_width_aliased;
     block.point_size = regs.point_size;
@@ -497,6 +493,7 @@ void Lower(const LoweringSource& source, RasterBlock& block) {
                             : 0;
     block.discard = regs.rasterize_enable == 0 ? 1 : 0;
     block.primitive_restart = ToFlag(regs.primitive_restart.enabled);
+    block.restart_index = block.primitive_restart != 0 ? regs.primitive_restart.index : 0;
     block.provoking_vertex_last =
         regs.provoking_vertex == MaxwellRegs::ProvokingVertex::Last ? 1 : 0;
     block.conservative = ToFlag(regs.conservative_raster_enable);
@@ -533,8 +530,7 @@ void Lower(const LoweringSource& source, RasterBlock& block) {
     block.patch_vertices = static_cast<std::uint8_t>(regs.patch_vertices);
 }
 
-void Lower(const LoweringSource& source, DepthStencilBlock& block) {
-    const MaxwellRegs& regs = source.regs;
+void Lower(const MaxwellRegs& regs, DepthStencilBlock& block) {
     block.front = ToStencilFace(regs.stencil_front_op, regs.stencil_front_ref,
                                 regs.stencil_front_mask, regs.stencil_front_func_mask);
     block.back = regs.stencil_two_side_enable != 0
@@ -551,8 +547,7 @@ void Lower(const LoweringSource& source, DepthStencilBlock& block) {
     block.early_tests = ToFlag(regs.mandated_early_z);
 }
 
-void Lower(const LoweringSource& source, BlendBlock& block) {
-    const MaxwellRegs& regs = source.regs;
+void Lower(const MaxwellRegs& regs, BlendBlock& block) {
     for (std::size_t i = 0; i < block.targets.size(); ++i) {
         BlendBlock::Target& target = block.targets[i];
         const MaxwellRegs::ColorMask& mask = regs.color_mask[regs.color_mask_common != 0 ? 0 : i];
@@ -579,14 +574,13 @@ void Lower(const LoweringSource& source, BlendBlock& block) {
                          : static_cast<LogicOp>(logic_op & 15);
 }
 
-void Lower(const LoweringSource& source, VertexInputBlock& block) {
+void Lower(const MaxwellRegs& regs, VertexInputBlock& block) {
     StateChanges changes{};
-    LowerParts(source, ~0U, block, changes);
+    LowerParts(regs, ~0U, block, changes);
 }
 
-std::uint32_t LowerParts(const LoweringSource& source, std::uint32_t parts,
+std::uint32_t LowerParts(const MaxwellRegs& regs, std::uint32_t parts,
                          VertexInputBlock& block, StateChanges& changes) {
-    const MaxwellRegs& regs = source.regs;
     std::uint32_t changed = 0;
     for (; parts != 0; parts &= parts - 1) {
         const std::size_t i = static_cast<std::size_t>(std::countr_zero(parts));
@@ -619,8 +613,7 @@ std::uint32_t LowerParts(const LoweringSource& source, std::uint32_t parts,
     return changed;
 }
 
-void Lower(const LoweringSource& source, ResourceTablesBlock& block) {
-    const MaxwellRegs& regs = source.regs;
+void Lower(const MaxwellRegs& regs, ResourceTablesBlock& block) {
     const bool linked =
         regs.sampler_binding == MaxwellRegs::SamplerBinding::ViaHeaderBinding;
     block.images = regs.tex_header.Address();
@@ -630,8 +623,7 @@ void Lower(const LoweringSource& source, ResourceTablesBlock& block) {
     block.linked_samplers = linked ? 1 : 0;
 }
 
-void Lower(const LoweringSource& source, TransformFeedbackBlock& block) {
-    const MaxwellRegs& regs = source.regs;
+void Lower(const MaxwellRegs& regs, TransformFeedbackBlock& block) {
     if (regs.transform_feedback_enabled == 0) {
         return;
     }

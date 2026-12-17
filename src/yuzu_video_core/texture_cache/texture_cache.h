@@ -1136,16 +1136,8 @@ typename P::Sampler & TextureCache<P>::GetSampler(SamplerId id) noexcept
 template <class P>
 typename TextureCache<P>::GraphicsTables TextureCache<P>::CurrentGraphicsTables() const
 {
-    if (ir_draw != nullptr)
-    {
-        const VideoCommon::IR::ResourceTablesBlock & block = *ir_draw->resource_tables;
-        return {block.images, block.samplers, block.last_image, block.last_sampler};
-    }
-    using SamplerBinding = Tegra::Engines::Maxwell3D::Regs::SamplerBinding;
-    const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-    const bool linked_tsc = regs.sampler_binding == SamplerBinding::ViaHeaderBinding;
-    return {regs.tex_header.Address(), regs.tex_sampler.Address(), regs.tex_header.limit,
-            linked_tsc ? regs.tex_header.limit : regs.tex_sampler.limit};
+    const VideoCommon::IR::ResourceTablesBlock & block = *ir_draw->resource_tables;
+    return {block.images, block.samplers, block.last_image, block.last_sampler};
 }
 
 template <class P>
@@ -1670,26 +1662,20 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
         ++alias_dirty_epoch;
     }
 
-    u32 clip_width = maxwell3d->regs.surface_clip.width;
-    u32 clip_height = maxwell3d->regs.surface_clip.height;
-    for (size_t index = 0; index < NUM_RT; ++index)
+    const VideoCommon::IR::TargetsBlock & block = *ir_draw->targets;
+    render_targets.draw_buffers = block.output_slots;
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
     {
-        render_targets.draw_buffers[index] = static_cast<u8>(maxwell3d->regs.rt_control.Map(index));
-    }
-    if (const VideoCommon::IR::TargetsBlock * const block = ir_draw != nullptr ? ir_draw->targets : nullptr)
-    {
-        bool differs = clip_width != block->render_width || clip_height != block->render_height;
+        const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
+        bool differs = regs.surface_clip.width != block.render_width || regs.surface_clip.height != block.render_height;
         for (size_t index = 0; index < NUM_RT; ++index)
         {
-            differs |= render_targets.draw_buffers[index] != block->output_slots[index];
-            render_targets.draw_buffers[index] = block->output_slots[index];
+            differs |= static_cast<u8>(regs.rt_control.Map(index)) != block.output_slots[index];
         }
-        if (differs && VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
+        if (differs)
         {
             VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
         }
-        clip_width = block->render_width;
-        clip_height = block->render_height;
     }
     u32 up_scale = 1;
     u32 down_shift = 0;
@@ -1699,8 +1685,8 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
         down_shift = videoSettings.resolution_info.down_shift;
     }
     render_targets.size = Extent2D{
-        (clip_width * up_scale) >> down_shift,
-        (clip_height * up_scale) >> down_shift,
+        (block.render_width * up_scale) >> down_shift,
+        (block.render_height * up_scale) >> down_shift,
     };
     render_targets.is_rescaled = is_rescaling;
 
@@ -4554,92 +4540,62 @@ bool TextureCache<P>::CanDiscardOnClear(const ImageInfo & info, bool is_color, s
 template <class P>
 ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count)
 {
-    const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-    if (const VideoCommon::IR::TargetsBlock * const block = ir_draw != nullptr ? ir_draw->targets : nullptr)
+    const VideoCommon::IR::TargetsBlock & block = *ir_draw->targets;
+    const VideoCommon::IR::TargetsBlock::Surface & surface = block.colors[index];
+    std::optional<ImageInfo> info;
+    if (surface.address != 0)
     {
-        const VideoCommon::IR::TargetsBlock::Surface & surface = block->colors[index];
-        std::optional<ImageInfo> info;
-        if (surface.address != 0)
-        {
-            info.emplace(surface, true, block->color_samples);
-        }
-        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
-        {
-            const Tegra::Engines::Maxwell3D::Regs::RenderTargetConfig & rt = regs.rt[index];
-            const bool reg_target = index < regs.rt_control.count && rt.Address() != 0 &&
-                                    rt.format != Tegra::RenderTargetFormat::NONE;
-            if (reg_target != info.has_value() ||
-                (reg_target &&
-                 (rt.Address() != surface.address ||
-                  !SameRenderTargetInfo(ImageInfo(rt, regs.anti_alias_samples_mode), *info))))
-            {
-                VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
-            }
-        }
-        if (!info)
-        {
-            return ImageViewId{};
-        }
-        return FindRenderTargetView(*info, surface.address,
-                                    CanDiscardOnClear(*info, true, index, clear_layer_count));
+        info.emplace(surface, true, block.color_samples);
     }
-    if (index >= regs.rt_control.count)
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
+    {
+        const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
+        const Tegra::Engines::Maxwell3D::Regs::RenderTargetConfig & rt = regs.rt[index];
+        const bool reg_target = index < regs.rt_control.count && rt.Address() != 0 &&
+                                rt.format != Tegra::RenderTargetFormat::NONE;
+        if (reg_target != info.has_value() ||
+            (reg_target &&
+             (rt.Address() != surface.address ||
+              !SameRenderTargetInfo(ImageInfo(rt, regs.anti_alias_samples_mode), *info))))
+        {
+            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
+        }
+    }
+    if (!info)
     {
         return ImageViewId{};
     }
-    const Tegra::Engines::Maxwell3D::Regs::RenderTargetConfig & rt = regs.rt[index];
-    const GPUVAddr gpu_addr = rt.Address();
-    if (gpu_addr == 0)
-    {
-        return ImageViewId{};
-    }
-    if (rt.format == Tegra::RenderTargetFormat::NONE)
-    {
-        return ImageViewId{};
-    }
-    const ImageInfo info(regs.rt[index], regs.anti_alias_samples_mode);
-    return FindRenderTargetView(info, gpu_addr,
-                                CanDiscardOnClear(info, true, index, clear_layer_count));
+    return FindRenderTargetView(*info, surface.address,
+                                CanDiscardOnClear(*info, true, index, clear_layer_count));
 }
 
 template <class P>
 ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
 {
-    if (const VideoCommon::IR::TargetsBlock * const block = ir_draw != nullptr ? ir_draw->targets : nullptr)
+    const VideoCommon::IR::TargetsBlock & block = *ir_draw->targets;
+    const VideoCommon::IR::TargetsBlock::Surface & surface = block.depth;
+    std::optional<ImageInfo> info;
+    if (surface.address != 0)
     {
-        const VideoCommon::IR::TargetsBlock::Surface & surface = block->depth;
-        std::optional<ImageInfo> info;
-        if (surface.address != 0)
-        {
-            info.emplace(surface, false, block->depth_samples);
-        }
-        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
-        {
-            ImageInfo reg_info;
-            GPUVAddr reg_addr{};
-            const bool has_reg = DepthBufferInfo(reg_info, reg_addr);
-            if (has_reg != info.has_value() ||
-                (has_reg && (reg_addr != surface.address ||
-                             !SameRenderTargetInfo(reg_info, *info))))
-            {
-                VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
-            }
-        }
-        if (!info)
-        {
-            return ImageViewId{};
-        }
-        return FindRenderTargetView(*info, surface.address,
-                                    CanDiscardOnClear(*info, false, 0, clear_layer_count));
+        info.emplace(surface, false, block.depth_samples);
     }
-    ImageInfo info;
-    GPUVAddr gpu_addr{};
-    if (!DepthBufferInfo(info, gpu_addr))
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
+    {
+        ImageInfo reg_info;
+        GPUVAddr reg_addr{};
+        const bool has_reg = DepthBufferInfo(reg_info, reg_addr);
+        if (has_reg != info.has_value() ||
+            (has_reg && (reg_addr != surface.address || !SameRenderTargetInfo(reg_info, *info))))
+        {
+            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
+        }
+    }
+    if (!info)
     {
         return ImageViewId{};
     }
-    return FindRenderTargetView(info, gpu_addr,
-                                CanDiscardOnClear(info, false, 0, clear_layer_count));
+    return FindRenderTargetView(*info, surface.address,
+                                CanDiscardOnClear(*info, false, 0, clear_layer_count));
 }
 
 template <class P>

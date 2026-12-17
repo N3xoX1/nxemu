@@ -1290,70 +1290,39 @@ bool BufferCache<P>::IsRegionCpuModified(DAddr addr, size_t size) {
 
 template <class P>
 typename BufferCache<P>::IndexRange BufferCache<P>::CurrentIndexRange() const {
-    if (ir_draw != nullptr) {
-        const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
-        return IndexRange{
-            .begin = args.index_address,
-            .end = args.index_limit,
-            .first = args.first,
-            .count = args.count,
-            .index_bytes = VideoCommon::IR::IndexBytes(args.index_format),
-            .format = static_cast<Maxwell::IndexFormat>(args.index_format),
-            .topology = static_cast<Maxwell::PrimitiveTopology>(args.topology),
-            .inline_indices = ir_draw->command.inline_indices,
-        };
-    }
-    const Tegra::Engines::DrawManager::State& draw = maxwell3d->draw_manager->GetDrawState();
+    const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
     return IndexRange{
-        .begin = draw.index_buffer.StartAddress(),
-        .end = draw.index_buffer.EndAddress(),
-        .first = draw.index_buffer.first,
-        .count = draw.index_buffer.count,
-        .index_bytes = static_cast<u32>(draw.index_buffer.FormatSizeInBytes()),
-        .format = draw.index_buffer.format,
-        .topology = draw.topology,
-        .inline_indices = draw.inline_index_draw_indexes,
+        .begin = args.index_address,
+        .end = args.index_limit,
+        .first = args.first,
+        .count = args.count,
+        .index_bytes = VideoCommon::IR::IndexBytes(args.index_format),
+        .format = static_cast<Maxwell::IndexFormat>(args.index_format),
+        .topology = static_cast<Maxwell::PrimitiveTopology>(args.topology),
+        .inline_indices = ir_draw->command.inline_indices,
     };
 }
 
 template <class P>
 typename BufferCache<P>::VertexRange BufferCache<P>::CurrentVertexRange() const {
-    if (ir_draw != nullptr) {
-        const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
-        return {static_cast<Maxwell::PrimitiveTopology>(args.topology), args.first, args.count};
-    }
-    const Tegra::Engines::DrawManager::State& draw = maxwell3d->draw_manager->GetDrawState();
-    return {draw.topology, draw.vertex_buffer.first, draw.vertex_buffer.count};
+    const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
+    return {static_cast<Maxwell::PrimitiveTopology>(args.topology), args.first, args.count};
 }
 
 template <class P>
 bool BufferCache<P>::CapturesOutputs() const {
-    if (ir_draw != nullptr) {
-        return ir_draw->transform_feedback->enable != 0;
-    }
-    return maxwell3d->regs.transform_feedback_enabled != 0;
+    return ir_draw->transform_feedback->enable != 0;
 }
 
 template <class P>
 typename BufferCache<P>::CaptureBuffer BufferCache<P>::CurrentCaptureBuffer(u32 index) const {
-    if (ir_draw != nullptr) {
-        const VideoCommon::IR::TransformFeedbackBlock::Buffer& buffer =
-            ir_draw->transform_feedback->buffers[index];
-        return {
-            .address = buffer.address,
-            .size = static_cast<u32>(buffer.size),
-            .is_enabled = buffer.enable != 0,
-            .has_outputs = buffer.output_count != 0 || buffer.stride != 0,
-        };
-    }
-    const Maxwell::TransformFeedback& regs = maxwell3d->regs.transform_feedback;
-    const Maxwell::TransformFeedback::Buffer& buffer = regs.buffers[index];
+    const VideoCommon::IR::TransformFeedbackBlock::Buffer& buffer =
+        ir_draw->transform_feedback->buffers[index];
     return {
-        .address = buffer.Address() + buffer.start_offset,
+        .address = buffer.address,
         .size = static_cast<u32>(buffer.size),
         .is_enabled = buffer.enable != 0,
-        .has_outputs =
-            regs.controls[index].varying_count != 0 || regs.controls[index].stride != 0,
+        .has_outputs = buffer.output_count != 0 || buffer.stride != 0,
     };
 }
 
@@ -1899,36 +1868,25 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
     if (!maxwell3d->dirty.flags[Dirty::VertexBuffer0 + index]) {
         return;
     }
-    const Maxwell::VertexStream& array = maxwell3d->regs.vertex_streams[index];
-    u32 stride{};
-    bool enabled{};
-    GPUVAddr gpu_addr_begin{};
-    GPUVAddr gpu_addr_end{};
-    if (ir_draw != nullptr) {
+    const VideoCommon::IR::VertexBuffersBlock::Buffer& range =
+        ir_draw->vertex_buffers->buffers[index];
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
         // A stream enabled at address 0 is no buffer either way
-        const VideoCommon::IR::VertexBuffersBlock::Buffer& buffer =
-            ir_draw->vertex_buffers->buffers[index];
-        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
-            const GPUVAddr reg_begin = array.Address();
-            const GPUVAddr reg_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
-            const bool reg_enabled = array.enable != 0;
-            if (buffer.stride != array.stride ||
-                (buffer.address != 0 && (!reg_enabled || buffer.address != reg_begin ||
-                                         buffer.address + buffer.size != reg_end)) ||
-                (buffer.address == 0 && reg_enabled && reg_begin != 0)) {
-                VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::VertexBuffers);
-            }
+        const Maxwell::VertexStream& array = maxwell3d->regs.vertex_streams[index];
+        const GPUVAddr reg_begin = array.Address();
+        const GPUVAddr reg_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
+        const bool reg_enabled = array.enable != 0;
+        if (range.stride != array.stride ||
+            (range.address != 0 && (!reg_enabled || range.address != reg_begin ||
+                                    range.address + range.size != reg_end)) ||
+            (range.address == 0 && reg_enabled && reg_begin != 0)) {
+            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::VertexBuffers);
         }
-        stride = buffer.stride;
-        enabled = buffer.address != 0;
-        gpu_addr_begin = buffer.address;
-        gpu_addr_end = buffer.address + buffer.size;
-    } else {
-        stride = array.stride;
-        enabled = array.enable != 0;
-        gpu_addr_begin = array.Address();
-        gpu_addr_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
     }
+    const u32 stride = range.stride;
+    const bool enabled = range.address != 0;
+    const GPUVAddr gpu_addr_begin = range.address;
+    const GPUVAddr gpu_addr_end = range.address + range.size;
     // Rebasing a vertex buffer does not change its input layout. On Vulkan devices
     // without extended dynamic state, only a changed stride requires a refresh.
     if (runtime.NeedsVertexInputStrideTracking()) {

@@ -232,7 +232,7 @@ const RegisterUse* RegisterUses() {
     return table.data();
 }
 
-RegisterUseTable DecodeRegisterUses(bool active) {
+RegisterUseTable DecodeRegisterUses() {
     struct Storage {
         std::array<std::uint8_t, Maxwell::NUM_REGS> indices;
         std::array<RegisterUse, 256> uses; ///< the first one is 0
@@ -253,8 +253,7 @@ RegisterUseTable DecodeRegisterUses(bool active) {
         }
         return table;
     }();
-    static constexpr std::array<std::uint8_t, Maxwell::NUM_REGS> NO_USE{};
-    return {active ? storage.indices.data() : NO_USE.data(), storage.uses.data()};
+    return {storage.indices.data(), storage.uses.data()};
 }
 
 void OnFrame() {

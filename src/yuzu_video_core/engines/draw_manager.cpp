@@ -7,12 +7,9 @@
 #include "yuzu_video_core/rasterizer_interface.h"
 
 namespace Tegra::Engines {
-DrawManager::DrawManager(Maxwell3D* maxwell3d_) : maxwell3d(maxwell3d_) {}
-
-VideoCommon::IR::MaxwellFrontend& DrawManager::CreateIrFrontend() {
-    ir_frontend = std::make_unique<VideoCommon::IR::MaxwellFrontend>(*maxwell3d);
-    return *ir_frontend;
-}
+DrawManager::DrawManager(Maxwell3D* maxwell3d_)
+    : maxwell3d(maxwell3d_),
+      ir_frontend(std::make_unique<VideoCommon::IR::MaxwellFrontend>(*maxwell3d_)) {}
 
 DrawManager::~DrawManager() = default;
 
@@ -76,7 +73,7 @@ void DrawManager::ProcessMethodCall(u32 method, u32 argument) {
 
 void DrawManager::Clear(u32 layer_count) {
     if (maxwell3d->ShouldExecuteClear()) {
-        UpdateIr();
+        ir_frontend->Update();
         maxwell3d->rasterizer->Clear(layer_count);
     }
 }
@@ -242,14 +239,8 @@ void DrawManager::DrawTexture() {
         draw_texture_state.src_y0;
     draw_texture_state.src_sampler = regs.draw_texture.src_sampler;
     draw_texture_state.src_texture = regs.draw_texture.src_texture;
-    UpdateIr();
+    ir_frontend->Update();
     maxwell3d->rasterizer->DrawTexture();
-}
-
-void DrawManager::UpdateIr() {
-    if (ir_frontend) {
-        ir_frontend->Update();
-    }
 }
 
 void DrawManager::UpdateTopology() {
@@ -285,9 +276,7 @@ void DrawManager::ProcessDraw(bool draw_indexed, u32 instance_count) {
     UpdateTopology();
 
     if (maxwell3d->ShouldExecute()) {
-        if (ir_frontend) {
-            ir_frontend->OnDraw(draw_indexed, instance_count);
-        }
+        ir_frontend->OnDraw(draw_indexed, instance_count);
         maxwell3d->rasterizer->Draw(draw_indexed, instance_count);
     }
 }
@@ -302,9 +291,7 @@ bool DrawManager::ProcessDrawIndirect() {
     UpdateTopology();
 
     if (maxwell3d->ShouldExecute()) {
-        if (ir_frontend) {
-            ir_frontend->OnIndirectDraw(indirect_state.is_indexed);
-        }
+        ir_frontend->OnIndirectDraw(indirect_state.is_indexed);
         return maxwell3d->rasterizer->DrawIndirect();
     }
     return true;
