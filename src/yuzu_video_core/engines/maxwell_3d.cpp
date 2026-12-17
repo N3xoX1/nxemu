@@ -1564,7 +1564,7 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
                 undeclared_effects.Raise();
             }
             // Reading parameters the GPU wrote may wait for it
-            if (changes_draw_state || call.dirty)
+            if (changes_draw_state || call.dirty || call.program->ReleasesDrawLocks())
             {
                 rasterizer->ReleaseDrawLocks();
             }

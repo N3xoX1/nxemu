@@ -837,6 +837,99 @@ std::pair<GPUVAddr, u32> BufferCache<P>::BindGraphicsStorageBufferRange(size_t s
 }
 
 template <class P>
+bool BufferCache<P>::RecordReadOnlyGraphicsBuffers(u32 stage_mask,
+                                                   ReadOnlyBufferUses& uses) const {
+    uses.clear();
+    if (has_bound_sparse) {
+        return false;
+    }
+    for (u32 mask = stage_mask; mask != 0; mask &= mask - 1) {
+        const size_t stage = static_cast<size_t>(std::countr_zero(mask));
+        if (channel_state->written_storage_buffers[stage] != 0 ||
+            channel_state->written_texture_buffers[stage] != 0) {
+            return false;
+        }
+        const auto record = [&](const Binding& binding, u32 index, bool is_texture) {
+            uses.push_back(ReadOnlyBufferUse{
+                .device_addr = binding.device_addr,
+                .size = binding.size,
+                .write_version = slot_buffers[binding.buffer_id].WriteVersion(),
+                .buffer_id = binding.buffer_id,
+                .stage = static_cast<u8>(stage),
+                .index = static_cast<u8>(index),
+                .is_texture = is_texture,
+            });
+        };
+        bool sparse = false;
+        ForEachEnabledBit(channel_state->enabled_storage_buffers[stage], [&](u32 index) {
+            const Binding& binding = channel_state->storage_buffers[stage][index];
+            sparse |= binding.is_sparse;
+            record(binding, index, false);
+        });
+        ForEachEnabledBit(channel_state->enabled_texture_buffers[stage], [&](u32 index) {
+            const TextureBufferBinding& binding = channel_state->texture_buffers[stage][index];
+            sparse |= binding.is_sparse;
+            record(binding, index, true);
+        });
+        if (sparse) {
+            uses.clear();
+            return false;
+        }
+    }
+    return true;
+}
+
+template <class P>
+bool BufferCache<P>::ReuseReadOnlyGraphicsBuffers(u32 stage_mask, const ReadOnlyBufferUses& uses,
+                                                  u64 recorded_binding_signal) {
+    // A deleted or joined buffer raises the binding signal. Without it, a range that resolves to
+    // the same addresses is still held by the recorded buffer.
+    if (has_bound_sparse || binding_signal.Value() != recorded_binding_signal) {
+        return false;
+    }
+    u32 storage_count = 0;
+    for (u32 mask = stage_mask; mask != 0; mask &= mask - 1) {
+        const size_t stage = static_cast<size_t>(std::countr_zero(mask));
+        if (channel_state->written_storage_buffers[stage] != 0) {
+            return false;
+        }
+        storage_count += static_cast<u32>(std::popcount(channel_state->enabled_storage_buffers[stage]));
+    }
+    u32 recorded_storage = 0;
+    for (const ReadOnlyBufferUse& use : uses) {
+        const Binding& binding =
+            use.is_texture ? static_cast<const Binding&>(channel_state->texture_buffers[use.stage][use.index])
+                           : channel_state->storage_buffers[use.stage][use.index];
+        if (!use.is_texture) {
+            ++recorded_storage;
+            if (((channel_state->enabled_storage_buffers[use.stage] >> use.index) & 1) == 0) {
+                return false;
+            }
+        } else if (binding.buffer_id != use.buffer_id) {
+            return false;
+        }
+        // Written pages are uploaded before the draw that reads them: the version only stays
+        // the same while the bound range is clean
+        if (binding.is_sparse || binding.device_addr != use.device_addr ||
+            binding.size != use.size ||
+            slot_buffers[use.buffer_id].WriteVersion() != use.write_version) {
+            return false;
+        }
+    }
+    if (recorded_storage != storage_count) {
+        return false;
+    }
+    for (const ReadOnlyBufferUse& use : uses) {
+        Buffer& buffer = slot_buffers[use.buffer_id];
+        if (!use.is_texture) {
+            channel_state->storage_buffers[use.stage][use.index].buffer_id = use.buffer_id;
+        }
+        buffer.MarkUsage(buffer.Offset(use.device_addr), use.size);
+    }
+    return true;
+}
+
+template <class P>
 void BufferCache<P>::UnbindGraphicsTextureBuffers(size_t stage) {
     channel_state->enabled_texture_buffers[stage] = 0;
     channel_state->written_texture_buffers[stage] = 0;

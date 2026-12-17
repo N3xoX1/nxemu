@@ -778,11 +778,16 @@ GraphicsPipeline::GraphicsPipeline(
     });
     uses_pointer_windows = std::ranges::any_of(
         stage_infos, [](const CompactStageInfo& info) { return info.uses_pointer_windows; });
-    // The pointer windows follow the tables' contents, which change from one draw to the next
     writes_storage = image_write_stages != 0 || xfb || vtg ||
                      std::ranges::any_of(stage_infos, WritesStorageBuffers);
-    has_stable_bindings = !writes_storage && (!uses_texture_table || runtime_image_count != 0) &&
-                          !uses_pointer_windows && !xfb && !vtg;
+    // Storage buffers and pointer windows are resolved again at every draw from published
+    // bindings (the windows follow the tables' contents, which change from one draw to the next).
+    // Written images are marked modified while their descriptors are pushed, so they resolve each
+    // time.
+    has_stable_bindings = image_write_stages == 0 &&
+                          (!uses_texture_table || runtime_image_count != 0) && !xfb && !vtg;
+    reuses_read_only_buffers =
+        !binds_only_uniform_buffers && !writes_storage && !uses_pointer_windows;
     // Number of leading components the vertex shader may read from each attribute. Used to keep
     // vertex formats within their binding stride without discarding data the shader reads.
     const Shader::Info& vertex_info{(*build_stage_infos)[0]};
@@ -1726,6 +1731,7 @@ void GraphicsPipeline::PublishBindings(
     pub.rescaling = rescaling;
     pub.bound_record_epoch = 0;
     pub.alias_sync_count = texture_cache.AliasSyncCount();
+    pub.read_only_buffers_valid = false;
     pub.valid = true;
 }
 
@@ -1774,9 +1780,12 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
         }
         changes.prepare_views = false;
     }
-    if (changes.None() && pub.bound_record_epoch != 0 &&
-        pub.bound_record_epoch == scheduler.RecordEpoch() &&
-        !maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets]) {
+    // Storage buffers are resolved again from their descriptors: the draw skips recording only
+    // when they resolve to the ranges of the last one and nothing wrote them since
+    const bool unchanged = changes.None() && pub.bound_record_epoch != 0 &&
+                           pub.bound_record_epoch == scheduler.RecordEpoch() &&
+                           !maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets];
+    if (unchanged && (binds_only_uniform_buffers || ReuseReadOnlyBuffers(now.tick))) {
         // Nothing was recorded since the last draw of the set: its pipeline, descriptor set and
         // push constants are still bound. Only the draw range changes.
         buffer_cache.UpdateGeometryBuffers(is_indexed, is_indirect);
@@ -1828,6 +1837,9 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
         }
     } else {
         // Storage and texture buffers are resolved at each draw
+        if (uses_pointer_windows) {
+            UpdatePointerWindows();
+        }
         const VideoCommon::ImageViewInOut* texture_buffer_it{cache.descriptor_views.data()};
         for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
             const size_t stage = static_cast<size_t>(std::countr_zero(mask));
@@ -1967,10 +1979,60 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
         pub.rescaling = draw_rescaling;
         pub.bound_record_epoch = 0;
         pub.alias_sync_count = texture_cache.AliasSyncCount();
+        if (reuses_read_only_buffers) {
+            pub.read_only_buffers_valid = buffer_cache.RecordReadOnlyGraphicsBuffers(
+                enabled_stage_mask, pub.read_only_buffers);
+            pub.storage_descriptors.clear();
+            ForEachStorageDescriptor([&](GPUVAddr address, u64 gpu_addr, u32 size) {
+                pub.storage_descriptors.push_back({address, gpu_addr, size});
+                return true;
+            });
+            pub.read_only_binding_signal = buffer_cache.BindingSignal();
+            pub.read_only_tick = scheduler.CurrentTick();
+        }
     } else {
         UnpublishBindings();
     }
     return true;
+}
+
+template <typename Func>
+bool GraphicsPipeline::ForEachStorageDescriptor(Func&& func) const {
+    for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
+        const size_t stage = static_cast<size_t>(std::countr_zero(mask));
+        const Tegra::Engines::Maxwell3D::State::ShaderStageInfo& cbufs =
+            maxwell3d->state.shader_stages[stage];
+        for (const Shader::StorageBufferDescriptor& desc :
+             StageInfo(stage).storage_buffers_descriptors) {
+            // The words BufferCache::StorageBufferBinding reads: the address, then the size
+            const GPUVAddr address = cbufs.const_buffers[desc.cbuf_index].address + desc.cbuf_offset;
+            if (!func(address, gpu_memory->Read<u64>(address), gpu_memory->Read<u32>(address + 8))) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool GraphicsPipeline::ReuseReadOnlyBuffers(u64 tick) {
+    PublishedBindings& pub = *published;
+    // Buffers are touched for eviction and marked used once per submission
+    if (!reuses_read_only_buffers || !pub.read_only_buffers_valid || pub.read_only_tick != tick) {
+        return false;
+    }
+    // The buffer cache still holds the bindings of the last draw, which was this one. They stay
+    // right while the guest descriptors read the same words: a new mapping replaces the set.
+    size_t index = 0;
+    const bool same_descriptors =
+        ForEachStorageDescriptor([&](GPUVAddr address, u64 gpu_addr, u32 size) {
+            const PublishedBindings::StorageDescriptor& seen = pub.storage_descriptors[index++];
+            return seen.address == address && seen.gpu_addr == gpu_addr && seen.size == size;
+        });
+    if (!same_descriptors) {
+        return false;
+    }
+    return buffer_cache.ReuseReadOnlyGraphicsBuffers(enabled_stage_mask, pub.read_only_buffers,
+                                                     pub.read_only_binding_signal);
 }
 
 GraphicsPipeline::TextureRefresh GraphicsPipeline::RefreshTextures(bool prepare_all,

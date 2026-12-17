@@ -157,6 +157,12 @@ public:
         return true;
     }
 
+    /// HLE macros only. True when Execute must run without the rasterizer's draw locks held, like
+    /// a clear method does. Macros that change draw state release them too.
+    virtual bool ReleasesDrawLocks() const {
+        return ChangesDrawState();
+    }
+
     /// HLE macros only. False when Execute never draws or clears: the GPU IR queues its blocks
     /// only before the macros that do.
     virtual bool Draws() const {

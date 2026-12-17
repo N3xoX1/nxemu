@@ -413,6 +413,29 @@ public:
 
     void UnbindGraphicsStorageBuffers(size_t stage);
 
+    /// A read-only storage or texture buffer of the graphics stages, as it was last bound
+    struct ReadOnlyBufferUse {
+        DAddr device_addr{};
+        u32 size{};
+        u32 write_version{};
+        BufferId buffer_id;
+        u8 stage{};
+        u8 index{};
+        bool is_texture{};
+    };
+    using ReadOnlyBufferUses = boost::container::small_vector<ReadOnlyBufferUse, 8>;
+
+    /// Records the storage and texture buffers bound for the stages of stage_mask, after their
+    /// host bind. Returns false when one is written or assembled from sparse parts.
+    [[nodiscard]] bool RecordReadOnlyGraphicsBuffers(u32 stage_mask,
+                                                     ReadOnlyBufferUses& uses) const;
+
+    /// While the stages still hold the bindings recorded, from unchanged guest descriptors: true
+    /// when no buffer was replaced or written since, so the draw can keep the host bindings of
+    /// the last one. The recorded buffers are then marked used.
+    [[nodiscard]] bool ReuseReadOnlyGraphicsBuffers(u32 stage_mask, const ReadOnlyBufferUses& uses,
+                                                    u64 binding_signal);
+
     /// Binds a range the host chose, one device-contiguous run of GPU memory, as a graphics
     /// storage buffer. Returns the bound address, aligned down for the host, and size, or zeros
     /// when nothing could be bound.

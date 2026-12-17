@@ -331,6 +331,13 @@ private:
     /// Configures the draw from the published bindings. False when they can't be kept: the draw
     /// is configured in full, nothing having been recorded.
     [[nodiscard]] bool ConfigurePublished(bool is_indexed, bool is_indirect);
+    /// Keeps the read-only buffer bindings of the last draw when its storage descriptors and the
+    /// buffers they bind did not change
+    [[nodiscard]] bool ReuseReadOnlyBuffers(u64 tick);
+    /// Calls func with the address and words of each storage buffer descriptor, in binding order,
+    /// while it returns true
+    template <typename Func>
+    bool ForEachStorageDescriptor(Func&& func) const;
     /// Reads the texture handles again and resolves the views and samplers that may have changed
     [[nodiscard]] TextureRefresh RefreshTextures(bool prepare_all, bool resolve_all);
     [[nodiscard]] bool ReadTextureHandles();
@@ -439,6 +446,19 @@ private:
         u64 bound_record_epoch{};
         /// TextureCache::AliasSyncCount when render targets were last marked
         u64 alias_sync_count{};
+        /// Read-only storage and texture buffers of the last draw that resolved them, with the
+        /// buffer binding signal and submission tick of that draw
+        BufferCache::ReadOnlyBufferUses read_only_buffers;
+        /// Guest storage buffer descriptors of those buffers: where they are and the words read
+        struct StorageDescriptor {
+            GPUVAddr address;
+            u64 gpu_addr;
+            u32 size;
+        };
+        boost::container::small_vector<StorageDescriptor, 8> storage_descriptors;
+        u64 read_only_binding_signal{};
+        u64 read_only_tick{};
+        bool read_only_buffers_valid{};
         bool valid{};
     };
 
@@ -486,6 +506,9 @@ private:
     bool key_has_cbuf_sizes{};
     bool shared_key_has_cbuf_sizes{};
     bool binds_only_uniform_buffers{};
+    /// Storage and texture buffers are only read, from guest descriptors: draws that resolve them
+    /// to the same unchanged ranges keep the last recorded bindings
+    bool reuses_read_only_buffers{};
     /// No binding is written by the draw or changes with each draw
     bool has_stable_bindings{};
 
