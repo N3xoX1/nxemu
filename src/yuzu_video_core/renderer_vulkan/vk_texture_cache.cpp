@@ -1095,7 +1095,11 @@ VkBuffer TextureCacheRuntime::GetTemporaryBuffer(size_t needed_size) {
     return *buffers[level];
 }
 
-void TextureCacheRuntime::BarrierFeedbackLoop() {
+void TextureCacheRuntime::BarrierFeedbackLoop(bool fragment_color_reads) {
+    if (fragment_color_reads && device.SupportsColorFeedbackBarrier()) {
+        scheduler.ColorFeedbackBarrier();
+        return;
+    }
     scheduler.RequestOutsideRenderPassOperationContext();
 }
 

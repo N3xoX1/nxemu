@@ -971,7 +971,7 @@ void TextureCacheRuntime::ReleaseTirColorScratch(MTL::Texture* color_image) {
     }
 }
 
-void TextureCacheRuntime::BarrierFeedbackLoop() {
+void TextureCacheRuntime::BarrierFeedbackLoop([[maybe_unused]] bool fragment_color_reads) {
     // TextureCache::CheckFeedbackLoop already found a sampled image this pass
     // wrote. On a tiler those writes are still in tile memory until the pass ends.
     scheduler.RequestOutsideRenderPassOperationContext();

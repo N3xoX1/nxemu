@@ -742,9 +742,9 @@ GraphicsPipeline::GraphicsPipeline(
     uses_pointer_windows = std::ranges::any_of(
         stage_infos, [](const CompactStageInfo& info) { return info.uses_pointer_windows; });
     // The pointer windows follow the tables' contents, which change from one draw to the next
-    has_stable_bindings = image_write_stages == 0 && !xfb && !vtg && !uses_texture_table &&
-                          !uses_pointer_windows &&
-                          std::ranges::none_of(stage_infos, WritesStorageBuffers);
+    writes_storage = image_write_stages != 0 || xfb || vtg ||
+                     std::ranges::any_of(stage_infos, WritesStorageBuffers);
+    has_stable_bindings = !writes_storage && !uses_texture_table && !uses_pointer_windows;
     // Number of leading components the vertex shader may read from each attribute. Used to keep
     // vertex formats within their binding stride without discarding data the shader reads.
     const Shader::Info& vertex_info{(*build_stage_infos)[0]};
@@ -1228,7 +1228,10 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                 for (u32 index = 0; index < source.count; ++index)
                 {
                     const std::pair<u32, u32> handle{read_handle(index)};
-                    views[view_index++] = {handle.first};
+                    views[view_index++] = {
+                        .index = handle.first,
+                        .is_fragment_texture = stage == NUM_STAGES - 1,
+                    };
                     sampler_handles[sampler_index++] = handle.second;
                 }
             };
@@ -1776,7 +1779,10 @@ bool GraphicsPipeline::ReadTextureHandles() {
             const auto read_handle = handles.Prepare(desc);
             for (u32 index = 0; index < desc.count; ++index) {
                 const std::pair<u32, u32> handle{read_handle(index)};
-                views[view_index++] = {.index = handle.first};
+                views[view_index++] = {
+                    .index = handle.first,
+                    .is_fragment_texture = stage == NUM_STAGES - 1,
+                };
                 sampler_handles[sampler_index++] = handle.second;
             }
         };

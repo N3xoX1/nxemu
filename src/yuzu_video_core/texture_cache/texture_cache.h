@@ -935,7 +935,14 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
         return;
     }
 
-    const bool requires_barrier = [&] {
+    enum class Barrier
+    {
+        None,
+        /// Fragment shaders sample color attachments: the render pass can go on
+        FragmentColorReads,
+        Full,
+    };
+    const Barrier barrier = [&] {
         // Only writes since the last barrier can be missing from sampled reads, and they went to
         // the current render targets: the render pass changes when they change.
         const u64 written_tick = runtime.AttachmentBarrierTick() + 1;
@@ -956,10 +963,13 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
         {
             add_target(ct_view_id);
         }
+        const size_t num_color_targets = num_targets;
         add_target(render_targets.depth_buffer_id);
+        const ImageViewBase * const depth_target =
+            num_targets != num_color_targets ? target_views[num_color_targets] : nullptr;
         if (num_targets == 0)
         {
-            return false;
+            return Barrier::None;
         }
         const std::span targets{target_views.data(), num_targets};
         const auto overlaps = [&](const ImageViewBase & lhs, const ImageViewBase & rhs) {
@@ -991,32 +1001,41 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
                    a.base.layer < b.base.layer + b.extent.layers &&
                    b.base.layer < a.base.layer + a.extent.layers;
         };
+        Barrier needed = Barrier::None;
         // Large bindless arrays repeat their views, often back to back
         ImageViewId last_checked{};
+        bool last_is_fragment_texture = false;
         for (const ImageViewInOut & view : views)
         {
             // A whole texture table usually holds the render targets too
-            if (!view.id || view.is_table || view.id == last_checked)
+            if (!view.id || view.is_table ||
+                (view.id == last_checked && view.is_fragment_texture == last_is_fragment_texture))
             {
                 continue;
             }
             last_checked = view.id;
+            last_is_fragment_texture = view.is_fragment_texture;
             const ImageViewBase & sampled = slot_image_views[view.id];
             for (const ImageViewBase * target : targets)
             {
-                if (overlaps(sampled, *target))
+                if (!overlaps(sampled, *target))
                 {
-                    return true;
+                    continue;
                 }
+                if (!view.is_fragment_texture || sampled.image_id != target->image_id ||
+                    target == depth_target)
+                {
+                    return Barrier::Full;
+                }
+                needed = Barrier::FragmentColorReads;
             }
         }
-
-        return false;
+        return needed;
     }();
 
-    if (requires_barrier)
+    if (barrier != Barrier::None)
     {
-        runtime.BarrierFeedbackLoop();
+        runtime.BarrierFeedbackLoop(barrier == Barrier::FragmentColorReads);
     }
 }
 

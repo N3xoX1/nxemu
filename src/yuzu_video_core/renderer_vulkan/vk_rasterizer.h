@@ -372,7 +372,16 @@ private:
     bool in_place_waits_stopped{};
     std::atomic<bool> in_place_submit_requested{};
 
+    /// Records the barrier of a guest wait for idle.
+    void IdleBarrier();
+    /// Records the barrier a guest wait for idle left to the next shader storage writes.
+    void OrderStorageWrites();
+
     VkPipelineStageFlags image_write_stages{};
+    /// Graphics shaders wrote to buffers or images since the last idle barrier
+    bool has_storage_writes{};
+    /// The guest waited for idle and shader storage writes must not pass earlier reads
+    bool owes_idle_barrier{};
     u32 draw_counter = 0;
     /// Render target formats the integer target mask below was taken from (8 bits each)
     u64 last_target_formats = 0;

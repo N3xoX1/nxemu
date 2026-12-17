@@ -67,6 +67,10 @@ public:
     /// of a renderpass.
     void RequestOutsideRenderPassOperationContext();
 
+    /// Makes the color writes of earlier draws visible to the fragment shaders of later ones
+    /// without ending the render pass. The device must support color feedback barriers.
+    void ColorFeedbackBarrier();
+
     [[nodiscard]] bool IsInsideRenderPass() const noexcept {
         return state.renderpass != VK_NULL_HANDLE;
     }
@@ -128,8 +132,8 @@ public:
         return record_epoch;
     }
 
-    /// Returns a value that changes each time a render pass ends and makes its attachment
-    /// writes visible to later reads.
+    /// Returns a value that changes each time attachment writes are made visible to later reads,
+    /// by the end of a render pass or by a color feedback barrier.
     [[nodiscard]] u64 RenderPassEndTick() const noexcept {
         return render_pass_end_tick;
     }

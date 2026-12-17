@@ -140,7 +140,7 @@ public:
         return view_formats[static_cast<std::size_t>(format)];
     }
 
-    void BarrierFeedbackLoop();
+    void BarrierFeedbackLoop(bool fragment_color_reads);
 
     /// Changes each time render target writes become visible to sampled reads.
     u64 AttachmentBarrierTick() const noexcept;

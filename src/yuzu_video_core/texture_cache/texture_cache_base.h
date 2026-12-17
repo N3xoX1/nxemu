@@ -67,6 +67,8 @@ struct ImageViewInOut {
     bool blacklist{};
     /// Entry of a table indexed by the shader, which may never sample it
     bool is_table{};
+    /// Texture only fragment shaders sample
+    bool is_fragment_texture{};
     ImageViewId id{};
 };
 

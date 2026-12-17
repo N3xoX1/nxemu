@@ -206,6 +206,11 @@ public:
         return image_write_stages;
     }
 
+    /// True when the shaders write to buffers or images, on top of the render targets.
+    [[nodiscard]] bool WritesStorage() const noexcept {
+        return writes_storage;
+    }
+
     template <typename Spec>
     static void ConfigureSpec(GraphicsPipeline* pl, bool is_indexed) {
         pl->ConfigureImpl<Spec>(is_indexed);
@@ -424,6 +429,7 @@ private:
     std::array<u8, Maxwell::NumVertexAttributes> vertex_attribute_components{};
     VertexInputMapping vertex_input_mapping;
     VkPipelineStageFlags image_write_stages{};
+    bool writes_storage{};
     std::array<u32, 5> enabled_uniform_buffer_masks{};
     VideoCommon::UniformBufferSizes uniform_buffer_sizes{};
     u32 num_textures{};

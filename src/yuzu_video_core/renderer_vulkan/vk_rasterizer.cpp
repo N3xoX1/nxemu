@@ -503,6 +503,10 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
     // Update the guest counter state before Configure opens the draw's render pass.
     // Host queries begin/end within that pass and accumulate across pass boundaries.
     query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64, count_samples);
+    if (pipeline->WritesStorage() || maxwell3d->regs.transform_feedback_enabled != 0) {
+        OrderStorageWrites();
+        has_storage_writes = true;
+    }
     const bool can_keep_bindings = arguments == DrawArguments::Registers;
     if (!can_keep_bindings || !ConfigureFromLastDraw(pipeline, is_indexed)) {
         pipeline->Configure(is_indexed);
@@ -1118,6 +1122,7 @@ void RasterizerVulkan::DispatchCompute() {
         ReleaseDrawLocks();
         scheduler.Flush();
     }
+    OrderStorageWrites();
     std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
     pipeline->Configure(*kepler_compute, *gpu_memory, scheduler, buffer_cache, texture_cache);
     if (pipeline->WritesImages()) {
@@ -1723,6 +1728,30 @@ void RasterizerVulkan::ReleaseDrawLocks() {
 }
 
 void RasterizerVulkan::WaitForIdle() {
+    query_cache.NotifyWFI();
+
+    scheduler.RequestOutsideRenderPassOperationContext();
+    // Ending a render pass publishes its attachments, and dispatches, copies and uploads publish
+    // what they write. Only storage writes of graphics shaders are left to publish. Without any,
+    // the wait still orders earlier reads before later storage writes: the next ones do it.
+    if (has_storage_writes) {
+        IdleBarrier();
+    } else {
+        owes_idle_barrier = true;
+    }
+    fence_manager.SignalOrdering();
+}
+
+void RasterizerVulkan::OrderStorageWrites() {
+    if (owes_idle_barrier) {
+        scheduler.RequestOutsideRenderPassOperationContext();
+        IdleBarrier();
+    }
+}
+
+void RasterizerVulkan::IdleBarrier() {
+    has_storage_writes = false;
+    owes_idle_barrier = false;
     // Everything but wait pixel operations. This intentionally includes FRAGMENT_SHADER_BIT because
     // fragment shaders can still write storage buffers.
     VkPipelineStageFlags flags =
@@ -1735,9 +1764,6 @@ void RasterizerVulkan::WaitForIdle() {
         flags |= VK_PIPELINE_STAGE_TRANSFORM_FEEDBACK_BIT_EXT;
     }
 
-    query_cache.NotifyWFI();
-
-    scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.Record([flags](vk::CommandBuffer cmdbuf) {
         // WFI must publish prior writes, not just order execution. In particular, compute
         // output may become a vertex buffer or an indirect draw argument after this point.
@@ -1749,7 +1775,6 @@ void RasterizerVulkan::WaitForIdle() {
         };
         cmdbuf.PipelineBarrier(flags, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, barrier);
     });
-    fence_manager.SignalOrdering();
 }
 
 void RasterizerVulkan::FragmentBarrier() {

@@ -26,6 +26,17 @@ constexpr VkSubpassDependency COLOR_READ_DEPENDENCY{
     .dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT,
 };
 
+/// Lets Scheduler::ColorFeedbackBarrier run inside the render pass.
+constexpr VkSubpassDependency COLOR_FEEDBACK_DEPENDENCY{
+    .srcSubpass = 0,
+    .dstSubpass = 0,
+    .srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+    .dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+    .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+    .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
+    .dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT,
+};
+
 constexpr VkSubpassDependency TRANSFORM_FEEDBACK_RESUME_DEPENDENCY{
     .srcSubpass = 0,
     .dstSubpass = 0,
@@ -132,9 +143,12 @@ VkRenderPass RenderPassCache::Get(const RenderPassKey& key) {
         .preserveAttachmentCount = 0,
         .pPreserveAttachments = nullptr,
     };
-    boost::container::static_vector<VkSubpassDependency, 2> dependencies;
+    boost::container::static_vector<VkSubpassDependency, 3> dependencies;
     if (reads_colors) {
         dependencies.push_back(COLOR_READ_DEPENDENCY);
+    }
+    if (device->SupportsColorFeedbackBarrier()) {
+        dependencies.push_back(COLOR_FEEDBACK_DEPENDENCY);
     }
     if (device->IsExtTransformFeedbackSupported()) {
         dependencies.push_back(TRANSFORM_FEEDBACK_RESUME_DEPENDENCY);
