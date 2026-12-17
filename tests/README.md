@@ -43,6 +43,8 @@ add their executable targets as dependencies of `nxemu_unit_tests`.
 | `test_shader_constant_folding` | Integer bitfields and AND/OR/XOR with Zero/Sign flags, algebraic identities, SSA aliases, runtime operands and unsupported flags (ASan, UBSan) |
 | `test_loader_metadata` | Application control metadata (NACP) parsing |
 | `test_patch_sets` | Patch sets (`.nxpatch`): in-place and cave sites, relocation of every PC-relative form a cave word may take, whole-set rejection when a word cannot run from a cave, set order and switches |
+| `test_shader_funnel_shift` / `test_shader_shift_right` | SHF (register and immediate forms, `.W`, `.U64`, `.S64`) and SHR (register, immediate and constant buffer forms, signed, unsigned, `.W`, `.BREV`) against PTX `shf` and `shr`, with register amounts up to 255 and with high bits set; no undefined SPIR-V shift result reaches the destination. Not covered, as the translator is still wrong there: SHF `.U64`/`.S64` without `.W` for register amounts of 64 or more and for immediates |
+| `test_shader_half_fmz` | HMUL2 and HFMA2 with `.FMZ` on every operand form, swizzle and merge: half-precision operands translate, zero factors give +0 or the addend, and without `.FMZ` each lane matches PTX `mul.rn.f16x2`/`fma.rn.f16x2`. Not covered: every operand `.F32`, which the translator still gets wrong, and flushing of subnormals |
 | `test_loose_romfs_paths` | Decrypted ExeFS identification, case-insensitive folder layouts and skipping loose RomFS payloads during game-list scans |
 | `test_shader_profile_*` | NXShader codec, validation, native cache/journal recovery, recorder, content selection, cross-version reuse and progressive warmup |
 
