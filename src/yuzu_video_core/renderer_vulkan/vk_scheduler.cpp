@@ -142,7 +142,50 @@ void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, u32 color_scra
     state.framebuffer = framebuffer_handle;
     state.render_area = render_area;
 
-    Record([renderpass, framebuffer_handle, render_area](vk::CommandBuffer cmdbuf) {
+    pass_begin_pending = true;
+    pending_clear_mask = 0;
+    pending_renderpass = renderpass;
+    num_renderpass_images = framebuffer->NumImages();
+    renderpass_images = framebuffer->Images(color_scratch_mask);
+    renderpass_image_ranges = framebuffer->ImageRanges(color_scratch_mask);
+    if (query_cache) {
+        query_cache->NotifyRenderPass(true);
+    }
+}
+
+bool Scheduler::RequestClearingRenderpass(const Framebuffer* framebuffer, u32 clear_bits,
+                                          size_t slot, const VkClearValue& value) {
+    RequestRenderpass(framebuffer);
+    // A query or a render condition resumed in the pass has begun it
+    if (!pass_begin_pending) {
+        return false;
+    }
+    const VkRenderPass renderpass = framebuffer->ClearRenderPass(pending_clear_mask | clear_bits);
+    if (!renderpass) {
+        return false;
+    }
+    VkClearValue& pending_value = pending_clear_values[framebuffer->AttachmentIndex(slot)];
+    if ((clear_bits & (RenderPassKey::CLEAR_DEPTH | RenderPassKey::CLEAR_STENCIL)) == 0) {
+        pending_value = value;
+    } else {
+        if ((clear_bits & RenderPassKey::CLEAR_DEPTH) != 0) {
+            pending_value.depthStencil.depth = value.depthStencil.depth;
+        }
+        if ((clear_bits & RenderPassKey::CLEAR_STENCIL) != 0) {
+            pending_value.depthStencil.stencil = value.depthStencil.stencil;
+        }
+    }
+    pending_clear_mask |= clear_bits;
+    pending_renderpass = renderpass;
+    return true;
+}
+
+void Scheduler::BeginPendingPass() {
+    pass_begin_pending = false;
+    Record([renderpass = pending_renderpass, framebuffer_handle = state.framebuffer,
+            render_area = state.render_area, clear_values = pending_clear_values,
+            num_clear_values = pending_clear_mask != 0 ? num_renderpass_images : 0U](
+               vk::CommandBuffer cmdbuf) {
         const VkRenderPassBeginInfo renderpass_bi{
             .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
             .pNext = nullptr,
@@ -153,17 +196,11 @@ void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, u32 color_scra
                     .offset = {.x = 0, .y = 0},
                     .extent = render_area,
                 },
-            .clearValueCount = 0,
-            .pClearValues = nullptr,
+            .clearValueCount = num_clear_values,
+            .pClearValues = clear_values.data(),
         };
         cmdbuf.BeginRenderPass(renderpass_bi, VK_SUBPASS_CONTENTS_INLINE);
     });
-    num_renderpass_images = framebuffer->NumImages();
-    renderpass_images = framebuffer->Images(color_scratch_mask);
-    renderpass_image_ranges = framebuffer->ImageRanges(color_scratch_mask);
-    if (query_cache) {
-        query_cache->NotifyRenderPass(true);
-    }
 }
 
 void Scheduler::RequestOutsideRenderPassOperationContext() {

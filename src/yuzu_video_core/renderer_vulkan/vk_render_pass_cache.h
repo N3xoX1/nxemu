@@ -18,6 +18,10 @@ struct RenderPassKey {
     VideoCore::Surface::PixelFormat depth_format;
     VkSampleCountFlagBits samples;
     u32 color_scratch_mask{};
+    /// Attachments cleared as the pass begins: a bit per color slot, then depth and stencil
+    u32 clear_mask{};
+    static constexpr u32 CLEAR_DEPTH = 1U << 8;
+    static constexpr u32 CLEAR_STENCIL = 1U << 9;
     // TIR: render to multisample colors, resolve into single-sample targets.
     bool resolve_color{};
 };
@@ -35,6 +39,7 @@ struct hash<Vulkan::RenderPassKey> {
         }
         value ^= static_cast<size_t>(key.color_scratch_mask) << 56;
         value ^= static_cast<size_t>(key.resolve_color) << 55;
+        value ^= static_cast<size_t>(key.clear_mask) * 0x9E3779B97F4A7C15ULL;
         return value;
     }
 };

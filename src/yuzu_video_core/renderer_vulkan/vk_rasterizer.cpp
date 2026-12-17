@@ -986,6 +986,12 @@ void RasterizerVulkan::Clear(u32 layer_count) {
         .height = std::min(clear_rect.rect.extent.height, render_area.height),
     };
 
+    const bool clears_whole_pass =
+        clear_rect.rect.offset.x == 0 && clear_rect.rect.offset.y == 0 &&
+        clear_rect.rect.extent.width == render_area.width &&
+        clear_rect.rect.extent.height == render_area.height && clear_rect.baseArrayLayer == 0 &&
+        clear_rect.layerCount >= framebuffer->Layers();
+
     const u32 color_attachment = regs.clear_surface.RT;
     if (use_color && framebuffer->HasAspectColorBit(color_attachment)) {
         const VideoCore::Surface::PixelFormat format =
@@ -1025,15 +1031,20 @@ void RasterizerVulkan::Clear(u32 layer_count) {
         if (regs.clear_surface.R && regs.clear_surface.G && regs.clear_surface.B &&
             regs.clear_surface.A && !integer_shader_clear) {
             texture_cache.MarkColorTargetCleared(color_attachment);
-            scheduler.RequestRenderpass(framebuffer, color_scratch_mask);
-            scheduler.Record([color_attachment, clear_value, clear_rect](vk::CommandBuffer cmdbuf) {
-                const VkClearAttachment attachment{
-                    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                    .colorAttachment = color_attachment,
-                    .clearValue = clear_value,
-                };
-                cmdbuf.ClearAttachments(attachment, clear_rect);
-            });
+            if (!clears_whole_pass ||
+                !scheduler.RequestClearingRenderpass(framebuffer, 1U << color_attachment,
+                                                     color_attachment, clear_value)) {
+                scheduler.RequestRenderpass(framebuffer, color_scratch_mask);
+                scheduler.Record([color_attachment, clear_value,
+                                  clear_rect](vk::CommandBuffer cmdbuf) {
+                    const VkClearAttachment attachment{
+                        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                        .colorAttachment = color_attachment,
+                        .clearValue = clear_value,
+                    };
+                    cmdbuf.ClearAttachments(attachment, clear_rect);
+                });
+            }
         } else {
             u8 color_mask = static_cast<u8>(regs.clear_surface.R | regs.clear_surface.G << 1 |
                                             regs.clear_surface.B << 2 | regs.clear_surface.A << 3);
@@ -1094,6 +1105,21 @@ void RasterizerVulkan::Clear(u32 layer_count) {
                 regs.clear_stencil, regs.stencil_front_func_mask, dst_region);
         }
     } else {
+        VkClearValue clear_value{};
+        clear_value.depthStencil.depth = regs.clear_depth;
+        clear_value.depthStencil.stencil = regs.clear_stencil;
+        u32 clear_bits = 0;
+        if ((aspect_flags & VK_IMAGE_ASPECT_DEPTH_BIT) != 0) {
+            clear_bits |= RenderPassKey::CLEAR_DEPTH;
+        }
+        if ((aspect_flags & VK_IMAGE_ASPECT_STENCIL_BIT) != 0) {
+            clear_bits |= RenderPassKey::CLEAR_STENCIL;
+        }
+        if (clears_whole_pass &&
+            scheduler.RequestClearingRenderpass(framebuffer, clear_bits, Maxwell::NumRenderTargets,
+                                                clear_value)) {
+            return;
+        }
         // A masked color clear may have selected a color-only helper framebuffer.
         scheduler.RequestRenderpass(framebuffer, color_scratch_mask);
         scheduler.Record([clear_depth = regs.clear_depth, clear_stencil = regs.clear_stencil,

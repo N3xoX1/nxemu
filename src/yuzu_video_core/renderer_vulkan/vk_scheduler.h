@@ -63,6 +63,12 @@ public:
     /// Requests to begin a renderpass.
     void RequestRenderpass(const Framebuffer* framebuffer, u32 color_scratch_mask = 0);
 
+    /// Requests a render pass that clears whole attachments as it begins, which spares tiled GPUs
+    /// the load of their contents. clear_bits are the RenderPassKey::clear_mask bits of `slot`,
+    /// Framebuffer's NUM_RT for depth. Returns false when the caller has to record the clear.
+    [[nodiscard]] bool RequestClearingRenderpass(const Framebuffer* framebuffer, u32 clear_bits,
+                                                 size_t slot, const VkClearValue& value);
+
     /// Requests the current execution context to be able to execute operations only allowed outside
     /// of a renderpass.
     void RequestOutsideRenderPassOperationContext();
@@ -169,6 +175,9 @@ private:
     /// Records a command; uses_upload opens the upload command buffer before its chunk runs.
     template <typename T>
     void RecordCommand(T& command, bool uses_upload) {
+        if (pass_begin_pending) {
+            BeginPendingPass();
+        }
         ++record_epoch;
         if (!chunk->Record(command)) {
             DispatchWork();
@@ -297,6 +306,9 @@ private:
 
     void EndRenderPass();
 
+    /// Records the begin of the requested render pass, with the clears gathered so far.
+    void BeginPendingPass();
+
     void AcquireNewChunk();
 
     const Device& device;
@@ -317,6 +329,12 @@ private:
     std::function<void()> on_submit;
 
     State state;
+
+    /// The render pass is requested and nothing is recorded in it yet
+    bool pass_begin_pending = false;
+    u32 pending_clear_mask = 0;
+    VkRenderPass pending_renderpass = nullptr;
+    std::array<VkClearValue, 9> pending_clear_values{};
 
     std::vector<VkBuffer> written_buffers;
     bool all_buffers_written = false;

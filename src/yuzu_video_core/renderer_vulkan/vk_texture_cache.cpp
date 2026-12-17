@@ -3160,6 +3160,22 @@ VkRenderPass Framebuffer::RenderPassVariant(u32 color_scratch_mask) const {
     return variant;
 }
 
+VkRenderPass Framebuffer::ClearRenderPass(u32 clear_mask) const {
+    if (duplicate_color_attachment_mask != 0 || render_pass_key.resolve_color) {
+        return VK_NULL_HANDLE;
+    }
+    for (const std::pair<u32, VkRenderPass>& cached : clear_renderpasses) {
+        if (cached.first == clear_mask) {
+            return cached.second;
+        }
+    }
+    RenderPassKey key = render_pass_key;
+    key.clear_mask = clear_mask;
+    const VkRenderPass variant = runtime_ptr->render_pass_cache.Get(key);
+    clear_renderpasses.emplace_back(clear_mask, variant);
+    return variant;
+}
+
 std::array<VkImage, 9> Framebuffer::Images(u32 color_scratch_mask) const noexcept {
     std::array<VkImage, 9> result = images;
     color_scratch_mask &= duplicate_color_attachment_mask;
