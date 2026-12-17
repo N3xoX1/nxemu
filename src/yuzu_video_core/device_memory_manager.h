@@ -4,6 +4,7 @@
 #pragma once
 
 #include <set>
+#include <source_location>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -122,7 +123,8 @@ public:
     const u8* GetSpan(const DAddr src_addr, const std::size_t size) const;
 
     void ReadBlock(DAddr address, void* dest_pointer, size_t size);
-    void ReadBlockUnsafe(DAddr address, void* dest_pointer, size_t size);
+    void ReadBlockUnsafe(DAddr address, void* dest_pointer, size_t size,
+                         std::source_location caller = std::source_location::current());
     void WriteBlock(DAddr address, const void* src_pointer, size_t size);
     void WriteBlockUnsafe(DAddr address, const void* src_pointer, size_t size);
     void WriteBlockForGpuReadback(DAddr address, const void* src_pointer, size_t size);

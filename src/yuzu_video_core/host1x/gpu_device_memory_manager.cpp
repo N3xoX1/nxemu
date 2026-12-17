@@ -26,6 +26,22 @@
 #include "device_memory_manager.h"
 
 namespace {
+// Optional single-address watch for correlating partial reads with map lifetime.
+void TraceDeviceRange(const char* operation, DAddr address, size_t size) {
+    static const auto watch = []() -> std::optional<u64> {
+        const char* text = std::getenv("NXEMU_TRACE_DEVICE_ADDRESS");
+        if (!text || !*text) return std::nullopt;
+        char* end = nullptr;
+        const u64 value = std::strtoull(text, &end, 0);
+        if (*end) return std::nullopt;
+        return value;
+    }();
+    if (watch && *watch >= address && *watch - address < size) {
+        LOG_INFO(HW_Memory, "Device {} @ 0x{:016X}, size = {} (watch 0x{:016X})",
+                 operation, address, size, *watch);
+    }
+}
+
 // Readbacks can write to the same unmapped range on every frame. Returns the occurrence number
 // when it should be logged: the first 32, then one in 1024. Returns 0 otherwise.
 u64 CountUnmappedReadbackWrite() {
@@ -384,6 +400,7 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, VAddr virtual_address, size
     if (num_pages != 0)
     {
         UpdateContinuityBoundary(start_page_d + num_pages);
+        TraceDeviceRange("Map", address, num_pages * DEVICE_PAGESIZE);
     }
     lk.unlock();
     MoveCachedWatches(address, size, true);
@@ -451,6 +468,7 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
     if (num_pages != 0)
     {
         UpdateContinuityBoundary(start_page_d + num_pages);
+        TraceDeviceRange("Unmap", address, num_pages * DEVICE_PAGESIZE);
     }
 }
 
@@ -703,11 +721,15 @@ void DeviceMemoryManager<Traits>::GpuWrittenResults(DAddr address, size_t size,
 }
 
 template <typename Traits>
-void DeviceMemoryManager<Traits>::ReadBlockUnsafe(DAddr address, void* dest_pointer, size_t size)
+void DeviceMemoryManager<Traits>::ReadBlockUnsafe(DAddr address, void* dest_pointer, size_t size,
+                                                  std::source_location caller)
 {
     WalkBlock(address, size,[&](size_t copy_amount, DAddr current_vaddr) 
         {
-            LOG_ERROR(HW_Memory,"Unmapped Device ReadBlock @ 0x{:016X} (start address = 0x{:016X}, size = {})",current_vaddr, address, size);
+            LOG_ERROR(HW_Memory, "Unmapped Device ReadBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, "
+                      "unmapped bytes = {}, offset = {}, caller = {}:{} {})",
+                      current_vaddr, address, size, copy_amount, current_vaddr - address,
+                      caller.file_name(), caller.line(), caller.function_name());
             std::memset(dest_pointer, 0, copy_amount);
         },
         [&](size_t copy_amount, const u8* const src_ptr)
