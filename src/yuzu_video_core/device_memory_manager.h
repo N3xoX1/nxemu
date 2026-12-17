@@ -25,6 +25,10 @@
 #include <nxemu-module-spec/cpu.h>
 #include <nxemu-module-spec/operating_system.h>
 
+namespace VideoCommon::Coherence {
+class Manager;
+}
+
 namespace Core {
 
 constexpr size_t DEVICE_PAGEBITS = 12ULL;
@@ -221,6 +225,14 @@ public:
         return flush_cache_filter.Filter(addr, size, requested);
     }
 
+    void SetCoherenceManager(VideoCommon::Coherence::Manager* manager) noexcept {
+        coherence_manager.store(manager, std::memory_order_release);
+    }
+
+    [[nodiscard]] VideoCommon::Coherence::Manager* GetCoherenceManager() const noexcept {
+        return coherence_manager.load(std::memory_order_acquire);
+    }
+
     static constexpr size_t AS_BITS = Traits::device_virtual_bits;
 
     const u8* PhysicalBase() const noexcept {
@@ -228,6 +240,31 @@ public:
     }
     uint64_t PhysicalSize() const noexcept {
         return static_cast<uint64_t>(compressed_device_addr.size()) << page_bits;
+    }
+    static constexpr size_t PageBits() noexcept {
+        return page_bits;
+    }
+    /// Whether a device page maps this physical page (the GPU can read it)
+    bool IsPhysicalPageMapped(size_t physical_page) const noexcept {
+        return compressed_device_addr[physical_page] != 0;
+    }
+    /// Calls func(device_address, size) for each run of device pages mapped to memory
+    template <typename Func>
+    void ForEachMappedDeviceRange(Func&& func) const {
+        constexpr size_t pages = device_as_size >> page_bits;
+        size_t start = 0;
+        bool open = false;
+        for (size_t page = 0; page <= pages; ++page) {
+            const bool mapped = page < pages && compressed_physical_ptr[page] != 0;
+            if (mapped && !open) {
+                start = page;
+                open = true;
+            } else if (!mapped && open) {
+                func(static_cast<DAddr>(start) << page_bits,
+                     static_cast<u64>(page - start) << page_bits);
+                open = false;
+            }
+        }
     }
     void MarkBackingPinned(uint64_t physical_offset, uint64_t length) const {
         backing_memory.MarkBackingPinned(physical_offset, length);
@@ -546,6 +583,7 @@ private:
     std::mutex detached_holds_mutex;
     std::unordered_map<size_t, s32> detached_read_cached_holds;
     std::atomic<bool> has_detached_holds{false};
+    std::atomic<VideoCommon::Coherence::Manager*> coherence_manager{nullptr};
 };
 
 } // namespace Core

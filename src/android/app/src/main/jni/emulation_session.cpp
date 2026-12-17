@@ -832,34 +832,82 @@ FirmwareInstallStatus EmulationSession::InstallFirmware(const std::string & path
     return m_system_modules->Modules().Systemloader().InstallFirmwarePackage(path.c_str(), &observer, version, sizeof(version));
 }
 
+IInputHost * EmulationSession::RunningInputHostLocked()
+{
+    if (!m_system_modules || !m_system_modules->IsValid())
+    {
+        return nullptr;
+    }
+    if (!m_system_modules->Modules().OperatingSystem().IsPoweredOn())
+    {
+        return nullptr;
+    }
+    return &m_system_modules->Modules().Input().Host();
+}
+
 void EmulationSession::SetOverlayButton(int port, int button_id, bool pressed)
 {
     std::lock_guard lock(m_mutex);
-    if (!m_system_modules || !m_system_modules->IsValid())
+    if (IInputHost * host = RunningInputHostLocked())
     {
-        return;
+        host->SetVirtualButtonState((uint32_t)port, (uint32_t)button_id, pressed);
     }
-    IOperatingSystem & os = m_system_modules->Modules().OperatingSystem();
-    if (!os.IsPoweredOn())
-    {
-        return;
-    }
-    m_system_modules->Modules().Input().Host().SetVirtualButtonState((uint32_t)port, (uint32_t)button_id, pressed);
 }
 
 void EmulationSession::SetOverlayJoystick(int port, int stick_id, float x, float y)
 {
     std::lock_guard lock(m_mutex);
-    if (!m_system_modules || !m_system_modules->IsValid())
+    if (IInputHost * host = RunningInputHostLocked())
+    {
+        host->SetVirtualAnalogState((uint32_t)port, (uint32_t)stick_id, x, y);
+    }
+}
+
+void EmulationSession::SetDeviceMotion(int port, uint64_t delta_microseconds, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z)
+{
+    // Sensors report on the UI thread while Run holds the lock for a whole boot; dropping a sample beats blocking it
+    std::unique_lock lock(m_mutex, std::try_to_lock);
+    if (!lock.owns_lock())
     {
         return;
     }
-    IOperatingSystem & os = m_system_modules->Modules().OperatingSystem();
-    if (!os.IsPoweredOn())
+    if (IInputHost * host = RunningInputHostLocked())
     {
-        return;
+        host->SetVirtualMotionState((uint32_t)port, delta_microseconds, gyro_x, gyro_y, gyro_z, accel_x, accel_y, accel_z);
     }
-    m_system_modules->Modules().Input().Host().SetVirtualAnalogState((uint32_t)port, (uint32_t)stick_id, x, y);
+}
+
+void EmulationSession::TouchPressed(int finger, float x, float y)
+{
+    std::lock_guard lock(m_mutex);
+    IInputHost * host = RunningInputHostLocked();
+    float touch_x = 0.0f;
+    float touch_y = 0.0f;
+    if (host != nullptr && m_system_modules->Modules().Video().MapToTouchScreen(x, y, touch_x, touch_y))
+    {
+        host->TouchPressed((uint32_t)finger, touch_x, touch_y);
+    }
+}
+
+void EmulationSession::TouchMoved(int finger, float x, float y)
+{
+    std::lock_guard lock(m_mutex);
+    IInputHost * host = RunningInputHostLocked();
+    float touch_x = 0.0f;
+    float touch_y = 0.0f;
+    if (host != nullptr && m_system_modules->Modules().Video().MapToTouchScreen(x, y, touch_x, touch_y))
+    {
+        host->TouchMoved((uint32_t)finger, touch_x, touch_y);
+    }
+}
+
+void EmulationSession::TouchReleased(int finger)
+{
+    std::lock_guard lock(m_mutex);
+    if (IInputHost * host = RunningInputHostLocked())
+    {
+        host->TouchReleased((uint32_t)finger);
+    }
 }
 
 int EmulationSession::GetStyleIndex(int player_index)

@@ -27,6 +27,11 @@
     <TargetName Condition="'$(Configuration)'=='Debug'">nxemu-video_d</TargetName>
     <OutDir>$(SolutionDir)modules\$(Platform)\video\</OutDir>
   </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(NxGpuIr)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>NXEMU_GPU_IR=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <AdditionalIncludeDirectories>$(SolutionDir)external\boost;$(SolutionDir)external\fmt\include;$(SolutionDir)src\yuzu_video_core;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>

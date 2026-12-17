@@ -313,7 +313,7 @@ public:
         color_console_backend.SetEnabled(enabled);
     }
 
-    void Log(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num, const char * function, const char * message)
+    void Log(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num, const char * function, const char * message) override
     {
         if (modulelogger != nullptr)
         {

@@ -90,6 +90,13 @@ struct BufferCache {
         }
     } gpu_write_history;
 
+    bool HasGpuModifiedRanges() const {
+        return !gpu_modified_ranges.Empty();
+    }
+    bool MayHaveGpuWriteHistory(DAddr addr, u64 size) const {
+        return gpu_write_history.MayHaveWrites(addr, size);
+    }
+
     bool AwaitsProtectedDownload(DAddr, u64) const {
         return false;
     }

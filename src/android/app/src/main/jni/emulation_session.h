@@ -80,6 +80,10 @@ public:
 
     void SetOverlayButton(int port, int button_id, bool pressed);
     void SetOverlayJoystick(int port, int stick_id, float x, float y);
+    void SetDeviceMotion(int port, uint64_t delta_microseconds, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z);
+    void TouchPressed(int finger, float x, float y);
+    void TouchMoved(int finger, float x, float y);
+    void TouchReleased(int finger);
     int GetStyleIndex(int player_index);
 
     enum class ProgramEventResult
@@ -133,6 +137,7 @@ private:
     };
 
     void RestoreStubModulesLocked();
+    IInputHost * RunningInputHostLocked();
     void LoadModules();
     void UnloadModules();
     void ReleaseGameTitle();

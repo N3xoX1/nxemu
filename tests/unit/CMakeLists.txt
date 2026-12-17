@@ -15,6 +15,14 @@ add_executable(test_gpu_accuracy gpu_accuracy.cpp)
 target_include_directories(test_gpu_accuracy PRIVATE "${CMAKE_SOURCE_DIR}/src")
 nxemu_unit_test(test_gpu_accuracy LINUX)
 
+add_executable(test_coherence_lifetime coherence/coherence_lifetime_test.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/manager.cpp")
+target_include_directories(test_coherence_lifetime PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
+target_link_libraries(test_coherence_lifetime PRIVATE yuzu_common fmt::fmt Threads::Threads)
+nxemu_unit_test(test_coherence_lifetime LINUX)
+
 add_executable(test_lazy_page_tables memory_reclaim/lazy_page_tables.cpp)
 target_link_libraries(test_lazy_page_tables PRIVATE nxemu_test_support yuzu_common common)
 nxemu_unit_test(test_lazy_page_tables LINUX)
@@ -149,27 +157,33 @@ if(NOT MSVC)
 endif()
 
 # Compile the production integer folding pass and IR with sanitizers as well as the test.
-add_executable(test_shader_constant_folding shader_constant_folding/folding.cpp)
+add_library(shader_test_ir STATIC)
 foreach(source attribute basic_block condition flow_test ir_emitter microinstruction opcodes patch program type value)
-    target_sources(test_shader_constant_folding PRIVATE
+    target_sources(shader_test_ir PRIVATE
         "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/frontend/ir/${source}.cpp")
 endforeach()
-foreach(source constant_propagation_pass dead_code_elimination_pass identity_removal_pass verification_pass)
-    target_sources(test_shader_constant_folding PRIVATE
+foreach(source constant_propagation_pass dead_code_elimination_pass identity_removal_pass ssa_cse_pass verification_pass)
+    target_sources(shader_test_ir PRIVATE
         "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/ir_opt/${source}.cpp")
 endforeach()
-target_include_directories(test_shader_constant_folding PRIVATE "${CMAKE_SOURCE_DIR}/src"
+target_include_directories(shader_test_ir PUBLIC "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_shader_constant_folding PRIVATE FMT_HEADER_ONLY)
-target_link_libraries(test_shader_constant_folding PRIVATE nxemu_test_support)
+target_compile_definitions(shader_test_ir PUBLIC FMT_HEADER_ONLY)
+target_link_libraries(shader_test_ir PUBLIC nxemu_test_support)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    target_compile_options(test_shader_constant_folding PRIVATE -fbracket-depth=1024)
+    target_compile_options(shader_test_ir PUBLIC -fbracket-depth=1024)
 endif()
 if(NOT MSVC)
-    target_compile_options(test_shader_constant_folding PRIVATE -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(test_shader_constant_folding PRIVATE -fsanitize=address,undefined)
+    target_compile_options(shader_test_ir PUBLIC -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(shader_test_ir INTERFACE -fsanitize=address,undefined)
 endif()
-nxemu_unit_test(test_shader_constant_folding LINUX)
+
+add_executable(test_shader_constant_folding shader_constant_folding/folding.cpp)
+add_executable(test_shader_fuzz shader_fuzz/shader_fuzz.cpp)
+foreach(target test_shader_constant_folding test_shader_fuzz)
+    target_link_libraries(${target} PRIVATE shader_test_ir)
+    nxemu_unit_test(${target} LINUX)
+endforeach()
 
 # Host thread state and Host1x syncpoint cancellation, under ASan and UBSan.
 add_executable(test_session_lifecycle
@@ -183,7 +197,8 @@ if(NOT MSVC)
 endif()
 nxemu_unit_test(test_session_lifecycle)
 
-add_executable(test_query_fences query_fences/fences.cpp)
+add_executable(test_query_fences query_fences/fences.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp")
 target_include_directories(test_query_fences BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/query_fences/stubs" "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")

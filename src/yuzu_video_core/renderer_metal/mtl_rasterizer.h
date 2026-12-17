@@ -17,9 +17,10 @@
 #include <boost/container/small_vector.hpp>
 
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
-#include "yuzu_video_core/gpu_write_history.h"
+#include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_metal/mtl_argument_buffer.h"
@@ -205,8 +206,7 @@ private:
     void ProtectResult(DAddr addr, u64 size, s32 delta);
     /// Latest submission tick of a pending occlusion result overlapping the range, or 0.
     u64 PendingOcclusionTickAt(DAddr addr, u64 size);
-    /// Pages holding pending results, lock-free for the CPU fault path, with their counts.
-    VideoCommon::AtomicPageBits<34, 12> m_protected_result_pages;
+    /// Counts of protected query result pages (lock-free bitmap lives in m_coherence_manager).
     std::unordered_map<u64, u32> m_protected_result_counts;
     std::mutex m_protected_result_mutex;
     static constexpr u32 VISIBILITY_SLOTS = 16384;
@@ -436,6 +436,11 @@ private:
     const Device& m_device;
     MemoryAllocator& m_memory_allocator;
     Scheduler& m_scheduler;
+    VideoCommon::ResourceLifetimeManager m_lifetime_manager;
+    VideoCommon::Coherence::ManagerMode m_coherence_mode =
+        VideoCommon::Coherence::Manager::DefaultMode();
+    VideoCommon::Coherence::Manager m_coherence_manager{
+        m_coherence_mode == VideoCommon::Coherence::ManagerMode::Verify};
     StagingBufferPool& m_staging_pool;
 
     /// Declared before the caches, which hold a reference to it.

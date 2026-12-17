@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
@@ -31,8 +31,24 @@
       <PreprocessorDefinitions>NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
+  <!-- msbuild /p:NxCoherenceObserver=true builds the GPU memory coherency observer -->
+  <ItemDefinitionGroup Condition="'$(NxCoherenceObserver)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>NXEMU_COHERENCE_OBSERVER=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <!-- msbuild /p:NxGpuIr=true builds the experimental GPU IR, off in release builds (about 1 % FPS) -->
+  <ItemDefinitionGroup Condition="'$(NxGpuIr)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>NXEMU_GPU_IR=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="buffer_cache\buffer_base.h" />
+    <ClInclude Include="coherence\manager.h" />
+    <ClInclude Include="ir\ir_types.h" />
+    <ClInclude Include="ir\maxwell_frontend.h" />
+    <ClInclude Include="lifetime\resource_lifetime.h" />
     <ClInclude Include="shader_profile_export.h" />
     <ClInclude Include="shader_profile_discovery.h" />
     <ClInclude Include="shader_profile_harvest.h" />
@@ -84,6 +100,9 @@
     <ClInclude Include="cdma_pusher.h" />
     <ClInclude Include="composite_request.h" />
     <ClInclude Include="compatible_formats.h" />
+    <ClInclude Include="capture\gpu_capture.h" />
+    <ClInclude Include="capture\gpu_capture_format.h" />
+    <ClInclude Include="capture\gpu_capture_state.h" />
     <ClInclude Include="control\channel_state.h" />
     <ClInclude Include="control\channel_state_cache.h" />
     <ClInclude Include="control\scheduler.h" />
@@ -250,6 +269,8 @@
     <ClCompile Include="buffer_cache\buffer_cache.cpp" />
     <ClCompile Include="cdma_pusher.cpp" />
     <ClCompile Include="compatible_formats.cpp" />
+    <ClCompile Include="capture\gpu_capture.cpp" />
+    <ClCompile Include="capture\gpu_capture_state.cpp" />
     <ClCompile Include="control\channel_state.cpp" />
     <ClCompile Include="control\channel_state_cache.cpp" />
     <ClCompile Include="control\scheduler.cpp" />
@@ -277,6 +298,9 @@
     <ClCompile Include="host1x\codecs\vp9.cpp" />
     <ClCompile Include="host1x\control.cpp" />
     <ClCompile Include="host1x\ffmpeg\ffmpeg.cpp" />
+    <ClCompile Include="coherence\manager.cpp" />
+    <ClCompile Include="lifetime\resource_lifetime.cpp" />
+    <ClCompile Include="ir\maxwell_frontend.cpp" />
     <ClCompile Include="host1x\gpu_device_memory_manager.cpp" />
     <ClCompile Include="host1x\host1x.cpp" />
     <ClCompile Include="host1x\nvdec.cpp" />

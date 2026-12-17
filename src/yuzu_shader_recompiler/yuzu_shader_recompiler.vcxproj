@@ -231,6 +231,7 @@
     <ClCompile Include="ir_opt\rescaling_pass.cpp" />
     <ClCompile Include="ir_opt\geometry_layer_forwarding_pass.cpp" />
     <ClCompile Include="ir_opt\shared_memory_packing_pass.cpp" />
+    <ClCompile Include="ir_opt\ssa_cse_pass.cpp" />
     <ClCompile Include="ir_opt\ssa_rewrite_pass.cpp" />
     <ClCompile Include="ir_opt\texture_pass.cpp" />
     <ClCompile Include="ir_opt\vendor_workaround_pass.cpp" />

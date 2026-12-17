@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <functional>
 #include <tuple>
 #include <type_traits>
@@ -116,6 +118,22 @@ bool FoldWhenAllImmediatesWithZeroSign(IR::Inst& inst, Func&& func) {
     return true;
 }
 
+bool IsUndefValue(const IR::Value& value) noexcept {
+    if (value.IsImmediate() || value.IsEmpty()) {
+        return false;
+    }
+    switch (value.Inst()->GetOpcode()) {
+    case IR::Opcode::UndefU1:
+    case IR::Opcode::UndefU8:
+    case IR::Opcode::UndefU16:
+    case IR::Opcode::UndefU32:
+    case IR::Opcode::UndefU64:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void FoldBitwise32(IR::Inst& inst) {
     if (!CanFoldWithZeroSign(inst)) {
         return;
@@ -130,6 +148,21 @@ void FoldBitwise32(IR::Inst& inst) {
             result = 0;
         } else if (both_immediate) {
             result = lhs.U32() & rhs.U32();
+        } else if (!inst.HasAssociatedPseudoOperation()) {
+            if (lhs == IR::Value{0xffffffffU}) {
+                inst.ReplaceUsesWith(rhs);
+                return;
+            }
+            if (rhs == IR::Value{0xffffffffU}) {
+                inst.ReplaceUsesWith(lhs);
+                return;
+            }
+            if (lhs == rhs && !IsUndefValue(lhs)) {
+                inst.ReplaceUsesWith(lhs);
+                return;
+            }
+            FoldCommutative<u32>(inst, [](u32 a, u32 b) { return a & b; });
+            return;
         } else {
             return;
         }
@@ -139,6 +172,21 @@ void FoldBitwise32(IR::Inst& inst) {
             result = 0xffffffffU;
         } else if (both_immediate) {
             result = lhs.U32() | rhs.U32();
+        } else if (!inst.HasAssociatedPseudoOperation()) {
+            if (lhs == IR::Value{0U}) {
+                inst.ReplaceUsesWith(rhs);
+                return;
+            }
+            if (rhs == IR::Value{0U}) {
+                inst.ReplaceUsesWith(lhs);
+                return;
+            }
+            if (lhs == rhs && !IsUndefValue(lhs)) {
+                inst.ReplaceUsesWith(lhs);
+                return;
+            }
+            FoldCommutative<u32>(inst, [](u32 a, u32 b) { return a | b; });
+            return;
         } else {
             return;
         }
@@ -146,9 +194,20 @@ void FoldBitwise32(IR::Inst& inst) {
     case IR::Opcode::BitwiseXor32:
         if (both_immediate) {
             result = lhs.U32() ^ rhs.U32();
-        } else if (lhs == rhs && lhs.Inst()->GetOpcode() != IR::Opcode::UndefU32) {
+        } else if (lhs == rhs && !IsUndefValue(lhs)) {
             // Only the same resolved SSA definition qualifies, not equivalent-looking reads.
             result = 0;
+        } else if (!inst.HasAssociatedPseudoOperation()) {
+            if (lhs == IR::Value{0U}) {
+                inst.ReplaceUsesWith(rhs);
+                return;
+            }
+            if (rhs == IR::Value{0U}) {
+                inst.ReplaceUsesWith(lhs);
+                return;
+            }
+            FoldCommutative<u32>(inst, [](u32 a, u32 b) { return a ^ b; });
+            return;
         } else {
             return;
         }
@@ -159,27 +218,187 @@ void FoldBitwise32(IR::Inst& inst) {
     ReplaceU32WithZeroSign(inst, result);
 }
 
+void FoldBitwiseNot32(IR::Inst& inst) {
+    if (inst.HasAssociatedPseudoOperation()) {
+        return;
+    }
+    const IR::Value value = inst.Arg(0).Resolve();
+    if (value.IsImmediate()) {
+        inst.ReplaceUsesWith(IR::Value{~value.U32()});
+        return;
+    }
+    if (IR::Inst* const inner = value.TryInstRecursive();
+        inner && inner->GetOpcode() == IR::Opcode::BitwiseNot32) {
+        inst.ReplaceUsesWith(inner->Arg(0));
+    }
+}
+
 void FoldBitFieldExtract(IR::Inst& inst, bool is_signed) {
-    FoldWhenAllImmediatesWithZeroSign(inst, [&](u32 base, u32 shift, u32 count) -> u32 {
-        // Folding never throws: the BFE translation emits fields past bit 31 and settles them
-        // with selects of its own, and a throw here failed the whole shader. An empty field is
-        // zero; a field starting past the word is zero, or the sign for a signed extract; a field
-        // running past bit 31 keeps the bits that fit.
-        if (count == 0) {
-            return 0;
+    if (FoldWhenAllImmediatesWithZeroSign(inst, [&](u32 base, u32 shift, u32 count) -> u32 {
+            // Folding never throws: the BFE translation emits fields past bit 31 and settles them
+            // with selects of its own, and a throw here failed the whole shader. An empty field is
+            // zero; a field starting past the word is zero, or the sign for a signed extract; a
+            // field running past bit 31 keeps the bits that fit.
+            if (count == 0) {
+                return 0;
+            }
+            if (shift >= 32) {
+                return is_signed ? static_cast<u32>(static_cast<s32>(base) >> 31) : 0U;
+            }
+            const u32 width = std::min(count, 32 - shift);
+            const u32 result = (base >> shift) & (~u32{0} >> (32 - width));
+            if (!is_signed) {
+                return result;
+            }
+            // Extend the field's sign using unsigned arithmetic, including width == 32.
+            const u32 sign_bit = 1U << (width - 1);
+            return (result ^ sign_bit) - sign_bit;
+        })) {
+        return;
+    }
+    if (!CanFoldWithZeroSign(inst)) {
+        return;
+    }
+    const IR::Value base = inst.Arg(0).Resolve();
+    const IR::Value shift = inst.Arg(1).Resolve();
+    const IR::Value count = inst.Arg(2).Resolve();
+    if (count.IsImmediate() && count.U32() == 0U) {
+        ReplaceU32WithZeroSign(inst, 0U);
+        return;
+    }
+    if (!is_signed && shift.IsImmediate() && shift.U32() >= 32U) {
+        ReplaceU32WithZeroSign(inst, 0U);
+        return;
+    }
+    if (!inst.HasAssociatedPseudoOperation() && shift.IsImmediate() && count.IsImmediate() &&
+        shift.U32() == 0U && count.U32() >= 32U) {
+        inst.ReplaceUsesWith(base);
+    }
+}
+
+void FoldBitFieldInsert(IR::Inst& inst) {
+    if (FoldWhenAllImmediates(inst, [](u32 base, u32 insert, u32 offset, u32 bits) {
+            if (bits == 0 || offset >= 32) {
+                return base;
+            }
+            const u32 width = std::min(bits, 32 - offset);
+            const u32 field = width == 32 ? ~0U : (1U << width) - 1;
+            return (base & ~(field << offset)) | ((insert & field) << offset);
+        })) {
+        return;
+    }
+    if (inst.HasAssociatedPseudoOperation()) {
+        return;
+    }
+    const IR::Value offset = inst.Arg(2).Resolve();
+    const IR::Value bits = inst.Arg(3).Resolve();
+    if ((bits.IsImmediate() && bits.U32() == 0U) || (offset.IsImmediate() && offset.U32() >= 32U)) {
+        inst.ReplaceUsesWith(inst.Arg(0));
+        return;
+    }
+    if (offset.IsImmediate() && bits.IsImmediate() && offset.U32() == 0U && bits.U32() >= 32U) {
+        inst.ReplaceUsesWith(inst.Arg(1));
+    }
+}
+
+void FoldIMul32(IR::Inst& inst) {
+    if (inst.HasAssociatedPseudoOperation()) {
+        return;
+    }
+    if (!FoldCommutative<u32>(inst, [](u32 a, u32 b) { return a * b; })) {
+        return;
+    }
+    const IR::Value rhs = inst.Arg(1).Resolve();
+    if (!rhs.IsImmediate()) {
+        return;
+    }
+    const u32 c = rhs.U32();
+    if (c == 0U) {
+        inst.ReplaceUsesWith(IR::Value{0U});
+    } else if (c == 1U) {
+        inst.ReplaceUsesWith(inst.Arg(0));
+    }
+}
+
+void FoldINeg32(IR::Inst& inst) {
+    if (inst.HasAssociatedPseudoOperation()) {
+        return;
+    }
+    const IR::Value value = inst.Arg(0).Resolve();
+    if (value.IsImmediate()) {
+        inst.ReplaceUsesWith(IR::Value{0U - value.U32()});
+        return;
+    }
+    if (IR::Inst* const inner = value.TryInstRecursive();
+        inner && inner->GetOpcode() == IR::Opcode::INeg32) {
+        inst.ReplaceUsesWith(inner->Arg(0));
+    }
+}
+
+void FoldIAbs32(IR::Inst& inst) {
+    if (inst.HasAssociatedPseudoOperation()) {
+        return;
+    }
+    const IR::Value value = inst.Arg(0).Resolve();
+    if (value.IsImmediate()) {
+        const u32 a = value.U32();
+        inst.ReplaceUsesWith(IR::Value{(a & 0x80000000U) ? (0U - a) : a});
+        return;
+    }
+    if (IR::Inst* const inner = value.TryInstRecursive()) {
+        if (inner->GetOpcode() == IR::Opcode::IAbs32) {
+            inst.ReplaceUsesWith(value);
+        } else if (inner->GetOpcode() == IR::Opcode::INeg32) {
+            inst.SetArg(0, inner->Arg(0));
         }
-        if (shift >= 32) {
-            return is_signed ? static_cast<u32>(static_cast<s32>(base) >> 31) : 0U;
+    }
+}
+
+void FoldShift32(IR::Inst& inst) {
+    if (inst.HasAssociatedPseudoOperation()) {
+        return;
+    }
+    const IR::Opcode op = inst.GetOpcode();
+    const IR::Value lhs = inst.Arg(0).Resolve();
+    const IR::Value rhs = inst.Arg(1).Resolve();
+    if (lhs.IsImmediate() && rhs.IsImmediate()) {
+        const u32 a = lhs.U32();
+        const u32 s = rhs.U32();
+        u32 r{};
+        if (op == IR::Opcode::ShiftLeftLogical32) {
+            r = s >= 32U ? 0U : (a << s);
+        } else if (op == IR::Opcode::ShiftRightLogical32) {
+            r = s >= 32U ? 0U : (a >> s);
+        } else {
+            r = static_cast<u32>(static_cast<s32>(a) >> std::min(s, 31U));
         }
-        const u32 width = std::min(count, 32 - shift);
-        const u32 result = (base >> shift) & (~u32{0} >> (32 - width));
-        if (!is_signed) {
-            return result;
+        inst.ReplaceUsesWith(IR::Value{r});
+        return;
+    }
+    if (rhs.IsImmediate() && rhs.U32() == 0U) {
+        inst.ReplaceUsesWith(lhs);
+        return;
+    }
+    if (lhs.IsImmediate() && lhs.U32() == 0U) {
+        inst.ReplaceUsesWith(IR::Value{0U});
+        return;
+    }
+    if (rhs.IsImmediate() && rhs.U32() < 32U && !lhs.IsImmediate()) {
+        IR::Inst* const inner = lhs.TryInstRecursive();
+        if (inner && inner->GetOpcode() == op && inner->Arg(1).IsImmediate() &&
+            inner->Arg(1).U32() < 32U) {
+            const u32 combined = inner->Arg(1).U32() + rhs.U32();
+            if (op == IR::Opcode::ShiftRightArithmetic32) {
+                inst.SetArg(0, inner->Arg(0));
+                inst.SetArg(1, IR::Value{std::min(combined, 31U)});
+            } else if (combined >= 32U) {
+                inst.ReplaceUsesWith(IR::Value{0U});
+            } else {
+                inst.SetArg(0, inner->Arg(0));
+                inst.SetArg(1, IR::Value{combined});
+            }
         }
-        // Extend the field's sign using unsigned arithmetic, including width == 32.
-        const u32 sign_bit = 1U << (width - 1);
-        return (result ^ sign_bit) - sign_bit;
-    });
+    }
 }
 
 /// Return true when all values in a range are equal
@@ -429,7 +648,45 @@ bool FoldXmadMultiply(IR::Block& block, IR::Inst& inst) {
 
 template <typename T>
 void FoldAdd(IR::Block& block, IR::Inst& inst) {
-    if (inst.HasAssociatedPseudoOperation()) {
+    if constexpr (std::is_same_v<T, u32>) {
+        if (inst.HasAssociatedPseudoOperation()) {
+            const IR::Value lhs = inst.Arg(0).Resolve();
+            const IR::Value rhs = inst.Arg(1).Resolve();
+            if (lhs.IsImmediate() && rhs.IsImmediate()) {
+                const u32 a = lhs.U32();
+                const u32 b = rhs.U32();
+                const u64 wide = static_cast<u64>(a) + static_cast<u64>(b);
+                const u32 res = static_cast<u32>(wide);
+                const s32 sa = static_cast<s32>(a);
+                const s32 sb = static_cast<s32>(b);
+                const s32 sr = static_cast<s32>(res);
+                const bool carry = (wide >> 32) != 0;
+                const bool ovf =
+                    (sa >= 0 && sb >= 0 && sr < 0) || (sa < 0 && sb < 0 && sr >= 0);
+                if (IR::Inst* c = inst.GetAssociatedPseudoOperation(IR::Opcode::GetCarryFromOp)) {
+                    c->ReplaceUsesWith(IR::Value{carry});
+                }
+                if (IR::Inst* o =
+                        inst.GetAssociatedPseudoOperation(IR::Opcode::GetOverflowFromOp)) {
+                    o->ReplaceUsesWith(IR::Value{ovf});
+                }
+                ReplaceU32WithZeroSign(inst, res);
+                return;
+            }
+            if ((lhs.IsImmediate() && lhs.U32() == 0U) || (rhs.IsImmediate() && rhs.U32() == 0U)) {
+                if (IR::Inst* c = inst.GetAssociatedPseudoOperation(IR::Opcode::GetCarryFromOp)) {
+                    c->ReplaceUsesWith(IR::Value{false});
+                }
+                if (IR::Inst* o =
+                        inst.GetAssociatedPseudoOperation(IR::Opcode::GetOverflowFromOp)) {
+                    o->ReplaceUsesWith(IR::Value{false});
+                }
+            }
+            if (inst.HasAssociatedPseudoOperation()) {
+                return;
+            }
+        }
+    } else if (inst.HasAssociatedPseudoOperation()) {
         return;
     }
     if (!FoldCommutative<T>(inst, [](T a, T b) { return a + b; })) {
@@ -441,6 +698,21 @@ void FoldAdd(IR::Block& block, IR::Inst& inst) {
         return;
     }
     if constexpr (std::is_same_v<T, u32>) {
+        // IAdd32(ISub32(x, y), y) -> x and IAdd32(y, ISub32(x, y)) -> x
+        const IR::Value a = inst.Arg(0).Resolve();
+        const IR::Value b = inst.Arg(1).Resolve();
+        if (IR::Inst* const ia = a.TryInstRecursive();
+            ia && ia->GetOpcode() == IR::Opcode::ISub32 && ia->Arg(1).Resolve() == b &&
+            !IsUndefValue(b)) {
+            inst.ReplaceUsesWith(ia->Arg(0));
+            return;
+        }
+        if (IR::Inst* const ib = b.TryInstRecursive();
+            ib && ib->GetOpcode() == IR::Opcode::ISub32 && ib->Arg(1).Resolve() == a &&
+            !IsUndefValue(a)) {
+            inst.ReplaceUsesWith(ib->Arg(0));
+            return;
+        }
         if (FoldXmadMultiply(block, inst)) {
             return;
         }
@@ -460,8 +732,47 @@ void FoldISub32(IR::Inst& inst) {
     if (FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return a - b; })) {
         return;
     }
-    if (inst.Arg(0).IsImmediate() || inst.Arg(1).IsImmediate()) {
+    if (inst.HasAssociatedPseudoOperation()) {
         return;
+    }
+    const IR::Value lhs = inst.Arg(0).Resolve();
+    const IR::Value rhs = inst.Arg(1).Resolve();
+    if (rhs.IsImmediate()) {
+        const u32 c = rhs.U32();
+        if (c == 0U) {
+            inst.ReplaceUsesWith(lhs);
+            return;
+        }
+        // Canonicalize ISub32(x, c) -> IAdd32(x, -c) so downstream IAdd32 folding & reassociation fire.
+        inst.ClearArgs();
+        inst.ReplaceOpcode(IR::Opcode::IAdd32);
+        inst.SetArg(0, lhs);
+        inst.SetArg(1, IR::Value{0U - c});
+        FoldCommutative<u32>(inst, [](u32 a, u32 b) { return a + b; });
+        if (inst.GetOpcode() == IR::Opcode::IAdd32 && inst.Arg(1).IsImmediate() &&
+            inst.Arg(1).U32() == 0U) {
+            inst.ReplaceUsesWith(inst.Arg(0));
+        }
+        return;
+    }
+    if (lhs.IsImmediate()) {
+        return;
+    }
+    if (lhs == rhs && !IsUndefValue(lhs)) {
+        inst.ReplaceUsesWith(IR::Value{u32{0}});
+        return;
+    }
+    // ISub32(IAdd32(x, y), y) -> x and ISub32(IAdd32(y, x), y) -> x
+    if (IR::Inst* const lhs_inst = lhs.TryInstRecursive();
+        lhs_inst && lhs_inst->GetOpcode() == IR::Opcode::IAdd32 && !IsUndefValue(rhs)) {
+        if (lhs_inst->Arg(1).Resolve() == rhs) {
+            inst.ReplaceUsesWith(lhs_inst->Arg(0));
+            return;
+        }
+        if (lhs_inst->Arg(0).Resolve() == rhs) {
+            inst.ReplaceUsesWith(lhs_inst->Arg(1));
+            return;
+        }
     }
     // ISub32 is generally used to subtract two constant buffers, compare and replace this with
     // zero if they equal.
@@ -471,55 +782,80 @@ void FoldISub32(IR::Inst& inst) {
         inst.ReplaceUsesWith(IR::Value{u32{0}});
         return;
     }
-    // It's also possible a value is being added to a cbuf and then subtracted
-    if (op_b->GetOpcode() == IR::Opcode::IAdd32) {
-        // Canonicalize local variables to simplify the following logic
-        std::swap(op_a, op_b);
-    }
-    if (op_b->GetOpcode() != IR::Opcode::GetCbufU32) {
-        return;
-    }
-    IR::Inst* const inst_cbuf{op_b};
-    if (op_a->GetOpcode() != IR::Opcode::IAdd32) {
-        return;
-    }
-    IR::Value add_op_a{op_a->Arg(0)};
-    IR::Value add_op_b{op_a->Arg(1)};
-    if (add_op_b.IsImmediate()) {
-        // Canonicalize
-        std::swap(add_op_a, add_op_b);
-    }
-    if (add_op_b.IsImmediate()) {
-        return;
-    }
-    IR::Inst* const add_cbuf{add_op_b.InstRecursive()};
-    if (SameCbufRead(add_cbuf, inst_cbuf)) {
-        inst.ReplaceUsesWith(add_op_a);
+    // (x + cbuf) - cbuf == x (note: subtraction is NOT commutative; cbuf - (x + cbuf) == -x).
+    if (op_a->GetOpcode() == IR::Opcode::IAdd32 && op_b->GetOpcode() == IR::Opcode::GetCbufU32) {
+        const IR::Value add_op_a{op_a->Arg(0).Resolve()};
+        const IR::Value add_op_b{op_a->Arg(1).Resolve()};
+        if (!add_op_b.IsImmediate() && SameCbufRead(add_op_b.InstRecursive(), op_b)) {
+            inst.ReplaceUsesWith(add_op_a);
+            return;
+        }
+        if (!add_op_a.IsImmediate() && SameCbufRead(add_op_a.InstRecursive(), op_b)) {
+            inst.ReplaceUsesWith(add_op_b);
+            return;
+        }
     }
 }
 
 void FoldSelect(IR::Inst& inst) {
-    const IR::Value cond{inst.Arg(0)};
+    const IR::Value cond{inst.Arg(0).Resolve()};
+    const IR::Value tv{inst.Arg(1).Resolve()};
+    const IR::Value fv{inst.Arg(2).Resolve()};
     if (cond.IsImmediate()) {
-        inst.ReplaceUsesWith(cond.U1() ? inst.Arg(1) : inst.Arg(2));
+        inst.ReplaceUsesWith(cond.U1() ? tv : fv);
+        return;
+    }
+    if (tv == fv && !IsUndefValue(tv)) {
+        inst.ReplaceUsesWith(tv);
+        return;
+    }
+    if (IR::Inst* const cond_inst = cond.TryInstRecursive();
+        cond_inst && cond_inst->GetOpcode() == IR::Opcode::LogicalNot) {
+        inst.SetArg(0, cond_inst->Arg(0));
+        inst.SetArg(1, fv);
+        inst.SetArg(2, tv);
+        // Re-check SelectU1 simplifications after flipping condition.
+    }
+    if (inst.GetOpcode() == IR::Opcode::SelectU1) {
+        const IR::Value c = inst.Arg(0).Resolve();
+        const IR::Value a = inst.Arg(1).Resolve();
+        const IR::Value b = inst.Arg(2).Resolve();
+        if (a.IsImmediate() && b.IsImmediate()) {
+            if (a.U1() && !b.U1()) {
+                inst.ReplaceUsesWith(c);
+                return;
+            }
+            if (!a.U1() && b.U1()) {
+                inst.ClearArgs();
+                inst.ReplaceOpcode(IR::Opcode::LogicalNot);
+                inst.SetArg(0, c);
+                return;
+            }
+        }
+        if (a.IsImmediate() && a.U1()) {
+            // SelectU1(c, true, b) -> LogicalOr(c, b)
+            inst.ClearArgs();
+            inst.ReplaceOpcode(IR::Opcode::LogicalOr);
+            inst.SetArg(0, c);
+            inst.SetArg(1, b);
+            return;
+        }
+        if (b.IsImmediate() && !b.U1()) {
+            // SelectU1(c, a, false) -> LogicalAnd(c, a)
+            inst.ClearArgs();
+            inst.ReplaceOpcode(IR::Opcode::LogicalAnd);
+            inst.SetArg(0, c);
+            inst.SetArg(1, a);
+            return;
+        }
     }
 }
 
-void FoldFPAdd32(IR::Inst& inst) {
-    if (FoldWhenAllImmediates(inst, [](f32 a, f32 b) { return a + b; })) {
-        return;
-    }
-    const IR::Value lhs_value{inst.Arg(0)};
-    const IR::Value rhs_value{inst.Arg(1)};
-    const auto check_neutral = [](const IR::Value& one_operand) {
-        return one_operand.IsImmediate() && std::abs(one_operand.F32()) == 0.0f;
-    };
-    if (check_neutral(lhs_value)) {
-        inst.ReplaceUsesWith(rhs_value);
-    }
-    if (check_neutral(rhs_value)) {
-        inst.ReplaceUsesWith(lhs_value);
-    }
+// Host arithmetic cannot model directed rounding or explicit denormal flushing.
+bool CanFoldFloat(const IR::Inst& inst) {
+    const IR::FpControl control = inst.Flags<IR::FpControl>();
+    return (control.rounding == IR::FpRounding::DontCare || control.rounding == IR::FpRounding::RN) &&
+           (control.fmz_mode == IR::FmzMode::DontCare || control.fmz_mode == IR::FmzMode::None);
 }
 
 bool FoldDerivativeYFromCorrection(IR::Inst& inst) {
@@ -545,7 +881,7 @@ bool FoldDerivativeYFromCorrection(IR::Inst& inst) {
 }
 
 void FoldFPMul32(IR::Inst& inst) {
-    if (FoldWhenAllImmediates(inst, [](f32 a, f32 b) { return a * b; })) {
+    if (CanFoldFloat(inst) && FoldWhenAllImmediates(inst, [](f32 a, f32 b) { return a * b; })) {
         return;
     }
     const IR::FpControl control{inst.Flags<IR::FpControl>()};
@@ -587,13 +923,30 @@ void FoldLogicalAnd(IR::Inst& inst) {
     if (!FoldCommutative<bool>(inst, [](bool a, bool b) { return a && b; })) {
         return;
     }
-    const IR::Value rhs{inst.Arg(1)};
+    const IR::Value lhs{inst.Arg(0).Resolve()};
+    const IR::Value rhs{inst.Arg(1).Resolve()};
     if (rhs.IsImmediate()) {
         if (rhs.U1()) {
-            inst.ReplaceUsesWith(inst.Arg(0));
+            inst.ReplaceUsesWith(lhs);
         } else {
             inst.ReplaceUsesWith(IR::Value{false});
         }
+        return;
+    }
+    if (lhs == rhs && !IsUndefValue(lhs)) {
+        inst.ReplaceUsesWith(lhs);
+        return;
+    }
+    if (IR::Inst* const il = lhs.TryInstRecursive();
+        il && il->GetOpcode() == IR::Opcode::LogicalNot && il->Arg(0).Resolve() == rhs &&
+        !IsUndefValue(rhs)) {
+        inst.ReplaceUsesWith(IR::Value{false});
+        return;
+    }
+    if (IR::Inst* const ir_i = rhs.TryInstRecursive();
+        ir_i && ir_i->GetOpcode() == IR::Opcode::LogicalNot && ir_i->Arg(0).Resolve() == lhs &&
+        !IsUndefValue(lhs)) {
+        inst.ReplaceUsesWith(IR::Value{false});
     }
 }
 
@@ -601,18 +954,59 @@ void FoldLogicalOr(IR::Inst& inst) {
     if (!FoldCommutative<bool>(inst, [](bool a, bool b) { return a || b; })) {
         return;
     }
-    const IR::Value rhs{inst.Arg(1)};
+    const IR::Value lhs{inst.Arg(0).Resolve()};
+    const IR::Value rhs{inst.Arg(1).Resolve()};
     if (rhs.IsImmediate()) {
         if (rhs.U1()) {
             inst.ReplaceUsesWith(IR::Value{true});
         } else {
-            inst.ReplaceUsesWith(inst.Arg(0));
+            inst.ReplaceUsesWith(lhs);
         }
+        return;
+    }
+    if (lhs == rhs && !IsUndefValue(lhs)) {
+        inst.ReplaceUsesWith(lhs);
+        return;
+    }
+    if (IR::Inst* const il = lhs.TryInstRecursive();
+        il && il->GetOpcode() == IR::Opcode::LogicalNot && il->Arg(0).Resolve() == rhs &&
+        !IsUndefValue(rhs)) {
+        inst.ReplaceUsesWith(IR::Value{true});
+        return;
+    }
+    if (IR::Inst* const ir_i = rhs.TryInstRecursive();
+        ir_i && ir_i->GetOpcode() == IR::Opcode::LogicalNot && ir_i->Arg(0).Resolve() == lhs &&
+        !IsUndefValue(lhs)) {
+        inst.ReplaceUsesWith(IR::Value{true});
+    }
+}
+
+void FoldLogicalXor(IR::Inst& inst) {
+    if (!FoldCommutative<bool>(inst, [](bool a, bool b) { return a != b; })) {
+        return;
+    }
+    const IR::Value lhs{inst.Arg(0).Resolve()};
+    const IR::Value rhs{inst.Arg(1).Resolve()};
+    if (rhs.IsImmediate()) {
+        if (!rhs.U1()) {
+            inst.ReplaceUsesWith(lhs);
+        } else {
+            inst.ClearArgs();
+            inst.ReplaceOpcode(IR::Opcode::LogicalNot);
+            inst.SetArg(0, lhs);
+        }
+        return;
+    }
+    if (lhs == rhs && !IsUndefValue(lhs)) {
+        inst.ReplaceUsesWith(IR::Value{false});
     }
 }
 
 void FoldLogicalNot(IR::Inst& inst) {
-    const IR::U1 value{inst.Arg(0)};
+    // Do not invert LogicalNot(IntCompare) in-place: GPU backends already fold predicate
+    // negation for free, and rewriting comparison opcodes triggers NVIDIA VK_ERROR_DEVICE_LOST
+    // on TOTK world-load shaders.
+    const IR::Value value{inst.Arg(0).Resolve()};
     if (value.IsImmediate()) {
         inst.ReplaceUsesWith(IR::Value{!value.U1()});
         return;
@@ -620,6 +1014,75 @@ void FoldLogicalNot(IR::Inst& inst) {
     IR::Inst* const arg{value.InstRecursive()};
     if (arg->GetOpcode() == IR::Opcode::LogicalNot) {
         inst.ReplaceUsesWith(arg->Arg(0));
+    }
+}
+
+void FoldIntCompare(IR::Inst& inst) {
+    const IR::Opcode op = inst.GetOpcode();
+    const IR::Value lhs = inst.Arg(0).Resolve();
+    const IR::Value rhs = inst.Arg(1).Resolve();
+    if (lhs.IsImmediate() && rhs.IsImmediate()) {
+        const u32 ua = lhs.U32();
+        const u32 ub = rhs.U32();
+        const s32 sa = static_cast<s32>(ua);
+        const s32 sb = static_cast<s32>(ub);
+        bool r = false;
+        switch (op) {
+        case IR::Opcode::IEqual: r = ua == ub; break;
+        case IR::Opcode::INotEqual: r = ua != ub; break;
+        case IR::Opcode::SLessThan: r = sa < sb; break;
+        case IR::Opcode::ULessThan: r = ua < ub; break;
+        case IR::Opcode::SLessThanEqual: r = sa <= sb; break;
+        case IR::Opcode::ULessThanEqual: r = ua <= ub; break;
+        case IR::Opcode::SGreaterThan: r = sa > sb; break;
+        case IR::Opcode::UGreaterThan: r = ua > ub; break;
+        case IR::Opcode::SGreaterThanEqual: r = sa >= sb; break;
+        case IR::Opcode::UGreaterThanEqual: r = ua >= ub; break;
+        default: return;
+        }
+        inst.ReplaceUsesWith(IR::Value{r});
+        return;
+    }
+    if (lhs == rhs && !IsUndefValue(lhs)) {
+        const bool eq_true = op == IR::Opcode::IEqual || op == IR::Opcode::SLessThanEqual ||
+                             op == IR::Opcode::ULessThanEqual ||
+                             op == IR::Opcode::SGreaterThanEqual ||
+                             op == IR::Opcode::UGreaterThanEqual;
+        inst.ReplaceUsesWith(IR::Value{eq_true});
+        return;
+    }
+    // Collapse Maxwell predicate-via-SelectU32 roundtrips:
+    // IEqual/INotEqual(SelectU32(cond, k1, k2), k3) -> cond / !cond / true / false.
+    if (op == IR::Opcode::IEqual || op == IR::Opcode::INotEqual) {
+        IR::Value sel_val = lhs;
+        IR::Value imm_val = rhs;
+        if (lhs.IsImmediate() && !rhs.IsImmediate()) {
+            std::swap(sel_val, imm_val);
+        }
+        if (imm_val.IsImmediate() && !sel_val.IsImmediate()) {
+            IR::Inst* const sel = sel_val.TryInstRecursive();
+            if (sel && sel->GetOpcode() == IR::Opcode::SelectU32 && sel->Arg(1).IsImmediate() &&
+                sel->Arg(2).IsImmediate()) {
+                const u32 k1 = sel->Arg(1).U32();
+                const u32 k2 = sel->Arg(2).U32();
+                const u32 k3 = imm_val.U32();
+                const bool t_match = (op == IR::Opcode::IEqual) ? (k1 == k3) : (k1 != k3);
+                const bool f_match = (op == IR::Opcode::IEqual) ? (k2 == k3) : (k2 != k3);
+                if (t_match && f_match) {
+                    inst.ReplaceUsesWith(IR::Value{true});
+                } else if (!t_match && !f_match) {
+                    inst.ReplaceUsesWith(IR::Value{false});
+                } else if (t_match) {
+                    inst.ReplaceUsesWith(sel->Arg(0));
+                } else {
+                    const IR::Value c = sel->Arg(0);
+                    inst.ClearArgs();
+                    inst.ReplaceOpcode(IR::Opcode::LogicalNot);
+                    inst.SetArg(0, c);
+                    FoldLogicalNot(inst);
+                }
+            }
+        }
     }
 }
 
@@ -1038,15 +1501,15 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
     case IR::Opcode::ISub32:
         return FoldISub32(inst);
     case IR::Opcode::IMul32:
-        FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return a * b; });
-        return;
+        return FoldIMul32(inst);
+    case IR::Opcode::INeg32:
+        return FoldINeg32(inst);
+    case IR::Opcode::IAbs32:
+        return FoldIAbs32(inst);
+    case IR::Opcode::ShiftLeftLogical32:
+    case IR::Opcode::ShiftRightLogical32:
     case IR::Opcode::ShiftRightArithmetic32:
-        // A shift of 32 or more is undefined in SPIR-V and C++; the translators discard such
-        // results through a select. Fill with the sign bit, as the hardware does.
-        FoldWhenAllImmediates(inst, [](s32 a, u32 b) {
-            return static_cast<u32>(a >> std::min(b, 31U));
-        });
-        return;
+        return FoldShift32(inst);
     case IR::Opcode::BitCastF32U32:
         return FoldBitCast<IR::Opcode::BitCastF32U32, f32, u32>(inst, IR::Opcode::BitCastU32F32);
     case IR::Opcode::BitCastU32F32:
@@ -1074,7 +1537,10 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
         FoldWhenAllImmediates(inst, [](f32 a) { return -a; });
         return;
     case IR::Opcode::FPAdd32:
-        FoldFPAdd32(inst);
+        // Adding +0 to -0 changes the sign bit. Only fold two known operands.
+        if (CanFoldFloat(inst)) {
+            FoldWhenAllImmediates(inst, [](f32 a, f32 b) { return a + b; });
+        }
         return;
     case IR::Opcode::FPMul32:
         return FoldFPMul32(inst);
@@ -1082,59 +1548,33 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
         return FoldLogicalAnd(inst);
     case IR::Opcode::LogicalOr:
         return FoldLogicalOr(inst);
+    case IR::Opcode::LogicalXor:
+        return FoldLogicalXor(inst);
     case IR::Opcode::LogicalNot:
         return FoldLogicalNot(inst);
     case IR::Opcode::SLessThan:
-        FoldWhenAllImmediates(inst, [](s32 a, s32 b) { return a < b; });
-        return;
     case IR::Opcode::ULessThan:
-        FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return a < b; });
-        return;
     case IR::Opcode::SLessThanEqual:
-        FoldWhenAllImmediates(inst, [](s32 a, s32 b) { return a <= b; });
-        return;
     case IR::Opcode::ULessThanEqual:
-        FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return a <= b; });
-        return;
     case IR::Opcode::SGreaterThan:
-        FoldWhenAllImmediates(inst, [](s32 a, s32 b) { return a > b; });
-        return;
     case IR::Opcode::UGreaterThan:
-        FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return a > b; });
-        return;
     case IR::Opcode::SGreaterThanEqual:
-        FoldWhenAllImmediates(inst, [](s32 a, s32 b) { return a >= b; });
-        return;
     case IR::Opcode::UGreaterThanEqual:
-        FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return a >= b; });
-        return;
     case IR::Opcode::IEqual:
-        FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return a == b; });
-        return;
     case IR::Opcode::INotEqual:
-        FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return a != b; });
-        return;
+        return FoldIntCompare(inst);
     case IR::Opcode::BitwiseAnd32:
     case IR::Opcode::BitwiseOr32:
     case IR::Opcode::BitwiseXor32:
         return FoldBitwise32(inst);
+    case IR::Opcode::BitwiseNot32:
+        return FoldBitwiseNot32(inst);
     case IR::Opcode::BitFieldUExtract:
         return FoldBitFieldExtract(inst, false);
     case IR::Opcode::BitFieldSExtract:
         return FoldBitFieldExtract(inst, true);
     case IR::Opcode::BitFieldInsert:
-        FoldWhenAllImmediates(inst, [](u32 base, u32 insert, u32 offset, u32 bits) {
-            // Only the low bits of insert go in, as the instruction does. An empty field or one
-            // starting past the word leaves base unchanged; 32 bits at offset 0 is the whole
-            // word (the Maxwell BFI translation emits that for in-range operands).
-            if (bits == 0 || offset >= 32) {
-                return base;
-            }
-            const u32 width = std::min(bits, 32 - offset);
-            const u32 field = width == 32 ? ~0U : (1U << width) - 1;
-            return (base & ~(field << offset)) | ((insert & field) << offset);
-        });
-        return;
+        return FoldBitFieldInsert(inst);
     case IR::Opcode::CompositeExtractU32x2:
         return FoldCompositeExtract(inst, IR::Opcode::CompositeConstructU32x2,
                                     IR::Opcode::CompositeInsertU32x2);
@@ -1169,7 +1609,7 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
         if (env.HasHLEMacroState()) {
             FoldConstBuffer(env, block, inst);
         }
-        if (env.IsProprietaryDriver()) {
+        if (env.IsProprietaryDriver() && inst.GetOpcode() != IR::Opcode::Identity) {
             FoldDriverConstBuffer(env, block, inst, 1);
         }
         break;

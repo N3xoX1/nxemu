@@ -95,6 +95,13 @@ add_library(video_core STATIC
     renderer_vulkan/guest_pipeline_recorder.h
     renderer_vulkan/guest_recipe_input_cache.h
     buffer_cache/buffer_base.h
+    coherence/manager.cpp
+    coherence/manager.h
+    ir/ir_types.h
+    ir/maxwell_frontend.cpp
+    ir/maxwell_frontend.h
+    lifetime/resource_lifetime.cpp
+    lifetime/resource_lifetime.h
     buffer_cache/buffer_cache_base.h
     buffer_cache/buffer_cache.cpp
     buffer_cache/buffer_cache.h
@@ -107,6 +114,11 @@ add_library(video_core STATIC
     cdma_pusher.cpp
     cdma_pusher.h
     composite_request.h
+    capture/gpu_capture.cpp
+    capture/gpu_capture.h
+    capture/gpu_capture_format.h
+    capture/gpu_capture_state.cpp
+    capture/gpu_capture_state.h
     compatible_formats.cpp
     compatible_formats.h
     control/channel_state.cpp
@@ -385,6 +397,16 @@ add_library(video_core STATIC
 )
 
 target_include_directories(video_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+option(NXEMU_COHERENCE_OBSERVER "Build the GPU memory coherency observer (debug counters)" OFF)
+if(NXEMU_COHERENCE_OBSERVER)
+    target_compile_definitions(video_core PRIVATE NXEMU_COHERENCE_OBSERVER=1)
+endif()
+# Off in release builds: the hooks cost about 1 % FPS in TOTK even when NXEMU_GPU_IR is unset
+option(NXEMU_GPU_IR "Build the experimental GPU IR (NXEMU_GPU_IR=1|verify at run time)" OFF)
+if(NXEMU_GPU_IR)
+    # Changes the layout of engine classes in public headers.
+    target_compile_definitions(video_core PUBLIC NXEMU_GPU_IR=1)
+endif()
 target_include_directories(video_core PRIVATE ${CMAKE_SOURCE_DIR}/src/nxemu-video)
 if(ANDROID AND NXEMU_ENABLE_ANDROID_ADPF)
     target_compile_definitions(video_core PRIVATE NXEMU_ENABLE_ANDROID_ADPF=1)

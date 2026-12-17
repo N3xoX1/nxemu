@@ -6,5 +6,6 @@
 namespace Common::X64 {
 
 void MicroSleep();
+bool HasLowPowerMicroSleep();
 
 } // namespace Common::X64

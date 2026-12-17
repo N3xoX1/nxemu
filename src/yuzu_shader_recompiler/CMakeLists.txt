@@ -189,6 +189,7 @@ add_library(shader_recompiler STATIC
     ir_opt/reconstruction_pass.h
     ir_opt/geometry_layer_forwarding_pass.cpp
     ir_opt/shared_memory_packing_pass.cpp
+    ir_opt/ssa_cse_pass.cpp
     ir_opt/ssa_rewrite_pass.cpp
     ir_opt/texture_pass.cpp
     ir_opt/vendor_workaround_pass.cpp

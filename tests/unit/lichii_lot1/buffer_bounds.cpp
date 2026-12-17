@@ -135,6 +135,7 @@ struct BufferCache
     {
         ++cleared;
     }
+    void NotifyDiscardedGpuWrite(DAddr, u64) {}
     void AddGpuModifiedRange(DAddr addr, u64 size)
     {
         gpu_modified_ranges.Add(addr, size);
@@ -142,6 +143,19 @@ struct BufferCache
     void SubtractGpuModifiedRange(DAddr addr, u64 size)
     {
         gpu_modified_ranges.Subtract(addr, size);
+    }
+    template <typename Func>
+    void ForEachGpuModifiedInRange(DAddr addr, u64 size, Func && func)
+    {
+        gpu_modified_ranges.ForEachInRange(addr, size, std::forward<Func>(func));
+    }
+    void AddUncommittedGpuModifiedRange(DAddr addr, u64 size)
+    {
+        uncommitted_gpu_modified_ranges.Add(addr, size);
+    }
+    void AddUntrackedGpuWrite(DAddr addr, u64 size)
+    {
+        untracked_gpu_writes.Add(addr, size);
     }
     void MarkWrittenBuffer(BufferId, DAddr, u32, bool tracked = false);
     void MarkWrittenWithoutReadback(BufferId, DAddr, u32);

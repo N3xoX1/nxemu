@@ -13,10 +13,9 @@
 #include <Windows.h>
 #undef CreateEvent
 #include "yuzu_common/windows/timer_resolution.h"
-#endif
-
 #if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
 #include "yuzu_common/x64/cpu_wait.h"
+#endif
 #endif
 
 #include "core/core_timing.h"
@@ -62,7 +61,16 @@ private:
     HANDLE timer{}, wake{};
 };
 
+bool HasLowPowerMicroSleep() {
+#if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
+    return Common::X64::HasLowPowerMicroSleep();
+#else
+    return false;
+#endif
+}
+
 constexpr s64 min_timer_wait_margin_ns = 100'000;
+constexpr s64 max_busy_spin_margin_ns = 50'000;
 #endif
 
 
@@ -123,7 +131,7 @@ void CoreTiming::Initialize(std::function<void()>&& on_thread_init_, bool allow_
         counter_supported = ReadNativeThreadTimeNs().has_value();
     supported = osSettings.cpu_hle_synchronization && allow_cpu_hle && is_multicore && counter_supported;
 #ifdef _WIN32
-    if (supported || shared_clock_supported) {
+    if (is_multicore) {
         windows_timer_wait = std::make_unique<WindowsTimerWait>();
         if (!windows_timer_wait->IsValid()) {
             windows_timer_wait.reset();
@@ -131,6 +139,7 @@ void CoreTiming::Initialize(std::function<void()>&& on_thread_init_, bool allow_
             LOG_WARNING(Core, "High-resolution timer unavailable; using normal timing");
         }
     }
+    timer_wait_margin_ns = MaxTimerWaitMarginNs();
 #endif
     cpu_hle_enabled.store(osSettings.cpu_hle_synchronization && supported, std::memory_order_release);
     shared_clock.Reset(clock.get());
@@ -388,27 +397,54 @@ void CoreTiming::ThreadLoop() {
                     while (!paused && !event.IsSet() && wait_time > 0) {
                         wait_time = WaitTimeNs(*next_time);
                         if (wait_time <= 0) break;
-                        if (UsesSharedCpuClock() && windows_timer_wait) {
+                        const bool use_shared_clock = UsesSharedCpuClock();
+                        if (use_shared_clock && shared_clock.CompilationBlocks(*next_time)) {
                             // Serialize the snapshot with compilation-end notification
                             // so resuming a frozen CPU cannot miss this wakeup.
-                            bool blocked;
+                            bool blocked{};
                             {
                                 std::scoped_lock lock{compilation_wait_guard};
                                 blocked = UsesSharedCpuClock() && shared_clock.CompilationBlocks(*next_time);
                                 compilation_wait_deadline = *next_time;
                                 waiting_for_compilation = blocked;
                             }
-                            bool ok = true;
                             if (blocked) {
-                                ok = windows_timer_wait->WaitForNotification();
-                            } else if (wait_time > timer_wait_margin_ns) {
+                                const bool ok = windows_timer_wait ? windows_timer_wait->WaitForNotification()
+                                                                   : (event.Wait(), true);
+                                {
+                                    std::scoped_lock lock{compilation_wait_guard};
+                                    waiting_for_compilation = false;
+                                }
+                                if (!ok) {
+                                    DisableCpuHleSynchronization("high-resolution timer wait failed");
+                                }
+                                continue;
+                            }
+                        }
+                        if (windows_timer_wait) {
+                            const s64 max_margin = MaxTimerWaitMarginNs();
+                            if (timer_wait_margin_ns > max_margin) {
+                                timer_wait_margin_ns = max_margin;
+                            }
+                            if (wait_time > timer_wait_margin_ns) {
                                 // Stop as early as the timer has recently fired late, and finish
-                                // below that here. A timer bound to the system tick needs one tick.
+                                // below that here. On CPUs without WAITPKG/MONITORX, cap the spin
+                                // margin tightly so HostTiming sleeps instead of busy-spinning a core.
                                 s64 late_ns;
-                                ok = windows_timer_wait->Wait(wait_time - timer_wait_margin_ns, late_ns);
-                                if (ok && late_ns >= 0) {
-                                    const s64 late = std::max(min_timer_wait_margin_ns, std::min(late_ns, timer_resolution_ns));
-                                    timer_wait_margin_ns = late > timer_wait_margin_ns ? late : timer_wait_margin_ns - (timer_wait_margin_ns - late) / 256;
+                                const bool ok = windows_timer_wait->Wait(wait_time - timer_wait_margin_ns, late_ns);
+                                if (!ok) {
+                                    if (use_shared_clock) {
+                                        DisableCpuHleSynchronization("high-resolution timer wait failed");
+                                    } else {
+                                        Common::Windows::SleepForOneTick();
+                                    }
+                                } else if (late_ns >= 0) {
+                                    const s64 min_margin = std::min(min_timer_wait_margin_ns, max_margin);
+                                    const s64 late = std::max(min_margin, std::min(late_ns, max_margin));
+                                    timer_wait_margin_ns =
+                                        late > timer_wait_margin_ns
+                                            ? late
+                                            : timer_wait_margin_ns - (timer_wait_margin_ns - late) / 256;
                                 }
                             } else {
 #if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
@@ -417,14 +453,7 @@ void CoreTiming::ThreadLoop() {
                                 std::this_thread::yield();
 #endif
                             }
-                            {
-                                std::scoped_lock lock{compilation_wait_guard};
-                                waiting_for_compilation = false;
-                            }
-                            if (!ok) {
-                                DisableCpuHleSynchronization("high-resolution timer wait failed");
-                            }
-                        } else if (wait_time >= timer_resolution_ns) {
+                        } else if (wait_time >= timer_resolution_ns.load(std::memory_order_relaxed)) {
                             Common::Windows::SleepForOneTick();
                         } else {
 #if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
@@ -443,9 +472,9 @@ void CoreTiming::ThreadLoop() {
                     // Windows. A deadline cannot expire while a participant is
                     // compiling; wait for a transition instead of polling it.
                     bool blocked = false;
-                    if (UsesSharedCpuClock()) {
+                    if (UsesSharedCpuClock() && shared_clock.CompilationBlocks(*next_time)) {
                         std::scoped_lock lock{compilation_wait_guard};
-                        blocked = shared_clock.CompilationBlocks(*next_time);
+                        blocked = UsesSharedCpuClock() && shared_clock.CompilationBlocks(*next_time);
                         compilation_wait_deadline = *next_time;
                         waiting_for_compilation = blocked;
                     }
@@ -512,9 +541,19 @@ std::chrono::microseconds CoreTiming::GetGlobalTimeUs() const {
 }
 
 #ifdef _WIN32
+s64 CoreTiming::MaxTimerWaitMarginNs() const {
+    const s64 res_ns = timer_resolution_ns.load(std::memory_order_relaxed);
+    if (HasLowPowerMicroSleep()) {
+        return res_ns;
+    }
+    return std::min(res_ns, max_busy_spin_margin_ns);
+}
+
 void CoreTiming::SetTimerResolutionNs(std::chrono::nanoseconds ns) {
-    timer_resolution_ns = ns.count();
-    timer_wait_margin_ns = timer_resolution_ns;
+    timer_resolution_ns.store(ns.count(), std::memory_order_relaxed);
+    if (!has_started) {
+        timer_wait_margin_ns = MaxTimerWaitMarginNs();
+    }
 }
 #endif
 

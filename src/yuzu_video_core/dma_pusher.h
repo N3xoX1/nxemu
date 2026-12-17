@@ -18,6 +18,10 @@
 #include "yuzu_video_core/engines/engine_interface.h"
 #include "yuzu_video_core/engines/puller.h"
 
+namespace VideoCapture {
+class StateAccess;
+}
+
 namespace Core {
 class System;
 }
@@ -109,6 +113,7 @@ struct CommandList final {
  */
 class DmaPusher final {
 public:
+    friend class ::VideoCapture::StateAccess;
     explicit DmaPusher(GPU& gpu_, MemoryManager& memory_manager_, Control::ChannelState& channel_state_);
     ~DmaPusher();
 
