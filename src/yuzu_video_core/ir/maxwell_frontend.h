@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-// Maxwell frontend of the GPU IR, step 2: direct draws become IR draw commands. The legacy
-// rasterizer still draws; the IR is built beside it so its cost and its blocks can be measured
-// and checked.
+// Maxwell frontend of the GPU IR: direct draws become IR draw commands, and the backend takes
+// their state from the blocks instead of the Maxwell registers. The other draws, clears and the
+// backends without TakesIrBlocks() read the registers.
 //
 // The state blocks are built on the decode thread, from the decode side registers. A register
 // write marks the kinds of block that read it; before a method that may draw, the decode side
@@ -14,12 +14,9 @@
 // or while the decode side does not know one (a stale register): it builds it once from its own
 // registers and goes back to the decode blocks.
 //
-// NXEMU_GPU_IR=1 builds the IR, NXEMU_GPU_IR=verify also rebuilds every block from the GPU
-// thread registers on every draw and counts blocks that differ. Unset, nothing is built.
-//
-// NXEMU_GPU_IR_USE=1 has the backend take the state it has moved to the IR from the blocks of
-// the draw instead of the Maxwell registers (step 3). With verify, the backend also computes
-// that state the old way and counts differences.
+// To look for a bug, NXEMU_GPU_IR=0 has every draw read the registers. NXEMU_GPU_IR=verify also
+// rebuilds every block from the GPU thread registers on every draw, computes the backend state
+// from the registers too, and counts the differences.
 
 #include <array>
 #include <cstdint>
@@ -41,26 +38,25 @@ class WordStream;
 namespace VideoCommon::IR {
 
 enum class Mode : std::uint8_t {
-    Off,
-    Build,
-    Verify,
+    Off,    ///< direct draws read the Maxwell registers
+    On,     ///< the backend takes the state of direct draws from the blocks
+    Verify, ///< the backend also computes it from the registers, and differences are counted
 };
 
 /// Read when the module loads
 namespace Options {
 extern const Mode MODE;
-extern const bool USE_BLOCKS;
 extern const bool STRESS;
 } // namespace Options
 
-/// From NXEMU_GPU_IR
+/// From NXEMU_GPU_IR: on by default, 0 turns it off
 inline Mode GetMode() {
     return Options::MODE;
 }
 
-/// From NXEMU_GPU_IR_USE: the backend takes state from the blocks
+/// For backends that can: they take state from the blocks
 inline bool UseBlocks() {
-    return Options::USE_BLOCKS;
+    return Options::MODE != Mode::Off;
 }
 
 /// Test mode (env NXEMU_GPU_IR_STRESS=1): decode sends every third emit as unknown and the GPU
@@ -105,10 +101,10 @@ constexpr KindMask StateUseBit = 0x2000;
 static_assert((AllKinds & (DrawMethodBit | DeferredFlushBit | StateUseBit)) == 0);
 
 /// Per Maxwell3D register: the KindMask of the blocks that read it, plus DrawMethodBit /
-/// DeferredFlushBit / StateUseBit. All zero when the IR is off, so the decode side marks nothing.
+/// DeferredFlushBit / StateUseBit
 const RegisterUse* RegisterUses();
-/// The same for the decode thread
-RegisterUseTable DecodeRegisterUses();
+/// The same for the decode thread. All zero when not active, so it marks nothing.
+RegisterUseTable DecodeRegisterUses(bool active);
 
 
 /// Kind of the Maxwell3D method stream entry that carries blocks

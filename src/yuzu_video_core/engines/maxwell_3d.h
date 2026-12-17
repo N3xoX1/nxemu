@@ -25,9 +25,7 @@
 #include "yuzu_video_core/engines/engine_upload.h"
 #include "yuzu_video_core/engines/word_stream.h"
 #include "yuzu_video_core/gpu.h"
-#ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/ir_types.h"
-#endif
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/textures/texture.h"
 
@@ -3516,9 +3514,7 @@ private:
             return;
         }
         front_regs.reg_array[method] = value;
-#ifdef NXEMU_GPU_IR
         ir_dirty |= ir_uses[method];
-#endif
         if (stream_run_open && method == stream_run_next) {
             stream.Push(value);
             stream[stream_run_pos] += OneRegister;
@@ -3596,7 +3592,6 @@ private:
 
     VideoCommon::GPUThread::BackQueue* back_queue{};
 
-#ifdef NXEMU_GPU_IR
     /// GPU IR, decode side: per register, the kinds of block that read it (all zero when the
     /// IR is off), and the kinds whose registers changed since the last StreamBlocks entry
     VideoCommon::IR::RegisterUseTable ir_uses{};
@@ -3609,7 +3604,6 @@ private:
     void EmitIrBlocks();
     /// Decode side: these registers became known again
     void MarkIrKnown(std::span<const u32> registers);
-#endif
     Host1x::SyncpointManager* decode_syncpoints{};
     bool current_macro_payload{};
     std::vector<std::unique_ptr<StreamBlock>> block_storage;

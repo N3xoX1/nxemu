@@ -66,7 +66,6 @@ bool IsSecondSourceFactor(Maxwell::Blend::Factor factor) {
     }
 }
 
-#ifdef NXEMU_GPU_IR
 namespace IR = VideoCommon::IR;
 
 /// The key stores color formats with the numbers of the Maxwell registers
@@ -156,7 +155,6 @@ void PackStencilFace(const IR::DepthStencilBlock::Face& src, Face& face) {
     face.action_depth_pass.Assign(static_cast<u32>(src.pass));
     face.test_func.Assign(static_cast<u32>(src.compare));
 }
-#endif
 
 } // Anonymous namespace
 
@@ -359,7 +357,6 @@ void FixedPipelineState::RefreshFromRegisters(const Maxwell& regs,
     }
 }
 
-#ifdef NXEMU_GPU_IR
 void FixedPipelineState::Refresh(Tegra::Engines::Maxwell3D& maxwell3d,
                                  const IR::DrawBlocks& blocks, const DynamicFeatures& features) {
     RefreshFlags dirty{
@@ -552,7 +549,6 @@ void FixedPipelineState::RefreshFromBlocks(const IR::DrawBlocks& blocks,
                                      : 0);
     }
 }
-#endif
 
 void FixedPipelineState::MaskUnusedState(u64 type_mask) noexcept {
     if (extended_dynamic_state_3_blend == 0) {

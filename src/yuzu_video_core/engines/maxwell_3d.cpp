@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/maxwell_frontend.h"
-#endif
 #include <tuple>
 #include "nxemu-video/video_settings.h"
 #include "yuzu_common/bit_util.h"
@@ -63,15 +61,8 @@ Maxwell3D::Maxwell3D(MemoryManager & memory_manager_) :
     macro_engine(GetMacroEngine(*this)),
     upload_state(memory_manager, regs.upload)
 {
-#ifdef NXEMU_GPU_IR
     // Before anything writes the decode registers
-    ir_uses = VideoCommon::IR::DecodeRegisterUses();
-    if (VideoCommon::IR::GetMode() != VideoCommon::IR::Mode::Off)
-    {
-        ir_decode = std::make_unique<VideoCommon::IR::DecodeFrontend>(draw_manager->IrFrontend()->Programs());
-        ir_dirty = VideoCommon::IR::AllUses;
-    }
-#endif
+    ir_uses = VideoCommon::IR::DecodeRegisterUses(false);
     dirty.flags.flip();
     InitializePipelineKeyRegisters();
     InitializeGenerationKinds();
@@ -103,6 +94,13 @@ void Maxwell3D::BindRasterizer(VideoCore::RasterizerInterface * rasterizer_)
 {
     rasterizer = rasterizer_;
     upload_state.BindRasterizer(rasterizer_);
+    if (rasterizer->TakesIrBlocks() && !ir_decode)
+    {
+        // Every block is unknown to the backend, so the registers written before do not matter
+        ir_decode = std::make_unique<VideoCommon::IR::DecodeFrontend>(draw_manager->CreateIrFrontend().Programs());
+        ir_uses = VideoCommon::IR::DecodeRegisterUses(true);
+        ir_dirty = VideoCommon::IR::AllUses;
+    }
 }
 
 void Maxwell3D::InitializePipelineKeyRegisters()
@@ -509,10 +507,8 @@ void Maxwell3D::FrontWriteRun(u32 method, size_t count, Values && values)
     u32 * out = stream.Reserve(count * 2);
     u32 * run = stream_run_open ? &stream[stream_run_pos] : nullptr;
     u32 next = stream_run_next;
-#ifdef NXEMU_GPU_IR
     const VideoCommon::IR::RegisterUseTable uses = {ir_uses.indices + method, ir_uses.uses};
     VideoCommon::IR::RegisterUse written = 0;
-#endif
     for (size_t i = 0; i < count; ++i)
     {
         const u32 value = values(i);
@@ -521,9 +517,7 @@ void Maxwell3D::FrontWriteRun(u32 method, size_t count, Values && values)
             continue;
         }
         registers[i] = value;
-#ifdef NXEMU_GPU_IR
         written |= uses[i];
-#endif
         const u32 reg = method + static_cast<u32>(i);
         if (run != nullptr && reg == next)
         {
@@ -544,9 +538,7 @@ void Maxwell3D::FrontWriteRun(u32 method, size_t count, Values && values)
         stream_run_pos = static_cast<size_t>(run - stream.Data());
         stream_run_next = next;
     }
-#ifdef NXEMU_GPU_IR
     ir_dirty |= written;
-#endif
 }
 
 void Maxwell3D::PushMethodRun(u32 method, std::span<const CommandHeader> arguments)
@@ -730,7 +722,6 @@ void Maxwell3D::CallMacroMethod(u32 method, const std::vector<u32> & parameters)
     macro_engine->Execute(macro_positions[entry], parameters);
 
     // The execute side runs the deferred instanced draw
-#ifdef NXEMU_GPU_IR
     // An instance queued since the last blocks, in this macro or before it, may draw here
     if (ir_draw_queued && (ir_dirty & VideoCommon::IR::AllKinds) != 0) [[unlikely]]
     {
@@ -738,7 +729,6 @@ void Maxwell3D::CallMacroMethod(u32 method, const std::vector<u32> & parameters)
     }
     // The deferred draw below consumes any queued instance
     ir_draw_queued = false;
-#endif
     if (std::exchange(stream_instance_queued, false))
     {
         StreamHeader(StreamDeferred, 0);
@@ -778,7 +768,6 @@ void Maxwell3D::CallMethod(u32 method, u32 method_argument, bool is_last_call)
         FrontStaleMethod(method);
     }
     front_regs.reg_array[method] = argument;
-#ifdef NXEMU_GPU_IR
     if (const VideoCommon::IR::RegisterUse kinds = ir_uses[method]; kinds != 0) [[unlikely]]
     {
         ir_dirty |= kinds & VideoCommon::IR::AllUses;
@@ -811,7 +800,6 @@ void Maxwell3D::CallMethod(u32 method, u32 method_argument, bool is_last_call)
             }
         }
     }
-#endif
     stream_run_open = false;
     stream.Push(MethodHeader(StreamCall, method), argument);
     FrontMethodCall(method, argument, method_argument);
@@ -1022,13 +1010,11 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<u32> & pa
     call.addresses.assign(macro_addresses.begin(), macro_addresses.end());
     call.dirty = current_macro_dirty;
     call.recheck = current_macro_payload && IsThreaded();
-#ifdef NXEMU_GPU_IR
     if ((ir_dirty & VideoCommon::IR::AllKinds) != 0 && (program->Draws() || ir_draw_queued)) [[unlikely]]
     {
         // HLE macros draw and clear with the registers queued before them
         EmitIrBlocks();
     }
-#endif
     StreamHeader(StreamHLE, static_cast<u32>(hle_count));
     stream_instance_queued = true;
     ++hle_count;
@@ -1056,9 +1042,7 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<u32> & pa
             {
                 front_regs.reg_array[reg] = regs.reg_array[reg];
             }
-#ifdef NXEMU_GPU_IR
             MarkIrKnown(effect_registers);
-#endif
             return;
         }
         // Decode reads them back only when it needs them
@@ -1088,7 +1072,6 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<u32> & pa
     FrontEffectsKnown(program, parameters, current_macro_dirty);
 }
 
-#ifdef NXEMU_GPU_IR
 void Maxwell3D::EmitIrBlocks()
 {
     static_assert(StreamBlocks == VideoCommon::IR::StreamKindBlocks);
@@ -1119,18 +1102,15 @@ void Maxwell3D::MarkIrKnown(std::span<const u32> registers)
         ir_dirty |= ir_uses[reg] & VideoCommon::IR::AllUses;
     }
 }
-#endif
 
 void Maxwell3D::FrontEffectsKnown(CachedMacro * program, const std::vector<u32> & parameters,
                                   bool dirty)
 {
-#ifdef NXEMU_GPU_IR
-    if (ir_decode) [[unlikely]]
+    if (ir_decode)
     {
         // Its effects write the decode registers directly, without FrontWrite
         ir_dirty |= VideoCommon::IR::UsesOf(static_cast<VideoCommon::IR::KindMask>(program->WrittenIrKinds() & VideoCommon::IR::AllKinds));
     }
-#endif
     if (stale_count == 0) [[likely]]
     {
         program->FrontEffects(parameters, dirty);
@@ -1148,9 +1128,7 @@ void Maxwell3D::FrontEffectsKnown(CachedMacro * program, const std::vector<u32> 
     {
         if (front_regs.reg_array[stale_regs[i]] != before[i])
         {
-#ifdef NXEMU_GPU_IR
             ir_dirty |= ir_uses[stale_regs[i]] & VideoCommon::IR::AllUses;
-#endif
             --stale_count;
             stale_regs[i] = stale_regs[stale_count];
             before[i] = before[stale_count];
@@ -1209,9 +1187,7 @@ void Maxwell3D::SyncStaleRegisters()
             front_regs.reg_array[stale_regs[i]] = regs.reg_array[stale_regs[i]];
         }
     });
-#ifdef NXEMU_GPU_IR
     MarkIrKnown(std::span<const u32>{stale_regs.data(), stale_count});
-#endif
     stale_count = 0;
 }
 
@@ -1319,9 +1295,7 @@ void Maxwell3D::SyncBack()
     {
         front_regs.reg_array[stale_regs[i]] = regs.reg_array[stale_regs[i]];
     }
-#ifdef NXEMU_GPU_IR
     MarkIrKnown(std::span<const u32>{stale_regs.data(), stale_count});
-#endif
     stale_count = 0;
 }
 
@@ -1464,7 +1438,6 @@ void Maxwell3D::RunBlock(StreamBlock * block)
 
 void Maxwell3D::BackCallMethod(u32 method, u32 argument, bool is_last_call)
 {
-#ifdef NXEMU_GPU_IR
     if (const VideoCommon::IR::KindMask kinds = static_cast<VideoCommon::IR::KindMask>(ir_uses[method] & VideoCommon::IR::AllKinds); kinds != 0) [[unlikely]]
     {
         if (VideoCommon::IR::MaxwellFrontend * const ir = draw_manager->IrFrontend())
@@ -1472,7 +1445,6 @@ void Maxwell3D::BackCallMethod(u32 method, u32 argument, bool is_last_call)
             ir->MarkWritten(kinds);
         }
     }
-#endif
     ProcessDirtyRegisters(method, argument);
     ProcessMethodCall(method, argument);
 }
@@ -1576,21 +1548,18 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
             back_hle = &call;
             call.program->Execute(call.params, call.method);
             back_hle = nullptr;
-#ifdef NXEMU_GPU_IR
             // It writes registers directly: the IR builds their blocks again
             if (VideoCommon::IR::MaxwellFrontend * const ir = draw_manager->IrFrontend())
             {
                 ir->MarkWritten(static_cast<VideoCommon::IR::KindMask>(
                     call.program->WrittenIrKinds() & VideoCommon::IR::AllKinds));
             }
-#endif
             ++generations[kind];
             break;
         }
         case StreamDeferred:
             draw_manager->DrawDeferred();
             break;
-#ifdef NXEMU_GPU_IR
         case StreamBlocks:
             if (VideoCommon::IR::MaxwellFrontend * const ir = draw_manager->IrFrontend())
             {
@@ -1598,7 +1567,6 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
             }
             pos += count;
             break;
-#endif
         case StreamPrefetch:
         {
             // The prefetch changes the bound uniform buffer, a reused draw must bind it again
@@ -1902,13 +1870,11 @@ void Maxwell3D::ProcessSyncPoint()
 
 void Maxwell3D::OnProgramWritten()
 {
-#ifdef NXEMU_GPU_IR
     if (dirty.blocks_tell_changes)
     {
         // The blocks tell if the program is still another one when a draw comes
         return;
     }
-#endif
     dirty.flags[VideoCommon::Dirty::Shaders] = true;
     ++generations[GEN_STATE];
 }

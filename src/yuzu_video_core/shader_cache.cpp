@@ -18,9 +18,7 @@
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/shader_cache.h"
 #include "yuzu_video_core/shader_environment.h"
-#ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/maxwell_frontend.h"
-#endif
 
 namespace VideoCommon {
 
@@ -91,7 +89,6 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
             }
         }
     };
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         const IR::ProgramsBlock* const block = ir_draw->programs;
         // Step 3 of the GPU IR: the stages come from the draw's block
@@ -110,7 +107,6 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
             }
         }
     } else
-#endif
     {
         from_registers(sources, enabled_mask);
     }

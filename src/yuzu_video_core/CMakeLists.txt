@@ -410,12 +410,6 @@ option(NXEMU_COHERENCE_OBSERVER "Build the GPU memory coherency observer (debug 
 if(NXEMU_COHERENCE_OBSERVER)
     target_compile_definitions(video_core PRIVATE NXEMU_COHERENCE_OBSERVER=1)
 endif()
-# Off in release builds: the hooks cost about 1 % FPS in TOTK even when NXEMU_GPU_IR is unset
-option(NXEMU_GPU_IR "Build the experimental GPU IR (NXEMU_GPU_IR=1|verify at run time)" OFF)
-if(NXEMU_GPU_IR)
-    # Changes the layout of engine classes in public headers.
-    target_compile_definitions(video_core PUBLIC NXEMU_GPU_IR=1)
-endif()
 target_include_directories(video_core PRIVATE ${CMAKE_SOURCE_DIR}/src/nxemu-video)
 if(ANDROID AND NXEMU_ENABLE_ANDROID_ADPF)
     target_compile_definitions(video_core PRIVATE NXEMU_ENABLE_ANDROID_ADPF=1)

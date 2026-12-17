@@ -17,9 +17,7 @@
 #include "yuzu_video_core/engines/puller.h"
 #include "yuzu_video_core/host1x/syncpoint_manager.h"
 #include "yuzu_video_core/macro/macro.h"
-#ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/maxwell_frontend.h"
-#endif
 
 namespace VideoCapture {
 
@@ -167,7 +165,6 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     m3d.front_regs = m3d.regs;
     m3d.stale_regs = {};
     m3d.stale_count = 0;
-#ifdef NXEMU_GPU_IR
     // Both IR sides start again from the restored registers
     m3d.ir_dirty = VideoCommon::IR::AllUses;
     m3d.ir_draw_queued = false;
@@ -177,7 +174,6 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     if (VideoCommon::IR::MaxwellFrontend* const ir = m3d.draw_manager->IrFrontend()) {
         ir->Reset();
     }
-#endif
     for (size_t stage = 0; stage < m3d.front_uniforms.size(); ++stage) {
         for (size_t index = 0; index < m3d.front_uniforms[stage].size(); ++index) {
             const Tegra::Engines::ConstBufferInfo& buffer =

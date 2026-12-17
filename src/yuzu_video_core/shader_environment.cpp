@@ -59,7 +59,6 @@ Shader::TexturePoolInfo GraphicsTexturePoolInfo(const Maxwell& regs) {
     };
 }
 
-#ifdef NXEMU_GPU_IR
 Shader::TexturePoolInfo GraphicsTexturePoolInfo(const IR::ResourceTablesBlock& block) {
     const u32 num_textures = std::min(block.last_image + 1U, 1U << 20);
     const bool linked = block.linked_samplers != 0;
@@ -69,7 +68,6 @@ Shader::TexturePoolInfo GraphicsTexturePoolInfo(const IR::ResourceTablesBlock& b
         .linked_samplers = linked,
     };
 }
-#endif
 
 Shader::TexturePoolInfo ComputeTexturePoolInfo(
     const Tegra::Engines::KeplerCompute& kepler_compute) {

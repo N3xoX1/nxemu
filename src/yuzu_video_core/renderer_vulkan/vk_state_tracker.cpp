@@ -11,9 +11,7 @@
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/maxwell_frontend.h"
-#endif
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
 
@@ -221,7 +219,6 @@ void SetupDirtyVertexBindings(Tables& tables) {
     }
 }
 
-#ifdef NXEMU_GPU_IR
 namespace IR = VideoCommon::IR;
 
 /// Flags each state group sets
@@ -308,10 +305,8 @@ Flags MakeDynamicFlags() {
     }
     return flags;
 }
-#endif
 } // Anonymous namespace
 
-#ifdef NXEMU_GPU_IR
 IR::GroupMask StateTracker::DynamicGroups(const DynamicFeatures& features) {
     // As in FixedPipelineState::RefreshFromBlocks. The blend equation also tells if the shader
     // has a second color output, so it stays in the key.
@@ -366,10 +361,8 @@ void StateTracker::AddChanges(Maxwell3D& maxwell3d, const IR::StateChanges& chan
     dirty.pipeline_key_changed |= (key_groups & ~dynamic_groups) != 0;
     dirty.dynamic_state_changed |= (key_groups & dynamic_groups) != 0;
 }
-#endif
 
 void StateTracker::SetupTables(Tegra::Control::ChannelState& channel_state) {
-#ifdef NXEMU_GPU_IR
     if (IR::UseBlocks()) {
         // The changes of the blocks tell what the registers they are made from would
         const IR::RegisterUse* const uses = IR::RegisterUses();
@@ -385,7 +378,6 @@ void StateTracker::SetupTables(Tegra::Control::ChannelState& channel_state) {
         channel_state.maxwell_3d->dirty.UpdateRegisterEffects();
         return;
     }
-#endif
     Tegra::Engines::Maxwell3D::DirtyState::Tables& tables{channel_state.maxwell_3d->dirty.tables};
     SetupDirtyFlags(tables);
     SetupDirtyViewports(tables);
@@ -420,9 +412,7 @@ void StateTracker::InvalidateState() {
 
 StateTracker::StateTracker()
     : flags{&default_flags}, default_flags{}, invalidation_flags{MakeInvalidationFlags()} {
-#ifdef NXEMU_GPU_IR
     dynamic_flags = MakeDynamicFlags();
-#endif
 }
 
 } // namespace Vulkan

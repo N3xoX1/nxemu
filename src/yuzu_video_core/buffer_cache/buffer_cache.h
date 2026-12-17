@@ -1291,7 +1291,6 @@ bool BufferCache<P>::IsRegionCpuModified(DAddr addr, size_t size) {
 
 template <class P>
 typename BufferCache<P>::IndexRange BufferCache<P>::CurrentIndexRange() const {
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
         return IndexRange{
@@ -1305,7 +1304,6 @@ typename BufferCache<P>::IndexRange BufferCache<P>::CurrentIndexRange() const {
             .inline_indices = {},
         };
     }
-#endif
     const Tegra::Engines::DrawManager::State& draw = maxwell3d->draw_manager->GetDrawState();
     return IndexRange{
         .begin = draw.index_buffer.StartAddress(),
@@ -1865,7 +1863,6 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
     const Maxwell::VertexStream& array = maxwell3d->regs.vertex_streams[index];
     u32 stride{};
     bool enabled{};
-#ifdef NXEMU_GPU_IR
     GPUVAddr gpu_addr_begin{};
     GPUVAddr gpu_addr_end{};
     const VideoCommon::IR::DrawBlocks* const block = ir_draw;
@@ -1890,7 +1887,6 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
         gpu_addr_begin = buffer.address;
         gpu_addr_end = buffer.address + buffer.size;
     } else
-#endif
     {
         stride = array.stride;
         enabled = array.enable != 0;
@@ -1905,15 +1901,10 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
         maxwell3d->dirty.flags[Dirty::VertexBuffer0 + index] = false;
         return;
     }
-#ifdef NXEMU_GPU_IR
     if (block == nullptr) {
         gpu_addr_begin = array.Address();
         gpu_addr_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
     }
-#else
-    const GPUVAddr gpu_addr_begin = array.Address();
-    const GPUVAddr gpu_addr_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
-#endif
     const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr_begin);
     const u32 address_size = static_cast<u32>(gpu_addr_end - gpu_addr_begin);
     u32 size = address_size; // TODO: Analyze stride and number of vertices

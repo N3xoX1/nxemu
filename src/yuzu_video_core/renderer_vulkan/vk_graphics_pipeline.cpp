@@ -2177,7 +2177,6 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
         index_bytes == 1 ? 0xffU : (index_bytes == 2 ? 0xffffU : 0xffffffffU);
     for (size_t index = 0; index < DrawInfo::NUM_ATTRIBUTES; ++index) {
         u32* const attribute_words{&words[DrawInfo::ATTRIBUTES + index * DrawInfo::ATTRIBUTE_WORDS]};
-#ifdef NXEMU_GPU_IR
         if (ir_draw != nullptr) {
             const VideoCommon::IR::VertexInputBlock& input{*ir_draw->vertex_input};
             const VideoCommon::IR::VertexInputBlock::Attribute& source{input.attributes[index]};
@@ -2190,7 +2189,6 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
             attribute_words[DrawInfo::ATTRIBUTE_DIVISOR] = input.divisors[source.buffer];
             continue;
         }
-#endif
         const Maxwell::VertexAttribute& attribute{regs.vertex_attrib_format[index]};
         const u32 stream{attribute.buffer};
         attribute_words[DrawInfo::ATTRIBUTE_OFFSET] = misalignments[stream] + attribute.offset;
@@ -2682,44 +2680,35 @@ VkDescriptorSet GraphicsPipeline::WorkerDescriptorSet(const void* data, u64 tick
 }
 
 bool GraphicsPipeline::HasLinkedSamplers() const {
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         return ir_draw->resource_tables->linked_samplers != 0;
     }
-#endif
     return maxwell3d->regs.sampler_binding == Maxwell::SamplerBinding::ViaHeaderBinding;
 }
 
 bool GraphicsPipeline::HasLowerLeftOrigin() const {
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         return ir_draw->raster->lower_left_origin != 0;
     }
-#endif
     return maxwell3d->regs.window_origin.mode == Maxwell::WindowOrigin::Mode::LowerLeft;
 }
 
 VkExtent2D GraphicsPipeline::GuestRenderArea() const {
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         return {ir_draw->targets->render_width, ir_draw->targets->render_height};
     }
-#endif
     const Maxwell& regs{maxwell3d->regs};
     return {regs.surface_clip.width, regs.surface_clip.height};
 }
 
 Maxwell::PrimitiveTopology GraphicsPipeline::DrawTopology() const {
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         return static_cast<Maxwell::PrimitiveTopology>(ir_draw->command.args.topology);
     }
-#endif
     return maxwell3d->draw_manager->GetDrawState().topology;
 }
 
 std::optional<VkViewport> GraphicsPipeline::PlainViewport() const {
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         using VideoCommon::IR::ViewportSwizzle;
         const VideoCommon::IR::ViewportsBlock& block{*ir_draw->viewports};
@@ -2732,7 +2721,6 @@ std::optional<VkViewport> GraphicsPipeline::PlainViewport() const {
         }
         return GetViewportState(device, block, 0, 1.0f, 0.0f);
     }
-#endif
     const Maxwell& regs{maxwell3d->regs};
     const Maxwell::ViewportTransform& viewport{regs.viewport_transform[0]};
     if (regs.viewport_scale_offset_enabled == 0 ||
@@ -2746,11 +2734,9 @@ std::optional<VkViewport> GraphicsPipeline::PlainViewport() const {
 }
 
 u32 GraphicsPipeline::ColorWriteMask() const {
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         return ir_draw->blend->written_outputs & fragment_color_write_mask;
     }
-#endif
     u32 color_write_mask{};
     const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
@@ -3028,12 +3014,8 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
         key.state.extended_dynamic_state_3_blend != 0) {
         std::array<VkBool32, Maxwell::NumRenderTargets> setup_enables{};
         for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
-#ifdef NXEMU_GPU_IR
             const bool enabled = ir_draw != nullptr ? ir_draw->blend->targets[index].enable != 0
                                                     : maxwell3d->regs.blend.enable[index] != 0;
-#else
-            const bool enabled = maxwell3d->regs.blend.enable[index] != 0;
-#endif
             const bool integer_format = VideoCore::Surface::IsPixelFormatInteger(
                 DecodeFormat(key.state.color_formats[index]));
             setup_enables[index] =

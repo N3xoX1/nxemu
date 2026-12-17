@@ -31,9 +31,7 @@
 #include "yuzu_video_core/texture_cache/texture_cache_base.h"
 #include "yuzu_video_core/texture_cache/util.h"
 #include "yuzu_video_core/textures/swizzle_range.h"
-#ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/maxwell_frontend.h"
-#endif
 
 namespace VideoCommon
 {
@@ -1119,13 +1117,11 @@ typename P::Sampler & TextureCache<P>::GetSampler(SamplerId id) noexcept
 template <class P>
 typename TextureCache<P>::GraphicsTables TextureCache<P>::CurrentGraphicsTables() const
 {
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr)
     {
         const VideoCommon::IR::ResourceTablesBlock & block = *ir_draw->resource_tables;
         return {block.images, block.samplers, block.last_image, block.last_sampler};
     }
-#endif
     using SamplerBinding = Tegra::Engines::Maxwell3D::Regs::SamplerBinding;
     const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
     const bool linked_tsc = regs.sampler_binding == SamplerBinding::ViaHeaderBinding;
@@ -1661,7 +1657,6 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
     {
         render_targets.draw_buffers[index] = static_cast<u8>(maxwell3d->regs.rt_control.Map(index));
     }
-#ifdef NXEMU_GPU_IR
     if (const VideoCommon::IR::TargetsBlock * const block = ir_draw != nullptr ? ir_draw->targets : nullptr)
     {
         // Step 3 of the GPU IR: output slots and render area come from the draw's block
@@ -1678,7 +1673,6 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
         clip_width = block->render_width;
         clip_height = block->render_height;
     }
-#endif
     u32 up_scale = 1;
     u32 down_shift = 0;
     if (is_rescaling)
@@ -4529,7 +4523,6 @@ template <class P>
 ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count)
 {
     const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-#ifdef NXEMU_GPU_IR
     if (const VideoCommon::IR::TargetsBlock * const block = ir_draw != nullptr ? ir_draw->targets : nullptr)
     {
         // Step 3 of the GPU IR: the target comes from the draw's block
@@ -4559,7 +4552,6 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count
         return FindRenderTargetView(*info, surface.address,
                                     CanDiscardOnClear(*info, true, index, clear_layer_count));
     }
-#endif
     if (index >= regs.rt_control.count)
     {
         return ImageViewId{};
@@ -4583,7 +4575,6 @@ template <class P>
 ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
 {
     const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-#ifdef NXEMU_GPU_IR
     if (const VideoCommon::IR::TargetsBlock * const block = ir_draw != nullptr ? ir_draw->targets : nullptr)
     {
         // Step 3 of the GPU IR: the target comes from the draw's block. Verify compares it
@@ -4613,7 +4604,6 @@ ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
         return FindRenderTargetView(*info, surface.address,
                                     CanDiscardOnClear(*info, false, 0, clear_layer_count));
     }
-#endif
     ImageInfo info;
     GPUVAddr gpu_addr{};
     if (!DepthBufferInfo(info, gpu_addr))

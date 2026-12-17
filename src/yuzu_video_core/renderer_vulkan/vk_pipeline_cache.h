@@ -127,12 +127,10 @@ public:
 
     [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipeline(bool is_indirect = false);
 
-#ifdef NXEMU_GPU_IR
     /// See StateTracker::DynamicGroups
     [[nodiscard]] VideoCommon::IR::GroupMask DynamicGroups() const {
         return dynamic_groups;
     }
-#endif
 
     void SetBeforeBlockingLookup(std::function<void()>&& callback) {
         before_blocking_lookup = std::move(callback);
@@ -329,9 +327,7 @@ private:
     Common::ThreadWorker workers;
     Common::ThreadWorker serialization_thread;
     DynamicFeatures dynamic_features;
-#ifdef NXEMU_GPU_IR
     VideoCommon::IR::GroupMask dynamic_groups{};
-#endif
     std::unique_ptr<GuestPipelineRecipeProbe> guest_recipe_probe;
     std::unique_ptr<GuestPipelineRecorder> guest_recipe_recorder;
     VideoCommon::GraphicsEnvironment::SnapshotCache snapshot_cache;

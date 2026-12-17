@@ -2,7 +2,6 @@
 
 #pragma once
 
-#ifdef NXEMU_GPU_IR
 
 #include <array>
 #include <cstddef>
@@ -125,4 +124,3 @@ inline VkColorComponentFlags ColorMask(const IR::BlendBlock::Target& target) {
 
 } // namespace Vulkan::IrToVK
 
-#endif // NXEMU_GPU_IR

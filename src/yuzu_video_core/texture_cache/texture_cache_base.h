@@ -162,11 +162,9 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
     };
 
 public:
-#ifdef NXEMU_GPU_IR
-    /// Blocks of the direct draw being recorded, set by the rasterizer with NXEMU_GPU_IR_USE:
+    /// Blocks of the direct draw being recorded, set by the rasterizer:
     /// the render targets and the descriptor tables come from them instead of the registers
     const VideoCommon::IR::DrawBlocks* ir_draw{};
-#endif
 
     explicit TextureCache(Runtime&, Tegra::MaxwellDeviceMemoryManager&);
     ~TextureCache();

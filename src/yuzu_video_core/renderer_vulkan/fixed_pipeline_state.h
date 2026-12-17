@@ -13,9 +13,7 @@
 #include "yuzu_common/common_types.h"
 
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/maxwell_frontend.h"
-#endif
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/transform_feedback.h"
 
@@ -268,7 +266,6 @@ struct FixedPipelineState {
 
     void Refresh(Tegra::Engines::Maxwell3D& maxwell3d, DynamicFeatures& features);
 
-#ifdef NXEMU_GPU_IR
     /// Same key as RefreshFromRegisters, from the blocks of a direct draw. The numbers it holds are
     /// the ones pipeline caches on disk have.
     void RefreshFromBlocks(const VideoCommon::IR::DrawBlocks& blocks,
@@ -276,7 +273,6 @@ struct FixedPipelineState {
 
     void Refresh(Tegra::Engines::Maxwell3D& maxwell3d, const VideoCommon::IR::DrawBlocks& blocks,
                  const DynamicFeatures& features);
-#endif
 
     // No depth attachment is created while depth is disabled. Its stale format must
     // not distinguish otherwise identical local pipelines, including legacy records.

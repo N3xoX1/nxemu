@@ -3,18 +3,15 @@
 
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/draw_manager.h"
-#ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/maxwell_frontend.h"
-#endif
 #include "yuzu_video_core/rasterizer_interface.h"
 
 namespace Tegra::Engines {
-DrawManager::DrawManager(Maxwell3D* maxwell3d_) : maxwell3d(maxwell3d_) {
-#ifdef NXEMU_GPU_IR
-    if (VideoCommon::IR::GetMode() != VideoCommon::IR::Mode::Off) {
-        ir_frontend = std::make_unique<VideoCommon::IR::MaxwellFrontend>(*maxwell3d);
-    }
-#endif
+DrawManager::DrawManager(Maxwell3D* maxwell3d_) : maxwell3d(maxwell3d_) {}
+
+VideoCommon::IR::MaxwellFrontend& DrawManager::CreateIrFrontend() {
+    ir_frontend = std::make_unique<VideoCommon::IR::MaxwellFrontend>(*maxwell3d);
+    return *ir_frontend;
 }
 
 DrawManager::~DrawManager() = default;
@@ -250,11 +247,9 @@ void DrawManager::DrawTexture() {
 }
 
 void DrawManager::SyncIr() {
-#ifdef NXEMU_GPU_IR
-    if (ir_frontend) [[unlikely]] {
+    if (ir_frontend) {
         ir_frontend->Sync();
     }
-#endif
 }
 
 void DrawManager::UpdateTopology() {
@@ -290,8 +285,7 @@ void DrawManager::ProcessDraw(bool draw_indexed, u32 instance_count) {
     UpdateTopology();
 
     if (maxwell3d->ShouldExecute()) {
-#ifdef NXEMU_GPU_IR
-        if (ir_frontend) [[unlikely]] {
+        if (ir_frontend) {
             // Inline indices and transform feedback are not in the IR yet
             if (!draw_state.inline_index_draw_indexes.empty() ||
                 maxwell3d->regs.transform_feedback_enabled != 0) {
@@ -300,7 +294,6 @@ void DrawManager::ProcessDraw(bool draw_indexed, u32 instance_count) {
                 ir_frontend->OnDirectDraw(draw_indexed, instance_count);
             }
         }
-#endif
         maxwell3d->rasterizer->Draw(draw_indexed, instance_count);
     }
 }

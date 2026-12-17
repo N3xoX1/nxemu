@@ -8,9 +8,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
-#ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/maxwell_frontend.h"
-#endif
 #include "yuzu_video_core/renderer_vulkan/present/scale_trace.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_capture.h"
 #include <optional>
@@ -68,7 +66,6 @@ struct DrawParams {
 /// Returns the depth offset that lets ordered depth tests pass on values a 24-bit buffer would
 /// store as equal, for hosts that keep those buffers in a floating point format
 // TODO: confirm on AMD for safety
-#ifdef NXEMU_GPU_IR
 float EmulatedDepthCompareOffset(const Device& device, const VideoCommon::IR::DrawBlocks& blocks) {
     const VideoCommon::IR::DepthStencilBlock& state = *blocks.depth_stencil;
     if (device.SupportsD24DepthBuffer() || state.depth_test == 0 || state.depth_write != 0) {
@@ -92,7 +89,6 @@ float EmulatedDepthCompareOffset(const Device& device, const VideoCommon::IR::Dr
         return 0.0f;
     }
 }
-#endif
 
 float EmulatedDepthCompareOffset(const Device& device, const Maxwell& regs) {
     if (device.SupportsD24DepthBuffer() || regs.depth_test_enable == 0 ||
@@ -227,7 +223,6 @@ VkViewport GetViewportState(const Device& device, const Maxwell& regs, size_t in
                         scale, depth_offset);
 }
 
-#ifdef NXEMU_GPU_IR
 VkViewport GetViewportState(const Device& device, const VideoCommon::IR::ViewportsBlock& block,
                             size_t index, float scale, float depth_offset) {
     const VideoCommon::IR::ViewportsBlock::Viewport& src = block.viewports[index];
@@ -237,7 +232,6 @@ VkViewport GetViewportState(const Device& device, const VideoCommon::IR::Viewpor
                             src.max_depth + depth_offset,
                             src.swizzle[1] == VideoCommon::IR::ViewportSwizzle::NegativeY);
 }
-#endif
 
 namespace {
 
@@ -248,7 +242,6 @@ VkRect2D GetScissorState(const Maxwell& regs, size_t index, u32 up_scale = 1, u3
                        regs.surface_clip.height, up_scale, down_shift);
 }
 
-#ifdef NXEMU_GPU_IR
 using ViewportList = std::array<VkViewport, Maxwell::NumViewports>;
 using ScissorList = std::array<VkRect2D, Maxwell::NumViewports>;
 static_assert(Maxwell::NumViewports == VideoCommon::IR::ViewportsBlock::Count);
@@ -334,9 +327,7 @@ ScissorList RegisterScissors(const Maxwell& regs, u32 up_scale, u32 down_shift) 
     }
     return list;
 }
-#endif
 
-#ifdef NXEMU_GPU_IR
 DrawParams MakeDrawParams(const VideoCommon::IR::DrawArgs& args) {
     DrawParams params{
         .base_instance = args.base_instance,
@@ -358,7 +349,6 @@ DrawParams MakeDrawParams(const VideoCommon::IR::DrawArgs& args) {
     }
     return params;
 }
-#endif
 
 DrawParams MakeDrawParams(const MaxwellDrawState& draw_state, u32 num_instances, bool is_indexed) {
     DrawParams params{
@@ -470,13 +460,11 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
         const Tegra::Engines::DrawManager::State& draw = maxwell3d->draw_manager->GetDrawState();
         u32 count = draw.draw_indexed ? draw.index_buffer.count : draw.vertex_buffer.count;
         bool has_depth = maxwell3d->regs.zeta_enable != 0;
-#ifdef NXEMU_GPU_IR
         if (ir_draw != nullptr) {
             count = ir_draw->command.args.count;
             has_depth =
                 ir_draw->targets->depth_format != VideoCore::Surface::PixelFormat::Invalid;
         }
-#endif
         const bool is_3d_or_large_draw = has_depth || is_indirect_draw || count > 6;
         bool can_skip{};
         if (is_3d_or_large_draw) {
@@ -508,12 +496,10 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
     pipeline->SetVtgInstanceCount(std::exchange(vtg_instance_count, 0));
     pipeline->SetVtgIndirect(std::exchange(vtg_indirect, false), vtg_indirect_instance_mask);
     bool count_samples = maxwell3d->regs.zpass_pixel_count_enable != 0;
-#ifdef NXEMU_GPU_IR
     pipeline->SetBlocks(ir_draw);
     if (ir_draw != nullptr) {
         count_samples = ir_draw->raster->count_samples != 0;
     }
-#endif
     // Update the guest counter state before Configure opens the draw's render pass.
     // Host queries begin/end within that pass and accumulate across pass boundaries.
     query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64, count_samples);
@@ -523,11 +509,9 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
     }
     image_write_stages |= pipeline->ImageWriteStages();
 
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         UpdateDynamicStates(*ir_draw);
     } else
-#endif
     {
         UpdateDynamicStates();
     }
@@ -544,13 +528,11 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
 
     u32 color_mask = 0;
     bool writes_depth;
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         color_mask = ir_draw->blend->written_outputs;
         writes_depth = ir_draw->depth_stencil->depth_write != 0 ||
                        ir_draw->depth_stencil->stencil_test != 0;
     } else
-#endif
     {
         const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
         for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
@@ -679,7 +661,6 @@ bool RasterizerVulkan::ConfigureFromLastDraw(GraphicsPipeline* pipeline, bool is
     return pipeline->ConfigureKeptBuffers(is_indexed);
 }
 
-#ifdef NXEMU_GPU_IR
 void RasterizerVulkan::TakeBlockChanges() {
     if (!VideoCommon::IR::UseBlocks()) {
         return;
@@ -690,9 +671,7 @@ void RasterizerVulkan::TakeBlockChanges() {
         }
     }
 }
-#endif
 
-#ifdef NXEMU_GPU_IR
 void RasterizerVulkan::SetDrawBlocks(const VideoCommon::IR::DrawBlocks* blocks) {
     // Direct draws of a channel come in long runs and share one DrawBlocks
     if (ir_draw == blocks) [[likely]] {
@@ -703,11 +682,9 @@ void RasterizerVulkan::SetDrawBlocks(const VideoCommon::IR::DrawBlocks* blocks) 
     texture_cache.ir_draw = blocks;
     pipeline_cache.ir_draw = blocks;
 }
-#endif
 
 void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
     vtg_instance_count = instance_count;
-#ifdef NXEMU_GPU_IR
     TakeBlockChanges();
     if (VideoCommon::IR::UseBlocks()) {
         if (VideoCommon::IR::MaxwellFrontend* const ir = maxwell3d->draw_manager->IrFrontend()) {
@@ -718,7 +695,6 @@ void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
             VerifyBlocks(*ir_draw);
         }
     }
-#endif
     PrepareDraw(is_indexed, DrawArguments::Registers,
                 [this, is_indexed, instance_count](const GraphicsPipeline* pipeline) {
         if (pipeline->IsVtgAsCompute()) {
@@ -727,13 +703,9 @@ void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
         }
         const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
         const u32 num_instances{instance_count};
-#ifdef NXEMU_GPU_IR
         const DrawParams draw_params{ir_draw != nullptr
                                          ? MakeDrawParams(ir_draw->command.args)
                                          : MakeDrawParams(draw_state, num_instances, is_indexed)};
-#else
-        const DrawParams draw_params{MakeDrawParams(draw_state, num_instances, is_indexed)};
-#endif
         scheduler.Record([pipeline, draw_params](vk::CommandBuffer cmdbuf) {
             if (!pipeline->IsBuilt()) {
                 return;
@@ -756,10 +728,8 @@ bool RasterizerVulkan::SupportsNativeIndexedIndirect() const {
 }
 
 bool RasterizerVulkan::DrawIndirect() {
-#ifdef NXEMU_GPU_IR
     TakeBlockChanges();
     SetDrawBlocks(nullptr);
-#endif
     const Tegra::Engines::DrawManager::IndirectParams& params = maxwell3d->draw_manager->GetIndirectParams();
     if (params.is_byte_count && !device.IsExtTransformFeedbackSupported()) {
         // The macro draws the vertices counted by the byte count it reads on the CPU
@@ -886,10 +856,8 @@ bool RasterizerVulkan::DrawIndirect() {
 }
 
 void RasterizerVulkan::DrawTexture() {
-#ifdef NXEMU_GPU_IR
     TakeBlockChanges();
     SetDrawBlocks(nullptr);
-#endif
     SCOPE_EXIT {
         gpu.TickWork();
     };
@@ -958,10 +926,8 @@ void RasterizerVulkan::DrawTexture() {
 }
 
 void RasterizerVulkan::Clear(u32 layer_count) {
-#ifdef NXEMU_GPU_IR
     TakeBlockChanges();
     SetDrawBlocks(nullptr);
-#endif
     FlushWork();
     gpu_memory->FlushCaching();
 
@@ -1812,6 +1778,10 @@ void RasterizerVulkan::FragmentBarrier() {
     });
 }
 
+bool RasterizerVulkan::TakesIrBlocks() const {
+    return VideoCommon::IR::UseBlocks();
+}
+
 void RasterizerVulkan::TiledCacheBarrier() {
     // EndRenderPass publishes previous attachment writes before subsequent guest reads.
     if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
@@ -1846,9 +1816,7 @@ void RasterizerVulkan::TickFrame() {
     if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) [[unlikely]] {
         coherence_manager.OnFrame();
     }
-#ifdef NXEMU_GPU_IR
     VideoCommon::IR::OnFrame();
-#endif
     pipeline_cache.RecordDiagnosticFrame();
     draw_counter = 0;
     if (lifetime_manager.GetStats().pending_objects != 0) {
@@ -2195,7 +2163,6 @@ void RasterizerVulkan::SetDepthCompareOffset(float offset) {
     }
 }
 
-#ifdef NXEMU_GPU_IR
 void RasterizerVulkan::UpdateViewportsState(const VideoCommon::IR::DrawBlocks& blocks) {
     const float depth_offset = EmulatedDepthCompareOffset(device, blocks);
     SetDepthCompareOffset(depth_offset);
@@ -2235,7 +2202,6 @@ void RasterizerVulkan::UpdateScissorsState(const VideoCommon::IR::ViewportsBlock
         cmdbuf.SetScissor(0, vk::Span<VkRect2D>(list.data(), num_scissors));
     });
 }
-#endif
 
 void RasterizerVulkan::UpdateViewportsState(Tegra::Engines::Maxwell3D::Regs& regs) {
     const float depth_offset = EmulatedDepthCompareOffset(device, regs);
@@ -2846,10 +2812,8 @@ void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) 
 }
 
 void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
-#ifdef NXEMU_GPU_IR
     // They belong to the channel
     SetDrawBlocks(nullptr);
-#endif
     const s32 channel_id = channel.bind_id;
     BindToChannel(channel_id);
     {
@@ -2866,10 +2830,8 @@ void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
 }
 
 void RasterizerVulkan::ReleaseChannel(s32 channel_id) {
-#ifdef NXEMU_GPU_IR
     // They belong to the channel
     SetDrawBlocks(nullptr);
-#endif
     EraseChannel(channel_id);
     {
         std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};

@@ -70,12 +70,13 @@ public:
 
     void ProcessMethodCall(u32 method, u32 argument);
 
-#ifdef NXEMU_GPU_IR
-    /// GPU thread side of the GPU IR, null when NXEMU_GPU_IR is off
+    /// Before any draw, for backends that take the state of direct draws from the GPU IR
+    VideoCommon::IR::MaxwellFrontend& CreateIrFrontend();
+
+    /// GPU thread side of the GPU IR, null when the backend does not take it
     VideoCommon::IR::MaxwellFrontend* IrFrontend() const {
         return ir_frontend.get();
     }
-#endif
 
     void Clear(u32 layer_count);
 
@@ -134,9 +135,6 @@ private:
     State draw_state{};
     DrawTextureState draw_texture_state{};
     IndirectParams indirect_state{};
-#ifdef NXEMU_GPU_IR
-    /// Set when NXEMU_GPU_IR builds the GPU IR beside the legacy draws
     std::unique_ptr<VideoCommon::IR::MaxwellFrontend> ir_frontend;
-#endif
 };
 } // namespace Tegra::Engines

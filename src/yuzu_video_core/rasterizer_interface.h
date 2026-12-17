@@ -263,6 +263,11 @@ public:
     /// Notify the host renderer to make available previous render target writes.
     virtual void TiledCacheBarrier() = 0;
 
+    /// The state of direct draws comes from the blocks of the GPU IR, not from the registers
+    virtual bool TakesIrBlocks() const {
+        return false;
+    }
+
     /// Notify the rasterizer to send all written commands to the host GPU.
     virtual void FlushCommands() = 0;
 

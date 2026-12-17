@@ -35,9 +35,7 @@
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/maxwell_frontend.h"
-#endif
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
@@ -204,11 +202,9 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
     };
 
 public:
-#ifdef NXEMU_GPU_IR
-    /// Blocks of the direct draw being recorded, set by the rasterizer with NXEMU_GPU_IR_USE:
+    /// Blocks of the direct draw being recorded, set by the rasterizer:
     /// the vertex and index buffers come from them instead of the registers
     const VideoCommon::IR::DrawBlocks* ir_draw{};
-#endif
 
     explicit BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, Runtime& runtime_,
                          Coherence::Manager& coherence_manager_,
@@ -572,19 +568,15 @@ private:
     [[nodiscard]] IndexRange CurrentIndexRange() const;
     /// Does the index with all bits set start a new primitive
     [[nodiscard]] bool RestartsPrimitives() const {
-#ifdef NXEMU_GPU_IR
         if (ir_draw != nullptr) {
             return ir_draw->raster->primitive_restart != 0;
         }
-#endif
         return maxwell3d->regs.primitive_restart.enabled != 0;
     }
     [[nodiscard]] u32 VertexStride(size_t index) const {
-#ifdef NXEMU_GPU_IR
         if (ir_draw != nullptr) {
             return ir_draw->vertex_buffers->buffers[index].stride;
         }
-#endif
         return maxwell3d->regs.vertex_streams[index].stride;
     }
 

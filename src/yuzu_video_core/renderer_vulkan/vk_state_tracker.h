@@ -9,9 +9,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/state_changes.h"
-#endif
 
 namespace Tegra {
 namespace Control {
@@ -261,12 +259,11 @@ public:
 
     void SetupTables(Tegra::Control::ChannelState& channel_state);
 
-#ifdef NXEMU_GPU_IR
     /// Groups that are in the pipeline key of some devices, and dynamic state on this one
     static VideoCommon::IR::GroupMask DynamicGroups(const DynamicFeatures& features);
 
-    /// Adds the state that changed to what the command buffer lacks. With NXEMU_GPU_IR_USE this
-    /// replaces the tables: register writes mark nothing.
+    /// Adds the state that changed to what the command buffer lacks. This replaces
+    /// the tables: register writes mark nothing.
     static void AddChanges(Tegra::Engines::Maxwell3D& maxwell3d,
                            const VideoCommon::IR::StateChanges& changes,
                            VideoCommon::IR::GroupMask dynamic_groups);
@@ -276,7 +273,6 @@ public:
     bool HasDynamicChanges() const {
         return (*flags & dynamic_flags).any();
     }
-#endif
 
     void ChangeChannel(Tegra::Control::ChannelState& channel_state);
 
@@ -300,9 +296,7 @@ private:
     Tegra::Engines::Maxwell3D::DirtyState::Flags* flags;
     Tegra::Engines::Maxwell3D::DirtyState::Flags default_flags;
     Tegra::Engines::Maxwell3D::DirtyState::Flags invalidation_flags;
-#ifdef NXEMU_GPU_IR
     Tegra::Engines::Maxwell3D::DirtyState::Flags dynamic_flags;
-#endif
     Maxwell::PrimitiveTopology current_topology = INVALID_TOPOLOGY;
     bool two_sided_stencil = false;
     StencilProperties front{};

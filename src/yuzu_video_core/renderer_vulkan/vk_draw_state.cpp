@@ -2,7 +2,6 @@
 
 // Dynamic state of the direct draws that come as GPU IR blocks
 
-#ifdef NXEMU_GPU_IR
 
 #include <algorithm>
 #include <array>
@@ -424,4 +423,3 @@ void RasterizerVulkan::VerifyBlocks(const IR::DrawBlocks& blocks) const {
 
 } // namespace Vulkan
 
-#endif // NXEMU_GPU_IR

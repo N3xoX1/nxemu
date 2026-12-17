@@ -217,7 +217,6 @@ ImageInfo::ImageInfo(const Maxwell3D::Regs::Zeta& zt, const Maxwell3D::Regs::Zet
     }
 }
 
-#ifdef NXEMU_GPU_IR
 ImageInfo::ImageInfo(const VideoCommon::IR::TargetsBlock::Surface& surface, bool is_color,
                      u32 samples) noexcept {
     // Mirrors the render target and zeta constructors above
@@ -276,7 +275,6 @@ bool SameRenderTargetInfo(const ImageInfo& lhs, const ImageInfo& rhs) noexcept {
            lhs.downscaleable == rhs.downscaleable && lhs.forced_flushed == rhs.forced_flushed &&
            lhs.dma_downloaded == rhs.dma_downloaded;
 }
-#endif
 
 ImageInfo::ImageInfo(const Fermi2D::Surface& config) noexcept {
     UNIMPLEMENTED_IF_MSG(config.layer != 0, "Surface layer is not zero");

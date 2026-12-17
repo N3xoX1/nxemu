@@ -65,11 +65,9 @@ class StateTracker;
 [[nodiscard]] VkViewport GetViewportState(const Device& device,
                                           const Tegra::Engines::Maxwell3D::Regs& regs,
                                           size_t index, float scale, float depth_offset);
-#ifdef NXEMU_GPU_IR
 [[nodiscard]] VkViewport GetViewportState(const Device& device,
                                           const VideoCommon::IR::ViewportsBlock& block,
                                           size_t index, float scale, float depth_offset);
-#endif
 
 class AccelerateDMA : public Tegra::Engines::AccelerateDMAInterface {
 public:
@@ -185,6 +183,7 @@ public:
     void ReleaseDrawLocks() override;
     void WaitForIdle() override;
     void FragmentBarrier() override;
+    bool TakesIrBlocks() const override;
     void TiledCacheBarrier() override;
     void FlushCommands() override;
     void TickFrame() override;
@@ -253,9 +252,8 @@ private:
 
     void UpdateDynamicStates();
 
-#ifdef NXEMU_GPU_IR
-    /// Before anything that reads or clears the dirty flags: with NXEMU_GPU_IR_USE, the changes
-    /// of the blocks set them instead of the register writes
+    /// Before anything that reads or clears the dirty flags: the changes of the blocks
+    /// set them instead of the register writes
     void TakeBlockChanges();
 
     /// The state comes from these blocks until the next call, or from the registers when null.
@@ -275,7 +273,6 @@ private:
                             const VideoCommon::IR::VertexBuffersBlock& buffers);
     /// Compares the blocks with the registers, with NXEMU_GPU_IR=verify
     void VerifyBlocks(const VideoCommon::IR::DrawBlocks& blocks) const;
-#endif
     /// Viewport depths include the offset: a new one means new viewports
     void SetDepthCompareOffset(float offset);
     /// Units of the depth bias on a device without 24 bit depth buffers
@@ -384,10 +381,8 @@ private:
     u32 frame_draws = 0;
     u32 frame_skipped_draws = 0;
     float depth_compare_offset = 0.0f;
-#ifdef NXEMU_GPU_IR
-    /// Blocks of the direct draw being recorded, with NXEMU_GPU_IR_USE
+    /// Blocks of the direct draw being recorded
     const VideoCommon::IR::DrawBlocks* ir_draw{};
-#endif
 };
 
 } // namespace Vulkan

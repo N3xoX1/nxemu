@@ -210,15 +210,18 @@ bool IsOn(const char* name) {
 }
 
 Mode ReadMode() {
-    if (!IsOn("NXEMU_GPU_IR")) {
+    const char* const value = std::getenv("NXEMU_GPU_IR");
+    if (value == nullptr) {
+        return Mode::On;
+    }
+    if (std::strcmp(value, "0") == 0) {
         return Mode::Off;
     }
-    return std::strcmp(std::getenv("NXEMU_GPU_IR"), "verify") == 0 ? Mode::Verify : Mode::Build;
+    return std::strcmp(value, "verify") == 0 ? Mode::Verify : Mode::On;
 }
 } // namespace
 
 const Mode MODE = ReadMode();
-const bool USE_BLOCKS = MODE != Mode::Off && IsOn("NXEMU_GPU_IR_USE");
 const bool STRESS = MODE != Mode::Off && IsOn("NXEMU_GPU_IR_STRESS");
 } // namespace Options
 
@@ -232,13 +235,11 @@ void ReportBackendMismatch(BlockKind kind) {
 }
 
 const RegisterUse* RegisterUses() {
-    static const std::array<RegisterUse, Maxwell::NUM_REGS> table =
-        GetMode() == Mode::Off ? std::array<RegisterUse, Maxwell::NUM_REGS>{}
-                               : MakeRegisterUses();
+    static const std::array<RegisterUse, Maxwell::NUM_REGS> table = MakeRegisterUses();
     return table.data();
 }
 
-RegisterUseTable DecodeRegisterUses() {
+RegisterUseTable DecodeRegisterUses(bool active) {
     struct Storage {
         std::array<std::uint8_t, Maxwell::NUM_REGS> indices;
         std::array<RegisterUse, 256> uses; ///< the first one is 0
@@ -259,11 +260,12 @@ RegisterUseTable DecodeRegisterUses() {
         }
         return table;
     }();
-    return {storage.indices.data(), storage.uses.data()};
+    static constexpr std::array<std::uint8_t, Maxwell::NUM_REGS> NO_USE{};
+    return {active ? storage.indices.data() : NO_USE.data(), storage.uses.data()};
 }
 
 void OnFrame() {
-    if (GetMode() == Mode::Off) {
+    if (GetMode() != Mode::Verify && ReportPath() == nullptr) [[likely]] {
         return;
     }
     Stats& s = STATS;
@@ -376,8 +378,7 @@ BlockIds::BlockIds() {
 }
 
 MaxwellFrontend::MaxwellFrontend(Tegra::Engines::Maxwell3D& maxwell3d_) : maxwell3d{maxwell3d_} {
-    LOG_INFO(HW_GPU, "GPU IR: build{}{}{}", GetMode() == Mode::Verify ? " and verify" : "",
-             UseBlocks() ? ", the backend takes state from the blocks" : "",
+    LOG_INFO(HW_GPU, "GPU IR: on{}{}", GetMode() == Mode::Verify ? ", verified" : "",
              Stress() ? ", stress test of the rare paths" : "");
     draw_blocks.program_table = &program_table;
 }

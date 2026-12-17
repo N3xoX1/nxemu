@@ -1017,9 +1017,7 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         .has_dynamic_vertex_input = SupportsDirectVertexInput(device),
         .has_vertex_stride_workaround = device.NeedsVertexAttributeStrideWorkaround(),
     };
-#ifdef NXEMU_GPU_IR
     dynamic_groups = StateTracker::DynamicGroups(dynamic_features);
-#endif
     guest_recipe_probe = GuestPipelineRecipeProbe::FromEnvironment();
 }
 
@@ -1072,14 +1070,12 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(bool is_indirect) {
 
     Tegra::Engines::PrimitiveTopology topology = maxwell3d->draw_manager->GetDrawState().topology;
     Tegra::Engines::Maxwell3D::EngineHint hint = maxwell3d->engine_state;
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
         topology = static_cast<Tegra::Engines::PrimitiveTopology>(args.topology);
         hint = args.host_draw_parameters != 0 ? Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro
                                               : Tegra::Engines::Maxwell3D::EngineHint::None;
     }
-#endif
     if (CanReuseLastLookup(topology, hint)) {
         return BuiltPipeline(current_pipeline);
     }
@@ -1121,11 +1117,9 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
         return nullptr;
     }
     graphics_key.state.RestoreMaskedFields(unmasked_fields);
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         graphics_key.state.Refresh(*maxwell3d, *ir_draw, dynamic_features);
     } else
-#endif
     {
         graphics_key.state.Refresh(*maxwell3d, dynamic_features);
     }
@@ -1143,13 +1137,9 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
         });
     graphics_key.texture_pool = {};
     if ((graphics_cbuf_size_state.ExtraMask() & VideoCommon::TEXTURE_POOL_SIZE_BIT) != 0) {
-#ifdef NXEMU_GPU_IR
         const Shader::TexturePoolInfo pool =
             ir_draw != nullptr ? VideoCommon::GraphicsTexturePoolInfo(*ir_draw->resource_tables)
                                : VideoCommon::GraphicsTexturePoolInfo(maxwell3d->regs);
-#else
-        const Shader::TexturePoolInfo pool = VideoCommon::GraphicsTexturePoolInfo(maxwell3d->regs);
-#endif
         graphics_key.texture_pool = {pool.num_textures,
                                      pool.linked_samplers ? 0U : pool.num_samplers};
     }
@@ -2497,13 +2487,11 @@ bool PipelineCache::ShouldWaitForAsyncPipeline() const noexcept {
     if (wait_for_current_draw) {
         return true;
     }
-#ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
         // Such a draw has no transform feedback and is not indirect
         return ir_draw->targets->depth_format == VideoCore::Surface::PixelFormat::Invalid &&
                ir_draw->command.args.count <= 6;
     }
-#endif
     // Transform feedback writes buffers that later draws read, so skipping it is not temporary.
     if (maxwell3d->regs.transform_feedback_enabled != 0) {
         return true;
