@@ -23,17 +23,18 @@
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
+#include "yuzu_video_core/pointer_windows.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_metal/mtl_argument_buffer.h"
-#include "yuzu_video_core/renderer_metal/mtl_transform_feedback.h"
 #include "yuzu_video_core/renderer_metal/mtl_blit_image.h"
 #include "yuzu_video_core/renderer_metal/mtl_buffer_cache.h"
+#include "yuzu_video_core/renderer_metal/mtl_draw_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_fence_manager.h"
 #include "yuzu_video_core/renderer_metal/mtl_pipeline_cache.h"
-#include "yuzu_video_core/pointer_windows.h"
 #include "yuzu_video_core/renderer_metal/mtl_render_pass_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
 #include "yuzu_video_core/renderer_metal/mtl_texture_cache.h"
+#include "yuzu_video_core/renderer_metal/mtl_transform_feedback.h"
 #include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
 
 namespace Core {
@@ -42,7 +43,18 @@ class System;
 
 namespace Metal {
 class Device;
+class RescalingMaskBuilder;
 class Scheduler;
+
+// Whether captured transform feedback is written back to guest RAM. Not dead
+// code: Legends Z-A's character creator captures a mesh, fences and reads the
+// vertices back on the CPU, so having this off is a known correctness
+// compromise. Off anyway - the guest only sees the write if the drain waits for
+// the capture first, and that wait costs 1758 flushes a second, GPU occupancy
+// 88% -> 42%, Legends Z-A 21 -> 17 fps. Waiting on the capture's own tick
+// instead of Finish()ing changes nothing, it is still in the unsubmitted chunk.
+// Re-enable once captures can be published without a pipeline stall.
+constexpr bool XFB_WRITEBACK_ENABLED = false;
 
 class AccelerateDMA final : public Tegra::Engines::AccelerateDMAInterface {
 public:
@@ -74,8 +86,7 @@ private:
 class RasterizerMetal final : public VideoCore::RasterizerInterface,
                               protected VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo> {
 public:
-    explicit RasterizerMetal(Tegra::GPU& gpu,
-                             Tegra::MaxwellDeviceMemoryManager& device_memory,
+    explicit RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryManager& device_memory,
                              const Device& device, MemoryAllocator& memory_allocator,
                              StagingBufferPool& staging_pool, Scheduler& scheduler);
     ~RasterizerMetal() override;
@@ -149,8 +160,8 @@ public:
                                   std::span<const u8> memory) override;
     void LoadDiskResources(u64 title_id, std::stop_token stop_loading,
                            const VideoCore::DiskResourceLoadCallback& callback,
-                           std::string_view content_identity = {},
-                           std::string_view game_path = {}, std::string_view game_context = {},
+                           std::string_view content_identity = {}, std::string_view game_path = {},
+                           std::string_view game_context = {},
                            VideoCore::ShaderImportRequest* import = nullptr) override;
     void InitializeChannel(Tegra::Control::ChannelState& channel) override;
     void BindChannel(Tegra::Control::ChannelState& channel) override;
@@ -220,8 +231,8 @@ private:
     std::atomic<bool> m_occlusion_needs_fence{false};
     std::mutex m_occlusion_mutex;
     std::mutex m_occlusion_resolve_mutex;
-    u64 m_visibility_next{};      ///< Monotonic, the ring slot is this modulo VISIBILITY_SLOTS.
-    u64 m_visibility_first{};     ///< First slot of the current counter range.
+    u64 m_visibility_next{};         ///< Monotonic, the ring slot is this modulo VISIBILITY_SLOTS.
+    u64 m_visibility_first{};        ///< First slot of the current counter range.
     u64 m_visibility_current{~0ull}; ///< Slot draws count into now, ~0 when none.
     u64 m_visibility_current_pass{};
     u32 m_visibility_pass_slot{NO_VISIBILITY_SLOT};
@@ -257,6 +268,9 @@ private:
     GpuPredicate m_gpu_predicate{};
     [[nodiscard]] bool EvaluateGpuPredicateOnCpu();
     [[nodiscard]] bool ResolveBufferPredicate(MTL::Buffer*& out_buffer, u32& out_offset);
+    /// The arguments of a draw that the GPU turns into nothing when the predicate fails. Not
+    /// valid when the GPU cannot tell.
+    [[nodiscard]] PatchedIndirect MakePredicatedDraw(const DrawParams& params);
 
     /// Distinct from m_draw_counter: resetting that one here would make
     /// FlushCommands drop a buffer that does have work in it.
@@ -321,6 +335,7 @@ private:
     void ScratchUnwrittenAliases(RenderPassState& pass, u32 written);
 
     void UpdatePipelineState();
+    [[nodiscard]] PipelineAttachments CurrentPipelineAttachments();
 
     /// Where the state of the draws is, in the bound channel
     void SetDrawBlocks(const VideoCommon::IR::DrawBlocks* blocks);
@@ -358,12 +373,16 @@ private:
         bool reads_gpu_texture{};
     };
 
-    /// Writes one argument buffer PER STAGE - never one shared: SPIRV-Cross
-    /// numbers `[[id(N)]]` from zero independently for each stage.
+    /// A pixel local read of the fragment stage, and which of the views it samples
+    struct AttachmentRead {
+        size_t view;
+        Shader::PixelLocalRead kind;
+    };
+
     /// Picks the color attachment each pixel local read of the fragment shader takes
     /// through framebuffer fetch, and nulls the view it would have sampled instead.
-    template <typename Reads>
-    u32 SelectAttachmentReads(const CompactStageInfo& fragment, const Reads& reads,
+    u32 SelectAttachmentReads(const CompactStageInfo& fragment,
+                              std::span<const AttachmentRead> reads,
                               std::span<VideoCommon::ImageViewInOut> views, u32 scratch);
 
     /// The colour attachments a draw with `pipeline` may modify.
@@ -409,19 +428,123 @@ private:
         u32 index_count{};
         MTL::Buffer* indirect_draw_buffer{};
         u32 indirect_draw_offset{};
-        MTL::PrimitiveType primitive{MTL::PrimitiveTypeTriangleStrip};
     };
 
+    /// Addresses the kernels of an emulated geometry stage take after the guest's buffers
+    struct VtgArguments {
+        boost::container::small_vector<u64, 3 + Shader::VtgDrawInfo::NUM_ATTRIBUTES> vertex;
+        std::array<u64, 4> geometry{};
+    };
+
+    /// Push constants of the graphics stages
+    struct DrawPushConstants {
+        u32 attachment_reads{};
+        u32 down_factor_bits{0x3F800000u};
+        std::array<f32, 4> render_area{};
+        std::array<u32, 6> rescaling_masks{};
+        bool has_pointer_windows{}; ///< the windows themselves are large, and rare
+
+        [[nodiscard]] bool operator==(const DrawPushConstants&) const noexcept = default;
+    };
+
+    /// A draw on its way through the stages of DrawImpl, in the order they fill it
+    struct DrawContext {
+        bool is_indexed{}; ///< as the guest draws it
+        u32 instance_count{};
+        const IndirectDraw* guest_indirect{}; ///< null for an ordinary draw
+
+        // SelectDrawPipeline
+        GraphicsPipeline* pipeline{};
+        /// Non-null when the guest's geometry stage is emulated: the vertex program
+        /// runs as a compute kernel, a second expands its output into primitives, and
+        /// the render pipeline's vertex function is a generated passthrough.
+        const GeometryEmulation* geometry{};
+        const VtgEmulation* vtg{};
+        const GeometryEmulation* xfb_capture{}; ///< only captures, the draw is an ordinary one
+        bool vtg_xfb{};
+        bool vtg_gpu_indirect{};
+        bool discard_with_vertex_writes{}; ///< rasterizes nothing, but its vertex stage writes
+
+        // TestDrawPredicate
+        bool use_gpu_predicate{};
+
+        // BindDrawResources, then ResolveDrawIndices and ResolveVertexStreams
+        DrawParams params{}; ///< as Metal draws it
+        VtgStageBindings vtg_bindings{};
+        std::array<StageResources, NUM_PIPELINE_STAGES> stages{};
+        IndexBufferBinding index_binding{};
+        std::span<const BufferBinding> vertex_bindings{};
+        u32 enabled_vertex_slots{};
+        u32 vertex_stream_mask{};
+        boost::container::small_vector<u64, 4> vertex_stream_addrs;
+
+        // ResolveDrawState
+        VideoCommon::IR::Topology topology{}; ///< what the rasterizer gets
+        MTL::PrimitiveType primitive{MTL::PrimitiveTypeTriangle};
+        RasterState raster{};
+        DepthStencilState depth_stencil_state{}; ///< as the guest set it
+        MTL::DepthStencilState* depth_stencil{};
+        MTL::Texture* d24_equal_depth_tex{}; ///< the shader does the depth test against it
+
+        // RecordDrawCaptures, then ResolveIndirectDraw and ResolveDrawPredicate
+        VtgDispatch vtg_dispatch{};
+        IndirectDraw indirect{}; ///< no buffer when the CPU knows the arguments
+
+        // OpenDrawPass
+        u32 written_attachments{};
+        u32 visibility_slot{};
+
+        // What the worker does not have yet
+        bool viewports_changed{};
+        bool dynamic_changed{};
+        bool push_changed{};
+        bool vertex_push{}; ///< does the stage read the push constants
+        bool fragment_push{};
+    };
+
+    /// Writes one argument buffer PER STAGE - never one shared: SPIRV-Cross
+    /// numbers `[[id(N)]]` from zero independently for each stage.
     void ConfigureGraphicsResources(const GraphicsPipeline& pipeline, bool is_indexed,
                                     std::array<StageResources, NUM_PIPELINE_STAGES>& out,
                                     bool descriptors_synced = false,
                                     VtgStageBindings* vtg_bindings = nullptr);
 
+    // The stages of DrawImpl, in order. Those that return a bool drop the draw when it is false.
+
+    /// Resolves the render targets and the pipeline state
+    [[nodiscard]] bool PrepareDrawTargets();
+    [[nodiscard]] bool SelectDrawPipeline(DrawContext& draw);
+    /// Conditional rendering: false when the CPU already knows the draw is off
+    [[nodiscard]] bool TestDrawPredicate(DrawContext& draw);
+    /// Returns the submission the bindings are made for
+    [[nodiscard]] u64 BeginDrawBindings(const DrawContext& draw);
+    void BindDrawResources(DrawContext& draw);
+    [[nodiscard]] bool ResolveDrawIndices(DrawContext& draw);
+    void ResolveVertexStreams(DrawContext& draw);
+    /// Raster, depth and stencil state
+    void ResolveDrawState(DrawContext& draw);
+    /// Transform feedback, and the geometry stage when it is emulated
+    [[nodiscard]] bool RecordDrawCaptures(DrawContext& draw);
+    [[nodiscard]] bool ResolveIndirectDraw(DrawContext& draw);
+    /// Lets the GPU test the condition
+    [[nodiscard]] bool ResolveDrawPredicate(DrawContext& draw);
+    [[nodiscard]] bool UpdateDrawViewports(DrawContext& draw);
+    void OpenDrawPass(DrawContext& draw);
+    void UpdateDynamicState(DrawContext& draw);
+    void UpdatePushConstants(DrawContext& draw);
+    /// NXEMU_GPU_IR=verify: compares the state of the draw with the registers
+    void VerifyDrawContext(const DrawContext& draw);
+    void RecordDraw(DrawContext& draw);
+    void FinishDraw(const DrawContext& draw, u64 bind_tick);
+
+    /// Sizes the scratch buffers of an emulated geometry stage and fills its draw info
+    [[nodiscard]] bool PrepareVtgDispatch(const VtgEmulation& vtg, VtgStageBindings& bindings,
+                                          VtgArguments& arguments);
+    /// Copies what an emulated geometry stage emits into the guest's feedback buffers
+    void GatherVtgXfb(const VtgEmulation& vtg, const VtgStageBindings& bindings);
     [[nodiscard]] bool RecordVtgDispatch(
-        GraphicsPipeline& pipeline, const VtgEmulation& vtg,
-        const VtgStageBindings& bindings,
-        const std::array<StageResources, NUM_PIPELINE_STAGES>& stages,
-        VtgDispatch& out);
+        GraphicsPipeline& pipeline, const VtgEmulation& vtg, const VtgStageBindings& bindings,
+        const std::array<StageResources, NUM_PIPELINE_STAGES>& stages, VtgDispatch& out);
 
     struct RuntimeImageWriteState {
         StagingBufferRef mask{};
@@ -466,8 +589,7 @@ private:
                           bool is_indexed, u32 count, u32 first_index, u32 base_vertex,
                           u32 num_instances,
                           const std::array<StageResources, NUM_PIPELINE_STAGES>& stages,
-                          std::span<const BufferBinding> vertex_bindings,
-                          u32 enabled_vertex_slots);
+                          std::span<const BufferBinding> vertex_bindings, u32 enabled_vertex_slots);
 
     ArgumentBufferBuilder m_argument_buffer;
     TransformFeedback m_transform_feedback;
@@ -556,36 +678,22 @@ private:
     /// Slots ScratchUnwrittenAliases sent to scratch last, kept for draws that
     /// write none of a group so they do not split the pass.
     u32 m_alias_scratch{};
-    /// The viewports and scissors last recorded for the worker, see DrawImpl.
-    std::array<MTL::Viewport, 16> m_recorded_viewports{};
-    std::array<MTL::ScissorRect, 16> m_recorded_scissors{};
-    u32 m_recorded_viewport_count{};
-    bool m_viewports_recorded{};
-    /// Dynamic draw state last recorded for the worker (emitted only on change).
-    u32 m_recorded_stencil_front{};
-    u32 m_recorded_stencil_back{};
-    std::array<f32, 3> m_recorded_depth_bias{};
-    std::array<f32, 4> m_recorded_blend_color{};
-    bool m_dynamic_recorded{};
-    /// Push constant payload last recorded for the worker (emitted only on change).
-    u32 m_recorded_attachment_reads{};
-    u32 m_recorded_down_factor_bits{0x3F800000u};
-    std::array<f32, 4> m_recorded_render_area{};
-    std::array<u32, 6> m_recorded_rescaling_masks{};
-    bool m_recorded_has_pointer_windows{};
+    /// What was last recorded for the worker, which only gets the changes
+    ViewportList m_recorded_viewports{};
+    DynamicState m_recorded_dynamic{};
+    DrawPushConstants m_recorded_push{};
     Shader::Backend::SPIRV::PointerWindowWords m_recorded_pointer_windows{};
+    bool m_viewports_recorded{};
+    bool m_dynamic_recorded{};
     bool m_push_recorded{};
     /// Windows over global memory the current draw's shaders reach through loaded pointers,
     /// filled by ConfigureGraphicsResources
     VideoCommon::PointerWindowBuilder m_pointer_window_builder;
     VideoCommon::PointerWindows m_pointer_windows{};
-    /// Cached viewport/scissor inputs so unchanged draws skip the 16-slot recompute.
-    const void* m_cached_vp_engine{};
-    s64 m_cached_vp_area_width{};
-    s64 m_cached_vp_area_height{};
-    f32 m_cached_vp_scale{};
-    f32 m_cached_vp_depth_offset{};
-    bool m_cached_vp_any_scissor{};
+    /// What the viewports were made for, so unchanged draws skip the 16-slot recompute.
+    const void* m_viewports_engine{};
+    ViewportTarget m_viewports_target{};
+    bool m_viewports_any_scissor{};
     /// Render pass serial & attachment write mask already reported to TextureCache.
     u64 m_pass_marked_rt_serial{~0ull};
     u32 m_pass_marked_rt_mask{};
@@ -666,6 +774,7 @@ private:
     };
     std::array<LargeSet0ArrayCacheEntry, 16> m_large_set0_cache{};
     u32 m_large_set0_cache_next{};
+
     /// Submits queued readback copies promptly when leaving a CPU-read render target.
     void CommitPendingReadbacks();
     u32 m_frame_draws{};

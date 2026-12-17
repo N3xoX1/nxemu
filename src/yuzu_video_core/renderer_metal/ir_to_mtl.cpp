@@ -258,4 +258,17 @@ MTL::PrimitiveType PrimitiveTopology(IR::Topology topology) {
     }
 }
 
+MTL::PrimitiveTopologyClass TopologyClass(IR::Topology topology) {
+    switch (topology) {
+    case IR::Topology::Points:
+        return MTL::PrimitiveTopologyClassPoint;
+    case IR::Topology::Lines:
+    case IR::Topology::LineLoop:
+    case IR::Topology::LineStrip:
+        return MTL::PrimitiveTopologyClassLine;
+    default:
+        return MTL::PrimitiveTopologyClassTriangle;
+    }
+}
+
 } // namespace Metal::IrToMTL
