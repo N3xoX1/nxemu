@@ -370,6 +370,15 @@
                       <div class="switch-knob" />
                     </div>
                   </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">Dump shaders</div>
+                      <div class="row-text">The guest code of each shader the game builds, to the shaders folder in the dump folder.</div>
+                    </div>
+                    <div id="dump-shaders" class="switch" data-command="toggle:dump-shaders">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

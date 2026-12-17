@@ -6,7 +6,6 @@
 #include <nxemu-module-spec/operating_system.h>
 #include "nxemu-os/os_settings.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/yuzu_assert.h"
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"

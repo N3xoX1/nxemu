@@ -5,17 +5,10 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <iterator>
 #include <mutex>
 #include <numeric>
-#include <sstream>
 #include <thread>
-#include <fmt/chrono.h>
 #include <fmt/format.h>
-#include "yuzu_common/fs/file.h"
-#include "yuzu_common/fs/fs.h"
-#include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/settings.h"
 #include "os_settings.h"
 #include "core/perf_stats.h"
 
@@ -29,30 +22,6 @@ using std::chrono::microseconds;
 constexpr std::size_t IgnoreFrames = 5;
 
 namespace Core {
-
-PerfStats::PerfStats(u64 title_id_) : title_id(title_id_) {}
-
-PerfStats::~PerfStats() {
-    if (!Settings::values.record_frame_times || title_id == 0) {
-        return;
-    }
-
-    const std::time_t t = std::time(nullptr);
-    std::ostringstream stream;
-    std::copy(perf_history.begin() + IgnoreFrames, perf_history.begin() + current_index,
-              std::ostream_iterator<double>(stream, "\n"));
-
-    const auto path = Common::FS::GetYuzuPath(Common::FS::YuzuPath::LogDir);
-    // %F Date format expanded is "%Y-%m-%d"
-    const auto filename = fmt::format("{:%F-%H-%M}_{:016X}.csv", *std::localtime(&t), title_id);
-    const auto filepath = path / filename;
-
-    if (Common::FS::CreateParentDir(filepath)) {
-        Common::FS::IOFile file(filepath, Common::FS::FileAccessMode::Write,
-                                Common::FS::FileType::TextFile);
-        void(file.WriteString(stream.str()));
-    }
-}
 
 void PerfStats::BeginSystemFrame() {
     std::scoped_lock lock{object_mutex};

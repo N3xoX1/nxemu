@@ -5,16 +5,12 @@
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/logging/backend.h"
 
-#include "yuzu_common/settings.h"
-
-void assert_fail_impl() {
-    if (Settings::values.use_debug_asserts) {
-        Common::Log::Stop();
-        Crash();
-    }
+void assert_fail_impl()
+{
 }
 
-[[noreturn]] void unreachable_impl() {
+[[noreturn]] void unreachable_impl()
+{
     Common::Log::Stop();
     Crash();
     throw std::runtime_error("Unreachable code");

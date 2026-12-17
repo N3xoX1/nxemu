@@ -8,12 +8,19 @@
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
-#include "core/reporter.h"
 #include "yuzu_common/hex_util.h"
 #include "yuzu_common/logging/log.h"
 
 namespace Service::PlayReport
 {
+
+enum class PlayReportType
+{
+    Old,
+    Old2,
+    Old3,
+    New,
+};
 
 class PlayReport final : public ServiceFramework<PlayReport>
 {
@@ -23,14 +30,14 @@ public:
     {
         // clang-format off
         static const FunctionInfo functions[] = {
-            {10100, &PlayReport::SaveReport<Core::Reporter::PlayReportType::Old>, "SaveReportOld"},
-            {10101, &PlayReport::SaveReportWithUser<Core::Reporter::PlayReportType::Old>, "SaveReportWithUserOld"},
-            {10102, &PlayReport::SaveReport<Core::Reporter::PlayReportType::Old2>, "SaveReportOld2"},
-            {10103, &PlayReport::SaveReportWithUser<Core::Reporter::PlayReportType::Old2>, "SaveReportWithUserOld2"},
-            {10104, &PlayReport::SaveReport<Core::Reporter::PlayReportType::Old3>, "SaveReportOld3"},
-            {10105, &PlayReport::SaveReportWithUser<Core::Reporter::PlayReportType::Old3>, "SaveReportWithUserOld3"},
-            {10106, &PlayReport::SaveReport<Core::Reporter::PlayReportType::New>, "SaveReport"},
-            {10107, &PlayReport::SaveReportWithUser<Core::Reporter::PlayReportType::New>, "SaveReportWithUser"},
+            {10100, &PlayReport::SaveReport<PlayReportType::Old>, "SaveReportOld"},
+            {10101, &PlayReport::SaveReportWithUser<PlayReportType::Old>, "SaveReportWithUserOld"},
+            {10102, &PlayReport::SaveReport<PlayReportType::Old2>, "SaveReportOld2"},
+            {10103, &PlayReport::SaveReportWithUser<PlayReportType::Old2>, "SaveReportWithUserOld2"},
+            {10104, &PlayReport::SaveReport<PlayReportType::Old3>, "SaveReportOld3"},
+            {10105, &PlayReport::SaveReportWithUser<PlayReportType::Old3>, "SaveReportWithUserOld3"},
+            {10106, &PlayReport::SaveReport<PlayReportType::New>, "SaveReport"},
+            {10107, &PlayReport::SaveReportWithUser<PlayReportType::New>, "SaveReportWithUser"},
             {10200, &PlayReport::RequestImmediateTransmission, "RequestImmediateTransmission"},
             {10300, &PlayReport::GetTransmissionStatus, "GetTransmissionStatus"},
             {10400, &PlayReport::GetSystemSessionId, "GetSystemSessionId"},
@@ -67,7 +74,7 @@ private:
         return client_process_id != 0 ? client_process_id : raw_process_id;
     }
 
-    template <Core::Reporter::PlayReportType Type>
+    template <PlayReportType Type>
     void SaveReport(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
         const auto raw_process_id = rp.PopRaw<u64>();
@@ -81,15 +88,11 @@ private:
                   "report_size={:016X}",
                   Type, process_id, game_room.size(), report.size());
 
-        const auto& reporter{system.GetReporter()};
-        reporter.SavePlayReport(Type, system.GetApplicationProcessProgramID(), {game_room, report},
-                                process_id);
-
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(ResultSuccess);
     }
 
-    template <Core::Reporter::PlayReportType Type>
+    template <PlayReportType Type>
     void SaveReportWithUser(HLERequestContext& ctx) {
         IPC::RequestParser rp{ctx};
         const auto user_id = rp.PopRaw<u128>();
@@ -103,10 +106,6 @@ private:
                   "called, type={:02X}, user_id={:016X}{:016X}, process_id={:016X}, "
                   "game_room_size={:016X}, report_size={:016X}",
                   Type, user_id[1], user_id[0], process_id, game_room.size(), report.size());
-
-        const auto& reporter{system.GetReporter()};
-        reporter.SavePlayReport(Type, system.GetApplicationProcessProgramID(), {game_room, report},
-                                process_id, user_id);
 
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(ResultSuccess);
@@ -154,10 +153,6 @@ private:
                   "called, title_id={:016X}, game_room_size={:016X}, report_size={:016X}",
                   title_id, game_room.size(), report.size());
 
-        const auto& reporter{system.GetReporter()};
-        reporter.SavePlayReport(Core::Reporter::PlayReportType::System, title_id,
-                                {game_room, report});
-
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(ResultSuccess);
     }
@@ -174,10 +169,6 @@ private:
                   "called, user_id={:016X}{:016X}, title_id={:016X}, "
                   "game_room_size={:016X}, report_size={:016X}",
                   user_id[1], user_id[0], title_id, game_room.size(), report.size());
-
-        const auto& reporter{system.GetReporter()};
-        reporter.SavePlayReport(Core::Reporter::PlayReportType::System, title_id,
-                                {game_room, report}, std::nullopt, user_id);
 
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(ResultSuccess);
@@ -196,10 +187,6 @@ private:
                   "called, field0={:016X}, title_id={:016X}, game_room_size={:016X}, "
                   "report_size={:016X}",
                   field0, title_id, game_room.size(), report.size());
-
-        const auto& reporter{system.GetReporter()};
-        reporter.SavePlayReport(Core::Reporter::PlayReportType::System, title_id,
-                                {game_room, report});
 
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(ResultSuccess);
@@ -220,10 +207,6 @@ private:
                   "called, field0={:016X}, user_id={:016X}{:016X}, title_id={:016X}, "
                   "game_room_size={:016X}, report_size={:016X}",
                   field0, user_id[1], user_id[0], title_id, game_room.size(), report.size());
-
-        const auto& reporter{system.GetReporter()};
-        reporter.SavePlayReport(Core::Reporter::PlayReportType::System, title_id,
-                                {game_room, report}, std::nullopt, user_id);
 
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(ResultSuccess);

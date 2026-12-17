@@ -65,6 +65,7 @@ struct VideoSettings
     bool global_use_disk_shader_cache;
     // Records which pipelines a game uses, so they can be exported as a .nxshader profile.
     bool record_shader_recipes;
+    bool dump_shaders;
     bool use_asynchronous_gpu_emulation;
     bool global_use_asynchronous_gpu_emulation;
     VSyncMode vsync_mode;

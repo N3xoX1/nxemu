@@ -21,6 +21,7 @@ struct LoaderSettings
     TitleIdStringListMap disabled_cheats;
     // Where the mods that ship with NXEmu are, relative to the executable; empty for where the package puts them
     std::string bundledModsDirectory;
+    std::string programArguments;
 };
 
 extern LoaderSettings loaderSettings;

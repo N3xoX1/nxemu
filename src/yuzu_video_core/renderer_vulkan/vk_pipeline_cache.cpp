@@ -3072,7 +3072,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
             }
         }
 
-        if (Settings::values.dump_shaders) {
+        if (videoSettings.dump_shaders) {
             env.Dump(hash, key.unique_hashes[index]);
         }
 
@@ -3503,7 +3503,7 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     Shader::Maxwell::Flow::CFG cfg{env, pools.flow_block, env.StartAddress()};
 
     // Dump it before error.
-    if (Settings::values.dump_shaders) {
+    if (videoSettings.dump_shaders) {
         env.Dump(hash, key.unique_hash);
     }
 

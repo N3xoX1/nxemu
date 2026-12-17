@@ -17,20 +17,17 @@ void BFI(TranslatorVisitor& v, u64 insn, const IR::U32& src_a, const IR::U32& ba
 
     const IR::U32 zero{v.ir.Imm32(0)};
     const IR::U32 offset{v.ir.BitFieldExtract(src_a, zero, v.ir.Imm32(8), false)};
-    const IR::U32 unsafe_count{v.ir.BitFieldExtract(src_a, v.ir.Imm32(8), v.ir.Imm32(8), false)};
-    const IR::U32 max_size{v.ir.Imm32(32)};
+    const IR::U32 count{v.ir.BitFieldExtract(src_a, v.ir.Imm32(8), v.ir.Imm32(8), false)};
 
-    // Edge case conditions
-    const IR::U1 exceed_offset{v.ir.IGreaterThanEqual(offset, max_size, false)};
-    const IR::U1 exceed_count{v.ir.IGreaterThan(unsafe_count, max_size, false)};
-
-    const IR::U32 remaining_size{v.ir.ISub(max_size, offset)};
-    const IR::U32 safe_count{v.ir.Select(exceed_count, remaining_size, unsafe_count)};
-
+    // A SPIR-V insert is poison once the field passes bit 31, where the hardware drops the bits
+    // that do not fit; cutting the field at bit 31 gives the same result.
+    const IR::U32 word_size{v.ir.Imm32(32)};
+    const IR::U32 position{
+        v.ir.Select(v.ir.IGreaterThan(offset, word_size, false), word_size, offset)};
+    const IR::U32 room{v.ir.ISub(word_size, position)};
+    const IR::U32 width{v.ir.Select(v.ir.IGreaterThan(count, room, false), room, count)};
     const IR::U32 insert{v.X(bfi.insert_reg)};
-    IR::U32 result{v.ir.BitFieldInsert(base, insert, offset, safe_count)};
-
-    result = IR::U32{v.ir.Select(exceed_offset, base, result)};
+    const IR::U32 result{v.ir.BitFieldInsert(base, insert, position, width)};
 
     v.X(bfi.dest_reg, result);
     if (bfi.cc != 0) {

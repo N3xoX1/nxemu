@@ -83,11 +83,6 @@ add_library(yuzu_common STATIC
     ring_buffer.h
     scope_exit.h
     scratch_buffer.h
-    settings.cpp
-    settings.h
-    settings_common.cpp
-    settings_common.h
-    settings_setting.h
     slot_vector.h
     socket_types.h
     spin_lock.cpp

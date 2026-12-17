@@ -75,6 +75,7 @@ constexpr Toggle kToggles[] = {
     {"disk-cache", NXVideoSetting::SystemUseDiskPipelineCache, Store::Module, false},
     {"record-recipes", NXVideoSetting::RecordShaderRecipes, Store::Module, false},
     {"driver-cache", NXVideoSetting::SystemUseVulkanPipelineCache, Store::Module, false},
+    {"dump-shaders", NXVideoSetting::DumpShaders, Store::Module, false},
     {"async-shaders", NXVideoSetting::SystemUseAsynchronousShaderBuilding, Store::Module, false},
     {"async-gpu", NXVideoSetting::SystemUseAsynchronousGPUEmulation, Store::Module, false},
     {"async-present", NXVideoSetting::SystemEnableAsynchronousPresentation, Store::Module, false},
@@ -365,7 +366,7 @@ bool Inapplicable(const Toggle & toggle, const SettingsContext & settings)
         return !SkipReadbackWaitSupported(api, settings.GetBool(NXVideoSetting::SystemEnableReactiveFlushing),
                                           settings.GetBool(NXVideoSetting::SystemBackgroundGpuReadbacks), IsGpuReadbackExact(settings.IsGame()));
     }
-    if (id == "fast-shader-math" || id == "skip-conditional-render-wait")
+    if (id == "fast-shader-math" || id == "skip-conditional-render-wait" || id == "dump-shaders")
     {
         return settings.GetInt(NXVideoSetting::GraphicsAPI) != static_cast<int>(RendererBackend::Vulkan);
     }

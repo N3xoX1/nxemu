@@ -10,7 +10,6 @@
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include <nxemu-module-spec/operating_system.h>
 
 extern IModuleSettings * g_settings;

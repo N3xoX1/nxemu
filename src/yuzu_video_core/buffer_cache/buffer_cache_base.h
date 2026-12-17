@@ -24,7 +24,6 @@
 #include "yuzu_common/readback_reference.h"
 #include "yuzu_common/recursive_mutex.h"
 #include "yuzu_common/scope_exit.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/slot_vector.h"
 #include "yuzu_video_core/buffer_cache/buffer_base.h"
 #include "yuzu_video_core/buffer_cache/empty_storage_buffer_warning.h"

@@ -15,7 +15,6 @@
 #include "core/hle/service/sm/sm.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
-#include <yuzu_common/settings.h>
 #include <yuzu_common/uuid.h>
 
 namespace FileSys {

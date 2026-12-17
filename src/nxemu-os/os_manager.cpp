@@ -19,7 +19,6 @@
 #include "yuzu_audio_core/sink/sink_details.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/hex_util.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/string_util.h"
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
@@ -291,7 +290,7 @@ bool OSManager::CreateApplicationProcess(uint64_t codeSize, const IProgramMetada
     {
         return false;
     }
-    m_coreSystem.InitializeKernel(metaData.GetTitleID(), metaData.Is64BitProgram());
+    m_coreSystem.InitializeKernel(metaData.Is64BitProgram());
     Kernel::KernelCore & kernel = m_coreSystem.Kernel();
     m_applicationProcess = Kernel::KProcess::Create(kernel);
     if (m_applicationProcess == nullptr)
