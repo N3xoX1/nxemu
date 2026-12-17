@@ -20,6 +20,12 @@ else()
     list(APPEND DYN_SRCS ${DYN}/backend/exception_handler_posix.cpp)
 endif()
 
+# The x64 block log prints guest code with the CPU module's A64 disassembler
+list(APPEND DYN_SRCS
+    ${REPO_ROOT}/src/nxemu-cpu/disasm/Arm64Instruction.cpp
+    ${REPO_ROOT}/src/nxemu-cpu/disasm/arm64_reg_name.cpp
+    ${REPO_ROOT}/src/common/std_string.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/log_stubs.cpp)
 add_library(c20-dynarmic STATIC ${DYN_SRCS} ${C20_EXTERNAL}/mcl/src/assert.cpp ${C20_EXTERNAL}/fmt/src/format.cc)
 target_include_directories(c20-dynarmic PUBLIC
     ${REPO_ROOT}/src
