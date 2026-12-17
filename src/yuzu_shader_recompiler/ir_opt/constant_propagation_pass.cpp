@@ -235,10 +235,8 @@ void FoldBitwiseNot32(IR::Inst& inst) {
 
 void FoldBitFieldExtract(IR::Inst& inst, bool is_signed) {
     if (FoldWhenAllImmediatesWithZeroSign(inst, [&](u32 base, u32 shift, u32 count) -> u32 {
-            // Folding never throws: the BFE translation emits fields past bit 31 and settles them
-            // with selects of its own, and a throw here failed the whole shader. An empty field is
-            // zero; a field starting past the word is zero, or the sign for a signed extract; a
-            // field running past bit 31 keeps the bits that fit.
+            // A throw here fails the whole shader, so fields past bit 31 fold the way the hardware
+            // reads them instead.
             if (count == 0) {
                 return 0;
             }

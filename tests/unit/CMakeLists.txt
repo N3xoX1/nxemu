@@ -406,6 +406,12 @@ target_include_directories(test_surface_atomic_arrays PRIVATE "${CMAKE_SOURCE_DI
 target_link_libraries(test_surface_atomic_arrays PRIVATE shader_recompiler yuzu_common)
 nxemu_unit_test(test_surface_atomic_arrays)
 
+# BFE against PTX bfe for every position and length, under SPIR-V's poison rules.
+add_executable(test_shader_bitfield_extract shader_bitfield_extract/bfe.cpp)
+target_include_directories(test_shader_bitfield_extract PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_shader_bitfield_extract PRIVATE shader_recompiler yuzu_common)
+nxemu_unit_test(test_shader_bitfield_extract)
+
 # BFI against PTX bfi for every position and length, under SPIR-V's poison rules.
 add_executable(test_shader_bitfield_insert shader_bitfield_insert/bfi.cpp)
 target_include_directories(test_shader_bitfield_insert PRIVATE "${CMAKE_SOURCE_DIR}/src")

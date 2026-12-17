@@ -41,6 +41,7 @@ add their executable targets as dependencies of `nxemu_unit_tests`.
 | `test_session_lifecycle` | Host thread state across kernel sessions, cancellation of Host1x fence waits (ASan, UBSan) |
 | `test_spirv_constant_buffers` | SPIR-V declarations of constant buffers |
 | `test_shader_constant_folding` | Integer bitfields and AND/OR/XOR with Zero/Sign flags, algebraic identities, SSA aliases, runtime operands and unsupported flags (ASan, UBSan) |
+| `test_shader_bitfield_extract` | BFE (signed, unsigned, `.BREV`, `.CC`; register, immediate and constant buffer forms) against PTX `bfe` for every position and length 0-255, including fields past bit 31; SPIR-V extracts it emits stay within 32 bits |
 | `test_shader_bitfield_insert` | BFI (register, immediate and both constant buffer forms, `.CC`) against PTX `bfi` for every position and length 0-255, including fields past bit 31; SPIR-V inserts it emits stay within 32 bits |
 | `test_loader_metadata` | Application control metadata (NACP) parsing |
 | `test_patch_sets` | Patch sets (`.nxpatch`): in-place and cave sites, relocation of every PC-relative form a cave word may take, whole-set rejection when a word cannot run from a cave, set order and switches |
