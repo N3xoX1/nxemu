@@ -8,7 +8,6 @@ struct CoreSettings
     bool debugSettingsEnabled;
     bool ShowLogConsole;
     std::string LogFilter;
-    bool useDebugAsserts;
     Path baseDir;
     Path appDir;
     Path configDir;

@@ -3,7 +3,6 @@
 #include "settings/identifiers.h"
 #include "settings/settings.h"
 #include <string.h>
-#include <yuzu_common/common_funcs.h>
 #include <yuzu_common/logging/backend.h>
 
 #ifdef WIN32
@@ -47,16 +46,6 @@ void UpdateLogConsole()
 #endif
 }
 
-static void AssertFailed()
-{
-    if (SettingsStore::GetInstance().GetBool(NXCoreSetting::UseDebugAsserts))
-    {
-        Common::Log::Stop();
-        Crash();
-        Common::Log::Start();
-    }
-}
-
 void LoggingSettingChanged(const char * setting, void * /*userData*/)
 {
     if (strcmp(setting, NXCoreSetting::ShowLogConsole) == 0)
@@ -81,12 +70,10 @@ void LoggingSetup(const char * logFile, const char * logFilter)
                                        : settingsStore.GetString(NXCoreSetting::LogFilter);
     Common::Log::Initialize(nullptr, effectiveFilter, logFile);
     Common::Log::Start();
-    Common::Log::SetAssertHandler(AssertFailed);
     UpdateLogConsole();
 }
 
 void LoggingShutdown(void)
 {
-    Common::Log::SetAssertHandler(nullptr);
     Common::Log::Stop();
 }

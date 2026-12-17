@@ -270,28 +270,6 @@ public:
         }
     }
 
-    static void SetAssertHandler(AssertHandler handler)
-    {
-        assert_handler = handler;
-    }
-
-    static void ReportAssertFailed()
-    {
-        if (instance && instance->modulelogger != nullptr)
-        {
-            instance->modulelogger->AssertFailed();
-        }
-        else if (assert_handler != nullptr)
-        {
-            assert_handler();
-        }
-    }
-
-    void AssertFailed() override
-    {
-        ReportAssertFailed();
-    }
-
     Impl(const Impl &) = delete;
     Impl & operator=(const Impl &) = delete;
 
@@ -313,7 +291,7 @@ public:
         color_console_backend.SetEnabled(enabled);
     }
 
-    void Log(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num, const char * function, const char * message) override
+    void Log(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num, const char * function, const char * message)
     {
         if (modulelogger != nullptr)
         {
@@ -431,7 +409,6 @@ private:
     }
 
     static inline std::unique_ptr<Impl, decltype(&Deleter)> instance{nullptr, Deleter};
-    static inline AssertHandler assert_handler{nullptr};
 
     Filter filter;
     IModuleLogger * modulelogger;
@@ -495,16 +472,6 @@ void FmtLogMessageImpl(LogClass log_class, LogLevel log_level, const char * file
 IModuleLogger * ModuleLogger()
 {
     return &Impl::Instance();
-}
-
-void SetAssertHandler(AssertHandler handler)
-{
-    Impl::SetAssertHandler(handler);
-}
-
-void AssertFailed()
-{
-    Impl::ReportAssertFailed();
 }
 
 } // namespace Common::Log

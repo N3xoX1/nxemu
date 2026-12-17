@@ -7,7 +7,6 @@
 
 void assert_fail_impl()
 {
-    Common::Log::AssertFailed();
 }
 
 [[noreturn]] void unreachable_impl()

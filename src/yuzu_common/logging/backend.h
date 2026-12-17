@@ -10,8 +10,6 @@ namespace Common::Log {
 
 class Filter;
 
-using AssertHandler = void (*)();
-
 /// Initializes the logging system. This should be the first thing called in main.
 void Initialize(IModuleLogger * logger, const char * filterType, const char * logFile = nullptr);
 
@@ -32,7 +30,4 @@ void ResetFilter(const char * filterType);
 void SetColorConsoleBackendEnabled(bool enabled);
 
 IModuleLogger * ModuleLogger();
-
-void SetAssertHandler(AssertHandler handler);
-void AssertFailed();
 } // namespace Common::Log

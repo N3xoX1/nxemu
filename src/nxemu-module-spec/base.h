@@ -25,11 +25,11 @@
 
 enum
 {
-    MODULE_LOADER_SPECS_VERSION = 0x0140,
-    MODULE_VIDEO_SPECS_VERSION = 0x0138,
-    MODULE_CPU_SPECS_VERSION = 0x0129,
-    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0135,
-    MODULE_INPUT_SPECS_VERSION = 0x0103,
+    MODULE_LOADER_SPECS_VERSION = 0x013F,
+    MODULE_VIDEO_SPECS_VERSION = 0x0137,
+    MODULE_CPU_SPECS_VERSION = 0x0128,
+    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0134,
+    MODULE_INPUT_SPECS_VERSION = 0x0102,
 };
 
 enum MODULE_TYPE : uint16_t
@@ -219,7 +219,6 @@ enum class LogClass : uint8_t
 nxinterface IModuleLogger
 {
     virtual void Log(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num, const char * function, const char * message) = 0;
-    virtual void AssertFailed() = 0;
 };
 
 typedef struct

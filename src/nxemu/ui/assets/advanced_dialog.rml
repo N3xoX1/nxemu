@@ -971,15 +971,6 @@
                   </div>
                   <div class="row">
                     <div class="row-texts">
-                      <div class="row-label">Stop on failed asserts</div>
-                      <div class="row-text">Flushes the log and breaks into the debugger at the first failed assert. Without a debugger the emulator closes.</div>
-                    </div>
-                    <div id="debug-asserts" class="switch" data-command="toggle:debug-asserts">
-                      <div class="switch-knob" />
-                    </div>
-                  </div>
-                  <div class="row">
-                    <div class="row-texts">
                       <div class="row-label">Record recompiled code</div>
                       <div class="row-text">Each block the recompiler compiles, as guest code, IR and host code, to recompiler.log in the log folder. Slows compilation.</div>
                     </div>
