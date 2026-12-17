@@ -4,7 +4,7 @@
 #include <fstream>
 #include <vector>
 
-#include "yuzu_common/heap_tracker.h"
+#include "core/heap_tracker.h"
 #include "yuzu_common/logging/log.h"
 
 namespace Common {

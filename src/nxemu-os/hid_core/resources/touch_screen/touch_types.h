@@ -9,7 +9,7 @@
 #include "yuzu_common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/point.h"
+#include "hid_core/point.h"
 #include "hid_core/hid_types.h"
 
 namespace Service::HID {

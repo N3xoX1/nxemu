@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "runtime_fixture.h"
 #include "patch/runtime_code_patch.h"
-#include "yuzu_common/native_code_metadata.h"
+#include "nxemu-os/core/hle/kernel/native_code_metadata.h"
 #include <csignal>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>

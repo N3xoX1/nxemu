@@ -28,9 +28,13 @@ target_link_libraries(test_lazy_page_tables PRIVATE nxemu_test_support yuzu_comm
 nxemu_unit_test(test_lazy_page_tables LINUX)
 
 add_executable(test_memory_reclaim memory_reclaim/reclaim.cpp
-    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/kernel/k_page_heap.cpp")
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/kernel/k_page_heap.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/host_memory.cpp")
 target_include_directories(test_memory_reclaim PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-os")
 target_link_libraries(test_memory_reclaim PRIVATE nxemu_test_support yuzu_common common)
+if(APPLE)
+    target_sources(test_memory_reclaim PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/nce_direct_map.cpp")
+endif()
 nxemu_unit_test(test_memory_reclaim LINUX)
 
 add_executable(test_lot1_audio eden_lot1/audio.cpp)
@@ -536,7 +540,8 @@ endif()
 nxemu_unit_test(test_nce_write_streams LINUX)
 
 add_executable(test_guest_page_protection guest_page_protection/protection.cpp)
-target_include_directories(test_guest_page_protection PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_include_directories(test_guest_page_protection PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os")
 target_compile_features(test_guest_page_protection PRIVATE cxx_std_20)
 nxemu_unit_test(test_guest_page_protection LINUX)
 

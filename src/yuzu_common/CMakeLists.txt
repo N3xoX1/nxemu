@@ -6,10 +6,8 @@ add_library(yuzu_common STATIC
     alignment.h
     announce_multiplayer_room.h
     atomic_helpers.h
-    atomic_ops.h
     bit_cast.h
     bit_field.h
-    bit_set.h
     bit_util.h
     bounded_threadsafe_queue.h
     cityhash.cpp
@@ -24,10 +22,7 @@ add_library(yuzu_common STATIC
     error.cpp
     error.h
     expected.h
-    fiber.cpp
-    fiber.h
     fixed_point.h
-    free_region_manager.h
     fs/file.cpp
     fs/file.h
     fs/filesystem_interfaces.cpp
@@ -41,14 +36,8 @@ add_library(yuzu_common STATIC
     fs/path_util.cpp
     fs/path_util.h
     hash.h
-    heap_tracker.cpp
-    heap_tracker.h
     hex_util.cpp
     hex_util.h
-    host_memory.cpp
-    host_memory.h
-    nce_direct_map.cpp
-    nce_direct_map.h
     intrusive_red_black_tree.h
     literals.h
     logging/backend.cpp
@@ -72,7 +61,6 @@ add_library(yuzu_common STATIC
     param_package.cpp
     param_package.h
     parent_of_member.h
-    point.h
     quaternion.h
     range_map.h
     range_mutex.h
@@ -87,7 +75,6 @@ add_library(yuzu_common STATIC
     socket_types.h
     spin_lock.cpp
     spin_lock.h
-    spin_then_block_mutex.h
     stb.cpp
     stb.h
     steady_clock.cpp
@@ -101,8 +88,6 @@ add_library(yuzu_common STATIC
     thread.h
     thread_worker.h
     threadsafe_queue.h
-    time_zone.cpp
-    time_zone.h
     tiny_mt.h
     tree.h
     typed_address.h
@@ -123,14 +108,6 @@ add_library(yuzu_common STATIC
     zstd_compression.h
 )
 
-if (WIN32)
-  target_sources(yuzu_common PRIVATE
-    windows/timer_resolution.cpp
-    windows/timer_resolution.h
-  )
-  target_link_libraries(yuzu_common PRIVATE ntdll)
-endif()
-
 if (NOT WIN32)
   target_sources(yuzu_common PRIVATE
     signal_chain.cpp
@@ -146,7 +123,6 @@ if(ANDROID)
     target_link_libraries(yuzu_common PRIVATE ${CMAKE_DL_LIBS})
     target_sources(yuzu_common PRIVATE
         android/java_bridge.cpp
-        android/frame_interval.h
         android/java_bridge.h
         fs/fs_android.cpp
         fs/fs_android.h
@@ -158,8 +134,6 @@ if(ARCHITECTURE_x86_64)
         PRIVATE
             x64/cpu_detect.cpp
             x64/cpu_detect.h
-            x64/cpu_wait.cpp
-            x64/cpu_wait.h
             x64/native_clock.cpp
             x64/native_clock.h
             x64/rdtsc.cpp
@@ -205,7 +179,7 @@ target_include_directories(yuzu_common PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 
-target_link_libraries(yuzu_common PUBLIC Boost::context Boost::headers fmt::fmt stb::headers Threads::Threads)
+target_link_libraries(yuzu_common PUBLIC Boost::headers fmt::fmt stb::headers Threads::Threads)
 target_link_libraries(yuzu_common PRIVATE lz4::lz4 zstd::zstd)
 
 if(APPLE)

@@ -12,9 +12,9 @@
 #ifdef _WIN32
 #include <Windows.h>
 #undef CreateEvent
-#include "yuzu_common/windows/timer_resolution.h"
+#include "core/windows/timer_resolution.h"
 #if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
-#include "yuzu_common/x64/cpu_wait.h"
+#include "core/x64/cpu_wait.h"
 #endif
 #endif
 

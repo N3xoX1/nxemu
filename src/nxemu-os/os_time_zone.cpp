@@ -8,7 +8,7 @@
 #endif
 
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/time_zone.h"
+#include "host_time_zone.h"
 #include "yuzu_common/yuzu_assert.h"
 
 std::string GetTimeZoneString(TimeZone time_zone)

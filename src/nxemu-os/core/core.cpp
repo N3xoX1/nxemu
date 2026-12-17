@@ -40,7 +40,7 @@
 #include <nxemu-video/video_settings_identifiers.h>
 
 #ifdef _WIN32
-#include "yuzu_common/windows/timer_resolution.h"
+#include "core/windows/timer_resolution.h"
 #endif
 
 extern IModuleSettings * g_settings;

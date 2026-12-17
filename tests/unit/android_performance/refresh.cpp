@@ -6,7 +6,7 @@
 #include <string_view>
 #include "android_render_window.h"
 #include <android/native_window.h>
-#include "yuzu_common/android/frame_interval.h"
+#include "nxemu-os/core/hle/service/nvdrv/devices/frame_interval.h"
 
 namespace {
 int calls = 0, error = 0;

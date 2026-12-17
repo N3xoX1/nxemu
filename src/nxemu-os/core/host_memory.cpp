@@ -30,7 +30,7 @@
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <stdlib.h>
-#include "yuzu_common/nce_direct_map.h"
+#include "core/nce_direct_map.h"
 #endif
 #if defined(__ANDROID__)
 #include <sys/syscall.h>
@@ -60,8 +60,8 @@
 
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/yuzu_assert.h"
-#include "yuzu_common/free_region_manager.h"
-#include "yuzu_common/host_memory.h"
+#include "core/free_region_manager.h"
+#include "core/host_memory.h"
 #include "yuzu_common/logging/log.h"
 
 namespace Common {
