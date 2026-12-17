@@ -21,6 +21,7 @@
 #include "yuzu_common/unique_function.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/snapshot_memory_budget.h"
 #include "yuzu_video_core/shader_profile_reuse.h"
 #include "yuzu_video_core/shader_profile_candidate_budget.h"
@@ -38,6 +39,7 @@ inline constexpr u32 TEXTURE_POOL_SIZE_BIT = 1U << 31;
 /// Sizes of the graphics texture and sampler tables indexed by runtime handles.
 [[nodiscard]] Shader::TexturePoolInfo GraphicsTexturePoolInfo(
     const Tegra::Engines::Maxwell3D::Regs& regs);
+[[nodiscard]] Shader::TexturePoolInfo GraphicsTexturePoolInfo(const IR::ResourceTablesBlock& block);
 
 /// Sizes of the compute texture and sampler tables indexed by runtime handles.
 [[nodiscard]] Shader::TexturePoolInfo ComputeTexturePoolInfo(

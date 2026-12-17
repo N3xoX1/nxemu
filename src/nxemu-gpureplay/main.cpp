@@ -3,6 +3,8 @@
 // See docs/gpu-capture.md.
 
 #include <windows.h>
+// After windows.h
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <atomic>
@@ -563,6 +565,34 @@ bool ParseCompare(int argc, char** argv, CompareOptions& options) {
     return true;
 }
 
+/// CPU cycles of the threads of this process so far, by thread name
+std::map<std::string, uint64_t> ThreadCycles() {
+    std::map<std::string, uint64_t> cycles;
+    const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    THREADENTRY32 entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Thread32First(snapshot, &entry); more; more = Thread32Next(snapshot, &entry)) {
+        if (entry.th32OwnerProcessID != GetCurrentProcessId()) {
+            continue;
+        }
+        const HANDLE thread =
+            OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ThreadID);
+        if (thread == nullptr) {
+            continue;
+        }
+        ULONG64 count = 0;
+        PWSTR name = nullptr;
+        if (QueryThreadCycleTime(thread, &count) &&
+            SUCCEEDED(GetThreadDescription(thread, &name))) {
+            cycles[std::filesystem::path{name}.string()] += count;
+        }
+        LocalFree(name);
+        CloseHandle(thread);
+    }
+    CloseHandle(snapshot);
+    return cycles;
+}
+
 struct Options {
     std::filesystem::path capture;
     std::filesystem::path out;
@@ -571,14 +601,16 @@ struct Options {
     bool async_gpu = false;
     bool visible = true;
     bool trace = false;
+    uint64_t cycles_from = 0; // Frames to leave out of the thread cycles, 0 = do not report
+    bool gpu_time = false;    // Report the host GPU time of the same frames
     std::filesystem::path video; // Video module to load, empty = modules/video of this exe
 };
 
 void PrintUsage() {
     std::fprintf(stderr,
                  "usage: nxgpureplay <capture.nxgcap> [--out dir] [--frames N] [--no-images]\n"
-                 "                   [--async-gpu] [--hidden]\n"
-                 "                   [--video nxemu-video.dll]\n"
+                 "                   [--async-gpu] [--hidden] [--cycles-from frame]\n"
+                 "                   [--gpu-time] [--video nxemu-video.dll]\n"
                  "Writes <out>/hashes.txt (one line per frame) and <out>/frame_NNNNN.tga.\n"
                  "       nxgpureplay --compare <replay dir A> <replay dir B> [--report dir]\n"
                  "                   [--pixel-tolerance 8] [--max-pixels 64]\n"
@@ -596,6 +628,10 @@ bool ParseOptions(int argc, char** argv, Options& options) {
             options.images = false;
         } else if (arg == "--async-gpu") {
             options.async_gpu = true;
+        } else if (arg == "--cycles-from" && i + 1 < argc) {
+            options.cycles_from = std::strtoull(argv[++i], nullptr, 0);
+        } else if (arg == "--gpu-time") {
+            options.gpu_time = true;
         } else if (arg == "--trace") {
             options.trace = true;
         } else if (arg == "--video" && i + 1 < argc) {
@@ -781,6 +817,9 @@ int main(int argc, char** argv) {
     bool pending_composite = false;
     std::optional<uint64_t> pending_frame_index;
     const char* error_message = nullptr;
+    std::map<std::string, uint64_t> first_cycles;
+    uint64_t first_gpu_time = 0;
+    video->MeasureGpuTime(options.gpu_time);
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 
     const auto fail = [&](const char* message) -> bool {
@@ -811,6 +850,16 @@ int main(int argc, char** argv) {
             }
         }
         ++frames;
+        if (options.cycles_from != 0 && frames == options.cycles_from) {
+            first_cycles = ThreadCycles();
+            first_gpu_time = video->GpuTimeNs();
+            // A profiler can wait for this one
+            if (const HANDLE event =
+                    OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\nxgpureplay-cycles")) {
+                SetEvent(event);
+                CloseHandle(event);
+            }
+        }
         PumpMessages();
         return true;
     };
@@ -1268,6 +1317,18 @@ int main(int argc, char** argv) {
     }
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    if (!first_cycles.empty() && frames > options.cycles_from) {
+        for (const auto& [name, count] : ThreadCycles()) {
+            std::printf("cycles %s: %.0f a frame\n", name.empty() ? "(no name)" : name.c_str(),
+                        static_cast<double>(count - first_cycles[name]) /
+                            static_cast<double>(frames - options.cycles_from));
+        }
+        if (options.gpu_time) {
+            std::printf("host gpu: %.1f us a frame\n",
+                        static_cast<double>(video->GpuTimeNs() - first_gpu_time) / 1000.0 /
+                            static_cast<double>(frames - options.cycles_from));
+        }
+    }
     std::printf("nxgpureplay: %llu frames, %llu submits in %.2f s (%.1f fps)%s\n",
                 static_cast<unsigned long long>(frames), static_cast<unsigned long long>(submits),
                 seconds, seconds > 0 ? frames / seconds : 0.0,

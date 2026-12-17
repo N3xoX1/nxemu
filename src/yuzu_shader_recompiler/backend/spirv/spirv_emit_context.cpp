@@ -145,6 +145,16 @@ Id DefineInput(EmitContext& ctx, Id type, bool per_invocation,
     return DefineVariable(ctx, type, builtin, spv::StorageClass::Input);
 }
 
+Id DefineIntegerInput(EmitContext& ctx, Id type, spv::BuiltIn builtin) {
+    const Id id{DefineInput(ctx, type, false, builtin)};
+    // Vulkan requires Flat on integer fragment inputs (including built-ins) and forbids it on
+    // other stages (VUID-StandaloneSpirv-Flat-04744 / -06202).
+    if (ctx.stage == Stage::Fragment) {
+        ctx.Decorate(id, spv::Decoration::Flat);
+    }
+    return id;
+}
+
 Id DefineOutput(EmitContext& ctx, Id type, std::optional<u32> invocations,
                 std::optional<spv::BuiltIn> builtin = std::nullopt,
                 std::optional<Id> initializer = std::nullopt) {
@@ -2160,19 +2170,17 @@ void EmitContext::DefineInputs(const IR::Program& program) {
         patch_vertices_in = DefineInput(*this, U32[1], false, spv::BuiltIn::PatchVertices);
     }
     if (info.uses_sample_id) {
-        sample_id = DefineInput(*this, U32[1], false, spv::BuiltIn::SampleId);
-        // Vulkan requires Flat on integer fragment inputs, including built-ins.
-        Decorate(sample_id, spv::Decoration::Flat);
+        sample_id = DefineIntegerInput(*this, U32[1], spv::BuiltIn::SampleId);
     }
     if (info.uses_is_helper_invocation) {
         is_helper_invocation = DefineInput(*this, U1, false, spv::BuiltIn::HelperInvocation);
     }
     if (info.uses_subgroup_mask && !single_lane_subgroup) {
-        subgroup_mask_eq = DefineInput(*this, U32[4], false, spv::BuiltIn::SubgroupEqMaskKHR);
-        subgroup_mask_lt = DefineInput(*this, U32[4], false, spv::BuiltIn::SubgroupLtMaskKHR);
-        subgroup_mask_le = DefineInput(*this, U32[4], false, spv::BuiltIn::SubgroupLeMaskKHR);
-        subgroup_mask_gt = DefineInput(*this, U32[4], false, spv::BuiltIn::SubgroupGtMaskKHR);
-        subgroup_mask_ge = DefineInput(*this, U32[4], false, spv::BuiltIn::SubgroupGeMaskKHR);
+        subgroup_mask_eq = DefineIntegerInput(*this, U32[4], spv::BuiltIn::SubgroupEqMaskKHR);
+        subgroup_mask_lt = DefineIntegerInput(*this, U32[4], spv::BuiltIn::SubgroupLtMaskKHR);
+        subgroup_mask_le = DefineIntegerInput(*this, U32[4], spv::BuiltIn::SubgroupLeMaskKHR);
+        subgroup_mask_gt = DefineIntegerInput(*this, U32[4], spv::BuiltIn::SubgroupGtMaskKHR);
+        subgroup_mask_ge = DefineIntegerInput(*this, U32[4], spv::BuiltIn::SubgroupGeMaskKHR);
     }
     if (!single_lane_subgroup &&
         (info.uses_fswzadd || info.uses_subgroup_invocation_id || info.uses_subgroup_shuffles ||
@@ -2180,8 +2188,7 @@ void EmitContext::DefineInputs(const IR::Program& program) {
           (info.uses_subgroup_vote || info.uses_subgroup_mask)))) {
         AddCapability(spv::Capability::GroupNonUniform);
         subgroup_local_invocation_id =
-            DefineInput(*this, U32[1], false, spv::BuiltIn::SubgroupLocalInvocationId);
-        Decorate(subgroup_local_invocation_id, spv::Decoration::Flat);
+            DefineIntegerInput(*this, U32[1], spv::BuiltIn::SubgroupLocalInvocationId);
     }
     if (info.uses_fswzadd) {
         const Id f32_one{Const(1.0f)};
@@ -2192,12 +2199,11 @@ void EmitContext::DefineInputs(const IR::Program& program) {
             ConstantComposite(F32[4], f32_minus_one, f32_minus_one, f32_one, f32_minus_one);
     }
     if (loads[IR::Attribute::PrimitiveId]) {
-        primitive_id = DefineInput(*this, U32[1], false, spv::BuiltIn::PrimitiveId);
+        primitive_id = DefineIntegerInput(*this, U32[1], spv::BuiltIn::PrimitiveId);
     }
     if (loads[IR::Attribute::Layer]) {
         AddCapability(spv::Capability::Geometry);
-        layer = DefineInput(*this, U32[1], false, spv::BuiltIn::Layer);
-        Decorate(layer, spv::Decoration::Flat);
+        layer = DefineIntegerInput(*this, U32[1], spv::BuiltIn::Layer);
     }
     // The alpha-to-coverage dither reads the pixel position. Without an alpha output the coverage
     // is undefined and is left to the host.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Real register layouts, format conversion and unchanged production method bodies.
+// Real state blocks, format conversion and unchanged production method bodies.
 // Only command recording and the host device are replaced; no GPU timing is claimed.
 #include <algorithm>
 #include <array>
@@ -10,6 +10,7 @@
 #include <boost/container/static_vector.hpp>
 #include <vulkan/vulkan.h>
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/renderer_vulkan/graphics_dynamic_states.h"
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
 #include "yuzu_video_core/renderer_vulkan/vertex_input_mapping.h"
@@ -18,6 +19,7 @@ using Vulkan::VertexInputMapping;
 using boost::container::static_vector;
 using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 namespace Dirty = Vulkan::Dirty;
+namespace IR = VideoCommon::IR;
 using Bindings = boost::container::static_vector<VkVertexInputBindingDescription2EXT, 32>;
 using Attributes = boost::container::static_vector<VkVertexInputAttributeDescription2EXT, 32>;
 void Require(bool ok, const char* message) {
@@ -59,9 +61,10 @@ struct Capture {
 namespace vk {
 struct CommandBuffer {
     Capture* capture;
-    void SetVertexInputEXT(const Bindings& bindings, const Attributes& attributes) {
-        capture->bindings = bindings;
-        capture->attributes = attributes;
+    template <typename BindingList, typename AttributeList>
+    void SetVertexInputEXT(const BindingList& bindings, const AttributeList& attributes) {
+        capture->bindings.assign(bindings.begin(), bindings.end());
+        capture->attributes.assign(attributes.begin(), attributes.end());
         ++capture->commands;
     }
 };
@@ -72,7 +75,6 @@ struct Scheduler {
     void Record(F callback) { callback(vk::CommandBuffer{&capture}); }
 };
 struct Engine {
-    Maxwell regs{};
     Tegra::Engines::Maxwell3D::DirtyState dirty{};
 };
 struct RasterizerVulkan {
@@ -82,22 +84,25 @@ struct RasterizerVulkan {
     BufferCacheRuntime buffer_cache_runtime;
     Scheduler scheduler;
     std::array<VkFormat, 512> vertex_format_cache{};
-    void UpdateVertexInput(Maxwell& regs);
-    void RefreshVertexInput(Maxwell& regs);
+    IR::VertexInputBlock input{};
+    IR::VertexBuffersBlock buffers{};
+    void RefreshVertexInput(const IR::VertexInputBlock& input,
+                            const IR::VertexBuffersBlock& buffers);
 };
 #include "update.inc"
 
 void Layout(RasterizerVulkan& f, u32 count, bool shared = false) {
     for (u32 i = 0; i < 32; ++i) {
-        auto& a = f.engine.regs.vertex_attrib_format[i];
+        IR::VertexInputBlock::Attribute& a = f.input.attributes[i];
         a = {};
-        a.constant.Assign(i >= count);
-        a.buffer.Assign(shared ? 31 : i);
-        a.type.Assign(Maxwell::VertexAttribute::Type::Float);
-        a.size.Assign(Maxwell::VertexAttribute::Size::Size_R32_G32_B32_A32);
-        a.offset.Assign(i * 16);
-        f.engine.regs.vertex_streams[i].stride.Assign(64);
-        f.engine.regs.vertex_streams[i].frequency = 3;
+        if (i < count) {
+            a.enable = 1;
+            a.buffer = static_cast<u8>(shared ? 31 : i);
+            a.numeric = IR::VertexNumeric::Float;
+            a.layout = IR::VertexLayout::R32G32B32A32;
+            a.offset = static_cast<u16>(i * 16);
+        }
+        f.buffers.buffers[i].stride = 64;
     }
     f.engine.dirty.flags.set(Dirty::VertexInput);
 }
@@ -105,40 +110,34 @@ void Layout(RasterizerVulkan& f, u32 count, bool shared = false) {
 void Check() {
     auto owned = std::make_unique<RasterizerVulkan>();
     auto& f = *owned;
-    auto draw = [&] { f.UpdateVertexInput(f.engine.regs); };
+    const auto draw = [&f] {
+        Require(f.engine.dirty.flags[Dirty::VertexInput], "the caller saw a change");
+        f.RefreshVertexInput(f.input, f.buffers);
+        Require(!f.engine.dirty.flags[Dirty::VertexInput], "the change is recorded");
+    };
     Layout(f, 32);
     f.engine.dirty.flags.set();
     draw();
     Require(f.scheduler.capture.attributes.size() == 32, "initial state includes attribute 31");
-    for (u32 i = 0; i < 32; ++i) {
-        Require(!f.engine.dirty.flags[Dirty::VertexAttribute0 + i] &&
-                !f.engine.dirty.flags[Dirty::VertexBinding0 + i], "slot dirty flags cleared");
-    }
     Require(f.engine.dirty.flags[Dirty::Scissors], "unrelated flags preserved");
-    const auto commands = f.scheduler.capture.commands;
-    draw();
-    Require(f.scheduler.capture.commands == commands, "clean draw records nothing");
-    f.engine.regs.vertex_attrib_format[0].offset.Assign(12);
+    f.input.attributes[0].offset = 12;
     f.engine.dirty.flags.set(Dirty::VertexInput);
-    f.engine.dirty.flags.set(Dirty::VertexAttribute0);
     draw();
     Require(f.scheduler.capture.attributes.size() == 32 &&
             f.scheduler.capture.attributes[0].offset == 12, "attribute 0 update preserves full state");
-    f.engine.regs.vertex_attrib_format[31].offset.Assign(20);
+    f.input.attributes[31].offset = 20;
     f.engine.dirty.flags.set(Dirty::VertexInput);
-    f.engine.dirty.flags.set(Dirty::VertexAttribute31);
     draw();
     Require(f.scheduler.capture.attributes.back().offset == 20, "highest attribute updated");
-    f.engine.regs.vertex_stream_instances.is_instanced[31] = 1;
-    f.engine.regs.vertex_streams[31].frequency = 7;
+    f.input.instanced_mask = 1U << 31;
+    f.input.divisors[31] = 7;
     f.engine.dirty.flags.set(Dirty::VertexInput);
-    f.engine.dirty.flags.set(Dirty::VertexBinding31);
     draw();
     Require(f.scheduler.capture.attributes.size() == 32 &&
             f.scheduler.capture.bindings.back().divisor == 7 &&
             f.scheduler.capture.bindings.back().inputRate == VK_VERTEX_INPUT_RATE_INSTANCE,
             "binding-only update preserves attributes and updates divisor");
-    f.engine.regs.vertex_streams[31].stride.Assign(80);
+    f.buffers.buffers[31].stride = 80;
     f.buffer_cache_runtime.NotifyVertexBufferStride(31, 80, f.engine.dirty.flags);
     draw();
     Require(f.scheduler.capture.bindings.back().stride == 80, "stride-only refresh");
@@ -151,7 +150,7 @@ void Check() {
     draw();
     Require(f.scheduler.capture.attributes.empty() && f.scheduler.capture.bindings.empty(),
             "all-constant layout removes previous state");
-    // Invalidations (new command buffer / channel) must rebuild without per-slot dirtiness.
+    // Invalidations (new command buffer / channel) must rebuild the whole state.
     Layout(f, 8);
     draw();
     f.engine.dirty.flags.set(Dirty::VertexInput);

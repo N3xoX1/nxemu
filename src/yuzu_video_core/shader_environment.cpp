@@ -59,6 +59,16 @@ Shader::TexturePoolInfo GraphicsTexturePoolInfo(const Maxwell& regs) {
     };
 }
 
+Shader::TexturePoolInfo GraphicsTexturePoolInfo(const IR::ResourceTablesBlock& block) {
+    const u32 num_textures = std::min(block.last_image + 1U, 1U << 20);
+    const bool linked = block.linked_samplers != 0;
+    return {
+        .num_textures = num_textures,
+        .num_samplers = linked ? num_textures : std::min(block.last_sampler + 1U, 1U << 12),
+        .linked_samplers = linked,
+    };
+}
+
 Shader::TexturePoolInfo ComputeTexturePoolInfo(
     const Tegra::Engines::KeplerCompute& kepler_compute) {
     const Tegra::Engines::KeplerCompute::Regs& regs = kepler_compute.regs;

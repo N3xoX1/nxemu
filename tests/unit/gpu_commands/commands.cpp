@@ -9,6 +9,7 @@
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/engines/puller.h"
 #include "yuzu_video_core/gpu_write_history.h"
+#include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/macro/macro.h"
 #include <algorithm>
 #include <array>
@@ -41,7 +42,14 @@ struct Memory {
     std::memcpy(p, &values[a], n);
   }
 };
+struct IrFrontend {
+  VideoCommon::IR::KindMask written{};
+  void MarkWritten(VideoCommon::IR::KindMask kinds) { written |= kinds; }
+  void Apply(const u32 *, size_t) {}
+};
 struct Draw {
+  IrFrontend ir_frontend;
+  IrFrontend &IrFrontend() { return ir_frontend; }
   std::function<void()> on_flush = [] {};
   void DrawDeferred() { on_flush(); }
   std::function<void(u32, u32)> on_method = [](u32, u32) {};
@@ -104,10 +112,11 @@ struct Fixture : Engines::EngineInterface {
   using HLECall = Maxwell3D::HLECall;
   static constexpr size_t PublishWords = 4096;
   Regs front_regs{};
-  std::vector<u32> stream;
+  Engines::WordStream stream;
   size_t stream_run_pos{};
   u32 stream_run_next{};
   bool stream_run_open{};
+  bool stream_instance_queued{true};
   bool stream_writes_memory{};
   std::vector<std::pair<GPUVAddr, GPUVAddr>> stream_write_ranges;
   bool stream_writes_anywhere{};
@@ -137,6 +146,23 @@ struct Fixture : Engines::EngineInterface {
   void SyncStaleRegisters();
   void FrontStaleMethod(u32);
   void FrontEffectsKnown(CachedMacro*, const std::vector<u32>&, bool);
+  // Which registers the IR blocks use. None unless a test sets them.
+  std::array<u8, Regs::NUM_REGS> ir_use_indices{};
+  std::array<VideoCommon::IR::RegisterUse, 4> ir_use_values{};
+  VideoCommon::IR::RegisterUseTable ir_uses{ir_use_indices.data(), ir_use_values.data()};
+  VideoCommon::IR::RegisterUse ir_dirty{};
+  bool ir_draw_queued{};
+  // Stream position of each emission
+  std::vector<size_t> ir_emits;
+  void EmitIrBlocks() {
+    ir_emits.push_back(stream.Size());
+    ir_dirty = 0;
+    stream_run_open = false;
+  }
+  void MarkIrKnown(std::span<const u32> registers) {
+    for (const u32 reg : registers)
+      ir_dirty |= ir_uses[reg] & VideoCommon::IR::AllUses;
+  }
 
   Fixture() {
     draw.on_method = [this](u32 m, u32 a) {
@@ -151,7 +177,7 @@ struct Fixture : Engines::EngineInterface {
   bool IsMethodExecutable(u32);
   u32 ProcessShadowRam(u32, u32);
   void ProcessQueryCondition() { effects.push_back({1, 2, 3, 4}); }
-  void ProcessMethodCall(u32, u32, u32);
+  void ProcessMethodCall(u32, u32);
   void CallMethod(u32, u32, bool);
   void ProcessDirtyRegisters(u32, u32);
   void PushMethod(u32, u32) override;
@@ -181,6 +207,8 @@ struct Fixture : Engines::EngineInterface {
     ++(flush ? refreshes : unflushed_refreshes);
   }
   void FrontWrite(u32, u32);
+  template <typename Values>
+  void FrontWriteRun(u32, size_t, Values &&);
   void StreamHeader(StreamKind, u32);
   void FrontMethodCall(u32, u32, u32);
   void RunWords(const u32 *, size_t, std::vector<HLECall> &);
@@ -189,8 +217,8 @@ struct Fixture : Engines::EngineInterface {
   bool IsThreaded() const { return threaded; }
   void DrainStream() {
     stream_run_open = false;
-    RunWords(stream.data(), stream.size(), hle_calls);
-    stream.clear();
+    RunWords(stream.Data(), stream.Size(), hle_calls);
+    stream.Clear();
     stream_writes_memory = false;
     stream_write_ranges.clear();
     stream_writes_anywhere = false;
@@ -498,6 +526,29 @@ void MacroStreamTests() {
     Check(t.stale_count == 0 && t.front_regs.reg_array[cb_offset] == 0x64c,
           "stale registers were not read back");
   }
+}
+
+// The IR blocks go in the stream before the draw that uses them, and only after a change
+void IrBlockTests() {
+  constexpr u32 state = 0x700, begin = MAXWELL3D_REG_INDEX(draw.begin);
+  Fixture f;
+  f.threaded = true;
+  f.ir_use_values = {0, 1, VideoCommon::IR::DrawMethodBit};
+  f.ir_use_indices[state] = 1;
+  f.ir_use_indices[begin] = 2;
+  const std::array<CommandHeader, 2> values{CommandHeader{5}, CommandHeader{6}};
+  f.PushMethodRun(state, values);
+  Check(f.ir_dirty == 1 && f.ir_emits.empty(), "a register run did not mark its IR block");
+  const size_t before_draw = f.stream.Size();
+  f.CallMethod(begin, 0, true);
+  Check(f.ir_emits == std::vector<size_t>{before_draw} && f.stream.Size() == before_draw + 2,
+        "the IR blocks were not queued before the draw");
+  f.PushMethodRun(state, values);
+  f.CallMethod(begin, 0, true);
+  Check(f.ir_emits.size() == 1, "unchanged registers queued the IR blocks again");
+  f.PushMethod(state, 9);
+  f.CallMethod(begin, 0, true);
+  Check(f.ir_emits.size() == 2, "a changed register kept the old IR block");
 }
 
 struct PrefetchEngine : Engines::EngineInterface {
@@ -1075,6 +1126,8 @@ void Tests() {
         a.dirty.shader_profile_registers[i] =
             b.dirty.shader_profile_registers[i] = u8(i % 8);
       }
+      a.dirty.UpdateRegisterEffects();
+      b.dirty.UpdateRegisterEffects();
       std::vector<CommandHeader> c;
       Append(c, MAXWELL3D_REG_INDEX(shadow_ram_control), {control});
       Append(c, 0x700, {1, 2, 3, 4, 5, 6});
@@ -1241,6 +1294,7 @@ template <class Engine> double DirtyBench(u8 first, u8 second) {
   Engine f;
   f.dirty.tables[0][0x700] = first;
   f.dirty.tables[1][0x700] = second;
+  f.dirty.UpdateRegisterEffects();
   const auto start = std::chrono::steady_clock::now();
   for (u32 i = 0; i < 2000000; ++i)
     DirtyWrite(f, i);
@@ -1337,6 +1391,7 @@ void QueueTests();
 int main(int argc, char **) {
   Tests();
   MacroStreamTests();
+  IrBlockTests();
   UniformPrefetchStopTests();
   QueuedWritesTests();
   QueuedDispatchTests();

@@ -3,19 +3,13 @@
 
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/draw_manager.h"
-#ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/maxwell_frontend.h"
-#endif
 #include "yuzu_video_core/rasterizer_interface.h"
 
 namespace Tegra::Engines {
-DrawManager::DrawManager(Maxwell3D* maxwell3d_) : maxwell3d(maxwell3d_) {
-#ifdef NXEMU_GPU_IR
-    if (VideoCommon::IR::GetMode() != VideoCommon::IR::Mode::Off) {
-        ir_frontend = std::make_unique<VideoCommon::IR::MaxwellFrontend>(*maxwell3d);
-    }
-#endif
-}
+DrawManager::DrawManager(Maxwell3D* maxwell3d_)
+    : maxwell3d(maxwell3d_),
+      ir_frontend(std::make_unique<VideoCommon::IR::MaxwellFrontend>(maxwell3d_->regs)) {}
 
 DrawManager::~DrawManager() = default;
 
@@ -79,6 +73,7 @@ void DrawManager::ProcessMethodCall(u32 method, u32 argument) {
 
 void DrawManager::Clear(u32 layer_count) {
     if (maxwell3d->ShouldExecuteClear()) {
+        ir_frontend->Update();
         maxwell3d->rasterizer->Clear(layer_count);
     }
 }
@@ -244,6 +239,7 @@ void DrawManager::DrawTexture() {
         draw_texture_state.src_y0;
     draw_texture_state.src_sampler = regs.draw_texture.src_sampler;
     draw_texture_state.src_texture = regs.draw_texture.src_texture;
+    ir_frontend->Update();
     maxwell3d->rasterizer->DrawTexture();
 }
 
@@ -280,17 +276,8 @@ void DrawManager::ProcessDraw(bool draw_indexed, u32 instance_count) {
     UpdateTopology();
 
     if (maxwell3d->ShouldExecute()) {
-#ifdef NXEMU_GPU_IR
-        if (ir_frontend) [[unlikely]] {
-            // Inline indices and transform feedback are not in the IR yet
-            if (!draw_state.inline_index_draw_indexes.empty() ||
-                maxwell3d->regs.transform_feedback_enabled != 0) {
-                ir_frontend->OnLegacyDraw();
-            } else {
-                ir_frontend->OnDirectDraw(draw_indexed, instance_count);
-            }
-        }
-#endif
+        ir_frontend->OnDraw(draw_state, maxwell3d->engine_state == Maxwell3D::EngineHint::OnHLEMacro,
+                            draw_indexed, instance_count);
         maxwell3d->rasterizer->Draw(draw_indexed, instance_count);
     }
 }
@@ -305,6 +292,9 @@ bool DrawManager::ProcessDrawIndirect() {
     UpdateTopology();
 
     if (maxwell3d->ShouldExecute()) {
+        ir_frontend->OnIndirectDraw(draw_state,
+                                    maxwell3d->engine_state == Maxwell3D::EngineHint::OnHLEMacro,
+                                    indirect_state.is_indexed);
         return maxwell3d->rasterizer->DrawIndirect();
     }
     return true;

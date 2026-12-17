@@ -14,7 +14,9 @@ def method(source, name):
     return source[start:end]
 h = (root / 'src/yuzu_video_core/engines/maxwell_3d.h').read_text()
 kinds = h.index('enum StreamKind')
-(output / 'stream.inc').write_text(h[h.rfind('\n', 0, kinds) + 1:h.index('};', kinds) + 2])
+# The kinds and the helpers that pack them in the headers
+(output / 'stream.inc').write_text(h[h.rfind('\n', 0, kinds) + 1:h.index('struct FrontUniform', kinds)]
+                                   .rstrip() + '\n')
 s = (root / 'src/yuzu_video_core/engines/maxwell_3d.cpp').read_text()
 names = ['IsMethodExecutable', 'ProcessShadowRam', 'ProcessDirtyRegisters',
          'PushMethod', 'PushMethodRun', 'ConsumeSinkImpl', 'CallMethod', 'ProcessMethodCall',
@@ -22,6 +24,8 @@ names = ['IsMethodExecutable', 'ProcessShadowRam', 'ProcessDirtyRegisters',
          'ClearStale', 'MarkStale', 'SyncStaleRegisters', 'FrontStaleMethod']
 engine = [method(s, 'Maxwell3D::'+n).replace('Maxwell3D::','Fixture::') for n in names]
 engine += [method(h, 'void ' + n).replace('void '+n+'(', 'void Fixture::'+n+'(', 1) for n in ['FrontWrite', 'StreamHeader']]
+engine.append('template <typename Values>\n' +
+              method(s, 'Maxwell3D::FrontWriteRun').replace('Maxwell3D::', 'Fixture::'))
 (output / 'engine.inc').write_text('\n\n'.join(engine))
 (output / 'writes.inc').write_text('\n\n'.join(
     method(s, 'Maxwell3D::' + n).replace('Maxwell3D::', 'WriteRanges::') for n in

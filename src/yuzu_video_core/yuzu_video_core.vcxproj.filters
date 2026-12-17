@@ -186,10 +186,25 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="ir\block_delta.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\draw_blocks.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
     <ClInclude Include="ir\ir_types.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
     <ClInclude Include="ir\maxwell_frontend.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\maxwell_lowering.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\state_changes.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\program_table.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
     <ClInclude Include="coherence\manager.h">
@@ -265,6 +280,9 @@
       <Filter>Header Files\engines</Filter>
     </ClInclude>
     <ClInclude Include="engines\puller.h">
+      <Filter>Header Files\engines</Filter>
+    </ClInclude>
+    <ClInclude Include="engines\word_stream.h">
       <Filter>Header Files\engines</Filter>
     </ClInclude>
     <ClInclude Include="host1x\control.h">
@@ -456,6 +474,9 @@
     <ClInclude Include="renderer_vulkan\fixed_pipeline_state.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="renderer_vulkan\ir_to_vk.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
     <ClInclude Include="renderer_vulkan\maxwell_to_vk.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
@@ -499,6 +520,9 @@
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_compute_pipeline.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\vk_draw_state.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_descriptor_pool.h">
@@ -776,6 +800,12 @@
     <ClCompile Include="ir\maxwell_frontend.cpp">
       <Filter>Source Files\ir</Filter>
     </ClCompile>
+    <ClCompile Include="ir\maxwell_lowering.cpp">
+      <Filter>Source Files\ir</Filter>
+    </ClCompile>
+    <ClCompile Include="ir\state_changes.cpp">
+      <Filter>Source Files\ir</Filter>
+    </ClCompile>
     <ClCompile Include="coherence\manager.cpp">
       <Filter>Source Files\coherence</Filter>
     </ClCompile>
@@ -918,6 +948,12 @@
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_descriptor_pool.cpp">
+      <Filter>Source Files\renderer_vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer_vulkan\vk_draw_state.cpp">
+      <Filter>Source Files\renderer_vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer_vulkan\vk_draw_verify.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_fence_manager.cpp">

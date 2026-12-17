@@ -9,6 +9,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_shader_recompiler/runtime_info.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/ir_types.h"
 
 namespace VideoCommon {
 
@@ -23,6 +24,10 @@ struct TransformFeedbackState {
                Tegra::Engines::Maxwell3D::Regs::NumTransformFeedbackBuffers>
         varyings;
 };
+
+/// Fills the state from the GPU IR
+void RefreshTransformFeedbackState(TransformFeedbackState& state,
+                                   const IR::TransformFeedbackBlock& block);
 
 std::pair<std::array<Shader::TransformFeedbackVarying, 256>, u32> MakeTransformFeedbackVaryings(
     const TransformFeedbackState& state);

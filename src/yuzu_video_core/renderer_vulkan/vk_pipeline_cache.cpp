@@ -52,6 +52,7 @@
 #include "yuzu_shader_recompiler/scale_trace.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_shader_util.h"
+#include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
 #include "yuzu_video_core/shader_cache.h"
 #include "yuzu_video_core/shader_environment.h"
@@ -1016,6 +1017,7 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         .has_dynamic_vertex_input = SupportsDirectVertexInput(device),
         .has_vertex_stride_workaround = device.NeedsVertexAttributeStrideWorkaround(),
     };
+    dynamic_groups = StateTracker::DynamicGroups(dynamic_features);
     guest_recipe_probe = GuestPipelineRecipeProbe::FromEnvironment();
 }
 
@@ -1066,34 +1068,45 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(bool is_indirect) {
     if (progressive_warmup) progressive_warmup->PublishReady();
     skipped_unfinished = false;
 
-    const Tegra::Engines::PrimitiveTopology topology = maxwell3d->draw_manager->GetDrawState().topology;
-    if (CanReuseLastLookup(topology)) {
+    const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
+    const VideoCommon::IR::Topology topology = args.topology;
+    const bool host_draw_parameters = args.host_draw_parameters != 0;
+    if (CanReuseLastLookup(topology, host_draw_parameters)) {
         return BuiltPipeline(current_pipeline);
     }
     before_blocking_lookup();
     fast_lookup_pipeline = nullptr;
+    const bool key_changed = maxwell3d->dirty.pipeline_key_changed;
     maxwell3d->dirty.pipeline_key_changed = false;
+    maxwell3d->dirty.dynamic_state_changed = false;
+    if (key_changed || fixed_state_engine != maxwell3d || fixed_state_topology != topology ||
+        fixed_state_host_draw_parameters != host_draw_parameters) {
+        fixed_state_engine = nullptr;
+    }
     GraphicsPipeline* const pipeline = LookupGraphicsPipeline();
     if (pipeline != nullptr && pipeline == current_pipeline && guest_recipe_probe == nullptr) {
         fast_lookup_pipeline = pipeline;
         fast_lookup_engine = maxwell3d;
         fast_lookup_topology = topology;
-        fast_lookup_hint = maxwell3d->engine_state;
+        fast_lookup_host_draw_parameters = host_draw_parameters;
         fast_lookup_revision = cbuf_size_dependencies.Revision();
     }
     return pipeline;
 }
 
-bool PipelineCache::CanReuseLastLookup(
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) const {
+bool PipelineCache::CanReuseLastLookup(VideoCommon::IR::Topology topology,
+                                       bool host_draw_parameters) const {
     const Tegra::Engines::Maxwell3D::DirtyState& dirty = maxwell3d->dirty;
-    // program_region and rasterize_enable are pipeline_key_registers, and fast_lookup_engine
-    // detects channel switches, so StagesMatchRegisters() is redundant on this hot path.
-    return !dirty.pipeline_key_changed && !dirty.flags[VideoCommon::Dirty::Shaders] &&
+    // The Shaders flag tells every other program of this channel, and fast_lookup_engine
+    // detects channel switches.
+    // Recipes hold the state that is dynamic here: the frames the recorder looks at need all of it
+    const bool observed = dirty.dynamic_state_changed && guest_recipe_recorder &&
+                          guest_recipe_recorder->IsObserving();
+    return !dirty.pipeline_key_changed && !observed && !dirty.flags[VideoCommon::Dirty::Shaders] &&
            !shader_infos_stale.load(std::memory_order_relaxed) &&
            fast_lookup_pipeline != nullptr && fast_lookup_pipeline == current_pipeline &&
            fast_lookup_engine == maxwell3d && fast_lookup_topology == topology &&
-           fast_lookup_hint == maxwell3d->engine_state &&
+           fast_lookup_host_draw_parameters == host_draw_parameters &&
            fast_lookup_revision == cbuf_size_dependencies.Revision();
 }
 
@@ -1103,8 +1116,14 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
         return nullptr;
     }
     graphics_key.state.RestoreMaskedFields(unmasked_fields);
-    graphics_key.state.Refresh(*maxwell3d, dynamic_features);
-    graphics_key.state.SaveMaskedFields(unmasked_fields);
+    if (fixed_state_engine == nullptr) {
+        graphics_key.state.Refresh(*maxwell3d, *ir_draw, dynamic_features);
+        graphics_key.state.SaveMaskedFields(unmasked_fields);
+        const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
+        fixed_state_engine = maxwell3d;
+        fixed_state_topology = args.topology;
+        fixed_state_host_draw_parameters = args.host_draw_parameters != 0;
+    }
     // A vertex A program also reads attributes; its inputs are not in the vertex B header
     const u64 vertex_inputs{shader_infos[1] && graphics_key.unique_hashes[1] != 0 &&
                                     graphics_key.unique_hashes[0] == 0
@@ -1118,11 +1137,13 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
         });
     graphics_key.texture_pool = {};
     if ((graphics_cbuf_size_state.ExtraMask() & VideoCommon::TEXTURE_POOL_SIZE_BIT) != 0) {
-        const Shader::TexturePoolInfo pool = VideoCommon::GraphicsTexturePoolInfo(maxwell3d->regs);
+        const Shader::TexturePoolInfo pool =
+            VideoCommon::GraphicsTexturePoolInfo(*ir_draw->resource_tables);
         graphics_key.texture_pool = {pool.num_textures,
                                      pool.linked_samplers ? 0U : pool.num_samplers};
     }
 
+    // Recipes hold the registers, not the key of this device: their probe and recorder read them
     if (guest_recipe_probe) {
         guest_recipe_probe->Observe(maxwell3d->regs, maxwell3d->draw_manager->GetDrawState().topology,
                                     maxwell3d->engine_state, graphics_key, dynamic_features,
@@ -2467,15 +2488,11 @@ bool PipelineCache::ShouldWaitForAsyncPipeline() const noexcept {
         return true;
     }
     // Transform feedback writes buffers that later draws read, so skipping it is not temporary.
-    if (maxwell3d->regs.transform_feedback_enabled != 0) {
+    if (ir_draw->transform_feedback->enable != 0) {
         return true;
     }
-    if (maxwell3d->regs.zeta_enable || current_draw_indirect) {
-        return false;
-    }
-    const Tegra::Engines::DrawManager::State& draw = maxwell3d->draw_manager->GetDrawState();
-    // The unused count can be zero or stale after a different kind of draw.
-    return (draw.draw_indexed ? draw.index_buffer.count : draw.vertex_buffer.count) <= 6;
+    return ir_draw->targets->depth_format == VideoCore::Surface::PixelFormat::Invalid &&
+           !current_draw_indirect && ir_draw->command.args.count <= 6;
 }
 
 bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key) {

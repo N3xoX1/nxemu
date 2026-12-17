@@ -122,6 +122,10 @@ struct StubMemory : public IMemory
     bool WriteExclusive128(uint64_t addr, uint64_t valueHi, uint64_t valueLow, uint64_t expectedHi, uint64_t expectedLow) override { return {}; }
     void UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch watch, int32_t delta) override {}
     bool ProtectsReadCachedRegions() override { return {}; }
+    const uint64_t* GpuHeldPages(bool, uint64_t& page_count) const override {
+        page_count = 0;
+        return nullptr; // No CPU reads guest memory here
+    }
     bool ProtectsQueryResults() override { return {}; }
     bool NceTrackReads(uint64_t vaddr) override { return {}; }
     void RasterizerSetNativeReadAccess(uint64_t vaddr, uint64_t size, bool readable) override {}

@@ -31,9 +31,7 @@
 #include "yuzu_video_core/texture_cache/texture_cache_base.h"
 #include "yuzu_video_core/texture_cache/util.h"
 #include "yuzu_video_core/textures/swizzle_range.h"
-#ifdef NXEMU_GPU_IR
-#include "yuzu_video_core/ir/maxwell_frontend.h"
-#endif
+#include "yuzu_video_core/ir/draw_blocks.h"
 
 namespace VideoCommon
 {
@@ -686,9 +684,9 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
         std::min(std::max<size_t>(images, new_channel ? 0 : runtime_tics.size()), max_images);
     const size_t sampler_count =
         std::min(std::max<size_t>(samplers, new_channel ? 0 : runtime_tscs.size()), max_samplers);
-    TrackRuntimeDescriptorTables(maxwell3d->regs.tex_header.Address(), image_count,
-                                 maxwell3d->regs.tex_sampler.Address(), sampler_count,
-                                 mapping_generation);
+    const GraphicsTables descriptor_tables = CurrentGraphicsTables();
+    TrackRuntimeDescriptorTables(descriptor_tables.images, image_count, descriptor_tables.samplers,
+                                 sampler_count, mapping_generation);
     const bool need_snapshot = new_channel || mapping_changed || !runtime_tables_tracked ||
                                runtime_snapshot_epoch != runtime_table_epoch ||
                                image_count != runtime_tics.size() ||
@@ -932,15 +930,20 @@ void TextureCache<P>::FillComputeImageViews(std::span<ImageViewInOut> views)
 template <class P>
 void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
 {
-    if (!videoSettings.barrier_feedback_loops)
+    if (!videoSettings.barrier_feedback_loops || views.empty())
+    {
+        return;
+    }
+
+    // Only writes since the last barrier can be missing from sampled reads, and they went to
+    // the current render targets: the render pass changes when they change.
+    const u64 written_tick = runtime.AttachmentBarrierTick() + 1;
+    if (last_rt_written_tick != written_tick)
     {
         return;
     }
 
     const bool requires_barrier = [&] {
-        // Only writes since the last barrier can be missing from sampled reads, and they went to
-        // the current render targets: the render pass changes when they change.
-        const u64 written_tick = runtime.AttachmentBarrierTick() + 1;
         std::array<const ImageViewBase *, NUM_RT + 1> target_views;
         size_t num_targets = 0;
         const auto add_target = [&](ImageViewId target_id) {
@@ -954,11 +957,27 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
                 target_views[num_targets++] = &target;
             }
         };
-        for (const ImageViewId & ct_view_id : render_targets.color_buffer_ids)
+        const bool same_fb = last_framebuffer_id &&
+                             last_rt_written_framebuffer == last_framebuffer_id &&
+                             last_framebuffer_key == render_targets;
+        if (same_fb)
         {
-            add_target(ct_view_id);
+            for (u32 mask = last_rt_written_color_mask; mask != 0; mask &= mask - 1)
+            {
+                add_target(render_targets.color_buffer_ids[std::countr_zero(mask)]);
+            }
         }
-        add_target(render_targets.depth_buffer_id);
+        else
+        {
+            for (const ImageViewId & ct_view_id : render_targets.color_buffer_ids)
+            {
+                add_target(ct_view_id);
+            }
+        }
+        if (!same_fb || last_rt_written_depth)
+        {
+            add_target(render_targets.depth_buffer_id);
+        }
         if (num_targets == 0)
         {
             return false;
@@ -1012,7 +1031,6 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
                 }
             }
         }
-
         return false;
     }();
 
@@ -1025,19 +1043,43 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
 template <class P>
 void TextureCache<P>::MarkRenderTargetsWritten(u32 color_mask, bool depth)
 {
+    color_mask &= (u32{1} << NUM_RT) - 1U;
+    if (color_mask == 0 && !depth)
+    {
+        return;
+    }
     const u64 written_tick = runtime.AttachmentBarrierTick() + 1;
+    if (last_rt_written_tick == written_tick && last_framebuffer_id &&
+        last_rt_written_framebuffer == last_framebuffer_id &&
+        last_framebuffer_key == render_targets)
+    {
+        const u32 new_colors = color_mask & ~last_rt_written_color_mask;
+        const bool new_depth = depth && !last_rt_written_depth;
+        if (new_colors == 0 && !new_depth) [[likely]]
+        {
+            return;
+        }
+        color_mask = new_colors;
+        depth = new_depth;
+        last_rt_written_color_mask |= new_colors;
+        last_rt_written_depth |= new_depth;
+    }
+    else
+    {
+        last_rt_written_tick = written_tick;
+        last_rt_written_framebuffer = last_framebuffer_id;
+        last_rt_written_color_mask = color_mask;
+        last_rt_written_depth = depth;
+    }
     const auto mark = [&](ImageViewId target_id) {
         if (target_id)
         {
             slot_images[slot_image_views[target_id].image_id].attachment_write_tick = written_tick;
         }
     };
-    for (size_t index = 0; index < NUM_RT; ++index)
+    for (u32 mask = color_mask & ((u32{1} << NUM_RT) - 1U); mask != 0; mask &= mask - 1)
     {
-        if ((color_mask >> index) & 1)
-        {
-            mark(render_targets.color_buffer_ids[index]);
-        }
+        mark(render_targets.color_buffer_ids[std::countr_zero(mask)]);
     }
     if (depth)
     {
@@ -1117,24 +1159,27 @@ typename P::Sampler & TextureCache<P>::GetSampler(SamplerId id) noexcept
 }
 
 template <class P>
+typename TextureCache<P>::GraphicsTables TextureCache<P>::CurrentGraphicsTables() const
+{
+    const VideoCommon::IR::ResourceTablesBlock & block = *ir_draw->resource_tables;
+    return {block.images, block.samplers, block.last_image, block.last_sampler};
+}
+
+template <class P>
 void TextureCache<P>::SynchronizeGraphicsDescriptors()
 {
-    using SamplerBinding = Tegra::Engines::Maxwell3D::Regs::SamplerBinding;
-    const bool linked_tsc = maxwell3d->regs.sampler_binding == SamplerBinding::ViaHeaderBinding;
-    const u32 tic_limit = maxwell3d->regs.tex_header.limit;
-    const u32 tsc_limit = linked_tsc ? tic_limit : maxwell3d->regs.tex_sampler.limit;
-    if (channel_state->graphics_sampler_table.Synchronize(maxwell3d->regs.tex_sampler.Address(),
-                                                          tsc_limit))
+    const GraphicsTables tables = CurrentGraphicsTables();
+    const u32 tic_limit = tables.last_image;
+    const u32 tsc_limit = tables.last_sampler;
+    if (channel_state->graphics_sampler_table.Synchronize(tables.samplers, tsc_limit))
     {
         channel_state->graphics_sampler_ids.resize(tsc_limit + 1, CORRUPT_ID);
     }
-    if (channel_state->graphics_image_table.Synchronize(maxwell3d->regs.tex_header.Address(),
-                                                        tic_limit))
+    if (channel_state->graphics_image_table.Synchronize(tables.images, tic_limit))
     {
         channel_state->graphics_image_view_ids.resize(tic_limit + 1, CORRUPT_ID);
     }
-    TrackGraphicsDescriptorTables(maxwell3d->regs.tex_header.Address(), tic_limit,
-                                  maxwell3d->regs.tex_sampler.Address(), tsc_limit);
+    TrackGraphicsDescriptorTables(tables.images, tic_limit, tables.samplers, tsc_limit);
 }
 
 template <class P>
@@ -1642,30 +1687,21 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
         ++alias_dirty_epoch;
     }
 
-    u32 clip_width = maxwell3d->regs.surface_clip.width;
-    u32 clip_height = maxwell3d->regs.surface_clip.height;
-    for (size_t index = 0; index < NUM_RT; ++index)
+    const VideoCommon::IR::TargetsBlock & block = *ir_draw->targets;
+    render_targets.draw_buffers = block.output_slots;
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
     {
-        render_targets.draw_buffers[index] = static_cast<u8>(maxwell3d->regs.rt_control.Map(index));
-    }
-#ifdef NXEMU_GPU_IR
-    if (const VideoCommon::IR::TargetsBlock * const block = ir_targets)
-    {
-        // Step 3 of the GPU IR: output slots and render area come from the draw's block
-        bool differs = clip_width != block->clip_width || clip_height != block->clip_height;
+        const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
+        bool differs = regs.surface_clip.width != block.render_width || regs.surface_clip.height != block.render_height;
         for (size_t index = 0; index < NUM_RT; ++index)
         {
-            differs |= render_targets.draw_buffers[index] != block->output_slots[index];
-            render_targets.draw_buffers[index] = block->output_slots[index];
+            differs |= static_cast<u8>(regs.rt_control.Map(index)) != block.output_slots[index];
         }
-        if (differs && VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
+        if (differs)
         {
             VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
         }
-        clip_width = block->clip_width;
-        clip_height = block->clip_height;
     }
-#endif
     u32 up_scale = 1;
     u32 down_shift = 0;
     if (is_rescaling)
@@ -1674,8 +1710,8 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
         down_shift = videoSettings.resolution_info.down_shift;
     }
     render_targets.size = Extent2D{
-        (clip_width * up_scale) >> down_shift,
-        (clip_height * up_scale) >> down_shift,
+        (block.render_width * up_scale) >> down_shift,
+        (block.render_height * up_scale) >> down_shift,
     };
     render_targets.is_rescaled = is_rescaling;
 
@@ -1970,7 +2006,7 @@ FramebufferId TextureCache<P>::GetFramebufferId(const RenderTargets & key)
 }
 
 template <class P>
-void TextureCache<P>::WriteMemory(DAddr cpu_addr, size_t size)
+void TextureCache<P>::WriteMemory(DAddr cpu_addr, size_t size, bool keep_tracked)
 {
     if (OverlapsDescriptorTables(cpu_addr, size))
     {
@@ -1980,24 +2016,27 @@ void TextureCache<P>::WriteMemory(DAddr cpu_addr, size_t size)
     {
         UntrackRuntimeDescriptorTables();
     }
-    ForEachImageInRegion(cpu_addr, size, [this](ImageId image_id, Image & image) {
-        MarkImageCpuModified(image_id, image);
+    ForEachImageInRegion(cpu_addr, size, [this, keep_tracked](ImageId image_id, Image & image) {
+        MarkImageCpuModified(image_id, image, keep_tracked);
     });
 }
 
 template <class P>
-void TextureCache<P>::MarkImageCpuModified(ImageId image_id, Image& image)
+void TextureCache<P>::MarkImageCpuModified(ImageId image_id, Image& image, bool keep_tracked)
 {
-    if (True(image.flags & ImageFlagBits::CpuModified))
+    if (False(image.flags & ImageFlagBits::CpuModified))
     {
-        return;
+        image.flags |= ImageFlagBits::CpuModified;
+        BumpDescriptorEpoch();
+        ++cpu_modified_epoch;
     }
-    image.flags |= ImageFlagBits::CpuModified;
-    BumpDescriptorEpoch();
-    ++cpu_modified_epoch;
-    if (True(image.flags & ImageFlagBits::Tracked))
+    if (!keep_tracked && True(image.flags & ImageFlagBits::Tracked))
     {
         UntrackImage(image, image_id);
+    }
+    else if (True(image.flags & ImageFlagBits::NativeReadTracked))
+    {
+        UpdateNativeReadTracking(image, image_id);
     }
 }
 
@@ -2147,9 +2186,17 @@ std::optional<RasterizerDownloadArea> TextureCache<P>::GetFlushArea(DAddr cpu_ad
         size = end - cpu_addr;
     }
     std::optional<RasterizerDownloadArea> area{};
-    ForEachImageInRegion(cpu_addr, size, [&](ImageId, ImageBase & image) {
-        if (False(image.flags & ImageFlagBits::GpuModified) ||
-            True(image.flags & ImageFlagBits::CpuModified))
+    ForEachImageInRegion(cpu_addr, size, [&](ImageId image_id, ImageBase & image) {
+        if (True(image.flags & ImageFlagBits::CpuModified))
+        {
+            // Guest memory is newer than an image kept tracked by WriteMemory: let the CPU read it
+            if (True(image.flags & ImageFlagBits::Tracked))
+            {
+                UntrackImage(image, image_id);
+            }
+            return;
+        }
+        if (False(image.flags & ImageFlagBits::GpuModified))
         {
             return;
         }
@@ -2285,10 +2332,10 @@ void TextureCache<P>::UnmapGPUMemory(size_t as_id, GPUVAddr gpu_addr, size_t siz
         {
             image.flags |= ImageFlagBits::CpuModified;
             ++cpu_modified_epoch;
-            if (True(image.flags & ImageFlagBits::Tracked))
-            {
-                UntrackImage(image, id);
-            }
+        }
+        if (True(image.flags & ImageFlagBits::Tracked))
+        {
+            UntrackImage(image, id);
         }
 
         if (True(image.flags & ImageFlagBits::Remapped))
@@ -3314,7 +3361,8 @@ bool TextureCache<P>::IsRegionGpuModified(DAddr addr, size_t size)
 {
     bool is_modified = false;
     ForEachImageInRegion(addr, size, [&is_modified](ImageId, ImageBase & image) {
-        if (False(image.flags & ImageFlagBits::GpuModified))
+        if (False(image.flags & ImageFlagBits::GpuModified) ||
+            True(image.flags & ImageFlagBits::CpuModified))
         {
             return false;
         }
@@ -3388,7 +3436,14 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
         return;
     }
     image.flags &= ~ImageFlagBits::CpuModified;
-    TrackImage(image, image_id);
+    if (False(image.flags & ImageFlagBits::Tracked))
+    {
+        TrackImage(image, image_id);
+    }
+    else
+    {
+        UpdateNativeReadTracking(image, image_id);
+    }
 
     if (image.info.num_samples > 1 && !runtime.CanUploadMSAA(image))
     {
@@ -4515,101 +4570,62 @@ bool TextureCache<P>::CanDiscardOnClear(const ImageInfo & info, bool is_color, s
 template <class P>
 ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count)
 {
-    const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-#ifdef NXEMU_GPU_IR
-    if (const VideoCommon::IR::TargetsBlock * const block = ir_targets)
+    const VideoCommon::IR::TargetsBlock & block = *ir_draw->targets;
+    const VideoCommon::IR::TargetsBlock::Surface & surface = block.colors[index];
+    std::optional<ImageInfo> info;
+    if (surface.address != 0)
     {
-        // Step 3 of the GPU IR: the target comes from the draw's block
-        const VideoCommon::IR::TargetsBlock::Surface & surface = block->colors[index];
-        std::optional<ImageInfo> info;
-        if (surface.address != 0)
-        {
-            info.emplace(surface, true, static_cast<Tegra::Texture::MsaaMode>(block->samples_mode));
-        }
-        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
-        {
-            const Tegra::Engines::Maxwell3D::Regs::RenderTargetConfig & rt = regs.rt[index];
-            const bool reg_target = index < regs.rt_control.count && rt.Address() != 0 &&
-                                    rt.format != Tegra::RenderTargetFormat::NONE;
-            if (reg_target != info.has_value() ||
-                (reg_target &&
-                 (rt.Address() != surface.address ||
-                  !SameRenderTargetInfo(ImageInfo(rt, regs.anti_alias_samples_mode), *info))))
-            {
-                VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
-            }
-        }
-        if (!info)
-        {
-            return ImageViewId{};
-        }
-        return FindRenderTargetView(*info, surface.address,
-                                    CanDiscardOnClear(*info, true, index, clear_layer_count));
+        info.emplace(surface, true, block.color_samples);
     }
-#endif
-    if (index >= regs.rt_control.count)
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
+    {
+        const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
+        const Tegra::Engines::Maxwell3D::Regs::RenderTargetConfig & rt = regs.rt[index];
+        const bool reg_target = index < regs.rt_control.count && rt.Address() != 0 &&
+                                rt.format != Tegra::RenderTargetFormat::NONE;
+        if (reg_target != info.has_value() ||
+            (reg_target &&
+             (rt.Address() != surface.address ||
+              !SameRenderTargetInfo(ImageInfo(rt, regs.anti_alias_samples_mode), *info))))
+        {
+            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
+        }
+    }
+    if (!info)
     {
         return ImageViewId{};
     }
-    const Tegra::Engines::Maxwell3D::Regs::RenderTargetConfig & rt = regs.rt[index];
-    const GPUVAddr gpu_addr = rt.Address();
-    if (gpu_addr == 0)
-    {
-        return ImageViewId{};
-    }
-    if (rt.format == Tegra::RenderTargetFormat::NONE)
-    {
-        return ImageViewId{};
-    }
-    const ImageInfo info(regs.rt[index], regs.anti_alias_samples_mode);
-    return FindRenderTargetView(info, gpu_addr,
-                                CanDiscardOnClear(info, true, index, clear_layer_count));
+    return FindRenderTargetView(*info, surface.address,
+                                CanDiscardOnClear(*info, true, index, clear_layer_count));
 }
 
 template <class P>
 ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
 {
-    const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-#ifdef NXEMU_GPU_IR
-    if (const VideoCommon::IR::TargetsBlock * const block = ir_targets)
+    const VideoCommon::IR::TargetsBlock & block = *ir_draw->targets;
+    const VideoCommon::IR::TargetsBlock::Surface & surface = block.depth;
+    std::optional<ImageInfo> info;
+    if (surface.address != 0)
     {
-        // Step 3 of the GPU IR: the target comes from the draw's block. Verify compares it
-        // with the register path below.
-        const VideoCommon::IR::TargetsBlock::Surface & surface = block->depth;
-        std::optional<ImageInfo> info;
-        if (surface.address != 0)
-        {
-            info.emplace(surface, false,
-                         static_cast<Tegra::Texture::MsaaMode>(block->depth_samples_mode));
-        }
-        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
-        {
-            ImageInfo reg_info;
-            GPUVAddr reg_addr{};
-            const bool has_reg = DepthBufferInfo(reg_info, reg_addr);
-            if (has_reg != info.has_value() ||
-                (has_reg && (reg_addr != surface.address ||
-                             !SameRenderTargetInfo(reg_info, *info))))
-            {
-                VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
-            }
-        }
-        if (!info)
-        {
-            return ImageViewId{};
-        }
-        return FindRenderTargetView(*info, surface.address,
-                                    CanDiscardOnClear(*info, false, 0, clear_layer_count));
+        info.emplace(surface, false, block.depth_samples);
     }
-#endif
-    ImageInfo info;
-    GPUVAddr gpu_addr{};
-    if (!DepthBufferInfo(info, gpu_addr))
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
+    {
+        ImageInfo reg_info;
+        GPUVAddr reg_addr{};
+        const bool has_reg = DepthBufferInfo(reg_info, reg_addr);
+        if (has_reg != info.has_value() ||
+            (has_reg && (reg_addr != surface.address || !SameRenderTargetInfo(reg_info, *info))))
+        {
+            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
+        }
+    }
+    if (!info)
     {
         return ImageViewId{};
     }
-    return FindRenderTargetView(info, gpu_addr,
-                                CanDiscardOnClear(info, false, 0, clear_layer_count));
+    return FindRenderTargetView(*info, surface.address,
+                                CanDiscardOnClear(*info, false, 0, clear_layer_count));
 }
 
 template <class P>
@@ -5125,7 +5141,8 @@ template <class P>
 void TextureCache<P>::UpdateNativeReadTracking(ImageBase & image, ImageId image_id)
 {
     const bool required = True(image.flags & ImageFlagBits::Tracked) &&
-                          True(image.flags & ImageFlagBits::GpuModified);
+                          True(image.flags & ImageFlagBits::GpuModified) &&
+                          False(image.flags & ImageFlagBits::CpuModified);
     const bool tracked = True(image.flags & ImageFlagBits::NativeReadTracked);
     if (required && !tracked) NotifyNativeImageModification(image, image_id);
     if (required == tracked) return;

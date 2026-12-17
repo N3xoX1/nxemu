@@ -63,9 +63,16 @@ public:
     /// Requests to begin a renderpass.
     void RequestRenderpass(const Framebuffer* framebuffer, u32 color_scratch_mask = 0);
 
+    /// Requests a render pass that clears whole attachments as it begins, which spares tiled GPUs
+    /// the load of their contents. clear_bits are the RenderPassKey::clear_mask bits of `slot`,
+    /// Framebuffer's NUM_RT for depth. Returns false when the caller has to record the clear.
+    [[nodiscard]] bool RequestClearingRenderpass(const Framebuffer* framebuffer, u32 clear_bits,
+                                                 size_t slot, const VkClearValue& value);
+
     /// Requests the current execution context to be able to execute operations only allowed outside
-    /// of a renderpass.
-    void RequestOutsideRenderPassOperationContext();
+    /// of a renderpass. When a render pass is ended, `extra_src_stages` is folded into its
+    /// post-pass barrier; returns true when a render pass was ended.
+    bool RequestOutsideRenderPassOperationContext(VkPipelineStageFlags extra_src_stages = 0);
 
     [[nodiscard]] bool IsInsideRenderPass() const noexcept {
         return state.renderpass != VK_NULL_HANDLE;
@@ -82,6 +89,16 @@ public:
 
     /// Update the rescaling state. Returns true if the state has to be updated.
     bool UpdateRescaling(bool is_rescaling);
+
+    /// Returns true when the graphics push constants differ from what is already recorded for
+    /// this layout in the current render pass.
+    bool UpdateGraphicsPushConstants(VkPipelineLayout layout, const void* data, u32 size);
+
+    /// Clears cached graphics push constants so the next draw records them unconditionally.
+    void InvalidateGraphicsPushConstants() noexcept {
+        state.push_constants_layout = nullptr;
+        state.push_constants_size = 0;
+    }
 
     /// Invalidates current command buffer state except for render passes
     void InvalidateState();
@@ -128,8 +145,8 @@ public:
         return record_epoch;
     }
 
-    /// Returns a value that changes each time a render pass ends and makes its attachment
-    /// writes visible to later reads.
+    /// Returns a value that changes each time attachment writes are made visible to later reads,
+    /// by the end of a render pass or by a color feedback barrier.
     [[nodiscard]] u64 RenderPassEndTick() const noexcept {
         return render_pass_end_tick;
     }
@@ -165,6 +182,9 @@ private:
     /// Records a command; uses_upload opens the upload command buffer before its chunk runs.
     template <typename T>
     void RecordCommand(T& command, bool uses_upload) {
+        if (pass_begin_pending) {
+            BeginPendingPass();
+        }
         ++record_epoch;
         if (!chunk->Record(command)) {
             DispatchWork();
@@ -272,6 +292,9 @@ private:
         VkFramebuffer framebuffer = nullptr;
         VkExtent2D render_area = {0, 0};
         GraphicsPipeline* graphics_pipeline = nullptr;
+        VkPipelineLayout push_constants_layout = nullptr;
+        std::array<u8, 64> push_constants_data{};
+        u32 push_constants_size = 0;
         bool is_rescaling = false;
         bool rescaling_defined = false;
     };
@@ -291,7 +314,10 @@ private:
 
     void EndPendingOperations();
 
-    void EndRenderPass();
+    bool EndRenderPass(VkPipelineStageFlags extra_src_stages = 0);
+
+    /// Records the begin of the requested render pass, with the clears gathered so far.
+    void BeginPendingPass();
 
     void AcquireNewChunk();
 
@@ -313,6 +339,12 @@ private:
     std::function<void()> on_submit;
 
     State state;
+
+    /// The render pass is requested and nothing is recorded in it yet
+    bool pass_begin_pending = false;
+    u32 pending_clear_mask = 0;
+    VkRenderPass pending_renderpass = nullptr;
+    std::array<VkClearValue, 9> pending_clear_values{};
 
     std::vector<VkBuffer> written_buffers;
     bool all_buffers_written = false;

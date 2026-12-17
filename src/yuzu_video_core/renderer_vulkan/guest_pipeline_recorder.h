@@ -87,6 +87,8 @@ public:
         {
         }
     }
+    // False during a frame that is not sampled: only new programs are observed
+    bool IsObserving() const noexcept { return !skip_frame; }
     // prefix_memo: storage that the caller keeps for these exact key prefix words,
     // zero until the recorder fills it; or null when there is none.
     // vertex_inputs: the mask the key's vertex attribute types went through

@@ -46,6 +46,8 @@
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/renderer_metal/mtl_rasterizer.h"
+#include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
 #include "yuzu_video_core/renderer_metal/maxwell_to_mtl.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
 #include "yuzu_video_core/textures/texture.h"
@@ -53,9 +55,7 @@
 
 namespace Metal {
 
-/// Raised by every 3D register UpdatePipelineState may read. The registers below are the
-/// ones titles rewrite between most draws and that it never reads; anything not listed
-/// counts, so a register missed here only costs a rebuilt state, never a stale one.
+/// Raised by every state group UpdatePipelineState reads, see MakeGroupFlags.
 constexpr u8 PIPELINE_STATE_DIRTY = VideoCommon::Dirty::LastCommonEntry;
 constexpr u8 VIEWPORT_SCISSOR_DIRTY = VideoCommon::Dirty::LastCommonEntry + 1;
 constexpr u8 XFB_SESSION_DIRTY = VideoCommon::Dirty::LastCommonEntry + 2;
@@ -63,6 +63,125 @@ using Tegra::Engines::Maxwell3D;
 using VideoCommon::CacheType;
 
 namespace {
+
+VideoCommon::Dirty::GroupFlags MakeGroupFlags() {
+    using Group = IR::StateGroup;
+    VideoCommon::Dirty::GroupFlags table = VideoCommon::Dirty::CommonGroupFlags();
+    // What BuildFixedPipelineState reads
+    for (const Group group :
+         {Group::OutputFormats, Group::VertexStrides, Group::LineWidth, Group::CullMode,
+          Group::Discard, Group::RasterPipeline, Group::DepthBoundsTest, Group::DepthCompare,
+          Group::DepthTest, Group::DepthWrite, Group::ColorMasks, Group::BlendEnables,
+          Group::BlendEquations, Group::AlphaTest, Group::LogicOp, Group::LogicOpEnable,
+          Group::VertexInput, Group::CaptureLayout}) {
+        VideoCommon::Dirty::SetGroupFlags(table, group, {PIPELINE_STATE_DIRTY});
+    }
+    for (const Group group : {Group::ViewportRects, Group::Scissors, Group::ViewportSwizzles}) {
+        VideoCommon::Dirty::SetGroupFlags(table, group, {VIEWPORT_SCISSOR_DIRTY});
+    }
+    return table;
+}
+
+const VideoCommon::Dirty::GroupFlags GROUP_FLAGS = MakeGroupFlags();
+
+/// A rectangle in host pixels, inside the render area
+struct ScissorBounds {
+    s64 left;
+    s64 top;
+    s64 right;
+    s64 bottom;
+};
+
+ScissorBounds ScaleBounds(f32 left, f32 top, f32 right, f32 bottom, f32 scale, s64 area_width,
+                          s64 area_height) {
+    ScissorBounds bounds;
+    bounds.left = std::clamp<s64>(static_cast<s64>(left * scale), 0, area_width);
+    bounds.top = std::clamp<s64>(static_cast<s64>(top * scale), 0, area_height);
+    bounds.right = std::clamp<s64>(static_cast<s64>(right * scale), bounds.left, area_width);
+    bounds.bottom = std::clamp<s64>(static_cast<s64>(bottom * scale), bounds.top, area_height);
+    return bounds;
+}
+
+/// Scissor `index` alone, which is also what cuts a clear
+ScissorBounds GuestScissor(const IR::ViewportsBlock& block, size_t index, f32 scale,
+                           s64 area_width, s64 area_height) {
+    if ((block.scissor_mask >> index & 1) == 0) {
+        return {0, 0, area_width, area_height};
+    }
+    const IR::ViewportsBlock::Scissor& scissor = block.scissors[index];
+    return ScaleBounds(static_cast<f32>(scissor.min_x), static_cast<f32>(scissor.min_y),
+                       static_cast<f32>(scissor.max_x), static_cast<f32>(scissor.max_y), scale,
+                       area_width, area_height);
+}
+
+/// What cuts the draws to viewport `index`: the render area replaces the scissors when shaders
+/// output pixels
+ScissorBounds DrawScissor(const IR::ViewportsBlock& block, size_t index, f32 scale,
+                          s64 area_width, s64 area_height) {
+    if (block.whole_render_area == 0) {
+        return GuestScissor(block, index, scale, area_width, area_height);
+    }
+    const IR::ViewportsBlock::Viewport& area = block.viewports[0];
+    const f32 left = area.x;
+    const f32 top = std::min(area.y, area.y + area.height);
+    return ScaleBounds(left, top, left + std::max(area.width, 1.0f),
+                       top + std::max(std::abs(area.height), 1.0f), scale, area_width,
+                       area_height);
+}
+
+MTL::ScissorRect ToScissorRect(const ScissorBounds& bounds) {
+    return MTL::ScissorRect{
+        .x = static_cast<NS::UInteger>(bounds.left),
+        .y = static_cast<NS::UInteger>(bounds.top),
+        .width = static_cast<NS::UInteger>(bounds.right - bounds.left),
+        .height = static_cast<NS::UInteger>(bounds.bottom - bounds.top),
+    };
+}
+
+MTL::Viewport ToHostViewport(const IR::ViewportsBlock& block, size_t index, f32 scale,
+                             f32 depth_offset) {
+    const IR::ViewportsBlock::Viewport& src = block.viewports[index];
+    MTL::Viewport viewport;
+    double y = src.y * scale;
+    double height = src.height * scale;
+    viewport.originX = src.x * scale;
+    viewport.width = src.width * scale;
+    viewport.znear = src.min_depth;
+    viewport.zfar = src.max_depth;
+    if (block.whole_render_area != 0) {
+        viewport.width = std::max(viewport.width, static_cast<double>(scale));
+        if (src.height == 0.0f) {
+            height = scale;
+        }
+    } else {
+        if (src.swizzle[1] == IR::ViewportSwizzle::NegativeY) {
+            y += height;
+            height = -height;
+        }
+        viewport.znear = std::clamp(src.min_depth + depth_offset, 0.0f, 1.0f);
+        viewport.zfar = std::clamp(src.max_depth + depth_offset, 0.0f, 1.0f);
+    }
+    // Clip space y goes up in Metal, and down in the block
+    viewport.originY = y + height;
+    viewport.height = -height;
+    if (viewport.width < 0.0) {
+        viewport.originX += viewport.width;
+        viewport.width = -viewport.width;
+    }
+    return viewport;
+}
+
+/// The shared buffer cache and its runtimes name topologies as the guest does, with the same
+/// numbers
+Maxwell3D::Regs::PrimitiveTopology GuestTopology(IR::Topology topology) {
+    return static_cast<Maxwell3D::Regs::PrimitiveTopology>(topology);
+}
+
+bool IsD24(VideoCore::Surface::PixelFormat format) {
+    using VideoCore::Surface::PixelFormat;
+    return format == PixelFormat::S8_UINT_D24_UNORM || format == PixelFormat::D24_UNORM_S8_UINT ||
+           format == PixelFormat::X8_D24_UNORM;
+}
 
 /// Emits the texture handle of each element of `desc`, laid out the way the
 /// shader recompiler describes it: `stride` bytes apart, optionally offset by an
@@ -153,12 +272,10 @@ constexpr bool XFB_WRITEBACK_ENABLED = false;
 /// target format. Every 32-bit int/uint fits losslessly in IEEE-754 double, which
 /// Metal converts back to integer for integer attachments.
 [[nodiscard]] std::array<double, 4> ConvertClearColor(
-    const Tegra::Engines::Maxwell3D::Regs& regs, Tegra::RenderTargetFormat rt_format) {
+    const Tegra::Engines::Maxwell3D::Regs& regs, VideoCore::Surface::PixelFormat format) {
     using VideoCore::Surface::IsPixelFormatInteger;
     using VideoCore::Surface::IsPixelFormatSignedInteger;
-    using VideoCore::Surface::PixelFormatFromRenderTargetFormat;
 
-    const VideoCore::Surface::PixelFormat format = PixelFormatFromRenderTargetFormat(rt_format);
     std::array<double, 4> out{};
     if (!IsPixelFormatInteger(format)) {
         for (size_t i = 0; i < 4; ++i) {
@@ -289,21 +406,22 @@ struct DrawParams {
     bool is_indexed{};
 };
 
-DrawParams MakeDrawParams(const Tegra::Engines::DrawManager::State& draw_state,
-                          u32 num_instances, bool is_indexed) {
+DrawParams MakeDrawParams(const IR::DrawArgs& args, u32 num_instances) {
+    const bool is_indexed = args.indexed != 0;
     DrawParams params{
-        .base_instance = draw_state.base_instance,
+        .base_instance = args.base_instance,
         .num_instances = num_instances,
-        .base_vertex = is_indexed ? draw_state.base_index : draw_state.vertex_buffer.first,
-        .num_vertices = is_indexed ? draw_state.index_buffer.count : draw_state.vertex_buffer.count,
-        .first_index = is_indexed ? draw_state.index_buffer.first : 0,
+        .base_vertex = is_indexed ? static_cast<u32>(args.base_vertex) : args.first,
+        .num_vertices = args.count,
+        .first_index = is_indexed ? args.first : 0,
         .is_indexed = is_indexed,
     };
 
     // An expanded topology becomes indexed, and `first` is folded into the
     // generated indices, which is why the base vertex drops to zero.
-    if (!is_indexed && NeedsIndexConversion(draw_state.topology)) {
-        params.num_vertices = ConvertedIndexCount(draw_state.topology, params.num_vertices);
+    const Maxwell3D::Regs::PrimitiveTopology topology = GuestTopology(args.topology);
+    if (!is_indexed && NeedsIndexConversion(topology)) {
+        params.num_vertices = ConvertedIndexCount(topology, params.num_vertices);
         params.base_vertex = 0;
         params.first_index = 0;
         params.is_indexed = true;
@@ -312,52 +430,44 @@ DrawParams MakeDrawParams(const Tegra::Engines::DrawManager::State& draw_state,
 }
 
 /// Kept out of the pipeline key: a depth function change is not a recompile.
-DepthStencilState MakeDepthStencilState(const Tegra::Engines::Maxwell3D::Regs& regs,
-                                        bool has_depth, bool has_stencil) {
+DepthStencilState MakeDepthStencilState(const IR::DepthStencilBlock& block, bool has_depth,
+                                        bool has_stencil) {
     DepthStencilState state{};
     // Gated on the attachment existing, since Metal (unlike Vulkan) tests a
     // stencil-enabled state against undefined contents when there is no stencil
     // attachment and kills every fragment. And gated on the *test*, not the
     // write flag: Metal has no test-enable, so Always+write really writes and
     // every test-off/write-on fullscreen quad becomes a depth eraser.
-    state.depth_write =
-        has_depth && regs.depth_test_enable != 0 && regs.depth_write_enabled != 0;
-    state.depth_compare = has_depth && regs.depth_test_enable != 0
-                              ? ComparisonOp(regs.depth_test_func)
-                              : MTL::CompareFunctionAlways;
+    const bool tests_depth = has_depth && block.depth_test != 0;
+    state.depth_write = tests_depth && block.depth_write != 0;
+    state.depth_compare =
+        tests_depth ? IrToMTL::CompareOp(block.depth_compare) : MTL::CompareFunctionAlways;
 
-    state.stencil_enable = has_stencil && regs.stencil_enable != 0;
+    state.stencil_enable = has_stencil && block.stencil_test != 0;
     if (state.stencil_enable) {
-        state.front.compare = ComparisonOp(regs.stencil_front_op.func);
-        state.front.fail = StencilOp(regs.stencil_front_op.fail);
-        state.front.depth_fail = StencilOp(regs.stencil_front_op.zfail);
-        state.front.pass = StencilOp(regs.stencil_front_op.zpass);
-        state.front.read_mask = regs.stencil_front_func_mask;
-        state.front.write_mask = regs.stencil_front_mask;
-
-        if (regs.stencil_two_side_enable != 0) {
-            state.back.compare = ComparisonOp(regs.stencil_back_op.func);
-            state.back.fail = StencilOp(regs.stencil_back_op.fail);
-            state.back.depth_fail = StencilOp(regs.stencil_back_op.zfail);
-            state.back.pass = StencilOp(regs.stencil_back_op.zpass);
-            state.back.read_mask = regs.stencil_back_func_mask;
-            state.back.write_mask = regs.stencil_back_mask;
-        } else {
-            state.back = state.front;
-        }
+        const auto face = [](const IR::DepthStencilBlock::Face& src) {
+            return DepthStencilState::StencilFace{
+                .compare = IrToMTL::CompareOp(src.compare),
+                .fail = IrToMTL::StencilOp(src.fail),
+                .depth_fail = IrToMTL::StencilOp(src.depth_fail),
+                .pass = IrToMTL::StencilOp(src.pass),
+                .read_mask = src.compare_mask,
+                .write_mask = src.write_mask,
+            };
+        };
+        state.front = face(block.front);
+        state.back = face(block.back);
     }
     return state;
 }
 
-MTL::PrimitiveTopologyClass TopologyClass(
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
-    using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
+MTL::PrimitiveTopologyClass TopologyClass(IR::Topology topology) {
     switch (topology) {
-    case Topology::Points:
+    case IR::Topology::Points:
         return MTL::PrimitiveTopologyClassPoint;
-    case Topology::Lines:
-    case Topology::LineLoop:
-    case Topology::LineStrip:
+    case IR::Topology::Lines:
+    case IR::Topology::LineLoop:
+    case IR::Topology::LineStrip:
         return MTL::PrimitiveTopologyClassLine;
     default:
         return MTL::PrimitiveTopologyClassTriangle;
@@ -568,31 +678,14 @@ bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& asp
         const f32 clear_scale = m_texture_cache.IsRescaling()
                                     ? videoSettings.resolution_info.up_factor
                                     : 1.0f;
-        const bool clear_lower_left =
-            regs.window_origin.mode != Tegra::Engines::Maxwell3D::Regs::WindowOrigin::Mode::UpperLeft;
         const s64 area_w = static_cast<s64>(pass.render_area_width);
         const s64 area_h = static_cast<s64>(pass.render_area_height);
-        s64 left = 0;
-        s64 top = 0;
-        s64 right = area_w;
-        s64 bottom = area_h;
-        if (regs.clear_control.use_scissor != 0 && regs.scissor_test[0].enable != 0) {
-            const Tegra::Engines::Maxwell3D::Regs::ScissorTest& sc = regs.scissor_test[0];
-            s64 min_y = static_cast<s64>(sc.min_y);
-            s64 max_y = static_cast<s64>(sc.max_y);
-            if (clear_lower_left) {
-                const s64 clip_h = static_cast<s64>(regs.surface_clip.height);
-                const s64 flipped_min = clip_h - max_y;
-                max_y = clip_h - min_y;
-                min_y = flipped_min;
-            }
-            left = std::clamp<s64>(static_cast<s64>(sc.min_x * clear_scale), 0, area_w);
-            top = std::clamp<s64>(static_cast<s64>(min_y * clear_scale), 0, area_h);
-            right = std::clamp<s64>(static_cast<s64>(sc.max_x * clear_scale), left, area_w);
-            bottom = std::clamp<s64>(static_cast<s64>(max_y * clear_scale), top, area_h);
-        }
+        const ScissorBounds area =
+            regs.clear_control.use_scissor != 0
+                ? GuestScissor(*ir_draw->viewports, 0, clear_scale, area_w, area_h)
+                : ScissorBounds{0, 0, area_w, area_h};
         const bool partial_area =
-            left != 0 || top != 0 || right != area_w || bottom != area_h;
+            area.left != 0 || area.top != 0 || area.right != area_w || area.bottom != area_h;
         const bool needs_draw = partial_area || partial_channels || partial_stencil ||
                                 aspects.indirect_buffer != nullptr;
 
@@ -606,7 +699,7 @@ bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& asp
                 }
                 pass.color[index].load_action = LoadAction::Clear;
                 pass.color[index].clear_color =
-                    ConvertClearColor(regs, regs.rt[index].format);
+                    ConvertClearColor(regs, ir_draw->targets->output_formats[index]);
             }
             if (pass.depth_stencil.texture != nullptr) {
                 if (aspects.depth) {
@@ -695,8 +788,9 @@ bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& asp
                     m_blit_image.ClearAttachments(
                         slice_pass, aspects.color_target, aspects.color, clear_depth,
                         clear_stencil, raw_clear_color, regs.clear_depth, regs.clear_stencil,
-                        static_cast<s32>(left), static_cast<s32>(top), static_cast<s32>(right),
-                        static_cast<s32>(bottom), aspects.color_mask, aspects.stencil_mask,
+                        static_cast<s32>(area.left), static_cast<s32>(area.top),
+                        static_cast<s32>(area.right), static_cast<s32>(area.bottom),
+                        aspects.color_mask, aspects.stencil_mask,
                         aspects.indirect_buffer, aspects.indirect_offset);
                 }
                 m_render_pass = slice_pass;
@@ -709,8 +803,9 @@ bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& asp
             m_scheduler.RequestRenderPass(pass);
             m_blit_image.ClearAttachments(
                 pass, aspects.color_target, aspects.color, clear_depth, clear_stencil,
-                raw_clear_color, regs.clear_depth, regs.clear_stencil, static_cast<s32>(left),
-                static_cast<s32>(top), static_cast<s32>(right), static_cast<s32>(bottom),
+                raw_clear_color, regs.clear_depth, regs.clear_stencil,
+                static_cast<s32>(area.left), static_cast<s32>(area.top),
+                static_cast<s32>(area.right), static_cast<s32>(area.bottom),
                 aspects.color_mask, aspects.stencil_mask, aspects.indirect_buffer,
                 aspects.indirect_offset);
             return true;
@@ -803,7 +898,25 @@ void RasterizerMetal::CommitPendingReadbacks() {
     }
 }
 
+void RasterizerMetal::SetDrawBlocks(const IR::DrawBlocks* blocks) {
+    ir_draw = blocks;
+    m_buffer_cache.ir_draw = blocks;
+    m_texture_cache.ir_draw = blocks;
+    m_pipeline_cache.ir_draw = blocks;
+}
+
+void RasterizerMetal::TakeBlockChanges() {
+    IR::MaxwellFrontend& frontend = maxwell3d->draw_manager->IrFrontend();
+    if (frontend.HasChanges()) {
+        VideoCommon::Dirty::AddChanges(*maxwell3d, frontend.TakeChanges(), GROUP_FLAGS, 0);
+    }
+}
+
 void RasterizerMetal::Draw(bool is_indexed, u32 instance_count) {
+    if (!maxwell3d) {
+        return;
+    }
+    TakeBlockChanges();
     DrawImpl(is_indexed, instance_count, nullptr);
 }
 
@@ -812,8 +925,9 @@ bool RasterizerMetal::DrawIndirect() {
     if (!maxwell3d) {
         return true;
     }
+    TakeBlockChanges();
     const Tegra::Engines::DrawManager::IndirectParams& params = maxwell3d->draw_manager->GetIndirectParams();
-    if (maxwell3d->regs.transform_feedback_enabled != 0 && Metal::Options::TransformFeedback()) {
+    if (ir_draw->transform_feedback->enable != 0 && Metal::Options::TransformFeedback()) {
         // Transform feedback capture runs as compute and needs concrete vertex counts on the CPU.
         return false;
     }
@@ -1107,11 +1221,8 @@ u32 PushConstantsSize(const CommandContext::PushConstantState& state) {
 void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
                                const IndirectDraw* indirect) {
     CommitPendingReadbacks();
-    if (!maxwell3d) {
-        return;
-    }
     // Read per draw: it toggles around the objects a title tests for visibility.
-    m_zpass_enabled = maxwell3d->regs.zpass_pixel_count_enable != 0;
+    m_zpass_enabled = ir_draw->raster->count_samples != 0;
     if (m_zpass_enabled && !m_occlusion_used) {
         m_occlusion_used = true;
     }
@@ -1154,18 +1265,16 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
     const auto can_skip_draw = [](void* raw) -> bool {
         const SkipCheckCtx* ctx = static_cast<const SkipCheckCtx*>(raw);
         RasterizerMetal* self = ctx->self;
-        const Tegra::Engines::Maxwell3D::Regs& regs = self->maxwell3d->regs;
-        if (regs.transform_feedback_enabled != 0 || regs.rasterize_enable == 0) {
+        const IR::DrawBlocks& blocks = *self->ir_draw;
+        if (blocks.transform_feedback->enable != 0 || blocks.raster->discard != 0) {
             return false;
         }
-        const Tegra::Engines::DrawManager::State& draw_state = self->maxwell3d->draw_manager->GetDrawState();
-        const u32 count = draw_state.draw_indexed ? draw_state.index_buffer.count
-                                                  : draw_state.vertex_buffer.count;
         // A handful of vertices without depth is almost always a full-screen pass building a
         // texture later draws sample: skipping it corrupts them instead of delaying an object
         // by a frame. Same rule as Vulkan's ShouldWaitForAsyncPipeline.
         const bool is_3d_or_large_draw =
-            regs.zeta_enable != 0 || ctx->indirect != nullptr || count > 6;
+            blocks.targets->depth_format != VideoCore::Surface::PixelFormat::Invalid ||
+            ctx->indirect != nullptr || blocks.command.args.count > 6;
         if (!is_3d_or_large_draw) {
             return false;
         }
@@ -1203,7 +1312,7 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
     }
 
     const bool vtg_xfb = vtg != nullptr && vtg->xfb_enabled &&
-                         maxwell3d->regs.transform_feedback_enabled != 0 &&
+                         ir_draw->transform_feedback->enable != 0 &&
                          Metal::Options::TransformFeedback();
     const bool discard_with_vertex_writes =
         pipeline->IsRasterizerDiscard() && pipeline->HasVertexStorageWrites();
@@ -1284,9 +1393,12 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
     SCOPE_EXIT {
         m_scheduler.DeferBoundaryFlush(false);
     };
-    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-    const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
-    DrawParams draw = MakeDrawParams(draw_state, instance_count, is_indexed);
+    const IR::DrawArgs& draw_args = ir_draw->command.args;
+    const IR::RasterBlock& raster = *ir_draw->raster;
+    const IR::DepthStencilBlock& depth_stencil_block = *ir_draw->depth_stencil;
+    const IR::TransformFeedbackBlock& xfb_block = *ir_draw->transform_feedback;
+    const Maxwell3D::Regs::PrimitiveTopology topology = GuestTopology(draw_args.topology);
+    DrawParams draw = MakeDrawParams(draw_args, instance_count);
 
     VtgStageBindings vtg_bindings{};
     if (vtg != nullptr) {
@@ -1294,15 +1406,13 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
         vtg_bindings.is_indirect = vtg_gpu_indirect;
         vtg_bindings.indirect_instance_mask =
             vtg_gpu_indirect ? indirect->instance_mask : 0xFFFFFFFFu;
-        vtg_bindings.vertex_count =
-            is_indexed ? draw_state.index_buffer.count : draw_state.vertex_buffer.count;
+        vtg_bindings.vertex_count = draw_args.count;
         vtg_bindings.instance_count = instance_count;
         vtg_bindings.base_vertex =
-            is_indexed ? draw_state.base_index : draw_state.vertex_buffer.first;
-        vtg_bindings.first_index = is_indexed ? draw_state.index_buffer.first : 0;
-        vtg_bindings.base_instance = draw_state.base_instance;
-        vtg_bindings.index_bytes =
-            is_indexed ? draw_state.index_buffer.FormatSizeInBytes() : 0;
+            is_indexed ? static_cast<u32>(draw_args.base_vertex) : draw_args.first;
+        vtg_bindings.first_index = is_indexed ? draw_args.first : 0;
+        vtg_bindings.base_instance = draw_args.base_instance;
+        vtg_bindings.index_bytes = is_indexed ? IR::IndexBytes(draw_args.index_format) : 0;
     }
 
     const u64 alias_syncs = m_texture_cache.AliasSyncCount();
@@ -1344,8 +1454,7 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
                 LOG_WARNING(Render_Metal,
                             "geometry/xfb draw dropped: zero CPU vertex count (indexed={} "
                             "topology={} index_count={})",
-                            is_indexed, static_cast<u32>(draw_state.topology),
-                            draw_state.index_buffer.count);
+                            is_indexed, static_cast<u32>(draw_args.topology), draw_args.count);
             }
         }
         DROP_DRAW("zero CPU vertex count");
@@ -1355,11 +1464,10 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
     // Non-indexed fans, polygons and line loops. The shared buffer cache only
     // generates indices for Quads and QuadStrip, so the rest get expanded here.
     if (vtg == nullptr) {
-        if (!is_indexed && NeedsIndexConversion(draw_state.topology) &&
+        if (!is_indexed && NeedsIndexConversion(topology) &&
             !m_buffer_cache_runtime.GetIndexBinding().converted) {
-            if (!m_buffer_cache_runtime.BindGeneratedIndexBuffer(draw_state.topology,
-                                                                 draw_state.vertex_buffer.first,
-                                                                 draw_state.vertex_buffer.count)) {
+            if (!m_buffer_cache_runtime.BindGeneratedIndexBuffer(topology, draw_args.first,
+                                                                 draw_args.count)) {
                 DROP_DRAW("generated index buffer rejected");
                 return;
             }
@@ -1381,30 +1489,22 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
                     LOG_WARNING(Render_Metal,
                                 "geometry/xfb draw dropped: invalid index binding (converted={} "
                                 "topology={} count={} format={})",
-                                converted.converted, static_cast<u32>(draw_state.topology),
-                                draw.num_vertices,
-                                static_cast<u32>(draw_state.index_buffer.format));
+                                converted.converted, static_cast<u32>(draw_args.topology),
+                                draw.num_vertices, static_cast<u32>(draw_args.index_format));
                 }
             }
             return;
         }
     }
 
-    const MTL::CullMode cull_mode =
-        regs.gl_cull_test_enabled != 0 ? CullFace(regs.gl_cull_face) : MTL::CullModeNone;
-    MTL::Winding winding = FrontFace(regs.gl_front_face);
-    if (regs.window_origin.flip_y != 0) {
-        // A flip_y guest hands geometry wound for a bottom-up raster.
-        winding = winding == MTL::WindingClockwise ? MTL::WindingCounterClockwise
-                                                   : MTL::WindingClockwise;
-    }
+    const MTL::CullMode cull_mode = IrToMTL::CullMode(raster);
+    const MTL::Winding winding = IrToMTL::FrontFace(raster.front_face);
     // An expanded topology is drawn as whatever its generated indices describe,
     // not as whatever PrimitiveTopology() would fall back to.
     MTL::PrimitiveType primitive =
-        geometry != nullptr             ? MTL::PrimitiveTypeTriangle
-        : NeedsIndexConversion(draw_state.topology)
-            ? ConvertedPrimitive(draw_state.topology)
-            : PrimitiveTopology(m_device, draw_state.topology);
+        geometry != nullptr              ? MTL::PrimitiveTypeTriangle
+        : NeedsIndexConversion(topology) ? ConvertedPrimitive(topology)
+                                         : IrToMTL::PrimitiveTopology(draw_args.topology);
     if (vtg != nullptr) {
         switch (vtg->geometry_bindings.output_topology) {
         case Shader::OutputTopology::PointList:
@@ -1422,7 +1522,8 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
     DepthStencilState ds_state =
         discard_with_vertex_writes
             ? DepthStencilState{}
-            : MakeDepthStencilState(regs, m_render_pass.depth_stencil.texture != nullptr,
+            : MakeDepthStencilState(depth_stencil_block,
+                                    m_render_pass.depth_stencil.texture != nullptr,
                                     m_render_pass.depth_stencil.has_stencil);
     MTL::Texture* d24_equal_depth_tex = nullptr;
     if (pipeline->State().d24_frag_depth_equal && !ds_state.depth_write &&
@@ -1435,17 +1536,10 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
         }
     }
     MTL::DepthStencilState* depth_stencil = m_pipeline_cache.GetDepthStencilCache().Get(ds_state);
-    const u32 stencil_ref_front = regs.stencil_front_ref;
-    const u32 stencil_ref_back =
-        regs.stencil_two_side_enable != 0 ? regs.stencil_back_ref : regs.stencil_front_ref;
-
-    using GeometryClip = Tegra::Engines::Maxwell3D::Regs::ViewportClipControl::GeometryClip;
-    const GeometryClip geometry_clip = regs.viewport_clip_control.geometry_clip;
-    const bool depth_clamp_disabled = geometry_clip == GeometryClip::Passthrough ||
-                                      geometry_clip == GeometryClip::FrustumXYZ ||
-                                      geometry_clip == GeometryClip::FrustumZ;
+    const u32 stencil_ref_front = depth_stencil_block.front.reference;
+    const u32 stencil_ref_back = depth_stencil_block.back.reference;
     const MTL::DepthClipMode depth_clip_mode =
-        depth_clamp_disabled ? MTL::DepthClipModeClip : MTL::DepthClipModeClamp;
+        raster.depth_clamp != 0 ? MTL::DepthClipModeClamp : MTL::DepthClipModeClip;
 
     const bool offset_enabled = [&] {
         const MTL::PrimitiveTopologyClass offset_class = [&] {
@@ -1459,32 +1553,30 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
                     return MTL::PrimitiveTopologyClassTriangle;
                 }
             }
-            return TopologyClass(draw_state.topology);
+            return TopologyClass(draw_args.topology);
         }();
         switch (offset_class) {
         case MTL::PrimitiveTopologyClassPoint:
-            return regs.polygon_offset_point_enable != 0;
+            return raster.depth_bias_points != 0;
         case MTL::PrimitiveTopologyClassLine:
-            return regs.polygon_offset_line_enable != 0;
+            return raster.depth_bias_lines != 0;
         default:
-            return regs.polygon_offset_fill_enable != 0;
+            return raster.depth_bias_polygons != 0;
         }
     }();
-    // Halved because Maxwell's depth-bias units are twice the host's.
-    const f32 depth_bias_units = offset_enabled ? regs.depth_bias / 2.0f : 0.0f;
-    const f32 depth_bias_slope = offset_enabled ? regs.slope_scale_depth_bias : 0.0f;
-    const f32 depth_bias_clamp = offset_enabled ? regs.depth_bias_clamp : 0.0f;
+    const f32 depth_bias_units = offset_enabled ? raster.depth_bias_constant : 0.0f;
+    const f32 depth_bias_slope = offset_enabled ? raster.depth_bias_slope : 0.0f;
+    const f32 depth_bias_clamp = offset_enabled ? raster.depth_bias_clamp : 0.0f;
 
     // Kept out of the pipeline key, Metal takes the blend constant per encoder.
     // It still has to be set, or Constant* blend factors multiply by Metal's
     // default of zero.
-    const Tegra::Engines::Maxwell3D::Regs::BlendColor& blend_color = regs.blend_color;
+    const std::array<f32, 4> blend_color_arr = ir_draw->blend->constants;
 
     // Metal has no point-fill mode, so points fall back to lines.
     const MTL::TriangleFillMode fill_mode =
-        regs.polygon_mode_front == Tegra::Engines::Maxwell3D::Regs::PolygonMode::Fill
-            ? MTL::TriangleFillModeFill
-            : MTL::TriangleFillModeLines;
+        raster.polygon_mode == IR::PolygonMode::Fill ? MTL::TriangleFillModeFill
+                                                     : MTL::TriangleFillModeLines;
 
     // Copied out because the command runs on the worker thread, after the cache
     // has moved on.
@@ -1532,12 +1624,12 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
         }
     }
 
-    if (regs.transform_feedback_enabled != 0) {
+    if (xfb_block.enable != 0) {
         BeginOrSyncXfbSession();
         // With the capture off the guest's feedback buffers keep what they had.
         const bool xfb_disabled = !Metal::Options::TransformFeedback();
         if (!xfb_disabled && xfb_capture != nullptr && indirect == nullptr) {
-            RecordXfbCapture(*pipeline, *xfb_capture, draw_state.topology, draw.is_indexed,
+            RecordXfbCapture(*pipeline, *xfb_capture, topology, draw.is_indexed,
                              draw.num_vertices, draw.first_index, draw.base_vertex, instance_count,
                              stage_resources,
                              vertex_bindings,
@@ -1563,8 +1655,8 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
             EnsureXfbCounterBuffer();
             u32 active_counter_mask = 0;
             for (u32 stream = 0; stream < 4; ++stream) {
-                const Tegra::Engines::Maxwell3D::Regs::TransformFeedback::Control& control = regs.transform_feedback.controls[stream];
-                if (control.varying_count != 0 || control.stride != 0) {
+                const IR::TransformFeedbackBlock::Buffer& buffer = xfb_block.buffers[stream];
+                if (buffer.output_count != 0 || buffer.stride != 0) {
                     active_counter_mask |= 1u << stream;
                 }
             }
@@ -1594,15 +1686,7 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
                 }
             }
             VideoCommon::TransformFeedbackState xfb_state{};
-            for (size_t i = 0; i < xfb_state.layouts.size(); ++i) {
-                const Tegra::Engines::Maxwell3D::Regs::TransformFeedback::Control& control = regs.transform_feedback.controls[i];
-                xfb_state.layouts[i] = {
-                    .stream = control.stream,
-                    .varying_count = control.varying_count,
-                    .stride = control.stride,
-                };
-            }
-            xfb_state.varyings = regs.stream_out_layout;
+            VideoCommon::RefreshTransformFeedbackState(xfb_state, xfb_block);
             const u32 sentinel = vtg_bindings.emits_points ? vtg_bindings.output_vertices
                                                            : Shader::VTG_RESTART_INDEX;
             const bool gathered = m_transform_feedback.GatherVtg(
@@ -1623,14 +1707,14 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
                     if (((active_counter_mask >> stream) & 1u) == 0u) {
                         continue;
                     }
-                    const Tegra::Engines::Maxwell3D::Regs::TransformFeedback::Control& control = regs.transform_feedback.controls[stream];
                     if (m_xfb_counter_buffer) {
                         m_xfb_vtg_pending[stream] = true;
                         m_xfb_vtg_tick[stream] = tick;
                     } else {
                         m_xfb_primitives[stream] += vtg_bindings.total_primitives;
                         m_xfb_bytes[stream] += u64{vtg_bindings.total_primitives} *
-                                               est_verts_per_prim * control.stride;
+                                               est_verts_per_prim *
+                                               xfb_block.buffers[stream].stride;
                     }
                 }
                 m_recorded_gpu_work += 4;
@@ -1844,17 +1928,16 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
     const f32 scale = m_texture_cache.IsRescaling()
                           ? videoSettings.resolution_info.up_factor
                           : 1.0f;
-    const bool scale_offset_enabled = regs.viewport_scale_offset_enabled != 0;
-    const bool lower_left =
-        regs.window_origin.mode != Tegra::Engines::Maxwell3D::Regs::WindowOrigin::Mode::UpperLeft;
+    const IR::ViewportsBlock& viewports = *ir_draw->viewports;
+    const bool lower_left = raster.lower_left_origin != 0;
     {
         static std::atomic<bool> logged{false};
         if (!logged.exchange(true, std::memory_order_relaxed)) {
             LOG_INFO(Render_Metal,
-                     "orientation: scale_offset={} lower_left={} flip_y={} scale_y={} swizzle_y={}",
-                     scale_offset_enabled, lower_left, regs.window_origin.flip_y.Value(),
-                     regs.viewport_transform[0].scale_y,
-                     static_cast<u32>(regs.viewport_transform[0].swizzle.y.Value()));
+                     "orientation: whole_area={} lower_left={} front_face={} height={} swizzle_y={}",
+                     viewports.whole_render_area, lower_left, static_cast<u32>(raster.front_face),
+                     viewports.viewports[0].height,
+                     static_cast<u32>(viewports.viewports[0].swizzle[1]));
         }
     }
 
@@ -1865,25 +1948,15 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
     // compare offset on read-only ordered depth tests (matches Vulkan PR #426)
     // so decals/shadows that would compare equal in 24-bit do not Z-fight.
     const f32 depth_offset = [&]() -> f32 {
-        if (m_device.SupportsDepth24Stencil8() || regs.depth_test_enable == 0 ||
-            regs.depth_write_enabled != 0) {
-            return 0.0f;
-        }
-        const bool is_d24 = regs.zeta.format == Tegra::DepthFormat::Z24_UNORM_S8_UINT ||
-                            regs.zeta.format == Tegra::DepthFormat::X8Z24_UNORM ||
-                            regs.zeta.format == Tegra::DepthFormat::S8Z24_UNORM ||
-                            regs.zeta.format == Tegra::DepthFormat::V8Z24_UNORM;
-        if (!is_d24) {
+        if (m_device.SupportsDepth24Stencil8() || depth_stencil_block.depth_test == 0 ||
+            depth_stencil_block.depth_write != 0 || !IsD24(ir_draw->targets->depth_format)) {
             return 0.0f;
         }
         static constexpr f32 STEP = 1.0f / 16777215.0f;
-        using Op = Tegra::Engines::Maxwell3D::Regs::ComparisonOp;
-        switch (regs.depth_test_func) {
-        case Op::GreaterEqual_D3D:
-        case Op::GreaterEqual_GL:
+        switch (depth_stencil_block.depth_compare) {
+        case IR::CompareOp::GreaterEqual:
             return STEP;
-        case Op::LessEqual_D3D:
-        case Op::LessEqual_GL:
+        case IR::CompareOp::LessEqual:
             return -STEP;
         default:
             return 0.0f;
@@ -1915,12 +1988,12 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
         viewport_count = 1;
 
         for (size_t index = 0; index < NUM_VIEWPORTS; ++index) {
-            const Tegra::Engines::Maxwell3D::Regs::ViewportTransform& src_viewport = regs.viewport_transform[index];
-            const Tegra::Engines::Maxwell3D::Regs::ScissorTest& src_scissor = regs.scissor_test[index];
-
             if (index > 0 &&
-                std::memcmp(&src_viewport, &regs.viewport_transform[0], sizeof(src_viewport)) == 0 &&
-                std::memcmp(&src_scissor, &regs.scissor_test[0], sizeof(src_scissor)) == 0) {
+                std::memcmp(&viewports.viewports[index], &viewports.viewports[0],
+                            sizeof(viewports.viewports[0])) == 0 &&
+                std::memcmp(&viewports.scissors[index], &viewports.scissors[0],
+                            sizeof(viewports.scissors[0])) == 0 &&
+                (viewports.scissor_mask >> index & 1) == (viewports.scissor_mask & 1)) {
                 mtl_viewports[index] = mtl_viewports[0];
                 mtl_scissors[index] = mtl_scissors[0];
                 continue;
@@ -1928,96 +2001,10 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
             if (index > 0) {
                 viewport_count = NUM_VIEWPORTS;
             }
-
-            MTL::Viewport& mtl_viewport = mtl_viewports[index];
-            double vk_y;
-            double vk_height;
-            if (!scale_offset_enabled) {
-                mtl_viewport.originX = static_cast<double>(regs.surface_clip.x) * scale;
-                vk_y = static_cast<double>(regs.surface_clip.y) * scale;
-                mtl_viewport.width =
-                    static_cast<double>((std::max)(1, static_cast<s32>(regs.surface_clip.width))) *
-                    scale;
-                vk_height =
-                    static_cast<double>((std::max)(1, static_cast<s32>(regs.surface_clip.height))) *
-                    scale;
-                if (lower_left) {
-                    vk_y += vk_height;
-                    vk_height = -vk_height;
-                }
-                mtl_viewport.znear = 0.0;
-                mtl_viewport.zfar = 1.0;
-            } else {
-                mtl_viewport.originX = (src_viewport.translate_x - src_viewport.scale_x) * scale;
-                vk_y = (src_viewport.translate_y - src_viewport.scale_y) * scale;
-                mtl_viewport.width = src_viewport.scale_x * 2.0f * scale;
-                vk_height = src_viewport.scale_y * 2.0f * scale;
-                if (lower_left) {
-                    // Mirror around the surface clip height so lower-left viewports stay
-                    // aligned with lower-left scissors and fragment Y coordinates (PR #625).
-                    vk_y = static_cast<double>(regs.surface_clip.height) * scale - vk_y;
-                    vk_height = -vk_height;
-                }
-                if (src_viewport.swizzle.y.Value() ==
-                    Tegra::Engines::Maxwell3D::Regs::ViewportSwizzle::NegativeY) {
-                    vk_y += vk_height;
-                    vk_height = -vk_height;
-                }
-                const f32 reduce_z =
-                    regs.depth_mode == Tegra::Engines::Maxwell3D::Regs::DepthMode::MinusOneToOne
-                        ? 1.0f
-                        : 0.0f;
-                mtl_viewport.znear = std::clamp(
-                    src_viewport.translate_z - src_viewport.scale_z * reduce_z + depth_offset,
-                    0.0f, 1.0f);
-                mtl_viewport.zfar =
-                    std::clamp(src_viewport.translate_z + src_viewport.scale_z + depth_offset,
-                               0.0f, 1.0f);
-            }
-            mtl_viewport.originY = vk_y + vk_height;
-            mtl_viewport.height = -vk_height;
-            if (mtl_viewport.width < 0.0) {
-                mtl_viewport.originX += mtl_viewport.width;
-                mtl_viewport.width = -mtl_viewport.width;
-            }
-
-            s64 left = 0;
-            s64 top = 0;
-            s64 right = area_width;
-            s64 bottom = area_height;
-            if (!scale_offset_enabled) {
-                // Matches Vulkan SurfaceClipScissor: surface_clip takes precedence over
-                // scissor_test when viewport_scale_offset_enabled is 0, and is not flipped.
-                left = static_cast<s64>(regs.surface_clip.x * scale);
-                top = static_cast<s64>(regs.surface_clip.y * scale);
-                right = left + static_cast<s64>(
-                                   (std::max)(1, static_cast<s32>(regs.surface_clip.width)) * scale);
-                bottom = top + static_cast<s64>(
-                                   (std::max)(1, static_cast<s32>(regs.surface_clip.height)) * scale);
-            } else if (src_scissor.enable != 0) {
-                s64 min_y = static_cast<s64>(src_scissor.min_y);
-                s64 max_y = static_cast<s64>(src_scissor.max_y);
-                if (lower_left) {
-                    const s64 clip_h = static_cast<s64>(regs.surface_clip.height);
-                    const s64 flipped_min = clip_h - max_y;
-                    max_y = clip_h - min_y;
-                    min_y = flipped_min;
-                }
-                left = static_cast<s64>(src_scissor.min_x * scale);
-                top = static_cast<s64>(min_y * scale);
-                right = static_cast<s64>(src_scissor.max_x * scale);
-                bottom = static_cast<s64>(max_y * scale);
-            }
-            left = std::clamp<s64>(left, 0, area_width);
-            top = std::clamp<s64>(top, 0, area_height);
-            right = std::clamp<s64>(right, left, area_width);
-            bottom = std::clamp<s64>(bottom, top, area_height);
-
-            MTL::ScissorRect& mtl_scissor = mtl_scissors[index];
-            mtl_scissor.x = static_cast<NS::UInteger>(left);
-            mtl_scissor.y = static_cast<NS::UInteger>(top);
-            mtl_scissor.width = static_cast<NS::UInteger>(right - left);
-            mtl_scissor.height = static_cast<NS::UInteger>(bottom - top);
+            const MTL::ScissorRect mtl_scissor =
+                ToScissorRect(DrawScissor(viewports, index, scale, area_width, area_height));
+            mtl_viewports[index] = ToHostViewport(viewports, index, scale, depth_offset);
+            mtl_scissors[index] = mtl_scissor;
             if (mtl_scissor.width != 0 && mtl_scissor.height != 0) {
                 any_scissor = true;
             }
@@ -2052,9 +2039,10 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
     u32 written_attachments = discard_with_vertex_writes ? 0u : WrittenColorAttachments(*pipeline);
     if (!discard_with_vertex_writes) {
         const bool writes_depth = m_render_pass.depth_stencil.texture != nullptr &&
-                                  regs.depth_test_enable != 0 && regs.depth_write_enabled != 0;
+                                  depth_stencil_block.depth_test != 0 &&
+                                  depth_stencil_block.depth_write != 0;
         const bool writes_stencil =
-            m_render_pass.depth_stencil.has_stencil && regs.stencil_enable != 0;
+            m_render_pass.depth_stencil.has_stencil && depth_stencil_block.stencil_test != 0;
         if (writes_depth || writes_stencil) {
             written_attachments |= Scheduler::DEPTH_ATTACHMENT_BIT;
         }
@@ -2127,8 +2115,8 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
         fragment_uses_rescaling ? fs_stage.rescaling_masks : vs_stage.rescaling_masks;
     std::array<f32, 4> render_area_data{};
     if (vertex_uses_render_area || fragment_uses_render_area) {
-        const u32 clip_w = regs.surface_clip.width;
-        const u32 clip_h = regs.surface_clip.height;
+        const u32 clip_w = ir_draw->targets->render_width;
+        const u32 clip_h = ir_draw->targets->render_height;
         render_area_data[0] = static_cast<f32>(clip_w);
         render_area_data[1] = static_cast<f32>(clip_h);
         if (lower_left) {
@@ -2140,8 +2128,6 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
     }
 
     const std::array<f32, 3> depth_bias_arr{depth_bias_units, depth_bias_slope, depth_bias_clamp};
-    const std::array<f32, 4> blend_color_arr{blend_color.r, blend_color.g, blend_color.b,
-                                             blend_color.a};
     const bool dynamic_changed =
         !m_dynamic_recorded || m_recorded_stencil_front != stencil_ref_front ||
         m_recorded_stencil_back != stencil_ref_back || m_recorded_depth_bias != depth_bias_arr ||
@@ -2344,7 +2330,7 @@ void RasterizerMetal::DrawImpl(bool is_indexed, u32 instance_count,
             newly_written & ~Scheduler::DEPTH_ATTACHMENT_BIT,
             (newly_written & Scheduler::DEPTH_ATTACHMENT_BIT) != 0);
     }
-    if (!discard_with_vertex_writes && regs.depth_write_enabled != 0) {
+    if (!discard_with_vertex_writes && depth_stencil_block.depth_write != 0) {
         m_scheduler.MarkDepthWritten();
     }
     if (m_buffer_cache.HasSparseWrites()) {
@@ -2755,25 +2741,26 @@ bool RasterizerMetal::RecordXfbCapture(
         });
     }
 
+    const IR::TransformFeedbackBlock& xfb_block = *ir_draw->transform_feedback;
     // Counted for Query: updated after computing the current draw's append offset.
     for (u32 stream = 0; stream < 4; ++stream) {
-        const Tegra::Engines::Maxwell3D::Regs::TransformFeedback::Control& control = maxwell3d->regs.transform_feedback.controls[stream];
-        if (control.varying_count == 0 && control.stride == 0) {
+        const IR::TransformFeedbackBlock::Buffer& buffer = xfb_block.buffers[stream];
+        if (buffer.output_count == 0 && buffer.stride == 0) {
             continue;
         }
         m_xfb_primitives[stream] += total_primitives;
-        m_xfb_bytes[stream] += u64{captured_vertices} * control.stride;
+        m_xfb_bytes[stream] += u64{captured_vertices} * buffer.stride;
         m_xfb_gpu_counter_synced[stream] = false;
     }
     if (gather_bindings.empty() || gather_bindings[0].buffer == nullptr) {
         static std::atomic<u32> reported{0};
         if (reported.fetch_add(1, std::memory_order_relaxed) < 8) {
-            const Tegra::Engines::Maxwell3D::Regs::TransformFeedback& tfb = maxwell3d->regs.transform_feedback;
+            const IR::TransformFeedbackBlock::Buffer& buffer = xfb_block.buffers[0];
             LOG_WARNING(Render_Metal,
                         "XFB gather missing binding 0: enable={} size={} addr={:#x} "
-                        "varying_count={} control_stride={} runtime_bindings={} b0={} off={} sz={}",
-                        tfb.buffers[0].enable, tfb.buffers[0].size, tfb.buffers[0].Address(),
-                        tfb.controls[0].varying_count, tfb.controls[0].stride,
+                        "output_count={} stride={} runtime_bindings={} b0={} off={} sz={}",
+                        buffer.enable, buffer.size, buffer.address, buffer.output_count,
+                        buffer.stride,
                         runtime_bindings.size(),
                         runtime_bindings.empty()
                             ? nullptr
@@ -2792,7 +2779,6 @@ bool RasterizerMetal::RecordXfbCapture(
     if (!XFB_WRITEBACK_ENABLED) {
         m_transform_feedback.ReleaseCaptureSegment(capture);
     } else {
-        const Tegra::Engines::Maxwell3D::Regs::TransformFeedback& tfb_regs = maxwell3d->regs.transform_feedback;
         const auto slot_offset_of_word = [&](u32 word) -> s32 {
             constexpr u32 POSITION_WORD = 28;
             constexpr u32 GENERIC_BASE_WORD = 32;
@@ -2839,15 +2825,12 @@ bool RasterizerMetal::RecordXfbCapture(
             if (destination.copies.empty() || destination.out_stride == 0) {
                 continue;
             }
-            destination.guest_address =
-                tfb_regs.buffers[buffer_index].Address() +
-                static_cast<u64>(tfb_regs.buffers[buffer_index].start_offset);
+            const IR::TransformFeedbackBlock::Buffer& buffer = xfb_block.buffers[buffer_index];
+            destination.guest_address = buffer.address;
             if (destination.guest_address == 0) {
                 continue;
             }
-            const u64 declared = static_cast<u64>(tfb_regs.buffers[buffer_index].size);
-            const u64 start = static_cast<u64>(tfb_regs.buffers[buffer_index].start_offset);
-            destination.guest_size = declared > start ? declared - start : 0;
+            destination.guest_size = static_cast<u64>(std::max(buffer.size, 0));
             if (destination.guest_size == 0) {
                 continue;
             }
@@ -3314,33 +3297,27 @@ u32 RasterizerMetal::SelectAttachmentReads(const CompactStageInfo& fragment, con
     if (framebuffer == nullptr || framebuffer->Samples() != 1) {
         return selector;
     }
-    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-    const bool lower_left = regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft;
+    const IR::ViewportsBlock& viewports = *ir_draw->viewports;
+    const bool lower_left = ir_draw->raster->lower_left_origin != 0;
     // The viewport maps the screen position varying to the texel of the pixel being shaded:
     // it covers the whole texture, flipped like a Vulkan viewport with a negative height.
     const auto covers = [&](const VideoCommon::Extent3D& size) {
-        const Tegra::Engines::Maxwell3D::Regs::ViewportTransform& viewport = regs.viewport_transform[0];
-        if (regs.viewport_scale_offset_enabled == 0 ||
-            viewport.swizzle.x != Maxwell::ViewportSwizzle::PositiveX ||
-            (viewport.swizzle.y != Maxwell::ViewportSwizzle::PositiveY &&
-             viewport.swizzle.y != Maxwell::ViewportSwizzle::NegativeY)) {
+        const IR::ViewportsBlock::Viewport& viewport = viewports.viewports[0];
+        if (viewports.whole_render_area != 0 ||
+            viewport.swizzle[0] != IR::ViewportSwizzle::PositiveX ||
+            (viewport.swizzle[1] != IR::ViewportSwizzle::PositiveY &&
+             viewport.swizzle[1] != IR::ViewportSwizzle::NegativeY)) {
             return false;
         }
-        const f32 x = viewport.translate_x - viewport.scale_x;
-        const f32 width = viewport.scale_x * 2.0f;
-        f32 y = viewport.translate_y - viewport.scale_y;
-        f32 height = viewport.scale_y * 2.0f;
-        if (lower_left) {
-            y = static_cast<f32>(regs.surface_clip.height) - y;
-            height = -height;
-        }
-        if (viewport.swizzle.y == Maxwell::ViewportSwizzle::NegativeY) {
+        f32 y = viewport.y;
+        f32 height = viewport.height;
+        if (viewport.swizzle[1] == IR::ViewportSwizzle::NegativeY) {
             y += height;
             height = -height;
         }
         const f32 w = static_cast<f32>(size.width);
         const f32 h = static_cast<f32>(size.height);
-        return x == 0.0f && width == w && y == h && height == -h;
+        return viewport.x == 0.0f && viewport.width == w && y == h && height == -h;
     };
     // An aliased slot drawn through scratch holds nothing of the image; another slot of
     // the same image may still hold it.
@@ -3387,9 +3364,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
     VtgStageBindings* vtg_bindings) {
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
-    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-    const bool via_header_index =
-        regs.sampler_binding == Maxwell::SamplerBinding::ViaHeaderBinding;
+    const bool via_header_index = ir_draw->resource_tables->linked_samplers != 0;
 
     std::vector<VideoCommon::ImageViewInOut>& views = m_scratch_views;
     std::vector<VideoCommon::SamplerId>& samplers = m_scratch_samplers;
@@ -3728,9 +3703,9 @@ void RasterizerMetal::ConfigureGraphicsResources(
 
     // Before the index buffer is bound: Metal's restart index is fixed, and a
     // guest using a different one needs the buffer rewritten.
-    m_buffer_cache_runtime.SetPrimitiveRestart(regs.primitive_restart.enabled != 0,
-                                               regs.primitive_restart.index,
-                                               maxwell3d->draw_manager->GetDrawState().topology);
+    m_buffer_cache_runtime.SetPrimitiveRestart(ir_draw->raster->primitive_restart != 0,
+                                               ir_draw->raster->restart_index,
+                                               GuestTopology(ir_draw->command.args.topology));
     m_buffer_cache.UpdateGraphicsBuffers(is_indexed);
     m_buffer_cache.BindHostGeometryBuffers(is_indexed);
 
@@ -3897,24 +3872,24 @@ void RasterizerMetal::ConfigureGraphicsResources(
         words[DrawInfo::INDEX_MASK] =
             index_bytes == 1 ? 0xffU : (index_bytes == 2 ? 0xffffU : 0xffffffffU);
         for (size_t index = 0; index < DrawInfo::NUM_ATTRIBUTES; ++index) {
-            const Tegra::Engines::Maxwell3D::Regs::VertexAttribute& attribute = regs.vertex_attrib_format[index];
+            const IR::VertexInputBlock::Attribute& attribute =
+                ir_draw->vertex_input->attributes[index];
             u32* const attribute_words =
                 &words[DrawInfo::ATTRIBUTES + index * DrawInfo::ATTRIBUTE_WORDS];
-            if (attribute.constant != 0) {
+            if (attribute.enable == 0) {
                 attribute_words[DrawInfo::ATTRIBUTE_OFFSET] = 0;
                 attribute_words[DrawInfo::ATTRIBUTE_STRIDE] = 0;
                 attribute_words[DrawInfo::ATTRIBUTE_INSTANCED] = 0;
                 attribute_words[DrawInfo::ATTRIBUTE_DIVISOR] = 0;
             } else {
                 const u32 stream = attribute.buffer;
-                const u32 frequency = regs.vertex_streams[stream].frequency;
-                const bool instanced =
-                    regs.vertex_stream_instances.IsInstancingEnabled(stream) && frequency != 0;
+                const u32 divisor = ir_draw->vertex_input->divisors[stream];
                 attribute_words[DrawInfo::ATTRIBUTE_OFFSET] =
                     misalignments[stream] + attribute.offset;
-                attribute_words[DrawInfo::ATTRIBUTE_STRIDE] = regs.vertex_streams[stream].stride;
-                attribute_words[DrawInfo::ATTRIBUTE_INSTANCED] = instanced ? 1 : 0;
-                attribute_words[DrawInfo::ATTRIBUTE_DIVISOR] = instanced ? frequency : 0;
+                attribute_words[DrawInfo::ATTRIBUTE_STRIDE] =
+                    ir_draw->vertex_buffers->buffers[stream].stride;
+                attribute_words[DrawInfo::ATTRIBUTE_INSTANCED] = divisor != 0 ? 1 : 0;
+                attribute_words[DrawInfo::ATTRIBUTE_DIVISOR] = divisor;
             }
         }
         std::memcpy(info_ref.mapped_span.data(), words.data(), sizeof(words));
@@ -4419,87 +4394,44 @@ void RasterizerMetal::UpdatePipelineState() {
     if (maxwell3d == nullptr) {
         return;
     }
-    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
-
-    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     Tegra::Engines::Maxwell3D::DirtyState::Flags& dirty = maxwell3d->dirty.flags;
-    const u32 topology = static_cast<u32>(maxwell3d->draw_manager->GetDrawState().topology);
-    const bool has_geometry_stage =
-        regs.IsShaderConfigEnabled(static_cast<size_t>(Maxwell::ShaderType::Geometry));
-
-    // Fast path: when neither pipeline_key_changed nor PIPELINE_STATE_DIRTY is set (or
-    // Dirty::VertexBuffers is clear), and engine/framebuffer/topology/geometry-stage/RT dirty
-    // generation are unchanged, neither stream_words nor rt_formats can have changed.
-    // regs.pipelines is ignored by PIPELINE_STATE_DIRTY, so has_geometry_stage must be
-    // checked explicitly here because state.topology, state.point_size, and
-    // state.rasterizer_discard depend on it.
-    if (!dirty[PIPELINE_STATE_DIRTY] &&
-        (!maxwell3d->dirty.pipeline_key_changed || !dirty[VideoCommon::Dirty::VertexBuffers]) &&
-        m_pipeline_state_inputs.engine == maxwell3d &&
-        m_pipeline_state_inputs.framebuffer == m_current_framebuffer &&
-        m_pipeline_state_inputs.topology == topology &&
-        m_pipeline_state_inputs.has_geometry_stage == has_geometry_stage &&
-        m_pipeline_state_inputs.rt_dirty_generation == m_rt_dirty_generation) {
-        return;
-    }
-
-    // Everything the state reads outside the dirty flag: the draw's topology, geometry stage
-    // enable, the attachments, and the registers whose dirty entries other flags hold.
-    PipelineStateInputs inputs{};
-    inputs.engine = maxwell3d;
-    inputs.framebuffer = m_current_framebuffer;
-    inputs.rt_dirty_generation = m_rt_dirty_generation;
-    inputs.topology = topology;
-    inputs.has_geometry_stage = has_geometry_stage;
-    for (size_t index = 0; index < Maxwell::NumVertexArrays; ++index) {
-        inputs.stream_words[index] = regs.reg_array[MAXWELL3D_REG_INDEX(vertex_streams) +
-                                                    index * (sizeof(Maxwell::VertexStream) /
-                                                             sizeof(u32))];
-    }
-    for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
-        inputs.rt_formats[index] = static_cast<u32>(regs.rt[index].format);
-    }
-    if (!dirty[PIPELINE_STATE_DIRTY] &&
-        m_pipeline_state_inputs.engine == inputs.engine &&
-        m_pipeline_state_inputs.framebuffer == inputs.framebuffer &&
-        m_pipeline_state_inputs.topology == inputs.topology &&
-        m_pipeline_state_inputs.has_geometry_stage == inputs.has_geometry_stage &&
-        m_pipeline_state_inputs.stream_words == inputs.stream_words &&
-        m_pipeline_state_inputs.rt_formats == inputs.rt_formats) {
-        m_pipeline_state_inputs.rt_dirty_generation = m_rt_dirty_generation;
+    const IR::DrawBlocks& draw = *ir_draw;
+    constexpr size_t GEOMETRY_PROGRAM = 4;
+    // Everything the state reads that PIPELINE_STATE_DIRTY does not cover. The topology and
+    // some raster state depend on the geometry stage.
+    const PipelineStateInputs inputs{
+        .engine = maxwell3d,
+        .framebuffer = m_current_framebuffer,
+        .rt_dirty_generation = m_rt_dirty_generation,
+        .topology = draw.command.args.topology,
+        .has_geometry_stage = draw.programs->programs[GEOMETRY_PROGRAM] != 0,
+    };
+    if (!dirty[PIPELINE_STATE_DIRTY] && m_pipeline_state_inputs == inputs) {
         return;
     }
     dirty[PIPELINE_STATE_DIRTY] = false;
     m_pipeline_state_inputs = inputs;
 
     {
-        using ProvokingVertex = Tegra::Engines::Maxwell3D::Regs::ProvokingVertex;
-        static std::atomic<u32> reported{0};
-        const auto report = [&](const char* what) {
-            if ((reported.fetch_or(1u, std::memory_order_relaxed) & 1u) == 0) {
-                LOG_WARNING(Render_Metal, "{}", what);
-            }
-        };
         static std::atomic<bool> said_logic{false};
         static std::atomic<bool> said_provoking{false};
         static std::atomic<bool> said_bounds{false};
         static std::atomic<bool> said_line{false};
-        (void)report;
-        if (regs.logic_op.enable != 0 && !said_logic.exchange(true)) {
+        if (draw.blend->logic_op_enable != 0 && !said_logic.exchange(true)) {
             // Apple GPUs can read the attachment in a fragment shader, so this
             // is emulatable - but only in the shared recompiler.
             LOG_WARNING(Render_Metal, "Logic op {} is ignored; Metal has no equivalent",
-                        static_cast<u32>(regs.logic_op.op));
+                        static_cast<u32>(draw.blend->logic_op));
         }
-        if (regs.provoking_vertex == ProvokingVertex::Last && !said_provoking.exchange(true)) {
+        if (draw.raster->provoking_vertex_last != 0 && !said_provoking.exchange(true)) {
             LOG_WARNING(Render_Metal, "Last-vertex flat shading is ignored; Metal provokes first");
         }
-        if (regs.depth_bounds_enable != 0 && !said_bounds.exchange(true)) {
+        if (draw.depth_stencil->bounds_test != 0 && !said_bounds.exchange(true)) {
             LOG_WARNING(Render_Metal, "Depth bounds test is ignored; Metal has no equivalent");
         }
-        if (regs.line_width_aliased > 1.0f && !said_line.exchange(true)) {
+        if (draw.raster->line_width > 1.0f && !said_line.exchange(true)) {
             LOG_WARNING(Render_Metal, "Line width {} is ignored; Metal draws one pixel wide",
-                        regs.line_width_aliased);
+                        draw.raster->line_width);
         }
     }
 
@@ -4520,75 +4452,69 @@ void RasterizerMetal::UpdatePipelineState() {
         }
     }
     m_pipeline_cache.SetGraphicsState(BuildFixedPipelineState(
-        m_device, regs, static_cast<Maxwell::PrimitiveTopology>(topology), has_geometry_stage,
+        m_device,
+        PipelineBlocks{
+            .targets = *draw.targets,
+            .raster = *draw.raster,
+            .depth_stencil = *draw.depth_stencil,
+            .blend = *draw.blend,
+            .vertex_input = *draw.vertex_input,
+            .vertex_buffers = *draw.vertex_buffers,
+            .topology = inputs.topology,
+            .captures_outputs = draw.transform_feedback->enable != 0,
+            .has_geometry_stage = inputs.has_geometry_stage,
+        },
         attachments));
 }
 
-FixedPipelineState BuildFixedPipelineState(
-    const Device& device, const Tegra::Engines::Maxwell3D::Regs& regs,
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology draw_topology, bool has_geometry_stage,
-    const PipelineAttachments& attachments) {
-    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
+FixedPipelineState BuildFixedPipelineState(const Device& device, const PipelineBlocks& blocks,
+                                           const PipelineAttachments& attachments) {
+    const IR::RasterBlock& raster = blocks.raster;
+    const IR::DepthStencilBlock& depth_stencil = blocks.depth_stencil;
+    const bool has_geometry_stage = blocks.has_geometry_stage;
     FixedPipelineState state{};
     // The draw manager's topology, not regs.draw's, re-classed to triangles
     // when the index pass expands it. Metal validates the pairing: a point-class
     // pipeline used with a non-point primitive is a hard error.
-    state.topology_class = NeedsIndexConversion(draw_topology)
-                               ? (draw_topology == Maxwell::PrimitiveTopology::LineLoop
-                                      ? MTL::PrimitiveTopologyClassLine
-                                      : MTL::PrimitiveTopologyClassTriangle)
-                               : TopologyClass(draw_topology);
-    // Without a geometry stage, Metal only depends on topology_class, not the exact Maxwell
+    state.topology_class = TopologyClass(blocks.topology);
+    // Without a geometry stage, Metal only depends on topology_class, not the exact
     // primitive mode (e.g. Triangles vs TriangleStrip vs Quads share one Metal pipeline).
-    state.topology = has_geometry_stage ? static_cast<u8>(draw_topology) : 0u;
+    state.topology = has_geometry_stage ? static_cast<u8>(blocks.topology) : 0u;
     // What the guest's shaders read as YDirection. Left off - setting it from
-    // the register correlates with flicker, and the viewport code already
+    // the guest state correlates with flicker, and the viewport code already
     // handles orientation.
     state.y_direction_negate = false;
-    // NOT set from the guest register, see MakeRuntimeInfo: Apple Silicon TBDR
+    // NOT set from the guest state, see MakeRuntimeInfo: Apple Silicon TBDR
     // applies early-Z automatically when safe, whereas forcing [[early_fragment_tests]]
-    // from regs.mandated_early_z breaks Tears of the Kingdom's deferred mural pass.
+    // from DepthStencilBlock::early_tests breaks Tears of the Kingdom's deferred mural pass.
     state.force_early_z = false;
-    state.ndc_minus_one_to_one = regs.depth_mode == Maxwell::DepthMode::MinusOneToOne;
-    state.xfb_enabled = regs.transform_feedback_enabled != 0;
-    // ONLY for a draw that submits patches. These registers are live whether or
+    state.ndc_minus_one_to_one = raster.negative_one_to_one != 0;
+    state.xfb_enabled = blocks.captures_outputs;
+    // ONLY for a draw that submits patches. These fields are live whether or
     // not a title tessellates (`patch_vertices` moves freely), so recording them
     // always mints a new key, and a recompile, for nothing.
-    if (draw_topology == Maxwell::PrimitiveTopology::Patches) {
-        state.tessellation_domain = static_cast<u8>(regs.tessellation.params.domain_type.Value());
-        state.tessellation_spacing = static_cast<u8>(regs.tessellation.params.spacing.Value());
-        state.tessellation_clockwise =
-            regs.tessellation.params.output_primitives.Value() ==
-                    Maxwell::Tessellation::OutputPrimitives::Triangles_CW
-                ? 1u
-                : 0u;
-        state.patch_control_points = static_cast<u8>(regs.patch_vertices);
+    if (blocks.topology == IR::Topology::Patches) {
+        state.tessellation_domain = static_cast<u8>(raster.tess_primitive);
+        state.tessellation_spacing = static_cast<u8>(raster.tess_spacing);
+        state.tessellation_clockwise = raster.tess_clockwise;
+        state.patch_control_points = raster.patch_vertices;
     }
-    // The recompiler bakes the alpha test into the fragment shader. Fold D3D/GL
-    // aliases and normalize ref when disabled or Always/Never so stale register
-    // values do not mint duplicate pipelines.
-    Maxwell::ComparisonOp alpha_func =
-        regs.alpha_test_enabled != 0 ? regs.alpha_test_func : Maxwell::ComparisonOp::Always_GL;
-    if (alpha_func == Maxwell::ComparisonOp::Always_D3D) {
-        alpha_func = Maxwell::ComparisonOp::Always_GL;
-    } else if (alpha_func == Maxwell::ComparisonOp::Never_D3D) {
-        alpha_func = Maxwell::ComparisonOp::Never_GL;
-    }
-    state.alpha_test_func = static_cast<u32>(alpha_func);
-    const bool alpha_uses_ref = alpha_func != Maxwell::ComparisonOp::Always_GL &&
-                                alpha_func != Maxwell::ComparisonOp::Never_GL;
-    state.alpha_test_ref = alpha_uses_ref ? std::bit_cast<u32>(regs.alpha_test_ref) : 0u;
-    state.dual_source_blend = ComputeAttachment0DualSourceBlend(regs) ? 1u : 0u;
+    // The recompiler bakes the alpha test into the fragment shader. The key keeps the guest's
+    // OpenGL numbers, which the pipelines on disk have. The reference is normalized for Always
+    // and Never so stale values do not mint duplicate pipelines.
+    const IR::CompareOp alpha_compare = blocks.blend.alpha_compare;
+    state.alpha_test_func = static_cast<u32>(Maxwell3D::Regs::ComparisonOp::Never_GL) +
+                            static_cast<u32>(alpha_compare);
+    const bool alpha_uses_ref =
+        alpha_compare != IR::CompareOp::Always && alpha_compare != IR::CompareOp::Never;
+    state.alpha_test_ref = alpha_uses_ref ? std::bit_cast<u32>(blocks.blend.alpha_reference) : 0u;
+    state.dual_source_blend =
+        ComputeAttachment0DualSourceBlend(blocks.targets, blocks.blend) ? 1u : 0u;
     state.guest_depth_d24 =
-        !device.SupportsDepth24Stencil8() && regs.zeta_enable != 0 &&
-        (regs.zeta.format == Tegra::DepthFormat::Z24_UNORM_S8_UINT ||
-         regs.zeta.format == Tegra::DepthFormat::X8Z24_UNORM ||
-         regs.zeta.format == Tegra::DepthFormat::S8Z24_UNORM ||
-         regs.zeta.format == Tegra::DepthFormat::V8Z24_UNORM);
-    const bool depth_equal_readonly =
-        regs.depth_test_enable != 0 && regs.depth_write_enabled == 0 &&
-        (regs.depth_test_func == Maxwell::ComparisonOp::Equal_D3D ||
-         regs.depth_test_func == Maxwell::ComparisonOp::Equal_GL);
+        !device.SupportsDepth24Stencil8() && IsD24(blocks.targets.depth_format);
+    const bool depth_equal_readonly = depth_stencil.depth_test != 0 &&
+                                      depth_stencil.depth_write == 0 &&
+                                      depth_stencil.depth_compare == IR::CompareOp::Equal;
     state.depth_equal_readonly = depth_equal_readonly;
     if (state.guest_depth_d24 && depth_equal_readonly) {
         const MTL::Texture* depth = attachments.depth_texture;
@@ -4600,37 +4526,27 @@ FixedPipelineState BuildFixedPipelineState(
     // Point size is only read when rasterizing points or when a geometry stage may emit points.
     state.point_size =
         (has_geometry_stage || state.topology_class == MTL::PrimitiveTopologyClassPoint)
-            ? std::bit_cast<u32>(regs.point_size)
+            ? std::bit_cast<u32>(raster.point_size)
             : 0u;
-    state.alpha_to_coverage = regs.anti_alias_alpha_control.alpha_to_coverage != 0;
-    state.alpha_to_coverage_dither =
-        state.alpha_to_coverage &&
-        regs.alpha_to_coverage_dither == Maxwell::AlphaToCoverageDither::Footprint_2x2;
-    state.alpha_to_one = regs.anti_alias_alpha_control.alpha_to_one != 0;
-    // Two ways the guest asks for no rasterization: rasterize_enable, and a
+    state.alpha_to_coverage = raster.alpha_to_coverage != 0;
+    state.alpha_to_coverage_dither = raster.alpha_to_coverage_dither != 0;
+    state.alpha_to_one = raster.alpha_to_one != 0;
+    // Two ways the guest asks for no rasterization: the discard, and a
     // front-and-back cull, which Metal has no cull mode for. Face culling only
     // applies to polygons/triangles, never points or lines.
     const bool cull_applies =
         has_geometry_stage || state.topology_class == MTL::PrimitiveTopologyClassTriangle;
     state.rasterizer_discard =
-        regs.rasterize_enable == 0 ||
-        (cull_applies && regs.gl_cull_test_enabled != 0 &&
-         regs.gl_cull_face == Tegra::Engines::Maxwell3D::Regs::CullFace::FrontAndBack);
+        raster.discard != 0 || (cull_applies && raster.cull_enable != 0 &&
+                                raster.cull_face == IR::CullFace::FrontAndBack);
 
     // Where the constant attributes will live - a slot no real stream wants.
     // CONSTANT_ATTRIBUTE_BINDING is only the preferred one.
-    std::bitset<Maxwell::NumVertexArrays> streams_in_use;
-    for (size_t index = 0; index < Maxwell::NumVertexAttributes; ++index) {
-        const Tegra::Engines::Maxwell3D::Regs::VertexAttribute& attrib = regs.vertex_attrib_format[index];
-        if (attrib.constant != 0) {
-            continue;
-        }
-        if (VertexFormat(attrib.size, attrib.type) == MTL::VertexFormatInvalid) {
-            continue;
-        }
-        const u32 stream = static_cast<u32>(attrib.buffer);
-        if (stream < streams_in_use.size()) {
-            streams_in_use.set(stream);
+    std::bitset<IR::VertexBuffersBlock::Count> streams_in_use;
+    for (const IR::VertexInputBlock::Attribute& attrib : blocks.vertex_input.attributes) {
+        if (attrib.enable != 0 && attrib.buffer < streams_in_use.size() &&
+            IrToMTL::VertexFormat(attrib.layout, attrib.numeric) != MTL::VertexFormatInvalid) {
+            streams_in_use.set(attrib.buffer);
         }
     }
     // Downwards from the preferred slot, since guests use the low ones. Capture
@@ -4658,22 +4574,22 @@ FixedPipelineState BuildFixedPipelineState(
 
     // The shader declares in_attrN at location N, so every attribute the guest
     // has enabled must appear in the descriptor or Metal rejects the pipeline.
-    for (size_t index = 0; index < Maxwell::NumVertexAttributes; ++index) {
-        const Tegra::Engines::Maxwell3D::Regs::VertexAttribute& attrib = regs.vertex_attrib_format[index];
+    for (size_t index = 0; index < IR::VertexInputBlock::Count; ++index) {
+        const IR::VertexInputBlock::Attribute& attrib = blocks.vertex_input.attributes[index];
 
-        state.attribute_types[index] = static_cast<u8>(AttributeTypeOf(regs, index));
+        state.attribute_types[index] = static_cast<u8>(AttributeTypeOf(attrib));
 
         // Constant attributes have no vertex stream, but the descriptor cannot
         // omit them, so they get an entry on the zero-filled null buffer.
-        const bool is_constant = attrib.constant != 0;
+        const bool is_constant = attrib.enable == 0;
         const MTL::VertexFormat format =
-            is_constant ? MTL::VertexFormatFloat4 : VertexFormat(attrib.size, attrib.type);
+            is_constant ? MTL::VertexFormatFloat4
+                        : IrToMTL::VertexFormat(attrib.layout, attrib.numeric);
         if (format == MTL::VertexFormatInvalid) {
             continue;
         }
 
-        const u32 buffer_index =
-            is_constant ? constant_binding : static_cast<u32>(attrib.buffer);
+        const u32 buffer_index = is_constant ? constant_binding : u32{attrib.buffer};
         if (buffer_index > BindingMap::MAX_VERTEX_BUFFER_SLOT - BindingMap::VERTEX_BUFFER_BASE) {
             // Dropping loses geometry, but binding out of range aborts.
             static std::atomic<u32> reported{0};
@@ -4695,8 +4611,7 @@ FixedPipelineState BuildFixedPipelineState(
         }
     }
 
-    for (size_t index = 0; index < Maxwell::NumVertexArrays; ++index) {
-        const Tegra::Engines::Maxwell3D::Regs::VertexStream& stream = regs.vertex_streams[index];
+    for (size_t index = 0; index < IR::VertexBuffersBlock::Count; ++index) {
         if (!state.bindings[index].enabled) {
             continue;
         }
@@ -4704,10 +4619,9 @@ FixedPipelineState BuildFixedPipelineState(
             // The constant slot keeps its zero stride and no divisor.
             continue;
         }
-        state.bindings[index].stride = stream.stride;
-        state.bindings[index].instanced =
-            regs.vertex_stream_instances.IsInstancingEnabled(static_cast<u32>(index));
-        state.bindings[index].divisor = state.bindings[index].instanced ? stream.frequency : 0;
+        state.bindings[index].stride = blocks.vertex_buffers.buffers[index].stride;
+        state.bindings[index].instanced = (blocks.vertex_input.instanced_mask >> index & 1) != 0;
+        state.bindings[index].divisor = blocks.vertex_input.divisors[index];
     }
 
     state.num_color_attachments = attachments.num_color;
@@ -4720,12 +4634,9 @@ FixedPipelineState BuildFixedPipelineState(
     // output type is decided before translation. Taken from the guest formats,
     // the Metal ones above can be absent for a target nothing has drawn to yet.
     for (size_t index = 0; index < state.color_output_types.size(); ++index) {
-        const Tegra::RenderTargetFormat format = regs.rt[index].format;
-        if (static_cast<u32>(format) == 0) {
-            continue;
-        }
-        const VideoCore::Surface::PixelFormat pixel_format = VideoCore::Surface::PixelFormatFromRenderTargetFormat(format);
-        if (!VideoCore::Surface::IsPixelFormatInteger(pixel_format)) {
+        const VideoCore::Surface::PixelFormat pixel_format = blocks.targets.output_formats[index];
+        if (pixel_format == VideoCore::Surface::PixelFormat::Invalid ||
+            !VideoCore::Surface::IsPixelFormatInteger(pixel_format)) {
             continue;
         }
         state.color_output_types[index] =
@@ -4740,50 +4651,17 @@ FixedPipelineState BuildFixedPipelineState(
         const bool is_integer = out_type == Shader::AttributeType::SignedInt ||
                                 out_type == Shader::AttributeType::UnsignedInt;
         // Metal rejects blending on integer pixel formats (matches Vulkan).
-        target.blend_enable = !is_integer && regs.blend.enable[index] != 0;
+        const IR::BlendBlock::Target& blend = blocks.blend.targets[index];
+        target.blend_enable = !is_integer && blend.enable != 0;
         if (target.blend_enable) {
-            const auto setup = [&target](const auto& blend) {
-                target.src_rgb = BlendFactor(blend.color_source);
-                target.dst_rgb = BlendFactor(blend.color_dest);
-                target.rgb_op = BlendEquation(blend.color_op);
-                target.src_alpha = BlendFactor(blend.alpha_source);
-                target.dst_alpha = BlendFactor(blend.alpha_dest);
-                target.alpha_op = BlendEquation(blend.alpha_op);
-            };
-            if (regs.blend_per_target_enabled != 0) {
-                setup(regs.blend_per_target[index]);
-            } else if (regs.iterated_blend.enable != 0 &&
-                       false) {
-                // Maxwell's programmable per-fragment blend unit, which Metal
-                // cannot express. While it is on, regs.blend is stale, so the
-                // other backends' fixed squashed equation is used instead.
-                target.src_rgb = MTL::BlendFactorOne;
-                target.dst_rgb = MTL::BlendFactorOne;
-                target.rgb_op = MTL::BlendOperationAdd;
-                target.src_alpha = MTL::BlendFactorOneMinusSourceColor;
-                target.dst_alpha = MTL::BlendFactorZero;
-                target.alpha_op = MTL::BlendOperationAdd;
-                target.blend_enable = true;
-            } else {
-                setup(regs.blend);
-            }
+            target.src_rgb = IrToMTL::BlendFactor(blend.src_color);
+            target.dst_rgb = IrToMTL::BlendFactor(blend.dst_color);
+            target.rgb_op = IrToMTL::BlendOp(blend.color_op);
+            target.src_alpha = IrToMTL::BlendFactor(blend.src_alpha);
+            target.dst_alpha = IrToMTL::BlendFactor(blend.dst_alpha);
+            target.alpha_op = IrToMTL::BlendOp(blend.alpha_op);
         }
-
-        const Tegra::Engines::Maxwell3D::Regs::ColorMask mask = regs.color_mask[regs.color_mask_common != 0 ? 0 : index];
-        MTL::ColorWriteMask write_mask = MTL::ColorWriteMaskNone;
-        if (mask.R != 0) {
-            write_mask |= MTL::ColorWriteMaskRed;
-        }
-        if (mask.G != 0) {
-            write_mask |= MTL::ColorWriteMaskGreen;
-        }
-        if (mask.B != 0) {
-            write_mask |= MTL::ColorWriteMaskBlue;
-        }
-        if (mask.A != 0) {
-            write_mask |= MTL::ColorWriteMaskAlpha;
-        }
-        target.write_mask = write_mask;
+        target.write_mask = IrToMTL::ColorMask(blend);
     }
 
     return state;
@@ -4797,6 +4675,7 @@ void RasterizerMetal::DrawTexture() {
     SCOPE_EXIT {
         m_gpu.TickWork();
     };
+    TakeBlockChanges();
 
     std::scoped_lock lock{m_texture_cache.mutex};
     m_texture_cache.SynchronizeGraphicsDescriptors();
@@ -4845,57 +4724,16 @@ void RasterizerMetal::DrawTexture() {
 
     // DrawTexture follows the same scissor selection and scaling as a regular draw
     // (matches Vulkan PR #553).
-    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     const f32 dst_scale = dst_rescaling ? videoSettings.resolution_info.up_factor : 1.0f;
-    const bool lower_left =
-        regs.window_origin.mode != Tegra::Engines::Maxwell3D::Regs::WindowOrigin::Mode::UpperLeft;
+    const IR::ViewportsBlock& viewports = *ir_draw->viewports;
     std::optional<MTL::ScissorRect> scissor;
-    if (regs.viewport_scale_offset_enabled == 0) {
-        const s64 area_w = static_cast<s64>(dst->width());
-        const s64 area_h = static_cast<s64>(dst->height());
-        s64 left = static_cast<s64>(regs.surface_clip.x * dst_scale);
-        s64 top = static_cast<s64>(regs.surface_clip.y * dst_scale);
-        s64 right =
-            left + static_cast<s64>((std::max)(1, static_cast<s32>(regs.surface_clip.width)) *
-                                    dst_scale);
-        s64 bottom =
-            top + static_cast<s64>((std::max)(1, static_cast<s32>(regs.surface_clip.height)) *
-                                   dst_scale);
-        left = std::clamp<s64>(left, 0, area_w);
-        top = std::clamp<s64>(top, 0, area_h);
-        right = std::clamp<s64>(right, left, area_w);
-        bottom = std::clamp<s64>(bottom, top, area_h);
-        scissor = MTL::ScissorRect{
-            .x = static_cast<NS::UInteger>(left),
-            .y = static_cast<NS::UInteger>(top),
-            .width = static_cast<NS::UInteger>(right - left),
-            .height = static_cast<NS::UInteger>(bottom - top),
-        };
-    } else if (regs.scissor_test[0].enable != 0) {
-        const Tegra::Engines::Maxwell3D::Regs::ScissorTest& sc = regs.scissor_test[0];
-        if (sc.max_x <= sc.min_x || sc.max_y <= sc.min_y) {
+    if (viewports.whole_render_area != 0 || (viewports.scissor_mask & 1) != 0) {
+        scissor = ToScissorRect(DrawScissor(viewports, 0, dst_scale,
+                                            static_cast<s64>(dst->width()),
+                                            static_cast<s64>(dst->height())));
+        if (scissor->width == 0 || scissor->height == 0) {
             return;
         }
-        s64 min_y = static_cast<s64>(sc.min_y);
-        s64 max_y = static_cast<s64>(sc.max_y);
-        if (lower_left) {
-            const s64 clip_h = static_cast<s64>(regs.surface_clip.height);
-            const s64 flipped_min = clip_h - max_y;
-            max_y = clip_h - min_y;
-            min_y = flipped_min;
-        }
-        const s64 area_w = static_cast<s64>(dst->width());
-        const s64 area_h = static_cast<s64>(dst->height());
-        const s64 left = std::clamp<s64>(static_cast<s64>(sc.min_x * dst_scale), 0, area_w);
-        const s64 top = std::clamp<s64>(static_cast<s64>(min_y * dst_scale), 0, area_h);
-        const s64 right = std::clamp<s64>(static_cast<s64>(sc.max_x * dst_scale), left, area_w);
-        const s64 bottom = std::clamp<s64>(static_cast<s64>(max_y * dst_scale), top, area_h);
-        scissor = MTL::ScissorRect{
-            .x = static_cast<NS::UInteger>(left),
-            .y = static_cast<NS::UInteger>(top),
-            .width = static_cast<NS::UInteger>(right - left),
-            .height = static_cast<NS::UInteger>(bottom - top),
-        };
     }
 
     m_blit_image.BlitColor(dst, src, dst_region, src_region,
@@ -4908,6 +4746,7 @@ void RasterizerMetal::Clear(u32 layer_count) {
     if (!maxwell3d) {
         return;
     }
+    TakeBlockChanges();
     MTL::Buffer* cond_indirect_buffer = nullptr;
     u32 cond_indirect_offset = 0;
     if (m_gpu_predicate.active && m_gpu_predicate.engine == maxwell3d) {
@@ -5018,7 +4857,7 @@ void RasterizerMetal::Clear(u32 layer_count) {
         .layer = clear.layer.Value(),
         .layer_count = layer_count,
         .color_mask = color_mask,
-        .stencil_mask = maxwell3d->regs.stencil_front_mask & 0xffu,
+        .stencil_mask = ir_draw->depth_stencil->front.write_mask & 0xffu,
         .indirect_buffer = cond_indirect_buffer,
         .indirect_offset = cond_indirect_offset,
     };
@@ -5412,7 +5251,7 @@ void RasterizerMetal::BeginOrSyncXfbSession() {
     if (!maxwell3d) {
         return;
     }
-    const Tegra::Engines::Maxwell3D::Regs::TransformFeedback& tfb = maxwell3d->regs.transform_feedback;
+    const IR::TransformFeedbackBlock& xfb = *ir_draw->transform_feedback;
     const bool toggled = maxwell3d->dirty.flags[XFB_SESSION_DIRTY];
     maxwell3d->dirty.flags[XFB_SESSION_DIRTY] = false;
     if (!m_xfb_session_active || toggled) {
@@ -5420,18 +5259,15 @@ void RasterizerMetal::BeginOrSyncXfbSession() {
         m_xfb_bytes.fill(0);
         ResetXfbGpuCounters(0xFu, /*reset_bytes=*/true, /*reset_primitives=*/false);
         for (u32 i = 0; i < 4; ++i) {
-            m_xfb_session_addr[i] = tfb.buffers[i].Address();
-            m_xfb_session_start[i] = tfb.buffers[i].start_offset;
+            m_xfb_session_addr[i] = xfb.buffers[i].address;
         }
         return;
     }
     u32 reset_mask = 0;
     for (u32 i = 0; i < 4; ++i) {
-        const u64 addr = tfb.buffers[i].Address();
-        const u32 start = tfb.buffers[i].start_offset;
-        if (addr != m_xfb_session_addr[i] || start != m_xfb_session_start[i]) {
+        const u64 addr = xfb.buffers[i].address;
+        if (addr != m_xfb_session_addr[i]) {
             m_xfb_session_addr[i] = addr;
-            m_xfb_session_start[i] = start;
             m_xfb_bytes[i] = 0;
             reset_mask |= 1u << i;
         }
@@ -6821,125 +6657,12 @@ MTL::Texture* RasterizerMetal::GetFramebufferTexture(const Tegra::FramebufferCon
     return image_view->Handle(Shader::TextureType::Color2D);
 }
 
-namespace {
-
-void SetupPipelineStateDirtyFlags(Tegra::Engines::Maxwell3D::DirtyState::Tables& tables) {
-    using Regs = Tegra::Engines::Maxwell3D::Regs;
-#define PSD_OFF(field) MAXWELL3D_REG_INDEX(field)
-#define PSD_NUM(field) (sizeof(Regs::field) / size_t{4})
-    std::array<bool, Regs::NUM_REGS> ignored{};
-    const auto ignore = [&](size_t begin, size_t count) {
-        std::fill_n(ignored.begin() + begin, std::min(count, Regs::NUM_REGS - begin), true);
-    };
-#define PSD_IGNORE(field) ignore(PSD_OFF(field), PSD_NUM(field))
-    PSD_IGNORE(nop);
-    PSD_IGNORE(notify);
-    PSD_IGNORE(wait_for_idle);
-    PSD_IGNORE(load_mme);
-    PSD_IGNORE(shadow_ram_control);
-    PSD_IGNORE(upload);
-    PSD_IGNORE(launch_dma);
-    PSD_IGNORE(inline_data);
-    PSD_IGNORE(sync_info);
-    PSD_IGNORE(viewport_transform);
-    PSD_IGNORE(viewports);
-    PSD_IGNORE(clear_rect);
-    PSD_IGNORE(vertex_buffer);
-    PSD_IGNORE(clear_color);
-    PSD_IGNORE(clear_depth);
-    PSD_IGNORE(clear_stencil);
-    PSD_IGNORE(scissor_test);
-    PSD_IGNORE(stencil_back_ref);
-    PSD_IGNORE(stencil_front_ref);
-    PSD_IGNORE(tiled_cache_barrier);
-    PSD_IGNORE(fragment_barrier);
-    PSD_IGNORE(surface_clip);
-    PSD_IGNORE(draw_texture);
-    PSD_IGNORE(clear_control);
-    PSD_IGNORE(vertex_id_base);
-    PSD_IGNORE(vertex_array_instance_first);
-    PSD_IGNORE(vertex_array_instance_subsequent);
-    PSD_IGNORE(draw_auto_byte_count);
-    PSD_IGNORE(draw_auto_stride);
-    PSD_IGNORE(draw_auto_start_byte_count);
-    PSD_IGNORE(inline_index_4x8);
-    PSD_IGNORE(inline_index_2x16);
-    PSD_IGNORE(draw_inline_index);
-    PSD_IGNORE(blend_color);
-    PSD_IGNORE(global_base_vertex_index);
-    PSD_IGNORE(global_base_instance_index);
-    PSD_IGNORE(zpass_pixel_count_enable);
-    PSD_IGNORE(clear_report_value);
-    PSD_IGNORE(render_enable);
-    PSD_IGNORE(tex_sampler);
-    PSD_IGNORE(slope_scale_depth_bias);
-    PSD_IGNORE(tex_header);
-    PSD_IGNORE(depth_bias);
-    PSD_IGNORE(draw);
-    PSD_IGNORE(index_buffer);
-    PSD_IGNORE(index_buffer32_first);
-    PSD_IGNORE(index_buffer16_first);
-    PSD_IGNORE(index_buffer8_first);
-    PSD_IGNORE(index_buffer32_subsequent);
-    PSD_IGNORE(index_buffer16_subsequent);
-    PSD_IGNORE(index_buffer8_subsequent);
-    PSD_IGNORE(depth_bias_clamp);
-    PSD_IGNORE(clear_surface);
-    PSD_IGNORE(report_semaphore);
-    PSD_IGNORE(pipelines);
-    PSD_IGNORE(const_buffer);
-    PSD_IGNORE(bind_groups);
-#undef PSD_IGNORE
-#undef PSD_NUM
-#undef PSD_OFF
-    for (size_t reg = 0; reg < Regs::NUM_REGS; ++reg) {
-        if (ignored[reg]) {
-            continue;
-        }
-        // A register with both entries taken (render targets, vertex stream strides) is
-        // compared directly by UpdatePipelineState instead.
-        if (tables[0][reg] == VideoCommon::Dirty::NullEntry) {
-            tables[0][reg] = PIPELINE_STATE_DIRTY;
-        } else if (tables[1][reg] == VideoCommon::Dirty::NullEntry) {
-            tables[1][reg] = PIPELINE_STATE_DIRTY;
-        }
-    }
-    // Tag all registers that affect viewport/scissor computation so DrawImpl can skip
-    // rebuilding all 16 Metal viewports/scissors when unchanged.
-    const auto tag_vp = [&](size_t begin, size_t count) {
-        const size_t end = std::min(begin + count, Regs::NUM_REGS);
-        for (size_t reg = begin; reg < end; ++reg) {
-            if (tables[0][reg] == VideoCommon::Dirty::NullEntry) {
-                tables[0][reg] = VIEWPORT_SCISSOR_DIRTY;
-            } else if (tables[1][reg] == VideoCommon::Dirty::NullEntry) {
-                tables[1][reg] = VIEWPORT_SCISSOR_DIRTY;
-            }
-        }
-    };
-    tag_vp(MAXWELL3D_REG_INDEX(viewport_transform), sizeof(Regs::viewport_transform) / 4);
-    tag_vp(MAXWELL3D_REG_INDEX(scissor_test), sizeof(Regs::scissor_test) / 4);
-    tag_vp(MAXWELL3D_REG_INDEX(surface_clip), sizeof(Regs::surface_clip) / 4);
-    tag_vp(MAXWELL3D_REG_INDEX(viewport_scale_offset_enabled),
-           sizeof(Regs::viewport_scale_offset_enabled) / 4);
-    tag_vp(MAXWELL3D_REG_INDEX(window_origin), sizeof(Regs::window_origin) / 4);
-    tag_vp(MAXWELL3D_REG_INDEX(depth_mode), sizeof(Regs::depth_mode) / 4);
-    {
-        const size_t reg = MAXWELL3D_REG_INDEX(transform_feedback_enabled);
-        if (tables[0][reg] == VideoCommon::Dirty::NullEntry) {
-            tables[0][reg] = XFB_SESSION_DIRTY;
-        } else if (tables[1][reg] == VideoCommon::Dirty::NullEntry) {
-            tables[1][reg] = XFB_SESSION_DIRTY;
-        }
-    }
-}
-} // Anonymous namespace
-
 void RasterizerMetal::InitializeChannel(Tegra::Control::ChannelState& channel) {
-    // Required: without it the dirty tables stay empty, writing a render-target
-    // register never raises Dirty::RenderTargets, and UpdateRenderTargets
-    // early-outs after the first call, so only one render target ever exists.
-    VideoCommon::Dirty::SetupDirtyFlags(channel.maxwell_3d->dirty.tables);
-    SetupPipelineStateDirtyFlags(channel.maxwell_3d->dirty.tables);
+    // Transform feedback that stops and starts again between two draws begins a new session:
+    // only the register shows it. The blocks tell every other change.
+    Maxwell3D::DirtyState& dirty = channel.maxwell_3d->dirty;
+    dirty.tables[0][MAXWELL3D_REG_INDEX(transform_feedback_enabled)] = XFB_SESSION_DIRTY;
+    VideoCommon::Dirty::TakeChangesFromBlocks(dirty);
 
     CreateChannel(channel);
     {
@@ -6959,6 +6682,7 @@ void RasterizerMetal::BindChannel(Tegra::Control::ChannelState& channel) {
         m_buffer_cache.BindToChannel(channel.bind_id);
     }
     m_pipeline_cache.BindToChannel(channel.bind_id);
+    SetDrawBlocks(&channel.maxwell_3d->draw_manager->IrFrontend().Blocks());
 
     // The shared buffer cache only rebinds streams whose dirty flag is set, and
     // this backend's vertex_bindings array is global rather than per channel, so
@@ -6979,6 +6703,10 @@ void RasterizerMetal::ReleaseChannel(s32 channel_id) {
     // query retains a dangling Tegra::MemoryManager* after teardown.
     ResolveOcclusionQueries(true);
     EraseChannel(channel_id);
+    if (current_channel_id == UNSET_CHANNEL) {
+        // The blocks belong to the channel
+        SetDrawBlocks(nullptr);
+    }
     {
         std::scoped_lock lock{m_texture_cache.mutex, m_buffer_cache.mutex};
         m_texture_cache.EraseChannel(channel_id);

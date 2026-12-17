@@ -620,12 +620,11 @@ template <class P>
 void BufferCache<P>::BindHostGeometryBuffers(bool is_indexed) {
     if (is_indexed) {
         BindHostIndexBuffer();
-    } else {
-        const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
-        if (draw_state.topology == Maxwell::PrimitiveTopology::Quads ||
-            draw_state.topology == Maxwell::PrimitiveTopology::QuadStrip) {
-            runtime.BindQuadIndexBuffer(draw_state.topology, draw_state.vertex_buffer.first,
-                                        draw_state.vertex_buffer.count);
+    } else if (current_draw_indirect == nullptr) {
+        const VertexRange vertices = CurrentVertexRange();
+        if (vertices.topology == Maxwell::PrimitiveTopology::Quads ||
+            vertices.topology == Maxwell::PrimitiveTopology::QuadStrip) {
+            runtime.BindQuadIndexBuffer(vertices.topology, vertices.first, vertices.count);
         }
     }
     BindHostVertexBuffers();
@@ -636,9 +635,21 @@ void BufferCache<P>::BindHostGeometryBuffers(bool is_indexed) {
 }
 
 template <class P>
+void BufferCache<P>::BindHostKeptGeometryBuffers(bool bind_index, bool bind_vertex) {
+    if (bind_index) {
+        BindHostIndexBuffer();
+    }
+    if (bind_vertex) {
+        BindHostVertexBuffers();
+    }
+}
+
+template <class P>
 bool BufferCache<P>::RebindIndexBuffer() {
+    if (!maxwell3d->dirty.flags[Dirty::IndexBuffer]) {
+        return true;
+    }
     const u64 epoch = deleted_buffers_epoch;
-    maxwell3d->dirty.flags[Dirty::IndexBuffer] = true;
     BufferOperations([&] { UpdateIndexBuffer(); });
     if (deleted_buffers_epoch != epoch || channel_state->is_index_buffer_sparse) {
         return false;
@@ -650,9 +661,6 @@ bool BufferCache<P>::RebindIndexBuffer() {
 template <class P>
 bool BufferCache<P>::UpdateKeptDrawBuffers(bool is_indexed) {
     const u64 epoch = deleted_buffers_epoch;
-    if (is_indexed) {
-        maxwell3d->dirty.flags[Dirty::IndexBuffer] = true;
-    }
     BufferOperations([&] {
         if (is_indexed) {
             UpdateIndexBuffer();
@@ -1290,28 +1298,63 @@ bool BufferCache<P>::IsRegionCpuModified(DAddr addr, size_t size) {
 }
 
 template <class P>
+typename BufferCache<P>::IndexRange BufferCache<P>::CurrentIndexRange() const {
+    const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
+    return IndexRange{
+        .begin = args.index_address,
+        .end = args.index_limit,
+        .first = args.first,
+        .count = args.count,
+        .index_bytes = VideoCommon::IR::IndexBytes(args.index_format),
+        .format = static_cast<Maxwell::IndexFormat>(args.index_format),
+        .topology = static_cast<Maxwell::PrimitiveTopology>(args.topology),
+        .inline_indices = ir_draw->command.inline_indices,
+    };
+}
+
+template <class P>
+typename BufferCache<P>::VertexRange BufferCache<P>::CurrentVertexRange() const {
+    const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
+    return {static_cast<Maxwell::PrimitiveTopology>(args.topology), args.first, args.count};
+}
+
+template <class P>
+bool BufferCache<P>::CapturesOutputs() const {
+    return ir_draw->transform_feedback->enable != 0;
+}
+
+template <class P>
+typename BufferCache<P>::CaptureBuffer BufferCache<P>::CurrentCaptureBuffer(u32 index) const {
+    const VideoCommon::IR::TransformFeedbackBlock::Buffer& buffer =
+        ir_draw->transform_feedback->buffers[index];
+    return {
+        .address = buffer.address,
+        .size = static_cast<u32>(buffer.size),
+        .is_enabled = buffer.enable != 0,
+        .has_outputs = buffer.output_count != 0 || buffer.stride != 0,
+    };
+}
+
+template <class P>
 void BufferCache<P>::BindHostIndexBuffer() {
+    const IndexRange indices = CurrentIndexRange();
     if (channel_state->is_index_buffer_sparse) {
         const SparseBinding sparse = SynchronizeSparseBuffer(
             channel_state->index_buffer_sparse_gpu_addr, channel_state->index_buffer.size);
         Buffer& sparse_buffer = slot_buffers[sparse.buffer_id];
         sparse_buffer.MarkUsage(sparse.offset, sparse.size);
-        const Tegra::Engines::DrawManager::State& sparse_draw = maxwell3d->draw_manager->GetDrawState();
-        const u32 index_bytes = sparse_draw.index_buffer.FormatSizeInBytes();
-        const u32 idx_first = current_draw_indirect ? 0u : sparse_draw.index_buffer.first;
-        const u32 idx_count = current_draw_indirect && index_bytes != 0
-                                  ? sparse.size / index_bytes
-                                  : sparse_draw.index_buffer.count;
-        runtime.BindIndexBuffer(sparse_draw.topology, sparse_draw.index_buffer.format,
-                                idx_first, idx_count, sparse_buffer, sparse.offset,
-                                sparse.size);
+        const u32 idx_first = current_draw_indirect ? 0u : indices.first;
+        const u32 idx_count = current_draw_indirect && indices.index_bytes != 0
+                                  ? sparse.size / indices.index_bytes
+                                  : indices.count;
+        runtime.BindIndexBuffer(indices.topology, indices.format, idx_first, idx_count,
+                                sparse_buffer, sparse.offset, sparse.size);
         return;
     }
     Buffer& buffer = slot_buffers[channel_state->index_buffer.buffer_id];
     TouchBuffer(buffer, channel_state->index_buffer.buffer_id);
     const u32 offset = buffer.Offset(channel_state->index_buffer.device_addr);
     const u32 size = channel_state->index_buffer.size;
-    const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
     if constexpr (requires {
                       runtime.BindHostQuadIndexBuffer(std::span<const u8>{}, Maxwell::IndexFormat{},
                                                       u32{}, u32{}, bool{});
@@ -1321,13 +1364,13 @@ void BufferCache<P>::BindHostIndexBuffer() {
         // (Fast RMX) issue ~150 such draws a frame. Expand indices only the CPU wrote on the
         // host instead. The pass reads `count` indices from the start of the binding.
         constexpr u64 HOST_QUAD_LIMIT = static_cast<u64>(256_KiB);
-        const bool is_quads = draw_state.topology == Maxwell::PrimitiveTopology::Quads;
-        const bool is_strip = draw_state.topology == Maxwell::PrimitiveTopology::QuadStrip;
-        const u32 count = draw_state.index_buffer.count;
-        const u64 quad_bytes_64 = u64{count} * u64{draw_state.index_buffer.FormatSizeInBytes()};
+        const bool is_quads = indices.topology == Maxwell::PrimitiveTopology::Quads;
+        const bool is_strip = indices.topology == Maxwell::PrimitiveTopology::QuadStrip;
+        const u32 count = indices.count;
+        const u64 quad_bytes_64 = u64{count} * u64{indices.index_bytes};
         const DAddr address = channel_state->index_buffer.device_addr;
         if ((is_quads || is_strip) && count >= 4 && !current_draw_indirect &&
-            draw_state.inline_index_draw_indexes.empty() && quad_bytes_64 <= u64{size} &&
+            indices.inline_indices.empty() && quad_bytes_64 <= u64{size} &&
             quad_bytes_64 <= HOST_QUAD_LIMIT) {
             const u32 quad_bytes = static_cast<u32>(quad_bytes_64);
             if (!(HasGpuModifiedRanges() && MayHaveGpuWrites(address, quad_bytes) &&
@@ -1336,7 +1379,7 @@ void BufferCache<P>::BindHostIndexBuffer() {
                 device_memory.ReadBlockUnsafe(address, host_quad_indices.data(), quad_bytes);
                 runtime.BindHostQuadIndexBuffer(
                     std::span<const u8>(host_quad_indices.data(), quad_bytes),
-                    draw_state.index_buffer.format, draw_state.index_buffer.first, count, is_strip);
+                    indices.format, indices.first, count, is_strip);
                 return;
             }
         }
@@ -1347,14 +1390,14 @@ void BufferCache<P>::BindHostIndexBuffer() {
         // Direct draws read [first, first + count) only; indirect ones may read the whole binding.
         constexpr u32 HOST_WIDEN_LIMIT = static_cast<u32>(64_KiB);
         constexpr u32 HOST_WIDEN_MAX_BINDING = static_cast<u32>(4_MiB);
-        const u32 skip = current_draw_indirect ? 0 : std::min(draw_state.index_buffer.first, size);
+        const u32 skip = current_draw_indirect ? 0 : std::min(indices.first, size);
         const DAddr address = channel_state->index_buffer.device_addr + skip;
         const u32 widen_size =
-            current_draw_indirect ? size : std::min(draw_state.index_buffer.count, size - skip);
-        if (draw_state.index_buffer.format == Maxwell::IndexFormat::UnsignedByte &&
-            draw_state.topology != Maxwell::PrimitiveTopology::Quads &&
-            draw_state.topology != Maxwell::PrimitiveTopology::QuadStrip &&
-            draw_state.inline_index_draw_indexes.empty() && widen_size != 0 &&
+            current_draw_indirect ? size : std::min(indices.count, size - skip);
+        if (indices.format == Maxwell::IndexFormat::UnsignedByte &&
+            indices.topology != Maxwell::PrimitiveTopology::Quads &&
+            indices.topology != Maxwell::PrimitiveTopology::QuadStrip &&
+            indices.inline_indices.empty() && widen_size != 0 &&
             widen_size <= HOST_WIDEN_LIMIT && size <= HOST_WIDEN_MAX_BINDING &&
             runtime.WidensUint8IndicesOnHost() &&
             !(HasGpuModifiedRanges() && MayHaveGpuWrites(address, widen_size) &&
@@ -1363,28 +1406,27 @@ void BufferCache<P>::BindHostIndexBuffer() {
             device_memory.ReadBlockUnsafe(address, host_uint8_indices.data(), widen_size);
             runtime.BindHostUint8IndexBuffer(
                 std::span<const u8>(host_uint8_indices.data(), widen_size), skip,
-                maxwell3d->regs.primitive_restart.enabled != 0);
+                RestartsPrimitives());
             return;
         }
     }
-    if (!draw_state.inline_index_draw_indexes.empty()) [[unlikely]] {
+    if (!indices.inline_indices.empty()) [[unlikely]] {
         Async_Buffer upload_staging = runtime.UploadStagingBuffer(size);
         std::array<BufferCopy, 1> copies{
             {BufferCopy{.src_offset = upload_staging.offset, .dst_offset = 0, .size = size}}};
         std::memcpy(upload_staging.mapped_span.data(),
-                    draw_state.inline_index_draw_indexes.data(), size);
+                    indices.inline_indices.data(), size);
         runtime.CopyBuffer(buffer, upload_staging.buffer, copies, true);
     } else {
         SynchronizeBuffer(buffer, channel_state->index_buffer.device_addr, size);
     }
     buffer.MarkUsage(offset, size);
-    const u32 index_bytes = draw_state.index_buffer.FormatSizeInBytes();
-    const u32 idx_first = current_draw_indirect ? 0u : draw_state.index_buffer.first;
-    const u32 idx_count = current_draw_indirect && index_bytes != 0
-                              ? size / index_bytes
-                              : draw_state.index_buffer.count;
-    runtime.BindIndexBuffer(draw_state.topology, draw_state.index_buffer.format, idx_first,
-                            idx_count, buffer, offset, size);
+    const u32 idx_first = current_draw_indirect ? 0u : indices.first;
+    const u32 idx_count = current_draw_indirect && indices.index_bytes != 0
+                              ? size / indices.index_bytes
+                              : indices.count;
+    runtime.BindIndexBuffer(indices.topology, indices.format, idx_first, idx_count, buffer, offset,
+                            size);
 }
 
 template <class P>
@@ -1432,7 +1474,7 @@ void BufferCache<P>::BindHostVertexBuffers() {
             const Binding& binding = channel_state->vertex_buffers[index];
             Buffer& buffer = slot_buffers[binding.buffer_id];
 
-            const u32 stride = maxwell3d->regs.vertex_streams[index].stride;
+            const u32 stride = VertexStride(index);
             const u32 offset = buffer.Offset(binding.device_addr);
             buffer.MarkUsage(offset, binding.size);
 
@@ -1600,14 +1642,13 @@ void BufferCache<P>::BindHostGraphicsTextureBuffers(size_t stage) {
 
 template <class P>
 void BufferCache<P>::BindHostTransformFeedbackBuffers() {
-    if (maxwell3d->regs.transform_feedback_enabled == 0) {
+    if (!CapturesOutputs()) {
         return;
     }
     HostBindings<typename P::Buffer> host_bindings;
     for (u32 index = 0; index < NUM_TRANSFORM_FEEDBACK_BUFFERS; ++index) {
         const Binding& binding = channel_state->transform_feedback_buffers[index];
-        if (maxwell3d->regs.transform_feedback.controls[index].varying_count == 0 &&
-            maxwell3d->regs.transform_feedback.controls[index].stride == 0) {
+        if (!CurrentCaptureBuffer(index).has_outputs) {
             break;
         }
         Buffer& buffer = slot_buffers[binding.buffer_id];
@@ -1763,16 +1804,15 @@ template <class P>
 void BufferCache<P>::UpdateIndexBuffer() {
     // We have to check for the dirty flags and index count
     // The index count is currently changed without updating the dirty flags
-    const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
-    const Tegra::Engines::IndexBuffer& index_buffer_ref = draw_state.index_buffer;
     Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
     if (!flags[Dirty::IndexBuffer]) {
         return;
     }
     flags[Dirty::IndexBuffer] = false;
     channel_state->is_index_buffer_sparse = false;
-    if (!draw_state.inline_index_draw_indexes.empty()) [[unlikely]] {
-        u32 inline_index_size = static_cast<u32>(draw_state.inline_index_draw_indexes.size());
+    const IndexRange indices = CurrentIndexRange();
+    if (!indices.inline_indices.empty()) [[unlikely]] {
+        u32 inline_index_size = static_cast<u32>(indices.inline_indices.size());
         u32 buffer_size = Common::AlignUp(inline_index_size, CACHING_PAGESIZE);
         if (inline_buffer_id == NULL_BUFFER_ID) [[unlikely]] {
             inline_buffer_id = CreateBuffer(0, buffer_size);
@@ -1789,12 +1829,11 @@ void BufferCache<P>::UpdateIndexBuffer() {
         return;
     }
 
-    const GPUVAddr gpu_addr_begin = index_buffer_ref.StartAddress();
-    const GPUVAddr gpu_addr_end = index_buffer_ref.EndAddress();
+    const GPUVAddr gpu_addr_begin = indices.begin;
+    const GPUVAddr gpu_addr_end = indices.end;
     const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr_begin);
     const u32 address_size = static_cast<u32>(gpu_addr_end - gpu_addr_begin);
-    const u32 draw_size =
-        (index_buffer_ref.count + index_buffer_ref.first) * index_buffer_ref.FormatSizeInBytes();
+    const u32 draw_size = (indices.count + indices.first) * indices.index_bytes;
     const u32 size = std::min(address_size, draw_size);
     if (size == 0 || !device_addr) {
         channel_state->index_buffer = NULL_BINDING;
@@ -1826,8 +1865,10 @@ void BufferCache<P>::UpdateVertexBuffers() {
     }
     flags[Dirty::VertexBuffers] = false;
 
-    for (u32 index = 0; index < NUM_VERTEX_BUFFERS; ++index) {
-        UpdateVertexBuffer(index);
+    using Flags = Tegra::Engines::Maxwell3D::DirtyState::Flags;
+    const Flags buffers = (flags >> Dirty::VertexBuffer0) & Flags{(u64{1} << NUM_VERTEX_BUFFERS) - 1};
+    for (u64 left = buffers.to_ullong(); left != 0; left &= left - 1) {
+        UpdateVertexBuffer(static_cast<u32>(std::countr_zero(left)));
     }
 }
 
@@ -1836,33 +1877,25 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
     if (!maxwell3d->dirty.flags[Dirty::VertexBuffer0 + index]) {
         return;
     }
-    const Maxwell::VertexStream& array = maxwell3d->regs.vertex_streams[index];
-    u32 stride = array.stride;
-    bool enabled = array.enable != 0;
-#ifdef NXEMU_GPU_IR
-    GPUVAddr gpu_addr_begin{};
-    GPUVAddr gpu_addr_end{};
-    const VideoCommon::IR::VertexBuffersBlock* const block = ir_vertex_buffers;
-    if (block != nullptr) {
-        // Step 3 of the GPU IR: the stream comes from the draw's block. A stream enabled at
-        // address 0 is no buffer either way.
-        const VideoCommon::IR::VertexBuffersBlock::Buffer& buffer = block->buffers[index];
-        if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
-            const GPUVAddr reg_begin = array.Address();
-            const GPUVAddr reg_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
-            if (buffer.stride != stride ||
-                (buffer.address != 0 && (!enabled || buffer.address != reg_begin ||
-                                         buffer.limit + 1 != reg_end)) ||
-                (buffer.address == 0 && enabled && reg_begin != 0)) {
-                VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::VertexBuffers);
-            }
+    const VideoCommon::IR::VertexBuffersBlock::Buffer& range =
+        ir_draw->vertex_buffers->buffers[index];
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
+        // A stream enabled at address 0 is no buffer either way
+        const Maxwell::VertexStream& array = maxwell3d->regs.vertex_streams[index];
+        const GPUVAddr reg_begin = array.Address();
+        const GPUVAddr reg_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
+        const bool reg_enabled = array.enable != 0;
+        if (range.stride != array.stride ||
+            (range.address != 0 && (!reg_enabled || range.address != reg_begin ||
+                                    range.address + range.size != reg_end)) ||
+            (range.address == 0 && reg_enabled && reg_begin != 0)) {
+            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::VertexBuffers);
         }
-        stride = buffer.stride;
-        enabled = buffer.address != 0;
-        gpu_addr_begin = buffer.address;
-        gpu_addr_end = buffer.limit + 1;
     }
-#endif
+    const u32 stride = range.stride;
+    const bool enabled = range.address != 0;
+    const GPUVAddr gpu_addr_begin = range.address;
+    const GPUVAddr gpu_addr_end = range.address + range.size;
     // Rebasing a vertex buffer does not change its input layout. On Vulkan devices
     // without extended dynamic state, only a changed stride requires a refresh.
     if (runtime.NeedsVertexInputStrideTracking()) {
@@ -1873,15 +1906,6 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
         maxwell3d->dirty.flags[Dirty::VertexBuffer0 + index] = false;
         return;
     }
-#ifdef NXEMU_GPU_IR
-    if (block == nullptr) {
-        gpu_addr_begin = array.Address();
-        gpu_addr_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
-    }
-#else
-    const GPUVAddr gpu_addr_begin = array.Address();
-    const GPUVAddr gpu_addr_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
-#endif
     const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr_begin);
     const u32 address_size = static_cast<u32>(gpu_addr_end - gpu_addr_begin);
     u32 size = address_size; // TODO: Analyze stride and number of vertices
@@ -1962,7 +1986,7 @@ void BufferCache<P>::UpdateTextureBuffers(size_t stage) {
 
 template <class P>
 void BufferCache<P>::UpdateTransformFeedbackBuffers() {
-    if (maxwell3d->regs.transform_feedback_enabled == 0) {
+    if (!CapturesOutputs()) {
         return;
     }
     for (u32 index = 0; index < NUM_TRANSFORM_FEEDBACK_BUFFERS; ++index) {
@@ -1972,18 +1996,18 @@ void BufferCache<P>::UpdateTransformFeedbackBuffers() {
 
 template <class P>
 void BufferCache<P>::UpdateTransformFeedbackBuffer(u32 index) {
-    const Maxwell::TransformFeedback::Buffer& binding = maxwell3d->regs.transform_feedback.buffers[index];
-    const GPUVAddr gpu_addr = binding.Address() + binding.start_offset;
-    u32 size = binding.size;
+    const CaptureBuffer capture = CurrentCaptureBuffer(index);
+    const GPUVAddr gpu_addr = capture.address;
+    u32 size = capture.size;
     const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr);
     // The size register is signed: a negative size read as unsigned asks for a buffer of nearly
     // 4 GiB (Metroid Prime Remastered's Morph Ball). Keep a large binding to the range mapped
     // linearly from its start.
-    if (binding.enable != 0 && device_addr &&
+    if (capture.is_enabled && device_addr &&
         (!gpu_memory->IsWithinGPUAddressRange(gpu_addr + size) || size >= 64_MiB)) {
         size = static_cast<u32>(gpu_memory->MaxContinuousRange(gpu_addr, size));
     }
-    if (binding.enable == 0 || size == 0 || !device_addr) {
+    if (!capture.is_enabled || size == 0 || !device_addr) {
         channel_state->transform_feedback_buffers[index] = NULL_BINDING;
         return;
     }

@@ -113,21 +113,17 @@ struct hash<Metal::ComputePipelineCacheKey> {
 
 namespace Metal {
 
-/// Whether @p factor references the shader's second colour output.
-[[nodiscard]] bool IsDualSourceBlendFactor(
-    Tegra::Engines::Maxwell3D::Regs::Blend::Factor factor);
-
 /// Whether attachment 0 blends against a second source colour. Shared with the
 /// rasterizer, it changes the fragment shader's declared outputs so both the
 /// recompiler and the pipeline key need it.
 [[nodiscard]] bool ComputeAttachment0DualSourceBlend(
-    const Tegra::Engines::Maxwell3D::Regs& regs);
+    const VideoCommon::IR::TargetsBlock& targets, const VideoCommon::IR::BlendBlock& blend);
 
-/// How the shader has to declare vertex input @p index, given what the vertex
+/// How the shader has to declare a vertex input, given what the vertex
 /// descriptor will hand it. The rasterizer calls this while building the
 /// pipeline key, see the definition for why the two have to agree.
 [[nodiscard]] Shader::AttributeType AttributeTypeOf(
-    const Tegra::Engines::Maxwell3D::Regs& regs, size_t index);
+    const VideoCommon::IR::VertexInputBlock::Attribute& attribute);
 
 /// Compiles and caches Metal pipelines from guest shader programs. Shaped like
 /// the Vulkan pipeline cache. Its Shader::Profile turns off capabilities Metal

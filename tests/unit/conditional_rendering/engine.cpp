@@ -12,6 +12,7 @@
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/engines/puller.h"
 #include "yuzu_video_core/dma_pusher.h"
+#include "yuzu_video_core/ir/maxwell_frontend.h"
 using Maxwell3D=Tegra::Engines::Maxwell3D;
 struct Fixture;
 namespace Engines {
@@ -77,7 +78,16 @@ struct Fixture {
  // Queued methods for the execute side: the test runs single-threaded, so publish right
  // after every call that has one (PublishWords=1) instead of batching like production.
  static constexpr u32 PublishWords = 1;
- std::vector<u32> stream;
+ Engines::WordStream stream;
+ static constexpr u32 MethodHeader(u32 kind,u32 method){return kind|method<<8;}
+ bool stream_run_open{};
+ // No register belongs to an IR block here
+ std::array<u8,Regs::NUM_REGS> ir_use_indices{};
+ std::array<VideoCommon::IR::RegisterUse,1> ir_use_values{};
+ VideoCommon::IR::RegisterUseTable ir_uses{ir_use_indices.data(),ir_use_values.data()};
+ VideoCommon::IR::RegisterUse ir_dirty{};
+ bool ir_draw_queued{};
+ void EmitIrBlocks(){}
  struct { std::array<u8, MacroRegistersStart> generation_kinds{}; } dirty;
  std::array<unsigned, 2> generations{};
  Fixture(){ for(u32 i=0;i<Regs::NUM_REGS;++i) execution_mask[i]=IsMethodExecutable(i); }
@@ -87,7 +97,7 @@ struct Fixture {
  bool ShouldExecuteClear();
  bool RenderConditionPasses(bool);
  std::optional<Regs::ReportSemaphore::Compare> ReadRenderCondition(bool,bool);
- void ProcessMethodCall(u32,u32,u32);
+ void ProcessMethodCall(u32,u32);
  void CallMethod(u32,u32,bool);
  void PushMethod(u32 m,u32 a){method_sink.emplace_back(m,a);}
  void ProcessDirtyRegisters(u32 m,u32 a){regs.reg_array[m]=a;}
@@ -101,11 +111,12 @@ struct Fixture {
  void FrontMethodCall(u32,u32,u32){}
  u32 stale_count{}; void FrontStaleMethod(u32){}
  void Publish(){
-  for(size_t i=0;i+3<=stream.size();i+=3){
-   ProcessDirtyRegisters(stream[i],stream[i+1]);
-   ProcessMethodCall(stream[i],stream[i+1],stream[i+2]);
+  for(size_t i=0;i+2<=stream.Size();i+=2){
+   const u32 method=stream[i]>>8;
+   ProcessDirtyRegisters(method,stream[i+1]);
+   ProcessMethodCall(method,stream[i+1]);
   }
-  stream.clear();
+  stream.Clear();
  }
 };
 struct Dma {

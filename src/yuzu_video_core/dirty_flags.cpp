@@ -7,80 +7,34 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/dirty_flags.h"
 
-#define OFF(field_name) MAXWELL3D_REG_INDEX(field_name)
-#define NUM(field_name) (sizeof(::Tegra::Engines::Maxwell3D::Regs::field_name) / (sizeof(u32)))
-
 namespace VideoCommon::Dirty {
-namespace {
+
 using Tegra::Engines::Maxwell3D;
 
-void SetupDirtyVertexBuffers(Maxwell3D::DirtyState::Tables& tables) {
-    static constexpr std::size_t num_array = 3;
-    for (std::size_t i = 0; i < Maxwell3D::Regs::NumVertexArrays; ++i) {
-        const std::size_t array_offset = OFF(vertex_streams) + i * NUM(vertex_streams[0]);
-        const std::size_t limit_offset =
-            OFF(vertex_stream_limits) + i * NUM(vertex_stream_limits[0]);
-
-        FillBlock(tables, array_offset, num_array, VertexBuffer0 + i, VertexBuffers);
-        FillBlock(tables, limit_offset, NUM(vertex_stream_limits), VertexBuffer0 + i,
-                  VertexBuffers);
+void SetGroupFlags(GroupFlags& table, IR::StateGroup group, std::initializer_list<int> flags) {
+    for (const int flag : flags) {
+        table[static_cast<std::size_t>(group)][flag] = true;
     }
 }
 
-void SetupIndexBuffer(Maxwell3D::DirtyState::Tables& tables) {
-    FillBlock(tables[0], OFF(index_buffer), NUM(index_buffer), IndexBuffer);
-}
-
-void SetupDirtyDescriptors(Maxwell3D::DirtyState::Tables& tables) {
-    FillBlock(tables[0], OFF(tex_header), NUM(tex_header), Descriptors);
-    FillBlock(tables[0], OFF(tex_sampler), NUM(tex_sampler), Descriptors);
-}
-
-void SetupDirtyRenderTargets(Maxwell3D::DirtyState::Tables& tables) {
-    static constexpr std::size_t num_per_rt = NUM(rt[0]);
-    static constexpr std::size_t begin = OFF(rt);
-    static constexpr std::size_t num = num_per_rt * Maxwell3D::Regs::NumRenderTargets;
-    for (std::size_t rt = 0; rt < Maxwell3D::Regs::NumRenderTargets; ++rt) {
-        FillBlock(tables[0], begin + rt * num_per_rt, num_per_rt, ColorBuffer0 + rt);
+GroupFlags CommonGroupFlags() {
+    GroupFlags table{};
+    for (int i = 0; i < static_cast<int>(IR::TargetsBlock::MaxColors); ++i) {
+        SetGroupFlags(table,
+                      static_cast<IR::StateGroup>(static_cast<int>(IR::StateGroup::Color0) + i),
+                      {RenderTargets, ColorBuffer0 + i});
     }
-    FillBlock(tables[1], begin, num, RenderTargets);
-    FillBlock(tables[0], OFF(surface_clip), NUM(surface_clip), RenderTargets);
-
-    tables[0][OFF(rt_control)] = RenderTargets;
-    tables[1][OFF(rt_control)] = RenderTargetControl;
-
-    // The sample count is part of every color and depth target. A game can switch it while
-    // keeping the same target address and size, so all targets must be looked up again.
-    tables[0][OFF(anti_alias_samples_mode)] = RenderTargets;
-    tables[1][OFF(anti_alias_samples_mode)] = RenderTargetControl;
-
-    static constexpr std::array zeta_flags{ZetaBuffer, RenderTargets};
-    for (std::size_t i = 0; i < std::size(zeta_flags); ++i) {
-        const u8 flag = zeta_flags[i];
-        Maxwell3D::DirtyState::Table& table = tables[i];
-        table[OFF(zeta_enable)] = flag;
-        table[OFF(zeta_size.width)] = flag;
-        table[OFF(zeta_size.height)] = flag;
-        // The depth sample count also follows target-independent rasterization
-        table[OFF(tir_mode)] = flag;
-        table[OFF(anti_alias_raster)] = flag;
-        FillBlock(table, OFF(zeta), NUM(zeta), flag);
-    }
+    SetGroupFlags(table, IR::StateGroup::Depth, {RenderTargets, ZetaBuffer});
+    SetGroupFlags(table, IR::StateGroup::RenderArea, {RenderTargets});
+    SetGroupFlags(table, IR::StateGroup::OutputSlots, {RenderTargets, RenderTargetControl});
+    SetGroupFlags(table, IR::StateGroup::VertexBuffers, {VertexBuffers});
+    SetGroupFlags(table, IR::StateGroup::Programs, {Shaders});
+    SetGroupFlags(table, IR::StateGroup::IndexBuffer, {IndexBuffer});
+    return table;
 }
 
-void SetupDirtyShaders(Maxwell3D::DirtyState::Tables& tables) {
-    FillBlock(tables[0], OFF(pipelines), NUM(pipelines[0]) * Maxwell3D::Regs::MaxShaderProgram,
-              Shaders);
-    FillBlock(tables[0], OFF(program_region), NUM(program_region), Shaders);
-}
-} // Anonymous namespace
-
-void SetupDirtyFlags(Maxwell3D::DirtyState::Tables& tables) {
-    SetupDirtyVertexBuffers(tables);
-    SetupIndexBuffer(tables);
-    SetupDirtyDescriptors(tables);
-    SetupDirtyRenderTargets(tables);
-    SetupDirtyShaders(tables);
+void TakeChangesFromBlocks(Maxwell3D::DirtyState& dirty) {
+    dirty.UpdateRegisterEffects();
 }
 
 } // namespace VideoCommon::Dirty

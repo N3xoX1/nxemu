@@ -23,6 +23,18 @@ target_include_directories(test_coherence_lifetime PRIVATE "${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_coherence_lifetime PRIVATE yuzu_common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_coherence_lifetime LINUX)
 
+add_executable(test_gpu_ir gpu_ir/gpu_ir.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_frontend.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp")
+target_include_directories(test_gpu_ir PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/fmt/include"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+target_compile_definitions(test_gpu_ir PRIVATE FMT_HEADER_ONLY)
+target_link_libraries(test_gpu_ir PRIVATE nxemu_test_support Threads::Threads)
+nxemu_unit_test(test_gpu_ir LINUX)
+
 add_executable(test_lazy_page_tables memory_reclaim/lazy_page_tables.cpp)
 target_link_libraries(test_lazy_page_tables PRIVATE nxemu_test_support yuzu_common common)
 nxemu_unit_test(test_lazy_page_tables LINUX)
@@ -502,7 +514,7 @@ add_custom_command(
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/vertex_input/extract.py"
         "${CMAKE_SOURCE_DIR}" "${_vertex_input_generated}"
     DEPENDS vertex_input/extract.py
-        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_rasterizer.cpp"
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_draw_state.cpp"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_buffer_cache.cpp"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/maxwell_to_vk.cpp"

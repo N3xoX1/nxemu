@@ -9,6 +9,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/state_changes.h"
 
 namespace Tegra {
 namespace Control {
@@ -24,10 +25,6 @@ enum : u8 {
     First = VideoCommon::Dirty::LastCommonEntry,
 
     VertexInput,
-    VertexAttribute0,
-    VertexAttribute31 = VertexAttribute0 + 31,
-    VertexBinding0,
-    VertexBinding31 = VertexBinding0 + 31,
 
     Viewports,
     Scissors,
@@ -68,6 +65,8 @@ static_assert(Last <= std::numeric_limits<u8>::max());
 
 } // namespace Dirty
 
+struct DynamicFeatures;
+
 class StateTracker {
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
@@ -78,6 +77,7 @@ public:
         (*flags) |= invalidation_flags;
         current_topology = INVALID_TOPOLOGY;
         stencil_reset = true;
+        last_depth_bias_enable = UNKNOWN_BOOL;
     }
 
     void InvalidateViewports() {
@@ -134,10 +134,6 @@ public:
         bool result = old_value != new_value;
         old_value = new_value;
         return result;
-    }
-
-    bool TouchStencilSide(bool two_sided_stencil_new) {
-        return ExchangeCheck(two_sided_stencil, two_sided_stencil_new) || stencil_reset;
     }
 
     bool CheckStencilReferenceFront(u32 new_value) {
@@ -254,7 +250,33 @@ public:
         return has_changed;
     }
 
+    bool CheckDepthBiasEnable(bool enable) {
+        const u8 value = enable ? 1U : 0U;
+        if (last_depth_bias_enable == value) {
+            return false;
+        }
+        last_depth_bias_enable = value;
+        return true;
+    }
+
     void SetupTables(Tegra::Control::ChannelState& channel_state);
+
+    /// Restricts dynamic and invalidation flags to the dynamic state this device actually handles
+    void Configure(const DynamicFeatures& features);
+
+    /// Groups that are in the pipeline key of some devices, and dynamic state on this one
+    static VideoCommon::IR::GroupMask DynamicGroups(const DynamicFeatures& features);
+
+    /// Adds the state that changed to what the command buffer lacks. Register writes mark nothing.
+    static void AddChanges(Tegra::Engines::Maxwell3D& maxwell3d,
+                           const VideoCommon::IR::StateChanges& changes,
+                           VideoCommon::IR::GroupMask dynamic_groups);
+
+    /// False when the command buffer already has all the dynamic state of the blocks, but for
+    /// what depends on the topology
+    bool HasDynamicChanges() const {
+        return (*flags & dynamic_flags).any();
+    }
 
     void ChangeChannel(Tegra::Control::ChannelState& channel_state);
 
@@ -262,6 +284,7 @@ public:
 
 private:
     static constexpr Maxwell::PrimitiveTopology INVALID_TOPOLOGY = static_cast<Maxwell::PrimitiveTopology>(~0u);
+    static constexpr u8 UNKNOWN_BOOL = 2;
 
     bool Exchange(std::size_t id, bool new_value) const noexcept {
         const bool is_dirty = (*flags)[id];
@@ -278,11 +301,12 @@ private:
     Tegra::Engines::Maxwell3D::DirtyState::Flags* flags;
     Tegra::Engines::Maxwell3D::DirtyState::Flags default_flags;
     Tegra::Engines::Maxwell3D::DirtyState::Flags invalidation_flags;
+    Tegra::Engines::Maxwell3D::DirtyState::Flags dynamic_flags;
     Maxwell::PrimitiveTopology current_topology = INVALID_TOPOLOGY;
-    bool two_sided_stencil = false;
     StencilProperties front{};
     StencilProperties back{};
     bool stencil_reset = false;
+    u8 last_depth_bias_enable = UNKNOWN_BOOL;
 };
 
 } // namespace Vulkan
