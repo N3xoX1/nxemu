@@ -683,6 +683,12 @@ class HLE_BindShader final : public HLEMacroImpl {
 public:
     explicit HLE_BindShader(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    bool ChangesDrawState() const override {
+        // Games call it for every draw, most of the time with the program that is bound already.
+        // Execute tells the changes.
+        return false;
+    }
+
     u32 WrittenIrKinds() const override {
         return VideoCommon::IR::KindBit(VideoCommon::IR::BlockKind::Programs);
     }
@@ -692,6 +698,36 @@ public:
     }
 
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
+        return true;
+    }
+
+    bool LowerToWrites(const std::vector<u32>& parameters) override {
+        const u32 index = parameters[0];
+        const u32 bind_group = parameters[3] & 0x7F;
+        if (index >= NUM_PROGRAMS || bind_group >= Maxwell3D::Regs::MaxShaderStage) {
+            return false;
+        }
+        if (parameters[1] == maxwell3d.front_regs.shadow_scratch[28 + index]) {
+            // Bound already: games call the macro for every draw
+            return true;
+        }
+        const u32 address = parameters[4];
+        const std::array<RegisterWrite, 6> writes{{
+            {static_cast<u32>(MAXWELL3D_REG_INDEX(pipelines) +
+                              offsetof(Maxwell3D::Regs::Pipeline, offset) / sizeof(u32)) +
+                 index * static_cast<u32>(sizeof(Maxwell3D::Regs::Pipeline) / sizeof(u32)),
+             parameters[2]},
+            {static_cast<u32>(MAXWELL3D_REG_INDEX(shadow_scratch)) + 28 + index, parameters[1]},
+            {static_cast<u32>(MAXWELL3D_REG_INDEX(shadow_scratch)) + 34 + index, parameters[2]},
+            {MAXWELL3D_REG_INDEX(const_buffer.size), 0x10000},
+            {MAXWELL3D_REG_INDEX(const_buffer.address_high), (address >> 24) & 0xFF},
+            {MAXWELL3D_REG_INDEX(const_buffer.address_low), address << 8},
+        }};
+        FrontWriteRegisters(writes);
+        maxwell3d.FrontCallMethod(
+            static_cast<u32>(MAXWELL3D_REG_INDEX(bind_groups[0].raw_config)) +
+                bind_group * static_cast<u32>(sizeof(Maxwell3D::Regs::BindGroup) / sizeof(u32)),
+            0x11);
         return true;
     }
 
@@ -720,7 +756,7 @@ public:
         }
 
         regs.pipelines[index & 0xF].offset = parameters[2];
-        maxwell3d.dirty.flags[VideoCommon::Dirty::Shaders] = true;
+        maxwell3d.OnProgramWritten();
         regs.shadow_scratch[28 + index] = parameters[1];
         regs.shadow_scratch[34 + index] = parameters[2];
 
@@ -735,6 +771,9 @@ public:
         bind_group.raw_config = 0x11;
         maxwell3d.ProcessCBBind(bind_group_id);
     }
+
+private:
+    static constexpr u32 NUM_PROGRAMS = 6;
 };
 
 class HLE_SetRasterBoundingBox final : public HLEMacroImpl {

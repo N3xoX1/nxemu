@@ -124,6 +124,7 @@
     <ClInclude Include="engines\maxwell_3d.h" />
     <ClInclude Include="engines\maxwell_dma.h" />
     <ClInclude Include="engines\puller.h" />
+    <ClInclude Include="engines\word_stream.h" />
     <ClInclude Include="engines\sw_blitter\blitter.h" />
     <ClInclude Include="engines\sw_blitter\converter.h" />
     <ClInclude Include="fence_manager.h" />

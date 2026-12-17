@@ -199,6 +199,21 @@ enum class VertexNumeric : std::uint8_t {
     Float,
 };
 
+/// What the shader reads a vertex attribute as. Shaders are made for it.
+enum class NumberKind : std::uint8_t {
+    None, ///< no attribute
+    Float,
+    SInt,
+    UInt,
+};
+
+constexpr NumberKind KindOfNumber(VertexNumeric numeric) {
+    const bool is_integer = numeric == VertexNumeric::SInt || numeric == VertexNumeric::UInt;
+    const NumberKind integer = numeric == VertexNumeric::SInt ? NumberKind::SInt : NumberKind::UInt;
+    const NumberKind other = numeric == VertexNumeric::None ? NumberKind::None : NumberKind::Float;
+    return is_integer ? integer : other;
+}
+
 /// Swizzle of one viewport output component
 enum class ViewportSwizzle : std::uint8_t {
     PositiveX,
@@ -385,7 +400,7 @@ struct BlendBlock {
     CompareOp alpha_compare; ///< Always without alpha test
     std::uint8_t logic_op_enable;
     LogicOp logic_op;
-    std::uint8_t pad;
+    std::uint8_t written_outputs; ///< bit i: the draw writes a component of color output i
 };
 
 /// What vertex attributes are made of. Strides are with the vertex buffers.
@@ -444,16 +459,60 @@ constexpr KindMask KindBit(BlockKind kind) {
     return static_cast<KindMask>(1U << static_cast<unsigned>(kind));
 }
 
-/// What a write to a register changes: the KindMask of the blocks that read it in the low bits,
-/// and for the blocks made of 32 parts (vertex buffers, vertex input) the parts in the high half.
-/// The frontend has other bits in between, see maxwell_frontend.h.
+/// What a write to a register changes: the KindMask of the blocks that read it in the low 16 bits,
+/// with other bits of the frontend (see maxwell_frontend.h), then the vertex buffers, one bit
+/// each, and the vertex attributes, one bit for two of them.
 using RegisterUse = std::uint64_t;
-constexpr unsigned UsePartsShift = 32;
-constexpr RegisterUse AllUses = RegisterUse{AllKinds} | RegisterUse{~0U} << UsePartsShift;
+
+/// The use of each register, with a byte per register. The decode thread looks at it for every
+/// register write: a plain table (28 KiB) fights the register files for the first level cache.
+struct RegisterUseTable {
+    const std::uint8_t* indices{};
+    const RegisterUse* uses{};
+
+    RegisterUse operator[](std::size_t method) const {
+        return uses[indices[method]];
+    }
+};
+
+constexpr unsigned UseBuffersShift = 16;
+constexpr unsigned UseAttributesShift = 48;
+constexpr RegisterUse UseOfBuffer(std::size_t buffer) {
+    return RegisterUse{1} << (UseBuffersShift + buffer);
+}
+constexpr RegisterUse UseOfAttribute(std::size_t attribute) {
+    return RegisterUse{1} << (UseAttributesShift + attribute / 2);
+}
+constexpr RegisterUse AllUses = RegisterUse{AllKinds} | ~RegisterUse{0} << UseBuffersShift;
+
+/// Mask of the vertex buffers written
+constexpr std::uint32_t BuffersOf(RegisterUse uses) {
+    return static_cast<std::uint32_t>(uses >> UseBuffersShift);
+}
+/// Mask of the vertex attributes that may be written
+constexpr std::uint32_t AttributesOf(RegisterUse uses) {
+    std::uint32_t pairs = static_cast<std::uint32_t>(uses >> UseAttributesShift);
+    pairs = (pairs | pairs << 8) & 0x00FF00FF;
+    pairs = (pairs | pairs << 4) & 0x0F0F0F0F;
+    pairs = (pairs | pairs << 2) & 0x33333333;
+    pairs = (pairs | pairs << 1) & 0x55555555;
+    return pairs * 3;
+}
+static_assert(AttributesOf(UseOfAttribute(0) | UseOfAttribute(31)) == 0xC0000003 &&
+              AttributesOf(AllUses) == ~0U && BuffersOf(AllUses) == ~0U);
+
 /// For a writer that only knows the kinds
 constexpr RegisterUse UsesOf(KindMask kinds) {
-    return kinds != 0 ? kinds | RegisterUse{~0U} << UsePartsShift : 0;
+    RegisterUse uses = kinds;
+    if ((kinds & KindBit(BlockKind::VertexBuffers)) != 0) {
+        uses |= RegisterUse{~0U} << UseBuffersShift;
+    }
+    if ((kinds & KindBit(BlockKind::VertexInput)) != 0) {
+        uses |= ~RegisterUse{0} << UseAttributesShift;
+    }
+    return uses;
 }
+static_assert(UsesOf(AllKinds) == AllUses);
 
 /// Blocks are compared and copied as bytes
 template <typename T>
@@ -502,15 +561,6 @@ inline bool DepthBiasApplies(const RasterBlock& raster, Topology topology) {
     default:
         return raster.depth_bias_polygons != 0;
     }
-}
-
-/// Bit i is set when the draw writes a component of color output i
-inline std::uint32_t WrittenOutputs(const BlendBlock& blend) {
-    std::uint32_t outputs = 0;
-    for (std::size_t i = 0; i < blend.targets.size(); ++i) {
-        outputs |= (blend.targets[i].write_mask != 0 ? 1U : 0U) << i;
-    }
-    return outputs;
 }
 
 struct DrawCommand {

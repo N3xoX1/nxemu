@@ -50,6 +50,12 @@ Block ZeroBlock() {
     return block;
 }
 
+/// The parts of the block these writes touch
+template <typename Block>
+std::uint32_t PartsOf(RegisterUse uses) {
+    return std::is_same_v<Block, VertexBuffersBlock> ? BuffersOf(uses) : AttributesOf(uses);
+}
+
 template <typename Block>
 Block Lowered(const Regs& regs, ProgramTable& table) {
     ProgramNames names;
@@ -381,7 +387,7 @@ void TestBlend() {
     BlendBlock block = Lowered<BlendBlock>(*regs);
     Check(block.targets[0].write_mask == 0b1001 && block.targets[7].write_mask == 0b1001,
           "one color mask for every target");
-    Check(WrittenOutputs(block) == 0xFF, "every output is written");
+    Check(block.written_outputs == 0xFF, "every output is written");
     Check(block.targets[2].enable == 1 && block.targets[3].enable == 0, "blend enables");
     Check(block.targets[0].color_op == BlendOp::Max &&
               block.targets[0].src_color == BlendFactor::SrcAlpha &&
@@ -392,7 +398,7 @@ void TestBlend() {
     regs->alpha_test_enabled = 1;
     regs->alpha_test_func = Regs::ComparisonOp::Greater_GL;
     block = Lowered<BlendBlock>(*regs);
-    Check(WrittenOutputs(block) == 0b11, "a color mask per target");
+    Check(block.written_outputs == 0b11, "a color mask per target");
     Check(block.alpha_compare == CompareOp::Greater, "alpha test");
 }
 
@@ -524,7 +530,7 @@ void TestRegisterKinds() {
                         StateChanges updated{};
                         const std::uint32_t changed = LowerParts(
                             {*regs, table, names},
-                            static_cast<std::uint32_t>(uses[reg] >> UsePartsShift), partial,
+                            PartsOf<Block>(uses[reg]), partial,
                             updated);
                         Check(std::memcmp(&partial, &after, sizeof(Block)) == 0 &&
                                   std::memcmp(&updated, &changes, sizeof(changes)) == 0 &&
@@ -603,6 +609,18 @@ void TestStateChanges() {
     to.buffers[5].address = 0;
     changes = ChangesBetween(from, to);
     Check((changes.groups & GroupBit(StateGroup::VertexStrides)) != 0, "a removed vertex buffer");
+
+    // Only what the shader reads an attribute as can need another pipeline
+    VertexInputBlock input = ZeroBlock<VertexInputBlock>();
+    input.attributes[3].numeric = VertexNumeric::UNorm;
+    VertexInputBlock other = input;
+    other.attributes[3].numeric = VertexNumeric::Float;
+    other.attributes[3].offset = 8;
+    Check(ChangesBetween(input, other).groups == GroupBit(StateGroup::VertexInput),
+          "another format with the same numbers for the shader");
+    other.attributes[3].numeric = VertexNumeric::UInt;
+    Check(ChangesBetween(input, other).groups == GroupsOf(BlockKind::VertexInput),
+          "an attribute read as integers");
 }
 
 /// Sends a block as decode does and returns whether the copy of the receiver is the same
@@ -625,7 +643,7 @@ void TestBlockWords() {
     const std::array<RegisterUse, Regs::NUM_REGS> uses = LoweredRegisterUses();
     std::vector<std::size_t> vertex_registers;
     for (std::size_t reg = 0; reg < Regs::NUM_REGS; ++reg) {
-        if ((uses[reg] >> UsePartsShift) != 0) {
+        if ((uses[reg] >> UseBuffersShift) != 0) {
             vertex_registers.push_back(reg);
         }
     }
@@ -654,9 +672,10 @@ void TestBlockWords() {
             regs->reg_array[reg] = random() % 2 != 0 ? random() % 3 : random();
             written |= uses[reg];
         }
-        const std::uint32_t parts = static_cast<std::uint32_t>(written >> UsePartsShift);
-        same &= SendBlock(buffers, LowerParts(source, parts, buffers, changes), buffers_copy);
-        same &= SendBlock(input, LowerParts(source, parts, input, changes), input_copy);
+        same &= SendBlock(buffers, LowerParts(source, BuffersOf(written), buffers, changes),
+                          buffers_copy);
+        same &= SendBlock(input, LowerParts(source, AttributesOf(written), input, changes),
+                          input_copy);
     }
     Check(same, "the parts that changed are enough to follow a block");
 

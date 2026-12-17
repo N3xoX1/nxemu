@@ -71,6 +71,8 @@ static_assert(Last <= std::numeric_limits<u8>::max());
 
 } // namespace Dirty
 
+struct DynamicFeatures;
+
 class StateTracker {
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
@@ -260,10 +262,20 @@ public:
     void SetupTables(Tegra::Control::ChannelState& channel_state);
 
 #ifdef NXEMU_GPU_IR
+    /// Groups that are in the pipeline key of some devices, and dynamic state on this one
+    static VideoCommon::IR::GroupMask DynamicGroups(const DynamicFeatures& features);
+
     /// Adds the state that changed to what the command buffer lacks. With NXEMU_GPU_IR_USE this
     /// replaces the tables: register writes mark nothing.
     static void AddChanges(Tegra::Engines::Maxwell3D& maxwell3d,
-                           const VideoCommon::IR::StateChanges& changes);
+                           const VideoCommon::IR::StateChanges& changes,
+                           VideoCommon::IR::GroupMask dynamic_groups);
+
+    /// False when the command buffer already has all the dynamic state of the blocks, but for
+    /// what depends on the topology
+    bool HasDynamicChanges() const {
+        return (*flags & dynamic_flags).any();
+    }
 #endif
 
     void ChangeChannel(Tegra::Control::ChannelState& channel_state);
@@ -288,6 +300,9 @@ private:
     Tegra::Engines::Maxwell3D::DirtyState::Flags* flags;
     Tegra::Engines::Maxwell3D::DirtyState::Flags default_flags;
     Tegra::Engines::Maxwell3D::DirtyState::Flags invalidation_flags;
+#ifdef NXEMU_GPU_IR
+    Tegra::Engines::Maxwell3D::DirtyState::Flags dynamic_flags;
+#endif
     Maxwell::PrimitiveTopology current_topology = INVALID_TOPOLOGY;
     bool two_sided_stencil = false;
     StencilProperties front{};

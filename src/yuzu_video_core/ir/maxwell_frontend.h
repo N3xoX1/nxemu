@@ -26,7 +26,6 @@
 #include <memory>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 #include "yuzu_video_core/ir/block_delta.h"
 #include "yuzu_video_core/ir/ir_types.h"
@@ -36,6 +35,7 @@
 
 namespace Tegra::Engines {
 class Maxwell3D;
+class WordStream;
 }
 
 namespace VideoCommon::IR {
@@ -107,6 +107,9 @@ static_assert((AllKinds & (DrawMethodBit | DeferredFlushBit | StateUseBit)) == 0
 /// Per Maxwell3D register: the KindMask of the blocks that read it, plus DrawMethodBit /
 /// DeferredFlushBit / StateUseBit. All zero when the IR is off, so the decode side marks nothing.
 const RegisterUse* RegisterUses();
+/// The same for the decode thread
+RegisterUseTable DecodeRegisterUses();
+
 
 /// Kind of the Maxwell3D method stream entry that carries blocks
 constexpr std::uint32_t StreamKindBlocks = 8;
@@ -121,9 +124,9 @@ public:
     /// the decode registers and sent when they changed; kinds in `unknown` have a register the
     /// decode side does not know: the GPU thread builds them itself. Returns false, with the
     /// stream unchanged, when there is nothing to send.
-    /// `parts` are the parts (see RegisterUse) written since the last call.
+    /// `written` has the vertex buffers and attributes written since the last call.
     bool Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask build, KindMask unknown,
-              std::uint32_t parts, std::vector<std::uint32_t>& stream);
+              RegisterUse written, Tegra::Engines::WordStream& stream);
 
     /// Drops cached block state so the next Emit sends fresh blocks (e.g. capture restore)
     void Reset();
@@ -132,7 +135,7 @@ private:
     /// Builds the block and writes its words when it is not the one sent last. Returns where the
     /// next words go.
     template <typename Block>
-    std::uint32_t* Send(KindMask bit, const LoweringSource& source, std::uint32_t parts,
+    std::uint32_t* Send(KindMask bit, const LoweringSource& source, RegisterUse written,
                         StateChanges& changes, std::uint32_t* words);
 
     ProgramTable& program_table;

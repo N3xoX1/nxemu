@@ -266,6 +266,8 @@ private:
     void UpdateDynamicStates(const VideoCommon::IR::DrawBlocks& blocks);
     void UpdateViewportsState(const VideoCommon::IR::DrawBlocks& blocks);
     void UpdateScissorsState(const VideoCommon::IR::ViewportsBlock& block);
+    void UpdateDepthBiasEnable(const VideoCommon::IR::RasterBlock& raster,
+                               VideoCommon::IR::Topology topology);
     void UpdateStencilFaces(const VideoCommon::IR::DepthStencilBlock& block);
     void UpdateStateEnables(const VideoCommon::IR::DrawBlocks& blocks);
     void UpdateBlending(const VideoCommon::IR::DrawBlocks& blocks);

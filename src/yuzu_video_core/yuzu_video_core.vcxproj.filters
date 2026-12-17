@@ -279,6 +279,9 @@
     <ClInclude Include="engines\puller.h">
       <Filter>Header Files\engines</Filter>
     </ClInclude>
+    <ClInclude Include="engines\word_stream.h">
+      <Filter>Header Files\engines</Filter>
+    </ClInclude>
     <ClInclude Include="host1x\control.h">
       <Filter>Header Files\host1x</Filter>
     </ClInclude>

@@ -151,7 +151,8 @@ public:
         return false;
     }
 
-    /// HLE macros only. False when Execute writes only Maxwell3D::GEN_NONE registers.
+    /// HLE macros only. False when Execute writes only Maxwell3D::GEN_NONE registers, or adds the
+    /// generations itself.
     virtual bool ChangesDrawState() const {
         return true;
     }

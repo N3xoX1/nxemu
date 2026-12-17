@@ -62,6 +62,7 @@ enum class StateGroup : std::uint8_t {
     LogicOpEnable,
     // Vertex input
     VertexInput,
+    VertexNumbers, ///< the NumberKind of an attribute, also in VertexInput
     // Resource tables
     ResourceTables,
     // Not in a block: the index range of the draw
@@ -99,7 +100,7 @@ constexpr GroupMask GroupsOf(BlockKind kind) {
     case BlockKind::Blend:
         return GroupRange(StateGroup::ColorMasks, StateGroup::LogicOpEnable);
     case BlockKind::VertexInput:
-        return GroupBit(StateGroup::VertexInput);
+        return GroupRange(StateGroup::VertexInput, StateGroup::VertexNumbers);
     case BlockKind::ResourceTables:
         return GroupBit(StateGroup::ResourceTables);
     case BlockKind::Count:

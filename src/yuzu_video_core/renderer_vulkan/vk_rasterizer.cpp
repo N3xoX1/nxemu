@@ -546,7 +546,7 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
     bool writes_depth;
 #ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
-        color_mask = VideoCommon::IR::WrittenOutputs(*ir_draw->blend);
+        color_mask = ir_draw->blend->written_outputs;
         writes_depth = ir_draw->depth_stencil->depth_write != 0 ||
                        ir_draw->depth_stencil->stencil_test != 0;
     } else
@@ -686,7 +686,7 @@ void RasterizerVulkan::TakeBlockChanges() {
     }
     if (VideoCommon::IR::MaxwellFrontend* const ir = maxwell3d->draw_manager->IrFrontend()) {
         if (ir->HasChanges()) {
-            StateTracker::AddChanges(*maxwell3d, ir->TakeChanges());
+            StateTracker::AddChanges(*maxwell3d, ir->TakeChanges(), pipeline_cache.DynamicGroups());
         }
     }
 }

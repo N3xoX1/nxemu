@@ -22,7 +22,16 @@ struct ProgramNames {
         ProgramSource source;
         ProgramHandle handle; ///< 0 for an empty entry
     };
-    std::array<Entry, 256> entries{};
+    ProgramHandle Find(const ProgramSource& program, ProgramTable& table) {
+        Entry& name = entries[ProgramHash(program) % entries.size()];
+        if (name.handle == 0 || name.source != program) {
+            name = {program, table.Handle(program)};
+        }
+        return name.handle;
+    }
+
+    std::array<Entry, ProgramsBlock::Count> last{}; ///< the program of each stage
+    std::array<Entry, 1024> entries{};
 };
 
 /// What blocks are made from

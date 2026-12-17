@@ -238,6 +238,30 @@ const RegisterUse* RegisterUses() {
     return table.data();
 }
 
+RegisterUseTable DecodeRegisterUses() {
+    struct Storage {
+        std::array<std::uint8_t, Maxwell::NUM_REGS> indices;
+        std::array<RegisterUse, 256> uses; ///< the first one is 0
+    };
+    static const Storage storage = [] {
+        Storage table{};
+        const RegisterUse* const uses = RegisterUses();
+        std::size_t count = 1;
+        for (std::size_t method = 0; method < Maxwell::NUM_REGS; ++method) {
+            std::size_t index = 0;
+            while (index < count && table.uses[index] != uses[method]) {
+                ++index;
+            }
+            ASSERT(index < table.uses.size());
+            table.uses[index] = uses[method];
+            table.indices[method] = static_cast<std::uint8_t>(index);
+            count = std::max(count, index + 1);
+        }
+        return table;
+    }();
+    return {storage.indices.data(), storage.uses.data()};
+}
+
 void OnFrame() {
     if (GetMode() == Mode::Off) {
         return;
@@ -258,13 +282,16 @@ void OnFrame() {
 
 template <typename Block>
 std::uint32_t* DecodeFrontend::Send(KindMask bit, const LoweringSource& source,
-                                    std::uint32_t parts, StateChanges& changes,
+                                    RegisterUse written, StateChanges& changes,
                                     std::uint32_t* words) {
     const bool first = (valid & bit) == 0;
     Block& sent = std::get<Block>(blocks);
     if constexpr (HasParts<Block>) {
         // The blocks that change most often, and few of their parts do
         const bool all = first || (all_parts & bit) != 0;
+        const std::uint32_t parts = std::is_same_v<Block, VertexBuffersBlock>
+                                        ? BuffersOf(written)
+                                        : AttributesOf(written);
         std::uint32_t changed = LowerParts(source, all ? ~0U : parts, sent, changes);
         if (first) {
             changed = ~0U;
@@ -294,8 +321,8 @@ std::uint32_t* DecodeFrontend::Send(KindMask bit, const LoweringSource& source,
 }
 
 bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask build,
-                          KindMask unknown, std::uint32_t parts,
-                          std::vector<std::uint32_t>& stream) {
+                          KindMask unknown, RegisterUse written,
+                          Tegra::Engines::WordStream& stream) {
     if ((build | unknown) == 0) {
         return false;
     }
@@ -307,14 +334,14 @@ bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask b
     const bool timed = (d.emits.Get() & TIMED_MASK) == 0;
     const Clock::time_point start = timed ? Clock::now() : Clock::time_point{};
     const LoweringSource source{maxwell3d.front_regs, program_table, program_names};
-    std::array<std::uint32_t, MaxEntryWords> entry;
-    std::uint32_t* next = entry.data() + HeaderWords;
+    std::uint32_t* const entry = stream.Reserve(MaxEntryWords);
+    std::uint32_t* next = entry + HeaderWords;
     StateChanges changes{};
     std::uint32_t sent = 0;
     ForEachKind([&]<typename Block>(std::size_t kind) {
         const KindMask bit = KindBit(static_cast<BlockKind>(kind));
         if ((build & bit) != 0) {
-            std::uint32_t* const end = Send<Block>(bit, source, parts, changes, next);
+            std::uint32_t* const end = Send<Block>(bit, source, written, changes, next);
             sent |= end != next ? bit : 0;
             next = end;
         }
@@ -322,12 +349,12 @@ bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask b
     all_parts = static_cast<KindMask>((all_parts & ~build) | unknown);
     // Built and unchanged: the GPU thread registers hold the block decode sent last
     const KindMask confirmed = static_cast<KindMask>(build & ~sent);
-    const std::size_t words = static_cast<std::size_t>(next - entry.data());
+    const std::size_t words = static_cast<std::size_t>(next - entry);
     entry[0] = StreamKindBlocks | static_cast<std::uint32_t>((words - 1) << 8);
     entry[1] = sent | static_cast<std::uint32_t>(unknown) << MaskBits |
                static_cast<std::uint32_t>(confirmed) << (2 * MaskBits);
-    std::memcpy(entry.data() + 2, &changes, sizeof(changes));
-    stream.insert(stream.end(), entry.data(), next);
+    std::memcpy(entry + 2, &changes, sizeof(changes));
+    stream.Commit(next);
     d.unknown.Add(static_cast<std::uint64_t>(std::popcount(static_cast<unsigned>(unknown))));
     d.emits.Add();
     if (timed) {

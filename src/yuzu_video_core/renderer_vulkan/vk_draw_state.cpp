@@ -64,6 +64,14 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
     const IR::DepthStencilBlock& depth_stencil = *blocks.depth_stencil;
     const IR::BlendBlock& blend = *blocks.blend;
 
+    if (!state_tracker.HasDynamicChanges()) [[likely]] {
+        // Only the enable of the depth bias also depends on the draw
+        if (device.IsExtExtendedDynamicStateSupported() &&
+            device.IsExtExtendedDynamicState2Supported()) {
+            UpdateDepthBiasEnable(raster, blocks.command.args.topology);
+        }
+        return;
+    }
     UpdateViewportsState(blocks);
     UpdateScissorsState(*blocks.viewports);
     if (state_tracker.TouchDepthBias()) {
@@ -129,17 +137,7 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
             UpdateStateEnables(blocks);
         }
         if (device.IsExtExtendedDynamicState2Supported()) {
-            // The bias has an enable for points, one for lines and one for polygons, so a draw
-            // that only changes the topology can need another one
-            const IR::Topology topology = blocks.command.args.topology;
-            const bool topology_changed = state_tracker.ChangePrimitiveTopology(
-                static_cast<Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology>(topology));
-            if (state_tracker.TouchDepthBiasEnable() || topology_changed) {
-                scheduler.Record([enable = IR::DepthBiasApplies(raster, topology)](
-                                     vk::CommandBuffer cmdbuf) {
-                    cmdbuf.SetDepthBiasEnableEXT(enable);
-                });
-            }
+            UpdateDepthBiasEnable(raster, blocks.command.args.topology);
         }
         if (device.IsExtExtendedDynamicState2ExtrasSupported() && state_tracker.TouchLogicOp()) {
             scheduler.Record([op = IrToVK::LogicOp(blend.logic_op)](vk::CommandBuffer cmdbuf) {
@@ -152,6 +150,18 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
     }
     if (has_dynamic_vertex_input && maxwell3d->dirty.flags[Dirty::VertexInput]) {
         RefreshVertexInput(*blocks.vertex_input, *blocks.vertex_buffers);
+    }
+}
+
+void RasterizerVulkan::UpdateDepthBiasEnable(const IR::RasterBlock& raster,
+                                             IR::Topology topology) {
+    // The bias has an enable for points, one for lines and one for polygons, so a draw that only
+    // changes the topology can need another one
+    const bool topology_changed = state_tracker.ChangePrimitiveTopology(
+        static_cast<Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology>(topology));
+    if (state_tracker.TouchDepthBiasEnable() || topology_changed) {
+        scheduler.Record([enable = IR::DepthBiasApplies(raster, topology)](
+                             vk::CommandBuffer cmdbuf) { cmdbuf.SetDepthBiasEnableEXT(enable); });
     }
 }
 
@@ -247,17 +257,7 @@ void RasterizerVulkan::UpdateStateEnables(const IR::DrawBlocks& blocks) {
 
 void RasterizerVulkan::UpdateBlending(const IR::DrawBlocks& blocks) {
     const IR::BlendBlock& blend = *blocks.blend;
-    // Blending is off for an integer target, and the formats do not dirty the blend state
-    u32 integer_targets = 0;
-    for (size_t index = 0; index < IR::TargetsBlock::MaxColors; ++index) {
-        const PixelFormat format = blocks.targets->output_formats[index];
-        if (format != PixelFormat::Invalid && VideoCore::Surface::IsPixelFormatInteger(format)) {
-            integer_targets |= 1U << index;
-        }
-    }
-    const bool targets_changed = integer_targets != last_integer_targets;
-    last_integer_targets = integer_targets;
-    if (!state_tracker.TouchBlending() && !targets_changed) {
+    if (!state_tracker.TouchBlending()) {
         return;
     }
     if (state_tracker.TouchColorMask()) {
@@ -266,10 +266,13 @@ void RasterizerVulkan::UpdateBlending(const IR::DrawBlocks& blocks) {
         scheduler.Record(
             [masks](vk::CommandBuffer cmdbuf) { cmdbuf.SetColorWriteMaskEXT(0, masks); });
     }
-    if (state_tracker.TouchBlendEnable() || targets_changed) {
+    if (state_tracker.TouchBlendEnable()) {
         std::array<VkBool32, IR::TargetsBlock::MaxColors> enables;
         for (size_t index = 0; index < enables.size(); ++index) {
-            const bool is_integer = ((integer_targets >> index) & 1) != 0;
+            // Blending is not defined for integer formats
+            const PixelFormat format = blocks.targets->output_formats[index];
+            const bool is_integer = format != PixelFormat::Invalid &&
+                                    VideoCore::Surface::IsPixelFormatInteger(format);
             enables[index] =
                 blend.targets[index].enable != 0 && !is_integer ? VK_TRUE : VK_FALSE;
         }

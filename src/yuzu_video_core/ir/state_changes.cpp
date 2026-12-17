@@ -162,6 +162,11 @@ StateChanges ChangesBetween(const BlendBlock& from, const BlendBlock& to) {
 StateChanges ChangesBetween(const VertexInputBlock& from, const VertexInputBlock& to) {
     StateChanges changes{};
     changes.AddIf(Differ(from, to), StateGroup::VertexInput);
+    for (std::size_t i = 0; i < VertexInputBlock::Count; ++i) {
+        changes.AddIf(KindOfNumber(from.attributes[i].numeric) !=
+                          KindOfNumber(to.attributes[i].numeric),
+                      StateGroup::VertexNumbers);
+    }
     return changes;
 }
 

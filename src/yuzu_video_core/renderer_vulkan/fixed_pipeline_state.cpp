@@ -110,13 +110,14 @@ struct ColorFormatNumbers {
     }
 };
 
+const ColorFormatNumbers COLOR_FORMAT_NUMBERS;
+
 u8 ColorFormatNumber(PixelFormat format, bool is_opaque) {
-    static const ColorFormatNumbers numbers;
     if (format == PixelFormat::Invalid) {
         return static_cast<u8>(Tegra::RenderTargetFormat::NONE);
     }
     const size_t index = static_cast<size_t>(format);
-    return is_opaque ? numbers.opaque[index] : numbers.plain[index];
+    return is_opaque ? COLOR_FORMAT_NUMBERS.opaque[index] : COLOR_FORMAT_NUMBERS.plain[index];
 }
 
 u32 DepthFormatNumber(PixelFormat format) {
@@ -441,21 +442,11 @@ void FixedPipelineState::RefreshFromBlocks(const IR::DrawBlocks& blocks,
         const IR::VertexInputBlock& input = *blocks.vertex_input;
         if (features.has_dynamic_vertex_input) {
             // Dirty flag will be reset by the command buffer update
-            static constexpr std::array<u8, 8> LUT{
-                0, // None
-                1, // SNorm
-                1, // UNorm
-                2, // SInt
-                3, // UInt
-                1, // UScaled
-                1, // SScaled
-                1, // Float
-            };
             attribute_types = 0;
             for (size_t i = 0; i < input.attributes.size(); ++i) {
                 // Attributes that read no buffer are all zero: type None
                 attribute_types |=
-                    static_cast<u64>(LUT[static_cast<size_t>(input.attributes[i].numeric)])
+                    static_cast<u64>(IR::KindOfNumber(input.attributes[i].numeric))
                     << (i * 2);
             }
         } else {

@@ -454,7 +454,6 @@ std::uint32_t LowerParts(const LoweringSource& source, std::uint32_t parts,
 
 void Lower(const LoweringSource& source, ProgramsBlock& block) {
     const MaxwellRegs& regs = source.regs;
-    constexpr std::size_t NumNames = std::tuple_size_v<decltype(ProgramNames::entries)>;
     const GpuAddress code_base = regs.program_region.Address();
     for (std::size_t i = 0; i < ProgramsBlock::Count; ++i) {
         if (!regs.IsShaderConfigEnabled(i)) {
@@ -465,12 +464,12 @@ void Lower(const LoweringSource& source, ProgramsBlock& block) {
             continue;
         }
         const ProgramSource program{code_base, code_base + regs.pipelines[i].offset};
-        ProgramNames::Entry& name = source.program_names.entries[ProgramHash(program) %
-                                                                 NumNames];
-        if (name.handle == 0 || name.source != program) {
-            name = {program, source.program_table.Handle(program)};
+        // Most of the time another stage changed, not this one
+        ProgramNames::Entry& last = source.program_names.last[i];
+        if (last.handle == 0 || last.source != program) {
+            last = {program, source.program_names.Find(program, source.program_table)};
         }
-        block.programs[i] = name.handle;
+        block.programs[i] = last.handle;
     }
 }
 
@@ -564,6 +563,7 @@ void Lower(const LoweringSource& source, BlendBlock& block) {
         const MaxwellRegs::ColorMask& mask = regs.color_mask[regs.color_mask_common != 0 ? 0 : i];
         target.write_mask = static_cast<std::uint8_t>(mask.R | mask.G << 1 | mask.B << 2 |
                                                       mask.A << 3);
+        block.written_outputs |= static_cast<std::uint8_t>((target.write_mask != 0 ? 1U : 0U) << i);
         target.enable = ToFlag(regs.blend.enable[i]);
         if (regs.blend_per_target_enabled != 0) {
             LowerBlendTarget(regs.blend_per_target[i], target);
@@ -614,6 +614,8 @@ std::uint32_t LowerParts(const LoweringSource& source, std::uint32_t parts,
             std::memcmp(&block.attributes[i], &attribute, sizeof(attribute)) == 0 &&
             block.divisors[i] == divisor && block.instanced_mask == instanced_mask;
         changed |= (same ? 0U : 1U) << i;
+        changes.AddIf(KindOfNumber(block.attributes[i].numeric) != KindOfNumber(attribute.numeric),
+                      StateGroup::VertexNumbers);
         block.attributes[i] = attribute;
         block.divisors[i] = divisor;
         block.instanced_mask = instanced_mask;
@@ -674,7 +676,9 @@ std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses() {
     const auto mark_parts = [&table](std::size_t first, std::size_t bytes) {
         const std::size_t words = bytes / 4 / 32;
         for (std::size_t i = 0; i < words * 32; ++i) {
-            table[first + i] |= RegisterUse{1U << (i / words)} << UsePartsShift;
+            RegisterUse& uses = table[first + i];
+            uses |= (uses & KindBit(BlockKind::VertexBuffers)) != 0 ? UseOfBuffer(i / words) : 0;
+            uses |= (uses & KindBit(BlockKind::VertexInput)) != 0 ? UseOfAttribute(i / words) : 0;
         }
     };
     static_assert(MaxwellRegs::NumVertexArrays == 32 && VertexInputBlock::Count == 32 &&

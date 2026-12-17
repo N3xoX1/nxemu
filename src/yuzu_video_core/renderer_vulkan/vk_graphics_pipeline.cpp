@@ -2748,7 +2748,7 @@ std::optional<VkViewport> GraphicsPipeline::PlainViewport() const {
 u32 GraphicsPipeline::ColorWriteMask() const {
 #ifdef NXEMU_GPU_IR
     if (ir_draw != nullptr) {
-        return VideoCommon::IR::WrittenOutputs(*ir_draw->blend) & fragment_color_write_mask;
+        return ir_draw->blend->written_outputs & fragment_color_write_mask;
     }
 #endif
     u32 color_write_mask{};

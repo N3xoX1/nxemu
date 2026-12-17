@@ -14,6 +14,7 @@
 #ifdef NXEMU_GPU_IR
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #endif
+#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
 
 #define OFF(field_name) MAXWELL3D_REG_INDEX(field_name)
@@ -238,6 +239,8 @@ std::array<Flags, IR::NumStateGroups> MakeGroupFlags() {
     set(IR::StateGroup::Depth, {RenderTargets, ZetaBuffer});
     set(IR::StateGroup::RenderArea, {RenderTargets});
     set(IR::StateGroup::OutputSlots, {RenderTargets, RenderTargetControl});
+    // Blending is off for an integer target
+    set(IR::StateGroup::OutputFormats, {Blending, BlendEnable});
     set(IR::StateGroup::ViewportRects, {Viewports});
     set(IR::StateGroup::Scissors, {Scissors});
     set(IR::StateGroup::ViewportSwizzles, {ViewportSwizzles});
@@ -290,13 +293,58 @@ constexpr IR::GroupMask NOT_IN_BINDINGS =
     IR::GroupBit(IR::StateGroup::Scissors) | IR::GroupBit(IR::StateGroup::LineWidth) |
     IR::GroupBit(IR::StateGroup::DepthBias) | IR::GroupBit(IR::StateGroup::SampleCounter) |
     IR::GroupBit(IR::StateGroup::StencilValues) | IR::GroupBit(IR::StateGroup::DepthBounds) |
-    IR::GroupBit(IR::StateGroup::BlendConstants) | IR::GroupBit(IR::StateGroup::VertexInput) |
+    IR::GroupBit(IR::StateGroup::BlendConstants) | IR::GroupsOf(IR::BlockKind::VertexInput) |
     IR::GroupBit(IR::StateGroup::IndexBuffer);
+
+/// Flags the dynamic state is recorded for, see RasterizerVulkan::UpdateDynamicStates
+Flags MakeDynamicFlags() {
+    Flags flags{};
+    for (const int flag : std::initializer_list<int>{
+             Viewports, RescaleViewports, Scissors, RescaleScissors, DepthBias, DepthBiasGlobal,
+             BlendConstants, DepthBounds, StencilProperties, LineWidth, CullMode, DepthCompareOp,
+             FrontFace, StencilOp, StateEnable, DepthBiasEnable, LogicOp, Blending, VertexInput}) {
+        flags[flag] = true;
+    }
+    return flags;
+}
 #endif
 } // Anonymous namespace
 
 #ifdef NXEMU_GPU_IR
-void StateTracker::AddChanges(Maxwell3D& maxwell3d, const IR::StateChanges& changes) {
+IR::GroupMask StateTracker::DynamicGroups(const DynamicFeatures& features) {
+    // As in FixedPipelineState::RefreshFromBlocks. The blend equation also tells if the shader
+    // has a second color output, so it stays in the key.
+    IR::GroupMask groups = 0;
+    if (features.has_extended_dynamic_state) {
+        groups |= IR::GroupBit(IR::StateGroup::CullMode) | IR::GroupBit(IR::StateGroup::FrontFace) |
+                  IR::GroupRange(IR::StateGroup::StencilOps, IR::StateGroup::StencilTest) |
+                  IR::GroupRange(IR::StateGroup::DepthBoundsTest, IR::StateGroup::DepthWrite);
+        if (features.has_dynamic_vertex_input || !features.has_vertex_stride_workaround) {
+            groups |= IR::GroupBit(IR::StateGroup::VertexStrides);
+        }
+    }
+    if (features.has_extended_dynamic_state_2 || features.has_extended_dynamic_state_2_extra) {
+        groups |= IR::GroupBit(IR::StateGroup::DepthBiasEnable) |
+                  IR::GroupBit(IR::StateGroup::PrimitiveRestart);
+    }
+    if (features.has_extended_dynamic_state_2_extra) {
+        groups |= IR::GroupBit(IR::StateGroup::LogicOp);
+    }
+    if (features.has_extended_dynamic_state_3_blend) {
+        groups |= IR::GroupBit(IR::StateGroup::ColorMasks);
+    }
+    if (features.has_extended_dynamic_state_3_enables) {
+        groups |= IR::GroupBit(IR::StateGroup::LogicOpEnable) |
+                  IR::GroupBit(IR::StateGroup::DepthClamp);
+    }
+    if (features.has_dynamic_vertex_input) {
+        groups |= IR::GroupBit(IR::StateGroup::VertexInput);
+    }
+    return groups;
+}
+
+void StateTracker::AddChanges(Maxwell3D& maxwell3d, const IR::StateChanges& changes,
+                              IR::GroupMask dynamic_groups) {
     Maxwell3D::DirtyState& dirty = maxwell3d.dirty;
     if (changes.groups == IR::GroupBit(IR::StateGroup::IndexBuffer)) [[likely]] {
         dirty.flags[IndexBuffer] = true;
@@ -313,7 +361,9 @@ void StateTracker::AddChanges(Maxwell3D& maxwell3d, const IR::StateChanges& chan
     if ((changes.groups & ~(VERTEX_BUFFER_GROUPS | NOT_IN_BINDINGS)) != 0) {
         maxwell3d.AddGeneration(Maxwell3D::GEN_STATE);
     }
-    dirty.pipeline_key_changed |= (changes.groups & ~NOT_IN_PIPELINE_KEY) != 0;
+    const IR::GroupMask key_groups = changes.groups & ~NOT_IN_PIPELINE_KEY;
+    dirty.pipeline_key_changed |= (key_groups & ~dynamic_groups) != 0;
+    dirty.dynamic_state_changed |= (key_groups & dynamic_groups) != 0;
 }
 #endif
 
@@ -367,6 +417,10 @@ void StateTracker::InvalidateState() {
 }
 
 StateTracker::StateTracker()
-    : flags{&default_flags}, default_flags{}, invalidation_flags{MakeInvalidationFlags()} {}
+    : flags{&default_flags}, default_flags{}, invalidation_flags{MakeInvalidationFlags()} {
+#ifdef NXEMU_GPU_IR
+    dynamic_flags = MakeDynamicFlags();
+#endif
+}
 
 } // namespace Vulkan
