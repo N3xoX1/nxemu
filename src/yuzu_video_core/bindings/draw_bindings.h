@@ -218,6 +218,12 @@ template <typename StageInfo>
         add(info.image_buffer_descriptors[i]);
     }
     for (size_t i = 0; i < info.texture_descriptors.size(); ++i) {
+        if constexpr (requires { info.texture_descriptors[i].is_direct; }) {
+            // The shader reads the handle as a uniform. There is no CPU handle to refresh.
+            if (info.texture_descriptors[i].is_direct) {
+                continue;
+            }
+        }
         add_with_sources(info.texture_descriptors[i]);
     }
     for (size_t i = 0; i < info.image_descriptors.size(); ++i) {

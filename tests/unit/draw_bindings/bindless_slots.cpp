@@ -293,6 +293,22 @@ int main() {
     TestKinds();
     TestAllocator();
     TestImageSlots();
+    {
+        ImageSlots images{8};
+        const u32 slot = images.Acquire(3, ImageKind::e2D).slot;
+        struct Write {
+            u32 binding;
+            u32 slot;
+        };
+        std::vector<Write> writes{{0, slot}, {1, slot}, {NUM_IMAGE_KINDS, slot},
+                                  {0, NULL_SLOT}, {1, slot + 1}};
+        CancelImageWrites(writes, images.SlotOf(4));
+        CancelImageWrites(writes, images.SlotOf(3));
+        images.Release(3, 5);
+        Check(writes.size() == 3 && writes[0].binding == NUM_IMAGE_KINDS &&
+                  writes[1].slot == NULL_SLOT && writes[2].slot == slot + 1,
+              "immediate delete cancels every pending kind and preserves unrelated writes");
+    }
     TestSamplerSlots();
     TestFallback();
     TestRecyclingFuzz();

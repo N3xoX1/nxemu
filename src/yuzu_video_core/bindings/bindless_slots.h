@@ -140,6 +140,16 @@ struct SlotLookup {
     bool write{};
 };
 
+/// Only unsent writes can be cancelled. Image and sampler slot numbers overlap.
+template <class Writes>
+void CancelImageWrites(Writes& writes, u32 slot) {
+    if (slot != NULL_SLOT) {
+        std::erase_if(writes, [slot](const typename Writes::value_type& write) {
+            return write.binding < NUM_IMAGE_KINDS && write.slot == slot;
+        });
+    }
+}
+
 /// Slots of image views, keyed by the index of their id
 class ImageSlots {
 public:

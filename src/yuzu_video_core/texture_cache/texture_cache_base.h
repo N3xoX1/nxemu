@@ -170,9 +170,9 @@ public:
 
     /// The id of an erased view is reused at once: a backend that hands out bindless slots by
     /// view frees the old view's slot first
-    void ReleaseBindlessSlot(ImageViewId image_view_id) {
-        if constexpr (requires { runtime.ReleaseBindlessView(image_view_id); }) {
-            runtime.ReleaseBindlessView(image_view_id);
+    void ReleaseBindlessSlot(ImageViewId image_view_id, bool immediate = false) {
+        if constexpr (requires { runtime.ReleaseBindlessView(image_view_id, immediate); }) {
+            runtime.ReleaseBindlessView(image_view_id, immediate);
         }
     }
     ~TextureCache();

@@ -705,6 +705,16 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 continue;
             }
             const LargeDescRecord& large_rec = large_desc_records[large_rec_it++];
+            const bool use_slots = pipeline.UsesSlotTables() && desc.count >= 64;
+            const auto resolve_image = [&](VideoCommon::ImageViewId id, const ImageView& view) {
+                return use_slots ? m_texture_cache_runtime.SampledImageId(id, view, desc)
+                                 : view.ResourceId(desc.type, desc.is_multisample);
+            };
+            const auto resolve_sampler = [&](VideoCommon::SamplerId id, const ImageView& view) {
+                MTL::SamplerState* const state = SamplerFor(*last_sampler_ptr, view);
+                return use_slots ? m_texture_cache_runtime.SampledSamplerId(id, *last_sampler_ptr, state)
+                                 : last_sampler_ptr->ResourceId(state);
+            };
             if (large_rec.hit_entry != nullptr) {
                 LargeSet0ArrayCacheEntry& entry = *large_rec.hit_entry;
                 const size_t u_tic = entry.unique_tic_indices.size();
@@ -768,15 +778,14 @@ void RasterizerMetal::ConfigureGraphicsResources(
                             desc_rescaled |= m_texture_cache.IsRescaling(view);
                         }
                         any_volume_copy |= view.HasVolumeCopy();
-                        const u64 resolved_id = view.ResourceId(desc.type, desc.is_multisample);
+                        const u64 resolved_id = resolve_image(view_id, view);
                         if (desc.samples_from_binding) [[unlikely]] {
                             VideoCommon::CheckQueriedTextureSamples(desc.is_multisample,
                                                                     view.Samples());
                         }
                         if (resolved_id != 0) {
                             texture_id = resolved_id;
-                            sampler_id_value =
-                                last_sampler_ptr->ResourceId(SamplerFor(*last_sampler_ptr, view));
+                            sampler_id_value = resolve_sampler(sampler_id, view);
                         }
                     }
                     entry.slots[element] = texture_id;
@@ -859,15 +868,14 @@ void RasterizerMetal::ConfigureGraphicsResources(
                     if (fill_slot != nullptr) {
                         any_volume_copy |= view.HasVolumeCopy();
                     }
-                    const u64 resolved_id = view.ResourceId(desc.type, desc.is_multisample);
+                    const u64 resolved_id = resolve_image(view_id, view);
                     if (desc.samples_from_binding) [[unlikely]] {
                         VideoCommon::CheckQueriedTextureSamples(desc.is_multisample,
                                                                 view.Samples());
                     }
                     if (resolved_id != 0) {
                         texture_id = resolved_id;
-                        sampler_id_value =
-                            last_sampler_ptr->ResourceId(SamplerFor(*last_sampler_ptr, view));
+                        sampler_id_value = resolve_sampler(sampler_id, view);
                     }
                 }
                 if (fill_slot != nullptr) {

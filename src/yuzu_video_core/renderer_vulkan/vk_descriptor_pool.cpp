@@ -53,14 +53,10 @@ static DescriptorBankInfo MakeBankInfo(std::span<const Shader::Info> infos,
         bank.storage_buffers += info.write_tracking_slots != 0 ? 1U : 0U;
         bank.texture_buffers += Accumulate(info.texture_buffer_descriptors) * texel_buffer_views;
         bank.image_buffers += Accumulate(info.image_buffer_descriptors) * texel_buffer_views;
-        bool reads_bindless{};
         for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
             // Texture tables are allocated from their own set, bindless textures from the global one
             bank.textures += desc.is_direct || desc.in_table_set || desc.is_bindless ? 0U : desc.count;
-            reads_bindless |= desc.is_bindless;
         }
-        // The bindless index buffer, counted once per stage that reads it
-        bank.uniform_buffers += reads_bindless ? 1U : 0U;
         bank.images += Accumulate(info.image_descriptors);
         bank.input_attachments += static_cast<u32>(std::popcount(info.input_attachment_mask));
     }

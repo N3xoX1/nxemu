@@ -60,9 +60,9 @@ public:
         return bindless_heap.get();
     }
 
-    void ReleaseBindlessView(VideoCommon::ImageViewId id) {
+    void ReleaseBindlessView(VideoCommon::ImageViewId id, bool immediate) {
         if (bindless_heap) {
-            bindless_heap->ReleaseImageView(id.index);
+            bindless_heap->ReleaseImageView(id.index, immediate);
         }
     }
     u64 GetReadbackTick() const;
@@ -313,6 +313,9 @@ public:
 
     ~ImageView();
 
+    u32 bindless_slot{};
+    u16 bindless_written_mask{};
+
     ImageView(const ImageView&) = delete;
     ImageView& operator=(const ImageView&) = delete;
 
@@ -396,6 +399,8 @@ class ImageAlloc : public VideoCommon::ImageAllocBase {};
 class Sampler {
 public:
     explicit Sampler(TextureCacheRuntime&, const Tegra::Texture::TSCEntry&);
+
+    std::array<u32, 2> bindless_slots{};
 
     [[nodiscard]] VkSampler Handle() const noexcept {
         return *sampler;

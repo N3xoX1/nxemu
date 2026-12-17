@@ -16,6 +16,7 @@
 
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/logging/log.h"
+#include "yuzu_video_core/bindings/bindless_slots.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
 #include "yuzu_video_core/shader_notify.h"
@@ -152,6 +153,10 @@ GraphicsPipeline::GraphicsPipeline(
         .uniforms = enabled_uniform_buffer_masks,
         .handles = handle_cbuf_masks,
     });
+    // Retain the native Tier 2 argument layout. Opt in until measured on Apple GPUs.
+    use_slot_tables = has_large_texture_array &&
+                      VideoCommon::Bindless::ParseMode(std::getenv("NXEMU_BINDLESS")) ==
+                          VideoCommon::Bindless::Mode::On;
     has_stable_bindings = !has_storage_writes && !geometry && !vtg && !uses_pointer_windows &&
                           !uses_direct_table && !uses_attachment_reads && !has_large_texture_array;
     if (const CompactStageInfo* const vertex_info = StageInfo(PipelineStage::Vertex)) {

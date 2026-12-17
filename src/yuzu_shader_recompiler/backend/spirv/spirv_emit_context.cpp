@@ -535,7 +535,7 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     : Sirit::Module(profile_.supported_spirv), profile{profile_}, runtime_info{runtime_info_},
       stage{program.stage}, texture_rescaling_index{bindings.texture_scaling_index},
       image_rescaling_index{bindings.image_scaling_index} {
-    descriptor_set = bindings.bindless_textures ? 1U : 0U;
+    descriptor_set = bindings.descriptor_set;
     // Restrict this to a dedicated counter buffer. Multiple descriptors could alias the same
     // allocation, making a read through another binding observe a partially updated value.
     if (!profile.support_int64_atomics && !program.info.uses_global_memory &&
@@ -1477,7 +1477,8 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
 
 void EmitContext::DefineRescalingInput(const Info& info) {
     if (!info.uses_rescaling_uniform && info.input_attachment_mask == 0 &&
-        info.write_tracking_slots == 0 && !info.uses_pointer_windows) {
+        info.write_tracking_slots == 0 && !info.uses_pointer_windows &&
+        !Sirit::ValidId(bindless_index_pointer)) {
         return;
     }
     DefineRescalingInputPushConstant(info);
@@ -1507,6 +1508,12 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     if (info.uses_render_area) {
         render_are_member_index = member_index++;
         members.push_back(F32[4]);
+    }
+    if (Sirit::ValidId(bindless_index_pointer)) {
+        const Id slots_type{
+            TypeStridedArray(U32[1], static_cast<u32>(PointerWindowWords{}.size()), 4u)};
+        bindless_member_index = member_index++;
+        members.push_back(slots_type);
     }
     if (info.uses_pointer_windows) {
         const u32 window_stride{NUM_POINTER_WINDOW_WORDS * static_cast<u32>(sizeof(u32))};
@@ -1551,6 +1558,11 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
         MemberDecorate(push_constant_struct, render_are_member_index, spv::Decoration::Offset,
                        RENDERAREA_LAYOUT_OFFSET);
         MemberName(push_constant_struct, render_are_member_index, "render_area");
+    }
+    if (Sirit::ValidId(bindless_index_pointer)) {
+        MemberDecorate(push_constant_struct, bindless_member_index, spv::Decoration::Offset,
+                       POINTER_WINDOWS_LAYOUT_OFFSET);
+        MemberName(push_constant_struct, bindless_member_index, "texture_slots");
     }
     if (info.uses_pointer_windows) {
         MemberDecorate(push_constant_struct, pointer_windows_member_index, spv::Decoration::Offset,
@@ -2048,7 +2060,7 @@ void EmitContext::DefineTextures(const Info& info, u32& binding, u32& scaling_in
         // Texture tables are kept in their own set, the host reuses it between draws.
         const bool in_table_set{desc.is_direct || desc.in_table_set};
         Decorate(id, spv::Decoration::Binding, in_table_set ? table_binding++ : binding++);
-        Decorate(id, spv::Decoration::DescriptorSet, in_table_set ? 1U : 0U);
+        Decorate(id, spv::Decoration::DescriptorSet, descriptor_set + u32(in_table_set));
         Name(id, NameOf(stage, desc, "tex"));
         textures.push_back({
             .id = id,
@@ -2071,28 +2083,7 @@ void EmitContext::DefineBindlessTextures(const Info& info, u32& scaling_index, u
         return;
     }
     textures.reserve(info.texture_descriptors.size());
-    u32 elements{};
-    for (const TextureDescriptor& desc : info.texture_descriptors) {
-        if (desc.is_direct || desc.in_table_set) {
-            throw LogicError("Texture tables cannot be read through bindless slots");
-        }
-        elements += desc.count;
-    }
-    // The stage reads its slot pairs from its own elements of the per-draw index buffer
-    const u32 end{index + elements};
-    const Id array_type{TypeArray(U32[4], Const((end + 3) / 4))};
-    Decorate(array_type, spv::Decoration::ArrayStride, 16U);
-    const Id block_type{TypeStruct(array_type)};
-    Decorate(block_type, spv::Decoration::Block);
-    MemberDecorate(block_type, 0U, spv::Decoration::Offset, 0U);
-    Name(block_type, "bindless_index_block");
-    bindless_indices = AddGlobalVariable(TypePointer(spv::StorageClass::Uniform, block_type),
-                                         spv::StorageClass::Uniform);
-    Decorate(bindless_indices, spv::Decoration::DescriptorSet, 1U);
-    Decorate(bindless_indices, spv::Decoration::Binding, BINDLESS_INDEX_BINDING);
-    Name(bindless_indices, "bindless_indices");
-    bindless_index_pointer = TypePointer(spv::StorageClass::Uniform, U32[1]);
-
+    bindless_index_pointer = TypePointer(spv::StorageClass::PushConstant, U32[1]);
     bindless_sampler_type = TypeSampler();
     bindless_sampler_pointer = TypePointer(spv::StorageClass::UniformConstant, bindless_sampler_type);
     bindless_samplers = AddGlobalVariable(
@@ -2102,7 +2093,6 @@ void EmitContext::DefineBindlessTextures(const Info& info, u32& scaling_index, u
     Decorate(bindless_samplers, spv::Decoration::Binding, BINDLESS_SAMPLER_BINDING);
     Name(bindless_samplers, "bindless_samplers");
     if (profile.supported_spirv >= 0x00010400) {
-        interfaces.push_back(bindless_indices);
         interfaces.push_back(bindless_samplers);
     }
     // One variable per image type: a depth and a color type can view the same array
@@ -2163,7 +2153,7 @@ void EmitContext::DefineRuntimeSamplers(const Info& info, u32& table_binding) {
         TypePointer(spv::StorageClass::UniformConstant, array_type),
         spv::StorageClass::UniformConstant);
     Decorate(runtime_samplers, spv::Decoration::Binding, table_binding++);
-    Decorate(runtime_samplers, spv::Decoration::DescriptorSet, 1U);
+    Decorate(runtime_samplers, spv::Decoration::DescriptorSet, descriptor_set + 1U);
     Name(runtime_samplers, "runtime_samplers");
 }
 

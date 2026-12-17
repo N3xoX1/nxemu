@@ -91,11 +91,10 @@ public:
         return state.graphics_pipeline == pipeline;
     }
 
-    /// Graphics draws report whether they use the bindless global set at set 0. True when a
-    /// bindless draw must bind it: a draw of another layout or new command buffer state replaced it.
-    bool UpdateBindlessSet(bool bindless) noexcept {
-        const bool bind = bindless && !state.bindless_set_bound;
-        state.bindless_set_bound = bindless;
+    /// All guest graphics layouts share set zero until command state is invalidated.
+    bool UpdateBindlessSet() noexcept {
+        const bool bind = !state.bindless_set_bound;
+        state.bindless_set_bound = true;
         return bind;
     }
 
@@ -363,7 +362,7 @@ private:
         /// The bindless global set is bound at set 0 of the graphics bind point
         bool bindless_set_bound = false;
         VkPipelineLayout push_constants_layout = nullptr;
-        std::array<u8, 64> push_constants_data{};
+        std::array<u8, 128> push_constants_data{};
         u32 push_constants_size = 0;
         bool is_rescaling = false;
         bool rescaling_defined = false;

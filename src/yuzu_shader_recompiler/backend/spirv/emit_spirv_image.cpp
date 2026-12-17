@@ -298,10 +298,8 @@ Id BindlessSlots(EmitContext& ctx, const TextureDefinition& def, const IR::Value
         element = ctx.OpIAdd(ctx.U32[1], ctx.Const(def.bindless_index), ctx.Def(index));
         non_uniform = true;
     }
-    const Id vector{ctx.OpShiftRightLogical(ctx.U32[1], element, ctx.Const(2U))};
-    const Id component{ctx.OpBitwiseAnd(ctx.U32[1], element, ctx.Const(3U))};
-    const Id pointer{ctx.OpAccessChain(ctx.bindless_index_pointer, ctx.bindless_indices,
-                                       ctx.u32_zero_value, vector, component)};
+    const Id pointer{ctx.OpAccessChain(ctx.bindless_index_pointer, ctx.rescaling_push_constants,
+                                       ctx.Const(ctx.bindless_member_index), element)};
     return ctx.OpLoad(ctx.U32[1], pointer);
 }
 

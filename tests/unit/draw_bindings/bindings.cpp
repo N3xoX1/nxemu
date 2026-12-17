@@ -12,6 +12,7 @@
 
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstdio>
 #include <cstring>
 #include <optional>
@@ -113,6 +114,31 @@ Stamp BaseStamp() {
         .tick = 1,
         .linked_samplers = false,
     };
+}
+
+void TestSingleUniformUpdate() {
+    UniformSignals signals;
+    Reads reads{};
+    reads.handles[0] = 1U;
+    reads.uniforms[0] = 1U << 3;
+    reads.uniforms[4] = (1U << 1) | (1U << 7);
+    WatchedSlotTable table;
+    table.Build(reads);
+    table.SetUniformEntryOffsets({0, 0, 0, 0, 6});
+    WatchedVersions seen;
+    const Stamp stamp = BaseStamp();
+    seen.Take(table, signals, stamp.mapping, [](size_t, u32) {
+        return std::pair<DAddr, DAddr>{0, 0};
+    });
+    signals.Rebind(4, 7, true);
+    const Changes one = CompareWatched(stamp, seen, stamp, signals, table);
+    Check(one.updated_uniform_slots_mask == 8 &&
+              table.slots[std::countr_zero(one.updated_uniform_slots_mask)].entry_index == 7,
+          "a single uniform selects its payload entry across stages and handle-only slots");
+    signals.Rebind(0, 3, true);
+    const Changes two = CompareWatched(stamp, seen, stamp, signals, table);
+    Check(!std::has_single_bit(two.updated_uniform_slots_mask),
+          "two rebound uniforms require more than a single descriptor push");
 }
 
 void TestCompareWatched() {
@@ -884,8 +910,29 @@ void TestInvalidationFuzz() {
 
 int main() {
     TestSignals();
+    {
+        struct Source {
+            u32 cbuf_index;
+        };
+        struct Texture {
+            u32 cbuf_index;
+            bool is_direct;
+            std::vector<Source> sources;
+        };
+        struct Stage {
+            std::vector<Texture> texture_buffer_descriptors;
+            std::vector<Source> image_buffer_descriptors;
+            std::vector<Texture> texture_descriptors;
+            std::vector<Source> image_descriptors;
+        };
+        Stage stage{};
+        stage.texture_descriptors = {{2, true, {}}, {3, false, {{5}}}};
+        Check(HandleConstBufferMask(stage) == ((1U << 3) | (1U << 5)),
+              "direct TIC/TSC uses uniforms, mixed host bindings keep their handle sources");
+    }
     TestUniformSignals();
     TestCompareWatched();
+    TestSingleUniformUpdate();
     TestGeometryStamp();
     TestInvalidationFuzz();
     if (failures != 0) {

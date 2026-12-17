@@ -12,16 +12,13 @@ struct Bindings {
     u32 texture_table{};
     u32 texture_scaling_index{};
     u32 image_scaling_index{};
-    /// Sampled textures read their image and sampler slots from the bindless index buffer, at
-    /// binding BINDLESS_INDEX_BINDING of the per-draw set 1, and their descriptors from the
-    /// arrays of the global set 0. Every other resource moves to set 1.
+    /// Graphics pipelines reserve set zero whenever the device has a global heap.
+    u32 descriptor_set{};
     bool bindless_textures{};
-    /// Next element of the bindless index buffer: the stages take theirs in order
+    /// Next packed slot in push constants: the stages take theirs in order
     u32 bindless_index{};
 };
 
-/// Binding of the bindless index buffer in the per-draw set. The other per-draw resources follow.
-constexpr u32 BINDLESS_INDEX_BINDING = 0;
 /// Binding of the sampler array in the global set, after one sampled image array per kind
 constexpr u32 BINDLESS_SAMPLER_BINDING = 9;
 

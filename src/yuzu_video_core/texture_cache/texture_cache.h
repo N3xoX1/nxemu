@@ -5386,7 +5386,7 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
         {
             sentenced_image_view.Push(std::move(slot_image_views[image_view_id]));
         }
-        ReleaseBindlessSlot(image_view_id);
+        ReleaseBindlessSlot(image_view_id, immediate_delete);
         slot_image_views.erase(image_view_id);
     }
     if (!immediate_delete)

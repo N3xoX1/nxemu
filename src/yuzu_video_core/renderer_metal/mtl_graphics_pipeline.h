@@ -206,6 +206,10 @@ public:
         return has_vertex_storage_writes;
     }
 
+    [[nodiscard]] bool UsesSlotTables() const noexcept {
+        return use_slot_tables;
+    }
+
     /// Whether the vertex stage samples/reads textures or images that a prior
     /// render pass's attachments may have written.
     [[nodiscard]] bool VertexReadsTextures() const noexcept {
@@ -379,6 +383,7 @@ private:
     VideoCommon::UniformBufferSizes uniform_buffer_sizes{};
     bool has_storage_writes{};
     bool has_vertex_storage_writes{};
+    bool use_slot_tables{};
     bool vertex_reads_textures{};
     bool vertex_reads_buffers{};
     bool binds_only_uniform_buffers{};

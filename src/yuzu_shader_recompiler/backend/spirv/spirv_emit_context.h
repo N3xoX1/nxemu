@@ -42,7 +42,7 @@ struct TextureDefinition {
     u32 count;
     bool is_multisample;
     bool is_direct{};
-    /// Read through the bindless index buffer: element of its first slot pair, and the global
+    /// Read from push constants: element of its first slot pair, and the global
     /// image array it indexes (id is unused)
     bool is_bindless{};
     u32 bindless_index{};
@@ -174,10 +174,10 @@ struct GenericElementInfo {
 class EmitContext final : public Sirit::Module {
 public:
     Id runtime_samplers{};
-    /// Descriptor set of the per-draw resources: 1 when the stage reads bindless textures
+    /// Descriptor set of the per-draw resources: 1 when the global heap is present
     u32 descriptor_set{};
-    /// Bindless index buffer (uvec4 array) and the global sampler array
-    Id bindless_indices{};
+    /// Packed push constant slots and the global sampler array
+    u32 bindless_member_index{};
     Id bindless_index_pointer{};
     Id bindless_samplers{};
     Id bindless_sampler_type{};

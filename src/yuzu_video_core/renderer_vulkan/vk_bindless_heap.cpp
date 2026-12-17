@@ -153,10 +153,12 @@ void BindlessHeap::ReportMiss() {
                 images.Allocator().Capacity(), samplers.Allocator().Capacity());
 }
 
-void BindlessHeap::ReleaseImageView(u32 view_index) {
-    // Any thread holding the texture cache lock. A write still queued for the slot stays: the next
-    // draw sends it while the view handle is alive (views are destroyed frames later), and a write
-    // of a new owner of the slot can only come after it.
+void BindlessHeap::ReleaseImageView(u32 view_index, bool immediate) {
+    // A render-target lookup can retire a view after the current draw resolved it.
+    // Deferred views stay alive and that draw still needs its queued write.
+    if (immediate) {
+        VideoCommon::Bindless::CancelImageWrites(writes, images.SlotOf(view_index));
+    }
     images.Release(view_index, scheduler.CurrentTick());
 }
 
@@ -182,12 +184,12 @@ void BindlessHeap::SetNullDescriptors(const std::array<VkImageView, NUM_IMAGE_KI
     has_null_descriptors = true;
 }
 
-void BindlessHeap::Apply(const Writes& pending) const {
+void BindlessHeap::Apply(const Writes& pending) {
     if (pending.empty()) {
         return;
     }
-    std::vector<VkDescriptorImageInfo> infos(pending.size());
-    std::vector<VkWriteDescriptorSet> descriptor_writes(pending.size());
+    infos.resize(pending.size());
+    descriptor_writes.resize(pending.size());
     for (size_t index = 0; index < pending.size(); ++index) {
         const Write& write = pending[index];
         const bool is_sampler = write.binding == SAMPLER_BINDING;

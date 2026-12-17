@@ -94,7 +94,7 @@ public:
     }
 
     /// Texture cache lock held. The view is gone: its slot waits for the work recorded so far.
-    void ReleaseImageView(u32 view_index);
+    void ReleaseImageView(u32 view_index, bool immediate);
 
     /// GPU thread. Fills slot 0, which draws read when no slot was left. Once.
     void SetNullDescriptors(const std::array<VkImageView, NUM_IMAGE_KINDS>& views,
@@ -118,7 +118,7 @@ public:
     }
 
     /// Worker thread. Writes the descriptors before the commands that follow.
-    void Apply(const Writes& pending) const;
+    void Apply(const Writes& pending);
 
     /// Acquisitions that found no free slot and read the null descriptors instead
     [[nodiscard]] u64 Misses() const noexcept {
@@ -140,6 +140,9 @@ private:
     VideoCommon::Bindless::ImageSlots images;
     VideoCommon::Bindless::SamplerSlots samplers;
     Writes writes;
+    // Worker only. Resize before storing pointers into infos.
+    std::vector<VkDescriptorImageInfo> infos;
+    std::vector<VkWriteDescriptorSet> descriptor_writes;
     u64 reported_misses{};
     bool has_null_descriptors{};
 };

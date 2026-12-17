@@ -67,7 +67,7 @@ constexpr std::array<VkPipelineStageFlagBits, NUM_STAGES> PIPELINE_STAGE_FLAGS{
 };
 
 DescriptorLayoutBuilder MakeBuilder(const Device& device, std::span<const Shader::Info> infos,
-                                    u32 num_color_attachments) {
+                                    u32 num_color_attachments, bool reserve_global) {
     static constexpr std::array stages{
         VK_SHADER_STAGE_VERTEX_BIT,
         VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
@@ -124,17 +124,11 @@ DescriptorLayoutBuilder MakeBuilder(const Device& device, std::span<const Shader
         }
     }
     DescriptorLayoutBuilder builder{device, storage_buffer_stages, num_color_attachments};
-    const bool bindless = std::ranges::any_of(infos, [](const Shader::Info& info) {
-        return NumBindlessCombinedSamplers(info) != 0;
-    });
-    if (bindless) {
-        builder.BeginBindless();
+    if (reserve_global) {
+        builder.ReserveGlobalSet();
     }
     for (size_t index = 0; index < infos.size(); ++index) {
         builder.Add(infos[index], stages.at(index));
-    }
-    if (bindless) {
-        builder.AddBindlessIndex();
     }
     return builder;
 }
@@ -685,14 +679,18 @@ GraphicsPipeline::GraphicsPipeline(
         num_image_elements += Shader::NumDescriptors(info->texture_descriptors);
         num_image_elements += Shader::NumDescriptors(info->image_descriptors);
     }
+    descriptor_set_index = texture_cache.GetRuntime().Bindless() ? 1U : 0U;
     if (std::ranges::any_of(stage_infos, [](const CompactStageInfo& info) {
             return NumBindlessCombinedSamplers(info) != 0;
         })) {
         bindless_heap = texture_cache.GetRuntime().Bindless();
         ASSERT(bindless_heap != nullptr);
-        descriptor_set_index = 1;
-        // The index buffer follows the descriptors of the stages
-        ++num_descriptor_entries;
+        u32 words{};
+        for (const CompactStageInfo& info : stage_infos) {
+            words += NumBindlessCombinedSamplers(info);
+        }
+        ASSERT(words <= pointer_windows.words.size());
+        bindless_size = static_cast<u32>(sizeof(Shader::Backend::SPIRV::GraphicsPushConstants) + words * sizeof(u32));
     }
     watched_slots.Build(VideoCommon::Bindings::Reads{
         .uniforms = enabled_uniform_buffer_masks,
@@ -842,7 +840,8 @@ GraphicsPipeline::GraphicsPipeline(
         bool success{};
         try {
             DescriptorLayoutBuilder builder{MakeBuilder(
-                device, *build_stage_infos, static_cast<u32>(NumAttachments(key.state)))};
+                device, *build_stage_infos, static_cast<u32>(NumAttachments(key.state)),
+                descriptor_set_index != 0)};
             uses_push_descriptor = builder.CanUsePushDescriptor();
             descriptor_set_layout = builder.CreateDescriptorSetLayout(uses_push_descriptor);
             if (!uses_push_descriptor) {
@@ -874,9 +873,24 @@ GraphicsPipeline::GraphicsPipeline(
             }
             pipeline_layout = builder.CreatePipelineLayout(
                 set_layout, *texture_table_set_layout,
-                bindless_heap ? bindless_heap->SetLayout() : VK_NULL_HANDLE);
+                descriptor_set_index ? texture_cache.GetRuntime().Bindless()->SetLayout()
+                                     : VK_NULL_HANDLE);
             descriptor_update_template =
                 builder.CreateTemplate(set_layout, *pipeline_layout, uses_push_descriptor);
+            if (uses_push_descriptor && binds_only_uniform_buffers && !uses_texture_table &&
+                !uses_pointer_windows && num_descriptor_entries > 1 &&
+                std::ranges::none_of(stage_infos, [](const CompactStageInfo& info) {
+                    return info.uses_render_area || info.input_attachment_mask != 0;
+                })) {
+                uniform_templates.resize(num_descriptor_entries);
+                for (const VkDescriptorUpdateTemplateEntry& entry : builder.TemplateEntries()) {
+                    if (entry.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER &&
+                        entry.descriptorCount == 1) {
+                        uniform_templates[entry.offset / sizeof(DescriptorUpdateEntry)] =
+                            builder.CreateTemplate(set_layout, *pipeline_layout, true, false, &entry);
+                    }
+                }
+            }
             if (!uses_push_descriptor && device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
                 for (const VkDescriptorUpdateTemplateEntry& entry : builder.TemplateEntries()) {
                     if (DescriptorLayoutBuilder::IsLargeImageArray(entry)) {
@@ -1089,7 +1103,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     const bool use_large_cache = !Spec::has_texture_buffers && !Spec::has_image_buffers &&
                                  !Spec::has_images && views.size() > 64 && !xfb && !vtg &&
                                  image_write_stages == 0 && attachment_read_kinds.empty() &&
-                                 !bindless_heap && !ScaleTrace::Active();
+                                 !ScaleTrace::Active();
     // Pipelines with large descriptor arrays reuse the descriptors of an earlier draw of the same
     // frame that read the same texture handles, with the same tables, images and render targets.
     if (use_large_cache && !cache.large_cache) {
@@ -1453,7 +1467,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
 
     guest_descriptor_queue.Acquire(num_descriptor_entries);
     texture_table_scratch.clear();
-    bindless_words.clear();
+    std::span<u32> bindless_words{pointer_windows.words};
 
     RescalingPushConstant rescaling;
     RenderAreaPushConstant render_area;
@@ -1501,9 +1515,6 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     if constexpr (Spec::enabled_stages[4]) {
         prepare_stage(4);
         PushInputAttachments();
-    }
-    if (bindless_heap) {
-        PushBindlessIndices(bindless_words);
     }
     const u64 pre_rt_view_content = texture_cache.ViewContentSignal();
     if (!updated_render_targets) {
@@ -1722,24 +1733,6 @@ VideoCommon::Bindings::Stamp GraphicsPipeline::CurrentStamp() const {
     };
 }
 
-void GraphicsPipeline::PushBindlessIndices(std::span<const u32> words) {
-    // Every stage declares its slot pairs as whole uvec4s
-    const size_t num_words = Common::AlignUp(std::max<size_t>(words.size(), 1), 4);
-    const size_t size = num_words * sizeof(u32);
-    const u64 tick = scheduler.CurrentTick();
-    if (tick != uploaded_bindless_tick || !std::ranges::equal(words, uploaded_bindless_words)) {
-        const StagingBufferRef ref = buffer_cache.runtime.UploadStagingBuffer(size);
-        u32* const data = reinterpret_cast<u32*>(ref.mapped_span.data());
-        std::copy(words.begin(), words.end(), data);
-        std::fill(data + words.size(), data + num_words, 0U);
-        uploaded_bindless_words.assign(words.begin(), words.end());
-        uploaded_bindless_buffer = ref.buffer;
-        uploaded_bindless_offset = ref.offset;
-        uploaded_bindless_tick = tick;
-    }
-    guest_descriptor_queue.AddBuffer(uploaded_bindless_buffer, uploaded_bindless_offset, size);
-}
-
 void GraphicsPipeline::InitBindlessNullDescriptors() {
     static constexpr std::array<Shader::TextureType, BindlessHeap::NUM_IMAGE_KINDS> kind_types{
         Shader::TextureType::Color1D,      Shader::TextureType::ColorArray1D,
@@ -1797,7 +1790,6 @@ void GraphicsPipeline::PublishBindings(
     pub.bound_record_epoch = 0;
     pub.alias_sync_count = texture_cache.AliasSyncCount();
     pub.read_only_buffers_valid = false;
-    pub.bindless_words = bindless_words;
     pub.valid = true;
 }
 
@@ -1852,9 +1844,10 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     }
     // Storage buffers are resolved again from their descriptors: the draw skips recording only
     // when they resolve to the ranges of the last one and nothing wrote them since
-    const bool unchanged = changes.None() && pub.bound_record_epoch != 0 &&
-                           pub.bound_record_epoch == scheduler.RecordEpoch() &&
-                           !maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets];
+    const bool still_bound = pub.bound_record_epoch != 0 &&
+                             pub.bound_record_epoch == scheduler.RecordEpoch() &&
+                             !maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets];
+    const bool unchanged = changes.None() && still_bound;
     if (unchanged && (binds_only_uniform_buffers || ReuseReadOnlyBuffers(now.tick))) {
         // Nothing was recorded since the last draw of the set: its pipeline, descriptor set and
         // push constants are still bound. Only the draw range changes.
@@ -1940,55 +1933,70 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     buffer_cache.BindHostGeometryBuffers(is_indexed);
 
     const boost::container::small_vector<DescriptorUpdateEntry, 32>& entries = pub.entries;
-    guest_descriptor_queue.Acquire(num_descriptor_entries);
-    bindless_words.clear();
     RescalingPushConstant rescaling;
     RenderAreaPushConstant render_area;
-    const VideoCommon::SamplerId* samplers_it{cache.descriptor_samplers.data()};
-    const VideoCommon::ImageViewInOut* views_it{cache.descriptor_views.data()};
-    std::span<const u8> cached_table_scales{runtime_table_scales};
-    for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
-        const size_t stage = static_cast<size_t>(std::countr_zero(mask));
-        const u32 changed_uniforms = changes.uniforms[stage];
-        size_t entry = uniform_entries[stage];
-        for (u32 slots = enabled_uniform_buffer_masks[stage]; slots != 0;
-             slots &= slots - 1, ++entry) {
-            const u32 slot = static_cast<u32>(std::countr_zero(slots));
-            if (((changed_uniforms >> slot) & 1) != 0) {
-                (void)buffer_cache.BindHostUniformBuffer(stage, slot);
+    VkDescriptorUpdateTemplate single_uniform{};
+    const VideoCommon::Bindings::UniformSignals& usig = maxwell3d->UniformSignals();
+    const size_t slot_count = watched_slots.slots.size();
+    const bool incremental = slot_count <= 64 && pub.uniforms.source == &usig &&
+                             pub.uniforms.slots.size() == slot_count;
+    if (still_bound && owns_buffer_state && !push_images && incremental &&
+        std::has_single_bit(changes.updated_uniform_slots_mask) && !uniform_templates.empty() &&
+        !had_view_content_change && pub.alias_sync_count == texture_cache.AliasSyncCount() &&
+        (!dynamic_topology || MaxwellToVK::PrimitiveTopology(device, DrawTopology()) == bound_topology)) {
+        const VideoCommon::Bindings::WatchedSlot slot =
+            watched_slots.slots[std::countr_zero(changes.updated_uniform_slots_mask)];
+        single_uniform = *uniform_templates[slot.entry_index];
+        if (single_uniform) {
+            guest_descriptor_queue.Acquire(1);
+            (void)buffer_cache.BindHostUniformBuffer(slot.stage, slot.slot);
+        }
+    }
+    if (!single_uniform) {
+        guest_descriptor_queue.Acquire(num_descriptor_entries);
+        std::span<u32> bindless_words{pointer_windows.words};
+        const VideoCommon::SamplerId* samplers_it{cache.descriptor_samplers.data()};
+        const VideoCommon::ImageViewInOut* views_it{cache.descriptor_views.data()};
+        std::span<const u8> cached_table_scales{runtime_table_scales};
+        for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
+            const size_t stage = static_cast<size_t>(std::countr_zero(mask));
+            const u32 changed_uniforms = changes.uniforms[stage];
+            size_t entry = uniform_entries[stage];
+            for (u32 slots = enabled_uniform_buffer_masks[stage]; slots != 0;
+                 slots &= slots - 1, ++entry) {
+                const u32 slot = static_cast<u32>(std::countr_zero(slots));
+                if (((changed_uniforms >> slot) & 1) != 0) {
+                    (void)buffer_cache.BindHostUniformBuffer(stage, slot);
+                } else {
+                    guest_descriptor_queue.AddEntry(entries[entry]);
+                }
+            }
+            if (!binds_only_uniform_buffers) {
+                buffer_cache.BindHostStageStorageAndTextureBuffers(stage);
+            }
+            const CompactStageInfo& info{StageInfo(stage)};
+            if (push_images) {
+                PushImageDescriptors(texture_cache, guest_descriptor_queue, info, rescaling,
+                                     samplers_it, views_it, nullptr,
+                                     runtime_image_count != 0 ? &cached_table_scales : nullptr,
+                                     bindless_heap, &bindless_words);
             } else {
-                guest_descriptor_queue.AddEntry(entries[entry]);
+                const size_t begin = image_entries[stage];
+                const size_t end = image_entries_end[stage];
+                if (begin < end) {
+                    guest_descriptor_queue.AddEntries(std::span{entries.data() + begin, end - begin});
+                }
+            }
+            if (info.uses_render_area) {
+                render_area.uses_render_area = true;
+                const VkExtent2D extent{GuestRenderArea()};
+                render_area.words = {static_cast<float>(extent.width),
+                                     static_cast<float>(extent.height)};
             }
         }
-        if (!binds_only_uniform_buffers) {
-            buffer_cache.BindHostStageStorageAndTextureBuffers(stage);
-        }
-        const CompactStageInfo& info{StageInfo(stage)};
-        if (push_images) {
-            PushImageDescriptors(texture_cache, guest_descriptor_queue, info, rescaling,
-                                 samplers_it, views_it, nullptr,
-                                 runtime_image_count != 0 ? &cached_table_scales : nullptr,
-                                 bindless_heap, &bindless_words);
-        } else {
-            const size_t begin = image_entries[stage];
-            const size_t end = image_entries_end[stage];
-            if (begin < end) {
-                guest_descriptor_queue.AddEntries(std::span{entries.data() + begin, end - begin});
-            }
-        }
-        if (info.uses_render_area) {
-            render_area.uses_render_area = true;
-            const VkExtent2D extent{GuestRenderArea()};
-            render_area.words = {static_cast<float>(extent.width),
-                                 static_cast<float>(extent.height)};
-        }
+        PushInputAttachments();
+        ASSERT(guest_descriptor_queue.Entries().size() == entries.size());
     }
-    PushInputAttachments();
-    if (bindless_heap) {
-        // Unchanged textures keep their slots: the views are the same and still alive
-        PushBindlessIndices(push_images ? bindless_words : pub.bindless_words);
-    }
-    ASSERT(guest_descriptor_queue.Entries().size() == entries.size());
     const u64 view_binding = texture_cache.ViewBindingSignal();
     const u64 pre_rt_view_content = texture_cache.ViewContentSignal();
     // Unchanged targets were prepared by an earlier draw: only a dirty RT, new view,
@@ -2001,28 +2009,36 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     texture_cache.CheckFeedbackLoop(cache.descriptor_views);
     const std::array<u32, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>
         draw_rescaling = push_images ? rescaling.Data() : pub.rescaling;
-    ConfigureDraw(RescalingPushConstant(draw_rescaling), render_area);
+    if (single_uniform) {
+        RequestRenderPass();
+        // Buffer uploads or a feedback barrier may have invalidated all graphics state.
+        if (!scheduler.IsGraphicsPipelineBound(this) ||
+            texture_cache.ViewBindingSignal() != view_binding ||
+            buffer_cache.BindingSignal() != now.buffer_binding) {
+            return false;
+        }
+        scheduler.Record([this, single_uniform, data = guest_descriptor_queue.UpdateData()]
+                         (vk::CommandBuffer cmdbuf) {
+            cmdbuf.PushDescriptorSetWithTemplateKHR(single_uniform, *pipeline_layout,
+                                                    descriptor_set_index, data);
+        });
+    } else {
+        ConfigureDraw(RescalingPushConstant(draw_rescaling), render_area);
+    }
     // Only a view_binding change invalidates the published Vulkan views; an aliased RT raising
     // view_content is stamped with pre_rt_view_content so the next draw prepares if needed.
     if (texture_cache.ViewBindingSignal() == view_binding) {
         const std::span<const DescriptorUpdateEntry> new_entries =
             guest_descriptor_queue.Entries();
-        const VideoCommon::Bindings::UniformSignals& usig = maxwell3d->UniformSignals();
-        const size_t slot_count = watched_slots.slots.size();
-        const bool incremental = slot_count <= 64 && pub.uniforms.source == &usig &&
-                                 pub.uniforms.slots.size() == slot_count;
         if (!binds_only_uniform_buffers || push_images || !incremental) {
             if (!binds_only_uniform_buffers || !changes.None() || push_images) {
                 pub.entries.assign(new_entries.begin(), new_entries.end());
-            }
-            if (push_images) {
-                pub.bindless_words = bindless_words;
             }
         } else {
             for (u64 mask = changes.updated_uniform_slots_mask; mask != 0; mask &= mask - 1) {
                 const size_t i = static_cast<size_t>(std::countr_zero(mask));
                 const u32 entry_idx = watched_slots.slots[i].entry_index;
-                pub.entries[entry_idx] = new_entries[entry_idx];
+                pub.entries[entry_idx] = new_entries[single_uniform ? 0 : entry_idx];
             }
         }
         pub.stamp = now;
@@ -3230,12 +3246,10 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
     }
     if (bindless_heap) {
         // The global set is bound ahead of the per-draw set
-        if (scheduler.UpdateBindlessSet(true)) {
+        if (scheduler.UpdateBindlessSet()) {
             scheduler.Record(
                 [heap = bindless_heap](vk::CommandBuffer cmdbuf) { heap->Bind(cmdbuf); });
         }
-    } else {
-        (void)scheduler.UpdateBindlessSet(false);
     }
     const void* const descriptor_data{guest_descriptor_queue.UpdateData()};
     const u64 descriptor_tick{scheduler.CurrentTick()};
@@ -3275,62 +3289,72 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
                                           sizeof(attachment_reads))
                        : static_cast<u32>(sizeof(rescaling.Data()) +
                                           (update_factor ? sizeof(f32) : 0)));
-        bool push_constants = true;
-        if (is_built) {
-            push_constants =
-                scheduler.UpdateGraphicsPushConstants(*pipeline_layout, &data, size);
+        const auto record_draw = [&](const auto& constants, u32 bytes) {
+            bool push_constants = true;
+            if (is_built) {
+                push_constants =
+                    scheduler.UpdateGraphicsPushConstants(*pipeline_layout, &constants, bytes);
+            } else {
+                scheduler.InvalidateGraphicsPushConstants();
+            }
+            if (!push_constants) {
+                scheduler.Record([this, descriptor_data, descriptor_tick,
+                                  bind_pipeline](vk::CommandBuffer cmdbuf) {
+                    if (!IsBuilt()) {
+                        return;
+                    }
+                    if (bind_pipeline) {
+                        cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline);
+                    }
+                    if (!descriptor_update_template) {
+                        return;
+                    }
+                    if (uses_push_descriptor) {
+                        cmdbuf.PushDescriptorSetWithTemplateKHR(*descriptor_update_template,
+                                                                *pipeline_layout, descriptor_set_index,
+                                                                descriptor_data);
+                    } else {
+                        const VkDescriptorSet descriptor_set{
+                            WorkerDescriptorSet(descriptor_data, descriptor_tick)};
+                        cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline_layout,
+                                                  descriptor_set_index, descriptor_set, nullptr);
+                    }
+                });
+            } else {
+                scheduler.Record([this, descriptor_data, descriptor_tick, bind_pipeline, data = constants,
+                                  size = bytes](vk::CommandBuffer cmdbuf) {
+                    if (!IsBuilt()) {
+                        return;
+                    }
+                    if (bind_pipeline) {
+                        cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline);
+                    }
+                    cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_ALL_GRAPHICS,
+                                         RESCALING_LAYOUT_WORDS_OFFSET, size, &data);
+                    // An empty draw set has a layout but nothing to update
+                    if (!descriptor_update_template) {
+                        return;
+                    }
+                    if (uses_push_descriptor) {
+                        cmdbuf.PushDescriptorSetWithTemplateKHR(*descriptor_update_template,
+                                                                *pipeline_layout, descriptor_set_index,
+                                                                descriptor_data);
+                    } else {
+                        const VkDescriptorSet descriptor_set{
+                            WorkerDescriptorSet(descriptor_data, descriptor_tick)};
+                        cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline_layout,
+                                                  descriptor_set_index, descriptor_set, nullptr);
+                    }
+                });
+            }
+        };
+        if (bindless_heap) {
+            // Pointer windows and sampled slots are mutually exclusive in the shader layout.
+            const Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows block{
+                data, pointer_windows.words};
+            record_draw(block, bindless_size);
         } else {
-            scheduler.InvalidateGraphicsPushConstants();
-        }
-        if (!push_constants) {
-            scheduler.Record([this, descriptor_data, descriptor_tick,
-                              bind_pipeline](vk::CommandBuffer cmdbuf) {
-                if (!IsBuilt()) {
-                    return;
-                }
-                if (bind_pipeline) {
-                    cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline);
-                }
-                if (!descriptor_update_template) {
-                    return;
-                }
-                if (uses_push_descriptor) {
-                    cmdbuf.PushDescriptorSetWithTemplateKHR(*descriptor_update_template,
-                                                            *pipeline_layout, descriptor_set_index,
-                                                            descriptor_data);
-                } else {
-                    const VkDescriptorSet descriptor_set{
-                        WorkerDescriptorSet(descriptor_data, descriptor_tick)};
-                    cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline_layout,
-                                              descriptor_set_index, descriptor_set, nullptr);
-                }
-            });
-        } else {
-            scheduler.Record([this, descriptor_data, descriptor_tick, bind_pipeline, data,
-                              size](vk::CommandBuffer cmdbuf) {
-                if (!IsBuilt()) {
-                    return;
-                }
-                if (bind_pipeline) {
-                    cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline);
-                }
-                cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_ALL_GRAPHICS,
-                                     RESCALING_LAYOUT_WORDS_OFFSET, size, &data);
-                // An empty set 0 has a layout but nothing to update
-                if (!descriptor_update_template) {
-                    return;
-                }
-                if (uses_push_descriptor) {
-                    cmdbuf.PushDescriptorSetWithTemplateKHR(*descriptor_update_template,
-                                                            *pipeline_layout, descriptor_set_index,
-                                                            descriptor_data);
-                } else {
-                    const VkDescriptorSet descriptor_set{
-                        WorkerDescriptorSet(descriptor_data, descriptor_tick)};
-                    cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline_layout,
-                                              descriptor_set_index, descriptor_set, nullptr);
-                }
-            });
+            record_draw(data, size);
         }
     } else {
         scheduler.InvalidateGraphicsPushConstants();
@@ -3393,25 +3417,25 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
                 if (runtime_image_count != 0) {
                     texture_table_allocator.MarkUsed(texture_table_set_index, descriptor_tick);
                 }
-                // Binding set 0 with this layout leaves set 1 bound. Rebinding it would make
+                // Binding the draw set leaves the table set bound. Rebinding it would make
                 // MoltenVK walk every resource of the tables again.
                 if (bind_pipeline || texture_table_bound_set != texture_table_set) {
                     cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline_layout,
-                                              1, texture_table_set, nullptr);
+                                              descriptor_set_index + 1, texture_table_set, nullptr);
                     texture_table_bound_set = texture_table_set;
                 }
             }
-            // An empty set 0 has a layout but nothing to update
+            // An empty draw set has a layout but nothing to update
             if (!descriptor_update_template) {
                 return;
             }
             if (uses_push_descriptor) {
                 cmdbuf.PushDescriptorSetWithTemplateKHR(*descriptor_update_template, *pipeline_layout,
-                                                        0, descriptor_data);
+                                                        descriptor_set_index, descriptor_data);
             } else {
                 const VkDescriptorSet descriptor_set{
                     WorkerDescriptorSet(descriptor_data, descriptor_tick)};
-                cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline_layout, 0,
+                cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline_layout, descriptor_set_index,
                                           descriptor_set, nullptr);
             }
         });

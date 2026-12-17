@@ -360,9 +360,6 @@ private:
     }
 
     void PushInputAttachments();
-    /// Uploads the bindless slot pairs of the draw and pushes their buffer, after the stages
-    void PushBindlessIndices(std::span<const u32> words);
-    /// Fills slot 0 of the global set with null descriptors, once
     void InitBindlessNullDescriptors();
 
     void BindStorageBuffers(size_t stage);
@@ -464,8 +461,6 @@ private:
         u64 read_only_binding_signal{};
         u64 read_only_tick{};
         bool read_only_buffers_valid{};
-        /// Bindless slot pairs of the textures, in descriptor order
-        std::vector<u32> bindless_words;
         bool valid{};
     };
 
@@ -533,13 +528,7 @@ private:
     BindlessHeap* bindless_heap{};
     /// Index of the per-draw set: 1 behind the global set of bindless pipelines
     u32 descriptor_set_index{};
-    /// Slot pairs of the last draw that resolved the textures
-    std::vector<u32> bindless_words;
-    /// The last uploaded slot pairs: their staging memory stays valid for the rest of its tick
-    std::vector<u32> uploaded_bindless_words;
-    VkBuffer uploaded_bindless_buffer{};
-    VkDeviceSize uploaded_bindless_offset{};
-    u64 uploaded_bindless_tick{~u64{0}};
+    u32 bindless_size{};
     const bool rasterizes_lines;
     // Used only by the GPU thread: the topology the last draw set while this pipeline was bound
     VkPrimitiveTopology bound_topology{};
@@ -588,6 +577,8 @@ private:
     u32 attachment_reads{Shader::Backend::SPIRV::NO_ATTACHMENT_READS};
 
     vk::DescriptorSetLayout descriptor_set_layout;
+    // A one-entry template per scalar uniform, indexed by its descriptor payload offset.
+    std::vector<vk::DescriptorUpdateTemplate> uniform_templates;
     vk::DescriptorUpdateTemplate small_descriptor_update_template;
     std::vector<VkDescriptorUpdateTemplateEntry> large_image_entries;
 
