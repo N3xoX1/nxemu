@@ -17,6 +17,7 @@
 #include <mcl/scope_exit.hpp>
 
 #include "cpu_settings.h"
+#include "host_float_mode.h"
 #include "recompiler_log.h"
 #include "dynarmic/backend/x64/a64_block_log.h"
 #include "dynarmic/backend/x64/a64_emit_x64.h"
@@ -448,6 +449,8 @@ private:
             }
         }
 
+        // Called by the dispatcher with the guest MXCSR loaded: compile in the host float mode
+        const HostFloatMode float_mode(conf.host_mxcsr ? *conf.host_mxcsr : 0);
         if (conf.notify_compilation) conf.callbacks->OnCompilation(true);
         SCOPE_EXIT { if (conf.notify_compilation) conf.callbacks->OnCompilation(false); };
 

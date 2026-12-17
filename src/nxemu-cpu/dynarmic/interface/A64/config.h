@@ -205,6 +205,10 @@ struct UserConfig {
     /// DCZID_EL0<4> is 0 if the DC ZVA instruction is permitted.
     std::uint32_t dczid_el0 = 4;
 
+    /// Pointer to the host MXCSR of the running core. Block compilation runs from the dispatcher,
+    /// with the guest MXCSR loaded: it switches to this one (0: only the guest flags are kept).
+    const std::uint32_t* host_mxcsr = nullptr;
+
     /// Pointer to where TPIDRRO_EL0 is stored. This pointer will be inserted into
     /// emitted code.
     const std::uint64_t* tpidrro_el0 = nullptr;

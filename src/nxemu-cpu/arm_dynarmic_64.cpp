@@ -430,6 +430,7 @@ std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & proc
     // System registers
     config.tpidrro_el0 = &m_cb->m_tpidrro_el0;
     config.tpidr_el0 = &m_cb->m_tpidr_el0;
+    config.host_mxcsr = &m_host_mxcsr;
     config.dczid_el0 = 4;
     config.ctr_el0 = 0x8444c004;
     config.cntfrq_el0 = Hardware::CNTFREQ;
@@ -824,6 +825,11 @@ aot_entry:
         const uint32_t step_result = static_cast<uint32_t>(m_jit->Step()) & ~kStepOnly;
         if (step_result != 0)
         {
+            if ((step_result & static_cast<uint32_t>(CpuHaltReason::BreakLoop)) != 0)
+            {
+                // Consumed here, as after Run: a stale flag would stop the next AOT entry at once
+                std::atomic_ref<uint32_t>(m_aot_state->halt).store(0, std::memory_order_relaxed);
+            }
             return static_cast<CpuHaltReason>(step_result);
         }
     }
