@@ -1,6 +1,6 @@
 #include <thread>
 #include <yuzu_common/thread.h>
-#include <yuzu_common/startup_wait.h>
+#include "startup_wait.h"
 #include <yuzu_common/logging/log.h>
 #include <nxemu-core/settings/identifiers.h>
 #include "core/hle/kernel/k_process.h"

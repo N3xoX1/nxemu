@@ -1,4 +1,4 @@
-// Synthetic tests of Common::NceDirectMap (src/yuzu_common/nce_direct_map.cpp): exactness of
+// Synthetic tests of Common::NceDirectMap (src/nxemu-os/core/nce_direct_map.cpp): exactness of
 // the host mapping chosen for each 16 KiB host page, and cost of the mapping operations.
 #include <chrono>
 #include <cstdio>
@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "yuzu_common/nce_direct_map.h"
+#include "nxemu-os/core/nce_direct_map.h"
 
 using Common::NceDirectMap;
 constexpr u64 KiB = 1024, MiB = 1024 * KiB, GiB = 1024 * MiB;

@@ -11,7 +11,7 @@
 
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/nce_direct_map.h"
+#include "core/nce_direct_map.h"
 #include "yuzu_common/yuzu_assert.h"
 
 namespace Common {

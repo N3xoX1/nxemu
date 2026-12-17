@@ -8,7 +8,7 @@
 #include <set>
 #include <shared_mutex>
 
-#include "yuzu_common/host_memory.h"
+#include "core/host_memory.h"
 #include "yuzu_common/intrusive_red_black_tree.h"
 
 namespace Common {

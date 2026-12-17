@@ -23,6 +23,13 @@ else()
     list(FILTER NXEMU_OS_SOURCES EXCLUDE REGEX ".*/ssl_backend_(none|securetransport|schannel)\\.cpp$")
 endif()
 
+if(NOT WIN32)
+    list(FILTER NXEMU_OS_SOURCES EXCLUDE REGEX ".*/core/windows/.*\\.cpp$")
+endif()
+if(NOT ARCHITECTURE_x86_64)
+    list(FILTER NXEMU_OS_SOURCES EXCLUDE REGEX ".*/core/x64/.*\\.cpp$")
+endif()
+
 add_library(nxemu-os SHARED ${NXEMU_OS_SOURCES})
 
 # hid_core keeps treating lossy conversions as errors, as it did as its own library
@@ -65,6 +72,7 @@ target_link_libraries(nxemu-os PRIVATE
     network
     yuzu_audio_core
     yuzu_common
+    Boost::context
     fmt::fmt
     lz4
     zstd::zstd

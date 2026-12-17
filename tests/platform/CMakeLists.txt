@@ -18,8 +18,8 @@ endfunction()
 
 # NceDirectMap page model.
 add_executable(test_direct_map nce_direct_map/test_direct_map.cpp
-    "${CMAKE_SOURCE_DIR}/src/yuzu_common/nce_direct_map.cpp")
-target_include_directories(test_direct_map PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/fmt/include")
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/nce_direct_map.cpp")
+target_include_directories(test_direct_map PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/fmt/include")
 target_compile_definitions(test_direct_map PRIVATE FMT_HEADER_ONLY)
 target_link_libraries(test_direct_map PRIVATE nxemu_test_support)
 target_link_options(test_direct_map PRIVATE ${NXEMU_TEST_LEGACY_SDK_LINK})
@@ -63,8 +63,8 @@ nxemu_platform_test(nce_runtime_modules nce_runtime_modules)
 
 # Native mapping of guest memory through Mach memory entries.
 add_executable(nce_native_mapping nce_macos_runtime/native_mapping.cpp
-    "${CMAKE_SOURCE_DIR}/src/yuzu_common/nce_direct_map.cpp")
-target_include_directories(nce_native_mapping PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/fmt/include")
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/nce_direct_map.cpp")
+target_include_directories(nce_native_mapping PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/fmt/include")
 add_dependencies(nce_native_mapping fmt)
 target_link_libraries(nce_native_mapping PRIVATE $<TARGET_FILE:fmt>)
 nxemu_platform_executable(nce_native_mapping)
@@ -72,9 +72,9 @@ nxemu_platform_test(nce_native_mapping nce_native_mapping)
 
 # Operations that span holes between the two native guest windows.
 add_executable(test_nce_range_clipping nce_direct_map/test_range_clipping.cpp
-    "${CMAKE_SOURCE_DIR}/src/yuzu_common/nce_direct_map.cpp")
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/nce_direct_map.cpp")
 target_include_directories(test_nce_range_clipping PRIVATE "${CMAKE_SOURCE_DIR}/src"
-    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/fmt/include")
 add_dependencies(test_nce_range_clipping fmt)
 target_link_libraries(test_nce_range_clipping PRIVATE $<TARGET_FILE:fmt>)
 nxemu_platform_executable(test_nce_range_clipping)

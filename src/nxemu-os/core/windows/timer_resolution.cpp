@@ -3,7 +3,7 @@
 
 #include <windows.h>
 
-#include "yuzu_common/windows/timer_resolution.h"
+#include "core/windows/timer_resolution.h"
 
 extern "C" {
 // http://undocumented.ntinternals.net/index.html?page=UserMode%2FUndocumented%20Functions%2FTime%2FNtQueryTimerResolution.html
