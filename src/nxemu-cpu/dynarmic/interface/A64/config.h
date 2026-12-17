@@ -50,6 +50,8 @@ enum class Exception {
     /// Attempted to execute a code block at an address for which MemoryReadCode returned std::nullopt.
     /// (Intended to be used to emulate memory protection faults.)
     NoExecuteFault,
+    /// The block starts where IsExternalEntry said another engine runs the code (see there).
+    ExternalEntry,
 };
 
 enum class DataCacheOperation {
@@ -128,6 +130,11 @@ struct UserCallbacks {
     virtual void CallSVC(std::uint32_t swi) = 0;
 
     virtual void ExceptionRaised(VAddr pc, Exception exception) = 0;
+
+    // Asked when a block is translated: true makes the block at pc a stub that raises
+    // Exception::ExternalEntry, so the embedder can run that code elsewhere. Blocks are cached:
+    // when the answer changes, the embedder invalidates pc.
+    virtual bool IsExternalEntry(VAddr /*pc*/, std::uint32_t /*fpcr*/) { return false; }
     virtual void DataCacheOperationRaised(DataCacheOperation /*op*/, VAddr /*value*/) {}
     virtual void InstructionCacheOperationRaised(InstructionCacheOperation /*op*/, VAddr /*value*/) {}
     virtual void InstructionSynchronizationBarrierRaised() {}
@@ -197,6 +204,10 @@ struct UserConfig {
     /// DCZID_EL0<3:0> is log2 of the block size in words
     /// DCZID_EL0<4> is 0 if the DC ZVA instruction is permitted.
     std::uint32_t dczid_el0 = 4;
+
+    /// Pointer to the host MXCSR of the running core. Block compilation runs from the dispatcher,
+    /// with the guest MXCSR loaded: it switches to this one (0: only the guest flags are kept).
+    const std::uint32_t* host_mxcsr = nullptr;
 
     /// Pointer to where TPIDRRO_EL0 is stored. This pointer will be inserted into
     /// emitted code.

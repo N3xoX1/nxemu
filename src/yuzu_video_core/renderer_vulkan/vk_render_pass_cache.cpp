@@ -80,6 +80,9 @@ VkRenderPass RenderPassCache::Get(const RenderPassKey& key) {
                 description.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
                 description.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
             }
+            if ((key.clear_mask & (1U << index)) != 0) {
+                description.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            }
             descriptions.push_back(description);
             num_attachments = static_cast<u32>(index + 1);
             ++num_colors;
@@ -92,7 +95,15 @@ VkRenderPass RenderPassCache::Get(const RenderPassKey& key) {
             .attachment = num_colors,
             .layout = VK_IMAGE_LAYOUT_GENERAL,
         };
-        descriptions.push_back(AttachmentDescription(*device, key.depth_format, key.samples));
+        VkAttachmentDescription description =
+            AttachmentDescription(*device, key.depth_format, key.samples);
+        if ((key.clear_mask & RenderPassKey::CLEAR_DEPTH) != 0) {
+            description.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        }
+        if ((key.clear_mask & RenderPassKey::CLEAR_STENCIL) != 0) {
+            description.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        }
+        descriptions.push_back(description);
     }
     if (key.resolve_color) {
         // Keep the same color-slot ordering, including VK_ATTACHMENT_UNUSED gaps.

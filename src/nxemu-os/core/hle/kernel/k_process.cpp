@@ -150,6 +150,14 @@ void KProcess::Finalize()
     // Get the used memory size.
     const size_t used_memory_size = this->GetUsedNonSystemUserPhysicalMemorySize();
 
+    // Stop CPU cores (and any background AOT compilation workers reading process
+    // memory) before finalizing the page table.
+    for (std::unique_ptr<ICpuCore, CpuCoreReleaser> & interface : m_cpucore)
+    {
+        interface.reset();
+    }
+    m_exclusive_monitor.reset();
+
     // Finalize the page table.
     m_page_table.Finalize();
 
@@ -196,13 +204,6 @@ void KProcess::Finalize()
         m_resource_limit->Release(Svc::LimitableResource::PhysicalMemoryMax, used_memory_size, used_memory_size - m_memory_release_hint);
         m_resource_limit->Close();
     }
-
-    // Clear expensive resources, as the destructor is not called for guest objects.
-    for (auto & interface : m_cpucore)
-    {
-        interface.reset();
-    }
-    m_exclusive_monitor.reset();
 
     // Perform inherited finalization.
     KSynchronizationObject::Finalize();
@@ -1429,6 +1430,27 @@ void KProcess::LoadModule(const IModuleInfo & module, KProcessAddress base_addr)
     m_page_table.SetProcessMemoryPermission((KProcessAddress)(module.CodeSegmentAddr()) + base_addr, module.CodeSegmentSize(), Svc::MemoryPermission::ReadExecute);
     m_page_table.SetProcessMemoryPermission((KProcessAddress)(module.RODataSegmentAddr()) + base_addr, module.RODataSegmentSize(), Svc::MemoryPermission::Read);
     m_page_table.SetProcessMemoryPermission((KProcessAddress)(module.DataSegmentAddr()) + base_addr, module.DataSegmentSize(), Svc::MemoryPermission::ReadWrite);
+
+    if (this->IsApplication() && this->Is64Bit() && module.CodeSegmentSize() != 0)
+    {
+        const uint64_t code_va = base_addr.GetValue() + module.CodeSegmentAddr();
+        const uint64_t code_off = module.CodeSegmentOffset();
+        const uint64_t code_sz = module.CodeSegmentSize();
+        const uint8_t * code_bytes = (code_off <= module.DataSize() && code_sz <= module.DataSize() - code_off)
+                                         ? (module.Data() + code_off)
+                                         : nullptr;
+        m_kernel.System().GetSystemModules().Cpu().RegisterCodeModule(
+            code_va, code_sz, code_bytes, code_bytes ? static_cast<uint32_t>(code_sz) : 0);
+        // Code written at load (HLE Zstd trampolines) lives in a cave after the data. Without its
+        // own module the AOT tier cannot compile it, and every call would run in the JIT.
+        const uint64_t cave_off = module.CaveSegmentAddr();
+        const uint64_t cave_sz = module.CaveSegmentSize();
+        if (cave_sz != 0 && cave_off <= module.DataSize() && cave_sz <= module.DataSize() - cave_off)
+        {
+            m_kernel.System().GetSystemModules().Cpu().RegisterCodeModule(
+                base_addr.GetValue() + cave_off, cave_sz, module.Data() + cave_off, static_cast<uint32_t>(cave_sz));
+        }
+    }
 
 #if defined(_M_ARM64) || defined(ARCHITECTURE_arm64)
     const uint64_t cave_size = module.CaveSegmentSize();

@@ -3,19 +3,19 @@
 
 #pragma once
 
-#include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
-#include <iterator>
+#include <initializer_list>
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/state_changes.h"
 
 namespace VideoCommon::Dirty {
 
 enum : u8 {
     NullEntry = 0,
-
-    Descriptors,
 
     RenderTargets,
     RenderTargetControl,
@@ -45,20 +45,64 @@ enum : u8 {
     LastCommonEntry,
 };
 
-template <typename Integer>
-void FillBlock(Tegra::Engines::Maxwell3D::DirtyState::Table& table, std::size_t begin,
-               std::size_t num, Integer dirty_index) {
-    const Tegra::Engines::Maxwell3D::DirtyState::Table::iterator it = std::begin(table) + begin;
-    std::fill(it, it + num, static_cast<u8>(dirty_index));
-}
+/// Flags each state group of the GPU IR sets
+using GroupFlags =
+    std::array<Tegra::Engines::Maxwell3D::DirtyState::Flags, IR::NumStateGroups>;
 
-template <typename Integer1, typename Integer2>
-void FillBlock(Tegra::Engines::Maxwell3D::DirtyState::Tables& tables, std::size_t begin,
-               std::size_t num, Integer1 index_a, Integer2 index_b) {
-    FillBlock(tables[0], begin, num, index_a);
-    FillBlock(tables[1], begin, num, index_b);
-}
+void SetGroupFlags(GroupFlags& table, IR::StateGroup group, std::initializer_list<int> flags);
 
-void SetupDirtyFlags(Tegra::Engines::Maxwell3D::DirtyState::Tables& tables);
+/// The common flags of every group. A backend adds its own.
+GroupFlags CommonGroupFlags();
+
+/// The registers the blocks are made from change nothing themselves. The register tables of the
+/// backend must be set before.
+void TakeChangesFromBlocks(Tegra::Engines::Maxwell3D::DirtyState& dirty);
+
+/// Groups that no pipeline key reads, on any device
+constexpr IR::GroupMask NotInPipelineKey =
+    IR::GroupRange(IR::StateGroup::Color0, IR::StateGroup::OutputSlots) |
+    IR::GroupRange(IR::StateGroup::ViewportRects, IR::StateGroup::Scissors) |
+    IR::GroupBit(IR::StateGroup::VertexBuffers) | IR::GroupBit(IR::StateGroup::LineWidth) |
+    IR::GroupBit(IR::StateGroup::DepthBias) | IR::GroupBit(IR::StateGroup::RestartIndex) |
+    IR::GroupBit(IR::StateGroup::SampleCounter) | IR::GroupBit(IR::StateGroup::StencilValues) |
+    IR::GroupBit(IR::StateGroup::DepthBounds) | IR::GroupBit(IR::StateGroup::BlendConstants) |
+    IR::GroupBit(IR::StateGroup::CaptureBuffers) | IR::GroupBit(IR::StateGroup::IndexBuffer);
+
+/// Groups that only reach the pipeline and the dynamic state, which every draw updates: a draw
+/// can keep the bindings of the last one when they change. PrimitiveRestart is left out because
+/// host 8-bit index widening depends on it.
+constexpr IR::GroupMask NotInBindings =
+    IR::GroupsOf(IR::BlockKind::Viewports) |
+    (IR::GroupsOf(IR::BlockKind::Raster) & ~IR::GroupBit(IR::StateGroup::PrimitiveRestart)) |
+    IR::GroupsOf(IR::BlockKind::DepthStencil) | IR::GroupsOf(IR::BlockKind::Blend) |
+    IR::GroupsOf(IR::BlockKind::VertexInput) | IR::GroupBit(IR::StateGroup::IndexBuffer);
+
+/// Sets the flags and generations of what changed in the blocks.
+/// @param dynamic_groups Groups of the pipeline key that are dynamic state on this device
+inline void AddChanges(Tegra::Engines::Maxwell3D& maxwell3d, const IR::StateChanges& changes,
+                       const GroupFlags& group_flags, IR::GroupMask dynamic_groups) {
+    using Tegra::Engines::Maxwell3D;
+    constexpr IR::GroupMask vertex_buffer_groups = IR::GroupsOf(IR::BlockKind::VertexBuffers);
+    Maxwell3D::DirtyState& dirty = maxwell3d.dirty;
+    if (changes.groups == IR::GroupBit(IR::StateGroup::IndexBuffer)) [[likely]] {
+        dirty.flags[IndexBuffer] = true;
+        return;
+    }
+    Maxwell3D::DirtyState::Flags added =
+        Maxwell3D::DirtyState::Flags{changes.vertex_buffers} << VertexBuffer0;
+    for (IR::GroupMask groups = changes.groups; groups != 0; groups &= groups - 1) {
+        added |= group_flags[static_cast<std::size_t>(std::countr_zero(groups))];
+    }
+    dirty.flags |= added;
+    if ((changes.groups & vertex_buffer_groups) != 0) {
+        maxwell3d.AddGeneration(Maxwell3D::GEN_BUFFERS);
+    }
+    if ((changes.groups & ~(vertex_buffer_groups | NotInBindings)) != 0) {
+        maxwell3d.AddGeneration(Maxwell3D::GEN_STATE);
+    }
+    const IR::GroupMask key_groups = changes.groups & ~NotInPipelineKey;
+    dirty.pipeline_key_changed |= (key_groups & ~dynamic_groups) != 0;
+    dirty.dynamic_state_changed |= (key_groups & dynamic_groups) != 0;
+}
 
 } // namespace VideoCommon::Dirty

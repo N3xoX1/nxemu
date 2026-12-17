@@ -25,6 +25,7 @@
 #include "yuzu_shader_recompiler/profile.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/ir/state_changes.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/cbuf_size_dependencies.h"
 #include "yuzu_video_core/renderer_vulkan/async_pipeline_build.h"
@@ -127,6 +128,15 @@ public:
 
     [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipeline(bool is_indirect = false);
 
+    /// See StateTracker::DynamicGroups
+    [[nodiscard]] VideoCommon::IR::GroupMask DynamicGroups() const {
+        return dynamic_groups;
+    }
+
+    [[nodiscard]] const DynamicFeatures& Features() const {
+        return dynamic_features;
+    }
+
     void SetBeforeBlockingLookup(std::function<void()>&& callback) {
         before_blocking_lookup = std::move(callback);
     }
@@ -187,8 +197,8 @@ private:
     void SerializeGraphicsEnvironments(const GraphicsPipelineCacheKey& key,
                                        GraphicsEnvironments& environments);
 
-    [[nodiscard]] bool CanReuseLastLookup(
-        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) const;
+    [[nodiscard]] bool CanReuseLastLookup(VideoCommon::IR::Topology topology,
+                                          bool host_draw_parameters) const;
     [[nodiscard]] GraphicsPipeline* LookupGraphicsPipeline();
 
     [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipelineSlowPath();
@@ -254,9 +264,14 @@ private:
     // State of the last full lookup, valid while no register of the key changes
     GraphicsPipeline* fast_lookup_pipeline{};
     const Tegra::Engines::Maxwell3D* fast_lookup_engine{};
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology fast_lookup_topology{};
-    Tegra::Engines::Maxwell3D::EngineHint fast_lookup_hint{};
+    VideoCommon::IR::Topology fast_lookup_topology{};
+    bool fast_lookup_host_draw_parameters{};
     u64 fast_lookup_revision{};
+    // Channel and draw inputs of the last FixedPipelineState refresh, to skip rebuilding it when
+    // only shaders changed
+    const Tegra::Engines::Maxwell3D* fixed_state_engine{};
+    VideoCommon::IR::Topology fixed_state_topology{};
+    bool fixed_state_host_draw_parameters{};
     CbufSizeDependencies cbuf_size_dependencies;
     GraphicsCbufSizeState<5, 18> graphics_cbuf_size_state;
 
@@ -321,6 +336,7 @@ private:
     Common::ThreadWorker workers;
     Common::ThreadWorker serialization_thread;
     DynamicFeatures dynamic_features;
+    VideoCommon::IR::GroupMask dynamic_groups{};
     std::unique_ptr<GuestPipelineRecipeProbe> guest_recipe_probe;
     std::unique_ptr<GuestPipelineRecorder> guest_recipe_recorder;
     VideoCommon::GraphicsEnvironment::SnapshotCache snapshot_cache;

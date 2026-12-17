@@ -17,6 +17,7 @@
 #include <mcl/scope_exit.hpp>
 
 #include "cpu_settings.h"
+#include "host_float_mode.h"
 #include "recompiler_log.h"
 #include "dynarmic/backend/x64/a64_block_log.h"
 #include "dynarmic/backend/x64/a64_emit_x64.h"
@@ -27,6 +28,7 @@
 #include "dynarmic/backend/x64/jitstate_info.h"
 #include "dynarmic/common/atomic.h"
 #include "dynarmic/common/x64_disassemble.h"
+#include "dynarmic/frontend/A64/a64_ir_emitter.h"
 #include "dynarmic/frontend/A64/translate/a64_translate.h"
 #include "dynarmic/interface/A64/a64.h"
 #include "dynarmic/ir/basic_block.h"
@@ -447,6 +449,8 @@ private:
             }
         }
 
+        // Called by the dispatcher with the guest MXCSR loaded: compile in the host float mode
+        const HostFloatMode float_mode(conf.host_mxcsr ? *conf.host_mxcsr : 0);
         if (conf.notify_compilation) conf.callbacks->OnCompilation(true);
         SCOPE_EXIT { if (conf.notify_compilation) conf.callbacks->OnCompilation(false); };
 
@@ -492,7 +496,15 @@ private:
         if (log_block) {
             options.guest_log = &block_log.guest;
         }
-        A64::Translate(ir_block, descriptor, get_code, options);
+        if (!descriptor.SingleStepping() && conf.callbacks->IsExternalEntry(descriptor.PC(), descriptor.FPCR().Value())) {
+            A64::IREmitter ir{ir_block, descriptor};
+            ir.SetPC(ir.Imm64(descriptor.PC()));
+            ir.ExceptionRaised(Exception::ExternalEntry);
+            ir.SetTerm(IR::Term::CheckHalt{IR::Term::ReturnToDispatch{}});
+            ir_block.SetEndLocation(descriptor.AdvancePC(4));
+        } else {
+            A64::Translate(ir_block, descriptor, get_code, options);
+        }
         if (log_block) {
             block_log.ir_after_translation = ir_block.size();
         }

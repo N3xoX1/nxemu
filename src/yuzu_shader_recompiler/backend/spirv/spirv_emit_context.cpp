@@ -145,6 +145,16 @@ Id DefineInput(EmitContext& ctx, Id type, bool per_invocation,
     return DefineVariable(ctx, type, builtin, spv::StorageClass::Input);
 }
 
+Id DefineIntegerInput(EmitContext& ctx, Id type, spv::BuiltIn builtin) {
+    const Id id{DefineInput(ctx, type, false, builtin)};
+    // Vulkan requires Flat on integer fragment inputs (including built-ins) and forbids it on
+    // other stages (VUID-StandaloneSpirv-Flat-04744 / -06202).
+    if (ctx.stage == Stage::Fragment) {
+        ctx.Decorate(id, spv::Decoration::Flat);
+    }
+    return id;
+}
+
 Id DefineOutput(EmitContext& ctx, Id type, std::optional<u32> invocations,
                 std::optional<spv::BuiltIn> builtin = std::nullopt,
                 std::optional<Id> initializer = std::nullopt) {
@@ -285,16 +295,13 @@ void DefineConstBuffers(EmitContext& ctx, const Info& info, Id UniformDefinition
         const u32 element_count = Common::DivCeil(size, element_size);
         auto [pointer, inserted] = buffer_pointer_types.try_emplace(element_count);
         if (inserted) {
-            // Sirit interns identical array/struct types. Decorate each shared
-            // type once, even when several buffers have the same declared size.
-            const Id array_type{ctx.TypeArray(type, ctx.Const(element_count))};
-            ctx.Decorate(array_type, spv::Decoration::ArrayStride, element_size);
-            const Id struct_type{ctx.TypeStruct(array_type)};
+            // Several buffers can have the same declared size: name the shared type once
+            const Id array_type{
+                ctx.TypeStridedArray(type, ctx.Const(element_count), element_size)};
+            const Id struct_type{ctx.TypeBlock(array_type)};
             Name(ctx, struct_type, "{}_cbuf_block_{}{}_{}", ctx.stage, type_char,
                  element_size * CHAR_BIT, element_count);
-            ctx.Decorate(struct_type, spv::Decoration::Block);
             ctx.MemberName(struct_type, 0, "data");
-            ctx.MemberDecorate(struct_type, 0, spv::Decoration::Offset, 0U);
             pointer->second = ctx.TypePointer(spv::StorageClass::Uniform, struct_type);
         }
         const Id struct_pointer_type = pointer->second;
@@ -369,12 +376,8 @@ bool IsStorageWrite(IR::Opcode opcode) {
 void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
                  Id StorageDefinitions::*member_type, const Info& info, u32 binding, Id type,
                  u32 stride) {
-    const Id array_type{ctx.TypeRuntimeArray(type)};
-    ctx.Decorate(array_type, spv::Decoration::ArrayStride, stride);
-
-    const Id struct_type{ctx.TypeStruct(array_type)};
-    ctx.Decorate(struct_type, spv::Decoration::Block);
-    ctx.MemberDecorate(struct_type, 0, spv::Decoration::Offset, 0U);
+    const Id array_type{ctx.TypeStridedRuntimeArray(type, stride)};
+    const Id struct_type{ctx.TypeBlock(array_type)};
 
     const Id struct_pointer{ctx.TypePointer(spv::StorageClass::StorageBuffer, struct_type)};
     type_def.array = struct_pointer;
@@ -621,11 +624,9 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     DefineRuntimeSamplers(program.info, bindings.texture_table);
     if (program.info.runtime_image_write_mask_words != 0) {
         const spv::StorageClass storage = spv::StorageClass::StorageBuffer;
-        const Id array = TypeArray(U32[1], Const(program.info.runtime_image_write_mask_words));
-        Decorate(array, spv::Decoration::ArrayStride, 4U);
-        const Id block = TypeStruct(array);
-        Decorate(block, spv::Decoration::Block);
-        MemberDecorate(block, 0U, spv::Decoration::Offset, 0U);
+        const Id array =
+            TypeStridedArray(U32[1], Const(program.info.runtime_image_write_mask_words), 4U);
+        const Id block = TypeBlock(array);
         runtime_image_write_mask = AddGlobalVariable(TypePointer(storage, block), storage);
         runtime_image_write_mask_element = TypePointer(storage, U32[1]);
         Decorate(runtime_image_write_mask, spv::Decoration::DescriptorSet, 0U);
@@ -647,6 +648,35 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
 }
 
 EmitContext::~EmitContext() = default;
+
+Id EmitContext::TypeStridedArray(Id element_type, Id length, u32 stride) {
+    return DecorateArrayStride(TypeArray(element_type, length), stride);
+}
+
+Id EmitContext::TypeStridedRuntimeArray(Id element_type, u32 stride) {
+    return DecorateArrayStride(TypeRuntimeArray(element_type), stride);
+}
+
+Id EmitContext::DecorateArrayStride(Id array_type, u32 stride) {
+    const auto [it, inserted]{array_strides.try_emplace(array_type.value, stride)};
+    if (inserted) {
+        Decorate(array_type, spv::Decoration::ArrayStride, stride);
+    } else if (it->second != stride) {
+        // One type cannot have two layouts
+        throw LogicError("Array type %{} is laid out with strides {} and {}", array_type.value,
+                         it->second, stride);
+    }
+    return array_type;
+}
+
+Id EmitContext::TypeBlock(Id member_type) {
+    const Id struct_type{TypeStruct(member_type)};
+    if (block_types.insert(struct_type.value).second) {
+        Decorate(struct_type, spv::Decoration::Block);
+        MemberDecorate(struct_type, 0U, spv::Decoration::Offset, 0U);
+    }
+    return struct_type;
+}
 
 Id EmitContext::Def(const IR::Value& value) {
     if (!value.IsImmediate()) {
@@ -783,12 +813,8 @@ void EmitContext::DefineSharedMemory(const IR::Program& program) {
     }
     const auto make{[&](Id element_type, u32 element_size) {
         const u32 num_elements{Common::DivCeil(shared_memory_size, element_size)};
-        const Id array_type{TypeArray(element_type, Const(num_elements))};
-        Decorate(array_type, spv::Decoration::ArrayStride, element_size);
-
-        const Id struct_type{TypeStruct(array_type)};
-        MemberDecorate(struct_type, 0U, spv::Decoration::Offset, 0U);
-        Decorate(struct_type, spv::Decoration::Block);
+        const Id array_type{TypeStridedArray(element_type, Const(num_elements), element_size)};
+        const Id struct_type{TypeBlock(array_type)};
 
         const Id pointer{TypePointer(spv::StorageClass::Workgroup, struct_type)};
         const Id element_pointer{TypePointer(spv::StorageClass::Workgroup, element_type)};
@@ -1463,13 +1489,11 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     boost::container::static_vector<Id, 7> members{};
     u32 member_index{0};
 
-    rescaling_textures_type = TypeArray(U32[1], Const(4u));
-    Decorate(rescaling_textures_type, spv::Decoration::ArrayStride, 4u);
+    rescaling_textures_type = TypeStridedArray(U32[1], Const(4u), 4u);
     members.push_back(rescaling_textures_type);
     rescaling_textures_member_index = member_index++;
 
-    rescaling_images_type = TypeArray(U32[1], Const(NUM_IMAGE_SCALING_WORDS));
-    Decorate(rescaling_images_type, spv::Decoration::ArrayStride, 4u);
+    rescaling_images_type = TypeStridedArray(U32[1], Const(NUM_IMAGE_SCALING_WORDS), 4u);
     members.push_back(rescaling_images_type);
     rescaling_images_member_index = member_index++;
 
@@ -1487,16 +1511,16 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
         members.push_back(F32[4]);
     }
     if (info.uses_pointer_windows) {
-        const Id windows_type{TypeArray(U32[NUM_POINTER_WINDOW_WORDS],
-                                        Const(static_cast<u32>(NUM_POINTER_WINDOWS)))};
-        Decorate(windows_type, spv::Decoration::ArrayStride,
-                 NUM_POINTER_WINDOW_WORDS * static_cast<u32>(sizeof(u32)));
+        const u32 window_stride{NUM_POINTER_WINDOW_WORDS * static_cast<u32>(sizeof(u32))};
+        const Id windows_type{TypeStridedArray(U32[NUM_POINTER_WINDOW_WORDS],
+                                               Const(static_cast<u32>(NUM_POINTER_WINDOWS)),
+                                               window_stride)};
         pointer_windows_member_index = member_index++;
         members.push_back(windows_type);
     }
     if (info.write_tracking_slots != 0) {
-        const Id slots_type{TypeArray(U32[1], Const(info.write_tracking_slots * 2))};
-        Decorate(slots_type, spv::Decoration::ArrayStride, 4u);
+        // With one or two slots this is the type of the rescaling words
+        const Id slots_type{TypeStridedArray(U32[1], Const(info.write_tracking_slots * 2), 4u)};
         write_track_member_index = member_index++;
         members.push_back(slots_type);
     }
@@ -1570,11 +1594,8 @@ void EmitContext::DefineWriteTrackingBitmap(const Info& info, u32& binding) {
         }
     }
     const spv::StorageClass storage = spv::StorageClass::StorageBuffer;
-    const Id array = TypeArray(U32[1], Const(WRITE_TRACK_WORDS));
-    Decorate(array, spv::Decoration::ArrayStride, 4U);
-    const Id block = TypeStruct(array);
-    Decorate(block, spv::Decoration::Block);
-    MemberDecorate(block, 0U, spv::Decoration::Offset, 0U);
+    const Id array = TypeStridedArray(U32[1], Const(WRITE_TRACK_WORDS), 4U);
+    const Id block = TypeBlock(array);
     write_track_bitmap = AddGlobalVariable(TypePointer(storage, block), storage);
     write_track_bitmap_element = TypePointer(storage, U32[1]);
     Decorate(write_track_bitmap, spv::Decoration::DescriptorSet, 0U);
@@ -1610,11 +1631,12 @@ void EmitContext::DefineWriteTrackingFunction(const Info& info) {
         OpLoad(U32[1], OpAccessChain(push_u32, rescaling_push_constants, member, first_word))};
     const Id packed{
         OpLoad(U32[1], OpAccessChain(push_u32, rescaling_push_constants, member, second_word))};
+    // A selection merge must directly precede its branch: compute each condition before it
+    const Id enabled{OpINotEqual(U1, first_page, Const(WRITE_TRACK_DISABLED))};
     const Id enabled_label{OpLabel()};
     const Id end_label{OpLabel()};
     OpSelectionMerge(end_label, spv::SelectionControlMask::MaskNone);
-    OpBranchConditional(OpINotEqual(U1, first_page, Const(WRITE_TRACK_DISABLED)), enabled_label,
-                        end_label);
+    OpBranchConditional(enabled, enabled_label, end_label);
 
     AddLabel(enabled_label);
     const Id shift{OpShiftRightLogical(U32[1], packed, Const(16U))};
@@ -1651,13 +1673,13 @@ void EmitContext::DefineWriteTrackingFunction(const Info& info) {
     }};
     mark(begin);
     // Most writes fit in one page
+    const Id spans{
+        OpINotEqual(U1, OpShiftRightLogical(U32[1], begin, Const(WRITE_TRACK_PAGE_BITS)),
+                    OpShiftRightLogical(U32[1], last, Const(WRITE_TRACK_PAGE_BITS)))};
     const Id spans_label{OpLabel()};
     const Id spans_merge_label{OpLabel()};
     OpSelectionMerge(spans_merge_label, spv::SelectionControlMask::MaskNone);
-    OpBranchConditional(
-        OpINotEqual(U1, OpShiftRightLogical(U32[1], begin, Const(WRITE_TRACK_PAGE_BITS)),
-                    OpShiftRightLogical(U32[1], last, Const(WRITE_TRACK_PAGE_BITS))),
-        spans_label, spans_merge_label);
+    OpBranchConditional(spans, spans_label, spans_merge_label);
     AddLabel(spans_label);
     mark(last);
     OpBranch(spans_merge_label);
@@ -2148,19 +2170,17 @@ void EmitContext::DefineInputs(const IR::Program& program) {
         patch_vertices_in = DefineInput(*this, U32[1], false, spv::BuiltIn::PatchVertices);
     }
     if (info.uses_sample_id) {
-        sample_id = DefineInput(*this, U32[1], false, spv::BuiltIn::SampleId);
-        // Vulkan requires Flat on integer fragment inputs, including built-ins.
-        Decorate(sample_id, spv::Decoration::Flat);
+        sample_id = DefineIntegerInput(*this, U32[1], spv::BuiltIn::SampleId);
     }
     if (info.uses_is_helper_invocation) {
         is_helper_invocation = DefineInput(*this, U1, false, spv::BuiltIn::HelperInvocation);
     }
     if (info.uses_subgroup_mask && !single_lane_subgroup) {
-        subgroup_mask_eq = DefineInput(*this, U32[4], false, spv::BuiltIn::SubgroupEqMaskKHR);
-        subgroup_mask_lt = DefineInput(*this, U32[4], false, spv::BuiltIn::SubgroupLtMaskKHR);
-        subgroup_mask_le = DefineInput(*this, U32[4], false, spv::BuiltIn::SubgroupLeMaskKHR);
-        subgroup_mask_gt = DefineInput(*this, U32[4], false, spv::BuiltIn::SubgroupGtMaskKHR);
-        subgroup_mask_ge = DefineInput(*this, U32[4], false, spv::BuiltIn::SubgroupGeMaskKHR);
+        subgroup_mask_eq = DefineIntegerInput(*this, U32[4], spv::BuiltIn::SubgroupEqMaskKHR);
+        subgroup_mask_lt = DefineIntegerInput(*this, U32[4], spv::BuiltIn::SubgroupLtMaskKHR);
+        subgroup_mask_le = DefineIntegerInput(*this, U32[4], spv::BuiltIn::SubgroupLeMaskKHR);
+        subgroup_mask_gt = DefineIntegerInput(*this, U32[4], spv::BuiltIn::SubgroupGtMaskKHR);
+        subgroup_mask_ge = DefineIntegerInput(*this, U32[4], spv::BuiltIn::SubgroupGeMaskKHR);
     }
     if (!single_lane_subgroup &&
         (info.uses_fswzadd || info.uses_subgroup_invocation_id || info.uses_subgroup_shuffles ||
@@ -2168,8 +2188,7 @@ void EmitContext::DefineInputs(const IR::Program& program) {
           (info.uses_subgroup_vote || info.uses_subgroup_mask)))) {
         AddCapability(spv::Capability::GroupNonUniform);
         subgroup_local_invocation_id =
-            DefineInput(*this, U32[1], false, spv::BuiltIn::SubgroupLocalInvocationId);
-        Decorate(subgroup_local_invocation_id, spv::Decoration::Flat);
+            DefineIntegerInput(*this, U32[1], spv::BuiltIn::SubgroupLocalInvocationId);
     }
     if (info.uses_fswzadd) {
         const Id f32_one{Const(1.0f)};
@@ -2180,12 +2199,11 @@ void EmitContext::DefineInputs(const IR::Program& program) {
             ConstantComposite(F32[4], f32_minus_one, f32_minus_one, f32_one, f32_minus_one);
     }
     if (loads[IR::Attribute::PrimitiveId]) {
-        primitive_id = DefineInput(*this, U32[1], false, spv::BuiltIn::PrimitiveId);
+        primitive_id = DefineIntegerInput(*this, U32[1], spv::BuiltIn::PrimitiveId);
     }
     if (loads[IR::Attribute::Layer]) {
         AddCapability(spv::Capability::Geometry);
-        layer = DefineInput(*this, U32[1], false, spv::BuiltIn::Layer);
-        Decorate(layer, spv::Decoration::Flat);
+        layer = DefineIntegerInput(*this, U32[1], spv::BuiltIn::Layer);
     }
     // The alpha-to-coverage dither reads the pixel position. Without an alpha output the coverage
     // is undefined and is left to the host.

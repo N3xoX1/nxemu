@@ -26,6 +26,10 @@ namespace NXCpuSetting
     constexpr const char * CpuoptUnsafeInaccurateNan = "nxcpu:CpuoptUnsafeInaccurateNan";
     constexpr const char * CpuoptUnsafeFastmemCheck = "nxcpu:CpuoptUnsafeFastmemCheck";
     constexpr const char * CpuoptUnsafeIgnoreGlobalMonitor = "nxcpu:CpuoptUnsafeIgnoreGlobalMonitor";
+    constexpr const char * CpuoptAotTier = "nxcpu:CpuoptAotTier";
+    constexpr const char * CpuoptAotRecomp = "nxcpu:CpuoptAotRecomp";
+    constexpr const char * GameCpuoptAotTier = "nxcpu:GameCpuoptAotTier";
+    constexpr const char * GameCpuoptAotRecomp = "nxcpu:GameCpuoptAotRecomp";
     constexpr const char * NceEnabled = "nxcpu:NceEnabled";
 
 } // namespace NXCpuSetting

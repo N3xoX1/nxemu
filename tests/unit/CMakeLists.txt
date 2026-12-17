@@ -23,6 +23,18 @@ target_include_directories(test_coherence_lifetime PRIVATE "${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_coherence_lifetime PRIVATE yuzu_common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_coherence_lifetime LINUX)
 
+add_executable(test_gpu_ir gpu_ir/gpu_ir.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_frontend.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp")
+target_include_directories(test_gpu_ir PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/fmt/include"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+target_compile_definitions(test_gpu_ir PRIVATE FMT_HEADER_ONLY)
+target_link_libraries(test_gpu_ir PRIVATE nxemu_test_support Threads::Threads)
+nxemu_unit_test(test_gpu_ir LINUX)
+
 add_executable(test_lazy_page_tables memory_reclaim/lazy_page_tables.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/multi_level_page_table.cpp")
 target_link_libraries(test_lazy_page_tables PRIVATE nxemu_test_support yuzu_common common)
@@ -80,18 +92,39 @@ if(ARCHITECTURE_x86_64)
 endif()
 
 if(ARCHITECTURE_x86_64)
+    set(_cpu_x64_libs Zydis)
+    if(TARGET zstd::zstd)
+        list(APPEND _cpu_x64_libs zstd::zstd)
+    endif()
     # Exercise the JIT objects shipped in the CPU module, including its Release flags.
     add_executable(test_dynarmic_regalloc dynarmic_regalloc/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_regalloc PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common fmt merry::mcl Zydis)
+    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_dynarmic_regalloc LINUX)
 
     add_executable(test_dynarmic_ties_away dynarmic_ties_away/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_ties_away PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_ties_away PRIVATE common yuzu_common fmt merry::mcl Zydis)
+    target_link_libraries(test_dynarmic_ties_away PRIVATE common yuzu_common fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_dynarmic_ties_away LINUX)
+
+    foreach(_aot_test aot_cache aot_runtime aot_e2e)
+        add_executable(test_${_aot_test} "${CMAKE_SOURCE_DIR}/src/nxemu-cpu/aot/${_aot_test}_test.cpp"
+            $<TARGET_OBJECTS:nxemu-cpu>)
+        target_include_directories(test_${_aot_test} PRIVATE
+            "${CMAKE_SOURCE_DIR}/src"
+            "${CMAKE_SOURCE_DIR}/src/nxemu-cpu"
+            "${CMAKE_SOURCE_DIR}/external/boost"
+            "${CMAKE_SOURCE_DIR}/external/mcl/include"
+            "${CMAKE_SOURCE_DIR}/external/fmt/include"
+            "${CMAKE_SOURCE_DIR}/external/robin-map/include"
+            "${CMAKE_SOURCE_DIR}/external/xbyak")
+        target_compile_options(test_${_aot_test} PRIVATE
+            $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+        target_link_libraries(test_${_aot_test} PRIVATE common yuzu_common fmt merry::mcl ${_cpu_x64_libs})
+        nxemu_unit_test(test_${_aot_test} LINUX)
+    endforeach()
 endif()
 
 if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
@@ -100,7 +133,7 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     target_include_directories(test_dynarmic_side_exits PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
     target_link_libraries(test_dynarmic_side_exits PRIVATE common yuzu_common fmt merry::mcl)
     if(ARCHITECTURE_x86_64)
-        target_link_libraries(test_dynarmic_side_exits PRIVATE Zydis)
+        target_link_libraries(test_dynarmic_side_exits PRIVATE ${_cpu_x64_libs})
     endif()
     nxemu_unit_test(test_dynarmic_side_exits LINUX)
 endif()
@@ -443,6 +476,16 @@ target_link_libraries(test_fragment_color_rounding PRIVATE nxemu_test_support
     $<TARGET_FILE:shader_recompiler> $<TARGET_FILE:sirit> $<TARGET_FILE:fmt> $<TARGET_FILE:common>)
 nxemu_unit_test(test_fragment_color_rounding)
 
+# SHF, SHR, HMUL2 and HFMA2 edge cases against PTX, under SPIR-V's rules for undefined results.
+add_executable(test_shader_funnel_shift shader_alu_edge_cases/shf.cpp)
+add_executable(test_shader_shift_right shader_alu_edge_cases/shr.cpp)
+add_executable(test_shader_half_fmz shader_alu_edge_cases/half_fmz.cpp)
+foreach(_test test_shader_funnel_shift test_shader_shift_right test_shader_half_fmz)
+    target_include_directories(${_test} PRIVATE "${CMAKE_SOURCE_DIR}/src")
+    target_link_libraries(${_test} PRIVATE shader_recompiler yuzu_common)
+    nxemu_unit_test(${_test})
+endforeach()
+
 # 8/16-bit storage buffer accesses for every device feature combination.
 add_executable(test_narrow_storage narrow_storage/narrow_storage.cpp)
 target_include_directories(test_narrow_storage PRIVATE "${CMAKE_SOURCE_DIR}/src"
@@ -453,6 +496,12 @@ add_dependencies(test_narrow_storage shader_recompiler sirit fmt common)
 target_link_libraries(test_narrow_storage PRIVATE nxemu_test_support
     $<TARGET_FILE:shader_recompiler> $<TARGET_FILE:sirit> $<TARGET_FILE:fmt> $<TARGET_FILE:common>)
 nxemu_unit_test(test_narrow_storage)
+
+# Compute write tracking: merge placement and decorations of interned array types.
+add_executable(test_spirv_write_tracking spirv_write_tracking/write_tracking.cpp)
+target_include_directories(test_spirv_write_tracking PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_spirv_write_tracking PRIVATE shader_recompiler yuzu_common)
+nxemu_unit_test(test_spirv_write_tracking)
 
 # Compile unchanged conditional-rendering method bodies with fake GPU dependencies.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -466,7 +515,7 @@ add_custom_command(
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/vertex_input/extract.py"
         "${CMAKE_SOURCE_DIR}" "${_vertex_input_generated}"
     DEPENDS vertex_input/extract.py
-        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_rasterizer.cpp"
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_draw_state.cpp"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_buffer_cache.cpp"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/maxwell_to_vk.cpp"

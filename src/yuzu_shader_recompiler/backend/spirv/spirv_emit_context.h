@@ -5,6 +5,7 @@
 
 #include <array>
 #include <bitset>
+#include <unordered_map>
 #include <unordered_set>
 
 #include <sirit/sirit.h>
@@ -227,6 +228,14 @@ public:
         return Constant(F32[1], value);
     }
 
+    // Sirit interns types: arrays of one element type and length share an id, and so do structs
+    // of the same members. A decoration of a kind may be applied to an id only once, so explicitly
+    // laid out types are declared through these, which decorate each id the first time only.
+    [[nodiscard]] Id TypeStridedArray(Id element_type, Id length, u32 stride);
+    [[nodiscard]] Id TypeStridedRuntimeArray(Id element_type, u32 stride);
+    /// A Block of a single member at offset 0
+    [[nodiscard]] Id TypeBlock(Id member_type);
+
     const Profile& profile;
     /// Rebuild fp16 denormals in conversions because the shader cannot ask the host to keep them.
     bool emulate_fp16_denormals{};
@@ -426,6 +435,13 @@ public:
     Id load_const_func_u32x4{};
 
 private:
+    Id DecorateArrayStride(Id array_type, u32 stride);
+
+    /// Array types already decorated, with their stride
+    std::unordered_map<u32, u32> array_strides;
+    /// Struct types already decorated as single-member blocks
+    std::unordered_set<u32> block_types;
+
     void DefineCommonTypes(const Info& info);
     void DefineCommonConstants();
     void DefineInterfaces(const IR::Program& program);

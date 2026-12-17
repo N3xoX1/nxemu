@@ -29,6 +29,7 @@
 #include "dynarmic/ir/location_descriptor.h"
 #include "dynarmic/ir/opt/passes.h"
 #include "cpu_halt_reason.h"
+#include "host_float_mode.h"
 
 namespace Dynarmic::A32 {
 
@@ -221,6 +222,9 @@ private:
         auto block = emitter.GetBasicBlock(descriptor);
         if (block)
             return *block;
+
+        // Called by the dispatcher with the guest MXCSR loaded: compile in the host float mode
+        const HostFloatMode float_mode(conf.host_mxcsr ? *conf.host_mxcsr : 0);
 
         constexpr size_t MINIMUM_REMAINING_CODESIZE = 1 * 1024 * 1024;
         if (block_of_code.SpaceRemaining() < MINIMUM_REMAINING_CODESIZE) {

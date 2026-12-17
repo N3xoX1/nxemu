@@ -31,21 +31,17 @@ void SHR(TranslatorVisitor& v, u64 insn, const IR::U32& shift) {
         base = v.ir.BitReverse(base);
     }
     IR::U32 result;
-    const IR::U32 safe_shift = shr.is_wrapped == 0 ? shift : v.ir.BitwiseAnd(shift, v.ir.Imm32(31));
-    if (shr.is_signed == 1) {
-        result = IR::U32{v.ir.ShiftRightArithmetic(base, safe_shift)};
+    if (shr.is_wrapped != 0) {
+        const IR::U32 wrapped_shift{v.ir.BitwiseAnd(shift, v.ir.Imm32(31))};
+        result = IR::U32{shr.is_signed != 0 ? v.ir.ShiftRightArithmetic(base, wrapped_shift)
+                                            : v.ir.ShiftRightLogical(base, wrapped_shift)};
+    } else if (shr.is_signed != 0) {
+        // SPIR-V leaves shifts of 32 or more undefined; a shift of 31 already fills every bit
+        // with the sign.
+        result = IR::U32{v.ir.ShiftRightArithmetic(base, v.ir.UMin(shift, v.ir.Imm32(31)))};
     } else {
-        result = IR::U32{v.ir.ShiftRightLogical(base, safe_shift)};
-    }
-
-    if (shr.is_wrapped == 0) {
-        const IR::U32 zero{v.ir.Imm32(0)};
-        const IR::U32 safe_bits{v.ir.Imm32(32)};
-
-        const IR::U1 is_negative{v.ir.ILessThan(result, zero, true)};
-        const IR::U1 is_safe{v.ir.ILessThan(shift, safe_bits, false)};
-        const IR::U32 clamped_value{v.ir.Select(is_negative, v.ir.Imm32(-1), zero)};
-        result = IR::U32{v.ir.Select(is_safe, result, clamped_value)};
+        const IR::U1 in_range{v.ir.ILessThan(shift, v.ir.Imm32(32), false)};
+        result = IR::U32{v.ir.Select(in_range, v.ir.ShiftRightLogical(base, shift), v.ir.Imm32(0))};
     }
     v.X(shr.dest_reg, result);
 }

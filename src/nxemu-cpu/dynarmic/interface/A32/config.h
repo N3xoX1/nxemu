@@ -122,6 +122,10 @@ struct UserCallbacks : public TranslateCallbacks {
 struct UserConfig {
     UserCallbacks* callbacks;
 
+    /// Pointer to the host MXCSR of the running core. Block compilation runs from the dispatcher,
+    /// with the guest MXCSR loaded: it switches to this one (0: only the guest flags are kept).
+    const std::uint32_t* host_mxcsr = nullptr;
+
     size_t processor_id = 0;
     ExclusiveMonitor* global_monitor = nullptr;
 

@@ -10,7 +10,7 @@
 #include "yuzu_common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/surface.h"
 
@@ -134,10 +134,22 @@ struct PipelineAttachments {
     bool assume_readable_depth_2d{};
 };
 
-[[nodiscard]] FixedPipelineState BuildFixedPipelineState(
-    const Device& device, const Tegra::Engines::Maxwell3D::Regs& regs,
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology draw_topology, bool has_geometry_stage,
-    const PipelineAttachments& attachments);
+/// The part of a draw that pipelines are made for
+struct PipelineBlocks {
+    const VideoCommon::IR::TargetsBlock& targets;
+    const VideoCommon::IR::RasterBlock& raster;
+    const VideoCommon::IR::DepthStencilBlock& depth_stencil;
+    const VideoCommon::IR::BlendBlock& blend;
+    const VideoCommon::IR::VertexInputBlock& vertex_input;
+    const VideoCommon::IR::VertexBuffersBlock& vertex_buffers;
+    VideoCommon::IR::Topology topology;
+    bool captures_outputs;
+    bool has_geometry_stage;
+};
+
+[[nodiscard]] FixedPipelineState BuildFixedPipelineState(const Device& device,
+                                                         const PipelineBlocks& blocks,
+                                                         const PipelineAttachments& attachments);
 
 struct DepthStencilState {
     struct StencilFace {

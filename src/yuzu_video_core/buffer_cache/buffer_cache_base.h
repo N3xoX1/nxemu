@@ -35,9 +35,7 @@
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#ifdef NXEMU_GPU_IR
-#include "yuzu_video_core/ir/maxwell_frontend.h"
-#endif
+#include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
@@ -204,11 +202,8 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
     };
 
 public:
-#ifdef NXEMU_GPU_IR
-    /// Vertex buffers block of the direct draw being recorded, set by the rasterizer with
-    /// NXEMU_GPU_IR_USE: the streams come from it instead of the registers
-    const VideoCommon::IR::VertexBuffersBlock* ir_vertex_buffers{};
-#endif
+    /// The vertex, index and capture buffers come from these blocks, set by the rasterizer.
+    const VideoCommon::IR::DrawBlocks* ir_draw{};
 
     explicit BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, Runtime& runtime_,
                          Coherence::Manager& coherence_manager_,
@@ -273,6 +268,9 @@ public:
     void CopySparseWrites();
 
     void BindHostGeometryBuffers(bool is_indexed);
+
+    /// Binds only the index and/or vertex buffers that changed on a kept-bindings draw
+    void BindHostKeptGeometryBuffers(bool bind_index, bool bind_vertex);
 
     void BindHostStageBuffers(size_t stage);
 
@@ -556,6 +554,46 @@ private:
     void DoUpdateGraphicsBuffers(bool is_indexed);
 
     void DoUpdateComputeBuffers();
+
+    /// Index buffer of the current draw and the part of it the draw reads
+    struct IndexRange {
+        GPUVAddr begin;
+        GPUVAddr end;
+        u32 first;
+        u32 count;
+        u32 index_bytes;
+        Tegra::Engines::Maxwell3D::Regs::IndexFormat format;
+        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology;
+        /// Indices the guest wrote in its command list, not in a buffer
+        std::span<const u8> inline_indices;
+    };
+    [[nodiscard]] IndexRange CurrentIndexRange() const;
+
+    /// Vertices of the current draw, when it has no index buffer
+    struct VertexRange {
+        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology;
+        u32 first;
+        u32 count;
+    };
+    [[nodiscard]] VertexRange CurrentVertexRange() const;
+
+    /// A buffer that transform feedback captures shader outputs in
+    struct CaptureBuffer {
+        GPUVAddr address;
+        u32 size;
+        bool is_enabled;
+        bool has_outputs;
+    };
+    [[nodiscard]] bool CapturesOutputs() const;
+    [[nodiscard]] CaptureBuffer CurrentCaptureBuffer(u32 index) const;
+
+    /// Does the index with all bits set start a new primitive
+    [[nodiscard]] bool RestartsPrimitives() const {
+        return ir_draw->raster->primitive_restart != 0;
+    }
+    [[nodiscard]] u32 VertexStride(size_t index) const {
+        return ir_draw->vertex_buffers->buffers[index].stride;
+    }
 
     void UpdateIndexBuffer();
 

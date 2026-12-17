@@ -432,6 +432,19 @@ public:
     [[nodiscard]] VkFramebuffer HandleVariant(u32 color_scratch_mask) const;
     [[nodiscard]] VkRenderPass RenderPassVariant(u32 color_scratch_mask) const;
 
+    /// Render pass clearing the attachments of a RenderPassKey::clear_mask as it begins, or null
+    /// when this framebuffer draws them through other images.
+    [[nodiscard]] VkRenderPass ClearRenderPass(u32 clear_mask) const;
+
+    /// Index of a color slot among the attachments, or of depth for NUM_RT.
+    [[nodiscard]] u32 AttachmentIndex(size_t slot) const noexcept {
+        return slot == NUM_RT ? num_color_buffers : static_cast<u32>(rt_map[slot]);
+    }
+
+    [[nodiscard]] u32 Layers() const noexcept {
+        return framebuffer_layers;
+    }
+
     [[nodiscard]] u32 DuplicateColorAttachmentMask() const noexcept {
         return duplicate_color_attachment_mask;
     }
@@ -496,6 +509,7 @@ private:
     mutable std::array<ScratchColorAttachment, NUM_RT> scratch_color_attachments{};
     mutable std::vector<std::pair<u32, vk::Framebuffer>> scratch_framebuffers;
     mutable std::vector<std::pair<u32, VkRenderPass>> scratch_renderpasses;
+    mutable std::vector<std::pair<u32, VkRenderPass>> clear_renderpasses;
     TextureCacheRuntime* runtime_ptr{};
     std::array<VkImageView, NUM_RT * 2 + 1> framebuffer_attachments{};
     u32 framebuffer_layers{1};

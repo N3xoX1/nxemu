@@ -30,6 +30,8 @@ IR::Opcode Replace(IR::Opcode op) {
         return IR::Opcode::FPClamp32;
     case IR::Opcode::FPTrunc16:
         return IR::Opcode::FPTrunc32;
+    case IR::Opcode::SelectF16:
+        return IR::Opcode::SelectF32;
     case IR::Opcode::CompositeConstructF16x2:
         return IR::Opcode::CompositeConstructF32x2;
     case IR::Opcode::CompositeConstructF16x3:

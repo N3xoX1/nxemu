@@ -115,6 +115,10 @@ struct TestMemory : IDeviceMemory, IMemory {
     bool ProtectsReadCachedRegions() override {
         return false;
     }
+    const uint64_t* GpuHeldPages(bool write, uint64_t& page_count) const override {
+        page_count = 0;
+        return nullptr;
+    }
     bool ProtectsQueryResults() override {
         return false;
     }

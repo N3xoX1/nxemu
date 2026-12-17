@@ -1508,6 +1508,18 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
     case IR::Opcode::ShiftRightLogical32:
     case IR::Opcode::ShiftRightArithmetic32:
         return FoldShift32(inst);
+    case IR::Opcode::SMin32:
+        FoldWhenAllImmediates(inst, [](s32 a, s32 b) { return static_cast<u32>(std::min(a, b)); });
+        return;
+    case IR::Opcode::UMin32:
+        FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return std::min(a, b); });
+        return;
+    case IR::Opcode::SMax32:
+        FoldWhenAllImmediates(inst, [](s32 a, s32 b) { return static_cast<u32>(std::max(a, b)); });
+        return;
+    case IR::Opcode::UMax32:
+        FoldWhenAllImmediates(inst, [](u32 a, u32 b) { return std::max(a, b); });
+        return;
     case IR::Opcode::BitCastF32U32:
         return FoldBitCast<IR::Opcode::BitCastF32U32, f32, u32>(inst, IR::Opcode::BitCastU32F32);
     case IR::Opcode::BitCastU32F32:

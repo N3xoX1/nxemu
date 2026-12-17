@@ -18,9 +18,7 @@
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/shader_environment.h"
-#ifdef NXEMU_GPU_IR
-#include "yuzu_video_core/ir/ir_types.h"
-#endif
+#include "yuzu_video_core/ir/program_table.h"
 
 namespace Tegra {
 class MemoryManager;
@@ -28,6 +26,10 @@ class MemoryManager;
 
 namespace Tegra::Control {
 struct ChannelState;
+}
+
+namespace VideoCommon::IR {
+struct DrawBlocks;
 }
 
 namespace VideoCommon {
@@ -62,11 +64,8 @@ class ShaderCache : public VideoCommon::ChannelSetupCaches<VideoCommon::ChannelI
     };
 
 public:
-#ifdef NXEMU_GPU_IR
-    /// Programs block of the direct draw being recorded, set by the rasterizer with
-    /// NXEMU_GPU_IR_USE: the stages come from it instead of the registers
-    const VideoCommon::IR::ProgramsBlock* ir_programs{};
-#endif
+    /// The stages come from these blocks, set by the rasterizer.
+    const VideoCommon::IR::DrawBlocks* ir_draw{};
 
     /// @brief Removes shaders inside a given region
     /// @note Checks for ranges
@@ -111,21 +110,10 @@ protected:
                                  const std::array<u64, NUM_PROGRAMS>& unique_hashes);
 
     std::array<const ShaderInfo*, NUM_PROGRAMS> shader_infos{};
-    /// Channel, code region and program offset of each stage RefreshStages looked up
+    /// Where the code of each stage RefreshStages looked up is
+    std::array<IR::ProgramSource, NUM_PROGRAMS> stage_sources{};
+    /// Channel the stages were looked up for: its Shaders flag knows nothing of the others
     const Tegra::Engines::Maxwell3D* stage_engine{};
-    GPUVAddr stage_region{};
-    std::array<u32, NUM_PROGRAMS> stage_offsets{};
-    /// Rasterization state the stages were looked up with: the fragment stage is off without it
-    bool stage_rasterize = false;
-
-    /// True when the stages RefreshStages looked up still apply to the current channel and
-    /// registers: rasterization has no Shaders dirty flag of its own, and Metal does not mark
-    /// Shaders dirty on channel switch
-    [[nodiscard]] bool StagesMatchRegisters() const {
-        return maxwell3d == stage_engine &&
-               maxwell3d->regs.program_region.Address() == stage_region &&
-               (maxwell3d->regs.rasterize_enable != 0) == stage_rasterize;
-    }
     bool last_shaders_valid = false;
     /// Set when shaders are removed: shader_infos may point to freed shaders
     std::atomic<bool> shader_infos_stale{false};

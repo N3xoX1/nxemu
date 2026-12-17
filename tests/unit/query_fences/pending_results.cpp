@@ -5,6 +5,7 @@
 #include "yuzu_video_core/query_cache/query_base.h"
 
 using VideoCommon::GuestQuery;
+using VideoCommon::HostQueryBase;
 using VideoCommon::PendingResults;
 using VideoCommon::QueryBase;
 using VideoCommon::QueryFlagBits;
@@ -132,6 +133,34 @@ void CheckCancelAndByteMask() {
     results.MaskBytes(A, 10, A + 4, 4);
     Check(!results.Any(A, 16), "entry removed once all bytes masked");
 }
+
+// A read of a value the guest wrote twice must not wait for the GPU.
+void CheckNewestKnownValue() {
+    GuestQuery older(true, A, 1);
+    GuestQuery newest(true, A, 2);
+    Check(newest.HoldsKnownValue(A, 8), "known value");
+    Check(newest.HoldsKnownValue(A + 4, 4), "second word of a known value");
+    Check(!newest.HoldsKnownValue(A + 8, 8), "a timestamp is not known");
+    Check(!newest.HoldsKnownValue(A + 4, 8), "read ending in the timestamp");
+    Check(!newest.HoldsKnownValue(A - 4, 8), "read starting before the report");
+    Check(newest.ReplacesValueOf(older), "same address and size");
+
+    // Masking the replaced value keeps the timestamp the older report still owes
+    Check(!older.MaskOverlappingBytes(A, newest.ValueSize()), "timestamp still owed");
+    Check(older.SkipByteMask() == 0x00FFU, "only the value is replaced");
+    Check(!older.HoldsKnownValue(A, 8), "a replaced value is no longer the one to read");
+
+    GuestQuery short_report(false, A, 3);
+    Check(!short_report.ReplacesValueOf(newest), "a short report leaves half of a long value");
+    Check(newest.ReplacesValueOf(short_report), "a long report covers a short one");
+    GuestQuery neighbour(false, A + 4, 4);
+    Check(!newest.ReplacesValueOf(neighbour), "another start address has no known order");
+
+    HostQueryBase counter(true, A);
+    Check(!counter.HoldsKnownValue(A, 8), "pending host counter");
+    counter.MarkFinalValueSynced();
+    Check(!counter.HoldsKnownValue(A, 8), "host counter before its fence retires");
+}
 } // namespace
 
 int main() {
@@ -140,6 +169,7 @@ int main() {
     CheckReplacedHeldPayloadSkipsWrite();
     CheckSameAddressEntries();
     CheckCancelAndByteMask();
+    CheckNewestKnownValue();
     if (failures != 0) {
         return EXIT_FAILURE;
     }

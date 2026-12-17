@@ -20,6 +20,7 @@
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
+#include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/rasterizer_interface.h"
@@ -321,15 +322,19 @@ private:
 
     void UpdatePipelineState();
 
-    /// What UpdatePipelineState reads besides the registers its dirty flag covers.
+    /// Where the state of the draws is, in the bound channel
+    void SetDrawBlocks(const VideoCommon::IR::DrawBlocks* blocks);
+
+    /// Sets the dirty flags of what changed in the blocks since the last call
+    void TakeBlockChanges();
+
+    /// What UpdatePipelineState reads besides the state its dirty flag covers.
     struct PipelineStateInputs {
         const void* engine{};
         const void* framebuffer{};
-        u64 rt_dirty_generation{};
-        u32 topology{};
+        u64 rt_dirty_generation{}; ///< a new framebuffer can take the address of a freed one
+        VideoCommon::IR::Topology topology{};
         bool has_geometry_stage{};
-        std::array<u32, 32> stream_words{};
-        std::array<u32, 8> rt_formats{};
 
         [[nodiscard]] bool operator==(const PipelineStateInputs&) const noexcept = default;
     };
@@ -431,6 +436,7 @@ private:
         std::array<u32, BufferCache::MAX_WRITE_TRACK_SLOTS * 2>& out_write_tracking,
         u32& out_write_tracking_bytes, RuntimeImageWriteState& out_runtime_image_writes);
 
+    const VideoCommon::IR::DrawBlocks* ir_draw{};
     Tegra::GPU& m_gpu;
     Tegra::MaxwellDeviceMemoryManager& m_device_memory;
     const Device& m_device;
@@ -474,7 +480,6 @@ private:
     std::array<u64, 4> m_xfb_bytes{};
     bool m_xfb_session_active{};
     std::array<u64, 4> m_xfb_session_addr{};
-    std::array<u32, 4> m_xfb_session_start{};
     Owned<MTL::Buffer> m_xfb_counter_buffer;
     std::array<bool, 4> m_xfb_vtg_pending{};
     std::array<u64, 4> m_xfb_vtg_tick{};

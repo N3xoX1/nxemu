@@ -37,17 +37,17 @@
       <PreprocessorDefinitions>NXEMU_COHERENCE_OBSERVER=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
-  <!-- msbuild /p:NxGpuIr=true builds the experimental GPU IR, off in release builds (about 1 % FPS) -->
-  <ItemDefinitionGroup Condition="'$(NxGpuIr)'=='true'">
-    <ClCompile>
-      <PreprocessorDefinitions>NXEMU_GPU_IR=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-    </ClCompile>
-  </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="buffer_cache\buffer_base.h" />
     <ClInclude Include="coherence\manager.h" />
+    <ClInclude Include="ir\block_delta.h" />
+    <ClInclude Include="ir\draw_blocks.h" />
     <ClInclude Include="ir\ir_types.h" />
     <ClInclude Include="ir\maxwell_frontend.h" />
+    <ClInclude Include="ir\maxwell_lowering.h" />
+    <ClInclude Include="ir\state_changes.h" />
+    <ClInclude Include="ir\program_table.h" />
+    <ClInclude Include="renderer_vulkan\vk_draw_state.h" />
     <ClInclude Include="lifetime\resource_lifetime.h" />
     <ClInclude Include="coalesced_memory_copy.h" />
     <ClInclude Include="differential_memory_copy.h" />
@@ -131,6 +131,7 @@
     <ClInclude Include="engines\maxwell_3d.h" />
     <ClInclude Include="engines\maxwell_dma.h" />
     <ClInclude Include="engines\puller.h" />
+    <ClInclude Include="engines\word_stream.h" />
     <ClInclude Include="engines\sw_blitter\blitter.h" />
     <ClInclude Include="engines\sw_blitter\converter.h" />
     <ClInclude Include="fence_manager.h" />
@@ -186,6 +187,7 @@
     <ClInclude Include="renderer_null\renderer_null.h" />
     <ClInclude Include="renderer_vulkan\blit_image.h" />
     <ClInclude Include="renderer_vulkan\fixed_pipeline_state.h" />
+    <ClInclude Include="renderer_vulkan\ir_to_vk.h" />
     <ClInclude Include="renderer_vulkan\maxwell_to_vk.h" />
     <ClInclude Include="renderer_vulkan\pipeline_helper.h" />
     <ClInclude Include="renderer_vulkan\pipeline_statistics.h" />
@@ -318,6 +320,8 @@
     <ClCompile Include="coherence\manager.cpp" />
     <ClCompile Include="lifetime\resource_lifetime.cpp" />
     <ClCompile Include="ir\maxwell_frontend.cpp" />
+    <ClCompile Include="ir\maxwell_lowering.cpp" />
+    <ClCompile Include="ir\state_changes.cpp" />
     <ClCompile Include="host1x\gpu_device_memory_manager.cpp" />
     <ClCompile Include="host1x\host1x.cpp" />
     <ClCompile Include="host1x\nvdec.cpp" />
@@ -371,6 +375,8 @@
     <ClCompile Include="renderer_vulkan\vk_compute_pipeline.cpp" />
     <ClCompile Include="renderer_vulkan\vk_descriptor_pool.cpp" />
     <ClCompile Include="renderer_vulkan\vk_display.cpp" />
+    <ClCompile Include="renderer_vulkan\vk_draw_state.cpp" />
+    <ClCompile Include="renderer_vulkan\vk_draw_verify.cpp" />
     <ClCompile Include="renderer_vulkan\vk_fence_manager.cpp" />
     <ClCompile Include="renderer_vulkan\vk_gpu_timer.cpp" />
     <ClCompile Include="renderer_vulkan\vk_graphics_pipeline.cpp" />

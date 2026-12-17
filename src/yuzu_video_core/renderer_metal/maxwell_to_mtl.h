@@ -57,20 +57,6 @@ struct FormatInfo {
 [[nodiscard]] FormatInfo SurfaceFormat(const Device& device,
                                        VideoCore::Surface::PixelFormat pixel_format);
 
-/// Vertex attribute format for a Maxwell size/type pair.
-/// Returns MTL::VertexFormatInvalid for combinations Metal cannot express.
-[[nodiscard]] MTL::VertexFormat VertexFormat(
-    Tegra::Engines::Maxwell3D::Regs::VertexAttribute::Size size,
-    Tegra::Engines::Maxwell3D::Regs::VertexAttribute::Type type);
-
-/// Size in bytes of a single element of @p format, or 0 if it is not one of the
-/// formats VertexFormat() can produce. Metal validates an attribute against its
-/// layout's stride, so the declared stride must cover offset + element size.
-[[nodiscard]] u32 VertexFormatSize(MTL::VertexFormat format);
-
-[[nodiscard]] MTL::CompareFunction ComparisonOp(
-    Tegra::Engines::Maxwell3D::Regs::ComparisonOp comparison);
-
 /// Sampler depth-compare uses its own, smaller enum than the depth test does.
 [[nodiscard]] MTL::CompareFunction DepthCompareFunction(
     Tegra::Texture::DepthCompareFunc func);
@@ -85,20 +71,5 @@ struct FormatInfo {
 
 [[nodiscard]] MTL::SamplerReductionMode SamplerReductionMode(
     Tegra::Texture::SamplerReduction reduction);
-
-[[nodiscard]] MTL::PrimitiveType PrimitiveTopology(
-    const Device& device, Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology);
-
-[[nodiscard]] MTL::BlendFactor BlendFactor(Tegra::Engines::Maxwell3D::Regs::Blend::Factor factor);
-
-[[nodiscard]] MTL::BlendOperation BlendEquation(
-    Tegra::Engines::Maxwell3D::Regs::Blend::Equation equation);
-
-[[nodiscard]] MTL::CullMode CullFace(Tegra::Engines::Maxwell3D::Regs::CullFace cull_face);
-
-[[nodiscard]] MTL::StencilOperation StencilOp(
-    Tegra::Engines::Maxwell3D::Regs::StencilOp::Op stencil_op);
-
-[[nodiscard]] MTL::Winding FrontFace(Tegra::Engines::Maxwell3D::Regs::FrontFace front_face);
 
 } // namespace Metal

@@ -60,6 +60,10 @@ struct TranslationOptions {
 void Translate(IR::Block& block, LocationDescriptor descriptor, MemoryReadCodeFuncType memory_read_code, TranslationOptions options);
 IR::Block Translate(LocationDescriptor descriptor, MemoryReadCodeFuncType memory_read_code, TranslationOptions options);
 
+// Stop at an already translated basic block in the same AOT graph.
+void TranslateUntil(IR::Block& block, LocationDescriptor descriptor, MemoryReadCodeFuncType memory_read_code,
+                    TranslationOptions options, u64 end_pc);
+
 /**
  * This function translates a single provided instruction into our intermediate representation.
  * @param block The block to append the IR for the instruction to.

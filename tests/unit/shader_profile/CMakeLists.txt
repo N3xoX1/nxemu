@@ -14,6 +14,7 @@ add_library(nxemu_shader_profile_test_sources STATIC
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_nx.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/fixed_pipeline_state.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/transform_feedback.cpp"
     "${CMAKE_SOURCE_DIR}/src/common/sha256.cpp"
     "${CMAKE_SOURCE_DIR}/src/common/dynamic_library.cpp"
     "${CMAKE_SOURCE_DIR}/src/common/json.cpp"

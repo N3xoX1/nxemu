@@ -97,9 +97,16 @@ add_library(video_core STATIC
     buffer_cache/buffer_base.h
     coherence/manager.cpp
     coherence/manager.h
+    ir/block_delta.h
+    ir/draw_blocks.h
     ir/ir_types.h
     ir/maxwell_frontend.cpp
     ir/maxwell_frontend.h
+    ir/maxwell_lowering.cpp
+    ir/maxwell_lowering.h
+    ir/state_changes.cpp
+    ir/state_changes.h
+    ir/program_table.h
     lifetime/resource_lifetime.cpp
     lifetime/resource_lifetime.h
     buffer_cache/buffer_cache_base.h
@@ -157,6 +164,7 @@ add_library(video_core STATIC
     engines/maxwell_dma.h
     engines/puller.cpp
     engines/puller.h
+    engines/word_stream.h
     framebuffer_config.cpp
     framebuffer_config.h
     frontend/emu_window.cpp
@@ -273,6 +281,7 @@ add_library(video_core STATIC
     renderer_vulkan/cbuf_size_dependencies.h
     renderer_vulkan/fixed_pipeline_state.cpp
     renderer_vulkan/fixed_pipeline_state.h
+    renderer_vulkan/ir_to_vk.h
     renderer_vulkan/maxwell_to_vk.cpp
     renderer_vulkan/maxwell_to_vk.h
     renderer_vulkan/pipeline_helper.h
@@ -296,6 +305,9 @@ add_library(video_core STATIC
     renderer_vulkan/vk_descriptor_pool.h
     renderer_vulkan/vk_display.cpp
     renderer_vulkan/vk_display.h
+    renderer_vulkan/vk_draw_state.cpp
+    renderer_vulkan/vk_draw_state.h
+    renderer_vulkan/vk_draw_verify.cpp
     renderer_vulkan/vk_fence_manager.cpp
     renderer_vulkan/vk_fence_manager.h
     renderer_vulkan/vk_gpu_timer.cpp
@@ -416,12 +428,6 @@ target_include_directories(video_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 option(NXEMU_COHERENCE_OBSERVER "Build the GPU memory coherency observer (debug counters)" OFF)
 if(NXEMU_COHERENCE_OBSERVER)
     target_compile_definitions(video_core PRIVATE NXEMU_COHERENCE_OBSERVER=1)
-endif()
-# Off in release builds: the hooks cost about 1 % FPS in TOTK even when NXEMU_GPU_IR is unset
-option(NXEMU_GPU_IR "Build the experimental GPU IR (NXEMU_GPU_IR=1|verify at run time)" OFF)
-if(NXEMU_GPU_IR)
-    # Changes the layout of engine classes in public headers.
-    target_compile_definitions(video_core PUBLIC NXEMU_GPU_IR=1)
 endif()
 target_include_directories(video_core PRIVATE ${CMAKE_SOURCE_DIR}/src/nxemu-video)
 if(ANDROID AND NXEMU_ENABLE_ANDROID_ADPF)
@@ -585,6 +591,8 @@ if (APPLE)
         metal_common/metal_wrapper.h
         renderer_metal/fixed_pipeline_state.cpp
         renderer_metal/fixed_pipeline_state.h
+        renderer_metal/ir_to_mtl.cpp
+        renderer_metal/ir_to_mtl.h
         renderer_metal/maxwell_to_mtl.cpp
         renderer_metal/maxwell_to_mtl.h
         renderer_metal/mtl_argument_buffer.cpp

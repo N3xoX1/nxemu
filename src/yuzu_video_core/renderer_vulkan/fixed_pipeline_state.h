@@ -13,6 +13,7 @@
 #include "yuzu_common/common_types.h"
 
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/transform_feedback.h"
 
@@ -251,7 +252,6 @@ struct FixedPipelineState {
     VideoCommon::TransformFeedbackState xfb_state;
 
     // Values and dirty-bit transitions can be evaluated without mutating a GPU engine.
-    // The existing rendering path uses exactly the same implementation.
     struct RefreshFlags {
         bool vertex_input;
         bool viewport_swizzles;
@@ -263,7 +263,13 @@ struct FixedPipelineState {
                               Tegra::Engines::Maxwell3D::EngineHint hint, const DynamicFeatures& features,
                               RefreshFlags& dirty);
 
-    void Refresh(Tegra::Engines::Maxwell3D& maxwell3d, DynamicFeatures& features);
+    /// Same key as RefreshFromRegisters, from the blocks of a draw. The numbers it holds are
+    /// the ones pipeline caches on disk have.
+    void RefreshFromBlocks(const VideoCommon::IR::DrawBlocks& blocks,
+                           const DynamicFeatures& features, RefreshFlags& dirty);
+
+    void Refresh(Tegra::Engines::Maxwell3D& maxwell3d, const VideoCommon::IR::DrawBlocks& blocks,
+                 const DynamicFeatures& features);
 
     // No depth attachment is created while depth is disabled. Its stale format must
     // not distinguish otherwise identical local pipelines, including legacy records.

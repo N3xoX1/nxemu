@@ -37,6 +37,8 @@
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/shader_environment.h"
 #include "yuzu_video_core/pipeline_cache_store.h"
+#include "yuzu_video_core/ir/maxwell_lowering.h"
+#include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
 #include "yuzu_video_core/renderer_metal/maxwell_to_mtl.h"
 #include "yuzu_video_core/renderer_vulkan/guest_pipeline_recorder.h"
 #include "yuzu_video_core/shader_profile.h"
@@ -1006,20 +1008,17 @@ Shader::RuntimeInfo MakeRuntimeInfo(
 
 } // Anonymous namespace
 
-// How the shader has to declare vertex input @p index, given what the vertex
-// descriptor will hand it. MUST agree with VertexFormat() in maxwell_to_mtl, a
+// How the shader has to declare a vertex input, given what the vertex
+// descriptor will hand it. MUST agree with VertexFormat() in ir_to_mtl, a
 // disagreement isn't a validation error, the attribute just reads as the wrong
 // thing. Scaled types are approximated, Metal has no *_USCALED equivalent so we
 // deliver and declare the integer, and a shader wanting the widened float value
 // gets an unscaled integer.
-Shader::AttributeType AttributeTypeOf(const Tegra::Engines::Maxwell3D::Regs& regs, size_t index) {
-    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
-    const Maxwell::VertexAttribute& attribute = regs.vertex_attrib_format[index];
-    if (attribute.constant != 0) {
-        // Constant attributes are fed from the zero-filled null buffer, but the
+Shader::AttributeType AttributeTypeOf(const IR::VertexInputBlock::Attribute& attribute) {
+    if (attribute.enable == 0) {
+        // Attributes without a buffer are fed from the zero-filled null buffer, but the
         // shader has to declare them Disabled the same way Vulkan does
-        // (vk_pipeline_cache.cpp CastAttributeType, off the enabled bit that
-        // fixed_pipeline_state.cpp assigns as `input.constant ? 0 : 1`).
+        // (vk_pipeline_cache.cpp CastAttributeType, off the enabled bit).
         //
         // Declare Float instead and it reads the null buffer and gives
         // (0,0,0,0). Disabled makes the recompiler substitute the architectural
@@ -1027,66 +1026,35 @@ Shader::AttributeType AttributeTypeOf(const Tegra::Engines::Maxwell3D::Regs& reg
         // stream is constant collapses toward the origin on the w=0 form.
         return Shader::AttributeType::Disabled;
     }
-    switch (attribute.type) {
-    case Maxwell::VertexAttribute::Type::UNorm:
-    case Maxwell::VertexAttribute::Type::SNorm:
-    case Maxwell::VertexAttribute::Type::Float:
-        return Shader::AttributeType::Float;
-    case Maxwell::VertexAttribute::Type::UInt:
+    switch (attribute.numeric) {
+    case IR::VertexNumeric::UInt:
         return Shader::AttributeType::UnsignedInt;
-    case Maxwell::VertexAttribute::Type::SInt:
+    case IR::VertexNumeric::SInt:
         return Shader::AttributeType::SignedInt;
-    case Maxwell::VertexAttribute::Type::UScaled:
+    case IR::VertexNumeric::UScaled:
         // Scaled isn't integer. The data is integer in memory but the shader
         // reads a float carrying its value, and the recompiler only does that
         // conversion if we tell it the attribute is scaled.
         return Shader::AttributeType::UnsignedScaled;
-    case Maxwell::VertexAttribute::Type::SScaled:
+    case IR::VertexNumeric::SScaled:
         return Shader::AttributeType::SignedScaled;
     default:
-        break;
-    }
-    return Shader::AttributeType::Float;
-}
-
-// Whether @p factor references the shader's second colour output.
-bool IsDualSourceBlendFactor(Tegra::Engines::Maxwell3D::Regs::Blend::Factor factor) {
-    using F = Tegra::Engines::Maxwell3D::Regs::Blend::Factor;
-    switch (factor) {
-    case F::Source1Color_D3D:
-    case F::OneMinusSource1Color_D3D:
-    case F::Source1Alpha_D3D:
-    case F::OneMinusSource1Alpha_D3D:
-    case F::Source1Color_GL:
-    case F::OneMinusSource1Color_GL:
-    case F::Source1Alpha_GL:
-    case F::OneMinusSource1Alpha_GL:
-        return true;
-    default:
-        return false;
+        return Shader::AttributeType::Float;
     }
 }
 
 // Dual-source blending makes the fragment shader declare a second output for
 // index 1 instead of a second attachment. That changes the shader's signature so
 // it belongs in the pipeline key.
-bool ComputeAttachment0DualSourceBlend(const Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!regs.blend.enable[0] || regs.rt[0].format == Tegra::RenderTargetFormat::NONE) {
+bool ComputeAttachment0DualSourceBlend(const IR::TargetsBlock& targets,
+                                       const IR::BlendBlock& blend) {
+    const VideoCore::Surface::PixelFormat format = targets.output_formats[0];
+    const IR::BlendBlock::Target& target = blend.targets[0];
+    if (target.enable == 0 || format == VideoCore::Surface::PixelFormat::Invalid ||
+        VideoCore::Surface::IsPixelFormatInteger(format)) {
         return false;
     }
-    const VideoCore::Surface::PixelFormat pixel_format =
-        VideoCore::Surface::PixelFormatFromRenderTargetFormat(regs.rt[0].format);
-    if (VideoCore::Surface::IsPixelFormatInteger(pixel_format)) {
-        return false;
-    }
-    const auto uses_dual_source = [](const auto& blend) {
-        return IsDualSourceBlendFactor(blend.color_source) ||
-               IsDualSourceBlendFactor(blend.color_dest) ||
-               IsDualSourceBlendFactor(blend.alpha_source) ||
-               IsDualSourceBlendFactor(blend.alpha_dest);
-    };
-    return regs.blend_per_target_enabled != 0 ? uses_dual_source(regs.blend_per_target[0])
-                                              : uses_dual_source(regs.blend);
+    return IR::UsesSecondSource(target);
 }
 
 
@@ -1260,11 +1228,23 @@ GraphicsPipelineCacheKey ProjectImportedGraphics(const Device& device, const Pro
     static_assert(sizeof(regs) == sizeof(words));
     std::memcpy(&regs, words.data(), sizeof(regs));
 
+    IR::TargetsBlock targets{};
+    IR::RasterBlock raster{};
+    IR::DepthStencilBlock depth_stencil{};
+    IR::BlendBlock blend{};
+    IR::VertexInputBlock vertex_input{};
+    IR::VertexBuffersBlock vertex_buffers{};
+    IR::Lower(regs, targets);
+    IR::Lower(regs, raster);
+    IR::Lower(regs, depth_stencil);
+    IR::Lower(regs, blend);
+    IR::Lower(regs, vertex_input);
+    IR::Lower(regs, vertex_buffers);
+
     PipelineAttachments attachments;
-    for (u32 index = 0; index < regs.rt.size(); ++index) {
-        const Tegra::RenderTargetFormat format = regs.rt[index].format;
-        if (format != Tegra::RenderTargetFormat::NONE) {
-            const VideoCore::Surface::PixelFormat guest = VideoCore::Surface::PixelFormatFromRenderTargetFormat(format);
+    for (u32 index = 0; index < targets.output_formats.size(); ++index) {
+        const VideoCore::Surface::PixelFormat guest = targets.output_formats[index];
+        if (guest != VideoCore::Surface::PixelFormat::Invalid) {
             attachments.formats[index] = SurfaceFormat(device, guest).format;
             attachments.num_color = index + 1;
         }
@@ -1277,7 +1257,19 @@ GraphicsPipelineCacheKey ProjectImportedGraphics(const Device& device, const Pro
     attachments.assume_readable_depth_2d = regs.zeta_enable && attachments.sample_count == 1;
     return {
         .unique_hashes = recipe.shader_hashes,
-        .state = BuildFixedPipelineState(device, regs, topology, recipe.shader_hashes[4] != 0,
+        .state = BuildFixedPipelineState(device,
+                                         PipelineBlocks{
+                                             .targets = targets,
+                                             .raster = raster,
+                                             .depth_stencil = depth_stencil,
+                                             .blend = blend,
+                                             .vertex_input = vertex_input,
+                                             .vertex_buffers = vertex_buffers,
+                                             .topology = static_cast<IR::Topology>(topology),
+                                             .captures_outputs =
+                                                 regs.transform_feedback_enabled != 0,
+                                             .has_geometry_stage = recipe.shader_hashes[4] != 0,
+                                         },
                                          attachments),
         .hle_replacements = engine_hint == EngineHint::OnHLEMacro ? 1u : 0u,
         .cbuf_sizes = recipe.cbuf_sizes,
@@ -2201,12 +2193,12 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
 }
 
 bool PipelineCache::CanSkipCurrentDraw() const noexcept {
-    if (wait_for_current_draw || !use_asynchronous_shaders || maxwell3d == nullptr) {
+    if (wait_for_current_draw || !use_asynchronous_shaders || ir_draw == nullptr) {
         return false;
     }
     // A transform feedback draw fills a buffer the next draws read as vertices. Skipping it
     // leaves whatever an earlier capture put there, so those draws come out as spikes.
-    if (maxwell3d->regs.transform_feedback_enabled != 0) {
+    if (ir_draw->transform_feedback->enable != 0) {
         return false;
     }
     // All other draws are queued asynchronously first; RasterizerMetal::DrawImpl decides
@@ -2470,8 +2462,8 @@ bool PipelineCache::CanReuseLastLookup(
     Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology,
     u32 hle_replacements) const noexcept {
     const Tegra::Engines::Maxwell3D::DirtyState& dirty = maxwell3d->dirty;
-    // program_region and rasterize_enable are pipeline_key_registers, and fast_lookup_engine
-    // detects channel switches, so StagesMatchRegisters() is redundant on this hot path.
+    // The Shaders flag tells every other program of this channel, and fast_lookup_engine
+    // detects channel switches.
     return !dirty.pipeline_key_changed && !dirty.flags[VideoCommon::Dirty::Shaders] &&
            !shader_infos_stale.load(std::memory_order_relaxed) &&
            fast_lookup_pipeline != nullptr && fast_lookup_pipeline == current_graphics_pipeline &&
@@ -2691,7 +2683,8 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         }
     };
 
-    const Tegra::Engines::PrimitiveTopology topology = maxwell3d->draw_manager->GetDrawState().topology;
+    const Tegra::Engines::PrimitiveTopology topology =
+        static_cast<Tegra::Engines::PrimitiveTopology>(ir_draw->command.args.topology);
     if (CanReuseLastLookup(topology, hle_replacements)) {
         observe_recipe(current_graphics_pipeline);
         return BuiltPipeline(current_graphics_pipeline, can_skip_fn, can_skip_ctx);
@@ -2727,7 +2720,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         });
     graphics_key.texture_pool = {};
     if ((graphics_cbuf_size_state.ExtraMask() & VideoCommon::TEXTURE_POOL_SIZE_BIT) != 0) {
-        const Shader::TexturePoolInfo pool = VideoCommon::GraphicsTexturePoolInfo(maxwell3d->regs);
+        const Shader::TexturePoolInfo pool = VideoCommon::GraphicsTexturePoolInfo(*ir_draw->resource_tables);
         graphics_key.texture_pool = {pool.num_textures,
                                      pool.linked_samplers ? 0U : pool.num_samplers};
     }
@@ -3313,27 +3306,18 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     // each varying into the guest's buffers, while the draw still renders
     // through the real vertex function.
     //
-    // The XFB layout is read from the registers and not the key, so maxwell3d
+    // The XFB layout is read from the state of the draw and not the key, so ir_draw
     // has to be non-null. It isn't during the disk-cache preload, which is why
     // we never serialize preloaded xfb pipelines (see CurrentGraphicsPipeline).
-    const bool want_xfb_capture = key.state.xfb_enabled && maxwell3d != nullptr;
+    const bool want_xfb_capture = key.state.xfb_enabled && ir_draw != nullptr;
 
-    // Read from the registers here and handed to GeometryEmulation below, the
+    // Read from the draw here and handed to GeometryEmulation below, the
     // gather kernel needs them to place each varying in the guest's layout.
     std::array<Shader::TransformFeedbackVarying, 256> xfb_varyings{};
     u32 xfb_varying_count = 0;
     if (want_xfb_capture) {
         VideoCommon::TransformFeedbackState xfb_state{};
-        const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-        for (size_t i = 0; i < xfb_state.layouts.size(); ++i) {
-            const Maxwell::TransformFeedback::Control& control = regs.transform_feedback.controls[i];
-            xfb_state.layouts[i] = {
-                .stream = control.stream,
-                .varying_count = control.varying_count,
-                .stride = control.stride,
-            };
-        }
-        xfb_state.varyings = regs.stream_out_layout;
+        VideoCommon::RefreshTransformFeedbackState(xfb_state, *ir_draw->transform_feedback);
         std::tie(xfb_varyings, xfb_varying_count) =
             VideoCommon::MakeTransformFeedbackVaryings(xfb_state);
     }

@@ -31,6 +31,8 @@ enum class HalfPrecision : u64 {
 
 IR::FmzMode HalfPrecision2FmzMode(HalfPrecision precision);
 
+IR::F16F32F64 FPZero(IR::IREmitter& ir, IR::Type type);
+
 std::pair<IR::F16F32F64, IR::F16F32F64> Extract(IR::IREmitter& ir, IR::U32 value, Swizzle swizzle);
 
 IR::U32 MergeResult(IR::IREmitter& ir, IR::Reg dest, const IR::F16& lhs, const IR::F16& rhs,

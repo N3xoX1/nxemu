@@ -14,6 +14,9 @@
 
 namespace Vulkan {
 namespace {
+namespace IR = VideoCommon::IR;
+using VideoCore::Surface::PixelFormat;
+
 constexpr size_t POINT = 0;
 constexpr size_t LINE = 1;
 constexpr size_t POLYGON = 2;
@@ -64,6 +67,87 @@ bool IsSecondSourceFactor(Maxwell::Blend::Factor factor) {
     }
 }
 
+
+/// The key stores color formats with the numbers of the Maxwell registers
+struct ColorFormatNumbers {
+    static constexpr size_t NumFormats = static_cast<size_t>(PixelFormat::MaxColorFormat);
+    std::array<u8, NumFormats> plain{};
+    std::array<u8, NumFormats> opaque{}; ///< when the fourth component is padding
+
+    ColorFormatNumbers() {
+        using Format = Tegra::RenderTargetFormat;
+        // Formats with an alpha component come before the ones that only pad it
+        static constexpr std::array FORMATS{
+            Format::R32G32B32A32_FLOAT, Format::R32G32B32A32_SINT,  Format::R32G32B32A32_UINT,
+            Format::R32G32B32X32_FLOAT, Format::R32G32B32X32_SINT,  Format::R32G32B32X32_UINT,
+            Format::R16G16B16A16_UNORM, Format::R16G16B16A16_SNORM, Format::R16G16B16A16_SINT,
+            Format::R16G16B16A16_UINT,  Format::R16G16B16A16_FLOAT, Format::R32G32_FLOAT,
+            Format::R32G32_SINT,        Format::R32G32_UINT,        Format::R16G16B16X16_FLOAT,
+            Format::A8R8G8B8_UNORM,     Format::A8R8G8B8_SRGB,      Format::A2B10G10R10_UNORM,
+            Format::A2B10G10R10_UINT,   Format::A8B8G8R8_UNORM,     Format::A8B8G8R8_SRGB,
+            Format::A8B8G8R8_SNORM,     Format::A8B8G8R8_SINT,      Format::A8B8G8R8_UINT,
+            Format::R16G16_UNORM,       Format::R16G16_SNORM,       Format::R16G16_SINT,
+            Format::R16G16_UINT,        Format::R16G16_FLOAT,       Format::A2R10G10B10_UNORM,
+            Format::B10G11R11_FLOAT,    Format::R32_SINT,           Format::R32_UINT,
+            Format::R32_FLOAT,          Format::X8R8G8B8_UNORM,     Format::X8R8G8B8_SRGB,
+            Format::R5G6B5_UNORM,       Format::A1R5G5B5_UNORM,     Format::R8G8_UNORM,
+            Format::R8G8_SNORM,         Format::R8G8_SINT,          Format::R8G8_UINT,
+            Format::R16_UNORM,          Format::R16_SNORM,          Format::R16_SINT,
+            Format::R16_UINT,           Format::R16_FLOAT,          Format::R8_UNORM,
+            Format::R8_SNORM,           Format::R8_SINT,            Format::R8_UINT,
+            Format::X1R5G5B5_UNORM,     Format::X8B8G8R8_UNORM,     Format::X8B8G8R8_SRGB,
+        };
+        for (const Format format : FORMATS) {
+            const size_t index = static_cast<size_t>(
+                VideoCore::Surface::PixelFormatFromRenderTargetFormat(format));
+            const u8 number = static_cast<u8>(format);
+            if (plain[index] == 0) {
+                plain[index] = number;
+            }
+            opaque[index] = number;
+        }
+    }
+};
+
+const ColorFormatNumbers COLOR_FORMAT_NUMBERS;
+
+u8 ColorFormatNumber(PixelFormat format, bool is_opaque) {
+    if (format == PixelFormat::Invalid) {
+        return static_cast<u8>(Tegra::RenderTargetFormat::NONE);
+    }
+    const size_t index = static_cast<size_t>(format);
+    return is_opaque ? COLOR_FORMAT_NUMBERS.opaque[index] : COLOR_FORMAT_NUMBERS.plain[index];
+}
+
+u32 DepthFormatNumber(PixelFormat format) {
+    switch (format) {
+    case PixelFormat::D24_UNORM_S8_UINT:
+        return static_cast<u32>(Tegra::DepthFormat::S8Z24_UNORM);
+    case PixelFormat::D32_FLOAT:
+        return static_cast<u32>(Tegra::DepthFormat::Z32_FLOAT);
+    case PixelFormat::D16_UNORM:
+        return static_cast<u32>(Tegra::DepthFormat::Z16_UNORM);
+    case PixelFormat::S8_UINT:
+        return static_cast<u32>(Tegra::DepthFormat::S8_UINT);
+    case PixelFormat::D32_FLOAT_S8_UINT:
+        return static_cast<u32>(Tegra::DepthFormat::Z32_FLOAT_X24S8_UINT);
+    case PixelFormat::X8_D24_UNORM:
+        return static_cast<u32>(Tegra::DepthFormat::X8Z24_UNORM);
+    case PixelFormat::S8_UINT_D24_UNORM:
+        return static_cast<u32>(Tegra::DepthFormat::Z24_UNORM_S8_UINT);
+    default:
+        return 0;
+    }
+}
+
+template <typename Face>
+void PackStencilFace(const IR::DepthStencilBlock::Face& src, Face& face) {
+    face.action_stencil_fail.Assign(static_cast<u32>(src.fail));
+    face.action_depth_fail.Assign(static_cast<u32>(src.depth_fail));
+    face.action_depth_pass.Assign(static_cast<u32>(src.pass));
+    face.test_func.Assign(static_cast<u32>(src.compare));
+}
+
 } // Anonymous namespace
 
 bool FixedPipelineState::UsesDualSourceBlend(const Maxwell& regs) noexcept {
@@ -79,21 +163,6 @@ bool FixedPipelineState::UsesDualSourceBlend(const Maxwell& regs) noexcept {
     };
     return regs.blend_per_target_enabled ? uses_second_source(regs.blend_per_target[0])
                                          : uses_second_source(regs.blend);
-}
-
-void FixedPipelineState::Refresh(Tegra::Engines::Maxwell3D& maxwell3d, DynamicFeatures& features) {
-    RefreshFlags dirty{
-        maxwell3d.dirty.flags[Dirty::VertexInput],
-        maxwell3d.dirty.flags[Dirty::ViewportSwizzles],
-        maxwell3d.dirty.flags[Dirty::Blending],
-        maxwell3d.dirty.flags[Dirty::BlendEnable],
-    };
-    RefreshFromRegisters(maxwell3d.regs, maxwell3d.draw_manager->GetDrawState().topology,
-                         maxwell3d.engine_state, features, dirty);
-    maxwell3d.dirty.flags[Dirty::VertexInput] = dirty.vertex_input;
-    maxwell3d.dirty.flags[Dirty::ViewportSwizzles] = dirty.viewport_swizzles;
-    maxwell3d.dirty.flags[Dirty::Blending] = dirty.blending;
-    maxwell3d.dirty.flags[Dirty::BlendEnable] = dirty.blend_enable;
 }
 
 void FixedPipelineState::RefreshFromRegisters(const Maxwell& regs,
@@ -265,6 +334,202 @@ void FixedPipelineState::RefreshFromRegisters(const Maxwell& regs,
     }
 }
 
+void FixedPipelineState::Refresh(Tegra::Engines::Maxwell3D& maxwell3d,
+                                 const IR::DrawBlocks& blocks, const DynamicFeatures& features) {
+    RefreshFlags dirty{
+        maxwell3d.dirty.flags[Dirty::VertexInput],
+        maxwell3d.dirty.flags[Dirty::ViewportSwizzles],
+        maxwell3d.dirty.flags[Dirty::Blending],
+        maxwell3d.dirty.flags[Dirty::BlendEnable],
+    };
+    RefreshFromBlocks(blocks, features, dirty);
+    maxwell3d.dirty.flags[Dirty::VertexInput] = dirty.vertex_input;
+    maxwell3d.dirty.flags[Dirty::ViewportSwizzles] = dirty.viewport_swizzles;
+    maxwell3d.dirty.flags[Dirty::Blending] = dirty.blending;
+    maxwell3d.dirty.flags[Dirty::BlendEnable] = dirty.blend_enable;
+}
+
+void FixedPipelineState::RefreshFromBlocks(const IR::DrawBlocks& blocks,
+                                           const DynamicFeatures& features, RefreshFlags& dirty) {
+    const IR::TargetsBlock& targets = *blocks.targets;
+    const IR::RasterBlock& raster = *blocks.raster;
+    const IR::DepthStencilBlock& depth_stencil = *blocks.depth_stencil;
+    const IR::BlendBlock& blend = *blocks.blend;
+    const IR::VertexBuffersBlock& vertex_buffers = *blocks.vertex_buffers;
+    const IR::Topology draw_topology = blocks.command.args.topology;
+
+    raw1 = 0;
+    extended_dynamic_state.Assign(features.has_extended_dynamic_state ? 1 : 0);
+    extended_dynamic_state_2.Assign(features.has_extended_dynamic_state_2 ? 1 : 0);
+    extended_dynamic_state_2_extra.Assign(features.has_extended_dynamic_state_2_extra ? 1 : 0);
+    extended_dynamic_state_3_blend.Assign(features.has_extended_dynamic_state_3_blend ? 1 : 0);
+    extended_dynamic_state_3_enables.Assign(features.has_extended_dynamic_state_3_enables ? 1 : 0);
+    dynamic_vertex_input.Assign(features.has_dynamic_vertex_input ? 1 : 0);
+    xfb_enabled.Assign(blocks.transform_feedback->enable);
+    if (xfb_enabled) {
+        VideoCommon::RefreshTransformFeedbackState(xfb_state, *blocks.transform_feedback);
+    }
+    ndc_minus_one_to_one.Assign(raster.negative_one_to_one);
+    polygon_mode.Assign(static_cast<u32>(raster.polygon_mode));
+    tessellation_primitive.Assign(static_cast<u32>(raster.tess_primitive));
+    tessellation_spacing.Assign(static_cast<u32>(raster.tess_spacing));
+    tessellation_clockwise.Assign(raster.tess_clockwise);
+    patch_control_points_minus_one.Assign(static_cast<u32>(raster.patch_vertices) - 1);
+    topology.Assign(static_cast<Maxwell::PrimitiveTopology>(draw_topology));
+    msaa_mode.Assign(static_cast<Tegra::Texture::MsaaMode>(raster.samples));
+
+    const bool cached_dual_source_blend = dual_source_blend != 0;
+    raw2 = 0;
+    tir_resolve_color.Assign(raster.resolve_color);
+    dual_source_blend.Assign(cached_dual_source_blend);
+    vertex_stride_workaround.Assign(
+        features.has_vertex_stride_workaround && !features.has_dynamic_vertex_input ? 1 : 0);
+    alpha_test_func.Assign(static_cast<u32>(blend.alpha_compare));
+    early_z.Assign(depth_stencil.early_tests);
+    depth_enabled.Assign(targets.depth_format != PixelFormat::Invalid ? 1 : 0);
+    depth_format.Assign(DepthFormatNumber(targets.depth_format));
+    y_negate.Assign(raster.lower_left_origin);
+    provoking_vertex_last.Assign(raster.provoking_vertex_last);
+    conservative_raster_enable.Assign(raster.conservative);
+    smooth_lines.Assign(raster.smooth_lines);
+    alpha_to_coverage_enabled.Assign(raster.alpha_to_coverage);
+    alpha_to_one_enabled.Assign(raster.alpha_to_one);
+    alpha_to_coverage_dither.Assign(raster.alpha_to_coverage_dither);
+    app_stage.Assign(blocks.command.args.host_draw_parameters != 0
+                         ? Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro
+                         : Tegra::Engines::Maxwell3D::EngineHint::None);
+
+    bool color_formats_changed = false;
+    for (size_t i = 0; i < color_formats.size(); ++i) {
+        const u8 format = ColorFormatNumber(targets.output_formats[i],
+                                            ((targets.opaque_outputs >> i) & 1) != 0);
+        color_formats_changed |= color_formats[i] != format;
+        color_formats[i] = format;
+    }
+    if (extended_dynamic_state_3_blend && color_formats_changed) {
+        // The dynamic blend enable depends on the render target formats.
+        dirty.blending = true;
+        dirty.blend_enable = true;
+    }
+    alpha_test_ref = Common::BitCast<u32>(blend.alpha_reference);
+    point_size = Common::BitCast<u32>(raster.point_size);
+    NormalizeInactiveFields();
+
+    if (dirty.vertex_input) {
+        const IR::VertexInputBlock& input = *blocks.vertex_input;
+        if (features.has_dynamic_vertex_input) {
+            // Dirty flag will be reset by the command buffer update
+            attribute_types = 0;
+            for (size_t i = 0; i < input.attributes.size(); ++i) {
+                // Attributes that read no buffer are all zero: type None
+                attribute_types |=
+                    static_cast<u64>(IR::KindOfNumber(input.attributes[i].numeric))
+                    << (i * 2);
+            }
+        } else {
+            dirty.vertex_input = false;
+            u32 read_streams = 0;
+            for (size_t index = 0; index < attributes.size(); ++index) {
+                const IR::VertexInputBlock::Attribute& src = input.attributes[index];
+                VertexAttribute& attribute = attributes[index];
+                attribute.raw = 0;
+                if (src.enable == 0) {
+                    continue;
+                }
+                attribute.enabled.Assign(1);
+                attribute.buffer.Assign(src.buffer);
+                attribute.offset.Assign(src.offset);
+                attribute.type.Assign(static_cast<u32>(src.numeric));
+                attribute.size.Assign(static_cast<u32>(src.layout));
+                read_streams |= 1U << src.buffer;
+            }
+            // The step rate of a stream no attribute reads does not change the draw
+            const u32 instanced = input.instanced_mask & read_streams;
+            enabled_divisors = instanced;
+            for (size_t index = 0; index < binding_divisors.size(); ++index) {
+                binding_divisors[index] = ((instanced >> index) & 1) != 0 ? input.divisors[index] : 0;
+            }
+        }
+    }
+    if (dirty.viewport_swizzles) {
+        dirty.viewport_swizzles = false;
+        for (size_t i = 0; i < viewport_swizzles.size(); ++i) {
+            u32 swizzles = 0;
+            for (size_t component = 0; component < 4; ++component) {
+                swizzles |= static_cast<u32>(blocks.viewports->viewports[i].swizzle[component])
+                            << (component * 4);
+            }
+            viewport_swizzles[i] = static_cast<u16>(swizzles);
+        }
+    }
+    dynamic_state.raw1 = 0;
+    dynamic_state.raw2 = 0;
+    if (!extended_dynamic_state) {
+        PackStencilFace(depth_stencil.front, dynamic_state.front);
+        PackStencilFace(depth_stencil.back, dynamic_state.back);
+        dynamic_state.stencil_enable.Assign(depth_stencil.stencil_test);
+        dynamic_state.depth_write_enable.Assign(depth_stencil.depth_write);
+        dynamic_state.depth_bounds_enable.Assign(depth_stencil.bounds_test);
+        dynamic_state.depth_test_enable.Assign(depth_stencil.depth_test);
+        dynamic_state.front_face.Assign(static_cast<u32>(raster.front_face));
+        dynamic_state.depth_test_func.Assign(static_cast<u32>(depth_stencil.depth_compare));
+        dynamic_state.cull_face.Assign(static_cast<u32>(raster.cull_face));
+        dynamic_state.cull_enable.Assign(raster.cull_enable);
+        for (size_t i = 0; i < vertex_strides.size(); ++i) {
+            vertex_strides[i] = static_cast<u16>(vertex_buffers.buffers[i].stride);
+        }
+    } else if (vertex_stride_workaround) {
+        // Strides stay dynamic, but they select the vertex attribute formats. Streams without a
+        // buffer are zeroed so their stale strides do not create redundant pipelines.
+        for (size_t i = 0; i < vertex_strides.size(); ++i) {
+            const IR::VertexBuffersBlock::Buffer& buffer = vertex_buffers.buffers[i];
+            vertex_strides[i] = static_cast<u16>(buffer.address != 0 ? buffer.stride : 0);
+        }
+    }
+    if (!extended_dynamic_state_2_extra) {
+        dynamic_state.logic_op.Assign(static_cast<u32>(blend.logic_op));
+        if (!extended_dynamic_state_2) {
+            dynamic_state.rasterize_enable.Assign(raster.discard == 0 ? 1 : 0);
+            dynamic_state.primitive_restart_enable.Assign(raster.primitive_restart);
+            dynamic_state.depth_bias_enable.Assign(IR::DepthBiasApplies(raster, draw_topology) ? 1
+                                                                                               : 0);
+        }
+    }
+    if (!extended_dynamic_state_3_blend && dirty.blending) {
+        dirty.blending = false;
+        for (size_t index = 0; index < attachments.size(); ++index) {
+            const IR::BlendBlock::Target& target = blend.targets[index];
+            BlendingAttachment& attachment = attachments[index];
+            attachment.raw = target.write_mask;
+            if (target.enable == 0) {
+                continue;
+            }
+            attachment.equation_rgb.Assign(static_cast<u32>(target.color_op));
+            attachment.equation_a.Assign(static_cast<u32>(target.alpha_op));
+            attachment.factor_source_rgb.Assign(static_cast<u32>(target.src_color));
+            attachment.factor_dest_rgb.Assign(static_cast<u32>(target.dst_color));
+            attachment.factor_source_a.Assign(static_cast<u32>(target.src_alpha));
+            attachment.factor_dest_a.Assign(static_cast<u32>(target.dst_alpha));
+            attachment.enable.Assign(1);
+        }
+    }
+    if (!extended_dynamic_state_3_enables) {
+        dynamic_state.logic_op_enable.Assign(blend.logic_op_enable);
+        dynamic_state.depth_clamp_disabled.Assign(raster.depth_clamp == 0 ? 1 : 0);
+    }
+    // The shader output interface is static even when the blend equation is dynamic.
+    // Only this mode belongs in the key; ordinary blend factors remain dynamic.
+    if (!extended_dynamic_state_3_blend || color_formats_changed || dirty.blending ||
+        dirty.blend_enable) {
+        const PixelFormat format = targets.output_formats[0];
+        dual_source_blend.Assign(blend.targets[0].enable != 0 && format != PixelFormat::Invalid &&
+                                         !VideoCore::Surface::IsPixelFormatInteger(format) &&
+                                         UsesSecondSource(blend.targets[0])
+                                     ? 1
+                                     : 0);
+    }
+}
+
 void FixedPipelineState::MaskUnusedState(u64 type_mask) noexcept {
     if (extended_dynamic_state_3_blend == 0) {
         for (size_t index = 0; index < attachments.size(); ++index) {
@@ -392,6 +657,7 @@ void GuestPipelineState::Track(Tegra::Engines::Maxwell3D::DirtyState & dirty)
         mask[(offsetof(Regs, viewport_transform) + i * sizeof(Regs{}.viewport_transform[0]) + offsetof(std::remove_reference_t<decltype(Regs{}.viewport_transform[0])>, swizzle)) / 4] = Viewport;
 #undef TRACK
 #undef TRACK_GROUP
+    dirty.UpdateRegisterEffects();
 }
 
 GuestPipelineState GuestPipelineState::Capture(const Maxwell & regs,

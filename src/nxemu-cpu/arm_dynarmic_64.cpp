@@ -1,6 +1,14 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <cstddef>
+#include <charconv>
+#include <chrono>
+#include <cstdlib>
+#include <cstdio>
+#include <mutex>
+#include <cstring>
 #include "cpu_settings.h"
 #include "recompiler_log.h"
 #include <array>
@@ -10,6 +18,11 @@
 #include <yuzu_common/logging/log.h>
 #include "arm_dynarmic.h"
 #include "arm_dynarmic_64.h"
+#include "host_float_mode.h"
+#if defined(_M_X64) || defined(__x86_64__)
+#include "aot/aot_compiler.h"
+#include "aot/aot_runtime.h"
+#endif
 #include "dynarmic/interface/exclusive_monitor.h"
 #include <common/maths.h>
 #include <yuzu_common/page_table.h>
@@ -38,6 +51,7 @@ public:
 
     uint8_t MemoryRead8(uint64_t vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (m_check_memory_access && !CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Read))
         {
             return 0;
@@ -46,6 +60,7 @@ public:
     }
     uint16_t MemoryRead16(uint64_t vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (m_check_memory_access && !CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Read))
         {
             return 0;
@@ -54,6 +69,7 @@ public:
     }
     uint32_t MemoryRead32(uint64_t vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (m_check_memory_access && !CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Read))
         {
             return 0;
@@ -62,6 +78,7 @@ public:
     }
     uint64_t MemoryRead64(uint64_t vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (m_check_memory_access && !CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Read))
         {
             return 0;
@@ -104,6 +121,7 @@ public:
     }
     Vector MemoryRead128(uint64_t vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (m_check_memory_access && !CheckMemoryAccess(vaddr, 16, CpuDebugWatchpointType::Read))
         {
             return {};
@@ -113,6 +131,7 @@ public:
 
     void MemoryWrite8(uint64_t vaddr, uint8_t value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (!m_check_memory_access || CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Write))
         {
             m_memory.Write8(vaddr, value);
@@ -121,6 +140,7 @@ public:
 
     void MemoryWrite16(uint64_t vaddr, uint16_t value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (!m_check_memory_access || CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Write))
         {
             m_memory.Write16(vaddr, value);
@@ -129,6 +149,7 @@ public:
 
     void MemoryWrite32(uint64_t vaddr, uint32_t value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (!m_check_memory_access || CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Write))
         {
             m_memory.Write32(vaddr, value);
@@ -136,6 +157,7 @@ public:
     }
     void MemoryWrite64(uint64_t vaddr, uint64_t value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (!m_check_memory_access || CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Write))
         {
             m_memory.Write64(vaddr, value);
@@ -143,6 +165,7 @@ public:
     }
     void MemoryWrite128(uint64_t vaddr, Vector value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (!m_check_memory_access || CheckMemoryAccess(vaddr, 16, CpuDebugWatchpointType::Write))
         {
             m_memory.Write64(vaddr, value[0]);
@@ -152,22 +175,27 @@ public:
 
     bool MemoryWriteExclusive8(u64 vaddr, std::uint8_t value, std::uint8_t expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive8(vaddr, value, expected);
     }
     bool MemoryWriteExclusive16(u64 vaddr, std::uint16_t value, std::uint16_t expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive16(vaddr, value, expected);
     }
     bool MemoryWriteExclusive32(u64 vaddr, std::uint32_t value, std::uint32_t expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive32(vaddr, value, expected);
     }
     bool MemoryWriteExclusive64(u64 vaddr, std::uint64_t value, std::uint64_t expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive64(vaddr, value, expected);
     }
     bool MemoryWriteExclusive128(uint64_t vaddr, Vector value, Vector expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 16, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive128(vaddr, value[1], value[0], expected[1], expected[0]);
     }
 
@@ -178,6 +206,7 @@ public:
 
     void InstructionCacheOperationRaised(Dynarmic::A64::InstructionCacheOperation op, uint64_t value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         InvalidateCodePageCache();
         switch (op)
         {
@@ -203,6 +232,7 @@ public:
 
     void ExceptionRaised(uint64_t pc, Dynarmic::A64::Exception exception) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         switch (exception)
         {
         case Dynarmic::A64::Exception::WaitForInterrupt:
@@ -211,8 +241,17 @@ public:
         case Dynarmic::A64::Exception::SendEventLocal:
         case Dynarmic::A64::Exception::Yield:
             return;
+#if defined(_M_X64) || defined(__x86_64__)
+        case Dynarmic::A64::Exception::ExternalEntry:
+            // Stub block: the AOT tier has this function. RunThread goes back to it.
+            m_parent.m_jit->HaltExecution(ArmDynarmic64::kAotEntryHalt);
+            return;
+#endif
         case Dynarmic::A64::Exception::NoExecuteFault:
             LOG_CRITICAL(Core_ARM, "Cannot execute instruction at unmapped address {:#018x}", pc);
+#if defined(_M_X64) || defined(__x86_64__)
+            m_parent.LogHandovers("prefetch abort");
+#endif
             ReturnException(pc, CpuHaltReason::PrefetchAbort);
             return;
         default:
@@ -224,9 +263,19 @@ public:
             {
                 m_process.LogBacktrace(m_parent);
                 LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:#018x}, code = {:#010x})", static_cast<std::size_t>(exception), pc, m_memory.Read32(pc));
+#if defined(_M_X64) || defined(__x86_64__)
+                m_parent.LogHandovers("exception");
+#endif
             }
         }
     }
+
+#if defined(_M_X64) || defined(__x86_64__)
+    bool IsExternalEntry(uint64_t pc, uint32_t fpcr) override
+    {
+        return m_parent.AotEligible(fpcr) && m_parent.m_aot_tier->HasEntryOrResume(pc);
+    }
+#endif
 
     void CallSVC(uint32_t svc) override
     {
@@ -252,6 +301,7 @@ public:
 
     uint64_t GetCNTPCT() override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return m_parent.m_system.Timing().GetClockTicks();
     }
 
@@ -328,16 +378,26 @@ ArmDynarmic64::ArmDynarmic64(ICoreSystem & system, bool uses_wall_clock, IKernel
     // independently of the optional HLE service CPU-cost accounting.
     m_track_guest_clock = m_uses_wall_clock;
     m_jit = MakeJit(process);
+#if defined(_M_X64) || defined(__x86_64__)
+    m_aot_state = std::make_unique<NxCpu::Aot::AotGuestState>();
+#endif
     ScopedJitExecution::RegisterHandler();
 }
 
 ArmDynarmic64::~ArmDynarmic64()
 {
+    // Stop shared AOT compilation workers before process memory/page table teardown.
+#if defined(_M_X64) || defined(__x86_64__)
+    if (m_aot_tier)
+    {
+        m_aot_tier->Shutdown();
+    }
+#endif
     // The shared code cache may still use the callbacks until the jit is detached
     m_jit.reset();
 }
 
-std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & process) const
+std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & process)
 {
     IKProcessPageTable & page_table = process.GetPageTable();
 
@@ -370,6 +430,7 @@ std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & proc
     // System registers
     config.tpidrro_el0 = &m_cb->m_tpidrro_el0;
     config.tpidr_el0 = &m_cb->m_tpidr_el0;
+    config.host_mxcsr = &m_host_mxcsr;
     config.dczid_el0 = 4;
     config.ctr_el0 = 0x8444c004;
     config.cntfrq_el0 = Hardware::CNTFREQ;
@@ -493,6 +554,17 @@ std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & proc
         }
     }
 
+#if defined(_M_X64) || defined(__x86_64__)
+    // Only use the AOT tier when the active CPU configuration matches its fastmem
+    // and exclusive-store assumptions (64-bit fastmem, ignored memory aborts, and
+    // per-core exclusives). Accurate, Paranoid, debug, and strict memory-abort
+    // configurations remain on Dynarmic.
+    m_aot_config_compatible = !cpuSettings.cpu_debug_mode &&
+                              !m_cb->m_check_memory_access &&
+                              config.fastmem_address_space_bits == 64 &&
+                              config.HasOptimization(Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor);
+#endif
+
     return std::make_shared<Dynarmic::A64::Jit>(config);
 }
 
@@ -505,28 +577,346 @@ ProcessorArchitecture ArmDynarmic64::GetArchitecture() const
     return ProcessorArchitecture::AArch64;
 }
 
+#if defined(_M_X64) || defined(__x86_64__)
+static uint64_t NXEMU_AOT_CALLBACK ReadAotClock(NxCpu::Aot::AotGuestState* state, uint32_t num) noexcept
+{
+    const HostFloatMode float_mode(state->host_mxcsr);
+    return num == 0x1E ? reinterpret_cast<ICoreTiming*>(state->svc_ctx)->GetClockTicks() : 0;
+}
+#endif
+
 CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
 {
     ScopedJitExecution sj(thread->GetOwnerProcess());
+    m_host_mxcsr = HostFloatMode::Current();
 
     m_jit->ClearExclusiveState();
-    const auto result = [&] {
+    // The AOT halt flag is not cleared here: an interrupt signaled before this run must stop it.
+    // It is cleared where the interrupt is consumed, like Dynarmic's own halt flag.
+#if defined(_M_X64) || defined(__x86_64__)
+    static const char* const stats_path = std::getenv("NXEMU_AOT_STATS");
+    using Clock = std::chrono::steady_clock;
+    static const char* const exits_path = std::getenv("NXEMU_AOT_EXITS");
+    const bool trace = ((stats_path && *stats_path) || (exits_path && *exits_path)) && m_aot_tier;
+    const bool trace_exits = trace && exits_path && *exits_path;
+    unsigned reason = 9;
+    uint64_t resume_pc = 0;
+    bool matches_lr = false;
+    double aot_seconds = 0;
+    Clock::time_point jit_start{};
+    const Clock::time_point start = trace ? Clock::now() : Clock::time_point{};
+    SCOPE_EXIT {
+        if (trace) {
+            const Clock::time_point end = Clock::now();
+            RunStats& counters = m_run_stats;
+            counters.total += std::chrono::duration<double>(end - start).count();
+            ++counters.runs;
+            if (trace_exits) {
+                ExitCost& row = counters.exits.at(reason)[resume_pc];
+                ++row.count;
+                row.lr_matches += matches_lr;
+                row.aot_seconds += aot_seconds;
+                if (jit_start != Clock::time_point{}) {
+                    ++row.jit_runs;
+                    row.jit_seconds += std::chrono::duration<double>(end - jit_start).count();
+                }
+            }
+            const double now = std::chrono::duration<double>(end.time_since_epoch()).count();
+            if (now - counters.last >= 1.0) {
+                counters.last = now;
+                const NxCpu::Aot::BackgroundTierStats stats = m_aot_tier->GetStats();
+                static std::mutex log_mutex;
+                std::lock_guard lock(log_mutex);
+                if (trace_exits) {
+                    if (std::FILE* file = std::fopen(exits_path, "a")) {
+                        // Interval deltas, per core. Include zero-PC exits.
+                        for (unsigned r = 0; r < counters.exits.size(); ++r) {
+                            for (const auto& [pc, cost] : counters.exits[r]) {
+                                std::fprintf(file, "%.6f,%u,%u,0x%llx,%llu,%llu,%llu,%.9f,%.9f\n",
+                                    now, m_coreIndex, r, (unsigned long long)pc,
+                                    (unsigned long long)cost.count, (unsigned long long)cost.jit_runs,
+                                    (unsigned long long)cost.lr_matches, cost.aot_seconds, cost.jit_seconds);
+                            }
+                        }
+                        std::fclose(file);
+                    }
+                    for (std::unordered_map<uint64_t, ExitCost>& rows : counters.exits) rows.clear();
+                }
+                if (std::FILE* file = stats_path && *stats_path ? std::fopen(stats_path, "a") : nullptr) {
+                    std::fprintf(file, "%.6f,%u,%.9f,%.9f,%llu,%llu,%llu,%llu,%llu,%zu,%zu,%llu,%u,%u,%llu,%zu,%zu,%llu,%llu,%llu,%llu,%llu,%zu,%llu\n",
+                        now, m_coreIndex, counters.total, counters.aot,
+                        (unsigned long long)counters.runs, (unsigned long long)counters.hits,
+                        (unsigned long long)stats.compiled_ok, (unsigned long long)stats.compiled_fail,
+                        (unsigned long long)stats.loaded_from_disk, stats.dispatch_entries,
+                        stats.pending_jobs, (unsigned long long)stats.compile_us,
+                        m_aot_state_owner ? m_aot_state->fpcr : m_jit->GetFpcr(),
+                        unsigned(m_uses_wall_clock), 0ULL,
+                        size_t(stats.profiler.functions_tracked), stats.arena_used_bytes,
+                        (unsigned long long)counters.native_entries,
+                        (unsigned long long)counters.budget_hits, (unsigned long long)counters.indirect_hits,
+                        (unsigned long long)counters.mismatch_hits, (unsigned long long)counters.return_hits,
+                        stats.recipe_pending, (unsigned long long)stats.compiled_from_recipe);
+                    std::fclose(file);
+                }
+            }
+        }
+    };
+    // Set when Dynarmic stopped on a stub block of an AOT function (see IsExternalEntry)
+    bool from_stub = false;
+    RecordHandover(Handover::RunThread, m_aot_state_owner ? m_aot_state->pc : m_jit->GetPC(),
+                   m_aot_state_owner ? m_aot_state->x[30] : m_jit->GetRegister(30), reinterpret_cast<uint64_t>(thread), 0);
+aot_entry:
+    const uint32_t cur_fpcr = m_aot_state_owner ? m_aot_state->fpcr : m_jit->GetFpcr();
+    if (AotEligible(cur_fpcr))
+    {
+        IKProcessPageTable & page_table = m_process.GetPageTable();
+        if (uint8_t * membase = page_table.FastmemArena(); membase != nullptr)
+        {
+            uint64_t initial_pc = m_aot_state_owner ? m_aot_state->pc : m_jit->GetPC();
+            reason = from_stub ? 10 : 8;
+            resume_pc = initial_pc;
+            const uint8_t * entry = m_aot_tier->LookupOrProfile(initial_pc, false);
+            bool take_ret = false;
+            if (entry == nullptr)
+            {
+                // A blocking SVC wrapper (svc #n; ret) resumes on its RET, which has no entry. Its
+                // caller resumes after the call, which has one: run the RET here.
+                if (m_process.GetMemory().Read32(initial_pc) == 0xD65F03C0u)
+                {
+                    const uint64_t lr = m_aot_state_owner ? m_aot_state->x[30] : m_jit->GetRegister(30);
+                    entry = m_aot_tier->LookupOrProfile(lr, false);
+                    take_ret = entry != nullptr;
+                    if (take_ret)
+                    {
+                        initial_pc = lr;
+                    }
+                }
+            }
+            if (entry != nullptr)
+            {
+                const bool entered_from_stub = from_stub;
+                from_stub = false;
+                // Sync overwrites the architectural state. Preserve the asynchronous halt.
+                NxCpu::Aot::AotGuestState & st = *m_aot_state;
+                st.excl_addr = ~uint64_t{0};
+                if (!m_aot_state_owner)
+                {
+                    m_aot_pstate_low = m_jit->GetPstate() & ~0xF0000000u;
+                    NxCpu::Aot::AotCompiler::SyncFromDynarmic(*m_jit, m_cb->m_tpidrro_el0, st);
+                    st.tpidr = m_cb->m_tpidr_el0;
+                    m_aot_state_owner = true;
+                }
+                else
+                {
+                    st.tpidrro = m_cb->m_tpidrro_el0;
+                    st.exit = NxCpu::Aot::AotExitNone;
+                }
+                if (take_ret)
+                {
+                    st.pc = initial_pc;
+                }
+                RecordHandover(Handover::AotEnter, st.pc, st.x[30], (entered_from_stub ? 1u : 0u) | (take_ret ? 2u : 0u), 0);
+                uint32_t wt_l2 = 0, wt_l1 = 0;
+                st.write_track_map = reinterpret_cast<uint64_t>(page_table.WriteTrackMap(wt_l2, wt_l1));
+                st.wt_l2_offset = wt_l2;
+                st.wt_l1_offset = wt_l1;
+                st.wt_pages = wt_l2;
+                st.mem_ctx = reinterpret_cast<uint64_t>(&m_process.GetMemory());
+                {
+                    // The GPU may publish its map between the two reads: a count without its map would
+                    // send compiled code to a null bitmap. Both maps or neither, each within its own size.
+                    uint64_t read_pages = 0, write_pages = 0;
+                    const uint64_t * read_bits = m_process.GetMemory().GpuHeldPages(false, read_pages);
+                    const uint64_t * write_bits = m_process.GetMemory().GpuHeldPages(true, write_pages);
+                    const bool both = read_bits != nullptr && write_bits != nullptr;
+                    st.held_page_bits = both ? read_bits : nullptr;
+                    st.held_write_bits = both ? write_bits : nullptr;
+                    st.held_page_count = both ? std::min(read_pages, write_pages) : 0;
+                }
+                st.core_index = m_coreIndex;
+                st.svc_ctx = reinterpret_cast<uint64_t>(&m_system.Timing());
+                st.fast_svc = &ReadAotClock;
+                {
+                    if (m_track_guest_clock) m_system.Timing().BeginCpuRun(m_coreIndex);
+                    SCOPE_EXIT {
+                        if (m_track_guest_clock) m_system.Timing().EndCpuRun(m_coreIndex);
+                    };
+                    while (entry != nullptr)
+                    {
+                        if (trace) ++m_run_stats.native_entries;
+                        uint64_t next_pc = NxCpu::Aot::AotCompiler::Execute(*m_aot_tier, st, membase, entry, 64);
+                        RecordHandover(Handover::AotExit, st.pc, st.x[30], next_pc, st.exit);
+                        if (st.exit == NxCpu::Aot::AotExitIndirect || st.exit == NxCpu::Aot::AotExitReturnMismatch)
+                        {
+                            next_pc = st.pc;
+                        }
+                        else if (st.exit != NxCpu::Aot::AotExitNone || next_pc == 0)
+                        {
+                            break;
+                        }
+                        st.pc = next_pc;
+                        if ((st.fpcr & ~0x01000000u) != 0) break;
+                        if (std::atomic_ref<uint32_t>(st.halt).load(std::memory_order_acquire) != 0)
+                        {
+                            st.exit = NxCpu::Aot::AotExitPreempt;
+                            break;
+                        }
+                        entry = m_aot_tier->LookupOrProfile(next_pc, true);
+                        // Only count transfers which immediately re-enter native code.
+                        // A missing guest PC instead hands the remainder to Dynarmic.
+                        if (trace && entry) {
+                            if (st.exit == NxCpu::Aot::AotExitReturnMismatch) ++m_run_stats.mismatch_hits;
+                            else if (!st.chain_left || (st.exit == NxCpu::Aot::AotExitIndirect && st.chain_left == 1))
+                                ++m_run_stats.budget_hits;
+                            else if (st.exit == NxCpu::Aot::AotExitIndirect) ++m_run_stats.indirect_hits;
+                            else ++m_run_stats.return_hits;
+                        }
+                    }
+                }
+                if (st.cache_op != 0)
+                {
+                    const Dynarmic::A64::InstructionCacheOperation op = static_cast<Dynarmic::A64::InstructionCacheOperation>(st.cache_op - 1);
+                    st.cache_op = 0;
+                    m_cb->InstructionCacheOperationRaised(op, st.cache_op_value);
+                }
+                if (trace) {
+                    ++m_run_stats.hits;
+                    aot_seconds = std::chrono::duration<double>(Clock::now() - start).count();
+                    m_run_stats.aot += aot_seconds;
+                    reason = st.exit;
+                    resume_pc = st.pc;
+                    matches_lr = st.pc == st.x[30];
+                }
+                if (st.exit == NxCpu::Aot::AotExitPreempt)
+                {
+                    // Consumed here: also drop Dynarmic's copy, or its next Run stops at once
+                    std::atomic_ref<uint32_t>(st.halt).store(0, std::memory_order_relaxed);
+                    m_jit->ClearHalt(CpuHaltReason::BreakLoop);
+                    return CpuHaltReason::BreakLoop;
+                }
+                if (st.exit == NxCpu::Aot::AotExitDataAbort)
+                {
+                    LogHandovers("data abort");
+                    return CpuHaltReason::DataAbort;
+                }
+                if (st.exit == NxCpu::Aot::AotExitSvc)
+                {
+                    m_svc = st.svc_number;
+                    return CpuHaltReason::SupervisorCall;
+                }
+                if (st.exit == NxCpu::Aot::AotExitUnsupported)
+                {
+                    (void)m_aot_tier->LookupOrProfile(st.pc, true);
+                }
+            }
+        }
+    }
+    EnsureJitOwnsState();
+    // At an AOT entry the Dynarmic block may be a stub, which would send the core straight back
+    // here: the AOT code could not run (FPCR, removed function, or it exited at once with an
+    // unsupported operation). A single step runs the real first instruction, then Dynarmic goes on.
+    // Step always reports StepThread: drop it, or the core leaves here after one instruction and the
+    // next RunThread clears the exclusive monitor between a LDXR at the entry and its STXR.
+    if (from_stub || (m_aot_tier && m_aot_tier->Lookup(m_jit->GetPC()) != nullptr))
+    {
+        from_stub = false;
+        RecordHandover(Handover::JitStep, m_jit->GetPC(), m_jit->GetRegister(30), 0, 0);
+        constexpr uint32_t kStepOnly = static_cast<uint32_t>(kAotEntryHalt) | static_cast<uint32_t>(CpuHaltReason::StepThread);
+        const uint32_t step_result = static_cast<uint32_t>(m_jit->Step()) & ~kStepOnly;
+        if (step_result != 0)
+        {
+            if ((step_result & static_cast<uint32_t>(CpuHaltReason::BreakLoop)) != 0)
+            {
+                // Consumed here, as after Run: a stale flag would stop the next AOT entry at once
+                std::atomic_ref<uint32_t>(m_aot_state->halt).store(0, std::memory_order_relaxed);
+            }
+            return static_cast<CpuHaltReason>(step_result);
+        }
+    }
+    if (trace_exits) {
+        if (reason == 9) resume_pc = m_jit->GetPC();
+        jit_start = Clock::now();
+    }
+    RecordHandover(Handover::JitRun, m_jit->GetPC(), m_jit->GetRegister(30), 0, 0);
+#endif
+    CpuHaltReason result = [&] {
         if (m_track_guest_clock) m_system.Timing().BeginCpuRun(m_coreIndex);
         SCOPE_EXIT {
             if (m_track_guest_clock) m_system.Timing().EndCpuRun(m_coreIndex);
         };
         return m_jit->Run();
     }();
+#if defined(_M_X64) || defined(__x86_64__)
+    RecordHandover(Handover::JitStop, m_jit->GetPC(), m_jit->GetRegister(30), 0, static_cast<uint32_t>(result));
+    if ((static_cast<uint32_t>(result) & static_cast<uint32_t>(kAotEntryHalt)) != 0)
+    {
+        result = static_cast<CpuHaltReason>(static_cast<uint32_t>(result) & ~static_cast<uint32_t>(kAotEntryHalt));
+        if (result == CpuHaltReason::None)
+        {
+            if (trace_exits)
+            {
+                ExitCost& row = m_run_stats.exits.at(reason)[resume_pc];
+                ++row.jit_runs;
+                row.jit_seconds += std::chrono::duration<double>(Clock::now() - jit_start).count();
+                jit_start = {};
+            }
+            from_stub = true;
+            goto aot_entry;
+        }
+    }
+    if ((static_cast<uint32_t>(result) & static_cast<uint32_t>(CpuHaltReason::BreakLoop)) != 0)
+    {
+        std::atomic_ref<uint32_t>(m_aot_state->halt).store(0, std::memory_order_relaxed);
+    }
+#endif
     return result;
 }
 
 
+#if defined(_M_X64) || defined(__x86_64__)
+void ArmDynarmic64::LogHandovers(const char * why) const
+{
+    static constexpr const char * kNames[] = {"?", "run-thread", "aot-enter", "aot-exit", "jit-step", "jit-run", "jit-stop"};
+    LOG_CRITICAL(Core_ARM, "Core {} {}: last AOT/JIT hand-overs, oldest first", m_coreIndex, why);
+    const uint32_t count = m_handover_next < kHandoverEvents ? m_handover_next : kHandoverEvents;
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const HandoverEvent & event = m_handovers[(m_handover_next - count + i) % kHandoverEvents];
+        const uint32_t kind = static_cast<uint32_t>(event.kind);
+        LOG_CRITICAL(Core_ARM, "  {:<10} pc={:#018x} x30={:#018x} aux={:#018x} exit={:#x}",
+                     kNames[kind < std::size(kNames) ? kind : 0], event.pc, event.x30, event.aux, event.exit);
+    }
+}
+
+bool ArmDynarmic64::AotEligible(uint32_t fpcr) const
+{
+    return m_aot_tier && m_aot_config_compatible && m_aot_tier->HasTrampoline() && m_uses_wall_clock &&
+           !m_system.DebuggerEnabled() && (fpcr & ~0x01000000u) == 0;
+}
+#endif
+
+void ArmDynarmic64::EnsureJitOwnsState()
+{
+#if defined(_M_X64) || defined(__x86_64__)
+    if (!m_aot_state_owner)
+    {
+        return;
+    }
+    NxCpu::Aot::AotCompiler::SyncToDynarmic(*m_aot_state, *m_jit);
+    m_jit->SetPstate(m_aot_pstate_low | (m_aot_state->nzcv & 0xF0000000u));
+    m_cb->m_tpidr_el0 = m_aot_state->tpidr;
+    m_aot_state_owner = false;
+#endif
+}
+
 CpuHaltReason ArmDynarmic64::StepThread(IKernelThread * thread)
 {
     ScopedJitExecution sj(thread->GetOwnerProcess());
+    m_host_mxcsr = HostFloatMode::Current();
 
+    EnsureJitOwnsState();
     m_jit->ClearExclusiveState();
-    const auto result = [&] {
+    CpuHaltReason result = [&] {
         if (m_track_guest_clock) m_system.Timing().BeginCpuRun(m_coreIndex);
         SCOPE_EXIT {
             if (m_track_guest_clock) m_system.Timing().EndCpuRun(m_coreIndex);
@@ -551,6 +941,13 @@ uint32_t ArmDynarmic64::GetSvcNumber() const
 
 void ArmDynarmic64::GetSvcArguments(uint64_t (&args)[8]) const
 {
+#if defined(_M_X64) || defined(__x86_64__)
+    if (m_aot_state_owner)
+    {
+        std::memcpy(args, m_aot_state->x, sizeof(args));
+        return;
+    }
+#endif
     Dynarmic::A64::Jit & j = *m_jit;
     for (size_t i = 0, n = sizeof(args) / sizeof(args[0]); i < n; i++)
     {
@@ -560,6 +957,13 @@ void ArmDynarmic64::GetSvcArguments(uint64_t (&args)[8]) const
 
 void ArmDynarmic64::SetSvcArguments(const uint64_t (&args)[8])
 {
+#if defined(_M_X64) || defined(__x86_64__)
+    if (m_aot_state_owner)
+    {
+        std::memcpy(m_aot_state->x, args, sizeof(args));
+        return;
+    }
+#endif
     Dynarmic::A64::Jit & j = *m_jit;
     for (size_t i = 0, n = sizeof(args) / sizeof(args[0]); i < n; i++)
     {
@@ -580,10 +984,33 @@ void ArmDynarmic64::RewindBreakpointInstruction()
 void ArmDynarmic64::SetTpidrroEl0(u64 value)
 {
     m_cb->m_tpidrro_el0 = value;
+#if defined(_M_X64) || defined(__x86_64__)
+    if (m_aot_state)
+    {
+        m_aot_state->tpidrro = value;
+    }
+#endif
 }
 
 void ArmDynarmic64::GetContext(CpuThreadContext & ctx) const
 {
+#if defined(_M_X64) || defined(__x86_64__)
+    if (m_aot_state_owner)
+    {
+        const NxCpu::Aot::AotGuestState & st = *m_aot_state;
+        std::memcpy(ctx.r, st.x, 29 * sizeof(uint64_t));
+        ctx.fp = st.x[29];
+        ctx.lr = st.x[30];
+        ctx.sp = st.sp;
+        ctx.pc = st.pc;
+        ctx.pstate = m_aot_pstate_low | (st.nzcv & 0xF0000000u);
+        std::memcpy(ctx.v, st.v, sizeof(ctx.v));
+        ctx.fpcr = st.fpcr;
+        ctx.fpsr = st.fpsr;
+        ctx.tpidr = st.tpidr;
+        return;
+    }
+#endif
     Dynarmic::A64::Jit& j = *m_jit;
     auto gpr = j.GetRegisters();
 
@@ -606,6 +1033,28 @@ void ArmDynarmic64::GetContext(CpuThreadContext & ctx) const
 
 void ArmDynarmic64::SetContext(const CpuThreadContext & ctx)
 {
+#if defined(_M_X64) || defined(__x86_64__)
+    if (m_aot_tier && m_aot_tier->HasTrampoline() && m_uses_wall_clock && !m_system.DebuggerEnabled())
+    {
+        NxCpu::Aot::AotGuestState & st = *m_aot_state;
+        std::memcpy(st.x, ctx.r, 29 * sizeof(uint64_t));
+        st.x[29] = ctx.fp;
+        st.x[30] = ctx.lr;
+        st.sp = ctx.sp;
+        st.pc = ctx.pc;
+        st.nzcv = ctx.pstate & 0xF0000000u;
+        m_aot_pstate_low = ctx.pstate & ~0xF0000000u;
+        std::memcpy(st.v, ctx.v, sizeof(ctx.v));
+        st.fpcr = ctx.fpcr;
+        st.fpsr = ctx.fpsr;
+        st.tpidr = ctx.tpidr;
+        st.tpidrro = m_cb->m_tpidrro_el0;
+        m_cb->m_tpidr_el0 = ctx.tpidr;
+        m_aot_state_owner = true;
+        return;
+    }
+    m_aot_state_owner = false;
+#endif
     Dynarmic::A64::Jit& j = *m_jit;
 
     // TODO: this is inconvenient
@@ -638,13 +1087,30 @@ void ArmDynarmic64::SetWatchpointArray(const CpuDebugWatchpoint * watchpoints, u
 
 void ArmDynarmic64::SignalInterrupt(IKernelThread * /*thread*/)
 {
+#if defined(_M_X64) || defined(__x86_64__)
+    std::atomic_ref<uint32_t>(m_aot_state->halt).store(1, std::memory_order_release);
+#endif
     m_jit->HaltExecution(CpuHaltReason::BreakLoop);
 }
+
+#if defined(_M_X64) || defined(__x86_64__)
+void ArmDynarmic64::SetAotTier(std::shared_ptr<NxCpu::Aot::AotBackgroundTier> tier)
+{
+    EnsureJitOwnsState();
+    m_aot_tier = std::move(tier);
+}
+#endif
 
 void ArmDynarmic64::ClearInstructionCache()
 {
     DynarmicCallbacks64::InvalidateAllCodePageCaches();
     m_jit->ClearCache();
+#if defined(_M_X64) || defined(__x86_64__)
+    if (m_aot_tier)
+    {
+        m_aot_tier->ClearAll();
+    }
+#endif
 }
 
 const void * ArmDynarmic64::InstructionCacheIdentity() const
@@ -665,6 +1131,12 @@ void ArmDynarmic64::InvalidateCacheRange(uint64_t addr, uint64_t size)
 {
     DynarmicCallbacks64::InvalidateAllCodePageCaches();
     m_jit->InvalidateCacheRange(addr, size);
+#if defined(_M_X64) || defined(__x86_64__)
+    if (m_aot_tier)
+    {
+        m_aot_tier->InvalidateRange(addr, size);
+    }
+#endif
 }
 
 void ArmDynarmic64::Release()

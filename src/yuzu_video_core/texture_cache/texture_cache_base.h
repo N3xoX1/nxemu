@@ -51,6 +51,10 @@ struct ChannelState;
 }
 } // namespace Tegra
 
+namespace VideoCommon::IR {
+struct DrawBlocks;
+}
+
 namespace VideoCommon {
 
 using Tegra::Texture::TICEntry;
@@ -158,11 +162,8 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
     };
 
 public:
-#ifdef NXEMU_GPU_IR
-    /// Targets block of the direct draw being recorded, set by the rasterizer with
-    /// NXEMU_GPU_IR_USE: the render targets come from it instead of the registers
-    const VideoCommon::IR::TargetsBlock* ir_targets{};
-#endif
+    /// The render targets and the descriptor tables come from these blocks, set by the rasterizer.
+    const VideoCommon::IR::DrawBlocks* ir_draw{};
 
     explicit TextureCache(Runtime&, Tegra::MaxwellDeviceMemoryManager&);
     ~TextureCache();
@@ -258,10 +259,19 @@ public:
             std::min<size_t>(std::max(min_tics, runtime_tracked_tic_count), tic_entries);
         const size_t tsc_count =
             std::min<size_t>(std::max(min_tscs, runtime_tracked_tsc_count), tsc_entries);
-        TrackRuntimeDescriptorTables(maxwell3d->regs.tex_header.Address(), tic_count,
-                                     maxwell3d->regs.tex_sampler.Address(), tsc_count,
+        const GraphicsTables tables = CurrentGraphicsTables();
+        TrackRuntimeDescriptorTables(tables.images, tic_count, tables.samplers, tsc_count,
                                      gpu_memory->MappingGeneration());
     }
+
+    /// Where the image and sampler descriptors of graphics draws are
+    struct GraphicsTables {
+        GPUVAddr images;
+        GPUVAddr samplers;
+        u32 last_image;
+        u32 last_sampler;
+    };
+    [[nodiscard]] GraphicsTables CurrentGraphicsTables() const;
 
     [[nodiscard]] const RenderTargets& CurrentRenderTargets() const noexcept {
         return render_targets;
@@ -458,7 +468,10 @@ public:
     Framebuffer* GetClearFramebuffer(size_t color_attachment, u32 layer);
 
     /// Mark images in a range as modified from the CPU
-    void WriteMemory(DAddr cpu_addr, size_t size);
+    /// The GPU thread sets keep_tracked for its own writes: they cause no page fault, so the images
+    /// stay tracked until the next upload, instead of protecting the same pages again. A later
+    /// CPU access releases them.
+    void WriteMemory(DAddr cpu_addr, size_t size, bool keep_tracked = false);
 
     template <typename BufferHandle>
     void UpdateImagesFromBuffer(DAddr cpu_addr, size_t size, BufferHandle buffer,
@@ -820,7 +833,7 @@ private:
                                   UnsafeWriteImages& images);
     void ApplyUnsafeWrite(const UnsafeWriteImages& images);
 
-    void MarkImageCpuModified(ImageId image_id, Image& image);
+    void MarkImageCpuModified(ImageId image_id, Image& image, bool keep_tracked = false);
 
     void QueueAsyncDecode(Image& image, ImageId image_id);
     void CancelAsyncDecode(ImageId image_id);
@@ -847,6 +860,12 @@ private:
     FramebufferId last_framebuffer_id{};
     RenderTargets last_framebuffer_key{};
     RenderTargets render_targets;
+
+    /// Targets already marked written at last_rt_written_tick for last_rt_written_framebuffer.
+    u64 last_rt_written_tick{};
+    FramebufferId last_rt_written_framebuffer{};
+    u32 last_rt_written_color_mask{};
+    bool last_rt_written_depth{};
 
     std::unordered_map<RenderTargets, FramebufferId> framebuffers;
     std::unordered_map<ImageViewId, boost::container::small_vector<RenderTargets, 4>> view_framebuffers;

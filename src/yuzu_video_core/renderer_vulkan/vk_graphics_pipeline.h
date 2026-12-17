@@ -206,6 +206,11 @@ public:
         return image_write_stages;
     }
 
+    /// True when the shaders write to buffers or images, on top of the render targets.
+    [[nodiscard]] bool WritesStorage() const noexcept {
+        return writes_storage;
+    }
+
     template <typename Spec>
     static void ConfigureSpec(GraphicsPipeline* pl, bool is_indexed) {
         pl->ConfigureImpl<Spec>(is_indexed);
@@ -261,6 +266,11 @@ public:
         gpu_memory = gpu_memory_;
     }
 
+    /// The draw to configure for
+    void SetBlocks(const VideoCommon::IR::DrawBlocks& blocks) noexcept {
+        ir_draw = &blocks;
+    }
+
 private:
     template <typename Spec>
     void ConfigureImpl(bool is_indexed);
@@ -269,6 +279,14 @@ private:
 
     /// Runs the vertex stage as compute to write what transform feedback captures
     void ConfigureTransformFeedback(bool is_indexed);
+
+    // State of the draw
+    [[nodiscard]] bool HasLinkedSamplers() const;
+    [[nodiscard]] bool HasLowerLeftOrigin() const;
+    [[nodiscard]] VkExtent2D GuestRenderArea() const;
+    [[nodiscard]] Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology DrawTopology() const;
+    /// Viewport 0 when it only moves and scales, so clip space x and y are the screen ones
+    [[nodiscard]] std::optional<VkViewport> PlainViewport() const;
 
     /// Returns the color attachments the draw writes
     [[nodiscard]] u32 ColorWriteMask() const;
@@ -311,6 +329,7 @@ private:
     u64 shared_recipe_prefix{};
     std::vector<u64> transition_recipe_prefixes;
     Tegra::Engines::Maxwell3D* maxwell3d;
+    const VideoCommon::IR::DrawBlocks* ir_draw{};
     Tegra::MemoryManager* gpu_memory;
     const Device& device;
     TextureCache& texture_cache;
@@ -410,6 +429,7 @@ private:
     std::array<u8, Maxwell::NumVertexAttributes> vertex_attribute_components{};
     VertexInputMapping vertex_input_mapping;
     VkPipelineStageFlags image_write_stages{};
+    bool writes_storage{};
     std::array<u32, 5> enabled_uniform_buffer_masks{};
     VideoCommon::UniformBufferSizes uniform_buffer_sizes{};
     u32 num_textures{};

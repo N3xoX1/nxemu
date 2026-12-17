@@ -19,9 +19,8 @@ def main():
     def read(path):
         return (root / 'src/yuzu_video_core' / path).read_text()
 
-    source = read('renderer_vulkan/vk_rasterizer.cpp')
-    (output / 'update.inc').write_text('\n\n'.join(method(source, 'RasterizerVulkan::' + name)
-        for name in ['UpdateVertexInput', 'RefreshVertexInput']))
+    (output / 'update.inc').write_text(method(read('renderer_vulkan/vk_draw_state.cpp'),
+                                              'RasterizerVulkan::RefreshVertexInput'))
     (output / 'notify.inc').write_text(method(read('renderer_vulkan/vk_buffer_cache.cpp'),
                                             'BufferCacheRuntime::NotifyVertexBufferStride'))
     (output / 'format.inc').write_text(method(read('renderer_vulkan/maxwell_to_vk.cpp'),
