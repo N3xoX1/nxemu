@@ -77,6 +77,7 @@ public:
         (*flags) |= invalidation_flags;
         current_topology = INVALID_TOPOLOGY;
         stencil_reset = true;
+        last_depth_bias_enable = UNKNOWN_BOOL;
     }
 
     void InvalidateViewports() {
@@ -249,7 +250,19 @@ public:
         return has_changed;
     }
 
+    bool CheckDepthBiasEnable(bool enable) {
+        const u8 value = enable ? 1U : 0U;
+        if (last_depth_bias_enable == value) {
+            return false;
+        }
+        last_depth_bias_enable = value;
+        return true;
+    }
+
     void SetupTables(Tegra::Control::ChannelState& channel_state);
+
+    /// Restricts dynamic and invalidation flags to the dynamic state this device actually handles
+    void Configure(const DynamicFeatures& features);
 
     /// Groups that are in the pipeline key of some devices, and dynamic state on this one
     static VideoCommon::IR::GroupMask DynamicGroups(const DynamicFeatures& features);
@@ -271,6 +284,7 @@ public:
 
 private:
     static constexpr Maxwell::PrimitiveTopology INVALID_TOPOLOGY = static_cast<Maxwell::PrimitiveTopology>(~0u);
+    static constexpr u8 UNKNOWN_BOOL = 2;
 
     bool Exchange(std::size_t id, bool new_value) const noexcept {
         const bool is_dirty = (*flags)[id];
@@ -292,6 +306,7 @@ private:
     StencilProperties front{};
     StencilProperties back{};
     bool stencil_reset = false;
+    u8 last_depth_bias_enable = UNKNOWN_BOOL;
 };
 
 } // namespace Vulkan

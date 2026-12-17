@@ -113,6 +113,7 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
                      staging_pool),
       accelerate_dma(buffer_cache, texture_cache, scheduler),
       fence_manager(*this, gpu, texture_cache, buffer_cache, query_cache, device, scheduler) {
+    state_tracker.Configure(pipeline_cache.Features());
     scheduler.SetQueryCache(query_cache);
     pipeline_cache.SetBeforeBlockingLookup([this] { ReleaseDrawLocks(); });
     MasterSemaphore& master_semaphore = scheduler.GetMasterSemaphore();

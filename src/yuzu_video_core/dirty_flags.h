@@ -69,12 +69,12 @@ constexpr IR::GroupMask NotInPipelineKey =
     IR::GroupBit(IR::StateGroup::CaptureBuffers) | IR::GroupBit(IR::StateGroup::IndexBuffer);
 
 /// Groups that only reach the pipeline and the dynamic state, which every draw updates: a draw
-/// can keep the bindings of the last one when they change
+/// can keep the bindings of the last one when they change. PrimitiveRestart is left out because
+/// host 8-bit index widening depends on it.
 constexpr IR::GroupMask NotInBindings =
-    IR::GroupBit(IR::StateGroup::Scissors) | IR::GroupBit(IR::StateGroup::LineWidth) |
-    IR::GroupBit(IR::StateGroup::DepthBias) | IR::GroupBit(IR::StateGroup::RestartIndex) |
-    IR::GroupBit(IR::StateGroup::SampleCounter) | IR::GroupBit(IR::StateGroup::StencilValues) |
-    IR::GroupBit(IR::StateGroup::DepthBounds) | IR::GroupBit(IR::StateGroup::BlendConstants) |
+    IR::GroupsOf(IR::BlockKind::Viewports) |
+    (IR::GroupsOf(IR::BlockKind::Raster) & ~IR::GroupBit(IR::StateGroup::PrimitiveRestart)) |
+    IR::GroupsOf(IR::BlockKind::DepthStencil) | IR::GroupsOf(IR::BlockKind::Blend) |
     IR::GroupsOf(IR::BlockKind::VertexInput) | IR::GroupBit(IR::StateGroup::IndexBuffer);
 
 /// Sets the flags and generations of what changed in the blocks.

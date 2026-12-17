@@ -24,6 +24,7 @@ target_link_libraries(test_coherence_lifetime PRIVATE yuzu_common fmt::fmt Threa
 nxemu_unit_test(test_coherence_lifetime LINUX)
 
 add_executable(test_gpu_ir gpu_ir/gpu_ir.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_frontend.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp")

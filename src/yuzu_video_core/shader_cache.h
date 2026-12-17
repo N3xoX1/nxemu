@@ -64,8 +64,7 @@ class ShaderCache : public VideoCommon::ChannelSetupCaches<VideoCommon::ChannelI
     };
 
 public:
-    /// The stages come from these blocks, set by the rasterizer. Null with a backend that does not
-    /// take blocks yet: they come from the registers.
+    /// The stages come from these blocks, set by the rasterizer.
     const VideoCommon::IR::DrawBlocks* ir_draw{};
 
     /// @brief Removes shaders inside a given region

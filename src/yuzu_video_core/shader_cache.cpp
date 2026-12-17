@@ -164,7 +164,7 @@ void ShaderCache::GetGraphicsEnvironments(GraphicsEnvironments& result,
         }
         const Tegra::Engines::Maxwell3D::Regs::ShaderType program{static_cast<Tegra::Engines::Maxwell3D::Regs::ShaderType>(index)};
         GraphicsEnvironment& env{result.envs[index]};
-        // Looked up by RefreshStages, from the registers or the draw's programs block
+        // Looked up by RefreshStages from the draw's programs block
         const GPUVAddr base_addr{stage_sources[index].code_base};
         const u32 start_address{static_cast<u32>(stage_sources[index].address - base_addr)};
         env = GraphicsEnvironment{*maxwell3d, *gpu_memory, program, base_addr, start_address,

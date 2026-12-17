@@ -9,7 +9,7 @@
 namespace Tegra::Engines {
 DrawManager::DrawManager(Maxwell3D* maxwell3d_)
     : maxwell3d(maxwell3d_),
-      ir_frontend(std::make_unique<VideoCommon::IR::MaxwellFrontend>(*maxwell3d_)) {}
+      ir_frontend(std::make_unique<VideoCommon::IR::MaxwellFrontend>(maxwell3d_->regs)) {}
 
 DrawManager::~DrawManager() = default;
 
@@ -276,7 +276,8 @@ void DrawManager::ProcessDraw(bool draw_indexed, u32 instance_count) {
     UpdateTopology();
 
     if (maxwell3d->ShouldExecute()) {
-        ir_frontend->OnDraw(draw_indexed, instance_count);
+        ir_frontend->OnDraw(draw_state, maxwell3d->engine_state == Maxwell3D::EngineHint::OnHLEMacro,
+                            draw_indexed, instance_count);
         maxwell3d->rasterizer->Draw(draw_indexed, instance_count);
     }
 }
@@ -291,7 +292,9 @@ bool DrawManager::ProcessDrawIndirect() {
     UpdateTopology();
 
     if (maxwell3d->ShouldExecute()) {
-        ir_frontend->OnIndirectDraw(indirect_state.is_indexed);
+        ir_frontend->OnIndirectDraw(draw_state,
+                                    maxwell3d->engine_state == Maxwell3D::EngineHint::OnHLEMacro,
+                                    indirect_state.is_indexed);
         return maxwell3d->rasterizer->DrawIndirect();
     }
     return true;

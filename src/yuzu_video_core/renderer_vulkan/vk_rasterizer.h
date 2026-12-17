@@ -249,7 +249,6 @@ private:
     void UpdateDepthBiasEnable(const VideoCommon::IR::RasterBlock& raster,
                                VideoCommon::IR::Topology topology);
     void UpdateStencilFaces(const VideoCommon::IR::DepthStencilBlock& block);
-    void UpdateStateEnables(const VideoCommon::IR::DrawBlocks& blocks);
     void UpdateBlending(const VideoCommon::IR::DrawBlocks& blocks);
     void RefreshVertexInput(const VideoCommon::IR::VertexInputBlock& input,
                             const VideoCommon::IR::VertexBuffersBlock& buffers);

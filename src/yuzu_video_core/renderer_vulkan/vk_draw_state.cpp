@@ -40,16 +40,108 @@ bool IsD24(PixelFormat format) {
            format == PixelFormat::X8_D24_UNORM;
 }
 
-/// Records a stencil value of both faces with set(cmdbuf, faces, value)
-template <typename Set>
-void RecordStencilFaces(Scheduler& scheduler, u32 front, u32 back, Set set) {
-    scheduler.Record([front, back, set](vk::CommandBuffer cmdbuf) {
-        if (front == back) {
-            set(cmdbuf, VK_STENCIL_FACE_FRONT_AND_BACK, front);
-            return;
+/// Batches discrete EDS1/2/3 scalar dynamic state commands into one scheduler record
+struct DynamicScalars {
+    enum : u32 {
+        CullMode = 1U << 0,
+        DepthCompare = 1U << 1,
+        FrontFace = 1U << 2,
+        LogicOp = 1U << 3,
+        DepthBoundsTestEnable = 1U << 4,
+        DepthTestEnable = 1U << 5,
+        DepthWriteEnable = 1U << 6,
+        StencilTestEnable = 1U << 7,
+        PrimitiveRestartEnable = 1U << 8,
+        RasterizerDiscardEnable = 1U << 9,
+        LogicOpEnable = 1U << 10,
+        DepthClampEnable = 1U << 11,
+        DepthBiasEnable = 1U << 12,
+    };
+    u32 present{};
+    u32 enables{};
+    u8 cull_mode{};
+    u8 depth_compare{};
+    u8 front_face{};
+    u8 logic_op{};
+
+    void SetEnable(u32 bit, bool enable) {
+        present |= bit;
+        if (enable) {
+            enables |= bit;
         }
-        set(cmdbuf, VK_STENCIL_FACE_FRONT_BIT, front);
-        set(cmdbuf, VK_STENCIL_FACE_BACK_BIT, back);
+    }
+};
+
+void RecordDynamicScalars(Scheduler& scheduler, const DynamicScalars& scalars) {
+    scheduler.Record([scalars](vk::CommandBuffer cmdbuf) {
+        const u32 present = scalars.present;
+        const u32 enables = scalars.enables;
+        if ((present & DynamicScalars::CullMode) != 0) {
+            cmdbuf.SetCullModeEXT(static_cast<VkCullModeFlags>(scalars.cull_mode));
+        }
+        if ((present & DynamicScalars::DepthCompare) != 0) {
+            cmdbuf.SetDepthCompareOpEXT(static_cast<VkCompareOp>(scalars.depth_compare));
+        }
+        if ((present & DynamicScalars::FrontFace) != 0) {
+            cmdbuf.SetFrontFaceEXT(static_cast<VkFrontFace>(scalars.front_face));
+        }
+        if ((present & DynamicScalars::DepthBoundsTestEnable) != 0) {
+            cmdbuf.SetDepthBoundsTestEnableEXT((enables & DynamicScalars::DepthBoundsTestEnable) != 0);
+        }
+        if ((present & DynamicScalars::DepthTestEnable) != 0) {
+            cmdbuf.SetDepthTestEnableEXT((enables & DynamicScalars::DepthTestEnable) != 0);
+        }
+        if ((present & DynamicScalars::DepthWriteEnable) != 0) {
+            cmdbuf.SetDepthWriteEnableEXT((enables & DynamicScalars::DepthWriteEnable) != 0);
+        }
+        if ((present & DynamicScalars::StencilTestEnable) != 0) {
+            cmdbuf.SetStencilTestEnableEXT((enables & DynamicScalars::StencilTestEnable) != 0);
+        }
+        if ((present & DynamicScalars::PrimitiveRestartEnable) != 0) {
+            cmdbuf.SetPrimitiveRestartEnableEXT((enables & DynamicScalars::PrimitiveRestartEnable) != 0);
+        }
+        if ((present & DynamicScalars::RasterizerDiscardEnable) != 0) {
+            cmdbuf.SetRasterizerDiscardEnableEXT((enables & DynamicScalars::RasterizerDiscardEnable) != 0);
+        }
+        if ((present & DynamicScalars::LogicOpEnable) != 0) {
+            cmdbuf.SetLogicOpEnableEXT((enables & DynamicScalars::LogicOpEnable) != 0);
+        }
+        if ((present & DynamicScalars::DepthClampEnable) != 0) {
+            cmdbuf.SetDepthClampEnableEXT((enables & DynamicScalars::DepthClampEnable) != 0);
+        }
+        if ((present & DynamicScalars::DepthBiasEnable) != 0) {
+            cmdbuf.SetDepthBiasEnableEXT((enables & DynamicScalars::DepthBiasEnable) != 0);
+        }
+        if ((present & DynamicScalars::LogicOp) != 0) {
+            cmdbuf.SetLogicOpEXT(static_cast<VkLogicOp>(scalars.logic_op));
+        }
+    });
+}
+
+template <size_t MaxBindings, size_t MaxAttributes>
+void RecordVertexInput(
+    Scheduler& scheduler,
+    const boost::container::static_vector<VkVertexInputBindingDescription2EXT, 32>& bindings,
+    const boost::container::static_vector<VkVertexInputAttributeDescription2EXT, 32>& attributes) {
+    struct Payload {
+        std::array<VkVertexInputBindingDescription2EXT, MaxBindings> bindings;
+        std::array<VkVertexInputAttributeDescription2EXT, MaxAttributes> attributes;
+        u32 num_bindings;
+        u32 num_attributes;
+    };
+    Payload payload;
+    payload.num_bindings = static_cast<u32>(bindings.size());
+    payload.num_attributes = static_cast<u32>(attributes.size());
+    std::memcpy(payload.bindings.data(), bindings.data(),
+                bindings.size() * sizeof(VkVertexInputBindingDescription2EXT));
+    std::memcpy(payload.attributes.data(), attributes.data(),
+                attributes.size() * sizeof(VkVertexInputAttributeDescription2EXT));
+    scheduler.Record([payload](vk::CommandBuffer cmdbuf) {
+        cmdbuf.SetVertexInputEXT(
+            vk::Span<VkVertexInputBindingDescription2EXT>(payload.bindings.data(),
+                                                          payload.num_bindings),
+            vk::Span<VkVertexInputAttributeDescription2EXT>(payload.attributes.data(),
+                                                            payload.num_attributes));
     });
 }
 
@@ -230,7 +322,6 @@ void RasterizerVulkan::UpdateViewportsState(const IR::DrawBlocks& blocks) {
     if (!state_tracker.TouchViewports()) {
         return;
     }
-    maxwell3d->dirty.flags[Dirty::Scissors] = true;
     const float scale = texture_cache.IsRescaling() ? videoSettings.resolution_info.up_factor : 1.0f;
     const ViewportList list = BlockViewports(device, *blocks.viewports, scale, depth_offset);
     if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
@@ -276,6 +367,11 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
     const IR::DepthStencilBlock& depth_stencil = *blocks.depth_stencil;
     const IR::BlendBlock& blend = *blocks.blend;
 
+    if (!device.SupportsD24DepthBuffer()) [[unlikely]] {
+        // Depth format or test changes may flip the emulated D24 compare offset even when no
+        // dynamic state flag is dirty on this device
+        SetDepthCompareOffset(EmulatedDepthCompareOffset(device, blocks));
+    }
     if (!state_tracker.HasDynamicChanges()) [[likely]] {
         // Only the enable of the depth bias also depends on the draw
         if (device.IsExtExtendedDynamicStateSupported() &&
@@ -314,18 +410,18 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
         });
     }
     if (device.IsExtExtendedDynamicStateSupported()) {
+        DynamicScalars scalars{};
         if (state_tracker.TouchCullMode()) {
-            scheduler.Record([mode = IrToVK::CullMode(raster)](vk::CommandBuffer cmdbuf) {
-                cmdbuf.SetCullModeEXT(mode);
-            });
+            scalars.present |= DynamicScalars::CullMode;
+            scalars.cull_mode = static_cast<u8>(IrToVK::CullMode(raster));
         }
         if (state_tracker.TouchDepthCompareOp()) {
-            scheduler.Record([op = IrToVK::CompareOp(depth_stencil.depth_compare)](
-                                 vk::CommandBuffer cmdbuf) { cmdbuf.SetDepthCompareOpEXT(op); });
+            scalars.present |= DynamicScalars::DepthCompare;
+            scalars.depth_compare = static_cast<u8>(IrToVK::CompareOp(depth_stencil.depth_compare));
         }
         if (state_tracker.TouchFrontFace()) {
-            scheduler.Record([face = IrToVK::FrontFace(raster.front_face)](
-                                 vk::CommandBuffer cmdbuf) { cmdbuf.SetFrontFaceEXT(face); });
+            scalars.present |= DynamicScalars::FrontFace;
+            scalars.front_face = static_cast<u8>(IrToVK::FrontFace(raster.front_face));
         }
         if (state_tracker.TouchStencilOp()) {
             scheduler.Record([front = depth_stencil.front,
@@ -346,15 +442,60 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
             });
         }
         if (state_tracker.TouchStateEnable()) {
-            UpdateStateEnables(blocks);
+            if (state_tracker.TouchDepthBoundsTestEnable() &&
+                device.CanUseDepthBoundsDynamicState()) {
+                bool enable = depth_stencil.bounds_test != 0;
+                if (enable && !device.IsDepthBoundsSupported()) {
+                    LOG_WARNING(Render_Vulkan, "Depth bounds is enabled but not supported");
+                    enable = false;
+                }
+                scalars.SetEnable(DynamicScalars::DepthBoundsTestEnable, enable);
+            }
+            if (state_tracker.TouchDepthTestEnable()) {
+                scalars.SetEnable(DynamicScalars::DepthTestEnable, depth_stencil.depth_test != 0);
+            }
+            if (state_tracker.TouchDepthWriteEnable()) {
+                scalars.SetEnable(DynamicScalars::DepthWriteEnable, depth_stencil.depth_write != 0);
+            }
+            if (state_tracker.TouchStencilTestEnable()) {
+                scalars.SetEnable(DynamicScalars::StencilTestEnable,
+                                  depth_stencil.stencil_test != 0);
+            }
+            if (device.IsExtExtendedDynamicState2Supported()) {
+                if (state_tracker.TouchPrimitiveRestartEnable()) {
+                    scalars.SetEnable(DynamicScalars::PrimitiveRestartEnable,
+                                      raster.primitive_restart != 0);
+                }
+                if (state_tracker.TouchRasterizerDiscardEnable()) {
+                    scalars.SetEnable(DynamicScalars::RasterizerDiscardEnable, raster.discard != 0);
+                }
+            }
+            if (device.IsExtExtendedDynamicState3EnablesSupported()) {
+                if (state_tracker.TouchLogicOpEnable()) {
+                    scalars.SetEnable(DynamicScalars::LogicOpEnable, blend.logic_op_enable != 0);
+                }
+                if (state_tracker.TouchDepthClampEnable()) {
+                    scalars.SetEnable(DynamicScalars::DepthClampEnable, raster.depth_clamp != 0);
+                }
+            }
         }
         if (device.IsExtExtendedDynamicState2Supported()) {
-            UpdateDepthBiasEnable(raster, blocks.command.args.topology);
+            const IR::Topology topology = blocks.command.args.topology;
+            const bool topology_changed = state_tracker.ChangePrimitiveTopology(
+                static_cast<Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology>(topology));
+            if (state_tracker.TouchDepthBiasEnable() || topology_changed) {
+                const bool enable = IR::DepthBiasApplies(raster, topology);
+                if (state_tracker.CheckDepthBiasEnable(enable)) {
+                    scalars.SetEnable(DynamicScalars::DepthBiasEnable, enable);
+                }
+            }
         }
         if (device.IsExtExtendedDynamicState2ExtrasSupported() && state_tracker.TouchLogicOp()) {
-            scheduler.Record([op = IrToVK::LogicOp(blend.logic_op)](vk::CommandBuffer cmdbuf) {
-                cmdbuf.SetLogicOpEXT(op);
-            });
+            scalars.present |= DynamicScalars::LogicOp;
+            scalars.logic_op = static_cast<u8>(IrToVK::LogicOp(blend.logic_op));
+        }
+        if (scalars.present != 0) {
+            RecordDynamicScalars(scheduler, scalars);
         }
         if (device.IsExtExtendedDynamicState3Supported()) {
             UpdateBlending(blocks);
@@ -372,8 +513,11 @@ void RasterizerVulkan::UpdateDepthBiasEnable(const IR::RasterBlock& raster,
     const bool topology_changed = state_tracker.ChangePrimitiveTopology(
         static_cast<Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology>(topology));
     if (state_tracker.TouchDepthBiasEnable() || topology_changed) {
-        scheduler.Record([enable = IR::DepthBiasApplies(raster, topology)](
-                             vk::CommandBuffer cmdbuf) { cmdbuf.SetDepthBiasEnableEXT(enable); });
+        const bool enable = IR::DepthBiasApplies(raster, topology);
+        if (state_tracker.CheckDepthBiasEnable(enable)) {
+            scheduler.Record(
+                [enable](vk::CommandBuffer cmdbuf) { cmdbuf.SetDepthBiasEnableEXT(enable); });
+        }
     }
 }
 
@@ -387,84 +531,60 @@ void RasterizerVulkan::UpdateStencilFaces(const IR::DepthStencilBlock& block) {
 
     const IR::DepthStencilBlock::Face& front = block.front;
     const IR::DepthStencilBlock::Face& back = block.back;
-    const bool front_ref = state_tracker.CheckStencilReferenceFront(front.reference);
-    const bool back_ref = state_tracker.CheckStencilReferenceBack(back.reference);
-    if (front_ref || back_ref) {
-        RecordStencilFaces(scheduler, front.reference, back.reference,
-                           [](vk::CommandBuffer cmdbuf, VkStencilFaceFlags faces, u32 value) {
-                               cmdbuf.SetStencilReference(faces, value);
-                           });
-    }
-    const bool front_write = state_tracker.CheckStencilWriteMaskFront(front.write_mask);
-    const bool back_write = state_tracker.CheckStencilWriteMaskBack(back.write_mask);
-    if (front_write || back_write) {
-        RecordStencilFaces(scheduler, front.write_mask, back.write_mask,
-                           [](vk::CommandBuffer cmdbuf, VkStencilFaceFlags faces, u32 value) {
-                               cmdbuf.SetStencilWriteMask(faces, value);
-                           });
-    }
-    const bool front_compare = state_tracker.CheckStencilCompareMaskFront(front.compare_mask);
-    const bool back_compare = state_tracker.CheckStencilCompareMaskBack(back.compare_mask);
-    if (front_compare || back_compare) {
-        RecordStencilFaces(scheduler, front.compare_mask, back.compare_mask,
-                           [](vk::CommandBuffer cmdbuf, VkStencilFaceFlags faces, u32 value) {
-                               cmdbuf.SetStencilCompareMask(faces, value);
-                           });
-    }
+    const bool ref = state_tracker.CheckStencilReferenceFront(front.reference) |
+                     state_tracker.CheckStencilReferenceBack(back.reference);
+    const bool write = state_tracker.CheckStencilWriteMaskFront(front.write_mask) |
+                       state_tracker.CheckStencilWriteMaskBack(back.write_mask);
+    const bool compare = state_tracker.CheckStencilCompareMaskFront(front.compare_mask) |
+                         state_tracker.CheckStencilCompareMaskBack(back.compare_mask);
     state_tracker.ClearStencilReset();
-}
-
-void RasterizerVulkan::UpdateStateEnables(const IR::DrawBlocks& blocks) {
-    const IR::RasterBlock& raster = *blocks.raster;
-    const IR::DepthStencilBlock& depth_stencil = *blocks.depth_stencil;
-    if (state_tracker.TouchDepthBoundsTestEnable() && device.CanUseDepthBoundsDynamicState()) {
-        bool enable = depth_stencil.bounds_test != 0;
-        if (enable && !device.IsDepthBoundsSupported()) {
-            LOG_WARNING(Render_Vulkan, "Depth bounds is enabled but not supported");
-            enable = false;
-        }
-        scheduler.Record([enable](vk::CommandBuffer cmdbuf) {
-            cmdbuf.SetDepthBoundsTestEnableEXT(enable);
-        });
+    if (!ref && !write && !compare) {
+        return;
     }
-    if (state_tracker.TouchDepthTestEnable()) {
-        scheduler.Record([enable = depth_stencil.depth_test != 0](vk::CommandBuffer cmdbuf) {
-            cmdbuf.SetDepthTestEnableEXT(enable);
-        });
-    }
-    if (state_tracker.TouchDepthWriteEnable()) {
-        scheduler.Record([enable = depth_stencil.depth_write != 0](vk::CommandBuffer cmdbuf) {
-            cmdbuf.SetDepthWriteEnableEXT(enable);
-        });
-    }
-    if (state_tracker.TouchStencilTestEnable()) {
-        scheduler.Record([enable = depth_stencil.stencil_test != 0](vk::CommandBuffer cmdbuf) {
-            cmdbuf.SetStencilTestEnableEXT(enable);
-        });
-    }
-    if (device.IsExtExtendedDynamicState2Supported()) {
-        if (state_tracker.TouchPrimitiveRestartEnable()) {
-            scheduler.Record([enable = raster.primitive_restart != 0](vk::CommandBuffer cmdbuf) {
-                cmdbuf.SetPrimitiveRestartEnableEXT(enable);
+    struct StencilUpdate {
+        u32 mask;
+        u32 front_ref;
+        u32 back_ref;
+        u32 front_write;
+        u32 back_write;
+        u32 front_compare;
+        u32 back_compare;
+    };
+    const StencilUpdate update{
+        .mask = (ref ? 1U : 0U) | (write ? 2U : 0U) | (compare ? 4U : 0U),
+        .front_ref = front.reference,
+        .back_ref = back.reference,
+        .front_write = front.write_mask,
+        .back_write = back.write_mask,
+        .front_compare = front.compare_mask,
+        .back_compare = back.compare_mask,
+    };
+    scheduler.Record([update](vk::CommandBuffer cmdbuf) {
+        const auto apply = [&](u32 front_val, u32 back_val, auto set) {
+            if (front_val == back_val) {
+                set(VK_STENCIL_FACE_FRONT_AND_BACK, front_val);
+            } else {
+                set(VK_STENCIL_FACE_FRONT_BIT, front_val);
+                set(VK_STENCIL_FACE_BACK_BIT, back_val);
+            }
+        };
+        if ((update.mask & 1U) != 0) {
+            apply(update.front_ref, update.back_ref, [&](VkStencilFaceFlags faces, u32 value) {
+                cmdbuf.SetStencilReference(faces, value);
             });
         }
-        if (state_tracker.TouchRasterizerDiscardEnable()) {
-            scheduler.Record([enable = raster.discard != 0](vk::CommandBuffer cmdbuf) {
-                cmdbuf.SetRasterizerDiscardEnableEXT(enable);
+        if ((update.mask & 2U) != 0) {
+            apply(update.front_write, update.back_write, [&](VkStencilFaceFlags faces, u32 value) {
+                cmdbuf.SetStencilWriteMask(faces, value);
             });
         }
-    }
-    if (device.IsExtExtendedDynamicState3EnablesSupported()) {
-        if (state_tracker.TouchLogicOpEnable()) {
-            scheduler.Record([enable = blocks.blend->logic_op_enable != 0](
-                                 vk::CommandBuffer cmdbuf) { cmdbuf.SetLogicOpEnableEXT(enable); });
+        if ((update.mask & 4U) != 0) {
+            apply(update.front_compare, update.back_compare,
+                  [&](VkStencilFaceFlags faces, u32 value) {
+                      cmdbuf.SetStencilCompareMask(faces, value);
+                  });
         }
-        if (state_tracker.TouchDepthClampEnable()) {
-            scheduler.Record([enable = raster.depth_clamp != 0](vk::CommandBuffer cmdbuf) {
-                cmdbuf.SetDepthClampEnableEXT(enable);
-            });
-        }
-    }
+    });
 }
 
 void RasterizerVulkan::UpdateBlending(const IR::DrawBlocks& blocks) {
@@ -554,9 +674,15 @@ void RasterizerVulkan::RefreshVertexInput(const IR::VertexInputBlock& input,
         });
     }
     maxwell3d->dirty.flags[Dirty::VertexInput] = false;
-    scheduler.Record([bindings, attributes](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetVertexInputEXT(bindings, attributes);
-    });
+    if (bindings.size() <= 2 && attributes.size() <= 4) {
+        RecordVertexInput<2, 4>(scheduler, bindings, attributes);
+    } else if (bindings.size() <= 4 && attributes.size() <= 8) {
+        RecordVertexInput<4, 8>(scheduler, bindings, attributes);
+    } else if (bindings.size() <= 8 && attributes.size() <= 16) {
+        RecordVertexInput<8, 16>(scheduler, bindings, attributes);
+    } else {
+        RecordVertexInput<32, 32>(scheduler, bindings, attributes);
+    }
 }
 
 void RasterizerVulkan::HandleTransformFeedback(const IR::DrawBlocks& blocks) {

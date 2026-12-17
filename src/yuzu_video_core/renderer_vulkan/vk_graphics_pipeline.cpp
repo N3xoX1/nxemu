@@ -1543,8 +1543,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     ConfigureDraw(rescaling, render_area);
 
     // Kept draws bind no pipeline, and need the views still as prepared
-    reusable_bindings = has_stable_bindings &&
-                        attachment_reads == Shader::Backend::SPIRV::NO_ATTACHMENT_READS &&
+    reusable_bindings = has_stable_bindings && attachment_read_kinds.empty() &&
                         texture_cache.GraphicsDescriptorEpoch() == cached_descriptor_epoch &&
                         !ScaleTrace::Active() && IsBuilt();
     if (reusable_bindings) {

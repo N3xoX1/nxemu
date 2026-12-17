@@ -133,6 +133,10 @@ public:
         return dynamic_groups;
     }
 
+    [[nodiscard]] const DynamicFeatures& Features() const {
+        return dynamic_features;
+    }
+
     void SetBeforeBlockingLookup(std::function<void()>&& callback) {
         before_blocking_lookup = std::move(callback);
     }
@@ -263,6 +267,11 @@ private:
     VideoCommon::IR::Topology fast_lookup_topology{};
     bool fast_lookup_host_draw_parameters{};
     u64 fast_lookup_revision{};
+    // Channel and draw inputs of the last FixedPipelineState refresh, to skip rebuilding it when
+    // only shaders changed
+    const Tegra::Engines::Maxwell3D* fixed_state_engine{};
+    VideoCommon::IR::Topology fixed_state_topology{};
+    bool fixed_state_host_draw_parameters{};
     CbufSizeDependencies cbuf_size_dependencies;
     GraphicsCbufSizeState<5, 18> graphics_cbuf_size_state;
 

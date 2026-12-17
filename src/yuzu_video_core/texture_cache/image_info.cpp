@@ -265,7 +265,8 @@ bool SameRenderTargetInfo(const ImageInfo& lhs, const ImageInfo& rhs) noexcept {
     // A linear image has no block: the register path can leave a size there
     const bool same_block =
         lhs.type == ImageType::Linear ||
-        (lhs.block.height == rhs.block.height && lhs.block.depth == rhs.block.depth);
+        (lhs.block.width == rhs.block.width && lhs.block.height == rhs.block.height &&
+         lhs.block.depth == rhs.block.depth);
     return lhs.format == rhs.format && lhs.type == rhs.type && lhs.resources == rhs.resources &&
            lhs.size.width == rhs.size.width && lhs.size.height == rhs.size.height &&
            lhs.size.depth == rhs.size.depth && lhs.pitch == rhs.pitch &&

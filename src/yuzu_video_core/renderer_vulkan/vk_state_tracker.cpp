@@ -21,8 +21,8 @@ using Tegra::Engines::Maxwell3D;
 using Regs = Maxwell3D::Regs;
 using Flags = Maxwell3D::DirtyState::Flags;
 
-Flags MakeInvalidationFlags() {
-    static constexpr int INVALIDATION_FLAGS[]{
+Flags MakeInvalidationFlags(const DynamicFeatures& features) {
+    static constexpr int BASE_INVALIDATION_FLAGS[]{
         Viewports,
         Scissors,
         DepthBias,
@@ -33,34 +33,42 @@ Flags MakeInvalidationFlags() {
         StencilWriteMask,
         StencilCompare,
         LineWidth,
-        CullMode,
-        DepthBoundsEnable,
-        DepthTestEnable,
-        DepthWriteEnable,
-        DepthCompareOp,
-        FrontFace,
-        StencilOp,
-        StencilTestEnable,
         VertexBuffers,
-        VertexInput,
-        StateEnable,
-        PrimitiveRestartEnable,
-        RasterizerDiscardEnable,
-        DepthBiasEnable,
-        LogicOpEnable,
-        DepthClampEnable,
-        LogicOp,
-        Blending,
-        ColorMask,
-        BlendEquations,
-        BlendEnable,
     };
     Flags flags{};
-    for (const int flag : INVALIDATION_FLAGS) {
+    for (const int flag : BASE_INVALIDATION_FLAGS) {
         flags[flag] = true;
     }
     for (int index = VertexBuffer0; index <= VertexBuffer31; ++index) {
         flags[index] = true;
+    }
+    if (features.has_extended_dynamic_state) {
+        for (const int flag : std::initializer_list<int>{
+                 CullMode, DepthBoundsEnable, DepthTestEnable, DepthWriteEnable, DepthCompareOp,
+                 FrontFace, StencilOp, StencilTestEnable, StateEnable}) {
+            flags[flag] = true;
+        }
+        if (features.has_extended_dynamic_state_2) {
+            flags[PrimitiveRestartEnable] = true;
+            flags[RasterizerDiscardEnable] = true;
+            flags[DepthBiasEnable] = true;
+        }
+        if (features.has_extended_dynamic_state_2_extra) {
+            flags[LogicOp] = true;
+        }
+        if (features.has_extended_dynamic_state_3_blend) {
+            flags[Blending] = true;
+            flags[ColorMask] = true;
+            flags[BlendEquations] = true;
+            flags[BlendEnable] = true;
+        }
+        if (features.has_extended_dynamic_state_3_enables) {
+            flags[LogicOpEnable] = true;
+            flags[DepthClampEnable] = true;
+        }
+    }
+    if (features.has_dynamic_vertex_input) {
+        flags[VertexInput] = true;
     }
     return flags;
 }
@@ -109,17 +117,39 @@ GroupFlags MakeGroupFlags() {
 const GroupFlags GROUP_FLAGS = MakeGroupFlags();
 
 /// Flags the dynamic state is recorded for, see RasterizerVulkan::UpdateDynamicStates
-Flags MakeDynamicFlags() {
+Flags MakeDynamicFlags(const DynamicFeatures& features) {
     Flags flags{};
     for (const int flag : std::initializer_list<int>{
              Viewports, RescaleViewports, Scissors, RescaleScissors, DepthBias, DepthBiasGlobal,
-             BlendConstants, DepthBounds, StencilProperties, LineWidth, CullMode, DepthCompareOp,
-             FrontFace, StencilOp, StateEnable, DepthBiasEnable, LogicOp, Blending, VertexInput}) {
+             BlendConstants, DepthBounds, StencilProperties, LineWidth}) {
         flags[flag] = true;
+    }
+    if (features.has_extended_dynamic_state) {
+        for (const int flag : std::initializer_list<int>{CullMode, DepthCompareOp, FrontFace,
+                                                         StencilOp, StateEnable}) {
+            flags[flag] = true;
+        }
+        if (features.has_extended_dynamic_state_2) {
+            flags[DepthBiasEnable] = true;
+        }
+        if (features.has_extended_dynamic_state_2_extra) {
+            flags[LogicOp] = true;
+        }
+        if (features.has_extended_dynamic_state_3_blend) {
+            flags[Blending] = true;
+        }
+    }
+    if (features.has_dynamic_vertex_input) {
+        flags[VertexInput] = true;
     }
     return flags;
 }
 } // Anonymous namespace
+
+void StateTracker::Configure(const DynamicFeatures& features) {
+    invalidation_flags = MakeInvalidationFlags(features);
+    dynamic_flags = MakeDynamicFlags(features);
+}
 
 IR::GroupMask StateTracker::DynamicGroups(const DynamicFeatures& features) {
     // As in FixedPipelineState::RefreshFromBlocks. The blend equation also tells if the shader
@@ -135,6 +165,7 @@ IR::GroupMask StateTracker::DynamicGroups(const DynamicFeatures& features) {
     }
     if (features.has_extended_dynamic_state_2 || features.has_extended_dynamic_state_2_extra) {
         groups |= IR::GroupBit(IR::StateGroup::DepthBiasEnable) |
+                  IR::GroupBit(IR::StateGroup::Discard) |
                   IR::GroupBit(IR::StateGroup::PrimitiveRestart);
     }
     if (features.has_extended_dynamic_state_2_extra) {
@@ -170,11 +201,12 @@ void StateTracker::InvalidateState() {
     flags->set();
     current_topology = INVALID_TOPOLOGY;
     stencil_reset = true;
+    last_depth_bias_enable = UNKNOWN_BOOL;
 }
 
 StateTracker::StateTracker()
-    : flags{&default_flags}, default_flags{}, invalidation_flags{MakeInvalidationFlags()} {
-    dynamic_flags = MakeDynamicFlags();
-}
+    : flags{&default_flags}, default_flags{},
+      invalidation_flags{MakeInvalidationFlags(DynamicFeatures{})},
+      dynamic_flags{MakeDynamicFlags(DynamicFeatures{})} {}
 
 } // namespace Vulkan

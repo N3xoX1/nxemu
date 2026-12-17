@@ -165,7 +165,6 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
 
 public:
     /// The render targets and the descriptor tables come from these blocks, set by the rasterizer.
-    /// Null with a backend that does not take blocks yet: they come from the registers.
     const VideoCommon::IR::DrawBlocks* ir_draw{};
 
     explicit TextureCache(Runtime&, Tegra::MaxwellDeviceMemoryManager&);

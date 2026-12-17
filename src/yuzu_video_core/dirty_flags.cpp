@@ -6,7 +6,6 @@
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/ir/maxwell_frontend.h"
 
 namespace VideoCommon::Dirty {
 
@@ -35,13 +34,6 @@ GroupFlags CommonGroupFlags() {
 }
 
 void TakeChangesFromBlocks(Maxwell3D::DirtyState& dirty) {
-    const IR::RegisterUse* const uses = IR::RegisterUses();
-    for (std::size_t method = 0; method < Maxwell3D::Regs::NUM_REGS; ++method) {
-        if ((uses[method] & IR::AllKinds) != 0) {
-            dirty.pipeline_key_registers[method] = 0;
-            dirty.generation_kinds[method] = Maxwell3D::GEN_NONE;
-        }
-    }
     dirty.UpdateRegisterEffects();
 }
 

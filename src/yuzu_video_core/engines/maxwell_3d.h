@@ -3248,29 +3248,32 @@ public:
             shader_profile_changes |= 0xffU;
             shader_profile_stale |= 0xffU;
         }
-        // Registers that can change the graphics pipeline key. Binding addresses, constant
-        // buffer data and draw ranges are left out: most draws only change those.
-        Table pipeline_key_registers{};
         bool pipeline_key_changed{true};
         // GPU IR: state that would change the key of another device, for the recipe recorder
         bool dynamic_state_changed{};
         Table generation_kinds{};
 
         /// What a new value of each register does, in one lookup: its generation kind, and
-        /// whether one of the other tables has the register
+        /// whether the shader profile or dirty flag tables have the register
         static constexpr u8 GenerationKindMask = 3;
-        static constexpr u8 InOtherTables = 4;
+        static constexpr u8 InShaderProfile = 4;
+        static constexpr u8 InDirtyTables = 8;
         Table register_effects{};
+        /// False when no register is in shader_profile_registers or dirty tables: plain
+        /// register writes in StreamRegs have no side effect beyond storing the new value
+        bool has_plain_effects{true};
 
-        /// Optional: without it every register looks at the other tables. Once called, call it
-        /// again after a change to them.
+        /// Rebuilds register_effects after changing generation_kinds, shader_profile_registers or
+        /// tables.
         void UpdateRegisterEffects() noexcept {
+            bool plain_effects = false;
             for (size_t i = 0; i < register_effects.size(); ++i) {
-                const bool other = (tables[0][i] | tables[1][i] | shader_profile_registers[i] |
-                                    pipeline_key_registers[i]) != 0;
-                register_effects[i] =
-                    static_cast<u8>(generation_kinds[i] | (other ? InOtherTables : 0));
+                const u8 profile = shader_profile_registers[i] != 0 ? InShaderProfile : 0;
+                const u8 tables_bit = (tables[0][i] | tables[1][i]) != 0 ? InDirtyTables : 0;
+                register_effects[i] = static_cast<u8>(generation_kinds[i] | profile | tables_bit);
+                plain_effects |= (profile | tables_bit) != 0;
             }
+            has_plain_effects = plain_effects;
         }
     } dirty;
 
@@ -3401,8 +3404,6 @@ public:
 
 private:
     void InitializeRegisterDefaults();
-
-    void InitializePipelineKeyRegisters();
 
     void InitializeGenerationKinds();
 
@@ -3587,8 +3588,8 @@ private:
 
     VideoCommon::GPUThread::BackQueue* back_queue{};
 
-    /// GPU IR, decode side: per register, the kinds of block that read it (all zero when the
-    /// IR is off), and the kinds whose registers changed since the last StreamBlocks entry
+    /// GPU IR, decode side: per register, the kinds of block that read it, and the kinds whose
+    /// registers changed since the last StreamBlocks entry
     VideoCommon::IR::RegisterUseTable ir_uses{};
     VideoCommon::IR::RegisterUse ir_dirty{};
     /// A method that may draw was queued since the last blocks: a deferred instanced draw at the

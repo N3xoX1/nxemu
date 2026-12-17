@@ -1076,8 +1076,13 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(bool is_indirect) {
     }
     before_blocking_lookup();
     fast_lookup_pipeline = nullptr;
+    const bool key_changed = maxwell3d->dirty.pipeline_key_changed;
     maxwell3d->dirty.pipeline_key_changed = false;
     maxwell3d->dirty.dynamic_state_changed = false;
+    if (key_changed || fixed_state_engine != maxwell3d || fixed_state_topology != topology ||
+        fixed_state_host_draw_parameters != host_draw_parameters) {
+        fixed_state_engine = nullptr;
+    }
     GraphicsPipeline* const pipeline = LookupGraphicsPipeline();
     if (pipeline != nullptr && pipeline == current_pipeline && guest_recipe_probe == nullptr) {
         fast_lookup_pipeline = pipeline;
@@ -1111,8 +1116,14 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
         return nullptr;
     }
     graphics_key.state.RestoreMaskedFields(unmasked_fields);
-    graphics_key.state.Refresh(*maxwell3d, *ir_draw, dynamic_features);
-    graphics_key.state.SaveMaskedFields(unmasked_fields);
+    if (fixed_state_engine == nullptr) {
+        graphics_key.state.Refresh(*maxwell3d, *ir_draw, dynamic_features);
+        graphics_key.state.SaveMaskedFields(unmasked_fields);
+        const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
+        fixed_state_engine = maxwell3d;
+        fixed_state_topology = args.topology;
+        fixed_state_host_draw_parameters = args.host_draw_parameters != 0;
+    }
     // A vertex A program also reads attributes; its inputs are not in the vertex B header
     const u64 vertex_inputs{shader_infos[1] && graphics_key.unique_hashes[1] != 0 &&
                                     graphics_key.unique_hashes[0] == 0

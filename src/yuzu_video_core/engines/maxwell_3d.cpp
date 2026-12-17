@@ -66,14 +66,13 @@ Maxwell3D::Maxwell3D(MemoryManager & memory_manager_) :
     ir_dirty = VideoCommon::IR::AllUses;
     ir_decode = std::make_unique<VideoCommon::IR::DecodeFrontend>(draw_manager->IrFrontend().Programs());
     dirty.flags.flip();
-    InitializePipelineKeyRegisters();
-    InitializeGenerationKinds();
-    InitializeRegisterDefaults();
     execution_mask.reset();
     for (size_t i = 0; i < execution_mask.size(); i++)
     {
         execution_mask[i] = IsMethodExecutable(static_cast<u32>(i));
     }
+    InitializeGenerationKinds();
+    InitializeRegisterDefaults();
     method_sink.reserve(256);
     macro_params.reserve(64);
     macro_addresses.reserve(64);
@@ -98,34 +97,17 @@ void Maxwell3D::BindRasterizer(VideoCore::RasterizerInterface * rasterizer_)
     upload_state.BindRasterizer(rasterizer_);
 }
 
-void Maxwell3D::InitializePipelineKeyRegisters()
-{
-    DirtyState::Table& table = dirty.pipeline_key_registers;
-    table.fill(1);
-    const auto clear = [&table](size_t offset, size_t size) {
-        std::fill_n(table.begin() + offset / sizeof(u32), size / sizeof(u32), u8{0});
-    };
-    // Constant buffer sizes reach the key through ProcessCBBind
-    clear(offsetof(Regs, const_buffer), sizeof(Regs::const_buffer));
-    clear(offsetof(Regs, bind_groups), sizeof(Regs::bind_groups));
-    for (size_t i = 0; i < Regs::NumVertexArrays; ++i) {
-        const size_t stream = offsetof(Regs, vertex_streams) + i * sizeof(Regs::VertexStream);
-        clear(stream + offsetof(Regs::VertexStream, address_high), 2 * sizeof(u32));
-    }
-    clear(offsetof(Regs, vertex_stream_limits), sizeof(Regs::vertex_stream_limits));
-    clear(offsetof(Regs, index_buffer), offsetof(Regs::IndexBuffer, format));
-    clear(offsetof(Regs, index_buffer) + offsetof(Regs::IndexBuffer, first), 2 * sizeof(u32));
-    for (size_t i = 0; i < Regs::NumTransformFeedbackBuffers; ++i) {
-        const size_t buffer = offsetof(Regs, transform_feedback) +
-                              offsetof(Regs::TransformFeedback, buffers) +
-                              i * sizeof(Regs::TransformFeedback::Buffer);
-        clear(buffer + offsetof(Regs::TransformFeedback::Buffer, address_high), 4 * sizeof(u32));
-    }
-}
-
 void Maxwell3D::InitializeGenerationKinds()
 {
+    // Plain registers are covered by the GPU IR blocks; only executable methods with side effects
+    // need to release draw locks and bump GEN_STATE.
     DirtyState::Table& kinds = dirty.generation_kinds;
+    kinds.fill(GEN_NONE);
+    for (size_t i = 0; i < kinds.size(); ++i) {
+        if (execution_mask[i]) {
+            kinds[i] = GEN_STATE;
+        }
+    }
     const auto set = [&kinds](size_t offset, size_t size, GenerationKind kind) {
         std::fill_n(kinds.begin() + offset / sizeof(u32), size / sizeof(u32), u8{kind});
     };
@@ -135,15 +117,6 @@ void Maxwell3D::InitializeGenerationKinds()
         const size_t group = offsetof(Regs, bind_groups) + i * sizeof(Regs::BindGroup);
         set(group + offsetof(Regs::BindGroup, raw_config), sizeof(u32), GEN_NONE);
     }
-
-    // Vertex formats are dynamic state or in the pipeline key, and strides rebind the buffers
-    set(offsetof(Regs, vertex_attrib_format), sizeof(Regs::vertex_attrib_format), GEN_NONE);
-    for (size_t i = 0; i < Regs::NumVertexArrays; ++i) {
-        const size_t stream = offsetof(Regs, vertex_streams) + i * sizeof(Regs::VertexStream);
-        const size_t stride_and_address = offsetof(Regs::VertexStream, frequency);
-        set(stream, stride_and_address, GEN_BUFFERS);
-    }
-    set(offsetof(Regs, vertex_stream_limits), sizeof(Regs::vertex_stream_limits), GEN_BUFFERS);
 
     // Each draw binds its index buffer again, and the draw state holds its topology
     set(offsetof(Regs, index_buffer), sizeof(Regs::index_buffer), GEN_NONE);
@@ -157,15 +130,11 @@ void Maxwell3D::InitializeGenerationKinds()
              MAXWELL3D_REG_INDEX(index_buffer8_subsequent),
              MAXWELL3D_REG_INDEX(vertex_array_instance_first),
              MAXWELL3D_REG_INDEX(vertex_array_instance_subsequent),
-             MAXWELL3D_REG_INDEX(global_base_vertex_index),
-             MAXWELL3D_REG_INDEX(global_base_instance_index), MAXWELL3D_REG_INDEX(vertex_id_base)}) {
+             MAXWELL3D_REG_INDEX(topology_override)}) {
         kinds[method] = GEN_NONE;
     }
 
-    // Until the renderer has set the other tables and calls UpdateRegisterEffects()
-    for (size_t i = 0; i < kinds.size(); ++i) {
-        dirty.register_effects[i] = static_cast<u8>(kinds[i] | DirtyState::InOtherTables);
-    }
+    dirty.UpdateRegisterEffects();
 }
 
 void Maxwell3D::InitializeRegisterDefaults()
@@ -595,13 +564,19 @@ void Maxwell3D::ProcessDirtyRegisters(u32 method, u32 argument)
     }
     regs.reg_array[method] = argument;
     const u8 effects = dirty.register_effects[method];
-    ++generations[effects & DirtyState::GenerationKindMask];
-    if ((effects & DirtyState::InOtherTables) == 0)
+    if (effects == GEN_NONE) [[likely]]
     {
         return;
     }
-    dirty.MarkShaderProfileRegister(method, old_value, argument);
-    dirty.pipeline_key_changed |= dirty.pipeline_key_registers[method] != 0;
+    ++generations[effects & DirtyState::GenerationKindMask];
+    if ((effects & DirtyState::InShaderProfile) != 0)
+    {
+        dirty.MarkShaderProfileRegister(method, old_value, argument);
+    }
+    if ((effects & DirtyState::InDirtyTables) == 0) [[likely]]
+    {
+        return;
+    }
 
     static_assert(std::tuple_size_v<DirtyState::Tables> == 2);
     const u8 first = dirty.tables[0][method];
@@ -1082,7 +1057,8 @@ void Maxwell3D::EmitIrBlocks()
     // ir_draw_queued stays: an instanced draw queued before these blocks is still pending until
     // the end of the next macro runs it, and registers written after this point must reach it
     stream_run_open = false;
-    ir_decode->Emit(*this, static_cast<VideoCommon::IR::KindMask>(dirty & ~unknown & VideoCommon::IR::AllKinds),
+    ir_decode->Emit(front_regs,
+                    static_cast<VideoCommon::IR::KindMask>(dirty & ~unknown & VideoCommon::IR::AllKinds),
                     static_cast<VideoCommon::IR::KindMask>(dirty & unknown), dirty, stream);
 }
 
@@ -1483,9 +1459,23 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
         {
             const u32 method = MethodOf(header);
             const u32 registers = header / OneRegister;
-            for (u32 i = 0; i < registers; ++i)
+            if (!dirty.has_plain_effects) [[likely]]
             {
-                ProcessDirtyRegisters(method + i, words[pos + i]);
+                if (registers == 1)
+                {
+                    regs.reg_array[method] = words[pos];
+                }
+                else
+                {
+                    std::memcpy(&regs.reg_array[method], &words[pos], registers * sizeof(u32));
+                }
+            }
+            else
+            {
+                for (u32 i = 0; i < registers; ++i)
+                {
+                    ProcessDirtyRegisters(method + i, words[pos + i]);
+                }
             }
             pos += registers;
             break;
@@ -1494,7 +1484,14 @@ void Maxwell3D::RunWords(const u32 * words, size_t size, std::vector<HLECall> & 
         {
             const u32 method = MethodOf(header);
             const u32 argument = words[pos++];
-            ProcessDirtyRegisters(method, argument);
+            if (!dirty.has_plain_effects) [[likely]]
+            {
+                regs.reg_array[method] = argument;
+            }
+            else
+            {
+                ProcessDirtyRegisters(method, argument);
+            }
             ProcessMethodCall(method, argument);
             break;
         }

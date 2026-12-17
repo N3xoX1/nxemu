@@ -22,6 +22,7 @@
 #include <tuple>
 #include <utility>
 
+#include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/ir/block_delta.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/ir/ir_types.h"
@@ -30,7 +31,6 @@
 #include "yuzu_video_core/ir/state_changes.h"
 
 namespace Tegra::Engines {
-class Maxwell3D;
 class WordStream;
 }
 
@@ -67,7 +67,6 @@ const RegisterUse* RegisterUses();
 /// The same for the decode thread
 RegisterUseTable DecodeRegisterUses();
 
-
 /// Kind of the Maxwell3D method stream entry that carries blocks
 constexpr std::uint32_t StreamKindBlocks = 8;
 
@@ -78,12 +77,13 @@ public:
     explicit DecodeFrontend(ProgramTable& program_table_) : program_table{program_table_} {}
 
     /// Appends a StreamKindBlocks entry to the method stream. Kinds in `build` are rebuilt from
-    /// the decode registers and sent when they changed; kinds in `unknown` have a register the
-    /// decode side does not know: the GPU thread builds them itself. Returns false, with the
-    /// stream unchanged, when there is nothing to send.
+    /// the decode registers and sent when they changed (unchanged ones are marked confirmed so
+    /// the GPU thread knows decode holds them); kinds in `unknown` have a register the decode
+    /// side does not know, so the GPU thread builds them itself. Returns false, with the stream
+    /// unchanged, when both `build` and `unknown` are zero.
     /// `written` has the vertex buffers and attributes written since the last call.
-    bool Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask build, KindMask unknown,
-              RegisterUse written, Tegra::Engines::WordStream& stream);
+    bool Emit(const MaxwellRegs& regs, KindMask build, KindMask unknown, RegisterUse written,
+              Tegra::Engines::WordStream& stream);
 
     /// Drops cached block state so the next Emit sends fresh blocks (e.g. capture restore)
     void Reset();
@@ -94,6 +94,8 @@ private:
     template <typename Block>
     std::uint32_t* Send(KindMask bit, const LoweringSource& source, RegisterUse written,
                         StateChanges& changes, std::uint32_t* words);
+    std::uint32_t* SendKind(std::size_t kind, const LoweringSource& source, RegisterUse written,
+                            StateChanges& changes, std::uint32_t* words);
 
     ProgramTable& program_table;
     ProgramNames program_names;
@@ -109,7 +111,7 @@ private:
 /// GPU thread side
 class MaxwellFrontend {
 public:
-    explicit MaxwellFrontend(Tegra::Engines::Maxwell3D& maxwell3d);
+    explicit MaxwellFrontend(const MaxwellRegs& regs);
 
     /// A StreamKindBlocks entry from the decode side
     void Apply(const std::uint32_t* words, std::uint32_t count);
@@ -123,10 +125,12 @@ public:
     }
 
     /// A draw is about to run with the current registers
-    void OnDraw(bool indexed, std::uint32_t instance_count);
+    void OnDraw(const Tegra::Engines::DrawManager::State& draw, bool host_draw_parameters,
+                bool indexed, std::uint32_t instance_count);
 
     /// The same for a draw the GPU reads the arguments of from a buffer
-    void OnIndirectDraw(bool indexed);
+    void OnIndirectDraw(const Tegra::Engines::DrawManager::State& draw, bool host_draw_parameters,
+                        bool indexed);
 
     /// The backend is about to use the current state without a draw: brings the blocks, so the
     /// changes TakeChanges() tells, up to date with the registers
@@ -166,16 +170,20 @@ private:
     /// Makes the block of this kind the one of the registers, when it may not be
     template <typename Block>
     void Refresh(std::size_t kind, const LoweringSource& source);
+    void RefreshKind(std::size_t kind, const LoweringSource& source);
+    const std::uint32_t* ApplyKind(std::size_t kind, KindMask sent, const StateChanges& sent_changes,
+                                   bool merge_changes_here, const std::uint32_t* next);
 
     /// Verify mode: the changes tell everything that differs from the last verified blocks
     void VerifyChanges();
 
     void BeginDraw();
     /// The arguments every draw has, then the ones of an indexed draw
-    DrawArgs& SetArgs(bool indexed, std::uint32_t instance_count);
-    void SetIndexArgs();
+    DrawArgs& SetArgs(const Tegra::Engines::DrawManager::State& draw, bool host_draw_parameters,
+                      bool indexed, std::uint32_t instance_count);
+    void SetIndexArgs(const Tegra::Engines::DrawManager::State& draw);
 
-    Tegra::Engines::Maxwell3D& maxwell3d;
+    const MaxwellRegs& regs;
     ProgramTable program_table;
     ProgramNames program_names;
     /// The blocks decode sent last. They follow its registers: an entry tells all that changed.

@@ -202,8 +202,7 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
     };
 
 public:
-    /// The vertex, index and capture buffers come from these blocks, set by the rasterizer. Null
-    /// with a backend that does not take blocks yet: they come from the registers.
+    /// The vertex, index and capture buffers come from these blocks, set by the rasterizer.
     const VideoCommon::IR::DrawBlocks* ir_draw{};
 
     explicit BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, Runtime& runtime_,

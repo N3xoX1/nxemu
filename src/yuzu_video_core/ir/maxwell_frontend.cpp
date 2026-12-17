@@ -256,8 +256,38 @@ RegisterUseTable DecodeRegisterUses() {
     return {storage.indices.data(), storage.uses.data()};
 }
 
+const bool MODE_COLLECT_STATS = Options::MODE == Mode::Verify || ReportPath() != nullptr;
+
+inline bool CollectStats() {
+    return MODE_COLLECT_STATS;
+}
+
+/// Times 1 in 64 calls when stats are collected; a no-op otherwise.
+class ScopedTimer {
+public:
+    ScopedTimer(Timer& timer_, std::uint64_t count) : timer{timer_} {
+        if (CollectStats() && (count & TIMED_MASK) == 0) [[unlikely]] {
+            active = true;
+            start = Clock::now();
+        }
+    }
+    ~ScopedTimer() {
+        if (active) [[unlikely]] {
+            timer.samples.Add();
+            timer.nanoseconds.Add(static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start)
+                    .count()));
+        }
+    }
+
+private:
+    Timer& timer;
+    Clock::time_point start{};
+    bool active = false;
+};
+
 void OnFrame() {
-    if (GetMode() != Mode::Verify && ReportPath() == nullptr) [[likely]] {
+    if (!CollectStats()) [[likely]] {
         return;
     }
     Stats& s = STATS;
@@ -310,13 +340,45 @@ std::uint32_t* DecodeFrontend::Send(KindMask bit, const LoweringSource& source,
         changes.Add(AllChanges(KindOf(bit)));
         valid |= bit;
     }
-    DECODE_STATS.sent[KindIndex(bit)].Add();
+    if (CollectStats()) [[unlikely]] {
+        DECODE_STATS.sent[KindIndex(bit)].Add();
+    }
     return words;
 }
 
-bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask build,
-                          KindMask unknown, RegisterUse written,
-                          Tegra::Engines::WordStream& stream) {
+std::uint32_t* DecodeFrontend::SendKind(std::size_t kind, const LoweringSource& source,
+                                        RegisterUse written, StateChanges& changes,
+                                        std::uint32_t* words) {
+    const KindMask bit = KindBit(static_cast<BlockKind>(kind));
+    switch (static_cast<BlockKind>(kind)) {
+    case BlockKind::Targets:
+        return Send<TargetsBlock>(bit, source, written, changes, words);
+    case BlockKind::Viewports:
+        return Send<ViewportsBlock>(bit, source, written, changes, words);
+    case BlockKind::VertexBuffers:
+        return Send<VertexBuffersBlock>(bit, source, written, changes, words);
+    case BlockKind::Programs:
+        return Send<ProgramsBlock>(bit, source, written, changes, words);
+    case BlockKind::Raster:
+        return Send<RasterBlock>(bit, source, written, changes, words);
+    case BlockKind::DepthStencil:
+        return Send<DepthStencilBlock>(bit, source, written, changes, words);
+    case BlockKind::Blend:
+        return Send<BlendBlock>(bit, source, written, changes, words);
+    case BlockKind::VertexInput:
+        return Send<VertexInputBlock>(bit, source, written, changes, words);
+    case BlockKind::ResourceTables:
+        return Send<ResourceTablesBlock>(bit, source, written, changes, words);
+    case BlockKind::TransformFeedback:
+        return Send<TransformFeedbackBlock>(bit, source, written, changes, words);
+    case BlockKind::Count:
+        break;
+    }
+    return words;
+}
+
+bool DecodeFrontend::Emit(const MaxwellRegs& regs, KindMask build, KindMask unknown,
+                          RegisterUse written, Tegra::Engines::WordStream& stream) {
     if ((build | unknown) == 0) {
         return false;
     }
@@ -325,21 +387,18 @@ bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask b
         unknown |= build;
         build = 0;
     }
-    const bool timed = (d.emits.Get() & TIMED_MASK) == 0;
-    const Clock::time_point start = timed ? Clock::now() : Clock::time_point{};
-    const LoweringSource source{maxwell3d.front_regs, program_table, program_names};
+    const ScopedTimer timer{d.emit_time, CollectStats() ? d.emits.Get() : 1ULL};
+    const LoweringSource source{regs, program_table, program_names};
     std::uint32_t* const entry = stream.Reserve(MaxEntryWords);
     std::uint32_t* next = entry + HeaderWords;
     StateChanges changes{};
     std::uint32_t sent = 0;
-    ForEachKind([&]<typename Block>(std::size_t kind) {
-        const KindMask bit = KindBit(static_cast<BlockKind>(kind));
-        if ((build & bit) != 0) {
-            std::uint32_t* const end = Send<Block>(bit, source, written, changes, next);
-            sent |= end != next ? bit : 0;
-            next = end;
-        }
-    });
+    for (KindMask pending = build; pending != 0; pending &= static_cast<KindMask>(pending - 1)) {
+        const std::size_t kind = static_cast<std::size_t>(std::countr_zero(pending));
+        std::uint32_t* const end = SendKind(kind, source, written, changes, next);
+        sent |= end != next ? KindBit(static_cast<BlockKind>(kind)) : 0;
+        next = end;
+    }
     all_parts = static_cast<KindMask>((all_parts & ~build) | unknown);
     // Built and unchanged: the GPU thread registers hold the block decode sent last
     const KindMask confirmed = static_cast<KindMask>(build & ~sent);
@@ -349,12 +408,9 @@ bool DecodeFrontend::Emit(const Tegra::Engines::Maxwell3D& maxwell3d, KindMask b
                static_cast<std::uint32_t>(confirmed) << (2 * MaskBits);
     std::memcpy(entry + 2, &changes, sizeof(changes));
     stream.Commit(next);
-    d.unknown.Add(static_cast<std::uint64_t>(std::popcount(static_cast<unsigned>(unknown))));
-    d.emits.Add();
-    if (timed) {
-        d.emit_time.samples.Add();
-        d.emit_time.nanoseconds.Add(static_cast<std::uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count()));
+    if (CollectStats()) [[unlikely]] {
+        d.unknown.Add(static_cast<std::uint64_t>(std::popcount(static_cast<unsigned>(unknown))));
+        d.emits.Add();
     }
     return true;
 }
@@ -369,7 +425,7 @@ BlockIds::BlockIds() {
     base = (BlockId{1} + (instances.fetch_add(1, std::memory_order_relaxed) % 0x7FFF)) << 48;
 }
 
-MaxwellFrontend::MaxwellFrontend(Tegra::Engines::Maxwell3D& maxwell3d_) : maxwell3d{maxwell3d_} {
+MaxwellFrontend::MaxwellFrontend(const MaxwellRegs& regs_) : regs{regs_} {
     LOG_INFO(HW_GPU, "GPU IR: on{}{}", GetMode() == Mode::Verify ? ", verified" : "",
              Stress() ? ", stress test of the rare paths" : "");
     draw_blocks.program_table = &program_table;
@@ -402,24 +458,12 @@ void MaxwellFrontend::Replace(std::size_t kind, const Block& block) {
     id = id_source.Next();
 }
 
-void MaxwellFrontend::Apply(const std::uint32_t* words, [[maybe_unused]] std::uint32_t count) {
-    Stats& s = STATS;
-    const bool timed = (s.applies.Get() & TIMED_MASK) == 0;
-    const Clock::time_point start = timed ? Clock::now() : Clock::time_point{};
-    const KindMask sent = static_cast<KindMask>(words[0] & AllKinds);
-    const KindMask unknown = static_cast<KindMask>((words[0] >> MaskBits) & AllKinds);
-    const KindMask confirmed = static_cast<KindMask>((words[0] >> (2 * MaskBits)) & AllKinds);
-    StateChanges sent_changes;
-    std::memcpy(&sent_changes, words + 1, sizeof(sent_changes));
-    // The words here start after the header of the stream entry
-    const std::uint32_t* next = words + HeaderWords - 1;
-    // The blocks of these kinds hold what this side's registers hold here, HLE writes included:
-    // decode marks the kinds an HLE macro changes, or sends them as unknown
-    ForEachKind([&]<typename Block>(std::size_t kind) {
-        const KindMask bit = KindBit(static_cast<BlockKind>(kind));
-        if (((sent | confirmed) & bit) == 0) {
-            return;
-        }
+const std::uint32_t* MaxwellFrontend::ApplyKind(std::size_t kind, KindMask sent,
+                                                const StateChanges& sent_changes,
+                                                bool merge_changes_here,
+                                                const std::uint32_t* next) {
+    const KindMask bit = KindBit(static_cast<BlockKind>(kind));
+    const auto apply_block = [&]<typename Block>() {
         Block& block = std::get<Block>(decode_blocks);
         if ((sent & bit) != 0) {
             next = ReadBlock(block, next);
@@ -429,16 +473,79 @@ void MaxwellFrontend::Apply(const std::uint32_t* words, [[maybe_unused]] std::ui
             Replace(kind, block);
             from_decode |= bit;
         } else if ((sent & bit) != 0) {
-            changes.Add(sent_changes.Only(static_cast<BlockKind>(kind)));
+            if (merge_changes_here) {
+                changes.Add(sent_changes.Only(static_cast<BlockKind>(kind)));
+            }
             draw_blocks.command.blocks[kind] = id_source.Next();
         }
-    });
+    };
+    switch (static_cast<BlockKind>(kind)) {
+    case BlockKind::Targets:
+        apply_block.template operator()<TargetsBlock>();
+        break;
+    case BlockKind::Viewports:
+        apply_block.template operator()<ViewportsBlock>();
+        break;
+    case BlockKind::VertexBuffers:
+        apply_block.template operator()<VertexBuffersBlock>();
+        break;
+    case BlockKind::Programs:
+        apply_block.template operator()<ProgramsBlock>();
+        break;
+    case BlockKind::Raster:
+        apply_block.template operator()<RasterBlock>();
+        break;
+    case BlockKind::DepthStencil:
+        apply_block.template operator()<DepthStencilBlock>();
+        break;
+    case BlockKind::Blend:
+        apply_block.template operator()<BlendBlock>();
+        break;
+    case BlockKind::VertexInput:
+        apply_block.template operator()<VertexInputBlock>();
+        break;
+    case BlockKind::ResourceTables:
+        apply_block.template operator()<ResourceTablesBlock>();
+        break;
+    case BlockKind::TransformFeedback:
+        apply_block.template operator()<TransformFeedbackBlock>();
+        break;
+    case BlockKind::Count:
+        break;
+    }
+    return next;
+}
+
+void MaxwellFrontend::Apply(const std::uint32_t* words, std::uint32_t count) {
+    Stats& s = STATS;
+    const ScopedTimer timer{s.apply_time, CollectStats() ? s.applies.Get() : 1ULL};
+    const KindMask sent = static_cast<KindMask>(words[0] & AllKinds);
+    const KindMask unknown = static_cast<KindMask>((words[0] >> MaskBits) & AllKinds);
+    const KindMask confirmed = static_cast<KindMask>((words[0] >> (2 * MaskBits)) & AllKinds);
+    const KindMask active = static_cast<KindMask>(sent | (confirmed & ~from_decode));
+    if (active != 0) [[likely]] {
+        StateChanges sent_changes;
+        std::memcpy(&sent_changes, words + 1, sizeof(sent_changes));
+        // The words here start after the header of the stream entry
+        const std::uint32_t* next = words + HeaderWords - 1;
+        // When decode already owns every sent kind, sent_changes applies as a whole
+        const bool all_sent_from_decode = (sent & ~from_decode) == 0;
+        if (all_sent_from_decode && sent != 0) [[likely]] {
+            changes.Add(sent_changes);
+        }
+        // The blocks of these kinds hold what this side's registers hold here, HLE writes included:
+        // decode marks the kinds an HLE macro changes, or sends them as unknown
+        for (KindMask pending = active; pending != 0; pending &= static_cast<KindMask>(pending - 1)) {
+            const std::size_t kind = static_cast<std::size_t>(std::countr_zero(pending));
+            next = ApplyKind(kind, sent, sent_changes, !all_sent_from_decode, next);
+        }
+        ASSERT(static_cast<std::uint32_t>(next - words) == count);
+    } else {
+        ASSERT(count == HeaderWords - 1);
+    }
     rebuild = static_cast<KindMask>((rebuild & ~(sent | confirmed)) | unknown);
-    s.applies.Add();
-    if (timed) {
-        s.apply_time.samples.Add();
-        s.apply_time.nanoseconds.Add(static_cast<std::uint64_t>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count()));
+    if (CollectStats()) [[unlikely]] {
+        s.applies.Add();
     }
 }
 
@@ -451,10 +558,12 @@ void MaxwellFrontend::Refresh(std::size_t kind, const LoweringSource& source) {
     const KindMask bit = KindBit(static_cast<BlockKind>(kind));
     const bool same = draw_blocks.command.blocks[kind] != 0 &&
                       std::memcmp(&block, Current<Block>(), sizeof(Block)) == 0;
-    if ((rebuild & bit) != 0) {
-        s.built[kind].Add();
-    } else if (!same) {
-        s.mismatches[kind].Add();
+    if (CollectStats()) [[unlikely]] {
+        if ((rebuild & bit) != 0) {
+            s.built[kind].Add();
+        } else if (!same) {
+            s.mismatches[kind].Add();
+        }
     }
     if (same) {
         return;
@@ -467,21 +576,59 @@ void MaxwellFrontend::Refresh(std::size_t kind, const LoweringSource& source) {
     from_decode = static_cast<KindMask>(from_decode & ~bit);
 }
 
+void MaxwellFrontend::RefreshKind(std::size_t kind, const LoweringSource& source) {
+    switch (static_cast<BlockKind>(kind)) {
+    case BlockKind::Targets:
+        Refresh<TargetsBlock>(kind, source);
+        break;
+    case BlockKind::Viewports:
+        Refresh<ViewportsBlock>(kind, source);
+        break;
+    case BlockKind::VertexBuffers:
+        Refresh<VertexBuffersBlock>(kind, source);
+        break;
+    case BlockKind::Programs:
+        Refresh<ProgramsBlock>(kind, source);
+        break;
+    case BlockKind::Raster:
+        Refresh<RasterBlock>(kind, source);
+        break;
+    case BlockKind::DepthStencil:
+        Refresh<DepthStencilBlock>(kind, source);
+        break;
+    case BlockKind::Blend:
+        Refresh<BlendBlock>(kind, source);
+        break;
+    case BlockKind::VertexInput:
+        Refresh<VertexInputBlock>(kind, source);
+        break;
+    case BlockKind::ResourceTables:
+        Refresh<ResourceTablesBlock>(kind, source);
+        break;
+    case BlockKind::TransformFeedback:
+        Refresh<TransformFeedbackBlock>(kind, source);
+        break;
+    case BlockKind::Count:
+        break;
+    }
+}
+
 void MaxwellFrontend::Update() {
     const bool verify = GetMode() == Mode::Verify;
     if (rebuild == 0 && !verify) [[likely]] {
         return;
     }
-    const LoweringSource source{maxwell3d.regs, program_table, program_names};
-    ForEachKind([&]<typename Block>(std::size_t kind) {
-        if (verify || (rebuild & KindBit(static_cast<BlockKind>(kind))) != 0) {
-            Refresh<Block>(kind, source);
-        }
-    });
-    rebuild = 0;
-    if (verify) {
+    const LoweringSource source{regs, program_table, program_names};
+    if (verify) [[unlikely]] {
+        ForEachKind([&]<typename Block>(std::size_t kind) { Refresh<Block>(kind, source); });
+        rebuild = 0;
         VerifyChanges();
+        return;
     }
+    for (KindMask pending = rebuild; pending != 0; pending &= static_cast<KindMask>(pending - 1)) {
+        RefreshKind(static_cast<std::size_t>(std::countr_zero(pending)), source);
+    }
+    rebuild = 0;
 }
 
 void MaxwellFrontend::VerifyChanges() {
@@ -500,19 +647,21 @@ void MaxwellFrontend::VerifyChanges() {
     });
 }
 
-void MaxwellFrontend::OnDraw(bool indexed, std::uint32_t instance_count) {
+void MaxwellFrontend::OnDraw(const Tegra::Engines::DrawManager::State& draw,
+                             bool host_draw_parameters, bool indexed,
+                             std::uint32_t instance_count) {
     BeginDraw();
-    DrawArgs& args = SetArgs(indexed, instance_count);
+    DrawArgs& args = SetArgs(draw, host_draw_parameters, indexed, instance_count);
     if (!indexed) {
-        const Tegra::Engines::DrawManager::State& draw = maxwell3d.draw_manager->GetDrawState();
         args.first = draw.vertex_buffer.first;
         args.count = draw.vertex_buffer.count;
     }
 }
 
-void MaxwellFrontend::OnIndirectDraw(bool indexed) {
+void MaxwellFrontend::OnIndirectDraw(const Tegra::Engines::DrawManager::State& draw,
+                                     bool host_draw_parameters, bool indexed) {
     BeginDraw();
-    SetArgs(indexed, 0);
+    SetArgs(draw, host_draw_parameters, indexed, 0);
 }
 
 void MaxwellFrontend::BeginDraw() {
@@ -520,22 +669,24 @@ void MaxwellFrontend::BeginDraw() {
         rebuild = AllKinds;
     }
     Update();
-    Stats& s = STATS;
-    ++s.frame_commands;
-    s.draws.Add();
+    if (CollectStats()) [[unlikely]] {
+        Stats& s = STATS;
+        ++s.frame_commands;
+        s.draws.Add();
+    }
 }
 
-DrawArgs& MaxwellFrontend::SetArgs(bool indexed, std::uint32_t instance_count) {
-    const Tegra::Engines::DrawManager::State& draw = maxwell3d.draw_manager->GetDrawState();
+DrawArgs& MaxwellFrontend::SetArgs(const Tegra::Engines::DrawManager::State& draw,
+                                   bool host_draw_parameters, bool indexed,
+                                   std::uint32_t instance_count) {
     DrawArgs& args = draw_blocks.command.args;
     args.topology = ToTopology(draw.topology);
     args.indexed = indexed ? 1 : 0;
     args.base_instance = draw.base_instance;
     args.instance_count = instance_count;
-    args.host_draw_parameters =
-        maxwell3d.engine_state == Maxwell3D::EngineHint::OnHLEMacro ? 1 : 0;
+    args.host_draw_parameters = host_draw_parameters ? 1 : 0;
     if (indexed) {
-        SetIndexArgs();
+        SetIndexArgs(draw);
         return args;
     }
     index_range_known = false;
@@ -549,8 +700,7 @@ DrawArgs& MaxwellFrontend::SetArgs(bool indexed, std::uint32_t instance_count) {
     return args;
 }
 
-void MaxwellFrontend::SetIndexArgs() {
-    const Tegra::Engines::DrawManager::State& draw = maxwell3d.draw_manager->GetDrawState();
+void MaxwellFrontend::SetIndexArgs(const Tegra::Engines::DrawManager::State& draw) {
     DrawArgs& args = draw_blocks.command.args;
     const bool is_inline = !draw.inline_index_draw_indexes.empty();
     const GpuAddress address = is_inline ? 0 : draw.index_buffer.StartAddress();
