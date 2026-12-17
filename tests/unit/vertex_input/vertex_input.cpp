@@ -61,9 +61,10 @@ struct Capture {
 namespace vk {
 struct CommandBuffer {
     Capture* capture;
-    void SetVertexInputEXT(const Bindings& bindings, const Attributes& attributes) {
-        capture->bindings = bindings;
-        capture->attributes = attributes;
+    template <typename BindingList, typename AttributeList>
+    void SetVertexInputEXT(const BindingList& bindings, const AttributeList& attributes) {
+        capture->bindings.assign(bindings.begin(), bindings.end());
+        capture->attributes.assign(attributes.begin(), attributes.end());
         ++capture->commands;
     }
 };

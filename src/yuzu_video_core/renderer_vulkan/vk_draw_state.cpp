@@ -118,33 +118,6 @@ void RecordDynamicScalars(Scheduler& scheduler, const DynamicScalars& scalars) {
     });
 }
 
-template <size_t MaxBindings, size_t MaxAttributes>
-void RecordVertexInput(
-    Scheduler& scheduler,
-    const boost::container::static_vector<VkVertexInputBindingDescription2EXT, 32>& bindings,
-    const boost::container::static_vector<VkVertexInputAttributeDescription2EXT, 32>& attributes) {
-    struct Payload {
-        std::array<VkVertexInputBindingDescription2EXT, MaxBindings> bindings;
-        std::array<VkVertexInputAttributeDescription2EXT, MaxAttributes> attributes;
-        u32 num_bindings;
-        u32 num_attributes;
-    };
-    Payload payload;
-    payload.num_bindings = static_cast<u32>(bindings.size());
-    payload.num_attributes = static_cast<u32>(attributes.size());
-    std::memcpy(payload.bindings.data(), bindings.data(),
-                bindings.size() * sizeof(VkVertexInputBindingDescription2EXT));
-    std::memcpy(payload.attributes.data(), attributes.data(),
-                attributes.size() * sizeof(VkVertexInputAttributeDescription2EXT));
-    scheduler.Record([payload](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetVertexInputEXT(
-            vk::Span<VkVertexInputBindingDescription2EXT>(payload.bindings.data(),
-                                                          payload.num_bindings),
-            vk::Span<VkVertexInputAttributeDescription2EXT>(payload.attributes.data(),
-                                                            payload.num_attributes));
-    });
-}
-
 template <typename T>
 bool SameBytes(const T& lhs, const T& rhs) {
     return std::memcmp(&lhs, &rhs, sizeof(T)) == 0;
@@ -674,14 +647,25 @@ void RasterizerVulkan::RefreshVertexInput(const IR::VertexInputBlock& input,
         });
     }
     maxwell3d->dirty.flags[Dirty::VertexInput] = false;
+    const auto record = [&]<size_t MaxBindings, size_t MaxAttributes>() {
+        boost::container::static_vector<VkVertexInputBindingDescription2EXT, MaxBindings>
+            compact_bindings(bindings.begin(), bindings.end());
+        boost::container::static_vector<VkVertexInputAttributeDescription2EXT, MaxAttributes>
+            compact_attributes(attributes.begin(), attributes.end());
+        scheduler.Record([compact_bindings, compact_attributes](vk::CommandBuffer cmdbuf) {
+            cmdbuf.SetVertexInputEXT(compact_bindings, compact_attributes);
+        });
+    };
     if (bindings.size() <= 2 && attributes.size() <= 4) {
-        RecordVertexInput<2, 4>(scheduler, bindings, attributes);
+        record.template operator()<2, 4>();
     } else if (bindings.size() <= 4 && attributes.size() <= 8) {
-        RecordVertexInput<4, 8>(scheduler, bindings, attributes);
+        record.template operator()<4, 8>();
     } else if (bindings.size() <= 8 && attributes.size() <= 16) {
-        RecordVertexInput<8, 16>(scheduler, bindings, attributes);
+        record.template operator()<8, 16>();
     } else {
-        RecordVertexInput<32, 32>(scheduler, bindings, attributes);
+        scheduler.Record([bindings, attributes](vk::CommandBuffer cmdbuf) {
+            cmdbuf.SetVertexInputEXT(bindings, attributes);
+        });
     }
 }
 
