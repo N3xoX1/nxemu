@@ -1996,7 +1996,7 @@ FramebufferId TextureCache<P>::GetFramebufferId(const RenderTargets & key)
 }
 
 template <class P>
-void TextureCache<P>::WriteMemory(DAddr cpu_addr, size_t size)
+void TextureCache<P>::WriteMemory(DAddr cpu_addr, size_t size, bool keep_tracked)
 {
     if (OverlapsDescriptorTables(cpu_addr, size))
     {
@@ -2006,22 +2006,21 @@ void TextureCache<P>::WriteMemory(DAddr cpu_addr, size_t size)
     {
         UntrackRuntimeDescriptorTables();
     }
-    ForEachImageInRegion(cpu_addr, size, [this](ImageId image_id, Image & image) {
-        MarkImageCpuModified(image_id, image);
+    ForEachImageInRegion(cpu_addr, size, [this, keep_tracked](ImageId image_id, Image & image) {
+        MarkImageCpuModified(image_id, image, keep_tracked);
     });
 }
 
 template <class P>
-void TextureCache<P>::MarkImageCpuModified(ImageId image_id, Image& image)
+void TextureCache<P>::MarkImageCpuModified(ImageId image_id, Image& image, bool keep_tracked)
 {
-    if (True(image.flags & ImageFlagBits::CpuModified))
+    if (False(image.flags & ImageFlagBits::CpuModified))
     {
-        return;
+        image.flags |= ImageFlagBits::CpuModified;
+        BumpDescriptorEpoch();
+        ++cpu_modified_epoch;
     }
-    image.flags |= ImageFlagBits::CpuModified;
-    BumpDescriptorEpoch();
-    ++cpu_modified_epoch;
-    if (True(image.flags & ImageFlagBits::Tracked))
+    if (!keep_tracked && True(image.flags & ImageFlagBits::Tracked))
     {
         UntrackImage(image, image_id);
     }
@@ -2173,9 +2172,17 @@ std::optional<RasterizerDownloadArea> TextureCache<P>::GetFlushArea(DAddr cpu_ad
         size = end - cpu_addr;
     }
     std::optional<RasterizerDownloadArea> area{};
-    ForEachImageInRegion(cpu_addr, size, [&](ImageId, ImageBase & image) {
-        if (False(image.flags & ImageFlagBits::GpuModified) ||
-            True(image.flags & ImageFlagBits::CpuModified))
+    ForEachImageInRegion(cpu_addr, size, [&](ImageId image_id, ImageBase & image) {
+        if (True(image.flags & ImageFlagBits::CpuModified))
+        {
+            // Guest memory is newer than an image kept tracked by WriteMemory: let the CPU read it
+            if (True(image.flags & ImageFlagBits::Tracked))
+            {
+                UntrackImage(image, image_id);
+            }
+            return;
+        }
+        if (False(image.flags & ImageFlagBits::GpuModified))
         {
             return;
         }
@@ -3414,7 +3421,14 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
         return;
     }
     image.flags &= ~ImageFlagBits::CpuModified;
-    TrackImage(image, image_id);
+    if (False(image.flags & ImageFlagBits::Tracked))
+    {
+        TrackImage(image, image_id);
+    }
+    else if (True(image.flags & ImageFlagBits::NativeReadTracked))
+    {
+        NotifyNativeImageModification(image, image_id);
+    }
 
     if (image.info.num_samples > 1 && !runtime.CanUploadMSAA(image))
     {

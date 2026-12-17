@@ -471,7 +471,10 @@ public:
     Framebuffer* GetClearFramebuffer(size_t color_attachment, u32 layer);
 
     /// Mark images in a range as modified from the CPU
-    void WriteMemory(DAddr cpu_addr, size_t size);
+    /// The GPU thread sets keep_tracked for its own writes: they cause no page fault, so the images
+    /// stay tracked until the next upload, instead of protecting the same pages again. A later
+    /// CPU access releases them.
+    void WriteMemory(DAddr cpu_addr, size_t size, bool keep_tracked = false);
 
     template <typename BufferHandle>
     void UpdateImagesFromBuffer(DAddr cpu_addr, size_t size, BufferHandle buffer,
@@ -833,7 +836,7 @@ private:
                                   UnsafeWriteImages& images);
     void ApplyUnsafeWrite(const UnsafeWriteImages& images);
 
-    void MarkImageCpuModified(ImageId image_id, Image& image);
+    void MarkImageCpuModified(ImageId image_id, Image& image, bool keep_tracked = false);
 
     void QueueAsyncDecode(Image& image, ImageId image_id);
     void CancelAsyncDecode(ImageId image_id);
