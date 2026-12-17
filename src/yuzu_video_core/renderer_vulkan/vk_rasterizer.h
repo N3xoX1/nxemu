@@ -15,6 +15,7 @@
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
@@ -46,28 +47,12 @@ class Maxwell3D;
 
 } // namespace Tegra
 
-namespace VideoCommon::IR {
-struct DepthStencilBlock;
-struct DrawBlocks;
-struct VertexBuffersBlock;
-struct VertexInputBlock;
-struct ViewportsBlock;
-}
-
 namespace Vulkan {
 
 struct FramebufferTextureInfo;
 
 class Device;
 class StateTracker;
-
-/// Host viewport of a guest viewport, with its coordinates multiplied by scale
-[[nodiscard]] VkViewport GetViewportState(const Device& device,
-                                          const Tegra::Engines::Maxwell3D::Regs& regs,
-                                          size_t index, float scale, float depth_offset);
-[[nodiscard]] VkViewport GetViewportState(const Device& device,
-                                          const VideoCommon::IR::ViewportsBlock& block,
-                                          size_t index, float scale, float depth_offset);
 
 class AccelerateDMA : public Tegra::Engines::AccelerateDMAInterface {
 public:
@@ -215,10 +200,12 @@ private:
 
     static constexpr VkDeviceSize DEFAULT_BUFFER_SIZE = 4 * sizeof(float);
 
-    enum class DrawArguments { Registers, Indirect };
+    /// Where the arguments of a draw are: in its blocks or in a buffer the GPU reads
+    enum class DrawArguments { Direct, Indirect };
 
+    /// For the draw of ir_draw
     template <typename Func>
-    void PrepareDraw(bool is_indexed, DrawArguments arguments, Func&&);
+    void PrepareDraw(DrawArguments arguments, Func&&);
 
     /// What the bindings of a draw were resolved from
     struct DrawBindings {
@@ -230,16 +217,15 @@ private:
         u64 deleted_buffers_epoch{};
         u64 gpu_write_epoch{};
         u64 memory_epoch{};
-        Maxwell::PrimitiveTopology topology{};
+        VideoCommon::IR::Topology topology{};
         bool is_indexed{};
 
         bool operator==(const DrawBindings&) const = default;
     };
 
-    [[nodiscard]] DrawBindings CurrentDrawBindings(const GraphicsPipeline* pipeline,
-                                                   bool is_indexed) const;
+    [[nodiscard]] DrawBindings CurrentDrawBindings(const GraphicsPipeline* pipeline) const;
     [[nodiscard]] bool CanKeepBindingsOf(const GraphicsPipeline* pipeline) const;
-    [[nodiscard]] bool ConfigureFromLastDraw(GraphicsPipeline* pipeline, bool is_indexed);
+    [[nodiscard]] bool ConfigureFromLastDraw(GraphicsPipeline* pipeline);
     void InvalidateInner(std::span<const std::pair<DAddr, std::size_t>> sequences,
                          bool const_buffer_uploads);
     [[nodiscard]] bool OthersWaitForDrawLocks() const noexcept;
@@ -250,17 +236,14 @@ private:
 
     void FlushWork();
 
-    void UpdateDynamicStates();
-
     /// Before anything that reads or clears the dirty flags: the changes of the blocks
     /// set them instead of the register writes
     void TakeBlockChanges();
 
-    /// The state comes from these blocks until the next call, or from the registers when null.
-    /// Everything that uses the state calls it first.
+    /// The current channel takes its state from these blocks, null without a channel
     void SetDrawBlocks(const VideoCommon::IR::DrawBlocks* blocks);
 
-    // The same state from the blocks of a direct draw (vk_draw_state.cpp)
+    // Dynamic state of a draw (vk_draw_state.cpp)
     void UpdateDynamicStates(const VideoCommon::IR::DrawBlocks& blocks);
     void UpdateViewportsState(const VideoCommon::IR::DrawBlocks& blocks);
     void UpdateScissorsState(const VideoCommon::IR::ViewportsBlock& block);
@@ -271,42 +254,11 @@ private:
     void UpdateBlending(const VideoCommon::IR::DrawBlocks& blocks);
     void RefreshVertexInput(const VideoCommon::IR::VertexInputBlock& input,
                             const VideoCommon::IR::VertexBuffersBlock& buffers);
-    /// Compares the blocks with the registers, with NXEMU_GPU_IR=verify
-    void VerifyBlocks(const VideoCommon::IR::DrawBlocks& blocks) const;
     /// Viewport depths include the offset: a new one means new viewports
     void SetDepthCompareOffset(float offset);
     /// Units of the depth bias on a device without 24 bit depth buffers
     [[nodiscard]] float ScaleD24DepthBias(float units) const;
-    void ClearVertexInputFlags();
-
-    void HandleTransformFeedback();
-
-    void UpdateViewportsState(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateScissorsState(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateDepthBias(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateBlendConstants(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateDepthBounds(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateStencilFaces(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateLineWidth(Tegra::Engines::Maxwell3D::Regs& regs);
-
-    void UpdateCullMode(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateDepthBoundsTestEnable(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateDepthTestEnable(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateDepthWriteEnable(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateDepthCompareOp(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdatePrimitiveRestartEnable(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateRasterizerDiscardEnable(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateDepthBiasEnable(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateLogicOpEnable(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateDepthClampEnable(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateFrontFace(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateStencilOp(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateStencilTestEnable(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateLogicOp(Tegra::Engines::Maxwell3D::Regs& regs);
-    void UpdateBlending(Tegra::Engines::Maxwell3D::Regs& regs);
-
-    void UpdateVertexInput(Tegra::Engines::Maxwell3D::Regs& regs);
-    void RefreshVertexInput(Tegra::Engines::Maxwell3D::Regs& regs);
+    void HandleTransformFeedback(const VideoCommon::IR::DrawBlocks& blocks);
 
     /// Host format of each guest vertex attribute type and size, VK_FORMAT_UNDEFINED until first used
     std::array<VkFormat, 512> vertex_format_cache{};
@@ -383,14 +335,10 @@ private:
     /// The guest waited for idle and shader storage writes must not pass earlier reads
     bool owes_idle_barrier{};
     u32 draw_counter = 0;
-    /// Render target formats the integer target mask below was taken from (8 bits each)
-    u64 last_target_formats = 0;
-    /// Render targets whose format is integer: blending is recorded off for them
-    u32 last_integer_targets = 0;
     u32 frame_draws = 0;
     u32 frame_skipped_draws = 0;
     float depth_compare_offset = 0.0f;
-    /// Blocks of the direct draw being recorded
+    /// State of the current channel and arguments of its last draw, null without a channel
     const VideoCommon::IR::DrawBlocks* ir_draw{};
 };
 

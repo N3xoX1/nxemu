@@ -64,8 +64,8 @@ class ShaderCache : public VideoCommon::ChannelSetupCaches<VideoCommon::ChannelI
     };
 
 public:
-    /// Blocks of the direct draw being recorded, set by the rasterizer:
-    /// the stages and the pipeline key come from them instead of the registers
+    /// The stages come from these blocks, set by the rasterizer. Null with a backend that does not
+    /// take blocks yet: they come from the registers.
     const VideoCommon::IR::DrawBlocks* ir_draw{};
 
     /// @brief Removes shaders inside a given region

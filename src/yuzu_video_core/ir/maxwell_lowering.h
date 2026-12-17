@@ -50,6 +50,7 @@ void Lower(const LoweringSource& source, DepthStencilBlock& block);
 void Lower(const LoweringSource& source, BlendBlock& block);
 void Lower(const LoweringSource& source, VertexInputBlock& block);
 void Lower(const LoweringSource& source, ResourceTablesBlock& block);
+void Lower(const LoweringSource& source, TransformFeedbackBlock& block);
 
 /// For the blocks made of 32 parts, one per vertex buffer or attribute: lowers the parts of the
 /// mask again and leaves the others as they are. Returns the parts that changed and adds what

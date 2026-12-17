@@ -18,7 +18,7 @@
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/shader_cache.h"
 #include "yuzu_video_core/shader_environment.h"
-#include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/draw_blocks.h"
 
 namespace VideoCommon {
 
@@ -91,7 +91,6 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
     };
     if (ir_draw != nullptr) {
         const IR::ProgramsBlock* const block = ir_draw->programs;
-        // Step 3 of the GPU IR: the stages come from the draw's block
         for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
             if (block->programs[index] != 0) {
                 enabled_mask |= static_cast<u8>(1U << index);
@@ -106,8 +105,7 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
                 IR::ReportBackendMismatch(IR::BlockKind::Programs);
             }
         }
-    } else
-    {
+    } else {
         from_registers(sources, enabled_mask);
     }
     stage_engine = maxwell3d;

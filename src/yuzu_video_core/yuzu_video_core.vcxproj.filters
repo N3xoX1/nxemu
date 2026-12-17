@@ -189,6 +189,9 @@
     <ClInclude Include="ir\block_delta.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
+    <ClInclude Include="ir\draw_blocks.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
     <ClInclude Include="ir\ir_types.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
@@ -517,6 +520,9 @@
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_compute_pipeline.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\vk_draw_state.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_descriptor_pool.h">
@@ -945,6 +951,9 @@
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_draw_state.cpp">
+      <Filter>Source Files\renderer_vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer_vulkan\vk_draw_verify.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_fence_manager.cpp">

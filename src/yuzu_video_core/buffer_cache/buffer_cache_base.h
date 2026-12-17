@@ -35,7 +35,7 @@
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
@@ -202,8 +202,8 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
     };
 
 public:
-    /// Blocks of the direct draw being recorded, set by the rasterizer:
-    /// the vertex and index buffers come from them instead of the registers
+    /// The vertex, index and capture buffers come from these blocks, set by the rasterizer. Null
+    /// with a backend that does not take blocks yet: they come from the registers.
     const VideoCommon::IR::DrawBlocks* ir_draw{};
 
     explicit BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, Runtime& runtime_,
@@ -562,10 +562,29 @@ private:
         u32 index_bytes;
         Tegra::Engines::Maxwell3D::Regs::IndexFormat format;
         Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology;
-        /// Indices the guest wrote in its command list, not in a buffer. Empty with blocks.
+        /// Indices the guest wrote in its command list, not in a buffer
         std::span<const u8> inline_indices;
     };
     [[nodiscard]] IndexRange CurrentIndexRange() const;
+
+    /// Vertices of the current draw, when it has no index buffer
+    struct VertexRange {
+        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology;
+        u32 first;
+        u32 count;
+    };
+    [[nodiscard]] VertexRange CurrentVertexRange() const;
+
+    /// A buffer that transform feedback captures shader outputs in
+    struct CaptureBuffer {
+        GPUVAddr address;
+        u32 size;
+        bool is_enabled;
+        bool has_outputs;
+    };
+    [[nodiscard]] bool CapturesOutputs() const;
+    [[nodiscard]] CaptureBuffer CurrentCaptureBuffer(u32 index) const;
+
     /// Does the index with all bits set start a new primitive
     [[nodiscard]] bool RestartsPrimitives() const {
         if (ir_draw != nullptr) {

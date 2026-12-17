@@ -98,6 +98,7 @@ add_library(video_core STATIC
     coherence/manager.cpp
     coherence/manager.h
     ir/block_delta.h
+    ir/draw_blocks.h
     ir/ir_types.h
     ir/maxwell_frontend.cpp
     ir/maxwell_frontend.h
@@ -290,6 +291,8 @@ add_library(video_core STATIC
     renderer_vulkan/vk_display.cpp
     renderer_vulkan/vk_display.h
     renderer_vulkan/vk_draw_state.cpp
+    renderer_vulkan/vk_draw_state.h
+    renderer_vulkan/vk_draw_verify.cpp
     renderer_vulkan/vk_fence_manager.cpp
     renderer_vulkan/vk_fence_manager.h
     renderer_vulkan/vk_gpu_timer.cpp

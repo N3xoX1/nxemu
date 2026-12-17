@@ -76,7 +76,7 @@ void DrawManager::ProcessMethodCall(u32 method, u32 argument) {
 
 void DrawManager::Clear(u32 layer_count) {
     if (maxwell3d->ShouldExecuteClear()) {
-        SyncIr();
+        UpdateIr();
         maxwell3d->rasterizer->Clear(layer_count);
     }
 }
@@ -242,13 +242,13 @@ void DrawManager::DrawTexture() {
         draw_texture_state.src_y0;
     draw_texture_state.src_sampler = regs.draw_texture.src_sampler;
     draw_texture_state.src_texture = regs.draw_texture.src_texture;
-    SyncIr();
+    UpdateIr();
     maxwell3d->rasterizer->DrawTexture();
 }
 
-void DrawManager::SyncIr() {
+void DrawManager::UpdateIr() {
     if (ir_frontend) {
-        ir_frontend->Sync();
+        ir_frontend->Update();
     }
 }
 
@@ -286,13 +286,7 @@ void DrawManager::ProcessDraw(bool draw_indexed, u32 instance_count) {
 
     if (maxwell3d->ShouldExecute()) {
         if (ir_frontend) {
-            // Inline indices and transform feedback are not in the IR yet
-            if (!draw_state.inline_index_draw_indexes.empty() ||
-                maxwell3d->regs.transform_feedback_enabled != 0) {
-                ir_frontend->OnLegacyDraw();
-            } else {
-                ir_frontend->OnDirectDraw(draw_indexed, instance_count);
-            }
+            ir_frontend->OnDraw(draw_indexed, instance_count);
         }
         maxwell3d->rasterizer->Draw(draw_indexed, instance_count);
     }
@@ -308,7 +302,9 @@ bool DrawManager::ProcessDrawIndirect() {
     UpdateTopology();
 
     if (maxwell3d->ShouldExecute()) {
-        SyncIr();
+        if (ir_frontend) {
+            ir_frontend->OnIndirectDraw(indirect_state.is_indexed);
+        }
         return maxwell3d->rasterizer->DrawIndirect();
     }
     return true;

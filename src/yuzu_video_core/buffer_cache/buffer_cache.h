@@ -620,12 +620,11 @@ template <class P>
 void BufferCache<P>::BindHostGeometryBuffers(bool is_indexed) {
     if (is_indexed) {
         BindHostIndexBuffer();
-    } else {
-        const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
-        if (draw_state.topology == Maxwell::PrimitiveTopology::Quads ||
-            draw_state.topology == Maxwell::PrimitiveTopology::QuadStrip) {
-            runtime.BindQuadIndexBuffer(draw_state.topology, draw_state.vertex_buffer.first,
-                                        draw_state.vertex_buffer.count);
+    } else if (current_draw_indirect == nullptr) {
+        const VertexRange vertices = CurrentVertexRange();
+        if (vertices.topology == Maxwell::PrimitiveTopology::Quads ||
+            vertices.topology == Maxwell::PrimitiveTopology::QuadStrip) {
+            runtime.BindQuadIndexBuffer(vertices.topology, vertices.first, vertices.count);
         }
     }
     BindHostVertexBuffers();
@@ -1298,10 +1297,10 @@ typename BufferCache<P>::IndexRange BufferCache<P>::CurrentIndexRange() const {
             .end = args.index_limit,
             .first = args.first,
             .count = args.count,
-            .index_bytes = 1U << static_cast<u32>(args.index_format),
+            .index_bytes = VideoCommon::IR::IndexBytes(args.index_format),
             .format = static_cast<Maxwell::IndexFormat>(args.index_format),
             .topology = static_cast<Maxwell::PrimitiveTopology>(args.topology),
-            .inline_indices = {},
+            .inline_indices = ir_draw->command.inline_indices,
         };
     }
     const Tegra::Engines::DrawManager::State& draw = maxwell3d->draw_manager->GetDrawState();
@@ -1314,6 +1313,47 @@ typename BufferCache<P>::IndexRange BufferCache<P>::CurrentIndexRange() const {
         .format = draw.index_buffer.format,
         .topology = draw.topology,
         .inline_indices = draw.inline_index_draw_indexes,
+    };
+}
+
+template <class P>
+typename BufferCache<P>::VertexRange BufferCache<P>::CurrentVertexRange() const {
+    if (ir_draw != nullptr) {
+        const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
+        return {static_cast<Maxwell::PrimitiveTopology>(args.topology), args.first, args.count};
+    }
+    const Tegra::Engines::DrawManager::State& draw = maxwell3d->draw_manager->GetDrawState();
+    return {draw.topology, draw.vertex_buffer.first, draw.vertex_buffer.count};
+}
+
+template <class P>
+bool BufferCache<P>::CapturesOutputs() const {
+    if (ir_draw != nullptr) {
+        return ir_draw->transform_feedback->enable != 0;
+    }
+    return maxwell3d->regs.transform_feedback_enabled != 0;
+}
+
+template <class P>
+typename BufferCache<P>::CaptureBuffer BufferCache<P>::CurrentCaptureBuffer(u32 index) const {
+    if (ir_draw != nullptr) {
+        const VideoCommon::IR::TransformFeedbackBlock::Buffer& buffer =
+            ir_draw->transform_feedback->buffers[index];
+        return {
+            .address = buffer.address,
+            .size = static_cast<u32>(buffer.size),
+            .is_enabled = buffer.enable != 0,
+            .has_outputs = buffer.output_count != 0 || buffer.stride != 0,
+        };
+    }
+    const Maxwell::TransformFeedback& regs = maxwell3d->regs.transform_feedback;
+    const Maxwell::TransformFeedback::Buffer& buffer = regs.buffers[index];
+    return {
+        .address = buffer.Address() + buffer.start_offset,
+        .size = static_cast<u32>(buffer.size),
+        .is_enabled = buffer.enable != 0,
+        .has_outputs =
+            regs.controls[index].varying_count != 0 || regs.controls[index].stride != 0,
     };
 }
 
@@ -1624,14 +1664,13 @@ void BufferCache<P>::BindHostGraphicsTextureBuffers(size_t stage) {
 
 template <class P>
 void BufferCache<P>::BindHostTransformFeedbackBuffers() {
-    if (maxwell3d->regs.transform_feedback_enabled == 0) {
+    if (!CapturesOutputs()) {
         return;
     }
     HostBindings<typename P::Buffer> host_bindings;
     for (u32 index = 0; index < NUM_TRANSFORM_FEEDBACK_BUFFERS; ++index) {
         const Binding& binding = channel_state->transform_feedback_buffers[index];
-        if (maxwell3d->regs.transform_feedback.controls[index].varying_count == 0 &&
-            maxwell3d->regs.transform_feedback.controls[index].stride == 0) {
+        if (!CurrentCaptureBuffer(index).has_outputs) {
             break;
         }
         Buffer& buffer = slot_buffers[binding.buffer_id];
@@ -1865,12 +1904,10 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
     bool enabled{};
     GPUVAddr gpu_addr_begin{};
     GPUVAddr gpu_addr_end{};
-    const VideoCommon::IR::DrawBlocks* const block = ir_draw;
-    if (block != nullptr) {
-        // Step 3 of the GPU IR: the stream comes from the draw's block. A stream enabled at
-        // address 0 is no buffer either way.
+    if (ir_draw != nullptr) {
+        // A stream enabled at address 0 is no buffer either way
         const VideoCommon::IR::VertexBuffersBlock::Buffer& buffer =
-            block->vertex_buffers->buffers[index];
+            ir_draw->vertex_buffers->buffers[index];
         if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
             const GPUVAddr reg_begin = array.Address();
             const GPUVAddr reg_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
@@ -1886,10 +1923,11 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
         enabled = buffer.address != 0;
         gpu_addr_begin = buffer.address;
         gpu_addr_end = buffer.address + buffer.size;
-    } else
-    {
+    } else {
         stride = array.stride;
         enabled = array.enable != 0;
+        gpu_addr_begin = array.Address();
+        gpu_addr_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
     }
     // Rebasing a vertex buffer does not change its input layout. On Vulkan devices
     // without extended dynamic state, only a changed stride requires a refresh.
@@ -1900,10 +1938,6 @@ void BufferCache<P>::UpdateVertexBuffer(u32 index) {
         channel_state->vertex_buffers[index] = NULL_BINDING;
         maxwell3d->dirty.flags[Dirty::VertexBuffer0 + index] = false;
         return;
-    }
-    if (block == nullptr) {
-        gpu_addr_begin = array.Address();
-        gpu_addr_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
     }
     const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr_begin);
     const u32 address_size = static_cast<u32>(gpu_addr_end - gpu_addr_begin);
@@ -1985,7 +2019,7 @@ void BufferCache<P>::UpdateTextureBuffers(size_t stage) {
 
 template <class P>
 void BufferCache<P>::UpdateTransformFeedbackBuffers() {
-    if (maxwell3d->regs.transform_feedback_enabled == 0) {
+    if (!CapturesOutputs()) {
         return;
     }
     for (u32 index = 0; index < NUM_TRANSFORM_FEEDBACK_BUFFERS; ++index) {
@@ -1995,18 +2029,18 @@ void BufferCache<P>::UpdateTransformFeedbackBuffers() {
 
 template <class P>
 void BufferCache<P>::UpdateTransformFeedbackBuffer(u32 index) {
-    const Maxwell::TransformFeedback::Buffer& binding = maxwell3d->regs.transform_feedback.buffers[index];
-    const GPUVAddr gpu_addr = binding.Address() + binding.start_offset;
-    u32 size = binding.size;
+    const CaptureBuffer capture = CurrentCaptureBuffer(index);
+    const GPUVAddr gpu_addr = capture.address;
+    u32 size = capture.size;
     const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(gpu_addr);
     // The size register is signed: a negative size read as unsigned asks for a buffer of nearly
     // 4 GiB (Metroid Prime Remastered's Morph Ball). Keep a large binding to the range mapped
     // linearly from its start.
-    if (binding.enable != 0 && device_addr &&
+    if (capture.is_enabled && device_addr &&
         (!gpu_memory->IsWithinGPUAddressRange(gpu_addr + size) || size >= 64_MiB)) {
         size = static_cast<u32>(gpu_memory->MaxContinuousRange(gpu_addr, size));
     }
-    if (binding.enable == 0 || size == 0 || !device_addr) {
+    if (!capture.is_enabled || size == 0 || !device_addr) {
         channel_state->transform_feedback_buffers[index] = NULL_BINDING;
         return;
     }

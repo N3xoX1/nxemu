@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-// GPU IR types, step 2 of docs/gpu-ir-coherence-contract.md: direct draws.
+// GPU IR types (docs/gpu-ir-coherence-contract.md): the state and the arguments of draws.
 //
 // Nothing here names a Maxwell register. A frontend (Maxwell, Ampere, NVN HLE) fills these
 // structures; a backend reads them. Blocks are plain values: two blocks are the same state when
@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <tuple>
 #include <type_traits>
 
@@ -298,8 +299,9 @@ struct ViewportsBlock {
     std::array<Scissor, Count> scissors;
     /// Bit i is set when scissor i cuts. The rectangles of the others are zero.
     std::uint32_t scissor_mask;
-    /// 1: shaders output pixels, not clip space, and every viewport and scissor is the whole
-    /// render area. A host that scales it rounds outwards, so the area stays covered.
+    /// 1: shaders output pixels, not clip space, every viewport is the whole render area and
+    /// draws are cut by it instead of the scissors. Clears still use the scissors. A host that
+    /// scales the area rounds outwards, so it stays covered.
     std::uint32_t whole_render_area;
 };
 
@@ -432,6 +434,26 @@ struct ResourceTablesBlock {
     std::uint32_t pad;
 };
 
+/// Captures of shader outputs in buffers. All zero when it is off.
+struct TransformFeedbackBlock {
+    static constexpr std::size_t Count = 4;
+    static constexpr std::size_t MaxOutputs = 128;
+    struct Buffer {
+        GpuAddress address;
+        std::int32_t size; ///< bytes. Games can set it negative: no limit but the mapped memory
+        std::uint32_t stride;
+        std::uint32_t stream;       ///< vertex stream of the geometry shader
+        std::uint32_t output_count; ///< words captured per vertex
+        std::uint32_t enable;
+        std::uint32_t pad;
+    };
+    std::array<Buffer, Count> buffers;
+    /// For each word captured per vertex, the shader output word it comes from
+    std::array<std::array<std::uint8_t, MaxOutputs>, Count> outputs;
+    std::uint32_t enable;
+    std::uint32_t pad;
+};
+
 enum class BlockKind : std::uint8_t {
     Targets,
     Viewports,
@@ -442,6 +464,7 @@ enum class BlockKind : std::uint8_t {
     Blend,
     VertexInput,
     ResourceTables,
+    TransformFeedback,
     Count,
 };
 constexpr std::size_t NumBlockKinds = static_cast<std::size_t>(BlockKind::Count);
@@ -449,7 +472,7 @@ constexpr std::size_t NumBlockKinds = static_cast<std::size_t>(BlockKind::Count)
 /// Block type of each kind, in BlockKind order
 using BlockTypes = std::tuple<TargetsBlock, ViewportsBlock, VertexBuffersBlock, ProgramsBlock,
                               RasterBlock, DepthStencilBlock, BlendBlock, VertexInputBlock,
-                              ResourceTablesBlock>;
+                              ResourceTablesBlock, TransformFeedbackBlock>;
 static_assert(std::tuple_size_v<BlockTypes> == NumBlockKinds);
 
 /// One bit per BlockKind
@@ -523,16 +546,21 @@ static_assert([]<typename... Blocks>(const std::tuple<Blocks...>*) {
 }(static_cast<const BlockTypes*>(nullptr)));
 static_assert(sizeof(RasterBlock) == 48 && sizeof(DepthStencilBlock) == 48 &&
                   sizeof(BlendBlock) == 88 && sizeof(VertexInputBlock) == 388 &&
-                  sizeof(ResourceTablesBlock) == 32,
+                  sizeof(ResourceTablesBlock) == 32 && sizeof(TransformFeedbackBlock) == 648,
               "Blocks have no hidden padding");
 
 // Uniform buffers are not a block: they change on most draws (76 % in TOTK, nearly every
 // content new) and are bound one slot at a time, as NVN binds them. The backend keeps the
 // per-slot binding table the CB bind and prefetch methods update.
 
-/// The arguments of a direct draw
+constexpr std::uint32_t IndexBytes(IndexFormat format) {
+    return 1U << static_cast<std::uint32_t>(format);
+}
+
+/// The arguments of a draw. The GPU reads the ones of an indirect draw from a buffer: there the
+/// counts are what is known without it, and 0 when nothing is.
 struct DrawArgs {
-    GpuAddress index_address; ///< first byte of the index buffer, 0 for a non-indexed draw
+    GpuAddress index_address; ///< first byte of the index buffer, 0 when there is none
     GpuAddress index_limit;   ///< last valid byte of the index buffer
     std::uint32_t first;      ///< first index, or first vertex
     std::uint32_t count;      ///< index or vertex count
@@ -566,6 +594,9 @@ inline bool DepthBiasApplies(const RasterBlock& raster, Topology topology) {
 struct DrawCommand {
     std::array<BlockId, NumBlockKinds> blocks;
     DrawArgs args;
+    /// The indices of an indexed draw that has them in its commands, not in a buffer. They are
+    /// there until the next draw.
+    std::span<const std::uint8_t> inline_indices;
 };
 
 /// Ids of one frontend instance: its range in bits 48 to 62, a counter below

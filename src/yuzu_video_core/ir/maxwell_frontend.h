@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-// Maxwell frontend of the GPU IR: direct draws become IR draw commands, and the backend takes
-// their state from the blocks instead of the Maxwell registers. The other draws, clears and the
-// backends without TakesIrBlocks() read the registers.
+// Maxwell frontend of the GPU IR: draws become IR draw commands, and the backend takes their
+// state from the blocks instead of the Maxwell registers, as clears and texture draws do for the
+// state they share with draws. The backends without TakesIrBlocks() read the registers.
 //
 // The state blocks are built on the decode thread, from the decode side registers. A register
 // write marks the kinds of block that read it; before a method that may draw, the decode side
@@ -14,9 +14,7 @@
 // or while the decode side does not know one (a stale register): it builds it once from its own
 // registers and goes back to the decode blocks.
 //
-// To look for a bug, NXEMU_GPU_IR=0 has every draw read the registers. NXEMU_GPU_IR=verify also
-// rebuilds every block from the GPU thread registers on every draw, computes the backend state
-// from the registers too, and counts the differences.
+// NXEMU_GPU_IR=verify compares all this with the registers on every draw, see draw_blocks.h.
 
 #include <array>
 #include <cstdint>
@@ -25,6 +23,7 @@
 #include <utility>
 
 #include "yuzu_video_core/ir/block_delta.h"
+#include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
 #include "yuzu_video_core/ir/program_table.h"
@@ -37,53 +36,15 @@ class WordStream;
 
 namespace VideoCommon::IR {
 
-enum class Mode : std::uint8_t {
-    Off,    ///< direct draws read the Maxwell registers
-    On,     ///< the backend takes the state of direct draws from the blocks
-    Verify, ///< the backend also computes it from the registers, and differences are counted
-};
-
-/// Read when the module loads
 namespace Options {
-extern const Mode MODE;
 extern const bool STRESS;
 } // namespace Options
-
-/// From NXEMU_GPU_IR: on by default, 0 turns it off
-inline Mode GetMode() {
-    return Options::MODE;
-}
-
-/// For backends that can: they take state from the blocks
-inline bool UseBlocks() {
-    return Options::MODE != Mode::Off;
-}
 
 /// Test mode (env NXEMU_GPU_IR_STRESS=1): decode sends every third emit as unknown and the GPU
 /// thread rebuilds every block on every fifth draw, so the paths games rarely take run often
 inline bool Stress() {
     return Options::STRESS;
 }
-
-/// The backend computed state from a block that differs from the old path, for verify
-void ReportBackendMismatch(BlockKind kind);
-
-/// Blocks of the direct draw the backend is about to record. They are copies of the GPU thread,
-/// which no other thread writes, and stay the same until the next draw.
-/// An unchanged id in the command is an unchanged block.
-struct DrawBlocks {
-    const TargetsBlock* targets;
-    const ViewportsBlock* viewports;
-    const VertexBuffersBlock* vertex_buffers;
-    const ProgramsBlock* programs;
-    const RasterBlock* raster;
-    const DepthStencilBlock* depth_stencil;
-    const BlendBlock* blend;
-    const VertexInputBlock* vertex_input;
-    const ResourceTablesBlock* resource_tables;
-    const ProgramTable* program_table; ///< names the programs of the programs block
-    DrawCommand command;
-};
 
 /// Called once per presented frame on the GPU thread: reports and clears the frame's stream
 void OnFrame();
@@ -161,15 +122,15 @@ public:
         rebuild |= kinds;
     }
 
-    /// A direct draw is about to run with the current registers
-    void OnDirectDraw(bool indexed, std::uint32_t instance_count);
+    /// A draw is about to run with the current registers
+    void OnDraw(bool indexed, std::uint32_t instance_count);
 
-    /// A draw the IR does not describe yet: it runs on the legacy path only
-    void OnLegacyDraw();
+    /// The same for a draw the GPU reads the arguments of from a buffer
+    void OnIndirectDraw(bool indexed);
 
-    /// The backend is about to use the current registers for something else than a direct draw:
-    /// brings the blocks, so the changes TakeChanges() tells, up to date with them
-    void Sync();
+    /// The backend is about to use the current state without a draw: brings the blocks, so the
+    /// changes TakeChanges() tells, up to date with the registers
+    void Update();
 
     bool HasChanges() const {
         return changes.groups != 0;
@@ -180,10 +141,10 @@ public:
         return std::exchange(changes, StateChanges{});
     }
 
-    /// Backend: the blocks of the draw OnDirectDraw described, once; null after OnLegacyDraw.
-    /// They stay there until the next draw.
-    const DrawBlocks* TakeDraw() {
-        return std::exchange(draw_ready, false) ? &draw_blocks : nullptr;
+    /// Backend: the current state, with the arguments of the last draw. It stays at the same
+    /// place for the life of the frontend.
+    const DrawBlocks& Blocks() const {
+        return draw_blocks;
     }
 
     /// Programs of this channel, the decode side names them in the same table
@@ -206,13 +167,13 @@ private:
     template <typename Block>
     void Refresh(std::size_t kind, const LoweringSource& source);
 
-    /// Builds the blocks of the rebuild mask, all of them in verify mode
-    void Update();
-
     /// Verify mode: the changes tell everything that differs from the last verified blocks
     void VerifyChanges();
 
-    void SetArgs(bool indexed, std::uint32_t instance_count);
+    void BeginDraw();
+    /// The arguments every draw has, then the ones of an indexed draw
+    DrawArgs& SetArgs(bool indexed, std::uint32_t instance_count);
+    void SetIndexArgs();
 
     Tegra::Engines::Maxwell3D& maxwell3d;
     ProgramTable program_table;
@@ -226,7 +187,6 @@ private:
     /// Kinds to build from this side's registers at the next draw
     KindMask rebuild = AllKinds;
     DrawBlocks draw_blocks{};
-    bool draw_ready = false;
     StateChanges changes{};
     /// The index range in draw_blocks is the one the backend was told about last
     bool index_range_known = false;

@@ -65,6 +65,9 @@ enum class StateGroup : std::uint8_t {
     VertexNumbers, ///< the NumberKind of an attribute, also in VertexInput
     // Resource tables
     ResourceTables,
+    // Transform feedback
+    CaptureBuffers,
+    CaptureLayout, ///< what pipelines are made for
     // Not in a block: the index range of the draw
     IndexBuffer,
     Count,
@@ -103,6 +106,8 @@ constexpr GroupMask GroupsOf(BlockKind kind) {
         return GroupRange(StateGroup::VertexInput, StateGroup::VertexNumbers);
     case BlockKind::ResourceTables:
         return GroupBit(StateGroup::ResourceTables);
+    case BlockKind::TransformFeedback:
+        return GroupRange(StateGroup::CaptureBuffers, StateGroup::CaptureLayout);
     case BlockKind::Count:
         break;
     }
@@ -159,5 +164,6 @@ StateChanges ChangesBetween(const DepthStencilBlock& from, const DepthStencilBlo
 StateChanges ChangesBetween(const BlendBlock& from, const BlendBlock& to);
 StateChanges ChangesBetween(const VertexInputBlock& from, const VertexInputBlock& to);
 StateChanges ChangesBetween(const ResourceTablesBlock& from, const ResourceTablesBlock& to);
+StateChanges ChangesBetween(const TransformFeedbackBlock& from, const TransformFeedbackBlock& to);
 
 } // namespace VideoCommon::IR

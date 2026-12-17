@@ -23,6 +23,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
 #include "yuzu_video_core/renderer_vulkan/vk_graphics_pipeline.h"
+#include "yuzu_video_core/renderer_vulkan/vk_draw_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_rasterizer.h"
 #include "yuzu_video_core/renderer_vulkan/vk_render_pass_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
@@ -961,6 +962,23 @@ namespace {
     }
     return h;
 }
+
+/// Tells a stage running as compute where the vertex attributes of the draw are
+void DescribeAttributes(const VideoCommon::IR::DrawBlocks& blocks,
+                        const std::array<u32, Maxwell::NumVertexArrays>& misalignments,
+                        std::array<u32, Shader::VtgDrawInfo::NUM_WORDS>& words) {
+    namespace DrawInfo = Shader::VtgDrawInfo;
+    const VideoCommon::IR::VertexInputBlock& input{*blocks.vertex_input};
+    for (size_t index = 0; index < DrawInfo::NUM_ATTRIBUTES; ++index) {
+        const VideoCommon::IR::VertexInputBlock::Attribute& attribute{input.attributes[index]};
+        const u32 stream{attribute.buffer};
+        u32* const attribute_words{&words[DrawInfo::ATTRIBUTES + index * DrawInfo::ATTRIBUTE_WORDS]};
+        attribute_words[DrawInfo::ATTRIBUTE_OFFSET] = misalignments[stream] + attribute.offset;
+        attribute_words[DrawInfo::ATTRIBUTE_STRIDE] = blocks.vertex_buffers->buffers[stream].stride;
+        attribute_words[DrawInfo::ATTRIBUTE_INSTANCED] = (input.instanced_mask >> stream) & 1;
+        attribute_words[DrawInfo::ATTRIBUTE_DIVISOR] = input.divisors[stream];
+    }
+}
 } // namespace
 
 template <typename Spec>
@@ -1488,7 +1506,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         log << "DRAW " << std::dec << ++ScaleTrace::draw << " frame=" << (2 - ScaleTrace::remaining)
             << " frag=" << std::hex << key.unique_hashes[5] << " pipeline=" << key.Hash()
             << std::dec << " extent=" << extent.width << 'x' << extent.height
-            << " scaled=" << fb->IsRescaled() << " depth=" << maxwell3d->regs.depth_test_enable
+            << " scaled=" << fb->IsRescaled() << " depth=" << (ir_draw->depth_stencil->depth_test != 0)
             << '\n';
         const std::array<VkImage, 9> images = fb->Images();
         for (u32 i = 0; i < fb->NumImages(); ++i)
@@ -1922,7 +1940,6 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
         {3, &state.stages[VtgPipelineInfo::GEOMETRY].guest_info},
         {FRAGMENT_STAGE, &StageInfo(FRAGMENT_STAGE)},
     }};
-    const Tegra::Engines::Maxwell3D::Regs& regs{maxwell3d->regs};
     const bool via_header_index{HasLinkedSamplers()};
     for (const auto& [stage, info_pointer] : stages) {
         const CompactStageInfo& info{*info_pointer};
@@ -2059,7 +2076,7 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
     buffer_cache.UpdateGraphicsBuffers(is_indexed);
     buffer_cache.BindHostGeometryBuffers(is_indexed);
 
-    const Tegra::Engines::DrawManager::State& draw_state{maxwell3d->draw_manager->GetDrawState()};
+    const VideoCommon::IR::DrawArgs& args{ir_draw->command.args};
     const u32 vertices_per_primitive{state.geometry_bindings.vertices_per_primitive};
     const u32 indices_per_primitive{state.geometry_bindings.indices_per_primitive};
     const auto scratch_fits{[&](u64 vertices, u64 primitives) {
@@ -2098,7 +2115,7 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
         total_vertices = state.indirect_capacity;
         total_primitives = state.indirect_capacity;
     } else {
-        vertex_count = is_indexed ? draw_state.index_buffer.count : draw_state.vertex_buffer.count;
+        vertex_count = args.count;
         instance_count = state.instance_count;
         primitive_count = Shader::VtgPrimitiveCount(state.topology, vertex_count);
         total_vertices = u64{vertex_count} * instance_count;
@@ -2159,7 +2176,7 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
     static_vector<VtgState::Buffer, 3 + DrawInfo::NUM_ATTRIBUTES> vertex_buffers;
     std::array<u32, Maxwell::NumVertexArrays> misalignments{};
     u32 index_misalignment{};
-    const u32 index_bytes{is_indexed ? draw_state.index_buffer.FormatSizeInBytes() : 0};
+    const u32 index_bytes{is_indexed ? VideoCommon::IR::IndexBytes(args.index_format) : 0};
     vertex_buffers.push_back(info_buffer);
     vertex_buffers.push_back({vertex_buffer, vertex_offset, vertex_size});
     vertex_buffers.push_back(is_indexed
@@ -2173,36 +2190,15 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
     words[DrawInfo::VERTEX_COUNT] = vertex_count;
     words[DrawInfo::INSTANCE_COUNT] = std::max(instance_count, 1U);
     words[DrawInfo::BASE_VERTEX] =
-        is_indexed ? draw_state.base_index : draw_state.vertex_buffer.first;
-    words[DrawInfo::BASE_INSTANCE] = draw_state.base_instance;
+        is_indexed ? static_cast<u32>(args.base_vertex) : args.first;
+    words[DrawInfo::BASE_INSTANCE] = args.base_instance;
     words[DrawInfo::INDEX_SIZE] = index_bytes;
     words[DrawInfo::INDEX_OFFSET] =
-        index_misalignment + (is_indexed ? draw_state.index_buffer.first * index_bytes : 0);
+        index_misalignment + (is_indexed ? args.first * index_bytes : 0);
     words[DrawInfo::PRIMITIVE_COUNT] = primitive_count;
     words[DrawInfo::INDEX_MASK] =
         index_bytes == 1 ? 0xffU : (index_bytes == 2 ? 0xffffU : 0xffffffffU);
-    for (size_t index = 0; index < DrawInfo::NUM_ATTRIBUTES; ++index) {
-        u32* const attribute_words{&words[DrawInfo::ATTRIBUTES + index * DrawInfo::ATTRIBUTE_WORDS]};
-        if (ir_draw != nullptr) {
-            const VideoCommon::IR::VertexInputBlock& input{*ir_draw->vertex_input};
-            const VideoCommon::IR::VertexInputBlock::Attribute& source{input.attributes[index]};
-            attribute_words[DrawInfo::ATTRIBUTE_OFFSET] =
-                misalignments[source.buffer] + source.offset;
-            attribute_words[DrawInfo::ATTRIBUTE_STRIDE] =
-                ir_draw->vertex_buffers->buffers[source.buffer].stride;
-            attribute_words[DrawInfo::ATTRIBUTE_INSTANCED] =
-                (input.instanced_mask >> source.buffer) & 1;
-            attribute_words[DrawInfo::ATTRIBUTE_DIVISOR] = input.divisors[source.buffer];
-            continue;
-        }
-        const Maxwell::VertexAttribute& attribute{regs.vertex_attrib_format[index]};
-        const u32 stream{attribute.buffer};
-        attribute_words[DrawInfo::ATTRIBUTE_OFFSET] = misalignments[stream] + attribute.offset;
-        attribute_words[DrawInfo::ATTRIBUTE_STRIDE] = regs.vertex_streams[stream].stride;
-        attribute_words[DrawInfo::ATTRIBUTE_INSTANCED] =
-            regs.vertex_stream_instances.IsInstancingEnabled(stream) ? 1 : 0;
-        attribute_words[DrawInfo::ATTRIBUTE_DIVISOR] = regs.vertex_streams[stream].frequency;
-    }
+    DescribeAttributes(*ir_draw, misalignments, words);
     std::memcpy(info_ref.mapped_span.data(), words.data(), sizeof(words));
 
     const std::array<VtgState::Buffer, 4> geometry_buffers{{
@@ -2413,7 +2409,7 @@ void GraphicsPipeline::ConfigureVtg(bool is_indexed) {
         log << "DRAW " << std::dec << ++ScaleTrace::draw << " frame=" << (2 - ScaleTrace::remaining)
             << " frag=" << std::hex << key.unique_hashes[5] << " pipeline=" << key.Hash()
             << std::dec << " extent=" << extent.width << 'x' << extent.height
-            << " scaled=" << fb->IsRescaled() << " depth=" << maxwell3d->regs.depth_test_enable
+            << " scaled=" << fb->IsRescaled() << " depth=" << (ir_draw->depth_stencil->depth_test != 0)
             << '\n';
         const std::array<VkImage, 9> images = fb->Images();
         for (u32 i = 0; i < fb->NumImages(); ++i)
@@ -2442,13 +2438,11 @@ void GraphicsPipeline::ConfigureTransformFeedback(bool is_indexed) {
     static constexpr u64 MAX_INVOCATIONS = 1U << 22;
 
     XfbState& state{*xfb};
-    const Tegra::Engines::Maxwell3D::Regs& regs{maxwell3d->regs};
-    if (regs.transform_feedback_enabled == 0 || state.instance_count == 0) {
+    if (ir_draw->transform_feedback->enable == 0 || state.instance_count == 0) {
         return;
     }
-    const Tegra::Engines::DrawManager::State& draw_state{maxwell3d->draw_manager->GetDrawState()};
-    const u32 vertex_count{is_indexed ? draw_state.index_buffer.count
-                                      : draw_state.vertex_buffer.count};
+    const VideoCommon::IR::DrawArgs& args{ir_draw->command.args};
+    const u32 vertex_count{args.count};
     const u32 per_instance{Shader::VtgPrimitiveCount(state.layout.topology, vertex_count) *
                            Shader::VtgCapturedVertices(state.layout.topology)};
     // Like the hardware, the capture stops at the first vertex that does not fit in a buffer
@@ -2506,7 +2500,7 @@ void GraphicsPipeline::ConfigureTransformFeedback(bool is_indexed) {
         buffers;
     std::array<u32, Maxwell::NumVertexArrays> misalignments{};
     u32 index_misalignment{};
-    const u32 index_bytes{is_indexed ? draw_state.index_buffer.FormatSizeInBytes() : 0};
+    const u32 index_bytes{is_indexed ? VideoCommon::IR::IndexBytes(args.index_format) : 0};
     buffers.push_back(info_buffer);
     // The stage writes no varyings of its own
     buffers.push_back(info_buffer);
@@ -2533,25 +2527,16 @@ void GraphicsPipeline::ConfigureTransformFeedback(bool is_indexed) {
     words[DrawInfo::VERTEX_COUNT] = vertex_count;
     words[DrawInfo::INSTANCE_COUNT] = state.instance_count;
     words[DrawInfo::BASE_VERTEX] =
-        is_indexed ? draw_state.base_index : draw_state.vertex_buffer.first;
-    words[DrawInfo::BASE_INSTANCE] = draw_state.base_instance;
+        is_indexed ? static_cast<u32>(args.base_vertex) : args.first;
+    words[DrawInfo::BASE_INSTANCE] = args.base_instance;
     words[DrawInfo::INDEX_SIZE] = index_bytes;
     words[DrawInfo::INDEX_OFFSET] =
-        index_misalignment + (is_indexed ? draw_state.index_buffer.first * index_bytes : 0);
+        index_misalignment + (is_indexed ? args.first * index_bytes : 0);
     words[DrawInfo::INDEX_MASK] =
         index_bytes == 1 ? 0xffU : (index_bytes == 2 ? 0xffffU : 0xffffffffU);
     words[DrawInfo::XFB_VERTICES] = per_instance;
     words[DrawInfo::XFB_TOTAL] = static_cast<u32>(total);
-    for (size_t index = 0; index < DrawInfo::NUM_ATTRIBUTES; ++index) {
-        const Maxwell::VertexAttribute& attribute{regs.vertex_attrib_format[index]};
-        const u32 stream{attribute.buffer};
-        u32* const attribute_words{&words[DrawInfo::ATTRIBUTES + index * DrawInfo::ATTRIBUTE_WORDS]};
-        attribute_words[DrawInfo::ATTRIBUTE_OFFSET] = misalignments[stream] + attribute.offset;
-        attribute_words[DrawInfo::ATTRIBUTE_STRIDE] = regs.vertex_streams[stream].stride;
-        attribute_words[DrawInfo::ATTRIBUTE_INSTANCED] =
-            regs.vertex_stream_instances.IsInstancingEnabled(stream) ? 1 : 0;
-        attribute_words[DrawInfo::ATTRIBUTE_DIVISOR] = regs.vertex_streams[stream].frequency;
-    }
+    DescribeAttributes(*ir_draw, misalignments, words);
     std::memcpy(info_ref.mapped_span.data(), words.data(), sizeof(words));
 
     if (!build_complete.load(std::memory_order_acquire)) {
@@ -2686,73 +2671,36 @@ VkDescriptorSet GraphicsPipeline::WorkerDescriptorSet(const void* data, u64 tick
 }
 
 bool GraphicsPipeline::HasLinkedSamplers() const {
-    if (ir_draw != nullptr) {
-        return ir_draw->resource_tables->linked_samplers != 0;
-    }
-    return maxwell3d->regs.sampler_binding == Maxwell::SamplerBinding::ViaHeaderBinding;
+    return ir_draw->resource_tables->linked_samplers != 0;
 }
 
 bool GraphicsPipeline::HasLowerLeftOrigin() const {
-    if (ir_draw != nullptr) {
-        return ir_draw->raster->lower_left_origin != 0;
-    }
-    return maxwell3d->regs.window_origin.mode == Maxwell::WindowOrigin::Mode::LowerLeft;
+    return ir_draw->raster->lower_left_origin != 0;
 }
 
 VkExtent2D GraphicsPipeline::GuestRenderArea() const {
-    if (ir_draw != nullptr) {
-        return {ir_draw->targets->render_width, ir_draw->targets->render_height};
-    }
-    const Maxwell& regs{maxwell3d->regs};
-    return {regs.surface_clip.width, regs.surface_clip.height};
+    return {ir_draw->targets->render_width, ir_draw->targets->render_height};
 }
 
 Maxwell::PrimitiveTopology GraphicsPipeline::DrawTopology() const {
-    if (ir_draw != nullptr) {
-        return static_cast<Maxwell::PrimitiveTopology>(ir_draw->command.args.topology);
-    }
-    return maxwell3d->draw_manager->GetDrawState().topology;
+    return static_cast<Maxwell::PrimitiveTopology>(ir_draw->command.args.topology);
 }
 
 std::optional<VkViewport> GraphicsPipeline::PlainViewport() const {
-    if (ir_draw != nullptr) {
-        using VideoCommon::IR::ViewportSwizzle;
-        const VideoCommon::IR::ViewportsBlock& block{*ir_draw->viewports};
-        const std::array<ViewportSwizzle, 4>& swizzle{block.viewports[0].swizzle};
-        const bool plain_y{swizzle[1] == ViewportSwizzle::PositiveY ||
-                           (swizzle[1] == ViewportSwizzle::NegativeY &&
-                            !device.IsNvViewportSwizzleSupported())};
-        if (block.whole_render_area != 0 || swizzle[0] != ViewportSwizzle::PositiveX || !plain_y) {
-            return std::nullopt;
-        }
-        return GetViewportState(device, block, 0, 1.0f, 0.0f);
-    }
-    const Maxwell& regs{maxwell3d->regs};
-    const Maxwell::ViewportTransform& viewport{regs.viewport_transform[0]};
-    if (regs.viewport_scale_offset_enabled == 0 ||
-        viewport.swizzle.x != Maxwell::ViewportSwizzle::PositiveX ||
-        (viewport.swizzle.y != Maxwell::ViewportSwizzle::PositiveY &&
-         (device.IsNvViewportSwizzleSupported() ||
-          viewport.swizzle.y != Maxwell::ViewportSwizzle::NegativeY))) {
+    using VideoCommon::IR::ViewportSwizzle;
+    const VideoCommon::IR::ViewportsBlock& block{*ir_draw->viewports};
+    const std::array<ViewportSwizzle, 4>& swizzle{block.viewports[0].swizzle};
+    const bool plain_y{swizzle[1] == ViewportSwizzle::PositiveY ||
+                       (swizzle[1] == ViewportSwizzle::NegativeY &&
+                        !device.IsNvViewportSwizzleSupported())};
+    if (block.whole_render_area != 0 || swizzle[0] != ViewportSwizzle::PositiveX || !plain_y) {
         return std::nullopt;
     }
-    return GetViewportState(device, regs, 0, 1.0f, 0.0f);
+    return GetViewportState(device, block, 0, 1.0f, 0.0f);
 }
 
 u32 GraphicsPipeline::ColorWriteMask() const {
-    if (ir_draw != nullptr) {
-        return ir_draw->blend->written_outputs & fragment_color_write_mask;
-    }
-    u32 color_write_mask{};
-    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-    for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
-        const Maxwell::ColorMask& mask = regs.color_mask[regs.color_mask_common ? 0 : index];
-        if ((mask.R || mask.G || mask.B || mask.A) &&
-            ((fragment_color_write_mask >> index) & 1U) != 0) {
-            color_write_mask |= 1U << index;
-        }
-    }
-    return color_write_mask;
+    return ir_draw->blend->written_outputs & fragment_color_write_mask;
 }
 
 void GraphicsPipeline::RequestRenderPass() {
@@ -3020,8 +2968,7 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
         key.state.extended_dynamic_state_3_blend != 0) {
         std::array<VkBool32, Maxwell::NumRenderTargets> setup_enables{};
         for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
-            const bool enabled = ir_draw != nullptr ? ir_draw->blend->targets[index].enable != 0
-                                                    : maxwell3d->regs.blend.enable[index] != 0;
+            const bool enabled = ir_draw->blend->targets[index].enable != 0;
             const bool integer_format = VideoCore::Surface::IsPixelFormatInteger(
                 DecodeFormat(key.state.color_formats[index]));
             setup_enables[index] =

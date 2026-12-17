@@ -380,33 +380,28 @@ void Lower(const LoweringSource& source, ViewportsBlock& block) {
         viewport.swizzle = {ToSwizzle(transform.swizzle.x), ToSwizzle(transform.swizzle.y),
                             ToSwizzle(transform.swizzle.z), ToSwizzle(transform.swizzle.w)};
         if (whole_area) {
-            // Without the transform the surface clip is the viewport and the scissor
+            // Without the transform the surface clip is the viewport and cuts the draws
             const float height = static_cast<float>(clip.height.Value());
             viewport.x = static_cast<float>(clip.x.Value());
             viewport.y = static_cast<float>(clip.y.Value()) + (lower_left ? height : 0.0f);
             viewport.width = static_cast<float>(clip.width.Value());
             viewport.height = lower_left ? -height : height;
             viewport.max_depth = 1.0f;
-            scissor.min_x = static_cast<std::int32_t>(clip.x.Value());
-            scissor.min_y = static_cast<std::int32_t>(clip.y.Value());
-            scissor.max_x = scissor.min_x + static_cast<std::int32_t>(clip.width.Value());
-            scissor.max_y = scissor.min_y + clip_height;
-            block.scissor_mask |= 1U << i;
-            continue;
+        } else {
+            viewport.x = transform.translate_x - transform.scale_x;
+            viewport.width = transform.scale_x * 2.0f;
+            viewport.y = transform.translate_y - transform.scale_y;
+            viewport.height = transform.scale_y * 2.0f;
+            if (lower_left) {
+                // Rows count up from the bottom of the surface clip
+                viewport.y = static_cast<float>(clip_height) - viewport.y;
+                viewport.height = -viewport.height;
+            }
+            const float near_scale =
+                regs.depth_mode == MaxwellRegs::DepthMode::MinusOneToOne ? 1.0f : 0.0f;
+            viewport.min_depth = transform.translate_z - transform.scale_z * near_scale;
+            viewport.max_depth = transform.translate_z + transform.scale_z;
         }
-        viewport.x = transform.translate_x - transform.scale_x;
-        viewport.width = transform.scale_x * 2.0f;
-        viewport.y = transform.translate_y - transform.scale_y;
-        viewport.height = transform.scale_y * 2.0f;
-        if (lower_left) {
-            // Rows count up from the bottom of the surface clip
-            viewport.y = static_cast<float>(clip_height) - viewport.y;
-            viewport.height = -viewport.height;
-        }
-        const float near_scale = regs.depth_mode == MaxwellRegs::DepthMode::MinusOneToOne ? 1.0f
-                                                                                         : 0.0f;
-        viewport.min_depth = transform.translate_z - transform.scale_z * near_scale;
-        viewport.max_depth = transform.translate_z + transform.scale_z;
 
         const MaxwellRegs::ScissorTest& src = regs.scissor_test[i];
         if (src.enable == 0) {
@@ -635,6 +630,32 @@ void Lower(const LoweringSource& source, ResourceTablesBlock& block) {
     block.linked_samplers = linked ? 1 : 0;
 }
 
+void Lower(const LoweringSource& source, TransformFeedbackBlock& block) {
+    const MaxwellRegs& regs = source.regs;
+    if (regs.transform_feedback_enabled == 0) {
+        return;
+    }
+    block.enable = 1;
+    static_assert(MaxwellRegs::NumTransformFeedbackBuffers == TransformFeedbackBlock::Count &&
+                  sizeof(regs.stream_out_layout) == sizeof(block.outputs));
+    for (std::size_t i = 0; i < TransformFeedbackBlock::Count; ++i) {
+        const MaxwellRegs::TransformFeedback::Buffer& src = regs.transform_feedback.buffers[i];
+        const MaxwellRegs::TransformFeedback::Control& control =
+            regs.transform_feedback.controls[i];
+        block.buffers[i] = TransformFeedbackBlock::Buffer{
+            .address = src.Address() + static_cast<GpuAddress>(std::int64_t{src.start_offset}),
+            .size = src.size,
+            .stride = control.stride,
+            .stream = control.stream,
+            .output_count = control.varying_count,
+            .enable = ToFlag(src.enable),
+            .pad = 0,
+        };
+    }
+    // Four outputs in each register, from the lowest byte up
+    std::memcpy(&block.outputs, &regs.stream_out_layout, sizeof(block.outputs));
+}
+
 std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses() {
     std::array<RegisterUse, MaxwellRegs::NUM_REGS> table{};
     const auto mark = [&table](std::size_t first, std::size_t bytes, BlockKind kind) {
@@ -754,6 +775,10 @@ std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses() {
     mark(IR_FIELD(tex_header), BlockKind::ResourceTables);
     mark(IR_FIELD(tex_sampler), BlockKind::ResourceTables);
     mark(IR_FIELD(sampler_binding), BlockKind::ResourceTables);
+
+    mark(IR_FIELD(transform_feedback), BlockKind::TransformFeedback);
+    mark(IR_FIELD(transform_feedback_enabled), BlockKind::TransformFeedback);
+    mark(IR_FIELD(stream_out_layout), BlockKind::TransformFeedback);
 #undef IR_FIELD
     return table;
 }

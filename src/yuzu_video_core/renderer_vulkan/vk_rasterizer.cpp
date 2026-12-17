@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: Copyright 2019 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "surface_clip_state.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -34,6 +33,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pipeline.h"
 #include "yuzu_video_core/renderer_vulkan/vk_depth_stencil_download.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
+#include "yuzu_video_core/renderer_vulkan/vk_draw_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_rasterizer.h"
@@ -49,7 +49,6 @@
 
 namespace Vulkan {
 using Maxwell = Tegra::Engines::Maxwell3D::Regs;
-using MaxwellDrawState = Tegra::Engines::DrawManager::State;
 using VideoCommon::ImageViewId;
 using VideoCommon::ImageViewType;
 
@@ -63,271 +62,6 @@ struct DrawParams {
     bool is_indexed;
 };
 
-/// Returns the depth offset that lets ordered depth tests pass on values a 24-bit buffer would
-/// store as equal, for hosts that keep those buffers in a floating point format
-// TODO: confirm on AMD for safety
-float EmulatedDepthCompareOffset(const Device& device, const VideoCommon::IR::DrawBlocks& blocks) {
-    const VideoCommon::IR::DepthStencilBlock& state = *blocks.depth_stencil;
-    if (device.SupportsD24DepthBuffer() || state.depth_test == 0 || state.depth_write != 0) {
-        return 0.0f;
-    }
-    switch (blocks.targets->depth_format) {
-    case VideoCore::Surface::PixelFormat::S8_UINT_D24_UNORM:
-    case VideoCore::Surface::PixelFormat::D24_UNORM_S8_UINT:
-    case VideoCore::Surface::PixelFormat::X8_D24_UNORM:
-        break;
-    default:
-        return 0.0f;
-    }
-    static constexpr float step = 1.0f / 16777215.0f;
-    switch (state.depth_compare) {
-    case VideoCommon::IR::CompareOp::GreaterEqual:
-        return step;
-    case VideoCommon::IR::CompareOp::LessEqual:
-        return -step;
-    default:
-        return 0.0f;
-    }
-}
-
-float EmulatedDepthCompareOffset(const Device& device, const Maxwell& regs) {
-    if (device.SupportsD24DepthBuffer() || regs.depth_test_enable == 0 ||
-        regs.depth_write_enabled != 0) {
-        return 0.0f;
-    }
-    const bool is_d24 = regs.zeta.format == Tegra::DepthFormat::Z24_UNORM_S8_UINT ||
-                        regs.zeta.format == Tegra::DepthFormat::X8Z24_UNORM ||
-                        regs.zeta.format == Tegra::DepthFormat::S8Z24_UNORM ||
-                        regs.zeta.format == Tegra::DepthFormat::V8Z24_UNORM;
-    if (!is_d24) {
-        return 0.0f;
-    }
-    static constexpr float step = 1.0f / 16777215.0f;
-    switch (regs.depth_test_func) {
-    case Maxwell::ComparisonOp::GreaterEqual_D3D:
-    case Maxwell::ComparisonOp::GreaterEqual_GL:
-        return step;
-    case Maxwell::ComparisonOp::LessEqual_D3D:
-    case Maxwell::ComparisonOp::LessEqual_GL:
-        return -step;
-    default:
-        return 0.0f;
-    }
-}
-
-struct ViewportTransform {
-    float scale_x, scale_y, scale_z;
-    float translate_x, translate_y, translate_z;
-    bool negative_y;
-    bool lower_left;
-    bool minus_one_to_one;
-    u32 clip_height;
-};
-
-float ScaleViewportValue(float value, float scale) {
-    float new_value = value * scale;
-    if (scale < 1.0f) {
-        const bool sign = std::signbit(value);
-        new_value = std::round(std::abs(new_value));
-        new_value = sign ? -new_value : new_value;
-    }
-    return new_value;
-}
-
-/// A viewport in host pixels, adapted to what the host can do
-VkViewport MakeHostViewport(const Device& device, float x, float y, float width, float height,
-                            float min_depth, float max_depth, bool negative_y) {
-    if (!device.IsNvViewportSwizzleSupported() && negative_y) {
-        // Flip by viewport height
-        y += height;
-        height = -height;
-    }
-    VkViewport viewport{
-        .x = x,
-        .y = y,
-        .width = width != 0.0f ? width : 1.0f,
-        .height = height != 0.0f ? height : 1.0f,
-        .minDepth = min_depth,
-        .maxDepth = max_depth,
-    };
-    if (!device.IsExtDepthRangeUnrestrictedSupported()) {
-        viewport.minDepth = std::clamp(viewport.minDepth, 0.0f, 1.0f);
-        viewport.maxDepth = std::clamp(viewport.maxDepth, 0.0f, 1.0f);
-    }
-    return viewport;
-}
-
-VkViewport MakeViewport(const Device& device, const ViewportTransform& src, float scale,
-                        float depth_offset) {
-    const auto conv = [scale](float value) { return ScaleViewportValue(value, scale); };
-    const float x = conv(src.translate_x - src.scale_x);
-    const float width = conv(src.scale_x * 2.0f);
-    float y = conv(src.translate_y - src.scale_y);
-    float height = conv(src.scale_y * 2.0f);
-
-    if (src.lower_left) {
-        FlipLowerLeftViewportY(y, height, conv(static_cast<f32>(src.clip_height)));
-    }
-
-    const float reduce_z = src.minus_one_to_one ? 1.0f : 0.0f;
-    return MakeHostViewport(device, x, y, width, height,
-                            src.translate_z - src.scale_z * reduce_z + depth_offset,
-                            src.translate_z + src.scale_z + depth_offset, src.negative_y);
-}
-
-VkRect2D MakeScissor(bool enabled, s32 min_x, s32 max_x, s32 min_y, s32 max_y, bool lower_left,
-                     s32 clip_height, u32 up_scale, u32 down_shift) {
-    if (!enabled) {
-        return VkRect2D{.offset = {0, 0},
-                        .extent = {static_cast<u32>(std::numeric_limits<s32>::max()),
-                                   static_cast<u32>(std::numeric_limits<s32>::max())}};
-    }
-    const auto scale_up = [&](s32 value) -> s32 {
-        if (value == 0) {
-            return 0U;
-        }
-        const s32 upset = value * up_scale;
-        s32 acumm = 0;
-        if ((up_scale >> down_shift) == 0) {
-            acumm = upset % 2;
-        }
-        const s32 converted_value = (value * up_scale) >> down_shift;
-        return value < 0 ? std::min<s32>(converted_value - acumm, -1)
-                         : std::max<s32>(converted_value + acumm, 1);
-    };
-    if (lower_left) {
-        FlipLowerLeftScissorY(min_y, max_y, clip_height);
-    }
-    min_y = std::max(min_y, 0);
-    max_y = std::max(max_y, 0);
-    VkRect2D scissor;
-    scissor.offset.x = scale_up(min_x);
-    scissor.offset.y = scale_up(min_y);
-    scissor.extent.width = scale_up(max_x - min_x);
-    scissor.extent.height = scale_up(max_y - min_y);
-    return scissor;
-}
-
-} // Anonymous namespace
-
-VkViewport GetViewportState(const Device& device, const Maxwell& regs, size_t index, float scale,
-                            float depth_offset) {
-    const Maxwell::ViewportTransform& src = regs.viewport_transform[index];
-    return MakeViewport(device,
-                        {src.scale_x, src.scale_y, src.scale_z,
-                         src.translate_x, src.translate_y, src.translate_z,
-                         src.swizzle.y == Maxwell::ViewportSwizzle::NegativeY,
-                         regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft,
-                         regs.depth_mode == Maxwell::DepthMode::MinusOneToOne,
-                         regs.surface_clip.height},
-                        scale, depth_offset);
-}
-
-VkViewport GetViewportState(const Device& device, const VideoCommon::IR::ViewportsBlock& block,
-                            size_t index, float scale, float depth_offset) {
-    const VideoCommon::IR::ViewportsBlock::Viewport& src = block.viewports[index];
-    return MakeHostViewport(device, ScaleViewportValue(src.x, scale),
-                            ScaleViewportValue(src.y, scale), ScaleViewportValue(src.width, scale),
-                            ScaleViewportValue(src.height, scale), src.min_depth + depth_offset,
-                            src.max_depth + depth_offset,
-                            src.swizzle[1] == VideoCommon::IR::ViewportSwizzle::NegativeY);
-}
-
-namespace {
-
-VkRect2D GetScissorState(const Maxwell& regs, size_t index, u32 up_scale = 1, u32 down_shift = 0) {
-    const Maxwell::ScissorTest& src = regs.scissor_test[index];
-    return MakeScissor(src.enable != 0, src.min_x, src.max_x, src.min_y, src.max_y,
-                       regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft,
-                       regs.surface_clip.height, up_scale, down_shift);
-}
-
-using ViewportList = std::array<VkViewport, Maxwell::NumViewports>;
-using ScissorList = std::array<VkRect2D, Maxwell::NumViewports>;
-static_assert(Maxwell::NumViewports == VideoCommon::IR::ViewportsBlock::Count);
-
-ViewportList BlockViewports(const Device& device, const VideoCommon::IR::ViewportsBlock& block,
-                            float scale, float depth_offset) {
-    ViewportList list;
-    if (block.whole_render_area != 0) {
-        const VideoCommon::IR::ViewportsBlock::Viewport& src = block.viewports[0];
-        const bool upside_down = std::signbit(src.height);
-        list.fill(SurfaceClipViewport(static_cast<u32>(src.x),
-                                      static_cast<u32>(upside_down ? src.y + src.height : src.y),
-                                      static_cast<u32>(src.width),
-                                      static_cast<u32>(std::abs(src.height)), upside_down, scale));
-        return list;
-    }
-    for (size_t index = 0; index < list.size(); ++index) {
-        list[index] = GetViewportState(device, block, index, scale, depth_offset);
-    }
-    return list;
-}
-
-ViewportList RegisterViewports(const Device& device, const Maxwell& regs, float scale,
-                               float depth_offset) {
-    ViewportList list;
-    if (!regs.viewport_scale_offset_enabled) {
-        list.fill(SurfaceClipViewport(
-            regs.surface_clip.x, regs.surface_clip.y, regs.surface_clip.width,
-            regs.surface_clip.height,
-            regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft, scale));
-        return list;
-    }
-    for (size_t index = 0; index < list.size(); ++index) {
-        list[index] = GetViewportState(device, regs, index, scale, depth_offset);
-    }
-    return list;
-}
-
-/// The block holds flipped viewports at guest size and the registers are flipped at host size:
-/// the two round differently when the resolution is scaled
-bool SameViewports(const ViewportList& lhs, const ViewportList& rhs, float scale) {
-    if (scale == 1.0f) {
-        return std::memcmp(&lhs, &rhs, sizeof(lhs)) == 0;
-    }
-    const float pixels = scale < 1.0f ? 1.0f : 1.0f / 64.0f;
-    const auto close = [pixels](const VkViewport& a, const VkViewport& b) {
-        return std::abs(a.x - b.x) <= pixels && std::abs(a.y - b.y) <= pixels &&
-               a.width == b.width && a.height == b.height && a.minDepth == b.minDepth &&
-               a.maxDepth == b.maxDepth;
-    };
-    return std::equal(lhs.begin(), lhs.end(), rhs.begin(), close);
-}
-
-ScissorList BlockScissors(const VideoCommon::IR::ViewportsBlock& block, u32 up_scale,
-                          u32 down_shift) {
-    ScissorList list;
-    if (block.whole_render_area != 0) {
-        const VideoCommon::IR::ViewportsBlock::Scissor& src = block.scissors[0];
-        list.fill(SurfaceClipScissor(static_cast<u32>(src.min_x), static_cast<u32>(src.min_y),
-                                     static_cast<u32>(src.max_x - src.min_x),
-                                     static_cast<u32>(src.max_y - src.min_y), up_scale,
-                                     down_shift));
-        return list;
-    }
-    for (size_t index = 0; index < list.size(); ++index) {
-        const VideoCommon::IR::ViewportsBlock::Scissor& src = block.scissors[index];
-        list[index] = MakeScissor((block.scissor_mask >> index & 1) != 0, src.min_x, src.max_x,
-                                  src.min_y, src.max_y, false, 0, up_scale, down_shift);
-    }
-    return list;
-}
-
-ScissorList RegisterScissors(const Maxwell& regs, u32 up_scale, u32 down_shift) {
-    ScissorList list;
-    if (!regs.viewport_scale_offset_enabled) {
-        list.fill(SurfaceClipScissor(regs.surface_clip.x, regs.surface_clip.y,
-                                     regs.surface_clip.width, regs.surface_clip.height, up_scale,
-                                     down_shift));
-        return list;
-    }
-    for (size_t index = 0; index < list.size(); ++index) {
-        list[index] = GetScissorState(regs, index, up_scale, down_shift);
-    }
-    return list;
-}
-
 DrawParams MakeDrawParams(const VideoCommon::IR::DrawArgs& args) {
     DrawParams params{
         .base_instance = args.base_instance,
@@ -337,7 +71,8 @@ DrawParams MakeDrawParams(const VideoCommon::IR::DrawArgs& args) {
         .first_index = args.indexed != 0 ? args.first : 0,
         .is_indexed = args.indexed != 0,
     };
-    // 6 triangle vertices per quad, see the other MakeDrawParams
+    // 6 triangle vertices per quad, base vertex is part of the index
+    // See BindQuadIndexBuffer for more details
     if (args.topology == VideoCommon::IR::Topology::Quads) {
         params.num_vertices = (params.num_vertices / 4) * 6;
         params.base_vertex = 0;
@@ -350,28 +85,6 @@ DrawParams MakeDrawParams(const VideoCommon::IR::DrawArgs& args) {
     return params;
 }
 
-DrawParams MakeDrawParams(const MaxwellDrawState& draw_state, u32 num_instances, bool is_indexed) {
-    DrawParams params{
-        .base_instance = draw_state.base_instance,
-        .num_instances = num_instances,
-        .base_vertex = is_indexed ? draw_state.base_index : draw_state.vertex_buffer.first,
-        .num_vertices = is_indexed ? draw_state.index_buffer.count : draw_state.vertex_buffer.count,
-        .first_index = is_indexed ? draw_state.index_buffer.first : 0,
-        .is_indexed = is_indexed,
-    };
-    // 6 triangle vertices per quad, base vertex is part of the index
-    // See BindQuadIndexBuffer for more details
-    if (draw_state.topology == Maxwell::PrimitiveTopology::Quads) {
-        params.num_vertices = (params.num_vertices / 4) * 6;
-        params.base_vertex = 0;
-        params.is_indexed = true;
-    } else if (draw_state.topology == Maxwell::PrimitiveTopology::QuadStrip) {
-        params.num_vertices = (params.num_vertices - 2) / 2 * 6;
-        params.base_vertex = 0;
-        params.is_indexed = true;
-    }
-    return params;
-}
 } // Anonymous namespace
 
 RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra::GPU& gpu_,
@@ -431,7 +144,9 @@ RasterizerVulkan::~RasterizerVulkan() {
 }
 
 template <typename Func>
-void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Func&& draw_func) {
+void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
+    const VideoCommon::IR::DrawBlocks& blocks = *ir_draw;
+    const bool is_indexed = blocks.command.args.indexed != 0;
     SCOPE_EXIT {
         // Sync requests may wait for threads that take the cache locks
         if (gpu.HasTickWork()) {
@@ -457,15 +172,10 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
         // Skipping a draw whose pipeline is still compiling only hides it until a later frame
         // draws it again. A target not drawn in most recent frames may be drawn only this once
         // (a texture the game renders once and keeps), so the draw waits for its pipeline.
-        const Tegra::Engines::DrawManager::State& draw = maxwell3d->draw_manager->GetDrawState();
-        u32 count = draw.draw_indexed ? draw.index_buffer.count : draw.vertex_buffer.count;
-        bool has_depth = maxwell3d->regs.zeta_enable != 0;
-        if (ir_draw != nullptr) {
-            count = ir_draw->command.args.count;
-            has_depth =
-                ir_draw->targets->depth_format != VideoCore::Surface::PixelFormat::Invalid;
-        }
-        const bool is_3d_or_large_draw = has_depth || is_indirect_draw || count > 6;
+        const bool has_depth =
+            blocks.targets->depth_format != VideoCore::Surface::PixelFormat::Invalid;
+        const bool is_3d_or_large_draw =
+            has_depth || is_indirect_draw || blocks.command.args.count > 6;
         bool can_skip{};
         if (is_3d_or_large_draw) {
             std::scoped_lock lock{texture_cache.mutex};
@@ -495,58 +205,36 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, DrawArguments arguments, Fun
     pipeline->SetEngine(maxwell3d, gpu_memory);
     pipeline->SetVtgInstanceCount(std::exchange(vtg_instance_count, 0));
     pipeline->SetVtgIndirect(std::exchange(vtg_indirect, false), vtg_indirect_instance_mask);
-    bool count_samples = maxwell3d->regs.zpass_pixel_count_enable != 0;
-    pipeline->SetBlocks(ir_draw);
-    if (ir_draw != nullptr) {
-        count_samples = ir_draw->raster->count_samples != 0;
-    }
+    pipeline->SetBlocks(blocks);
     // Update the guest counter state before Configure opens the draw's render pass.
     // Host queries begin/end within that pass and accumulate across pass boundaries.
-    query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64, count_samples);
-    if (pipeline->WritesStorage() || maxwell3d->regs.transform_feedback_enabled != 0) {
+    query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64,
+                              blocks.raster->count_samples != 0);
+    if (pipeline->WritesStorage() || blocks.transform_feedback->enable != 0) {
         OrderStorageWrites();
         has_storage_writes = true;
     }
-    const bool can_keep_bindings = arguments == DrawArguments::Registers;
-    if (!can_keep_bindings || !ConfigureFromLastDraw(pipeline, is_indexed)) {
+    const bool can_keep_bindings = !is_indirect_draw;
+    if (!can_keep_bindings || !ConfigureFromLastDraw(pipeline)) {
         pipeline->Configure(is_indexed);
     }
     image_write_stages |= pipeline->ImageWriteStages();
 
-    if (ir_draw != nullptr) {
-        UpdateDynamicStates(*ir_draw);
-    } else
-    {
-        UpdateDynamicStates();
-    }
+    UpdateDynamicStates(blocks);
 
-    HandleTransformFeedback();
+    HandleTransformFeedback(blocks);
     draw_func(pipeline);
     buffer_cache.CopySparseWrites();
     // Marking an aliased render target written changes the descriptor epoch
     last_draw_bindings = can_keep_bindings && CanKeepBindingsOf(pipeline)
-                             ? CurrentDrawBindings(pipeline, is_indexed)
+                             ? CurrentDrawBindings(pipeline)
                              : DrawBindings{};
     last_draw_buffer_generation = maxwell3d->BufferGeneration();
     maxwell3d->ClearBufferChanges();
 
-    u32 color_mask = 0;
-    bool writes_depth;
-    if (ir_draw != nullptr) {
-        color_mask = ir_draw->blend->written_outputs;
-        writes_depth = ir_draw->depth_stencil->depth_write != 0 ||
-                       ir_draw->depth_stencil->stencil_test != 0;
-    } else
-    {
-        const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-        for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
-            const Maxwell::ColorMask& mask = regs.color_mask[regs.color_mask_common ? 0 : index];
-            if (mask.R || mask.G || mask.B || mask.A) {
-                color_mask |= 1U << index;
-            }
-        }
-        writes_depth = regs.depth_write_enabled != 0 || regs.stencil_enable != 0;
-    }
+    const u32 color_mask = blocks.blend->written_outputs;
+    const bool writes_depth =
+        blocks.depth_stencil->depth_write != 0 || blocks.depth_stencil->stencil_test != 0;
     texture_cache.MarkRenderTargetsWritten(color_mask, writes_depth);
     if (std::exchange(ScaleTrace::capture_pending, false)) {
         // Keep one matching draw per request. Sampled inputs that alias a render target
@@ -627,7 +315,7 @@ void RasterizerVulkan::ChangeMemoryEpoch() {
 }
 
 RasterizerVulkan::DrawBindings RasterizerVulkan::CurrentDrawBindings(
-    const GraphicsPipeline* pipeline, bool is_indexed) const {
+    const GraphicsPipeline* pipeline) const {
     return DrawBindings{
         .pipeline = pipeline,
         .maxwell3d = maxwell3d,
@@ -637,26 +325,26 @@ RasterizerVulkan::DrawBindings RasterizerVulkan::CurrentDrawBindings(
         .deleted_buffers_epoch = buffer_cache.DeletedBuffersEpoch(),
         .gpu_write_epoch = buffer_cache.GpuWriteEpoch(),
         .memory_epoch = memory_epoch.load(std::memory_order_relaxed),
-        .topology = maxwell3d->draw_manager->GetDrawState().topology,
-        .is_indexed = is_indexed,
+        .topology = ir_draw->command.args.topology,
+        .is_indexed = ir_draw->command.args.indexed != 0,
     };
 }
 
 bool RasterizerVulkan::CanKeepBindingsOf(const GraphicsPipeline* pipeline) const {
     // Quads draw through an index buffer made from the draw range, inline indices are data
-    const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
-    const bool is_quads = draw_state.topology == Maxwell::PrimitiveTopology::Quads ||
-                          draw_state.topology == Maxwell::PrimitiveTopology::QuadStrip;
+    const VideoCommon::IR::Topology topology = ir_draw->command.args.topology;
+    const bool is_quads = topology == VideoCommon::IR::Topology::Quads ||
+                          topology == VideoCommon::IR::Topology::QuadStrip;
     return pipeline->HasReusableBindings() && !buffer_cache.HasSparseBindings() &&
            texture_cache.GraphicsDescriptorEpoch() != 0 && !is_quads &&
-           draw_state.inline_index_draw_indexes.empty();
+           ir_draw->command.inline_indices.empty();
 }
 
-bool RasterizerVulkan::ConfigureFromLastDraw(GraphicsPipeline* pipeline, bool is_indexed) {
-    if (!CanKeepBindingsOf(pipeline) ||
-        CurrentDrawBindings(pipeline, is_indexed) != last_draw_bindings) {
+bool RasterizerVulkan::ConfigureFromLastDraw(GraphicsPipeline* pipeline) {
+    if (!CanKeepBindingsOf(pipeline) || CurrentDrawBindings(pipeline) != last_draw_bindings) {
         return false;
     }
+    const bool is_indexed = ir_draw->command.args.indexed != 0;
     // Unreported guest writes are seen at the next acquire or command list end. One that lands
     // between two draws with neither in between races the GPU on hardware too.
     if (maxwell3d->BufferGeneration() == last_draw_buffer_generation) {
@@ -666,50 +354,32 @@ bool RasterizerVulkan::ConfigureFromLastDraw(GraphicsPipeline* pipeline, bool is
 }
 
 void RasterizerVulkan::TakeBlockChanges() {
-    if (!VideoCommon::IR::UseBlocks()) {
-        return;
-    }
-    if (VideoCommon::IR::MaxwellFrontend* const ir = maxwell3d->draw_manager->IrFrontend()) {
-        if (ir->HasChanges()) {
-            StateTracker::AddChanges(*maxwell3d, ir->TakeChanges(), pipeline_cache.DynamicGroups());
-        }
+    VideoCommon::IR::MaxwellFrontend& frontend = *maxwell3d->draw_manager->IrFrontend();
+    if (frontend.HasChanges()) {
+        StateTracker::AddChanges(*maxwell3d, frontend.TakeChanges(),
+                                 pipeline_cache.DynamicGroups());
     }
 }
 
 void RasterizerVulkan::SetDrawBlocks(const VideoCommon::IR::DrawBlocks* blocks) {
-    // Direct draws of a channel come in long runs and share one DrawBlocks
-    if (ir_draw == blocks) [[likely]] {
-        return;
-    }
     ir_draw = blocks;
     buffer_cache.ir_draw = blocks;
     texture_cache.ir_draw = blocks;
     pipeline_cache.ir_draw = blocks;
 }
 
-void RasterizerVulkan::Draw(bool is_indexed, u32 instance_count) {
+void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, u32 instance_count) {
     vtg_instance_count = instance_count;
     TakeBlockChanges();
-    if (VideoCommon::IR::UseBlocks()) {
-        if (VideoCommon::IR::MaxwellFrontend* const ir = maxwell3d->draw_manager->IrFrontend()) {
-            SetDrawBlocks(ir->TakeDraw());
-        }
-        if (ir_draw != nullptr &&
-            VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
-            VerifyBlocks(*ir_draw);
-        }
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
+        VerifyDraw(*maxwell3d, *ir_draw);
     }
-    PrepareDraw(is_indexed, DrawArguments::Registers,
-                [this, is_indexed, instance_count](const GraphicsPipeline* pipeline) {
+    PrepareDraw(DrawArguments::Direct, [this](const GraphicsPipeline* pipeline) {
         if (pipeline->IsVtgAsCompute()) {
             DrawVtgAsCompute(pipeline);
             return;
         }
-        const Tegra::Engines::DrawManager::State& draw_state = maxwell3d->draw_manager->GetDrawState();
-        const u32 num_instances{instance_count};
-        const DrawParams draw_params{ir_draw != nullptr
-                                         ? MakeDrawParams(ir_draw->command.args)
-                                         : MakeDrawParams(draw_state, num_instances, is_indexed)};
+        const DrawParams draw_params{MakeDrawParams(ir_draw->command.args)};
         scheduler.Record([pipeline, draw_params](vk::CommandBuffer cmdbuf) {
             if (!pipeline->IsBuilt()) {
                 return;
@@ -733,7 +403,9 @@ bool RasterizerVulkan::SupportsNativeIndexedIndirect() const {
 
 bool RasterizerVulkan::DrawIndirect() {
     TakeBlockChanges();
-    SetDrawBlocks(nullptr);
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
+        VerifyDraw(*maxwell3d, *ir_draw);
+    }
     const Tegra::Engines::DrawManager::IndirectParams& params = maxwell3d->draw_manager->GetIndirectParams();
     if (params.is_byte_count && !device.IsExtTransformFeedbackSupported()) {
         // The macro draws the vertices counted by the byte count it reads on the CPU
@@ -765,8 +437,7 @@ bool RasterizerVulkan::DrawIndirect() {
         return false;
     }
     buffer_cache.SetDrawIndirect(&params);
-    PrepareDraw(params.is_indexed, DrawArguments::Indirect,
-                [this, &params](const GraphicsPipeline* pipeline) {
+    PrepareDraw(DrawArguments::Indirect, [this, &params](const GraphicsPipeline* pipeline) {
         if (pipeline->IsVtgAsCompute()) {
             // Only draws whose stages took their arguments from GPU memory are drawn here. A
             // pipeline that became ready after the arguments were checked has no counts.
@@ -861,7 +532,6 @@ bool RasterizerVulkan::DrawIndirect() {
 
 void RasterizerVulkan::DrawTexture() {
     TakeBlockChanges();
-    SetDrawBlocks(nullptr);
     SCOPE_EXIT {
         gpu.TickWork();
     };
@@ -873,10 +543,10 @@ void RasterizerVulkan::DrawTexture() {
     texture_cache.SynchronizeGraphicsDescriptors();
     texture_cache.UpdateRenderTargets(false);
 
-    UpdateDynamicStates();
+    UpdateDynamicStates(*ir_draw);
 
     query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64,
-                              maxwell3d->regs.zpass_pixel_count_enable);
+                              ir_draw->raster->count_samples != 0);
     const Tegra::Engines::DrawManager::DrawTextureState& draw_texture_state = maxwell3d->draw_manager->GetDrawTextureState();
     Sampler* const sampler = texture_cache.GetGraphicsSampler(draw_texture_state.src_sampler);
     const ImageView& texture = texture_cache.GetImageView(draw_texture_state.src_texture);
@@ -906,22 +576,19 @@ void RasterizerVulkan::DrawTexture() {
     Extent3D src_size = {static_cast<u32>(ScaleSrc(texture.size.width)),
                          static_cast<u32>(ScaleSrc(texture.size.height)), texture.size.depth};
     // DrawTexture follows the same scissor selection and scaling as a regular draw.
-    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
+    const VideoCommon::IR::ViewportsBlock& viewports = *ir_draw->viewports;
     const u32 up_scale = dst_rescaling ? videoSettings.resolution_info.up_scale : 1U;
     const u32 down_shift = dst_rescaling ? videoSettings.resolution_info.down_shift : 0U;
     std::optional<VkRect2D> scissor;
-    if (!regs.viewport_scale_offset_enabled) {
-        scissor = SurfaceClipScissor(regs.surface_clip.x, regs.surface_clip.y,
-                                     regs.surface_clip.width, regs.surface_clip.height,
-                                     up_scale, down_shift);
-    } else if (regs.scissor_test[0].enable) {
-        const Maxwell::ScissorTest& guest_scissor = regs.scissor_test[0];
+    if (viewports.whole_render_area != 0) {
+        scissor = RenderAreaScissor(viewports, up_scale, down_shift);
+    } else if ((viewports.scissor_mask & 1) != 0) {
+        const VideoCommon::IR::ViewportsBlock::Scissor& src = viewports.scissors[0];
         // Reject empty or reversed bounds before GetScissorState converts the extent to u32.
-        if (guest_scissor.max_x <= guest_scissor.min_x ||
-            guest_scissor.max_y <= guest_scissor.min_y) {
+        if (src.max_x <= src.min_x || src.max_y <= src.min_y) {
             scissor = VkRect2D{};
         } else {
-            scissor = GetScissorState(regs, 0, up_scale, down_shift);
+            scissor = GetScissorState(viewports, 0, up_scale, down_shift);
         }
     }
     blit_image.BlitColor(framebuffer, texture.RenderTarget(), texture.ImageHandle(),
@@ -931,15 +598,15 @@ void RasterizerVulkan::DrawTexture() {
 
 void RasterizerVulkan::Clear(u32 layer_count) {
     TakeBlockChanges();
-    SetDrawBlocks(nullptr);
     FlushWork();
     gpu_memory->FlushCaching();
 
     query_cache.NotifySegment(true);
     query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64,
-                              maxwell3d->regs.zpass_pixel_count_enable);
+                              ir_draw->raster->count_samples != 0);
 
-    Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
+    // What is cleared, and with what, is not in the IR yet: the clear_* registers tell it
+    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
     const bool use_color = regs.clear_surface.R || regs.clear_surface.G || regs.clear_surface.B ||
                            regs.clear_surface.A;
     const bool use_depth = regs.clear_surface.Z;
@@ -964,7 +631,7 @@ void RasterizerVulkan::Clear(u32 layer_count) {
         up_scale = videoSettings.resolution_info.up_scale;
         down_shift = videoSettings.resolution_info.down_shift;
     }
-    UpdateViewportsState(regs);
+    UpdateViewportsState(*ir_draw);
 
     VkRect2D default_scissor;
     default_scissor.offset.x = 0;
@@ -973,8 +640,9 @@ void RasterizerVulkan::Clear(u32 layer_count) {
     default_scissor.extent.height = std::numeric_limits<s32>::max();
 
     VkClearRect clear_rect{
-        .rect = regs.clear_control.use_scissor ? GetScissorState(regs, 0, up_scale, down_shift)
-                                               : default_scissor,
+        .rect = regs.clear_control.use_scissor
+                    ? GetScissorState(*ir_draw->viewports, 0, up_scale, down_shift)
+                    : default_scissor,
         .baseArrayLayer = regs.clear_surface.layer,
         .layerCount = layer_count,
     };
@@ -995,7 +663,7 @@ void RasterizerVulkan::Clear(u32 layer_count) {
     const u32 color_attachment = regs.clear_surface.RT;
     if (use_color && framebuffer->HasAspectColorBit(color_attachment)) {
         const VideoCore::Surface::PixelFormat format =
-            VideoCore::Surface::PixelFormatFromRenderTargetFormat(regs.rt[color_attachment].format);
+            ir_draw->targets->output_formats[color_attachment];
         bool is_integer = IsPixelFormatInteger(format);
         bool is_signed = IsPixelFormatSignedInteger(format);
         size_t int_size = PixelComponentSizeBitsInteger(format);
@@ -1083,8 +751,9 @@ void RasterizerVulkan::Clear(u32 layer_count) {
         return;
     }
 
-    if (use_stencil && framebuffer->HasAspectStencilBit() && regs.stencil_front_mask != 0xFF &&
-        regs.stencil_front_mask != 0) {
+    const VideoCommon::IR::DepthStencilBlock::Face& stencil = ir_draw->depth_stencil->front;
+    if (use_stencil && framebuffer->HasAspectStencilBit() && stencil.write_mask != 0xFF &&
+        stencil.write_mask != 0) {
         Region2D dst_region = {
             Offset2D{.x = clear_rect.rect.offset.x, .y = clear_rect.rect.offset.y},
             Offset2D{.x = clear_rect.rect.offset.x + static_cast<s32>(clear_rect.rect.extent.width),
@@ -1095,14 +764,14 @@ void RasterizerVulkan::Clear(u32 layer_count) {
                 const Framebuffer* clear_framebuffer = texture_cache.GetClearFramebuffer(
                     Maxwell::NumRenderTargets, clear_rect.baseArrayLayer + layer);
                 blit_image.ClearDepthStencil(clear_framebuffer, use_depth, regs.clear_depth,
-                                             static_cast<u8>(regs.stencil_front_mask),
-                                             regs.clear_stencil, regs.stencil_front_func_mask,
+                                             static_cast<u8>(stencil.write_mask),
+                                             regs.clear_stencil, stencil.compare_mask,
                                              dst_region);
             }
         } else {
             blit_image.ClearDepthStencil(
-                framebuffer, use_depth, regs.clear_depth, static_cast<u8>(regs.stencil_front_mask),
-                regs.clear_stencil, regs.stencil_front_func_mask, dst_region);
+                framebuffer, use_depth, regs.clear_depth, static_cast<u8>(stencil.write_mask),
+                regs.clear_stencil, stencil.compare_mask, dst_region);
         }
     } else {
         VkClearValue clear_value{};
@@ -1831,7 +1500,7 @@ void RasterizerVulkan::FragmentBarrier() {
 }
 
 bool RasterizerVulkan::TakesIrBlocks() const {
-    return VideoCommon::IR::UseBlocks();
+    return true;
 }
 
 void RasterizerVulkan::TiledCacheBarrier() {
@@ -2146,711 +1815,6 @@ bool AccelerateDMA::ImageToImage(Tegra::MemoryManager& gpu_memory,
     return texture_cache.DmaImageToImage(copy_info, src, dst);
 }
 
-void RasterizerVulkan::UpdateDynamicStates() {
-    Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-    UpdateViewportsState(regs);
-    UpdateScissorsState(regs);
-    UpdateDepthBias(regs);
-    UpdateBlendConstants(regs);
-    UpdateDepthBounds(regs);
-    UpdateStencilFaces(regs);
-    UpdateLineWidth(regs);
-    if (device.IsExtExtendedDynamicStateSupported()) {
-        UpdateCullMode(regs);
-        UpdateDepthCompareOp(regs);
-        UpdateFrontFace(regs);
-        UpdateStencilOp(regs);
-
-        if (state_tracker.TouchStateEnable()) {
-            UpdateDepthBoundsTestEnable(regs);
-            UpdateDepthTestEnable(regs);
-            UpdateDepthWriteEnable(regs);
-            UpdateStencilTestEnable(regs);
-            if (device.IsExtExtendedDynamicState2Supported()) {
-                UpdatePrimitiveRestartEnable(regs);
-                UpdateRasterizerDiscardEnable(regs);
-            }
-            if (device.IsExtExtendedDynamicState3EnablesSupported()) {
-                UpdateLogicOpEnable(regs);
-                UpdateDepthClampEnable(regs);
-            }
-        }
-        // Topology can select a different polygon-offset enable without writing any
-        // of the StateEnable registers. Check it even when that group is clean.
-        if (device.IsExtExtendedDynamicState2Supported()) {
-            UpdateDepthBiasEnable(regs);
-        }
-        if (device.IsExtExtendedDynamicState2ExtrasSupported()) {
-            UpdateLogicOp(regs);
-        }
-        if (device.IsExtExtendedDynamicState3Supported()) {
-            UpdateBlending(regs);
-        }
-    }
-    if (has_dynamic_vertex_input) {
-        UpdateVertexInput(regs);
-    }
-}
-
-void RasterizerVulkan::HandleTransformFeedback() {
-    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-    if (!device.IsExtTransformFeedbackSupported()) {
-        // The pipelines write what transform feedback captures themselves
-        buffer_cache.runtime.SetEmulatedTransformFeedbackEnabled(
-            regs.transform_feedback_enabled != 0);
-        return;
-    }
-    query_cache.CounterEnable(VideoCommon::QueryType::StreamingByteCount,
-                              regs.transform_feedback_enabled);
-    if (regs.transform_feedback_enabled != 0) {
-        UNIMPLEMENTED_IF(regs.IsShaderConfigEnabled(Maxwell::ShaderType::TessellationInit) ||
-                         regs.IsShaderConfigEnabled(Maxwell::ShaderType::Tessellation));
-    }
-}
-
-void RasterizerVulkan::SetDepthCompareOffset(float offset) {
-    if (depth_compare_offset != offset) {
-        depth_compare_offset = offset;
-        state_tracker.InvalidateViewports();
-    }
-}
-
-void RasterizerVulkan::UpdateViewportsState(const VideoCommon::IR::DrawBlocks& blocks) {
-    const float depth_offset = EmulatedDepthCompareOffset(device, blocks);
-    SetDepthCompareOffset(depth_offset);
-    if (!state_tracker.TouchViewports()) {
-        return;
-    }
-    maxwell3d->dirty.flags[Dirty::Scissors] = true;
-    const float scale = texture_cache.IsRescaling() ? videoSettings.resolution_info.up_factor : 1.0f;
-    const ViewportList list = BlockViewports(device, *blocks.viewports, scale, depth_offset);
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify &&
-        !SameViewports(list, RegisterViewports(device, maxwell3d->regs, scale, depth_offset),
-                       scale)) {
-        VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Viewports);
-    }
-    scheduler.Record([this, list](vk::CommandBuffer cmdbuf) {
-        const u32 num_viewports = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
-        cmdbuf.SetViewport(0, vk::Span<VkViewport>(list.data(), num_viewports));
-    });
-}
-
-void RasterizerVulkan::UpdateScissorsState(const VideoCommon::IR::ViewportsBlock& block) {
-    if (!state_tracker.TouchScissors()) {
-        return;
-    }
-    const bool scaled = texture_cache.IsRescaling();
-    const u32 up_scale = scaled ? videoSettings.resolution_info.up_scale : 1U;
-    const u32 down_shift = scaled ? videoSettings.resolution_info.down_shift : 0U;
-    const ScissorList list = BlockScissors(block, up_scale, down_shift);
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
-        const ScissorList from_registers = RegisterScissors(maxwell3d->regs, up_scale, down_shift);
-        if (std::memcmp(&list, &from_registers, sizeof(list)) != 0) {
-            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Viewports);
-        }
-    }
-    scheduler.Record([this, list](vk::CommandBuffer cmdbuf) {
-        const u32 num_scissors = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
-        cmdbuf.SetScissor(0, vk::Span<VkRect2D>(list.data(), num_scissors));
-    });
-}
-
-void RasterizerVulkan::UpdateViewportsState(Tegra::Engines::Maxwell3D::Regs& regs) {
-    const float depth_offset = EmulatedDepthCompareOffset(device, regs);
-    SetDepthCompareOffset(depth_offset);
-    if (!state_tracker.TouchViewports()) {
-        return;
-    }
-    maxwell3d->dirty.flags[Dirty::Scissors] = true;
-    const float scale = texture_cache.IsRescaling() ? videoSettings.resolution_info.up_factor : 1.0f;
-    if (!regs.viewport_scale_offset_enabled) {
-        const VkViewport viewport = SurfaceClipViewport(
-            regs.surface_clip.x, regs.surface_clip.y, regs.surface_clip.width,
-            regs.surface_clip.height,
-            regs.window_origin.mode != Maxwell::WindowOrigin::Mode::UpperLeft, scale);
-        scheduler.Record([this, viewport](vk::CommandBuffer cmdbuf) {
-            const u32 num_viewports = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
-            std::array<VkViewport, Maxwell::NumViewports> viewport_list;
-            viewport_list.fill(viewport);
-            const vk::Span<VkViewport> viewports(viewport_list.data(), num_viewports);
-            cmdbuf.SetViewport(0, viewports);
-        });
-        return;
-    }
-    std::array<VkViewport, Maxwell::NumViewports> viewport_list;
-    for (size_t index = 0; index < viewport_list.size(); ++index) {
-        viewport_list[index] = GetViewportState(device, regs, index, scale, depth_offset);
-    }
-    scheduler.Record([this, viewport_list](vk::CommandBuffer cmdbuf) {
-        const u32 num_viewports = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
-        const vk::Span<VkViewport> viewports(viewport_list.data(), num_viewports);
-        cmdbuf.SetViewport(0, viewports);
-    });
-}
-
-void RasterizerVulkan::UpdateScissorsState(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchScissors()) {
-        return;
-    }
-    const bool scaled = texture_cache.IsRescaling();
-    const u32 up_scale = scaled ? videoSettings.resolution_info.up_scale : 1U;
-    const u32 down_shift = scaled ? videoSettings.resolution_info.down_shift : 0U;
-    if (!regs.viewport_scale_offset_enabled) {
-        const VkRect2D scissor = SurfaceClipScissor(
-            regs.surface_clip.x, regs.surface_clip.y, regs.surface_clip.width,
-            regs.surface_clip.height, up_scale, down_shift);
-        scheduler.Record([this, scissor](vk::CommandBuffer cmdbuf) {
-            const u32 num_scissors = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
-            std::array<VkRect2D, Maxwell::NumViewports> scissor_list;
-            scissor_list.fill(scissor);
-            const vk::Span<VkRect2D> scissors(scissor_list.data(), num_scissors);
-            cmdbuf.SetScissor(0, scissors);
-        });
-        return;
-    }
-    std::array<VkRect2D, Maxwell::NumViewports> scissor_list;
-    for (size_t index = 0; index < scissor_list.size(); ++index) {
-        scissor_list[index] = GetScissorState(regs, index, up_scale, down_shift);
-    }
-    scheduler.Record([this, scissor_list](vk::CommandBuffer cmdbuf) {
-        const u32 num_scissors = std::min<u32>(device.GetMaxViewports(), Maxwell::NumViewports);
-        const vk::Span<VkRect2D> scissors(scissor_list.data(), num_scissors);
-        cmdbuf.SetScissor(0, scissors);
-    });
-}
-
-float RasterizerVulkan::ScaleD24DepthBias(float units) const {
-    if (device.SupportsD24DepthBuffer() || program_id != 0x1006A800016E000ULL) {
-        return units;
-    }
-    // Only activate this in Super Smash Brothers Ultimate
-    // the base formulas can be obtained from here:
-    //   https://docs.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-output-merger-stage-depth-bias
-    const double rescale_factor =
-        static_cast<double>(1ULL << (32 - 24)) / (static_cast<double>(0x1.ep+127));
-    return static_cast<float>(static_cast<double>(units) * rescale_factor);
-}
-
-void RasterizerVulkan::UpdateDepthBias(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchDepthBias()) {
-        return;
-    }
-    float units = regs.depth_bias / 2.0f;
-    const bool is_d24 = regs.zeta.format == Tegra::DepthFormat::Z24_UNORM_S8_UINT ||
-                        regs.zeta.format == Tegra::DepthFormat::X8Z24_UNORM ||
-                        regs.zeta.format == Tegra::DepthFormat::S8Z24_UNORM ||
-                        regs.zeta.format == Tegra::DepthFormat::V8Z24_UNORM;
-    if (is_d24) {
-        units = ScaleD24DepthBias(units);
-    }
-    scheduler.Record([constant = units, clamp = regs.depth_bias_clamp,
-                      factor = regs.slope_scale_depth_bias](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetDepthBias(constant, clamp, factor);
-    });
-}
-
-void RasterizerVulkan::UpdateBlendConstants(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchBlendConstants()) {
-        return;
-    }
-    const std::array blend_color = {regs.blend_color.r, regs.blend_color.g, regs.blend_color.b,
-                                    regs.blend_color.a};
-    scheduler.Record(
-        [blend_color](vk::CommandBuffer cmdbuf) { cmdbuf.SetBlendConstants(blend_color.data()); });
-}
-
-void RasterizerVulkan::UpdateDepthBounds(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchDepthBounds() || !device.CanUseDepthBoundsDynamicState()) {
-        return;
-    }
-    scheduler.Record([min = regs.depth_bounds[0], max = regs.depth_bounds[1]](
-                         vk::CommandBuffer cmdbuf) { cmdbuf.SetDepthBounds(min, max); });
-}
-
-void RasterizerVulkan::UpdateStencilFaces(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchStencilProperties()) {
-        return;
-    }
-    bool update_references = state_tracker.TouchStencilReference();
-    bool update_write_mask = state_tracker.TouchStencilWriteMask();
-    bool update_compare_masks = state_tracker.TouchStencilCompare();
-    if (state_tracker.TouchStencilSide(regs.stencil_two_side_enable != 0)) {
-        update_references = true;
-        update_write_mask = true;
-        update_compare_masks = true;
-    }
-    if (update_references) {
-        [&]() {
-            bool changed;
-            if (regs.stencil_two_side_enable) {
-                const bool front_changed =
-                    state_tracker.CheckStencilReferenceFront(regs.stencil_front_ref);
-                const bool back_changed =
-                    state_tracker.CheckStencilReferenceBack(regs.stencil_back_ref);
-                changed = front_changed || back_changed;
-            } else {
-                const bool front_changed =
-                    state_tracker.CheckStencilReferenceFront(regs.stencil_front_ref);
-                const bool back_changed =
-                    state_tracker.CheckStencilReferenceBack(regs.stencil_front_ref);
-                changed = front_changed || back_changed;
-            }
-            if (!changed) {
-                return;
-            }
-            scheduler.Record([front_ref = regs.stencil_front_ref, back_ref = regs.stencil_back_ref,
-                              two_sided = regs.stencil_two_side_enable](vk::CommandBuffer cmdbuf) {
-                const bool set_back = two_sided && front_ref != back_ref;
-                // Front face
-                cmdbuf.SetStencilReference(set_back ? VK_STENCIL_FACE_FRONT_BIT
-                                                    : VK_STENCIL_FACE_FRONT_AND_BACK,
-                                           front_ref);
-                if (set_back) {
-                    cmdbuf.SetStencilReference(VK_STENCIL_FACE_BACK_BIT, back_ref);
-                }
-            });
-        }();
-    }
-    if (update_write_mask) {
-        [&]() {
-            bool changed;
-            if (regs.stencil_two_side_enable) {
-                const bool front_changed =
-                    state_tracker.CheckStencilWriteMaskFront(regs.stencil_front_mask);
-                const bool back_changed =
-                    state_tracker.CheckStencilWriteMaskBack(regs.stencil_back_mask);
-                changed = front_changed || back_changed;
-            } else {
-                const bool front_changed =
-                    state_tracker.CheckStencilWriteMaskFront(regs.stencil_front_mask);
-                const bool back_changed =
-                    state_tracker.CheckStencilWriteMaskBack(regs.stencil_front_mask);
-                changed = front_changed || back_changed;
-            }
-            if (!changed) {
-                return;
-            }
-            scheduler.Record([front_write_mask = regs.stencil_front_mask,
-                              back_write_mask = regs.stencil_back_mask,
-                              two_sided = regs.stencil_two_side_enable](vk::CommandBuffer cmdbuf) {
-                const bool set_back = two_sided && front_write_mask != back_write_mask;
-                // Front face
-                cmdbuf.SetStencilWriteMask(set_back ? VK_STENCIL_FACE_FRONT_BIT
-                                                    : VK_STENCIL_FACE_FRONT_AND_BACK,
-                                           front_write_mask);
-                if (set_back) {
-                    cmdbuf.SetStencilWriteMask(VK_STENCIL_FACE_BACK_BIT, back_write_mask);
-                }
-            });
-        }();
-    }
-    if (update_compare_masks) {
-        [&]() {
-            bool changed;
-            if (regs.stencil_two_side_enable) {
-                const bool front_changed =
-                    state_tracker.CheckStencilCompareMaskFront(regs.stencil_front_func_mask);
-                const bool back_changed =
-                    state_tracker.CheckStencilCompareMaskBack(regs.stencil_back_func_mask);
-                changed = front_changed || back_changed;
-            } else {
-                const bool front_changed =
-                    state_tracker.CheckStencilCompareMaskFront(regs.stencil_front_func_mask);
-                const bool back_changed =
-                    state_tracker.CheckStencilCompareMaskBack(regs.stencil_front_func_mask);
-                changed = front_changed || back_changed;
-            }
-            if (!changed) {
-                return;
-            }
-            scheduler.Record([front_test_mask = regs.stencil_front_func_mask,
-                              back_test_mask = regs.stencil_back_func_mask,
-                              two_sided = regs.stencil_two_side_enable](vk::CommandBuffer cmdbuf) {
-                const bool set_back = two_sided && front_test_mask != back_test_mask;
-                // Front face
-                cmdbuf.SetStencilCompareMask(set_back ? VK_STENCIL_FACE_FRONT_BIT
-                                                      : VK_STENCIL_FACE_FRONT_AND_BACK,
-                                             front_test_mask);
-                if (set_back) {
-                    cmdbuf.SetStencilCompareMask(VK_STENCIL_FACE_BACK_BIT, back_test_mask);
-                }
-            });
-        }();
-    }
-    state_tracker.ClearStencilReset();
-}
-
-void RasterizerVulkan::UpdateLineWidth(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchLineWidth()) {
-        return;
-    }
-    const float width =
-        regs.line_anti_alias_enable ? regs.line_width_smooth : regs.line_width_aliased;
-    scheduler.Record([width](vk::CommandBuffer cmdbuf) { cmdbuf.SetLineWidth(width); });
-}
-
-void RasterizerVulkan::UpdateCullMode(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchCullMode()) {
-        return;
-    }
-    scheduler.Record([enabled = regs.gl_cull_test_enabled,
-                      cull_face = regs.gl_cull_face](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetCullModeEXT(enabled ? MaxwellToVK::CullFace(cull_face) : VK_CULL_MODE_NONE);
-    });
-}
-
-void RasterizerVulkan::UpdateDepthBoundsTestEnable(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchDepthBoundsTestEnable() || !device.CanUseDepthBoundsDynamicState()) {
-        return;
-    }
-    bool enabled = regs.depth_bounds_enable;
-    if (enabled && !device.IsDepthBoundsSupported()) {
-        LOG_WARNING(Render_Vulkan, "Depth bounds is enabled but not supported");
-        enabled = false;
-    }
-    scheduler.Record([enable = enabled](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetDepthBoundsTestEnableEXT(enable);
-    });
-}
-
-void RasterizerVulkan::UpdateDepthTestEnable(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchDepthTestEnable()) {
-        return;
-    }
-    scheduler.Record([enable = regs.depth_test_enable](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetDepthTestEnableEXT(enable);
-    });
-}
-
-void RasterizerVulkan::UpdateDepthWriteEnable(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchDepthWriteEnable()) {
-        return;
-    }
-    scheduler.Record([enable = regs.depth_write_enabled](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetDepthWriteEnableEXT(enable);
-    });
-}
-
-void RasterizerVulkan::UpdatePrimitiveRestartEnable(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchPrimitiveRestartEnable()) {
-        return;
-    }
-    scheduler.Record([enable = regs.primitive_restart.enabled](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetPrimitiveRestartEnableEXT(enable);
-    });
-}
-
-void RasterizerVulkan::UpdateRasterizerDiscardEnable(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchRasterizerDiscardEnable()) {
-        return;
-    }
-    scheduler.Record([disable = regs.rasterize_enable](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetRasterizerDiscardEnableEXT(disable == 0);
-    });
-}
-
-void RasterizerVulkan::UpdateDepthBiasEnable(Tegra::Engines::Maxwell3D::Regs& regs) {
-    // The guest has separate point, line and polygon enables. Changing topology
-    // selects a different enable even when none of those registers were written.
-    const Tegra::Engines::PrimitiveTopology topology = maxwell3d->draw_manager->GetDrawState().topology;
-    const bool topology_changed = state_tracker.ChangePrimitiveTopology(topology);
-    if (!state_tracker.TouchDepthBiasEnable() && !topology_changed) {
-        return;
-    }
-    constexpr size_t POINT = 0;
-    constexpr size_t LINE = 1;
-    constexpr size_t POLYGON = 2;
-    static constexpr std::array POLYGON_OFFSET_ENABLE_LUT = {
-        POINT,   // Points
-        LINE,    // Lines
-        LINE,    // LineLoop
-        LINE,    // LineStrip
-        POLYGON, // Triangles
-        POLYGON, // TriangleStrip
-        POLYGON, // TriangleFan
-        POLYGON, // Quads
-        POLYGON, // QuadStrip
-        POLYGON, // Polygon
-        LINE,    // LinesAdjacency
-        LINE,    // LineStripAdjacency
-        POLYGON, // TrianglesAdjacency
-        POLYGON, // TriangleStripAdjacency
-        POLYGON, // Patches
-    };
-    const std::array enabled_lut{
-        regs.polygon_offset_point_enable,
-        regs.polygon_offset_line_enable,
-        regs.polygon_offset_fill_enable,
-    };
-    const u32 topology_index = static_cast<u32>(topology);
-    const u32 enable = enabled_lut[POLYGON_OFFSET_ENABLE_LUT[topology_index]];
-    scheduler.Record(
-        [enable](vk::CommandBuffer cmdbuf) { cmdbuf.SetDepthBiasEnableEXT(enable != 0); });
-}
-
-void RasterizerVulkan::UpdateLogicOpEnable(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchLogicOpEnable()) {
-        return;
-    }
-    scheduler.Record([enable = regs.logic_op.enable](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetLogicOpEnableEXT(enable != 0);
-    });
-}
-
-void RasterizerVulkan::UpdateDepthClampEnable(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchDepthClampEnable()) {
-        return;
-    }
-    bool is_enabled = !(regs.viewport_clip_control.geometry_clip ==
-                            Maxwell::ViewportClipControl::GeometryClip::Passthrough ||
-                        regs.viewport_clip_control.geometry_clip ==
-                            Maxwell::ViewportClipControl::GeometryClip::FrustumXYZ ||
-                        regs.viewport_clip_control.geometry_clip ==
-                            Maxwell::ViewportClipControl::GeometryClip::FrustumZ);
-    scheduler.Record(
-        [is_enabled](vk::CommandBuffer cmdbuf) { cmdbuf.SetDepthClampEnableEXT(is_enabled); });
-}
-
-void RasterizerVulkan::UpdateDepthCompareOp(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchDepthCompareOp()) {
-        return;
-    }
-    scheduler.Record([func = regs.depth_test_func](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetDepthCompareOpEXT(MaxwellToVK::ComparisonOp(func));
-    });
-}
-
-void RasterizerVulkan::UpdateFrontFace(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchFrontFace()) {
-        return;
-    }
-
-    VkFrontFace front_face = MaxwellToVK::FrontFace(regs.gl_front_face);
-    if (regs.window_origin.flip_y != 0) {
-        front_face = front_face == VK_FRONT_FACE_CLOCKWISE ? VK_FRONT_FACE_COUNTER_CLOCKWISE
-                                                           : VK_FRONT_FACE_CLOCKWISE;
-    }
-    scheduler.Record(
-        [front_face](vk::CommandBuffer cmdbuf) { cmdbuf.SetFrontFaceEXT(front_face); });
-}
-
-void RasterizerVulkan::UpdateStencilOp(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchStencilOp()) {
-        return;
-    }
-    const Maxwell::StencilOp::Op fail = regs.stencil_front_op.fail;
-    const Maxwell::StencilOp::Op zfail = regs.stencil_front_op.zfail;
-    const Maxwell::StencilOp::Op zpass = regs.stencil_front_op.zpass;
-    const Maxwell::ComparisonOp compare = regs.stencil_front_op.func;
-    if (regs.stencil_two_side_enable) {
-        // Separate stencil op per face
-        const Maxwell::StencilOp::Op back_fail = regs.stencil_back_op.fail;
-        const Maxwell::StencilOp::Op back_zfail = regs.stencil_back_op.zfail;
-        const Maxwell::StencilOp::Op back_zpass = regs.stencil_back_op.zpass;
-        const Maxwell::ComparisonOp back_compare = regs.stencil_back_op.func;
-        scheduler.Record([fail, zfail, zpass, compare, back_fail, back_zfail, back_zpass,
-                          back_compare](vk::CommandBuffer cmdbuf) {
-            cmdbuf.SetStencilOpEXT(VK_STENCIL_FACE_FRONT_BIT, MaxwellToVK::StencilOp(fail),
-                                   MaxwellToVK::StencilOp(zpass), MaxwellToVK::StencilOp(zfail),
-                                   MaxwellToVK::ComparisonOp(compare));
-            cmdbuf.SetStencilOpEXT(VK_STENCIL_FACE_BACK_BIT, MaxwellToVK::StencilOp(back_fail),
-                                   MaxwellToVK::StencilOp(back_zpass),
-                                   MaxwellToVK::StencilOp(back_zfail),
-                                   MaxwellToVK::ComparisonOp(back_compare));
-        });
-    } else {
-        // Front face defines the stencil op of both faces
-        scheduler.Record([fail, zfail, zpass, compare](vk::CommandBuffer cmdbuf) {
-            cmdbuf.SetStencilOpEXT(VK_STENCIL_FACE_FRONT_AND_BACK, MaxwellToVK::StencilOp(fail),
-                                   MaxwellToVK::StencilOp(zpass), MaxwellToVK::StencilOp(zfail),
-                                   MaxwellToVK::ComparisonOp(compare));
-        });
-    }
-}
-
-void RasterizerVulkan::UpdateLogicOp(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchLogicOp()) {
-        return;
-    }
-    const u32 op_value = static_cast<u32>(regs.logic_op.op);
-    VkLogicOp op = op_value >= 0x1500 && op_value < 0x1510 ? static_cast<VkLogicOp>(op_value - 0x1500)
-                                                      : VK_LOGIC_OP_NO_OP;
-    scheduler.Record([op](vk::CommandBuffer cmdbuf) { cmdbuf.SetLogicOpEXT(op); });
-}
-
-void RasterizerVulkan::UpdateBlending(Tegra::Engines::Maxwell3D::Regs& regs) {
-    // Blending is off for an integer target, and that is read from the targets' formats, which
-    // do not dirty the blend state: a draw that only switches a target between a float and an
-    // integer format has to record the enables again. The raw formats are compared first, so a
-    // draw whose targets did not change converts nothing.
-    u64 target_formats = 0;
-    for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
-        target_formats |= u64{static_cast<u8>(regs.rt[index].format)} << (index * 8);
-    }
-    bool targets_changed = false;
-    if (target_formats != last_target_formats) {
-        last_target_formats = target_formats;
-        u32 integer_targets = 0;
-        for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
-            const Tegra::RenderTargetFormat rt_format = regs.rt[index].format;
-            if (rt_format != Tegra::RenderTargetFormat::NONE &&
-                IsPixelFormatInteger(
-                    VideoCore::Surface::PixelFormatFromRenderTargetFormat(rt_format))) {
-                integer_targets |= 1U << index;
-            }
-        }
-        targets_changed = integer_targets != last_integer_targets;
-        last_integer_targets = integer_targets;
-    }
-    if (!state_tracker.TouchBlending() && !targets_changed) {
-        return;
-    }
-
-    if (state_tracker.TouchColorMask()) {
-        std::array<VkColorComponentFlags, Maxwell::NumRenderTargets> setup_masks{};
-        for (size_t index = 0; index < Maxwell::NumRenderTargets; index++) {
-            const Maxwell::ColorMask& mask = regs.color_mask[regs.color_mask_common ? 0 : index];
-            VkColorComponentFlags& current = setup_masks[index];
-            if (mask.R) {
-                current |= VK_COLOR_COMPONENT_R_BIT;
-            }
-            if (mask.G) {
-                current |= VK_COLOR_COMPONENT_G_BIT;
-            }
-            if (mask.B) {
-                current |= VK_COLOR_COMPONENT_B_BIT;
-            }
-            if (mask.A) {
-                current |= VK_COLOR_COMPONENT_A_BIT;
-            }
-        }
-        scheduler.Record([setup_masks](vk::CommandBuffer cmdbuf) {
-            cmdbuf.SetColorWriteMaskEXT(0, setup_masks);
-        });
-    }
-
-    if (state_tracker.TouchBlendEnable() || targets_changed) {
-        std::array<VkBool32, Maxwell::NumRenderTargets> setup_enables{};
-        for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
-            // Blending is not defined for integer formats.
-            const bool is_integer = ((last_integer_targets >> index) & 1) != 0;
-            setup_enables[index] =
-                regs.blend.enable[index] != 0 && !is_integer ? VK_TRUE : VK_FALSE;
-        }
-        scheduler.Record([setup_enables](vk::CommandBuffer cmdbuf) {
-            cmdbuf.SetColorBlendEnableEXT(0, setup_enables);
-        });
-    }
-
-    if (state_tracker.TouchBlendEquations()) {
-        std::array<VkColorBlendEquationEXT, Maxwell::NumRenderTargets> setup_blends{};
-        for (size_t index = 0; index < Maxwell::NumRenderTargets; index++) {
-            const auto blend_setup = [&]<typename T>(const T& guest_blend) {
-                VkColorBlendEquationEXT& host_blend = setup_blends[index];
-                host_blend.srcColorBlendFactor = MaxwellToVK::BlendFactor(guest_blend.color_source);
-                host_blend.dstColorBlendFactor = MaxwellToVK::BlendFactor(guest_blend.color_dest);
-                host_blend.colorBlendOp = MaxwellToVK::BlendEquation(guest_blend.color_op);
-                host_blend.srcAlphaBlendFactor = MaxwellToVK::BlendFactor(guest_blend.alpha_source);
-                host_blend.dstAlphaBlendFactor = MaxwellToVK::BlendFactor(guest_blend.alpha_dest);
-                host_blend.alphaBlendOp = MaxwellToVK::BlendEquation(guest_blend.alpha_op);
-            };
-            if (!regs.blend_per_target_enabled) {
-                blend_setup(regs.blend);
-                continue;
-            }
-            blend_setup(regs.blend_per_target[index]);
-        }
-        scheduler.Record([setup_blends](vk::CommandBuffer cmdbuf) {
-            cmdbuf.SetColorBlendEquationEXT(0, setup_blends);
-        });
-    }
-}
-
-void RasterizerVulkan::UpdateStencilTestEnable(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!state_tracker.TouchStencilTestEnable()) {
-        return;
-    }
-    scheduler.Record([enable = regs.stencil_enable](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetStencilTestEnableEXT(enable);
-    });
-}
-
-void RasterizerVulkan::UpdateVertexInput(Tegra::Engines::Maxwell3D::Regs& regs) {
-    if (!maxwell3d->dirty.flags[Dirty::VertexInput]) {
-        return;
-    }
-    RefreshVertexInput(regs);
-}
-
-void RasterizerVulkan::RefreshVertexInput(Tegra::Engines::Maxwell3D::Regs& regs) {
-    boost::container::static_vector<VkVertexInputBindingDescription2EXT, 32> bindings;
-    boost::container::static_vector<VkVertexInputAttributeDescription2EXT, 32> attributes;
-
-    // vkCmdSetVertexInputEXT replaces the complete vertex input state. In particular, attributes
-    // absent from the command become undefined, even when only one guest attribute was dirty.
-    const u32 max_attributes = Maxwell::NumVertexAttributes;
-    const u32 max_bindings = Maxwell::NumVertexArrays;
-    static_assert(max_attributes == VertexInputMapping::NUM_SLOTS &&
-                  max_bindings == VertexInputMapping::NUM_SLOTS);
-    u32 used_bindings{};
-    for (u32 index = 0; index < max_attributes; ++index) {
-        const Maxwell::VertexAttribute attribute{regs.vertex_attrib_format[index]};
-        const u32 binding{attribute.buffer};
-        if (attribute.constant || binding >= max_bindings) {
-            continue;
-        }
-        VkFormat& format = vertex_format_cache[(static_cast<u32>(attribute.type.Value()) << 6) |
-                                               static_cast<u32>(attribute.size.Value())];
-        if (format == VK_FORMAT_UNDEFINED) [[unlikely]] {
-            format = MaxwellToVK::VertexFormat(device, attribute.type, attribute.size);
-        }
-        attributes.push_back({
-            .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT,
-            .pNext = nullptr,
-            .location = index,
-            .binding = binding,
-            .format = format,
-            .offset = attribute.offset,
-        });
-        used_bindings |= u32{1} << binding;
-    }
-    while (used_bindings != 0) {
-        const u32 binding = static_cast<u32>(std::countr_zero(used_bindings));
-        used_bindings &= used_bindings - 1;
-        const Maxwell::VertexStream& input_binding{regs.vertex_streams[binding]};
-        const bool is_instanced{regs.vertex_stream_instances.IsInstancingEnabled(binding)};
-        bindings.push_back({
-            .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_BINDING_DESCRIPTION_2_EXT,
-            .pNext = nullptr,
-            .binding = binding,
-            .stride = input_binding.stride,
-            .inputRate = is_instanced ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX,
-            .divisor = is_instanced ? input_binding.frequency : 1,
-        });
-    }
-    ClearVertexInputFlags();
-    scheduler.Record([bindings, attributes](vk::CommandBuffer cmdbuf) {
-        cmdbuf.SetVertexInputEXT(bindings, attributes);
-    });
-}
-
-void RasterizerVulkan::ClearVertexInputFlags() {
-    // Clear the per-slot flags together instead of 64 read/modify/write operations.
-    static const Tegra::Engines::Maxwell3D::DirtyState::Flags clean_mask = [] {
-        Tegra::Engines::Maxwell3D::DirtyState::Flags mask;
-        mask.set();
-        mask.reset(Dirty::VertexInput);
-        for (size_t index = 0; index < Maxwell::NumVertexAttributes; ++index) {
-            mask.reset(Dirty::VertexAttribute0 + index);
-        }
-        for (size_t index = 0; index < Maxwell::NumVertexArrays; ++index) {
-            mask.reset(Dirty::VertexBinding0 + index);
-        }
-        return mask;
-    }();
-    maxwell3d->dirty.flags &= clean_mask;
-}
-
 void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) {
     CreateChannel(channel);
     {
@@ -2864,8 +1828,6 @@ void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) 
 }
 
 void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
-    // They belong to the channel
-    SetDrawBlocks(nullptr);
     const s32 channel_id = channel.bind_id;
     BindToChannel(channel_id);
     {
@@ -2875,6 +1837,7 @@ void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
     }
     pipeline_cache.BindToChannel(channel_id);
     query_cache.BindToChannel(channel_id);
+    SetDrawBlocks(&channel.maxwell_3d->draw_manager->IrFrontend()->Blocks());
     state_tracker.ChangeChannel(channel);
     state_tracker.InvalidateState();
     // The buffer changes of another channel are not recorded in this one
@@ -2882,9 +1845,11 @@ void RasterizerVulkan::BindChannel(Tegra::Control::ChannelState& channel) {
 }
 
 void RasterizerVulkan::ReleaseChannel(s32 channel_id) {
-    // They belong to the channel
-    SetDrawBlocks(nullptr);
     EraseChannel(channel_id);
+    if (current_channel_id == UNSET_CHANNEL) {
+        // The blocks belong to the channel
+        SetDrawBlocks(nullptr);
+    }
     {
         std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
         texture_cache.EraseChannel(channel_id);

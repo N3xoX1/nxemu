@@ -497,7 +497,7 @@ add_custom_command(
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/vertex_input/extract.py"
         "${CMAKE_SOURCE_DIR}" "${_vertex_input_generated}"
     DEPENDS vertex_input/extract.py
-        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_rasterizer.cpp"
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_draw_state.cpp"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_buffer_cache.cpp"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/maxwell_to_vk.cpp"

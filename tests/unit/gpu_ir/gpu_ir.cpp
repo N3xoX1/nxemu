@@ -167,8 +167,8 @@ void TestWholeRenderArea() {
         regs->window_origin.mode.Assign(lower_left ? Regs::WindowOrigin::Mode::LowerLeft
                                                    : Regs::WindowOrigin::Mode::UpperLeft);
         const ViewportsBlock block = Viewports(*regs);
-        Check(block.whole_render_area == 1 && block.scissor_mask == 0xFFFF,
-              "no transform: the whole area, and every scissor cuts");
+        Check(block.whole_render_area == 1 && block.scissor_mask == 0,
+              "no transform: the whole area, and no scissor of the guest");
         const ViewportsBlock::Viewport& viewport = block.viewports[15];
         Check(std::signbit(viewport.height) == lower_left, "the sign of the height is the origin");
         Check(viewport.x == 8.0f && viewport.width == 128.0f &&
@@ -176,11 +176,22 @@ void TestWholeRenderArea() {
                   std::abs(viewport.height) == 192.0f && viewport.min_depth == 0.0f &&
                   viewport.max_depth == 1.0f,
               "the viewport is the surface clip");
-        const ViewportsBlock::Scissor& scissor = block.scissors[15];
-        Check(scissor.min_x == 8 && scissor.min_y == 12 && scissor.max_x == 136 &&
-                  scissor.max_y == 204,
-              "the scissor is the surface clip");
     }
+    // Clears keep the scissors of the guest there, in rows from the top
+    regs->scissor_test[2].enable = 1;
+    regs->scissor_test[2].min_x.Assign(16);
+    regs->scissor_test[2].max_x.Assign(32);
+    regs->scissor_test[2].min_y.Assign(10);
+    regs->scissor_test[2].max_y.Assign(50);
+    const ViewportsBlock cut = Viewports(*regs);
+    const ViewportsBlock::Scissor& scissor = cut.scissors[2];
+    Check(cut.whole_render_area == 1 && cut.scissor_mask == 1U << 2 && scissor.min_x == 16 &&
+              scissor.max_x == 32 && scissor.min_y == 142 && scissor.max_y == 182,
+          "the scissors of the guest stay with the whole area");
+    // Draws are cut by the area: the host scissors follow it
+    regs->surface_clip.x.Assign(9);
+    Check((ChangesBetween(cut, Viewports(*regs)).groups & GroupBit(StateGroup::Scissors)) != 0,
+          "a moved area changes what cuts the draws");
     // An empty area must still say which way is up
     regs->surface_clip.height.Assign(0);
     Check(std::signbit(Viewports(*regs).viewports[0].height), "an empty area keeps its origin");
@@ -440,6 +451,42 @@ void TestResourceTables() {
           "linked samplers are indexed by the image");
 }
 
+void TestTransformFeedback() {
+    std::unique_ptr<Regs> regs = EmptyRegs();
+    Regs::TransformFeedback::Buffer& buffer = regs->transform_feedback.buffers[1];
+    buffer.enable = 1;
+    buffer.address_high = 3;
+    buffer.address_low = 0x1000;
+    buffer.size = -1;
+    buffer.start_offset = -0x100;
+    regs->transform_feedback.controls[1].stream = 2;
+    regs->transform_feedback.controls[1].varying_count = 5;
+    regs->transform_feedback.controls[1].stride = 20;
+    regs->stream_out_layout[1][0].attribute0.Assign(0x1C);
+    regs->stream_out_layout[1][0].attribute3.Assign(0x1F);
+    regs->stream_out_layout[1][1].attribute0.Assign(0x20);
+    const TransformFeedbackBlock off = Lowered<TransformFeedbackBlock>(*regs);
+    const TransformFeedbackBlock zero = ZeroBlock<TransformFeedbackBlock>();
+    Check(std::memcmp(&off, &zero, sizeof(zero)) == 0, "captures that are off have no state");
+    regs->transform_feedback_enabled = 1;
+    const TransformFeedbackBlock block = Lowered<TransformFeedbackBlock>(*regs);
+    const TransformFeedbackBlock::Buffer& capture = block.buffers[1];
+    Check(block.enable == 1 && capture.enable == 1 && block.buffers[0].enable == 0 &&
+              capture.address == 0x3'0000'0F00 && capture.size == -1,
+          "the capture starts at its offset, which can be negative");
+    Check(capture.stream == 2 && capture.output_count == 5 && capture.stride == 20,
+          "layout of a capture");
+    Check(block.outputs[1][0] == 0x1C && block.outputs[1][3] == 0x1F &&
+              block.outputs[1][4] == 0x20 && block.outputs[0][0] == 0,
+          "captured outputs, in order");
+
+    // Games move the buffers between draws: the pipeline stays
+    buffer.address_low = 0x2000;
+    Check(ChangesBetween(block, Lowered<TransformFeedbackBlock>(*regs)).groups ==
+              GroupBit(StateGroup::CaptureBuffers),
+          "a moved capture buffer");
+}
+
 /// Other values for a register. Formats and sample modes are ones that exist: converting others
 /// asserts.
 std::array<std::uint32_t, 5> OtherValues(std::size_t reg, std::uint32_t old) {
@@ -496,6 +543,7 @@ void TestRegisterKinds() {
         for (std::size_t i = 0; i < ProgramsBlock::Count; ++i) {
             regs->pipelines[i].enable.Assign(1);
         }
+        regs->transform_feedback_enabled = transform ? 1 : 0;
         regs->line_anti_alias_enable = transform ? 1 : 0;
         regs->stencil_two_side_enable = 1;
         regs->alpha_test_enabled = 1;
@@ -587,6 +635,8 @@ void TestStateChanges() {
     TestBytes<BlendBlock>(BlockKind::Blend, 1);
     TestBytes<VertexInputBlock>(BlockKind::VertexInput, 0);
     TestBytes<ResourceTablesBlock>(BlockKind::ResourceTables, 0);
+    TestBytes<TransformFeedbackBlock>(BlockKind::TransformFeedback,
+                                      (TransformFeedbackBlock::Count + 1) * 4);
 
     // The groups of the kinds do not overlap, and only the index buffer has no block
     GroupMask groups = GroupBit(StateGroup::IndexBuffer);
@@ -729,6 +779,7 @@ int main() {
     TestBlend();
     TestVertexInput();
     TestResourceTables();
+    TestTransformFeedback();
     TestRegisterKinds();
     TestProgramTable();
     if (failures != 0) {

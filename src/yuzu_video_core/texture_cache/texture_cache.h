@@ -31,7 +31,7 @@
 #include "yuzu_video_core/texture_cache/texture_cache_base.h"
 #include "yuzu_video_core/texture_cache/util.h"
 #include "yuzu_video_core/textures/swizzle_range.h"
-#include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/draw_blocks.h"
 
 namespace VideoCommon
 {
@@ -1678,7 +1678,6 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
     }
     if (const VideoCommon::IR::TargetsBlock * const block = ir_draw != nullptr ? ir_draw->targets : nullptr)
     {
-        // Step 3 of the GPU IR: output slots and render area come from the draw's block
         bool differs = clip_width != block->render_width || clip_height != block->render_height;
         for (size_t index = 0; index < NUM_RT; ++index)
         {
@@ -4558,7 +4557,6 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count
     const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
     if (const VideoCommon::IR::TargetsBlock * const block = ir_draw != nullptr ? ir_draw->targets : nullptr)
     {
-        // Step 3 of the GPU IR: the target comes from the draw's block
         const VideoCommon::IR::TargetsBlock::Surface & surface = block->colors[index];
         std::optional<ImageInfo> info;
         if (surface.address != 0)
@@ -4607,11 +4605,8 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count
 template <class P>
 ImageViewId TextureCache<P>::FindDepthBuffer(u32 clear_layer_count)
 {
-    const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
     if (const VideoCommon::IR::TargetsBlock * const block = ir_draw != nullptr ? ir_draw->targets : nullptr)
     {
-        // Step 3 of the GPU IR: the target comes from the draw's block. Verify compares it
-        // with the register path below.
         const VideoCommon::IR::TargetsBlock::Surface & surface = block->depth;
         std::optional<ImageInfo> info;
         if (surface.address != 0)

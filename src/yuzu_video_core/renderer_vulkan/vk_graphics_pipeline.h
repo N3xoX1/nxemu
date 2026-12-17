@@ -266,9 +266,9 @@ public:
         gpu_memory = gpu_memory_;
     }
 
-    /// Blocks of the direct draw to configure for, null to read the registers
-    void SetBlocks(const VideoCommon::IR::DrawBlocks* blocks) noexcept {
-        ir_draw = blocks;
+    /// The draw to configure for
+    void SetBlocks(const VideoCommon::IR::DrawBlocks& blocks) noexcept {
+        ir_draw = &blocks;
     }
 
 private:
@@ -280,7 +280,7 @@ private:
     /// Runs the vertex stage as compute to write what transform feedback captures
     void ConfigureTransformFeedback(bool is_indexed);
 
-    // State of the draw, from its blocks or from the registers
+    // State of the draw
     [[nodiscard]] bool HasLinkedSamplers() const;
     [[nodiscard]] bool HasLowerLeftOrigin() const;
     [[nodiscard]] VkExtent2D GuestRenderArea() const;

@@ -911,7 +911,7 @@ public:
     explicit HLE_TransformFeedbackSetup(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
     u32 WrittenIrKinds() const override {
-        return 0;
+        return VideoCommon::IR::KindBit(VideoCommon::IR::BlockKind::TransformFeedback);
     }
 
     bool Draws() const override {

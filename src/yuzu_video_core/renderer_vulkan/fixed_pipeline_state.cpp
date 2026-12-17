@@ -14,6 +14,7 @@
 
 namespace Vulkan {
 namespace {
+namespace IR = VideoCommon::IR;
 using VideoCore::Surface::PixelFormat;
 
 constexpr size_t POINT = 0;
@@ -49,6 +50,20 @@ void RefreshXfbState(VideoCommon::TransformFeedbackState& state, const Maxwell& 
     state.varyings = regs.stream_out_layout;
 }
 
+void RefreshXfbState(VideoCommon::TransformFeedbackState& state,
+                     const IR::TransformFeedbackBlock& block) {
+    std::ranges::transform(block.buffers, state.layouts.begin(),
+                           [](const IR::TransformFeedbackBlock::Buffer& buffer) {
+                               return VideoCommon::TransformFeedbackState::Layout{
+                                   .stream = buffer.stream,
+                                   .varying_count = buffer.output_count,
+                                   .stride = buffer.stride,
+                               };
+                           });
+    static_assert(sizeof(state.varyings) == sizeof(block.outputs));
+    std::memcpy(&state.varyings, &block.outputs, sizeof(state.varyings));
+}
+
 bool IsSecondSourceFactor(Maxwell::Blend::Factor factor) {
     using Factor = Maxwell::Blend::Factor;
     switch (factor) {
@@ -66,7 +81,6 @@ bool IsSecondSourceFactor(Maxwell::Blend::Factor factor) {
     }
 }
 
-namespace IR = VideoCommon::IR;
 
 /// The key stores color formats with the numbers of the Maxwell registers
 struct ColorFormatNumbers {
@@ -171,21 +185,6 @@ bool FixedPipelineState::UsesDualSourceBlend(const Maxwell& regs) noexcept {
     };
     return regs.blend_per_target_enabled ? uses_second_source(regs.blend_per_target[0])
                                          : uses_second_source(regs.blend);
-}
-
-void FixedPipelineState::Refresh(Tegra::Engines::Maxwell3D& maxwell3d, DynamicFeatures& features) {
-    RefreshFlags dirty{
-        maxwell3d.dirty.flags[Dirty::VertexInput],
-        maxwell3d.dirty.flags[Dirty::ViewportSwizzles],
-        maxwell3d.dirty.flags[Dirty::Blending],
-        maxwell3d.dirty.flags[Dirty::BlendEnable],
-    };
-    RefreshFromRegisters(maxwell3d.regs, maxwell3d.draw_manager->GetDrawState().topology,
-                         maxwell3d.engine_state, features, dirty);
-    maxwell3d.dirty.flags[Dirty::VertexInput] = dirty.vertex_input;
-    maxwell3d.dirty.flags[Dirty::ViewportSwizzles] = dirty.viewport_swizzles;
-    maxwell3d.dirty.flags[Dirty::Blending] = dirty.blending;
-    maxwell3d.dirty.flags[Dirty::BlendEnable] = dirty.blend_enable;
 }
 
 void FixedPipelineState::RefreshFromRegisters(const Maxwell& regs,
@@ -388,7 +387,10 @@ void FixedPipelineState::RefreshFromBlocks(const IR::DrawBlocks& blocks,
     extended_dynamic_state_3_blend.Assign(features.has_extended_dynamic_state_3_blend ? 1 : 0);
     extended_dynamic_state_3_enables.Assign(features.has_extended_dynamic_state_3_enables ? 1 : 0);
     dynamic_vertex_input.Assign(features.has_dynamic_vertex_input ? 1 : 0);
-    // Draws with transform feedback have no blocks: xfb_enabled stays 0
+    xfb_enabled.Assign(blocks.transform_feedback->enable);
+    if (xfb_enabled) {
+        RefreshXfbState(xfb_state, *blocks.transform_feedback);
+    }
     ndc_minus_one_to_one.Assign(raster.negative_one_to_one);
     polygon_mode.Assign(static_cast<u32>(raster.polygon_mode));
     tessellation_primitive.Assign(static_cast<u32>(raster.tess_primitive));

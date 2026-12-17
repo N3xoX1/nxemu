@@ -1,24 +1,26 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Dynamic state of the direct draws that come as GPU IR blocks
-
+// Dynamic state of the draws, from their GPU IR blocks
 
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstring>
+#include <limits>
 
 #include <boost/container/static_vector.hpp>
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
+#include "video_settings.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#include "yuzu_video_core/ir/maxwell_frontend.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/renderer_vulkan/ir_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
+#include "yuzu_video_core/renderer_vulkan/surface_clip_state.h"
+#include "yuzu_video_core/renderer_vulkan/vk_draw_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_rasterizer.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
@@ -56,7 +58,218 @@ bool SameBytes(const T& lhs, const T& rhs) {
     return std::memcmp(&lhs, &rhs, sizeof(T)) == 0;
 }
 
+/// Returns the depth offset that lets ordered depth tests pass on values a 24-bit buffer would
+/// store as equal, for hosts that keep those buffers in a floating point format
+// TODO: confirm on AMD for safety
+float EmulatedDepthCompareOffset(const Device& device, const IR::DrawBlocks& blocks) {
+    const IR::DepthStencilBlock& state = *blocks.depth_stencil;
+    if (device.SupportsD24DepthBuffer() || state.depth_test == 0 || state.depth_write != 0) {
+        return 0.0f;
+    }
+    switch (blocks.targets->depth_format) {
+    case PixelFormat::S8_UINT_D24_UNORM:
+    case PixelFormat::D24_UNORM_S8_UINT:
+    case PixelFormat::X8_D24_UNORM:
+        break;
+    default:
+        return 0.0f;
+    }
+    static constexpr float step = 1.0f / 16777215.0f;
+    switch (state.depth_compare) {
+    case IR::CompareOp::GreaterEqual:
+        return step;
+    case IR::CompareOp::LessEqual:
+        return -step;
+    default:
+        return 0.0f;
+    }
+}
+
+/// The render area, which the viewports of a block with whole_render_area are
+struct RenderArea {
+    u32 x;
+    u32 y;
+    u32 width;
+    u32 height;
+    bool upside_down;
+};
+
+RenderArea ToRenderArea(const IR::ViewportsBlock& block) {
+    const IR::ViewportsBlock::Viewport& src = block.viewports[0];
+    const bool upside_down = std::signbit(src.height);
+    return RenderArea{
+        .x = static_cast<u32>(src.x),
+        .y = static_cast<u32>(upside_down ? src.y + src.height : src.y),
+        .width = static_cast<u32>(src.width),
+        .height = static_cast<u32>(std::abs(src.height)),
+        .upside_down = upside_down,
+    };
+}
+
+ViewportList BlockViewports(const Device& device, const IR::ViewportsBlock& block, float scale,
+                            float depth_offset) {
+    ViewportList list;
+    if (block.whole_render_area != 0) {
+        const RenderArea area = ToRenderArea(block);
+        list.fill(SurfaceClipViewport(area.x, area.y, area.width, area.height, area.upside_down,
+                                      scale));
+        return list;
+    }
+    for (size_t index = 0; index < list.size(); ++index) {
+        list[index] = GetViewportState(device, block, index, scale, depth_offset);
+    }
+    return list;
+}
+
+ScissorList BlockScissors(const IR::ViewportsBlock& block, u32 up_scale, u32 down_shift) {
+    ScissorList list;
+    if (block.whole_render_area != 0) {
+        list.fill(RenderAreaScissor(block, up_scale, down_shift));
+        return list;
+    }
+    for (size_t index = 0; index < list.size(); ++index) {
+        list[index] = GetScissorState(block, index, up_scale, down_shift);
+    }
+    return list;
+}
+
 } // Anonymous namespace
+
+float ScaleViewportValue(float value, float scale) {
+    float new_value = value * scale;
+    if (scale < 1.0f) {
+        const bool sign = std::signbit(value);
+        new_value = std::round(std::abs(new_value));
+        new_value = sign ? -new_value : new_value;
+    }
+    return new_value;
+}
+
+VkViewport MakeHostViewport(const Device& device, float x, float y, float width, float height,
+                            float min_depth, float max_depth, bool negative_y) {
+    if (!device.IsNvViewportSwizzleSupported() && negative_y) {
+        // Flip by viewport height
+        y += height;
+        height = -height;
+    }
+    VkViewport viewport{
+        .x = x,
+        .y = y,
+        .width = width != 0.0f ? width : 1.0f,
+        .height = height != 0.0f ? height : 1.0f,
+        .minDepth = min_depth,
+        .maxDepth = max_depth,
+    };
+    if (!device.IsExtDepthRangeUnrestrictedSupported()) {
+        viewport.minDepth = std::clamp(viewport.minDepth, 0.0f, 1.0f);
+        viewport.maxDepth = std::clamp(viewport.maxDepth, 0.0f, 1.0f);
+    }
+    return viewport;
+}
+
+VkViewport GetViewportState(const Device& device, const IR::ViewportsBlock& block,
+                            size_t index, float scale, float depth_offset) {
+    const IR::ViewportsBlock::Viewport& src = block.viewports[index];
+    return MakeHostViewport(device, ScaleViewportValue(src.x, scale),
+                            ScaleViewportValue(src.y, scale), ScaleViewportValue(src.width, scale),
+                            ScaleViewportValue(src.height, scale), src.min_depth + depth_offset,
+                            src.max_depth + depth_offset,
+                            src.swizzle[1] == IR::ViewportSwizzle::NegativeY);
+}
+
+VkRect2D MakeScissor(s32 min_x, s32 max_x, s32 min_y, s32 max_y, u32 up_scale, u32 down_shift) {
+    const auto scale_up = [&](s32 value) -> s32 {
+        if (value == 0) {
+            return 0U;
+        }
+        const s32 upset = value * up_scale;
+        s32 acumm = 0;
+        if ((up_scale >> down_shift) == 0) {
+            acumm = upset % 2;
+        }
+        const s32 converted_value = (value * up_scale) >> down_shift;
+        return value < 0 ? std::min<s32>(converted_value - acumm, -1)
+                         : std::max<s32>(converted_value + acumm, 1);
+    };
+    min_y = std::max(min_y, 0);
+    max_y = std::max(max_y, 0);
+    VkRect2D scissor;
+    scissor.offset.x = scale_up(min_x);
+    scissor.offset.y = scale_up(min_y);
+    scissor.extent.width = scale_up(max_x - min_x);
+    scissor.extent.height = scale_up(max_y - min_y);
+    return scissor;
+}
+
+VkRect2D GetScissorState(const IR::ViewportsBlock& block, size_t index, u32 up_scale,
+                         u32 down_shift) {
+    if ((block.scissor_mask >> index & 1) == 0) {
+        return VkRect2D{.offset = {0, 0},
+                        .extent = {static_cast<u32>(std::numeric_limits<s32>::max()),
+                                   static_cast<u32>(std::numeric_limits<s32>::max())}};
+    }
+    const IR::ViewportsBlock::Scissor& src = block.scissors[index];
+    return MakeScissor(src.min_x, src.max_x, src.min_y, src.max_y, up_scale, down_shift);
+}
+
+VkRect2D RenderAreaScissor(const IR::ViewportsBlock& block, u32 up_scale, u32 down_shift) {
+    const RenderArea area = ToRenderArea(block);
+    return SurfaceClipScissor(area.x, area.y, area.width, area.height, up_scale, down_shift);
+}
+
+void RasterizerVulkan::SetDepthCompareOffset(float offset) {
+    if (depth_compare_offset != offset) {
+        depth_compare_offset = offset;
+        state_tracker.InvalidateViewports();
+    }
+}
+
+void RasterizerVulkan::UpdateViewportsState(const IR::DrawBlocks& blocks) {
+    const float depth_offset = EmulatedDepthCompareOffset(device, blocks);
+    SetDepthCompareOffset(depth_offset);
+    if (!state_tracker.TouchViewports()) {
+        return;
+    }
+    maxwell3d->dirty.flags[Dirty::Scissors] = true;
+    const float scale = texture_cache.IsRescaling() ? videoSettings.resolution_info.up_factor : 1.0f;
+    const ViewportList list = BlockViewports(device, *blocks.viewports, scale, depth_offset);
+    if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
+        VerifyViewports(device, maxwell3d->regs, list, scale, depth_offset);
+    }
+    scheduler.Record([this, list](vk::CommandBuffer cmdbuf) {
+        const u32 num_viewports = std::min<u32>(device.GetMaxViewports(), IR::ViewportsBlock::Count);
+        cmdbuf.SetViewport(0, vk::Span<VkViewport>(list.data(), num_viewports));
+    });
+}
+
+void RasterizerVulkan::UpdateScissorsState(const IR::ViewportsBlock& block) {
+    if (!state_tracker.TouchScissors()) {
+        return;
+    }
+    const bool scaled = texture_cache.IsRescaling();
+    const u32 up_scale = scaled ? videoSettings.resolution_info.up_scale : 1U;
+    const u32 down_shift = scaled ? videoSettings.resolution_info.down_shift : 0U;
+    const ScissorList list = BlockScissors(block, up_scale, down_shift);
+    if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
+        VerifyScissors(maxwell3d->regs, list, up_scale, down_shift);
+    }
+    scheduler.Record([this, list](vk::CommandBuffer cmdbuf) {
+        const u32 num_scissors = std::min<u32>(device.GetMaxViewports(), IR::ViewportsBlock::Count);
+        cmdbuf.SetScissor(0, vk::Span<VkRect2D>(list.data(), num_scissors));
+    });
+}
+
+float RasterizerVulkan::ScaleD24DepthBias(float units) const {
+    if (device.SupportsD24DepthBuffer() || program_id != 0x1006A800016E000ULL) {
+        return units;
+    }
+    // Only activate this in Super Smash Brothers Ultimate
+    // the base formulas can be obtained from here:
+    //   https://docs.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-output-merger-stage-depth-bias
+    const double rescale_factor =
+        static_cast<double>(1ULL << (32 - 24)) / (static_cast<double>(0x1.ep+127));
+    return static_cast<float>(static_cast<double>(units) * rescale_factor);
+}
 
 void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
     const IR::RasterBlock& raster = *blocks.raster;
@@ -340,85 +553,26 @@ void RasterizerVulkan::RefreshVertexInput(const IR::VertexInputBlock& input,
             .divisor = is_instanced ? input.divisors[binding] : 1,
         });
     }
-    ClearVertexInputFlags();
+    maxwell3d->dirty.flags[Dirty::VertexInput] = false;
     scheduler.Record([bindings, attributes](vk::CommandBuffer cmdbuf) {
         cmdbuf.SetVertexInputEXT(bindings, attributes);
     });
 }
 
-void RasterizerVulkan::VerifyBlocks(const IR::DrawBlocks& blocks) const {
-    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-    // Without any dynamic state the key holds nearly all the state of a draw
-    FixedPipelineState registers{};
-    FixedPipelineState from_blocks{};
-    FixedPipelineState::RefreshFlags dirty{true, true, true, true};
-    registers.RefreshFromRegisters(regs, maxwell3d->draw_manager->GetDrawState().topology,
-                                   maxwell3d->engine_state, DynamicFeatures{}, dirty);
-    dirty = {true, true, true, true};
-    from_blocks.RefreshFromBlocks(blocks, DynamicFeatures{}, dirty);
-    const auto check = [](bool same, IR::BlockKind kind) {
-        if (!same) {
-            IR::ReportBackendMismatch(kind);
-        }
-    };
-    check(registers.raw1 == from_blocks.raw1 && registers.raw2 == from_blocks.raw2 &&
-              registers.point_size == from_blocks.point_size &&
-              registers.dynamic_state.raw1 == from_blocks.dynamic_state.raw1,
-          IR::BlockKind::Raster);
-    check(registers.color_formats == from_blocks.color_formats, IR::BlockKind::Targets);
-    check(registers.viewport_swizzles == from_blocks.viewport_swizzles, IR::BlockKind::Viewports);
-    check(registers.dynamic_state.raw2 == from_blocks.dynamic_state.raw2,
-          IR::BlockKind::DepthStencil);
-    check(SameBytes(registers.attachments, from_blocks.attachments) &&
-              registers.alpha_test_ref == from_blocks.alpha_test_ref,
-          IR::BlockKind::Blend);
-    check(SameBytes(registers.attributes, from_blocks.attributes) &&
-              registers.enabled_divisors == from_blocks.enabled_divisors &&
-              registers.binding_divisors == from_blocks.binding_divisors,
-          IR::BlockKind::VertexInput);
-    check(registers.vertex_strides == from_blocks.vertex_strides, IR::BlockKind::VertexBuffers);
-
-    // What is always dynamic. Bit patterns are compared: the registers can hold a NaN.
-    const IR::RasterBlock& raster = *blocks.raster;
-    const std::array raster_values{raster.line_width, raster.depth_bias_constant,
-                                   raster.depth_bias_clamp, raster.depth_bias_slope};
-    const std::array raster_registers{
-        regs.line_anti_alias_enable != 0 ? regs.line_width_smooth : regs.line_width_aliased,
-        regs.depth_bias / 2.0f, regs.depth_bias_clamp, regs.slope_scale_depth_bias};
-    check(SameBytes(raster_values, raster_registers) &&
-              (raster.count_samples != 0) == (regs.zpass_pixel_count_enable != 0),
-          IR::BlockKind::Raster);
-
-    const std::array blend_registers{regs.blend_color.r, regs.blend_color.g, regs.blend_color.b,
-                                     regs.blend_color.a};
-    check(SameBytes(blocks.blend->constants, blend_registers), IR::BlockKind::Blend);
-
-    const IR::DepthStencilBlock& depth_stencil = *blocks.depth_stencil;
-    const bool two_sided = regs.stencil_two_side_enable != 0;
-    const std::array stencil_values{depth_stencil.front.reference, depth_stencil.front.write_mask,
-                                    depth_stencil.front.compare_mask, depth_stencil.back.reference,
-                                    depth_stencil.back.write_mask, depth_stencil.back.compare_mask};
-    const std::array<u32, 6> stencil_registers{
-        regs.stencil_front_ref,
-        regs.stencil_front_mask,
-        regs.stencil_front_func_mask,
-        two_sided ? regs.stencil_back_ref : regs.stencil_front_ref,
-        two_sided ? regs.stencil_back_mask : regs.stencil_front_mask,
-        two_sided ? regs.stencil_back_func_mask : regs.stencil_front_func_mask};
-    const std::array bounds{depth_stencil.min_bounds, depth_stencil.max_bounds};
-    const std::array bounds_registers{regs.depth_bounds[0], regs.depth_bounds[1]};
-    check(stencil_values == stencil_registers && SameBytes(bounds, bounds_registers),
-          IR::BlockKind::DepthStencil);
-
-    const IR::ResourceTablesBlock& tables = *blocks.resource_tables;
-    const bool linked = regs.sampler_binding ==
-                        Tegra::Engines::Maxwell3D::Regs::SamplerBinding::ViaHeaderBinding;
-    check(tables.images == regs.tex_header.Address() &&
-              tables.samplers == regs.tex_sampler.Address() &&
-              tables.last_image == regs.tex_header.limit &&
-              tables.last_sampler == (linked ? regs.tex_header.limit : regs.tex_sampler.limit) &&
-              (tables.linked_samplers != 0) == linked,
-          IR::BlockKind::ResourceTables);
+void RasterizerVulkan::HandleTransformFeedback(const IR::DrawBlocks& blocks) {
+    const bool enable = blocks.transform_feedback->enable != 0;
+    if (!device.IsExtTransformFeedbackSupported()) {
+        // The pipelines write what transform feedback captures themselves
+        buffer_cache.runtime.SetEmulatedTransformFeedbackEnabled(enable);
+        return;
+    }
+    query_cache.CounterEnable(VideoCommon::QueryType::StreamingByteCount, enable);
+    if (enable) {
+        static constexpr size_t TESSELLATION_CONTROL = 2;
+        static constexpr size_t TESSELLATION_EVALUATION = 3;
+        UNIMPLEMENTED_IF(blocks.programs->programs[TESSELLATION_CONTROL] != 0 ||
+                         blocks.programs->programs[TESSELLATION_EVALUATION] != 0);
+    }
 }
 
 } // namespace Vulkan

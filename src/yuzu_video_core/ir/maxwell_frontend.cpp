@@ -27,7 +27,7 @@ using Clock = std::chrono::steady_clock;
 constexpr std::uint64_t REPORT_FRAMES = 600;
 constexpr std::array<const char*, NumBlockKinds> KIND_NAMES{
     "targets",       "viewports", "vertex buffers", "programs",       "raster",
-    "depth stencil", "blend",     "vertex input",   "resource tables"};
+    "depth stencil", "blend",     "vertex input",   "resource tables", "transform feedback"};
 
 /// Word 1 of a StreamKindBlocks entry: the kinds sent, then the unknown and the confirmed ones.
 /// The StateChanges of the kinds sent follow, then the words of each of them (block_delta.h).
@@ -60,7 +60,8 @@ void ForEachKind(Func&& func) {
 constexpr std::tuple DRAW_BLOCKS{
     &DrawBlocks::targets,       &DrawBlocks::viewports,    &DrawBlocks::vertex_buffers,
     &DrawBlocks::programs,      &DrawBlocks::raster,       &DrawBlocks::depth_stencil,
-    &DrawBlocks::blend,         &DrawBlocks::vertex_input, &DrawBlocks::resource_tables};
+    &DrawBlocks::blend,         &DrawBlocks::vertex_input, &DrawBlocks::resource_tables,
+    &DrawBlocks::transform_feedback};
 
 /// One block entry or emit in 64 is timed: two clock reads each would weigh on the cost
 constexpr std::uint64_t TIMED_MASK = 63;
@@ -97,14 +98,13 @@ struct DecodeStats {
 struct Stats {
     std::uint64_t frames = 0;
     Counter draws;
-    Counter legacy_draws;
     Counter applies;
     Timer apply_time;
     std::array<Counter, NumBlockKinds> built{};      ///< built on the GPU thread
     std::array<Counter, NumBlockKinds> mismatches{}; ///< verify: decode block != registers
     std::array<Counter, NumBlockKinds> backend_mismatches{}; ///< verify: backend state differs
     std::array<Counter, NumBlockKinds> missed_changes{}; ///< verify: differences not in the changes
-    std::uint64_t frame_commands = 0; ///< direct draws in the current frame, all channels
+    std::uint64_t frame_commands = 0; ///< draws in the current frame, all channels
     std::uint64_t window_commands_max = 0;
 };
 
@@ -137,18 +137,17 @@ std::string Report(Stats& s) {
     const double decode =
         d.emit_time.Average() * static_cast<double>(d.emits.Get()) / draws;
     std::string out = fmt::format(
-        "GPU IR, {} frames: {} direct draws, {} legacy draws, up to {} commands a frame\n"
+        "GPU IR, {} frames: {} draws, up to {} a frame\n"
         "  block entries: {:.0f} ns each on the GPU thread, on {:.1f} % of draws; decode thread "
         "{:.0f} ns per draw\n",
-        s.frames, s.draws.Get(), s.legacy_draws.Get(), s.window_commands_max,
-        s.apply_time.Average(),
+        s.frames, s.draws.Get(), s.window_commands_max, s.apply_time.Average(),
         100.0 * static_cast<double>(s.applies.Get()) / draws, decode);
     out += fmt::format("  kinds sent as unknown by decode: {}\n", d.unknown.Get());
 
     for (std::size_t i = 0; i < NumBlockKinds; ++i) {
         out += fmt::format("  {}: sent by decode on {:.1f} % of draws, built on the GPU thread "
                            "{} times, differing from the GPU thread registers {}, backend state "
-                           "differing from the old path {}, changes missed {}\n",
+                           "differing from them {}, changes missed {}\n",
                            KIND_NAMES[i], 100.0 * static_cast<double>(d.sent[i].Get()) / draws,
                            s.built[i].Get(), s.mismatches[i].Get(),
                            s.backend_mismatches[i].Get(), s.missed_changes[i].Get());
@@ -211,24 +210,18 @@ bool IsOn(const char* name) {
 
 Mode ReadMode() {
     const char* const value = std::getenv("NXEMU_GPU_IR");
-    if (value == nullptr) {
-        return Mode::On;
-    }
-    if (std::strcmp(value, "0") == 0) {
-        return Mode::Off;
-    }
-    return std::strcmp(value, "verify") == 0 ? Mode::Verify : Mode::On;
+    return value != nullptr && std::strcmp(value, "verify") == 0 ? Mode::Verify : Mode::On;
 }
 } // namespace
 
 const Mode MODE = ReadMode();
-const bool STRESS = MODE != Mode::Off && IsOn("NXEMU_GPU_IR_STRESS");
+const bool STRESS = IsOn("NXEMU_GPU_IR_STRESS");
 } // namespace Options
 
 void ReportBackendMismatch(BlockKind kind) {
     Counter& counter = STATS.backend_mismatches[static_cast<std::size_t>(kind)];
     if (counter.Get() == 0) {
-        LOG_WARNING(HW_GPU, "GPU IR: {} from the block differ from the old path",
+        LOG_WARNING(HW_GPU, "GPU IR: {} from the block differ from the registers",
                     KIND_NAMES[static_cast<std::size_t>(kind)]);
     }
     counter.Add();
@@ -381,13 +374,16 @@ MaxwellFrontend::MaxwellFrontend(Tegra::Engines::Maxwell3D& maxwell3d_) : maxwel
     LOG_INFO(HW_GPU, "GPU IR: on{}{}", GetMode() == Mode::Verify ? ", verified" : "",
              Stress() ? ", stress test of the rare paths" : "");
     draw_blocks.program_table = &program_table;
+    // Never null, even before the first block: its id 0 tells there is none yet
+    ForEachKind([this]<typename Block>(std::size_t) {
+        Current<Block>() = &std::get<Block>(built_blocks);
+    });
 }
 
 void MaxwellFrontend::Reset() {
     draw_blocks.command.blocks = {};
     from_decode = 0;
     rebuild = AllKinds;
-    draw_ready = false;
     index_range_known = false;
     verified_blocks.reset();
 }
@@ -505,33 +501,32 @@ void MaxwellFrontend::VerifyChanges() {
     });
 }
 
-void MaxwellFrontend::Sync() {
-    index_range_known = false;
-    changes.Add(StateGroup::IndexBuffer);
-    Update();
+void MaxwellFrontend::OnDraw(bool indexed, std::uint32_t instance_count) {
+    BeginDraw();
+    DrawArgs& args = SetArgs(indexed, instance_count);
+    if (!indexed) {
+        const Tegra::Engines::DrawManager::State& draw = maxwell3d.draw_manager->GetDrawState();
+        args.first = draw.vertex_buffer.first;
+        args.count = draw.vertex_buffer.count;
+    }
 }
 
-void MaxwellFrontend::OnDirectDraw(bool indexed, std::uint32_t instance_count) {
-    Stats& s = STATS;
+void MaxwellFrontend::OnIndirectDraw(bool indexed) {
+    BeginDraw();
+    SetArgs(indexed, 0);
+}
+
+void MaxwellFrontend::BeginDraw() {
     if (Stress() && ++stress_count % 5 == 0) [[unlikely]] {
         rebuild = AllKinds;
     }
-
     Update();
-    SetArgs(indexed, instance_count);
-
+    Stats& s = STATS;
     ++s.frame_commands;
-    draw_ready = true;
     s.draws.Add();
 }
 
-void MaxwellFrontend::OnLegacyDraw() {
-    draw_ready = false;
-    Sync();
-    STATS.legacy_draws.Add();
-}
-
-void MaxwellFrontend::SetArgs(bool indexed, std::uint32_t instance_count) {
+DrawArgs& MaxwellFrontend::SetArgs(bool indexed, std::uint32_t instance_count) {
     const Tegra::Engines::DrawManager::State& draw = maxwell3d.draw_manager->GetDrawState();
     DrawArgs& args = draw_blocks.command.args;
     args.topology = ToTopology(draw.topology);
@@ -540,25 +535,36 @@ void MaxwellFrontend::SetArgs(bool indexed, std::uint32_t instance_count) {
     args.instance_count = instance_count;
     args.host_draw_parameters =
         maxwell3d.engine_state == Maxwell3D::EngineHint::OnHLEMacro ? 1 : 0;
-    if (!indexed) {
-        index_range_known = false;
-        args.index_address = 0;
-        args.index_limit = 0;
-        args.index_format = IndexFormat::U8;
-        args.first = draw.vertex_buffer.first;
-        args.count = draw.vertex_buffer.count;
-        args.base_vertex = 0;
-        return;
+    if (indexed) {
+        SetIndexArgs();
+        return args;
     }
-    const GpuAddress address = draw.index_buffer.StartAddress();
-    const GpuAddress limit = draw.index_buffer.EndAddress();
+    index_range_known = false;
+    draw_blocks.command.inline_indices = {};
+    args.index_address = 0;
+    args.index_limit = 0;
+    args.index_format = IndexFormat::U8;
+    args.first = 0;
+    args.count = 0;
+    args.base_vertex = 0;
+    return args;
+}
+
+void MaxwellFrontend::SetIndexArgs() {
+    const Tegra::Engines::DrawManager::State& draw = maxwell3d.draw_manager->GetDrawState();
+    DrawArgs& args = draw_blocks.command.args;
+    const bool is_inline = !draw.inline_index_draw_indexes.empty();
+    const GpuAddress address = is_inline ? 0 : draw.index_buffer.StartAddress();
+    const GpuAddress limit = is_inline ? 0 : draw.index_buffer.EndAddress();
     const IndexFormat format = ToIndexFormat(draw.index_buffer.format);
     const bool same = index_range_known && args.index_address == address &&
                       args.index_limit == limit && args.index_format == format &&
                       args.first == draw.index_buffer.first &&
                       args.count == draw.index_buffer.count;
     changes.AddIf(!same, StateGroup::IndexBuffer);
-    index_range_known = true;
+    // Inline indices are other data on each draw
+    index_range_known = !is_inline;
+    draw_blocks.command.inline_indices = draw.inline_index_draw_indexes;
     args.index_address = address;
     args.index_limit = limit;
     args.index_format = format;

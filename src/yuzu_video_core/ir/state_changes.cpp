@@ -43,9 +43,11 @@ StateChanges ChangesBetween(const ViewportsBlock& from, const ViewportsBlock& to
             const ViewportsBlock::Viewport& old_viewport = from.viewports[i];
             const ViewportsBlock::Viewport& viewport = to.viewports[i];
             static_assert(offsetof(ViewportsBlock::Viewport, swizzle) == 6 * sizeof(float));
-            changes.AddIf(std::memcmp(&old_viewport, &viewport,
-                                      offsetof(ViewportsBlock::Viewport, swizzle)) != 0,
-                          StateGroup::ViewportRects);
+            const bool rect = std::memcmp(&old_viewport, &viewport,
+                                          offsetof(ViewportsBlock::Viewport, swizzle)) != 0;
+            changes.AddIf(rect, StateGroup::ViewportRects);
+            // Draws are cut by the area then
+            changes.AddIf(rect && to.whole_render_area != 0, StateGroup::Scissors);
             changes.AddIf(Differ(old_viewport.swizzle, viewport.swizzle),
                           StateGroup::ViewportSwizzles);
         }
@@ -173,6 +175,23 @@ StateChanges ChangesBetween(const VertexInputBlock& from, const VertexInputBlock
 StateChanges ChangesBetween(const ResourceTablesBlock& from, const ResourceTablesBlock& to) {
     StateChanges changes{};
     changes.AddIf(Differ(from, to), StateGroup::ResourceTables);
+    return changes;
+}
+
+StateChanges ChangesBetween(const TransformFeedbackBlock& from, const TransformFeedbackBlock& to) {
+    StateChanges changes{};
+    changes.AddIf(from.enable != to.enable || Differ(from.outputs, to.outputs),
+                  StateGroup::CaptureLayout);
+    for (std::size_t i = 0; i < TransformFeedbackBlock::Count; ++i) {
+        const TransformFeedbackBlock::Buffer& old_buffer = from.buffers[i];
+        const TransformFeedbackBlock::Buffer& buffer = to.buffers[i];
+        changes.AddIf(old_buffer.address != buffer.address || old_buffer.size != buffer.size ||
+                          old_buffer.enable != buffer.enable,
+                      StateGroup::CaptureBuffers);
+        changes.AddIf(old_buffer.stride != buffer.stride || old_buffer.stream != buffer.stream ||
+                          old_buffer.output_count != buffer.output_count,
+                      StateGroup::CaptureLayout);
+    }
     return changes;
 }
 
