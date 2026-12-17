@@ -2,8 +2,15 @@
 // Maxwell SHF against PTX. SHF.R gives the low word of hi:lo >> n and SHF.L the high word of
 // hi:lo << n. ptxas -arch=sm_50 emits the 32-bit forms for PTX shf.{l,r}.{wrap,clamp}.b32, so
 // there n = c & 31 with .W and min(c, 32) without. It emits .U64 and .S64 without .W for PTX
-// shl.b64, shr.u64 and shr.s64, which clamp n at 64. No compiler output uses .W on the 64-bit
-// forms; this test takes n = c & 63, the PTX meaning of wrap applied to 64 bits, unconfirmed.
+// shl.b64, shr.u64 and shr.s64 by a register, with nothing around them for amounts of 64 or
+// more, so those forms clamp n at 64 as PTX does: by 64, .U64 gives zero and .S64 copies of the
+// sign bit. No compiler output uses .W on the 64-bit forms; this test takes n = c & 63, the PTX
+// meaning of wrap applied to 64 bits, unconfirmed.
+//
+// The immediate amount is the 6 bits at 20-25, not the 20-bit immediate of other instructions:
+// bits 37-38 hold MaxShift. nvdisasm reads the amount from 20-25 alone and ignores bits 26-36
+// and 56; ptxas leaves them zero. Without a Maxwell GPU, what the hardware does with those bits
+// set is unconfirmed.
 #include "ir_evaluator.h"
 
 namespace {
@@ -19,13 +26,32 @@ constexpr u64 SHF_L_R15_R4_R11_R5{0x5bf8028000b7040fULL};
 constexpr u64 SHF_R_U64_R24_R6_R11_R7{0x5cf803c000b70618ULL};
 constexpr u64 SHF_R_S64_R12_R6_R11_R7{0x5cf803e000b7060cULL};
 constexpr u64 SHF_L_U64_R17_R6_R11_R7{0x5bf803c000b70611ULL};
+// shf.{l,r}.{wrap,clamp}.b32 by a constant.
+constexpr u64 SHF_L_W_R10_R0_0x7_R19{0x36fc09800077000aULL};
+constexpr u64 SHF_R_W_R11_R0_0x7_R19{0x38fc09800077000bULL};
+constexpr u64 SHF_L_R14_R0_0x9_R19{0x36f809800097000eULL};
+constexpr u64 SHF_R_R15_R0_0x9_R19{0x38f809800097000fULL};
+// shl.b64, shr.u64 and shr.s64 by a constant below 32. ptxas emits no SHF for larger constants.
 constexpr u64 SHF_L_U64_R21_R6_0x5_R7{0x36f803c000570615ULL};
-// No ptxas output tried shifts right by an immediate; this word follows the decoder's encoding.
-constexpr u64 SHF_R_U64_R21_R6_0x5_R7{0x38f803c000570615ULL};
+constexpr u64 SHF_L_U64_R5_R22_0x5_R23{0x36f80bc000571605ULL};
+constexpr u64 SHF_R_U64_R8_R22_0x5_R23{0x38f80bc000571608ULL};
+constexpr u64 SHF_R_S64_R12_R22_0x5_R23{0x38f80be00057160cULL};
+constexpr u64 SHF_L_U64_R31_R46_0x1_R47{0x36f817c000172e1fULL};
+constexpr u64 SHF_R_U64_R38_R46_0x1_R47{0x38f817c000172e26ULL};
+constexpr u64 SHF_R_S64_R30_R46_0x1_R47{0x38f817e000172e1eULL};
+constexpr u64 SHF_L_U64_R27_R46_0x1f_R47{0x36f817c001f72e1bULL};
+constexpr u64 SHF_R_U64_R26_R46_0x1f_R47{0x38f817c001f72e1aULL};
+constexpr u64 SHF_R_S64_R18_R46_0x1f_R47{0x38f817e001f72e12ULL};
 
-constexpr u32 LOW_REG{6};
 constexpr u32 SHIFT_REG{11};
-constexpr u32 HIGH_REG{7};
+
+u32 LowReg(u64 word) {
+    return static_cast<u32>(Field(word, 8, 8));
+}
+
+u32 HighReg(u64 word) {
+    return static_cast<u32>(Field(word, 39, 8));
+}
 
 u64 Form(u64 word, Mode mode, bool wrap) {
     return WithField(WithField(word, 37, 2, static_cast<u64>(mode)), 50, 1, wrap ? 1 : 0);
@@ -53,7 +79,8 @@ struct Golden {
     u64 shr_u64, shr_s64, shl_b64;
 };
 // Recorded on an RTX 3050 Ti (sm_86) for lo 0x87654321 and hi 0x9abcdef0. The card matched
-// Reference on 1M operands, with every amount up to 255 and amounts with high bits set.
+// Reference on 1M operands, with every amount up to 255 and amounts with high bits set, and the
+// 64-bit shifts by every constant up to 63.
 constexpr u32 GOLDEN_LO{0x87654321U};
 constexpr u32 GOLDEN_HI{0x9abcdef0U};
 constexpr std::array<Golden, 12> golden{{
@@ -101,19 +128,15 @@ void GoldenRows() {
     }
 }
 
-// Separate translator issues keep two cases out: the 64-bit forms without .W clamp at 63, and the
-// immediate forms read the mode in bits 37-38 as part of the amount.
-bool Covered(Mode mode, bool wrap, u32 amount) {
-    return mode == Mode::U32 || wrap || amount < 64;
-}
-
-bool ImmediateCovered(Mode mode, bool wrap) {
-    return mode == Mode::U32 || wrap;
-}
-
-// nvdisasm reads the SHF immediate from bits 20-25 only.
 u64 WithImmediate(u64 word, u32 amount) {
     return WithField(word, 20, 6, amount);
+}
+
+Handler HandlerFor(bool right, bool immediate) {
+    if (immediate) {
+        return right ? &TranslatorVisitor::SHF_r_imm : &TranslatorVisitor::SHF_l_imm;
+    }
+    return right ? &TranslatorVisitor::SHF_r_reg : &TranslatorVisitor::SHF_l_reg;
 }
 
 void CheckDest(const Outputs& out, u64 word, u32 expected, const std::string& form, u32 lo, u32 hi,
@@ -147,13 +170,36 @@ std::vector<Shape> Shapes() {
     return shapes;
 }
 
+// Every immediate word with the amount in bits 20-25, against Reference for every base pair.
+void CheckImmediate(u64 word, const Shape& shape, u32 amount, bool fold, const std::string& form) {
+    const std::unique_ptr<Translation> t{
+        Translate(HandlerFor(shape.right, true), word, fold, form)};
+    if (!t) {
+        return;
+    }
+    if (fold) {
+        Check(!t->HasFoldableMinMax(), form + ": no min or max of immediates");
+        Check(!t->Has(IR::Opcode::SelectU32), form + ": the clamp at 64 folds away");
+    }
+    Evaluator eval{t->block};
+    Inputs in;
+    for (const u32 lo : Bases()) {
+        for (const u32 hi : Bases()) {
+            in.regs[LowReg(word)] = lo;
+            in.regs[HighReg(word)] = hi;
+            CheckDest(eval.Run(in), word,
+                      Reference(shape.right, shape.mode, shape.wrap, lo, hi, amount), form, lo,
+                      hi, amount);
+        }
+    }
+}
+
 void RegisterForm() {
     for (const Shape& shape : Shapes()) {
         const u64 base_word{shape.right ? SHF_R_U64_R24_R6_R11_R7 : SHF_L_U64_R17_R6_R11_R7};
         const u64 word{Form(base_word, shape.mode, shape.wrap)};
         const std::unique_ptr<Translation> t{
-            Translate(shape.right ? &TranslatorVisitor::SHF_r_reg : &TranslatorVisitor::SHF_l_reg,
-                      word, false, "register operand")};
+            Translate(HandlerFor(shape.right, false), word, false, "register operand")};
         if (!t) {
             continue;
         }
@@ -162,11 +208,8 @@ void RegisterForm() {
         for (const u32 lo : Bases()) {
             for (const u32 hi : Bases()) {
                 for (const u32 amount : ShiftAmounts()) {
-                    if (!Covered(shape.mode, shape.wrap, amount)) {
-                        continue;
-                    }
-                    in.regs[LOW_REG] = lo;
-                    in.regs[HIGH_REG] = hi;
+                    in.regs[LowReg(word)] = lo;
+                    in.regs[HighReg(word)] = hi;
                     in.regs[SHIFT_REG] = amount;
                     CheckDest(eval.Run(in), word,
                               Reference(shape.right, shape.mode, shape.wrap, lo, hi, amount),
@@ -177,38 +220,29 @@ void RegisterForm() {
     }
 }
 
-// Immediate operand, as translated and after constant folding.
+// Immediate operand, as translated and after constant folding, for every amount the field holds.
 void ImmediateForm() {
     for (const Shape& shape : Shapes()) {
-        const u64 base_word{shape.right ? SHF_R_U64_R21_R6_0x5_R7 : SHF_L_U64_R21_R6_0x5_R7};
-        if (!ImmediateCovered(shape.mode, shape.wrap)) {
-            continue;
-        }
+        const u64 base_word{shape.right ? SHF_R_U64_R8_R22_0x5_R23 : SHF_L_U64_R5_R22_0x5_R23};
         for (u32 amount = 0; amount < 64; ++amount) {
             const u64 word{WithImmediate(Form(base_word, shape.mode, shape.wrap), amount)};
             for (const bool fold : {false, true}) {
-                const char* form{fold ? "folded immediate result" : "immediate operand result"};
-                const std::unique_ptr<Translation> t{Translate(
-                    shape.right ? &TranslatorVisitor::SHF_r_imm : &TranslatorVisitor::SHF_l_imm,
-                    word, fold, form)};
-                if (!t) {
-                    continue;
-                }
-                if (fold) {
-                    Check(!t->HasFoldableMinMax(), "folded immediate: no min or max of immediates");
-                }
-                Evaluator eval{t->block};
-                Inputs in;
-                for (const u32 lo : Bases()) {
-                    for (const u32 hi : Bases()) {
-                        in.regs[LOW_REG] = lo;
-                        in.regs[HIGH_REG] = hi;
-                        CheckDest(eval.Run(in), word,
-                                  Reference(shape.right, shape.mode, shape.wrap, lo, hi, amount),
-                                  form, lo, hi, amount);
-                    }
-                }
+                CheckImmediate(word, shape, amount, fold,
+                               fold ? "folded immediate result" : "immediate operand result");
             }
+        }
+    }
+}
+
+// Bits 26-36 and 56 set around the immediate amount. nvdisasm ignores them; unconfirmed on a
+// Maxwell GPU.
+void ImmediateUnusedBits() {
+    constexpr u64 unused{(((u64{1} << 11) - 1) << 26) | (u64{1} << 56)};
+    for (const Shape& shape : Shapes()) {
+        const u64 base_word{shape.right ? SHF_R_U64_R8_R22_0x5_R23 : SHF_L_U64_R5_R22_0x5_R23};
+        for (const u32 amount : {0U, 1U, 5U, 31U, 32U, 33U, 63U}) {
+            const u64 word{WithImmediate(Form(base_word, shape.mode, shape.wrap), amount) | unused};
+            CheckImmediate(word, shape, amount, false, "immediate with bits 26-36 and 56 set");
         }
     }
 }
@@ -217,57 +251,44 @@ void ImmediateForm() {
 void CompilerWords() {
     struct Word {
         u64 word;
-        Handler handler;
-        u32 lo_reg, hi_reg;
         Shape shape;
         const char* ptx;
+        std::optional<u32> immediate;
     };
-    const std::array<Word, 7> words{{
-        {SHF_R_W_R6_R4_R11_R5,
-         &TranslatorVisitor::SHF_r_reg,
-         4,
-         5,
-         {true, Mode::U32, true},
-         "shf.r.wrap.b32"},
-        {SHF_R_R7_R4_R11_R5,
-         &TranslatorVisitor::SHF_r_reg,
-         4,
-         5,
-         {true, Mode::U32, false},
-         "shf.r.clamp.b32"},
-        {SHF_L_W_R14_R4_R11_R5,
-         &TranslatorVisitor::SHF_l_reg,
-         4,
-         5,
-         {false, Mode::U32, true},
-         "shf.l.wrap.b32"},
-        {SHF_L_R15_R4_R11_R5,
-         &TranslatorVisitor::SHF_l_reg,
-         4,
-         5,
-         {false, Mode::U32, false},
-         "shf.l.clamp.b32"},
-        {SHF_R_U64_R24_R6_R11_R7,
-         &TranslatorVisitor::SHF_r_reg,
-         6,
-         7,
-         {true, Mode::U64, false},
-         "shr.u64"},
-        {SHF_R_S64_R12_R6_R11_R7,
-         &TranslatorVisitor::SHF_r_reg,
-         6,
-         7,
-         {true, Mode::S64, false},
-         "shr.s64"},
-        {SHF_L_U64_R17_R6_R11_R7,
-         &TranslatorVisitor::SHF_l_reg,
-         6,
-         7,
-         {false, Mode::U64, false},
-         "shl.b64"},
+    const std::array<Word, 21> words{{
+        {SHF_R_W_R6_R4_R11_R5, {true, Mode::U32, true}, "shf.r.wrap.b32", {}},
+        {SHF_R_R7_R4_R11_R5, {true, Mode::U32, false}, "shf.r.clamp.b32", {}},
+        {SHF_L_W_R14_R4_R11_R5, {false, Mode::U32, true}, "shf.l.wrap.b32", {}},
+        {SHF_L_R15_R4_R11_R5, {false, Mode::U32, false}, "shf.l.clamp.b32", {}},
+        {SHF_R_U64_R24_R6_R11_R7, {true, Mode::U64, false}, "shr.u64", {}},
+        {SHF_R_S64_R12_R6_R11_R7, {true, Mode::S64, false}, "shr.s64", {}},
+        {SHF_L_U64_R17_R6_R11_R7, {false, Mode::U64, false}, "shl.b64", {}},
+        {SHF_L_W_R10_R0_0x7_R19, {false, Mode::U32, true}, "shf.l.wrap.b32 by 7", 7},
+        {SHF_R_W_R11_R0_0x7_R19, {true, Mode::U32, true}, "shf.r.wrap.b32 by 7", 7},
+        {SHF_L_R14_R0_0x9_R19, {false, Mode::U32, false}, "shf.l.clamp.b32 by 9", 9},
+        {SHF_R_R15_R0_0x9_R19, {true, Mode::U32, false}, "shf.r.clamp.b32 by 9", 9},
+        {SHF_L_U64_R21_R6_0x5_R7, {false, Mode::U64, false}, "shl.b64 by 5", 5},
+        {SHF_L_U64_R5_R22_0x5_R23, {false, Mode::U64, false}, "shl.b64 by 5", 5},
+        {SHF_R_U64_R8_R22_0x5_R23, {true, Mode::U64, false}, "shr.u64 by 5", 5},
+        {SHF_R_S64_R12_R22_0x5_R23, {true, Mode::S64, false}, "shr.s64 by 5", 5},
+        {SHF_L_U64_R31_R46_0x1_R47, {false, Mode::U64, false}, "shl.b64 by 1", 1},
+        {SHF_R_U64_R38_R46_0x1_R47, {true, Mode::U64, false}, "shr.u64 by 1", 1},
+        {SHF_R_S64_R30_R46_0x1_R47, {true, Mode::S64, false}, "shr.s64 by 1", 1},
+        {SHF_L_U64_R27_R46_0x1f_R47, {false, Mode::U64, false}, "shl.b64 by 31", 31},
+        {SHF_R_U64_R26_R46_0x1f_R47, {true, Mode::U64, false}, "shr.u64 by 31", 31},
+        {SHF_R_S64_R18_R46_0x1f_R47, {true, Mode::S64, false}, "shr.s64 by 31", 31},
     }};
     for (const Word& w : words) {
-        const std::unique_ptr<Translation> t{Translate(w.handler, w.word, false, w.ptx)};
+        if (w.immediate) {
+            Check(Field(w.word, 20, 6) == *w.immediate,
+                  std::string{w.ptx} + ": the amount is in bits 20-25");
+            for (const bool fold : {false, true}) {
+                CheckImmediate(w.word, w.shape, *w.immediate, fold, w.ptx);
+            }
+            continue;
+        }
+        const std::unique_ptr<Translation> t{
+            Translate(HandlerFor(w.shape.right, false), w.word, false, w.ptx)};
         if (!t) {
             continue;
         }
@@ -275,11 +296,8 @@ void CompilerWords() {
         Inputs in;
         for (const u32 lo : Bases()) {
             for (const u32 amount : ShiftAmounts()) {
-                if (!Covered(w.shape.mode, w.shape.wrap, amount)) {
-                    continue;
-                }
-                in.regs[w.lo_reg] = lo;
-                in.regs[w.hi_reg] = ~lo;
+                in.regs[LowReg(w.word)] = lo;
+                in.regs[HighReg(w.word)] = ~lo;
                 in.regs[SHIFT_REG] = amount;
                 CheckDest(eval.Run(in), w.word,
                           Reference(w.shape.right, w.shape.mode, w.shape.wrap, lo, ~lo, amount),
@@ -296,6 +314,7 @@ int main() {
         CompilerWords();
         RegisterForm();
         ImmediateForm();
+        ImmediateUnusedBits();
     } catch (const std::exception& e) {
         Check(false, e.what());
     }

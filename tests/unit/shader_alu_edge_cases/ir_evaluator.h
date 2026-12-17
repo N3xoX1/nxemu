@@ -113,6 +113,12 @@ struct Translation {
         }
         return false;
     }
+
+    bool Has(IR::Opcode opcode) const {
+        return std::ranges::any_of(block.Instructions(), [&](const IR::Inst& inst) {
+            return inst.GetOpcode() == opcode;
+        });
+    }
 };
 
 // A translation that throws is a failure of the form being checked, not of the whole test.
@@ -465,12 +471,17 @@ private:
     std::vector<Value> values;
 };
 
+inline u64 Field(u64 word, u32 offset, u32 width) {
+    return (word >> offset) & ((u64{1} << width) - 1);
+}
+
 inline u64 WithField(u64 word, u32 offset, u32 width, u64 value) {
     const u64 mask{((u64{1} << width) - 1) << offset};
     return (word & ~mask) | ((value << offset) & mask);
 }
 
-// The 20-bit signed immediate of the shift instructions: bits 20-38 and the sign in bit 56.
+// The 20-bit signed immediate of SHR and SHL: bits 20-38 and the sign in bit 56. SHF keeps its
+// mode in bits 37-38 and its amount in bits 20-25.
 inline u64 WithImm20(u64 word, s32 value) {
     return WithField(WithField(word, 20, 19, static_cast<u32>(value) & 0x7ffff), 56, 1,
                      value < 0 ? 1 : 0);

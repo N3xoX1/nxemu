@@ -56,8 +56,24 @@ void SHF(TranslatorVisitor& v, u64 insn, const IR::U32& shift, const IR::U32& hi
     const IR::U64 shifted_value{PackedShift(v.ir, packed_int, safe_shift, right_shift, is_signed)};
     const IR::Value unpacked_value{v.ir.UnpackUint2x32(shifted_value)};
 
-    const IR::U32 result{v.ir.CompositeExtract(unpacked_value, right_shift ? 0 : 1)};
+    IR::U32 result{v.ir.CompositeExtract(unpacked_value, right_shift ? 0 : 1)};
+    // Without .W the 64-bit forms clamp the amount at 64, and SPIR-V leaves a 64-bit shift by 64
+    // undefined. The shift by at most 63 already fills every bit with the sign; logical shifts
+    // of 64 or more give zero.
+    if (is_64bit && shf.wrap == 0 && !(right_shift && is_signed)) {
+        const IR::U1 in_range{v.ir.ILessThan(shift, v.ir.Imm32(64), false)};
+        result = IR::U32{v.ir.Select(in_range, result, v.ir.Imm32(0))};
+    }
     v.X(shf.dest_reg, result);
+}
+
+// The amount is the 6 bits at 20-25. GetImm20 would also read bits 37-38, which hold MaxShift.
+IR::U32 ShiftImmediate(TranslatorVisitor& v, u64 insn) {
+    union {
+        u64 insn;
+        BitField<20, 6, u64> amount;
+    } const imm{insn};
+    return v.ir.Imm32(static_cast<u32>(imm.amount));
 }
 } // Anonymous namespace
 
@@ -66,7 +82,7 @@ void TranslatorVisitor::SHF_l_reg(u64 insn) {
 }
 
 void TranslatorVisitor::SHF_l_imm(u64 insn) {
-    SHF(*this, insn, GetImm20(insn), GetReg39(insn), false);
+    SHF(*this, insn, ShiftImmediate(*this, insn), GetReg39(insn), false);
 }
 
 void TranslatorVisitor::SHF_r_reg(u64 insn) {
@@ -74,7 +90,7 @@ void TranslatorVisitor::SHF_r_reg(u64 insn) {
 }
 
 void TranslatorVisitor::SHF_r_imm(u64 insn) {
-    SHF(*this, insn, GetImm20(insn), GetReg39(insn), true);
+    SHF(*this, insn, ShiftImmediate(*this, insn), GetReg39(insn), true);
 }
 
 } // namespace Shader::Maxwell
