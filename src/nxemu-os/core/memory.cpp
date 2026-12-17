@@ -36,11 +36,11 @@
 #include "core/nce_written_ranges.h"
 #include "nxemu-video/video_settings_identifiers.h"
 #include "os_settings.h"
-#include "yuzu_common/atomic_ops.h"
+#include "core/atomic_ops.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/hardware_properties.h"
-#include "yuzu_common/spin_then_block_mutex.h"
-#include "yuzu_common/heap_tracker.h"
+#include "core/spin_then_block_mutex.h"
+#include "core/heap_tracker.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/make_unique_for_overwrite.h"
 #include "yuzu_common/page_table.h"
@@ -1239,7 +1239,8 @@ struct Memory::Impl
         if (bits == nullptr)
         {
             const size_t pages = current_page_table->pointers.size();
-            bits = static_cast<u64 *>(std::calloc((pages + 63) / 64, sizeof(u64)));
+            // Pages denied to reads, then pages denied to writes
+            bits = static_cast<u64 *>(std::calloc((pages + 63) / 64 * 2, sizeof(u64)));
             if (bits == nullptr)
             {
                 return nullptr;
@@ -1319,13 +1320,19 @@ struct Memory::Impl
                 .deny_cached_reads = osSettings.use_reactive_flushing && !ProtectOnlyReadCachedPages()};
     }
 
-    void SetReadCachedBit(u64 page, bool read_cached)
+    static bool DeniesWrites(GpuPageWatch watch)
     {
-        if (page >= read_cached_page_count)
+        return watch.read_cached || (watch.cached && watch.write_protected);
+    }
+
+    void SetHeldBit(u64 page, bool write, bool read_cached)
+    {
+        u64 * const bits = read_cached_bits.load(std::memory_order_relaxed);
+        if (bits == nullptr || page >= read_cached_page_count)
         {
             return;
         }
-        std::atomic_ref<u64> word(read_cached_bits.load(std::memory_order_relaxed)[page / 64]);
+        std::atomic_ref<u64> word(bits[page / 64 + (write ? (read_cached_page_count + 63) / 64 : 0)]);
         const u64 bit = u64{1} << (page % 64);
         if (read_cached)
         {
@@ -1366,7 +1373,8 @@ struct Memory::Impl
             return;
         }
         std::scoped_lock lk{read_cached_mutex};
-        if (watch == GuestPageWatch::ReadCached && ReadCachedBits() == nullptr)
+        const bool has_bits = watch == GuestPageWatch::Cached || ReadCachedBits() != nullptr;
+        if (watch == GuestPageWatch::ReadCached && !has_bits)
         {
             return;
         }
@@ -1388,7 +1396,11 @@ struct Memory::Impl
             GpuPageWatch after = page_watches.Watch(index);
             if (after.read_cached != before.read_cached)
             {
-                SetReadCachedBit(index, after.read_cached);
+                SetHeldBit(index, false, after.read_cached);
+            }
+            if (DeniesWrites(after) != DeniesWrites(before))
+            {
+                SetHeldBit(index, true, DeniesWrites(after));
             }
             const Common::PageType type = current_page_table->pointers[index].Type();
             const bool was_watched = type == Common::PageType::RasterizerCachedMemory;
@@ -3228,6 +3240,20 @@ bool Memory::ProtectsReadCachedRegions()
            impl->current_page_table->fastmem_arena;
 #else
     return false;
+#endif
+}
+
+const uint64_t * Memory::GpuHeldPages(bool write, uint64_t & page_count) const
+{
+#if defined(__APPLE__)
+    // No read-cached page map on Apple: nothing is held.
+    (void)write;
+    page_count = 0;
+    return nullptr;
+#else
+    const u64 * const bits = impl->read_cached_bits.load(std::memory_order_acquire);
+    page_count = bits != nullptr ? impl->read_cached_page_count : 0;
+    return bits != nullptr && write ? bits + (page_count + 63) / 64 : bits;
 #endif
 }
 

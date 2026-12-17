@@ -11,6 +11,10 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/engines/engine_interface.h"
 
+namespace VideoCapture {
+class StateAccess;
+}
+
 namespace Core {
 class System;
 }
@@ -41,6 +45,7 @@ namespace Tegra::Engines {
 
 class Puller final {
 public:
+    friend class ::VideoCapture::StateAccess;
     struct MethodCall {
         u32 method{};
         u32 argument{};

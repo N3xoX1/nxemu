@@ -75,6 +75,7 @@ constexpr Toggle kToggles[] = {
     {"disk-cache", NXVideoSetting::SystemUseDiskPipelineCache, Store::Module, false},
     {"record-recipes", NXVideoSetting::RecordShaderRecipes, Store::Module, false},
     {"driver-cache", NXVideoSetting::SystemUseVulkanPipelineCache, Store::Module, false},
+    {"dump-shaders", NXVideoSetting::DumpShaders, Store::Module, false},
     {"async-shaders", NXVideoSetting::SystemUseAsynchronousShaderBuilding, Store::Module, false},
     {"async-gpu", NXVideoSetting::SystemUseAsynchronousGPUEmulation, Store::Module, false},
     {"async-present", NXVideoSetting::SystemEnableAsynchronousPresentation, Store::Module, false},
@@ -82,6 +83,8 @@ constexpr Toggle kToggles[] = {
     {"limit", NXOsSetting::UseSpeedLimit, Store::Module, true},
     {"multicore", NXOsSetting::SystemUseMultiCore, Store::Module, false},
     {"cpu-hle", NXOsSetting::SystemCpuHleSynchronization, Store::Module, false},
+    {"aot-tier", NXCpuSetting::CpuoptAotTier, Store::Module, false},
+    {"aot-hle", NXCpuSetting::CpuoptAotRecomp, Store::Module, false},
     {"native-zstd", NXOsSetting::SystemNativeZstd, Store::Module, false},
     {"vibration", NXInputSetting::SystemVibrationEnabled, Store::Module, true},
     {"accurate-vibration", NXInputSetting::SystemEnableAccurateVibrations, Store::Module, true},
@@ -350,6 +353,16 @@ int ShownListValue(const List & list, const SettingsContext & settings)
 bool Inapplicable(const Toggle & toggle, const SettingsContext & settings)
 {
     const std::string_view id = toggle.id;
+    if (id == "aot-tier" || id == "aot-hle")
+    {
+#if defined(_M_X64) || defined(__x86_64__)
+        const CpuAccuracy accuracy = static_cast<CpuAccuracy>(settings.GetInt(NXCpuSetting::SystemCpuAccuracy));
+        return (accuracy != CpuAccuracy::Auto && accuracy != CpuAccuracy::Unsafe) ||
+               (id == "aot-hle" && !settings.GetBool(NXCpuSetting::CpuoptAotTier));
+#else
+        return true;
+#endif
+    }
     if (id == "cpu-hle")
     {
         return !settings.GetBool(NXOsSetting::SystemUseMultiCore);
@@ -365,7 +378,7 @@ bool Inapplicable(const Toggle & toggle, const SettingsContext & settings)
         return !SkipReadbackWaitSupported(api, settings.GetBool(NXVideoSetting::SystemEnableReactiveFlushing),
                                           settings.GetBool(NXVideoSetting::SystemBackgroundGpuReadbacks), IsGpuReadbackExact(settings.IsGame()));
     }
-    if (id == "fast-shader-math" || id == "skip-conditional-render-wait")
+    if (id == "fast-shader-math" || id == "skip-conditional-render-wait" || id == "dump-shaders")
     {
         return settings.GetInt(NXVideoSetting::GraphicsAPI) != static_cast<int>(RendererBackend::Vulkan);
     }

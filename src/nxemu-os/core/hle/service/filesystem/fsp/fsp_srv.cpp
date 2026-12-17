@@ -25,7 +25,6 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/hex_util.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/yuzu_assert.h"
 #include <nxemu-module-spec/system_loader.h>
@@ -175,11 +174,6 @@ FSP_SRV::FSP_SRV(Core::System & system_) :
     };
     // clang-format on
     RegisterHandlers(functions);
-
-    if (Settings::values.enable_fs_access_log)
-    {
-        access_log_mode = AccessLogMode::SdCard;
-    }
 }
 
 FSP_SRV::~FSP_SRV() = default;
@@ -517,10 +511,6 @@ Result FSP_SRV::GetGlobalAccessLogMode(Out<AccessLogMode> out_access_log_mode)
 Result FSP_SRV::OutputAccessLogToSdCard(InBuffer<BufferAttr_HipcMapAlias> log_message_buffer)
 {
     LOG_DEBUG(Service_FS, "called");
-
-    // std::string log = Common::StringFromFixedZeroTerminatedBuffer(reinterpret_cast<const char *>(log_message_buffer.data()), log_message_buffer.size());
-    // reporter.SaveFSAccessLog(log);
-
     R_SUCCEED();
 }
 

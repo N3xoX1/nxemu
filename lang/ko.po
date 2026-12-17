@@ -4818,3 +4818,31 @@ msgstr "%1에 발생한 오류"
 #: src/nxemu/ui/views/applet_message.cpp
 msgid "%m/%d/%Y %H:%M"
 msgstr "%Y. %m. %d. %H:%M"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "AOT compilation"
+msgstr "AOT 컴파일"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Compiles frequently used code in the background."
+msgstr "자주 쓰는 코드를 백그라운드에서 컴파일합니다."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "CPU HLE"
+msgstr "CPU HLE"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Uses native functions to speed up AOT code."
+msgstr "네이티브 함수로 AOT 코드의 실행 속도를 높입니다."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Airplane mode"
+msgstr "비행기 모드"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Off: games and applets can use the internet."
+msgstr "끄면 게임과 애플릿에서 인터넷을 사용할 수 있습니다."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The GPU stopped responding, so the game was stopped. Start the game again."
+msgstr "GPU가 응답하지 않아 게임이 중지되었습니다. 게임을 다시 시작하세요."

@@ -202,6 +202,24 @@
                     </div>
                     <select id="memory" class="short" />
                   </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">AOT compilation</div>
+                      <div class="row-text">Compiles frequently used code in the background.</div>
+                    </div>
+                    <div id="aot-tier" class="switch" data-command="toggle:aot-tier">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">CPU HLE</div>
+                      <div class="row-text">Uses native functions to speed up AOT code.</div>
+                    </div>
+                    <div id="aot-hle" class="switch" data-command="toggle:aot-hle">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
                 </div>
                 <div class="card">
                   <div class="card-title" data-upper=""><img src="images/bolt.png" />
@@ -367,6 +385,15 @@
                       <div class="row-text">Shaders load faster with some drivers.</div>
                     </div>
                     <div id="driver-cache" class="switch" data-command="toggle:driver-cache">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">Dump shaders</div>
+                      <div class="row-text">The guest code of each shader the game builds, to the shaders folder in the dump folder.</div>
+                    </div>
+                    <div id="dump-shaders" class="switch" data-command="toggle:dump-shaders">
                       <div class="switch-knob" />
                     </div>
                   </div>

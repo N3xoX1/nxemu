@@ -138,6 +138,7 @@ void LoopProcess(Core::System& system);
 /// False in airplane mode (NXEmu setting or the guest's own switch): the guest sees no
 /// internet in NIFM, DNS and new socket connections. Safe to call from any thread.
 bool IsInternetAccessEnabled();
+void SetGuestWirelessEnabled(bool enabled);
 
 // Wake deferred BSD requests without blocking a BSD host worker.
 bool IsBsdDeferralEnabled();

@@ -6,7 +6,9 @@
 #include <RmlUi/Core.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <optional>
 #include <common/path.h>
@@ -405,20 +407,21 @@ bool MainWindow::Create()
         {
             return {};
         }
-        // The picture the console keeps of the game for its applets, 1280x720 RGBA.
-        IVideo & video = m_session.Modules().Video();
         uint32_t width = 0, height = 0;
-        const uint32_t size = video.GetLinearAppletCaptureBuffer(nullptr, 0, &width, &height);
-        std::vector<uint8_t> pixels(size);
-        if (size == 0 || video.GetLinearAppletCaptureBuffer(pixels.data(), size, &width, &height) != size)
-        {
-            return {};
-        }
-        constexpr int kBlurRadius = 8;
-        return m_window.Renderer().AddPixelImage(std::move(pixels), width, height, kBlurRadius);
+        std::vector<uint8_t> pixels = ReadGamePicture(m_session.Modules().Video(), width, height);
+        return m_window.Renderer().AddPixelImage(std::move(pixels), width, height, kAppletBackdropBlurRadius);
     };
     const std::function<void(const std::string &)> releaseBackdrop = [this](const std::string & source) { m_window.Renderer().RemoveMemoryImage(source); };
     m_softwareKeyboard->SetBackdrop(captureBackdrop, releaseBackdrop);
+    m_softwareKeyboard->SetHostTextInput([](bool on) {
+        SDL_Window * window = SDL_GetKeyboardFocus();
+        if (window == nullptr)
+        {
+            return false;
+        }
+        on ? SDL_StartTextInput(window) : SDL_StopTextInput(window);
+        return true;
+    });
     m_miiEditor = std::make_unique<MiiEditor>(m_document->GetElementById("mii-layer"));
     m_appletMessage = std::make_unique<AppletMessage>(m_document->GetElementById("msg-layer"));
     m_appletMessage->SetBackdrop(captureBackdrop, releaseBackdrop);
@@ -1158,6 +1161,45 @@ void MainWindow::Run(Action action)
         // The game loads in the background to read its shaders and stops before it runs; the dialog
         // shows the progress. The file is checked there, so a file for another game is refused after loading.
         m_shaderImportDialog->Start(game->path,game->title,static_cast<const char*>(chosen));
+        break;
+    }
+    case Action::ExportMenuGameRecipes:
+    case Action::ImportMenuGameRecipes:
+    {
+        // CPU code recipes: which game functions the AOT tier compiled, no code. A pack holds one game version.
+        if(m_session.IsRunning())break;
+        const auto game=std::find_if(m_games.begin(),m_games.end(),[&](const GameEntry& item){return item.path==m_menuGame;});
+        if(game==m_games.end() || !game->programId)break;
+        const std::string root=Common::FS::PathToUTF8String(std::filesystem::path{Common::FS::ToU8String(game->path)}.parent_path());
+        const std::string filter=FileFilter({{Tr("NXEmu CPU code"),"*.nxaotpack"}});
+        const std::string title=Tr("CPU code");
+        Path chosen;
+        if(action==Action::ExportMenuGameRecipes)
+        {
+            std::string name=game->title;
+            for(char & c : name)
+            {
+                if(std::strchr("<>:\"/\\|?*",c) || static_cast<unsigned char>(c)<0x20)c='_';
+            }
+            char id[24];
+            std::snprintf(id,sizeof(id),"%016llX",static_cast<unsigned long long>(game->programId));
+            name+=" ["+std::string(id)+"][v"+game->version+"].nxaotpack";
+            if(!FileSave(m_window.NativeHandle(),root.c_str(),filter.c_str(),name.c_str(),chosen))break;
+            const uint64_t functions=m_session.Modules().Cpu().ExportAotRecipes(game->programId,game->version.c_str(),static_cast<const char*>(chosen));
+            const std::string message=functions!=0
+                ? Tr("Exported %1 functions for version %2.",{std::to_string(functions),game->version})
+                : Tr("No CPU code to export for version %1 yet. Play this version first with the AOT tier on.",{game->version});
+            g_notify->DisplayError(message.c_str(),title.c_str());
+        }
+        else
+        {
+            if(!FileSelect(m_window.NativeHandle(),root.c_str(),filter.c_str(),true,chosen))break;
+            const int64_t added=m_session.Modules().Cpu().ImportAotRecipes(static_cast<const char*>(chosen),game->programId);
+            const std::string message=added>=0 ? Tr("Imported %1 new functions. They are compiled when the game starts.",{std::to_string(added)})
+                : added==-2 ? Tr("This file is for another game.")
+                : Tr("This file is not a valid NXEmu CPU code file.");
+            g_notify->DisplayError(message.c_str(),title.c_str());
+        }
         break;
     }
     case Action::StartMenuGame: OpenGame(m_menuGame); break;
@@ -2434,6 +2476,10 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
             MenuItem::Action(static_cast<int>(Action::ImportMenuGameShaders),Tr("Import..."),{},!m_session.IsRunning() && m_pendingGame.empty() && !m_shaderProfileDialog->Busy()),
             MenuItem::Action(static_cast<int>(Action::ExportMenuGameShaders),Tr("Export..."),{},cacheExists && !m_session.IsRunning() && !m_shaderProfileDialog->Busy()),
             MenuItem::Action(static_cast<int>(Action::ClearMenuGameCache),Tr("Reset..."),{},cacheExists && !m_session.IsRunning() && !m_shaderProfileDialog->Busy()),
+        }),
+        MenuItem::Submenu(Tr("CPU code"),{
+            MenuItem::Action(static_cast<int>(Action::ImportMenuGameRecipes),Tr("Import..."),{},id != 0 && !m_session.IsRunning()),
+            MenuItem::Action(static_cast<int>(Action::ExportMenuGameRecipes),Tr("Export..."),{},id != 0 && !m_session.IsRunning()),
         }),
         MenuItem::Separator(),
         MenuItem::Action(static_cast<int>(Action::OpenMenuGameSaves), Tr("Open saves"), {}, id != 0),

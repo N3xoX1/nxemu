@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "yuzu_video_core/capture/gpu_capture.h"
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
@@ -77,11 +78,23 @@ int32_t IChannelStatePtr::BindId() const
 
 void IChannelStatePtr::Init(uint64_t programId)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
+    if (capture)
+    {
+        const int32_t bind_id = m_channelState->bind_id;
+        capture->Write(VideoCapture::Rec::ChannelInit, bind_id, programId);
+    }
     m_gpu.InitChannel(*m_channelState, programId);
 }
 
 void IChannelStatePtr::SetMemoryManager(uint32_t id)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
+    if (capture)
+    {
+        const int32_t bind_id = m_channelState->bind_id;
+        capture->Write(VideoCapture::Rec::ChannelSetMemoryManager, bind_id, id);
+    }
     m_channelState->memory_manager = m_registry.GetMemoryManager(id);
 }
 

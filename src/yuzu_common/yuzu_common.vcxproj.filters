@@ -22,14 +22,8 @@
     <Filter Include="Source Files\fs">
       <UniqueIdentifier>{46491a59-c1f1-4a09-81ab-82f08448339b}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Source Files\windows">
-      <UniqueIdentifier>{6a8500e6-9481-4dc2-bcb9-c3f534e11a03}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Header Files\fs">
       <UniqueIdentifier>{cd6d24c3-bb5a-4586-b8c8-c24a7bd82276}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Header Files\windows">
-      <UniqueIdentifier>{4068ed8b-a3c3-442e-b2d7-70f1d415c504}</UniqueIdentifier>
     </Filter>
     <Filter Include="Header Files\x64">
       <UniqueIdentifier>{69486afa-3abc-49da-9f4b-fa67c478505f}</UniqueIdentifier>
@@ -87,25 +81,16 @@
     <ClInclude Include="fs\path_util.h">
       <Filter>Header Files\fs</Filter>
     </ClInclude>
-    <ClInclude Include="windows\timer_resolution.h">
-      <Filter>Header Files\windows</Filter>
-    </ClInclude>
     <ClInclude Include="address_space.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="alignment.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="atomic_ops.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="bit_cast.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="bit_field.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="bit_set.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="bit_util.h">
@@ -132,22 +117,10 @@
     <ClInclude Include="expected.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="fiber.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="free_region_manager.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="guest_memory.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="heap_tracker.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="hex_util.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="host_memory.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="intrusive_list.h">
@@ -177,9 +150,6 @@
     <ClInclude Include="parent_of_member.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="point.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="polyfill_ranges.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -201,15 +171,6 @@
     <ClInclude Include="scratch_buffer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="settings.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="settings_common.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="settings_setting.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="spin_lock.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -226,9 +187,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="threadsafe_queue.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="time_zone.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="tiny_mt.h">
@@ -363,9 +321,6 @@
     <ClInclude Include="x64\rdtsc.h">
       <Filter>Header Files\x64</Filter>
     </ClInclude>
-    <ClInclude Include="x64\cpu_wait.h">
-      <Filter>Header Files\x64</Filter>
-    </ClInclude>
     <ClInclude Include="uint128.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -395,12 +350,6 @@
     <ClCompile Include="error.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="fiber.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="heap_tracker.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="hex_util.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -410,12 +359,6 @@
     <ClCompile Include="param_package.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="settings.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="settings_common.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="spin_lock.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -423,9 +366,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="thread.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="time_zone.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="uuid.cpp">
@@ -448,12 +388,6 @@
     </ClCompile>
     <ClCompile Include="fs\path_util.cpp">
       <Filter>Source Files\fs</Filter>
-    </ClCompile>
-    <ClCompile Include="windows\timer_resolution.cpp">
-      <Filter>Source Files\windows</Filter>
-    </ClCompile>
-    <ClCompile Include="host_memory.cpp">
-      <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="yuzu_assert.cpp">
       <Filter>Source Files</Filter>
@@ -492,9 +426,6 @@
       <Filter>Source Files\x64</Filter>
     </ClCompile>
     <ClCompile Include="x64\rdtsc.cpp">
-      <Filter>Source Files\x64</Filter>
-    </ClCompile>
-    <ClCompile Include="x64\cpu_wait.cpp">
       <Filter>Source Files\x64</Filter>
     </ClCompile>
   </ItemGroup>

@@ -1,5 +1,6 @@
 package org.nxemu.ui.emulation
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -9,6 +10,10 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -20,6 +25,7 @@ import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -30,18 +36,20 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import org.nxemu.NXCoreSetting
 import org.nxemu.NXUISetting
 import org.nxemu.NativeLibrary
 import org.nxemu.R
+import org.nxemu.features.input.NativeInput
 import org.nxemu.overlay.InputOverlay
 import org.nxemu.overlay.model.OverlayLayout
+import org.nxemu.ui.main.NativeUi
 import org.nxemu.ui.main.SettingsActivity
+import org.nxemu.ui.main.UiSurface
 import org.nxemu.utils.InputHandler
 import org.nxemu.utils.NativeConfig
+import org.nxemu.utils.ThemeHelper
 import org.nxemu.utils.Translation.tr
 import org.nxemu.utils.Translation.trCount
 import org.json.JSONObject
@@ -52,7 +60,7 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
+class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEventListener {
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "nxemu-emu").apply { isDaemon = true }
     }
@@ -72,6 +80,11 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var showFpsText: TextView
     private lateinit var showDeviceText: TextView
     private lateinit var surfaceInputOverlay: InputOverlay
+    private lateinit var appletSurface: SurfaceView
+    private var appletsShown = false
+    private val motionGyro = FloatArray(3)
+    private val motionAccel = FloatArray(3)
+    private var motionTimestamp = 0L
     private lateinit var drawerLayout: DrawerLayout
     private lateinit var pauseItem: TextView
     private lateinit var pausedIcon: ImageView
@@ -107,6 +120,10 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
+    private val appletsShownListener: (Boolean) -> Unit = { shown ->
+        runOnUiThread { showApplets(shown) }
+    }
+
     private val settingChangedListener: (String) -> Unit = { setting ->
         if (setting == NXCoreSetting.DisplayedFrames) {
             runOnUiThread { hideLoadingIfFirstFrame() }
@@ -119,7 +136,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
         setContentView(R.layout.activity_emulation)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        hideSystemBars()
+        ThemeHelper.hideSystemBars(this)
 
         loadingIndicator = findViewById(R.id.loading_indicator)
         loadingCornerLogo = findViewById(R.id.loading_corner_logo)
@@ -133,6 +150,9 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
         surfaceInputOverlay = findViewById(R.id.surface_input_overlay)
         surfaceInputOverlay.setZOrderMediaOverlay(true)
         surfaceInputOverlay.holder.setFormat(PixelFormat.TRANSLUCENT)
+        appletSurface = findViewById(R.id.applet_surface)
+        appletSurface.setZOrderMediaOverlay(true)
+        appletSurface.holder.setFormat(PixelFormat.TRANSLUCENT)
         drawerLayout = findViewById(R.id.drawer_layout)
         pauseItem = findViewById(R.id.menu_pause)
         pausedIcon = findViewById(R.id.paused_icon)
@@ -153,6 +173,9 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
 
         NativeLibrary.addSettingChangedListener(settingChangedListener)
         NativeLibrary.addProgramEventListener(programEventListener)
+        NativeLibrary.addAppletsShownListener(appletsShownListener)
+        NativeUi.start(applicationContext.assets)
+        UiSurface(appletSurface, NativeUi.openApplets(ThemeHelper.isDark(this)), everyFingerTaps = true)
         hideLoadingIfFirstFrame()
 
         onBackPressedDispatcher.addCallback(
@@ -182,7 +205,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            hideSystemBars()
+            ThemeHelper.hideSystemBars(this)
         }
     }
 
@@ -213,9 +236,11 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
             updateInputOverlayLayout()
             surfaceInputOverlay.refreshControls()
         }
+        startMotionSensors()
     }
 
     override fun onPause() {
+        stopMotionSensors()
         releaseDrawerStick()
         val leftApp = leavingApp
         if (!NativeLibrary.isPaused()) {
@@ -317,6 +342,19 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
         hideLoadingIfFirstFrame()
     }
 
+    private fun showApplets(shown: Boolean) {
+        if (shown == appletsShown) {
+            return
+        }
+        appletsShown = shown
+        if (shown) {
+            loadingIndicator.visibility = View.GONE
+        } else if (!NativeLibrary.getSettingBool(NXCoreSetting.DisplayedFrames)) {
+            loadingIndicator.visibility = View.VISIBLE
+        }
+        updatePauseLabel()
+    }
+
     private fun togglePause() {
         if (NativeLibrary.isPaused()) {
             NativeLibrary.unpauseEmulation()
@@ -340,6 +378,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
             pausedFrameImage.setImageBitmap(frame)
             pausedFrameImage.visibility = if (frame != null) View.VISIBLE else View.GONE
         }
+        appletSurface.visibility = if (appletsShown && !paused) View.VISIBLE else View.GONE
         updateInputOverlayVisibility()
     }
 
@@ -347,7 +386,8 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (!::surfaceInputOverlay.isInitialized || !::drawerLayout.isInitialized || !::loadingIndicator.isInitialized) {
             return
         }
-        val show = loadingIndicator.visibility != View.VISIBLE &&
+        val show = !appletsShown &&
+            loadingIndicator.visibility != View.VISIBLE &&
             !drawerLayout.isDrawerOpen(Gravity.START) &&
             !NativeLibrary.isPaused()
         if (!show && surfaceInputOverlay.visibility == View.VISIBLE) {
@@ -394,6 +434,89 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         previous?.recycle()
     }
+
+    private fun startMotionSensors() {
+        val sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        motionTimestamp = 0L
+        sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let {
+            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+        }
+        sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
+            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+        }
+    }
+
+    private fun stopMotionSensors() {
+        val sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        sensorManager.unregisterListener(this)
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val values = event.values
+        val rotation = displayRotation()
+        val screenX = screenAxisX(values, rotation)
+        val screenY = screenAxisY(values, rotation)
+        if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
+            motionGyro[0] = screenX / RADIANS_PER_ROTATION
+            motionGyro[1] = screenY / RADIANS_PER_ROTATION
+            motionGyro[2] = values[2] / RADIANS_PER_ROTATION
+            return
+        }
+        if (event.sensor.type != Sensor.TYPE_ACCELEROMETER) {
+            return
+        }
+        // The Switch reports acceleration with the opposite sign to Android
+        motionAccel[0] = -screenX / SensorManager.GRAVITY_EARTH
+        motionAccel[1] = -screenY / SensorManager.GRAVITY_EARTH
+        motionAccel[2] = -values[2] / SensorManager.GRAVITY_EARTH
+
+        // One sample per accelerometer reading, carrying the latest gyro reading
+        val previousTimestamp = motionTimestamp
+        motionTimestamp = event.timestamp
+        if (previousTimestamp == 0L) {
+            return
+        }
+        val deltaMicroseconds = (event.timestamp - previousTimestamp) / 1000
+        for (player in MOTION_PLAYER_INDICES) {
+            NativeInput.onDeviceMotionEvent(
+                player,
+                deltaMicroseconds,
+                motionGyro[0],
+                motionGyro[1],
+                motionGyro[2],
+                motionAccel[0],
+                motionAccel[1],
+                motionAccel[2],
+            )
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
+
+    // Sensors report along the device's natural orientation, which is portrait on phones and landscape on tablets.
+    private fun screenAxisX(values: FloatArray, rotation: Int): Float =
+        when (rotation) {
+            Surface.ROTATION_90 -> -values[1]
+            Surface.ROTATION_180 -> -values[0]
+            Surface.ROTATION_270 -> values[1]
+            else -> values[0]
+        }
+
+    private fun screenAxisY(values: FloatArray, rotation: Int): Float =
+        when (rotation) {
+            Surface.ROTATION_90 -> values[0]
+            Surface.ROTATION_180 -> -values[1]
+            Surface.ROTATION_270 -> -values[0]
+            else -> values[1]
+        }
+
+    @Suppress("DEPRECATION")
+    private fun displayRotation(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.rotation ?: Surface.ROTATION_0
+        } else {
+            windowManager.defaultDisplay.rotation
+        }
 
     private fun releaseOverlayTouches() {
         val event = MotionEvent.obtain(
@@ -488,13 +611,6 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun currentDrawerItem(): View {
         val items = drawerMenuItems()
         return items.firstOrNull { it.hasFocus() } ?: items.first().also { it.requestFocus() }
-    }
-
-    private fun hideSystemBars() {
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
     }
 
     private fun hideLoadingIfFirstFrame() {
@@ -701,6 +817,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         NativeLibrary.removeSettingChangedListener(settingChangedListener)
         NativeLibrary.removeProgramEventListener(programEventListener)
+        NativeLibrary.removeAppletsShownListener(appletsShownListener)
         stopPerfOverlay()
         stopAnimatedDrawables()
         if (explicitExit && nativeSurfaceSessionOpen.get()) {
@@ -740,6 +857,9 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     companion object {
         private val resumeAfterBackground = AtomicBoolean(false)
+        private val RADIANS_PER_ROTATION = (2.0 * Math.PI).toFloat()
+        // Player 1 and handheld
+        private val MOTION_PLAYER_INDICES = intArrayOf(0, 8)
         var activeGamePath: String? = null
         var activeProgramId = 0L
         var pausedFrame: Bitmap? = null

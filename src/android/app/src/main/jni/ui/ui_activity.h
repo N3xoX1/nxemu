@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui_library.h"
+#include "ui_view.h"
 
 #include <common/json.h>
 #include <functional>
@@ -19,7 +20,7 @@ class ElementDocument;
 class Event;
 }
 
-class UiActivity
+class UiActivity final : public UiView
 {
 public:
     enum class Mode
@@ -32,13 +33,13 @@ public:
     UiActivity(Rml::Context & context, const UiHost & host, UiRenderer & renderer, Mode mode);
     ~UiActivity();
 
-    bool Load();
-    void Update();
-    bool Animating() const;
-    void Resized();
-    void SetInsets(int left, int top, int right, int bottom);
-
-    void Event(const std::string & name, const std::string & payload);
+    // UiView
+    bool Load() override;
+    void Update() override;
+    bool Animating() const override;
+    void Resized() override;
+    void SetInsets(int left, int top, int right, int bottom) override;
+    void Event(const std::string & name, const std::string & payload) override;
 
 private:
     UiActivity(const UiActivity &) = delete;

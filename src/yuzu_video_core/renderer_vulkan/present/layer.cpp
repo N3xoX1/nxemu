@@ -11,7 +11,6 @@
 #include "yuzu_video_core/fsr.h"
 #include "yuzu_video_core/renderer_vulkan/vk_rasterizer.h"
 
-#include "yuzu_common/settings.h"
 #include "video_settings.h"
 #include "yuzu_video_core/framebuffer_config.h"
 #include "yuzu_video_core/renderer_vulkan/present/fsr.h"

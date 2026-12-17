@@ -1,16 +1,24 @@
 #pragma once
 
-#include "ui_activity.h"
+#include "ui_view.h"
 
 #include <EGL/egl.h>
+#include <functional>
 #include <memory>
 
-class UiHost;
+struct ANativeWindow;
+class UiRenderer;
+namespace Rml
+{
+class Context;
+}
 
 class UiScreen
 {
 public:
-    UiScreen(std::unique_ptr<UiHost> host, UiActivity::Mode mode);
+    using MakeView = std::function<std::unique_ptr<UiView>(Rml::Context & context)>;
+
+    explicit UiScreen(MakeView makeView);
     ~UiScreen();
 
     bool Create();
@@ -36,10 +44,10 @@ private:
     UiScreen(const UiScreen &) = delete;
     UiScreen & operator=(const UiScreen &) = delete;
 
-    std::unique_ptr<UiHost> m_host;
-    UiActivity::Mode m_mode;
+    // Kept as it can own what the view refers to.
+    const MakeView m_makeView;
     Rml::Context * m_context = nullptr;
-    std::unique_ptr<UiActivity> m_activity;
+    std::unique_ptr<UiView> m_view;
     ANativeWindow * m_window = nullptr;
     EGLSurface m_surface = EGL_NO_SURFACE;
     int m_width = 0;

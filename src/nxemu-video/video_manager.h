@@ -43,6 +43,7 @@ public:
     void EndInterfaceFrame(const VideoInterfaceArea * gameArea) override;
     void WaitInterfaceIdle() override;
     void UpdateFramebufferLayout(uint32_t width, uint32_t height) override;
+    bool MapToTouchScreen(float windowX, float windowY, float & touchX, float & touchY) const override;
     IChannelState * AllocateChannel() override;
     void PushGPUEntries(int32_t bindId, const uint64_t * commandList, uint32_t commandListSize, const uint32_t * prefetchCommandlist, uint32_t prefetchCommandlistSize) override;
     void PushCommandBuffer(int32_t bindId, const uint32_t * commandList, uint32_t commandListSize) override;
@@ -73,6 +74,10 @@ public:
     uint64_t InvalidateNceMemory(const uint8_t * pointer, uint64_t size, uint64_t max_coalesce_size) override;
     void NotifyWindowChanged() override;
     uint32_t GetLinearAppletCaptureBuffer(uint8_t * out, uint32_t out_size, uint32_t * out_width, uint32_t * out_height) override;
+    /// GPU capture replay: loads a SyncpointState or ChannelState record payload
+    void CaptureWaitForSubmissions();
+    [[nodiscard]] bool CaptureCompositeAwaitsFences();
+    bool CaptureLoadState(uint16_t type, const uint8_t * data, uint32_t size);
     bool ProcessShaderProfile(const ShaderProfileTask& task,IShaderProfileProgress& progress,
         ShaderProfileResult& result,char* error,uint32_t error_size) override;
 

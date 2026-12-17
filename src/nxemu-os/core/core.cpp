@@ -33,7 +33,6 @@
 #include "core/frame_step.h"
 #include "core/internal_network/network.h"
 #include "core/perf_stats.h"
-#include "core/reporter.h"
 #include "hid_core/hid_core.h"
 #include "network/network.h"
 #include <nxemu-module-spec/system_loader.h>
@@ -41,7 +40,7 @@
 #include <nxemu-video/video_settings_identifiers.h>
 
 #ifdef _WIN32
-#include "yuzu_common/windows/timer_resolution.h"
+#include "core/windows/timer_resolution.h"
 #endif
 
 extern IModuleSettings * g_settings;
@@ -56,8 +55,7 @@ struct System::Impl {
         room_network{},
         applet_manager{system_},
         frontend_applets{system_},
-        modules(modules_),
-        reporter{system_}
+        modules(modules_)
     {
         device_memory = std::make_unique<Core::DeviceMemory>();
     }
@@ -181,7 +179,7 @@ struct System::Impl {
         return nvdec_active.load(std::memory_order_relaxed);
     }
 
-    void InitializeKernel(System & system, uint64_t titleID, bool is_64_bit)
+    void InitializeKernel(System & system, bool is_64_bit)
     {
         LOG_DEBUG(Core, "initialized OK");
 
@@ -204,7 +202,7 @@ struct System::Impl {
         exit_locked = false;
         exit_requested = false;
 
-        perf_stats = std::make_unique<PerfStats>(titleID);
+        perf_stats = std::make_unique<PerfStats>();
 
         // Reset counters and set time origin to current frame
         GetAndResetPerfStats();
@@ -298,7 +296,6 @@ struct System::Impl {
 
     std::atomic<bool> nvdec_active{};
 
-    Reporter reporter;
     std::array<u8, 0x20> build_id{};
 
     ISystemModules & modules;
@@ -377,9 +374,9 @@ const CpuManager & System::GetCpuManager() const
     return impl->cpu_manager;
 }
 
-void System::InitializeKernel(uint64_t titleID, bool is_64_bit)
+void System::InitializeKernel(bool is_64_bit)
 {
-    impl->InitializeKernel(*this, titleID, is_64_bit);
+    impl->InitializeKernel(*this, is_64_bit);
 }
 
 void System::Initialize() {
@@ -664,11 +661,6 @@ Service::AM::AppletManager & System::GetAppletManager()
     return impl->applet_manager;
 }
 
-const Reporter & System::GetReporter() const
-{
-    return impl->reporter;
-}
-
 Service::Glue::ARPManager & System::GetARPManager()
 {
     return impl->arp_manager;
@@ -796,7 +788,6 @@ bool System::IsMulticore() const
 
 bool System::DebuggerEnabled() const
 {
-    //return Settings::values.use_gdbstub.GetValue();
     return false;
 }
 

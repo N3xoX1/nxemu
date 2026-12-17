@@ -30,7 +30,7 @@
 #include "yuzu_common/thread_worker.h"
 #include "yuzu_video_core/compatible_formats.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
-#include "yuzu_video_core/delayed_destruction_ring.h"
+#include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/descriptor_table.h"
@@ -39,6 +39,7 @@
 #include "yuzu_video_core/texture_cache/image_info.h"
 #include "yuzu_video_core/texture_cache/image_view_base.h"
 #include "yuzu_video_core/texture_cache/render_targets.h"
+#include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/texture_cache/readback_page_tracker.h"
 #include "yuzu_video_core/texture_cache/types.h"
@@ -157,6 +158,12 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
     };
 
 public:
+#ifdef NXEMU_GPU_IR
+    /// Targets block of the direct draw being recorded, set by the rasterizer with
+    /// NXEMU_GPU_IR_USE: the render targets come from it instead of the registers
+    const VideoCommon::IR::TargetsBlock* ir_targets{};
+#endif
+
     explicit TextureCache(Runtime&, Tegra::MaxwellDeviceMemoryManager&);
     ~TextureCache();
 
@@ -164,6 +171,18 @@ public:
     void DrainGCReadbacks();
 
     /// Notify the cache that a new frame has been queued
+    void SetLifetimeManager(ResourceLifetimeManager* manager) noexcept {
+        sentenced_images.Attach(manager);
+        sentenced_image_view.Attach(manager);
+        sentenced_framebuffers.Attach(manager);
+    }
+
+    void SetCoherenceManager(Coherence::Manager* manager,
+                             Coherence::ManagerMode mode = Coherence::ManagerMode::Off) noexcept {
+        coherence_manager = manager;
+        coherence_mode = mode;
+    }
+
     void TickFrame();
 
     /// Return a constant reference to the given image view id
@@ -491,22 +510,15 @@ public:
     /// Lock-free: true when the region may hold a committed download that keeps it unreadable
     /// by the CPU until it is published
     [[nodiscard]] bool AwaitsProtectedDownload(DAddr addr, size_t size) const noexcept {
-        return protected_download_pages.Any(addr, size);
+        return coherence_manager &&
+               coherence_manager->AwaitsProtectedDownload(
+                   Coherence::Manager::ProtectedDomain::Image, addr, size);
     }
 
     void WaitProtectedDownload(DAddr addr, size_t size) const noexcept {
-        while (protected_download_pages.Any(addr, size)) {
-            const u64 epoch = protected_download_epoch.load(std::memory_order_acquire);
-            bool hit = false;
-            {
-                std::scoped_lock lk{protected_downloads_mutex};
-                protected_downloads.ForEachInRange(addr, size,
-                                                   [&](DAddr, DAddr, s32) { hit = true; });
-            }
-            if (!hit) {
-                return;
-            }
-            protected_download_epoch.wait(epoch, std::memory_order_acquire);
+        if (coherence_manager) {
+            coherence_manager->WaitProtectedDownload(
+                Coherence::Manager::ProtectedDomain::Image, addr, size);
         }
     }
 
@@ -542,12 +554,12 @@ public:
     /// Lock-free: false proves that no image the guest reads back has unpublished data here.
     /// Lock-free: false proves that no compute dispatch ever wrote an image in this memory
     [[nodiscard]] bool MayHaveComputeWrites(DAddr addr, size_t size) const noexcept {
-        return compute_writes.MayHaveWrites(addr, size);
+        return coherence_manager ? coherence_manager->MayHaveComputeWrites(addr, size) : true;
     }
 
     /// Lock-free: changes when a dispatch writes an image page no dispatch wrote before
     [[nodiscard]] u64 ComputeWriteEpoch() const noexcept {
-        return compute_writes.Epoch();
+        return coherence_manager ? coherence_manager->ComputeWriteEpoch() : 0;
     }
 
     /// The images marked modified meanwhile are written by a compute dispatch
@@ -681,6 +693,9 @@ private:
     [[nodiscard]] ImageViewId FindColorBuffer(size_t index, u32 clear_layer_count = 0);
 
     /// Find or create an image view for the depth buffer
+    /// Depth target description and address from the registers; false without one
+    [[nodiscard]] bool DepthBufferInfo(ImageInfo& out_info, GPUVAddr& out_addr) const;
+
     [[nodiscard]] ImageViewId FindDepthBuffer(u32 clear_layer_count = 0);
 
     /// Find or create a view for a render target with the given image parameters
@@ -923,12 +938,7 @@ private:
     size_t unprotected_downloads = 0;
     /// Committed downloads above this size keep the fence waiting, as the buffer cache does
     static constexpr u64 MAX_PROTECTED_DOWNLOAD_BYTES = 1_MiB;
-    mutable std::mutex protected_downloads_mutex;
-    Common::OverlapRangeSet<DAddr> protected_downloads;
-    AtomicPageBits<34, 12> protected_download_pages;
-    std::atomic<u64> protected_download_epoch{0};
-    /// Images compute dispatches wrote, probed by the decode thread
-    ComputeWriteHistory compute_writes;
+    /// Images compute dispatches wrote, tracked in Coherence::Manager
     bool binding_compute{};
     std::deque<std::vector<AsyncBuffer>> async_buffers;
     std::deque<AsyncBuffer> async_buffers_death_ring;
@@ -940,9 +950,11 @@ private:
     Common::LeastRecentlyUsedCache<LRUItemParams> lru_cache;
 
     static constexpr size_t TICKS_TO_DESTROY = 8;
-    DelayedDestructionRing<Image, TICKS_TO_DESTROY> sentenced_images;
-    DelayedDestructionRing<ImageView, TICKS_TO_DESTROY> sentenced_image_view;
-    DelayedDestructionRing<Framebuffer, TICKS_TO_DESTROY> sentenced_framebuffers;
+    TimelineDestructionQueue<Image, TICKS_TO_DESTROY> sentenced_images;
+    TimelineDestructionQueue<ImageView, TICKS_TO_DESTROY> sentenced_image_view;
+    TimelineDestructionQueue<Framebuffer, TICKS_TO_DESTROY> sentenced_framebuffers;
+    Coherence::Manager* coherence_manager = nullptr;
+    Coherence::ManagerMode coherence_mode = Coherence::ManagerMode::Off;
 
     std::unordered_map<GPUVAddr, ImageAllocId> image_allocs_table;
 

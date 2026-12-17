@@ -35,7 +35,7 @@ class PlaceholderCache;
 /// registered caches.
 class BISFactory {
 public:
-    explicit BISFactory(VirtualDir nand_root, VirtualDir load_root, VirtualDir dump_root);
+    explicit BISFactory(VirtualDir nand_root, VirtualDir load_root);
     ~BISFactory();
 
     VirtualDir GetSystemNANDContentDirectory() const;
@@ -48,7 +48,6 @@ public:
     PlaceholderCache* GetUserNANDPlaceholder() const;
 
     VirtualDir GetModificationLoadRoot(uint64_t title_id) const;
-    VirtualDir GetModificationDumpRoot(uint64_t title_id) const;
 
     VirtualDir OpenPartition(BisPartitionId id) const;
     VirtualFile OpenPartitionStorage(BisPartitionId id, VirtualFilesystem file_system) const;
@@ -66,7 +65,6 @@ public:
 private:
     VirtualDir nand_root;
     VirtualDir load_root;
-    VirtualDir dump_root;
 
     std::unique_ptr<RegisteredCache> sysnand_cache;
     std::unique_ptr<RegisteredCache> usrnand_cache;

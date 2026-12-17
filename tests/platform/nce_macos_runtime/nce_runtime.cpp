@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "cpu_halt_reason.h"
 #include "runtime_fixture.h"
 
 using namespace NceTest;
@@ -163,10 +164,10 @@ int main(int argc, char**) {
             const auto hr = core.cpu.RunThread(&t);
             core.cpu.UnlockThread(&t);
             { std::scoped_lock lock(core.guard); core.current = nullptr; }
-            const bool svc = hr == CpuHaltReason::SupervisorCall || hr == CpuHaltReason::SupervisorCallBreakLoop;
+            const bool svc = HasHaltReason(hr, CpuHaltReason::SupervisorCall);
             if (svc) {
                 Check(core.cpu.GetSvcNumber() == 0x42, "SVC number"); ++svc_count; ++t.svc_count;
-            } else Check(hr == CpuHaltReason::BreakLoop, "halt reason");
+            } else Check(HasHaltReason(hr, CpuHaltReason::BreakLoop), "halt reason");
             core.cpu.GetContext(t.context);
             Check(t.context.r[20] == 0x12345678 + (&t - guests), "register preserved across migration");
             Check(t.context.tpidr == Base + 0x800000 + (&t - guests) * 0x1000, "TLS preserved across migration");

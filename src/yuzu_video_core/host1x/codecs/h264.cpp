@@ -5,7 +5,6 @@
 #include <bit>
 
 #include "yuzu_common/scratch_buffer.h"
-#include "yuzu_common/settings.h"
 #include "video_settings.h"
 #include "yuzu_video_core/host1x/codecs/h264.h"
 #include "yuzu_video_core/host1x/host1x.h"

@@ -127,6 +127,11 @@ void FoldAdd(IR::Inst& inst, bool is_32_bit) {
 // 5. x & y -> x (where y has all bits set to 1)
 //
 void FoldAND(IR::Inst& inst, bool is_32_bit) {
+    // ANDS/TST still need the flag-producing instruction, even for a constant result.
+    if (inst.HasAssociatedPseudoOperation()) {
+        return;
+    }
+
     if (FoldCommutative(inst, is_32_bit, [](u64 a, u64 b) { return a & b; })) {
         const auto rhs = inst.GetArg(1);
         if (rhs.IsZero()) {

@@ -643,6 +643,18 @@
     <Filter Include="Header Files\hid_core\resources\vibration">
       <UniqueIdentifier>{dd9516fd-c1e8-4f47-b933-375fbc042fc6}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Header Files\core\windows">
+      <UniqueIdentifier>{dff6306b-921c-4d4d-bdcc-657b16fe042e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\core\x64">
+      <UniqueIdentifier>{5b9dae09-f987-4c26-8bde-021c4dcd4788}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\windows">
+      <UniqueIdentifier>{f3fe950d-64e2-4d25-8f44-6664bc15ca82}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\x64">
+      <UniqueIdentifier>{ea74f40a-5b5f-47f0-8be0-55bf955c141d}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="nxemu-os.h">
@@ -2087,9 +2099,6 @@
     </ClInclude>
     <ClInclude Include="core\hle\service\nfc\common\device_manager.h">
       <Filter>Header Files\core\hle\service\nfc\common</Filter>
-    </ClInclude>
-    <ClInclude Include="core\reporter.h">
-      <Filter>Header Files\core</Filter>
     </ClInclude>
     <ClInclude Include="core\hle\service\hid\active_vibration_device_list.h">
       <Filter>Header Files\core\hle\service\hid</Filter>
@@ -3601,9 +3610,6 @@
     <ClCompile Include="core\hle\service\nfc\nfc_interface.cpp">
       <Filter>Source Files\core\hle\service\nfc</Filter>
     </ClCompile>
-    <ClCompile Include="core\reporter.cpp">
-      <Filter>Source Files\core</Filter>
-    </ClCompile>
     <ClCompile Include="emu_thread.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -4127,6 +4133,66 @@
     </ClCompile>
     <ClInclude Include="hid_core\resources\vibration\vibration_device.h">
       <Filter>Header Files\hid_core\resources\vibration</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\nvdrv\devices\frame_interval.h">
+      <Filter>Header Files\core\hle\service\nvdrv\devices</Filter>
+    </ClInclude>
+    <ClInclude Include="core\atomic_ops.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\kernel\bit_set.h">
+      <Filter>Header Files\core\hle\kernel</Filter>
+    </ClInclude>
+    <ClCompile Include="core\fiber.cpp">
+      <Filter>Source Files\core</Filter>
+    </ClCompile>
+    <ClInclude Include="core\fiber.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="core\free_region_manager.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClCompile Include="core\heap_tracker.cpp">
+      <Filter>Source Files\core</Filter>
+    </ClCompile>
+    <ClInclude Include="core\heap_tracker.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClCompile Include="core\host_memory.cpp">
+      <Filter>Source Files\core</Filter>
+    </ClCompile>
+    <ClInclude Include="core\host_memory.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\kernel\native_code_metadata.h">
+      <Filter>Header Files\core\hle\kernel</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\point.h">
+      <Filter>Header Files\hid_core</Filter>
+    </ClInclude>
+    <ClInclude Include="core\spin_then_block_mutex.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="startup_wait.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClCompile Include="host_time_zone.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClInclude Include="host_time_zone.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClCompile Include="core\windows\timer_resolution.cpp">
+      <Filter>Source Files\core\windows</Filter>
+    </ClCompile>
+    <ClInclude Include="core\windows\timer_resolution.h">
+      <Filter>Header Files\core\windows</Filter>
+    </ClInclude>
+    <ClCompile Include="core\x64\cpu_wait.cpp">
+      <Filter>Source Files\core\x64</Filter>
+    </ClCompile>
+    <ClInclude Include="core\x64\cpu_wait.h">
+      <Filter>Header Files\core\x64</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

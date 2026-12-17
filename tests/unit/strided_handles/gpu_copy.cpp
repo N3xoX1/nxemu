@@ -53,6 +53,32 @@ Validation(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
   return VK_FALSE;
 }
 
+void DeferredStaging(Vulkan::StagingBufferPool &staging,
+                     Vulkan::Scheduler &scheduler) {
+  using Vulkan::MemoryUsage;
+  constexpr size_t size = 3 << 20;
+  const auto request = [&] {
+    return staging.Request(size, MemoryUsage::DeviceLocal, true);
+  };
+  // VTG scratch and query buffers: draws of this tick still read them.
+  const Vulkan::StagingBufferRef used = request();
+  staging.FreeDeferred(used);
+  const Vulkan::StagingBufferRef other = request();
+  Require(other.buffer != used.buffer,
+          "a deferred buffer freed this tick waits for the GPU");
+  // Readbacks: the GPU is done and the CPU copied them, reuse them at once.
+  staging.FreeCompleted(other);
+  const Vulkan::StagingBufferRef again = request();
+  Require(again.buffer == other.buffer,
+          "a completed readback is reused without another GPU tick");
+  scheduler.Finish();
+  const Vulkan::StagingBufferRef recycled = request();
+  Require(recycled.buffer == used.buffer,
+          "the deferred buffer is reused once its tick completed");
+  staging.FreeCompleted(again);
+  staging.FreeCompleted(recycled);
+}
+
 void ChainedCopies(Vulkan::TextureCacheRuntime &runtime,
                    Vulkan::StagingBufferPool &staging,
                    Vulkan::Scheduler &scheduler) {
@@ -466,6 +492,7 @@ int main(int argc, char **argv) {
       }
     }
   }
+  DeferredStaging(staging, scheduler);
   ChainedCopies(runtime, staging, scheduler);
   ReinterpretRegions(runtime, staging, scheduler, argc == 2);
   std::fprintf(

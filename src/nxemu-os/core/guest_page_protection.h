@@ -9,7 +9,7 @@
 #include <vector>
 #include <nxemu-module-spec/cpu.h>
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/host_memory.h"
+#include "core/host_memory.h"
 
 namespace Core::Memory {
 

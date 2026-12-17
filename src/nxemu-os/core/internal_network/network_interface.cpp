@@ -11,7 +11,6 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/polyfill_ranges.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/string_util.h"
 #include "core/internal_network/network_interface.h"
 
@@ -190,46 +189,12 @@ std::vector<NetworkInterface> GetAvailableNetworkInterfaces() {
 #endif
 
 std::optional<NetworkInterface> GetSelectedNetworkInterface() {
-    const auto& selected_network_interface = Settings::values.network_interface.GetValue();
-    const auto network_interfaces = Network::GetAvailableNetworkInterfaces();
+    const std::vector<NetworkInterface> network_interfaces = Network::GetAvailableNetworkInterfaces();
     if (network_interfaces.empty()) {
         LOG_ERROR(Network, "GetAvailableNetworkInterfaces returned no interfaces");
         return std::nullopt;
     }
-    
-    // An empty setting means automatic selection. Use the first available interface.
-    if (selected_network_interface.empty()) {
-        return network_interfaces.front();
-    }
-
-    const auto res =
-        std::ranges::find_if(network_interfaces, [&selected_network_interface](const auto& iface) {
-            return iface.name == selected_network_interface;
-        });
-
-    if (res == network_interfaces.end()) {
-        // Only print the error once to avoid log spam
-        static bool print_error = true;
-        if (print_error) {
-            LOG_ERROR(Network, "Couldn't find selected interface \"{}\"",
-                      selected_network_interface);
-            print_error = false;
-        }
-
-        return std::nullopt;
-    }
-
-    return *res;
-}
-
-void SelectFirstNetworkInterface() {
-    const auto network_interfaces = Network::GetAvailableNetworkInterfaces();
-
-    if (network_interfaces.empty()) {
-        return;
-    }
-
-    Settings::values.network_interface.SetValue(network_interfaces[0].name);
+    return network_interfaces.front();
 }
 
 } // namespace Network

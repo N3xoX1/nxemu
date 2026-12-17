@@ -15,10 +15,9 @@ constexpr uint64_t NAND_USER_SIZE = 0x680000000;  // 26624 MiB
 constexpr uint64_t NAND_SYSTEM_SIZE = 0xA0000000; // 2560 MiB
 constexpr uint64_t NAND_TOTAL_SIZE = 0x747C00000; // 29820 MiB
 
-BISFactory::BISFactory(VirtualDir nand_root_, VirtualDir load_root_, VirtualDir dump_root_) :
+BISFactory::BISFactory(VirtualDir nand_root_, VirtualDir load_root_) :
     nand_root(std::move(nand_root_)),
     load_root(std::move(load_root_)),
-    dump_root(std::move(dump_root_)),
     sysnand_cache(std::make_unique<RegisteredCache>(GetOrCreateDirectoryRelative(nand_root, "/system/Contents/registered"))),
     usrnand_cache(std::make_unique<RegisteredCache>(GetOrCreateDirectoryRelative(nand_root, "/user/Contents/registered"))),
     sysnand_placeholder(std::make_unique<PlaceholderCache>(GetOrCreateDirectoryRelative(nand_root, "/system/Contents/placehld"))),
@@ -66,15 +65,6 @@ VirtualDir BISFactory::GetModificationLoadRoot(uint64_t title_id) const
         return nullptr;
     }
     return GetOrCreateDirectoryRelative(load_root, fmt::format("/{:016X}", title_id));
-}
-
-VirtualDir BISFactory::GetModificationDumpRoot(uint64_t title_id) const
-{
-    if (title_id == 0)
-    {
-        return nullptr;
-    }
-    return GetOrCreateDirectoryRelative(dump_root, fmt::format("/{:016X}", title_id));
 }
 
 VirtualDir BISFactory::OpenPartition(BisPartitionId id) const

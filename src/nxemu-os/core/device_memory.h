@@ -8,7 +8,7 @@
 #include <mutex>
 #include <thread>
 
-#include "yuzu_common/host_memory.h"
+#include "core/host_memory.h"
 #include "yuzu_common/typed_address.h"
 #include <nxemu-module-spec/operating_system.h>
 

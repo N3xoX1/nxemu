@@ -58,6 +58,33 @@ val copyBundledMods = tasks.register<CopyBundledMods>("copyBundledMods") {
     mods.from(fileTree(root) { include("*]/**") })
 }
 
+// The style and images of the applets the app shares with the desktop interface.
+abstract class CopyAppletAssets : DefaultTask() {
+    @get:InputFiles
+    abstract val assets: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val assetsRoot: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val target = outputDir.get().dir("ui").asFile
+        target.deleteRecursively()
+        target.mkdirs()
+        val root = assetsRoot.get().asFile
+        assets.forEach { it.copyTo(target.resolve(it.relativeTo(root).path)) }
+    }
+}
+
+val copyAppletAssets = tasks.register<CopyAppletAssets>("copyAppletAssets") {
+    val root = file("../../nxemu/ui/assets")
+    assetsRoot.set(root)
+    assets.from(fileTree(root) { include("applets.rcss", "images/osk/**") })
+}
+
 // The per-game setting defaults; the app copies them out of its assets with the bundled mods.
 abstract class CopyGameDefaults : DefaultTask() {
     @get:InputFile
@@ -172,6 +199,7 @@ android {
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(copyCatalogues, CopyCatalogues::outputDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(copyAppletAssets, CopyAppletAssets::outputDir)
         variant.sources.assets?.addGeneratedSourceDirectory(copyBundledMods, CopyBundledMods::outputDir)
         variant.sources.assets?.addGeneratedSourceDirectory(copyGameDefaults, CopyGameDefaults::outputDir)
     }
@@ -183,5 +211,6 @@ dependencies {
     implementation("androidx.drawerlayout:drawerlayout:1.2.0")
     implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.window:window:1.3.0")
 }

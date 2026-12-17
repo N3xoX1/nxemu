@@ -21,7 +21,7 @@
 #include "dynarmic/backend/x64/host_feature.h"
 #include "dynarmic/backend/x64/jitstate_info.h"
 #include "dynarmic/common/cast_util.h"
-#include "dynarmic/interface/halt_reason.h"
+#include <nxemu-module-spec/cpu.h>
 #include "dynarmic/ir/cond.h"
 
 namespace Dynarmic::Backend::X64 {
@@ -66,9 +66,9 @@ public:
     void SwitchToNearCode();
 
     /// Runs emulated code from code_ptr.
-    HaltReason RunCode(void* jit_state, CodePtr code_ptr) const;
+    CpuHaltReason RunCode(void* jit_state, CodePtr code_ptr) const;
     /// Runs emulated code from code_ptr for a single cycle.
-    HaltReason StepCode(void* jit_state, CodePtr code_ptr) const;
+    CpuHaltReason StepCode(void* jit_state, CodePtr code_ptr) const;
     /// Code emitter: Returns to dispatcher
     void ReturnFromRunCode(bool mxcsr_already_exited = false);
     /// Code emitter: Returns to dispatcher, forces return to host
@@ -210,7 +210,7 @@ private:
 
     ConstantPool constant_pool;
 
-    using RunCodeFuncType = HaltReason (*)(void*, CodePtr);
+    using RunCodeFuncType = CpuHaltReason (*)(void*, CodePtr);
     RunCodeFuncType run_code = nullptr;
     RunCodeFuncType step_code = nullptr;
     static constexpr size_t MXCSR_ALREADY_EXITED = 1 << 0;

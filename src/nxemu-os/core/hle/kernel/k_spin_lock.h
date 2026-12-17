@@ -6,7 +6,7 @@
 #include <mutex>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/spin_then_block_mutex.h"
+#include "core/spin_then_block_mutex.h"
 #include "core/hle/kernel/k_scoped_lock.h"
 
 namespace Kernel {

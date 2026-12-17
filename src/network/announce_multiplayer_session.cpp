@@ -7,7 +7,6 @@
 #include "announce_multiplayer_session.h"
 #include "yuzu_common/announce_multiplayer_room.h"
 #include "yuzu_common/yuzu_assert.h"
-#include "yuzu_common/settings.h"
 #include "network/network.h"
 
 #ifdef ENABLE_WEB_SERVICE

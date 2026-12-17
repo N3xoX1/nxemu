@@ -20,36 +20,24 @@ void BFE(TranslatorVisitor& v, u64 insn, const IR::U32& src) {
     const IR::U32 offset{v.ir.BitFieldExtract(src, v.ir.Imm32(0), v.ir.Imm32(8), false)};
     const IR::U32 count{v.ir.BitFieldExtract(src, v.ir.Imm32(8), v.ir.Imm32(8), false)};
 
-    // Common constants
-    const IR::U32 zero{v.ir.Imm32(0)};
-    const IR::U32 one{v.ir.Imm32(1)};
-    const IR::U32 max_size{v.ir.Imm32(32)};
-    // Edge case conditions
-    const IR::U1 zero_count{v.ir.IEqual(count, zero)};
-    const IR::U1 exceed_count{v.ir.IGreaterThanEqual(v.ir.IAdd(offset, count), max_size, false)};
-    const IR::U1 replicate{v.ir.IGreaterThanEqual(offset, max_size, false)};
-
     IR::U32 base{v.X(bfe.offset_reg)};
     if (bfe.brev != 0) {
         base = v.ir.BitReverse(base);
     }
-    IR::U32 result{v.ir.BitFieldExtract(base, offset, count, bfe.is_signed != 0)};
-    if (bfe.is_signed != 0) {
-        const IR::U1 is_negative{v.ir.ILessThan(base, zero, true)};
-        const IR::U32 replicated_bit{v.ir.Select(is_negative, v.ir.Imm32(-1), zero)};
-        const IR::U32 exceed_bit{v.ir.BitFieldExtract(base, v.ir.Imm32(31), one, false)};
-        // Replicate condition
-        result = IR::U32{v.ir.Select(replicate, replicated_bit, result)};
-        // Exceeding condition
-        const IR::U32 exceed_result{v.ir.BitFieldInsert(result, exceed_bit, v.ir.Imm32(31), one)};
-        result = IR::U32{v.ir.Select(exceed_count, exceed_result, result)};
-    }
-    // Zero count condition
-    result = IR::U32{v.ir.Select(zero_count, zero, result)};
+    // A SPIR-V extract is poison once the field passes bit 31, where the hardware reads copies of
+    // bit 31 when signed and zeros when not; cutting the field at bit 31 gives the same bits.
+    const bool is_signed{bfe.is_signed != 0};
+    const IR::U32 last_position{v.ir.Imm32(is_signed ? 31 : 32)};
+    const IR::U32 position{
+        v.ir.Select(v.ir.IGreaterThan(offset, last_position, false), last_position, offset)};
+    const IR::U32 room{v.ir.ISub(v.ir.Imm32(32), position)};
+    const IR::U32 width{v.ir.Select(v.ir.IGreaterThan(count, room, false), room, count)};
+    const IR::U32 result{v.ir.BitFieldExtract(base, position, width, is_signed)};
 
     v.X(bfe.dest_reg, result);
 
     if (bfe.cc != 0) {
+        const IR::U32 zero{v.ir.Imm32(0)};
         v.SetZFlag(v.ir.IEqual(result, zero));
         v.SetSFlag(v.ir.ILessThan(result, zero, true));
         v.ResetCFlag();

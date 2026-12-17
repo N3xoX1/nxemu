@@ -30,11 +30,17 @@ struct CpuSettings
     bool cpuopt_unsafe_inaccurate_nan;
     bool cpuopt_unsafe_fastmem_check;
     bool cpuopt_unsafe_ignore_global_monitor;
+    bool global_cpuopt_aot_tier;
+    bool global_cpuopt_aot_recomp;
+    bool cpuopt_aot_tier;
+    bool cpuopt_aot_recomp;
 };
 
 extern CpuSettings cpuSettings;
 
 bool IsFastmemEnabled(void);
+bool IsAotTierEnabled(void);
+bool IsAotRecompEnabled(void);
 
 void SetupCpuSetting(void);
 void CleanupCpuSetting(void);

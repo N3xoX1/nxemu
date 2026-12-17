@@ -15,7 +15,6 @@
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include "video_settings.h"
 #include "frontend/emu_window.h"
 #include "yuzu_video_core/capture.h"

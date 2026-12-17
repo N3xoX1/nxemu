@@ -378,11 +378,11 @@ void BlockOfCode::EnsureMemoryCommitted([[maybe_unused]] size_t codesize) {
 #endif
 }
 
-HaltReason BlockOfCode::RunCode(void* jit_state, CodePtr code_ptr) const {
+CpuHaltReason BlockOfCode::RunCode(void* jit_state, CodePtr code_ptr) const {
     return run_code(jit_state, code_ptr);
 }
 
-HaltReason BlockOfCode::StepCode(void* jit_state, CodePtr code_ptr) const {
+CpuHaltReason BlockOfCode::StepCode(void* jit_state, CodePtr code_ptr) const {
     return step_code(jit_state, code_ptr);
 }
 
@@ -446,7 +446,7 @@ void BlockOfCode::GenRunCode(std::function<void(BlockOfCode&)> rcp) {
     cmp(dword[r15 + jsi.offsetof_halt_reason], 0);
     jne(return_to_caller_mxcsr_already_exited, T_NEAR);
     lock();
-    or_(dword[r15 + jsi.offsetof_halt_reason], static_cast<u32>(HaltReason::Step));
+    or_(dword[r15 + jsi.offsetof_halt_reason], static_cast<u32>(CpuHaltReason::StepThread));
 
     SwitchMxcsrOnEntry();
     jmp(ABI_PARAM2);

@@ -54,8 +54,9 @@ msgid "\"Nintendo Switch\" is a trademark of Nintendo. NXEmu is not affiliated w
 msgstr ""
 
 #: src/nxemu/ui/assets/about_dialog.rml
+#: src/nxemu/ui/applets/applet_message.cpp
+#: src/nxemu/ui/applets/software_keyboard.cpp
 #: src/nxemu/ui/views/message_dialog.cpp
-#: src/nxemu/ui/views/software_keyboard.cpp
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
 #: src/android/app/src/main/java/org/nxemu/ui/main/GameDataActions.kt
 #: src/android/app/src/main/java/org/nxemu/ui/main/MainActivity.kt
@@ -278,6 +279,22 @@ msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "More than the console has: for heavy mods."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "AOT compilation"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Compiles frequently used code in the background."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "CPU HLE"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Uses native functions to speed up AOT code."
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
@@ -751,7 +768,7 @@ msgid "Data erase"
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
-#: src/nxemu/ui/views/applet_message.cpp
+#: src/nxemu/ui/applets/applet_message.cpp
 msgid "Error"
 msgstr ""
 
@@ -963,6 +980,7 @@ msgstr ""
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/assets/main_window.rml
 #: src/nxemu/ui/assets/profiles_dialog.rml
+#: src/nxemu/ui/applets/applet_message.cpp
 #: src/nxemu/ui/views/firmware_dialog.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
 msgid "Close"
@@ -1036,8 +1054,8 @@ msgstr ""
 #: src/nxemu/ui/assets/firmware_dialog.rml
 #: src/nxemu/ui/assets/shader_import_dialog.rml
 #: src/nxemu/ui/assets/shader_profile_dialog.rml
+#: src/nxemu/ui/applets/software_keyboard.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
-#: src/nxemu/ui/views/software_keyboard.cpp
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
 #: src/android/app/src/main/java/org/nxemu/ui/main/MainActivity.kt
 #: src/android/app/src/main/java/org/nxemu/ui/settings/InputMappingSession.kt
@@ -1369,6 +1387,7 @@ msgid "Shows or hides the details of the selected game"
 msgstr ""
 
 #: src/nxemu/ui/assets/main_window.rml
+#: src/nxemu/ui/applets/applet_message.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Details"
 msgstr ""
@@ -1503,7 +1522,8 @@ msgid "Background"
 msgstr ""
 
 #: src/nxemu/ui/assets/profiles_dialog.rml
-#: src/nxemu/ui/views/software_keyboard.cpp
+#: src/nxemu/ui/applets/applet_message.cpp
+#: src/nxemu/ui/applets/software_keyboard.cpp
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
 msgid "Back"
 msgstr ""
@@ -1568,6 +1588,69 @@ msgstr ""
 msgid "Export shaders"
 msgstr ""
 
+#. strftime format of the date and time an error occurred.
+#: src/nxemu/ui/applets/applet_message.cpp
+msgid "%m/%d/%Y %H:%M"
+msgstr ""
+
+#: src/nxemu/ui/applets/applet_message.cpp
+msgid "Error Code: %1"
+msgstr ""
+
+#: src/nxemu/ui/applets/applet_message.cpp
+msgid "An error has occurred."
+msgstr ""
+
+#: src/nxemu/ui/applets/applet_message.cpp
+msgid "Error occurred on %1"
+msgstr ""
+
+#: src/nxemu/ui/applets/mii_editor.cpp
+msgid "Mii"
+msgstr ""
+
+#: src/nxemu/ui/applets/mii_editor.cpp
+msgid "A firmware is required to create or edit Miis."
+msgstr ""
+
+#: src/nxemu/ui/applets/mii_editor.cpp
+msgid "To create or edit Miis, install the console's firmware, then choose Real applet for Mii Edit in the Advanced settings. Continuing leaves your Miis as they are, or adds a random Mii with your profile name when the game asks for a new one."
+msgstr ""
+
+#: src/nxemu/ui/applets/mii_editor.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/settings/OverlayLayoutActivity.kt
+msgid "Done"
+msgstr ""
+
+#: src/nxemu/ui/applets/software_keyboard.cpp
+msgid "Return"
+msgstr ""
+
+#: src/nxemu/ui/applets/software_keyboard.cpp
+msgid "Space"
+msgstr ""
+
+#: src/nxemu/ui/applets/software_keyboard.cpp
+msgid "Caps Lock Off"
+msgstr ""
+
+#: src/nxemu/ui/applets/software_keyboard.cpp
+msgid "Caps Lock"
+msgstr ""
+
+#: src/nxemu/ui/applets/software_keyboard.cpp
+msgid "Shift"
+msgstr ""
+
+#: src/nxemu/ui/applets/software_keyboard.cpp
+msgid "Enter"
+msgstr ""
+
+#: src/nxemu/ui/applets/software_keyboard.cpp
+msgid "Select Keyboard"
+msgstr ""
+
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "Stop the current game before opening another one."
 msgstr ""
@@ -1578,6 +1661,10 @@ msgstr ""
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The graphics renderer could not be initialized. Check that your GPU drivers are up to date."
+msgstr ""
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The GPU stopped responding, so the game was stopped. Start the game again."
 msgstr ""
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
@@ -3221,41 +3308,6 @@ msgstr ""
 msgid "Yes"
 msgstr ""
 
-#: src/nxemu/ui/views/mii_editor.cpp
-msgid "Mii"
-msgstr ""
-
-#: src/nxemu/ui/views/mii_editor.cpp
-msgid "A firmware is required to create or edit Miis."
-msgstr ""
-
-#: src/nxemu/ui/views/mii_editor.cpp
-msgid "To create or edit Miis, install the console's firmware, then choose Real applet for Mii Edit in the Advanced settings. Continuing leaves your Miis as they are, or adds a random Mii with your profile name when the game asks for a new one."
-msgstr ""
-
-#: src/nxemu/ui/views/mii_editor.cpp
-#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
-#: src/android/app/src/main/java/org/nxemu/ui/settings/OverlayLayoutActivity.kt
-msgid "Done"
-msgstr ""
-
-#: src/nxemu/ui/views/applet_message.cpp
-msgid "An error has occurred."
-msgstr ""
-
-#: src/nxemu/ui/views/applet_message.cpp
-msgid "Error Code: %1"
-msgstr ""
-
-#: src/nxemu/ui/views/applet_message.cpp
-msgid "Error occurred on %1"
-msgstr ""
-
-#. TRANSLATORS: strftime format of the date and time an error occurred.
-#: src/nxemu/ui/views/applet_message.cpp
-msgid "%m/%d/%Y %H:%M"
-msgstr ""
-
 #: src/nxemu/ui/views/performance_overlay.cpp
 msgid "1% low"
 msgstr ""
@@ -3521,38 +3573,6 @@ msgstr ""
 msgid "%1 of %2 shaders found (%3 %)"
 msgstr ""
 
-#: src/nxemu/ui/views/software_keyboard.cpp
-msgid "Select Keyboard"
-msgstr ""
-
-#: src/nxemu/ui/views/software_keyboard.cpp
-msgid "Return"
-msgstr ""
-
-#: src/nxemu/ui/views/software_keyboard.cpp
-msgid "Space"
-msgstr ""
-
-#: src/nxemu/ui/views/software_keyboard.cpp
-msgid "Caps Lock Off"
-msgstr ""
-
-#: src/nxemu/ui/views/software_keyboard.cpp
-msgid "Caps Lock"
-msgstr ""
-
-#: src/nxemu/ui/views/software_keyboard.cpp
-msgid "Shift"
-msgstr ""
-
-#: src/nxemu/ui/views/software_keyboard.cpp
-msgid "Enter"
-msgstr ""
-
-#: src/android/app/src/main/jni/ui/ui_activity.cpp
-msgid "Select"
-msgstr ""
-
 #: src/nxemu/ui/views/volume_control.cpp
 msgid "Muted: click to hear the games again"
 msgstr ""
@@ -3644,6 +3664,10 @@ msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
 msgid "Search games"
+msgstr ""
+
+#: src/android/app/src/main/jni/ui/ui_activity.cpp
+msgid "Select"
 msgstr ""
 
 #: src/android/app/src/main/jni/ui/ui_activity.cpp
@@ -4827,6 +4851,7 @@ msgid "Couldn't read that driver."
 msgstr ""
 
 #: src/android/app/src/main/java/org/nxemu/ui/main/UiHost.kt
+#: src/android/app/src/main/java/org/nxemu/utils/WebPages.kt
 msgid "No app is available to open %1"
 msgstr ""
 

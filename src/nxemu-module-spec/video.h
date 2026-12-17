@@ -272,6 +272,8 @@ nxinterface IVideo
     virtual void RequestComposite(VideoFramebufferConfig * layers, uint32_t layerCount, VideoNvFence * fences, uint32_t fenceCount) = 0;
     virtual uint64_t Host1xRegisterProcess(IMemory * memory) = 0;
     virtual void UpdateFramebufferLayout(uint32_t width, uint32_t height) = 0;
+    // A window pixel as a position on the emulated touch screen, from 0 to 1; outside the screen clips to its edge
+    virtual bool MapToTouchScreen(float windowX, float windowY, float & touchX, float & touchY) const = 0;
     virtual IChannelState * AllocateChannel() = 0;
     virtual void PushGPUEntries(int32_t bindId, const uint64_t * commandList, uint32_t commandListSize, const uint32_t * prefetchCommandlist, uint32_t prefetchCommandlistSize) = 0;
     virtual void PushCommandBuffer(int32_t bindId, const uint32_t * commandList, uint32_t commandListSize) = 0;

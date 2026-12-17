@@ -44,6 +44,8 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="core\windows\timer_resolution.cpp" />
+    <ClCompile Include="core\x64\cpu_wait.cpp" />
     <ClCompile Include="hid_core\frontend\emulated_controller.cpp" />
     <ClCompile Include="hid_core\frontend\input_interpreter.cpp" />
     <ClCompile Include="hid_core\hid_core.cpp" />
@@ -324,11 +326,14 @@
     <ClCompile Include="core\internal_network\socket_proxy.cpp" />
     <ClCompile Include="core\memory\cheat_engine.cpp" />
     <ClCompile Include="core\memory\dmnt_cheat_vm.cpp" />
+    <ClCompile Include="core\fiber.cpp" />
     <ClCompile Include="core\frame_step.cpp" />
+    <ClCompile Include="core\heap_tracker.cpp" />
+    <ClCompile Include="core\host_memory.cpp" />
     <ClCompile Include="core\perf_stats.cpp" />
-    <ClCompile Include="core\reporter.cpp" />
     <ClCompile Include="default_profile_image.cpp" />
     <ClCompile Include="emu_thread.cpp" />
+    <ClCompile Include="host_time_zone.cpp" />
     <ClCompile Include="nxemu-os.cpp" />
     <ClCompile Include="core\core_timing.cpp" />
     <ClCompile Include="core\hle_execution_time.cpp" />
@@ -582,6 +587,8 @@
     <None Include="version.h.in" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="core\windows\timer_resolution.h" />
+    <ClInclude Include="core\x64\cpu_wait.h" />
     <ClInclude Include="hid_core\frontend\emulated_controller.h" />
     <ClInclude Include="hid_core\frontend\input_interpreter.h" />
     <ClInclude Include="hid_core\hid_core.h" />
@@ -600,6 +607,7 @@
     <ClInclude Include="hid_core\irsensor\pointing_processor.h" />
     <ClInclude Include="hid_core\irsensor\processor_base.h" />
     <ClInclude Include="hid_core\irsensor\tera_plugin_processor.h" />
+    <ClInclude Include="hid_core\point.h" />
     <ClInclude Include="hid_core\resource_manager.h" />
     <ClInclude Include="hid_core\resources\abstracted_pad\abstract_battery_handler.h" />
     <ClInclude Include="hid_core\resources\abstracted_pad\abstract_button_handler.h" />
@@ -662,9 +670,14 @@
     <ClInclude Include="applets\software_keyboard.h" />
     <ClInclude Include="applets\web_browser.h" />
     <ClInclude Include="core\arm\debug.h" />
+    <ClInclude Include="core\atomic_ops.h" />
     <ClInclude Include="core\constants.h" />
     <ClInclude Include="core\core.h" />
     <ClInclude Include="core\core_timing.h" />
+    <ClInclude Include="core\fiber.h" />
+    <ClInclude Include="core\free_region_manager.h" />
+    <ClInclude Include="core\heap_tracker.h" />
+    <ClInclude Include="core\host_memory.h" />
     <ClInclude Include="core\shared_cpu_clock.h" />
     <ClInclude Include="core\hle_execution_time.h" />
     <ClInclude Include="core\cpu_manager.h" />
@@ -687,6 +700,7 @@
     <ClInclude Include="core\hle\api_version.h" />
     <ClInclude Include="core\hle\kernel\board\nintendo\nx\secure_monitor.h" />
     <ClInclude Include="core\hle\kernel\init\init_slab_setup.h" />
+    <ClInclude Include="core\hle\kernel\bit_set.h" />
     <ClInclude Include="core\hle\kernel\hle_zstd.h" />
     <ClInclude Include="core\hle\kernel\k_debug.h" />
     <ClInclude Include="core\hle\kernel\k_device_address_space.h" />
@@ -704,6 +718,7 @@
     <ClInclude Include="core\hle\kernel\k_scoped_scheduler_lock_and_sleep.h" />
     <ClInclude Include="core\hle\kernel\k_thread.h" />
     <ClInclude Include="core\hle\kernel\k_thread_queue.h" />
+    <ClInclude Include="core\hle\kernel\native_code_metadata.h" />
     <ClInclude Include="core\hle\kernel\svc_results.h" />
     <ClInclude Include="core\hle\kernel\k_interrupt_manager.h" />
     <ClInclude Include="core\hle\kernel\k_process.h" />
@@ -882,6 +897,7 @@
     <ClInclude Include="core\hle\service\nvdrv\core\heap_mapper.h" />
     <ClInclude Include="core\hle\service\nvdrv\core\nvmap.h" />
     <ClInclude Include="core\hle\service\nvdrv\core\syncpoint_manager.h" />
+    <ClInclude Include="core\hle\service\nvdrv\devices\frame_interval.h" />
     <ClInclude Include="core\hle\service\nvdrv\devices\ioctl_serialization.h" />
     <ClInclude Include="core\hle\service\nvdrv\devices\nvdevice.h" />
     <ClInclude Include="core\hle\service\nvdrv\devices\nvdisp_disp0.h" />
@@ -1187,9 +1203,9 @@
     <ClInclude Include="core\memory\dmnt_cheat_types.h" />
     <ClInclude Include="core\frame_step.h" />
     <ClInclude Include="core\perf_stats.h" />
-    <ClInclude Include="core\reporter.h" />
     <ClInclude Include="default_profile_image.h" />
     <ClInclude Include="emu_thread.h" />
+    <ClInclude Include="host_time_zone.h" />
     <ClInclude Include="launch_gate.h" />
     <ClInclude Include="nxemu-os.h" />
     <ClInclude Include="os_manager.h" />
@@ -1200,6 +1216,8 @@
     <ClInclude Include="player_input.h" />
     <ClInclude Include="os_settings_identifiers.h" />
     <ClInclude Include="profile_image_writer.h" />
+    <ClInclude Include="core\spin_then_block_mutex.h" />
+    <ClInclude Include="startup_wait.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\external\cubeb.vcxproj">

@@ -33,7 +33,7 @@ struct A64Env final : Dynarmic::A64::UserCallbacks {
         }
         return 0xD4000001U;  // SVC #0
     }
-    void CallSVC(std::uint32_t) override { jit->HaltExecution(); }
+    void CallSVC(std::uint32_t) override { jit->HaltExecution(CpuHaltReason::SupervisorCall); }
     void InterpreterFallback(Dynarmic::A64::VAddr, size_t) override { Require(false, "A64 interpreter fallback"); }
     void ExceptionRaised(Dynarmic::A64::VAddr, Dynarmic::A64::Exception) override { Require(false, "A64 exception"); }
     void AddTicks(std::uint64_t) override {}
@@ -62,7 +62,7 @@ struct A32Env final : Dynarmic::A32::UserCallbacks {
         }
         return 0xEF000000U;  // SVC #0
     }
-    void CallSVC(std::uint32_t) override { jit->HaltExecution(); }
+    void CallSVC(std::uint32_t) override { jit->HaltExecution(CpuHaltReason::SupervisorCall); }
     void InterpreterFallback(Dynarmic::A32::VAddr, size_t) override { Require(false, "A32 interpreter fallback"); }
     void ExceptionRaised(Dynarmic::A32::VAddr, Dynarmic::A32::Exception) override { Require(false, "A32 exception"); }
     void AddTicks(std::uint64_t) override {}

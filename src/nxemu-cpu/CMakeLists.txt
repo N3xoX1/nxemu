@@ -32,7 +32,6 @@ if (CXX_CLANG)
 endif()
 
 add_library(nxemu-cpu SHARED
-    arm_dynarmic.cpp
     arm_dynarmic.h
     arm_dynarmic_32.cpp
     arm_dynarmic_64.cpp
@@ -43,6 +42,7 @@ add_library(nxemu-cpu SHARED
     jit_fuzz.cpp
     cpu_manager.h
     cpu_settings.cpp
+    cpu_halt_reason.h
     cpu_settings.h
     cpu_settings_identifiers.h
     recompiler_log.cpp
@@ -346,6 +346,33 @@ if(ARCHITECTURE_x86_64)
     endif()
  
     target_sources(nxemu-cpu PRIVATE
+        aot/aot_cache_format.h
+        aot/aot_cfg.h
+        aot/aot_byte_io.h
+        aot/aot_cache_store.h
+        aot/aot_cache_store.cpp
+        aot/aot_recipe.h
+        aot/aot_recipe.cpp
+        aot/aot_profiler.h
+        aot/aot_profiler.cpp
+        aot/aot_runtime.h
+        aot/aot_runtime.cpp
+        aot/aot_abi_scan.h
+        aot/aot_fault_site.h
+        aot/aot_fp_helpers.h
+        aot/aot_ir_interp.h
+        aot/aot_ir_types.h
+        aot/aot_compiler.h
+        aot/aot_compiler.cpp
+        aot/aot_func_ir.cpp
+        aot/aot_ssa_opt.cpp
+        aot/aot_x64_internal.h
+        aot/aot_x64_pins.cpp
+        aot/aot_x64_prepare.cpp
+        aot/aot_x64_lower.cpp
+        aot/aot_op_helpers.cpp
+        aot/aot_x64_backend.cpp
+        aot/local_branch.h
         dynarmic/common/spin_lock_x64.cpp
         dynarmic/common/x64_disassemble.cpp
         dynarmic/backend/x64/a32_emit_x64.cpp
@@ -394,6 +421,10 @@ if(ARCHITECTURE_x86_64)
     )
  
     target_link_libraries(nxemu-cpu PRIVATE Zydis)
+    if(TARGET zstd::zstd)
+        target_compile_definitions(nxemu-cpu PRIVATE NXEMU_AOT_HAS_ZSTD=1)
+        target_link_libraries(nxemu-cpu PRIVATE zstd::zstd)
+    endif()
 endif()
 
 if(ARCHITECTURE_arm64)
@@ -562,7 +593,8 @@ target_include_directories(nxemu-cpu PRIVATE
 
 # Optimize the x64 JIT together at link time in native MSVC Release builds.
 # Keep other compilers, architectures and configurations on their existing path.
-if(ARCHITECTURE_x86_64 AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+# A PGO build compiles the whole module with /GL instead.
+if(ARCHITECTURE_x86_64 AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NXEMU_PGO STREQUAL "OFF")
     get_target_property(_nxemu_jit_sources nxemu-cpu SOURCES)
     foreach(_nxemu_jit_source IN LISTS _nxemu_jit_sources)
         if(_nxemu_jit_source MATCHES "^dynarmic/(backend/x64|frontend/A64|ir|common)/.*[.]cpp$"
@@ -583,6 +615,8 @@ target_link_libraries(nxemu-cpu PRIVATE
     merry::mcl
     yuzu_common
 )
+# dladdr names the module file for the AOT cache build hash
+target_link_libraries(nxemu-cpu PRIVATE ${CMAKE_DL_LIBS})
 
 # libstdc++'s std::array deduction guide instantiates a fold over the full
 # opcode table (more than Clang's default 256 expression nesting levels).

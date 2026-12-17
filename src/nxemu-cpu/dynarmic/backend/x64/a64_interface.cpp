@@ -27,10 +27,12 @@
 #include "dynarmic/backend/x64/jitstate_info.h"
 #include "dynarmic/common/atomic.h"
 #include "dynarmic/common/x64_disassemble.h"
+#include "dynarmic/frontend/A64/a64_ir_emitter.h"
 #include "dynarmic/frontend/A64/translate/a64_translate.h"
 #include "dynarmic/interface/A64/a64.h"
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/opt/passes.h"
+#include "cpu_halt_reason.h"
 
 namespace Dynarmic::A64 {
 
@@ -178,9 +180,9 @@ public:
         shared->Detach(&core_link, fast_dispatch_table.get());
     }
 
-    HaltReason Run() {
+    CpuHaltReason Run() {
         ASSERT(!is_executing);
-        HandleHalt(static_cast<HaltReason>(Atomic::Load(&jit_state.halt_reason)));
+        HandleHalt(static_cast<CpuHaltReason>(Atomic::Load(&jit_state.halt_reason)));
 
         is_executing = true;
         SCOPE_EXIT {
@@ -189,7 +191,7 @@ public:
 
         // TODO: Check code alignment
 
-        HaltReason hr;
+        CpuHaltReason hr;
         {
             EnterJit();
             SCOPE_EXIT {
@@ -215,16 +217,16 @@ public:
         return hr;
     }
 
-    HaltReason Step() {
+    CpuHaltReason Step() {
         ASSERT(!is_executing);
-        HandleHalt(static_cast<HaltReason>(Atomic::Load(&jit_state.halt_reason)));
+        HandleHalt(static_cast<CpuHaltReason>(Atomic::Load(&jit_state.halt_reason)));
 
         is_executing = true;
         SCOPE_EXIT {
             this->is_executing = false;
         };
 
-        HaltReason hr;
+        CpuHaltReason hr;
         {
             EnterJit();
             SCOPE_EXIT {
@@ -256,11 +258,11 @@ public:
         SetCoreContext();
     }
 
-    void HaltExecution(HaltReason hr) {
+    void HaltExecution(CpuHaltReason hr) {
         Atomic::Or(&jit_state.halt_reason, static_cast<u32>(hr));
     }
 
-    void ClearHalt(HaltReason hr) {
+    void ClearHalt(CpuHaltReason hr) {
         Atomic::And(&jit_state.halt_reason, ~static_cast<u32>(hr));
     }
 
@@ -407,11 +409,11 @@ private:
         core_link.in_jit.store(false, std::memory_order_release);
     }
 
-    void HandleHalt(HaltReason hr) {
-        if (!Has(hr, HaltReason::CacheInvalidation)) {
+    void HandleHalt(CpuHaltReason hr) {
+        if (!HasHaltReason(hr, CpuHaltReason::CacheInvalidation)) {
             return;
         }
-        ClearHalt(HaltReason::CacheInvalidation);
+        ClearHalt(CpuHaltReason::CacheInvalidation);
         if (shared->clear_pending.load(std::memory_order_seq_cst)) {
             shared->ApplyClear();
         }
@@ -491,7 +493,15 @@ private:
         if (log_block) {
             options.guest_log = &block_log.guest;
         }
-        A64::Translate(ir_block, descriptor, get_code, options);
+        if (!descriptor.SingleStepping() && conf.callbacks->IsExternalEntry(descriptor.PC(), descriptor.FPCR().Value())) {
+            A64::IREmitter ir{ir_block, descriptor};
+            ir.SetPC(ir.Imm64(descriptor.PC()));
+            ir.ExceptionRaised(Exception::ExternalEntry);
+            ir.SetTerm(IR::Term::CheckHalt{IR::Term::ReturnToDispatch{}});
+            ir_block.SetEndLocation(descriptor.AdvancePC(4));
+        } else {
+            A64::Translate(ir_block, descriptor, get_code, options);
+        }
         if (log_block) {
             block_log.ir_after_translation = ir_block.size();
         }
@@ -553,7 +563,7 @@ void SharedCodeCache::Detach(Core* core, A64EmitX64::FastDispatchTable* table) {
 void SharedCodeCache::HaltAll() {
     std::scoped_lock lock{cores_mutex};
     for (Core* core : cores) {
-        Atomic::Or(&core->jit_state->halt_reason, static_cast<u32>(HaltReason::CacheInvalidation));
+        Atomic::Or(&core->jit_state->halt_reason, static_cast<u32>(CpuHaltReason::CacheInvalidation));
     }
 }
 
@@ -617,11 +627,11 @@ Jit::Jit(UserConfig conf)
 
 Jit::~Jit() = default;
 
-HaltReason Jit::Run() {
+CpuHaltReason Jit::Run() {
     return impl->Run();
 }
 
-HaltReason Jit::Step() {
+CpuHaltReason Jit::Step() {
     return impl->Step();
 }
 
@@ -641,11 +651,11 @@ void Jit::Reset() {
     impl->Reset();
 }
 
-void Jit::HaltExecution(HaltReason hr) {
+void Jit::HaltExecution(CpuHaltReason hr) {
     impl->HaltExecution(hr);
 }
 
-void Jit::ClearHalt(HaltReason hr) {
+void Jit::ClearHalt(CpuHaltReason hr) {
     impl->ClearHalt(hr);
 }
 

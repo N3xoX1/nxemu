@@ -307,6 +307,10 @@ class HLE_MultiLayerClear final : public HLEMacroImpl {
 public:
     explicit HLE_MultiLayerClear(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    bool Draws() const override {
+        return false;
+    }
+
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         return true;
     }
@@ -341,6 +345,11 @@ public:
     }
 
     bool FrontEffectsUseParameters() const override {
+        return false;
+    }
+
+    bool ModifiesIrDrawState() const override {
+        // Only touches vertex_id_base and const buffer upload registers in fallback
         return false;
     }
 
@@ -568,6 +577,10 @@ class HLE_C713C83D8F63CCF3 final : public HLEMacroImpl {
 public:
     explicit HLE_C713C83D8F63CCF3(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    bool Draws() const override {
+        return false;
+    }
+
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         return true;
     }
@@ -607,6 +620,10 @@ class HLE_D7333D26E0A93EDE final : public HLEMacroImpl {
 public:
     explicit HLE_D7333D26E0A93EDE(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    bool Draws() const override {
+        return false;
+    }
+
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         return true;
     }
@@ -645,6 +662,10 @@ private:
 class HLE_BindShader final : public HLEMacroImpl {
 public:
     explicit HLE_BindShader(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    bool Draws() const override {
+        return false;
+    }
 
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         return true;
@@ -696,6 +717,10 @@ class HLE_SetRasterBoundingBox final : public HLEMacroImpl {
 public:
     explicit HLE_SetRasterBoundingBox(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    bool Draws() const override {
+        return false;
+    }
+
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         return true;
     }
@@ -723,6 +748,10 @@ template <size_t base_size>
 class HLE_ClearConstBuffer final : public HLEMacroImpl {
 public:
     explicit HLE_ClearConstBuffer(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    bool Draws() const override {
+        return false;
+    }
 
     bool FrontMemoryWrites(const std::vector<u32>& parameters, bool params_final) override {
         if (!params_final) {
@@ -756,6 +785,10 @@ public:
 class HLE_ClearMemory final : public HLEMacroImpl {
 public:
     explicit HLE_ClearMemory(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    bool Draws() const override {
+        return false;
+    }
 
     bool FrontMemoryWrites(const std::vector<u32>& parameters, bool params_final) override {
         if (!params_final) {
@@ -798,6 +831,10 @@ private:
 class HLE_TransformFeedbackSetup final : public HLEMacroImpl {
 public:
     explicit HLE_TransformFeedbackSetup(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    bool Draws() const override {
+        return false;
+    }
 
     bool FrontMemoryWrites(const std::vector<u32>& parameters, bool params_final) override {
         if (!params_final) {

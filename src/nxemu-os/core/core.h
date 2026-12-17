@@ -119,7 +119,6 @@ class DeviceMemory;
 class FrameStep;
 class GPUDirtyMemoryManager;
 class PerfStats;
-class Reporter;
 class SpeedLimiter;
 class TelemetrySession;
 
@@ -151,7 +150,7 @@ public:
     System(System &&) = delete;
     System & operator=(System &&) = delete;
 
-    void InitializeKernel(uint64_t titleID, bool is_64_bit = true);
+    void InitializeKernel(bool is_64_bit = true);
 
     /**
      * Initializes the system
@@ -341,8 +340,6 @@ public:
         const;
 
     [[nodiscard]] Service::AM::AppletManager & GetAppletManager();
-
-    [[nodiscard]] const Reporter & GetReporter() const;
 
     [[nodiscard]] Service::Glue::ARPManager & GetARPManager();
     [[nodiscard]] const Service::Glue::ARPManager & GetARPManager() const;

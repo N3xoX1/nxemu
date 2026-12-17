@@ -16,6 +16,7 @@
 #include "dynarmic/backend/arm64/a32_jitstate.h"
 #include "dynarmic/common/atomic.h"
 #include "dynarmic/interface/A32/a32.h"
+#include "cpu_halt_reason.h"
 
 namespace Dynarmic::A32 {
 
@@ -28,32 +29,32 @@ struct Jit::Impl final {
             , current_address_space(conf)
             , core(conf) {}
 
-    HaltReason Run() {
+    CpuHaltReason Run() {
         ASSERT(!jit_interface->is_executing);
-        PerformRequestedCacheInvalidation(static_cast<HaltReason>(Atomic::Load(&halt_reason)));
+        PerformRequestedCacheInvalidation(static_cast<CpuHaltReason>(Atomic::Load(&halt_reason)));
 
         jit_interface->is_executing = true;
         SCOPE_EXIT {
             jit_interface->is_executing = false;
         };
 
-        HaltReason hr = core.Run(current_address_space, current_state, &halt_reason);
+        CpuHaltReason hr = core.Run(current_address_space, current_state, &halt_reason);
 
         PerformRequestedCacheInvalidation(hr);
 
         return hr;
     }
 
-    HaltReason Step() {
+    CpuHaltReason Step() {
         ASSERT(!jit_interface->is_executing);
-        PerformRequestedCacheInvalidation(static_cast<HaltReason>(Atomic::Load(&halt_reason)));
+        PerformRequestedCacheInvalidation(static_cast<CpuHaltReason>(Atomic::Load(&halt_reason)));
 
         jit_interface->is_executing = true;
         SCOPE_EXIT {
             jit_interface->is_executing = false;
         };
 
-        HaltReason hr = core.Step(current_address_space, current_state, &halt_reason);
+        CpuHaltReason hr = core.Step(current_address_space, current_state, &halt_reason);
 
         PerformRequestedCacheInvalidation(hr);
 
@@ -63,25 +64,25 @@ struct Jit::Impl final {
     void ClearCache() {
         std::unique_lock lock{invalidation_mutex};
         invalidate_entire_cache = true;
-        HaltExecution(HaltReason::CacheInvalidation);
+        HaltExecution(CpuHaltReason::CacheInvalidation);
     }
 
     void InvalidateCacheRange(std::uint32_t start_address, std::size_t length) {
         std::unique_lock lock{invalidation_mutex};
         invalid_cache_ranges.add(boost::icl::discrete_interval<u32>::closed(start_address, static_cast<u32>(start_address + length - 1)));
-        HaltExecution(HaltReason::CacheInvalidation);
+        HaltExecution(CpuHaltReason::CacheInvalidation);
     }
 
     void Reset() {
         current_state = {};
     }
 
-    void HaltExecution(HaltReason hr) {
+    void HaltExecution(CpuHaltReason hr) {
         Atomic::Or(&halt_reason, static_cast<u32>(hr));
         Atomic::Barrier();
     }
 
-    void ClearHalt(HaltReason hr) {
+    void ClearHalt(CpuHaltReason hr) {
         Atomic::And(&halt_reason, ~static_cast<u32>(hr));
         Atomic::Barrier();
     }
@@ -127,11 +128,11 @@ struct Jit::Impl final {
     }
 
 private:
-    void PerformRequestedCacheInvalidation(HaltReason hr) {
-        if (Has(hr, HaltReason::CacheInvalidation)) {
+    void PerformRequestedCacheInvalidation(CpuHaltReason hr) {
+        if (HasHaltReason(hr, CpuHaltReason::CacheInvalidation)) {
             std::unique_lock lock{invalidation_mutex};
 
-            ClearHalt(HaltReason::CacheInvalidation);
+            ClearHalt(CpuHaltReason::CacheInvalidation);
 
             if (invalidate_entire_cache) {
                 current_address_space.ClearCache();
@@ -168,11 +169,11 @@ Jit::Jit(UserConfig conf)
 
 Jit::~Jit() = default;
 
-HaltReason Jit::Run() {
+CpuHaltReason Jit::Run() {
     return impl->Run();
 }
 
-HaltReason Jit::Step() {
+CpuHaltReason Jit::Step() {
     return impl->Step();
 }
 
@@ -188,11 +189,11 @@ void Jit::Reset() {
     impl->Reset();
 }
 
-void Jit::HaltExecution(HaltReason hr) {
+void Jit::HaltExecution(CpuHaltReason hr) {
     impl->HaltExecution(hr);
 }
 
-void Jit::ClearHalt(HaltReason hr) {
+void Jit::ClearHalt(CpuHaltReason hr) {
     impl->ClearHalt(hr);
 }
 

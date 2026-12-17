@@ -9,6 +9,20 @@ add_library(nxemu_ui STATIC
     ../settings/ui_identifiers.h
     ui_application.cpp
     ui_application.h
+    applets/applet_input.cpp
+    applets/applet_input.h
+    applets/applet_message.cpp
+    applets/applet_message.h
+    applets/applet_palette.cpp
+    applets/applet_palette.h
+    applets/image_blur.cpp
+    applets/image_blur.h
+    applets/mii_editor.cpp
+    applets/mii_editor.h
+    applets/software_keyboard.cpp
+    applets/software_keyboard.h
+    applets/system_browser.cpp
+    applets/system_browser.h
     emulation/emulator_session.cpp
     emulation/emulator_session.h
     host/discord_presence.cpp
@@ -21,8 +35,6 @@ add_library(nxemu_ui STATIC
     host/sdl_input.h
     host/shell.cpp
     host/shell.h
-    host/system_browser.cpp
-    host/system_browser.h
     host/system_language.cpp
     host/system_language.h
     host/system_fonts.cpp
@@ -84,14 +96,7 @@ add_library(nxemu_ui STATIC
     views/menu_bar.h
     views/message_dialog.cpp
     views/message_dialog.h
-    views/applet_input.cpp
-    views/applet_input.h
-    views/mii_editor.cpp
-    views/mii_editor.h
-    views/applet_message.cpp
-    views/applet_message.h
-    views/software_keyboard.cpp
-    views/software_keyboard.h
+    views/applet_keys.cpp
     views/performance_overlay.cpp
     views/performance_overlay.h
     views/popup_menu.cpp

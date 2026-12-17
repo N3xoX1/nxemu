@@ -4438,7 +4438,9 @@ void Call(Core::System& system, u32 imm) {
         Call32(system, imm, args);
     }
 
-    kernel.CurrentPhysicalCore().LoadSvcArguments(process, args);
+    if (imm != static_cast<u32>(SvcId::SleepThread)) {
+        kernel.CurrentPhysicalCore().LoadSvcArguments(process, args);
+    }
 }
 
 } // namespace Kernel::Svc

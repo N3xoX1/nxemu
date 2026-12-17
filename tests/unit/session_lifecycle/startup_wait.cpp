@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "yuzu_common/startup_wait.h"
+#include "nxemu-os/startup_wait.h"
 #include <atomic>
 #include <future>
 #include <iostream>

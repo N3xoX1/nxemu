@@ -4818,3 +4818,31 @@ msgstr "%1 に発生したエラー"
 #: src/nxemu/ui/views/applet_message.cpp
 msgid "%m/%d/%Y %H:%M"
 msgstr "%Y/%m/%d %H:%M"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "AOT compilation"
+msgstr "AOT コンパイル"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Compiles frequently used code in the background."
+msgstr "よく使うコードをバックグラウンドでコンパイルします。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "CPU HLE"
+msgstr "CPU HLE"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Uses native functions to speed up AOT code."
+msgstr "ネイティブ関数で AOT コードを高速化します。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Airplane mode"
+msgstr "機内モード"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Off: games and applets can use the internet."
+msgstr "オフにするとゲームやアプレットがインターネットに接続できます。"
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The GPU stopped responding, so the game was stopped. Start the game again."
+msgstr "GPU が応答しなくなったため、ゲームを停止しました。もう一度起動してください。"

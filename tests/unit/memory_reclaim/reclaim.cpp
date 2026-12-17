@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "core/hle/kernel/k_page_heap.h"
-#include "yuzu_common/host_memory.h"
+#include "nxemu-os/core/host_memory.h"
 
 u64 Kernel::Board::Nintendo::Nx::KSystemControl::GenerateRandomU64() {
     return 17; // Repeatable splits in the real page heap.

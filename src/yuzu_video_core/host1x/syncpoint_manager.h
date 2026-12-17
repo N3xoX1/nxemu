@@ -13,12 +13,17 @@
 
 #include "yuzu_common/common_types.h"
 
+namespace VideoCapture {
+class StateAccess;
+}
+
 namespace Tegra {
 
 namespace Host1x {
 
 class SyncpointManager {
 public:
+    friend class ::VideoCapture::StateAccess;
     u32 GetGuestSyncpointValue(u32 id) const {
         return syncpoints_guest[id].load(std::memory_order_acquire);
     }

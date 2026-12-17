@@ -5,7 +5,7 @@
 #include <memory>
 #include <stdint.h>
 
-#include "arm_dynarmic.h"
+#include <nxemu-module-spec/cpu.h>
 #include "nce/arm_nce.h"
 #if defined(__APPLE__)
 #include <libkern/OSCacheControl.h>
@@ -143,7 +143,7 @@ bool ArmNce::HandleFailedGuestFault(GuestContext * guest_ctx, void * raw_info, v
         return true;
     }
 
-    guest_ctx->esr_el1.fetch_or((uint64_t)TranslateDynarmicHaltReason(CpuHaltReason::PrefetchAbort));
+    guest_ctx->esr_el1.fetch_or((uint64_t)CpuHaltReason::PrefetchAbort);
 
     NativeExecutionParameters & thread_params = guest_ctx->parent->m_running_thread->GetNativeExecutionParameters();
     thread_params.lock = SpinLockLocked;
@@ -206,10 +206,10 @@ void ArmNce::UnlockThread(IKernelThread * thread)
 #if !defined(__APPLE__)
 CpuHaltReason ArmNce::RunThread(IKernelThread * thread)
 {
-    Dynarmic::HaltReason hr = static_cast<Dynarmic::HaltReason>(m_guest_ctx.esr_el1.exchange(0));
+    CpuHaltReason hr = static_cast<CpuHaltReason>(m_guest_ctx.esr_el1.exchange(0));
     if (static_cast<uint32_t>(hr) != 0)
     {
-        return TranslateHaltReason(hr);
+        return hr;
     }
 
     NativeExecutionParameters * thread_params = &thread->GetNativeExecutionParameters();
@@ -236,7 +236,7 @@ CpuHaltReason ArmNce::RunThread(IKernelThread * thread)
     thread_params->native_context = nullptr;
     thread_params->is_running = false;
 
-    return TranslateHaltReason(hr);
+    return hr;
 }
 
 #endif
@@ -389,7 +389,7 @@ void ArmNce::SetContext(const CpuThreadContext & ctx)
 #if !defined(__APPLE__)
 void ArmNce::SignalInterrupt(IKernelThread * thread)
 {
-    m_guest_ctx.esr_el1.fetch_or((uint64_t)TranslateDynarmicHaltReason(CpuHaltReason::BreakLoop));
+    m_guest_ctx.esr_el1.fetch_or((uint64_t)CpuHaltReason::BreakLoop);
 
     NativeExecutionParameters * params = &thread->GetNativeExecutionParameters();
     LockThreadParameters(params);

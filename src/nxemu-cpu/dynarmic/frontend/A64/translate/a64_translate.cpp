@@ -13,7 +13,9 @@
 
 namespace Dynarmic::A64 {
 
-void Translate(IR::Block& block, LocationDescriptor descriptor, MemoryReadCodeFuncType memory_read_code, TranslationOptions options) {
+template<bool Bounded>
+static void TranslateImpl(IR::Block& block, LocationDescriptor descriptor, MemoryReadCodeFuncType memory_read_code,
+                          TranslationOptions options, u64 end_pc) {
     const bool single_step = descriptor.SingleStepping();
 
     std::vector<TranslatedInstruction>* const guest_log = options.guest_log;
@@ -46,15 +48,24 @@ void Translate(IR::Block& block, LocationDescriptor descriptor, MemoryReadCodeFu
 
         visitor.ir.current_location = visitor.ir.current_location->AdvancePC(4);
         block.CycleCount()++;
-    } while (should_continue && !single_step);
+    } while (should_continue && !single_step && (!Bounded || visitor.ir.current_location->PC() != end_pc));
 
-    if (single_step && should_continue) {
+    if (should_continue) {
         visitor.ir.SetTerm(IR::Term::LinkBlock{*visitor.ir.current_location});
     }
 
     ASSERT_MSG(block.HasTerminal(), "Terminal has not been set");
 
     block.SetEndLocation(*visitor.ir.current_location);
+}
+
+void Translate(IR::Block& block, LocationDescriptor descriptor, MemoryReadCodeFuncType memory_read_code, TranslationOptions options) {
+    TranslateImpl<false>(block, descriptor, std::move(memory_read_code), options, 0);
+}
+
+void TranslateUntil(IR::Block& block, LocationDescriptor descriptor, MemoryReadCodeFuncType memory_read_code,
+                    TranslationOptions options, u64 end_pc) {
+    TranslateImpl<true>(block, descriptor, std::move(memory_read_code), options, end_pc);
 }
 
 IR::Block Translate(LocationDescriptor descriptor, MemoryReadCodeFuncType memory_read_code, TranslationOptions options) {

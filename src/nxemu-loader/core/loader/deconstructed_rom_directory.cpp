@@ -14,7 +14,6 @@
 #include "yuzu_common/interface_pointer.h"
 #include "yuzu_common/interface_pointer_def.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include <cstring>
 #include <algorithm>
 #include <cctype>

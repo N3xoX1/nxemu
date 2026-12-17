@@ -9,6 +9,8 @@
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "video_settings.h"
 #include "yuzu_video_core/capture.h"
+#include "yuzu_video_core/capture/gpu_capture.h"
+#include "yuzu_video_core/capture/gpu_capture_state.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/host1x/host1x.h"
@@ -22,7 +24,6 @@
 #include "yuzu_video_core/shader_notify.h"
 #include "yuzu_video_core/textures/decoders.h"
 #include "yuzu_common/polyfill_thread.h"
-#include "yuzu_common/settings.h"
 #include "nxemu-video/video_settings.h"
 #include <chrono>
 #include <cstdio>
@@ -32,6 +33,7 @@
 #include <algorithm>
 #include <future>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 extern IModuleSettings * g_settings;
@@ -203,6 +205,7 @@ struct VideoManager::Impl
         m_memoryManagerRegistry.Clear();
         m_display.reset();
         m_emuWindow.reset();
+        VideoCapture::Recorder::Shutdown();
         m_host1x.reset();
         FFmpeg::ReleaseHardwareDecoderDevices();
     }
@@ -232,6 +235,8 @@ struct VideoManager::Impl
     bool Initialize()
     {
         m_host1x = std::make_unique<Tegra::Host1x::Host1x>(m_modules.OperatingSystem().DeviceMemory());
+        // No process yet: the program id is recorded with each channel (ChannelInit)
+        VideoCapture::Recorder::StartFromEnvironment(m_host1x->MemoryManager(), 0);
         return true;
     }
 
@@ -382,7 +387,12 @@ uint32_t VideoManager::AllocAsEx(uint64_t addressSpaceBits, uint64_t splitAddres
     std::shared_ptr<Tegra::MemoryManager> memory = std::make_shared<Tegra::MemoryManager>(impl->m_host1x->MemoryManager(), addressSpaceBits, splitAddress, bigPageBits, pageBits);
     impl->m_gpuCore->InitAddressSpace(*memory);
 
-    return impl->m_memoryManagerRegistry.AddMemoryManager(memory);
+    const uint32_t id = impl->m_memoryManagerRegistry.AddMemoryManager(memory);
+    if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
+    {
+        capture->Write(VideoCapture::Rec::AllocAs, id, addressSpaceBits, splitAddress, bigPageBits, pageBits);
+    }
+    return id;
 }
 
 uint64_t VideoManager::MapBufferEx(uint32_t gmmu, uint64_t gpuAddr, uint64_t deviceAddr, uint64_t size, uint16_t kind, bool isBigPages)
@@ -395,6 +405,11 @@ uint64_t VideoManager::MapBufferEx(uint32_t gmmu, uint64_t gpuAddr, uint64_t dev
     }
     // Preserve old mappings and renderer state until any readbacks complete.
     // The same guard surrounds GPU command lists and frame composition.
+    if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
+    {
+        const uint8_t big = isBigPages ? 1 : 0;
+        capture->Write(VideoCapture::Rec::MapBuffer, gmmu, gpuAddr, deviceAddr, size, kind, big);
+    }
     Tegra::ExecutionLock execution_lock = impl->m_gpuCore->LockExecution();
     return memory->Map(gpuAddr, deviceAddr, size, (Tegra::PTEKind)kind, isBigPages);
 }
@@ -409,6 +424,11 @@ uint64_t VideoManager::MapSparse(uint32_t gmmu, uint64_t gpuAddr, uint64_t size,
     }
     // Preserve old mappings and renderer state until any readbacks complete.
     // The same guard surrounds GPU command lists and frame composition.
+    if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
+    {
+        const uint8_t big = isBigPages ? 1 : 0;
+        capture->Write(VideoCapture::Rec::MapSparse, gmmu, gpuAddr, size, big);
+    }
     Tegra::ExecutionLock execution_lock = impl->m_gpuCore->LockExecution();
     return memory->MapSparse(gpuAddr, size, isBigPages);
 }
@@ -423,78 +443,141 @@ void VideoManager::Unmap(uint32_t gmmu, uint64_t gpuAddr, uint64_t size)
     }
     // Preserve old mappings and renderer state until any readbacks complete.
     // The same guard surrounds GPU command lists and frame composition.
+    if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
+    {
+        capture->Write(VideoCapture::Rec::Unmap, gmmu, gpuAddr, size);
+    }
     Tegra::ExecutionLock execution_lock = impl->m_gpuCore->LockExecution();
     memory->Unmap(gpuAddr, size);
 }
 
 uint64_t VideoManager::Host1xMemoryAllocate(uint64_t size)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
-    return impl->m_host1x->MemoryManager().Allocate(size);
+    const uint64_t result = impl->m_host1x->MemoryManager().Allocate(size);
+    if (capture)
+    {
+        capture->Write(VideoCapture::Rec::Host1xMemoryAllocate, result, size);
+    }
+    return result;
 }
 
 uint32_t VideoManager::Host1xAllocatorAllocate(uint32_t size)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
     Common::FlatAllocator<u32, 0, 32> & gmmu_allocator = impl->m_host1x->Allocator();
-    return gmmu_allocator.Allocate(static_cast<u32>(size));
+    const uint32_t result = gmmu_allocator.Allocate(static_cast<u32>(size));
+    if (capture)
+    {
+        capture->Write(VideoCapture::Rec::Host1xAllocatorAllocate, result, size);
+    }
+    return result;
 }
 
 void VideoManager::Host1xAllocatorFree(uint32_t address, uint32_t size)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
     impl->m_host1x->Allocator().Free(address, size);
+    if (capture)
+    {
+        capture->Write(VideoCapture::Rec::Host1xAllocatorFree, address, size);
+    }
 }
 
 void VideoManager::Host1xGMMUMap(uint64_t address, uint64_t virtual_address, uint64_t size)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
     Tegra::MemoryManager & gmmu = impl->m_host1x->GMMU();
     gmmu.Map(static_cast<GPUVAddr>(address), virtual_address, size);
+    if (capture)
+    {
+        capture->Write(VideoCapture::Rec::Host1xGMMUMap, address, virtual_address, size);
+    }
 }
 
 void VideoManager::Host1xGMMUUnmap(uint64_t address, uint64_t size)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
     Tegra::MemoryManager & gmmu = impl->m_host1x->GMMU();
     gmmu.Unmap(static_cast<GPUVAddr>(address), size);
+    if (capture)
+    {
+        capture->Write(VideoCapture::Rec::Host1xGMMUUnmap, address, size);
+    }
 }
 
 void VideoManager::Host1xMemoryMap(uint64_t address, uint64_t virtualAddress, uint64_t size, uint64_t asid, bool track)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
     impl->m_host1x->MemoryManager().Map(address, virtualAddress, size, Core::Asid{asid}, track);
+    if (capture)
+    {
+        // After the mapping: the record carries the physical pages it resolved to
+        capture->WriteMemoryMap(address, virtualAddress, size, asid, track);
+    }
 }
 
 void VideoManager::Host1xMemoryUnmap(uint64_t address, uint64_t size)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
+    if (capture)
+    {
+        capture->Write(VideoCapture::Rec::Host1xMemoryUnmap, address, size);
+    }
     impl->m_host1x->MemoryManager().Unmap(address, size);
 }
 
 void VideoManager::Host1xFree(uint64_t regionStart, uint64_t regionSize)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
+    if (capture)
+    {
+        capture->Write(VideoCapture::Rec::Host1xFree, regionStart, regionSize);
+    }
     impl->m_host1x->MemoryManager().Free(regionStart, regionSize);
 }
 
 void VideoManager::Host1xMemoryTrackContinuity(uint64_t address, uint64_t virtualAddress, uint64_t size, uint64_t asid)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
     impl->m_host1x->MemoryManager().TrackContinuity(address, virtualAddress, size, Core::Asid{asid});
+    if (capture)
+    {
+        capture->Write(VideoCapture::Rec::Host1xTrackContinuity, address, virtualAddress, size, asid);
+    }
 }
 
 uint64_t VideoManager::Host1xRegisterProcess(IMemory * memory)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
     Core::Asid asid = impl->m_host1x->MemoryManager().RegisterProcess(memory);
+    if (capture)
+    {
+        const uint64_t id = asid.id;
+        capture->Write(VideoCapture::Rec::RegisterProcess, id);
+    }
     return asid.id;
 }
 
 void VideoManager::Host1xUnregisterProcess(uint64_t asid)
 {
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
     Tegra::MaxwellDeviceMemoryManager & smmu = impl->m_host1x->MemoryManager();
+    if (capture)
+    {
+        capture->Write(VideoCapture::Rec::UnregisterProcess, asid);
+    }
     smmu.UnregisterProcess(Core::Asid{asid});
 }
 
@@ -527,6 +610,22 @@ void VideoManager::RequestComposite(VideoFramebufferConfig * layers, uint32_t la
             .value = fences[i].value,
         });
     }
+    if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
+    {
+        if (capture->PollTrigger())
+        {
+            capture->StartHot(*impl->m_gpuCore);
+        }
+        if (capture->Recording())
+        {
+            capture->DiffMemory();
+            capture->WriteParts(VideoCapture::Rec::Composite, {{&layerCount, sizeof(layerCount)},
+                                                               {&fenceCount, sizeof(fenceCount)},
+                                                               {layers, sizeof(VideoFramebufferConfig) * layerCount},
+                                                               {fences, sizeof(VideoNvFence) * fenceCount}});
+            capture->FrameDone();
+        }
+    }
     impl->m_gpuCore->RequestComposite(std::move(output_layers), std::move(output_fences));
 }
 
@@ -540,17 +639,88 @@ void VideoManager::WaitForComposite()
 
 void VideoManager::CancelPendingComposite()
 {
-    if (impl->m_gpuCore)
+    if (!impl->m_gpuCore)
     {
-        impl->m_gpuCore->CancelPendingComposite();
+        return;
     }
+    if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
+    {
+        // The submissions that signal this frame may never come: the replay must drop it too.
+        if (capture->Recording() && impl->m_gpuCore->CompositeAwaitsFences())
+        {
+            capture->Write(VideoCapture::Rec::CancelComposite);
+        }
+    }
+    impl->m_gpuCore->CancelPendingComposite();
 }
 
 void VideoManager::UpdateFramebufferLayout(uint32_t width, uint32_t height)
 {
+    if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
+    {
+        capture->Write(VideoCapture::Rec::FramebufferLayout, width, height);
+    }
     RenderWindow & emuWindow = impl->EnsureEmuWindow();
     emuWindow.RefreshRenderSurface();
     emuWindow.UpdateCurrentFramebufferLayout(width, height);
+}
+
+bool VideoManager::MapToTouchScreen(float windowX, float windowY, float & touchX, float & touchY) const
+{
+    if (impl->m_emuWindow == nullptr || impl->m_emuWindow->GetFramebufferLayout().screen.IsEmpty())
+    {
+        return false;
+    }
+    const u32 framebufferX = static_cast<u32>(std::max(windowX, 0.0f));
+    const u32 framebufferY = static_cast<u32>(std::max(windowY, 0.0f));
+    std::tie(touchX, touchY) = impl->m_emuWindow->MapToTouchScreen(framebufferX, framebufferY);
+    return true;
+}
+
+void VideoManager::CaptureWaitForSubmissions()
+{
+    if (impl->m_gpuCore)
+    {
+        impl->m_gpuCore->WaitForSubmittedCommands();
+    }
+}
+
+bool VideoManager::CaptureCompositeAwaitsFences()
+{
+    return impl->m_gpuCore && impl->m_gpuCore->CompositeAwaitsFences();
+}
+
+bool VideoManager::CaptureLoadState(uint16_t type, const uint8_t * data, uint32_t size)
+{
+    if (!impl->m_gpuCore)
+    {
+        return false;
+    }
+    Tegra::GPU & gpu = *impl->m_gpuCore;
+    const std::span<const uint8_t> payload{data, size};
+    bool result = false;
+    gpu.RunOnGpuThread([&] {
+        if (type == static_cast<uint16_t>(VideoCapture::Rec::SyncpointState))
+        {
+            result = VideoCapture::StateAccess::LoadSyncpoints(gpu.Host1x().GetSyncpointManager(), payload);
+            return;
+        }
+        if (type != static_cast<uint16_t>(VideoCapture::Rec::ChannelState) || size < sizeof(int32_t))
+        {
+            return;
+        }
+        int32_t bindId = 0;
+        memcpy(&bindId, data, sizeof(bindId));
+        for (const std::shared_ptr<Tegra::Control::ChannelState> & channel : gpu.ChannelStates())
+        {
+            if (channel->bind_id == bindId && channel->initialized)
+            {
+                result = VideoCapture::StateAccess::LoadChannel(*channel, payload.subspan(sizeof(int32_t)));
+                return;
+            }
+        }
+    });
+    return result;
 }
 
 uint32_t VideoManager::GetLinearAppletCaptureBuffer(uint8_t * out, uint32_t out_size, uint32_t * out_width, uint32_t * out_height)
@@ -616,7 +786,14 @@ void VideoManager::NotifyWindowChanged()
 
 IChannelState * VideoManager::AllocateChannel()
 {
-    return std::make_unique<IChannelStatePtr>(*impl->m_gpuCore, impl->m_memoryManagerRegistry, std::move(impl->m_gpuCore->AllocateChannel())).release();
+    const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
+    IChannelState * channel = new IChannelStatePtr(*impl->m_gpuCore, impl->m_memoryManagerRegistry, impl->m_gpuCore->AllocateChannel());
+    if (capture)
+    {
+        const int32_t bind_id = channel->BindId();
+        capture->Write(VideoCapture::Rec::AllocateChannel, bind_id);
+    }
+    return channel;
 }
 
 void VideoManager::PushGPUEntries(int32_t bindId, const uint64_t * commandList, uint32_t commandListSize, const uint32_t * prefetchCommandlist, uint32_t prefetchCommandlistSize)
@@ -627,6 +804,21 @@ void VideoManager::PushGPUEntries(int32_t bindId, const uint64_t * commandList, 
     {
         entries.prefetch_command_list.resize(prefetchCommandlistSize);
         memcpy(entries.prefetch_command_list.data(), prefetchCommandlist, sizeof(uint32_t) * prefetchCommandlistSize);
+    }
+    if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
+    {
+        // Held while queuing: the GPU must see submissions in the recorded order
+        if (capture->Recording())
+        {
+            capture->DiffMemory();
+            capture->WriteParts(VideoCapture::Rec::Submit, {{&bindId, sizeof(bindId)},
+                                                            {&commandListSize, sizeof(commandListSize)},
+                                                            {&prefetchCommandlistSize, sizeof(prefetchCommandlistSize)},
+                                                            {commandList, sizeof(uint64_t) * commandListSize},
+                                                            {prefetchCommandlist, sizeof(uint32_t) * prefetchCommandlistSize}});
+        }
+        impl->m_gpuCore->PushGPUEntries(bindId, std::move(entries));
+        return;
     }
     impl->m_gpuCore->PushGPUEntries(bindId, std::move(entries));
 }
@@ -742,6 +934,14 @@ uint32_t VideoManager::HostSyncpointValue(uint32_t id)
 void VideoManager::HostSyncpointIncrement(uint32_t id)
 {
     Tegra::Host1x::SyncpointManager & syncpoints = impl->m_host1x->GetSyncpointManager();
+    if (VideoCapture::Recorder::IncrementBeforeSnapshot(syncpoints, id))
+    {
+        return;
+    }
+    if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
+    {
+        capture->Write(VideoCapture::Rec::SyncpointIncrement, id);
+    }
     syncpoints.IncrementGuest(id);
     syncpoints.IncrementHost(id);
 }

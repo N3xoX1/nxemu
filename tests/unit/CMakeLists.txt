@@ -15,14 +15,26 @@ add_executable(test_gpu_accuracy gpu_accuracy.cpp)
 target_include_directories(test_gpu_accuracy PRIVATE "${CMAKE_SOURCE_DIR}/src")
 nxemu_unit_test(test_gpu_accuracy LINUX)
 
+add_executable(test_coherence_lifetime coherence/coherence_lifetime_test.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/manager.cpp")
+target_include_directories(test_coherence_lifetime PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
+target_link_libraries(test_coherence_lifetime PRIVATE yuzu_common fmt::fmt Threads::Threads)
+nxemu_unit_test(test_coherence_lifetime LINUX)
+
 add_executable(test_lazy_page_tables memory_reclaim/lazy_page_tables.cpp)
 target_link_libraries(test_lazy_page_tables PRIVATE nxemu_test_support yuzu_common common)
 nxemu_unit_test(test_lazy_page_tables LINUX)
 
 add_executable(test_memory_reclaim memory_reclaim/reclaim.cpp
-    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/kernel/k_page_heap.cpp")
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/kernel/k_page_heap.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/host_memory.cpp")
 target_include_directories(test_memory_reclaim PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-os")
 target_link_libraries(test_memory_reclaim PRIVATE nxemu_test_support yuzu_common common)
+if(APPLE)
+    target_sources(test_memory_reclaim PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/nce_direct_map.cpp")
+endif()
 nxemu_unit_test(test_memory_reclaim LINUX)
 
 add_executable(test_lot1_audio eden_lot1/audio.cpp)
@@ -67,18 +79,39 @@ if(ARCHITECTURE_x86_64)
 endif()
 
 if(ARCHITECTURE_x86_64)
+    set(_cpu_x64_libs Zydis)
+    if(TARGET zstd::zstd)
+        list(APPEND _cpu_x64_libs zstd::zstd)
+    endif()
     # Exercise the JIT objects shipped in the CPU module, including its Release flags.
     add_executable(test_dynarmic_regalloc dynarmic_regalloc/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_regalloc PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common fmt merry::mcl Zydis)
+    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_dynarmic_regalloc LINUX)
 
     add_executable(test_dynarmic_ties_away dynarmic_ties_away/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_ties_away PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_ties_away PRIVATE common yuzu_common fmt merry::mcl Zydis)
+    target_link_libraries(test_dynarmic_ties_away PRIVATE common yuzu_common fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_dynarmic_ties_away LINUX)
+
+    foreach(_aot_test aot_cache aot_runtime aot_e2e)
+        add_executable(test_${_aot_test} "${CMAKE_SOURCE_DIR}/src/nxemu-cpu/aot/${_aot_test}_test.cpp"
+            $<TARGET_OBJECTS:nxemu-cpu>)
+        target_include_directories(test_${_aot_test} PRIVATE
+            "${CMAKE_SOURCE_DIR}/src"
+            "${CMAKE_SOURCE_DIR}/src/nxemu-cpu"
+            "${CMAKE_SOURCE_DIR}/external/boost"
+            "${CMAKE_SOURCE_DIR}/external/mcl/include"
+            "${CMAKE_SOURCE_DIR}/external/fmt/include"
+            "${CMAKE_SOURCE_DIR}/external/robin-map/include"
+            "${CMAKE_SOURCE_DIR}/external/xbyak")
+        target_compile_options(test_${_aot_test} PRIVATE
+            $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
+        target_link_libraries(test_${_aot_test} PRIVATE common yuzu_common fmt merry::mcl ${_cpu_x64_libs})
+        nxemu_unit_test(test_${_aot_test} LINUX)
+    endforeach()
 endif()
 
 if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
@@ -87,7 +120,7 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     target_include_directories(test_dynarmic_side_exits PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
     target_link_libraries(test_dynarmic_side_exits PRIVATE common yuzu_common fmt merry::mcl)
     if(ARCHITECTURE_x86_64)
-        target_link_libraries(test_dynarmic_side_exits PRIVATE Zydis)
+        target_link_libraries(test_dynarmic_side_exits PRIVATE ${_cpu_x64_libs})
     endif()
     nxemu_unit_test(test_dynarmic_side_exits LINUX)
 endif()
@@ -149,27 +182,33 @@ if(NOT MSVC)
 endif()
 
 # Compile the production integer folding pass and IR with sanitizers as well as the test.
-add_executable(test_shader_constant_folding shader_constant_folding/folding.cpp)
+add_library(shader_test_ir STATIC)
 foreach(source attribute basic_block condition flow_test ir_emitter microinstruction opcodes patch program type value)
-    target_sources(test_shader_constant_folding PRIVATE
+    target_sources(shader_test_ir PRIVATE
         "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/frontend/ir/${source}.cpp")
 endforeach()
-foreach(source constant_propagation_pass dead_code_elimination_pass identity_removal_pass verification_pass)
-    target_sources(test_shader_constant_folding PRIVATE
+foreach(source constant_propagation_pass dead_code_elimination_pass identity_removal_pass ssa_cse_pass verification_pass)
+    target_sources(shader_test_ir PRIVATE
         "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/ir_opt/${source}.cpp")
 endforeach()
-target_include_directories(test_shader_constant_folding PRIVATE "${CMAKE_SOURCE_DIR}/src"
+target_include_directories(shader_test_ir PUBLIC "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_shader_constant_folding PRIVATE FMT_HEADER_ONLY)
-target_link_libraries(test_shader_constant_folding PRIVATE nxemu_test_support)
+target_compile_definitions(shader_test_ir PUBLIC FMT_HEADER_ONLY)
+target_link_libraries(shader_test_ir PUBLIC nxemu_test_support)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    target_compile_options(test_shader_constant_folding PRIVATE -fbracket-depth=1024)
+    target_compile_options(shader_test_ir PUBLIC -fbracket-depth=1024)
 endif()
 if(NOT MSVC)
-    target_compile_options(test_shader_constant_folding PRIVATE -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(test_shader_constant_folding PRIVATE -fsanitize=address,undefined)
+    target_compile_options(shader_test_ir PUBLIC -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(shader_test_ir INTERFACE -fsanitize=address,undefined)
 endif()
-nxemu_unit_test(test_shader_constant_folding LINUX)
+
+add_executable(test_shader_constant_folding shader_constant_folding/folding.cpp)
+add_executable(test_shader_fuzz shader_fuzz/shader_fuzz.cpp)
+foreach(target test_shader_constant_folding test_shader_fuzz)
+    target_link_libraries(${target} PRIVATE shader_test_ir)
+    nxemu_unit_test(${target} LINUX)
+endforeach()
 
 # Host thread state and Host1x syncpoint cancellation, under ASan and UBSan.
 add_executable(test_session_lifecycle
@@ -183,7 +222,8 @@ if(NOT MSVC)
 endif()
 nxemu_unit_test(test_session_lifecycle)
 
-add_executable(test_query_fences query_fences/fences.cpp)
+add_executable(test_query_fences query_fences/fences.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp")
 target_include_directories(test_query_fences BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/query_fences/stubs" "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
@@ -391,6 +431,18 @@ target_include_directories(test_surface_atomic_arrays PRIVATE "${CMAKE_SOURCE_DI
 target_link_libraries(test_surface_atomic_arrays PRIVATE shader_recompiler yuzu_common)
 nxemu_unit_test(test_surface_atomic_arrays)
 
+# BFE against PTX bfe for every position and length, under SPIR-V's poison rules.
+add_executable(test_shader_bitfield_extract shader_bitfield_extract/bfe.cpp)
+target_include_directories(test_shader_bitfield_extract PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_shader_bitfield_extract PRIVATE shader_recompiler yuzu_common)
+nxemu_unit_test(test_shader_bitfield_extract)
+
+# BFI against PTX bfi for every position and length, under SPIR-V's poison rules.
+add_executable(test_shader_bitfield_insert shader_bitfield_insert/bfi.cpp)
+target_include_directories(test_shader_bitfield_insert PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_shader_bitfield_insert PRIVATE shader_recompiler yuzu_common)
+nxemu_unit_test(test_shader_bitfield_insert)
+
 add_executable(test_alpha_to_coverage_dither alpha_to_coverage_dither/dither.cpp)
 target_include_directories(test_alpha_to_coverage_dither PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include"
@@ -515,7 +567,8 @@ endif()
 nxemu_unit_test(test_nce_write_streams LINUX)
 
 add_executable(test_guest_page_protection guest_page_protection/protection.cpp)
-target_include_directories(test_guest_page_protection PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_include_directories(test_guest_page_protection PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os")
 target_compile_features(test_guest_page_protection PRIVATE cxx_std_20)
 nxemu_unit_test(test_guest_page_protection LINUX)
 

@@ -165,6 +165,7 @@ public:
     void HarvestCpuWrites();
     void UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch watch, int32_t delta) override;
     bool ProtectsReadCachedRegions() override;
+    const uint64_t * GpuHeldPages(bool write, uint64_t & page_count) const override;
     bool ProtectsQueryResults() override;
     bool WriteGpuReadback(uint64_t vaddr, uint8_t * dst, const uint8_t * src, uint64_t size,
                           void (*copy)(uint8_t *, const uint8_t *, uint64_t, void *), void * user) override;

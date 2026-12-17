@@ -103,7 +103,7 @@ public:
     void InterpreterFallback(u32 pc, std::size_t num_instructions) override
     {
         m_process.LogBacktrace(m_parent);
-        LOG_ERROR(Core_ARM, "Unimplemented instruction @ 0x{:X} for {} instructions (instr = {:08X})", pc, num_instructions, m_memory.Read32(pc));
+        LOG_ERROR(Core_ARM, "Unimplemented instruction at {:#010x} for {} instructions (code = {:#010x})", pc, num_instructions, m_memory.Read32(pc));
     }
 
     void ExceptionRaised(u32 pc, Dynarmic::A32::Exception exception) override
@@ -111,25 +111,25 @@ public:
         switch (exception)
         {
         case Dynarmic::A32::Exception::NoExecuteFault:
-            LOG_CRITICAL(Core_ARM, "Cannot execute instruction at unmapped address {:#08x}", pc);
-            ReturnException(pc, TranslateDynarmicHaltReason(CpuHaltReason::PrefetchAbort));
+            LOG_CRITICAL(Core_ARM, "Cannot execute instruction at unmapped address {:#010x}", pc);
+            ReturnException(pc, CpuHaltReason::PrefetchAbort);
             return;
         default:
             if (m_debugger_enabled)
             {
-                ReturnException(pc, TranslateDynarmicHaltReason(CpuHaltReason::InstructionBreakpoint));
+                ReturnException(pc, CpuHaltReason::InstructionBreakpoint);
                 return;
             }
 
             m_process.LogBacktrace(m_parent);
-            LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:08X}, code = {:08X}, thumb = {})", exception, pc, m_memory.Read32(pc), m_parent.IsInThumbMode());
+            LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:#010x}, code = {:#010x}, thumb = {})", exception, pc, m_memory.Read32(pc), m_parent.IsInThumbMode());
         }
     }
 
     void CallSVC(u32 swi) override
     {
         m_parent.m_svc_swi = swi;
-        m_parent.m_jit->HaltExecution(TranslateDynarmicHaltReason(CpuHaltReason::SupervisorCall));
+        m_parent.m_jit->HaltExecution(CpuHaltReason::SupervisorCall);
     }
 
     void AddTicks(u64 ticks) override
@@ -165,7 +165,7 @@ public:
         if (!m_memory.IsValidVirtualAddressRange(addr, size))
         {
             LOG_CRITICAL(Core_ARM, "Stopping execution due to unmapped memory access at {:#x}", addr);
-            m_parent.m_jit->HaltExecution(TranslateDynarmicHaltReason(CpuHaltReason::PrefetchAbort));
+            m_parent.m_jit->HaltExecution(CpuHaltReason::PrefetchAbort);
             return false;
         }
 
@@ -178,7 +178,7 @@ public:
         return true;
     }
 
-    void ReturnException(u32 pc, Dynarmic::HaltReason hr)
+    void ReturnException(u32 pc, CpuHaltReason hr)
     {
         m_parent.GetContext(m_parent.m_breakpoint_context);
         m_parent.m_breakpoint_context.pc = pc;
@@ -387,7 +387,7 @@ CpuHaltReason ArmDynarmic32::RunThread(IKernelThread * thread)
     ScopedJitExecution sj(thread->GetOwnerProcess());
 
     m_jit->ClearExclusiveState();
-    return TranslateHaltReason(m_jit->Run());
+    return m_jit->Run();
 }
 
 CpuHaltReason ArmDynarmic32::StepThread(IKernelThread * thread)
@@ -395,7 +395,7 @@ CpuHaltReason ArmDynarmic32::StepThread(IKernelThread * thread)
     ScopedJitExecution sj(thread->GetOwnerProcess());
 
     m_jit->ClearExclusiveState();
-    return TranslateHaltReason(m_jit->Step());
+    return m_jit->Step();
 }
 
 void ArmDynarmic32::LockThread(IKernelThread * /*thread*/)
@@ -518,7 +518,7 @@ void ArmDynarmic32::SetContext(const CpuThreadContext & ctx)
 
 void ArmDynarmic32::SignalInterrupt(IKernelThread * /*thread*/)
 {
-    m_jit->HaltExecution(TranslateDynarmicHaltReason(CpuHaltReason::BreakLoop));
+    m_jit->HaltExecution(CpuHaltReason::BreakLoop);
 }
 
 void ArmDynarmic32::ClearInstructionCache()

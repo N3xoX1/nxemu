@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "dynarmic/interface/A64/config.h"
-#include "dynarmic/interface/halt_reason.h"
+#include <nxemu-module-spec/cpu.h>
 
 namespace Dynarmic {
 namespace A64 {
@@ -27,13 +27,13 @@ public:
      * Runs the emulated CPU.
      * Cannot be recursively called.
      */
-    HaltReason Run();
+    CpuHaltReason Run();
 
     /**
      * Step the emulated CPU for one instruction.
      * Cannot be recursively called.
      */
-    HaltReason Step();
+    CpuHaltReason Step();
 
     /**
      * Clears the code cache of all compiled code.
@@ -60,13 +60,13 @@ public:
     /**
      * Stops execution in Jit::Run.
      */
-    void HaltExecution(HaltReason hr = HaltReason::UserDefined1);
+    void HaltExecution(CpuHaltReason hr);
 
     /**
      * Clears a halt reason from flags.
      * Warning: Only use this if you're sure this won't introduce races.
      */
-    void ClearHalt(HaltReason hr = HaltReason::UserDefined1);
+    void ClearHalt(CpuHaltReason hr);
 
     /// Read Stack Pointer
     std::uint64_t GetSP() const;

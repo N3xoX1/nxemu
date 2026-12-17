@@ -1,0 +1,24 @@
+<rml>
+<head>
+    <title>Applets</title>
+    <!-- Copied from src/nxemu/ui/assets by the copyAppletAssets task in build.gradle.kts. -->
+    <link type="text/rcss" href="applets.rcss"/>
+    <style>
+        body
+        {
+            width: 100%;
+            height: 100%;
+            font-family: LatoLatin;
+        }
+        div
+        {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div id="mii-layer"/>
+    <div id="msg-layer"/>
+    <div id="swkbd-layer"/>
+</body>
+</rml>

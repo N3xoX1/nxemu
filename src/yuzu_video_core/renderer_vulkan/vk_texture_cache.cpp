@@ -13,7 +13,6 @@
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/bit_cast.h"
 #include "yuzu_common/bit_util.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/virtual_buffer.h"
 #include "video_settings.h"
 
@@ -1054,7 +1053,8 @@ StagingBufferRef TextureCacheRuntime::DownloadStagingBuffer(size_t size, bool de
 }
 
 void TextureCacheRuntime::FreeDeferredStagingBuffer(StagingBufferRef& ref) {
-    staging_buffer_pool.FreeDeferred(ref);
+    // The cache only frees readbacks it waited for and copied to guest memory.
+    staging_buffer_pool.FreeCompleted(ref);
 }
 
 bool TextureCacheRuntime::ShouldReinterpret(Image& dst, Image& src) {

@@ -3,7 +3,6 @@
 
 #include <cstdlib>
 #include <string_view>
-#include "yuzu_common/settings.h"
 #include "yuzu_shader_recompiler/scale_trace.h"
 #include "nxemu-video/video_settings.h"
 #include "yuzu_shader_recompiler/environment.h"

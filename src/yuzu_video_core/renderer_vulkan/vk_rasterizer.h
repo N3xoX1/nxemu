@@ -11,9 +11,11 @@
 #include <boost/container/static_vector.hpp>
 
 #include "yuzu_common/common_types.h"
+#include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
@@ -43,6 +45,10 @@ class Maxwell3D;
 }
 
 } // namespace Tegra
+
+namespace VideoCommon::IR {
+struct ViewportsBlock;
+}
 
 namespace Vulkan {
 
@@ -278,6 +284,11 @@ private:
     MemoryAllocator& memory_allocator;
     StateTracker& state_tracker;
     Scheduler& scheduler;
+    VideoCommon::ResourceLifetimeManager lifetime_manager;
+    VideoCommon::Coherence::ManagerMode coherence_mode =
+        VideoCommon::Coherence::Manager::DefaultMode();
+    VideoCommon::Coherence::Manager coherence_manager{
+        coherence_mode == VideoCommon::Coherence::ManagerMode::Verify};
 
     StagingBufferPool staging_pool;
     VtgScratchAllocator indirect_scratch;
@@ -335,6 +346,10 @@ private:
     u32 frame_draws = 0;
     u32 frame_skipped_draws = 0;
     float depth_compare_offset = 0.0f;
+#ifdef NXEMU_GPU_IR
+    /// Viewports block of the direct draw being recorded, with NXEMU_GPU_IR_USE
+    const VideoCommon::IR::ViewportsBlock* ir_viewports{};
+#endif
 };
 
 } // namespace Vulkan

@@ -1,4 +1,5 @@
 #include "emulation_session.h"
+#include "ui/ui_applets.h"
 
 #include <android/log.h>
 #include <android/native_window.h>
@@ -19,6 +20,7 @@
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/system_loader.h>
 #include <nxemu-module-spec/video.h>
+#include <nxemu/ui/applets/applet_input.h>
 
 namespace
 {
@@ -238,8 +240,18 @@ void EmulationSession::LoadModules()
 
 void EmulationSession::UnloadModules()
 {
-    std::lock_guard lock(m_modules_mutex);
-    m_system_modules.reset();
+    if (m_applets != nullptr)
+    {
+        m_applets->Detach();
+    }
+    {
+        std::lock_guard lock(m_modules_mutex);
+        m_system_modules.reset();
+    }
+    if (m_applets != nullptr)
+    {
+        m_applets->SystemFreed();
+    }
 }
 
 void EmulationSession::ReleaseGameTitle()
@@ -263,7 +275,9 @@ void EmulationSession::FlushSettings()
 
 bool EmulationSession::Run(ANativeWindow * native_window, float pixel_ratio, const std::string & rom_path, uint64_t program_id)
 {
+    UiApplets * const applets = UiApplets::Get();
     std::lock_guard lock(m_mutex);
+    m_applets = applets;
     m_render_window.SetPaused(false);
     SettingsStore::GetInstance().SetBool(NXCoreSetting::EmulationRunning, false);
     uint64_t title_id = 0;
@@ -355,6 +369,10 @@ bool EmulationSession::StartProgramLocked(uint64_t program_id, int32_t program_i
     m_callback_context = std::make_unique<CallbackContext>(CallbackContext{this, &os, ++m_module_generation});
     os.RegisterExecuteProgramCallback(ExecuteProgramCallback, m_callback_context.get());
     os.RegisterExitCallback(ExitProgramCallback, m_callback_context.get());
+    if (m_applets != nullptr)
+    {
+        m_applets->Attach(m_system_modules->Modules());
+    }
     for (const std::vector<uint8_t> & entry : user_channel)
     {
         os.PushUserChannelEntry(entry.data(), static_cast<uint32_t>(entry.size()));
@@ -419,16 +437,7 @@ void EmulationSession::QueueProgramEvent(ProgramEvent event)
     }
     if (JNIEnv * env = GetEnvForThread(); env != nullptr)
     {
-        jclass clazz = static_cast<jclass>(GetNativeLibraryGlobalRef());
-        if (jmethodID method = env->GetStaticMethodID(clazz, "onProgramEvent", "()V"); method != nullptr)
-        {
-            env->CallStaticVoidMethod(clazz, method);
-        }
-        if (env->ExceptionCheck())
-        {
-            env->ExceptionDescribe();
-            env->ExceptionClear();
-        }
+        CallNativeLibrary(env, "onProgramEvent", "()V");
     }
 }
 
@@ -545,18 +554,8 @@ bool EmulationSession::ReadAppletCapture(std::vector<uint8_t> & out, uint32_t & 
         }
         video = &m_system_modules->Modules().Video();
     }
-    uint32_t capture_width = 0;
-    uint32_t capture_height = 0;
-    const uint32_t size = video->GetLinearAppletCaptureBuffer(nullptr, 0, &capture_width, &capture_height);
-    if (size == 0 || capture_width == 0 || capture_height == 0)
-    {
-        return false;
-    }
-    out.resize(size);
-    video->GetLinearAppletCaptureBuffer(out.data(), size, &capture_width, &capture_height);
-    width = capture_width;
-    height = capture_height;
-    return width * height * 4 <= out.size();
+    out = ReadGamePicture(*video, width, height);
+    return !out.empty();
 }
 
 void EmulationSession::AppletCaptureSize(uint32_t & width, uint32_t & height)
@@ -833,34 +832,82 @@ FirmwareInstallStatus EmulationSession::InstallFirmware(const std::string & path
     return m_system_modules->Modules().Systemloader().InstallFirmwarePackage(path.c_str(), &observer, version, sizeof(version));
 }
 
+IInputHost * EmulationSession::RunningInputHostLocked()
+{
+    if (!m_system_modules || !m_system_modules->IsValid())
+    {
+        return nullptr;
+    }
+    if (!m_system_modules->Modules().OperatingSystem().IsPoweredOn())
+    {
+        return nullptr;
+    }
+    return &m_system_modules->Modules().Input().Host();
+}
+
 void EmulationSession::SetOverlayButton(int port, int button_id, bool pressed)
 {
     std::lock_guard lock(m_mutex);
-    if (!m_system_modules || !m_system_modules->IsValid())
+    if (IInputHost * host = RunningInputHostLocked())
     {
-        return;
+        host->SetVirtualButtonState((uint32_t)port, (uint32_t)button_id, pressed);
     }
-    IOperatingSystem & os = m_system_modules->Modules().OperatingSystem();
-    if (!os.IsPoweredOn())
-    {
-        return;
-    }
-    m_system_modules->Modules().Input().Host().SetVirtualButtonState((uint32_t)port, (uint32_t)button_id, pressed);
 }
 
 void EmulationSession::SetOverlayJoystick(int port, int stick_id, float x, float y)
 {
     std::lock_guard lock(m_mutex);
-    if (!m_system_modules || !m_system_modules->IsValid())
+    if (IInputHost * host = RunningInputHostLocked())
+    {
+        host->SetVirtualAnalogState((uint32_t)port, (uint32_t)stick_id, x, y);
+    }
+}
+
+void EmulationSession::SetDeviceMotion(int port, uint64_t delta_microseconds, float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z)
+{
+    // Sensors report on the UI thread while Run holds the lock for a whole boot; dropping a sample beats blocking it
+    std::unique_lock lock(m_mutex, std::try_to_lock);
+    if (!lock.owns_lock())
     {
         return;
     }
-    IOperatingSystem & os = m_system_modules->Modules().OperatingSystem();
-    if (!os.IsPoweredOn())
+    if (IInputHost * host = RunningInputHostLocked())
     {
-        return;
+        host->SetVirtualMotionState((uint32_t)port, delta_microseconds, gyro_x, gyro_y, gyro_z, accel_x, accel_y, accel_z);
     }
-    m_system_modules->Modules().Input().Host().SetVirtualAnalogState((uint32_t)port, (uint32_t)stick_id, x, y);
+}
+
+void EmulationSession::TouchPressed(int finger, float x, float y)
+{
+    std::lock_guard lock(m_mutex);
+    IInputHost * host = RunningInputHostLocked();
+    float touch_x = 0.0f;
+    float touch_y = 0.0f;
+    if (host != nullptr && m_system_modules->Modules().Video().MapToTouchScreen(x, y, touch_x, touch_y))
+    {
+        host->TouchPressed((uint32_t)finger, touch_x, touch_y);
+    }
+}
+
+void EmulationSession::TouchMoved(int finger, float x, float y)
+{
+    std::lock_guard lock(m_mutex);
+    IInputHost * host = RunningInputHostLocked();
+    float touch_x = 0.0f;
+    float touch_y = 0.0f;
+    if (host != nullptr && m_system_modules->Modules().Video().MapToTouchScreen(x, y, touch_x, touch_y))
+    {
+        host->TouchMoved((uint32_t)finger, touch_x, touch_y);
+    }
+}
+
+void EmulationSession::TouchReleased(int finger)
+{
+    std::lock_guard lock(m_mutex);
+    if (IInputHost * host = RunningInputHostLocked())
+    {
+        host->TouchReleased((uint32_t)finger);
+    }
 }
 
 int EmulationSession::GetStyleIndex(int player_index)

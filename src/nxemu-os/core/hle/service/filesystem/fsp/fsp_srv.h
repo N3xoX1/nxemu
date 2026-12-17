@@ -11,10 +11,6 @@
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 
-namespace Core {
-class Reporter;
-}
-
 namespace FileSys {
 class ContentProvider;
 class FileSystemBackend;

@@ -16,7 +16,7 @@
 #include <nxemu-module-spec/video.h>
 #ifdef __ANDROID__
 #include "os_settings.h"
-#include "yuzu_common/android/frame_interval.h"
+#include "core/hle/service/nvdrv/devices/frame_interval.h"
 #include <nxemu-video/video_settings_identifiers.h>
 
 extern IModuleSettings* g_settings;
