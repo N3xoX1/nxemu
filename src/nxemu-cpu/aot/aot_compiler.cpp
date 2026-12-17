@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "aot_compiler.h"
+#include "../host_float_mode.h"
 #include "aot_fp_helpers.h"
 #include "aot_ir_types.h"
 #include "nxemu-module-spec/cpu.h"
@@ -228,6 +229,7 @@ int32_t Lz4DecompressSafeNative(const uint8_t* src, uint8_t* dst, int32_t src_si
 int64_t NXEMU_AOT_CALLBACK AotHleLz4DecompressSafe(AotGuestState* st, uint8_t* membase,
                                                    const AotHleLz4Args* args) noexcept {
     if (!st || !args) return -1;
+    const HostFloatMode float_mode(st->host_mxcsr);
     const int32_t src_size = args->src_size;
     const int32_t dst_cap = args->dst_cap;
     // Empty and malformed blocks have implementation-specific return codes.
@@ -647,6 +649,7 @@ static uint32_t HleBlock(AotGuestState* st, IMemory& mem, uint64_t dst, uint64_t
 
 uint32_t AotCompiler::MemFallback(AotGuestState* st, uint64_t vaddr, uint64_t info, uint64_t* buf) {
     if (!st || !buf) return 1;
+    const HostFloatMode float_mode(st->host_mxcsr);
     // A tagged pointer: the memory system ignores the upper 16 bits on its scalar path, so this one does too
     vaddr &= 0x0000FFFFFFFFFFFFull;
     IMemory* mem = reinterpret_cast<IMemory*>(st->mem_ctx);

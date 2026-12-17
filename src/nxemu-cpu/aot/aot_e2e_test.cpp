@@ -10,6 +10,7 @@
 #include "aot_ir_types.h"
 #include "aot_ir_interp.h"
 #include "aot_runtime.h"
+#include "../host_float_mode.h"
 
 #include <atomic>
 #include <chrono>
@@ -906,6 +907,8 @@ AOT_TEST_NOINLINE void TestPromotionAndExclusiveSpills(const std::filesystem::pa
         st.x[11] = 0x01000000u;  // FZ: supported, but the host MXCSR must be reloaded
         CHECK(!AotCompiler::Execute(exits, st, mem.data(), fpcr_entry));
         CHECK(st.exit == AotExitUnsupported && st.pc == base + 0x3f08 && st.fpcr == 0x01000000u);
+        // The trampoline keeps the host MXCSR for the emulator code that guest code calls, and restores it
+        CHECK(st.host_mxcsr == HostFloatMode::Current());
         st.fpcr = 0;
         st.exit = AotExitNone;
     }
@@ -4659,6 +4662,46 @@ static void TestMathRecognition() {
     }) == MathMatch::None);
 }
 
+// Emulator code called from guest code runs with the host control bits, and gives back the guest
+// MXCSR exactly: its own float exceptions do not reach the guest flags.
+static void TestHostFloatMode() {
+#if defined(_M_X64) || defined(__x86_64__)
+    const uint32_t host = HostFloatMode::Current();
+    volatile float denormal = 1e-39f;
+    volatile float zero = 0.0f;
+    // Guest FZ + DAZ with its inexact flag set
+    constexpr uint32_t kGuestFz = 0x9FC0u | 0x20u;
+    _mm_setcsr(kGuestFz);
+    {
+        const HostFloatMode mode(0x1F80u);
+        CHECK((HostFloatMode::Current() & ~0x3Fu) == 0x1F80u);
+        volatile float kept = denormal * 1.0f;
+        CHECK(kept != 0.0f);  // no flush to zero in host code
+        volatile float inf = 1.0f / zero;
+        (void)inf;
+    }
+    CHECK(HostFloatMode::Current() == kGuestFz);  // divide-by-zero flag dropped, FZ back
+    // Same control bits: nothing to switch, but a host flag still must not leak
+    _mm_setcsr(0x1F80u | 0x01u);
+    {
+        const HostFloatMode mode(0x1F80u);
+        volatile float inf = 1.0f / zero;
+        (void)inf;
+        CHECK((HostFloatMode::Current() & 0x04u) != 0);
+    }
+    CHECK(HostFloatMode::Current() == (0x1F80u | 0x01u));
+    // No host value known (direct entry): only the flags are restored
+    _mm_setcsr(kGuestFz);
+    {
+        const HostFloatMode mode(0);
+        CHECK(HostFloatMode::Current() == kGuestFz);
+    }
+    CHECK(HostFloatMode::Current() == kGuestFz);
+    _mm_setcsr(host);
+    std::printf("PASS TestHostFloatMode\n");
+#endif
+}
+
 static void TestHleGuards() {
     TestMathRecognition<float>();
     TestMathRecognition<double>();
@@ -4686,6 +4729,7 @@ static void TestHleGuards() {
 
 int main() {
     TestHleGuards();
+    TestHostFloatMode();
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nxemu_aot_e2e_test";
     std::error_code ec;

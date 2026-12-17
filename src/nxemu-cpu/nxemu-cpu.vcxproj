@@ -41,6 +41,7 @@
   <ItemGroup>
     <ClInclude Include="..\nxemu-plugin-spec\Base.h" />
     <ClInclude Include="..\nxemu-plugin-spec\Cpu.h" />
+    <ClInclude Include="host_float_mode.h" />
     <ClInclude Include="dynarmic\backend\arm64\a32_address_space.h" />
     <ClInclude Include="dynarmic\backend\arm64\a32_core.h" />
     <ClInclude Include="dynarmic\backend\arm64\a32_jitstate.h" />

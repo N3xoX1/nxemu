@@ -1168,7 +1168,7 @@ void MainWindow::Run(Action action)
     {
         // CPU code recipes: which game functions the AOT tier compiled, no code. A pack holds one game version.
         if(m_session.IsRunning())break;
-        const auto game=std::find_if(m_games.begin(),m_games.end(),[&](const GameEntry& item){return item.path==m_menuGame;});
+        const std::vector<GameEntry>::const_iterator game=std::find_if(m_games.begin(),m_games.end(),[&](const GameEntry& item){return item.path==m_menuGame;});
         if(game==m_games.end() || !game->programId)break;
         const std::string root=Common::FS::PathToUTF8String(std::filesystem::path{Common::FS::ToU8String(game->path)}.parent_path());
         const std::string filter=FileFilter({{Tr("NXEmu CPU code"),"*.nxaotpack"}});

@@ -9,6 +9,7 @@
 #include "aot_recipe.h"
 
 #include <atomic>
+#include <chrono>
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
@@ -432,7 +433,55 @@ void TestRecipeRebuild() {
     std::printf("[PASS] TestRecipeRebuild\n");
 }
 
+// A recipe job and a hot job compile the same function at once into different code (the recipe
+// brings its checked accesses): the second publish replaces the first, whose resume adapter must
+// go with it, or invalidating the function leaves the adapter reachable.
+void TestReplacedCopyDropsResumes() {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nxemu_t72_resume_replace_test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    BackgroundTierOptions opts;
+    opts.cache_dir = dir;
+    opts.cache_config.ir_options |= IrOptResumeEntries;
+    opts.hot_threshold = 1;
+    opts.worker_threads = 2;
+    const AotModuleKey key = MakeKey(0x5A);
+    constexpr uint64_t kBase = 0x80400000ull;
+    std::filesystem::create_directories(dir);
+    AotRecipe recipe;
+    recipe.key = key;
+    recipe.codegen_id = opts.cache_config.codegen_id;
+    recipe.codegen_version = opts.cache_config.codegen_version;
+    recipe.entries.push_back({0, {}});
+    assert(WriteRecipeFile(dir / RecipeFileName(key), recipe));
+    std::atomic<uint32_t> in_compile{0};
+    {
+        AotBackgroundTier tier(opts, [&](const HotFunctionJob& job, AotEntry& out) -> bool {
+            in_compile.fetch_add(1);
+            // Both jobs are inside the compiler before either publishes
+            const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            while (in_compile.load() < 2 && std::chrono::steady_clock::now() < limit) std::this_thread::yield();
+            out.module_offset = job.module_offset;
+            out.code = EmitAddImmX64(job.from_recipe ? 5 : 6);
+            out.guest_ranges.push_back(AotCodeRange{job.module_offset, 16, 0, job.module_offset});
+            out.resume_sites.push_back(AotResumeSite{0, 0, job.module_offset + 8});
+            return true;
+        });
+        tier.RegisterModule(kBase, 0x1000, key);
+        (void)tier.LookupOrProfile(kBase);
+        tier.WaitIdle();
+        assert(in_compile.load() == 2);
+        assert(tier.Lookup(kBase) && tier.HasEntryOrResume(kBase + 8) && tier.Lookup(kBase + 8));
+        assert(tier.InvalidateRange(kBase, 4) >= 1);
+        assert(!tier.Lookup(kBase) && !tier.Lookup(kBase + 8) && !tier.HasEntryOrResume(kBase + 8));
+        tier.Shutdown();
+    }
+    std::filesystem::remove_all(dir, ec);
+    std::printf("PASS TestReplacedCopyDropsResumes\n");
+}
+
 int main() {
+    TestReplacedCopyDropsResumes();
     TestPromotionExecuteAndSecondBoot();
     TestRecipeRebuild();
     {
