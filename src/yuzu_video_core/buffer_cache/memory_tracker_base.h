@@ -58,6 +58,26 @@ public:
             });
     }
 
+    /// Returns true if any page in the region is CPU-modified or untracked (including unallocated
+    /// managers). Never allocates new managers.
+    [[nodiscard]] bool HasCpuWork(VAddr query_cpu_addr, u64 query_size) const noexcept {
+        std::size_t remaining_size{query_size};
+        std::size_t page_index{query_cpu_addr >> HIGHER_PAGE_BITS};
+        u64 page_offset{query_cpu_addr & HIGHER_PAGE_MASK};
+        while (remaining_size > 0) {
+            const std::size_t copy_amount{
+                std::min<std::size_t>(HIGHER_PAGE_SIZE - page_offset, remaining_size)};
+            const Manager* const manager{top_tier[page_index]};
+            if (!manager || manager->HasCpuWork(page_offset, copy_amount)) {
+                return true;
+            }
+            ++page_index;
+            page_offset = 0;
+            remaining_size -= copy_amount;
+        }
+        return false;
+    }
+
     /// Returns true if a region has been modified from the GPU
     [[nodiscard]] bool IsRegionGpuModified(VAddr query_cpu_addr, u64 query_size) noexcept {
         return IteratePages<false>(

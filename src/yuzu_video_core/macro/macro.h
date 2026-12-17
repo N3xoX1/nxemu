@@ -151,8 +151,8 @@ public:
         return false;
     }
 
-    /// HLE macros only. False when Execute writes only Maxwell3D::GEN_NONE registers, or adds the
-    /// generations itself.
+    /// HLE macros only. False when Execute writes only registers whose effects the GPU IR
+    /// declares, or raises Maxwell3D's undeclared effects itself.
     virtual bool ChangesDrawState() const {
         return true;
     }

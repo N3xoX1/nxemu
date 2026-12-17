@@ -151,6 +151,62 @@ public:
         return render_pass_end_tick;
     }
 
+    /// Records the index buffer binding of a draw. Returns false when the command buffer already
+    /// has it bound: nothing has to be recorded.
+    [[nodiscard]] bool UpdateIndexBinding(VkBuffer buffer, VkDeviceSize offset,
+                                          VkIndexType type) noexcept {
+        if (state.index_buffer == buffer && state.index_offset == offset &&
+            state.index_type == type) {
+            return false;
+        }
+        state.index_buffer = buffer;
+        state.index_offset = offset;
+        state.index_type = type;
+        return true;
+    }
+
+    /// An index buffer is bound without UpdateIndexBinding
+    void InvalidateIndexBinding() noexcept {
+        state.index_buffer = VK_NULL_HANDLE;
+    }
+
+    /// A vertex buffer is bound without UpdateVertexBindings
+    void InvalidateVertexBindings() noexcept {
+        state.vertex_buffers_valid_mask = 0;
+    }
+
+    /// Deduplicates vertex buffer binds within the current command buffer.
+    /// Returns false when every slot in [first, first + count) already matches.
+    [[nodiscard]] bool UpdateVertexBindings(u32 first, u32 count, const VkBuffer* buffers,
+                                            const VkDeviceSize* offsets, const VkDeviceSize* sizes,
+                                            const VkDeviceSize* strides, bool eds) noexcept {
+        if (first + count > state.vertex_buffers.size()) {
+            state.vertex_buffers_valid_mask = 0;
+            return true;
+        }
+        bool changed = false;
+        for (u32 i = 0; i < count; ++i) {
+            const u32 slot = first + i;
+            const u32 bit = 1U << slot;
+            if ((state.vertex_buffers_valid_mask & bit) != 0 &&
+                state.vertex_buffers[slot] == buffers[i] &&
+                state.vertex_offsets[slot] == offsets[i] &&
+                (!eds || (state.vertex_sizes[slot] == sizes[i] &&
+                          state.vertex_strides[slot] == strides[i]))) {
+                continue;
+            }
+            state.vertex_buffers[slot] = buffers[i];
+            state.vertex_offsets[slot] = offsets[i];
+            if (eds) {
+                state.vertex_sizes[slot] = sizes[i];
+                state.vertex_strides[slot] = strides[i];
+            }
+            state.vertex_buffers_valid_mask |= bit;
+            changed = true;
+        }
+        return changed;
+    }
+
     /// Returns the current command buffer tick.
     [[nodiscard]] u64 CurrentTick() const noexcept {
         return master_semaphore->CurrentTick();
@@ -297,6 +353,14 @@ private:
         u32 push_constants_size = 0;
         bool is_rescaling = false;
         bool rescaling_defined = false;
+        VkBuffer index_buffer = VK_NULL_HANDLE;
+        VkDeviceSize index_offset = 0;
+        VkIndexType index_type = VK_INDEX_TYPE_UINT16;
+        u32 vertex_buffers_valid_mask = 0;
+        std::array<VkBuffer, 32> vertex_buffers{};
+        std::array<VkDeviceSize, 32> vertex_offsets{};
+        std::array<VkDeviceSize, 32> vertex_sizes{};
+        std::array<VkDeviceSize, 32> vertex_strides{};
     };
 
     void WorkerThread(std::stop_token stop_token);

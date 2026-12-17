@@ -124,8 +124,13 @@ void RasterizerMetal::ConfigureGraphicsResources(
     if (!descriptors_synced) {
         m_texture_cache.SynchronizeGraphicsDescriptors();
     }
-    m_buffer_cache.SetUniformBuffersState(pipeline.EnabledUniformBufferMasks(),
-                                          &pipeline.UniformBufferSizes());
+    const bool can_use_published = pipeline.HasStableBindings() && vtg_bindings == nullptr;
+    const bool owns_buffer_state = can_use_published && pipeline.BindsOnlyUniformBuffers() &&
+                                   m_buffer_cache.IsGraphicsStateOwner(&pipeline);
+    if (!owns_buffer_state) {
+        m_buffer_cache.SetUniformBuffersState(pipeline.EnabledUniformBufferMasks(),
+                                              &pipeline.UniformBufferSizes());
+    }
 
     const auto for_each_stage = [&](auto&& func) {
         for (size_t index = 0; index < NUM_PIPELINE_STAGES; ++index) {
@@ -135,6 +140,36 @@ void RasterizerMetal::ConfigureGraphicsResources(
             }
         }
     };
+
+    const u64 current_tick = m_scheduler.CurrentTick();
+    VideoCommon::Bindings::Stamp published_now{};
+    VideoCommon::Bindings::Changes published_changes{};
+    bool reused_published_textures = false;
+    if (can_use_published) {
+        published_now = VideoCommon::Bindings::Stamp{
+            .channel = maxwell3d,
+            .undeclared = maxwell3d->UndeclaredEffects(),
+            .mapping = gpu_memory->MappingGeneration(),
+            .buffer_binding = m_buffer_cache.BindingSignal(),
+            .buffer_content = m_buffer_cache.ContentSignal(),
+            .view_binding = m_texture_cache.GraphicsTablesTracked()
+                                ? m_texture_cache.ViewBindingSignal()
+                                : 0,
+            .view_content = m_texture_cache.ViewContentSignal(),
+            .tick = current_tick,
+            .linked_samplers = via_header_index,
+        };
+        if (const GraphicsPipeline::PublishedHandles* const pub = pipeline.GetPublishedHandles();
+            pub != nullptr && pub->valid) {
+            published_changes = VideoCommon::Bindings::CompareWatched(
+                pub->stamp, pub->uniforms, published_now, maxwell3d->UniformSignals(),
+                pipeline.WatchedSlots(), ~u64{0}, [&](u32 buffer_index) noexcept {
+                    return m_buffer_cache.BufferWriteVersion(VideoCommon::BufferId{buffer_index});
+                });
+            reused_published_textures =
+                !published_changes.replace_all && !published_changes.textures;
+        }
+    }
 
     // The pointer tables change between draws of the same pipeline, so they are read each draw
     VideoCommon::PointerWindowBuilder::StageTables pointer_tables{};
@@ -163,7 +198,6 @@ void RasterizerMetal::ConfigureGraphicsResources(
     constexpr size_t VERTEX_STAGE = static_cast<size_t>(PipelineStage::Vertex);
     constexpr u32 MAX_CACHED_ARRAY_COUNT = 16384;
 
-    const u64 current_tick = m_scheduler.CurrentTick();
     const u64 pre_fill_view_gen = m_texture_cache_runtime.ViewGeneration();
     const bool global_rescaling = m_texture_cache.IsRescaling();
     const bool has_vtg = pipeline.VtgParams() != nullptr;
@@ -180,7 +214,38 @@ void RasterizerMetal::ConfigureGraphicsResources(
     std::array<size_t, NUM_PIPELINE_STAGES> stage_view_end{};
     u32 direct_image_count = 0;
     u32 runtime_sampler_count = 0;
+    const VideoCommon::RuntimeTextureTable* runtime_table = nullptr;
 
+    if (reused_published_textures) {
+        const GraphicsPipeline::PublishedHandles& pub = *pipeline.GetPublishedHandles();
+        views.assign(pub.views.begin(), pub.views.end());
+        if (published_changes.prepare_views) {
+            m_texture_cache.PrepareImageViewsForSample(std::span(views.data(), views.size()));
+            if (m_texture_cache.ViewBindingSignal() != published_now.view_binding) {
+                reused_published_textures = false;
+                views.clear();
+            }
+        }
+    }
+    if (reused_published_textures) {
+        const GraphicsPipeline::PublishedHandles& pub = *pipeline.GetPublishedHandles();
+        samplers.assign(pub.samplers.begin(), pub.samplers.end());
+        stage_view_end = pub.stage_view_end;
+        large_desc_records.resize(pub.large_desc_count);
+        if (!pipeline.BindsOnlyUniformBuffers()) {
+            for_each_stage([&](size_t, size_t stage, const CompactStageInfo& info) {
+                m_buffer_cache.UnbindGraphicsStorageBuffers(stage);
+                u32 ssbo_index = 0;
+                for (const Shader::StorageBufferDescriptor& desc :
+                     info.storage_buffers_descriptors) {
+                    m_buffer_cache.BindGraphicsStorageBuffer(
+                        stage, ssbo_index, desc.cbuf_index, desc.cbuf_offset, desc.is_written,
+                        desc.untracked_writes_only);
+                    ++ssbo_index;
+                }
+            });
+        }
+    } else {
     for_each_stage([&](size_t metal_index, size_t stage, const CompactStageInfo& info) {
         m_buffer_cache.UnbindGraphicsStorageBuffers(stage);
         u32 ssbo_index = 0;
@@ -378,7 +443,6 @@ void RasterizerMetal::ConfigureGraphicsResources(
     });
 
     m_texture_cache.FillGraphicsImageViews<true>(std::span(views.data(), views.size()));
-    const VideoCommon::RuntimeTextureTable* runtime_table = nullptr;
     if (direct_image_count != 0 || runtime_sampler_count != 0) {
         // Metal prepares its framebuffer before binding textures, which consumes the dirty flag.
         bool targets_changed = m_direct_table_rt_generation != m_rt_dirty_generation;
@@ -393,6 +457,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
             targets_changed = false;
             m_texture_cache.FillGraphicsImageViews<true>(std::span(views.data(), views.size()));
         }
+    }
     }
 
     if (!attachment_reads.empty()) {
@@ -451,8 +516,52 @@ void RasterizerMetal::ConfigureGraphicsResources(
     m_buffer_cache_runtime.SetPrimitiveRestart(ir_draw->raster->primitive_restart != 0,
                                                ir_draw->raster->restart_index,
                                                GuestTopology(ir_draw->command.args.topology));
-    m_buffer_cache.UpdateGraphicsBuffers(is_indexed);
+    if (reused_published_textures && owns_buffer_state) {
+        m_buffer_cache.UpdateGeometryBuffers(is_indexed, false);
+        for_each_stage([&](size_t, size_t stage, const CompactStageInfo&) {
+            if (published_changes.uniforms[stage] != 0) {
+                m_buffer_cache.UpdateUniformBuffersMask(stage, published_changes.uniforms[stage]);
+            }
+        });
+    } else {
+        m_buffer_cache.UpdateGraphicsBuffers(is_indexed);
+        if (can_use_published && pipeline.BindsOnlyUniformBuffers()) {
+            m_buffer_cache.SetGraphicsStateOwner(&pipeline);
+        }
+    }
     m_buffer_cache.BindHostGeometryBuffers(is_indexed);
+
+    if (can_use_published) {
+        const u64 post_view_binding = m_texture_cache.ViewBindingSignal();
+        const u64 post_view_content = m_texture_cache.ViewContentSignal();
+        GraphicsPipeline::PublishedHandles& pub = pipeline.EnsurePublishedHandles();
+        const VideoCommon::Bindings::WatchedSlotTable& wtable = pipeline.WatchedSlots();
+        const VideoCommon::Bindings::UniformSignals& usig = maxwell3d->UniformSignals();
+        pub.stamp = published_now;
+        pub.stamp.view_binding =
+            m_texture_cache.GraphicsTablesTracked() ? post_view_binding : 0;
+        pub.stamp.view_content = post_view_content;
+        pub.stamp.buffer_binding = m_buffer_cache.BindingSignal();
+        pub.stamp.buffer_content = m_buffer_cache.ContentSignal();
+        pub.uniforms.Take(
+            wtable, usig, pub.stamp.mapping,
+            [&](size_t stage, u32 slot) noexcept {
+                const Tegra::Engines::ConstBufferInfo& cb =
+                    maxwell3d->state.shader_stages[stage].const_buffers[slot];
+                return m_buffer_cache.UniformBufferDeviceRange(stage, slot, cb.enabled, cb.size);
+            },
+            [&](size_t stage, u32 slot) noexcept {
+                const VideoCommon::BufferId id = m_buffer_cache.UniformBufferId(stage, slot);
+                return std::pair<u32, u32>{id.index, m_buffer_cache.BufferWriteVersion(id)};
+            });
+        if (!reused_published_textures) {
+            pub.views.assign(views.begin(), views.end());
+            pub.samplers.assign(samplers.begin(), samplers.end());
+            pub.stage_view_end = stage_view_end;
+            pub.large_desc_count = static_cast<u32>(large_desc_records.size());
+        }
+        pub.valid = true;
+    }
 
     const VtgEmulation* const vtg = pipeline.VtgParams();
     VtgArguments vtg_arguments;

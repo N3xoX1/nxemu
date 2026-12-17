@@ -28,6 +28,7 @@
 #include "yuzu_common/scratch_buffer.h"
 #include "yuzu_video_core/slot_vector.h"
 #include "yuzu_common/thread_worker.h"
+#include "yuzu_video_core/bindings/draw_bindings.h"
 #include "yuzu_video_core/compatible_formats.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
@@ -412,9 +413,62 @@ public:
     /// Refresh the state for graphics image view and sampler descriptors
     void SynchronizeGraphicsDescriptors();
 
-    /// Changes whenever graphics descriptors may resolve or need preparing differently, zero when the tables can't be tracked
-    [[nodiscard]] u64 GraphicsDescriptorEpoch() const noexcept {
-        return tables_tracked ? descriptor_epoch : 0;
+    /// Raised when a texture handle may resolve to another view or sampler: descriptor tables
+    /// moved or written, images created, deleted or rescaled, mappings changed
+    [[nodiscard]] u64 ViewBindingSignal() const noexcept {
+        return view_binding_signal.Value();
+    }
+
+    /// False when writes to the graphics descriptor tables can't be seen: then a handle may
+    /// resolve differently at any draw
+    [[nodiscard]] bool GraphicsTablesTracked() const noexcept {
+        return tables_tracked;
+    }
+
+    /// Raised when the images behind the same views must be prepared again before they are
+    /// sampled: written by the CPU, through a buffer or an alias, or at a new frame
+    [[nodiscard]] bool ViewContentSignalMatches(u64 seen) const noexcept {
+        return view_content_signal.Value() == seen;
+    }
+
+    /// Prepares already-resolved views for sampling without re-reading guest descriptor tables.
+    void PrepareImageViewsForSample(std::span<const ImageViewInOut> views) {
+        for (const ImageViewInOut& view : views) {
+            if (view.id != NULL_IMAGE_VIEW_ID && view.id != ImageViewId{}) {
+                PrepareImageViewForSample(view.id);
+            }
+        }
+    }
+
+    /// True when no currently bound render target needs a CPU upload or alias synchronization.
+    [[nodiscard]] bool AreRenderTargetsClean() const noexcept {
+        const auto clean_rt = [this](ImageViewId view_id) noexcept {
+            if (!view_id || view_id == NULL_IMAGE_VIEW_ID) {
+                return true;
+            }
+            const ImageViewBase& view = slot_image_views[view_id];
+            if (view.IsBuffer()) {
+                return true;
+            }
+            const Image& image = slot_images[view.image_id];
+            return !image.aliases_dirty && False(image.flags & ImageFlagBits::CpuModified) &&
+                   (image.info.num_samples == 1 || image.overlapping_images.empty());
+        };
+        for (const ImageViewId color_id : render_targets.color_buffer_ids) {
+            if (!clean_rt(color_id)) {
+                return false;
+            }
+        }
+        return clean_rt(render_targets.depth_buffer_id);
+    }
+
+    [[nodiscard]] u64 ViewContentSignal() const noexcept {
+        return view_content_signal.Value();
+    }
+
+    /// Writes to pages already CPU-modified go unreported until the guest synchronizes
+    void OnGuestSynchronization() noexcept {
+        view_content_signal.Raise();
     }
 
     /// Call before guest memory is written without WriteMemory (accelerated DMA buffer writes).
@@ -990,12 +1044,33 @@ private:
     u64 modification_tick = 0;
     u64 frame_tick = 0;
 
-    void BumpDescriptorEpoch() noexcept {
-        ++descriptor_epoch;
-    }
     void TrackGraphicsDescriptorTables(GPUVAddr tic_addr, u32 tic_limit, GPUVAddr tsc_addr,
                                        u32 tsc_limit);
     void UntrackGraphicsDescriptorTables();
+    void ClearGraphicsDescriptorCleanBits() noexcept {
+        for (size_t c : active_channel_ids) {
+            TextureCacheChannelInfo& channel_info = channel_storage[c];
+            channel_info.graphics_image_table.InvalidateClean();
+            channel_info.graphics_sampler_table.InvalidateClean();
+        }
+    }
+    [[nodiscard]] bool CanUseGraphicsDescriptorCache() const noexcept {
+        return tables_tracked && tracked_channel == channel_state;
+    }
+    void PrepareImageViewForSample(ImageViewId image_view_id) {
+        const ImageViewBase& image_view = slot_image_views[image_view_id];
+        if (image_view.IsBuffer()) {
+            return;
+        }
+        const ImageId image_id = image_view.image_id;
+        const Image& image = slot_images[image_id];
+        if (image.last_eager_use_frame == frame_tick && !image.aliases_dirty &&
+            False(image.flags & ImageFlagBits::CpuModified) &&
+            (image.info.num_samples == 1 || image.overlapping_images.empty())) [[likely]] {
+            return;
+        }
+        PrepareImage(image_id, false, false);
+    }
     [[nodiscard]] bool OverlapsDescriptorTables(DAddr addr, size_t size) const noexcept;
     [[nodiscard]] bool OverlapsDescriptorTablesGPU(GPUVAddr gpu_addr, size_t size) const noexcept;
     void TrackRuntimeDescriptorTables(GPUVAddr tic_addr, size_t tic_count, GPUVAddr tsc_addr,
@@ -1006,7 +1081,8 @@ private:
                                                           size_t size) const noexcept;
 
     // The descriptor table pages are counted as cached so that writes to them reach WriteMemory
-    u64 descriptor_epoch = 1;
+    Bindings::Signal view_binding_signal;
+    Bindings::Signal view_content_signal;
     u64 runtime_table_epoch = 1;
     u64 cpu_modified_epoch = 1;
     u64 image_structure_epoch = 1;
@@ -1041,6 +1117,7 @@ private:
     GPUVAddr tracked_tsc_addr{};
     u32 tracked_tic_limit{};
     u32 tracked_tsc_limit{};
+    u64 clean_mapping_generation{};
     bool tables_tracked{};
     bool tables_checked{};
     const void* runtime_tracked_channel{};

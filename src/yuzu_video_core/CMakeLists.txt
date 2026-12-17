@@ -112,6 +112,7 @@ add_library(video_core STATIC
     ir/program_table.h
     lifetime/resource_lifetime.cpp
     lifetime/resource_lifetime.h
+    bindings/draw_bindings.h
     buffer_cache/buffer_cache_base.h
     buffer_cache/buffer_cache.cpp
     buffer_cache/buffer_cache.h

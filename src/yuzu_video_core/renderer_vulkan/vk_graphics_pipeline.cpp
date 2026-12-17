@@ -301,9 +301,66 @@ class StageHandleReader {
 public:
     using ConstBuffers = std::array<Tegra::Engines::ConstBufferInfo, Maxwell::MaxConstBuffers>;
 
-    explicit StageHandleReader(Tegra::MemoryManager& gpu_memory_, const ConstBuffers& cbufs_,
-                               bool via_header_index_)
-        : gpu_memory{gpu_memory_}, cbufs{cbufs_}, via_header_index{via_header_index_} {}
+    explicit StageHandleReader(Tegra::MemoryManager& gpu_memory_, const BufferCache& buffer_cache_,
+                               size_t stage_, const ConstBuffers& cbufs_, bool via_header_index_)
+        : gpu_memory{gpu_memory_}, buffer_cache{buffer_cache_}, stage{stage_}, cbufs{cbufs_},
+          via_header_index{via_header_index_} {}
+
+    template <typename Desc, typename Emit>
+    void ForEach(const Desc& desc, Emit&& emit) {
+        if (desc.count == 1) [[likely]] {
+            const u32 bank = desc.cbuf_index;
+            ASSERT(cbufs[bank].enabled);
+            u32 uniform_offset{};
+            if constexpr (requires { desc.has_index_cbuf; }) {
+                if (desc.has_index_cbuf) [[unlikely]] {
+                    const u32 idx_bank = desc.index_cbuf_index;
+                    ASSERT(cbufs[idx_bank].enabled);
+                    const u32 idx_size = cbufs[idx_bank].size;
+                    if (idx_size < sizeof(u32) || desc.index_cbuf_offset > idx_size - sizeof(u32)) {
+                        emit(TexturePair(0, via_header_index));
+                        return;
+                    }
+                    uniform_offset = ReadWord(idx_bank, desc.index_cbuf_offset) << desc.index_shift;
+                }
+            }
+            const u32 offset = desc.cbuf_offset + uniform_offset;
+            if constexpr (requires { desc.has_index_cbuf; }) {
+                if (desc.has_index_cbuf &&
+                    (cbufs[bank].size < sizeof(u32) || offset > cbufs[bank].size - sizeof(u32))) {
+                    emit(TexturePair(0, via_header_index));
+                    return;
+                }
+            }
+            u32 secondary_raw{};
+            if constexpr (requires { desc.has_secondary; }) {
+                if (desc.has_secondary) {
+                    const u32 sec_bank = desc.secondary_cbuf_index;
+                    ASSERT(cbufs[sec_bank].enabled);
+                    secondary_raw = ReadWord(sec_bank, desc.secondary_cbuf_offset);
+                }
+            }
+            u32 extra_or{};
+            if constexpr (requires { desc.extra_terms; }) {
+                if (!desc.extra_terms.empty()) [[unlikely]] {
+                    for (const Shader::TextureHandleTerm& term : desc.extra_terms) {
+                        ASSERT(cbufs[term.cbuf_index].enabled);
+                        const u32 word = ReadWord(term.cbuf_index, term.cbuf_offset);
+                        extra_or |= (word << term.shift_left) & term.mask;
+                    }
+                }
+            }
+            const u32 raw = ReadWord(bank, offset);
+            emit(TexturePair(
+                Tegra::Texture::ComposeTextureHandle(desc, raw, secondary_raw, extra_or),
+                via_header_index));
+            return;
+        }
+        const auto read_handle = Prepare(desc);
+        for (u32 index = 0; index < desc.count; ++index) {
+            emit(read_handle(index));
+        }
+    }
 
     auto Prepare(const auto& desc) {
         ASSERT(cbufs[desc.cbuf_index].enabled);
@@ -368,53 +425,25 @@ private:
         return cbuf_reader.Bind(gpu_memory, bank, cbufs[bank].address, cbufs[bank].size, count);
     }
 
+    [[nodiscard]] u32 ReadWord(u32 bank, u32 offset) {
+        return cbuf_reader.ReadWord(
+            gpu_memory, bank, cbufs[bank].address, cbufs[bank].size, offset,
+            [this](u32 b, GPUVAddr addr, u32 off) noexcept {
+                return buffer_cache.UniformBufferHostPage(stage, b, addr, off);
+            });
+    }
+
     Tegra::MemoryManager& gpu_memory;
+    const BufferCache& buffer_cache;
+    const size_t stage;
     const ConstBuffers& cbufs;
     const bool via_header_index;
     DescriptorCbufReader<Maxwell::MaxConstBuffers> cbuf_reader;
 };
 
-u32 HandleConstBufferMask(const Shader::Info& info) {
-    u32 mask{};
-    const auto add = [&mask](const auto& desc) {
-        mask |= 1U << desc.cbuf_index;
-        if constexpr (requires { desc.has_secondary; }) {
-            if (desc.has_secondary) {
-                mask |= 1U << desc.secondary_cbuf_index;
-            }
-        }
-        if constexpr (requires { desc.extra_terms; }) {
-            for (const Shader::TextureHandleTerm& term : desc.extra_terms) {
-                mask |= 1U << term.cbuf_index;
-            }
-        }
-        if constexpr (requires { desc.has_index_cbuf; }) {
-            if (desc.has_index_cbuf) {
-                mask |= 1U << desc.index_cbuf_index;
-            }
-        }
-    };
-    const auto add_with_sources = [&add](const auto& desc) {
-        add(desc);
-        for (const Shader::TextureHandleSource& source : desc.sources) {
-            add(source);
-        }
-    };
-    std::ranges::for_each(info.texture_buffer_descriptors, add_with_sources);
-    std::ranges::for_each(info.image_buffer_descriptors, add);
-    std::ranges::for_each(info.texture_descriptors, add_with_sources);
-    std::ranges::for_each(info.image_descriptors, add);
-    return mask;
-}
-
 bool WritesStorageBuffers(const CompactStageInfo& info) {
     return std::ranges::any_of(info.storage_buffers_descriptors,
                                [](const auto& desc) { return desc.is_written; });
-}
-
-bool BindsOnlyUniformBuffers(const CompactStageInfo& info) {
-    return info.storage_buffers_descriptors.empty() && info.texture_buffer_descriptors.empty() &&
-           info.image_buffer_descriptors.empty();
 }
 } // Anonymous namespace
 
@@ -607,10 +636,11 @@ GraphicsPipeline::GraphicsPipeline(
     const GraphicsPipelineCacheKey& key_, std::array<vk::ShaderModule, NUM_STAGES> stages,
     const std::array<const Shader::Info*, NUM_STAGES>& infos, bool rasterizes_lines_,
     std::unique_ptr<VtgPipelineInfo> vtg_info, bool urgent_build)
-    : key{key_}, device{device_}, texture_cache{texture_cache_}, buffer_cache{buffer_cache_},
-      pipeline_cache(pipeline_cache_), scheduler{scheduler_},
-      guest_descriptor_queue{guest_descriptor_queue_}, spv_modules{std::move(stages)},
-      rasterizes_lines{rasterizes_lines_} {
+    : key_sig{ShaderSig(key_)}, device{device_}, texture_cache{texture_cache_},
+      buffer_cache{buffer_cache_}, scheduler{scheduler_},
+      guest_descriptor_queue{guest_descriptor_queue_},
+      key_has_cbuf_sizes{key_.HasNonZeroCbufSizes()}, rasterizes_lines{rasterizes_lines_},
+      key{key_}, pipeline_cache(pipeline_cache_), spv_modules{std::move(stages)} {
     if (shader_notify) {
         shader_notify->MarkShaderBuilding();
     }
@@ -629,7 +659,7 @@ GraphicsPipeline::GraphicsPipeline(
         stage_slots[stage] = static_cast<u8>(stage_infos.size());
         stage_infos.emplace_back(*info);
         enabled_stage_mask |= 1U << stage;
-        handle_cbuf_masks[stage] = HandleConstBufferMask(*info);
+        handle_cbuf_masks[stage] = VideoCommon::Bindings::HandleConstBufferMask(*info);
         const auto is_written = [](const auto& desc) { return desc.is_written; };
         if (std::ranges::any_of(info->image_descriptors, is_written) ||
             std::ranges::any_of(info->image_buffer_descriptors, is_written)) {
@@ -646,6 +676,10 @@ GraphicsPipeline::GraphicsPipeline(
         num_image_elements += Shader::NumDescriptors(info->texture_descriptors);
         num_image_elements += Shader::NumDescriptors(info->image_descriptors);
     }
+    watched_slots.Build(VideoCommon::Bindings::Reads{
+        .uniforms = enabled_uniform_buffer_masks,
+        .handles = handle_cbuf_masks,
+    });
     if (const Shader::Info* const frag = infos[NUM_STAGES - 1]) {
         for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
             if (frag->stores_frag_color[index]) {
@@ -739,13 +773,16 @@ GraphicsPipeline::GraphicsPipeline(
         }
     }
     dynamic_topology = !vtg && UsesDynamicTopology(key);
-    binds_only_uniform_buffers = std::ranges::all_of(stage_infos, BindsOnlyUniformBuffers);
+    binds_only_uniform_buffers = std::ranges::all_of(stage_infos, [](const CompactStageInfo& info) {
+        return VideoCommon::Bindings::BindsOnlyUniformBuffers(info);
+    });
     uses_pointer_windows = std::ranges::any_of(
         stage_infos, [](const CompactStageInfo& info) { return info.uses_pointer_windows; });
     // The pointer windows follow the tables' contents, which change from one draw to the next
     writes_storage = image_write_stages != 0 || xfb || vtg ||
                      std::ranges::any_of(stage_infos, WritesStorageBuffers);
-    has_stable_bindings = !writes_storage && !uses_texture_table && !uses_pointer_windows;
+    has_stable_bindings = !writes_storage && (!uses_texture_table || runtime_image_count != 0) &&
+                          !uses_pointer_windows && !xfb && !vtg;
     // Number of leading components the vertex shader may read from each attribute. Used to keep
     // vertex formats within their binding stride without discarding data the shader reads.
     const Shader::Info& vertex_info{(*build_stage_infos)[0]};
@@ -911,16 +948,26 @@ GraphicsPipeline::GraphicsPipeline(
     }
 }
 
-void GraphicsPipeline::Configure(bool is_indexed) {
+void GraphicsPipeline::Configure(bool is_indexed, bool is_indirect) {
     if ((device.GetMaxVertexInputAttributes() < Maxwell::NumVertexAttributes ||
          device.GetMaxVertexInputBindings() < Maxwell::NumVertexArrays) &&
         buffer_cache.runtime.SetVertexBindingMap(vertex_input_mapping.bindings)) {
         // A new dense mapping changes host bindings even if the guest buffers stayed the same.
+        maxwell3d->dirty.flags[VideoCommon::Dirty::VertexBuffers] = true;
         for (size_t index = 0; index < Maxwell::NumVertexArrays; ++index) {
             maxwell3d->dirty.flags[VideoCommon::Dirty::VertexBuffer0 + index] = true;
         }
     }
+    if (published && published->valid && ConfigurePublished(is_indexed, is_indirect)) {
+        return;
+    }
     configure_func(this, is_indexed);
+}
+
+void GraphicsPipeline::EndDraw() noexcept {
+    if (published && published->valid) {
+        published->bound_record_epoch = scheduler.RecordEpoch();
+    }
 }
 
 void GraphicsPipeline::BuildIfQueued() {
@@ -934,6 +981,8 @@ void GraphicsPipeline::BuildIfQueued() {
 // A pipeline can be shared by several keys, so the transition is keyed explicitly.
 void GraphicsPipeline::AddTransition(GraphicsPipeline* transition,
                                      const GraphicsPipelineCacheKey& transition_key) {
+    transition_sigs.push_back(ShaderSig(transition_key));
+    transition_has_cbuf_sizes.push_back(transition_key.HasNonZeroCbufSizes() ? 1U : 0U);
     transition_keys.push_back(transition_key);
     transitions.push_back(transition);
     transition_recipe_prefixes.push_back(0);
@@ -1199,18 +1248,17 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         } else {
             buffer_cache.UnbindGraphicsStorageBuffers(stage);
         }
-        StageHandleReader handles{*gpu_memory, maxwell3d->state.shader_stages[stage].const_buffers,
+        StageHandleReader handles{*gpu_memory, buffer_cache, stage,
+                                  maxwell3d->state.shader_stages[stage].const_buffers,
                                   via_header_index};
         const auto add_image{[&](const auto& desc, bool blacklist) LAMBDA_FORCEINLINE {
-            const auto read_handle = handles.Prepare(desc);
-            for (u32 index = 0; index < desc.count; ++index) {
-                const std::pair<u32, u32> handle{read_handle(index)};
+            handles.ForEach(desc, [&](std::pair<u32, u32> handle) {
                 views[view_index++] = {
                     .index = handle.first,
                     .blacklist = blacklist,
                     .id = {},
                 };
-            }
+            });
         }};
         if constexpr (Spec::has_texture_buffers) {
             for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
@@ -1242,13 +1290,10 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                 attachment_read_views[attachment_read_slot++] = view_index;
             }
             const auto add_texture = [&](const auto & source) {
-                const auto read_handle = handles.Prepare(source);
-                for (u32 index = 0; index < source.count; ++index)
-                {
-                    const std::pair<u32, u32> handle{read_handle(index)};
+                handles.ForEach(source, [&](std::pair<u32, u32> handle) {
                     views[view_index++] = {handle.first};
                     sampler_handles[sampler_index++] = handle.second;
-                }
+                });
             };
             if (desc.sources.empty())
                 add_texture(desc);
@@ -1281,10 +1326,12 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     }
     ASSERT(view_index == views.size());
     ASSERT(sampler_index == samplers.size());
-    // With the same handles and descriptor epoch, the previous draw's views and samplers are still resolved and prepared
-    const u64 descriptor_epoch = texture_cache.GraphicsDescriptorEpoch();
-    bool reuse_descriptors = descriptor_epoch != 0 &&
-                             descriptor_epoch == cached_descriptor_epoch &&
+    // With the same handles and view_binding signal, the previous draw's views and samplers are
+    // still resolved; if only view_content changed, prepare them without re-reading tables.
+    const bool tables_tracked = texture_cache.GraphicsTablesTracked();
+    const u64 cur_view_binding = texture_cache.ViewBindingSignal();
+    const u64 cur_view_content = texture_cache.ViewContentSignal();
+    bool reuse_descriptors = tables_tracked && cur_view_binding == cached_view_binding &&
                              cache.cached_view_indices.size() == views.size() &&
                              cache.cached_sampler_handles.size() == samplers.size();
     for (size_t i = 0; reuse_descriptors && i < views.size(); ++i) {
@@ -1297,6 +1344,16 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         for (size_t i = 0; i < views.size(); ++i) {
             views[i].id = cache.cached_view_ids[i];
         }
+        if (cur_view_content != cached_view_content) {
+            texture_cache.PrepareImageViewsForSample(std::span(views.data(), views.size()));
+            if (texture_cache.ViewBindingSignal() != cur_view_binding) {
+                reuse_descriptors = false;
+            } else {
+                cached_view_content = cur_view_content;
+            }
+        }
+    }
+    if (reuse_descriptors) {
         if constexpr (Spec::has_images) {
             texture_cache.ResetBlacklistedScaleRatings(std::span(views.data(), views.size()));
         }
@@ -1315,7 +1372,8 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         }
         cache.cached_sampler_handles.assign(sampler_handles.begin(), sampler_handles.end());
         cache.cached_samplers.assign(samplers.begin(), samplers.end());
-        cached_descriptor_epoch = texture_cache.GraphicsDescriptorEpoch();
+        cached_view_binding = texture_cache.ViewBindingSignal();
+        cached_view_content = texture_cache.ViewContentSignal();
     }
     if (runtime_image_count != 0) {
         for (;;) {
@@ -1328,7 +1386,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             }
             // Resolving a table entry can replace a view used by a regular binding.
             texture_cache.FillGraphicsImageViews<Spec::has_images>(views);
-            cached_descriptor_epoch = 0;
+            cached_view_binding = 0;
         }
     }
     }
@@ -1361,6 +1419,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     }
 
     buffer_cache.UpdateGraphicsBuffers(is_indexed);
+    buffer_cache.SetGraphicsStateOwner(this);
     buffer_cache.BindHostGeometryBuffers(is_indexed);
     if (xfb) {
         ConfigureTransformFeedback(is_indexed);
@@ -1376,9 +1435,9 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     std::span<const u8> cached_table_scales{runtime_table_scales};
     std::array<std::pair<u32, u32>, NUM_STAGES> miss_stage_slices{};
     const auto prepare_stage{[&](size_t stage) LAMBDA_FORCEINLINE {
-        kept_uniform_entries[stage] = static_cast<u32>(guest_descriptor_queue.Entries().size());
+        uniform_entries[stage] = static_cast<u32>(guest_descriptor_queue.Entries().size());
         buffer_cache.BindHostStageBuffers(stage);
-        kept_image_entries[stage] = static_cast<u32>(guest_descriptor_queue.Entries().size());
+        image_entries[stage] = static_cast<u32>(guest_descriptor_queue.Entries().size());
         const CompactStageInfo& info{StageInfo(stage)};
         if (large_cache_hit) {
             guest_descriptor_queue.AddEntries(large_cache_hit->stage_entries[stage]);
@@ -1388,10 +1447,10 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                                  runtime_image_count != 0 ? &cached_table_scales : nullptr);
             if (use_large_cache) {
                 const u32 end = static_cast<u32>(guest_descriptor_queue.Entries().size());
-                miss_stage_slices[stage] = {kept_image_entries[stage],
-                                            end - kept_image_entries[stage]};
+                miss_stage_slices[stage] = {image_entries[stage], end - image_entries[stage]};
             }
         }
+        image_entries_end[stage] = static_cast<u32>(guest_descriptor_queue.Entries().size());
         if (info.uses_render_area) {
             render_area.uses_render_area = true;
             const VkExtent2D extent{GuestRenderArea()};
@@ -1413,15 +1472,9 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     }
     if constexpr (Spec::enabled_stages[4]) {
         prepare_stage(4);
-        // The fragment stage is the last, its input attachments end the descriptor set
-        for (u32 mask = StageInfo(4).input_attachment_mask; mask != 0; mask &= mask - 1) {
-            const VideoCommon::ImageViewId id{
-                texture_cache.ColorBufferViewId(static_cast<size_t>(std::countr_zero(mask)))};
-            const ImageView& image_view{texture_cache.GetImageView(id)};
-            guest_descriptor_queue.AddImage(id ? image_view.RenderTarget()
-                                               : image_view.Handle(Shader::TextureType::Color2D));
-        }
+        PushInputAttachments();
     }
+    const u64 pre_rt_view_content = texture_cache.ViewContentSignal();
     if (!updated_render_targets) {
         texture_cache.UpdateRenderTargets(false);
     }
@@ -1539,16 +1592,14 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     }
     ConfigureDraw(rescaling, render_area);
 
-    // Kept draws bind no pipeline, and need the views still as prepared
-    reusable_bindings = has_stable_bindings && attachment_read_kinds.empty() &&
-                        texture_cache.GraphicsDescriptorEpoch() == cached_descriptor_epoch &&
-                        !ScaleTrace::Active() && IsBuilt();
-    if (reusable_bindings) {
-        const std::span<const DescriptorUpdateEntry> entries = guest_descriptor_queue.Entries();
-        kept_entries.assign(entries.begin(), entries.end());
-        kept_rescaling = rescaling.Data();
-        kept_uses_render_area = render_area.uses_render_area;
-        kept_render_area = render_area.words;
+    // Only a view_binding change (image created, deleted, or rescaled by the RT lookup)
+    // invalidates the resolved Vulkan image views; marking an aliased RT dirty only bumps
+    // view_content, which the next draw handles via PrepareImageViewsForSample.
+    if (CanPublish() && !large_cache_hit &&
+        texture_cache.ViewBindingSignal() == cached_view_binding) {
+        PublishBindings(rescaling.Data(), pre_rt_view_content);
+    } else {
+        UnpublishBindings();
     }
 }
 
@@ -1624,102 +1675,306 @@ void GraphicsPipeline::BindTextureBuffers(size_t stage,
     views_it += Shader::NumDescriptors(info.image_descriptors);
 }
 
-bool GraphicsPipeline::ConfigureReused(bool is_indexed) {
-    if (is_indexed && !buffer_cache.RebindIndexBuffer()) {
-        return false;
-    }
-    texture_cache.CheckFeedbackLoop(EnsureDrawCache().descriptor_views);
-    // A feedback loop barrier or an 8-bit index conversion ends the render pass
-    RequestRenderPass();
-    return true;
+VideoCommon::Bindings::Stamp GraphicsPipeline::CurrentStamp() const {
+    return VideoCommon::Bindings::Stamp{
+        .channel = maxwell3d,
+        .undeclared = maxwell3d->UndeclaredEffects(),
+        .mapping = gpu_memory->MappingGeneration(),
+        .buffer_binding = buffer_cache.BindingSignal(),
+        .buffer_content = buffer_cache.ContentSignal(),
+        .view_binding =
+            texture_cache.GraphicsTablesTracked() ? texture_cache.ViewBindingSignal() : 0,
+        .view_content = texture_cache.ViewContentSignal(),
+        .tick = scheduler.CurrentTick(),
+        .linked_samplers = HasLinkedSamplers(),
+    };
 }
 
-bool GraphicsPipeline::ConfigureKeptBuffers(bool is_indexed) {
-    std::array<u32, NUM_STAGES> changed_uniforms{};
-    bool handles_changed{};
-    for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
-        const size_t stage = static_cast<size_t>(std::countr_zero(mask));
-        const u32 uniforms = enabled_uniform_buffer_masks[stage];
-        const u32 changed =
-            maxwell3d->ChangedConstBuffers(stage, uniforms | handle_cbuf_masks[stage]);
-        changed_uniforms[stage] = changed & uniforms;
-        handles_changed |= (changed & handle_cbuf_masks[stage]) != 0;
-    }
-    const bool may_change_textures = binds_only_uniform_buffers && attachment_read_kinds.empty();
-    const KeptTextures textures =
-        handles_changed ? UpdateKeptTextures(may_change_textures) : KeptTextures::Same;
-    if (textures == KeptTextures::Failed) {
-        return false;
-    }
-    if (!binds_only_uniform_buffers) {
-        return ConfigureKeptImages(is_indexed);
-    }
-    const bool index_dirty = is_indexed && maxwell3d->dirty.flags[VideoCommon::Dirty::IndexBuffer];
-    const bool vertex_dirty = maxwell3d->dirty.flags[VideoCommon::Dirty::VertexBuffers];
-    if (!buffer_cache.UpdateKeptDrawBuffers(is_indexed)) {
-        return false;
-    }
-    buffer_cache.BindHostKeptGeometryBuffers(index_dirty, vertex_dirty);
+bool GraphicsPipeline::CanPublish() const noexcept {
+    // Draws that write memory, read their attachments or index texture tables resolve each time.
+    // A draw from published bindings may bind no pipeline: it must be built.
+    return has_stable_bindings && attachment_read_kinds.empty() && !ScaleTrace::Active() &&
+           IsBuilt();
+}
 
-    const bool push_images = textures == KeptTextures::Changed;
-    RescalingPushConstant rescaling;
+void GraphicsPipeline::PublishBindings(
+    const std::array<u32, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>& rescaling,
+    u64 resolved_view_content) {
+    if (!published) {
+        published = std::make_unique<PublishedBindings>();
+    }
+    PublishedBindings& pub = *published;
+    const std::span<const DescriptorUpdateEntry> entries = guest_descriptor_queue.Entries();
+    pub.entries.assign(entries.begin(), entries.end());
+    watched_slots.SetUniformEntryOffsets(uniform_entries);
+    pub.stamp = CurrentStamp();
+    pub.stamp.view_content = resolved_view_content;
+    pub.uniforms.Take(
+        watched_slots, maxwell3d->UniformSignals(), pub.stamp.mapping,
+        [&](size_t stage, u32 slot) noexcept {
+            const Tegra::Engines::ConstBufferInfo& cb =
+                maxwell3d->state.shader_stages[stage].const_buffers[slot];
+            return buffer_cache.UniformBufferDeviceRange(stage, slot, cb.enabled, cb.size);
+        },
+        [&](size_t stage, u32 slot) noexcept {
+            const VideoCommon::BufferId id = buffer_cache.UniformBufferId(stage, slot);
+            return std::pair<u32, u32>{id.index, buffer_cache.BufferWriteVersion(id)};
+        });
+    // Refresh all uniforms once per submission tick so MarkUsage/TouchBuffer/HoldInPlaceRead stay
+    // current while filtering unrelated buffer_content writes per-buffer within the tick.
+    pub.streamed_uniform_mask = ~u64{0};
+    pub.rescaling = rescaling;
+    pub.bound_record_epoch = 0;
+    pub.alias_sync_count = texture_cache.AliasSyncCount();
+    pub.valid = true;
+}
+
+void GraphicsPipeline::PushInputAttachments() {
+    for (u32 mask = StageInfo(NUM_STAGES - 1).input_attachment_mask; mask != 0; mask &= mask - 1) {
+        const VideoCommon::ImageViewId id{
+            texture_cache.ColorBufferViewId(static_cast<size_t>(std::countr_zero(mask)))};
+        const ImageView& image_view{texture_cache.GetImageView(id)};
+        guest_descriptor_queue.AddImage(id ? image_view.RenderTarget()
+                                           : image_view.Handle(Shader::TextureType::Color2D));
+    }
+}
+
+bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
+    if (!CanPublish()) {
+        return false;
+    }
+    // Moved or resized descriptor tables raise the view binding signal
+    texture_cache.SynchronizeGraphicsDescriptors();
+    if (runtime_image_count != 0) {
+        const u64 view_epoch = texture_cache.ImageViewEpoch();
+        const VideoCommon::RuntimeTextureTable& table =
+            texture_cache.PrepareGraphicsTextureTable(runtime_image_count, runtime_sampler_count);
+        if (!texture_table_data || table.version != runtime_table_version ||
+            view_epoch != texture_cache.ImageViewEpoch()) {
+            return false;
+        }
+    }
+    PublishedBindings& pub = *published;
+    const VideoCommon::Bindings::Stamp now = CurrentStamp();
+    VideoCommon::Bindings::Changes changes = VideoCommon::Bindings::CompareWatched(
+        pub.stamp, pub.uniforms, now, maxwell3d->UniformSignals(), watched_slots,
+        pub.streamed_uniform_mask, [&](u32 buffer_index) noexcept {
+            return buffer_cache.BufferWriteVersion(VideoCommon::BufferId{buffer_index});
+        });
+    if (changes.replace_all) {
+        return false;
+    }
     DrawCache& cache = EnsureDrawCache();
-    const VideoCommon::SamplerId* samplers_it{cache.descriptor_samplers.data()};
-    const VideoCommon::ImageViewInOut* views_it{cache.descriptor_views.data()};
-    guest_descriptor_queue.Acquire(num_descriptor_entries);
-    size_t entry{};
-    for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
-        const size_t stage = static_cast<size_t>(std::countr_zero(mask));
-        AddKeptEntries(entry, kept_uniform_entries[stage]);
-        for (u32 slots = enabled_uniform_buffer_masks[stage]; slots != 0;
-             slots &= slots - 1, ++entry) {
-            const u32 slot = static_cast<u32>(std::countr_zero(slots));
-            if (((changed_uniforms[stage] >> slot) & 1) != 0) {
-                buffer_cache.BindKeptUniformBuffer(stage, slot);
-            } else {
-                guest_descriptor_queue.AddEntry(kept_entries[entry]);
+    const bool had_view_content_change = changes.prepare_views;
+    if (changes.prepare_views && !changes.textures) {
+        texture_cache.PrepareImageViewsForSample(
+            std::span(cache.descriptor_views.data(), cache.descriptor_views.size()));
+        if (texture_cache.ViewBindingSignal() != now.view_binding) {
+            return false;
+        }
+        changes.prepare_views = false;
+    }
+    if (changes.None() && pub.bound_record_epoch != 0 &&
+        pub.bound_record_epoch == scheduler.RecordEpoch() &&
+        !maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets]) {
+        // Nothing was recorded since the last draw of the set: its pipeline, descriptor set and
+        // push constants are still bound. Only the draw range changes.
+        buffer_cache.UpdateGeometryBuffers(is_indexed, is_indirect);
+        if (buffer_cache.BindingSignal() != now.buffer_binding) {
+            return false;
+        }
+        buffer_cache.BindHostGeometryBuffers(is_indexed);
+        const u64 pre_rt_view_content = texture_cache.ViewContentSignal();
+        if (had_view_content_change && !texture_cache.AreRenderTargetsClean()) {
+            texture_cache.UpdateRenderTargets(false);
+            if (texture_cache.ViewBindingSignal() != now.view_binding) {
+                return false;
             }
         }
-        if (push_images) {
-            PushImageDescriptors(texture_cache, guest_descriptor_queue, StageInfo(stage),
-                                 rescaling, samplers_it, views_it);
-            entry = guest_descriptor_queue.Entries().size();
-        }
+        texture_cache.CheckFeedbackLoop(cache.descriptor_views);
+        // A feedback loop barrier or an 8-bit index conversion ends the render pass
+        RequestRenderPass();
+        pub.stamp = now;
+        pub.stamp.view_content = pre_rt_view_content;
+        maxwell3d->UniformSignals().ObserveWrites();
+        pub.uniforms.bind_epoch = maxwell3d->UniformSignals().BindEpoch();
+        pub.uniforms.write_seq = maxwell3d->UniformSignals().WriteSeq();
+        return true;
     }
-    AddKeptEntries(entry, kept_entries.size());
-    if (push_images) {
-        kept_rescaling = rescaling.Data();
-    }
-    ConfigureKeptDraw();
-    return true;
-}
 
-bool GraphicsPipeline::ConfigureKeptImages(bool is_indexed) {
-    const VideoCommon::ImageViewInOut* texture_buffer_it{EnsureDrawCache().descriptor_views.data()};
-    for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
-        const size_t stage = static_cast<size_t>(std::countr_zero(mask));
-        BindStorageBuffers(stage);
-        BindTextureBuffers(stage, texture_buffer_it);
+    // The binding state of the buffer cache is still this pipeline's unless another draw set it
+    const bool owns_buffer_state =
+        binds_only_uniform_buffers && buffer_cache.IsGraphicsStateOwner(this);
+    if (!owns_buffer_state) {
+        buffer_cache.SetUniformBuffersState(enabled_uniform_buffer_masks, &uniform_buffer_sizes);
     }
-    if (!buffer_cache.UpdateKeptGraphicsBuffers(is_indexed)) {
+    bool push_images = false;
+    if (changes.textures) {
+        const bool prepare_all = changes.view_binding || had_view_content_change;
+        const TextureRefresh refresh = RefreshTextures(prepare_all, changes.view_binding);
+        if (refresh == TextureRefresh::Failed) {
+            return false;
+        }
+        // The same view may have another host handle, after a rescale
+        push_images = refresh == TextureRefresh::Changed || changes.view_binding;
+    }
+    if (owns_buffer_state) {
+        buffer_cache.UpdateGeometryBuffers(is_indexed, is_indirect);
+        for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
+            const size_t stage = static_cast<size_t>(std::countr_zero(mask));
+            if (changes.uniforms[stage] != 0) {
+                buffer_cache.UpdateUniformBuffersMask(stage, changes.uniforms[stage]);
+            }
+        }
+    } else {
+        // Storage and texture buffers are resolved at each draw
+        const VideoCommon::ImageViewInOut* texture_buffer_it{cache.descriptor_views.data()};
+        for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
+            const size_t stage = static_cast<size_t>(std::countr_zero(mask));
+            BindStorageBuffers(stage);
+            BindTextureBuffers(stage, texture_buffer_it);
+        }
+        buffer_cache.UpdateGraphicsBuffers(is_indexed);
+        buffer_cache.SetGraphicsStateOwner(this);
+    }
+    if (buffer_cache.BindingSignal() != now.buffer_binding) {
+        // A buffer the set binds may be gone
         return false;
     }
     buffer_cache.BindHostGeometryBuffers(is_indexed);
 
+    const boost::container::small_vector<DescriptorUpdateEntry, 32>& entries = pub.entries;
     guest_descriptor_queue.Acquire(num_descriptor_entries);
-    size_t entry{};
+    RescalingPushConstant rescaling;
+    RenderAreaPushConstant render_area;
+    const VideoCommon::SamplerId* samplers_it{cache.descriptor_samplers.data()};
+    const VideoCommon::ImageViewInOut* views_it{cache.descriptor_views.data()};
+    std::span<const u8> cached_table_scales{runtime_table_scales};
     for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
         const size_t stage = static_cast<size_t>(std::countr_zero(mask));
-        AddKeptEntries(entry, kept_uniform_entries[stage]);
-        buffer_cache.BindHostStageBuffers(stage);
-        entry = kept_image_entries[stage];
+        const u32 changed_uniforms = changes.uniforms[stage];
+        size_t entry = uniform_entries[stage];
+        for (u32 slots = enabled_uniform_buffer_masks[stage]; slots != 0;
+             slots &= slots - 1, ++entry) {
+            const u32 slot = static_cast<u32>(std::countr_zero(slots));
+            if (((changed_uniforms >> slot) & 1) != 0) {
+                (void)buffer_cache.BindHostUniformBuffer(stage, slot);
+            } else {
+                guest_descriptor_queue.AddEntry(entries[entry]);
+            }
+        }
+        if (!binds_only_uniform_buffers) {
+            buffer_cache.BindHostStageStorageAndTextureBuffers(stage);
+        }
+        const CompactStageInfo& info{StageInfo(stage)};
+        if (push_images) {
+            PushImageDescriptors(texture_cache, guest_descriptor_queue, info, rescaling,
+                                 samplers_it, views_it, nullptr,
+                                 runtime_image_count != 0 ? &cached_table_scales : nullptr);
+        } else {
+            const size_t begin = image_entries[stage];
+            const size_t end = image_entries_end[stage];
+            if (begin < end) {
+                guest_descriptor_queue.AddEntries(std::span{entries.data() + begin, end - begin});
+            }
+        }
+        if (info.uses_render_area) {
+            render_area.uses_render_area = true;
+            const VkExtent2D extent{GuestRenderArea()};
+            render_area.words = {static_cast<float>(extent.width),
+                                 static_cast<float>(extent.height)};
+        }
     }
-    AddKeptEntries(entry, kept_entries.size());
-    ConfigureKeptDraw();
+    PushInputAttachments();
+    ASSERT(guest_descriptor_queue.Entries().size() == entries.size());
+    const u64 view_binding = texture_cache.ViewBindingSignal();
+    const u64 pre_rt_view_content = texture_cache.ViewContentSignal();
+    // Unchanged targets were prepared by an earlier draw: only a dirty RT, new view,
+    // dirty RT content, or an alias copy that may have caught up to an RT asks again.
+    if (maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets] || changes.view_binding ||
+        (had_view_content_change && !texture_cache.AreRenderTargetsClean()) ||
+        pub.alias_sync_count != texture_cache.AliasSyncCount()) {
+        texture_cache.UpdateRenderTargets(false);
+    }
+    texture_cache.CheckFeedbackLoop(cache.descriptor_views);
+    const std::array<u32, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>
+        draw_rescaling = push_images ? rescaling.Data() : pub.rescaling;
+    ConfigureDraw(RescalingPushConstant(draw_rescaling), render_area);
+    // Only a view_binding change invalidates the published Vulkan views; an aliased RT raising
+    // view_content is stamped with pre_rt_view_content so the next draw prepares if needed.
+    if (texture_cache.ViewBindingSignal() == view_binding) {
+        const std::span<const DescriptorUpdateEntry> new_entries =
+            guest_descriptor_queue.Entries();
+        const VideoCommon::Bindings::UniformSignals& usig = maxwell3d->UniformSignals();
+        const size_t slot_count = watched_slots.slots.size();
+        const bool incremental = slot_count <= 64 && pub.uniforms.source == &usig &&
+                                 pub.uniforms.slots.size() == slot_count;
+        if (!binds_only_uniform_buffers || push_images || !incremental) {
+            if (!binds_only_uniform_buffers || !changes.None() || push_images) {
+                pub.entries.assign(new_entries.begin(), new_entries.end());
+            }
+        } else {
+            for (u64 mask = changes.updated_uniform_slots_mask; mask != 0; mask &= mask - 1) {
+                const size_t i = static_cast<size_t>(std::countr_zero(mask));
+                const u32 entry_idx = watched_slots.slots[i].entry_index;
+                pub.entries[entry_idx] = new_entries[entry_idx];
+            }
+        }
+        pub.stamp = now;
+        pub.stamp.view_binding = texture_cache.GraphicsTablesTracked() ? view_binding : 0;
+        pub.stamp.view_content = pre_rt_view_content;
+        pub.stamp.buffer_binding = buffer_cache.BindingSignal();
+        pub.stamp.buffer_content = buffer_cache.ContentSignal();
+        pub.stamp.tick = scheduler.CurrentTick();
+        if (incremental) {
+            const VideoCommon::Bindings::UniformSignals::Versions& src = usig.Binding();
+            for (u64 mask = changes.rebound_slots_mask; mask != 0; mask &= mask - 1) {
+                const size_t i = static_cast<size_t>(std::countr_zero(mask));
+                const VideoCommon::Bindings::WatchedSlot w = watched_slots.slots[i];
+                VideoCommon::Bindings::WatchedSlotSnapshot& snap = pub.uniforms.slots[i];
+                snap.bind_version = src[w.stage][w.slot];
+                const Tegra::Engines::ConstBufferInfo& cb =
+                    maxwell3d->state.shader_stages[w.stage].const_buffers[w.slot];
+                const std::pair<DAddr, DAddr> r =
+                    buffer_cache.UniformBufferDeviceRange(w.stage, w.slot, cb.enabled, cb.size);
+                snap.range_begin = r.first;
+                snap.range_end = r.second;
+            }
+            for (u64 mask = changes.dirty_slots_mask; mask != 0; mask &= mask - 1) {
+                const size_t i = static_cast<size_t>(std::countr_zero(mask));
+                const VideoCommon::Bindings::WatchedSlot w = watched_slots.slots[i];
+                const VideoCommon::BufferId id = buffer_cache.UniformBufferId(w.stage, w.slot);
+                VideoCommon::Bindings::WatchedSlotSnapshot& snap = pub.uniforms.slots[i];
+                snap.buffer_id = id.index;
+                snap.write_version = buffer_cache.BufferWriteVersion(id);
+            }
+            pub.uniforms.bind_epoch = usig.BindEpoch();
+            usig.ObserveWrites();
+            pub.uniforms.write_seq = usig.WriteSeq();
+        } else {
+            pub.uniforms.Take(
+                watched_slots, usig, pub.stamp.mapping,
+                [&](size_t stage, u32 slot) noexcept {
+                    const Tegra::Engines::ConstBufferInfo& cb =
+                        maxwell3d->state.shader_stages[stage].const_buffers[slot];
+                    return buffer_cache.UniformBufferDeviceRange(stage, slot, cb.enabled, cb.size);
+                },
+                [&](size_t stage, u32 slot) noexcept {
+                    const VideoCommon::BufferId id = buffer_cache.UniformBufferId(stage, slot);
+                    return std::pair<u32, u32>{id.index, buffer_cache.BufferWriteVersion(id)};
+                });
+        }
+        pub.rescaling = draw_rescaling;
+        pub.bound_record_epoch = 0;
+        pub.alias_sync_count = texture_cache.AliasSyncCount();
+    } else {
+        UnpublishBindings();
+    }
     return true;
 }
 
-GraphicsPipeline::KeptTextures GraphicsPipeline::UpdateKeptTextures(bool may_change) {
+GraphicsPipeline::TextureRefresh GraphicsPipeline::RefreshTextures(bool prepare_all,
+                                                                   bool resolve_all) {
     DrawCache& cache = EnsureDrawCache();
     boost::container::small_vector<VideoCommon::ImageViewInOut, 8>& views = cache.descriptor_views;
     boost::container::small_vector<VideoCommon::SamplerId, 8>& samplers = cache.descriptor_samplers;
@@ -1728,41 +1983,54 @@ GraphicsPipeline::KeptTextures GraphicsPipeline::UpdateKeptTextures(bool may_cha
         cache.cached_view_ids.size() != views.size() ||
         cache.cached_sampler_handles.size() != samplers.size() ||
         cache.cached_samplers.size() != samplers.size()) {
-        return KeptTextures::Failed;
+        return TextureRefresh::Failed;
     }
-    const u64 descriptor_epoch = texture_cache.GraphicsDescriptorEpoch();
-    texture_cache.SynchronizeGraphicsDescriptors();
+    const u64 view_binding = texture_cache.ViewBindingSignal();
     if (!ReadTextureHandles()) {
-        return KeptTextures::Failed;
+        return TextureRefresh::Failed;
+    }
+    if (prepare_all) {
+        // The images may have to be prepared again, or the handles resolve to other views
+        texture_cache.FillGraphicsImageViews<true>(std::span(views.data(), views.size()));
+    } else {
+        bool any_handle_changed = false;
+        for (size_t i = 0; i < views.size(); ++i) {
+            if (views[i].index == cache.cached_view_indices[i]) {
+                views[i].id = cache.cached_view_ids[i];
+            } else {
+                any_handle_changed = true;
+                texture_cache.FillGraphicsImageViews<true>(std::span(views.data() + i, 1));
+            }
+        }
+        if (!any_handle_changed && !resolve_all) {
+            bool any_sampler_changed = false;
+            for (size_t i = 0; i < samplers.size(); ++i) {
+                if (sampler_handles[i] != cache.cached_sampler_handles[i]) {
+                    any_sampler_changed = true;
+                    break;
+                }
+            }
+            if (!any_sampler_changed) {
+                std::ranges::copy(cache.cached_samplers, samplers.begin());
+                return TextureRefresh::Same;
+            }
+        }
     }
     bool changed{};
     for (size_t i = 0; i < views.size(); ++i) {
-        if (views[i].index == cache.cached_view_indices[i]) {
-            views[i].id = cache.cached_view_ids[i];
-            continue;
-        }
-        if (!may_change) {
-            return KeptTextures::Failed;
-        }
-        changed = true;
-        texture_cache.FillGraphicsImageViews<true>(std::span(views.data() + i, 1));
+        changed |= views[i].id != cache.cached_view_ids[i];
     }
     for (size_t i = 0; i < samplers.size(); ++i) {
-        if (sampler_handles[i] == cache.cached_sampler_handles[i]) {
-            continue;
+        if (resolve_all || sampler_handles[i] != cache.cached_sampler_handles[i]) {
+            samplers[i] = texture_cache.GetGraphicsSamplerId(sampler_handles[i]);
+            changed |= samplers[i] != cache.cached_samplers[i];
+        } else {
+            samplers[i] = cache.cached_samplers[i];
         }
-        if (!may_change) {
-            return KeptTextures::Failed;
-        }
-        changed = true;
-        samplers[i] = texture_cache.GetGraphicsSamplerId(sampler_handles[i]);
     }
-    // A lookup that created, deleted or rescaled an image may have changed the kept views
-    if (texture_cache.GraphicsDescriptorEpoch() != descriptor_epoch) {
-        return KeptTextures::Failed;
-    }
-    if (!changed) {
-        return KeptTextures::Same;
+    // A lookup that created, deleted or rescaled an image may have changed the other views
+    if (texture_cache.ViewBindingSignal() != view_binding) {
+        return TextureRefresh::Failed;
     }
     for (size_t i = 0; i < views.size(); ++i) {
         cache.cached_view_indices[i] = views[i].index;
@@ -1770,7 +2038,9 @@ GraphicsPipeline::KeptTextures GraphicsPipeline::UpdateKeptTextures(bool may_cha
     }
     std::copy_n(sampler_handles.begin(), samplers.size(), cache.cached_sampler_handles.begin());
     std::ranges::copy(samplers, cache.cached_samplers.begin());
-    return KeptTextures::Changed;
+    cached_view_binding = view_binding;
+    cached_view_content = texture_cache.ViewContentSignal();
+    return changed ? TextureRefresh::Changed : TextureRefresh::Same;
 }
 
 bool GraphicsPipeline::ReadTextureHandles() {
@@ -1783,21 +2053,19 @@ bool GraphicsPipeline::ReadTextureHandles() {
     for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
         const size_t stage = static_cast<size_t>(std::countr_zero(mask));
         const CompactStageInfo& info{StageInfo(stage)};
-        StageHandleReader handles{*gpu_memory, maxwell3d->state.shader_stages[stage].const_buffers,
+        StageHandleReader handles{*gpu_memory, buffer_cache, stage,
+                                  maxwell3d->state.shader_stages[stage].const_buffers,
                                   via_header_index};
         const auto read_images = [&](const auto& desc, bool blacklist) {
-            const auto read_handle = handles.Prepare(desc);
-            for (u32 index = 0; index < desc.count; ++index) {
-                views[view_index++] = {.index = read_handle(index).first, .blacklist = blacklist};
-            }
+            handles.ForEach(desc, [&](std::pair<u32, u32> handle) {
+                views[view_index++] = {.index = handle.first, .blacklist = blacklist};
+            });
         };
         const auto read_textures = [&](const auto& desc) {
-            const auto read_handle = handles.Prepare(desc);
-            for (u32 index = 0; index < desc.count; ++index) {
-                const std::pair<u32, u32> handle{read_handle(index)};
+            handles.ForEach(desc, [&](std::pair<u32, u32> handle) {
                 views[view_index++] = {.index = handle.first};
                 sampler_handles[sampler_index++] = handle.second;
-            }
+            });
         };
         for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
             if (desc.sources.empty()) {
@@ -1813,6 +2081,9 @@ bool GraphicsPipeline::ReadTextureHandles() {
         }
         for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
             if (desc.is_direct) {
+                if (runtime_image_count != 0) {
+                    continue;
+                }
                 return false;
             }
             if (desc.sources.empty()) {
@@ -1828,23 +2099,6 @@ bool GraphicsPipeline::ReadTextureHandles() {
         }
     }
     return view_index == views.size() && sampler_index == cache.descriptor_samplers.size();
-}
-
-void GraphicsPipeline::AddKeptEntries(size_t& entry, size_t end) {
-    for (; entry < end; ++entry) {
-        guest_descriptor_queue.AddEntry(kept_entries[entry]);
-    }
-}
-
-void GraphicsPipeline::ConfigureKeptDraw() {
-    const std::span<const DescriptorUpdateEntry> entries = guest_descriptor_queue.Entries();
-    ASSERT(entries.size() == kept_entries.size());
-    std::memcpy(kept_entries.data(), entries.data(), entries.size_bytes());
-    texture_cache.CheckFeedbackLoop(EnsureDrawCache().descriptor_views);
-    RenderAreaPushConstant render_area;
-    render_area.uses_render_area = kept_uses_render_area;
-    render_area.words = kept_render_area;
-    ConfigureDraw(RescalingPushConstant(kept_rescaling), render_area);
 }
 
 u32 GraphicsPipeline::SelectAttachmentReads(std::span<VideoCommon::ImageViewInOut> views) {

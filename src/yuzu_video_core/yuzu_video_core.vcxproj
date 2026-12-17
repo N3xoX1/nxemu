@@ -101,6 +101,7 @@
     <ClInclude Include="shader_profile_codec.h" />
     <ClInclude Include="renderer_vulkan\guest_pipeline_recipe_probe.h" />
     <ClInclude Include="buffer_cache\buffer_cache.h" />
+    <ClInclude Include="bindings\draw_bindings.h" />
     <ClInclude Include="buffer_cache\buffer_cache_base.h" />
     <ClInclude Include="buffer_cache\memory_tracker_base.h" />
     <ClInclude Include="buffer_cache\readback_reference.h" />

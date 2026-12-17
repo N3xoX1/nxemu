@@ -1151,8 +1151,11 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
     }
 
     u64* recipe_prefix{};
-    GraphicsPipeline* const next{current_pipeline ? current_pipeline->Next(graphics_key, recipe_prefix)
-                                                  : nullptr};
+    GraphicsPipeline* const next{
+        current_pipeline
+            ? current_pipeline->Next(graphics_key, graphics_cbuf_size_state.HasActiveCbufSizes(),
+                                     recipe_prefix)
+            : nullptr};
     if (guest_recipe_recorder) {
         guest_recipe_recorder->Observe(*maxwell3d, graphics_key, dynamic_features, recipe_prefix,
                                        vertex_inputs);

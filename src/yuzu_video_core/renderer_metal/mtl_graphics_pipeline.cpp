@@ -72,12 +72,14 @@ GraphicsPipeline::GraphicsPipeline(
     // before an async build runs.
     std::array<MslShader, NUM_PIPELINE_STAGES> owned_shaders{};
     std::array<bool, NUM_PIPELINE_STAGES> present{};
+    std::array<u32, VideoCommon::NUM_STAGES> handle_cbuf_masks{};
     for (size_t index = 0; index < NUM_PIPELINE_STAGES; ++index) {
         if (infos[index] != nullptr) {
             const Shader::Info& info = *infos[index];
             stage_infos[index].emplace(info);
             const size_t maxwell_stage = MAXWELL_STAGE_INDEX[index];
             enabled_uniform_buffer_masks[maxwell_stage] = info.constant_buffer_mask;
+            handle_cbuf_masks[maxwell_stage] = VideoCommon::Bindings::HandleConstBufferMask(info);
             std::ranges::copy(info.constant_buffer_used_sizes,
                               uniform_buffer_sizes[maxwell_stage].begin());
         }
@@ -111,10 +113,27 @@ GraphicsPipeline::GraphicsPipeline(
 
     // Precompute immutable per-pipeline masks once at creation instead of scanning
     // every stage descriptor / attachment / vertex binding on every draw call.
+    binds_only_uniform_buffers = true;
+    bool uses_pointer_windows = false;
+    bool uses_direct_table = false;
+    bool uses_attachment_reads = false;
+    bool has_large_texture_array = false;
     for (size_t stage_index = 0; stage_index < stage_infos.size(); ++stage_index) {
         const std::optional<CompactStageInfo>& info = stage_infos[stage_index];
         if (!info) {
             continue;
+        }
+        binds_only_uniform_buffers &= VideoCommon::Bindings::BindsOnlyUniformBuffers(*info);
+        uses_pointer_windows |= info->uses_pointer_windows;
+        uses_direct_table |= info->runtime_sampler_count != 0;
+        uses_attachment_reads |= info->input_attachment_mask != 0;
+        for (const Shader::TextureDescriptor& desc : info->texture_descriptors) {
+            if (desc.is_direct) {
+                uses_direct_table = true;
+            }
+            if (stage_index != static_cast<size_t>(PipelineStage::Vertex) && desc.count >= 64) {
+                has_large_texture_array = true;
+            }
         }
         if (info->stores_global_memory ||
             std::ranges::any_of(info->storage_buffers_descriptors,
@@ -129,6 +148,12 @@ GraphicsPipeline::GraphicsPipeline(
             }
         }
     }
+    watched_slots.Build(VideoCommon::Bindings::Reads{
+        .uniforms = enabled_uniform_buffer_masks,
+        .handles = handle_cbuf_masks,
+    });
+    has_stable_bindings = !has_storage_writes && !geometry && !vtg && !uses_pointer_windows &&
+                          !uses_direct_table && !uses_attachment_reads && !has_large_texture_array;
     if (const CompactStageInfo* const vertex_info = StageInfo(PipelineStage::Vertex)) {
         vertex_reads_textures =
             !vertex_info->texture_descriptors.empty() || !vertex_info->image_descriptors.empty();
