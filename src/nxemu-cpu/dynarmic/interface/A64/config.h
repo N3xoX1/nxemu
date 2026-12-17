@@ -50,6 +50,8 @@ enum class Exception {
     /// Attempted to execute a code block at an address for which MemoryReadCode returned std::nullopt.
     /// (Intended to be used to emulate memory protection faults.)
     NoExecuteFault,
+    /// The block starts where IsExternalEntry said another engine runs the code (see there).
+    ExternalEntry,
 };
 
 enum class DataCacheOperation {
@@ -128,6 +130,11 @@ struct UserCallbacks {
     virtual void CallSVC(std::uint32_t swi) = 0;
 
     virtual void ExceptionRaised(VAddr pc, Exception exception) = 0;
+
+    // Asked when a block is translated: true makes the block at pc a stub that raises
+    // Exception::ExternalEntry, so the embedder can run that code elsewhere. Blocks are cached:
+    // when the answer changes, the embedder invalidates pc.
+    virtual bool IsExternalEntry(VAddr /*pc*/, std::uint32_t /*fpcr*/) { return false; }
     virtual void DataCacheOperationRaised(DataCacheOperation /*op*/, VAddr /*value*/) {}
     virtual void InstructionCacheOperationRaised(InstructionCacheOperation /*op*/, VAddr /*value*/) {}
     virtual void InstructionSynchronizationBarrierRaised() {}

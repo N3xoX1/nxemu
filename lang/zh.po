@@ -4818,3 +4818,31 @@ msgstr "错误发生于 %1"
 #: src/nxemu/ui/views/applet_message.cpp
 msgid "%m/%d/%Y %H:%M"
 msgstr "%Y/%m/%d %H:%M"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "AOT compilation"
+msgstr "AOT 编译"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Compiles frequently used code in the background."
+msgstr "在后台编译常用代码。"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "CPU HLE"
+msgstr "CPU HLE"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Uses native functions to speed up AOT code."
+msgstr "使用原生函数加速 AOT 代码。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Airplane mode"
+msgstr "飞行模式"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Off: games and applets can use the internet."
+msgstr "关闭后，游戏和小程序可访问互联网。"
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The GPU stopped responding, so the game was stopped. Start the game again."
+msgstr "GPU 停止响应，游戏已停止。请重新启动游戏。"

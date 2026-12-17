@@ -87,6 +87,8 @@ constexpr GameSetting kGameSettings[] = {
     {NXVideoSetting::SystemASTCRecompressionMethod, NXVideoSetting::GameASTCRecompressionMethod, "astc-recompression", false},
     {NXVideoSetting::SystemVRAMUsageMode, NXVideoSetting::GameVRAMUsageMode, "vram", false},
     {NXCpuSetting::SystemCpuBackend, NXCpuSetting::GameCpuBackend, "cpu-backend", false},
+    {NXCpuSetting::CpuoptAotTier, NXCpuSetting::GameCpuoptAotTier, "aot-tier", true},
+    {NXCpuSetting::CpuoptAotRecomp, NXCpuSetting::GameCpuoptAotRecomp, "aot-hle", true},
     {NXCpuSetting::SystemCpuAccuracy, NXCpuSetting::GameCpuAccuracy, "cpu-accuracy", false},
 };
 

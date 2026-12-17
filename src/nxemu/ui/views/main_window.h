@@ -117,6 +117,8 @@ private:
         StartMenuGame,
         ExportMenuGameShaders,
         ImportMenuGameShaders,
+        ExportMenuGameRecipes,
+        ImportMenuGameRecipes,
         OpenMenuGameDirectory,
         CopyMenuGamePath,
         ConfigureMenuGame,

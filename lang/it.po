@@ -4835,3 +4835,31 @@ msgstr "Errore verificatosi il %1"
 #: src/nxemu/ui/views/applet_message.cpp
 msgid "%m/%d/%Y %H:%M"
 msgstr "%d/%m/%Y %H:%M"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "AOT compilation"
+msgstr "Compilazione AOT"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Compiles frequently used code in the background."
+msgstr "Compila in background il codice più usato."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "CPU HLE"
+msgstr "HLE CPU"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Uses native functions to speed up AOT code."
+msgstr "Accelera il codice AOT con funzioni native."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Airplane mode"
+msgstr "Modalità aereo"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Off: games and applets can use the internet."
+msgstr "Se disattivata, giochi e applet possono usare Internet."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The GPU stopped responding, so the game was stopped. Start the game again."
+msgstr "La GPU ha smesso di rispondere. Il gioco è stato interrotto. Riavvialo."

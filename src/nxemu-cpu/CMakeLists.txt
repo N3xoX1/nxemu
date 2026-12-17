@@ -342,6 +342,33 @@ if(ARCHITECTURE_x86_64)
     endif()
  
     target_sources(nxemu-cpu PRIVATE
+        aot/aot_cache_format.h
+        aot/aot_cfg.h
+        aot/aot_byte_io.h
+        aot/aot_cache_store.h
+        aot/aot_cache_store.cpp
+        aot/aot_recipe.h
+        aot/aot_recipe.cpp
+        aot/aot_profiler.h
+        aot/aot_profiler.cpp
+        aot/aot_runtime.h
+        aot/aot_runtime.cpp
+        aot/aot_abi_scan.h
+        aot/aot_fault_site.h
+        aot/aot_fp_helpers.h
+        aot/aot_ir_interp.h
+        aot/aot_ir_types.h
+        aot/aot_compiler.h
+        aot/aot_compiler.cpp
+        aot/aot_func_ir.cpp
+        aot/aot_ssa_opt.cpp
+        aot/aot_x64_internal.h
+        aot/aot_x64_pins.cpp
+        aot/aot_x64_prepare.cpp
+        aot/aot_x64_lower.cpp
+        aot/aot_op_helpers.cpp
+        aot/aot_x64_backend.cpp
+        aot/local_branch.h
         dynarmic/common/spin_lock_x64.cpp
         dynarmic/common/x64_disassemble.cpp
         dynarmic/backend/x64/a32_emit_x64.cpp
@@ -390,6 +417,10 @@ if(ARCHITECTURE_x86_64)
     )
  
     target_link_libraries(nxemu-cpu PRIVATE Zydis)
+    if(TARGET zstd::zstd)
+        target_compile_definitions(nxemu-cpu PRIVATE NXEMU_AOT_HAS_ZSTD=1)
+        target_link_libraries(nxemu-cpu PRIVATE zstd::zstd)
+    endif()
 endif()
 
 if(ARCHITECTURE_arm64)
@@ -580,6 +611,8 @@ target_link_libraries(nxemu-cpu PRIVATE
     merry::mcl
     yuzu_common
 )
+# dladdr names the module file for the AOT cache build hash
+target_link_libraries(nxemu-cpu PRIVATE ${CMAKE_DL_LIBS})
 
 # libstdc++'s std::array deduction guide instantiates a fold over the full
 # opcode table (more than Clang's default 256 expression nesting levels).

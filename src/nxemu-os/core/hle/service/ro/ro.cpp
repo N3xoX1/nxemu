@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <limits>
+#include <vector>
 #include <common/sha256.h>
 
 #include "yuzu_common/scope_exit.h"
@@ -42,6 +44,7 @@ struct NroInfo {
     u64 bss_heap_size;
     u64 code_size;
     u64 rw_size;
+    u64 aot_code_size = 0; // text given to the AOT tier, 0 if none
     ModuleId module_id;
     std::unique_ptr<NceRuntimeModule> native_module;
 };
@@ -461,9 +464,12 @@ public:
         nro_info->bss_heap_address = bss_address;
         nro_info->bss_heap_size = bss_size;
 
-        // Map the NRO.
+        // Map the NRO. The address is drawn from a generator seeded by the NRO header (which holds
+        // its build id), so the same NRO lands at the same address whatever the load order, and
+        // its compiled AOT code (keyed by address) can be reused across sessions.
+        std::mt19937_64 address_random(NroAddressSeed(*context->GetProcess(), nro_address, nro_size));
         R_TRY(MapNro(std::addressof(nro_info->base_address), context->GetProcess(), nro_address,
-                     nro_size, bss_address, bss_size, generate_random));
+                     nro_size, bss_address, bss_size, address_random));
         ON_RESULT_FAILURE {
             UnmapNro(context->GetProcess(), nro_info->base_address, nro_address, nro_size,
                      bss_address, bss_size);
@@ -489,6 +495,7 @@ public:
         context->SetNroInfoInUse(nro_info, true);
         nro_info->code_size = rx_size + ro_size;
         nro_info->rw_size = rw_size;
+        nro_info->aot_code_size = RegisterAotCode(*context->GetProcess(), nro_info->base_address, rx_size);
         *out_address = nro_info->base_address;
         R_SUCCEED();
     }
@@ -513,6 +520,10 @@ public:
             context->SetNroInfoInUse(nro_info, false);
             *nro_info = {};
         }
+        if (nro_backup.aot_code_size != 0) {
+            system.GetSystemModules().Cpu().UnregisterCodeModule(nro_backup.base_address,
+                                                                 nro_backup.aot_code_size);
+        }
         // Restore canonical text while the source heap remains locked by MapCodeMemory.
         nro_backup.native_module.reset();
         R_RETURN(UnmapNro(context->GetProcess(), nro_backup.base_address,
@@ -521,9 +532,34 @@ public:
     }
 
 private:
+    // Gives the text of a loaded NRO to the AOT tier, as the loader does for NSOs. Returns the
+    // registered size (0 when the process does not use it).
+    u64 RegisterAotCode(Kernel::KProcess& process, u64 base_address, u64 rx_size) {
+        if (!process.IsApplication() || !process.Is64Bit() || rx_size == 0 ||
+            rx_size > std::numeric_limits<u32>::max()) {
+            return 0;
+        }
+        std::vector<u8> text(rx_size);
+        process.GetCoreMemory().ReadBlock(base_address, text.data(), text.size());
+        system.GetSystemModules().Cpu().RegisterCodeModule(base_address, rx_size, text.data(),
+                                                           static_cast<u32>(rx_size));
+        LOG_INFO(Service_LDR, "AOT: NRO text at {:#x} ({:#x} bytes) registered", base_address, rx_size);
+        return rx_size;
+    }
+
+    static u64 NroAddressSeed(Kernel::KProcess& process, u64 nro_address, u64 nro_size) {
+        std::array<u8, 0x80> header{};
+        process.GetCoreMemory().ReadBlock(nro_address, header.data(),
+                                          std::min<u64>(nro_size, header.size()));
+        u64 seed = 0xcbf29ce484222325ULL ^ nro_size;
+        for (const u8 byte : header) {
+            seed = (seed ^ byte) * 0x100000001b3ULL;
+        }
+        return seed;
+    }
+
     Core::System& system;
     std::array<ProcessContext, MaxSessions> process_contexts;
-    std::mt19937_64 generate_random;
 
     // Context Helpers.
     ProcessContext* GetContextById(size_t context_id) {

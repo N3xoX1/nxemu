@@ -83,6 +83,8 @@ constexpr Toggle kToggles[] = {
     {"limit", NXOsSetting::UseSpeedLimit, Store::Module, true},
     {"multicore", NXOsSetting::SystemUseMultiCore, Store::Module, false},
     {"cpu-hle", NXOsSetting::SystemCpuHleSynchronization, Store::Module, false},
+    {"aot-tier", NXCpuSetting::CpuoptAotTier, Store::Module, false},
+    {"aot-hle", NXCpuSetting::CpuoptAotRecomp, Store::Module, false},
     {"native-zstd", NXOsSetting::SystemNativeZstd, Store::Module, false},
     {"vibration", NXInputSetting::SystemVibrationEnabled, Store::Module, true},
     {"accurate-vibration", NXInputSetting::SystemEnableAccurateVibrations, Store::Module, true},
@@ -351,6 +353,16 @@ int ShownListValue(const List & list, const SettingsContext & settings)
 bool Inapplicable(const Toggle & toggle, const SettingsContext & settings)
 {
     const std::string_view id = toggle.id;
+    if (id == "aot-tier" || id == "aot-hle")
+    {
+#if defined(_M_X64) || defined(__x86_64__)
+        const CpuAccuracy accuracy = static_cast<CpuAccuracy>(settings.GetInt(NXCpuSetting::SystemCpuAccuracy));
+        return (accuracy != CpuAccuracy::Auto && accuracy != CpuAccuracy::Unsafe) ||
+               (id == "aot-hle" && !settings.GetBool(NXCpuSetting::CpuoptAotTier));
+#else
+        return true;
+#endif
+    }
     if (id == "cpu-hle")
     {
         return !settings.GetBool(NXOsSetting::SystemUseMultiCore);

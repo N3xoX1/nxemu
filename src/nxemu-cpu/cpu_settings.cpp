@@ -30,6 +30,7 @@ public:
     CpuSetting(const char * id, const char * section, const char * key, bool * val, bool defaultValue, bool debugSetting = false);
     CpuSetting(const char * id, const char * section, const char * key, CpuBackend * val, CpuBackend defaultValue, bool debugSetting = false);
     CpuSetting(const char * id, const char * section, const char * key, CpuAccuracy * val, CpuAccuracy defaultValue, bool debugSetting = false);
+    CpuSetting(const char * id, const char * section, const char * key, bool * val, const char * fallbackId);
     CpuSetting(const char * id, const char * section, const char * key, CpuBackend * val, const char * fallbackId);
     CpuSetting(const char * id, const char * section, const char * key, CpuAccuracy * val, const char * fallbackId);
 
@@ -81,6 +82,10 @@ static CpuSetting settings[] = {
     {NXCpuSetting::CpuoptUnsafeInaccurateNan, "cpu", "cpuopt_unsafe_inaccurate_nan", &cpuSettings.cpuopt_unsafe_inaccurate_nan, true},
     {NXCpuSetting::CpuoptUnsafeFastmemCheck, "cpu", "cpuopt_unsafe_fastmem_check", &cpuSettings.cpuopt_unsafe_fastmem_check, true},
     {NXCpuSetting::CpuoptUnsafeIgnoreGlobalMonitor, "cpu", "cpuopt_unsafe_ignore_global_monitor", &cpuSettings.cpuopt_unsafe_ignore_global_monitor, true},
+    {NXCpuSetting::CpuoptAotTier, "cpu", "cpuopt_aot_tier", &cpuSettings.global_cpuopt_aot_tier, true},
+    {NXCpuSetting::CpuoptAotRecomp, "cpu", "cpuopt_aot_recomp", &cpuSettings.global_cpuopt_aot_recomp, true},
+    {NXCpuSetting::GameCpuoptAotTier, "cpu", "cpuopt_aot_tier", &cpuSettings.cpuopt_aot_tier, NXCpuSetting::CpuoptAotTier},
+    {NXCpuSetting::GameCpuoptAotRecomp, "cpu", "cpuopt_aot_recomp", &cpuSettings.cpuopt_aot_recomp, NXCpuSetting::CpuoptAotRecomp},
     {NXCpuSetting::GameCpuBackend, "cpu", "cpu_backend", &cpuSettings.cpu_backend, NXCpuSetting::SystemCpuBackend},
     {NXCpuSetting::GameCpuAccuracy, "cpu", "cpu_accuracy", &cpuSettings.cpu_accuracy, NXCpuSetting::SystemCpuAccuracy},
 };
@@ -118,6 +123,12 @@ CpuSetting::CpuSetting(const char * id, const char * section, const char * key, 
     value.cpuAccuracy = val;
 }
 
+CpuSetting::CpuSetting(const char * id, const char * section, const char * key, bool * val, const char * fallbackId) :
+    CpuSetting(id, section, key, val, false)
+{
+    fallback = fallbackId;
+}
+
 CpuSetting::CpuSetting(const char * id, const char * section, const char * key, CpuBackend * val, const char * fallbackId) :
     CpuSetting(id, section, key, val, CpuBackend{})
 {
@@ -139,6 +150,31 @@ bool IsFastmemEnabled()
         return cpuSettings.cpuopt_fastmem;
     }
     return true;
+}
+
+bool IsAotTierEnabled()
+{
+    if (const char * env = std::getenv("NXEMU_AOT_TIER"))
+    {
+        return env[0] != '\0' && env[0] != '0';
+    }
+    return cpuSettings.cpuopt_aot_tier;
+}
+
+bool IsAotRecompEnabled()
+{
+    if (const char * env = std::getenv("NXEMU_AOT_STRICT"))
+    {
+        if (env[0] != '\0' && env[0] != '0')
+        {
+            return false;
+        }
+    }
+    if (const char * env = std::getenv("NXEMU_AOT_RECOMP"))
+    {
+        return env[0] != '\0' && env[0] != '0';
+    }
+    return cpuSettings.cpuopt_aot_recomp;
 }
 
 #if defined(NXEMU_HAS_NCE) && defined(__APPLE__)
