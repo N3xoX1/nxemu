@@ -127,12 +127,13 @@ struct alignas(16) AotGuestState {
     const uint64_t* held_write_bits = nullptr;               // 992 (pages that only writes fault on too)
     uint64_t excl_value_hi = 0;                              // 1000 (high half of a 16-byte LDXP reservation)
     uint32_t cache_op = 0;                                   // 1008 (IC operation + 1 for the host, 0 = none)
-    uint32_t pad_cache = 0;
+    uint32_t host_mxcsr = 0;                                 // 1012 (host MXCSR, saved by the entry trampoline)
     uint64_t cache_op_value = 0;                             // 1016
 };
 static_assert(offsetof(AotGuestState, svc_number) == 876);
 static_assert(offsetof(AotGuestState, fpsr) == 868);
 static_assert(offsetof(AotGuestState, excl_value_hi) == 1000);
+static_assert(offsetof(AotGuestState, host_mxcsr) == 1012);
 static_assert(offsetof(AotGuestState, fast_table) == 272);
 static_assert(offsetof(AotGuestState, chain_left) == 896);
 static_assert(offsetof(AotGuestState, excl_size) == 900);

@@ -18,6 +18,7 @@
 #include <yuzu_common/logging/log.h>
 #include "arm_dynarmic.h"
 #include "arm_dynarmic_64.h"
+#include "host_float_mode.h"
 #if defined(_M_X64) || defined(__x86_64__)
 #include "aot/aot_compiler.h"
 #include "aot/aot_runtime.h"
@@ -50,6 +51,7 @@ public:
 
     uint8_t MemoryRead8(uint64_t vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (m_check_memory_access && !CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Read))
         {
             return 0;
@@ -58,6 +60,7 @@ public:
     }
     uint16_t MemoryRead16(uint64_t vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (m_check_memory_access && !CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Read))
         {
             return 0;
@@ -66,6 +69,7 @@ public:
     }
     uint32_t MemoryRead32(uint64_t vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (m_check_memory_access && !CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Read))
         {
             return 0;
@@ -74,6 +78,7 @@ public:
     }
     uint64_t MemoryRead64(uint64_t vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (m_check_memory_access && !CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Read))
         {
             return 0;
@@ -116,6 +121,7 @@ public:
     }
     Vector MemoryRead128(uint64_t vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (m_check_memory_access && !CheckMemoryAccess(vaddr, 16, CpuDebugWatchpointType::Read))
         {
             return {};
@@ -125,6 +131,7 @@ public:
 
     void MemoryWrite8(uint64_t vaddr, uint8_t value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (!m_check_memory_access || CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Write))
         {
             m_memory.Write8(vaddr, value);
@@ -133,6 +140,7 @@ public:
 
     void MemoryWrite16(uint64_t vaddr, uint16_t value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (!m_check_memory_access || CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Write))
         {
             m_memory.Write16(vaddr, value);
@@ -141,6 +149,7 @@ public:
 
     void MemoryWrite32(uint64_t vaddr, uint32_t value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (!m_check_memory_access || CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Write))
         {
             m_memory.Write32(vaddr, value);
@@ -148,6 +157,7 @@ public:
     }
     void MemoryWrite64(uint64_t vaddr, uint64_t value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (!m_check_memory_access || CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Write))
         {
             m_memory.Write64(vaddr, value);
@@ -155,6 +165,7 @@ public:
     }
     void MemoryWrite128(uint64_t vaddr, Vector value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (!m_check_memory_access || CheckMemoryAccess(vaddr, 16, CpuDebugWatchpointType::Write))
         {
             m_memory.Write64(vaddr, value[0]);
@@ -164,22 +175,27 @@ public:
 
     bool MemoryWriteExclusive8(u64 vaddr, std::uint8_t value, std::uint8_t expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive8(vaddr, value, expected);
     }
     bool MemoryWriteExclusive16(u64 vaddr, std::uint16_t value, std::uint16_t expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive16(vaddr, value, expected);
     }
     bool MemoryWriteExclusive32(u64 vaddr, std::uint32_t value, std::uint32_t expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive32(vaddr, value, expected);
     }
     bool MemoryWriteExclusive64(u64 vaddr, std::uint64_t value, std::uint64_t expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive64(vaddr, value, expected);
     }
     bool MemoryWriteExclusive128(uint64_t vaddr, Vector value, Vector expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 16, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive128(vaddr, value[1], value[0], expected[1], expected[0]);
     }
 
@@ -190,6 +206,7 @@ public:
 
     void InstructionCacheOperationRaised(Dynarmic::A64::InstructionCacheOperation op, uint64_t value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         InvalidateCodePageCache();
         switch (op)
         {
@@ -215,6 +232,7 @@ public:
 
     void ExceptionRaised(uint64_t pc, Dynarmic::A64::Exception exception) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         switch (exception)
         {
         case Dynarmic::A64::Exception::WaitForInterrupt:
@@ -283,6 +301,7 @@ public:
 
     uint64_t GetCNTPCT() override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return m_parent.m_system.Timing().GetClockTicks();
     }
 
@@ -560,6 +579,7 @@ ProcessorArchitecture ArmDynarmic64::GetArchitecture() const
 #if defined(_M_X64) || defined(__x86_64__)
 static uint64_t NXEMU_AOT_CALLBACK ReadAotClock(NxCpu::Aot::AotGuestState* state, uint32_t num) noexcept
 {
+    const HostFloatMode float_mode(state->host_mxcsr);
     return num == 0x1E ? reinterpret_cast<ICoreTiming*>(state->svc_ctx)->GetClockTicks() : 0;
 }
 #endif
@@ -567,6 +587,7 @@ static uint64_t NXEMU_AOT_CALLBACK ReadAotClock(NxCpu::Aot::AotGuestState* state
 CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
 {
     ScopedJitExecution sj(thread->GetOwnerProcess());
+    m_host_mxcsr = HostFloatMode::Current();
 
     m_jit->ClearExclusiveState();
     // The AOT halt flag is not cleared here: an interrupt signaled before this run must stop it.
@@ -885,6 +906,7 @@ void ArmDynarmic64::EnsureJitOwnsState()
 CpuHaltReason ArmDynarmic64::StepThread(IKernelThread * thread)
 {
     ScopedJitExecution sj(thread->GetOwnerProcess());
+    m_host_mxcsr = HostFloatMode::Current();
 
     EnsureJitOwnsState();
     m_jit->ClearExclusiveState();

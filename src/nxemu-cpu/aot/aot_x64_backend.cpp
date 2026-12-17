@@ -2905,15 +2905,14 @@ bool EmitHostEntryTrampoline(std::vector<u8>& out_code, bool run_until_exit, boo
         c.mov(rax, rdx);
 #endif
         // Save host MXCSR and load guest MXCSR (0x1F80 default, 0x9FC0 when FPCR.FZ bit 24 is set).
+        // The host value goes to the guest state: emulator code called from guest code runs with it.
 #ifdef _WIN32
-        constexpr int kHostMxcsrOff = 160;
         constexpr int kGuestMxcsrOff = 164;
 #else
         c.sub(rsp, 16);
-        constexpr int kHostMxcsrOff = 0;
         constexpr int kGuestMxcsrOff = 4;
 #endif
-        c.vstmxcsr(dword[rsp + kHostMxcsrOff]);
+        c.vstmxcsr(dword[r15 + offsetof(AotGuestState, host_mxcsr)]);
         c.mov(ecx, 0x1F80u);
         c.mov(edx, 0x9FC0u);
         c.test(dword[r15 + offsetof(AotGuestState, fpcr)], 0x01000000u);
@@ -2965,7 +2964,7 @@ bool EmitHostEntryTrampoline(std::vector<u8>& out_code, bool run_until_exit, boo
         c.shr(edx, 1);
         c.or_(ecx, edx);
         c.or_(dword[r15 + offsetof(AotGuestState, fpsr)], ecx);
-        c.vldmxcsr(dword[rsp + kHostMxcsrOff]);
+        c.vldmxcsr(dword[r15 + offsetof(AotGuestState, host_mxcsr)]);
 #ifdef _WIN32
         for (int k = 0; k < 10; ++k) {
             c.vmovups(Xmm(6 + k), ptr[rsp + 16 * k]);

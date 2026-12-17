@@ -124,6 +124,8 @@ private:
     ICoreSystem & m_system;
     Dynarmic::ExclusiveMonitor & m_monitor;
     uint32_t m_svc;
+    // Host MXCSR when guest code started, for the emulator code it calls back
+    uint32_t m_host_mxcsr{0};
     IKernelProcess & m_process;
     uint32_t m_coreIndex;
 #if defined(_M_X64) || defined(__x86_64__)
