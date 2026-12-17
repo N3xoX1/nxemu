@@ -304,6 +304,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::VulkanDevice, "video", "vulkan_device", &videoSettings.vulkan_device, 0},
     {NXVideoSetting::SystemUseDiskPipelineCache, "video", "use_disk_shader_cache", &videoSettings.global_use_disk_shader_cache, true},
     {NXVideoSetting::RecordShaderRecipes, "video", "record_shader_recipes", &videoSettings.record_shader_recipes, true},
+    {NXVideoSetting::DumpShaders, "video", "dump_shaders", &videoSettings.dump_shaders, false, true},
     {NXVideoSetting::SystemUseAsynchronousGPUEmulation, "video", "use_asynchronous_gpu_emulation", &videoSettings.global_use_asynchronous_gpu_emulation, true, true},
 #ifdef ANDROID
     {NXVideoSetting::SystemAstcDecodeMode, "video", "astc_decode_mode", &videoSettings.global_accelerate_astc, AstcDecodeMode::Gpu},

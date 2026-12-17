@@ -15,7 +15,6 @@
 #include "yuzu_common/div_ceil.h"
 #include "yuzu_common/literals.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "video_settings.h"
 #include "yuzu_video_core/metal_common/metal_device.h"

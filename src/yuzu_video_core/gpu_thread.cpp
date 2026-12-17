@@ -11,7 +11,6 @@
 
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/scope_exit.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/thread.h"
 #include "yuzu_video_core/control/scheduler.h"
 #include "yuzu_video_core/dma_pusher.h"

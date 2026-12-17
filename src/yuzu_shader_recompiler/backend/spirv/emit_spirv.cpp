@@ -8,7 +8,6 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/settings.h"
 #include "nxemu-video/video_settings.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv_instructions.h"

@@ -5,7 +5,6 @@
 #include <array>
 #include <chrono>
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include "core/hle/service/set/settings_server.h"
 
 namespace Service::Set {

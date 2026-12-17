@@ -42,7 +42,6 @@ public:
 
     FileSys::VirtualDir GetSDMCModificationLoadRoot(uint64_t title_id) const;
     FileSys::VirtualDir GetModificationLoadRoot(uint64_t title_id) const;
-    FileSys::VirtualDir GetModificationDumpRoot(uint64_t title_id) const;
     // The title's mod folders in the game directories
     std::vector<FileSys::VirtualDir> GetGameDirectoryModificationLoadRoots(uint64_t title_id) const;
     // The title's folder of the mods that ship with NXEmu, or nullptr

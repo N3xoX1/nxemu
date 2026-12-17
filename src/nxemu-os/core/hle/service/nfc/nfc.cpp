@@ -4,7 +4,6 @@
 #include <memory>
 
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/nfc/nfc.h"
 #include "core/hle/service/nfc/nfc_interface.h"

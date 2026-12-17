@@ -10,7 +10,6 @@
 
 #include "yuzu_common/hex_util.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include <nxemu-module-spec/base.h>
 #include "nxemu-os/os_settings_identifiers.h"
 #include <nxemu-core/settings/identifiers.h>
@@ -512,17 +511,6 @@ VirtualDir PatchManager::PatchExeFS(VirtualDir exefs, bool apply_update,
         exefs = std::move(layered);
     }
 
-    if (Settings::values.dump_exefs)
-    {
-        LOG_INFO(Loader, "Dumping ExeFS for title_id={:016X}", title_id);
-        const VirtualDir dump_dir = fs_controller.GetModificationDumpRoot(title_id);
-        if (dump_dir != nullptr)
-        {
-            const VirtualDir exefs_dir = GetOrCreateDirectoryRelative(dump_dir, "/exefs");
-            VfsRawCopyD(exefs, exefs_dir);
-        }
-    }
-
     return exefs;
 }
 
@@ -592,20 +580,6 @@ std::vector<u8> PatchManager::PatchNSO(const std::vector<u8> & nso, const std::s
 
     const std::string build_id_raw = Common::HexToString(header.build_id);
     const std::string build_id = build_id_raw.substr(0, build_id_raw.find_last_not_of('0') + 1);
-
-    if (Settings::values.dump_nso)
-    {
-        LOG_INFO(Loader, "Dumping NSO for name={}, build_id={}, title_id={:016X}", name, build_id, title_id);
-        const VirtualDir dump_dir = fs_controller.GetModificationDumpRoot(title_id);
-        if (dump_dir != nullptr)
-        {
-            const VirtualDir nso_dir = GetOrCreateDirectoryRelative(dump_dir, "/nso");
-            const VirtualFile file = nso_dir->CreateFile(fmt::format("{}-{}.nso", name, build_id));
-
-            file->Resize(nso.size());
-            file->WriteBytes(nso);
-        }
-    }
 
     LOG_INFO(Loader, "Patching NSO for name={}, build_id={}", name, build_id);
 

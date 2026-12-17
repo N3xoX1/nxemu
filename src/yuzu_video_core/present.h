@@ -6,7 +6,6 @@
 #include <cmath>
 
 #include "yuzu_common/math_util.h"
-#include "yuzu_common/settings.h"
 #include "nxemu-video/video_settings.h"
 #include "nxemu-core/video/fsr_sharpness.h"
 #include "nxemu-core/video/presentation_profile.h"

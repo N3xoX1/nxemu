@@ -6,7 +6,6 @@
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 
 #include "video_settings.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_video_core/host_shaders/blit_color_float_frag_spv.h"
 #include "yuzu_video_core/host_shaders/blit_color_msaa_frag_spv.h"
 #include "yuzu_video_core/host_shaders/blit_color_msaa_sint_frag_spv.h"

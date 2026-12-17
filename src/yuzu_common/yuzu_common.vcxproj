@@ -105,9 +105,6 @@
     <ClInclude Include="ring_buffer.h" />
     <ClInclude Include="scope_exit.h" />
     <ClInclude Include="scratch_buffer.h" />
-    <ClInclude Include="settings.h" />
-    <ClInclude Include="settings_common.h" />
-    <ClInclude Include="settings_setting.h" />
     <ClInclude Include="slot_vector.h" />
     <ClInclude Include="socket_types.h" />
     <ClInclude Include="spin_lock.h" />
@@ -164,8 +161,6 @@
     <ClCompile Include="multi_level_page_table.cpp" />
     <ClCompile Include="page_table.cpp" />
     <ClCompile Include="param_package.cpp" />
-    <ClCompile Include="settings.cpp" />
-    <ClCompile Include="settings_common.cpp" />
     <ClCompile Include="spin_lock.cpp" />
     <ClCompile Include="stb.cpp" />
     <ClCompile Include="steady_clock.cpp" />

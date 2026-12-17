@@ -24,7 +24,6 @@
 #include "yuzu_video_core/shader_notify.h"
 #include "yuzu_video_core/textures/decoders.h"
 #include "yuzu_common/polyfill_thread.h"
-#include "yuzu_common/settings.h"
 #include "nxemu-video/video_settings.h"
 #include <chrono>
 #include <cstdio>

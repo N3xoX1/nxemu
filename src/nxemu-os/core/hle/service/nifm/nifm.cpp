@@ -10,7 +10,6 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/sockets/sockets.h"
 #include "network/network.h"
-#include "yuzu_common/settings.h"
 
 namespace {
 
@@ -533,7 +532,7 @@ void IGeneralService::GetCurrentIpConfigInfo(HLERequestContext& ctx) {
 void IGeneralService::SetWirelessCommunicationEnabled(HLERequestContext& ctx) {
     IPC::RequestParser rp{ctx};
     const u8 enable = rp.Pop<u8>();
-    Settings::values.airplane_mode.SetValue(enable == 0);
+    Sockets::SetGuestWirelessEnabled(enable != 0);
     IPC::ResponseBuilder{ctx, 2}.Push(ResultSuccess);
 }
 

@@ -24,7 +24,6 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/logging/log_entry.h"
 #include "yuzu_common/logging/text_formatter.h"
-#include "yuzu_common/settings.h"
 #ifdef _WIN32
 #include "yuzu_common/string_util.h"
 #endif
@@ -121,8 +120,7 @@ public:
 
         using namespace Common::Literals;
         // Prevent logs from exceeding a set maximum size in the event that log entries are spammed.
-        const auto write_limit = Settings::values.extended_logging.GetValue() ? 1_GiB : 100_MiB;
-        const bool write_limit_exceeded = bytes_written > write_limit;
+        const bool write_limit_exceeded = bytes_written > 100_MiB;
         if (entry.log_level >= LogLevel::Error || write_limit_exceeded)
         {
             if (write_limit_exceeded)

@@ -13,7 +13,6 @@
 #include "video_settings.h"
 #include "yuzu_common/literals.h"
 #include "yuzu_common/polyfill_ranges.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_video_core/vulkan_common/nsight_aftermath_tracker.h"
 #include "yuzu_video_core/vulkan_common/vma.h"
