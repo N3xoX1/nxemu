@@ -750,6 +750,54 @@
     <ClInclude Include="renderer_vulkan\vk_display.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="buffer_cache\readback_reference.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="coalesced_memory_copy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="differential_memory_copy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="engines\algorithm.h">
+      <Filter>Header Files\engines</Filter>
+    </ClInclude>
+    <ClInclude Include="host1x\codecs\stream.h">
+      <Filter>Header Files\host1x\codecs</Filter>
+    </ClInclude>
+    <ClInclude Include="lru_cache.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="macro\container_hash.h">
+      <Filter>Header Files\macro</Filter>
+    </ClInclude>
+    <ClInclude Include="macro\xbyak_abi.h">
+      <Filter>Header Files\macro</Filter>
+    </ClInclude>
+    <ClInclude Include="macro\xbyak_util.h">
+      <Filter>Header Files\macro</Filter>
+    </ClInclude>
+    <ClInclude Include="multi_level_page_table.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="parallel_readback_copy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="range_map.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="range_mutex.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="recursive_mutex.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="slot_vector.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="texture_cache\hash.h">
+      <Filter>Header Files\texture_cache</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="buffer_cache\buffer_cache.cpp">
@@ -1132,6 +1180,12 @@
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_display.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="host1x\codecs\stream.cpp">
+      <Filter>Source Files\host1x\codecs</Filter>
+    </ClCompile>
+    <ClCompile Include="multi_level_page_table.cpp">
+      <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

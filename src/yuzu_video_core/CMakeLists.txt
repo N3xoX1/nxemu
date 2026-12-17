@@ -113,6 +113,7 @@ add_library(video_core STATIC
     buffer_cache/buffer_cache.cpp
     buffer_cache/buffer_cache.h
     buffer_cache/memory_tracker_base.h
+    buffer_cache/readback_reference.h
     buffer_cache/usage_tracker.h
     buffer_cache/word_manager.h
     cache_types.h
@@ -143,6 +144,7 @@ add_library(video_core STATIC
     engines/sw_blitter/blitter.h
     engines/sw_blitter/converter.cpp
     engines/sw_blitter/converter.h
+    engines/algorithm.h
     engines/const_buffer_info.h
     engines/draw_manager.cpp
     engines/draw_manager.h
@@ -176,6 +178,8 @@ add_library(video_core STATIC
     host1x/codecs/codec.h
     host1x/codecs/h264.cpp
     host1x/codecs/h264.h
+    host1x/codecs/stream.cpp
+    host1x/codecs/stream.h
     host1x/codecs/vp8.cpp
     host1x/codecs/vp8.h
     host1x/codecs/vp9.cpp
@@ -198,12 +202,15 @@ add_library(video_core STATIC
     host1x/syncpoint_manager.h
     host1x/vic.cpp
     host1x/vic.h
+    macro/container_hash.h
     macro/macro.cpp
     macro/macro.h
     macro/macro_hle.cpp
     macro/macro_hle.h
     macro/macro_interpreter.cpp
     macro/macro_interpreter.h
+    coalesced_memory_copy.h
+    differential_memory_copy.h
     fence_manager.h
     gpu.cpp
     gpu.h
@@ -211,8 +218,12 @@ add_library(video_core STATIC
     gpu_thread.h
     guest_memory.h
     invalidation_accumulator.h
+    lru_cache.h
     memory_manager.cpp
     memory_manager.h
+    multi_level_page_table.cpp
+    multi_level_page_table.h
+    parallel_readback_copy.h
     pointer_windows.cpp
     pointer_windows.h
     precompiled_headers.h
@@ -222,6 +233,10 @@ add_library(video_core STATIC
     present_sharpening.h
     area_sampling.h
     pte_kind.h
+    range_map.h
+    range_mutex.h
+    recursive_mutex.h
+    slot_vector.h
     query_cache/bank_base.h
     query_cache/pending_results.h
     query_cache/query_bank_operations.h
@@ -353,6 +368,7 @@ add_library(video_core STATIC
     texture_cache/formatter.h
     texture_cache/format_lookup_table.cpp
     texture_cache/format_lookup_table.h
+    texture_cache/hash.h
     texture_cache/image_base.cpp
     texture_cache/image_base.h
     texture_cache/image_info.cpp
@@ -662,6 +678,8 @@ if (ARCHITECTURE_x86_64)
     target_sources(video_core PRIVATE
         macro/macro_jit_x64.cpp
         macro/macro_jit_x64.h
+        macro/xbyak_abi.h
+        macro/xbyak_util.h
     )
     target_link_libraries(video_core PUBLIC xbyak::xbyak)
 endif()

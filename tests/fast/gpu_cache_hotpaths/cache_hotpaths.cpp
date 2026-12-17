@@ -9,7 +9,7 @@
 #include <random>
 #include <vector>
 
-#include "yuzu_common/slot_vector.h"
+#include "yuzu_video_core/slot_vector.h"
 #include "yuzu_video_core/texture_cache/descriptor_table.h"
 
 struct TestValue {

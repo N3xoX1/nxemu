@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "yuzu_common/hash.h"
-#include "yuzu_common/slot_vector.h"
+#include "yuzu_video_core/texture_cache/hash.h"
+#include "yuzu_video_core/slot_vector.h"
 #include "yuzu_video_core/texture_cache/image_base.h"
 #include <algorithm>
 #include <array>

@@ -11,7 +11,7 @@
 #endif
 
 #include "yuzu_common/yuzu_assert.h"
-#include "yuzu_common/multi_level_page_table.h"
+#include "yuzu_video_core/multi_level_page_table.h"
 
 namespace Common {
 

@@ -6,7 +6,7 @@
 #include <limits>
 
 #include "yuzu_common/alignment.h"
-#include "yuzu_common/algorithm.h"
+#include "yuzu_video_core/engines/algorithm.h"
 #include "yuzu_video_core/engines/engine_upload.h"
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/memory_manager.h"

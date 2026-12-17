@@ -7,7 +7,7 @@
 #include <functional>
 #include <mutex>
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
-#include "yuzu_common/readback_reference.h"
+#include "yuzu_video_core/buffer_cache/readback_reference.h"
 #include "yuzu_video_core/buffer_cache/memory_tracker_base.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"

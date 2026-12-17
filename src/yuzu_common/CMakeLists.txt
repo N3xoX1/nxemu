@@ -2,7 +2,6 @@ add_library(yuzu_common STATIC
     android/performance_hint.cpp
     android/performance_hint.h
     address_space.cpp
-    algorithm.h
     alignment.h
     announce_multiplayer_room.h
     atomic_helpers.h
@@ -15,7 +14,6 @@ add_library(yuzu_common STATIC
     common_funcs.h
     common_types.h
     concepts.h
-    container_hash.h
     div_ceil.h
     dynamic_library.cpp
     dynamic_library.h
@@ -35,7 +33,6 @@ add_library(yuzu_common STATIC
     fs/fs_util.h
     fs/path_util.cpp
     fs/path_util.h
-    hash.h
     hex_util.cpp
     hex_util.h
     intrusive_red_black_tree.h
@@ -53,8 +50,6 @@ add_library(yuzu_common STATIC
     lz4_compression.h
     make_unique_for_overwrite.h
     math_util.h
-    multi_level_page_table.cpp
-    multi_level_page_table.h
     overflow.h
     page_table.cpp
     page_table.h
@@ -62,16 +57,12 @@ add_library(yuzu_common STATIC
     param_package.h
     parent_of_member.h
     quaternion.h
-    range_map.h
-    range_mutex.h
-    recursive_mutex.h
     range_sets.h
     range_sets.inc
     reader_writer_queue.h
     ring_buffer.h
     scope_exit.h
     scratch_buffer.h
-    slot_vector.h
     socket_types.h
     spin_lock.cpp
     spin_lock.h
@@ -79,8 +70,6 @@ add_library(yuzu_common STATIC
     stb.h
     steady_clock.cpp
     steady_clock.h
-    stream.cpp
-    stream.h
     string_util.cpp
     string_util.h
     swap.h
@@ -138,10 +127,7 @@ if(ARCHITECTURE_x86_64)
             x64/native_clock.h
             x64/rdtsc.cpp
             x64/rdtsc.h
-            x64/xbyak_abi.h
-            x64/xbyak_util.h
     )
-    target_link_libraries(yuzu_common PRIVATE xbyak::xbyak)
 endif()
 
 if(ARCHITECTURE_arm64)

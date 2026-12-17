@@ -7,7 +7,7 @@
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/slot_vector.h"
+#include "yuzu_video_core/slot_vector.h"
 
 namespace VideoCommon {
 
