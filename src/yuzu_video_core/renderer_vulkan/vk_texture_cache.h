@@ -12,6 +12,7 @@
 #include "yuzu_video_core/texture_cache/texture_cache_base.h"
 
 #include "yuzu_shader_recompiler/shader_info.h"
+#include "yuzu_video_core/renderer_vulkan/vk_bindless_heap.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
 #include "yuzu_video_core/renderer_vulkan/vk_render_pass_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
@@ -53,6 +54,17 @@ public:
                                  ComputePassDescriptorQueue& compute_pass_descriptor_queue);
 
     void Finish();
+
+    /// The global set of bindless pipelines, or null when sampled textures use per-draw descriptors
+    [[nodiscard]] BindlessHeap* Bindless() const noexcept {
+        return bindless_heap.get();
+    }
+
+    void ReleaseBindlessView(VideoCommon::ImageViewId id) {
+        if (bindless_heap) {
+            bindless_heap->ReleaseImageView(id.index);
+        }
+    }
     u64 GetReadbackTick() const;
     bool IsReadbackReady(u64 tick) const;
     void WaitReadback(u64 tick);
@@ -155,6 +167,7 @@ public:
     std::optional<BlockLinearUnswizzle2DBufferPass> bl2d_buffer_unswizzle_pass;
     std::optional<DepthStencilPackPass> depth_stencil_pack_pass;
     std::unique_ptr<MSAACopyPass> msaa_copy_pass;
+    std::unique_ptr<BindlessHeap> bindless_heap;
     const Settings::ResolutionScalingInfo& resolution;
     std::array<std::vector<VkFormat>, VideoCore::Surface::MaxPixelFormat> view_formats;
 

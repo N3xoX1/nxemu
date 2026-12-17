@@ -167,7 +167,19 @@ public:
     const VideoCommon::IR::DrawBlocks* ir_draw{};
 
     explicit TextureCache(Runtime&, Tegra::MaxwellDeviceMemoryManager&);
+
+    /// The id of an erased view is reused at once: a backend that hands out bindless slots by
+    /// view frees the old view's slot first
+    void ReleaseBindlessSlot(ImageViewId image_view_id) {
+        if constexpr (requires { runtime.ReleaseBindlessView(image_view_id); }) {
+            runtime.ReleaseBindlessView(image_view_id);
+        }
+    }
     ~TextureCache();
+
+    [[nodiscard]] Runtime& GetRuntime() noexcept {
+        return runtime;
+    }
 
     /// Drain deferred GC copies before the backend's submission dependencies are destroyed.
     void DrainGCReadbacks();

@@ -286,6 +286,8 @@ struct TextureDescriptor {
     bool is_direct{};
     /// Bound with the texture tables in descriptor set 1, which the host keeps between draws.
     bool in_table_set{};
+    /// Read through slots of the global bindless set: the per-draw set holds no descriptor for it
+    bool is_bindless{};
     /// Constant bits combined with the cbuf handle, including an immediate sampler index.
     u32 handle_or_bits{};
     /// An index read from a guest constant buffer and resolved once per draw.

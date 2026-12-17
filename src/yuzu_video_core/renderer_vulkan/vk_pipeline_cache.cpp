@@ -3283,17 +3283,42 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
                                        videoSettings.barrier_feedback_loops &&
                                        !vtg_replaces_stages};
     u32 screen_position_generics{};
-    for (size_t index = uses_vertex_a && uses_vertex_b ? 1 : 0; index < Maxwell::MaxShaderProgram;
-         ++index) {
+    const auto is_emitted_stage = [&](size_t index) {
         const bool is_emulated_stage = layer_source_program != nullptr &&
                                        index == static_cast<u32>(Maxwell::ShaderType::Geometry);
         if (key.unique_hashes[index] == 0 && !is_emulated_stage) {
-            continue;
+            return false;
         }
         if (forwarded_layer && index == geometry_index) {
+            return false;
+        }
+        return !(vtg_replaces_stages && (index == 1 || index == geometry_index));
+    };
+    const size_t first_stage = uses_vertex_a && uses_vertex_b ? 1 : 0;
+    // Every stage of a pipeline shares one layout: decide before emitting the first one. Sampled
+    // textures of graphics draws only: texture tables, rectangles and the compute stages of
+    // VTG and transform feedback stay on per-draw descriptors.
+    bool use_bindless = texture_cache.GetRuntime().Bindless() != nullptr && !vtg_info;
+    bool has_textures = false;
+    for (size_t index = first_stage; use_bindless && index < Maxwell::MaxShaderProgram; ++index) {
+        if (!is_emitted_stage(index)) {
             continue;
         }
-        if (vtg_replaces_stages && (index == 1 || index == geometry_index)) {
+        const Shader::Info& info = programs[index].info;
+        use_bindless = info.runtime_sampler_count == 0;
+        for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
+            use_bindless &= !desc.is_direct && desc.type != Shader::TextureType::Color2DRect &&
+                            desc.type != Shader::TextureType::Buffer;
+            has_textures = true;
+        }
+    }
+    use_bindless &= has_textures;
+    if (use_bindless) {
+        binding.bindless_textures = true;
+        binding.unified = Shader::Backend::BINDLESS_INDEX_BINDING + 1;
+    }
+    for (size_t index = first_stage; index < Maxwell::MaxShaderProgram; ++index) {
+        if (!is_emitted_stage(index)) {
             continue;
         }
         UNIMPLEMENTED_IF(index == 0);
@@ -3331,7 +3356,11 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
             }
             runtime_info.vertex_input_locations = mapping.locations;
         }
-        if (large_texture_arrays_in_table) {
+        if (use_bindless) {
+            for (Shader::TextureDescriptor& desc : program.info.texture_descriptors) {
+                desc.is_bindless = true;
+            }
+        } else if (large_texture_arrays_in_table) {
             // Bindless arrays seldom change between draws. The host keeps set 1 bound.
             for (Shader::TextureDescriptor& desc : program.info.texture_descriptors) {
                 desc.in_table_set = !desc.is_direct && desc.count >= LARGE_IMAGE_ARRAY_SIZE;

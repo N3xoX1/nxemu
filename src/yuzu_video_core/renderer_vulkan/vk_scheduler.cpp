@@ -478,6 +478,7 @@ void Scheduler::AllocateNewContext() {
 void Scheduler::InvalidateState() {
     ++record_epoch;
     state.graphics_pipeline = nullptr;
+    state.bindless_set_bound = false;
     state.push_constants_layout = nullptr;
     state.push_constants_size = 0;
     state.rescaling_defined = false;

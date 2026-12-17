@@ -42,6 +42,11 @@ struct TextureDefinition {
     u32 count;
     bool is_multisample;
     bool is_direct{};
+    /// Read through the bindless index buffer: element of its first slot pair, and the global
+    /// image array it indexes (id is unused)
+    bool is_bindless{};
+    u32 bindless_index{};
+    Id bindless_images{};
     /// Slot of the host selector reading this texture from a color attachment instead
     u32 attachment_read_slot{NO_ATTACHMENT_READ};
 
@@ -169,6 +174,14 @@ struct GenericElementInfo {
 class EmitContext final : public Sirit::Module {
 public:
     Id runtime_samplers{};
+    /// Descriptor set of the per-draw resources: 1 when the stage reads bindless textures
+    u32 descriptor_set{};
+    /// Bindless index buffer (uvec4 array) and the global sampler array
+    Id bindless_indices{};
+    Id bindless_index_pointer{};
+    Id bindless_samplers{};
+    Id bindless_sampler_type{};
+    Id bindless_sampler_pointer{};
     Id runtime_sampler_type{};
     Id runtime_sampler_pointer{};
     bool runtime_samplers_linked{};
@@ -322,6 +335,7 @@ public:
     std::vector<ImageDefinition> images;
 
     bool uses_nonuniform_sampled_image{};
+    bool uses_runtime_descriptor_array{};
     bool uses_nonuniform_uniform_texel_buffer{};
     bool uses_nonuniform_storage_image{};
     std::unordered_set<u32> nonuniform_sampled_ids;
@@ -475,6 +489,7 @@ private:
     void DefineTextureBuffers(const Info& info, u32& binding);
     void DefineImageBuffers(const Info& info, u32& binding);
     void DefineTextures(const Info& info, u32& binding, u32& scaling_index, u32& table_binding);
+    void DefineBindlessTextures(const Info& info, u32& scaling_index, u32& index);
     void DefineRuntimeSamplers(const Info& info, u32& table_binding);
     void DefineImages(const Info& info, u32& binding, u32& scaling_index);
     void DefineAttributeMemAccess(const Info& info);

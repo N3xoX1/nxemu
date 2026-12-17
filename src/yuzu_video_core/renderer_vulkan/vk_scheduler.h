@@ -91,6 +91,14 @@ public:
         return state.graphics_pipeline == pipeline;
     }
 
+    /// Graphics draws report whether they use the bindless global set at set 0. True when a
+    /// bindless draw must bind it: a draw of another layout or new command buffer state replaced it.
+    bool UpdateBindlessSet(bool bindless) noexcept {
+        const bool bind = bindless && !state.bindless_set_bound;
+        state.bindless_set_bound = bindless;
+        return bind;
+    }
+
     /// Update the rescaling state. Returns true if the state has to be updated.
     bool UpdateRescaling(bool is_rescaling);
 
@@ -352,6 +360,8 @@ private:
         VkFramebuffer framebuffer = nullptr;
         VkExtent2D render_area = {0, 0};
         GraphicsPipeline* graphics_pipeline = nullptr;
+        /// The bindless global set is bound at set 0 of the graphics bind point
+        bool bindless_set_bound = false;
         VkPipelineLayout push_constants_layout = nullptr;
         std::array<u8, 64> push_constants_data{};
         u32 push_constants_size = 0;

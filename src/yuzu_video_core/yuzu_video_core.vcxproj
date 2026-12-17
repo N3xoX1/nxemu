@@ -101,6 +101,7 @@
     <ClInclude Include="shader_profile_codec.h" />
     <ClInclude Include="renderer_vulkan\guest_pipeline_recipe_probe.h" />
     <ClInclude Include="buffer_cache\buffer_cache.h" />
+    <ClInclude Include="bindings\bindless_slots.h" />
     <ClInclude Include="bindings\draw_bindings.h" />
     <ClInclude Include="buffer_cache\buffer_cache_base.h" />
     <ClInclude Include="buffer_cache\memory_tracker_base.h" />
@@ -231,6 +232,7 @@
     <ClInclude Include="renderer_vulkan\vk_rasterizer.h" />
     <ClInclude Include="renderer_vulkan\vk_render_pass_cache.h" />
     <ClInclude Include="renderer_vulkan\vk_resource_pool.h" />
+    <ClInclude Include="renderer_vulkan\vk_bindless_heap.h" />
     <ClInclude Include="renderer_vulkan\vk_scheduler.h" />
     <ClInclude Include="renderer_vulkan\vk_shader_util.h" />
     <ClInclude Include="renderer_vulkan\vk_staging_buffer_pool.h" />
@@ -391,6 +393,7 @@
     <ClCompile Include="renderer_vulkan\vk_rasterizer.cpp" />
     <ClCompile Include="renderer_vulkan\vk_render_pass_cache.cpp" />
     <ClCompile Include="renderer_vulkan\vk_resource_pool.cpp" />
+    <ClCompile Include="renderer_vulkan\vk_bindless_heap.cpp" />
     <ClCompile Include="renderer_vulkan\vk_scheduler.cpp" />
     <ClCompile Include="renderer_vulkan\vk_shader_util.cpp" />
     <ClCompile Include="renderer_vulkan\vk_staging_buffer_pool.cpp" />

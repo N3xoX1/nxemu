@@ -480,6 +480,14 @@ public:
         return (supported & requested) != 0 ? requested : VK_SAMPLE_COUNT_1_BIT;
     }
 
+    const VkPhysicalDeviceDescriptorIndexingFeatures& DescriptorIndexingFeatures() const noexcept {
+        return features.descriptor_indexing;
+    }
+
+    const VkPhysicalDeviceDescriptorIndexingProperties& DescriptorIndexingProperties() const noexcept {
+        return properties.descriptor_indexing;
+    }
+
     bool UsesUpdateAfterBindDescriptorSets() const noexcept {
         return update_after_bind_descriptor_sets;
     }
