@@ -331,18 +331,6 @@ public:
                properties.properties.vendorID == APPLE_VENDOR_ID;
     }
 
-    /// True when a barrier inside the render pass is enough for fragment shaders to sample what
-    /// earlier draws wrote to a color attachment. Tiled GPUs keep those writes in tile memory
-    /// until the render pass ends, so only desktop drivers qualify.
-    bool SupportsColorFeedbackBarrier() const {
-        switch (GetDriverID()) {
-        case VK_DRIVER_ID_NVIDIA_PROPRIETARY:
-            return true;
-        default:
-            return false;
-        }
-    }
-
     bool ShouldBoostClocks() const;
 
     float GetTimestampPeriod() const {

@@ -115,7 +115,7 @@ public:
     /// Can't be a no-op. Inside an open pass the target is still in tile memory,
     /// so sampling it gives you whatever the texture held when the pass started.
     /// Ending the encoder stores the tiles out.
-    void BarrierFeedbackLoop(bool fragment_color_reads);
+    void BarrierFeedbackLoop();
 
     /// Render passes ended so far; see Scheduler::RenderPassEndTick.
     [[nodiscard]] u64 AttachmentBarrierTick() const noexcept;

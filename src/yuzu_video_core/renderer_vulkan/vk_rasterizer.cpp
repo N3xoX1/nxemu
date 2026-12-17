@@ -212,7 +212,6 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
     query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64,
                               blocks.raster->count_samples != 0);
     if (pipeline->WritesStorage() || blocks.transform_feedback->enable != 0) {
-        OrderStorageWrites();
         has_storage_writes = true;
     }
     const bool can_keep_bindings = !is_indirect_draw;
@@ -818,7 +817,6 @@ void RasterizerVulkan::DispatchCompute() {
         ReleaseDrawLocks();
         scheduler.Flush();
     }
-    OrderStorageWrites();
     std::scoped_lock lock{texture_cache.mutex, buffer_cache.mutex};
     pipeline->Configure(*kepler_compute, *gpu_memory, scheduler, buffer_cache, texture_cache);
     if (pipeline->WritesImages()) {
@@ -1427,30 +1425,22 @@ void RasterizerVulkan::ReleaseDrawLocks() {
 void RasterizerVulkan::WaitForIdle() {
     query_cache.NotifyWFI();
 
-    scheduler.RequestOutsideRenderPassOperationContext();
     // Ending a render pass publishes its attachments, and dispatches, copies and uploads publish
-    // what they write. Only storage writes of graphics shaders are left to publish. Without any,
-    // the wait still orders earlier reads before later storage writes: the next ones do it.
+    // what they write. Only graphics shader storage and transform-feedback writes still need a
+    // memory barrier; otherwise an execution barrier orders earlier reads before later writes,
+    // folded into EndRenderPass when a render pass is active.
     if (has_storage_writes) {
-        IdleBarrier();
-    } else {
-        owes_idle_barrier = true;
+        scheduler.RequestOutsideRenderPassOperationContext();
+        IdleBarrier(true);
+    } else if (!scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages())) {
+        IdleBarrier(false);
     }
     fence_manager.SignalOrdering();
 }
 
-void RasterizerVulkan::OrderStorageWrites() {
-    if (owes_idle_barrier) {
-        scheduler.RequestOutsideRenderPassOperationContext();
-        IdleBarrier();
-    }
-}
-
-void RasterizerVulkan::IdleBarrier() {
-    has_storage_writes = false;
-    owes_idle_barrier = false;
+VkPipelineStageFlags RasterizerVulkan::IdleBarrierStages() const noexcept {
     // Everything but wait pixel operations. This intentionally includes FRAGMENT_SHADER_BIT because
-    // fragment shaders can still write storage buffers.
+    // fragment shaders can still read textures or write storage buffers.
     VkPipelineStageFlags flags =
         VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT |
         VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT |
@@ -1460,10 +1450,20 @@ void RasterizerVulkan::IdleBarrier() {
     if (device.IsExtTransformFeedbackSupported()) {
         flags |= VK_PIPELINE_STAGE_TRANSFORM_FEEDBACK_BIT_EXT;
     }
+    return flags;
+}
 
-    scheduler.Record([flags](vk::CommandBuffer cmdbuf) {
-        // WFI must publish prior writes, not just order execution. In particular, compute
-        // output may become a vertex buffer or an indirect draw argument after this point.
+void RasterizerVulkan::IdleBarrier(bool publish_writes) {
+    has_storage_writes = false;
+    const VkPipelineStageFlags flags = IdleBarrierStages();
+
+    scheduler.Record([flags, publish_writes](vk::CommandBuffer cmdbuf) {
+        if (!publish_writes) {
+            cmdbuf.PipelineBarrier(flags, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0);
+            return;
+        }
+        // WFI must publish prior writes, not just order execution. In particular, compute or
+        // storage output may become a vertex buffer or an indirect draw argument after this point.
         static constexpr VkMemoryBarrier barrier{
             .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
             .pNext = nullptr,

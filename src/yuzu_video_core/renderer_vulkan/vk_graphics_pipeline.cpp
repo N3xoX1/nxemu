@@ -1246,10 +1246,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
                 for (u32 index = 0; index < source.count; ++index)
                 {
                     const std::pair<u32, u32> handle{read_handle(index)};
-                    views[view_index++] = {
-                        .index = handle.first,
-                        .is_fragment_texture = stage == NUM_STAGES - 1,
-                    };
+                    views[view_index++] = {handle.first};
                     sampler_handles[sampler_index++] = handle.second;
                 }
             };
@@ -1798,10 +1795,7 @@ bool GraphicsPipeline::ReadTextureHandles() {
             const auto read_handle = handles.Prepare(desc);
             for (u32 index = 0; index < desc.count; ++index) {
                 const std::pair<u32, u32> handle{read_handle(index)};
-                views[view_index++] = {
-                    .index = handle.first,
-                    .is_fragment_texture = stage == NUM_STAGES - 1,
-                };
+                views[view_index++] = {.index = handle.first};
                 sampler_handles[sampler_index++] = handle.second;
             }
         };

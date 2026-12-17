@@ -203,26 +203,8 @@ void Scheduler::BeginPendingPass() {
     });
 }
 
-void Scheduler::RequestOutsideRenderPassOperationContext() {
-    EndRenderPass();
-}
-
-void Scheduler::ColorFeedbackBarrier() {
-    if (!state.renderpass) {
-        return;
-    }
-    Record([](vk::CommandBuffer cmdbuf) {
-        static constexpr VkMemoryBarrier BARRIER{
-            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-            .pNext = nullptr,
-            .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-            .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
-        };
-        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_DEPENDENCY_BY_REGION_BIT,
-                               BARRIER);
-    });
-    ++render_pass_end_tick;
+bool Scheduler::RequestOutsideRenderPassOperationContext(VkPipelineStageFlags extra_src_stages) {
+    return EndRenderPass(extra_src_stages);
 }
 
 bool Scheduler::UpdateGraphicsPipeline(GraphicsPipeline* pipeline) {
@@ -522,9 +504,9 @@ void Scheduler::ComputeMemoryBarrier(vk::CommandBuffer cmdbuf) {
                            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, barrier);
 }
 
-void Scheduler::EndRenderPass() {
+bool Scheduler::EndRenderPass(VkPipelineStageFlags extra_src_stages) {
     if (!state.renderpass) {
-        return;
+        return false;
     }
     state.push_constants_layout = nullptr;
     state.push_constants_size = 0;
@@ -532,7 +514,7 @@ void Scheduler::EndRenderPass() {
         query_cache->NotifyRenderPass(false);
     }
     Record([num_images = num_renderpass_images, images = renderpass_images,
-            ranges = renderpass_image_ranges,
+            ranges = renderpass_image_ranges, extra_src_stages,
             counters_written = std::exchange(transform_feedback_counters_written, false)](
                vk::CommandBuffer cmdbuf) {
         std::array<VkImageMemoryBarrier, 9> barriers;
@@ -558,7 +540,8 @@ void Scheduler::EndRenderPass() {
         cmdbuf.EndRenderPass();
         cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
                                    VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
-                                   VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                   VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                   extra_src_stages,
                                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, nullptr, nullptr,
                                vk::Span(barriers.data(), num_images));
         // A barrier recorded in a render pass orders only commands of that pass
@@ -577,6 +560,7 @@ void Scheduler::EndRenderPass() {
     state.renderpass = nullptr;
     num_renderpass_images = 0;
     ++render_pass_end_tick;
+    return true;
 }
 
 void Scheduler::AcquireNewChunk() {

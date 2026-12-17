@@ -70,12 +70,9 @@ public:
                                                  size_t slot, const VkClearValue& value);
 
     /// Requests the current execution context to be able to execute operations only allowed outside
-    /// of a renderpass.
-    void RequestOutsideRenderPassOperationContext();
-
-    /// Makes the color writes of earlier draws visible to the fragment shaders of later ones
-    /// without ending the render pass. The device must support color feedback barriers.
-    void ColorFeedbackBarrier();
+    /// of a renderpass. When a render pass is ended, `extra_src_stages` is folded into its
+    /// post-pass barrier; returns true when a render pass was ended.
+    bool RequestOutsideRenderPassOperationContext(VkPipelineStageFlags extra_src_stages = 0);
 
     [[nodiscard]] bool IsInsideRenderPass() const noexcept {
         return state.renderpass != VK_NULL_HANDLE;
@@ -317,7 +314,7 @@ private:
 
     void EndPendingOperations();
 
-    void EndRenderPass();
+    bool EndRenderPass(VkPipelineStageFlags extra_src_stages = 0);
 
     /// Records the begin of the requested render pass, with the clears gathered so far.
     void BeginPendingPass();

@@ -943,14 +943,7 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
         return;
     }
 
-    enum class Barrier
-    {
-        None,
-        /// Fragment shaders sample color attachments: the render pass can go on
-        FragmentColorReads,
-        Full,
-    };
-    const Barrier barrier = [&] {
+    const bool requires_barrier = [&] {
         std::array<const ImageViewBase *, NUM_RT + 1> target_views;
         size_t num_targets = 0;
         const auto add_target = [&](ImageViewId target_id) {
@@ -981,16 +974,13 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
                 add_target(ct_view_id);
             }
         }
-        const size_t num_color_targets = num_targets;
         if (!same_fb || last_rt_written_depth)
         {
             add_target(render_targets.depth_buffer_id);
         }
-        const ImageViewBase * const depth_target =
-            num_targets != num_color_targets ? target_views[num_color_targets] : nullptr;
         if (num_targets == 0)
         {
-            return Barrier::None;
+            return false;
         }
         const std::span targets{target_views.data(), num_targets};
         const auto overlaps = [&](const ImageViewBase & lhs, const ImageViewBase & rhs) {
@@ -1022,41 +1012,31 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
                    a.base.layer < b.base.layer + b.extent.layers &&
                    b.base.layer < a.base.layer + a.extent.layers;
         };
-        Barrier needed = Barrier::None;
         // Large bindless arrays repeat their views, often back to back
         ImageViewId last_checked{};
-        bool last_is_fragment_texture = false;
         for (const ImageViewInOut & view : views)
         {
             // A whole texture table usually holds the render targets too
-            if (!view.id || view.is_table ||
-                (view.id == last_checked && view.is_fragment_texture == last_is_fragment_texture))
+            if (!view.id || view.is_table || view.id == last_checked)
             {
                 continue;
             }
             last_checked = view.id;
-            last_is_fragment_texture = view.is_fragment_texture;
             const ImageViewBase & sampled = slot_image_views[view.id];
             for (const ImageViewBase * target : targets)
             {
-                if (!overlaps(sampled, *target))
+                if (overlaps(sampled, *target))
                 {
-                    continue;
+                    return true;
                 }
-                if (!view.is_fragment_texture || sampled.image_id != target->image_id ||
-                    target == depth_target)
-                {
-                    return Barrier::Full;
-                }
-                needed = Barrier::FragmentColorReads;
             }
         }
-        return needed;
+        return false;
     }();
 
-    if (barrier != Barrier::None)
+    if (requires_barrier)
     {
-        runtime.BarrierFeedbackLoop(barrier == Barrier::FragmentColorReads);
+        runtime.BarrierFeedbackLoop();
     }
 }
 
@@ -2054,6 +2034,10 @@ void TextureCache<P>::MarkImageCpuModified(ImageId image_id, Image& image, bool 
     {
         UntrackImage(image, image_id);
     }
+    else if (True(image.flags & ImageFlagBits::NativeReadTracked))
+    {
+        UpdateNativeReadTracking(image, image_id);
+    }
 }
 
 template <class P>
@@ -2348,10 +2332,10 @@ void TextureCache<P>::UnmapGPUMemory(size_t as_id, GPUVAddr gpu_addr, size_t siz
         {
             image.flags |= ImageFlagBits::CpuModified;
             ++cpu_modified_epoch;
-            if (True(image.flags & ImageFlagBits::Tracked))
-            {
-                UntrackImage(image, id);
-            }
+        }
+        if (True(image.flags & ImageFlagBits::Tracked))
+        {
+            UntrackImage(image, id);
         }
 
         if (True(image.flags & ImageFlagBits::Remapped))
@@ -3377,7 +3361,8 @@ bool TextureCache<P>::IsRegionGpuModified(DAddr addr, size_t size)
 {
     bool is_modified = false;
     ForEachImageInRegion(addr, size, [&is_modified](ImageId, ImageBase & image) {
-        if (False(image.flags & ImageFlagBits::GpuModified))
+        if (False(image.flags & ImageFlagBits::GpuModified) ||
+            True(image.flags & ImageFlagBits::CpuModified))
         {
             return false;
         }
@@ -3455,9 +3440,9 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
     {
         TrackImage(image, image_id);
     }
-    else if (True(image.flags & ImageFlagBits::NativeReadTracked))
+    else
     {
-        NotifyNativeImageModification(image, image_id);
+        UpdateNativeReadTracking(image, image_id);
     }
 
     if (image.info.num_samples > 1 && !runtime.CanUploadMSAA(image))
@@ -5156,7 +5141,8 @@ template <class P>
 void TextureCache<P>::UpdateNativeReadTracking(ImageBase & image, ImageId image_id)
 {
     const bool required = True(image.flags & ImageFlagBits::Tracked) &&
-                          True(image.flags & ImageFlagBits::GpuModified);
+                          True(image.flags & ImageFlagBits::GpuModified) &&
+                          False(image.flags & ImageFlagBits::CpuModified);
     const bool tracked = True(image.flags & ImageFlagBits::NativeReadTracked);
     if (required && !tracked) NotifyNativeImageModification(image, image_id);
     if (required == tracked) return;

@@ -322,16 +322,14 @@ private:
     bool in_place_waits_stopped{};
     std::atomic<bool> in_place_submit_requested{};
 
+    /// Source stages ordered by a guest wait for idle.
+    [[nodiscard]] VkPipelineStageFlags IdleBarrierStages() const noexcept;
     /// Records the barrier of a guest wait for idle.
-    void IdleBarrier();
-    /// Records the barrier a guest wait for idle left to the next shader storage writes.
-    void OrderStorageWrites();
+    void IdleBarrier(bool publish_writes);
 
     VkPipelineStageFlags image_write_stages{};
     /// Graphics shaders wrote to buffers or images since the last idle barrier
     bool has_storage_writes{};
-    /// The guest waited for idle and shader storage writes must not pass earlier reads
-    bool owes_idle_barrier{};
     u32 draw_counter = 0;
     u32 frame_draws = 0;
     u32 frame_skipped_draws = 0;
