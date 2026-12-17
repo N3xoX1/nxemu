@@ -69,6 +69,9 @@ private:
     // SVC callback
     u32 m_svc_swi{};
 
+    // Host MXCSR when guest code started, for the emulator code it calls back
+    uint32_t m_host_mxcsr{0};
+
     // Watchpoint info
     const CpuDebugWatchpoint * m_halted_watchpoint{};
     CpuThreadContext m_breakpoint_context{};

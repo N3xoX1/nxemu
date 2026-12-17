@@ -3,6 +3,7 @@
 
 #include "dynarmic_cp15.h"
 #include "arm_dynarmic_32.h"
+#include "host_float_mode.h"
 #include "yuzu_common/logging/log.h"
 #include <fmt/format.h>
 
@@ -133,6 +134,7 @@ CallbackOrAccessTwoWords DynarmicCP15::CompileGetTwoWords(bool two, unsigned opc
         // CNTPCT
         const auto callback = [](void * arg, u32, u32) -> u64 {
             const auto & parent_arg = *static_cast<ArmDynarmic32 *>(arg);
+            const HostFloatMode float_mode(parent_arg.m_host_mxcsr);
             return parent_arg.m_system.Timing().GetClockTicks();
         };
         return Callback{callback, &parent};

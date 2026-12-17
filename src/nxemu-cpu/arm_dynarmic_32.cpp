@@ -5,6 +5,7 @@
 #include "yuzu_common/literals.h"
 #include "arm_dynarmic.h"
 #include "arm_dynarmic_32.h"
+#include "host_float_mode.h"
 #include "dynarmic_cp15.h"
 #include "exclusive_monitor_interface.h"
 #include <yuzu_common/page_table.h>
@@ -27,21 +28,25 @@ public:
 
     u8 MemoryRead8(u32 vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Read);
         return m_memory.Read8(vaddr);
     }
     u16 MemoryRead16(u32 vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Read);
         return m_memory.Read16(vaddr);
     }
     u32 MemoryRead32(u32 vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Read);
         return m_memory.Read32(vaddr);
     }
     u64 MemoryRead64(u32 vaddr) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Read);
         return m_memory.Read64(vaddr);
     }
@@ -56,6 +61,7 @@ public:
 
     void MemoryWrite8(u32 vaddr, u8 value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Write))
         {
             m_memory.Write8(vaddr, value);
@@ -63,6 +69,7 @@ public:
     }
     void MemoryWrite16(u32 vaddr, u16 value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Write))
         {
             m_memory.Write16(vaddr, value);
@@ -70,6 +77,7 @@ public:
     }
     void MemoryWrite32(u32 vaddr, u32 value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Write))
         {
             m_memory.Write32(vaddr, value);
@@ -77,6 +85,7 @@ public:
     }
     void MemoryWrite64(u32 vaddr, u64 value) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         if (CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Write))
         {
             m_memory.Write64(vaddr, value);
@@ -85,18 +94,22 @@ public:
 
     bool MemoryWriteExclusive8(u32 vaddr, u8 value, u8 expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 1, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive8(vaddr, value, expected);
     }
     bool MemoryWriteExclusive16(u32 vaddr, u16 value, u16 expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 2, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive16(vaddr, value, expected);
     }
     bool MemoryWriteExclusive32(u32 vaddr, u32 value, u32 expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 4, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive32(vaddr, value, expected);
     }
     bool MemoryWriteExclusive64(u32 vaddr, u64 value, u64 expected) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         return CheckMemoryAccess(vaddr, 8, CpuDebugWatchpointType::Write) && m_memory.WriteExclusive64(vaddr, value, expected);
     }
 
@@ -108,6 +121,7 @@ public:
 
     void ExceptionRaised(u32 pc, Dynarmic::A32::Exception exception) override
     {
+        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
         switch (exception)
         {
         case Dynarmic::A32::Exception::NoExecuteFault:
@@ -200,6 +214,7 @@ std::shared_ptr<Dynarmic::A32::Jit> ArmDynarmic32::MakeJit(IKernelProcess & proc
 
     Dynarmic::A32::UserConfig config;
     config.callbacks = m_cb.get();
+    config.host_mxcsr = &m_host_mxcsr;
     config.coprocessors[15] = m_cp15;
     config.define_unpredictable_behaviour = true;
 
@@ -385,6 +400,7 @@ ProcessorArchitecture ArmDynarmic32::GetArchitecture() const
 CpuHaltReason ArmDynarmic32::RunThread(IKernelThread * thread)
 {
     ScopedJitExecution sj(thread->GetOwnerProcess());
+    m_host_mxcsr = HostFloatMode::Current();
 
     m_jit->ClearExclusiveState();
     return m_jit->Run();
@@ -393,6 +409,7 @@ CpuHaltReason ArmDynarmic32::RunThread(IKernelThread * thread)
 CpuHaltReason ArmDynarmic32::StepThread(IKernelThread * thread)
 {
     ScopedJitExecution sj(thread->GetOwnerProcess());
+    m_host_mxcsr = HostFloatMode::Current();
 
     m_jit->ClearExclusiveState();
     return m_jit->Step();
