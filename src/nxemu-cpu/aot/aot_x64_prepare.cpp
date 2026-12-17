@@ -1579,7 +1579,10 @@ void OwnCompiler::PrepareBlock(size_t bi) {
 
         // Pass A: Match 128-bit LDP pairs (ReadMemory64 + ReadMemory64 at [base+disp], [base+disp+8])
         for (u32 first_idx = 0; first_idx < n; ++first_idx) {
-            if (skip_inst[first_idx] || fn.insts[base + first_idx].opcode != O(Op::A64ReadMemory64)) continue;
+            // A solo XMM load already owns a skipped SetX. Pairing either half
+            // would bypass that load and leave its independent guest pin stale.
+            if (skip_inst[first_idx] || mem64_to_xmm_gpr[first_idx] >= 0 ||
+                fn.insts[base + first_idx].opcode != O(Op::A64ReadMemory64)) continue;
             const auto [b1, d1] = split_mem_addr(fn.insts[base + first_idx]);
             if (b1 == ~0u || d1 < INT32_MIN || d1 > INT32_MAX) continue;
             u32 u_set1 = ~0u;
@@ -1603,7 +1606,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
                 const u16 o2 = fn.insts[base + second_idx].opcode;
                 if (is_mem_write(o2) || o2 == O(Op::A64CallSupervisor) || o2 == O(Op::A64ExceptionRaised) ||
                     o2 == O(Op::A64DataMemoryBarrier) || o2 == O(Op::A64DataSynchronizationBarrier)) break;
-                if (skip_inst[second_idx] || o2 != O(Op::A64ReadMemory64)) continue;
+                if (skip_inst[second_idx] || mem64_to_xmm_gpr[second_idx] >= 0 || o2 != O(Op::A64ReadMemory64)) continue;
                 const auto [b2, d2] = split_mem_addr(fn.insts[base + second_idx]);
                 if (b2 != b1 || d2 != d1 + 8) continue;
                 u32 u_set2 = ~0u;
@@ -2015,6 +2018,8 @@ void OwnCompiler::VerifyBlockInvariants(size_t bi) const {
             AotInvariantCheck(ldp_mem_pair[k].g_lo < 0, "skipped load cannot host ldp_mem_pair");
         }
         if (mem64_to_xmm_gpr[k] >= 0) {
+            AotInvariantCheck(!skip_inst[k] && ldp_pair[k].hx < 0 && ldp_mem_pair[k].g_lo < 0,
+                              "solo XMM load must emit its guest pin write");
             const int g = mem64_to_xmm_gpr[k];
             for (size_t j = 0; j < k; ++j) {
                 if (alias_ok[j] && last[j] > static_cast<int>(k)) {

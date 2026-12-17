@@ -24,6 +24,7 @@ endif()
 list(APPEND DYN_SRCS
     ${REPO_ROOT}/src/nxemu-cpu/disasm/Arm64Instruction.cpp
     ${REPO_ROOT}/src/nxemu-cpu/disasm/arm64_reg_name.cpp
+    ${REPO_ROOT}/src/common/platform.cpp
     ${REPO_ROOT}/src/common/std_string.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/log_stubs.cpp)
 add_library(c20-dynarmic STATIC ${DYN_SRCS} ${C20_EXTERNAL}/mcl/src/assert.cpp ${C20_EXTERNAL}/fmt/src/format.cc)
@@ -84,6 +85,10 @@ endif()
 
 include(CTest)
 if (BUILD_TESTING)
+    add_executable(aot_ldp_test src/aot_ldp_test.cpp src/harness.cpp src/stubs.cpp)
+    target_link_libraries(aot_ldp_test PRIVATE c20-aot)
+    add_test(NAME aot_ldp_test COMMAND aot_ldp_test)
+
     foreach(test IN ITEMS aot_cache_test aot_runtime_test aot_e2e_test)
         add_executable(${test} ${AOT_DIR}/${test}.cpp src/stubs.cpp)
         target_link_libraries(${test} PRIVATE c20-aot)
