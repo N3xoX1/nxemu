@@ -15,7 +15,6 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/fiber.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include "core/core.h"
 #include "core/cpu_manager.h"
 #include "core/hardware_properties.h"

@@ -323,17 +323,6 @@ FileSys::VirtualDir FileSystemController::GetBundledModificationLoadRoot(uint64_
     return nullptr;
 }
 
-FileSys::VirtualDir FileSystemController::GetModificationDumpRoot(uint64_t title_id) const
-{
-    LOG_TRACE(Service_FS, "Opening mod dump root for tid={:016X}", title_id);
-
-    if (bis_factory == nullptr)
-    {
-        return nullptr;
-    }
-    return bis_factory->GetModificationDumpRoot(title_id);
-}
-
 FileSys::VirtualDir FileSystemController::GetSystemNANDContentDirectory() const
 {
     if (bis_factory == nullptr)
@@ -360,11 +349,10 @@ void FileSystemController::CreateFactories(FileSys::VfsFilesystem & vfs, bool ov
     FileSys::VirtualDir sd_directory = vfs.OpenDirectory(Common::FS::PathToUTF8String(sdmc_dir_path), rw_mode);
     FileSys::VirtualDir load_directory = vfs.OpenDirectory(Common::FS::GetYuzuPathString(YuzuPath::LoadDir), VirtualFileOpenMode::Read);
     FileSys::VirtualDir sd_load_directory = vfs.OpenDirectory(Common::FS::PathToUTF8String(sdmc_load_dir_path), VirtualFileOpenMode::Read);
-    FileSys::VirtualDir dump_directory = vfs.OpenDirectory(Common::FS::GetYuzuPathString(YuzuPath::DumpDir), rw_mode);
 
     if (bis_factory == nullptr)
     {
-        bis_factory = std::make_unique<FileSys::BISFactory>(nand_directory, std::move(load_directory), std::move(dump_directory));
+        bis_factory = std::make_unique<FileSys::BISFactory>(nand_directory, std::move(load_directory));
         loader.RegisterContentProvider(FileSys::ContentProviderUnionSlot::SysNAND, bis_factory->GetSystemNANDContents());
         loader.RegisterContentProvider(FileSys::ContentProviderUnionSlot::UserNAND, bis_factory->GetUserNANDContents());
     }

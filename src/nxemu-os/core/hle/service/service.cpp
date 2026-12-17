@@ -4,7 +4,6 @@
 #include <fmt/format.h>
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/scope_exit.h"
 #include "core/core.h"
 #include "core/hle/ipc.h"
@@ -76,12 +75,6 @@ void ServiceFrameworkBase::ReportUnimplementedFunction(HLERequestContext& ctx, c
     buf.push_back('}');
 
     UNIMPLEMENTED_MSG("Unknown / unimplemented {}", fmt::to_string(buf));
-    if (Settings::values.use_auto_stub)
-    {
-        LOG_WARNING(Service, "Using auto stub fallback!");
-        IPC::ResponseBuilder rb{ctx, 2};
-        rb.Push(ResultSuccess);
-    }
 }
 
 void ServiceFrameworkBase::InvokeRequest(HLERequestContext& ctx)

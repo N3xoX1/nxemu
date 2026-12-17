@@ -24,7 +24,6 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/logging/log_entry.h"
 #include "yuzu_common/logging/text_formatter.h"
-#include "yuzu_common/settings.h"
 #ifdef _WIN32
 #include "yuzu_common/string_util.h"
 #endif
@@ -121,8 +120,7 @@ public:
 
         using namespace Common::Literals;
         // Prevent logs from exceeding a set maximum size in the event that log entries are spammed.
-        const auto write_limit = Settings::values.extended_logging.GetValue() ? 1_GiB : 100_MiB;
-        const bool write_limit_exceeded = bytes_written > write_limit;
+        const bool write_limit_exceeded = bytes_written > 100_MiB;
         if (entry.log_level >= LogLevel::Error || write_limit_exceeded)
         {
             if (write_limit_exceeded)
@@ -272,6 +270,28 @@ public:
         }
     }
 
+    static void SetAssertHandler(AssertHandler handler)
+    {
+        assert_handler = handler;
+    }
+
+    static void ReportAssertFailed()
+    {
+        if (instance && instance->modulelogger != nullptr)
+        {
+            instance->modulelogger->AssertFailed();
+        }
+        else if (assert_handler != nullptr)
+        {
+            assert_handler();
+        }
+    }
+
+    void AssertFailed() override
+    {
+        ReportAssertFailed();
+    }
+
     Impl(const Impl &) = delete;
     Impl & operator=(const Impl &) = delete;
 
@@ -411,6 +431,7 @@ private:
     }
 
     static inline std::unique_ptr<Impl, decltype(&Deleter)> instance{nullptr, Deleter};
+    static inline AssertHandler assert_handler{nullptr};
 
     Filter filter;
     IModuleLogger * modulelogger;
@@ -474,6 +495,16 @@ void FmtLogMessageImpl(LogClass log_class, LogLevel log_level, const char * file
 IModuleLogger * ModuleLogger()
 {
     return &Impl::Instance();
+}
+
+void SetAssertHandler(AssertHandler handler)
+{
+    Impl::SetAssertHandler(handler);
+}
+
+void AssertFailed()
+{
+    Impl::ReportAssertFailed();
 }
 
 } // namespace Common::Log

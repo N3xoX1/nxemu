@@ -9,7 +9,6 @@
 #include "video_settings.h"
 #include "yuzu_common/cityhash.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/alignment.h"
 #include "yuzu_video_core/engines/engine_upload.h"

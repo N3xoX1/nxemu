@@ -1,6 +1,5 @@
 #include "render_window.h"
 #include "nxemu-video/video_settings.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_video_core/frontend/graphics_context.h"
 #include <string>
 #if defined(__ANDROID__)

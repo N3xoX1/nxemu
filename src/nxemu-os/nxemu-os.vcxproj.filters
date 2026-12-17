@@ -2088,9 +2088,6 @@
     <ClInclude Include="core\hle\service\nfc\common\device_manager.h">
       <Filter>Header Files\core\hle\service\nfc\common</Filter>
     </ClInclude>
-    <ClInclude Include="core\reporter.h">
-      <Filter>Header Files\core</Filter>
-    </ClInclude>
     <ClInclude Include="core\hle\service\hid\active_vibration_device_list.h">
       <Filter>Header Files\core\hle\service\hid</Filter>
     </ClInclude>
@@ -3600,9 +3597,6 @@
     </ClCompile>
     <ClCompile Include="core\hle\service\nfc\nfc_interface.cpp">
       <Filter>Source Files\core\hle\service\nfc</Filter>
-    </ClCompile>
-    <ClCompile Include="core\reporter.cpp">
-      <Filter>Source Files\core</Filter>
     </ClCompile>
     <ClCompile Include="emu_thread.cpp">
       <Filter>Source Files</Filter>

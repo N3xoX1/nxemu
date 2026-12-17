@@ -20,7 +20,6 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/fixed_point.h"
 #include "yuzu_common/scope_exit.h"
-#include "yuzu_common/settings.h"
 
 namespace AudioCore::Sink
 {

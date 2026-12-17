@@ -11,7 +11,6 @@
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/command_list_header.h"
 #include "yuzu_audio_core/renderer/command/commands.h"
-#include "yuzu_common/settings.h"
 
 namespace AudioCore::ADSP::AudioRenderer
 {

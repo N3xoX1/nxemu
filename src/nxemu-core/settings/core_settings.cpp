@@ -119,6 +119,7 @@ namespace
         { NXCoreSetting::DebugSettingsEnabled, "", "DebugSettingsEnabled", &coreSettings.debugSettingsEnabled, false },
         { NXCoreSetting::ShowLogConsole, "", "ShowLogConsole", &coreSettings.ShowLogConsole, false, true },
         { NXCoreSetting::LogFilter, "", "LogFilter", &coreSettings.LogFilter, "*:Info", true },
+        { NXCoreSetting::UseDebugAsserts, "", "UseDebugAsserts", &coreSettings.useDebugAsserts, false, true },
         { NXCoreSetting::EmulationRunning, false },
         { NXCoreSetting::EmulationState, (int)EmulationState::Stopped },
         { NXCoreSetting::GameLoadResult, 0 },

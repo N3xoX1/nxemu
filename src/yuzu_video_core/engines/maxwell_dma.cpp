@@ -10,7 +10,6 @@
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/polyfill_ranges.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_video_core/engines/dma_remap.h"
 #include "yuzu_video_core/engines/fast_copy.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"

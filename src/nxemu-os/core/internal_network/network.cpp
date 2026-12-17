@@ -29,7 +29,6 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/expected.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include "core/internal_network/network.h"
 #include "core/internal_network/network_interface.h"
 #include "core/internal_network/sockets.h"

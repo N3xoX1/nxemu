@@ -9,7 +9,6 @@
 #include "yuzu_audio_core/audio_manager.h"
 #include "yuzu_audio_core/in/audio_in.h"
 #include "yuzu_audio_core/sink/sink_details.h"
-#include "yuzu_common/settings.h"
 
 namespace AudioCore::AudioIn
 {

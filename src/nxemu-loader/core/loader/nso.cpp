@@ -19,13 +19,13 @@
 #include "core/loader/hle_zstd_patcher.h"
 #include "core/loader/nso.h"
 #include "core/memory.h"
+#include "loader_settings.h"
 #include "system_loader.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/hex_util.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/lz4_compression.h"
 #include "yuzu_common/zbic_compression.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/swap.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-module-spec/base.h>
@@ -164,11 +164,11 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
         codeset.segments[i].size = nso_header.segments[i].size;
     }
 
-    const u64 argument_size = should_pass_arguments && !Settings::values.program_args.GetValue().empty()
+    const u64 argument_size = should_pass_arguments && !loaderSettings.programArguments.empty()
                                   ? NSO_ARGUMENT_DATA_ALLOCATION_SIZE : 0;
     if (program_image.size() + argument_size + static_cast<u64>(nso_header.segments[2].bss_size) >
         std::numeric_limits<u32>::max() - Core::Memory::YUZU_PAGEMASK ||
-        (argument_size != 0 && Settings::values.program_args.GetValue().size() >
+        (argument_size != 0 && loaderSettings.programArguments.size() >
                                   NSO_ARGUMENT_DATA_ALLOCATION_SIZE - sizeof(NSOArgumentHeader)))
     {
         LOG_ERROR(Loader, "Invalid NSO BSS or argument size in {}", nso_file.GetName());
@@ -177,7 +177,7 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
 
     if (argument_size != 0)
     {
-        const std::string arg_data{Settings::values.program_args.GetValue()};
+        const std::string & arg_data = loaderSettings.programArguments;
 
         codeset.DataSegment().size += NSO_ARGUMENT_DATA_ALLOCATION_SIZE;
         NSOArgumentHeader args_header{NSO_ARGUMENT_DATA_ALLOCATION_SIZE, static_cast<u32_le>(arg_data.size()), {}};
@@ -324,7 +324,7 @@ std::optional<VAddr> AppLoader_NSO::LoadModule(Systemloader & loader, ISystemMod
     // instruction they share.
     const std::string name = nso_file.GetName();
     const bool patch_code = load_into_process || (native_code && patch_collection && patch_index >= 0);
-    if (pm && patch_code && (pm->HasNSOPatch(nso_header.build_id, name) || Settings::values.dump_nso))
+    if (pm && patch_code && pm->HasNSOPatch(nso_header.build_id, name))
     {
         std::span<u8> patchable_section(program_image.data() + module_start, program_image.size() - module_start);
         std::vector<u8> pi_header(sizeof(NSOHeader) + patchable_section.size());

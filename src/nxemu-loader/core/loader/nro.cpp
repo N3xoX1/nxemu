@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "loader_settings.h"
 #include "system_loader.h"
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/system_loader.h>
@@ -16,7 +17,6 @@
 #include <nxemu-module-spec/cpu.h>
 #include "yuzu_common/interface_pointer.h"
 #include "yuzu_common/interface_pointer_def.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/swap.h"
 #include "core/core.h"
 #include "core/file_sys/filesystem.h"
@@ -196,9 +196,14 @@ static bool LoadNroImpl(Systemloader & loader, ISystemModules & modules, const s
         codeset.segments[i].size = PageAlignSize(nro_header.segments[i].size);
     }
 
-    if (!Settings::values.program_args.GetValue().empty())
+    if (!loaderSettings.programArguments.empty())
     {
-        const std::string arg_data = Settings::values.program_args.GetValue();
+        const std::string & arg_data = loaderSettings.programArguments;
+        if (arg_data.size() > NSO_ARGUMENT_DATA_ALLOCATION_SIZE - sizeof(NSOArgumentHeader))
+        {
+            LOG_ERROR(Loader, "Program arguments are longer than {} bytes", NSO_ARGUMENT_DATA_ALLOCATION_SIZE - sizeof(NSOArgumentHeader));
+            return false;
+        }
         codeset.DataSegment().size += NSO_ARGUMENT_DATA_ALLOCATION_SIZE;
         NSOArgumentHeader args_header{NSO_ARGUMENT_DATA_ALLOCATION_SIZE, static_cast<u32_le>(arg_data.size()), {}};
         const size_t end_offset = program_image.size();

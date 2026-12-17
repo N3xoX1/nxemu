@@ -6,7 +6,6 @@
 #include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/settings.h"
 #include "core/core.h"
 #include "core/file_sys/errors.h"
 #include "core/hle/service/filesystem/filesystem.h"

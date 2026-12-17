@@ -19,7 +19,6 @@
 
 #include "yuzu_common/literals.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/spin_lock.h"
 #include "video_settings.h"
 #include "yuzu_common/thread.h"

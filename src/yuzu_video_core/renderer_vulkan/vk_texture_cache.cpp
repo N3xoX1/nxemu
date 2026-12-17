@@ -13,7 +13,6 @@
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/bit_cast.h"
 #include "yuzu_common/bit_util.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_common/virtual_buffer.h"
 #include "video_settings.h"
 

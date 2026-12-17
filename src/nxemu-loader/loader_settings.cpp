@@ -57,6 +57,7 @@ namespace
         {NXLoaderSetting::FirmwareInstallCurrent, nullptr, nullptr, 0},
         {NXLoaderSetting::FirmwareInstallTotal, nullptr, nullptr, 0},
         {NXLoaderSetting::BundledModsDirectory, "BundledModsDirectory", &loaderSettings.bundledModsDirectory, ""},
+        {NXLoaderSetting::ProgramArguments, "ProgramArguments", &loaderSettings.programArguments, ""},
         {"DisabledAddOns", &loaderSettings.disabled_addons},
         {"EnabledAddOns", &loaderSettings.enabled_addons},
         {"DisabledCheats", &loaderSettings.disabled_cheats},

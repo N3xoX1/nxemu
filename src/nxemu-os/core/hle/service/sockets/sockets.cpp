@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <map>
@@ -17,13 +18,13 @@
 #include "core/hle/service/sockets/sfdnsres.h"
 #include "core/hle/service/sockets/sockets.h"
 #include "os_settings.h"
-#include "yuzu_common/settings.h"
 
 namespace Service::Sockets {
 
 namespace {
 using DeferralClock = std::chrono::steady_clock;
 
+std::atomic<bool> g_guest_wireless_enabled{true};
 Kernel::KEvent* g_bsd_deferral_event{};
 std::mutex g_bsd_deferral_mutex;
 std::condition_variable g_bsd_deferral_cv;
@@ -31,9 +32,13 @@ std::map<const void*, DeferralClock::time_point> g_bsd_poll_deadlines;
 u64 g_bsd_deadline_generation{};
 } // namespace
 
+void SetGuestWirelessEnabled(bool enabled) {
+    g_guest_wireless_enabled.store(enabled, std::memory_order_relaxed);
+}
+
 bool IsInternetAccessEnabled() {
     return !osSettings.airplane_mode.load(std::memory_order_relaxed) &&
-           !Settings::values.airplane_mode.GetValue();
+           g_guest_wireless_enabled.load(std::memory_order_relaxed);
 }
 
 bool IsBsdDeferralEnabled() {

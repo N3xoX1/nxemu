@@ -2,17 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <cstring>
-#include <fstream>
 #include <optional>
 #include <span>
 
 #include "yuzu_common/container_hash.h"
-
-#include <fstream>
 #include "yuzu_common/yuzu_assert.h"
-#include "yuzu_common/fs/fs.h"
-#include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/settings.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/macro/macro_hle.h"
@@ -23,33 +17,6 @@
 #endif
 
 namespace Tegra {
-
-static void Dump(u64 hash, std::span<const u32> code, bool decompiled = false) {
-    const std::filesystem::path base_dir{Common::FS::GetYuzuPath(Common::FS::YuzuPath::DumpDir)};
-    const std::filesystem::path macro_dir{base_dir / "macros"};
-    if (!Common::FS::CreateDir(base_dir) || !Common::FS::CreateDir(macro_dir)) {
-        LOG_ERROR(Common_Filesystem, "Failed to create macro dump directories");
-        return;
-    }
-    std::filesystem::path name{macro_dir / fmt::format("{:016x}.macro", hash)};
-
-    if (decompiled) {
-        std::filesystem::path new_name{macro_dir / fmt::format("decompiled_{:016x}.macro", hash)};
-        if (Common::FS::Exists(name)) {
-            (void)Common::FS::RenameFile(name, new_name);
-            return;
-        }
-        name = new_name;
-    }
-
-    std::fstream macro_file(name, std::ios::out | std::ios::binary);
-    if (!macro_file) {
-        LOG_ERROR(Common_Filesystem, "Unable to open or create file at {}",
-                  Common::FS::PathToUTF8String(name));
-        return;
-    }
-    macro_file.write(reinterpret_cast<const char*>(code.data()), code.size_bytes());
-}
 
 MacroEngine::MacroEngine(Engines::Maxwell3D& maxwell3d_)
     : hle_macros{std::make_unique<Tegra::HLEMacro>(maxwell3d_)}, maxwell3d{maxwell3d_} {}
@@ -123,7 +90,7 @@ void MacroEngine::Execute(u32 method, const std::vector<u32>& parameters) {
         }
 
         std::unique_ptr<CachedMacro> hle_program = hle_macros->GetHLEProgram(cache_info.hash);
-        if (hle_program && !Settings::values.disable_macro_hle) {
+        if (hle_program) {
             cache_info.has_hle_program = true;
             cache_info.hle_program = std::move(hle_program);
         }
@@ -141,17 +108,10 @@ void MacroEngine::Execute(u32 method, const std::vector<u32>& parameters) {
             maxwell3d.FrontRefreshParameters();
             cache_info.lle_program->Execute(parameters, method);
         }
-
-        if (Settings::values.dump_macros) {
-            Dump(cache_info.hash, macro_code->second, cache_info.has_hle_program);
-        }
     }
 }
 
 std::unique_ptr<MacroEngine> GetMacroEngine(Engines::Maxwell3D& maxwell3d) {
-    if (Settings::values.disable_macro_jit) {
-        return std::make_unique<MacroInterpreter>(maxwell3d);
-    }
 #if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
     return std::make_unique<MacroJITx64>(maxwell3d);
 #else

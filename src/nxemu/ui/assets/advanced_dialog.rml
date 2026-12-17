@@ -370,6 +370,15 @@
                       <div class="switch-knob" />
                     </div>
                   </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">Dump shaders</div>
+                      <div class="row-text">The guest code of each shader the game builds, to the shaders folder in the dump folder.</div>
+                    </div>
+                    <div id="dump-shaders" class="switch" data-command="toggle:dump-shaders">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -957,6 +966,15 @@
                       <div class="row-text">The log is also written as it comes.</div>
                     </div>
                     <div id="log-console" class="switch" data-command="toggle:log-console">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
+                      <div class="row-label">Stop on failed asserts</div>
+                      <div class="row-text">Flushes the log and breaks into the debugger at the first failed assert. Without a debugger the emulator closes.</div>
+                    </div>
+                    <div id="debug-asserts" class="switch" data-command="toggle:debug-asserts">
                       <div class="switch-knob" />
                     </div>
                   </div>

@@ -7,7 +7,6 @@
 #include "core/hle/service/set/key_code_map.h"
 #include "os_settings.h"
 #include "yuzu_common/logging/log.h"
-#include <yuzu_common/settings.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -209,7 +208,7 @@ Result ISettingsServer::GetQuestFlag(Out<bool> out_quest_flag)
 {
     LOG_DEBUG(Service_SET, "called");
 
-    *out_quest_flag = Settings::values.quest_flag.GetValue();
+    *out_quest_flag = false;
     R_SUCCEED();
 }
 
