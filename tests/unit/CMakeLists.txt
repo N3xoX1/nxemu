@@ -463,6 +463,16 @@ target_link_libraries(test_fragment_color_rounding PRIVATE nxemu_test_support
     $<TARGET_FILE:shader_recompiler> $<TARGET_FILE:sirit> $<TARGET_FILE:fmt> $<TARGET_FILE:common>)
 nxemu_unit_test(test_fragment_color_rounding)
 
+# SHF, SHR, HMUL2 and HFMA2 edge cases against PTX, under SPIR-V's rules for undefined results.
+add_executable(test_shader_funnel_shift shader_alu_edge_cases/shf.cpp)
+add_executable(test_shader_shift_right shader_alu_edge_cases/shr.cpp)
+add_executable(test_shader_half_fmz shader_alu_edge_cases/half_fmz.cpp)
+foreach(_test test_shader_funnel_shift test_shader_shift_right test_shader_half_fmz)
+    target_include_directories(${_test} PRIVATE "${CMAKE_SOURCE_DIR}/src")
+    target_link_libraries(${_test} PRIVATE shader_recompiler yuzu_common)
+    nxemu_unit_test(${_test})
+endforeach()
+
 # 8/16-bit storage buffer accesses for every device feature combination.
 add_executable(test_narrow_storage narrow_storage/narrow_storage.cpp)
 target_include_directories(test_narrow_storage PRIVATE "${CMAKE_SOURCE_DIR}/src"

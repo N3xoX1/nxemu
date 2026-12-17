@@ -43,7 +43,7 @@ void HMUL2(TranslatorVisitor& v, u64 insn, Merge merge, bool sat, bool abs_a, bo
     if (precision == HalfPrecision::FMZ && !sat) {
         // Do not implement FMZ if SAT is enabled, as it does the logic for us.
         // On D3D9 mode, anything * 0 is zero, even NAN and infinity
-        const IR::F32 zero{v.ir.Imm32(0.0f)};
+        const IR::F16F32F64 zero{FPZero(v.ir, lhs_a.Type())};
         const IR::U1 lhs_zero_a{v.ir.FPEqual(lhs_a, zero)};
         const IR::U1 lhs_zero_b{v.ir.FPEqual(lhs_b, zero)};
         const IR::U1 lhs_any_zero{v.ir.LogicalOr(lhs_zero_a, lhs_zero_b)};
