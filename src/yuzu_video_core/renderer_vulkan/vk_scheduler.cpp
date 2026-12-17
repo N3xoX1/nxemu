@@ -242,6 +242,22 @@ bool Scheduler::UpdateRescaling(bool is_rescaling) {
     return true;
 }
 
+bool Scheduler::UpdateGraphicsPushConstants(VkPipelineLayout layout, const void* data, u32 size) {
+    ASSERT(size <= state.push_constants_data.size());
+    if (state.push_constants_layout == layout && state.push_constants_size >= size &&
+        std::memcmp(state.push_constants_data.data(), data, size) == 0) {
+        return false;
+    }
+    if (state.push_constants_layout != layout) {
+        state.push_constants_layout = layout;
+        state.push_constants_size = size;
+    } else if (size > state.push_constants_size) {
+        state.push_constants_size = size;
+    }
+    std::memcpy(state.push_constants_data.data(), data, size);
+    return true;
+}
+
 void Scheduler::WorkerThread(std::stop_token stop_token) {
     Common::SetCurrentThreadName("VulkanWorker");
 #ifdef __APPLE__
@@ -480,6 +496,8 @@ void Scheduler::AllocateNewContext() {
 void Scheduler::InvalidateState() {
     ++record_epoch;
     state.graphics_pipeline = nullptr;
+    state.push_constants_layout = nullptr;
+    state.push_constants_size = 0;
     state.rescaling_defined = false;
     state_tracker.InvalidateCommandBufferState();
 }
@@ -508,6 +526,8 @@ void Scheduler::EndRenderPass() {
     if (!state.renderpass) {
         return;
     }
+    state.push_constants_layout = nullptr;
+    state.push_constants_size = 0;
     if (query_cache) {
         query_cache->NotifyRenderPass(false);
     }

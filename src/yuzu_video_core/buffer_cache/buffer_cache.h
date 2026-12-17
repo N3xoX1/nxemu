@@ -635,9 +635,21 @@ void BufferCache<P>::BindHostGeometryBuffers(bool is_indexed) {
 }
 
 template <class P>
+void BufferCache<P>::BindHostKeptGeometryBuffers(bool bind_index, bool bind_vertex) {
+    if (bind_index) {
+        BindHostIndexBuffer();
+    }
+    if (bind_vertex) {
+        BindHostVertexBuffers();
+    }
+}
+
+template <class P>
 bool BufferCache<P>::RebindIndexBuffer() {
+    if (!maxwell3d->dirty.flags[Dirty::IndexBuffer]) {
+        return true;
+    }
     const u64 epoch = deleted_buffers_epoch;
-    maxwell3d->dirty.flags[Dirty::IndexBuffer] = true;
     BufferOperations([&] { UpdateIndexBuffer(); });
     if (deleted_buffers_epoch != epoch || channel_state->is_index_buffer_sparse) {
         return false;
@@ -649,9 +661,6 @@ bool BufferCache<P>::RebindIndexBuffer() {
 template <class P>
 bool BufferCache<P>::UpdateKeptDrawBuffers(bool is_indexed) {
     const u64 epoch = deleted_buffers_epoch;
-    if (is_indexed) {
-        maxwell3d->dirty.flags[Dirty::IndexBuffer] = true;
-    }
     BufferOperations([&] {
         if (is_indexed) {
             UpdateIndexBuffer();

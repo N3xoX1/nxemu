@@ -1657,10 +1657,12 @@ bool GraphicsPipeline::ConfigureKeptBuffers(bool is_indexed) {
     if (!binds_only_uniform_buffers) {
         return ConfigureKeptImages(is_indexed);
     }
+    const bool index_dirty = is_indexed && maxwell3d->dirty.flags[VideoCommon::Dirty::IndexBuffer];
+    const bool vertex_dirty = maxwell3d->dirty.flags[VideoCommon::Dirty::VertexBuffers];
     if (!buffer_cache.UpdateKeptDrawBuffers(is_indexed)) {
         return false;
     }
-    buffer_cache.BindHostGeometryBuffers(is_indexed);
+    buffer_cache.BindHostKeptGeometryBuffers(index_dirty, vertex_dirty);
 
     const bool push_images = textures == KeptTextures::Changed;
     RescalingPushConstant rescaling;
@@ -1843,7 +1845,7 @@ void GraphicsPipeline::AddKeptEntries(size_t& entry, size_t end) {
 void GraphicsPipeline::ConfigureKeptDraw() {
     const std::span<const DescriptorUpdateEntry> entries = guest_descriptor_queue.Entries();
     ASSERT(entries.size() == kept_entries.size());
-    kept_entries.assign(entries.begin(), entries.end());
+    std::memcpy(kept_entries.data(), entries.data(), entries.size_bytes());
     texture_cache.CheckFeedbackLoop(EnsureDrawCache().descriptor_views);
     RenderAreaPushConstant render_area;
     render_area.uses_render_area = kept_uses_render_area;
@@ -2836,41 +2838,77 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
         });
     }
     if (!uses_texture_table) {
-        scheduler.Record([this, descriptor_data, descriptor_tick, bind_pipeline,
-                          rescaling_data = rescaling.Data(),
-                          is_rescaling, update_rescaling, reads = attachment_reads,
-                          uses_render_area = render_area.uses_render_area,
-                          render_area_data](vk::CommandBuffer cmdbuf) {
-            if (!IsBuilt()) {
-                return;
-            }
-            if (bind_pipeline) {
-                cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline);
-            }
-            const bool update_factor{update_rescaling || bind_pipeline};
-            const Shader::Backend::SPIRV::GraphicsPushConstants data = Shader::Backend::SPIRV::MakeGraphicsPushConstants(
-                rescaling_data, is_rescaling ? videoSettings.resolution_info.down_factor : 1.0f,
-                reads, render_area_data);
-            const u32 size = uses_render_area ? sizeof(data) :
-                !attachment_read_kinds.empty() ? RESCALING_LAYOUT_ATTACHMENT_READS_OFFSET + sizeof(reads) :
-                sizeof(rescaling_data) + (update_factor ? sizeof(f32) : 0);
-            cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_ALL_GRAPHICS,
-                                 RESCALING_LAYOUT_WORDS_OFFSET, size, &data);
-            // An empty set 0 has a layout but nothing to update
-            if (!descriptor_update_template) {
-                return;
-            }
-            if (uses_push_descriptor) {
-                cmdbuf.PushDescriptorSetWithTemplateKHR(*descriptor_update_template, *pipeline_layout,
-                                                        0, descriptor_data);
-            } else {
-                const VkDescriptorSet descriptor_set{
-                    WorkerDescriptorSet(descriptor_data, descriptor_tick)};
-                cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline_layout, 0,
-                                          descriptor_set, nullptr);
-            }
-        });
+        const bool is_built = build_complete.load(std::memory_order_acquire);
+        const bool update_factor{update_rescaling || bind_pipeline};
+        const Shader::Backend::SPIRV::GraphicsPushConstants data =
+            Shader::Backend::SPIRV::MakeGraphicsPushConstants(
+                rescaling.Data(), is_rescaling ? videoSettings.resolution_info.down_factor : 1.0f,
+                attachment_reads, render_area_data);
+        const u32 size =
+            render_area.uses_render_area
+                ? static_cast<u32>(sizeof(data))
+                : (!attachment_read_kinds.empty()
+                       ? static_cast<u32>(RESCALING_LAYOUT_ATTACHMENT_READS_OFFSET +
+                                          sizeof(attachment_reads))
+                       : static_cast<u32>(sizeof(rescaling.Data()) +
+                                          (update_factor ? sizeof(f32) : 0)));
+        bool push_constants = true;
+        if (is_built) {
+            push_constants =
+                scheduler.UpdateGraphicsPushConstants(*pipeline_layout, &data, size);
+        } else {
+            scheduler.InvalidateGraphicsPushConstants();
+        }
+        if (!push_constants) {
+            scheduler.Record([this, descriptor_data, descriptor_tick,
+                              bind_pipeline](vk::CommandBuffer cmdbuf) {
+                if (!IsBuilt()) {
+                    return;
+                }
+                if (bind_pipeline) {
+                    cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline);
+                }
+                if (!descriptor_update_template) {
+                    return;
+                }
+                if (uses_push_descriptor) {
+                    cmdbuf.PushDescriptorSetWithTemplateKHR(*descriptor_update_template,
+                                                            *pipeline_layout, 0, descriptor_data);
+                } else {
+                    const VkDescriptorSet descriptor_set{
+                        WorkerDescriptorSet(descriptor_data, descriptor_tick)};
+                    cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline_layout, 0,
+                                              descriptor_set, nullptr);
+                }
+            });
+        } else {
+            scheduler.Record([this, descriptor_data, descriptor_tick, bind_pipeline, data,
+                              size](vk::CommandBuffer cmdbuf) {
+                if (!IsBuilt()) {
+                    return;
+                }
+                if (bind_pipeline) {
+                    cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline);
+                }
+                cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_ALL_GRAPHICS,
+                                     RESCALING_LAYOUT_WORDS_OFFSET, size, &data);
+                // An empty set 0 has a layout but nothing to update
+                if (!descriptor_update_template) {
+                    return;
+                }
+                if (uses_push_descriptor) {
+                    cmdbuf.PushDescriptorSetWithTemplateKHR(*descriptor_update_template,
+                                                            *pipeline_layout, 0, descriptor_data);
+                } else {
+                    const VkDescriptorSet descriptor_set{
+                        WorkerDescriptorSet(descriptor_data, descriptor_tick)};
+                    cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline_layout, 0,
+                                              descriptor_set, nullptr);
+                }
+            });
+        }
     } else {
+        scheduler.InvalidateGraphicsPushConstants();
         scheduler.Record([this, descriptor_data, descriptor_tick, bind_pipeline,
                           rescaling_data = rescaling.Data(),
                           is_rescaling, update_rescaling,

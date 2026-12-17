@@ -863,6 +863,12 @@ private:
     RenderTargets last_framebuffer_key{};
     RenderTargets render_targets;
 
+    /// Targets already marked written at last_rt_written_tick for last_rt_written_framebuffer.
+    u64 last_rt_written_tick{};
+    FramebufferId last_rt_written_framebuffer{};
+    u32 last_rt_written_color_mask{};
+    bool last_rt_written_depth{};
+
     std::unordered_map<RenderTargets, FramebufferId> framebuffers;
     std::unordered_map<ImageViewId, boost::container::small_vector<RenderTargets, 4>> view_framebuffers;
 

@@ -93,6 +93,16 @@ public:
     /// Update the rescaling state. Returns true if the state has to be updated.
     bool UpdateRescaling(bool is_rescaling);
 
+    /// Returns true when the graphics push constants differ from what is already recorded for
+    /// this layout in the current render pass.
+    bool UpdateGraphicsPushConstants(VkPipelineLayout layout, const void* data, u32 size);
+
+    /// Clears cached graphics push constants so the next draw records them unconditionally.
+    void InvalidateGraphicsPushConstants() noexcept {
+        state.push_constants_layout = nullptr;
+        state.push_constants_size = 0;
+    }
+
     /// Invalidates current command buffer state except for render passes
     void InvalidateState();
 
@@ -285,6 +295,9 @@ private:
         VkFramebuffer framebuffer = nullptr;
         VkExtent2D render_area = {0, 0};
         GraphicsPipeline* graphics_pipeline = nullptr;
+        VkPipelineLayout push_constants_layout = nullptr;
+        std::array<u8, 64> push_constants_data{};
+        u32 push_constants_size = 0;
         bool is_rescaling = false;
         bool rescaling_defined = false;
     };

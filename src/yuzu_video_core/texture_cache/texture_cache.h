@@ -930,7 +930,15 @@ void TextureCache<P>::FillComputeImageViews(std::span<ImageViewInOut> views)
 template <class P>
 void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
 {
-    if (!videoSettings.barrier_feedback_loops)
+    if (!videoSettings.barrier_feedback_loops || views.empty())
+    {
+        return;
+    }
+
+    // Only writes since the last barrier can be missing from sampled reads, and they went to
+    // the current render targets: the render pass changes when they change.
+    const u64 written_tick = runtime.AttachmentBarrierTick() + 1;
+    if (last_rt_written_tick != written_tick)
     {
         return;
     }
@@ -943,9 +951,6 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
         Full,
     };
     const Barrier barrier = [&] {
-        // Only writes since the last barrier can be missing from sampled reads, and they went to
-        // the current render targets: the render pass changes when they change.
-        const u64 written_tick = runtime.AttachmentBarrierTick() + 1;
         std::array<const ImageViewBase *, NUM_RT + 1> target_views;
         size_t num_targets = 0;
         const auto add_target = [&](ImageViewId target_id) {
@@ -959,12 +964,28 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
                 target_views[num_targets++] = &target;
             }
         };
-        for (const ImageViewId & ct_view_id : render_targets.color_buffer_ids)
+        const bool same_fb = last_framebuffer_id &&
+                             last_rt_written_framebuffer == last_framebuffer_id &&
+                             last_framebuffer_key == render_targets;
+        if (same_fb)
         {
-            add_target(ct_view_id);
+            for (u32 mask = last_rt_written_color_mask; mask != 0; mask &= mask - 1)
+            {
+                add_target(render_targets.color_buffer_ids[std::countr_zero(mask)]);
+            }
+        }
+        else
+        {
+            for (const ImageViewId & ct_view_id : render_targets.color_buffer_ids)
+            {
+                add_target(ct_view_id);
+            }
         }
         const size_t num_color_targets = num_targets;
-        add_target(render_targets.depth_buffer_id);
+        if (!same_fb || last_rt_written_depth)
+        {
+            add_target(render_targets.depth_buffer_id);
+        }
         const ImageViewBase * const depth_target =
             num_targets != num_color_targets ? target_views[num_color_targets] : nullptr;
         if (num_targets == 0)
@@ -1042,19 +1063,43 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
 template <class P>
 void TextureCache<P>::MarkRenderTargetsWritten(u32 color_mask, bool depth)
 {
+    color_mask &= (u32{1} << NUM_RT) - 1U;
+    if (color_mask == 0 && !depth)
+    {
+        return;
+    }
     const u64 written_tick = runtime.AttachmentBarrierTick() + 1;
+    if (last_rt_written_tick == written_tick && last_framebuffer_id &&
+        last_rt_written_framebuffer == last_framebuffer_id &&
+        last_framebuffer_key == render_targets)
+    {
+        const u32 new_colors = color_mask & ~last_rt_written_color_mask;
+        const bool new_depth = depth && !last_rt_written_depth;
+        if (new_colors == 0 && !new_depth) [[likely]]
+        {
+            return;
+        }
+        color_mask = new_colors;
+        depth = new_depth;
+        last_rt_written_color_mask |= new_colors;
+        last_rt_written_depth |= new_depth;
+    }
+    else
+    {
+        last_rt_written_tick = written_tick;
+        last_rt_written_framebuffer = last_framebuffer_id;
+        last_rt_written_color_mask = color_mask;
+        last_rt_written_depth = depth;
+    }
     const auto mark = [&](ImageViewId target_id) {
         if (target_id)
         {
             slot_images[slot_image_views[target_id].image_id].attachment_write_tick = written_tick;
         }
     };
-    for (size_t index = 0; index < NUM_RT; ++index)
+    for (u32 mask = color_mask & ((u32{1} << NUM_RT) - 1U); mask != 0; mask &= mask - 1)
     {
-        if ((color_mask >> index) & 1)
-        {
-            mark(render_targets.color_buffer_ids[index]);
-        }
+        mark(render_targets.color_buffer_ids[std::countr_zero(mask)]);
     }
     if (depth)
     {

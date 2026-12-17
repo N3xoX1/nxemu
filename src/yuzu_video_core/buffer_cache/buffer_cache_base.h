@@ -269,6 +269,9 @@ public:
 
     void BindHostGeometryBuffers(bool is_indexed);
 
+    /// Binds only the index and/or vertex buffers that changed on a kept-bindings draw
+    void BindHostKeptGeometryBuffers(bool bind_index, bool bind_vertex);
+
     void BindHostStageBuffers(size_t stage);
 
     /// Binds the uniform and storage buffers of a stage, leaving its texture buffers unbound
