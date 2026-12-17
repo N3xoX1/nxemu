@@ -136,6 +136,12 @@
     <Filter Include="Header Files\nce">
       <UniqueIdentifier>{b2c9d5c7-feff-4402-8b5b-04eb15c717d3}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\disasm">
+      <UniqueIdentifier>{00fd749f-33e5-48b8-a9cc-f4ac3570d3ba}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\disasm">
+      <UniqueIdentifier>{60ac1f44-6ddb-4b67-b137-b5498aee9df4}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\nxemu-plugin-spec\Base.h">
@@ -554,6 +560,12 @@
     </ClInclude>
     <ClInclude Include="nce\visitor_base.h">
       <Filter>Header Files\nce</Filter>
+    </ClInclude>
+    <ClInclude Include="disasm\Arm64Instruction.h">
+      <Filter>Header Files\disasm</Filter>
+    </ClInclude>
+    <ClInclude Include="disasm\arm64_reg_name.h">
+      <Filter>Header Files\disasm</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -1084,6 +1096,12 @@
     </ClCompile>
     <ClCompile Include="recompiler_log.cpp">
       <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="disasm\Arm64Instruction.cpp">
+      <Filter>Source Files\disasm</Filter>
+    </ClCompile>
+    <ClCompile Include="disasm\arm64_reg_name.cpp">
+      <Filter>Source Files\disasm</Filter>
     </ClCompile>
     <ClCompile Include="arm_dynarmic_32.cpp">
       <Filter>Source Files</Filter>
