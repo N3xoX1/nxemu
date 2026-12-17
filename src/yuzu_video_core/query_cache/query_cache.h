@@ -1018,11 +1018,13 @@ bool QueryCacheBase<Traits>::TryWriteResults(VAddr addr, std::size_t size) {
     }
     // Collect active overlapping reports under cache_mutex. If two live reports overlap each
     // other, fall back to ordered fence retirement (RequestGuestHostSync) so an older report
-    // in page_overflow can never semi-flush over a newer one.
+    // in page_overflow can never semi-flush over a newer one, unless the newest one holds a
+    // known value that replaces the others.
     struct PendingEntry {
         QueryLocation loc;
         u64 begin;
         u64 end;
+        bool is_newest; ///< Last report written at its start address
     };
     boost::container::small_vector<PendingEntry, 4> entries;
     const u64 addr_begin = addr;
@@ -1031,7 +1033,7 @@ bool QueryCacheBase<Traits>::TryWriteResults(VAddr addr, std::size_t size) {
         (addr_begin >= 16 ? (addr_begin - 16) : 0) >> Core::DEVICE_PAGEBITS;
     const u64 page_end = (addr_end - 1) >> Core::DEVICE_PAGEBITS;
     std::scoped_lock lock(cache_mutex);
-    const auto consider = [&](QueryLocation loc) {
+    const auto consider = [&](QueryLocation loc, bool is_newest) {
         QueryBase* const query_base = impl->ObtainQuery(loc);
         if (query_base == nullptr || query_base->IsAsyncInvalidated() ||
             query_base->IsAsyncPublished() || query_base->IsFullyMasked() ||
@@ -1043,7 +1045,7 @@ bool QueryCacheBase<Traits>::TryWriteResults(VAddr addr, std::size_t size) {
         if (q_begin >= addr_end || addr_begin >= q_end) {
             return;
         }
-        entries.push_back(PendingEntry{loc, q_begin, q_end});
+        entries.push_back(PendingEntry{loc, q_begin, q_end, is_newest});
     };
     for (u64 page = first_page; page <= page_end; ++page) {
         if (const typename ContentCache::iterator it = cached_queries.find(page);
@@ -1054,16 +1056,21 @@ bool QueryCacheBase<Traits>::TryWriteResults(VAddr addr, std::size_t size) {
                 if (cache_begin >= addr_end || cache_begin + 16 <= addr_begin) {
                     continue;
                 }
-                consider(entry.second);
+                consider(entry.second, true);
             }
         }
         if (const auto oit = impl->page_overflow.find(page); oit != impl->page_overflow.end()) {
             for (const std::pair<const u32, QueryLocation>& entry : oit->second) {
-                consider(entry.second);
+                consider(entry.second, false);
             }
         }
     }
     if (entries.size() > 1) {
+        for (const PendingEntry& entry : entries) {
+            if (entry.is_newest && ReplaceOlderResults(entry.loc, entries, addr, size)) {
+                return true;
+            }
+        }
         for (size_t i = 0; i < entries.size(); ++i) {
             for (size_t j = i + 1; j < entries.size(); ++j) {
                 if (entries[i].begin < entries[j].end && entries[j].begin < entries[i].end) {
@@ -1077,6 +1084,33 @@ bool QueryCacheBase<Traits>::TryWriteResults(VAddr addr, std::size_t size) {
         awaits_gpu |= SemiFlushQueryDirty(entry.loc);
     }
     return !awaits_gpu;
+}
+
+template <typename Traits>
+template <typename Entries>
+bool QueryCacheBase<Traits>::ReplaceOlderResults(QueryLocation newest, const Entries& entries,
+                                                 VAddr addr, size_t size) {
+    const QueryBase* const newest_query = impl->ObtainQuery(newest);
+    if (!newest_query->HoldsKnownValue(addr, size)) {
+        return false;
+    }
+    for (const typename Entries::value_type& entry : entries) {
+        if (!newest_query->ReplacesValueOf(*impl->ObtainQuery(entry.loc))) {
+            return false;
+        }
+    }
+    {
+        // The fencing thread still retires the older reports: it must not write their values
+        // over the newest one.
+        std::scoped_lock wb_lock(impl->writeback_mutex);
+        for (const typename Entries::value_type& entry : entries) {
+            if (entry.loc.raw != newest.raw) {
+                impl->ObtainQuery(entry.loc)->MaskOverlappingBytes(newest_query->guest_address,
+                                                                  newest_query->ValueSize());
+            }
+        }
+    }
+    return !SemiFlushQueryDirty(newest);
 }
 
 template <typename Traits>

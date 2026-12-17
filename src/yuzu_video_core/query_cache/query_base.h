@@ -118,6 +118,20 @@ public:
         return (async_cancel_flags.load(std::memory_order_acquire) & AsyncPublishedBit) != 0;
     }
 
+    /// The value of this report is known before its fence retires, and a read of
+    /// `[read_addr, read_addr + read_size)` needs nothing else. A host counter only has its final
+    /// value once its fence retires.
+    [[nodiscard]] bool HoldsKnownValue(VAddr read_addr, u64 read_size) const noexcept {
+        return False(flags & QueryFlagBits::IsHostManaged) && IsFinalValueSynced() &&
+               SkipByteMask() == 0 && read_addr >= guest_address &&
+               read_addr + read_size <= guest_address + ValueSize();
+    }
+
+    /// This report, written after `older`, leaves nothing of its value.
+    [[nodiscard]] bool ReplacesValueOf(const QueryBase& older) const noexcept {
+        return older.guest_address == guest_address && older.ValueSize() <= ValueSize();
+    }
+
 protected:
     // Default constructor
     QueryBase() = default;
