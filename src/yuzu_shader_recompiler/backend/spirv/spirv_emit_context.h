@@ -231,10 +231,16 @@ public:
     // Sirit interns types: arrays of one element type and length share an id, and so do structs
     // of the same members. A decoration of a kind may be applied to an id only once, so explicitly
     // laid out types are declared through these, which decorate each id the first time only.
-    [[nodiscard]] Id TypeStridedArray(Id element_type, Id length, u32 stride);
+    // Their arrays have unsigned lengths.
+    [[nodiscard]] Id TypeStridedArray(Id element_type, u32 length, u32 stride);
     [[nodiscard]] Id TypeStridedRuntimeArray(Id element_type, u32 stride);
     /// A Block of a single member at offset 0
     [[nodiscard]] Id TypeBlock(Id member_type);
+    /// An array that must not be laid out: the type of a Private or Function variable, or of a
+    /// Workgroup variable without the explicit layout extension. Its length is signed, so it is
+    /// never the id of a laid out array of the same element type and length, whose ArrayStride
+    /// would apply to it too.
+    [[nodiscard]] Id TypePlainArray(Id element_type, u32 length);
 
     const Profile& profile;
     /// Rebuild fp16 denormals in conversions because the shader cannot ask the host to keep them.
