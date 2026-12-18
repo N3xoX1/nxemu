@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <climits>
+#include <limits>
 #include <unordered_map>
 
 #include <boost/container/static_vector.hpp>
@@ -296,8 +297,7 @@ void DefineConstBuffers(EmitContext& ctx, const Info& info, Id UniformDefinition
         auto [pointer, inserted] = buffer_pointer_types.try_emplace(element_count);
         if (inserted) {
             // Several buffers can have the same declared size: name the shared type once
-            const Id array_type{
-                ctx.TypeStridedArray(type, ctx.Const(element_count), element_size)};
+            const Id array_type{ctx.TypeStridedArray(type, element_count, element_size)};
             const Id struct_type{ctx.TypeBlock(array_type)};
             Name(ctx, struct_type, "{}_cbuf_block_{}{}_{}", ctx.stage, type_char,
                  element_size * CHAR_BIT, element_count);
@@ -625,7 +625,7 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     if (program.info.runtime_image_write_mask_words != 0) {
         const spv::StorageClass storage = spv::StorageClass::StorageBuffer;
         const Id array =
-            TypeStridedArray(U32[1], Const(program.info.runtime_image_write_mask_words), 4U);
+            TypeStridedArray(U32[1], program.info.runtime_image_write_mask_words, 4U);
         const Id block = TypeBlock(array);
         runtime_image_write_mask = AddGlobalVariable(TypePointer(storage, block), storage);
         runtime_image_write_mask_element = TypePointer(storage, U32[1]);
@@ -649,8 +649,15 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
 
 EmitContext::~EmitContext() = default;
 
-Id EmitContext::TypeStridedArray(Id element_type, Id length, u32 stride) {
-    return DecorateArrayStride(TypeArray(element_type, length), stride);
+Id EmitContext::TypeStridedArray(Id element_type, u32 length, u32 stride) {
+    return DecorateArrayStride(TypeArray(element_type, Const(length)), stride);
+}
+
+Id EmitContext::TypePlainArray(Id element_type, u32 length) {
+    if (length > static_cast<u32>(std::numeric_limits<s32>::max())) {
+        throw LogicError("Array of {} elements has no signed length", length);
+    }
+    return TypeArray(element_type, SConst(static_cast<s32>(length)));
 }
 
 Id EmitContext::TypeStridedRuntimeArray(Id element_type, u32 stride) {
@@ -790,9 +797,7 @@ void EmitContext::DefineLocalMemory(const IR::Program& program) {
     }
     // An access with a declared size of zero still needs a valid array to index
     const u32 num_elements{std::max(Common::DivCeil(program.local_memory_size, 4U), 1U)};
-    // Sirit interns types. A signed length keeps this Private array distinct from the
-    // Workgroup array with the same size, which carries an explicit ArrayStride layout.
-    const Id type{TypeArray(U32[1], SConst(static_cast<s32>(num_elements)))};
+    const Id type{TypePlainArray(U32[1], num_elements)};
     const Id pointer{TypePointer(spv::StorageClass::Private, type)};
     local_memory = AddGlobalVariable(pointer, spv::StorageClass::Private);
     if (profile.supported_spirv >= 0x00010400) {
@@ -813,7 +818,7 @@ void EmitContext::DefineSharedMemory(const IR::Program& program) {
     }
     const auto make{[&](Id element_type, u32 element_size) {
         const u32 num_elements{Common::DivCeil(shared_memory_size, element_size)};
-        const Id array_type{TypeStridedArray(element_type, Const(num_elements), element_size)};
+        const Id array_type{TypeStridedArray(element_type, num_elements, element_size)};
         const Id struct_type{TypeBlock(array_type)};
 
         const Id pointer{TypePointer(spv::StorageClass::Workgroup, struct_type)};
@@ -844,7 +849,7 @@ void EmitContext::DefineSharedMemory(const IR::Program& program) {
         return;
     }
     const u32 num_elements{Common::DivCeil(shared_memory_size, 4U)};
-    const Id type{TypeArray(U32[1], Const(num_elements))};
+    const Id type{TypePlainArray(U32[1], num_elements)};
     shared_memory_u32_type = TypePointer(spv::StorageClass::Workgroup, type);
 
     shared_u32 = TypePointer(spv::StorageClass::Workgroup, U32[1]);
@@ -1489,11 +1494,11 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     boost::container::static_vector<Id, 7> members{};
     u32 member_index{0};
 
-    rescaling_textures_type = TypeStridedArray(U32[1], Const(4u), 4u);
+    rescaling_textures_type = TypeStridedArray(U32[1], NUM_TEXTURE_SCALING_WORDS, 4u);
     members.push_back(rescaling_textures_type);
     rescaling_textures_member_index = member_index++;
 
-    rescaling_images_type = TypeStridedArray(U32[1], Const(NUM_IMAGE_SCALING_WORDS), 4u);
+    rescaling_images_type = TypeStridedArray(U32[1], NUM_IMAGE_SCALING_WORDS, 4u);
     members.push_back(rescaling_images_type);
     rescaling_images_member_index = member_index++;
 
@@ -1513,14 +1518,14 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     if (info.uses_pointer_windows) {
         const u32 window_stride{NUM_POINTER_WINDOW_WORDS * static_cast<u32>(sizeof(u32))};
         const Id windows_type{TypeStridedArray(U32[NUM_POINTER_WINDOW_WORDS],
-                                               Const(static_cast<u32>(NUM_POINTER_WINDOWS)),
+                                               static_cast<u32>(NUM_POINTER_WINDOWS),
                                                window_stride)};
         pointer_windows_member_index = member_index++;
         members.push_back(windows_type);
     }
     if (info.write_tracking_slots != 0) {
         // With one or two slots this is the type of the rescaling words
-        const Id slots_type{TypeStridedArray(U32[1], Const(info.write_tracking_slots * 2), 4u)};
+        const Id slots_type{TypeStridedArray(U32[1], info.write_tracking_slots * 2, 4u)};
         write_track_member_index = member_index++;
         members.push_back(slots_type);
     }
@@ -1594,7 +1599,7 @@ void EmitContext::DefineWriteTrackingBitmap(const Info& info, u32& binding) {
         }
     }
     const spv::StorageClass storage = spv::StorageClass::StorageBuffer;
-    const Id array = TypeStridedArray(U32[1], Const(WRITE_TRACK_WORDS), 4U);
+    const Id array = TypeStridedArray(U32[1], WRITE_TRACK_WORDS, 4U);
     const Id block = TypeBlock(array);
     write_track_bitmap = AddGlobalVariable(TypePointer(storage, block), storage);
     write_track_bitmap_element = TypePointer(storage, U32[1]);

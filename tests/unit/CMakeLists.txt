@@ -503,6 +503,12 @@ target_include_directories(test_spirv_write_tracking PRIVATE "${CMAKE_SOURCE_DIR
 target_link_libraries(test_spirv_write_tracking PRIVATE shader_recompiler yuzu_common)
 nxemu_unit_test(test_spirv_write_tracking)
 
+# Shared and local memory next to laid out arrays of the same type and length.
+add_executable(test_spirv_layout_interning spirv_layout_interning/layout_interning.cpp)
+target_include_directories(test_spirv_layout_interning PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_spirv_layout_interning PRIVATE shader_recompiler yuzu_common)
+nxemu_unit_test(test_spirv_layout_interning)
+
 # Compile unchanged conditional-rendering method bodies with fake GPU dependencies.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(_vertex_input_generated "${CMAKE_CURRENT_BINARY_DIR}/vertex_input")
