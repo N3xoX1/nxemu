@@ -93,6 +93,37 @@ struct ViewportTarget {
 [[nodiscard]] ViewportList MakeViewports(const IR::ViewportsBlock& block,
                                          const ViewportTarget& target);
 
+/// The viewports the encoder was last given, so that a draw only sends them when they change
+class ViewportCache {
+public:
+    enum class Result : u8 {
+        Same,    ///< the encoder already has them
+        Changed, ///< Recorded() has to be sent
+        Skip,    ///< every scissor is empty, and Metal rejects an empty rectangle
+    };
+
+    /// @param guest_changed The block may differ from the previous one
+    /// @param only_vertex_writes Nothing is rasterized, but the vertex stage has to run: an empty
+    ///                           scissor becomes a 1x1 one
+    [[nodiscard]] Result Next(const IR::ViewportsBlock& block, const ViewportTarget& target,
+                              bool guest_changed, bool only_vertex_writes);
+
+    [[nodiscard]] const ViewportList& Recorded() const noexcept {
+        return recorded;
+    }
+    [[nodiscard]] const ViewportTarget& Target() const noexcept {
+        return built_target;
+    }
+
+private:
+    ViewportList built{}; ///< from the last block, without the 1x1 scissor
+    ViewportList recorded{};
+    ViewportTarget built_target{};
+    bool has_built{};
+    bool has_recorded{};
+    bool recorded_fallback{}; ///< is `recorded` the 1x1 scissor
+};
+
 /// A rectangle in host pixels, inside the render area
 struct ScissorBounds {
     s64 left;

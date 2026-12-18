@@ -6,6 +6,7 @@
 // What draws and dispatches share to bind the resources of a shader
 
 #include <array>
+#include <type_traits>
 #include <utility>
 
 #include "yuzu_common/common_types.h"
@@ -26,8 +27,9 @@ namespace Metal {
 template <typename Desc, typename Bind, typename Sink>
 void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, Sink&& sink) {
     using Tegra::Texture::TexturePair;
+    using OptionalBound = std::invoke_result_t<Bind&, u32, u32>;
     const auto emit = [&](const auto& d) {
-        const auto primary = bind(d.cbuf_index, d.count);
+        const OptionalBound primary = bind(d.cbuf_index, d.count);
         if (!primary) {
             for (u32 index = 0; index < d.count; ++index) {
                 sink(TexturePair(0u, via_header_index));
@@ -40,7 +42,7 @@ void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, 
         if constexpr (requires { d.has_index_cbuf; }) {
             if (d.has_index_cbuf) {
                 checked = true;
-                const auto index_buffer = bind(d.index_cbuf_index, 1);
+                const OptionalBound index_buffer = bind(d.index_cbuf_index, 1);
                 invalid = !index_buffer || index_buffer->size < sizeof(u32) ||
                           d.index_cbuf_offset > index_buffer->size - sizeof(u32);
                 if (!invalid) {
@@ -51,7 +53,7 @@ void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, 
         u32 secondary = 0;
         if constexpr (requires { d.has_secondary; }) {
             if (d.has_secondary) {
-                if (const auto buffer = bind(d.secondary_cbuf_index, 1)) {
+                if (const OptionalBound buffer = bind(d.secondary_cbuf_index, 1)) {
                     secondary = buffer->Read(d.secondary_cbuf_offset);
                 }
             }
@@ -59,11 +61,11 @@ void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, 
         u32 extra_or = 0;
         if constexpr (requires { d.extra_terms; }) {
             if (!d.extra_terms.empty()) [[unlikely]] {
-                for (const auto& term : d.extra_terms) {
+                for (const Shader::TextureHandleTerm& term : d.extra_terms) {
                     if (term.shift_left >= 32) {
                         continue;
                     }
-                    if (const auto buffer = bind(term.cbuf_index, 1)) {
+                    if (const OptionalBound buffer = bind(term.cbuf_index, 1)) {
                         extra_or |= (buffer->Read(term.cbuf_offset) << term.shift_left) & term.mask;
                     }
                 }
@@ -83,7 +85,7 @@ void ForEachTextureHandle(const Desc& desc, Bind&& bind, bool via_header_index, 
     };
     if constexpr (requires { desc.sources; }) {
         if (!desc.sources.empty()) {
-            for (const auto& source : desc.sources) {
+            for (const Shader::TextureHandleSource& source : desc.sources) {
                 emit(source);
             }
             return;

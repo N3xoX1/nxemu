@@ -219,8 +219,9 @@ void RasterizerMetal::ConfigureGraphicsResources(
             return std::optional<Bound>{cbuf_reader.Bind(
                 *gpu_memory, bank, cbufs[bank].address, static_cast<u32>(cbufs[bank].size), count)};
         };
-        const auto add_views = [&](const auto& descriptors, bool images) {
-            for (const auto& desc : descriptors) {
+        const auto add_views = [&]<typename Descriptor>(const std::vector<Descriptor>& descriptors,
+                                                        bool images) {
+            for (const Descriptor& desc : descriptors) {
                 bool blacklist = false;
                 if constexpr (requires { desc.is_written; }) {
                     blacklist = images && desc.is_written;

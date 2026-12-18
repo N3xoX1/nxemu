@@ -14,7 +14,6 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/ir/depth_compare.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
-#include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_draw_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_draw_verify.h"
 
@@ -99,7 +98,8 @@ Regs::Blend::Equation RandomEquation() {
                            Equation::Max_GL});
 }
 
-void RandomBlend(auto& blend) {
+template <typename Blend>
+void RandomBlend(Blend& blend) {
     blend.color_op = RandomEquation();
     blend.color_source = RandomFactor();
     blend.color_dest = RandomFactor();
@@ -275,7 +275,7 @@ struct Draw {
     Metal::HostDrawInputs inputs;
 };
 
-Draw RandomDraw(const Metal::Device& device) {
+Draw RandomDraw(bool supports_d24s8) {
     Draw draw{};
     draw.topology = static_cast<Regs::PrimitiveTopology>(Below(15));
     draw.has_geometry_stage = Below(4) == 0;
@@ -291,26 +291,26 @@ Draw RandomDraw(const Metal::Device& device) {
                             .scale = Pick(std::array{0.5f, 1.0f, 1.5f, 2.0f})},
         .has_depth = Below(4) != 0,
         .has_stencil = Below(2) != 0,
-        .needs_d24_offset = !device.SupportsDepth24Stencil8(),
+        .needs_d24_offset = !supports_d24s8,
         .only_vertex_writes = false,
     };
     return draw;
 }
 
 /// The kinds of blocks that do not give the state of the registers in `reference`
-IR::KindMask Differences(const Metal::Device& device, const Regs& lowered, const Regs& reference,
+IR::KindMask Differences(bool supports_d24s8, const Regs& lowered, const Regs& reference,
                          Draw draw) {
-    const auto targets = Lowered<IR::TargetsBlock>(lowered);
-    const auto viewports = Lowered<IR::ViewportsBlock>(lowered);
-    const auto raster = Lowered<IR::RasterBlock>(lowered);
-    const auto depth_stencil = Lowered<IR::DepthStencilBlock>(lowered);
-    const auto blend = Lowered<IR::BlendBlock>(lowered);
-    const auto vertex_input = Lowered<IR::VertexInputBlock>(lowered);
-    const auto vertex_buffers = Lowered<IR::VertexBuffersBlock>(lowered);
-    const auto feedback = Lowered<IR::TransformFeedbackBlock>(lowered);
+    const IR::TargetsBlock targets = Lowered<IR::TargetsBlock>(lowered);
+    const IR::ViewportsBlock viewports = Lowered<IR::ViewportsBlock>(lowered);
+    const IR::RasterBlock raster = Lowered<IR::RasterBlock>(lowered);
+    const IR::DepthStencilBlock depth_stencil = Lowered<IR::DepthStencilBlock>(lowered);
+    const IR::BlendBlock blend = Lowered<IR::BlendBlock>(lowered);
+    const IR::VertexInputBlock vertex_input = Lowered<IR::VertexInputBlock>(lowered);
+    const IR::VertexBuffersBlock vertex_buffers = Lowered<IR::VertexBuffersBlock>(lowered);
+    const IR::TransformFeedbackBlock feedback = Lowered<IR::TransformFeedbackBlock>(lowered);
 
     const Metal::FixedPipelineState pipeline =
-        Metal::BuildFixedPipelineState(device,
+        Metal::BuildFixedPipelineState(supports_d24s8,
                                        Metal::PipelineBlocks{
                                            .targets = targets,
                                            .raster = raster,
@@ -326,7 +326,7 @@ IR::KindMask Differences(const Metal::Device& device, const Regs& lowered, const
     draw.inputs.viewport_target.depth_offset =
         draw.inputs.needs_d24_offset ? IR::D24CompareOffset(targets, depth_stencil) : 0.0f;
     return Metal::ComparePipelineStates(pipeline, Metal::FromRegisters::PipelineState(
-                                                      device, reference, draw.topology,
+                                                      supports_d24s8, reference, draw.topology,
                                                       draw.has_geometry_stage, draw.attachments)) |
            Metal::CompareDrawState(
                reference,
@@ -341,13 +341,14 @@ IR::KindMask Differences(const Metal::Device& device, const Regs& lowered, const
                draw.inputs);
 }
 
-void TestRandomDraws(const Metal::Device& device) {
-    const auto regs = std::make_unique<Regs>();
+void TestRandomDraws(bool supports_d24s8) {
+    const std::unique_ptr<Regs> regs = std::make_unique<Regs>();
     std::memset(static_cast<void*>(regs.get()), 0, sizeof(Regs));
     std::array<u32, 32> wrong{};
     for (int round = 0; round < 20000; ++round) {
         Randomize(*regs);
-        const IR::KindMask kinds = Differences(device, *regs, *regs, RandomDraw(device));
+        const IR::KindMask kinds =
+            Differences(supports_d24s8, *regs, *regs, RandomDraw(supports_d24s8));
         for (u32 kind = 0; kind < wrong.size(); ++kind) {
             wrong[kind] += kinds >> kind & 1;
         }
@@ -362,8 +363,8 @@ void TestRandomDraws(const Metal::Device& device) {
 
 /// A comparison that always passes would hide everything: registers that change without their
 /// block have to show
-void TestStaleBlocksAreSeen(const Metal::Device& device) {
-    const auto regs = std::make_unique<Regs>();
+void TestStaleBlocksAreSeen(bool supports_d24s8) {
+    const std::unique_ptr<Regs> regs = std::make_unique<Regs>();
     std::memset(static_cast<void*>(regs.get()), 0, sizeof(Regs));
     Randomize(*regs);
     regs->rasterize_enable = 1;
@@ -376,7 +377,7 @@ void TestStaleBlocksAreSeen(const Metal::Device& device) {
     regs->vertex_attrib_format[0].buffer.Assign(0);
     regs->vertex_attrib_format[0].size.Assign(Regs::VertexAttribute::Size::Size_R32_G32_B32_A32);
     regs->vertex_attrib_format[0].type.Assign(Regs::VertexAttribute::Type::Float);
-    Draw draw = RandomDraw(device);
+    Draw draw = RandomDraw(supports_d24s8);
     draw.topology = Regs::PrimitiveTopology::Triangles;
     draw.has_geometry_stage = false;
     draw.inputs.topology = IR::Topology::Triangles;
@@ -384,9 +385,9 @@ void TestStaleBlocksAreSeen(const Metal::Device& device) {
     draw.attachments.num_color = 1;
 
     const auto check = [&](IR::BlockKind kind, const char* label, auto&& change) {
-        const auto changed = std::make_unique<Regs>(*regs);
+        const std::unique_ptr<Regs> changed = std::make_unique<Regs>(*regs);
         change(*changed);
-        Check((Differences(device, *regs, *changed, draw) & IR::KindBit(kind)) != 0, label);
+        Check((Differences(supports_d24s8, *regs, *changed, draw) & IR::KindBit(kind)) != 0, label);
     };
     check(IR::BlockKind::Viewports, "stale viewport",
           [](Regs& r) { r.viewport_transform[0].scale_x = 32.0f; });
@@ -413,7 +414,7 @@ void TestStaleBlocksAreSeen(const Metal::Device& device) {
 
 /// Viewports that are all alike are sent as one
 void TestViewportCount() {
-    const auto regs = std::make_unique<Regs>();
+    const std::unique_ptr<Regs> regs = std::make_unique<Regs>();
     std::memset(static_cast<void*>(regs.get()), 0, sizeof(Regs));
     regs->viewport_scale_offset_enabled = 1;
     const Metal::ViewportTarget target{.width = 1280, .height = 720};
@@ -429,19 +430,53 @@ void TestViewportCount() {
     Check(list.count == 1 && !list.any_scissor, "nothing passes empty scissors");
 }
 
+/// A draw that only writes from its vertex stage, after one skipped for its empty scissors on
+/// another target, gets the 1x1 scissor and not the one of the draw before
+void TestViewportCacheAfterSkip() {
+    const std::unique_ptr<Regs> regs = std::make_unique<Regs>();
+    std::memset(static_cast<void*>(regs.get()), 0, sizeof(Regs));
+    regs->viewport_scale_offset_enabled = 1;
+    const IR::ViewportsBlock open = Lowered<IR::ViewportsBlock>(*regs);
+    for (Regs::ScissorTest& scissor : regs->scissor_test) {
+        scissor.enable = 1;
+    }
+    const IR::ViewportsBlock closed = Lowered<IR::ViewportsBlock>(*regs);
+    const Metal::ViewportTarget large{.width = 1920, .height = 1080};
+    const Metal::ViewportTarget small{.width = 256, .height = 256};
+    using Result = Metal::ViewportCache::Result;
+
+    Metal::ViewportCache cache;
+    Check(cache.Next(open, large, true, false) == Result::Changed &&
+              cache.Recorded().scissors[0].width == 1920,
+          "first draw sends its viewports");
+    Check(cache.Next(open, large, false, false) == Result::Same, "nothing changed");
+    Check(cache.Next(closed, small, true, false) == Result::Skip, "empty scissors skip the draw");
+    Check(cache.Next(closed, small, false, true) == Result::Changed &&
+              cache.Recorded().count == 1 && cache.Recorded().scissors[0].width == 1 &&
+              cache.Recorded().scissors[0].height == 1,
+          "a vertex-only draw after a skip gets the 1x1 scissor");
+    Check(cache.Next(closed, small, false, true) == Result::Same, "the 1x1 scissor is kept");
+    Check(cache.Next(closed, small, false, false) == Result::Skip,
+          "a draw that rasterizes is still skipped");
+    Check(cache.Next(open, small, true, false) == Result::Changed &&
+              cache.Recorded().scissors[0].width == 256,
+          "open scissors replace the 1x1 one");
+    Check(cache.Next(open, large, false, false) == Result::Changed &&
+              cache.Recorded().scissors[0].width == 1920,
+          "a new target is seen without a dirty flag");
+}
+
 } // Anonymous namespace
 
 int main() {
     std::fill(std::begin(Common::Log::g_classLevel), std::end(Common::Log::g_classLevel),
               LogLevel::Error); // random formats are often unsupported
     TestViewportCount();
-    if (!Metal::IsMetal4Supported()) {
-        std::printf("SKIP: Metal 4 unavailable on this host\n");
-        return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+    TestViewportCacheAfterSkip();
+    for (const bool supports_d24s8 : {false, true}) {
+        TestRandomDraws(supports_d24s8);
+        TestStaleBlocksAreSeen(supports_d24s8);
     }
-    const Metal::Device device(0);
-    TestRandomDraws(device);
-    TestStaleBlocksAreSeen(device);
     if (failures != 0) {
         return EXIT_FAILURE;
     }

@@ -9,7 +9,6 @@
 
 #include "yuzu_shader_recompiler/runtime_info.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
-#include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
 #include "yuzu_video_core/renderer_metal/mtl_draw_verify.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
@@ -353,7 +352,7 @@ void Report(IR::KindMask kinds) {
 
 namespace FromRegisters {
 
-FixedPipelineState PipelineState(const Device& device, const Maxwell& regs,
+FixedPipelineState PipelineState(bool supports_d24s8, const Maxwell& regs,
                                  Maxwell::PrimitiveTopology topology, bool has_geometry_stage,
                                  const PipelineAttachments& attachments) {
     FixedPipelineState state{};
@@ -392,7 +391,7 @@ FixedPipelineState PipelineState(const Device& device, const Maxwell& regs,
         state.alpha_test_ref = std::bit_cast<u32>(regs.alpha_test_ref);
     }
 
-    state.guest_depth_d24 = !device.SupportsDepth24Stencil8() && IsD24(regs);
+    state.guest_depth_d24 = !supports_d24s8 && IsD24(regs);
     state.depth_equal_readonly = regs.depth_test_enable != 0 && regs.depth_write_enabled == 0 &&
                                  CompareOp(regs.depth_test_func) == MTL::CompareFunctionEqual;
     if (state.guest_depth_d24 && state.depth_equal_readonly) {
@@ -448,10 +447,9 @@ Metal::RasterState RasterState(const Maxwell& regs) {
 }
 
 Metal::DynamicState DynamicState(const Maxwell& regs, IR::Topology topology) {
+    // Metal draws adjacency topologies as triangles when no geometry stage runs
     const bool is_line = topology == IR::Topology::Lines || topology == IR::Topology::LineLoop ||
-                         topology == IR::Topology::LineStrip ||
-                         topology == IR::Topology::LinesAdjacency ||
-                         topology == IR::Topology::LineStripAdjacency;
+                         topology == IR::Topology::LineStrip;
     const bool has_bias = topology == IR::Topology::Points ? regs.polygon_offset_point_enable != 0
                           : is_line                        ? regs.polygon_offset_line_enable != 0
                                                            : regs.polygon_offset_fill_enable != 0;

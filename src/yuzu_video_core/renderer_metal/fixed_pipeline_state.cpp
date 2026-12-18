@@ -9,7 +9,6 @@
 #include "yuzu_common/cityhash.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/ir/depth_compare.h"
-#include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
 #include "yuzu_video_core/renderer_metal/mtl_pipeline_cache.h"
@@ -51,7 +50,7 @@ size_t DepthStencilState::Hash() const noexcept {
     return static_cast<size_t>(hash);
 }
 
-FixedPipelineState BuildFixedPipelineState(const Device& device, const PipelineBlocks& blocks,
+FixedPipelineState BuildFixedPipelineState(bool supports_d24s8, const PipelineBlocks& blocks,
                                            const PipelineAttachments& attachments) {
     const IR::RasterBlock& raster = blocks.raster;
     const IR::DepthStencilBlock& depth_stencil = blocks.depth_stencil;
@@ -87,15 +86,15 @@ FixedPipelineState BuildFixedPipelineState(const Device& device, const PipelineB
     // OpenGL numbers, which the pipelines on disk have. The reference is normalized for Always
     // and Never so stale values do not mint duplicate pipelines.
     const IR::CompareOp alpha_compare = blocks.blend.alpha_compare;
-    state.alpha_test_func = static_cast<u32>(Tegra::Engines::Maxwell3D::Regs::ComparisonOp::Never_GL) +
-                            static_cast<u32>(alpha_compare);
+    state.alpha_test_func =
+        static_cast<u32>(Tegra::Engines::Maxwell3D::Regs::ComparisonOp::Never_GL) +
+        static_cast<u32>(alpha_compare);
     const bool alpha_uses_ref =
         alpha_compare != IR::CompareOp::Always && alpha_compare != IR::CompareOp::Never;
     state.alpha_test_ref = alpha_uses_ref ? std::bit_cast<u32>(blocks.blend.alpha_reference) : 0u;
     state.dual_source_blend =
         ComputeAttachment0DualSourceBlend(blocks.targets, blocks.blend) ? 1u : 0u;
-    state.guest_depth_d24 =
-        !device.SupportsDepth24Stencil8() && IR::IsD24(blocks.targets.depth_format);
+    state.guest_depth_d24 = !supports_d24s8 && IR::IsD24(blocks.targets.depth_format);
     const bool depth_equal_readonly = depth_stencil.depth_test != 0 &&
                                       depth_stencil.depth_write == 0 &&
                                       depth_stencil.depth_compare == IR::CompareOp::Equal;
@@ -103,9 +102,9 @@ FixedPipelineState BuildFixedPipelineState(const Device& device, const PipelineB
     if (state.guest_depth_d24 && depth_equal_readonly) {
         const MTL::Texture* depth = attachments.depth_texture;
         state.d24_frag_depth_equal = depth ? depth->textureType() == MTL::TextureType2D &&
-                                                depth->sampleCount() == 1 &&
-                                                (depth->usage() & MTL::TextureUsageShaderRead) != 0
-                                          : attachments.assume_readable_depth_2d;
+                                                 depth->sampleCount() == 1 &&
+                                                 (depth->usage() & MTL::TextureUsageShaderRead) != 0
+                                           : attachments.assume_readable_depth_2d;
     }
     // Point size is only read when rasterizing points or when a geometry stage may emit points.
     state.point_size =
@@ -121,8 +120,8 @@ FixedPipelineState BuildFixedPipelineState(const Device& device, const PipelineB
     const bool cull_applies =
         has_geometry_stage || state.topology_class == MTL::PrimitiveTopologyClassTriangle;
     state.rasterizer_discard =
-        raster.discard != 0 || (cull_applies && raster.cull_enable != 0 &&
-                                raster.cull_face == IR::CullFace::FrontAndBack);
+        raster.discard != 0 ||
+        (cull_applies && raster.cull_enable != 0 && raster.cull_face == IR::CullFace::FrontAndBack);
 
     // Where the constant attributes will live - a slot no real stream wants.
     // CONSTANT_ATTRIBUTE_BINDING is only the preferred one.
@@ -166,9 +165,9 @@ FixedPipelineState BuildFixedPipelineState(const Device& device, const PipelineB
         // Constant attributes have no vertex stream, but the descriptor cannot
         // omit them, so they get an entry on the zero-filled null buffer.
         const bool is_constant = attrib.enable == 0;
-        const MTL::VertexFormat format =
-            is_constant ? MTL::VertexFormatFloat4
-                        : IrToMTL::VertexFormat(attrib.layout, attrib.numeric);
+        const MTL::VertexFormat format = is_constant
+                                             ? MTL::VertexFormatFloat4
+                                             : IrToMTL::VertexFormat(attrib.layout, attrib.numeric);
         if (format == MTL::VertexFormatInvalid) {
             continue;
         }
@@ -231,7 +230,8 @@ FixedPipelineState BuildFixedPipelineState(const Device& device, const PipelineB
 
     for (u32 index = 0; index < state.num_color_attachments; ++index) {
         FixedPipelineState::ColorAttachment& target = state.color_attachments[index];
-        const Shader::AttributeType out_type = static_cast<Shader::AttributeType>(state.color_output_types[index]);
+        const Shader::AttributeType out_type =
+            static_cast<Shader::AttributeType>(state.color_output_types[index]);
         const bool is_integer = out_type == Shader::AttributeType::SignedInt ||
                                 out_type == Shader::AttributeType::UnsignedInt;
         // Metal rejects blending on integer pixel formats (matches Vulkan).

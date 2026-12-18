@@ -679,21 +679,18 @@ private:
     /// write none of a group so they do not split the pass.
     u32 m_alias_scratch{};
     /// What was last recorded for the worker, which only gets the changes
-    ViewportList m_recorded_viewports{};
+    ViewportCache m_viewports;
     DynamicState m_recorded_dynamic{};
     DrawPushConstants m_recorded_push{};
     Shader::Backend::SPIRV::PointerWindowWords m_recorded_pointer_windows{};
-    bool m_viewports_recorded{};
     bool m_dynamic_recorded{};
     bool m_push_recorded{};
     /// Windows over global memory the current draw's shaders reach through loaded pointers,
     /// filled by ConfigureGraphicsResources
     VideoCommon::PointerWindowBuilder m_pointer_window_builder;
     VideoCommon::PointerWindows m_pointer_windows{};
-    /// What the viewports were made for, so unchanged draws skip the 16-slot recompute.
+    /// The engine the viewports were made for
     const void* m_viewports_engine{};
-    ViewportTarget m_viewports_target{};
-    bool m_viewports_any_scissor{};
     /// Render pass serial & attachment write mask already reported to TextureCache.
     u64 m_pass_marked_rt_serial{~0ull};
     u32 m_pass_marked_rt_mask{};

@@ -14,14 +14,12 @@
 
 namespace Metal {
 
-class Device;
-
 /// State of a draw, from the Maxwell registers alone
 namespace FromRegisters {
 
 using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
-[[nodiscard]] FixedPipelineState PipelineState(const Device& device, const Maxwell& regs,
+[[nodiscard]] FixedPipelineState PipelineState(bool supports_d24s8, const Maxwell& regs,
                                                Maxwell::PrimitiveTopology topology,
                                                bool has_geometry_stage,
                                                const PipelineAttachments& attachments);

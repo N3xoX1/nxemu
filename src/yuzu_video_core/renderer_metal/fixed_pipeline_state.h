@@ -120,11 +120,10 @@ struct FixedPipelineState {
 };
 #pragma pack(pop)
 
-static_assert(sizeof(FixedPipelineState) < 800, "Keep the pipeline key small, it is compared per draw");
+static_assert(sizeof(FixedPipelineState) < 800,
+              "Keep the pipeline key small, it is compared per draw");
 static_assert(std::has_unique_object_representations_v<FixedPipelineState>,
               "FixedPipelineState must be flat so it can be hashed and compared bytewise");
-
-class Device;
 
 struct PipelineAttachments {
     std::array<MTL::PixelFormat, MAX_COLOR_ATTACHMENTS> formats{};
@@ -147,7 +146,9 @@ struct PipelineBlocks {
     bool has_geometry_stage;
 };
 
-[[nodiscard]] FixedPipelineState BuildFixedPipelineState(const Device& device,
+/// @param supports_d24s8 What Device::SupportsDepth24Stencil8 says: without it, D24 is
+///                       stored as D32F
+[[nodiscard]] FixedPipelineState BuildFixedPipelineState(bool supports_d24s8,
                                                          const PipelineBlocks& blocks,
                                                          const PipelineAttachments& attachments);
 

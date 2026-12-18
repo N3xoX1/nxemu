@@ -1054,37 +1054,27 @@ bool RasterizerMetal::UpdateDrawViewports(DrawContext& draw) {
     };
 
     Maxwell3D::DirtyState::Flags& dirty = maxwell3d->dirty.flags;
-    const bool rebuild = !m_viewports_recorded || dirty[Dirty::Viewports] ||
-                         m_viewports_engine != maxwell3d || m_viewports_target != target;
+    const bool guest_changed = dirty[Dirty::Viewports] || m_viewports_engine != maxwell3d;
+    dirty[Dirty::Viewports] = false;
+    m_viewports_engine = maxwell3d;
     const bool only_vertex_writes =
         draw.discard_with_vertex_writes && target.width > 0 && target.height > 0;
-    if (rebuild) {
-        dirty[Dirty::Viewports] = false;
-        m_viewports_engine = maxwell3d;
-        m_viewports_target = target;
-        ViewportList list = MakeViewports(viewports, target);
-        m_viewports_any_scissor = list.any_scissor;
-        if (!list.any_scissor && only_vertex_writes) {
-            list.scissors[0] = MTL::ScissorRect{0, 0, 1, 1};
-            list.count = 1;
-        }
-        draw.viewports_changed = (list.any_scissor || only_vertex_writes) &&
-                                 (!m_viewports_recorded || !list.SameAs(m_recorded_viewports));
-        if (draw.viewports_changed) {
-            m_viewports_recorded = true;
-            m_recorded_viewports = list;
-        }
+    switch (m_viewports.Next(viewports, target, guest_changed, only_vertex_writes)) {
+    case ViewportCache::Result::Same:
+        return true;
+    case ViewportCache::Result::Changed:
+        draw.viewports_changed = true;
+        return true;
+    case ViewportCache::Result::Skip:
+        break;
     }
-    if (!m_viewports_any_scissor && !only_vertex_writes) {
-        // A degenerate rect is an encoder error, not an empty draw.
-        static std::atomic<u32> skipped{0};
-        const u32 count = ++skipped;
-        if (std::has_single_bit(count)) {
-            LOG_WARNING(Render_Metal, "Skipped {} draw(s): every scissor is empty", count);
-        }
-        return false;
+    // A degenerate rect is an encoder error, not an empty draw.
+    static std::atomic<u32> skipped{0};
+    const u32 count = ++skipped;
+    if (std::has_single_bit(count)) {
+        LOG_WARNING(Render_Metal, "Skipped {} draw(s): every scissor is empty", count);
     }
-    return true;
+    return false;
 }
 
 void RasterizerMetal::OpenDrawPass(DrawContext& draw) {
@@ -1223,7 +1213,7 @@ void RasterizerMetal::RecordDraw(DrawContext& draw) {
 
     const auto emit_state_and_draw = [&](auto&& record_fn) {
         if (draw.viewports_changed) {
-            const ViewportList& list = m_recorded_viewports;
+            const ViewportList& list = m_viewports.Recorded();
             if (list.count == 1) {
                 record_fn([vp = list.viewports[0], sc = list.scissors[0]](CommandContext& context) {
                     CommandContext::ViewportState& state = context.Viewports();
@@ -1447,8 +1437,8 @@ void RasterizerMetal::UpdatePipelineState() {
         .captures_outputs = draw.transform_feedback->enable != 0,
         .has_geometry_stage = inputs.has_geometry_stage,
     };
-    m_pipeline_cache.SetGraphicsState(
-        BuildFixedPipelineState(m_device, blocks, CurrentPipelineAttachments()));
+    m_pipeline_cache.SetGraphicsState(BuildFixedPipelineState(
+        m_device.SupportsDepth24Stencil8(), blocks, CurrentPipelineAttachments()));
 }
 
 PipelineAttachments RasterizerMetal::CurrentPipelineAttachments() {
@@ -1474,20 +1464,21 @@ PipelineAttachments RasterizerMetal::CurrentPipelineAttachments() {
 void RasterizerMetal::VerifyDrawContext(const DrawContext& draw) {
     const Maxwell3D::Regs& regs = maxwell3d->regs;
     const bool has_geometry_stage = m_pipeline_state_inputs.has_geometry_stage;
-    VerifyPipelineState(
-        m_pipeline_cache.GraphicsState(),
-        FromRegisters::PipelineState(m_device, regs, GuestTopology(ir_draw->command.args.topology),
-                                     has_geometry_stage, CurrentPipelineAttachments()));
+    VerifyPipelineState(m_pipeline_cache.GraphicsState(),
+                        FromRegisters::PipelineState(m_device.SupportsDepth24Stencil8(), regs,
+                                                     GuestTopology(ir_draw->command.args.topology),
+                                                     has_geometry_stage,
+                                                     CurrentPipelineAttachments()));
     VerifyDrawState(regs,
                     HostDrawState{
                         .raster = draw.raster,
                         .dynamic = m_recorded_dynamic,
                         .depth_stencil = draw.depth_stencil_state,
-                        .viewports = m_recorded_viewports,
+                        .viewports = m_viewports.Recorded(),
                     },
                     HostDrawInputs{
                         .topology = draw.topology,
-                        .viewport_target = m_viewports_target,
+                        .viewport_target = m_viewports.Target(),
                         .has_depth = m_render_pass.depth_stencil.texture != nullptr,
                         .has_stencil = m_render_pass.depth_stencil.has_stencil,
                         .needs_d24_offset = !m_device.SupportsDepth24Stencil8(),

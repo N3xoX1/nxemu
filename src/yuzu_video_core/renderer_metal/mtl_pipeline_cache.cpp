@@ -1257,7 +1257,7 @@ GraphicsPipelineCacheKey ProjectImportedGraphics(const Device& device, const Pro
     attachments.assume_readable_depth_2d = regs.zeta_enable && attachments.sample_count == 1;
     return {
         .unique_hashes = recipe.shader_hashes,
-        .state = BuildFixedPipelineState(device,
+        .state = BuildFixedPipelineState(device.SupportsDepth24Stencil8(),
                                          PipelineBlocks{
                                              .targets = targets,
                                              .raster = raster,

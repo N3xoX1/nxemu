@@ -154,6 +154,38 @@ ViewportList MakeViewports(const IR::ViewportsBlock& block, const ViewportTarget
     return list;
 }
 
+ViewportCache::Result ViewportCache::Next(const IR::ViewportsBlock& block,
+                                          const ViewportTarget& target, bool guest_changed,
+                                          bool only_vertex_writes) {
+    const bool rebuild = guest_changed || !has_built || built_target != target;
+    if (rebuild) {
+        built = MakeViewports(block, target);
+        built_target = target;
+        has_built = true;
+    }
+    const bool fallback = !built.any_scissor;
+    if (fallback && !only_vertex_writes) {
+        return Result::Skip;
+    }
+    // A skipped draw records nothing, so the fallback is compared too: a draw that only writes
+    // from its vertex stage after one would otherwise keep a scissor made for another target
+    if (!rebuild && has_recorded && fallback == recorded_fallback) {
+        return Result::Same;
+    }
+    ViewportList list = built;
+    if (fallback) {
+        list.scissors[0] = MTL::ScissorRect{0, 0, 1, 1};
+        list.count = 1;
+    }
+    recorded_fallback = fallback;
+    if (has_recorded && list.SameAs(recorded)) {
+        return Result::Same;
+    }
+    recorded = list;
+    has_recorded = true;
+    return Result::Changed;
+}
+
 MTL::ScissorRect DrawScissor(const IR::ViewportsBlock& block, size_t index, f32 scale,
                              s64 area_width, s64 area_height) {
     const ScissorBounds bounds = DrawBounds(block, index, scale, area_width, area_height);
@@ -219,7 +251,21 @@ DynamicState MakeDynamicState(const IR::RasterBlock& raster,
         // default of zero.
         .blend_color = blend.constants,
     };
-    if (IR::DepthBiasApplies(raster, topology)) {
+    // The bias of the primitive Metal rasterizes: without a geometry stage, adjacency topologies
+    // are drawn as triangles
+    bool has_bias = false;
+    switch (IrToMTL::TopologyClass(topology)) {
+    case MTL::PrimitiveTopologyClassPoint:
+        has_bias = raster.depth_bias_points != 0;
+        break;
+    case MTL::PrimitiveTopologyClassLine:
+        has_bias = raster.depth_bias_lines != 0;
+        break;
+    default:
+        has_bias = raster.depth_bias_polygons != 0;
+        break;
+    }
+    if (has_bias) {
         state.depth_bias = {raster.depth_bias_constant, raster.depth_bias_slope,
                             raster.depth_bias_clamp};
     }
