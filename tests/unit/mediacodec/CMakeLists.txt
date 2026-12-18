@@ -8,7 +8,7 @@ target_include_directories(test_mediacodec BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/stubs" "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/nxemu-video"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_mediacodec PRIVATE __ANDROID__ NXEMU_ENABLE_ANDROID_MEDIACODEC=1 FMT_HEADER_ONLY)
+target_compile_definitions(test_mediacodec PRIVATE __ANDROID__ NXEMU_ENABLE_ANDROID_MEDIACODEC=1)
 target_compile_features(test_mediacodec PRIVATE cxx_std_20)
 if(MSVC)
     target_compile_options(test_mediacodec PRIVATE /UNDEBUG "/FI${CMAKE_CURRENT_SOURCE_DIR}/hooks.h")
@@ -26,7 +26,6 @@ add_executable(test_ffmpeg_software software.cpp
 target_include_directories(test_ffmpeg_software PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_ffmpeg_software PRIVATE FMT_HEADER_ONLY)
 target_compile_features(test_ffmpeg_software PRIVATE cxx_std_20)
 if(MSVC)
     target_compile_options(test_ffmpeg_software PRIVATE /UNDEBUG)

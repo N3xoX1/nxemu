@@ -27,8 +27,8 @@ target_include_directories(nxemu_shader_profile_test_sources PUBLIC
     "${CMAKE_SOURCE_DIR}/external/vulkan-headers/include")
 target_compile_features(nxemu_shader_profile_test_sources PUBLIC cxx_std_20)
 target_compile_definitions(nxemu_shader_profile_test_sources PUBLIC
-    FMT_HEADER_ONLY NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(nxemu_shader_profile_test_sources PUBLIC Threads::Threads
+    NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(nxemu_shader_profile_test_sources PUBLIC fmt::fmt Threads::Threads
     PRIVATE zstd::zstd ${CMAKE_DL_LIBS})
 if(MSVC)
     target_compile_options(nxemu_shader_profile_test_sources PUBLIC /utf-8 /EHsc)

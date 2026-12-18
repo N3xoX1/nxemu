@@ -12,6 +12,5 @@ add_executable(test_module_setting_table
     "${CMAKE_SOURCE_DIR}/src/common/std_string.cpp"
     "${CMAKE_SOURCE_DIR}/src/common/platform.cpp")
 target_include_directories(test_module_setting_table PRIVATE "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_module_setting_table PRIVATE FMT_HEADER_ONLY)
 target_link_libraries(test_module_setting_table PRIVATE nxemu_test_support)
 nxemu_unit_test(test_module_setting_table LINUX)
