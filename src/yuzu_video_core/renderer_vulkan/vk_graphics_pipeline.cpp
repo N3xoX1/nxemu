@@ -1070,8 +1070,14 @@ void DescribeAttributes(const VideoCommon::IR::DrawBlocks& blocks,
 }
 } // namespace
 
+u64 GraphicsPipeline::BindlessMisses() const noexcept {
+    return bindless_heap ? bindless_heap->Misses() : 0;
+}
+
 template <typename Spec>
 void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
+    // A texture that found no bindless slot read the null one: such a set is resolved again
+    const u64 bindless_misses = BindlessMisses();
     DrawCache& cache = EnsureDrawCache();
     boost::container::small_vector<VideoCommon::ImageViewInOut, 8>& views = cache.descriptor_views;
     boost::container::small_vector<VideoCommon::SamplerId, 8>& samplers = cache.descriptor_samplers;
@@ -1638,7 +1644,8 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     // invalidates the resolved Vulkan image views; marking an aliased RT dirty only bumps
     // view_content, which the next draw handles via PrepareImageViewsForSample.
     if (CanPublish() && !large_cache_hit &&
-        texture_cache.ViewBindingSignal() == cached_view_binding) {
+        texture_cache.ViewBindingSignal() == cached_view_binding &&
+        BindlessMisses() == bindless_misses) {
         PublishBindings(rescaling.Data(), pre_rt_view_content);
     } else {
         UnpublishBindings();
@@ -1819,6 +1826,7 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
         }
     }
     PublishedBindings& pub = *published;
+    const u64 bindless_misses = BindlessMisses();
     const VideoCommon::Bindings::Stamp now = CurrentStamp();
     VideoCommon::Bindings::Changes changes = VideoCommon::Bindings::CompareWatched(
         pub.stamp, pub.uniforms, now, maxwell3d->UniformSignals(), watched_slots,
@@ -2027,7 +2035,7 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     }
     // Only a view_binding change invalidates the published Vulkan views; an aliased RT raising
     // view_content is stamped with pre_rt_view_content so the next draw prepares if needed.
-    if (texture_cache.ViewBindingSignal() == view_binding) {
+    if (texture_cache.ViewBindingSignal() == view_binding && BindlessMisses() == bindless_misses) {
         const std::span<const DescriptorUpdateEntry> new_entries =
             guest_descriptor_queue.Entries();
         if (!binds_only_uniform_buffers || push_images || !incremental) {

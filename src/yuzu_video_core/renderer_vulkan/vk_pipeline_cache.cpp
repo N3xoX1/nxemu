@@ -1000,6 +1000,11 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
     graphics_host_info = host_info;
     // A table cannot select a sampler variant based on the sampled view, or identify
     // individual attachment reads. Keep those decisions on the CPU when requested.
+    if (const BindlessHeap* const heap = texture_cache.GetRuntime().Bindless()) {
+        // Every graphics layout holds the global set: direct tables and arrays get what it leaves
+        graphics_host_info.max_bindless_descriptors_per_stage =
+            std::min(graphics_host_info.max_bindless_descriptors_per_stage, heap->PerDrawRoom());
+    }
     if (texture_cache.GetRuntime().Bindless() && !videoSettings.barrier_feedback_loops &&
         !videoSettings.resolution_info.active &&
         (videoSettings.max_anisotropy == AnisotropyMode::Default ||

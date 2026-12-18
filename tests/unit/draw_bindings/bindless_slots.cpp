@@ -142,6 +142,7 @@ DeviceSupport Desktop() {
         .max_per_stage_update_after_bind_sampled_images = 1048576,
         .max_per_stage_update_after_bind_samplers = 1048576,
         .max_per_stage_update_after_bind_resources = 4294967295U,
+        .max_update_after_bind_descriptors_in_all_pools = 4294967295U,
     };
 }
 
@@ -186,6 +187,53 @@ void TestFallback() {
     Check(limited && u64{limited->images} * NUM_IMAGE_KINDS + limited->samplers +
                              PER_DRAW_RESERVE <= 200000,
           "the resource limit counts images and samplers");
+
+    DeviceSupport set_limit = Desktop();
+    set_limit.max_update_after_bind_sampled_images = 300000;
+    const std::optional<Capacity> per_set = ChooseCapacity(set_limit);
+    Check(per_set && u64{per_set->images} * NUM_IMAGE_KINDS + PER_DRAW_RESERVE <= 300000,
+          "per-set limits leave room for the per-draw set");
+
+    // The minimum Vulkan allows: the pool must not take the whole device budget
+    DeviceSupport pools = Desktop();
+    pools.max_update_after_bind_descriptors_in_all_pools = 500000;
+    const std::optional<Capacity> pooled = ChooseCapacity(pools);
+    Check(pooled && u64{pooled->images} * NUM_IMAGE_KINDS + pooled->samplers <=
+                        500000 - 500000 / OTHER_POOLS_SHARE_DIVISOR,
+          "the global pool fits the update-after-bind budget of all pools");
+    pools.max_update_after_bind_descriptors_in_all_pools = 0;
+    Check(!ChooseCapacity(pools), "no update-after-bind budget falls back");
+
+    // Every graphics layout holds the global set: what it leaves bounds the per-draw sets
+    const auto fits = [](const DeviceSupport& device) {
+        const std::optional<Capacity> capacity = ChooseCapacity(device);
+        if (!capacity) {
+            return false;
+        }
+        const u64 room = PerDrawRoom(device, *capacity);
+        const u64 images = u64{capacity->images} * NUM_IMAGE_KINDS + room;
+        const u64 samplers = u64{capacity->samplers} + room;
+        return room >= PER_DRAW_RESERVE &&
+               images <= device.max_per_stage_update_after_bind_sampled_images &&
+               images <= device.max_update_after_bind_sampled_images &&
+               samplers <= device.max_per_stage_update_after_bind_samplers &&
+               samplers <= device.max_update_after_bind_samplers &&
+               u64{capacity->images} * NUM_IMAGE_KINDS + capacity->samplers + room <=
+                   device.max_per_stage_update_after_bind_resources;
+    };
+    pools.max_update_after_bind_descriptors_in_all_pools = 500000;
+    Check(fits(Desktop()) && fits(small) && fits(resources) && fits(set_limit) && fits(pools),
+          "the global set and the room left to a pipeline fit every limit");
+    DeviceSupport moltenvk = Desktop();
+    moltenvk.max_update_after_bind_sampled_images = 500000;
+    moltenvk.max_per_stage_update_after_bind_sampled_images = 500000;
+    moltenvk.max_update_after_bind_samplers = 500000;
+    moltenvk.max_per_stage_update_after_bind_samplers = 500000;
+    moltenvk.max_per_stage_update_after_bind_resources = 500000;
+    moltenvk.max_update_after_bind_descriptors_in_all_pools = 1000000;
+    Check(fits(moltenvk), "a 500000 descriptor device keeps room for direct tables");
+    Check(PerDrawRoom(Desktop(), *desktop) == 1048576 - WANTED_IMAGE_SLOTS * NUM_IMAGE_KINDS,
+          "the room is what the global set leaves");
 
     DeviceSupport tiny = Desktop();
     tiny.max_per_stage_update_after_bind_sampled_images = 8192;

@@ -305,6 +305,8 @@ struct DeviceSupport {
     u32 max_per_stage_update_after_bind_sampled_images{};
     u32 max_per_stage_update_after_bind_samplers{};
     u32 max_per_stage_update_after_bind_resources{};
+    /// Descriptors every update-after-bind pool of the device can hold together
+    u32 max_update_after_bind_descriptors_in_all_pools{};
 };
 
 /// Sizes of the global set
@@ -320,11 +322,17 @@ constexpr u32 MIN_SAMPLER_SLOTS = 512;
 /// The most it takes: views and samplers beyond these are rare enough to read the null slot
 constexpr u32 WANTED_IMAGE_SLOTS = MAX_SLOTS;
 constexpr u32 WANTED_SAMPLER_SLOTS = 4096;
-/// Descriptors per stage left to the per-draw set of a pipeline
-constexpr u32 PER_DRAW_RESERVE = 1024;
+/// Descriptors per stage left at least to the per-draw set of a pipeline: direct texture tables
+/// take one descriptor per pool entry
+constexpr u32 PER_DRAW_RESERVE = 16384;
+/// Part of the device budget of update-after-bind descriptors left to other pools: the per-draw
+/// pools are created update-after-bind too on MoltenVK
+constexpr u32 OTHER_POOLS_SHARE_DIVISOR = 4;
 
 /// The capacity of the global set on a device, or nothing when it cannot hold one. The per-stage
-/// limits count every set of a pipeline layout, so room is kept for the per-draw set.
+/// and per-set limits count every set of a pipeline layout, so room is kept for the per-draw set.
+/// Its pool takes at most what the device allows in all update-after-bind pools, less a share
+/// for the other pools.
 [[nodiscard]] inline std::optional<Capacity> ChooseCapacity(const DeviceSupport& device) noexcept {
     if (!device.sampled_image_update_after_bind || !device.partially_bound ||
         !device.update_unused_while_pending || !device.sampled_image_array_non_uniform_indexing ||
@@ -332,11 +340,13 @@ constexpr u32 PER_DRAW_RESERVE = 1024;
         return std::nullopt;
     }
     const auto room = [](u32 limit) noexcept { return limit > PER_DRAW_RESERVE ? limit - PER_DRAW_RESERVE : 0U; };
-    const u32 image_limit = std::min({device.max_update_after_bind_sampled_images,
+    const u32 image_limit = std::min({room(device.max_update_after_bind_sampled_images),
                                       room(device.max_per_stage_update_after_bind_sampled_images)});
-    const u32 sampler_limit = std::min({device.max_update_after_bind_samplers,
+    const u32 sampler_limit = std::min({room(device.max_update_after_bind_samplers),
                                         room(device.max_per_stage_update_after_bind_samplers)});
-    const u32 resource_limit = room(device.max_per_stage_update_after_bind_resources);
+    const u32 all_pools = device.max_update_after_bind_descriptors_in_all_pools;
+    const u32 resource_limit = std::min(room(device.max_per_stage_update_after_bind_resources),
+                                        all_pools - all_pools / OTHER_POOLS_SHARE_DIVISOR);
     u32 images = std::min(WANTED_IMAGE_SLOTS, image_limit / NUM_IMAGE_KINDS);
     u32 samplers = std::min(WANTED_SAMPLER_SLOTS, sampler_limit);
     // Both kinds of descriptors count as resources of every stage
@@ -349,6 +359,21 @@ constexpr u32 PER_DRAW_RESERVE = 1024;
         return std::nullopt;
     }
     return Capacity{.images = images, .samplers = samplers};
+}
+
+/// Sampled descriptors per stage the per-draw set of a pipeline may take beside the global set.
+/// Every graphics layout holds the global set, so the update-after-bind limits count both.
+[[nodiscard]] inline u32 PerDrawRoom(const DeviceSupport& device, const Capacity& capacity) noexcept {
+    const u64 images = u64{capacity.images} * NUM_IMAGE_KINDS;
+    const u64 samplers = capacity.samplers;
+    const auto left = [](u32 limit, u64 used) noexcept {
+        return limit > used ? static_cast<u32>(limit - used) : 0U;
+    };
+    return std::min({left(device.max_update_after_bind_sampled_images, images),
+                     left(device.max_per_stage_update_after_bind_sampled_images, images),
+                     left(device.max_update_after_bind_samplers, samplers),
+                     left(device.max_per_stage_update_after_bind_samplers, samplers),
+                     left(device.max_per_stage_update_after_bind_resources, images + samplers)});
 }
 
 /// Whether bindless is used, from the device and the mode. On cannot force a device that lacks a

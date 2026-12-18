@@ -44,6 +44,11 @@ public:
     [[nodiscard]] static std::optional<VideoCommon::Bindless::Capacity> Choose(
         const Device& device);
 
+    /// Sampled descriptors per stage a pipeline's own sets may take beside the global set
+    [[nodiscard]] u32 PerDrawRoom() const noexcept {
+        return per_draw_room;
+    }
+
     [[nodiscard]] VkDescriptorSetLayout SetLayout() const noexcept {
         return *set_layout;
     }
@@ -144,6 +149,7 @@ private:
     std::vector<VkDescriptorImageInfo> infos;
     std::vector<VkWriteDescriptorSet> descriptor_writes;
     u64 reported_misses{};
+    u32 per_draw_room{};
     bool has_null_descriptors{};
 };
 

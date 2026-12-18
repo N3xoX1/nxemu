@@ -15,16 +15,13 @@ namespace {
 constexpr VkDescriptorBindingFlags BINDING_FLAGS = VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
                                                    VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
                                                    VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
-} // Anonymous namespace
 
-std::optional<VideoCommon::Bindless::Capacity> BindlessHeap::Choose(const Device& device) {
-    const VideoCommon::Bindless::Mode mode =
-        VideoCommon::Bindless::ParseMode(std::getenv("NXEMU_BINDLESS"));
+VideoCommon::Bindless::DeviceSupport Support(const Device& device) {
     const VkPhysicalDeviceDescriptorIndexingFeatures& features =
         device.DescriptorIndexingFeatures();
     const VkPhysicalDeviceDescriptorIndexingProperties& properties =
         device.DescriptorIndexingProperties();
-    const VideoCommon::Bindless::DeviceSupport support{
+    return VideoCommon::Bindless::DeviceSupport{
         .sampled_image_update_after_bind =
             features.descriptorBindingSampledImageUpdateAfterBind != VK_FALSE,
         .partially_bound = features.descriptorBindingPartiallyBound != VK_FALSE,
@@ -41,7 +38,16 @@ std::optional<VideoCommon::Bindless::Capacity> BindlessHeap::Choose(const Device
         .max_per_stage_update_after_bind_samplers =
             properties.maxPerStageDescriptorUpdateAfterBindSamplers,
         .max_per_stage_update_after_bind_resources = properties.maxPerStageUpdateAfterBindResources,
+        .max_update_after_bind_descriptors_in_all_pools =
+            properties.maxUpdateAfterBindDescriptorsInAllPools,
     };
+}
+} // Anonymous namespace
+
+std::optional<VideoCommon::Bindless::Capacity> BindlessHeap::Choose(const Device& device) {
+    const VideoCommon::Bindless::Mode mode =
+        VideoCommon::Bindless::ParseMode(std::getenv("NXEMU_BINDLESS"));
+    const VideoCommon::Bindless::DeviceSupport support = Support(device);
     const std::optional<VideoCommon::Bindless::Capacity> capacity =
         VideoCommon::Bindless::Resolve(mode, support);
     if (mode == VideoCommon::Bindless::Mode::Off) {
@@ -59,7 +65,8 @@ std::optional<VideoCommon::Bindless::Capacity> BindlessHeap::Choose(const Device
 BindlessHeap::BindlessHeap(const Device& device_, Scheduler& scheduler_,
                            VideoCommon::Bindless::Capacity capacity)
     : device{device_}, scheduler{scheduler_}, images{capacity.images},
-      samplers{capacity.samplers} {
+      samplers{capacity.samplers},
+      per_draw_room{VideoCommon::Bindless::PerDrawRoom(Support(device_), capacity)} {
     std::array<VkDescriptorSetLayoutBinding, NUM_IMAGE_KINDS + 1> bindings{};
     std::array<VkDescriptorBindingFlags, NUM_IMAGE_KINDS + 1> flags{};
     for (u32 binding = 0; binding < NUM_IMAGE_KINDS + 1; ++binding) {

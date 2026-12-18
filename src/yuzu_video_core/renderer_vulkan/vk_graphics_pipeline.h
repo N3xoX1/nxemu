@@ -354,6 +354,7 @@ private:
             published->valid = false;
         }
     }
+    [[nodiscard]] u64 BindlessMisses() const noexcept;
 
     [[nodiscard]] static constexpr u64 ShaderSig(const GraphicsPipelineCacheKey& k) noexcept {
         return k.unique_hashes[1] ^ (k.unique_hashes[5] * 0x9e3779b97f4a7c15ULL);
