@@ -1,10 +1,6 @@
 add_library(yuzu_common STATIC
-    android/performance_hint.cpp
-    android/performance_hint.h
     address_space.cpp
     alignment.h
-    announce_multiplayer_room.h
-    atomic_helpers.h
     bit_cast.h
     bit_field.h
     bit_util.h
@@ -20,7 +16,6 @@ add_library(yuzu_common STATIC
     error.cpp
     error.h
     expected.h
-    fixed_point.h
     fs/file.cpp
     fs/file.h
     fs/filesystem_interfaces.cpp
@@ -46,8 +41,6 @@ add_library(yuzu_common STATIC
     logging/log_entry.h
     logging/text_formatter.cpp
     logging/text_formatter.h
-    lz4_compression.cpp
-    lz4_compression.h
     make_unique_for_overwrite.h
     math_util.h
     overflow.h
@@ -59,8 +52,6 @@ add_library(yuzu_common STATIC
     quaternion.h
     range_sets.h
     range_sets.inc
-    reader_writer_queue.h
-    ring_buffer.h
     scope_exit.h
     scratch_buffer.h
     socket_types.h
@@ -76,7 +67,6 @@ add_library(yuzu_common STATIC
     thread.cpp
     thread.h
     thread_worker.h
-    threadsafe_queue.h
     tiny_mt.h
     tree.h
     typed_address.h
@@ -91,24 +81,11 @@ add_library(yuzu_common STATIC
     wall_clock.h
     yuzu_assert.cpp
     yuzu_assert.h
-    zbic_compression.cpp
-    zbic_compression.h
     zstd_compression.cpp
     zstd_compression.h
 )
 
-if (NOT WIN32)
-  target_sources(yuzu_common PRIVATE
-    signal_chain.cpp
-    signal_chain.h
-  )
-endif()
-
 if(ANDROID)
-    option(NXEMU_ENABLE_ANDROID_ADPF "Enable Android GPU and Vulkan worker performance hints" ON)
-    if(NXEMU_ENABLE_ANDROID_ADPF)
-        target_compile_definitions(yuzu_common PRIVATE NXEMU_ENABLE_ANDROID_ADPF=1)
-    endif()
     target_link_libraries(yuzu_common PRIVATE ${CMAKE_DL_LIBS})
     target_sources(yuzu_common PRIVATE
         android/java_bridge.cpp
@@ -141,10 +118,6 @@ if(NOT MSVC)
     set_source_files_properties(stb.cpp PROPERTIES COMPILE_OPTIONS "-Wno-implicit-fallthrough;-Wno-missing-declarations;-Wno-missing-field-initializers")
 endif()
 
-set_source_files_properties(zbic_compression.cpp PROPERTIES
-    INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/external/zbic/src"
-    COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:Clang,GNU>:-Wno-unused-function;-Wno-missing-declarations;-Wno-shadow>")
-
 if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   # Public headers call sized operator delete; their consumers need Clang's
   # opt-in as well, especially when using Linux libstdc++.
@@ -166,7 +139,7 @@ target_include_directories(yuzu_common PUBLIC
 )
 
 target_link_libraries(yuzu_common PUBLIC Boost::headers fmt::fmt stb::headers Threads::Threads)
-target_link_libraries(yuzu_common PRIVATE lz4::lz4 zstd::zstd)
+target_link_libraries(yuzu_common PRIVATE zstd::zstd)
 
 if(APPLE)
     find_library(YUZU_COMMON_COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)

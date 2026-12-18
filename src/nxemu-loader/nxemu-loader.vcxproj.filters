@@ -318,6 +318,12 @@
     <ClCompile Include="loader_settings.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="core\lz4_compression.cpp">
+      <Filter>Source Files\core</Filter>
+    </ClCompile>
+    <ClCompile Include="core\zbic_compression.cpp">
+      <Filter>Source Files\core</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="system_loader.h">
@@ -610,6 +616,12 @@
     </ClInclude>
     <ClInclude Include="loader_settings_identifiers.h">
       <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="core\lz4_compression.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
+    <ClInclude Include="core\zbic_compression.h">
+      <Filter>Header Files\core</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>

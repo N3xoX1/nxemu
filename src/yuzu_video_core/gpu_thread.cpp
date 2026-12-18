@@ -6,7 +6,7 @@
 #include <chrono>
 #include <unistd.h>
 #include <vector>
-#include "yuzu_common/android/performance_hint.h"
+#include "yuzu_video_core/android/performance_hint.h"
 #endif
 
 #include "yuzu_common/yuzu_assert.h"

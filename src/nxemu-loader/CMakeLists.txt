@@ -33,6 +33,10 @@ target_link_libraries(nxemu-loader PRIVATE
     zstd::zstd
 )
 
+set_source_files_properties(core/zbic_compression.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/external/zbic/src"
+    COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:Clang,GNU>:-Wno-unused-function;-Wno-missing-declarations;-Wno-shadow>")
+
 if(WIN32)
     target_compile_definitions(nxemu-loader PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()

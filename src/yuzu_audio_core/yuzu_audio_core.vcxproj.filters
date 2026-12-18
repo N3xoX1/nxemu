@@ -614,6 +614,18 @@
       <Filter>sink</Filter>
     </ClInclude>
     <ClInclude Include="audio_types.h" />
+    <ClInclude Include="renderer\fixed_point.h">
+      <Filter>renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="sink\atomic_helpers.h">
+      <Filter>sink</Filter>
+    </ClInclude>
+    <ClInclude Include="sink\reader_writer_queue.h">
+      <Filter>sink</Filter>
+    </ClInclude>
+    <ClInclude Include="sink\ring_buffer.h">
+      <Filter>sink</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <Filter Include="adsp">

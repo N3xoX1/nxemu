@@ -12,7 +12,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "yuzu_common/atomic_helpers.h"
+#include "yuzu_audio_core/sink/atomic_helpers.h"
 
 #if __cplusplus > 199711L || _MSC_VER >= 1700 // C++11 or VS2012
 #include <chrono>

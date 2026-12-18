@@ -7,7 +7,7 @@
 
 #include "yuzu_audio_core/renderer/command/data_source/decode.h"
 #include "yuzu_audio_core/renderer/command/resample/resample.h"
-#include "yuzu_common/fixed_point.h"
+#include "yuzu_audio_core/renderer/fixed_point.h"
 #include "yuzu_common/guest_memory.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/scratch_buffer.h"

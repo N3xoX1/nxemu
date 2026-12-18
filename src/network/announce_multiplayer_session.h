@@ -9,7 +9,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
-#include "yuzu_common/announce_multiplayer_room.h"
+#include "network/announce_multiplayer_room.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/thread.h"
 
