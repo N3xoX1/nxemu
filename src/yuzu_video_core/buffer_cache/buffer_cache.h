@@ -630,6 +630,10 @@ void BufferCache<P>::UpdateGraphicsBuffers(bool is_indexed) {
 template <class P>
 void BufferCache<P>::UpdateGeometryBuffers(bool is_indexed, bool is_indirect,
                                            bool captures_outputs) {
+    // The draws taking this path bind no sparse buffer: the last draw's must not alias theirs
+    ++sparse_bind_tick;
+    has_bound_sparse = false;
+    has_written_sparse = false;
     BufferOperations([&] {
         if (is_indexed) {
             UpdateIndexBuffer();
