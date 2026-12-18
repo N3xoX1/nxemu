@@ -87,6 +87,10 @@ public:
     /// Update the pipeline to the current execution context.
     bool UpdateGraphicsPipeline(GraphicsPipeline* pipeline);
 
+    [[nodiscard]] bool IsGraphicsPipelineBound(const GraphicsPipeline* pipeline) const noexcept {
+        return state.graphics_pipeline == pipeline;
+    }
+
     /// Update the rescaling state. Returns true if the state has to be updated.
     bool UpdateRescaling(bool is_rescaling);
 

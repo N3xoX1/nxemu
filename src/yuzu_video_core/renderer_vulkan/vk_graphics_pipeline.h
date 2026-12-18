@@ -516,6 +516,8 @@ private:
     std::atomic_bool build_complete{false};
     bool uses_push_descriptor{false};
     bool dynamic_topology{};
+    /// Native transform feedback: the capture buffers are resolved at each draw
+    bool captures_outputs{};
     bool writes_storage{};
     /// A stage searches storage buffer windows over memory reached through loaded pointers
     bool uses_pointer_windows{};

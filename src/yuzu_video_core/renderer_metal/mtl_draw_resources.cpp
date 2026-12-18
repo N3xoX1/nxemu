@@ -157,14 +157,19 @@ void RasterizerMetal::ConfigureGraphicsResources(
                                 : 0,
             .view_content = m_texture_cache.ViewContentSignal(),
             .tick = current_tick,
+            .guest_sync = m_buffer_cache.GuestSyncSignal(),
             .linked_samplers = via_header_index,
         };
         if (const GraphicsPipeline::PublishedHandles* const pub = pipeline.GetPublishedHandles();
             pub != nullptr && pub->valid) {
             published_changes = VideoCommon::Bindings::CompareWatched(
                 pub->stamp, pub->uniforms, published_now, maxwell3d->UniformSignals(),
-                pipeline.WatchedSlots(), ~u64{0}, [&](u32 buffer_index) noexcept {
+                pipeline.WatchedSlots(), ~u64{0},
+                [&](u32 buffer_index) noexcept {
                     return m_buffer_cache.BufferWriteVersion(VideoCommon::BufferId{buffer_index});
+                },
+                [&](DAddr begin, DAddr end) noexcept {
+                    return m_buffer_cache.HasUnreportedCpuWrites(begin, end);
                 });
             reused_published_textures =
                 !published_changes.replace_all && !published_changes.textures;
@@ -517,12 +522,17 @@ void RasterizerMetal::ConfigureGraphicsResources(
                                                ir_draw->raster->restart_index,
                                                GuestTopology(ir_draw->command.args.topology));
     if (reused_published_textures && owns_buffer_state) {
-        m_buffer_cache.UpdateGeometryBuffers(is_indexed, false);
+        // The indirect arguments are resolved only while DrawIndirect has set them
+        m_buffer_cache.UpdateGeometryBuffers(is_indexed, /*is_indirect=*/true);
         for_each_stage([&](size_t, size_t stage, const CompactStageInfo&) {
             if (published_changes.uniforms[stage] != 0) {
                 m_buffer_cache.UpdateUniformBuffersMask(stage, published_changes.uniforms[stage]);
             }
         });
+        // A buffer joined meanwhile cleared the bindings of the slots kept from the last draw
+        if (m_buffer_cache.BindingSignal() != published_now.buffer_binding) {
+            m_buffer_cache.UpdateGraphicsBuffers(is_indexed);
+        }
     } else {
         m_buffer_cache.UpdateGraphicsBuffers(is_indexed);
         if (can_use_published && pipeline.BindsOnlyUniformBuffers()) {

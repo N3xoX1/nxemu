@@ -404,6 +404,8 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
     device_memory.InvalidateNativeReadRegion(*cpu_dest_address, amount);
     runtime.CopyBuffer(dest_buffer, src_buffer, copies, true);
     MarkBufferContentChanged(dest_buffer, *cpu_dest_address, amount);
+    // Guest memory is written below without WriteMemory: copies of it made on the CPU are stale
+    content_signal.Raise();
     if (has_new_downloads) {
         MarkRegionAsGpuModified(*cpu_dest_address, amount);
     }
@@ -624,12 +626,16 @@ void BufferCache<P>::UpdateGraphicsBuffers(bool is_indexed) {
 }
 
 template <class P>
-void BufferCache<P>::UpdateGeometryBuffers(bool is_indexed, bool is_indirect) {
+void BufferCache<P>::UpdateGeometryBuffers(bool is_indexed, bool is_indirect,
+                                           bool captures_outputs) {
     BufferOperations([&] {
         if (is_indexed) {
             UpdateIndexBuffer();
         }
         UpdateVertexBuffers();
+        if (captures_outputs) {
+            UpdateTransformFeedbackBuffers();
+        }
         if (is_indirect && current_draw_indirect) {
             UpdateDrawIndirect();
         }
@@ -2054,6 +2060,8 @@ void BufferCache<P>::UpdateIndexBuffer() {
             .size = inline_index_size,
             .buffer_id = inline_buffer_id,
         };
+        // The next guest range must not find the inline buffer as its own
+        channel_state->index_source = {};
         return;
     }
 

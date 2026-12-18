@@ -292,8 +292,10 @@ public:
     void UpdateGraphicsBuffers(bool is_indexed);
 
     /// Updates only the index, vertex (and optional indirect) buffers, for a draw that keeps its
-    /// other bindings
-    void UpdateGeometryBuffers(bool is_indexed, bool is_indirect = false);
+    /// other bindings. A pipeline that captures its outputs resolves its capture buffers too: no
+    /// signal follows their addresses.
+    void UpdateGeometryBuffers(bool is_indexed, bool is_indirect = false,
+                               bool captures_outputs = false);
 
     /// Updates only the uniform buffers named by `mask` for `stage`
     void UpdateUniformBuffersMask(size_t stage, u32 mask);
@@ -610,7 +612,17 @@ public:
 
     /// Writes to pages already CPU-modified go unreported until the guest synchronizes
     void OnGuestSynchronization() noexcept {
-        content_signal.Raise();
+        guest_sync_signal.Raise();
+    }
+
+    [[nodiscard]] u64 GuestSyncSignal() const noexcept {
+        return guest_sync_signal.Value();
+    }
+
+    /// True when CPU writes to the range may have gone unreported: one of its pages is already
+    /// CPU-modified, or untracked
+    [[nodiscard]] bool HasUnreportedCpuWrites(DAddr begin, DAddr end) const noexcept {
+        return memory_tracker.HasCpuWork(begin, end - begin);
     }
 
     [[nodiscard]] std::pair<Buffer*, u32> GetDrawIndirectCount();
@@ -942,6 +954,7 @@ private:
     Bindings::LocalSignal binding_signal;
     Bindings::LocalSignal cpu_dirty_signal;
     Bindings::Signal content_signal;
+    Bindings::Signal guest_sync_signal;
     bool had_const_buffer_write = false;
     const void* graphics_state_owner = nullptr;
     const void* graphics_state_channel = nullptr;

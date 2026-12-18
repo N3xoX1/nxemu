@@ -773,6 +773,7 @@ GraphicsPipeline::GraphicsPipeline(
         }
     }
     dynamic_topology = !vtg && UsesDynamicTopology(key);
+    captures_outputs = key.state.xfb_enabled != 0;
     binds_only_uniform_buffers = std::ranges::all_of(stage_infos, [](const CompactStageInfo& info) {
         return VideoCommon::Bindings::BindsOnlyUniformBuffers(info);
     });
@@ -1691,6 +1692,7 @@ VideoCommon::Bindings::Stamp GraphicsPipeline::CurrentStamp() const {
             texture_cache.GraphicsTablesTracked() ? texture_cache.ViewBindingSignal() : 0,
         .view_content = texture_cache.ViewContentSignal(),
         .tick = scheduler.CurrentTick(),
+        .guest_sync = buffer_cache.GuestSyncSignal(),
         .linked_samplers = HasLinkedSamplers(),
     };
 }
@@ -1764,8 +1766,12 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     const VideoCommon::Bindings::Stamp now = CurrentStamp();
     VideoCommon::Bindings::Changes changes = VideoCommon::Bindings::CompareWatched(
         pub.stamp, pub.uniforms, now, maxwell3d->UniformSignals(), watched_slots,
-        pub.streamed_uniform_mask, [&](u32 buffer_index) noexcept {
+        pub.streamed_uniform_mask,
+        [&](u32 buffer_index) noexcept {
             return buffer_cache.BufferWriteVersion(VideoCommon::BufferId{buffer_index});
+        },
+        [&](DAddr begin, DAddr end) noexcept {
+            return buffer_cache.HasUnreportedCpuWrites(begin, end);
         });
     if (changes.replace_all) {
         return false;
@@ -1788,7 +1794,7 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     if (unchanged && (binds_only_uniform_buffers || ReuseReadOnlyBuffers(now.tick))) {
         // Nothing was recorded since the last draw of the set: its pipeline, descriptor set and
         // push constants are still bound. Only the draw range changes.
-        buffer_cache.UpdateGeometryBuffers(is_indexed, is_indirect);
+        buffer_cache.UpdateGeometryBuffers(is_indexed, is_indirect, captures_outputs);
         if (buffer_cache.BindingSignal() != now.buffer_binding) {
             return false;
         }
@@ -1803,6 +1809,20 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
         texture_cache.CheckFeedbackLoop(cache.descriptor_views);
         // A feedback loop barrier or an 8-bit index conversion ends the render pass
         RequestRenderPass();
+        // Buffer uploads or an alias copy may have invalidated all graphics state
+        if (!scheduler.IsGraphicsPipelineBound(this)) {
+            return false;
+        }
+        if (dynamic_topology) {
+            // List and strip draws share the pipeline and its bindings
+            const VkPrimitiveTopology topology{MaxwellToVK::PrimitiveTopology(device, DrawTopology())};
+            if (topology != bound_topology) {
+                bound_topology = topology;
+                scheduler.Record([topology](vk::CommandBuffer cmdbuf) {
+                    cmdbuf.SetPrimitiveTopologyEXT(topology);
+                });
+            }
+        }
         pub.stamp = now;
         pub.stamp.view_content = pre_rt_view_content;
         maxwell3d->UniformSignals().ObserveWrites();
@@ -1828,7 +1848,7 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
         push_images = refresh == TextureRefresh::Changed || changes.view_binding;
     }
     if (owns_buffer_state) {
-        buffer_cache.UpdateGeometryBuffers(is_indexed, is_indirect);
+        buffer_cache.UpdateGeometryBuffers(is_indexed, is_indirect, captures_outputs);
         for (u32 mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
             const size_t stage = static_cast<size_t>(std::countr_zero(mask));
             if (changes.uniforms[stage] != 0) {

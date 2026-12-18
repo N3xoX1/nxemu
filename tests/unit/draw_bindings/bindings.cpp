@@ -11,10 +11,12 @@
 // is a stale binding.
 
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <optional>
 #include <random>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -45,6 +47,23 @@ void TestSignals() {
     Check(first != 0, "a signal never reads zero, the value of untracked state");
     signal.Raise();
     Check(signal.Value() == first + 1, "a raise moves the signal");
+
+    // Guest synchronizations raise signals without the cache mutex the other writers hold
+    constexpr u64 RAISES = 2000000;
+    const u64 before = signal.Value();
+    std::atomic<int> ready{0};
+    const auto raise_all = [&signal, &ready] {
+        ready.fetch_add(1);
+        while (ready.load() < 2) {
+        }
+        for (u64 i = 0; i < RAISES; ++i) {
+            signal.Raise();
+        }
+    };
+    std::thread other{raise_all};
+    raise_all();
+    other.join();
+    Check(signal.Value() == before + 2 * RAISES, "concurrent raises are never lost");
 }
 
 void TestUniformSignals() {
@@ -131,9 +150,19 @@ void TestCompareWatched() {
     const Stamp stamp = BaseStamp();
     WatchedVersions seen;
     seen.Take(table, signals, stamp.mapping, range_of, buf_info_of);
+    // Ranges [begin, end) holding a CPU-modified page: writes there go unreported
+    std::vector<std::pair<DAddr, DAddr>> unreported;
+    const auto has_unreported = [&](DAddr begin, DAddr end) noexcept {
+        for (const std::pair<DAddr, DAddr>& range : unreported) {
+            if (begin < range.second && range.first < end) {
+                return true;
+            }
+        }
+        return false;
+    };
     const auto compare_with_bufs = [&](const Stamp& now, u64 streamed_mask = ~u64{0}) {
         return CompareWatched(stamp, seen, now, signals, table, streamed_mask,
-                              [&](u32 id) noexcept { return buf_versions[id]; });
+                              [&](u32 id) noexcept { return buf_versions[id]; }, has_unreported);
     };
 
     Check(compare_with_bufs(stamp).None(), "nothing changed");
@@ -184,6 +213,30 @@ void TestCompareWatched() {
           "write to handle slot's buffer triggers texture refresh only");
     buf_versions[2] = 20;
 
+    // A guest synchronization checks only the slots whose writes may have gone unreported
+    now = stamp;
+    ++now.guest_sync;
+    Check(compare_with_bufs(now).None(), "a synchronization with every page reported changes nothing");
+    unreported.push_back({0x9000, 0xA000});
+    Check(compare_with_bufs(now).None(), "an unreported write elsewhere changes nothing");
+    unreported.push_back({0x2080, 0x2081});
+    changes = compare_with_bufs(now);
+    Check(changes.uniforms[0] == 0b01 && !changes.textures && changes.dirty_slots_mask == 1ULL,
+          "an unreported write to a uniform slot uploads it again after a synchronization");
+    unreported.back() = {0x40FF, 0x4100};
+    changes = compare_with_bufs(now);
+    Check(changes.uniforms[0] == 0 && changes.textures && changes.dirty_slots_mask == 2ULL,
+          "an unreported write to a handle slot reads the handles again after a synchronization");
+    Check(compare_with_bufs(stamp).None(), "unreported writes wait for a synchronization");
+    unreported.clear();
+    // Another use uploaded the unreported bytes before the synchronization: the page is tracked
+    // again, only the version of its buffer shows the write
+    ++buf_versions[1];
+    changes = compare_with_bufs(now);
+    Check(changes.uniforms[0] == 0b01 && changes.dirty_slots_mask == 1ULL,
+          "an upload of unreported bytes is seen after a synchronization");
+    buf_versions[1] = 10;
+
     now = stamp;
     ++now.view_binding;
     changes = compare_with_bufs(now);
@@ -233,7 +286,7 @@ void TestCompareWatched() {
     seen.Take(table, signals, remapped.mapping, range_of, buf_info_of);
     signals.PushWrite(0x6020, 0x10);
     changes = CompareWatched(remapped, seen, remapped, signals, table, ~u64{0},
-                             [&](u32 id) noexcept { return buf_versions[id]; });
+                             [&](u32 id) noexcept { return buf_versions[id]; }, has_unreported);
     Check(changes.uniforms[0] == 0b01 && !changes.textures,
           "mapping change refreshes watched slot device ranges for subsequent CBData writes");
     seen.Take(table, signals, remapped.mapping, range_of, buf_info_of);
@@ -243,7 +296,7 @@ void TestCompareWatched() {
         signals.PushWrite(0x90000 + i * 0x100, 0x10);
     }
     changes = CompareWatched(remapped, seen, remapped, signals, table, ~u64{0},
-                             [&](u32 id) noexcept { return buf_versions[id]; });
+                             [&](u32 id) noexcept { return buf_versions[id]; }, has_unreported);
     Check(changes.uniforms[0] == 0b01 && changes.textures,
           "overflowed write history marks every watched slot dirty");
 }
@@ -317,6 +370,11 @@ struct World {
     u32 next_buffer = 1;
     std::vector<bool> live_buffers{false};
     std::vector<u32> buffer_write_versions{0};
+    // Memory tracker: a write to a page already CPU-modified raises nothing. Such writes are
+    // only promised to be seen after the next guest synchronization.
+    std::array<bool, NUM_DEVICE_PAGES> cpu_modified{};
+    std::array<bool, NUM_DEVICE_PAGES> unreported_pending{};
+    Signal guest_sync;
     u64 tick = 1;
     u64 frame = 1;
     // Texture cache
@@ -332,6 +390,8 @@ struct World {
     GeometryStamp index_sync_stamp;
     DAddr index_sync_address{};
     u32 index_sync_buffer{};
+    // One buffer covers the index range in the cache: here, the buffers of both of its pages
+    std::array<u32, 2> index_sync_versions{};
     u64 index_sync_dirty{};
     Bytes index_bytes{};
 
@@ -369,9 +429,52 @@ struct World {
 
     void CpuWrite(DAddr address, u8 value) {
         guest[address] = value;
-        MarkPageBufferDirty(address);
+        const u32 page = static_cast<u32>(address / PAGE_SIZE);
+        if (cpu_modified[page]) {
+            unreported_pending[page] = true;
+        } else {
+            cpu_modified[page] = true;
+            MarkPageBufferDirty(address);
+            buffer_content.Raise();
+        }
+        TextureWrite(address);
+    }
+
+    void GuestSynchronization() {
+        guest_sync.Raise();
+        unreported_pending.fill(false);
+    }
+
+    /// SynchronizeBuffer: the CPU-modified bytes are uploaded and the page is tracked again
+    void UploadPage(u32 page) {
+        if (!cpu_modified[page]) {
+            return;
+        }
+        cpu_modified[page] = false;
+        if (const u32 id = page_buffer[page]; id != 0) {
+            ++buffer_write_versions[id];
+        }
+    }
+
+    /// DMACopy: the destination is synchronized, then written in the buffer and in guest memory
+    void DmaWrite(DAddr address, u8 value) {
+        UploadPage(static_cast<u32>(address / PAGE_SIZE));
+        guest[address] = value;
+        const u32 page = static_cast<u32>(address / PAGE_SIZE);
+        if (const u32 id = page_buffer[page]; id != 0) {
+            ++buffer_write_versions[id];
+        }
         buffer_content.Raise();
         TextureWrite(address);
+    }
+
+    bool HasUnreportedWrites(DAddr begin, DAddr end) const {
+        for (DAddr page = begin / PAGE_SIZE; page * PAGE_SIZE < end; ++page) {
+            if (cpu_modified[page]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void GpuWrite(DAddr address, u8 value) {
@@ -492,6 +595,7 @@ struct World {
             .view_binding = tables_tracked ? view_binding.Value() : 0,
             .view_content = view_content.Value(),
             .tick = tick,
+            .guest_sync = guest_sync.Value(),
             .linked_samplers = false,
         };
     }
@@ -558,7 +662,8 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
     } else {
         const Changes changes = CompareWatched(
             pipeline.stamp, pipeline.uniforms_seen, now, channel.uniform_signals, pipeline.watched,
-            ~u64{0}, [&](u32 id) noexcept { return world.buffer_write_versions[id]; });
+            ~u64{0}, [&](u32 id) noexcept { return world.buffer_write_versions[id]; },
+            [&](DAddr begin, DAddr end) noexcept { return world.HasUnreportedWrites(begin, end); });
         if (changes.replace_all) {
             ResolveAll(world, pipeline);
             ++stats.replaced;
@@ -603,6 +708,10 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
             ++stats.kept_uniforms;
             const UniformPart& kept = pipeline.uniforms[stage][slot];
             const UniformPart fresh = world.ResolveUniform(stage, slot);
+            if (kept.enabled && world.unreported_pending[kept.address / PAGE_SIZE]) {
+                // Written unreported since the last synchronization: may still be stale
+                continue;
+            }
             Check(kept.enabled == fresh.enabled,
                   "fuzz: a kept uniform slot was enabled or disabled");
             if (kept.enabled && fresh.enabled) {
@@ -613,7 +722,9 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
             }
         }
     }
-    if (kept_texture) {
+    const UniformPart handle_slot = world.ResolveUniform(1, 0);
+    if (kept_texture &&
+        !(handle_slot.enabled && world.unreported_pending[handle_slot.address / PAGE_SIZE])) {
         ++stats.kept_textures;
         const TexturePart fresh = world.ResolveTexture();
         Check(pipeline.texture.handle == fresh.handle, "fuzz: a kept texture read a stale handle");
@@ -623,6 +734,9 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
     }
     // Index buffer: synchronized via per-buffer write_version and GeometryStamp
     const u32 idx_buf = world.BufferOf(channel.index_address);
+    const std::array<u32, 2> index_versions{
+        world.buffer_write_versions[idx_buf],
+        world.buffer_write_versions[world.BufferOf(channel.index_address + SLOT_SIZE - 1)]};
     const GeometryStamp geometry{
         .channel = &channel,
         .buffer_binding = world.buffer_binding.Value(),
@@ -636,17 +750,22 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
         geometry.tick == world.index_sync_stamp.tick &&
         channel.index_address == world.index_sync_address &&
         idx_buf == world.index_sync_buffer &&
+        index_versions == world.index_sync_versions &&
         world.cpu_dirty_signal.Value() == world.index_sync_dirty) {
         ++stats.kept_indices;
         Bytes fresh{};
         std::memcpy(fresh.data(), world.guest.data() + channel.index_address, SLOT_SIZE);
         Check(fresh == world.index_bytes, "fuzz: kept index bytes are stale");
     } else {
+        // SynchronizeBuffer of the index range: its pages are tracked again
+        world.UploadPage(static_cast<u32>(channel.index_address / PAGE_SIZE));
+        world.UploadPage(static_cast<u32>((channel.index_address + SLOT_SIZE - 1) / PAGE_SIZE));
         std::memcpy(world.index_bytes.data(), world.guest.data() + channel.index_address,
                     SLOT_SIZE);
         world.index_sync_stamp = geometry;
         world.index_sync_address = channel.index_address;
         world.index_sync_buffer = idx_buf;
+        world.index_sync_versions = index_versions;
         world.index_sync_dirty = world.cpu_dirty_signal.Value();
     }
     pipeline.stamp = world.CurrentStamp();
@@ -737,6 +856,12 @@ void TestInvalidationFuzz() {
                 if ((random() & 1) != 0) {
                     channel.index_address = random() % (NUM_DEVICE_PAGES * PAGE_SIZE - SLOT_SIZE);
                 }
+            } else if (op < 71) {
+                world.GuestSynchronization();
+            } else if (op < 72) {
+                world.UploadPage(random() % NUM_DEVICE_PAGES);
+            } else if (op < 74) {
+                world.DmaWrite(address, value);
             } else {
                 Draw(world, pipelines[random() % pipelines.size()], stats);
             }

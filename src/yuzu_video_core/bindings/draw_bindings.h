@@ -40,12 +40,12 @@ private:
     u64 value{1};
 };
 
-/// Cross-thread signal whose writers already serialize under a cache mutex. Uses a release store
-/// instead of a locked RMW instruction on x86-64; lock-free readers use acquire loads.
+/// Cross-thread signal. Guest synchronizations raise it without the cache mutex the other writers
+/// hold, so a raise is one atomic increment: none can be lost. Lock-free readers use acquire loads.
 class Signal {
 public:
     void Raise() noexcept {
-        value.store(value.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+        value.fetch_add(1, std::memory_order_release);
     }
 
     [[nodiscard]] u64 Value() const noexcept {
@@ -174,6 +174,9 @@ struct Stamp {
     u64 view_content{};
     /// Uniform buffers copied to stream memory live until the end of this tick
     u64 tick{};
+    /// Guest synchronizations. A CPU write to a page that is already CPU-modified raises nothing:
+    /// the slots reading such pages are checked again after the next one.
+    u64 guest_sync{};
     /// Texture handles are read with the sampler index of the texture header
     bool linked_samplers{};
 
@@ -468,11 +471,14 @@ struct Changes {
 
 /// Compares published bindings against current signals using the compact WatchedSlotTable.
 /// Zero work per draw when bind_epoch, write_seq, and stamp signals are unchanged.
-template <typename BufferWriteVersionFn>
+/// has_unreported_writes(begin, end) tells whether CPU writes to [begin, end) may have gone
+/// unreported (pages already CPU-modified). It is asked only after a guest synchronization.
+template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
 [[nodiscard]] inline Changes CompareWatched(const Stamp& seen, const WatchedVersions& seen_slots,
                                             const Stamp& now, const UniformSignals& signals,
                                             const WatchedSlotTable& table, u64 streamed_mask,
-                                            BufferWriteVersionFn&& buffer_write_version) noexcept {
+                                            BufferWriteVersionFn&& buffer_write_version,
+                                            UnreportedWritesFn&& has_unreported_writes) noexcept {
     Changes changes;
     if (seen.channel != now.channel || seen.undeclared != now.undeclared ||
         seen.mapping != now.mapping || seen.linked_samplers != now.linked_samplers) {
@@ -482,6 +488,7 @@ template <typename BufferWriteVersionFn>
     const bool binding_changed = seen.buffer_binding != now.buffer_binding;
     const bool content_changed = seen.buffer_content != now.buffer_content;
     const bool tick_changed = seen.tick != now.tick;
+    const bool synchronized = seen.guest_sync != now.guest_sync;
     changes.view_binding = now.view_binding == 0 || seen.view_binding != now.view_binding;
     changes.textures = changes.view_binding;
     changes.prepare_views = !changes.view_binding && seen.view_content != now.view_content;
@@ -492,7 +499,7 @@ template <typename BufferWriteVersionFn>
     const bool writes_unchanged =
         seen_slots.source == &signals && seen_slots.write_seq == cur_write_seq;
     if (binds_unchanged && writes_unchanged && !binding_changed && !content_changed &&
-        (!tick_changed || streamed_mask == 0)) [[likely]] {
+        !synchronized && (!tick_changed || streamed_mask == 0)) [[likely]] {
         return changes;
     }
 
@@ -519,8 +526,15 @@ template <typename BufferWriteVersionFn>
                 }
             }
         }
-        if (!slot_dirty && content_changed &&
+        // An upload of bytes written unreported bumps the version without raising the content
+        // signal: a synchronization checks the versions too
+        if (!slot_dirty && (content_changed || synchronized) &&
             (snap.buffer_id == 0 || buffer_write_version(snap.buffer_id) != snap.write_version)) {
+            slot_dirty = true;
+        }
+        // Written bytes no version shows yet: stream copies and handles read them
+        if (!slot_dirty && synchronized && snap.range_begin < snap.range_end &&
+            has_unreported_writes(snap.range_begin, snap.range_end)) {
             slot_dirty = true;
         }
         const bool slot_stream_expired =
@@ -552,7 +566,8 @@ template <typename BufferWriteVersionFn>
                                             const Stamp& now, const UniformSignals& signals,
                                             const WatchedSlotTable& table) noexcept {
     return CompareWatched(seen, seen_slots, now, signals, table, ~u64{0},
-                          [](u32) noexcept { return ~u32{0}; });
+                          [](u32) noexcept { return ~u32{0}; },
+                          [](DAddr, DAddr) noexcept { return true; });
 }
 
 /// What the vertex and index buffers were last checked against for bytes to upload
