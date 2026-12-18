@@ -524,6 +524,8 @@ void BufferCache<P>::BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr
     const u64 binding_value = binding_signal.Value();
     if (source.binding_signal != binding_value) {
         binding.buffer_id = BufferId{};
+        // No rebind was signaled: the owning draw would keep the cleared slot
+        graphics_state_owner = nullptr;
     } else if (source.address == gpu_addr &&
                source.mapping_generation == mapping_generation && binding.size == size) {
         // A clamped or disabled binding never matches the requested size: it is rebuilt
