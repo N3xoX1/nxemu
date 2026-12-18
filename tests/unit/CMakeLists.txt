@@ -31,7 +31,6 @@ add_executable(test_gpu_ir gpu_ir/gpu_ir.cpp
 target_include_directories(test_gpu_ir PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/fmt/include"
     "${CMAKE_SOURCE_DIR}/external/boost")
-target_compile_definitions(test_gpu_ir PRIVATE FMT_HEADER_ONLY)
 target_link_libraries(test_gpu_ir PRIVATE nxemu_test_support Threads::Threads)
 nxemu_unit_test(test_gpu_ir LINUX)
 
@@ -54,7 +53,7 @@ add_executable(test_lot1_audio eden_lot1/audio.cpp)
 target_include_directories(test_lot1_audio PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_lot1_audio PRIVATE FMT_HEADER_ONLY)
+target_link_libraries(test_lot1_audio PRIVATE fmt::fmt)
 nxemu_unit_test(test_lot1_audio LINUX)
 
 # Audio callbacks must not outlive their manager; circular sinks own no upsampler.
@@ -66,7 +65,6 @@ foreach(_test test_audio_manager_lifetime test_circular_sink_cleanup)
     target_include_directories(${_test} PRIVATE "${CMAKE_SOURCE_DIR}/src"
         "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"
         "${CMAKE_SOURCE_DIR}/external/fmt/include")
-    target_compile_definitions(${_test} PRIVATE FMT_HEADER_ONLY)
     target_link_libraries(${_test} PRIVATE nxemu_test_support)
     if(NOT MSVC)
         target_compile_options(${_test} PRIVATE
@@ -206,7 +204,6 @@ foreach(source constant_propagation_pass dead_code_elimination_pass identity_rem
 endforeach()
 target_include_directories(shader_test_ir PUBLIC "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(shader_test_ir PUBLIC FMT_HEADER_ONLY)
 target_link_libraries(shader_test_ir PUBLIC nxemu_test_support)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(shader_test_ir PUBLIC -fbracket-depth=1024)
@@ -273,7 +270,6 @@ add_executable(test_spirv_constant_buffers spirv_constant_buffers/layout.cpp
     spirv_constant_buffers/runtime_fetch.cpp)
 target_compile_options(test_spirv_constant_buffers PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
-target_compile_definitions(test_spirv_constant_buffers PRIVATE FMT_HEADER_ONLY)
 target_include_directories(test_spirv_constant_buffers PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include"
     "${CMAKE_SOURCE_DIR}/external/sirit/include"
@@ -524,7 +520,6 @@ add_executable(test_vertex_input vertex_input/vertex_input.cpp ${_vertex_input_i
 target_include_directories(test_vertex_input PRIVATE "${_vertex_input_generated}"
     "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/boost"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_vertex_input PRIVATE FMT_HEADER_ONLY)
 target_link_libraries(test_vertex_input PRIVATE nxemu_test_support Vulkan::Headers)
 if(NOT MSVC)
     target_compile_options(test_vertex_input PRIVATE
@@ -564,7 +559,6 @@ foreach(_part engine runtime)
     target_include_directories(test_conditional_${_part} PRIVATE "${_conditional_generated}"
         "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/boost"
         "${CMAKE_SOURCE_DIR}/external/fmt/include")
-    target_compile_definitions(test_conditional_${_part} PRIVATE FMT_HEADER_ONLY)
     target_link_libraries(test_conditional_${_part} PRIVATE nxemu_test_support Vulkan::Headers)
     if(NOT MSVC)
         target_compile_options(test_conditional_${_part} PRIVATE
@@ -618,7 +612,6 @@ endif()
 add_executable(test_strided_handles strided_handles/handles.cpp)
 target_include_directories(test_strided_handles PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_strided_handles PRIVATE FMT_HEADER_ONLY)
 add_dependencies(test_strided_handles shader_recompiler sirit fmt common)
 target_link_libraries(test_strided_handles PRIVATE nxemu_test_support
     $<TARGET_FILE:shader_recompiler> $<TARGET_FILE:sirit> $<TARGET_FILE:fmt> $<TARGET_FILE:common>)
@@ -633,7 +626,6 @@ foreach(source attribute basic_block condition flow_test ir_emitter microinstruc
 endforeach()
 target_include_directories(test_texture_query_type PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_texture_query_type PRIVATE FMT_HEADER_ONLY)
 target_link_libraries(test_texture_query_type PRIVATE nxemu_test_support)
 nxemu_unit_test(test_texture_query_type LINUX)
 
@@ -661,7 +653,6 @@ add_executable(test_gpu_commands gpu_commands/commands.cpp gpu_commands/queue_te
 target_include_directories(test_gpu_commands PRIVATE "${_gpu_commands_generated}"
     "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/boost"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_gpu_commands PRIVATE FMT_HEADER_ONLY)
 target_link_libraries(test_gpu_commands PRIVATE nxemu_test_support)
 if(NOT MSVC)
     target_compile_options(test_gpu_commands PRIVATE
@@ -687,7 +678,6 @@ add_executable(test_texture_regions texture_hotpaths/regions.cpp
 target_include_directories(test_texture_regions PRIVATE "${_texture_hotpaths_generated}"
     "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/boost"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_compile_definitions(test_texture_regions PRIVATE FMT_HEADER_ONLY)
 target_link_libraries(test_texture_regions PRIVATE nxemu_test_support)
 if(NOT MSVC)
     target_compile_options(test_texture_regions PRIVATE

@@ -116,16 +116,17 @@ jobs:
           ccache --zero-stats
           "NXEMU_CACHE_USE_START=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" >> $env:GITHUB_ENV
       - name: Build
-        run: ./src/script/build_windows.ps1 Release -CMakeArguments @('-DCMAKE_CONFIGURATION_TYPES=Release', '-DNXEMU_USE_SCCACHE=OFF', '-DNXEMU_USE_CCACHE=ON', '-DNXEMU_BUILD_UI_SETTINGS_TESTS=ON', "-DNXEMU_PGO=$env:PGO")
+        run: ./src/script/build_windows.ps1 Release -CMakeArguments @('-DCMAKE_CONFIGURATION_TYPES=Release', '-DNXEMU_USE_SCCACHE=OFF', '-DNXEMU_USE_CCACHE=ON', '-DNXEMU_BUILD_UI_SETTINGS_TESTS=ON', '-DNXEMU_BUILD_TESTS=ON', "-DNXEMU_PGO=$env:PGO")
       - name: Test
         run: |
           # Each step starts a fresh shell; initialise MSVC before further builds.
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
           $vs = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          cmake --build build/windows-x64-ninja --config Release --target nxemu_ui_settings_tests --parallel $env:NXEMU_BUILD_JOBS
+          # Everything the emulator target leaves out: the tests, the tools beside them and nxgpureplay.
+          cmake --build build/windows-x64-ninja --config Release --parallel $env:NXEMU_BUILD_JOBS
           if ($LASTEXITCODE -ne 0) { throw 'Test build failed' }
-          ctest --test-dir build/windows-x64-ninja -C Release --output-on-failure
+          ctest --test-dir build/windows-x64-ninja -C Release --output-on-failure --no-tests=error
           if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
       - name: Compiler cache statistics
         if: ${{ always() && steps.compiler-cache.outcome == 'success' }}
@@ -161,7 +162,8 @@ jobs:
           $files = @('bin/x64/Release/nxemu.exe', 'bin/x64/Release/SDL3.dll', 'bin/x64/Release/nxemu.lang', 'config/game_defaults.json', 'bin/x64/Release/modules', 'bin/x64/Release/ui', $mods)
           if ($env:PGO -eq 'GENERATE') { $files += 'build/windows-x64-ninja/pgo' }
           Compress-Archive -Path $files -DestinationPath "package/$env:PACKAGE.zip" -Force
-          $symbols = @(Get-ChildItem bin/x64/Release, modules/x64 -Recurse -Filter *.pdb)
+          # nxgpureplay is built to be checked, not shipped: leave its symbols out.
+          $symbols = @(Get-ChildItem bin/x64/Release, modules/x64 -Recurse -Filter *.pdb | Where-Object Name -ne 'nxgpureplay.pdb')
           if ($symbols.Count -eq 0) { throw 'Linker debug symbols were not generated' }
           Compress-Archive -Path $symbols.FullName -DestinationPath "package/$env:PACKAGE-symbols.zip" -Force
       - name: Check package contents
