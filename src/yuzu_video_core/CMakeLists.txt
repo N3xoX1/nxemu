@@ -482,7 +482,7 @@ if(WIN32 AND NOT FFmpeg_LIBRARIES)
             "Bundled Windows FFmpeg libraries are x64-only. Provide "
             "FFmpeg_INCLUDE_DIR and FFmpeg_LIBRARIES for the target architecture.")
     endif()
-    set(_ffmpeg_windows_root "${CMAKE_SOURCE_DIR}/external/ffmpeg/lib")
+    set(_ffmpeg_windows_root "${CMAKE_SOURCE_DIR}/external/ffmpeg/lib/windows-x64")
     set(_ffmpeg_windows_libs "")
     foreach(_ffmpeg_lib avcodec avdevice avfilter avformat avutil swresample swscale)
         if(NOT EXISTS "${_ffmpeg_windows_root}/lib${_ffmpeg_lib}.lib")
