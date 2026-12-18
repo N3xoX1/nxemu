@@ -5,6 +5,8 @@
 
 #include <array>
 #include <bitset>
+#include <optional>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -236,6 +238,18 @@ public:
     /// A Block of a single member at offset 0
     [[nodiscard]] Id TypeBlock(Id member_type);
 
+    // Declares every global variable of the module, hiding Sirit's own declaration, and adds it to
+    // the interface of the entry point when the module's SPIR-V version allows it there. Before
+    // 1.4 the interface may only list Input and Output variables; from 1.4 it has to list every
+    // global variable the entry point uses, whatever its storage class.
+    Id AddGlobalVariable(Id result_type, spv::StorageClass storage_class,
+                         std::optional<Id> initializer = std::nullopt);
+
+    /// The variables OpEntryPoint lists
+    [[nodiscard]] std::span<const Id> Interfaces() const {
+        return interfaces;
+    }
+
     const Profile& profile;
     /// Rebuild fp16 denormals in conversions because the shader cannot ask the host to keep them.
     bool emulate_fp16_denormals{};
@@ -425,8 +439,6 @@ public:
     Id frag_depth{};
     std::unordered_set<const IR::Inst*> frag_depth_ops;
 
-    std::vector<Id> interfaces;
-
     Id load_const_func_u8{};
     Id load_const_func_u16{};
     Id load_const_func_u32{};
@@ -436,6 +448,9 @@ public:
 
 private:
     Id DecorateArrayStride(Id array_type, u32 stride);
+
+    /// Only filled by AddGlobalVariable
+    std::vector<Id> interfaces;
 
     /// Array types already decorated, with their stride
     std::unordered_map<u32, u32> array_strides;
