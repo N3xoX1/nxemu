@@ -100,6 +100,7 @@ add_library(video_core STATIC
     coherence/manager.cpp
     coherence/manager.h
     ir/block_delta.h
+    ir/depth_compare.h
     ir/draw_blocks.h
     ir/ir_types.h
     ir/maxwell_frontend.cpp
@@ -613,9 +614,16 @@ if (APPLE)
         renderer_metal/mtl_compute_pipeline.h
         renderer_metal/mtl_display_bridge.cpp
         renderer_metal/mtl_display_bridge.h
+        renderer_metal/mtl_draw.cpp
+        renderer_metal/mtl_draw_resources.cpp
+        renderer_metal/mtl_draw_state.cpp
+        renderer_metal/mtl_draw_state.h
+        renderer_metal/mtl_draw_verify.cpp
+        renderer_metal/mtl_draw_verify.h
         renderer_metal/mtl_encoder.h
         renderer_metal/mtl_fence_manager.cpp
         renderer_metal/mtl_fence_manager.h
+        renderer_metal/mtl_geometry_emulation.cpp
         renderer_metal/mtl_graphics_pipeline.cpp
         renderer_metal/mtl_graphics_pipeline.h
         renderer_metal/mtl_index_pass.cpp
@@ -630,6 +638,7 @@ if (APPLE)
         renderer_metal/mtl_render_pass_state.h
         renderer_metal/mtl_scheduler.cpp
         renderer_metal/mtl_scheduler.h
+        renderer_metal/mtl_shader_bindings.h
         renderer_metal/mtl_shader_util.cpp
         renderer_metal/mtl_shader_util.h
         renderer_metal/mtl_staging_buffer_pool.cpp

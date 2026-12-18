@@ -180,6 +180,9 @@ public:
         graphics_state = state;
         ++graphics_state_generation;
     }
+    [[nodiscard]] const FixedPipelineState& GraphicsState() const noexcept {
+        return graphics_state;
+    }
 
 private:
     /// Arena pools for one translation. Released between pipelines.

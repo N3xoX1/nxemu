@@ -16,6 +16,7 @@
 #include "video_settings.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/depth_compare.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/renderer_vulkan/ir_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
@@ -34,11 +35,6 @@ namespace IR = VideoCommon::IR;
 using VideoCore::Surface::PixelFormat;
 
 namespace {
-
-bool IsD24(PixelFormat format) {
-    return format == PixelFormat::S8_UINT_D24_UNORM || format == PixelFormat::D24_UNORM_S8_UINT ||
-           format == PixelFormat::X8_D24_UNORM;
-}
 
 /// Batches discrete EDS1/2/3 scalar dynamic state commands into one scheduler record
 struct DynamicScalars {
@@ -123,31 +119,10 @@ bool SameBytes(const T& lhs, const T& rhs) {
     return std::memcmp(&lhs, &rhs, sizeof(T)) == 0;
 }
 
-/// Returns the depth offset that lets ordered depth tests pass on values a 24-bit buffer would
-/// store as equal, for hosts that keep those buffers in a floating point format
-// TODO: confirm on AMD for safety
 float EmulatedDepthCompareOffset(const Device& device, const IR::DrawBlocks& blocks) {
-    const IR::DepthStencilBlock& state = *blocks.depth_stencil;
-    if (device.SupportsD24DepthBuffer() || state.depth_test == 0 || state.depth_write != 0) {
-        return 0.0f;
-    }
-    switch (blocks.targets->depth_format) {
-    case PixelFormat::S8_UINT_D24_UNORM:
-    case PixelFormat::D24_UNORM_S8_UINT:
-    case PixelFormat::X8_D24_UNORM:
-        break;
-    default:
-        return 0.0f;
-    }
-    static constexpr float step = 1.0f / 16777215.0f;
-    switch (state.depth_compare) {
-    case IR::CompareOp::GreaterEqual:
-        return step;
-    case IR::CompareOp::LessEqual:
-        return -step;
-    default:
-        return 0.0f;
-    }
+    return device.SupportsD24DepthBuffer()
+               ? 0.0f
+               : IR::D24CompareOffset(*blocks.targets, *blocks.depth_stencil);
 }
 
 /// The render area, which the viewports of a block with whole_render_area are
@@ -357,7 +332,7 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
     UpdateScissorsState(*blocks.viewports);
     if (state_tracker.TouchDepthBias()) {
         float units = raster.depth_bias_constant;
-        if (IsD24(blocks.targets->depth_format)) {
+        if (IR::IsD24(blocks.targets->depth_format)) {
             units = ScaleD24DepthBias(units);
         }
         scheduler.Record([units, clamp = raster.depth_bias_clamp,
