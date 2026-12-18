@@ -251,6 +251,7 @@
     <ClCompile Include="renderer\splitter\splitter_info.cpp" />
     <ClInclude Include="renderer\splitter\splitter_info.h" />
     <ClCompile Include="renderer\system.cpp" />
+    <ClInclude Include="renderer\fixed_point.h" />
     <ClInclude Include="renderer\system.h" />
     <ClCompile Include="renderer\system_manager.cpp" />
     <ClInclude Include="renderer\system_manager.h" />
@@ -264,7 +265,10 @@
     <ClCompile Include="renderer\voice\voice_info.cpp" />
     <ClInclude Include="renderer\voice\voice_info.h" />
     <ClInclude Include="renderer\voice\voice_state.h" />
+    <ClInclude Include="sink\atomic_helpers.h" />
     <ClInclude Include="sink\null_sink.h" />
+    <ClInclude Include="sink\reader_writer_queue.h" />
+    <ClInclude Include="sink\ring_buffer.h" />
     <ClInclude Include="sink\sink.h" />
     <ClCompile Include="sink\sink_details.cpp" />
     <ClCompile Include="sink\speaker_layout.cpp" />

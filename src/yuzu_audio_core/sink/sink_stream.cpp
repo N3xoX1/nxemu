@@ -18,7 +18,7 @@
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_audio_core/sink/sink_stream.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/fixed_point.h"
+#include "yuzu_audio_core/renderer/fixed_point.h"
 #include "yuzu_common/scope_exit.h"
 
 namespace AudioCore::Sink

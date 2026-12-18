@@ -94,6 +94,8 @@ add_library(video_core STATIC
     renderer_vulkan/guest_pipeline_recipe_probe.h
     renderer_vulkan/guest_pipeline_recorder.h
     renderer_vulkan/guest_recipe_input_cache.h
+    android/performance_hint.cpp
+    android/performance_hint.h
     buffer_cache/buffer_base.h
     coherence/manager.cpp
     coherence/manager.h
@@ -430,6 +432,9 @@ if(NXEMU_COHERENCE_OBSERVER)
     target_compile_definitions(video_core PRIVATE NXEMU_COHERENCE_OBSERVER=1)
 endif()
 target_include_directories(video_core PRIVATE ${CMAKE_SOURCE_DIR}/src/nxemu-video)
+if(ANDROID)
+    option(NXEMU_ENABLE_ANDROID_ADPF "Enable Android GPU and Vulkan worker performance hints" ON)
+endif()
 if(ANDROID AND NXEMU_ENABLE_ANDROID_ADPF)
     target_compile_definitions(video_core PRIVATE NXEMU_ENABLE_ANDROID_ADPF=1)
     option(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF "Enable GPU thread performance hints on Android" ON)

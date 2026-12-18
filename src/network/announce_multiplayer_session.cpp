@@ -5,7 +5,7 @@
 #include <future>
 #include <vector>
 #include "announce_multiplayer_session.h"
-#include "yuzu_common/announce_multiplayer_room.h"
+#include "network/announce_multiplayer_room.h"
 #include "yuzu_common/yuzu_assert.h"
 #include "network/network.h"
 

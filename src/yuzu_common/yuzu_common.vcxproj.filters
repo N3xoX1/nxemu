@@ -180,9 +180,6 @@
     <ClInclude Include="thread_worker.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="threadsafe_queue.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="tiny_mt.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -219,19 +216,10 @@
     <ClInclude Include="range_sets.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="lz4_compression.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="stb.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="announce_multiplayer_room.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="socket_types.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="zbic_compression.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="zstd_compression.h">
@@ -249,19 +237,7 @@
     <ClInclude Include="interface_pointer_def.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="reader_writer_queue.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="atomic_helpers.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="ring_buffer.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="format.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="fixed_point.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="hardware_properties.h">
@@ -269,9 +245,6 @@
     </ClInclude>
     <ClInclude Include="fs\filesystem_interfaces.h">
       <Filter>Header Files\fs</Filter>
-    </ClInclude>
-    <ClInclude Include="android\performance_hint.h">
-      <Filter>Header Files\android</Filter>
     </ClInclude>
     <ClInclude Include="android\java_bridge.h">
       <Filter>Header Files\android</Filter>
@@ -304,9 +277,6 @@
     </ClCompile>
     <ClCompile Include="address_space.cpp">
       <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="android\performance_hint.cpp">
-      <Filter>Source Files\android</Filter>
     </ClCompile>
     <ClCompile Include="dynamic_library.cpp">
       <Filter>Source Files</Filter>
@@ -359,13 +329,7 @@
     <ClCompile Include="cityhash.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="lz4_compression.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="stb.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="zbic_compression.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="zstd_compression.cpp">

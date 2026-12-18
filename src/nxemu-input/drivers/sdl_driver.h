@@ -12,7 +12,7 @@
 
 #include "input_engine.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/threadsafe_queue.h"
+#include "threadsafe_queue.h"
 
 class SDLJoystick;
 

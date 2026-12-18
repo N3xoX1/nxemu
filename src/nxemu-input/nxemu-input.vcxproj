@@ -108,6 +108,7 @@
     <ClInclude Include="input_settings_identifiers.h" />
     <ClInclude Include="motion_input.h" />
     <ClInclude Include="switch_hid_types.h" />
+    <ClInclude Include="threadsafe_queue.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\external\libusb.vcxproj">

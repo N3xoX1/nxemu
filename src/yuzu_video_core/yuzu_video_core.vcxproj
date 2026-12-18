@@ -38,6 +38,7 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="android\performance_hint.h" />
     <ClInclude Include="buffer_cache\buffer_base.h" />
     <ClInclude Include="coherence\manager.h" />
     <ClInclude Include="ir\block_delta.h" />
@@ -284,6 +285,7 @@
     <ClInclude Include="watermark.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="android\performance_hint.cpp" />
     <ClCompile Include="buffer_cache\buffer_cache.cpp" />
     <ClCompile Include="cdma_pusher.cpp" />
     <ClCompile Include="compatible_formats.cpp" />
