@@ -517,7 +517,6 @@ void TestMultiWordHandleMslPipeline(const Metal::Device& device, Metal::Schedule
     // Emit SPIR-V -> translate to MSL -> compile to Metal 4 ComputePipeline.
     Profile profile{};
     profile.supported_spirv = 0x00010300;
-    profile.unified_descriptor_binding = true;
     profile.support_sampled_image_array_nonuniform_indexing = true;
     std::vector<u32> spirv = Backend::SPIRV::EmitSPIRV(profile, program);
     Require(!spirv.empty(), "SPIR-V emitted for 3-word handle shader");

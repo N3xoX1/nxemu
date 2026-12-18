@@ -496,12 +496,6 @@ Id IsScaled(EmitContext& ctx, const IR::Value& index, Id member_index, u32 base_
     return ctx.OpINotEqual(ctx.U1, bit, ctx.u32_zero_value);
 }
 
-Id BitTest(EmitContext& ctx, Id mask, Id bit) {
-    const Id shifted{ctx.OpShiftRightLogical(ctx.U32[1], mask, bit)};
-    const Id bit_value{ctx.OpBitwiseAnd(ctx.U32[1], shifted, ctx.Const(1u))};
-    return ctx.OpINotEqual(ctx.U1, bit_value, ctx.u32_zero_value);
-}
-
 Id ImageGatherSubpixelOffset(EmitContext& ctx, const IR::TextureInstInfo& info, Id texture,
                              Id coords) {
     // Apply a subpixel offset of 1/512 the texel size of the texture to ensure same rounding on
@@ -953,27 +947,13 @@ void EmitImageWrite(EmitContext& ctx, IR::Inst* inst, const IR::Value& index, Id
 }
 
 Id EmitIsTextureScaled(EmitContext& ctx, const IR::Value& index) {
-    if (ctx.profile.unified_descriptor_binding) {
-        const Id member_index{ctx.Const(ctx.rescaling_textures_member_index)};
-        return IsScaled(ctx, index, member_index, ctx.texture_rescaling_index);
-    } else {
-        const Id composite{ctx.OpLoad(ctx.F32[4], ctx.rescaling_uniform_constant)};
-        const Id mask_f32{ctx.OpCompositeExtract(ctx.F32[1], composite, 0u)};
-        const Id mask{ctx.OpBitcast(ctx.U32[1], mask_f32)};
-        return BitTest(ctx, mask, ctx.Def(index));
-    }
+    const Id member_index{ctx.Const(ctx.rescaling_textures_member_index)};
+    return IsScaled(ctx, index, member_index, ctx.texture_rescaling_index);
 }
 
 Id EmitIsImageScaled(EmitContext& ctx, const IR::Value& index) {
-    if (ctx.profile.unified_descriptor_binding) {
-        const Id member_index{ctx.Const(ctx.rescaling_images_member_index)};
-        return IsScaled(ctx, index, member_index, ctx.image_rescaling_index);
-    } else {
-        const Id composite{ctx.OpLoad(ctx.F32[4], ctx.rescaling_uniform_constant)};
-        const Id mask_f32{ctx.OpCompositeExtract(ctx.F32[1], composite, 1u)};
-        const Id mask{ctx.OpBitcast(ctx.U32[1], mask_f32)};
-        return BitTest(ctx, mask, ctx.Def(index));
-    }
+    const Id member_index{ctx.Const(ctx.rescaling_images_member_index)};
+    return IsScaled(ctx, index, member_index, ctx.image_rescaling_index);
 }
 
 } // namespace Shader::Backend::SPIRV

@@ -102,11 +102,6 @@ struct Builder {
     Shader::Profile profile{};
     Shader::RuntimeInfo runtime{};
 
-    Builder() {
-        // As the Vulkan and Metal renderers declare them
-        profile.unified_descriptor_binding = true;
-    }
-
     IR::Block* NewBlock() {
         IR::Block* const block = block_pool.Create(inst_pool);
         program.blocks.push_back(block);
@@ -134,8 +129,6 @@ struct Case {
     Build build;
     /// Lowest SPIR-V version the shader can be emitted for
     u32 min_spirv{SPIRV_1_3};
-    /// Whether spirv-val can validate the module for Vulkan
-    bool vulkan{true};
 };
 
 // Compute shader with shared memory, declared as a plain array
@@ -247,13 +240,6 @@ void RescalingPushConstants(Builder& s) {
     IR::Block* const block = s.Begin(Stage::Compute);
     s.End(block);
     s.program.info.uses_rescaling_uniform = true;
-}
-
-// The rescaling words as a UniformConstant with a Location, declared without unified descriptor
-// bindings. Only OpenGL takes such a variable, and no renderer declares it any more.
-void RescalingUniformConstant(Builder& s) {
-    RescalingPushConstants(s);
-    s.profile.unified_descriptor_binding = false;
 }
 
 // Samplers combined at run time with direct textures, and the mask of written runtime images
@@ -499,7 +485,6 @@ int main() {
         {"write_tracking", WriteTracking},
         {"textures", Textures},
         {"rescaling_push_constants", RescalingPushConstants},
-        {"rescaling_uniform_constant", RescalingUniformConstant, SPIRV_1_3, false},
         {"runtime_descriptors", RuntimeDescriptors},
         {"vertex_io", VertexIo},
         {"render_area", RenderArea},
@@ -528,7 +513,7 @@ int main() {
                 // Validated even after a failed check, to show what spirv-val catches itself
                 const std::string file = "spirv_entry_point_interface_" + std::string{test.name} +
                                          "_" + std::to_string(version >> 8 & 0xff);
-                if (test.vulkan && !Validate(words, file, knows_spirv_1_6)) {
+                if (!Validate(words, file, knows_spirv_1_6)) {
                     errors.push_back("spirv-val rejected the module");
                 }
             } catch (const std::exception& e) {

@@ -360,7 +360,6 @@ public:
     Id indexed_load_func{};
     Id indexed_store_func{};
 
-    Id rescaling_uniform_constant{};
     Id rescaling_push_constants{};
     Id rescaling_textures_type{};
     Id rescaling_images_type{};
@@ -483,7 +482,6 @@ private:
     void DefineGlobalMemoryFunctions(const IR::Program& program);
     void DefineRescalingInput(const Info& info);
     void DefineRescalingInputPushConstant(const Info& info);
-    void DefineRescalingInputUniformConstant();
     void DefineWriteTrackingBitmap(const Info& info, u32& binding);
     void DefineWriteTrackingFunction(const Info& info);
     void DefineRenderArea(const Info& info);
