@@ -50,6 +50,25 @@ enum class ImageFlagBits : u32 {
 };
 DECLARE_ENUM_FLAG_OPERATORS(ImageFlagBits)
 
+/// Bounds all writes since allocation. A missing bound is sticky because a
+/// later narrow draw cannot prove that pixels further right are dead.
+struct AttachmentWriteBounds {
+    constexpr void Record(u32 width) noexcept {
+        if (width == 0) {
+            widest = std::numeric_limits<u32>::max();
+        } else if (width > widest) {
+            widest = width;
+        }
+    }
+
+    [[nodiscard]] constexpr bool Fits(u32 width) const noexcept {
+        return widest != 0 && widest != std::numeric_limits<u32>::max() && widest <= width;
+    }
+
+private:
+    u32 widest{};
+};
+
 struct ImageViewInfo;
 
 struct AliasedImage {
@@ -136,6 +155,7 @@ struct ImageBase {
     bool published_observed_pages = false;
     /// Modification tick of the last GPU write; alias synchronization does not change it
     u64 gpu_write_tick = 0;
+    AttachmentWriteBounds write_bounds;
     /// Attachment barrier tick, plus one, of the last write to the image as a render target
     u64 attachment_write_tick = 0;
     /// Last frame in which the image was bound as a render target

@@ -73,6 +73,7 @@ struct ImageViewInOut {
     bool depth_compare{};
     /// Size queries do not depend on prior attachment writes.
     bool dimensions_only{};
+    bool uses_dimensions_storage{};
     ImageViewId id{};
 };
 
@@ -469,6 +470,13 @@ public:
     void PrepareImageViewsForSample(std::span<const ImageViewInOut> views) {
         for (const ImageViewInOut& view : views) {
             if (view.id != NULL_IMAGE_VIEW_ID && view.id != ImageViewId{}) {
+                if constexpr (requires(const ImageView& v) { v.HasDimensionsStorage(); }) {
+                    if (view.uses_dimensions_storage && slot_image_views[view.id].HasDimensionsStorage()) {
+                        const Image& image = slot_images[slot_image_views[view.id].image_id];
+                        lru_cache.Touch(image.lru_index, frame_tick);
+                        continue;
+                    }
+                }
                 PrepareImageViewForSample(view.id);
             }
         }
@@ -691,7 +699,7 @@ public:
 
     /// Prepare an image to be used
     void PrepareImage(ImageId image_id, bool is_modification, bool invalidate,
-                      const SubresourceRange* write = nullptr);
+                      const SubresourceRange* write = nullptr, u32 width = 0);
 
     Common::RecursiveMutex mutex;
     /// Set when a render target with PreemtiveDownload is unbound so the rasterizer
@@ -866,8 +874,9 @@ private:
     void InvalidateAliasPublications(ImageBase& image);
     /// Mark an image as modified from the GPU
     void SetImageModificationTick(ImageBase& image, u64 tick, bool is_bound_rt = false,
-                                  const SubresourceRange* write = nullptr);
-    void MarkModification(ImageBase& image, ImageId image_id, const SubresourceRange* write = nullptr);
+                                  const SubresourceRange* write = nullptr, u32 width = 0);
+    void MarkModification(ImageBase& image, ImageId image_id, const SubresourceRange* write = nullptr,
+                          u32 width = 0);
     /// Queue a preemptive readback once per batch for CPU-observed images.
     void QueuePreemptiveDownload(ImageBase& image, ImageId image_id);
     void MarkUnpublishedRead(ImageBase& image);
@@ -1022,6 +1031,7 @@ private:
     std::vector<ImageViewId> visited_view_ids;
     u32 current_visit_pass = 0;
     u64 total_used_memory = 0;
+    u64 dimensions_memory = 0;
     u64 minimum_memory;
     u64 expected_memory;
     u64 critical_memory;

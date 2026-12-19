@@ -252,6 +252,17 @@ template <class Cache> double Bench(bool gpu, int scenario) {
 int main(int argc, char **) {
   try {
     Tests();
+    VideoCommon::AttachmentWriteBounds bounds;
+    Check(!bounds.Fits(162), "unknown prior contents");
+    bounds.Record(162);
+    Check(bounds.Fits(162) && !bounds.Fits(161), "exact clip bound");
+    bounds.Record(176);
+    bounds.Record(162);
+    Check(!bounds.Fits(162), "narrow draw must preserve earlier wide writes");
+    bounds.Record(0);
+    bounds.Record(176);
+    Check(!bounds.Fits(176), "unknown write disables mip reuse");
+
     using VideoCommon::AliasedImage;
     using VideoCommon::SubresourceRange;
     constexpr SubresourceRange write{{2, 1}, {2, 3}};

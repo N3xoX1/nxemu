@@ -1344,7 +1344,8 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             const auto add_texture = [&](const auto & source) {
                 handles.ForEach(source, [&](std::pair<u32, u32> handle) {
                     views[view_index++] = {.index = handle.first,
-                                           .dimensions_only = desc.dimensions_only};
+                                           .dimensions_only = desc.dimensions_only,
+                                           .uses_dimensions_storage = UsesDimensionsStorage(desc, stage == 0)};
                     sampler_handles[sampler_index++] = handle.second;
                 });
             };
@@ -2292,9 +2293,10 @@ bool GraphicsPipeline::ReadTextureHandles() {
                 views[view_index++] = {.index = handle.first, .blacklist = blacklist};
             });
         };
-        const auto read_textures = [&](const auto& desc, bool dimensions_only) {
+        const auto read_textures = [&](const auto& desc, bool dimensions_only, bool proxy) {
             handles.ForEach(desc, [&](std::pair<u32, u32> handle) {
-                views[view_index++] = {.index = handle.first, .dimensions_only = dimensions_only};
+                views[view_index++] = {.index = handle.first, .dimensions_only = dimensions_only,
+                                       .uses_dimensions_storage = proxy};
                 sampler_handles[sampler_index++] = handle.second;
             });
         };
@@ -2318,10 +2320,10 @@ bool GraphicsPipeline::ReadTextureHandles() {
                 return false;
             }
             if (desc.sources.empty()) {
-                read_textures(desc, desc.dimensions_only);
+                read_textures(desc, desc.dimensions_only, UsesDimensionsStorage(desc, stage == 0));
             } else {
                 for (const Shader::TextureHandleSource& source : desc.sources) {
-                    read_textures(source, desc.dimensions_only);
+                    read_textures(source, desc.dimensions_only, UsesDimensionsStorage(desc, stage == 0));
                 }
             }
         }

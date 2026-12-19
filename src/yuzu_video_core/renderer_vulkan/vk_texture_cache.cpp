@@ -1537,51 +1537,101 @@ struct ImageCopyBatch {
     struct Job {
         VkImage dst_image;
         VkImage src_image;
-        boost::container::small_vector<VkImageCopy, 1> vk_copies;
+        size_t first;
+        size_t count;
     };
     boost::container::static_vector<Job, Capacity> jobs;
+    // All jobs share one inline region array, including multi-region copies.
+    boost::container::small_vector<VkImageCopy, 3> regions;
 
     bool TryAppend(ImageCopyBatch& next) {
         if (jobs.size() == Capacity) {
             return false;
         }
-        Job& incoming = next.jobs.front();
-        // Shared reads are safe. Keep all dependencies on earlier writes ordered.
+        Job incoming = next.jobs.front();
         for (const Job& job : jobs) {
             if (job.dst_image == incoming.src_image || job.src_image == incoming.dst_image) {
                 return false;
             }
-            // Separate faces or mips in GENERAL need no intervening write barrier.
             if (job.dst_image == incoming.dst_image &&
-                (job.vk_copies.size() != 1 || incoming.vk_copies.size() != 1 ||
-                 !IndependentSlices(job.vk_copies.front().dstSubresource,
-                                    incoming.vk_copies.front().dstSubresource))) {
+                (job.count != 1 || incoming.count != 1 ||
+                 !IndependentSlices(regions[job.first].dstSubresource,
+                                    next.regions.front().dstSubresource))) {
                 return false;
             }
         }
-        jobs.push_back(std::move(incoming));
+        incoming.first = regions.size();
+        regions.insert(regions.end(), next.regions.begin(), next.regions.end());
+        jobs.push_back(incoming);
         return true;
     }
 
     void operator()(vk::CommandBuffer cmdbuf, vk::CommandBuffer) const {
-        constexpr VkMemoryBarrier before{
-            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-            .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
-            .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+        // Transition each image once, even when several jobs read it or write
+        // disjoint slices. Same-image copies must keep both sides in GENERAL.
+        struct Use {
+            VkImage image;
+            VkImageAspectFlags aspects{};
+            VkAccessFlags access{};
+            RangedBarrierRange range{};
         };
-        constexpr VkMemoryBarrier after{
-            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-            .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
-            .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+        boost::container::static_vector<Use, 2 * Capacity> uses;
+        const auto use = [&uses](VkImage image) -> Use& {
+            for (Use& entry : uses) {
+                if (entry.image == image) {
+                    return entry;
+                }
+            }
+            return uses.emplace_back(Use{.image = image});
         };
-        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                               0, before);
         for (const Job& job : jobs) {
-            cmdbuf.CopyImage(job.src_image, VK_IMAGE_LAYOUT_GENERAL, job.dst_image,
-                             VK_IMAGE_LAYOUT_GENERAL, job.vk_copies);
+            Use& src = use(job.src_image);
+            Use& dst = use(job.dst_image);
+            src.access |= VK_ACCESS_TRANSFER_READ_BIT;
+            dst.access |= VK_ACCESS_TRANSFER_WRITE_BIT;
+            for (size_t i = job.first; i < job.first + job.count; ++i) {
+                const VkImageCopy& region = regions[i];
+                src.aspects |= region.srcSubresource.aspectMask;
+                dst.aspects |= region.dstSubresource.aspectMask;
+                src.range.AddLayers(region.srcSubresource);
+                dst.range.AddLayers(region.dstSubresource);
+            }
+        }
+        boost::container::static_vector<VkImageMemoryBarrier, 2 * Capacity> barriers;
+        for (const Use& entry : uses) {
+            const VkImageLayout layout = entry.access == VK_ACCESS_TRANSFER_READ_BIT
+                ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+                : entry.access == VK_ACCESS_TRANSFER_WRITE_BIT
+                    ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
+            barriers.push_back(VkImageMemoryBarrier{
+                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+                .dstAccessMask = entry.access,
+                .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
+                .newLayout = layout,
+                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .image = entry.image,
+                .subresourceRange = entry.range.SubresourceRange(entry.aspects),
+            });
+        }
+        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                               0, {}, {}, vk::Span(barriers.data(), barriers.size()));
+        for (const Job& job : jobs) {
+            const bool same = job.src_image == job.dst_image;
+            cmdbuf.CopyImage(job.src_image,
+                             same ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                             job.dst_image,
+                             same ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                             vk::Span(regions.data() + job.first, job.count));
+        }
+        for (VkImageMemoryBarrier& barrier : barriers) {
+            std::swap(barrier.oldLayout, barrier.newLayout);
+            barrier.srcAccessMask = barrier.dstAccessMask & VK_ACCESS_TRANSFER_WRITE_BIT;
+            barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
         }
         cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                               0, after);
+                               0, {}, {}, vk::Span(barriers.data(), barriers.size()));
     }
 };
 } // namespace
@@ -1673,13 +1723,14 @@ void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
     }
     const VkImageAspectFlags aspect_mask = dst.AspectMask();
     ASSERT(aspect_mask == src.AspectMask());
+    if (copies.empty()) {
+        return;
+    }
     ImageCopyBatch batch;
-    ImageCopyBatch::Job& job = batch.jobs.emplace_back();
-    job.src_image = src.Handle();
-    job.dst_image = dst.Handle();
-    job.vk_copies.reserve(copies.size());
+    batch.jobs.push_back({dst.Handle(), src.Handle(), 0, copies.size()});
+    batch.regions.reserve(copies.size());
     for (const VideoCommon::ImageCopy& copy : copies) {
-        job.vk_copies.push_back(MakeImageCopy(copy, aspect_mask));
+        batch.regions.push_back(MakeImageCopy(copy, aspect_mask));
     }
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.RecordBatch(std::move(batch));
@@ -1937,6 +1988,7 @@ void TextureCacheRuntime::ReleaseMsaaScratchImage(VkImage image) {
 
 void TextureCacheRuntime::TickFrame() {
     ++frame_counter;
+    std::erase_if(dimensions_by_extent, [](const auto& item) { return item.second.expired(); });
     msaa_scratch_last = static_cast<size_t>(-1);
     // Retire completed views/framebuffers before their scratch images are evicted.
     blit_image_helper.TickFrame();
@@ -2694,13 +2746,21 @@ VkImageView ImageView::DimensionsView(TextureCacheRuntime& runtime) {
     if (!storage_views) {
         storage_views = std::make_unique<StorageViews>();
     }
-    if (storage_views->dimensions_view) {
-        return *storage_views->dimensions_view;
+    if (storage_views->dimensions) {
+        return *storage_views->dimensions->view;
     }
     const bool scaled = IsRescaled();
     const VkExtent3D extent{scaled ? runtime.resolution.ScaleUp(size.width) : size.width,
                             scaled ? runtime.resolution.ScaleUp(size.height) : size.height, 1};
-    storage_views->dimensions_image = runtime.memory_allocator.CreateImage(VkImageCreateInfo{
+    const u64 key = (u64{extent.width} << 32) | extent.height;
+    std::weak_ptr<TextureCacheRuntime::DimensionsStorage>& cached = runtime.dimensions_by_extent[key];
+    if (std::shared_ptr<TextureCacheRuntime::DimensionsStorage> existing = cached.lock()) {
+        storage_views->dimensions = std::move(existing);
+        return *storage_views->dimensions->view;
+    }
+    const std::shared_ptr<TextureCacheRuntime::DimensionsStorage> storage =
+        std::make_shared<TextureCacheRuntime::DimensionsStorage>();
+    storage->image = runtime.memory_allocator.CreateImage(VkImageCreateInfo{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D,
         .format = VK_FORMAT_R8_UNORM,
@@ -2711,9 +2771,10 @@ VkImageView ImageView::DimensionsView(TextureCacheRuntime& runtime) {
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
     });
-    const VkImage image = *storage_views->dimensions_image;
+    const VkImage image = *storage->image;
+    storage->bytes = device->GetLogical().GetImageMemoryRequirements(image).size;
     constexpr VkImageSubresourceRange subresource{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    storage_views->dimensions_view = device->GetLogical().CreateImageView(VkImageViewCreateInfo{
+    storage->view = device->GetLogical().CreateImageView(VkImageViewCreateInfo{
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .image = image,
         .viewType = VK_IMAGE_VIEW_TYPE_2D,
@@ -2735,7 +2796,9 @@ VkImageView ImageView::DimensionsView(TextureCacheRuntime& runtime) {
         cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                                VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, 0, barrier);
     });
-    return *storage_views->dimensions_view;
+    cached = storage;
+    storage_views->dimensions = storage;
+    return *storage->view;
 }
 
 VkImageView ImageView::DepthView() {

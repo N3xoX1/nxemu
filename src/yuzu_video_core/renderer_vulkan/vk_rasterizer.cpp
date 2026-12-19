@@ -1647,7 +1647,10 @@ void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
     const bool boundary = next != std::exchange(previous_targets, next);
     if (boundary && draw_counter >= DRAWS_TO_SUBMIT_BETWEEN_PASSES) {
         const u64 tick = scheduler.CurrentTick();
-        if (tick <= 1 || scheduler.IsFree(tick - 1) ||
+        // Leave one submission queued ahead of the GPU. Completed ticks can be
+        // stale, so bound the delay even when the completion cache lags.
+        constexpr u32 max_batch = 4 * DRAWS_TO_SUBMIT_BETWEEN_PASSES;
+        if (tick <= 2 || scheduler.IsFree(tick - 2) || draw_counter >= max_batch ||
             device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
             scheduler.Flush();
             draw_counter = 0;

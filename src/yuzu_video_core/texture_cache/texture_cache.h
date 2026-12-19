@@ -583,6 +583,13 @@ void TextureCache<P>::TickFrame()
     {
         total_used_memory = runtime.GetDeviceMemoryUsage();
     }
+    else if constexpr (requires { runtime.DimensionsMemoryUsage(); })
+    {
+        // Device totals already include these images. Only adjust the fallback estimate.
+        total_used_memory -= dimensions_memory;
+        dimensions_memory = runtime.DimensionsMemoryUsage();
+        total_used_memory += dimensions_memory;
+    }
     if (total_used_memory > minimum_memory)
     {
         RunGarbageCollector();
@@ -1782,7 +1789,8 @@ void TextureCache<P>::MarkRenderTargetsModifiedSlow()
             return;
         }
         Image & image = slot_images[view.image_id];
-        MarkModification(image, view.image_id);
+        MarkModification(image, view.image_id, &view.range,
+                         ir_draw ? ir_draw->targets->render_width : 0);
         lru_cache.Touch(image.lru_index, frame_tick);
         MarkRenderTarget(view_id);
     };
@@ -1993,19 +2001,36 @@ void TextureCache<P>::FillImageViews(DescriptorTable<TICEntry> & table,
             {
                 if (view.depth_compare && view.index <= table.Limit())
                 {
-                    // The same TIC can be sampled normally in the same dispatch. Keep the
-                    // comparison view out of both caches indexed only by the TIC number.
+                    // Only an R32F reinterpretation needs a separate comparison view.
+                    // Ordinary depth formats can reuse the TIC-indexed view.
                     const auto [tic, changed] = table.Read(view.index);
                     if (changed)
                     {
                         cached_image_view_ids[view.index] = CORRUPT_ID;
+                        if (skip_repeats)
+                        {
+                            visited_pass[view.index] = 0;
+                        }
+                    }
+                    if (FindPixelFormat(tic.format, tic.r_type, tic.g_type, tic.b_type, tic.a_type,
+                                        tic.srgb_conversion != 0) != PixelFormat::R32_FLOAT)
+                    {
+                        if (skip_repeats && !has_deleted_images &&
+                            visited_pass[view.index] == current_visit_pass)
+                        {
+                            view.id = visited_view_ids[view.index];
+                            continue;
+                        }
+                        view.id = VisitImageView(table, cached_image_view_ids, view.index, &tic);
+                        if (skip_repeats && !has_deleted_images)
+                        {
+                            visited_view_ids[view.index] = view.id;
+                            visited_pass[view.index] = current_visit_pass;
+                        }
+                        continue;
                     }
                     TICEntry depth = tic;
-                    if (FindPixelFormat(tic.format, tic.r_type, tic.g_type, tic.b_type, tic.a_type,
-                                        tic.srgb_conversion != 0) == PixelFormat::R32_FLOAT)
-                    {
-                        depth.format.Assign(Tegra::Texture::TextureFormat::Z32);
-                    }
+                    depth.format.Assign(Tegra::Texture::TextureFormat::Z32);
                     view.id = FindImageView(depth);
                     if (view.id != NULL_IMAGE_VIEW_ID)
                     {
@@ -4726,8 +4751,9 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count
     {
         return ImageViewId{};
     }
-    // A block-linear target may include row padding beyond the render area.
-    // Use the logical mip extent only when the physical layout is unchanged.
+    // The clip alone cannot distinguish row padding from live pixels. Only reuse
+    // an existing texture mip of the exact extent, never invent a smaller image.
+    // A wider sampled view must retain its entire row.
     if (block.render_width < surface.width && surface.format != PixelFormat::Invalid &&
         block.HasPaddedRow(surface, BytesPerBlock(surface.format)))
     {
@@ -4736,7 +4762,24 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count
         if (IsBlockLinearSizeCompatible(*info, logical, 0, 0, false) &&
             CalculateGuestSizeInBytes(*info) == CalculateGuestSizeInBytes(logical))
         {
-            return FindRenderTargetView(logical, surface.address, false);
+            const ImageId mip = FindImage(logical, surface.address, RelaxedOptions{});
+            if (mip && True(slot_images[mip].flags & ImageFlagBits::Strong))
+            {
+                const Image & image = slot_images[mip];
+                const std::optional<SubresourceBase> base = image.TryFindBase(surface.address);
+                const ImageId wide = FindImage(*info, surface.address, RelaxedOptions{});
+                if (base && image.info.format == info->format && !image.info.is_sparse &&
+                    gpu_memory->IsContinuousRange(surface.address, CalculateGuestSizeInBytes(*info)) &&
+                    image.info.tile_width_spacing == info->tile_width_spacing &&
+                    MipBlockSize(image.info, base->level) == MipBlockSize(*info, 0) &&
+                    (!wide || (False(slot_images[wide].flags & ImageFlagBits::Strong) &&
+                               slot_images[wide].write_bounds.Fits(block.render_width))))
+                {
+                    const SubresourceRange range{.base = *base, .extent = {1, 1}};
+                    return FindOrEmplaceImageView(
+                        mip, ImageViewInfo(RenderTargetImageViewType(*info), info->format, range));
+                }
+            }
         }
     }
     return FindRenderTargetView(*info, surface.address,
@@ -5680,8 +5723,9 @@ void TextureCache<P>::InvalidateAliasPublications(ImageBase& image) {
 
 template <class P>
 void TextureCache<P>::SetImageModificationTick(ImageBase& image, u64 tick, bool is_bound_rt,
-                                                const SubresourceRange* write)
+                                                const SubresourceRange* write, u32 width)
 {
+    image.write_bounds.Record(width);
     if (image.modification_tick == tick) {
         return;
     }
@@ -5727,7 +5771,8 @@ void TextureCache<P>::SetImageModificationTick(ImageBase& image, u64 tick, bool 
 }
 
 template <class P>
-void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id, const SubresourceRange* write)
+void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id,
+                                       const SubresourceRange* write, u32 width)
 {
     if (binding_compute && coherence_manager)
     {
@@ -5743,7 +5788,8 @@ void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id, cons
     // Render targets are marked on every draw, only check them when an alias reads them
     SetImageModificationTick(image, ++modification_tick,
                              !binding_compute && HasAliasReaders(image) &&
-                                 IsBoundRenderTarget(image_id), write);
+                                 IsBoundRenderTarget(image_id), write,
+                             videoSettings.resolution_info.active ? 0 : width);
     image.gpu_write_tick = modification_tick;
     if constexpr (requires { runtime.GetReadbackTick(); })
     {
@@ -6048,7 +6094,7 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id)
 
 template <class P>
 void TextureCache<P>::PrepareImage(ImageId image_id, bool is_modification, bool invalidate,
-                                   const SubresourceRange* write)
+                                   const SubresourceRange* write, u32 width)
 {
     Image & image = slot_images[image_id];
     if (invalidate)
@@ -6079,7 +6125,7 @@ void TextureCache<P>::PrepareImage(ImageId image_id, bool is_modification, bool 
     }
     if (is_modification)
     {
-        MarkModification(image, image_id, invalidate ? nullptr : write);
+        MarkModification(image, image_id, invalidate ? nullptr : write, invalidate ? 0 : width);
     }
     lru_cache.Touch(image.lru_index, frame_tick);
 }
@@ -6148,7 +6194,8 @@ void TextureCache<P>::PrepareImageView(ImageViewId image_view_id, bool is_modifi
         return;
     }
     const SubresourceRange range = image_view.range;
-    PrepareImage(image_view.image_id, is_modification, invalidate, &range);
+    PrepareImage(image_view.image_id, is_modification, invalidate, &range,
+                 is_modification && ir_draw ? ir_draw->targets->render_width : 0);
 }
 
 template <class P>
