@@ -109,7 +109,7 @@ constexpr VkBorderColor ConvertBorderColor(const std::array<float, 4>& color) {
     return device.SupportedSampleCount(GuestSampleCount(num_samples));
 }
 
-[[nodiscard]] VkImageUsageFlags ImageUsageFlags(const MaxwellToVK::FormatInfo& info,
+[[nodiscard]] VkImageUsageFlags ImageUsageFlags(const Device& device, const MaxwellToVK::FormatInfo& info,
                                                 PixelFormat format) {
     VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                               VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -117,6 +117,9 @@ constexpr VkBorderColor ConvertBorderColor(const std::array<float, 4>& color) {
         switch (VideoCore::Surface::GetFormatType(format)) {
         case VideoCore::Surface::SurfaceType::ColorTexture:
             usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+            if (device.SupportsColorAttachmentFetch()) {
+                usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+            }
             break;
         case VideoCore::Surface::SurfaceType::Depth:
         case VideoCore::Surface::SurfaceType::Stencil:
@@ -161,7 +164,7 @@ constexpr VkBorderColor ConvertBorderColor(const std::array<float, 4>& color) {
         .arrayLayers = static_cast<u32>(info.resources.layers),
         .samples = ConvertSampleCount(device, info.num_samples),
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = ImageUsageFlags(format_info, info.format),
+        .usage = ImageUsageFlags(device, format_info, info.format),
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .queueFamilyIndexCount = 0,
         .pQueueFamilyIndices = nullptr,
@@ -1853,7 +1856,8 @@ VkImageView TextureCacheRuntime::GetOrCreateTirColorScratch(VkImage color_image,
         .arrayLayers = layers,
         .samples = samples,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                 VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .queueFamilyIndexCount = 0,
         .pQueueFamilyIndices = nullptr,
@@ -2576,7 +2580,7 @@ ImageView::ImageView(TextureCacheRuntime& runtime, const VideoCommon::ImageViewI
         .pNext = nullptr,
         // A compatible view format may support usages that the backing image
         // was not created with. Restrict the view to the image's actual usages.
-        .usage = ImageUsageFlags(format_info, format) &
+        .usage = ImageUsageFlags(*device, format_info, format) &
                  MakeImageCreateInfo(*device, image.info).usage,
     };
     const VkImageViewCreateInfo create_info{
@@ -3140,7 +3144,8 @@ void Framebuffer::EnsureScratchColorAttachment(size_t slot) const {
             .arrayLayers = framebuffer_layers,
             .samples = image_samples,
             .tiling = VK_IMAGE_TILING_OPTIMAL,
-            .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+            .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT |
+                     VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT,
             .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
             .queueFamilyIndexCount = 0,
             .pQueueFamilyIndices = nullptr,

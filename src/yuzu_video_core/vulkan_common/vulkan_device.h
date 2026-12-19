@@ -322,13 +322,25 @@ public:
         return properties.driver.driverID;
     }
 
-    /// True when fragment shaders read input attachments from tile memory, coherent with
-    /// earlier draws of the render pass, so a texture read of the pixel being shaded needs
-    /// no render pass break.
-    bool SupportsColorAttachmentFetch() const {
+    /// Input attachments are part of render pass compatibility. Pipeline translation
+    /// and framebuffer construction must make the same choice for every variant.
+    bool SupportsColorAttachmentFetch() const noexcept {
         constexpr u32 APPLE_VENDOR_ID = 0x106B;
+        if (GetDriverID() == VK_DRIVER_ID_NVIDIA_PROPRIETARY) {
+            const VkPhysicalDeviceLimits& limits = DescriptorLimits();
+            return limits.maxPerStageDescriptorInputAttachments >= 8 &&
+                   limits.maxDescriptorSetInputAttachments >= 8;
+        }
         return GetDriverID() == VK_DRIVER_ID_MOLTENVK &&
                properties.properties.vendorID == APPLE_VENDOR_ID;
+    }
+
+    bool UseColorInputs(size_t colors, VkSampleCountFlagBits samples) const noexcept {
+        // Single-target post-processing usually samples another image. Keep the
+        // ordinary descriptor and binding cache path on desktop for those draws.
+        return colors != 0 && SupportsColorAttachmentFetch() &&
+               (GetDriverID() == VK_DRIVER_ID_MOLTENVK ||
+                (colors > 1 && samples == VK_SAMPLE_COUNT_1_BIT));
     }
 
     bool ShouldBoostClocks() const;

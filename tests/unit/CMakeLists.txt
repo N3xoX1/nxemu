@@ -652,6 +652,7 @@ nxemu_unit_test(test_strided_handles)
 
 # Built from source: linking shader_recompiler.lib defines fmt twice with the test stubs on MSVC.
 add_executable(test_texture_query_type texture_query_type/query_type.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/ir_opt/pixel_local_read_pass.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/ir_opt/texture_pass.cpp")
 foreach(source attribute basic_block condition flow_test ir_emitter microinstruction opcodes patch program type value)
     target_sources(test_texture_query_type PRIVATE

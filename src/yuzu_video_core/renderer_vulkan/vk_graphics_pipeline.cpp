@@ -1441,9 +1441,10 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
         }
     }
     }
-    attachment_reads = attachment_read_kinds.empty()
-                           ? Shader::Backend::SPIRV::NO_ATTACHMENT_READS
-                           : SelectAttachmentReads(std::span(views.data(), views.size()));
+    if (!attachment_read_kinds.empty()) {
+        attachment_reads = SelectAttachmentReads(std::span(views.data(), views.size()));
+        updated_render_targets = true;
+    }
 
     const VideoCommon::ImageViewInOut* texture_buffer_it{views.data()};
     const auto bind_stage_buffers = [&](size_t stage) LAMBDA_FORCEINLINE {
@@ -2342,8 +2343,8 @@ u32 GraphicsPipeline::SelectAttachmentReads(std::span<VideoCommon::ImageViewInOu
     const u32 scratch{framebuffer->ColorScratchMask(written)};
     const bool lower_left{HasLowerLeftOrigin()};
     // The viewport maps the screen position varying to the texel of the pixel being shaded
+    const std::optional<VkViewport> host{PlainViewport()};
     const auto covers{[&](const VideoCommon::Extent3D& size) {
-        const std::optional<VkViewport> host{PlainViewport()};
         const f32 width{static_cast<f32>(size.width)};
         const f32 height{static_cast<f32>(size.height)};
         return host && host->x == 0.0f && host->width == width && host->y == height &&
@@ -2369,6 +2370,7 @@ u32 GraphicsPipeline::SelectAttachmentReads(std::span<VideoCommon::ImageViewInOu
             }
             const ImageView& target{texture_cache.GetImageView(target_id)};
             if (sampled.image_id != target.image_id || sampled.range.base != target.range.base ||
+                sampled.ImageHandle() != target.ImageHandle() || target.range.extent.layers != 1 ||
                 ((scratch >> index) & 1) != 0 ||
                 (framebuffer->ColorAttachmentAliasMask(index) & written) != 0) {
                 continue;
@@ -3247,8 +3249,9 @@ void GraphicsPipeline::UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextu
 void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
                                      const RenderAreaPushConstant& render_area) {
     RequestRenderPass();
-    if (attachment_reads != Shader::Backend::SPIRV::NO_ATTACHMENT_READS) {
-        // Reads of the pixel being shaded only wait for earlier draws to the same region
+    if (!attachment_read_kinds.empty()) {
+        // The shader reads all declared inputs before selecting its texel, including
+        // when no sampled descriptor matched an attachment for this draw.
         scheduler.Record([](vk::CommandBuffer cmdbuf) {
             const VkMemoryBarrier barrier{
                 .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,

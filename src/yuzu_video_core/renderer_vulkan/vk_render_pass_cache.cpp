@@ -130,7 +130,7 @@ VkRenderPass RenderPassCache::Get(const RenderPassKey& key) {
     }
     // Every color attachment is also an input attachment of the same index, so that any
     // pipeline may read the pixel it shades. Render pass compatibility includes them.
-    const bool reads_colors{device->SupportsColorAttachmentFetch() && num_attachments != 0};
+    const bool reads_colors = device->UseColorInputs(num_colors, key.samples);
     const VkSubpassDescription subpass{
         .flags = 0,
         .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,

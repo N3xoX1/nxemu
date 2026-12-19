@@ -1258,10 +1258,12 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
     if(const char* output=std::getenv("NXEMU_NXSHADER_RUNTIME_REPORT");output && *output)
         runtime_report=std::make_unique<VideoCommon::ShaderProfile::Runtime::Report>(std::filesystem::u8path(output));
     const VkPhysicalDeviceProperties native_properties = device.GetPhysical().GetProperties();
+    const bool color_inputs = device.SupportsColorAttachmentFetch() &&
+                              videoSettings.barrier_feedback_loops;
     const std::string layout_key = VideoCommon::ShaderProfile::VulkanLayoutKey(
         texture_cache.GetRuntime().Bindless() != nullptr, device.GetDriverID(),
         device.GetDriverVersion(),
-        {reinterpret_cast<const char*>(native_properties.pipelineCacheUUID), VK_UUID_SIZE}) +
+        {reinterpret_cast<const char*>(native_properties.pipelineCacheUUID), VK_UUID_SIZE}, color_inputs) +
         "-" + std::to_string(graphics_host_info.direct_texture_threshold);
     // The .nxc stores guest environments, recompiled for the active layout.
     pipeline_cache_filename = base_dir / "vulkan.nxc";
@@ -1669,6 +1671,7 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
         const std::string profile_hash=VideoCommon::ShaderProfile::ResourceSha256(profile_bytes);
         flags |= u32(texture_cache.GetRuntime().Bindless() != nullptr) << bit++;
         flags |= graphics_host_info.direct_texture_threshold << bit;
+        flags |= u32(color_inputs) << 31;
         import_stamp=VideoCommon::ShaderProfile::ImportIdentity(profile_hash,content_identity,title_id,flags,CACHE_VERSION);
         integration_stamp=import_stamp.empty()?VideoCommon::ShaderProfile::ResourceSha256(
             "local-unidentified-integration-1:"+profile_hash+":"+std::to_string(title_id)+":"+std::to_string(flags)+":"+std::to_string(CACHE_VERSION)):import_stamp;
@@ -3303,9 +3306,13 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         }
     }
     const bool vtg_replaces_stages{vtg_info && !vtg_info->is_transform_feedback};
-    const bool reads_color_attachments{device.SupportsColorAttachmentFetch() &&
-                                       videoSettings.barrier_feedback_loops &&
-                                       !vtg_replaces_stages};
+    const size_t num_colors = std::ranges::count_if(key.state.color_formats, [](u32 format) {
+        return static_cast<Tegra::RenderTargetFormat>(format) != Tegra::RenderTargetFormat::NONE;
+    });
+    const bool reads_color_attachments =
+        videoSettings.barrier_feedback_loops && !vtg_replaces_stages &&
+        device.UseColorInputs(num_colors, device.SupportedSampleCount(
+                                              MaxwellToVK::MsaaMode(key.state.msaa_mode)));
     u32 screen_position_generics{};
     const auto is_emitted_stage = [&](size_t index) {
         const bool is_emulated_stage = layer_source_program != nullptr &&

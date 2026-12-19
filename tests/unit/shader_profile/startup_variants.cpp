@@ -200,6 +200,8 @@ int main() try {
   using VideoCommon::ShaderProfile::VulkanLayoutKey;
   const std::string layout = VulkanLayoutKey(true, 1, 2, "uuid");
   Check(layout != VulkanLayoutKey(false, 1, 2, "uuid"));
+  Check(layout != VulkanLayoutKey(true, 1, 2, "uuid", true));
+  Check(layout == VulkanLayoutKey(true, 1, 2, "uuid", false));
   Check(layout != VulkanLayoutKey(true, 1, 3, "uuid"));
   Check(layout != VulkanLayoutKey(true, 2, 2, "uuid"));
   Check(layout != VulkanLayoutKey(true, 1, 2, "other"));
