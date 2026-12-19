@@ -195,21 +195,20 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
         return texture_cache.GetComputeSamplerId(index);
     };
 
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd{kepler_compute.launch_description};
-    const std::array<Tegra::Engines::KeplerCompute::LaunchParams::ConstBufferConfig, Tegra::Engines::KeplerCompute::NumConstBuffers>& cbufs{qmd.const_buffer_config};
+    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute.CurrentDispatch();
     DescriptorCbufReader<8> cbuf_reader;
     const auto bind_cbuf = [&](u32 bank, u32 count) {
-        return cbuf_reader.Bind(gpu_memory, bank, cbufs[bank].Address(), cbufs[bank].size.Value(), count);
+        return cbuf_reader.Bind(gpu_memory, bank, qmd.constant_buffer_addresses[bank], qmd.constant_buffer_sizes[bank], count);
     };
-    const bool via_header_index{qmd.linked_tsc != 0};
+    const bool via_header_index{qmd.linked_samplers};
     const auto prepare_handle{[&](const auto& desc) {
-        ASSERT(((qmd.const_buffer_enable_mask >> desc.cbuf_index) & 1) != 0);
+        ASSERT(((qmd.constant_buffer_mask >> desc.cbuf_index) & 1) != 0);
         const DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> primary = bind_cbuf(desc.cbuf_index, desc.count);
         u32 uniform_offset{};
         bool invalid_uniform_index{};
         if constexpr (requires { desc.has_index_cbuf; }) {
             if (desc.has_index_cbuf) {
-                ASSERT(((qmd.const_buffer_enable_mask >> desc.index_cbuf_index) & 1) != 0);
+                ASSERT(((qmd.constant_buffer_mask >> desc.index_cbuf_index) & 1) != 0);
                 const DescriptorCbufReader<8>::BoundBuffer<Tegra::MemoryManager> index_buffer = bind_cbuf(desc.index_cbuf_index, 1);
                 invalid_uniform_index = index_buffer.size < sizeof(u32) ||
                     desc.index_cbuf_offset > index_buffer.size - sizeof(u32);
@@ -223,7 +222,7 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
         u32 secondary_offset{};
         if constexpr (requires { desc.has_secondary; }) {
             if (desc.has_secondary) {
-                ASSERT(((qmd.const_buffer_enable_mask >> desc.secondary_cbuf_index) & 1) != 0);
+                ASSERT(((qmd.constant_buffer_mask >> desc.secondary_cbuf_index) & 1) != 0);
                 secondary = bind_cbuf(desc.secondary_cbuf_index, desc.count);
                 has_secondary = true;
                 secondary_offset = desc.secondary_cbuf_offset;
@@ -233,7 +232,7 @@ void ComputePipeline::Configure(Tegra::Engines::KeplerCompute& kepler_compute,
         if constexpr (requires { desc.extra_terms; }) {
             if (!desc.extra_terms.empty()) [[unlikely]] {
                 for (const Shader::TextureHandleTerm& term : desc.extra_terms) {
-                    ASSERT(((qmd.const_buffer_enable_mask >> term.cbuf_index) & 1) != 0);
+                    ASSERT(((qmd.constant_buffer_mask >> term.cbuf_index) & 1) != 0);
                     const u32 word = bind_cbuf(term.cbuf_index, 1).Read(term.cbuf_offset);
                     extra_or |= (word << term.shift_left) & term.mask;
                 }

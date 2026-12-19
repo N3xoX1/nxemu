@@ -2532,7 +2532,7 @@ bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key) {
         }
     }
     std::shared_ptr<const VideoCommon::GraphicsEnvironment::Snapshot> snapshot = VideoCommon::GraphicsEnvironment::CaptureSnapshot(
-        *maxwell3d, *gpu_memory, stage_mask, snapshot_cache);
+        *maxwell3d, *gpu_memory, *ir_draw, stage_mask, snapshot_cache);
     if (!snapshot) {
         return false;
     }
@@ -2729,8 +2729,8 @@ ComputePipeline* PipelineCache::TryReuseCompute(ComputePipelineCacheKey& key,con
     if(foreign_compute.empty())return nullptr;
     const ForeignComputeMap::iterator found=foreign_compute.find(WithoutSizes(key));
     if(found==foreign_compute.end())return nullptr;
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd=kepler_compute->launch_description;
-    ComputeEnvironment live{*kepler_compute,*gpu_memory,kepler_compute->regs.code_loc.Address(),qmd.program_start};
+    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
+    ComputeEnvironment live{*kepler_compute,*gpu_memory,kepler_compute->CurrentDispatch().program_base,qmd.program_start};
     live.SetCachedCode(shader->code,shader->size_bytes);
     live.SetQueryRecording(false);
     for(const std::shared_ptr<ForeignCompute> candidate:found->second) {
@@ -2823,8 +2823,8 @@ bool PipelineCache::CheckSyntheticCompute(const ComputePipelineCacheKey& key, co
     const SyntheticCompute check = std::move(found->second);
     synthetic_compute.erase(found);
     const VideoCommon::FileEnvironment synthetic = check.env.Expand();
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd = kepler_compute->launch_description;
-    ComputeEnvironment live{*kepler_compute, *gpu_memory, kepler_compute->regs.code_loc.Address(), qmd.program_start};
+    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
+    ComputeEnvironment live{*kepler_compute, *gpu_memory, kepler_compute->CurrentDispatch().program_base, qmd.program_start};
     live.SetCachedCode(shader->code, shader->size_bytes);
     live.SetQueryRecording(false);
     const bool relocatable = program_equivalence.CanRebase(synthetic.ProgramStorage(), synthetic.ShaderStage(),
@@ -3542,8 +3542,8 @@ std::shared_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(bool urg
 
 std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     const ComputePipelineCacheKey& key, const ShaderInfo* shader) {
-    const GPUVAddr program_base{kepler_compute->regs.code_loc.Address()};
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd{kepler_compute->launch_description};
+    const GPUVAddr program_base{kepler_compute->CurrentDispatch().program_base};
+    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
     ComputeEnvironment env{*kepler_compute, *gpu_memory, program_base, qmd.program_start};
     env.SetCachedSize(shader->size_bytes);
 

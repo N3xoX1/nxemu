@@ -780,8 +780,8 @@ public:
         if (has_flushed_end_pending) {
             FlushEndTFB();
         }
-        runtime.View3DRegs([this](Maxwell3D& maxwell3d) {
-            if (maxwell3d.regs.transform_feedback_enabled == 0) {
+        runtime.ViewFeedback([this](const VideoCommon::IR::FeedbackState& tf) {
+            if (!tf.enabled) {
                 streams_mask = 0;
                 has_started = false;
             }
@@ -1037,16 +1037,18 @@ private:
     void UpdateBuffers() {
         last_queries.fill(0);
         last_queries_stride.fill(1);
-        runtime.View3DRegs([this](Maxwell3D& maxwell3d) {
+        runtime.ViewFeedback([this](const VideoCommon::IR::FeedbackState& tf) {
             buffers_count = 0;
-            out_topology = maxwell3d.draw_manager->GetDrawState().topology;
-            for (size_t i = 0; i < Maxwell3D::Regs::NumTransformFeedbackBuffers; i++) {
-                const Tegra::Engines::Maxwell3D::Regs::TransformFeedback& tf = maxwell3d.regs.transform_feedback;
-                if (tf.buffers[i].enable == 0) {
+            out_topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(tf.topology);
+            for (const VideoCommon::IR::FeedbackState::Buffer& buffer : tf.buffers) {
+                if (!buffer.enable) {
                     continue;
                 }
-                const size_t stream = tf.controls[i].stream;
-                last_queries_stride[stream] = tf.controls[i].stride;
+                const size_t stream = buffer.stream;
+                if (stream >= last_queries_stride.size()) {
+                    continue;
+                }
+                last_queries_stride[stream] = buffer.stride;
                 streams_mask |= 1ULL << stream;
                 buffers_count = std::max<size_t>(buffers_count, stream + 1);
             }
@@ -1213,16 +1215,15 @@ public:
                 return index;
             }
             new_query->stride = 1;
-            runtime.View3DRegs([new_query, subreport](Maxwell3D& maxwell3d) {
-                for (size_t i = 0; i < Maxwell3D::Regs::NumTransformFeedbackBuffers; i++) {
-                    const Tegra::Engines::Maxwell3D::Regs::TransformFeedback& tf = maxwell3d.regs.transform_feedback;
-                    if (tf.buffers[i].enable == 0) {
+            runtime.ViewFeedback([new_query, subreport](const VideoCommon::IR::FeedbackState& tf) {
+                for (const VideoCommon::IR::FeedbackState::Buffer& buffer : tf.buffers) {
+                    if (!buffer.enable) {
                         continue;
                     }
-                    if (tf.controls[i].stream != subreport) {
+                    if (buffer.stream != subreport) {
                         continue;
                     }
-                    new_query->stride = tf.controls[i].stride;
+                    new_query->stride = buffer.stride;
                     break;
                 }
             });
@@ -1416,9 +1417,9 @@ void QueryCacheRuntime::Bind3DEngine(Maxwell3D* maxwell3d) {
 }
 
 template <typename Func>
-void QueryCacheRuntime::View3DRegs(Func&& func) {
+void QueryCacheRuntime::ViewFeedback(Func&& func) {
     if (impl->maxwell3d) {
-        func(*impl->maxwell3d);
+        func(impl->maxwell3d->CurrentFeedback());
     }
 }
 

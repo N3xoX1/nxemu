@@ -135,6 +135,7 @@ public:
     /// The backend is about to use the current state without a draw: brings the blocks, so the
     /// changes TakeChanges() tells, up to date with the registers
     void Update();
+    void OnClear(std::uint32_t layers);
 
     bool HasChanges() const {
         return changes.groups != 0;

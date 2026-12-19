@@ -15,10 +15,10 @@
 #include "yuzu_common/polyfill_thread.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/cache_types.h"
-#include "yuzu_video_core/engines/fermi_2d.h"
+#include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/ir/compute_command.h"
-#include "yuzu_video_core/query_cache/types.h"
+#include "yuzu_video_core/ir/control_command.h"
 
 namespace Tegra {
 class MemoryManager;
@@ -84,10 +84,10 @@ public:
     }
 
     /// Dispatches an draw texture invocation
-    virtual void DrawTexture() = 0;
+    virtual void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) = 0;
 
     /// Clear the current framebuffer
-    virtual void Clear(u32 layer_count) = 0;
+    virtual void Clear() = 0;
 
     /// Dispatches a compute shader invocation
     virtual void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) = 0;
@@ -96,7 +96,7 @@ public:
     virtual void ResetCounter(VideoCommon::QueryType type) = 0;
 
     /// Records a GPU query and caches it
-    virtual void Query(GPUVAddr gpu_addr, VideoCommon::QueryType type, VideoCommon::QueryPropertiesFlags flags, u32 payload, u32 subreport) = 0;
+    virtual void Query(const VideoCommon::IR::QueryCommand&) = 0;
 
     /// Signal an uniform buffer binding
     virtual void BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr,
@@ -258,6 +258,22 @@ public:
     /// Notify the host renderer to wait for previous primitive and compute operations.
     virtual void WaitForIdle() = 0;
 
+    void Synchronize(VideoCommon::IR::SyncCommand command) {
+        using Operation = VideoCommon::IR::SyncOperation;
+        switch (command.operation) {
+        case Operation::WaitForIdle:
+            return WaitForIdle();
+        case Operation::FragmentBarrier:
+            return FragmentBarrier();
+        case Operation::TiledCacheBarrier:
+            return TiledCacheBarrier();
+        case Operation::Signal:
+            return SignalSyncPoint(command.value);
+        case Operation::SignalAtDecode:
+            return SignalSyncPointPassedAtDecode(command.value);
+        }
+    }
+
     /// Notify the host renderer to wait for reads and writes to render targets and flush caches.
     virtual void FragmentBarrier() = 0;
 
@@ -280,8 +296,8 @@ public:
 
     /// Attempt to use a faster method to perform a surface copy
     [[nodiscard]] virtual bool AccelerateSurfaceCopy(
-        const Tegra::Engines::Fermi2D::Surface& src, const Tegra::Engines::Fermi2D::Surface& dst,
-        const Tegra::Engines::Fermi2D::Config& copy_config) {
+        const VideoCommon::IR::BlitSurface& src, const VideoCommon::IR::BlitSurface& dst,
+        const VideoCommon::IR::BlitConfig& copy_config) {
         return false;
     }
 

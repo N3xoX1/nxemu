@@ -7,10 +7,10 @@
 #include <cstring>
 
 struct TestDMA : Tegra::Engines::AccelerateDMAInterface {
-    bool BufferCopy(GPUVAddr, GPUVAddr, u64) override {
+    bool BufferCopy(const VideoCommon::IR::BufferCopyCommand&) override {
         return false;
     }
-    bool BufferClear(GPUVAddr, u64, u32) override {
+    bool BufferClear(const VideoCommon::IR::BufferClearCommand&) override {
         return false;
     }
     bool ImageToBuffer(const Tegra::DMA::ImageCopy&, const Tegra::DMA::ImageOperand&,
@@ -35,12 +35,11 @@ struct TestRasterizer : VideoCore::RasterizerInterface {
         return dma;
     }
     void Draw(bool is_indexed, u32 instance_count) override {}
-    void DrawTexture() override {}
-    void Clear(u32 layer_count) override {}
+    void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) override {}
+    void Clear() override {}
     void DispatchCompute(const VideoCommon::IR::ComputeCommand&) override {}
     void ResetCounter(VideoCommon::QueryType type) override {}
-    void Query(GPUVAddr gpu_addr, VideoCommon::QueryType type,
-               VideoCommon::QueryPropertiesFlags flags, u32 payload, u32 subreport) override {}
+    void Query(const VideoCommon::IR::QueryCommand&) override {}
     void BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr, u32 size) override {}
     void DisableGraphicsUniformBuffer(size_t stage, u32 index) override {}
     void SignalFence(std::function<void()>&& func) override {}

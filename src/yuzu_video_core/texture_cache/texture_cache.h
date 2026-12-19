@@ -12,6 +12,7 @@
 #include <unordered_set>
 
 #include "video_settings.h"
+#include "yuzu_video_core/ir/access_trace.h"
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/range_sets.inc"
 #include "yuzu_common/assert_format.h"
@@ -839,8 +840,8 @@ const RuntimeTextureTable& TextureCache<P>::PrepareComputeTextureTable(u32 image
     RuntimeTextureTable& table = compute_texture_table;
     DescriptorTable<TICEntry>& tic_table = channel_state->compute_image_table;
     DescriptorTable<TSCEntry>& tsc_table = channel_state->compute_sampler_table;
-    const GPUVAddr tic_addr = kepler_compute->regs.tic.Address();
-    const GPUVAddr tsc_addr = kepler_compute->regs.tsc.Address();
+    const GPUVAddr tic_addr = kepler_compute->CurrentDispatch().texture_table;
+    const GPUVAddr tsc_addr = kepler_compute->CurrentDispatch().sampler_table;
     const u64 mapping_generation = gpu_memory->MappingGeneration();
     const bool new_tables = compute_table_channel != channel_state ||
                             compute_table_tic_addr != tic_addr ||
@@ -1063,6 +1064,50 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
     {
         runtime.BarrierFeedbackLoop();
     }
+}
+
+// Only used in verification. Track whole physical images conservatively, including
+// padding and other layers. A subresource bound is not a linear byte interval.
+template <class P>
+void TextureCache<P>::TraceClear(u64 tick)
+{
+    using Trace = IR::AccessTrace;
+    Trace & trace = IR::VerificationTrace();
+    const Trace::Command command = trace.Begin(gpu_memory->MappingGeneration(), tick);
+    const auto record = [&](ImageViewId view) {
+        if (view)
+        {
+            const ImageBase & image = slot_images[slot_image_views[view].image_id];
+            trace.Guest(command, *gpu_memory, image.gpu_addr, image.guest_size_bytes,
+                        Trace::Intent::ReadWrite, Trace::Stage::Attachment);
+        }
+    };
+    const IR::ClearCommand & clear = ir_draw->clear;
+    if (clear.color_mask && clear.target < ir_draw->targets->output_slots.size())
+    {
+        const size_t slot = ir_draw->targets->output_slots[clear.target];
+        if (slot < render_targets.color_buffer_ids.size())
+        {
+            record(render_targets.color_buffer_ids[slot]);
+        }
+    }
+    if (clear.depth || clear.stencil)
+    {
+        record(render_targets.depth_buffer_id);
+    }
+}
+
+template <class P>
+void TextureCache<P>::TraceImageTransfer(u64 tick, const Image & image, GPUVAddr buffer, u64 size,
+                                         bool upload)
+{
+    using Trace = IR::AccessTrace;
+    Trace & trace = IR::VerificationTrace();
+    const Trace::Command command = trace.Begin(gpu_memory->MappingGeneration(), tick);
+    trace.Guest(command, *gpu_memory, image.gpu_addr, image.guest_size_bytes,
+                upload ? Trace::Intent::ReadWrite : Trace::Intent::Read, Trace::Stage::Transfer);
+    trace.Guest(command, *gpu_memory, buffer, size,
+                upload ? Trace::Intent::Read : Trace::Intent::ReadWrite, Trace::Stage::Transfer);
 }
 
 template <class P>
@@ -1526,15 +1571,15 @@ bool TextureCache<P>::OverlapsRuntimeDescriptorTablesGPU(GPUVAddr gpu_addr,
 template <class P>
 void TextureCache<P>::SynchronizeComputeDescriptors()
 {
-    const bool linked_tsc = kepler_compute->launch_description.linked_tsc;
-    const u32 tic_limit = kepler_compute->regs.tic.limit;
-    const u32 tsc_limit = linked_tsc ? tic_limit : kepler_compute->regs.tsc.limit;
-    const GPUVAddr tsc_gpu_addr = kepler_compute->regs.tsc.Address();
+    const IR::ComputeCommand& dispatch = kepler_compute->CurrentDispatch();
+    const u32 tic_limit = dispatch.texture_table_size - 1;
+    const u32 tsc_limit = dispatch.sampler_table_size - 1;
+    const GPUVAddr tsc_gpu_addr = dispatch.sampler_table;
     if (channel_state->compute_sampler_table.Synchronize(tsc_gpu_addr, tsc_limit))
     {
         channel_state->compute_sampler_ids.resize(tsc_limit + 1, CORRUPT_ID);
     }
-    if (channel_state->compute_image_table.Synchronize(kepler_compute->regs.tic.Address(),
+    if (channel_state->compute_image_table.Synchronize(kepler_compute->CurrentDispatch().texture_table,
                                                        tic_limit))
     {
         channel_state->compute_image_view_ids.resize(tic_limit + 1, CORRUPT_ID);
@@ -2515,9 +2560,9 @@ void TextureCache<P>::UnmapGPUMemory(size_t as_id, GPUVAddr gpu_addr, size_t siz
 }
 
 template <class P>
-bool TextureCache<P>::BlitImage(const Tegra::Engines::Fermi2D::Surface & dst,
-                                const Tegra::Engines::Fermi2D::Surface & src,
-                                const Tegra::Engines::Fermi2D::Config & copy)
+bool TextureCache<P>::BlitImage(const VideoCommon::IR::BlitSurface & dst,
+                                const VideoCommon::IR::BlitSurface & src,
+                                const VideoCommon::IR::BlitConfig & copy)
 {
     const std::optional<BlitImages> result = GetBlitImages(dst, src, copy);
     if (!result)
@@ -2533,8 +2578,8 @@ bool TextureCache<P>::BlitImage(const Tegra::Engines::Fermi2D::Surface & dst,
 
     Image & dst_image = slot_images[dst_id];
     Image & src_image = slot_images[src_id];
-    const std::optional src_base = src_image.TryFindBase(src.Address());
-    const std::optional dst_base = dst_image.TryFindBase(dst.Address());
+    const std::optional src_base = src_image.TryFindBase(src.address);
+    const std::optional dst_base = dst_image.TryFindBase(dst.address);
     // Before any view is made: scaling an image down erases its views, and src may be dst
     KeepNativeIfLevelIsMissing(src_id, src_base.value().level);
     KeepNativeIfLevelIsMissing(dst_id, dst_base.value().level);
@@ -3344,8 +3389,8 @@ bool TextureCache<P>::DmaImageToImage(const Tegra::DMA::ImageCopy & copy_info,
 {
     // The caller has checked the complete, non-remapped 2D layout and excluded
     // buffer-cache registrations while holding both cache locks.
-    const Tegra::DMA::Parameters & s = src.params;
-    const Tegra::DMA::Parameters & d = dst.params;
+    const VideoCommon::IR::ImageLayout & s = src.params;
+    const VideoCommon::IR::ImageLayout & d = dst.params;
     const ImageId src_id = FindDMAImage(ImageInfo(src), src.address);
     if (!src_id)
     {
@@ -3537,8 +3582,8 @@ std::pair<typename TextureCache<P>::Image *, BufferImageCopy> TextureCache<P>::D
     const auto convert = [old_bpp = image_operand.bytes_per_pixel, bpp](u32 value) {
         return (old_bpp * value) / bpp;
     };
-    const u32 base_x = convert(image_operand.params.origin.x.Value());
-    const u32 base_y = image_operand.params.origin.y.Value();
+    const u32 base_x = convert(image_operand.params.origin.x);
+    const u32 base_y = image_operand.params.origin.y;
     const u32 length_x = convert(copy_info.length_x);
     const u32 length_y = copy_info.length_y;
 
@@ -4432,17 +4477,17 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
 
 template <class P>
 std::optional<typename TextureCache<P>::BlitImages> TextureCache<P>::GetBlitImages(
-    const Tegra::Engines::Fermi2D::Surface & dst, const Tegra::Engines::Fermi2D::Surface & src,
-    const Tegra::Engines::Fermi2D::Config & copy)
+    const VideoCommon::IR::BlitSurface & dst, const VideoCommon::IR::BlitSurface & src,
+    const VideoCommon::IR::BlitConfig & copy)
 {
 
     static constexpr RelaxedOptions FIND_OPTIONS = RelaxedOptions::Samples;
-    const GPUVAddr dst_addr = dst.Address();
-    const GPUVAddr src_addr = src.Address();
+    const GPUVAddr dst_addr = dst.address;
+    const GPUVAddr src_addr = src.address;
     ImageInfo dst_info(dst);
     ImageInfo src_info(src);
     const bool can_be_depth_blit =
-        dst_info.format == src_info.format && copy.filter == Tegra::Engines::Fermi2D::Filter::Point;
+        dst_info.format == src_info.format && copy.filter == IR::BlitFilter::Point;
     ImageId dst_id;
     ImageId src_id;
     RelaxedOptions try_options = FIND_OPTIONS;
@@ -4620,59 +4665,58 @@ bool TextureCache<P>::CanDiscardOnClear(const ImageInfo & info, bool is_color, s
     {
         return false;
     }
-    const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-    const Tegra::Engines::Maxwell3D::Regs::ClearSurface & clear = regs.clear_surface;
-    const Tegra::Engines::Maxwell3D::Regs::ScissorTest & scissor = regs.scissor_test[0];
+    const VideoCommon::IR::ClearCommand & clear = ir_draw->clear;
+    const VideoCommon::IR::TargetsBlock & targets = *ir_draw->targets;
+    const VideoCommon::IR::ViewportsBlock::Scissor & scissor = ir_draw->viewports->scissors[0];
     bool all_aspects = false;
     if (is_color)
     {
         // The clear writes target rt_control.Map(RT): only an unmapped slot is known written.
-        all_aspects = index == clear.RT && clear.R && clear.G && clear.B && clear.A &&
-                      index < regs.rt_control.count && regs.rt_control.Map(index) == index;
+        all_aspects = index == clear.target && clear.color_mask == 0xf &&
+                      index < clear.target_count && targets.output_slots[index] == index;
     }
     else
     {
         // A partial stencil write mask keeps the other stencil bits.
-        const bool full_stencil = clear.S && (regs.stencil_front_mask & 0xFF) == 0xFF;
+        const bool full_stencil = clear.stencil && (ir_draw->depth_stencil->front.write_mask & 0xFF) == 0xFF;
         switch (GetFormatType(info.format))
         {
         case SurfaceType::Depth:
-            all_aspects = clear.Z;
+            all_aspects = clear.depth;
             break;
         case SurfaceType::Stencil:
             all_aspects = full_stencil;
             break;
         case SurfaceType::DepthStencil:
-            all_aspects = clear.Z && full_stencil;
+            all_aspects = clear.depth && full_stencil;
             break;
         default:
             break;
         }
     }
-    const bool scissor_enabled = regs.clear_control.use_scissor && scissor.enable;
-    if (scissor_enabled &&
-        regs.window_origin.mode != Tegra::Engines::Maxwell3D::Regs::WindowOrigin::Mode::UpperLeft)
+    const bool scissor_enabled = clear.use_scissor && (ir_draw->viewports->scissor_mask & 1U);
+    if (scissor_enabled && !clear.upper_left)
     {
         return false;
     }
     const FullClearCoverage coverage{
         .all_aspects = all_aspects,
-        .viewport_clip = regs.clear_control.use_viewport_clip0 != 0,
+        .viewport_clip = clear.viewport_clip,
         .first_layer = clear.layer,
         .layer_count = clear_layer_count,
-        .area_width = regs.surface_clip.width,
-        .area_height = regs.surface_clip.height,
+        .area_width = targets.render_width,
+        .area_height = targets.render_height,
         .scissor_enabled = scissor_enabled,
-        .min_x = static_cast<s32>(scissor.min_x.Value()),
-        .min_y = static_cast<s32>(scissor.min_y.Value()),
-        .max_x = static_cast<s32>(scissor.max_x.Value()),
-        .max_y = static_cast<s32>(scissor.max_y.Value()),
+        .min_x = scissor.min_x,
+        .min_y = scissor.min_y,
+        .max_x = scissor.max_x,
+        .max_y = scissor.max_y,
     };
     if (!IsWholeImageClear(info, coverage))
     {
         return false;
     }
-    const GPUVAddr target_address = is_color ? regs.rt[index].Address() : regs.zeta.Address();
+    const GPUVAddr target_address = is_color ? targets.colors[index].address : targets.depth.address;
     const size_t target_size = CalculateGuestSizeInBytes(info);
     const std::optional<DAddr> target_cpu = gpu_memory->GpuToCpuAddress(target_address);
     if (!target_cpu || info.is_sparse ||
@@ -4701,22 +4745,22 @@ bool TextureCache<P>::CanDiscardOnClear(const ImageInfo & info, bool is_color, s
         const bool cpu_overlap = *cpu < *target_cpu + target_size && *target_cpu < *cpu + size;
         return !gpu_overlap && !cpu_overlap;
     };
-    for (size_t rt = 0; rt < regs.rt_control.count; ++rt)
+    for (size_t rt = 0; rt < targets.colors.size(); ++rt)
     {
         if (is_color && rt == index)
         {
             continue;
         }
-        if (regs.rt[rt].Address() != 0 && regs.rt[rt].format != Tegra::RenderTargetFormat::NONE &&
-            !covers_target(ImageInfo(regs.rt[rt], regs.anti_alias_samples_mode),
-                           regs.rt[rt].Address()))
+        if (targets.colors[rt].address != 0 &&
+            !covers_target(ImageInfo(targets.colors[rt], true, targets.color_samples),
+                           targets.colors[rt].address))
         {
             return false;
         }
     }
-    if (is_color && regs.zeta_enable && regs.zeta.Address() != 0 &&
-        !covers_target(ImageInfo(regs.zeta, regs.zeta_size, regs.anti_alias_samples_mode),
-                       regs.zeta.Address()))
+    if (is_color && targets.depth.address != 0 &&
+        !covers_target(ImageInfo(targets.depth, false, targets.depth_samples),
+                       targets.depth.address))
     {
         return false;
     }
@@ -6371,7 +6415,7 @@ bool TextureCache<P>::IsFullClear(ImageViewId id, bool is_color, size_t index,
     const ImageViewBase & image_view = slot_image_views[id];
     const ImageBase & image = slot_images[image_view.image_id];
     const GPUVAddr target_address =
-        is_color ? maxwell3d->regs.rt[index].Address() : maxwell3d->regs.zeta.Address();
+        is_color ? ir_draw->targets->colors[index].address : ir_draw->targets->depth.address;
     if (image_view.size != image.info.size || image.gpu_addr != target_address)
     {
         return false;

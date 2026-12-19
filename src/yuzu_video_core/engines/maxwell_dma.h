@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
+#include "yuzu_video_core/ir/transfer_command.h"
 
 #include <array>
 #include <cstddef>
@@ -34,11 +35,6 @@ union Origin {
 };
 static_assert(sizeof(Origin) == 4);
 
-struct ImageCopy {
-    u32 length_x{};
-    u32 length_y{};
-};
-
 union BlockSize {
     BitField<0, 4, u32> width;
     BitField<4, 4, u32> height;
@@ -57,18 +53,16 @@ struct Parameters {
 };
 static_assert(sizeof(Parameters) == 24);
 
-struct ImageOperand {
-    u32 bytes_per_pixel;
-    Parameters params;
-    GPUVAddr address;
-};
+using VideoCommon::IR::BufferOperand;
+using VideoCommon::IR::ImageCopy;
+using VideoCommon::IR::ImageOperand;
 
-struct BufferOperand {
-    u32 pitch;
-    u32 width;
-    u32 height;
-    GPUVAddr address;
-};
+[[nodiscard]] inline VideoCommon::IR::ImageLayout DecodeLayout(const Parameters& params) {
+    const BlockSize& size = params.block_size;
+    return {{size.width, size.height, size.depth, size.gob_height},
+            params.width, params.height, params.depth, params.layer,
+            {params.origin.x, params.origin.y}};
+}
 
 } // namespace DMA
 } // namespace Tegra
@@ -77,10 +71,10 @@ namespace Tegra::Engines {
 
 class AccelerateDMAInterface {
 public:
-    /// Write the value to the register identified by method.
-    virtual bool BufferCopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount) = 0;
+    /// Return false to keep the tracked CPU fallback.
+    virtual bool BufferCopy(const VideoCommon::IR::BufferCopyCommand&) = 0;
 
-    virtual bool BufferClear(GPUVAddr src_address, u64 amount, u32 value) = 0;
+    virtual bool BufferClear(const VideoCommon::IR::BufferClearCommand&) = 0;
 
     virtual bool ImageToBuffer(const DMA::ImageCopy& copy_info, const DMA::ImageOperand& src,
                                const DMA::BufferOperand& dst) = 0;
@@ -247,7 +241,7 @@ public:
     explicit MaxwellDMA(MemoryManager& memory_manager_);
     ~MaxwellDMA() override;
 
-    /// Write the value to the register identified by method.
+    /// Return false to keep the tracked CPU fallback.
     void CallMethod(u32 method, u32 method_argument, bool is_last_call) override;
 
     /// Write multiple values to the register identified by method.

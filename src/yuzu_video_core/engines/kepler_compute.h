@@ -196,15 +196,24 @@ public:
                 .texture_table_size = texture_count,
                 .constant_buffer_sizes = {},
             };
+            command.program_start = program_start;
+            command.local_memory_size = local_pos_alloc.Value() + local_crs_alloc.Value();
+            command.linked_samplers = linked_tsc.Value() != 0;
+            command.constant_buffer_mask = const_buffer_enable_mask.Value();
             static_assert(NumConstBuffers == command.constant_buffer_sizes.size());
             for (size_t i = 0; i < NumConstBuffers; ++i) {
                 if ((const_buffer_enable_mask.Value() & (1U << i)) != 0) {
+                    command.constant_buffer_addresses[i] = const_buffer_config[i].Address();
                     command.constant_buffer_sizes[i] = const_buffer_config[i].size.Value();
                 }
             }
             return command;
         }
-    } launch_description{};
+    };
+
+    [[nodiscard]] const VideoCommon::IR::ComputeCommand& CurrentDispatch() const noexcept {
+        return dispatch;
+    }
 
     struct {
         u32 write_offset = 0;
@@ -226,6 +235,7 @@ public:
                          u32 methods_pending) override;
 
 private:
+    VideoCommon::IR::ComputeCommand dispatch{};
     void ProcessLaunch(std::optional<GPUVAddr> indirect);
 
     void ConsumeSinkImpl() override;

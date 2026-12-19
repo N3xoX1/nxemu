@@ -9,6 +9,7 @@
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/engines/puller.h"
 #include "yuzu_video_core/gpu_write_history.h"
+#include "yuzu_video_core/ir/control_command.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/macro/macro.h"
 #include <algorithm>
@@ -62,10 +63,8 @@ struct Raster {
     ++calls;
     return accelerate();
   }
-  void WaitForIdle() {}
-  void FragmentBarrier() {}
+  void Synchronize(VideoCommon::IR::SyncCommand) {}
   void InvalidateGPUCache() {}
-  void TiledCacheBarrier() {}
   void ApplyUniformPrefetch(size_t, u32, const VideoCommon::UniformPrefetch &) {}
   void ResetUniformPrefetch(u64) {}
   void ReleaseDrawLocks() {}
@@ -398,6 +397,22 @@ void MacroStreamTests() {
     }
   };
   Fixture f;
+  {
+    Fixture run;
+    run.dirty.has_plain_effects = false;
+    run.FrontWrite(0x700, 1);
+    run.FrontWrite(0x701, 2);
+    run.FrontWrite(0x700, 3);
+    run.FrontWriteRun(0x701, 2, [](size_t i) { return static_cast<u32>(4 + i); });
+    Check(run.stream.Size() == 4, "overlapping plain writes should use a single run");
+    run.DrainStream();
+    Check(run.regs.reg_array[0x700] == 3 && run.regs.reg_array[0x701] == 4 &&
+              run.regs.reg_array[0x702] == 5, "plain writes lost their final value");
+    run.dirty.has_plain_effects = true;
+    run.FrontWrite(0x700, 7);
+    run.FrontWrite(0x700, 8);
+    Check(run.stream.Size() == 4, "dirty observers need both writes");
+  }
   Fallback fallback(f);
   f.FrontHLEMacro(&fallback, {}, 0);
   Check(f.regs.reg_array[0x700] == 42 && f.front_regs.reg_array[0x700] == 42,

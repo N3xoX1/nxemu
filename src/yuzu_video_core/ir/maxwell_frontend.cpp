@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/access_trace.h"
 
 #include <algorithm>
 #include <atomic>
@@ -151,6 +152,13 @@ std::string Report(Stats& s) {
                            KIND_NAMES[i], 100.0 * static_cast<double>(d.sent[i].Get()) / draws,
                            s.built[i].Get(), s.mismatches[i].Get(),
                            s.backend_mismatches[i].Get(), s.missed_changes[i].Get());
+    }
+    if (GetMode() == Mode::Verify) {
+        const AccessTrace& trace = VerificationTrace();
+        out += fmt::format("  sampled ranges {}, unknown {}, window resets {}, RAW {}, WAR {}, "
+                           "WAW {}, page-only pairs {}, across submissions {}\n",
+                           trace.ranges, trace.unknown, trace.resets, trace.raw, trace.war,
+                           trace.waw, trace.page_only, trace.cross_tick);
     }
     return out;
 }
@@ -611,6 +619,11 @@ void MaxwellFrontend::RefreshKind(std::size_t kind, const LoweringSource& source
     case BlockKind::Count:
         break;
     }
+}
+
+void MaxwellFrontend::OnClear(std::uint32_t layers) {
+    Update();
+    draw_blocks.clear = LowerClear(regs, layers);
 }
 
 void MaxwellFrontend::Update() {

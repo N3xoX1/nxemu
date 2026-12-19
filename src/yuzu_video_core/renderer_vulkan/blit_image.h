@@ -8,7 +8,7 @@
 #include <optional>
 #include <span>
 
-#include "yuzu_video_core/engines/fermi_2d.h"
+#include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
@@ -31,7 +31,7 @@ struct BlitImagePipelineKey {
     constexpr std::strong_ordering operator<=>(const BlitImagePipelineKey&) const noexcept = default;
 
     VkRenderPass renderpass;
-    Tegra::Engines::Fermi2D::Operation operation;
+    VideoCommon::IR::BlitOperation operation;
     VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
     u8 color_attachment_count{1};
     u8 clear_color_mask{0xf};
@@ -86,8 +86,8 @@ public:
 
     void BlitColor(const Framebuffer* dst_framebuffer, VkImageView src_image_view,
                    const Region2D& dst_region, const Region2D& src_region,
-                   Tegra::Engines::Fermi2D::Filter filter,
-                   Tegra::Engines::Fermi2D::Operation operation);
+                   VideoCommon::IR::BlitFilter filter,
+                   VideoCommon::IR::BlitOperation operation);
 
     void BlitColor(const Framebuffer* dst_framebuffer, VkImageView src_image_view,
                    VkImage src_image, VkSampler src_sampler, const Region2D& dst_region,
@@ -96,13 +96,13 @@ public:
 
     void BlitDepthStencil(const Framebuffer* dst_framebuffer, VkImageView src_depth_view,
                           VkImageView src_stencil_view, const Region2D& dst_region,
-                          const Region2D& src_region, Tegra::Engines::Fermi2D::Filter filter,
-                          Tegra::Engines::Fermi2D::Operation operation);
+                          const Region2D& src_region, VideoCommon::IR::BlitFilter filter,
+                          VideoCommon::IR::BlitOperation operation);
 
     /// Blits a multisampled color image with a shader. The destination can have any sample count.
     void BlitColorMSAA(const Framebuffer* dst_framebuffer, const ImageView& src_image_view,
                        const Region2D& dst_region, const Region2D& src_region,
-                       Tegra::Engines::Fermi2D::Filter filter);
+                       VideoCommon::IR::BlitFilter filter);
 
     /// Blits a multisampled depth image with a shader. Stencil needs shader stencil export.
     void BlitDepthStencilMSAA(const Framebuffer* dst_framebuffer, ImageView& src_image_view,

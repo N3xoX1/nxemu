@@ -18,6 +18,7 @@
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/word_stream.h"
+#include "yuzu_video_core/ir/access_trace.h"
 #include "yuzu_video_core/ir/block_delta.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
@@ -228,6 +229,72 @@ void TestWholeRenderArea() {
     Check(std::signbit(Viewports(*regs).viewports[0].height), "an empty area keeps its origin");
 }
 
+void TestAccessTrace() {
+    using Stage = AccessTrace::Stage;
+    using Intent = AccessTrace::Intent;
+    AccessTrace trace;
+    trace.Record(trace.Begin(1, 1), {100, 4, Intent::Write, Stage::Transfer});
+    trace.Record(trace.Begin(1, 1), {104, 8, Intent::Read, Stage::Compute});
+    Check(trace.raw == 0 && trace.page_only == 1, "adjacent bytes are independent");
+    trace.Record(trace.Begin(1, 2), {103, 2, Intent::Read, Stage::Indirect});
+    Check(trace.raw == 1 && trace.cross_tick == 1, "indirect read follows transfer");
+    trace.Record(trace.Begin(1, 2), {104, 4, Intent::Write, Stage::Query});
+    Check(trace.war == 2, "query write after both readers");
+    trace.Record(trace.Begin(1, 2), {107, 1, Intent::Write, Stage::Transfer});
+    Check(trace.waw == 1, "overlapping physical writes");
+    trace.Record(trace.Begin(2, 3), {107, 1, Intent::Read, Stage::Compute});
+    Check(trace.raw == 1 && trace.resets == 1, "remap ends the sample");
+    trace.Record(trace.Begin(2, 3), {~u64{0}, 4, Intent::Write, Stage::Transfer});
+    Check(trace.unknown == 1 && trace.count == 0, "overflow cannot prove independence");
+
+    // Independent ordered reference, with a window small enough to avoid eviction.
+    std::mt19937 random{39};
+    for (unsigned sample = 0; sample < 100; ++sample) {
+        AccessTrace tested;
+        std::array<AccessTrace::Access, 32> ops{};
+        for (AccessTrace::Access& op : ops) {
+            op = {random() % 256, random() % 32 + 1,
+                  random() % 2 ? Intent::Read : Intent::Write, Stage::Compute};
+            tested.Record(tested.Begin(3, 5), op);
+        }
+        unsigned raw = 0, war = 0, waw = 0;
+        for (size_t i = 0; i < ops.size(); ++i) {
+            const AccessTrace::Access& a = ops[i];
+            for (size_t j = i + 1; j < ops.size(); ++j) {
+                const AccessTrace::Access& b = ops[j];
+                if (std::max(a.address, b.address) >= std::min(a.address + a.bytes, b.address + b.bytes) ||
+                    (a.intent == Intent::Read && b.intent == Intent::Read)) {
+                    continue;
+                }
+                if (a.intent == Intent::Read) {
+                    ++war;
+                } else if (b.intent == Intent::Read) {
+                    ++raw;
+                } else {
+                    ++waw;
+                }
+                break;
+            }
+        }
+        Check(raw == tested.raw && war == tested.war && waw == tested.waw,
+              "first consumer matches ordered reference");
+    }
+}
+
+void TestClearCommand() {
+    const std::unique_ptr<Regs> regs = EmptyRegs();
+    regs->clear_surface.raw = 3 | (5 << 2) | (6 << 6) | (17 << 10);
+    regs->clear_control.use_scissor.Assign(1);
+    const u32 bits = 0x7f800123;
+    std::memcpy(regs->clear_color.data(), &bits, sizeof(bits));
+    const ClearCommand clear = LowerClear(*regs, 9);
+    regs->clear_surface.raw = 0;
+    Check(clear.color_mask == 5 && clear.depth && clear.stencil && clear.use_scissor &&
+              clear.target == 6 && clear.layer == 17 && clear.layer_count == 9 &&
+              std::memcmp(clear.color.data(), &bits, sizeof(bits)) == 0,
+          "clear preserves raw integer color and subresource selection");
+}
+
 void TestComputeLaunch() {
     Tegra::Engines::KeplerCompute::LaunchParams launch{};
     launch.grid_dim_x.Assign(70001);
@@ -237,12 +304,22 @@ void TestComputeLaunch() {
     launch.block_dim_y.Assign(4);
     launch.block_dim_z.Assign(2);
     launch.shared_alloc.Assign(32768);
+    launch.linked_tsc.Assign(1);
+    launch.program_start = 0x1234;
+    launch.local_pos_alloc.Assign(320);
+    launch.local_crs_alloc.Assign(16);
+    launch.const_buffer_config[7].address_high.Assign(0x12);
+    launch.const_buffer_config[7].address_low = 0xabcdef00;
     launch.const_buffer_enable_mask.Assign(0x81);
     launch.const_buffer_config[0].size.Assign(16);
     launch.const_buffer_config[1].size.Assign(42);
     launch.const_buffer_config[7].size.Assign(65537);
 
     const ComputeCommand direct = launch.LowerDispatch(std::nullopt, 128);
+    Check(direct.linked_samplers && direct.program_start == 0x1234 &&
+              direct.local_memory_size == 336 && !direct.Enabled(8) && !direct.Enabled(32) &&
+              !direct.Enabled(1) && direct.Enabled(7) &&
+              direct.constant_buffer_addresses[7] == 0x12abcdef00ULL, "compute resource snapshot");
     Check(!direct.indirect_address && direct.grid == ComputeCommand::Dimensions{70001, 27, 3},
           "direct compute grid");
     Check(direct.workgroup == ComputeCommand::Dimensions{16, 4, 2} &&
@@ -504,7 +581,11 @@ void TestResourceTables() {
     regs->tex_sampler.address_low = 0x2000;
     regs->tex_sampler.limit = 9;
     regs->sampler_binding = Regs::SamplerBinding::Independently;
+    regs->bindless_texture_const_buffer_slot = 3;
+    regs->post_vtg_shader_attrib_skip_mask[7] = 0x80000000;
     ResourceTablesBlock block = Lowered<ResourceTablesBlock>(*regs);
+    Check(block.texture_buffer_index == 3 && block.passthrough_mask[7] == 0x80000000,
+          "shader inputs in the resource block");
     Check(block.images == 0x1000 && block.samplers == 0x2000 && block.last_image == 99 &&
               block.last_sampler == 9 && block.linked_samplers == 0,
           "image and sampler tables");
@@ -1142,6 +1223,8 @@ int main() {
     TestBlockWords();
     TestPaddedColorTarget();
     TestWholeRenderArea();
+    TestAccessTrace();
+    TestClearCommand();
     TestComputeLaunch();
     TestTargets();
     TestVertexBuffers();

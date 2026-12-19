@@ -238,6 +238,40 @@ enum class SurfaceKind : std::uint8_t {
     Volume,  ///< slices of one 3D surface
 };
 
+/// Queries may run between draws, after state changes that have not produced a draw block.
+struct FeedbackState {
+    struct Buffer {
+        std::uint32_t stream;
+        std::uint32_t stride;
+        bool enable;
+    };
+    std::array<Buffer, 4> buffers;
+    Topology topology;
+    bool enabled;
+};
+
+struct Predicate {
+    enum class Mode { Disabled, Conditional, IfEqual, IfNotEqual };
+    GpuAddress address;
+    Mode mode;
+};
+
+struct ClearCommand {
+    std::array<float, 4> color;
+    float depth_value;
+    std::int32_t stencil_value;
+    std::uint32_t layer;
+    std::uint32_t layer_count;
+    std::uint32_t target;
+    std::uint32_t target_count;
+    std::uint32_t color_mask; ///< RGBA, low bit first
+    bool depth;
+    bool stencil;
+    bool use_scissor;
+    bool viewport_clip;
+    bool upper_left;
+};
+
 struct TargetsBlock {
     struct Surface {
         GpuAddress address; ///< 0: no target in this slot
@@ -455,7 +489,8 @@ struct ResourceTablesBlock {
     std::uint32_t last_sampler; ///< same, the one of images when they are linked
     /// 1: the sampler index of a handle is its image index
     std::uint32_t linked_samplers;
-    std::uint32_t pad;
+    std::uint32_t texture_buffer_index;
+    std::array<std::uint32_t, 8> passthrough_mask;
 };
 
 /// Captures of shader outputs in buffers. All zero when it is off.
@@ -570,7 +605,7 @@ static_assert([]<typename... Blocks>(const std::tuple<Blocks...>*) {
 }(static_cast<const BlockTypes*>(nullptr)));
 static_assert(sizeof(RasterBlock) == 52 && sizeof(DepthStencilBlock) == 48 &&
                   sizeof(BlendBlock) == 88 && sizeof(VertexInputBlock) == 388 &&
-                  sizeof(ResourceTablesBlock) == 32 && sizeof(TransformFeedbackBlock) == 648,
+                  sizeof(ResourceTablesBlock) == 64 && sizeof(TransformFeedbackBlock) == 648,
               "Blocks have no hidden padding");
 
 // Uniform buffers are not a block: they change on most draws (76 % in TOTK, nearly every

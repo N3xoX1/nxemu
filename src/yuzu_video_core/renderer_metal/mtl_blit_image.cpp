@@ -1274,7 +1274,7 @@ void BlitImageHelper::Convert(const RenderPassState& pass, MTL::Texture* src, Co
 void BlitImageHelper::BlitColor(MTL::Texture* dst, MTL::Texture* src,
                                 const VideoCommon::Region2D& dst_region,
                                 const VideoCommon::Region2D& src_region,
-                                Tegra::Engines::Fermi2D::Filter filter,
+                                VideoCommon::IR::BlitFilter filter,
                                 const std::optional<MTL::ScissorRect>& scissor_clip,
                                 MTL::SamplerState* override_sampler) {
     if (dst == nullptr || src == nullptr) {
@@ -1345,7 +1345,7 @@ void BlitImageHelper::BlitColor(MTL::Texture* dst, MTL::Texture* src,
 
     MTL::SamplerState* sampler = override_sampler != nullptr
                                      ? override_sampler
-                                     : (filter == Tegra::Engines::Fermi2D::Filter::Bilinear
+                                     : (filter == VideoCommon::IR::BlitFilter::Bilinear
                                             ? sampler_linear.get()
                                             : sampler_nearest.get());
     const bool bind_sampler = ClassifyColorFormat(dst->pixelFormat()) == ColorFormatKind::Float;

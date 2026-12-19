@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #pragma once
+#include "yuzu_video_core/ir/transfer_command.h"
 
 #include <array>
 #include <cstddef>
@@ -55,20 +56,8 @@ public:
         Corner = 1,
     };
 
-    enum class Filter : u32 {
-        Point = 0,
-        Bilinear = 1,
-    };
-
-    enum class Operation : u32 {
-        SrcCopyAnd = 0,
-        ROPAnd = 1,
-        Blend = 2,
-        SrcCopy = 3,
-        ROP = 4,
-        SrcCopyPremult = 5,
-        BlendPremult = 6,
-    };
+    using Filter = VideoCommon::IR::BlitFilter;
+    using Operation = VideoCommon::IR::BlitOperation;
 
     enum class MemoryLayout : u32 {
         BlockLinear = 0,
@@ -100,6 +89,7 @@ public:
             return (GPUVAddr{addr_upper} << 32) | GPUVAddr{addr_lower};
         }
     };
+    [[nodiscard]] static VideoCommon::IR::BlitSurface DecodeSurface(const Surface& surface);
     static_assert(sizeof(Surface) == 0x28, "Surface has incorrect size");
 
     enum class SectorPromotion : u32 {
@@ -288,19 +278,7 @@ public:
         std::array<u32, NUM_REGS> reg_array;
     } regs{};
 
-    struct Config {
-        Operation operation;
-        Filter filter;
-        bool must_accelerate;
-        s32 dst_x0;
-        s32 dst_y0;
-        s32 dst_x1;
-        s32 dst_y1;
-        s32 src_x0;
-        s32 src_y0;
-        s32 src_x1;
-        s32 src_y1;
-    };
+    using Config = VideoCommon::IR::BlitConfig;
 
 private:
     VideoCore::RasterizerInterface* rasterizer = nullptr;

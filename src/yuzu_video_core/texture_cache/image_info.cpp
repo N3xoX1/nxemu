@@ -17,7 +17,6 @@
 
 namespace VideoCommon {
 
-using Tegra::Engines::Fermi2D;
 using Tegra::Engines::Maxwell3D;
 using Tegra::Texture::TextureType;
 using Tegra::Texture::TICEntry;
@@ -277,14 +276,14 @@ bool SameRenderTargetInfo(const ImageInfo& lhs, const ImageInfo& rhs) noexcept {
            lhs.dma_downloaded == rhs.dma_downloaded;
 }
 
-ImageInfo::ImageInfo(const Fermi2D::Surface& config) noexcept {
+ImageInfo::ImageInfo(const IR::BlitSurface& config) noexcept {
     UNIMPLEMENTED_IF_MSG(config.layer != 0, "Surface layer is not zero");
-    forced_flushed = config.linear == Fermi2D::MemoryLayout::Pitch &&
+    forced_flushed = config.linear &&
                      !videoSettings.use_reactive_flushing;
     dma_downloaded = forced_flushed;
-    format = VideoCore::Surface::PixelFormatFromRenderTargetFormat(config.format);
+    format = config.format;
     rescaleable = false;
-    if (config.linear == Fermi2D::MemoryLayout::Pitch) {
+    if (config.linear) {
         type = ImageType::Linear;
         size = Extent3D{
             .width = config.pitch / VideoCore::Surface::BytesPerBlock(format),

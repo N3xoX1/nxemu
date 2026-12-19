@@ -19,8 +19,8 @@ class RasterizerNull;
 class AccelerateDMA : public Tegra::Engines::AccelerateDMAInterface {
 public:
     explicit AccelerateDMA();
-    bool BufferCopy(GPUVAddr start_address, GPUVAddr end_address, u64 amount) override;
-    bool BufferClear(GPUVAddr src_address, u64 amount, u32 value) override;
+    bool BufferCopy(const VideoCommon::IR::BufferCopyCommand&) override;
+    bool BufferClear(const VideoCommon::IR::BufferClearCommand&) override;
     bool ImageToBuffer(const Tegra::DMA::ImageCopy& copy_info, const Tegra::DMA::ImageOperand& src,
                        const Tegra::DMA::BufferOperand& dst) override {
         return false;
@@ -38,12 +38,11 @@ public:
     ~RasterizerNull() override;
 
     void Draw(bool is_indexed, u32 instance_count) override;
-    void DrawTexture() override;
-    void Clear(u32 layer_count) override;
+    void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) override;
+    void Clear() override;
     void DispatchCompute(const VideoCommon::IR::ComputeCommand&) override;
     void ResetCounter(VideoCommon::QueryType type) override;
-    void Query(GPUVAddr gpu_addr, VideoCommon::QueryType type,
-               VideoCommon::QueryPropertiesFlags flags, u32 payload, u32 subreport) override;
+    void Query(const VideoCommon::IR::QueryCommand&) override;
     void BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr, u32 size) override;
     void DisableGraphicsUniformBuffer(size_t stage, u32 index) override;
     void FlushAll() override;
@@ -72,9 +71,9 @@ public:
     void TiledCacheBarrier() override;
     void FlushCommands() override;
     void TickFrame() override;
-    bool AccelerateSurfaceCopy(const Tegra::Engines::Fermi2D::Surface& src,
-                               const Tegra::Engines::Fermi2D::Surface& dst,
-                               const Tegra::Engines::Fermi2D::Config& copy_config) override;
+    bool AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& src,
+                               const VideoCommon::IR::BlitSurface& dst,
+                               const VideoCommon::IR::BlitConfig& copy_config) override;
     Tegra::Engines::AccelerateDMAInterface& AccessAccelerateDMA() override;
     void AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
                                   std::span<const u8> memory) override;
