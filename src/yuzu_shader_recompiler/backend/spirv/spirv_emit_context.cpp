@@ -2092,9 +2092,6 @@ void EmitContext::DefineBindlessTextures(const Info& info, u32& scaling_index, u
     Decorate(bindless_samplers, spv::Decoration::DescriptorSet, 0U);
     Decorate(bindless_samplers, spv::Decoration::Binding, BINDLESS_SAMPLER_BINDING);
     Name(bindless_samplers, "bindless_samplers");
-    if (profile.supported_spirv >= 0x00010400) {
-        interfaces.push_back(bindless_samplers);
-    }
     // One variable per image type: a depth and a color type can view the same array
     std::vector<std::pair<u32, Id>> arrays;
     for (const TextureDescriptor& desc : info.texture_descriptors) {
@@ -2115,9 +2112,6 @@ void EmitContext::DefineBindlessTextures(const Info& info, u32& scaling_index, u
             Decorate(images, spv::Decoration::Binding,
                      BindlessImageBinding(desc.type, desc.is_multisample));
             Name(images, fmt::format("bindless_images{}", arrays.size()));
-            if (profile.supported_spirv >= 0x00010400) {
-                interfaces.push_back(images);
-            }
             arrays.emplace_back(image_type.value, images);
         }
         textures.push_back({
