@@ -511,6 +511,15 @@ target_include_directories(test_spirv_entry_point_interface PRIVATE "${CMAKE_SOU
 target_link_libraries(test_spirv_entry_point_interface PRIVATE shader_recompiler yuzu_common)
 nxemu_unit_test(test_spirv_entry_point_interface)
 
+# Shared memory laid out with SPV_KHR_workgroup_memory_explicit_layout only from SPIR-V 1.4.
+add_executable(test_spirv_explicit_workgroup_layout
+    spirv_explicit_workgroup_layout/explicit_layout.cpp)
+target_include_directories(test_spirv_explicit_workgroup_layout PRIVATE
+    "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_spirv_explicit_workgroup_layout PRIVATE shader_recompiler
+    yuzu_common)
+nxemu_unit_test(test_spirv_explicit_workgroup_layout)
+
 # Compile unchanged conditional-rendering method bodies with fake GPU dependencies.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(_vertex_input_generated "${CMAKE_CURRENT_BINARY_DIR}/vertex_input")
