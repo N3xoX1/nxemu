@@ -192,7 +192,7 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
     if (OthersWaitForDrawLocks()) {
         ReleaseDrawLocks();
     }
-    FlushWork();
+    FlushWork(ir_draw);
     gpu_memory->FlushCaching();
 
     query_cache.NotifySegment(true);
@@ -535,7 +535,7 @@ void RasterizerVulkan::DrawTexture() {
     SCOPE_EXIT {
         gpu.TickWork();
     };
-    FlushWork();
+    FlushWork(ir_draw);
 
     query_cache.NotifySegment(true);
 
@@ -598,7 +598,7 @@ void RasterizerVulkan::DrawTexture() {
 
 void RasterizerVulkan::Clear(u32 layer_count) {
     TakeBlockChanges();
-    FlushWork();
+    FlushWork(ir_draw);
     gpu_memory->FlushCaching();
 
     query_cache.NotifySegment(true);
@@ -804,7 +804,7 @@ void RasterizerVulkan::Clear(u32 layer_count) {
 }
 
 void RasterizerVulkan::DispatchCompute() {
-    FlushWork();
+    FlushWork(nullptr);
     gpu_memory->FlushCaching();
 
     ComputePipeline* const pipeline{pipeline_cache.CurrentComputePipeline()};
@@ -1625,7 +1625,7 @@ void RasterizerVulkan::LoadDiskResources(u64 title_id, std::stop_token stop_load
     pipeline_cache.LoadDiskResources(title_id, stop_loading, callback, content_identity, game_path, game_context, import);
 }
 
-void RasterizerVulkan::FlushWork() {
+void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
 #ifdef ANDROID
     static constexpr u32 DRAWS_TO_DISPATCH = 1024;
 #else
@@ -1639,12 +1639,19 @@ void RasterizerVulkan::FlushWork() {
     static constexpr u32 DRAWS_TO_SUBMIT_CHEAP_PASS = 128;
     static constexpr u64 CHEAP_PASS_MAX_SPLIT_COST = 300'000;
 
-    // Submit the passes already recorded when the guest moves to other render targets, so the
-    // host GPU works on them while the next ones are recorded. No render pass is split.
-    if (draw_counter >= DRAWS_TO_SUBMIT_BETWEEN_PASSES &&
-        maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets]) {
-        scheduler.Flush();
-        draw_counter = 0;
+    // Keep successive IR passes in one submission while work is already queued.
+    // A changed target block is only a scheduling hint. Guest ordering, memory
+    // barriers and explicit submissions are independent of this decision.
+    constexpr size_t targets = static_cast<size_t>(VideoCommon::IR::BlockKind::Targets);
+    const VideoCommon::IR::BlockId next = draw ? draw->command.blocks[targets] : 0;
+    const bool boundary = next != std::exchange(previous_targets, next);
+    if (boundary && draw_counter >= DRAWS_TO_SUBMIT_BETWEEN_PASSES) {
+        const u64 tick = scheduler.CurrentTick();
+        if (tick <= 1 || scheduler.IsFree(tick - 1) ||
+            device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
+            scheduler.Flush();
+            draw_counter = 0;
+        }
     }
 
     // Only check multiples of 8 draws
