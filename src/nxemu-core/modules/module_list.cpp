@@ -42,23 +42,16 @@ void ModuleList::AddModuleFromDir(const Path & dir)
     Path foundFile;
     if (fileFinder.FindFirst(foundFile))
     {
-        DynLibHandle hLib = nullptr;
         do
         {
-            if (hLib != nullptr)
-            {
-                DynamicLibraryClose(hLib);
-                hLib = nullptr;
-            }
-
-            hLib = DynamicLibraryOpen(foundFile);
-            if (hLib == nullptr)
+            DynamicLibrary library;
+            if (!library.Open(foundFile))
             {
                 continue;
             }
 
-            ModuleBase::tyGetModuleInfo getModuleInfo = (ModuleBase::tyGetModuleInfo)DynamicLibraryGetProc(hLib, "GetModuleInfo");
-            if (getModuleInfo == nullptr)
+            ModuleBase::tyGetModuleInfo getModuleInfo = nullptr;
+            if (!library.GetSymbol("GetModuleInfo", &getModuleInfo))
             {
                 continue;
             }
@@ -73,12 +66,6 @@ void ModuleList::AddModuleFromDir(const Path & dir)
             module->file = stdstr((const char *)foundFile).substr(strlen(m_moduleDir));
             m_modules.push_back(std::move(module));
         } while (fileFinder.FindNext(foundFile));
-
-        if (hLib != nullptr)
-        {
-            DynamicLibraryClose(hLib);
-            hLib = nullptr;
-        }
     }
 }
 

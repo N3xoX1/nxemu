@@ -13,18 +13,15 @@ void OperatingSystemModule::UnloadModule()
 bool OperatingSystemModule::LoadFunctions()
 {
     // Optional export: older OS modules keep their previous shutdown behavior.
-    m_PrepareEmulationStopping = reinterpret_cast<tyPrepareEmulationStopping>(
-        DynamicLibraryGetProc(m_lib, "PrepareEmulationStopping"));
-    m_CreateOS = (tyCreateOperatingSystem)DynamicLibraryGetProc(m_lib, "CreateOperatingSystem");
-    m_DestroyOS = (tyDestroyOperatingSystem)DynamicLibraryGetProc(m_lib, "DestroyOperatingSystem");
+    m_lib.GetSymbol("PrepareEmulationStopping", &m_PrepareEmulationStopping);
 
     bool res = true;
-    if (m_CreateOS == nullptr)
+    if (!m_lib.GetSymbol("CreateOperatingSystem", &m_CreateOS))
     {
         m_CreateOS = dummyCreateOS;
         res = false;
     }
-    if (m_DestroyOS == nullptr)
+    if (!m_lib.GetSymbol("DestroyOperatingSystem", &m_DestroyOS))
     {
         m_DestroyOS = dummyDestroyOS;
         res = false;

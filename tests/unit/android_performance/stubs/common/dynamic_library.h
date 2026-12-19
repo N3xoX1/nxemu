@@ -9,11 +9,9 @@ inline const char* missing_symbol = "";
 void* Symbol(const char* name);
 }
 
-namespace Common {
 class DynamicLibrary {
 public:
-    explicit DynamicLibrary(const char*) {}
-    bool IsOpen() const { return TestAdpf::library_available; }
+    bool Open(const char*) { return TestAdpf::library_available; }
     template <typename T>
     bool GetSymbol(const char* name, T* value) const {
         *value = std::strcmp(name, TestAdpf::missing_symbol) == 0
@@ -21,4 +19,3 @@ public:
         return *value != nullptr;
     }
 };
-}

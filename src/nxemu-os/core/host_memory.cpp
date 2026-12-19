@@ -10,7 +10,7 @@
 #include <vector>
 #include <windows.h>
 #include <psapi.h>
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 
 #elif defined(__linux__) || defined(__FreeBSD__) || defined(__APPLE__) // ^^^ Windows ^^^ vvv POSIX vvv
 
@@ -121,7 +121,7 @@ using PFN_UnmapViewOfFile2 = BOOL(WINAPI*)(_In_ HANDLE Process, _In_ PVOID BaseA
                                            _In_ ULONG UnmapFlags);
 
 template <typename T>
-static void GetFuncAddress(Common::DynamicLibrary& dll, const char* name, T& pfn) {
+static void GetFuncAddress(DynamicLibrary& dll, const char* name, T& pfn) {
     if (!dll.GetSymbol(name, &pfn)) {
         LOG_CRITICAL(HW_Memory, "Failed to load {}", name);
         throw std::bad_alloc{};
@@ -131,9 +131,8 @@ static void GetFuncAddress(Common::DynamicLibrary& dll, const char* name, T& pfn
 class HostMemory::Impl {
 public:
     explicit Impl(size_t backing_size_, size_t virtual_size_)
-        : backing_size{backing_size_}, virtual_size{virtual_size_}, process{GetCurrentProcess()},
-          kernelbase_dll("Kernelbase") {
-        if (!kernelbase_dll.IsOpen()) {
+        : backing_size{backing_size_}, virtual_size{virtual_size_}, process{GetCurrentProcess()} {
+        if (!kernelbase_dll.Open("Kernelbase")) {
             LOG_CRITICAL(HW_Memory, "Failed to load Kernelbase.dll");
             throw std::bad_alloc{};
         }

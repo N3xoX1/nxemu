@@ -6,10 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace Common
-{
 class DynamicLibrary;
-}
 
 class UiPresenter
 {
@@ -46,7 +43,7 @@ private:
     void DestroyTarget();
     void WaitFrame();
 
-    std::unique_ptr<Common::DynamicLibrary> m_library;
+    std::unique_ptr<DynamicLibrary> m_library;
     std::unique_ptr<Api> m_api;
     IRenderWindow * m_window = nullptr;
     bool m_ownsDevice = false;

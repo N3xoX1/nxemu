@@ -11,7 +11,7 @@
 
 #include "frontend/emu_window.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 #include "yuzu_video_core/renderer_vulkan/vk_swapchain.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
@@ -129,7 +129,7 @@ private:
     void WaitFrameReaders(const Frame* frame);
     bool GameIsPresenting() const;
 
-    std::shared_ptr<Common::DynamicLibrary> library;
+    std::shared_ptr<DynamicLibrary> library;
     vk::InstanceDispatch dld;
     vk::Instance instance;
     vk::DebugUtilsMessenger debug_messenger;

@@ -9,7 +9,7 @@
 #include <string>
 #include <variant>
 
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/renderer_base.h"
 #include "yuzu_video_core/renderer_vulkan/vk_blit_screen.h"

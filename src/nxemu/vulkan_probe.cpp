@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/polyfill_ranges.h"
@@ -238,9 +238,9 @@ void RemoveUnavailableLayers(const vk::InstanceDispatch& dld, std::vector<const 
 
 } // namespace
 
-std::shared_ptr<Common::DynamicLibrary> OpenLibrary() {
+std::shared_ptr<DynamicLibrary> OpenLibrary() {
     LOG_DEBUG(Render_Vulkan, "Looking for a Vulkan library");
-    auto library = std::make_shared<Common::DynamicLibrary>();
+    std::shared_ptr<DynamicLibrary> library = std::make_shared<DynamicLibrary>();
 #ifdef __APPLE__
     const auto library_path = AppleVulkanLibraryPath();
     if (!library_path.empty()) {
@@ -251,18 +251,18 @@ std::shared_ptr<Common::DynamicLibrary> OpenLibrary() {
         }
     }
 #else
-    std::string filename = Common::DynamicLibrary::GetVersionedFilename("vulkan", 1);
+    std::string filename = DynamicLibrary::GetFilename("vulkan", 1);
     LOG_DEBUG(Render_Vulkan, "Trying Vulkan library: {}", filename);
     if (!library->Open(filename.c_str())) {
-        filename = Common::DynamicLibrary::GetVersionedFilename("vulkan");
+        filename = DynamicLibrary::GetFilename("vulkan");
         LOG_DEBUG(Render_Vulkan, "Trying Vulkan library (second attempt): {}", filename);
-        void(library->Open(filename.c_str()));
+        library->Open(filename.c_str());
     }
 #endif
     return library;
 }
 
-vk::Instance CreateInstance(const Common::DynamicLibrary& library, vk::InstanceDispatch& dld,
+vk::Instance CreateInstance(const DynamicLibrary& library, vk::InstanceDispatch& dld,
                             u32 required_version, WindowSystemType window_type,
                             bool enable_validation) {
     if (!library.IsOpen()) {

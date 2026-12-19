@@ -5,7 +5,7 @@
 #if defined(__ANDROID__)
 #include <dlfcn.h>
 #include <nxemu-core/settings/identifiers.h>
-#include <yuzu_common/dynamic_library.h>
+#include <common/dynamic_library.h>
 #include <adrenotools/driver.h>
 #endif
 #include <nxemu-core/settings/identifiers.h>
@@ -18,21 +18,21 @@ extern IModuleSettings * g_settings;
 class GraphicsContext_Android final : public Core::Frontend::GraphicsContext
 {
 public:
-    explicit GraphicsContext_Android(std::shared_ptr<Common::DynamicLibrary> driver_library) :
+    explicit GraphicsContext_Android(std::shared_ptr<DynamicLibrary> driver_library) :
         m_driver_library{std::move(driver_library)}
     {
     }
 
-    std::shared_ptr<Common::DynamicLibrary> GetDriverLibrary() override
+    std::shared_ptr<DynamicLibrary> GetDriverLibrary() override
     {
         return m_driver_library;
     }
 
 private:
-    std::shared_ptr<Common::DynamicLibrary> m_driver_library;
+    std::shared_ptr<DynamicLibrary> m_driver_library;
 };
 
-std::shared_ptr<Common::DynamicLibrary> LoadAndroidVulkanDriverFromSettings()
+std::shared_ptr<DynamicLibrary> LoadAndroidVulkanDriverFromSettings()
 {
     const std::string hook_lib_dir = g_settings != nullptr ? g_settings->GetString(NXCoreSetting::GpuHookLibDir) : "";
     if (!hook_lib_dir.empty())
@@ -63,11 +63,13 @@ std::shared_ptr<Common::DynamicLibrary> LoadAndroidVulkanDriverFromSettings()
 
         if (handle != nullptr)
         {
-            return std::make_shared<Common::DynamicLibrary>(handle);
+            std::shared_ptr<DynamicLibrary> driver = std::make_shared<DynamicLibrary>();
+            driver->Adopt(handle);
+            return driver;
         }
     }
 
-    std::shared_ptr<Common::DynamicLibrary> fallback = std::make_shared<Common::DynamicLibrary>();
+    std::shared_ptr<DynamicLibrary> fallback = std::make_shared<DynamicLibrary>();
     if (fallback->Open("libvulkan.so"))
     {
         return fallback;
@@ -75,9 +77,9 @@ std::shared_ptr<Common::DynamicLibrary> LoadAndroidVulkanDriverFromSettings()
     return {};
 }
 
-std::shared_ptr<Common::DynamicLibrary> & AndroidVulkanDriverCache()
+std::shared_ptr<DynamicLibrary> & AndroidVulkanDriverCache()
 {
-    static std::shared_ptr<Common::DynamicLibrary> library;
+    static std::shared_ptr<DynamicLibrary> library;
     return library;
 }
 
@@ -147,7 +149,7 @@ std::unique_ptr<Core::Frontend::GraphicsContext> RenderWindow::CreateSharedConte
     {
         AndroidVulkanDriverCache() = LoadAndroidVulkanDriverFromSettings();
     }
-    if (const std::shared_ptr<Common::DynamicLibrary> & library = AndroidVulkanDriverCache(); library && library->IsOpen())
+    if (const std::shared_ptr<DynamicLibrary> & library = AndroidVulkanDriverCache(); library && library->IsOpen())
     {
         return std::make_unique<GraphicsContext_Android>(library);
     }

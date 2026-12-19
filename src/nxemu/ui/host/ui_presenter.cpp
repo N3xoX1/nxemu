@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <yuzu_common/dynamic_library.h>
+#include <common/dynamic_library.h>
 #include <yuzu_common/fs/path_util.h>
 
 #ifdef _WIN32
@@ -297,7 +297,7 @@ private:
 
 bool UiPresenter::CreateInstance()
 {
-    m_library = std::make_unique<Common::DynamicLibrary>();
+    m_library = std::make_unique<DynamicLibrary>();
 #if defined(__APPLE__)
     const std::filesystem::path exeDir = Common::FS::GetExeDirectory();
     const bool bundled = exeDir.filename() == "MacOS" && exeDir.parent_path().filename() == "Contents";
@@ -307,8 +307,8 @@ bool UiPresenter::CreateInstance()
         return Fail("Unable to load MoltenVK");
     }
 #else
-    if (!m_library->Open(Common::DynamicLibrary::GetVersionedFilename("vulkan", 1).c_str()) &&
-        !m_library->Open(Common::DynamicLibrary::GetVersionedFilename("vulkan").c_str()))
+    if (!m_library->Open(DynamicLibrary::GetFilename("vulkan", 1).c_str()) &&
+        !m_library->Open(DynamicLibrary::GetFilename("vulkan").c_str()))
     {
         return Fail("Unable to load the Vulkan library");
     }

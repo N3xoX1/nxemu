@@ -36,7 +36,7 @@ protected:
 
     static bool ValidVersion(MODULE_INFO & info);
 
-    DynLibHandle m_lib;
+    DynamicLibrary m_lib;
     MODULE_INFO m_moduleInfo;
 
 private:

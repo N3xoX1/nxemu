@@ -4,7 +4,7 @@
 #pragma once
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 #include "frontend/emu_window.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
@@ -23,7 +23,7 @@ namespace Vulkan {
  * @throw vk::Exception on failure
  */
 [[nodiscard]] vk::Instance CreateInstance(
-    const Common::DynamicLibrary& library, vk::InstanceDispatch& dld, u32 required_version,
+    const DynamicLibrary& library, vk::InstanceDispatch& dld, u32 required_version,
     Core::Frontend::WindowSystemType window_type = Core::Frontend::WindowSystemType::Headless,
     bool enable_validation = false);
 
