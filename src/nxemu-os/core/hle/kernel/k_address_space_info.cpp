@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <array>
+#include <cstddef>
 
 #include "common/asserts.h"
 #include "yuzu_common/literals.h"
