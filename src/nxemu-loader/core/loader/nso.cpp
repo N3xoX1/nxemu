@@ -24,8 +24,8 @@
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/hex_util.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/lz4_compression.h"
-#include "yuzu_common/zbic_compression.h"
+#include "core/lz4_compression.h"
+#include "core/zbic_compression.h"
 #include "yuzu_common/swap.h"
 #include "yuzu_common/assert_format.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>

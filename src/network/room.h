@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "yuzu_common/announce_multiplayer_room.h"
+#include "network/announce_multiplayer_room.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/socket_types.h"
 #include "network/verify_user.h"

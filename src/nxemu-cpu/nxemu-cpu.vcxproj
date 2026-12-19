@@ -177,6 +177,7 @@
     <ClInclude Include="nce\instructions.h" />
     <ClInclude Include="nce\interpreter_visitor.h" />
     <ClInclude Include="nce\patcher.h" />
+    <ClInclude Include="nce\signal_chain.h" />
     <ClInclude Include="nce\visitor_base.h" />
     <ClInclude Include="patch\patch_collection.h" />
     <ClInclude Include="disasm\Arm64Instruction.h" />

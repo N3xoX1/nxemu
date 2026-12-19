@@ -12,7 +12,7 @@
 #include "yuzu_audio_core/adsp/mailbox.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/polyfill_thread.h"
-#include "yuzu_common/reader_writer_queue.h"
+#include "yuzu_audio_core/sink/reader_writer_queue.h"
 #include "yuzu_common/thread.h"
 
 namespace Core {

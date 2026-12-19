@@ -5,7 +5,7 @@
 #include <lz4hc.h>
 
 #include "common/asserts.h"
-#include "yuzu_common/lz4_compression.h"
+#include "core/lz4_compression.h"
 
 namespace Common::Compression {
 

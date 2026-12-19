@@ -130,7 +130,6 @@ static void PushConstantLayout() {
     for (auto stage : {Shader::Stage::VertexB, Shader::Stage::Fragment}) {
         for (bool scaling : {false, true}) {
             Shader::Profile profile{};
-            profile.unified_descriptor_binding = true;
             Shader::IR::Program program{};
             program.stage = stage;
             program.info.uses_render_area = true;

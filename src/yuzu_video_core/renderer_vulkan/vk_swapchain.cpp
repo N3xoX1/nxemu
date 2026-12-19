@@ -18,7 +18,7 @@
 #include "nxemu-os/os_settings_identifiers.h"
 #include <nxemu-module-spec/base.h>
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
-#include "yuzu_common/android/performance_hint.h"
+#include "yuzu_video_core/android/performance_hint.h"
 #endif
 
 extern IModuleSettings * g_settings;

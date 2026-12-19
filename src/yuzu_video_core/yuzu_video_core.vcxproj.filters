@@ -184,9 +184,18 @@
     <Filter Include="Source Files\frontend">
       <UniqueIdentifier>{6ef6a10a-e3b3-400a-be88-123d932d2a56}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Header Files\android">
+      <UniqueIdentifier>{139261a5-e26a-4c1a-850d-16ebd6a5bc7a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\android">
+      <UniqueIdentifier>{462724fa-f7b9-4664-b5db-6ff98c732c6c}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ir\block_delta.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\depth_compare.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
     <ClInclude Include="ir\draw_blocks.h">
@@ -798,6 +807,9 @@
     <ClInclude Include="texture_cache\hash.h">
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
+    <ClInclude Include="android\performance_hint.h">
+      <Filter>Header Files\android</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="buffer_cache\buffer_cache.cpp">
@@ -1186,6 +1198,9 @@
     </ClCompile>
     <ClCompile Include="multi_level_page_table.cpp">
       <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="android\performance_hint.cpp">
+      <Filter>Source Files\android</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

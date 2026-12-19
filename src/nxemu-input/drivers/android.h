@@ -9,7 +9,7 @@
 #include <set>
 #include <span>
 #include <string_view>
-#include <yuzu_common/threadsafe_queue.h>
+#include "threadsafe_queue.h"
 
 #ifdef ANDROID
 #include <jni.h>

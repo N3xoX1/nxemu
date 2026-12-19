@@ -4,7 +4,7 @@
 // Adapted from Eden PR #4482 (PavelBARABANOV and Eden contributors).
 // https://git.eden-emu.dev/eden-emu/eden/pulls/4482
 
-#include "yuzu_common/zbic_compression.h"
+#include "core/zbic_compression.h"
 
 // The C++ amalgamation must use the sanitizer runtime's C declarations.
 #if defined(__SANITIZE_ADDRESS__)

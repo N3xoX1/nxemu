@@ -25,7 +25,7 @@
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 #include "video_settings.h"
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_ADPF)
-#include "yuzu_common/android/performance_hint.h"
+#include "yuzu_video_core/android/performance_hint.h"
 #endif
 
 namespace Vulkan {

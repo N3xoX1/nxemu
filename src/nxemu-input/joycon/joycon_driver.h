@@ -11,7 +11,7 @@
 
 #include "device_interface.h"
 #include "joycon/joycon_types.h"
-#include "yuzu_common/threadsafe_queue.h"
+#include "threadsafe_queue.h"
 
 class Joycon_CalibrationProtocol;
 class Joycon_GenericProtocol;

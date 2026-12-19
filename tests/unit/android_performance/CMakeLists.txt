@@ -1,6 +1,6 @@
 # Production Android sources, with only platform APIs replaced for portable CI.
 add_executable(test_android_adpf adpf.cpp
-    "${CMAKE_SOURCE_DIR}/src/yuzu_common/android/performance_hint.cpp")
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/android/performance_hint.cpp")
 target_include_directories(test_android_adpf BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/stubs" "${CMAKE_SOURCE_DIR}/src")
 target_compile_definitions(test_android_adpf PRIVATE __ANDROID__ NXEMU_ENABLE_ANDROID_ADPF=1)

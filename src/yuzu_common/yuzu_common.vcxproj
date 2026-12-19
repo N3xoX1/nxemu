@@ -24,7 +24,7 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(SolutionDir)src\3rd_party\lz4;$(SolutionDir)src\3rd_party\microprofile;$(SolutionDir)src\3rd_party\stb;$(SolutionDir)external\boost;$(SolutionDir)external\fmt\include;$(SolutionDir)external\zstd\lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)src\3rd_party\microprofile;$(SolutionDir)src\3rd_party\stb;$(SolutionDir)external\boost;$(SolutionDir)external\fmt\include;$(SolutionDir)external\zstd\lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <WarningLevel>Level3</WarningLevel>
       <UseStandardPreprocessor>true</UseStandardPreprocessor>
@@ -36,9 +36,6 @@
     <ClInclude Include="alignment.h" />
     <ClInclude Include="assert_format.h" />
     <ClInclude Include="android\java_bridge.h" />
-    <ClInclude Include="android\performance_hint.h" />
-    <ClInclude Include="announce_multiplayer_room.h" />
-    <ClInclude Include="atomic_helpers.h" />
     <ClInclude Include="bit_cast.h" />
     <ClInclude Include="bit_field.h" />
     <ClInclude Include="bit_util.h" />
@@ -52,7 +49,6 @@
     <ClInclude Include="error.h" />
     <ClInclude Include="expected.h" />
     <ClInclude Include="fence.h" />
-    <ClInclude Include="fixed_point.h" />
     <ClInclude Include="format.h" />
     <ClInclude Include="fs\filesystem_interfaces.h" />
     <ClInclude Include="guest_memory.h" />
@@ -75,7 +71,6 @@
     <ClInclude Include="logging\log.h" />
     <ClInclude Include="logging\log_entry.h" />
     <ClInclude Include="logging\text_formatter.h" />
-    <ClInclude Include="lz4_compression.h" />
     <ClInclude Include="make_unique_for_overwrite.h" />
     <ClInclude Include="math_util.h" />
     <ClInclude Include="module_setup.h" />
@@ -88,8 +83,6 @@
     <ClInclude Include="polyfill_thread.h" />
     <ClInclude Include="quaternion.h" />
     <ClInclude Include="range_sets.h" />
-    <ClInclude Include="reader_writer_queue.h" />
-    <ClInclude Include="ring_buffer.h" />
     <ClInclude Include="scope_exit.h" />
     <ClInclude Include="scratch_buffer.h" />
     <ClInclude Include="socket_types.h" />
@@ -99,7 +92,6 @@
     <ClInclude Include="string_util.h" />
     <ClInclude Include="swap.h" />
     <ClInclude Include="thread.h" />
-    <ClInclude Include="threadsafe_queue.h" />
     <ClInclude Include="thread_worker.h" />
     <ClInclude Include="tiny_mt.h" />
     <ClInclude Include="tree.h" />
@@ -114,13 +106,11 @@
     <ClInclude Include="x64\cpu_detect.h" />
     <ClInclude Include="x64\native_clock.h" />
     <ClInclude Include="x64\rdtsc.h" />
-    <ClInclude Include="zbic_compression.h" />
     <ClInclude Include="zstd_compression.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="address_space.cpp" />
     <ClCompile Include="cityhash.cpp" />
-    <ClCompile Include="android\performance_hint.cpp" />
     <ClCompile Include="dynamic_library.cpp" />
     <ClCompile Include="error.cpp" />
     <ClCompile Include="fs\file.cpp" />
@@ -133,7 +123,6 @@
     <ClCompile Include="logging\backend.cpp" />
     <ClCompile Include="logging\filter.cpp" />
     <ClCompile Include="logging\text_formatter.cpp" />
-    <ClCompile Include="lz4_compression.cpp" />
     <ClCompile Include="page_table.cpp" />
     <ClCompile Include="param_package.cpp" />
     <ClCompile Include="spin_lock.cpp" />
@@ -147,9 +136,6 @@
     <ClCompile Include="x64\cpu_detect.cpp" />
     <ClCompile Include="x64\native_clock.cpp" />
     <ClCompile Include="x64\rdtsc.cpp" />
-    <ClCompile Include="zbic_compression.cpp">
-      <AdditionalIncludeDirectories>$(SolutionDir)external\zbic\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="zstd_compression.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

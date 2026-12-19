@@ -94,10 +94,13 @@ add_library(video_core STATIC
     renderer_vulkan/guest_pipeline_recipe_probe.h
     renderer_vulkan/guest_pipeline_recorder.h
     renderer_vulkan/guest_recipe_input_cache.h
+    android/performance_hint.cpp
+    android/performance_hint.h
     buffer_cache/buffer_base.h
     coherence/manager.cpp
     coherence/manager.h
     ir/block_delta.h
+    ir/depth_compare.h
     ir/draw_blocks.h
     ir/ir_types.h
     ir/maxwell_frontend.cpp
@@ -430,6 +433,9 @@ if(NXEMU_COHERENCE_OBSERVER)
     target_compile_definitions(video_core PRIVATE NXEMU_COHERENCE_OBSERVER=1)
 endif()
 target_include_directories(video_core PRIVATE ${CMAKE_SOURCE_DIR}/src/nxemu-video)
+if(ANDROID)
+    option(NXEMU_ENABLE_ANDROID_ADPF "Enable Android GPU and Vulkan worker performance hints" ON)
+endif()
 if(ANDROID AND NXEMU_ENABLE_ANDROID_ADPF)
     target_compile_definitions(video_core PRIVATE NXEMU_ENABLE_ANDROID_ADPF=1)
     option(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF "Enable GPU thread performance hints on Android" ON)
@@ -477,7 +483,7 @@ if(WIN32 AND NOT FFmpeg_LIBRARIES)
             "Bundled Windows FFmpeg libraries are x64-only. Provide "
             "FFmpeg_INCLUDE_DIR and FFmpeg_LIBRARIES for the target architecture.")
     endif()
-    set(_ffmpeg_windows_root "${CMAKE_SOURCE_DIR}/external/ffmpeg/lib")
+    set(_ffmpeg_windows_root "${CMAKE_SOURCE_DIR}/external/ffmpeg/lib/windows-x64")
     set(_ffmpeg_windows_libs "")
     foreach(_ffmpeg_lib avcodec avdevice avfilter avformat avutil swresample swscale)
         if(NOT EXISTS "${_ffmpeg_windows_root}/lib${_ffmpeg_lib}.lib")
@@ -608,9 +614,16 @@ if (APPLE)
         renderer_metal/mtl_compute_pipeline.h
         renderer_metal/mtl_display_bridge.cpp
         renderer_metal/mtl_display_bridge.h
+        renderer_metal/mtl_draw.cpp
+        renderer_metal/mtl_draw_resources.cpp
+        renderer_metal/mtl_draw_state.cpp
+        renderer_metal/mtl_draw_state.h
+        renderer_metal/mtl_draw_verify.cpp
+        renderer_metal/mtl_draw_verify.h
         renderer_metal/mtl_encoder.h
         renderer_metal/mtl_fence_manager.cpp
         renderer_metal/mtl_fence_manager.h
+        renderer_metal/mtl_geometry_emulation.cpp
         renderer_metal/mtl_graphics_pipeline.cpp
         renderer_metal/mtl_graphics_pipeline.h
         renderer_metal/mtl_index_pass.cpp
@@ -625,6 +638,7 @@ if (APPLE)
         renderer_metal/mtl_render_pass_state.h
         renderer_metal/mtl_scheduler.cpp
         renderer_metal/mtl_scheduler.h
+        renderer_metal/mtl_shader_bindings.h
         renderer_metal/mtl_shader_util.cpp
         renderer_metal/mtl_shader_util.h
         renderer_metal/mtl_staging_buffer_pool.cpp

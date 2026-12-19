@@ -4,7 +4,7 @@
 #pragma once
 
 #include "yuzu_common/param_package.h"
-#include "yuzu_common/threadsafe_queue.h"
+#include "threadsafe_queue.h"
 #include <nxemu-module-spec/input.h>
 
 class InputEngine;

@@ -547,6 +547,8 @@ if(ARCHITECTURE_arm64)
             nce/interpreter_visitor.h
             nce/patcher.cpp
             nce/patcher.h
+            nce/signal_chain.cpp
+            nce/signal_chain.h
             nce/visitor_base.h
         )
     elseif(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -565,6 +567,8 @@ if(ARCHITECTURE_arm64)
             nce/interpreter_visitor.h
             nce/patcher.cpp
             nce/patcher.h
+            nce/signal_chain.cpp
+            nce/signal_chain.h
             nce/visitor_base.h
         )
     else()

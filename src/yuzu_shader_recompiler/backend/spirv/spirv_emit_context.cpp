@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <climits>
+#include <limits>
 #include <unordered_map>
 
 #include <boost/container/static_vector.hpp>
@@ -105,7 +106,6 @@ Id DefineVariable(EmitContext& ctx, Id type, std::optional<spv::BuiltIn> builtin
     if (builtin) {
         ctx.Decorate(id, spv::Decoration::BuiltIn, *builtin);
     }
-    ctx.interfaces.push_back(id);
     return id;
 }
 
@@ -297,8 +297,7 @@ void DefineConstBuffers(EmitContext& ctx, const Info& info, Id UniformDefinition
         auto [pointer, inserted] = buffer_pointer_types.try_emplace(element_count);
         if (inserted) {
             // Several buffers can have the same declared size: name the shared type once
-            const Id array_type{
-                ctx.TypeStridedArray(type, ctx.Const(element_count), element_size)};
+            const Id array_type{ctx.TypeStridedArray(type, element_count, element_size)};
             const Id struct_type{ctx.TypeBlock(array_type)};
             Name(ctx, struct_type, "{}_cbuf_block_{}{}_{}", ctx.stage, type_char,
                  element_size * CHAR_BIT, element_count);
@@ -312,9 +311,6 @@ void DefineConstBuffers(EmitContext& ctx, const Info& info, Id UniformDefinition
         ctx.Name(id, fmt::format("c{}", desc.index));
         for (size_t i = 0; i < desc.count; ++i) {
             ctx.cbufs[desc.index + i].*member_type = id;
-        }
-        if (ctx.profile.supported_spirv >= 0x00010400) {
-            ctx.interfaces.push_back(id);
         }
         binding += desc.count;
     }
@@ -393,9 +389,6 @@ void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
         if (ctx.ssbo_read_only[index]) {
             // Lets the driver read it through its read-only caches
             ctx.Decorate(id, spv::Decoration::NonWritable);
-        }
-        if (ctx.profile.supported_spirv >= 0x00010400) {
-            ctx.interfaces.push_back(id);
         }
         for (size_t i = 0; i < desc.count; ++i) {
             ctx.ssbos[index + i].*member_type = id;
@@ -575,11 +568,8 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
         (stage == Stage::Geometry && !profile.support_subgroup_in_geometry_stage) ||
         (!profile.support_subgroup_in_vertex_stages && stage != Stage::Fragment &&
          stage != Stage::Compute);
-    const bool is_unified{profile.unified_descriptor_binding};
-    u32& uniform_binding{is_unified ? bindings.unified : bindings.uniform_buffer};
-    u32& storage_binding{is_unified ? bindings.unified : bindings.storage_buffer};
-    u32& texture_binding{is_unified ? bindings.unified : bindings.texture};
-    u32& image_binding{is_unified ? bindings.unified : bindings.image};
+    // Buffers, textures and images share one binding range
+    u32& binding{bindings.unified};
     AddCapability(spv::Capability::Shader);
     DefineCommonTypes(program.info);
     DefineCommonConstants();
@@ -613,32 +603,28 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     DefineLocalMemory(program);
     DefineSharedMemory(program);
     DefineSharedMemoryFunctions(program);
-    DefineConstantBuffers(program.info, uniform_binding);
+    DefineConstantBuffers(program.info, binding);
     DefineConstantBufferIndirectFunctions(program.info);
     FindReadOnlyStorageBuffers(program);
-    DefineStorageBuffers(program.info, storage_binding);
-    DefineTextureBuffers(program.info, texture_binding);
-    DefineImageBuffers(program.info, image_binding);
-    DefineTextures(program.info, texture_binding, bindings.texture_scaling_index,
-                   bindings.texture_table);
-    DefineImages(program.info, image_binding, bindings.image_scaling_index);
+    DefineStorageBuffers(program.info, binding);
+    DefineTextureBuffers(program.info, binding);
+    DefineImageBuffers(program.info, binding);
+    DefineTextures(program.info, binding, bindings.texture_scaling_index, bindings.texture_table);
+    DefineImages(program.info, binding, bindings.image_scaling_index);
     DefineRuntimeSamplers(program.info, bindings.texture_table);
     if (program.info.runtime_image_write_mask_words != 0) {
         const spv::StorageClass storage = spv::StorageClass::StorageBuffer;
         const Id array =
-            TypeStridedArray(U32[1], Const(program.info.runtime_image_write_mask_words), 4U);
+            TypeStridedArray(U32[1], program.info.runtime_image_write_mask_words, 4U);
         const Id block = TypeBlock(array);
         runtime_image_write_mask = AddGlobalVariable(TypePointer(storage, block), storage);
         runtime_image_write_mask_element = TypePointer(storage, U32[1]);
         Decorate(runtime_image_write_mask, spv::Decoration::DescriptorSet, 0U);
-        Decorate(runtime_image_write_mask, spv::Decoration::Binding, storage_binding++);
+        Decorate(runtime_image_write_mask, spv::Decoration::Binding, binding++);
         Name(runtime_image_write_mask, "runtime_image_write_mask");
-        if (profile.supported_spirv >= 0x00010400) {
-            interfaces.push_back(runtime_image_write_mask);
-        }
     }
-    DefineWriteTrackingBitmap(program.info, storage_binding);
-    DefineInputAttachments(program.info, texture_binding);
+    DefineWriteTrackingBitmap(program.info, binding);
+    DefineInputAttachments(program.info, binding);
     DefineAttributeMemAccess(program.info);
     DefineWriteStorageCasLoopFunction(program);
     // The global memory functions read the pointer windows from the rescaling push constants
@@ -650,8 +636,25 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
 
 EmitContext::~EmitContext() = default;
 
-Id EmitContext::TypeStridedArray(Id element_type, Id length, u32 stride) {
-    return DecorateArrayStride(TypeArray(element_type, length), stride);
+Id EmitContext::AddGlobalVariable(Id result_type, spv::StorageClass storage_class,
+                                  std::optional<Id> initializer) {
+    const Id id{Sirit::Module::AddGlobalVariable(result_type, storage_class, initializer)};
+    if (profile.supported_spirv >= 0x00010400 || storage_class == spv::StorageClass::Input ||
+        storage_class == spv::StorageClass::Output) {
+        interfaces.push_back(id);
+    }
+    return id;
+}
+
+Id EmitContext::TypeStridedArray(Id element_type, u32 length, u32 stride) {
+    return DecorateArrayStride(TypeArray(element_type, Const(length)), stride);
+}
+
+Id EmitContext::TypePlainArray(Id element_type, u32 length) {
+    if (length > static_cast<u32>(std::numeric_limits<s32>::max())) {
+        throw LogicError("Array of {} elements has no signed length", length);
+    }
+    return TypeArray(element_type, SConst(static_cast<s32>(length)));
 }
 
 Id EmitContext::TypeStridedRuntimeArray(Id element_type, u32 stride) {
@@ -791,14 +794,9 @@ void EmitContext::DefineLocalMemory(const IR::Program& program) {
     }
     // An access with a declared size of zero still needs a valid array to index
     const u32 num_elements{std::max(Common::DivCeil(program.local_memory_size, 4U), 1U)};
-    // Sirit interns types. A signed length keeps this Private array distinct from the
-    // Workgroup array with the same size, which carries an explicit ArrayStride layout.
-    const Id type{TypeArray(U32[1], SConst(static_cast<s32>(num_elements)))};
+    const Id type{TypePlainArray(U32[1], num_elements)};
     const Id pointer{TypePointer(spv::StorageClass::Private, type)};
     local_memory = AddGlobalVariable(pointer, spv::StorageClass::Private);
-    if (profile.supported_spirv >= 0x00010400) {
-        interfaces.push_back(local_memory);
-    }
 }
 
 void EmitContext::DefineSharedMemory(const IR::Program& program) {
@@ -814,14 +812,13 @@ void EmitContext::DefineSharedMemory(const IR::Program& program) {
     }
     const auto make{[&](Id element_type, u32 element_size) {
         const u32 num_elements{Common::DivCeil(shared_memory_size, element_size)};
-        const Id array_type{TypeStridedArray(element_type, Const(num_elements), element_size)};
+        const Id array_type{TypeStridedArray(element_type, num_elements, element_size)};
         const Id struct_type{TypeBlock(array_type)};
 
         const Id pointer{TypePointer(spv::StorageClass::Workgroup, struct_type)};
         const Id element_pointer{TypePointer(spv::StorageClass::Workgroup, element_type)};
         const Id variable{AddGlobalVariable(pointer, spv::StorageClass::Workgroup)};
         Decorate(variable, spv::Decoration::Aliased);
-        interfaces.push_back(variable);
 
         return std::make_tuple(variable, element_pointer, pointer);
     }};
@@ -845,12 +842,11 @@ void EmitContext::DefineSharedMemory(const IR::Program& program) {
         return;
     }
     const u32 num_elements{Common::DivCeil(shared_memory_size, 4U)};
-    const Id type{TypeArray(U32[1], Const(num_elements))};
+    const Id type{TypePlainArray(U32[1], num_elements)};
     shared_memory_u32_type = TypePointer(spv::StorageClass::Workgroup, type);
 
     shared_u32 = TypePointer(spv::StorageClass::Workgroup, U32[1]);
     shared_memory_u32 = AddGlobalVariable(shared_memory_u32_type, spv::StorageClass::Workgroup);
-    interfaces.push_back(shared_memory_u32);
 
     const Id func_type{TypeFunction(void_id, U32[1], U32[1])};
     const auto make_function{[&](u32 mask, u32 size) {
@@ -1478,23 +1474,18 @@ void EmitContext::DefineRescalingInput(const Info& info) {
         info.write_tracking_slots == 0 && !info.uses_pointer_windows) {
         return;
     }
-    if (profile.unified_descriptor_binding) {
-        DefineRescalingInputPushConstant(info);
-    } else if (info.uses_rescaling_uniform || info.input_attachment_mask != 0 ||
-               info.write_tracking_slots != 0) {
-        DefineRescalingInputUniformConstant();
-    }
+    DefineRescalingInputPushConstant(info);
 }
 
 void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     boost::container::static_vector<Id, 7> members{};
     u32 member_index{0};
 
-    rescaling_textures_type = TypeStridedArray(U32[1], Const(4u), 4u);
+    rescaling_textures_type = TypeStridedArray(U32[1], NUM_TEXTURE_SCALING_WORDS, 4u);
     members.push_back(rescaling_textures_type);
     rescaling_textures_member_index = member_index++;
 
-    rescaling_images_type = TypeStridedArray(U32[1], Const(NUM_IMAGE_SCALING_WORDS), 4u);
+    rescaling_images_type = TypeStridedArray(U32[1], NUM_IMAGE_SCALING_WORDS, 4u);
     members.push_back(rescaling_images_type);
     rescaling_images_member_index = member_index++;
 
@@ -1514,14 +1505,14 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     if (info.uses_pointer_windows) {
         const u32 window_stride{NUM_POINTER_WINDOW_WORDS * static_cast<u32>(sizeof(u32))};
         const Id windows_type{TypeStridedArray(U32[NUM_POINTER_WINDOW_WORDS],
-                                               Const(static_cast<u32>(NUM_POINTER_WINDOWS)),
+                                               static_cast<u32>(NUM_POINTER_WINDOWS),
                                                window_stride)};
         pointer_windows_member_index = member_index++;
         members.push_back(windows_type);
     }
     if (info.write_tracking_slots != 0) {
         // With one or two slots this is the type of the rescaling words
-        const Id slots_type{TypeStridedArray(U32[1], Const(info.write_tracking_slots * 2), 4u)};
+        const Id slots_type{TypeStridedArray(U32[1], info.write_tracking_slots * 2, 4u)};
         write_track_member_index = member_index++;
         members.push_back(slots_type);
     }
@@ -1571,10 +1562,6 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
         render_area_push_constant = rescaling_push_constants;
     }
     Name(rescaling_push_constants, "rescaling_push_constants");
-
-    if (profile.supported_spirv >= 0x00010400) {
-        interfaces.push_back(rescaling_push_constants);
-    }
 }
 
 void EmitContext::DefineWriteTrackingBitmap(const Info& info, u32& binding) {
@@ -1595,16 +1582,13 @@ void EmitContext::DefineWriteTrackingBitmap(const Info& info, u32& binding) {
         }
     }
     const spv::StorageClass storage = spv::StorageClass::StorageBuffer;
-    const Id array = TypeStridedArray(U32[1], Const(WRITE_TRACK_WORDS), 4U);
+    const Id array = TypeStridedArray(U32[1], WRITE_TRACK_WORDS, 4U);
     const Id block = TypeBlock(array);
     write_track_bitmap = AddGlobalVariable(TypePointer(storage, block), storage);
     write_track_bitmap_element = TypePointer(storage, U32[1]);
     Decorate(write_track_bitmap, spv::Decoration::DescriptorSet, 0U);
     Decorate(write_track_bitmap, spv::Decoration::Binding, binding++);
     Name(write_track_bitmap, "write_track_bitmap");
-    if (profile.supported_spirv >= 0x00010400) {
-        interfaces.push_back(write_track_bitmap);
-    }
 }
 
 void EmitContext::DefineWriteTrackingFunction(const Info& info) {
@@ -1693,17 +1677,6 @@ void EmitContext::DefineWriteTrackingFunction(const Info& info) {
     track_write_func = func;
 }
 
-void EmitContext::DefineRescalingInputUniformConstant() {
-    const Id pointer_type{TypePointer(spv::StorageClass::UniformConstant, F32[4])};
-    rescaling_uniform_constant =
-        AddGlobalVariable(pointer_type, spv::StorageClass::UniformConstant);
-    Decorate(rescaling_uniform_constant, spv::Decoration::Location, 0u);
-
-    if (profile.supported_spirv >= 0x00010400) {
-        interfaces.push_back(rescaling_uniform_constant);
-    }
-}
-
 void EmitContext::DefineInputAttachments(const Info& info, u32& binding) {
     if (stage != Stage::Fragment || info.input_attachment_mask == 0) {
         return;
@@ -1722,9 +1695,6 @@ void EmitContext::DefineInputAttachments(const Info& info, u32& binding) {
         Decorate(id, spv::Decoration::InputAttachmentIndex, index);
         Name(id, fmt::format("attachment{}", index));
         input_attachments[index] = id;
-        if (profile.supported_spirv >= 0x00010400) {
-            interfaces.push_back(id);
-        }
     }
     u32 slot{};
     for (size_t index = 0; index < info.texture_descriptors.size(); ++index) {
@@ -1739,30 +1709,23 @@ void EmitContext::DefineRenderArea(const Info& info) {
         return;
     }
 
-    if (profile.unified_descriptor_binding) {
-        boost::container::static_vector<Id, 1> members{};
-        u32 member_index{0};
+    boost::container::static_vector<Id, 1> members{};
+    u32 member_index{0};
 
-        members.push_back(F32[4]);
-        render_are_member_index = member_index++;
+    members.push_back(F32[4]);
+    render_are_member_index = member_index++;
 
-        const Id push_constant_struct{TypeStruct(std::span(members.data(), members.size()))};
-        Decorate(push_constant_struct, spv::Decoration::Block);
-        Name(push_constant_struct, "RenderAreaInfo");
+    const Id push_constant_struct{TypeStruct(std::span(members.data(), members.size()))};
+    Decorate(push_constant_struct, spv::Decoration::Block);
+    Name(push_constant_struct, "RenderAreaInfo");
 
-        MemberDecorate(push_constant_struct, render_are_member_index, spv::Decoration::Offset,
-                       RENDERAREA_LAYOUT_OFFSET);
-        MemberName(push_constant_struct, render_are_member_index, "render_area");
+    MemberDecorate(push_constant_struct, render_are_member_index, spv::Decoration::Offset,
+                   RENDERAREA_LAYOUT_OFFSET);
+    MemberName(push_constant_struct, render_are_member_index, "render_area");
 
-        const Id pointer_type{TypePointer(spv::StorageClass::PushConstant, push_constant_struct)};
-        render_area_push_constant =
-            AddGlobalVariable(pointer_type, spv::StorageClass::PushConstant);
-        Name(render_area_push_constant, "render_area_push_constants");
-
-        if (profile.supported_spirv >= 0x00010400) {
-            interfaces.push_back(render_area_push_constant);
-        }
-    }
+    const Id pointer_type{TypePointer(spv::StorageClass::PushConstant, push_constant_struct)};
+    render_area_push_constant = AddGlobalVariable(pointer_type, spv::StorageClass::PushConstant);
+    Name(render_area_push_constant, "render_area_push_constants");
 }
 
 void EmitContext::DefineConstantBuffers(const Info& info, u32& binding) {
@@ -2018,9 +1981,6 @@ void EmitContext::DefineTextureBuffers(const Info& info, u32& binding) {
             .id = id,
             .count = desc.count,
         });
-        if (profile.supported_spirv >= 0x00010400) {
-            interfaces.push_back(id);
-        }
         ++binding;
     }
 }
@@ -2064,9 +2024,6 @@ void EmitContext::DefineImageBuffers(const Info& info, u32& binding) {
             .count = desc.count,
             .is_integer = desc.is_integer,
         });
-        if (profile.supported_spirv >= 0x00010400) {
-            interfaces.push_back(id);
-        }
         ++binding;
     }
 }
@@ -2096,9 +2053,6 @@ void EmitContext::DefineTextures(const Info& info, u32& binding, u32& scaling_in
             .is_multisample = desc.is_multisample,
             .is_direct = desc.is_direct,
         });
-        if (profile.supported_spirv >= 0x00010400) {
-            interfaces.push_back(id);
-        }
         ++scaling_index;
     }
     if (info.uses_atomic_image_u32) {
@@ -2120,9 +2074,6 @@ void EmitContext::DefineRuntimeSamplers(const Info& info, u32& table_binding) {
     Decorate(runtime_samplers, spv::Decoration::Binding, table_binding++);
     Decorate(runtime_samplers, spv::Decoration::DescriptorSet, 1U);
     Name(runtime_samplers, "runtime_samplers");
-    if (profile.supported_spirv >= 0x00010400) {
-        interfaces.push_back(runtime_samplers);
-    }
 }
 
 void EmitContext::DefineImages(const Info& info, u32& binding, u32& scaling_index) {
@@ -2145,9 +2096,6 @@ void EmitContext::DefineImages(const Info& info, u32& binding, u32& scaling_inde
             .is_signed = desc.is_signed,
             .is_direct = desc.is_direct,
         });
-        if (profile.supported_spirv >= 0x00010400) {
-            interfaces.push_back(id);
-        }
         ++binding;
         ++scaling_index;
     }

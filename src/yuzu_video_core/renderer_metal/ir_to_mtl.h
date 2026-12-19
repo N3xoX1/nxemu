@@ -115,6 +115,10 @@ template <auto Last, typename Host, typename Enum>
 
 [[nodiscard]] MTL::PrimitiveType PrimitiveTopology(IR::Topology topology);
 
+/// What the pipeline declares for a topology. The index pass turns the ones Metal does not have
+/// into lists of the same class.
+[[nodiscard]] MTL::PrimitiveTopologyClass TopologyClass(IR::Topology topology);
+
 } // namespace IrToMTL
 
 } // namespace Metal

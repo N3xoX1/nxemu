@@ -567,6 +567,9 @@
     <ClInclude Include="disasm\arm64_reg_name.h">
       <Filter>Header Files\disasm</Filter>
     </ClInclude>
+    <ClInclude Include="nce\signal_chain.h">
+      <Filter>Header Files\nce</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="arm_dynarmic_64.cpp">

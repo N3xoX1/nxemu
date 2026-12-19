@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <thread>
 #include <vector>
-#include "yuzu_common/android/performance_hint.h"
+#include "yuzu_video_core/android/performance_hint.h"
 #include "yuzu_common/dynamic_library.h"
 
 using namespace std::chrono_literals;
