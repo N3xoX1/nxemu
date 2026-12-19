@@ -3,7 +3,6 @@
 
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/olsc/remote_storage_controller.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::OLSC {
 

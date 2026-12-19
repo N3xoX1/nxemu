@@ -6,7 +6,6 @@
 #include "core/hle/service/olsc/olsc_service_for_system_service.h"
 #include "core/hle/service/olsc/remote_storage_controller.h"
 #include "core/hle/service/olsc/transfer_task_list_controller.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::OLSC {
 

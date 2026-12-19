@@ -9,7 +9,6 @@
 #include "core/hle/service/npns/npns.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::NPNS {
 

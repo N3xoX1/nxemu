@@ -72,7 +72,6 @@ target_link_libraries(nxemu-os PRIVATE
     network
     yuzu_audio_core
     yuzu_common
-    yuzu_module_setup
     Boost::context
     fmt::fmt
     lz4

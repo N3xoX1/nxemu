@@ -1,5 +1,5 @@
 #include "vfs_ivirtualdirectory.h"
-#include "common/asserts.h"
+#include "yuzu_common/yuzu_assert.h"
 #include <memory>
 #include <string>
 

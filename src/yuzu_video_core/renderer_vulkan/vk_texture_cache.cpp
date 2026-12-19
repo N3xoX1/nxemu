@@ -14,7 +14,6 @@
 #include "yuzu_common/bit_cast.h"
 #include "yuzu_common/bit_util.h"
 #include "yuzu_common/virtual_buffer.h"
-#include "yuzu_common/assert_format.h"
 #include "video_settings.h"
 
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"

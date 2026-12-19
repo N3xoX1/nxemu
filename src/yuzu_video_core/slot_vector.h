@@ -5,13 +5,12 @@
 
 #include <algorithm>
 #include <bit>
-#include <limits>
 #include <numeric>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "common/asserts.h"
+#include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/polyfill_ranges.h"
 

@@ -23,7 +23,6 @@
 #include "hid_core/irsensor/moment_processor.h"
 #include "hid_core/irsensor/pointing_processor.h"
 #include "hid_core/irsensor/tera_plugin_processor.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::IRS {
 

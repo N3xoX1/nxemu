@@ -6,8 +6,7 @@
 #include <vector>
 #include "announce_multiplayer_session.h"
 #include "network/announce_multiplayer_room.h"
-#include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
+#include "yuzu_common/yuzu_assert.h"
 #include "network/network.h"
 
 #ifdef ENABLE_WEB_SERVICE

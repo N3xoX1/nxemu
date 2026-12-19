@@ -6,7 +6,6 @@
 #include "core/file_sys/sdmc_factory.h"
 #include "core/file_sys/vfs/vfs.h"
 #include "core/file_sys/xts_archive.h"
-#include "yuzu_common/logging/formatter.h"
 
 namespace FileSys {
 

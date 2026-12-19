@@ -5,7 +5,6 @@
 
 #include <chrono>
 #include <functional>
-#include <string>
 
 #include "applets/applet.h"
 #include "core/hle/result.h"

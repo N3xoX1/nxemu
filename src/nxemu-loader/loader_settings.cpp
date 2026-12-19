@@ -2,12 +2,10 @@
 #include "loader_settings_identifiers.h"
 #include <common/json_util.h>
 #include <algorithm>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-module-spec/base.h>
-#include <common/asserts.h>
+#include <yuzu_common/yuzu_assert.h>
 
 extern IModuleSettings * g_settings;
 

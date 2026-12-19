@@ -3,7 +3,6 @@
 
 #include "core/hle/service/am/service/audio_controller.h"
 #include "core/hle/service/cmif_serialization.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::AM {
 

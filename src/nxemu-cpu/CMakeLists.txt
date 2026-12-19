@@ -619,7 +619,6 @@ target_link_libraries(nxemu-cpu PRIVATE
     fmt
     merry::mcl
     yuzu_common
-    yuzu_module_setup
 )
 # dladdr names the module file for the AOT cache build hash
 target_link_libraries(nxemu-cpu PRIVATE ${CMAKE_DL_LIBS})

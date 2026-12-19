@@ -5,7 +5,7 @@
 
 #include <type_traits>
 
-#include "common/asserts.h"
+#include "yuzu_common/yuzu_assert.h"
 
 namespace Common {
 namespace detail {

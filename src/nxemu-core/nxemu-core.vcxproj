@@ -66,7 +66,6 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="app_init.cpp" />
-    <ClCompile Include="asserts.cpp" />
     <ClCompile Include="i18n\plural_rule.cpp" />
     <ClCompile Include="i18n\translation.cpp" />
     <ClCompile Include="play_time.cpp" />

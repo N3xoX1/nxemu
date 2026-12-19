@@ -5,7 +5,6 @@
 #include "core/hle/service/sockets/nsd.h"
 
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::Sockets {
 

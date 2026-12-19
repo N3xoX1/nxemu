@@ -15,7 +15,6 @@
 #include "core/hle/service/am/service/system_applet_proxy.h"
 #include "core/hle/service/am/service/window_controller.h"
 #include "core/hle/service/cmif_serialization.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::AM {
 

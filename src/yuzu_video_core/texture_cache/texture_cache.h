@@ -14,7 +14,6 @@
 #include "video_settings.h"
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/range_sets.inc"
-#include "yuzu_common/assert_format.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"

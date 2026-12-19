@@ -5,7 +5,6 @@
 #include "core/core_timing.h"
 #include "nxemu-os/os_settings.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/logging/log.h"
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #include "hid_core/hid_result.h"

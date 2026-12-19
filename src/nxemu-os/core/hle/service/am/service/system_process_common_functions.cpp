@@ -3,7 +3,6 @@
 #include "core/hle/service/am/service/system_process_common_functions.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ipc_helpers.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::AM {
 

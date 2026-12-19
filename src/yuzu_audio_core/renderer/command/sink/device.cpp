@@ -6,7 +6,6 @@
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/sink/device.h"
 #include "yuzu_audio_core/sink/sink.h"
-#include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {
 

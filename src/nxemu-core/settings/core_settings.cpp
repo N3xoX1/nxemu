@@ -11,7 +11,7 @@
 #include <memory>
 #include <yuzu_common/fs/fs_util.h>
 #include <yuzu_common/fs/path_util.h>
-#include <common/asserts.h>
+#include <yuzu_common/yuzu_assert.h>
 
 namespace
 {
@@ -119,7 +119,6 @@ namespace
         { NXCoreSetting::DebugSettingsEnabled, "", "DebugSettingsEnabled", &coreSettings.debugSettingsEnabled, false },
         { NXCoreSetting::ShowLogConsole, "", "ShowLogConsole", &coreSettings.ShowLogConsole, false, true },
         { NXCoreSetting::LogFilter, "", "LogFilter", &coreSettings.LogFilter, "*:Info", true },
-        { NXCoreSetting::UseDebugAsserts, "", "UseDebugAsserts", &coreSettings.useDebugAsserts, false, true },
         { NXCoreSetting::EmulationRunning, false },
         { NXCoreSetting::EmulationState, (int)EmulationState::Stopped },
         { NXCoreSetting::GameLoadResult, 0 },

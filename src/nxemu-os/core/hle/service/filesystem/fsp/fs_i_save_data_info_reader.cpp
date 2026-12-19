@@ -4,7 +4,6 @@
 #include <algorithm>
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/filesystem/fsp/fs_i_save_data_info_reader.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::FileSystem {
 

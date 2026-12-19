@@ -1,7 +1,6 @@
 add_library(yuzu_common STATIC
     address_space.cpp
     alignment.h
-    assert_format.h
     bit_cast.h
     bit_field.h
     bit_util.h
@@ -42,7 +41,6 @@ add_library(yuzu_common STATIC
     logging/text_formatter.h
     make_unique_for_overwrite.h
     math_util.h
-    module_setup.h
     overflow.h
     page_table.cpp
     page_table.h
@@ -79,6 +77,8 @@ add_library(yuzu_common STATIC
     virtual_buffer.h
     wall_clock.cpp
     wall_clock.h
+    yuzu_assert.cpp
+    yuzu_assert.h
     zstd_compression.cpp
     zstd_compression.h
 )
@@ -144,11 +144,3 @@ if(APPLE)
 endif()
 
 create_target_directory_groups(yuzu_common)
-
-# nxemu-video gets nxemu_core through video_core. Each module links these objects directly,
-# so its own assert handlers are used and the core's are never pulled in.
-add_library(yuzu_module_setup OBJECT
-    module_setup.cpp
-    module_setup.h
-)
-target_link_libraries(yuzu_module_setup PUBLIC yuzu_common)

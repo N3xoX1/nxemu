@@ -9,7 +9,6 @@
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/effect/compressor.h"
 #include "yuzu_audio_core/renderer/effect/compressor.h"
-#include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {
 

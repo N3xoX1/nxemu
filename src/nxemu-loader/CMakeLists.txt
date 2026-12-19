@@ -26,7 +26,6 @@ target_compile_definitions(nxemu-loader PRIVATE
 target_link_libraries(nxemu-loader PRIVATE
     common
     yuzu_common
-    yuzu_module_setup
     fmt::fmt
     lz4
     minizip::minizip

@@ -10,7 +10,6 @@
 #include <unordered_map>
 
 #include "yuzu_common/concepts.h"
-#include "yuzu_common/logging/log.h"
 #include "core/hle/kernel/k_port.h"
 #include "core/hle/kernel/svc.h"
 #include "core/hle/result.h"

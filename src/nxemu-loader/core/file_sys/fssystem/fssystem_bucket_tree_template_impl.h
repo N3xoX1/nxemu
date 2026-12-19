@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <cstring>
 
 #include "core/file_sys/errors.h"

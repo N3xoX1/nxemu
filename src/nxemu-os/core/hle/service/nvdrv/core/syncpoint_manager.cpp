@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2022 Skyline Team and Contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "common/asserts.h"
+#include "yuzu_common/yuzu_assert.h"
 #include "core/hle/service/nvdrv/core/syncpoint_manager.h"
 #include <nxemu-module-spec/video.h>
 

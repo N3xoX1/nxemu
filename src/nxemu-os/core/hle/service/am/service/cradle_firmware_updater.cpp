@@ -3,7 +3,6 @@
 
 #include "core/hle/service/am/service/cradle_firmware_updater.h"
 #include "core/hle/service/cmif_serialization.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::AM {
 
