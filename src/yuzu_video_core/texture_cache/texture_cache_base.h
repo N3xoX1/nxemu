@@ -34,6 +34,7 @@
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/surface.h"
+#include "yuzu_video_core/texture_cache/attachment_dependencies.h"
 #include "yuzu_video_core/texture_cache/descriptor_table.h"
 #include "yuzu_video_core/texture_cache/image_view_descriptor_index.h"
 #include "yuzu_video_core/texture_cache/image_base.h"
@@ -68,6 +69,10 @@ struct ImageViewInOut {
     bool blacklist{};
     /// Entry of a table indexed by the shader, which may never sample it
     bool is_table{};
+    /// Compute shadow instructions need a depth-capable view even for an R32F TIC.
+    bool depth_compare{};
+    /// Size queries do not depend on prior attachment writes.
+    bool dimensions_only{};
     ImageViewId id{};
 };
 
@@ -736,7 +741,7 @@ private:
     void PrepareRenderTargets(bool is_clear, u32 clear_layer_count);
 
     /// Fills image_view_ids in the image views in indices
-    template <bool has_blacklists>
+    template <bool has_blacklists, bool compute = false>
     void FillImageViews(DescriptorTable<TICEntry>& table,
                         std::span<ImageViewId> cached_image_view_ids,
                         std::span<ImageViewInOut> views);
@@ -959,6 +964,7 @@ private:
     FramebufferId last_rt_written_framebuffer{};
     u32 last_rt_written_color_mask{};
     bool last_rt_written_depth{};
+    AttachmentDependencies<ImageViewId, NUM_RT + 1> attachment_dependencies;
 
     void MarkRenderTargetsModifiedSlow();
 

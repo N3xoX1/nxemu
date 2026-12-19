@@ -1341,7 +1341,8 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             }
             const auto add_texture = [&](const auto & source) {
                 handles.ForEach(source, [&](std::pair<u32, u32> handle) {
-                    views[view_index++] = {handle.first};
+                    views[view_index++] = {.index = handle.first,
+                                           .dimensions_only = desc.dimensions_only};
                     sampler_handles[sampler_index++] = handle.second;
                 });
             };
@@ -1496,7 +1497,7 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
             PushImageDescriptors(texture_cache, guest_descriptor_queue, info, rescaling,
                                  samplers_it, views_it, &texture_table_scratch,
                                  runtime_image_count != 0 ? &cached_table_scales : nullptr,
-                                 bindless_heap, &bindless_words);
+                                 bindless_heap, &bindless_words, stage == 0);
             if (use_large_cache) {
                 const u32 end = static_cast<u32>(guest_descriptor_queue.Entries().size());
                 miss_stage_slices[stage] = {image_entries[stage], end - image_entries[stage]};
@@ -2027,7 +2028,7 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
                 PushImageDescriptors(texture_cache, guest_descriptor_queue, info, rescaling,
                                      samplers_it, views_it, nullptr,
                                      runtime_image_count != 0 ? &cached_table_scales : nullptr,
-                                     bindless_heap, &bindless_words);
+                                     bindless_heap, &bindless_words, stage == 0);
             } else {
                 const size_t begin = image_entries[stage];
                 const size_t end = image_entries_end[stage];
@@ -2288,9 +2289,9 @@ bool GraphicsPipeline::ReadTextureHandles() {
                 views[view_index++] = {.index = handle.first, .blacklist = blacklist};
             });
         };
-        const auto read_textures = [&](const auto& desc) {
+        const auto read_textures = [&](const auto& desc, bool dimensions_only) {
             handles.ForEach(desc, [&](std::pair<u32, u32> handle) {
-                views[view_index++] = {.index = handle.first};
+                views[view_index++] = {.index = handle.first, .dimensions_only = dimensions_only};
                 sampler_handles[sampler_index++] = handle.second;
             });
         };
@@ -2314,10 +2315,10 @@ bool GraphicsPipeline::ReadTextureHandles() {
                 return false;
             }
             if (desc.sources.empty()) {
-                read_textures(desc);
+                read_textures(desc, desc.dimensions_only);
             } else {
                 for (const Shader::TextureHandleSource& source : desc.sources) {
-                    read_textures(source);
+                    read_textures(source, desc.dimensions_only);
                 }
             }
         }

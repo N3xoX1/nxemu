@@ -2685,6 +2685,62 @@ ImageView& ImageView::operator=(ImageView&& other) noexcept {
     return *this;
 }
 
+// A size query can refer to the current color attachment. Give it independent
+// storage with the same extent so the descriptor never aliases an attachment.
+// The shader cannot read pixels through this binding, so no texel copy is needed.
+VkImageView ImageView::DimensionsView(TextureCacheRuntime& runtime) {
+    if (!image_id || type != VideoCommon::ImageViewType::e2D || range.base.level != 0 ||
+        range.extent.levels != 1 || samples != VK_SAMPLE_COUNT_1_BIT ||
+        True(flags & VideoCommon::ImageViewFlagBits::Slice)) {
+        return Handle(Shader::TextureType::Color2D);
+    }
+    if (!storage_views) {
+        storage_views = std::make_unique<StorageViews>();
+    }
+    if (storage_views->dimensions_view) {
+        return *storage_views->dimensions_view;
+    }
+    const bool scaled = IsRescaled();
+    const VkExtent3D extent{scaled ? runtime.resolution.ScaleUp(size.width) : size.width,
+                            scaled ? runtime.resolution.ScaleUp(size.height) : size.height, 1};
+    storage_views->dimensions_image = runtime.memory_allocator.CreateImage(VkImageCreateInfo{
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = VK_FORMAT_R8_UNORM,
+        .extent = extent,
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+    });
+    const VkImage image = *storage_views->dimensions_image;
+    constexpr VkImageSubresourceRange subresource{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    storage_views->dimensions_view = device->GetLogical().CreateImageView(VkImageViewCreateInfo{
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = image,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .format = VK_FORMAT_R8_UNORM,
+        .subresourceRange = subresource,
+    });
+    runtime.scheduler.RequestOutsideRenderPassOperationContext();
+    runtime.scheduler.Record([image, subresource](vk::CommandBuffer cmdbuf) {
+        const VkImageMemoryBarrier barrier{
+            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+            .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
+            .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+            .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = image,
+            .subresourceRange = subresource,
+        };
+        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                               VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, 0, barrier);
+    });
+    return *storage_views->dimensions_view;
+}
+
 VkImageView ImageView::DepthView() {
     if (!image_handle) {
         return VK_NULL_HANDLE;

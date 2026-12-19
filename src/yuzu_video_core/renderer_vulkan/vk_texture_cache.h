@@ -325,6 +325,8 @@ public:
     ImageView(ImageView&&) noexcept = default;
     ImageView& operator=(ImageView&&) noexcept;
 
+    [[nodiscard]] VkImageView DimensionsView(TextureCacheRuntime& runtime);
+
     [[nodiscard]] VkImageView DepthView();
 
     [[nodiscard]] VkImageView StencilView();
@@ -367,6 +369,8 @@ public:
 
 private:
     struct StorageViews {
+        vk::Image dimensions_image;
+        vk::ImageView dimensions_view;
         std::unordered_map<u64, vk::ImageView> by_format;
     };
 

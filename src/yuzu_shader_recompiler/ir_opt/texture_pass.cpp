@@ -1693,6 +1693,7 @@ public:
         // TODO: Read this from TIC
         texture_descriptors[index].is_multisample |= desc.is_multisample;
         texture_descriptors[index].samples_from_binding |= desc.samples_from_binding;
+        texture_descriptors[index].dimensions_only &= desc.dimensions_only;
         return index;
     }
 
@@ -2099,6 +2100,7 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
                     .extra_terms = cbuf.extra_terms,
                     .sources = texture_inst.sources,
                     .samples_from_binding = samples_from_binding,
+                    .dimensions_only = inst->GetOpcode() == IR::Opcode::ImageQueryDimensions,
                 });
             }
             break;

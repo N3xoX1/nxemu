@@ -61,7 +61,8 @@ struct Use {
   u32 handle{QUERIED_HANDLE};
 };
 
-TextureType FirstQueryType(const std::vector<Use> &uses, TextureType bound_type) {
+TextureType FirstQueryType(const std::vector<Use> &uses, TextureType bound_type,
+                           bool *dimensions_only = nullptr) {
   ObjectPool<IR::Inst> pool;
   IR::Block block{pool};
   IR::IREmitter ir{block};
@@ -106,6 +107,10 @@ TextureType FirstQueryType(const std::vector<Use> &uses, TextureType bound_type)
   HostTranslateInfo host{};
   host.support_separate_sampler = true;
   Optimization::TexturePass(env, program, host);
+  if (dimensions_only) {
+    const u32 index = query->Flags<IR::TextureInstInfo>().descriptor_index;
+    *dimensions_only = program.info.texture_descriptors.at(index).dimensions_only;
+  }
   return query->Flags<IR::TextureInstInfo>().type;
 }
 
@@ -290,7 +295,21 @@ void CheckDirectSampling(u32 threshold, u32 budget, bool linked, bool expected) 
   }
 }
 
+void CheckDimensions(const char *name, const std::vector<Use> &uses, bool expected) {
+  bool dimensions_only{};
+  FirstQueryType(uses, TextureType::Color2D, &dimensions_only);
+  if (dimensions_only != expected) {
+    ++failures;
+    std::fprintf(stderr, "FAIL: %s: unexpected dimensions-only flag\n", name);
+  }
+}
+
 int main() {
+  CheckDimensions("repeated queries", {{Op::Query}, {Op::Query}}, true);
+  CheckDimensions("query then fetch", {{Op::Query}, {Op::Fetch, TextureType::Color2D}}, false);
+  CheckDimensions("sample then query", {{Op::Sample, TextureType::Color2D}, {Op::Query}}, false);
+  CheckDimensions("unrelated fetch", {{Op::Query}, {Op::Fetch, TextureType::Color2D,
+                                                    QUERIED_HANDLE + 4}}, true);
   CheckDirectSampling(0, 32, false, false);
   CheckDirectSampling(3, 32, false, false);
   CheckDirectSampling(2, 15, false, false);

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
+#include "yuzu_video_core/texture_cache/attachment_dependencies.h"
 #include "yuzu_video_core/texture_cache/descriptor_snapshot.h"
 #include "yuzu_video_core/texture_cache/image_view_descriptor_index.h"
 
@@ -258,9 +259,26 @@ void TestDescriptorReverseIndex() {
     assert(dense_index.CountReferences(std::span<const u32>{&deleted, 1}) == 0);
 }
 
+void TestAttachmentDependencies() {
+    VideoCommon::AttachmentDependencies<u32, 9> deps;
+    assert(!deps.Reuse(0, 0));
+    deps.Reset(1, 2, true);
+    deps.targets[deps.count++] = 5;
+    deps.Include(1);
+    deps.Include(63);
+    assert(deps.Reuse(1, 2) && deps.MayRead(1) && deps.MayRead(63));
+    assert(!deps.MayRead(2) && deps.MayRead(65)); // collisions require the exact test
+    assert(!deps.Reuse(2, 2) && !deps.Reuse(1, 3));
+    deps.Invalidate();
+    assert(!deps.Reuse(1, 2));
+    deps.Reset(1, 2, false);
+    assert(!deps.Reuse(1, 2) && deps.count == 0 && !deps.MayRead(63));
+}
+
 } // namespace
 
 int main() {
+    TestAttachmentDependencies();
     TestDescriptorSnapshot();
     TestUniformReuse();
     TestDescriptorReverseIndex();

@@ -925,8 +925,8 @@ const RuntimeTextureTable& TextureCache<P>::PrepareComputeTextureTable(u32 image
 template <class P>
 void TextureCache<P>::FillComputeImageViews(std::span<ImageViewInOut> views)
 {
-    FillImageViews<true>(channel_state->compute_image_table, channel_state->compute_image_view_ids,
-                         views);
+    FillImageViews<true, true>(channel_state->compute_image_table,
+                               channel_state->compute_image_view_ids, views);
 }
 
 template <class P>
@@ -946,56 +946,56 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
     }
 
     const bool requires_barrier = [&] {
-        std::array<const ImageViewBase *, NUM_RT + 1> target_views;
-        size_t num_targets = 0;
-        const auto add_target = [&](ImageViewId target_id) {
-            if (!target_id)
-            {
-                return;
-            }
-            const ImageViewBase & target = slot_image_views[target_id];
-            if (slot_images[target.image_id].attachment_write_tick == written_tick)
-            {
-                target_views[num_targets++] = &target;
-            }
-        };
         const bool same_fb = last_framebuffer_id &&
                              last_rt_written_framebuffer == last_framebuffer_id &&
                              last_framebuffer_key == render_targets;
-        if (same_fb)
+        // A new writer invalidates the set in MarkRenderTargetsWritten. Image registration
+        // changes alias membership, and view retirement can recycle a numeric slot.
+        if (!same_fb || !attachment_dependencies.Reuse(image_structure_epoch, image_view_epoch))
         {
-            for (u32 mask = last_rt_written_color_mask; mask != 0; mask &= mask - 1)
+            attachment_dependencies.Reset(image_structure_epoch, image_view_epoch, same_fb);
+            const auto add_target = [&](ImageViewId target_id) {
+                if (!target_id)
+                {
+                    return;
+                }
+                const ImageId id = slot_image_views[target_id].image_id;
+                const ImageBase & image = slot_images[id];
+                if (image.attachment_write_tick != written_tick)
+                {
+                    return;
+                }
+                attachment_dependencies.targets[attachment_dependencies.count++] = target_id;
+                attachment_dependencies.Include(id.index);
+                for (const AliasedImage & alias : image.aliased_images)
+                {
+                    attachment_dependencies.Include(alias.id.index);
+                }
+            };
+            if (same_fb)
             {
-                add_target(render_targets.color_buffer_ids[std::countr_zero(mask)]);
+                for (u32 mask = last_rt_written_color_mask; mask != 0; mask &= mask - 1)
+                {
+                    add_target(render_targets.color_buffer_ids[std::countr_zero(mask)]);
+                }
+            }
+            else
+            {
+                for (const ImageViewId id : render_targets.color_buffer_ids)
+                {
+                    add_target(id);
+                }
+            }
+            if (!same_fb || last_rt_written_depth)
+            {
+                add_target(render_targets.depth_buffer_id);
             }
         }
-        else
-        {
-            for (const ImageViewId & ct_view_id : render_targets.color_buffer_ids)
-            {
-                add_target(ct_view_id);
-            }
-        }
-        if (!same_fb || last_rt_written_depth)
-        {
-            add_target(render_targets.depth_buffer_id);
-        }
-        if (num_targets == 0)
+        if (attachment_dependencies.count == 0)
         {
             return false;
         }
-        u64 target_bloom = 0;
-        for (size_t t = 0; t < num_targets; ++t)
-        {
-            const ImageId target_image_id = target_views[t]->image_id;
-            target_bloom |= 1ULL << (target_image_id.index & 63U);
-            const std::vector<AliasedImage> & aliases = slot_images[target_image_id].aliased_images;
-            for (const AliasedImage & alias : aliases)
-            {
-                target_bloom |= 1ULL << (alias.id.index & 63U);
-            }
-        }
-        const std::span targets{target_views.data(), num_targets};
+        const std::span targets{attachment_dependencies.targets.data(), attachment_dependencies.count};
         const auto overlaps = [&](const ImageViewBase & lhs, const ImageViewBase & rhs) {
             if (lhs.image_id != rhs.image_id)
             {
@@ -1030,20 +1030,20 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
         for (const ImageViewInOut & view : views)
         {
             // A whole texture table usually holds the render targets too
-            if (!view.id || view.is_table || view.id == last_checked)
+            if (!view.id || view.is_table || view.dimensions_only || view.id == last_checked)
             {
                 continue;
             }
             last_checked = view.id;
             const ImageViewBase & sampled = slot_image_views[view.id];
             const ImageId sampled_id = sampled.image_id;
-            if (!sampled_id || (target_bloom & (1ULL << (sampled_id.index & 63U))) == 0) [[likely]]
+            if (!sampled_id || !attachment_dependencies.MayRead(sampled_id.index)) [[likely]]
             {
                 continue;
             }
-            for (const ImageViewBase * target : targets)
+            for (const ImageViewId target : targets)
             {
-                if (overlaps(sampled, *target))
+                if (overlaps(sampled, slot_image_views[target]))
                 {
                     return true;
                 }
@@ -1089,6 +1089,7 @@ void TextureCache<P>::MarkRenderTargetsWritten(u32 color_mask, bool depth)
         last_rt_written_color_mask = color_mask;
         last_rt_written_depth = depth;
     }
+    attachment_dependencies.Invalidate();
     const auto mark = [&](ImageViewId target_id) {
         if (target_id)
         {
@@ -1959,7 +1960,7 @@ typename P::Framebuffer * TextureCache<P>::GetClearFramebuffer(size_t color_atta
 }
 
 template <class P>
-template <bool has_blacklists>
+template <bool has_blacklists, bool compute>
 void TextureCache<P>::FillImageViews(DescriptorTable<TICEntry> & table,
                                      std::span<ImageViewId> cached_image_view_ids,
                                      std::span<ImageViewInOut> views)
@@ -1988,6 +1989,31 @@ void TextureCache<P>::FillImageViews(DescriptorTable<TICEntry> & table,
         }
         for (ImageViewInOut & view : views)
         {
+            if constexpr (compute)
+            {
+                if (view.depth_compare && view.index <= table.Limit())
+                {
+                    // The same TIC can be sampled normally in the same dispatch. Keep the
+                    // comparison view out of both caches indexed only by the TIC number.
+                    const auto [tic, changed] = table.Read(view.index);
+                    if (changed)
+                    {
+                        cached_image_view_ids[view.index] = CORRUPT_ID;
+                    }
+                    TICEntry depth = tic;
+                    if (FindPixelFormat(tic.format, tic.r_type, tic.g_type, tic.b_type, tic.a_type,
+                                        tic.srgb_conversion != 0) == PixelFormat::R32_FLOAT)
+                    {
+                        depth.format.Assign(Tegra::Texture::TextureFormat::Z32);
+                    }
+                    view.id = FindImageView(depth);
+                    if (view.id != NULL_IMAGE_VIEW_ID)
+                    {
+                        PrepareImageViewForSample(view.id);
+                    }
+                    continue;
+                }
+            }
             // A deletion or rescale erases views mid-pass, so the stored results may be gone.
             // The pass is repeated anyway; visit the rest of it without reusing them.
             if (skip_repeats && !has_deleted_images && view.index <= table.Limit())
