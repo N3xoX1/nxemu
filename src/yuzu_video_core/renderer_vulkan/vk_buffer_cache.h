@@ -130,6 +130,16 @@ public:
 
     bool ShouldStreamUniformBuffer(const Buffer& buffer, u32 offset, u32 size) const;
 
+    bool ShouldStreamComputeUniform(const Buffer& buffer, u32 offset, u32 size) const {
+        using VideoCommon::IR::BufferAccess;
+        const BufferAccess read{offset, size, BufferAccess::Mode::Read};
+        // SynchronizeBuffer uploads complete dirty pages. Another uniform on
+        // either page can force an ordered copy even for disjoint bindings.
+        constexpr u64 page_size = VideoCommon::BYTES_PER_PAGE;
+        const BufferAccess pages = read.CoveringPages(page_size, buffer.SizeBytes());
+        return size <= page_size && pages.Valid() && buffer.IsRegionUsed(pages.offset, pages.size);
+    }
+
     /// Prepares the guest RAM backing for on-demand device import (VK_EXT_external_memory_host),
     /// so buffers that only the guest CPU writes can be bound in place without importing or
     /// faulting unused guest RAM up front. Returns false when the device can't.

@@ -1934,11 +1934,27 @@ void BufferCache<P>::BindHostComputeUniformBuffers() {
         TouchBuffer(buffer, binding.buffer_id);
         const u32 size =
             std::min(binding.size, (*channel_state->compute_uniform_buffer_sizes)[index]);
-        SynchronizeBuffer(buffer, binding.device_addr, size);
-
+        // A private read-only snapshot avoids overwriting a live uniform and the
+        // ordered page upload that this would otherwise require. Leave the cache
+        // dirty for other consumers. GPU writes and pending query results must
+        // still be resolved against the original buffer.
         const u32 offset = buffer.Offset(binding.device_addr);
+        if constexpr (requires { runtime.ShouldStreamComputeUniform(buffer, offset, size); }) {
+            if (binding.buffer_id != NULL_BUFFER_ID && !binding.is_sparse && !buffer.AllPagesClean() &&
+                runtime.ShouldStreamComputeUniform(buffer, offset, size) &&
+                memory_tracker.IsRegionCpuModified(binding.device_addr, size) &&
+                !IsRegionGpuModified(binding.device_addr, size)) {
+                gpu_written_results.clear();
+                device_memory.GpuWrittenResults(binding.device_addr, size, gpu_written_results);
+                if (gpu_written_results.empty()) {
+                    const std::span<u8> data = runtime.BindMappedUniformBuffer(size);
+                    device_memory.ReadBlockUnsafe(binding.device_addr, data.data(), size);
+                    return;
+                }
+            }
+        }
+        SynchronizeBuffer(buffer, binding.device_addr, size);
         buffer.MarkUsage(offset, size);
-
         runtime.BindUniformBuffer(buffer, offset, size);
     });
 }

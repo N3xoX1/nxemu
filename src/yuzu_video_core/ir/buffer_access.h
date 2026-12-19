@@ -23,6 +23,20 @@ struct BufferAccess {
         return size != 0 && offset <= capacity && size <= capacity - offset;
     }
 
+    // A transfer can touch a larger range than the binding that requested it.
+    // Clamp the last page without rounding the upper bound past UINT64_MAX.
+    [[nodiscard]] constexpr BufferAccess CoveringPages(std::uint64_t page_size,
+                                                       std::uint64_t capacity) const noexcept {
+        if (page_size == 0 || !Fits(capacity)) {
+            return {0, 0, mode};
+        }
+        const std::uint64_t first = offset - offset % page_size;
+        const std::uint64_t last = offset + size - 1;
+        const std::uint64_t page = last - last % page_size;
+        const std::uint64_t end = capacity - page < page_size ? capacity : page + page_size;
+        return {first, end - first, mode};
+    }
+
     [[nodiscard]] constexpr bool Conflicts(BufferAccess next) const noexcept {
         if (!Valid() || !next.Valid()) {
             return true;
