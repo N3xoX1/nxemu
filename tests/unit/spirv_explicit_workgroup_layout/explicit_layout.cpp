@@ -1,0 +1,364 @@
+// SPDX-FileCopyrightText: Copyright 2026 NXEmu Contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// SPV_KHR_workgroup_memory_explicit_layout requires SPIR-V 1.4, but its Vulkan extension,
+// VK_KHR_workgroup_memory_explicit_layout, only depends on Vulkan 1.1. A device can report the
+// extension while it accepts no SPIR-V newer than 1.3: Vulkan 1.1 without VK_KHR_spirv_1_4. Compute
+// shaders that use shared memory of every width, and the atomics that have their own explicit
+// layout paths, are emitted through the production SPIR-V backend at SPIR-V 1.3 (Vulkan 1.1), 1.4
+// (VK_KHR_spirv_1_4) and 1.6 (Vulkan 1.3), with the device extension reported and not. Each module
+// is checked directly: shared memory is laid out explicitly exactly when the extension is reported
+// and the module is SPIR-V 1.4 or newer. Laid out, it declares the extension and its capability,
+// and every Workgroup variable is an Aliased Block; otherwise none of them appears. If
+// NXEMU_SPIRV_VAL names spirv-val, each module is also validated for the oldest Vulkan environment
+// that takes its version.
+
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <spirv/unified1/spirv.hpp11>
+
+#include "nxemu-video/video_settings.h"
+#include "yuzu_shader_recompiler/backend/bindings.h"
+#include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
+#include "yuzu_shader_recompiler/environment.h"
+#include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
+#include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"
+#include "yuzu_shader_recompiler/frontend/ir/program.h"
+#include "yuzu_shader_recompiler/ir_opt/passes.h"
+#include "yuzu_shader_recompiler/object_pool.h"
+
+VideoSettings videoSettings{};
+namespace IR = Shader::IR;
+using Shader::Stage;
+
+namespace {
+constexpr u32 SPIRV_1_3 = 0x00010300;
+constexpr u32 SPIRV_1_4 = 0x00010400;
+constexpr u32 SPIRV_1_6 = 0x00010600;
+
+constexpr const char* EXTENSION = "SPV_KHR_workgroup_memory_explicit_layout";
+
+class Environment final : public Shader::Environment {
+public:
+    Environment() {
+        stage = Stage::Compute;
+    }
+    u64 ReadInstruction(u32) override {
+        return 0;
+    }
+    u32 ReadCbufValue(u32, u32) override {
+        return 0;
+    }
+    Shader::TextureType ReadTextureType(u32) override {
+        return Shader::TextureType::Color2D;
+    }
+    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+        return {};
+    }
+    bool IsTexturePixelFormatInteger(u32) override {
+        return false;
+    }
+    u32 ReadViewportTransformState() override {
+        return 0;
+    }
+    u32 TextureBoundBuffer() const override {
+        return 2;
+    }
+    u32 LocalMemorySize() const override {
+        return 0;
+    }
+    u32 SharedMemorySize() const override {
+        return 256;
+    }
+    std::array<u32, 3> WorkgroupSize() const override {
+        return {1, 1, 1};
+    }
+    bool HasHLEMacroState() const override {
+        return false;
+    }
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+        return std::nullopt;
+    }
+    void Dump(u64, u64) override {}
+};
+
+using Build = void (*)(IR::IREmitter&);
+
+// Loads and stores of 8, 16, 32, 64 and 128 bits, signed and unsigned
+void LoadsAndStores(IR::IREmitter& ir) {
+    const IR::U32 offset{ir.ShiftLeftLogical(ir.LocalInvocationIdX(), ir.Imm32(4))};
+    for (const int bits : {8, 16, 32, 64, 128}) {
+        ir.WriteShared(bits, offset, ir.LoadShared(bits, false, ir.Imm32(0)));
+    }
+    ir.WriteShared(8, ir.Imm32(1), ir.LoadShared(8, true, offset));
+    ir.WriteShared(16, ir.Imm32(2), ir.LoadShared(16, true, offset));
+}
+
+// A native atomic, the compare and swap loop of the increment and the 64-bit exchange
+void Atomics(IR::IREmitter& ir) {
+    const IR::U32 offset{ir.ShiftLeftLogical(ir.LocalInvocationIdX(), ir.Imm32(3))};
+    const IR::U32 added{ir.SharedAtomicIAdd(offset, ir.Imm32(1))};
+    const IR::U32 incremented{ir.SharedAtomicInc(ir.Imm32(4), added)};
+    const IR::U64 packed{ir.PackUint2x32(ir.CompositeConstruct(incremented, added))};
+    const IR::U64 exchanged{ir.SharedAtomicExchange(offset, packed)};
+    ir.WriteShared(64, ir.Imm32(8), ir.UnpackUint2x32(exchanged));
+}
+
+struct Case {
+    std::string name;
+    Build build;
+    u32 spirv;
+    /// The device reports VK_KHR_workgroup_memory_explicit_layout
+    bool explicit_layout;
+};
+
+std::vector<u32> Compile(const Case& test) {
+    Shader::ObjectPool<IR::Inst> inst_pool{64};
+    Shader::ObjectPool<IR::Block> block_pool{4};
+    IR::Block* const block = block_pool.Create(inst_pool);
+    IR::IREmitter ir{*block};
+    test.build(ir);
+    IR::Program program{};
+    program.stage = Stage::Compute;
+    program.workgroup_size = {1, 1, 1};
+    program.shared_memory_size = 256;
+    program.blocks.push_back(block);
+    program.post_order_blocks.push_back(block);
+    program.syntax_list.push_back(
+        {.data{.block = block}, .type = IR::AbstractSyntaxNode::Type::Block});
+    program.syntax_list.push_back({.type = IR::AbstractSyntaxNode::Type::Return});
+    Environment env;
+    Shader::Optimization::CollectShaderInfoPass(env, program);
+
+    // The device features the explicit layout paths use, as Vulkan requires them for it
+    Shader::Profile profile{};
+    profile.supported_spirv = test.spirv;
+    profile.support_int8 = true;
+    profile.support_int16 = true;
+    profile.support_int64 = true;
+    profile.support_int64_atomics = true;
+    profile.support_explicit_workgroup_layout = test.explicit_layout;
+    Shader::RuntimeInfo runtime{};
+    Shader::Backend::Bindings bindings{};
+    return Shader::Backend::SPIRV::EmitSPIRV(profile, runtime, program, bindings);
+}
+
+bool IsLayoutCapability(spv::Capability capability) {
+    return capability == spv::Capability::WorkgroupMemoryExplicitLayoutKHR ||
+           capability == spv::Capability::WorkgroupMemoryExplicitLayout8BitAccessKHR ||
+           capability == spv::Capability::WorkgroupMemoryExplicitLayout16BitAccessKHR;
+}
+
+std::string VersionName(u32 version) {
+    return std::to_string(version >> 16) + "." + std::to_string((version >> 8) & 0xff);
+}
+
+// Checks the module directly; returns every violation
+std::vector<std::string> Inspect(const std::vector<u32>& words, const Case& test) {
+    if (words.size() < 5) {
+        return {"no module header"};
+    }
+    bool extension{};
+    bool layout_capability{};
+    bool any_layout_capability{};
+    std::map<u32, std::set<spv::Decoration>> decorations;
+    std::map<u32, u32> pointees;
+    std::vector<std::pair<u32, u32>> workgroup_variables; // (pointer type, variable)
+    for (size_t i = 5; i < words.size();) {
+        const u32 count = words[i] >> 16;
+        if (count == 0 || i + count > words.size()) {
+            return {"malformed instruction stream"};
+        }
+        const spv::Op op = static_cast<spv::Op>(words[i] & 0xffff);
+        const u32* const w = words.data() + i;
+        switch (op) {
+        case spv::Op::OpCapability: {
+            const spv::Capability capability = static_cast<spv::Capability>(w[1]);
+            any_layout_capability |= IsLayoutCapability(capability);
+            layout_capability |= capability == spv::Capability::WorkgroupMemoryExplicitLayoutKHR;
+            break;
+        }
+        case spv::Op::OpExtension:
+            extension |= std::string{reinterpret_cast<const char*>(w + 1)} == EXTENSION;
+            break;
+        case spv::Op::OpDecorate:
+            decorations[w[1]].insert(static_cast<spv::Decoration>(w[2]));
+            break;
+        case spv::Op::OpTypePointer:
+            pointees[w[1]] = w[3];
+            break;
+        case spv::Op::OpVariable:
+            if (static_cast<spv::StorageClass>(w[3]) == spv::StorageClass::Workgroup) {
+                workgroup_variables.emplace_back(w[1], w[2]);
+            }
+            break;
+        default:
+            break;
+        }
+        i += count;
+    }
+    std::vector<std::string> errors;
+    if (words[1] != test.spirv) {
+        errors.push_back("module is SPIR-V " + VersionName(words[1]));
+    }
+    if (workgroup_variables.empty()) {
+        errors.push_back("no Workgroup variable");
+    }
+    size_t blocks{};
+    size_t aliased{};
+    for (const std::pair<u32, u32>& variable : workgroup_variables) {
+        blocks += decorations[pointees[variable.first]].contains(spv::Decoration::Block) ? 1 : 0;
+        aliased += decorations[variable.second].contains(spv::Decoration::Aliased) ? 1 : 0;
+    }
+    const std::string count = std::to_string(workgroup_variables.size());
+    if (test.explicit_layout && test.spirv >= SPIRV_1_4) {
+        if (!extension) {
+            errors.push_back(std::string{"does not declare "} + EXTENSION);
+        }
+        if (!layout_capability) {
+            errors.push_back("does not declare WorkgroupMemoryExplicitLayoutKHR");
+        }
+        if (blocks != workgroup_variables.size()) {
+            errors.push_back(std::to_string(blocks) + " of " + count +
+                             " Workgroup variables are Blocks");
+        }
+        if (workgroup_variables.size() > 1 && aliased != workgroup_variables.size()) {
+            errors.push_back(std::to_string(aliased) + " of " + count +
+                             " Workgroup Blocks are Aliased");
+        }
+        return errors;
+    }
+    // The extension requires SPIR-V 1.4: an older module must lay out nothing
+    if (extension) {
+        errors.push_back(std::string{"declares "} + EXTENSION);
+    }
+    if (any_layout_capability) {
+        errors.push_back("declares a WorkgroupMemoryExplicitLayout capability");
+    }
+    if (blocks != 0) {
+        errors.push_back(std::to_string(blocks) + " of " + count +
+                         " Workgroup variables are Blocks");
+    }
+    return errors;
+}
+
+std::string Run(const std::string& command) {
+#ifdef _WIN32
+    FILE* const pipe = _popen(("\"" + command + " 2>&1\"").c_str(), "r");
+#else
+    FILE* const pipe = popen((command + " 2>&1").c_str(), "r");
+#endif
+    if (pipe == nullptr) {
+        return {};
+    }
+    std::string output;
+    char buffer[256];
+    while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+        output += buffer;
+    }
+#ifdef _WIN32
+    _pclose(pipe);
+#else
+    pclose(pipe);
+#endif
+    return output;
+}
+
+const char* Validator() {
+    const char* const validator = std::getenv("NXEMU_SPIRV_VAL");
+    return validator == nullptr || *validator == '\0' ? nullptr : validator;
+}
+
+/// Whether the validator knows SPIR-V 1.6, whose Vulkan environment came with SPIRV-Tools 2022.1
+bool ValidatorKnowsSpirv16(const char* validator) {
+    return Run(std::string{"\""} + validator + "\" --help").find("vulkan1.3") != std::string::npos;
+}
+
+/// Validates the module with spirv-val when NXEMU_SPIRV_VAL names it and it knows the version
+bool Validate(const std::vector<u32>& words, const std::string& name, bool knows_spirv_1_6) {
+    const char* const validator = Validator();
+    if (validator == nullptr || (words[1] >= SPIRV_1_6 && !knows_spirv_1_6)) {
+        return true;
+    }
+    const std::string path = name + ".spv";
+    {
+        std::ofstream file{path, std::ios::binary};
+        file.write(reinterpret_cast<const char*>(words.data()),
+                   static_cast<std::streamsize>(words.size() * sizeof(u32)));
+    }
+    // The oldest Vulkan environment that takes the version of the header
+    const char* const target = words[1] >= SPIRV_1_6   ? "vulkan1.3"
+                               : words[1] >= SPIRV_1_4 ? "vulkan1.1spv1.4"
+                                                       : "vulkan1.1";
+    const std::string command =
+        std::string{"\""} + validator + "\" --target-env " + target + " \"" + path + "\"";
+#ifdef _WIN32
+    const int result = std::system(("\"" + command + "\"").c_str());
+#else
+    const int result = std::system(command.c_str());
+#endif
+    std::remove(path.c_str());
+    return result == 0;
+}
+} // namespace
+
+int main() {
+    struct ShaderBuild {
+        const char* name;
+        Build build;
+    };
+    const ShaderBuild shaders[]{
+        {"loads_stores", LoadsAndStores},
+        {"atomics", Atomics},
+    };
+    std::vector<Case> cases;
+    for (const ShaderBuild& shader : shaders) {
+        for (const u32 version : {SPIRV_1_3, SPIRV_1_4, SPIRV_1_6}) {
+            for (const bool explicit_layout : {false, true}) {
+                const std::string name = std::string{shader.name} +
+                                         (explicit_layout ? "_explicit" : "_plain") + "_" +
+                                         std::to_string(version >> 8 & 0xff);
+                cases.push_back({name, shader.build, version, explicit_layout});
+            }
+        }
+    }
+    // Asked once: a validator that predates SPIR-V 1.6 only sees the other modules
+    const bool knows_spirv_1_6 = Validator() != nullptr && ValidatorKnowsSpirv16(Validator());
+    if (Validator() != nullptr && !knows_spirv_1_6) {
+        std::fprintf(stderr,
+                     "spirv-val predates SPIR-V 1.6: modules of 1.6 are only checked here\n");
+    }
+    int failures = 0;
+    for (const Case& test : cases) {
+        const std::string name = test.name + " (SPIR-V " + VersionName(test.spirv) + ")";
+        std::vector<std::string> errors;
+        try {
+            const std::vector<u32> words = Compile(test);
+            errors = Inspect(words, test);
+            // Validated even after a failed check, to show what spirv-val catches itself
+            if (!Validate(words, "spirv_explicit_workgroup_layout_" + test.name,
+                          knows_spirv_1_6)) {
+                errors.push_back("spirv-val rejected the module");
+            }
+        } catch (const std::exception& e) {
+            errors.push_back(std::string{"emission threw: "} + e.what());
+        }
+        failures += errors.empty() ? 0 : 1;
+        for (const std::string& error : errors) {
+            std::fprintf(stderr, "FAIL %s: %s\n", name.c_str(), error.c_str());
+        }
+    }
+    std::fprintf(stderr, "%d/%zu explicit workgroup layout modules failed\n", failures,
+                 cases.size());
+    return failures == 0 ? 0 : 1;
+}
