@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 
 #define VK_NO_PROTOTYPES
 #ifdef _WIN32
@@ -147,10 +147,10 @@ private:
 
 } // namespace vk
 
-std::shared_ptr<Common::DynamicLibrary> OpenLibrary();
+std::shared_ptr<DynamicLibrary> OpenLibrary();
 
 [[nodiscard]] vk::Instance CreateInstance(
-    const Common::DynamicLibrary& library, vk::InstanceDispatch& dld, u32 required_version,
+    const DynamicLibrary& library, vk::InstanceDispatch& dld, u32 required_version,
     WindowSystemType window_type = WindowSystemType::Headless, bool enable_validation = false);
 
 } // namespace Vulkan

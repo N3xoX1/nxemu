@@ -9,7 +9,7 @@
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_ADPF)
 #include <unistd.h>
 
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 #include "yuzu_common/logging/log.h"
 
 // Resolve API 33 functions at runtime to retain Android API 28 compatibility.
@@ -33,7 +33,7 @@ struct PerformanceHintSession::Impl {
 
     Impl() {
         GetManager get_manager{};
-        if (library.IsOpen() &&
+        if (library.Open("libandroid.so") &&
             library.GetSymbol("APerformanceHint_getManager", &get_manager) &&
             library.GetSymbol("APerformanceHint_createSession", &create_session) &&
             library.GetSymbol("APerformanceHint_closeSession", &close_session) &&
@@ -59,7 +59,7 @@ struct PerformanceHintSession::Impl {
         failed = true;
     }
 
-    DynamicLibrary library{"libandroid.so"};
+    DynamicLibrary library;
     APerformanceHintManager* manager{};
     APerformanceHintSession* session{};
     CreateSession create_session{};

@@ -12,8 +12,6 @@ add_library(yuzu_common STATIC
     common_types.h
     concepts.h
     div_ceil.h
-    dynamic_library.cpp
-    dynamic_library.h
     error.cpp
     error.h
     expected.h
@@ -86,7 +84,6 @@ add_library(yuzu_common STATIC
 )
 
 if(ANDROID)
-    target_link_libraries(yuzu_common PRIVATE ${CMAKE_DL_LIBS})
     target_sources(yuzu_common PRIVATE
         android/java_bridge.cpp
         android/java_bridge.h

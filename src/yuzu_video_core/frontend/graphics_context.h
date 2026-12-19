@@ -5,7 +5,7 @@
 
 #include <memory>
 
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 
 namespace Core::Frontend {
 
@@ -14,7 +14,7 @@ public:
     virtual ~GraphicsContext() = default;
 
     /// Only Android supplies its own driver
-    virtual std::shared_ptr<Common::DynamicLibrary> GetDriverLibrary() {
+    virtual std::shared_ptr<DynamicLibrary> GetDriverLibrary() {
         return {};
     }
 };

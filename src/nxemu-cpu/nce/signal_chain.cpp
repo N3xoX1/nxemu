@@ -3,7 +3,7 @@
 
 #include <dlfcn.h>
 
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 #include "yuzu_common/scope_exit.h"
 #include "nce/signal_chain.h"
 #include "yuzu_common/assert_format.h"
@@ -12,26 +12,25 @@ namespace Common {
 
 template <typename T>
 T* LookupLibcSymbol(const char* name) {
+    DynamicLibrary provider;
 #if defined(__BIONIC__)
-    Common::DynamicLibrary provider("libc.so");
-    if (!provider.IsOpen()) {
+    if (!provider.Open("libc.so")) {
         UNREACHABLE_MSG("Failed to open libc!");
     }
 #else
     // For other operating environments, we assume the symbol is not overridden.
-    const char* base = nullptr;
-    Common::DynamicLibrary provider(base);
+    provider.OpenProgram();
 #endif
 
-    void* sym = provider.GetSymbolAddress(name);
-    if (sym == nullptr) {
-        sym = dlsym(RTLD_DEFAULT, name);
+    T* sym = nullptr;
+    if (!provider.GetSymbol(name, &sym)) {
+        sym = reinterpret_cast<T*>(dlsym(RTLD_DEFAULT, name));
     }
     if (sym == nullptr) {
         UNREACHABLE_MSG("Unable to find symbol {}!", name);
     }
 
-    return reinterpret_cast<T*>(sym);
+    return sym;
 }
 
 int SigAction(int signum, const struct sigaction* act, struct sigaction* oldact) {

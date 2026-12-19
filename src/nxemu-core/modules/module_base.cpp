@@ -5,7 +5,6 @@
 #endif
 
 ModuleBase::ModuleBase() :
-    m_lib(nullptr),
     m_moduleInfo({0}),
     EmulationStarting(nullptr),
     EmulationStopping(nullptr),
@@ -22,14 +21,13 @@ ModuleBase::~ModuleBase()
 bool ModuleBase::Load(const char * fileName, IModuleNotification * notification, IModuleSettings * settings)
 {
     ModuleDone();
-    m_lib = DynamicLibraryOpen(fileName);
-    if (m_lib == nullptr)
+    if (!m_lib.Open(fileName))
     {
         return false;
     }
 
-    ModuleBase::tyGetModuleInfo GetModuleInfo = (ModuleBase::tyGetModuleInfo)DynamicLibraryGetProc(m_lib, "GetModuleInfo");
-    if (GetModuleInfo == nullptr)
+    ModuleBase::tyGetModuleInfo GetModuleInfo = nullptr;
+    if (!m_lib.GetSymbol("GetModuleInfo", &GetModuleInfo))
     {
         return false;
     }
@@ -44,17 +42,12 @@ bool ModuleBase::Load(const char * fileName, IModuleNotification * notification,
         return false;
     }
 
-    ModuleBase::tyModuleInitialize ModuleInitialize = (ModuleBase::tyModuleInitialize)DynamicLibraryGetProc(m_lib, "ModuleInitialize");
-    ModuleCleanup = (ModuleBase::tyModuleCleanup)DynamicLibraryGetProc(m_lib, "ModuleCleanup");
-    EmulationStarting = (ModuleBase::tyEmulationStarting)DynamicLibraryGetProc(m_lib, "EmulationStarting");
-    EmulationStopping = (ModuleBase::tyEmulationStopping)DynamicLibraryGetProc(m_lib, "EmulationStopping");
-    FlushSettings = (ModuleBase::tyFlushSettings)DynamicLibraryGetProc(m_lib, "FlushSettings");
-
-    if (ModuleInitialize == nullptr ||
-        ModuleCleanup == nullptr ||
-        EmulationStarting == nullptr ||
-        EmulationStopping == nullptr ||
-        FlushSettings == nullptr)
+    ModuleBase::tyModuleInitialize ModuleInitialize = nullptr;
+    if (!m_lib.GetSymbol("ModuleInitialize", &ModuleInitialize) ||
+        !m_lib.GetSymbol("ModuleCleanup", &ModuleCleanup) ||
+        !m_lib.GetSymbol("EmulationStarting", &EmulationStarting) ||
+        !m_lib.GetSymbol("EmulationStopping", &EmulationStopping) ||
+        !m_lib.GetSymbol("FlushSettings", &FlushSettings))
     {
         return false;
     }
@@ -109,7 +102,7 @@ bool ModuleBase::ValidVersion(MODULE_INFO & info)
 
 void ModuleBase::ModuleDone(bool callUnloadModule)
 {
-    if (m_lib == nullptr)
+    if (!m_lib.IsOpen())
     {
         return;
     }
@@ -121,8 +114,7 @@ void ModuleBase::ModuleDone(bool callUnloadModule)
     {
         UnloadModule();
     }
-    DynamicLibraryClose(m_lib);
-    m_lib = nullptr;
+    m_lib.Close();
     ModuleCleanup = nullptr;
     EmulationStarting = nullptr;
     EmulationStopping = nullptr;

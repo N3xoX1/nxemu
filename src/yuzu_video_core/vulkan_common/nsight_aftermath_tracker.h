@@ -18,7 +18,7 @@
 #include <GFSDK_Aftermath_GpuCrashDump.h>
 #include <GFSDK_Aftermath_GpuCrashDumpDecoding.h>
 
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 #endif
 
 namespace Vulkan {
@@ -62,7 +62,7 @@ private:
 
     bool initialized = false;
 
-    Common::DynamicLibrary dl;
+    DynamicLibrary dl;
     PFN_GFSDK_Aftermath_DisableGpuCrashDumps GFSDK_Aftermath_DisableGpuCrashDumps{};
     PFN_GFSDK_Aftermath_EnableGpuCrashDumps GFSDK_Aftermath_EnableGpuCrashDumps{};
     PFN_GFSDK_Aftermath_GetShaderDebugInfoIdentifier GFSDK_Aftermath_GetShaderDebugInfoIdentifier{};

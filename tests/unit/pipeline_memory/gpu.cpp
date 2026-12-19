@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Native Vulkan test; embedded SPIR-V: #version 450, layout(local_size_x=1) in; void main() {}
 #include "nxemu-video/video_settings.h"
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pipeline.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
@@ -62,8 +62,8 @@ int main(int argc, char** argv) {
     }
     std::fill(std::begin(Common::Log::g_classLevel), std::end(Common::Log::g_classLevel),
               LogLevel::Warning);
-    Common::DynamicLibrary library{argv[1]};
-    Require(library.IsOpen(), "Vulkan library opens");
+    DynamicLibrary library;
+    Require(library.Open(argv[1]), "Vulkan library opens");
     Vulkan::vk::InstanceDispatch dispatch;
 #ifdef __APPLE__
     constexpr auto platform = Core::Frontend::WindowSystemType::Cocoa;

@@ -149,7 +149,7 @@ ScalingFilter DetectDefaultPresentationProfile(int32_t vulkan_device_index) {
         return DefaultPresentationProfile(input);
     }
     try {
-        const std::shared_ptr<Common::DynamicLibrary> library = Vulkan::OpenLibrary();
+        const std::shared_ptr<DynamicLibrary> library = Vulkan::OpenLibrary();
         if (!library || !library->IsOpen()) {
             return DefaultPresentationProfile(input);
         }

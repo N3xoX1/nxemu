@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/polyfill_ranges.h"
 #include "frontend/emu_window.h"
@@ -152,7 +152,7 @@ void RemoveUnavailableLayers(const vk::InstanceDispatch& dld, std::vector<const 
 }
 } // Anonymous namespace
 
-vk::Instance CreateInstance(const Common::DynamicLibrary& library, vk::InstanceDispatch& dld,
+vk::Instance CreateInstance(const DynamicLibrary& library, vk::InstanceDispatch& dld,
                             u32 required_version, Core::Frontend::WindowSystemType window_type,
                             bool enable_validation) {
     if (!library.IsOpen()) {

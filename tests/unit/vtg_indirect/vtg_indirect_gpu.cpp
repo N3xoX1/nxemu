@@ -3,7 +3,7 @@
 // as compute on a real Vulkan device and checks it against the CPU primitive count.
 #include "fixture.h"
 #include "nxemu-video/video_settings.h"
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/vtg_as_compute.h"
 #include "yuzu_video_core/control/channel_state.h"
@@ -84,8 +84,8 @@ int main(int argc, char** argv) {
     }
     std::fill(std::begin(Common::Log::g_classLevel), std::end(Common::Log::g_classLevel),
               LogLevel::Warning);
-    Common::DynamicLibrary library{argv[1]};
-    if (!library.IsOpen()) {
+    DynamicLibrary library;
+    if (!library.Open(argv[1])) {
         std::fprintf(stderr, "FAIL: Vulkan library opens\n");
         return 1;
     }

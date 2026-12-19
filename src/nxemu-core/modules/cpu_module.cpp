@@ -15,16 +15,13 @@ void CpuModule::UnloadModule(void)
 
 bool CpuModule::LoadFunctions(void)
 {
-    m_createCpu = (tyCreateCpu)DynamicLibraryGetProc(m_lib, "CreateCpu");
-    m_destroyCpu = (tyDestroyCpu)DynamicLibraryGetProc(m_lib, "DestroyCpu");
-
     bool res = true;
-    if (m_createCpu == nullptr)
+    if (!m_lib.GetSymbol("CreateCpu", &m_createCpu))
     {
         m_createCpu = dummyCreateCpu;
         res = false;
     }
-    if (m_destroyCpu == nullptr)
+    if (!m_lib.GetSymbol("DestroyCpu", &m_destroyCpu))
     {
         m_destroyCpu = dummyDestroyCpu;
         res = false;

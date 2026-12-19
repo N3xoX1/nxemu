@@ -14,16 +14,13 @@ void VideoModule::UnloadModule(void)
 
 bool VideoModule::LoadFunctions(void)
 {
-    m_CreateVideo = (tyCreateVideo)DynamicLibraryGetProc(m_lib, "CreateVideo");
-    m_DestroyVideo = (tyDestroyVideo)DynamicLibraryGetProc(m_lib, "DestroyVideo");
-
     bool res = true;
-    if (m_CreateVideo == nullptr)
+    if (!m_lib.GetSymbol("CreateVideo", &m_CreateVideo))
     {
         m_CreateVideo = dummyCreateVideo;
         res = false;
     }
-    if (m_DestroyVideo == nullptr)
+    if (!m_lib.GetSymbol("DestroyVideo", &m_DestroyVideo))
     {
         m_DestroyVideo = dummyDestroyVideo;
         res = false;

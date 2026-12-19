@@ -45,7 +45,6 @@
     <ClInclude Include="common_types.h" />
     <ClInclude Include="concepts.h" />
     <ClInclude Include="div_ceil.h" />
-    <ClInclude Include="dynamic_library.h" />
     <ClInclude Include="error.h" />
     <ClInclude Include="expected.h" />
     <ClInclude Include="fence.h" />
@@ -111,7 +110,6 @@
   <ItemGroup>
     <ClCompile Include="address_space.cpp" />
     <ClCompile Include="cityhash.cpp" />
-    <ClCompile Include="dynamic_library.cpp" />
     <ClCompile Include="error.cpp" />
     <ClCompile Include="fs\file.cpp" />
     <ClCompile Include="fs\filesystem_interfaces.cpp" />

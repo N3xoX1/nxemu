@@ -3,7 +3,7 @@
 // cache.
 #include "../fast_copy/fixture.h"
 #include "nxemu-video/video_settings.h"
-#include "yuzu_common/dynamic_library.h"
+#include "common/dynamic_library.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
@@ -304,8 +304,8 @@ int main(int argc, char **argv) {
       argc != 3 || std::string_view{argv[2]} != "--benchmark-no-validation";
   std::fill(std::begin(Common::Log::g_classLevel),
             std::end(Common::Log::g_classLevel), LogLevel::Warning);
-  Common::DynamicLibrary library{argv[1]};
-  Require(library.IsOpen(), "Vulkan library opens");
+  DynamicLibrary library;
+  Require(library.Open(argv[1]), "Vulkan library opens");
   Vulkan::vk::InstanceDispatch dispatch;
   auto instance = Vulkan::CreateInstance(
       library, dispatch, VK_API_VERSION_1_1,

@@ -30,17 +30,15 @@ void LoaderModule::UnloadModule(void)
 
 bool LoaderModule::LoadFunctions(void)
 {
-    m_createSystemLoader = (tyCreateSystemLoader)DynamicLibraryGetProc(m_lib, "CreateSystemLoader");
-    m_destroySystemLoader = (tyDestroySystemLoader)DynamicLibraryGetProc(m_lib, "DestroySystemLoader");
-    m_cachedGameInfo = reinterpret_cast<decltype(m_cachedGameInfo)>(DynamicLibraryGetProc(m_lib, "CachedGameInfo"));
+    m_lib.GetSymbol("CachedGameInfo", &m_cachedGameInfo);
 
     bool res = true;
-    if (m_createSystemLoader == nullptr)
+    if (!m_lib.GetSymbol("CreateSystemLoader", &m_createSystemLoader))
     {
         m_createSystemLoader = dummyCreateSystemLoader;
         res = false;
     }
-    if (m_destroySystemLoader == nullptr)
+    if (!m_lib.GetSymbol("DestroySystemLoader", &m_destroySystemLoader))
     {
         m_destroySystemLoader = dummyDestroySystemLoader;
         res = false;
