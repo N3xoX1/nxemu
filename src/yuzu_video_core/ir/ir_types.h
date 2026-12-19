@@ -238,6 +238,22 @@ enum class SurfaceKind : std::uint8_t {
     Volume,  ///< slices of one 3D surface
 };
 
+struct ClearCommand {
+    std::array<float, 4> color;
+    float depth_value;
+    std::int32_t stencil_value;
+    std::uint32_t layer;
+    std::uint32_t layer_count;
+    std::uint32_t target;
+    std::uint32_t target_count;
+    std::uint32_t color_mask; ///< RGBA, low bit first
+    bool depth;
+    bool stencil;
+    bool use_scissor;
+    bool viewport_clip;
+    bool upper_left;
+};
+
 struct TargetsBlock {
     struct Surface {
         GpuAddress address; ///< 0: no target in this slot

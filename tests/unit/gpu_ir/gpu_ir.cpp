@@ -201,6 +201,20 @@ void TestWholeRenderArea() {
     Check(std::signbit(Viewports(*regs).viewports[0].height), "an empty area keeps its origin");
 }
 
+void TestClearCommand() {
+    const std::unique_ptr<Regs> regs = EmptyRegs();
+    regs->clear_surface.raw = 3 | (5 << 2) | (6 << 6) | (17 << 10);
+    regs->clear_control.use_scissor.Assign(1);
+    const u32 bits = 0x7f800123;
+    std::memcpy(regs->clear_color.data(), &bits, sizeof(bits));
+    const ClearCommand clear = LowerClear(*regs, 9);
+    regs->clear_surface.raw = 0;
+    Check(clear.color_mask == 5 && clear.depth && clear.stencil && clear.use_scissor &&
+              clear.target == 6 && clear.layer == 17 && clear.layer_count == 9 &&
+              std::memcmp(clear.color.data(), &bits, sizeof(bits)) == 0,
+          "clear preserves raw integer color and subresource selection");
+}
+
 void TestComputeLaunch() {
     Tegra::Engines::KeplerCompute::LaunchParams launch{};
     launch.grid_dim_x.Assign(70001);
@@ -1124,6 +1138,7 @@ int main() {
     TestStateChanges();
     TestBlockWords();
     TestWholeRenderArea();
+    TestClearCommand();
     TestComputeLaunch();
     TestTargets();
     TestVertexBuffers();

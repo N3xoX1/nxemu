@@ -546,7 +546,7 @@ void RasterizerVulkan::DrawTexture() {
     texture_cache.MarkRenderTargetsWritten(~0U, false);
 }
 
-void RasterizerVulkan::Clear(u32 layer_count) {
+void RasterizerVulkan::Clear() {
     TakeBlockChanges();
     FlushWork();
     gpu_memory->FlushCaching();
@@ -555,12 +555,11 @@ void RasterizerVulkan::Clear(u32 layer_count) {
     query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64,
                               ir_draw->raster->count_samples != 0);
 
-    // What is cleared, and with what, is not in the IR yet: the clear_* registers tell it
-    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-    const bool use_color = regs.clear_surface.R || regs.clear_surface.G || regs.clear_surface.B ||
-                           regs.clear_surface.A;
-    const bool use_depth = regs.clear_surface.Z;
-    const bool use_stencil = regs.clear_surface.S;
+    const VideoCommon::IR::ClearCommand& command = ir_draw->clear;
+    const u32 layer_count = command.layer_count;
+    const bool use_color = command.color_mask != 0;
+    const bool use_depth = command.depth;
+    const bool use_stencil = command.stencil;
     if (!use_color && !use_depth && !use_stencil) {
         return;
     }
@@ -573,7 +572,7 @@ void RasterizerVulkan::Clear(u32 layer_count) {
     texture_cache.UpdateRenderTargets(true, layer_count);
     const Framebuffer* framebuffer = texture_cache.GetFramebuffer();
     const VkExtent2D render_area = framebuffer->RenderArea();
-    const u32 color_write_mask = use_color ? (1U << regs.clear_surface.RT) : 0;
+    const u32 color_write_mask = use_color ? (1U << command.target) : 0;
     const u32 color_scratch_mask = framebuffer->ColorScratchMask(color_write_mask);
     u32 up_scale = 1;
     u32 down_shift = 0;
@@ -590,10 +589,10 @@ void RasterizerVulkan::Clear(u32 layer_count) {
     default_scissor.extent.height = std::numeric_limits<s32>::max();
 
     VkClearRect clear_rect{
-        .rect = regs.clear_control.use_scissor
+        .rect = command.use_scissor
                     ? GetScissorState(*ir_draw->viewports, 0, up_scale, down_shift)
                     : default_scissor,
-        .baseArrayLayer = regs.clear_surface.layer,
+        .baseArrayLayer = command.layer,
         .layerCount = layer_count,
     };
     if (clear_rect.rect.extent.width == 0 || clear_rect.rect.extent.height == 0) {
@@ -610,7 +609,7 @@ void RasterizerVulkan::Clear(u32 layer_count) {
         clear_rect.rect.extent.height == render_area.height && clear_rect.baseArrayLayer == 0 &&
         clear_rect.layerCount >= framebuffer->Layers();
 
-    const u32 color_attachment = regs.clear_surface.RT;
+    const u32 color_attachment = command.target;
     if (use_color && framebuffer->HasAspectColorBit(color_attachment)) {
         const VideoCore::Surface::PixelFormat format =
             ir_draw->targets->output_formats[color_attachment];
@@ -621,8 +620,8 @@ void RasterizerVulkan::Clear(u32 layer_count) {
         if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK || !is_integer) {
             // Clear registers contain raw float/int/uint bits selected by the target format.
             // Copying the words also preserves integer values whose float view is a NaN.
-            std::memcpy(clear_value.color.float32, regs.clear_color.data(),
-                        regs.clear_color.size() * sizeof(f32));
+            std::memcpy(clear_value.color.float32, command.color.data(),
+                        command.color.size() * sizeof(f32));
         } else {
             // For an integer target the clear registers hold the integer's bits: each channel
             // keeps its low bits, sign-extended for a signed format
@@ -631,7 +630,7 @@ void RasterizerVulkan::Clear(u32 layer_count) {
                 if (format == VideoCore::Surface::PixelFormat::A2B10G10R10_UINT && i == 3) {
                     bits = 2;
                 }
-                const u32 raw = std::bit_cast<u32>(regs.clear_color[i]);
+                const u32 raw = std::bit_cast<u32>(command.color[i]);
                 const u32 mask = bits >= 32 ? ~u32{0} : (u32{1} << bits) - 1;
                 if (!is_signed) {
                     clear_value.color.uint32[i] = raw & mask;
@@ -646,8 +645,7 @@ void RasterizerVulkan::Clear(u32 layer_count) {
         // The typed shader clear preserves their exact values, including full clears.
         const bool integer_shader_clear =
             device.GetDriverID() == VK_DRIVER_ID_MOLTENVK && is_integer;
-        if (regs.clear_surface.R && regs.clear_surface.G && regs.clear_surface.B &&
-            regs.clear_surface.A && !integer_shader_clear) {
+        if (command.color_mask == 0xf && !integer_shader_clear) {
             texture_cache.MarkColorTargetCleared(color_attachment);
             if (!clears_whole_pass ||
                 !scheduler.RequestClearingRenderpass(framebuffer, 1U << color_attachment,
@@ -664,8 +662,7 @@ void RasterizerVulkan::Clear(u32 layer_count) {
                 });
             }
         } else {
-            u8 color_mask = static_cast<u8>(regs.clear_surface.R | regs.clear_surface.G << 1 |
-                                            regs.clear_surface.B << 2 | regs.clear_surface.A << 3);
+            const u8 color_mask = static_cast<u8>(command.color_mask);
             Region2D dst_region = {
                 Offset2D{.x = clear_rect.rect.offset.x, .y = clear_rect.rect.offset.y},
                 Offset2D{.x = clear_rect.rect.offset.x +
@@ -682,7 +679,7 @@ void RasterizerVulkan::Clear(u32 layer_count) {
                 // The framebuffer slot storage can grow while creating the helper framebuffer.
                 framebuffer = texture_cache.GetFramebuffer();
             } else {
-                blit_image.ClearColor(framebuffer, color_mask, regs.clear_color, dst_region);
+                blit_image.ClearColor(framebuffer, color_mask, command.color, dst_region);
             }
         }
     }
@@ -713,20 +710,20 @@ void RasterizerVulkan::Clear(u32 layer_count) {
             for (u32 layer = 0; layer < clear_rect.layerCount; ++layer) {
                 const Framebuffer* clear_framebuffer = texture_cache.GetClearFramebuffer(
                     Maxwell::NumRenderTargets, clear_rect.baseArrayLayer + layer);
-                blit_image.ClearDepthStencil(clear_framebuffer, use_depth, regs.clear_depth,
+                blit_image.ClearDepthStencil(clear_framebuffer, use_depth, command.depth_value,
                                              static_cast<u8>(stencil.write_mask),
-                                             regs.clear_stencil, stencil.compare_mask,
+                                             command.stencil_value, stencil.compare_mask,
                                              dst_region);
             }
         } else {
             blit_image.ClearDepthStencil(
-                framebuffer, use_depth, regs.clear_depth, static_cast<u8>(stencil.write_mask),
-                regs.clear_stencil, stencil.compare_mask, dst_region);
+                framebuffer, use_depth, command.depth_value, static_cast<u8>(stencil.write_mask),
+                command.stencil_value, stencil.compare_mask, dst_region);
         }
     } else {
         VkClearValue clear_value{};
-        clear_value.depthStencil.depth = regs.clear_depth;
-        clear_value.depthStencil.stencil = regs.clear_stencil;
+        clear_value.depthStencil.depth = command.depth_value;
+        clear_value.depthStencil.stencil = command.stencil_value;
         u32 clear_bits = 0;
         if ((aspect_flags & VK_IMAGE_ASPECT_DEPTH_BIT) != 0) {
             clear_bits |= RenderPassKey::CLEAR_DEPTH;
@@ -741,7 +738,7 @@ void RasterizerVulkan::Clear(u32 layer_count) {
         }
         // A masked color clear may have selected a color-only helper framebuffer.
         scheduler.RequestRenderpass(framebuffer, color_scratch_mask);
-        scheduler.Record([clear_depth = regs.clear_depth, clear_stencil = regs.clear_stencil,
+        scheduler.Record([clear_depth = command.depth_value, clear_stencil = command.stencil_value,
                           clear_rect, aspect_flags](vk::CommandBuffer cmdbuf) {
             VkClearAttachment attachment;
             attachment.aspectMask = aspect_flags;
@@ -1669,7 +1666,7 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
         if (texture_cache.GetImage(image_id).CanPackDepthStencil()) {
             const u64 bpp = image_operand.bytes_per_pixel;
             if (!IsD24S8DmaLayout(bpp * copy_info.length_x, bpp * buffer_operand.pitch,
-                                  bpp * image_operand.params.origin.x.Value()) ||
+                                  bpp * image_operand.params.origin.x) ||
                 buffer_operand.address % 4 != 0) {
                 return false;
             }

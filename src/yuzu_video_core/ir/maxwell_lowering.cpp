@@ -306,6 +306,26 @@ static_assert(static_cast<std::uint32_t>(PolygonMode::Fill) + FirstPolygonMode =
 
 } // namespace
 
+ClearCommand LowerClear(const MaxwellRegs& regs, std::uint32_t layers) {
+    const MaxwellRegs::ClearSurface& surface = regs.clear_surface;
+    ClearCommand result{};
+    // Integer attachments can contain any 32-bit pattern, including signaling NaNs.
+    std::memcpy(result.color.data(), regs.clear_color.data(), sizeof(result.color));
+    result.depth_value = regs.clear_depth;
+    result.stencil_value = regs.clear_stencil;
+    result.layer = surface.layer;
+    result.layer_count = layers;
+    result.target = surface.RT;
+    result.target_count = regs.rt_control.count;
+    result.color_mask = surface.R | surface.G << 1 | surface.B << 2 | surface.A << 3;
+    result.depth = surface.Z != 0;
+    result.stencil = surface.S != 0;
+    result.use_scissor = regs.clear_control.use_scissor != 0;
+    result.viewport_clip = regs.clear_control.use_viewport_clip0 != 0;
+    result.upper_left = regs.window_origin.mode == MaxwellRegs::WindowOrigin::Mode::UpperLeft;
+    return result;
+}
+
 void Lower(const MaxwellRegs& regs, TargetsBlock& block) {
     const std::uint32_t count = regs.rt_control.count;
     for (std::uint32_t slot = 0; slot < count && slot < TargetsBlock::MaxColors; ++slot) {

@@ -45,28 +45,28 @@ using VideoCommon::CacheType;
 
 namespace {
 
-/// Maxwell stores raw float/int/uint bits in regs.clear_color depending on the
+/// Maxwell stores raw float/int/uint bits in command.color depending on the
 /// target format. Every 32-bit int/uint fits losslessly in IEEE-754 double, which
 /// Metal converts back to integer for integer attachments.
 [[nodiscard]] std::array<double, 4> ConvertClearColor(
-    const Tegra::Engines::Maxwell3D::Regs& regs, VideoCore::Surface::PixelFormat format) {
+    const VideoCommon::IR::ClearCommand& command, VideoCore::Surface::PixelFormat format) {
     using VideoCore::Surface::IsPixelFormatInteger;
     using VideoCore::Surface::IsPixelFormatSignedInteger;
 
     std::array<double, 4> out{};
     if (!IsPixelFormatInteger(format)) {
         for (size_t i = 0; i < 4; ++i) {
-            out[i] = static_cast<double>(regs.clear_color[i]);
+            out[i] = static_cast<double>(command.color[i]);
         }
         return out;
     }
     if (IsPixelFormatSignedInteger(format)) {
         for (size_t i = 0; i < 4; ++i) {
-            out[i] = static_cast<double>(std::bit_cast<s32>(regs.clear_color[i]));
+            out[i] = static_cast<double>(std::bit_cast<s32>(command.color[i]));
         }
     } else {
         for (size_t i = 0; i < 4; ++i) {
-            out[i] = static_cast<double>(std::bit_cast<u32>(regs.clear_color[i]));
+            out[i] = static_cast<double>(std::bit_cast<u32>(command.color[i]));
         }
     }
     return out;
@@ -266,7 +266,7 @@ bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& asp
         // A clear is free on tile-based hardware when expressed as the pass's
         // load action, and expensive as a draw. Only the attachments the guest
         // named, though - clearing all of them wipes a target it meant to keep.
-        const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
+        const VideoCommon::IR::ClearCommand& command = ir_draw->clear;
 
         // A load action has no channel mask, no stencil write mask and no
         // rectangle. Decided BEFORE any, since the drawn path reuses `pass`.
@@ -279,7 +279,7 @@ bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& asp
         const s64 area_w = static_cast<s64>(pass.render_area_width);
         const s64 area_h = static_cast<s64>(pass.render_area_height);
         const ScissorBounds area =
-            regs.clear_control.use_scissor != 0
+            command.use_scissor != 0
                 ? GuestScissor(*ir_draw->viewports, 0, clear_scale, area_w, area_h)
                 : ScissorBounds{0, 0, area_w, area_h};
         const bool partial_area =
@@ -297,16 +297,16 @@ bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& asp
                 }
                 pass.color[index].load_action = LoadAction::Clear;
                 pass.color[index].clear_color =
-                    ConvertClearColor(regs, ir_draw->targets->output_formats[index]);
+                    ConvertClearColor(command, ir_draw->targets->output_formats[index]);
             }
             if (pass.depth_stencil.texture != nullptr) {
                 if (aspects.depth) {
                     pass.depth_stencil.depth_load = LoadAction::Clear;
-                    pass.depth_stencil.clear_depth = regs.clear_depth;
+                    pass.depth_stencil.clear_depth = command.depth_value;
                 }
                 if (aspects.stencil && pass.depth_stencil.has_stencil) {
                     pass.depth_stencil.stencil_load = LoadAction::Clear;
-                    pass.depth_stencil.clear_stencil = regs.clear_stencil;
+                    pass.depth_stencil.clear_stencil = command.stencil_value;
                 }
             }
         }
@@ -361,7 +361,7 @@ bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& asp
         if (needs_draw) {
             // Metal has no clear-rect, so a partial clear is a scissored draw.
             std::array<u32, 4> raw_clear_color{};
-            std::memcpy(raw_clear_color.data(), regs.clear_color.data(), sizeof(raw_clear_color));
+            std::memcpy(raw_clear_color.data(), command.color.data(), sizeof(raw_clear_color));
             const bool clear_depth = aspects.depth && pass.depth_stencil.texture != nullptr;
             const bool clear_stencil = aspects.stencil && pass.depth_stencil.has_stencil;
             if (layer_count > 1) {
@@ -385,7 +385,7 @@ bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& asp
                     m_scheduler.RequestRenderPass(slice_pass);
                     m_blit_image.ClearAttachments(
                         slice_pass, aspects.color_target, aspects.color, clear_depth,
-                        clear_stencil, raw_clear_color, regs.clear_depth, regs.clear_stencil,
+                        clear_stencil, raw_clear_color, command.depth_value, command.stencil_value,
                         static_cast<s32>(area.left), static_cast<s32>(area.top),
                         static_cast<s32>(area.right), static_cast<s32>(area.bottom),
                         aspects.color_mask, aspects.stencil_mask,
@@ -401,7 +401,7 @@ bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& asp
             m_scheduler.RequestRenderPass(pass);
             m_blit_image.ClearAttachments(
                 pass, aspects.color_target, aspects.color, clear_depth, clear_stencil,
-                raw_clear_color, regs.clear_depth, regs.clear_stencil,
+                raw_clear_color, command.depth_value, command.stencil_value,
                 static_cast<s32>(area.left), static_cast<s32>(area.top),
                 static_cast<s32>(area.right), static_cast<s32>(area.bottom),
                 aspects.color_mask, aspects.stencil_mask, aspects.indirect_buffer,
@@ -1006,7 +1006,7 @@ void RasterizerMetal::DrawTexture() {
     m_texture_cache.MarkRenderTargetsWritten(~0U, false);
 }
 
-void RasterizerMetal::Clear(u32 layer_count) {
+void RasterizerMetal::Clear() {
     CommitPendingReadbacks();
     if (!maxwell3d) {
         return;
@@ -1054,18 +1054,18 @@ void RasterizerMetal::Clear(u32 layer_count) {
     // The clear is expressed entirely by the load actions UpdateRenderTargets
     // sets. It must clear no more than `clear_surface` names, or a depth-only
     // clear also blanks colour.
-    const Tegra::Engines::Maxwell3D::Regs::ClearSurface& clear = maxwell3d->regs.clear_surface;
-    const u32 color_mask = (clear.R != 0 ? MTL::ColorWriteMaskRed : 0u) |
-                           (clear.G != 0 ? MTL::ColorWriteMaskGreen : 0u) |
-                           (clear.B != 0 ? MTL::ColorWriteMaskBlue : 0u) |
-                           (clear.A != 0 ? MTL::ColorWriteMaskAlpha : 0u);
+    const VideoCommon::IR::ClearCommand& clear = ir_draw->clear;
+    const u32 color_mask = ((clear.color_mask & 1u) != 0 ? MTL::ColorWriteMaskRed : 0u) |
+                           ((clear.color_mask & 2u) != 0 ? MTL::ColorWriteMaskGreen : 0u) |
+                           ((clear.color_mask & 4u) != 0 ? MTL::ColorWriteMaskBlue : 0u) |
+                           ((clear.color_mask & 8u) != 0 ? MTL::ColorWriteMaskAlpha : 0u);
     const ClearAspects aspects{
         .color = color_mask != 0,
-        .depth = clear.Z != 0,
-        .stencil = clear.S != 0,
-        .color_target = clear.RT.Value(),
-        .layer = clear.layer.Value(),
-        .layer_count = layer_count,
+        .depth = clear.depth,
+        .stencil = clear.stencil,
+        .color_target = clear.target,
+        .layer = clear.layer,
+        .layer_count = clear.layer_count,
         .color_mask = color_mask,
         .stencil_mask = ir_draw->depth_stencil->front.write_mask & 0xffu,
         .indirect_buffer = cond_indirect_buffer,

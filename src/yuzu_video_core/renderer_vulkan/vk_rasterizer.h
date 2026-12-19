@@ -106,7 +106,7 @@ public:
     bool DrawIndirect() override;
     bool SupportsNativeIndexedIndirect() const override;
     void DrawTexture() override;
-    void Clear(u32 layer_count) override;
+    void Clear() override;
     void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) override;
     void ResetCounter(VideoCommon::QueryType type) override;
     void Query(GPUVAddr gpu_addr, VideoCommon::QueryType type,

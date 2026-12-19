@@ -613,6 +613,11 @@ void MaxwellFrontend::RefreshKind(std::size_t kind, const LoweringSource& source
     }
 }
 
+void MaxwellFrontend::OnClear(std::uint32_t layers) {
+    Update();
+    draw_blocks.clear = LowerClear(regs, layers);
+}
+
 void MaxwellFrontend::Update() {
     const bool verify = GetMode() == Mode::Verify;
     if (rebuild == 0 && !verify) [[likely]] {

@@ -87,7 +87,7 @@ public:
     virtual void DrawTexture() = 0;
 
     /// Clear the current framebuffer
-    virtual void Clear(u32 layer_count) = 0;
+    virtual void Clear() = 0;
 
     /// Dispatches a compute shader invocation
     virtual void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) = 0;

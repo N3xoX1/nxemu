@@ -73,8 +73,8 @@ void DrawManager::ProcessMethodCall(u32 method, u32 argument) {
 
 void DrawManager::Clear(u32 layer_count) {
     if (maxwell3d->ShouldExecuteClear()) {
-        ir_frontend->Update();
-        maxwell3d->rasterizer->Clear(layer_count);
+        ir_frontend->OnClear(layer_count);
+        maxwell3d->rasterizer->Clear();
     }
 }
 

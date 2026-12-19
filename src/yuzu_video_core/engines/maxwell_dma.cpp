@@ -264,7 +264,7 @@ void MaxwellDMA::CopyBlockLinearToPitch() {
     u32 bytes_per_pixel = 1;
     DMA::ImageOperand src_operand;
     src_operand.bytes_per_pixel = bytes_per_pixel;
-    src_operand.params = regs.src_params;
+    src_operand.params = DMA::DecodeLayout(regs.src_params);
     src_operand.address = regs.offset_in;
 
     DMA::BufferOperand dst_operand;
@@ -346,7 +346,7 @@ void MaxwellDMA::CopyPitchToBlockLinear() {
     u32 bytes_per_pixel = 1;
     DMA::ImageOperand dst_operand;
     dst_operand.bytes_per_pixel = bytes_per_pixel;
-    dst_operand.params = regs.dst_params;
+    dst_operand.params = DMA::DecodeLayout(regs.dst_params);
     dst_operand.address = regs.offset_out;
     DMA::BufferOperand src_operand;
     src_operand.pitch = regs.pitch_in;
@@ -408,9 +408,9 @@ void MaxwellDMA::CopyBlockLinearToBlockLinear() {
     if (!is_remapping) {
         const DMA::ImageCopy copy{.length_x = regs.line_length_in, .length_y = regs.line_count};
         const DMA::ImageOperand src_operand{
-            .bytes_per_pixel = 1, .params = regs.src_params, .address = regs.offset_in};
+            .bytes_per_pixel = 1, .params = DMA::DecodeLayout(regs.src_params), .address = regs.offset_in};
         const DMA::ImageOperand dst_operand{
-            .bytes_per_pixel = 1, .params = regs.dst_params, .address = regs.offset_out};
+            .bytes_per_pixel = 1, .params = DMA::DecodeLayout(regs.dst_params), .address = regs.offset_out};
         if (rasterizer->AccessAccelerateDMA().ImageToImage(memory_manager, copy, src_operand,
                                                            dst_operand)) {
             return;
@@ -607,8 +607,8 @@ bool MaxwellDMA::TryRemapInPlace() {
     // Same element size on both sides: the byte layout of the copy is that of a
     // non-remapped transfer of width * bpp bytes.
     const u32 bpp = shuffle->dst_bytes_per_pixel;
-    DMA::ImageOperand src_operand{.bytes_per_pixel = 1, .params = src, .address = regs.offset_in};
-    DMA::ImageOperand dst_operand{.bytes_per_pixel = 1, .params = dst, .address = regs.offset_out};
+    DMA::ImageOperand src_operand{.bytes_per_pixel = 1, .params = DMA::DecodeLayout(src), .address = regs.offset_in};
+    DMA::ImageOperand dst_operand{.bytes_per_pixel = 1, .params = DMA::DecodeLayout(dst), .address = regs.offset_out};
     const u64 width_bytes = u64{src.width} * bpp;
     if (width_bytes > std::numeric_limits<u32>::max() || src.width != dst.width ||
         regs.line_length_in != src.width) {
