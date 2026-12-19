@@ -707,7 +707,9 @@ void Maxwell3D::ProcessMethodCall(u32 method, u32 argument)
     case MAXWELL3D_REG_INDEX(fragment_barrier):
         return rasterizer->FragmentBarrier();
     case MAXWELL3D_REG_INDEX(invalidate_texture_data_cache):
-        rasterizer->InvalidateGPUCache();
+        // CPU writes are harvested when the list starts and after each semaphore acquire: the
+        // ones it may depend on are already reported. Harvesting here again re-protects every
+        // page written since, and the next store to each faults again.
         return rasterizer->WaitForIdle();
     case MAXWELL3D_REG_INDEX(tiled_cache_barrier):
         return rasterizer->TiledCacheBarrier();
