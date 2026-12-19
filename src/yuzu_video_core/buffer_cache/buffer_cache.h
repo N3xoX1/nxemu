@@ -330,10 +330,8 @@ bool BufferCache<P>::AcceptsDMACopy(GPUVAddr src_address, GPUVAddr dest_address,
     }
     // vkCmdCopyBuffer does not permit overlapping source/destination memory. Different
     // GPU virtual addresses can also alias the same device-memory range.
-    const DAddr distance = *cpu_src_address < *cpu_dest_address
-                               ? *cpu_dest_address - *cpu_src_address
-                               : *cpu_src_address - *cpu_dest_address;
-    if (distance < amount) {
+    const IR::BufferCopy physical{*cpu_src_address, *cpu_dest_address, static_cast<size_t>(amount)};
+    if (physical.Source().Conflicts(physical.Destination())) {
         return false;
     }
     return IsRegionRegistered(*cpu_src_address, amount) ||
@@ -399,8 +397,10 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
         coherence_manager.SyncBufferGpuModifiedDevicePages(*cpu_dest_address, amount);
     }
     const BufferCopy& copy = copies[0];
-    src_buffer.MarkUsage(copy.src_offset, copy.size);
-    dest_buffer.MarkUsage(copy.dst_offset, copy.size);
+    const IR::BufferAccess read = copy.Source();
+    const IR::BufferAccess write = copy.Destination();
+    src_buffer.MarkUsage(read.offset, read.size);
+    dest_buffer.MarkUsage(write.offset, write.size);
     device_memory.InvalidateNativeReadRegion(*cpu_dest_address, amount);
     runtime.CopyBuffer(dest_buffer, src_buffer, copies, true);
     MarkBufferContentChanged(dest_buffer, *cpu_dest_address, amount);

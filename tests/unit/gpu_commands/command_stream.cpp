@@ -5,6 +5,23 @@
 #include <utility>
 
 #include "yuzu_video_core/command_stream.h"
+#include "yuzu_video_core/ir/buffer_access.h"
+
+namespace {
+using VideoCommon::IR::BufferCopy;
+constexpr BufferCopy first{0, 64, 32};
+constexpr BufferCopy adjacent{16, 96, 8};
+constexpr BufferCopy overlap{95, 31, 64};
+static_assert(first.Destination().Fits(96));
+static_assert(!first.Destination().Fits(95));
+static_assert(!first.Source().Conflicts(adjacent.Source()));
+static_assert(!first.Destination().Conflicts(adjacent.Destination()));
+static_assert(first.Destination().Conflicts(overlap.Source()));
+static_assert(first.Source().Conflicts(overlap.Destination()));
+static_assert(first.Destination().Conflicts(overlap.Destination()));
+static_assert(first.Source().Conflicts(BufferCopy{0, 0, 0}.Destination()));
+static_assert(first.Source().Conflicts(BufferCopy{0, UINT64_MAX - 1, 4}.Destination()));
+} // namespace
 
 void Check(bool, const char*);
 

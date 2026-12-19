@@ -199,6 +199,9 @@
     <ClInclude Include="ir\block_delta.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
+    <ClInclude Include="ir\buffer_access.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
     <ClInclude Include="ir\depth_compare.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>

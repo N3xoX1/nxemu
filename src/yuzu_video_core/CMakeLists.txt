@@ -101,6 +101,7 @@ add_library(video_core STATIC
     coherence/manager.cpp
     coherence/manager.h
     ir/block_delta.h
+    ir/buffer_access.h
     ir/depth_compare.h
     ir/draw_blocks.h
     ir/ir_types.h

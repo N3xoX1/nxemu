@@ -966,11 +966,10 @@ bool BufferCacheRuntime::CanReorderUpload(const Buffer& buffer,
     if (videoSettings.disable_buffer_reorder) {
         return false;
     }
-    const bool can_use_upload_cmdbuf =
-        std::ranges::all_of(copies, [&](const VideoCommon::BufferCopy& copy) {
-            return !buffer.IsRegionUsed(copy.dst_offset, copy.size);
-        });
-    return can_use_upload_cmdbuf;
+    return std::ranges::all_of(copies, [&buffer](const VideoCommon::BufferCopy& copy) {
+        const VideoCommon::IR::BufferAccess dst = copy.Destination();
+        return dst.Fits(buffer.SizeBytes()) && !buffer.IsRegionUsed(dst.offset, dst.size);
+    });
 }
 
 void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
