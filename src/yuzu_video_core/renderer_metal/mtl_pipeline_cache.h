@@ -19,6 +19,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/thread_worker.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
+#include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate_program.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
@@ -159,7 +160,7 @@ public:
                                                   void* can_skip_ctx = nullptr) const noexcept;
 
     /// Returns the pipeline for the current compute state, or null.
-    [[nodiscard]] ComputePipeline* CurrentComputePipeline();
+    [[nodiscard]] ComputePipeline* CurrentComputePipeline(const VideoCommon::IR::ComputeCommand& command);
 
     void LoadDiskResources(u64 title_id, std::stop_token stop_loading,
                            const VideoCore::DiskResourceLoadCallback& callback,

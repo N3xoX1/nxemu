@@ -208,6 +208,9 @@
     <ClInclude Include="ir\draw_blocks.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
+    <ClInclude Include="ir\compute_command.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
     <ClInclude Include="ir\ir_types.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
