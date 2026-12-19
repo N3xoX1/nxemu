@@ -55,6 +55,19 @@ struct ImageViewInfo;
 struct AliasedImage {
     std::vector<ImageCopy> copies;
     ImageId id;
+
+    [[nodiscard]] static constexpr bool Disjoint(const SubresourceLayers& layers,
+                                                  const SubresourceRange& write) noexcept {
+        if (layers.base_level < 0 || layers.base_layer < 0 || layers.num_layers <= 0 ||
+            write.base.level < 0 || write.base.layer < 0 ||
+            write.extent.levels <= 0 || write.extent.layers <= 0) {
+            return false;
+        }
+        return layers.base_level < write.base.level ||
+               layers.base_level >= s64{write.base.level} + write.extent.levels ||
+               layers.base_layer >= s64{write.base.layer} + write.extent.layers ||
+               s64{layers.base_layer} + layers.num_layers <= write.base.layer;
+    }
 };
 
 struct NullImageParams {};
@@ -99,6 +112,8 @@ struct ImageBase {
     bool has_scaled = false;
     // A linked image has been added or had its contents updated since the last alias scan.
     bool aliases_dirty = false;
+    // The only alias still holds the bytes copied from this image.
+    bool alias_published = false;
 
     size_t channel = 0;
     // Page-table storage owning this image; garbage collection can run on another channel.

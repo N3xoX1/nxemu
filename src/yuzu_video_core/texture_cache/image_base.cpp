@@ -250,6 +250,8 @@ bool AddImageAlias(ImageBase& lhs, ImageBase& rhs, ImageId lhs_id, ImageId rhs_i
     if (lhs_alias.copies.empty()) {
         return false;
     }
+    lhs.alias_published = false;
+    rhs.alias_published = false;
     lhs.aliased_images.push_back(std::move(lhs_alias));
     rhs.aliased_images.push_back(std::move(rhs_alias));
     lhs.aliases_dirty = true;

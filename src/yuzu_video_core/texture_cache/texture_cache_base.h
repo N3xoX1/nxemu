@@ -690,7 +690,8 @@ public:
     void CreateChannel(Tegra::Control::ChannelState& channel) final override;
 
     /// Prepare an image to be used
-    void PrepareImage(ImageId image_id, bool is_modification, bool invalidate);
+    void PrepareImage(ImageId image_id, bool is_modification, bool invalidate,
+                      const SubresourceRange* write = nullptr);
 
     Common::RecursiveMutex mutex;
     /// Set when a render target with PreemtiveDownload is unbound so the rasterizer
@@ -862,9 +863,11 @@ private:
 
     /// True when preparing another image can copy from this one
     [[nodiscard]] bool HasAliasReaders(const ImageBase& image) const;
+    void InvalidateAliasPublications(ImageBase& image);
     /// Mark an image as modified from the GPU
-    void SetImageModificationTick(ImageBase& image, u64 tick, bool is_bound_rt = false);
-    void MarkModification(ImageBase& image, ImageId image_id);
+    void SetImageModificationTick(ImageBase& image, u64 tick, bool is_bound_rt = false,
+                                  const SubresourceRange* write = nullptr);
+    void MarkModification(ImageBase& image, ImageId image_id, const SubresourceRange* write = nullptr);
     /// Queue a preemptive readback once per batch for CPU-observed images.
     void QueuePreemptiveDownload(ImageBase& image, ImageId image_id);
     void MarkUnpublishedRead(ImageBase& image);
