@@ -30,30 +30,7 @@ struct Buffer
     {
         return static_cast<u32>(address - begin);
     }
-    bool AllPagesClean() const noexcept
-    {
-        return all_pages_clean;
-    }
-    bool CpuCleanChecked() const noexcept
-    {
-        return cpu_clean_checked;
-    }
-    void SetAllPagesClean() noexcept
-    {
-        all_pages_clean = true;
-        cpu_clean_checked = true;
-    }
-    void SetCpuCleanChecked() noexcept
-    {
-        cpu_clean_checked = true;
-    }
-    void ClearCpuCleanChecked() noexcept
-    {
-        cpu_clean_checked = false;
-    }
     DAddr begin{}, end{};
-    bool all_pages_clean{};
-    bool cpu_clean_checked{};
 };
 enum class ObtainBufferSynchronize
 {
@@ -115,10 +92,6 @@ struct Notifications
     void ForEachInRange(DAddr, u64, F &&)
     {
         ++calls;
-    }
-    bool HasCpuWork(DAddr, u64) const noexcept
-    {
-        return true;
     }
 };
 template <class P>

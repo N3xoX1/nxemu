@@ -20,7 +20,6 @@
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/math_util.h"
-#include "yuzu_video_core/bindings/draw_bindings.h"
 #include "yuzu_video_core/engines/const_buffer_info.h"
 #include "yuzu_video_core/engines/engine_interface.h"
 #include "yuzu_video_core/engines/engine_upload.h"
@@ -3059,20 +3058,43 @@ public:
     /// these.
     Regs regs{};
 
-    /// Raised by the engine methods whose effects on memory and bindings this frontend does not
-    /// declare yet: published bindings are resolved again after one
-    [[nodiscard]] u64 UndeclaredEffects() const noexcept {
-        return undeclared_effects.Value();
+    enum GenerationKind : u8 {
+        GEN_STATE,
+        /// The draw range and the draw triggers, which each draw reads again
+        GEN_NONE,
+        GEN_BUFFERS,
+    };
+
+    [[nodiscard]] u64 DrawStateGeneration() const noexcept {
+        return generations[GEN_STATE];
     }
 
-    /// Binding and content versions of the uniform buffer slots of this channel
-    [[nodiscard]] const VideoCommon::Bindings::UniformSignals& UniformSignals() const noexcept {
-        return uniform_signals;
+    [[nodiscard]] u64 BufferGeneration() const noexcept {
+        return generations[GEN_BUFFERS];
     }
 
-    /// After the state was replaced as a whole (a restored capture): nothing published before
-    /// stays valid
-    void InvalidateBindingSignals();
+    /// For state whose changes are not told by the register writes (the GPU IR blocks)
+    void AddGeneration(GenerationKind kind) noexcept {
+        ++generations[kind];
+    }
+
+    /// Writes are device ranges, so every GPU address mapping the memory sees them
+    struct BufferChanges {
+        static constexpr size_t MAX_WRITES = 8;
+        std::array<u32, Regs::MaxShaderStage> rebound_slots{};
+        std::array<std::pair<DAddr, u64>, MAX_WRITES> writes{};
+        u32 num_writes{};
+        bool untracked_writes{};
+
+        void AddWrite(DAddr address, u64 size) noexcept;
+        [[nodiscard]] bool IsWritten(DAddr address, u64 size) const noexcept;
+    };
+
+    [[nodiscard]] u32 ChangedConstBuffers(size_t stage, u32 slots) const noexcept;
+
+    void ClearBufferChanges() noexcept {
+        buffer_changes = {};
+    }
 
     /// Registers of the decode side. Shadow RAM and the macro engine read these. Method calls
     /// write them at once, and write `regs` later when the method stream is drained.
@@ -3229,16 +3251,11 @@ public:
         bool pipeline_key_changed{true};
         // GPU IR: state that would change the key of another device, for the recipe recorder
         bool dynamic_state_changed{};
-        /// Per-method side-effect flags for ProcessMethodCall:
-        ///  - MethodUndeclared: mutates memory/bindings outside declared signals (raises UndeclaredEffects)
-        ///  - MethodReleaseLocks: must call rasterizer->ReleaseDrawLocks()
-        static constexpr u8 MethodUndeclared = 1;
-        static constexpr u8 MethodReleaseLocks = 2;
-        Table undeclared_methods{};
+        Table generation_kinds{};
 
-        /// What a new value of each register does, in one lookup: whether it is an undeclared
-        /// method, and whether the shader profile or dirty flag tables have the register
-        static constexpr u8 UndeclaredEffect = 1;
+        /// What a new value of each register does, in one lookup: its generation kind, and
+        /// whether the shader profile or dirty flag tables have the register
+        static constexpr u8 GenerationKindMask = 3;
         static constexpr u8 InShaderProfile = 4;
         static constexpr u8 InDirtyTables = 8;
         Table register_effects{};
@@ -3246,18 +3263,14 @@ public:
         /// register writes in StreamRegs have no side effect beyond storing the new value
         bool has_plain_effects{true};
 
-        /// Rebuilds register_effects after changing undeclared_methods, shader_profile_registers
-        /// or tables.
+        /// Rebuilds register_effects after changing generation_kinds, shader_profile_registers or
+        /// tables.
         void UpdateRegisterEffects() noexcept {
             bool plain_effects = false;
             for (size_t i = 0; i < register_effects.size(); ++i) {
                 const u8 profile = shader_profile_registers[i] != 0 ? InShaderProfile : 0;
                 const u8 tables_bit = (tables[0][i] | tables[1][i]) != 0 ? InDirtyTables : 0;
-                register_effects[i] =
-                    static_cast<u8>(((undeclared_methods[i] & MethodUndeclared) != 0
-                                         ? UndeclaredEffect
-                                         : 0) |
-                                    profile | tables_bit);
+                register_effects[i] = static_cast<u8>(generation_kinds[i] | profile | tables_bit);
                 plain_effects |= (profile | tables_bit) != 0;
             }
             has_plain_effects = plain_effects;
@@ -3392,7 +3405,7 @@ public:
 private:
     void InitializeRegisterDefaults();
 
-    void InitializeUndeclaredMethods();
+    void InitializeGenerationKinds();
 
     void ProcessMacro(u32 method, const u32* base_start, u32 amount, bool is_last_call);
 
@@ -3610,15 +3623,21 @@ private:
 
     Upload::State upload_state;
 
-    alignas(64) VideoCommon::Bindings::LocalSignal undeclared_effects;
-    VideoCommon::Bindings::UniformSignals uniform_signals;
+    std::array<u64, 3> generations{};
+    BufferChanges buffer_changes;
+    struct ConstBufferRange {
+        GPUVAddr gpu_address{};
+        u64 mapping_generation{};
+        u32 size{};
+        std::optional<DAddr> device_address;
+    };
+    mutable std::array<std::array<ConstBufferRange, Regs::MaxConstBuffers>, Regs::MaxShaderStage>
+        const_buffer_ranges{};
 
     bool execute_on{true};
     bool render_condition_skipped{false};
 
-    // Decode-side macro state separated onto its own cache line to avoid false sharing with
-    // GPU-thread writes to uniform_signals.
-    alignas(64) std::vector<std::pair<GPUVAddr, size_t>> macro_segments;
+    std::vector<std::pair<GPUVAddr, size_t>> macro_segments;
     std::vector<GPUVAddr> macro_addresses;
     bool current_macro_dirty{};
 };

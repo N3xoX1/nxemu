@@ -993,18 +993,6 @@ TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& sched
     : device{device_}, scheduler{scheduler_}, memory_allocator{memory_allocator_},
       staging_buffer_pool{staging_buffer_pool_}, blit_image_helper{blit_image_helper_},
       render_pass_cache{render_pass_cache_}, resolution{videoSettings.resolution_info} {
-    if (const std::optional<VideoCommon::Bindless::Capacity> capacity = BindlessHeap::Choose(device)) {
-        // Before any pipeline is built: without the heap, pipelines and their cache keys take
-        // per-draw texture descriptors
-        try {
-            bindless_heap = std::make_unique<BindlessHeap>(device, scheduler, *capacity);
-        } catch (const vk::Exception& exception) {
-            LOG_WARNING(Render_Vulkan,
-                        "Bindless textures unavailable, the global set was refused ({}): using "
-                        "per-draw texture descriptors",
-                        exception.what());
-        }
-    }
     if (videoSettings.accelerate_astc == AstcDecodeMode::Gpu && !device.IsOptimalAstcSupported()) {
         astc_decoder_pass.emplace(device, scheduler, descriptor_pool, staging_buffer_pool,
                                   compute_pass_descriptor_queue, memory_allocator);

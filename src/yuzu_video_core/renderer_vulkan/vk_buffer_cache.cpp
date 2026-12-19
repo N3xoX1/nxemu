@@ -310,7 +310,6 @@ public:
         const size_t sub_first_offset = static_cast<size_t>(first % 4) * GetQuadsNum(num_indices);
         const size_t offset =
             (sub_first_offset + GetQuadsNum(first)) * 6ULL * BytesPerIndex(index_type);
-        scheduler.InvalidateIndexBinding();
         scheduler.Record([buffer_ = *buffer, index_type_, offset](vk::CommandBuffer cmdbuf) {
             cmdbuf.BindIndexBuffer(buffer_, offset, index_type_);
         });
@@ -1097,12 +1096,6 @@ void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat
         ReserveNullBuffer();
         vk_buffer = *null_buffer;
     }
-    // A converted range is new memory each time; a guest range bound again needs no command
-    if (vk_buffer != buffer) {
-        scheduler.InvalidateIndexBinding();
-    } else if (!scheduler.UpdateIndexBinding(vk_buffer, vk_offset, vk_index_type)) {
-        return;
-    }
     scheduler.Record([vk_buffer, vk_offset, vk_index_type](vk::CommandBuffer cmdbuf) {
         cmdbuf.BindIndexBuffer(vk_buffer, vk_offset, vk_index_type);
     });
@@ -1128,7 +1121,6 @@ void BufferCacheRuntime::BindHostUint8IndexBuffer(std::span<const u8> indices, u
     } else {
         std::ranges::copy(indices, widened);
     }
-    scheduler.InvalidateIndexBinding();
     scheduler.Record([buffer = staging.buffer, offset = staging.offset](vk::CommandBuffer cmdbuf) {
         cmdbuf.BindIndexBuffer(buffer, offset, VK_INDEX_TYPE_UINT16);
     });
@@ -1150,7 +1142,6 @@ void BufferCacheRuntime::BindHostQuadIndexBuffer(std::span<const u8> indices,
         bounded_indices < 4 ? 0 : (is_strip ? (bounded_indices - 2) / 2 : bounded_indices / 4);
     if (primitives == 0) {
         ReserveNullBuffer();
-        scheduler.InvalidateIndexBinding();
         scheduler.Record([this](vk::CommandBuffer cmdbuf) {
             cmdbuf.BindIndexBuffer(*null_buffer, 0, VK_INDEX_TYPE_UINT32);
         });
@@ -1197,7 +1188,6 @@ void BufferCacheRuntime::BindHostQuadIndexBuffer(std::span<const u8> indices,
             }
         }
     }
-    scheduler.InvalidateIndexBinding();
     scheduler.Record([buffer = staging.buffer, offset = staging.offset](vk::CommandBuffer cmdbuf) {
         cmdbuf.BindIndexBuffer(buffer, offset, VK_INDEX_TYPE_UINT32);
     });
@@ -1218,7 +1208,6 @@ void BufferCacheRuntime::BindQuadIndexBuffer(PrimitiveTopology topology, u32 fir
             }
         }
         ReserveNullBuffer();
-        scheduler.InvalidateIndexBinding();
         scheduler.Record([this](vk::CommandBuffer cmdbuf) {
             cmdbuf.BindIndexBuffer(*null_buffer, 0, VK_INDEX_TYPE_UINT32);
         });
@@ -1240,7 +1229,6 @@ void BufferCacheRuntime::BindVertexBuffer(u32 index, VkBuffer buffer, u32 offset
     if (index >= device.GetMaxVertexInputBindings()) {
         return;
     }
-    scheduler.InvalidateVertexBindings();
     if (device.IsExtExtendedDynamicStateSupported()) {
         scheduler.Record([index, buffer, offset, size, stride](vk::CommandBuffer cmdbuf) {
             const VkDeviceSize vk_offset = buffer != VK_NULL_HANDLE ? offset : 0;
@@ -1309,15 +1297,8 @@ void BufferCacheRuntime::BindVertexBuffers(VideoCommon::HostBindings<Buffer>& bi
         }
         return;
     }
-    const u32 device_max = device.GetMaxVertexInputBindings();
-    const u32 min_binding = std::min(bindings.min_index, device_max);
-    const u32 max_binding = std::min(bindings.max_index, device_max);
-    const u32 binding_count = max_binding - min_binding;
-    if (binding_count == 0) {
-        return;
-    }
-    std::array<VkBuffer, 32> buffer_handles;
-    for (u32 index = 0; index < binding_count; ++index) {
+    boost::container::small_vector<VkBuffer, 32> buffer_handles;
+    for (u32 index = 0; index < bindings.buffers.size(); ++index) {
         VkBuffer handle = bindings.buffers[index]->Handle();
         if (handle == VK_NULL_HANDLE) {
             bindings.offsets[index] = 0;
@@ -1327,58 +1308,30 @@ void BufferCacheRuntime::BindVertexBuffers(VideoCommon::HostBindings<Buffer>& bi
                 handle = *null_buffer;
             }
         }
-        buffer_handles[index] = handle;
+        buffer_handles.push_back(handle);
     }
-    const bool eds = device.IsExtExtendedDynamicStateSupported();
-    if (!scheduler.UpdateVertexBindings(min_binding, binding_count, buffer_handles.data(),
-                                        bindings.offsets.data(), bindings.sizes.data(),
-                                        bindings.strides.data(), eds)) {
+    const u32 device_max = device.GetMaxVertexInputBindings();
+    const u32 min_binding = std::min(bindings.min_index, device_max);
+    const u32 max_binding = std::min(bindings.max_index, device_max);
+    const u32 binding_count = max_binding - min_binding;
+    if (binding_count == 0) {
         return;
     }
-    const auto record_tiered = [&]<size_t N>() {
-        if (eds) {
-            std::array<VkBuffer, N> h{};
-            std::array<VkDeviceSize, N> o{};
-            std::array<VkDeviceSize, N> s{};
-            std::array<VkDeviceSize, N> st{};
-            std::copy_n(buffer_handles.data(), binding_count, h.data());
-            std::copy_n(bindings.offsets.data(), binding_count, o.data());
-            std::copy_n(bindings.sizes.data(), binding_count, s.data());
-            std::copy_n(bindings.strides.data(), binding_count, st.data());
-            scheduler.Record(
-                [min_binding, binding_count, h, o, s, st](vk::CommandBuffer cmdbuf) {
-                    cmdbuf.BindVertexBuffers2EXT(min_binding, binding_count, h.data(), o.data(),
-                                                 s.data(), st.data());
-                });
-        } else {
-            std::array<VkBuffer, N> h{};
-            std::array<VkDeviceSize, N> o{};
-            std::copy_n(buffer_handles.data(), binding_count, h.data());
-            std::copy_n(bindings.offsets.data(), binding_count, o.data());
-            scheduler.Record([min_binding, binding_count, h, o](vk::CommandBuffer cmdbuf) {
-                cmdbuf.BindVertexBuffers(min_binding, binding_count, h.data(), o.data());
-            });
-        }
-    };
-    if (binding_count == 1) {
-        if (eds) {
-            scheduler.Record([min_binding, h = buffer_handles[0], o = bindings.offsets[0],
-                              s = bindings.sizes[0],
-                              st = bindings.strides[0]](vk::CommandBuffer cmdbuf) {
-                cmdbuf.BindVertexBuffers2EXT(min_binding, 1, &h, &o, &s, &st);
-            });
-        } else {
-            scheduler.Record([min_binding, h = buffer_handles[0],
-                              o = bindings.offsets[0]](vk::CommandBuffer cmdbuf) {
-                cmdbuf.BindVertexBuffers(min_binding, 1, &h, &o);
-            });
-        }
-    } else if (binding_count <= 4) {
-        record_tiered.template operator()<4>();
-    } else if (binding_count <= 8) {
-        record_tiered.template operator()<8>();
+    if (device.IsExtExtendedDynamicStateSupported()) {
+        scheduler.Record([bindings_ = std::move(bindings),
+                          buffer_handles_ = std::move(buffer_handles),
+                          binding_count](vk::CommandBuffer cmdbuf) {
+            cmdbuf.BindVertexBuffers2EXT(bindings_.min_index, binding_count, buffer_handles_.data(),
+                                         bindings_.offsets.data(), bindings_.sizes.data(),
+                                         bindings_.strides.data());
+        });
     } else {
-        record_tiered.template operator()<32>();
+        scheduler.Record([bindings_ = std::move(bindings),
+                          buffer_handles_ = std::move(buffer_handles),
+                          binding_count](vk::CommandBuffer cmdbuf) {
+            cmdbuf.BindVertexBuffers(bindings_.min_index, binding_count, buffer_handles_.data(),
+                                     bindings_.offsets.data());
+        });
     }
 }
 

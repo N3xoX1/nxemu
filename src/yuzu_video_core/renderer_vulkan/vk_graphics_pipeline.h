@@ -23,7 +23,6 @@
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_shader_recompiler/vtg_as_compute.h"
-#include "yuzu_video_core/bindings/draw_bindings.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
@@ -54,22 +53,6 @@ struct GraphicsPipelineCacheKey {
         return !operator==(rhs);
     }
 
-    [[nodiscard]] bool EqualsWithoutCbufSizes(const GraphicsPipelineCacheKey& rhs) const noexcept {
-        return unique_hashes == rhs.unique_hashes && texture_pool == rhs.texture_pool &&
-               std::memcmp(&state, &rhs.state, state.Size()) == 0;
-    }
-
-    [[nodiscard]] bool HasNonZeroCbufSizes() const noexcept {
-        for (const std::array<u32, 18>& stage : cbuf_sizes) {
-            for (const u32 s : stage) {
-                if (s != 0) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     size_t Size() const noexcept {
         return sizeof(unique_hashes) + sizeof(cbuf_sizes) + sizeof(texture_pool) + state.Size();
     }
@@ -91,7 +74,6 @@ struct hash<Vulkan::GraphicsPipelineCacheKey> {
 
 namespace Vulkan {
 
-class BindlessHeap;
 class Device;
 class PipelineStatistics;
 class RenderPassCache;
@@ -175,50 +157,38 @@ public:
     /// Registers the other key served by this pipeline, so both stay on the fast path of Next.
     void SetSharedKey(const GraphicsPipelineCacheKey& shared_key_) noexcept {
         shared_key = shared_key_;
-        shared_key_sig = ShaderSig(shared_key_);
-        shared_key_has_cbuf_sizes = shared_key_.HasNonZeroCbufSizes();
         has_shared_key = true;
         shared_recipe_prefix = 0;
     }
 
-    /// Configures a draw. Reads the bindings an earlier draw of this pipeline published and
-    /// replaces only the parts that changed since (see bindings/draw_bindings.h).
-    void Configure(bool is_indexed, bool is_indirect);
+    void Configure(bool is_indexed);
 
-    /// After the draw is recorded: while nothing else is, the pipeline and the descriptor set of
-    /// the published bindings stay bound
-    void EndDraw() noexcept;
+    // False when the draw has to be configured in full
+    [[nodiscard]] bool ConfigureReused(bool is_indexed);
+    [[nodiscard]] bool ConfigureKeptBuffers(bool is_indexed);
+
+    [[nodiscard]] bool HasReusableBindings() const noexcept {
+        return reusable_bindings;
+    }
 
     /// recipe_prefix: the recipe recorder's memo for the matched key, valid until the next call.
     [[nodiscard]] GraphicsPipeline* Next(const GraphicsPipelineCacheKey& current_key,
-                                         bool current_has_cbuf_sizes,
                                          u64*& recipe_prefix) noexcept {
-        const u64 sig = ShaderSig(current_key);
-        const auto keys_match = [&](const GraphicsPipelineCacheKey& lhs,
-                                    bool lhs_has_cbuf_sizes) noexcept {
-            if (!lhs_has_cbuf_sizes && !current_has_cbuf_sizes) [[likely]] {
-                return lhs.EqualsWithoutCbufSizes(current_key);
-            }
-            return lhs == current_key;
-        };
-        if (key_sig == sig && keys_match(key, key_has_cbuf_sizes)) {
+        if (key == current_key) {
             recipe_prefix = &key_recipe_prefix;
             return this;
         }
-        if (has_shared_key && shared_key_sig == sig &&
-            keys_match(shared_key, shared_key_has_cbuf_sizes)) {
+        if (has_shared_key && shared_key == current_key) {
             recipe_prefix = &shared_recipe_prefix;
             return this;
         }
-        const size_t count = transition_sigs.size();
-        for (size_t i = 0; i < count; ++i) {
-            if (transition_sigs[i] == sig &&
-                keys_match(transition_keys[i], transition_has_cbuf_sizes[i] != 0)) {
-                recipe_prefix = &transition_recipe_prefixes[i];
-                return transitions[i];
-            }
+        const std::vector<GraphicsPipelineCacheKey>::iterator it{std::find(transition_keys.begin(), transition_keys.end(), current_key)};
+        if (it == transition_keys.end()) {
+            return nullptr;
         }
-        return nullptr;
+        const std::ptrdiff_t index{std::distance(transition_keys.begin(), it)};
+        recipe_prefix = &transition_recipe_prefixes[index];
+        return transitions[index];
     }
 
     /// Helps build a queued pipeline if the shared compiler limit has a free slot
@@ -327,47 +297,19 @@ private:
     void ConfigureDraw(const RescalingPushConstant& rescaling,
                        const RenderAreaPushConstant& render_are);
 
-    enum class TextureRefresh { Same, Changed, Failed };
+    enum class KeptTextures { Same, Changed, Failed };
 
-    /// Configures the draw from the published bindings. False when they can't be kept: the draw
-    /// is configured in full, nothing having been recorded.
-    [[nodiscard]] bool ConfigurePublished(bool is_indexed, bool is_indirect);
-    /// Keeps the read-only buffer bindings of the last draw when its storage descriptors and the
-    /// buffers they bind did not change
-    [[nodiscard]] bool ReuseReadOnlyBuffers(u64 tick);
-    /// Calls func with the address and words of each storage buffer descriptor, in binding order,
-    /// while it returns true
-    template <typename Func>
-    bool ForEachStorageDescriptor(Func&& func) const;
-    /// Reads the texture handles again and resolves the views and samplers that may have changed
-    [[nodiscard]] TextureRefresh RefreshTextures(bool prepare_all, bool resolve_all);
+    [[nodiscard]] KeptTextures UpdateKeptTextures(bool may_change);
     [[nodiscard]] bool ReadTextureHandles();
-    [[nodiscard]] VideoCommon::Bindings::Stamp CurrentStamp() const;
-    /// The bindings resolved by a draw stay valid until a signal says otherwise
-    [[nodiscard]] bool CanPublish() const noexcept;
-    void PublishBindings(
-        const std::array<u32, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>&
-            rescaling,
-        u64 resolved_view_content);
-    void UnpublishBindings() noexcept {
-        if (published) {
-            published->valid = false;
-        }
-    }
-    [[nodiscard]] u64 BindlessMisses() const noexcept;
-
-    [[nodiscard]] static constexpr u64 ShaderSig(const GraphicsPipelineCacheKey& k) noexcept {
-        return k.unique_hashes[1] ^ (k.unique_hashes[5] * 0x9e3779b97f4a7c15ULL);
-    }
-
-    void PushInputAttachments();
-    void InitBindlessNullDescriptors();
+    [[nodiscard]] bool ConfigureKeptImages(bool is_indexed);
 
     void BindStorageBuffers(size_t stage);
     /// Reads the pointer tables of the pipeline's stages and groups what they point to into the
     /// pointer windows
     void UpdatePointerWindows();
     void BindTextureBuffers(size_t stage, const VideoCommon::ImageViewInOut*& views_it);
+    void AddKeptEntries(size_t& entry, size_t end);
+    void ConfigureKeptDraw();
 
     /// Reads the pixel local textures of the fragment stage from the color attachments they
     /// sample when the draw allows it, unbinding their views. Returns the shader selectors.
@@ -378,6 +320,28 @@ private:
     void MakePipeline(VkRenderPass render_pass);
 
     void Validate();
+
+    const GraphicsPipelineCacheKey key;
+    GraphicsPipelineCacheKey shared_key;
+    bool has_shared_key{};
+    // One memo per key this pipeline matches, each tied to that key's words.
+    u64 key_recipe_prefix{};
+    u64 shared_recipe_prefix{};
+    std::vector<u64> transition_recipe_prefixes;
+    Tegra::Engines::Maxwell3D* maxwell3d;
+    const VideoCommon::IR::DrawBlocks* ir_draw{};
+    Tegra::MemoryManager* gpu_memory;
+    const Device& device;
+    TextureCache& texture_cache;
+    BufferCache& buffer_cache;
+    vk::PipelineCache& pipeline_cache;
+    Scheduler& scheduler;
+    GuestDescriptorQueue& guest_descriptor_queue;
+
+    void (*configure_func)(GraphicsPipeline*, bool){};
+
+    std::vector<GraphicsPipelineCacheKey> transition_keys;
+    std::vector<GraphicsPipeline*> transitions;
 
     struct DrawCache {
         boost::container::small_vector<VideoCommon::ImageViewInOut, 8> descriptor_views;
@@ -435,36 +399,6 @@ private:
         std::unique_ptr<LargeCache> large_cache;
     };
 
-    /// Bindings resolved by a draw, kept compact and updated in place on the GPU thread.
-    struct PublishedBindings {
-        /// Signals at the time the set was resolved
-        VideoCommon::Bindings::Stamp stamp;
-        VideoCommon::Bindings::WatchedVersions uniforms;
-        /// Descriptor entries in the order of the descriptor set (inline for <= 32 entries)
-        boost::container::small_vector<DescriptorUpdateEntry, 32> entries;
-        /// Bitmask of watched uniform slots that used ephemeral per-tick memory
-        u64 streamed_uniform_mask{};
-        std::array<u32, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS> rescaling{};
-        /// Record epoch after the last draw that bound the published set
-        u64 bound_record_epoch{};
-        /// TextureCache::AliasSyncCount when render targets were last marked
-        u64 alias_sync_count{};
-        /// Read-only storage and texture buffers of the last draw that resolved them, with the
-        /// buffer binding signal and submission tick of that draw
-        BufferCache::ReadOnlyBufferUses read_only_buffers;
-        /// Guest storage buffer descriptors of those buffers: where they are and the words read
-        struct StorageDescriptor {
-            GPUVAddr address;
-            u64 gpu_addr;
-            u32 size;
-        };
-        boost::container::small_vector<StorageDescriptor, 8> storage_descriptors;
-        u64 read_only_binding_signal{};
-        u64 read_only_tick{};
-        bool read_only_buffers_valid{};
-        bool valid{};
-    };
-
     static constexpr u8 INVALID_STAGE_SLOT = 0xFF;
     static inline const CompactStageInfo EMPTY_STAGE_INFO{};
 
@@ -483,93 +417,47 @@ private:
         return *draw_cache;
     }
 
-    // --- Hot per-draw fields (packed in the leading cache lines) ---
-    u64 key_sig{};
-    u64 shared_key_sig{};
-    // One memo per key this pipeline matches, each tied to that key's words.
-    u64 key_recipe_prefix{};
-    u64 shared_recipe_prefix{};
-    Tegra::Engines::Maxwell3D* maxwell3d{};
-    const VideoCommon::IR::DrawBlocks* ir_draw{};
-    Tegra::MemoryManager* gpu_memory{};
-    /// Allocated by the first draw that publishes
-    std::unique_ptr<PublishedBindings> published;
+    std::array<vk::ShaderModule, NUM_STAGES> spv_modules;
 
-    const Device& device;
-    TextureCache& texture_cache;
-    BufferCache& buffer_cache;
-    Scheduler& scheduler;
-    GuestDescriptorQueue& guest_descriptor_queue;
-    void (*configure_func)(GraphicsPipeline*, bool){};
-    // Used only by the GPU thread; lazily allocated on first draw so warmed-up pipelines pay 0 B.
-    std::unique_ptr<DrawCache> draw_cache;
-    u32 enabled_stage_mask{};
-    u8 fragment_color_write_mask{};
-    bool has_shared_key{};
-    bool key_has_cbuf_sizes{};
-    bool shared_key_has_cbuf_sizes{};
-    bool binds_only_uniform_buffers{};
-    /// Storage and texture buffers are only read, from guest descriptors: draws that resolve them
-    /// to the same unchanged ranges keep the last recorded bindings
-    bool reuses_read_only_buffers{};
-    /// No binding is written by the draw or changes with each draw
-    bool has_stable_bindings{};
-
-    std::atomic_bool is_built{false};
-    std::atomic_bool build_complete{false};
-    bool uses_push_descriptor{false};
-    bool dynamic_topology{};
-    /// Native transform feedback: the capture buffers are resolved at each draw
-    bool captures_outputs{};
-    bool writes_storage{};
-    /// A stage searches storage buffer windows over memory reached through loaded pointers
-    bool uses_pointer_windows{};
-    bool uses_texture_table{};
-    /// The global set the bindless textures of the pipeline read, or null
-    BindlessHeap* bindless_heap{};
-    /// Index of the per-draw set: 1 behind the global set of bindless pipelines
-    u32 descriptor_set_index{};
-    u32 bindless_size{};
-    const bool rasterizes_lines;
-    // Used only by the GPU thread: the topology the last draw set while this pipeline was bound
-    VkPrimitiveTopology bound_topology{};
-    VkPipelineStageFlags image_write_stages{};
-    size_t num_descriptor_entries{};
-    std::array<u32, 5> enabled_uniform_buffer_masks{};
-    /// First descriptor entry of the uniform buffers and of the images of each stage, and the one
-    /// past its images; the same for every draw of the pipeline
-    std::array<u32, NUM_STAGES> uniform_entries{};
-    std::array<u32, NUM_STAGES> image_entries{};
-    std::array<u32, NUM_STAGES> image_entries_end{};
+    std::vector<CompactStageInfo> stage_infos;
     std::array<u8, NUM_STAGES> stage_slots{INVALID_STAGE_SLOT, INVALID_STAGE_SLOT,
                                            INVALID_STAGE_SLOT, INVALID_STAGE_SLOT,
                                            INVALID_STAGE_SLOT};
-    std::vector<CompactStageInfo> stage_infos;
-    /// Compact flat list of only the constant buffer slots this pipeline reads (typically 3-8)
-    VideoCommon::Bindings::WatchedSlotTable watched_slots;
-    vk::PipelineLayout pipeline_layout;
-    vk::DescriptorUpdateTemplate descriptor_update_template;
-    vk::Pipeline pipeline;
-    DescriptorAllocator descriptor_allocator;
-    std::vector<u64> transition_sigs;
-    std::vector<u8> transition_has_cbuf_sizes;
-    std::vector<GraphicsPipeline*> transitions;
-    std::vector<u64> transition_recipe_prefixes;
-
-    // --- Cold fields (key storage, build-time state, rare paths) ---
-    const GraphicsPipelineCacheKey key;
-    GraphicsPipelineCacheKey shared_key;
-    std::vector<GraphicsPipelineCacheKey> transition_keys;
-    vk::PipelineCache& pipeline_cache;
+    u8 fragment_color_write_mask{};
+    // Full compile-time Shader::Info array; released as soon as native pipeline creation finishes.
+    std::unique_ptr<std::array<Shader::Info, NUM_STAGES>> build_stage_infos;
+    std::array<u8, Maxwell::NumVertexAttributes> vertex_attribute_components{};
+    VertexInputMapping vertex_input_mapping;
+    VkPipelineStageFlags image_write_stages{};
+    bool writes_storage{};
+    std::array<u32, 5> enabled_uniform_buffer_masks{};
     VideoCommon::UniformBufferSizes uniform_buffer_sizes{};
     u32 num_textures{};
     u32 num_image_elements{};
+    size_t num_descriptor_entries{};
+
+    // Used only by the GPU thread; lazily allocated on first draw so warmed-up pipelines pay 0 B.
+    std::unique_ptr<DrawCache> draw_cache;
     std::unique_ptr<DrawDescriptorCache<VideoCommon::SamplerId>> sampler_lookup;
-    /// Texture signals the views and samplers of the draw cache were resolved at; no view is kept
-    /// across draws when the tables are not tracked
-    u64 cached_view_binding{};
-    u64 cached_view_content{};
+    u64 cached_descriptor_epoch{};
+
+    u32 enabled_stage_mask{};
     std::array<u32, NUM_STAGES> handle_cbuf_masks{};
+    bool binds_only_uniform_buffers{};
+    /// No binding is written by the draw or changes with each draw
+    bool has_stable_bindings{};
+    /// A stage searches storage buffer windows over memory reached through loaded pointers
+    bool uses_pointer_windows{};
+    /// The ranges bound for this draw and the words the shaders read
+    VideoCommon::PointerWindows pointer_windows{};
+    VideoCommon::PointerWindowBuilder pointer_window_builder;
+    bool reusable_bindings{};
+    std::vector<DescriptorUpdateEntry> kept_entries;
+    std::array<u32, NUM_STAGES> kept_uniform_entries{};
+    std::array<u32, NUM_STAGES> kept_image_entries{};
+    std::array<u32, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS> kept_rescaling{};
+    bool kept_uses_render_area{};
+    std::array<f32, 4> kept_render_area{};
 
     // Pixel local texture reads of the fragment stage in selector order, and their views
     boost::container::static_vector<Shader::PixelLocalRead, Shader::MAX_PIXEL_LOCAL_READS>
@@ -578,13 +466,11 @@ private:
     u32 attachment_reads{Shader::Backend::SPIRV::NO_ATTACHMENT_READS};
 
     vk::DescriptorSetLayout descriptor_set_layout;
-    // A one-entry template per scalar uniform, indexed by its descriptor payload offset.
-    std::vector<vk::DescriptorUpdateTemplate> uniform_templates;
-    vk::DescriptorUpdateTemplate small_descriptor_update_template;
-    std::vector<VkDescriptorUpdateTemplateEntry> large_image_entries;
+    DescriptorAllocator descriptor_allocator;
 
     // Texture and sampler tables indexed by runtime handles, bound as descriptor set 1.
     // Runtime-only tables retain an immutable descriptor set across submissions.
+    bool uses_texture_table{};
     u32 runtime_image_count{};
     u32 runtime_sampler_count{};
     u32 num_runtime_image_elements{};
@@ -604,19 +490,23 @@ private:
     u64 texture_table_set_version{};
     VkDescriptorSet texture_table_bound_set{};
 
-    /// The ranges bound for this draw and the words the shaders read
-    VideoCommon::PointerWindows pointer_windows{};
-    VideoCommon::PointerWindowBuilder pointer_window_builder;
-    std::array<u8, Maxwell::NumVertexAttributes> vertex_attribute_components{};
-    VertexInputMapping vertex_input_mapping;
+    vk::PipelineLayout pipeline_layout;
+    vk::DescriptorUpdateTemplate descriptor_update_template;
+    vk::DescriptorUpdateTemplate small_descriptor_update_template;
+    std::vector<VkDescriptorUpdateTemplateEntry> large_image_entries;
+    vk::Pipeline pipeline;
 
-    std::array<vk::ShaderModule, NUM_STAGES> spv_modules;
-    // Full compile-time Shader::Info array; released as soon as native pipeline creation finishes.
-    std::unique_ptr<std::array<Shader::Info, NUM_STAGES>> build_stage_infos;
     std::condition_variable build_condvar;
     std::mutex build_mutex;
+    std::atomic_bool is_built{false};
+    std::atomic_bool build_complete{false};
     NativePipelineBuildQueue* build_queue{};
     NativePipelineBuildQueue::Handle queued_build;
+    bool uses_push_descriptor{false};
+    const bool rasterizes_lines;
+    bool dynamic_topology{};
+    // Used only by the GPU thread: the topology the last draw set while this pipeline was bound
+    VkPrimitiveTopology bound_topology{};
 
     struct VtgState;
     std::unique_ptr<VtgState> vtg;

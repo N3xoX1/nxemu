@@ -124,13 +124,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
     if (!descriptors_synced) {
         m_texture_cache.SynchronizeGraphicsDescriptors();
     }
-    const bool can_use_published = pipeline.HasStableBindings() && vtg_bindings == nullptr;
-    const bool owns_buffer_state = can_use_published && pipeline.BindsOnlyUniformBuffers() &&
-                                   m_buffer_cache.IsGraphicsStateOwner(&pipeline);
-    if (!owns_buffer_state) {
-        m_buffer_cache.SetUniformBuffersState(pipeline.EnabledUniformBufferMasks(),
-                                              &pipeline.UniformBufferSizes());
-    }
+    m_buffer_cache.SetUniformBuffersState(pipeline.EnabledUniformBufferMasks(),
+                                          &pipeline.UniformBufferSizes());
 
     const auto for_each_stage = [&](auto&& func) {
         for (size_t index = 0; index < NUM_PIPELINE_STAGES; ++index) {
@@ -140,41 +135,6 @@ void RasterizerMetal::ConfigureGraphicsResources(
             }
         }
     };
-
-    const u64 current_tick = m_scheduler.CurrentTick();
-    VideoCommon::Bindings::Stamp published_now{};
-    VideoCommon::Bindings::Changes published_changes{};
-    bool reused_published_textures = false;
-    if (can_use_published) {
-        published_now = VideoCommon::Bindings::Stamp{
-            .channel = maxwell3d,
-            .undeclared = maxwell3d->UndeclaredEffects(),
-            .mapping = gpu_memory->MappingGeneration(),
-            .buffer_binding = m_buffer_cache.BindingSignal(),
-            .buffer_content = m_buffer_cache.ContentSignal(),
-            .view_binding = m_texture_cache.GraphicsTablesTracked()
-                                ? m_texture_cache.ViewBindingSignal()
-                                : 0,
-            .view_content = m_texture_cache.ViewContentSignal(),
-            .tick = current_tick,
-            .guest_sync = m_buffer_cache.GuestSyncSignal(),
-            .linked_samplers = via_header_index,
-        };
-        if (const GraphicsPipeline::PublishedHandles* const pub = pipeline.GetPublishedHandles();
-            pub != nullptr && pub->valid) {
-            published_changes = VideoCommon::Bindings::CompareWatched(
-                pub->stamp, pub->uniforms, published_now, maxwell3d->UniformSignals(),
-                pipeline.WatchedSlots(), ~u64{0},
-                [&](u32 buffer_index) noexcept {
-                    return m_buffer_cache.BufferWriteVersion(VideoCommon::BufferId{buffer_index});
-                },
-                [&](DAddr begin, DAddr end) noexcept {
-                    return m_buffer_cache.HasUnreportedCpuWrites(begin, end);
-                });
-            reused_published_textures =
-                !published_changes.replace_all && !published_changes.textures;
-        }
-    }
 
     // The pointer tables change between draws of the same pipeline, so they are read each draw
     VideoCommon::PointerWindowBuilder::StageTables pointer_tables{};
@@ -203,6 +163,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
     constexpr size_t VERTEX_STAGE = static_cast<size_t>(PipelineStage::Vertex);
     constexpr u32 MAX_CACHED_ARRAY_COUNT = 16384;
 
+    const u64 current_tick = m_scheduler.CurrentTick();
     const u64 pre_fill_view_gen = m_texture_cache_runtime.ViewGeneration();
     const bool global_rescaling = m_texture_cache.IsRescaling();
     const bool has_vtg = pipeline.VtgParams() != nullptr;
@@ -219,220 +180,159 @@ void RasterizerMetal::ConfigureGraphicsResources(
     std::array<size_t, NUM_PIPELINE_STAGES> stage_view_end{};
     u32 direct_image_count = 0;
     u32 runtime_sampler_count = 0;
-    const VideoCommon::RuntimeTextureTable* runtime_table = nullptr;
 
-    if (reused_published_textures) {
-        const GraphicsPipeline::PublishedHandles& pub = *pipeline.GetPublishedHandles();
-        views.assign(pub.views.begin(), pub.views.end());
-        if (published_changes.prepare_views) {
-            m_texture_cache.PrepareImageViewsForSample(std::span(views.data(), views.size()));
-            if (m_texture_cache.ViewBindingSignal() != published_now.view_binding) {
-                reused_published_textures = false;
-                views.clear();
-            }
-        }
-    }
-    if (reused_published_textures) {
-        const GraphicsPipeline::PublishedHandles& pub = *pipeline.GetPublishedHandles();
-        samplers.assign(pub.samplers.begin(), pub.samplers.end());
-        stage_view_end = pub.stage_view_end;
-        large_desc_records.resize(pub.large_desc_count);
-        // Unbound even without descriptors: the last pipeline's storage buffers are still enabled
-        for_each_stage([&](size_t, size_t stage, const CompactStageInfo& info) {
-            m_buffer_cache.UnbindGraphicsStorageBuffers(stage);
-            u32 ssbo_index = 0;
-            for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
+    for_each_stage([&](size_t metal_index, size_t stage, const CompactStageInfo& info) {
+        m_buffer_cache.UnbindGraphicsStorageBuffers(stage);
+        u32 ssbo_index = 0;
+        for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
+            if (desc.is_pointer_window) {
+                // An unused window is a null binding the shader searches with a zero size
+                const VideoCommon::PointerWindowRange& window =
+                    m_pointer_windows.ranges[desc.cbuf_offset];
+                const auto [bound_addr, bound_size] = m_buffer_cache.BindGraphicsStorageBufferRange(
+                    stage, ssbo_index, window.gpu_addr, window.size,
+                    desc.is_written && window.size != 0);
+                if (bound_size != window.size) {
+                    // The mapping changed under the window: the shader must not search a null
+                    // buffer
+                    m_pointer_windows
+                        .words[desc.cbuf_offset * Shader::Backend::SPIRV::NUM_POINTER_WINDOW_WORDS +
+                               2] = 0;
+                }
+            } else {
                 m_buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
                                                          desc.cbuf_offset, desc.is_written,
                                                          desc.untracked_writes_only);
-                ++ssbo_index;
             }
-        });
-    } else {
-        for_each_stage([&](size_t metal_index, size_t stage, const CompactStageInfo& info) {
-            m_buffer_cache.UnbindGraphicsStorageBuffers(stage);
-            u32 ssbo_index = 0;
-            for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
-                if (desc.is_pointer_window) {
-                    // An unused window is a null binding the shader searches with a zero size
-                    const VideoCommon::PointerWindowRange& window =
-                        m_pointer_windows.ranges[desc.cbuf_offset];
-                    const auto [bound_addr, bound_size] =
-                        m_buffer_cache.BindGraphicsStorageBufferRange(
-                            stage, ssbo_index, window.gpu_addr, window.size,
-                            desc.is_written && window.size != 0);
-                    if (bound_size != window.size) {
-                        // The mapping changed under the window: the shader must not search a null
-                        // buffer
-                        m_pointer_windows
-                            .words[desc.cbuf_offset *
-                                       Shader::Backend::SPIRV::NUM_POINTER_WINDOW_WORDS +
-                                   2] = 0;
-                    }
-                } else {
-                    m_buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
-                                                             desc.cbuf_offset, desc.is_written,
-                                                             desc.untracked_writes_only);
-                }
-                ++ssbo_index;
+            ++ssbo_index;
+        }
+
+        const std::array<Tegra::Engines::ConstBufferInfo,
+                         Tegra::Engines::Maxwell3D::Regs::MaxConstBuffers>& cbufs =
+            maxwell3d->state.shader_stages[stage].const_buffers;
+        Vulkan::DescriptorCbufReader<18> cbuf_reader;
+        using Bound = decltype(cbuf_reader.Bind(*gpu_memory, 0, 0, 0, 0));
+        const auto bind = [&](u32 bank, u32 count) {
+            if (bank >= cbufs.size()) {
+                return std::optional<Bound>{};
             }
-
-            const std::array<Tegra::Engines::ConstBufferInfo,
-                             Tegra::Engines::Maxwell3D::Regs::MaxConstBuffers>& cbufs =
-                maxwell3d->state.shader_stages[stage].const_buffers;
-            Vulkan::DescriptorCbufReader<18> cbuf_reader;
-            using Bound = decltype(cbuf_reader.Bind(*gpu_memory, 0, 0, 0, 0));
-            const auto bind = [&](u32 bank, u32 count) {
-                if (bank >= cbufs.size()) {
-                    return std::optional<Bound>{};
+            return std::optional<Bound>{cbuf_reader.Bind(
+                *gpu_memory, bank, cbufs[bank].address, static_cast<u32>(cbufs[bank].size), count)};
+        };
+        const auto add_views = [&]<typename Descriptor>(const std::vector<Descriptor>& descriptors,
+                                                        bool images) {
+            for (const Descriptor& desc : descriptors) {
+                bool blacklist = false;
+                if constexpr (requires { desc.is_written; }) {
+                    blacklist = images && desc.is_written;
                 }
-                return std::optional<Bound>{cbuf_reader.Bind(*gpu_memory, bank, cbufs[bank].address,
-                                                             static_cast<u32>(cbufs[bank].size),
-                                                             count)};
-            };
-            const auto add_views =
-                [&]<typename Descriptor>(const std::vector<Descriptor>& descriptors, bool images) {
-                    for (const Descriptor& desc : descriptors) {
-                        bool blacklist = false;
-                        if constexpr (requires { desc.is_written; }) {
-                            blacklist = images && desc.is_written;
+                ForEachTextureHandle(desc, bind, via_header_index, [&](auto handle) {
+                    views.push_back({.index = handle.first, .blacklist = blacklist});
+                });
+            }
+        };
+
+        add_views(info.texture_buffer_descriptors, false);
+        add_views(info.image_buffer_descriptors, false);
+        const bool track_stage_rescaling =
+            global_rescaling && (!has_vtg || info.uses_rescaling_uniform);
+        runtime_sampler_count = std::max(runtime_sampler_count, info.runtime_sampler_count);
+        for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
+            if (desc.is_direct) {
+                direct_image_count = std::max(direct_image_count, desc.count);
+                continue;
+            }
+            if (metal_index == FRAGMENT_STAGE && info.input_attachment_mask != 0 &&
+                desc.pixel_local_read != Shader::PixelLocalRead::None) {
+                attachment_reads.push_back({views.size(), desc.pixel_local_read});
+            }
+            if (metal_index != VERTEX_STAGE && desc.count >= 64 &&
+                desc.count <= MAX_CACHED_ARRAY_COUNT && desc.sources.empty() &&
+                !desc.has_index_cbuf) {
+                const std::optional<Bound> primary = bind(desc.cbuf_index, desc.count);
+                const u64 needed_bytes =
+                    static_cast<u64>(desc.count - 1u) * desc.stride + sizeof(u32);
+                if (primary && primary->span != nullptr && desc.cbuf_offset <= primary->size &&
+                    needed_bytes <= primary->size - desc.cbuf_offset) {
+                    u32 secondary = 0;
+                    if (desc.has_secondary) {
+                        if (const std::optional<Bound> sec_buf =
+                                bind(desc.secondary_cbuf_index, 1)) {
+                            secondary = sec_buf->Read(desc.secondary_cbuf_offset);
                         }
-                        ForEachTextureHandle(desc, bind, via_header_index, [&](auto handle) {
-                            views.push_back({.index = handle.first, .blacklist = blacklist});
-                        });
                     }
-                };
-
-            add_views(info.texture_buffer_descriptors, false);
-            add_views(info.image_buffer_descriptors, false);
-            const bool track_stage_rescaling =
-                global_rescaling && (!has_vtg || info.uses_rescaling_uniform);
-            runtime_sampler_count = std::max(runtime_sampler_count, info.runtime_sampler_count);
-            for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
-                if (desc.is_direct) {
-                    direct_image_count = std::max(direct_image_count, desc.count);
-                    continue;
-                }
-                if (metal_index == FRAGMENT_STAGE && info.input_attachment_mask != 0 &&
-                    desc.pixel_local_read != Shader::PixelLocalRead::None) {
-                    attachment_reads.push_back({views.size(), desc.pixel_local_read});
-                }
-                if (metal_index != VERTEX_STAGE && desc.count >= 64 &&
-                    desc.count <= MAX_CACHED_ARRAY_COUNT && desc.sources.empty() &&
-                    !desc.has_index_cbuf) {
-                    const std::optional<Bound> primary = bind(desc.cbuf_index, desc.count);
-                    const u64 needed_bytes =
-                        static_cast<u64>(desc.count - 1u) * desc.stride + sizeof(u32);
-                    if (primary && primary->span != nullptr && desc.cbuf_offset <= primary->size &&
-                        needed_bytes <= primary->size - desc.cbuf_offset) {
-                        u32 secondary = 0;
-                        if (desc.has_secondary) {
-                            if (const std::optional<Bound> sec_buf =
-                                    bind(desc.secondary_cbuf_index, 1)) {
-                                secondary = sec_buf->Read(desc.secondary_cbuf_offset);
-                            }
-                        }
-                        u32 extra_or = 0;
-                        if (!desc.extra_terms.empty()) [[unlikely]] {
-                            for (const Shader::TextureHandleTerm& term : desc.extra_terms) {
-                                if (term.shift_left >= 32) {
-                                    continue;
-                                }
-                                if (const std::optional<Bound> extra_buf =
-                                        bind(term.cbuf_index, 1)) {
-                                    extra_or |=
-                                        (extra_buf->Read(term.cbuf_offset) << term.shift_left) &
-                                        term.mask;
-                                }
-                            }
-                        }
-                        const u32 handle_or_const =
-                            (desc.has_secondary
-                                 ? ((secondary << desc.secondary_shift_left) & desc.secondary_mask)
-                                 : 0u) |
-                            desc.handle_or_bits | extra_or;
-                        const u8* const raw_ptr = primary->span + desc.cbuf_offset;
-
-                        LargeSet0ArrayCacheEntry* hit = nullptr;
-                        for (LargeSet0ArrayCacheEntry& entry : m_large_set0_cache) {
-                            if (entry.tick != current_tick ||
-                                entry.view_generation != pre_fill_view_gen ||
-                                entry.cbuf_addr != primary->address ||
-                                entry.cbuf_offset != desc.cbuf_offset ||
-                                entry.stride != desc.stride || entry.count != desc.count ||
-                                entry.shift_left != desc.shift_left || entry.mask != desc.mask ||
-                                entry.handle_or_const != handle_or_const ||
-                                entry.type != desc.type ||
-                                entry.is_multisample != desc.is_multisample ||
-                                entry.via_header_index != via_header_index ||
-                                entry.is_rescaling != track_stage_rescaling ||
-                                entry.raw_handles.size() != desc.count) {
+                    u32 extra_or = 0;
+                    if (!desc.extra_terms.empty()) [[unlikely]] {
+                        for (const Shader::TextureHandleTerm& term : desc.extra_terms) {
+                            if (term.shift_left >= 32) {
                                 continue;
                             }
-                            bool raw_match = true;
-                            if (desc.stride == sizeof(u32)) {
-                                raw_match =
-                                    std::memcmp(entry.raw_handles.data(), raw_ptr,
-                                                static_cast<size_t>(desc.count) * sizeof(u32)) == 0;
-                            } else {
-                                const u32* const cached = entry.raw_handles.data();
-                                const u8* p = raw_ptr;
-                                const size_t stride = desc.stride;
-                                for (u32 e = 0; e < desc.count; ++e, p += stride) {
-                                    u32 v = 0;
-                                    std::memcpy(&v, p, sizeof(u32));
-                                    if (cached[e] != v) {
-                                        raw_match = false;
-                                        break;
-                                    }
-                                }
-                            }
-                            if (raw_match) {
-                                hit = &entry;
-                                break;
+                            if (const std::optional<Bound> extra_buf = bind(term.cbuf_index, 1)) {
+                                extra_or |= (extra_buf->Read(term.cbuf_offset) << term.shift_left) &
+                                            term.mask;
                             }
                         }
-                        if (hit != nullptr) {
-                            // Push only the deduplicated unique TIC/TSC handles so
-                            // FillGraphicsImageViews, CheckFeedbackLoop, and GetGraphicsSamplerId
-                            // still observe every silent guest TIC/TSC or texture update.
-                            for (const u32 tic_idx : hit->unique_tic_indices) {
-                                views.push_back({tic_idx});
-                            }
-                            for (const u32 tsc_idx : hit->unique_tsc_indices) {
-                                samplers.push_back(
-                                    memoize_samplers ? m_sampler_cache.Get(tsc_idx, lookup_sampler)
-                                                     : lookup_sampler(tsc_idx));
-                            }
-                            large_desc_records.push_back(LargeDescRecord{
-                                .hit_entry = hit,
-                                .pushed_views = static_cast<u32>(hit->unique_tic_indices.size()),
-                                .can_cache = true,
-                                .cbuf_addr = primary->address,
-                                .raw_cbuf_ptr = raw_ptr,
-                                .handle_or_const = handle_or_const,
-                            });
+                    }
+                    const u32 handle_or_const =
+                        (desc.has_secondary
+                             ? ((secondary << desc.secondary_shift_left) & desc.secondary_mask)
+                             : 0u) |
+                        desc.handle_or_bits | extra_or;
+                    const u8* const raw_ptr = primary->span + desc.cbuf_offset;
+
+                    LargeSet0ArrayCacheEntry* hit = nullptr;
+                    for (LargeSet0ArrayCacheEntry& entry : m_large_set0_cache) {
+                        if (entry.tick != current_tick ||
+                            entry.view_generation != pre_fill_view_gen ||
+                            entry.cbuf_addr != primary->address ||
+                            entry.cbuf_offset != desc.cbuf_offset || entry.stride != desc.stride ||
+                            entry.count != desc.count || entry.shift_left != desc.shift_left ||
+                            entry.mask != desc.mask || entry.handle_or_const != handle_or_const ||
+                            entry.type != desc.type ||
+                            entry.is_multisample != desc.is_multisample ||
+                            entry.via_header_index != via_header_index ||
+                            entry.is_rescaling != track_stage_rescaling ||
+                            entry.raw_handles.size() != desc.count) {
                             continue;
                         }
-                        // Miss on an eligible large cbuf array: decode handles directly from
-                        // raw_ptr.
-                        for (u32 element = 0; element < desc.count; ++element) {
-                            u32 raw_val = 0;
-                            std::memcpy(&raw_val,
-                                        raw_ptr + static_cast<size_t>(element) * desc.stride,
-                                        sizeof(u32));
-                            const u32 composed =
-                                ((raw_val << desc.shift_left) & desc.mask) | handle_or_const;
-                            const std::pair<u32, u32> handle =
-                                Tegra::Texture::TexturePair(composed, via_header_index);
-                            views.push_back({handle.first});
-                            samplers.push_back(memoize_samplers ? m_sampler_cache.Get(
-                                                                      handle.second, lookup_sampler)
-                                                                : lookup_sampler(handle.second));
+                        bool raw_match = true;
+                        if (desc.stride == sizeof(u32)) {
+                            raw_match =
+                                std::memcmp(entry.raw_handles.data(), raw_ptr,
+                                            static_cast<size_t>(desc.count) * sizeof(u32)) == 0;
+                        } else {
+                            const u32* const cached = entry.raw_handles.data();
+                            const u8* p = raw_ptr;
+                            const size_t stride = desc.stride;
+                            for (u32 e = 0; e < desc.count; ++e, p += stride) {
+                                u32 v = 0;
+                                std::memcpy(&v, p, sizeof(u32));
+                                if (cached[e] != v) {
+                                    raw_match = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if (raw_match) {
+                            hit = &entry;
+                            break;
+                        }
+                    }
+                    if (hit != nullptr) {
+                        // Push only the deduplicated unique TIC/TSC handles so
+                        // FillGraphicsImageViews, CheckFeedbackLoop, and GetGraphicsSamplerId
+                        // still observe every silent guest TIC/TSC or texture update.
+                        for (const u32 tic_idx : hit->unique_tic_indices) {
+                            views.push_back({tic_idx});
+                        }
+                        for (const u32 tsc_idx : hit->unique_tsc_indices) {
+                            samplers.push_back(memoize_samplers
+                                                   ? m_sampler_cache.Get(tsc_idx, lookup_sampler)
+                                                   : lookup_sampler(tsc_idx));
                         }
                         large_desc_records.push_back(LargeDescRecord{
-                            .hit_entry = nullptr,
-                            .pushed_views = desc.count,
+                            .hit_entry = hit,
+                            .pushed_views = static_cast<u32>(hit->unique_tic_indices.size()),
                             .can_cache = true,
                             .cbuf_addr = primary->address,
                             .raw_cbuf_ptr = raw_ptr,
@@ -440,35 +340,58 @@ void RasterizerMetal::ConfigureGraphicsResources(
                         });
                         continue;
                     }
+                    // Miss on an eligible large cbuf array: decode handles directly from raw_ptr.
+                    for (u32 element = 0; element < desc.count; ++element) {
+                        u32 raw_val = 0;
+                        std::memcpy(&raw_val, raw_ptr + static_cast<size_t>(element) * desc.stride,
+                                    sizeof(u32));
+                        const u32 composed =
+                            ((raw_val << desc.shift_left) & desc.mask) | handle_or_const;
+                        const std::pair<u32, u32> handle =
+                            Tegra::Texture::TexturePair(composed, via_header_index);
+                        views.push_back({handle.first});
+                        samplers.push_back(memoize_samplers
+                                               ? m_sampler_cache.Get(handle.second, lookup_sampler)
+                                               : lookup_sampler(handle.second));
+                    }
+                    large_desc_records.push_back(LargeDescRecord{
+                        .hit_entry = nullptr,
+                        .pushed_views = desc.count,
+                        .can_cache = true,
+                        .cbuf_addr = primary->address,
+                        .raw_cbuf_ptr = raw_ptr,
+                        .handle_or_const = handle_or_const,
+                    });
+                    continue;
                 }
-                ForEachTextureHandle(desc, bind, via_header_index, [&](auto handle) {
-                    views.push_back({handle.first});
-                    samplers.push_back(memoize_samplers
-                                           ? m_sampler_cache.Get(handle.second, lookup_sampler)
-                                           : lookup_sampler(handle.second));
-                });
-                large_desc_records.push_back(LargeDescRecord{.pushed_views = desc.count});
             }
-            add_views(info.image_descriptors, true);
-            stage_view_end[metal_index] = views.size();
-        });
+            ForEachTextureHandle(desc, bind, via_header_index, [&](auto handle) {
+                views.push_back({handle.first});
+                samplers.push_back(memoize_samplers
+                                       ? m_sampler_cache.Get(handle.second, lookup_sampler)
+                                       : lookup_sampler(handle.second));
+            });
+            large_desc_records.push_back(LargeDescRecord{.pushed_views = desc.count});
+        }
+        add_views(info.image_descriptors, true);
+        stage_view_end[metal_index] = views.size();
+    });
 
-        m_texture_cache.FillGraphicsImageViews<true>(std::span(views.data(), views.size()));
-        if (direct_image_count != 0 || runtime_sampler_count != 0) {
-            // Metal prepares its framebuffer before binding textures, which consumes the dirty
-            // flag.
-            bool targets_changed = m_direct_table_rt_generation != m_rt_dirty_generation;
-            m_direct_table_rt_generation = m_rt_dirty_generation;
-            for (;;) {
-                const u64 epoch = m_texture_cache.ImageViewEpoch();
-                runtime_table = &m_texture_cache.PrepareGraphicsTextureTable(
-                    direct_image_count, runtime_sampler_count, targets_changed);
-                if (views.empty() || epoch == m_texture_cache.ImageViewEpoch()) {
-                    break;
-                }
-                targets_changed = false;
-                m_texture_cache.FillGraphicsImageViews<true>(std::span(views.data(), views.size()));
+    m_texture_cache.FillGraphicsImageViews<true>(std::span(views.data(), views.size()));
+    const VideoCommon::RuntimeTextureTable* runtime_table = nullptr;
+    if (direct_image_count != 0 || runtime_sampler_count != 0) {
+        // Metal prepares its framebuffer before binding textures, which consumes the dirty flag.
+        bool targets_changed = m_direct_table_rt_generation != m_rt_dirty_generation;
+        m_direct_table_rt_generation = m_rt_dirty_generation;
+        for (;;) {
+            const u64 epoch = m_texture_cache.ImageViewEpoch();
+            runtime_table = &m_texture_cache.PrepareGraphicsTextureTable(
+                direct_image_count, runtime_sampler_count, targets_changed);
+            if (views.empty() || epoch == m_texture_cache.ImageViewEpoch()) {
+                break;
             }
+            targets_changed = false;
+            m_texture_cache.FillGraphicsImageViews<true>(std::span(views.data(), views.size()));
         }
     }
 
@@ -528,57 +451,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
     m_buffer_cache_runtime.SetPrimitiveRestart(ir_draw->raster->primitive_restart != 0,
                                                ir_draw->raster->restart_index,
                                                GuestTopology(ir_draw->command.args.topology));
-    if (reused_published_textures && owns_buffer_state) {
-        // The indirect arguments are resolved only while DrawIndirect has set them
-        m_buffer_cache.UpdateGeometryBuffers(is_indexed, /*is_indirect=*/true);
-        for_each_stage([&](size_t, size_t stage, const CompactStageInfo&) {
-            if (published_changes.uniforms[stage] != 0) {
-                m_buffer_cache.UpdateUniformBuffersMask(stage, published_changes.uniforms[stage]);
-            }
-        });
-        // A buffer joined meanwhile cleared the bindings of the slots kept from the last draw
-        if (m_buffer_cache.BindingSignal() != published_now.buffer_binding) {
-            m_buffer_cache.UpdateGraphicsBuffers(is_indexed);
-        }
-    } else {
-        m_buffer_cache.UpdateGraphicsBuffers(is_indexed);
-        if (can_use_published && pipeline.BindsOnlyUniformBuffers()) {
-            m_buffer_cache.SetGraphicsStateOwner(&pipeline);
-        }
-    }
+    m_buffer_cache.UpdateGraphicsBuffers(is_indexed);
     m_buffer_cache.BindHostGeometryBuffers(is_indexed);
-
-    if (can_use_published) {
-        const u64 post_view_binding = m_texture_cache.ViewBindingSignal();
-        const u64 post_view_content = m_texture_cache.ViewContentSignal();
-        GraphicsPipeline::PublishedHandles& pub = pipeline.EnsurePublishedHandles();
-        const VideoCommon::Bindings::WatchedSlotTable& wtable = pipeline.WatchedSlots();
-        const VideoCommon::Bindings::UniformSignals& usig = maxwell3d->UniformSignals();
-        pub.stamp = published_now;
-        pub.stamp.view_binding =
-            m_texture_cache.GraphicsTablesTracked() ? post_view_binding : 0;
-        pub.stamp.view_content = post_view_content;
-        pub.stamp.buffer_binding = m_buffer_cache.BindingSignal();
-        pub.stamp.buffer_content = m_buffer_cache.ContentSignal();
-        pub.uniforms.Take(
-            wtable, usig, pub.stamp.mapping,
-            [&](size_t stage, u32 slot) noexcept {
-                const Tegra::Engines::ConstBufferInfo& cb =
-                    maxwell3d->state.shader_stages[stage].const_buffers[slot];
-                return m_buffer_cache.UniformBufferDeviceRange(stage, slot, cb.enabled, cb.size);
-            },
-            [&](size_t stage, u32 slot) noexcept {
-                const VideoCommon::BufferId id = m_buffer_cache.UniformBufferId(stage, slot);
-                return std::pair<u32, u32>{id.index, m_buffer_cache.BufferWriteVersion(id)};
-            });
-        if (!reused_published_textures) {
-            pub.views.assign(views.begin(), views.end());
-            pub.samplers.assign(samplers.begin(), samplers.end());
-            pub.stage_view_end = stage_view_end;
-            pub.large_desc_count = static_cast<u32>(large_desc_records.size());
-        }
-        pub.valid = true;
-    }
 
     const VtgEmulation* const vtg = pipeline.VtgParams();
     VtgArguments vtg_arguments;
@@ -712,16 +586,6 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 continue;
             }
             const LargeDescRecord& large_rec = large_desc_records[large_rec_it++];
-            const bool use_slots = pipeline.UsesSlotTables() && desc.count >= 64;
-            const auto resolve_image = [&](VideoCommon::ImageViewId id, const ImageView& view) {
-                return use_slots ? m_texture_cache_runtime.SampledImageId(id, view, desc)
-                                 : view.ResourceId(desc.type, desc.is_multisample);
-            };
-            const auto resolve_sampler = [&](VideoCommon::SamplerId id, const ImageView& view) {
-                MTL::SamplerState* const state = SamplerFor(*last_sampler_ptr, view);
-                return use_slots ? m_texture_cache_runtime.SampledSamplerId(id, *last_sampler_ptr, state)
-                                 : last_sampler_ptr->ResourceId(state);
-            };
             if (large_rec.hit_entry != nullptr) {
                 LargeSet0ArrayCacheEntry& entry = *large_rec.hit_entry;
                 const size_t u_tic = entry.unique_tic_indices.size();
@@ -785,14 +649,15 @@ void RasterizerMetal::ConfigureGraphicsResources(
                             desc_rescaled |= m_texture_cache.IsRescaling(view);
                         }
                         any_volume_copy |= view.HasVolumeCopy();
-                        const u64 resolved_id = resolve_image(view_id, view);
+                        const u64 resolved_id = view.ResourceId(desc.type, desc.is_multisample);
                         if (desc.samples_from_binding) [[unlikely]] {
                             VideoCommon::CheckQueriedTextureSamples(desc.is_multisample,
                                                                     view.Samples());
                         }
                         if (resolved_id != 0) {
                             texture_id = resolved_id;
-                            sampler_id_value = resolve_sampler(sampler_id, view);
+                            sampler_id_value =
+                                last_sampler_ptr->ResourceId(SamplerFor(*last_sampler_ptr, view));
                         }
                     }
                     entry.slots[element] = texture_id;
@@ -875,14 +740,15 @@ void RasterizerMetal::ConfigureGraphicsResources(
                     if (fill_slot != nullptr) {
                         any_volume_copy |= view.HasVolumeCopy();
                     }
-                    const u64 resolved_id = resolve_image(view_id, view);
+                    const u64 resolved_id = view.ResourceId(desc.type, desc.is_multisample);
                     if (desc.samples_from_binding) [[unlikely]] {
                         VideoCommon::CheckQueriedTextureSamples(desc.is_multisample,
                                                                 view.Samples());
                     }
                     if (resolved_id != 0) {
                         texture_id = resolved_id;
-                        sampler_id_value = resolve_sampler(sampler_id, view);
+                        sampler_id_value =
+                            last_sampler_ptr->ResourceId(SamplerFor(*last_sampler_ptr, view));
                     }
                 }
                 if (fill_slot != nullptr) {

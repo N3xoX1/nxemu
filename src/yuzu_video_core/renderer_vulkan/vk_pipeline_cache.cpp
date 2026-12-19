@@ -998,20 +998,6 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
     };
     // Pointer windows are bound by graphics pipelines and need 64-bit integers in shaders
     graphics_host_info = host_info;
-    // A table cannot select a sampler variant based on the sampled view, or identify
-    // individual attachment reads. Keep those decisions on the CPU when requested.
-    if (const BindlessHeap* const heap = texture_cache.GetRuntime().Bindless()) {
-        // Every graphics layout holds the global set: direct tables and arrays get what it leaves
-        graphics_host_info.max_bindless_descriptors_per_stage =
-            std::min(graphics_host_info.max_bindless_descriptors_per_stage, heap->PerDrawRoom());
-    }
-    if (texture_cache.GetRuntime().Bindless() && !videoSettings.barrier_feedback_loops &&
-        !videoSettings.resolution_info.active &&
-        (videoSettings.max_anisotropy == AnisotropyMode::Default ||
-         videoSettings.max_anisotropy == AnisotropyMode::Automatic)) {
-        graphics_host_info.direct_texture_threshold =
-            device.IsKhrPushDescriptorSupported() ? 17U : 1U;
-    }
     graphics_host_info.support_pointer_windows = device.IsShaderInt64Supported();
 
     if (device.GetMaxVertexInputAttributes() < Maxwell::NumVertexAttributes ||
@@ -1165,11 +1151,8 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
     }
 
     u64* recipe_prefix{};
-    GraphicsPipeline* const next{
-        current_pipeline
-            ? current_pipeline->Next(graphics_key, graphics_cbuf_size_state.HasActiveCbufSizes(),
-                                     recipe_prefix)
-            : nullptr};
+    GraphicsPipeline* const next{current_pipeline ? current_pipeline->Next(graphics_key, recipe_prefix)
+                                                  : nullptr};
     if (guest_recipe_recorder) {
         guest_recipe_recorder->Observe(*maxwell3d, graphics_key, dynamic_features, recipe_prefix,
                                        vertex_inputs);
@@ -1257,13 +1240,6 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
     };
     if(const char* output=std::getenv("NXEMU_NXSHADER_RUNTIME_REPORT");output && *output)
         runtime_report=std::make_unique<VideoCommon::ShaderProfile::Runtime::Report>(std::filesystem::u8path(output));
-    const VkPhysicalDeviceProperties native_properties = device.GetPhysical().GetProperties();
-    const std::string layout_key = VideoCommon::ShaderProfile::VulkanLayoutKey(
-        texture_cache.GetRuntime().Bindless() != nullptr, device.GetDriverID(),
-        device.GetDriverVersion(),
-        {reinterpret_cast<const char*>(native_properties.pipelineCacheUUID), VK_UUID_SIZE}) +
-        "-" + std::to_string(graphics_host_info.direct_texture_threshold);
-    // The .nxc stores guest environments, recompiled for the active layout.
     pipeline_cache_filename = base_dir / "vulkan.nxc";
     capture_context = VideoCommon::ShaderProfile::ValidContext(content_identity) ? std::string(content_identity) : std::string{};
     // Unidentified content (RomFS mods, unrecognized dumps) still reloads its own local
@@ -1298,7 +1274,7 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
     }
 
     if (use_vulkan_pipeline_cache) {
-        vulkan_pipeline_cache_filename = base_dir / ("vulkan_pipelines-" + layout_key + ".bin");
+        vulkan_pipeline_cache_filename = base_dir / "vulkan_pipelines.bin";
         vulkan_pipeline_cache =
             LoadVulkanPipelineCache(vulkan_pipeline_cache_filename, CACHE_VERSION);
     }
@@ -1667,8 +1643,6 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
         // A file people chose is refused by name when it is not a shader file.
         if(importing && !profile_bytes.starts_with(VideoCommon::ShaderProfile::ProfileMagic))throw std::runtime_error("Expected a compressed NXShader profile");
         const std::string profile_hash=VideoCommon::ShaderProfile::ResourceSha256(profile_bytes);
-        flags |= u32(texture_cache.GetRuntime().Bindless() != nullptr) << bit++;
-        flags |= graphics_host_info.direct_texture_threshold << bit;
         import_stamp=VideoCommon::ShaderProfile::ImportIdentity(profile_hash,content_identity,title_id,flags,CACHE_VERSION);
         integration_stamp=import_stamp.empty()?VideoCommon::ShaderProfile::ResourceSha256(
             "local-unidentified-integration-1:"+profile_hash+":"+std::to_string(title_id)+":"+std::to_string(flags)+":"+std::to_string(CACHE_VERSION)):import_stamp;
@@ -2133,7 +2107,7 @@ void PipelineCache::LoadDiskResources(u64 title_id, std::stop_token stop_loading
     if ((cached_store_valid || import_records_ready) && modern_loaded) {
         const VkPhysicalDeviceProperties properties=device.GetPhysical().GetProperties();
         std::string scope="native-warmup-2:" __DATE__ ":" __TIME__;
-        scope+=":"+layout_key+":"+std::to_string(CACHE_VERSION)+":"+std::to_string(properties.vendorID)+
+        scope+=":"+std::to_string(CACHE_VERSION)+":"+std::to_string(properties.vendorID)+
             ":"+std::to_string(properties.deviceID)+":"+std::to_string(device.GetDriverVersion())+
             ":"+std::to_string(device.GetDriverID())+":"+std::string(device.GetModelName());
         scope.append(reinterpret_cast<const char*>(properties.pipelineCacheUUID),VK_UUID_SIZE);
@@ -3147,7 +3121,6 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
 
     const Shader::IR::Program* previous_stage{};
     Shader::Backend::Bindings binding;
-    binding.descriptor_set = texture_cache.GetRuntime().Bindless() ? 1U : 0U;
 
     // Without host geometry shaders, the vertex and geometry shaders run as compute shaders
     // before the draw and a generated vertex shader feeds their output to the rasterizer
@@ -3307,48 +3280,17 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
                                        videoSettings.barrier_feedback_loops &&
                                        !vtg_replaces_stages};
     u32 screen_position_generics{};
-    const auto is_emitted_stage = [&](size_t index) {
+    for (size_t index = uses_vertex_a && uses_vertex_b ? 1 : 0; index < Maxwell::MaxShaderProgram;
+         ++index) {
         const bool is_emulated_stage = layer_source_program != nullptr &&
                                        index == static_cast<u32>(Maxwell::ShaderType::Geometry);
         if (key.unique_hashes[index] == 0 && !is_emulated_stage) {
-            return false;
-        }
-        if (forwarded_layer && index == geometry_index) {
-            return false;
-        }
-        return !(vtg_replaces_stages && (index == 1 || index == geometry_index));
-    };
-    const size_t first_stage = uses_vertex_a && uses_vertex_b ? 1 : 0;
-    // Every stage of a pipeline shares one layout: decide before emitting the first one. Sampled
-    // textures of graphics draws only: texture tables, rectangles and the compute stages of
-    // VTG and transform feedback stay on per-draw descriptors.
-    bool use_bindless = binding.descriptor_set != 0 && !vtg_info;
-    size_t texture_count{};
-    size_t draw_descriptors{};
-    for (size_t index = first_stage; use_bindless && index < Maxwell::MaxShaderProgram; ++index) {
-        if (!is_emitted_stage(index)) {
             continue;
         }
-        const Shader::Info& info = programs[index].info;
-        use_bindless = info.runtime_sampler_count == 0 && !info.uses_pointer_windows;
-        draw_descriptors += NumDescriptorUpdateEntries(device, info);
-        for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
-            use_bindless &= !desc.is_direct && desc.type != Shader::TextureType::Color2DRect &&
-                            desc.type != Shader::TextureType::Buffer;
-            texture_count += desc.count;
+        if (forwarded_layer && index == geometry_index) {
+            continue;
         }
-    }
-    // The slot pairs share the pointer-window range. Larger arrays retain the table cache.
-    use_bindless &= texture_count != 0 &&
-                    texture_count <= Shader::Backend::SPIRV::PointerWindowWords{}.size();
-    // Small sets that fit in a push descriptor need only one combined fetch on NVIDIA.
-    if (device.GetDriverID() == VK_DRIVER_ID_NVIDIA_PROPRIETARY &&
-        device.IsKhrPushDescriptorSupported() && draw_descriptors <= device.MaxPushDescriptors()) {
-        use_bindless = false;
-    }
-    binding.bindless_textures = use_bindless;
-    for (size_t index = first_stage; index < Maxwell::MaxShaderProgram; ++index) {
-        if (!is_emitted_stage(index)) {
+        if (vtg_replaces_stages && (index == 1 || index == geometry_index)) {
             continue;
         }
         UNIMPLEMENTED_IF(index == 0);
@@ -3386,11 +3328,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
             }
             runtime_info.vertex_input_locations = mapping.locations;
         }
-        if (use_bindless) {
-            for (Shader::TextureDescriptor& desc : program.info.texture_descriptors) {
-                desc.is_bindless = true;
-            }
-        } else if (large_texture_arrays_in_table) {
+        if (large_texture_arrays_in_table) {
             // Bindless arrays seldom change between draws. The host keeps set 1 bound.
             for (Shader::TextureDescriptor& desc : program.info.texture_descriptors) {
                 desc.in_table_set = !desc.is_direct && desc.count >= LARGE_IMAGE_ARRAY_SIZE;
