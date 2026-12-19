@@ -658,6 +658,8 @@ GraphicsPipeline::GraphicsPipeline(
         if (!info) {
             continue;
         }
+        reads_draw_id |= info->loads[Shader::IR::Attribute::DrawID] ||
+                         info->passthrough[Shader::IR::Attribute::DrawID];
         (*build_stage_infos)[stage] = *info;
         stage_slots[stage] = static_cast<u8>(stage_infos.size());
         stage_infos.emplace_back(*info);

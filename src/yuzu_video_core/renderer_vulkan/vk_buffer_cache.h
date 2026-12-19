@@ -212,6 +212,17 @@ public:
 
     void ClearBuffer(VkBuffer dest_buffer, u32 offset, size_t size, u32 value);
 
+    // A direct draw can address a subrange with firstIndex. Indirect arguments,
+    // converted indices and compute-emulated vertex stages keep the original binding.
+    void BeginIndexBinding(bool direct) noexcept {
+        rebase_indices = direct;
+        first_index_bias = 0;
+    }
+
+    [[nodiscard]] u32 FirstIndexBias() const noexcept {
+        return first_index_bias;
+    }
+
     void BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format, u32 num_indices,
                          u32 base_vertex, VkBuffer buffer, u32 offset, u32 size);
 
@@ -341,6 +352,8 @@ private:
     Scheduler& scheduler;
     StagingBufferPool& staging_pool;
     GuestDescriptorQueue& guest_descriptor_queue;
+    bool rebase_indices{};
+    u32 first_index_bias{};
     StreamUniformRef last_stream_uniform{};
 
     static constexpr uint64_t PrefetchRingSize = uint64_t{32} << 20;

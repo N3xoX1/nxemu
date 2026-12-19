@@ -56,6 +56,37 @@ using VideoCommon::ImageViewId;
 using VideoCommon::ImageViewType;
 
 namespace {
+// Any intervening state, query, barrier or render pass command ends the batch.
+struct IndexedDrawBatch {
+    static constexpr u32 Capacity = 4;
+    const GraphicsPipeline* pipeline;
+    u32 instances;
+    u32 first_instance;
+    u32 count;
+    std::array<VkMultiDrawIndexedInfoEXT, Capacity> draws;
+
+    bool TryAppend(const IndexedDrawBatch& next) noexcept {
+        if (count == Capacity || pipeline != next.pipeline || instances != next.instances ||
+            first_instance != next.first_instance) {
+            return false;
+        }
+        draws[count++] = next.draws[0];
+        return true;
+    }
+
+    void operator()(vk::CommandBuffer cmdbuf, vk::CommandBuffer) const {
+        if (!pipeline->IsBuilt()) {
+            return;
+        }
+        if (count == 1) {
+            cmdbuf.DrawIndexed(draws[0].indexCount, instances, draws[0].firstIndex,
+                               draws[0].vertexOffset, first_instance);
+        } else {
+            cmdbuf.DrawMultiIndexed(draws.data(), count, instances, first_instance);
+        }
+    }
+};
+
 struct DrawParams {
     u32 base_instance;
     u32 num_instances;
@@ -217,6 +248,9 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
     if (pipeline->WritesStorage() || blocks.transform_feedback->enable != 0) {
         has_storage_writes = true;
     }
+    buffer_cache_runtime.BeginIndexBinding(is_indexed && !is_indirect_draw &&
+                                           !pipeline->IsVtgAsCompute() &&
+                                           !pipeline->IsTransformFeedbackEmulated());
     pipeline->Configure(is_indexed, is_indirect_draw);
     image_write_stages |= pipeline->ImageWriteStages();
 
@@ -332,7 +366,20 @@ void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, u32 instance_count
             DrawVtgAsCompute(pipeline);
             return;
         }
-        const DrawParams draw_params{MakeDrawParams(ir_draw->command.args)};
+        DrawParams draw_params{MakeDrawParams(ir_draw->command.args)};
+        draw_params.first_index += buffer_cache_runtime.FirstIndexBias();
+        if (draw_params.is_indexed && device.MaxMultiDrawCount() >= IndexedDrawBatch::Capacity &&
+            pipeline->CanGroupDraws() && !ir_draw->transform_feedback->enable) {
+            scheduler.RecordBatch(IndexedDrawBatch{
+                .pipeline = pipeline,
+                .instances = draw_params.num_instances,
+                .first_instance = draw_params.base_instance,
+                .count = 1,
+                .draws = {VkMultiDrawIndexedInfoEXT{draw_params.first_index, draw_params.num_vertices,
+                                                    static_cast<s32>(draw_params.base_vertex)}},
+            });
+            return;
+        }
         scheduler.Record([pipeline, draw_params](vk::CommandBuffer cmdbuf) {
             if (!pipeline->IsBuilt()) {
                 return;

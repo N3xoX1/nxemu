@@ -236,6 +236,10 @@ public:
         return image_write_stages;
     }
 
+    [[nodiscard]] bool CanGroupDraws() const noexcept {
+        return !reads_draw_id && !writes_storage && !captures_outputs && !xfb && !vtg;
+    }
+
     /// True when the shaders write to buffers or images, on top of the render targets.
     [[nodiscard]] bool WritesStorage() const noexcept {
         return writes_storage;
@@ -533,6 +537,7 @@ private:
     bool dynamic_topology{};
     /// Native transform feedback: the capture buffers are resolved at each draw
     bool captures_outputs{};
+    bool reads_draw_id{};
     bool writes_storage{};
     /// A stage searches storage buffer windows over memory reached through loaded pointers
     bool uses_pointer_windows{};

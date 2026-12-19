@@ -6,6 +6,7 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -1079,6 +1080,7 @@ void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat
     VkIndexType vk_index_type = MaxwellToVK::IndexFormat(index_format);
     VkDeviceSize vk_offset = offset;
     VkBuffer vk_buffer = buffer;
+    first_index_bias = 0;
     if (topology == PrimitiveTopology::Quads || topology == PrimitiveTopology::QuadStrip) {
         vk_index_type = VK_INDEX_TYPE_UINT32;
         std::tie(vk_buffer, vk_offset) =
@@ -1090,6 +1092,17 @@ void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat
             // The binding includes firstIndex's prefix; DrawIndexed still uses
             // that firstIndex after conversion. Never read beyond the guest range.
             std::tie(vk_buffer, vk_offset) = uint8_pass->Assemble(size, buffer, offset);
+        }
+    }
+    if (rebase_indices && vk_buffer != VK_NULL_HANDLE && vk_buffer == buffer &&
+        index_format != IndexFormat::UnsignedByte &&
+        topology != PrimitiveTopology::Quads && topology != PrimitiveTopology::QuadStrip &&
+        (vk_index_type == VK_INDEX_TYPE_UINT16 || vk_index_type == VK_INDEX_TYPE_UINT32)) {
+        const u32 stride = vk_index_type == VK_INDEX_TYPE_UINT16 ? 2 : 4;
+        if (offset % stride == 0 && u64{base_vertex} + num_indices <= size / stride &&
+            u64{offset} + size <= std::numeric_limits<u32>::max()) {
+            first_index_bias = offset / stride;
+            vk_offset = 0;
         }
     }
     if (vk_buffer == VK_NULL_HANDLE) {

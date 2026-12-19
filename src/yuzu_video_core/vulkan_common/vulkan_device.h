@@ -57,6 +57,7 @@ VK_DEFINE_HANDLE(VmaAllocator)
     FEATURE(KHR, PortabilitySubset, PORTABILITY_SUBSET, portability_subset)                        \
     FEATURE(EXT, PrimitiveTopologyListRestart, PRIMITIVE_TOPOLOGY_LIST_RESTART,                    \
             primitive_topology_list_restart)                                                       \
+    FEATURE(EXT, MultiDraw, MULTI_DRAW, multi_draw)                                               \
     FEATURE(EXT, ProvokingVertex, PROVOKING_VERTEX, provoking_vertex)                              \
     FEATURE(EXT, Robustness2, ROBUSTNESS_2, robustness2)                                           \
     FEATURE(EXT, TransformFeedback, TRANSFORM_FEEDBACK, transform_feedback)                        \
@@ -781,6 +782,12 @@ public:
         return extensions.conservative_rasterization;
     }
 
+    u32 MaxMultiDrawCount() const noexcept {
+        return extensions.multi_draw && features.multi_draw.multiDraw
+                   ? properties.multi_draw.maxMultiDrawCount
+                   : 0;
+    }
+
     /// Returns true if the device supports VK_EXT_provoking_vertex.
     bool IsExtProvokingVertexSupported() const {
         return extensions.provoking_vertex;
@@ -1023,6 +1030,7 @@ private:
         VkPhysicalDeviceFloatControlsProperties float_controls{};
         VkPhysicalDevicePushDescriptorPropertiesKHR push_descriptor{};
         VkPhysicalDeviceSubgroupSizeControlProperties subgroup_size_control{};
+        VkPhysicalDeviceMultiDrawPropertiesEXT multi_draw{};
         VkPhysicalDeviceTransformFeedbackPropertiesEXT transform_feedback{};
 
         VkPhysicalDeviceProperties properties{};

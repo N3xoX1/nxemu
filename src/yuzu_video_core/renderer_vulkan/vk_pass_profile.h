@@ -153,6 +153,7 @@ public:
         instrumented.vkCmdPipelineBarrier = Barrier;
         Track<&vk::DeviceDispatch::vkCmdDraw, &Segment::draws>();
         Track<&vk::DeviceDispatch::vkCmdDrawIndexed, &Segment::draws>();
+        Track<&vk::DeviceDispatch::vkCmdDrawMultiIndexedEXT, &Segment::draws>();
         Track<&vk::DeviceDispatch::vkCmdDrawIndirect, &Segment::draws>();
         Track<&vk::DeviceDispatch::vkCmdDrawIndexedIndirect, &Segment::draws>();
         Track<&vk::DeviceDispatch::vkCmdDrawIndirectCount, &Segment::draws>();
