@@ -124,7 +124,8 @@ private:
     mutable std::mutex m_mod_mutex;
     std::vector<RegisteredModule> m_modules;  // sorted by base_addr
 
-    Shard m_shards[kNumShards];
+    // 42 KiB: on the heap, since tests and tools keep their tiers (and this profiler) on the stack
+    std::vector<Shard> m_shards = std::vector<Shard>(kNumShards);
     std::atomic<uint64_t> m_calls_recorded{0};
     std::atomic<uint64_t> m_promoted{0};
     std::atomic<uint64_t> m_compiled{0};

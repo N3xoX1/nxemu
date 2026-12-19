@@ -43,6 +43,10 @@ using namespace NxCpu::Aot;
         }                                                                                   \
     } while (0)
 
+// The tests keep their tiers as locals, up to 19 in one function, and Windows gives the main
+// thread a 1 MiB stack: a large tier overflows it in whichever call below goes deepest.
+static_assert(sizeof(AotBackgroundTier) <= 4096);
+
 namespace {
 
 uint64_t NXEMU_AOT_CALLBACK TestClock(AotGuestState* state, uint32_t num) noexcept {
@@ -2068,7 +2072,8 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
         s27_tier.WaitIdle();
         for (uint64_t p : pcs) CHECK(s27_tier.Lookup(p) != nullptr);
 
-        std::vector<uint8_t> wt_map(0x200, 1);
+        // L0 marks for kWtL2 pages, then the L2 summary at kWtL2 and the L1 summary at kWtL1
+        std::vector<uint8_t> wt_map(4096, 1);
 
         // Verify dense O(1) jump table for all 8 cases + out-of-bounds default
         for (uint64_t cidx = 0; cidx <= 9; ++cidx) {
@@ -3061,9 +3066,11 @@ AOT_TEST_NOINLINE void TestSeries27Features(const std::filesystem::path& dir) {
                     for (uint64_t k = 0; k < guard; ++k) CHECK(mem[dst + len + k] == 0xEE);
                     if (len > 0) {
                         for (uint64_t pg = dst >> 12; pg <= (dst + len - 1) >> 12; ++pg) {
+                            const uint64_t l2 = kWtL2 + (pg >> 9);
+                            const uint64_t l1 = kWtL1 + (pg >> 18);
                             CHECK(wt_map[pg] != 0);
-                            CHECK(wt_map[kWtL2 + (pg >> 9)] != 0);
-                            CHECK(wt_map[kWtL1 + (pg >> 18)] != 0);
+                            CHECK(l2 < wt_map.size() && wt_map[l2] != 0);
+                            CHECK(l1 < wt_map.size() && wt_map[l1] != 0);
                         }
                     }
                 }
