@@ -1082,7 +1082,7 @@ void RasterizerMetal::Clear(u32 layer_count) {
         aspects.color ? 1u << aspects.color_target : 0u, aspects.depth || aspects.stencil);
 }
 
-void RasterizerMetal::DispatchCompute() {
+void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& command) {
     CommitPendingReadbacks();
     // Drains the guest's pending sync requests, see Clear().
     m_gpu.TickWork();
@@ -1092,7 +1092,7 @@ void RasterizerMetal::DispatchCompute() {
     // See the note in Clear(): the same FlushWork()/++m_draw_counter pair is
     // out here for the same bisect, and for the same Z-A striping.
 
-    ComputePipeline* const pipeline = m_pipeline_cache.CurrentComputePipeline();
+    ComputePipeline* const pipeline = m_pipeline_cache.CurrentComputePipeline(command);
     if (pipeline == nullptr) {
         static std::atomic<u32> skipped{0};
         const u32 n = ++skipped;
@@ -1113,8 +1113,6 @@ void RasterizerMetal::DispatchCompute() {
     if (!pipeline->IsBuilt()) {
         m_scheduler.Flush();
     }
-
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd = kepler_compute->launch_description;
 
     // Close any open render pass (and fire any pending pass-boundary flush) BEFORE
     // ConfigureComputeResources binds buffers and stamps MarkUsage()/argument buffers,
@@ -1223,13 +1221,13 @@ void RasterizerMetal::DispatchCompute() {
     // the QMD's grid_dim fields are stale for one.
     const std::optional<GPUVAddr> indirect =
         Metal::Options::IndirectCompute()
-            ? kepler_compute->GetIndirectComputeAddress()
+            ? command.indirect_address
             : std::nullopt;
     if (indirect) {
         static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
         // The arguments are only read; what the GPU wrote there must still reach the guest.
         static constexpr VideoCommon::ObtainBufferOperation post_op = VideoCommon::ObtainBufferOperation::DoNothing;
-        static constexpr u32 DISPATCH_ARGS_SIZE = 12; // three u32 group counts
+        static constexpr u32 DISPATCH_ARGS_SIZE = VideoCommon::IR::ComputeCommand::ArgumentBytes;
         {
             std::scoped_lock lock{m_buffer_cache.mutex};
             const auto [indirect_buffer, indirect_offset] =
@@ -1288,7 +1286,7 @@ void RasterizerMetal::DispatchCompute() {
     }
 
     const MTL::Size grid =
-        MTL::Size::Make(qmd.grid_dim_x, qmd.grid_dim_y, qmd.grid_dim_z);
+        MTL::Size::Make(command.grid[0], command.grid[1], command.grid[2]);
     if (grid.width == 0 || grid.height == 0 || grid.depth == 0) {
         return;
     }

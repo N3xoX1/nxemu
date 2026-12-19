@@ -102,6 +102,7 @@ add_library(video_core STATIC
     ir/block_delta.h
     ir/depth_compare.h
     ir/draw_blocks.h
+    ir/compute_command.h
     ir/ir_types.h
     ir/maxwell_frontend.cpp
     ir/maxwell_frontend.h

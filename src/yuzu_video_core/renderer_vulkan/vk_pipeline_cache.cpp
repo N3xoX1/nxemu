@@ -1181,25 +1181,19 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
     return CurrentGraphicsPipelineSlowPath();
 }
 
-ComputePipeline* PipelineCache::CurrentComputePipeline() {
+ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::ComputeCommand& command) {
     if (progressive_warmup) progressive_warmup->PublishReady();
     const ShaderInfo* const shader{ComputeShader()};
     if (!shader) {
         return nullptr;
     }
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd{kepler_compute->launch_description};
     ComputePipelineCacheKey key{
         .unique_hash = shader->unique_hash,
-        .shared_memory_size = qmd.shared_alloc,
-        .workgroup_size{qmd.block_dim_x, qmd.block_dim_y, qmd.block_dim_z},
-        .texture_table_size = std::min(kepler_compute->regs.tic.limit + 1U, 1U << 20),
+        .shared_memory_size = command.shared_memory_size,
+        .workgroup_size = command.workgroup,
+        .cbuf_sizes = command.PipelineSizes(cbuf_size_dependencies.Mask(shader->unique_hash)),
+        .texture_table_size = command.texture_table_size,
     };
-    const u32 size_mask = qmd.const_buffer_enable_mask.Value() &
-                          cbuf_size_dependencies.Mask(shader->unique_hash);
-    for (size_t bank = 0; bank < key.cbuf_sizes.size(); ++bank) {
-        key.cbuf_sizes[bank] = ((size_mask >> bank) & 1) != 0
-                                  ? qmd.const_buffer_config[bank].size.Value() : 0;
-    }
     if(runtime_report)quarantined_compute.Requested(key);
     // Each pipeline serves one key; its first dispatch of the session is recorded.
     const auto recorded = [&](ComputePipeline* pipeline) {

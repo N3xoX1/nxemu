@@ -16,6 +16,7 @@
 
 #include "video_settings.h"
 #include "yuzu_video_core/engines/draw_manager.h"
+#include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/word_stream.h"
 #include "yuzu_video_core/ir/block_delta.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
@@ -198,6 +199,38 @@ void TestWholeRenderArea() {
     // An empty area must still say which way is up
     regs->surface_clip.height.Assign(0);
     Check(std::signbit(Viewports(*regs).viewports[0].height), "an empty area keeps its origin");
+}
+
+void TestComputeLaunch() {
+    Tegra::Engines::KeplerCompute::LaunchParams launch{};
+    launch.grid_dim_x.Assign(70001);
+    launch.grid_dim_y.Assign(27);
+    launch.grid_dim_z.Assign(3);
+    launch.block_dim_x.Assign(16);
+    launch.block_dim_y.Assign(4);
+    launch.block_dim_z.Assign(2);
+    launch.shared_alloc.Assign(32768);
+    launch.const_buffer_enable_mask.Assign(0x81);
+    launch.const_buffer_config[0].size.Assign(16);
+    launch.const_buffer_config[1].size.Assign(42);
+    launch.const_buffer_config[7].size.Assign(65537);
+
+    const ComputeCommand direct = launch.LowerDispatch(std::nullopt, 128);
+    Check(!direct.indirect_address && direct.grid == ComputeCommand::Dimensions{70001, 27, 3},
+          "direct compute grid");
+    Check(direct.workgroup == ComputeCommand::Dimensions{16, 4, 2} &&
+              direct.shared_memory_size == 32768 && direct.texture_table_size == 128,
+          "compute pipeline geometry");
+    Check(direct.PipelineSizes(0x83) == std::array<u32, 8>{16, 0, 0, 0, 0, 0, 0, 65537} &&
+              direct.PipelineSizes(1) == std::array<u32, 8>{16},
+          "ignore disabled and unobserved constant buffers");
+
+    const ComputeCommand indirect = launch.LowerDispatch(0x100000040ULL, 1);
+    launch.grid_dim_x.Assign(0);
+    Check(indirect.indirect_address == 0x100000040ULL && indirect.grid == direct.grid &&
+              ComputeCommand::ArgumentBytes == 12, "indirect dispatch and captured fallback");
+    Check(launch.LowerDispatch(0, 1).indirect_address.has_value(), "zero is a valid address");
+    Check(!launch.LowerDispatch(std::nullopt, 1).indirect_address, "no stale indirect address");
 }
 
 void TestTargets() {
@@ -1081,6 +1114,7 @@ int main() {
     TestStateChanges();
     TestBlockWords();
     TestWholeRenderArea();
+    TestComputeLaunch();
     TestTargets();
     TestVertexBuffers();
     TestPrograms();
