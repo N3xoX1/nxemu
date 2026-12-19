@@ -71,10 +71,10 @@ namespace Tegra::Engines {
 
 class AccelerateDMAInterface {
 public:
-    /// Write the value to the register identified by method.
-    virtual bool BufferCopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount) = 0;
+    /// Return false to keep the tracked CPU fallback.
+    virtual bool BufferCopy(const VideoCommon::IR::BufferCopyCommand&) = 0;
 
-    virtual bool BufferClear(GPUVAddr src_address, u64 amount, u32 value) = 0;
+    virtual bool BufferClear(const VideoCommon::IR::BufferClearCommand&) = 0;
 
     virtual bool ImageToBuffer(const DMA::ImageCopy& copy_info, const DMA::ImageOperand& src,
                                const DMA::BufferOperand& dst) = 0;
@@ -241,7 +241,7 @@ public:
     explicit MaxwellDMA(MemoryManager& memory_manager_);
     ~MaxwellDMA() override;
 
-    /// Write the value to the register identified by method.
+    /// Return false to keep the tracked CPU fallback.
     void CallMethod(u32 method, u32 method_argument, bool is_last_call) override;
 
     /// Write multiple values to the register identified by method.

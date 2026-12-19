@@ -9,6 +9,7 @@
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/engines/puller.h"
 #include "yuzu_video_core/gpu_write_history.h"
+#include "yuzu_video_core/ir/control_command.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/macro/macro.h"
 #include <algorithm>
@@ -62,10 +63,8 @@ struct Raster {
     ++calls;
     return accelerate();
   }
-  void WaitForIdle() {}
-  void FragmentBarrier() {}
+  void Synchronize(VideoCommon::IR::SyncCommand) {}
   void InvalidateGPUCache() {}
-  void TiledCacheBarrier() {}
   void ApplyUniformPrefetch(size_t, u32, const VideoCommon::UniformPrefetch &) {}
   void ResetUniformPrefetch(u64) {}
   void ReleaseDrawLocks() {}

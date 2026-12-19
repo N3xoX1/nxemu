@@ -238,6 +238,24 @@ enum class SurfaceKind : std::uint8_t {
     Volume,  ///< slices of one 3D surface
 };
 
+/// Queries may run between draws, after state changes that have not produced a draw block.
+struct FeedbackState {
+    struct Buffer {
+        std::uint32_t stream;
+        std::uint32_t stride;
+        bool enable;
+    };
+    std::array<Buffer, 4> buffers;
+    Topology topology;
+    bool enabled;
+};
+
+struct Predicate {
+    enum class Mode { Disabled, Conditional, IfEqual, IfNotEqual };
+    GpuAddress address;
+    Mode mode;
+};
+
 struct ClearCommand {
     std::array<float, 4> color;
     float depth_value;

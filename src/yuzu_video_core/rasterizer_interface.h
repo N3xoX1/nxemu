@@ -18,7 +18,7 @@
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/ir/compute_command.h"
-#include "yuzu_video_core/query_cache/types.h"
+#include "yuzu_video_core/ir/control_command.h"
 
 namespace Tegra {
 class MemoryManager;
@@ -96,7 +96,7 @@ public:
     virtual void ResetCounter(VideoCommon::QueryType type) = 0;
 
     /// Records a GPU query and caches it
-    virtual void Query(GPUVAddr gpu_addr, VideoCommon::QueryType type, VideoCommon::QueryPropertiesFlags flags, u32 payload, u32 subreport) = 0;
+    virtual void Query(const VideoCommon::IR::QueryCommand&) = 0;
 
     /// Signal an uniform buffer binding
     virtual void BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr,
@@ -257,6 +257,22 @@ public:
 
     /// Notify the host renderer to wait for previous primitive and compute operations.
     virtual void WaitForIdle() = 0;
+
+    void Synchronize(VideoCommon::IR::SyncCommand command) {
+        using Operation = VideoCommon::IR::SyncOperation;
+        switch (command.operation) {
+        case Operation::WaitForIdle:
+            return WaitForIdle();
+        case Operation::FragmentBarrier:
+            return FragmentBarrier();
+        case Operation::TiledCacheBarrier:
+            return TiledCacheBarrier();
+        case Operation::Signal:
+            return SignalSyncPoint(command.value);
+        case Operation::SignalAtDecode:
+            return SignalSyncPointPassedAtDecode(command.value);
+        }
+    }
 
     /// Notify the host renderer to wait for reads and writes to render targets and flush caches.
     virtual void FragmentBarrier() = 0;

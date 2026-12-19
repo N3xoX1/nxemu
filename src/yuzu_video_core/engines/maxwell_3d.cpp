@@ -641,7 +641,7 @@ void Maxwell3D::ProcessMethodCall(u32 method, u32 argument)
     switch (method)
     {
     case MAXWELL3D_REG_INDEX(wait_for_idle):
-        return rasterizer->WaitForIdle();
+        return rasterizer->Synchronize({VideoCommon::IR::SyncOperation::WaitForIdle});
     // The decode side runs these, see FrontMethodCall
     case MAXWELL3D_REG_INDEX(shadow_ram_control):
     case MAXWELL3D_REG_INDEX(load_mme.instruction_ptr):
@@ -705,14 +705,14 @@ void Maxwell3D::ProcessMethodCall(u32 method, u32 argument)
         upload_state.ProcessData(argument);
         return;
     case MAXWELL3D_REG_INDEX(fragment_barrier):
-        return rasterizer->FragmentBarrier();
+        return rasterizer->Synchronize({VideoCommon::IR::SyncOperation::FragmentBarrier});
     case MAXWELL3D_REG_INDEX(invalidate_texture_data_cache):
         // CPU writes are harvested when the list starts and after each semaphore acquire: the
         // ones it may depend on are already reported. Harvesting here again re-protects every
         // page written since, and the next store to each faults again.
-        return rasterizer->WaitForIdle();
+        return rasterizer->Synchronize({VideoCommon::IR::SyncOperation::WaitForIdle});
     case MAXWELL3D_REG_INDEX(tiled_cache_barrier):
-        return rasterizer->TiledCacheBarrier();
+        return rasterizer->Synchronize({VideoCommon::IR::SyncOperation::TiledCacheBarrier});
     default:
         draw_manager->ProcessMethodCall(method, argument);
         break;
@@ -1751,7 +1751,7 @@ void Maxwell3D::ProcessQueryGet()
             flags |= VideoCommon::QueryPropertiesFlags::IsAFence;
         }
         report_query_write();
-        rasterizer->Query(sequence_address, query_type, flags, payload, subreport);
+        rasterizer->Query({sequence_address, query_type, flags, payload, subreport});
         break;
     case Regs::ReportSemaphore::Operation::Acquire:
         // TODO(Blinkhawk): Under this operation, the GPU waits for the CPU to write a value that
@@ -1760,7 +1760,7 @@ void Maxwell3D::ProcessQueryGet()
         break;
     case Regs::ReportSemaphore::Operation::ReportOnly:
         report_query_write();
-        rasterizer->Query(sequence_address, query_type, flags, payload, subreport);
+        rasterizer->Query({sequence_address, query_type, flags, payload, subreport});
         break;
     case Regs::ReportSemaphore::Operation::Trap:
         UNIMPLEMENTED_MSG("Unimplemented query operation TRAP");
@@ -1792,6 +1792,41 @@ void Maxwell3D::ProcessQueryCondition()
     case Regs::RenderEnable::Override::UseRenderEnable:
         execute_on = RenderConditionPasses(videoSettings.skip_conditional_render_wait);
         break;
+    }
+}
+
+VideoCommon::IR::FeedbackState Maxwell3D::CurrentFeedback() const
+{
+    VideoCommon::IR::FeedbackState state{};
+    state.enabled = regs.transform_feedback_enabled != 0;
+    state.topology = static_cast<VideoCommon::IR::Topology>(draw_manager->GetDrawState().topology);
+    static_assert(Regs::NumTransformFeedbackBuffers == state.buffers.size());
+    for (size_t i = 0; i < state.buffers.size(); ++i)
+    {
+        const Regs::TransformFeedback::Control & control = regs.transform_feedback.controls[i];
+        state.buffers[i] = {control.stream, control.stride, regs.transform_feedback.buffers[i].enable != 0};
+    }
+    return state;
+}
+
+VideoCommon::IR::Predicate Maxwell3D::CurrentPredicate() const
+{
+    using Predicate = VideoCommon::IR::Predicate;
+    if (regs.render_enable_override != Regs::RenderEnable::Override::UseRenderEnable)
+    {
+        return {};
+    }
+    const GPUVAddr address = regs.render_enable.Address();
+    switch (regs.render_enable.mode)
+    {
+    case Regs::RenderEnable::Mode::Conditional:
+        return {address, Predicate::Mode::Conditional};
+    case Regs::RenderEnable::Mode::IfEqual:
+        return {address, Predicate::Mode::IfEqual};
+    case Regs::RenderEnable::Mode::IfNotEqual:
+        return {address, Predicate::Mode::IfNotEqual};
+    default:
+        return {};
     }
 }
 
@@ -1897,10 +1932,10 @@ void Maxwell3D::ProcessSyncPoint()
     [[maybe_unused]] const u32 cache_flush = regs.sync_info.clean_l2.Value();
     if (decode_syncpoints != nullptr)
     {
-        rasterizer->SignalSyncPointPassedAtDecode(sync_point);
+        rasterizer->Synchronize({VideoCommon::IR::SyncOperation::SignalAtDecode, sync_point});
         return;
     }
-    rasterizer->SignalSyncPoint(sync_point);
+    rasterizer->Synchronize({VideoCommon::IR::SyncOperation::Signal, sync_point});
 }
 
 void Maxwell3D::ProcessCBBind(size_t stage_index)

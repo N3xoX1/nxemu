@@ -244,7 +244,7 @@ void MaxwellDMA::Launch() {
                     LinearToBlockLinearAddress(dst_address + offset), chunk.data(), size);
             });
         } else {
-            if (!accelerate.BufferCopy(regs.offset_in, regs.offset_out, regs.line_length_in)) {
+            if (!accelerate.BufferCopy({regs.offset_in, regs.offset_out, regs.line_length_in})) {
                 // Snapshot the source before writing. GPU virtual ranges can alias physical
                 // memory, and a direct guest span would otherwise memcpy overlapping bytes.
                 read_buffer.resize_destructive(regs.line_length_in);
@@ -497,7 +497,7 @@ void MaxwellDMA::CopyRemappedLinear() {
         const u32 value = swizzle[0] == RemapConst::Swizzle::CONST_A ? remap.remap_consta_value
                                                                      : remap.remap_constb_value;
         const size_t words = elements * dst_components;
-        rasterizer->AccessAccelerateDMA().BufferClear(regs.offset_out, words, value);
+        rasterizer->AccessAccelerateDMA().BufferClear({regs.offset_out, words, value});
         write_buffer.resize_destructive(dst_bytes);
         std::ranges::fill(std::span<u32>(reinterpret_cast<u32*>(write_buffer.data()), words),
                           value);
@@ -656,12 +656,12 @@ void MaxwellDMA::ReleaseSemaphore() {
     case LaunchDMA::SemaphoreType::NONE:
         break;
     case LaunchDMA::SemaphoreType::RELEASE_ONE_WORD_SEMAPHORE: {
-        rasterizer->Query(address, VideoCommon::QueryType::Payload, flags, payload, 0);
+        rasterizer->Query({address, VideoCommon::QueryType::Payload, flags, payload, 0});
         break;
     }
     case LaunchDMA::SemaphoreType::RELEASE_FOUR_WORD_SEMAPHORE: {
-        rasterizer->Query(address, VideoCommon::QueryType::Payload,
-                          flags | VideoCommon::QueryPropertiesFlags::HasTimeout, payload, 0);
+        rasterizer->Query({address, VideoCommon::QueryType::Payload,
+                          flags | VideoCommon::QueryPropertiesFlags::HasTimeout, payload, 0});
         break;
     }
     default:

@@ -19,8 +19,8 @@ class RasterizerNull;
 class AccelerateDMA : public Tegra::Engines::AccelerateDMAInterface {
 public:
     explicit AccelerateDMA();
-    bool BufferCopy(GPUVAddr start_address, GPUVAddr end_address, u64 amount) override;
-    bool BufferClear(GPUVAddr src_address, u64 amount, u32 value) override;
+    bool BufferCopy(const VideoCommon::IR::BufferCopyCommand&) override;
+    bool BufferClear(const VideoCommon::IR::BufferClearCommand&) override;
     bool ImageToBuffer(const Tegra::DMA::ImageCopy& copy_info, const Tegra::DMA::ImageOperand& src,
                        const Tegra::DMA::BufferOperand& dst) override {
         return false;
@@ -42,8 +42,7 @@ public:
     void Clear() override;
     void DispatchCompute(const VideoCommon::IR::ComputeCommand&) override;
     void ResetCounter(VideoCommon::QueryType type) override;
-    void Query(GPUVAddr gpu_addr, VideoCommon::QueryType type,
-               VideoCommon::QueryPropertiesFlags flags, u32 payload, u32 subreport) override;
+    void Query(const VideoCommon::IR::QueryCommand&) override;
     void BindGraphicsUniformBuffer(size_t stage, u32 index, GPUVAddr gpu_addr, u32 size) override;
     void DisableGraphicsUniformBuffer(size_t stage, u32 index) override;
     void FlushAll() override;

@@ -823,8 +823,8 @@ void RasterizerVulkan::ResetCounter(VideoCommon::QueryType type) {
     query_cache.CounterReset(type);
 }
 
-void RasterizerVulkan::Query(GPUVAddr gpu_addr, VideoCommon::QueryType type,
-                             VideoCommon::QueryPropertiesFlags flags, u32 payload, u32 subreport) {
+void RasterizerVulkan::Query(const VideoCommon::IR::QueryCommand& command) {
+    const auto& [gpu_addr, type, flags, payload, subreport] = command;
     query_cache.CounterReport(gpu_addr, type, flags, payload, subreport);
 }
 
@@ -1618,7 +1618,8 @@ AccelerateDMA::AccelerateDMA(BufferCache& buffer_cache_, TextureCache& texture_c
                              Scheduler& scheduler_)
     : buffer_cache{buffer_cache_}, texture_cache{texture_cache_}, scheduler{scheduler_} {}
 
-bool AccelerateDMA::BufferClear(GPUVAddr src_address, u64 amount, u32 value) {
+bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& command) {
+    const auto& [src_address, amount, value] = command;
     {
         // MaxwellDMA writes the cleared words with WriteBlockUnsafe either way
         std::scoped_lock lock{texture_cache.mutex};
@@ -1629,7 +1630,8 @@ bool AccelerateDMA::BufferClear(GPUVAddr src_address, u64 amount, u32 value) {
     return buffer_cache.DMAClear(src_address, amount, value);
 }
 
-bool AccelerateDMA::BufferCopy(GPUVAddr src_address, GPUVAddr dest_address, u64 amount) {
+bool AccelerateDMA::BufferCopy(const VideoCommon::IR::BufferCopyCommand& command) {
+    const auto& [src_address, dest_address, amount] = command;
     std::scoped_lock lock{buffer_cache.mutex, texture_cache.mutex};
     if (!buffer_cache.AcceptsDMACopy(src_address, dest_address, amount)) {
         // MaxwellDMA copies it through tracked writes, which notify the texture cache

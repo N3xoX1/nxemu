@@ -3167,6 +3167,8 @@ public:
     }
 
     bool ShouldExecuteClear();
+    VideoCommon::IR::FeedbackState CurrentFeedback() const;
+    VideoCommon::IR::Predicate CurrentPredicate() const;
 
     VideoCore::RasterizerInterface& Rasterizer() {
         return *rasterizer;

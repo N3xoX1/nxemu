@@ -592,8 +592,7 @@ void GobEngineTests(CopyFixture& f) {
             read_bytes += size;
             TestRasterizer::FlushRegion(addr, size, which);
         }
-        void Query(GPUVAddr, VideoCommon::QueryType, VideoCommon::QueryPropertiesFlags,
-                   u32, u32) override {
+        void Query(const VideoCommon::IR::QueryCommand&) override {
             ++queries;
         }
     } observer;

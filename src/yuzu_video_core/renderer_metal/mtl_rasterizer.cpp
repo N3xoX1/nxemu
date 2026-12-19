@@ -82,7 +82,8 @@ AccelerateDMA::AccelerateDMA(BufferCache& buffer_cache_, TextureCache& texture_c
                              Scheduler& scheduler_)
     : buffer_cache{buffer_cache_}, texture_cache{texture_cache_}, scheduler{scheduler_} {}
 
-bool AccelerateDMA::BufferCopy(GPUVAddr start_address, GPUVAddr end_address, u64 amount) {
+bool AccelerateDMA::BufferCopy(const VideoCommon::IR::BufferCopyCommand& command) {
+    const auto& [start_address, end_address, amount] = command;
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.DeferBoundaryFlush(true);
     SCOPE_EXIT {
@@ -98,7 +99,8 @@ bool AccelerateDMA::BufferCopy(GPUVAddr start_address, GPUVAddr end_address, u64
     return buffer_cache.DMACopy(start_address, end_address, amount);
 }
 
-bool AccelerateDMA::BufferClear(GPUVAddr src_address, u64 amount, u32 value) {
+bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& command) {
+    const auto& [src_address, amount, value] = command;
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.DeferBoundaryFlush(true);
     SCOPE_EXIT {
@@ -1707,8 +1709,8 @@ void RasterizerMetal::ResolveOcclusionQueriesAt(GPUVAddr gpu_addr, u64 size) {
     ResolveOcclusionQueries(false);
 }
 
-void RasterizerMetal::Query(GPUVAddr gpu_addr, VideoCommon::QueryType type,
-                            VideoCommon::QueryPropertiesFlags flags, u32 payload, u32 subreport) {
+void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
+    const auto& [gpu_addr, type, flags, payload, subreport] = command;
     if (!gpu_memory) {
         return;
     }
@@ -1716,7 +1718,7 @@ void RasterizerMetal::Query(GPUVAddr gpu_addr, VideoCommon::QueryType type,
     // An answer must always be written or the guest deadlocks on the semaphore.
     // With no query cache it cannot be truthful, so it errs large: zero makes a
     // title conclude an object is hidden and stop submitting it.
-    if (maxwell3d != nullptr && maxwell3d->regs.transform_feedback_enabled == 0) {
+    if (maxwell3d != nullptr && !maxwell3d->CurrentFeedback().enabled) {
         m_xfb_session_active = false;
     }
     u64 answer;
@@ -2651,7 +2653,7 @@ bool RasterizerMetal::EvaluateGpuPredicateOnCpu() {
         } else {
             gpu_memory->ReadBlockUnsafe(m_gpu_predicate.condition_addr, &cmp, sizeof(cmp));
         }
-        using Mode = Tegra::Engines::Maxwell3D::Regs::RenderEnable::Mode;
+        using Mode = VideoCommon::IR::Predicate::Mode;
         switch (m_gpu_predicate.mode) {
         case Mode::Conditional:
             result = cmp.initial_sequence != 0u && cmp.initial_mode != 0u;
@@ -2679,17 +2681,12 @@ bool RasterizerMetal::AccelerateConditionalRendering() {
     if (!maxwell3d || !gpu_memory) {
         return false;
     }
-    using RenderEnable = Tegra::Engines::Maxwell3D::Regs::RenderEnable;
-    const Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-
-    if (regs.render_enable_override != RenderEnable::Override::UseRenderEnable ||
-        regs.render_enable.mode == RenderEnable::Mode::True ||
-        regs.render_enable.mode == RenderEnable::Mode::False) {
+    const VideoCommon::IR::Predicate predicate = maxwell3d->CurrentPredicate();
+    if (predicate.mode == VideoCommon::IR::Predicate::Mode::Disabled) {
         return false;
     }
-
-    const GPUVAddr addr = regs.render_enable.Address();
-    const bool uses_b = regs.render_enable.mode != RenderEnable::Mode::Conditional;
+    const GPUVAddr addr = predicate.address;
+    const bool uses_b = predicate.mode != VideoCommon::IR::Predicate::Mode::Conditional;
 
     // Retire any occlusion queries whose GPU tick already finished (non-blocking).
     ResolveOcclusionQueries(false);
@@ -2743,7 +2740,7 @@ bool RasterizerMetal::AccelerateConditionalRendering() {
                             .cpu_resolved = false,
                             .cpu_result = true,
                             .engine = maxwell3d,
-                            .mode = regs.render_enable.mode,
+                            .mode = predicate.mode,
                             .condition_addr = addr,
                             .from_buffer = true,
                             .predicate_cpu_addr = *cpu_addr,
@@ -2786,7 +2783,7 @@ bool RasterizerMetal::AccelerateConditionalRendering() {
         .cpu_resolved = false,
         .cpu_result = true,
         .engine = maxwell3d,
-        .mode = regs.render_enable.mode,
+        .mode = predicate.mode,
         .condition_addr = addr,
         .a_from_gpu = has_q0,
         .a_is_64bit = has_q0 ? q0.has_timeout : true,

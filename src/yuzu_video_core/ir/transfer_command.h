@@ -5,6 +5,18 @@
 
 namespace VideoCommon::IR {
 
+struct BufferCopyCommand {
+    std::uint64_t source;
+    std::uint64_t destination;
+    std::uint64_t bytes;
+};
+
+struct BufferClearCommand {
+    std::uint64_t destination;
+    std::uint64_t words;
+    std::uint32_t value;
+};
+
 struct ImageCopy {
     std::uint32_t length_x{};
     std::uint32_t length_y{};

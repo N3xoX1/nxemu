@@ -11,10 +11,12 @@ namespace Null {
 
 AccelerateDMA::AccelerateDMA() = default;
 
-bool AccelerateDMA::BufferCopy(GPUVAddr start_address, GPUVAddr end_address, u64 amount) {
+bool AccelerateDMA::BufferCopy(const VideoCommon::IR::BufferCopyCommand& command) {
+    const auto& [start_address, end_address, amount] = command;
     return true;
 }
-bool AccelerateDMA::BufferClear(GPUVAddr src_address, u64 amount, u32 value) {
+bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& command) {
+    const auto& [src_address, amount, value] = command;
     return true;
 }
 
@@ -26,8 +28,8 @@ void RasterizerNull::DrawTexture() {}
 void RasterizerNull::Clear() {}
 void RasterizerNull::DispatchCompute(const VideoCommon::IR::ComputeCommand&) {}
 void RasterizerNull::ResetCounter(VideoCommon::QueryType type) {}
-void RasterizerNull::Query(GPUVAddr gpu_addr, VideoCommon::QueryType type,
-                           VideoCommon::QueryPropertiesFlags flags, u32 payload, u32 subreport) {
+void RasterizerNull::Query(const VideoCommon::IR::QueryCommand& command) {
+    const auto& [gpu_addr, type, flags, payload, subreport] = command;
     if (!gpu_memory) {
         return;
     }
