@@ -832,8 +832,8 @@ const RuntimeTextureTable& TextureCache<P>::PrepareComputeTextureTable(u32 image
     RuntimeTextureTable& table = compute_texture_table;
     DescriptorTable<TICEntry>& tic_table = channel_state->compute_image_table;
     DescriptorTable<TSCEntry>& tsc_table = channel_state->compute_sampler_table;
-    const GPUVAddr tic_addr = kepler_compute->regs.tic.Address();
-    const GPUVAddr tsc_addr = kepler_compute->regs.tsc.Address();
+    const GPUVAddr tic_addr = kepler_compute->CurrentDispatch().texture_table;
+    const GPUVAddr tsc_addr = kepler_compute->CurrentDispatch().sampler_table;
     const u64 mapping_generation = gpu_memory->MappingGeneration();
     const bool new_tables = compute_table_channel != channel_state ||
                             compute_table_tic_addr != tic_addr ||
@@ -1518,15 +1518,15 @@ bool TextureCache<P>::OverlapsRuntimeDescriptorTablesGPU(GPUVAddr gpu_addr,
 template <class P>
 void TextureCache<P>::SynchronizeComputeDescriptors()
 {
-    const bool linked_tsc = kepler_compute->launch_description.linked_tsc;
-    const u32 tic_limit = kepler_compute->regs.tic.limit;
-    const u32 tsc_limit = linked_tsc ? tic_limit : kepler_compute->regs.tsc.limit;
-    const GPUVAddr tsc_gpu_addr = kepler_compute->regs.tsc.Address();
+    const IR::ComputeCommand& dispatch = kepler_compute->CurrentDispatch();
+    const u32 tic_limit = dispatch.texture_table_size - 1;
+    const u32 tsc_limit = dispatch.sampler_table_size - 1;
+    const GPUVAddr tsc_gpu_addr = dispatch.sampler_table;
     if (channel_state->compute_sampler_table.Synchronize(tsc_gpu_addr, tsc_limit))
     {
         channel_state->compute_sampler_ids.resize(tsc_limit + 1, CORRUPT_ID);
     }
-    if (channel_state->compute_image_table.Synchronize(kepler_compute->regs.tic.Address(),
+    if (channel_state->compute_image_table.Synchronize(kepler_compute->CurrentDispatch().texture_table,
                                                        tic_limit))
     {
         channel_state->compute_image_view_ids.resize(tic_limit + 1, CORRUPT_ID);

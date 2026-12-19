@@ -603,9 +603,8 @@ bool RasterizerMetal::ConfigureComputeResources(
     out_runtime_image_writes.has_candidates = false;
     out_runtime_image_writes.views.clear();
     const CompactStageInfo& info = pipeline.GetInfo();
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd = kepler_compute->launch_description;
-    const std::array<Tegra::Engines::KeplerCompute::LaunchParams::ConstBufferConfig, Tegra::Engines::KeplerCompute::NumConstBuffers>& cbufs = qmd.const_buffer_config;
-    const bool via_header_index = qmd.linked_tsc != 0;
+    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
+    const bool via_header_index = qmd.linked_samplers;
 
     boost::container::small_vector<VideoCommon::ImageViewInOut, 32> views;
     boost::container::small_vector<VideoCommon::SamplerId, 32> samplers;
@@ -627,16 +626,16 @@ bool RasterizerMetal::ConfigureComputeResources(
     // A descriptor can name a constant buffer the launch descriptor never
     // enabled, whose address walks into unmapped guest memory.
     const auto cbuf_enabled = [&](u32 index) {
-        return ((qmd.const_buffer_enable_mask.Value() >> index) & 1) != 0;
+        return qmd.Enabled(index);
     };
     Vulkan::DescriptorCbufReader<8> cbuf_reader;
     const auto bind = [&](u32 bank, u32 count) {
         using Bound = decltype(cbuf_reader.Bind(*gpu_memory, 0, 0, 0, 0));
-        if (bank >= cbufs.size() || !cbuf_enabled(bank)) {
+        if (!cbuf_enabled(bank)) {
             return std::optional<Bound>{};
         }
-        return std::optional<Bound>{cbuf_reader.Bind(*gpu_memory, bank, cbufs[bank].Address(),
-                                                     cbufs[bank].size.Value(), count)};
+        return std::optional<Bound>{cbuf_reader.Bind(*gpu_memory, bank, qmd.constant_buffer_addresses[bank],
+                                                     qmd.constant_buffer_sizes[bank], count)};
     };
     const auto add_views = [&]<typename Descriptor>(const std::vector<Descriptor>& descriptors,
                                                         bool images) {

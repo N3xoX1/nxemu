@@ -2564,9 +2564,9 @@ ComputePipeline* PipelineCache::TryImportedCompute(const ComputePipelineCacheKey
     if (found == imported_pipelines->compute.end()) {
         return nullptr;
     }
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd = kepler_compute->launch_description;
+    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
     VideoCommon::ComputeEnvironment live{*kepler_compute, *gpu_memory,
-                                         kepler_compute->regs.code_loc.Address(), qmd.program_start};
+                                         kepler_compute->CurrentDispatch().program_base, qmd.program_start};
     live.SetCachedCode(shader.code, shader.size_bytes);
     live.SetQueryRecording(false);
     for (std::vector<ImportedPipelines::Compute>::iterator cand_it = found->second.begin(); cand_it != found->second.end(); ++cand_it) {
@@ -2932,7 +2932,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
     // The key has to carry the launch geometry and not just the shader hash. The
     // same kernel dispatched with a different threadgroup size or shared memory
     // allocation is a different Metal pipeline.
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd = kepler_compute->launch_description;
+    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
     const auto compute_pool_key = [&]() -> u32 {
         const Shader::TexturePoolInfo pool = VideoCommon::ComputeTexturePoolInfo(*kepler_compute);
         // Fold texture/sampler pool sizes and linked flag into 32 bits without changing
@@ -2958,7 +2958,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
     };
     const u32 portable_texture_table_size = command.texture_table_size;
     const auto MakeLive = [&](ComputePipelineCacheKey& out_key) -> std::unique_ptr<ComputePipeline> {
-        const GPUVAddr program_base{kepler_compute->regs.code_loc.Address()};
+        const GPUVAddr program_base{kepler_compute->CurrentDispatch().program_base};
         VideoCommon::ComputeEnvironment env{*kepler_compute, *gpu_memory, program_base,
                                             qmd.program_start};
         env.SetCachedSize(shader->size_bytes);
@@ -3761,8 +3761,8 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
 } catch (const std::exception& error) {
     // Report what the decoder was looking at. "Invalid insn 0x0" means we read
     // memory holding nothing, not an unimplemented opcode.
-    const GPUVAddr base = kepler_compute != nullptr ? kepler_compute->regs.code_loc.Address() : 0;
-    const u32 start = kepler_compute != nullptr ? kepler_compute->launch_description.program_start
+    const GPUVAddr base = kepler_compute != nullptr ? kepler_compute->CurrentDispatch().program_base : 0;
+    const u32 start = kepler_compute != nullptr ? kepler_compute->CurrentDispatch().program_start
                                                 : 0;
     u64 first_words = 0;
     bool mapped = false;

@@ -141,8 +141,8 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
 }
 
 const ShaderInfo* ShaderCache::ComputeShader() {
-    const GPUVAddr program_base{kepler_compute->regs.code_loc.Address()};
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd{kepler_compute->launch_description};
+    const GPUVAddr program_base{kepler_compute->CurrentDispatch().program_base};
+    const VideoCommon::IR::ComputeCommand& qmd = kepler_compute->CurrentDispatch();
     const GPUVAddr shader_addr{program_base + qmd.program_start};
     const std::optional<VAddr> cpu_shader_addr{gpu_memory->GpuToCpuAddress(shader_addr)};
     if (!cpu_shader_addr) {

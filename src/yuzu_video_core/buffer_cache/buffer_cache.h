@@ -976,11 +976,10 @@ void BufferCache<P>::BindComputeStorageBuffer(size_t ssbo_index, u32 cbuf_index,
     channel_state->untracked_compute_storage_buffers |=
         (SkipsWriteTracking(untracked_writes_only) ? 1U : 0U) << ssbo_index;
 
-    const Tegra::Engines::KeplerCompute::LaunchParams& launch_desc = kepler_compute->launch_description;
-    ASSERT(((launch_desc.const_buffer_enable_mask >> cbuf_index) & 1) != 0);
+    const VideoCommon::IR::ComputeCommand& launch_desc = kepler_compute->CurrentDispatch();
+    ASSERT(((launch_desc.constant_buffer_mask >> cbuf_index) & 1) != 0);
 
-    const std::array<Tegra::Engines::KeplerCompute::LaunchParams::ConstBufferConfig, Tegra::Engines::KeplerCompute::NumConstBuffers>& cbufs = launch_desc.const_buffer_config;
-    const GPUVAddr ssbo_addr = cbufs[cbuf_index].Address() + cbuf_offset;
+    const GPUVAddr ssbo_addr = launch_desc.constant_buffer_addresses[cbuf_index] + cbuf_offset;
     channel_state->compute_storage_buffers[ssbo_index] =
         StorageBufferBinding(ssbo_addr, cbuf_index, cbuf_offset, is_written);
 }
@@ -2351,12 +2350,11 @@ void BufferCache<P>::UpdateComputeUniformBuffers() {
     ForEachEnabledBit(channel_state->enabled_compute_uniform_buffer_mask, [&](u32 index) {
         Binding& binding = channel_state->compute_uniform_buffers[index];
         binding = NULL_BINDING;
-        const Tegra::Engines::KeplerCompute::LaunchParams& launch_desc = kepler_compute->launch_description;
-        if (((launch_desc.const_buffer_enable_mask >> index) & 1) != 0) {
-            const Tegra::Engines::KeplerCompute::LaunchParams::ConstBufferConfig& cbuf = launch_desc.const_buffer_config[index];
-            u32 size = cbuf.size;
+        const VideoCommon::IR::ComputeCommand& launch_desc = kepler_compute->CurrentDispatch();
+        if (((launch_desc.constant_buffer_mask >> index) & 1) != 0) {
+            u32 size = launch_desc.constant_buffer_sizes[index];
             const std::optional<DAddr> device_addr =
-                gpu_memory->GpuToCpuAddressClamped(cbuf.Address(), size);
+                gpu_memory->GpuToCpuAddressClamped(launch_desc.constant_buffer_addresses[index], size);
             if (device_addr && size != 0) {
                 binding.device_addr = *device_addr;
                 binding.size = size;

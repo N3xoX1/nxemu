@@ -107,10 +107,16 @@ void KeplerCompute::CallMultiMethod(u32 method, const u32* base_start, u32 amoun
 
 void KeplerCompute::ProcessLaunch(std::optional<GPUVAddr> indirect) {
     const GPUVAddr launch_desc_loc = regs.launch_desc_loc.Address();
-    memory_manager.ReadBlockUnsafe(launch_desc_loc, &launch_description,
-                                   LaunchParams::NUM_LAUNCH_PARAMETERS * sizeof(u32));
-    const u32 texture_count = std::min(regs.tic.limit + 1U, 1U << 20);
-    rasterizer->DispatchCompute(launch_description.LowerDispatch(indirect, texture_count));
+    LaunchParams launch{};
+    memory_manager.ReadBlockUnsafe(launch_desc_loc, &launch, sizeof(launch));
+    dispatch = launch.LowerDispatch(indirect, std::min(regs.tic.limit, (1U << 20) - 1) + 1);
+    dispatch.program_base = regs.code_loc.Address();
+    dispatch.texture_table = regs.tic.Address();
+    dispatch.sampler_table = regs.tsc.Address();
+    dispatch.texture_buffer_index = regs.tex_cb_index;
+    dispatch.sampler_table_size = dispatch.linked_samplers
+        ? dispatch.texture_table_size : std::min(regs.tsc.limit, (1U << 12) - 1) + 1;
+    rasterizer->DispatchCompute(dispatch);
 }
 
 Texture::TICEntry KeplerCompute::GetTICEntry(u32 tic_index) const {

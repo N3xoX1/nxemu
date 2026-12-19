@@ -210,12 +210,22 @@ void TestComputeLaunch() {
     launch.block_dim_y.Assign(4);
     launch.block_dim_z.Assign(2);
     launch.shared_alloc.Assign(32768);
+    launch.linked_tsc.Assign(1);
+    launch.program_start = 0x1234;
+    launch.local_pos_alloc.Assign(320);
+    launch.local_crs_alloc.Assign(16);
+    launch.const_buffer_config[7].address_high.Assign(0x12);
+    launch.const_buffer_config[7].address_low = 0xabcdef00;
     launch.const_buffer_enable_mask.Assign(0x81);
     launch.const_buffer_config[0].size.Assign(16);
     launch.const_buffer_config[1].size.Assign(42);
     launch.const_buffer_config[7].size.Assign(65537);
 
     const ComputeCommand direct = launch.LowerDispatch(std::nullopt, 128);
+    Check(direct.linked_samplers && direct.program_start == 0x1234 &&
+              direct.local_memory_size == 336 && !direct.Enabled(8) && !direct.Enabled(32) &&
+              !direct.Enabled(1) && direct.Enabled(7) &&
+              direct.constant_buffer_addresses[7] == 0x12abcdef00ULL, "compute resource snapshot");
     Check(!direct.indirect_address && direct.grid == ComputeCommand::Dimensions{70001, 27, 3},
           "direct compute grid");
     Check(direct.workgroup == ComputeCommand::Dimensions{16, 4, 2} &&

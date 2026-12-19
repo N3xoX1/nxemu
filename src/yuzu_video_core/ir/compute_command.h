@@ -19,6 +19,20 @@ struct ComputeCommand {
     std::uint32_t shared_memory_size;
     std::uint32_t texture_table_size;
     std::array<std::uint32_t, 8> constant_buffer_sizes;
+    std::array<std::uint64_t, 8> constant_buffer_addresses{};
+    std::uint64_t program_base{};
+    std::uint64_t texture_table{};
+    std::uint64_t sampler_table{};
+    std::uint32_t program_start{};
+    std::uint32_t local_memory_size{};
+    std::uint32_t sampler_table_size{};
+    std::uint32_t texture_buffer_index{};
+    std::uint32_t constant_buffer_mask{};
+    bool linked_samplers{};
+
+    [[nodiscard]] constexpr bool Enabled(std::uint32_t bank) const noexcept {
+        return bank < constant_buffer_sizes.size() && ((constant_buffer_mask >> bank) & 1U);
+    }
 
     /// Only sizes observed by this shader participate in the pipeline key.
     [[nodiscard]] constexpr std::array<std::uint32_t, 8> PipelineSizes(std::uint32_t mask) const {
