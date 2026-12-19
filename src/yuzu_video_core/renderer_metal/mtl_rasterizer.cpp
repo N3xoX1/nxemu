@@ -2273,6 +2273,12 @@ bool RasterizerMetal::OnCPUWrite(PAddr addr, u64 size) {
     return false;
 }
 
+void RasterizerMetal::OnGuestSynchronization() {
+    // Writes to pages already CPU-modified go unreported
+    m_buffer_cache.OnGuestSynchronization();
+    m_texture_cache.OnGuestSynchronization();
+}
+
 void RasterizerMetal::InvalidateGPUCache() {
     m_gpu.InvalidateGPUCache();
 }

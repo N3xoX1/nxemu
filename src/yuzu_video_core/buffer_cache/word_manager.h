@@ -470,6 +470,21 @@ public:
         }
     }
 
+    [[nodiscard]] bool HasCpuWork(u64 offset, u64 size) const noexcept {
+        if (NumWords() <= 64 && cpu_work_words == 0) {
+            return false;
+        }
+        const u64* const cpu_words = Array<Type::CPU>();
+        const u64* const untracked_words = Array<Type::Untracked>();
+        bool has_work = false;
+        IterateWords(offset, size, [&](size_t index, u64 mask) {
+            if (((cpu_words[index] | untracked_words[index]) & mask) != 0) {
+                has_work = true;
+            }
+        });
+        return has_work;
+    }
+
 private:
     void UpdateCpuWorkWord(size_t index) noexcept {
         if (NumWords() > 64) {

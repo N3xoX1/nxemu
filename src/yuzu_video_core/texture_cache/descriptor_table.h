@@ -28,6 +28,19 @@ public:
 
     void Invalidate() noexcept {
         std::ranges::fill(read_descriptors, 0);
+        std::ranges::fill(clean_descriptors, 0);
+    }
+
+    void InvalidateClean() noexcept {
+        std::ranges::fill(clean_descriptors, 0);
+    }
+
+    [[nodiscard]] bool IsClean(u32 index) const noexcept {
+        return (clean_descriptors[index / 64] & (1ULL << (index % 64))) != 0;
+    }
+
+    void MarkClean(u32 index) noexcept {
+        clean_descriptors[index / 64] |= 1ULL << (index % 64);
     }
 
     [[nodiscard]] std::pair<Descriptor, bool> Read(u32 index) {
@@ -77,6 +90,8 @@ private:
         const size_t num_descriptors = static_cast<size_t>(limit) + 1;
         read_descriptors.clear();
         read_descriptors.resize(Common::DivCeil(num_descriptors, 64U), 0);
+        clean_descriptors.clear();
+        clean_descriptors.resize(read_descriptors.size(), 0);
         descriptors.resize(num_descriptors);
     }
 
@@ -92,6 +107,7 @@ private:
     GPUVAddr current_gpu_addr{};
     u32 current_limit{};
     std::vector<u64> read_descriptors;
+    std::vector<u64> clean_descriptors;
     std::vector<Descriptor> descriptors;
 };
 

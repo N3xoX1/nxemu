@@ -183,9 +183,7 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     m3d.dirty.flags.set();
     m3d.dirty.pipeline_key_changed = true;
     m3d.dirty.InvalidateShaderProfile();
-    for (u64& generation : m3d.generations) {
-        ++generation;
-    }
+    m3d.InvalidateBindingSignals();
 
     r.Block(channel.fermi_2d->regs);
     r.Block(channel.kepler_compute->regs);

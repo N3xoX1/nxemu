@@ -17,7 +17,9 @@
 #include "yuzu_shader_recompiler/runtime_info.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_shader_recompiler/vtg_as_compute.h"
+#include "yuzu_video_core/bindings/draw_bindings.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
+#include "yuzu_video_core/texture_cache/texture_cache_base.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
@@ -204,6 +206,10 @@ public:
         return has_vertex_storage_writes;
     }
 
+    [[nodiscard]] bool UsesSlotTables() const noexcept {
+        return use_slot_tables;
+    }
+
     /// Whether the vertex stage samples/reads textures or images that a prior
     /// render pass's attachments may have written.
     [[nodiscard]] bool VertexReadsTextures() const noexcept {
@@ -241,6 +247,41 @@ public:
 
     [[nodiscard]] const VideoCommon::UniformBufferSizes& UniformBufferSizes() const noexcept {
         return uniform_buffer_sizes;
+    }
+
+    [[nodiscard]] const VideoCommon::Bindings::WatchedSlotTable& WatchedSlots() const noexcept {
+        return watched_slots;
+    }
+
+    [[nodiscard]] bool BindsOnlyUniformBuffers() const noexcept {
+        return binds_only_uniform_buffers;
+    }
+
+    [[nodiscard]] bool HasStableBindings() const noexcept {
+        return has_stable_bindings;
+    }
+
+    /// Cached texture handle resolution owned by this pipeline, invalidated through the shared
+    /// VideoCommon::Bindings signals (same contract as Vulkan's GraphicsPipeline).
+    struct PublishedHandles {
+        VideoCommon::Bindings::Stamp stamp;
+        VideoCommon::Bindings::WatchedVersions uniforms;
+        std::vector<VideoCommon::ImageViewInOut> views;
+        std::vector<VideoCommon::SamplerId> samplers;
+        std::array<size_t, NUM_PIPELINE_STAGES> stage_view_end{};
+        u32 large_desc_count{};
+        bool valid{};
+    };
+
+    [[nodiscard]] PublishedHandles* GetPublishedHandles() const noexcept {
+        return published_handles.get();
+    }
+
+    [[nodiscard]] PublishedHandles& EnsurePublishedHandles() const {
+        if (!published_handles) [[unlikely]] {
+            published_handles = std::make_unique<PublishedHandles>();
+        }
+        return *published_handles;
     }
 
     /// Argument-buffer slots SPIRV-Cross emitted for @p stage. Zero when the
@@ -342,10 +383,15 @@ private:
     VideoCommon::UniformBufferSizes uniform_buffer_sizes{};
     bool has_storage_writes{};
     bool has_vertex_storage_writes{};
+    bool use_slot_tables{};
     bool vertex_reads_textures{};
     bool vertex_reads_buffers{};
+    bool binds_only_uniform_buffers{};
+    bool has_stable_bindings{};
     u32 written_color_attachments{};
     u32 enabled_vertex_slots{};
+    VideoCommon::Bindings::WatchedSlotTable watched_slots;
+    mutable std::unique_ptr<PublishedHandles> published_handles;
 
     Owned<MTL::RenderPipelineState> pipeline_state;
 

@@ -64,6 +64,9 @@
     <Filter Include="Source Files\coherence">
       <UniqueIdentifier>{f08af8cf-ec49-44e1-8c2b-12e9b9ae7519}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Header Files\bindings">
+      <UniqueIdentifier>{6b1e2f4a-3c5d-4e7f-9a1b-2c3d4e5f6a7b}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Header Files\lifetime">
       <UniqueIdentifier>{4c8d1f2a-6b3e-4e9a-9f12-8a7c3d5e6b01}</UniqueIdentifier>
     </Filter>
@@ -227,6 +230,9 @@
     </ClInclude>
     <ClInclude Include="buffer_cache\buffer_cache.h">
       <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="bindings\draw_bindings.h">
+      <Filter>Header Files\bindings</Filter>
     </ClInclude>
     <ClInclude Include="buffer_cache\buffer_cache_base.h">
       <Filter>Header Files\buffer_cache</Filter>

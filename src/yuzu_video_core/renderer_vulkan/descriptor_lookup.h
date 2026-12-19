@@ -108,15 +108,68 @@ public:
         return {&memory, address, size, span};
     }
 
+    // Fast single-word read with a per-bank 4 KiB page cache so count==1 descriptors in the
+    // same bank do not re-walk GPU page tables for every texture in a stage.
+    template <typename Memory, typename PageLookup>
+    [[nodiscard]] u32 ReadWord(Memory& memory, u32 bank, GPUVAddr address, u32 size, u32 offset,
+                               PageLookup&& lookup_host_page) {
+        if (bank < NumBanks) [[likely]] {
+            const u32 bit = 1U << bank;
+            if ((queried_banks & bit) != 0 && spans[bank] != nullptr &&
+                size >= sizeof(u32) && offset <= size - sizeof(u32)) {
+                u32 value;
+                std::memcpy(&value, spans[bank] + offset, sizeof(value));
+                return value;
+            }
+            const GPUVAddr gpu_addr = address + offset;
+            const u32 page_offset = static_cast<u32>(gpu_addr & 0xFFFU);
+            if (page_offset <= 4096U - sizeof(u32)) [[likely]] {
+                const GPUVAddr page_addr = gpu_addr & ~GPUVAddr{0xFFFU};
+                if ((page_cached_banks & bit) == 0 || page_gpus[bank] != page_addr) {
+                    page_gpus[bank] = page_addr;
+                    const u8* ptr = lookup_host_page(bank, address, offset);
+                    if (ptr == nullptr) {
+                        if constexpr (requires(const Memory& m, GPUVAddr a) {
+                                          { m.GetPointer(a) } -> std::convertible_to<const u8*>;
+                                      }) {
+                            ptr = memory.GetPointer(page_addr);
+                        }
+                    }
+                    page_ptrs[bank] = ptr;
+                    page_cached_banks |= bit;
+                }
+                if (page_ptrs[bank] != nullptr) [[likely]] {
+                    u32 value;
+                    std::memcpy(&value, page_ptrs[bank] + page_offset, sizeof(value));
+                    return value;
+                }
+            }
+        }
+        return memory.template Read<u32>(address + offset);
+    }
+
+    template <typename Memory>
+    [[nodiscard]] u32 ReadWord(Memory& memory, u32 bank, GPUVAddr address, u32 size,
+                               u32 offset) {
+        return ReadWord(memory, bank, address, size, offset,
+                        [](u32, GPUVAddr, u32) noexcept -> const u8* { return nullptr; });
+    }
+
     template <typename Memory>
     u32 Read(Memory& memory, u32 bank, GPUVAddr address, u32 size, u32 offset, u32 count) {
+        if (count < 4) {
+            return ReadWord(memory, bank, address, size, offset);
+        }
         return Bind(memory, bank, address, size, count).Read(offset);
     }
 
 private:
     static_assert(NumBanks <= 32);
-    std::array<const u8*, NumBanks> spans; // Only read after its queried bit is set.
+    std::array<const u8*, NumBanks> spans;    // Only read after its queried bit is set.
+    std::array<GPUVAddr, NumBanks> page_gpus; // Only read after its page_cached bit is set.
+    std::array<const u8*, NumBanks> page_ptrs;
     u32 queried_banks{};
+    u32 page_cached_banks{};
 };
 
 // Reset after synchronizing descriptor tables, before each draw/dispatch. Caches lookups only

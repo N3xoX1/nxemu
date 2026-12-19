@@ -86,13 +86,24 @@ inline u32 NumTableSetCombinedSamplers(const Shader::Info& info) {
     return num;
 }
 
+/// Number of combined samplers read through slots of the global bindless set
+template <typename StageInfo>
+inline u32 NumBindlessCombinedSamplers(const StageInfo& info) {
+    u32 num{};
+    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
+        num += desc.is_bindless ? desc.count : 0U;
+    }
+    return num;
+}
+
 inline size_t NumDescriptorUpdateEntries(const Device& device, const Shader::Info& info) {
     const size_t texel_buffers{size_t{Shader::NumDescriptors(info.texture_buffer_descriptors)} +
                                Shader::NumDescriptors(info.image_buffer_descriptors)};
     return size_t{Shader::NumDescriptors(info.constant_buffer_descriptors)} +
            Shader::NumDescriptors(info.storage_buffers_descriptors) +
            texel_buffers * device.GetTexelBufferViews() + NumCombinedSamplers(info) -
-           NumTableSetCombinedSamplers(info) + Shader::NumDescriptors(info.image_descriptors) +
+           NumTableSetCombinedSamplers(info) - NumBindlessCombinedSamplers(info) +
+           Shader::NumDescriptors(info.image_descriptors) +
            (info.runtime_image_write_mask_words != 0 ? 1U : 0U) +
            (info.write_tracking_slots != 0 ? 1U : 0U) +
            static_cast<size_t>(std::popcount(info.input_attachment_mask));
@@ -108,6 +119,15 @@ public:
     bool CanUsePushDescriptor() const noexcept {
         return device->IsKhrPushDescriptorSupported() &&
                num_descriptors <= device->MaxPushDescriptors();
+    }
+
+    void ReserveGlobalSet() noexcept {
+        bindless = true;
+    }
+
+    /// Index of the per-draw descriptor set in the pipeline layout
+    u32 DescriptorSetIndex() const noexcept {
+        return bindless ? 1U : 0U;
     }
 
     /// True when a stage indexes the texture and sampler tables with runtime handles.
@@ -186,8 +206,15 @@ public:
     vk::DescriptorUpdateTemplate CreateTemplate(VkDescriptorSetLayout descriptor_set_layout,
                                                 VkPipelineLayout pipeline_layout,
                                                 bool use_push_descriptor,
-                                                bool exclude_large_images = false) const {
-        boost::container::small_vector<VkDescriptorUpdateTemplateEntry, 32> template_entries = entries;
+                                                bool exclude_large_images = false,
+                                                const VkDescriptorUpdateTemplateEntry* single = nullptr) const {
+        boost::container::small_vector<VkDescriptorUpdateTemplateEntry, 32> template_entries;
+        if (single) {
+            template_entries.push_back(*single);
+            template_entries.front().offset = 0;
+        } else {
+            template_entries = entries;
+        }
         if (exclude_large_images) {
             template_entries.erase(
                 std::remove_if(template_entries.begin(), template_entries.end(), IsLargeImageArray),
@@ -209,13 +236,14 @@ public:
             .descriptorSetLayout = descriptor_set_layout,
             .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
             .pipelineLayout = pipeline_layout,
-            .set = 0,
+            .set = DescriptorSetIndex(),
         });
     }
 
     vk::PipelineLayout CreatePipelineLayout(
         VkDescriptorSetLayout descriptor_set_layout,
-        VkDescriptorSetLayout texture_table_set_layout = VK_NULL_HANDLE) const {
+        VkDescriptorSetLayout texture_table_set_layout = VK_NULL_HANDLE,
+        VkDescriptorSetLayout bindless_set_layout = VK_NULL_HANDLE) const {
         using Shader::Backend::SPIRV::GRAPHICS_PUSH_CONSTANTS_SIZE;
         using Shader::Backend::SPIRV::MAX_WRITE_TRACK_SLOTS;
         using Shader::Backend::SPIRV::WRITE_TRACK_OFFSET;
@@ -227,14 +255,17 @@ public:
             .offset = 0,
             .size = is_compute ? compute_size : GRAPHICS_PUSH_CONSTANTS_SIZE,
         };
-        const std::array set_layouts{descriptor_set_layout, texture_table_set_layout};
-        const u32 num_sets{texture_table_set_layout ? 2U : descriptor_set_layout ? 1U : 0U};
+        // Bindless pipelines put the global set first: it stays bound across their layouts
+        const std::array set_layouts{bindless_set_layout, descriptor_set_layout,
+                                     texture_table_set_layout};
+        const u32 num_sets = DescriptorSetIndex() + (texture_table_set_layout ? 2U :
+                                                      descriptor_set_layout ? 1U : 0U);
         return device->GetLogical().CreatePipelineLayout({
             .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
             .pNext = nullptr,
             .flags = 0,
             .setLayoutCount = num_sets,
-            .pSetLayouts = num_sets != 0 ? set_layouts.data() : nullptr,
+            .pSetLayouts = num_sets != 0 ? set_layouts.data() + (bindless ? 0 : 1) : nullptr,
             .pushConstantRangeCount = 1,
             .pPushConstantRanges = &range,
         });
@@ -251,6 +282,9 @@ public:
         Add(VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, stage, info.image_buffer_descriptors,
             texel_buffer_views);
         for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
+            if (desc.is_bindless) {
+                continue;
+            }
             if (desc.is_direct) {
                 AddTable(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, stage, desc.count);
             } else if (desc.in_table_set) {
@@ -323,6 +357,7 @@ private:
     VkShaderStageFlags storage_buffer_stages{};
     u32 color_attachments{};
     bool is_compute{};
+    bool bindless{};
     boost::container::small_vector<VkDescriptorSetLayoutBinding, 32> bindings;
     boost::container::small_vector<VkDescriptorUpdateTemplateEntry, 32> entries;
     boost::container::small_vector<VkDescriptorSetLayoutBinding, 4> table_bindings;
@@ -382,7 +417,9 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
                                  const VideoCommon::SamplerId*& samplers,
                                  const VideoCommon::ImageViewInOut*& views,
                                  std::vector<VkDescriptorImageInfo>* texture_table = nullptr,
-                                 std::span<const u8>* cached_table_scales = nullptr) {
+                                 std::span<const u8>* cached_table_scales = nullptr,
+                                 BindlessHeap* bindless_heap = nullptr,
+                                 std::span<u32>* bindless_words = nullptr) {
     const u32 num_texture_buffers = Shader::NumDescriptors(info.texture_buffer_descriptors);
     const u32 num_image_buffers = Shader::NumDescriptors(info.image_buffer_descriptors);
     views += num_texture_buffers;
@@ -422,20 +459,42 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
         VideoCommon::SamplerId prev_sampler_id{};
         VkImageView prev_vk_image_view{};
         VkSampler prev_vk_sampler{};
+        u32 prev_slots{};
         const auto resolve_combined = [&](VideoCommon::ImageViewId image_view_id,
                                           VideoCommon::SamplerId sampler_id) {
             if (!has_prev || image_view_id != prev_view_id || sampler_id != prev_sampler_id) {
                 ImageView& image_view{texture_cache.GetImageView(image_view_id)};
-                prev_vk_image_view = image_view.Handle(desc.type);
                 if (desc.samples_from_binding) [[unlikely]] {
                     VideoCommon::CheckQueriedTextureSamples(
                         desc.is_multisample, static_cast<u32>(image_view.Samples()));
                 }
-                const Sampler& sampler{texture_cache.GetSampler(sampler_id)};
+                Sampler& sampler{texture_cache.GetSampler(sampler_id)};
                 const bool use_fallback_sampler{sampler.HasAddedAnisotropy() &&
                                                 !image_view.SupportsAnisotropy()};
-                prev_vk_sampler = use_fallback_sampler ? sampler.HandleWithDefaultAnisotropy()
-                                                       : sampler.Handle();
+                if (desc.is_bindless) {
+                    const VideoCommon::Bindless::ImageKind kind =
+                        VideoCommon::Bindless::KindOf(desc.type, desc.is_multisample);
+                    const u16 bit = static_cast<u16>(1U << static_cast<u32>(kind));
+                    if (!(image_view.bindless_written_mask & bit)) [[unlikely]] {
+                        image_view.bindless_slot = bindless_heap->ImageSlot(
+                            image_view_id.index, kind, image_view.Handle(desc.type));
+                        if (image_view.bindless_slot) {
+                            image_view.bindless_written_mask |= bit;
+                        }
+                    }
+                    u32& slot = sampler.bindless_slots[use_fallback_sampler];
+                    if (!slot) [[unlikely]] {
+                        slot = bindless_heap->SamplerSlot(
+                            sampler_id.index, use_fallback_sampler,
+                            use_fallback_sampler ? sampler.HandleWithDefaultAnisotropy()
+                                                 : sampler.Handle());
+                    }
+                    prev_slots = VideoCommon::Bindless::PackSlots(image_view.bindless_slot, slot);
+                } else {
+                    prev_vk_image_view = image_view.Handle(desc.type);
+                    prev_vk_sampler = use_fallback_sampler ? sampler.HandleWithDefaultAnisotropy()
+                                                           : sampler.Handle();
+                }
                 if (rescaling_active && !is_rescaled) {
                     is_rescaled = texture_cache.IsRescaling(image_view);
                 }
@@ -444,7 +503,13 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
                 has_prev = true;
             }
         };
-        if (desc.in_table_set) {
+        if (desc.is_bindless) {
+            for (u32 index = 0; index < desc.count; ++index) {
+                resolve_combined((views++)->id, *(samplers++));
+                bindless_words->front() = prev_slots;
+                *bindless_words = bindless_words->subspan(1);
+            }
+        } else if (desc.in_table_set) {
             for (u32 index = 0; index < desc.count; ++index) {
                 resolve_combined((views++)->id, *(samplers++));
                 texture_table->push_back({

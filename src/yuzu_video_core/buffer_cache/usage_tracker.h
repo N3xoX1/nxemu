@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <cstring>
+
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/common_types.h"
 
@@ -57,8 +59,8 @@ public:
         if (page == page_end) {
             return;
         }
-        for (size_t i = page + 1; i < page_end; i++) {
-            pages[i] = ~u64{0};
+        if (page + 1 < page_end) {
+            std::memset(&pages[page + 1], 0xFF, (page_end - page - 1) * sizeof(u64));
         }
         const size_t offset_end = offset + size;
         const size_t offset_end_page_aligned = Common::AlignDown(offset_end, PAGE_BYTES);

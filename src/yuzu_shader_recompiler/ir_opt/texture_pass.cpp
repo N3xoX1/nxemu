@@ -1883,6 +1883,58 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
     std::stable_sort(to_replace.begin(), to_replace.end(), [](const auto& lhs, const auto& rhs) {
         return lhs.cbuf.index < rhs.cbuf.index;
     });
+    // Keep an entire stage on one version of the guest TIC/TSC tables. Only normalized
+    // float samples qualify. Fetches, queries, dynamic arrays and storage accesses keep
+    // their format, sample-count and rescaling checks on the host.
+    const auto use_direct_table = [&]() -> u32 {
+        const u32 threshold = host_info.direct_texture_threshold;
+        if (!threshold || env.ShaderStage() != Stage::Fragment || to_replace.size() < threshold) {
+            return 0;
+        }
+        u32 unique{};
+        const ConstBufferAddr* previous{};
+        for (const TextureInst& texture : to_replace) {
+            const ConstBufferAddr& addr = texture.cbuf;
+            const IR::Opcode op = IndexedInstruction(*texture.inst);
+            const IR::TextureInstInfo flags = texture.inst->Flags<IR::TextureInstInfo>();
+            if ((op != IR::Opcode::ImageSampleImplicitLod &&
+                 op != IR::Opcode::ImageSampleExplicitLod) ||
+                flags.type != TextureType::Color2D || flags.is_depth || addr.is_direct ||
+                addr.count != 1 || !addr.dynamic_offset.IsEmpty() || addr.has_index_cbuf ||
+                !texture.sources.empty()) {
+                return 0;
+            }
+            if (op == IR::Opcode::ImageSampleImplicitLod &&
+                ReadTextureType(env, addr) != TextureType::Color2D) {
+                return 0;
+            }
+            if (!previous || !SameStaticHandle(*previous, addr)) {
+                ++unique;
+                previous = &addr;
+            }
+        }
+        if (unique < threshold) {
+            return 0;
+        }
+        const std::optional<TexturePoolInfo> pool = env.ReadTexturePoolInfo();
+        if (!pool || pool->num_textures < 2 || pool->num_samplers < 2 ||
+            u64{pool->num_textures} + pool->num_samplers >
+                host_info.max_bindless_descriptors_per_stage) {
+            return 0;
+        }
+        return pool->num_textures;
+    };
+    if (const u32 count = use_direct_table()) {
+        for (TextureInst& texture : to_replace) {
+            IR::Inst& inst = *texture.inst;
+            IR::IREmitter ir{*texture.block, IR::Block::InstructionList::s_iterator_to(inst)};
+            // Preserve the exact handle expression, including composed TIC/TSC words.
+            const IR::U32 handle = IsBindless(inst) ? IR::U32{inst.Arg(0)}
+                : ir.GetCbuf(ir.Imm32(texture.cbuf.index), ir.Imm32(texture.cbuf.offset));
+            texture.cbuf = ConstBufferAddr{.dynamic_offset = handle, .count = count,
+                                           .is_direct = true};
+        }
+    }
     Descriptors descriptors{
         program.info.texture_buffer_descriptors,
         program.info.image_buffer_descriptors,

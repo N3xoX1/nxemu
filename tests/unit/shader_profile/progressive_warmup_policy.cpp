@@ -5,6 +5,8 @@
 #include <future>
 #include <iostream>
 #include <semaphore>
+#include <source_location>
+#include <string>
 #include <stdexcept>
 
 // Only OS thread naming/priority are stubbed; scheduling and synchronization are real.
@@ -15,8 +17,11 @@ void SetCurrentThreadPriority(ThreadPriority) {}
 using Vulkan::ProgressivePipelineWarmup;
 using Result = ProgressivePipelineWarmup::DemandResult;
 using namespace std::chrono_literals;
-static void Check(bool result) {
-    if (!result) throw std::runtime_error("Progressive warmup regression");
+static void Check(bool result, std::source_location where = std::source_location::current()) {
+    if (!result) {
+        throw std::runtime_error("Progressive warmup regression at line " +
+                                 std::to_string(where.line()));
+    }
 }
 
 int main() try {

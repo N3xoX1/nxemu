@@ -20,5 +20,5 @@ names = ['void TextureCache<P>::TrackGraphicsDescriptorTables(', 'void TextureCa
          'bool TextureCache<P>::OverlapsRuntimeDescriptorTables(']
 (output / 'descriptors.inc').write_text('\n\n'.join(method(s, n).replace('TextureCache<P>::', 'Tables::') for n in names))
 s = (root / 'src/yuzu_video_core/texture_cache/texture_cache_base.h').read_text()
-(output / 'descriptor_members.inc').write_text('\n\n'.join(method(s, n) for n in ['u64 GraphicsDescriptorEpoch(', 'void BumpDescriptorEpoch(']))
+(output / 'descriptor_members.inc').write_text('\n\n'.join(method(s, n) for n in ['u64 ViewBindingSignal(', 'bool GraphicsTablesTracked(']))
 (output / 'pages.inc').write_text('\n\n'.join('template<typename Func>\n' + method(s, 'static void ' + n + '(') for n in ['ForEachCPUPage', 'ForEachGPUPage']))

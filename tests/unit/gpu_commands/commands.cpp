@@ -83,14 +83,8 @@ struct Upload {
 struct Fixture : Engines::EngineInterface {
   using DirtyState = Maxwell3D::DirtyState;
   DirtyState dirty;
-  using GenerationKind = Maxwell3D::GenerationKind;
-  static constexpr GenerationKind GEN_STATE = Maxwell3D::GEN_STATE;
-  static constexpr GenerationKind GEN_NONE = Maxwell3D::GEN_NONE;
-  static constexpr GenerationKind GEN_BUFFERS = Maxwell3D::GEN_BUFFERS;
-  struct {
-    std::array<u32, Regs::MaxShaderStage> rebound_slots{};
-  } buffer_changes;
-  std::array<u64, 3> generations{};
+  VideoCommon::Bindings::Signal undeclared_effects;
+  VideoCommon::Bindings::UniformSignals uniform_signals;
   std::vector<std::array<u32, 4>> effects;
   std::vector<std::array<u32, Regs::NUM_REGS>> observed;
   using Regs = Maxwell3D::Regs;
@@ -432,14 +426,14 @@ void MacroStreamTests() {
     const u32 stage = 2, index = 5;
     const std::array<u32, 8> prefetch{StreamPrefetch | ((stage | (index << 3)) << 8), 0x1000, 0, 0x100,
                                       0, StreamPrefetchReset, 0, 0};
-    const auto before = f.generations;
+    const VideoCommon::Bindings::UniformSignals::Versions before = f.uniform_signals.Binding();
     f.RunWords(prefetch.data(), 5, f.hle_calls);
-    Check(f.generations[Fixture::GEN_BUFFERS] == before[Fixture::GEN_BUFFERS] + 1 &&
-              (f.buffer_changes.rebound_slots[stage] & (1U << index)) != 0,
-          "a uniform prefetch kept the reused binding");
+    const VideoCommon::Bindings::UniformSignals::Versions& after = f.uniform_signals.Binding();
+    Check(after[stage][index] == before[stage][index] + 1 && after[0][0] == before[0][0],
+          "a uniform prefetch kept the published binding of its slot");
     f.RunWords(prefetch.data() + 5, 3, f.hle_calls);
-    Check(f.generations[Fixture::GEN_STATE] == before[Fixture::GEN_STATE] + 1,
-          "a prefetch reset kept the reused bindings");
+    Check(after[0][0] == before[0][0] + 1 && after[4][17] == before[4][17] + 1,
+          "a prefetch reset kept the published uniform bindings");
   }
 
   // Macros lowered to register writes keep the call when the GPU may write the parameters

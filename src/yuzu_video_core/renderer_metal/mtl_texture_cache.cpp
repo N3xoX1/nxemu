@@ -724,7 +724,55 @@ void TextureCacheRuntime::Finish() {
     scheduler.Finish();
 }
 
+void TextureCacheRuntime::ReleaseBindlessView(VideoCommon::ImageViewId id, bool) {
+    image_slots.Release(id.index, scheduler.CurrentTick());
+}
+
+u64 TextureCacheRuntime::SampledImageId(VideoCommon::ImageViewId id, const ImageView& view,
+                                        const Shader::TextureDescriptor& desc) {
+    // Copy views must refresh their contents even when the Metal resource ID is unchanged.
+    if (view.HasVolumeCopy() || desc.type == Shader::TextureType::Color2DRect ||
+        desc.type == Shader::TextureType::Buffer) {
+        return view.ResourceId(desc.type, desc.is_multisample);
+    }
+    const VideoCommon::Bindless::ImageKind kind =
+        VideoCommon::Bindless::KindOf(desc.type, desc.is_multisample);
+    const VideoCommon::Bindless::SlotLookup lookup = image_slots.Acquire(id.index, kind);
+    if (!lookup.slot) {
+        return view.ResourceId(desc.type, desc.is_multisample);
+    }
+    std::vector<u64>& ids = sampled_ids[static_cast<size_t>(kind)];
+    if (lookup.write || lookup.slot >= ids.size() || !ids[lookup.slot]) {
+        if (ids.size() <= lookup.slot) {
+            ids.resize(lookup.slot + 1);
+        }
+        ids[lookup.slot] = view.ResourceId(desc.type, desc.is_multisample);
+    }
+    return ids[lookup.slot];
+}
+
+u64 TextureCacheRuntime::SampledSamplerId(VideoCommon::SamplerId id, const Sampler& sampler,
+                                          MTL::SamplerState* state) {
+    // Integer and comparison overrides are Metal-specific variants.
+    if (state != sampler.Handle() && state != sampler.HandleWithDefaultAnisotropy()) {
+        return sampler.ResourceId(state);
+    }
+    const VideoCommon::Bindless::SlotLookup lookup =
+        sampler_slots.Acquire(id.index, state != sampler.Handle());
+    if (!lookup.slot) {
+        return sampler.ResourceId(state);
+    }
+    if (lookup.write || lookup.slot >= sampler_ids.size()) {
+        if (sampler_ids.size() <= lookup.slot) {
+            sampler_ids.resize(lookup.slot + 1);
+        }
+        sampler_ids[lookup.slot] = sampler.ResourceId(state);
+    }
+    return sampler_ids[lookup.slot];
+}
+
 void TextureCacheRuntime::TickFrame() {
+    image_slots.Reclaim(scheduler.GetMasterSemaphore().KnownGpuTick());
     ++frame_index;
     constexpr u64 TEMP_BUFFER_IDLE_FRAMES = 300;
     if ((frame_index % 60) == 0) {
