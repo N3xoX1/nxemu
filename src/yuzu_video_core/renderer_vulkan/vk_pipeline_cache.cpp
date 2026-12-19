@@ -1009,8 +1009,8 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         !videoSettings.resolution_info.active &&
         (videoSettings.max_anisotropy == AnisotropyMode::Default ||
          videoSettings.max_anisotropy == AnisotropyMode::Automatic)) {
-        graphics_host_info.direct_texture_threshold =
-            device.IsKhrPushDescriptorSupported() ? 17U : 1U;
+        // TEST: keep host-resolved descriptors, never move fragment textures to a guest table
+        graphics_host_info.direct_texture_threshold = 0U;
     }
     graphics_host_info.support_pointer_windows = device.IsShaderInt64Supported();
 
