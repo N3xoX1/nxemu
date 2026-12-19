@@ -32,7 +32,7 @@
 #include "yuzu_video_core/compatible_formats.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
-#include "yuzu_video_core/engines/fermi_2d.h"
+#include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/descriptor_table.h"
 #include "yuzu_video_core/texture_cache/image_view_descriptor_index.h"
@@ -386,11 +386,11 @@ public:
     /// Marks the render targets a draw writes, for the feedback loop checks of later draws.
     void MarkRenderTargetsWritten(u32 color_mask, bool depth);
 
-    void TraceClear(u64 tick);
-    void TraceImageTransfer(u64 tick, const Image& image, GPUVAddr buffer, u64 size, bool upload);
-
     /// Marks the color render target at `index` as cleared in the command buffer being recorded
     void MarkColorTargetCleared(size_t index);
+
+    void TraceClear(u64 tick);
+    void TraceImageTransfer(u64 tick, const Image& image, GPUVAddr buffer, u64 size, bool upload);
 
     /// Get the sampler from the graphics descriptor table in the specified index
     Sampler* GetGraphicsSampler(u32 index);
@@ -559,9 +559,9 @@ public:
                         bool preserve_contents = false);
 
     /// Blit an image with the given parameters
-    bool BlitImage(const Tegra::Engines::Fermi2D::Surface& dst,
-                   const Tegra::Engines::Fermi2D::Surface& src,
-                   const Tegra::Engines::Fermi2D::Config& copy);
+    bool BlitImage(const VideoCommon::IR::BlitSurface& dst,
+                   const VideoCommon::IR::BlitSurface& src,
+                   const VideoCommon::IR::BlitConfig& copy);
 
     /// Try to find a cached image view in the given CPU address
     [[nodiscard]] std::pair<ImageView*, bool> TryFindFramebufferImageView(
@@ -769,8 +769,8 @@ private:
 
     /// Return a blit image pair from the given guest blit parameters
     [[nodiscard]] std::optional<BlitImages> GetBlitImages(
-        const Tegra::Engines::Fermi2D::Surface& dst, const Tegra::Engines::Fermi2D::Surface& src,
-        const Tegra::Engines::Fermi2D::Config& copy);
+        const VideoCommon::IR::BlitSurface& dst, const VideoCommon::IR::BlitSurface& src,
+        const VideoCommon::IR::BlitConfig& copy);
 
     /// Find or create a sampler from a guest descriptor sampler
     [[nodiscard]] SamplerId FindSampler(const TSCEntry& config);

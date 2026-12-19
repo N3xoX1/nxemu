@@ -648,9 +648,9 @@ BlitImageHelper::~BlitImageHelper() = default;
 
 void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView src_view,
                                 const Region2D& dst_region, const Region2D& src_region,
-                                Tegra::Engines::Fermi2D::Filter filter,
-                                Tegra::Engines::Fermi2D::Operation operation) {
-    const bool is_linear = filter == Tegra::Engines::Fermi2D::Filter::Bilinear;
+                                VideoCommon::IR::BlitFilter filter,
+                                VideoCommon::IR::BlitOperation operation) {
+    const bool is_linear = filter == VideoCommon::IR::BlitFilter::Bilinear;
     const u32 color_scratch_mask = dst_framebuffer->ColorScratchMask(1U);
     const bool is_moltenvk = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK;
     const BlitImagePipelineKey key{
@@ -687,7 +687,7 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
     const bool is_moltenvk = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK;
     const BlitImagePipelineKey key{
         .renderpass = dst_framebuffer->RenderPassVariant(color_scratch_mask),
-        .operation = Tegra::Engines::Fermi2D::Operation::SrcCopy,
+        .operation = VideoCommon::IR::BlitOperation::SrcCopy,
         .samples = is_moltenvk ? dst_framebuffer->Samples() : VK_SAMPLE_COUNT_1_BIT,
         .color_attachment_count =
             static_cast<u8>(is_moltenvk ? dst_framebuffer->NumColorAttachments() : 1),
@@ -742,10 +742,10 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
 void BlitImageHelper::BlitDepthStencil(const Framebuffer* dst_framebuffer,
                                        VkImageView src_depth_view, VkImageView src_stencil_view,
                                        const Region2D& dst_region, const Region2D& src_region,
-                                       Tegra::Engines::Fermi2D::Filter filter,
-                                       Tegra::Engines::Fermi2D::Operation operation) {
-    ASSERT(filter == Tegra::Engines::Fermi2D::Filter::Point);
-    ASSERT(operation == Tegra::Engines::Fermi2D::Operation::SrcCopy);
+                                       VideoCommon::IR::BlitFilter filter,
+                                       VideoCommon::IR::BlitOperation operation) {
+    ASSERT(filter == VideoCommon::IR::BlitFilter::Point);
+    ASSERT(operation == VideoCommon::IR::BlitOperation::SrcCopy);
     const bool blit_stencil =
         dst_framebuffer->HasAspectStencilBit() && device.IsExtShaderStencilExportSupported();
     const BlitImagePipelineKey key{
@@ -780,12 +780,12 @@ void BlitImageHelper::BlitDepthStencil(const Framebuffer* dst_framebuffer,
 
 void BlitImageHelper::BlitColorMSAA(const Framebuffer* dst_framebuffer,
                                     const ImageView& src_image_view, const Region2D& dst_region,
-                                    const Region2D& src_region, Tegra::Engines::Fermi2D::Filter filter) {
+                                    const Region2D& src_region, VideoCommon::IR::BlitFilter filter) {
     const BlitMSAAPipelineKey key{
         .renderpass = dst_framebuffer->RenderPass(),
         .samples = dst_framebuffer->Samples(),
         .format_class = FormatClass(src_image_view.format),
-        .linear_filter = filter == Tegra::Engines::Fermi2D::Filter::Bilinear &&
+        .linear_filter = filter == VideoCommon::IR::BlitFilter::Bilinear &&
                          !VideoCore::Surface::IsPixelFormatInteger(src_image_view.format),
         .source_samples = src_image_view.Samples(),
     };
@@ -1066,7 +1066,7 @@ void BlitImageHelper::ClearColor(const Framebuffer* dst_framebuffer, u8 color_ma
                                  const Region2D& dst_region) {
     const BlitImagePipelineKey key{
         .renderpass = dst_framebuffer->RenderPass(),
-        .operation = Tegra::Engines::Fermi2D::Operation::BlendPremult,
+        .operation = VideoCommon::IR::BlitOperation::BlendPremult,
     };
     const VkPipeline pipeline = FindOrEmplaceClearColorPipeline(key);
     const VkPipelineLayout layout = *clear_color_pipeline_layout;
@@ -1094,7 +1094,7 @@ void BlitImageHelper::ClearColor(const Framebuffer* dst_framebuffer, u8 color_ma
         integer_format ? (VideoCore::Surface::IsPixelFormatSignedInteger(format) ? 1 : 2) : 0;
     const BlitImagePipelineKey key{
         .renderpass = dst_framebuffer->RenderPass(),
-        .operation = Tegra::Engines::Fermi2D::Operation::BlendPremult,
+        .operation = VideoCommon::IR::BlitOperation::BlendPremult,
         .samples = dst_framebuffer->Samples(),
         .clear_color_mask = color_mask,
         .clear_color_type = color_type,

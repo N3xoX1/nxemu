@@ -3,7 +3,56 @@
 
 #include <cstdint>
 
+namespace VideoCore::Surface {
+enum class PixelFormat;
+}
+
 namespace VideoCommon::IR {
+
+struct DrawTextureCommand {
+    float dst_x0, dst_y0, dst_x1, dst_y1;
+    float src_x0, src_y0, src_x1, src_y1;
+    std::uint32_t src_sampler;
+    std::uint32_t src_texture;
+};
+
+struct BlitSurface {
+    std::uint64_t address;
+    VideoCore::Surface::PixelFormat format;
+    std::uint32_t width, height, depth, layer, pitch;
+    std::uint32_t block_width, block_height, block_depth;
+    bool linear;
+};
+
+enum class BlitFilter : std::uint32_t {
+    Point = 0,
+    Bilinear = 1,
+};
+
+enum class BlitOperation : std::uint32_t {
+    SrcCopyAnd = 0,
+    ROPAnd = 1,
+    Blend = 2,
+    SrcCopy = 3,
+    ROP = 4,
+    SrcCopyPremult = 5,
+    BlendPremult = 6,
+};
+
+struct BlitConfig {
+    BlitOperation operation;
+    BlitFilter filter;
+    bool must_accelerate;
+    std::int32_t dst_x0;
+    std::int32_t dst_y0;
+    std::int32_t dst_x1;
+    std::int32_t dst_y1;
+    std::int32_t src_x0;
+    std::int32_t src_y0;
+    std::int32_t src_x1;
+    std::int32_t src_y1;
+};
+
 
 struct BufferCopyCommand {
     std::uint64_t source;

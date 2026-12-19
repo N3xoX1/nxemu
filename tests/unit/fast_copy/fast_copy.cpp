@@ -959,6 +959,12 @@ int main(int argc, char** argv) {
     else if (argc > 1 && std::string_view(argv[1]) == "--gob-only")
         GobEngineTests(fixture);
     else {
+        Fermi2D::Surface original = Surface(128, 64, 4, false, 3);
+        original.addr_upper = 1;
+        const VideoCommon::IR::BlitSurface decoded = Fermi2D::DecodeSurface(original);
+        Check(decoded.address == original.Address() && !decoded.linear && decoded.block_height == 3 &&
+                  decoded.width == 128 && decoded.height == 64 && decoded.pitch == 512,
+              "blit surface retains high address and tile layout");
         HeapMappingCopyTests();
         InlineUploadTests(fixture);
         LayoutTests(fixture);

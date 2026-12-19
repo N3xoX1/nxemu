@@ -105,7 +105,7 @@ public:
     void Draw(bool is_indexed, u32 instance_count) override;
     bool DrawIndirect() override;
     bool SupportsNativeIndexedIndirect() const override;
-    void DrawTexture() override;
+    void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) override;
     void Clear() override;
     void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) override;
     void ResetCounter(VideoCommon::QueryType type) override;
@@ -172,9 +172,9 @@ public:
     void TickFrame() override;
     bool AccelerateConditionalRendering() override;
     bool TryFlushQueryResults(DAddr addr, u64 size) override;
-    bool AccelerateSurfaceCopy(const Tegra::Engines::Fermi2D::Surface& src,
-                               const Tegra::Engines::Fermi2D::Surface& dst,
-                               const Tegra::Engines::Fermi2D::Config& copy_config) override;
+    bool AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& src,
+                               const VideoCommon::IR::BlitSurface& dst,
+                               const VideoCommon::IR::BlitConfig& copy_config) override;
     Tegra::Engines::AccelerateDMAInterface& AccessAccelerateDMA() override;
     void AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
                                   std::span<const u8> memory) override;

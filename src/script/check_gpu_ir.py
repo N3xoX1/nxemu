@@ -19,6 +19,24 @@ OBSERVERS = {
     "renderer_vulkan/vk_draw_state.cpp": ("VerifyViewports(", "VerifyScissors("),
     "renderer_vulkan/vk_pipeline_cache.cpp": ("guest_recipe_probe->Observe(",),
 }
+# Legacy type dependencies during migration. Do not let new consumers join this list.
+TYPE_USERS = {
+    "maxwell_3d.h": set("""
+        buffer_cache_base.h maxwell_to_mtl.h mtl_buffer_cache.h mtl_draw.cpp
+        mtl_draw_resources.cpp mtl_draw_state.h mtl_draw_verify.h mtl_geometry_emulation.cpp
+        mtl_index_pass.h mtl_pipeline_cache.cpp mtl_rasterizer.cpp fixed_pipeline_state.h
+        maxwell_to_vk.cpp maxwell_to_vk.h vk_buffer_cache.h vk_compute_pass.h vk_draw_state.cpp
+        vk_draw_state.h vk_draw_verify.cpp vk_graphics_pipeline.h vk_pipeline_cache.cpp
+        vk_pipeline_cache.h vk_rasterizer.cpp vk_state_tracker.cpp vk_state_tracker.h
+        image_info.h util.cpp shader_cache.cpp
+    """.split()),
+    "kepler_compute.h": set("""
+        buffer_cache_base.h mtl_pipeline_cache.cpp mtl_rasterizer.cpp vk_pipeline_cache.cpp
+        vk_rasterizer.cpp texture_cache.h shader_cache.cpp shader_environment.cpp
+    """.split()),
+    "maxwell_dma.h": {"mtl_rasterizer.h", "vk_rasterizer.h", "image_info.h"},
+    "fermi_2d.h": set(),
+}
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)')
 READ = re.compile(r'\b(?:maxwell_?3d|kepler_compute)\s*(?:->|\.)\s*regs\b', re.I)
 
@@ -31,6 +49,10 @@ def check(name, source):
     lines = source.splitlines()
     for number, line in enumerate(lines, 1):
         match = INCLUDE.match(line)
+        if consumer and match:
+            header = Path(match[1].replace("\\", "/")).name
+            if header in TYPE_USERS and Path(name).name not in TYPE_USERS[header]:
+                yield number, f"new engine dependency on {header}"
         if neutral and match:
             parts = Path(match[1].replace("\\", "/")).parts
             if ({"engines", "renderer_metal", "renderer_vulkan"} & set(parts)

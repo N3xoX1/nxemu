@@ -25,7 +25,7 @@
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/engines/fermi_2d.h"
+#include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
@@ -940,7 +940,7 @@ bool RasterizerMetal::ConfigureComputeResources(
 }
 
 
-void RasterizerMetal::DrawTexture() {
+void RasterizerMetal::DrawTexture(const VideoCommon::IR::DrawTextureCommand& state) {
     CommitPendingReadbacks();
     if (maxwell3d == nullptr) {
         return;
@@ -958,7 +958,6 @@ void RasterizerMetal::DrawTexture() {
     if (framebuffer == nullptr) {
         return;
     }
-    const Tegra::Engines::DrawManager::DrawTextureState& state = maxwell3d->draw_manager->GetDrawTextureState();
     const ImageView& texture = m_texture_cache.GetImageView(state.src_texture);
 
     const bool src_rescaling = m_texture_cache.IsRescaling() && texture.IsRescaled();
@@ -1009,7 +1008,7 @@ void RasterizerMetal::DrawTexture() {
     }
 
     m_blit_image.BlitColor(dst, src, dst_region, src_region,
-                           Tegra::Engines::Fermi2D::Filter::Bilinear, scissor, override_sampler);
+                           VideoCommon::IR::BlitFilter::Bilinear, scissor, override_sampler);
     m_texture_cache.MarkRenderTargetsWritten(~0U, false);
 }
 
@@ -2815,9 +2814,9 @@ bool RasterizerMetal::AccelerateConditionalRendering() {
     return true;
 }
 
-bool RasterizerMetal::AccelerateSurfaceCopy(const Tegra::Engines::Fermi2D::Surface& src,
-                                            const Tegra::Engines::Fermi2D::Surface& dst,
-                                            const Tegra::Engines::Fermi2D::Config& copy_config) {
+bool RasterizerMetal::AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& src,
+                                            const VideoCommon::IR::BlitSurface& dst,
+                                            const VideoCommon::IR::BlitConfig& copy_config) {
     std::scoped_lock lock{m_texture_cache.mutex};
     return m_texture_cache.BlitImage(dst, src, copy_config);
 }

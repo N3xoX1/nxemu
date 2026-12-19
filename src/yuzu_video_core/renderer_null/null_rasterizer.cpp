@@ -24,7 +24,7 @@ RasterizerNull::RasterizerNull(Tegra::GPU& gpu) : m_gpu{gpu} {}
 RasterizerNull::~RasterizerNull() = default;
 
 void RasterizerNull::Draw(bool is_indexed, u32 instance_count) {}
-void RasterizerNull::DrawTexture() {}
+void RasterizerNull::DrawTexture(const VideoCommon::IR::DrawTextureCommand&) {}
 void RasterizerNull::Clear() {}
 void RasterizerNull::DispatchCompute(const VideoCommon::IR::ComputeCommand&) {}
 void RasterizerNull::ResetCounter(VideoCommon::QueryType type) {}
@@ -95,9 +95,9 @@ void RasterizerNull::TickFrame() {}
 Tegra::Engines::AccelerateDMAInterface& RasterizerNull::AccessAccelerateDMA() {
     return m_accelerate_dma;
 }
-bool RasterizerNull::AccelerateSurfaceCopy(const Tegra::Engines::Fermi2D::Surface& src,
-                                           const Tegra::Engines::Fermi2D::Surface& dst,
-                                           const Tegra::Engines::Fermi2D::Config& copy_config) {
+bool RasterizerNull::AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& src,
+                                           const VideoCommon::IR::BlitSurface& dst,
+                                           const VideoCommon::IR::BlitConfig& copy_config) {
     return true;
 }
 void RasterizerNull::AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,

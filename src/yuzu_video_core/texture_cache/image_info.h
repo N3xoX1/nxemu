@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_video_core/engines/fermi_2d.h"
+#include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/surface.h"
@@ -23,7 +23,7 @@ struct ImageInfo {
     explicit ImageInfo(const Tegra::Engines::Maxwell3D::Regs::Zeta& zt,
                        const Tegra::Engines::Maxwell3D::Regs::ZetaSize& zt_size,
                        Tegra::Texture::MsaaMode msaa_mode) noexcept;
-    explicit ImageInfo(const Tegra::Engines::Fermi2D::Surface& config) noexcept;
+    explicit ImageInfo(const VideoCommon::IR::BlitSurface& config) noexcept;
     explicit ImageInfo(const Tegra::DMA::ImageOperand& config) noexcept;
     /// A render target of the GPU IR targets block
     explicit ImageInfo(const VideoCommon::IR::TargetsBlock::Surface& surface, bool is_color,

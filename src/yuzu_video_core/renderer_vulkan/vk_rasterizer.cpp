@@ -481,7 +481,7 @@ bool RasterizerVulkan::DrawIndirect() {
     return true;
 }
 
-void RasterizerVulkan::DrawTexture() {
+void RasterizerVulkan::DrawTexture(const VideoCommon::IR::DrawTextureCommand& draw_texture_state) {
     TakeBlockChanges();
     SCOPE_EXIT {
         gpu.TickWork();
@@ -498,7 +498,6 @@ void RasterizerVulkan::DrawTexture() {
 
     query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64,
                               ir_draw->raster->count_samples != 0);
-    const Tegra::Engines::DrawManager::DrawTextureState& draw_texture_state = maxwell3d->draw_manager->GetDrawTextureState();
     Sampler* const sampler = texture_cache.GetGraphicsSampler(draw_texture_state.src_sampler);
     const ImageView& texture = texture_cache.GetImageView(draw_texture_state.src_texture);
     const Framebuffer* framebuffer = texture_cache.GetFramebuffer();
@@ -1511,9 +1510,9 @@ bool RasterizerVulkan::TryFlushQueryResults(DAddr addr, u64 size) {
     return query_cache.TryWriteResults(addr, size);
 }
 
-bool RasterizerVulkan::AccelerateSurfaceCopy(const Tegra::Engines::Fermi2D::Surface& src,
-                                             const Tegra::Engines::Fermi2D::Surface& dst,
-                                             const Tegra::Engines::Fermi2D::Config& copy_config) {
+bool RasterizerVulkan::AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& src,
+                                             const VideoCommon::IR::BlitSurface& dst,
+                                             const VideoCommon::IR::BlitConfig& copy_config) {
     std::scoped_lock lock{texture_cache.mutex};
     return texture_cache.BlitImage(dst, src, copy_config);
 }

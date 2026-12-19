@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include <span>
 
 #include <array>
 #include <optional>
@@ -9,7 +10,7 @@
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_video_core/engines/fermi_2d.h"
+#include "yuzu_video_core/ir/transfer_command.h"
 
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_render_pass_state.h"
@@ -119,7 +120,7 @@ public:
     /// nearest/bilinear clamp-to-edge sampler.
     void BlitColor(MTL::Texture* dst, MTL::Texture* src, const VideoCommon::Region2D& dst_region,
                    const VideoCommon::Region2D& src_region,
-                   Tegra::Engines::Fermi2D::Filter filter,
+                   VideoCommon::IR::BlitFilter filter,
                    const std::optional<MTL::ScissorRect>& scissor_clip = std::nullopt,
                    MTL::SamplerState* override_sampler = nullptr);
 

@@ -2475,9 +2475,9 @@ void TextureCache<P>::UnmapGPUMemory(size_t as_id, GPUVAddr gpu_addr, size_t siz
 }
 
 template <class P>
-bool TextureCache<P>::BlitImage(const Tegra::Engines::Fermi2D::Surface & dst,
-                                const Tegra::Engines::Fermi2D::Surface & src,
-                                const Tegra::Engines::Fermi2D::Config & copy)
+bool TextureCache<P>::BlitImage(const VideoCommon::IR::BlitSurface & dst,
+                                const VideoCommon::IR::BlitSurface & src,
+                                const VideoCommon::IR::BlitConfig & copy)
 {
     const std::optional<BlitImages> result = GetBlitImages(dst, src, copy);
     if (!result)
@@ -2493,8 +2493,8 @@ bool TextureCache<P>::BlitImage(const Tegra::Engines::Fermi2D::Surface & dst,
 
     Image & dst_image = slot_images[dst_id];
     Image & src_image = slot_images[src_id];
-    const std::optional src_base = src_image.TryFindBase(src.Address());
-    const std::optional dst_base = dst_image.TryFindBase(dst.Address());
+    const std::optional src_base = src_image.TryFindBase(src.address);
+    const std::optional dst_base = dst_image.TryFindBase(dst.address);
     // Before any view is made: scaling an image down erases its views, and src may be dst
     KeepNativeIfLevelIsMissing(src_id, src_base.value().level);
     KeepNativeIfLevelIsMissing(dst_id, dst_base.value().level);
@@ -4390,17 +4390,17 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
 
 template <class P>
 std::optional<typename TextureCache<P>::BlitImages> TextureCache<P>::GetBlitImages(
-    const Tegra::Engines::Fermi2D::Surface & dst, const Tegra::Engines::Fermi2D::Surface & src,
-    const Tegra::Engines::Fermi2D::Config & copy)
+    const VideoCommon::IR::BlitSurface & dst, const VideoCommon::IR::BlitSurface & src,
+    const VideoCommon::IR::BlitConfig & copy)
 {
 
     static constexpr RelaxedOptions FIND_OPTIONS = RelaxedOptions::Samples;
-    const GPUVAddr dst_addr = dst.Address();
-    const GPUVAddr src_addr = src.Address();
+    const GPUVAddr dst_addr = dst.address;
+    const GPUVAddr src_addr = src.address;
     ImageInfo dst_info(dst);
     ImageInfo src_info(src);
     const bool can_be_depth_blit =
-        dst_info.format == src_info.format && copy.filter == Tegra::Engines::Fermi2D::Filter::Point;
+        dst_info.format == src_info.format && copy.filter == IR::BlitFilter::Point;
     ImageId dst_id;
     ImageId src_id;
     RelaxedOptions try_options = FIND_OPTIONS;

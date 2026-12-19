@@ -216,6 +216,7 @@ void DrawManager::DrawIndexSmall(u32 argument) {
 }
 
 void DrawManager::DrawTexture() {
+    VideoCommon::IR::DrawTextureCommand draw_texture_state{};
     const Maxwell3D::Regs& regs{maxwell3d->regs};
     draw_texture_state.dst_x0 = static_cast<float>(regs.draw_texture.dst_x0) / 4096.f;
     draw_texture_state.dst_y0 = static_cast<float>(regs.draw_texture.dst_y0) / 4096.f;
@@ -240,7 +241,7 @@ void DrawManager::DrawTexture() {
     draw_texture_state.src_sampler = regs.draw_texture.src_sampler;
     draw_texture_state.src_texture = regs.draw_texture.src_texture;
     ir_frontend->Update();
-    maxwell3d->rasterizer->DrawTexture();
+    maxwell3d->rasterizer->DrawTexture(draw_texture_state);
 }
 
 void DrawManager::UpdateTopology() {
