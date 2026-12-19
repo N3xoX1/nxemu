@@ -1381,6 +1381,7 @@ void ComputePayloadRereadTests() {
         "normal inline compute payload was unexpectedly re-read");
 }
 
+void TestCommandStream();
 void QueueTests();
 int main(int argc, char **) {
   Tests();
@@ -1392,6 +1393,7 @@ int main(int argc, char **) {
   ComputePayloadRereadTests();
   SharedEngineTests();
   UnpublishedWritesTests();
+  TestCommandStream();
   QueueTests();
   if (argc < 2)
     return 0;

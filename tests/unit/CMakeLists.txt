@@ -679,6 +679,7 @@ add_custom_command(
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/gpu_thread.cpp"
     VERBATIM)
 add_executable(test_gpu_commands gpu_commands/commands.cpp gpu_commands/queue_tests.cpp
+    gpu_commands/command_stream.cpp
     "${_gpu_commands_generated}/engine.inc" "${_gpu_commands_generated}/dma.inc"
     "${_gpu_commands_generated}/baseline.inc" "${_gpu_commands_generated}/stream.inc"
         "${_gpu_commands_generated}/queue.inc" "${_gpu_commands_generated}/stop.inc"

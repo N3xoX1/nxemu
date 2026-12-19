@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include <cstdint>
+#include <memory>
+#include <utility>
+
+#include "yuzu_video_core/command_stream.h"
+
+void Check(bool, const char*);
+
+static void TestBufferCommands() {
+    using Page = VideoCommon::CommandPage<void(unsigned*, unsigned*), 256>;
+    VideoCommon::CommandRing<Page> ring;
+    unsigned next{};
+    unsigned uploads{};
+    struct alignas(32) Draw {
+        unsigned index;
+        void operator()(unsigned* count, unsigned* uploaded) const {
+            Check(reinterpret_cast<std::uintptr_t>(this) % alignof(Draw) == 0, "aligned operands");
+            Check((*count)++ == index, "FIFO after ring wrap and growth");
+            *uploaded += 2;
+        }
+    };
+    for (unsigned i = 0; i < 128; ++i) {
+        std::unique_ptr<Page> page = std::make_unique<Page>();
+        Draw draw{i};
+        Check(page->Record(draw), "first command fits");
+        ring.Push(std::move(page));
+        if (i < 25) {
+            ring.Pop()->Execute({&next, &uploads});
+        }
+    }
+    while (!ring.Empty()) {
+        ring.Pop()->Execute({&next, &uploads});
+    }
+    Check(next == 128 && uploads == 256, "both command buffers reach the handler");
+
+    std::shared_ptr<unsigned> owner = std::make_shared<unsigned>();
+    {
+        Page page;
+        unsigned written{};
+        for (;;) {
+            const long before = owner.use_count();
+            auto call = [token = owner](unsigned*, unsigned*) { ++*token; };
+            if (!page.Record(call)) {
+                Check(owner.use_count() == before + 1, "failed append preserves ownership");
+                call(nullptr, nullptr);
+                break;
+            }
+            ++written;
+        }
+        page.Execute({&next, &uploads});
+        Check(written && *owner == written + 1 && owner.use_count() == 1 && page.Empty(),
+              "full page executes and releases each command once");
+        auto abandoned = [token = owner](unsigned*, unsigned*) { Check(false, "discarded command"); };
+        Check(page.Record(abandoned), "reuse a drained page");
+    }
+    Check(owner.use_count() == 1, "abandoned page destroys captures without executing them");
+}
+
+void TestCommandStream() {
+    TestBufferCommands();
+
+    // Metal passes a single mutable context across all pages in a batch.
+    struct Encoder {
+        Encoder() = default;
+        Encoder(const Encoder&) = delete;
+        unsigned value{};
+    } encoder;
+    using Page = VideoCommon::CommandPage<void(Encoder&), 128>;
+    VideoCommon::CommandRing<Page> queue;
+    std::unique_ptr<Page> page = std::make_unique<Page>();
+    for (unsigned i = 0; i < 100; ++i) {
+        auto draw = [index = std::make_unique<unsigned>(i)](Encoder& state) {
+            Check(state.value++ == *index, "encoder state survives page boundaries");
+        };
+        if (!page->Record(draw)) {
+            queue.Push(std::move(page));
+            page = std::make_unique<Page>();
+            Check(page->Record(draw), "move-only payload survives a failed append");
+        }
+    }
+    const auto commit = [](Encoder& state) { state.value *= 2; };
+    if (!page->Record(commit)) {
+        queue.Push(std::move(page));
+        page = std::make_unique<Page>();
+        Check(page->Record(commit), "copy a const command to a fresh page");
+    }
+    queue.Push(std::move(page));
+    while (!queue.Empty()) {
+        queue.Pop()->Execute({encoder});
+    }
+    Check(encoder.value == 200, "encoder context is passed by reference");
+
+    std::shared_ptr<unsigned> owner = std::make_shared<unsigned>();
+    {
+        VideoCommon::CommandRing<Page> pending;
+        page = std::make_unique<Page>();
+        auto abandoned = [token = owner](Encoder&) { ++*token; };
+        Check(page->Record(abandoned), "record pending work");
+        pending.Push(std::move(page));
+    }
+    Check(owner.use_count() == 1 && *owner == 0, "shutdown releases queued work without encoding");
+}

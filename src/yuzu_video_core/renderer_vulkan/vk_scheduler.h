@@ -13,12 +13,12 @@
 #include <optional>
 #include <thread>
 #include <utility>
-#include <queue>
 #include <vector>
 
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/polyfill_thread.h"
+#include "yuzu_video_core/command_stream.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
@@ -262,65 +262,10 @@ private:
         }
     }
 
-    class Command {
-    public:
-        virtual ~Command() = default;
-
-        virtual void Execute(vk::CommandBuffer cmdbuf, vk::CommandBuffer upload_cmdbuf) const = 0;
-
-        Command* GetNext() const {
-            return next;
-        }
-
-        void SetNext(Command* next_) {
-            next = next_;
-        }
-
-    private:
-        Command* next = nullptr;
-    };
-
-    template <typename T>
-    class TypedCommand final : public Command {
-    public:
-        explicit TypedCommand(T&& command_) : command{std::move(command_)} {}
-        ~TypedCommand() override = default;
-
-        TypedCommand(TypedCommand&&) = delete;
-        TypedCommand& operator=(TypedCommand&&) = delete;
-
-        void Execute(vk::CommandBuffer cmdbuf, vk::CommandBuffer upload_cmdbuf) const override {
-            command(cmdbuf, upload_cmdbuf);
-        }
-
-    private:
-        T command;
-    };
-
-    class CommandChunk final {
+    class CommandChunk final
+        : public VideoCommon::CommandPage<void(vk::CommandBuffer, vk::CommandBuffer)> {
     public:
         void ExecuteAll(vk::CommandBuffer cmdbuf, vk::CommandBuffer upload_cmdbuf);
-
-        template <typename T>
-        bool Record(T& command) {
-            using FuncType = TypedCommand<T>;
-            static_assert(sizeof(FuncType) < sizeof(data), "Lambda is too large");
-
-            command_offset = Common::AlignUp(command_offset, alignof(FuncType));
-            if (command_offset > sizeof(data) - sizeof(FuncType)) {
-                return false;
-            }
-            Command* const current_last = last;
-            last = new (data.data() + command_offset) FuncType(std::move(command));
-
-            if (current_last) {
-                current_last->SetNext(last);
-            } else {
-                first = last;
-            }
-            command_offset += sizeof(FuncType);
-            return true;
-        }
 
         void MarkSubmit() {
             submit = true;
@@ -334,10 +279,6 @@ private:
             return uses_upload;
         }
 
-        bool Empty() const {
-            return command_offset == 0;
-        }
-
         bool HasSubmit() const {
             return submit;
         }
@@ -345,13 +286,8 @@ private:
         std::optional<std::chrono::nanoseconds> frame_budget;
 
     private:
-        Command* first = nullptr;
-        Command* last = nullptr;
-
-        size_t command_offset = 0;
         bool submit = false;
         bool uses_upload = false;
-        alignas(std::max_align_t) std::array<u8, 0x8000> data{};
     };
 
     struct State {
@@ -433,7 +369,7 @@ private:
     std::array<VkImage, 9> renderpass_images{};
     std::array<VkImageSubresourceRange, 9> renderpass_image_ranges{};
 
-    std::queue<std::unique_ptr<CommandChunk>> work_queue;
+    VideoCommon::CommandRing<CommandChunk> work_queue;
     std::vector<std::unique_ptr<CommandChunk>> chunk_reserve;
     std::mutex execution_mutex;
     std::mutex reserve_mutex;

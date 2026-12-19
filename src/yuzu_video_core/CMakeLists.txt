@@ -49,6 +49,7 @@ option(NXEMU_ENABLE_ANDROID_MEDIACODEC
 
 add_library(video_core STATIC
     command_header.h
+    command_stream.h
     pipeline_cache_store.cpp
     pipeline_cache_store.h
     shader_profile_audit.h

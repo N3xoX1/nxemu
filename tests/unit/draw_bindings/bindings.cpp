@@ -14,6 +14,7 @@
 #include <atomic>
 #include <bit>
 #include <cstdio>
+#include <cstdint>
 #include <cstring>
 #include <optional>
 #include <random>

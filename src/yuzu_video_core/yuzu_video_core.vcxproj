@@ -88,6 +88,7 @@
     <ClInclude Include="shader_profile.h" />
     <ClInclude Include="area_sampling.h" />
     <ClInclude Include="command_header.h" />
+    <ClInclude Include="command_stream.h" />
     <ClInclude Include="present_sharpening.h" />
     <ClInclude Include="shader_profile_hash.h" />
     <ClInclude Include="shader_profile_layout.h" />
