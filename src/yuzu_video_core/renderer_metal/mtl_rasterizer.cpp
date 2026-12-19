@@ -20,6 +20,7 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/scope_exit.h"
 #include "video_settings.h"
+#include "yuzu_video_core/ir/access_trace.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/control/channel_state.h"
@@ -170,6 +171,10 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
             return false;
         }
         texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span);
+    }
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
+        texture_cache.TraceImageTransfer(scheduler.CurrentTick(), *image, buffer_operand.address,
+                                         buffer_size, IS_IMAGE_UPLOAD);
     }
     return true;
 }
@@ -1079,6 +1084,9 @@ void RasterizerMetal::Clear() {
 
     UpdateRenderTargets(true, aspects);
     std::scoped_lock lock{m_texture_cache.mutex};
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
+        m_texture_cache.TraceClear(m_scheduler.CurrentTick());
+    }
     m_texture_cache.MarkRenderTargetsWritten(
         aspects.color ? 1u << aspects.color_target : 0u, aspects.depth || aspects.stencil);
 }
@@ -1711,6 +1719,13 @@ void RasterizerMetal::ResolveOcclusionQueriesAt(GPUVAddr gpu_addr, u64 size) {
 
 void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
     const auto& [gpu_addr, type, flags, payload, subreport] = command;
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify && gpu_memory) [[unlikely]] {
+        using Trace = VideoCommon::IR::AccessTrace;
+        Trace& trace = VideoCommon::IR::VerificationTrace();
+        const u64 bytes = True(flags & VideoCommon::QueryPropertiesFlags::HasTimeout) ? 16 : 4;
+        trace.Guest(trace.Begin(gpu_memory->MappingGeneration(), m_scheduler.CurrentTick()),
+                    *gpu_memory, gpu_addr, bytes, Trace::Intent::Write, Trace::Stage::Query);
+    }
     if (!gpu_memory) {
         return;
     }

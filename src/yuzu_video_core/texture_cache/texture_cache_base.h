@@ -386,6 +386,9 @@ public:
     /// Marks the render targets a draw writes, for the feedback loop checks of later draws.
     void MarkRenderTargetsWritten(u32 color_mask, bool depth);
 
+    void TraceClear(u64 tick);
+    void TraceImageTransfer(u64 tick, const Image& image, GPUVAddr buffer, u64 size, bool upload);
+
     /// Marks the color render target at `index` as cleared in the command buffer being recorded
     void MarkColorTargetCleared(size_t index);
 

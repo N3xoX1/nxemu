@@ -18,6 +18,7 @@
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/word_stream.h"
+#include "yuzu_video_core/ir/access_trace.h"
 #include "yuzu_video_core/ir/block_delta.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
@@ -199,6 +200,58 @@ void TestWholeRenderArea() {
     // An empty area must still say which way is up
     regs->surface_clip.height.Assign(0);
     Check(std::signbit(Viewports(*regs).viewports[0].height), "an empty area keeps its origin");
+}
+
+void TestAccessTrace() {
+    using Stage = AccessTrace::Stage;
+    using Intent = AccessTrace::Intent;
+    AccessTrace trace;
+    trace.Record(trace.Begin(1, 1), {100, 4, Intent::Write, Stage::Transfer});
+    trace.Record(trace.Begin(1, 1), {104, 8, Intent::Read, Stage::Compute});
+    Check(trace.raw == 0 && trace.page_only == 1, "adjacent bytes are independent");
+    trace.Record(trace.Begin(1, 2), {103, 2, Intent::Read, Stage::Indirect});
+    Check(trace.raw == 1 && trace.cross_tick == 1, "indirect read follows transfer");
+    trace.Record(trace.Begin(1, 2), {104, 4, Intent::Write, Stage::Query});
+    Check(trace.war == 2, "query write after both readers");
+    trace.Record(trace.Begin(1, 2), {107, 1, Intent::Write, Stage::Transfer});
+    Check(trace.waw == 1, "overlapping physical writes");
+    trace.Record(trace.Begin(2, 3), {107, 1, Intent::Read, Stage::Compute});
+    Check(trace.raw == 1 && trace.resets == 1, "remap ends the sample");
+    trace.Record(trace.Begin(2, 3), {~u64{0}, 4, Intent::Write, Stage::Transfer});
+    Check(trace.unknown == 1 && trace.count == 0, "overflow cannot prove independence");
+
+    // Independent ordered reference, with a window small enough to avoid eviction.
+    std::mt19937 random{39};
+    for (unsigned sample = 0; sample < 100; ++sample) {
+        AccessTrace tested;
+        std::array<AccessTrace::Access, 32> ops{};
+        for (AccessTrace::Access& op : ops) {
+            op = {random() % 256, random() % 32 + 1,
+                  random() % 2 ? Intent::Read : Intent::Write, Stage::Compute};
+            tested.Record(tested.Begin(3, 5), op);
+        }
+        unsigned raw = 0, war = 0, waw = 0;
+        for (size_t i = 0; i < ops.size(); ++i) {
+            const AccessTrace::Access& a = ops[i];
+            for (size_t j = i + 1; j < ops.size(); ++j) {
+                const AccessTrace::Access& b = ops[j];
+                if (std::max(a.address, b.address) >= std::min(a.address + a.bytes, b.address + b.bytes) ||
+                    (a.intent == Intent::Read && b.intent == Intent::Read)) {
+                    continue;
+                }
+                if (a.intent == Intent::Read) {
+                    ++war;
+                } else if (b.intent == Intent::Read) {
+                    ++raw;
+                } else {
+                    ++waw;
+                }
+                break;
+            }
+        }
+        Check(raw == tested.raw && war == tested.war && waw == tested.waw,
+              "first consumer matches ordered reference");
+    }
 }
 
 void TestClearCommand() {
@@ -1142,6 +1195,7 @@ int main() {
     TestStateChanges();
     TestBlockWords();
     TestWholeRenderArea();
+    TestAccessTrace();
     TestClearCommand();
     TestComputeLaunch();
     TestTargets();

@@ -16,6 +16,7 @@
 #include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
 #include "yuzu_video_core/guest_memory.h"
+#include "yuzu_video_core/ir/access_trace.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "video_settings.h"
 
@@ -349,6 +350,13 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
     const std::optional<DAddr> cpu_src_address = gpu_memory->GpuToCpuAddress(src_address);
     const std::optional<DAddr> cpu_dest_address = gpu_memory->GpuToCpuAddress(dest_address);
 
+    if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
+        using Trace = IR::AccessTrace;
+        Trace& trace = IR::VerificationTrace();
+        const Trace::Command copy = trace.Begin(gpu_memory->MappingGeneration(), runtime.CurrentTick());
+        trace.Record(copy, {*cpu_src_address, amount, Trace::Intent::Read, Trace::Stage::Transfer});
+        trace.Record(copy, {*cpu_dest_address, amount, Trace::Intent::Write, Trace::Stage::Transfer});
+    }
     ClearDownload(*cpu_dest_address, amount);
 
     BufferId buffer_a;
@@ -422,12 +430,21 @@ bool BufferCache<P>::DMAClear(GPUVAddr dst_address, u64 amount, u32 value) {
     if (!cpu_dst_address) {
         return false;
     }
-    const bool dest_dirty = IsRegionRegistered(*cpu_dst_address, amount);
-    if (!dest_dirty) {
+    // The DMA engine counts words. Registration and cache ranges are in bytes.
+    if (amount == 0 || amount > std::numeric_limits<u32>::max() / sizeof(u32)) {
         return false;
     }
-
     const size_t size = amount * sizeof(u32);
+    if (gpu_memory->MaxContinuousRange(dst_address, size) != size ||
+        !IsRegionRegistered(*cpu_dst_address, size)) {
+        return false;
+    }
+    if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
+        using Trace = IR::AccessTrace;
+        Trace& trace = IR::VerificationTrace();
+        trace.Record(trace.Begin(gpu_memory->MappingGeneration(), runtime.CurrentTick()),
+                     {*cpu_dst_address, size, Trace::Intent::Write, Trace::Stage::Transfer});
+    }
     if (CoherenceGranulesActive()) [[unlikely]] {
         coherence_manager.OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::EngineWrite,
                                         *cpu_dst_address, size);
@@ -778,6 +795,42 @@ std::tuple<typename P::Buffer*, u32, u32> BufferCache<P>::IndexBufferBinding() {
 
 template <class P>
 void BufferCache<P>::BindHostComputeBuffers() {
+    if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
+        using Trace = IR::AccessTrace;
+        Trace& trace = IR::VerificationTrace();
+        const Trace::Command dispatch = trace.Begin(gpu_memory->MappingGeneration(), runtime.CurrentTick());
+        const IR::ComputeCommand& launch = kepler_compute->CurrentDispatch();
+        if (launch.indirect_address) {
+            constexpr u32 bytes = IR::ComputeCommand::ArgumentBytes;
+            const std::optional<DAddr> address = gpu_memory->GpuToCpuAddress(*launch.indirect_address);
+            if (address && gpu_memory->MaxContinuousRange(*launch.indirect_address, bytes) == bytes) {
+                trace.Record(dispatch, {*address, bytes, Trace::Intent::Read, Trace::Stage::Indirect});
+            } else {
+                trace.Unknown();
+            }
+        }
+        const auto record = [&](const Binding& binding, u32 size, bool written) {
+            if (binding.is_sparse || binding.buffer_id == NULL_BUFFER_ID) {
+                trace.Unknown();
+                return;
+            }
+            trace.Record(dispatch, {binding.device_addr, size,
+                                    written ? Trace::Intent::ReadWrite : Trace::Intent::Read,
+                                    Trace::Stage::Compute});
+        };
+        ForEachEnabledBit(channel_state->enabled_compute_uniform_buffer_mask, [&](u32 i) {
+            const Binding& binding = channel_state->compute_uniform_buffers[i];
+            record(binding, std::min(binding.size, (*channel_state->compute_uniform_buffer_sizes)[i]), false);
+        });
+        ForEachEnabledBit(channel_state->enabled_compute_storage_buffers, [&](u32 i) {
+            const Binding& binding = channel_state->compute_storage_buffers[i];
+            record(binding, binding.size, (channel_state->written_compute_storage_buffers >> i) & 1U);
+        });
+        ForEachEnabledBit(channel_state->enabled_compute_texture_buffers, [&](u32 i) {
+            const Binding& binding = channel_state->compute_texture_buffers[i];
+            record(binding, binding.size, (channel_state->written_compute_texture_buffers >> i) & 1U);
+        });
+    }
     BindHostComputeUniformBuffers();
     binding_compute = true;
     BindHostComputeStorageBuffers();

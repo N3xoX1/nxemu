@@ -103,6 +103,7 @@ add_library(video_core STATIC
     ir/depth_compare.h
     ir/draw_blocks.h
     ir/transfer_command.h
+    ir/access_trace.h
     ir/compute_command.h
     ir/control_command.h
     ir/ir_types.h

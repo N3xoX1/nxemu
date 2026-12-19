@@ -12,6 +12,7 @@
 #include <unordered_set>
 
 #include "video_settings.h"
+#include "yuzu_video_core/ir/access_trace.h"
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/range_sets.inc"
 #include "yuzu_common/assert_format.h"
@@ -1056,6 +1057,50 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
     {
         runtime.BarrierFeedbackLoop();
     }
+}
+
+// Only used in verification. Track whole physical images conservatively, including
+// padding and other layers. A subresource bound is not a linear byte interval.
+template <class P>
+void TextureCache<P>::TraceClear(u64 tick)
+{
+    using Trace = IR::AccessTrace;
+    Trace & trace = IR::VerificationTrace();
+    const Trace::Command command = trace.Begin(gpu_memory->MappingGeneration(), tick);
+    const auto record = [&](ImageViewId view) {
+        if (view)
+        {
+            const ImageBase & image = slot_images[slot_image_views[view].image_id];
+            trace.Guest(command, *gpu_memory, image.gpu_addr, image.guest_size_bytes,
+                        Trace::Intent::ReadWrite, Trace::Stage::Attachment);
+        }
+    };
+    const IR::ClearCommand & clear = ir_draw->clear;
+    if (clear.color_mask && clear.target < ir_draw->targets->output_slots.size())
+    {
+        const size_t slot = ir_draw->targets->output_slots[clear.target];
+        if (slot < render_targets.color_buffer_ids.size())
+        {
+            record(render_targets.color_buffer_ids[slot]);
+        }
+    }
+    if (clear.depth || clear.stencil)
+    {
+        record(render_targets.depth_buffer_id);
+    }
+}
+
+template <class P>
+void TextureCache<P>::TraceImageTransfer(u64 tick, const Image & image, GPUVAddr buffer, u64 size,
+                                         bool upload)
+{
+    using Trace = IR::AccessTrace;
+    Trace & trace = IR::VerificationTrace();
+    const Trace::Command command = trace.Begin(gpu_memory->MappingGeneration(), tick);
+    trace.Guest(command, *gpu_memory, image.gpu_addr, image.guest_size_bytes,
+                upload ? Trace::Intent::ReadWrite : Trace::Intent::Read, Trace::Stage::Transfer);
+    trace.Guest(command, *gpu_memory, buffer, size,
+                upload ? Trace::Intent::Read : Trace::Intent::ReadWrite, Trace::Stage::Transfer);
 }
 
 template <class P>

@@ -7,6 +7,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include "yuzu_video_core/ir/access_trace.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_trace.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_capture.h"
@@ -570,6 +571,9 @@ void RasterizerVulkan::Clear() {
         texture_cache.MarkRenderTargetsWritten(~0U, true);
     };
     texture_cache.UpdateRenderTargets(true, layer_count);
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
+        texture_cache.TraceClear(scheduler.CurrentTick());
+    }
     const Framebuffer* framebuffer = texture_cache.GetFramebuffer();
     const VkExtent2D render_area = framebuffer->RenderArea();
     const u32 color_write_mask = use_color ? (1U << command.target) : 0;
@@ -825,6 +829,13 @@ void RasterizerVulkan::ResetCounter(VideoCommon::QueryType type) {
 
 void RasterizerVulkan::Query(const VideoCommon::IR::QueryCommand& command) {
     const auto& [gpu_addr, type, flags, payload, subreport] = command;
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify && gpu_memory) [[unlikely]] {
+        using Trace = VideoCommon::IR::AccessTrace;
+        Trace& trace = VideoCommon::IR::VerificationTrace();
+        const u64 bytes = True(flags & VideoCommon::QueryPropertiesFlags::HasTimeout) ? 16 : 4;
+        trace.Guest(trace.Begin(gpu_memory->MappingGeneration(), scheduler.CurrentTick()),
+                    *gpu_memory, gpu_addr, bytes, Trace::Intent::Write, Trace::Stage::Query);
+    }
     query_cache.CounterReport(gpu_addr, type, flags, payload, subreport);
 }
 
@@ -1621,7 +1632,7 @@ AccelerateDMA::AccelerateDMA(BufferCache& buffer_cache_, TextureCache& texture_c
 bool AccelerateDMA::BufferClear(const VideoCommon::IR::BufferClearCommand& command) {
     const auto& [src_address, amount, value] = command;
     {
-        // MaxwellDMA writes the cleared words with WriteBlockUnsafe either way
+        // An accelerated clear bypasses the normal tracked guest write.
         std::scoped_lock lock{texture_cache.mutex};
         texture_cache.NotifyUnsafeWrite(src_address, amount * sizeof(u32),
                                         VideoCommon::NULL_IMAGE_ID, true);
@@ -1711,6 +1722,10 @@ bool AccelerateDMA::DmaBufferImageCopy(const Tegra::DMA::ImageCopy& copy_info,
         }
         texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span);
     }
+    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
+        texture_cache.TraceImageTransfer(scheduler.CurrentTick(), *image, buffer_operand.address,
+                                         buffer_size, IS_IMAGE_UPLOAD);
+    }
     return true;
 }
 
@@ -1743,7 +1758,15 @@ bool AccelerateDMA::ImageToImage(Tegra::MemoryManager& gpu_memory,
         buffer_cache.IsRegionRegistered(*cpu_dst, size)) {
         return false;
     }
-    return texture_cache.DmaImageToImage(copy_info, src, dst);
+    const bool copied = texture_cache.DmaImageToImage(copy_info, src, dst);
+    if (copied && VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
+        using Trace = VideoCommon::IR::AccessTrace;
+        Trace& trace = VideoCommon::IR::VerificationTrace();
+        const Trace::Command command = trace.Begin(gpu_memory.MappingGeneration(), scheduler.CurrentTick());
+        trace.Record(command, {*cpu_src, size, Trace::Intent::Read, Trace::Stage::Transfer});
+        trace.Record(command, {*cpu_dst, size, Trace::Intent::Write, Trace::Stage::Transfer});
+    }
+    return copied;
 }
 
 void RasterizerVulkan::InitializeChannel(Tegra::Control::ChannelState& channel) {

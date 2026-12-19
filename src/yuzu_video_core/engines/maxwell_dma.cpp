@@ -497,11 +497,16 @@ void MaxwellDMA::CopyRemappedLinear() {
         const u32 value = swizzle[0] == RemapConst::Swizzle::CONST_A ? remap.remap_consta_value
                                                                      : remap.remap_constb_value;
         const size_t words = elements * dst_components;
-        rasterizer->AccessAccelerateDMA().BufferClear({regs.offset_out, words, value});
+        const bool accelerated =
+            rasterizer->AccessAccelerateDMA().BufferClear({regs.offset_out, words, value});
         write_buffer.resize_destructive(dst_bytes);
         std::ranges::fill(std::span<u32>(reinterpret_cast<u32*>(write_buffer.data()), words),
                           value);
-        memory_manager.WriteBlockUnsafe(regs.offset_out, write_buffer.data(), dst_bytes);
+        if (accelerated) {
+            memory_manager.WriteBlockUnsafe(regs.offset_out, write_buffer.data(), dst_bytes);
+        } else {
+            memory_manager.WriteBlock(regs.offset_out, write_buffer.data(), dst_bytes);
+        }
         return;
     }
 
