@@ -3506,6 +3506,15 @@ private:
             ++stream_run_next;
             return;
         }
+        // An open run contains only plain stores. Every observable command closes it.
+        // Keep the final value for register readers (including macros and verification).
+        if (stream_run_open && method < stream_run_next && !dirty.has_plain_effects) {
+            const u32 first = MethodOf(stream[stream_run_pos]);
+            if (method >= first) {
+                stream[stream_run_pos + 1 + method - first] = value;
+                return;
+            }
+        }
         stream_run_pos = stream.Size();
         stream.Push(MethodHeader(StreamRegs, method) + OneRegister, value);
         stream_run_open = true;

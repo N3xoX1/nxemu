@@ -475,7 +475,8 @@ struct ResourceTablesBlock {
     std::uint32_t last_sampler; ///< same, the one of images when they are linked
     /// 1: the sampler index of a handle is its image index
     std::uint32_t linked_samplers;
-    std::uint32_t pad;
+    std::uint32_t texture_buffer_index;
+    std::array<std::uint32_t, 8> passthrough_mask;
 };
 
 /// Captures of shader outputs in buffers. All zero when it is off.
@@ -590,7 +591,7 @@ static_assert([]<typename... Blocks>(const std::tuple<Blocks...>*) {
 }(static_cast<const BlockTypes*>(nullptr)));
 static_assert(sizeof(RasterBlock) == 52 && sizeof(DepthStencilBlock) == 48 &&
                   sizeof(BlendBlock) == 88 && sizeof(VertexInputBlock) == 388 &&
-                  sizeof(ResourceTablesBlock) == 32 && sizeof(TransformFeedbackBlock) == 648,
+                  sizeof(ResourceTablesBlock) == 64 && sizeof(TransformFeedbackBlock) == 648,
               "Blocks have no hidden padding");
 
 // Uniform buffers are not a block: they change on most draws (76 % in TOTK, nearly every

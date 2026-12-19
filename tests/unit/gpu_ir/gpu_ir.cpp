@@ -501,7 +501,11 @@ void TestResourceTables() {
     regs->tex_sampler.address_low = 0x2000;
     regs->tex_sampler.limit = 9;
     regs->sampler_binding = Regs::SamplerBinding::Independently;
+    regs->bindless_texture_const_buffer_slot = 3;
+    regs->post_vtg_shader_attrib_skip_mask[7] = 0x80000000;
     ResourceTablesBlock block = Lowered<ResourceTablesBlock>(*regs);
+    Check(block.texture_buffer_index == 3 && block.passthrough_mask[7] == 0x80000000,
+          "shader inputs in the resource block");
     Check(block.images == 0x1000 && block.samplers == 0x2000 && block.last_image == 99 &&
               block.last_sampler == 9 && block.linked_samplers == 0,
           "image and sampler tables");

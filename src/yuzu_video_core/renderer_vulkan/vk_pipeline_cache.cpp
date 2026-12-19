@@ -2529,7 +2529,7 @@ bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key) {
         }
     }
     std::shared_ptr<const VideoCommon::GraphicsEnvironment::Snapshot> snapshot = VideoCommon::GraphicsEnvironment::CaptureSnapshot(
-        *maxwell3d, *gpu_memory, stage_mask, snapshot_cache);
+        *maxwell3d, *gpu_memory, *ir_draw, stage_mask, snapshot_cache);
     if (!snapshot) {
         return false;
     }

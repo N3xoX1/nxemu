@@ -124,7 +124,7 @@ bool ShaderCache::RefreshStages(std::array<u64, 6>& unique_hashes) {
         }
         const ShaderInfo* shader_info{TryGet(*cpu_shader_addr)};
         if (!shader_info) {
-            GraphicsEnvironment env{*maxwell3d, *gpu_memory, program, base_addr, start_address};
+            GraphicsEnvironment env{*maxwell3d, *gpu_memory, program, *ir_draw, base_addr, start_address};
             shader_info = MakeShaderInfo(env, *cpu_shader_addr);
             if (!shader_info) {
                 shader_infos[index] = nullptr;
@@ -168,7 +168,7 @@ void ShaderCache::GetGraphicsEnvironments(GraphicsEnvironments& result,
         // Looked up by RefreshStages from the draw's programs block
         const GPUVAddr base_addr{stage_sources[index].code_base};
         const u32 start_address{static_cast<u32>(stage_sources[index].address - base_addr)};
-        env = GraphicsEnvironment{*maxwell3d, *gpu_memory, program, base_addr, start_address,
+        env = GraphicsEnvironment{*maxwell3d, *gpu_memory, program, *ir_draw, base_addr, start_address,
                                   shader_infos[index]->code, shader_infos[index]->size_bytes};
         result.env_ptrs[env_index++] = &env;
     }

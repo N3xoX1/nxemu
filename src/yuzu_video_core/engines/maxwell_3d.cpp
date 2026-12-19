@@ -516,6 +516,11 @@ void Maxwell3D::FrontWriteRun(u32 method, size_t count, Values && values)
         {
             *run += OneRegister;
         }
+        else if (run != nullptr && reg < next && !dirty.has_plain_effects && reg >= MethodOf(*run))
+        {
+            run[1 + reg - MethodOf(*run)] = value;
+            continue;
+        }
         else
         {
             run = out;

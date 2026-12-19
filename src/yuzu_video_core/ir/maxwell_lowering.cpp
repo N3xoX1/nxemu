@@ -641,6 +641,8 @@ void Lower(const MaxwellRegs& regs, ResourceTablesBlock& block) {
     block.last_image = regs.tex_header.limit;
     block.last_sampler = linked ? regs.tex_header.limit : regs.tex_sampler.limit;
     block.linked_samplers = linked ? 1 : 0;
+    block.texture_buffer_index = regs.bindless_texture_const_buffer_slot;
+    block.passthrough_mask = regs.post_vtg_shader_attrib_skip_mask;
 }
 
 void Lower(const MaxwellRegs& regs, TransformFeedbackBlock& block) {
@@ -787,6 +789,8 @@ std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses() {
     mark(IR_FIELD(tex_header), BlockKind::ResourceTables);
     mark(IR_FIELD(tex_sampler), BlockKind::ResourceTables);
     mark(IR_FIELD(sampler_binding), BlockKind::ResourceTables);
+    mark(IR_FIELD(bindless_texture_const_buffer_slot), BlockKind::ResourceTables);
+    mark(IR_FIELD(post_vtg_shader_attrib_skip_mask), BlockKind::ResourceTables);
 
     mark(IR_FIELD(transform_feedback), BlockKind::TransformFeedback);
     mark(IR_FIELD(transform_feedback_enabled), BlockKind::TransformFeedback);
