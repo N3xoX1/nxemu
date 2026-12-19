@@ -50,6 +50,7 @@
     <ClInclude Include="ir\buffer_access.h" />
     <ClInclude Include="ir\depth_compare.h" />
     <ClInclude Include="ir\draw_blocks.h" />
+    <ClInclude Include="ir\compute_command.h" />
     <ClInclude Include="ir\ir_types.h" />
     <ClInclude Include="ir\maxwell_frontend.h" />
     <ClInclude Include="ir\maxwell_lowering.h" />

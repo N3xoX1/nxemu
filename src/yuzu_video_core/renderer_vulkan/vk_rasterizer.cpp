@@ -803,11 +803,11 @@ void RasterizerVulkan::Clear(u32 layer_count) {
     }
 }
 
-void RasterizerVulkan::DispatchCompute() {
+void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& command) {
     FlushWork(nullptr);
     gpu_memory->FlushCaching();
 
-    ComputePipeline* const pipeline{pipeline_cache.CurrentComputePipeline()};
+    ComputePipeline* const pipeline{pipeline_cache.CurrentComputePipeline(command)};
     if (!pipeline) {
         return;
     }
@@ -833,17 +833,16 @@ void RasterizerVulkan::DispatchCompute() {
             });
     };
 
-    const Tegra::Engines::KeplerCompute::LaunchParams& qmd{kepler_compute->launch_description};
-    std::optional<GPUVAddr> indirect_address = kepler_compute->GetIndirectComputeAddress();
-    if (indirect_address) {
+    if (command.indirect_address) {
+        constexpr u32 argument_bytes = VideoCommon::IR::ComputeCommand::ArgumentBytes;
         static constexpr VideoCommon::ObtainBufferSynchronize sync_info = VideoCommon::ObtainBufferSynchronize::FullSynchronize;
         // The parameters are only read, what the GPU wrote there still has to reach the guest
         const VideoCommon::ObtainBufferOperation post_op = VideoCommon::ObtainBufferOperation::DoNothing;
         const auto [buffer, offset] =
-            buffer_cache.ObtainBuffer(*indirect_address, 12, sync_info, post_op);
+            buffer_cache.ObtainBuffer(*command.indirect_address, argument_bytes, sync_info, post_op);
         // The dispatch reads its parameters later in this command buffer. An upload reordered
         // before it would replace parameters an earlier shader wrote.
-        buffer->MarkUsage(offset, 12);
+        buffer->MarkUsage(offset, argument_bytes);
         scheduler.RequestOutsideRenderPassOperationContext();
         scheduler.Record([pipeline, indirect_buffer = buffer->Handle(),
                           indirect_offset = offset](vk::CommandBuffer cmdbuf) {
@@ -857,9 +856,8 @@ void RasterizerVulkan::DispatchCompute() {
         update_images_written_by_buffers();
         return;
     }
-    const std::array<u32, 3> dim{qmd.grid_dim_x, qmd.grid_dim_y, qmd.grid_dim_z};
     scheduler.RequestOutsideRenderPassOperationContext();
-    scheduler.Record([pipeline, dim](vk::CommandBuffer cmdbuf) {
+    scheduler.Record([pipeline, dim = command.grid](vk::CommandBuffer cmdbuf) {
         if (pipeline->HasBuildFailed()) {
             return;
         }

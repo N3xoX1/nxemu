@@ -2923,7 +2923,7 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline,
     return nullptr;
 }
 
-ComputePipeline* PipelineCache::CurrentComputePipeline() {
+ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::ComputeCommand& command) {
     const VideoCommon::ShaderInfo* const shader = ComputeShader();
     if (shader == nullptr || kepler_compute == nullptr) {
         return nullptr;
@@ -2950,20 +2950,13 @@ ComputePipeline* PipelineCache::CurrentComputePipeline() {
     const u32 cbuf_mask = cbuf_size_dependencies.Mask(shader->unique_hash);
     compute_key = ComputePipelineCacheKey{
         .unique_hash = shader->unique_hash,
-        .shared_memory_size = qmd.shared_alloc,
-        .workgroup_size = {qmd.block_dim_x, qmd.block_dim_y, qmd.block_dim_z},
-        .cbuf_sizes = {},
+        .shared_memory_size = command.shared_memory_size,
+        .workgroup_size = command.workgroup,
+        .cbuf_sizes = command.PipelineSizes(cbuf_mask),
         .texture_table_size =
             (cbuf_mask & VideoCommon::TEXTURE_POOL_SIZE_BIT) != 0 ? compute_pool_key() : 0U,
     };
-    for (u32 bank = 0; bank < compute_key.cbuf_sizes.size(); ++bank) {
-        if ((cbuf_mask & (1U << bank)) != 0 &&
-            ((qmd.const_buffer_enable_mask.Value() >> bank) & 1U) != 0) {
-            compute_key.cbuf_sizes[bank] = qmd.const_buffer_config[bank].size.Value();
-        }
-    }
-
-    const u32 portable_texture_table_size = std::min(kepler_compute->regs.tic.limit + 1U, 1U << 20);
+    const u32 portable_texture_table_size = command.texture_table_size;
     const auto MakeLive = [&](ComputePipelineCacheKey& out_key) -> std::unique_ptr<ComputePipeline> {
         const GPUVAddr program_base{kepler_compute->regs.code_loc.Address()};
         VideoCommon::ComputeEnvironment env{*kepler_compute, *gpu_memory, program_base,

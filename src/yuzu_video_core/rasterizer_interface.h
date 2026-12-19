@@ -17,6 +17,7 @@
 #include "yuzu_video_core/cache_types.h"
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/gpu.h"
+#include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/query_cache/types.h"
 
 namespace Tegra {
@@ -89,7 +90,7 @@ public:
     virtual void Clear(u32 layer_count) = 0;
 
     /// Dispatches a compute shader invocation
-    virtual void DispatchCompute() = 0;
+    virtual void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) = 0;
 
     /// Resets the counter of a query
     virtual void ResetCounter(VideoCommon::QueryType type) = 0;

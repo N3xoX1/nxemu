@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <bitset>
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
@@ -67,19 +68,19 @@ void KeplerCompute::CallMethod(u32 method, u32 method_argument, bool) {
     case KEPLER_COMPUTE_REG_INDEX(launch): {
         const GPUVAddr launch_desc_loc = regs.launch_desc_loc.Address();
 
-        for (KeplerCompute::UploadInfo& data : uploads) {
+        std::optional<GPUVAddr> indirect;
+        for (const UploadInfo& data : uploads) {
             const GPUVAddr offset = data.exec_address - launch_desc_loc;
             if (offset / sizeof(u32) == LAUNCH_REG_INDEX(grid_dim_x)) {
                 const bool source_dirty =
                     memory_manager.IsMemoryDirty(data.upload_address, data.copy_size);
                 if (data.was_dirty || source_dirty) {
-                    indirect_compute = {data.upload_address};
+                    indirect = data.upload_address;
                 }
             }
         }
         uploads.clear();
-        ProcessLaunch();
-        indirect_compute = std::nullopt;
+        ProcessLaunch(indirect);
         break;
     }
     default:
@@ -104,11 +105,12 @@ void KeplerCompute::CallMultiMethod(u32 method, const u32* base_start, u32 amoun
     }
 }
 
-void KeplerCompute::ProcessLaunch() {
+void KeplerCompute::ProcessLaunch(std::optional<GPUVAddr> indirect) {
     const GPUVAddr launch_desc_loc = regs.launch_desc_loc.Address();
     memory_manager.ReadBlockUnsafe(launch_desc_loc, &launch_description,
                                    LaunchParams::NUM_LAUNCH_PARAMETERS * sizeof(u32));
-    rasterizer->DispatchCompute();
+    const u32 texture_count = std::min(regs.tic.limit + 1U, 1U << 20);
+    rasterizer->DispatchCompute(launch_description.LowerDispatch(indirect, texture_count));
 }
 
 Texture::TICEntry KeplerCompute::GetTICEntry(u32 tic_index) const {

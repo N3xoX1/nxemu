@@ -12,6 +12,7 @@
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/engines/engine_interface.h"
 #include "yuzu_video_core/engines/engine_upload.h"
+#include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/textures/texture.h"
 
 namespace Core {
@@ -184,6 +185,25 @@ public:
         };
 
         INSERT_PADDING_WORDS(0x10);
+
+        [[nodiscard]] VideoCommon::IR::ComputeCommand LowerDispatch(
+            std::optional<GPUVAddr> indirect, u32 texture_count) const {
+            VideoCommon::IR::ComputeCommand command{
+                .grid = {grid_dim_x.Value(), grid_dim_y.Value(), grid_dim_z.Value()},
+                .workgroup = {block_dim_x.Value(), block_dim_y.Value(), block_dim_z.Value()},
+                .indirect_address = indirect,
+                .shared_memory_size = shared_alloc.Value(),
+                .texture_table_size = texture_count,
+                .constant_buffer_sizes = {},
+            };
+            static_assert(NumConstBuffers == command.constant_buffer_sizes.size());
+            for (size_t i = 0; i < NumConstBuffers; ++i) {
+                if ((const_buffer_enable_mask.Value() & (1U << i)) != 0) {
+                    command.constant_buffer_sizes[i] = const_buffer_config[i].size.Value();
+                }
+            }
+            return command;
+        }
     } launch_description{};
 
     struct {
@@ -205,12 +225,8 @@ public:
     void CallMultiMethod(u32 method, const u32* base_start, u32 amount,
                          u32 methods_pending) override;
 
-    std::optional<GPUVAddr> GetIndirectComputeAddress() const {
-        return indirect_compute;
-    }
-
 private:
-    void ProcessLaunch();
+    void ProcessLaunch(std::optional<GPUVAddr> indirect);
 
     void ConsumeSinkImpl() override;
 
@@ -233,7 +249,6 @@ private:
         bool was_dirty;
     };
     std::vector<UploadInfo> uploads;
-    std::optional<GPUVAddr> indirect_compute{};
 };
 
 #define ASSERT_REG_POSITION(field_name, position)                                                  \
