@@ -102,7 +102,6 @@ std::vector<u32> Compile(const Case& test) {
     // Variables of every storage class may be listed in the interface from SPIR-V 1.4
     Shader::Profile profile{};
     profile.supported_spirv = 0x00010400;
-    profile.unified_descriptor_binding = true;
     profile.support_descriptor_aliasing = true;
     profile.support_explicit_workgroup_layout = test.explicit_layout;
     profile.track_storage_writes = test.write_slots != 0;

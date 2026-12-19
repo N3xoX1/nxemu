@@ -567,11 +567,8 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
         (stage == Stage::Geometry && !profile.support_subgroup_in_geometry_stage) ||
         (!profile.support_subgroup_in_vertex_stages && stage != Stage::Fragment &&
          stage != Stage::Compute);
-    const bool is_unified{profile.unified_descriptor_binding};
-    u32& uniform_binding{is_unified ? bindings.unified : bindings.uniform_buffer};
-    u32& storage_binding{is_unified ? bindings.unified : bindings.storage_buffer};
-    u32& texture_binding{is_unified ? bindings.unified : bindings.texture};
-    u32& image_binding{is_unified ? bindings.unified : bindings.image};
+    // Buffers, textures and images share one binding range
+    u32& binding{bindings.unified};
     AddCapability(spv::Capability::Shader);
     DefineCommonTypes(program.info);
     DefineCommonConstants();
@@ -605,15 +602,14 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     DefineLocalMemory(program);
     DefineSharedMemory(program);
     DefineSharedMemoryFunctions(program);
-    DefineConstantBuffers(program.info, uniform_binding);
+    DefineConstantBuffers(program.info, binding);
     DefineConstantBufferIndirectFunctions(program.info);
     FindReadOnlyStorageBuffers(program);
-    DefineStorageBuffers(program.info, storage_binding);
-    DefineTextureBuffers(program.info, texture_binding);
-    DefineImageBuffers(program.info, image_binding);
-    DefineTextures(program.info, texture_binding, bindings.texture_scaling_index,
-                   bindings.texture_table);
-    DefineImages(program.info, image_binding, bindings.image_scaling_index);
+    DefineStorageBuffers(program.info, binding);
+    DefineTextureBuffers(program.info, binding);
+    DefineImageBuffers(program.info, binding);
+    DefineTextures(program.info, binding, bindings.texture_scaling_index, bindings.texture_table);
+    DefineImages(program.info, binding, bindings.image_scaling_index);
     DefineRuntimeSamplers(program.info, bindings.texture_table);
     if (program.info.runtime_image_write_mask_words != 0) {
         const spv::StorageClass storage = spv::StorageClass::StorageBuffer;
@@ -623,11 +619,11 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
         runtime_image_write_mask = AddGlobalVariable(TypePointer(storage, block), storage);
         runtime_image_write_mask_element = TypePointer(storage, U32[1]);
         Decorate(runtime_image_write_mask, spv::Decoration::DescriptorSet, 0U);
-        Decorate(runtime_image_write_mask, spv::Decoration::Binding, storage_binding++);
+        Decorate(runtime_image_write_mask, spv::Decoration::Binding, binding++);
         Name(runtime_image_write_mask, "runtime_image_write_mask");
     }
-    DefineWriteTrackingBitmap(program.info, storage_binding);
-    DefineInputAttachments(program.info, texture_binding);
+    DefineWriteTrackingBitmap(program.info, binding);
+    DefineInputAttachments(program.info, binding);
     DefineAttributeMemAccess(program.info);
     DefineWriteStorageCasLoopFunction(program);
     // The global memory functions read the pointer windows from the rescaling push constants
@@ -1477,12 +1473,7 @@ void EmitContext::DefineRescalingInput(const Info& info) {
         info.write_tracking_slots == 0 && !info.uses_pointer_windows) {
         return;
     }
-    if (profile.unified_descriptor_binding) {
-        DefineRescalingInputPushConstant(info);
-    } else if (info.uses_rescaling_uniform || info.input_attachment_mask != 0 ||
-               info.write_tracking_slots != 0) {
-        DefineRescalingInputUniformConstant();
-    }
+    DefineRescalingInputPushConstant(info);
 }
 
 void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
@@ -1685,13 +1676,6 @@ void EmitContext::DefineWriteTrackingFunction(const Info& info) {
     track_write_func = func;
 }
 
-void EmitContext::DefineRescalingInputUniformConstant() {
-    const Id pointer_type{TypePointer(spv::StorageClass::UniformConstant, F32[4])};
-    rescaling_uniform_constant =
-        AddGlobalVariable(pointer_type, spv::StorageClass::UniformConstant);
-    Decorate(rescaling_uniform_constant, spv::Decoration::Location, 0u);
-}
-
 void EmitContext::DefineInputAttachments(const Info& info, u32& binding) {
     if (stage != Stage::Fragment || info.input_attachment_mask == 0) {
         return;
@@ -1724,26 +1708,23 @@ void EmitContext::DefineRenderArea(const Info& info) {
         return;
     }
 
-    if (profile.unified_descriptor_binding) {
-        boost::container::static_vector<Id, 1> members{};
-        u32 member_index{0};
+    boost::container::static_vector<Id, 1> members{};
+    u32 member_index{0};
 
-        members.push_back(F32[4]);
-        render_are_member_index = member_index++;
+    members.push_back(F32[4]);
+    render_are_member_index = member_index++;
 
-        const Id push_constant_struct{TypeStruct(std::span(members.data(), members.size()))};
-        Decorate(push_constant_struct, spv::Decoration::Block);
-        Name(push_constant_struct, "RenderAreaInfo");
+    const Id push_constant_struct{TypeStruct(std::span(members.data(), members.size()))};
+    Decorate(push_constant_struct, spv::Decoration::Block);
+    Name(push_constant_struct, "RenderAreaInfo");
 
-        MemberDecorate(push_constant_struct, render_are_member_index, spv::Decoration::Offset,
-                       RENDERAREA_LAYOUT_OFFSET);
-        MemberName(push_constant_struct, render_are_member_index, "render_area");
+    MemberDecorate(push_constant_struct, render_are_member_index, spv::Decoration::Offset,
+                   RENDERAREA_LAYOUT_OFFSET);
+    MemberName(push_constant_struct, render_are_member_index, "render_area");
 
-        const Id pointer_type{TypePointer(spv::StorageClass::PushConstant, push_constant_struct)};
-        render_area_push_constant =
-            AddGlobalVariable(pointer_type, spv::StorageClass::PushConstant);
-        Name(render_area_push_constant, "render_area_push_constants");
-    }
+    const Id pointer_type{TypePointer(spv::StorageClass::PushConstant, push_constant_struct)};
+    render_area_push_constant = AddGlobalVariable(pointer_type, spv::StorageClass::PushConstant);
+    Name(render_area_push_constant, "render_area_push_constants");
 }
 
 void EmitContext::DefineConstantBuffers(const Info& info, u32& binding) {

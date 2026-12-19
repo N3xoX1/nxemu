@@ -134,8 +134,7 @@ bool IsUntrackedWrite(IR::Opcode opcode) {
 /// Slots of written buffers in descriptor order, or zero when a store cannot be attributed
 u32 WriteTrackingSlots(const Profile& profile, const IR::Program& program) {
     const Info& info{program.info};
-    if (!profile.track_storage_writes || !profile.unified_descriptor_binding ||
-        program.stage != Stage::Compute) {
+    if (!profile.track_storage_writes || program.stage != Stage::Compute) {
         return 0;
     }
     // One slot per written descriptor: the host binds the elements of an array one by one

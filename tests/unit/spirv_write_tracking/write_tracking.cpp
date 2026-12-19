@@ -86,7 +86,6 @@ std::vector<u32> Compile(const Case& test) {
     // The fields WriteTrackingSlots needs, as the Metal and MoltenVK compute profiles set them
     Shader::Profile profile{};
     profile.supported_spirv = 0x00010300;
-    profile.unified_descriptor_binding = true;
     profile.track_storage_writes = true;
     profile.avoid_global_memory_helper_inlining = true;
     profile.support_descriptor_aliasing = true;

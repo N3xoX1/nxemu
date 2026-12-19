@@ -465,7 +465,6 @@ Shader::Profile MakeProfile(const Device& device) {
     // highest version SPIRV-Cross takes cleanly for what we need.
     profile.supported_spirv = 0x00010300;
 
-    profile.unified_descriptor_binding = true;
     // Argument buffers dislike aliasing distinct descriptors onto one slot.
     profile.support_descriptor_aliasing = false;
 
