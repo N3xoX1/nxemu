@@ -274,6 +274,20 @@ struct TargetsBlock {
     VideoCore::Surface::PixelFormat depth_format; ///< same, Invalid without depth/stencil
     /// Bit i is set when the fourth component of output i is padding, not alpha
     std::uint32_t opaque_outputs;
+
+    /// A single block-linear color layer can include padding up to the end of a GOB.
+    /// The cache must still check the tiled footprint before sharing a physical image.
+    [[nodiscard]] constexpr bool HasPaddedRow(const Surface& target,
+                                              std::uint32_t texel_bytes) const noexcept {
+        if (target.tiling != SurfaceTiling::Block || target.kind != SurfaceKind::Layered ||
+            target.layers != 1 || color_samples != 1 || target.block_slices_log2 != 0 ||
+            target.block_bytes_log2 != 6 || render_width == 0 || render_width >= target.width ||
+            render_height == 0 || render_height != target.height || texel_bytes == 0) {
+            return false;
+        }
+        const std::uint64_t row = std::uint64_t{render_width} * texel_bytes;
+        return ((row + 63) & ~std::uint64_t{63}) == std::uint64_t{target.width} * texel_bytes;
+    }
 };
 
 /// Rectangles in guest pixels, from the top left corner of the targets, rows going down

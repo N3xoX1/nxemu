@@ -160,6 +160,33 @@ void TestViewportsMatchRegisters() {
     }
 }
 
+void TestPaddedColorTarget() {
+    TargetsBlock block{};
+    block.render_width = 162;
+    block.render_height = 90;
+    block.color_samples = 1;
+    TargetsBlock::Surface& target = block.colors[0];
+    target.width = 176;
+    target.height = 90;
+    target.tiling = SurfaceTiling::Block;
+    target.kind = SurfaceKind::Layered;
+    target.block_bytes_log2 = 6;
+    target.layers = 1;
+    Check(block.HasPaddedRow(target, 4), "padding ends at a GOB boundary");
+    Check(!block.HasPaddedRow(target, 8), "the row must end in the same GOB");
+    block.render_width = 160;
+    Check(!block.HasPaddedRow(target, 4), "a clipped row may exclude whole GOBs");
+    block.render_width = 162;
+    target.layers = 2;
+    Check(!block.HasPaddedRow(target, 4), "preserve array strides");
+    target.layers = 1;
+    block.color_samples = 2;
+    Check(!block.HasPaddedRow(target, 4), "preserve multisample layout");
+    block.color_samples = 1;
+    target.tiling = SurfaceTiling::Linear;
+    Check(!block.HasPaddedRow(target, 4), "preserve linear pitch");
+}
+
 void TestWholeRenderArea() {
     std::unique_ptr<Regs> regs = EmptyRegs();
     regs->surface_clip.x.Assign(8);
@@ -1080,6 +1107,7 @@ int main() {
     TestViewportsMatchRegisters();
     TestStateChanges();
     TestBlockWords();
+    TestPaddedColorTarget();
     TestWholeRenderArea();
     TestTargets();
     TestVertexBuffers();

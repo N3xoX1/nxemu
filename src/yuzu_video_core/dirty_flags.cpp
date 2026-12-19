@@ -25,7 +25,8 @@ GroupFlags CommonGroupFlags() {
                       {RenderTargets, ColorBuffer0 + i});
     }
     SetGroupFlags(table, IR::StateGroup::Depth, {RenderTargets, ZetaBuffer});
-    SetGroupFlags(table, IR::StateGroup::RenderArea, {RenderTargets});
+    // A changed clip can select a different physical mip even with unchanged RT registers.
+    SetGroupFlags(table, IR::StateGroup::RenderArea, {RenderTargets, RenderTargetControl});
     SetGroupFlags(table, IR::StateGroup::OutputSlots, {RenderTargets, RenderTargetControl});
     SetGroupFlags(table, IR::StateGroup::VertexBuffers, {VertexBuffers});
     SetGroupFlags(table, IR::StateGroup::Programs, {Shaders});

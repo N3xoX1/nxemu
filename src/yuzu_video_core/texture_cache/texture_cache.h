@@ -4726,6 +4726,19 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, u32 clear_layer_count
     {
         return ImageViewId{};
     }
+    // A block-linear target may include row padding beyond the render area.
+    // Use the logical mip extent only when the physical layout is unchanged.
+    if (block.render_width < surface.width && surface.format != PixelFormat::Invalid &&
+        block.HasPaddedRow(surface, BytesPerBlock(surface.format)))
+    {
+        ImageInfo logical = *info;
+        logical.size.width = block.render_width;
+        if (IsBlockLinearSizeCompatible(*info, logical, 0, 0, false) &&
+            CalculateGuestSizeInBytes(*info) == CalculateGuestSizeInBytes(logical))
+        {
+            return FindRenderTargetView(logical, surface.address, false);
+        }
+    }
     return FindRenderTargetView(*info, surface.address,
                                 CanDiscardOnClear(*info, true, index, clear_layer_count));
 }
