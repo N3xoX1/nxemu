@@ -386,6 +386,23 @@ public:
     /// Marks the render targets a draw writes, for the feedback loop checks of later draws.
     void MarkRenderTargetsWritten(u32 color_mask, bool depth);
 
+    /// For a draw that keeps its render targets prepared and skips UpdateRenderTargets: marks
+    /// them as UpdateRenderTargets does targets that did not change. They are GPU-modified again
+    /// after a download, newest in modification order and used in this frame. Nothing is done
+    /// while none of that can differ from the last time.
+    void MarkRenderTargetsModified()
+    {
+        if (rt_mark.targets_generation == render_targets_generation &&
+            rt_mark.modification_tick == modification_tick && rt_mark.frame_tick == frame_tick &&
+            rt_mark.gpu_modified_clears == gpu_modified_clears &&
+            rt_mark.readback_tick == RenderTargetMarkReadbackTick() &&
+            coherence_mode == Coherence::ManagerMode::Off) [[likely]]
+        {
+            return;
+        }
+        MarkRenderTargetsModifiedSlow();
+    }
+
     /// Marks the color render target at `index` as cleared in the command buffer being recorded
     void MarkColorTargetCleared(size_t index);
 
@@ -450,6 +467,12 @@ public:
                 PrepareImageViewForSample(view.id);
             }
         }
+    }
+
+    /// Changes each time the render targets are looked up again from the guest registers, by a
+    /// draw or by a clear
+    [[nodiscard]] u64 RenderTargetsGeneration() const noexcept {
+        return render_targets_generation;
     }
 
     /// True when no currently bound render target needs a CPU upload or alias synchronization.
@@ -937,6 +960,42 @@ private:
     u32 last_rt_written_color_mask{};
     bool last_rt_written_depth{};
 
+    void MarkRenderTargetsModifiedSlow();
+
+    /// Records that every render target was just marked as MarkRenderTargetsModified does
+    void NoteRenderTargetsMarked() noexcept
+    {
+        rt_mark = RenderTargetMark{
+            .targets_generation = render_targets_generation,
+            .modification_tick = modification_tick,
+            .frame_tick = frame_tick,
+            .readback_tick = RenderTargetMarkReadbackTick(),
+            .gpu_modified_clears = gpu_modified_clears,
+        };
+    }
+
+    [[nodiscard]] u64 RenderTargetMarkReadbackTick() noexcept
+    {
+        if constexpr (requires { runtime.ReadbackTickSource(); })
+        {
+            // The same tick GetReadbackTick() returns, without a call on every draw
+            if (!readback_tick_source) [[unlikely]]
+            {
+                readback_tick_source = runtime.ReadbackTickSource();
+            }
+            return readback_tick_source->load(std::memory_order_acquire);
+        }
+        else if constexpr (requires { runtime.GetReadbackTick(); })
+        {
+            return runtime.GetReadbackTick();
+        }
+        else
+        {
+            return 0;
+        }
+    }
+
+
     std::unordered_map<RenderTargets, FramebufferId> framebuffers;
     std::unordered_map<ImageViewId, boost::container::small_vector<RenderTargets, 4>> view_framebuffers;
 
@@ -1179,6 +1238,27 @@ private:
     };
     boost::container::small_vector<JoinCopy, 4> join_copies_to_do;
     std::unordered_map<ImageId, size_t> join_alias_indices;
+
+    // Render target marking for draws that keep their bindings. Kept last: members read on every
+    // draw stay where they were.
+    /// Raised each time the render targets are looked up again from the guest registers
+    u64 render_targets_generation = 1;
+
+    /// Raised when an image stops being GPU-modified
+    u64 gpu_modified_clears = 0;
+
+    const std::atomic<u64>* readback_tick_source = nullptr;
+
+    /// The state MarkRenderTargetsModified last marked the render targets under. Only a lookup
+    /// changes which images they are, and one deleted only leaves its slot empty.
+    struct RenderTargetMark {
+        u64 targets_generation{};
+        u64 modification_tick = ~u64{0};
+        u64 frame_tick{};
+        u64 readback_tick{};
+        u64 gpu_modified_clears{};
+    };
+    RenderTargetMark rt_mark{};
 };
 
 } // namespace VideoCommon

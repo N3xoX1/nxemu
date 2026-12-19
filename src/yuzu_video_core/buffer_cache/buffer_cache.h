@@ -1615,15 +1615,19 @@ void BufferCache<P>::BindHostIndexBuffer() {
 
 template <class P>
 void BufferCache<P>::BindHostVertexBuffers() {
-    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
-    u32 dirty_mask = channel_state->dirty_vertex_buffers_mask;
-    channel_state->dirty_vertex_buffers_mask = 0;
-    if (flags[Dirty::VertexBuffers]) [[unlikely]] {
-        using Flags = Tegra::Engines::Maxwell3D::DirtyState::Flags;
-        dirty_mask |= static_cast<u32>(
+    using Flags = Tegra::Engines::Maxwell3D::DirtyState::Flags;
+    Flags& flags = maxwell3d->dirty.flags;
+    // Set when the command buffer state was invalidated, also by a submission during a sync below
+    const auto flagged_mask = [&flags]() -> u32 {
+        if (!flags[Dirty::VertexBuffers]) [[likely]] {
+            return 0;
+        }
+        return static_cast<u32>(
             ((flags >> Dirty::VertexBuffer0) & Flags{(u64{1} << NUM_VERTEX_BUFFERS) - 1})
                 .to_ullong());
-    }
+    };
+    u32 dirty_mask = channel_state->dirty_vertex_buffers_mask | flagged_mask();
+    channel_state->dirty_vertex_buffers_mask = 0;
     const u32 active_mask = channel_state->active_vertex_buffers_mask;
 
     const auto sync_vb = [&](u32 index, const Binding& binding, Buffer& buffer) {
@@ -1657,32 +1661,33 @@ void BufferCache<P>::BindHostVertexBuffers() {
                 sync_vb(index, binding, slot_buffers[binding.buffer_id]);
             }
             vertex_touch_dirty = cur_dirty;
-            return;
-        }
-        for (u32 left = active_mask; left != 0; left &= left - 1) {
-            const u32 index = static_cast<u32>(std::countr_zero(left));
-            const Binding& binding = channel_state->vertex_buffers[index];
-            Buffer& buffer = slot_buffers[binding.buffer_id];
-            TouchBuffer(buffer, binding.buffer_id);
-            sync_vb(index, binding, buffer);
-            if constexpr (requires(Buffer& b) { b.TouchUsageTick(); }) {
-                if (binding.size <= 256_KiB) {
-                    buffer.MarkUsage(buffer.Offset(binding.device_addr), binding.size);
-                } else {
-                    buffer.TouchUsageTick();
+        } else {
+            for (u32 left = active_mask; left != 0; left &= left - 1) {
+                const u32 index = static_cast<u32>(std::countr_zero(left));
+                const Binding& binding = channel_state->vertex_buffers[index];
+                Buffer& buffer = slot_buffers[binding.buffer_id];
+                TouchBuffer(buffer, binding.buffer_id);
+                sync_vb(index, binding, buffer);
+                if constexpr (requires(Buffer& b) { b.TouchUsageTick(); }) {
+                    if (binding.size <= 256_KiB) {
+                        buffer.MarkUsage(buffer.Offset(binding.device_addr), binding.size);
+                    } else {
+                        buffer.TouchUsageTick();
+                    }
                 }
             }
+            vertex_touch_channel = channel_state;
+            vertex_touch_frame = geometry_stamp.frame;
+            vertex_touch_tick = geometry_stamp.tick;
+            vertex_touch_binding = geometry_stamp.buffer_binding;
+            vertex_touch_dirty = cur_dirty;
         }
-        vertex_touch_channel = channel_state;
-        vertex_touch_frame = geometry_stamp.frame;
-        vertex_touch_tick = geometry_stamp.tick;
-        vertex_touch_binding = geometry_stamp.buffer_binding;
-        vertex_touch_dirty = cur_dirty;
-        return;
+        dirty_mask = flagged_mask();
+        if (dirty_mask == 0) [[likely]] {
+            return;
+        }
     }
 
-    const u32 min_index = static_cast<u32>(std::countr_zero(dirty_mask));
-    const u32 max_index = 32U - static_cast<u32>(std::countl_zero(dirty_mask));
     for (u32 left = active_mask; left != 0; left &= left - 1) {
         const u32 index = static_cast<u32>(std::countr_zero(left));
         const Binding& binding = channel_state->vertex_buffers[index];
@@ -1699,6 +1704,10 @@ void BufferCache<P>::BindHostVertexBuffers() {
             }
         }
     }
+    // A submission during the syncs left the new command buffer without vertex buffers
+    dirty_mask |= flagged_mask();
+    const u32 min_index = static_cast<u32>(std::countr_zero(dirty_mask));
+    const u32 max_index = 32U - static_cast<u32>(std::countl_zero(dirty_mask));
 
     HostBindings<typename P::Buffer> host_bindings;
     host_bindings.min_index = min_index;
@@ -1750,6 +1759,14 @@ void BufferCache<P>::BindHostGraphicsUniformBuffers(size_t stage) {
 
 template <class P>
 bool BufferCache<P>::BindHostGraphicsUniformBuffer(size_t stage, u32 index) {
+    const bool ephemeral = BindHostGraphicsUniformBufferData(stage, index);
+    u32& mask = channel_state->ephemeral_uniform_masks[stage];
+    mask = ephemeral ? (mask | (1U << index)) : (mask & ~(1U << index));
+    return ephemeral;
+}
+
+template <class P>
+bool BufferCache<P>::BindHostGraphicsUniformBufferData(size_t stage, u32 index) {
     const Binding& binding = channel_state->uniform_buffers[stage][index];
     const DAddr device_addr = binding.device_addr;
     const u32 size = std::min(binding.size, (*channel_state->uniform_buffer_sizes)[stage][index]);
@@ -2633,6 +2650,7 @@ void BufferCache<P>::ChangeRegister(BufferId buffer_id) {
         total_used_memory -= Common::AlignUp(size, 1024);
         lru_cache.Free(buffer.getLRUID());
     }
+    ++page_table_generation;
     const DAddr device_addr_begin = buffer.CpuAddr();
     const DAddr device_addr_end = device_addr_begin + size;
     const u64 page_begin = device_addr_begin / CACHING_PAGESIZE;

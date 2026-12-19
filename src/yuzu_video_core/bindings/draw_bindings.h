@@ -430,7 +430,8 @@ struct WatchedVersions {
                     snap.range_end = r.second;
                 }
             }
-            const std::pair<u32, u32> binfo = buffer_info_of(w.stage, w.slot);
+            const std::pair<u32, u32> binfo =
+                buffer_info_of(w.stage, w.slot, snap.range_begin, snap.range_end);
             snap.buffer_id = binfo.first;
             snap.write_version = binfo.second;
         }
@@ -445,7 +446,7 @@ struct WatchedVersions {
     void Take(const WatchedSlotTable& table, const UniformSignals& signals, u64 mapping_gen,
               RangeOf&& range_of) {
         Take(table, signals, mapping_gen, std::forward<RangeOf>(range_of),
-             [](size_t, u32) noexcept { return std::pair<u32, u32>{0, 0}; });
+             [](size_t, u32, DAddr, DAddr) noexcept { return std::pair<u32, u32>{0, 0}; });
     }
 };
 
@@ -477,6 +478,8 @@ struct Changes {
 
 /// Compares published bindings against current signals using the compact WatchedSlotTable.
 /// Zero work per draw when bind_epoch, write_seq, and stamp signals are unchanged.
+/// buffer_write_version(buffer_id, begin, end) returns the version to compare with the watched
+/// one of a slot whose device range is [begin, end).
 /// has_unreported_writes(begin, end) tells whether CPU writes to [begin, end) may have gone
 /// unreported (pages already CPU-modified). It is asked only after a guest synchronization.
 template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
@@ -535,7 +538,9 @@ template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
         // An upload of bytes written unreported bumps the version without raising the content
         // signal: a synchronization checks the versions too
         if (!slot_dirty && (content_changed || synchronized) &&
-            (snap.buffer_id == 0 || buffer_write_version(snap.buffer_id) != snap.write_version)) {
+            (snap.buffer_id == 0 ||
+             buffer_write_version(snap.buffer_id, snap.range_begin, snap.range_end) !=
+                 snap.write_version)) {
             slot_dirty = true;
         }
         // Written bytes no version shows yet: stream copies and handles read them
@@ -572,7 +577,7 @@ template <typename BufferWriteVersionFn, typename UnreportedWritesFn>
                                             const Stamp& now, const UniformSignals& signals,
                                             const WatchedSlotTable& table) noexcept {
     return CompareWatched(seen, seen_slots, now, signals, table, ~u64{0},
-                          [](u32) noexcept { return ~u32{0}; },
+                          [](u32, DAddr, DAddr) noexcept { return ~u32{0}; },
                           [](DAddr, DAddr) noexcept { return true; });
 }
 

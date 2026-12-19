@@ -65,6 +65,10 @@ public:
         std::size_t page_index{query_cpu_addr >> HIGHER_PAGE_BITS};
         u64 page_offset{query_cpu_addr & HIGHER_PAGE_MASK};
         while (remaining_size > 0) {
+            if (page_index >= NUM_HIGH_PAGES) {
+                // Past the tracked address space: nothing tracks it
+                return true;
+            }
             const std::size_t copy_amount{
                 std::min<std::size_t>(HIGHER_PAGE_SIZE - page_offset, remaining_size)};
             const Manager* const manager{top_tier[page_index]};
