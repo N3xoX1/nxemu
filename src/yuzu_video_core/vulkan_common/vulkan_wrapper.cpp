@@ -14,6 +14,10 @@
 #include "yuzu_video_core/vulkan_common/vma.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
+#ifdef _MSC_VER
+#include <windows.h>
+#endif
+
 namespace Vulkan::vk {
 
 namespace {
@@ -263,6 +267,55 @@ void SetObjectName(const DeviceDispatch* dld, VkDevice device, T handle, VkObjec
     if (dld->vkSetDebugUtilsObjectNameEXT) {
         Check(dld->vkSetDebugUtilsObjectNameEXT(device, &name_info));
     }
+}
+
+#ifdef _MSC_VER
+constexpr u64 IntelGen9SchedulerCrashOffset = 0x3937d3;
+
+bool IsKnownIntelShaderCompilerCrash(const EXCEPTION_RECORD & record)
+{
+    if (record.ExceptionCode != EXCEPTION_ACCESS_VIOLATION)
+    {
+        return false;
+    }
+    const HMODULE compiler = GetModuleHandleW(L"igc64.dll");
+    return compiler != nullptr && reinterpret_cast<u64>(record.ExceptionAddress) == reinterpret_cast<u64>(compiler) + IntelGen9SchedulerCrashOffset;
+}
+
+// Intel's last Gen9 Windows driver (31.0.101.2115) dereferences null at that offset on some
+// shaders, and no SPIR-V change avoids it; failing only that pipeline keeps the game running.
+template <typename CreateFunction, typename CreateInfo>
+VkResult CreatePipelineCatchingCompilerCrash(CreateFunction create, VkDevice device, VkPipelineCache cache, const CreateInfo & ci, VkPipeline * object, bool * compiler_crashed)
+{
+    __try
+    {
+        return create(device, cache, 1, &ci, nullptr, object);
+    }
+    __except (IsKnownIntelShaderCompilerCrash(*GetExceptionInformation()->ExceptionRecord) ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
+        *compiler_crashed = true;
+        *object = VK_NULL_HANDLE;
+        return VK_ERROR_UNKNOWN;
+    }
+}
+#endif
+
+template <typename CreateFunction, typename CreateInfo>
+VkPipeline CreatePipeline(CreateFunction create, VkDevice device, VkPipelineCache cache, const CreateInfo & ci)
+{
+    VkPipeline object = VK_NULL_HANDLE;
+#ifdef _MSC_VER
+    bool compiler_crashed = false;
+    const VkResult result = CreatePipelineCatchingCompilerCrash(create, device, cache, ci, &object, &compiler_crashed);
+    if (compiler_crashed)
+    {
+        LOG_ERROR(Render_Vulkan, "Intel shader compiler crashed at igc64.dll+{:#x}, skipping the pipeline", IntelGen9SchedulerCrashOffset);
+    }
+#else
+    const VkResult result = create(device, cache, 1, &ci, nullptr, &object);
+#endif
+    Check(result);
+    return object;
 }
 
 } // Anonymous namespace
@@ -767,15 +820,13 @@ PipelineLayout Device::CreatePipelineLayout(const VkPipelineLayoutCreateInfo& ci
 
 Pipeline Device::CreateGraphicsPipeline(const VkGraphicsPipelineCreateInfo& ci,
                                         VkPipelineCache cache) const {
-    VkPipeline object;
-    Check(dld->vkCreateGraphicsPipelines(handle, cache, 1, &ci, nullptr, &object));
+    const VkPipeline object = CreatePipeline(dld->vkCreateGraphicsPipelines, handle, cache, ci);
     return Pipeline(object, handle, *dld);
 }
 
 Pipeline Device::CreateComputePipeline(const VkComputePipelineCreateInfo& ci,
                                        VkPipelineCache cache) const {
-    VkPipeline object;
-    Check(dld->vkCreateComputePipelines(handle, cache, 1, &ci, nullptr, &object));
+    const VkPipeline object = CreatePipeline(dld->vkCreateComputePipelines, handle, cache, ci);
     return Pipeline(object, handle, *dld);
 }
 
