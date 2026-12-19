@@ -61,6 +61,35 @@ static void TestBufferCommands() {
 void TestCommandStream() {
     TestBufferCommands();
 
+    struct Batch {
+        unsigned value;
+        bool TryAppend(const Batch& next) {
+            if (next.value != value + 1) {
+                return false;
+            }
+            value = next.value;
+            return true;
+        }
+        void operator()(unsigned* count, unsigned* result) const {
+            ++*count;
+            *result = 10 * *result + value;
+        }
+    };
+    VideoCommon::CommandPage<void(unsigned*, unsigned*), 128> stream;
+    unsigned count{};
+    unsigned result{};
+    Batch one{1}, two{2}, four{4}, five{5};
+    Check(stream.RecordBatch(one) && stream.RecordBatch(two) && stream.RecordBatch(four),
+          "merge adjacent compatible commands only");
+    auto separator = [](unsigned*, unsigned* out) { *out *= 10; };
+    Check(stream.Record(separator) && stream.RecordBatch(five), "intervening command splits batch");
+    stream.Execute({&count, &result});
+    Check(count == 3 && result == 2405, "batched commands keep order");
+    Batch six{6};
+    Check(stream.RecordBatch(six), "recycled page starts a fresh batch");
+    stream.Execute({&count, &result});
+    Check(count == 4 && result == 24056, "drained batch cannot be extended");
+
     // Metal passes a single mutable context across all pages in a batch.
     struct Encoder {
         Encoder() = default;

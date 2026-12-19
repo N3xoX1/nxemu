@@ -151,6 +151,18 @@ public:
         RecordCommand(command, false);
     }
 
+    template <class T>
+    void RecordBatch(T command) {
+        if (pass_begin_pending) {
+            BeginPendingPass();
+        }
+        ++record_epoch;
+        if (!chunk->RecordBatch(command)) {
+            DispatchWork();
+            (void)chunk->RecordBatch(command);
+        }
+    }
+
     /// While unchanged, the bindings of the last recorded draw are still bound
     [[nodiscard]] u64 RecordEpoch() const noexcept {
         return record_epoch;

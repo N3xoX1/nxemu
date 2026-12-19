@@ -9,6 +9,7 @@
 #include <span>
 #include <vector>
 #include <boost/container/small_vector.hpp>
+#include <boost/container/static_vector.hpp>
 
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/bit_cast.h"
@@ -1517,6 +1518,74 @@ void TextureCacheRuntime::ConvertImage(Framebuffer* dst, ImageView& dst_view, Im
     UNIMPLEMENTED_MSG("Unimplemented format copy from {} to {}", src_view.format, dst_view.format);
 }
 
+namespace {
+constexpr bool IndependentSlices(const VkImageSubresourceLayers& a,
+                                 const VkImageSubresourceLayers& b) noexcept {
+    return a.layerCount && b.layerCount &&
+           (a.mipLevel != b.mipLevel ||
+            u64{a.baseArrayLayer} + a.layerCount <= b.baseArrayLayer ||
+            u64{b.baseArrayLayer} + b.layerCount <= a.baseArrayLayer);
+}
+
+static_assert(IndependentSlices({1, 0, 0, 2}, {1, 0, 2, 1}));
+static_assert(IndependentSlices({1, 1, 0, 1}, {1, 0, 0, 1}));
+static_assert(!IndependentSlices({1, 0, 1, 2}, {1, 0, 0, 2}));
+static_assert(!IndependentSlices({1, 0, 1, 0}, {1, 0, 0, 1}));
+
+struct ImageCopyBatch {
+    static constexpr size_t Capacity = 6;
+    struct Job {
+        VkImage dst_image;
+        VkImage src_image;
+        boost::container::small_vector<VkImageCopy, 1> vk_copies;
+    };
+    boost::container::static_vector<Job, Capacity> jobs;
+
+    bool TryAppend(ImageCopyBatch& next) {
+        if (jobs.size() == Capacity) {
+            return false;
+        }
+        Job& incoming = next.jobs.front();
+        // Shared reads are safe. Keep all dependencies on earlier writes ordered.
+        for (const Job& job : jobs) {
+            if (job.dst_image == incoming.src_image || job.src_image == incoming.dst_image) {
+                return false;
+            }
+            // Separate faces or mips in GENERAL need no intervening write barrier.
+            if (job.dst_image == incoming.dst_image &&
+                (job.vk_copies.size() != 1 || incoming.vk_copies.size() != 1 ||
+                 !IndependentSlices(job.vk_copies.front().dstSubresource,
+                                    incoming.vk_copies.front().dstSubresource))) {
+                return false;
+            }
+        }
+        jobs.push_back(std::move(incoming));
+        return true;
+    }
+
+    void operator()(vk::CommandBuffer cmdbuf, vk::CommandBuffer) const {
+        constexpr VkMemoryBarrier before{
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+            .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+        };
+        constexpr VkMemoryBarrier after{
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+            .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+            .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+        };
+        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                               0, before);
+        for (const Job& job : jobs) {
+            cmdbuf.CopyImage(job.src_image, VK_IMAGE_LAYOUT_GENERAL, job.dst_image,
+                             VK_IMAGE_LAYOUT_GENERAL, job.vk_copies);
+        }
+        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                               0, after);
+    }
+};
+} // namespace
+
 void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
                                     std::span<const VideoCommon::ImageCopy> copies) {
     const u32 src_bpp = BytesPerBlock(src.info.format);
@@ -1602,94 +1671,18 @@ void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
         }
         return ReinterpretImage(dst, src, reinterpret_copies);
     }
-    boost::container::small_vector<VkImageCopy, 16> vk_copies(copies.size());
     const VkImageAspectFlags aspect_mask = dst.AspectMask();
     ASSERT(aspect_mask == src.AspectMask());
-
-    std::ranges::transform(copies, vk_copies.begin(), [aspect_mask](const auto& copy) {
-        return MakeImageCopy(copy, aspect_mask);
-    });
-    const VkImage dst_image = dst.Handle();
-    const VkImage src_image = src.Handle();
+    ImageCopyBatch batch;
+    ImageCopyBatch::Job& job = batch.jobs.emplace_back();
+    job.src_image = src.Handle();
+    job.dst_image = dst.Handle();
+    job.vk_copies.reserve(copies.size());
+    for (const VideoCommon::ImageCopy& copy : copies) {
+        job.vk_copies.push_back(MakeImageCopy(copy, aspect_mask));
+    }
     scheduler.RequestOutsideRenderPassOperationContext();
-    scheduler.Record([dst_image, src_image, aspect_mask,
-                      vk_copies = std::move(vk_copies)](vk::CommandBuffer cmdbuf) {
-        RangedBarrierRange dst_range;
-        RangedBarrierRange src_range;
-        for (const VkImageCopy& copy : vk_copies) {
-            dst_range.AddLayers(copy.dstSubresource);
-            src_range.AddLayers(copy.srcSubresource);
-        }
-        const std::array pre_barriers{
-            VkImageMemoryBarrier{
-                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-                .pNext = nullptr,
-                .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
-                                 VK_ACCESS_TRANSFER_WRITE_BIT,
-                .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
-                .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
-                .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .image = src_image,
-                .subresourceRange = src_range.SubresourceRange(aspect_mask),
-            },
-            VkImageMemoryBarrier{
-                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-                .pNext = nullptr,
-                .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
-                                 VK_ACCESS_TRANSFER_WRITE_BIT,
-                .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
-                .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
-                .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .image = dst_image,
-                .subresourceRange = dst_range.SubresourceRange(aspect_mask),
-            },
-        };
-        const std::array post_barriers{
-            VkImageMemoryBarrier{
-                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-                .pNext = nullptr,
-                .srcAccessMask = 0,
-                // Restoring the source layout also writes image memory; publish that
-                // transition before the next shader read or attachment LOAD.
-                .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
-                .oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .image = src_image,
-                .subresourceRange = src_range.SubresourceRange(aspect_mask),
-            },
-            VkImageMemoryBarrier{
-                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-                .pNext = nullptr,
-                .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
-                .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT |
-                                 VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
-                                 VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                                 VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
-                                 VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
-                .oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .image = dst_image,
-                .subresourceRange = dst_range.SubresourceRange(aspect_mask),
-            },
-        };
-        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                               0, {}, {}, pre_barriers);
-        cmdbuf.CopyImage(src_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst_image,
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, vk_copies);
-        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                               0, {}, {}, post_barriers);
-    });
+    scheduler.RecordBatch(std::move(batch));
 }
 
 void TextureCacheRuntime::CopyImageMSAA(Image& dst, Image& src,

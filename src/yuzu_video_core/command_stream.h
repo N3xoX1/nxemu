@@ -75,6 +75,7 @@ class CommandPage {
             position = invoke(data, position, context);
         }
         used = 0;
+        batch_end = 0;
     }
 
 public:
@@ -102,6 +103,27 @@ public:
         return true;
     }
 
+    // Only the producer can extend the final command on its current page. An
+    // intervening opcode changes used, and draining resets the batch marker.
+    template <class T>
+    bool RecordBatch(T& command) {
+        static char type_tag;
+        if (batch_end == used && used != 0 && batch_type == &type_tag) {
+            T* const tail = std::launder(reinterpret_cast<T*>(data + batch_operand));
+            if (tail->TryAppend(command)) {
+                return true;
+            }
+        }
+        const size_t operand = Operand<T>(used);
+        if (!Record(command)) {
+            return false;
+        }
+        batch_type = &type_tag;
+        batch_operand = operand;
+        batch_end = used;
+        return true;
+    }
+
     bool Empty() const noexcept {
         return used == 0;
     }
@@ -111,6 +133,9 @@ public:
 
 private:
     size_t used{};
+    size_t batch_operand{};
+    size_t batch_end{};
+    const void* batch_type{};
     alignas(Alignment) std::byte data[Capacity];
 };
 
