@@ -112,7 +112,6 @@ add_library(video_core STATIC
     ir/program_table.h
     lifetime/resource_lifetime.cpp
     lifetime/resource_lifetime.h
-    bindings/draw_bindings.h
     buffer_cache/buffer_cache_base.h
     buffer_cache/buffer_cache.cpp
     buffer_cache/buffer_cache.h
@@ -333,8 +332,6 @@ add_library(video_core STATIC
     renderer_vulkan/vk_render_pass_cache.h
     renderer_vulkan/vk_resource_pool.cpp
     renderer_vulkan/vk_resource_pool.h
-    renderer_vulkan/vk_bindless_heap.cpp
-    renderer_vulkan/vk_bindless_heap.h
     renderer_vulkan/vk_scheduler.cpp
     renderer_vulkan/vk_scheduler.h
     renderer_vulkan/vk_shader_util.cpp

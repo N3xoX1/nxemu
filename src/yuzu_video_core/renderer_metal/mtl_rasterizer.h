@@ -130,7 +130,6 @@ public:
     u64 OnCacheInvalidationAhead(PAddr addr, u64 size) override;
     void OnCoarseCacheInvalidation(PAddr addr, u64 size) override;
     bool OnCPUWrite(PAddr addr, u64 size) override;
-    void OnGuestSynchronization() override;
     bool IsReadCachedOnlyForQueryResults(DAddr addr, u64 size) const override;
     RasterizerDownloadArea GetFlushArea(DAddr addr, u64 size) override;
     void InvalidateGPUCache() override;

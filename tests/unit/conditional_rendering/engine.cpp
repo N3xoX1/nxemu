@@ -22,6 +22,7 @@ using EngineInterface = Fixture;
 }
 using BufferMethods=Tegra::BufferMethods;
 constexpr u32 MacroRegistersStart=0xe00, non_puller_methods=0x40;
+enum { GEN_NONE = 0, GEN_STATE = 1 };
 // Stream kinds: StreamHeader below ignores the kind and count, so any value compiles.
 constexpr u32 StreamCall = 0;
 void Check(bool v,const char* s) { if(!v) throw std::runtime_error(s); }
@@ -87,12 +88,8 @@ struct Fixture {
  VideoCommon::IR::RegisterUse ir_dirty{};
  bool ir_draw_queued{};
  void EmitIrBlocks(){}
- struct DirtyState {
-  static constexpr u8 MethodUndeclared = 1;
-  static constexpr u8 MethodReleaseLocks = 2;
-  std::array<u8, MacroRegistersStart> undeclared_methods{};
- } dirty;
- VideoCommon::Bindings::LocalSignal undeclared_effects;
+ struct { std::array<u8, MacroRegistersStart> generation_kinds{}; } dirty;
+ std::array<unsigned, 2> generations{};
  Fixture(){ for(u32 i=0;i<Regs::NUM_REGS;++i) execution_mask[i]=IsMethodExecutable(i); }
  bool IsMethodExecutable(u32);
  u32 ProcessShadowRam(u32,u32);

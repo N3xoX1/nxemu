@@ -68,11 +68,21 @@ constexpr IR::GroupMask NotInPipelineKey =
     IR::GroupBit(IR::StateGroup::DepthBounds) | IR::GroupBit(IR::StateGroup::BlendConstants) |
     IR::GroupBit(IR::StateGroup::CaptureBuffers) | IR::GroupBit(IR::StateGroup::IndexBuffer);
 
-/// Sets the flags of what changed in the blocks.
+/// Groups that only reach the pipeline and the dynamic state, which every draw updates: a draw
+/// can keep the bindings of the last one when they change. PrimitiveRestart is left out because
+/// host 8-bit index widening depends on it.
+constexpr IR::GroupMask NotInBindings =
+    IR::GroupsOf(IR::BlockKind::Viewports) |
+    (IR::GroupsOf(IR::BlockKind::Raster) & ~IR::GroupBit(IR::StateGroup::PrimitiveRestart)) |
+    IR::GroupsOf(IR::BlockKind::DepthStencil) | IR::GroupsOf(IR::BlockKind::Blend) |
+    IR::GroupsOf(IR::BlockKind::VertexInput) | IR::GroupBit(IR::StateGroup::IndexBuffer);
+
+/// Sets the flags and generations of what changed in the blocks.
 /// @param dynamic_groups Groups of the pipeline key that are dynamic state on this device
 inline void AddChanges(Tegra::Engines::Maxwell3D& maxwell3d, const IR::StateChanges& changes,
                        const GroupFlags& group_flags, IR::GroupMask dynamic_groups) {
     using Tegra::Engines::Maxwell3D;
+    constexpr IR::GroupMask vertex_buffer_groups = IR::GroupsOf(IR::BlockKind::VertexBuffers);
     Maxwell3D::DirtyState& dirty = maxwell3d.dirty;
     if (changes.groups == IR::GroupBit(IR::StateGroup::IndexBuffer)) [[likely]] {
         dirty.flags[IndexBuffer] = true;
@@ -84,6 +94,12 @@ inline void AddChanges(Tegra::Engines::Maxwell3D& maxwell3d, const IR::StateChan
         added |= group_flags[static_cast<std::size_t>(std::countr_zero(groups))];
     }
     dirty.flags |= added;
+    if ((changes.groups & vertex_buffer_groups) != 0) {
+        maxwell3d.AddGeneration(Maxwell3D::GEN_BUFFERS);
+    }
+    if ((changes.groups & ~(vertex_buffer_groups | NotInBindings)) != 0) {
+        maxwell3d.AddGeneration(Maxwell3D::GEN_STATE);
+    }
     const IR::GroupMask key_groups = changes.groups & ~NotInPipelineKey;
     dirty.pipeline_key_changed |= (key_groups & ~dynamic_groups) != 0;
     dirty.dynamic_state_changed |= (key_groups & dynamic_groups) != 0;

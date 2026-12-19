@@ -37,12 +37,7 @@ public:
     ProgressivePipelineWarmup& operator=(const ProgressivePipelineWarmup&) = delete;
 
     void Stop() {
-        {
-            // Serialize the stop predicate with both waits in Run. Otherwise the
-            // notification can fall between checking the predicate and sleeping.
-            std::scoped_lock lock(mutex);
-            admission.request_stop();
-        }
+        admission.request_stop();
         changed.notify_all();
         if (admission.joinable()) admission.join();
         std::scoped_lock lock(mutex);

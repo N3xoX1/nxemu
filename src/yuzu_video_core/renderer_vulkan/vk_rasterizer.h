@@ -206,9 +206,30 @@ private:
     template <typename Func>
     void PrepareDraw(DrawArguments arguments, Func&&);
 
+    /// What the bindings of a draw were resolved from
+    struct DrawBindings {
+        const GraphicsPipeline* pipeline{};
+        const Tegra::Engines::Maxwell3D* maxwell3d{};
+        u64 state_generation{};
+        u64 record_epoch{};
+        u64 descriptor_epoch{};
+        u64 deleted_buffers_epoch{};
+        u64 gpu_write_epoch{};
+        u64 memory_epoch{};
+        VideoCommon::IR::Topology topology{};
+        bool is_indexed{};
+
+        bool operator==(const DrawBindings&) const = default;
+    };
+
+    [[nodiscard]] DrawBindings CurrentDrawBindings(const GraphicsPipeline* pipeline) const;
+    [[nodiscard]] bool CanKeepBindingsOf(const GraphicsPipeline* pipeline) const;
+    [[nodiscard]] bool ConfigureFromLastDraw(GraphicsPipeline* pipeline);
     void InvalidateInner(std::span<const std::pair<DAddr, std::size_t>> sequences,
                          bool const_buffer_uploads);
     [[nodiscard]] bool OthersWaitForDrawLocks() const noexcept;
+    /// After the caches take a change, so a draw that sees the new epoch sees the change
+    void ChangeMemoryEpoch();
 
     void DrawVtgAsCompute(const GraphicsPipeline* pipeline);
 
@@ -282,10 +303,14 @@ private:
     std::array<VideoCommon::ImageViewId, MAX_IMAGE_VIEWS> image_view_ids;
     boost::container::static_vector<VkSampler, MAX_TEXTURES> sampler_handles;
 
+    DrawBindings last_draw_bindings{};
+    u64 last_draw_buffer_generation{};
     /// Only between draws: a draw owns the locks it runs under
     bool draw_locks_kept{};
     u32 draws_under_locks{};
     static constexpr u32 MAX_DRAWS_UNDER_LOCKS = 64;
+    /// Unchanged by the constant buffer uploads that Maxwell3D::BufferChanges records
+    std::atomic<u64> memory_epoch{};
 
     void WaitInPlaceTick(u64 tick);
     /// Has the GPU thread submit `tick`, false when it stopped

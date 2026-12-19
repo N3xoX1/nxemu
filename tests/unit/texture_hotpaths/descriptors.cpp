@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "yuzu_common/common_types.h"
-#include "yuzu_video_core/bindings/draw_bindings.h"
 #include <algorithm>
 #include <cstdio>
 #include <map>
@@ -67,7 +66,7 @@ struct Tables {
   GpuMemory *gpu_memory = &gpu;
   int channel{};
   const void *channel_state = &channel;
-  VideoCommon::Bindings::Signal view_binding_signal;
+  u64 descriptor_epoch = 1;
   const void *tracked_channel{};
   GPUVAddr tracked_tic_addr{};
   GPUVAddr tracked_tsc_addr{};
@@ -81,7 +80,6 @@ struct Tables {
 #include "descriptor_members.inc"
   void TrackGraphicsDescriptorTables(GPUVAddr, u32, GPUVAddr, u32);
   void UntrackGraphicsDescriptorTables();
-  void ClearGraphicsDescriptorCleanBits() noexcept {}
   bool OverlapsDescriptorTables(DAddr, size_t) const noexcept;
   bool OverlapsRuntimeDescriptorTables(DAddr, size_t) const noexcept;
   bool OverlapsDescriptorTablesGPU(GPUVAddr, size_t) const noexcept;
@@ -96,26 +94,22 @@ struct Tables {
 
 constexpr GPUVAddr TIC = 0x10000, TSC = 0x20000;
 constexpr DAddr TIC_DEVICE = 0x500000, TSC_DEVICE = 0x700000;
-// The signal of the tables is atomic: a fixture is mapped in place
-void Map(Tables &t) {
+Tables Mapped() {
+  Tables t;
   t.gpu.pages = {{TIC, TIC_DEVICE},
                  {TSC, TSC_DEVICE},
                  {0x30000, 0x900000},
                  {0x40000, TIC_DEVICE}};
+  return t;
 }
-// What a draw compares with its previous draw: the view binding signal, zero when untracked
-u64 ViewBinding(const Tables &t) {
-  return t.GraphicsTablesTracked() ? t.ViewBindingSignal() : 0;
-}
-// Each draw synchronizes the tables first
+// Each draw synchronizes the tables first, then compares the epoch with its previous draw
 u64 Draw(Tables &t) {
   t.TrackGraphicsDescriptorTables(TIC, 127, TSC, 15);
-  return ViewBinding(t);
+  return t.GraphicsDescriptorEpoch();
 }
 void Tests() {
   {
-    Tables t;
-    Map(t);
+    Tables t = Mapped();
     const u64 first = Draw(t);
     Check(first != 0, "tables were not tracked");
     Check(t.device_memory.cached[TIC_DEVICE] == 1 && t.device_memory.cached[TSC_DEVICE] == 1,
@@ -141,7 +135,7 @@ void Tests() {
     Check(!t.OverlapsDescriptorTablesGPU(TSC + 0x200, 0x1000), "the sampler table limit was ignored");
 
     t.UntrackGraphicsDescriptorTables();
-    Check(ViewBinding(t) == 0, "untracked tables kept reuse on");
+    Check(t.GraphicsDescriptorEpoch() == 0, "untracked tables kept reuse on");
     Check(t.device_memory.cached[TIC_DEVICE] == 0 && t.device_memory.cached[TSC_DEVICE] == 0,
           "untracking left the table pages cached");
     t.NotifyUnsafeWrite(TSC, 4);
@@ -149,8 +143,7 @@ void Tests() {
   }
   {
     // Runtime (bindless) tables have their own epoch; a graphics table write must not move it
-    Tables t;
-    Map(t);
+    Tables t = Mapped();
     t.runtime_table_ranges = {{0x900000, 0x1000}};
     t.NotifyUnsafeWrite(0x30010, 4);
     Check(t.runtime_table_epoch == 2, "a DMA write to a runtime table was reused");
@@ -158,22 +151,19 @@ void Tests() {
     Check(t.runtime_table_epoch == 2, "a DMA write elsewhere moved the runtime table epoch");
   }
   {
-    Tables t;
-    Map(t);
+    Tables t = Mapped();
     t.gpu.pages.erase(TSC);
     Check(Draw(t) == 0, "a table with an unmapped page was tracked");
     Check(t.device_memory.cached[TIC_DEVICE] == 0, "an untrackable table left pages cached");
     Check(t.table_ranges.empty(), "an untrackable table kept its ranges");
   }
   {
-    Tables t;
-    Map(t);
+    Tables t = Mapped();
     t.TrackGraphicsDescriptorTables(TIC, (4u << 20) / 32, TSC, 15);
-    Check(ViewBinding(t) == 0, "a table over 4 MiB was tracked");
+    Check(t.GraphicsDescriptorEpoch() == 0, "a table over 4 MiB was tracked");
   }
   {
-    Tables t;
-    Map(t);
+    Tables t = Mapped();
     const u64 first = Draw(t);
     int other_channel{};
     t.channel_state = &other_channel;

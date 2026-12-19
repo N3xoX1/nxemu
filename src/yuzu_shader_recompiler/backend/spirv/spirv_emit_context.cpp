@@ -307,7 +307,7 @@ void DefineConstBuffers(EmitContext& ctx, const Info& info, Id UniformDefinition
         const Id struct_pointer_type = pointer->second;
         const Id id{ctx.AddGlobalVariable(struct_pointer_type, spv::StorageClass::Uniform)};
         ctx.Decorate(id, spv::Decoration::Binding, binding);
-        ctx.Decorate(id, spv::Decoration::DescriptorSet, ctx.descriptor_set);
+        ctx.Decorate(id, spv::Decoration::DescriptorSet, 0U);
         ctx.Name(id, fmt::format("c{}", desc.index));
         for (size_t i = 0; i < desc.count; ++i) {
             ctx.cbufs[desc.index + i].*member_type = id;
@@ -384,7 +384,7 @@ void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
     for (const StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         const Id id{ctx.AddGlobalVariable(struct_pointer, spv::StorageClass::StorageBuffer)};
         ctx.Decorate(id, spv::Decoration::Binding, binding);
-        ctx.Decorate(id, spv::Decoration::DescriptorSet, ctx.descriptor_set);
+        ctx.Decorate(id, spv::Decoration::DescriptorSet, 0U);
         ctx.Name(id, fmt::format("ssbo{}", index));
         if (ctx.ssbo_read_only[index]) {
             // Lets the driver read it through its read-only caches
@@ -535,7 +535,6 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     : Sirit::Module(profile_.supported_spirv), profile{profile_}, runtime_info{runtime_info_},
       stage{program.stage}, texture_rescaling_index{bindings.texture_scaling_index},
       image_rescaling_index{bindings.image_scaling_index} {
-    descriptor_set = bindings.descriptor_set;
     // Restrict this to a dedicated counter buffer. Multiple descriptors could alias the same
     // allocation, making a read through another binding observe a partially updated value.
     if (!profile.support_int64_atomics && !program.info.uses_global_memory &&
@@ -610,12 +609,7 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     DefineStorageBuffers(program.info, binding);
     DefineTextureBuffers(program.info, binding);
     DefineImageBuffers(program.info, binding);
-    if (bindings.bindless_textures) {
-        DefineBindlessTextures(program.info, bindings.texture_scaling_index, bindings.bindless_index);
-    } else {
-        DefineTextures(program.info, binding, bindings.texture_scaling_index,
-                       bindings.texture_table);
-    }
+    DefineTextures(program.info, binding, bindings.texture_scaling_index, bindings.texture_table);
     DefineImages(program.info, binding, bindings.image_scaling_index);
     DefineRuntimeSamplers(program.info, bindings.texture_table);
     if (program.info.runtime_image_write_mask_words != 0) {
@@ -625,7 +619,7 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
         const Id block = TypeBlock(array);
         runtime_image_write_mask = AddGlobalVariable(TypePointer(storage, block), storage);
         runtime_image_write_mask_element = TypePointer(storage, U32[1]);
-        Decorate(runtime_image_write_mask, spv::Decoration::DescriptorSet, descriptor_set);
+        Decorate(runtime_image_write_mask, spv::Decoration::DescriptorSet, 0U);
         Decorate(runtime_image_write_mask, spv::Decoration::Binding, binding++);
         Name(runtime_image_write_mask, "runtime_image_write_mask");
     }
@@ -1477,8 +1471,7 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
 
 void EmitContext::DefineRescalingInput(const Info& info) {
     if (!info.uses_rescaling_uniform && info.input_attachment_mask == 0 &&
-        info.write_tracking_slots == 0 && !info.uses_pointer_windows &&
-        !Sirit::ValidId(bindless_index_pointer)) {
+        info.write_tracking_slots == 0 && !info.uses_pointer_windows) {
         return;
     }
     DefineRescalingInputPushConstant(info);
@@ -1508,12 +1501,6 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
     if (info.uses_render_area) {
         render_are_member_index = member_index++;
         members.push_back(F32[4]);
-    }
-    if (Sirit::ValidId(bindless_index_pointer)) {
-        const Id slots_type{
-            TypeStridedArray(U32[1], static_cast<u32>(PointerWindowWords{}.size()), 4u)};
-        bindless_member_index = member_index++;
-        members.push_back(slots_type);
     }
     if (info.uses_pointer_windows) {
         const u32 window_stride{NUM_POINTER_WINDOW_WORDS * static_cast<u32>(sizeof(u32))};
@@ -1559,11 +1546,6 @@ void EmitContext::DefineRescalingInputPushConstant(const Info& info) {
                        RENDERAREA_LAYOUT_OFFSET);
         MemberName(push_constant_struct, render_are_member_index, "render_area");
     }
-    if (Sirit::ValidId(bindless_index_pointer)) {
-        MemberDecorate(push_constant_struct, bindless_member_index, spv::Decoration::Offset,
-                       POINTER_WINDOWS_LAYOUT_OFFSET);
-        MemberName(push_constant_struct, bindless_member_index, "texture_slots");
-    }
     if (info.uses_pointer_windows) {
         MemberDecorate(push_constant_struct, pointer_windows_member_index, spv::Decoration::Offset,
                        POINTER_WINDOWS_LAYOUT_OFFSET);
@@ -1604,7 +1586,7 @@ void EmitContext::DefineWriteTrackingBitmap(const Info& info, u32& binding) {
     const Id block = TypeBlock(array);
     write_track_bitmap = AddGlobalVariable(TypePointer(storage, block), storage);
     write_track_bitmap_element = TypePointer(storage, U32[1]);
-    Decorate(write_track_bitmap, spv::Decoration::DescriptorSet, descriptor_set);
+    Decorate(write_track_bitmap, spv::Decoration::DescriptorSet, 0U);
     Decorate(write_track_bitmap, spv::Decoration::Binding, binding++);
     Name(write_track_bitmap, "write_track_bitmap");
 }
@@ -1709,7 +1691,7 @@ void EmitContext::DefineInputAttachments(const Info& info, u32& binding) {
         }
         const Id id{AddGlobalVariable(pointer_type, spv::StorageClass::UniformConstant)};
         Decorate(id, spv::Decoration::Binding, binding++);
-        Decorate(id, spv::Decoration::DescriptorSet, descriptor_set);
+        Decorate(id, spv::Decoration::DescriptorSet, 0U);
         Decorate(id, spv::Decoration::InputAttachmentIndex, index);
         Name(id, fmt::format("attachment{}", index));
         input_attachments[index] = id;
@@ -1993,7 +1975,7 @@ void EmitContext::DefineTextureBuffers(const Info& info, u32& binding) {
         const Id array_type{DescType(*this, image_buffer_type, type, views)};
         const Id id{AddGlobalVariable(array_type, spv::StorageClass::UniformConstant)};
         Decorate(id, spv::Decoration::Binding, binding);
-        Decorate(id, spv::Decoration::DescriptorSet, descriptor_set);
+        Decorate(id, spv::Decoration::DescriptorSet, 0U);
         Name(id, NameOf(stage, desc, "texbuf"));
         texture_buffers.push_back({
             .id = id,
@@ -2034,7 +2016,7 @@ void EmitContext::DefineImageBuffers(const Info& info, u32& binding) {
             DescType(*this, image_type, pointer_type, profile.texel_buffer_size_view ? 2U : 1U)};
         const Id id{AddGlobalVariable(variable_type, spv::StorageClass::UniformConstant)};
         Decorate(id, spv::Decoration::Binding, binding);
-        Decorate(id, spv::Decoration::DescriptorSet, descriptor_set);
+        Decorate(id, spv::Decoration::DescriptorSet, 0U);
         Name(id, NameOf(stage, desc, "imgbuf"));
         image_buffers.push_back({
             .id = id,
@@ -2060,7 +2042,7 @@ void EmitContext::DefineTextures(const Info& info, u32& binding, u32& scaling_in
         // Texture tables are kept in their own set, the host reuses it between draws.
         const bool in_table_set{desc.is_direct || desc.in_table_set};
         Decorate(id, spv::Decoration::Binding, in_table_set ? table_binding++ : binding++);
-        Decorate(id, spv::Decoration::DescriptorSet, descriptor_set + u32(in_table_set));
+        Decorate(id, spv::Decoration::DescriptorSet, in_table_set ? 1U : 0U);
         Name(id, NameOf(stage, desc, "tex"));
         textures.push_back({
             .id = id,
@@ -2078,69 +2060,6 @@ void EmitContext::DefineTextures(const Info& info, u32& binding, u32& scaling_in
     }
 }
 
-void EmitContext::DefineBindlessTextures(const Info& info, u32& scaling_index, u32& index) {
-    if (info.texture_descriptors.empty()) {
-        return;
-    }
-    textures.reserve(info.texture_descriptors.size());
-    bindless_index_pointer = TypePointer(spv::StorageClass::PushConstant, U32[1]);
-    bindless_sampler_type = TypeSampler();
-    bindless_sampler_pointer = TypePointer(spv::StorageClass::UniformConstant, bindless_sampler_type);
-    bindless_samplers = AddGlobalVariable(
-        TypePointer(spv::StorageClass::UniformConstant, TypeRuntimeArray(bindless_sampler_type)),
-        spv::StorageClass::UniformConstant);
-    Decorate(bindless_samplers, spv::Decoration::DescriptorSet, 0U);
-    Decorate(bindless_samplers, spv::Decoration::Binding, BINDLESS_SAMPLER_BINDING);
-    Name(bindless_samplers, "bindless_samplers");
-    if (profile.supported_spirv >= 0x00010400) {
-        interfaces.push_back(bindless_samplers);
-    }
-    // One variable per image type: a depth and a color type can view the same array
-    std::vector<std::pair<u32, Id>> arrays;
-    for (const TextureDescriptor& desc : info.texture_descriptors) {
-        const Id image_type{ImageType(*this, desc)};
-        const Id sampled_type{TypeSampledImage(image_type)};
-        const Id pointer_type{TypePointer(spv::StorageClass::UniformConstant, image_type)};
-        Id images{};
-        for (const std::pair<u32, Id>& array : arrays) {
-            if (array.first == image_type.value) {
-                images = array.second;
-            }
-        }
-        if (!Sirit::ValidId(images)) {
-            images = AddGlobalVariable(
-                TypePointer(spv::StorageClass::UniformConstant, TypeRuntimeArray(image_type)),
-                spv::StorageClass::UniformConstant);
-            Decorate(images, spv::Decoration::DescriptorSet, 0U);
-            Decorate(images, spv::Decoration::Binding,
-                     BindlessImageBinding(desc.type, desc.is_multisample));
-            Name(images, fmt::format("bindless_images{}", arrays.size()));
-            if (profile.supported_spirv >= 0x00010400) {
-                interfaces.push_back(images);
-            }
-            arrays.emplace_back(image_type.value, images);
-        }
-        textures.push_back({
-            .id = Id{},
-            .sampled_type = sampled_type,
-            .pointer_type = pointer_type,
-            .image_type = image_type,
-            .count = desc.count,
-            .is_multisample = desc.is_multisample,
-            .is_direct = false,
-            .is_bindless = true,
-            .bindless_index = index,
-            .bindless_images = images,
-        });
-        index += desc.count;
-        ++scaling_index;
-    }
-    uses_runtime_descriptor_array = true;
-    if (info.uses_atomic_image_u32) {
-        image_u32 = TypePointer(spv::StorageClass::Image, U32[1]);
-    }
-}
-
 void EmitContext::DefineRuntimeSamplers(const Info& info, u32& table_binding) {
     if (info.runtime_sampler_count == 0) {
         return;
@@ -2153,7 +2072,7 @@ void EmitContext::DefineRuntimeSamplers(const Info& info, u32& table_binding) {
         TypePointer(spv::StorageClass::UniformConstant, array_type),
         spv::StorageClass::UniformConstant);
     Decorate(runtime_samplers, spv::Decoration::Binding, table_binding++);
-    Decorate(runtime_samplers, spv::Decoration::DescriptorSet, descriptor_set + 1U);
+    Decorate(runtime_samplers, spv::Decoration::DescriptorSet, 1U);
     Name(runtime_samplers, "runtime_samplers");
 }
 
@@ -2166,7 +2085,7 @@ void EmitContext::DefineImages(const Info& info, u32& binding, u32& scaling_inde
         const Id desc_type{DescType(*this, image_type, pointer_type, desc.count)};
         const Id id{AddGlobalVariable(desc_type, spv::StorageClass::UniformConstant)};
         Decorate(id, spv::Decoration::Binding, binding);
-        Decorate(id, spv::Decoration::DescriptorSet, descriptor_set);
+        Decorate(id, spv::Decoration::DescriptorSet, 0U);
         Name(id, NameOf(stage, desc, "img"));
         images.push_back({
             .id = id,

@@ -571,7 +571,7 @@ void TextureCache<P>::RunGarbageCollector()
 template <class P>
 void TextureCache<P>::TickFrame()
 {
-    view_content_signal.Raise();
+    BumpDescriptorEpoch();
     ++runtime_table_epoch;
     // Reclaim GPU-completed retired resources before checking GC pressure.
     const bool near_memory_limit = total_used_memory > minimum_memory;
@@ -984,17 +984,6 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
         {
             return false;
         }
-        u64 target_bloom = 0;
-        for (size_t t = 0; t < num_targets; ++t)
-        {
-            const ImageId target_image_id = target_views[t]->image_id;
-            target_bloom |= 1ULL << (target_image_id.index & 63U);
-            const std::vector<AliasedImage> & aliases = slot_images[target_image_id].aliased_images;
-            for (const AliasedImage & alias : aliases)
-            {
-                target_bloom |= 1ULL << (alias.id.index & 63U);
-            }
-        }
         const std::span targets{target_views.data(), num_targets};
         const auto overlaps = [&](const ImageViewBase & lhs, const ImageViewBase & rhs) {
             if (lhs.image_id != rhs.image_id)
@@ -1036,11 +1025,6 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
             }
             last_checked = view.id;
             const ImageViewBase & sampled = slot_image_views[view.id];
-            const ImageId sampled_id = sampled.image_id;
-            if (!sampled_id || (target_bloom & (1ULL << (sampled_id.index & 63U))) == 0) [[likely]]
-            {
-                continue;
-            }
             for (const ImageViewBase * target : targets)
             {
                 if (overlaps(sampled, *target))
@@ -1133,26 +1117,16 @@ typename P::Sampler * TextureCache<P>::GetComputeSampler(u32 index)
 template <class P>
 SamplerId TextureCache<P>::GetGraphicsSamplerId(u32 index)
 {
-    DescriptorTable<TSCEntry> & table = channel_state->graphics_sampler_table;
-    if (index > table.Limit())
+    if (index > channel_state->graphics_sampler_table.Limit())
     {
         LOG_TRACE(HW_GPU, "Invalid sampler index={}", index);
         return NULL_SAMPLER_ID;
     }
+    const auto [descriptor, is_new] = channel_state->graphics_sampler_table.Read(index);
     SamplerId & id = channel_state->graphics_sampler_ids[index];
-    const bool can_cache = CanUseGraphicsDescriptorCache();
-    if (can_cache && table.IsClean(index) && id != CORRUPT_ID) [[likely]]
-    {
-        return id;
-    }
-    const auto [descriptor, is_new] = table.Read(index);
-    if (is_new || id == CORRUPT_ID)
+    if (is_new)
     {
         id = FindSampler(descriptor);
-    }
-    if (can_cache)
-    {
-        table.MarkClean(index);
     }
     return id;
 }
@@ -1208,12 +1182,6 @@ void TextureCache<P>::SynchronizeGraphicsDescriptors()
         channel_state->graphics_image_view_ids.resize(tic_limit + 1, CORRUPT_ID);
     }
     TrackGraphicsDescriptorTables(tables.images, tic_limit, tables.samplers, tsc_limit);
-    const u64 mapping_gen = gpu_memory->MappingGeneration();
-    if (clean_mapping_generation != mapping_gen) [[unlikely]]
-    {
-        ClearGraphicsDescriptorCleanBits();
-        clean_mapping_generation = mapping_gen;
-    }
 }
 
 template <class P>
@@ -1225,7 +1193,7 @@ void TextureCache<P>::TrackGraphicsDescriptorTables(GPUVAddr tic_addr, u32 tic_l
         return;
     }
     UntrackGraphicsDescriptorTables();
-    view_binding_signal.Raise();
+    BumpDescriptorEpoch();
     tables_checked = true;
     tracked_channel = channel_state;
     tracked_tic_addr = tic_addr;
@@ -1279,8 +1247,7 @@ void TextureCache<P>::UntrackGraphicsDescriptorTables() {
     table_ranges.clear();
     tables_tracked = false;
     tables_checked = false;
-    ClearGraphicsDescriptorCleanBits();
-    view_binding_signal.Raise();
+    BumpDescriptorEpoch();
 }
 
 template <class P>
@@ -1311,8 +1278,7 @@ void TextureCache<P>::NotifyUnsafeWrite(GPUVAddr gpu_addr, size_t size, ImageId 
             return;
         }
         if (!bumped_tables && OverlapsDescriptorTables(addr, range_size)) {
-            ClearGraphicsDescriptorCleanBits();
-            view_binding_signal.Raise();
+            BumpDescriptorEpoch();
             bumped_tables = true;
         }
         if (!bumped_runtime && OverlapsRuntimeDescriptorTables(addr, range_size)) {
@@ -2001,27 +1967,14 @@ ImageViewId TextureCache<P>::VisitImageView(DescriptorTable<TICEntry> & table,
         LOG_TRACE(HW_GPU, "Invalid image view index={}", index);
         return NULL_IMAGE_VIEW_ID;
     }
-    ImageViewId & image_view_id = cached_image_view_ids[index];
-    const bool fast_graphics = !snapshot && !revalidate_null &&
-                               &table == &channel_state->graphics_image_table &&
-                               CanUseGraphicsDescriptorCache();
-    if (fast_graphics && table.IsClean(index) && image_view_id != CORRUPT_ID &&
-        image_view_id != NULL_IMAGE_VIEW_ID) [[likely]]
-    {
-        return PrepareVisitedImageView(image_view_id);
-    }
     const auto [descriptor, is_new] =
         snapshot ? std::pair{*snapshot, table.UpdateCachedDescriptor(index, *snapshot)}
                  : table.Read(index);
+    ImageViewId & image_view_id = cached_image_view_ids[index];
     if (is_new || image_view_id == CORRUPT_ID ||
         (revalidate_null && image_view_id == NULL_IMAGE_VIEW_ID))
     {
         image_view_id = FindImageView(descriptor);
-    }
-    if (fast_graphics && CanUseGraphicsDescriptorCache() && image_view_id != CORRUPT_ID &&
-        image_view_id != NULL_IMAGE_VIEW_ID)
-    {
-        table.MarkClean(index);
     }
     if (image_view_id == NULL_IMAGE_VIEW_ID)
     {
@@ -2034,7 +1987,7 @@ template <class P>
 ImageViewId TextureCache<P>::PrepareVisitedImageView(ImageViewId image_view_id)
 {
     const u64 visited_epoch = image_view_epoch;
-    PrepareImageViewForSample(image_view_id);
+    PrepareImageView(image_view_id, false, false);
     const bool visited_view_deleted = visited_epoch != image_view_epoch;
     return visited_view_deleted ? NULL_IMAGE_VIEW_ID : image_view_id;
 }
@@ -2095,7 +2048,7 @@ void TextureCache<P>::MarkImageCpuModified(ImageId image_id, Image& image, bool 
     if (False(image.flags & ImageFlagBits::CpuModified))
     {
         image.flags |= ImageFlagBits::CpuModified;
-        view_content_signal.Raise();
+        BumpDescriptorEpoch();
         ++cpu_modified_epoch;
     }
     if (!keep_tracked && True(image.flags & ImageFlagBits::Tracked))
@@ -2113,7 +2066,7 @@ template <typename BufferHandle>
 void TextureCache<P>::UpdateImagesFromBuffer(DAddr cpu_addr, size_t size, BufferHandle buffer,
                                              u64 buffer_offset)
 {
-    view_content_signal.Raise();
+    BumpDescriptorEpoch();
     if constexpr (requires(Image & image) { image.UploadSwizzledFromBuffer(buffer, buffer_offset); })
     {
         // A GPU compute dispatch can write the bytes of a block-linear image through an SSBO.
@@ -2308,7 +2261,7 @@ void TextureCache<P>::UnmapMemory(DAddr cpu_addr, size_t size)
     {
         UntrackRuntimeDescriptorTables();
     }
-    view_binding_signal.Raise();
+    BumpDescriptorEpoch();
     readback_pages.Forget(cpu_addr, size);
     boost::container::small_vector<ImageId, 16> deleted_images;
     ForEachImageInRegion(cpu_addr, size, [&](ImageId id, Image &) { deleted_images.push_back(id); });
@@ -2337,7 +2290,7 @@ void TextureCache<P>::UnmapGPUMemory(size_t as_id, GPUVAddr gpu_addr, size_t siz
     {
         UntrackRuntimeDescriptorTables();
     }
-    view_binding_signal.Raise();
+    BumpDescriptorEpoch();
     boost::container::small_vector<ImageId, 16> deleted_images;
     ForEachImageInRegionGPU(as_id, gpu_addr, size,
                             [&](ImageId id, Image &) { deleted_images.push_back(id); });
@@ -3761,7 +3714,7 @@ bool TextureCache<P>::ImageCanRescale(ImageBase & image)
 template <class P>
 void TextureCache<P>::InvalidateScale(Image & image)
 {
-    view_binding_signal.Raise();
+    BumpDescriptorEpoch();
     if (image.scale_tick <= frame_tick)
     {
         image.scale_tick = frame_tick + 1;
@@ -3787,7 +3740,6 @@ void TextureCache<P>::InvalidateScale(Image & image)
     for (const ImageViewId image_view_id : image_view_ids)
     {
         sentenced_image_view.Push(std::move(slot_image_views[image_view_id]));
-        ReleaseBindlessSlot(image_view_id);
         slot_image_views.erase(image_view_id);
     }
     image.image_view_ids.clear();
@@ -3800,7 +3752,7 @@ template <class P>
 void TextureCache<P>::InvalidateImageTables()
 {
     ++image_view_epoch;
-    view_binding_signal.Raise();
+    BumpDescriptorEpoch();
     for (size_t c : active_channel_ids)
     {
         TextureCacheChannelInfo & channel_info = channel_storage[c];
@@ -5029,7 +4981,7 @@ ImageViewId TextureCache<P>::FindOrEmplaceImageView(ImageId image_id, const Imag
 template <class P>
 void TextureCache<P>::RegisterImage(ImageId image_id)
 {
-    view_binding_signal.Raise();
+    BumpDescriptorEpoch();
     ++image_structure_epoch;
     ImageBase & image = slot_images[image_id];
     ASSERT_MSG(False(image.flags & ImageFlagBits::Registered),
@@ -5079,7 +5031,7 @@ void TextureCache<P>::RegisterImage(ImageId image_id)
 template <class P>
 void TextureCache<P>::UnregisterImage(ImageId image_id)
 {
-    view_binding_signal.Raise();
+    BumpDescriptorEpoch();
     ++image_structure_epoch;
     Image & image = slot_images[image_id];
     ASSERT_MSG(True(image.flags & ImageFlagBits::Registered),
@@ -5310,7 +5262,7 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
                                   std::vector<ImageViewId> * deferred_views,
                                   bool defer_descriptor_invalidation)
 {
-    view_binding_signal.Raise();
+    BumpDescriptorEpoch();
     // The slot can be reused right away; pending decodes must not upload into it.
     // The first finished decode clears IsDecoding, so check every pending one.
     ImageBase & image = slot_images[image_id];
@@ -5405,7 +5357,6 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
         {
             sentenced_image_view.Push(std::move(slot_image_views[image_view_id]));
         }
-        ReleaseBindlessSlot(image_view_id, immediate_delete);
         slot_image_views.erase(image_view_id);
     }
     if (!immediate_delete)
@@ -5435,7 +5386,7 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
 template <class P>
 void TextureCache<P>::RemoveImageViewReferences(std::span<const ImageViewId> removed_views)
 {
-    view_binding_signal.Raise();
+    BumpDescriptorEpoch();
     if (removed_views.empty())
     {
         return;
@@ -5604,34 +5555,26 @@ void TextureCache<P>::SetImageModificationTick(ImageBase& image, u64 tick, bool 
         image.aliases_dirty = true;
     }
     image.modification_tick = tick;
-    bool newly_dirty_alias = false;
-    for (const AliasedImage& alias : image.aliased_images) {
-        ImageBase& peer = slot_images[alias.id];
-        if (tick > peer.modification_tick && !peer.aliases_dirty) {
-            peer.aliases_dirty = true;
-            newly_dirty_alias = true;
+    if (HasAliasReaders(image)) {
+        BumpDescriptorEpoch();
+        if (is_bound_rt) {
+            runtime_has_deferred_rt_aliases = true;
+        } else {
+            ++alias_dirty_epoch;
         }
     }
-    bool newly_dirty_msaa = false;
+    for (const AliasedImage& alias : image.aliased_images) {
+        ImageBase& peer = slot_images[alias.id];
+        peer.aliases_dirty |= tick > peer.modification_tick;
+    }
     if (image.info.num_samples == 1 && image.msaa_overlap_count != 0) {
         // Lets cached draws see that an MSAA depth alias must copy this image again
-        newly_dirty_msaa = true;
         for (const ImageId id : image.overlapping_images) {
             ImageBase& peer = slot_images[id];
             if (peer.info.num_samples != 1) {
                 peer.aliases_dirty |= tick > peer.modification_tick;
             }
         }
-    }
-    if (newly_dirty_alias || newly_dirty_msaa) {
-        view_content_signal.Raise();
-        if (is_bound_rt) {
-            runtime_has_deferred_rt_aliases = true;
-        } else {
-            ++alias_dirty_epoch;
-        }
-    } else if (is_bound_rt && HasAliasReaders(image)) {
-        runtime_has_deferred_rt_aliases = true;
     }
 }
 
