@@ -3591,7 +3591,7 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     // Only where the host enforces its limit
     const u32 max_shared_memory{profile.max_compute_shared_memory_size};
     if (max_shared_memory != 0 && program.shared_memory_size > max_shared_memory &&
-        !profile.SupportsExplicitWorkgroupLayout()) {
+        !profile.support_explicit_workgroup_layout) {
         const u32 requested_shared_memory{program.shared_memory_size};
         if (Shader::Optimization::TryPackSharedMemory16To12(program, max_shared_memory)) {
             LOG_INFO(Render_Vulkan,
