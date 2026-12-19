@@ -528,7 +528,7 @@ add_executable(test_spirv_explicit_workgroup_layout
     spirv_explicit_workgroup_layout/explicit_layout.cpp)
 target_include_directories(test_spirv_explicit_workgroup_layout PRIVATE
     "${CMAKE_SOURCE_DIR}/src")
-target_link_libraries(test_spirv_explicit_workgroup_layout PRIVATE shader_recompiler
+target_link_libraries(test_spirv_explicit_workgroup_layout PRIVATE nxemu_test_support shader_recompiler
     yuzu_common)
 nxemu_unit_test(test_spirv_explicit_workgroup_layout)
 
