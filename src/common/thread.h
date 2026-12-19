@@ -121,7 +121,8 @@ enum class ThreadPriority : uint32_t
     Critical = 4,
 };
 
-void SetCurrentThreadPriority(ThreadPriority new_priority);
+/// Returns false when the system refused the priority
+bool SetCurrentThreadPriority(ThreadPriority new_priority);
 
 void SetCurrentThreadName(const char * name);
 
