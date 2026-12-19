@@ -8,7 +8,7 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/random_seed.h"
+#include "common/random_seed.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/tiny_mt.h"
 #include "yuzu_common/uuid.h"

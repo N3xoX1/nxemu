@@ -4,7 +4,7 @@
 #pragma once
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/parent_of_member.h"
+#include "common/parent_of_member.h"
 
 namespace Common {
 

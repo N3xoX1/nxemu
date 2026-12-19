@@ -8,7 +8,7 @@
 #include <span>
 #include <type_traits>
 
-#include "yuzu_common/concepts.h"
+#include "common/concepts.h"
 #include "yuzu_common/fs/fs_types.h"
 #include "yuzu_common/fs/fs_util.h"
 

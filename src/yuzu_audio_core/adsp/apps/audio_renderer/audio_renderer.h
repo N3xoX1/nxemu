@@ -11,7 +11,7 @@
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/adsp/mailbox.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "yuzu_audio_core/sink/reader_writer_queue.h"
 #include "yuzu_common/thread.h"
 

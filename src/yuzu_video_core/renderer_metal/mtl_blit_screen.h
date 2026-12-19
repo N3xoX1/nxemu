@@ -7,7 +7,7 @@
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/math_util.h"
+#include "common/math_util.h"
 #include "yuzu_video_core/framebuffer_config.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_render_pass_state.h"

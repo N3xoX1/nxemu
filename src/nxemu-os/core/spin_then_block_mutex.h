@@ -7,7 +7,7 @@
 #include <mutex>
 #include <shared_mutex>
 
-#include "yuzu_common/spin_lock.h"
+#include "common/spin_lock.h"
 
 namespace Common {
 

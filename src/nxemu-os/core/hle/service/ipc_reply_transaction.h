@@ -10,7 +10,7 @@
 #include <vector>
 #include <boost/container/small_vector.hpp>
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 
 namespace Service {
 

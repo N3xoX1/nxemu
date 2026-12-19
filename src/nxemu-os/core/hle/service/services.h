@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "core/hle/service/sm/sm.h"
 
 namespace Service {

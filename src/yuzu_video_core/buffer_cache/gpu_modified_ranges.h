@@ -7,7 +7,7 @@
 
 #include <boost/container/small_vector.hpp>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/range_sets.h"
 

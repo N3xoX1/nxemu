@@ -7,7 +7,7 @@
 
 #include "yuzu_common/bit_field.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 
 namespace Tegra {
 class MemoryManager;

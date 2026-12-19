@@ -3,7 +3,7 @@
 
 #include <cstring>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "core/file_sys/fssystem/fssystem_alignment_matching_storage_impl.h"
 
 namespace FileSys {

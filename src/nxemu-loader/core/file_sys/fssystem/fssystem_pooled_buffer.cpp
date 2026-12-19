@@ -3,7 +3,7 @@
 
 #include <algorithm>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "core/file_sys/fssystem/fssystem_pooled_buffer.h"
 
 namespace FileSys {

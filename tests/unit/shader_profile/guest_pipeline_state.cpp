@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <unordered_set>
 #include "yuzu_video_core/renderer_vulkan/cbuf_size_dependencies.h"
-#include "yuzu_common/bit_cast.h"
+#include "common/bit_cast.h"
 #include "video_settings.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"

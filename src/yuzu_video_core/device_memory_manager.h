@@ -18,8 +18,8 @@
 #include "yuzu_common/nvdata.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/range_mutex.h"
-#include "yuzu_common/scratch_buffer.h"
-#include "yuzu_common/virtual_buffer.h"
+#include "common/scratch_buffer.h"
+#include "common/virtual_buffer.h"
 #include "yuzu_video_core/flush_region_cache_filter.h"
 
 #include <nxemu-module-spec/cpu.h>

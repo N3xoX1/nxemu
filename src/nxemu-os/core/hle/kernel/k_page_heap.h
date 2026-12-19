@@ -7,7 +7,7 @@
 #include <array>
 #include <vector>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/common_funcs.h"
 #include "core/hle/kernel/k_page_bitmap.h"
 #include "core/hle/kernel/k_typed_address.h"

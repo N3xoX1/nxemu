@@ -12,7 +12,7 @@
 #include <unordered_set>
 
 #include "video_settings.h"
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/range_sets.inc"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_shader_recompiler/exception.h"

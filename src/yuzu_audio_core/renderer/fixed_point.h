@@ -12,7 +12,7 @@
 #include <ostream>
 #include <type_traits>
 
-#include <yuzu_common/concepts.h>
+#include <common/concepts.h>
 
 namespace Common {
 

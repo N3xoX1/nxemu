@@ -9,7 +9,7 @@
 #include <thread>
 
 #include "input_engine.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 
 struct libusb_context;
 struct libusb_device;

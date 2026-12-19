@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 #include "yuzu_video_core/host1x/codecs/stream.h"
 #include "yuzu_video_core/host1x/codecs/vp9_types.h"
 #include "yuzu_video_core/host1x/nvdec_common.h"

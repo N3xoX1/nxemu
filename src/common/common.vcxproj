@@ -24,23 +24,48 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ItemGroup>
+    <ClInclude Include="alignment.h" />
     <ClInclude Include="asserts.h" />
     <ClInclude Include="base64.h" />
+    <ClInclude Include="bit_cast.h" />
+    <ClInclude Include="bounded_threadsafe_queue.h" />
+    <ClInclude Include="concepts.h" />
+    <ClInclude Include="div_ceil.h" />
     <ClInclude Include="dynamic_library.h" />
+    <ClInclude Include="error.h" />
+    <ClInclude Include="expected.h" />
     <ClInclude Include="file.h" />
+    <ClInclude Include="interface_pointer.h" />
+    <ClInclude Include="interface_pointer_def.h" />
     <ClInclude Include="json.h" />
     <ClInclude Include="json_util.h" />
+    <ClInclude Include="make_unique_for_overwrite.h" />
+    <ClInclude Include="math_util.h" />
     <ClInclude Include="maths.h" />
+    <ClInclude Include="overflow.h" />
     <ClInclude Include="padding.h" />
+    <ClInclude Include="parent_of_member.h" />
     <ClInclude Include="path.h" />
     <ClInclude Include="path_finder.h" />
+    <ClInclude Include="polyfill_ranges.h" />
+    <ClInclude Include="polyfill_thread.h" />
+    <ClInclude Include="quaternion.h" />
+    <ClInclude Include="random_seed.h" />
+    <ClInclude Include="scratch_buffer.h" />
     <ClInclude Include="sha256.h" />
     <ClInclude Include="shell_open.h" />
+    <ClInclude Include="spin_lock.h" />
+    <ClInclude Include="stb.h" />
     <ClInclude Include="std_string.h" />
+    <ClInclude Include="tree.h" />
+    <ClInclude Include="unique_function.h" />
+    <ClInclude Include="vector_math.h" />
+    <ClInclude Include="virtual_buffer.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="base64.cpp" />
     <ClCompile Include="dynamic_library.cpp" />
+    <ClCompile Include="error.cpp" />
     <ClCompile Include="file.cpp" />
     <ClCompile Include="json.cpp" />
     <ClCompile Include="json_util.cpp" />
@@ -49,6 +74,11 @@
     <ClCompile Include="path_finder.cpp" />
     <ClCompile Include="sha256.cpp" />
     <ClCompile Include="shell_open.cpp" />
+    <ClCompile Include="spin_lock.cpp" />
+    <ClCompile Include="stb.cpp">
+      <AdditionalIncludeDirectories>$(SolutionDir)src\3rd_party\stb;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <ClCompile Include="std_string.cpp" />
+    <ClCompile Include="virtual_buffer.cpp" />
   </ItemGroup>
 </Project>

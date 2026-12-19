@@ -10,30 +10,36 @@
 #include <mutex>
 #include <new>
 
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 
-namespace Common {
+namespace Common
+{
 
-namespace detail {
+namespace detail
+{
 constexpr size_t DefaultCapacity = 0x1000;
 } // namespace detail
 
 template <typename T, size_t Capacity = detail::DefaultCapacity>
-class SPSCQueue {
+class SPSCQueue
+{
     static_assert((Capacity & (Capacity - 1)) == 0, "Capacity must be a power of two.");
 
 public:
     template <typename... Args>
-    bool TryEmplace(Args&&... args) {
+    bool TryEmplace(Args &&... args)
+    {
         return Emplace<PushMode::Try>(std::forward<Args>(args)...);
     }
 
     template <typename... Args>
-    bool EmplaceWait(Args&&... args) {
+    bool EmplaceWait(Args &&... args)
+    {
         return Emplace<PushMode::Wait>(std::forward<Args>(args)...);
     }
 
-    void Close() {
+    void Close()
+    {
         {
             std::scoped_lock lock{producer_cv_mutex};
             m_closed.store(true, std::memory_order::release);
@@ -41,65 +47,75 @@ public:
         producer_cv.notify_all();
     }
 
-    void ResetClosed() {
+    void ResetClosed()
+    {
         std::scoped_lock lock{producer_cv_mutex};
         m_closed.store(false, std::memory_order::release);
     }
 
-    bool TryPop(T& t) {
+    bool TryPop(T & t)
+    {
         return Pop<PopMode::Try>(t);
     }
 
-    void PopWait(T& t) {
+    void PopWait(T & t)
+    {
         Pop<PopMode::Wait>(t);
     }
 
-    bool PopWait(T& t, std::stop_token stop_token) {
+    bool PopWait(T & t, std::stop_token stop_token)
+    {
         return Pop<PopMode::WaitWithStopToken>(t, stop_token);
     }
 
     // An external readiness event can interrupt an empty queue without enqueuing data.
     template <typename Interrupted>
-    bool PopWait(T& t, std::stop_token stop_token, Interrupted&& interrupted) {
+    bool PopWait(T & t, std::stop_token stop_token, Interrupted && interrupted)
+    {
         const size_t read_index = m_read_index.load(std::memory_order_relaxed);
         {
             std::unique_lock lock{consumer_cv_mutex};
             Common::CondvarWait(consumer_cv, lock, stop_token, [&] {
                 return read_index != m_write_index.load(std::memory_order_acquire) || interrupted();
             });
-            if (stop_token.stop_requested()) {
+            if (stop_token.stop_requested())
+            {
                 return false;
             }
         }
         return TryPop(t);
     }
 
-    void NotifyConsumer() {
+    void NotifyConsumer()
+    {
         std::scoped_lock lock{consumer_cv_mutex};
         consumer_cv.notify_one();
     }
 
-
-    T PopWait() {
+    T PopWait()
+    {
         T t{};
         Pop<PopMode::Wait>(t);
         return t;
     }
 
-    T PopWait(std::stop_token stop_token) {
+    T PopWait(std::stop_token stop_token)
+    {
         T t{};
         Pop<PopMode::WaitWithStopToken>(t, stop_token);
         return t;
     }
 
 private:
-    enum class PushMode {
+    enum class PushMode
+    {
         Try,
         Wait,
         Count,
     };
 
-    enum class PopMode {
+    enum class PopMode
+    {
         Try,
         Wait,
         WaitWithStopToken,
@@ -107,28 +123,37 @@ private:
     };
 
     template <PushMode Mode, typename... Args>
-    bool Emplace(Args&&... args) {
+    bool Emplace(Args &&... args)
+    {
         const size_t write_index = m_write_index.load(std::memory_order::relaxed);
 
-        if constexpr (Mode == PushMode::Try) {
-            if (m_closed.load(std::memory_order::acquire)) {
+        if constexpr (Mode == PushMode::Try)
+        {
+            if (m_closed.load(std::memory_order::acquire))
+            {
                 return false;
             }
             // Check if we have free slots to write to.
-            if ((write_index - m_read_index.load(std::memory_order::acquire)) == Capacity) {
+            if ((write_index - m_read_index.load(std::memory_order::acquire)) == Capacity)
+            {
                 return false;
             }
-        } else if constexpr (Mode == PushMode::Wait) {
+        }
+        else if constexpr (Mode == PushMode::Wait)
+        {
             // Wait until we have free slots to write to or the queue is closed.
             std::unique_lock lock{producer_cv_mutex};
             producer_cv.wait(lock, [this, write_index] {
                 return m_closed.load(std::memory_order::acquire) ||
                        (write_index - m_read_index.load(std::memory_order::acquire)) < Capacity;
             });
-            if (m_closed.load(std::memory_order::acquire)) {
+            if (m_closed.load(std::memory_order::acquire))
+            {
                 return false;
             }
-        } else {
+        }
+        else
+        {
             static_assert(Mode < PushMode::Count, "Invalid PushMode.");
         }
 
@@ -149,30 +174,40 @@ private:
     }
 
     template <PopMode Mode>
-    bool Pop(T& t, [[maybe_unused]] std::stop_token stop_token = {}) {
+    bool Pop(T & t, [[maybe_unused]] std::stop_token stop_token = {})
+    {
         const size_t read_index = m_read_index.load(std::memory_order::relaxed);
 
-        if constexpr (Mode == PopMode::Try) {
+        if constexpr (Mode == PopMode::Try)
+        {
             // Check if the queue is empty.
-            if (read_index == m_write_index.load(std::memory_order::acquire)) {
+            if (read_index == m_write_index.load(std::memory_order::acquire))
+            {
                 return false;
             }
-        } else if constexpr (Mode == PopMode::Wait) {
+        }
+        else if constexpr (Mode == PopMode::Wait)
+        {
             // Wait until the queue is not empty.
             std::unique_lock lock{consumer_cv_mutex};
             consumer_cv.wait(lock, [this, read_index] {
                 return read_index != m_write_index.load(std::memory_order::acquire);
             });
-        } else if constexpr (Mode == PopMode::WaitWithStopToken) {
+        }
+        else if constexpr (Mode == PopMode::WaitWithStopToken)
+        {
             // Wait until the queue is not empty.
             std::unique_lock lock{consumer_cv_mutex};
             Common::CondvarWait(consumer_cv, lock, stop_token, [this, read_index] {
                 return read_index != m_write_index.load(std::memory_order::acquire);
             });
-            if (stop_token.stop_requested()) {
+            if (stop_token.stop_requested())
+            {
                 return false;
             }
-        } else {
+        }
+        else
+        {
             static_assert(Mode < PopMode::Count, "Invalid PopMode.");
         }
 
@@ -205,56 +240,67 @@ private:
 };
 
 template <typename T, size_t Capacity = detail::DefaultCapacity>
-class MPSCQueue {
+class MPSCQueue
+{
 public:
     template <typename... Args>
-    bool TryEmplace(Args&&... args) {
+    bool TryEmplace(Args &&... args)
+    {
         std::scoped_lock lock{write_mutex};
         return spsc_queue.TryEmplace(std::forward<Args>(args)...);
     }
 
     template <typename... Args>
-    bool EmplaceWait(Args&&... args) {
+    bool EmplaceWait(Args &&... args)
+    {
         std::scoped_lock lock{write_mutex};
         return spsc_queue.EmplaceWait(std::forward<Args>(args)...);
     }
 
-    void Close() {
+    void Close()
+    {
         spsc_queue.Close();
     }
 
-    void ResetClosed() {
+    void ResetClosed()
+    {
         std::scoped_lock lock{write_mutex};
         spsc_queue.ResetClosed();
     }
 
-    bool TryPop(T& t) {
+    bool TryPop(T & t)
+    {
         return spsc_queue.TryPop(t);
     }
 
-    void PopWait(T& t) {
+    void PopWait(T & t)
+    {
         spsc_queue.PopWait(t);
     }
 
-    bool PopWait(T& t, std::stop_token stop_token) {
+    bool PopWait(T & t, std::stop_token stop_token)
+    {
         return spsc_queue.PopWait(t, stop_token);
     }
 
     template <typename Interrupted>
-    bool PopWait(T& t, std::stop_token stop_token, Interrupted&& interrupted) {
+    bool PopWait(T & t, std::stop_token stop_token, Interrupted && interrupted)
+    {
         return spsc_queue.PopWait(t, stop_token, std::forward<Interrupted>(interrupted));
     }
 
-    void NotifyConsumer() {
+    void NotifyConsumer()
+    {
         spsc_queue.NotifyConsumer();
     }
 
-
-    T PopWait() {
+    T PopWait()
+    {
         return spsc_queue.PopWait();
     }
 
-    T PopWait(std::stop_token stop_token) {
+    T PopWait(std::stop_token stop_token)
+    {
         return spsc_queue.PopWait(stop_token);
     }
 
@@ -264,50 +310,60 @@ private:
 };
 
 template <typename T, size_t Capacity = detail::DefaultCapacity>
-class MPMCQueue {
+class MPMCQueue
+{
 public:
     template <typename... Args>
-    bool TryEmplace(Args&&... args) {
+    bool TryEmplace(Args &&... args)
+    {
         std::scoped_lock lock{write_mutex};
         return spsc_queue.TryEmplace(std::forward<Args>(args)...);
     }
 
     template <typename... Args>
-    bool EmplaceWait(Args&&... args) {
+    bool EmplaceWait(Args &&... args)
+    {
         std::scoped_lock lock{write_mutex};
         return spsc_queue.EmplaceWait(std::forward<Args>(args)...);
     }
 
-    void Close() {
+    void Close()
+    {
         spsc_queue.Close();
     }
 
-    void ResetClosed() {
+    void ResetClosed()
+    {
         std::scoped_lock lock{write_mutex};
         spsc_queue.ResetClosed();
     }
 
-    bool TryPop(T& t) {
+    bool TryPop(T & t)
+    {
         std::scoped_lock lock{read_mutex};
         return spsc_queue.TryPop(t);
     }
 
-    void PopWait(T& t) {
+    void PopWait(T & t)
+    {
         std::scoped_lock lock{read_mutex};
         spsc_queue.PopWait(t);
     }
 
-    void PopWait(T& t, std::stop_token stop_token) {
+    void PopWait(T & t, std::stop_token stop_token)
+    {
         std::scoped_lock lock{read_mutex};
         spsc_queue.PopWait(t, stop_token);
     }
 
-    T PopWait() {
+    T PopWait()
+    {
         std::scoped_lock lock{read_mutex};
         return spsc_queue.PopWait();
     }
 
-    T PopWait(std::stop_token stop_token) {
+    T PopWait(std::stop_token stop_token)
+    {
         std::scoped_lock lock{read_mutex};
         return spsc_queue.PopWait(stop_token);
     }

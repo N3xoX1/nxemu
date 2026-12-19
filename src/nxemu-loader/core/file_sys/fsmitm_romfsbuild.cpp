@@ -5,7 +5,7 @@
 #include <cstring>
 #include <span>
 #include <string_view>
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "common/asserts.h"
 #include "core/file_sys/fsmitm_romfsbuild.h"
 #include "core/file_sys/ips_layer.h"

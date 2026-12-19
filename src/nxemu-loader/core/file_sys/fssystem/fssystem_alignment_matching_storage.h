@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "core/file_sys/errors.h"
 #include "core/file_sys/fssystem/fs_i_storage.h"
 #include "core/file_sys/fssystem/fssystem_alignment_matching_storage_impl.h"

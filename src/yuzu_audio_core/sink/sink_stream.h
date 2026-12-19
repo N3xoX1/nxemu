@@ -14,7 +14,7 @@
 
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "yuzu_audio_core/sink/reader_writer_queue.h"
 #include "yuzu_audio_core/sink/ring_buffer.h"
 #include "yuzu_common/thread.h"

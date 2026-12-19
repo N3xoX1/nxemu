@@ -14,7 +14,7 @@
 #include <boost/intrusive/list.hpp>
 
 #include "common/asserts.h"
-#include "yuzu_common/bit_cast.h"
+#include "common/bit_cast.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/ir/attribute.h"

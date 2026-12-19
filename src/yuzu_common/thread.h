@@ -11,7 +11,7 @@
 #include <mutex>
 #include <thread>
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 
 namespace Common {
 

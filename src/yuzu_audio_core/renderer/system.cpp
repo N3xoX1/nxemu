@@ -29,7 +29,7 @@
 #include "yuzu_audio_core/renderer/voice/voice_channel_resource.h"
 #include "yuzu_audio_core/renderer/voice/voice_info.h"
 #include "yuzu_audio_core/renderer/voice/voice_state.h"
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/hle/kernel/k_event.h"

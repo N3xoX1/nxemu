@@ -3,7 +3,7 @@
 
 #include "yuzu_audio_core/audio_event.h"
 #include "common/asserts.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 
 namespace AudioCore {
 
