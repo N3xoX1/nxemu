@@ -638,9 +638,10 @@ typename P::ImageView & TextureCache<P>::GetImageView(ImageViewId id) noexcept
 template <class P>
 typename P::ImageView & TextureCache<P>::GetImageView(u32 index) noexcept
 {
-    const ImageViewId image_view_id = VisitImageView(channel_state->graphics_image_table,
-                                              channel_state->graphics_image_view_ids, index);
-    return slot_image_views[image_view_id];
+    // Visiting can delete the view; the fill visits again until it stays
+    std::array<ImageViewInOut, 1> views{{{.index = index}}};
+    FillGraphicsImageViews<false>(views);
+    return slot_image_views[views[0].id];
 }
 
 template <class P>
@@ -1614,6 +1615,11 @@ bool TextureCache<P>::RescaleRenderTargets(u32 clear_layer_count)
         }
         check_rescale(render_targets.depth_buffer_id, tmp_depth_image);
 
+        if (has_deleted_images)
+        {
+            // The images found before the deletion can be gone
+            continue;
+        }
         if (can_rescale)
         {
             rescaled = any_rescaled || scale_rating >= 2;
@@ -1677,46 +1683,34 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
 {
     using namespace VideoCommon::Dirty;
     Tegra::Engines::Maxwell3D::DirtyState::Flags & flags = maxwell3d->dirty.flags;
+    // Aliases that never agree on a scale unbind a target on every pass
+    static constexpr u32 MAX_PASSES = 2;
+    u32 passes = 0;
     if (!flags[Dirty::RenderTargets])
     {
-        for (size_t index = 0; index < NUM_RT; ++index)
+        PrepareRenderTargets(is_clear, clear_layer_count);
+        if (!flags[Dirty::RenderTargets])
         {
-            ImageViewId & color_buffer_id = render_targets.color_buffer_ids[index];
-            PrepareImageView(color_buffer_id, true,
-                             is_clear &&
-                                 IsFullClear(color_buffer_id, true, index, clear_layer_count));
-            MarkRenderTarget(color_buffer_id);
+            return;
         }
-        const ImageViewId depth_buffer_id = render_targets.depth_buffer_id;
-        PrepareImageView(depth_buffer_id, true,
-                         is_clear && IsFullClear(depth_buffer_id, false, 0, clear_layer_count));
-        MarkRenderTarget(depth_buffer_id);
-        return;
+        ++passes;
     }
 
     // Before the targets change: the outgoing ones' pass is over, which is where the
     // copies feeding their sampled aliases cost nothing extra.
     SyncEagerAliases();
-    const bool rescaled = RescaleRenderTargets(is_clear ? clear_layer_count : 0);
-    if (is_rescaling != rescaled)
+    do
     {
-        flags[Dirty::RescaleViewports] = true;
-        flags[Dirty::RescaleScissors] = true;
-        is_rescaling = rescaled;
-    }
-
-    for (size_t index = 0; index < NUM_RT; ++index)
-    {
-        ImageViewId & color_buffer_id = render_targets.color_buffer_ids[index];
-        PrepareImageView(color_buffer_id, true,
-                         is_clear && IsFullClear(color_buffer_id, true, index, clear_layer_count));
-        MarkRenderTarget(color_buffer_id);
-    }
-    const ImageViewId depth_buffer_id = render_targets.depth_buffer_id;
-
-    PrepareImageView(depth_buffer_id, true,
-                     is_clear && IsFullClear(depth_buffer_id, false, 0, clear_layer_count));
-    MarkRenderTarget(depth_buffer_id);
+        const bool rescaled = RescaleRenderTargets(is_clear ? clear_layer_count : 0);
+        if (is_rescaling != rescaled)
+        {
+            flags[Dirty::RescaleViewports] = true;
+            flags[Dirty::RescaleScissors] = true;
+            is_rescaling = rescaled;
+        }
+        PrepareRenderTargets(is_clear, clear_layer_count);
+        ++passes;
+    } while (flags[Dirty::RenderTargets] && passes < MAX_PASSES);
     if (runtime_has_deferred_rt_aliases)
     {
         ++alias_dirty_epoch;
@@ -1751,6 +1745,23 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
     render_targets.is_rescaled = is_rescaling;
 
     flags[Dirty::DepthBiasGlobal] = true;
+}
+
+template <class P>
+void TextureCache<P>::PrepareRenderTargets(bool is_clear, u32 clear_layer_count)
+{
+    // References: preparing an image can delete a view and unbind it
+    for (size_t index = 0; index < NUM_RT; ++index)
+    {
+        ImageViewId & color_buffer_id = render_targets.color_buffer_ids[index];
+        PrepareImageView(color_buffer_id, true,
+                         is_clear && IsFullClear(color_buffer_id, true, index, clear_layer_count));
+        MarkRenderTarget(color_buffer_id);
+    }
+    ImageViewId & depth_buffer_id = render_targets.depth_buffer_id;
+    PrepareImageView(depth_buffer_id, true,
+                     is_clear && IsFullClear(depth_buffer_id, false, 0, clear_layer_count));
+    MarkRenderTarget(depth_buffer_id);
 }
 
 template <class P>
@@ -1997,8 +2008,7 @@ ImageViewId TextureCache<P>::VisitImageView(DescriptorTable<TICEntry> & table,
     if (fast_graphics && table.IsClean(index) && image_view_id != CORRUPT_ID &&
         image_view_id != NULL_IMAGE_VIEW_ID) [[likely]]
     {
-        PrepareImageViewForSample(image_view_id);
-        return image_view_id;
+        return PrepareVisitedImageView(image_view_id);
     }
     const auto [descriptor, is_new] =
         snapshot ? std::pair{*snapshot, table.UpdateCachedDescriptor(index, *snapshot)}
@@ -2013,11 +2023,20 @@ ImageViewId TextureCache<P>::VisitImageView(DescriptorTable<TICEntry> & table,
     {
         table.MarkClean(index);
     }
-    if (image_view_id != NULL_IMAGE_VIEW_ID)
+    if (image_view_id == NULL_IMAGE_VIEW_ID)
     {
-        PrepareImageViewForSample(image_view_id);
+        return NULL_IMAGE_VIEW_ID;
     }
-    return image_view_id;
+    return PrepareVisitedImageView(image_view_id);
+}
+
+template <class P>
+ImageViewId TextureCache<P>::PrepareVisitedImageView(ImageViewId image_view_id)
+{
+    const u64 visited_epoch = image_view_epoch;
+    PrepareImageViewForSample(image_view_id);
+    const bool visited_view_deleted = visited_epoch != image_view_epoch;
+    return visited_view_deleted ? NULL_IMAGE_VIEW_ID : image_view_id;
 }
 
 template <class P>

@@ -710,6 +710,8 @@ private:
     /// Runs the Garbage Collector.
     void RunGarbageCollector();
 
+    void PrepareRenderTargets(bool is_clear, u32 clear_layer_count);
+
     /// Fills image_view_ids in the image views in indices
     template <bool has_blacklists>
     void FillImageViews(DescriptorTable<TICEntry>& table,
@@ -720,6 +722,8 @@ private:
     ImageViewId VisitImageView(DescriptorTable<TICEntry>& table,
                                std::span<ImageViewId> cached_image_view_ids, u32 index,
                                const TICEntry* snapshot = nullptr, bool revalidate_null = false);
+
+    ImageViewId PrepareVisitedImageView(ImageViewId image_view_id);
 
     /// Find or create a framebuffer with the given render target parameters
     FramebufferId GetFramebufferId(const RenderTargets& key);

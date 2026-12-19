@@ -1,0 +1,447 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Bringing a texture and its rescaled aliases to the same scale deletes their views. These tests
+// drive the production cache through its public interface, as the rasterizers do.
+
+#include "backend.h"
+
+#include "../fast_copy/fixture.h"
+#include "yuzu_video_core/dma_pusher.h"
+#include "yuzu_video_core/engines/fermi_2d.h"
+#include "yuzu_video_core/engines/kepler_memory.h"
+#include "yuzu_video_core/engines/maxwell_dma.h"
+#include "yuzu_video_core/textures/decoders.h"
+
+#include <array>
+#include <cstring>
+#include <memory>
+#include <string_view>
+
+IModuleNotification* g_notify{};
+IModuleSettings* g_settings{};
+
+namespace {
+
+using Tegra::Texture::TICEntry;
+using VideoCommon::ImageViewId;
+using VideoCommon::ImageViewInOut;
+using VideoCommon::RuntimeTextureTable;
+using VideoCommon::IR::TargetsBlock;
+
+unsigned failures{};
+
+void Check(bool ok, const char* message) {
+    if (!ok) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: %s\n", message);
+    }
+}
+
+constexpr u32 WIDTH = 512;
+// Both heights take three blocks of 128 rows, so the images alias without being the same
+constexpr u32 TARGET_HEIGHT = 304;
+constexpr u32 TEXTURE_HEIGHT = 320;
+constexpr u32 BLOCK_HEIGHT = 4;
+// Images this low are never rescaled
+constexpr u32 NATIVE_HEIGHT = 128;
+constexpr u32 NATIVE_LAYER_STRIDE = WIDTH * 4 * NATIVE_HEIGHT;
+constexpr GPUVAddr SHARED_ADDRESS = CopyFixture::Source;
+constexpr GPUVAddr OTHER_ADDRESS = CopyFixture::Source + 0x800000;
+constexpr GPUVAddr TABLE_ADDRESS = CopyFixture::Destination;
+constexpr u32 LAST_IMAGE = 7;
+
+TICEntry MakeTexture(GPUVAddr address, u32 height) {
+    TICEntry tic{};
+    tic.format.Assign(Tegra::Texture::TextureFormat::A8B8G8R8);
+    tic.r_type.Assign(Tegra::Texture::ComponentType::UNORM);
+    tic.g_type.Assign(Tegra::Texture::ComponentType::UNORM);
+    tic.b_type.Assign(Tegra::Texture::ComponentType::UNORM);
+    tic.a_type.Assign(Tegra::Texture::ComponentType::UNORM);
+    tic.x_source.Assign(Tegra::Texture::SwizzleSource::R);
+    tic.y_source.Assign(Tegra::Texture::SwizzleSource::G);
+    tic.z_source.Assign(Tegra::Texture::SwizzleSource::B);
+    tic.w_source.Assign(Tegra::Texture::SwizzleSource::A);
+    tic.address_low = static_cast<u32>(address);
+    tic.address_high.Assign(static_cast<u32>(address >> 32));
+    tic.header_version.Assign(Tegra::Texture::TICHeaderVersion::BlockLinear);
+    tic.block_height.Assign(BLOCK_HEIGHT);
+    tic.texture_type.Assign(Tegra::Texture::TextureType::Texture2D);
+    tic.width_minus_one.Assign(WIDTH - 1);
+    tic.height_minus_1.Assign(height - 1);
+    tic.normalized_coords.Assign(1);
+    return tic;
+}
+
+void LeaveMemoryManagerToFixture(Tegra::MemoryManager*) {}
+
+struct Fixture {
+    CopyFixture memory;
+    std::shared_ptr<Tegra::MemoryManager> gpu_memory{&memory.gpu, LeaveMemoryManagerToFixture};
+    Tegra::Control::ChannelState channel{0};
+    TestBackend::Runtime runtime;
+    std::unique_ptr<TestBackend::TextureCache> cache;
+    TargetsBlock targets{};
+    VideoCommon::IR::ResourceTablesBlock tables{};
+    VideoCommon::IR::DrawBlocks blocks{};
+
+    Fixture() {
+        videoSettings.resolution_info = {.up_scale = 2, .up_factor = 2.0f, .down_factor = 0.5f,
+                                         .active = true};
+        channel.memory_manager = gpu_memory;
+        channel.maxwell_3d = std::make_unique<Tegra::Engines::Maxwell3D>(memory.gpu);
+        channel.kepler_compute = std::make_unique<Tegra::Engines::KeplerCompute>(memory.gpu);
+        cache = std::make_unique<TestBackend::TextureCache>(runtime, memory.device);
+        cache->CreateChannel(channel);
+        cache->BindToChannel(0);
+        tables.images = TABLE_ADDRESS;
+        tables.samplers = TABLE_ADDRESS + 0x10000;
+        tables.last_image = LAST_IMAGE;
+        blocks.targets = &targets;
+        blocks.resource_tables = &tables;
+        cache->ir_draw = &blocks;
+        channel.kepler_compute->regs.tic.address_low = static_cast<u32>(tables.images);
+        channel.kepler_compute->regs.tic.limit = LAST_IMAGE;
+        channel.kepler_compute->regs.tsc.address_low = static_cast<u32>(tables.samplers);
+    }
+
+    void WriteTexture(u32 index, const TICEntry& tic) {
+        std::memcpy(memory.physical.bytes.data() + TABLE_ADDRESS + index * sizeof(TICEntry), &tic,
+                    sizeof(TICEntry));
+    }
+
+    static TargetsBlock::Surface MakeSurface(GPUVAddr address,
+                                             VideoCore::Surface::PixelFormat format) {
+        return {
+            .address = address,
+            .format = format,
+            .width = WIDTH,
+            .height = TARGET_HEIGHT,
+            .layers = 1,
+            .tiling = VideoCommon::IR::SurfaceTiling::Block,
+            .kind = VideoCommon::IR::SurfaceKind::Layered,
+            .block_bytes_log2 = Tegra::Texture::GOB_SIZE_X_SHIFT,
+            .block_rows_log2 = Tegra::Texture::GOB_SIZE_Y_SHIFT + BLOCK_HEIGHT,
+        };
+    }
+
+    void BindTargets() {
+        targets.color_samples = 1;
+        targets.depth_samples = 1;
+        targets.render_width = WIDTH;
+        targets.render_height = TARGET_HEIGHT;
+        channel.maxwell_3d->dirty.flags[VideoCommon::Dirty::RenderTargets] = true;
+        channel.maxwell_3d->dirty.flags[VideoCommon::Dirty::RenderTargetControl] = true;
+        cache->UpdateRenderTargets(false);
+    }
+
+    const TestBackend::ImageView& LookUpTexture(u32 index) {
+        cache->SynchronizeGraphicsDescriptors();
+        return cache->GetImageView(index);
+    }
+
+    void UnbindTargets() {
+        targets.colors[0] = {};
+        targets.depth = {};
+        BindTargets();
+    }
+
+    void DrawScaledTarget(GPUVAddr address) {
+        targets.colors[0] = MakeSurface(address, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        BindTargets();
+        cache->TickFrame();
+        BindTargets();
+        Check(cache->IsRescaling(), "the second frame of a target scales it up");
+        UnbindTargets();
+    }
+
+    void CheckTable(const RuntimeTextureTable& table, std::span<const u32> indices) {
+        Check(table.images.size() == indices.size(), "the table holds every texture once");
+        for (size_t i = 0; i < std::min(table.images.size(), indices.size()); ++i) {
+            Check(table.images[i].index == indices[i], "the table keeps the descriptor order");
+            // Fails on an id that is not in use
+            const TestBackend::ImageView& view = cache->GetImageView(table.images[i].view);
+            TICEntry tic{};
+            std::memcpy(&tic,
+                        memory.physical.bytes.data() + TABLE_ADDRESS +
+                            table.images[i].index * sizeof(TICEntry),
+                        sizeof(TICEntry));
+            Check(view.gpu_addr == tic.Address() && view.size.height == tic.Height(),
+                  "an entry is the view of its own descriptor");
+            Check(view.IsCurrent(), "an entry does not read a storage its image left");
+        }
+    }
+};
+
+void WriteAliasedTable(Fixture& f) {
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TEXTURE_HEIGHT));
+    f.WriteTexture(1, MakeTexture(OTHER_ADDRESS, TEXTURE_HEIGHT));
+    TICEntry swizzled = MakeTexture(SHARED_ADDRESS, TEXTURE_HEIGHT);
+    swizzled.w_source.Assign(Tegra::Texture::SwizzleSource::OneFloat);
+    f.WriteTexture(2, swizzled);
+    f.WriteTexture(3, MakeTexture(OTHER_ADDRESS + 0x400000, TEXTURE_HEIGHT));
+}
+
+constexpr std::array<u32, 4> ALIASED_TABLE{0, 1, 2, 3};
+
+void GraphicsTable() {
+    Fixture f;
+    WriteAliasedTable(f);
+    f.cache->SynchronizeGraphicsDescriptors();
+    const RuntimeTextureTable& table = f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1);
+    f.CheckTable(table, ALIASED_TABLE);
+    const u64 native_version = table.version;
+    f.DrawScaledTarget(SHARED_ADDRESS);
+
+    f.cache->SynchronizeGraphicsDescriptors();
+    f.CheckTable(f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1), ALIASED_TABLE);
+    Check(f.cache->GetImageView(table.images[0].view).scaled_storage,
+          "the texture was scaled like the target it aliases");
+    Check(table.version != native_version, "replaced views change the version of the table");
+    const u64 scaled_version = table.version;
+    f.CheckTable(f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1), ALIASED_TABLE);
+    Check(table.version == scaled_version, "an unchanged table keeps its version");
+}
+
+void ComputeTable() {
+    Fixture f;
+    WriteAliasedTable(f);
+    f.cache->SynchronizeComputeDescriptors();
+    f.CheckTable(f.cache->PrepareComputeTextureTable(LAST_IMAGE + 1, 1), ALIASED_TABLE);
+    f.DrawScaledTarget(SHARED_ADDRESS);
+    f.cache->SynchronizeComputeDescriptors();
+    f.CheckTable(f.cache->PrepareComputeTextureTable(LAST_IMAGE + 1, 1), ALIASED_TABLE);
+}
+
+/// DrawTexture looks its texture up by index
+void ImageViewByIndex() {
+    Fixture f;
+    WriteAliasedTable(f);
+    f.cache->SynchronizeGraphicsDescriptors();
+    Check(f.cache->GetImageView(u32{0}).IsCurrent(), "the view is usable before the rescale");
+    f.DrawScaledTarget(SHARED_ADDRESS);
+    f.cache->SynchronizeGraphicsDescriptors();
+    const TestBackend::ImageView& view = f.cache->GetImageView(u32{0});
+    Check(view.gpu_addr == SHARED_ADDRESS && view.IsCurrent() && view.scaled_storage,
+          "the view is found again after preparing it deleted the first one");
+}
+
+/// Storage images are kept at native scale, which reads the view that was just visited
+void BlacklistedImages() {
+    Fixture f;
+    WriteAliasedTable(f);
+    std::array<ImageViewInOut, 2> views{{{.index = 1, .blacklist = true},
+                                         {.index = 0, .blacklist = true}}};
+    f.cache->SynchronizeGraphicsDescriptors();
+    f.cache->FillGraphicsImageViews<true>(views);
+    f.DrawScaledTarget(SHARED_ADDRESS);
+    f.cache->SynchronizeGraphicsDescriptors();
+    f.cache->FillGraphicsImageViews<true>(views);
+    const TestBackend::ImageView& view = f.cache->GetImageView(views[1].id);
+    Check(view.gpu_addr == SHARED_ADDRESS && view.IsCurrent() && !view.scaled_storage,
+          "a storage image ends at native scale");
+}
+
+/// Creating the second texture, which cannot be rescaled, scales the first one down after the
+/// table stored its view
+void ViewDeletedByLaterEntry() {
+    Fixture f;
+    f.DrawScaledTarget(SHARED_ADDRESS);
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    f.cache->SynchronizeGraphicsDescriptors();
+    constexpr std::array<u32, 1> first{0};
+    const RuntimeTextureTable& table = f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1);
+    f.CheckTable(table, first);
+    Check(f.cache->GetImageView(table.images[0].view).scaled_storage, "the target is scaled");
+    const u64 version = table.version;
+
+    TICEntry cube = MakeTexture(SHARED_ADDRESS, TEXTURE_HEIGHT);
+    cube.texture_type.Assign(Tegra::Texture::TextureType::TextureCubemap);
+    f.WriteTexture(1, cube);
+    f.cache->TickFrame();
+    constexpr std::array<u32, 2> both{0, 1};
+    f.CheckTable(f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1), both);
+    Check(!f.cache->GetImageView(table.images[0].view).scaled_storage, "the target is native");
+    Check(table.version != version, "a replaced view changes the version of the table");
+}
+
+/// Preparing the depth target scales it with its alias, which deletes its view
+void DepthTarget() {
+    Fixture f;
+    // Too small to be rescaled, so it keeps the depth target at native scale
+    TargetsBlock::Surface small =
+        Fixture::MakeSurface(OTHER_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+    small.height = NATIVE_HEIGHT;
+    const TargetsBlock::Surface depth =
+        Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::S8_UINT_D24_UNORM);
+    f.targets.colors[0] = small;
+    f.targets.depth = depth;
+    f.BindTargets();
+    f.UnbindTargets();
+    f.DrawScaledTarget(SHARED_ADDRESS);
+    f.targets.colors[0] = small;
+    f.targets.depth = depth;
+    f.BindTargets();
+    const ImageViewId depth_id = f.cache->CurrentRenderTargets().depth_buffer_id;
+    Check(static_cast<bool>(depth_id) && f.cache->GetImageView(depth_id).IsCurrent(),
+          "the draw that scaled the depth target still has it");
+}
+
+/// Finding the second target merges the first one into a larger image and deletes it
+void MergedTargets() {
+    Fixture f;
+    f.targets.colors[0] =
+        Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+    f.targets.colors[0].height = NATIVE_HEIGHT;
+    f.targets.colors[1] = f.targets.colors[0];
+    f.targets.colors[1].layers = 2;
+    f.targets.colors[1].layer_stride = NATIVE_LAYER_STRIDE;
+    f.BindTargets();
+    const VideoCommon::RenderTargets& bound = f.cache->CurrentRenderTargets();
+    for (u32 index = 0; index < 2; ++index) {
+        const ImageViewId id = bound.color_buffer_ids[index];
+        Check(static_cast<bool>(id) && f.cache->GetImageView(id).IsCurrent(),
+              "both targets are bound");
+    }
+    Check(f.cache->GetImageView(bound.color_buffer_ids[0]).image_id ==
+              f.cache->GetImageView(bound.color_buffer_ids[1]).image_id,
+          "the targets share one image");
+}
+
+/// Half scale, and a texture array with a whole mip chain
+struct MipChain {
+    static constexpr u32 SIZE = 1024;
+    static constexpr u32 LAST_LEVEL = 10;
+    TICEntry texture = MakeTexture(SHARED_ADDRESS, SIZE);
+    // The heights differ, so it stays a separate image
+    TICEntry shorter_texture = MakeTexture(SHARED_ADDRESS, SIZE - 8);
+    TargetsBlock::Surface first_level =
+        Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+    TargetsBlock::Surface shorter{};
+    TargetsBlock::Surface last_level{};
+    TargetsBlock::Surface second_layer{};
+
+    MipChain() {
+        videoSettings.resolution_info = {.up_scale = 1, .down_shift = 1, .up_factor = 0.5f,
+                                         .down_factor = 2.0f, .active = true, .downscale = true};
+        texture.width_minus_one.Assign(SIZE - 1);
+        texture.texture_type.Assign(Tegra::Texture::TextureType::Texture2DArray);
+        texture.depth_minus_1.Assign(1);
+        texture.max_mip_level.Assign(LAST_LEVEL);
+        texture.res_max_mip_level.Assign(LAST_LEVEL);
+        shorter_texture.width_minus_one.Assign(SIZE - 1);
+        const VideoCommon::ImageInfo info{texture};
+        const VideoCommon::ImageBase layout{info, SHARED_ADDRESS, SHARED_ADDRESS};
+        first_level.width = SIZE;
+        first_level.height = SIZE;
+        shorter = first_level;
+        shorter.height = SIZE - 8;
+        last_level = first_level;
+        last_level.address = SHARED_ADDRESS + layout.mip_level_offsets[LAST_LEVEL];
+        last_level.width = 2;
+        last_level.height = 1;
+        last_level.block_rows_log2 = Tegra::Texture::GOB_SIZE_Y_SHIFT;
+        second_layer = shorter;
+        second_layer.address = SHARED_ADDRESS + info.layer_stride;
+        // Images with slices of two blocks are never rescaled
+        second_layer.block_slices_log2 = 1;
+    }
+};
+
+TargetsBlock::Surface AsDepth(TargetsBlock::Surface surface) {
+    surface.format = VideoCore::Surface::PixelFormat::S8_UINT_D24_UNORM;
+    return surface;
+}
+
+/// At half scale, bringing a mip chain to native drops its last level, and copying the level
+/// back from a scaled alias scales the chain again
+void DisagreeingTargets() {
+    Fixture f;
+    const MipChain chain;
+    f.WriteTexture(0, chain.texture);
+    Check(f.LookUpTexture(0).IsCurrent(), "the texture is usable");
+
+    // A depth target scales the color targets drawn with it
+    f.targets.colors[0] = chain.last_level;
+    f.targets.colors[1] = chain.shorter;
+    f.targets.depth = AsDepth(chain.shorter);
+    f.BindTargets();
+    Check(f.cache->IsRescaling(), "the targets are scaled");
+
+    TargetsBlock::Surface small =
+        Fixture::MakeSurface(OTHER_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+    small.height = NATIVE_HEIGHT;
+    f.targets.colors[0] = chain.first_level;
+    f.targets.colors[1] = small;
+    f.targets.depth = {};
+    f.BindTargets();
+    // The chain can be left unbound for this draw; returning at all is the test
+    const VideoCommon::RenderTargets& bound = f.cache->CurrentRenderTargets();
+    for (u32 index = 0; index < 2; ++index) {
+        const ImageViewId id = bound.color_buffer_ids[index];
+        if (id) {
+            Check(f.cache->GetImageView(id).IsCurrent(), "a bound target is usable");
+        }
+    }
+    Check(static_cast<bool>(bound.color_buffer_ids[1]), "the small target stays bound");
+}
+
+/// A clean descriptor skips the table, and preparing its image still deletes its view
+void CleanDescriptor() {
+    Fixture f;
+    const MipChain chain;
+    f.WriteTexture(0, chain.texture);
+    f.WriteTexture(1, chain.shorter_texture);
+    static_cast<void>(f.LookUpTexture(0));
+    f.targets.colors[1] = chain.last_level;
+    f.targets.depth = AsDepth(chain.first_level);
+    f.BindTargets();
+    static_cast<void>(f.LookUpTexture(0));
+    f.targets.colors[0] = chain.shorter;
+    f.targets.colors[1] = {};
+    f.BindTargets();
+    f.targets.colors[0] = chain.last_level;
+    f.targets.colors[1] = chain.last_level;
+    f.targets.depth = AsDepth(chain.second_layer);
+    f.BindTargets();
+    static_cast<void>(f.LookUpTexture(1));
+    f.targets.colors[0] = {};
+    f.targets.colors[1] = chain.first_level;
+    f.BindTargets();
+
+    std::array<ImageViewInOut, 1> views{{{.index = 1, .blacklist = true}}};
+    f.cache->SynchronizeGraphicsDescriptors();
+    f.cache->FillGraphicsImageViews<true>(views);
+    const TestBackend::ImageView& view = f.cache->GetImageView(views[0].id);
+    Check(view.IsCurrent() && view.size.height == MipChain::SIZE - 8,
+          "the storage image is the live view of its descriptor");
+}
+
+struct Scenario {
+    const char* name;
+    void (*run)();
+};
+
+constexpr std::array<Scenario, 9> SCENARIOS{{
+    {"graphics_table", GraphicsTable},
+    {"compute_table", ComputeTable},
+    {"image_view_by_index", ImageViewByIndex},
+    {"blacklisted_images", BlacklistedImages},
+    {"view_deleted_by_later_entry", ViewDeletedByLaterEntry},
+    {"depth_target", DepthTarget},
+    {"merged_targets", MergedTargets},
+    {"disagreeing_targets", DisagreeingTargets},
+    {"clean_descriptor", CleanDescriptor},
+}};
+
+} // namespace
+
+int main(int argc, char** argv) {
+    for (const Scenario& scenario : SCENARIOS) {
+        if (argc > 1 && std::string_view{argv[1]} != scenario.name) {
+            continue;
+        }
+        std::fprintf(stderr, "%s\n", scenario.name);
+        scenario.run();
+    }
+    return failures == 0 ? 0 : 1;
+}
