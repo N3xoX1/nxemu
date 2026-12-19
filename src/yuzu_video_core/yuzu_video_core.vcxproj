@@ -279,6 +279,7 @@
     <ClInclude Include="vulkan_common\vma.h" />
     <ClInclude Include="vulkan_common\vulkan.h" />
     <ClInclude Include="vulkan_common\vulkan_debug_callback.h" />
+    <ClInclude Include="vulkan_common\spirv_version.h" />
     <ClInclude Include="vulkan_common\vulkan_device.h" />
     <ClInclude Include="vulkan_common\moltenvk_workarounds.h" />
     <ClInclude Include="vulkan_common\vulkan_instance.h" />

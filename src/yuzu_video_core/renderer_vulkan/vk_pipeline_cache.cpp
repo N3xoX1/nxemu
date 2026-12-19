@@ -965,6 +965,9 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         // Only measured on Metal: other drivers keep untracked stores and full readbacks
         .track_storage_writes = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK,
     };
+    LOG_INFO(Render_Vulkan, "Shaders: SPIR-V {}.{}, explicit workgroup layout {}",
+             profile.supported_spirv >> 16, (profile.supported_spirv >> 8) & 0xff,
+             profile.SupportsExplicitWorkgroupLayout() ? "on" : "off");
     // Vertex and geometry stages running as compute are graphics shaders, which flicker on Metal
     // when the global memory helpers are not inlined
     vtg_profile = profile;
