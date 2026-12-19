@@ -4,7 +4,7 @@
 #include <atomic>
 #include <span>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/memory_manager.h"

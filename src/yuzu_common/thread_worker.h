@@ -14,9 +14,9 @@
 #include <vector>
 #include <queue>
 
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "yuzu_common/thread.h"
-#include "yuzu_common/unique_function.h"
+#include "common/unique_function.h"
 
 namespace Common {
 

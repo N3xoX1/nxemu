@@ -16,7 +16,7 @@
 
 #include <boost/container/small_vector.hpp>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/scope_exit.h"
 #include "video_settings.h"

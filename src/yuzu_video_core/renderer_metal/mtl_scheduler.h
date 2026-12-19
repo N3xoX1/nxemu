@@ -20,10 +20,10 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_encoder.h"
 #include "yuzu_video_core/renderer_metal/mtl_master_semaphore.h"

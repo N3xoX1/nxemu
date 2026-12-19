@@ -8,7 +8,7 @@
 #include "yuzu_audio_core/common/workbuffer_allocator.h"
 #include "yuzu_audio_core/renderer/behavior/behavior_info.h"
 #include "yuzu_audio_core/renderer/splitter/splitter_context.h"
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 
 namespace AudioCore::Renderer {
 

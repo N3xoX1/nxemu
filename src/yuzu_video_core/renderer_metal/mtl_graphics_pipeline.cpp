@@ -14,7 +14,7 @@
 #include <string>
 #include <unordered_set>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/bindings/bindless_slots.h"
 #include "yuzu_video_core/metal_common/metal_device.h"

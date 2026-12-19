@@ -4,7 +4,7 @@
 
 #include <string>
 
-#include "yuzu_common/error.h"
+#include "common/error.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/thread.h"
 #ifdef __APPLE__

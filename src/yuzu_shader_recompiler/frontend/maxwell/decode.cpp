@@ -7,7 +7,7 @@
 #include <memory>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/decode.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/opcodes.h"

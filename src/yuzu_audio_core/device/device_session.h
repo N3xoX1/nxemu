@@ -10,7 +10,7 @@
 
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_audio_core/sink/sink.h"
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 #include "core/hle/service/audio/errors.h"
 
 namespace Core {

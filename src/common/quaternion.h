@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/vector_math.h"
+#include "common/vector_math.h"
 
 namespace Common {
 

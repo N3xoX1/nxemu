@@ -4,7 +4,7 @@
 #include <algorithm>
 
 #include "yuzu_common/fs/fs_util.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 
 namespace Common::FS {
 

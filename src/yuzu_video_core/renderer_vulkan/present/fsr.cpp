@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/div_ceil.h"
+#include "common/div_ceil.h"
 #include "video_settings.h"
 
 #include "yuzu_video_core/fsr.h"

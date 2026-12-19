@@ -6,7 +6,7 @@
 #include <array>
 #include <vulkan/vulkan_core.h>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 
 namespace Vulkan {
 

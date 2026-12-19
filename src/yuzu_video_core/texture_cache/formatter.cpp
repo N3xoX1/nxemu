@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <string>
 
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 #include "yuzu_video_core/texture_cache/formatter.h"
 #include "yuzu_video_core/texture_cache/image_base.h"
 #include "yuzu_video_core/texture_cache/image_info.h"

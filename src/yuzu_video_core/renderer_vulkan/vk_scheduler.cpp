@@ -12,7 +12,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
 #include "yuzu_video_core/gpu_time_status.h"
 
-#include "yuzu_common/spin_lock.h"
+#include "common/spin_lock.h"
 #include "yuzu_common/thread.h"
 #include "yuzu_video_core/renderer_vulkan/vk_command_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_gpu_timer.h"

@@ -10,7 +10,7 @@
 #include <cstring>
 #endif
 
-#include "yuzu_common/error.h"
+#include "common/error.h"
 
 namespace Common {
 

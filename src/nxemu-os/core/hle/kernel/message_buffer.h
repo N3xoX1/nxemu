@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/bit_field.h"
 #include "core/hle/kernel/k_thread.h"
 

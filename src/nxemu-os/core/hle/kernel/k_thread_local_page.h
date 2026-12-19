@@ -6,11 +6,11 @@
 #include <algorithm>
 #include <array>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "common/asserts.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/intrusive_red_black_tree.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 #include "core/hle/kernel/memory_types.h"
 #include "core/hle/kernel/slab_helpers.h"
 #include "core/hle/result.h"

@@ -12,7 +12,7 @@
 #include <mutex>
 #include <utility>
 
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 
 namespace Common {
 template <typename T, bool with_stop_token = false>

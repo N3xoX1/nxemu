@@ -5,7 +5,7 @@
 
 #include <iterator>
 
-#include "yuzu_common/make_unique_for_overwrite.h"
+#include "common/make_unique_for_overwrite.h"
 
 namespace Common {
 

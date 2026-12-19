@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/div_ceil.h"
+#include "common/div_ceil.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/formatter.h"
 #include "yuzu_video_core/texture_cache/image_base.h"

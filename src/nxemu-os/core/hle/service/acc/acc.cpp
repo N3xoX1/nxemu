@@ -22,8 +22,8 @@
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/polyfill_ranges.h"
-#include "yuzu_common/stb.h"
+#include "common/polyfill_ranges.h"
+#include "common/stb.h"
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/swap.h"
 #include <nxemu-module-spec/system_loader.h>

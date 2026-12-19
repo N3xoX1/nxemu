@@ -84,16 +84,10 @@
     <ClInclude Include="address_space.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="alignment.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="assert_format.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="module_setup.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="bit_cast.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="bit_field.h">
@@ -102,22 +96,7 @@
     <ClInclude Include="bit_util.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="bounded_threadsafe_queue.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="common_funcs.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="concepts.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="div_ceil.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="error.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="expected.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="guest_memory.h">
@@ -135,40 +114,13 @@
     <ClInclude Include="literals.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="make_unique_for_overwrite.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="math_util.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="overflow.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="page_table.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="param_package.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="parent_of_member.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="polyfill_ranges.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="polyfill_thread.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="quaternion.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="scope_exit.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="scratch_buffer.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="spin_lock.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="steady_clock.h">
@@ -186,25 +138,10 @@
     <ClInclude Include="tiny_mt.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="tree.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="typed_address.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="unique_function.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="random_seed.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="uuid.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="vector_math.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="virtual_buffer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="wall_clock.h">
@@ -214,9 +151,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="range_sets.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="stb.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="socket_types.h">
@@ -229,12 +163,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="nvdata.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="interface_pointer.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="interface_pointer_def.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="format.h">
@@ -278,9 +206,6 @@
     <ClCompile Include="address_space.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="error.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="hex_util.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -290,9 +215,6 @@
     <ClCompile Include="param_package.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="spin_lock.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="steady_clock.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -300,9 +222,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="uuid.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="virtual_buffer.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="wall_clock.cpp">
@@ -321,9 +240,6 @@
       <Filter>Source Files\fs</Filter>
     </ClCompile>
     <ClCompile Include="cityhash.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="stb.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="zstd_compression.cpp">

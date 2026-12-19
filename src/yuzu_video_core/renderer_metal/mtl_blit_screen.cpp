@@ -12,7 +12,7 @@
 #include <string>
 
 #include "nxemu-core/video/sharpening_strength.h"
-#include "yuzu_common/div_ceil.h"
+#include "common/div_ceil.h"
 #include "yuzu_common/logging/log.h"
 #include "video_settings.h"
 #include "yuzu_video_core/present.h"

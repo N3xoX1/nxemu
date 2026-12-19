@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 #include "core/hle/service/nvdrv/nvdrv.h"
 #include "core/hle/service/service.h"
 

@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/cache_types.h"
 #include "yuzu_video_core/engines/fermi_2d.h"

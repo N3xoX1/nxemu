@@ -7,7 +7,7 @@
 #include "drivers/gc_adapter.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/param_package.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "yuzu_common/thread.h"
 #include <nxemu-module-spec/input.h>
 

@@ -5,7 +5,7 @@
 #include <cmath>
 #include <vector>
 
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 #include "yuzu_video_core/engines/sw_blitter/blitter.h"
 #include "yuzu_video_core/engines/sw_blitter/converter.h"
 #include "yuzu_video_core/guest_memory.h"

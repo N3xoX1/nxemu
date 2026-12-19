@@ -10,7 +10,7 @@
 #include <mutex>
 #include <new>
 
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 
 namespace Common {
 
