@@ -4,7 +4,7 @@
 #pragma once
 
 #include <mutex>
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 
 namespace FileSys {
 

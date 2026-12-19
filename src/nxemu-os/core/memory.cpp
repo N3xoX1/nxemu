@@ -42,7 +42,7 @@
 #include "core/spin_then_block_mutex.h"
 #include "core/heap_tracker.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/make_unique_for_overwrite.h"
+#include "common/make_unique_for_overwrite.h"
 #include "yuzu_common/page_table.h"
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/swap.h"

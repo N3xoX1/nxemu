@@ -4,7 +4,7 @@
 #pragma once
 #include <array>
 
-#include "yuzu_common/math_util.h"
+#include "common/math_util.h"
 #include "nxemu-module-spec/video.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"

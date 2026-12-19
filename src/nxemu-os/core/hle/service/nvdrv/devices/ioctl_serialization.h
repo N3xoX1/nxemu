@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-#include "yuzu_common/concepts.h"
+#include "common/concepts.h"
 #include "core/hle/service/nvdrv/devices/nvdevice.h"
 
 namespace Service::Nvidia::Devices {

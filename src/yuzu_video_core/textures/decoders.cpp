@@ -6,10 +6,10 @@
 #include <cstring>
 #include <span>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/bit_util.h"
-#include "yuzu_common/div_ceil.h"
+#include "common/div_ceil.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/textures/decoders.h"
 

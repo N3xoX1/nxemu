@@ -13,7 +13,7 @@
 #include <fmt/format.h>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/div_ceil.h"
+#include "common/div_ceil.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv_instructions.h"

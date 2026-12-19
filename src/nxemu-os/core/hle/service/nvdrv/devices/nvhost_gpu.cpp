@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <cstring>
-#include "yuzu_common/interface_pointer_def.h"
+#include "common/interface_pointer_def.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/assert_format.h"
 #include "core/core.h"

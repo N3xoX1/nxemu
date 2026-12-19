@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/bit_cast.h"
+#include "common/bit_cast.h"
 #include "yuzu_common/common_types.h"
 #include "nxemu-core/video/sharpening_strength.h"
 

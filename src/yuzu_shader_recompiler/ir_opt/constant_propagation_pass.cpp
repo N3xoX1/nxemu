@@ -8,7 +8,7 @@
 #include <tuple>
 #include <type_traits>
 
-#include "yuzu_common/bit_cast.h"
+#include "common/bit_cast.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"

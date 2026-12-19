@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 
 #include <array>
 #include <atomic>

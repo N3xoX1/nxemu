@@ -6,7 +6,7 @@
 #include <cstring>
 #include <utility>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/assert_format.h"
 #include "core/core.h"

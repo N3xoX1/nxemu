@@ -4,10 +4,10 @@
 #include <algorithm>
 #include <cstring>
 
-#include "yuzu_common/bit_cast.h"
+#include "common/bit_cast.h"
 #include "yuzu_common/cityhash.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"

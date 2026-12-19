@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <span>
 
-#include "yuzu_common/bit_cast.h"
+#include "common/bit_cast.h"
 #include "yuzu_video_core/texture_cache/types.h"
 
 namespace VideoCommon {

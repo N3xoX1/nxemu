@@ -10,7 +10,7 @@
 #include "yuzu_audio_core/renderer/fixed_point.h"
 #include "yuzu_common/guest_memory.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 #include "core/memory.h"
 
 namespace AudioCore::Renderer {

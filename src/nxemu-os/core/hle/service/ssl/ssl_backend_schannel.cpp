@@ -7,7 +7,7 @@
 #include <limits>
 #include <mutex>
 
-#include "yuzu_common/error.h"
+#include "common/error.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/hex_util.h"
 #include "yuzu_common/string_util.h"

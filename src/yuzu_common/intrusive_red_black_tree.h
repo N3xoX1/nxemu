@@ -6,8 +6,8 @@
 #include <algorithm>
 
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/parent_of_member.h"
-#include "yuzu_common/tree.h"
+#include "common/parent_of_member.h"
+#include "common/tree.h"
 
 namespace Common {
 

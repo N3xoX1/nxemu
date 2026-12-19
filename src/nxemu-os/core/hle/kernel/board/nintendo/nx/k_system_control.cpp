@@ -5,7 +5,7 @@
 
 #include "os_settings.h"
 #include "yuzu_common/literals.h"
-#include "yuzu_common/random_seed.h"
+#include "common/random_seed.h"
 #include "core/hle/kernel/board/nintendo/nx/k_system_control.h"
 #include "core/hle/kernel/board/nintendo/nx/secure_monitor.h"
 #include "core/hle/kernel/k_memory_manager.h"

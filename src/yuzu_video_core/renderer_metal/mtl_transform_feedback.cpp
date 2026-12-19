@@ -9,7 +9,7 @@
 #include "yuzu_common/logging/log.h"
 #include <boost/container/small_vector.hpp>
 
-#include "yuzu_common/div_ceil.h"
+#include "common/div_ceil.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"

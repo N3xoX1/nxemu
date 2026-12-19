@@ -3,40 +3,48 @@
 
 #pragma once
 
-#include "yuzu_common/vector_math.h"
+#include "common/vector_math.h"
 
-namespace Common {
+namespace Common
+{
 
 template <typename T>
-class Quaternion {
+class Quaternion
+{
 public:
     Vec3<T> xyz;
     T w{};
 
-    [[nodiscard]] Quaternion<decltype(-T{})> Inverse() const {
+    [[nodiscard]] Quaternion<decltype(-T{})> Inverse() const
+    {
         return {-xyz, w};
     }
 
-    [[nodiscard]] Quaternion<decltype(T{} + T{})> operator+(const Quaternion& other) const {
+    [[nodiscard]] Quaternion<decltype(T{} + T{})> operator+(const Quaternion & other) const
+    {
         return {xyz + other.xyz, w + other.w};
     }
 
-    [[nodiscard]] Quaternion<decltype(T{} - T{})> operator-(const Quaternion& other) const {
+    [[nodiscard]] Quaternion<decltype(T{} - T{})> operator-(const Quaternion & other) const
+    {
         return {xyz - other.xyz, w - other.w};
     }
 
     [[nodiscard]] Quaternion<decltype(T{} * T{} - T{} * T{})> operator*(
-        const Quaternion& other) const {
+        const Quaternion & other) const
+    {
         return {xyz * other.w + other.xyz * w + Cross(xyz, other.xyz),
                 w * other.w - Dot(xyz, other.xyz)};
     }
 
-    [[nodiscard]] Quaternion<T> Normalized() const {
+    [[nodiscard]] Quaternion<T> Normalized() const
+    {
         T length = std::sqrt(xyz.Length2() + w * w);
         return {xyz / length, w / length};
     }
 
-    [[nodiscard]] std::array<decltype(-T{}), 16> ToMatrix() const {
+    [[nodiscard]] std::array<decltype(-T{}), 16> ToMatrix() const
+    {
         const T x2 = xyz[0] * xyz[0];
         const T y2 = xyz[1] * xyz[1];
         const T z2 = xyz[2] * xyz[2];
@@ -67,12 +75,8 @@ public:
     }
 };
 
-template <typename T>
-[[nodiscard]] auto QuaternionRotate(const Quaternion<T>& q, const Vec3<T>& v) {
-    return v + 2 * Cross(q.xyz, Cross(q.xyz, v) + v * q.w);
-}
-
-[[nodiscard]] inline Quaternion<float> MakeQuaternion(const Vec3<float>& axis, float angle) {
+[[nodiscard]] inline Quaternion<float> MakeQuaternion(const Vec3<float> & axis, float angle)
+{
     return {axis * std::sin(angle / 2), std::cos(angle / 2)};
 }
 

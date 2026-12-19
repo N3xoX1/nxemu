@@ -13,7 +13,7 @@
 
 #include "common/asserts.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 
 namespace Common {
 

@@ -6,12 +6,12 @@
 #include <optional>
 #include <vector>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/literals.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 #include "yuzu_video_core/vulkan_common/vma.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"

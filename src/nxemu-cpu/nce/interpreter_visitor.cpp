@@ -5,7 +5,7 @@
 #include "interpreter_visitor.h"
 #include <array>
 #include <cstring>
-#include "yuzu_common/bit_cast.h"
+#include "common/bit_cast.h"
 #include "yuzu_common/logging/log.h"
 
 namespace Core {

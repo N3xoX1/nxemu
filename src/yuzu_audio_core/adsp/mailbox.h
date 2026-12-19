@@ -5,7 +5,7 @@
 
 #include <span>
 
-#include "yuzu_common/bounded_threadsafe_queue.h"
+#include "common/bounded_threadsafe_queue.h"
 #include "yuzu_common/common_types.h"
 
 namespace AudioCore::ADSP {

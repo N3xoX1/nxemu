@@ -9,7 +9,7 @@
 #include <mutex>
 #include <optional>
 
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "common/asserts.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/server_manager.h"

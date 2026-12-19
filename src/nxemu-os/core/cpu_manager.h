@@ -10,7 +10,7 @@
 #include <thread>
 
 #include "core/fiber.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "yuzu_common/thread.h"
 #include "yuzu_common/hardware_properties.h"
 

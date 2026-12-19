@@ -12,7 +12,7 @@
 #include "yuzu_audio_core/audio_manager.h"
 #include "yuzu_audio_core/output_status.h"
 #include "yuzu_audio_core/sink/sink.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 
 namespace Core {
 class System;

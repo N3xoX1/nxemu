@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 #include "yuzu_common/typed_address.h"
 
 namespace Common {

@@ -11,13 +11,13 @@
 
 #include "yuzu_common/address_space.h"
 #include "yuzu_common/address_space.inc"
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_video_core/coalesced_memory_copy.h"
 #include "yuzu_video_core/differential_memory_copy.h"
 #include "yuzu_video_core/parallel_readback_copy.h"
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/div_ceil.h"
+#include "common/div_ceil.h"
 #include "yuzu_common/scope_exit.h"
 #include <nxemu-module-spec/operating_system.h>
 

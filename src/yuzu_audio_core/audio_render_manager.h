@@ -7,7 +7,7 @@
 #include <memory>
 #include <mutex>
 
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_audio_core/renderer/system_manager.h"

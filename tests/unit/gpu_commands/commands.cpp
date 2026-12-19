@@ -2,7 +2,7 @@
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/dma_pusher.h"
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_video_core/engines/engine_upload.h"
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"

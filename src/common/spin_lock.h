@@ -5,7 +5,8 @@
 
 #include <atomic>
 
-namespace Common {
+namespace Common
+{
 
 void ThreadPause();
 
@@ -14,15 +15,16 @@ void ThreadPause();
  * a lock similar to mutex that forces a thread to spin wait instead calling the
  * supervisor. Should be used on short sequences of code.
  */
-class SpinLock {
+class SpinLock
+{
 public:
     SpinLock() = default;
 
-    SpinLock(const SpinLock&) = delete;
-    SpinLock& operator=(const SpinLock&) = delete;
+    SpinLock(const SpinLock &) = delete;
+    SpinLock & operator=(const SpinLock &) = delete;
 
-    SpinLock(SpinLock&&) = delete;
-    SpinLock& operator=(SpinLock&&) = delete;
+    SpinLock(SpinLock &&) = delete;
+    SpinLock & operator=(SpinLock &&) = delete;
 
     void lock();
     void unlock();

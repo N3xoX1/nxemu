@@ -1,6 +1,6 @@
 #include "filesystem_interfaces.h"
 #include <nxemu-module-spec/system_loader.h>
-#include <yuzu_common/interface_pointer_def.h>
+#include <common/interface_pointer_def.h>
 
 std::vector<uint8_t> IVirtualFilePtr::ReadAllBytes() const
 {

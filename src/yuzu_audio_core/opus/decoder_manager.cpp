@@ -3,7 +3,7 @@
 
 #include "yuzu_audio_core/adsp/apps/opus/opus_decoder.h"
 #include "yuzu_audio_core/opus/decoder_manager.h"
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "core/core.h"
 
 namespace AudioCore::OpusDecoder {
