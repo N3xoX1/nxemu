@@ -3,6 +3,7 @@
 
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/olsc/olsc_service_for_application.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::OLSC {
 

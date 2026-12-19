@@ -13,6 +13,7 @@
 #include "yuzu_audio_core/renderer/performance/performance_entry_addresses.h"
 #include "yuzu_audio_core/renderer/performance/performance_frame_header.h"
 #include "yuzu_common/common_types.h"
+#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
 class BehaviorInfo;

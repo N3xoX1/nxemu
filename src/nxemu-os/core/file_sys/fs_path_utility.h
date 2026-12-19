@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/scope_exit.h"

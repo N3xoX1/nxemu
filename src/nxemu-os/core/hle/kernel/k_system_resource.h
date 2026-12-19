@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/common_types.h"
 #include "core/hle/kernel/k_auto_object.h"
 #include "core/hle/kernel/k_dynamic_resource_manager.h"

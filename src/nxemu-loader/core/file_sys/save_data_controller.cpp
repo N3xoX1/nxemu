@@ -8,6 +8,7 @@
 #include "core/file_sys/save_data_controller.h"
 #include "core/loader/loader.h"
 #include "system_loader.h"
+#include "yuzu_common/logging/log.h"
 
 namespace {
 

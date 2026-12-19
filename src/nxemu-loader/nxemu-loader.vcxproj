@@ -226,6 +226,7 @@
     <ClCompile Include="firmware_install.cpp" />
     <ClCompile Include="firmware_zip.cpp" />
     <ClCompile Include="loader_settings.cpp" />
+    <ClCompile Include="..\yuzu_common\module_setup.cpp" />
     <ClCompile Include="nxemu-loader.cpp" />
     <ClCompile Include="game_list_cache.cpp" />
     <ClCompile Include="rom_info.cpp" />

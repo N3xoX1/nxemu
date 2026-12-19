@@ -4,6 +4,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/psc/pm_module.h"
 #include "core/hle/service/psc/pm_service.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::PSC {
 

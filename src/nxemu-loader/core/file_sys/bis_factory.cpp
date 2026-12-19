@@ -5,7 +5,7 @@
 #include "core/file_sys/registered_cache.h"
 #include "core/file_sys/vfs/vfs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include <fmt/format.h>
 
 namespace FileSys

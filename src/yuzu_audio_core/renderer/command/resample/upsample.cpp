@@ -6,6 +6,7 @@
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/resample/upsample.h"
 #include "yuzu_audio_core/renderer/upsampler/upsampler_info.h"
+#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
 /**

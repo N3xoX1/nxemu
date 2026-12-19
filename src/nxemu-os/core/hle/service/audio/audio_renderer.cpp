@@ -3,6 +3,7 @@
 
 #include "core/hle/service/audio/audio_renderer.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::Audio {
 using namespace AudioCore::Renderer;

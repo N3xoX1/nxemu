@@ -14,6 +14,7 @@
 #include "core/memory.h"
 
 #include <nxemu-module-spec/video.h>
+#include <yuzu_common/logging/log.h>
 
 namespace Service::Nvidia::NvCore
 {

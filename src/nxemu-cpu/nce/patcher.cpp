@@ -16,7 +16,7 @@
 #include "yuzu_common/bit_cast.h"
 #include "yuzu_common/literals.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 
 namespace Core::NCE
 {

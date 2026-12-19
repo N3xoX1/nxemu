@@ -9,7 +9,7 @@
 #include <nxemu-core/settings/module_setting_table.h>
 #include <nxemu-module-spec/base.h>
 #include <nxemu-video/video_settings_identifiers.h>
-#include <yuzu_common/yuzu_assert.h>
+#include <common/asserts.h>
 
 extern IModuleSettings * g_settings;
 

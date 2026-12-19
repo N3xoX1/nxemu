@@ -5,6 +5,7 @@
 
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/resample/downmix_6ch_to_2ch.h"
+#include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {
 

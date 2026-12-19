@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <utility>
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "core/file_sys/vfs/vfs_concat.h"
 #include "core/file_sys/vfs/vfs_static.h"
 

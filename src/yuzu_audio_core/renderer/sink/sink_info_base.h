@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 
 #include "yuzu_audio_core/common/common.h"

@@ -5,7 +5,7 @@
 #include <cstring>
 #include <utility>
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"

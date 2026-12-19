@@ -7,6 +7,7 @@
 #include "yuzu_audio_core/renderer/memory/memory_pool_info.h"
 #include "yuzu_audio_core/renderer/performance/performance_manager.h"
 #include "yuzu_common/common_funcs.h"
+#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
 

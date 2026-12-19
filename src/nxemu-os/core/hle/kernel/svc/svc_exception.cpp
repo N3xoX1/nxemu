@@ -9,6 +9,7 @@
 #include "core/hle/kernel/svc.h"
 #include "core/hle/kernel/svc_types.h"
 #include "core/memory.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Kernel::Svc {
 

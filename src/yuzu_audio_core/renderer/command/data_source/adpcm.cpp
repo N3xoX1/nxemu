@@ -6,6 +6,7 @@
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/data_source/adpcm.h"
 #include "yuzu_audio_core/renderer/command/data_source/decode.h"
+#include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {
 

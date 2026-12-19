@@ -575,6 +575,9 @@
     <ClCompile Include="arm_dynarmic_64.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\yuzu_common\module_setup.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="nxemu-cpu.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

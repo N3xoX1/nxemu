@@ -8,6 +8,7 @@
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #include "hid_core/hidbus/ringcon.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::HID {
 

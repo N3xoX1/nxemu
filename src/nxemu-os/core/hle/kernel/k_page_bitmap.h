@@ -3,11 +3,12 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 
 #include "yuzu_common/alignment.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/bit_util.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/tiny_mt.h"

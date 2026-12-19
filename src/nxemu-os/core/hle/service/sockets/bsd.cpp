@@ -16,6 +16,7 @@
 #include <fmt/format.h>
 
 #include "yuzu_common/socket_types.h"
+#include "yuzu_common/assert_format.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_thread.h"
 #include "core/hle/service/ipc_helpers.h"

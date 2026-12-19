@@ -12,7 +12,7 @@
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/logging/log.h"
 #include "core/nce_direct_map.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 
 namespace Common {
 

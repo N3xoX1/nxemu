@@ -5,6 +5,7 @@
 #include "core/hle/kernel/k_memory_layout.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/kernel/svc.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Kernel::Svc {
 

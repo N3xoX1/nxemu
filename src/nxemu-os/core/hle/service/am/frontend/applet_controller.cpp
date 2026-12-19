@@ -12,7 +12,7 @@
 #include "core/hle/service/am/service/storage.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 #include "hid_core/hid_core.h"
 #include "hid_core/hid_types.h"
 

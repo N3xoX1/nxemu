@@ -5,6 +5,7 @@
 #include "core/file_sys/fs_directory.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/filesystem/fsp/fs_i_directory.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::FileSystem {
 

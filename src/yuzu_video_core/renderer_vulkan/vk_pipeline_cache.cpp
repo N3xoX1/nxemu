@@ -26,6 +26,7 @@
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/thread_worker.h"
 #include "yuzu_common/virtual_buffer.h"
+#include "yuzu_common/assert_format.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"

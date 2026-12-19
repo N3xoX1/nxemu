@@ -47,6 +47,7 @@ constexpr const char * ModuleOs = "nxcore:ModuleOs";
 constexpr const char * ModuleInput = "nxcore:ModuleInput";
 constexpr const char * ShowLogConsole = "nxcore:ShowLogConsole";
 constexpr const char * LogFilter = "nxcore:LogFilter";
+constexpr const char * UseDebugAsserts = "nxcore:UseDebugAsserts";
 constexpr const char * DebugSettingsEnabled = "nxcore:DebugSettingsEnabled";
 constexpr const char * EmulationRunning = "nxcore:EmulationRunning";
 constexpr const char * EmulationState = "nxcore:EmulationState";

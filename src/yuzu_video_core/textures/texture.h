@@ -4,7 +4,8 @@
 #pragma once
 
 #include <array>
-#include "yuzu_common/yuzu_assert.h"
+#include <functional>
+#include "common/asserts.h"
 #include "yuzu_common/bit_field.h"
 #include "yuzu_common/common_types.h"
 

@@ -18,6 +18,9 @@ void Start();
 /// Explicitly stops the logger thread and flushes the buffers
 void Stop();
 
+/// Writes the queued messages and flushes the buffers; the logger thread keeps running
+void Flush();
+
 void DisableLoggingInTests();
 
 /**

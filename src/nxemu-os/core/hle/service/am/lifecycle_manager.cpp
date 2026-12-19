@@ -4,7 +4,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "core/hle/service/am/lifecycle_manager.h"
 
 namespace Service::AM {

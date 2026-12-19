@@ -5,6 +5,7 @@
 #include "core/hle/service/ns/application_manager_interface.h"
 #include "core/hle/service/ns/content_management_interface.h"
 #include "core/hle/service/ns/read_only_application_control_data_interface.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::NS {
 

@@ -44,6 +44,7 @@
     <None Include="version.h.in" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\yuzu_common\module_setup.cpp" />
     <ClCompile Include="nxemu-video.cpp" />
     <ClCompile Include="render_window.cpp" />
     <ClCompile Include="video_manager.cpp" />

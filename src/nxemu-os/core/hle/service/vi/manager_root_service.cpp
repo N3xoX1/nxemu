@@ -8,6 +8,7 @@
 #include "core/hle/service/vi/service_creator.h"
 #include "core/hle/service/vi/vi.h"
 #include "core/hle/service/vi/vi_types.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::VI {
 

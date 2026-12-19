@@ -3,7 +3,7 @@
 
 #include <algorithm>
 #include <cstring>
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/core_timing.h"

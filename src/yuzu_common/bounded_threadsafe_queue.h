@@ -54,8 +54,8 @@ public:
         Pop<PopMode::Wait>(t);
     }
 
-    void PopWait(T& t, std::stop_token stop_token) {
-        Pop<PopMode::WaitWithStopToken>(t, stop_token);
+    bool PopWait(T& t, std::stop_token stop_token) {
+        return Pop<PopMode::WaitWithStopToken>(t, stop_token);
     }
 
     // An external readiness event can interrupt an empty queue without enqueuing data.
@@ -236,8 +236,8 @@ public:
         spsc_queue.PopWait(t);
     }
 
-    void PopWait(T& t, std::stop_token stop_token) {
-        spsc_queue.PopWait(t, stop_token);
+    bool PopWait(T& t, std::stop_token stop_token) {
+        return spsc_queue.PopWait(t, stop_token);
     }
 
     template <typename Interrupted>

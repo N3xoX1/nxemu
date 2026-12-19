@@ -10,7 +10,7 @@
 #include <unordered_set>
 #include <utility>
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/thread.h"

@@ -3,6 +3,7 @@
 
 #include "core/hle/service/am/service/lock_accessor.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::AM {
 

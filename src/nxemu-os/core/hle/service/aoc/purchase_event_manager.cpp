@@ -3,6 +3,7 @@
 
 #include "core/hle/service/aoc/purchase_event_manager.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::AOC {
 

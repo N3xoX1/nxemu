@@ -8,7 +8,7 @@
 #include "core/hle/service/nvnflinger/hos_binder_driver_server.h"
 #include "core/hle/service/nvnflinger/surface_flinger.h"
 #include "core/hle/service/sm/sm.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 
 #include "core/hle/service/nvnflinger/buffer_queue_consumer.h"
 #include "core/hle/service/nvnflinger/buffer_queue_core.h"

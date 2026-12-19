@@ -5,6 +5,7 @@
 #include "yuzu_audio_core/renderer/command/mix/depop_prepare.h"
 #include "yuzu_audio_core/renderer/voice/voice_state.h"
 #include "yuzu_audio_core/renderer/fixed_point.h"
+#include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {
 

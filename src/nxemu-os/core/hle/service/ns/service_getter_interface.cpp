@@ -14,6 +14,7 @@
 #include "core/hle/service/ns/read_only_application_control_data_interface.h"
 #include "core/hle/service/ns/read_only_application_record_interface.h"
 #include "core/hle/service/ns/service_getter_interface.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::NS {
 

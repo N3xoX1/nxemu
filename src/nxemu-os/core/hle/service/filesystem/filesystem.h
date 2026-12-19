@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/common_types.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>

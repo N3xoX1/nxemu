@@ -10,7 +10,7 @@
 #endif
 #endif
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_video_core/multi_level_page_table.h"
 
 namespace Common {

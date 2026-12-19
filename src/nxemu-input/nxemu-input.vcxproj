@@ -72,6 +72,7 @@
     <ClCompile Include="input_manager.cpp" />
     <ClCompile Include="input_settings.cpp" />
     <ClCompile Include="motion_input.cpp" />
+    <ClCompile Include="..\yuzu_common\module_setup.cpp" />
     <ClCompile Include="nxemu-input.cpp" />
   </ItemGroup>
   <ItemGroup>

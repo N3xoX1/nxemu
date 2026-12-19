@@ -12,6 +12,7 @@
 #include "core/hle/service/am/process_holder.h"
 #include "core/hle/service/am/window_system.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::AM {
 

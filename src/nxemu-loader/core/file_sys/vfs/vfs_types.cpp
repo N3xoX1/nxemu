@@ -3,7 +3,7 @@
 #include "core/file_sys/savedata_factory.h"
 #include "core/file_sys/vfs/vfs.h"
 #include <yuzu_common/fs/path_util.h>
-#include <yuzu_common/yuzu_assert.h>
+#include <common/asserts.h>
 
 VirtualDirectoryListImpl::VirtualDirectoryListImpl(std::vector<FileSys::VirtualDir> && directories) :
     m_directories(std::move(directories))

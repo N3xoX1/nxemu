@@ -5,6 +5,7 @@
 
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/effect/delay.h"
+#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
 /**

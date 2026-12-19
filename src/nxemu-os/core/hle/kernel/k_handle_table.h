@@ -3,9 +3,10 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/bit_field.h"
 #include "yuzu_common/common_types.h"
 #include "core/hle/kernel/k_auto_object.h"

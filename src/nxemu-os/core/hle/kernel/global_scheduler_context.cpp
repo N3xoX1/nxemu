@@ -8,7 +8,7 @@
 #include "core/core_timing.h"
 
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "core/core.h"
 #include "core/hle/kernel/global_scheduler_context.h"
 #include "core/hle/kernel/k_scheduler.h"

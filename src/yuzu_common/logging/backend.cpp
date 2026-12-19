@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <climits>
+#include <mutex>
 #include <thread>
 
 #include <fmt/format.h>
@@ -258,6 +259,7 @@ public:
     {
         if (instance)
         {
+            std::scoped_lock lock{instance->backend_thread_mutex};
             instance->StartBackendThread();
         }
     }
@@ -266,7 +268,16 @@ public:
     {
         if (instance)
         {
+            std::scoped_lock lock{instance->backend_thread_mutex};
             instance->StopBackendThread();
+        }
+    }
+
+    static void Flush()
+    {
+        if (instance)
+        {
+            instance->FlushBackendThread();
         }
     }
 
@@ -342,13 +353,8 @@ private:
             const auto write_logs = [this, &entry]() {
                 ForEachBackend([&entry](Backend & backend) { backend.Write(entry); });
             };
-            while (!stop_token.stop_requested())
+            while (message_queue.PopWait(entry, stop_token))
             {
-                message_queue.PopWait(entry, stop_token);
-                if (stop_token.stop_requested())
-                {
-                    break;
-                }
                 write_logs();
             }
 
@@ -359,6 +365,30 @@ private:
                 write_logs();
             }
         });
+    }
+
+    void FlushBackendThread()
+    {
+        if (std::this_thread::get_id() == backend_thread.get_id())
+        {
+            ForEachBackend([](Backend & backend) { backend.Flush(); });
+            return;
+        }
+        std::scoped_lock lock{backend_thread_mutex};
+        const bool running = backend_thread.joinable();
+        StopBackendThread();
+
+        // Other threads keep logging, so stop after a full queue: the caller's messages were in it.
+        Entry entry;
+        for (uint32_t count = 0; count < Common::detail::DefaultCapacity && message_queue.TryPop(entry); count++)
+        {
+            ForEachBackend([&entry](Backend & backend) { backend.Write(entry); });
+        }
+        ForEachBackend([](Backend & backend) { backend.Flush(); });
+        if (running)
+        {
+            StartBackendThread();
+        }
     }
 
     void StopBackendThread()
@@ -421,6 +451,7 @@ private:
 
     MPSCQueue<Entry> message_queue{};
     std::chrono::steady_clock::time_point time_origin{std::chrono::steady_clock::now()};
+    std::mutex backend_thread_mutex;
     std::jthread backend_thread;
 };
 } // namespace
@@ -438,6 +469,11 @@ void Start()
 void Stop()
 {
     Impl::Stop();
+}
+
+void Flush()
+{
+    Impl::Flush();
 }
 
 void ResetFilter(const char * filterType)

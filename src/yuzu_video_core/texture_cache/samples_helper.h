@@ -7,7 +7,7 @@
 #include <utility>
 
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/textures/texture.h"
 
 namespace VideoCommon {

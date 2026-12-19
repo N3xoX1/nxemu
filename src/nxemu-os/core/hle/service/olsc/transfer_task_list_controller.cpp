@@ -4,6 +4,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/olsc/native_handle_holder.h"
 #include "core/hle/service/olsc/transfer_task_list_controller.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::OLSC {
 

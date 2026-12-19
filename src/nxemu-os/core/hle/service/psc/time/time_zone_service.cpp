@@ -4,6 +4,7 @@
 #include <tz/tz.h>
 
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/psc/time/time_zone_service.h"

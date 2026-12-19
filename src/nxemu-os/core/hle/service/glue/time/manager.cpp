@@ -18,6 +18,7 @@
 #include "os_settings.h"
 #include "os_time_zone.h"
 #include "host_time_zone.h"
+#include "yuzu_common/assert_format.h"
 
 namespace Service::Glue::Time
 {

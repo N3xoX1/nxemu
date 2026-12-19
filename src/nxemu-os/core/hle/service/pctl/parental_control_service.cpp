@@ -7,6 +7,7 @@
 #include "core/hle/service/pctl/pctl_results.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
+#include <yuzu_common/logging/log.h>
 
 namespace Service::PCTL {
 

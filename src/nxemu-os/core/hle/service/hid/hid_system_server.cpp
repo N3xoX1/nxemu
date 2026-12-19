@@ -12,6 +12,7 @@
 #include "hid_core/resources/npad/npad_vibration.h"
 #include "hid_core/resources/palma/palma.h"
 #include "hid_core/resources/touch_screen/touch_screen.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::HID {
 

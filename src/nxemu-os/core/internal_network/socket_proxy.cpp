@@ -4,7 +4,7 @@
 #include <chrono>
 #include <thread>
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/zstd_compression.h"
 #include "core/internal_network/network.h"

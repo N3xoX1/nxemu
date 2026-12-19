@@ -3,6 +3,7 @@
 
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ldn/system_local_communication_service.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::LDN {
 

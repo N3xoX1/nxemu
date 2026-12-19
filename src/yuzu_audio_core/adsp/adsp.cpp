@@ -3,6 +3,7 @@
 
 #include "yuzu_audio_core/adsp/adsp.h"
 #include "core/core.h"
+#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::ADSP {
 

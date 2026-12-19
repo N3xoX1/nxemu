@@ -97,6 +97,7 @@ constexpr Toggle kToggles[] = {
     {"debug-settings", NXCoreSetting::DebugSettingsEnabled, Store::Core, false},
     {"cpu-backend-info", NXUISetting::ShowCpuBackend, Store::Interface, true},
     {"log-console", NXCoreSetting::ShowLogConsole, Store::Core, true},
+    {"debug-asserts", NXCoreSetting::UseDebugAsserts, Store::Core, true},
     {"recompiler-log", NXCpuSetting::RecordRecompilerAsm, Store::Module, true},
     {"perf-history", NXUISetting::PerformanceHistory, Store::Interface, true},
     {"perf-range", NXUISetting::PerformanceRange, Store::Interface, true},
