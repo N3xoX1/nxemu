@@ -1045,6 +1045,10 @@ u64 TextureCacheRuntime::GetReadbackTick() const {
     return scheduler.CurrentTick();
 }
 
+const std::atomic<u64>* TextureCacheRuntime::ReadbackTickSource() const {
+    return scheduler.GetMasterSemaphore().CurrentTickPtr();
+}
+
 bool TextureCacheRuntime::IsReadbackReady(u64 tick) const {
     return scheduler.IsFree(tick);
 }

@@ -1701,6 +1701,8 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, u32 clear_layer_count)
     SyncEagerAliases();
     do
     {
+        // Each pass looks the targets up again from the registers
+        ++render_targets_generation;
         const bool rescaled = RescaleRenderTargets(is_clear ? clear_layer_count : 0);
         if (is_rescaling != rescaled)
         {
@@ -1762,6 +1764,33 @@ void TextureCache<P>::PrepareRenderTargets(bool is_clear, u32 clear_layer_count)
     PrepareImageView(depth_buffer_id, true,
                      is_clear && IsFullClear(depth_buffer_id, false, 0, clear_layer_count));
     MarkRenderTarget(depth_buffer_id);
+    NoteRenderTargetsMarked();
+}
+
+template <class P>
+void TextureCache<P>::MarkRenderTargetsModifiedSlow()
+{
+    const auto mark = [this](ImageViewId view_id) {
+        if (!view_id)
+        {
+            return;
+        }
+        const ImageViewBase & view = slot_image_views[view_id];
+        if (view.IsBuffer())
+        {
+            return;
+        }
+        Image & image = slot_images[view.image_id];
+        MarkModification(image, view.image_id);
+        lru_cache.Touch(image.lru_index, frame_tick);
+        MarkRenderTarget(view_id);
+    };
+    for (const ImageViewId color_buffer_id : render_targets.color_buffer_ids)
+    {
+        mark(color_buffer_id);
+    }
+    mark(render_targets.depth_buffer_id);
+    NoteRenderTargetsMarked();
 }
 
 template <class P>
@@ -2149,7 +2178,7 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
 {
     static const bool release_native = std::getenv("NXEMU_NCE_RELEASE_READBACK") != nullptr;
     boost::container::small_vector<ImageId, 16> images;
-    ForEachImageInRegion(cpu_addr, size, [&images, native_read](ImageId image_id, ImageBase & image) {
+    ForEachImageInRegion(cpu_addr, size, [this, &images, native_read](ImageId image_id, ImageBase & image) {
         if (!image.IsSafeDownload())
         {
             return;
@@ -2157,7 +2186,11 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
         // The release candidate uses ordinary download ownership: the backing is
         // current after publication, and MarkModification protects it on the next
         // GPU write. Keeping GpuModified here recopies unchanged images on later faults.
-        if (!native_read || release_native) image.flags &= ~ImageFlagBits::GpuModified;
+        if (!native_read || release_native)
+        {
+            image.flags &= ~ImageFlagBits::GpuModified;
+            ++gpu_modified_clears;
+        }
         images.push_back(image_id);
     });
     if (images.empty())
@@ -2395,6 +2428,7 @@ void TextureCache<P>::UnmapGPUMemory(size_t as_id, GPUVAddr gpu_addr, size_t siz
     {
         Image & image = slot_images[id];
         image.flags &= ~ImageFlagBits::GpuModified;
+        ++gpu_modified_clears;
         UpdateNativeReadTracking(image, id);
         if (False(image.flags & ImageFlagBits::CpuModified))
         {
@@ -5920,6 +5954,7 @@ void TextureCache<P>::PrepareImage(ImageId image_id, bool is_modification, bool 
         if (!is_modification)
         {
             image.flags &= ~ImageFlagBits::GpuModified;
+            ++gpu_modified_clears;
             UpdateNativeReadTracking(image, image_id);
         }
         if (False(image.flags & ImageFlagBits::Tracked))

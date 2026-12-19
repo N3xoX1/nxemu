@@ -165,8 +165,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
             published_changes = VideoCommon::Bindings::CompareWatched(
                 pub->stamp, pub->uniforms, published_now, maxwell3d->UniformSignals(),
                 pipeline.WatchedSlots(), ~u64{0},
-                [&](u32 buffer_index) noexcept {
-                    return m_buffer_cache.BufferWriteVersion(VideoCommon::BufferId{buffer_index});
+                [&](u32 buffer_index, DAddr begin, DAddr end) noexcept {
+                    return m_buffer_cache.WatchedWriteVersion(buffer_index, begin, end);
                 },
                 [&](DAddr begin, DAddr end) noexcept {
                     return m_buffer_cache.HasUnreportedCpuWrites(begin, end);
@@ -567,9 +567,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
                     maxwell3d->state.shader_stages[stage].const_buffers[slot];
                 return m_buffer_cache.UniformBufferDeviceRange(stage, slot, cb.enabled, cb.size);
             },
-            [&](size_t stage, u32 slot) noexcept {
-                const VideoCommon::BufferId id = m_buffer_cache.UniformBufferId(stage, slot);
-                return std::pair<u32, u32>{id.index, m_buffer_cache.BufferWriteVersion(id)};
+            [&](size_t stage, u32 slot, DAddr begin, DAddr end) noexcept {
+                return m_buffer_cache.WatchedUniformBuffer(stage, slot, begin, end);
             });
         if (!reused_published_textures) {
             pub.views.assign(views.begin(), views.end());
