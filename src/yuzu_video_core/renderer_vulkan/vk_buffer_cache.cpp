@@ -1287,6 +1287,8 @@ void BufferCacheRuntime::BindVertexBuffers(VideoCommon::HostBindings<Buffer>& bi
             mask |= 1U << host;
         }
         if (mask != 0) {
+            // The identity path deduplicates against what it bound itself
+            scheduler.InvalidateVertexBindings();
             scheduler.Record([buffers, offsets, sizes, strides, mask,
                               dynamic = device.IsExtExtendedDynamicStateSupported()]
                              (vk::CommandBuffer cmdbuf) {

@@ -66,6 +66,9 @@ public:
         }
     }
     u64 GetReadbackTick() const;
+
+    /// What GetReadbackTick() reads, for a caller checking it on every draw
+    const std::atomic<u64>* ReadbackTickSource() const;
     bool IsReadbackReady(u64 tick) const;
     void WaitReadback(u64 tick);
     void SubmitReadbacks();
