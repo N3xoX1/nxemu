@@ -15,6 +15,7 @@
 #include "core/hle/service/set/system_settings_server.h"
 #include "os_settings.h"
 #include "os_types.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::AM
 {

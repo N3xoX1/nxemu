@@ -7,6 +7,8 @@
 #include "yuzu_audio_core/audio_core.h"
 #include "yuzu_audio_core/opus/hardware_opus.h"
 #include "core/core.h"
+#include "yuzu_common/assert_format.h"
+#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::OpusDecoder {
 namespace {

@@ -14,7 +14,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "yuzu_common/alignment.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/scope_exit.h"

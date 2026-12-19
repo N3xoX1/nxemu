@@ -14,7 +14,7 @@
 #include "core/hle/service/sm/sm.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 #include <optional>
 
 namespace Service::AM::Frontend

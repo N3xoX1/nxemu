@@ -7,6 +7,7 @@
 #include "yuzu_audio_core/audio_core.h"
 #include "yuzu_audio_core/renderer/system_manager.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 

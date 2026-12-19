@@ -10,7 +10,7 @@
 #include "exclusive_monitor_interface.h"
 #include <yuzu_common/page_table.h>
 #include <yuzu_common/logging/log.h>
-#include <yuzu_common/yuzu_assert.h>
+#include <common/asserts.h>
 
 using namespace Common::Literals;
 

@@ -2,6 +2,7 @@
 
 #include "core/hle/service/am/service/applet_alternative_functions.h"
 #include "core/hle/service/ipc_helpers.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::AM {
 

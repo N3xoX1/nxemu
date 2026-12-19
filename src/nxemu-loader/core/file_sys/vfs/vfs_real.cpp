@@ -6,7 +6,7 @@
 #include <filesystem>
 #include <iterator>
 #include <utility>
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"

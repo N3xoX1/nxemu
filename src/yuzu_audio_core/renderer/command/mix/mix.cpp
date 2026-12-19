@@ -8,6 +8,7 @@
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/mix/mix.h"
 #include "yuzu_common/fixed_point.h"
+#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
 /**

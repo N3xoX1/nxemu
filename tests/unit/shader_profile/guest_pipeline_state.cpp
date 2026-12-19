@@ -19,8 +19,8 @@ void FmtLogMessageImpl(LogClass, LogLevel, const char*, unsigned int, const char
                        const char*, const fmt::format_args&) {}
 }
 VideoSettings videoSettings{};
-void assert_fail_impl() { throw std::runtime_error("renderer assertion"); }
-[[noreturn]] void unreachable_impl() { throw std::runtime_error("renderer unreachable"); }
+void assert_fail_impl(const char *, uint32_t, const char *, const char *) { throw std::runtime_error("renderer assertion"); }
+[[noreturn]] void unreachable_impl(const char *, uint32_t, const char *, const char *) { throw std::runtime_error("renderer unreachable"); }
 
 using namespace Vulkan;
 #include "legacy_fixed_state.inc"

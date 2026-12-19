@@ -6,6 +6,7 @@
 #include "core/hle/service/am/service/display_controller.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/vi/shared_buffer_manager.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::AM {
 

@@ -59,6 +59,9 @@
     <ClCompile Include="motion_input.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\yuzu_common\module_setup.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="nxemu-input.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

@@ -5,7 +5,7 @@
 #include <algorithm> // for std::copy
 #include <numeric>
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_video_core/host1x/codecs/vp9.h"
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/memory_manager.h"

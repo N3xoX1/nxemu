@@ -9,6 +9,7 @@
 #include "hid_core/hid_types.h"
 #include "hid_core/irsensor/irs_types.h"
 #include "hid_core/irsensor/processor_base.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Core::HID {
 class EmulatedController;

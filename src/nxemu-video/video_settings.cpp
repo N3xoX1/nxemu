@@ -11,7 +11,7 @@
 #include <nxemu-core/settings/module_setting_table.h>
 #include <nxemu-module-spec/base.h>
 #include <nxemu-core/video/fsr_sharpness.h>
-#include <yuzu_common/yuzu_assert.h>
+#include <common/asserts.h>
 #include <yuzu_video_core/default_presentation_profile.h>
 
 extern IModuleSettings * g_settings;

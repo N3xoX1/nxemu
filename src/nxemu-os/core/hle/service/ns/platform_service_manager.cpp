@@ -16,7 +16,7 @@
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <yuzu_common/logging/log.h>
 #include <yuzu_common/swap.h>
-#include <yuzu_common/yuzu_assert.h>
+#include <common/asserts.h>
 
 namespace Service::NS {
 

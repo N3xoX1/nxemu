@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "yuzu_common/alignment.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/literals.h"
 #include "yuzu_common/logging/log.h"

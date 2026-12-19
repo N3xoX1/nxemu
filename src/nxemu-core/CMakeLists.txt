@@ -14,6 +14,7 @@ add_library(nxemu_core STATIC
     i18n/plural_rule.cpp
     i18n/translation.cpp
     app_init.cpp
+    asserts.cpp
     logging.cpp
     notification.cpp
     play_time.cpp

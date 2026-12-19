@@ -9,7 +9,7 @@
 #include "yuzu_common/android/performance_hint.h"
 #endif
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/thread.h"
 #include "yuzu_video_core/control/scheduler.h"

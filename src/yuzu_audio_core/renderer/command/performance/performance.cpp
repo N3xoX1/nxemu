@@ -5,6 +5,7 @@
 #include "yuzu_audio_core/renderer/command/performance/performance.h"
 #include "core/core.h"
 #include "core/core_timing.h"
+#include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {
 

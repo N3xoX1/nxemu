@@ -334,6 +334,7 @@
     <ClCompile Include="default_profile_image.cpp" />
     <ClCompile Include="emu_thread.cpp" />
     <ClCompile Include="host_time_zone.cpp" />
+    <ClCompile Include="..\yuzu_common\module_setup.cpp" />
     <ClCompile Include="nxemu-os.cpp" />
     <ClCompile Include="core\core_timing.cpp" />
     <ClCompile Include="core\hle_execution_time.cpp" />

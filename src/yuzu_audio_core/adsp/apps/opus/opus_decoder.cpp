@@ -11,6 +11,7 @@
 #include "yuzu_audio_core/common/common.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/assert_format.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 

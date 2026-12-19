@@ -7,6 +7,7 @@
 #include "yuzu_audio_core/device/device_session.h"
 #include "yuzu_audio_core/sink/sink_stream.h"
 #include "yuzu_common/guest_memory.h"
+#include "yuzu_common/logging/formatter.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/memory.h"

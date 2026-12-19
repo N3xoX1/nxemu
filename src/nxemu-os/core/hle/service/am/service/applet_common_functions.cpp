@@ -4,6 +4,7 @@
 #include "core/hle/service/am/applet.h"
 #include "core/hle/service/am/service/applet_common_functions.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::AM {
 

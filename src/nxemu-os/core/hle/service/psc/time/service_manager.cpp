@@ -7,6 +7,7 @@
 #include "core/hle/service/psc/time/power_state_service.h"
 #include "core/hle/service/psc/time/service_manager.h"
 #include "core/hle/service/psc/time/static.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::PSC::Time {
 

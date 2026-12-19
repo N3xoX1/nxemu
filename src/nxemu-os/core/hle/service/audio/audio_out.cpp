@@ -10,6 +10,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/service.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::Audio {
 using namespace AudioCore::AudioOut;

@@ -43,6 +43,7 @@
 #include <yuzu_common/fs/fs.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <yuzu_common/fs/fs_util.h>
+#include <yuzu_common/logging/log.h>
 
 extern IModuleSettings * g_settings;
 extern IModuleNotification * g_notify;

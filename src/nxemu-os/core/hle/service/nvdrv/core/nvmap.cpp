@@ -11,7 +11,7 @@
 #include "core/memory.h"
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include <nxemu-module-spec/video.h>
 
 using Core::Memory::YUZU_PAGESIZE;

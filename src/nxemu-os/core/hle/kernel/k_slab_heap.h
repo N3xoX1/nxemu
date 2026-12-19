@@ -4,8 +4,9 @@
 #pragma once
 
 #include <atomic>
+#include <limits>
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "core/atomic_ops.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"

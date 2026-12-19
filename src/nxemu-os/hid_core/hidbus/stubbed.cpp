@@ -4,6 +4,7 @@
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #include "hid_core/hidbus/stubbed.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::HID {
 constexpr u8 DEVICE_ID = 0xFF;

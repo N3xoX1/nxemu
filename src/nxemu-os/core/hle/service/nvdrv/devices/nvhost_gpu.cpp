@@ -4,7 +4,7 @@
 #include <cstring>
 #include "yuzu_common/interface_pointer_def.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 #include "core/core.h"
 #include "core/frame_step.h"
 #include "core/hle/kernel/k_process.h"

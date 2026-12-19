@@ -6,7 +6,7 @@
 #include "yuzu_common/dynamic_library.h"
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/signal_chain.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 
 namespace Common {
 

@@ -12,6 +12,7 @@
 #include "core/hle/service/vi/manager_display_service.h"
 #include "core/hle/service/vi/system_display_service.h"
 #include "core/hle/service/vi/vi_results.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::VI {
 

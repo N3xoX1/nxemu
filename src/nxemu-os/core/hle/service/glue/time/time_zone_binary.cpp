@@ -6,6 +6,7 @@
 #include "core/hle/service/glue/time/time_zone_binary.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
+#include <yuzu_common/logging/log.h>
 
 namespace Service::Glue::Time {
 namespace {

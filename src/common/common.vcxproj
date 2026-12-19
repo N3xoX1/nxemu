@@ -24,6 +24,7 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ItemGroup>
+    <ClInclude Include="asserts.h" />
     <ClInclude Include="base64.h" />
     <ClInclude Include="dynamic_library.h" />
     <ClInclude Include="file.h" />

@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "yuzu_common/alignment.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 #include "yuzu_common/polyfill_ranges.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/transform_feedback.h"

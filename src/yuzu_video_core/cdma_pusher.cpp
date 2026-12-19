@@ -11,6 +11,7 @@
 #include "yuzu_video_core/host1x/sync_manager.h"
 #include "yuzu_video_core/host1x/vic.h"
 #include "yuzu_video_core/memory_manager.h"
+#include "yuzu_common/assert_format.h"
 
 namespace Tegra {
 CDmaPusher::CDmaPusher(Host1x::Host1x& host1x_, std::stop_token stop_) : stop{stop_},

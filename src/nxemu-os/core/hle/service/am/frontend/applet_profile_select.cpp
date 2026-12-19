@@ -10,7 +10,8 @@
 #include "core/hle/service/am/frontend/applet_profile_select.h"
 #include "core/hle/service/am/service/storage.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
+#include "yuzu_common/logging/log.h"
 
 namespace
 {

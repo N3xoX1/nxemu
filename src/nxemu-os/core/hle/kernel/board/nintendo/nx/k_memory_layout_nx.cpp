@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/literals.h"
 #include "core/hle/kernel/k_memory_layout.h"

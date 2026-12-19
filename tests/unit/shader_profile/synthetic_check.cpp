@@ -11,8 +11,8 @@ namespace Common::Log {
 LogLevel g_classLevel[static_cast<uint8_t>(LogClass::Count)]{};
 void FmtLogMessageImpl(LogClass, LogLevel, const char*, unsigned int, const char*, const char*, const fmt::format_args&) {}
 }
-void assert_fail_impl() {throw std::runtime_error("renderer assertion");}
-[[noreturn]] void unreachable_impl() {throw std::runtime_error("renderer unreachable");}
+void assert_fail_impl(const char *, uint32_t, const char *, const char *) {throw std::runtime_error("renderer assertion");}
+[[noreturn]] void unreachable_impl(const char *, uint32_t, const char *, const char *) {throw std::runtime_error("renderer unreachable");}
 using namespace VideoCommon::ShaderProfile;
 void Check(bool value){if(!value)throw std::runtime_error("Synthetic first-draw check regression");}
 // A live draw: the constant buffers, texture descriptors and state a synthetic environment's questions read.

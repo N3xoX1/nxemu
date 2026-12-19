@@ -27,7 +27,7 @@
 #include "core/hle/service/am/frontend/applets.h"
 #include "core/hle/service/am/service/storage.h"
 #include "core/hle/service/sm/sm.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 
 namespace Service::AM::Frontend
 {

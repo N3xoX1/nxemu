@@ -9,7 +9,7 @@
 #include "core/hle/service/am/service/storage.h"
 #include "core/hle/service/mii/mii_manager.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 
 namespace Service::AM::Frontend
 {

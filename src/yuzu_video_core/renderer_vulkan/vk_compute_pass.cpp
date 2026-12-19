@@ -10,7 +10,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 
 #include "yuzu_common/alignment.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/div_ceil.h"
 #include "yuzu_common/vector_math.h"

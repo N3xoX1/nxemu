@@ -6,7 +6,7 @@
 #include <list>
 
 #include "yuzu_common/alignment.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/common_types.h"
 #include "core/hle/kernel/memory_types.h"
 #include "core/hle/result.h"

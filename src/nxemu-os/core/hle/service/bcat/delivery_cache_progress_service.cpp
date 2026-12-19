@@ -4,6 +4,7 @@
 #include "core/hle/service/bcat/bcat_types.h"
 #include "core/hle/service/bcat/delivery_cache_progress_service.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::BCAT {
 

@@ -7,7 +7,7 @@
 #include <memory>
 #include <type_traits>
 #include <utility>
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/common_types.h"
 #include "core/hle/ipc.h"
 #include "core/hle/kernel/k_process.h"

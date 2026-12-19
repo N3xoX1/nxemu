@@ -3,7 +3,7 @@
 
 #include <memory>
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/control/scheduler.h"
 #include "yuzu_video_core/gpu.h"

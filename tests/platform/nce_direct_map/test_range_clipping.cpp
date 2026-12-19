@@ -40,8 +40,8 @@ void FmtLogMessageImpl(LogClass, LogLevel level, const char*, unsigned int, cons
     }
 }
 }
-void assert_fail_impl() { std::abort(); }
-[[noreturn]] void unreachable_impl() { std::abort(); }
+void assert_fail_impl(const char *, uint32_t, const char *, const char *) { std::abort(); }
+[[noreturn]] void unreachable_impl(const char *, uint32_t, const char *, const char *) { std::abort(); }
 
 int main(int argc, char**) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);

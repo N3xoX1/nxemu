@@ -5,6 +5,7 @@
 #include "core/core_timing.h"
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/svc.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Kernel::Svc {
 

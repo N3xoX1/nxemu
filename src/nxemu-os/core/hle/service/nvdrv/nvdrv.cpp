@@ -25,6 +25,7 @@
 #include "core/hle/service/nvdrv/nvmemp.h"
 #include "core/hle/service/nvnflinger/nvnflinger.h"
 #include "core/hle/service/server_manager.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::Nvidia {
 

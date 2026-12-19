@@ -5,6 +5,7 @@
 #include "yuzu_audio_core/renderer/memory/pool_mapper.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/kernel/svc.h"
+#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
 

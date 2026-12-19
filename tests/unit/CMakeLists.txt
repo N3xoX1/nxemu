@@ -20,7 +20,7 @@ add_executable(test_coherence_lifetime coherence/coherence_lifetime_test.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/manager.cpp")
 target_include_directories(test_coherence_lifetime PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
-target_link_libraries(test_coherence_lifetime PRIVATE yuzu_common fmt::fmt Threads::Threads)
+target_link_libraries(test_coherence_lifetime PRIVATE nxemu_test_support yuzu_common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_coherence_lifetime LINUX)
 
 add_executable(test_gpu_ir gpu_ir/gpu_ir.cpp
@@ -98,13 +98,13 @@ if(ARCHITECTURE_x86_64)
     add_executable(test_dynarmic_regalloc dynarmic_regalloc/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_regalloc PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common fmt merry::mcl ${_cpu_x64_libs})
+    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_dynarmic_regalloc LINUX)
 
     add_executable(test_dynarmic_ties_away dynarmic_ties_away/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_ties_away PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_ties_away PRIVATE common yuzu_common fmt merry::mcl ${_cpu_x64_libs})
+    target_link_libraries(test_dynarmic_ties_away PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_dynarmic_ties_away LINUX)
 
     foreach(_aot_test aot_cache aot_runtime aot_e2e)
@@ -120,7 +120,7 @@ if(ARCHITECTURE_x86_64)
             "${CMAKE_SOURCE_DIR}/external/xbyak")
         target_compile_options(test_${_aot_test} PRIVATE
             $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
-        target_link_libraries(test_${_aot_test} PRIVATE common yuzu_common fmt merry::mcl ${_cpu_x64_libs})
+        target_link_libraries(test_${_aot_test} PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
         nxemu_unit_test(test_${_aot_test} LINUX)
     endforeach()
 endif()
@@ -129,7 +129,7 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     add_executable(test_dynarmic_side_exits dynarmic_side_exits/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_side_exits PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_side_exits PRIVATE common yuzu_common fmt merry::mcl)
+    target_link_libraries(test_dynarmic_side_exits PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl)
     if(ARCHITECTURE_x86_64)
         target_link_libraries(test_dynarmic_side_exits PRIVATE ${_cpu_x64_libs})
     endif()
@@ -423,7 +423,7 @@ foreach(source basic_block ir_emitter microinstruction)
         "${CMAKE_SOURCE_DIR}/src/yuzu_shader_recompiler/frontend/ir/${source}.cpp")
 endforeach()
 target_include_directories(test_storage_pointer_tracking PRIVATE "${CMAKE_SOURCE_DIR}/src")
-target_link_libraries(test_storage_pointer_tracking PRIVATE shader_recompiler yuzu_common)
+target_link_libraries(test_storage_pointer_tracking PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 if(NOT MSVC)
     target_compile_options(test_storage_pointer_tracking PRIVATE
         -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
@@ -437,19 +437,19 @@ nxemu_unit_test(test_empty_storage_warnings)
 
 add_executable(test_surface_atomic_arrays surface_atomic_arrays/coordinates.cpp)
 target_include_directories(test_surface_atomic_arrays PRIVATE "${CMAKE_SOURCE_DIR}/src")
-target_link_libraries(test_surface_atomic_arrays PRIVATE shader_recompiler yuzu_common)
+target_link_libraries(test_surface_atomic_arrays PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_surface_atomic_arrays)
 
 # BFE against PTX bfe for every position and length, under SPIR-V's poison rules.
 add_executable(test_shader_bitfield_extract shader_bitfield_extract/bfe.cpp)
 target_include_directories(test_shader_bitfield_extract PRIVATE "${CMAKE_SOURCE_DIR}/src")
-target_link_libraries(test_shader_bitfield_extract PRIVATE shader_recompiler yuzu_common)
+target_link_libraries(test_shader_bitfield_extract PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_shader_bitfield_extract)
 
 # BFI against PTX bfi for every position and length, under SPIR-V's poison rules.
 add_executable(test_shader_bitfield_insert shader_bitfield_insert/bfi.cpp)
 target_include_directories(test_shader_bitfield_insert PRIVATE "${CMAKE_SOURCE_DIR}/src")
-target_link_libraries(test_shader_bitfield_insert PRIVATE shader_recompiler yuzu_common)
+target_link_libraries(test_shader_bitfield_insert PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_shader_bitfield_insert)
 
 add_executable(test_alpha_to_coverage_dither alpha_to_coverage_dither/dither.cpp)
@@ -478,7 +478,7 @@ add_executable(test_shader_shift_right shader_alu_edge_cases/shr.cpp)
 add_executable(test_shader_half_fmz shader_alu_edge_cases/half_fmz.cpp)
 foreach(_test test_shader_funnel_shift test_shader_shift_right test_shader_half_fmz)
     target_include_directories(${_test} PRIVATE "${CMAKE_SOURCE_DIR}/src")
-    target_link_libraries(${_test} PRIVATE shader_recompiler yuzu_common)
+    target_link_libraries(${_test} PRIVATE nxemu_test_support shader_recompiler yuzu_common)
     nxemu_unit_test(${_test})
 endforeach()
 
@@ -496,7 +496,7 @@ nxemu_unit_test(test_narrow_storage)
 # Compute write tracking: merge placement and decorations of interned array types.
 add_executable(test_spirv_write_tracking spirv_write_tracking/write_tracking.cpp)
 target_include_directories(test_spirv_write_tracking PRIVATE "${CMAKE_SOURCE_DIR}/src")
-target_link_libraries(test_spirv_write_tracking PRIVATE shader_recompiler yuzu_common)
+target_link_libraries(test_spirv_write_tracking PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_spirv_write_tracking)
 
 # Compile unchanged conditional-rendering method bodies with fake GPU dependencies.

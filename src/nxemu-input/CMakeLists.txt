@@ -113,6 +113,7 @@ target_compile_definitions(nxemu-input PRIVATE
 
 target_link_libraries(nxemu-input PRIVATE
     yuzu_common
+    yuzu_module_setup
     common
     fmt::fmt
 )

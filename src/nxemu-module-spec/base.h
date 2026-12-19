@@ -25,11 +25,11 @@
 
 enum
 {
-    MODULE_LOADER_SPECS_VERSION = 0x013F,
-    MODULE_VIDEO_SPECS_VERSION = 0x0137,
-    MODULE_CPU_SPECS_VERSION = 0x0129,
-    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0134,
-    MODULE_INPUT_SPECS_VERSION = 0x0102,
+    MODULE_LOADER_SPECS_VERSION = 0x0140,
+    MODULE_VIDEO_SPECS_VERSION = 0x0138,
+    MODULE_CPU_SPECS_VERSION = 0x012A,
+    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0135,
+    MODULE_INPUT_SPECS_VERSION = 0x0103,
 };
 
 enum MODULE_TYPE : uint16_t
@@ -66,6 +66,9 @@ nxinterface IModuleNotification
     virtual void DisplayError(const char * message, const char * title) = 0;
     virtual void BreakPoint(const char * fileName, uint32_t lineNumber) = 0;
     virtual NotificationResponse Query(const char * message, const char * title) = 0;
+    virtual void AssertFailed(const char * fileName, uint32_t lineNumber, const char * function, const char * message) = 0;
+    // Does not return.
+    virtual void UnreachableCode(const char * fileName, uint32_t lineNumber, const char * function, const char * message) = 0;
 };
 
 typedef void (*SettingChangeCallback)(const char * setting, void * userData);

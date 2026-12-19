@@ -6,7 +6,7 @@
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "loader.h"
 #include "core/file_sys/content_archive.h"
 #include "core/loader/deconstructed_rom_directory.h"

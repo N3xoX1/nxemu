@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2021 Skyline Team and Contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
+
 #include "yuzu_common/address_space.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 
 #define MAP_MEMBER(returnType)                                                                     \
     template <typename VaType, VaType UnmappedVa, typename PaType, PaType UnmappedPa,              \

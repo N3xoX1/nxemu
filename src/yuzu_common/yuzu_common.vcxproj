@@ -34,6 +34,7 @@
   <ItemGroup>
     <ClInclude Include="address_space.h" />
     <ClInclude Include="alignment.h" />
+    <ClInclude Include="assert_format.h" />
     <ClInclude Include="android\java_bridge.h" />
     <ClInclude Include="android\performance_hint.h" />
     <ClInclude Include="announce_multiplayer_room.h" />
@@ -77,6 +78,7 @@
     <ClInclude Include="lz4_compression.h" />
     <ClInclude Include="make_unique_for_overwrite.h" />
     <ClInclude Include="math_util.h" />
+    <ClInclude Include="module_setup.h" />
     <ClInclude Include="nvdata.h" />
     <ClInclude Include="overflow.h" />
     <ClInclude Include="page_table.h" />
@@ -112,7 +114,6 @@
     <ClInclude Include="x64\cpu_detect.h" />
     <ClInclude Include="x64\native_clock.h" />
     <ClInclude Include="x64\rdtsc.h" />
-    <ClInclude Include="yuzu_assert.h" />
     <ClInclude Include="zbic_compression.h" />
     <ClInclude Include="zstd_compression.h" />
   </ItemGroup>
@@ -146,7 +147,6 @@
     <ClCompile Include="x64\cpu_detect.cpp" />
     <ClCompile Include="x64\native_clock.cpp" />
     <ClCompile Include="x64\rdtsc.cpp" />
-    <ClCompile Include="yuzu_assert.cpp" />
     <ClCompile Include="zbic_compression.cpp">
       <AdditionalIncludeDirectories>$(SolutionDir)external\zbic\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>

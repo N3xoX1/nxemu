@@ -27,7 +27,7 @@ target_include_directories(nxemu-video PRIVATE
     ${CMAKE_SOURCE_DIR}/external/boost
 )
 
-target_link_libraries(nxemu-video PRIVATE yuzu_common)
+target_link_libraries(nxemu-video PRIVATE yuzu_common yuzu_module_setup)
 target_link_libraries(nxemu-video PRIVATE video_core)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

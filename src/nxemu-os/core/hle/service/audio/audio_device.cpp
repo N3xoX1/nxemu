@@ -3,6 +3,7 @@
 
 #include "yuzu_audio_core/audio_core.h"
 #include "yuzu_common/string_util.h"
+#include "yuzu_common/logging/log.h"
 #include "core/hle/service/audio/audio_device.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/core.h"

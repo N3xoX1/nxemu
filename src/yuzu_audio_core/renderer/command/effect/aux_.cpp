@@ -8,6 +8,7 @@
 #include "yuzu_audio_core/renderer/effect/aux_.h"
 #include "core/core.h"
 #include "core/memory.h"
+#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
 /**

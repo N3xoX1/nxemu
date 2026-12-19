@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 #include <fmt/format.h>
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/common_types.h"
 
 namespace Common {

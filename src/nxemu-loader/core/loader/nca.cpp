@@ -7,6 +7,7 @@
 #include "yuzu_common/hex_util.h"
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/literals.h"
+#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/file_sys/content_archive.h"
 #include "core/file_sys/nca_metadata.h"

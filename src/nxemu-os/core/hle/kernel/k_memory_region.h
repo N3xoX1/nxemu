@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/intrusive_red_black_tree.h"
 #include "core/hle/kernel/k_memory_region_type.h"

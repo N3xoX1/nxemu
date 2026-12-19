@@ -12,7 +12,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/concepts.h"
 #include "yuzu_common/swap.h"

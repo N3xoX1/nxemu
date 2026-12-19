@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/hle/service/psc/time/clocks/standard_network_system_clock_core.h"
+#include "yuzu_common/logging/log.h"
 
 namespace Service::PSC::Time {
 

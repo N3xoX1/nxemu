@@ -19,8 +19,8 @@ LogLevel g_classLevel[static_cast<uint8_t>(LogClass::Count)]{};
 void FmtLogMessageImpl(LogClass, LogLevel, const char *, unsigned, const char *,
                       const char *, const fmt::format_args &) {}
 }
-void assert_fail_impl() { throw std::runtime_error("renderer assertion"); }
-[[noreturn]] void unreachable_impl() { throw std::runtime_error("renderer unreachable"); }
+void assert_fail_impl(const char *, uint32_t, const char *, const char *) { throw std::runtime_error("renderer assertion"); }
+[[noreturn]] void unreachable_impl(const char *, uint32_t, const char *, const char *) { throw std::runtime_error("renderer unreachable"); }
 namespace {
 void Check(bool ok) { if (!ok) throw std::runtime_error("Recorded content selection regression"); }
 void Put(std::string & bytes, size_t at, u64 value, size_t size) {

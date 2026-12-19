@@ -1,5 +1,6 @@
 #include "module_notification.h"
 #include "notification.h"
+#include <common/asserts.h>
 
 void ModuleNotification::DisplayError(const char * message, const char * title)
 {
@@ -24,4 +25,14 @@ void ModuleNotification::BreakPoint(const char * fileName, uint32_t lineNumber)
     {
         g_notify->BreakPoint(fileName, lineNumber);
     }
+}
+
+void ModuleNotification::AssertFailed(const char * fileName, uint32_t lineNumber, const char * function, const char * message)
+{
+    assert_fail_impl(fileName, lineNumber, function, message);
+}
+
+void ModuleNotification::UnreachableCode(const char * fileName, uint32_t lineNumber, const char * function, const char * message)
+{
+    unreachable_impl(fileName, lineNumber, function, message);
 }

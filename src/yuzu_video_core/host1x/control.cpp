@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "yuzu_common/yuzu_assert.h"
+#include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/host1x/control.h"
 #include "yuzu_video_core/host1x/host1x.h"
 

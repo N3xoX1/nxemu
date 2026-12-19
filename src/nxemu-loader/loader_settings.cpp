@@ -5,7 +5,7 @@
 #include <cstring>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-module-spec/base.h>
-#include <yuzu_common/yuzu_assert.h>
+#include <common/asserts.h>
 
 extern IModuleSettings * g_settings;
 

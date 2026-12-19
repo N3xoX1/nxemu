@@ -10,6 +10,7 @@
 #include "yuzu_common/alignment.h"
 #include "yuzu_common/swap.h"
 #include "core/core.h"
+#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::OpusDecoder {
 using namespace Service::Audio;

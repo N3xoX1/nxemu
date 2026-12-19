@@ -6,7 +6,7 @@
 #include "frontend/framebuffer_layout.h"
 #include "nxemu-os/os_settings_identifiers.h"
 #include "video_settings.h"
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include <nxemu-module-spec/operating_system.h>
 
 extern IModuleSettings * g_settings;

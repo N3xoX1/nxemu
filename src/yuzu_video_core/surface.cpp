@@ -3,6 +3,7 @@
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/math_util.h"
+#include "yuzu_common/assert_format.h"
 #include "video_settings.h"
 #include "yuzu_video_core/surface.h"
 

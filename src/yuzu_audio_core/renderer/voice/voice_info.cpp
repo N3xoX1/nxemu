@@ -5,6 +5,7 @@
 #include "yuzu_audio_core/renderer/voice/voice_context.h"
 #include "yuzu_audio_core/renderer/voice/voice_info.h"
 #include "yuzu_audio_core/renderer/voice/voice_state.h"
+#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
 

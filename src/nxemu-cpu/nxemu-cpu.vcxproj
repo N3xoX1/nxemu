@@ -395,6 +395,7 @@
     <ClCompile Include="dynarmic\ir\value.cpp" />
     <ClCompile Include="dynarmic_cp15.cpp" />
     <ClCompile Include="exclusive_monitor_interface.cpp" />
+    <ClCompile Include="..\yuzu_common\module_setup.cpp" />
     <ClCompile Include="nxemu-cpu.cpp" />
     <ClCompile Include="patch\patch_collection.cpp" />
     <ClCompile Include="aot\aot_cache_store.cpp" />

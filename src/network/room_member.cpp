@@ -6,7 +6,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/socket_types.h"
 #include "enet/enet.h"
 #include "network/packet.h"

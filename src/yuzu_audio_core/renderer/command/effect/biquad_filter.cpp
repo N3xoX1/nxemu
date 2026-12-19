@@ -12,6 +12,7 @@
 #include <cmath>
 #include <numeric>
 #include <bit>
+#include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {
 namespace {

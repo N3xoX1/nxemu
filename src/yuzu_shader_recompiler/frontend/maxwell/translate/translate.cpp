@@ -7,6 +7,7 @@
 #include "yuzu_shader_recompiler/frontend/maxwell/location.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/translate.h"
+#include "yuzu_common/logging/formatter.h"
 
 namespace Shader::Maxwell {
 

@@ -12,7 +12,7 @@
 #include <android/log.h>
 #endif
 
-#include "yuzu_common/yuzu_assert.h"
+#include "common/asserts.h"
 #include "yuzu_common/logging/filter.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/logging/log_entry.h"
