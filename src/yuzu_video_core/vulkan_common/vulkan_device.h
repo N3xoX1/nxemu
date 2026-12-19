@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "yuzu_video_core/vulkan_common/moltenvk_workarounds.h"
+#include "yuzu_video_core/vulkan_common/spirv_version.h"
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
@@ -785,15 +786,11 @@ public:
 
     bool HasTimelineSemaphore() const;
 
-    /// Returns the minimum supported version of SPIR-V.
+    /// Returns the newest SPIR-V version the device takes.
     u32 SupportedSpirvVersion() const {
-        if (instance_version >= VK_API_VERSION_1_3) {
-            return 0x00010600U;
-        }
-        if (extensions.spirv_1_4) {
-            return 0x00010400U;
-        }
-        return 0x00010300U;
+        static_assert(MakeApiVersion(1, 2) == VK_API_VERSION_1_2 &&
+                      MakeApiVersion(1, 3) == VK_API_VERSION_1_3);
+        return Vulkan::SupportedSpirvVersion(instance_version, extensions.spirv_1_4);
     }
 
     /// Returns true when a known debugging tool is attached.

@@ -717,6 +717,9 @@
     <ClInclude Include="vulkan_common\vulkan_debug_callback.h">
       <Filter>Header Files\vulkan_common</Filter>
     </ClInclude>
+    <ClInclude Include="vulkan_common\spirv_version.h">
+      <Filter>Header Files\vulkan_common</Filter>
+    </ClInclude>
     <ClInclude Include="vulkan_common\vulkan_device.h">
       <Filter>Header Files\vulkan_common</Filter>
     </ClInclude>

@@ -5,13 +5,16 @@
 // VK_KHR_workgroup_memory_explicit_layout, only depends on Vulkan 1.1. A device can report the
 // extension while it accepts no SPIR-V newer than 1.3: Vulkan 1.1 without VK_KHR_spirv_1_4. Compute
 // shaders that use shared memory of every width, and the atomics that have their own explicit
-// layout paths, are emitted through the production SPIR-V backend at SPIR-V 1.3 (Vulkan 1.1), 1.4
-// (VK_KHR_spirv_1_4) and 1.6 (Vulkan 1.3), with the device extension reported and not. Each module
-// is checked directly: shared memory is laid out explicitly exactly when the extension is reported
-// and the module is SPIR-V 1.4 or newer. Laid out, it declares the extension and its capability,
+// layout paths, are emitted through the production SPIR-V backend for Vulkan 1.1, 1.2 and 1.3
+// devices, with and without VK_KHR_spirv_1_4 and the layout extension, at the SPIR-V version the
+// Vulkan renderer picks for each: 1.3, 1.4 with VK_KHR_spirv_1_4, 1.5 on Vulkan 1.2 and 1.6 on
+// Vulkan 1.3. Vulkan 1.2 takes SPIR-V 1.5 in core, so a device that no longer lists the promoted
+// VK_KHR_spirv_1_4 must still get the explicit layout. Each module is checked directly: shared
+// memory is laid out explicitly exactly when the extension is reported and the module is SPIR-V
+// 1.4 or newer. Laid out, it declares the extension and its capability,
 // and every Workgroup variable is an Aliased Block; otherwise none of them appears. If
-// NXEMU_SPIRV_VAL names spirv-val, each module is also validated for the oldest Vulkan environment
-// that takes its version.
+// NXEMU_SPIRV_VAL names spirv-val, each module is also validated for the Vulkan environment of its
+// device.
 
 #include <array>
 #include <cstdio>
@@ -36,6 +39,7 @@
 #include "yuzu_shader_recompiler/frontend/ir/program.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
 #include "yuzu_shader_recompiler/object_pool.h"
+#include "yuzu_video_core/vulkan_common/spirv_version.h"
 
 VideoSettings videoSettings{};
 namespace IR = Shader::IR;
@@ -44,7 +48,21 @@ using Shader::Stage;
 namespace {
 constexpr u32 SPIRV_1_3 = 0x00010300;
 constexpr u32 SPIRV_1_4 = 0x00010400;
+constexpr u32 SPIRV_1_5 = 0x00010500;
 constexpr u32 SPIRV_1_6 = 0x00010600;
+
+constexpr u32 VULKAN_1_1 = Vulkan::MakeApiVersion(1, 1);
+constexpr u32 VULKAN_1_2 = Vulkan::MakeApiVersion(1, 2);
+constexpr u32 VULKAN_1_3 = Vulkan::MakeApiVersion(1, 3);
+
+// The version the Vulkan renderer gives the shader profile of each kind of device
+static_assert(Vulkan::SupportedSpirvVersion(VULKAN_1_1, false) == SPIRV_1_3);
+static_assert(Vulkan::SupportedSpirvVersion(VULKAN_1_1, true) == SPIRV_1_4);
+static_assert(Vulkan::SupportedSpirvVersion(VULKAN_1_2, false) == SPIRV_1_5);
+static_assert(Vulkan::SupportedSpirvVersion(VULKAN_1_2, true) == SPIRV_1_5);
+static_assert(Vulkan::SupportedSpirvVersion(VULKAN_1_3, false) == SPIRV_1_6);
+static_assert(Vulkan::SupportedSpirvVersion(VULKAN_1_3, true) == SPIRV_1_6);
+static_assert(Vulkan::SupportedSpirvVersion(Vulkan::MakeApiVersion(1, 4), false) == SPIRV_1_6);
 
 constexpr const char* EXTENSION = "SPV_KHR_workgroup_memory_explicit_layout";
 
@@ -117,6 +135,9 @@ void Atomics(IR::IREmitter& ir) {
 struct Case {
     std::string name;
     Build build;
+    /// Vulkan version of the device
+    u32 api;
+    /// SPIR-V version the renderer picks for the device
     u32 spirv;
     /// The device reports VK_KHR_workgroup_memory_explicit_layout
     bool explicit_layout;
@@ -285,7 +306,8 @@ bool ValidatorKnowsSpirv16(const char* validator) {
 }
 
 /// Validates the module with spirv-val when NXEMU_SPIRV_VAL names it and it knows the version
-bool Validate(const std::vector<u32>& words, const std::string& name, bool knows_spirv_1_6) {
+bool Validate(const std::vector<u32>& words, u32 api, const std::string& name,
+              bool knows_spirv_1_6) {
     const char* const validator = Validator();
     if (validator == nullptr || (words[1] >= SPIRV_1_6 && !knows_spirv_1_6)) {
         return true;
@@ -296,8 +318,9 @@ bool Validate(const std::vector<u32>& words, const std::string& name, bool knows
         file.write(reinterpret_cast<const char*>(words.data()),
                    static_cast<std::streamsize>(words.size() * sizeof(u32)));
     }
-    // The oldest Vulkan environment that takes the version of the header
-    const char* const target = words[1] >= SPIRV_1_6   ? "vulkan1.3"
+    // The Vulkan environment of the device
+    const char* const target = api >= VULKAN_1_3       ? "vulkan1.3"
+                               : api >= VULKAN_1_2     ? "vulkan1.2"
                                : words[1] >= SPIRV_1_4 ? "vulkan1.1spv1.4"
                                                        : "vulkan1.1";
     const std::string command =
@@ -323,12 +346,17 @@ int main() {
     };
     std::vector<Case> cases;
     for (const ShaderBuild& shader : shaders) {
-        for (const u32 version : {SPIRV_1_3, SPIRV_1_4, SPIRV_1_6}) {
-            for (const bool explicit_layout : {false, true}) {
-                const std::string name = std::string{shader.name} +
-                                         (explicit_layout ? "_explicit" : "_plain") + "_" +
-                                         std::to_string(version >> 8 & 0xff);
-                cases.push_back({name, shader.build, version, explicit_layout});
+        for (const u32 api : {VULKAN_1_1, VULKAN_1_2, VULKAN_1_3}) {
+            for (const bool spirv_1_4 : {false, true}) {
+                for (const bool explicit_layout : {false, true}) {
+                    const std::string name =
+                        std::string{shader.name} + (explicit_layout ? "_explicit" : "_plain") +
+                        "_vulkan1" + std::to_string(api >> 12 & 0x3ff) +
+                        (spirv_1_4 ? "_spirv14" : "");
+                    cases.push_back({name, shader.build, api,
+                                     Vulkan::SupportedSpirvVersion(api, spirv_1_4),
+                                     explicit_layout});
+                }
             }
         }
     }
@@ -346,7 +374,7 @@ int main() {
             const std::vector<u32> words = Compile(test);
             errors = Inspect(words, test);
             // Validated even after a failed check, to show what spirv-val catches itself
-            if (!Validate(words, "spirv_explicit_workgroup_layout_" + test.name,
+            if (!Validate(words, test.api, "spirv_explicit_workgroup_layout_" + test.name,
                           knows_spirv_1_6)) {
                 errors.push_back("spirv-val rejected the module");
             }
