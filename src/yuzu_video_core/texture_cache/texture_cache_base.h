@@ -644,6 +644,8 @@ private:
     /// Runs the Garbage Collector.
     void RunGarbageCollector();
 
+    void PrepareRenderTargets(bool is_clear, u32 clear_layer_count);
+
     /// Fills image_view_ids in the image views in indices
     template <bool has_blacklists>
     void FillImageViews(DescriptorTable<TICEntry>& table,

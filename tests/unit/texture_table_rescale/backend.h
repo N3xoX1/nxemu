@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+// A backend without a GPU for the production texture cache. Images keep the two storages the
+// Vulkan and Metal ones switch between when they are rescaled, and views remember theirs.
+
+#include <cstdio>
+#include <cstdlib>
+#include <span>
+#include <vector>
+
+#include "common/asserts.h"
+
+// Release builds index slots unchecked. Report the first bad index instead of reading through it.
+[[noreturn]] inline void FailDebugAssert(const char* condition, const char* file, int line) {
+    std::fprintf(stderr, "FAIL: %s (%s:%d)\n", condition, file, line);
+    std::fflush(stderr);
+    std::_Exit(1);
+}
+#undef DEBUG_ASSERT
+#define DEBUG_ASSERT(condition)                                                                    \
+    ((condition) ? static_cast<void>(0) : FailDebugAssert(#condition, __FILE__, __LINE__))
+
+#include "nxemu-video/video_settings.h"
+#include "yuzu_video_core/engines/kepler_compute.h"
+#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/texture_cache/texture_cache.h"
+
+namespace TestBackend {
+
+using VideoCommon::ImageFlagBits;
+
+struct AsyncBuffer {
+    std::span<u8> mapped_span;
+};
+
+struct Image;
+
+struct Runtime {
+    std::vector<u8> staging;
+
+    u64 GetDeviceLocalMemory() const {
+        return 0;
+    }
+    u64 GetDeviceMemoryUsage() const {
+        return 0;
+    }
+    bool CanReportMemoryUsage() const {
+        return false;
+    }
+    void TickFrame() {}
+    void Finish() {}
+    AsyncBuffer UploadStagingBuffer(size_t size) {
+        staging.resize(size);
+        return {staging};
+    }
+    AsyncBuffer DownloadStagingBuffer(size_t size, bool = false) {
+        staging.resize(size);
+        return {staging};
+    }
+    void FreeDeferredStagingBuffer(AsyncBuffer&) {}
+    void InsertUploadMemoryBarrier() {}
+    void TransitionImageLayout(Image&) {}
+    void AccelerateImageUpload(Image&, const AsyncBuffer&,
+                               std::span<const VideoCommon::SwizzleParameters>) {}
+    bool HasBrokenTextureViewFormats() const {
+        return false;
+    }
+    bool HasNativeBgr() const {
+        return true;
+    }
+    bool CanUploadMSAA(const Image&) const {
+        return true;
+    }
+    bool ShouldReinterpret(Image&, Image&) const {
+        return true;
+    }
+    void ReinterpretImage(Image&, Image&, std::span<const VideoCommon::ImageCopy>) {}
+    void CopyImage(Image&, Image&, std::span<const VideoCommon::ImageCopy>) {}
+    void CopyImageMSAA(Image&, Image&, std::span<const VideoCommon::ImageCopy>) {}
+    template <typename Framebuffer, typename ImageView>
+    void ConvertImage(Framebuffer*, ImageView&, ImageView&) {}
+    void BarrierFeedbackLoop() {}
+    u64 AttachmentBarrierTick() const {
+        return 0;
+    }
+};
+
+struct Image : VideoCommon::ImageBase {
+    Image(Runtime&, const VideoCommon::ImageInfo& info_, GPUVAddr gpu_addr_, VAddr cpu_addr_)
+        : ImageBase(info_, gpu_addr_, cpu_addr_) {}
+    explicit Image(const VideoCommon::NullImageParams& params) : ImageBase(params) {}
+
+    bool IsRescaled() const {
+        return True(flags & ImageFlagBits::Rescaled);
+    }
+    bool ScaleUp() {
+        if (!videoSettings.resolution_info.active || IsRescaled()) {
+            return false;
+        }
+        flags |= ImageFlagBits::Rescaled;
+        has_scaled = true;
+        return true;
+    }
+    bool ScaleDown() {
+        if (!videoSettings.resolution_info.active || !IsRescaled()) {
+            return false;
+        }
+        flags &= ~ImageFlagBits::Rescaled;
+        return true;
+    }
+    void UploadMemory(const AsyncBuffer&, std::span<const VideoCommon::BufferImageCopy>) {}
+    void DownloadMemory(const AsyncBuffer&, std::span<const VideoCommon::BufferImageCopy>) {}
+};
+
+struct ImageView : VideoCommon::ImageViewBase {
+    ImageView(Runtime&, const VideoCommon::ImageViewInfo& info, VideoCommon::ImageId id,
+              Image& image, const Common::SlotVector<Image>& images_)
+        : ImageViewBase(info, image.info, id, image.gpu_addr), images{&images_},
+          scaled_storage{image.IsRescaled()} {}
+    ImageView(Runtime&, const VideoCommon::ImageInfo& info,
+              const VideoCommon::ImageViewInfo& view_info, GPUVAddr address)
+        : ImageViewBase(info, view_info, address) {}
+    ImageView(Runtime&, const VideoCommon::NullImageViewParams& params) : ImageViewBase(params) {}
+
+    /// The view reads the storage its image uses now
+    bool IsCurrent() const {
+        return images != nullptr && (*images)[image_id].IsRescaled() == scaled_storage;
+    }
+
+    const Common::SlotVector<Image>* images{};
+    bool scaled_storage{};
+};
+
+struct Sampler {
+    Sampler(Runtime&, const Tegra::Texture::TSCEntry&) {}
+};
+
+struct Framebuffer {
+    Framebuffer(Runtime&, std::span<ImageView*, VideoCommon::NUM_RT>, ImageView*,
+                const VideoCommon::RenderTargets&) {}
+};
+
+struct Params {
+    static constexpr bool ENABLE_VALIDATION = true;
+    static constexpr bool HAS_DEVICE_MEMORY_INFO = false;
+    static constexpr bool IMPLEMENTS_ASYNC_DOWNLOADS = false;
+
+    using Runtime = TestBackend::Runtime;
+    using Image = TestBackend::Image;
+    using ImageAlloc = VideoCommon::ImageAllocBase;
+    using ImageView = TestBackend::ImageView;
+    using Sampler = TestBackend::Sampler;
+    using Framebuffer = TestBackend::Framebuffer;
+    using AsyncBuffer = TestBackend::AsyncBuffer;
+    using BufferType = u64;
+};
+
+using TextureCache = VideoCommon::TextureCache<Params>;
+
+} // namespace TestBackend
