@@ -2,7 +2,7 @@
 #include "arm64_reg_name.h"
 #include <bit>
 #include <common/std_string.h>
-#include <common/asserts.h>
+#include <yuzu_common/yuzu_assert.h>
 
 enum
 {

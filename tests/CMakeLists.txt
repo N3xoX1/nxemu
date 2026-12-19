@@ -13,7 +13,7 @@ endif()
 # FMT_HEADER_ONLY in a test. An executable that mixes both has two definitions of fmt's
 # functions, which MSVC rejects (LNK2005) as soon as a library needs a function that the
 # header-only objects did not emit.
-add_library(nxemu_test_support OBJECT common/support_stubs.cpp common/assert_stubs.cpp)
+add_library(nxemu_test_support OBJECT common/support_stubs.cpp)
 target_include_directories(nxemu_test_support PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(nxemu_test_support PUBLIC fmt::fmt)
 

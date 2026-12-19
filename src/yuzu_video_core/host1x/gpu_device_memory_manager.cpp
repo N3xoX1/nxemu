@@ -15,8 +15,7 @@
 #include "yuzu_video_core/coalesced_memory_copy.h"
 #include "yuzu_video_core/differential_memory_copy.h"
 #include "yuzu_video_core/parallel_readback_copy.h"
-#include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
+#include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/div_ceil.h"
 #include "yuzu_common/scope_exit.h"
 #include <nxemu-module-spec/operating_system.h>

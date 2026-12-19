@@ -6,7 +6,6 @@
 #include <map>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/logging/formatter.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
 

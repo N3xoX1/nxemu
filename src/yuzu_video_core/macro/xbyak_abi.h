@@ -6,7 +6,7 @@
 #include <bitset>
 #include <initializer_list>
 #include <xbyak/xbyak.h>
-#include "common/asserts.h"
+#include "yuzu_common/yuzu_assert.h"
 
 namespace Common::X64 {
 

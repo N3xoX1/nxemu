@@ -9,7 +9,7 @@
 #include <cstring>
 #include <nxemu-module-spec/base.h>
 #include <yuzu_common/logging/log.h>
-#include <common/asserts.h>
+#include <yuzu_common/yuzu_assert.h>
 
 extern IModuleSettings * g_settings;
 

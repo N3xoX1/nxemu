@@ -16,8 +16,8 @@ void FmtLogMessageImpl(LogClass, LogLevel level, const char*, unsigned int, cons
     if (level >= LogLevel::Error) { std::fprintf(stderr, "%s\n", format); }
 }
 }
-void assert_fail_impl(const char *, uint32_t, const char *, const char *) { std::abort(); }
-[[noreturn]] void unreachable_impl(const char *, uint32_t, const char *, const char *) { std::abort(); }
+void assert_fail_impl() { std::abort(); }
+[[noreturn]] void unreachable_impl() { std::abort(); }
 void Check(bool condition) { if (!condition) std::abort(); }
 vm_prot_t Protection(uint64_t address) {
     mach_vm_address_t start = address;

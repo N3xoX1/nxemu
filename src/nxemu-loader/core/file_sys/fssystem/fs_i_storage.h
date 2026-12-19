@@ -3,8 +3,6 @@
 
 #pragma once
 
-#include <string_view>
-
 #include "yuzu_common/overflow.h"
 #include "core/file_sys/errors.h"
 #include "core/file_sys/vfs/vfs.h"

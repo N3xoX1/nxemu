@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-#include "common/asserts.h"
+#include "yuzu_common/yuzu_assert.h"
 
 // Release builds index slots unchecked. Report the first bad index instead of reading through it.
 [[noreturn]] inline void FailDebugAssert(const char* condition, const char* file, int line) {

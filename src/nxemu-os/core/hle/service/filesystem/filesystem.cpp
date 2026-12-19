@@ -3,8 +3,7 @@
 
 #include <utility>
 
-#include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
+#include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
 #include "core/core.h"

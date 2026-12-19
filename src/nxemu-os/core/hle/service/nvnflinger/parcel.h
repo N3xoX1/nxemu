@@ -3,17 +3,14 @@
 
 #pragma once
 
-#include <algorithm>
-#include <cstring>
 #include <memory>
 #include <span>
-#include <string>
 #include <vector>
 
 #include <boost/container/small_vector.hpp>
 
 #include "yuzu_common/alignment.h"
-#include "common/asserts.h"
+#include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/common_types.h"
 
 namespace Service::android {

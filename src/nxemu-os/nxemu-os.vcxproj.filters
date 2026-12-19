@@ -2305,9 +2305,6 @@
     </None>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\yuzu_common\module_setup.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="nxemu-os.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

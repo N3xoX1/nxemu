@@ -15,7 +15,6 @@
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"
 #include "yuzu_shader_recompiler/frontend/ir/program.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Shader::Backend::SPIRV {
 namespace {

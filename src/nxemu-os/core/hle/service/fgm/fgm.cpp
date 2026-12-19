@@ -8,7 +8,6 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
 #include "core/hle/service/sm/sm.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::FGM {
 

@@ -25,7 +25,6 @@
 #include "yuzu_video_core/renderer_vulkan/present/util.h"
 #include "yuzu_video_core/renderer_vulkan/vk_blit_screen.h"
 #include "yuzu_video_core/textures/decoders.h"
-#include "yuzu_common/assert_format.h"
 
 namespace Vulkan {
 

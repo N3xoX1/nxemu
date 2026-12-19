@@ -3,7 +3,7 @@
 
 #include <bit>
 
-#include "common/asserts.h"
+#include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/bit_util.h"
 #include "core/fiber.h"
 #include "yuzu_common/logging/log.h"

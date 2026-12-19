@@ -3,7 +3,7 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/assert_format.h"
+#include "yuzu_common/yuzu_assert.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
 #include "yuzu_video_core/texture_cache/image_info.h"

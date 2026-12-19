@@ -5,7 +5,6 @@
 #include "core/hle/service/nvnflinger/binder.h"
 #include "core/hle/service/nvnflinger/hos_binder_driver.h"
 #include "core/hle/service/nvnflinger/hos_binder_driver_server.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::Nvnflinger {
 

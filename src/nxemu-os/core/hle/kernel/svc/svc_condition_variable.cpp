@@ -8,7 +8,6 @@
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/svc.h"
 #include "core/hle/kernel/svc_results.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Kernel::Svc {
 

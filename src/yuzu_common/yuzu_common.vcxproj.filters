@@ -87,12 +87,6 @@
     <ClInclude Include="alignment.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="assert_format.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="module_setup.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="bit_cast.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -210,6 +204,9 @@
     <ClInclude Include="wall_clock.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="yuzu_assert.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="cityhash.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -319,6 +316,9 @@
     </ClCompile>
     <ClCompile Include="fs\path_util.cpp">
       <Filter>Source Files\fs</Filter>
+    </ClCompile>
+    <ClCompile Include="yuzu_assert.cpp">
+      <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="cityhash.cpp">
       <Filter>Source Files</Filter>

@@ -6,7 +6,6 @@
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/hle/service/psc/time/clocks/tick_based_steady_clock_core.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::PSC::Time {
 

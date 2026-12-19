@@ -7,7 +7,7 @@
 #include <bit>
 #include <concepts>
 
-#include "common/asserts.h"
+#include "yuzu_common/yuzu_assert.h"
 #include "core/hle/kernel/bit_set.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/concepts.h"

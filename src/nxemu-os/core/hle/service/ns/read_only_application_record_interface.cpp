@@ -3,7 +3,6 @@
 
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ns/read_only_application_record_interface.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::NS {
 

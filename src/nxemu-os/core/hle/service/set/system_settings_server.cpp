@@ -18,7 +18,7 @@
 #include <yuzu_common/fs/path_util.h>
 #include <yuzu_common/logging/log.h>
 #include <yuzu_common/string_util.h>
-#include <common/asserts.h>
+#include <yuzu_common/yuzu_assert.h>
 
 namespace Service::Set
 {

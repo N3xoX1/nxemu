@@ -15,7 +15,7 @@
 #include "yuzu_video_core/pipeline_cache_store.h"
 #include <utility>
 
-#include "yuzu_common/assert_format.h"
+#include "yuzu_common/yuzu_assert.h"
 #include "yuzu_common/cityhash.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/div_ceil.h"

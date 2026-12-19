@@ -28,7 +28,7 @@
 #include <yuzu_common/page_table.h>
 #include <yuzu_common/hardware_properties.h>
 #include "yuzu_common/literals.h"
-#include "common/asserts.h"
+#include "yuzu_common/yuzu_assert.h"
 
 extern IModuleNotification * g_notify;
 

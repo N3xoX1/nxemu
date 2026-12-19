@@ -4,10 +4,9 @@
 // The emulator's log and assert backend, reduced for the standalone tools: the A64 disassembler
 // used by the Dynarmic block log needs them. Critical messages go to stderr.
 #include <yuzu_common/logging/log.h>
-#include <common/asserts.h>
+#include <yuzu_common/yuzu_assert.h>
 
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 
 namespace Common::Log {
@@ -31,11 +30,4 @@ void FmtLogMessageImpl(LogClass, LogLevel, const char* filename, unsigned int li
 
 }  // namespace Common::Log
 
-void assert_fail_impl(const char* file, uint32_t line, const char*, const char* message) {
-    std::fprintf(stderr, "Assertion Failed! %s:%u: %s\n", file, line, message);
-}
-
-[[noreturn]] void unreachable_impl(const char* file, uint32_t line, const char*, const char* message) {
-    std::fprintf(stderr, "Unreachable code! %s:%u: %s\n", file, line, message);
-    std::abort();
-}
+void assert_fail_impl() {}

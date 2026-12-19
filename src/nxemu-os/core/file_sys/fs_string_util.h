@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "common/asserts.h"
+#include "yuzu_common/yuzu_assert.h"
 
 namespace FileSys {
 

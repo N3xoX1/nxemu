@@ -16,7 +16,6 @@
 #include "core/hle/service/ns/ns_results.h"
 #include "core/hle/service/set/settings_server.h"
 #include "os_settings.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::NS
 {

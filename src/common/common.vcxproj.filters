@@ -36,9 +36,6 @@
     <ClInclude Include="dynamic_library.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="asserts.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="padding.h">
       <Filter>Header Files</Filter>
     </ClInclude>

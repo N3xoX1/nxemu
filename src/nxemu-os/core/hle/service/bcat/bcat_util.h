@@ -10,7 +10,6 @@
 #include <span>
 
 #include "yuzu_common/cityhash.h"
-#include "yuzu_common/logging/log.h"
 
 #include "core/hle/service/bcat/bcat_result.h"
 #include "core/hle/service/bcat/bcat_types.h"

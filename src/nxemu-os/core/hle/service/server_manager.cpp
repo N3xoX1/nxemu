@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_common/scope_exit.h"
-#include "yuzu_common/logging/formatter.h"
 
 #include "core/core.h"
 #include "core/core_timing.h"

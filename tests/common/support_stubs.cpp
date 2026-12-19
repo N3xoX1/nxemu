@@ -1,6 +1,8 @@
 #include <cstdio>
+#include <cstdlib>
 
 #include "yuzu_common/logging/log.h"
+#include "yuzu_common/yuzu_assert.h"
 
 namespace Common::Log {
 
@@ -12,3 +14,13 @@ void FmtLogMessageImpl(LogClass, LogLevel, const char * filename, unsigned int l
 }
 
 } // namespace Common::Log
+
+void assert_fail_impl() {
+    std::fprintf(stderr, "assertion failed\n");
+    std::abort();
+}
+
+[[noreturn]] void unreachable_impl() {
+    std::fprintf(stderr, "unreachable\n");
+    std::abort();
+}

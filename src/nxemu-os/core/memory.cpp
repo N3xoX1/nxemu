@@ -46,7 +46,7 @@
 #include "yuzu_common/page_table.h"
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/swap.h"
-#include "yuzu_common/assert_format.h"
+#include "yuzu_common/yuzu_assert.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-module-spec/video.h>
 

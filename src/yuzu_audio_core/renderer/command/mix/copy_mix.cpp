@@ -5,7 +5,6 @@
 
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/mix/copy_mix.h"
-#include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {
 
