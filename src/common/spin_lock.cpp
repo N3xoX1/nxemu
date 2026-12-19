@@ -17,9 +17,11 @@
 #endif
 #endif
 
-namespace Common {
+namespace Common
+{
 
-void ThreadPause() {
+void ThreadPause()
+{
 #if __x86_64__
     _mm_pause();
 #elif __aarch64__ && _MSC_VER
@@ -29,18 +31,23 @@ void ThreadPause() {
 #endif
 }
 
-void SpinLock::lock() {
-    while (lck.test_and_set(std::memory_order_acquire)) {
+void SpinLock::lock()
+{
+    while (lck.test_and_set(std::memory_order_acquire))
+    {
         ThreadPause();
     }
 }
 
-void SpinLock::unlock() {
+void SpinLock::unlock()
+{
     lck.clear(std::memory_order_release);
 }
 
-bool SpinLock::try_lock() {
-    if (lck.test_and_set(std::memory_order_acquire)) {
+bool SpinLock::try_lock()
+{
+    if (lck.test_and_set(std::memory_order_acquire))
+    {
         return false;
     }
     return true;
