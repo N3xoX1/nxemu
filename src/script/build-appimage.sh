@@ -125,7 +125,8 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 export ARCH="$arch"
 
 echo "Collecting libraries"
-# OpenGL, EGL, and GLES stay on the system so the AppImage uses the host GPU driver.
+# OpenGL, EGL, GLES, Vulkan and VA-API stay on the system so the AppImage uses the host GPU driver.
+# A bundled libva older than the host's VA-API driver cannot load it.
 "$tools/linuxdeploy.AppImage" --appdir "$appdir" \
     --executable "$exe" \
     --desktop-file "$meta/io.github.N3xoX1.nxemu.desktop" \
@@ -134,7 +135,9 @@ echo "Collecting libraries"
     --exclude-library 'libGLESv2.so*' \
     --exclude-library 'libEGL.so*' \
     --exclude-library 'libGLdispatch.so*' \
-    --exclude-library 'libvulkan.so*'
+    --exclude-library 'libvulkan.so*' \
+    --exclude-library 'libva.so*' \
+    --exclude-library 'libva-drm.so*'
 
 # Modules load from ./modules/<name>/ next to the executable, and the
 # interface's files from ./ui/. user/ is omitted so data goes to XDG dirs
@@ -167,7 +170,9 @@ done
     --exclude-library 'libGLESv2.so*' \
     --exclude-library 'libEGL.so*' \
     --exclude-library 'libGLdispatch.so*' \
-    --exclude-library 'libvulkan.so*'
+    --exclude-library 'libvulkan.so*' \
+    --exclude-library 'libva.so*' \
+    --exclude-library 'libva-drm.so*'
 
 echo "Packing $out"
 "$tools/appimagetool.AppImage" "$appdir" "$out"
