@@ -28,6 +28,7 @@
 #include "yuzu_video_core/buffer_cache/buffer_base.h"
 #include "yuzu_video_core/buffer_cache/empty_storage_buffer_warning.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
+#include "yuzu_video_core/bindings/draw_bindings.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/dirty_flags.h"
@@ -115,15 +116,44 @@ public:
     /// buffer assembled from its parts
     bool is_index_buffer_sparse = false;
     GPUVAddr index_buffer_sparse_gpu_addr = 0;
+    struct IndexSource {
+        GPUVAddr begin{};
+        u32 continuous_size{};
+        u64 mapping_generation{};
+        u64 binding_signal{};
+        DAddr synced_addr{};
+        u32 synced_size{};
+        u32 synced_write_version{};
+    };
+    IndexSource index_source{};
     std::array<Binding, NUM_VERTEX_BUFFERS> vertex_buffers;
+    u32 active_vertex_buffers_mask = 0;
+    u32 dirty_vertex_buffers_mask = 0;
+    struct VertexSource {
+        GPUVAddr address{};
+        u32 size{};
+        u64 mapping_generation{};
+        u64 binding_signal{};
+        DAddr synced_addr{};
+        u32 synced_size{};
+        u32 synced_write_version{};
+    };
+    std::array<VertexSource, NUM_VERTEX_BUFFERS> vertex_sources{};
     std::array<std::array<Binding, NUM_GRAPHICS_UNIFORM_BUFFERS>, NUM_STAGES> uniform_buffers;
     struct UniformSource {
         GPUVAddr address{};
         u64 mapping_generation{};
-        u64 deleted_buffers_epoch{};
+        u64 binding_signal{};
     };
     std::array<std::array<UniformSource, NUM_GRAPHICS_UNIFORM_BUFFERS>, NUM_STAGES>
         uniform_sources{};
+    struct IndirectSource {
+        GPUVAddr address{};
+        u64 mapping_generation{};
+        u64 binding_signal{};
+    };
+    IndirectSource count_buffer_source{};
+    IndirectSource indirect_buffer_source{};
     std::array<std::array<Binding, NUM_STORAGE_BUFFERS>, NUM_STAGES> storage_buffers;
     std::array<std::array<TextureBufferBinding, NUM_TEXTURE_BUFFERS>, NUM_STAGES> texture_buffers;
     std::array<Binding, NUM_TRANSFORM_FEEDBACK_BUFFERS> transform_feedback_buffers;
@@ -221,6 +251,10 @@ public:
 
     void EngineWriteMemory(DAddr device_addr, u64 size);
 
+    /// Engine write of constant buffer data before a draw. Raises no content signal: Maxwell3D
+    /// journals the write for the uniform slots, and vertex buffers check the journal.
+    void ConstBufferWriteMemory(DAddr device_addr, u64 size);
+
     /// The CPU will likely write the range but has not yet: marks it CPU-modified from its
     /// start up to the first page holding GPU-written data, and returns the bytes marked
     [[nodiscard]] u64 WriteMemoryAhead(DAddr device_addr, u64 size);
@@ -257,6 +291,30 @@ public:
 
     void UpdateGraphicsBuffers(bool is_indexed);
 
+    /// Updates only the index, vertex (and optional indirect) buffers, for a draw that keeps its
+    /// other bindings. A pipeline that captures its outputs resolves its capture buffers too: no
+    /// signal follows their addresses.
+    void UpdateGeometryBuffers(bool is_indexed, bool is_indirect = false,
+                               bool captures_outputs = false);
+
+    /// Updates only the uniform buffers named by `mask` for `stage`
+    void UpdateUniformBuffersMask(size_t stage, u32 mask);
+
+    /// Updates the index, vertex and uniform buffers, for a draw that binds no other buffer and
+    /// owns the graphics binding state
+    void UpdateDrawBuffers(bool is_indexed, bool is_indirect = false);
+
+    /// Who set the graphics binding state of the current channel last (enabled uniform slots,
+    /// storage and texture buffers). Setting the uniform buffer state clears it.
+    void SetGraphicsStateOwner(const void* owner) noexcept {
+        graphics_state_owner = owner;
+        graphics_state_channel = channel_state;
+    }
+
+    [[nodiscard]] bool IsGraphicsStateOwner(const void* owner) const noexcept {
+        return graphics_state_owner == owner && graphics_state_channel == channel_state;
+    }
+
     void UpdateComputeBuffers();
 
     /// Brings what the GPU wrote in assembled buffers back to the buffers of their parts, once the
@@ -269,10 +327,39 @@ public:
 
     void BindHostGeometryBuffers(bool is_indexed);
 
-    /// Binds only the index and/or vertex buffers that changed on a kept-bindings draw
-    void BindHostKeptGeometryBuffers(bool bind_index, bool bind_vertex);
-
     void BindHostStageBuffers(size_t stage);
+
+    /// Binds one uniform buffer of a stage, for a draw that keeps the others.
+    /// Returns true when the binding used ephemeral per-tick memory (stream or in-place hold).
+    bool BindHostUniformBuffer(size_t stage, u32 index);
+
+    /// Returns the BufferId currently bound to (stage, index), or NULL_BUFFER_ID
+    [[nodiscard]] BufferId UniformBufferId(size_t stage, u32 index) const noexcept {
+        return channel_state->uniform_buffers[stage][index].buffer_id;
+    }
+
+    /// Returns the resolved device range [begin, end) of a uniform slot (or {0, ~0} if
+    /// clamped/unmapped while enabled, {0, 0} if disabled).
+    [[nodiscard]] std::pair<DAddr, DAddr> UniformBufferDeviceRange(size_t stage, u32 index,
+                                                                   bool enabled,
+                                                                   u32 guest_size) const noexcept {
+        if (!enabled) {
+            return {0, 0};
+        }
+        const Binding& b = channel_state->uniform_buffers[stage][index];
+        if (b.device_addr == 0 || b.size < guest_size) {
+            return {0, ~DAddr{0}};
+        }
+        return {b.device_addr, b.device_addr + b.size};
+    }
+
+    /// Per-buffer write version (bumped on any CPU/engine/DMA/GPU write overlapping the buffer)
+    [[nodiscard]] u32 BufferWriteVersion(BufferId id) const noexcept {
+        return id ? slot_buffers[id].WriteVersion() : 0U;
+    }
+
+    /// Binds the storage and texture buffers of a stage, after its uniform buffers
+    void BindHostStageStorageAndTextureBuffers(size_t stage);
 
     /// Binds the uniform and storage buffers of a stage, leaving its texture buffers unbound
     void BindHostStageUniformAndStorageBuffers(size_t stage);
@@ -327,6 +414,29 @@ public:
     void SetComputeUniformBufferState(u32 mask, const ComputeUniformBufferSizes* sizes);
 
     void UnbindGraphicsStorageBuffers(size_t stage);
+
+    /// A read-only storage or texture buffer of the graphics stages, as it was last bound
+    struct ReadOnlyBufferUse {
+        DAddr device_addr{};
+        u32 size{};
+        u32 write_version{};
+        BufferId buffer_id;
+        u8 stage{};
+        u8 index{};
+        bool is_texture{};
+    };
+    using ReadOnlyBufferUses = boost::container::small_vector<ReadOnlyBufferUse, 8>;
+
+    /// Records the storage and texture buffers bound for the stages of stage_mask, after their
+    /// host bind. Returns false when one is written or assembled from sparse parts.
+    [[nodiscard]] bool RecordReadOnlyGraphicsBuffers(u32 stage_mask,
+                                                     ReadOnlyBufferUses& uses) const;
+
+    /// While the stages still hold the bindings recorded, from unchanged guest descriptors: true
+    /// when no buffer was replaced or written since, so the draw can keep the host bindings of
+    /// the last one. The recorded buffers are then marked used.
+    [[nodiscard]] bool ReuseReadOnlyGraphicsBuffers(u32 stage_mask, const ReadOnlyBufferUses& uses,
+                                                    u64 binding_signal);
 
     /// Binds a range the host chose, one device-contiguous run of GPU memory, as a graphics
     /// storage buffer. Returns the bound address, aligned down for the host, and size, or zeros
@@ -465,24 +575,55 @@ public:
         current_draw_indirect = current_draw_indirect_;
     }
 
-    [[nodiscard]] u64 DeletedBuffersEpoch() const noexcept {
-        return deleted_buffers_epoch;
+    /// Raised when a host buffer is deleted: what was bound to it must be resolved again
+    void BindToChannel(s32 id) {
+        if (had_const_buffer_write) {
+            had_const_buffer_write = false;
+            content_signal.Raise();
+        }
+        VideoCommon::ChannelSetupCaches<BufferCacheChannelInfo>::BindToChannel(id);
     }
 
-    [[nodiscard]] u64 GpuWriteEpoch() const noexcept {
-        return gpu_write_epoch;
+    [[nodiscard]] u64 BindingSignal() const noexcept {
+        return binding_signal.Value();
     }
 
-    [[nodiscard]] bool HasSparseBindings() const noexcept {
-        return has_bound_sparse || has_written_sparse;
+    /// Raised when tracked bytes are written by the guest CPU, the GPU or a copy engine. Engine
+    /// uploads of constant buffers raise the uniform slots of Maxwell3D instead.
+    /// Returns the host pointer to the 4 KiB page containing offset within the bound uniform
+    /// buffer when it matches gpu_addr at the current mapping generation, avoiding a GPU page walk.
+    [[nodiscard]] const u8* UniformBufferHostPage(size_t stage, u32 slot, GPUVAddr gpu_addr,
+                                                  u32 offset) const noexcept {
+        const BufferCacheChannelInfo::UniformSource& source =
+            channel_state->uniform_sources[stage][slot];
+        const Binding& binding = channel_state->uniform_buffers[stage][slot];
+        if (binding.device_addr != 0 && offset + sizeof(u32) <= binding.size &&
+            source.address == gpu_addr &&
+            source.mapping_generation == gpu_memory->MappingGeneration()) [[likely]] {
+            return device_memory.template GetPointer<u8>((binding.device_addr + offset) &
+                                                         ~DAddr{0xFFF});
+        }
+        return nullptr;
     }
 
-    // False when the update deleted a buffer or bound a sparse one: kept bindings may be stale
-    [[nodiscard]] bool RebindIndexBuffer();
-    [[nodiscard]] bool UpdateKeptDrawBuffers(bool is_indexed);
-    [[nodiscard]] bool UpdateKeptGraphicsBuffers(bool is_indexed);
+    [[nodiscard]] u64 ContentSignal() const noexcept {
+        return content_signal.Value();
+    }
 
-    void BindKeptUniformBuffer(size_t stage, u32 index);
+    /// Writes to pages already CPU-modified go unreported until the guest synchronizes
+    void OnGuestSynchronization() noexcept {
+        guest_sync_signal.Raise();
+    }
+
+    [[nodiscard]] u64 GuestSyncSignal() const noexcept {
+        return guest_sync_signal.Value();
+    }
+
+    /// True when CPU writes to the range may have gone unreported: one of its pages is already
+    /// CPU-modified, or untracked
+    [[nodiscard]] bool HasUnreportedCpuWrites(DAddr begin, DAddr end) const noexcept {
+        return memory_tracker.HasCpuWork(begin, end - begin);
+    }
 
     [[nodiscard]] std::pair<Buffer*, u32> GetDrawIndirectCount();
 
@@ -537,7 +678,7 @@ private:
 
     void BindHostGraphicsUniformBuffers(size_t stage);
 
-    void BindHostGraphicsUniformBuffer(size_t stage, u32 index);
+    bool BindHostGraphicsUniformBuffer(size_t stage, u32 index);
 
     void BindHostGraphicsStorageBuffers(size_t stage);
 
@@ -626,7 +767,7 @@ private:
 
     void MarkGpuWriteHistory(DAddr device_addr, u64 size) noexcept {
         coherence_manager.MarkGpuWriteHistory(device_addr, size);
-        ++gpu_write_epoch;
+        content_signal.Raise();
     }
 
     void MarkRegionAsGpuModified(DAddr device_addr, u64 size) {
@@ -772,8 +913,17 @@ private:
 
     void RemoveUnusedSparseBuffers();
 
+    void MarkBuffersCpuDirty(DAddr device_addr, u64 size) {
+        cpu_dirty_signal.Raise();
+        ForEachBufferInRange(device_addr, size, [](BufferId, Buffer& buffer) {
+            buffer.ClearAllPagesClean();
+            buffer.BumpWriteVersion();
+        });
+    }
+
     void MarkBufferContentChanged(Buffer& buffer, DAddr changed_addr = 0,
                                   u64 changed_size = std::numeric_limits<u64>::max()) noexcept {
+        buffer.BumpWriteVersion();
         const u64 previous_version = buffer.content_version;
         buffer.content_version = ++content_version;
         // A large canonical buffer can contain many independent sparse parts. Updating one
@@ -801,8 +951,44 @@ private:
     u64 sparse_bind_tick = 0;
     bool has_bound_sparse = false;
     bool has_written_sparse = false;
-    u64 deleted_buffers_epoch = 0;
-    u64 gpu_write_epoch = 0;
+    Bindings::LocalSignal binding_signal;
+    Bindings::LocalSignal cpu_dirty_signal;
+    Bindings::Signal content_signal;
+    Bindings::Signal guest_sync_signal;
+    bool had_const_buffer_write = false;
+    const void* graphics_state_owner = nullptr;
+    const void* graphics_state_channel = nullptr;
+    /// The signals at the start of the current geometry bind
+    Bindings::GeometryStamp geometry_stamp{};
+    /// What the vertex buffers were last touched/marked used against
+    const void* vertex_touch_channel = nullptr;
+    u64 vertex_touch_frame = 0;
+    u64 vertex_touch_tick = 0;
+    u64 vertex_touch_binding = 0;
+    u64 vertex_touch_dirty = 0;
+    /// The dirty flags of the vertex buffers
+    const Tegra::Engines::Maxwell3D::DirtyState::Flags vertex_dirty_mask = [] {
+        Tegra::Engines::Maxwell3D::DirtyState::Flags mask;
+        for (u32 index = 0; index < NUM_VERTEX_BUFFERS; ++index) {
+            mask[Dirty::VertexBuffer0 + index] = true;
+        }
+        return mask;
+    }();
+    /// What the index buffer was last synchronized against, and its range
+    Bindings::GeometryStamp index_sync_stamp{};
+    DAddr index_sync_address = 0;
+    u32 index_sync_size = 0;
+    u64 index_sync_dirty = 0;
+
+    [[nodiscard]] Bindings::GeometryStamp CurrentGeometryStamp() const {
+        return Bindings::GeometryStamp{
+            .channel = channel_state,
+            .buffer_binding = binding_signal.Value(),
+            .buffer_content = content_signal.Value(),
+            .frame = frame_tick,
+            .tick = runtime.CurrentTick(),
+        };
+    }
     u64 content_version = 0;
 
     [[nodiscard]] bool CoherenceGranulesActive() const noexcept {

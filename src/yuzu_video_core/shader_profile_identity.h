@@ -64,6 +64,16 @@ inline LoadedContentDescription DescribeLoadedContent(ISystemloader & loader, u6
 inline std::string LoadedContentIdentity(ISystemloader & loader, u64 title, const std::filesystem::path &) {
     return DescribeLoadedContent(loader, title).context;
 }
+// Local native code depends on the effective descriptor layout and driver. Guest recipes
+// remain portable, including when a driver update changes descriptor indexing support.
+inline std::string VulkanLayoutKey(bool bindless, u32 driver_id, u32 driver_version,
+                                   std::string_view uuid)
+{
+    return ResourceSha256(std::string(bindless ? "global-1:" : "draw-1:") +
+                          std::to_string(driver_id) + ":" + std::to_string(driver_version) +
+                          ":" + std::string(uuid));
+}
+
 inline std::string ImportIdentity(std::string_view profile_hash, std::string_view content,
                                   u64 title, u32 features, u32 cache_abi)
 {

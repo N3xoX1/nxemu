@@ -19,6 +19,11 @@ enum class BufferFlagBits {
     Picked = 1 << 0,
     CachedWrites = 1 << 1,
     PreemtiveDownload = 1 << 2,
+    /// Every page in [cpu_addr, cpu_addr + size_bytes) is clean and write-tracked in memory_tracker
+    AllPagesClean = 1 << 3,
+    /// HasCpuWork already ran for this buffer since the last upload/dirty; avoid repeating scans on
+    /// partially-dirty arenas
+    CpuCleanChecked = 1 << 4,
 };
 DECLARE_ENUM_FLAG_OPERATORS(BufferFlagBits)
 
@@ -40,6 +45,9 @@ public:
 
     /// Changes every time the host contents of the buffer change
     u64 content_version{};
+
+    /// Changes on any CPU, engine, DMA or GPU write overlapping this buffer
+    u32 write_version{1};
 
     /// Conservative for this buffer's lifetime: sparse part registration only sets this.
     bool has_sparse_references{};
@@ -96,6 +104,38 @@ public:
 
     bool IsPreemtiveDownload() const noexcept {
         return True(flags & BufferFlagBits::PreemtiveDownload);
+    }
+
+    [[nodiscard]] bool AllPagesClean() const noexcept {
+        return True(flags & BufferFlagBits::AllPagesClean);
+    }
+
+    void SetAllPagesClean() noexcept {
+        flags |= BufferFlagBits::AllPagesClean | BufferFlagBits::CpuCleanChecked;
+    }
+
+    void ClearAllPagesClean() noexcept {
+        flags &= ~(BufferFlagBits::AllPagesClean | BufferFlagBits::CpuCleanChecked);
+    }
+
+    [[nodiscard]] bool CpuCleanChecked() const noexcept {
+        return True(flags & BufferFlagBits::CpuCleanChecked);
+    }
+
+    void SetCpuCleanChecked() noexcept {
+        flags |= BufferFlagBits::CpuCleanChecked;
+    }
+
+    void ClearCpuCleanChecked() noexcept {
+        flags &= ~BufferFlagBits::CpuCleanChecked;
+    }
+
+    [[nodiscard]] u32 WriteVersion() const noexcept {
+        return write_version;
+    }
+
+    void BumpWriteVersion() noexcept {
+        ++write_version;
     }
 
     /// Returns the base CPU address of the buffer

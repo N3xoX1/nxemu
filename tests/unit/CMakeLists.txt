@@ -34,6 +34,18 @@ target_include_directories(test_gpu_ir PRIVATE "${CMAKE_SOURCE_DIR}/src"
 target_link_libraries(test_gpu_ir PRIVATE nxemu_test_support Threads::Threads)
 nxemu_unit_test(test_gpu_ir LINUX)
 
+# Bindings of a draw: signals, write journal, Compare and an invalidation fuzzer.
+add_executable(test_draw_bindings draw_bindings/bindings.cpp)
+target_include_directories(test_draw_bindings PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_draw_bindings PRIVATE nxemu_test_support)
+nxemu_unit_test(test_draw_bindings LINUX)
+
+# Slots of the bindless global set: allocator, deferred recycling, fallback and a recycling fuzzer.
+add_executable(test_bindless_slots draw_bindings/bindless_slots.cpp)
+target_include_directories(test_bindless_slots PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_bindless_slots PRIVATE nxemu_test_support)
+nxemu_unit_test(test_bindless_slots LINUX)
+
 add_executable(test_lazy_page_tables memory_reclaim/lazy_page_tables.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/multi_level_page_table.cpp")
 target_link_libraries(test_lazy_page_tables PRIVATE nxemu_test_support yuzu_common common)
@@ -516,7 +528,7 @@ add_executable(test_spirv_explicit_workgroup_layout
     spirv_explicit_workgroup_layout/explicit_layout.cpp)
 target_include_directories(test_spirv_explicit_workgroup_layout PRIVATE
     "${CMAKE_SOURCE_DIR}/src")
-target_link_libraries(test_spirv_explicit_workgroup_layout PRIVATE shader_recompiler
+target_link_libraries(test_spirv_explicit_workgroup_layout PRIVATE nxemu_test_support shader_recompiler
     yuzu_common)
 nxemu_unit_test(test_spirv_explicit_workgroup_layout)
 

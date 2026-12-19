@@ -14,6 +14,7 @@
 #include "yuzu_shader_recompiler/shader_info.h"
 #include <vector>
 
+#include "yuzu_video_core/bindings/bindless_slots.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_blit_image.h"
@@ -33,6 +34,7 @@ class Device;
 class Scheduler;
 class Image;
 class ImageView;
+class Sampler;
 class Framebuffer;
 
 /// Allocation bookkeeping the shared cache owns. No Metal state in here.
@@ -54,6 +56,11 @@ public:
     /// there is never one to flush.
     void FlushDeferredClear() {}
     void TickFrame();
+    void ReleaseBindlessView(VideoCommon::ImageViewId id, bool);
+    [[nodiscard]] u64 SampledImageId(VideoCommon::ImageViewId id, const ImageView& view,
+                                     const Shader::TextureDescriptor& desc);
+    [[nodiscard]] u64 SampledSamplerId(VideoCommon::SamplerId id, const Sampler& sampler,
+                                       MTL::SamplerState* state);
 
     /// Throwaway render target for a colour slot whose real surface can't be
     /// bound (guest pointed two attachments at one texture). On a tiler, writing
@@ -171,6 +178,11 @@ public:
     const ::Settings::ResolutionScalingInfo& resolution;
 
 private:
+    // The encoder copies resource IDs out of these tables into immutable argument buffers.
+    VideoCommon::Bindless::ImageSlots image_slots{VideoCommon::Bindless::MAX_SLOTS};
+    VideoCommon::Bindless::SamplerSlots sampler_slots{VideoCommon::Bindless::MAX_SLOTS};
+    std::array<std::vector<u64>, VideoCommon::Bindless::NUM_IMAGE_KINDS> sampled_ids;
+    std::vector<u64> sampler_ids;
     static constexpr size_t INDEXING_SLOTS = 8 * sizeof(size_t);
     std::array<Owned<MTL::Buffer>, INDEXING_SLOTS> temporary_buffers{};
     std::array<u64, INDEXING_SLOTS> temporary_buffer_frames{};

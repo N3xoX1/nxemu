@@ -28,6 +28,9 @@ struct HostTranslateInfo {
     u32 max_storage_images_per_stage{};
     bool support_null_descriptor{};
     bool support_separate_sampler{}; ///< True when images and samplers can be combined in shaders
+    // Minimum distinct static samples worth moving to a versioned guest texture table.
+    // Zero retains host-resolved descriptors.
+    u32 direct_texture_threshold{};
     bool support_compute_direct_textures{}; ///< True when compute stages bind direct Set 1 texture/sampler tables
 };
 

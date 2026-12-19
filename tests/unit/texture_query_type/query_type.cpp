@@ -22,6 +22,10 @@ public:
   TextureType bound_type;
   u32 cbuf_size{0x1000};
   u32 bound_samples{1};
+  std::optional<TexturePoolInfo> texture_pool;
+  std::optional<TexturePoolInfo> ReadTexturePoolInfo() override {
+    return texture_pool;
+  }
   unsigned sample_reads{};
   u32 ReadTextureSamples(u32) override {
     ++sample_reads;
@@ -243,7 +247,55 @@ void CheckNegativeDisplacement() {
   }
 }
 
+void CheckDirectSampling(u32 threshold, u32 budget, bool linked, bool expected) {
+  ObjectPool<IR::Inst> pool;
+  IR::Block block{pool};
+  IR::IREmitter ir{block};
+  ir.Prologue();
+  IR::TextureInstInfo flags{};
+  flags.type.Assign(TextureType::Color2D);
+  const IR::Value coords{ir.CompositeConstruct(ir.Imm32(0.0f), ir.Imm32(0.0f))};
+  const IR::Value bound = ir.ImageSampleExplicitLod(
+      ir.Imm32(QUERIED_HANDLE), coords, ir.Imm32(0.0f), {}, flags);
+  const IR::U32 handle = ir.GetCbuf(ir.Imm32(1), ir.Imm32(OTHER_HANDLE));
+  const IR::Value indirect = ir.ImageSampleExplicitLod(
+      handle, coords, ir.Imm32(0.0f), {}, flags);
+  ir.Epilogue();
+  IR::Program program{};
+  program.stage = Stage::Fragment;
+  program.blocks = {&block};
+  program.post_order_blocks = {&block};
+  ::Environment env{TextureType::Color2D};
+  env.texture_pool = TexturePoolInfo{.num_textures = 12,
+                                    .num_samplers = linked ? 12U : 4U,
+                                    .linked_samplers = linked};
+  HostTranslateInfo host{};
+  host.support_separate_sampler = true;
+  host.direct_texture_threshold = threshold;
+  host.max_bindless_descriptors_per_stage = budget;
+  Optimization::TexturePass(env, program, host);
+  const Info& info = program.info;
+  const bool valid = expected
+      ? info.texture_descriptors.size() == 1 && info.texture_descriptors[0].is_direct &&
+            info.texture_descriptors[0].count == 12 &&
+            info.runtime_sampler_count == (linked ? 12U : 4U) &&
+            info.runtime_samplers_linked == linked &&
+            !bound.Inst()->Arg(0).IsEmpty() && !indirect.Inst()->Arg(0).IsEmpty()
+      : info.texture_descriptors.size() == 2 && !info.texture_descriptors[0].is_direct &&
+            !info.texture_descriptors[1].is_direct && info.runtime_sampler_count == 0;
+  if (!valid) {
+    ++failures;
+    std::fprintf(stderr, "direct sampling failed for threshold %u, budget %u, linked %d\n",
+                 threshold, budget, linked);
+  }
+}
+
 int main() {
+  CheckDirectSampling(0, 32, false, false);
+  CheckDirectSampling(3, 32, false, false);
+  CheckDirectSampling(2, 15, false, false);
+  CheckDirectSampling(2, 16, false, true);
+  CheckDirectSampling(2, 24, true, true);
   using enum TextureType;
   CheckSamples("query only, 1x texture", SamplesUse::QueryOnly, 1, false, true);
   CheckSamples("query only, 4x texture", SamplesUse::QueryOnly, 4, true, true);

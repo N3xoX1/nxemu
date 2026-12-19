@@ -134,6 +134,11 @@ struct Fixture {
         cache->UpdateRenderTargets(false);
     }
 
+    const TestBackend::ImageView& LookUpTexture(u32 index) {
+        cache->SynchronizeGraphicsDescriptors();
+        return cache->GetImageView(index);
+    }
+
     void UnbindTargets() {
         targets.colors[0] = {};
         targets.depth = {};
@@ -302,49 +307,70 @@ void MergedTargets() {
           "the targets share one image");
 }
 
+/// Half scale, and a texture array with a whole mip chain
+struct MipChain {
+    static constexpr u32 SIZE = 1024;
+    static constexpr u32 LAST_LEVEL = 10;
+    TICEntry texture = MakeTexture(SHARED_ADDRESS, SIZE);
+    // The heights differ, so it stays a separate image
+    TICEntry shorter_texture = MakeTexture(SHARED_ADDRESS, SIZE - 8);
+    TargetsBlock::Surface first_level =
+        Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+    TargetsBlock::Surface shorter{};
+    TargetsBlock::Surface last_level{};
+    TargetsBlock::Surface second_layer{};
+
+    MipChain() {
+        videoSettings.resolution_info = {.up_scale = 1, .down_shift = 1, .up_factor = 0.5f,
+                                         .down_factor = 2.0f, .active = true, .downscale = true};
+        texture.width_minus_one.Assign(SIZE - 1);
+        texture.texture_type.Assign(Tegra::Texture::TextureType::Texture2DArray);
+        texture.depth_minus_1.Assign(1);
+        texture.max_mip_level.Assign(LAST_LEVEL);
+        texture.res_max_mip_level.Assign(LAST_LEVEL);
+        shorter_texture.width_minus_one.Assign(SIZE - 1);
+        const VideoCommon::ImageInfo info{texture};
+        const VideoCommon::ImageBase layout{info, SHARED_ADDRESS, SHARED_ADDRESS};
+        first_level.width = SIZE;
+        first_level.height = SIZE;
+        shorter = first_level;
+        shorter.height = SIZE - 8;
+        last_level = first_level;
+        last_level.address = SHARED_ADDRESS + layout.mip_level_offsets[LAST_LEVEL];
+        last_level.width = 2;
+        last_level.height = 1;
+        last_level.block_rows_log2 = Tegra::Texture::GOB_SIZE_Y_SHIFT;
+        second_layer = shorter;
+        second_layer.address = SHARED_ADDRESS + info.layer_stride;
+        // Images with slices of two blocks are never rescaled
+        second_layer.block_slices_log2 = 1;
+    }
+};
+
+TargetsBlock::Surface AsDepth(TargetsBlock::Surface surface) {
+    surface.format = VideoCore::Surface::PixelFormat::S8_UINT_D24_UNORM;
+    return surface;
+}
+
 /// At half scale, bringing a mip chain to native drops its last level, and copying the level
 /// back from a scaled alias scales the chain again
 void DisagreeingTargets() {
     Fixture f;
-    videoSettings.resolution_info = {.up_scale = 1, .down_shift = 1, .up_factor = 0.5f,
-                                     .down_factor = 2.0f, .active = true, .downscale = true};
-    constexpr u32 size = 1024;
-    constexpr u32 last_level = 10;
-    TICEntry chain = MakeTexture(SHARED_ADDRESS, size);
-    chain.width_minus_one.Assign(size - 1);
-    chain.texture_type.Assign(Tegra::Texture::TextureType::Texture2DArray);
-    chain.depth_minus_1.Assign(1);
-    chain.max_mip_level.Assign(last_level);
-    chain.res_max_mip_level.Assign(last_level);
-    const VideoCommon::ImageInfo chain_info{chain};
-    const VideoCommon::ImageBase chain_layout{chain_info, SHARED_ADDRESS, SHARED_ADDRESS};
-    f.WriteTexture(0, chain);
-    f.cache->SynchronizeGraphicsDescriptors();
-    Check(f.cache->GetImageView(u32{0}).IsCurrent(), "the texture is usable");
+    const MipChain chain;
+    f.WriteTexture(0, chain.texture);
+    Check(f.LookUpTexture(0).IsCurrent(), "the texture is usable");
 
     // A depth target scales the color targets drawn with it
-    TargetsBlock::Surface alias =
-        Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
-    alias.width = size;
-    alias.height = size - 8;
-    TargetsBlock::Surface tail = alias;
-    tail.address = SHARED_ADDRESS + chain_layout.mip_level_offsets[last_level];
-    tail.width = 2;
-    tail.height = 1;
-    tail.block_rows_log2 = Tegra::Texture::GOB_SIZE_Y_SHIFT;
-    f.targets.colors[0] = tail;
-    f.targets.colors[1] = alias;
-    f.targets.depth = alias;
-    f.targets.depth.format = VideoCore::Surface::PixelFormat::S8_UINT_D24_UNORM;
+    f.targets.colors[0] = chain.last_level;
+    f.targets.colors[1] = chain.shorter;
+    f.targets.depth = AsDepth(chain.shorter);
     f.BindTargets();
     Check(f.cache->IsRescaling(), "the targets are scaled");
 
-    TargetsBlock::Surface level = alias;
-    level.height = size;
     TargetsBlock::Surface small =
         Fixture::MakeSurface(OTHER_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
     small.height = NATIVE_HEIGHT;
-    f.targets.colors[0] = level;
+    f.targets.colors[0] = chain.first_level;
     f.targets.colors[1] = small;
     f.targets.depth = {};
     f.BindTargets();
@@ -359,12 +385,43 @@ void DisagreeingTargets() {
     Check(static_cast<bool>(bound.color_buffer_ids[1]), "the small target stays bound");
 }
 
+/// A clean descriptor skips the table, and preparing its image still deletes its view
+void CleanDescriptor() {
+    Fixture f;
+    const MipChain chain;
+    f.WriteTexture(0, chain.texture);
+    f.WriteTexture(1, chain.shorter_texture);
+    static_cast<void>(f.LookUpTexture(0));
+    f.targets.colors[1] = chain.last_level;
+    f.targets.depth = AsDepth(chain.first_level);
+    f.BindTargets();
+    static_cast<void>(f.LookUpTexture(0));
+    f.targets.colors[0] = chain.shorter;
+    f.targets.colors[1] = {};
+    f.BindTargets();
+    f.targets.colors[0] = chain.last_level;
+    f.targets.colors[1] = chain.last_level;
+    f.targets.depth = AsDepth(chain.second_layer);
+    f.BindTargets();
+    static_cast<void>(f.LookUpTexture(1));
+    f.targets.colors[0] = {};
+    f.targets.colors[1] = chain.first_level;
+    f.BindTargets();
+
+    std::array<ImageViewInOut, 1> views{{{.index = 1, .blacklist = true}}};
+    f.cache->SynchronizeGraphicsDescriptors();
+    f.cache->FillGraphicsImageViews<true>(views);
+    const TestBackend::ImageView& view = f.cache->GetImageView(views[0].id);
+    Check(view.IsCurrent() && view.size.height == MipChain::SIZE - 8,
+          "the storage image is the live view of its descriptor");
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 8> SCENARIOS{{
+constexpr std::array<Scenario, 9> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -373,6 +430,7 @@ constexpr std::array<Scenario, 8> SCENARIOS{{
     {"depth_target", DepthTarget},
     {"merged_targets", MergedTargets},
     {"disagreeing_targets", DisagreeingTargets},
+    {"clean_descriptor", CleanDescriptor},
 }};
 
 } // namespace

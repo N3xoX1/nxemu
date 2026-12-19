@@ -197,6 +197,12 @@ int main() try {
   second.rasterizes_lines = true;
   Check(first != second);
   using VideoCommon::ShaderProfile::ImportIdentity;
+  using VideoCommon::ShaderProfile::VulkanLayoutKey;
+  const std::string layout = VulkanLayoutKey(true, 1, 2, "uuid");
+  Check(layout != VulkanLayoutKey(false, 1, 2, "uuid"));
+  Check(layout != VulkanLayoutKey(true, 1, 3, "uuid"));
+  Check(layout != VulkanLayoutKey(true, 2, 2, "uuid"));
+  Check(layout != VulkanLayoutKey(true, 1, 2, "other"));
   const auto stamp = ImportIdentity("profile", "base+update-v1", 1, 63, 20);
   Check(!stamp.empty());
   Check(stamp != ImportIdentity("profile", "base+update-v2", 1, 63, 20));

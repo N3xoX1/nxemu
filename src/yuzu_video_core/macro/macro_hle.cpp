@@ -320,6 +320,15 @@ public:
         return 0;
     }
 
+    bool ChangesDrawState() const override {
+        // It writes clear_surface and clears, like the clear_surface method: both are declared
+        return false;
+    }
+
+    bool ReleasesDrawLocks() const override {
+        return true;
+    }
+
     bool FrontMemoryWrites(const std::vector<u32>&, bool) override {
         return true;
     }
