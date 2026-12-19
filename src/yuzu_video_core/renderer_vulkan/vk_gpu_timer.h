@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <memory>
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -9,6 +10,7 @@
 namespace Vulkan {
 
 class Device;
+class PassProfile;
 class MasterSemaphore;
 
 class GpuTimer {
@@ -16,6 +18,11 @@ public:
     explicit GpuTimer(const Device& device, const MasterSemaphore& master_semaphore);
     ~GpuTimer();
 
+#ifdef NXEMU_VK_PASS_PROFILE
+    void StartWorker();
+    static void NextFrame();
+    void BeginProfile(vk::CommandBuffer cmdbuf, vk::CommandBuffer& main);
+#endif
     void Begin(vk::CommandBuffer cmdbuf);
     void End(vk::CommandBuffer cmdbuf, u64 tick);
 
@@ -28,6 +35,9 @@ private:
     const Device& device;
     const MasterSemaphore& master_semaphore;
     vk::QueryPool pool;
+#ifdef NXEMU_VK_PASS_PROFILE
+    std::unique_ptr<PassProfile> profile;
+#endif
     bool unsupported = false;
     double period = 0.0;
     u64 mask = 0;

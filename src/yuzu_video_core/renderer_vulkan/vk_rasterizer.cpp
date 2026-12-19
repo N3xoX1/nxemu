@@ -37,6 +37,9 @@
 #include "yuzu_video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_rasterizer.h"
+#ifdef NXEMU_VK_PASS_PROFILE
+#include "yuzu_video_core/renderer_vulkan/vk_gpu_timer.h"
+#endif
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
@@ -1469,6 +1472,12 @@ RasterizerVulkan::FrameDraws RasterizerVulkan::TakeFrameDraws() {
 }
 
 void RasterizerVulkan::TickFrame() {
+#ifdef NXEMU_VK_PASS_PROFILE
+    static const bool profile_passes = std::getenv("NXEMU_VK_PASS_CSV") != nullptr;
+    if (profile_passes) {
+        scheduler.Record([](vk::CommandBuffer) { GpuTimer::NextFrame(); });
+    }
+#endif
     if (coherence_mode != VideoCommon::Coherence::ManagerMode::Off) [[unlikely]] {
         coherence_manager.OnFrame();
     }

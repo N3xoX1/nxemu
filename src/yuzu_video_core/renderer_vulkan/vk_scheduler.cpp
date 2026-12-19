@@ -233,6 +233,9 @@ bool Scheduler::UpdateGraphicsPushConstants(VkPipelineLayout layout, const void*
 
 void Scheduler::WorkerThread(std::stop_token stop_token) {
     Common::SetCurrentThreadName("VulkanWorker");
+#ifdef NXEMU_VK_PASS_PROFILE
+    gpu_timer->StartWorker();
+#endif
 #ifdef __APPLE__
     Common::SetCurrentThreadPriority(Common::ThreadPriority::Critical);
 #endif
@@ -366,6 +369,9 @@ void Scheduler::AllocateWorkerCommandBuffer() {
         // GPU time starts before the uploads, which run first
         OpenWorkerUploadBuffer();
         gpu_timer->Begin(current_upload_cmdbuf);
+#ifdef NXEMU_VK_PASS_PROFILE
+        gpu_timer->BeginProfile(current_upload_cmdbuf, current_cmdbuf);
+#endif
     } else {
         gpu_timer->Begin(current_cmdbuf);
     }

@@ -31,6 +31,11 @@
       <PreprocessorDefinitions>NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(NxVkPassProfile)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>NXEMU_VK_PASS_PROFILE=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <!-- msbuild /p:NxCoherenceObserver=true builds the GPU memory coherency observer -->
   <ItemDefinitionGroup Condition="'$(NxCoherenceObserver)'=='true'">
     <ClCompile>
@@ -224,6 +229,7 @@
     <ClInclude Include="renderer_vulkan\vk_display.h" />
     <ClInclude Include="renderer_vulkan\vk_fence_manager.h" />
     <ClInclude Include="renderer_vulkan\vk_gpu_timer.h" />
+    <ClInclude Include="renderer_vulkan\vk_pass_profile.h" />
     <ClInclude Include="renderer_vulkan\vk_graphics_pipeline.h" />
     <ClInclude Include="renderer_vulkan\vk_master_semaphore.h" />
     <ClInclude Include="renderer_vulkan\vk_pipeline_cache.h" />
