@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/expected.h"
+#include "common/expected.h"
 #include "yuzu_common/socket_types.h"
 #include "core/hle/service/service.h"
 #include "core/hle/service/sockets/sockets.h"

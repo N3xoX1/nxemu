@@ -19,7 +19,7 @@
 #include "yuzu_common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/math_util.h"
+#include "common/math_util.h"
 #include "yuzu_video_core/bindings/draw_bindings.h"
 #include "yuzu_video_core/engines/const_buffer_info.h"
 #include "yuzu_video_core/engines/engine_interface.h"

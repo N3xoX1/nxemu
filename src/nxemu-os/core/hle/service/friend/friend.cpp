@@ -4,6 +4,7 @@
 #include <queue>
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/uuid.h"
+#include "yuzu_common/common_types.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/acc/errors.h"

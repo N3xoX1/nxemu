@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <array>
+#include <cstdint>
+#include <limits>
 #include <utility>
 
 #ifdef _MSC_VER
@@ -14,50 +17,52 @@
 #include <cstring>
 #endif
 
-#include "yuzu_common/common_types.h"
+namespace Common
+{
 
-namespace Common {
-
-// This function multiplies 2 u64 values and divides it by a u64 value.
-[[nodiscard]] static inline u64 MultiplyAndDivide64(u64 a, u64 b, u64 d) {
+// This function multiplies 2 uint64_t values and divides it by a uint64_t value.
+[[nodiscard]] static inline uint64_t MultiplyAndDivide64(uint64_t a, uint64_t b, uint64_t d)
+{
 #ifdef _MSC_VER
-    u128 r{};
+    std::array<uint64_t, 2> r{};
     r[0] = _umul128(a, b, &r[1]);
-    u64 remainder;
+    uint64_t remainder;
 #if _MSC_VER < 1923
     return udiv128(r[1], r[0], d, &remainder);
 #else
     return _udiv128(r[1], r[0], d, &remainder);
 #endif
 #else
-    const u64 diva = a / d;
-    const u64 moda = a % d;
-    const u64 divb = b / d;
-    const u64 modb = b % d;
+    const uint64_t diva = a / d;
+    const uint64_t moda = a % d;
+    const uint64_t divb = b / d;
+    const uint64_t modb = b % d;
     return diva * b + moda * divb + moda * modb / d;
 #endif
 }
 
-// This function multiplies 2 u64 values and produces a u128 value;
-[[nodiscard]] static inline u128 Multiply64Into128(u64 a, u64 b) {
-    u128 result;
+// This function multiplies 2 uint64_t values and produces a 128-bit value;
+[[nodiscard]] static inline std::array<uint64_t, 2> Multiply64Into128(uint64_t a, uint64_t b)
+{
+    std::array<uint64_t, 2> result;
 #ifdef _MSC_VER
     result[0] = _umul128(a, b, &result[1]);
 #else
     unsigned __int128 tmp = a;
     tmp *= b;
-    std::memcpy(&result, &tmp, sizeof(u128));
+    std::memcpy(&result, &tmp, sizeof(std::array<uint64_t, 2>));
 #endif
     return result;
 }
 
-[[nodiscard]] static inline u64 GetFixedPoint64Factor(u64 numerator, u64 divisor) {
+[[nodiscard]] static inline uint64_t GetFixedPoint64Factor(uint64_t numerator, uint64_t divisor)
+{
 #ifdef __SIZEOF_INT128__
     const auto base = static_cast<unsigned __int128>(numerator) << 64ULL;
-    return static_cast<u64>(base / divisor);
+    return static_cast<uint64_t>(base / divisor);
 #elif defined(_M_X64) || defined(_M_ARM64)
-    std::array<u64, 2> r = {0, numerator};
-    u64 remainder;
+    std::array<uint64_t, 2> r = {0, numerator};
+    uint64_t remainder;
 #if _MSC_VER < 1923
     return udiv128(r[1], r[0], divisor, &remainder);
 #else
@@ -65,51 +70,54 @@ namespace Common {
 #endif
 #else
     // This one is bit more inaccurate.
-    return MultiplyAndDivide64(std::numeric_limits<u64>::max(), numerator, divisor);
+    return MultiplyAndDivide64(std::numeric_limits<uint64_t>::max(), numerator, divisor);
 #endif
 }
 
-[[nodiscard]] static inline u64 MultiplyHigh(u64 a, u64 b) {
+[[nodiscard]] static inline uint64_t MultiplyHigh(uint64_t a, uint64_t b)
+{
 #ifdef __SIZEOF_INT128__
     return (static_cast<unsigned __int128>(a) * static_cast<unsigned __int128>(b)) >> 64;
 #elif defined(_M_X64) || defined(_M_ARM64)
     return __umulh(a, b); // MSVC
 #else
     // Generic fallback
-    const u64 a_lo = u32(a);
-    const u64 a_hi = a >> 32;
-    const u64 b_lo = u32(b);
-    const u64 b_hi = b >> 32;
+    const uint64_t a_lo = uint32_t(a);
+    const uint64_t a_hi = a >> 32;
+    const uint64_t b_lo = uint32_t(b);
+    const uint64_t b_hi = b >> 32;
 
-    const u64 a_x_b_hi = a_hi * b_hi;
-    const u64 a_x_b_mid = a_hi * b_lo;
-    const u64 b_x_a_mid = b_hi * a_lo;
-    const u64 a_x_b_lo = a_lo * b_lo;
+    const uint64_t a_x_b_hi = a_hi * b_hi;
+    const uint64_t a_x_b_mid = a_hi * b_lo;
+    const uint64_t b_x_a_mid = b_hi * a_lo;
+    const uint64_t a_x_b_lo = a_lo * b_lo;
 
-    const u64 carry_bit = (static_cast<u64>(static_cast<u32>(a_x_b_mid)) +
-                           static_cast<u64>(static_cast<u32>(b_x_a_mid)) + (a_x_b_lo >> 32)) >>
-                          32;
+    const uint64_t carry_bit = (static_cast<uint64_t>(static_cast<uint32_t>(a_x_b_mid)) +
+                                static_cast<uint64_t>(static_cast<uint32_t>(b_x_a_mid)) + (a_x_b_lo >> 32)) >>
+                               32;
 
-    const u64 multhi = a_x_b_hi + (a_x_b_mid >> 32) + (b_x_a_mid >> 32) + carry_bit;
+    const uint64_t multhi = a_x_b_hi + (a_x_b_mid >> 32) + (b_x_a_mid >> 32) + carry_bit;
 
     return multhi;
 #endif
 }
 
-// This function divides a u128 by a u32 value and produces two u64 values:
+// This function divides a 128-bit value by a uint32_t value and produces two uint64_t values:
 // the result of division and the remainder
-[[nodiscard]] static inline std::pair<u64, u64> Divide128On32(u128 dividend, u32 divisor) {
-    u64 remainder = dividend[0] % divisor;
-    u64 accum = dividend[0] / divisor;
+[[nodiscard]] static inline std::pair<uint64_t, uint64_t> Divide128On32(std::array<uint64_t, 2> dividend, uint32_t divisor)
+{
+    uint64_t remainder = dividend[0] % divisor;
+    uint64_t accum = dividend[0] / divisor;
     if (dividend[1] == 0)
         return {accum, remainder};
     // We ignore dividend[1] / divisor as that overflows
-    const u64 first_segment = (dividend[1] % divisor) << 32;
+    const uint64_t first_segment = (dividend[1] % divisor) << 32;
     accum += (first_segment / divisor) << 32;
-    const u64 second_segment = (first_segment % divisor) << 32;
+    const uint64_t second_segment = (first_segment % divisor) << 32;
     accum += (second_segment / divisor);
     remainder += second_segment % divisor;
-    if (remainder >= divisor) {
+    if (remainder >= divisor)
+    {
         accum++;
         remainder -= divisor;
     }

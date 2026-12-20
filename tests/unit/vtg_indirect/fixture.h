@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include "yuzu_common/virtual_buffer.h"
+#include "common/virtual_buffer.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"

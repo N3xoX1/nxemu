@@ -3,7 +3,7 @@
 
 #include "common/asserts.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 #include "core/hle/kernel/k_scheduler.h"
 #include "core/hle/kernel/k_scoped_scheduler_lock_and_sleep.h"
 #include "core/hle/kernel/k_synchronization_object.h"

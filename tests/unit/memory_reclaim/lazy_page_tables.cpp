@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "yuzu_video_core/multi_level_page_table.h"
-#include "yuzu_common/virtual_buffer.h"
+#include "common/virtual_buffer.h"
 
 #ifdef _WIN32
 #include <windows.h>

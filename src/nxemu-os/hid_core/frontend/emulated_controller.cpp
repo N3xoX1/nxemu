@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <yuzu_common/scope_exit.h>
+#include <yuzu_common/common_types.h>
 #include <yuzu_common/logging/log.h>
 
 #include "hid_core/frontend/emulated_controller.h"

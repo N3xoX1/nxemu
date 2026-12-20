@@ -6,6 +6,7 @@
 #include <mutex>
 
 #include "yuzu_common/uuid.h"
+#include "yuzu_common/common_types.h"
 #include "core/hle/service/psc/time/clocks/steady_clock_core.h"
 
 namespace Core {

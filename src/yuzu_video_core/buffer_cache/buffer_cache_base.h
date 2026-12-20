@@ -11,13 +11,14 @@
 #include <memory>
 #include <mutex>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/div_ceil.h"
+#include "common/div_ceil.h"
 #include "yuzu_common/literals.h"
 #include "yuzu_video_core/lru_cache.h"
 #include "yuzu_common/range_sets.h"
@@ -165,6 +166,8 @@ public:
     std::array<TextureBufferBinding, NUM_TEXTURE_BUFFERS> compute_texture_buffers;
 
     std::array<u32, NUM_STAGES> enabled_uniform_buffer_masks{};
+    /// Graphics uniform slots whose last bind used stream memory or guest memory in place
+    std::array<u32, NUM_STAGES> ephemeral_uniform_masks{};
     u32 enabled_compute_uniform_buffer_mask = 0;
 
     const UniformBufferSizes* uniform_buffer_sizes{};
@@ -188,6 +191,18 @@ public:
     u32 uniform_buffer_skip_cache_size = DEFAULT_SKIP_CACHE_SIZE;
 
     bool has_deleted_buffers = false;
+
+    /// What WatchedUniformBuffer last found in the device range of a slot it resolves itself,
+    /// valid while no buffer was registered or unregistered since
+    struct WatchedRange {
+        DAddr begin{};
+        DAddr end{};
+        u64 generation{};
+        u32 whole = ~0U;
+        bool empty{};
+    };
+    std::array<std::array<WatchedRange, NUM_GRAPHICS_UNIFORM_BUFFERS>, NUM_STAGES>
+        watched_ranges{};
 };
 
 template <class P>
@@ -356,6 +371,76 @@ public:
     /// Per-buffer write version (bumped on any CPU/engine/DMA/GPU write overlapping the buffer)
     [[nodiscard]] u32 BufferWriteVersion(BufferId id) const noexcept {
         return id ? slot_buffers[id].WriteVersion() : 0U;
+    }
+
+    /// The host buffer and write version a published set watches for the uniform slot whose
+    /// device range is [begin, end). A slot read only for its texture handles is never resolved:
+    /// the buffer holding the whole range stands in for it. Otherwise the slot keeps no buffer
+    /// and the version sums those of the buffers holding parts of the range.
+    [[nodiscard]] std::pair<u32, u32> WatchedUniformBuffer(size_t stage, u32 index, DAddr begin,
+                                                           DAddr end) const noexcept {
+        BufferId id = channel_state->uniform_buffers[stage][index].buffer_id;
+        if (id) {
+            return {id.index, slot_buffers[id].WriteVersion()};
+        }
+        if (begin >= end) {
+            // Disabled: nothing to watch
+            return {BufferId{}.index, 0U};
+        }
+        // The page table changes only when buffers are registered or unregistered
+        auto& memo = channel_state->watched_ranges[stage][index];
+        if (memo.generation == page_table_generation && memo.begin == begin && memo.end == end) {
+            if (memo.whole != ~0U) {
+                return {memo.whole, slot_buffers[BufferId{memo.whole}].WriteVersion()};
+            }
+            if (memo.empty) {
+                return {BufferId{}.index, 0U};
+            }
+        }
+        bool any = false;
+        const std::optional<u32> sum = RangeWriteVersion(begin, end, &id, &any);
+        if (!sum) {
+            // Not a range to walk: always checked again, as NULL_BUFFER_ID
+            return {NULL_BUFFER_ID.index, 0U};
+        }
+        memo = {
+            .begin = begin,
+            .end = end,
+            .generation = page_table_generation,
+            .whole = id ? id.index : ~0U,
+            .empty = !any,
+        };
+        return id ? std::pair<u32, u32>{id.index, slot_buffers[id].WriteVersion()}
+                  : std::pair<u32, u32>{BufferId{}.index, *sum};
+    }
+
+    /// The write version to compare with one WatchedUniformBuffer returned for [begin, end).
+    /// A buffer created over part of a range that had none changes the sum.
+    [[nodiscard]] u32 WatchedWriteVersion(u32 index, DAddr begin, DAddr end) const noexcept {
+        const BufferId id{index};
+        if (id) {
+            return slot_buffers[id].WriteVersion();
+        }
+        return RangeWriteVersion(begin, end, nullptr).value_or(0U);
+    }
+
+    /// Counter of buffer content changes: uploads and writes
+    [[nodiscard]] u64 ContentVersion() const noexcept {
+        return content_version;
+    }
+
+    /// True when the last bind of a graphics uniform slot copied its bytes or read guest memory in
+    /// place: a later GPU write to the range does not reach what the shader reads
+    [[nodiscard]] bool IsUniformEphemeral(size_t stage, u32 index) const noexcept {
+        return ((channel_state->ephemeral_uniform_masks[stage] >> index) & 1U) != 0;
+    }
+
+    /// True when the content of the host buffer of a graphics uniform slot changed after
+    /// ContentVersion() returned @p version
+    [[nodiscard]] bool UniformContentChangedSince(size_t stage, u32 index,
+                                                  u64 version) const noexcept {
+        const BufferId id = channel_state->uniform_buffers[stage][index].buffer_id;
+        return id && slot_buffers[id].content_version > version;
     }
 
     /// Binds the storage and texture buffers of a stage, after its uniform buffers
@@ -656,6 +741,39 @@ private:
         }
     }
 
+    /// Sum of the write versions of the buffers holding parts of [begin, end), with the buffer
+    /// holding all of it in @p whole when one does, and in @p any whether one holds a part.
+    /// Nullopt for a range too large to walk.
+    [[nodiscard]] std::optional<u32> RangeWriteVersion(DAddr begin, DAddr end, BufferId* whole,
+                                                       bool* any = nullptr) const noexcept {
+        // Uniform ranges are at most 64 KiB
+        static constexpr u64 MAX_WALKED_PAGES = 4;
+        if (begin == 0 || begin >= end ||
+            ((end - 1) >> CACHING_PAGEBITS) - (begin >> CACHING_PAGEBITS) >= MAX_WALKED_PAGES ||
+            ((end - 1) >> CACHING_PAGEBITS) >= page_table.size()) {
+            return std::nullopt;
+        }
+        u32 sum = 0;
+        const u64 page_end = ((end - 1) >> CACHING_PAGEBITS) + 1;
+        for (u64 page = begin >> CACHING_PAGEBITS; page < page_end;) {
+            const BufferId buffer_id = page_table[page];
+            if (!buffer_id) {
+                ++page;
+                continue;
+            }
+            const Buffer& buffer = slot_buffers[buffer_id];
+            sum += buffer.WriteVersion();
+            if (any) {
+                *any = true;
+            }
+            if (whole && buffer.IsInBounds(begin, end - begin)) {
+                *whole = buffer_id;
+            }
+            page = Common::DivCeil(buffer.CpuAddr() + buffer.SizeBytes(), CACHING_PAGESIZE);
+        }
+        return sum;
+    }
+
     template <typename Func>
     void ForEachBufferInRange(DAddr device_addr, u64 size, Func&& func) {
         const u64 page_end = Common::DivCeil(device_addr + size, CACHING_PAGESIZE);
@@ -683,7 +801,10 @@ private:
 
     void BindHostGraphicsUniformBuffers(size_t stage);
 
+    /// Returns true when the binding used ephemeral per-tick memory (stream or in-place hold)
     bool BindHostGraphicsUniformBuffer(size_t stage, u32 index);
+
+    bool BindHostGraphicsUniformBufferData(size_t stage, u32 index);
 
     void BindHostGraphicsStorageBuffers(size_t stage);
 
@@ -1101,6 +1222,8 @@ private:
     u64 buffer_deletions = 0;
 
     std::array<BufferId, ((1ULL << 34) >> CACHING_PAGEBITS)> page_table;
+    /// Raised each time a buffer is registered in or unregistered from page_table
+    u64 page_table_generation = 1;
     Common::ScratchBuffer<u8> tmp_buffer;
 };
 } // namespace VideoCommon

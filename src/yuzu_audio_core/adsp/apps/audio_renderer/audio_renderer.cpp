@@ -10,6 +10,7 @@
 #include "yuzu_audio_core/sink/sink.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/common_types.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 

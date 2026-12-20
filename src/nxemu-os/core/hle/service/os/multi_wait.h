@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/hle/service/os/multi_wait_holder.h"
+#include "yuzu_common/common_types.h"
 
 namespace Kernel {
 class KernelCore;

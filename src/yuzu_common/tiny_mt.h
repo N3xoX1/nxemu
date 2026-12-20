@@ -3,43 +3,50 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 
-#include "yuzu_common/alignment.h"
-#include "yuzu_common/common_types.h"
+#include "common/alignment.h"
 
-namespace Common {
+namespace Common
+{
 
 // Implementation of TinyMT (mersenne twister RNG).
 // Like Nintendo, we will use the sample parameters.
-class TinyMT {
+class TinyMT
+{
 public:
     static constexpr std::size_t NumStateWords = 4;
 
-    struct State {
-        std::array<u32, NumStateWords> data{};
+    struct State
+    {
+        std::array<uint32_t, NumStateWords> data{};
     };
 
 private:
-    static constexpr u32 ParamMat1 = 0x8F7011EE;
-    static constexpr u32 ParamMat2 = 0xFC78FF1F;
-    static constexpr u32 ParamTmat = 0x3793FDFF;
+    static constexpr uint32_t ParamMat1 = 0x8F7011EE;
+    static constexpr uint32_t ParamMat2 = 0xFC78FF1F;
+    static constexpr uint32_t ParamTmat = 0x3793FDFF;
 
-    static constexpr u32 ParamMult = 0x6C078965;
-    static constexpr u32 ParamPlus = 0x0019660D;
-    static constexpr u32 ParamXor = 0x5D588B65;
+    static constexpr uint32_t ParamMult = 0x6C078965;
+    static constexpr uint32_t ParamPlus = 0x0019660D;
+    static constexpr uint32_t ParamXor = 0x5D588B65;
 
-    static constexpr u32 TopBitmask = 0x7FFFFFFF;
+    static constexpr uint32_t TopBitmask = 0x7FFFFFFF;
 
     static constexpr int MinimumInitIterations = 8;
     static constexpr int NumDiscardedInitOutputs = 8;
 
-    static constexpr u32 XorByShifted27(u32 value) {
+    static constexpr uint32_t XorByShifted27(uint32_t value)
+    {
         return value ^ (value >> 27);
     }
 
-    static constexpr u32 XorByShifted30(u32 value) {
+    static constexpr uint32_t XorByShifted30(uint32_t value)
+    {
         return value ^ (value >> 30);
     }
 
@@ -48,50 +55,56 @@ private:
 
 private:
     // Internal API.
-    void FinalizeInitialization() {
-        const u32 state0 = this->state.data[0] & TopBitmask;
-        const u32 state1 = this->state.data[1];
-        const u32 state2 = this->state.data[2];
-        const u32 state3 = this->state.data[3];
+    void FinalizeInitialization()
+    {
+        const uint32_t state0 = this->state.data[0] & TopBitmask;
+        const uint32_t state1 = this->state.data[1];
+        const uint32_t state2 = this->state.data[2];
+        const uint32_t state3 = this->state.data[3];
 
-        if (state0 == 0 && state1 == 0 && state2 == 0 && state3 == 0) {
+        if (state0 == 0 && state1 == 0 && state2 == 0 && state3 == 0)
+        {
             this->state.data[0] = 'T';
             this->state.data[1] = 'I';
             this->state.data[2] = 'N';
             this->state.data[3] = 'Y';
         }
 
-        for (int i = 0; i < NumDiscardedInitOutputs; i++) {
+        for (int i = 0; i < NumDiscardedInitOutputs; i++)
+        {
             this->GenerateRandomU32();
         }
     }
 
-    u32 GenerateRandomU24() {
+    uint32_t GenerateRandomU24()
+    {
         return (this->GenerateRandomU32() >> 8);
     }
 
-    static void GenerateInitialValuePlus(TinyMT::State* state, int index, u32 value) {
-        u32& state0 = state->data[(index + 0) % NumStateWords];
-        u32& state1 = state->data[(index + 1) % NumStateWords];
-        u32& state2 = state->data[(index + 2) % NumStateWords];
-        u32& state3 = state->data[(index + 3) % NumStateWords];
+    static void GenerateInitialValuePlus(TinyMT::State * state, int index, uint32_t value)
+    {
+        uint32_t & state0 = state->data[(index + 0) % NumStateWords];
+        uint32_t & state1 = state->data[(index + 1) % NumStateWords];
+        uint32_t & state2 = state->data[(index + 2) % NumStateWords];
+        uint32_t & state3 = state->data[(index + 3) % NumStateWords];
 
-        const u32 x = XorByShifted27(state0 ^ state1 ^ state3) * ParamPlus;
-        const u32 y = x + index + value;
+        const uint32_t x = XorByShifted27(state0 ^ state1 ^ state3) * ParamPlus;
+        const uint32_t y = x + index + value;
 
         state0 = y;
         state1 += x;
         state2 += y;
     }
 
-    static void GenerateInitialValueXor(TinyMT::State* state, int index) {
-        u32& state0 = state->data[(index + 0) % NumStateWords];
-        u32& state1 = state->data[(index + 1) % NumStateWords];
-        u32& state2 = state->data[(index + 2) % NumStateWords];
-        u32& state3 = state->data[(index + 3) % NumStateWords];
+    static void GenerateInitialValueXor(TinyMT::State * state, int index)
+    {
+        uint32_t & state0 = state->data[(index + 0) % NumStateWords];
+        uint32_t & state1 = state->data[(index + 1) % NumStateWords];
+        uint32_t & state2 = state->data[(index + 2) % NumStateWords];
+        uint32_t & state3 = state->data[(index + 3) % NumStateWords];
 
-        const u32 x = XorByShifted27(state0 + state1 + state3) * ParamXor;
-        const u32 y = x - index;
+        const uint32_t x = XorByShifted27(state0 + state1 + state3) * ParamXor;
+        const uint32_t y = x - index;
 
         state0 = y;
         state1 ^= x;
@@ -104,21 +117,24 @@ public:
     // Public API.
 
     // Initialization.
-    void Initialize(u32 seed) {
+    void Initialize(uint32_t seed)
+    {
         this->state.data[0] = seed;
         this->state.data[1] = ParamMat1;
         this->state.data[2] = ParamMat2;
         this->state.data[3] = ParamTmat;
 
-        for (int i = 1; i < MinimumInitIterations; i++) {
-            const u32 mixed = XorByShifted30(this->state.data[(i - 1) % NumStateWords]);
+        for (int i = 1; i < MinimumInitIterations; i++)
+        {
+            const uint32_t mixed = XorByShifted30(this->state.data[(i - 1) % NumStateWords]);
             this->state.data[i % NumStateWords] ^= mixed * ParamMult + i;
         }
 
         this->FinalizeInitialization();
     }
 
-    void Initialize(const u32* seed, int seed_count) {
+    void Initialize(const uint32_t * seed, int seed_count)
+    {
         this->state.data[0] = 0;
         this->state.data[1] = ParamMat1;
         this->state.data[2] = ParamMat2;
@@ -129,12 +145,14 @@ public:
 
             GenerateInitialValuePlus(&this->state, 0, seed_count);
 
-            for (int i = 0; i < num_init_iterations; i++) {
+            for (int i = 0; i < num_init_iterations; i++)
+            {
                 GenerateInitialValuePlus(&this->state, (i + 1) % NumStateWords,
                                          (i < seed_count) ? seed[i] : 0);
             }
 
-            for (int i = 0; i < static_cast<int>(NumStateWords); i++) {
+            for (int i = 0; i < static_cast<int>(NumStateWords); i++)
+            {
                 GenerateInitialValueXor(&this->state,
                                         (i + 1 + num_init_iterations) % NumStateWords);
             }
@@ -144,58 +162,66 @@ public:
     }
 
     // State management.
-    void GetState(TinyMT::State& out) const {
+    void GetState(TinyMT::State & out) const
+    {
         out.data = this->state.data;
     }
 
-    void SetState(const TinyMT::State& state_) {
+    void SetState(const TinyMT::State & state_)
+    {
         this->state.data = state_.data;
     }
 
     // Random generation.
-    void GenerateRandomBytes(void* dst, std::size_t size) {
+    void GenerateRandomBytes(void * dst, std::size_t size)
+    {
         const uintptr_t start = reinterpret_cast<uintptr_t>(dst);
         const uintptr_t end = start + size;
         const uintptr_t aligned_start = Common::AlignUp(start, 4);
         const uintptr_t aligned_end = Common::AlignDown(end, 4);
 
         // Make sure we're aligned.
-        if (start < aligned_start) {
-            const u32 rnd = this->GenerateRandomU32();
+        if (start < aligned_start)
+        {
+            const uint32_t rnd = this->GenerateRandomU32();
             std::memcpy(dst, &rnd, aligned_start - start);
         }
 
         // Write as many aligned u32s as we can.
         {
-            u32* cur_dst = reinterpret_cast<u32*>(aligned_start);
-            u32* const end_dst = reinterpret_cast<u32*>(aligned_end);
+            uint32_t * cur_dst = reinterpret_cast<uint32_t *>(aligned_start);
+            uint32_t * const end_dst = reinterpret_cast<uint32_t *>(aligned_end);
 
-            while (cur_dst < end_dst) {
+            while (cur_dst < end_dst)
+            {
                 *(cur_dst++) = this->GenerateRandomU32();
             }
         }
 
         // Handle any leftover unaligned data.
-        if (aligned_end < end) {
-            const u32 rnd = this->GenerateRandomU32();
-            std::memcpy(reinterpret_cast<void*>(aligned_end), &rnd, end - aligned_end);
+        if (aligned_end < end)
+        {
+            const uint32_t rnd = this->GenerateRandomU32();
+            std::memcpy(reinterpret_cast<void *>(aligned_end), &rnd, end - aligned_end);
         }
     }
 
-    u32 GenerateRandomU32() {
+    uint32_t GenerateRandomU32()
+    {
         // Advance state.
-        const u32 x0 =
+        const uint32_t x0 =
             (this->state.data[0] & TopBitmask) ^ this->state.data[1] ^ this->state.data[2];
-        const u32 y0 = this->state.data[3];
-        const u32 x1 = x0 ^ (x0 << 1);
-        const u32 y1 = y0 ^ (y0 >> 1) ^ x1;
+        const uint32_t y0 = this->state.data[3];
+        const uint32_t x1 = x0 ^ (x0 << 1);
+        const uint32_t y1 = y0 ^ (y0 >> 1) ^ x1;
 
-        const u32 state0 = this->state.data[1];
-        u32 state1 = this->state.data[2];
-        u32 state2 = x1 ^ (y1 << 10);
-        const u32 state3 = y1;
+        const uint32_t state0 = this->state.data[1];
+        uint32_t state1 = this->state.data[2];
+        uint32_t state2 = x1 ^ (y1 << 10);
+        const uint32_t state3 = y1;
 
-        if ((y1 & 1) != 0) {
+        if ((y1 & 1) != 0)
+        {
             state1 ^= ParamMat1;
             state2 ^= ParamMat2;
         }
@@ -206,44 +232,48 @@ public:
         this->state.data[3] = state3;
 
         // Temper.
-        const u32 t1 = state0 + (state2 >> 8);
-        u32 t0 = state3 ^ t1;
+        const uint32_t t1 = state0 + (state2 >> 8);
+        uint32_t t0 = state3 ^ t1;
 
-        if ((t1 & 1) != 0) {
+        if ((t1 & 1) != 0)
+        {
             t0 ^= ParamTmat;
         }
 
         return t0;
     }
 
-    u64 GenerateRandomU64() {
-        const u32 lo = this->GenerateRandomU32();
-        const u32 hi = this->GenerateRandomU32();
-        return (u64{hi} << 32) | u64{lo};
+    uint64_t GenerateRandomU64()
+    {
+        const uint32_t lo = this->GenerateRandomU32();
+        const uint32_t hi = this->GenerateRandomU32();
+        return (uint64_t{hi} << 32) | uint64_t{lo};
     }
 
-    float GenerateRandomF32() {
+    float GenerateRandomF32()
+    {
         // Floats have 24 bits of mantissa.
-        constexpr u32 MantissaBits = 24;
+        constexpr uint32_t MantissaBits = 24;
         return static_cast<float>(GenerateRandomU24()) * (1.0f / (1U << MantissaBits));
     }
 
-    double GenerateRandomF64() {
+    double GenerateRandomF64()
+    {
         // Doubles have 53 bits of mantissa.
         // The smart way to generate 53 bits of random would be to use 32 bits
         // from the first rnd32() call, and then 21 from the second.
         // Nintendo does not. They use (32 - 5) = 27 bits from the first rnd32()
         // call, and (32 - 6) bits from the second. We'll do what they do, but
         // There's not a clear reason why.
-        constexpr u32 MantissaBits = 53;
-        constexpr u32 Shift1st = (64 - MantissaBits) / 2;
-        constexpr u32 Shift2nd = (64 - MantissaBits) - Shift1st;
+        constexpr uint32_t MantissaBits = 53;
+        constexpr uint32_t Shift1st = (64 - MantissaBits) / 2;
+        constexpr uint32_t Shift2nd = (64 - MantissaBits) - Shift1st;
 
-        const u32 first = (this->GenerateRandomU32() >> Shift1st);
-        const u32 second = (this->GenerateRandomU32() >> Shift2nd);
+        const uint32_t first = (this->GenerateRandomU32() >> Shift1st);
+        const uint32_t second = (this->GenerateRandomU32() >> Shift2nd);
 
-        return (1.0 * first * (u64{1} << (32 - Shift2nd)) + second) *
-               (1.0 / (u64{1} << MantissaBits));
+        return (1.0 * first * (uint64_t{1} << (32 - Shift2nd)) + second) *
+               (1.0 / (uint64_t{1} << MantissaBits));
     }
 };
 

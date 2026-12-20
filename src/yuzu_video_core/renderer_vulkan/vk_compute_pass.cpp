@@ -9,11 +9,11 @@
 
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "common/asserts.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/div_ceil.h"
-#include "yuzu_common/vector_math.h"
+#include "common/div_ceil.h"
+#include "common/vector_math.h"
 #include "yuzu_video_core/host_shaders/astc_decoder_comp_spv.h"
 #include "yuzu_video_core/host_shaders/convert_msaa_to_non_msaa_comp_spv.h"
 #include "yuzu_video_core/host_shaders/convert_non_msaa_to_msaa_comp_spv.h"

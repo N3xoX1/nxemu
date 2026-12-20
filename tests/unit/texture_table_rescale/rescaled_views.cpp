@@ -205,11 +205,16 @@ void GraphicsTable() {
 void ComputeTable() {
     Fixture f;
     WriteAliasedTable(f);
-    f.cache->SynchronizeComputeDescriptors();
-    f.CheckTable(f.cache->PrepareComputeTextureTable(LAST_IMAGE + 1, 1), ALIASED_TABLE);
+    VideoCommon::IR::ComputeCommand compute{};
+    compute.texture_table = TABLE_ADDRESS;
+    compute.texture_table_size = LAST_IMAGE + 1;
+    compute.sampler_table = TABLE_ADDRESS + 0x10000;
+    compute.sampler_table_size = 1;
+    f.cache->SynchronizeComputeDescriptors(compute);
+    f.CheckTable(f.cache->PrepareComputeTextureTable(compute, LAST_IMAGE + 1, 1), ALIASED_TABLE);
     f.DrawScaledTarget(SHARED_ADDRESS);
-    f.cache->SynchronizeComputeDescriptors();
-    f.CheckTable(f.cache->PrepareComputeTextureTable(LAST_IMAGE + 1, 1), ALIASED_TABLE);
+    f.cache->SynchronizeComputeDescriptors(compute);
+    f.CheckTable(f.cache->PrepareComputeTextureTable(compute, LAST_IMAGE + 1, 1), ALIASED_TABLE);
 }
 
 /// DrawTexture looks its texture up by index

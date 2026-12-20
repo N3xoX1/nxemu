@@ -21,7 +21,7 @@
 #include "frontend/emu_window.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/nvdata.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "common/asserts.h"
 #include "yuzu_video_core/cdma_pusher.h"
 #include "yuzu_video_core/composite_request.h"

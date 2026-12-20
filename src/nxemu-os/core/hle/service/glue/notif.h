@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "yuzu_common/uuid.h"
+#include "yuzu_common/common_types.h"
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
 

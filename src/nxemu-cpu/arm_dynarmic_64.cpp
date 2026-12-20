@@ -15,6 +15,7 @@
 #include <atomic>
 #include <limits>
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include <yuzu_common/logging/log.h>
 #include "arm_dynarmic.h"
 #include "arm_dynarmic_64.h"

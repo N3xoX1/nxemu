@@ -15,6 +15,7 @@
 #include "yuzu_audio_core/sink/sink.h"
 #include "yuzu_audio_core/sink/sink_stream.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/common_types.h"
 
 namespace Core {
 class System;

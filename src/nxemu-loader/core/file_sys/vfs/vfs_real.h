@@ -9,6 +9,7 @@
 #include <optional>
 #include <string_view>
 #include "yuzu_common/intrusive_list.h"
+#include "yuzu_common/common_types.h"
 #include "core/file_sys/vfs/vfs.h"
 
 namespace Common::FS {

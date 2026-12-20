@@ -8,8 +8,9 @@
 #include <string>
 #include <thread>
 
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "yuzu_common/uuid.h"
+#include "yuzu_common/common_types.h"
 #include "core/hle/result.h"
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/psc/time/common.h"

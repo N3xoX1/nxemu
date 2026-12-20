@@ -7,8 +7,8 @@
 #include <yuzu_common/fs/file.h>
 #include <yuzu_common/fs/fs.h>
 #include <yuzu_common/fs/path_util.h>
-#include <yuzu_common/interface_pointer.h>
-#include <yuzu_common/interface_pointer_def.h>
+#include <common/interface_pointer.h>
+#include <common/interface_pointer_def.h>
 #include <yuzu_common/param_package.h>
 
 template class InterfacePtr<IParamPackageList>;

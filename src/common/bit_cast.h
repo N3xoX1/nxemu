@@ -9,10 +9,12 @@
 #include <bit>
 #endif
 
-namespace Common {
+namespace Common
+{
 
 template <typename To, typename From>
-constexpr inline To BitCast(const From& from) {
+constexpr inline To BitCast(const From & from)
+{
 #ifdef __cpp_lib_bit_cast
     return std::bit_cast<To>(from);
 #else

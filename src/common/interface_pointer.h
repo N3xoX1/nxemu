@@ -1,13 +1,13 @@
 #pragma once
 #include <memory>
 
-template<typename InterfaceType>
+template <typename InterfaceType>
 class InterfacePtr
 {
 public:
     InterfacePtr();
-    InterfacePtr(InterfaceType*);
-    InterfacePtr(InterfacePtr&& other) noexcept;
+    InterfacePtr(InterfaceType *);
+    InterfacePtr(InterfacePtr && other) noexcept;
     ~InterfacePtr();
 
     InterfacePtr & operator=(InterfaceType * ptr);
@@ -27,7 +27,7 @@ protected:
     InterfaceType * m_ptr;
 };
 
-template<typename InterfaceType>
+template <typename InterfaceType>
 class InterfacePtrShared
 {
 public:
@@ -39,7 +39,7 @@ public:
 
     ~InterfacePtrShared() = default;
 
-    InterfacePtrShared & operator=(InterfaceType * ptr); 
+    InterfacePtrShared & operator=(InterfaceType * ptr);
     InterfacePtrShared & operator=(const InterfacePtrShared & other) = default;
     InterfacePtrShared & operator=(InterfacePtrShared && other) noexcept = default;
 

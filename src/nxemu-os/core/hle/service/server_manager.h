@@ -9,8 +9,9 @@
 #include <optional>
 #include <vector>
 
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/common_types.h"
 #include "core/hle/result.h"
 #include "core/hle/service/hle_ipc.h"
 #include "core/hle/service/os/multi_wait.h"

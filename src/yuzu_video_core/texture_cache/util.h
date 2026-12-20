@@ -9,7 +9,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/scratch_buffer.h"
+#include "common/scratch_buffer.h"
 
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/image_base.h"

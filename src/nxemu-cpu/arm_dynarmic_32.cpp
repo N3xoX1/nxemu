@@ -3,6 +3,7 @@
 
 #include "cpu_settings.h"
 #include "yuzu_common/literals.h"
+#include "yuzu_common/common_types.h"
 #include "arm_dynarmic.h"
 #include "arm_dynarmic_32.h"
 #include "host_float_mode.h"

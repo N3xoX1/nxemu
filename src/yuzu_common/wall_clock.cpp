@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_common/steady_clock.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/wall_clock.h"
 
 #if defined(_M_X64) || defined(ARCHITECTURE_x86_64)

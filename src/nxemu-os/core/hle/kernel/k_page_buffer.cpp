@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "common/asserts.h"
 #include "core/core.h"
 #include "core/device_memory.h"

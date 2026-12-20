@@ -16,7 +16,7 @@
 #include "common/dynamic_library.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 #include "vulkan_probe.h"
 
 #include <vulkan/vk_enum_string_helper.h>

@@ -15,8 +15,8 @@
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-module-spec/cpu.h>
-#include "yuzu_common/interface_pointer.h"
-#include "yuzu_common/interface_pointer_def.h"
+#include "common/interface_pointer.h"
+#include "common/interface_pointer_def.h"
 #include "yuzu_common/swap.h"
 #include "core/core.h"
 #include "core/file_sys/filesystem.h"

@@ -21,6 +21,7 @@
 #include <mmreg.h>
 #include <propidl.h>
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/string_util.h"
 #elif defined(__linux__) && !defined(__ANDROID__) && __has_include(<pulse/pulseaudio.h>)
 #define NXEMU_SPEAKERS_PULSE

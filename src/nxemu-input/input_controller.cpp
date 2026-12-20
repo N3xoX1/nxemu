@@ -6,7 +6,7 @@
 
 #include "input_controller.h"
 #include "input_settings.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 
 namespace
 {

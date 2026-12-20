@@ -6,7 +6,7 @@
 
 #include "yuzu_audio_core/adsp/apps/audio_renderer/command_list_processor.h"
 #include "yuzu_audio_core/renderer/command/effect/i3dl2_reverb.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 #include "yuzu_common/logging/formatter.h"
 
 namespace AudioCore::Renderer {

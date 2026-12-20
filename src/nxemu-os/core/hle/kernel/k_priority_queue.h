@@ -10,7 +10,7 @@
 #include "common/asserts.h"
 #include "core/hle/kernel/bit_set.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/concepts.h"
+#include "common/concepts.h"
 
 namespace Kernel {
 

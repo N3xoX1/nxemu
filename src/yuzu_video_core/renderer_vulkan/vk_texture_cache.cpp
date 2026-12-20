@@ -10,10 +10,11 @@
 #include <vector>
 #include <boost/container/small_vector.hpp>
 
-#include "yuzu_common/alignment.h"
-#include "yuzu_common/bit_cast.h"
+#include "common/alignment.h"
+#include "common/bit_cast.h"
 #include "yuzu_common/bit_util.h"
-#include "yuzu_common/virtual_buffer.h"
+#include "yuzu_common/common_types.h"
+#include "common/virtual_buffer.h"
 #include "yuzu_common/assert_format.h"
 #include "video_settings.h"
 
@@ -1042,6 +1043,10 @@ void TextureCacheRuntime::Finish() {
 
 u64 TextureCacheRuntime::GetReadbackTick() const {
     return scheduler.CurrentTick();
+}
+
+const std::atomic<u64>* TextureCacheRuntime::ReadbackTickSource() const {
+    return scheduler.GetMasterSemaphore().CurrentTickPtr();
 }
 
 bool TextureCacheRuntime::IsReadbackReady(u64 tick) const {

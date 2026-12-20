@@ -36,6 +36,7 @@
 #include <sys/syscall.h>
 #endif
 #include "yuzu_common/scope_exit.h"
+#include "yuzu_common/common_types.h"
 
 #ifndef MAP_NORESERVE
 #define MAP_NORESERVE 0
@@ -58,7 +59,7 @@
 #include <random>
 #include <vector>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/assert_format.h"
 #include "core/free_region_manager.h"
 #include "core/host_memory.h"

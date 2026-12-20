@@ -7,8 +7,9 @@
 #include "yuzu_audio_core/opus/decoder.h"
 #include "yuzu_audio_core/opus/hardware_opus.h"
 #include "yuzu_audio_core/opus/parameters.h"
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/swap.h"
+#include "yuzu_common/common_types.h"
 #include "core/core.h"
 #include "yuzu_common/logging/log.h"
 

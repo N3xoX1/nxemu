@@ -5,8 +5,10 @@
 #pragma once
 
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <type_traits>
+
 #include "yuzu_common/swap.h"
 
 /*
@@ -37,28 +39,28 @@
  *
  * union SomeRegister
  * {
- *     u32 hex;
+ *     uint32_t hex;
  *
- *     BitField<0,7,u32> first_seven_bits;     // unsigned
- *     BitField<7,8,u32> next_eight_bits;      // unsigned
- *     BitField<3,15,s32> some_signed_fields;  // signed
+ *     BitField<0,7,uint32_t> first_seven_bits;     // unsigned
+ *     BitField<7,8,uint32_t> next_eight_bits;      // unsigned
+ *     BitField<3,15,int32_t> some_signed_fields;  // signed
  * };
  *
  * This is equivalent to the little-endian specific code:
  *
  * union SomeRegister
  * {
- *     u32 hex;
+ *     uint32_t hex;
  *
  *     struct
  *     {
- *         u32 first_seven_bits : 7;
- *         u32 next_eight_bits : 8;
+ *         uint32_t first_seven_bits : 7;
+ *         uint32_t next_eight_bits : 8;
  *     };
  *     struct
  *     {
- *         u32 : 3; // padding
- *         s32 some_signed_fields : 15;
+ *         uint32_t : 3; // padding
+ *         int32_t some_signed_fields : 15;
  *     };
  * };
  *
@@ -70,7 +72,7 @@
  * appropriate. However, when using non-typesafe functions like printf, an
  * explicit cast must be performed on the BitField object to make sure it gets
  * passed correctly, e.g.:
- * printf("Value: %d", (s32)some_register.some_signed_fields);
+ * printf("Value: %d", (int32_t)some_register.some_signed_fields);
  *
  * 2)
  * Not really a caveat, but potentially irritating: This class is used in some
@@ -83,7 +85,8 @@
  */
 #pragma pack(1)
 template <std::size_t Position, std::size_t Bits, typename T, typename EndianTag = LETag>
-struct BitField {
+struct BitField
+{
 private:
     // UnderlyingType is T for non-enum types and the underlying type of T if
     // T is an enumeration. Note that T is wrapped within an enable_if in the
@@ -108,7 +111,8 @@ public:
      * containing several bitfields can be assembled by formatting each of their values and ORing
      * the results together.
      */
-    [[nodiscard]] static constexpr StorageType FormatValue(const T& value) {
+    [[nodiscard]] static constexpr StorageType FormatValue(const T & value)
+    {
         return (static_cast<StorageType>(value) << position) & mask;
     }
 
@@ -117,12 +121,16 @@ public:
      * (such as Value() or operator T), but this can be used to extract a value from a bitfield
      * union in a constexpr context.
      */
-    [[nodiscard]] static constexpr T ExtractValue(const StorageType& storage) {
-        if constexpr (std::numeric_limits<UnderlyingType>::is_signed) {
+    [[nodiscard]] static constexpr T ExtractValue(const StorageType & storage)
+    {
+        if constexpr (std::numeric_limits<UnderlyingType>::is_signed)
+        {
             std::size_t shift = 8 * sizeof(T) - bits;
             return static_cast<T>(static_cast<UnderlyingType>(storage << (shift - position)) >>
                                   shift);
-        } else {
+        }
+        else
+        {
             return static_cast<T>((storage & mask) >> position);
         }
     }
@@ -131,17 +139,18 @@ public:
     // Would they initialize the storage or just the bitfield?
     // Hence, delete them. Use the Assign method to set bitfield values!
     BitField(T val) = delete;
-    BitField& operator=(T val) = delete;
+    BitField & operator=(T val) = delete;
 
     constexpr BitField() noexcept = default;
 
-    constexpr BitField(const BitField&) noexcept = default;
-    constexpr BitField& operator=(const BitField&) noexcept = default;
+    constexpr BitField(const BitField &) noexcept = default;
+    constexpr BitField & operator=(const BitField &) noexcept = default;
 
-    constexpr BitField(BitField&&) noexcept = default;
-    constexpr BitField& operator=(BitField&&) noexcept = default;
+    constexpr BitField(BitField &&) noexcept = default;
+    constexpr BitField & operator=(BitField &&) noexcept = default;
 
-    constexpr void Assign(const T& value) {
+    constexpr void Assign(const T & value)
+    {
 #ifdef _MSC_VER
         storage = static_cast<StorageType>((storage & ~mask) | FormatValue(value));
 #else
@@ -154,22 +163,26 @@ public:
 #endif
     }
 
-    [[nodiscard]] constexpr T Value() const {
+    [[nodiscard]] constexpr T Value() const
+    {
         return ExtractValue(storage);
     }
 
     template <typename ConvertedToType>
-    [[nodiscard]] constexpr ConvertedToType As() const {
+    [[nodiscard]] constexpr ConvertedToType As() const
+    {
         static_assert(!std::is_same_v<T, ConvertedToType>,
                       "Unnecessary cast. Use Value() instead.");
         return static_cast<ConvertedToType>(Value());
     }
 
-    [[nodiscard]] constexpr operator T() const {
+    [[nodiscard]] constexpr operator T() const
+    {
         return Value();
     }
 
-    [[nodiscard]] constexpr explicit operator bool() const {
+    [[nodiscard]] constexpr explicit operator bool() const
+    {
         return Value() != 0;
     }
 
@@ -190,6 +203,7 @@ template <std::size_t Position, std::size_t Bits, typename T>
 using BitFieldBE = BitField<Position, Bits, T, BETag>;
 
 template <std::size_t Position, std::size_t Bits, typename T, typename EndianTag = LETag>
-inline auto format_as(BitField<Position, Bits, T, EndianTag> bitfield) {
+inline T format_as(BitField<Position, Bits, T, EndianTag> bitfield)
+{
     return bitfield.Value();
 }

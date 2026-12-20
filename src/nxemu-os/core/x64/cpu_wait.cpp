@@ -8,6 +8,7 @@
 #endif
 
 #include "yuzu_common/x64/cpu_detect.h"
+#include "yuzu_common/common_types.h"
 #include "core/x64/cpu_wait.h"
 #include "yuzu_common/x64/rdtsc.h"
 

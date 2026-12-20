@@ -6,6 +6,7 @@
 #include <tuple>
 #include "nxemu-video/video_settings.h"
 #include "yuzu_common/bit_util.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/scope_exit.h"
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"

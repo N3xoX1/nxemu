@@ -14,9 +14,10 @@
 
 #include "yuzu_video_core/renderer_vulkan/pipeline_helper.h"
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/bit_field.h"
-#include "yuzu_common/div_ceil.h"
+#include "yuzu_common/common_types.h"
+#include "common/div_ceil.h"
 #include "yuzu_video_core/renderer_vulkan/graphics_dynamic_states.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/pipeline_statistics.h"
@@ -1007,6 +1008,7 @@ void GraphicsPipeline::Configure(bool is_indexed, bool is_indirect) {
 void GraphicsPipeline::EndDraw() noexcept {
     if (published && published->valid) {
         published->bound_record_epoch = scheduler.RecordEpoch();
+        published->bound_rt_generation = texture_cache.RenderTargetsGeneration();
     }
 }
 
@@ -1078,6 +1080,9 @@ template <typename Spec>
 void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     // A texture that found no bindless slot read the null one: such a set is resolved again
     const u64 bindless_misses = BindlessMisses();
+    // Before the draw marks what it writes
+    const u64 pre_content_signal = buffer_cache.ContentSignal();
+    const u64 pre_content_version = buffer_cache.ContentVersion();
     DrawCache& cache = EnsureDrawCache();
     boost::container::small_vector<VideoCommon::ImageViewInOut, 8>& views = cache.descriptor_views;
     boost::container::small_vector<VideoCommon::SamplerId, 8>& samplers = cache.descriptor_samplers;
@@ -1646,7 +1651,8 @@ void GraphicsPipeline::ConfigureImpl(bool is_indexed) {
     if (CanPublish() && !large_cache_hit &&
         texture_cache.ViewBindingSignal() == cached_view_binding &&
         BindlessMisses() == bindless_misses) {
-        PublishBindings(rescaling.Data(), pre_rt_view_content);
+        PublishBindings(rescaling.Data(), pre_rt_view_content, pre_content_signal,
+                        pre_content_version);
     } else {
         UnpublishBindings();
     }
@@ -1769,7 +1775,7 @@ bool GraphicsPipeline::CanPublish() const noexcept {
 
 void GraphicsPipeline::PublishBindings(
     const std::array<u32, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>& rescaling,
-    u64 resolved_view_content) {
+    u64 resolved_view_content, u64 pre_content_signal, u64 pre_content_version) {
     if (!published) {
         published = std::make_unique<PublishedBindings>();
     }
@@ -1786,18 +1792,47 @@ void GraphicsPipeline::PublishBindings(
                 maxwell3d->state.shader_stages[stage].const_buffers[slot];
             return buffer_cache.UniformBufferDeviceRange(stage, slot, cb.enabled, cb.size);
         },
-        [&](size_t stage, u32 slot) noexcept {
-            const VideoCommon::BufferId id = buffer_cache.UniformBufferId(stage, slot);
-            return std::pair<u32, u32>{id.index, buffer_cache.BufferWriteVersion(id)};
+        [&](size_t stage, u32 slot, DAddr begin, DAddr end) noexcept {
+            return buffer_cache.WatchedUniformBuffer(stage, slot, begin, end);
         });
     // Refresh all uniforms once per submission tick so MarkUsage/TouchBuffer/HoldInPlaceRead stay
     // current while filtering unrelated buffer_content writes per-buffer within the tick.
     pub.streamed_uniform_mask = ~u64{0};
+    // Only GPU writes raise the signal while a draw binds: uploads bring guest bytes, which a
+    // copy already has. The draw bound every uniform.
+    if (buffer_cache.ContentSignal() != pre_content_signal &&
+        ExpireWrittenEphemeralUniforms(pre_content_version, ~u64{0})) [[unlikely]] {
+        pub.stamp.buffer_content = pre_content_signal;
+    }
     pub.rescaling = rescaling;
     pub.bound_record_epoch = 0;
     pub.alias_sync_count = texture_cache.AliasSyncCount();
     pub.read_only_buffers_valid = false;
     pub.valid = true;
+}
+
+bool GraphicsPipeline::ExpireWrittenEphemeralUniforms(u64 pre_content_version,
+                                                      u64 rebound) noexcept {
+    PublishedBindings& pub = *published;
+    const size_t count = std::min(watched_slots.slots.size(), pub.uniforms.slots.size());
+    bool expired = false;
+    for (size_t i = 0; i < count; ++i) {
+        const VideoCommon::Bindings::WatchedSlot w = watched_slots.slots[i];
+        if ((w.flags & VideoCommon::Bindings::WatchedSlot::FLAG_UNIFORM) == 0 ||
+            !buffer_cache.UniformContentChangedSince(w.stage, w.slot, pre_content_version)) {
+            continue;
+        }
+        // The last bind of the slot is this draw's when it bound it again; an earlier draw's
+        // bind is not known and counts as a copy
+        if (i < 64 && ((rebound >> i) & 1) != 0 &&
+            !buffer_cache.IsUniformEphemeral(w.stage, w.slot)) {
+            continue;
+        }
+        // Write versions only grow: the next draw finds this one changed and binds the slot
+        --pub.uniforms.slots[i].write_version;
+        expired = true;
+    }
+    return expired;
 }
 
 void GraphicsPipeline::PushInputAttachments() {
@@ -1828,11 +1863,12 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     PublishedBindings& pub = *published;
     const u64 bindless_misses = BindlessMisses();
     const VideoCommon::Bindings::Stamp now = CurrentStamp();
+    const u64 pre_content_version = buffer_cache.ContentVersion();
     VideoCommon::Bindings::Changes changes = VideoCommon::Bindings::CompareWatched(
         pub.stamp, pub.uniforms, now, maxwell3d->UniformSignals(), watched_slots,
         pub.streamed_uniform_mask,
-        [&](u32 buffer_index) noexcept {
-            return buffer_cache.BufferWriteVersion(VideoCommon::BufferId{buffer_index});
+        [&](u32 buffer_index, DAddr begin, DAddr end) noexcept {
+            return buffer_cache.WatchedWriteVersion(buffer_index, begin, end);
         },
         [&](DAddr begin, DAddr end) noexcept {
             return buffer_cache.HasUnreportedCpuWrites(begin, end);
@@ -1852,9 +1888,12 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     }
     // Storage buffers are resolved again from their descriptors: the draw skips recording only
     // when they resolve to the ranges of the last one and nothing wrote them since
+    // A clear may have looked up other targets: the render area, rescaling and input attachments
+    // of the set would be stale
     const bool still_bound = pub.bound_record_epoch != 0 &&
                              pub.bound_record_epoch == scheduler.RecordEpoch() &&
-                             !maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets];
+                             !maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets] &&
+                             pub.bound_rt_generation == texture_cache.RenderTargetsGeneration();
     const bool unchanged = changes.None() && still_bound;
     if (unchanged && (binds_only_uniform_buffers || ReuseReadOnlyBuffers(now.tick))) {
         // Nothing was recorded since the last draw of the set: its pipeline, descriptor set and
@@ -1870,6 +1909,8 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
             if (texture_cache.ViewBindingSignal() != now.view_binding) {
                 return false;
             }
+        } else {
+            texture_cache.MarkRenderTargetsModified();
         }
         texture_cache.CheckFeedbackLoop(cache.descriptor_views);
         // A feedback loop barrier or an 8-bit index conversion ends the render pass
@@ -2013,6 +2054,8 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
         (had_view_content_change && !texture_cache.AreRenderTargetsClean()) ||
         pub.alias_sync_count != texture_cache.AliasSyncCount()) {
         texture_cache.UpdateRenderTargets(false);
+    } else {
+        texture_cache.MarkRenderTargetsModified();
     }
     texture_cache.CheckFeedbackLoop(cache.descriptor_views);
     const std::array<u32, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>
@@ -2072,10 +2115,11 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
             for (u64 mask = changes.dirty_slots_mask; mask != 0; mask &= mask - 1) {
                 const size_t i = static_cast<size_t>(std::countr_zero(mask));
                 const VideoCommon::Bindings::WatchedSlot w = watched_slots.slots[i];
-                const VideoCommon::BufferId id = buffer_cache.UniformBufferId(w.stage, w.slot);
                 VideoCommon::Bindings::WatchedSlotSnapshot& snap = pub.uniforms.slots[i];
-                snap.buffer_id = id.index;
-                snap.write_version = buffer_cache.BufferWriteVersion(id);
+                const std::pair<u32, u32> watched = buffer_cache.WatchedUniformBuffer(
+                    w.stage, w.slot, snap.range_begin, snap.range_end);
+                snap.buffer_id = watched.first;
+                snap.write_version = watched.second;
             }
             pub.uniforms.bind_epoch = usig.BindEpoch();
             usig.ObserveWrites();
@@ -2088,10 +2132,15 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
                         maxwell3d->state.shader_stages[stage].const_buffers[slot];
                     return buffer_cache.UniformBufferDeviceRange(stage, slot, cb.enabled, cb.size);
                 },
-                [&](size_t stage, u32 slot) noexcept {
-                    const VideoCommon::BufferId id = buffer_cache.UniformBufferId(stage, slot);
-                    return std::pair<u32, u32>{id.index, buffer_cache.BufferWriteVersion(id)};
+                [&](size_t stage, u32 slot, DAddr begin, DAddr end) noexcept {
+                    return buffer_cache.WatchedUniformBuffer(stage, slot, begin, end);
                 });
+        }
+        if (buffer_cache.ContentSignal() != now.buffer_content &&
+            ExpireWrittenEphemeralUniforms(
+                pre_content_version,
+                slot_count <= 64 ? changes.updated_uniform_slots_mask : u64{0})) [[unlikely]] {
+            pub.stamp.buffer_content = now.buffer_content;
         }
         pub.rescaling = draw_rescaling;
         pub.bound_record_epoch = 0;

@@ -168,7 +168,7 @@ void TestCompareWatched() {
         return {0x4000, 0x4100};
     };
     std::array<u32, 3> buf_versions{0, 10, 20};
-    const auto buf_info_of = [&](size_t stage, u32) noexcept -> std::pair<u32, u32> {
+    const auto buf_info_of = [&](size_t stage, u32, DAddr, DAddr) noexcept -> std::pair<u32, u32> {
         const u32 id = stage == 0 ? 1U : 2U;
         return {id, buf_versions[id]};
     };
@@ -188,7 +188,8 @@ void TestCompareWatched() {
     };
     const auto compare_with_bufs = [&](const Stamp& now, u64 streamed_mask = ~u64{0}) {
         return CompareWatched(stamp, seen, now, signals, table, streamed_mask,
-                              [&](u32 id) noexcept { return buf_versions[id]; }, has_unreported);
+                              [&](u32 id, DAddr, DAddr) noexcept { return buf_versions[id]; },
+                              has_unreported);
     };
 
     Check(compare_with_bufs(stamp).None(), "nothing changed");
@@ -312,7 +313,7 @@ void TestCompareWatched() {
     seen.Take(table, signals, remapped.mapping, range_of, buf_info_of);
     signals.PushWrite(0x6020, 0x10);
     changes = CompareWatched(remapped, seen, remapped, signals, table, ~u64{0},
-                             [&](u32 id) noexcept { return buf_versions[id]; }, has_unreported);
+                             [&](u32 id, DAddr, DAddr) noexcept { return buf_versions[id]; }, has_unreported);
     Check(changes.uniforms[0] == 0b01 && !changes.textures,
           "mapping change refreshes watched slot device ranges for subsequent CBData writes");
     seen.Take(table, signals, remapped.mapping, range_of, buf_info_of);
@@ -322,9 +323,68 @@ void TestCompareWatched() {
         signals.PushWrite(0x90000 + i * 0x100, 0x10);
     }
     changes = CompareWatched(remapped, seen, remapped, signals, table, ~u64{0},
-                             [&](u32 id) noexcept { return buf_versions[id]; }, has_unreported);
+                             [&](u32 id, DAddr, DAddr) noexcept { return buf_versions[id]; }, has_unreported);
     Check(changes.uniforms[0] == 0b01 && changes.textures,
           "overflowed write history marks every watched slot dirty");
+}
+
+// A slot read only for its texture handles has no resolved buffer. Its watched version sums those
+// of the buffers holding its range (the buffer cache's WatchedUniformBuffer), so a DMA copy or a
+// GPU write there, or a buffer created over it, reads as a change.
+void TestUnresolvedHandleSlot() {
+    constexpr u32 INVALID = ~u32{0};
+    UniformSignals signals;
+    signals.Rebind(4, 2, true);
+    Reads reads;
+    reads.handles[4] = 0b100;
+    WatchedSlotTable table;
+    table.Build(reads);
+    table.SetUniformEntryOffsets({});
+
+    struct FakeBuffer {
+        DAddr begin;
+        DAddr end;
+        u32 version;
+    };
+    std::vector<FakeBuffer> buffers;
+    const auto range_sum = [&](DAddr begin, DAddr end) {
+        u32 sum = 0;
+        for (const FakeBuffer& buffer : buffers) {
+            if (begin < buffer.end && buffer.begin < end) {
+                sum += buffer.version;
+            }
+        }
+        return sum;
+    };
+    const auto range_of = [](size_t, u32) noexcept {
+        return std::pair<DAddr, DAddr>{0x4000, 0x4100};
+    };
+    const auto info_of = [&](size_t, u32, DAddr begin, DAddr end) noexcept {
+        return std::pair<u32, u32>{INVALID, range_sum(begin, end)};
+    };
+    const auto version_of = [&](u32 id, DAddr begin, DAddr end) noexcept {
+        return id == INVALID ? range_sum(begin, end) : ~u32{0};
+    };
+    const auto no_unreported = [](DAddr, DAddr) noexcept { return false; };
+
+    const Stamp stamp = BaseStamp();
+    WatchedVersions seen;
+    seen.Take(table, signals, stamp.mapping, range_of, info_of);
+    Stamp now = stamp;
+    ++now.buffer_content;
+    const auto compare = [&] {
+        return CompareWatched(stamp, seen, now, signals, table, 0, version_of, no_unreported);
+    };
+    Check(compare().None(), "a content change with no buffer over the handles changes nothing");
+    buffers.push_back({0x4000, 0x8000, 1});
+    Check(compare().textures, "a buffer created over the handles reads as a change");
+    seen.Take(table, signals, stamp.mapping, range_of, info_of);
+    Check(compare().None(), "the new buffer is watched");
+    buffers.push_back({0x9000, 0xA000, 1});
+    ++buffers.back().version;
+    Check(compare().None(), "a write to a disjoint buffer changes nothing");
+    ++buffers.front().version;
+    Check(compare().textures, "a copy into the handles' buffer re-reads them");
 }
 
 void TestGeometryStamp() {
@@ -688,7 +748,8 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
     } else {
         const Changes changes = CompareWatched(
             pipeline.stamp, pipeline.uniforms_seen, now, channel.uniform_signals, pipeline.watched,
-            ~u64{0}, [&](u32 id) noexcept { return world.buffer_write_versions[id]; },
+            ~u64{0},
+            [&](u32 id, DAddr, DAddr) noexcept { return world.buffer_write_versions[id]; },
             [&](DAddr begin, DAddr end) noexcept { return world.HasUnreportedWrites(begin, end); });
         if (changes.replace_all) {
             ResolveAll(world, pipeline);
@@ -798,7 +859,9 @@ void Draw(World& world, Pipeline& pipeline, FuzzStats& stats) {
     pipeline.uniforms_seen.Take(
         pipeline.watched, channel.uniform_signals, pipeline.stamp.mapping,
         [&](size_t stage, u32 slot) noexcept { return world.SlotRange(stage, slot); },
-        [&](size_t stage, u32 slot) noexcept { return world.SlotBufferInfo(stage, slot); });
+        [&](size_t stage, u32 slot, DAddr, DAddr) noexcept {
+            return world.SlotBufferInfo(stage, slot);
+        });
     pipeline.valid = true;
 }
 
@@ -933,6 +996,7 @@ int main() {
     TestUniformSignals();
     TestCompareWatched();
     TestSingleUniformUpdate();
+    TestUnresolvedHandleSlot();
     TestGeometryStamp();
     TestInvalidationFuzz();
     if (failures != 0) {

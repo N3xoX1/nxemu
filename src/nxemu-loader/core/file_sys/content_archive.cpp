@@ -11,7 +11,7 @@
 #include "core/file_sys/vfs/vfs_offset.h"
 #include "core/loader/loader.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 
 #include "core/file_sys/fssystem/fssystem_compression_configuration.h"
 #include "core/file_sys/fssystem/fssystem_nca_file_system_driver.h"
