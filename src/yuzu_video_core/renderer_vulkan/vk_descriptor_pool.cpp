@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_resource_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"

@@ -8,30 +8,37 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <mutex>
 #include <thread>
-#include "yuzu_common/common_types.h"
-#include "yuzu_common/polyfill_thread.h"
 
-namespace Common {
+#include "common/polyfill_thread.h"
 
-class Event {
+namespace Common
+{
+
+class Event
+{
 public:
-    void Set() {
+    void Set()
+    {
         std::scoped_lock lk{mutex};
-        if (!is_set) {
+        if (!is_set)
+        {
             is_set = true;
             condvar.notify_one();
         }
     }
 
-    void Wait() {
+    void Wait()
+    {
         std::unique_lock lk{mutex};
         condvar.wait(lk, [&] { return is_set.load(); });
         is_set = false;
     }
 
-    bool WaitFor(const std::chrono::nanoseconds& time) {
+    bool WaitFor(const std::chrono::nanoseconds & time)
+    {
         std::unique_lock lk{mutex};
         if (!condvar.wait_for(lk, time, [this] { return is_set.load(); }))
             return false;
@@ -40,7 +47,8 @@ public:
     }
 
     template <class Clock, class Duration>
-    bool WaitUntil(const std::chrono::time_point<Clock, Duration>& time) {
+    bool WaitUntil(const std::chrono::time_point<Clock, Duration> & time)
+    {
         std::unique_lock lk{mutex};
         if (!condvar.wait_until(lk, time, [this] { return is_set.load(); }))
             return false;
@@ -48,14 +56,16 @@ public:
         return true;
     }
 
-    void Reset() {
+    void Reset()
+    {
         std::unique_lock lk{mutex};
         // no other action required, since wait loops on the predicate and any lingering signal will
         // get cleared on the first iteration
         is_set = false;
     }
 
-    [[nodiscard]] bool IsSet() const {
+    [[nodiscard]] bool IsSet() const
+    {
         return is_set;
     }
 
@@ -65,21 +75,29 @@ private:
     std::atomic_bool is_set{false};
 };
 
-class Barrier {
+class Barrier
+{
 public:
-    explicit Barrier(std::size_t count_) : count(count_) {}
+    explicit Barrier(std::size_t count_) :
+        count(count_)
+    {
+    }
 
     /// Blocks until all "count" threads have called Sync()
-    bool Sync(std::stop_token token = {}) {
+    bool Sync(std::stop_token token = {})
+    {
         std::unique_lock lk{mutex};
         const std::size_t current_generation = generation;
 
-        if (++waiting == count) {
+        if (++waiting == count)
+        {
             generation++;
             waiting = 0;
             condvar.notify_all();
             return true;
-        } else {
+        }
+        else
+        {
             CondvarWait(condvar, lk, token,
                         [this, current_generation] { return current_generation != generation; });
             return !token.stop_requested();
@@ -94,7 +112,8 @@ private:
     std::size_t generation = 0; // Incremented once each time the barrier is used
 };
 
-enum class ThreadPriority : u32 {
+enum class ThreadPriority : uint32_t
+{
     Low = 0,
     Normal = 1,
     High = 2,
@@ -104,6 +123,6 @@ enum class ThreadPriority : u32 {
 
 void SetCurrentThreadPriority(ThreadPriority new_priority);
 
-void SetCurrentThreadName(const char* name);
+void SetCurrentThreadName(const char * name);
 
 } // namespace Common

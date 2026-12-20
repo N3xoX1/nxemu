@@ -8,7 +8,7 @@
 #include <shared_mutex>
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/spin_lock.h"
+#include "common/spin_lock.h"
 
 namespace Common {
 

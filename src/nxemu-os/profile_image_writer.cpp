@@ -4,7 +4,7 @@
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/stb.h"
+#include "common/stb.h"
 #include <cstring>
 #include <vector>
 namespace

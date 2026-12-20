@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/error.h"
+#include "common/error.h"
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -27,7 +27,7 @@
 
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/expected.h"
+#include "common/expected.h"
 #include "yuzu_common/logging/log.h"
 #include "core/internal_network/network.h"
 #include "core/internal_network/network_interface.h"

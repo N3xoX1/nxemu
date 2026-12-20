@@ -12,7 +12,7 @@
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/fence.h"
-#include "yuzu_common/interface_pointer.h"
+#include "common/interface_pointer.h"
 #include "yuzu_common/nvdata.h"
 #include "yuzu_common/swap.h"
 #include "core/hle/service/nvdrv/devices/nvdevice.h"

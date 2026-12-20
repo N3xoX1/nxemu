@@ -42,7 +42,7 @@
 #include "core/spin_then_block_mutex.h"
 #include "core/heap_tracker.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/make_unique_for_overwrite.h"
+#include "common/make_unique_for_overwrite.h"
 #include "yuzu_common/page_table.h"
 #include "yuzu_common/scope_exit.h"
 #include "yuzu_common/swap.h"
@@ -229,18 +229,12 @@ struct Memory::Impl
         }
         if (!unmap_written.empty())
         {
-            constexpr size_t sys_core = Hardware::NUM_CPU_CORES - 1;
-            const size_t core = std::min(system.GetCurrentHostThreadID(), sys_core);
-            std::unique_lock sys_lock{sys_core_guard, std::defer_lock};
-            if (core == sys_core) [[unlikely]]
-            {
-                sys_lock.lock();
-            }
-            RasterizerWriteCollectContext context{this, core};
+            const size_t host_thread = system.GetCurrentHostThreadID();
+            RasterizerWriteCollectContext context{this, DirtyMemoryCore(host_thread)};
             for (const auto & [phys_ptr, range_size] : unmap_written)
             {
                 system.GetVideo().HandleRasterizerWrite(
-                    phys_ptr, range_size, &rasterizer_write_areas[core].last_address,
+                    phys_ptr, range_size, &LastWrittenPage(host_thread),
                     HandleRasterizerWriteCollectExact, &context);
             }
         }
@@ -2554,13 +2548,7 @@ struct Memory::Impl
         {
             return;
         }
-        constexpr size_t sys_core = Hardware::NUM_CPU_CORES - 1;
-        const size_t core = std::min(system.GetCurrentHostThreadID(), sys_core);
-        std::unique_lock sys_lock{sys_core_guard, std::defer_lock};
-        if (core == sys_core) [[unlikely]]
-        {
-            sys_lock.lock();
-        }
+        const size_t host_thread = system.GetCurrentHostThreadID();
         struct FlushNceCollectContext
         {
             Impl * impl;
@@ -2570,7 +2558,7 @@ struct Memory::Impl
             auto & ctx = *static_cast<FlushNceCollectContext *>(user_data);
             ctx.impl->gpu_dirty_managers[ctx.core].CollectExact(address, size);
         };
-        FlushNceCollectContext context{this, core};
+        FlushNceCollectContext context{this, DirtyMemoryCore(host_thread)};
         // Report every contiguous run of CPU-written words without merging across unchanged
         // words: TextureCache::WriteMemory and BufferCache::IsRegionGpuModified are byte-granular,
         // so bridging across unchanged words can invalidate a GPU-modified image or buffer.
@@ -2579,7 +2567,7 @@ struct Memory::Impl
             if (const auto * p = GetPointerImpl(address, []() {}, []() {}); p != nullptr)
             {
                 system.GetVideo().HandleRasterizerWrite(
-                    p, size, &rasterizer_write_areas[core].last_address, collect_exact,
+                    p, size, &LastWrittenPage(host_thread), collect_exact,
                     &context, /*wait_protected_downloads=*/!defer_release);
             }
         }
@@ -2700,28 +2688,14 @@ struct Memory::Impl
         {
             return;
         }
-        constexpr size_t sys_core = Hardware::NUM_CPU_CORES - 1;
-        const size_t core = std::min(system.GetCurrentHostThreadID(), sys_core);
-
-        if (core == sys_core) [[unlikely]]
-        {
-            sys_core_guard.lock();
-        }
-        SCOPE_EXIT
-        {
-            if (core == sys_core) [[unlikely]]
-            {
-                sys_core_guard.unlock();
-            }
-        };
-
-        RasterizerWriteCollectContext context{this, core};
+        const size_t host_thread = system.GetCurrentHostThreadID();
+        RasterizerWriteCollectContext context{this, DirtyMemoryCore(host_thread)};
         if (report == WriteReport::Coarse)
         {
             system.GetVideo().HandleRasterizerCoarseWrite(p, size, HandleRasterizerWriteCollectCoarse, &context);
             return;
         }
-        system.GetVideo().HandleRasterizerWrite(p, size, &rasterizer_write_areas[core].last_address,
+        system.GetVideo().HandleRasterizerWrite(p, size, &LastWrittenPage(host_thread),
                                                 HandleRasterizerWriteCollectExact, &context);
     }
 
@@ -2730,43 +2704,43 @@ struct Memory::Impl
         uint64_t last_address;
     };
 
+    // Host threads that are not guest cores (the GPU thread, HLE services) collect their writes
+    // with the last core, in dirty memory that takes its own lock
+    static size_t DirtyMemoryCore(size_t host_thread)
+    {
+        return std::min<size_t>(host_thread, Hardware::NUM_CPU_CORES - 1);
+    }
+
+    // The page of the last write the calling thread reported. A guest core owns its slot, any
+    // other host thread keeps its own: a write can wait for the GPU thread, which reports the CPU
+    // writes it harvests, so no state shared with it may be locked meanwhile.
+    uint64_t & LastWrittenPage(size_t host_thread)
+    {
+        if (host_thread < Hardware::NUM_CPU_CORES) [[likely]]
+        {
+            return rasterizer_write_areas[host_thread].last_address;
+        }
+        struct ThreadWriteArea
+        {
+            u64 generation{};
+            GPUDirtyState state{};
+        };
+        static thread_local ThreadWriteArea thread_write{};
+        if (thread_write.generation != rasterizer_readback_generation)
+        {
+            thread_write.state = {};
+            thread_write.generation = rasterizer_readback_generation;
+        }
+        return thread_write.state.last_address;
+    }
+
     void InvalidateGPUMemory(u8 * p, size_t size)
     {
-        constexpr size_t sys_core = Hardware::NUM_CPU_CORES - 1;
-        const size_t core = std::min(system.GetCurrentHostThreadID(), sys_core);
-
-        if (core == sys_core) [[unlikely]]
-        {
-            sys_core_guard.lock();
-        }
-        SCOPE_EXIT
-        {
-            if (core == sys_core) [[unlikely]]
-            {
-                sys_core_guard.unlock();
-            }
-        };
-
         system.GetVideo().InvalidateMemory(p, size);
     }
 
     uint64_t InvalidateNceGPUMemory(u8 * p, size_t size, size_t max_coalesce_size)
     {
-        constexpr size_t sys_core = Hardware::NUM_CPU_CORES - 1;
-        const size_t core = std::min(system.GetCurrentHostThreadID(), sys_core);
-
-        if (core == sys_core) [[unlikely]]
-        {
-            sys_core_guard.lock();
-        }
-        SCOPE_EXIT
-        {
-            if (core == sys_core) [[unlikely]]
-            {
-                sys_core_guard.unlock();
-            }
-        };
-
         return system.GetVideo().InvalidateNceMemory(p, size, max_coalesce_size);
     }
 
@@ -2776,7 +2750,6 @@ struct Memory::Impl
     std::array<RasterizerDownloadArea, Hardware::NUM_CPU_CORES> rasterizer_read_areas{};
     std::array<GPUDirtyState, Hardware::NUM_CPU_CORES> rasterizer_write_areas{};
     std::span<Core::GPUDirtyMemoryManager> gpu_dirty_managers;
-    std::mutex sys_core_guard;
 
 #if !defined(__APPLE__)
     Common::SpinThenBlockMutex read_cached_mutex;

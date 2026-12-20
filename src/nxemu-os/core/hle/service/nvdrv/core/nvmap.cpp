@@ -9,7 +9,7 @@
 #include "core/hle/service/nvdrv/core/heap_mapper.h"
 #include "core/hle/service/nvdrv/core/nvmap.h"
 #include "core/memory.h"
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
 #include <nxemu-module-spec/video.h>

@@ -4,8 +4,8 @@
 #pragma once
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/quaternion.h"
-#include "yuzu_common/vector_math.h"
+#include "common/quaternion.h"
+#include "common/vector_math.h"
 #include <nxemu-module-spec/input.h>
 
 class MotionInput

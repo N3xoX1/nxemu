@@ -18,7 +18,7 @@
 #include "yuzu_common/fs/fs_paths.h"
 #include "yuzu_common/fs/path_util.h"
 #include "yuzu_common/literals.h"
-#include "yuzu_common/polyfill_thread.h"
+#include "common/polyfill_thread.h"
 #include "yuzu_common/thread.h"
 
 #include "yuzu_common/logging/backend.h"
@@ -28,7 +28,7 @@
 #ifdef _WIN32
 #include "yuzu_common/string_util.h"
 #endif
-#include "yuzu_common/bounded_threadsafe_queue.h"
+#include "common/bounded_threadsafe_queue.h"
 
 namespace Common::Log
 {

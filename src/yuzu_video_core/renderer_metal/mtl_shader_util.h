@@ -22,7 +22,7 @@
 
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/thread.h"
-#include "yuzu_common/unique_function.h"
+#include "common/unique_function.h"
 #include "yuzu_shader_recompiler/backend/bindings.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_shader_recompiler/stage.h"

@@ -3,15 +3,17 @@
 
 #pragma once
 
+#include "bit_cast.h"
 #include <algorithm>
 #include <type_traits>
-#include "bit_cast.h"
 
-namespace Common {
+namespace Common
+{
 
 template <typename T>
     requires(std::is_integral_v<T> && std::is_signed_v<T>)
-inline T WrappingAdd(T lhs, T rhs) {
+inline T WrappingAdd(T lhs, T rhs)
+{
     using U = std::make_unsigned_t<T>;
 
     U lhs_u = BitCast<U>(lhs);
@@ -22,13 +24,19 @@ inline T WrappingAdd(T lhs, T rhs) {
 
 template <typename T>
     requires(std::is_integral_v<T> && std::is_signed_v<T>)
-inline bool CanAddWithoutOverflow(T lhs, T rhs) {
+inline bool CanAddWithoutOverflow(T lhs, T rhs)
+{
 #ifdef _MSC_VER
-    if (lhs >= 0 && rhs >= 0) {
+    if (lhs >= 0 && rhs >= 0)
+    {
         return WrappingAdd(lhs, rhs) >= std::max(lhs, rhs);
-    } else if (lhs < 0 && rhs < 0) {
+    }
+    else if (lhs < 0 && rhs < 0)
+    {
         return WrappingAdd(lhs, rhs) <= std::min(lhs, rhs);
-    } else {
+    }
+    else
+    {
         return true;
     }
 #else

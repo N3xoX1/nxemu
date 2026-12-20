@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_common/uuid.h"
+#include "yuzu_common/common_types.h"
 #include <nxemu-module-spec/base.h>
 #include "os_settings.h"
 #include "os_settings_identifiers.h"

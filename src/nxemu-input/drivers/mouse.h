@@ -6,8 +6,8 @@
 #include <thread>
 
 #include "input_engine.h"
-#include "yuzu_common/polyfill_thread.h"
-#include "yuzu_common/vector_math.h"
+#include "common/polyfill_thread.h"
+#include "common/vector_math.h"
 
 enum class HostMouseButton
 {

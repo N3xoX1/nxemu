@@ -4,7 +4,7 @@
 #pragma once
 
 #include "yuzu_common/common_types.h"
-#include "yuzu_common/math_util.h"
+#include "common/math_util.h"
 #include "video_settings.h"
 #include <nxemu-module-spec/video.h>
 

@@ -5,7 +5,7 @@
 
 #include "yuzu_audio_core/renderer/mix/mix_context.h"
 #include "yuzu_audio_core/renderer/splitter/splitter_context.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 
 namespace AudioCore::Renderer {
 

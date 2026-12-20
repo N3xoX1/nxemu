@@ -3,12 +3,13 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <span>
 #include <vector>
 
-#include "yuzu_common/common_types.h"
-
-namespace Common::Compression {
+namespace Common::Compression
+{
 
 /**
  * Compresses a source memory region with Zstandard and returns the compressed data in a vector.
@@ -19,8 +20,8 @@ namespace Common::Compression {
  *
  * @return the compressed data.
  */
-[[nodiscard]] std::vector<u8> CompressDataZSTD(const u8* source, std::size_t source_size,
-                                               s32 compression_level);
+[[nodiscard]] std::vector<uint8_t> CompressDataZSTD(const uint8_t * source, std::size_t source_size,
+                                                    int32_t compression_level);
 
 /**
  * Compresses a source memory region with Zstandard with the default compression level and returns
@@ -31,7 +32,7 @@ namespace Common::Compression {
  *
  * @return the compressed data.
  */
-[[nodiscard]] std::vector<u8> CompressDataZSTDDefault(const u8* source, std::size_t source_size);
+[[nodiscard]] std::vector<uint8_t> CompressDataZSTDDefault(const uint8_t * source, std::size_t source_size);
 
 /**
  * Decompresses a source memory region with Zstandard and returns the uncompressed data in a vector.
@@ -40,6 +41,6 @@ namespace Common::Compression {
  *
  * @return the decompressed data.
  */
-[[nodiscard]] std::vector<u8> DecompressDataZSTD(std::span<const u8> compressed);
+[[nodiscard]] std::vector<uint8_t> DecompressDataZSTD(std::span<const uint8_t> compressed);
 
 } // namespace Common::Compression

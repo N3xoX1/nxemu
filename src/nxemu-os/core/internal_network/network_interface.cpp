@@ -7,10 +7,10 @@
 #include <sstream>
 #include <vector>
 
-#include "yuzu_common/bit_cast.h"
+#include "common/bit_cast.h"
 #include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
 #include "yuzu_common/string_util.h"
 #include "core/internal_network/network_interface.h"
 

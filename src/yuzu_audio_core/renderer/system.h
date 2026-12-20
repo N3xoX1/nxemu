@@ -18,6 +18,7 @@
 #include "yuzu_audio_core/renderer/upsampler/upsampler_manager.h"
 #include "yuzu_audio_core/renderer/voice/voice_context.h"
 #include "yuzu_common/thread.h"
+#include "yuzu_common/common_types.h"
 #include "core/hle/service/audio/errors.h"
 
 namespace Core {

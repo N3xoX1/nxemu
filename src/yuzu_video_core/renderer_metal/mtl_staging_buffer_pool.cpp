@@ -6,9 +6,10 @@
 #include <cstdlib>
 #include <initializer_list>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "common/asserts.h"
 #include "yuzu_common/literals.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"

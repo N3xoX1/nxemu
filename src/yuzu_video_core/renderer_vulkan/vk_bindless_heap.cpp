@@ -45,12 +45,20 @@ VideoCommon::Bindless::DeviceSupport Support(const Device& device) {
 } // Anonymous namespace
 
 std::optional<VideoCommon::Bindless::Capacity> BindlessHeap::Choose(const Device& device) {
-    const VideoCommon::Bindless::Mode mode =
+    VideoCommon::Bindless::Mode mode =
         VideoCommon::Bindless::ParseMode(std::getenv("NXEMU_BINDLESS"));
+    // MoltenVK marks every slot of the global set resident at each render pass, which costs more
+    // than writing per-draw descriptors
+    const bool slow_global_set = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK;
+    if (mode == VideoCommon::Bindless::Mode::Auto && slow_global_set) {
+        mode = VideoCommon::Bindless::Mode::Off;
+    }
     const VideoCommon::Bindless::DeviceSupport support = Support(device);
     const std::optional<VideoCommon::Bindless::Capacity> capacity =
         VideoCommon::Bindless::Resolve(mode, support);
-    if (mode == VideoCommon::Bindless::Mode::Off) {
+    if (mode == VideoCommon::Bindless::Mode::Off && slow_global_set) {
+        LOG_INFO(Render_Vulkan, "Bindless textures off on MoltenVK, NXEMU_BINDLESS=1 turns them on");
+    } else if (mode == VideoCommon::Bindless::Mode::Off) {
         LOG_INFO(Render_Vulkan, "Bindless textures disabled by NXEMU_BINDLESS=0");
     } else if (!capacity) {
         LOG_INFO(Render_Vulkan, "Bindless textures unavailable on this device, using per-draw "

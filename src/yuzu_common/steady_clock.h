@@ -4,13 +4,14 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 
-#include "yuzu_common/common_types.h"
+namespace Common
+{
 
-namespace Common {
-
-struct SteadyClock {
-    using rep = s64;
+struct SteadyClock
+{
+    using rep = int64_t;
     using period = std::nano;
     using duration = std::chrono::nanoseconds;
     using time_point = std::chrono::time_point<SteadyClock>;
@@ -20,8 +21,9 @@ struct SteadyClock {
     [[nodiscard]] static time_point Now() noexcept;
 };
 
-struct RealTimeClock {
-    using rep = s64;
+struct RealTimeClock
+{
+    using rep = int64_t;
     using period = std::nano;
     using duration = std::chrono::nanoseconds;
     using time_point = std::chrono::time_point<RealTimeClock>;

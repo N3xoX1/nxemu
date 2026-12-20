@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: Copyright 2013 Dolphin Emulator Project / 2015 Citra Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -10,9 +12,8 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+
 #include "yuzu_common/bit_util.h"
-#include "yuzu_common/common_types.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_common/x64/cpu_detect.h"
 #include "yuzu_common/x64/rdtsc.h"
 
@@ -23,7 +24,8 @@
 #ifdef _MSC_VER
 #include <intrin.h>
 
-static inline u64 xgetbv(u32 index) {
+static inline uint64_t xgetbv(uint32_t index)
+{
     return _xgetbv(index);
 }
 #else
@@ -35,10 +37,11 @@ static inline u64 xgetbv(u32 index) {
 // clang-format on
 #endif
 
-static inline void __cpuidex(int info[4], u32 function_id, u32 subfunction_id) {
+static inline void __cpuidex(int info[4], uint32_t function_id, uint32_t subfunction_id)
+{
 #if defined(__DragonFly__) || defined(__FreeBSD__)
     // Despite the name, this is just do_cpuid() with ECX as second input.
-    cpuid_count((u_int)function_id, (u_int)subfunction_id, (u_int*)info);
+    cpuid_count((u_int)function_id, (u_int)subfunction_id, (u_int *)info);
 #else
     info[0] = function_id;    // eax
     info[2] = subfunction_id; // ecx
@@ -48,33 +51,43 @@ static inline void __cpuidex(int info[4], u32 function_id, u32 subfunction_id) {
 #endif
 }
 
-static inline void __cpuid(int info[4], u32 function_id) {
+static inline void __cpuid(int info[4], uint32_t function_id)
+{
     return __cpuidex(info, function_id, 0);
 }
 
 #define _XCR_XFEATURE_ENABLED_MASK 0
-static inline u64 xgetbv(u32 index) {
-    u32 eax, edx;
+static inline uint64_t xgetbv(uint32_t index)
+{
+    uint32_t eax, edx;
     __asm__ __volatile__("xgetbv" : "=a"(eax), "=d"(edx) : "c"(index));
-    return ((u64)edx << 32) | eax;
+    return ((uint64_t)edx << 32) | eax;
 }
 #endif // _MSC_VER
 
-namespace Common {
+namespace Common
+{
 
-CPUCaps::Manufacturer CPUCaps::ParseManufacturer(std::string_view brand_string) {
-    if (brand_string == "GenuineIntel") {
+CPUCaps::Manufacturer CPUCaps::ParseManufacturer(std::string_view brand_string)
+{
+    if (brand_string == "GenuineIntel")
+    {
         return Manufacturer::Intel;
-    } else if (brand_string == "AuthenticAMD") {
+    }
+    else if (brand_string == "AuthenticAMD")
+    {
         return Manufacturer::AMD;
-    } else if (brand_string == "HygonGenuine") {
+    }
+    else if (brand_string == "HygonGenuine")
+    {
         return Manufacturer::Hygon;
     }
     return Manufacturer::Unknown;
 }
 
 // Detects the various CPU features
-static CPUCaps Detect() {
+static CPUCaps Detect()
+{
     CPUCaps caps = {};
 
     // Assumes the CPU supports the CPUID instruction. Those that don't would likely not support
@@ -84,12 +97,12 @@ static CPUCaps Detect() {
 
     // Detect CPU's CPUID capabilities and grab manufacturer string
     __cpuid(cpu_id, 0x00000000);
-    const u32 max_std_fn = cpu_id[0]; // EAX
+    const uint32_t max_std_fn = cpu_id[0]; // EAX
 
     std::memset(caps.brand_string, 0, std::size(caps.brand_string));
-    std::memcpy(&caps.brand_string[0], &cpu_id[1], sizeof(u32));
-    std::memcpy(&caps.brand_string[4], &cpu_id[3], sizeof(u32));
-    std::memcpy(&caps.brand_string[8], &cpu_id[2], sizeof(u32));
+    std::memcpy(&caps.brand_string[0], &cpu_id[1], sizeof(uint32_t));
+    std::memcpy(&caps.brand_string[4], &cpu_id[3], sizeof(uint32_t));
+    std::memcpy(&caps.brand_string[8], &cpu_id[2], sizeof(uint32_t));
 
     caps.manufacturer = CPUCaps::ParseManufacturer(caps.brand_string);
 
@@ -98,10 +111,11 @@ static CPUCaps Detect() {
 
     __cpuid(cpu_id, 0x80000000);
 
-    const u32 max_ex_fn = cpu_id[0];
+    const uint32_t max_ex_fn = cpu_id[0];
 
     // Detect family and other miscellaneous features
-    if (max_std_fn >= 1) {
+    if (max_std_fn >= 1)
+    {
         __cpuid(cpu_id, 0x00000001);
         caps.sse = Common::Bit<25>(cpu_id[3]);
         caps.sse2 = Common::Bit<26>(cpu_id[3]);
@@ -119,18 +133,22 @@ static CPUCaps Detect() {
         //  - Is the AVX bit set in CPUID?
         //  - Is the XSAVE bit set in CPUID?
         //  - XGETBV result has the XCR bit set.
-        if (Common::Bit<28>(cpu_id[2]) && Common::Bit<27>(cpu_id[2])) {
-            if ((xgetbv(_XCR_XFEATURE_ENABLED_MASK) & 0x6) == 0x6) {
+        if (Common::Bit<28>(cpu_id[2]) && Common::Bit<27>(cpu_id[2]))
+        {
+            if ((xgetbv(_XCR_XFEATURE_ENABLED_MASK) & 0x6) == 0x6)
+            {
                 caps.avx = true;
                 if (Common::Bit<12>(cpu_id[2]))
                     caps.fma = true;
             }
         }
 
-        if (max_std_fn >= 7) {
+        if (max_std_fn >= 7)
+        {
             __cpuidex(cpu_id, 0x00000007, 0x00000000);
             // Can't enable AVX{2,512} unless the XSAVE/XGETBV checks above passed
-            if (caps.avx) {
+            if (caps.avx)
+            {
                 caps.avx2 = Common::Bit<5>(cpu_id[1]);
                 caps.avx512f = Common::Bit<16>(cpu_id[1]);
                 caps.avx512dq = Common::Bit<17>(cpu_id[1]);
@@ -153,7 +171,8 @@ static CPUCaps Detect() {
         }
     }
 
-    if (max_ex_fn >= 0x80000004) {
+    if (max_ex_fn >= 0x80000004)
+    {
         // Extract CPU model string
         __cpuid(cpu_id, 0x80000002);
         std::memcpy(caps.cpu_string, cpu_id, sizeof(cpu_id));
@@ -163,7 +182,8 @@ static CPUCaps Detect() {
         std::memcpy(caps.cpu_string + 32, cpu_id, sizeof(cpu_id));
     }
 
-    if (max_ex_fn >= 0x80000001) {
+    if (max_ex_fn >= 0x80000001)
+    {
         // Check for more features
         __cpuid(cpu_id, 0x80000001);
         caps.lzcnt = Common::Bit<5>(cpu_id[2]);
@@ -171,12 +191,14 @@ static CPUCaps Detect() {
         caps.monitorx = Common::Bit<29>(cpu_id[2]);
     }
 
-    if (max_ex_fn >= 0x80000007) {
+    if (max_ex_fn >= 0x80000007)
+    {
         __cpuid(cpu_id, 0x80000007);
         caps.invariant_tsc = Common::Bit<8>(cpu_id[3]);
     }
 
-    if (max_std_fn >= 0x15) {
+    if (max_std_fn >= 0x15)
+    {
         __cpuid(cpu_id, 0x15);
         caps.tsc_crystal_ratio_denominator = cpu_id[0];
         caps.tsc_crystal_ratio_numerator = cpu_id[1];
@@ -185,8 +207,9 @@ static CPUCaps Detect() {
         // The CPU model can be detected to use the values from turbostat
         // https://github.com/torvalds/linux/blob/master/tools/power/x86/turbostat/turbostat.c#L5569
         // but it's easier to just estimate the TSC tick rate for these cases.
-        if (caps.tsc_crystal_ratio_denominator) {
-            caps.tsc_frequency = static_cast<u64>(caps.crystal_frequency) *
+        if (caps.tsc_crystal_ratio_denominator)
+        {
+            caps.tsc_frequency = static_cast<uint64_t>(caps.crystal_frequency) *
                                  caps.tsc_crystal_ratio_numerator /
                                  caps.tsc_crystal_ratio_denominator;
         }
@@ -194,17 +217,21 @@ static CPUCaps Detect() {
 
     // AMD CPUs can expose an invariant TSC without implementing CPUID leaf 0x15.
     // Measuring its frequency once avoids falling back to the OS clock on every guest read.
-    if (!X64::IsValidTSCFrequency(caps.tsc_frequency)) {
+    if (!X64::IsValidTSCFrequency(caps.tsc_frequency))
+    {
         caps.tsc_frequency = 0;
     }
-    if (caps.invariant_tsc && caps.tsc_frequency == 0) {
+    if (caps.invariant_tsc && caps.tsc_frequency == 0)
+    {
         caps.tsc_frequency = X64::EstimateRDTSCFrequency();
-        if (!X64::IsValidTSCFrequency(caps.tsc_frequency)) {
+        if (!X64::IsValidTSCFrequency(caps.tsc_frequency))
+        {
             caps.tsc_frequency = 0;
         }
     }
 
-    if (max_std_fn >= 0x16) {
+    if (max_std_fn >= 0x16)
+    {
         __cpuid(cpu_id, 0x16);
         caps.base_frequency = cpu_id[0];
         caps.max_frequency = cpu_id[1];
@@ -214,39 +241,43 @@ static CPUCaps Detect() {
     return caps;
 }
 
-const CPUCaps& GetCPUCaps() {
+const CPUCaps & GetCPUCaps()
+{
     static CPUCaps caps = Detect();
     return caps;
 }
 
-std::optional<int> GetProcessorCount() {
+std::optional<int> GetProcessorCount()
+{
 #if defined(_WIN32)
     // Get the buffer length.
     DWORD length = 0;
     GetLogicalProcessorInformation(nullptr, &length);
-    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
-        LOG_ERROR(Frontend, "Failed to query core count.");
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+    {
         return std::nullopt;
     }
     std::vector<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> buffer(
         length / sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION));
     // Now query the core count.
-    if (!GetLogicalProcessorInformation(buffer.data(), &length)) {
-        LOG_ERROR(Frontend, "Failed to query core count.");
+    if (!GetLogicalProcessorInformation(buffer.data(), &length))
+    {
         return std::nullopt;
     }
     return static_cast<int>(
-        std::count_if(buffer.cbegin(), buffer.cend(), [](const auto& proc_info) {
+        std::count_if(buffer.cbegin(), buffer.cend(), [](const SYSTEM_LOGICAL_PROCESSOR_INFORMATION & proc_info) {
             return proc_info.Relationship == RelationProcessorCore;
         }));
 #elif defined(__unix__)
     const int thread_count = std::thread::hardware_concurrency();
     std::ifstream smt("/sys/devices/system/cpu/smt/active");
     char state = '0';
-    if (smt) {
+    if (smt)
+    {
         smt.read(&state, sizeof(state));
     }
-    switch (state) {
+    switch (state)
+    {
     case '0':
         return thread_count;
     case '1':

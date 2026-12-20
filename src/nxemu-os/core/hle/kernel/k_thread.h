@@ -14,10 +14,12 @@
 
 #include <nxemu-module-spec/cpu.h>
 #include "yuzu_common/intrusive_list.h"
+#include "yuzu_common/common_types.h"
+#include "yuzu_common/common_funcs.h"
 
 #include "yuzu_common/intrusive_red_black_tree.h"
-#include "yuzu_common/scratch_buffer.h"
-#include "yuzu_common/spin_lock.h"
+#include "common/scratch_buffer.h"
+#include "common/spin_lock.h"
 #include "core/hle/kernel/k_affinity_mask.h"
 #include "core/hle/kernel/k_light_lock.h"
 #include "core/hle/kernel/k_spin_lock.h"

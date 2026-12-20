@@ -9,6 +9,7 @@
 #include <Windows.h>
 #undef CreateEvent
 #include "yuzu_common/x64/cpu_detect.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/x64/rdtsc.h"
 #elif !defined(_WIN32)
 #include <time.h>

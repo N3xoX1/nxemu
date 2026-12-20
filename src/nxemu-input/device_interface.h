@@ -6,6 +6,7 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/param_package.h"
 #include "yuzu_common/uuid.h"
+#include "yuzu_common/common_types.h"
 #include <functional>
 #include <memory>
 #include <nxemu-module-spec/input.h>

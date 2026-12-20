@@ -8,24 +8,26 @@
 #endif
 
 #include <array>
+#include <cstdint>
 
-#include "yuzu_common/common_types.h"
-
-namespace Common::X64 {
+namespace Common::X64
+{
 
 #ifdef _MSC_VER
-__forceinline static u64 FencedRDTSC() {
+__forceinline static uint64_t FencedRDTSC()
+{
     _mm_lfence();
     _ReadWriteBarrier();
-    const u64 result = __rdtsc();
+    const uint64_t result = __rdtsc();
     _mm_lfence();
     _ReadWriteBarrier();
     return result;
 }
 #else
-static inline u64 FencedRDTSC() {
-    u64 eax;
-    u64 edx;
+static inline uint64_t FencedRDTSC()
+{
+    uint64_t eax;
+    uint64_t edx;
     asm volatile("lfence\n\t"
                  "rdtsc\n\t"
                  "lfence\n\t"
@@ -35,15 +37,17 @@ static inline u64 FencedRDTSC() {
 #endif
 
 // Deliberately broad bounds: reject corrupt measurements without tying this to a CPU model.
-constexpr bool IsValidTSCFrequency(u64 frequency) {
+constexpr bool IsValidTSCFrequency(uint64_t frequency)
+{
     return frequency >= 1'000'000 && frequency <= 100'000'000'000ULL;
 }
 
-u64 EstimateRDTSCFrequency();
+uint64_t EstimateRDTSCFrequency();
 
-namespace detail {
-u64 CalculateRDTSCFrequency(u64 ticks, s64 elapsed_ns);
-u64 MedianRDTSCFrequency(std::array<u64, 3> samples);
-}
+namespace detail
+{
+uint64_t CalculateRDTSCFrequency(uint64_t ticks, int64_t elapsed_ns);
+uint64_t MedianRDTSCFrequency(std::array<uint64_t, 3> samples);
+} // namespace detail
 
 } // namespace Common::X64

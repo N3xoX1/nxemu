@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "motion_input.h"
-#include "yuzu_common/math_util.h"
+#include "common/math_util.h"
 
 MotionInput::MotionInput()
 {

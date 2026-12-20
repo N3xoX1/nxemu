@@ -11,8 +11,8 @@
 #include "core/file_sys/romfs_factory.h"
 #include "core/loader/nso.h"
 #include "system_loader.h"
-#include "yuzu_common/interface_pointer.h"
-#include "yuzu_common/interface_pointer_def.h"
+#include "common/interface_pointer.h"
+#include "common/interface_pointer_def.h"
 #include "yuzu_common/logging/log.h"
 #include <cstring>
 #include <algorithm>

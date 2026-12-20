@@ -7,6 +7,7 @@
 
 #include "yuzu_common/string_util.h"
 #include "yuzu_common/swap.h"
+#include "yuzu_common/common_types.h"
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/service/ipc_helpers.h"

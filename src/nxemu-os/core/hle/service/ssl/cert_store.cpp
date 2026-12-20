@@ -3,7 +3,7 @@
 
 #include <cstring>
 
-#include "yuzu_common/alignment.h"
+#include "common/alignment.h"
 #include "yuzu_common/fs/filesystem_interfaces.h"
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"

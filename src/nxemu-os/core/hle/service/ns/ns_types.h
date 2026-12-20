@@ -5,6 +5,7 @@
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/uuid.h"
+#include "yuzu_common/common_types.h"
 
 namespace Service::NS {
 

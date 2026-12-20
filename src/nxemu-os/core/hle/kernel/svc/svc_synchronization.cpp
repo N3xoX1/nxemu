@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_common/scope_exit.h"
-#include "yuzu_common/scratch_buffer.h"
+#include "yuzu_common/common_types.h"
+#include "common/scratch_buffer.h"
 #include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_hardware_timer.h"

@@ -11,7 +11,7 @@
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <yuzu_common/fs/fs_util.h>
 #include <yuzu_common/fs/path_util.h>
-#include <yuzu_common/stb.h>
+#include <common/stb.h>
 
 namespace
 {
