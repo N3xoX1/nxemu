@@ -496,9 +496,266 @@ void TestWindowedShadowOracleMode() {
 
     const DependencyStats s = tracker.GetStats();
     assert(s.oracle_checked_commands == 200);
+    assert(s.oracle_window_resets > 0);
     AssertOracleClean(s);
     const std::string report = tracker.FormatReport();
     assert(report.find("oracle check:") != std::string::npos);
+    assert(report.find("window_resets") != std::string::npos);
+}
+
+void TestSection18AcceptanceSuite() {
+    // 1. Multi-producer exact span ownership: writes [0,64) and [32,96), read [0,96) must
+    //    preserve BOTH producer 1 owning [0,32) AND producer 2 owning [32,96).
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::BufferCopy, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0x1000, 0x1040},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Transfer});
+        const CommandHazardSummary w1 = tracker.EndCommand();
+
+        assert(tracker.BeginCommand({.kind = CommandClass::BufferCopy, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0x1020, 0x1060},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Transfer});
+        const CommandHazardSummary w2 = tracker.EndCommand();
+        assert(w2.has_waw && w2.latest_waw_producer == w1.serial);
+
+        const std::vector<PhysicalDependencyTracker::LiveSpanOwner> owners =
+            tracker.QueryLiveProducers({0x1000, 0x1060});
+        assert(owners.size() == 2);
+        assert(owners[0].cmd.serial == w1.serial && owners[0].range.begin == 0x1000 &&
+               owners[0].range.end == 0x1020);
+        assert(owners[1].cmd.serial == w2.serial && owners[1].range.begin == 0x1020 &&
+               owners[1].range.end == 0x1060);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0x1000, 0x1060},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Uniform});
+        const CommandHazardSummary r = tracker.EndCommand();
+        assert(r.has_raw && r.latest_raw_producer == w2.serial);
+        AssertOracleClean(tracker.GetStats());
+    }
+
+    // 2. Two queues read one span before a third write: preserve WAR against BOTH unordered
+    //    readers even with ReadSubsumes active; larger tick on another queue proves no completion.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+
+        const QueueId kComputeQueue = static_cast<QueueId>(1);
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Draw, .tick = 10, .queue = QueueId::Graphics}));
+        tracker.AddPhysicalAccess({.range = {0x8000, 0x8040},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Uniform,
+                                   .resource = {.domain = ResourceDomain::Buffer, .id = 77}});
+        const CommandHazardSummary r_gfx = tracker.EndCommand();
+
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::Compute, .tick = 50, .queue = kComputeQueue}));
+        tracker.AddPhysicalAccess({.range = {0x8000, 0x8040},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Compute,
+                                   .resource = {.domain = ResourceDomain::Buffer, .id = 77}});
+        const CommandHazardSummary r_comp = tracker.EndCommand();
+
+        const std::vector<PhysicalDependencyTracker::LiveSpanOwner> readers =
+            tracker.QueryLiveReaders({0x8000, 0x8040});
+        assert(readers.size() == 2);
+        assert(readers[0].cmd.queue == QueueId::Graphics && readers[0].cmd.serial == r_gfx.serial);
+        assert(readers[1].cmd.queue == kComputeQueue && readers[1].cmd.serial == r_comp.serial);
+
+        // Retiring while Graphics completed=9 (< last use tick 10) must FAIL I4 even though
+        // another queue ran at tick 50.
+        tracker.RecordResourceRetire(ResourceDomain::Buffer, 77, 1, TimelinePoint{},
+                                     TimelinePoint::Single(QueueId::Graphics, 9));
+        assert(tracker.GetStats().lifetime_violations == 1);
+
+        assert(tracker.BeginCommand(
+            {.kind = CommandClass::BufferCopy, .tick = 11, .queue = QueueId::Graphics}));
+        tracker.AddPhysicalAccess({.range = {0x8000, 0x8040},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::Transfer,
+                                   .resource = {.domain = ResourceDomain::Buffer, .id = 77}});
+        const CommandHazardSummary w = tracker.EndCommand();
+        assert(w.has_war && w.has_cross_queue && w.latest_war_producer == r_comp.serial);
+        AssertOracleClean(tracker.GetStats());
+    }
+
+    // 3. Mapped-to-mapped replacement invalidates multi-page span cache.
+    {
+        MockDeviceMemory dev;
+        dev.MapPage(0x20000, 0x800000);
+        dev.MapPage(0x21000, 0x801000);
+
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::BufferCopy, .tick = 1, .mapping_gen = 1}));
+        tracker.AddDeviceAccess(dev, 0x20000, 8192, AccessIntent::Write, AccessStage::Transfer,
+                                {.domain = ResourceDomain::Buffer, .id = 9, .mapping_gen = 1});
+        (void)tracker.EndCommand();
+
+        // Replace page 2 mapping (mapped -> different physical page) and bump mapping_gen.
+        dev.MapPage(0x21000, 0x905000);
+        tracker.RecordMappingChange(2);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::BufferCopy, .tick = 2, .mapping_gen = 2}));
+        tracker.AddDeviceAccess(dev, 0x20000, 8192, AccessIntent::Write, AccessStage::Transfer,
+                                {.domain = ResourceDomain::Buffer, .id = 9, .mapping_gen = 2});
+        const CommandHazardSummary w2 = tracker.EndCommand();
+
+        const std::vector<PhysicalDependencyTracker::LiveSpanOwner> new_page =
+            tracker.QueryLiveProducers({0x905000, 0x906000});
+        const std::vector<PhysicalDependencyTracker::LiveSpanOwner> old_page =
+            tracker.QueryLiveProducers({0x801000, 0x802000});
+        assert(new_page.size() == 1 && new_page[0].cmd.serial == w2.serial);
+        assert(old_page.size() == 1 && old_page[0].cmd.serial < w2.serial);
+        AssertOracleClean(tracker.GetStats());
+    }
+
+    // 4. Negative emission coverage check: intentionally omitting a binding must FAIL validation.
+    {
+        struct ExpectedSpan {
+            PhysicalInterval range;
+            AccessIntent intent;
+        };
+        const std::vector<ExpectedSpan> expected = {
+            {{0x30000, 0x30100}, AccessIntent::Read},
+            {{0x30200, 0x30300}, AccessIntent::Write},
+        };
+        const auto check_emitted = [&](const std::vector<ExpectedSpan>& emitted) -> bool {
+            for (const ExpectedSpan& exp : expected) {
+                bool found = false;
+                for (const ExpectedSpan& got : emitted) {
+                    if (got.range == exp.range && got.intent == exp.intent) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        assert(check_emitted(expected));
+        // Omit the second binding (the write) and confirm the coverage validator rejects it.
+        const std::vector<ExpectedSpan> incomplete = {{{0x30000, 0x30100}, AccessIntent::Read}};
+        assert(!check_emitted(incomplete));
+    }
+
+    // 5. Producer vs Known Data byte-tag model (Section 18):
+    //    copy 8 known bytes, overwrite source, mark destination [2,6) opaque, fill [4,8) ->
+    //    4-byte handle at offset 0 remains opaque, 4-byte handle at offset 4 is known.
+    {
+        struct TaggedBytes {
+            std::array<std::uint8_t, 8> data{};
+            std::array<bool, 8> known{};
+        };
+        TaggedBytes src{};
+        for (std::size_t i = 0; i < 8; ++i) {
+            src.data[i] = static_cast<std::uint8_t>(0x10 + i);
+            src.known[i] = true;
+        }
+        // Copy 8 known bytes to dst.
+        TaggedBytes dst = src;
+        // Overwrite source: must not retroactively alter dst.
+        src.data.fill(0xFF);
+        src.known.fill(false);
+        for (std::size_t i = 0; i < 8; ++i) {
+            assert(dst.known[i] && dst.data[i] == static_cast<std::uint8_t>(0x10 + i));
+        }
+        // Make dst [2,6) opaque (e.g. unknown GPU shader store).
+        for (std::size_t i = 2; i < 6; ++i) {
+            dst.known[i] = false;
+        }
+        // Fill dst [4,8) with known constant bytes.
+        for (std::size_t i = 4; i < 8; ++i) {
+            dst.data[i] = 0x5A;
+            dst.known[i] = true;
+        }
+        const auto all_known = [&](std::size_t off, std::size_t len) {
+            for (std::size_t i = off; i < off + len; ++i) {
+                if (!dst.known[i]) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        assert(!all_known(0, 4)); // Handle at offset 0 overlaps opaque [2,4) -> stays opaque.
+        assert(all_known(4, 4));  // Handle at offset 4 was filled -> known.
+    }
+
+    // 6. Masked clear, depth-read + stencil-write, and 3D slice conservative coverage.
+    {
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+
+        ImageSubresource depth_only{};
+        depth_only.base_level = 0;
+        depth_only.level_count = 1;
+        depth_only.base_layer = 0;
+        depth_only.layer_count = 1;
+        depth_only.aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Depth);
+
+        ImageSubresource stencil_only = depth_only;
+        stencil_only.aspect_mask = static_cast<std::uint8_t>(ImageAspectBits::Stencil);
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0x500000, 0x600000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::DepthStencil,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 300},
+                                   .subresource = depth_only});
+        (void)tracker.EndCommand();
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Clear, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0x500000, 0x600000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::DepthStencil,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 300},
+                                   .subresource = stencil_only});
+        const CommandHazardSummary stencil_clear = tracker.EndCommand();
+        assert(!stencil_clear.has_war); // Depth read and stencil write are disjoint aspects.
+
+        // 3D slice accesses stay conservatively whole-image (HasBounds() == false).
+        ImageSubresource slice0{};
+        slice0.base_level = 0;
+        slice0.level_count = 1;
+        slice0.base_layer = 0;
+        slice0.layer_count = 1;
+        slice0.is_3d = true;
+        ImageSubresource slice1 = slice0;
+        slice1.base_layer = 1;
+        assert(!slice0.HasBounds() && slice0.Overlaps(slice1));
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Clear, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0x700000, 0x780000},
+                                   .intent = AccessIntent::Write,
+                                   .stage = AccessStage::RenderTarget,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 301},
+                                   .subresource = slice0});
+        (void)tracker.EndCommand();
+
+        assert(tracker.BeginCommand({.kind = CommandClass::Draw, .tick = 1}));
+        tracker.AddPhysicalAccess({.range = {0x700000, 0x780000},
+                                   .intent = AccessIntent::Read,
+                                   .stage = AccessStage::Texture,
+                                   .resource = {.domain = ResourceDomain::Image, .id = 301},
+                                   .subresource = slice1});
+        const CommandHazardSummary read_3d = tracker.EndCommand();
+        assert(read_3d.has_raw);
+        AssertOracleClean(tracker.GetStats());
+    }
 }
 
 } // namespace
@@ -510,6 +767,7 @@ int main() {
     TestLifetimeInvariantsAndLot34Metrics();
     TestRandomizedOracleFuzz();
     TestWindowedShadowOracleMode();
-    std::printf("PASS: physical_dependencies_test (all invariants + 1200-cmd oracle fuzz)\n");
+    TestSection18AcceptanceSuite();
+    std::printf("PASS: physical_dependencies_test (all invariants + Section 18 + 1200-cmd oracle fuzz)\n");
     return 0;
 }

@@ -14,6 +14,7 @@
 #include <vector>
 
 VideoSettings videoSettings{};
+#include "yuzu_video_core/coherence/physical_dependencies.h"
 #include "yuzu_video_core/engines/sw_blitter/blitter.h"
 #include "yuzu_video_core/engines/dma_remap.h"
 #include "yuzu_video_core/engines/engine_upload.h"
@@ -941,6 +942,180 @@ void InlineUploadTests(CopyFixture& fixture) {
     for (bool linear : {false, true}) {
         run(linear, false);
         run(linear, true);
+    }
+
+    // Section 18 targeted check: split physical mapping across a guest page boundary,
+    // mapped-to-mapped replacement, unmapped hole, sentinel preservation, and handle readback.
+    {
+        using namespace VideoCommon::Coherence;
+        constexpr GPUVAddr kGpuPageA = 0x6000000;
+        constexpr GPUVAddr kGpuPageB = 0x6001000;
+        constexpr GPUVAddr kGpuPageC = 0x6002000;
+        constexpr DAddr kDevPageA = 0x1800000;
+        constexpr DAddr kDevPageAdj = 0x1801000;
+        constexpr DAddr kDevPageB1 = 0x1820000;
+        constexpr DAddr kDevPageB2 = 0x1840000;
+        constexpr DAddr kDevPageC = 0x1860000;
+        constexpr size_t kPage = 4096;
+        constexpr u8 kSentinel = 0xCC;
+
+        const Core::Asid split_asid = fixture.device.RegisterProcess(&fixture.physical);
+        auto map_dev = [&](DAddr dev_addr) {
+            fixture.device.Map(dev_addr, dev_addr, kPage, split_asid, false);
+        };
+        map_dev(kDevPageA);
+        map_dev(kDevPageAdj);
+        map_dev(kDevPageB1);
+        map_dev(kDevPageB2);
+        map_dev(kDevPageC);
+
+        u8* const phys = fixture.physical.bytes.data();
+        std::fill_n(phys + kDevPageA, kPage, kSentinel);
+        std::fill_n(phys + kDevPageAdj, kPage, kSentinel);
+        std::fill_n(phys + kDevPageB1, kPage, kSentinel);
+        std::fill_n(phys + kDevPageB2, kPage, kSentinel);
+        std::fill_n(phys + kDevPageC, kPage, kSentinel);
+
+        fixture.gpu.Map(kGpuPageA, kDevPageA, kPage, Tegra::PTEKind::INVALID, false);
+        fixture.gpu.Map(kGpuPageB, kDevPageB1, kPage, Tegra::PTEKind::INVALID, false);
+        fixture.gpu.Map(kGpuPageC, kDevPageC, kPage, Tegra::PTEKind::INVALID, false);
+
+        PhysicalDependencyTracker tracker;
+        tracker.SetEnabled(true);
+        tracker.SetOracleEnabled(true);
+        u64 mapping_gen = 1;
+        u64 tick = 1;
+
+        struct TrackingInlineRasterizer : TestRasterizer {
+            TrackingInlineRasterizer(Tegra::MemoryManager& gpu_,
+                                     Tegra::MaxwellDeviceMemoryManager& dev_,
+                                     PhysicalDependencyTracker& tracker_, u64& map_gen_, u64& tick_)
+                : gpu{gpu_}, dev{dev_}, tracker{tracker_}, map_gen{map_gen_}, tick{tick_} {}
+
+            void AccelerateInlineToMemory(GPUVAddr address, size_t size,
+                                          std::span<const u8> data) override {
+                ScopedDependencyCommand cmd(&tracker, CommandDescriptor{
+                                                          .kind = CommandClass::InlineUpload,
+                                                          .tick = tick,
+                                                          .mapping_gen = map_gen,
+                                                          .gpu_mapping_gen = gpu.MappingGeneration(),
+                                                      });
+                tracker.AddGuestAccess(gpu, dev, address, size, AccessIntent::Write,
+                                       AccessStage::Transfer);
+                gpu.WriteBlock(address, data.data(), size);
+                ++calls;
+            }
+
+            Tegra::MemoryManager& gpu;
+            Tegra::MaxwellDeviceMemoryManager& dev;
+            PhysicalDependencyTracker& tracker;
+            u64& map_gen;
+            u64& tick;
+            u32 calls = 0;
+        } split_rast{fixture.gpu, fixture.device, tracker, mapping_gen, tick};
+
+        Tegra::Engines::Upload::Registers sregs{};
+        Tegra::Engines::Upload::State supload{fixture.gpu, sregs};
+        supload.BindRasterizer(&split_rast);
+
+        const auto do_linear_write = [&](GPUVAddr dst_va, std::span<const u8> payload) {
+            sregs = {};
+            sregs.line_length_in = static_cast<u32>(payload.size());
+            sregs.line_count = 1;
+            sregs.dest.address_high = static_cast<u32>(dst_va >> 32);
+            sregs.dest.address_low = static_cast<u32>(dst_va & 0xFFFFFFFFu);
+            sregs.dest.pitch = static_cast<u32>(payload.size());
+            sregs.dest.width = static_cast<u32>(payload.size());
+            sregs.dest.height = 1;
+            sregs.dest.depth = 1;
+            supload.ProcessExec(true);
+            std::vector<u32> words((payload.size() + 3) / 4, 0);
+            std::memcpy(words.data(), payload.data(), payload.size());
+            supload.ProcessData(words.data(), words.size());
+            fixture.gpu.FlushCaching();
+        };
+
+        // 1. Write 8 bytes starting 4 bytes before guest page boundary across non-adjacent pages.
+        const std::array<u8, 8> p1{0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
+        do_linear_write(kGpuPageA + kPage - 4, p1);
+        Check(split_rast.calls == 2, "split physical inline upload issues two contiguous slices");
+        Check(std::memcmp(phys + kDevPageA + kPage - 4, p1.data(), 4) == 0,
+              "first 4 bytes land at end of physical page A");
+        Check(std::memcmp(phys + kDevPageB1, p1.data() + 4, 4) == 0,
+              "second 4 bytes land at start of non-adjacent physical page B1");
+        Check(phys[kDevPageA + kPage - 5] == kSentinel && phys[kDevPageB1 + 4] == kSentinel,
+              "surrounding sentinel bytes remain untouched");
+        Check(std::all_of(phys + kDevPageAdj, phys + kDevPageAdj + 16,
+                          [](u8 b) { return b == kSentinel; }),
+              "adjacent untouched physical page stays intact");
+
+        // Verify exact RAW on both non-adjacent physical slices and no RAW on adjacent page.
+        const auto check_raw = [&](DAddr daddr, u64 len) {
+            ScopedDependencyCommand cmd(&tracker, CommandDescriptor{
+                                                      .kind = CommandClass::Draw,
+                                                      .tick = ++tick,
+                                                      .mapping_gen = mapping_gen,
+                                                      .gpu_mapping_gen = fixture.gpu.MappingGeneration(),
+                                                  });
+            tracker.AddDeviceAccess(fixture.device, daddr, len, AccessIntent::Read,
+                                    AccessStage::Uniform);
+            return tracker.EndCommand();
+        };
+        const CommandHazardSummary raw_a = check_raw(kDevPageA + kPage - 4, 4);
+        const CommandHazardSummary raw_b1 = check_raw(kDevPageB1, 4);
+        const CommandHazardSummary raw_adj = check_raw(kDevPageAdj, 4);
+        Check(raw_a.has_raw && raw_b1.has_raw && !raw_adj.has_raw,
+              "dependency tracker observes both split slices and excludes untouched adjacent page");
+
+        // 2. Replace second page mapping (mapped-to-mapped remap) and write again.
+        fixture.gpu.Map(kGpuPageB, kDevPageB2, kPage, Tegra::PTEKind::INVALID, false);
+        ++mapping_gen;
+        tracker.RecordMappingChange(mapping_gen);
+        const std::array<u8, 8> p2{0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8};
+        do_linear_write(kGpuPageA + kPage - 4, p2);
+        Check(std::memcmp(phys + kDevPageA + kPage - 4, p2.data(), 4) == 0 &&
+                  std::memcmp(phys + kDevPageB2, p2.data() + 4, 4) == 0,
+              "remapped inline upload lands on new physical page B2");
+        Check(std::memcmp(phys + kDevPageB1, p1.data() + 4, 4) == 0,
+              "old physical page B1 is untouched after remap");
+        const CommandHazardSummary raw_b2 = check_raw(kDevPageB2, 4);
+        Check(raw_b2.has_raw && raw_b2.latest_raw_producer > raw_b1.latest_raw_producer,
+              "dependency tracker tracks write against remapped page B2");
+
+        // 3. Unmap page B (hole): first 4 bytes still land, hole does not overwrite B2/Adj,
+        //    and a subsequent write to mapped page C still succeeds.
+        fixture.gpu.Unmap(kGpuPageB, kPage);
+        ++mapping_gen;
+        tracker.RecordMappingChange(mapping_gen);
+        const std::array<u8, 8> p3{0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38};
+        do_linear_write(kGpuPageA + kPage - 4, p3);
+        Check(std::memcmp(phys + kDevPageA + kPage - 4, p3.data(), 4) == 0,
+              "mapped prefix before hole still writes");
+        Check(std::memcmp(phys + kDevPageB2, p2.data() + 4, 4) == 0 &&
+                  phys[kDevPageAdj] == kSentinel,
+              "hole does not fabricate a contiguous write into adjacent or previous pages");
+        const std::array<u8, 4> p_after{0x71, 0x72, 0x73, 0x74};
+        do_linear_write(kGpuPageC, p_after);
+        Check(std::memcmp(phys + kDevPageC, p_after.data(), 4) == 0,
+              "subsequent mapped run after a hole still writes");
+
+        // 4. Read updated 4-byte handle at page A tail without rebinding vs forward byte model.
+        u32 handle = 0;
+        fixture.gpu.ReadBlock(kGpuPageA + kPage - 4, &handle, sizeof(handle));
+        u32 expected_handle = 0;
+        std::memcpy(&expected_handle, p3.data(), sizeof(expected_handle));
+        Check(handle == expected_handle,
+              "texture handle readback without rebind matches independent forward byte model");
+
+        const DependencyStats st = tracker.GetStats();
+        Check(st.oracle_missed_raw == 0 && st.oracle_missed_war == 0 &&
+                  st.oracle_missed_waw == 0 && st.oracle_false_pos_raw == 0 &&
+                  st.oracle_false_pos_war == 0 && st.oracle_false_pos_waw == 0 &&
+                  st.oracle_producer_mismatch == 0,
+              "inline upload split/remap/hole trace matches ordered reference oracle");
+
+        fixture.gpu.Unmap(kGpuPageA, kPage);
+        fixture.gpu.Unmap(kGpuPageC, kPage);
     }
 }
 
