@@ -167,6 +167,10 @@ public:
                            std::string_view content_identity, std::string_view game_path,
                            std::string_view game_context, VideoCore::ShaderImportRequest* import);
 
+    [[nodiscard]] bool NeedsGuestRegisters() const noexcept {
+        return recording_enabled;
+    }
+
     void EndFrame() noexcept;
 
     [[nodiscard]] DepthStencilCache& GetDepthStencilCache() noexcept {

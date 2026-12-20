@@ -2850,6 +2850,14 @@ void RasterizerMetal::LoadDiskResources(u64 title_id, std::stop_token stop_loadi
                                         VideoCore::ShaderImportRequest* import) {
     m_pipeline_cache.LoadDiskResources(title_id, stop_loading, callback, content_identity, game_path,
                                        game_context, import);
+    if (m_pipeline_cache.NeedsGuestRegisters()) {
+        std::scoped_lock lk{config_mutex};
+        for (const size_t storage_id : active_channel_ids) {
+            Tegra::Engines::Maxwell3D& m3d = channel_storage[storage_id].maxwell3d;
+            m3d.dirty.SetKeepGpuRegs(true);
+            m3d.SyncIrOnlyRegs();
+        }
+    }
 }
 
 MTL::Texture* RasterizerMetal::GetFramebufferTexture(const Tegra::FramebufferConfig& config,
@@ -2886,7 +2894,7 @@ void RasterizerMetal::InitializeChannel(Tegra::Control::ChannelState& channel) {
     // only the register shows it. The blocks tell every other change.
     Maxwell3D::DirtyState& dirty = channel.maxwell_3d->dirty;
     dirty.tables[0][MAXWELL3D_REG_INDEX(transform_feedback_enabled)] = Dirty::XfbSession;
-    dirty.keep_gpu_regs.store(videoSettings.record_shader_recipes, std::memory_order_relaxed);
+    dirty.keep_gpu_regs.store(m_pipeline_cache.NeedsGuestRegisters(), std::memory_order_relaxed);
     VideoCommon::Dirty::TakeChangesFromBlocks(dirty);
 
     CreateChannel(channel);

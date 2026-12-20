@@ -1244,6 +1244,12 @@ void Maxwell3D::MarkStale(std::span<const u32> registers)
 {
     for (const u32 reg : registers)
     {
+        if (dirty.ir_uses_table != nullptr)
+        {
+            // Stale registers can force GPU-thread IR rebuilds from regs; never mark an elided
+            // IR-only register stale.
+            ASSERT((dirty.ir_uses_table[reg] & VideoCommon::IR::IrOnlyBit) == 0);
+        }
         if (IsStale(reg))
         {
             continue;

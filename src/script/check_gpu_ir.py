@@ -18,6 +18,7 @@ OBSERVERS = {
     "renderer_vulkan/vk_draw_verify.cpp": ("const Maxwell& regs =",),
     "renderer_vulkan/vk_draw_state.cpp": ("VerifyViewports(", "VerifyScissors("),
     "renderer_vulkan/vk_pipeline_cache.cpp": ("guest_recipe_probe->Observe(",),
+    "renderer_vulkan/guest_pipeline_recorder.h": ("ObserveStateBytes(",),
 }
 # Legacy type dependencies during migration. Do not let new consumers join this list.
 TYPE_USERS = {
@@ -35,7 +36,7 @@ TYPE_USERS = {
     "fermi_2d.h": set(),
 }
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)')
-READ = re.compile(r'\b(?:maxwell_?3d|kepler_compute)\s*(?:->|\.)\s*regs\b', re.I)
+READ = re.compile(r'\b(?:maxwell_?3d|kepler_compute|engine)\s*(?:->|\.)\s*regs\b', re.I)
 
 
 def check(name, source):

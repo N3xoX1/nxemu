@@ -3269,7 +3269,7 @@ public:
             const bool drop = allow_drop_ir_regs &&
                               !has_ir_only_plain_effects.load(std::memory_order_relaxed) &&
                               !keep_gpu_regs.load(std::memory_order_relaxed);
-            drop_ir_regs.store(drop, std::memory_order_relaxed);
+            drop_ir_regs.store(drop, std::memory_order_release);
         }
 
         /// Rebuilds register_effects after changing undeclared_methods, shader_profile_registers
@@ -3348,6 +3348,9 @@ public:
     bool AnyParametersDirty() const {
         return back_hle->dirty;
     }
+
+    /// Copies front_regs into regs for verified IR-only plain registers while decode is idle.
+    void SyncIrOnlyRegs() noexcept;
 
     /// Decode side: refreshes the parameters of a low level macro before it runs.
     void FrontRefreshParameters();
@@ -3523,8 +3526,6 @@ private:
         front_uniforms{};
     bool prefetch_owned{};
     bool prefetch_stopped{};
-
-    void SyncIrOnlyRegs() noexcept;
 
     /// Decode side: writes a plain register.
     void FrontWrite(u32 method, u32 value) {

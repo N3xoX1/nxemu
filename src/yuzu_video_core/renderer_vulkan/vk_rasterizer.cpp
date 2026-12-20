@@ -1571,6 +1571,14 @@ std::optional<FramebufferTextureInfo> RasterizerVulkan::AccelerateDisplay(
 void RasterizerVulkan::LoadDiskResources(u64 title_id, std::stop_token stop_loading,
                                          const VideoCore::DiskResourceLoadCallback& callback, std::string_view content_identity, [[maybe_unused]] std::string_view game_path, std::string_view game_context, VideoCore::ShaderImportRequest* import) {
     pipeline_cache.LoadDiskResources(title_id, stop_loading, callback, content_identity, game_path, game_context, import);
+    if (pipeline_cache.NeedsGuestRegisters()) {
+        std::scoped_lock lk{config_mutex};
+        for (const size_t storage_id : active_channel_ids) {
+            Tegra::Engines::Maxwell3D& m3d = channel_storage[storage_id].maxwell3d;
+            m3d.dirty.SetKeepGpuRegs(true);
+            m3d.SyncIrOnlyRegs();
+        }
+    }
 }
 
 void RasterizerVulkan::FlushWork() {
