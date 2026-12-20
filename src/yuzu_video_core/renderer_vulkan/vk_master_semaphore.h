@@ -70,6 +70,10 @@ private:
     VkResult SubmitQueueTimeline(vk::CommandBuffer& cmdbuf, VkCommandBuffer upload_cmdbuf,
                                  VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                                  u64 host_tick);
+    /// Submits a batch. When it runs out of memory, submits it again without its commands so
+    /// its tick, fence and semaphores are still signaled in queue order.
+    VkResult SubmitOrSignal(const VkSubmitInfo& submit_info, VkFence fence, u64 host_tick);
+
     VkResult SubmitQueueFence(vk::CommandBuffer& cmdbuf, VkCommandBuffer upload_cmdbuf,
                               VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                               u64 host_tick);

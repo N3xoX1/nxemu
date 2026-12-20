@@ -6,8 +6,10 @@
 
 #include "common/polyfill_ranges.h"
 #include "video_settings.h"
+#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/renderer_vulkan/vk_stall_profile.h"
+#include "yuzu_video_core/vulkan_common/vk_enum_string_helper.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
@@ -153,6 +155,23 @@ static constexpr std::array<VkPipelineStageFlags, 2> wait_stage_masks{
     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
 };
 
+VkResult MasterSemaphore::SubmitOrSignal(const VkSubmitInfo& submit_info, VkFence fence,
+                                         u64 host_tick) {
+    const VkResult result = device.GetGraphicsQueue().Submit(submit_info, fence);
+    if (result != VK_ERROR_OUT_OF_HOST_MEMORY && result != VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+        return result;
+    }
+    // The commands are lost, but the tick, the fence and the semaphores are still owed, and
+    // only the queue may signal them: a host signal would pass work queued before them that
+    // the GPU may still run. The same batch without its commands keeps the order.
+    LOG_ERROR(Render_Vulkan, "vkQueueSubmit returned {} for tick {}, its commands are dropped",
+              string_VkResult(result), host_tick);
+    VkSubmitInfo empty_info = submit_info;
+    empty_info.commandBufferCount = 0;
+    empty_info.pCommandBuffers = nullptr;
+    return device.GetGraphicsQueue().Submit(empty_info, fence);
+}
+
 VkResult MasterSemaphore::SubmitQueueTimeline(vk::CommandBuffer& cmdbuf,
                                               VkCommandBuffer upload_cmdbuf,
                                               VkSemaphore signal_semaphore,
@@ -189,7 +208,7 @@ VkResult MasterSemaphore::SubmitQueueTimeline(vk::CommandBuffer& cmdbuf,
         .pSignalSemaphores = signal_semaphores.data(),
     };
 
-    return device.GetGraphicsQueue().Submit(submit_info);
+    return SubmitOrSignal(submit_info, VK_NULL_HANDLE, host_tick);
 }
 
 VkResult MasterSemaphore::SubmitQueueFence(vk::CommandBuffer& cmdbuf,
@@ -217,7 +236,7 @@ VkResult MasterSemaphore::SubmitQueueFence(vk::CommandBuffer& cmdbuf,
     };
 
     vk::Fence fence = GetFreeFence();
-    VkResult result = device.GetGraphicsQueue().Submit(submit_info, *fence);
+    VkResult result = SubmitOrSignal(submit_info, *fence, host_tick);
 
     if (result == VK_SUCCESS) {
         std::scoped_lock lock{wait_mutex};

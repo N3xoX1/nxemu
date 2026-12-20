@@ -12,6 +12,7 @@
 #include "frontend/emu_window.h"
 #include "yuzu_common/common_types.h"
 #include "common/dynamic_library.h"
+#include "yuzu_video_core/renderer_vulkan/present_recovery.h"
 #include "yuzu_video_core/renderer_vulkan/vk_swapchain.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
@@ -148,6 +149,7 @@ private:
     /// Used for the presents no frame of the game comes with.
     std::array<PresentSlot, 3> slots;
     std::size_t next_slot{};
+    AcquireTimeoutRecovery acquire_timeouts;
 
     /// The latest frame of the game, kept to present it again.
     Frame* game_frame{};

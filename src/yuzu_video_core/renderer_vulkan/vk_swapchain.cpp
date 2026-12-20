@@ -8,6 +8,7 @@
 
 #include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
+#include "yuzu_video_core/renderer_vulkan/present_recovery.h"
 #include "yuzu_video_core/renderer_vulkan/vk_swapchain.h"
 #include "yuzu_video_core/vulkan_common/vk_enum_string_helper.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
@@ -105,6 +106,7 @@ void Swapchain::Create(VkSurfaceKHR surface_, u32 width_, u32 height_) {
 
     CreateSwapchain(capabilities);
     CreateSemaphores();
+    ++generation;
 }
 
 Swapchain::AcquireResult Swapchain::AcquireNextImage(u64 timeout_ns) {
@@ -133,6 +135,15 @@ Swapchain::AcquireResult Swapchain::AcquireNextImage(u64 timeout_ns) {
         vk::Check(result);
         break;
     default:
+        if (ClassifyPresentFailure(result) == PresentFailure::Recreate) {
+            // No image was acquired. Making the swapchain again now could run out of memory too,
+            // so it is made again on the next present.
+            LOG_WARNING(Render_Vulkan,
+                        "vkAcquireNextImageKHR returned {}, recreating the swapchain",
+                        string_VkResult(result));
+            is_outdated = true;
+            return AcquireResult::RetryLater;
+        }
         LOG_ERROR(Render_Vulkan, "vkAcquireNextImageKHR returned {}", string_VkResult(result));
         vk::Check(result);
         break;
@@ -173,6 +184,14 @@ bool Swapchain::Present(VkSemaphore render_semaphore) {
         vk::Check(result);
         break;
     default:
+        if (ClassifyPresentFailure(result) == PresentFailure::Recreate) {
+            // The present may not have been queued: its image can stay acquired and its
+            // semaphore signaled. A new swapchain lets go of both.
+            LOG_WARNING(Render_Vulkan, "vkQueuePresentKHR returned {}, recreating the swapchain",
+                        string_VkResult(result));
+            is_outdated = true;
+            break;
+        }
         LOG_CRITICAL(Render_Vulkan, "Failed to present with error {}", string_VkResult(result));
         vk::Check(result);
         break;
