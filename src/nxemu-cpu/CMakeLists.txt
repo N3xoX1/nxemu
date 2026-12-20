@@ -599,7 +599,10 @@ target_include_directories(nxemu-cpu PRIVATE
 # Optimize the x64 JIT together at link time in native MSVC Release builds.
 # Keep other compilers, architectures and configurations on their existing path.
 # A PGO build compiles the whole module with /GL instead.
-if(ARCHITECTURE_x86_64 AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NXEMU_PGO STREQUAL "OFF")
+# The tests that link these objects run the link time code generation again, each one:
+# CI turns it off where it only builds the tests.
+option(NXEMU_CPU_JIT_LTCG "Optimize the x64 JIT at link time in MSVC Release builds" ON)
+if(ARCHITECTURE_x86_64 AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NXEMU_PGO STREQUAL "OFF" AND NXEMU_CPU_JIT_LTCG)
     get_target_property(_nxemu_jit_sources nxemu-cpu SOURCES)
     foreach(_nxemu_jit_source IN LISTS _nxemu_jit_sources)
         if(_nxemu_jit_source MATCHES "^dynarmic/(backend/x64|frontend/A64|ir|common)/.*[.]cpp$"

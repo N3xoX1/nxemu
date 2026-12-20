@@ -69,6 +69,9 @@ void RunCoreTimingScenario(bool allow_cpu_hle) {
 
         std::unique_lock lk{m};
         const bool ok = cv.wait_for(lk, std::chrono::seconds{2}, [&] { return fired >= target; });
+        // The event keeps firing: its callback, run under the timing lock that a waiting
+        // unschedule takes, would block on m.
+        lk.unlock();
         Require(ok, "Periodic 140us CoreTiming events did not fire in time");
         timing.UnscheduleEvent(evt, Core::Timing::UnscheduleEventType::Wait);
     }
